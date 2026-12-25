@@ -155,7 +155,7 @@ theorem Chain.even {a n stop : Nat} {ps : List Piece} (h : Chain n ps stop) (sta
 /-- A room with one name for exactly the parts with that name. -/
 theorem Packed.whole (h : Packed rooms ps mine) {name : String} {holds : List Piece → LayoutRoom → Bool} {k : Nat} {r : LayoutRoom} (is : rooms[k]? = some r)
     (called : r.name = name) (single : (rooms.toList.filter (·.name == name)).length ≤ 1)
-    (parts : ∀ p ∈ ps, p.size ≠ 0 → (outputName p.name = name ↔ p.room = k)) (good : holds ((mine k).filter (·.size != 0)) r = true) :
+    (parts : ∀ p ∈ ps, p.size ≠ 0 → (outputName p.name = name ↔ p.room = k)) (good : (mine k).filter (·.size != 0) ≠ [] → holds ((mine k).filter (·.size != 0)) r = true) :
     whole rooms ps name holds = true := by
   unfold LayoutRooms.whole
   have own : (ps.filter fun p => p.size != 0 && outputName p.name == name) = ps.filter fun p => p.room == k && p.size != 0 :=
@@ -178,7 +178,7 @@ theorem Packed.whole (h : Packed rooms ps mine) {name : String} {holds : List Pi
     · rw [← e] at mq
       have := (List.mem_filter.mp mq).2; simp at this; simp [this.1]
     · have row_ : LayoutRooms.row ps k = (p::l).mergeSort fun p s => p.offset ≤ s.offset := by unfold LayoutRooms.row; rw [e]
-      exact ⟨by rw [row_,List.length_mergeSort],by rw [h.row is]; exact good⟩
+      exact ⟨by rw [row_,List.length_mergeSort],by rw [h.row is]; exact good (by rw [← h.row is,row_]; intro e; have := congrArg List.length e; simp at this)⟩
 
 /-- A room has the flags that its parts ask for, and is writable only for one of them. -/
 structure Toned (ps : List Piece) (p : Piece) (r : LayoutRoom) : Prop where
@@ -252,7 +252,7 @@ def Kept (rooms : Array LayoutRoom) (ps : List Piece) (name : String) (good : Na
   (∀ p ∈ ps, p.size ≠ 0 → outputName p.name ≠ name) ∨ ∃ k r, Table rooms ps name k r ∧ good k r
 
 theorem Packed.kept (h : Packed rooms ps mine) {name : String} {holds : List Piece → LayoutRoom → Bool}
-    (k : Kept rooms ps name fun k r => holds ((mine k).filter (·.size != 0)) r = true) : LayoutRooms.whole rooms ps name holds = true := by
+    (k : Kept rooms ps name fun k r => (mine k).filter (·.size != 0) ≠ [] → holds ((mine k).filter (·.size != 0)) r = true) : LayoutRooms.whole rooms ps name holds = true := by
   rcases k with none_|⟨k,r,t,good⟩
   · unfold LayoutRooms.whole
     have : (ps.filter fun p => p.size != 0 && outputName p.name == name) = [] := List.filter_eq_nil_iff.mpr fun p m => by
@@ -273,7 +273,7 @@ theorem Packed.constructors (h : Packed rooms ps mine) (all : ∀ name ∈ [".pr
   refine List.all_eq_true.mpr fun name m => h.kept ?_
   rcases all name m with none_|⟨k,r,t,c,q,o⟩
   · exact .inl none_
-  · exact .inr ⟨k,r,t,(Bool.and_eq_true _ _).mpr ⟨c.fills q,inTurn_filter o⟩⟩
+  · exact .inr ⟨k,r,t,fun _ => (Bool.and_eq_true _ _).mpr ⟨c.fills q,inTurn_filter o⟩⟩
 
 /-- **Startup routines** come in the order of the command. -/
 theorem Packed.routines (h : Packed rooms ps mine) (all : ∀ name ∈ [".init",".fini"],
@@ -281,6 +281,187 @@ theorem Packed.routines (h : Packed rooms ps mine) (all : ∀ name ∈ [".init",
   refine List.all_eq_true.mpr fun name m => h.kept ?_
   rcases all name m with none_|⟨k,r,t,o⟩
   · exact .inl none_
-  · exact .inr ⟨k,r,t,inTurn_filter o⟩
+  · exact .inr ⟨k,r,t,fun _ => inTurn_filter o⟩
+
+/-! ## Tables that a program walks -/
+
+theorem Chain.split {n stop : Nat} {a b : List Piece} (h : Chain n (a++b) stop) : ∃ m, Chain n a m ∧ Chain m b stop := by
+  induction a generalizing n with
+  | nil => exact ⟨n,.nil n,h⟩
+  | cons p a ih =>
+    cases h with
+    | cons e rest =>
+      obtain ⟨m,x,y⟩ := ih rest
+      exact ⟨m,.cons e x,y⟩
+
+/-- The parts from the first one on, which has its alignment, fill the place up to the end of the last one. -/
+theorem Chain.run {n stop : Nat} {ps : List Piece} (h : Chain n ps stop) : LayoutRooms.fills ps n stop = true := by
+  induction h with
+  | nil n => simp [LayoutRooms.fills]
+  | @cons n stop p ps e _ ih =>
+    unfold LayoutRooms.fills at ih ⊢
+    rw [List.foldl_cons]
+    have first : (do guard (p.offset == alignUp n p.align); return p.offset+p.size : Option Nat) = some (p.offset+p.size) := by
+      simp [← e,guard]
+    exact (congrArg (fun x => List.foldl _ x _ == some stop) first).trans ih
+
+theorem Chain.last {n stop : Nat} {ps : List Piece} (h : Chain n ps stop) : ∀ s, ps.getLast? = some s → stop = s.offset+s.size := by
+  induction h with
+  | nil => simp
+  | @cons n stop p ps e rest ih =>
+    intro s l
+    cases ps with
+    | nil => cases rest; simp at l; rw [l]
+    | cons q ps => exact ih s (by rwa [List.getLast?_cons_cons] at l)
+
+theorem up_idem {a n : Nat} (z : a ≠ 0) (h : n % a = 0) : alignUp n a = n := by
+  unfold alignUp
+  rw [ite_eq_right z]
+  obtain ⟨k,rfl⟩ := Nat.dvd_of_mod_eq_zero h
+  have : a*k + a - 1 = a*k + (a-1) := by omega
+  rw [this,Nat.mul_add_div (by omega),Nat.div_eq_of_lt (by omega),Nat.add_zero,Nat.mul_comm]
+
+/-- **Tables of the startup files** lie together: a room has these parts, one after the other in the order of the link. -/
+theorem Packed.walked (h : Packed rooms ps mine) (all : ∀ name ∈ [".tm_clone_table",".ctors",".dtors",".jcr"],
+    (∀ p ∈ ps, p.name ≠ name) ∨ ∃ k before after, (∃ r, rooms[k]? = some r) ∧ mine k = before ++ (ps.filter (·.name == name) ++ after)) :
+    LayoutRooms.walked ps = true := by
+  refine List.all_eq_true.mpr fun name m => ?_
+  rcases all name m with none_|⟨k,before,after,⟨r,is⟩,e⟩
+  · have : ps.filter (·.name == name) = [] := List.filter_eq_nil_iff.mpr fun p m => by simpa using none_ p m
+    simp only [this]
+  cases l : ps.filter (·.name == name) with
+  | nil => rfl
+  | cons p rest =>
+    rw [l] at e
+    obtain ⟨stop,-,c⟩ := h.chain k r is
+    rw [e] at c
+    obtain ⟨a,-,c⟩ := c.split
+    obtain ⟨b,c,-⟩ := c.split
+    have own : ∀ q ∈ p::rest, q ∈ ps ∧ q.room = k := fun q m => h.member.mp (by rw [e]; simp only [List.mem_append]; exact .inr (.inl m))
+    have home := (own p (by simp)).2
+    have z := (h.align p (own p (by simp)).1 r (home ▸ is)).1
+    simp only [Bool.and_eq_true]
+    refine ⟨List.all_eq_true.mpr fun q m => by simp [(own q m).2,home],?_⟩
+    have at_ := c.aligned p (by simp) z
+    have c' : Chain p.offset (p::rest) b := by
+      cases c with
+      | cons _ rest => exact .cons (up_idem z at_).symm rest
+    have := c'.run
+    cases s : (p::rest).getLast? with
+    | none => simp at s
+    | some s' =>
+      rw [c'.last s' s] at this
+      simpa using this
+
+/-- A room with bytes has a part with bytes, if it has nothing else. -/
+theorem Chain.idle {n stop : Nat} {ps : List Piece} (h : Chain n ps stop) (zero : n = 0) (none_ : ∀ p ∈ ps, p.size = 0) : stop = 0 := by
+  induction h with
+  | nil => exact zero
+  | @cons n stop p ps e _ ih =>
+    subst zero
+    refine ih ?_ fun q m => none_ q (by simp [m])
+    have : p.offset = 0 := by
+      rw [e]; unfold alignUp
+      split
+      · rfl
+      · rw [Nat.div_eq_of_lt (by omega),Nat.zero_mul]
+    rw [this,none_ p (by simp)]
+
+/-- What the linker adds lies in rooms of its own. -/
+structure Seat (q : Setting) (rooms : Array LayoutRoom) (e : Extra) (k offset : Nat) (r : LayoutRoom) : Prop where
+  room : rooms[k]? = some r
+  align : e.align ≠ 0 ∧ e.align ∣ r.align ∧ e.align ∣ offset
+  size : offset+e.size ≤ r.size
+  kind : e.size ≠ 0 → e.table.code = r.code ∧ (r.zero = true → e.table.zero = true) ∧ r.thread = false ∧ (e.table.note = true → r.note = true) ∧
+    e.table.change q = r.change ∧ (r.head = 0 ∨ e.table.head q = r.head ∧ offset = 0)
+  /-- A header leads to the whole room. -/
+  whole : e.table.header.isSome = true → offset = 0 ∧ e.size = r.size
+
+theorem seated_of {q : Setting} {es : List (Extra × Nat × Nat)} (all : ∀ e ∈ es, ∃ r, Seat q rooms e.1 e.2.1 e.2.2 r) : seated q rooms es = true := by
+  refine List.all_eq_true.mpr fun (e,k,offset) m => ?_
+  obtain ⟨r,s⟩ := all _ m
+  simp only [s.room,Option.any_some,Bool.and_eq_true,bne_iff_ne,beq_iff_eq,decide_eq_true_eq,Bool.or_eq_true]
+  refine ⟨⟨⟨⟨⟨s.align.1,Nat.mod_eq_zero_of_dvd s.align.2.1⟩,Nat.mod_eq_zero_of_dvd s.align.2.2⟩,s.size⟩,?_⟩,?_⟩
+  · by_cases z : e.size = 0
+    · exact .inl z
+    obtain ⟨a,b,c,d,f,g⟩ := s.kind z
+    refine .inr ⟨⟨⟨⟨⟨a,?_⟩,by rw [c]; rfl⟩,?_⟩,f⟩,g⟩
+    · cases h : r.zero
+      · exact .inr rfl
+      · exact .inl (b h)
+    · cases h : e.table.note
+      · exact .inl rfl
+      · exact .inr (d h)
+  · cases h : e.table.header with
+    | none => exact .inl rfl
+    | some _ => exact .inr (s.whole (by rw [h]; rfl))
 
 end SystemLink.Stages.LayoutRooms
+
+namespace SystemLink.Stages.LayoutResult
+open LayoutRooms
+variable {l : LayoutResult} {mine : Nat → List Piece}
+
+/-- What the rooms that C can name need. A room with merged constants can also have parts, but nobody walks it. -/
+structure Named (l : LayoutResult) (mine : Nat → List Piece) (k : Nat) (r : LayoutRoom) : Prop where
+  chain : Chain 0 (mine k) r.size
+  quiet : calm 0 (mine k)
+  place : ∃ p, l.image.places[k]? = some p ∧ p.size = r.size
+  /-- The order of the command, or that of the sections that they describe. -/
+  order : ((mine k).any (fun s => s.size != 0 && (l.owner s).isSome) = false ∧
+      (mine k).Pairwise fun p q => p.size ≠ 0 → q.size ≠ 0 → ordered q p = false) ∨
+    let row := (mine k).filter (·.size != 0)
+    row.any (fun s => (l.owner s).isSome) = true ∧ ∀ e ∈ row.zip (row.drop 1), (l.owner e.1).getD 0 ≤ (l.owner e.2).getD (2^64)
+
+/-- **Section ranges**: `__start_x` and `__stop_x` enclose the parts that C puts into `x`, in order. -/
+theorem ranges_of (h : Packed l.rooms l.pieces mine)
+    (all : ∀ p ∈ l.pieces, p.size ≠ 0 → spoken (outputName p.name) = true →
+      ∃ k r, LayoutRooms.Table l.rooms l.pieces (outputName p.name) k r ∧ (r.pool = true ∨ Named l mine k r))
+    (rest : ∀ (k : Nat) r p, (l.image.all l.rooms)[k]? = some (r,p) → p.size ≠ 0 → r.pool = false → spoken r.name = true →
+      Chain 0 (mine k) p.size ∧ ∀ s ∈ mine k, outputName s.name = r.name) : l.ranges = true := by
+  unfold LayoutResult.ranges
+  rw [Bool.and_eq_true]
+  constructor
+  · refine List.all_eq_true.mpr fun name m => h.kept ?_
+    have m := List.mem_eraseDups.mp m
+    obtain ⟨-,sp⟩ := List.mem_filter.mp m
+    rcases Classical.em (∃ p ∈ l.pieces, p.size ≠ 0 ∧ outputName p.name = name) with ⟨p,mp,z,rfl⟩|none_
+    case inr => exact .inl fun p mp z e => none_ ⟨p,mp,z,e⟩
+    obtain ⟨k,r,t,good⟩ := all p mp z sp
+    refine .inr ⟨k,r,t,fun full => ?_⟩
+    rcases good with pool|n
+    · rw [pool]; rfl
+    refine Bool.or_eq_true _ _ |>.mpr (.inr ?_)
+    obtain ⟨pl,is,size⟩ := n.place
+    cases row : (mine k).filter (·.size != 0) with
+    | nil => exact absurd row full
+    | cons s rest =>
+      have home : s.room = k := (h.member.mp (List.mem_filter.mp (by rw [row]; simp : s ∈ (mine k).filter (·.size != 0))).1).2
+      simp only [List.head?_cons,Option.bind_some,home,is,Option.any_some,Bool.and_eq_true]
+      rw [← row]
+      refine ⟨by rw [size]; exact n.chain.fills n.quiet,?_⟩
+      rcases n.order with ⟨none_,o⟩|⟨some_,o⟩
+      · rw [List.any_filter,none_]
+        exact inTurn_filter o
+      · rw [some_]
+        exact List.all_eq_true.mpr fun e me => decide_eq_true (o e me)
+  · refine List.all_eq_true.mpr fun (r,p) m => ?_
+    obtain ⟨k,at_⟩ := List.mem_iff_getElem?.mp m
+    by_cases z : p.size = 0
+    · simp [z]
+    cases po : r.pool with
+    | true => simp [po]
+    | false =>
+      cases sp : spoken r.name with
+      | false => simp [sp]
+      | true =>
+        obtain ⟨c,own⟩ := rest k r p at_ z po sp
+        have : ∃ s ∈ mine k, s.size ≠ 0 := Classical.byContradiction fun no => z (c.idle rfl fun s ms => Classical.byContradiction fun n => no ⟨s,ms,n⟩)
+        obtain ⟨s,ms,n⟩ := this
+        refine Bool.or_eq_true _ _ |>.mpr (.inr (List.any_eq_true.mpr ⟨s,(h.member.mp ms).1,?_⟩))
+        simp [n,own s ms]
+
+#print axioms ranges_of
+end SystemLink.Stages.LayoutResult
+#print axioms SystemLink.Stages.LayoutRooms.Packed.walked
+#print axioms SystemLink.Stages.LayoutRooms.seated_of

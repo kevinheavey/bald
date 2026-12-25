@@ -2180,7 +2180,7 @@ Prove that Bald's own Rust lays out every kind of x86-64 output as [`LayoutClaim
 
 **Done.** The statement, tested on Bald's layouts of all kinds with the usual options. It gives all conditions of the claim that this stream owes, under
 [hypotheses about other stages](claim-stages.md#layout), which are tested on the same links. The tests found two faults of Bald, which are fixed.
-`ImagePacking` has the steps from places in a room, one after the other, to these conditions.
+`ImagePacking` proves every condition about contents, for example the order of constructors and that `__start_x` and `__stop_x` enclose `x`, if the parts lie in their rooms one after the other.
 
 **In progress** (branch `claude/stream-125-proofs`, on top of stream 85's branch, to land after it). Proved about the shipped code, for programs, PIEs and shared libraries:
 - `HeaderKinds.headers`: the exact program headers, in GNU and LLD mode.
