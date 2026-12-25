@@ -17,6 +17,8 @@ pub enum Feature {
     Unsealed,
     /// GNU ld 2.39 and later bind protected data locally in any case.
     LocalProtected,
+    /// Other modules cannot see `__start_` and `__stop_` symbols.
+    HiddenMarkers,
 }
 
 impl Feature {
@@ -34,6 +36,7 @@ impl Feature {
             "nounique-symbol" => Self::RepeatedLocals,
             "nomemory-seal" => Self::Unsealed,
             "noextern-protected-data" => Self::LocalProtected,
+            "start-stop-visibility=hidden" => Self::HiddenMarkers,
             _ => return None,
         })
     }
@@ -47,7 +50,9 @@ impl Feature {
             Self::PlainPlt => Some(TargetOption::NomarkPlt),
             Self::KeepEndbr => Some(TargetOption::NorewriteEndbr),
             Self::LocalProtected => Some(TargetOption::NoexternProtectedData),
-            Self::Separate(_) | Self::ReportRelative | Self::RepeatedLocals | Self::Unsealed => None,
+            Self::Separate(_) | Self::ReportRelative | Self::RepeatedLocals | Self::Unsealed | Self::HiddenMarkers => {
+                None
+            }
         }
     }
 
@@ -70,6 +75,7 @@ impl Feature {
             Self::KeepEndbr => z.flags.cet.rewrite_endbr = false,
             Self::RepeatedLocals => z.flags.unique_locals = false,
             Self::Unsealed => z.flags.memory_seal = Some(false),
+            Self::HiddenMarkers => z.flags.symbols.start_stop_visibility = Some(2),
             Self::LocalProtected => {}
         }
         if let Some(name) = self.target() {
