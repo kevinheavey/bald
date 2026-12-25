@@ -299,11 +299,9 @@ theorem settleNames_come {o : Options} {inputs : List Input} {fate : Fate} {inde
   rw [thunk_same (o := {o with script, interp := o.loader r}) machine]
   exact (Fate.make_come (Linkage.make_come (by rw [(Resolved.localize_same two).1]; change AllCome .x86 _ r1.files; exact Resolved.adjust_come (r := r) h one))).1
 
-/-- The machine and the kind of output are what the options say. -/
-theorem prepare_options {o : Options} {inputs : List Input} {x : Image} (ok : prepare o inputs = .ok x) :
-    x.plan.options.machine = o.machine ∧ x.plan.options.kind = o.kind := by
-  obtain ⟨fate,index,last,_,_,settled,trimmed,_,eq,_⟩ := prepare_steps ok
-  rw [eq,trimmed.options]
+/-- Choosing names does not change the machine or the kind of output. -/
+theorem settled_options {o : Options} {inputs : List Input} {fate : Fate} {index : HashMap String Nat} (settled : settleNames o inputs = .ok (fate,index)) :
+    fate.options.machine = o.machine ∧ fate.options.kind = o.kind := by
   unfold settleNames at settled
   obtain ⟨⟨r,script⟩,_,ok⟩ := CoreLink.bind_ok.mp settled
   obtain ⟨_,_,ok⟩ := CoreLink.bind_ok.mp ok
@@ -315,6 +313,13 @@ theorem prepare_options {o : Options} {inputs : List Input} {x : Image} (ok : pr
   · simp only [Id.run_bind]
     split <;> exact ⟨rfl,rfl⟩
   · exact ⟨rfl,rfl⟩
+
+/-- The machine and the kind of output are what the options say. -/
+theorem prepare_options {o : Options} {inputs : List Input} {x : Image} (ok : prepare o inputs = .ok x) :
+    x.plan.options.machine = o.machine ∧ x.plan.options.kind = o.kind := by
+  obtain ⟨fate,index,last,_,_,settled,trimmed,_,eq,_⟩ := prepare_steps ok
+  rw [eq,trimmed.options]
+  exact settled_options settled
 
 /-- Where a section of the plan comes from. -/
 structure Rooted (gs : List ObjectFile) (x : Image) (a : Atom) where

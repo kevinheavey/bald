@@ -132,6 +132,23 @@ def Asked (files : CoreLink.Files) (args : List String) (own : Options) (f : Lin
   ∃ j src o inputs, LinkReference.Equivalence.Hands files args j ∧ (LinkReference.System.opened j : CoreLink.Snapshot _).run files = .ok (src,o,inputs) ∧
     LinkReference.System.informed j o inputs = .ok own ∧ j.finish = f ∧ own.machine = .x86
 
+/-- The claim for system links is about commands that `Asked` describes. In particular, `Covers` says that their program is for x86-64. -/
+theorem asked_of_asks {files : CoreLink.Files} {args : List String} {p : Meaning.Selection} (asks : LinkReference.Equivalence.AsksSystem files args p) :
+    ∃ own f, Asked files args own f := by
+  obtain ⟨hands,opened,selected,covers,_⟩ := asks
+  unfold LinkReference.System.program at selected
+  obtain ⟨⟨_,_,_⟩,again,selected⟩ := LinkReference.System.snap_ok.mp selected
+  cases opened.symm.trans again
+  obtain ⟨own,informed,selected⟩ := CoreLink.bind_ok.mp (LinkReference.System.lift_ok.mp selected)
+  obtain ⟨⟨fate,index⟩,settled,selected⟩ := CoreLink.bind_ok.mp selected
+  obtain ⟨⟨last,atoms⟩,trimmed,selected⟩ := CoreLink.bind_ok.mp selected
+  cases selected
+  obtain ⟨_,_,trimmed⟩ := trim_exact trimmed
+  refine ⟨own,_,_,_,_,_,hands,opened,informed,rfl,?_⟩
+  simp only [Meaning.Covers,Bool.and_eq_true,beq_iff_eq] at covers
+  rw [← covers.1,trimmed.options]
+  exact (settled_options settled).1.symm
+
 /-- What stream 128 proves about the parser. `Sized` says that the command fits into the memory of Bald's lists. -/
 structure Claim (read : CoreLink.Files → List String → Option Settings) (Sized : CoreLink.Files → List String → Prop) : Prop where
   sound : ∀ files args own f s, Sized files args → Asked files args own f → read files args = some s → s.Agrees own f
