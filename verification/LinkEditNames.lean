@@ -51,7 +51,7 @@ def Object.unify (o : Object) : Object := Id.run do
       {s with relocs := s.relocs.map fun r => {r with sym := target r.sym}
               group := s.group.map fun (w,sig,ms) => (w,target sig,ms)}}
 
-/-- Give the relocations that name one of these definitions an undefined symbol instead. GNU ld wraps references from
+/-- Give the relocations that name a definition of `foo` or `__real_foo` an undefined symbol instead. GNU ld wraps references from
 other files only. LLD also wraps those in the file that defines the name. -/
 def Object.detach (names : List Name) (o : Object) : Object := Id.run do
   let used : Std.HashSet Nat := o.sections.foldl (fun m s => s.relocs.foldl (fun m r => m.insert r.sym) m) {}
@@ -59,7 +59,7 @@ def Object.detach (names : List Name) (o : Object) : Object := Id.run do
   let mut moved : Std.HashMap Nat Nat := {}
   for h : i in [:o.symbols.size] do
     let s := o.symbols[i]
-    if s.isLocal || !s.defined || !names.contains s.name || !used.contains i then continue
+    if s.isLocal || !s.defined || wrapped names s.name == s.name || !used.contains i then continue
     moved := moved.insert i symbols.size
     symbols := symbols.push {name := s.name, info := 16, sect := 0}
   if moved.isEmpty then return o
