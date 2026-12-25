@@ -834,6 +834,7 @@ The suite replaced 379 Kani harnesses:
   `Interned` ask. `Whole` lists what it takes from the other parts and what is assumed. If Bald leaves a name undefined, the
   reference has no definition of it that the program can contain (`Whole.undefined`), also if only the command uses the name.
   With `groups_exact` this gives `Bound` (`Whole.claimed`).
+  Bald defines no name itself if the program has a definition of it in a section that Bald keeps (`Whole.own`).
   In GNU mode Bald defines each name that the reference places (`Whole.owns`). That includes names that only the command asks for (`Carried.asked`). For `__start_X` and
   `__stop_X` it assumes that Bald's search finds each section of which the reference places the bounds. A reference of the link comes from the command or from an undefined symbol of a file that it takes (`referred` in
   [LinkReferenceTargets](../verification/LinkReferenceTargets.lean)).
