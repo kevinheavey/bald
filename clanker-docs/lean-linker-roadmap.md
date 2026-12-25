@@ -2368,9 +2368,9 @@ The proof found gaps in the detailed description, such as two copies of one stri
 [conditions](link-claim.md#what-a-file-has-to-mean) say more now, and for each addition the tests have a file that only it refuses.
 Kevin Heavey has seen its plain words and wants the full version in this form.
 
-[Programs with a loader and shared libraries](short-dynamic.md) are described too, with a model of the dynamic loader. The whole reaches 1,455 lines. It is tested in the same way, with real processes,
-damaged files and random links. The proof that the detailed description implies it [has begun](short-dynamic.md): both read tables, entries, names, versions and hash tables alike, and what the
-loader writes into each word is proved. It found a fault in Bald: names of one
+[Programs with a loader and shared libraries](short-dynamic.md) are described too, with a model of the dynamic loader. The whole reaches 1,479 lines. It is tested in the same way, with real processes,
+damaged files and random links. The proof that the detailed description implies it [has begun](short-dynamic.md): both read tables, entries, names, versions, version scripts, libraries and hash tables alike, what the
+loader writes into each word is proved, and so are the conditions on the loader's tables and much of what the file asks the loader for. It found a fault in Bald: names of one
 indirect function with different addresses, in static Rust programs. It also found [several in GNU ld and LLD](short-dynamic.md#differences-between-linkers).
 
 **Next**, in this order:
@@ -2381,8 +2381,10 @@ indirect function with different addresses, in static Rust programs. It also fou
   another member too early. Also, programs without a loader follow GNU ld's rules there, even with `--flavor ld.lld`. Then `--icf`.
   Test the replacements for APX instructions, which need a newer assembler.
 - **Output with a loader.** Patterns in quotes, brackets and `extern "C++"` in version scripts, and a dynamic list together with `-Bsymbolic`. Until then no file is right for such a command.
+  Links with shared libraries by LLD's rules (`--flavor ld.lld`) aren't covered either.
   Check the search for a placement and the clauses against more real programs.
-- **Proofs.** Prove that the detailed description implies the short one for the other kinds of output: programs with a loader and shared libraries.
+- **Proofs.** Prove that the detailed description implies the short one for the other kinds of output: programs with a loader and shared libraries. Next is the step from the names that the file asks for to the
+  symbols of the objects, then the exported names as a whole, copies, and what all of this means in a process.
   Then prove that it is strict: two outputs that meet it for one command load as equivalent programs, up to [what it leaves open](short-program.md#what-it-leaves-open).
   Prove [ShortCheck](../verification/ShortCheck.lean) sound as far as the tests need it.
 - **Formats.** Where the description needs a table's contents, say which bytes encode the table instead of how to parse them, and
