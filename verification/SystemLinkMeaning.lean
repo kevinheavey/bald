@@ -1022,9 +1022,10 @@ def directory : Bool :=
   o.tags.all fun (tag,s) => (c.strings tag).contains (some (letters s)))
 
 /-- What a loader knows of a program or library besides what the command asks for itself, such as DT_FILTER. The tags after the first ones are
-those of the hash table, of versions, of relocations, flags, and of the PLT for x86-64. DT_GNU_FLAGS_1 is there for `-z unique`. -/
+those of the hash table, of versions, of relocations, flags, and of the PLT for x86-64. DT_GNU_FLAGS_1 is there for `-z unique`.
+Relocations have their addend with them, so a table of the other kind (DT_REL) would be one that no other condition looks at. -/
 def understood : Bool := (c.view.tags.isEmpty || (c.view.tags.lookup 0x6ffffdf4).getD 0 == if c.options.lone then 1 else 0) && c.view.tags.all fun (tag,_) =>
-  tag ≤ 37 || c.options.tags.any (·.1 == tag) || [0x6ffffdf4,0x6ffffef5,0x6ffffef6,0x6ffffef7,0x6ffffff0,0x6ffffff9,0x6ffffffa,0x6ffffffb,0x6ffffffc,0x6ffffffd,0x6ffffffe,0x6fffffff,0x70000000,0x70000001,0x70000003].contains tag
+  tag ≤ 37 && ![17,18,19].contains tag || c.options.tags.any (·.1 == tag) || [0x6ffffdf4,0x6ffffef5,0x6ffffef6,0x6ffffef7,0x6ffffff0,0x6ffffff9,0x6ffffffa,0x6ffffffb,0x6ffffffc,0x6ffffffd,0x6ffffffe,0x6fffffff,0x70000000,0x70000001,0x70000003].contains tag
 
 /-- When functions are bound, and flags for the file as a whole. Nothing can unload or reopen a program, so two of
 them only count for a shared object. -/
@@ -1090,9 +1091,9 @@ def exportsName (k : Key) (row : Nat) : Bool := (do
   let lent := (c.place k matches .layout _) && limits.contains name && c.link.source.libraries.any fun l =>
     l.symbols.any fun y => y.defined && y.name == name && y.kind == info%16 && y.size == size
   guard (lent || (size == extent || own && size == 0) && (info%16 == kind || own && info%16 == 2))
-  -- The loader adds no load address to a symbol with SHN_ABS, unless it is thread-local. For `--defsym g=v+8`, GNU ld uses
+  -- The loader adds no load address to a symbol with SHN_ABS, unless it is thread-local, and to all others it does. For `--defsym g=v+8`, GNU ld uses
   -- it although `v` moves.
-  guard (c.view.kind == 2 || info%16 == 6 || (c.place k matches .absolute _) || (← c.view.tags.lookup 6 >>= fun t => c.number (t+24*row+6) 2) != 0xfff1)
+  guard (c.view.kind == 2 || info%16 == 6 || (c.place k matches .absolute _) == ((← c.view.tags.lookup 6 >>= fun t => c.number (t+24*row+6) 2) == 0xfff1))
   match c.place k with
   | .inside g n off =>
     let d := c.link.source.files[g]!.sections[n]!
@@ -1152,17 +1153,21 @@ def requests : Bool :=
   (List.range (c.places.count-1)).all fun i =>
     let row := i+1
     match c.view.symbol c.bytes row, c.view.attributes c.bytes row with
-    | some s, some (info,_,_) =>
+    | some s, some (info,other,_) =>
       if s.defined then mine.contains row || c.alias row s || c.incidental row s else
-      if !asked.contains row then true else
-        let name := ofLetters s.name
+      let name := ofLetters s.name
+      -- glibc takes a row with a value for a definition if another file looks for the name.
+      let given := s.value == 0 || (name :: s.version.toList.map fun (_,v) => name ++ "@" ++ ofLetters v).any fun n =>
+        (index[n]?).any fun k => c.plan.function k && c.calls s.value k true
+      given && if !asked.contains row then true else
         -- An object can ask for it with its version or without.
         let strong := (name :: s.version.toList.map fun (_,v) => name ++ "@" ++ ofLetters v).any fun n =>
           (index[n]?).any fun k => c.link.source.globals[k]!.firm
         let optional := info/16 == 2
         -- GNU ld can keep a request for `__tls_get_addr` that a library makes as well.
         let common := s.version.isNone && (index[name]?).any fun k => c.link.source.globals[k]!.wanted || c.link.source.globals[k]!.excused
-        optional != strong && (optional || c.shared || common || provided.contains (s.name,s.version))
+        -- A loader takes a local or hidden row itself, and doesn't look for the name.
+        info/16 != 0 && other % 4 == 0 && optional != strong && (optional || c.shared || common || provided.contains (s.name,s.version))
     | _, _ => false
 
 /-- The addresses of exactly `n` records, each of which has the distance to the next one at `link`. The last one has 0 there, where a loader stops. -/
@@ -1174,7 +1179,8 @@ def chain (link : Nat) : Nat → Nat → Option (List Nat)
     guard (step != 0)
     return a :: (← chain link (n+1) (a+step))
 
-/-- A loader goes through all records of versions, and through the names in each. The number of a name that the file asks for has a record. glibc refuses packed relocations
+/-- A loader goes through all records of versions, and through the names in each. The number of each name has a record. glibc looks for each version that the file
+needs, also if no name has it, unless the record says that it can be missing. It refuses packed relocations
 if the file doesn't ask for the version of glibc that knows them. Symbol 0 is the empty one, which has to be local. -/
 def versioned : Bool :=
   let records := fun (table count link names first last : Nat) => match c.view.tags.lookup table, c.view.tags.lookup count with
@@ -1183,7 +1189,9 @@ def versioned : Bool :=
     | _, _ => false
   records 0x6ffffffe 0x6fffffff 12 2 8 12 && records 0x6ffffffc 0x6ffffffd 16 6 12 4 &&
     (c.view.tags.lookup 0x6ffffff0).all (fun t => (List.range c.places.count).all fun row =>
-      (c.view.symbol c.bytes row).any (·.defined) || (c.number (t+2*row) 2).any fun v => v % 0x8000 ≤ 1 || (c.view.versions.lookup (v % 0x8000)).isSome) &&
+      (c.number (t+2*row) 2).any fun v => v % 0x8000 ≤ 1 || (c.view.versions.lookup (v % 0x8000)).isSome || (c.view.own.lookup (v % 0x8000)).isSome) &&
+    (c.view.versions.all fun (i,library,v) => (c.strings 1).contains (some library) &&
+      (c.view.optional.contains i || c.link.source.libraries.any fun l => letters l.soname == library && l.versions.any (letters · == v))) &&
     ((c.view.tags.lookup 36).isNone || !(c.strings 1).contains (some (letters "libc.so.6")) ||
       c.view.versions.any fun (_,library,v) => library == letters "libc.so.6" && v == letters "GLIBC_ABI_DT_RELR") &&
     (c.places.count == 0 || (c.view.attributes c.bytes 0).any fun (info,_) => info/16 == 0)
@@ -1206,7 +1214,7 @@ def aliases : Bool := c.view.entries.all fun e => c.view.machine.request e.code 
           c.renamed u.name || c.link.source.shadowed i u || c.shows u.name s.value
 
 /-- The hash tables find exactly the defined names, and those of functions in libraries to which a program gives an address (`publishes`). A loader also looks for the names of other files here, so a table for no names has to be sound, too. -/
-def hashed : Bool := c.view.tags.isEmpty || c.places.count == 0 || c.view.tags.lookup 11 == some 24 &&
+def hashed : Bool := c.view.tags.isEmpty || c.places.count == 0 && (c.view.tags.lookup 4).isNone && (c.view.tags.lookup 0x6ffffef5).isNone || c.view.tags.lookup 11 == some 24 &&
   let symbols := (List.range c.places.count).map (c.view.symbol c.bytes)
   let names := symbols.map fun s => (s.map View.Symbol.name).getD []
   let defined := symbols.zipIdx.filterMap fun (s,i) => if s.any fun y => y.defined || y.value != 0 then some i else none
@@ -1270,20 +1278,24 @@ def headers : Bool :=
   (c.shared || c.view.segments.any fun s => s.kind == 1 && s.offset ≤ Elf.number c.bytes 32 8 &&
     Elf.number c.bytes 32 8 + 56*Elf.number c.bytes 56 2 ≤ s.offset+s.filesz) &&
   (c.silent || c.view.access.any (·.1.kind == 0x6474e551)) &&
+  -- glibc takes the load address of a program from this header.
+  (c.shared || c.view.kind == 2 || c.view.interp.isNone || c.view.segments.any (·.kind == 6)) &&
   c.view.access.all fun (s,f,align) =>
     (s.kind != 1 || s.memsz == 0 || f &&& 3 != 3 && f &&& 4 != 0) &&
     (s.filesz == 0 || ![2,3,4,6,7,0x6474e550,0x6474e552,0x6474e553].contains s.kind || c.near s.vaddr s.filesz == some s.offset) &&
+    (![2,3,4,6,0x6474e550,0x6474e553].contains s.kind || s.filesz == s.memsz) &&
     (s.kind != 6 || s.offset == Elf.number c.bytes 32 8 && 56*Elf.number c.bytes 56 2 ≤ s.filesz) &&
     (s.kind != 7 || s.filesz ≤ s.memsz && align != 0 && s.vaddr % align == 0) &&
     (s.kind != 0x6474e551 || (f &&& 1 == 1) == o.execStack || f &&& 1 == 1 && c.silent) &&
     (s.kind != 0x6474e552 || c.view.access.any fun (t,g,_) => t.kind == 1 && g &&& 2 != 0 && t.vaddr ≤ s.vaddr && s.vaddr+s.memsz ≤ (t.vaddr+t.memsz+4095)/4096*4096)
 
-/-- glibc refuses other alignments of loaded segments. If the image moves, it has to stay a multiple of what each section asks for. Memory can hold the
-thread-local storage. -/
+/-- glibc refuses other alignments of loaded segments. If the image moves, it has to stay a multiple of what each section asks for. Each thread gets no more
+memory than all thread-local sections of the inputs need. A linker can keep some that nothing uses. -/
 def stepped : Bool := c.view.access.all fun (s,_,align) =>
   (s.kind != 1 || s.memsz == 0 || align % 4096 == 0 && 2^align.log2 == align && s.vaddr % align == s.offset % align &&
     (c.view.kind == 2 || c.present.all fun (i,base) => (c.data i).align ≤ 4096 || base < s.vaddr || s.vaddr+s.memsz ≤ base || align % (c.data i).align == 0)) &&
-  (s.kind != 7 || s.memsz ≤ 2^47)
+  (s.kind != 7 || s.memsz ≤ c.link.source.files.foldl (init := align) fun n f => f.sections.foldl (init := n) fun n d =>
+    if d.tls then n+d.size+d.align else n)
 
 /-- A program starts at its entry point. Without the symbol, GNU ld starts it at the first code. Some shared objects can be run, too. -/
 def enters : Bool := match (c.link.source.index[c.options.entry.getD "_start"]?).map fun k => (k,c.place k) with
