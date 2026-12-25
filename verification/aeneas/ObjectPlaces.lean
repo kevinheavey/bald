@@ -442,6 +442,27 @@ theorem of_known (a : Areas) (executable written : Bool) (called : Slice Std.U8)
     | false => exact data
   · exact data
 
+/-- **The right permissions.** New room is where the patch's segments have the permissions: code goes to the area for code, constants to
+the one for constants, and what is written to the one for data or to the part that the loader protects later. -/
+theorem of_exact (a : Areas) (executable written : Bool) (called : Slice Std.U8) : Gives (Areas.of a executable written called) fun r =>
+    (executable = true → r.1 = a.code) ∧ (executable = false → written = false → r.1 = a.rodata) ∧
+      (executable = false → written = true → r.1 = a.data ∨ r.1 = a.relro) := by
+  unfold Areas.of
+  cases executable with
+  | true => exact Gives.ret ⟨fun _ => rfl,fun h => (by cases h),fun h => (by cases h)⟩
+  | false =>
+  cases written with
+  | false => exact Gives.ret ⟨fun h => (by cases h),fun _ _ => rfl,fun _ h => (by cases h)⟩
+  | true =>
+  refine Gives.step fun i _ => ?_
+  show Gives (if (i != 0#u64) = true then _ else _) _
+  split
+  · refine Gives.step fun s _ => Gives.step fun b _ => ?_
+    cases b with
+    | true => exact Gives.ret ⟨fun h => (by cases h),fun _ h => (by cases h),fun _ _ => .inr rfl⟩
+    | false => exact Gives.ret ⟨fun h => (by cases h),fun _ h => (by cases h),fun _ _ => .inl rfl⟩
+  · exact Gives.ret ⟨fun h => (by cases h),fun _ h => (by cases h),fun _ _ => .inl rfl⟩
+
 /-! ## One section, and all of them -/
 
 /-- What is known between two sections. -/
@@ -635,6 +656,7 @@ theorem place_all_known {held : H} {land : Land} (R : Rests once inst held land)
   · obtain ⟨rfl,rfl⟩ := Prod.mk.inj (ParseRun.same (step.symm.trans (RangeSteps.stop lo hi lt)))
     exact Gives.ret fun _ => ⟨l',s',now',more,fun i h => each i (by omega)⟩
 
+#print axioms of_exact
 #print axioms place_all_known
 
 end ObjectPlaces
