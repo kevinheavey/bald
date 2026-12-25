@@ -3731,6 +3731,8 @@ do for a covered line.
   does between the two functions.
 - [CommandFinish](../verification/aeneas/CommandFinish.lean): `entry_added` says when the parser adds the entry point to the undefined names, and that
   nothing else changes. `finished_agrees` goes from the last word to `LinkArgs`. It assumes that the driver's earlier steps keep the options (`Finished`).
+- [CommandSteps](../verification/aeneas/CommandSteps.lean): `finish_view` says that `bald_args_finish::finish` keeps the options of a GNU ELF command that
+  needs no script (`Simple`), whatever the functions of `Rest` return. `View` has these options. `CommandEnd.end_agrees` joins it with `finished_agrees`.
 - [ScriptRanks](../verification/aeneas/ScriptRanks.lean) in the shared entry `input-rank`: `EntryRanks::next` gives the names in a script their
   ranks. Neighbours share a rank exactly if they are in one GROUP (`ranks_alike`), and a script inside a group passes
   its own rank on (`next_outer`). For the inputs of the command, `scan_ranks_count` in

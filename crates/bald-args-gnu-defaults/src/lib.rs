@@ -155,6 +155,17 @@ pub fn lld_version<const GNU_COMPATIBLE: bool>() -> String {
     format!("bald LLD 23.1.1 compatible (bald-{version}){gnu}\n")
 }
 
+/// The file of a map for `output`. In a directory it gets the output's name.
+pub fn map_file(path: &Path, output: &Path) -> PathBuf {
+    let mut path = map_path(path, output);
+    if path.is_dir() {
+        let mut name = output.file_name().unwrap_or_default().to_os_string();
+        name.push(".map");
+        path.push(name);
+    }
+    path
+}
+
 /// Replace only the first percent, preserving native paths on every platform.
 pub fn map_path(path: &Path, output: &Path) -> PathBuf {
     #[cfg(unix)]

@@ -198,10 +198,11 @@ instance world : Foreign Unit where
   type11 := Unit
   type12 := Unit
   type13 := Unit
-  function0 := ok ()
+  function0 s := ok (.Ok (),s)
   function1 := ok ()
   function2 := ok ()
   function3 := ok ()
+  function4 := ok ()
 
 theorem begins : ∃ s : bald_args_state.ParseState (σ := Unit), bald_args_state.ParseState.Insts.CoreDefaultDefault.default = ok s := by
   obtain ⟨_,i,_⟩ := CommandStart.input

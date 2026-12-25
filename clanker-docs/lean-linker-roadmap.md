@@ -1506,12 +1506,12 @@ Two sessions share what is left. **90a** has `Opens` and `parse_options`.
   stays outside.
 - Options that Bald accepts and the reference refuses, found by the random layouts of stream 125: `-z rodynamic`, `-z nosectionheader`, and
   `--image-base=` for PIEs and shared libraries. No surveyed link has the first two.
-- `CommandFinish.finished_agrees` follows the options into `LinkArgs`. It proves how the entry point joins the undefined names, and assumes that
-  the steps of `finish_parse` before that change no option which decides what the output means (`Finished`). These steps settle the requests that
-  the words left, which `CommandSettle` proves, and handle files, scripts and other formats.
-  Until 2026-12-25 `Finished` also asked that these steps leave whole parts of the state alone, and Bald never did that: they take the request for
-  a build ID, and say whether a later link can patch the output. Now it names the options that must stay (`CommandHanded.Kept`). Two `--defsym` for one
-  name are still outside, since `finish_parse` makes assignments of a script from them.
+- `CommandEnd.end_agrees` follows the options into `LinkArgs`, for a command without a script. The crate `bald-args-finish` has the steps after the
+  words in their order, and is translated. What they need from files, for messages, for scripts and for other formats is behind the trait `Rest`,
+  about which the theorem assumes nothing. It starts at a state with the options of the words (`CommandEnd.Ready`). Two pieces of code before that
+  aren't translated: `settle_front`, which calls the proved `CommandSettle.settled`, and the part of `parse_with_diagnostics_inner` between the
+  parser and `finish_parse`, which chooses the emulation, reads order files and prints versions. Move them into the crate in the same way.
+  Aeneas repeats the rest of a function after each branch, so each function there has few of them.
 - `CommandWitness` has a command, with its files, that meets all hypotheses of `CommandAsked.options_claim`, and `CommandDriver` shows that the
   assumptions about the driver (`CommandClaim.Driver`) can hold. Prove them about Bald: its search for libraries, and two steps for library scripts,
   to look in one more directory and to open the file of an INCLUDE (`CommandFiles.Scripts`). `ScriptReader` has the rest of the reader.
