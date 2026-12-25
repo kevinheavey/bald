@@ -117,6 +117,13 @@ end Literal
 
 namespace LinkEvaluate
 open LinkReference LinkObjects CoreLink
+/-- The answer of a step, hidden from the unifier. -/
+@[irreducible] def go {α : Type} (x : Snapshot α) (s : Files) : ResultOf α := x.run s
+theorem go_is {α : Type} (x : Snapshot α) (s : Files) : go x s = x.run s := by unfold go; rfl
+theorem go_bind {α β : Type} (x : Snapshot α) (f : α → Snapshot β) (s : Files) : go (x >>= f) s = (go x s).bind fun v => go (f v) s := by simp only [go_is]; rfl
+theorem go_pure {α : Type} (x : α) (s : Files) : go (pure x) s = .ok x := by rw [go_is]; rfl
+theorem go_lift {α : Type} (x : ResultOf α) (s : Files) : go (Disk.lift x) s = x := by rw [go_is]; cases x <;> rfl
+theorem ok_bind {α β : Type} (x : α) (f : α → ResultOf β) : (Except.ok x : ResultOf α).bind f = f x := (rfl)
 /-- The relocation tables of a section without a hash map, whose places the kernel can't compute since they depend on the size of a word. -/
 theorem tables_plain (f : Relr.Elf.Objects.FileInfo) (i : Nat) :
     (SystemLink.relocTables f).getD i #[] = (f.sections.toList.filter fun t => t.relocations && t.info == i).toArray := by

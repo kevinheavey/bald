@@ -721,7 +721,7 @@ shows. It has a copy of the conditions, so change both together:
 - [ArrangeWitness](../verification/aeneas/ArrangeWitness.lean) shows with two small ELF objects ([LinkShared](../verification/LinkShared.lean)) that
   these assumptions can hold together. The objects share `.text`, `.data` and `.bss`, a COMMON symbol joins `.bss`, and the reference leaves out an
   empty `.bss`. `example_runs` gives `Ran` for every program that the reference can select for this link, and `example_holds` derives Bald's layout from it. The
-  request is the one of the command `-static -o out a.o b.o`, but `Asks` and `Linked` are not proved here. The example has no constructors, merged sections or unwind records, and nobody ran Bald's `arrange` in Lean for it.
+  request is the one of the command `-static -o out a.o b.o`, and [LinkSharedAsks](../verification/LinkSharedAsks.lean) proves `Asks` and that the reference links it. The example has no constructors, merged sections or unwind records, and nobody ran Bald's `arrange` in Lean for it.
 - LLD mode is open for the whole stage: `ArrangeClaims` is about GNU mode.
 - Merged sections and the note for a build ID go to the output section where GNU ld puts them (`others`, `near`, `added`). A section of the binners gets
   `SHF_ALLOC` or `SHF_TLS` later only from such a part (`Made.marks`). One without inputs of the binners has both as its part has them (`added`).

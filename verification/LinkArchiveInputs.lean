@@ -2,7 +2,7 @@ import LinkArchiveReads
 
 /-! The finishing stage leaves both files as they are. -/
 namespace LinkArchive
-open LinkReference LinkObjects LinkPlan Relr.Elf CoreLink
+open LinkReference LinkObjects LinkPlan Relr.Elf CoreLink LinkEvaluate
 set_option maxRecDepth 100000
 set_option maxHeartbeats 0
 set_option cbv.maxSteps 100000000
