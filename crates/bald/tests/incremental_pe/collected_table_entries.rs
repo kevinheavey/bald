@@ -119,3 +119,36 @@ fn an_initializer_goes_with_a_function_that_many_objects_stop_calling() {
         }
     }
 }
+
+/// A program's own table may lie in `.rdata`, between suffixes of its choice.
+/// A section that a compiler named after its COMDAT is no table's.
+#[test]
+fn an_entry_of_a_table_in_rdata_goes_with_the_function_an_edit_no_longer_calls() {
+    let Some(t) = P::with_tools() else { return };
+    let object = |name: &str, body: &str| assemble_for(&t, "x86_64-pc-windows-msvc", name, body);
+    let entry = |body: &str| object("entry", &format!(".text\n.globl entry\nentry: {body}\nret\n"));
+    let entries = |fresh: bool| {
+        let (rdata, log) = section(&t, &["entry.obj", "kept.obj"], b".rdata", fresh);
+        (rdata.windows(8).filter(|&word| word == b"an entry").count(), log)
+    };
+    for (name, table) in
+        [(".rdata$table_m", true), (".rdata$inner", false), (".rdata$r", false), (".debug_frame$inner", false)]
+    {
+        object(
+            "kept",
+            &format!(
+                ".section .text,\"xr\",discard,inner\n.globl inner\ninner: ret\n\
+                 .section {name},\"dr\",associative,inner\n.ascii \"an entry\"\n"
+            ),
+        );
+        for body in ["call inner", "nop\ncall inner"] {
+            entry(body);
+            assert_eq!(entries(false).0, usize::from(name.starts_with(".rdata")), "{name} {body}");
+        }
+        entry("nop");
+        let (left, log) = entries(false);
+        assert_eq!(entries(true).0, 0, "{name}");
+        assert_eq!(log.contains("patch-link"), !table, "{name}: {log}");
+        assert!(!table || left == 0, "{name}: {log}");
+    }
+}
