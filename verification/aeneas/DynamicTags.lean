@@ -598,5 +598,30 @@ theorem listed (s : Slice OutputSection) (shared android : Bool) (init fini : Op
       simp only [global_simps]; rfl
     simp only [n_,m_,j_,i_,h_,g_,f_,d_,c_,b_,a_,start_,tags,List.append_assoc,List.nil_append]; rfl
 
+/-- Nothing in every table. -/
+macro "blank" : tactic => `(tactic| repeat' first
+  | exact (none : Option _) | exact false | exact (0#u8) | exact (0#u16) | exact (0#u32) | exact (0#u64) | exact (0#usize) | exact ()
+  | exact (Slice.from [] (by simp)) | exact (alloc.vec.Vec.from [] (by simp)) | exact (⟨[]⟩ : std.collections.hash.map.HashMap _ _)
+  | exact (⟨[]⟩ : std.collections.hash.set.HashSet _) | constructor!)
+
+def nothing : bald_output_dyn_tags.TableLayout := by blank
+def section_ : OutputSection := by blank
+
+/-- Room for nine tags. -/
+def bare : bald_output_dyn_tags.TableLayout :=
+  { nothing with dynamic := { nothing.dynamic with layout := { nothing.dynamic.layout with dyn_count := 9#u64 } } }
+
+/-- One section that can be written, which stands for each table. -/
+def one : Slice OutputSection := .from [{ section_ with addr := 4096#u64, size := 24#u64, flags := 3#u64 }] (by simp; scalar_tac)
+
+/-- The assumptions of `listed` can hold together. -/
+theorem plain_bare : Plain bare ∧ bare.dynamic.layout.dyn_count.val ≤ Std.Usize.max :=
+  ⟨⟨rfl,rfl,rfl,rfl,rfl,rfl⟩,by simp only [bare]; scalar_tac⟩
+
+-- Bald's code gives the symbols, their size, the strings, their size and DT_DEBUG.
+#guard (match (bald_output_dyn_tags.entries .X86_64 one false false none none bare).match with
+  | .ok (.Ok v) => some (rows v) | _ => none) = some [(6,4096),(11,24),(5,4096),(10,0),(21,0),(0,0),(0,0),(0,0),(0,0)]
+
 #print axioms listed
+#print axioms plain_bare
 end DynamicTags
