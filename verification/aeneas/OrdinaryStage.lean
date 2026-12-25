@@ -77,7 +77,9 @@ theorem placed (total : SectionKeys.Total σ)
           ∀ a : BaldStage.Addresses, a.outputs = final_.val.map staged →
             a.segments = A.segments.val.map (fun g => final (DefaultCalls.mapped g)) → a.finish = finish.val →
             Paged a (UScalar.val (ty := .U64) o.pages.load) → a.headers ≤ o.headers.val →
-            Sited (outs.val.map staged) a ∧ Alone a ∧ (∃ start, Laid (ss.map staged) (ss'.map staged) a start) ∧ DefaultStage.Covers order.slice ss' a ∧
+            Sited (outs.val.map staged) a ∧ Alone a ∧
+            (0 < a.headers → ∀ g ∈ a.segments, UScalar.val (ty := .U64) g.offset = 0 → g.vaddr.val ≤ UScalar.val (ty := .U64) o.base) ∧
+            (∃ start, Laid (ss.map staged) (ss'.map staged) a start) ∧ DefaultStage.Covers order.slice ss' a ∧
             (∀ (k : Nat) s o', outs.val[k]? = some s → a.outputs[k]? = some o' → s.flags.val.testBit 1 → bytes s.name ≠ str ".bss" → o'.size = s.size) ∧
             (Threaded outs ss (A.memory.val + ((ss.map LoadCosts.hang).sum + o.word.val)) →
               LayoutPlaces.Threads (a.outputs.map TlsStage.view) a.loads ∧ LayoutPlaces.Leading (a.outputs.map TlsStage.view) ∧
@@ -256,7 +258,7 @@ theorem placed (total : SectionKeys.Total σ)
     obtain ⟨n,-,g⟩ := fetch f
     obtain ⟨x,h,kept⟩ := back g
     exact ⟨x,List.mem_of_getElem? h,kept⟩),loads,off,fun p => (both p).1,filed,fun a outputs segments ends paged heads => ?_⟩
-  obtain ⟨sited,laid_,covers,alone,runs,closed,extent,fenced,held⟩ := all_ a outputs segments ends paged heads
+  obtain ⟨sited,laid_,covers,alone,low_,runs,closed,extent,fenced,held⟩ := all_ a outputs segments ends paged heads
   -- There are at most 20 LOADs.
   have few : v.val.length ≤ 20 := by
     obtain ⟨v',run',loads_⟩ := LoadGroups.grouped r (over grouped outs') order.slice (ss.map grouped) (ordered row) R.grouping.1
@@ -297,7 +299,7 @@ theorem placed (total : SectionKeys.Total σ)
       unfold SectionLoads.perm
       rw [show SectionLoads.writable (grouped s) = SectionLoads.writable (grouped t) from w,
         show ((grouped s).flags &&& 4#u64 != 0#u64) = ((grouped t).flags &&& 4#u64 != 0#u64) from x]
-  refine ⟨sited.earlier (by simp [len]) fun k x y f f' => ?_,alone,laid_,covers,?sizes,?threads,?relro,?lodged,closed,extent,fun relro => fenced (ahead relro),held,?_⟩
+  refine ⟨sited.earlier (by simp [len]) fun k x y f f' => ?_,alone,low_,laid_,covers,?sizes,?threads,?relro,?lodged,closed,extent,fun relro => fenced (ahead relro),held,?_⟩
   case sizes =>
     intro k s o' f f' on name_
     have on' : o'.flags.val.testBit 1 := by

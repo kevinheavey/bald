@@ -148,7 +148,8 @@ theorem assigned {outs : Slice Step.Section} {order : Slice LoadBody.Id} {ss : L
       FilePlaces.Placed (over filed outs') (over filed final_) order finish.val A.file.val ∧
       ∀ a : BaldStage.Addresses, a.outputs = final_.val.map staged → a.segments = A.segments.val.map (fun g => final (mapped g)) →
         a.finish = finish.val → Paged a (UScalar.val (ty := .U64) o.pages.load) → a.headers ≤ o.headers.val →
-        Sited (outs.val.map staged) a ∧ (∃ start, Laid (ss.map staged) (ss'.map staged) a start) ∧ Covers order ss' a ∧ Alone a ∧ Runs (ss'.map staged) a ∧ Ends (ruled o bss) T ss ss' a ∧
+        Sited (outs.val.map staged) a ∧ (∃ start, Laid (ss.map staged) (ss'.map staged) a start) ∧ Covers order ss' a ∧ Alone a ∧
+          (0 < a.headers → ∀ g ∈ a.segments, UScalar.val (ty := .U64) g.offset = 0 → g.vaddr.val ≤ UScalar.val (ty := .U64) o.base) ∧ Runs (ss'.map staged) a ∧ Ends (ruled o bss) T ss ss' a ∧
           (o.separate = .Loadable → ∀ h ∈ a.loads, h.segment.offset + h.segment.filesz ≤ a.finish) ∧
           (RelroPlace.Ahead (ruled o bss) T ss ss' → Fenced A.relro a) ∧ ∃ low ≤ o.base.val, o.base.val < low + UScalar.val (ty := .U64) o.pages.load ∧ Held low A.memory.val ((ss.map LoadCosts.hang).sum + o.word.val) a := by
   unfold assign at run
@@ -417,11 +418,18 @@ theorem assigned {outs : Slice Step.Section} {order : Slice LoadBody.Id} {ss : L
       obtain ⟨t,m,-,-,e⟩ := covers.listed o mem live.1
       have is := e live
       rw [is] at live ⊢
-      exact L.wide (staged t) (List.mem_map_of_mem m) live.1 live.2.1 live.2.2⟩,L.runs,(laid a segments ends paged).2.1,
+      exact L.wide (staged t) (List.mem_map_of_mem m) live.1 live.2.1 live.2.2⟩,?low,L.runs,(laid a segments ends paged).2.1,
     fun e => (laid a segments ends paged).2.2.1 (by show DefaultCalls.separate o.separate = _; rw [e]; rfl),fun ahead some_ => ?_,base'.val,down,close,?_⟩
+  case low =>
+    intro some_ g mg z
+    rw [segments] at mg
+    obtain ⟨x,mx,rfl⟩ := List.mem_map.mp mg
+    have := (fronted (by omega) (List.ne_nil_of_mem mx)).2 (by omega) x mx z
+    have : (final x).vaddr.val ≤ base'.val := this
+    omega
   case front =>
     have low : a.headers ≤ size.val := by omega
-    obtain ⟨g,m,z,big⟩ := fronted (by omega) (fun e => some_ (by rw [segments,e]; rfl))
+    obtain ⟨⟨g,m,z,big⟩,-⟩ := fronted (by omega) (fun e => some_ (by rw [segments,e]; rfl))
     exact ⟨final g,by rw [segments]; exact List.mem_map_of_mem m,z,Nat.le_trans low big⟩
   rotate_left
   · have both : ∀ x ∈ a.outputs, x.flags.val.testBit 1 → ∃ t ∈ ss', loaded t ∧ x = { staged t with offset := x.offset } := fun x mem on => by

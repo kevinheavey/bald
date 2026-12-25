@@ -37,7 +37,7 @@ structure Passed (q : Setting) (o : bald_layout_default_addresses.Options) (r : 
     a.outputs = placed_.val.map TlsStage.out ∧ none_.val = [] ∧ bald_layout_segments.tls_layout_in placed_ .X86_64 page (false,none_) = ok t ∧
       TlsStage.Kept a t.1 ∧ (q.shared = false → i.pointer = t.2.val)
   /-- The loader chooses the address of a PIE and of a library, which start at zero. -/
-  free : q.moves = true → (l.pie = true ∨ l.lld = true) ∧ ∀ g ∈ a.segments, UScalar.val (ty := .U64) g.offset = 0 → g.vaddr.val = 0
+  free : q.moves = true → (l.pie = true ∨ l.lld = true) ∧ UScalar.val (ty := .U64) o.base = 0
   /-- The notes are in the groups of `note_groups`, with their places from `note_segment`. -/
   notes : ∃ (anchors : Slice Std.I64) (starts : Slice (String × Std.U64)) (v : alloc.vec.Vec NoteGroups.Group) (ns : List bald_layout_note_groups.bald_layout_records.NoteSegment),
     starts.val = [] ∧ bald_layout_note_groups.note_groups (over grouped_ outs') order (none,anchors) starts = ok v ∧
@@ -75,7 +75,7 @@ theorem claimed (total : SectionKeys.Total σ)
   refine ⟨order,outs',run,fun v g A outs₂ groups is go low => ?_⟩
   obtain ⟨loaded_,final_,finish,bss,ss,ss',out,row,from_,loads,none_,-,-,all_⟩ := spec v g A outs₂ groups is go low
   refine ⟨final_,finish,ss,out,from_,fun plain threaded a l rows i q lead outputs segments ends paged heads P => ?_⟩
-  obtain ⟨sited,alone,⟨start,laid⟩,spots,sizes,threads,covers,lodged,-,-,fenced,-,-⟩ := all_ a outputs segments ends paged heads
+  obtain ⟨sited,alone,low_,⟨start,laid⟩,spots,sizes,threads,covers,lodged,-,-,fenced,-,-⟩ := all_ a outputs segments ends paged heads
   obtain ⟨t₁,t₂,t₃⟩ := threads threaded
   obtain ⟨placed_,page,no_,t,same,members,made,kept,pointed⟩ := P.thread
   obtain ⟨block,pointer⟩ := TlsStage.header same members made (fun h => by cases h) t₁.power fun s m h => t₁.low s m h s m h
@@ -121,7 +121,10 @@ theorem claimed (total : SectionKeys.Total σ)
     anchors starts empty run' made same'
   refine good P.written (q := q) (uses := uses) (before := outs.val.map staged) (lead := lead) {
     sited, alone, threads := t₁, leading := t₂, discrete := t₃, heads := P.heads, suits := U.suits, own := own_, pointer := fun no x is => (pointed no).trans (pointer x (own_ ▸ is))
-    free := P.free, notes := notes.1, leads := P.leads, stack := P.stack, stored := notes.2, size := P.size
+    free := fun m => ⟨(P.free m).1,fun g mg z => by
+      have := low_ (by have := P.heads; omega) g mg z
+      have := (P.free m).2
+      omega⟩, notes := notes.1, leads := P.leads, stack := P.stack, stored := notes.2, size := P.size
     table := fun _ => ?table
     sizes := fun k x y f f' on z => ?_
     fence := fun x h => ?_
