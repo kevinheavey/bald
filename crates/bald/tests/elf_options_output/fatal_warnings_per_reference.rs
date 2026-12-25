@@ -57,5 +57,9 @@ fn gnu_empty_soname_warning_follows_the_whole_command_line() {
     let kept = "bald: warning: SONAME must not be empty string; keeping previous one\n";
     assert_eq!(run(&["-soname", "x", "-soname=", "--fatal-warnings"]), (true, kept.to_owned()));
     assert_eq!(run(&["--fatal-warnings", "-h", "x", "-soname="]), (false, kept.to_owned()));
+    assert_eq!(run(&["-w", "-soname=x", "-soname="]), (true, String::new()));
+    // An option that the general loop reads gives the same.
+    assert_eq!(run(&["-soname=x", "-soname=", "--no-map-whole-files", "-soname="]), (true, kept.repeat(2)));
+    assert_eq!(run(&["-soname=", "--no-map-whole-files"]), (true, ignored.to_owned()));
     let _ = std::fs::remove_dir_all(&dir);
 }
