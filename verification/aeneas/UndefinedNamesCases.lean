@@ -82,6 +82,9 @@ def Bindings : Option (List Nat) :=
 /-- The same, for an edit that binds only the first name. -/
 def EachName := Bindings
 
+/-- The same, for an edit that spells `_end` wrong. -/
+def OwnName := Bindings
+
 /-- Libraries that offer each name of the list, as something whose size is its place in the list. -/
 def offered : bind.Surroundings (σ := Unit) Unit where
   __ := alone

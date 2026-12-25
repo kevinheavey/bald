@@ -2,7 +2,7 @@ import ResolveBindUndefined
 import LoopRounds
 import Straight
 import LinkReserved
-import NameBytes
+import OwnNames
 
 /-! What Bald binds a name to if no object defines it. -/
 open Aeneas Aeneas.Std Result ControlFlow
@@ -425,10 +425,27 @@ private theorem name_same {g h : Global (σ := σ)} (k : Kept g h) :
     bald_resolve_types.Global.impl.name h = bald_resolve_types.Global.impl.name g := by
   simp only [bald_resolve_types.Global.impl.name,k.same.1]
 
+/-- GNU ld's default script and no position-independent image, with an ELF header in memory. -/
+structure Scripted (rules : bind.Rules) : Prop where
+  arch : rules.reserved.arch = some .X86_64
+  gnu : rules.reserved.lld = false
+  standard : rules.reserved.standard = true
+  header : rules.header_start = true
+  pic : rules.pic = false
+
+/-- Bald surely defines this name in such a link. -/
+def Sure (rules : bind.Rules) (n : List Nat) : Prop := Scripted rules ∧ n ∈ gnuImage
+
+private theorem sure_image (static_ : Static inst rules) {s : S} {n : Slice Std.U8} (sure : Sure rules (bytes n)) :
+    bind.is_image_symbol inst rules s n = ok (true,s) := by
+  obtain ⟨⟨arch,gnu,standard,header,pic⟩,mem⟩ := sure
+  simp [bind.is_image_symbol,static_.shared,header,pic,image_own arch gnu standard mem]
+
 /-- In a static x86-64 link, a name that nothing defines stays undefined, is left to TLS
-relaxation, or is defined by Bald. Then the reference lets a linker define it too. -/
+relaxation, or is defined by Bald. Then the reference lets a linker define it too. The names of `Sure` are always defined. -/
 theorem bind_exact (static_ : Static inst rules) {s s' : S} {at_ : Std.Usize} {index} {g g' : Global (σ := σ)} {out out'}
-    (ran : bind.bind inst rules s at_ index g out = ok (g',out',s')) : Becomes g g'.def ∧ Kept g g' := by
+    (ran : bind.bind inst rules s at_ index g out = ok (g',out',s')) : Becomes g g'.def ∧ Kept g g' ∧
+      ∀ n, bald_resolve_types.Global.impl.name g = ok n → Sure rules (bytes n) → g'.def = .LinkerDefined := by
   obtain ⟨t,start_,ran⟩ := bound ran
   obtain ⟨h,kept,def_,rfl⟩ : ∃ h : Global (σ := σ), Kept g h ∧ h.def = g.def ∧
       t = (h.name,h.strong,h.def,h.rank,h.undef_type,h.visibility,h.tls,h.lost_copy,h.version_alias,h.variant_cc,h.unique) := by
@@ -441,8 +458,9 @@ theorem bind_exact (static_ : Static inst rules) {s s' : S} {at_ : Std.Usize} {i
   change (bald_resolve_types.Global.impl.name h >>= _) = _ at ran
   obtain ⟨n,named,ran⟩ := bound ran
   have own := (name_same kept).symm.trans named
-  have made {g'} (r : Reserved (bytes n)) (k : Kept h g') (d : g'.def = .LinkerDefined) : Becomes g g'.def ∧ Kept g g' :=
-    ⟨d ▸ .made own r,kept.trans k⟩
+  have made {g'} (r : Reserved (bytes n)) (k : Kept h g') (d : g'.def = .LinkerDefined) :
+      Becomes g g'.def ∧ Kept g g' ∧ ∀ n, bald_resolve_types.Global.impl.name g = ok n → Sure rules (bytes n) → g'.def = .LinkerDefined :=
+    ⟨d ▸ .made own r,kept.trans k,fun _ _ _ => d⟩
   obtain ⟨⟨b,s1⟩,first_,ran⟩ := bound ran
   simp only [uncurry] at ran
   cases b with
@@ -453,6 +471,7 @@ theorem bind_exact (static_ : Static inst rules) {s s' : S} {at_ : Std.Usize} {i
     obtain ⟨k,d⟩ := drawn named other step
     exact made r k d
   | false =>
+    have unsure : ¬ Sure rules (bytes n) := fun sure => by simp [sure_image static_ sure] at first_
     simp only [Bool.false_eq_true,ite_false] at ran
     obtain ⟨⟨b,g1,s2⟩,second,ran⟩ := bound ran
     simp only [uncurry] at ran
@@ -498,7 +517,7 @@ theorem bind_exact (static_ : Static inst rules) {s s' : S} {at_ : Std.Usize} {i
           | false =>
             simp only [Bool.false_eq_true,ite_false] at ran
             obtain ⟨k2,d2⟩ := imported static_ ran
-            refine ⟨?_,(kept.trans k1).trans k2⟩
+            refine ⟨?_,(kept.trans k1).trans k2,fun m again sure => absurd ((same (own.symm.trans again)) ▸ sure) unsure⟩
             rcases d2 with d | d
             · rw [d,d1,def_]; exact .stays
             · rw [d]; exact .deferred
@@ -506,14 +525,15 @@ theorem bind_exact (static_ : Static inst rules) {s s' : S} {at_ : Std.Usize} {i
 #print axioms bind_exact
 
 /-- Each name of the list has had one step. Bald gives distinct numbers, so none has two. -/
-def Bound (before after : List (Global (σ := σ))) (done : List Nat) : Prop :=
+def Bound (rules : bind.Rules) (before after : List (Global (σ := σ))) (done : List Nat) : Prop :=
   after.length = before.length ∧ ∀ (i : Nat) g g', before[i]? = some g → after[i]? = some g' →
-    if i ∈ done then Becomes g g'.def ∧ Kept g g' else g' = g
+    if i ∈ done then Becomes g g'.def ∧ Kept g g' ∧ ∀ n, bald_resolve_types.Global.impl.name g = ok n → Sure rules (bytes n) → g'.def = .LinkerDefined
+    else g' = g
 
 private theorem at_exact (static_ : Static inst rules) {s s' : S} {at_ i : Std.Usize}
     {gs gs' : Slice (Global (σ := σ))} {out out'} (ran : bind.bind_at inst rules s at_ i gs out = ok (gs',out',s'))
-    {start_ : List (Global (σ := σ))} {done : List Nat} (prior : Bound start_ gs.val done) (new : i.val ∉ done) :
-    Bound start_ gs'.val (done ++ [i.val]) := by
+    {start_ : List (Global (σ := σ))} {done : List Nat} (prior : Bound rules start_ gs.val done) (new : i.val ∉ done) :
+    Bound rules start_ gs'.val (done ++ [i.val]) := by
   obtain ⟨id,_,ran⟩ := bound ran
   obtain ⟨⟨g,back⟩,read,ran⟩ := bound ran
   simp only [uncurry] at ran
@@ -546,9 +566,9 @@ private theorem at_exact (static_ : Static inst rules) {s s' : S} {at_ i : Std.U
 private theorem all_loop (static_ : Static inst rules) {undefined : Slice Std.Usize} (n : Nat) {a b : Std.Usize}
     (left : b.val - a.val = n) (stop : b.val = undefined.val.length) (once : (undefined.val.map (·.val)).Nodup)
     {start_ : List (Global (σ := σ))} {gs : Slice (Global (σ := σ))} {s : S} {v v1 v2 v3 v4 out}
-    (prior : Bound start_ gs.val ((undefined.val.take a.val).map (·.val)))
+    (prior : Bound rules start_ gs.val ((undefined.val.take a.val).map (·.val)))
     (ran : bind.bind_all_loop inst ⟨a,b⟩ rules s gs undefined v v1 v2 v3 v4 = ok out) :
-    Bound start_ out.2.1.val (undefined.val.map (·.val)) := by
+    Bound rules start_ out.2.1.val (undefined.val.map (·.val)) := by
   induction n generalizing a gs s v v1 v2 v3 v4 with
   | zero =>
     have done_ := LoopRounds.noNumber a b (by omega)
@@ -579,7 +599,7 @@ private theorem all_loop (static_ : Static inst rules) {undefined : Slice Std.Us
 theorem all_exact (static_ : Static inst rules) {undefined : Slice Std.Usize} (once : (undefined.val.map (·.val)).Nodup)
     {gs gs' : Slice (Global (σ := σ))} {s s' : S} {out out'}
     (ran : bind.bind_all inst rules s gs undefined out = ok (gs',out',s')) :
-    Bound gs.val gs'.val (undefined.val.map (·.val)) := by
+    Bound rules gs.val gs'.val (undefined.val.map (·.val)) := by
   obtain ⟨t,walk_,ran⟩ := bound ran
   have := all_loop static_ _ rfl (by simp) once (gs := gs) (start_ := gs.val) ⟨rfl,fun i g g' a b => by simp_all⟩ walk_
   obtain ⟨s1,gs1,v,v1,v2,v3,v4⟩ := t
