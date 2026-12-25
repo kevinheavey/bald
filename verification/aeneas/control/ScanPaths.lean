@@ -137,7 +137,7 @@ def scans : List (Site String) :=
 def dispatch : IO Unit := do
   require fn_dispatch [(5,", false>("),(9,", true>("),(19,", bald_elf_ppc64::V2>"),
     (21,", bald_elf_ppc64::V1>"),(29,", bald_elf_ppc64::V2Be>")]
-  require fn_gather [(43,"::is_arm"),(49,"::is_loongarch"),(54,"::is_aarch64")]
+  require fn_gather [(43,"::is_arm"),(49,"::is_loongarch"),(54,"::is_aarch64"),(59,"::Arch}::eq")]
   rejectExchange fn_dispatch 0 "X32" "X86" [[Scan.Mir.scanner .X86_64]] scans
     {choices := [[(0,"X32")]]}
   for a in Wire.all do
@@ -146,11 +146,14 @@ def dispatch : IO Unit := do
     rejectExchange fn_dispatch 0 name target [[Scan.Mir.scanner a]] scans {choices := [[(0,name)]]}
     decisions "flavor reservation" fn_gather 1
       (fun b => [(41,bit (b 0)),(44,bit (Backend.Mir.is_arm a)),(47,bit (b 0)),
-        (50,bit (Backend.Mir.is_loongarch a)),(53,bit (b 0)),(55,bit (Backend.Mir.is_aarch64 a))])
+        (50,bit (Backend.Mir.is_loongarch a)),(53,bit (b 0)),(55,bit (Backend.Mir.is_aarch64 a)),
+        (60,bit (a == .M68k))])
       (fun b => Scan.Mir.reserve a (b 0))
-      [(45,"const 3u64",3),(51,"const 1u64",1),(56,"const 0u64",0),(62,"::got_reserved",Scan.Mir.reserved a)]
+      [(45,"const 3u64",3),(51,"const 1u64",1),(56,"const 0u64",0),(61,"const 1u64",1),
+       (62,"::got_reserved",Scan.Mir.reserved a)]
       {entry := 41,stop := [64]}
-      (match a with | .Arm => [41,44] | .LoongArch32 => [47,50] | .Aarch64 => [53,55] | _ => [])
+      (match a with | .Arm => [41,44] | .LoongArch32 => [47,50] | .Aarch64 => [53,55]
+        | .M68k => [60] | _ => [])
 
 -- A consumed call records the section and relocation offset independently
 -- of whether the same global is also retained as a dynamic import.
