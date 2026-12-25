@@ -90,7 +90,7 @@ theorem ask_ok (same : Beside l m b f defs versions) {names : List (Option Neede
         rw [ite_eq_right (by omega),ite_eq_left big',named_ big,other,isV]; rfl
       · rw [ite_eq_left (by omega),ite_eq_right (plain_ (by omega))]
     simp only [Option.toList_some,List.map_cons,List.map_nil]
-    show [_] = [request ⟨_,if raw % 32768 ≤ 1 then none else needs.lookup (raw % 32768),_,_,_,_,_,_,_,_,_,_⟩]
+    show [_] = [request {version := if raw % 32768 ≤ 1 then none else needs.lookup (raw % 32768), zeros := _, align := _, ..}]
     rw [version_]
     refine congrArg (fun x => [x]) (Prod.ext ?_ ?_)
     · unfold requested request SharedSymbol.wanted
