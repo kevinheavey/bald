@@ -148,4 +148,8 @@ def Options.alone (o : Options) : Bool := o.kind != .shared && o.interp.isNone
 finds its relocations between two symbols instead. -/
 def Options.static (o : Options) : Bool := o.kind == .exec && o.interp.isNone
 
+/-- The type of the file: 2 at a fixed address, and 3 if it can move. `starts` has the addresses of the loaded segments. If a script or an option
+gives a PIE another address than zero, GNU ld fixes it there, but LLD does not. -/
+def Options.fileType (o : Options) (starts : List Nat) : Nat := if o.kind == .exec || o.kind == .pie && !o.lazy && !starts.contains 0 then 2 else 3
+
 end SystemLink

@@ -2434,14 +2434,9 @@ about each function. What it says about the PLT is not checked, only that it is 
 [The stage `traces`](claim-stages.md#stack-traces) is proved for `bald-sframe`: 16 planted faults, all in what the proof reads.
 
 **Next**
-- `--defsym` for the name of a tentative definition, which the reference refuses.
-- `--defsym m=v` behind an input. GNU ld and Bald let `v` load archive members only from there on, and only if no file has mentioned
-  `v` yet, so a weak reference in front stays weak. The reference takes `v` as wanted from the start, as LLD does, and links what GNU ld
-  refuses. If a strong reference follows, Bald links too, with the member in another place. The reference also names an `--as-needed`
-  library that defines `v` in front of the object that does.
+- `--defsym` for the name of a tentative definition, which the reference refuses. Compilers make none without `-fcommon`.
 - A section with SHF_LINK_ORDER that defines a global name and leaves with its group: stream 81 will let Bald refuse such a link, and then
   the reference has to refuse it in the same push.
-- `-pie` with a script that starts at another address than zero. GNU ld and Bald then write a file of type EXEC, and the reference one of type DYN.
 - More random links with options that change the layout, and more kinds of real programs.
 - In 3,000 further random links (seeds from 100,000, 3,100,000 and 4,100,000 on), all files of Bald and of the reference are right. The checker has no
   answer for two files of GNU ld: one doesn't export `_edata`, which an `--as-needed` library that it dropped defines, too (3100386), and one has an
