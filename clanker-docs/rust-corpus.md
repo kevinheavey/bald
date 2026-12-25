@@ -7,6 +7,12 @@ Rust 1.100.0, whose default linker is LLD 23.1.5.
 The recorded links are published in the `rust/` directory of the
 [Gentoo linker corpus's dataset](https://huggingface.co/datasets/kheavey/gentoo-linker-corpus/tree/main/rust),
 so `corpus.py fetch` and `corpus.py test` need no compiling.
+The first revision, of 2026-12-25, has 765 units in 11.4 GB. The source packages of its base system are in
+[another dataset](https://huggingface.co/datasets/kheavey/gentoo-linker-corpus-sources/tree/main/rust).
+
+Before the upload, all objects were searched for tokens, private keys and paths of the machine
+that recorded them, and the compiled files, records and tables for email addresses. What there is comes
+from the published crates. A new revision needs the same check.
 
 ## Results
 
