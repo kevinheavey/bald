@@ -219,6 +219,11 @@ def chosen(tree, triplets=()):
     ports_of = lru_cache(None)(lambda path: licences.built_from(path.read_bytes()))
     for (triplet, port), count in sorted(tests.items()):
         left_out.append((triplet, port, count, "links nothing but CMake's test of the compiler"))
+    # The capture itself leaves out ports that must stay out, so only their results tell of them.
+    built = {("-".join(path.parent.name.split("-")[3:5]), re.sub(r"\[.*", "", path.stem)) for path in (ROOT/"captures").glob("*/vcpkg-corpus-results-*/*.json")}
+    for triplet, port in sorted(built-set(best)):
+        if (tree/"ports"/port/"vcpkg.json").exists() and not licences.licence_is_free(name := licences.about(tree, port)["license"]):
+            left_out.append((triplet, port, 0, f"licence: {name or 'none named'}"))
     for (triplet, port), (run, capture, links) in sorted(best.items()):
         if triplets and triplet not in triplets:
             continue
@@ -305,8 +310,9 @@ def publish(place):
         kept |= {unit: json.loads(records[record]) for unit, record in same.items()}
     # What was left out stays listed, too.
     head, *rows = left_out
-    now = {(row[0], row[1]) for row in rows} | set(kept)
     earlier = [tuple(row.values()) for row in csv.DictReader(io.StringIO(before[1]))]
+    rows = [row for row in rows if row[2] != 0 or row[:2] not in {row[:2] for row in earlier}]
+    now = {row[:2] for row in rows} | set(kept)
     left_out = [head, *sorted([tuple(map(str, row)) for row in rows if row[:2] not in same]+[row for row in earlier if row[:2] in same or row[:2] not in now])]
     needed = {sha for unit in kept.values() for link in unit["links"] for sha in link["files"].values()}
     wanted = {sha: path for sha, path in wanted.items() if sha in needed}
