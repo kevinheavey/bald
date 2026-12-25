@@ -22,7 +22,9 @@ MODES = {"dynamic": ["-no-pie"], "pie": ["-pie"], "static": ["-static"], "static
 REFUSED = "all refuse"
 # GNU ld 2.42 gives an indirect function one address in the data of a PIE and another in its code, so the program sees a difference.
 # It also takes the PLT entry of a variable that code calls for the variable, so a load reads instructions.
-FAULTS = {("aimed-pie", "gnu"): "differs: sections", ("called-dynamic", "gnu"): "reference to `environ' differs"}
+FAULTS = {("aimed-pie", "gnu"): "differs: sections", ("called-dynamic", "gnu"): "reference to `environ' differs",
+          # LLD names a loader in a program without a dynamic section, and glibc's loader crashes on it.
+          ("free-dynamic", "lld"): "differs: dynamic section", ("constants-dynamic", "lld"): "differs: dynamic section"}
 CONSTANTS = "static const int table[] = {1, 2, 3, 4};\nvoid _start(void) { __asm__ volatile(\"syscall\" :: \"a\"(60), \"D\"(*(const int *volatile *)&(const int *){table+2})); __builtin_unreachable(); }\n"
 COPIED = """
 #include <unistd.h>
