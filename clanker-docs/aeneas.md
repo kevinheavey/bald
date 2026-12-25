@@ -3501,8 +3501,8 @@ do for a covered line.
   `options` promises, and each version script and list of names was read once, in order. What reading a file does
   (`Files`), and what goes to the diagnostics, stay without a theorem. `--exclude-libs` with a list of archives and `--defsym` with
   another expression still go to the other handlers.
-  `Hint::parse` has 109 options that only tune the linker or choose its messages, such as `--no-copy-dt-needed-entries` and
-  `--no-warn-rwx-segments`. The reference ignores them, and `set_hint` shows that they change nothing the two have in common.
+  `Hint::parse` has 113 options that only tune the linker or choose its messages, such as `--no-warn-common`. The reference ignores all but the 14 in
+  `hinted`, which ask for a report, for an error, or for a library's own needs. `set_hint` shows that both programs then hold the same settings.
   `settle_front` also passes on what they ask of the messages.
 - [CommandTaken](../verification/aeneas/CommandTaken.lean): `words::read` reads every covered line that the
   reference accepts to its end, whatever its length, and both programs then hold the same inputs and options.

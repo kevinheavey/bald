@@ -25,6 +25,8 @@ pub enum Request {
     /// `--error-execstack` and `--error-rwx-segments`: refuse such a link.
     StackIsError,
     WritableCodeIsError,
+    /// `--copy-dt-needed-entries`: the libraries after it bring those that they need.
+    AllLibraries,
     Hint(Hint),
 }
 
@@ -43,6 +45,7 @@ impl Request {
             "--package-metadata" => Self::NoPackage,
             "--error-execstack" => Self::StackIsError,
             "--error-rwx-segments" => Self::WritableCodeIsError,
+            "--copy-dt-needed-entries" | "--add-needed" => Self::AllLibraries,
             _ => Self::Hint(Hint::parse(arg)?),
         })
     }
@@ -86,6 +89,7 @@ impl Request {
             Self::NoPackage => layout.args.package_metadata = None,
             Self::StackIsError => link.reports.stack_error = Some(true),
             Self::WritableCodeIsError => link.reports.writable_code_error = Some(true),
+            Self::AllLibraries => input.copy_needed = true,
             Self::Hint(hint) => hint.set(input, common, layout, link, optimization),
         }
     }
