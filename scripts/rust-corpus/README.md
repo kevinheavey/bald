@@ -114,7 +114,8 @@ command in seconds (default 2400).
   loads each shared library. Static programs have no loader, so they only run.
 - What each program prints for `--version` and `--help`.
 - Each test of the crate's own test programs. What differs runs three more
-  times with both linkers, and counts only if no run agrees.
+  times with both linkers, and seven more if they still differ. It counts only if a test, or
+  the exit status, was never the same with both.
 
 Tests that need the network, Cargo or root fail with both linkers.
 
