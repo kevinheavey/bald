@@ -115,6 +115,15 @@ impl<'link, 'table> FileSeed<'link, 'table> {
         QueueWriter::new(&mut self.queue, self.trace.then_some(&mut self.names))
     }
 
+    /// Queue a reference, and its name if it is reported.
+    #[inline]
+    fn push(&mut self, entry: QueueEntry<'table>, name: &'link [u8]) {
+        self.queue.push(entry);
+        if self.trace {
+            self.names.push(name);
+        }
+    }
+
     /// Borrow both DSO outputs together for recording and weak filtering.
     #[inline]
     pub fn dso_writer(&mut self) -> (&mut Vec<DefinitionSeed<'table>>, QueueWriter<'_, 'table, &'link [u8]>) {
@@ -181,22 +190,6 @@ impl<'link, 'table> FileSeed<'link, 'table> {
     }
 }
 
-/// Cache the mode once per scanned range. A borrow of just the queue would
-/// exclude the COMMON and definition handlers that also need the seed.
-struct Scan<'a, 'link, 'table> {
-    seed: &'a mut FileSeed<'link, 'table>,
-    trace: bool,
-}
-impl<'a, 'link, 'table> Scan<'a, 'link, 'table> {
-    fn new(seed: &'a mut FileSeed<'link, 'table>) -> Self {
-        Self { trace: seed.trace, seed }
-    }
-
-    #[inline]
-    fn push(&mut self, entry: QueueEntry<'table>, name: &'link [u8]) {
-        QueueWriter::new(&mut self.seed.queue, self.trace.then_some(&mut self.seed.names)).push(entry, || name);
-    }
-}
 #[expect(clippy::too_many_arguments, reason = "object scanning keeps position, hash and rename inputs explicit")]
 pub fn collect_object_seed<'link, 'table, const SPARC: bool, R>(
     par: &bald_par::Par,
@@ -214,31 +207,10 @@ pub fn collect_object_seed<'link, 'table, const SPARC: bool, R>(
     if object.versioned_globals {
         define_default_versions(name_hash_keys, file_index, object, lazy, seed);
     }
-    let metadata = object.gsym_meta_all();
     if !has_wrap {
-        // Drive the ordinary path from compact metadata. Most symbols die at
-        // the Bloom before the larger Sym and string-table streams are read.
-        let scan = |range: std::ops::Range<usize>, seed: &mut FileSeed<'link, 'table>| {
-            let mut hits = Scan::new(seed);
-            for index in range {
-                let hash = match metadata.get(index) {
-                    Some(meta) => meta.h,
-                    None => object.sym_name_hashed2_at(name_hash_keys, first_global + index).1,
-                };
-                if !lazy.may_contain(hash) {
-                    continue;
-                }
-                let symbol = &object.symbols[first_global + index];
-                let (name, hash, confirm) = object.sym_name_hashed2_at(name_hash_keys, first_global + index);
-                let Some(target) = lazy.entry(hash, confirm, name.len()) else {
-                    continue;
-                };
-                record_object_hit::<SPARC>(lazy, file_index, symbol, name, target, &mut hits);
-            }
-        };
         let globals = object.symbols.len() - first_global;
         if globals <= SEED_CHUNK {
-            scan(0..globals, seed);
+            scan_symbols::<SPARC>(name_hash_keys, file_index, object, lazy, 0..globals, seed);
             return;
         }
         // One object can carry most of a link's references (rustc's
@@ -249,7 +221,8 @@ pub fn collect_object_seed<'link, 'table, const SPARC: bool, R>(
             par.into_iter(0..globals.div_ceil(SEED_CHUNK))
                 .map(|chunk| {
                     let mut part = FileSeed { track_weak, trace, ..Default::default() };
-                    scan(chunk * SEED_CHUNK..((chunk + 1) * SEED_CHUNK).min(globals), &mut part);
+                    let range = chunk * SEED_CHUNK..((chunk + 1) * SEED_CHUNK).min(globals);
+                    scan_symbols::<SPARC>(name_hash_keys, file_index, object, lazy, range, &mut part);
                     part
                 })
                 .collect()
@@ -259,7 +232,6 @@ pub fn collect_object_seed<'link, 'table, const SPARC: bool, R>(
         }
         return;
     }
-    let mut hits = Scan::new(seed);
     for index in 0..object.symbols.len() - first_global {
         let symbol = &object.symbols[first_global + index];
         let (mut name, mut hash, mut confirm) = object.sym_name_hashed2_at(name_hash_keys, first_global + index);
@@ -276,7 +248,37 @@ pub fn collect_object_seed<'link, 'table, const SPARC: bool, R>(
         let Some(target) = lazy.entry(hash, confirm, name.len()) else {
             continue;
         };
-        record_object_hit::<SPARC>(lazy, file_index, symbol, name, target, &mut hits);
+        record_object_hit::<SPARC>(lazy, file_index, symbol, name, target, seed);
+    }
+}
+
+/// Record the global symbols in `range` that name something in an archive. Compact metadata drives this: most
+/// symbols die at the Bloom before the larger Sym and string-table streams are read.
+#[inline]
+fn scan_symbols<'link, 'table, const SPARC: bool>(
+    name_hash_keys: &NameHashKeys,
+    file_index: usize,
+    object: &ObjectFile<'link>,
+    lazy: &'table LazyTable,
+    range: std::ops::Range<usize>,
+    seed: &mut FileSeed<'link, 'table>,
+) {
+    let first_global = object.first_global.min(object.symbols.len());
+    let metadata = object.gsym_meta_all();
+    for index in range {
+        let hash = match metadata.get(index) {
+            Some(meta) => meta.h,
+            None => object.sym_name_hashed2_at(name_hash_keys, first_global + index).1,
+        };
+        if !lazy.may_contain(hash) {
+            continue;
+        }
+        let symbol = &object.symbols[first_global + index];
+        let (name, hash, confirm) = object.sym_name_hashed2_at(name_hash_keys, first_global + index);
+        let Some(target) = lazy.entry(hash, confirm, name.len()) else {
+            continue;
+        };
+        record_object_hit::<SPARC>(lazy, file_index, symbol, name, target, seed);
     }
 }
 
@@ -313,7 +315,7 @@ fn record_object_hit<'link, 'table, const SPARC: bool>(
     symbol: &Sym,
     name: &'link [u8],
     target: EntryRef<'table>,
-    hits: &mut Scan<'_, 'link, 'table>,
+    seed: &mut FileSeed<'link, 'table>,
 ) {
     if SPARC && symbol.sym_type() == 13 {
         return;
@@ -322,20 +324,20 @@ fn record_object_hit<'link, 'table, const SPARC: bool>(
         if symbol.binding() != STB_WEAK {
             // Only a definition in the output satisfies a reference with a
             // non-default visibility.
-            if symbol.st_other & 3 != 0 && hits.seed.track_weak && lazy.order().is_lld() {
-                hits.seed.local_undefined.get_or_insert_with(Default::default).push(target);
+            if symbol.st_other & 3 != 0 && seed.track_weak && lazy.order().is_lld() {
+                seed.local_undefined.get_or_insert_with(Default::default).push(target);
             }
             let entry =
                 QueueEntry { local: symbol.st_other & 3 != 0, ..QueueEntry::reference_from(lazy, target, file_index) };
-            hits.push(entry, name);
+            seed.push(entry, name);
         } else {
-            weak_reference(lazy, file_index, target, symbol.st_other & 3 != 0, hits.seed);
+            weak_reference(lazy, file_index, target, symbol.st_other & 3 != 0, seed);
         }
     } else if symbol.is_common() {
-        common(lazy, file_index, target, name, hits);
+        common(lazy, file_index, target, name, seed);
     } else {
         let state = if symbol.binding() == STB_WEAK { Definition::Weak } else { Definition::Real };
-        define(lazy, file_index, target, state, hits.seed);
+        define(lazy, file_index, target, state, seed);
     }
 }
 
@@ -392,13 +394,13 @@ fn common<'link, 'table>(
     file_index: usize,
     target: EntryRef<'table>,
     name: &'link [u8],
-    hits: &mut Scan<'_, 'link, 'table>,
+    seed: &mut FileSeed<'link, 'table>,
 ) {
     if file_index > target.first_member(lazy).index() {
-        hits.seed.late_commons.push((target, name));
+        seed.late_commons.push((target, name));
         return;
     }
-    upgrade(lazy, target, None, name, hits);
+    upgrade(lazy, target, None, name, seed);
 }
 
 #[inline(always)]
@@ -409,7 +411,7 @@ pub fn upgrade_common<'link, 'table>(
     name: &'link [u8],
     seed: &mut FileSeed<'link, 'table>,
 ) {
-    upgrade(lazy, target, member, name, &mut Scan::new(seed));
+    upgrade(lazy, target, member, name, seed);
 }
 
 #[inline(always)]
@@ -418,19 +420,19 @@ fn upgrade<'link, 'table>(
     target: EntryRef<'table>,
     member: Option<MemberIndex>,
     name: &'link [u8],
-    hits: &mut Scan<'_, 'link, 'table>,
+    seed: &mut FileSeed<'link, 'table>,
 ) {
     let definition = DefinitionSeed::new(target.as_match(lazy), Definition::Common);
     let mut upgrade = QueueEntry::new::<true>(lazy, target);
     if member.is_some() {
         upgrade.member = member;
-        hits.seed.deferred_commons.push(definition);
+        seed.deferred_commons.push(definition);
     } else {
-        hits.seed.definitions.push(definition);
+        seed.definitions.push(definition);
     }
     // A COMMON-only or weak-only archive has nothing to upgrade a GNU COMMON.
     upgrade.blocked |= !lazy.order().is_lld() && upgrade.member.is_none();
-    hits.push(upgrade, name);
+    seed.push(upgrade, name);
 }
 
 #[expect(clippy::too_many_arguments, reason = "summary scanning keeps independent hash and rename inputs explicit")]
@@ -447,7 +449,6 @@ pub fn collect_summary_seed<'link, 'table, R>(
 ) where
     R: Fn(&[u8]) -> Option<&'link [u8]>,
 {
-    let mut hits = Scan::new(seed);
     debug_assert_eq!(symbols.len(), metadata.len());
     for (symbol, meta) in symbols.iter().zip(metadata) {
         if meta.flags & GsymMeta::REGISTER_REFERENCE != 0 {
@@ -458,9 +459,9 @@ pub fn collect_summary_seed<'link, 'table, R>(
             && let Some(target) = lazy.entry_by_name(name_hash_keys, base)
         {
             let state = if matches!(symbol, LazySym::Def(_)) { Definition::Weak } else { Definition::Real };
-            define(lazy, file_index, target, state, hits.seed);
+            define(lazy, file_index, target, state, seed);
         }
-        if !hits.seed.track_weak && matches!(symbol, LazySym::WeakUndef(_)) {
+        if !seed.track_weak && matches!(symbol, LazySym::WeakUndef(_)) {
             continue;
         }
         let mut name = symbol.name();
@@ -477,18 +478,18 @@ pub fn collect_summary_seed<'link, 'table, R>(
         let local = meta.flags & GsymMeta::LOCAL_REFERENCE != 0;
         // Definitions raise state; references and upgradeable COMMON queue lookups.
         match symbol {
-            LazySym::Common(_) => common(lazy, file_index, target, name, &mut hits),
-            LazySym::Def(_) => define(lazy, file_index, target, Definition::Weak, hits.seed),
-            LazySym::StrongDef(_) => define(lazy, file_index, target, Definition::Real, hits.seed),
-            LazySym::WeakUndef(_) => weak_reference(lazy, file_index, target, local, hits.seed),
+            LazySym::Common(_) => common(lazy, file_index, target, name, seed),
+            LazySym::Def(_) => define(lazy, file_index, target, Definition::Weak, seed),
+            LazySym::StrongDef(_) => define(lazy, file_index, target, Definition::Real, seed),
+            LazySym::WeakUndef(_) => weak_reference(lazy, file_index, target, local, seed),
             LazySym::StrongUndef(_) => {
                 let mut queued = QueueEntry::reference_from(lazy, target, file_index);
                 queued.local = local;
-                if queued.local && hits.seed.track_weak && lazy.order().is_lld() {
-                    hits.seed.local_undefined.get_or_insert_with(Default::default).push(target);
+                if queued.local && seed.track_weak && lazy.order().is_lld() {
+                    seed.local_undefined.get_or_insert_with(Default::default).push(target);
                 }
                 queued.blocked |= plugin && lazy.order().common_backward(queued.target(), file_index);
-                hits.push(queued, name);
+                seed.push(queued, name);
             }
         }
     }
