@@ -995,16 +995,26 @@ cases = "FirstDefinitionCases"
 modules = { Straight = [], IteratorStream = [], FirstLibrary = ["asks", "first_library"], FirstWitness = ["Example.first_library_holds"] }
 
 [layout-dyn-gnu-order]
-roots = ["crate::group_counts", "crate::prefix_groups", "crate::scatter_run", "crate::fine_order", "crate::order"]
+roots = ["crate::group_counts", "crate::prefix_groups", "crate::scatter_run", "crate::fine_order", "crate::order", "crate::suffixes::compact_ordered"]
 include = ["bald_elf_hash::_", "bald_layout_types::_", "bald_input_types::GlobalId", "bald_input_types::DynamicSymbolId", "bald_input_types::_::index", "bald_input_types::_::from_usize_unchecked", "bald_input_types::_::clone", "bald_input_types::_::eq"]
 opaque = ["crate::scatter", "crate::order_groups", "crate::renumber_dense"]
 uses = ["elf-hash"]
 labels = true
 parallel = true
 cases = "ExportOrderCases"
-modules = { Straight = [], LoopRounds = [], PartialLoop = [], NameText = [], ExportOrder = ["slot_order", "slots_perm", "counts_exact", "prefixes_exact", "scatter_exact", "coarse_exact", "fine_exact", "stable"], SortedExports = ["sorted"], ExportRows = ["aliases_numbered", "permuted", "aliases_moved", "renumbered", "hashed", "bucketed"], ExportTable = ["ordered", "hash_of"] }
+modules = { Straight = [], LoopRounds = [], PartialLoop = [], NameText = [], ExportOrder = ["slot_order", "slots_perm", "counts_exact", "prefixes_exact", "scatter_exact", "coarse_exact", "fine_exact", "stable"], SortedExports = ["sorted"], ExportRows = ["aliases_numbered", "permuted", "aliases_moved", "renumbered", "hashed", "bucketed"], ExportTable = ["ordered", "hash_of"], MarkHot = [], MarkLow = [], MarkPeel = [], SharedSuffixes = ["named", "share_is"], CompactNames = ["compacted"] }
 
 [layout-dyn-gnu-order.models]
+"core.slice.Slice.copy_within" = """
+fun s r at_ => do
+    let first ← opsrangeRangeBoundsRUsizeInst.start_bound r
+    let last ← opsrangeRangeBoundsRUsizeInst.end_bound r
+    match first, last with
+    | .Included lo, .Excluded hi =>
+      if lo.val ≤ hi.val ∧ hi.val ≤ s.val.length ∧ at_.val + (hi.val - lo.val) ≤ s.val.length then
+        ok (.from (s.val.setSlice! at_.val ((s.val.take hi.val).drop lo.val)) (by simp))
+      else fail .panic
+    | _, _ => fail .undef"""
 "bald_input_types.GlobalId.Insts.CoreHashHash.hash" = "fail"
 "core.slice.Slice.is_sorted" = """
 fun s => go s.val
