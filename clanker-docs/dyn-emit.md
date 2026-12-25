@@ -4,7 +4,8 @@ The Aeneas [manifest](../verification/aeneas/control/emit.txt) selects
 the production writers, x86-64 architecture table, getters and constants.
 [RelaFields](../verification/aeneas/control/RelaFields.lean) follows
 typed writes from the iterator and layout inputs to all three fields
-of each RELA record. [Emit](../verification/aeneas/control/Emit.lean)
+of each RELA record, except those for thread-local entries of the GOT outside of the
+fast path, about which [TlsRecords](../verification/aeneas/TlsRecords.lean) is. [Emit](../verification/aeneas/control/Emit.lean)
 checks the generic and homogeneous TLS strides, and that `put_reloc` moves on by the size of a record.
 [PltWriter](../verification/aeneas/PltWriter.lean) proves the relocations and words of the x86-64 PLT.
 The form of the PLT with IBT in one section, `.ibt` and `.ibtMarked`, is no longer in Bald.

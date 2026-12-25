@@ -75,13 +75,6 @@ def main : IO Unit := do
     [(183,"_277",call "relative" "_278")]
   rejectChanges data_fn_jump (fun t => slot {jump := t} 11 3 19 == some [11,(3 <<< 32) ||| 7,19])
     [(2,"_8",.binary (.shl .panic) (.move "_9" .u64) (.int .i32 31))]
-  rejectChanges data_fn_tls (fun t =>
-      [.tp 11 7 3 19, .moduleOff 11 7 3, .moduleId 11 7 3, .descLocal 11 7 23 17].all
-        (matchesRow {tls := t}))
-    [(58,"_62",call "dtpoff" "_63"), (130,"_187",call "dtpmod" "_188"),
-     (120,"_147",call "dtpoff" "_148"), (273,"_263",call "tpoff64" "_264"),
-     (264,"_246",.call "core::num::{u64}::wrapping_add" [.move "_247" .u64,.move "_251" .u64]),
-     (63,"_82",zero), (129,"_180",.binary (.add .panic) (.copy "_177" .u64) (.int .u64 4))]
   rejectChanges data_fn_fast (fun t => matchesRow {fast := t} (.fast 11 7 3))
     [(29,"_70",.binary (.shl .panic) (.move "_71" .u64) (.int .i32 24))]
   rejectChanges data_fn_put Strides.stride
@@ -92,4 +85,4 @@ def main : IO Unit := do
     [(46,"_21",.binary (.add .panic) (.copy "(*_4)" .usize) (.int .usize 12))]
   rejectChanges data_fn_writeRel (fun t => Strides.recordWidth32 t data_fn_narrow == some 12)
     [(4,"_35",.binary (.add .panic) (.copy "_34" .usize) (.int .usize 8))]
-  IO.println "Checked 16 RELA constructors, the widths of records and 17 mutations."
+  IO.println "Checked 7 RELA constructors, the widths of records and 10 mutations."
