@@ -11,6 +11,7 @@ fn ledger_rename_failure_allows_a_full_link_in_the_same_transaction() {
     let cache = dir.join("cache");
     // Staging can write beside the ledger, but the final rename must fail.
     fs::create_dir(beside(&cache)).unwrap();
+    let disabled = bald_input_cache_state::CacheHandles::new(None).commit();
     bald_test_support_par::par(|par| {
         for (selected_members, parallel) in
             [(Some(vec![]), false), (Some(vec!["lib.a(file.o)".into()]), true), (None, false)]
@@ -22,8 +23,9 @@ fn ledger_rename_failure_allows_a_full_link_in_the_same_transaction() {
             let mut file = fs::OpenOptions::new().read(true).write(true).open(&output).unwrap();
             let provisional = ProvisionalImage::stage(&output, &file, &tx).unwrap();
             let state = State { selected_members, ..State::default() };
-            let result = provisional
-                .write_and_publish(par, &state, &cache, parallel, || std::io::Write::write_all(&mut file, b"replaced"));
+            let result = provisional.write_and_publish(par, &state, &cache, parallel, disabled, || {
+                std::io::Write::write_all(&mut file, b"replaced")
+            });
             drop(file);
             let expected: &[u8] = if state.selected_members.is_some() {
                 assert_eq!(result.err().as_deref(), Some("cannot publish the selected archive members"));

@@ -9,8 +9,8 @@ Run it in a clean worktree of its own: it leaves a detached HEAD at the merge. I
 the quick commit checks, compiles the Lean modules of the reference and all test targets, and runs the tests of the
 crates that either side changed since the last roll-up. Then it pushes the merge to `main`, and to `proofs` unless
 that has moved: what came to it during the tests waits for the next roll-up. If `main` has moved, it takes in the new
-commits and tests only the crates that these change. The proof suites run apart from this (scripts/changed-proofs.py).
-It never forces a push.
+commits. It tests the crates that these change first if `proofs` changed one of them too, else after the push. The
+proof suites run apart from this (scripts/changed-proofs.py). It never forces a push.
 """
 
 import argparse
@@ -96,7 +96,7 @@ def cargo(arguments, allowed):
     return []
 
 
-def check(crates, targets, allowed):
+def compiles():
     for command in (["scripts/check-before-commit.sh", "--quick"], ["scripts/check-reference-modules.py"]):
         if subprocess.run(command, cwd=ROOT).returncode:
             sys.exit(f"roll-up: {command[0]} failed")
@@ -104,13 +104,16 @@ def check(crates, targets, allowed):
     if subprocess.run(["cargo", "check", "-q", "--locked", "--workspace", "--all-targets"], cwd=ROOT,
                       env={**os.environ, "CARGO_INCREMENTAL": "0", "CARGO_PROFILE_DEV_DEBUG": "0"}).returncode:
         sys.exit("roll-up: the merge does not compile")
+
+
+def test(crates, targets, allowed, when=""):
     failed = []
     if crates:
         failed += cargo([part for name in sorted(crates) for part in ("-p", name)], allowed)
     # elf_core links and runs programs, which says that Bald as a whole works.
     failed += cargo(["-p", "bald", *(f"--test={name}" for name in sorted(targets | {"elf_core"}))], allowed)
     if failed:
-        sys.exit("roll-up: failed: " + ", ".join(failed))
+        sys.exit(f"roll-up: failed{when}: " + ", ".join(failed))
 
 
 def main():
@@ -126,30 +129,38 @@ def main():
         return print("roll-up: both branches are the same")
     git("checkout", "-q", "--detach", proofs)
     base = git("merge-base", proofs, main_)
-    changes = [changed(base, proofs), changed(base, main_)]
+    ours, untested = changed(base, proofs), changed(base, main_)
+    own, tested = ours[0], False
+    crates, targets, lost = (a.union(b) for a, b in zip(map(set, ours), untested))
     for _ in range(6):
         merge = git("merge", "-m", "Merge main into proofs\n\nStream: 107", main_, check=False)
         if merge.returncode:
             sys.exit(f"roll-up: resolve this, commit, push to proofs and run again\n{merge.stdout}")
         head = git("rev-parse", "HEAD")
-        crates, targets, lost = (set().union(*parts) for parts in zip(*changes))
         if lost:
             print("roll-up: no known test target for", ", ".join(sorted(lost)))
-        check(crates, targets, set(args.allow))
+        compiles()
+        # Testing each time that main moves would never end. What it brought has passed there, so it can wait until
+        # after the push, unless it is in a crate that proofs changed too.
+        if not tested or crates & own:
+            test(crates, targets, set(args.allow))
+            crates, targets, tested = set(), set(), True
         if args.no_push:
             return print(f"roll-up: {head} passes, not pushed")
         push = git("push", "origin", f"{head}:refs/heads/main", check=False)
         if not push.returncode:
             # What came to proofs during the tests waits for the next roll-up.
             both = not git("push", "origin", f"{head}:refs/heads/proofs", check=False).returncode
+            if crates or targets:
+                test(crates, targets, set(args.allow), " after the push")
             return print(f"roll-up: pushed {head} to main" + (" and proofs" if both else ", proofs has moved"))
-        # Take in only what is new on main. The rest has passed.
         git("fetch", "-q", "origin", "main")
         old, main_ = main_, git("rev-parse", "origin/main")
         if old == main_:
             sys.exit(f"roll-up: cannot push to main\n{push.stdout}")
         print("roll-up: main has moved", flush=True)
-        changes = [changed(old, main_)]
+        new_crates, new_targets, lost = changed(old, main_)
+        crates, targets = crates | new_crates, targets | new_targets
     sys.exit("roll-up: main moved each time")
 
 

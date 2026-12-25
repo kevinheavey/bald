@@ -1,5 +1,7 @@
 use bald_file_ranges::{FileRanges, Ranges as _};
+use bald_input_cache_io::{settle_staged, stat_path};
 use bald_input_cache_state::{CacheCommit, CacheRead};
+use bald_input_name::MetadataIdentity;
 use bald_output_side::{SideOutputs, output_proof, read_bounded, save_bytes};
 use bald_pe_driver_types::LinkRequest;
 use std::path::{Path, PathBuf};
@@ -184,6 +186,26 @@ impl Proof {
         proof_path(cache).is_some_and(|path| save_bytes(&path, &self.sides.proof()).is_some())
     }
 
+    /// Prove the output at `path`, which the patch wrote: never its old bytes,
+    /// nor what another program has since written there, which is asked last.
+    fn refresh_rewritten(
+        &mut self,
+        cache: CacheRead<'_>,
+        path: &Path,
+        written: &[(PathBuf, MetadataIdentity)],
+    ) -> bool {
+        let mut valid = self.sides.refresh(path);
+        if let Some((_, bytes)) = self.maps.iter_mut().find(|(p, _)| p == path) {
+            if let Some(current) = cache.cache_path().and_then(|base| bytes.recapture(path, base)) {
+                valid &= current.bytes().is_some_and(|data| self.sides.refresh_bytes(path, data));
+                *bytes = current;
+            } else {
+                valid = false;
+            }
+        }
+        valid && written.iter().all(|(other, ours)| other != path || identity(path) == Some(*ours))
+    }
+
     /// Bring the side outputs up to the image's time, as a full link does:
     /// a build system links for ever if its PDB is older than an input. An
     /// import library keeps its time, for what links against it, while its
@@ -229,31 +251,32 @@ pub struct StagedArtifacts<'r, 'a, 'b> {
 ///     published.finish(cache, Update::Null);
 /// }
 /// ```
-pub struct PublishedArtifacts<'r, 'a, 'b>(StagedArtifacts<'r, 'a, 'b>);
+pub struct PublishedArtifacts<'r, 'a, 'b> {
+    staged: StagedArtifacts<'r, 'a, 'b>,
+    /// The side outputs this link staged, as it finished them.
+    written: Vec<(PathBuf, MetadataIdentity)>,
+}
 
 impl<'r, 'a, 'b> StagedArtifacts<'r, 'a, 'b> {
     pub fn publish(self, par: &bald_par::Par) -> anyhow::Result<PublishedArtifacts<'r, 'a, 'b>> {
-        self.request.output_transaction.publish(par)?;
-        Ok(PublishedArtifacts(self))
+        let transaction = self.request.output_transaction;
+        let written = (self.request.cache_side_outputs().into_iter())
+            .filter_map(|path| settle_staged(transaction.resolve(&path)).map(|written| (path, written)))
+            .collect();
+        transaction.publish(par)?;
+        Ok(PublishedArtifacts { staged: self, written })
     }
+}
+/// Of the file at `path`, less its change time: publication renames it.
+fn identity(path: &Path) -> Option<MetadataIdentity> {
+    stat_path(path).map(|(_, identity)| identity)
 }
 impl PublishedArtifacts<'_, '_, '_> {
     /// Prove a side output the patch wrote itself, such as an import
     /// library whose exports changed, as it now is.
     pub fn rewrote(&mut self, cache: CacheRead<'_>, path: &Path) -> bool {
-        let proof = &mut self.0.proof;
-        proof.rewritten = true;
-        let mut valid = proof.sides.refresh(path);
-        if let Some((_, bytes)) = proof.maps.iter_mut().find(|(p, _)| p == path) {
-            match cache.cache_path().and_then(|base| bytes.recapture(path, base)) {
-                Some(current) => {
-                    valid &= current.bytes().is_some_and(|data| proof.sides.refresh_bytes(path, data));
-                    *bytes = current;
-                }
-                None => valid = false,
-            }
-        }
-        valid
+        self.staged.proof.rewritten = true;
+        self.staged.proof.refresh_rewritten(cache, path, &self.written)
     }
 
     /// Finish and schedule the manifest on the same link's input ledger.
@@ -269,7 +292,7 @@ impl PublishedArtifacts<'_, '_, '_> {
     /// Certify only outputs this fast link deliberately restored or patched;
     /// with the replay payload to save once the build is released.
     fn finish(self, cache: CacheRead<'_>, update: Update) -> (bool, Option<PendingPayload>) {
-        let StagedArtifacts { mut proof, request } = self.0;
+        let Self { staged: StagedArtifacts { mut proof, request }, written } = self;
         // A proven null link leaves the payload's content manifest and image
         // digest unchanged. Retain that exact seal; only repairs need a write.
         if !proof.rewritten
@@ -288,17 +311,7 @@ impl PublishedArtifacts<'_, '_, '_> {
         if matches!(update, Update::Pdb)
             && let Some(path) = &request.options.pdb
         {
-            valid &= proof.sides.refresh(path);
-            // A PDB patch changed the replay generation too. Never seal old
-            // PDB bytes under the newly patched image's identity.
-            if let Some((_, bytes)) = proof.maps.iter_mut().find(|(p, _)| p == path) {
-                if let Some(current) = cache.cache_path().and_then(|base| bytes.recapture(path, base)) {
-                    valid &= current.bytes().is_some_and(|data| proof.sides.refresh_bytes(path, data));
-                    *bytes = current;
-                } else {
-                    valid = false;
-                }
-            }
+            valid &= proof.refresh_rewritten(cache, path, &written);
         }
         let renewed = proof.renew(request);
         // A failed refresh must not publish identities captured before replay
@@ -357,12 +370,6 @@ pub fn forget(context: &bald_input_load::InputContext<'_>) {
     bald_relink_artifact::forget(context);
 }
 
-/// The file at `path`, less its change time: publication renames it.
-fn written(path: &Path) -> Option<[u64; 4]> {
-    let (_, id) = bald_input_cache_io::stat_path(path)?;
-    Some([id.size, id.mtime_ns, id.inode, id.device])
-}
-
 /// Capture the full link's maps and side identities once its outputs are
 /// committed. That waits for the build's release: hashing every input for
 /// the manifest took Debug clang's link 0.17 s. The manifest still reads
@@ -388,13 +395,18 @@ pub fn record(context: &bald_input_load::InputContext<'_>, cache: CacheCommit<'_
     let maps: Vec<_> = request.map_files().map(Path::to_path_buf).collect();
     let args_hash = bald_input_cache_state::args_identity(cache.read()).map(|a| a.args_hash());
     let cache_path = cache.cache_path().map(Path::to_path_buf);
-    let before: Vec<_> = paths.iter().map(|path| written(&request.output_transaction.resolve(path))).collect();
+    let before: Vec<_> = (paths.iter())
+        .map(|path| {
+            let working = request.output_transaction.resolve(path);
+            settle_staged(working.clone()).or_else(|| identity(&working))
+        })
+        .collect();
     // Deferred jobs run only after a commit, before the cache consumes the
     // input notes the manifest is made of.
     context.defer_before_cache(move |par, context| {
         let record = || -> Option<()> {
             let proof = output_proof(&paths)?;
-            if !paths.iter().map(|path| written(path)).eq(before) {
+            if !paths.iter().map(|path| identity(path)).eq(before) {
                 return None;
             }
             let payload = args_hash.and_then(|args| {

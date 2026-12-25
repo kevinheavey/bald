@@ -39,6 +39,8 @@ pub struct Freed<'a> {
     /// The range boundaries an unchanged atom also has (sorted), found on
     /// the first symbol at a boundary: most patches meet none.
     shared: OnceCell<Vec<u64>>,
+    /// Where an atom ends in a local label, and whether a changed object's.
+    end_labels: OnceCell<Vec<(u64, bool)>>,
 }
 
 impl<'a> Freed<'a> {
@@ -49,8 +51,40 @@ impl<'a> Freed<'a> {
         old_ranges: &[(u64, u64)],
         state: &'a StateView<'a>,
         changed: &'a (dyn Fn(usize) -> bool + Sync),
-    ) -> Self {
-        Self { ranges: Ranges::new(old_ranges), state, changed, par, shared: OnceCell::new() }
+    ) -> Result<Self, String> {
+        // Nothing tells the address of an empty atom's label from another's.
+        if (0..state.object_count())
+            .filter(|&object| changed(object))
+            .any(|object| state.atoms(object).any(|atom| atom.end_label && atom.slot.max(atom.size) == 0))
+        {
+            return Err("a changed object has a label in an empty section".into());
+        }
+        Ok(Self {
+            ranges: Ranges::new(old_ranges),
+            state,
+            changed,
+            par,
+            shared: OnceCell::new(),
+            end_labels: OnceCell::new(),
+        })
+    }
+
+    /// Whether a label at the end of an atom of a changed (or an unchanged)
+    /// object lies at `value`.
+    fn ends_in_label(&self, value: u64, changed: bool) -> bool {
+        use rayon::prelude::*;
+        let labels = self.end_labels.get_or_init(|| {
+            let mut labels: Vec<(u64, bool)> = (self.par.into_iter(0..self.state.object_count()))
+                .flat_map_iter(|object| {
+                    let changed = (self.changed)(object);
+                    let atoms = self.state.atoms(object).filter(|atom| atom.end_label);
+                    atoms.map(move |atom| (atom.addr.saturating_add(atom.size), changed))
+                })
+                .collect();
+            labels.sort_unstable();
+            labels
+        });
+        labels.binary_search(&(value, changed)).is_ok()
     }
 
     pub fn ranges(&self) -> &Ranges {
@@ -95,6 +129,15 @@ impl<'a> Freed<'a> {
                 // atom's unless a changed object defined the name.
                 Place::SharedStart | Place::SharedEnd | Place::Unchanged => names.defined.contains(name),
             });
+        }
+        // A local there names the end of one atom or the start of the next,
+        // and the state records no local's name.
+        if symbol.n_type & N_TYPE == N_SECT
+            && !global
+            && matches!(place, Place::SharedStart | Place::SharedEnd)
+            && self.ends_in_label(symbol.n_value, place == Place::SharedEnd)
+        {
+            return Err("a local label ends an atom where another starts".into());
         }
         // Each case reads the name at most once.
         let mut name = Some(name);
@@ -164,6 +207,17 @@ impl<'a> Freed<'a> {
         shared.dedup();
         shared
     }
+}
+
+/// Whether the image names a local label at the end of atom `atom` of
+/// `object`, among the atom's `symbols` (`bald_macho_incr_live::atom_symbols`).
+pub fn has_end_label(object: &MachoObject<'_>, atom: usize, symbols: &[usize]) -> bool {
+    let atom = &object.sections[atom];
+    symbols.iter().map(|&index| &object.symbols[index]).any(|symbol| {
+        symbol.n_value == atom.addr + atom.size
+            && symbol.n_type & (N_EXT | N_PEXT) == 0
+            && !bald_macho_core::is_temporary_name(object.sym_name(symbol))
+    })
 }
 
 /// The names the changed objects defined, with their aliases.

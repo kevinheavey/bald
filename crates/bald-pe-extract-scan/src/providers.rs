@@ -191,7 +191,7 @@ impl Providers {
     ) -> &'c [(usize, usize)] {
         let count = names.import_names().len();
         if cached.as_ref().is_none_or(|(built, _)| *built != count) {
-            let aliases = bald_pe_extract_types::auto_import::aliases_paired(par, names, &pairs(names, archives));
+            let aliases = names.import_aliases(par, &pairs(names, archives));
             *cached = Some((names.import_names().len(), aliases));
         }
         &cached.as_ref().expect("just built").1
@@ -270,7 +270,7 @@ impl Providers {
         }
         Ok(this)
     }
-    /// `aliases`: `(public, __imp_ slot)` pairs, as `auto_import::aliases`.
+    /// `aliases`: `(public, __imp_ slot)` pairs, as `ArchiveNames::import_aliases`.
     pub fn auto_imports(&mut self, aliases: &[(usize, usize)], fallback: &[Option<Member>]) {
         // A code-import member defines both spellings. Only distinct IAT
         // providers need the chronological alternative to a public provider.

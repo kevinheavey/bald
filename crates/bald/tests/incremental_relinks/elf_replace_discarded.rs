@@ -283,3 +283,28 @@ fn a_dropped_hidden_reference_hides_a_definition_that_comes_back() {
         assert_eq!(exported("out"), exported("fresh"), "{value}");
     }
 }
+
+/// The link drops a hidden function that nothing calls, but its view hides another object's weak definition, which is
+/// in a section that stays. Without the hidden one the image has to export the other.
+#[test]
+fn a_definition_is_exported_once_a_dropped_hidden_one_goes() {
+    skip_unless!(available("gcc") && available("nm"), "skipping: gcc or nm not available");
+    let temp = gnu_dir();
+    let dir = temp.path();
+    let flags = ["-fPIE", "-pie", "-Wl,--gc-sections", "-rdynamic"];
+    let session = Session { dir, driver: "gcc", flags: &flags, objects: &["main.o", "far.o", "other.o"] };
+    let far = "__attribute__((weak)) int near(int x) { return x + 1; }\nint far(int x) { return x; }\n";
+    std::fs::write(dir.join("far.c"), far).unwrap();
+    let main = "#include <stdio.h>\nint far(int), live(int);\n\
+        int main(void) { printf(\"%d\\n\", far(1) + live(1)); return 0; }\n";
+    std::fs::write(dir.join("main.c"), main).unwrap();
+    session.run("0", &[&["-O1", "-c", "far.c", "main.c"][..], &flags].concat());
+    let hidden = "__attribute__((visibility(\"hidden\"), section(\".text.near\"))) int near(int x) { return x + 2; }\n";
+    let exported = |file: &str| names(dir, file, &["-D", "--defined-only"]).iter().any(|name| name == "near");
+    session.step("other.c", &format!("{hidden}int live(int x) {{ return x; }}\n"), "2\n");
+    session.step("other.c", &format!("{hidden}int live(int x) {{ return x + 1; }}\n"), "3\n");
+    assert!(!exported("out") && !exported("fresh"));
+    let stats = session.step("other.c", "int live(int x) { return x + 2; }\n", "4\n");
+    assert!(exported("fresh"));
+    assert!(exported("out"), "{stats}");
+}

@@ -912,6 +912,10 @@ pub fn apply_backend_inputs(
             if host.is_nobits() && input.sh_type != SHT_NOBITS && input.size != 0 {
                 host.sh_type = bald_elf_types::SHT_PROGBITS;
             }
+            let (output, made) = ((host.name.as_ref(), host.sh_type), (input.name, input.sh_type));
+            if !lld && !relocatable && input.size != 0 && bald_gnu_section_policy::named_table(output, made) {
+                host.sh_type = input.sh_type;
+            }
             if input.size != 0 && input.flags & SHF_MERGE == 0 && host.flags & SHF_MERGE != 0 {
                 host.flags &= !(SHF_MERGE | bald_elf_types::SHF_STRINGS);
                 host.entsize = 0;

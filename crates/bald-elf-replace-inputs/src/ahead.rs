@@ -6,6 +6,7 @@ use bald_elf_replace_elf::Elf;
 use bald_elf_replace_index::name_hash;
 use bald_elf_types::{ET_DYN, SHN_UNDEF, SHT_DYNSYM, STB_LOCAL};
 use rustc_hash::FxHashSet;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// An input that the command line asks for by name (`-l`) or by its path, where it does, and whether under `--as-needed`.
 struct Asked {
@@ -23,6 +24,8 @@ impl Asked {
 /// The libraries the command line asks for, told by the relink (`note`): `Shelf::order` has only the inputs given by
 /// path, and not how. Of those, the ones that may be shared libraries are here too.
 static LIBRARIES: bald_par::Mutex<Vec<Asked>> = bald_par::Mutex::new(Vec::new());
+/// Where the first input is that is not a file given by its path, or that `--start-lib` precedes.
+static FIRST_OTHER: AtomicUsize = AtomicUsize::new(0);
 
 pub fn note(inputs: &[Input<'_>]) {
     let named = inputs.iter().enumerate().filter_map(|(place, input)| {
@@ -36,6 +39,8 @@ pub fn note(inputs: &[Input<'_>]) {
         Some(Asked { name, place, as_needed: input.as_needed })
     });
     let named: Vec<_> = named.collect();
+    let other = inputs.iter().position(|input| input.lazy || !matches!(input.kind, InputKind::File(_)));
+    FIRST_OTHER.store(other.unwrap_or(inputs.len()), Ordering::Relaxed);
     LIBRARIES.with(move |libraries| *libraries = named);
 }
 
@@ -68,6 +73,24 @@ impl Shelf<'_, '_, '_> {
             found.peek().is_some() && found.all(|asked| !asked.as_needed)
         })
     }
+
+    /// `archives` in the order the link has them, each with its place. One whose place is not told is taken to be as
+    /// early as it can: a linker script names it (`libgcc_s.so` does `libgcc.a`), and so it comes no sooner than the
+    /// first input that is neither an object nor an archive.
+    pub fn in_order<'p>(&self, archives: impl Iterator<Item = &'p str>) -> Vec<(usize, &'p str)> {
+        let script = std::cell::LazyCell::new(|| {
+            let recorded = self.loaded.index.iter().filter(|(_, e)| e.nsyms == 0 && e.patch().starts_with(b"BELFAR"));
+            let paths = recorded.filter_map(|(path, _)| std::str::from_utf8(path).ok());
+            let archives: FxHashSet<String> = paths.map(bald_elf_replace_old::stable).collect();
+            let given = self.order.iter().filter(|(path, _)| !path.ends_with(".o") && !archives.contains(*path));
+            given.map(|(_, &at)| at).min().unwrap_or(usize::MAX).min(FIRST_OTHER.load(Ordering::Relaxed))
+        });
+        let place = |path| self.place(path).map_or_else(|| (*script, false, path), |at| (at, true, path));
+        let mut placed: Vec<_> = archives.map(place).collect();
+        placed.sort_unstable();
+        placed.into_iter().map(|(at, _, path)| (at, path)).collect()
+    }
+
     /// The names (by the index's hash) the shared libraries define that may
     /// come before the last of `archives`. A library or an archive the
     /// command line does not say the place of may.

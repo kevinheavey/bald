@@ -221,7 +221,7 @@ pub fn write_failure_reports(
     write_side_reports(par, diagnostics, transaction, args, command, dependencies, phases, elf)?;
     if elf
         && let Some(path) = &args.common.dependency_file
-        && diagnostics.error_dependencies()
+        && (diagnostics.error_dependencies() || bald_error::refused_settled_layout(error))
         && matches!(
             error.kind(),
             ErrorKind::InvalidInput | ErrorKind::InvalidInvocation | ErrorKind::SymbolResolution | ErrorKind::FatalWarnings
@@ -233,6 +233,16 @@ pub fn write_failure_reports(
         && !bald_special_output::same_destination(path, named_output)
     {
         write_dependency_file(par, path, named_output, dependencies, &args.common.aux_files, transaction)?;
+    }
+    // Xcode reruns a failed link when a file this ledger lists as read or
+    // missed changes, so ld64.lld writes it whatever the inputs did wrong.
+    if !elf
+        && matches!(
+            error.kind(),
+            ErrorKind::InvalidInput | ErrorKind::SymbolResolution | ErrorKind::FatalWarnings | ErrorKind::Environment
+        )
+    {
+        bald_macho_dependency_info::write(par, diagnostics, &args.macho, dependencies, named_output, transaction)?;
     }
     Ok(())
 }
@@ -504,6 +514,7 @@ fn make_escape_into(out: &mut Vec<u8>, path: &[u8], place: MakeToken) {
     }
 }
 pub mod protection;
+pub mod unparsed;
 
 /// A bound ELF LLD driver and the automatic ELF fallback can report every input
 /// error in link order. Other drivers keep the first failure from format detection.

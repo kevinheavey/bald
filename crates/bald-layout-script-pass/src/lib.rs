@@ -119,6 +119,8 @@ pub fn assign_refined(
     if !arch.is_arm() {
         return assign(inputs, outsecs, plans, anchors, placements, extras, arch);
     }
+    let sizes = |outsecs: &[OutputSection]| outsecs.iter().map(|section| section.size).collect::<Vec<_>>();
+    let binned = sizes(outsecs);
     let assigned = assign(
         AssignInputs { object_symbols: std::mem::take(&mut inputs.object_symbols), ..inputs },
         outsecs,
@@ -128,21 +130,22 @@ pub fn assign_refined(
         extras,
         arch,
     )?;
+    let walked = sizes(outsecs);
     let policy = ((merge, inputs.lld), class_spills.stubs, deletions);
     if !bald_arm_exidx::refine(par, files, placements, outsecs, plans, policy) {
         return Ok(assigned);
+    }
+    // Another walk starts from binning's sizes: what a script adds to a section
+    // (`. = ALIGN(256)`) would pass for a tail the linker injected, and count twice.
+    for ((section, binned), walked) in outsecs.iter_mut().zip(binned).zip(walked) {
+        section.size = section.size.wrapping_sub(walked).wrapping_add(binned);
     }
     inputs.object_symbols = assigned.object_symbols;
     assign(inputs, outsecs, plans, anchors, placements, extras, arch)
 }
 fn check_assertions(failures: &[Vec<u8>]) -> Result<()> {
     match failures.first() {
-        Some(msg) => Err(bald_error::message_bytes(
-            bald_error_core::ErrorKind::InvalidInvocation,
-            "linker script assertion failed: ",
-            msg,
-        )
-        .into_anyhow()),
+        Some(msg) => Err(bald_error::settled_layout("linker script assertion failed: ", msg)),
         None => Ok(()),
     }
 }
@@ -424,7 +427,9 @@ fn assign(
             if check_sections && !sc.noinhibit_exec && pass.address_diagnostics.iter().any(|(error, _)| *error) {
                 let errors = pass.address_diagnostics.iter().filter(|(error, _)| *error);
                 let message = errors.map(|(_, message)| message.as_str()).collect::<Vec<_>>().join("\n");
-                anyhow::ensure!(arch.relaxes_code(), message);
+                if !arch.relaxes_code() {
+                    return Err(bald_error::settled_layout("", message.as_bytes()));
+                }
                 overlap = Some(message);
             }
             let assertion_failure = if sc.noinhibit_exec {
@@ -599,8 +604,8 @@ pub fn prepare_replay(
 pub struct SymbolReplay<'a> {
     pub defer_assertions: bool,
     pub geometry: Option<&'a ReplayGeometry>,
-    /// `bald_layout_default_queries::data_ends`.
-    pub data_ends: Option<(u64, u64)>,
+    /// `bald_layout_default_queries::data_ends`, and whether `-Tbss` placed `.bss`.
+    pub data_ends: Option<(u64, u64, bool)>,
 }
 /// Evaluate INSERT symbols against builtin geometry, replaying addressed bodies.
 pub fn symbols(
@@ -631,10 +636,10 @@ pub fn symbols(
     if moved_inputs || !bounds.is_empty() {
         objects.to_mut().extend(bounds);
     }
-    if let Some((data, image)) = data_ends {
+    if let Some((data, image, bss_placed)) = data_ends {
         let ends = (data, image, inputs.base + if inputs.headerless { 0 } else { headers_size });
         for symbol in objects.to_mut().values_mut() {
-            symbol.settle(outsecs, ends);
+            symbol.settle(outsecs, ends, bss_placed);
         }
     }
     let bss = geometry

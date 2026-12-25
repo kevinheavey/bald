@@ -54,6 +54,12 @@ def spots (c : Case) : HashMap (Section × Nat) Nat := Id.run do
     let first := Case.entryStart s off
     if Case.mergeable s && off < s.size && off-first ≤ y.value && c.keeps s first (y.value-(off-first)) then
       out := out.insertIfNew ((g,n),first) (y.value-(off-first))
+  -- Other files can use the address of a function that this one only calls.
+  for (k,row) in c.places.row do
+    if let .inside g n off := c.place k then
+      if c.indirect k then
+        if let some s := c.view.symbol c.bytes row then
+          if c.calls s.value k true then out := out.insertIfNew ((g,n),off) s.value
   return out
 
 /-- The places in a file that agrees with a plan. -/

@@ -229,7 +229,28 @@ impl Arguments {
             return Ok(arguments);
         }
         arguments.expand_cli(unexpanded)?;
+        arguments.expand_wildcards();
         Ok(arguments)
+    }
+
+    /// Done here, so that a relink sees a file that is new under a pattern.
+    fn expand_wildcards(&mut self) {
+        let wild = |text: &str| text.contains(['*', '?']) && !text.starts_with(['/', '-']);
+        let msvc = || {
+            bald_args_spelling::program::flavor(self.program()) == Some(bald_args_spelling::program::Flavor::Coff)
+                || self.response_options(&self.expanded, true, false).msvc
+        };
+        if self.iter().any(wild) && msvc() {
+            for span in std::mem::take(&mut self.expanded) {
+                match bald_wildcards::expand(self.text(span)) {
+                    Some(files) => {
+                        let files = self.push_joined(&files);
+                        self.expanded.extend(files);
+                    }
+                    None => self.expanded.push(span),
+                }
+            }
+        }
     }
 
     fn expand_cli(&mut self, mut spans: Vec<Span>) -> Result<()> {

@@ -150,6 +150,58 @@ fn exidx_rows_follow_addresses_a_script_sets_out_of_order() {
     }
 }
 
+/// Code that runs from RAM, listed before the code in flash, makes the unwind
+/// table's rows out of order, and layout runs again for them. What a script
+/// adds at the end of a section must not grow with that.
+#[test]
+fn padding_counts_once_when_the_unwind_table_is_laid_out_again() {
+    let dir = &scratch_dir();
+    let source = format!(
+        ".syntax unified\n.thumb\n{}{}.section .vectors,\"a\",%progbits\n.word 1\n",
+        function("_start", ".text", ".cantunwind"),
+        function("ram", ".ram", ".cantunwind"),
+    );
+    let object = assemble(dir, "thumbv7m-none-eabi", "a", &source);
+    std::fs::write(
+        dir.join("a.ld"),
+        "SECTIONS { .vectors 0 : { *(.vectors) . = 0x400; }\n\
+         .ram 0x20000000 : { *(.ram) . = ALIGN(256); }\n\
+         .text 0x400 : { *(.text) . = ALIGN(256); } .ARM.exidx : { *(.ARM.exidx*) } }\n",
+    )
+    .unwrap();
+    for flavor in ["ld.bfd", "ld.lld"] {
+        linked(dir, flavor, &["-m", "armelf", "-T", "a.ld", object.to_str().unwrap(), "-o", "a"]);
+        let image = Image::read(&dir.join("a"));
+        let sizes = [".vectors", ".ram", ".text"].map(|name| image.expect(name).size);
+        assert_eq!(sizes, [0x400, 0x100, 0x100], "{flavor}");
+    }
+}
+
+/// Zephyr's extension loader maps each kind of section of a relocatable file
+/// as one range, which GNU ld's order allows.
+#[test]
+fn a_relocatable_file_groups_sections_by_kind() {
+    let dir = &scratch_dir();
+    let source = ".data\n.word 1\n.bss\n.zero 4\n.section .rodata.a,\"a\",%progbits\n.word 1\n\
+                  .section .late,\"ax\",%progbits\n.globl late\nlate: .word .rodata.a\n.text\n.word late\n";
+    let object = assemble(dir, "thumbv7m-none-eabi", "a", source);
+    linked(dir, "ld.bfd", &["-m", "armelf", "-r", object.to_str().unwrap(), "-o", "a"]);
+    let image = Image::read(&dir.join("a"));
+    let offsets = [".text", ".late", ".rodata.a", ".data", ".bss"].map(|name| image.expect(name).offset);
+    assert_eq!(offsets, [0x34, 0x38, 0x3c, 0x40, 0x44]);
+}
+
+/// Bare-metal ARM toolchains use 4 KiB pages, with a script too. With Linux's
+/// 64 KiB, the headers and 32 KiB of padding would load before the code.
+#[test]
+fn a_scripted_segment_starts_at_its_code() {
+    let dir = &scratch_dir();
+    let object = assemble(dir, "thumbv7m-none-eabi", "a", ".globl _start\n_start: .word 0\n");
+    std::fs::write(dir.join("a.ld"), "SECTIONS { .text 0x8000 : { *(.text) } }\n").unwrap();
+    linked(dir, "ld", &["-m", "armelf", "-T", "a.ld", object.to_str().unwrap(), "-o", "a"]);
+    assert_eq!(load_segments(&dir.join("a")), [(0x8000, 0x8000, 4, 4)]);
+}
+
 /// cortex-m-rt's `link.x` returns to flash for `.gnu.sgstubs`, which is empty
 /// without CMSE code: the gap a program keeps before its code stays out of
 /// the segments, which is what flashers write.

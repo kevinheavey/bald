@@ -129,6 +129,48 @@ fn an_output_replaced_during_a_relink_is_not_patched() {
     }
 }
 
+/// Another link of the same output may write it between a link's publication
+/// and the record of its cache, which then called that output its own: every
+/// later link kept it. `--force-exe-suffix` copies the output there, and a
+/// FIFO at the copy's name holds the link until the other one is done.
+#[test]
+fn an_output_another_link_wrote_is_not_recorded_as_this_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    let linker = bald_as(dir, "ld.bfd");
+    let start = ".globl _start\n_start: call g\nmov %eax, %edi\nmov $60, %eax\nsyscall\n";
+    bald_test_support_incremental::x86_64_asm(dir, "start", start);
+    for value in [1, 2] {
+        let source = format!(".globl g\ng: mov ${value}, %eax\nret\n");
+        bald_test_support_incremental::x86_64_asm(dir, &format!("g{value}"), &source);
+    }
+    let link = |object: &str, cache: &str| {
+        let mut command = command_in(&linker, dir);
+        command.args(["--incremental", "--force-exe-suffix", "start.o", object, "-o", "out"]);
+        command.env("BALD_CACHE", dir.join(cache));
+        command
+    };
+    let run = || Command::new(dir.join("out")).status().unwrap().code();
+    checked(command_in("mkfifo", dir).arg("out.exe"));
+    let mut held = link("g1.o", "cache1").spawn().unwrap();
+    while !dir.join("out").exists() {
+        assert!(held.try_wait().unwrap().is_none(), "the link failed");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    // A link of its own directory, as its copy would wait for the FIFO too.
+    let other = dir.join("other");
+    std::fs::create_dir(&other).unwrap();
+    checked(link("g2.o", "cache2").args(["-o", "other/out"]));
+    std::fs::rename(other.join("out"), dir.join("out")).unwrap();
+    let mut copy = Vec::new();
+    std::io::Read::read_to_end(&mut File::open(dir.join("out.exe")).unwrap(), &mut copy).unwrap();
+    assert!(held.wait().unwrap().success());
+    assert_eq!(run(), Some(2));
+    std::fs::remove_file(dir.join("out.exe")).unwrap();
+    checked(&mut link("g1.o", "cache1"));
+    assert_eq!(run(), Some(1));
+}
+
 /// A link of the same Wasm output that was stopped while it recorded its
 /// cache keeps the cache's lock: the next link waited for it without end.
 #[test]

@@ -319,6 +319,43 @@ fn distances_from_addresses_between_sections() {
     }
 }
 
+/// The same under Bald's own names, which take a plain number assigned to `.`
+/// as an offset: a distance added to an address is no such number, nor is a
+/// length measured in another section. A distance alone lies behind `.`,
+/// which LLD refuses.
+#[test]
+fn default_names_measure_distances_like_lld() {
+    let text = ".text\n.globl _start, from\n_start: nop\nfrom: .skip 32\n";
+    let linkers = ["ld", "ld.bald", "ld.lld"];
+    for (dot, size) in [
+        (". + (mark - ADDR(.text))", Some(0x24)),
+        (". + (mark - ADDR(.text)) * 2 + 4", Some(0x48)),
+        (". + MAX(late - from, 4)", Some(0x23)),
+        (". + (. - mark)", Some(9)),
+        (". - (0 - (mark - ADDR(.text)))", Some(0x24)),
+        (". + length", Some(0x25)),
+        ("mark - ADDR(.text)", None),
+    ] {
+        let script = format!(
+            "SECTIONS {{ . = 0x400000; .text : {{ *(.text) length = . - ADDR(.text); }} mark = ADDR(.text) + 32; \
+             .b : {{ LONG(1) . = {dot}; last = .; }} late = ADDR(.text) + 32; }}\n"
+        );
+        let case = Case::scripted(text, &script);
+        std::fs::create_dir(case.dir.join("names")).unwrap();
+        for name in linkers {
+            let linker = bald_test_support_base::bald_as(&case.dir, &format!("names/{name}"));
+            let out = uncached_in(linker, &case.dir).args(["-T", "t.ld", "a.o", "-o", "out"]).output().unwrap();
+            let error = String::from_utf8_lossy(&out.stderr);
+            assert_eq!(out.status.success(), size.is_some(), "{name} {dot}: {error}");
+            if let Some(size) = size {
+                assert_eq!(symbol(&case, "last") - case.section_address(".b"), size, "{name} {dot}");
+            } else {
+                assert!(error.contains("backward"), "{name} {dot}: {error}");
+            }
+        }
+    }
+}
+
 /// A section's `ALIGN` that read a later symbol took the first pass's zero
 /// for it: the link failed, or the section moved megabytes away.
 #[test]

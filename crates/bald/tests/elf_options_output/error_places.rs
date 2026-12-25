@@ -202,6 +202,22 @@ fn every_refused_relocation_is_reported() {
     }
 }
 
+/// Undefined symbols come in the order of their first references, so
+/// `--error-limit` keeps the first ones.
+#[test]
+fn undefined_symbols_are_reported_in_reference_order() {
+    let Some(t) = TestDir::x86_64() else { return };
+    let source = "void u2(void), u10(void), u1(void);\nvoid _start(void) { u2(); u10(); u1(); }\n";
+    compile(&t, "cc", "calls", source, &["-O0"]);
+    for flavor in ["ld.lld", "ld.bfd"] {
+        let stderr = refused(&t, flavor, &["calls.o"]);
+        let order: Vec<_> = ["u2", "u10", "u1"].iter().map(|name| stderr.find(name).unwrap()).collect();
+        assert!(order.is_sorted(), "{flavor}: {stderr}");
+    }
+    let stderr = refused(&t, "ld.lld", &["--error-limit=2", "calls.o"]);
+    assert!(stderr.contains("symbol: u10") && !stderr.contains("symbol: u1\n"), "{stderr}");
+}
+
 /// ld.lld demangles the symbol and the function, unless told not to.
 #[test]
 fn refused_relocations_demangle_their_names() {

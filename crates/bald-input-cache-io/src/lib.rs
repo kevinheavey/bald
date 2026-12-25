@@ -10,9 +10,10 @@ pub mod spare_note;
 
 /// Whether the file's mtime can still move when its dirty pages are written
 /// back. Local Linux filesystems stamp mtime at the write fault, so a
-/// finished output's mtime is already final; network and FUSE filesystems
-/// let the server stamp it when the data arrives. Unknown platforms are
-/// assumed to behave like the latter.
+/// finished output's mtime is already final, and so it is on a local NTFS or
+/// ReFS volume once the output is closed; network and FUSE filesystems let
+/// the server stamp it when the data arrives. Unknown platforms are assumed
+/// to behave like the latter.
 pub fn mtime_moves_at_writeback(file: &std::fs::File) -> bool {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
@@ -20,8 +21,7 @@ pub fn mtime_moves_at_writeback(file: &std::fs::File) -> bool {
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
-        let _ = file;
-        true
+        !bald_output_windows_map::on_local_volume(file)
     }
 }
 
@@ -35,8 +35,7 @@ pub fn mtime_moves_at_writeback_at(path: &std::path::Path) -> bool {
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
-        let _ = path;
-        true
+        !bald_output_windows_map::local_volume(path)
     }
 }
 
@@ -333,6 +332,21 @@ pub fn touch_modified(path: &std::path::Path) -> std::io::Result<()> {
     let file = std::fs::OpenOptions::new().access_mode(write_attributes).open(path)?;
     let times = std::fs::FileTimes::new().set_modified(std::time::SystemTime::now());
     file.set_times(times)
+}
+
+/// Give a finished output still at its working name (an owned
+/// `transaction.resolve(output)`) its final mtime, and read the identity it
+/// keeps when it is published: what is there later under another one, another
+/// program wrote. `None` for an output written in place, and where the mtime
+/// moves at writeback.
+pub fn settle_staged(working: std::borrow::Cow<'_, std::path::Path>) -> Option<MetadataIdentity> {
+    let std::borrow::Cow::Owned(working) = working else { return None };
+    let final_mtime =
+        cfg!(target_os = "linux") && !mtime_moves_at_writeback_at(&working) && touch_modified(&working).is_ok();
+    if !final_mtime {
+        return None;
+    }
+    stat_path(&working).map(|(_, identity)| identity)
 }
 
 /// Read one large-batch patch candidate while proving that the opened file did

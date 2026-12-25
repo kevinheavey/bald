@@ -443,6 +443,7 @@ fn emit_parts(
                     arch,
                     objects,
                     dylibs,
+                    import_ordinals: &import_ordinals,
                     out_secs: &sections,
                     sec_order: &section_order,
                     placements,

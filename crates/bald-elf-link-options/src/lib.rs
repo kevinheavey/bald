@@ -442,7 +442,7 @@ pub fn build<'a>(par: &bald_par::Par, inputs: LinkOptionsInputs<'a>) -> Result<O
             "common page size ({common:#x}) > maximum page size ({page_size:#x})"
         )));
     }
-    let common_page_size = common.unwrap_or(4096.min(page_size));
+    let common_page_size = common.unwrap_or(bald_layout_control::default_common_page_size(arch).min(page_size));
     let common_page_size = if args.elf.linking.ld_lld { common_page_size.min(page_size) } else { common_page_size };
     let target = TargetOptions {
         aarch64_branch_range: tuning.aarch64_branch_range,
@@ -547,7 +547,8 @@ pub fn build<'a>(par: &bald_par::Par, inputs: LinkOptionsInputs<'a>) -> Result<O
         } else {
             0
         }),
-        headerless: args.elf.optimization.oformat.is_some() || bare_image,
+        // An interpreter reads the headers through PT_PHDR, so they need a LOAD.
+        headerless: args.elf.optimization.oformat.is_some() || bare_image && dsos.is_empty(),
         memtag: args.elf.optimization.memtag,
         cet,
         property_stack_size: args.elf.linking.z_flags.stack_size.unwrap_or(0),

@@ -43,25 +43,26 @@ pub fn publish(
             saved.publish(None, check)?;
             return bald_special_output::copy_into(tmp.path(), &opts.module.output);
         }
-        saved.publish(Some((tmp.path(), &opts.module.output)), check)?;
-        if let (Some(bytes), Some(digests)) = (full, digests) {
-            digests.note_written(par, &opts.module.output, &[&bytes]);
+        if let Some(digests) = digests {
+            if let Some(bytes) = &full {
+                digests.note_written(par, &opts.module.output, &[bytes]);
+            }
+            digests.settle_written(tmp.path().to_owned().into());
         }
-        return Ok(());
-    }
-    let bytes = match image {
-        Image::Full(bytes) => bytes,
-        Image::Staged { prefix, remaining } => {
-            return prefix.finish(&remaining, &opts.module.output);
-        }
-    };
-    if opts.module.output.as_os_str() == "-" {
-        use std::io::Write;
-        return std::io::stdout().lock().write_all(&bytes).map_err(Into::into);
+        return saved.publish(Some((tmp.path(), &opts.module.output)), check);
     }
     // Atomic publication also preserves an existing output on any earlier failure.
-    let mut tmp = bald_wasm_output::output::temporary_for(&opts.module.output)?;
-    write_module(par, workers.as_deref(), &mut tmp, &bytes)?;
+    let (mut tmp, full) = match image {
+        Image::Staged { prefix, remaining } => (prefix.complete(&remaining)?, None),
+        Image::Full(bytes) => {
+            if opts.module.output.as_os_str() == "-" {
+                return std::io::Write::write_all(&mut std::io::stdout().lock(), &bytes).map_err(Into::into);
+            }
+            let mut tmp = bald_wasm_output::output::temporary_for(&opts.module.output)?;
+            write_module(par, workers.as_deref(), &mut tmp, &bytes)?;
+            (tmp, Some(bytes))
+        }
+    };
     // `-o /dev/null` and friends are written through, never replaced.
     if bald_special_output::is_special(&opts.module.output) {
         std::io::Write::flush(&mut tmp)?;
@@ -69,7 +70,10 @@ pub fn publish(
     }
     // The bytes are the output: where the cache needs its digest, hash them.
     if let Some(digests) = digests {
-        digests.note_written(par, &opts.module.output, &[&bytes]);
+        if let Some(bytes) = &full {
+            digests.note_written(par, &opts.module.output, &[bytes]);
+        }
+        digests.settle_written(tmp.path().to_owned().into());
     }
     bald_wasm_output::output::publish(tmp, &opts.module.output)
 }

@@ -134,8 +134,8 @@ pub(crate) fn commit(
     {
         return Err("a borrowed patch input changed before publication".into());
     }
+    bald_input_cache_store::settle_written(request.cache, request.transaction.resolve(request.output));
     request.transaction.publish(par).map_err(|error| format!("the output cannot be published: {error}"))?;
-    bald_input_cache_io::touch_modified(request.output).map_err(|_| String::from("the output cannot be touched"))?;
     let dirty: Vec<_> = (writes.iter()).map(|(at, bytes)| *at..at + bytes.len()).collect();
     bald_fast_relink_commit::commit_foreign(par, request.cache, changes, &dirty);
     snapshot.uuid = uuid;

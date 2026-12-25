@@ -69,6 +69,16 @@ pub struct Parsed {
     pub suppresses: Vec<usize>,
 }
 
+/// What each library loaded whole imports, given `(slot, name)` pairs.
+pub fn whole_imports(names: &[(usize, usize)]) -> Vec<(usize, Parsed)> {
+    let mut slots = std::collections::BTreeMap::<usize, ArchiveSymbols>::new();
+    for &(slot, id) in names {
+        slots.entry(slot).or_default().defined.push(id);
+    }
+    let parsed = |symbols| Parsed { symbols: Arc::new(symbols), ..Default::default() };
+    slots.into_iter().map(|(slot, symbols)| (slot, parsed(symbols))).collect()
+}
+
 /// The `/ALTERNATENAME` pairs `object` declares, by symbol ID; `intern`
 /// gives a name its ID, even one nothing else names (a chain's middle).
 pub fn alternates(
@@ -89,6 +99,9 @@ pub fn alternates(
 pub enum Step<'s> {
     /// An eager object.
     Object(&'s Parsed),
+    /// The names a library loaded whole imports. Unlike an object's, they do
+    /// not clash with a member fetched before: lld-link replaces them.
+    Imports(&'s Parsed),
     /// An archive (or lazy object) slot.
     Library(usize),
     /// A member loaded before LTO's code generation, which stays loaded. The
@@ -99,7 +112,7 @@ pub enum Step<'s> {
 #[derive(Clone)]
 pub struct Walk<'s> {
     pub symbol_count: usize,
-    /// Names defined before any input is read (imports, claims, scripts).
+    /// Names defined before any input is read (claims, scripts).
     pub defined: Vec<usize>,
     pub command_line: Vec<Step<'s>>,
     /// The command line's own `/DEFAULTLIB`s, read once the queue drains.
@@ -118,6 +131,7 @@ pub struct Walk<'s> {
 
 enum Task<'s> {
     Object(&'s Parsed),
+    Imports(&'s Parsed),
     Library(usize),
     Member(Member, usize),
     Loaded(Member, &'s Parsed),
@@ -400,7 +414,7 @@ impl Inputs {
     fn of((defined, command_line, deferred, banned): FirstInputs<'_, '_>, late: (&[usize], &[usize], bool)) -> Self {
         let command_line = (command_line.iter())
             .map(|step| match step {
-                Step::Object(parsed) => StepInput::Object(
+                Step::Object(parsed) | Step::Imports(parsed) => StepInput::Object(
                     parsed.symbols.clone(),
                     parsed.libraries.clone(),
                     parsed.alternates.clone(),
@@ -434,7 +448,7 @@ impl Queue<'_> {
         let (mut tasks, mut libraries) = (Vec::new(), Vec::new());
         for (at, task) in queued.iter().enumerate() {
             match *task {
-                Task::Object(_) | Task::Loaded(..) => return None,
+                Task::Object(_) | Task::Imports(_) | Task::Loaded(..) => return None,
                 Task::Library(slot) => libraries.push((at, slot)),
                 Task::Member(member, reason) => tasks.push((member, reason)),
             }
@@ -536,6 +550,7 @@ pub fn walk_with_optional<'s, 'i, 'n>(
         while let Some(task) = queue.tasks.pop_front() {
             match task {
                 Task::Object(parsed) => queue.parse::<true>(parsed)?,
+                Task::Imports(parsed) => queue.parse::<false>(parsed)?,
                 Task::Loaded(member, parsed) => {
                     queue.selection.order.push(member);
                     queue.parse::<false>(parsed)?;
@@ -626,6 +641,7 @@ pub fn walk_with_optional<'s, 'i, 'n>(
             for step in command_line {
                 queue.tasks.push_back(match step {
                     Step::Object(parsed) => Task::Object(parsed),
+                    Step::Imports(parsed) => Task::Imports(parsed),
                     Step::Library(slot) => {
                         queue.selection.read.insert(slot);
                         Task::Library(slot)

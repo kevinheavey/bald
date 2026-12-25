@@ -14,18 +14,18 @@ An unknown option is an error, and so is each one under
 ## Supported
 
 Inputs and search: `(` `)` `start-group` `end-group` `start-lib` `end-lib` `as-needed` `no-as-needed`
-`whole-archive` `no-whole-archive` `push-state` `pop-state` `Bstatic` `Bdynamic` `dn` `dy` `call_shared`
+`copy-dt-needed-entries` `add-needed` `whole-archive` `no-whole-archive` `push-state` `pop-state` `Bstatic` `Bdynamic` `dn` `dy` `call_shared`
 `non_shared` `L` `l` `library` `library-path` `rpath-link` `nostdlib` `sysroot` `m` `format` `b` `oformat` `architecture`
 `flavor`
 
 Kind of output: `o` `output` `shared` `Bshareable` `pie` `no-pie` `nopie` `pic-executable` `no-pic-executable`
-`static` `no-dynamic-linker` `dynamic-linker` `r` `relocatable` `e` `entry` `image-base` `Ttext-segment` `eh-frame-hdr`
+`static` `no-dynamic-linker` `dynamic-linker` `r` `relocatable` `d` `dc` `dp` `Ur` `unique` `force-group-allocation` `e` `entry` `image-base` `Ttext-segment` `eh-frame-hdr`
 `no-eh-frame-hdr` `gc-sections` `no-gc-sections` `gc-keep-exported` `Ttext` `Tdata` `Tbss` `section-start` `n` `nmagic` `N` `omagic` `no-nmagic` `no-omagic` `T` `script` `orphan-handling` `version` `z`
 
 Symbols: `u` `undefined` `require-defined` `defsym` `wrap` `exclude-libs` `allow-multiple-definition`
 `no-allow-multiple-definition` `no-undefined` `unresolved-symbols` `warn-unresolved-symbols`
 `error-unresolved-symbols` `ignore-unresolved-symbol` `allow-shlib-undefined` `no-allow-shlib-undefined`
-`fatal-warnings` `no-fatal-warnings` `w` `no-warnings` `gnu-unique` `no-gnu-unique` `version-script` `undefined-version`
+`fatal-warnings` `no-fatal-warnings` `w` `no-warnings` `gnu-unique` `no-gnu-unique` `version-script` `default-symver` `undefined-version`
 `no-undefined-version`
 
 Exports and binding: `E` `export-dynamic` `no-export-dynamic` `export-dynamic-symbol`
@@ -44,7 +44,7 @@ As in GNU ld, `-R` and `--just-symbols` with a directory, or with a name that do
 they are an error here, because reading only the symbols of a file is not supported.
 
 [Metadata](link-output.md): `s` `strip-all` `S` `strip-debug` `x` `discard-all` `X` `discard-locals`
-`discard-none` `build-id` `no-build-id` `compress-debug-sections` `M` `print-map` `Map` `q` `emit-relocs` `icf`
+`discard-none` `retain-symbols-file` `build-id` `no-build-id` `compress-debug-sections` `M` `print-map` `Map` `q` `emit-relocs` `icf`
 `no-icf` `keep-unique` `print-icf-sections` `no-print-icf-sections` `dependency-file` `package-metadata`
 
 For AArch64, and an error elsewhere: `fix-cortex-a53-843419` `no-fix-cortex-a53-843419`
@@ -68,6 +68,18 @@ Details that differ from GNU ld or LLD:
   executable. As in GNU ld, `--no-error-…` after it takes it back, and so does `--no-warn-…` in any place, unless `--warn-…` follows that. With
   `-z execstack` or `-z noexecstack` the objects have no say. LLD has neither option, so with `--flavor ld.lld` both are errors. The
   warnings themselves are not printed, so `--fatal-warnings` does not refuse these files.
+- `-d`, `-dc` and `-dp` [give COMMON symbols storage](link-output.md#relocatable-output) with `-r`, and change nothing in a final link.
+  LLD ignores `-d` and has no other spelling. GNU ld has no `--define-common`, so it stays an error.
+- `--unique` and `--unique=PATTERN` [keep sections apart](link-output.md#relocatable-output) with `-r`, and are errors in a final link.
+  `--force-group-allocation` changes nothing there. `-Ur` is `-r`, as in GNU ld for ELF. LLD has neither `-Ur` nor patterns.
+- After `--copy-dt-needed-entries` or `--add-needed`, a library that the program needs also offers the libraries behind it, as if they came
+  last after `--as-needed`. LLD has neither. `--no-copy-dt-needed-entries` after it is an error, so use `--push-state` and `--pop-state`. If a
+  library before the option already needs the same library, GNU ld doesn't offer it, contrary to its manual. Bald and the reference do.
+- `--retain-symbols-file` names the only symbols that `.symtab` keeps, and `-r` also keeps those that a relocation needs. Of it, `-s` and `-S`,
+  the last one counts. A second one is an error, as in GNU ld. It is also an error with `--emit-relocs`, and in LLD's mode, where it hides
+  names from the loader. Unlike GNU ld, neither Bald nor the reference keeps the names of source files with it.
+- `--default-symver` gives every exported name without a version the `-soname` or file name as its version. LLD lacks it. Unlike GNU ld
+  and Bald, the reference writes no symbol for a version itself, with this option or a version script.
 - `-r` followed by `-no-pie` is an error. GNU ld would write an executable in the form of `-N`.
 - With `--unresolved-symbols=ignore-all` and similar options, the address of a missing name is zero,
   unless the loader is asked for it. The loader then has to find it.
@@ -152,7 +164,7 @@ linker's file does accept `--compress-debug-sections=zstd`, `-z retpolineplt`, a
 
 Placement, which a linker script can control: `Tldata-segment` `Trodata-segment`
 `dT` `default-script` `qmagic` `sort-section` `section-ordering-file` `section-order` `section-align`
-`physical-image-base` `filler` `rosegment-gap` `spare-program-headers` `unique` `split-by-file`
+`physical-image-base` `filler` `rosegment-gap` `spare-program-headers` `split-by-file`
 `split-by-reloc` `split-stack-adjust-size` `enable-non-contiguous-regions` `discard-section`
 `no-discard-section` `shuffle-sections` `reverse-sections` `randomize-section-padding` `mri-script`
 `compress-sections` `zero-to-bss` `no-ctors-in-init-array`
@@ -170,11 +182,11 @@ Extra files, notes and copies of the inputs: `reproduce` `repro` `chroot` `remap
 `thinlto-emit-imports-files` `thinlto-emit-index-files` `thinlto-index-only` `thinlto-object-suffix-replace`
 `thinlto-prefix-replace` `lto-emit-asm` `lto-emit-llvm`
 
-Rare changes to symbols and libraries: `copy-dt-needed-entries` `add-needed`
-`retain-symbols-file` `strip-debug-gdb` `strip-debug-non-line` `undefined-glob` `define-common`
-`no-define-common` `d` `dc` `dp` `default-symver` `default-imported-symver`
-`version-exports-section` `weak-unresolved-symbols` `dependent-libraries` `force-group-allocation`
-`relocatable-merge-sections` `Ur` `incremental-` `start-stop`
+Rare changes to symbols and libraries:
+`strip-debug-gdb` `strip-debug-non-line` `undefined-glob` `define-common`
+`no-define-common` `default-imported-symver`
+`version-exports-section` `weak-unresolved-symbols` `dependent-libraries`
+`relocatable-merge-sections` `incremental-` `start-stop`
 
 Android and memory tagging: `android-memtag-note` `use-android-relr-tags` `no-use-android-relr-tags`
 `apply-dynamic-relocs`

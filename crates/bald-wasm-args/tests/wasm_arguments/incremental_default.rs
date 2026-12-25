@@ -9,7 +9,7 @@ fn incremental_is_the_default_except_for_release_like_links() {
     assert!(incremental(&[]));
     assert!(incremental(&["-O0"]));
     assert!(incremental(&["-O1"]));
-    assert!(incremental(&["--strip-debug"]));
+    assert!(!incremental(&["--strip-debug"]));
     assert!(!incremental(&["-O2"]));
     assert!(!incremental(&["--strip-all"]));
     assert!(incremental(&["-O3", "--incremental"]));

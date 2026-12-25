@@ -214,3 +214,15 @@ fn patch_candidate_read_rejects_a_replaced_file() {
     assert!(read_stable_patch_candidate(path.to_str().unwrap(), before, 3).is_none());
     let _ = std::fs::remove_file(path);
 }
+
+/// Temporary files are on a local disk: the output's times are settled while
+/// the build still waits, not once it goes on.
+#[cfg(windows)]
+#[test]
+fn times_on_local_windows_volumes_are_final() {
+    let file = tempfile::NamedTempFile::new().unwrap();
+    assert!(!bald_input_cache_io::mtime_moves_at_writeback(file.as_file()));
+    assert!(!bald_input_cache_io::mtime_moves_at_writeback_at(file.path()));
+    assert!(!bald_input_cache_io::mtime_moves_at_writeback_at(file.path().parent().unwrap()));
+    assert!(bald_input_cache_io::mtime_moves_at_writeback_at(std::path::Path::new(r"\\.\NUL")));
+}

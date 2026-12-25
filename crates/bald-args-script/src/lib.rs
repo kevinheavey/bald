@@ -98,6 +98,7 @@ pub struct LinkerScriptState<'a, 'arg> {
     pub search_dirs: &'a mut (Vec<PathBuf>, bool),
     pub aux_hash: &'a mut u64,
     pub aux_files: &'a mut Vec<PathBuf>,
+    pub included_names: &'a mut Vec<std::ffi::OsString>,
     pub targets: &'a mut Vec<String>,
     pub target_output: &'a mut Option<(usize, bool)>,
     pub format_events: &'a mut Vec<bald_script_types::OutputFormatEvent>,
@@ -266,6 +267,7 @@ fn load_linker_script(path: &str, state: &mut LinkerScriptState<'_, '_>, binary:
     let mut includes = texts.take();
     (state.warnings).extend(script.warnings.drain(..).map(|w| format!("{path}: {w}")));
     state.aux_files.extend(included_files.borrow().values().map(|path| path.to_path_buf()));
+    state.included_names.extend(included_files.borrow().keys().cloned());
     *state.aux_hash = include_hash.get();
     let inserting =
         |sections: &bald_script_sections::Sections| sections.insert().is_some_and(|insert| insert.anchor().is_some());

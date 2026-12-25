@@ -159,3 +159,42 @@ fn thin_archive_short_import_files_are_imports() {
         }
     }
 }
+
+/// A library before the whole import library already provided the name when
+/// the reference was read: its member loads, and is not silently replaced by
+/// the import. In every other order the import is what the name binds to.
+#[test]
+fn whole_import_libraries_define_their_names_where_they_are_read() {
+    let Some(f) = Fixture::with_tools(&["llvm-ar"]) else { return };
+    let short = f.imp("api", "api.dll", Arch::X64, 0);
+    let provider = f.cc("provider", ".globl api\napi:ret\n.data\n.quad 42\n", Arch::X64);
+    let archive = f.path("provider.lib");
+    f.tool("llvm-ar", &["rcs".as_ref(), archive.as_os_str(), provider.as_os_str()]);
+    let user = f.cc("user", ".globl entry\nentry: call api\nret\n", Arch::X64);
+    let both = f.cc("both", ".globl entry\nentry: call api\ncall *__imp_api(%rip)\nret\n", Arch::X64);
+    let whole = format!("/wholearchive:{}", short.display());
+    let whole = whole.as_ref();
+    let (user, archive, short) = (user.as_os_str(), archive.as_os_str(), short.as_os_str());
+    for linker in LINKERS {
+        for (inputs, imports) in [
+            ([user, archive, whole], 0),
+            ([user, whole, archive], 1),
+            ([whole, user, archive], 1),
+            ([archive, whole, user], 1),
+            ([archive, user, whole], 0),
+            ([user, archive, short], 0),
+            ([user, short, archive], 1),
+        ] {
+            let (image, _) = f.link(linker, "whole-order", &inputs, &["/nodefaultlib", "/opt:ref"]);
+            assert_eq!(image.imports(), imports, "{linker:?} {inputs:?}");
+            let member = image.find(b".data").is_some_and(|_| le(&image.section(b".data")[..8]) == 42);
+            assert_eq!(member, imports == 0, "{linker:?} {inputs:?}");
+        }
+        // The member replaces the import, whose address slot is still used:
+        // by code, or because /opt:noref keeps it.
+        for (object, gc) in [(both.as_os_str(), "/opt:ref"), (user, "/opt:noref")] {
+            let stderr = f.link_fails(linker, "whole-slot", &[object, archive, whole], &["/nodefaultlib", gc]);
+            assert!(stderr.contains("api"), "{linker:?} {gc}: {stderr}");
+        }
+    }
+}

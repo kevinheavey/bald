@@ -58,6 +58,11 @@ pub fn complete_link(
     if blocked {
         return Err(bald_error::fatal_warnings());
     }
+    if let Some(output) = cache_commit.output_path()
+        && !bald_input_cache_state::fast_relink_committed(cache_commit.read())
+    {
+        bald_input_cache_store::settle_written(cache_commit, output_transaction.resolve(output));
+    }
     // Rename the finished outputs into place before anything reads them by
     // name, and before the build system is told the link is done.
     output_transaction.publish(par).with_kind(ErrorKind::Environment)?;

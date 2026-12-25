@@ -1,0 +1,10 @@
+# FORMULA HOST...: built without proxy variables, with direct.py for these hosts.
+# Zig sends plain HTTP through a CONNECT tunnel.
+herdr fsn1.your-objectstorage.com deps.files.ghostty.org codeberg.org gitlab.freedesktop.org github.com codeload.github.com index.crates.io static.crates.io
+opencode api.github.com deps.files.ghostty.org codeberg.org gitlab.freedesktop.org github.com codeload.github.com release-assets.githubusercontent.com registry.npmjs.org index.crates.io static.crates.io
+# Node's fetch ignores the proxy variables.
+teleport github.com codeload.github.com release-assets.githubusercontent.com objects.githubusercontent.com registry.npmjs.org index.crates.io static.crates.io proxy.golang.org sum.golang.org storage.googleapis.com
+# haxelib ignores the proxy variables.
+hashlink lib.haxe.org haxelib-files.haxe.org www.google.com
+# Maven ignores the proxy variables.
+duck s3-eu-west-1.amazonaws.com repo.maven.apache.org repo1.maven.org github.com codeload.github.com release-assets.githubusercontent.com

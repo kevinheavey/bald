@@ -163,25 +163,27 @@ fn several(
     elsewhere: &Definers<'_>,
     members: impl Fn(&str) -> (bool, bool),
 ) -> Result<(), String> {
-    let in_member = |name: &str| members(name).0;
+    let refuse = |name: &str| Err(format!("`{name}` has several definitions for the link to choose among"));
     let mut placed = HashMap::new();
+    // The state first: asking for members opens every input.
     for (name, strength) in inputs.iter().flat_map(|o| defined(o)) {
-        let twice = placed.insert(name, strength).is_some();
-        // A loaded member's definition the link left out clashes still.
-        let member = match strength {
-            BindingStrength::Weak => in_member(name),
-            BindingStrength::Strong => members(name).1,
-        };
-        if twice || elsewhere.contains_key(name) || member {
-            return Err(format!("`{name}` has several definitions for the link to choose among"));
+        if placed.insert(name, strength).is_some() || elsewhere.contains_key(name) {
+            return refuse(name);
         }
     }
+    if let Some(name) = old.iter().copied().flat_map(definitions).find(|name| elsewhere.contains_key(name)) {
+        return refuse(name);
+    }
+    let in_member = |name: &str| members(name).0;
+    // A loaded member's definition the link left out clashes still.
+    let clashes = |(name, strength): &(&str, BindingStrength)| match strength {
+        BindingStrength::Weak => in_member(name),
+        BindingStrength::Strong => members(name).1,
+    };
     let strong = |name: &str| placed.get(name) == Some(&BindingStrength::Strong);
     let mut had = old.iter().copied().flat_map(definitions);
-    match had.find(|n| elsewhere.contains_key(n) || (!strong(n) && in_member(n))) {
-        Some(name) => Err(format!("`{name}` has several definitions for the link to choose among")),
-        None => Ok(()),
-    }
+    let clash = inputs.iter().flat_map(|o| defined(o)).find(clashes).map(|(name, _)| name);
+    clash.or_else(|| had.find(|name| !strong(name) && in_member(name))).map_or(Ok(()), refuse)
 }
 
 /// What selecting a rebuilt member adds to the link, as the state would

@@ -121,3 +121,34 @@ fn dynamic_stays_writable_and_named_beside_inputs_of_other_kinds() {
         }
     }
 }
+
+/// A description of the table's name takes the input and the table. GNU ld
+/// types it by its name, so the section keeps its string table; LLD refuses
+/// an input with file contents, and one without does not change the table.
+#[test]
+fn described_dynamic_keeps_its_type_beside_inputs_of_its_name() {
+    let Some(t) = AsmLinks::ready(&["clang", "readelf"], true) else { return };
+    let [[reference, bald], [lld, bald_lld]] = t.pairs();
+    t.write("t.ld", "SECTIONS { . = 0x10000; .text : { *(.text) } .dynamic : { *(.dynamic) } .data : { *(.data) } }");
+    let loaded = t.obj("a", &format!("{CODE}.section .dynamic,\"aw\",@progbits\n.quad 0, 0\n{STACK}"));
+    let empty = t.obj("b", &format!("{CODE}.section .dynamic,\"aw\",@nobits\n.zero 16\n{STACK}"));
+    for (linker, object, kind) in [
+        (&reference, &loaded, "DYNAMIC"),
+        (&bald, &loaded, "DYNAMIC"),
+        (&reference, &empty, "DYNAMIC"),
+        (&bald, &empty, "DYNAMIC"),
+        (&lld, &empty, "PROGBITS"),
+        (&bald_lld, &empty, "PROGBITS"),
+    ] {
+        t.link_ok(linker, &["-shared", "-T", "t.ld", "entry.o", object]);
+        let sections = contents(&t, ".dynamic");
+        assert_eq!((sections.len(), sections[0].0.as_str()), (1, kind), "{} {object}", linker.display());
+        // LLD puts the input's zeros first, and they end the table for a reader.
+        assert_eq!(t.readelf("-dW").contains("(SYMTAB)"), linker != &lld, "{} {object}", linker.display());
+    }
+    for linker in [&lld, &bald_lld] {
+        let refused = t.link(linker, &["-shared", "-T", "t.ld", "entry.o", &loaded]);
+        let error = String::from_utf8_lossy(&refused.stderr).into_owned();
+        assert!(error.contains("section type mismatch for .dynamic"), "{}: {error}", linker.display());
+    }
+}

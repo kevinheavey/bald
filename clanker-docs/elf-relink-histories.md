@@ -43,6 +43,34 @@ gain is in one of them, static LevelDB, whose objects call indirect functions
 and have initializers. Configurations that the size budget below stops are not
 counted. Every image behaved as the clean link's did.
 
+## Where a patched image may differ from a full link
+
+A patched image runs as the full link's would, but is not the same file.
+These differences were looked at in December 2026 and left:
+
+- `.comment` keeps the strings of the last full link. If an edited object
+  names another compiler or `#ident`, only the next full link shows it. No
+  program reads the section, and rewriting it means collecting the strings of
+  every input, which a patch does not read.
+- Incremental sections and segments with nothing left in them
+  (`.bald.text`, `.bald.rodata`, `.bald.data`) stay as spare room for the next
+  patch. Taking them out would move the section table and the program headers,
+  which is a full link.
+- Dynamic tags are not rewritten. An edit that would change one (a library no
+  longer needed, a first text relocation, a new `DT_FLAGS` bit) links in full;
+  see the next section. An audit reported stale tags, but histories written to
+  provoke one (imports, constructors, indirect functions, text relocations and
+  thread-local access models coming and going) found none.
+- `.symtab` can miss an undefined weak name that an edited object is the first
+  to use (LLD mode, static), and `.symtab` and `.dynsym` can keep one that
+  nothing uses any more (GNU mode, dynamic). The references themselves are
+  bound right, and a program sees no difference. To list the names exactly, a
+  patch would look for them in the whole table and in every input.
+- A function that moved is listed twice: under its name, and as a thunk
+  (`_ZThn0_1f`) for the jump in its old place. This is on purpose; see
+  [compatibility.md](compatibility.md). The `STT_FILE` entry of an edited
+  object can be repeated too.
+
 ## What still links in full, and why
 
 | Reason in `--stats` | Why it stays |
@@ -150,7 +178,7 @@ Two runs differ from an ordinary build. jq and tmux ran with an `rm` that
 spares their outputs, since Libtool and Automake delete the output before each
 link: unmodified, both always linked in full, as did all 378 links of
 Oniguruma. Bald now patches a copy of such outputs from 1 MiB on; smaller
-ones, as jq's and most of Oniguruma's, link in full as fast ([deleted outputs](deleted-outputs.md)). "Raised" runs lift the size limits below, to patch what would
+ones, as most of Oniguruma's, link in full as fast ([deleted outputs](deleted-outputs.md)). "Raised" runs lift the size limits below, to patch what would
 otherwise link in full.
 
 Full links that may surprise:

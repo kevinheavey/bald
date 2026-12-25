@@ -147,8 +147,9 @@ fn local_imports<'a>(
     candidates.retain(|&name| {
         let all = targets.next().map_or(&[][..], Vec::as_slice);
         let target = &name[b"__imp_".len()..];
-        let alias = prepared.coff_weak_by_source.contains_key(target)
-            || (prepared.alternate_by_source.contains_key(target) && referenced.contains(target));
+        let alias = (prepared.coff_weak_by_source.contains_key(target)
+            || (prepared.alternate_by_source.contains_key(target) && referenced.contains(target)))
+            && !leads_to(prepared, target, name);
         let synthetic = matches!(
             target,
             b"__ImageBase"
@@ -176,6 +177,15 @@ fn local_imports<'a>(
         !defined.contains(name) && (all.iter().any(|target| defined.contains(target.as_ref())) || alias || synthetic)
     });
     candidates
+}
+
+/// Whether the aliases of `source` lead to `end`. An X that is an alias of
+/// `__imp_X` defines nothing: MSVCRT.lib has such a `_tzname`, for which the
+/// Universal CRT has no import.
+fn leads_to(prepared: &Prepared<'_>, source: &[u8], end: &[u8]) -> bool {
+    let (weak, alternate) = (&prepared.coff_weak_by_source, &prepared.alternate_by_source);
+    let next = |name: &&[u8]| weak.get(*name).or_else(|| alternate.get(*name)).copied();
+    std::iter::successors(Some(source), next).take(weak.len() + alternate.len() + 1).any(|name| name == end)
 }
 
 /// Reserve the pointers of an lld-link-style link (`lld_link`); a

@@ -118,6 +118,15 @@ pub fn nonallocated_output_type(name: &[u8]) -> u32 {
     )
 }
 
+/// Whether an output (name, type) with a linker's section (name, type) in it is
+/// a table such as `.dynamic`: GNU ld types those by their name, also behind inputs.
+pub fn named_table(output: (&[u8], u32), made: (&[u8], u32)) -> bool {
+    use bald_elf_types::{SHT_NOBITS, SHT_NOTE, SHT_PROGBITS, SHT_RISCV_ATTRIBUTES};
+    const SHT_GNU_ATTRIBUTES: u32 = 0x6fff_fff5;
+    output == (made.0, SHT_PROGBITS)
+        && !matches!(made.1, SHT_PROGBITS | SHT_NOBITS | SHT_NOTE | SHT_RISCV_ATTRIBUTES | SHT_GNU_ATTRIBUTES)
+}
+
 /// Rebuilt attributes have no allocation flags of their own; scripts add storage.
 pub fn backend_flags(name: &[u8], flags: u64) -> u64 {
     if matches!(name, b".riscv.attributes" | b".ARM.attributes" | b".gnu.attributes") { 0 } else { flags }

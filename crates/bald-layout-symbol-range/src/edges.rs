@@ -94,6 +94,10 @@ pub fn proved(
     bss: Option<&OutputSection>,
     relro: (u64, u64),
 ) -> (u64, u64, u64, u64) {
+    // `_edata` lies before a `.bss` with contents in the file.
+    if bss.is_some_and(|bss| bss.size != 0 && !bss.is_nobits()) {
+        return general;
+    }
     stocked(image, bss, relro).map_or(general, |ends| {
         let proved = (ends.code, ends.data, ends.bss, ends.image);
         debug_assert_eq!(proved, general);

@@ -41,6 +41,11 @@ fn lto_catches_wasm_exceptions_without_an_option() {
                    void *__cxa_begin_catch(void *p) { return p; }\nvoid __cxa_end_catch(void) {}\n\
                    __asm__(\".globl __cpp_exception\\n.tagtype __cpp_exception i32\\n__cpp_exception:\\n\");";
     let flags = ["--target=wasm32", "-O1", "-mexception-handling"];
+    // As wasi-sdk 35's libunwind, whose LLVM calls another function for a
+    // catch clause with a type.
+    let typed = "int f(); extern \"C\" int run() { try { return f(); } catch (int) { return 7; } }";
+    let other = runtime.replace("_Unwind_CallPersonality", "_Unwind_GetWasmLPadContext");
+    let other = t.compile_with(&clang, "eh_other_runtime.c", &other, &flags);
     let runtime = t.compile_with(&clang, "eh_runtime.c", runtime, &flags);
     for (name, mode) in [("full", "-flto"), ("thin", "-flto=thin")] {
         let flags = ["--target=wasm32", "-O2", "-fwasm-exceptions", mode];
@@ -51,6 +56,12 @@ fn lto_catches_wasm_exceptions_without_an_option() {
         let out = t.link(&[&object, &runtime], &off, BALD);
         let caught = "(() => { try { return e.run(2); } catch { return 0; } })()";
         assert_eq!(execute_with(&out, caught, "{}"), 0, "{name}");
+        let missing = t.path("missing.wasm");
+        let object = t.compile_with(&clang.replace("clang", "clang++"), &format!("eh_typed_{name}.cc"), typed, &flags);
+        let args = [p(&object), p(&other), "--no-entry", "--export=run", "-o", p(&missing)];
+        let out = t.fail(BALD, &args);
+        let expected = "undefined symbol: _Unwind_CallPersonality\n>>> referenced only by code that LTO generated";
+        assert!(out.stderr.contains(expected), "{name}: {}", out.stderr);
     }
 }
 

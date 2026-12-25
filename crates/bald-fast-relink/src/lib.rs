@@ -75,7 +75,10 @@ pub fn complete_fast_relink_mode(
             let proved = |file: &std::fs::File| bald_input_cache_state::holds_loaded_output(cache.read(), file);
             let patched =
                 patch_output_beside(par, output_path, &plan.output, output_transaction, mode, beside, &proved)
-                    .and_then(|dirty| output_transaction.publish(par).map(|()| dirty));
+                    .and_then(|dirty| {
+                        bald_input_cache_store::settle_written(cache, output_transaction.resolve(output_path));
+                        output_transaction.publish(par).map(|()| dirty)
+                    });
             if patched.is_err() {
                 // Staged and possibly torn: a full link starts it afresh.
                 let _ = output_transaction.discard(output_path);

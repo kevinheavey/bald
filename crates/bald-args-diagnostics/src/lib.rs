@@ -493,14 +493,11 @@ impl Diagnostics {
     /// Both linkers emit the rule for an ordinary unresolved reference.
     /// GNU ld aborts earlier on a non-default visibility.
     #[cold]
-    pub fn undefined_errors(&self, mut errors: Vec<ResolveError>, lld: bool) -> String {
+    pub fn undefined_errors(&self, errors: Vec<ResolveError>, lld: bool) -> String {
         if lld || errors.iter().all(|e| e.kind != ResolveErrorKind::UndefinedNonDefault) {
             self.set_error_dependencies(true);
         }
-        // GNU's are already in reference order. LLD separates them by a blank line.
-        if lld {
-            errors.sort();
-        }
+        // LLD separates them by a blank line.
         self.apply_error_limit(errors.into_iter().map(|error| error.message).collect()).join(if lld {
             "\n\n"
         } else {

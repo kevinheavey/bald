@@ -190,6 +190,24 @@ private theorem package_bare {m : SystemLink.Machine} {text : ByteArray} {f : Ob
   simp only [List.mem_toArray,List.mem_cons,List.not_mem_nil,or_false] at hc
   rcases hc with rfl | rfl <;> rfl
 
+/-- The libraries behind others have no objects. -/
+theorem copied_bare {j : Command.Job} {paths : List String} {o : SystemLink.Options} {inputs xs : List Input} {more : List SystemLink.SharedFile}
+    (ok : copied j paths o inputs more = .ok xs) {x : Input} (mem : x ∈ xs) {f : ObjectFile} : f ∉ x.objects := by
+  intro hf
+  unfold copied at ok
+  split at ok
+  · cases ok
+    obtain ⟨_,_,rfl⟩ := List.mem_map.mp mem
+    cases hf
+  · obtain ⟨_,_,ok⟩ := CoreLink.bind_ok.mp ok
+    obtain ⟨_,_,ok⟩ := CoreLink.bind_ok.mp ok
+    cases ok
+    obtain ⟨_,_,same⟩ := List.mem_filterMap.mp mem
+    split at same
+    · cases same; cases hf
+    · split at same <;> cases same
+      cases hf
+
 /-- The objects among the inputs of a command come from the disk. The linker itself only adds the object with the note
 about the package, for --package-metadata. -/
 theorem opened_inputs {j : Command.Job} {disk : Files} {src : ScriptSource.State} {o : SystemLink.Options} {inputs : List Input}
@@ -206,6 +224,7 @@ theorem opened_inputs {j : Command.Job} {disk : Files} {src : ScriptSource.State
     cases (show (Except.error _ : CoreLink.Result _) = Except.ok _ from failed)
   · simp only [none_,Bool.false_eq_true,ite_false] at first
     obtain ⟨more,_,first⟩ := snap_ok.mp first
+    obtain ⟨_,libs,first⟩ := snap_ok.mp first
     cases Except.ok.inj first
     intro f hf
     rcases List.mem_append.mp (List.flatMap_append ▸ hf) with hf | hf
@@ -216,11 +235,11 @@ theorem opened_inputs {j : Command.Job} {disk : Files} {src : ScriptSource.State
     -- The libraries behind others have no objects.
     refine .inl (inputs_opened opened f ?_)
     rw [go_objects]
+    rw [SystemLink.Input.placeAll_objects] at hf
     rcases List.mem_append.mp (List.flatMap_append ▸ hf) with hf | hf
-    · rwa [SystemLink.Input.placeAll_objects] at hf
+    · exact hf
     · obtain ⟨_,mem,hf⟩ := List.mem_flatMap.mp hf
-      obtain ⟨_,_,rfl⟩ := List.mem_map.mp mem
-      cases hf
+      exact (copied_bare (lift_ok.mp libs) mem hf).elim
 
 /-- The inputs of a planned image, unless identical code folding has rewritten them. The linker itself only adds an
 object without relocations, for --package-metadata. -/

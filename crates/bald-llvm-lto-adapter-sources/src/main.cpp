@@ -9,6 +9,7 @@
 #include "llvm/Bitstream/BitstreamReader.h"
 #include "llvm/Bitcode/BitcodeWriter.h"
 #include "llvm/IR/ModuleSummaryIndex.h"
+#include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/LegacyPassManager.h"
 #include "llvm/Transforms/ObjCARC.h"
 #include <map>
@@ -18,6 +19,9 @@
 #include "llvm/Support/CachePruning.h"
 #include "llvm/Support/Caching.h"
 #include "llvm/Support/CommandLine.h"
+#if LLVM_VERSION_MAJOR >= 24
+#include "llvm/Support/LibraryOptionsContext.h"
+#endif
 #include "llvm/Support/FileSystem.h"
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/Path.h"
@@ -27,9 +31,19 @@
 #include <mutex>
 #include <optional>
 #include <type_traits>
+#include "abi.h"
 using namespace llvm;
 
+#if LLVM_VERSION_MAJOR >= 24
+// LLVM 24 keeps command-line options in contexts instead of global variables.
+// These are the ones libLTO parsed.
+static cl::LibraryOptionsContext libraryOptions;
+BALD_EXPORT void bald_lto_adopt_options(void *generator) {
+  libraryOptions.assign(static_cast<LTOCodeGenerator *>(generator)->getContext().getLibraryOptions());
+}
+#else
 static codegen::RegisterCodeGenFlags codeGenFlags;
+#endif
 
 static Error fail(const Twine &message) {
   return createStringError(inconvertibleErrorCode(), message);
@@ -85,7 +99,6 @@ static Error pruneBaldCache(StringRef active, CachePruningPolicy policy,
 #include "targets.h"
 #include "native.h"
 #include "selection.h"
-#include "abi.h"
 // LLVM requires a raw_pwrite_stream. Retain only the current task's bytes;
 // Rust owns the completed object collection and deterministic task ordering.
 class ObjectStream : public CachedFileStream {
@@ -137,8 +150,10 @@ public:
   LinkedStream(std::function<void(StringRef)> write)
       : raw_fd_ostream(-1, false, true), write(std::move(write)) {}
 };
-// Turns on `-wasm-enable-eh`, which only LLVM's option parser can, for one run
-// (Rust admits one at a time) unless the user's options decide it.
+#if LLVM_VERSION_MAJOR < 24
+// Turns on WebAssembly exceptions for one run (Rust admits one at a time) unless
+// the user's `-wasm-enable-eh` decides it. LLVM wants both that option, which only
+// its option parser can set, and the matching exception model.
 class WasmExceptions {
   cl::Option *option = nullptr;
 public:
@@ -153,15 +168,27 @@ public:
   }
   ~WasmExceptions() { if (option) option->reset(); }
 };
+#endif
 static Error run(const wire::Request &request, Inputs &inputs, void *context, Emit emit, EmitObject emitObject) {
   const bool coff = !inputs.files.empty()
       && Triple(inputs.files.front()->getTargetTriple()).isOSBinFormatCOFF();
   lto::Config config;
+#if LLVM_VERSION_MAJOR >= 24
+  config.LibraryOptions = &libraryOptions;
+  config.Options = codegen::getTargetOptions(libraryOptions, Triple());
+  config.CPU = codegen::getCPUStr(libraryOptions);
+  config.MAttrs = codegen::getMAttrs(libraryOptions);
+  const auto explicitRelocModel = codegen::getExplicitRelocModel(libraryOptions);
+#else
   config.Options = codegen::InitTargetOptionsFromCodeGenFlags(Triple());
   config.CPU = codegen::getCPUStr();
   config.MAttrs = codegen::getMAttrs();
+  const auto explicitRelocModel = codegen::getExplicitRelocModel();
+#endif
   if (request.has(wire::WasmThreads)) config.MAttrs.insert(config.MAttrs.end(), {"+atomics", "+bulk-memory"});
+#if LLVM_VERSION_MAJOR < 24 // Later modules carry their exception model.
   WasmExceptions exceptions(config, request.has(wire::WasmExceptions));
+#endif
   config.OptLevel = request.opt;
   config.CGOptLevel = static_cast<CodeGenOptLevel>(request.cgo);
   config.PTO.LoopVectorization = config.OptLevel > 1;
@@ -169,7 +196,7 @@ static Error run(const wire::Request &request, Inputs &inputs, void *context, Em
   const bool macho = !inputs.files.empty()
       && Triple(inputs.files.front()->getTargetTriple()).isOSBinFormatMachO();
   // As in wasm-ld and ld.lld, an explicit -mllvm -relocation-model wins.
-  if (auto model = codegen::getExplicitRelocModel(); model && !coff && !macho) config.RelocModel = *model;
+  if (explicitRelocModel && !coff && !macho) config.RelocModel = *explicitRelocModel;
   else if (request.has(wire::PreserveRelocationModel)) config.RelocModel = std::nullopt;
   else if (request.has(wire::Pic)) config.RelocModel = Reloc::PIC_;
   // Native targets need their default model (notably x64 COFF's image base).
@@ -194,15 +221,25 @@ static Error run(const wire::Request &request, Inputs &inputs, void *context, Em
     };
   config.Options.FunctionSections = true;
   config.Options.DataSections = true;
+#if LLVM_VERSION_MAJOR < 24 // Later code generation does this itself.
   // ld64's final ARC contraction is required even when optimization leaves
   // clang.arc.noop.use markers behind. Instruction selection cannot lower them.
   if (!inputs.files.empty() && Triple(inputs.files.front()->getTargetTriple()).isOSBinFormatMachO())
     config.PreCodeGenPassesHook = [](legacy::PassManager &passes) {
       passes.add(createObjCARCContractPass());
     };
+#endif
   std::mutex diagnostics;
+  // A cached module is not compiled and so does not warn again: a link with
+  // --fatal-warnings would fail once and then pass. A backend thread asks the
+  // cache for a module before it compiles it, so its warnings are that
+  // module's, whose entry is removed.
+  static thread_local std::string compiling;
+  compiling.clear();
+  std::vector<std::string> warned;
   config.DiagHandler = [&](const DiagnosticInfo &d) {
     std::lock_guard<std::mutex> lock(diagnostics);
+    if (d.getSeverity() == DS_Warning && !compiling.empty()) warned.push_back(compiling);
     std::string text;
     raw_string_ostream stream(text);
     DiagnosticPrinterRawOStream printer(stream);
@@ -372,29 +409,33 @@ static Error run(const wire::Request &request, Inputs &inputs, void *context, Em
         }
     });
     if (!c) return c.takeError();
-    if (coff) {
-      auto wrapped = [original = std::move(*c)](unsigned task, StringRef key, const Twine &name)
-          mutable -> Expected<AddStreamFn> {
-        auto stream = original(task, key, name);
-        if (!stream) return stream.takeError();
-        if (!*stream) return AddStreamFn(); // A hit keeps LLVM's buffer path.
-        return [create = std::move(*stream)](unsigned task, const Twine &name)
-            -> Expected<std::unique_ptr<CachedFileStream>> {
-          auto result = create(task, name);
-          if (!result) return result.takeError();
-          return std::make_unique<CoffCacheStream>(std::move(*result));
-        };
+    auto wrapped = [&, original = std::move(*c)](unsigned task, StringRef key, const Twine &name)
+        mutable -> Expected<AddStreamFn> {
+      compiling = key.str();
+      auto stream = original(task, key, name);
+      if (!stream) return stream.takeError();
+      if (!*stream) return AddStreamFn(); // A hit keeps LLVM's buffer path.
+      if (!coff) return std::move(*stream);
+      return [create = std::move(*stream)](unsigned task, const Twine &name)
+          -> Expected<std::unique_ptr<CachedFileStream>> {
+        auto result = create(task, name);
+        if (!result) return result.takeError();
+        return std::make_unique<CoffCacheStream>(std::move(*result));
       };
+    };
 #if LLVM_VERSION_MAJOR >= 20
-      cache = FileCache(std::move(wrapped), cachePath);
+    cache = FileCache(std::move(wrapped), cachePath);
 #else
-      cache = std::move(wrapped);
+    cache = std::move(wrapped);
 #endif
-    } else {
-      cache = std::move(*c);
-    }
   }
-  if (auto e = generator.run(add, cache)) return e;
+  auto failed = generator.run(add, cache);
+  for (auto &key : warned) {
+    SmallString<128> entry(cachePath);
+    sys::path::append(entry, "llvmcache-" + key);
+    (void)sys::fs::remove(entry);
+  }
+  if (failed) return failed;
   // All LLVM workers have joined. Keep Rust object copies on the caller's
   // allocator magazine, rather than first-touching one per backend worker.
   for (unsigned task = 0; task < completed.size(); ++task) {

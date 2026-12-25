@@ -140,6 +140,7 @@ impl Patch {
         }
         drop(image);
         drop(file);
+        bald_input_cache_store::settle_written(cache, transaction.resolve(output));
         transaction.publish(par)?;
         if let Some(digests) = bald_input_cache_state::output_digests(cache.read()) {
             digests.require();

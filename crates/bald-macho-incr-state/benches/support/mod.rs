@@ -90,6 +90,7 @@ fn fixture(count: usize, width: usize, mode: &str) -> IncrState {
                     section_attrs: 0x8000_0400,
                     pinned: i % 2 == 0,
                     shared: false,
+                    end_label: false,
                 }],
                 refs,
                 dead_refs: Vec::new(),

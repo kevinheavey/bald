@@ -10,14 +10,20 @@ pub struct Symbol {
     pub index: u32,
     pub definition: bool,
     pub weak: bool,
+    /// A definition in a COMDAT group.
+    pub grouped: bool,
 }
 impl Symbol {
+    pub fn with_grouped(mut self, grouped: bool) -> Self {
+        self.grouped = grouped;
+        self
+    }
     pub fn with_weak(mut self, weak: bool) -> Self {
         self.weak = weak;
         self
     }
     pub fn new(id: usize, index: usize, definition: bool) -> Self {
-        Self { id: id as u32, index: index as u32, definition, weak: false }
+        Self { id: id as u32, index: index as u32, definition, weak: false, grouped: false }
     }
 }
 

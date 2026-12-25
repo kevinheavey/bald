@@ -498,6 +498,8 @@ pub struct ScriptState {
     pub explicit_script: bool,
     /// The names GNU-mode `-T` options gave, none of which may come again.
     pub script_names: Vec<String>,
+    /// The names that those scripts INCLUDE. They may repeat, but not in a `-T`.
+    pub included_names: Vec<std::ffi::OsString>,
     pub script_sections: Option<bald_script_sections::Sections>,
     pub script_targets: Vec<String>,
     pub target_output: Option<(usize, bool)>,

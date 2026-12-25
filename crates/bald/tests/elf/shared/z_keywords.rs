@@ -172,7 +172,8 @@ fn force_ibt_marks_the_output_and_names_inputs_without_ibt() {
     };
     let stderr = link(&[]);
     assert!(
-        stderr.contains("n.o: -z force-ibt: missing GNU_PROPERTY_X86_FEATURE_1_IBT") && !stderr.contains("ignored"),
+        stderr.contains("n.o: -z force-ibt: file does not have GNU_PROPERTY_X86_FEATURE_1_IBT property")
+            && !stderr.contains("ignored"),
         "{stderr}"
     );
     let notes = readelf_stdout(&["-nW"], &t.path("n.so"));
@@ -180,5 +181,5 @@ fn force_ibt_marks_the_output_and_names_inputs_without_ibt() {
     let plt = readelf_stdout(&["-x", ".plt"], &t.path("n.so"));
     assert!(plt.contains("f30f1efa"), "{plt}");
     let stderr = link(&["-z", "cet-report=warning"]);
-    assert!(!stderr.contains("force-ibt") && stderr.contains("-z cet-report: missing"), "{stderr}");
+    assert!(!stderr.contains("force-ibt") && stderr.contains("-z cet-report: file does not have"), "{stderr}");
 }

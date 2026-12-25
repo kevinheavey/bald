@@ -28,14 +28,14 @@ impl Pages<Option<u64>> {
             common: self.common.unwrap_or(4096).min(self.max.unwrap_or(u64::MAX)),
         }
     }
-    pub fn resolve(self, default_max: u64) -> Result<Pages<u64>, String> {
+    pub fn resolve(self, default_max: u64, default_common: u64) -> Result<Pages<u64>, String> {
         if let (Some(maximum), Some(common)) = (self.max, self.common)
             && common > maximum
         {
             return Err(format!("common page size ({common:#x}) > maximum page size ({maximum:#x})"));
         }
         let max = self.max.unwrap_or_else(|| default_max.max(self.common.unwrap_or(0)));
-        Ok(Pages { max, common: self.common.unwrap_or(4096.min(max)) })
+        Ok(Pages { max, common: self.common.unwrap_or(default_common.min(max)) })
     }
 }
 pub struct FillEnv<'a> {
@@ -372,9 +372,9 @@ impl TypeEnv<'_> {
 #[test]
 fn page_defaults_and_limits() {
     let requested = Pages { max: Some(2048), common: None };
-    assert_eq!(requested.resolve(65536).unwrap(), Pages { max: 2048, common: 2048 });
+    assert_eq!(requested.resolve(65536, 4096).unwrap(), Pages { max: 2048, common: 2048 });
     let conflicting = Pages { max: Some(4096), common: Some(8192) };
-    assert!(conflicting.resolve(4096).is_err());
+    assert!(conflicting.resolve(4096, 4096).is_err());
     assert_eq!(conflicting.preview(4096), Pages { max: 8192, common: 4096 });
 }
 

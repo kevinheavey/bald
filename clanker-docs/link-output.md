@@ -147,6 +147,11 @@ PC-relative values stay valid as long as no section moves.
 `-r` writes an object instead of an image. [LinkRelocatable](../verification/LinkRelocatable.lean)
 joins input sections with the same name, type and flags. It keeps COMDAT groups
 separate, keeps the first copy of each, and leaves COMMON symbols unallocated.
+With `-d` they get storage at the end of `.bss`, or of `LARGE_COMMON` if every file says so (`-mcmodel=medium`). A thread-local
+one goes to `.tbss`, as in Bald. GNU ld 2.42 puts it into `.bss`, where a final link can't use it.
+`--unique` joins only sections that GNU ld's script for `-r` names, such as `.text` and `.debug_info`, and in LLD's mode none.
+`--unique=PATTERN`, which can be repeated, keeps the matching ones apart. `--force-group-allocation` drops the
+group sections, so that members join like any other section.
 Archive members are selected as in a static link. `-S`, `-s`, `-x`,
 `--wrap`, `--exclude-libs` and `--compress-debug-sections` apply. `-s` keeps
 the symbols that a relocation or another object needs.

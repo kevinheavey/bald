@@ -166,9 +166,11 @@ pub struct AtomState {
     /// Another object's identical atom was folded into it: its bytes serve
     /// that object too.
     pub shared: bool,
+    /// The image names a local label at its end, where the next atom may start.
+    pub end_label: bool,
 }
 
-const MAGIC: &[u8; 8] = b"BMOINCS9";
+const MAGIC: &[u8; 8] = b"BMOINCSA";
 /// A reference only dead-stripped atoms make, in an object's global refs.
 const DEAD_REF: u32 = 1 << 31;
 /// Marks a reference that is a tentative definition.
@@ -381,7 +383,8 @@ impl IncrState {
                     atoms.extend_from_slice(&value.to_le_bytes());
                 }
                 atoms.extend_from_slice(&atom.out_sec.to_le_bytes());
-                let flags = atom.section_attrs | u32::from(atom.pinned) | u32::from(atom.shared) << 1;
+                let held = u32::from(atom.pinned) | u32::from(atom.shared) << 1 | u32::from(atom.end_label) << 2;
+                let flags = atom.section_attrs | held;
                 atoms.extend_from_slice(&flags.to_le_bytes());
             }
         }
@@ -767,37 +770,31 @@ impl<'a> StateView<'a> {
         (start..start + count).map(|at| u32_at(self.record::<7>(at), 0) as usize)
     }
 
+    /// The globals object `index` refers to, by index, where `wanted` takes the entry.
+    fn refs_where<'b>(&'b self, index: usize, wanted: impl Fn(u32) -> bool + 'b) -> impl Iterator<Item = usize> + 'b {
+        let (start, count) = self.object_run::<16>(index);
+        let entries = (start..start + count).map(|at| u32_at(self.record::<6>(at), 0));
+        entries.filter(move |&entry| wanted(entry)).map(|entry| (entry & !REF_FLAGS) as usize)
+    }
+
     /// The globals object `index` refers to, by index.
     pub fn refs(&self, index: usize) -> impl Iterator<Item = usize> + '_ {
-        let (start, count) = self.object_run::<16>(index);
-        (start..start + count).map(|at| (u32_at(self.record::<6>(at), 0) & !REF_FLAGS) as usize)
+        self.refs_where(index, |_| true)
     }
 
     /// Those of [`Self::refs`] that object `index` declares tentatively.
     pub fn tentative(&self, index: usize) -> impl Iterator<Item = usize> + '_ {
-        let (start, count) = self.object_run::<16>(index);
-        (start..start + count)
-            .map(|at| u32_at(self.record::<6>(at), 0))
-            .filter(|entry| entry & TENTATIVE_REF != 0)
-            .map(|entry| (entry & !REF_FLAGS) as usize)
+        self.refs_where(index, |entry| entry & TENTATIVE_REF != 0)
     }
 
     /// The globals object `index` refers to from atoms the image kept.
     pub fn live_refs(&self, index: usize) -> impl Iterator<Item = usize> + '_ {
-        let (start, count) = self.object_run::<16>(index);
-        (start..start + count)
-            .map(|at| u32_at(self.record::<6>(at), 0))
-            .filter(|entry| entry & DEAD_REF == 0)
-            .map(|entry| (entry & !REF_FLAGS) as usize)
+        self.refs_where(index, |entry| entry & DEAD_REF == 0)
     }
 
     /// The globals only stripped atoms of object `index` refer to.
     pub fn dead_refs(&self, index: usize) -> impl Iterator<Item = usize> + '_ {
-        let (start, count) = self.object_run::<16>(index);
-        (start..start + count)
-            .map(|at| u32_at(self.record::<6>(at), 0))
-            .filter(|entry| entry & DEAD_REF != 0)
-            .map(|entry| (entry & !REF_FLAGS) as usize)
+        self.refs_where(index, |entry| entry & DEAD_REF != 0)
     }
 
     /// Import declarations: index, weak flag, and retained-reference flag.
@@ -972,6 +969,7 @@ impl<'a> StateView<'a> {
                 section_attrs: u32_at(record, 36) & !0xff,
                 pinned: u32_at(record, 36) & 1 != 0,
                 shared: u32_at(record, 36) & 2 != 0,
+                end_label: u32_at(record, 36) & 4 != 0,
             }
         })
     }

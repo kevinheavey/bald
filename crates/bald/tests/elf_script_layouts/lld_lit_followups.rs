@@ -356,3 +356,41 @@ fn empty_script_sections_hold_the_linker_sections_of_their_name() {
         assert_eq!(bald, lld, "{body}");
     }
 }
+
+/// Without its own `AT`, `.bss` keeps the distance between addresses and load
+/// addresses that `.data` had, which ends below zero here. LLD links this. Bald
+/// refused it with "section `.bss' can't be allocated in its segment".
+#[test]
+fn a_section_below_one_with_a_low_load_address_links() {
+    let t = TestDir::new();
+    let source = ".text\n.globl _start\n_start: nop\n.data\n.long 1\n.bss\n.zero 4\n";
+    let object = clang_object(&t.path("low.s"), source, &[]);
+    for (text, data, bss) in [("", "AT(0)", "0xd6"), ("AT(1247)", "", "0x40"), ("", "AT(21)", "2")] {
+        let script = t.write(
+            "low.lds",
+            format!(
+                "SECTIONS {{ . = 0x400000; .text : {text} {{ *(.text) }}\n\
+                 .data 0x410000 : {data} {{ *(.data) }} .bss {bss} : {{ *(.bss) }} }}\n"
+            ),
+        );
+        for linker in linkers(&t) {
+            let image = t.path("low");
+            link(&linker, &image, &[&object], &["-T", script.to_str().unwrap()]);
+            for (name, address) in [(".text", 0x400000), (".data", 0x410000)] {
+                assert_eq!(section(&image, name).2, address, "{text} {data} {linker:?}");
+            }
+            let bss = u64::from_str_radix(bss.trim_start_matches("0x"), 16).unwrap();
+            assert_eq!(section(&image, ".bss").2, bss, "{text} {data} {linker:?}");
+        }
+        // LLD's LOAD of `.data` also spans `.bss`, with a size that wraps.
+        let [lld, _] = linkers(&t);
+        let image = t.path("low");
+        link(&lld, &image, &[&object], &["-T", script.to_str().unwrap()]);
+        let loads = readelf_stdout(&["-lW"], &image);
+        let sizes = loads.lines().filter(|line| line.trim_start().starts_with("LOAD"));
+        for line in sizes {
+            let size = u64::from_str_radix(&line.split_whitespace().nth(5).unwrap()[2..], 16).unwrap();
+            assert!(size < 0x1000, "{loads}");
+        }
+    }
+}

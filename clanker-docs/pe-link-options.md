@@ -51,7 +51,7 @@ On 23 December 2026, on four cores:
 | Again, 45 minutes on four cores | 98,063 | `/includeoptional` |
 | Again, 40 minutes on four cores | Not counted, as it was stopped early | The order of archive members |
 | Again, 45 minutes on four cores | 104,910 | That order for a name both exported and optional |
-| Again, 45 minutes on four cores | 103,851 | Nothing in Bald but a misleading message, described below |
+| Again, 45 minutes on four cores | 103,851 | Nothing in Bald but a misleading message, since fixed |
 | Small archives with random exports, fallbacks and optional names, only comparing the order, by a script not kept | 8,304 | Nothing, after the fixes |
 | The nine other generators that take `--checker`, 5 minutes each | 11,884 | Nothing |
 | Again, 2 minutes each | 5,116 | Clashing absolute symbols |
@@ -106,8 +106,7 @@ The generator allows for these, and Bald is meant to behave as it does.
 - With `/discard-section`, LLD forgets a dropped global symbol of an archive member even if an
   `/include` or a section that `/opt:ref` drops uses it. Bald reports it as undefined. Both do for
   other objects. Only LLD refuses an unused one in an associative COMDAT.
-  If a dropped COMDAT of a `/wholearchive` library is used, LLD crashes or writes a wrong address, and
-  Bald refuses with a misleading "duplicate symbol".
+  If a dropped COMDAT is used, LLD crashes or writes a wrong address. Bald reports it as undefined.
 - LLD leaves thunks that load an import by ordinal out of the Control Flow Guard table.
 - LLD loads the members of a `/start-lib` group depth first.
 - With LTO, Bald may keep one more name in the symbol table and the map: a definition that only

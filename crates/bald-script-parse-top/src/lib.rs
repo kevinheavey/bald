@@ -559,10 +559,12 @@ impl<'a> TopParser for Parser<'a> {
                     header_colon(self)?;
                     break;
                 }
-                if matches!(t.as_str(), "NOLOAD" | "DSECT" | "COPY" | "INFO" | "OVERLAY") {
+                // GNU also takes `()`, an ordinary section.
+                let ordinary = t.is_empty() && !self.st.lld && self.peek() == Some(b')');
+                if ordinary || matches!(t.as_str(), "NOLOAD" | "DSECT" | "COPY" | "INFO" | "OVERLAY") {
                     self.expect(")")?;
                     sec.noload = t == "NOLOAD";
-                    sec.nonalloc = t != "NOLOAD";
+                    sec.nonalloc = !ordinary && !sec.noload;
                     self.expect(":")?;
                     header_colon(self)?;
                     break;

@@ -241,6 +241,8 @@ def binding(bench):
         "--dynamic-list-data": (1238, ("lld",)),
         # The last -Bsymbolic option counts, but a dynamic list alone says what stays open.
         "-Bsymbolic,-Bsymbolic-functions": (1238, ()),
+        "-Bsymbolic-functions,--export-dynamic-symbol=on*": (5234, ("lld", "bald")),
+        "--export-dynamic-symbol=nothing,-Bsymbolic-functions": (1234, ("lld", "bald")),
         "-Bsymbolic-functions,-Bsymbolic": (1234, ()),
         "-Bsymbolic,-Bno-symbolic": (5678, ()),
         "-Bsymbolic,-Bsymbolic-non-weak": (1274, ("gnu",)),
@@ -474,6 +476,125 @@ def undefined(bench):
             require((p.returncode == 0) == allowed, (who, options, p.stdout+p.stderr))
 
 
+# A version script with --default-symver, and the exported names with their versions, where FILE is the name of the library.
+VERSIONED = [
+    ("", "one@@FILE two@@FILE three@@FILE"), ("V1 { global: one; local: two; };", "one@@V1 three@@FILE"),
+    ("V1 { one; }; V2 { global: two; local: *; } V1;", "one@@V1 two@@V2"), ("{ global: t*; local: *; };", "two@@FILE three@@FILE"),
+    ("{ local: one; };", "two@@FILE three@@FILE"),
+]
+
+
+def versioned(bench):
+    """--default-symver gives the name of the library as a version to the names that have none."""
+    where = Path("versioned")
+    where.mkdir()
+    (where/"in.s").write_text("".join(f".globl {n}\n.type {n},@function\n{n}: ret\n.size {n},1\n" for n in ("one", "two", "three")) +
+                              '.section .note.GNU-stack,"",@progbits\n')
+    run("as", where/"in.s", "-o", where/"in.o")
+    renamed = where.resolve()/"ld.bfd"
+    renamed.symlink_to(bench.linkers["bald"])
+    for script, expect in VERSIONED:
+        (where/"map").write_text(script)
+        for soname in ("", "liba.so.1"):
+            for who, linker in (("reference", bench.linkers["reference"]), ("gnu", bench.linkers["gnu"]), ("bald", renamed)):
+                run(linker, "-shared", where/"in.o", "--default-symver", *([f"--version-script={where/'map'}"] if script else []),
+                    *(["-soname", soname] if soname else []), "-o", where/"out.so")
+                name = soname or "out.so"
+                got = set(re.findall(r" FUNC .* (\S+)$", run("readelf", "-W", "--dyn-syms", where/"out.so"), re.M))
+                require(got == set(expect.replace("FILE", name).split()), (who, script, soname, got))
+                nodes = re.findall(r"Flags: (\w+) +Index: (\d+) .*Name: (\S+)", run("readelf", "-VW", where/"out.so"))
+                require(nodes[:2] == [("BASE", "1", name), ("none", "2", name)], (who, script, nodes))
+    run(bench.linkers["reference"], "--flavor", "ld.lld", "-shared", where/"in.o", "--default-symver", "-o", where/"bad", failure="LLD has no")
+    run(bench.linkers["lld"], "-shared", where/"in.o", "--default-symver", "-o", where/"bad", failure="default-symver")
+
+
+# Options before and after --retain-symbols-file, the names that .symtab keeps, and whether debug information stays.
+RETAINED = [("", "", "keep data local", True), ("-s", "", "keep data local", True), ("-S", "", "keep data local", True),
+            ("-x", "", "keep data", True), ("", "-s", "", False)]
+
+
+def retained(bench):
+    """--retain-symbols-file names the only symbols to keep. -r also keeps those that a relocation needs."""
+    where = Path("retained")
+    where.mkdir()
+    (where/"in.c").write_text("static int __attribute__((noinline)) local(void) { return 1; }\nint data = 3, gone;\n"
+                              "int keep(void) { return local(); }\nint go(void) { return keep(); }\n")
+    run("gcc", "-g", "-O1", "-fPIC", "-c", str(where/"in.c"), "-o", str(where/"in.o"))
+    (where/"names").write_text("\n keep missing\tdata\n\nlocal")
+    (where/"empty").write_text("")
+    renamed = where.resolve()/"ld.bfd"
+    renamed.symlink_to(bench.linkers["bald"])
+    for who, linker in (("reference", bench.linkers["reference"]), ("gnu", bench.linkers["gnu"]), ("bald", renamed)):
+        def link(*args, linker=linker):
+            run(linker, where/"in.o", "-o", where/"out", *args)
+            text = run("readelf", "-sSW", where/"out")
+            table = text.partition("'.symtab'")[2]
+            return (set(re.findall(r" (?:FUNC|OBJECT) .* (\w+)$", table, re.M)), ".debug_info" in text,
+                    set(re.findall(r" (?:FUNC|OBJECT) .* (\w+)$", run("readelf", "--dyn-syms", "-W", where/"out"), re.M)))
+        for kind in (["-e", "go"], ["-shared"], ["-r"]):
+            for before, after, names, debug in RETAINED:
+                if kind == ["-r"] and after:
+                    continue
+                # Debug information refers to every variable.
+                expect = set(names.split()) | ({"gone"} if kind == ["-r"] else set())
+                got = link(*kind, *before.split(), f"--retain-symbols-file={where/'names'}", *after.split())
+                require(got[:2] == (expect, debug), (who, kind, before, after, got))
+                require(kind != ["-shared"] or got[2] == {"data", "gone", "keep", "go"}, (who, got))
+        require(link("-shared", "--retain-symbols-file", where/"empty")[0] == set(), who)
+        run(linker, where/"in.o", "-shared", "-o", where/"out", f"--retain-symbols-file={where/'nofile'}", failure="nofile")
+    twice = ["-shared", where/"in.o", "-o", where/"out", *2*[f"--retain-symbols-file={where/'names'}"]]
+    for who, reason in (("gnu", "duplicate retain-symbols-file"), ("reference", "given twice")):
+        run(bench.linkers[who], *twice, failure=reason)
+
+
+# In COPY the libraries need each other: one needs two, two needs three, and one_b needs two as well.
+# A command for the functions of an object, and which libraries the output needs, or None for an error.
+COPY = [
+    ("three --copy-dt-needed-entries -lone", "one three"), ("three -lone", None), ("three --add-needed -lone", "one three"),
+    ("two --copy-dt-needed-entries -lone", "one two"), ("none --copy-dt-needed-entries -lone", "one"),
+    ("weak_three --copy-dt-needed-entries -lone", "one"),
+    ("two -lone_b --copy-dt-needed-entries -ltwo -lone", "one_b two one"),
+    ("two --copy-dt-needed-entries -lone_b --push-state -lone --pop-state", "one_b one two"),
+    ("two --push-state --copy-dt-needed-entries --pop-state -lone", None),
+    ("two --push-state --copy-dt-needed-entries -lone --pop-state", "one two"),
+    ("two --no-copy-dt-needed-entries --copy-dt-needed-entries -lone", "one two"),
+    ("three --copy-dt-needed-entries --as-needed -lone", None),
+    ("three --copy-dt-needed-entries --unresolved-symbols=ignore-all -lone", "one three"),
+]
+
+
+def copied(bench):
+    """--copy-dt-needed-entries: a program can need a library that only another library names."""
+    where = Path("copied")
+    where.mkdir()
+
+    def compile_(name, source, *flags):
+        (where/f"{name}.c").write_text(source)
+        run("gcc", "-fPIC", "-nostdlib", str(where/f"{name}.c"), *flags)
+    for name, needs in (("three", []), ("two", ["-lthree"]), ("one", ["-ltwo"]), ("one_b", ["-ltwo"])):
+        compile_(name, f"int {name}(void) {{ return 1; }}", "-shared", f"-Wl,-soname,lib{name}.so,--no-as-needed", "-L", where, *needs,
+                 "-o", where/f"lib{name}.so")
+    for name, source in (("two", "int two(void); int go(void) { return two(); }"), ("none", "int go(void) { return 1; }"),
+                         ("three", "int three(void); int go(void) { return three(); }"),
+                         ("weak_three", "int three(void) __attribute__((weak)); int go(void) { return three ? three() : 0; }")):
+        compile_("use_"+name, source, "-c", "-o", where/f"use_{name}.o")
+    renamed = where.resolve()/"ld.bfd"
+    renamed.symlink_to(bench.linkers["bald"])
+    for command, expect in COPY:
+        subject, *options = command.split()
+        for kind in (["-e", "go", "-dynamic-linker", "/loader"], ["-shared", "--no-undefined"]):
+            for who, linker in (("reference", bench.linkers["reference"]), ("gnu", bench.linkers["gnu"]), ("bald", renamed)):
+                p = subprocess.run([linker, *kind, "-L", where, "-rpath-link", where, where/f"use_{subject}.o", *options, "-o", where/"out"],
+                                   text=True, capture_output=True, timeout=30)
+                got = " ".join(v[v.index("[lib")+4:-4] for t, v in dynamic(where/"out") if t == "NEEDED") if p.returncode == 0 else None
+                require(got == expect, (who, command, kind, got, p.stderr))
+    args = ["-shared", "-L", where, where/"use_two.o", "--copy-dt-needed-entries", "-lone", "-o", where/"out"]
+    # LLD lacks it, and only GNU ld and Bald can turn it off again.
+    run(bench.linkers["reference"], "--flavor", "ld.lld", *args, failure="LLD has no option --copy-dt-needed-entries")
+    run(bench.linkers["lld"], *args, failure="copy-dt-needed-entries")
+    run(bench.linkers["reference"], *args, "--no-add-needed", failure="use --push-state and --pop-state")
+
+
 # Options before the program and a shared library, and whether that library may join. A -static before
 # every input forbids it, unless the output is -shared or the command says which loader to name.
 FIXED = [
@@ -551,7 +672,7 @@ def main():
             require((p.returncode != 0) == fails, (options, p.returncode, p.stderr))
             return p.stderr if fails else Path(out).read_bytes()
         with ThreadPoolExecutor(4) as pool:
-            for job in [pool.submit(check_list, link), *(pool.submit(f, bench) for f in (symbols, binding, unloaded, tags, metadata, strict, undefined, fixed, dashes))]:
+            for job in [pool.submit(check_list, link), *(pool.submit(f, bench) for f in (symbols, binding, unloaded, tags, metadata, strict, undefined, versioned, retained, copied, fixed, dashes))]:
                 job.result()
     print("Lean system links treat every ELF option of Bald as documented")
 

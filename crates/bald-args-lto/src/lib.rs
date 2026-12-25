@@ -153,6 +153,7 @@ pub fn validate_elf(state: &ParseState<'_>) -> Result<()> {
     if !state.common.mode.lld() || state.pe.machine.is_some() || state.macho.ld64_syntax {
         return Ok(());
     }
+    bald_lld_lto_options::check_native_prefix(&state.elf_link.args.plugin_opts)?;
     let Some(value) = state
         .common
         .threads

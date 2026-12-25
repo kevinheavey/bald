@@ -90,3 +90,20 @@ fn a_copy_leaves_a_name_to_the_earlier_library_that_defines_it() {
     // GNU ld does not export the other strong names of a copy (see compatibility.md).
     assert_eq!(results(&t, &later, "twin")[1..], [(29, true); 3]);
 }
+
+/// `-u _end` demands the name, so LLD defines and exports it even if no input
+/// refers to it: `dlsym` finds it. Bald's LLD mode dropped such a demand.
+#[test]
+fn an_undefined_option_exports_the_image_bounds_it_names() {
+    skip_unless!(elf_x86_64_host() && have(&["gcc"]));
+    let t = GccLinks::new();
+    let source = "#define _GNU_SOURCE\n#include <dlfcn.h>\n\
+                  int main(void) { return !!dlsym(RTLD_DEFAULT, \"_end\") + 2 * !!dlsym(RTLD_DEFAULT, \"etext\"); }\n";
+    let main = t.obj("main", source, &[]);
+    // GNU ld always exports `_end` with `-E`.
+    for (roots, status) in [(&["-Wl,-u,_end", "-Wl,-u,etext"][..], [3; 4]), (&[], [1, 0, 1, 0])] {
+        let link = [&[main.as_str(), "-rdynamic"], roots].concat();
+        let exported = status.map(|status| (status, status != 0));
+        assert_eq!(results(&t, &link, "_end"), exported, "{roots:?}");
+    }
+}

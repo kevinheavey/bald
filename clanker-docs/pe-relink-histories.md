@@ -237,3 +237,33 @@ Lua and zstd were replayed as above, but with `-g` and default settings:
 The first edit of each is an output's second link. The other three zstd edits change which archive members are needed. No link differed
 from a clean one, and all programs passed their tests under Wine. `scripts/pe_dwarf.py` compares the debug information of a patched image with
 a clean one's: units, lines, frames and ranges, whatever the addresses.
+
+### GCC with `-O2 -g`
+
+GCC tells the linker its `-O` in `COLLECT_GCC_OPTIONS`, and that turned the room for patches off, so nothing in CMake's RelWithDebInfo
+patched. For MinGW programs that keep DWARF it no longer counts, as [on ELF](default-incremental-builds.md#gcc-with--o2--g),
+and with the same limits: LTO, `-s`, `-Wl,-O1`, no cache and no debug information still mean no room.
+
+With `-O2 -g`, instructions in millions; the driver's `-O2` is on both command lines:
+
+| Program, driver | First link | Second before | now | Edit before | now | Size of 1st, 2nd link, after two edits |
+| --- | --- | --- | --- | --- | --- | --- |
+| C hello-world, LLD's | 20 | 20 | 49 | 20 | 5 | 226 KB, 476 KB, 549 KB |
+| C hello-world, GNU's | 20 | 20 | 63 | 20 | 7 | 230 KB, 471 KB, 545 KB |
+| zstd, LLD's | 60 | 60 | 196 | 60 | 12-18 | 6.6 MB, 8.5 MB, 10.6 MB |
+| zstd, GNU's | 60 | 60 | 214 | 60 | 18-26 | 6.6 MB, 8.5 MB, 10.5 MB |
+
+Caches are as large as at `-O0` (0.3 and 1.4 MB); before there were none. The second link costs about what three edits save.
+
+| History at `-O2 -g`, default settings | Edits | Patched before | Now, LLD's driver | Now, GNU's |
+| --- | --- | --- | --- | --- |
+| Lua | 66 | 0 | 56 | 60 |
+| zstd | 55 | 0 | 50 | 50 |
+
+Before, a link with nothing changed ran in full too. Most of the others change which archive members are needed, which `-O2` makes more
+common. The rest are the output's second link, an object with the program's first `.text.unlikely`, and one zstd edit that found
+`.debug_loclists` past its limit. No link differed from a clean one, and the programs' tests passed.
+
+The first link of an output is byte for byte what it was, and what `--no-incremental` writes: `-O1` to `-Ofast`, `-Os`, `-static`, i386,
+DWARF 4, `--gc-sections`, DLLs, and the links that get no room. Random edits, with inlined functions and split `.cold` parts,
+gave the same behaviour and DWARF as clean links. So did gdb under Wine: breakpoints in inlined functions, stepping, locals, backtraces.

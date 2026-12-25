@@ -10,7 +10,6 @@ use std::mem::take;
 use std::sync::Arc;
 
 pub mod aliases;
-pub mod auto_import;
 use bald_pe_archive_names::ArchiveNames;
 
 pub type ParsedCoff<'a> = Arc<coff::CoffObject<'a>>;
@@ -255,7 +254,11 @@ pub struct ExtractionCache<'a> {
     pub gnu_member_events: Vec<u64>,
     /// Validated identical native COFF bytes; distinct files retain their identities.
     pub same_bytes: rustc_hash::FxHashMap<usize, usize>,
+    /// The imports of libraries loaded whole, which define their names when
+    /// the walk reads the library; after codegen, all the link's imports.
     pub eager_imports: Vec<coff_archive::ShortImport>,
+    /// Codegen is done: `eager_imports` were chosen before this walk.
+    pub imports_chosen: bool,
     /// LLD optional roots run after export and alternate-name closure.
     pub optional_roots: Vec<Vec<u8>>,
     /// GNU: names a script assigns (not PROVIDE), defined before any archive
@@ -312,6 +315,7 @@ impl<'a> ExtractionCache<'a> {
             gnu_member_events: take(&mut self.gnu_member_events),
             same_bytes: take(&mut self.same_bytes),
             eager_imports: take(&mut self.eager_imports),
+            imports_chosen: self.imports_chosen,
             optional_roots: take(&mut self.optional_roots),
             script_defined: take(&mut self.script_defined),
             optional_gc_roots: take(&mut self.optional_gc_roots),
@@ -363,6 +367,7 @@ impl<'a> ExtractionCache<'a> {
         self.retained_native_members =
             objects.iter().filter_map(|o| locations.get(&Arc::as_ptr(o)).map(|loc| (*loc, Arc::clone(o)))).collect();
         self.eager_imports = imports.to_vec();
+        self.imports_chosen = true;
         self.reset();
     }
 }

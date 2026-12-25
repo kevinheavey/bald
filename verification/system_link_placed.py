@@ -210,10 +210,10 @@ def close(bench):
         for options, gnu, lld in SEARCH:
             kind = "n" if not link(command, "-shared", "-Llib", "g.o", *options.split()) else "l" if "NEEDED" in run("readelf", "-dW", out) else "a"
             require(kind == (lld if who[1] else gnu), (who, options, kind))
-    # The loader could not find the headers of a dynamic program.
-    for who in ("reference", "gnu"):
-        for option in ("-n", "-N"):
-            require(not link([bench.linkers[who]], option, "-pie", "--dynamic-linker=/lib64/ld-linux-x86-64.so.2", "start.o"), (who, option))
+    # The loader could not find the headers of a dynamic program. LLD writes one that crashes.
+    for option in ("-n", "-N"):
+        for command in ([bench.linkers["reference"]], [bench.linkers["reference"], "--flavor", "ld.lld"], [bench.linkers["gnu"]]):
+            require(not link(command, option, "-pie", "--dynamic-linker=/lib64/ld-linux-x86-64.so.2", "start.o"), (command, option))
     for options in (["--no-omagic"], ["--no-nmagic"], ["-n", "--no-omagic"]):
         require(link(bench.modes["reference", False], *options, "start.o") and loads(out)[0][1] == 0 and status() == 3, options)
 

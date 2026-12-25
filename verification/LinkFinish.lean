@@ -130,6 +130,10 @@ def keepSymbol (d : Discard) (s : Symbol) : Bool :=
     | .temporaries => !temporary s.name
     | .all => false)
 
+/-- The null symbol always stays. -/
+def Options.keeps (o : Options) (s : Symbol) : Bool :=
+  keepSymbol o.discard s && o.retained.all fun names => s.name.isEmpty || names.contains s.name
+
 /-- No other module can refer to a hidden definition. -/
 def localized (s : Symbol) : Symbol :=
   if !s.isLocal && s.sect != 0 && s.hidden then {s with info := s.info%16} else s
@@ -156,7 +160,7 @@ def sections (x : Image) (o : Options) (inputs : Linked) (symbols : Array Symbol
   let debug ← if o.compress then debug.mapM (compressed · x.format) else pure debug
   if o.strip == .all then return debug
   let table := first+debug.length
-  let kept := (symbols.filter (keepSymbol o.discard)).map localized
+  let kept := (symbols.filter o.keeps).map localized
   if !o.emitRelocs then return debug ++ symbolTables table (arrange kept) x.format
   -- The null symbol stays first. The section symbols follow it.
   let symbols := arrange (kept.extract 0 1 ++ sectionSymbols x first debug.length ++ kept.extract 1 kept.size)

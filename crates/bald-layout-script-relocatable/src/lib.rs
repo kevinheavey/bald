@@ -5,8 +5,9 @@
 //! that address, and the script's symbols are defined in the output.
 
 use anyhow::Result;
+use bald_elf_types::{SHF_ALLOC, SHF_EXECINSTR, SHF_TLS, SHF_WRITE, SHT_NOBITS, SHT_NOTE};
 use bald_layout_bin_types::Bin;
-use bald_layout_merge_types::OutputSectionId;
+use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_script_order::{anchors, fed_sections, order_keys};
 use bald_layout_script_state::{PassInputs, ScriptLayoutInputs, ScriptSymbols};
 use bald_resolve_types::{Definition, Resolution};
@@ -41,6 +42,31 @@ impl Symbols {
     pub fn view(&self) -> ScriptSymbols<'_> {
         ScriptSymbols { values: &self.values, sections: &self.sections }
     }
+}
+
+/// Without a script, GNU ld's `-r` still orders sections as its default script
+/// does: code, read-only data, TLS, data, zeroes, then what is not loaded.
+/// Loaders of relocatable files, such as Zephyr's, map each kind as one range.
+pub fn group_by_kind(bin: &mut Bin<'_>) {
+    let kind = |section: &OutputSection| match section.flags {
+        flags if flags & SHF_ALLOC == 0 => 8,
+        flags if flags & SHF_TLS != 0 => 5,
+        flags if flags & SHF_WRITE != 0 => 6 + u8::from(section.sh_type == SHT_NOBITS),
+        flags if flags & SHF_EXECINSTR != 0 => match section.name.as_ref() {
+            b".init" => 1,
+            b".fini" => 3,
+            _ => 2,
+        },
+        _ if section.sh_type == SHT_NOTE => 0,
+        _ => 4,
+    };
+    let sections = &bin.outsecs.secs;
+    if sections.is_sorted_by_key(kind) {
+        return;
+    }
+    let mut order: Vec<OutputSectionId> = (0..sections.len()).map(OutputSectionId::from_usize_unchecked).collect();
+    order.sort_by_key(|&section| kind(&sections[section]));
+    bin.script_aux.set_order(order);
 }
 
 /// Address the output sections of `bin` as ld's `-r` walk does, replay the
@@ -203,12 +229,7 @@ pub fn assign(
             if !sc.noinhibit_exec
                 && let Some(message) = pass.assertion_failures.first()
             {
-                return Err(bald_error::message_bytes(
-                    bald_error_core::ErrorKind::InvalidInvocation,
-                    "linker script assertion failed: ",
-                    message,
-                )
-                .into_anyhow());
+                return Err(bald_error::settled_layout("linker script assertion failed: ", message));
             }
             let warnings = bald_layout_script_phdr::validate_relocatable_flags(
                 sc,

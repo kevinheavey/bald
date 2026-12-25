@@ -3,10 +3,11 @@ use anyhow::{Context, Result, ensure};
 use bald_dynamic_library::{
     exports::RuntimeString,
     library::{self, DynamicLibrary},
+    optional_symbol,
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
-    ffi::{CString, c_char},
+    ffi::{CString, c_char, c_void},
     path::{Path, PathBuf},
 };
 
@@ -36,10 +37,15 @@ pub fn keep_loaded(path: &Path) -> Result<()> {
     })
 }
 
+type CreateGenerator = unsafe extern "C" fn() -> *mut c_void;
+type DisposeGenerator = unsafe extern "C" fn(*mut c_void);
+
 pub struct Runtime {
     identity: usize,
     version: String,
     image: PathBuf,
+    /// Creates and frees one of libLTO's code generators.
+    generator: Option<(CreateGenerator, DisposeGenerator)>,
 }
 impl Runtime {
     pub(crate) fn read(library: &DynamicLibrary) -> Result<Self> {
@@ -50,7 +56,31 @@ impl Runtime {
             identity: version.as_ptr() as usize,
             version: version.to_str()?.to_owned(),
             image: library::image_path(version.as_ptr().cast())?,
+            generator: optional_symbol!(library, c"lto_codegen_create", CreateGenerator).zip(optional_symbol!(
+                library,
+                c"lto_codegen_dispose",
+                DisposeGenerator
+            )),
         })
+    }
+    /// [`Self::check_helper`], then give a helper for LLVM 24 or later the
+    /// options [`Self::configure`] had libLTO parse. Those releases keep them in
+    /// libLTO's context, which the helper finds through a code generator; earlier
+    /// ones use global variables. The caller holds [`operation`].
+    pub fn connect_helper(&self, helper: &DynamicLibrary) -> Result<()> {
+        self.check_helper(helper)?;
+        type Adopt = unsafe extern "C" fn(*mut c_void);
+        let adopt = optional_symbol!(helper, c"bald_lto_adopt_options", Adopt);
+        if let Some(((create, dispose), adopt)) = self.generator.zip(adopt) {
+            // SAFETY: libLTO's and the helper's C APIs specify these signatures. The
+            // helper copies the options, so the generator can go afterwards.
+            unsafe {
+                let generator = create();
+                adopt(generator);
+                dispose(generator);
+            }
+        }
+        Ok(())
     }
     pub fn version(&self) -> &str {
         &self.version

@@ -840,8 +840,8 @@ pub fn patch(
     if !relocated.borrowed.is_empty() && !bald_macho_patch::patch::borrowed_inputs_unchanged(request.context, changes) {
         return Err("a borrowed patch input changed before publication".into());
     }
+    bald_input_cache_store::settle_written(request.cache, request.transaction.resolve(request.output));
     request.transaction.publish(par).map_err(|error| format!("the output cannot be published: {error}"))?;
-    bald_input_cache_io::touch_modified(request.output).map_err(|_| "the output cannot be touched")?;
     bald_elf_replace_churn::commit_changes_with_state(par, request.cache, changes, &dirty, None);
 
     // The state and snapshot the next patch reads, written after the link.

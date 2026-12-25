@@ -71,6 +71,11 @@ fn diagnose_undefined<'link>(
     );
     let mut warnings = Vec::new();
     let mut reports = Vec::new();
+    // LLD reports each symbol where it is first referenced. The references are
+    // added once the shown errors are known: a source line needs its whole
+    // file's line table.
+    let mut failures = Vec::new();
+    let place = |index| locations.get(&index).and_then(|sites| sites.sites.iter().min().copied());
     let (mut gnu_pending, mut gnu_hidden) = (Vec::new(), Vec::new());
     let lines = bald_undefined_references::lines::LineCache::new(inputs.ld_lld);
     let references = |sites| {
@@ -84,9 +89,6 @@ fn diagnose_undefined<'link>(
         unresolved: inputs.unresolved,
         action: inputs.undef_action,
     };
-    // Errors whose references are added once the shown ones are known: a
-    // source line needs its whole file's line table.
-    let mut listed = Vec::new();
     for (index, reference, visibility) in candidates {
         let global = &globals[index.index()];
         // A --defsym alias may have defined this name after classification.
@@ -117,6 +119,7 @@ fn diagnose_undefined<'link>(
             Verdict::Undefined { origin, action } => (origin, action),
         };
         let sites = locations.get(&index);
+        let mut listed = None;
         if visibility != 0 {
             // lld: "undefined hidden symbol: p" and who refers to it; GNU ld:
             // "hidden symbol `p' isn't defined".
@@ -135,15 +138,15 @@ fn diagnose_undefined<'link>(
             } else if let Some(sites) = sites.filter(|_| action != UndefAction::Fail) {
                 format!("undefined {kind} symbol: {name}{}", references(sites))
             } else if let Some(sites) = sites {
-                listed.push((errors.len(), sites));
-                format!("undefined {kind} symbol: {name}\n")
+                listed = Some(sites);
+                format!("undefined {kind} symbol: {name}")
             } else if let DiagnosticOrigin::File(file) = origin {
                 format!("undefined {kind} symbol: {name}\n>>> referenced by {}", inputs.files[file.index()].name)
             } else {
                 format!("undefined {kind} symbol: {name}")
             };
             if action == UndefAction::Fail {
-                errors.push(ResolveError::new(ResolveErrorKind::UndefinedNonDefault, text));
+                failures.push((place(index), ResolveError::new(ResolveErrorKind::UndefinedNonDefault, text), listed));
             } else {
                 warnings.push(text);
             }
@@ -155,8 +158,8 @@ fn diagnose_undefined<'link>(
         };
         let text = match (inputs.ld_lld, origin, sites) {
             (true, DiagnosticOrigin::File(_), Some(sites)) if action == UndefAction::Fail => {
-                listed.push((errors.len(), sites));
-                format!("undefined symbol: {}\n", diagnostics.symbol(global.name()))
+                listed = Some(sites);
+                format!("undefined symbol: {}", diagnostics.symbol(global.name()))
             }
             (true, DiagnosticOrigin::File(_), Some(sites)) => {
                 format!("undefined symbol: {}{}", diagnostics.symbol(global.name()), references(sites))
@@ -176,31 +179,28 @@ fn diagnose_undefined<'link>(
             }
         };
         match action {
-            UndefAction::Fail => errors.push(ResolveError::other(text)),
+            UndefAction::Fail => failures.push((place(index), ResolveError::other(text), listed)),
             UndefAction::Warn => warnings.push(text),
             UndefAction::ReportOnly => reports.push(text),
         }
     }
-    let last = bald_args_diagnostics::last_shown(
-        listed.iter().map(|&(at, _)| errors[at].message.as_str()),
-        diagnostics.error_limit(),
-    );
-    for (at, sites) in listed {
-        let message = &mut errors[at].message;
-        if last.as_ref().is_none_or(|last| &*message <= last) {
-            // The references start with that line break.
-            message.pop();
-            message.push_str(&references(sites));
-        }
-    }
     warnings.sort();
     reports.sort();
+    if inputs.ld_lld {
+        failures.sort_by(|(a, left, _), (b, right, _)| (a.is_none(), a, left).cmp(&(b.is_none(), b, right)));
+    }
+    let limit = diagnostics.error_limit();
+    for (_, mut error, listed) in failures {
+        if let Some(sites) = listed.filter(|_| limit == 0 || errors.len() < limit) {
+            error.message.push_str(&references(sites));
+        }
+        errors.push(error);
+    }
     // GNU ld reports in reference order, with an `in function` line only
     // when the function changes from the last reference it reported.
     gnu_pending.sort_unstable_by_key(|&(site, ordinal, ..)| (site, ordinal));
     let mut last = None;
     // Errors past the limit are only counted.
-    let limit = diagnostics.error_limit();
     let all_errors = limit != 0 && gnu_pending.iter().all(|&(.., bucket)| bucket == 0);
     for (site, ordinal, index, bucket) in gnu_pending {
         if all_errors && errors.len() >= limit {

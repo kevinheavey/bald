@@ -996,6 +996,13 @@ The suite replaced 379 Kani harnesses:
   variable has the row that layout gave it, and the ordinary symbols take the other rows in their order, each asked for with
   its position and row. This holds for every start, so it does not matter how threads share the table. Layout must give the
   aliases ascending rows after row 0. What the two callbacks put in a row is not part of it.
+- [DynamicRows](../verification/aeneas/DynamicRows.lean): what a row of `.dynsym` says for x86-64 (`entry` in `bald-output-dyn-entry`). A
+  symbol that a shared library defines, without a copy, is undefined with size zero and the binding of the reference. A symbol that an
+  object defines has the address that layout gave it, or its offset in thread-local storage, the header index of the output section
+  that its input section is in, its size after relaxation, and its own type and binding. Symbols of the linker and of scripts, common
+  symbols and IFUNCs are not covered. The place of merged and unwind data is only covered as far as that there is one.
+- [CopiedRows](../verification/aeneas/CopiedRows.lean): the other rows of `.dynsym` that `entry` and `alias_symbol` make. A copied variable and each other name of
+  it have the place of the copy. A symbol that nothing defines is weak unless a reference needs it. A fixed value is absolute.
 - [DefinedTypes](../verification/aeneas/DefinedTypes.lean): `defined_types` collects the types of
   all globals that the files define, whatever the schedule of its [reduction](#parallel-code).
 - [FocusLibraries](../verification/aeneas/FocusLibraries.lean): the two parallel lists of `focus`
@@ -1261,12 +1268,17 @@ The suite replaced 379 Kani harnesses:
   this in turn. [SysvHash](../verification/aeneas/SysvHash.lean) proves the hash for the SysV table.
 - [GnuTable](../verification/aeneas/GnuTable.lean): the `.gnu.hash` table of a full link (`write_gnu_table`). If the function
   succeeds, the section holds a right table for the hashes that it asked for, whatever was there before: the header, the first
-  symbol of each bucket, the hashes with a mark at the end of each bucket, and both filter bits. It assumes the size and shape that
-  `GnuHashShape` gives, and is for 64-bit files. [HashNames](../verification/aeneas/HashNames.lean)
+  symbol of each bucket, the hashes with a mark at the end of each bucket, and both filter bits. It assumes a size and shape that
+  `GnuHashShape` gives (`usable` in [DynHashRefines](../verification/aeneas/DynHashRefines.lean)), and is for 64-bit files. [HashNames](../verification/aeneas/HashNames.lean)
   proves about the function that supplies these hashes (`gnu_hash_of`) that each is the hash of the symbol's own name, or the one that
   layout stored for it. [ExportTable](../verification/aeneas/ExportTable.lean) proves that layout stores the right ones. Given hashes of the names,
   [DynGnuTable](../verification/DynGnuTable.lean) proves that the reader of ELF files accepts the section, that every defined symbol is
   found through it by its name, and that no other row is in it.
+- [SysvTable](../verification/aeneas/SysvTable.lean): the `.hash` table (`write_sysv_table`), for every machine but s390x, which has words of eight bytes.
+  If the function succeeds, each bucket has the last symbol with such a hash, and each symbol leads to the one before it. The
+  section has to hold zeros before, also in a file that Bald overwrites: copying the inputs clears the gaps between them.
+  [SysvNames](../verification/aeneas/SysvNames.lean) proves that each hash is that of the symbol's own name, or the stored one.
+  [DynSysvTable](../verification/DynSysvTable.lean) proves that the reader of ELF files accepts such a table and finds every symbol through it.
 - [VersionTables](../verification/aeneas/VersionTables.lean): the three version tables of a full link. `write_symbol_versions`,
   `write_needs` and `write_definitions` fill a section of the right size with exactly the bytes that
   [DynWriter](dyn-writer.md) lists for the records, or `write_needs` and `write_definitions` fail because a count does not fit its 16 bits.

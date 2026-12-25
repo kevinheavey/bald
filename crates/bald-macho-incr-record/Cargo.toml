@@ -19,6 +19,7 @@ bald-macho-incr-live.workspace = true
 bald-macho-literal-fold.workspace = true
 bald-macho-incr-refs.workspace = true
 bald-macho-incr-state.workspace = true
+bald-macho-incr-symtab-stale.workspace = true
 bald-macho-names.workspace = true
 bald-macho-patch-snapshot.workspace = true
 bald-macho-types.workspace = true

@@ -63,6 +63,7 @@ fn states_round_trip_and_reject_truncation() {
                 out_sec: 0,
                 pinned: true,
                 shared: false,
+                end_label: false,
             }],
         }],
     };

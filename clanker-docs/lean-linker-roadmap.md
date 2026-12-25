@@ -136,13 +136,13 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [118](#stream-118-the-claim-for-every-elf-output) | State the equivalence claim for programs with a C library, PIEs, dynamic programs and shared libraries | Finished. [120](#proposed-streams) and [129](#proposed-streams) follow it now |
 | [119](#stream-119-a-short-description-of-a-correct-program) | A short description of a correct program, which the detailed one implies | Now, with 118 |
 | [120](#stream-120-stages-for-all-kinds) | One statement for each stage of the links that stream 118 added, tested on what Bald returns | Now |
+| [124](#stream-124-dynamic-tables) | The dynamic tables that Bald writes say what the claim about whole links asks for | Now |
 | [125](#stream-125-layout-for-all-kinds) | Bald lays out every kind of x86-64 output as the claim asks | Now |
 | [129](#stream-129-the-limits-of-the-reference) | Remove the limits of the reference, so that the claim covers more links | Now |
 | [130](#stream-130-proofs-that-survive-edits) | Replace the proofs that nearly any edit of the Rust breaks | Now |
 | [121](#stream-121-shared-libraries-as-inputs) | Prove that Bald reads shared libraries as the claim says | Now |
 | [122](#stream-122-selection) | Prove that Bald chooses the files, definitions, exports and sections that the claim asks for | Now |
 | [123](#stream-123-slots) | Prove that Bald gives each relocation the slot that it needs | Now |
-| [124](#proposed-streams) | Prove Bald's dynamic tables | Approved. It starts when 120 has pushed its statement |
 | [127](#stream-127-unwinding-and-startup) | Prove that every kind of output has the unwind records that the claim asks for, and that startup finds its resolvers | Now |
 
 Streams 10 and 11 join
@@ -489,11 +489,17 @@ given. Stream 85 should prove the first three:
   nor unwind records, and the symbol is no IFUNC. `section_sym_value` then gives the address of the definition, which
   [SymbolStage](../verification/aeneas/SymbolStage.lean) proves from the tables of stages 83 and 84 (`whole_of_spots`,
   `entry_of_tables`) for the same function in another translation. `GlobalStage.seen` proves the rest. Stream 85.
-- `Located.chosen`: the reference can give its own names, such as `_end`, the values that Bald gives them. This needs
-  that those values serve their purpose (`Named.Serves`), which `ImageNames.serves` proves for right edges. Stream 85.
-- For `GlobalStage.entry`: some input file defines the entry symbol, in code that is not merged, and `finish` in
-  `bald-layout-assign-finish` looks up the global of that name with its final value (`taken`). [FinishEntry](../verification/aeneas/FinishEntry.lean)
-  proves, for every kind of output, that a defined entry then has this value. Stream 85.
+- `Valued`: the reference ends up with the values that Bald gives its own names, such as `_end`. `GlobalStage.chosen` derives
+  `Located.chosen` from it, if these names are the ones that the options add (`Supplied`, stream 81). The reference can end up with
+  any values that serve their purpose. `ImageNames.serves` and `NamedBounds.spans` prove this purpose for right edges and
+  sections. Left is that a choice of the reference (`Named.Resolves`) stays one with other values, and `Named.Placed` for all
+  names together. Stream 85.
+- For `GlobalStage.entry`: some input file defines the entry symbol, in code that is not merged. `GlobalStage.taken` proves
+  that the program starts at the value of this symbol, if `finish` in `bald-layout-assign-finish` finds a global of
+  that name and takes its final value when it has a definition (`Entered`). For the second part,
+  [FinishEntry](../verification/aeneas/FinishEntry.lean) proves for every kind of output that a defined entry has the value of its
+  global. Left are the call itself (stream 85), and that `Resolution::lookup_idx` returns a global of the name that it gets: this is
+  about the table of a shard, like `Lawful` (stream 81).
 
 [EdgeStage](../verification/aeneas/EdgeStage.lean) takes these as given for `_end`, `_edata`, `etext` and `__bss_start`:
 
@@ -504,7 +510,8 @@ given. Stream 85 should prove the first three:
   from it. It takes as given that `prepare_globals` passes this function the sections of the image and `.bss`, and passes the end on to
   `end_value`; that the last initialized section is writable; and that `.bss`, if it has bytes, is the first section
   of that name, and otherwise nothing is zero-filled (`Described`). It also asks for stored data behind RELRO (`Stocked`). `Split` also covers links
-  without it, but the function returns nothing for them if the last initialized section is read-only. For these, and for an image without
+  without it, but the function returns nothing for them if the last initialized section is read-only. If the file stores `.bss`,
+  `edges::proved` keeps the values of the general code, which puts `_edata` before `.bss`. In these cases, and for an image without
   data, `Split` stays an assumption about the general code, such as the call of `Cursor::empty`
   ([EmptyData](../verification/aeneas/EmptyData.lean)). Stream 85.
 - `Sits` and `Rests` follow from stages 83 and 84 for an ordinary link ([EdgeParts](../verification/aeneas/EdgeParts.lean)).
@@ -1316,7 +1323,7 @@ Two sessions share what is left. **90a** has `Opens` and `parse_options`.
 
 ### Options that the reference refuses
 
-Bald accepts 124 option names for ELF in GNU mode that the reference refuses. This list proposes which of them a drop-in
+Bald accepts 114 option names for ELF in GNU mode that the reference refuses. This list proposes which of them a drop-in
 reference should support, the most useful first. [Stream 117](#stream-117-common-options-that-the-reference-refuses)
 has added the most common ones. These are not decided or started. A search for the
 long names in the specs of GCC 13 and the text of Clang 18, rustc 1.100, CMake 3.28 and libtool found only `EB`, `Ur`, `dc`,
@@ -1326,9 +1333,7 @@ therefore a judgement about projects' own flags and distributions, not a count.
 
 | Options | Who uses them | Stage it touches |
 | --- | --- | --- |
-| `-d`, `--dc`, `--dp`, `--define-common`, `--force-group-allocation`, `--unique`, `-Ur` | `-r` links of kernel modules and old build systems | 84 and 85, for object files |
-| `--copy-dt-needed-entries`, `--add-needed` | Old packages that rely on libraries of libraries | 90, the search for libraries, and symbol resolution |
-| `--retain-symbols-file`, `--default-symver`, `--version-exports-section`, `--undefined-glob` | Few libraries | 90 and the tables of symbols |
+| `--version-exports-section`, `--undefined-glob` | Few libraries | 90 and the tables of symbols |
 | `--noinhibit-exec` | Few, in debugging | An output in spite of errors, which the claim has no place for |
 | `--reproduce`, `--time-trace`, `--why-live`, `--why-extract`, `--print-archive-stats`, `--dependent-libraries` | Users of LLD | Reports only, except the last |
 
@@ -1537,7 +1542,8 @@ Own the merges of streams 10, 11 and 75 to 106, and the proof jobs of
      either side changed. The slow proof suites don't hold up a roll-up: each stream has run its own, and a change from
      `main` that breaks a proof has already broken it there.
   3. Push the merge to `proofs`, then the same commit to `main`. Both are fast-forwards. If either has moved, merge what is new and
-     repeat step 2 for what it touches.
+     repeat step 2 for what it touches. If `main` brought only crates that `proofs` did not change, push once the merge
+     compiles, and run their tests after that.
   4. Keep the suites that `scripts/changed-proofs.py` names running beside this, on the newest merge, for everything merged since they
      last passed. Repair what an outside change broke on `proofs`. Send a stream's own fault back to it, and revert its commits if it
      can't fix them within about an hour.
@@ -1904,24 +1910,29 @@ Most options that Lean had stopped supporting work again, and [the document](tra
 
 ## Stream 117: common options that the reference refuses
 
-**Finished.** In GNU ld's and in LLD's mode, the reference takes
+The most common options are done. In GNU ld's and in LLD's mode, the reference takes
 
 - [`--package-metadata`](link-output.md#package-metadata), with the escapes of each linker,
 - [`-Ttext`, `-Tdata`, `-Tbss` and `--section-start`](system-link.md#addresses-on-the-command-line), with and without a script,
 - [`-n` and `-N`](system-link.md#without-pages),
-- [`--error-rwx-segments` and `--error-execstack`](link-options.md#supported), which only GNU ld has, and
-- [the reports](link-output.md#reports) `-t`, `-y`, `--cref`, `--print-gc-sections` and `--print-memory-usage`.
+- [`--error-rwx-segments` and `--error-execstack`](link-options.md#supported), which only GNU ld has,
+- [the reports](link-output.md#reports) `-t`, `-y`, `--cref`, `--print-gc-sections` and `--print-memory-usage`,
+- [`-d`, `-dc`, `-dp`, `-Ur`, `--unique` and `--force-group-allocation`](link-output.md#relocatable-output), for `-r`, and
+- [`--copy-dt-needed-entries`, `--add-needed`, `--retain-symbols-file` and `--default-symver`](link-options.md#supported).
 
 `unshared` in [LinkReferenceEquivalence](../verification/LinkReferenceEquivalence.lean) leaves all of them out of the claims. The tests are
-`system_link_options.py`, `system_link_placed.py` and `system_link_reports.py`. They compare the files and texts with those of GNU ld, LLD and Bald.
+`system_link_options.py`, `system_link_placed.py`, `system_link_reports.py` and `link_relocatable.py`. They compare the files and texts with those of GNU ld, LLD and Bald.
 
-Bald lost the `.note.package` sections of the inputs with `-r --package-metadata`, and warned about an empty text. Both are fixed. No other
-difference was found.
+Bald lost the `.note.package` sections of the inputs with `-r --package-metadata`, and warned about an empty text. Of several `--unique=PATTERN`,
+it used only the last. All are fixed.
+
+**Next**: the first row of [the rest](#options-that-the-reference-refuses), then the others in their order, one family at a time.
 
 **Left open**
 - We print no warning about a writable and executable segment or an executable stack, so `--fatal-warnings` does not refuse them, unlike in GNU ld.
 - A freestanding static program whose object asks for an executable stack is an error, unless the command has an option such as `-z execstack`. GNU ld links it.
 - LLD 22 refuses an object that asks for an executable stack without `-z execstack`. In its mode we give the program an ordinary stack.
+- `--no-copy-dt-needed-entries` after `--copy-dt-needed-entries` is an error. Without the other option it has no effect, which the claims use.
 - With `OVERLAY` in a script, or with options such as `--relax-gp`, these options are errors, except `-t`, `-y` and `--cref`.
 
 ## Stream 118: the claim for every ELF output
@@ -1960,7 +1971,7 @@ mostly carries over. A theorem in the words of `Demand`, `Target` or `Plan` belo
 
 ### Proposed streams
 
-120, 121, 122, 123, 125 and 129 have started. 124 is approved and starts when 120 has pushed the statement of its stage. The others
+120 to 125 and 129 have started. The others
 need a new session, which Kevin Heavey has to approve. "After" says what has to be there first.
 
 | Stream | Claim | Start with | After |
@@ -2280,6 +2291,36 @@ linker makes that code unwindable. The Lean linker and Bald in GNU mode drop the
 3. Join with 88: the collector and the writer give `Tabled` and `Follows`, so that `Lists` holds.
 4. The functions in the table above, first with rewrites that cost nothing.
 5. The code that fills `bald-iplt-table`, and the one that writes `.igot`, `.iplt` and their relocations.
+
+## Stream 124: dynamic tables
+
+The tables that Bald writes for the loader (dynamic symbols and strings, hash tables, symbol versions, the dynamic section) say what
+[the claim](link-claim.md) asks for.
+
+- **Stated and tested:** `TablesClaim` in [TablesStage](../verification/TablesStage.lean). [What it says, what it takes from other stages and how it was
+  tested](claim-stages.md#dynamic-tables). It is proved that it delivers what [the join](claim-stages.md#the-join) asks of this stream
+  ([TablesStageProofs](../verification/TablesStageProofs.lean)), from hypotheses about the other stages.
+- **Proved about Bald's Rust** ([details](aeneas.md#small-crates-from-one-catalog)):
+  - The GNU hash table of a full link is right, a loader finds every symbol through it, and it asks for the hash of each symbol's name.
+  - The two version tables (`.gnu.version_r`, `.gnu.version_d`), and the list of tags in the dynamic section for x86-64.
+  - Layout sorts the exports by bucket and moves their names, versions and rows with them.
+  - Each symbol gets the row of `.dynsym` that layout gave it (`SymbolPlaces.placed`).
+  - What the row says, for x86-64: symbols of libraries and of objects, copied variables and their other names, undefined symbols and fixed values (`DynamicRows`, `CopiedRows`).
+  - The SysV hash table: a loader finds every symbol through it.
+- **Joined with the claim's reader:** the two version tables (`SystemLinkVersionBytes`) and both hash tables (`DynGnuTable`, `DynSysvTable`).
+
+**Next**
+- The remaining rows of `.dynsym`: symbols of the linker and of scripts, common symbols and indirect functions.
+- The string table and the bytes of the rows (`write_symbol_payloads`).
+- Join the parts with `TablesClaim`.
+- When 129 and 119 have landed: ask for DT_RELACOUNT in `dynamic symbols` of `Means`, with a damaged file that only this condition refuses.
+
+**For stream 129.** Three differences between the reference and Bald, where GNU ld 2.42 does what Bald does:
+- With `-Bsymbolic-functions` or a dynamic list, a shared object calls its own exported indirect function through a JUMP_SLOT with its name. The reference binds it to the file.
+- Seeds 2001 and 2547 of `system_link_meaning_random.py`: `--export-dynamic-symbol` for a function that a library also defines, and `-Bsymbolic-functions` with a tentative definition.
+
+One more difference is open: in seed 2197, `-Bsymbolic -Bsymbolic-functions --export-dynamic-symbol=n0` with a tentative `n1` that a library also defines, GNU ld and the
+reference leave `n1` open to other files and Bald binds it. Without the library, GNU ld binds it too.
 
 ## Stream 125: layout for all kinds
 

@@ -842,7 +842,7 @@ manual calls the text read-only. LLD makes one for each permission, on the same 
 of LLD, and the pages of GNU ld. File offsets agree with addresses modulo 4 KiB, as in Bald, so Linux starts a program even with `-Ttext`, but the
 alignment in the program header is only that of the sections.
 
-In GNU ld's mode a dynamic program is an error, because its loader reads the headers. LLD writes one, and it crashes. A static glibc also reads them, so
+A dynamic program is an error in both modes, as in GNU ld, because its loader reads the headers. LLD writes one, and it crashes. A static glibc also reads them, so
 it cannot be linked with these options here or in GNU ld.
 
 [The test](../verification/system_link_placed.py) compares all four linkers. The theorems about a script (`asserted`, `assigned`) speak of the

@@ -16,6 +16,12 @@ pub struct File<'a> {
     pub groups: Vec<Group<'a>>,
     pub symbols: Vec<Symbol<'a>>,
 }
+impl File<'_> {
+    /// Whether `symbol` is the one its COMDAT group is named for.
+    fn leads(&self, symbol: &Symbol<'_>) -> bool {
+        usize::try_from(symbol.comdat).is_ok_and(|group| self.groups[group].name == symbol.name)
+    }
+}
 impl Symbol<'_> {
     fn undefined(&self) -> bool {
         self.flags & 1 != 0
@@ -135,8 +141,21 @@ pub fn plan(
                 continue;
             };
             let old = &files[old_file].symbols[old_symbol];
-            if !(old.weak() || old.common() || symbol.weak() || symbol.common()) {
-                ensure!(force_multiple, "duplicate LLVM symbol: {}", String::from_utf8_lossy(symbol.name.as_ref()));
+            let duplicate = || format!("duplicate LLVM symbol: {}", String::from_utf8_lossy(symbol.name.as_ref()));
+            // A COFF COMDAT is no weak definition, whatever the IR calls it:
+            // only another COMDAT may share its leader's name.
+            let strong = |symbol: &Symbol<'_>| !symbol.weak() && !symbol.common();
+            let clash = |file: &File<'_>, leader: &Symbol<'_>, other: &Symbol<'_>| {
+                file.leads(leader) && other.comdat < 0 && strong(other)
+            };
+            ensure!(
+                force_multiple
+                    || mode != Mode::Coff
+                    || !clash(&files[old_file], old, symbol) && !clash(file, symbol, old),
+                duplicate()
+            );
+            if strong(old) && strong(symbol) {
+                ensure!(force_multiple, duplicate());
                 emit(3, i, symbol.name.as_ref());
             }
             if (old.weak() && symbol.weak() && symbol.flags & 16 != 0 && (old.comdat < 0 || symbol.comdat >= 0))

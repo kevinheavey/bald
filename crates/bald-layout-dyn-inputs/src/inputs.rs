@@ -87,7 +87,11 @@ pub fn collect(
         && (arch == bald_elf_types::Arch::Ppc64V1
             || arch.is_riscv()
             || arch.is_aarch64()
-            || pic && (arch.is_x86_64() || arch.is_arm() || arch.is_ppc64() || arch == bald_elf_types::Arch::Ppc32));
+            || pic
+                && (arch.is_x86_64()
+                    || arch.is_arm()
+                    || arch.is_ppc64()
+                    || matches!(arch, bald_elf_types::Arch::Ppc32 | bald_elf_types::Arch::Sparc64)));
     // ELFv1 direct references keep descriptors; data-only words retain resolver values.
     let descriptor_direct = !pic && scan_options.arch == bald_elf_types::Arch::Ppc64V1;
     let separate_direct = !pic && (!lld && scan_options.arch.is_x86_64() || descriptor_direct);
