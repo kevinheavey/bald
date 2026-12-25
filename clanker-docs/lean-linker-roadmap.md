@@ -2196,7 +2196,7 @@ kind of x86-64 output. Then the table of resolvers that a static program runs. S
 65,536 or more records. Its theorems are reused and made more general.
 
 **Proved:** [how the claim finds the records](claim-stages.md#unwinding) that a file has, the search table that Bald writes (`FrameTable`), [the record for the PLT](aeneas.md#small-crates-from-one-catalog) (`PltRecord`), the room for the search table (`FrameRoom`), the slots of indirect
-functions (`IpltSlots`), and what a record with any number of relocations holds (`FrameRelocated`). Bald collects from an input section
+functions (`IpltSlots`), that their stubs jump through them (`IpltJump`), and what a record with any number of relocations holds (`FrameRelocated`). Bald collects from an input section
 exactly the records that the Lean linker reads, for any headers and relocations (`FrameAny.section_exact`), a small link keeps exactly those whose code it keeps, each with its own header (`FrameMany.serial`), and both read the same encoding from a header (`CieAgrees`).
 
 **What Aeneas says** about the functions behind the claim, on 2026-12-24:
@@ -2205,6 +2205,7 @@ exactly the records that the Lean linker reads, for any headers and relocations 
 | --- | --- |
 | `walk::records`, `collect_serial`, `retain_live_cies`, `fill`, `in_order`, `relocate`, `EhReloc::store`, `bald_eh_frame_hdr::write` and their helpers | Translated, with theorems of 88 |
 | `IpltTable::try_add` | Translated, with a theorem (`IpltSlots`) |
+| `x86_64_iplt_jump` and `disp32` | Translated since the first is a function of its own (same output), with theorems (`IpltJump`, `StubReach`) |
 | `Plan::hints` and the bytes of the PLT record (`describe`, `relocate`) | Translated, with theorems (`PltRecord`) |
 | `IpltTable::address_taken` (only i386 uses it) | Translated, no theorem |
 | `attach_eh_frame` | Translated since its steps are functions of their own. `FrameRoom` proves the size of the search table |

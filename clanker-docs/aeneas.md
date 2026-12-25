@@ -1861,6 +1861,10 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   before `main`. By `try_add_exact`, each target has one slot and each slot one target, in the order in which they were added.
   By `byte_offset_exact`, the offset of a slot does not overflow. Still to show: that the relocation scan adds every function that needs a
   resolver, and that the writer fills the slots in this order.
+- [IpltJump](../verification/aeneas/IpltJump.lean): by `jumps`, a stub of an indirect function on x86-64 (`x86_64_iplt_jump`) is code that jumps to the address
+  in its word, as the claim about whole links says it (`Layout.Jumps`), wherever the loader puts the output. By `disp32_exact` in
+  [StubReach](../verification/aeneas/StubReach.lean), the check that Bald makes before it writes the stubs passes exactly if all of them reach all words. Left out:
+  the stubs of `-z retpolineplt`, which the claim does not have. Not translated: `write_iplt`, which copies each stub to its place.
 - [FrameSpans](../verification/aeneas/FrameSpans.lean) proves that the header plan counts FDEs at distinct addresses if
   it is certain. By `counts` and `covers`, the FDEs of a run start in increasing order inside one input section, in the
   span that the run gives; for GNU, their code does not overlap either. By `grows` and `pushed`, a span that takes in

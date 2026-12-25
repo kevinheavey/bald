@@ -14,6 +14,7 @@ use bald_output_bytes::copy_bytes;
 use bald_parallel_write::image::ImageMut;
 use bald_x86_retpoline::{
     write_i386_any_caller_stub, write_i386_any_caller_tail, write_i386_iplt_stub, write_x86_64_iplt_stub,
+    x86_64_iplt_jump,
 };
 
 #[derive(Clone, Copy)]
@@ -463,16 +464,7 @@ fn write_iplt(par: &bald_par::Par, out: &mut ImageMut<'_>, layout: IpltLayout<'_
             }
             out[at + 6..stub + 16].fill(0x90);
         } else {
-            // [endbr64] ff 25 rel32: jmp *slot(%rip), then nop padding to
-            // 16 bytes. A stub can be the canonical address of an IFUNC, so
-            // an IBT image needs its landing pad.
-            let at = stub + 4 * usize::from(layout.ibt);
-            out[stub..at].copy_from_slice(&[0xf3, 0x0f, 0x1e, 0xfa][..at - stub]);
-            out[at] = 0xff;
-            out[at + 1] = 0x25;
-            let next = stub_addr + (at - stub) as u64 + 6;
-            Le::put_at::<u32>(out, at + 2, (slot_addr as i64 - next as i64) as u32);
-            out[at + 6..stub + 16].fill(0x90);
+            out[stub..stub + 16].copy_from_slice(&x86_64_iplt_jump(layout.ibt, stub_addr, slot_addr));
         }
         // The slot starts as the resolver's address (the first word of an
         // ELFv1 descriptor): harmless before startup processing, and where a
