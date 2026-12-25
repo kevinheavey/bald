@@ -84,25 +84,29 @@ structure Link (par : bald_par.Par) (cache : bald_input_cache_state.CacheRecorde
   /-- Four bytes for the terminator follow the records. -/
   sum : layout.eh.size.val = (ps.map FrameImage.Piece.size).sum+4
   first : layout.eh.base.val = 0
-  distinct : ((FrameImage.pieceRows osec.addr.val (FrameImage.spots 0 ps)).map (·.span.start)).Nodup
   count : layout.eh.fde_count.val = (FrameImage.pieceRows osec.addr.val (FrameImage.spots 0 ps)).length
   short : layout.eh.fde_count.val < 2^32
   apart : place osec+layout.eh.size.val ≤ place hdr ∨ place hdr+(12+8*layout.eh.fde_count.val) ≤ place osec
-  low : ∀ r ∈ FrameClaims.needed osec.addr.val hdr.addr.val ps, r.dest < 2^63 ∧ r.base < 2^63
+
+/-- No two functions start at the same address, and all addresses are small. This follows from the layout of the program. -/
+structure Spread (frames hdr : Nat) (ps : List FrameImage.Piece) : Prop where
+  distinct : ((FrameImage.pieceRows frames (FrameImage.spots 0 ps)).map (·.span.start)).Nodup
+  low : ∀ r ∈ FrameClaims.needed frames hdr ps, r.dest < 2^63 ∧ r.base < 2^63
 
 /-- **After `write_eh_frame`, the file has the records `ps`, and their index, sorted by address.** It returns an error if a distance in
 them does not fit. -/
 theorem stored {par : bald_par.Par} {cache : bald_input_cache_state.CacheRecorder (σ := σ)} {preserve : Bool} {out image : Image}
     {files : Slice (bald_input_types.ObjectFile (σ := σ))} {layout : bald_output_apply_eh.bald_output_eh_record.EhLayout (σ := σ)}
     {osec hdr : bald_layout_merge_types.OutputSection (σ := σ)} {c : _root_.bald_output_eh_record.FragContext (σ := τ)} {ps : List FrameImage.Piece}
-    (link : Link par cache out files layout osec hdr c ps) {o e : _root_.bald_output_apply_types.bald_layout_merge_types.OutputSection}
+    (link : Link par cache out files layout osec hdr c ps) (spread : Spread osec.addr.val hdr.addr.val ps) {o e : _root_.bald_output_apply_types.bald_layout_merge_types.OutputSection}
     (isO : o.addr = osec.addr ∧ o.offset.val = place osec) (isE : e.addr = hdr.addr ∧ e.offset.val = place hdr ∧ e.size.val = 12+8*layout.eh.fde_count.val)
     (zero : ∀ i < layout.eh.size.val, (bytes out)[place osec+i]? = some 0#u8)
     (ran : write_eh_frame par cache preserve out files layout = ok (.Ok (),image)) {b : ByteArray} (file : IsFile b (bytes image)) :
     FrameClaims.Stored o e ps b ∧ (∀ r ∈ FrameClaims.needed osec.addr.val hdr.addr.val ps, r.Fits) ∧ (bytes image).length = (bytes out).length ∧
       ∀ i, (i < place osec ∨ place osec+layout.eh.size.val ≤ i) → (i < place hdr ∨ place hdr+(12+8*layout.eh.fde_count.val) ≤ i) →
         (bytes image)[i]? = (bytes out)[i]? := by
-  obtain ⟨room,alone,same,sorts,linked,shared,fixed,whole,wants,places,sources,sum,first,distinct,count,_,apart,low⟩ := link
+  obtain ⟨room,alone,same,sorts,linked,shared,fixed,whole,wants,places,sources,sum,first,count,_,apart⟩ := link
+  obtain ⟨distinct,low⟩ := spread
   obtain ⟨old,body,rows,table,slots,old',index,frames,n,len,had,wrote,order,frames_,n_,len',_,head,puts⟩ := FrameSections.placed room alone ran
   obtain ⟨slots',wrote⟩ := same.records.mp ⟨slots,wrote⟩
   have ctx : c.osec.addr.val+c.layout.eh.base.val = osec.addr.val := by rw [same.addr,same.base]; exact by simp [first]
@@ -189,9 +193,10 @@ theorem stored {par : bald_par.Par} {cache : bald_input_cache_state.CacheRecorde
 theorem complete {par : bald_par.Par} {cache : bald_input_cache_state.CacheRecorder (σ := σ)} {preserve : Bool} {out : Image}
     {files : Slice (bald_input_types.ObjectFile (σ := σ))} {layout : bald_output_apply_eh.bald_output_eh_record.EhLayout (σ := σ)}
     {osec hdr : bald_layout_merge_types.OutputSection (σ := σ)} {c : _root_.bald_output_eh_record.FragContext (σ := τ)} {ps : List FrameImage.Piece}
-    (link : Link par cache out files layout osec hdr c ps) (fits : ∀ r ∈ FrameClaims.needed osec.addr.val hdr.addr.val ps, r.Fits) :
+    (link : Link par cache out files layout osec hdr c ps) (spread : Spread osec.addr.val hdr.addr.val ps) (fits : ∀ r ∈ FrameClaims.needed osec.addr.val hdr.addr.val ps, r.Fits) :
     ∃ image, write_eh_frame par cache preserve out files layout = ok (.Ok (),image) := by
-  obtain ⟨room,alone,same,sorts,linked,shared,fixed,whole,wants,places,sources,sum,first,distinct,count,short,_,low⟩ := link
+  obtain ⟨room,alone,same,sorts,linked,shared,fixed,whole,wants,places,sources,sum,first,count,short,_⟩ := link
+  obtain ⟨distinct,low⟩ := spread
   have ctx : c.osec.addr.val+c.layout.eh.base.val = osec.addr.val := by rw [same.addr,same.base]; exact by simp [first]
   have row (q) (hq : q ∈ FrameImage.pieceRows osec.addr.val (FrameImage.spots 0 ps)) (r)
       (hr : r ∈ [(⟨q.span.start,q.fde+8⟩ : FrameClaims.Distance),⟨q.span.start,hdr.addr.val⟩,⟨q.fde,hdr.addr.val⟩]) : r.Fits :=

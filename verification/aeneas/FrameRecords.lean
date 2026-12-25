@@ -52,6 +52,16 @@ inductive Shown (files : List ByteArray) (id : Part → InputSectionId) (l : Lin
   | fde {f at_ enc} {p : Part} {i : FrameParse.Item} {r} : f.out_off.val = at_ → f.len.val = 16+r.instructions.length → f.kind = .Fde 0#u32 enc →
       f.section = id p → f.in_off.val = i.start.val → FrameReads.Shows files (p,i) r → Shown files id l f (at_,.fde Cfi.cie 0 (Audit.placed l r))
 
+/-- The collector's records are where the writer looks for them (`FrameStored.Link.places`). -/
+theorem shown_places {files : List ByteArray} {id : Part → InputSectionId} {l : LinkPlan.Layout} : ∀ {fs : List Frag} {ps : List (Nat × Piece)},
+    List.Forall₂ (Shown files id l) fs ps → fs.map (fun f => (f.out_off.val,f.len.val)) = ps.map fun s => (s.1,s.2.size)
+  | _, _, .nil => rfl
+  | _, _, .cons one rest => by
+    rw [List.map_cons,List.map_cons,shown_places rest]
+    cases one with
+    | cie at_ len _ => rw [at_,len]; rfl
+    | fde at_ len _ _ _ _ => rw [at_,len]; rfl
+
 /-- What the walk gave for the section `p`. -/
 def Parsed (files : List ByteArray) (kept : Nat → Bool) (id : Part → InputSectionId) (k : K) (p : Part) (x : FrameSerial.Input K) : Prop :=
   FrameReads.Walked files kept p x.fdes ∧ x.file = id p ∧ x.key = k ∧ x.stop = 24#usize ∧ x.cie = ⟨0#u32,27#u8,false⟩ ∧
@@ -202,5 +212,6 @@ theorem gathered {files : List ByteArray} {kept : Nat → Bool} {id : Part → I
 
 #print axioms records
 #print axioms gathered
+#print axioms shown_places
 #print axioms comes
 end FrameRecords
