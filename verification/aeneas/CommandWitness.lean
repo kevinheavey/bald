@@ -76,7 +76,7 @@ theorem hypotheses : ∃ own f, Settings.Asked disk command own f ∧ BaldStage.
     · exact Option.isNone_iff_eq_none.mp icf
     · simpa using flavor
     · intro e; simp [e] at kind
-  refine ⟨own,_,⟨_,_,_,_,hands,opens,informed,rfl,eq_of_beq opened⟩,⟨?_,?_⟩,?_,?_⟩
+  refine ⟨own,_,⟨_,_,_,_,hands,opens,informed,rfl,eq_of_beq opened⟩,⟨?_,?_,?_⟩,?_,?_⟩
   · intro p b found
     simp only [disk] at found
     split at found
@@ -85,6 +85,15 @@ theorem hypotheses : ∃ own f, Settings.Asked disk command own f ∧ BaldStage.
       subst e
       exact ⟨by decide +kernel,by have : object.size = 208 := by decide +kernel
                                   rw [this]; scalar_tac⟩
+    · cases found
+  · intro q src found _
+    simp only [disk] at found
+    split at found
+    · have size : object.size = 208 := by decide +kernel
+      have same : src.toByteArray.size = object.size := congrArg ByteArray.size (Option.some.inj found).symm
+      change src.toByteArray.size ≤ _
+      rw [same,size]
+      decide
     · cases found
   · intro words e
     cases expands.symm.trans e
