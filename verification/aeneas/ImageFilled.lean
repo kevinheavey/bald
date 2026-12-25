@@ -5,7 +5,7 @@ import CacheWritten
 written, and the tables of each input are copied to the places that its entry names. -/
 open Aeneas Aeneas.Std Result
 namespace ImageFilled
-open CacheImage CacheClaims CacheFields CacheWrites CacheBytes CacheWritten ImagePlace ImageEntries ImageTables bald_input_cache_image
+open CacheImage CacheClaims CacheFields CacheWrites CacheBytes CacheWritten ImagePlace ImageEntries ImageTables bald_input_cache_writer bald_input_cache_writer.bald_input_cache_image
 set_option linter.unusedSimpArgs false
 variable {σ : Type} [Foreign σ] {T : Type}
 
@@ -74,14 +74,6 @@ theorem at_part {e t : Bytes} {base n k : Nat} {x : Bytes} (same : part e base n
   refine ⟨?_,by omega⟩
   rw [← part_part e base n k x.length (by omega),same]; exact h.1
 
-theorem only_part {R : Nat → Prop} {d e : Bytes} (x : Only R d e) (a k : Nat) (apart : ∀ i, a ≤ i → i < a + k → ¬ R i) : part e a k = part d a k := by
-  apply List.ext_getElem?
-  intro i
-  simp only [part,Stub.field,List.getElem?_take,List.getElem?_drop]
-  split
-  · exact x.2 _ (apart _ (by omega) (by omega))
-  · rfl
-
 /-- What there is for input `i`: a record, its lengths, and its tables. -/
 structure Given (symbol : Nat) (w : Writers G M P) (records : List (Record σ)) (rows : List (Row T)) (bodies : List Bodies) : Prop where
   recorded : records.length = rows.length
@@ -92,7 +84,8 @@ structure Given (symbol : Nat) (w : Writers G M P) (records : List (Record σ)) 
 theorem store_fills {F : Type} {hash : Checksum} {exe symbol align : Nat} (eight : align ∣ 8) (whole : 8 ∣ symbol) (sizes : Measures σ symbol) {h : Header} {k n : Bytes} {d d' e : Slice Std.U8}
     (front : Front hash exe symbol h k n d.val) {records : Slice (Record σ)} {rows : alloc.vec.Vec (Row T)} {bodies : List Bodies} {w : Writers G M P} (given : Given symbol w records.val rows.val bodies)
     (fn : core.ops.function.FnMut F (Record σ) (Option (Encoded T))) {f : F} {p finish : Std.Usize} (count : h.count = records.val.length) (first : p.val = entryAt h.count) (last : h.notesAt = finish.val)
-    (places : place (σ := σ) fn records p f = ok (some (rows,finish))) (entries : write_entries d records (alloc.vec.Vec.deref rows) p = ok (some (),d')) (copied : Copied w records.val rows.val d'.val e.val) :
+    (places : place (σ := σ) fn records p f = ok (some (rows,finish))) (entries : write_entries d records (alloc.vec.Vec.deref rows) p = ok (some (),d')) (copied : Copied w records.val rows.val d'.val e.val)
+    (blank : ∀ i y, pathsEnd p.val records.val ≤ i → i < h.notesAt → d.val[i]? = some y → y = 0#u8) :
     Filled hash exe symbol align ⟨h,k,n,(records.val.zip (rows.val.zip bodies)).zipIdx.map fun x => inputFor x.1.1 x.1.2.1 (pathAt p.val records.val x.2) x.1.2.2⟩ e.val := by
   have chain := ImagePlace.placed sizes fn places
   obtain ⟨t1,_,t3⟩ := tables_known chain (by unfold up; omega)
@@ -142,7 +135,10 @@ theorem store_fills {F : Type} {hash : Checksum} {exe symbol align : Nat} (eight
     obtain ⟨t,t',tv,filled_,out⟩ := copied.each i r row hr hw
     have room : row.meta.val + (stop row - row.meta.val) ≤ d2.val.length := by omega
     obtain ⟨t'',run',_,stored⟩ := tables_stored w.gI w.mI w.pI t row.meta r row (w.gc i) (w.merged i) (w.patch i) b laid tabled.sized tabled.casts tabled.reach tabled.merged tabled.patch
-      (by rw [tv,part_length _ _ _ room])
+      (by rw [tv,part_length _ _ _ room]) (fun y mem => by
+        rw [tv,only_part new _ _ (fun j lo hi no => by omega)] at mem
+        obtain ⟨j,lo,hi,at_⟩ := in_part mem
+        exact blank j y (by omega) (by omega) at_)
     obtain rfl : t'' = t' := by simpa using run'.symm.trans filled_
     have room' : row.meta.val + (stop row - row.meta.val) ≤ e.val.length := by omega
     have put_ : ∀ {k : Nat} {x : Bytes}, row.meta.val ≤ k → At t''.val (k - row.meta.val) x → At e.val k x := fun {k x} le h => by

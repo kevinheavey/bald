@@ -1,0 +1,26 @@
+[package]
+name = "bald-input-cache-writer"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-cache-gc-codec.workspace = true
+bald-execution.workspace = true
+bald-input-cache-check.workspace = true
+bald-input-cache-format.workspace = true
+bald-input-cache-image.workspace = true
+bald-input-cache-merge-scan.workspace = true
+bald-input-cache-notes.workspace = true
+bald-input-cache-prepare.workspace = true
+bald-input-cache-records.workspace = true
+bald-input-name.workspace = true
+bald-input-note.workspace = true
+bald-par.workspace = true
+
+[lints]
+workspace = true
