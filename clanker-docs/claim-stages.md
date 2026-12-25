@@ -135,6 +135,13 @@ test runs, takes the names from `Definitions::keys`, about which nothing is prov
 pointers, for which the proof has a model ([assumptions](lean-linker-roadmap.md#stream-121-shared-libraries-as-inputs)).
 Which libraries Bald keeps depends on the definitions of all inputs. `Resolved.loads` states it, and it belongs to the stage that selects files (122).
 
+Two of the 686 system libraries, `libpycrypto.so` and `libpyssl.so`, are outside of `sound`. They are `intact` and `tidy`, but fail `tables`: someone changed
+the names of their versions from `OPENSSL_3.0.0` to `OPENTCL_3.0.0` and so on after the link, and `.gnu.hash` still has the hashes of the old names. Of their symbols only
+the definitions of versions are named so, and only these are lost: `SSL_new@OPENTCL_3.0.0` has the hash of `SSL_new`. So a program that calls their functions is not affected.
+For a small library with the same change, GNU ld and Bald in GNU mode both link a call to `f@OPENTCL_3`, and the program runs. They differ if a program asks for the name `OPENTCL_3`
+itself: GNU ld gives the program an absolute symbol of its own, and Bald an import, which the loader does not find. No compiler asks for such a name. Both refuse to link a program with
+these two libraries unless `--allow-shlib-undefined` is given, because `libpyssl.so` needs `set_error_3_0`, which `libpycrypto.so` does not define.
+
 `intact` and `tidy` list what a library must look like. On 2026-12-25, of the 686 libraries of an Ubuntu 24.04 system all met both, apart from two whose version names were changed later.
 So did 251 random ones. A library that breaks `intact` can be read differently: Bald reads a second dynamic section and joins two DT_RUNPATH, the reference
 takes the first of each. Bald stops at a needed version that is not at a multiple of 4, and the reference reads on. `ODD` in the test has a library with one odd field for each such case. Of 6,000 copies with one changed bit in a

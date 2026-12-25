@@ -2038,6 +2038,10 @@ runs in order, and behind them the names with versions ([finish_ok](../verificat
 `libpycrypto.so` and `libpyssl.so`. Someone renamed their version markers to `OPENTCL_3.0.0` and `OPENTCL_3.2.0` after the link, and the table keeps the
 hashes of the old names. The loader does not find these names either.
 
+**The assumptions below don't contradict each other.** [claim_holds](../verification/aeneas/DsoModel.lean) proves the claim in a world where all of them hold: the functions outside
+of the translation do there what the assumptions say. It needs a computer with 64 bits, and that Lean's types of the records are different (`Different`). Lean cannot decide the
+latter for two structures of the same size, such as the file header and a section header.
+
 **Assumed**
 - `Cells`, for code that fills memory behind a shared reference: `Records::get` returns what its closure makes, a cell holds a map or none, and
   `get_or_init` returns the map that is there or else the one that its closure makes. Both closures give the same result for each caller. Tests with
@@ -2056,7 +2060,6 @@ hashes of the old names. The loader does not find these names either.
 **Next**
 1. `Definitions::keys` and `iter`, which stream 122 needs: for a library as parsed they give the stored names in order. The Aeneas fork translates
    them on its branch `lean-fixes`, so this waits for the next pin. Bald needs no rewrite.
-2. The assumptions were compared by hand and don't contradict each other as far as that shows. A model that meets all of them would prove it.
 
 ## Stream 123: slots
 
