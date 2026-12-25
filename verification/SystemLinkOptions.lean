@@ -34,6 +34,11 @@ inductive Orphans where
   | place | warn | refuse | discard
   deriving DecidableEq, Repr, Inhabited
 
+/-- By name, or the largest alignment first. -/
+inductive SortKey where
+  | name | alignment
+  deriving DecidableEq, Repr
+
 /-- How the parts of the image lie in memory. -/
 inductive Magic where
   /-- Parts with different permissions have pages of their own. The headers are loaded. -/
@@ -115,6 +120,8 @@ structure Options where
   them. A comparison without a script checks them in the other file. -/
   starts : List (String × Nat) := []
   magic : Magic := .demand
+  /-- `--sort-section`: the order of the input sections in an output section. -/
+  order : Option SortKey := none
   copies : Bool := true
   /-- A weak name that nothing defines is null, instead of left to the loader. -/
   weakNull : Bool := false

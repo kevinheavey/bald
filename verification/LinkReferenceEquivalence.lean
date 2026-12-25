@@ -80,7 +80,7 @@ def unshared : List String :=
     "threads","color-diagnostics","save-temps",
     "optimize-layout","extend-branches","relax-gp","no-relax-gp","relax-fast","fix-cortex-a53-843419",
     "flavor","archive-mode","fortran-common","no-fortran-common","repair",
-    "package-metadata","Ttext","Tdata","Tbss","section-start","nmagic","omagic",
+    "package-metadata","Ttext","Tdata","Tbss","section-start","sort-section","nmagic","omagic",
     "d","dc","dp","Ur",
     "unique","force-group-allocation","copy-dt-needed-entries","add-needed",
     "retain-symbols-file","default-symver","version-exports-section","undefined-glob",
