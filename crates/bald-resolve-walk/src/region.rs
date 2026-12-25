@@ -2,7 +2,8 @@
 use bald_input_types::FileRef;
 use bald_resolve_binding::Collision;
 use bald_resolve_occ::{FileOccurrences, Lookahead, Occ, OccName, WrappedOccurrence};
-use bald_resolve_shard_state::{InitializedGlobals, ShardGlobalId};
+use bald_resolve_shard_state::ShardGlobalId;
+use bald_resolve_shard_state::first_uses::FirstUses;
 use bald_resolve_types::{Definition, Global};
 use rustc_hash::FxHashMap;
 use std::mem::MaybeUninit;
@@ -23,6 +24,70 @@ pub struct Names<'a, 'link> {
     pub slots: &'a [(&'a [AtomicU32], usize)],
 }
 
+/// The symbols of one file, where a walk is.
+#[derive(Clone, Copy)]
+pub struct Here<'a> {
+    occurrences: &'a [Occ],
+    /// The slots of its global symbols, and the index of the first.
+    slots: &'a [AtomicU32],
+    first: usize,
+}
+
+impl<'a, 'link> Names<'a, 'link> {
+    /// Go to a file, and say where a shard's symbols are in its list.
+    /// It writes to `here`, because a new value would cost two instructions more in each call.
+    #[inline(always)]
+    pub fn enter(&self, file: usize, shard: usize, here: &mut Here<'a>) -> (usize, usize) {
+        let (occurrences, offsets) = self.per_file[file];
+        here.occurrences = occurrences;
+        (here.slots, here.first) = self.slots[file];
+        (offsets[shard] as usize, offsets[shard + 1] as usize)
+    }
+
+    /// Whether the file has sections that the linker leaves out.
+    #[inline(always)]
+    pub fn excludes<const EXCLUDE: bool>(&self, file: usize, lld: bool) -> bool {
+        EXCLUDE && self.files[file].section_features.has_excluded(lld)
+    }
+
+    /// Number a symbol of the shard whose first name has the number `base`.
+    #[inline(always)]
+    pub fn number(&self, here: &Here<'_>, base: u32, at: usize) -> Occurrence {
+        let occ = &here.occurrences[at];
+        let symbol = occ.sym as usize;
+        // This (file, symbol)'s name, and so its slot, belongs to this shard alone.
+        let slot = &here.slots[symbol - here.first];
+        let local = if occ.keyed() {
+            keyed_local(slot.load(Ordering::Relaxed), base, self.word_bases, self.word_bits)
+        } else {
+            occ.local()
+        };
+        let id = ShardGlobalId::from_u32(local);
+        slot.store(id.rebase(base).get(), Ordering::Relaxed);
+        Occurrence { symbol, id, wrapped: matches!(occ.name(), OccName::Wrapped { .. }) }
+    }
+
+    /// Rebuild a symbol's name from the string table (phase 1 stored only its
+    /// length). --wrap renames live in the side list.
+    #[inline(always)]
+    pub fn name(&self, file: usize, here: &Here<'_>, at: usize) -> &'link [u8] {
+        let occ = &here.occurrences[at];
+        match occ.name() {
+            OccName::Wrapped { index } => {
+                let wrapped = &self.wrapped[file][index];
+                debug_assert_eq!(wrapped.sym, occ.sym);
+                wrapped.name
+            }
+            OccName::Original { len: 0, .. } => b"",
+            OccName::Original { len, .. } => {
+                let obj = self.files[file];
+                let start = obj.symbols[occ.sym as usize].st_name as usize;
+                &obj.strtab[start..start + len]
+            }
+        }
+    }
+}
+
 /// One shard's part of the global table. A global is written at the first
 /// symbol of its name.
 pub struct Region<'a, 'link, const EXCLUDE: bool> {
@@ -31,12 +96,9 @@ pub struct Region<'a, 'link, const EXCLUDE: bool> {
     /// The global number of the shard's first name.
     base: u32,
     lld: bool,
-    globals: &'a mut [MaybeUninit<Global<'link>>],
-    ready: InitializedGlobals,
-    /// The symbols, slots and first global symbol of the file that the walk is in.
-    occurrences: &'a [Occ],
-    slots: &'a [AtomicU32],
-    first: usize,
+    globals: FirstUses<'a, Global<'link>>,
+    /// The file that the walk is in.
+    here: Here<'a>,
     /// A walk that fetches memory ahead of this one, if the link runs it.
     ahead: Option<Lookahead<'a, 'link>>,
 }
@@ -50,32 +112,26 @@ impl<'a, 'link, const EXCLUDE: bool> Region<'a, 'link, EXCLUDE> {
         globals: &'a mut [MaybeUninit<Global<'link>>],
         ahead: bool,
     ) -> Self {
-        let ready = InitializedGlobals::new(globals.len());
         let ahead = ahead.then(|| Lookahead::new(names.files, names.per_file, shard));
-        Self { names, shard, base, lld, globals, ready, occurrences: &[], slots: &[], first: 0, ahead }
+        let here = Here { occurrences: &[], slots: &[], first: 0 };
+        Self { names, shard, base, lld, globals: FirstUses::new(globals), here, ahead }
     }
 
     /// The globals, once every name had a visit.
     pub fn finish(self) -> &'a mut [Global<'link>] {
-        let initialized = self.ready.count();
-        debug_assert_eq!(initialized, self.globals.len());
-        // SAFETY: the walk initialized every global of the region.
-        unsafe { self.globals[..initialized].assume_init_mut() }
+        self.globals.finish()
     }
 }
 
 impl<'link, const EXCLUDE: bool> Table<'link> for Region<'_, 'link, EXCLUDE> {
     #[inline(always)]
     fn enter(&mut self, file: usize) -> (usize, usize) {
-        let (occurrences, offsets) = self.names.per_file[file];
-        self.occurrences = occurrences;
-        (self.slots, self.first) = self.names.slots[file];
-        (offsets[self.shard] as usize, offsets[self.shard + 1] as usize)
+        self.names.enter(file, self.shard, &mut self.here)
     }
 
     #[inline(always)]
     fn excludes(&self, file: usize) -> bool {
-        EXCLUDE && self.names.files[file].section_features.has_excluded(self.lld)
+        self.names.excludes::<EXCLUDE>(file, self.lld)
     }
 
     #[inline(always)]
@@ -83,52 +139,13 @@ impl<'link, const EXCLUDE: bool> Table<'link> for Region<'_, 'link, EXCLUDE> {
         if let Some(ahead) = &mut self.ahead {
             ahead.step();
         }
-        let occ = &self.occurrences[at];
-        let symbol = occ.sym as usize;
-        // This (file, symbol)'s name, and so its slot, belongs to this shard alone.
-        let slot = &self.slots[symbol - self.first];
-        let local = if occ.keyed() {
-            let encoded = slot.load(Ordering::Relaxed);
-            keyed_local(encoded, self.base, self.names.word_bases, self.names.word_bits)
-        } else {
-            occ.local()
-        };
-        let id = ShardGlobalId::from_u32(local);
-        slot.store(id.rebase(self.base).get(), Ordering::Relaxed);
-        Occurrence { symbol, id, wrapped: matches!(occ.name(), OccName::Wrapped { .. }) }
+        self.names.number(&self.here, self.base, at)
     }
 
     #[inline(always)]
     fn global(&mut self, file: usize, at: usize, id: ShardGlobalId) -> &mut Global<'link> {
-        let slot = &mut self.globals[id.index()];
-        if self.ready.missing(id) {
-            let global = slot.write(Global::undefined(name_of(self.names, file, &self.occurrences[at])));
-            self.ready.mark(id);
-            global
-        } else {
-            // SAFETY: only this shard accesses the region. A set bit records a
-            // completed write to this slot on an earlier visit.
-            unsafe { slot.assume_init_mut() }
-        }
-    }
-}
-
-/// Rebuild the name from the string table (phase 1 stored only its length).
-/// --wrap renames live in the side list.
-#[inline(always)]
-fn name_of<'link>(names: Names<'_, 'link>, file: usize, occ: &Occ) -> &'link [u8] {
-    match occ.name() {
-        OccName::Wrapped { index } => {
-            let wrapped = &names.wrapped[file][index];
-            debug_assert_eq!(wrapped.sym, occ.sym);
-            wrapped.name
-        }
-        OccName::Original { len: 0, .. } => b"",
-        OccName::Original { len, .. } => {
-            let obj = names.files[file];
-            let start = obj.symbols[occ.sym as usize].st_name as usize;
-            &obj.strtab[start..start + len]
-        }
+        let (names, here) = (&self.names, &self.here);
+        self.globals.get(id, || Global::undefined(names.name(file, here, at)))
     }
 }
 

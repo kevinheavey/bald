@@ -6,7 +6,7 @@ import BindVisits
 open Aeneas Aeneas.Std Result
 namespace bald_resolve_walk
 open Relr.Elf.Objects (FileInfo Symbol)
-open bald_resolve_names (Split)
+open _root_.bald_resolve_names (Split)
 open bald_resolve_shards (shared FileRows)
 open bald_resolve_shards.bald_resolve_occ (Occ)
 variable {σ : Type} [Foreign σ] {K : Type} {ρ : Type} [bald_resolve_shards.Foreign ρ]

@@ -1488,12 +1488,24 @@ modules = { Straight = [], LoopRounds = [], ComdatWalk = ["walk_exact", "mask_ex
 
 [resolve-walk]
 uses = ["output-apply-types"]
-seconds = 560
-roots = ["crate::walk_shard"]
-include = ["bald_input_types::_", "bald_input_origin::Origin", "bald_input_origin::_::extraction_order", "bald_input_origin::_::loaded_before", "bald_input_origin::_::load_order", "bald_elf_types::_", "bald_elf_abi::_", "bald_arithmetic::_", "bald_resolve_types::_", "bald_resolve_binding::_", "bald_resolve_shard_state::_"]
+seconds = 700
+roots = ["crate::walk_shard", "crate::region::_::enter", "crate::region::_::excludes", "crate::region::_::number", "crate::region::_::name", "bald_resolve_shard_state::first_uses::_::new", "bald_resolve_shard_state::first_uses::get", "bald_resolve_shard_state::first_uses::_::finish", "bald_resolve_types::_::undefined"]
+include = ["bald_input_types::_", "bald_input_origin::Origin", "bald_input_origin::_::extraction_order", "bald_input_origin::_::loaded_before", "bald_input_origin::_::load_order", "bald_elf_types::_", "bald_elf_abi::_", "bald_arithmetic::_", "bald_resolve_types::_", "bald_resolve_binding::_", "bald_resolve_shard_state::_", "bald_resolve_occ::_", "bald_resolve_names::global_of_known_key", "bald_resolve_names::key_position", "bald_resolve_names::rank", "bald_resolve_names::KEY_WORD"]
 types = ["bald_global_name.ShortBytes", "bald_input_decompress.sections.Overrides", "bald_input_facts.section_sizes.SectionSizes", "bald_input_facts.symbol_features.SymbolFeatures", "bald_input_relocations.lazy.LazyRelocations", "bald_input_relocations.RelaTables", "bald_input_storage.LinkStorage", "bald_section_class.SectionClass", "bald_section_class.features.NameFlags", "bald_section_class.features.SectionFeatures"]
+functions = ["bald_section_class.features.SectionFeatures.has_excluded", "bald_global_name.ShortBytes.new"]
 cases = "SymbolStepCases"
-modules = { Straight = [], SymbolStep = ["step_exact"], SymbolWalk = ["settled"], SymbolWinner = ["winner_exact"], SymbolWanted = ["symbol_needs"], ShardWalk = ["walk_exact", "walk_named"], ShardWinner = ["shard_exact"], WalkKinds = ["walk_kinds", "walk_own"], BindRows = ["FileByFile.lists", "SameName.lists", "SameName.has", "SameName.exact"], BindObjects = ["OneObject.same", "Objects.winner"], BindVisits = ["Occurs.visits", "Files.winners", "Files.plain"], BindDefinition = ["Together.definition"] }
+modules = { Straight = [], SymbolStep = ["step_exact"], SymbolWalk = ["settled"], SymbolWinner = ["winner_exact"], SymbolWanted = ["symbol_needs"], ShardWalk = ["walk_exact", "walk_named"], PartialLoop = [], FirstWrites = ["new_fits", "get_exact", "finish_exact"], ShardTable = ["number_exact", "name_exact", "table_lawful", "region_exact"], ShardWinner = ["shard_exact"], WalkKinds = ["walk_kinds", "walk_own"], BindRows = ["FileByFile.lists", "SameName.lists", "SameName.has", "SameName.exact"], BindObjects = ["OneObject.same", "Objects.winner"], BindVisits = ["Occurs.visits", "Files.winners", "Files.plain"], BindDefinition = ["Together.definition"] }
+
+# A slot of a symbol says what it holds before the walk, and in which number the walk turns that. Reading memory that
+# nothing wrote fails.
+[resolve-walk.models]
+"core.sync.atomic.AtomicU32Align4U32.load" = "fun slot _ => ok slot.1"
+"core.sync.atomic.AtomicU32Align4U32.store" = "fun slot v _ => if slot.2 slot.1 = v then ok () else fail .undef"
+"core.mem.maybe_uninit.MaybeUninit" = "Option T"
+"core.mem.maybe_uninit.MaybeUninit.new" = "fun v => ok (some v)"
+"core.mem.maybe_uninit.MaybeUninit.write" = "fun _ v => ok (v,some)"
+"core.mem.maybe_uninit.MaybeUninit.assume_init_mut" = "fun cell => match cell with | some v => ok (v,some) | none => fail .undef"
+"core.mem.maybe_uninit.SliceMaybeUninit.assume_init_mut" = "fun s => if s.val.all Option.isSome then ok (.from (s.val.filterMap id) (Nat.le_trans (List.length_filterMap_le _ _) s.property),fun t => .from (t.val.map some) (by simp)) else fail .undef"
 
 [resolve-shard-state]
 roots = ["crate::ShardLists::gather", "crate::undefined_globals"]
@@ -2356,15 +2368,16 @@ modules = { Straight = [], LoopRounds = [], NumberedNames = ["numbered", "Counte
 # The first pass and the numbering store the numbers of names in atomics. A theorem reads an occurrence before that.
 [resolve-shards]
 uses = ["resolve-walk", "resolve-names"]
-roots = ["{impl bald_resolve_names::scatter::Rows for crate::FileRows<_>}", "{impl bald_resolve_names::number::Symbols for crate::ShardSymbols}"]
-include = ["bald_resolve_occ::_", "bald_resolve_types::shard_of_hash", "bald_resolve_types::NSHARDS", "bald_input_types::NAME_SHARDS", "bald_input_facts::member::NAME_SHARDS"]
+roots = ["{impl bald_resolve_names::scatter::Rows for crate::FileRows<_>}", "{impl bald_resolve_names::number::Symbols for crate::ShardSymbols}", "crate::mark_key", "bald_resolve_shard_state::numbers_fit"]
+include = ["bald_resolve_occ::_", "bald_resolve_shard_state::LOCAL_MASK", "bald_resolve_shard_state::numbers_fit", "bald_resolve_shard_state::SHARD_SHIFT", "bald_resolve_types::shard_of_hash", "bald_resolve_types::NSHARDS", "bald_input_types::NAME_SHARDS", "bald_input_facts::member::NAME_SHARDS"]
 types = ["bald_cardinality.AtomicSketches"]
 functions = ["bald_cardinality.AtomicSketches.insert"]
 opaque = ["crate::_::prefetch"]
 cases = "FirstPassCases"
-modules = { Straight = [], FirstPass = ["identity_reads", "enter_reads", "original_reads", "file_rows", "shard_lists"], NamesOccur = ["occurs"] }
+modules = { Straight = [], FirstPass = ["identity_reads", "enter_reads", "original_reads", "file_rows", "shard_lists"], PartialLoop = [], SeenKeys = ["mark_exact", "fit_exact"], NamesOccur = ["occurs"] }
 
 [resolve-shards.models]
+"core.sync.atomic.AtomicU8Align1U8.store" = "fun cell v _ => if cell.2 cell.1 = v then ok () else fail .undef"
 "core.sync.atomic.AtomicU64Align8U64.new" = "fun v => ok (v, id)"
 "core.sync.atomic.AtomicU64Align8U64.store" = "fun _ _ _ => ok ()"
 "ShardSymbols.prefetch" = "fun _ _ => ok ()"
