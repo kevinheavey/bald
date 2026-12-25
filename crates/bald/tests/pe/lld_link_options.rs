@@ -1632,7 +1632,7 @@ fn outputs_are_final_when_the_link_returns() {
     let outputs = ["app.exe", "app.pdb"].map(|name| t.path(name));
     for link in 0..2 {
         let mut command = t.as_lld_link();
-        command.args(["/entry:main", "/nodefaultlib", "/debug", "/incremental"]);
+        command.args(["/entry:main", "/nodefaultlib", "/debug", "/incremental", "--fork"]);
         command.path_arg("/out", &outputs[0]).path_arg("/pdb", &outputs[1]).arg(&main).arg(&names);
         assert_ok(&command.output().unwrap());
         let modified = || outputs.each_ref().map(|path| fs::metadata(path).unwrap().modified().unwrap());
@@ -1674,7 +1674,7 @@ fn large_outputs_have_no_writer_when_the_link_returns() {
         for link in 0..2 {
             inputs[1] = t.cc("u0.c", &format!("int u0 = {};\n", link + 1));
             let mut command = t.as_lld_link();
-            command.args(["/entry:main", "/nodefaultlib", "/export:main", option]).args(&inputs);
+            command.args(["/entry:main", "/nodefaultlib", "/export:main", option, "--fork"]).args(&inputs);
             for (option, output) in ["/out", "/implib", "/map", "/pdb", "/pdbstripped"].iter().zip(outputs) {
                 command.path_arg(option, output);
             }
