@@ -213,21 +213,21 @@ private def body : Result ByteArray := do
   return b
 
 /-- The search table is sorted by code address. Offsets are relative to
-it. A search takes the last of several rows for one address, so records
-of empty functions come first. -/
+it. It has no rows for empty functions. If only a relocation showed that
+one is empty, there is space left behind the rows. -/
 def frameHeader (b : ByteArray) : Result ByteArray := do
   let l := x.layout
   require (l.has ".eh_frame") "missing .eh_frame"
   let at_ := l.addr ".eh_frame"
   let start := l.addr ".eh_frame_hdr"
   let rows ← Frames.index b (l.offset ".eh_frame") at_ (l.size ".eh_frame") x.machine
-  let rows := rows.toList.mergeSort fun a b =>
-    decide (a.code < b.code || a.code == b.code && (a.size == 0 || b.size != 0))
+  let rows := (rows.toList.filter (·.size != 0)).mergeSort fun a b => decide (a.code ≤ b.code)
   let le := x.machine.store
   let rel := fun (a base : Nat) => le 4 (((a : Int)-base) % 2^32).toNat
   require (rows.all fun r => CoreLink.Patch.Fit.signed.holds 4 ((r.code : Int)-start)) "code is too far from .eh_frame_hdr"
-  return join ([⟨#[1,0x1b,0x03,0x3b]⟩,rel at_ (start+4),le 4 rows.length] ++
+  let table := join ([⟨#[1,0x1b,0x03,0x3b]⟩,rel at_ (start+4),le 4 rows.length] ++
     rows.map fun r => rel r.code start ++ rel r.record start)
+  return table ++ ⟨Array.replicate (l.size ".eh_frame_hdr"-table.size) 0⟩
 
 /-- The loaded part with its section headers. The build ID is still zero. -/
 def write : Result ByteArray := do
