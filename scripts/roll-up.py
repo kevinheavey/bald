@@ -70,9 +70,6 @@ def changed(old, new):
         elif match := re.match(r"crates/([^/]+)/.+\.rs$", path):
             crates.add(match[1])
     targets, lost = test_targets(tests, bald_targets())
-    # Whether an edit is patched or linked in full shows only in the tests of whole links.
-    if any(re.match(r"bald-(elf-replace|elf-relink|fast-relink)", name) for name in crates):
-        targets.add("elf_replace")
     # `bald` itself has too many end-to-end tests to run them for each edit.
     crates = {name for name in crates - {"bald"} if (ROOT / "crates" / name / "Cargo.toml").exists()}
     return crates, targets, lost
@@ -111,8 +108,9 @@ def test(crates, targets, allowed, when=""):
     failed = []
     if crates:
         failed += cargo([part for name in sorted(crates) for part in ("-p", name)], allowed)
-    # elf_core links and runs programs, which says that Bald as a whole works.
-    failed += cargo(["-p", "bald", *(f"--test={name}" for name in sorted(targets | {"elf_core"}))], allowed)
+    # elf_core links and runs programs, which says that Bald as a whole works. Many crates decide whether an edit is
+    # patched, those for options among them, and only elf_replace notices when all are linked in full.
+    failed += cargo(["-p", "bald", *(f"--test={name}" for name in sorted(targets | {"elf_core", "elf_replace"}))], allowed)
     if failed:
         sys.exit(f"roll-up: failed{when}: " + ", ".join(failed))
 
