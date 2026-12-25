@@ -8,7 +8,7 @@ import Control_bald_dso_definitions
 import Control_bald_dynamic
 import Control_bald_elf_types
 
-/-! Check provider order, and reference fallback on the
+/-! Check provider order and reference fallback on the
 compiled paths. Membership, equality and iterator results are parameters. -/
 open Observe Aeneas.Control.Data Relr.Dynamic.Select
 open Control_bald_dso_selection_policy Control_bald_dso_definitions
