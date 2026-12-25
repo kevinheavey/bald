@@ -101,6 +101,8 @@ structure Options where
   /-- DT_FLAGS_1 bits and the matching DT_FLAGS ORIGIN bit. -/
   flags1 : Nat := 0
   origin : Bool := false
+  /-- A bit of DT_GNU_FLAGS_1: `dlmopen` uses the copy of the library that is there. -/
+  lone : Bool := false
   /-- Other tags which name something, such as DT_FILTER. -/
   tags : List (Nat × String) := []
   /-- The size of PT_GNU_STACK. -/

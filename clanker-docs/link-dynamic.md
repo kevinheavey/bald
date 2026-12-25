@@ -363,8 +363,9 @@ groups: the slot of a late function must not be on a protected page.
 | `-z origin` | `DF_ORIGIN`, `DF_1_ORIGIN` | The file uses `$ORIGIN` |
 | `-z nodelete` | `DF_1_NODELETE` | `dlclose` does not unload it |
 | `-z nodlopen` | `DF_1_NOOPEN` | `dlopen` fails, unless the program already started with it |
+| `-z unique` | `DF_GNU_1_UNIQUE` in `DT_GNU_FLAGS_1` | `dlmopen` uses the copy of the library that is there |
 
-The last two mean nothing in a program, and GNU ld leaves them out there.
+`-z nodelete` and `-z nodlopen` mean nothing in a program, and GNU ld leaves them out there.
 [The test](../verification/link_dynamic_flags.py) opens and closes such libraries, directly and as dependencies, and
 compares with the [namespace model](dyn-namespace.md).
 
