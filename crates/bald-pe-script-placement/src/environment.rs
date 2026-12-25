@@ -1,4 +1,4 @@
-use bald_pe_image_layout::symbols::Symbols;
+use bald_pe_image_layout::symbols::{ImportAddresses, Symbols};
 use bald_pe_write_prepare::Prepared;
 use bald_pe_write_types::OutputSectionId;
 use bald_script_env::{BaseEnv, SectionRef};
@@ -16,6 +16,7 @@ pub struct Environment<'a, 'p> {
     pub headers: u64,
     pub prepared: &'a Prepared<'p>,
     pub symbols: &'a Symbols<'p>,
+    pub imports: &'a ImportAddresses,
     pub values: &'a FxHashMap<Vec<u8>, Value>,
     /// The script, for its location symbols (GNU ld PR 32867).
     pub script: &'a bald_script_sections::Sections,
@@ -39,10 +40,16 @@ impl<'a> Environment<'a, '_> {
         }
         name
     }
+    /// The address of an imported function's thunk or of an `__imp_` pointer.
+    fn import(&self, name: &[u8]) -> Option<u64> {
+        let slot = name.strip_prefix(b"__imp_").and_then(|import| self.imports.slots.get(import));
+        slot.or_else(|| self.imports.thunks.get(name)).copied()
+    }
 }
 impl BaseEnv for Environment<'_, '_> {
     fn defined(&self, name: &[u8]) -> bool {
         self.defined.contains(name)
+            || self.import(name).is_some()
             || matches!(name, b"__image_base__" | b"__ImageBase" | b"__section_alignment__" | b"__file_alignment__")
     }
     fn dot(&self) -> u64 {
@@ -62,6 +69,7 @@ impl BaseEnv for Environment<'_, '_> {
                     .get(name)
                     .copied()
                     .or_else(|| self.symbols.definitions.get(name).map(|d| self.base + d.rva))
+                    .or_else(|| self.import(name).map(|rva| self.base + rva))
             })
             .or(match name {
                 b"__image_base__" | b"__ImageBase" => Some(self.base),
@@ -76,6 +84,13 @@ impl BaseEnv for Environment<'_, '_> {
             .get(name)
             .and_then(|v| v.out)
             .or_else(|| self.symbols.definitions.get(name).map(|d| d.out))
+            .or_else(|| {
+                let (rva, outsecs) = (self.import(name)?, &self.prepared.outsecs);
+                self.prepared.order.iter().copied().find(|id| {
+                    let section = &outsecs[id.index()];
+                    (section.rva..section.rva + section.size).contains(&rva)
+                })
+            })
             .map(|id| SectionRef::Output(id.index() as u32))
     }
     /// A location symbol with no section reads as an address inside a
