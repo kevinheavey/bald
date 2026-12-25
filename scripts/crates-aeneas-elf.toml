@@ -329,7 +329,7 @@ roots = ["crate::entries"]
 include = ["bald_layout_types::_", "bald_layout_merge_types::_", "bald_elf_types::_", "bald_output_section_bits::_", "bald_address_domains::_", "bald_input_types::_", "bald_elf_abi::_", "bald_elf_ppc32::_", "bald_elf_ppc64::_", "bald_aarch64_pauth::_", "bald_aarch64_encoding::_", "bald_android_relocs::_", "bald_tlsdesc_types::_", "bald_layout_placement::_", "bald_args_elf_formats::DT_AARCH64_MEMTAG"]
 labels = true
 cases = "DynamicTagsCases"
-modules = { Straight = [], LoopRounds = [], PartialLoop = [], DynamicTags = ["listed"] }
+modules = { Straight = [], LoopRounds = [], PartialLoop = [], DynamicTags = ["listed", "plain_bare"] }
 
 [output-dyn-tags.models]
 "anyhow.Error" = "Unit"
