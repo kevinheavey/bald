@@ -113,7 +113,7 @@ theorem defined {c : Context σ} {n : Std.Usize} {g : Name σ} {old v w : Symbol
     (kept : ∀ s p, placed = some (s,p) → p.out_sec ≠ (0#u32 : Std.U32) ∧ p.out_sec ≠ (1#u32 : Std.U32))
     (plain : sym.st_info &&& 15#u8 ≠ 10#u8)
     (value : ∀ merge, bald_layout_placement.merge.MergeRows.Insts.CoreOpsDerefDerefSliceFragMap.deref c.layout.sections.merge = ok merge →
-      bald_layout_assign_symbols.section_sym_value file id placed (alloc.vec.Vec.deref c.layout.sections.outsecs) merge c.deletions =
+      bald_layout_assign_values.bald_layout_assign_symbols.section_sym_value file id placed (alloc.vec.Vec.deref c.layout.sections.outsecs) merge c.deletions =
         ok (.Ok w))
     (run : Gives c n g old v) : v = w := by
   obtain ⟨out,g',run⟩ := run
