@@ -216,7 +216,8 @@ def suite_reads(text, known, crates):
 def suites(known, crates):
     """Each script that proves code outside the catalogs: its command, crates and files."""
     control, script = ROOT / "verification/aeneas/control", (ROOT / "scripts/check-aeneas.sh").read_text()
-    bodies = {name: body for name, body in re.findall(r"^(\w+)\(\) [({]\n(.*?)^[)}]$", script, re.M | re.S)}
+    bodies = {name: body + line for name, body, line
+              in re.findall(r"^(\w+)\(\) (?:[({]\n(.*?)^[)}]|\{ ([^\n]*) \})$", script, re.M | re.S)}
 
     def called(*names):
         found, todo = [], list(names)
@@ -230,23 +231,25 @@ def suites(known, crates):
     parts = {"--control": called("octets", "control_extract", "control_check", *waves), "--cli": called("octets", "cli"),
              "--reference": called("reference_suite", "octets", "placement_alignment", "archive_state", "comdat_comparator")}
     # The manifests name each package without `bald-`, first on the line.
-    listed = {kind: {f"bald-{line.split()[0]}" for path in control.glob(kind) for line in path.read_text().splitlines()
-                     if line.strip() and not line.startswith("#")} for kind in ("*.txt", "*.manifest")}
+    # The patch proofs run with --reference.
+    listed = {patch: {f"bald-{line.split()[0]}" for path in (*control.glob("*.txt"), *control.glob("*.manifest"))
+                      if path.name.startswith("patch-") == patch for line in path.read_text().splitlines()
+                      if line.strip() and not line.startswith("#")} for patch in (False, True)}
     for option, text in parts.items():
         read, files = suite_reads(text, known, crates)
         if option == "--control":
-            read |= listed["*.txt"] & crates | suite_reads((ROOT / "scripts/aeneas-control.sh").read_text(), known, crates)[0]
+            read |= listed[False] & crates | suite_reads((ROOT / "scripts/aeneas-control.sh").read_text(), known, crates)[0]
             files |= {path.relative_to(ROOT).as_posix() for path in control.iterdir()}
         if option == "--reference":
-            read |= listed["*.manifest"] & crates
+            read |= listed[True] & crates
         yield f"scripts/check-aeneas.sh FORK {option}", read, files | {"scripts/check-aeneas.sh", "scripts/aeneas-control.sh"}
     for path in sorted((ROOT / "scripts").glob("check-*-aeneas.sh")):
         read, files = suite_reads(path.read_text(), known, crates)
         yield f"scripts/{path.name} FORK", read, files | {f"scripts/{path.name}"}
-    # These tables are compared with rustc's MIR of a few crates.
+    # These functions are compared with rustc's MIR of two crates.
     text = (ROOT / "scripts/check-relr-proof.sh").read_text()
-    mir = {f"bald-{word}" for word in re.search(r"^link_crates=\((.*?)\)", text, re.M | re.S)[1].split()}
-    yield ("scripts/check-relr-proof.sh --static", mir, closure(["LinkDispatchGraphReplay", "LinkPipeline"], known)
+    mir = {f"bald-elf-replace-{word}" for word in re.search(r"^relr_crates=\((.*?)\)", text, re.M | re.S)[1].split()}
+    yield ("scripts/check-relr-proof.sh --static", mir, closure(["RelrValidateText", "LinkPipeline"], known)
            | {"verification/proof_mir.py"})
 
 
@@ -274,14 +277,6 @@ def copied(change):
     fresh = {line.split()[1] for line in {*change.before(digests).splitlines()} ^ {*(ROOT / digests).read_text().splitlines()}}
     renumber = "scripts/renumber-aeneas-proofs.py FORK, then scripts/check-aeneas.sh FORK --control"
     copies = [(crate, words, renumber) for crate, words in quoted.items() if f"Control_{crate.replace('-', '_')}.lean" not in fresh]
-    tables = {f"verification/{name}.lean" for name in ("LinkTransactionSites", "LinkDispatchSites", "LinkDispatchGraphReplay")}
-    if not tables & change.files:
-        text = "".join((ROOT / path).read_text() for path in sorted(tables))
-        words = {name for name in re.findall(r'"(\w+)(?:::\{closure#\d+\})*"', text)}
-        script = (ROOT / "scripts/check-relr-proof.sh").read_text()
-        crates = re.search(r"^link_crates=\((.*?)\)", script, re.M | re.S)[1].split()
-        copies += [(f"bald-{crate}", words, "scripts/check-relr-proof.sh --static, which compares verification/Link*Sites.lean")
-                   for crate in crates]
     stale = {}
     for crate, words, command in copies:
         texts = [{}, {}]

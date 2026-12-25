@@ -160,7 +160,7 @@ def items : List Item := [
 open LinkDispatch in
 /-- How the tables of `LinkDispatch` call what the views show, by how an event starts. A word that does not start like `only` is not
 of that table. The tables also have the errors that `?` returns, which no view shows. -/
-def models : List (String × String × List (String × List Event) × List Trace) := [
+def models : List (Model Event) := [
   ("complete_fast_relink_mode","",[("verdict = Null",[.nullLink]),("verdict = Patch",[.patchLink]),("verdict = Full",[.full]),
     ("commit_null(",[.commitNull]),("commit_null = Ok",[.ok]),("commit_null = Err",[.err]),
     ("patch_output_beside(",[.patch]),("and_then(",[.publishOnOk]),("discard(",[.discard,.err]),("commit_patch(",[.ok,.commitPatch]),
@@ -190,7 +190,7 @@ def models : List (String × String × List (String × List Event) × List Trace
 
 open LinkDispatch in
 /-- The same for the debug data that is read beside the link. -/
-def beside : List (String × String × List (String × List Overlap.Step) × List Overlap.Row) := [
+def beside : List (Model Overlap.Step) := [
   ("link_expanded, what is late","",[("overlap_debug = true",[.enabled]),("overlap_debug = false",[.disabled,.endInputs]),
     ("set_overlap_debug(",[.clear,.next])],Overlap.start),
   ("link_expanded, an input","",[("next(",[.next]),("next = None",[.endInputs]),("next? = *",[.other]),("next? = Object",[.obj]),
@@ -204,16 +204,6 @@ def beside : List (String × String × List (String × List Overlap.Step) × Lis
   ("link_expanded, the worker","",[("iter(",[.iter]),("with_max_len(",[.limit]),("for_each(",[.forEach])],Overlap.worker),
   ("link_expanded, a section","",[("section_bytes(",[.decode])],Overlap.decode)]
 
-/-- The views and the tables of a model have the same paths, but for those that `early` leaves out. -/
-def modelled {E : Type} [DecidableEq E] [Repr E] (models : List (String × String × List (String × List E) × List (List E)))
-    (early : String → List E → Bool) : IO Unit := do
-  for (called,only,events,table) in models do
-    let some i := items.find? (·.called == called) | throw (IO.userError s!"no function {called}")
-    let words := (i.words.filter fun w => (" ".intercalate w).startsWith only).map fun w =>
-      w.flatMap fun e => ((events.find? fun (start,_) => e.startsWith start).map (·.2)).getD []
-    unless Observe.same (words.filter (!early called ·)) (table.filter (!early called ·)) do
-      throw (IO.userError s!"{called} {only}: LinkDispatch expects other paths than {repr words}")
-
 /-- Tests whose outcomes are exchanged, to see that the check then fails. -/
 def faults : List (String × String) := [("complete_fast_relink_mode","commit_null"),("complete_fast_relink_mode","is_err"),
   ("complete","plan.lazy"),("complete","run"),("link","fast_relink_committed#1"),("link_inner","fast_relink"),
@@ -226,7 +216,7 @@ def aside : List String := ["deref","call","reuse_in_place_only_when_unused","tr
 end DispatchCalls
 
 def main : IO Unit := do
-  DispatchCalls.modelled DispatchCalls.models fun called t => called != "complete_fast_relink_mode" && t.getLast? == some .failure
-  DispatchCalls.modelled DispatchCalls.beside fun _ t => t.getLast? == some .overrideError
+  CallPaths.modelled DispatchCalls.items DispatchCalls.models fun called t => called != "complete_fast_relink_mode" && t.getLast? == some .failure
+  CallPaths.modelled DispatchCalls.items DispatchCalls.beside fun _ t => t.getLast? == some .overrideError
   CallPaths.run "the choice of the kind of link" DispatchCalls.items DispatchCalls.faults
     ["bald_elf_driver","bald_fast_relink","bald_elf_relink","bald_elf_replace","bald_output_patch","bald_output_io","bald_input_cache_commit"] DispatchCalls.aside

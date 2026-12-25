@@ -45,6 +45,11 @@ def cached : bald_input_cache_format.Loaded :=
 def RelinkOutputSize : Option Bool :=
   value (bald_input_cache_io.is_loaded_output cached ⟨(),⟨4#u64,5#u64,1#u64,1#u64⟩,6#u64⟩ false none)
 
+/-- The output has not changed. -/
+def RelinkOutputSame : Option Bool :=
+  value (bald_input_cache_io.is_loaded_output cached
+    ⟨(),⟨cached.out_size,cached.out_mtime_ns,cached.out_ino,cached.out_dev⟩,cached.out_ctime_ns⟩ false none)
+
 /-- The second of two renamed inputs changed. -/
 def RelinkPlaces : Option (List Nat) :=
   (value (bald_fast_relink_inspect.sorted (R := Unit) (C := Unit) (.from [.Same (),.Changed ()] (by simp; scalar_tac)))).map

@@ -117,6 +117,10 @@ NoteRead	input-cache-format	input-cache-notes:src/lib.rs	stamp: rd_u32(self.data
 NoteWritten	input-cache-format	input-cache-notes:src/lib.rs	(data, offset + 4, note.time.stamp)	(data, offset, note.time.stamp)	some (some (3, 4, 148))	some (some (0, 4, 148))	NotesWrite	notes_written
 NotesShort	input-cache-format	input-cache-notes:src/lib.rs	if minimum_payload > data.len() - NOTES_HEADER_LEN {	if minimum_payload >= data.len() - NOTES_HEADER_LEN {	some (true, false)	some (false, false)	NotesRead	open_exact
 NotesSealed	input-cache-format	src/lib.rs	data.get(offset..offset.checked_add(len)?)?	data.get(offset + 1..offset.checked_add(len)?)?	some (some [6, 0, 0, 0])	some (some [5, 0, 0, 0])	CacheFront	front_sealed
+PatchStrict	input-cache-format	src/lib.rs	new::<HEADER_ARGS>	new::<HEADER_RENAME_ARGS>	some (32, 5, 0)	some (112, 5, 0)	CachePatches	strict_exact
+PatchRename	input-cache-format	src/lib.rs	new::<HEADER_RENAME_ARGS>	new::<HEADER_ARGS>	some (112, 5, 0)	some (32, 5, 0)	CachePatches	rename_exact
+PatchIdentity	input-cache-format	src/lib.rs	new::<HEADER_OUT_SIZE>	new::<HEADER_OUT_MTIME>	some (120, 3, 4)	some (128, 3, 4)	CachePatches	identity_exact
+PatchTimes	input-cache-format	src/lib.rs	new::<HEADER_OUT_MTIME>	new::<HEADER_OUT_CTIME>	some (128, 5, 6)	some (136, 5, 6)	CachePatches	times_exact
 LookupStamp	input-cache-lookup	src/lib.rs	&& e.stamp == key.stamp	&& e.stamp != key.stamp	(some true, some false)	(some false, some true)	CacheLookup	belongs_exact
 LookupNames	input-cache-lookup	src/lib.rs	saturating_add(meta.len as usize) < strtab_len	saturating_add(meta.len as usize) <= strtab_len	(some true, some false)	(some true, some true)	CacheLookup	bounds_exact
 GcTable	cache-gc-codec	src/lib.rs	off.checked_add(count.checked_mul(width)?)	off.checked_add(count.checked_add(width)?)	some (some [1, 2, 3, 4, 5, 6, 7, 8], 9)	some (some [1, 2, 3, 4, 5, 6], 7)	CacheGc	gc_read
@@ -136,6 +140,7 @@ RelinkCommandAny	fast-relink-cache	src/manifest.rs	if recorded.strict() == Some(
 RelinkShortRead	fast-relink-cache	fast-relink-inspect:src/lib.rs	CandidateKind::SameSize if len != check.size => Contents::Moving,	CandidateKind::SameSize if len > check.size => Contents::Moving,	some false	some true	RelinkRecord	contents_known
 RelinkStamp	fast-relink-cache	fast-relink-sweep:src/lib.rs	&& time == check.time() {	&& time.mtime_ns == check.mtime_ns {	some false	some true	RelinkRecord	input_known
 RelinkOutputSize	fast-relink-cache	input-cache-io:src/lib.rs	same_file && (identity.size, identity.mtime_ns) == (loaded.out_size, loaded.out_mtime_ns)	same_file && identity.mtime_ns == loaded.out_mtime_ns	some false	some true	RelinkRecord	output_known
+RelinkOutputSame	fast-relink-cache	input-cache-io:src/lib.rs	(output.change_ns == loaded.out_ctime_ns	(output.change_ns != loaded.out_ctime_ns	some true	some false	RelinkRecord	loaded_exact
 RelinkPlaces	fast-relink-cache	fast-relink-inspect:src/lib.rs	changed.push((same.len() + changed.len(), read))	changed.push((changed.len(), read))	some [1]	some [0]	RelinkInspect	sorted_known
 RelinkAppeared	fast-relink-cache	fast-relink-sweep:src/lib.rs	if !misses_ok {	if misses_ok {	some false	some true	RelinkSweep	sweep_known
 RelinkOneName	fast-relink-cache	src/manifest.rs	|| !agrees(&mut reverse, new, old)	|| !agrees(&mut reverse, old, new)	some false	some true	RelinkRename	paired_known

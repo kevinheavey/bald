@@ -24,10 +24,6 @@ elf-replace-relr rewrite bald_elf_replace_relr::rewrite
 elf-replace-relr take Bitmap}::take
 elf-replace-relr read Cursor}::read
 elf-replace-relr next Bitmap}::next
-elf-replace-relr table bald_elf_replace_relr::table
-elf-replace-relr packable bald_elf_replace_relr::packable
-elf-replace-relr route bald_elf_replace_relr::route
-elf-replace-relr retained bald_elf_replace_relr::retained
 elf-replace-image get Dynamic}::get
 elf-replace-image byTag get::{impl * for *::{closure}<*>}::call_mut
 elf-replace-image located get::{impl * for *::{closure#1}<*>}::call_once

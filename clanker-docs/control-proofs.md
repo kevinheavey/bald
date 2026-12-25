@@ -6,11 +6,14 @@ replaces them. Don't add new ones: [state what a function does](aeneas.md#small-
 order of calls is the subject, [find the calls by name](aeneas.md#calls-found-by-name).
 
 None of them supports the main theorems: `BaldJoin`, `BaldDriver` and `LinkReferenceEquivalence` import none. The driver's
-check (`DriverPaths`) and those with `CallPaths` (`GcCalls`, `DispatchCalls`) are not on the list, since they quote no numbers.
+check (`DriverPaths`) and those with `CallPaths` (`GcCalls`, `DispatchCalls`, `TransactionCalls`) are not on the list, since they quote no numbers.
 
 From 18 to 24 December 2026, 124 commits changed a digest, 97 of them without any Rust. None of their messages reports a
 fault in Bald that such a check found. The one fault that they mention came out of a theorem about translated functions
 (341866272d, notes out of order in large links).
+
+The lists of these programs also named 489 functions, of about 1,100, that no proof read. They are gone too: each could change a digest
+or, when a closure got another number, stop the check.
 
 **Repairs** counts the commits that changed the check after the one that added it, for the module with the most.
 The verdict is a first reading until a row says "gone". "Covered" means that a newer theorem rejects the edits that the check rejects.
@@ -20,7 +23,7 @@ The verdict is a first reading until a row says "gone". "Covered" means that a n
 | `Headers`, `HeaderOrder`, `HeaderVisibility` | Layout leaves room for exactly the program headers that the writer makes, in the order of GNU ld or LLD | 17 | Gone: `HeaderCount`, `HeaderRows`, `SectionPlan`, and `dyn_headers_native.py` for the order |
 | `ScanPaths`, `DeferredSites` | The relocation scan asks for the right GOT slots, imports and IFUNC entries on 21 machines | 13 | Partly covered for x86-64 (`ScanFile`, `LibraryNotes`). Rewrite the rest |
 | `DemandPaths`, `DemandGates`, `DemandCache` | An incremental link patches the readers of a symbol whose size changed | 11 | Gone: `ReadersOfSize`, `CacheHeadEncode` and tests for the calls |
-| `Transaction`, `LinkTransactionSites` | A link is published, or rolled back and its cache withdrawn, in the right order | 11 | Rewrite by the names of the calls |
+| `Transaction`, `LinkTransactionSites` | A link is published, or rolled back and its cache withdrawn, in the right order | 11 | Gone: `TransactionCalls` |
 | `MergePacking`, `MergeLookup` | Each input section gets its output section, its offset and its padding | 10 | Covered: `ChunkPlaces`, `ChunkTypes`, `OffsetAssign`, `StoreInput`, `CodeFill`, `SlotRung` |
 | `PlacementScript`, `HeaderFloor` | A script's layout is accepted only when nothing moves any more and the header table fits | 9 | Gone: `HeaderRounds`, `DynOperators`, and tests for long chains of counters and the carry-over of MEMORY regions |
 | `ShardInit`, `ShardSlots`, `ShardSpelling`, `ShardWorker`, `ShardBinding`, `Occurrences` | Each name gets one entry in the table of globals, written before it is read | 7 | `ShardBinding` is covered by `SymbolStep`. Rewrite the rest, which would prove what `ShardWalk` assumes |
@@ -29,7 +32,7 @@ The verdict is a first reading until a row says "gone". "Covered" means that a n
 | `Tls` | Thread-local offsets and the header of the thread-local block | 6 | Probably covered: `HeaderRows`, `ApplyTls` and the proofs of `tls_layout_in` |
 | `Allocation` | An incremental link reuses the smallest free room that fits | 5 | Gone: `RoomChoice` |
 | `Planner`, `Movement`, `Selection` | An incremental link moves only what it may | 5 | Partly covered: `SpanUnion` (the ranges in `Planner` are gone), `CopyOwners`, `ComdatWalk`. Rewrite the rest |
-| `Dispatch`, `LinkDispatchSites` | A link goes to the fast relink, the patch or the full link | 5 | `Dispatch` is gone: `DispatchCalls`. `LinkDispatchSites` reads the same functions a second time, together with `LinkTransactionSites` |
+| `Dispatch`, `LinkDispatchSites` | A link goes to the fast relink, the patch or the full link | 5 | Gone: `DispatchCalls`. The `Sites` read the same functions a second time, from rustc's dump |
 | `OrderKey`, `OrderSort` | Dynamic relocations are sorted as the loader needs them | 4 | Rewrite |
 | `Emit`, `Flow`, `FlowSlots`, `GotFlow`, `Plt`, `RelaFields`, `ElfExpr` | The x86-64 GOT, PLT and dynamic relocations hold the right fields | 4 | Rewrite |
 | `ArchivePaths`, `ArchiveQueue`, `ArchivePublication` | Archive members are chosen and announced to other threads correctly | 3 | Mostly covered by the `resolve-extract-pipeline` entry. The atomic stores need calls by name |
@@ -38,12 +41,13 @@ The verdict is a first reading until a row says "gone". "Covered" means that a n
 | `Provider`, `Layout`, `Imports` | Versions and providers of shared libraries | 2 | Rewrite |
 | `PltI386`, `PltRisc`, `PltWords`, `PltFields` | PLT entries of the other machines | 2 | Rewrite |
 | `BackendRoutes`, `ScratchPaths`, `AuthPaths` | The kind of each dynamic relocation, and PLT code without room in the file | 2 | The kinds of words are in `WordKinds` (stream 123). Rewrite the rest |
-| `Publication`, `Tables`, `Retention` | Files are replaced atomically, and packed relocations are patched | 2 | Rewrite, partly by the names of the calls |
+| `Publication` | Files are replaced atomically, and short writes to a cache go on | 2 | Gone: `TransactionCalls`, `WholeWrite`, `loaded_exact`, `CachePatches` |
+| `Tables`, `Retention` | Packed relocations are patched | 2 | Rewrite |
 | `LtoDecision`, `LtoChanges` | What the linker tells an LTO plugin about each symbol | 1 | Rewrite |
 | `ShardGuards`, `ShardPaths` | Equal strings share one entry of the merge table | 1 | Covered: `MergeLongTable`, `MergeProbe` |
 | `Placement` | Segments and pages | 1 | Partly covered by `DynPlaceRefines`. Rewrite the rest |
 | `Wire`, `WireSwap`, `Records` | Records have the ABI's fields in the target's byte order | 1 | Rewrite |
-| `LinkMutation*`, `LinkValidation*`, `LinkBuilder*`, `LinkCandidate*` (66 modules) | A patch of an existing output writes the bytes that a new link would | 2 | Undecided. No digests, few repairs, but they quote blocks |
+| `LinkMutation*`, `LinkValidation*`, `LinkBuilder*`, `LinkCandidate*` (66 modules) | A patch of an existing output writes the bytes that a new link would | 2 | Undecided. No digests, few repairs, but they quote blocks. Stream 93 removes ten `LinkValidation*` files. `LinkCandidate*` then uses a model of the validator that nothing ties to the code: to be replaced, by `plan_sound` (stream 93) for what a valid plan is and `replaced` (stream 94) for what the patch writes |
 | `LinkWindow*`, `LinkCut*`, `LinkDecision*`, `LinkTargetRela` (38 modules) | The parts of a patch that copy and compare section contents | 2 | Partly covered: `CopyWindow`, `CompareGaps`. Undecided |
 
 `LinkReferencePartSites` and `LinkReferenceDynamicRuntimeSharedSites` only share the name. They quote no compiled code.

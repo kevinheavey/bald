@@ -9,7 +9,6 @@ resolve-scan-order +visit ScanOrder}::next_visit
 resolve-scan-order +sweep ScanOrder}::next_sweep
 resolve-scan-order +key ScanOrder}::key
 resolve-lazy-table pick LazyTable}::pick_among
-resolve-lazy-table strong LazyTable}::pick_strong
 resolve-lazy-table +shared EntryRef<*>}::raise_definition_shared
 resolve-lazy-table +localRaise EntryRef<*>}::raise_definition
 resolve-lazy-table +raiseState bald_resolve_lazy_table::raise_definition_state
@@ -28,8 +27,6 @@ resolve-extract-chosen +admits Chosen<*>}::admits
 resolve-extract-chosen policy admits::{promoted_const}
 resolve-extract-speculate +segment bald_resolve_extract_speculate::claim_segment
 resolve-extract-speculate +tentative segment_wants::{impl * for *::{closure}<*>}::call
-resolve-extract-speculate +keep bald_resolve_extract_speculate::keep
-resolve-extract-speculate +dropped bald_resolve_extract_speculate::note_dropped
 resolve-extract-speculate +earlier drop_defined_earlier::{closure#3}::{closure}::{impl * for *::{closure}<*>}::call_once
 resolve-extract-speculate +worker speculate::{closure#1}::{closure#1}::{impl * for *::{closure}<*>}::call_once
 resolve-extract-symbols +raise bald_resolve_extract_symbols::raise_with

@@ -517,21 +517,16 @@ fi
         LinkDemandObjects LinkDemandRoutes LinkDemandCompare LinkDemandSource \
         LinkDemandRowsMir LinkDemandRows LinkDemandVisibility LinkDemandAudit \
         LinkDriver LinkProduction \
-        LinkDispatchMir LinkDispatch LinkDispatchGraph LinkDispatchSites \
-        LinkTransactionMir LinkTransactionSites LinkTransaction LinkRollbackMir LinkRollback LinkMappedMir LinkPartialMir LinkPartial \
+        LinkDispatchMir LinkDispatch \
+        LinkTransactionMir LinkTransaction LinkRollbackMir LinkRollback LinkMappedMir LinkPartialMir LinkPartial \
         LinkPipeline LinkObserved LinkCacheWireMir LinkCacheWire LinkHistoryAudit LinkHistoryProofs LinkDeltaFrontendProofs \
         LinkPatchProofs LinkHistoryNativeProofs LinkRetainedProofs LinkGuardProofs LinkGuardRuntimeProofs \
         LinkHistoryArchProofs LinkHistoryFrameProofs LinkHistoryAuditAll
 ) &
 modules=$!
-link_crates=(fast-relink elf-relink elf-driver native-runtime link-outcome output-io
-             fast-relink-commit input-cache-store input-cache-format input-cache-io)
 relr_crates=(elf relr)
-prepare_mir "${link_crates[@]/#/bald-}" "${relr_crates[@]/#/bald-elf-replace-}"
+prepare_mir "${relr_crates[@]/#/bald-elf-replace-}"
 {
-    for crate in "${link_crates[@]}"; do
-        printf '%s\0%s\0' "bald-$crate" "$out/$crate.mir"
-    done
     for crate in "${relr_crates[@]}"; do
         printf '%s\0%s\0' "bald-elf-replace-$crate" "$out/$crate.mir"
     done
@@ -565,7 +560,6 @@ fi
         --extern "bald_performance_policy=$out/libbald_performance_policy.rlib" -o "$out/budget"
     "$out/budget" | lean -DwarningAsError=true --run verification/LinkAdoptionReplay.lean
     python3 verification/link_comdat.py
-    lean -DwarningAsError=true --run verification/LinkDispatchGraphReplay.lean "$out"
     python3 verification/link_binding.py
     python3 verification/link_repair.py
     scripts/check-link-allocation.sh

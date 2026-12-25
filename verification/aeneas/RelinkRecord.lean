@@ -109,6 +109,16 @@ theorem loaded_known {loaded cache stat} (run : bald_input_cache_io.is_loaded_ou
     | none => simp [core.option.Option.is_some_and] at why
     | some path => exact .inr ⟨path,_,rfl,rfl,why⟩
 
+/-- Without a second name, exactly the recorded file is accepted. -/
+theorem loaded_exact (loaded : bald_input_cache_format.Loaded) (stat : bald_output_stat.OutputStat) :
+    bald_input_cache_io.is_loaded_output loaded stat false none = ok (decide (stat.identity.inode = loaded.out_ino ∧
+      stat.identity.device = loaded.out_dev ∧ stat.change_ns = loaded.out_ctime_ns ∧
+      stat.identity.size = loaded.out_size ∧ stat.identity.mtime_ns = loaded.out_mtime_ns)) := by
+  unfold bald_input_cache_io.is_loaded_output
+  by_cases a : stat.identity.inode = loaded.out_ino <;> by_cases b : stat.identity.device = loaded.out_dev <;>
+    by_cases c : stat.change_ns = loaded.out_ctime_ns <;> by_cases d : stat.identity.size = loaded.out_size <;>
+    simp [core.tuple.PartialEqPair.eq,core.option.Option.is_some_and,a,b,c,d]
+
 /-- A patch is only tried on an output that the cache describes. `copied` says that Bald put a copy
 of it back. Either way the digest was checked. -/
 theorem output_known {par cache loaded output copied} (run : prove_output par cache loaded output = ok (.Ok copied)) :
@@ -335,6 +345,7 @@ theorem contents_known {kind check len hash}
   · simp at run
 
 #print axioms command_known
+#print axioms loaded_exact
 #print axioms output_known
 #print axioms digest_known
 #print axioms input_known

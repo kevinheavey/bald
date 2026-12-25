@@ -1,6 +1,5 @@
 output-plt +armSplit bald_output_plt::arm_plt_split
 output-plt +arm64 bald_output_plt::write_plt_aarch64
-output-plt +add write_plt_aarch64::{impl * for *::{closure#2}<*>}::call
 output-plt +arm bald_output_plt::write_plt_arm
 output-plt +i386Classic bald_output_plt::write_plt_i386_classic
 output-plt +i386a write_plt_i386_classic::{promoted_const#1}
@@ -20,21 +19,12 @@ output-plt +shC write_plt_sh4::{promoted_const}
 output-plt-ppc64 +v1 v1::write_stub
 output-plt-ppc64 +prefixed bald_output_plt_ppc64::write_notoc_stub
 output-plt-ppc64 +v2 bald_output_plt_ppc64::write_stub
-output-plt-ppc64 +tail bald_output_plt_ppc64::write_tail
 aarch64-encoding +adr bald_aarch64_encoding::patch_adr
 riscv-encoding +hi20 bald_riscv_encoding::patch_hi20
 riscv-encoding +rvWords bald_riscv_encoding::plt_entry
 elf-loongarch +entry bald_elf_loongarch::PLT_ENTRY
-elf-loongarch +jump bald_elf_loongarch::j20
 elf-ppc32 +address bald_elf_ppc32::address_stub
 elf-ppc32 +load bald_elf_ppc32::load_stub
 elf-ppc32 +scratch Slot}::SCRATCH
-elf-sparc64 +large bald_elf_sparc64::large_plt_entry
 elf-sparc64 +small bald_elf_sparc64::small_plt_entry
-x86-retpoline +slot bald_x86_retpoline::i386_lazy_slot
-x86-retpoline +put bald_x86_retpoline::put32
 x86-retpoline +ret bald_x86_retpoline::write_i386_entry
-x86-retpoline +jump write_i386_entry::{promoted_const}
-output-dyn-tables splitSlotOnce split_ibt::write::{impl * for *::{closure}<*>}::call_once
-output-dyn-tables +payloadA split_ibt::write::{promoted_const#1}
-output-dyn-tables +payloadC split_ibt::write::{promoted_const}

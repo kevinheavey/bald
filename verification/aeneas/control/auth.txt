@@ -6,7 +6,6 @@ aarch64-pauth-got +write bald_aarch64_pauth_got::write_dynamic
 aarch64-pauth-got +packed bald_aarch64_pauth_got::packed
 aarch64-auth-relr +hints State}::next_hints
 aarch64-auth-relr +packable bald_aarch64_auth_relr::packable
-pauth-relr +collect bald_pauth_relr::collect
 pauth-relr +patch bald_pauth_relr::patch
 pauth-relr +write bald_pauth_relr::write_table
 pauth-relr +remaining bald_pauth_relr::remaining_rela

@@ -101,20 +101,15 @@ TMPDIR=/dev/shm python3 verification/link_transaction.py --linker target/debug/b
 ```
 
 Run `scripts/check-aeneas.sh /path/to/aeneas` to regenerate the
-production control flow. [The Lean check](../verification/aeneas/control/Transaction.lean)
-compares all 21 tables with the paths through these programs. It uses
-separate one-iteration projections for the output loops, correlates the
-completion error with a refused commit and relates failed field checks to
-a false status. It also checks both cache key writes and the offsets and
-lengths of the identity and timestamp fields.
+production control flow. [TransactionCalls](../verification/aeneas/control/TransactionCalls.lean)
+finds the calls by name, says what each one is given and on which paths
+it is reached, and compares all 21 tables with these paths. One pass of
+an output loop is a view of its own. [CachePatches](../verification/aeneas/CachePatches.lean)
+proves what the patches of the command hashes and of the output's identity
+and times make of the header of a cache.
 
-This relies on rustc, Charon, Aeneas, event labels, correlated branches and
-the contracts of calls such as eager array mapping. The Lean [graph reader](../verification/LinkDispatchGraphReplay.lean)
-parses the normal successors in rustc output independently. It checks
-all 21 transaction tables and all 14 [driver tables](link-dispatch.md)
-for missing and extra traces. The [sites](../verification/LinkTransactionSites.lean)
-supply labels and correlated branch choices. For a loop iteration, a
-second visit to the header marks the end of the item. The transaction
+The call order relies on rustc, Charon, Aeneas, the events that the check
+gives the calls, and the contracts of calls such as eager array mapping. The
 results establish call order under these assumptions. They leave callee
 internals, races between checks and system calls, durable persistence,
 unwinding and crash recovery open. The five histories provide concrete

@@ -13,14 +13,14 @@ that the executable is reusable.
 
 ## What the proof covers
 
-[The Aeneas check](../verification/aeneas/control/Publication.lean)
-follows the production [cache I/O](../crates/bald-input-cache-io/src/lib.rs)
-control flow. It checks an iteration of `write_all_at` to a return or
-backedge, including the zero, `Interrupted` and other error branches.
-It also projects `is_loaded_output` for an ordinary subsequent open
-without a spare file exception. Reversed branches must change the
-projection. The [program digest](../verification/aeneas/control/control.sha256)
-also covers the operands and promoted constant.
+Three theorems are about the shipped [cache I/O](../crates/bald-input-cache-io/src/lib.rs),
+translated by Aeneas. [write_exact](../verification/aeneas/WholeWrite.lean)
+says that `write_all_at` asks each call for exactly the bytes that are left, at
+the offset of the first of them, and reports success only if none are.
+[loaded_exact](../verification/aeneas/RelinkRecord.lean) says when
+`is_loaded_output` accepts a file without a spare file exception.
+[CachePatches](../verification/aeneas/CachePatches.lean) says which field of the
+header each patch changes, and that the others stay.
 
 The [Lean proofs](../verification/LinkPartial.lean) establish the following
 properties over arbitrary initial file bytes.

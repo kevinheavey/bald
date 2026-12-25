@@ -7,7 +7,7 @@ of an output from the later decision to commit the whole transaction.
 
 ## Installation and restoration
 
-[The Aeneas check](../verification/aeneas/control/Publication.lean) projects
+[TransactionCalls](../verification/aeneas/control/TransactionCalls.lean) follows
 the Linux paths of [publish and restore_absent](../crates/bald-output-stage/src/lib.rs).
 It checks the closure that detects a vanished entry and compares the paths
 with [13 installation traces and two restoration traces](../verification/LinkRollbackMir.lean).
@@ -116,7 +116,7 @@ that need not be reachable in the real driver.
 
 [The mapped writer replay](../verification/LinkMappedReplay.lean)
 combines the isolated-piece scheduler with the output guard.
-[The Lean replay](../verification/aeneas/control/Publication.lean)
+[TransactionCalls](../verification/aeneas/control/TransactionCalls.lean)
 reads six Aeneas programs including the scoped worker, revision filter
 and destructor. It checks serial and parallel staging across 64 combinations
 of write result, ledger requirement, staging, publication, state save and

@@ -45,6 +45,10 @@ INIT9	input-cache-io	src/read_candidate.rs	Ok(0) => return None	Ok(0) => return 
 INIT9.retry	input-cache-io	src/read_candidate.rs	error == Errno::INTR => {}	error == Errno::INTR => return None,	some (some [7, 8, 9])	some none	ExactRead	read_exact
 INIT9.error	input-cache-io	src/read_candidate.rs	Err(_) => return None,	Err(_) => {}	some none	some (some [7, 8, 9])	ExactRead	read_exact
 INIT9.long	input-cache-io	src/read_candidate.rs	(data.len() == expected)	(data.len() >= expected)	some none	some (some [7, 8, 9, 10])	ExactRead	read_exact
+WriteRest	input-cache-io	src/write_whole.rs	bytes = &bytes[n..];	bytes = &bytes[1..];	some (.inr ([9], 22))	some (.inr ([8, 9], 22))	WholeWrite	write_exact
+WritePlace	input-cache-io	src/write_whole.rs	offset += n as u64;	offset += 1;	some (.inr ([9], 22))	some (.inr ([9], 21))	WholeWrite	write_exact
+WriteEmpty	input-cache-io	src/write_whole.rs	Some(0) => return Ok(false)	Some(0) => return Ok(true)	some (.inl false)	some (.inl true)	WholeWrite	write_exact
+WriteSignal	input-cache-io	src/write_whole.rs	None => {}	None => return Ok(false),	some (.inl true)	some (.inl false)	WholeWrite	write_exact
 OPT5	timing	src/lib.rs	HEX[code as usize >> 4]	HEX[code as usize >> 5]	some "\\u001f"	some "\\u000f"	JsonName	escaped_name_reads_back
 OPT5.quote	timing	src/lib.rs	if c == '"' {	if c == '\'' {	some "\\\""	some "\""	JsonName	escaped_name_reads_back
 OPT5.control	timing	src/lib.rs	code < 0x20 {	code < 0x1f {	some "\\u001f"	some "\x1f"	JsonName	escaped_name_reads_back

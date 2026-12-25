@@ -122,4 +122,12 @@ def StampChurn := certified 5#u64 6#u64 5#u64 (by simp)
 /-- Another command. -/
 def StampCommand := certified 5#u64 5#u64 7#u64 (by simp)
 
+/-- Where a patch of the header goes, and its first byte and the ninth. -/
+def headerPatch {N : Std.Usize} (r : Result (CacheHeaderPatch N)) : Option (Nat × Nat × Nat) :=
+  (got r).map fun p => (p.offset.val,(p.bytes.val.getD 0 0#u8).val,(p.bytes.val.getD 8 0#u8).val)
+def PatchStrict := headerPatch (CacheHeader.args_hash_patch 5#u64)
+def PatchRename := headerPatch (CacheHeader.rename_args_hash_patch 5#u64)
+def PatchIdentity := headerPatch (CacheHeader.output_identity_patch ⟨3#u64,4#u64,5#u64,6#u64,7#u64,none⟩)
+def PatchTimes := headerPatch (CacheHeader.output_times_patch 5#u64 6#u64)
+
 end CacheStageCases

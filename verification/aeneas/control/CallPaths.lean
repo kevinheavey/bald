@@ -88,6 +88,8 @@ def origin (p : Program) (params : List (String × String)) (whole : Bool) : Nat
     | none =>
     let t := bare t
     if t.startsWith "cast<" || t.startsWith "unsize_cast<" then origin p params whole k ((parse t).2.headD "") else
+    if t.startsWith "[" && t.endsWith "]" && has t ", " then
+      "[" ++ ", ".intercalate ((commas ((t.drop 1).dropEnd 1).toString).map (origin p params whole k)) ++ "]" else
     if t.startsWith "~" then "!" ++ origin p params whole k ((t.drop 2).toString.dropEnd 1).toString
     else
     let (base,fields) := split t
@@ -121,19 +123,23 @@ def origin (p : Program) (params : List (String × String)) (whole : Bool) : Nat
           | _ => none
         f ++ (if same.length > 1 then s!"#{same.idxOf base + 1}" else "") ++ fields
     | several =>
-      let tuples := several.filterMap fun (called,v) => if !called && fields != "" && (parts v).any (·.1 == "") then some v else none
-      if tuples.length == several.length then "[" ++ " | ".intercalate (tuples.map (value · fields)).eraseDups ++ "]" else
+      -- If one of them is a tuple, a field of the variable is a field of each.
+      if fields != "" && several.any fun (called,v) => !called && (parts v).any (·.1 == "") then
+        "[" ++ " | ".intercalate (several.map fun
+          | (true,v) => callName v ++ fields
+          | (false,v) => value v fields).eraseDups ++ "]" else
       "[" ++ " | ".intercalate (several.map fun
         | (true,v) => callName v
         | (false,v) => origin p params false k v).eraseDups ++ "]" ++ fields
 
 /-- `x?` is what a value holds if it is there, and `x.name` what the variant `Name` of it holds. -/
 def shorten (t : String) : String := match t.splitOn " as variant " with
-  | first :: rest => first ++ String.join (rest.map fun part => match part.splitOn "._0" with
-    | path :: more@(_ :: _) =>
-      let name := ((path.splitOn "::").getLast?).getD path
-      (if name == "Some" || name == "Continue" then "?" else "." ++ name.decapitalize) ++ "._0".intercalate more
-    | _ => " as variant " ++ part)
+  | first :: rest => first ++ String.join (rest.map fun part =>
+    let path := String.ofList (part.toList.takeWhile (· != '.'))
+    let name := ((path.splitOn "::").getLast?).getD path
+    let after := (part.drop path.length).toString
+    (if name == "Some" || name == "Continue" then "?" else "." ++ name.decapitalize) ++
+      if after.startsWith "._0" then (after.drop 3).toString else after)
   | [] => t
 
 def shown (p : Program) (params : List (String × String)) (text : String) : String :=
@@ -145,7 +151,7 @@ structure Item where
   called : String
   program : Program
   params : List (String × String) := []
-  /-- The calls to see, by how they start. -/
+  /-- The calls to see, by how they start. One that ends with `()` shows only the name. -/
   watch : List String := []
   /-- Assignments to places that end like this. -/
   sets : List String := []
@@ -160,7 +166,7 @@ structure Item where
   tests. Other paths cannot be taken and are left out. A path may end before the last of them. -/
   known : List String := []
   together : List (List String) := []
-  /-- Start at the first call with this name, and end where control comes back to it. -/
+  /-- Start at the first call with this name, or like `name(x`, and end where control comes back to it. -/
   round : Option String := none
   /-- Stop after the first call with this name. -/
   upto : Option String := none
@@ -188,6 +194,9 @@ def Item.findFlag (i : Item) (call : String) (n : Nat) : Option String := do
 
 def Item.events (i : Item) (b : Block) : List String := b.ops.filterMap fun
   | .call _ v =>
+    let name := callName v
+    if i.watch.contains (name ++ "()") then some name else
+    if !i.watch.any (·.startsWith (name ++ "(")) then none else
     let line := shown i.program i.params v
     if i.watch.any (line.startsWith ·) then some line else none
   | .assign q v => if i.flag.any (q == ·) then some ("more := " ++ i.value v) else
@@ -206,8 +215,12 @@ def Item.edge (i : Item) (pc : Nat) (c : Choice) : Option (List String) :=
       if i.tests.contains what then [what ++ " = " ++ label] else [])
   | _ => some []
 
+/-- The first call with a name, or with a name and the arguments that `f` starts with. -/
 def Item.find (i : Item) (f : String) : Option Nat := (blocks i.program).findSome? fun (pc,b) =>
-  if b.ops.any (fun | .call _ v => callName v == f | _ => false) then some pc else none
+  let here : Op → Bool
+    | .call _ v => callName v == f || (f.startsWith (callName v ++ "(") && (shown i.program i.params v).startsWith f)
+    | _ => false
+  if b.ops.any here then some pc else none
 
 def Item.view (i : Item) (events : Array (List String)) (edges : Array (List (Choice × Option (List String)))) : View String where
   entry := (i.round.bind i.find).getD 0
@@ -231,7 +244,8 @@ def Item.check (i : Item) : Except String Unit := do
     throw (s!"{i.called}\n" ++ String.join ((actual.filter (!i.words.contains ·)).eraseDups.map fun w => s!"  found    {w}\n") ++
       String.join ((i.words.filter (!actual.contains ·)).map fun w => s!"  expected {w}\n"))
   for name in i.watch do
-    unless i.words.any (·.any (·.startsWith name)) do throw s!"{i.called}: no call of {name}"
+    let start := if name.endsWith "()" then (name.dropEnd 2).toString else name
+    unless i.words.any (·.any (·.startsWith start)) do throw s!"{i.called}: no call of {name}"
 
 def names (ps : List String) : List (String × String) := ps.zipIdx.map fun (p,i) => (s!"_{i+1}",p)
 /-- The parameters of a closure. -/
@@ -243,7 +257,7 @@ def unseen (items : List Item) (crates aside : List String) : List String := (it
   (blocks i.program).flatMap fun (_,b) => b.ops.filterMap fun
     | .call _ v =>
       let name := callName v
-      if crates.any (((parse v).1.headD "").startsWith ·) && !aside.contains name && !watched.any ((name ++ "(").startsWith ·) then
+      if crates.any (((parse v).1.headD "").startsWith ·) && !aside.contains name && !watched.any fun w => (name ++ "(").startsWith w || w.startsWith (name ++ "(") then
         some name else none
     | _ => none).eraseDups
 
@@ -270,5 +284,19 @@ def run (title : String) (items : List Item) (faults : List (String × String)) 
     let some i := items.find? (·.called == called) | throw (IO.userError s!"no function {called}")
     if let .ok _ := (← i.swapped what).check then throw (IO.userError s!"{called}: exchanging the outcomes of {what} was not seen")
   IO.println s!"{title}: {items.length} views with {paths} paths"
+
+/-- How a model names what a view shows: the view, how a word of this table starts, what an event that starts so stands for, and
+the paths that the model has. -/
+abbrev Model (E : Type) := String × String × List (String × List E) × List (List E)
+
+/-- The views and the tables of a model have the same paths, but for those that `early` leaves out. -/
+def modelled {E : Type} [DecidableEq E] [Repr E] (items : List Item) (models : List (Model E)) (early : String → List E → Bool) :
+    IO Unit := do
+  for (called,only,events,table) in models do
+    let some i := items.find? (·.called == called) | throw (IO.userError s!"no function {called}")
+    let words := (i.words.filter fun w => (" ".intercalate w).startsWith only).map fun w =>
+      w.flatMap fun e => ((events.find? fun (start,_) => e.startsWith start).map (·.2)).getD []
+    unless Observe.same (words.filter (!early called ·)) (table.filter (!early called ·)) do
+      throw (IO.userError s!"{called} {only}: the model has other paths than {repr words}")
 
 end CallPaths

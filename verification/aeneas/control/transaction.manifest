@@ -1,0 +1,39 @@
+native-runtime runtime run::{impl * for *::{closure*}*}::call_once @let pe = input_format == InputFormat::Coff
+link-outcome complete bald_link_outcome::complete_link
+link-outcome rollback bald_link_outcome::rollback_output_reporting
+link-outcome abandon bald_link_outcome::disown_failed_commit
+output-io publish *::publish @let Some(check) = &self.artifact_check
+output-io rename publish::{impl * for *::{closure*}*}::call_once @let TransactionState { touched, displaced
+output-io extend publish::{impl * for *::{closure*}*}::call_once @state.published.extend
+output-io commit bald_output_io::{bald_output_io::OutputTransaction}::commit
+output-io undo bald_output_io::{bald_output_io::OutputTransaction}::rollback
+output-io phases bald_output_io::{bald_output_io::OutputTransaction}::roll_back
+output-io remove bald_output_io::remove_tracked_output
+output-io regular remove_tracked_output::{impl * for *::{closure*}*}::call_once @|metadata| metadata.is_file()
+output-stage swap bald_output_stage::publish
+output-stage vanished publish::{impl * for *::{closure*}*}::call @error.kind() ==
+output-stage restore bald_output_stage::restore_absent
+fast-relink-commit nullCommit bald_fast_relink_commit::commit_null
+fast-relink-commit openNull commit_null::{impl * for *::{closure*}*}::call_once @tx.prepare_null(plan)
+fast-relink-commit patch bald_fast_relink_commit::commit_patch
+fast-relink-commit open commit_patch::{impl * for *::{closure*}*}::call_once @tx.prepare_patch(plan)
+fast-relink-commit prepareNull prepare_null
+fast-relink-commit publishNull publish
+fast-relink-commit prepare prepare_patch
+fast-relink-commit seal seal
+fast-relink-commit marker seal_identity
+input-cache-store bestEffort bald_input_cache_store::disown_output_best_effort
+input-cache-store disown bald_input_cache_store::disown_output
+input-cache-store writeKey disown_output::{impl * for *::{closure*}*}::call_mut @|patch| write_all_at
+input-cache-format strict withdraw_strict_patch
+input-cache-format renameKey withdraw_rename_patch
+input-cache-format args args_hash_patch
+input-cache-format renameArgs rename_args_hash_patch
+input-cache-format identity output_identity_patch
+input-cache-format times output_times_patch
+elf-replace-again stage stage
+elf-replace-again write write_and_publish
+elf-replace-again discard drop
+elf-replace-again worker write_and_publish::{impl * for *::{closure*}*}::call_once @let staging = bald_execution
+elf-replace-again spawn write_and_publish::{closure*}::{impl * for *::{closure*}*}::call_once @state.stage_image(cache_path)
+elf-replace-again filter write_and_publish::{impl * for *::{closure*}*}::call_once @|_| saved

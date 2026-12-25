@@ -1,6 +1,4 @@
 elf-abi +narrow bald_elf_abi::put_reloc32
-elf-abi +symbol Rela}::sym
-elf-abi +offset bald_elf_abi::elf32_u32
 output-plt +writeRel bald_output_plt::put_reloc
 output-plt +mapped put_reloc::{impl * for *::{closure}<*>}::call_once
 output-plt x86a put_reloc::{promoted_const#1}

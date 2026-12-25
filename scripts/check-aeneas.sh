@@ -113,11 +113,6 @@ global_record_inputs() {
 control_check() {
     global_record_inputs
     local jobs=${LEAN_NUM_THREADS:-3}
-    # Link{Adoption,Comdat,Prefilter}Mir were already compiled by
-    # movement and selection in the main wave.
-    cp "$v"/Link{Transaction,Partial,Rollback,Mapped}Mir.lean .
-    printf '%s\n' Link{Transaction,Partial,Rollback,Mapped}Mir.lean |
-        xargs -P "$jobs" -n 1 bash -ec 'compile "$1"' _
     cp "$v"/Dyn{RestartSource,ShardMir,ImportsMir,LayoutMir,EmitMir,FlowMir,HeadersRust,ScratchMir}.lean .
     python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs "$jobs" \
         --flag=-DwarningAsError=true \
@@ -129,7 +124,7 @@ control_check() {
     run_wave header_layout scan_locations control_restart_gates lto_resolution control_shard_guards
     # These checks only read the compiled modules. Keep each Lean process
     # independent so a failed proof or mutation test fails the whole batch.
-    printf '%s\n' Transaction Publication Movement Selection Retention Planner \
+    printf '%s\n' Movement Selection Retention Planner \
         Tables Imports Layout Emit Tls GotFlow FlowSlots Flow Placement \
         Records Wire WireSwap MergeLookup MergePacking BackendRoutes AuthPaths \
         ScanPaths ScratchPaths ArchivePaths ArchiveQueue ArchivePublication Occurrences ShardWorker ShardSlots ShardInit ShardSpelling ShardBinding \
@@ -191,6 +186,7 @@ calls_by_name() (
 
 gc_calls() { calls_by_name gc GcCalls; }
 dispatch_calls() { calls_by_name dispatch DispatchCalls LinkDispatchMir; }
+transaction_calls() { calls_by_name transaction TransactionCalls LinkTransactionMir LinkRollbackMir LinkMappedMir; }
 
 translate() {
     local file=$1 package=$2
@@ -1888,7 +1884,7 @@ fi
 # The reference suite supplies its own placement, archive and COMDAT prerequisites.
 proofs=(wire_and_backend plt_arch requirements placement merge_sections
     archive_selection spans_proofs tls_layout provider_order
-    retention selection movement script_parser driver_routes gc_calls dispatch_calls)
+    retention selection movement script_parser driver_routes gc_calls dispatch_calls transaction_calls)
 if [[ ${2-} == --control ]]; then
     run_wave "${proofs[@]}"
 else

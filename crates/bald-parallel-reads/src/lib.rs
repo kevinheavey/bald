@@ -56,7 +56,8 @@ fn reopen(file: &File) -> Option<File> {
     Some(unsafe { File::from_raw_handle(handle) })
 }
 
-fn read_exact_at(file: &File, mut out: &mut [u8], mut at: u64) -> std::io::Result<()> {
+/// Fill `out` from offset `at` on, or fail if the file ends before.
+pub fn read_exact_at(file: &File, mut out: &mut [u8], mut at: u64) -> std::io::Result<()> {
     while !out.is_empty() {
         #[cfg(unix)]
         let read = std::os::unix::fs::FileExt::read_at(file, out, at);

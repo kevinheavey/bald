@@ -1,4 +1,3 @@
-output-reloc-order +chunk bald_output_reloc_order::CHUNK
 output-reloc-order +starts bald_output_reloc_order::chunk_starts
 output-reloc-order +partition bald_output_reloc_order::partition
 output-reloc-order +sum partition::{closure#1}::{impl * for *::{closure}<*>}::call_mut

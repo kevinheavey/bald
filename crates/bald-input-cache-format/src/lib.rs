@@ -313,7 +313,7 @@ impl CacheHeader {
     /// The output's mtime and ctime, which a null link's touch moves.
     pub fn output_times_patch(mtime_ns: u64, ctime_ns: u64) -> CacheHeaderPatch<16> {
         let mut bytes = [0u8; 16];
-        Le::put_at::<u64>(&mut bytes, 0, mtime_ns);
+        bytes[..8].copy_from_slice(&mtime_ns.to_le_bytes());
         bytes[8..].copy_from_slice(&ctime_ns.to_le_bytes());
         CacheHeaderPatch::new::<HEADER_OUT_MTIME>(bytes)
     }

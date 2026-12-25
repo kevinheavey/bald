@@ -3537,9 +3537,11 @@ These modules prove that every route gives what the stages give in their order:
 Functions that start threads or do I/O do not translate. [CallPaths](../verification/aeneas/control/CallPaths.lean) reads their
 control flow instead. It checks that all paths of a function make exactly the listed calls, in this order and with these arguments.
 [GcCalls](../verification/aeneas/control/GcCalls.lean) uses it for section GC ([gc.manifest](../verification/aeneas/control/gc.manifest)),
-and [DispatchCalls](../verification/aeneas/control/DispatchCalls.lean) for the choice between nothing to do, a patch and a full link
-([dispatch.manifest](../verification/aeneas/control/dispatch.manifest)). `scripts/check-aeneas.sh --control` runs them as `gc_calls` and
-`dispatch_calls`. To write a new view, leave `words` empty: the check then prints the paths that it finds.
+[DispatchCalls](../verification/aeneas/control/DispatchCalls.lean) for the choice between nothing to do, a patch and a full link
+([dispatch.manifest](../verification/aeneas/control/dispatch.manifest)), and
+[TransactionCalls](../verification/aeneas/control/TransactionCalls.lean) for the order in which a link publishes, records and takes back
+its output ([transaction.manifest](../verification/aeneas/control/transaction.manifest)). `scripts/check-aeneas.sh --control` runs them
+as `gc_calls`, `dispatch_calls` and `transaction_calls`. To write a new view, leave `words` empty: the check then prints the paths that it finds.
 
 * If two tests read the same value, `known` names them and `together` lists the outcomes that they can have together. Other paths
   cannot be taken and are left out, so a wrong list hides a real path. `faults` exchanges the outcomes of a test, and the check
@@ -3718,8 +3720,7 @@ which have no digests.
   A shallow clone may need `git fetch --deepen=500`.
 - **Not covered.** A function that moved to another crate counts as gone and
   new. Counts, as in `decisions "settled" fn_assign 9`, are left for Lean to
-  reject. `verification/LinkTransactionSites.lean` cites rustc's MIR dump, not
-  these programs. When `general` grew by five blocks, these also stayed: the
+  reject. When `general` grew by five blocks, these also stayed: the
   cases and tags of the abstract graph in `GlobalGraph`, the block numbers in the
   `*Route` files that follow that graph, the start and first local passed to
   `collectAt`, and the last block passed to `sensitive` (too low a limit shows

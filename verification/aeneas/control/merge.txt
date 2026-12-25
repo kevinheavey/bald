@@ -9,7 +9,6 @@ elf-code-fill +nop3 NOPS::{promoted_const#7}
 elf-code-fill +nop2 NOPS::{promoted_const#8}
 elf-code-fill +nop1 NOPS::{promoted_const#9}
 elf-code-fill +nop10 NOPS::{promoted_const}
-layout-default-names +prefixed bald_layout_default_names::section_prefix
 layout-bin-names +classify FoldedSection<*>}::classify
 layout-section-init +compatible bald_layout_section_init::compatible
 layout-bin-chunks +placeSection ChunkLookup<*>}::place

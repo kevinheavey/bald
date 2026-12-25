@@ -258,9 +258,9 @@ cases = "BinaryReadCases"
 modules = { Straight = [], LebDigits = [], LebRead = [], LebUnsigned = ["read_uleb128_decodes"], LebSigned = ["read_sleb128_decodes"], LebShort = ["uleb128_2_or_3_agrees"], ForwardCursor = ["new_is_ready", "find_is_first"] }
 
 [input-cache-io]
-roots = ["crate::read_candidate::read_with"]
+roots = ["crate::read_candidate::read_with", "crate::write_whole::write_with"]
 cases = "ExactReadCases"
-modules = { ExactRead = ["read_exact"] }
+modules = { Straight = [], ExactRead = ["read_exact"], WholeWrite = ["write_exact"] }
 
 [input-facts]
 roots = ["crate::symbol_features::standalone_function"]
