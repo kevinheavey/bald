@@ -240,7 +240,31 @@ partial def reasons (ours : Name → Bool) (type : Expr) : MetaM (Array String) 
   | `Exists, _ => return #["quantifier"]
   | _, _ => return #[(if ours c then "own:" else "library:") ++ (privateToUserName c).toString]
 
-/-- What a theorem assumes: `closed` without a hypothesis, and otherwise `open` with the reasons why its hypotheses could contradict
+/-- Whether this says something only under a condition, also inside our own definitions and structures: `∀ x, P x → Q x`.
+A theorem that proves it may use another one under that condition only, which does not show that anything meets it. -/
+partial def conditional (ours : Name → Bool) (e : Expr) (depth : Nat := 8) : MetaM Bool := do
+  let depth + 1 := depth | return true
+  forallTelescope e fun xs e => do
+    for x in xs do
+      if (← x.fvarId!.getBinderInfo) != .instImplicit && (← isProp (← inferType x)) then return true
+    let e := e.consumeMData.headBeta
+    let .const c us := e.getAppFn | return false
+    let args := e.getAppArgs
+    if [`And,`Or,`Iff].contains c then return ← args.anyM (conditional ours · depth)
+    if c == `Exists then return ← lambdaTelescope args[1]! fun _ b => conditional ours b depth
+    unless ours c do return false
+    match (← getEnv).find? c with
+    | some (.defnInfo _) => match ← delta? e with
+      | some e => conditional ours e depth
+      | none => return false
+    | some (.inductInfo i) => i.ctors.anyM fun c => do
+      let type ← instantiateForall ((← getConstInfo c).instantiateTypeLevelParams us) (args.extract 0 i.numParams)
+      forallTelescope type fun xs _ => xs.anyM fun x => do
+        let type ← inferType x
+        return i.ctors.length > 1 || ((← isProp type) && (← conditional ours type depth))
+    | _ => return false
+
+/-- What a theorem assumes: `closed` without a hypothesis, `inner` if what it proves has a condition inside, and otherwise `open` with the reasons why its hypotheses could contradict
 each other. `shared` says that two of them are about one value. A value of a type of ours that carries proofs is a hypothesis too. -/
 def assumptions (ours : Name → Bool) (type : Expr) : MetaM (String × Array String × String) :=
   forallTelescope type fun xs result => do
@@ -269,8 +293,9 @@ def assumptions (ours : Name → Bool) (type : Expr) : MetaM (String × Array St
           count := count + 1
           found := found.push s!"data:{privateToUserName head}"
     if shared then found := found.push "shared"
+    let inner ← if count == 0 then conditional ours result else pure false
     let result := (result.getAppFn.constName?.map privateToUserName).getD .anonymous
-    return (if count == 0 then "closed" else "open",found.toList.eraseDups.toArray,result.toString)
+    return (if count == 0 then if inner then "inner" else "closed" else "open",found.toList.eraseDups.toArray,result.toString)
 
 /-- One line for each theorem and definition of the proofs, for the graph of what rests on what: its name and file, `closed` or `open`
 for a theorem and `def` otherwise, the constants of the proofs that its proof or value uses, what it assumes and the predicate that it proves. -/
