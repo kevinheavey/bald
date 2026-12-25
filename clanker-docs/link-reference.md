@@ -742,7 +742,7 @@ linkers that keep lazy definitions for later backward references.
   for libraries. The reference does not use the system library path.
 * Each `--defsym=NAME=VALUE` defines an absolute symbol. Values are unsigned
   ELF64 integers in decimal (no leading zeros) or hexadecimal with a `0x`
-  prefix. Duplicate strong definitions fail.
+  prefix, without spaces. A name that would need quotes is an error, as in GNU ld. Duplicate strong definitions fail.
 * `--whole-archive` loads every member of subsequent archives at
   that point in the object list. `--no-whole-archive` restores lazy
   extraction. Both switches keep their effect across group boundaries.
