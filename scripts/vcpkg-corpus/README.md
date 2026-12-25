@@ -86,6 +86,9 @@ LLD made on the original machine. `--triplet` chooses triplets.
 - `--wine` then also loads the release DLLs under Wine and starts the programs with `--version` and `--help`, those of
   Bald and those of LLD. It needs `wine` and `bwrap`, about 1 GB of disk for Wine's files, and works for x64 and x86. They see no network and none of your files.
   Debug builds need Microsoft's debug runtime and are not run.
+- `--keep DIR` copies Bald's image, PDB and command of each link that differs, and reads them a second time (`facts.json`):
+  other facts then mean that the first reading was the fault. `--repeat N` links each port N times. The workflow
+  keeps them as the artifact `vcpkg-replay-different-TRIPLET`, and has `-f repeat=N`.
 - Off Windows, `pdb_facts.py` reads PDBs in place of `dbghelp.dll`. It gives the same facts.
 
 To add ports, capture them with the workflow, and then:
