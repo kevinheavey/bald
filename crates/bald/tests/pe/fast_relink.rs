@@ -366,6 +366,44 @@ fn a_debug_link_without_unused_code_patches_from_its_second_link_on() {
     assert_exit(&t, 45);
 }
 
+/// The first edit of an archive member after a full link finds its old places through its names.
+/// A variable whose new section the image lacks must not stay at one, with the old permissions.
+#[test]
+fn a_members_first_edit_moves_a_variable_to_a_new_section() {
+    let Some(t) = P::with_tools() else { return };
+    let library = t.path("part.lib");
+    // Clang drops `shared` from `#pragma section`.
+    let member = |definition: &str| {
+        let source = format!("{definition}int kept=5;int f(void){{return moved[4]+kept;}}");
+        let object = t.cc_flags(X64, "part.c", &source, &["-ffunction-sections", "-g", "-gcodeview"]);
+        let _ = fs::remove_file(&library);
+        assert!(Command::new("llvm-ar").arg("rcs").arg(&library).arg(object).status().unwrap().success());
+    };
+    let first = t.cc("entry.c", "int f(void);int entry(void){return f();}");
+    let link = || {
+        let mut command = incremental(&t, "app");
+        run_link(command.args(["/opt:ref,noicf", "--stats"]).args([&first, &library]))
+    };
+    for (flags, characteristics) in [("dw", "0xC0000040"), ("dr", "0x40000040"), ("dws", "0xD0000040")] {
+        // Each full link leaves the member's layout to its first edit.
+        let _ = fs::remove_dir_all(t.cache_dir("app.exe"));
+        member("int moved[5]={1,2,3,4,6};");
+        assert_full(&link(), "a full link");
+        member("int moved[5]={1,2,3,4,7};");
+        assert_patched(&link(), "an ordinary first edit");
+        drop_cache(&t);
+        assert_full(&link(), "a full link");
+        let assembly =
+            format!(r#".section .other,\"{flags}\"\n.globl moved\n.p2align 2\nmoved: .long 1,2,3,4,7\n.text"#);
+        member(&format!("extern int moved[5];__asm__(\"{assembly}\");"));
+        assert_fallback(&link(), flags, "has no output section for .other");
+        let sections = readobj(&["--sections"], &t.path("app.exe"));
+        let other = sections.split("Name: ").find(|section| section.starts_with(".other")).unwrap();
+        assert!(other.contains(characteristics), "{flags}: {other}");
+        assert_exit(&t, 12);
+    }
+}
+
 /// Cargo deletes a `cdylib`'s import library too, with the image and the PDB.
 #[test]
 fn a_rust_dll_patches_after_cargo_deletes_its_import_library() {

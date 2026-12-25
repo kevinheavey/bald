@@ -39,12 +39,24 @@ theorem sizes (a : RustArch) :
   cases a <;> simp [dimensions, ehdr_size, elf_class, bald_elf_abi.layout.ElfClass.header_size,
     phdr_size, shdr_size, sym_size, bald_elf_types.Arch.is_32bit] <;> decide +kernel
 
+theorem clamped {size lo hi : Std.U64} (h : lo.val ≤ hi.val) :
+    core.cmp.impls.OrdU64.clamp size lo hi ⦃ r => r.val = max lo.val (min size.val hi.val) ⦄ := by
+  simp only [core.cmp.impls.OrdU64.clamp, UScalar.clamp, massert, h, ite_true, bind_tc_ok]
+  split
+  · simp; omega
+  · split <;> simp <;> omega
+
 theorem slack (size : Std.U64) :
     bald_layout_unloaded.room size ⦃ r => r.val = room size.val ⦄ := by
   unfold bald_layout_unloaded.room room
-  have shift : 64#u64 <<< 10#i32 = ok 65536#u64 := by rfl
-  simp only [shift]
-  step*
+  have least : 4#u64 <<< 10#i32 = ok 4096#u64 := by rfl
+  have most : 64#u64 <<< 10#i32 = ok 65536#u64 := by rfl
+  rw [least, most]
+  step as ⟨half, h⟩
+  step with clamped as ⟨more, m⟩
+  step as ⟨sum, s⟩
+  · scalar_tac
+  · omega
 
 #print axioms sizes
 #print axioms slack

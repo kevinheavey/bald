@@ -6,7 +6,16 @@ use bald_elf_replace_state::{Region, State};
 use bald_elf_replace_state_words::Array;
 use bald_elf_types::{PT_LOAD, SHF_ALLOC, SHT_NOBITS, SHT_NULL};
 
+const KIB: u64 = 1 << 10;
 const MIB: u64 = 1 << 20;
+
+/// Room for `size` bytes to change in: at least `most`, or four times as
+/// much as there is where that is less, but `least`. The two-object program
+/// got four megabytes. What a full link just placed still fits, moved whole
+/// a few times.
+fn some(size: u64, least: u64, most: u64) -> u64 {
+    size.saturating_mul(4).clamp(least, most)
+}
 
 fn align(value: u64, to: u64) -> Option<u64> {
     value.div_ceil(to).checked_mul(to)
@@ -42,7 +51,8 @@ impl At {
 }
 
 /// A fresh state: three segments above the image, each with room for the
-/// image's own share of what they hold to grow by a quarter.
+/// image's own share of what they hold to grow by a quarter, and [`some`] more
+/// in a small image.
 ///
 /// `room` is where the full link left room that the loader protects after
 /// relocation (`bald_elf_replace_room`), if it did: no segment, but the end
@@ -64,7 +74,7 @@ pub fn first(image: &Image<'_>, generation: [u8; 16], file_len: u64, room: Room)
     let (mut at, page) = At::past(&image.elf.segments, file_len.max(reserved))?;
     let text = section_size(image, b".text");
     // An object without function sections moves its whole text.
-    let code = at.take((text / 2).max(2 * MIB), page)?;
+    let code = at.take((text / 2).max(some(text, MIB / 2, 2 * MIB)), page)?;
     // The read-only segment: the moved tables, then constants.
     let start = (at.0, at.1);
     let doubled = |size: u64, slack| size.checked_mul(2)?.checked_add(slack);
@@ -98,12 +108,12 @@ pub fn first(image: &Image<'_>, generation: [u8; 16], file_len: u64, room: Room)
     // Leave twice the moved tables' size when they exceed the constants' reserve.
     // Exception tables are constants too: most of them, in unwinding code.
     let read = section_size(image, b".rodata").checked_add(section_size(image, b".gcc_except_table"))?;
-    let reserve = (read / 4).max(MIB);
+    let reserve = (read / 4).max(some(read, MIB / 4, MIB));
     let sizes = bald_elf_replace_dynsym::NAMES.map(|name| section_size(image, name));
     let tables = sizes
         .into_iter()
         .filter(|&size| size != 0)
-        .try_fold(0u64, |sum, size| sum.checked_add(doubled(size, MIB / 8)?))?;
+        .try_fold(0u64, |sum, size| sum.checked_add(doubled(size, 2 * bald_elf_replace_dynsym::arena::slack(size))?))?;
     let constants = at.take(if tables > reserve / 2 { reserve.checked_add(tables)? } else { reserve }, 16)?;
     let read_only = align(at.0 - start.0, page)?;
     // Constants follow the tables: their space counts as used.
@@ -111,7 +121,8 @@ pub fn first(image: &Image<'_>, generation: [u8; 16], file_len: u64, room: Room)
     at = At(rodata.end(), start.1 + read_only);
     // And what only the loader writes is most of some programs' data.
     let written = [b".data".as_slice(), b".data.rel.ro", b".bss"].map(|name| section_size(image, name));
-    let data = at.take((written.into_iter().try_fold(0u64, u64::checked_add)? / 4).max(MIB / 4), page)?;
+    let written = written.into_iter().try_fold(0u64, u64::checked_add)?;
+    let data = at.take((written / 4).max(some(written, MIB / 16, MIB / 4)), page)?;
     Some(State {
         generation,
         output_size: file_len,
@@ -211,7 +222,7 @@ fn names(image: &Image<'_>) -> Option<Region> {
         name: b".strtab".to_vec(),
         offset: names.offset,
         size: names.size,
-        capacity: names.size.checked_add(names.size / 4)?.checked_add(64 << 10)?,
+        capacity: names.size.checked_add(names.size / 4)?.checked_add(some(names.size, 16 * KIB, 64 * KIB))?,
         origin: names.offset,
         origin_size: names.size,
     })

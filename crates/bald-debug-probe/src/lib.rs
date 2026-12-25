@@ -58,6 +58,19 @@ pub fn sample_gcc_lto<'a>(paths: impl IntoIterator<Item = &'a Path>) -> Option<b
     if compiled { Some(true) } else { holds }
 }
 
+/// Whether one of the first [`SAMPLE`] objects among `paths`, taken as
+/// [`sample`] does, can be placed again once it is edited: `Some(false)` if
+/// some were read and each has a definition that takes a full link. Room for
+/// patches is then no use. Clang's AddressSanitizer gives each object with
+/// global data a common symbol, and its source-based coverage names records
+/// that are not loaded; `-fcommon` leaves C's uninitialized data so.
+pub fn sample_patchable<'a>(paths: impl IntoIterator<Item = &'a Path>) -> Option<bool> {
+    any(paths, |file, head| {
+        let elf = head.starts_with(b"\x7fELF").then(|| sections(file, head)).flatten()?;
+        Some(patchable(file, &elf).unwrap_or(true))
+    })
+}
+
 /// Whether `lto-wrapper` names its objects so: `ccXXXXXX.ltrans0.ltrans.o`.
 fn lto_output(path: &Path) -> bool {
     path.file_name().is_some_and(|name| {
@@ -267,6 +280,32 @@ fn gcc_lto(file: &mut File, head: &[u8]) -> Option<bool> {
     };
     let names = read_at(file, offset, size)?;
     Some(memchr::memmem::find(&names, b".gnu.lto_").is_some())
+}
+
+/// Whether every global symbol an object of 64 bits defines is in a section
+/// that is loaded: `None` if its tables cannot be read. The definitions of
+/// `GsymMeta::REPLACE_FULL_LINK` are in none, and an edited object's name in
+/// a section that is not loaded has no address to keep.
+fn patchable(file: &mut File, sections: &Sections) -> Option<bool> {
+    let &Sections { field, wide, shoff, entsize, count, .. } = sections;
+    if !wide {
+        return Some(true);
+    }
+    let headers = read_at(file, shoff, count.checked_mul(entsize)?)?;
+    let header = |index: usize| Header::read(field, wide, &headers, index.checked_mul(entsize as usize)?);
+    let (at, symtab) = (0..count as usize)
+        .filter_map(|index| Some((index * entsize as usize, header(index)?)))
+        .find(|(_, header)| header.kind == bald_elf_types::SHT_SYMTAB)?;
+    // The local symbols come first.
+    let locals = u64::from(field.u32(&headers, at + 0x2c)?).checked_mul(24)?;
+    let globals = read_at(file, symtab.offset.checked_add(locals)?, symtab.size.checked_sub(locals)?)?;
+    let stays = |symbol: &[u8; 24]| match field.u16(symbol, 6) {
+        // Undefined, or in a section whose number is elsewhere.
+        None | Some(0 | 0xffff) => true,
+        Some(0xff00..) => false,
+        Some(section) => header(section.into()).is_none_or(|header| header.flags & bald_elf_types::SHF_ALLOC != 0),
+    };
+    Some(globals.as_chunks::<24>().0.iter().all(stays))
 }
 
 fn elf(file: &mut (impl Read + Seek), head: &[u8]) -> Option<bool> {
