@@ -1,9 +1,10 @@
-use bald_args_diagnostics::Diagnostics;
+use bald_args_diagnostics::{ColorMode, Diagnostics};
 use bald_args_exports::{Export, Reports, Source};
 use bald_args_script::{load_dynamic_list, load_version_script};
 use bald_args_state::{CommonState, ElfLinkState, ParseState};
 use bald_args_tables::hint::{SECTION_ALIGN, TRADITIONAL_FORMAT};
 use bald_args_tables::settle::Files;
+use bald_args_threads::Threads;
 use bald_args_unresolved::DiagnosticPolicy;
 use bald_input_script::CliScriptOrder;
 use bald_version_script::{CheckedText, DynamicList};
@@ -163,6 +164,13 @@ pub fn settle_front(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> an
     if let Some(on) = asked.backward_references {
         diagnostics.set_warn_backrefs(on);
     }
+    if asked.one_thread {
+        state.common.threads = Threads::count(1);
+    }
+    if asked.plain_messages {
+        diagnostics.set_color(ColorMode::Never);
+    }
+    state.pe.force_exe_suffix |= asked.exe_suffix;
     settle_reports(asked, &mut state.diagnostics.args);
     let (args, dynamic) = (&mut state.common.args, &mut state.elf_dynamic);
     let exports = std::mem::take(&mut dynamic.exports);

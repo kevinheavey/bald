@@ -1,6 +1,7 @@
 //! Options about warnings and exports, for the driver that follows GNU ld. The
 //! parser passes on what they ask for after the words that `bald-args-plain` reads.
 use crate::hint::Hint;
+use bald_args_elf::Magic;
 use bald_args_exports::{Definition, Export, Source};
 use bald_args_state::{CommonState, ElfDynamicState, ElfLayoutState, ElfLinkState, InputState, OptimizationState};
 use bald_args_words::number::number;
@@ -13,6 +14,12 @@ pub enum Request {
     ListData,
     ListCppNew,
     ListCppTypeinfo,
+    /// Section GC keeps what other modules can use.
+    KeepExported,
+    /// `--no-nmagic` and `--no-omagic`: load whole pages.
+    WholePages {
+        nmagic: bool,
+    },
     Hint(Hint),
 }
 
@@ -25,6 +32,9 @@ impl Request {
             "--dynamic-list-data" => Self::ListData,
             "--dynamic-list-cpp-new" => Self::ListCppNew,
             "--dynamic-list-cpp-typeinfo" => Self::ListCppTypeinfo,
+            "--gc-keep-exported" => Self::KeepExported,
+            "--no-nmagic" => Self::WholePages { nmagic: true },
+            "--no-omagic" => Self::WholePages { nmagic: false },
             _ => Self::Hint(Hint::parse(arg)?),
         })
     }
@@ -57,6 +67,13 @@ impl Request {
             Self::ListCppTypeinfo => {
                 dynamic.args.dynamic_list_symbolic = true;
                 dynamic.exports.push(Export::CppTypeinfo);
+            }
+            Self::KeepExported => link.args.gc_keep_exported = true,
+            Self::WholePages { nmagic } => {
+                layout.args.magic = Magic::Normal;
+                if nmagic {
+                    layout.lld_nmagic = false;
+                }
             }
             Self::Hint(hint) => hint.set(input, common, layout, link, optimization),
         }

@@ -1343,13 +1343,13 @@ Two sessions share what is left. **90a** has `Opens` and `parse_options`.
 **Next**
 - Remove what `Search` assumes about `bald-input` ([stream 10](#stream-10-rust-equivalence)). It reads files in parallel, so
   move its choice of files into pure functions.
-- Cover the rest of the options. Of 455 names that Bald accepts for ELF in GNU mode on x86-64, 237 are proved. For 112 the
+- Cover the rest of the options. Of 455 names that Bald accepts for ELF in GNU mode on x86-64, 243 are proved. For 112 the
   reference gives an error, so the claim says nothing, and 73 are outside the claim: `-T`, and those in `unshared`, which
-  GNU ld for x86-64 refuses, whose values the reference ignores, or which stream 117 added. The other 33 are not proved. (Counted on 2026-12-24
+  GNU ld for x86-64 refuses, whose values the reference ignores, or which stream 117 added. The other 27 are not proved. (Counted on 2026-12-24
   with a link for each of the 553 names in Bald's catalogs. 98 names failed with every value that was tried, so they
   are not counted.) LLD mode is not covered. Left are:
-  - names that Bald and the reference both take: `--gc-keep-exported`, `-R`, `--just-symbols`, `-b`, `-G`, `-v`, `--version`, `--no-fork`,
-    `--stats`, `--perf` and `--[no-]incremental`, some of which a relink leaves out of its hash; `--no-color-diagnostics`, `--no-threads`, `--no-omagic`, `--no-nmagic`, `--force-exe-suffix`, and 16 options of LLVM's LTO;
+  - names that Bald and the reference both take: `-R`, `--just-symbols`, `-b`, `-G`, `-v`, `--version`, `--no-fork`,
+    `--stats`, `--perf` and `--[no-]incremental`, some of which a relink leaves out of its hash; and 16 options of LLVM's LTO;
   - some values: `--defsym` with a symbol or an expression, `--exclude-libs` with a list, `--build-id=uuid`, an empty `-soname`,
     `i386:x86-64` and `elf` for `--format` and `--oformat`, `-z start-stop-visibility=hidden` and `-plugin-opt=jobs=N`;
   - an interpreter named by `-I PATH`: after a leading `-static`, GNU ld still refuses shared libraries then, but not with

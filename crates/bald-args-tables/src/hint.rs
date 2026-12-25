@@ -56,6 +56,9 @@ pub enum Hint {
     WarnSectionAlign,
     VerboseOrder,
     PlainStartup,
+    OneThread,
+    PlainMessages,
+    ExeSuffix,
 }
 
 impl Hint {
@@ -159,6 +162,9 @@ impl Hint {
             "--warn-section-align" => Self::WarnSectionAlign,
             "--verbose-bp-section-orderer" => Self::VerboseOrder,
             "--no-bp-compression-sort-startup-functions" => Self::PlainStartup,
+            "--no-threads" => Self::OneThread,
+            "--no-color-diagnostics" => Self::PlainMessages,
+            "--force-exe-suffix" => Self::ExeSuffix,
             _ => return None,
         })
     }
@@ -237,6 +243,12 @@ impl Hint {
             Self::WarnSectionAlign => reports.section_align |= !common.args.no_warnings,
             Self::VerboseOrder => optimization.args.balanced_order.verbose = true,
             Self::PlainStartup => optimization.args.balanced_order.startup_compression = false,
+            Self::OneThread => reports.one_thread = true,
+            Self::PlainMessages => {
+                input.lld_options = true;
+                reports.plain_messages = true;
+            }
+            Self::ExeSuffix => reports.exe_suffix = true,
         }
     }
 }
