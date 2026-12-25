@@ -13,22 +13,20 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tarfile
 import tomllib
 import urllib.request
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+from corpus_store import fresh, sha256
 ROOT = Path(os.environ.get("RUST_CORPUS", Path.home()/"rust-corpus")).resolve()
 HOT_BYTES = int(os.environ.get("RUST_CORPUS_HOT_GB", "8")) << 30
 PINS = HERE/"crates.toml"
 LOCKS = HERE/"locks.txt"
 BASE = HERE/"base.tsv"
 MOUNTS = ("w", "vendor", "cap", "cas", "shim", "rust", "out", "job", "L", "proc", "dev", "tmp")
-
-
-def sha256(path):
-    with open(path, "rb") as file:
-        return hashlib.file_digest(file, "sha256").hexdigest()
 
 
 def key_of(value):
@@ -47,16 +45,6 @@ def write_json(path, value):
 def read_json(path):
     data = path.read_bytes()
     return json.loads(gzip.decompress(data) if path.suffix == ".gz" else data)
-
-
-def fresh(path):
-    """An empty directory. What a build made can be read-only."""
-    if path.exists():
-        for folder, _, _ in os.walk(path):
-            os.chmod(folder, 0o700)
-        shutil.rmtree(path)
-    path.mkdir(parents=True)
-    return path
 
 
 # Pins
