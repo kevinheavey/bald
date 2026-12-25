@@ -127,6 +127,9 @@ assumption that every shared library of the command is `intact` and `tidy`: no l
   at a multiple of 8 in memory.
 - `count` of a `Take` returns at most what it takes, `len` of a range is its length, and memchr's search for text returns.
 
+The assumptions hold together in one world ([DsoModel](../verification/aeneas/DsoModel.lean)). There, a library of 392 bytes meets every condition of `sound` and `complete`, and Bald reads it as
+the claim says ([DsoWitness](../verification/aeneas/DsoWitness.lean)). So the claim is not empty.
+
 Two differences are no faults. Bald keeps the definition of a version (`LibrarySymbol.marker`), which is no symbol of the program. And it checks more of the tables.
 
 The theorem speaks of `known`, which makes a `Library` from what the parser returns. The names of the definitions are those that the parser lists, and each has the answers of

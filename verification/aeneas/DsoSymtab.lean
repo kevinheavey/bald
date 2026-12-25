@@ -23,8 +23,8 @@ structure Found {σ : Type} [Foreign σ] [Calls σ] (d : List Std.U8) (hs : List
   versions : ∀ n, versions = some n → n.val = t.syms.val.length
   names : ∃ s, hs[h.sh_link.val]? = some s ∧ s.sh_type.val = 3 ∧ s.sh_offset.val + s.sh_size.val ≤ d.length ∧
     (t.strtab.val = field d s.sh_offset.val s.sh_size.val ∨ s.sh_size.val = 0) ∧ t.strtab.val.getLast? = some 0#u8
-  /-- The hash table is what its reader makes of some bytes, for all symbols. -/
-  hash : ∀ g, t.hash = some g → ∃ bytes narrow, bald_dso_gnu_hash.GnuHash.parse (σ := σ) bytes (Slice.len t.syms) narrow = ok (some g)
+  /-- The hash table is what its reader makes of some bytes, for all symbols, and the library has a section for it. -/
+  hash : ∀ g, t.hash = some g → (∃ x ∈ hs, x.sh_type.val = 0x6ffffff6) ∧ ∃ bytes narrow, bald_dso_gnu_hash.GnuHash.parse (σ := σ) bytes (Slice.len t.syms) narrow = ok (some g)
 
 /-- A zero byte ends the string table. -/
 theorem bounded_last {nm what : Str} {t v : Slice Std.U8}
@@ -150,13 +150,19 @@ theorem dynsym_ok (host : Host σ) (layout : Casts σ bald_elf_abi.Sym.Insts.Byt
       dsimp only at is ⊢
       subst is
       obtain rfl := passed kept3
-      obtain ⟨bytes,_,parsed⟩ := followed parsed
+      obtain ⟨bytes,rfl,parsed⟩ := followed parsed
+      obtain ⟨x,rfl,_⟩ := followed data_
+      have first := kind_found (kind := bald_elf_types.SHT_GNU_HASH) (fun a => rfl) iter found
+      have there : ∃ x ∈ hs.val, x.sh_type.val = 0x6ffffff6 := by
+        refine ⟨x,List.mem_of_find?_eq_some first.symm,?_⟩
+        have := List.find?_some first.symm
+        rw [of_decide_eq_true this,bald_elf_types.SHT_GNU_HASH]; rfl
       have size : Slice.len syms = count := UScalar.eq_of_val_eq (by simpa using len)
       rw [size]
       change dynsym.closure_5.Insts.CoreOpsFunctionFnOnceTupleShared4SliceU8OptionGnuHash.call_once (eh,count) bytes = _ at parsed
       unfold dynsym.closure_5.Insts.CoreOpsFunctionFnOnceTupleShared4SliceU8OptionGnuHash.call_once at parsed
       peel parsed with class_ read
-      exact ⟨bytes,_,parsed⟩
+      exact ⟨there,bytes,_,parsed⟩
 
 #print axioms dynsym_ok
 

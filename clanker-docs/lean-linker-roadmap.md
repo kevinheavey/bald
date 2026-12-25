@@ -2077,12 +2077,16 @@ hashes of the old names. The loader does not find these names either.
 
 **Proved** for a name that no object defines. [first_provider](../verification/aeneas/DsoProvider.lean): if Bald's parser has read each library of a list under the conditions of `sound`,
 `first_definition` takes the first library in which the reference has a supplier for the name (`SharedFile.supplier`), and its record is about that symbol. If it finds none, no library has one.
-There is one other case: the record is the definition of a version, and the reference leaves those out (`Marks`). The theorem holds for names without `@@` that the layout does not
+There is one other case: the record is the definition of a version of that file, and the reference leaves those out (`Marks`). A name that is none of `file.versions` rules it out. The theorem holds for names without `@@` that the layout does not
 give itself (`Outlook.supplied`), and for any order of the list. Stream 122 joins it with `Request.Chooses.provider`.
 
 **The assumptions below don't contradict each other.** [claim_holds](../verification/aeneas/DsoModel.lean) proves the claim in a world where all of them hold: the functions outside
 of the translation do there what the assumptions say. It needs a computer with 64 bits, and that Lean's types of the records are different (`Different`). Lean cannot decide the
 latter for two structures of the same size, such as the file header and a section header.
+
+**None of the theorems is empty.** [DsoWitness](../verification/aeneas/DsoWitness.lean) has a library of 392 bytes with one symbol. It is `intact` and `tidy`, the reference reads it, and in that world
+Bald's parser accepts it, both read the same (`sample_read`), and `first_definition` finds the symbol (`sample_found`). It has no `.gnu.hash`, so it doesn't show that the assumption
+`Covers` about a hash table can hold. The test shows that for real libraries.
 
 **Assumed**
 - `Cells`, for code that fills memory behind a shared reference: `Records::get` returns what its closure makes, a cell holds a map or none, and

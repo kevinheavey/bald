@@ -241,11 +241,12 @@ theorem unlabelled {α : Type} {path : String} {r : CoreLink.Result α} {a : α}
   cases r <;> simp_all [CoreLink.label,Except.mapError]
 
 /-- What a lookup in Bald's library says about the library that the reference reads, for any name without `@@`: there is a definition if the reference has one, and it is
-the reference's first symbol with the name. The one exception is the definition of a version, which the reference leaves out. -/
+the reference's first symbol with the name. The one exception is the definition of a version of the file, which the
+reference leaves out. -/
 def Looks (u : SharedObject (σ := σ)) (file : SharedFile) : Prop := ∀ k : Slice Std.U8, 0#u8 ∉ k.val → doubled k.val = none →
   (u.definition k = ok none ∧ (firsts file)[letters k.val]? = none) ∨
   ∃ d grows replaces align, u.definition k = ok (some d) ∧ u.enlarges_common d = ok grows ∧ u.displaces_common d = ok replaces ∧ u.copy_alignment d = ok align ∧
-    ((recorded d grows replaces align).marker (letters k.val) = true ∨
+    ((recorded d grows replaces align).marker (letters k.val) = true ∧ (∃ v ∈ file.versions, letters k.val = v ∨ letters k.val = v ++ "@" ++ v) ∨
       ∃ y, (firsts file)[letters k.val]? = some y ∧ (recorded d grows replaces align).is file y = true)
 
 /-- What the parser returned is what the reference reads from the same file. -/
@@ -276,7 +277,7 @@ theorem known_reads {content : cell.MapCell (σ := σ) → Option Map} {d fallba
   obtain ⟨n,g,atG,isDyn,oneG⟩ := mapped_single only'
   subst isDyn
   obtain ⟨l,t,s,x,isData,isSections,isEhdr,isVersym,isVersions,isLld,programs,read,asked_,dynamic,own1,own2,own3⟩ := comes.tables g h oneH oneG
-  obtain ⟨defs,needs,dyn',table,isDyn',linked,isNeeds,same_,each,are⟩ :=
+  obtain ⟨defs,needs,dyn',table,isDyn',linked,isNeeds,same_,each,all_,are⟩ :=
     beside_ok assumed.host assumed.defined_ assumed.half comes info usual contents ⟨isData,isSections,isEhdr,isVersym,isVersions⟩ oneH read
   have found6 : f.sections.toList.find? (·.kind == 6) = some (section_ n g) := by
     rw [← List.head?_filter,only_]; rfl
@@ -329,7 +330,7 @@ theorem known_reads {content : cell.MapCell (σ := σ) → Option Map} {d fallba
     refine ⟨read.source,read.listed (by rw [← read.syms]; exact first),by rw [read.syms]; omega,fun m is => ?_,plain.ended,fun g is => ?_⟩
     · rw [read.empty] at is; cases is
     · obtain ⟨no,from_⟩ := read.hash g is
-      obtain ⟨_,_,reads⟩ := read.found.hash g from_
+      obtain ⟨_,_,_,reads⟩ := read.found.hash g from_
       exact ⟨(table_ok assumed.words assumed.wides (by rw [count]; omega) big reads).1,no,tables s read.source g is⟩
   obtain ⟨record,tells,gets⟩ := definition_ok assumed.cells u s parsed
   obtain ⟨_,defines⟩ := comes.defines
@@ -348,7 +349,7 @@ theorem known_reads {content : cell.MapCell (σ := σ) → Option Map} {d fallba
   -- Each name that leads to a definition has a record, which is about the first symbol with the name or about the definition of a version.
   have leads (k : Slice Std.U8) (clean : 0#u8 ∉ k.val) (i : Nat) (found : named s.lookup k.val = some i) :
       ∃ d grows replaces align, u.definition k = ok (some d) ∧ u.enlarges_common d = ok grows ∧ u.displaces_common d = ok replaces ∧ u.copy_alignment d = ok align ∧
-        ((recorded d grows replaces align).marker (letters k.val) = true ∨
+        ((recorded d grows replaces align).marker (letters k.val) = true ∧ (∃ v ∈ file.versions, letters k.val = v ∨ letters k.val = v ++ "@" ++ v) ∨
           ∃ y, (firsts file)[letters k.val]? = some y ∧ (recorded d grows replaces align).is file y = true) := by
     obtain ⟨some_,inside,own⟩ := named_own plain clean found
     have tell := tells i inside
@@ -362,7 +363,7 @@ theorem known_reads {content : cell.MapCell (σ := σ) → Option Map} {d fallba
     rcases names_ok same_ inside row with ⟨shown,rfl,abs,func,empty,vers,called_⟩ | ⟨shown,r,rfl,defined_,_⟩ | ⟨not,_⟩
     · obtain ⟨⟨g,hg⟩,⟨r,hr⟩⟩ := common_some u (record i)
       obtain ⟨a,ha⟩ := align_some u (record i)
-      refine ⟨_,_,_,_,get,hg,hr,ha,.inl ?_⟩
+      refine ⟨_,_,_,_,get,hg,hr,ha,.inl (And.symm ?_)⟩
       -- The name is the version, or both joined.
       have text_ : letters k.val = letters (spelled s.lookup.strtab.val s.lookup.syms.val[i].st_name.val) ∨
           letters k.val = letters (spelled s.lookup.strtab.val s.lookup.syms.val[i].st_name.val) ++ "@" ++
@@ -387,6 +388,11 @@ theorem known_reads {content : cell.MapCell (σ := σ) → Option Map} {d fallba
       have ver : (record i).version.map (fun v => letters v.val) = some (letters (spelled s.lookup.strtab.val s.lookup.syms.val[i].st_name.val)) := by
         have : (record i).version.map (fun v => letters v.val) = ((record i).version.map (·.val)).map letters := by cases (record i).version <;> rfl
         rw [this,tell.version,ite_eq_left vers]; exact called_
+      refine ⟨⟨_,?_,text_⟩,?_⟩
+      · show _ ∈ defs'
+        have found_ := (same_.names _ vers).trans called_
+        obtain ⟨before,after,eq,_⟩ := List.lookup_eq_some_iff.mp found_
+        rw [all_,eq]; simp
       unfold LibrarySymbol.marker recorded
       dsimp only
       rw [ver,tell.sect,tell.kind,tell.size,abs,func,empty]
@@ -464,7 +470,7 @@ theorem known_reads {content : cell.MapCell (σ := σ) → Option Map} {d fallba
       rw [← is]; exact names_clean versions at_
     obtain ⟨j,found⟩ := own_named plain clean own
     obtain ⟨_,_,_,_,get,hg,hr,ha,is⟩ := leads k clean j found
-    exact ⟨_,about_ok get hg hr ha,is⟩
+    exact ⟨_,about_ok get hg hr ha,is.imp And.left id⟩
   classical
   have fst : (known u).definitions.map (·.1) = (listedKeys u).dedup.map fun k => letters k.val := by
     unfold known
