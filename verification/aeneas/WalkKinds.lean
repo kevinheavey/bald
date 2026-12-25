@@ -19,8 +19,8 @@ private theorem Kind.more {os : List (Visit σ)} {c : Choice} (o : Visit σ) (k 
   | placed m live r => exact .placed (List.mem_append_left _ m) live r
   | common => exact .common
 
-theorem steps_kind {files : Slice (ObjectFile (σ := σ))} {os : List (Visit σ)} {c : Choice} {clash : Bool}
-    (steps : Steps files os c clash) : Kind os c := by
+theorem steps_kind {files : Slice (ObjectFile (σ := σ))} {os : List (Visit σ)} {c : Choice} {many clash : Bool}
+    (steps : Steps files many os c clash) : Kind os c := by
   induction steps with
   | nil => exact .nothing
   | @snoc os o c next hit clash _ step ih =>
@@ -52,7 +52,7 @@ theorem steps_kind {files : Slice (ObjectFile (σ := σ))} {os : List (Visit σ)
         rcases r with rfl | rfl
         · cases weak <;> cases earlier <;>
             first | exact new 3 (.inr rfl) | exact new 1 (.inl rfl) | exact .placed m alive (.inl rfl)
-        · exact .placed m alive (.inr rfl)
+        · cases weak <;> cases many <;> cases earlier <;> first | exact .placed m alive (.inr rfl) | exact new 3 (.inr rfl)
 
 /-- **The inputs define no name as the linker does.** After the walk over a shard, a global is undefined, COMMON or
 defined by one of the symbols with its name. -/

@@ -24,17 +24,17 @@ private theorem own {inputs : Inputs (σ := σ)} (few : inputs.files.val.length 
   exact at_
 
 /-- What is assumed about one name: both linkers list the same definitions,
-Bald's load ranks order the weak ones, and tentative alignments are powers of two. -/
+Bald's load ranks order the weak ones and with --allow-multiple-definition the strong ones, and tentative alignments are powers of two. -/
 structure Named (inputs : Inputs (σ := σ)) (os : List (Visit σ)) (i : LinkResolve.Input) (turn : Visit σ → Nat)
     (row : Visit σ → Defn) (k : Nat) : Prop where
   lists : Lists turn row os (unmasked i) k
-  order : ∀ before o after, os = before ++ o :: after → ∀ p ∈ before, p.weak = true → o.weak = true →
+  order : ∀ before o after, os = before ++ o :: after → ∀ p ∈ before, Rivals inputs.policy.allow_multiple_def p o →
     bald_input_origin.Origin.loaded_before o.file.origin p.file.origin = ok (decide (turn o < turn p))
   powers : ∀ o ∈ os, o.tentative = true → ∃ k < 64, o.sym.st_value.val = 2^k
 
 /-- Without --allow-multiple-definition, Bald reports the name exactly if the
-reference has two strong definitions of it. If there are not two, its global
-has the definition that the reference picks. This holds in GNU and LLD mode. -/
+reference has two strong definitions of it. With the option, or if there are not
+two, its global has the definition that the reference picks. This holds in GNU and LLD mode. -/
 theorem shard_exact {inst : Table (σ := σ) T} {hears : Report (σ := σ) R} {on : Contents}
     {shows : T → Nat → Option (Global (σ := σ))} {Inv : T → Option Nat → List Place → Prop} (laws : Lawful inst on shows Inv)
     {inputs : Inputs (σ := σ)} (plain : Plain inputs) (few : inputs.files.val.length ≤ 2^32)
@@ -43,7 +43,7 @@ theorem shard_exact {inst : Table (σ := σ) T} {hears : Report (σ := σ) R} {o
     ∃ ids, Heard hears r ids out.2.2.2 ∧ ∀ p ∈ places on inputs.files.val.length, ∀ i turn row k,
       Named inputs (symbolsOf inputs on (places on inputs.files.val.length) (nameAt on p)) i turn row k →
         (nameAt on p ∈ ids ↔ inputs.policy.allow_multiple_def = false ∧ 2 ≤ (LinkResolve.strong (rows (ordinaryDefs (unmasked i)) k)).length) ∧
-        (¬2 ≤ (LinkResolve.strong (rows (ordinaryDefs (unmasked i)) k)).length → ∃ g c, shows out.1 (nameAt on p) = some g ∧ Holds g c ∧
+        (inputs.policy.allow_multiple_def = true ∨ ¬2 ≤ (LinkResolve.strong (rows (ordinaryDefs (unmasked i)) k)).length → ∃ g c, shows out.1 (nameAt on p) = some g ∧ Holds g c ∧
           Agree row (symbolsOf inputs on (places on inputs.files.val.length) (nameAt on p)) (unmasked i) k c (LinkPlan.oracle i k)) := by
   obtain ⟨ids,good,heard,_⟩ := walk_exact laws plain few inv empty ran
   refine ⟨ids,heard,fun p here i turn row k named => ?_⟩
@@ -51,9 +51,11 @@ theorem shard_exact {inst : Table (σ := σ) T} {hears : Report (σ := σ) R} {o
   · exact absurd rfl (none_ p here)
   · obtain ⟨twice,agrees⟩ := winner_exact inputs.files turn row steps (own few) named.order named.powers i k named.lists
     refine ⟨by rw [← report,← twice]; simp [and_comm],fun quiet => ⟨g,c,has,holds,agrees ?_⟩⟩
-    cases clash with
-    | false => rfl
-    | true => exact absurd (twice.mp rfl) quiet
+    rcases quiet with many | quiet
+    · exact .inr many
+    · cases clash with
+      | false => exact .inl rfl
+      | true => exact absurd (twice.mp rfl) quiet
 
 #print axioms shard_exact
 end bald_resolve_walk

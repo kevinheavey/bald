@@ -2,7 +2,8 @@ import SymbolStep
 
 /-! All occurrences of one name, in the order of a walk. The result depends
 only on which definitions there are: the strong one, else the largest
-tentative size, else the weak definition that was loaded first. -/
+tentative size, else the weak definition that was loaded first. With
+--allow-multiple-definition it is the strong one that was loaded first. -/
 open Aeneas Aeneas.Std Result
 set_option linter.unusedSimpArgs false
 namespace bald_resolve_walk
@@ -28,25 +29,29 @@ end Visit
 def start : Choice := ⟨0,.WeakUndef⟩
 
 /-- The steps of a walk, with whether any of them reported a collision. -/
-inductive Steps (files : Slice (ObjectFile (σ := σ))) : List (Visit σ) → Choice → Bool → Prop
-  | nil : Steps files [] start false
-  | snoc {os o c next hit clash} : Steps files os c clash →
-      Step files (show Std.U32 from o.source.file).val o.file o.sym o.gone (show Std.U32 from o.source.sym).val c next hit →
-      Steps files (os ++ [o]) next (clash || hit)
+inductive Steps (files : Slice (ObjectFile (σ := σ))) (many : Bool) : List (Visit σ) → Choice → Bool → Prop
+  | nil : Steps files many [] start false
+  | snoc {os o c next hit clash} : Steps files many os c clash →
+      Step files many (show Std.U32 from o.source.file).val o.file o.sym o.gone (show Std.U32 from o.source.sym).val c next hit →
+      Steps files many (os ++ [o]) next (clash || hit)
 
 /-- The larger of two numbers in a list, or zero. -/
 def largest (xs : List Nat) : Nat := xs.foldl max 0
 
+/-- The symbol that was loaded first. -/
+def first (turn : Visit σ → Nat) (rest : List (Visit σ)) (x : Visit σ) : Visit σ :=
+  rest.foldl (fun old new => if turn new < turn old then new else old) x
+
 /-- The result of a walk. `turn` numbers the files in the order in which they were loaded. -/
-def Settled (turn : Visit σ → Nat) (os : List (Visit σ)) (c : Choice) : Prop :=
+def Settled (turn : Visit σ → Nat) (many : Bool) (os : List (Visit σ)) (c : Choice) : Prop :=
   match os.filter (·.strong) with
-  | s :: _ => c = ⟨3,.Section s.source⟩
+  | s :: rest => c = ⟨3,.Section (if many then first turn rest s else s).source⟩
   | [] =>
     if os.filter (·.tentative) ≠ [] then ∃ size align, c = ⟨2,.Common size align⟩ ∧
         size.val = largest ((os.filter (·.tentative)).map (·.sym.st_size.val)) ∧
         align.val = largest ((os.filter (·.tentative)).map (·.sym.st_value.val))
     else match os.filter (·.weak) with
-      | w :: ws => c = ⟨1,.Section (ws.foldl (fun old new => if turn new < turn old then new else old) w).source⟩
+      | w :: ws => c = ⟨1,.Section (first turn ws w).source⟩
       | [] => c = start
 
 private theorem largest_snoc (xs : List Nat) (x : Nat) : largest (xs ++ [x]) = max (largest xs) x := by
@@ -90,7 +95,8 @@ private theorem rounded {raw align : Std.U64} (h : Rounds raw align) (power : �
     exact UScalar.eq_of_val_eq (value.1.trans is.symm)
 
 private theorem kept_ (turn : Visit σ → Nat) (rest : List (Visit σ)) (x : Visit σ) :
-    rest.foldl (fun old new => if turn new < turn old then new else old) x ∈ x :: rest := by
+    first turn rest x ∈ x :: rest := by
+  unfold first
   induction rest generalizing x with
   | nil => simp
   | cons y rest ih =>
@@ -101,15 +107,19 @@ private theorem kept_ (turn : Visit σ → Nat) (rest : List (Visit σ)) (x : Vi
       · rw [h]; simp
       · simp [h]
 
+/-- Two definitions between which the order of loading decides. -/
+def Rivals (many : Bool) (p o : Visit σ) : Prop :=
+  p.weak = true ∧ o.weak = true ∨ many = true ∧ p.strong = true ∧ o.strong = true
+
 /-- Any walk settles as `Settled` says, if the load order that Bald asks for is
 that of `turn`, and reports a collision exactly for a second strong definition. -/
 theorem settled (files : Slice (ObjectFile (σ := σ))) (turn : Visit σ → Nat)
-    {os : List (Visit σ)} {c : Choice} {clash : Bool} (walk : Steps files os c clash)
+    {os : List (Visit σ)} {c : Choice} {clash : Bool} {many : Bool} (walk : Steps files many os c clash)
     (own : ∀ o ∈ os, files.val[(show Std.U32 from o.source.file).val]? = some o.file)
-    (order : ∀ before o after, os = before ++ o :: after → ∀ p ∈ before, p.weak = true → o.weak = true →
+    (order : ∀ before o after, os = before ++ o :: after → ∀ p ∈ before, Rivals many p o →
       bald_input_origin.Origin.loaded_before o.file.origin p.file.origin = ok (decide (turn o < turn p)))
     (powers : ∀ o ∈ os, o.tentative = true → ∃ k < 64, o.sym.st_value.val = 2^k) :
-    Settled turn os c ∧ (clash = true ↔ 2 ≤ (os.filter (·.strong)).length) := by
+    Settled turn many os c ∧ (clash = true ↔ 2 ≤ (os.filter (·.strong)).length) := by
   induction walk with
   | nil => simp [Settled]
   | @snoc os o c next hit clash _ step ih =>
@@ -168,7 +178,7 @@ theorem settled (files : Slice (ObjectFile (σ := σ))) (turn : Visit σ → Nat
         have d : o.weak = true := by simp [Visit.weak,alive,plain,w]
         have flag : (o.sym.st_info.val / 16 == 2) = true := by simp [w]
         rw [flag] at *
-        have silent : (define c o.source true earlier).2 = false := by unfold define; split <;> simp
+        have silent : (define c o.source true earlier many).2 = false := by unfold define; split <;> simp
         refine ⟨?_,by simpa [adds,a,silent] using report⟩
         simp only [Settled,adds,a,b,d,Bool.false_eq_true,ite_false,ite_true,List.append_nil] at so ⊢
         split
@@ -192,11 +202,12 @@ theorem settled (files : Slice (ObjectFile (σ := σ))) (turn : Visit σ → Nat
               simp only [ws] at so
               have held := kept_ turn rest first
               rw [← ws,List.mem_filter] at held
-              generalize now : rest.foldl (fun old new => if turn new < turn old then new else old) first = old at so held
-              have ran := asked old.source old.file (by rw [so]) (by rw [so]) w (own old (List.mem_append_left _ held.1))
-              rw [order os o [] rfl old held.1 held.2 d] at ran
+              generalize now : bald_resolve_walk.first turn rest first = old at so held
+              have ran := asked old.source old.file (by rw [so]) (.inl ⟨by rw [so],by simp [w]⟩) (own old (List.mem_append_left _ held.1))
+              rw [order os o [] rfl old held.1 (.inl ⟨held.2,d⟩)] at ran
               have ran : decide (turn o < turn old) = earlier := by simpa using ran
               rw [so,← ran]
+              unfold bald_resolve_walk.first at now ⊢
               simp only [List.cons_append,List.foldl_append,List.foldl_cons,List.foldl_nil,now,define]
               by_cases t : turn o < turn old <;> simp [t]
       · have a : o.strong = true := by simp [Visit.strong,alive,plain,w]
@@ -205,20 +216,35 @@ theorem settled (files : Slice (ObjectFile (σ := σ))) (turn : Visit σ → Nat
         cases eq : os.filter (·.strong) with
         | cons s rest =>
           simp only [Settled,eq] at so
-          subst so
-          simp [Settled,adds,a,eq,define]
+          have hit : (define c o.source false earlier many).2 = true := by rw [so]; rfl
+          refine ⟨?_,by simp [adds,a,eq,hit]⟩
+          simp only [Settled,adds,a,eq,ite_true,List.cons_append]
+          cases many with
+          | false => rw [so]; rfl
+          | true =>
+            simp only [ite_true] at so ⊢
+            have held := kept_ turn rest s
+            rw [← eq,List.mem_filter] at held
+            generalize now : first turn rest s = old at so held
+            have ran := asked old.source old.file (by rw [so]) (.inr ⟨by rw [so],by simp [w],rfl⟩) (own old (List.mem_append_left _ held.1))
+            rw [order os o [] rfl old held.1 (.inr ⟨rfl,held.2,a⟩)] at ran
+            have ran : decide (turn o < turn old) = earlier := by simpa using ran
+            rw [so,← ran]
+            unfold first at now ⊢
+            simp only [List.foldl_append,List.foldl_cons,List.foldl_nil,now,define]
+            by_cases t : turn o < turn old <;> simp [t]
         | nil =>
           have low : c.rank < 3 := by
             simp only [Settled,eq] at so
             split at so
             · obtain ⟨_,_,rfl,_⟩ := so; simp
             · split at so <;> rw [so] <;> simp [start]
-          have result : define c o.source false earlier = (⟨3,.Section o.source⟩,false) := by
+          have result : define c o.source false earlier many = (⟨3,.Section o.source⟩,false) := by
             have : c.rank = 0 ∨ c.rank = 1 ∨ c.rank = 2 := by omega
             rcases this with r | r | r <;> simp [define,r]
           rw [eq] at report
           simp [Settled,adds,a,eq,result] at report ⊢
-          exact report
+          exact ⟨by simp [first],report⟩
 
 #print axioms settled
 end bald_resolve_walk

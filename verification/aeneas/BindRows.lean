@@ -252,8 +252,8 @@ private theorem not_before (x : bald_input_origin.Origin) {b} (ran : bald_input_
 /-- Where Bald's ranks are needed, they follow the order of loading. -/
 def Follows (inputs : Inputs (σ := σ)) (on : Contents) (nm : Nat) (files slots : List Nat) : Prop :=
   (∀ f ∈ inputs.files.val, ∃ b, bald_input_origin.Origin.loaded_before f.origin f.origin = ok b) ∧
-  ∀ (a b : Nat) x y, a < b → inputs.files.val[a]? = some x → inputs.files.val[b]? = some y → (∃ p ∈ visited inputs on nm a, p.weak = true) →
-    (∃ o ∈ visited inputs on nm b, o.weak = true) → bald_input_origin.Origin.loaded_before y.origin x.origin =
+  ∀ (a b : Nat) x y, a < b → inputs.files.val[a]? = some x → inputs.files.val[b]? = some y →
+    (∃ p ∈ visited inputs on nm a, ∃ o ∈ visited inputs on nm b, Rivals inputs.policy.allow_multiple_def p o) → bald_input_origin.Origin.loaded_before y.origin x.origin =
       ok (decide (files.idxOf (slots.getD b 0) < files.idxOf (slots.getD a 0)))
 
 private theorem from_file {inputs : Inputs (σ := σ)} {on : Contents} {nm a : Nat} (few : inputs.files.val.length ≤ 2^32) {o}
@@ -320,7 +320,7 @@ theorem SameName.exact {reg arc : List ByteArray} {opt : LinkOptions} {mode : Re
       simp only [turnOf,(slot mp).1,(slot mo).1]
       rw [once.idxOf_getElem,once.idxOf_getElem]
       exact below lt (small p)
-  · intro before o after split p mp weakp weako
+  · intro before o after split p mp rivals
     have walk := walked rising inputs.files.val.length
     rw [split,List.pairwise_append] at walk
     obtain ⟨a,b,le,pa,ob,same⟩ := walk.2.2 p mp o List.mem_cons_self
@@ -328,7 +328,7 @@ theorem SameName.exact {reg arc : List ByteArray} {opt : LinkOptions} {mode : Re
     obtain ⟨fo,ato⟩ := from_file few ob
     obtain ⟨self,ranks⟩ := follows files order
     rcases Nat.lt_or_eq_of_le le with lt | rfl
-    · rw [ranks a b _ _ lt atp ato ⟨p,pa,weakp⟩ ⟨o,ob,weako⟩]
+    · rw [ranks a b _ _ lt atp ato ⟨p,pa,o,ob,rivals⟩]
       congr 1
       simp only [turnOf,fp,fo,decide_eq_decide]
       have ne : files.idxOf (slots.getD b 0) ≠ files.idxOf (slots.getD a 0) := by

@@ -100,8 +100,10 @@ pub fn prepare_link_expanded<'link>(
         Default::default()
     };
     let mut dependent_libraries = bald_elf_driver_inputs::DependentLibraries::default();
+    // Of several strong definitions, linkers keep the one that they load first.
+    let exact_load_order = args.elf.linking.no_cross_refs_from.is_some() || args.common.allow_multiple_def;
     let roots = bald_resolve_extract_types::Roots {
-        record_load_order: args.elf.linking.no_cross_refs_from.is_some(),
+        record_load_order: exact_load_order,
         excluded_libraries: &args.elf.dynamic.exclude_libs,
         expressions: Some(&expression_plan),
         undefined: &extract_only,
@@ -442,6 +444,7 @@ pub fn prepare_link_expanded<'link>(
         },
         roots: bald_elf_archive_prepare::Roots {
             cross_ref_frontiers: args.elf.linking.no_cross_refs_from.is_some(),
+            record_load_order: exact_load_order,
             excluded_libraries: &args.elf.dynamic.exclude_libs,
             expressions: Some(&expression_plan),
             undefined: &args.elf.dynamic.undefined,
