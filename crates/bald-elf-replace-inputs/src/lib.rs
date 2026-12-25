@@ -263,12 +263,21 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
     ) -> FxHashSet<Vec<u8>> {
         let key = |n: &Vec<u8>| bald_input_name::name_key(self.keys, n);
         let wanted = Wanted::new(names.iter().map(|name| (key(name), name)));
-        let other =
-            |key: &[u8]| std::str::from_utf8(key).is_ok_and(|key| !keys.contains(&bald_elf_replace_old::stable(key)));
+        // The full link's record does not say what an object names that a patch laid out whole since.
+        let again = self.state.iter().flat_map(|state| &state.objects).filter(|object| object.present.is_none());
+        let again: FxHashSet<&str> = again.map(|object| object.key.as_str()).collect();
+        let other = |key: &[u8]| {
+            let key = std::str::from_utf8(key).map(bald_elf_replace_old::stable);
+            key.is_ok_and(|key| !keys.contains(&key) && !again.contains(key.as_str()))
+        };
         let entries: Vec<_> = self.loaded.index.iter().collect();
         let mut named: FxHashSet<Vec<u8>> = (par.into_iter(entries))
-            .filter(|(key, _)| other(key))
-            .flat_map_iter(|(_, entry)| entry.meta().iter().filter_map(|m| wanted.get(m).copied().cloned()))
+            .flat_map_iter(|(key, entry)| {
+                // Few objects have one of them.
+                let mut found = entry.meta().iter().filter_map(|m| wanted.get(m).copied()).peekable();
+                let other = found.peek().is_some() && other(key);
+                found.filter(move |_| other).cloned()
+            })
             .collect();
         for object in self.state.iter().flat_map(|state| &state.objects).filter(|object| !keys.contains(&object.key)) {
             // A copy it holds spare, the image's being another object's,

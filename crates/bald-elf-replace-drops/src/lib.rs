@@ -168,16 +168,21 @@ pub fn harmless(
                 }),
             };
             // A weak definition here may have lost, and its code stay for a local name. The image tells which one won by its
-            // address. (One that the link folded is not the one here, which has a place, though its address can be the same.)
+            // address, or does not name it if the link left that one out. (One that the link folded is not the one here,
+            // which has a place, though its address can be the same.)
             let folded = |name: &[u8]| image.folds.as_deref().is_some_and(|folds| folds.named(name).is_some());
             let wins = |symbol: &Symbol, name: &[u8]| {
-                let winner = || image.globals(par, &FxHashSet::from_iter([name])).remove(name).flatten();
-                let place = || place(symbol.shndx as usize).filter(|&address| address != u64::MAX);
-                symbol.binding() == STB_GLOBAL
-                    || !folded(name)
-                        && winner().zip(place()).is_none_or(|(winner, address)| {
-                            PrevailingWeak::check(address, symbol, name, &winner).is_some()
-                        })
+                if symbol.binding() == STB_GLOBAL {
+                    return true;
+                }
+                match image.globals(par, &FxHashSet::from_iter([name])).get(name) {
+                    Some(Some(winner)) => {
+                        let place = place(symbol.shndx as usize).filter(|&address| address != u64::MAX);
+                        let here = |address| PrevailingWeak::check(address, symbol, name, winner).is_some();
+                        !folded(name) && place.is_none_or(here)
+                    }
+                    several => several.is_some(),
+                }
             };
             if !wins(symbol, &name) {
                 continue;
@@ -189,9 +194,9 @@ pub fn harmless(
             let siblings: FxHashSet<Vec<u8>> = symbols
                 .iter()
                 .filter(|s| s.shndx == symbol.shndx && s.binding() != STB_LOCAL)
-                .filter_map(|s| elf.symbol_name(table, *s))
-                .filter(|&other| other != name)
-                .map(<[u8]>::to_vec)
+                .filter_map(|s| Some((s, elf.symbol_name(table, *s)?)))
+                .filter(|&(s, other)| other != name && wins(s, other))
+                .map(|(_, other)| other.to_vec())
                 .collect();
             let Some(start) = UnreferencedSection::check(
                 section,
@@ -221,6 +226,7 @@ pub fn harmless(
                     Ok(sections.iter().copied().filter(|&i| live(i) || of(i).any(|n| used.contains(n))).collect())
                 },
                 &|i| if known(path, i) { Ok(()) } else { Err(untold()) },
+                &wins,
             )?
             else {
                 break;
@@ -413,7 +419,7 @@ type Alive<'a> = dyn Fn(&Defined, &[usize]) -> Result<Vec<usize>, String> + 'a;
 
 /// Of `sections`, what [`reached`] gives from the first, those a full link
 /// drops with it: none that `alive` tells something else still uses (by
-/// the names each defines), none another section of the object the link
+/// the names each defines that `wins`), none another section of the object the link
 /// placed (`kept`) refers to, and none such a section reaches. `None` where
 /// that reaches the first, which then stays as well. A section that refers
 /// to one of them must be one the link keeps (`stays`), or no drop is told.
@@ -423,6 +429,7 @@ fn unused_of(
     (sections, kept): (Vec<usize>, &dyn Fn(usize) -> bool),
     alive: &Alive<'_>,
     stays_kept: &dyn Fn(usize) -> Result<(), String>,
+    wins: &dyn Fn(&Symbol, &[u8]) -> bool,
 ) -> Result<Option<Vec<usize>>, String> {
     if sections.len() < 2 {
         return Ok(Some(sections));
@@ -447,7 +454,9 @@ fn unused_of(
     }
     let mut names = Defined::default();
     for symbol in symbols.iter().filter(|s| s.binding() != STB_LOCAL && s.in_section()) {
-        if let Some(name) = elf.symbol_name(table, *symbol).filter(|_| sections.contains(&(symbol.shndx as usize))) {
+        if let Some(name) = elf.symbol_name(table, *symbol).filter(|_| sections.contains(&(symbol.shndx as usize)))
+            && wins(symbol, name)
+        {
             names.entry(symbol.shndx as usize).or_default().push(name.to_vec());
         }
     }
@@ -479,7 +488,7 @@ fn unused_of(
 /// refer to each, and those that refer to each global name: also to one
 /// that the object defines, since another object's copy may have won. An
 /// unwind record refers for the function that it describes, and a section
-/// of a group for the next one.
+/// of a group for the next one. A section that is not `there` refers to nothing.
 pub struct Facts {
     pub defines: rustc_hash::FxHashMap<usize, Vec<Vec<u8>>>,
     pub referred: rustc_hash::FxHashMap<usize, Vec<usize>>,
@@ -493,6 +502,7 @@ impl Facts {
         key: &str,
         image: &Image<'_>,
         wanted: &dyn Fn(&[u8]) -> bool,
+        there: &dyn Fn(usize) -> bool,
     ) -> Option<Self> {
         let elf = bald_elf_replace_elf::Elf::parse(object(shelf, key)?)?;
         let table = elf.sections.iter().position(|section| section.kind == bald_elf_types::SHT_SYMTAB)?;
@@ -570,7 +580,8 @@ impl Facts {
             // Unwind records hold for the functions they describe.
             if elf.section_name(from) == Some(&b".eh_frame"[..]) {
                 let at = |sym: u32| symbols.get(sym as usize).filter(|s| s.in_section()).map(|s| s.shndx as usize);
-                for (function, named) in bald_elf_replace_eh::users::of(elf.bytes(from)?, &elf.relas(par, i)?, at)? {
+                let users = bald_elf_replace_eh::users::of(elf.bytes(from)?, &elf.relas(par, i)?, at)?;
+                for (function, named) in users.into_iter().filter(|&(function, _)| there(function)) {
                     for sym in named {
                         if let Some(to) = at(sym).filter(|&to| to != function) {
                             referred.entry(to).or_default().push(function);
@@ -584,6 +595,9 @@ impl Facts {
                         }
                     }
                 }
+                continue;
+            }
+            if !there(from) {
                 continue;
             }
             bald_elf_replace_references::of(from, &elf.relas(par, i)?, &symbols, &mut |target| {

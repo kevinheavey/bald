@@ -15,8 +15,8 @@ use rustc_hash::{FxHashMap, FxHashSet};
 const RIVAL: &str = "an object that the link collected defines a name that a changed one defines weakly";
 
 /// Fail if an edited object defines weakly a name that the image lacks, an object that the patch lays out refers to it
-/// (which can be an unchanged one, whose function is used again) or, by a local name, to the code that it names, and an
-/// unchanged object defines it too. (A later edit would find that code under the name.) A strong
+/// (which can be an unchanged one, whose function is used again), and an unchanged object defines it too. Also if an object
+/// that is laid out whole can have such code for another reason: a later edit would find it under the name. A strong
 /// definition or an earlier one wins over the edited object's. Another copy of the same group does no harm if it is the
 /// same, or if its place is looked at.
 pub(super) fn settle(
@@ -25,14 +25,13 @@ pub(super) fn settle(
     shelf: &Shelf<'_, '_, '_>,
     changed: &[Changed<'_>],
 ) -> Result<(), String> {
-    let edited = || changed.iter().filter(|c| c.old.present.is_none() && c.old.was.is_none());
+    let whole = || changed.iter().filter(|c| c.old.present.is_none());
+    let edited = |c: &Changed<'_>| c.old.present.is_none() && c.old.was.is_none();
+    let weak =
+        |c: &Changed<'_>, i: usize| c.object.symbols[i].binding() == STB_WEAK && c.object.symbols[i].in_section();
     let mut names: FxHashSet<&[u8]> = FxHashSet::default();
-    for c in edited() {
-        for (i, symbol) in c.object.symbols.iter().enumerate() {
-            if symbol.binding() == STB_WEAK && symbol.in_section() {
-                names.insert(c.object.symbol_name(i));
-            }
-        }
+    for c in whole() {
+        names.extend((0..c.object.symbols.len()).filter(|&i| weak(c, i)).map(|i| c.object.symbol_name(i)));
     }
     if names.is_empty() {
         return Ok(());
@@ -42,32 +41,32 @@ pub(super) fn settle(
     if names.is_empty() {
         return Ok(());
     }
+    let mut own: FxHashSet<&[u8]> = FxHashSet::default();
+    for c in whole().filter(|c| edited(c)) {
+        own.extend((0..c.object.symbols.len()).filter(|&i| weak(c, i)).map(|i| c.object.symbol_name(i)));
+    }
     // Whether an edited object refers to it.
     let mut used: FxHashMap<&[u8], bool> = FxHashMap::default();
-    for c in changed {
-        let edited = c.old.present.is_none() && c.old.was.is_none();
-        let mut by_local: FxHashSet<usize> = FxHashSet::default();
+    for c in changed.iter().filter(|_| own.iter().any(|name| names.contains(name))) {
         for section in 0..c.object.elf.sections.len() {
             let relocations = c.object.relocations_of(par, section);
             let symbols = relocations.iter().map(|rela| rela.sym as usize);
-            let (locals, globals): (Vec<_>, Vec<_>) = symbols
-                .filter(|&i| i < c.object.symbols.len())
-                .partition(|&i| c.object.symbols[i].binding() == STB_LOCAL);
-            for name in globals.into_iter().map(|i| c.object.symbol_name(i)).filter(|name| names.contains(name)) {
-                *used.entry(name).or_default() |= edited;
-            }
-            // (Unwind records and debug information keep nothing.)
-            let keeps = c.object.elf.sections[section].flags & SHF_ALLOC != 0;
-            if edited && keeps && c.object.section_name(section) != b".eh_frame" {
-                let others = locals.into_iter().map(|i| c.object.symbols[i].shndx as usize).filter(|&to| to != section);
-                by_local.extend(others);
+            let global = symbols.filter(|&i| c.object.symbols.get(i).is_some_and(|s| s.binding() != STB_LOCAL));
+            for name in global.map(|i| c.object.symbol_name(i)) {
+                if names.contains(name) && own.contains(name) {
+                    *used.entry(name).or_default() |= edited(c);
+                }
             }
         }
-        for (i, symbol) in c.object.symbols.iter().enumerate().filter(|_| !by_local.is_empty()) {
-            if symbol.binding() == STB_WEAK && symbol.in_section() && by_local.contains(&(symbol.shndx as usize)) {
-                used.extend(names.get(c.object.symbol_name(i)).map(|name| (*name, true)));
-            }
-        }
+    }
+    // An object that is laid out again unchanged has such code too, of a definition that lost.
+    for c in
+        whole().filter(|c| (0..c.object.symbols.len()).any(|i| weak(c, i) && names.contains(c.object.symbol_name(i))))
+    {
+        let sections = kept_otherwise(par, &c.object);
+        let kept = |i: &usize| weak(c, *i) && sections.contains(&(c.object.symbols[*i].shndx as usize));
+        let kept = (0..c.object.symbols.len()).filter(kept).filter_map(|i| names.get(c.object.symbol_name(i)));
+        used.extend(kept.map(|name| (*name, true)));
     }
     if used.is_empty() {
         return Ok(());
@@ -100,7 +99,7 @@ pub(super) fn settle(
             let Some(&edits) = used.get(name).filter(|_| symbol.binding() != STB_LOCAL && symbol.in_section()) else {
                 continue;
             };
-            let mut mine = edited().map(|c| &c.object).filter(|object| {
+            let mut mine = whole().map(|c| &c.object).filter(|object| {
                 let mut globals = object.symbols.iter().enumerate();
                 globals.any(|(i, s)| s.binding() != STB_LOCAL && s.in_section() && object.symbol_name(i) == name)
             });
@@ -115,4 +114,24 @@ pub(super) fn settle(
         }
     }
     Ok(())
+}
+
+/// The sections of an object that can stay though nothing uses one of the global names there: another one of its loaded
+/// sections refers to it by a local symbol, or it has more global names. (Unwind records and debug information keep nothing.)
+fn kept_otherwise(par: &bald_par::Par, object: &Object<'_>) -> FxHashSet<usize> {
+    let mut sections = FxHashSet::default();
+    let loaded = |&i: &usize| object.elf.sections[i].flags & SHF_ALLOC != 0 && object.section_name(i) != b".eh_frame";
+    for from in (0..object.elf.sections.len()).filter(loaded) {
+        for rela in object.relocations_of(par, from).iter() {
+            let local = object.symbols.get(rela.sym as usize).filter(|s| s.binding() == STB_LOCAL && s.in_section());
+            sections.extend(local.map(|symbol| symbol.shndx as usize).filter(|&to| to != from));
+        }
+    }
+    let mut named = FxHashSet::default();
+    for symbol in object.symbols.iter().filter(|symbol| symbol.binding() != STB_LOCAL && symbol.in_section()) {
+        if !named.insert(symbol.shndx) {
+            sections.insert(symbol.shndx as usize);
+        }
+    }
+    sections
 }
