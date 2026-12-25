@@ -1181,10 +1181,10 @@ modules = { Straight = [], RunPacking = [], AlignUp = [], PackedInput = ["packed
 
 [layout-bin-order]
 parallel = true
-roots = ["crate::store", "crate::sort_linked", "crate::_::key"]
-include = ["bald_input_types::InputSectionId", "bald_input_types::FileId", "bald_input_types::SectionId", "bald_input_types::_::cmp", "bald_input_types::_::eq", "bald_input_types::_::partial_cmp", "bald_layout_merge_types::OutputSectionId"]
+roots = ["crate::store", "{impl crate::Rows for _}", "crate::sort_linked", "crate::_::key"]
+include = ["bald_input_types::InputSectionId", "bald_input_types::FileId", "bald_input_types::SectionId", "bald_input_types::_::cmp", "bald_input_types::_::eq", "bald_input_types::_::partial_cmp", "bald_input_types::_::file", "bald_input_types::_::section", "bald_input_types::_::index", "bald_layout_placement::Placement", "bald_layout_placement::PlacementTarget", "bald_layout_merge_types::OutputSectionId"]
 cases = "StoredOffsetsCases"
-modules = { LoopRounds = [], IteratorStream = [], StoredOffsets = ["store_exact"], LinkedSort = ["sort_exact", "less", "key_address"] }
+modules = { LoopRounds = [], IteratorStream = [], StoredOffsets = ["store_exact"], StoredRows = ["writes_exact", "rows_exact"], LinkedSort = ["sort_exact", "less", "key_address"] }
 
 [layout-default-order]
 roots = ["crate::arrange"]

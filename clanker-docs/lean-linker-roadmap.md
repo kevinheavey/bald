@@ -687,9 +687,8 @@ shows. It has a copy of the conditions, so change both together:
     the row, or the fields of `Stored`, to functions costs up to 25,000 instructions in an ordinary link of 7,000 sections and up to five
     for each section with `--unique`. So a closure of its own for `--unique` does not help.
   - Sorts: [StoredOffsets](../verification/aeneas/StoredOffsets.lean) proves that `store` gives each input the offset that it is paired
-    with and changes no other row. The callers pair the inputs with the result of `assign`. Assumed is the write in `Rows` in
-    [lib.rs](../crates/bald-layout-bin-order/src/lib.rs), `self[input.file().index()][input.section().index()].offset = offset`. Aeneas
-    rejects a write through a slice of mutable slices, and stream 79 does not plan to change that.
+    with and changes no other row, and [StoredRows](../verification/aeneas/StoredRows.lean) that the write to the rows of the files
+    does this (`rows_exact`). Assumed is that the callers pair the inputs with the result of `assign`.
   - 4,096 or more offsets of SHF_LINK_ORDER sections: the parallel loop with `rows[section.section().index()].offset = offset` in
     [lib.rs](../crates/bald-layout-bin-ordering/src/lib.rs) is assumed as a whole.
 - The COMMON symbols of a section are one block, and `s.commons` has the offsets that `pack_checked` gave them from the end of the
