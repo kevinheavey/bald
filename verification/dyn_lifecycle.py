@@ -10,10 +10,11 @@ import subprocess
 import sys
 import tempfile
 
+from freestanding_loader import freestanding_loader
 from lean_replay import lean_command
 
 
-LOADER = os.environ.get("BALD_FREESTANDING_LOADER", "/lib64/ld-linux-x86-64.so.2")
+LOADER = freestanding_loader()
 
 
 def hook(c):

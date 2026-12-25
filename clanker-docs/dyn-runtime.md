@@ -200,8 +200,9 @@ scripts/check-relr-proof.sh --dynamic
 ```
 
 The freestanding lifecycle, mixed and runtime fixtures call the loader's
-finalizer without linking libc. On glibc 2.39 that can trigger an assertion
-in `_dl_fini`. Set `BALD_FREESTANDING_LOADER` to the absolute path of the
+finalizer without linking libc. On glibc 2.39 that triggers an assertion
+in `_dl_fini`, with the files of GNU ld and LLD as well, so there the
+fixtures skip their checks. Set `BALD_FREESTANDING_LOADER` to the absolute path of the
 [Debian glibc 2.41 loader](dyn-glibc.md) to run these fixtures with it.
 CI extracts the loader into a temporary directory and verifies its digest.
 This setting leaves the Python process and its system loader unchanged.
