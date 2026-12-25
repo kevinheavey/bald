@@ -722,12 +722,12 @@ are about single functions. Stream 84 should remove the last of these:
 - `NameInputs::read_all` runs `read_chunk` once for each chunk of `NAME_CHUNK` inputs, with that chunk's part of the three slices, and collects the
   results in order. The model in `[layout-bin-merge-names.models]` does this one chunk after the other. It stands for the zipped `chunks_mut`,
   `enumerate`, `map` and `collect` in Rust, which Aeneas rejects because the slices hold borrows.
-- `dedup_frags` calls `merge_names` and then `dedup_named`, with its own sections in both.
-- `finish_merge_dedup` calls `names_of_outputs`, `place_names`, `bases_in` and `rebase` in this order, with these shards and its output
-  sections, and later steps only make the sections larger. [names_of_placed and rests_of_names](../verification/aeneas/MergeStageNames.lean) prove the rest.
-- On the grouped route, `room` returns as many records as it is asked for, `scan_reusing` gives each range of
-  `group_bounds` to one call and keeps their order, `place_all` splits the rows by `frag_start`, and `dedup_in_batches` goes on from one
-  `batch_end` to the next.
+- `dedup_frags` calls `merge_names` and then `dedup_named`, with its own sections in both, and `prescan_grouped` does the same with `scan`, `merge_names` and `dedup`.
+- `finish_merge_dedup` calls `place_shards` with these shards and its output sections, then `rebase_tables`, which calls `rebase_table` once for
+  each table with the bases of its section, and later steps only make the sections larger. [names_of_placed and rests_of_names](../verification/aeneas/MergeStageNames.lean) prove the rest.
+- On the grouped route, `room` returns as many records as it is asked for. The model of `place_shards` says that each shard runs `place` once and that the
+  table then has every row that one of them wrote. The Rust test `shards_share_a_table` and the case `ShardPlaced` compare it with a run of four threads.
+  A section of a linker script's block may have at most 2^32 - 2^27 bytes in `dedup_in_batches_sound`, because a group counts its fragments in 32 bits.
 
 **Assumptions about unwind records.** [FrameClaims](../verification/aeneas/FrameClaims.lean) proves `UnwindClaim` from
 `Supplied`. These are facts about Bald's own code, which stream 88 still
@@ -1316,8 +1316,7 @@ One session has everything that is left. Bald never removes single fragments.
   and both routes. For the ordinary route, `section_rests`, `hashed_row`, `exact_row` and `rested_of_section` lead there from
   `merge_shard_sound`, and `exact_named` and `hashed_named` in [MergeNamedRows](../verification/aeneas/MergeNamedRows.lean) give the rows
   of every table that `dedup_named` makes. `fit_of_named` in [MergeNamesFit](../verification/aeneas/MergeNamesFit.lean) derives what it needs of the names from the result of `merge_names`.
-  What is left is `finish_merge_dedup`. Aeneas rejects it, because it
-  uses `ParIteratorExt`, whose methods return `impl Fn`.
+  What is left is `finish_merge_dedup`, of which two steps have proofs (see below).
 - For `tables`, `tables_of_accepted` needs only that a row names a table of the list, and that the section has the flags of an accepted one. For
   `cut`, `cut_of_scan` in [MergeStageCut](../verification/aeneas/MergeStageCut.lean) leads from the scan of a section in Bald's file to
   the reference's part in its edited copy, if `is_mergeable` accepts the section and `stored` in `bald-input-types` reads it.
@@ -1325,14 +1324,11 @@ One session has everything that is left. Bald never removes single fragments.
   it has SHF_COMPRESSED, so merged ones have no entry in `decompressed`. `kept_exact` in
   [SectionKept](../verification/aeneas/SectionKept.lean) proves the test for this. `loaded_kept` in [ContentsRefuse](../verification/aeneas/ContentsRefuse.lean) proves that the serial loop of `parse_for_link` makes no new contents for one. The parallel path is not translated.
 - Use [the parallel scan and the grouped route](aeneas.md#merged-strings-and-constants) in `Computed`. `rested_of_shelves` gives `rests_of_names` the rows
-  of the grouped route, for any number of batches. What is left is that the callers of the proved functions pass the results on as it expects. Aeneas still rejects them:
-
-  | Function | What Aeneas rejects |
-  |---|---|
-  | `place_all` | `split_at_mut` in the closure of a `map` that collects the tables: "nested mutable borrows". As a loop that pushes the tables it translates, but the Lean does not type-check, because the model of `Vec::push` returns no backward function |
-  | `dedup_in_batches` | It passes a slice of `&[u8]` on in a loop: an internal error, also with the pin of 24 December 2026. `group_bounds` and `batch_end` have proofs |
-  | `finish_merge_dedup` | Many internal errors in one long function. What `Computed` needs is in functions with proofs: `names_of_outputs`, `place_names`, `bases_in` and `rebase`. That it calls them in this order, with its own shards and output sections, is read from the code. `names_apart` shows that no two names share an output section |
-
+  of the grouped route, for any number of batches, and `shelves_of_routed` gets the shards for it from `dedup_in_batches` or from `scan` and `dedup`. What is left
+  is in `prescan_grouped` and `finish_merge_dedup`, their callers. `prescan_grouped` translates, but a theorem about it needs `merge_names`, which has an entry of its own.
+- `finish_merge_dedup` is not translated as a whole. `place_shards_sound` in [ShardPlaces](../verification/aeneas/ShardPlaces.lean) proves how it numbers and places
+  the names, and `rebase_table_sound` how it moves the rows of one table. The loop over all tables (`rebase_tables`) needs a fork with `for_each_par`, which
+  `ParModel` must then define. The step that finishes the tables (`finish_table`) needs a function of its own, since an iterator that owns `&mut` slices does not translate.
 - For the blocks of a linker script, `merge_grouped` in `bald-layout-script-merge` places the shards with the same `lay_shards` and `rebase` as the
   ordinary route, so `lay_shards_sound` and `rebase_ends` cover it. That it passes the shards on in order is read from the code.
 - [These functions return](aeneas.md#merged-strings-and-constants), within limits that Bald checks, and all shards of a link return with one array

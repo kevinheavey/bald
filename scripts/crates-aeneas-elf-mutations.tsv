@@ -530,6 +530,8 @@ NamePlaced	layout-bin-merge-finish	src/lib.rs	lay_shards(0, regions)	lay_shards(
 RegionsLaid	layout-bin-merge-finish	src/lib.rs	size = bases[shard] + length;	size += length;	some ([10, 0, 16, 19], 26)	some ([10, 0, 16, 18], 25)	ShardRegions	lay_shards_sound
 RegionsNamed	layout-bin-merge-finish	layout-bin-merge-dedup:src/lib.rs	(shards[sh].sizes[name], shards[sh].aligns[name])	(shards[0].sizes[name], shards[sh].aligns[name])	some [(7, 1), (9, 8)]	some [(7, 1), (7, 8)]	ShardNames	name_regions_ends
 NamesPlaced	layout-bin-merge-finish	src/lib.rs	sections[index].size = size;	sections[index].size = size - 1;	some ([22], [[10, 16], [0, 0]])	some ([21], [[10, 16], [0, 0]])	ShardNames	place_names_ends
+ShardsPlaced	layout-bin-merge-finish	src/lib.rs	names_of_outputs(osec_of, sections.len())	names_of_outputs(osec_of, sections.len() - 1)	some ([22], [[10, 16]])	none	ShardPlaces	place_shards_sound
+TableRebased	layout-bin-merge-finish	src/lib.rs	par.iter_mut(frags).with_min_len	par.iter_mut(&mut frags[1..]).with_min_len	some [207, 109]	some [7, 109]	ShardPlaces	rebase_table_sound
 EqualGroups	layout-bin-merge-equal	src/lib.rs	if representative.index() == index {	if representative.index() != index {	some ([0, 1, 0, 1], [0, 1, 0, 1], [0, 1])	some ([0, 1, 0, 1], [0, 0, 0, 0], [2, 3])	MergeEqual	group_equal_sound
 PartsCut	layout-bin-merge-dedup	layout-bin-merge-parts:src/lib.rs	|nul| start + part + nul + 1);	|nul| start + part + nul);	some [(0, 5), (5, 7)]	some [(0, 4), (4, 6), (6, 7)]	MergeParts	cut_sound
 PartsFilled	layout-bin-merge-dedup	layout-bin-merge-parts:src/lib.rs	filled[shard] = at + 1;	filled[shard] = at;	some [7, 0, 5, 10]	some [7, 5, 0, 10]	MergeFill	part_filled
@@ -545,6 +547,10 @@ GroupRecorded	layout-bin-merge-dedup	layout-bin-merge-grouped:src/lib.rs	self.fr
 GroupsBounded	layout-bin-merge-dedup	layout-bin-merge-grouped:src/lib.rs	if start != merge_inputs.len() {	if start == merge_inputs.len() {	some [0]	some [0, 0]	MergeBounds	group_bounds_sound
 BatchEnded	layout-bin-merge-dedup	layout-bin-merge-grouped:src/lib.rs	    data.len()	    data.len() + 1	some 2	some 3	MergeBounds	batch_end_sound
 ScratchCleared	layout-bin-merge-dedup	layout-bin-merge-grouped:src/lib.rs	group.records.clear();	let _ = group.records.len();	some 0	some 1	MergeRecorded	scan_group_sound
+TablesCut	layout-bin-merge-dedup	layout-bin-merge-grouped:src/lib.rs	split_at_mut(starts[input + 1] - starts[input]);	split_at_mut(starts[input + 1]);	some [2, 0, 3]	none	MergeTables	cut_tables_sound
+ScanJoined	layout-bin-merge-dedup	layout-bin-merge-grouped:src/lib.rs	scan_group(files, merge_inputs, range[0]..range[1], records)	scan_group(files, merge_inputs, range[0]..range[0], records)	some [0, 1]	some [0]	MergeScanned	scan_reusing_sound
+ShardPlaced	layout-bin-merge-dedup	layout-bin-merge-grouped:src/lib.rs	place_groups(&grouped.groups, sh, 	place_groups(&grouped.groups, sh ^ 1, 	some [[(6, 4)], [(6, 4)], [(0, 1)]]	none	MergeBatches	place_sound
+BatchesEnd	layout-bin-merge-dedup	layout-bin-merge-grouped:src/lib.rs	while start < merge_inputs.len() {	while start <= merge_inputs.len() {	some 0	none	MergeAll	place_batches_sound
 MergeRoomy	layout-bin-merge-dedup	layout-bin-merge-core:src/long_table.rs	occupied: vec![0; buckets.div_ceil(64)], used: 0	occupied: vec![0; 1], used: 0	some (256, 4)	some (256, 1)	MergeProbe	capacity_ends
 MergeIndexed	layout-bin-merge-dedup	merge-radix:src/lib.rs	if bucket.is_multiple_of(BLOCK_BUCKETS) {	if bucket == 0 {	some (313, 2)	some (313, 1)	MergeRadix	push_ends
 MergeListed	layout-bin-merge-dedup	layout-bin-merge-core:src/lib.rs	long.binary_search_by_key(&in_off, |long| long.in_off)	long.binary_search_by_key(&in_off, |long| long.len)	some 4000	some 3000	MergeLength	length_exact

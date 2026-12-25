@@ -187,27 +187,54 @@ theorem Cut.few {data : List Std.U8} {strings hash2 : Bool} {u upto : Nat} {st :
   rw [← cut.total]
   exact go _ (Nat.le_refl _)
 
-/-- The sort by shard keeps every record. -/
-theorem Gathered.sorted {scans : Nat → List FragStage} {first : Nat} {records : Slice Rec} {counts : List Std.U32} (h : Gathered scans first records.val counts)
-    (placed : Slice Rec) (len : placed.val.length = records.val.length) (small : records.val.length < 2^32) :
-    Ends (place_records records placed) fun r => Gathered scans first r.2.val counts :=
-  (place_records_sound records placed len small).imp fun r ⟨_,_,each⟩ j c at_ => ⟨(h j c at_).1,fun k f here => by
-    obtain ⟨x,mx,rest⟩ := (h j c at_).2 k f here
-    obtain ⟨p,hp⟩ := List.mem_iff_getElem?.mp mx
-    exact ⟨x,List.mem_of_getElem? (each p x hp),rest⟩⟩
+/-- The records of the sections from number `first` on, one list for each. -/
+def Listed (scans : Nat → List FragStage) (first : Nat) (lists : List (List Rec)) : Prop :=
+  ∀ (j : Nat) (l : List Rec), lists[j]? = some l → l.length = (scans (first + j)).length ∧ ∀ (k : Nat) (f : FragStage), (scans (first + j))[k]? = some f →
+    ∃ r, l[k]? = some r ∧ RecordOf (first + j) (scans (first + j)) k f r
 
-/-- `sorted` keeps them too. -/
-theorem Gathered.grouped {scans : Nat → List FragStage} {first : Nat} {records placed : alloc.vec.Vec Rec} {counts : alloc.vec.Vec Std.U32}
-    (h : Gathered scans first records.val counts.val) (small : records.val.length < 2^32) :
-    Ends (Group.sorted (alloc.vec.Vec.deref records) counts placed) fun g => g.counts = counts ∧ Gathered scans first g.records.val g.counts.val := by
+theorem Listed.next {scans : Nat → List FragStage} {first : Nat} {lists : List (List Rec)} (h : Listed scans first lists) {i : Std.U32}
+    (number : i.val = first + lists.length) {s : Recorder} (noted : Noted lists.flatten i s (scans i.val)) :
+    ∃ l, s.records.val = (lists ++ [l]).flatten ∧ Listed scans first (lists ++ [l]) := by
+  obtain ⟨l,eq⟩ := noted.keeps
+  have size := noted.size
+  rw [← eq,List.length_append] at size
+  refine ⟨l,by rw [← eq]; simp,fun j l' at_ => ?_⟩
+  by_cases lt : j < lists.length
+  · rw [List.getElem?_append_left lt] at at_
+    exact h j l' at_
+  · obtain rfl : j = lists.length := by
+      have := (List.getElem?_eq_some_iff.mp at_).1
+      rw [List.length_append] at this
+      simp only [List.length_cons,List.length_nil] at this
+      omega
+    rw [List.getElem?_append_right (le_refl _),Nat.sub_self] at at_
+    cases at_
+    rw [← number]
+    refine ⟨by omega,fun k f here => ?_⟩
+    obtain ⟨r,mine,rest⟩ := noted.each k f here
+    rw [← eq,List.getElem?_append_right (by omega)] at mine
+    exact ⟨r,by simpa using mine,rest⟩
+
+/-- `sorted` sorts the records by shard. -/
+theorem sorted_sound {records placed : alloc.vec.Vec Rec} {counts : alloc.vec.Vec Std.U32} (small : records.val.length < 2^32) :
+    Ends (Group.sorted (alloc.vec.Vec.deref records) counts placed) fun g => g.counts = counts ∧ Sorted records.val g := by
   unfold Group.sorted bald_layout_bin_merge_grouped.room
   have len : (Slice.len (alloc.vec.Vec.deref records)).val = records.val.length := by simp [alloc.vec.Vec.deref]
   simp only [bind_ok,lift]
-  refine Ends.step (Gathered.sorted (records := alloc.vec.Vec.deref records) (by simpa [alloc.vec.Vec.deref] using h) _ ((congrArg List.length (alloc.vec.Vec.from_val _ _)).trans (by
-    rw [List.length_replicate,len]; simp [alloc.vec.Vec.deref])) (by simpa [alloc.vec.Vec.deref] using small)) fun r kept => ?_
+  refine Ends.step (place_records_sound (alloc.vec.Vec.deref records) _ ((congrArg List.length (alloc.vec.Vec.from_val _ _)).trans (by
+    rw [List.length_replicate,len]; simp [alloc.vec.Vec.deref])) (by simpa [alloc.vec.Vec.deref] using small)) fun r ⟨size,offsets,placed_⟩ => ?_
   refine Ends.ret ⟨rfl,?_⟩
-  change Gathered scans first r.2.val counts.val
-  exact kept
+  have same : (alloc.vec.Vec.deref records).val = records.val := by simp [alloc.vec.Vec.deref]
+  rw [same] at size offsets placed_
+  exact ⟨small,size,offsets,placed_⟩
+
+/-- The sort keeps every record. -/
+theorem Gathered.sorted {scans : Nat → List FragStage} {first : Nat} {records : List Rec} {counts : List Std.U32} (h : Gathered scans first records counts)
+    {g : Group} (sorted : Sorted records g) : Gathered scans first g.records.val counts :=
+  fun j c at_ => ⟨(h j c at_).1,fun k f here => by
+    obtain ⟨x,mx,rest⟩ := (h j c at_).2 k f here
+    obtain ⟨p,hp⟩ := List.mem_iff_getElem?.mp mx
+    exact ⟨x,List.mem_of_getElem? (sorted.placed p x hp),rest⟩⟩
 
 /-- `scan_group` records the sections of its range one after the other, and forgets what was in its scratch vector. `scans i` is the scan of section `i`, which has `size i` bytes. -/
 theorem scan_group_sound (hashable : Hashable (σ := σ)) (files : Slice (bald_input_types.ObjectFile (σ := σ))) (all : Slice bald_input_types.InputSectionId)
@@ -216,7 +243,8 @@ theorem scan_group_sound (hashable : Hashable (σ := σ)) (files : Slice (bald_i
       data.val.length = size i ∧ ∀ st, Cut data.val strings unit.val true st data.val.length → st = scans i)
     (room : ((List.range (stop.val - start.val)).map fun j => size (start.val + j)).sum < 2^32) (placed : alloc.vec.Vec Rec) :
     Ends (scan_group files all ⟨start,stop⟩ placed) fun r => ∃ g, r = .Ok g ∧ ∀ group, g = some group → group.counts.val.length = stop.val - start.val ∧
-      Gathered scans start.val group.records.val group.counts.val := by
+      Gathered scans start.val group.records.val group.counts.val ∧
+      ∃ lists, lists.length = stop.val - start.val ∧ Listed scans start.val lists ∧ Sorted lists.flatten group := by
   unfold scan_group take_scratch scan_group_loop
   obtain ⟨n,run,wraps,_⟩ := Straight.minusSize stop start order
   simp only [alloc.vec.Vec.clear,run,wraps,lift,bind_ok]
@@ -229,10 +257,12 @@ theorem scan_group_sound (hashable : Hashable (σ := σ)) (files : Slice (bald_i
     exact Nat.le_add_right _ _
   refine Ends.loops (fun x : core.ops.range.Range Std.Usize × alloc.vec.Vec Rec × Std.U32 × Std.U32 × Std.U32 × Bool × alloc.vec.Vec Std.U32 => x.1.end = stop ∧ start.val ≤ x.1.start.val ∧
       x.1.start.val ≤ stop.val ∧ x.2.2.2.2.2.2.val.length = x.1.start.val - start.val ∧ x.2.1.val.length ≤ before_ (x.1.start.val - start.val) ∧
-      Gathered scans start.val x.2.1.val x.2.2.2.2.2.2.val) (fun x => stop.val - x.1.start.val) ?_
-    ⟨rfl,Nat.le_refl _,order,by simp [alloc.vec.Vec.with_capacity],by simp,fun j c at_ => by simp [alloc.vec.Vec.with_capacity] at at_⟩
-  rintro ⟨⟨at_,stop⟩,records,a,b,c,long_,counts⟩ ⟨rfl,from_,upto,length,few,gathered⟩
-  dsimp only at from_ upto length few gathered order short known room most
+      Gathered scans start.val x.2.1.val x.2.2.2.2.2.2.val ∧
+      ∃ lists, lists.length = x.1.start.val - start.val ∧ x.2.1.val = lists.flatten ∧ Listed scans start.val lists) (fun x => stop.val - x.1.start.val) ?_
+    ⟨rfl,Nat.le_refl _,order,by simp [alloc.vec.Vec.with_capacity],by simp,fun j c at_ => by simp [alloc.vec.Vec.with_capacity] at at_,
+      [],by simp,by simp,fun j l at_ => by simp at at_⟩
+  rintro ⟨⟨at_,stop⟩,records,a,b,c,long_,counts⟩ ⟨rfl,from_,upto,length,few,gathered,lists,many,all_,listed⟩
+  dsimp only at from_ upto length few gathered many all_ order short known room most
   dsimp only [uncurry]
   unfold scan_group_loop.body
   by_cases more : at_.val < stop.val
@@ -257,7 +287,8 @@ theorem scan_group_sound (hashable : Hashable (σ := σ)) (files : Slice (bald_i
     have few' := cut.few
     refine (push_returns (v := counts) (x := s2.fragment) (Nat.lt_of_lt_of_le (m := stop.val) (by omega) (by scalar_tac))).step fun counts' put => ?_
     have put := pushed counts' put
-    refine Ends.ret ⟨⟨rfl,by dsimp only; omega,by dsimp only; omega,?_,?_,?_⟩,by dsimp only; omega⟩
+    obtain ⟨l,added,listed'⟩ := listed.next (i := UScalar.cast .U32 at_) (by omega) (s := s2) (by rw [← all_,cast]; exact noted)
+    refine Ends.ret ⟨⟨rfl,by dsimp only; omega,by dsimp only; omega,?_,?_,?_,lists ++ [l],?_,added,listed'⟩,by dsimp only; omega⟩
     · dsimp only; rw [put,List.length_append]; simp only [List.length_cons,List.length_nil]; omega
     · dsimp only; rw [number,show at_.val + 1 - start.val = at_.val - start.val + 1 by omega]; omega
     · dsimp only
@@ -266,6 +297,7 @@ theorem scan_group_sound (hashable : Hashable (σ := σ)) (files : Slice (bald_i
       refine gathered.next (by omega) noted ?_
       rw [cast,cut.total]
       exact merge.small
+    · dsimp only; rw [List.length_append]; simp only [List.length_cons,List.length_nil]; omega
   · simp only [LoopRounds.noNumber at_ stop more,bind_ok,uncurry]
     cases long_ with
     | true =>
@@ -277,15 +309,15 @@ theorem scan_group_sound (hashable : Hashable (σ := σ)) (files : Slice (bald_i
     | false =>
       have few' := most (k := at_.val - start.val) (by omega)
       simp only [Bool.not_false,core.bool.Bool.then]
-      refine Ends.step (mid := fun o => ∃ g, o = some g ∧ g.counts = counts ∧ Gathered scans start.val g.records.val g.counts.val)
-        (Ends.step (Gathered.grouped gathered (by omega) (placed := placed)) fun g h => Ends.ret ⟨g,rfl,h⟩) fun o found => ?_
+      refine Ends.step (mid := fun o => ∃ g, o = some g ∧ g.counts = counts ∧ Sorted records.val g)
+        (Ends.step (sorted_sound (by omega) (placed := placed)) fun g h => Ends.ret ⟨g,rfl,h⟩) fun o found => ?_
       obtain ⟨g,eq,same,kept⟩ := found
       subst eq
       simp only [put_scratch,bind_ok]
       refine Ends.ret ?_
       refine ⟨some g,rfl,fun _ eq => ?_⟩
       cases eq
-      exact ⟨by rw [same]; omega,kept⟩
+      exact ⟨by rw [same]; omega,by rw [same]; exact gathered.sorted kept,lists,by omega,listed,all_ ▸ kept⟩
 
 /-- Groups of sections, one after another. -/
 def Consecutive (scans : Nat → List FragStage) : Nat → List (List Rec × List Std.U32) → Prop

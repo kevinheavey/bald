@@ -1,6 +1,6 @@
 import ShardRegions
 import MergeStage
-import MergeRecorded
+import MergeAll
 
 /-! What the grouped route leaves for `Computed`: what its shards keep, and the rows
 of its tables, moved by the bases of their shards. -/
@@ -31,6 +31,27 @@ structure Shelves (batches : List Batch) where
   /-- Bald refuses larger sections. -/
   fits : ∀ sh < 32, ∀ sz ∈ sizes sh, sz.val ≤ 2^32
 
+/-- Both routes with groups end like this (`dedup_in_batches_sound`, `dedup_sound`). -/
+theorem shelves_of_routed {inputs : Inputs} {scans : Nat → List FragStage} {n : Nat} {tables : List (Slice Row)} {outs : List bald_layout_bin_merge_dedup.bald_layout_bin_merge_grouped.ShardOut}
+    (r : bald_layout_bin_merge_dedup.Routed inputs scans n tables outs) (fits : ∀ out ∈ outs, ∀ sz ∈ out.sizes.val, sz.val ≤ 2^32) :
+    ∃ (batches : List Batch) (shelves : Shelves batches), (∀ (sh : Nat) out, outs[sh]? = some out → shelves.sizes sh = out.sizes.val ∧ shelves.aligns sh = out.aligns.val) ∧
+      ∀ i, i < n → bald_layout_bin_merge_dedup.HasRows inputs scans batches tables i := by
+  obtain ⟨batches,each,rows⟩ := r.batches
+  have have_ (sh : Nat) (lt : sh < 32) : ∃ out, outs[sh]? = some out := ⟨_,List.getElem?_eq_getElem (by rw [r.count]; exact lt)⟩
+  have : ∀ sh, ∃ (kept : Nat → List (bald_layout_bin_merge_dedup.Owned Hashes)) (tabs : List Table) (sizes aligns : List Std.U64),
+      (sh < 32 → Stocked batches sh kept tabs sizes aligns ∧ ∀ sz ∈ sizes, sz.val ≤ 2^32) ∧ ∀ out, outs[sh]? = some out → sizes = out.sizes.val ∧ aligns = out.aligns.val := by
+    intro sh
+    by_cases lt : sh < 32
+    · obtain ⟨out,at_⟩ := have_ sh lt
+      obtain ⟨kept,tabs,stocked⟩ := each sh out at_
+      exact ⟨kept,tabs,_,_,fun _ => ⟨stocked,fits out (List.mem_of_getElem? at_)⟩,fun out' at' => by rw [at_] at at'; cases at'; exact ⟨rfl,rfl⟩⟩
+    · exact ⟨fun _ => [],[],[],[],fun no => absurd no lt,fun out at_ => by
+        have := (List.getElem?_eq_some_iff.mp at_).1
+        rw [r.count] at this
+        exact absurd this lt⟩
+  choose kept tabs sizes aligns h same using this
+  exact ⟨batches,⟨kept,tabs,sizes,aligns,fun sh lt => (h sh lt).1,fun sh lt => (h sh lt).2⟩,same,rows⟩
+
 theorem power_divides {a b : Nat} (x : ∃ k, a = 2^k) (y : ∃ k, b = 2^k) (le : a ≤ b) : a ∣ b := by
   obtain ⟨j,rfl⟩ := x
   obtain ⟨k,rfl⟩ := y
@@ -41,5 +62,6 @@ def MovedRows (starts : List Std.Usize) (final : List Row) (bases : List Std.U64
   ∀ (k : Nat) (e : BaldStage.Row), fr.entries[k]? = some e → ∃ (s : Std.Usize) (row : Row) (base : Std.U64), starts[i]? = some s ∧ final[s.val + k]? = some row ∧
     bases[row.shard.val]? = some base ∧ e.in_off.val = row.in_off.val ∧ e.len.val = row.len.val ∧ e.out_off.val = row.out_off.val + base.val
 
+#print axioms shelves_of_routed
 #print axioms power_divides
 end bald_layout_bin_merge_finish

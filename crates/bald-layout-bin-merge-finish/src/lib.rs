@@ -120,6 +120,62 @@ pub fn rebase<const SHARDS: usize>(row: &mut MergeFrag, bases: &[u32; SHARDS]) {
     row.out_off += bases[usize::from(row.shard)];
 }
 
+/// Rebase every fragment of a table.
+#[inline]
+fn rebase_table<const SHARDS: usize>(par: &bald_par::Par, frags: &mut [MergeFrag], bases: &[u32; SHARDS]) {
+    // One giant table (a link's .rodata.str) would otherwise run alone.
+    par.iter_mut(frags).with_min_len(1 << 14).for_each(|row| rebase(row, bases));
+}
+
+/// The place of each name's shards: which name an output section has, and
+/// the bases of the shards of each name.
+struct ShardPlaces<const SHARDS: usize> {
+    name_of_output: Vec<Option<MergeNameId>>,
+    shard_base: Vec<[u64; SHARDS]>,
+}
+
+impl<const SHARDS: usize> ShardPlaces<SHARDS> {
+    #[inline]
+    fn bases(&self, outsec: OutputSectionId) -> [u32; SHARDS] {
+        bases_in(&self.name_of_output, &self.shard_base, outsec)
+    }
+}
+
+/// Rebase each table that is not `deferred`. `sections` has the merged input
+/// that each table is of, and `sec_out` the output section of each input.
+fn rebase_tables<const SHARDS: usize>(
+    par: &bald_par::Par,
+    tables: &mut [&mut [MergeFrag]],
+    sections: &[MergeInputId],
+    deferred: &[bool],
+    sec_out: &[OutputSectionId],
+    places: &ShardPlaces<SHARDS>,
+) {
+    par.iter_mut(tables).zip(sections).enumerate().for_each_par(|par, (table, (frags, &si))| {
+        if !deferred[table] {
+            rebase_table(par, frags, &places.bases(sec_out[si.index()]));
+        }
+    });
+}
+
+/// Give the shards of every name their place in its output section, `osec_of`.
+/// The first section that gets too large, if there is one.
+fn place_shards<const SHARDS: usize>(
+    shards: &[ShardDedup<'_>],
+    osec_of: &[OutputSectionId],
+    sections: &mut [OutputSection],
+    behind: &mut Vec<(OutputSectionId, u64, u64)>,
+) -> std::result::Result<ShardPlaces<SHARDS>, usize> {
+    // The fixed-size per-section array avoids a per-section allocation.
+    let name_of_output = names_of_outputs(osec_of, sections.len());
+    // By name: a partial link has far more sections than merged names.
+    let mut shard_base = vec![[0u64; SHARDS]; osec_of.len()];
+    match place_names(shards, &name_of_output, sections, &mut shard_base, behind) {
+        Some(section) => Err(section),
+        None => Ok(ShardPlaces { name_of_output, shard_base }),
+    }
+}
+
 pub fn finish_merge_dedup<'link, const SHARDS: usize, const OFFSETS: usize>(
     par: &bald_par::Par,
     pd: PreDedupN<'link, OFFSETS>,
@@ -222,20 +278,17 @@ pub fn finish_merge_dedup<'link, const SHARDS: usize, const OFFSETS: usize>(
     });
     let noutsec = outsecs.secs.len();
 
-    // Lay the shard regions end to end within each output section. The
-    // fixed-size per-section array avoids a per-section allocation.
-    let name_of_output = names_of_outputs(&osec_of, noutsec);
-    // By name: a partial link has far more sections than merged names.
-    let mut shard_base = vec![[0u64; SHARDS]; names.len()];
+    // Lay the shard regions end to end within each output section.
     let mut behind = Vec::new();
-    if let Some(osec) = place_names(&shards, &name_of_output, &mut outsecs.secs, &mut shard_base, &mut behind) {
-        return Err(bald_error::unsupported(format!(
-            "merged output section {} is larger than 4 GiB",
-            String::from_utf8_lossy(&outsecs.secs[osec].name)
-        )));
-    }
-
-    let shard_bases = |outsec| bases_in(&name_of_output, &shard_base, outsec);
+    let places = match place_shards::<SHARDS>(&shards, &osec_of, &mut outsecs.secs, &mut behind) {
+        Ok(places) => places,
+        Err(osec) => {
+            return Err(bald_error::unsupported(format!(
+                "merged output section {} is larger than 4 GiB",
+                String::from_utf8_lossy(&outsecs.secs[osec].name)
+            )));
+        }
+    };
 
     for (id, size, alignment) in small_tail.into_iter().chain(behind) {
         bald_layout_section_init::append_tail(&mut outsecs.secs, placements, id, size, alignment);
@@ -252,7 +305,7 @@ pub fn finish_merge_dedup<'link, const SHARDS: usize, const OFFSETS: usize>(
                 continue;
             }
             let outsec = osec_of[ni];
-            let base = shard_bases(outsec)[sh];
+            let base = places.bases(outsec)[sh];
             streams.push((outsec, writes, base, outsecs.secs[outsec].size));
         }
     }
@@ -262,20 +315,13 @@ pub fn finish_merge_dedup<'link, const SHARDS: usize, const OFFSETS: usize>(
     // link's deferred (debug-string) tables are instead expanded from their
     // scan-order results on first use: relocation apply, in the parallel
     // write, rather than this barrier.
-    par.iter_mut(&mut frag_tables).zip(&frag_table_sections).enumerate().for_each_par(|par, (table, (frags, &si))| {
-        if deferred[table] {
-            return;
-        }
-        let bases = shard_bases(sec_out[si.index()]);
-        // One giant table (a link's .rodata.str) would otherwise run alone.
-        par.iter_mut(&mut **frags).with_min_len(1 << 14).for_each(|row| rebase(row, &bases));
-    });
+    rebase_tables(par, &mut frag_tables, &frag_table_sections, &deferred, &sec_out, &places);
     let results: Option<&'link [u32]> = (deferred.iter().any(|&d| d)).then(|| &storage.retain(results)[..]);
     let finish_table = |(table, (frags, &si)): (usize, (&'link mut [MergeFrag], &MergeInputId))| {
         let Some(results) = results.filter(|_| deferred[table]) else {
             return FinishedTable::Eager(frags);
         };
-        let bases = shard_bases(sec_out[si.index()]);
+        let bases = places.bases(sec_out[si.index()]);
         let scan = scanned[si.index()];
         let results = &results[result_start[table]..result_start[table + 1]];
         let first = first_result::<SHARDS, OFFSETS>(scan, results, bases);

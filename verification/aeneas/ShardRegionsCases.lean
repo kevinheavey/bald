@@ -56,4 +56,23 @@ def NamesPlaced : Option (List Nat × List (List Nat)) :=
   | .ok (none,secs,bases,_) => some (secs.val.map (fun s : bald_layout_merge_types.OutputSection => s.size.val),bases.val.map fun b : Array Std.U64 2#usize => b.val.map fun x : Std.U64 => x.val)
   | _ => none
 
+/-- The same section and shards, whose only name is in it: its size and the bases. -/
+def ShardsPlaced : Option (List Nat × List (List Nat)) :=
+  let vec (a : Std.U64) : alloc.vec.Vec Std.U64 := .from [a] (by simp; scalar_tac)
+  let sec : bald_layout_merge_types.OutputSection := {
+    «name» := .from [] (by simp), flags := 2#u64, sh_type := 1#u32, script_command := none, align := 8#u64, size := 10#u64, entsize := 0#u64,
+    addr := 0#u64, lma := 0#u64, offset := 0#u64, rank := 0#u16, mbind_node := 0#u16, inputs := (), script_name_primary := true,
+    backend_metadata := (), script_input_policy := () }
+  match (place_shards 2#usize (.from [⟨vec 5#u64,vec 2#u64,none⟩,⟨vec 6#u64,vec 4#u64,none⟩] (by simp; scalar_tac)) (.from [0#u32] (by simp; scalar_tac))
+      (.from [sec] (by simp; scalar_tac)) (alloc.vec.Vec.new _)).match with
+  | .ok (.Ok places,secs,_) => some (secs.val.map (fun s : bald_layout_merge_types.OutputSection => s.size.val),
+      places.shard_base.val.map fun b : Array Std.U64 2#usize => b.val.map fun x : Std.U64 => x.val)
+  | _ => none
+
+/-- Where two rows of a table go, of the second and of the first shard. -/
+def TableRebased : Option (List Nat) :=
+  match (rebase_table .alone (.from [⟨0#u32,7#u32,3#u32,true,1#u8⟩,⟨3#u32,9#u32,3#u32,true,0#u8⟩] (by simp; scalar_tac)) (Array.make 2#usize [100#u32,200#u32])).match with
+  | .ok rows => some (rows.val.map fun r : bald_layout_merge_types.MergeFrag => r.out_off.val)
+  | _ => none
+
 end ShardRegionsCases

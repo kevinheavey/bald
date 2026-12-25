@@ -26,16 +26,21 @@ theorem names_ends (osec_of : Slice OutputSectionId) (sections : Std.Usize) (few
     (inside : ∀ o ∈ osec_of.val, o.val < sections.val)
     (apart : ∀ (i j : Nat) (a b : OutputSectionId), osec_of.val[i]? = some a → osec_of.val[j]? = some b → a.val = b.val → i = j) :
     Ends (names_of_outputs osec_of sections) fun r => r.val.length = sections.val ∧
-      ∀ (i : Nat) (o : OutputSectionId), osec_of.val[i]? = some o → ∃ id : MergeNameId, id.val = i ∧ r.val[o.val]? = some (some id) := by
+      (∀ (i : Nat) (o : OutputSectionId), osec_of.val[i]? = some o → ∃ id : MergeNameId, id.val = i ∧ r.val[o.val]? = some (some id)) ∧
+      ∀ (x : Nat) (id : MergeNameId), r.val[x]? = some (some id) → ∃ o, osec_of.val[id.val]? = some o ∧ o.val = x := by
   unfold names_of_outputs
   obtain ⟨v,run,all,_⟩ := Straight.result (alloc.vec.from_elem_global_spec (core.clone.CloneOption MergeNameId.Insts.CoreCloneClone) none sections rfl)
   simp only [run,bind_ok]
   unfold names_of_outputs_loop
   refine Ends.loops (fun x => ∃ k, k ≤ osec_of.val.length ∧ x.1.start.val = k ∧ x.1.end.val = osec_of.val.length ∧ x.2.val.length = sections.val ∧
-      ∀ (i : Nat) (o : OutputSectionId), i < k → osec_of.val[i]? = some o → ∃ id : MergeNameId, id.val = i ∧ x.2.val[o.val]? = some (some id))
-    (fun x => osec_of.val.length - x.1.start.val) ?_ ⟨0,Nat.zero_le _,rfl,by simp,by rw [all]; simp,fun i o lt => absurd lt (Nat.not_lt_zero _)⟩
-  rintro ⟨range,names⟩ ⟨k,within,at_,stop,len,found⟩
-  dsimp only at at_ stop len found
+      (∀ (i : Nat) (o : OutputSectionId), i < k → osec_of.val[i]? = some o → ∃ id : MergeNameId, id.val = i ∧ x.2.val[o.val]? = some (some id)) ∧
+      ∀ (x' : Nat) (id : MergeNameId), x.2.val[x']? = some (some id) → ∃ o, osec_of.val[id.val]? = some o ∧ o.val = x')
+    (fun x => osec_of.val.length - x.1.start.val) ?_ ⟨0,Nat.zero_le _,rfl,by simp,by rw [all]; simp,fun i o lt => absurd lt (Nat.not_lt_zero _),fun x id no => by
+      have := List.mem_of_getElem? no
+      rw [all] at this
+      cases (List.mem_replicate.mp this).2⟩
+  rintro ⟨range,names⟩ ⟨k,within,at_,stop,len,found,back_⟩
+  dsimp only at at_ stop len found back_
   unfold names_of_outputs_loop.body
   dsimp only [uncurry]
   refine (range_returns _).step fun x next => ?_
@@ -45,7 +50,7 @@ theorem names_ends (osec_of : Slice OutputSectionId) (sections : Std.Usize) (few
   cases o with
   | none =>
     obtain rfl : k = osec_of.val.length := by have := over rfl; omega
-    exact Ends.ret ⟨len,fun i o at_ => found i o (List.getElem?_eq_some_iff.mp at_).1 at_⟩
+    exact Ends.ret ⟨len,fun i o at_ => found i o (List.getElem?_eq_some_iff.mp at_).1 at_,back_⟩
   | some new =>
     obtain ⟨rfl,lt,next_,same⟩ := go _ rfl
     refine Ends.step (name_made range.start (by omega)) fun id id_ => ?_
@@ -53,7 +58,7 @@ theorem names_ends (osec_of : Slice OutputSectionId) (sections : Std.Usize) (few
     have o_ := at_slice o o_
     have low := inside o (List.mem_of_getElem? o_)
     simp only [OutputSectionId.index,bind_ok]
-    refine (got_mut_returns (by rw [small_size,len]; exact low)).step fun r r_ => Ends.ret ⟨⟨k+1,by omega,by dsimp only; omega,by dsimp only; rw [same]; exact stop,?_,?_⟩,by dsimp only; omega⟩
+    refine (got_mut_returns (by rw [small_size,len]; exact low)).step fun r r_ => Ends.ret ⟨⟨k+1,by omega,by dsimp only; omega,by dsimp only; rw [same]; exact stop,?_,?_,?_⟩,by dsimp only; omega⟩
     · dsimp only
       rw [(got_mut r r_).2,List.length_set]
       exact len
@@ -72,6 +77,15 @@ theorem names_ends (osec_of : Slice OutputSectionId) (sections : Std.Usize) (few
           rw [o_] at p_
           cases p_
           exact absurd rfl eq
+    · intro x id' here
+      dsimp only at here
+      rw [(got_mut r r_).2,small_size,List.getElem?_set] at here
+      by_cases eq : o.val = x
+      · rw [ite_eq_left eq,ite_eq_left (by rw [len]; exact low)] at here
+        cases here
+        exact ⟨o,by rw [id_]; exact o_,eq⟩
+      · rw [ite_eq_right eq] at here
+        exact back_ x id' here
 
 /-- So a table whose section is in the output section of name `i` gets the bases of that name, which `place_name_ends` keeps below 4 GiB. -/
 theorem bases_ends {shards : Std.Usize} (names : Slice (Option MergeNameId)) (all : Slice (Array Std.U64 shards)) (o : OutputSectionId) (i : Nat)

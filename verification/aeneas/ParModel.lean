@@ -124,6 +124,14 @@ def windowsOf {α : Type} (n : Nat) (s : Slice α) : List (Slice α) :=
       simp only [List.length_take,List.length_drop]
       omega)
 
+def settledRun {α : Type} (_ : α → Prop) : Result α := fail .undef
+
+/-- What threads leave in memory that they share, while each writes its own places: any value that fits what
+every thread did. Nothing can run this. -/
+@[implemented_by settledRun]
+def settled {α : Type} (Fits : α → Prop) : Result α :=
+  open Classical in if h : ∃ a, Fits a then ok h.choose else fail .undef
+
 /-- A value behind a lock. No operation on it has a model yet. -/
 structure Mutex (α : Type) where
   value : α
@@ -147,6 +155,10 @@ structure rayon.iter.IntoParallelRefIterator (Self Iter Item : Type) where
   ParallelIteratorInst : rayon.iter.ParallelIterator Iter Item
   par_iter : Par → Self → Result Iter
 
+structure rayon.iter.IntoParallelRefMutIterator (Self Iter Item : Type) where
+  ParallelIteratorInst : rayon.iter.ParallelIterator Iter Item
+  par_iter_mut : Par → Self → Result Iter
+
 structure rayon.iter.FromParallelIterator (Self Item : Type) where
   from_items : Items Item → Result Self
 
@@ -158,6 +170,11 @@ def rayon.iter.IntoParallelIterator.Blanket {Self Item : Type} (inst : rayon.ite
     rayon.iter.IntoParallelIterator Self Self Item where
   ParallelIteratorInst := inst
   into_par_iter _ x := ok x
+
+def rayon.iter.IntoParallelRefMutIterator.Blanket {Self Iter Item : Type}
+    (inst : rayon.iter.IntoParallelIterator Self Iter Item) : rayon.iter.IntoParallelRefMutIterator Self Iter Item where
+  ParallelIteratorInst := inst.ParallelIteratorInst
+  par_iter_mut := inst.into_par_iter
 
 def rayon.iter.IntoParallelRefIterator.Blanket {Self Iter Item : Type}
     (inst : rayon.iter.IntoParallelIterator Self Iter Item) : rayon.iter.IntoParallelRefIterator Self Iter Item where
@@ -246,6 +263,10 @@ def rayon.slice.windows.Windows.Insts.RayonIterParallelIteratorSharedDataSlice (
     rayon.iter.ParallelIterator (rayon.slice.windows.Windows T) (Slice T) where
   drive i := ok (.of i.par (windowsOf i.size.val i.slice))
 
+def rayon.slice.windows.Windows.Insts.RayonIterIndexedParallelIteratorSharedSlice (T : Type) :
+    rayon.iter.IndexedParallelIterator (rayon.slice.windows.Windows T) (Slice T) where
+  ParallelIteratorInst := rayon.slice.windows.Windows.Insts.RayonIterParallelIteratorSharedDataSlice T
+
 def rayon.vec.IntoIter.Insts.RayonIterParallelIterator (T : Type) :
     rayon.iter.ParallelIterator (rayon.vec.IntoIter T) T where
   drive i := ok (.of i.par i.vec.val)
@@ -287,6 +308,11 @@ def SharedDataSlice.Insts.RayonIterIntoParallelIteratorIterSharedDataT (T : Type
   ParallelIteratorInst := rayon.slice.Iter.Insts.RayonIterParallelIteratorSharedDataT T
   into_par_iter par s := ok ⟨par,s⟩
 
+def MutDataSlice.Insts.RayonIterIntoParallelIteratorIterMutMutDataT (T : Type) :
+    rayon.iter.IntoParallelIterator (Slice T) (rayon.slice.IterMut T) T where
+  ParallelIteratorInst := rayon.slice.IterMut.Insts.RayonIterParallelIteratorMutDataT T
+  into_par_iter par s := ok ⟨par,s⟩
+
 def SharedDataVec.Insts.RayonIterIntoParallelIteratorIterSharedDataT (T : Type) :
     rayon.iter.IntoParallelIterator (alloc.vec.Vec T) (rayon.slice.Iter T) T where
   ParallelIteratorInst := rayon.slice.Iter.Insts.RayonIterParallelIteratorSharedDataT T
@@ -304,6 +330,17 @@ namespace bald_par
 
 def Par.iter {T Iter Item : Type} (inst : rayon.iter.IntoParallelRefIterator T Iter Item) (par : Par) (x : T) :
     Result Iter := inst.par_iter par x
+
+/-- What an iterator over `&mut` items has left in the value that it is over. -/
+class Gives_back (Iter : Type) (T : outParam Type) where
+  back : Iter → T
+
+instance (T : Type) : Gives_back (rayon.slice.IterMut T) (Slice T) := ⟨rayon.slice.IterMut.slice⟩
+
+def Par.iter_mut {T Iter Item : Type} [last : Gives_back Iter T] (inst : rayon.iter.IntoParallelRefMutIterator T Iter Item) (par : Par) (x : T) :
+    Result (Iter × (Iter → T)) := do
+  let i ← inst.par_iter_mut par x
+  ok (i,last.back)
 
 def Par.into_iter {T Iter Item : Type} (inst : rayon.iter.IntoParallelIterator T Iter Item) (par : Par) (x : T) :
     Result Iter := inst.into_par_iter par x
@@ -504,6 +541,21 @@ instance {I Back : Type} [Lends I Back] :
     Adapts I (rayon.iter.enumerate.Enumerate I) (rayon.iter.enumerate.Enumerate I × (rayon.iter.enumerate.Enumerate I → I)) :=
   ⟨fun e => (e,(·.base))⟩
 
+instance {I Back : Type} [Lends I Back] :
+    Adapts I (rayon.iter.len.MinLen I) (rayon.iter.len.MinLen I × (rayon.iter.len.MinLen I → I)) := ⟨fun e => (e,(·.base))⟩
+instance {I Back : Type} [Lends I Back] :
+    Adapts I (rayon.iter.len.MaxLen I) (rayon.iter.len.MaxLen I × (rayon.iter.len.MaxLen I → I)) := ⟨fun e => (e,(·.base))⟩
+
+instance {I Back : Type} [inst : Lends I Back] : Lends (rayon.iter.len.MinLen I) Back where
+  put e out := do
+    let base ← inst.put e.base out
+    ok { e with base := base }
+
+instance {I Back : Type} [inst : Lends I Back] : Lends (rayon.iter.len.MaxLen I) Back where
+  put e out := do
+    let base ← inst.put e.base out
+    ok { e with base := base }
+
 instance {A B Back : Type} [inst : Lends A Back] : Lends (rayon.iter.zip.Zip A B) Back where
   put z out := do
     let a ← inst.put z.a out
@@ -527,13 +579,13 @@ def rayon.iter.IndexedParallelIterator.enumerate.default {Self Item Out : Type}
     [out : Adapts Self (rayon.iter.enumerate.Enumerate Self) Out]
     (_ : rayon.iter.IndexedParallelIterator Self Item) (i : Self) : Result Out := ok (out.adapted ⟨i⟩)
 
-def rayon.iter.IndexedParallelIterator.with_min_len.default {Self Item : Type}
-    (_ : rayon.iter.IndexedParallelIterator Self Item) (i : Self) (_ : Std.Usize) :
-    Result (rayon.iter.len.MinLen Self) := ok ⟨i⟩
+def rayon.iter.IndexedParallelIterator.with_min_len.default {Self Item Out : Type}
+    [out : Adapts Self (rayon.iter.len.MinLen Self) Out]
+    (_ : rayon.iter.IndexedParallelIterator Self Item) (i : Self) (_ : Std.Usize) : Result Out := ok (out.adapted ⟨i⟩)
 
-def rayon.iter.IndexedParallelIterator.with_max_len.default {Self Item : Type}
-    (_ : rayon.iter.IndexedParallelIterator Self Item) (i : Self) (_ : Std.Usize) :
-    Result (rayon.iter.len.MaxLen Self) := ok ⟨i⟩
+def rayon.iter.IndexedParallelIterator.with_max_len.default {Self Item Out : Type}
+    [out : Adapts Self (rayon.iter.len.MaxLen Self) Out]
+    (_ : rayon.iter.IndexedParallelIterator Self Item) (i : Self) (_ : Std.Usize) : Result Out := ok (out.adapted ⟨i⟩)
 
 /-! ## Results -/
 

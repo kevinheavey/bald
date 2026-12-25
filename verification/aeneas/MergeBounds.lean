@@ -79,11 +79,15 @@ theorem group_bytes : Returns GROUP_BYTES := by
   unfold GROUP_BYTES
   exact ⟨_,Straight.shl _ _ (by decide)⟩
 
-theorem batch_bytes : Returns BATCH_BYTES := by
+theorem batch_bytes : ∃ n, BATCH_BYTES = ok n ∧ n.val = 2^27 := by
   unfold BATCH_BYTES
-  exact ⟨_,Straight.shl _ _ ⟨by decide,by
-    have : (UScalarTy.Usize).numBits = System.Platform.numBits := rfl
-    rcases System.Platform.numBits_eq with h | h <;> rw [this,h] <;> decide⟩⟩
+  have bits : (UScalarTy.Usize).numBits = System.Platform.numBits := rfl
+  refine ⟨_,Straight.shl _ _ ⟨by decide,by rcases System.Platform.numBits_eq with h | h <;> rw [bits,h] <;> decide⟩,?_⟩
+  change ((128#usize : Std.Usize).bv <<< (20#i32 : Std.I32).toNat).toNat = _
+  rw [BitVec.toNat_shiftLeft]
+  have val : (128#usize : Std.Usize).bv.toNat = 128 := rfl
+  rw [val,show (20#i32 : Std.I32).toNat = 20 by decide,bits]
+  rcases System.Platform.numBits_eq with h | h <;> rw [h] <;> decide
 
 private theorem next_some {T : Type} (s : Slice T) (i : Nat) (c c' : Std.Usize) {x : T} (here : s.val[i]? = some x) (add : c + 1#usize = ok c') :
     core.iter.adapters.enumerate.IteratorEnumerate.next (core.iter.traits.iterator.IteratorSliceIter T) ⟨⟨s,i⟩,c⟩ = ok (some (c,x),⟨⟨s,i+1⟩,c'⟩) := by
@@ -167,15 +171,16 @@ theorem group_bounds_sound (files : Slice (bald_input_types.ObjectFile (σ := σ
 /-- A batch ends behind its start, so `dedup_in_batches` gets to the last section, and the next one starts there. -/
 theorem batch_end_sound (data : Slice (Slice Std.U8)) (start : Std.Usize) (lt : start.val < data.val.length)
     (room : (data.val.map fun s => s.val.length).sum ≤ Std.Usize.max) :
-    Ends (batch_end data start) fun r => start.val < r.val ∧ r.val ≤ data.val.length := by
+    Ends (batch_end data start) fun r => start.val < r.val ∧ r.val ≤ data.val.length ∧
+      (((data.val.take (r.val - 1)).drop start.val).map fun s => s.val.length).sum < 2^27 := by
   unfold batch_end batch_end_loop
   have len : (Slice.len data).val = data.val.length := by simp
   refine Ends.loops
     (fun x : core.ops.range.Range Std.Usize × Std.Usize => x.1.end = Slice.len data ∧ start.val ≤ x.1.start.val ∧ x.1.start.val ≤ data.val.length ∧
-      x.2.val ≤ ((data.val.take x.1.start.val).map fun s => s.val.length).sum) (fun x => data.val.length - x.1.start.val) ?_
-    ⟨rfl,Nat.le_refl _,Nat.le_of_lt lt,Nat.zero_le _⟩
-  rintro ⟨⟨at_,stop⟩,bytes⟩ ⟨rfl,from_,within,total⟩
-  dsimp only at from_ within total
+      x.2.val = (((data.val.take x.1.start.val).drop start.val).map fun s => s.val.length).sum ∧ x.2.val < 2^27) (fun x => data.val.length - x.1.start.val) ?_
+    ⟨rfl,Nat.le_refl _,Nat.le_of_lt lt,by simp [List.drop_take],(by decide : 0 < 2^27)⟩
+  rintro ⟨⟨at_,stop⟩,bytes⟩ ⟨rfl,from_,within,total,few⟩
+  dsimp only at from_ within total few
   dsimp only [uncurry]
   unfold batch_end_loop.body
   by_cases more : at_.val < (Slice.len data).val
@@ -183,23 +188,27 @@ theorem batch_end_sound (data : Slice (Slice Std.U8)) (start : Std.Usize) (lt : 
     rw [len] at more
     obtain ⟨s,got_⟩ := read_slice more
     have here := at_slice s got_
-    have grown : ((data.val.take (at_.val+1)).map fun s => s.val.length).sum = ((data.val.take at_.val).map fun s => s.val.length).sum + s.val.length := by
-      rw [List.take_add_one,here]; simp
-    have most : ((data.val.take (at_.val+1)).map fun s => s.val.length).sum ≤ (data.val.map fun s => s.val.length).sum := by
-      conv => rhs; rw [← List.take_append_drop (at_.val+1) data.val]
-      rw [List.map_append,List.sum_append]; omega
+    have grown : (((data.val.take (at_.val+1)).drop start.val).map fun s => s.val.length).sum = (((data.val.take at_.val).drop start.val).map fun s => s.val.length).sum + s.val.length := by
+      rw [List.take_add_one,here,List.drop_append_of_le_length (by rw [List.length_take]; omega)]; simp
+    have most : (((data.val.take (at_.val+1)).drop start.val).map fun s => s.val.length).sum ≤ (data.val.map fun s => s.val.length).sum :=
+      (((List.drop_sublist _ _).trans (List.take_sublist _ _)).map fun s : Slice Std.U8 => s.val.length).sum_le_sum fun _ _ => Nat.zero_le _
     have size : (Slice.len s).val = s.val.length := by simp
     obtain ⟨n,run1,wraps1,sum1⟩ := Straight.plusSize bytes (Slice.len s) (by omega)
     obtain ⟨m,run2,wraps2,sum2⟩ := Straight.plusSize at_ 1#usize (by have : (1#usize : Std.Usize).val = 1 := rfl; have := data.property; omega)
     have sum2 : m.val = at_.val + 1 := sum2
-    obtain ⟨limit,run3⟩ := batch_bytes
+    obtain ⟨limit,run3,value⟩ := batch_bytes
     simp only [run,bind_ok,uncurry,got_,run1,wraps1,run2,wraps2,run3,lift,bind_ok]
     split
-    · exact Ends.ret ⟨by omega,by omega⟩
-    · exact Ends.ret ⟨⟨rfl,by dsimp only; omega,by dsimp only; omega,by dsimp only; rw [number]; omega⟩,by dsimp only; omega⟩
+    · exact Ends.ret ⟨by omega,by omega,by rw [sum2,Nat.add_sub_cancel,← total]; exact few⟩
+    · rename_i less_
+      have less_ : n.val < 2^27 := by rw [← value]; simpa [UScalar.le_equiv] using less_
+      exact Ends.ret ⟨⟨rfl,by dsimp only; omega,by dsimp only; omega,by dsimp only; rw [number]; omega,less_⟩,by dsimp only; omega⟩
   · refine Ends.step ⟨_,LoopRounds.noNumber at_ (Slice.len data) more,rfl⟩ fun x eq => ?_
     subst eq
-    exact Ends.ret ⟨by rw [len]; exact lt,by rw [len]⟩
+    have all_ : at_.val = data.val.length := by omega
+    refine Ends.ret ⟨by rw [len]; exact lt,by rw [len],Nat.lt_of_le_of_lt ?_ few⟩
+    rw [total,len,all_]
+    exact (((List.take_sublist_take_left (Nat.sub_le _ 1)).drop start.val).map fun s : Slice Std.U8 => s.val.length).sum_le_sum fun _ _ => Nat.zero_le _
 
 #print axioms group_bounds_sound
 #print axioms Bounds.covers

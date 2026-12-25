@@ -3188,6 +3188,11 @@ functions of nine crates together, since one table passes through all of them.
   A linker script's block takes several batches, whose tables carry over. `Stocked` says what a shard has after any number of them.
   [MergeRecorded](../verification/aeneas/MergeRecorded.lean): if `scan_group` gives a group, that has one record for each fragment of its sections, with its section, number and start, sorted by shard.
   [MergeBounds](../verification/aeneas/MergeBounds.lean): the batches of a link and the groups of a batch cover its sections, each one once.
+  [MergeScanned](../verification/aeneas/MergeScanned.lean) proves the parallel scan of a batch (`scan_reusing_sound`), and [MergeCosts](../verification/aeneas/MergeCosts.lean) how many bytes its
+  records can take. [MergeBatches](../verification/aeneas/MergeBatches.lean) has one batch in all shards, whose table [MergeTables](../verification/aeneas/MergeTables.lean) cuts
+  into one for each section, and [MergeRoute](../verification/aeneas/MergeRoute.lean) adds it to the batches before. [MergeAll](../verification/aeneas/MergeAll.lean) then has the
+  whole route, for a linker script's block (`dedup_in_batches_sound`) and for an ordinary link (`dedup_sound`). The shards write one table at the same time.
+  `bald_par.settled` in [ParModel](../verification/aeneas/ParModel.lean) stands for what is in it after the join: any table that fits what every shard did.
 - [MergeRows](../verification/aeneas/MergeRows.lean) puts these together: two rows either do not overlap or
   share a place and have equal bytes.
 - [ShardRegions](../verification/aeneas/ShardRegions.lean): `lay_shards` puts the shards of a name one after another, each
@@ -3195,9 +3200,10 @@ functions of nine crates together, since one table passes through all of them.
   output section, or before those if it would pass 4 GiB, and `rebase` adds the base of a row's shard.
   [ShardNames](../verification/aeneas/ShardNames.lean) and [ShardBases](../verification/aeneas/ShardBases.lean): the lengths come from the shards, and a
   table gets the bases of its own name, if no two names share an output section.
+  [ShardPlaces](../verification/aeneas/ShardPlaces.lean): `place_shards` does both for all names, and `rebase_table` moves every row of a table once, on any schedule.
   [NamesApart](../verification/aeneas/NamesApart.lean) proves that they don't, as long as no section is SHF_GNU_MBIND.
 - [SectionKept](../verification/aeneas/SectionKept.lean): Bald reads a loaded section without SHF_COMPRESSED as the file has it, never from `decompressed`.
-  [MergeStageGrouped](../verification/aeneas/MergeStageGrouped.lean) says what the shards of the grouped route leave (`Shelves`).
+  [MergeStageGrouped](../verification/aeneas/MergeStageGrouped.lean) says what the shards of the grouped route leave (`Shelves`), and `shelves_of_routed` that they do.
 - [MergeSections](../verification/aeneas/MergeSections.lean) goes back from the shards to one section on the ordinary route: each
   row of its table has the place that `merge_shard` gave the fragment, for tables that compare bytes or hashes, and for those
   that are only made when a relocation needs them. [MergeStageSections](../verification/aeneas/MergeStageSections.lean) makes the `Pool` of a name from this.
@@ -3212,7 +3218,7 @@ functions of nine crates together, since one table passes through all of them.
   [MergeNamed](../verification/aeneas/MergeNamed.lean) has one shard and [MergeJoined](../verification/aeneas/MergeJoined.lean) the parallel maps around it.
   [MergeNamedRows](../verification/aeneas/MergeNamedRows.lean): each row of a table has the place where its shard keeps the same bytes. This
   holds for tables that compare bytes (`exact_named`) and for those that hash, whether they are expanded here or by `finish_merge_dedup` (`hashed_named`).
-  `NamesFit` says what this needs from `merge_names`. It is not proved that `dedup_named` returns.
+  `NamesFit` says what this needs from `merge_names`.
 - [MergeNamesJoin](../verification/aeneas/MergeNamesJoin.lean): `merge_names` gives every merge input the number of its output name, whose alignment
   is at least as large, and no two numbers have the same name (`names_read`). It counts the fragments and bytes of all inputs that represent others.
   [MergeNameIndex](../verification/aeneas/MergeNameIndex.lean) has the lookup, which compares the first 16 names one by one and keeps the others in a map.

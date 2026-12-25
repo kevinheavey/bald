@@ -295,4 +295,42 @@ def HeaderSized : Option (Nat × Nat) := got (do
   | .Ok h => ok (h.size.val,h.data.val.length)
   | _ => fail .undef)
 
+/-- The tables of three sections with two, no and three fragments. -/
+def TablesCut : Option (List Nat) := got (do
+  let (tables,_) ← bald_layout_bin_merge_grouped.cut_tables (slice (List.replicate 5 default)) (slice [0#usize,2#usize,2#usize,5#usize]) (alloc.vec.Vec.new _)
+  ok (tables.val.map (·.val.length)))
+
+/-- The table that four threads wrote in the Rust test `shards_share_a_table`. -/
+def shared : List (Nat × Nat × Nat × Bool × Nat) :=
+  [(0,0,3,true,0),(3,0,3,true,1),(6,3,3,true,0),(0,0,3,false,1),(3,4,2,true,1),(5,0,3,false,0)]
+
+/-- The size and the alignment of the first three shards of that test, if each finds its rows in the table. -/
+def ShardPlaced : Option (List (List (Nat × Nat))) := got (do
+  let records : alloc.vec.Vec bald_layout_bin_merge_grouped.Rec := .from
+    [⟨5#u64,1#u64,3#u32,0#u32,0#u32,0#u32⟩,⟨4294967301#u64,2#u64,3#u32,3#u32,0#u32,1#u32⟩,⟨7#u64,3#u64,3#u32,6#u32,0#u32,2#u32⟩,
+     ⟨4294967301#u64,2#u64,3#u32,0#u32,1#u32,0#u32⟩,⟨4294967303#u64,4#u64,2#u32,3#u32,1#u32,1#u32⟩,⟨5#u64,1#u64,3#u32,5#u32,1#u32,2#u32⟩] (by simp; scalar_tac)
+  let group ← bald_layout_bin_merge_grouped.Group.sorted records.deref (.from [3#u32,3#u32] (by simp; scalar_tac)) (alloc.vec.Vec.new _)
+  let grouped ← bald_layout_bin_merge_grouped.Grouped.new (.from [group] (by simp; scalar_tac)) 2#usize
+  let inputs : bald_layout_bin_merge_grouped.Inputs := ⟨slice [0#u32,0#u32],slice [1#u64,4#u64],
+    slice [slice [97#u8,98#u8,0#u8,99#u8,100#u8,0#u8,101#u8,102#u8,0#u8],slice [99#u8,100#u8,0#u8,120#u8,0#u8,97#u8,98#u8,0#u8]]⟩
+  [0#usize,1#usize,2#usize].mapM fun sh => do
+    let shard ← bald_layout_bin_merge_grouped.Shard.new (slice [4#usize]) false
+    let after ← shard.place sh grouped inputs fun slot row =>
+      decide (shared[slot.val]? = some (row.in_off.val,row.out_off.val,row.len.val,row.owned,row.shard.val))
+    ok ((after.out.sizes.val.map (·.val)).zip (after.out.aligns.val.map (·.val))))
+
+/-- Where the fragments of one scanned section start, and their number. -/
+def ScanJoined : Option (List Nat) := got (do
+  let (r,_) ← bald_layout_bin_merge_grouped.scan_reusing .alone (slice [compressed]) (slice [⟨0#u32,0#u32⟩]) (alloc.vec.Vec.new _)
+  match r with
+  | .Ok (some g) => ok (g.frag_start.val.map (·.val))
+  | _ => fail .undef)
+
+/-- The tables of a link without merged sections. -/
+def BatchesEnd : Option Nat := got (do
+  let (r,_) ← bald_layout_bin_merge_grouped.place_batches .alone () (slice []) (slice []) ⟨slice [],slice [],slice []⟩ (slice [])
+  match r with
+  | .Ok (some tables) => ok tables.val.length
+  | _ => fail .undef)
+
 end MergeTableCases

@@ -118,3 +118,46 @@ fn sorted_groups_keep_input_order_within_each_shard() {
         }
     }
 }
+
+// Workers write one table at the same time. `ShardPlaced` in
+// `verification/aeneas/MergeTableCases.lean` runs the Lean translation of
+// `Shard::place` on the table that this test expects.
+#[test]
+fn shards_share_a_table() {
+    const SECOND: u64 = 1 << 32;
+    let record = |h, h2, len, in_off, input, fragment| Rec { h, h2, len, in_off, input, fragment };
+    let records = [
+        record(5, 1, 3, 0, 0, 0),
+        record(SECOND | 5, 2, 3, 3, 0, 1),
+        record(7, 3, 3, 6, 0, 2),
+        record(SECOND | 5, 2, 3, 0, 1, 0),
+        record(SECOND | 7, 4, 2, 3, 1, 1),
+        record(5, 1, 3, 5, 1, 2),
+    ];
+    let grouped = Grouped::new(vec![Group::sorted(&records, vec![3, 3], Vec::new())], 2);
+    let inputs = Inputs { name: &[0, 0], align: &[1, 4], data: &[b"ab\0cd\0ef\0", b"cd\0x\0ab\0"] };
+    let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
+    bald_test_support_par::install(&pool, |par| {
+        let storage = LinkStorage::new();
+        let (tables, shards) = dedup(par, &storage, &grouped, inputs, &[4], false);
+        let rows: Vec<_> = tables
+            .iter()
+            .flat_map(|table| table.iter())
+            .map(|row| (row.in_off, row.out_off, row.len, row.owned, row.shard))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                (0, 0, 3, true, 0),
+                (3, 0, 3, true, 1),
+                (6, 3, 3, true, 0),
+                (0, 0, 3, false, 1),
+                (3, 4, 2, true, 1),
+                (5, 0, 3, false, 0)
+            ]
+        );
+        let sizes: Vec<_> = shards.iter().map(|shard| (shard.sizes[0], shard.aligns[0])).collect();
+        assert_eq!(sizes[..2], [(6, 4), (6, 4)]);
+        assert!(sizes[2..].iter().all(|&size| size == (0, 1)));
+    });
+}
