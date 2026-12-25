@@ -39,22 +39,22 @@ attribute [returns ↓] QuietContents.zlib QuietContents.zstd QuietContents.list
   exact step ⟨_,rfl⟩ fun _ _ => value
 @[returns ↓] theorem is_empty_returns {o} : Returns (Overrides.is_empty o) := ⟨_,rfl⟩
 
-theorem search_returns {V : Type} {q : Std.U32} : ∀ {l : List (Std.U32 × V)},
+theorem entry_returns {V : Type} {q : Std.U32} : ∀ {l : List (Std.U32 × V)},
     Returns (std.collections.hash.map.search (core.borrow.Borrow.Blanket Std.U32) core.cmp.EqU32 q l)
   | [] => value
   | _ :: _ => by
     unfold std.collections.hash.map.search
-    exact step value fun _ _ => step value fun _ _ => either (fun _ => value) fun _ => search_returns
+    exact step value fun _ _ => step value fun _ _ => either (fun _ => value) fun _ => entry_returns
 
 @[returns ↓] theorem set_returns {o p} : Returns (Overrides.set o p) := by
   unfold Overrides.set
   refine step ?_ fun _ _ => value
   unfold std.collections.hash.map.HashMap.insert
-  exact step search_returns fun _ _ => value
+  exact step entry_returns fun _ _ => value
 
 @[returns ↓] theorem stored_returns [Quiet σ] [QuietContents σ] {o i} : Returns (Overrides.bytes (σ := σ) o i) := by
   unfold Overrides.bytes
-  refine step search_returns fun v _ => ?_
+  refine step entry_returns fun v _ => ?_
   cases v with
   | none => exact step ⟨_,rfl⟩ fun cf went => by cases same went; exact value
   | some p =>

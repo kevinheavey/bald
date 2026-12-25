@@ -624,7 +624,7 @@ the first two, since Aeneas does not translate this Rust yet:
   bytes to them only if they hold whole records. The host is little-endian. The proof about relocations takes the same for `Rela`.
 - `Unmarked`: two padding bytes of `e_ident` do not have the values that Bald gives them in images that it converted.
 - `Blames`, `Quiet`, `QuietTables`, `QuietClasses` and `QuietContents`, about functions that are not translated: which of them return, and what
-  their errors mean ([list](link-reference.md#reading-objects)). Only `complete` needs these.
+  their errors mean ([list](link-reference.md#reading-objects)). Only `complete` needs these. They hold together in [an example](../verification/aeneas/ObjectWitness.lean).
 - `Beside`: the scan and the relocation loop get the rows that `relas_for` returns.
 - `Ids`: `SectionId` is a transparent `u32`, so a cast from the words of a group keeps their values.
 - The arena returns the slice it was asked to keep or copy. Bald's `LinkStorage` does this with unsafe code.
