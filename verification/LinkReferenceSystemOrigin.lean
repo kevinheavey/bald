@@ -200,8 +200,8 @@ private theorem package_bare {m : SystemLink.Machine} {text : ByteArray} {f : Ob
   rcases hc with rfl | rfl <;> rfl
 
 /-- The libraries behind others have no objects. -/
-theorem copied_bare {j : Command.Job} {paths : List String} {o : SystemLink.Options} {inputs xs : List Input} {more : List SystemLink.SharedFile}
-    (ok : copied j paths o inputs more = .ok xs) {x : Input} (mem : x ∈ xs) {f : ObjectFile} : f ∉ x.objects := by
+theorem copied_bare {paths : List String} {o : SystemLink.Options} {inputs xs : List Input} {more : List SystemLink.SharedFile}
+    (ok : copied paths o inputs more = .ok xs) {x : Input} (mem : x ∈ xs) {f : ObjectFile} : f ∉ x.objects := by
   intro hf
   unfold copied at ok
   split at ok

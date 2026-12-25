@@ -1094,6 +1094,7 @@ theorem glue_target {a : Str} {w : String} {target} (row : targets.lookup w = so
   obtain rfl := known small t
   exact ⟨fun _ => listed_none t first f1 c,no_double t f2,_,cutting,text_lit small'⟩
 
+set_option maxHeartbeats 1000000 in
 theorem double_facts : (∀ r ∈ doubles, early (lit r.1) = true) ∧ (∀ r ∈ doubles, r.1.toByteArray.size ≤ 64 ∧ r.2.toByteArray.size ≤ 64) ∧
     (∀ r ∈ doubles, doubles.lookup r.2 = none) ∧ (∀ r ∈ doubles, r.1 ∉ tableWords) ∧ ∀ r ∈ doubles, split (lit r.2) = none := by
   refine ⟨?_,?_,?_,?_,?_⟩ <;> decide +kernel
@@ -1176,11 +1177,12 @@ theorem plugged_spare {b : Bald σ} {l} {k : Nat} (r : Spare b (k+1)) (p : Plugg
   have less := r.less (Nat.le_succ k)
   have room := r.plugins
   obtain ⟨e,p1,p2⟩ := p
+  have reports : l.reports = b.link.reports := congrArg (·.reports) e
   replace e := congrArg (·.args) e
   exact ⟨less.inputs,less.dirs,less.forced,by simp only; omega,by
     have same : l.args.ignore_unresolved = b.link.args.ignore_unresolved := congrArg (·.ignore_unresolved) e
     have asked : l.args.target_options = b.link.args.target_options := congrArg (·.target_options) e
-    simp only [lengths,same,asked]
+    simp only [lengths,same,asked,reports]
     exact less.names⟩
 
 theorem option_word {α : Type} {rows : List (String × α)} (small : ∀ r ∈ rows, r.1.toByteArray.size ≤ 64)

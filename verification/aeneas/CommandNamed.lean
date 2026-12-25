@@ -88,7 +88,7 @@ theorem undefined_carries {s : State} {b : Bald σ} (h : Carries s b) {refuse al
     old.packs old.marks old.origin old.relax old.machine old.root old.paths old.init old.fini old.audit
     old.depaudit old.filter old.auxiliary old.overlooked old.required old.hash old.packed old.orphans
     old.soname old.dependencies old.standard old.nearby old.report
-    old.properties old.retpoline old.page old.stack old.base old.quiet old.fatal old.shown old.listed old.lists old.versions old.definitions old.assigned old.data old.leading old.left old.weak old.visible old.stacked old.lone old.reports old.starts old.settled)
+    old.properties old.retpoline old.page old.stack old.base old.quiet old.fatal old.shown old.listed old.lists old.versions old.definitions old.assigned old.data old.leading old.left old.weak old.visible old.stacked old.lone old.reports old.traced old.starts old.settled)
 
 /-- The flag of a group. -/
 theorem group_carries {s : State} {b : Bald σ} (h : Carries s b) :
@@ -101,7 +101,7 @@ theorem group_carries {s : State} {b : Bald σ} (h : Carries s b) :
     old.commons old.packs marks old.origin old.relax old.machine old.root old.paths old.init old.fini
     old.audit old.depaudit old.filter old.auxiliary old.overlooked old.required old.hash old.packed
     old.orphans old.soname old.dependencies old.standard old.nearby old.report
-    old.properties old.retpoline old.page old.stack old.base old.quiet old.fatal old.shown old.listed old.lists old.versions old.definitions old.assigned old.data old.leading old.left old.weak old.visible old.stacked old.lone old.reports old.starts old.settled)
+    old.properties old.retpoline old.page old.stack old.base old.quiet old.fatal old.shown old.listed old.lists old.versions old.definitions old.assigned old.data old.leading old.left old.weak old.visible old.stacked old.lone old.reports old.traced old.starts old.settled)
 
 set_option maxHeartbeats 1000000 in
 /-- Bald's `Setting::set` keeps the two alike. -/
@@ -412,6 +412,14 @@ theorem set_named (o : Named) {s t : State} {b : Bald σ} {k : Nat} (h : Carries
       exact go (x := some x.val) (go (path_made x) rfl) rfl
     refine ⟨_,_,_,_,go made rfl,settled% h ?_ h.loader (kept% old),⟨less.inputs,less.dirs,less.forced,less.plugins,less.names⟩⟩
     simp only [State.finishing,State.link,finish,finishing,Option.map_some,named_text text]; rfl
+  | Traced =>
+    cases e
+    obtain ⟨v,pushed,val⟩ := push_ok b.link.reports.traced w
+      (by have := r.names b.link.reports.traced.val.length (by simp [lengths]); omega)
+    refine ⟨_,_,_,_,go made (go pushed rfl),carried% h h.switches ?_,⟨less.inputs,less.dirs,less.forced,less.plugins,?_⟩⟩
+    · more old
+      simp only [val,← old.traced]; rfl
+    · grown r val
   | Architecture =>
     simp only [taken] at e
     split at e
