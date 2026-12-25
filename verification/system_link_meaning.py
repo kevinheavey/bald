@@ -654,6 +654,16 @@ def details(linkers, checker, folder):
             bad[at+i] = new
             if not refuses(checker, folder, args, f"address-{who}", bad):
                 wrong.append((who, "address", i, new))
+        # A library compares the address of a function, but its GOT word is filled like one for calls.
+        run("as", "-o", folder/"g.o", source=f".globl get\nget: movq near@GOTPCREL(%rip),%rax\nret\n{note}")
+        args = ["-shared", "-z", "undefs", "-z", "now", folder/"g.o"]
+        run(*linkers[who], *args, "-o", folder/f"slot-{who}")
+        data = bytearray((folder/f"slot-{who}").read_bytes())
+        at = int(re.search(r" \.rela\.dyn +RELA +\w+ (\w+)", subprocess.run(["readelf", "-SW", folder/f"slot-{who}"], text=True, capture_output=True, check=True).stdout)[1], 16)
+        assert struct.unpack_from("<I", data, at+8)[0] == 6
+        struct.pack_into("<I", data, at+8, 7)
+        if not refuses(checker, folder, args, f"slot-{who}", data):
+            wrong.append((who, "slot"))
         args = ["-shared", "--defsym", "five=5", folder/"l.o"]
         run(*linkers[who], *args, "-o", folder/f"number-{who}")
         data = bytearray((folder/f"number-{who}").read_bytes())
