@@ -162,9 +162,9 @@ cases = "CopyOwnersCases"
 modules = { Straight = [], CopyOwners = ["owner_exact", "publish_exact"] }
 
 [elf-replace-elf]
-roots = ["crate::Writes::copy", "crate::copies::within", "crate::copies::needs_original", "crate::copies::Copies::plan", "crate::copies::Copies::store", "crate::alone"]
+roots = ["crate::Writes::copy", "crate::copies::within", "crate::copies::needs_original", "crate::copies::Copies::plan", "crate::copies::Copies::store", "crate::alone", "crate::pieces"]
 cases = "CopyPlanCases"
-modules = { Straight = [], CopyPlan = ["within_exact", "needs_exact", "copied", "queued"] }
+modules = { Straight = [], PartialLoop = [], IteratorIndex = [], YieldLoop = [], CopyPlan = ["within_exact", "needs_exact", "copied", "queued"], AnyOrder = ["any_order"], AloneWrites = ["alone_exact"], StoredWrites = ["stored_exact"] }
 
 [elf-replace-first]
 roots = ["crate::checked_room", "crate::_::past", "crate::_::take"]
