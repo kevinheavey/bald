@@ -7256,6 +7256,13 @@ rust-analyzer 10.58, 9.44 and 11.65 (59); typst 8.73, 8.24 and 10.65 (36);
 Helix 6.25, 6.12 and 6.45 (40); Nushell 11.81, 11.31 and 10.90 (26); ruff
 1.49, 1.48 and 3.33 (40); Zed 22.12, 22.38 and 21.83 (25, two patched).
 
+**No time limit for the proofs.** Giving an attempt up once its proofs had
+taken 0.7 of the last full link's time looked free on the attempts it was
+fitted to. On 100 commits of rust-analyzer and 75 of typst it gave up six
+edits that would have been patched, for 36 to 258 ms each, and ended three
+refusals 9 to 68 ms sooner: 17.74 s against 17.33 on rust-analyzer. An edit
+that is given up late pays for both links.
+
 ## Cargo commit series on macOS: ruff (Apple M4, 10 cores, 2026-12-15)
 
 The same series on macOS 26.1, the measured link at c83b2984a0. The arms'

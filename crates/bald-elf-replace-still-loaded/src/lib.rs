@@ -250,13 +250,15 @@ fn round(
     };
     let listed: Vec<Vec<(u64, usize)>> = par.iter(&mapped).map(symbols).collect::<Option<_>>()?;
     for (&(path, _), symbols) in mapped.iter().zip(listed) {
+        // (Where a script may name it is asked once: LLVM's archives hold most of the names.)
+        let place = std::cell::LazyCell::new(|| (scripts.earliest(shelf, path), scripts.certain(shelf, path)));
         for (hash, header) in symbols {
             if goal_of(&hash).is_none_or(|k| (goals[k].archive, goals[k].header) != (path, header)) {
                 spoiled.insert(hash);
             }
-            let at = scripts.earliest(shelf, path);
+            let (at, certain) = *place;
             let goal = goals.iter().position(|goal| (goal.archive, goal.header) == (path, header));
-            let goal = goal.filter(|_| scripts.certain(shelf, path));
+            let goal = goal.filter(|_| certain);
             let sooner = first.entry(hash).or_insert((at, goal));
             match at.cmp(&sooner.0) {
                 std::cmp::Ordering::Less => *sooner = (at, goal),
