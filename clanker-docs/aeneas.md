@@ -762,6 +762,10 @@ The suite replaced 379 Kani harnesses:
   [Followers](../verification/aeneas/Followers.lean): `drop_followers` then drops exactly the sections that follow a lost one
   (`SHF_LINK_ORDER`), in any order and through other followers (`followers_exact`), if the sizes of the sections of a file add up
   to less than 2^64. All of them are lost for the reference too (`groups_dropped` in BindLost).
+- [BoundOptions](../verification/aeneas/BoundOptions.lean): if stage 81's claim (`Bound`) holds for the options of the request, it
+  holds for all others that the reference can end up with (`Bound.extend`). These only add names of the linker itself. Each must be
+  one that Bald defines too, or have the value zero and no definition in an input. The added names must not change which archive
+  members are linked, or their order. `Named.Resolves` says so for `chosen`; for `supplied` it is an assumption.
 - [BindDefinition](../verification/aeneas/BindDefinition.lean): the definition that the walk gives a name is the
   `SameDefinition` that stage 81 has to deliver, with its value, section and size, or the storage of a COMMON symbol
   (`Together.definition`). The steps after the walk are the subject of OrderedNames.
