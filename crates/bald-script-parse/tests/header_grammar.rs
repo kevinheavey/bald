@@ -87,3 +87,15 @@ fn unsupported_lld_type_words_remain_valid_ordinary_address_symbols() {
         assert!(!probe.readonly && !probe.noload && !probe.nonalloc);
     }
 }
+
+/// Zephyr's CMake script generator writes `.last_section () :`.
+#[test]
+fn empty_type_parentheses_make_an_ordinary_section_in_gnu_mode() {
+    for before in ["()", "( )", "0x420000 ()", "base ()"] {
+        let script = parse(before, "", false).unwrap();
+        let sections = script.sections.unwrap();
+        let section = sections.output(b".probe").unwrap();
+        assert!(!section.noload && !section.nonalloc, "{before}");
+        assert!(parse(before, "", true).is_err(), "{before}");
+    }
+}
