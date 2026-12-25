@@ -49,4 +49,17 @@ def MarkerNames : Option (List (Option (List Nat))) :=
     | .ok o => some (o.map fun s => s.val.map (·.val))
     | _ => none
 
+/-- The numbers of `a`, `b` and `a` again, and how many names there are then. -/
+def NumberedMarkers : Option (List Nat × Nat) :=
+  let a : Slice Std.U8 := .from [97#u8] (by simp; scalar_tac)
+  let b : Slice Std.U8 := .from [98#u8] (by simp; scalar_tac)
+  match (do
+    let names ← Names.Insts.CoreDefaultDefault.default
+    let (i,names) ← names.add a
+    let (j,names) ← names.add b
+    let (k,names) ← names.add a
+    ok ([i.val,j.val,k.val],names.list.val.length)).match with
+  | .ok x => some x
+  | _ => none
+
 end SelectionCases
