@@ -176,7 +176,7 @@ pub fn finish(state: &mut ParseState<'_>, hints: Hints) {
         };
         let debug = ask(probe);
         let incremental = if compiler_optimized {
-            debug == Some(true) && gcc_lto.and_then(ask) != Some(true)
+            debug == Some(true) && !gcc_lto.is_some_and(|probe| ask(probe) == Some(true) || libraries(state, probe))
         } else {
             debug != Some(false)
         };
@@ -190,6 +190,25 @@ pub fn finish(state: &mut ParseState<'_>, hints: Hints) {
 #[cold]
 fn caches(state: &ParseState<'_>) -> bool {
     !matches!(bald_env::cache(state.common.args.cache.as_deref(), false), bald_env::CacheMode::Disabled)
+}
+
+/// Whether an archive that a `-l` names answers `probe` with yes. GNU ld and LLD take the shared library beside it.
+#[cold]
+fn libraries(state: &ParseState<'_>, probe: DebugProbe) -> bool {
+    let root = state.common.args.chroot.as_deref();
+    let archives: Vec<_> = (state.input.inputs.iter())
+        .filter_map(|input| {
+            let bald_args_common::InputKind::Lib(name) = &input.kind else { return None };
+            Some(format!("lib{name}.a"))
+        })
+        .filter_map(|name| {
+            let mut found = state.input.lib_dirs.iter().map(|dir| dir.join(&name));
+            found.find(|path| bald_chroot::resolve(root, path).is_file())
+        })
+        .map(|path| bald_chroot::resolve(root, &path).into_owned())
+        .filter(|path| !path.with_extension("so").is_file())
+        .collect();
+    probe(&archives.iter().map(AsRef::as_ref).collect::<Vec<_>>()) == Some(true)
 }
 
 /// Probe `paths` as a link under `--chroot root` opens them. Out of line,

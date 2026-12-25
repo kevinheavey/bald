@@ -1070,7 +1070,7 @@ holds for such a link, except that it also leaves none
   first links leave room,
 - with the cache turned off, as nothing would use the room,
 - with LTO, whose level only `lto-wrapper` gets: `-flto`, or objects with GCC's
-  LTO code among the first eight, which GCC compiles without that option too, or
+  LTO code among the first eight or first in the first eight archives, which GCC compiles without that option too, or
 - if no object could be read to look for debug information.
 
 No default link leaves room, whatever the driver, if each of the first eight objects defines a global symbol as COMMON
