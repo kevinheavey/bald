@@ -250,18 +250,21 @@ theorem informed_made {j : Job} {o own : SystemLink.Options} {inputs : List Syst
 
 /-- One successful reading of a job. -/
 theorem opened_made {files : Files} {j : Job} {src : ScriptSource.State} {o : SystemLink.Options} {inputs : List SystemLink.Input}
-    (named : ∀ i ∈ j.inputs, ∃ a, i = .input a) (exports : j.finish.exports = none) (globs : j.loading.globs = []) (ok : (System.opened j : Snapshot _).run files = .ok (src,o,inputs)) :
+    (named : ∀ i ∈ j.inputs, ∃ a, i = .input a) (exports : j.finish.exports = none) (globs : j.loading.globs = [])
+    (calm : j.loading.missing.force = false) (ok : (System.opened j : Snapshot _).run files = .ok (src,o,inputs)) :
     ∃ m, (System.settings j m none : Snapshot _).run files = .ok o := by
   unfold System.opened at ok
   obtain ⟨⟨src',text⟩,read,ok⟩ := System.snap_ok.mp ok
   obtain ⟨m,_,ok⟩ := System.snap_ok.mp ok
   obtain ⟨o',made,ok⟩ := System.snap_ok.mp ok
+  have yields : System.yielding j = j := by simp [System.yielding,Job.forced,calm]
+  rw [yields] at made
   obtain ⟨_,_,ok⟩ := System.snap_ok.mp ok
   have ok := passed ok
   obtain ⟨_,_,ok⟩ := System.snap_ok.mp ok
   obtain ⟨_,_,ok⟩ := System.snap_ok.mp ok
   obtain ⟨last,same,ok⟩ := System.snap_ok.mp ok
-  -- Only two options, which are not covered, change the options after this.
+  -- Only two options, which are not covered, change the options after this, and one before.
   have same := System.lift_ok.mp same
   unfold System.pulling System.exporting at same
   rw [globs] at same
@@ -399,7 +402,7 @@ theorem agrees (h : Carries t b) (plain : CommandPlain.Plain t) {j : Job} {more 
   have old := h.more
   have loose := loose_eq old.flavor
   obtain ⟨m,made⟩ := opened_made (by rw [job]; exact named) (by rw [job]; simp only [CommandPlain.finished,h.finish,finishing])
-    (by rw [job]; simp only [loose]; exact plain.2.2.2.2.2.2) opened
+    (by rw [job]; simp only [loose]; exact plain.2.2.2.2.2.2.1) (by rw [job]; simp only [loose]; exact plain.2.2.2.2.2.2.2) opened
   obtain ⟨versions,patterns,rfl⟩ := settings_made (by rw [job]; exact old.flavor) (by rw [job]; simp only [loose]; exact plain.2.2.2.2.2.1)
     (by rw [job]; simp only [loose]; exact plain.2.2.2.2.1) made
   obtain rfl : m = .x86 := x86
