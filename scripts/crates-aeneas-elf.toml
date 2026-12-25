@@ -2266,6 +2266,14 @@ roots = ["crate::_::new", "crate::_::add", "crate::_::finish"]
 cases = "PropertyFoldCases"
 modules = { Straight = [], PropertyFold = ["shared", "claimed", "example_shared"] }
 
+[output-dyn-records]
+roots = ["crate::got::_::recorded"]
+include = ["bald_got_types::GotTable", "bald_got_types::GotAddends", "bald_got_types::_::address_entry", "bald_got_types::_::entry_target", "bald_layout_types::GlobalSet", "bald_layout_types::_::contains", "bald_resolve_types::GlobalValues", "bald_resolve_types::_::get", "bald_id::_", "bald_got_key::_", "bald_elf_types::_", "bald_elf_abi::_", "bald_input_types::_", "bald_reloc_scan::GF_BASE_REL", "bald_reloc::ifunc_got_resolver"]
+opaque = ["bald_resolve_types::Resolution"]
+arbitrary = true
+cases = "GotRecordsCases"
+modules = { Straight = [], FileRows = [], GotWords = [], GotRecords = ["recorded", "other", "moved"] }
+
 [output-plt]
 roots = ["crate::reach::disp32"]
 include = ["bald_layout_merge_types::OutputSection", "bald_layout_merge_types::OutputSectionId", "bald_layout_merge_types::HostedInputs", "bald_layout_merge_types::SectionOrigin", "bald_output_section_bits::_", "bald_address_domains::_", "bald_id::_", "bald_elf_types::_"]
