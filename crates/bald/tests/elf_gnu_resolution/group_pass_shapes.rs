@@ -34,8 +34,8 @@ fn assembly(spec: &str, marker: &str) -> String {
 }
 
 /// Link `shape`: `[` and `]` delimit a group, `n` and `N` are `--as-needed`
-/// and `--no-as-needed`, `o(..)` is an object, `so(..)` a library and
-/// `ar(..;..)` an archive. The result lists the members extracted, counted
+/// and `--no-as-needed`, `x=y` is `--defsym=x=y`, `o(..)` is an object,
+/// `so(..)` a library and `ar(..;..)` an archive. The result lists the members extracted, counted
 /// through the archives, and the libraries kept.
 fn link(shape: &str) -> String {
     let mut t = TestDir::x86_64().unwrap();
@@ -47,6 +47,7 @@ fn link(shape: &str) -> String {
             "]" => "--end-group".into(),
             "n" => "--as-needed".into(),
             "N" => "--no-as-needed".into(),
+            _ if token.starts_with("x=") => format!("--defsym={token}").into(),
             _ if token.starts_with("o(") => t.object(&format!("{at}.s"), &assembly(inner(), "")),
             _ if token.starts_with("so(") => {
                 let object = t.object(&format!("{at}.s"), &assembly(inner(), ""));
@@ -133,5 +134,21 @@ fn a_common_takes_a_definition_from_a_later_archive() {
         ("so(+a) o(-b) ar(+a;+b=a) ar(+a)", "m1 l0"),
         ("[ so(-a) ar(+b-c;=b=a;^b-d) ]", "m0 m1 l0"),
         ("[ o(-a) ar(+b-c) ar(=d^c;+a=b) ] ar(+e;+d=e;^e)", "m0 m1 m2 m3 m4"),
+    ]);
+}
+
+/// `--defsym` asks for its target at its own place in a group: first the
+/// archives after it, and those before it on the next pass.
+#[test]
+fn a_defsym_in_a_group_asks_from_its_own_place() {
+    check(&[
+        ("[ ar(+y) x=y ar(+y+e) ] o(-e) ar(+y+e)", "m1"),
+        ("[ ar(+y) x=y ]", "m0"),
+        ("[ ar(+y) ar(+z) x=y ar(+z) ] ar(+y)", "m0"),
+        ("[ ar(+z) x=y ] ar(+y)", "m1"),
+        // Another reference on the same pass finds the later archive first.
+        ("o(-y) [ ar(+y) x=y ar(+y+e) ]", "m0"),
+        // After a weak reference to its target, it asks for nothing.
+        ("[ o(?y) ar(+y) x=y ar(+y) ] o(+y)", ""),
     ]);
 }
