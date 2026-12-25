@@ -90,7 +90,7 @@ structure Patched (File Name : Type) where
 
 /-- A section that a full link would drop and a patch may leave: its file was not repaired, it stayed in the link before,
 and `quiet`. That means that a loader, a debugger or an unwinder does not meet it: it has no thread-local data,
-no unwind record, no place that the loader relocates, and no library is needed for it alone. -/
+no unwind record and no place that the loader relocates, and refers to no name. -/
 def Spare (quiet : Part File → Prop) (before : Part File → Prop) (p : Patched File Name) (s : Part File) : Prop :=
   ¬p.repaired s.1 ∧ before s ∧ quiet s
 
