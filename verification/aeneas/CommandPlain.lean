@@ -181,6 +181,7 @@ theorem plain {ws : List String} (covered : Covered ws) : ∀ {s t : State}, par
     | page size => exact ⟨h.1,fun none_ => absurd ((given ⟨size,rfl⟩).symm.trans none_) (by simp),h.2.2⟩
     | switch o _ => cases o <;> exact h
     | feature f => cases f <;> exact h
+    | lone _ => simp only [told]; split <;> exact h
     | _ => exact h
   | machine look _ ih =>
     intro s t e h

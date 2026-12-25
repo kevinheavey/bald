@@ -61,6 +61,8 @@ structure Settings where
   retpoline : Bool := false
   multiple : Bool := false
   unique : Bool := true
+  /-- `-z unique`, a bit of DT_GNU_FLAGS_1. -/
+  lone : Bool := false
   /-- `--defsym` with a number. -/
   values : List (String × Int) := []
   /-- `--defsym` with another name. -/
@@ -111,7 +113,7 @@ def conditions : List (String × Bool) :=
   ("origin",s.origin == o.origin),("tags",alike ((LinkReference.System.auditors s.tags).map fun (n,x) => (n,CoreLink.named x)) o.tags),("stack size",s.stack == o.stack),
   ("processor features",(if s.ibt then 1 else 0)+(if s.shstk then 2 else 0) == o.forced &&& 3),("base",s.base == o.base),
   ("copies",s.copies == o.copies),("weak names",s.weakNull == o.weakNull),("retpolines",s.retpoline == o.retpoline),
-  ("repeated definitions",s.multiple == o.multiple),("unique symbols",s.unique == o.unique),
+  ("repeated definitions",s.multiple == o.multiple),("unique symbols",s.unique == o.unique),("unique library",s.lone == o.lone),
   ("values",last s.values == last (o.definitions.filterMap fun d => if d.target.isNone then some (d.name,d.value) else none)),
   ("aliases",last s.aliases == last (o.definitions.filterMap fun d => d.target.map (d.name,·))),
   -- A library that can leave names undefined needs no list of them.

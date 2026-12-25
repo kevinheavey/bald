@@ -339,8 +339,11 @@ theorem read_keyword {w k} (known : Keyword w k) (s : State) (rest : List String
     ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ |
     ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ |
     ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ |
-    ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := known
-  all_goals rfl
+    ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := known
+  all_goals first
+    | rfl
+    | (simp only [told,noted,State.link,State.loading]
+       by_cases f : (s.job.options.flavor == some LinkObjects.Flavor.lld) = true <;> simp only [f,↓reduceIte,Bool.false_eq_true] <;> rfl)
 
 theorem read_machine {w : String} {arch bare} (known : (w,arch,bare) ∈ CommandTables.targets) (s : State)
     (rest : List String) : parse s ("-m"::w::rest) =

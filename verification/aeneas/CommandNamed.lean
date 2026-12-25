@@ -88,7 +88,7 @@ theorem undefined_carries {s : State} {b : Bald σ} (h : Carries s b) {refuse al
     old.packs old.marks old.origin old.relax old.machine old.root old.paths old.init old.fini old.audit
     old.depaudit old.filter old.auxiliary old.overlooked old.required old.hash old.packed old.orphans
     old.soname old.dependencies old.standard old.nearby old.report
-    old.properties old.retpoline old.page old.stack old.base old.quiet old.fatal old.shown old.listed old.lists old.versions old.definitions old.assigned old.data old.leading old.left old.weak old.visible old.stacked old.settled)
+    old.properties old.retpoline old.page old.stack old.base old.quiet old.fatal old.shown old.listed old.lists old.versions old.definitions old.assigned old.data old.leading old.left old.weak old.visible old.stacked old.lone old.settled)
 
 /-- The flag of a group. -/
 theorem group_carries {s : State} {b : Bald σ} (h : Carries s b) :
@@ -101,7 +101,7 @@ theorem group_carries {s : State} {b : Bald σ} (h : Carries s b) :
     old.commons old.packs marks old.origin old.relax old.machine old.root old.paths old.init old.fini
     old.audit old.depaudit old.filter old.auxiliary old.overlooked old.required old.hash old.packed
     old.orphans old.soname old.dependencies old.standard old.nearby old.report
-    old.properties old.retpoline old.page old.stack old.base old.quiet old.fatal old.shown old.listed old.lists old.versions old.definitions old.assigned old.data old.leading old.left old.weak old.visible old.stacked old.settled)
+    old.properties old.retpoline old.page old.stack old.base old.quiet old.fatal old.shown old.listed old.lists old.versions old.definitions old.assigned old.data old.leading old.left old.weak old.visible old.stacked old.lone old.settled)
 
 set_option maxHeartbeats 1000000 in
 /-- Bald's `Setting::set` keeps the two alike. -/
