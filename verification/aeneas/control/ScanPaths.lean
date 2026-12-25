@@ -139,7 +139,7 @@ def scans : List (Site String) :=
 def dispatch : IO Unit := do
   require fn_dispatch [(5,", false>("),(9,", true>("),(19,", bald_elf_ppc64::V2>"),
     (21,", bald_elf_ppc64::V1>"),(29,", bald_elf_ppc64::V2Be>")]
-  require fn_gather [(43,"::is_arm"),(49,"::is_loongarch"),(54,"::is_aarch64")]
+  require fn_gather [(43,"::is_arm"),(49,"::is_loongarch"),(54,"::is_aarch64"),(59,"::Arch}::eq")]
   rejectExchange fn_dispatch 0 "X32" "X86" [[Scan.Mir.scanner .X86_64]] scans
     {choices := [[(0,"X32")]]}
   for a in Wire.all do
@@ -148,11 +148,14 @@ def dispatch : IO Unit := do
     rejectExchange fn_dispatch 0 name target [[Scan.Mir.scanner a]] scans {choices := [[(0,name)]]}
     decisions "flavor reservation" fn_gather 1
       (fun b => [(41,bit (b 0)),(44,bit (Backend.Mir.is_arm a)),(47,bit (b 0)),
-        (50,bit (Backend.Mir.is_loongarch a)),(53,bit (b 0)),(55,bit (Backend.Mir.is_aarch64 a))])
+        (50,bit (Backend.Mir.is_loongarch a)),(53,bit (b 0)),(55,bit (Backend.Mir.is_aarch64 a)),
+        (60,bit (a == .M68k))])
       (fun b => Scan.Mir.reserve a (b 0))
-      [(45,"const 3u64",3),(51,"const 1u64",1),(56,"const 0u64",0),(59,"::got_reserved",Scan.Mir.reserved a)]
-      {entry := 41,stop := [61]}
-      (match a with | .Arm => [41,44] | .LoongArch32 => [47,50] | .Aarch64 => [53,55] | _ => [])
+      [(45,"const 3u64",3),(51,"const 1u64",1),(56,"const 0u64",0),(61,"const 1u64",1),
+       (62,"::got_reserved",Scan.Mir.reserved a)]
+      {entry := 41,stop := [64]}
+      (match a with | .Arm => [41,44] | .LoongArch32 => [47,50] | .Aarch64 => [53,55]
+        | .M68k => [60] | _ => [])
 
 -- A consumed call records the section and relocation offset independently
 -- of whether the same global is also retained as a dynamic import.
@@ -171,20 +174,20 @@ def deferredSite (t : Table) := writes t [
   (15,"_24",.call "alloc::vec::{alloc::vec::Vec<T>}::push" [.move "_25" .other,.move "_28" .other])]
 
 def nonallocInputs (t : Table) := writes t [
-  (374,"_680",.use (.copy "_7.prepare.gc_sections" .bool)),
-  (387,"_704",.use (.copy "_697" .bool)),
-  (388,"_706",.other "&_687"),
-  (388,"_705",.call "alloc::vec::{alloc::vec::Vec<T>}::is_empty" [.move "_706" .other]),
-  (391,"_715",.other "&_687"),
-  (392,"_717",.use (.copy "_56" .bool)),
-  (392,"_716",.not (.move "_717" .bool)),
-  (392,"_707",.call "bald_layout_dyn_inputs::nonalloc::referenced"
-    [.move "_708" .other,.move "_709" .other,.move "_710" .other,.move "_711" .other,
-     .move "_712" .other,.move "_716" .bool]),
-  (393,"_719",.other "&two-phase-mut _610"),
-  (393,"_720",.use (.move "_707" .other)),
-  (393,"_718",.call "alloc::vec::{impl core::iter::traits::collect::Extend<T> for alloc::vec::Vec<T>}::extend"
-    [.move "_719" .other,.move "_720" .other])]
+  (377,"_683",.use (.copy "_7.prepare.gc_sections" .bool)),
+  (390,"_707",.use (.copy "_700" .bool)),
+  (391,"_709",.other "&_690"),
+  (391,"_708",.call "alloc::vec::{alloc::vec::Vec<T>}::is_empty" [.move "_709" .other]),
+  (394,"_718",.other "&_690"),
+  (395,"_720",.use (.copy "_56" .bool)),
+  (395,"_719",.not (.move "_720" .bool)),
+  (395,"_710",.call "bald_layout_dyn_inputs::nonalloc::referenced"
+    [.move "_711" .other,.move "_712" .other,.move "_713" .other,.move "_714" .other,
+     .move "_715" .other,.move "_719" .bool]),
+  (396,"_722",.other "&two-phase-mut _613"),
+  (396,"_723",.use (.move "_710" .other)),
+  (396,"_721",.call "alloc::vec::{impl core::iter::traits::collect::Extend<T> for alloc::vec::Vec<T>}::extend"
+    [.move "_722" .other,.move "_723" .other])]
 
 def sections : IO Unit := do
   require fn_dropped [(0,"::DROPPED")]
@@ -262,14 +265,14 @@ def sections : IO Unit := do
     (85,"_117",.call "bald_undefined_references::{bald_undefined_references::Locations}::push"
       [.move "_118" .other,.move "_119" .other,.int .usize 0]),
     (35,"_153",.construct "bald_resolve_types::Definition" (some 0) [])]
-  require fn_gather [(386,"::any"),(388,"::is_empty")]
+  require fn_gather [(389,"::any"),(391,"::is_empty")]
   sequences "non-allocated imports" fn_gather 3
-    (fun b => [(374,bit (b 0)),(387,bit (b 1)),(389,bit (b 2))])
+    (fun b => [(377,bit (b 0)),(390,bit (b 1)),(392,bit (b 2))])
     (fun b => if b 0 && b 1 && !b 2 then ["find","extend"] else [])
-    [(392,"::nonalloc::referenced","find"),(393,"::extend","extend")]
-    {entry := 374,stop := [407]} [374,387,389]
+    [(395,"::nonalloc::referenced","find"),(396,"::extend","extend")]
+    {entry := 377,stop := [410]} [377,390,392]
   rejectChanges data_fn_gather nonallocInputs [
-    (374,"_680",.use (.bool true)),(392,"_716",.use (.move "_717" .bool))]
+    (377,"_683",.use (.bool true)),(395,"_719",.use (.move "_720" .bool))]
 
 def collect : IO Unit := do
   -- Only links with an IFUNC take the loop that asks what one needs, and the target's hook runs after that.
