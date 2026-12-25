@@ -3,7 +3,7 @@ import Batteries.Tactic.OpenPrivate
 
 /-! A link for which all assumptions of `TraceWhole.delivers` hold: the one of `TraceRuns`, where Bald's functions return what this needs. -/
 open Aeneas Aeneas.Std Result bald_sframe
-open TraceRead TraceTable TraceLoop TraceStage TraceWhole TraceTableCases TraceRuns
+open TraceRead TraceTable TraceLoop TraceStage TraceWhole TraceTableCases TraceRuns TraceRun
 open SystemLink.Meaning (Case File)
 namespace TraceWitness
 set_option linter.unusedVariables false
@@ -258,6 +258,57 @@ theorem functions (f : File) : Functions (link f) places_ 2 outsecs plan.synthet
       unfold ownTrace; rw [this]; rfl
     rw [s,a]
 
+/-- Bald's function for the lazy half of a PLT of 16 bytes adds the row of this example. -/
+theorem adds_runs : Plan.add_x86_64_ibt_lazy joined own.section 16#u64 = ok plan := by
+  have none_ : core.num.U64.saturating_sub 16#u64 16#u64 = 0#u64 := by decide
+  have steps : Plan.add_x86_64_ibt_lazy.HEADER = own.fres := by unfold Plan.add_x86_64_ibt_lazy.HEADER CFA_SP; rfl
+  have long : UScalar.cast .U64 (Slice.len own.fres) = 6#u64 := UScalar.eq_of_val_eq (by rw [TraceKeep.size64,Slice.len_val]; rfl)
+  have sum_ := sum64 (a := 3#u64) (b := 6#u64) (c := 9#u64) (by simp)
+  have push : alloc.vec.Vec.push (alloc.vec.Vec.new Synthetic) own = ok (alloc.vec.Vec.from [own] (by scalar_tac)) := by
+    unfold alloc.vec.Vec.push
+    rw [dite_eq_left (by simp; scalar_tac)]; rfl
+  have next (x : TracePlan.Item) (xs : List TracePlan.Item) : core.array.iter.IntoIter.next (⟨x::xs⟩ : TracePlan.Items) = ok (some x,⟨xs⟩) := rfl
+  have last : core.array.iter.IntoIter.next (⟨[]⟩ : TracePlan.Items) = ok (none,⟨[]⟩) := rfl
+  have one (rest : List TracePlan.Item) : Plan.add_x86_64_ibt_lazy_loop.body own.section (⟨(0#u64,16#u32,0#u8,0#u8,own.fres)::rest⟩ : TracePlan.Items) (alloc.vec.Vec.new _) 3#u64 =
+      ok (.cont (⟨rest⟩,alloc.vec.Vec.from [own] (by scalar_tac),9#u64)) := by
+    unfold Plan.add_x86_64_ibt_lazy_loop.body
+    rw [next,bind_ok]
+    simp only [uncurry]
+    rw [ite_eq_left (by decide)]
+    simp only [lift,bind_ok,long,sum_]
+    rw [show (⟨own.section,0#u64,16#u32,0#u8,0#u8,own.fres⟩ : Synthetic) = own from rfl,push,bind_ok]
+  have two_ (offset : Std.U64) (info rep : Std.U8) (fres : Slice Std.U8) (v i) : Plan.add_x86_64_ibt_lazy_loop.body own.section (⟨[(offset,0#u32,info,rep,fres)]⟩ : TracePlan.Items) v i = ok (.cont (⟨[]⟩,v,i)) := by
+    unfold Plan.add_x86_64_ibt_lazy_loop.body
+    rw [next,bind_ok]
+    simp only [uncurry]
+    rw [ite_eq_right (by decide)]
+  have end_ (v i) : Plan.add_x86_64_ibt_lazy_loop.body own.section (⟨[]⟩ : TracePlan.Items) v i = ok (.done (v,i)) := by
+    unfold Plan.add_x86_64_ibt_lazy_loop.body
+    rw [last,bind_ok]; rfl
+  unfold Plan.add_x86_64_ibt_lazy
+  simp only [lift,none_,bind_ok]
+  rw [show core.convert.num.TryFromU32U64.try_from 0#u64 = ok (.Ok 0#u32) from rfl,bind_ok]
+  dsimp only
+  rw [show ∀ a : Array TracePlan.Item 2#usize, core.array.iter.IntoIter.into_iter a = ok ⟨a.val⟩ from fun _ => rfl,bind_ok,steps]
+  have all_ : ∀ e, Plan.add_x86_64_ibt_lazy_loop ⟨[(0#u64,16#u32,0#u8,0#u8,own.fres),(16#u64,0#u32,FDE_PCMASK,16#u8,e)]⟩ joined.synthetic joined.fre_bytes own.section =
+      ok (alloc.vec.Vec.from [own] (by scalar_tac),9#u64) := by
+    intro e
+    unfold Plan.add_x86_64_ibt_lazy_loop
+    exact (LoopRounds.more (one _)).trans ((LoopRounds.more (two_ _ _ _ _ _ _)).trans (LoopRounds.last (end_ _ _)))
+  rw [show ∀ x y : TracePlan.Item, (Array.make 2#usize [x,y]).val = [x,y] from fun _ _ => rfl,all_,bind_ok]
+  rfl
+
+/-- The section has the size of the table. -/
+theorem size_runs : Plan.size plan = ok 77#u64 := by
+  unfold Plan.size
+  have old : Version.Insts.CoreCmpPartialEqVersion.eq plan.version Version.V3 = ok false := rfl
+  have a : alloc.vec.Vec.len plan.fdes = 1#usize := UScalar.eq_of_val_eq (by simp; rfl)
+  have b : alloc.vec.Vec.len plan.synthetic = 1#usize := UScalar.eq_of_val_eq (by simp; rfl)
+  have stride : FDE = 20#usize := by unfold FDE; rfl
+  have cast : UScalar.cast .U64 (68#usize : Std.Usize) = 68#u64 := UScalar.eq_of_val_eq (by rw [TraceKeep.size64]; simp)
+  run [old,bind_ok,Bool.false_eq_true,ite_false,lift,a,b,stride,two.2.1,cast,row_bytes_,plus 1#usize 1#usize 2#usize,product_ (a := 2#usize) (b := 20#usize) (c := 40#usize) (by simp),
+    plus 28#usize 40#usize 68#usize,sum64 (a := 68#u64) (b := 9#u64) (c := 77#u64) (by simp)]
+
 theorem known (wide_ : 2^40+2^39 ≤ Std.Usize.max) {f : File} (bytes_ : f.bytes = file_) (facts_ : facts f.view = true) :
     Known (link f) files places_ 2 0 20#usize inputs parsed joined plan outsecs values flags out order 0x10b0#u64 empty output_ reader_ 176 288 where
   took := .cons (fun i h => by cases h; exact took_) .nil
@@ -282,17 +333,7 @@ theorem known (wide_ : 2^40+2^39 ≤ Std.Usize.max) {f : File} (bytes_ : f.bytes
   joins := join_runs
   shape := .inl ⟨rfl,rfl,rfl⟩
   is_version := rfl
-  same_rows := rfl
-  same_version := rfl
-  same_abi := rfl
-  same_pointer := rfl
-  same_order := rfl
-  more_bytes := by decide
-  proper := by
-    intro f mem
-    have : f = own := List.mem_singleton.mp mem
-    subst this
-    exact ⟨⟨_,rfl,rfl⟩,by decide⟩
+  made := ⟨1,by decide,.lazily .none adds_runs⟩
   valued := by
     intro x mem sym n a at_ live value
     cases List.mem_singleton.mp mem
@@ -319,10 +360,11 @@ theorem known (wide_ : 2^40+2^39 ≤ Std.Usize.max) {f : File} (bytes_ : f.bytes
   starts := starts_runs
   perm := .refl _
   sorted := by show [((0x1100#u64 : Std.U64),(0#usize : Std.Usize)),(0x1110#u64,1#usize)].Pairwise _; simp
-  size := by decide
+  size := ⟨77#u64,size_runs,by decide⟩
   wrote := write_runs
   wide := wide_
   few := by decide
+  many := by decide
   small := by decide
   high := by decide
   bytes := bytes_

@@ -118,4 +118,17 @@ def TraceBoth : Option Nat :=
   | .ok (.Ok p) => some p.fdes.val.length
   | _ => none
 
+/-- The bytes that Bald counts, and those of the last row, once it has added rows for the lazy half of a PLT of 32 bytes. -/
+def added : Option (Nat × List Nat) :=
+  match (Plan.add_x86_64_ibt_lazy ⟨.V2,.new _,.new _,Array.make 3#usize [3#u8,0#u8,248#u8],true,0#u64,false⟩ ⟨0#u32⟩ 32#u64).match with
+  | .ok p => some (p.fre_bytes.val,(p.synthetic.val.drop 1).flatMap fun f => f.fres.val.map (·.val))
+  | _ => none
+def TraceAdded := added.map (·.1)
+def TraceLastStep := added.map (·.2)
+
+/-- The size of a table with one row of an object and one for Bald's own code. -/
+def TraceSize : Option Nat := match (Plan.size ⟨.V2,.from [row] (by scalar_tac),.from [own] (by scalar_tac),Array.make 3#usize [3#u8,0#u8,248#u8],true,9#u64,false⟩).match with
+  | .ok n => some n.val
+  | _ => none
+
 end TraceTableCases
