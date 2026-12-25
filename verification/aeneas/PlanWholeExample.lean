@@ -170,7 +170,7 @@ theorem grown_meant : PlanServes.Meant old.image map input PlanWhole.none_ grown
   refine .resize rfl (by simp [grown,at_]) (by simp [at_]) (by simp [grown,at_,input]) (by simp [at_]) ?_ ?_
   · intro t mt o x w here run
     obtain rfl : t = moved := by simpa [vec] using mt
-    obtain ⟨n,a,b,before,big,_,en,ea,eb,read,ws,we,holds⟩ := PlanSections.transplant_sound run
+    obtain ⟨n,a,b,before,big,_,en,ea,eb,read,ws,we,holds,_⟩ := PlanSections.transplant_sound run
     have two : n.val = 2 := by obtain rfl := ok_injective en; rfl
     have eight : o.val = 8 := here
     have from_ : a.val = 8 := by rw [ea,eight]; rfl

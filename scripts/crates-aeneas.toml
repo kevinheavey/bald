@@ -335,17 +335,25 @@ include = ["bald_input_patch_spans::_", "bald_input_fingerprint::_"]
 cases = "CompareGapsCases"
 modules = { Straight = [], WindowGaps = [], CompareGaps = ["compare_output_exact", "differing_none"] }
 
+[input-patch-relocs]
+roots = ["crate::_::project_pc", "crate::scalar_plan"]
+include = ["bald_elf_types::_", "bald_binary_read::_", "bald_elf_incr_route::_", "bald_arithmetic::_"]
+cases = "PcRebaseCases"
+modules = { Straight = [], StubBytes = [], PairSort = [], RelocRows = [], PcRebase = ["pc16_keeps_its_target", "pc32_keeps_its_target", "pc64_keeps_its_target", "other_fields_are_refused"], FieldOverlap = ["overlap_exact"], MovedFields = ["plan_exact", "plan_refused", "x86_64_needs"] }
+[input-patch-relocs.models]
+"I16.Insts.CoreConvertTryFromI64TryFromIntError.try_from" = "fun x => ok (if h : -2 ^ 15 ≤ x.val ∧ x.val < 2 ^ 15 then .Ok (IScalar.ofIntCore x.val h) else .Err ())"
+
 # What a patch in place concludes from the record of a section (PatchedLink).
 [input-cache-patch-plan]
 # PlanFits joins what a plan holds to what a full link writes.
-uses = ["output-patch-windows", "input-patch-compare"]
+uses = ["output-patch-windows", "input-patch-compare", "input-patch-relocs"]
 roots = ["crate::inspect", "crate::restore", "crate::restored", "crate::grown", "crate::new_hashes", "crate::planned_section", "crate::note_section", "crate::planned_sections", "crate::build_patch_file"]
 opaque = ["crate::deletes_code"]
 # The functions of other crates that are not included stay arbitrary.
 arbitrary = true
 include = ["bald_input_cache_patch::CachedPatch", "bald_input_cache_patch::FieldTarget", "bald_input_cache_patch::FieldWrite", "bald_input_cache_patch::NoteFields", "bald_input_cache_patch::OutputPatch", "bald_input_cache_patch::PatchCandidate", "bald_input_cache_patch::PatchFile", "bald_input_cache_patch::PatchMode", "bald_input_cache_patch::PatchSec", "bald_input_cache_patch::SectionHash", "bald_input_cache_patch::SymbolSizeCommit", "bald_input_cache_patch::WindowHash", "bald_input_cache_fingerprint::PatchBlobView", "bald_input_fingerprint::Fingerprint", "bald_input_patch_spans", "bald_input_types::SectionId", "bald_input_types::SymbolId", "bald_input_types::SymbolTableId", "bald_input_types::DynamicSymbolId", "bald_elf_incr_route::ScalarChange", "bald_elf_types::_::eq", "bald_elf_types::SHN_XINDEX", "bald_elf_types::SHN_LORESERVE", "bald_elf_types::STT_FUNC", "bald_elf_types::STT_GNU_IFUNC", "bald_elf_types::SHT_SYMTAB_SHNDX", "bald_input_types::_::eq", "bald_input_types::_::index", "bald_input_fingerprint::SecFp", "bald_input_fingerprint::SectionCheck", "bald_input_fingerprint::FileSpan", "bald_input_fingerprint::_::eq", "bald_input_patch_spans::union::RegularWindows"]
 cases = "PlanVerdictCases"
-modules = { Straight = [], PlanVerdict = ["inspect_sound"], PlanParts = ["restored_sound", "grown_sound"], PlanStep = ["hashes_sound", "planned_sound"], PartialLoop = [], PlanLoop = ["note_sound", "sections_sound"], PlanFrames = ["frame_windows_sound", "frame_parts_sound", "frame_fields_sound", "unwind_parts_sound"], PlanTables = ["rerouted_sound", "relocation_parts_sound"], PlanSizes = ["size_field_sound", "slot_write_sound", "size_writes_sound"], PlanBuild = ["symbol_part_sound", "compared_exact", "aggregate_exact", "build_sound"], WindowGaps = [], PlanMeant = ["alone_stands", "kept_meant", "grown_meant"], PlanFits = ["compares", "section_fits"], PlanFitsExample = ["fits"] }
+modules = { Straight = [], PlanVerdict = ["inspect_sound"], PlanParts = ["restored_sound", "grown_sound"], PlanStep = ["hashes_sound", "planned_sound"], PartialLoop = [], PlanLoop = ["note_sound", "sections_sound"], PlanFrames = ["frame_windows_sound", "frame_parts_sound", "frame_fields_sound", "unwind_parts_sound"], PlanTables = ["rerouted_sound", "relocation_parts_sound"], PlanSizes = ["size_field_sound", "slot_write_sound", "size_writes_sound"], PlanBuild = ["symbol_part_sound", "compared_exact", "aggregate_exact", "build_sound"], WindowGaps = [], PlanMeant = ["alone_stands", "kept_meant", "grown_meant"], PlanFits = ["compares", "section_fits"], PlanFitsExample = ["fits"], StubBytes = [], FieldRestore = [], PcRebase = [], PlanValues = ["values_hold", "resized_fits"] }
 [input-cache-patch-plan.models]
 "Shared1A.Insts.CoreCmpPartialEqMut0B.ne" = "PartialEqInst.ne"
 

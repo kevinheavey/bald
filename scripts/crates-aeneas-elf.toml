@@ -471,12 +471,6 @@ roots = ["crate::shift_positions", "crate::_::keep", "crate::keep_library"]
 cases = "KeptInputsCases"
 modules = { Straight = [], KeptInputs = ["boundaries_follow_the_kept_inputs", "only_the_removed_inputs_go", "repeats_go_and_force_their_provider"] }
 
-[input-patch-relocs]
-roots = ["crate::_::project_pc", "crate::scalar_plan"]
-include = ["bald_elf_types::_", "bald_binary_read::_", "bald_elf_incr_route::_", "bald_arithmetic::_"]
-cases = "PcRebaseCases"
-modules = { Straight = [], StubBytes = [], PairSort = [], RelocRows = [], PcRebase = ["pc16_keeps_its_target", "pc32_keeps_its_target", "pc64_keeps_its_target", "other_fields_are_refused"], FieldOverlap = ["overlap_exact"], MovedFields = ["plan_exact", "plan_refused", "x86_64_needs"] }
-
 [output-build]
 roots = ["crate::section_spans", "crate::stage_copy", "crate::add_counts", "crate::chunk_start", "crate::file_starts", "crate::scatter_file"]
 include = ["bald_address_domains::FileOffset", "bald_address_domains::_::get", "bald_address_domains::_::cmp", "bald_address_domains::_::partial_cmp", "bald_address_domains::_::eq", "bald_layout_merge_types::_", "bald_output_apply_types::_", "bald_input_types::SectionId", "bald_input_types::_::from_usize_unchecked"]
