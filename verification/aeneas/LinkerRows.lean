@@ -1,0 +1,98 @@
+import PlacedSection
+
+/-! Rows of symbols that the linker or a script defines. The value is the one from layout. A thread-local symbol has its offset in the block, and
+an indirect function without a PLT entry as its address has the address of its resolver, which `resolvers` returns ([ScriptResolvers](ScriptResolvers.lean)). The symbol
+is defined unless a script leaves it undefined. -/
+open Aeneas Aeneas.Std Result
+open PartialLoop (Gives)
+open bald_output_dyn_entry
+open bald_input_types (GlobalId)
+open bald_resolve_types (Global ScriptSection)
+open bald_layout_types (DynStringOffset)
+open DynamicRows (Plain find got value number row)
+namespace LinkerRows
+-- Each build leaves the other's rewrites unused.
+set_option linter.unusedSimpArgs false
+set_option linter.unusedSectionVars false
+set_option linter.unusedTactic false
+set_option linter.unreachableTactic false
+
+variable {σ : Type} [Foreign σ] [Calls σ]
+
+/-- The value in the row of a linker's symbol. -/
+def shown (r : Records (σ := σ)) (gidx : GlobalId) (kind : Option Std.U8) (resolver : Option Std.U64) : Std.U64 :=
+  if kind = some 6#u8 then core.num.U64.wrapping_sub (value r gidx) ((r.layout.synthetic.tls.map (·.vaddr)).getD 0#u64) else resolver.getD (value r gidx)
+
+theorem value_shown (r : Records (σ := σ)) (gidx : GlobalId) (script : Option (Std.U8 × ScriptSection)) (resolver : Option Std.U64) :
+    Records.linker_value r script resolver (value r gidx) = ok (shown r gidx (script.map (·.1)) resolver) := by
+  have tls : core.option.Option.map_or Records.linker_value.closure_1.Insts.CoreOpsFunctionFnOnceTupleTlsInfoU64 r.layout.synthetic.tls 0#u64 () =
+      ok ((r.layout.synthetic.tls.map (·.vaddr)).getD 0#u64) := by
+    cases r.layout.synthetic.tls <;> rfl
+  have six : bald_elf_types.STT_TLS = 6#u8 := by simp only [global_simps]
+  unfold Records.linker_value shown
+  cases script with
+  | none => cases resolver <;> simp [core.option.Option.is_some_and,core.option.Option.unwrap_or]
+  | some s =>
+    obtain ⟨kind,place⟩ := s
+    by_cases thread : kind = 6#u8 <;> cases resolver <;>
+      simp [core.option.Option.is_some_and,core.option.Option.unwrap_or,tls,six,thread,
+        Records.linker_value.closure.Insts.CoreOpsFunctionFnOnceTuplePairU8ScriptSectionBool.call_once,uncurry]
+
+/-- The row of a symbol that the linker or a script defines. -/
+theorem linked (r : Records (σ := σ)) (gidx : GlobalId) (off : DynStringOffset) (g : Global) (plain : Plain r gidx)
+    (at_ : r.resolution.globals.val[number gidx]? = some g) (def_ : g.def = .LinkerDefined) :
+    Gives (Records.entry r gidx off) fun s => ∀ sym, s = .Ok sym →
+      ∃ aliases resolver script, Records.resolvers r gidx g = ok (aliases,resolver) ∧ Records.script r gidx = ok script ∧
+        sym.st_name = off ∧ sym.st_other = g.visibility ∧ sym.st_value = shown r gidx (script.map (·.1)) resolver ∧
+        Records.linker_section r gidx g script (resolver.getD (value r gidx)) (value r gidx) = ok sym.st_shndx := by
+  refine Gives.imp (row off plain at_) fun s made sym eq => ?_
+  obtain ⟨info,index,size,value',fields_,rfl⟩ := made sym eq
+  unfold Records.fields at fields_
+  obtain ⟨⟨aliases,resolver⟩,asked,fields_⟩ := PartialLoop.bound fields_
+  simp only [def_,uncurry] at fields_
+  obtain ⟨val,ran,fields_⟩ := PartialLoop.bound fields_
+  obtain rfl : val = (info,index,size,value') := by simpa using fields_
+  unfold Records.linker at ran
+  obtain ⟨script,script_,ran⟩ := PartialLoop.bound ran
+  simp only [DynamicRows.value_is,bald_input_types.SymbolValue.resolved_value,bind_ok,bind_tc_ok] at ran
+  obtain ⟨_,_,ran⟩ := PartialLoop.bound ran
+  obtain ⟨_,_,ran⟩ := PartialLoop.bound ran
+  obtain ⟨_,_,ran⟩ := PartialLoop.bound ran
+  have get : core.option.Option.unwrap_or resolver (value r gidx) = resolver.getD (value r gidx) := by cases resolver <;> rfl
+  simp only [get,lift,value_shown,bind_ok,bind_tc_ok] at ran
+  have placed : ∀ {kind : Result Std.U8} {info' : Std.U8 → Std.U8} {size'},
+      (do let i2 ← kind
+          let i5 ← Records.linker_section r gidx g script (resolver.getD (value r gidx)) (value r gidx)
+          ok (info' i2,i5,size',shown r gidx (script.map (·.1)) resolver)) = ok (info,index,size,value') →
+      value' = shown r gidx (script.map (·.1)) resolver ∧
+        Records.linker_section r gidx g script (resolver.getD (value r gidx)) (value r gidx) = ok index := by
+    intro kind info' size' ran
+    obtain ⟨_,_,ran⟩ := PartialLoop.bound ran
+    obtain ⟨_,sec,ran⟩ := PartialLoop.bound ran
+    simp only [ok.injEq,Prod.mk.injEq] at ran
+    obtain ⟨_,rfl,_,rfl⟩ := ran
+    exact ⟨rfl,sec⟩
+  have both : value' = shown r gidx (script.map (·.1)) resolver ∧
+      Records.linker_section r gidx g script (resolver.getD (value r gidx)) (value r gidx) = ok index := by
+    first
+    | exact placed ran
+    | obtain ⟨_,_,ran⟩ := PartialLoop.bound ran
+      exact placed ran
+  exact ⟨aliases,resolver,script,asked,script_,rfl,rfl,both.1,both.2⟩
+
+/-- The row says that the symbol is defined, unless a script leaves it undefined. `marker` and `pointer` are as in `PlacedSection.numbered`. -/
+theorem kept (r : Records (σ := σ)) (rows : ∀ e ∈ r.by_addr.val, e.2.2 ≠ 0#u16) (gidx : GlobalId) (off : DynStringOffset) (g : Global)
+    (plain : Plain r gidx) (at_ : r.resolution.globals.val[number gidx]? = some g) (def_ : g.def = .LinkerDefined)
+    (marker : ∀ i n, std.collections.hash.map.HashMap.get (core.borrow.Borrow.Blanket GlobalId) GlobalId.Insts.CoreCmpEq r.marker_sections gidx =
+      ok (some (some i)) → Slice.index_usize r.sec_shndx i = ok n → n ≠ 0#u16)
+    (pointer : Gives (Records.global_pointer_section r) (· ≠ 0#u16)) :
+    Gives (Records.entry r gidx off) fun s => ∀ sym, s = .Ok sym → sym.st_shndx = 0#u16 →
+      ∃ i, core.slice.Slice.binary_search bald_input_types.GlobalId.Insts.CoreCmpOrd (alloc.vec.Vec.deref r.resolution.undefined_assigned) gidx =
+        ok (.Ok i) := by
+  refine Gives.imp (linked r gidx off g plain at_ def_) fun s made sym eq => ?_
+  obtain ⟨_,_,script,_,_,_,_,_,placed⟩ := made sym eq
+  exact PlacedSection.numbered r rows gidx g marker pointer script _ _ _ placed
+
+#print axioms linked
+#print axioms kept
+end LinkerRows

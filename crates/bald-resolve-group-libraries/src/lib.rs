@@ -256,7 +256,7 @@ fn needed_past_archives<'link, T: ExtractionInput<'link>>(
         return true;
     };
     let provided: Vec<(&[u8], usize, bool)> = (dso.defs.keys())
-        .filter(|name| lazy.entry_by_name(keys, name).is_some_and(|entry| entry.as_match(lazy).member.index() < input))
+        .filter(|name| lazy.entry_by_name(keys, name).is_some_and(|entry| entry.first_member(lazy).index() < input))
         .map(|&name| (name, input, true))
         .collect();
     if provided.is_empty() {

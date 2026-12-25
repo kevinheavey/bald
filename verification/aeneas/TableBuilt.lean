@@ -108,8 +108,9 @@ private theorem heads_same (m : Made a o spell parts) (r : NameHeads.Rowed (Name
 /-- The table lists the members that define a name, and says if two members of one archive do. -/
 theorem table_lists (m : Made a o spell parts) (r : NameHeads.Rowed (NameProviders.start o)) :
     (∀ k, a.entry k = none → ∀ i, ¬Gives a k i) ∧ (∀ k e, a.entry k = some e → Listed a a.base k e) ∧
+      (∀ k e one, a.entry k = some e → ProviderPick.stored a.base e = some one → ∀ i, Gives a k i → ProviderPick.number one.any_member ≤ i) ∧
       ∀ k e, a.entry k = some e → e.dup = ok false → ∀ i j, Gives a k i → Gives a k j → DrainRun.starts a i = DrainRun.starts a j → i = j := by
-  refine ⟨fun k none_ i g => ?_, fun k e entry => ?_, fun k e entry dup i j gi gj same => ?_⟩
+  refine ⟨fun k none_ i g => ?_, fun k e entry => ?_, fun k e one entry has i gi => ?_, fun k e entry dup i j gi gj same => ?_⟩
   · obtain ⟨p, hp, gives, entries⟩ := m.gives k
     obtain ⟨d, hd, ed, -⟩ := (gives i).mp g
     obtain ⟨x, hx, ex⟩ := List.mem_map.mp (((m.filled p hp).known (spell k)).mpr ⟨d, hd, ed⟩)
@@ -159,6 +160,25 @@ theorem table_lists (m : Made a o spell parts) (r : NameHeads.Rowed (NameProvide
       have lone := (nm.lone r sorted one).1
       rw [lone] at heads_
       exact ⟨(heads_ _).mp (by simp; rfl), fun i hi => by have := (heads_ i).mpr hi; simp at this; exact this⟩
+  · obtain ⟨c, hc⟩ := List.mem_iff_getElem?.mp hp
+    have lt : n < p.slots.length := (List.getElem?_eq_some_iff.mp slot).1
+    have lab : ProviderPick.label (⟨x.ordinal, ()⟩ : DrainRun.Name) = p.shard.start.val + n + 1 := number
+    have stored : ProviderPick.stored a.base ⟨x.ordinal, ()⟩ = some (metadata md) := by
+      unfold ProviderPick.stored
+      rw [lab, Nat.add_sub_cancel, m.slots, List.getElem?_map, m.begins c p hc, slot_at parts c n p hc lt, slot]
+      rfl
+    cases Option.some.inj (stored.symm.trans has)
+    have mem : i ∈ (about p.defs (spell k)).map (·.1) := (about_gives _ _ i).mpr ((gives i).mp gi)
+    have low := nm.first
+    cases e : (about p.defs (spell k)).map (·.1) with
+    | nil => rw [e] at mem; cases mem
+    | cons y ys =>
+      rw [e] at mem sorted low
+      have low : y = NameProviders.number md.any_member := by simpa using low
+      rw [show ProviderPick.number (metadata md).any_member = y from low.symm]
+      rcases List.mem_cons.mp mem with rfl | mem
+      · exact Nat.le_refl _
+      · exact (List.pairwise_cons.mp sorted).1 _ mem
   · have single := fun c => dup_exact _ dup (nm.twice.mpr c)
     have mem : ∀ i, Gives a k i → i ∈ (about p.defs (spell k)).map (·.1) := fun i g => (about_gives _ _ i).mpr ((gives i).mp g)
     have small : ∀ i, Gives a k i → i < o.start.val.length := fun i h => by
@@ -191,11 +211,12 @@ theorem rowed_exact {rank : Nat → Nat} {α : Type} {arch : Nat → Option α} 
 
 /-- What the archive scan and the drain assume about the table, for one that `build_table` made. -/
 theorem built_exact {rank : Nat → Nat} {arch : Nat → Option Str} (m : Made a o spell parts) (seat : ScanSeat.Built a.base.order rank arch) (plain : a.base.default_guards.entries = [])
+    (versions : a.base.default_plain.entries = [])
     (gnu : a.base.order.lld = false)
     (within : ∀ i o, a.file i = some o → i < a.base.order.rank.val.length) (sub : ∀ i o, a.member i = some o → a.file i = some o) :
     Built a a.base :=
   have h := table_lists m (rowed_exact (by rw [m.start]; exact seat.same) seat.starts m.start)
-  ⟨plain, ⟨gnu, rfl, seat.same⟩, within, sub, h.1, h.2.1, h.2.2, rfl, fun _ _ => rfl⟩
+  ⟨plain, versions, ⟨gnu, rfl, seat.same⟩, within, sub, h.1, h.2.1, h.2.2.1, h.2.2.2, rfl, fun _ _ _ _ _ _ => rfl⟩
 
 #print axioms table_lists
 #print axioms built_exact

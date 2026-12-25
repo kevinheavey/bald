@@ -60,15 +60,19 @@ def Listed (a : Archives) (t : Table) (k : Nat) (e : Name) : Prop :=
 /-- The table was built from these archives, and the drain changes only the bytes. -/
 structure Built (a : Archives) (t : Table) : Prop where
   plain : t.default_guards.entries = []
+  /-- No name is the default version of another one. -/
+  versions : t.default_plain.entries = []
   ready : ProviderPick.Ready t t.order.rank.val.length
   within : ∀ i o, a.file i = some o → i < t.order.rank.val.length
   sub : ∀ i o, a.member i = some o → a.file i = some o
   missing : ∀ k, a.entry k = none → ∀ i, ¬Gives a k i
   listed : ∀ k e, a.entry k = some e → Listed a t k e
+  /-- A name's own entry has its first member. -/
+  least : ∀ k e one, a.entry k = some e → ProviderPick.stored t e = some one → ∀ i, Gives a k i → number one.any_member ≤ i
   /-- `dup` marks a name that two members of one archive have. -/
   twins : ∀ k e, a.entry k = some e → e.dup = ok false → ∀ i j, Gives a k i → Gives a k j → starts a i = starts a j → i = j
   order : t.order = a.base.order
-  steady : ∀ e i, t.pick e i = a.base.pick e i
+  steady : ∀ k e (i : Std.Usize) p, a.entry k = some e → a.file i.val = some p → t.pick e i = a.base.pick e i
 
 /-- The ranks of the table give the places of the command. -/
 structure Seated (a : Archives) (us : List (List Shelf)) (place : Object → Place) : Prop where
@@ -290,7 +294,7 @@ theorem Built.leads {t : Table} (b : Built a t) (s : Seated a us place) {d : Dem
     exact ⟨m,o,j,y,run,ho,hj,chosen_later s here later hj,⟨o,ho,has⟩,later.2.1,
       .inl ⟨later,own_archive b s here ho (fun j y hj hy => (first j y hj hy).imp id (Or.imp id (·.2))) later⟩,head,first⟩
   · have alone := fun j h => later ⟨j,h⟩
-    exact ⟨m,o,number m,o,run,ho,ho,chosen_eq s here entry (by rw [← b.steady]; exact run) ho alone,⟨o,ho,has⟩,⟨o,ho,has⟩,.inr ⟨alone,rfl⟩,head,first⟩
+    exact ⟨m,o,number m,o,run,ho,ho,chosen_eq s here entry (by rw [← b.steady _ _ _ _ entry here]; exact run) ho alone,⟨o,ho,has⟩,⟨o,ho,has⟩,.inr ⟨alone,rfl⟩,head,first⟩
 
 /-- No other member with the name comes sooner. If the file is no member, `out` says that no archive has its place. -/
 theorem Built.ahead {t : Table} (b : Built a t) (s : Seated a us place) {d : Demand} {e : Name} {i : Std.Usize} {p : Object}
@@ -402,7 +406,7 @@ theorem Built.once {t : Table} (b : Built a t) (s : Seated a us place) (once : O
       obtain ⟨y,hj,hy⟩ := later.2.1
       rw [chosen_later s here later hj]
       exact one hj hy (later.2.2.2.1.trans (own_archive b s here ho (fun j y hj hy => (first j y hj hy).imp id (Or.imp id (·.2))) later).symm)
-    · exact chosen_eq s here entry (by rw [← b.steady]; exact run) ho fun j h => later ⟨j,h⟩
+    · exact chosen_eq s here entry (by rw [← b.steady _ _ _ _ entry here]; exact run) ho fun j h => later ⟨j,h⟩
   · rcases first j y hj hy with h | ⟨same,_⟩ | ⟨many,_,soon⟩
     · exact .inl h
     · exact .inl (one hj hy same)

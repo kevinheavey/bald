@@ -106,6 +106,32 @@ fn gnu_warns_when_eh_frame_cannot_be_parsed() {
     assert!(stderr.contains("no .eh_frame_hdr table will be created"), "no warning: {stderr}");
 }
 
+/// No unwinder reads past a zero length, which `ld.lld -r` leaves before the records if crtend.o is not the last input. GNU ld
+/// 2.42 warns and copies such a section, which hides the records of later files, too. Bald drops only the records after the
+/// zero, and warns once. LLD refuses the file (`eh_frame.rs`). Zeros at the end hide nothing.
+#[test]
+fn gnu_warns_once_about_records_after_a_zero_length() {
+    let dir = scratch_dir();
+    let object = |name: &str, before: &str, after: &str| {
+        let records = raw_eh_frame(1, "zR", 0x1b, ".long", &[(&format!("{name}-."), 1)]);
+        let records = records.replace("@unwind\n", &format!("@unwind\n{before}"));
+        assemble(&dir, name, &format!(".text\n.globl {name}\n{name}: ret\n{records}{after}"));
+    };
+    object("hidden", ".long 0\n", "");
+    object("second", ".long 0\n", "");
+    object("_start", "", ".long 0,0\n");
+    let warning = "hidden.o(.eh_frame): ignoring the records after a zero length";
+    for (inputs, warnings, records) in
+        [(&["hidden.o", "second.o", "_start.o"][..], 1, 1), (&["_start.o", "hidden.o"], 1, 1), (&["_start.o"], 0, 1)]
+    {
+        let out = linked(&dir, "ld", &[inputs, &["-o", "out", "--eh-frame-hdr"]].concat());
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(stderr.matches("after a zero length").count(), warnings, "{inputs:?}: {stderr}");
+        assert_eq!(stderr.contains(warning), warnings == 1, "{inputs:?}: {stderr}");
+        assert_eq!(fdes(&dir.join("out")).len(), records, "{inputs:?}");
+    }
+}
+
 /// LLD 23 (`EhReader::getFdeEncoding`) scans the augmentation string only up to
 /// 'R' and returns its encoding, so letters after it are never examined: "zRX"
 /// links (only "zXR" is "unknown .eh_frame augmentation string").

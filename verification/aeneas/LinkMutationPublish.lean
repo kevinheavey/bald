@@ -16,22 +16,22 @@ def preserve : Code := ⟨fn_preserve,data_fn_preserve⟩
 def input : Env V :=
   [("_1",.par),("_2",.cache),("_3",.verdict),("_4",.path),("_5",.tx),("_6",.mode),
    ("_7",.diagnostics),("_8",.stats),("_9",.timer)]
-def results : Env V := [("_10",.replay),("_61",.plan),("_67",.installed)] ++ input
+def results : Env V := [("_10",.replay),("_50",.plan),("_56",.installed)] ++ input
 def verdict := Exit.switch (.variant "_3")
   [("bald_fast_relink_plan::FastVerdict::Full",1),("bald_fast_relink_plan::FastVerdict::Null",33),
-   ("bald_fast_relink_plan::FastVerdict::Patch",74)] none
-def result := Exit.switch (.variant "_67")
-  [("core::result::Result::Ok",85),("core::result::Result::Err",105)] none
+   ("bald_fast_relink_plan::FastVerdict::Patch",60)] none
+def result := Exit.switch (.variant "_56")
+  [("core::result::Result::Ok",71),("core::result::Result::Err",91)] none
 
 def patch (c : Code) : Option Unit := do
   let state ← machine.path c {env := input} 0 0 verdict
   state.check [("_3",.verdict)]
-  let attempt ← machine.path c state 74 79 (branch "_84" 80 83)
-  attempt.check (("_84",.error)::results) [.patched,.installed]
-  let discarded ← machine.path c attempt 80 82 (.jump 84)
-  let next ← machine.path c discarded 84 84 result
+  let attempt ← machine.path c state 60 65 (branch "_73" 66 69)
+  attempt.check (("_73",.error)::results) [.patched,.installed]
+  let discarded ← machine.path c attempt 66 68 (.jump 70)
+  let next ← machine.path c discarded 70 70 result
   next.check results [.patched,.installed,.discarded]
-  let done ← machine.path c attempt 83 84 result
+  let done ← machine.path c attempt 69 70 result
   done.check results [.patched,.installed]
 
 def forward (p f : Code) : Option Unit := do
@@ -41,25 +41,25 @@ def forward (p f : Code) : Option Unit := do
   intact.check [("_0",.ranges)]
 
 def rejected (c : Code) : Option Unit := do
-  let error ← machine.path c {env := results} 105 105 (branch "_131" 106 114)
-  error.check [("_131",.stats)]
-  let silent ← machine.path c error 114 120 .ret
+  let error ← machine.path c {env := results} 91 91 (branch "_120" 92 100)
+  error.check [("_120",.stats)]
+  let silent ← machine.path c error 100 106 .ret
   silent.check [("_0",.none)]
-  let report ← machine.path c error 106 111 (.jump 114)
-  let verbose ← machine.path c report 114 120 .ret
+  let report ← machine.path c error 92 97 (.jump 100)
+  let verbose ← machine.path c report 100 106 .ret
   verbose.check [("_0",.none)] [.written]
 
 def digests (c : Code) : Option Unit := do
-  let done ← machine.path c {env := results} 85 87 (present "_90" 88 91)
-  done.check [("_90",.digests),("_89",.ranges)] [.digests]
-  let skip ← machine.path c done 91 91 (.jump 92)
+  let done ← machine.path c {env := results} 71 73 (present "_79" 74 77)
+  done.check [("_79",.digests),("_78",.ranges)] [.digests]
+  let skip ← machine.path c done 77 77 (.jump 78)
   skip.check results [.digests]
-  let record ← machine.path c done 88 90 (.jump 92)
+  let record ← machine.path c done 74 76 (.jump 78)
   record.check results [.digests,.noted]
 
 def accepted (c : Code) : Option Unit := do
-  let cache ← machine.path c {env := results} 92 102 (.jump 116)
-  let done ← machine.path c cache 116 120 .ret
+  let cache ← machine.path c {env := results} 78 88 (.jump 102)
+  let done ← machine.path c cache 102 106 .ret
   done.check [("_0",.used)] [.replayed,.committed,.hint,.phase]
 
 def ready (c p f : Code) : Option Unit := do

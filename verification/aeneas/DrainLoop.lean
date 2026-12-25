@@ -154,8 +154,8 @@ theorem steps_exact (w : World (σ := σ) members m raise a us place) {V : Table
         cases x with
         | none => exact .inl origin
         | some j => exact .inr (calm.onward before _ _ _ _ _ here want hx member origin)
-      obtain ⟨new,all,known',adds,drains⟩ := load_exact (start := start) w.seated w.base w.distinct (w.leads _ _ _ at_) at_ known ready.entry flat want member ready.gives passed
-        admits takes symbols (defs t) quiet_ at' reads hidden_ (calm.quiet before (.load here flat next want admits takes raised still) next _ _ _ here want member)
+      obtain ⟨new,all,known',adds,drains⟩ := load_exact (start := start) w.seated w.base w.distinct (leads_exact at_.toBuilt) at_ known ready.entry flat want member ready.gives passed
+        admits takes symbols (defs t at_.toBuilt) quiet_ at' reads hidden_ (calm.quiet before (.load here flat next want admits takes raised still) next _ _ _ here want member)
       have inside : s.head.val + 1 ≤ s.queue.val.length := (List.getElem?_eq_some_iff.1 here).1
       have size : queue'.val.length - s.queue.val.length = new.length := by rw [all]; simp
       rw [size] at after ih

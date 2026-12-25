@@ -43,7 +43,7 @@ where
                 if aliases.is_empty() {
                     aliases.resize(files.len(), None);
                 }
-                let member = entry.as_match(lazy).member.index();
+                let member = entry.first_member(lazy).index();
                 !*aliases[member].get_or_insert_with(|| {
                     !files[member].extraction_queries_complete()
                         || matches!(files[member].extraction_view(),

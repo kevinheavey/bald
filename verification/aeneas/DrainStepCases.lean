@@ -432,6 +432,15 @@ def Near : Option (Bool × Bool) :=
   | .ok r => some r
   | _ => none
 
+/-- Whether a pick of input 1 and one of input 2 differ from what LLD loads for the name that both have. -/
+def Leading : Option (Bool × Bool) :=
+  letI := quiet
+  let q := { References.entry 4#usize false false with entry := Providers.shared }
+  match (do ok (← bald_resolve_extract_chosen.Chosen.scan_pick Providers.table q 1#usize,
+      ← bald_resolve_extract_chosen.Chosen.scan_pick Providers.table q 2#usize)).match with
+  | .ok r => some r
+  | _ => none
+
 end Queue
 
 abbrev PickFirst := Providers.PickFirst
@@ -472,6 +481,7 @@ abbrev LaterNext := Queue.Behind
 abbrev MemberNew := Queue.Index
 abbrev EntryDup := Queue.Twice
 abbrev DrainContest := Queue.Contest
+abbrev PickLeads := Queue.Leading
 abbrev SkipNear := Queue.Near
 abbrev WitnessRound := Queue.Cause
 abbrev WitnessDrain := Queue.Cause

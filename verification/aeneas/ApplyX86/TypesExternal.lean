@@ -60,6 +60,7 @@ structure bald_resolve_names.KeyedNames where token : Nat
 structure bald_resolve_names.ShardEntry where token : Nat
 structure bald_veneer_routes.VeneerRoutes where token : Nat
 structure bald_veneer_routes.calls.CallRoutes where token : Nat
+structure bald_par.Mutex (T : Type) where token : Nat
 structure bald_par.Once (T : Type) where token : Nat
 structure bald_reloc_recovery_records.DirectSites where token : Nat
 structure bald_output_apply_types.OutputRange where token : Nat

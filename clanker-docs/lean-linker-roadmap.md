@@ -341,7 +341,9 @@ if no name is contested, and [LinkResolveReplay](../verification/LinkResolveRepl
 - `drain_with_threshold`, `serial_step`, `append_rows` and the claims of `Chosen` (`admits`, `claim_names`, `note_defined`) take the
   steps of `Drain`. [LoadedMembers](../verification/aeneas/LoadedMembers.lean) proves this where no COMMON symbol waits for a definition, except for
   `note_defined`, which reports through an atomic. It assumes that no name is contested at the end, that no input in a group defines a name after its first provider
-  (`group_shadows` is empty at the start), and that the member in a name's own entry is its first in the command.
+  (`group_shadows` is empty at the start).
+  That the member in a name's own entry is its first in the command is [proved](../verification/aeneas/DrainStep.lean) for every table that
+  lists the archives (`leads_exact`).
 - After a member is loaded, each name's byte in the table holds its strongest definition in the loaded files, and the
   member's flag is set (`At`). [TableWrites](../verification/aeneas/TableWrites.lean) proves this for the byte if each write
   stores what `Definition::promotion` returns. The write goes through an atomic, which the translation does not show.
@@ -388,18 +390,12 @@ if no name is contested, and [LinkResolveReplay](../verification/LinkResolveRepl
   reach states that the Rust never makes. [DrainKeeps](../verification/aeneas/DrainKeeps.lean) now proves what a step keeps. The
   examples have no name in several archives, no late reference, and no reference in a member. The table
   of that link is also [made as `Made` says](../verification/aeneas/TableWitness.lean), from one shard written down by hand.
-- How many links of the survey meet the assumptions of `scan_loads` was counted on 25 December 2026 in GNU mode, with tests put into the Rust
-  for this and not kept. `settle_in_scan_order` ran in the 66 links with a C library. All that was tested holds in 54 of them: the 24
-  static ones, which load 423 to 767 members, and 30 that load none. The other 12 fail:
-  - The six Rust links without a static C library fail because a group defines a name after its first provider (`group_shadows`). It is
+- How many links of the survey meet all assumptions of `scan_loads` is not known. Tests that covered some of them, on 25 December 2026 in GNU mode,
+  found these failures among the 66 links with a C library, which are those that run `settle_in_scan_order`:
+  - In the six Rust links without a static C library, a group defines a name after its first provider (`group_shadows`). It is
     empty in their first run of the scan and not in the last, which decides.
-  - All eight links that write a shared library, two of them among those six, failed because `skip_backward` is set. `scan_loads` no longer
-    asks that it isn't: a reference that Bald queues does not lead back, so it is never `blocked`. `members_exact` still asks it. So 60
-    links pass these tests now, and the six Rust links don't.
-
-  The tests looked at the table (default versions, `skip_backward`, a plugin), a linker script, `read_definitions`, COMMON symbols in members,
-  each queued reference (`upgrade_common`, `blocked`, `expression`, late, not from a file), an open reference that leads back to an earlier
-  archive, and a turn that `GroupPasses` skips. They did not look at `Command`, `Seated`, `Leads`, `cover` or what the table says (`At`, `Built.listed`).
+  - `skip_backward` is set in the eight links that write a shared library. `scan_loads` no longer asks that it isn't: a reference that Bald
+    queues does not lead back, so it is never `blocked`. `members_exact` still asks it.
 - `scan_loads` needs no assumption that a name is uncontested: `Replay` says what `admits` and `after_provider` check, and
   [its proof](../verification/LinkResolveReplay.lean) shows that this is enough.
   The queue gives each reference its turn when the scan
@@ -2378,7 +2374,7 @@ exactly the records that the Lean linker reads, for any headers and relocations 
 | `bald-reloc-scan-eh` | "Nested borrows are not supported yet" |
 
 A zero word in the middle of an input `.eh_frame` hides the records after it from the unwinder. `ld.lld -r` writes such a file if `crtend.o` is not the last input. No
-linker makes that code unwindable. The Lean linker and Bald in GNU mode drop the records. GNU ld warns, copies the section as it is and writes no search table. LLD 23
+linker makes that code unwindable. The Lean linker and Bald in GNU mode drop the records, and Bald warns. GNU ld warns, copies the section as it is and writes no search table. LLD 23
 [refuses the file](compatibility.md), and so does Bald in LLD mode.
 
 **Next**
@@ -2402,13 +2398,15 @@ The tables that Bald writes for the loader (dynamic symbols and strings, hash ta
   - Layout sorts the exports by bucket and moves their names, versions and rows with them.
   - Each symbol gets the row of `.dynsym` that layout gave it (`SymbolPlaces.placed`).
   - What the row says, for x86-64: symbols of libraries and of objects, copied variables and their other names, common and undefined symbols and fixed values (`DynamicRows`, `CopiedRows`).
+    Symbols of the linker and of scripts have the value from layout and are defined, unless a script leaves them undefined (`LinkerRows`).
+    An indirect function has the address of its resolver, or is an ordinary function at its PLT entry (`IndirectRows`, `ScriptResolvers`).
   - The rows, the strings and the path of the loader get to their places in the file, and no other byte changes (`DynamicPayload`).
   - The SysV hash table: a loader finds every symbol through it.
   - The names of the symbols in small links, and the order of the symbols: the hash tables cover every one with an address (`SymbolNames`, `LookupNames`, `SymbolOrder`).
 - **Joined with the claim's reader:** the two version tables (`SystemLinkVersionBytes`) and both hash tables (`DynGnuTable`, `DynSysvTable`).
 
 **Next**
-- The remaining rows of `.dynsym`: symbols of the linker and of scripts and indirect functions.
+- The remaining parts of `.dynsym`'s rows: the type of a linker's symbol, LLD's aliases of indirect functions, and `st_other` for PowerPC (`local_entry`, which is translated).
 - The names in the string table: `name_symbols` and `insert_participating` are proved (`SymbolNames`, `LookupNames`), and the texts for the loader are (`LoaderNames`). Open are `build_large` and
   `compact_symbol_names`.
 - Join the parts with `TablesClaim`.
@@ -2437,9 +2435,9 @@ Prove that Bald's own Rust lays out every kind of x86-64 output as [`LayoutClaim
 - [LayoutEdges](../verification/aeneas/LayoutEdges.lean), from the theorems of 85b: `_etext`, `_edata`, `__bss_start` and `_end` are on the right side of every output section of an ordinary image. For a `.bss` that the file stores it only gives `_end`, as `__bss_start` lies before it.
 
 - [LayoutSeats](../verification/aeneas/LayoutSeats.lean), from the theorems of 123: `.got`, `.rela.plt`, `.plt`, `.plt.sec`, `.got.plt`, `.iplt`, `.igot` and `.rela.iplt` are rooms as the claim asks for these tables, if no
-  input has a section of the same name (`Makes.seats`). Copies lie in rooms of the right kind, behind the inputs and apart from each other (`copies`).
+  input has a section of the same name (`Makes.seats`). [DynTables](../verification/aeneas/DynTables.lean): so are `.dynsym`, `.dynstr`, `.hash`, `.gnu.hash`, the three version tables, `.rela.dyn` and `.relr.dyn`. Copies lie in rooms of the right kind, behind the inputs and apart from each other (`copies`).
 
-Their hypotheses name what is still to be joined: the linker's dynamic tables (124), the sections as `arrange` leaves them, and an image without large data.
+Their hypotheses name what is still to be joined: `.dynamic`, `.interp`, the notes and the unwind tables, the sections as `arrange` leaves them, and an image without large data.
 
 **In progress** (branch `claude/stream-125-on85`, on top of stream 85's branch, to land after it):
 - [LayoutOrdinary](../verification/aeneas/LayoutOrdinary.lean)`.claimed`: for an ordinary GNU link, what `bald_layout_default_order::arrange` and `bald_layout_default_addresses::assign` make of its sections, with the headers of
@@ -2459,9 +2457,9 @@ Their hypotheses name what is still to be joined: the linker's dynamic tables (1
 
 **Next**
 - The rest of `Passed`: that the special headers are for the sections that the claim names (`Leads`).
-- The rooms of `.dynamic`, `.interp`, the notes and the unwind tables, and that the steps between the binners and `arrange` only add to a section (`BinRooms.Later`).
-- The drivers. Aeneas translates `ordinary::options` and `ordinary::addresses` of `bald-layout-assign-addresses`, the path of ordinary GNU links, and `has_relro` of `bald-layout-builtin-segments`. It rejects
-  `build_load_segments` of `bald-layout-segments` and `empty_starts_with_cursor`, which `headers_apart` calls for `--section-start` ("Could not match the contexts"), `prepare` of `bald-layout-assign-sections` (types without
+- The rooms of `.dynamic`, `.interp`, the notes and the unwind tables, `.plt` with a TLS descriptor (`bald-tlsdesc` changes it later), and that the steps between the binners and `arrange` only add to a section (`BinRooms.Later`).
+- The drivers. Aeneas translates `ordinary::options` and `ordinary::addresses` of `bald-layout-assign-addresses`, the path of ordinary GNU links, and `has_relro` of `bald-layout-builtin-segments`. It also translates `build_load_segments` of
+  `bald-layout-segments` and `empty_starts_with_cursor`, which `headers_apart` calls for `--section-start`, since the pin of 25 December. It rejects `prepare` of `bald-layout-assign-sections` (types without
   `include` first, then an internal error) and `assign_addresses` of `bald-layout-assign` (nested mutable borrows). It does not finish `bald_layout_builtin_segments::layout` in 14 minutes, nor `finish` of
   `bald-layout-assign-finish` in 6.
 - Other layouts. LLD mode and chosen addresses take `bald_layout_builtin_segments::layout`, which Aeneas does not finish. With `-z noseparate-code` constants share a LOAD with code, but `BaldStage.Carries` asks for
