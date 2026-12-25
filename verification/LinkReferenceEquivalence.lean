@@ -322,18 +322,15 @@ def Unmergeable (d : Demand) : Prop :=
           t.sectionId = p.block.id ∧ (Entities.offset x t).all (· ≤ p.size) = false) ∨
         2^31 ≤ ((ps.filter (!·.zeroFill)).map spread).sum)
 
-/-- What the reference does to an input before it links it. The finishing
-stage applies --wrap and --exclude-libs and marks the place of debug
-information with local symbols. Then versioned names, packed relocations
-and TLS accesses get their plain form. -/
+/-- What the reference does to an input before it links it, each step at most once and in this order. The finishing stage applies --wrap
+and --exclude-libs and marks the place of debug information with local symbols. If a selected file needs it, packed relocations then get
+their plain form and TLS accesses their shortest one, and at last versioned names get their plain spelling (`StaticInputs.project`). -/
 inductive Prepared (o : LinkFinish.Options) (old : ByteArray) : ByteArray → Prop
   | edited {path hide s t new} : (o.object path hide old).run s = .ok (new,t) → Prepared o old (new.getD old)
-  | expanded {b f x} : Prepared o old b → Relr.Elf.Objects.readInfoAs 8 1 b = .ok f →
-      StaticRelocations.expand b f = .ok x → Prepared o old x.1
-  | relaxed {b f x} : Prepared o old b → Relr.Elf.Objects.readInfoAs 8 1 b = .ok f →
-      TlsLower.lower b f = .ok x → Prepared o old x.1
-  | renamed {b f spelt new} : Prepared o old b → Relr.Elf.Objects.readInfoAs 8 1 b = .ok f →
-      StaticVersion.rewrite spelt b f = .ok new → Prepared o old new
+  | relaxed {path hide s t new f x y} : (o.object path hide old).run s = .ok (new,t) → Relr.Elf.Objects.readInfoAs 8 1 (new.getD old) = .ok f →
+      StaticRelocations.expand (new.getD old) f = .ok x → TlsLower.lower x.1 x.2 = .ok y → Prepared o old y.1
+  | renamed {path hide s t new f x y spelt last} : (o.object path hide old).run s = .ok (new,t) → Relr.Elf.Objects.readInfoAs 8 1 (new.getD old) = .ok f →
+      StaticRelocations.expand (new.getD old) f = .ok x → TlsLower.lower x.1 x.2 = .ok y → StaticVersion.rewrite spelt y.1 y.2 = .ok last → Prepared o old last
 
 /-- All files of a request. Those of the last archives may stay unused. -/
 def Contents (d : Demand) (files : List ByteArray) : Prop :=
