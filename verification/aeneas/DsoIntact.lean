@@ -61,7 +61,8 @@ structure Intact (b : ByteArray) (file : SharedFile) (f : FileInfo) : Prop where
     x.link = y.link ∧ x.start+x.size ≤ b.size ∧ aligned_needs b x.info x.start
   once : (file.symbols.toList.flatMap answers).Nodup
   aligned : ∀ i < f.sections.size, ∃ k ≤ 30, max 1 (number b (number b 40 8+64*i+48) 8) = 2^k
-  access : ∀ i, 0 < i → i < f.symbols.size → f.symbols[i]!.binding ≠ 0 → f.symbols[i]!.sect ≠ 0 → f.symbols[i]!.sect = 0xfff1 ∨
+  access : ∀ i, 0 < i → i < f.symbols.size → f.symbols[i]!.binding ≠ 0 → f.symbols[i]!.sect ≠ 0 →
+    ¬ Hides f.symbols[i]!.sect f.symbols[i]!.other → f.symbols[i]!.sect = 0xfff1 ∨
     ∃ h, f.sections[f.symbols[i]!.sect]? = some h ∧ (f.symbols[i]!.kind = 6 ∨
       (h.flags &&& 1 != 0) = !within f.symbols[i]!.value (if h.flags &&& 1 != 0 then frozen b else file.readonly))
 
@@ -88,8 +89,12 @@ theorem intact_ok {b : ByteArray} {file : SharedFile} {f : FileInfo} (info : (Ma
     · obtain ⟨z,mem,h⟩ := List.any_eq_true.mp h
       simp only [Bool.and_eq_true,beq_iff_eq] at h
       rw [← h.2,own z mem h.1,own y (is hy).1 (is hy).2]
+  have shows {i : Nat} (own : f.symbols[i]!.binding ≠ 0) (open_ : ¬ Hides f.symbols[i]!.sect f.symbols[i]!.other) :
+      ¬ (f.symbols[i]!.binding == 0 || f.symbols[i]!.sect != 0 && (f.symbols[i]!.other%4 == 1 || f.symbols[i]!.other%4 == 2)) = true := by
+    simp only [Bool.or_eq_true,Bool.and_eq_true,beq_iff_eq,bne_iff_ne]
+    exact fun h => h.elim own open_
   -- The rows behind the first one, one by one.
-  have row (i : Nat) (some_ : 0 < i) (inside : i < f.symbols.size) := List.all_eq_true.mp a10 i (by
+  have row (i : Nat) (some_ : 0 < i) (inside : i < f.symbols.size) := (Bool.or_eq_true _ _).mp <| List.all_eq_true.mp a10 i (by
     rw [List.range_eq_range']
     cases n : f.symbols.size with
     | zero => omega
@@ -112,14 +117,12 @@ theorem intact_ok {b : ByteArray} {file : SharedFile} {f : FileInfo} (info : (Ma
     have := List.all_eq_true.mp (h.resolve_left (by simp [kind])) i (List.mem_range.mpr inside)
     rw [Bool.or_eq_true] at this
     simpa using this.resolve_left (by simpa using low)
-  · intro i inside own
+  · intro i inside own open_
     have some_ : 0 < i := by
       rcases Nat.eq_zero_or_pos i with rfl | h
       · exact absurd (first inside) own
       · exact h
-    have h := row i some_ inside
-    rw [Bool.or_eq_true] at h
-    have h := h.resolve_left (by simpa using own)
+    have h := (row i some_ inside).resolve_left (shows own open_)
     simp only [Bool.and_eq_true] at h
     obtain ⟨⟨⟨named,_⟩,vis⟩,place⟩ := h
     have vis : f.symbols[i]!.other % 4 = 0 ∨ f.symbols[i]!.other % 4 = 3 := by simpa using vis
@@ -145,10 +148,8 @@ theorem intact_ok {b : ByteArray} {file : SharedFile} {f : FileInfo} (info : (Ma
         have := Nat.pow_le_pow_right (n := 2) (by decide) (show 31 ≤ n.log2 by omega)
         omega
       · rw [power]; have := Nat.two_pow_pos n.log2; omega
-  · intro i some_ inside own there
-    have h := row i some_ inside
-    rw [Bool.or_eq_true] at h
-    have h := h.resolve_left (by simpa using own)
+  · intro i some_ inside own there open_
+    have h := (row i some_ inside).resolve_left (shows own open_)
     rw [Bool.and_eq_true,Bool.or_eq_true] at h
     have h := h.2.resolve_left (by simpa using there)
     rw [Bool.and_eq_true,Bool.or_eq_true] at h

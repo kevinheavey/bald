@@ -403,7 +403,8 @@ theorem known_reads {content : cell.MapCell (σ := σ) → Option Map} {d fallba
           unfold Relr.Elf.Objects.Symbol.binding; rw [r_.info]; exact shown.1.2.2.1
         have there : f.symbols[i]!.sect ≠ 0 := by
           rw [r_.sect]; exact fun z => shown.1.2.2.2.2.2 (UScalar.eq_of_val_eq z)
-        have acc := access i some_ (by omega) own_ there
+        have acc := access i some_ (by omega) own_ there (by
+          rw [r_.sect,r_.other]; exact fun h => ((shown_iff same_ inside).mp shown).2.2.2 h.2)
         have six : f.symbols[i]!.kind = s.lookup.syms.val[i].st_info.val % 16 := by unfold Relr.Elf.Objects.Symbol.kind; rw [r_.info]
         rw [r_.sect,six,r_.value] at acc
         rcases acc with abs | ⟨h',here,acc⟩
