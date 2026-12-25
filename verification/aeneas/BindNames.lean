@@ -55,7 +55,7 @@ variable {us : List (BaldStage.Parsed α)} {m : BaldStage.Match} {held raw : Lis
 /-- All that the parts of stage 81 prove or assume about one link. -/
 structure Whole (spell : bald_resolve_assign.bald_global_name.ShortBytes (σ := σ) → List Nat) (inputs : Inputs (σ := ρ)) (on : Nat → Contents)
     (infos after : Nat → FileInfo) (route : List Nat → Nat) (d : BaldStage.Demand) (raw held : List ByteArray) (us : List (BaldStage.Parsed α))
-    (m : BaldStage.Match) (lost : List Nat) (b : BaldStage.Binding α) (i : LinkResolve.Input) (ps : List LinkObjects.Part) : Prop where
+    (m : BaldStage.Match) (lost : List Nat) (b : BaldStage.Binding α) (i : LinkResolve.Input) (ps : List LinkObjects.Part) (must : List Nat → Prop) : Prop where
   /-- The objects, as Bald and as the reference read them. -/
   together : ∀ sh < 16, Together inputs (on sh) us m held lost infos after
   read : ∀ (a : Nat) old, a < inputs.files.val.length → raw[a]? = some old → Relr.Elf.Objects.readInfoAs 8 1 old = .ok (infos a)
@@ -69,16 +69,15 @@ structure Whole (spell : bald_resolve_assign.bald_global_name.ShortBytes (σ := 
       spell g.name = spelling infos (on sh) p ∧ 
       (BaldStage.SameDefinition us m i ps (spelling infos (on sh) p) (last g.def) ∨ BaldStage.Passes us m i ps (spelling infos (on sh) p) (last g.def)) ∧
       (Missing g.def → ∀ t, LinkPlan.oracle i (key (spelling infos (on sh) p)) = some t → BaldStage.Unplaced i ps t) ∧
-      -- Bald itself defines the fixed names of GNU ld.
-      (LinkPlan.oracle i (key (spelling infos (on sh) p)) = none → d.request.options.flavor = some .gnu →
-        spelling infos (on sh) p ∈ bald_resolve_bind_undefined.gnuImage → last g.def = .LinkerDefined)) ∧
+      -- Bald itself defines the names of `must`.
+      (LinkPlan.oracle i (key (spelling infos (on sh) p)) = none → must (spelling infos (on sh) p) → last g.def = .LinkerDefined)) ∧
     -- No two globals share a name (`once`).
     ∀ (j k : Nat) (g h : Assign.Global (σ := σ)), gs[j]? = some g → gs[k]? = some h → spell g.name = spell h.name → j = k
 
 /-- **The names of symbols, as stage 81 has to deliver them.** The global of a symbol has the name of the symbol and the
 definition of the reference, or passes over one that the program cannot contain. This is `Bound.names` and `Interned.spelt`. -/
-theorem Whole.names {on : Nat → Contents} {d : BaldStage.Demand} {b : BaldStage.Binding α} {i : LinkResolve.Input} {ps : List LinkObjects.Part}
-    (w : Whole spell inputs on infos after route d raw held us m lost b i ps) {file sym : Nat} {s : Symbol}
+theorem Whole.names {must : List Nat → Prop} {on : Nat → Contents} {d : BaldStage.Demand} {b : BaldStage.Binding α} {i : LinkResolve.Input} {ps : List LinkObjects.Part}
+    (w : Whole spell inputs on infos after route d raw held us m lost b i ps must) {file sym : Nat} {s : Symbol}
     (use : BaldStage.SameUse d raw m file sym s) (global : s.binding ≠ 0) :
     ∃ g, b.of us file sym = some g ∧ (BaldStage.SameDefinition us m i ps s.name g.def ∨ BaldStage.Passes us m i ps s.name g.def) ∧
       ∃ x, bald_output_apply_types.bald_resolve_types.Global.impl.name g = ok x ∧ x.val.map (·.val) = s.name := by
@@ -146,8 +145,8 @@ theorem Carried.looked_up [bald_resolve_assign.Calls σ] {look : bald_resolve_as
     exact found g (List.mem_of_getElem? at_) is
 
 /-- **No two globals share a name.** This is `Interned.once`. -/
-theorem Whole.single {on : Nat → Contents} {d : BaldStage.Demand} {b : BaldStage.Binding α} {i : LinkResolve.Input} {ps : List LinkObjects.Part}
-    (w : Whole spell inputs on infos after route d raw held us m lost b i ps) {j k : Nat} {g h n} (at_ : b.globals[j]? = some g)
+theorem Whole.single {must : List Nat → Prop} {on : Nat → Contents} {d : BaldStage.Demand} {b : BaldStage.Binding α} {i : LinkResolve.Input} {ps : List LinkObjects.Part}
+    (w : Whole spell inputs on infos after route d raw held us m lost b i ps must) {j k : Nat} {g h n} (at_ : b.globals[j]? = some g)
     (there : b.globals[k]? = some h) (one : Spells g n) (two : Spells h n) : j = k := by
   obtain ⟨gs,base,carried,_,single⟩ := w.finished
   have get {j : Nat} {g} (at_ : b.globals[j]? = some g) : ∃ g' : Assign.Global (σ := σ), gs[j]? = some g' :=
@@ -230,8 +229,8 @@ theorem from_ {reg arc : List ByteArray} {opt : LinkObjects.LinkOptions} {mode :
 /-- **If Bald leaves a name undefined, the reference has no definition of it that the program can contain.** This gives `Bound.undefined`, also for names that
 only the command uses. `commanded` holds for --defsym by `Settled.defsym`, and for the linker's own names because the
 reference gets exactly those (`Supplied`). -/
-theorem Whole.undefined {on : Nat → Contents} {d : BaldStage.Demand} {b : BaldStage.Binding α} {i : LinkResolve.Input} {ps : List LinkObjects.Part}
-    (w : Whole spell inputs on infos after route d raw held us m lost b i ps) {reg arc : List ByteArray} {opt : LinkObjects.LinkOptions}
+theorem Whole.undefined {must : List Nat → Prop} {on : Nat → Contents} {d : BaldStage.Demand} {b : BaldStage.Binding α} {i : LinkResolve.Input} {ps : List LinkObjects.Part}
+    (w : Whole spell inputs on infos after route d raw held us m lost b i ps must) {reg arc : List ByteArray} {opt : LinkObjects.LinkOptions}
     {mode : LinkObjects.ReadMode} {ys} (static_ : LinkReference.Targets.Static mode) (decoded : LinkObjects.decodeWith reg arc opt mode = .ok (i,ps,ys))
     (files : reg ++ arc = held)
     (selected : ∀ n, some n ∈ (LinkResolve.select i).map LinkResolve.Object.fileSlot → n ∈ m.slots ∨ m.note = some n)
@@ -277,17 +276,17 @@ theorem Whole.undefined {on : Nat → Contents} {d : BaldStage.Demand} {b : Bald
       obtain rfl := Option.some.inj (at_.symm.trans held_)
       exact nothing.1 (by unfold Missing; rw [← is]; exact gone) t (by rw [spelled,← name_,eq]; exact win)
 
-/-- **Bald defines a fixed name itself if the link asks for it and nothing defines it.** `asked` holds by `Carried.asked`, for
+/-- **Bald defines a name of `must` itself if the link asks for it and nothing defines it.** `asked` holds by `Carried.asked`, for
 the names that the command asks for. The second reading, by `i'`, can have more options. -/
-theorem Whole.fixed {on : Nat → Contents} {d : BaldStage.Demand} {b : BaldStage.Binding α} {i : LinkResolve.Input} {ps : List LinkObjects.Part}
-    (w : Whole spell inputs on infos after route d raw held us m lost b i ps) (gnu : d.request.options.flavor = some .gnu)
+theorem Whole.fixed {must : List Nat → Prop} {on : Nat → Contents} {d : BaldStage.Demand} {b : BaldStage.Binding α} {i : LinkResolve.Input} {ps : List LinkObjects.Part}
+    (w : Whole spell inputs on infos after route d raw held us m lost b i ps must)
     {reg arc : List ByteArray} {opt : LinkObjects.LinkOptions}
     {mode : LinkObjects.ReadMode} {i' ps' ys} (static_ : LinkReference.Targets.Static mode) (decoded : LinkObjects.decodeWith reg arc opt mode = .ok (i',ps',ys))
     (slots : (LinkResolve.select i').map LinkResolve.Object.fileSlot = (LinkResolve.select i).map LinkResolve.Object.fileSlot) (files : reg ++ arc = held)
     (selected : ∀ n, some n ∈ (LinkResolve.select i).map LinkResolve.Object.fileSlot → n ∈ m.slots ∨ m.note = some n)
     (note : ∀ (n : Nat) (b : ByteArray) (f : FileInfo) (j : Nat) (s : Symbol), m.note = some n → held[n]? = some b → Relr.Elf.Objects.readInfoAs 8 1 b = .ok f →
       f.symbols[j]? = some s → s.binding = 0)
-    {n : List Nat} (mem : n ∈ bald_resolve_bind_undefined.gnuImage) (small : ∀ x ∈ n, x < 256)
+    {n : List Nat} (mem : must n) (small : ∀ x ∈ n, x < 256)
     (asked : ∀ x ∈ opt.start :: opt.forced, x.bytes = n → LinkPlan.oracle i (key n) = none → b.Own n)
     {r : LinkResolve.Ref} (use : r ∈ (LinkResolve.select i').flatMap LinkResolve.Object.refs) (same : r.key = key n)
     (none_ : LinkPlan.oracle i (key n) = none) : b.Own n := by
@@ -314,7 +313,7 @@ theorem Whole.fixed {on : Nat → Contents} {d : BaldStage.Demand} {b : BaldStag
       refine LinkObjects.key_unique (fun c mc => (w.occurs _ few).bytes p.1 _ s0 lt before c mc) small ?_
       rw [← name_,← eq]; exact same
     rw [eq] at sure
-    exact ⟨x,List.mem_of_getElem? held_,is.trans (sure none_ gnu mem),x',nx,by rw [bytes,called',eq]⟩
+    exact ⟨x,List.mem_of_getElem? held_,is.trans (sure none_ mem),x',nx,by rw [bytes,called',eq]⟩
 
 /-- In GNU mode, the reference offers only fixed names that Bald defines. -/
 theorem offered {r : LinkReference.Request} (gnu : r.options.flavor = some .gnu) {i : LinkResolve.Input} {ps : List LinkObjects.Part}
@@ -345,18 +344,19 @@ theorem offered {r : LinkReference.Request} (gnu : r.options.flavor = some .gnu)
     cases family <;> cases stop <;> decide
 
 /-- **Bald defines all names that the reference places** (`BindClaim.owns`). `asked` holds by `Carried.asked`.
-`bounds` is about the names `__start_X` and `__stop_X`, for which Bald searches the sections of the output. -/
-theorem Whole.owns {on : Nat → Contents} {d : BaldStage.Demand} {b : BaldStage.Binding α} {i : LinkResolve.Input} {ps : List LinkObjects.Part}
-    (w : Whole spell inputs on infos after route d raw held us m lost b i ps) (gnu : d.request.options.flavor = some .gnu)
+`image` and `finds` say what Bald surely defines: the fixed names, and `__start_X` and `__stop_X` for the sections that it finds
+(`finished`). The reference has bounds only for sections of the link, so Bald must find each of these. -/
+theorem Whole.owns {must : List Nat → Prop} {on : Nat → Contents} {d : BaldStage.Demand} {b : BaldStage.Binding α} {i : LinkResolve.Input} {ps : List LinkObjects.Part}
+    (w : Whole spell inputs on infos after route d raw held us m lost b i ps must) (gnu : d.request.options.flavor = some .gnu)
     {ms ys} (members : d.request.members = .ok ms) (decoded : LinkObjects.decodeWith d.request.regular ms d.request.options .reference = .ok (i,ps,ys))
     (files : d.request.regular ++ ms = held)
     (selected : ∀ n, some n ∈ (LinkResolve.select i).map LinkResolve.Object.fileSlot → n ∈ m.slots ∨ m.note = some n)
     (note : ∀ (n : Nat) (b : ByteArray) (f : FileInfo) (j : Nat) (s : Symbol), m.note = some n → held[n]? = some b → Relr.Elf.Objects.readInfoAs 8 1 b = .ok f →
       f.symbols[j]? = some s → s.binding = 0)
-    (asked : ∀ x ∈ d.request.options.start :: d.request.options.forced, x.bytes ∈ bald_resolve_bind_undefined.gnuImage →
-      LinkPlan.oracle i (key x.bytes) = none → b.Own x.bytes)
+    (asked : ∀ x ∈ d.request.options.start :: d.request.options.forced, must x.bytes → LinkPlan.oracle i (key x.bytes) = none →
+      b.Own x.bytes)
     {c : LinkReference.Named.Choice} {j : LinkObjects.Job} (found : LinkReference.Named.Resolves d.request c j)
-    (bounds : ∀ x ∈ c.bounds, x.target.value ≠ 0 → b.Own x.edge.name.bytes) : BaldStage.Backed b.Own c := by
+    (image : ∀ n ∈ bald_resolve_bind_undefined.gnuImage, must n) (finds : ∀ x ∈ c.bounds, must x.edge.name.bytes) : BaldStage.Backed b.Own c := by
   intro a mem placed
   have undefined := (found.fresh members decoded).1 a mem
   unfold LinkReference.Named.Choice.added at mem
@@ -369,7 +369,23 @@ theorem Whole.owns {on : Nat → Contents} {d : BaldStage.Demand} {b : BaldStage
     · obtain ⟨e,_,rfl⟩ := List.mem_map.mp mem
       exact absurd rfl placed
     · obtain ⟨x,mx,rfl⟩ := List.mem_map.mp mem
-      exact bounds x mx placed
+      obtain ⟨members₀,old,_,names,_⟩ := found
+      cases members.symm.trans members₀
+      cases decoded.symm.trans old
+      have edge : x.edge ∈ LinkReference.SectionBounds.requests d.request.options i ps := by
+        have m := List.mem_map_of_mem (f := LinkReference.SectionBounds.Binding.edge) mx
+        rw [names.1] at m
+        unfold LinkReference.SectionBounds.active at m
+        split at m
+        · exact m
+        · exact (List.mem_filter.mp m).1
+      unfold LinkReference.SectionBounds.requests at edge
+      have wanted := (List.mem_filter.mp edge).2
+      simp only [Bool.and_eq_true,List.any_eq_true,beq_iff_eq] at wanted
+      obtain ⟨⟨r,use,same⟩,_⟩ := wanted
+      have must_ := finds x mx
+      exact w.fixed (.inl rfl) decoded rfl files selected note must_ x.edge.name.small
+        (fun y my eq none_ => eq ▸ asked y my (eq ▸ must_) (eq ▸ none_)) use same undefined
   obtain ⟨s,ms_,rfl⟩ := List.mem_map.mp mem
   obtain ⟨members₀,old,_,_,membersm,mid,slots,_,symbols,_,_⟩ := found
   cases members.symm.trans members₀
@@ -379,14 +395,14 @@ theorem Whole.owns {on : Nat → Contents} {d : BaldStage.Demand} {b : BaldStage
   obtain ⟨offers,wanted⟩ := List.mem_filter.mp ms_
   simp only [Bool.and_eq_true,List.any_eq_true,beq_iff_eq] at wanted
   obtain ⟨⟨r,use,same⟩,_⟩ := wanted
-  have fixed := offered (r := c.sections d.request) gnu offers
-  exact w.fixed gnu (.inl rfl) mid slots files selected note fixed s.name.small
+  have fixed := image _ <| offered (r := c.sections d.request) gnu offers
+  exact w.fixed (.inl rfl) mid slots files selected note fixed s.name.small
     (fun x mx eq none_ => eq ▸ asked x mx (eq ▸ fixed) (eq ▸ none_)) use same undefined
 
 /-- **Claim 81 about the result, `Bound`**, for one choice of the reference's own names. What it takes from the untranslated steps
 is in `Whole`. `defsym` holds by `Settled.defsym`. `groups` holds by `groups_dropped` in BindLost. -/
-theorem Whole.claimed {on : Nat → Contents} {d : BaldStage.Demand} {b : BaldStage.Binding α} {i : LinkResolve.Input} {ps : List LinkObjects.Part}
-    (w : Whole spell inputs on infos after route d raw held us m lost b i ps) {opt : LinkObjects.LinkOptions} (decoded : BaldStage.Decoded d opt i ps)
+theorem Whole.claimed {must : List Nat → Prop} {on : Nat → Contents} {d : BaldStage.Demand} {b : BaldStage.Binding α} {i : LinkResolve.Input} {ps : List LinkObjects.Part}
+    (w : Whole spell inputs on infos after route d raw held us m lost b i ps must) {opt : LinkObjects.LinkOptions} (decoded : BaldStage.Decoded d opt i ps)
     (selected : ∀ n, some n ∈ (LinkResolve.select i).map LinkResolve.Object.fileSlot → n ∈ m.slots ∨ m.note = some n)
     (note : ∀ (n : Nat) (b : ByteArray) (f : FileInfo) (j : Nat) (s : Symbol), m.note = some n → held[n]? = some b →
       Relr.Elf.Objects.readInfoAs 8 1 b = .ok f → f.symbols[j]? = some s → LinkReference.Targets.Defines s = false)
@@ -414,8 +430,8 @@ theorem Whole.claimed {on : Nat → Contents} {d : BaldStage.Demand} {b : BaldSt
   groups := groups
 
 /-- What `Bound.offers` asks of the table of globals. -/
-theorem Whole.spelt {on : Nat → Contents} {d : BaldStage.Demand} {b : BaldStage.Binding α} {i : LinkResolve.Input} {ps : List LinkObjects.Part}
-    (w : Whole spell inputs on infos after route d raw held us m lost b i ps) (few : ∀ u ∈ us, u.file.sections.val.length ≤ 2^32)
+theorem Whole.spelt {must : List Nat → Prop} {on : Nat → Contents} {d : BaldStage.Demand} {b : BaldStage.Binding α} {i : LinkResolve.Input} {ps : List LinkObjects.Part}
+    (w : Whole spell inputs on infos after route d raw held us m lost b i ps must) (few : ∀ u ∈ us, u.file.sections.val.length ≤ 2^32)
     (small : ∀ file sec, sec < 2^32 → m.place file sec < 2^32) : BaldStage.Spelt raw us m d b where
   once g mg h mh x y nx ny same := by
     obtain ⟨j,at_⟩ := List.getElem?_of_mem mg
@@ -439,8 +455,8 @@ theorem Whole.spelt {on : Nat → Contents} {d : BaldStage.Demand} {b : BaldStag
 /-- **Claim 81 about the result, for all options that the reference can end up with** (`Offers`). `w` is about the options of the
 request. The other assumptions are those of `Whole.claimed`, and that the names that Bald supplies change neither the archive
 members nor their order (`steady`). -/
-theorem Whole.offers {on : Nat → Contents} {d : BaldStage.Demand} {b : BaldStage.Binding α} {i : LinkResolve.Input} {ps : List LinkObjects.Part}
-    (w : Whole spell inputs on infos after route d raw held us m lost b i ps) (decoded : BaldStage.Decoded d d.request.options i ps)
+theorem Whole.offers {must : List Nat → Prop} {on : Nat → Contents} {d : BaldStage.Demand} {b : BaldStage.Binding α} {i : LinkResolve.Input} {ps : List LinkObjects.Part}
+    (w : Whole spell inputs on infos after route d raw held us m lost b i ps must) (decoded : BaldStage.Decoded d d.request.options i ps)
     (selected : ∀ n, some n ∈ (LinkResolve.select i).map LinkResolve.Object.fileSlot → n ∈ m.slots ∨ m.note = some n)
     (note : ∀ (n : Nat) (b : ByteArray) (f : FileInfo) (j : Nat) (s : Symbol), m.note = some n → held[n]? = some b →
       Relr.Elf.Objects.readInfoAs 8 1 b = .ok f → f.symbols[j]? = some s → LinkReference.Targets.Defines s = false)
