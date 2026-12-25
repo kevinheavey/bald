@@ -40,8 +40,9 @@ enum Early {
     Mapped(EarlyMap),
     Plain(std::fs::File),
     /// A thread writes to it (see `crate::stream`): a hint changes nothing.
+    /// Mapped first, as `write` needs that and cannot do without it then.
     #[cfg(target_os = "linux")]
-    Streaming(std::fs::File, std::sync::Arc<crate::stream::FileStream>),
+    Streaming(EarlyMap, std::sync::Arc<crate::stream::FileStream>),
     /// Creating the file failed: `write` reports it as it would have.
     Failed,
 }
@@ -180,10 +181,17 @@ impl<'a> PdbOutput<'a> {
             self.early.with(|early| *early = Some(Early::Failed));
             return None;
         };
-        let stream = file.try_clone().ok().and_then(crate::stream::FileStream::new).map(std::sync::Arc::new);
-        let early = match &stream {
-            Some(stream) => Early::Streaming(file, stream.clone()),
-            None => Early::Plain(file),
+        let (early, stream) = match EarlyMap::new(file) {
+            Ok(map) => match map.file().try_clone().ok().and_then(crate::stream::FileStream::new) {
+                Some(stream) => {
+                    let stream = std::sync::Arc::new(stream);
+                    (Early::Streaming(map, stream.clone()), Some(stream))
+                }
+                None => (Early::Mapped(map), None),
+            },
+            // No regular file, a file system without mappings, or too little
+            // address space.
+            Err(file) => (Early::Plain(file), None),
         };
         self.early.with(|slot| *slot = Some(early));
         stream
@@ -228,21 +236,21 @@ impl<'a> PdbOutput<'a> {
             let file = match early {
                 None | Some(Early::Failed) => None,
                 #[cfg(target_os = "linux")]
-                Some(Early::Streaming(file, stream)) => {
+                Some(Early::Streaming(mut map, stream)) => {
                     let stream = std::sync::Arc::into_inner(stream).expect("streams end before the PDB is written");
                     let failed = || format!("cannot write PDB {}", self.path.display());
                     // One thread writes; the rest have nothing else to do now.
-                    let most = if rayon::current_num_threads() >= 4 && bald_large_folio_output::large_folios(&file) {
+                    let most = if rayon::current_num_threads() >= 4 && bald_large_folio_output::large_folios(map.file())
+                    {
                         COPIED_MIN
                     } else {
                         usize::MAX
                     };
                     let mut left = stream.finish(most).with_context(failed)?;
-                    if !left.is_empty() && crate::stream::allocate(&file, &left, size).is_err() {
+                    if !left.is_empty() && crate::stream::allocate(map.file(), &left, size).is_err() {
                         // Which reports a full file system.
-                        crate::stream::write(&file, std::mem::take(&mut left)).with_context(failed)?;
+                        crate::stream::write(map.file(), std::mem::take(&mut left)).with_context(failed)?;
                     }
-                    let mut map = EarlyMap::new(file).ok().with_context(failed)?;
                     let bytes = map.finish(size).with_context(failed)?.with_context(failed)?;
                     if !left.is_empty() {
                         crate::stream::copy(par, &left, bytes);

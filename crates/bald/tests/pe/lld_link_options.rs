@@ -152,6 +152,29 @@ fn a_large_pdb_is_the_same_from_one_thread() {
     }
 }
 
+/// A PDB written while it was built needed a mapping, which neither a device
+/// nor a file opened only for writing has: "cannot write PDB /dev/null".
+#[test]
+#[cfg(target_os = "linux")]
+fn a_pdb_goes_to_a_device_or_standard_output() {
+    use bald_test_support_base::elf_core::output_ok;
+    let Some(t) = fixture(&[]) else { return };
+    let source = "int main(void){ return 42; }\n";
+    let object = t.cc_flags("x86_64-pc-windows-msvc", "debug.c", source, &["-g", "-gcodeview"]);
+    let link = |pdb: &str, output: std::process::Stdio| {
+        let mut command = t.as_lld_link();
+        command.args(["/entry:main", "/nodefaultlib", "/debug", "/incremental:no", &format!("/pdb:{pdb}")]);
+        command.path_arg("/out", &t.path("debug.exe")).arg(&object).stdout(output);
+        output_ok(&mut command, "bald").stdout
+    };
+    link("/dev/null", std::process::Stdio::piped());
+    let magic = b"Microsoft C/C++ MSF 7.00\r\n";
+    assert!(link("/dev/stdout", std::process::Stdio::piped()).starts_with(magic));
+    let file = t.path("redirected.pdb");
+    link("/dev/stdout", fs::File::create(&file).unwrap().into());
+    assert!(fs::read(&file).unwrap().starts_with(magic));
+}
+
 /// lld-link requires a DLL's entry point, `_DllMainCRTStartup` unless
 /// /ENTRY names another, and /NOENTRY lifts that. GNU-style links keep
 /// GNU ld's leniency.
