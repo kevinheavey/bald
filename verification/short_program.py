@@ -730,6 +730,8 @@ def part_select(test, d):
             theirs = list(dict.fromkeys(re.findall(rf"o{turn}_\d(?=\.o)", p.stdout)))
             early += 1
         assert ours == theirs, (words, ours, theirs, p.stderr)
+        if "lean" in test.linkers:
+            assert (found := chosen(test, d, *words)) in (None, theirs), (words, found, theirs)
         compared, members = compared+1, members+len(theirs)
         if "lld" in test.linkers and (newer or not defines):
             more = [*words, *["--defsym", f"x={rng.choice(names)}+4"]*(newer and rng.random() < 0.2)]
@@ -745,9 +747,38 @@ def part_select(test, d):
             assert answer == "alike\n" or answer.startswith("unknown") and ("undefined reference" in answer or "multiple definition" in answer), (words, answer)
             alike += answer == "alike\n"
     assert early <= 3, early
+    if "lean" in test.linkers:
+        part_places(test, d, rng, names)
     print(f"  {compared} random commands select the same {members} files in the same order as GNU ld, {early} of them only if it searches an archive or group twice")
     if test.agree:
         print(f"  the Lean linker reads {alike} of them alike, and doesn't answer for the others")
+
+
+def part_places(test, d, rng, names):
+    """The Lean linker asks for the name behind --defsym at the option's place, also inside a group. The description leaves groups with it out.
+    Without COMMON storage, because there the Lean linker can search an archive once more than GNU ld."""
+    refused = 0
+    for turn in range(100):
+        objects = [f"p{turn}_{i}" for i in range(8)]
+        for o in objects:
+            text = random_object(rng, o, names)
+            (d / f"{o}.s").write_text("\n".join(line for line in text.splitlines() if ".comm" not in line) + "\n")
+        run("gcc", "-c", *(f"{o}.s" for o in objects), cwd=d)
+        words = ["start.o"]
+        for i in range(0, 8, 2):
+            if rng.random() < 0.3:
+                words += [f"{o}.o" for o in objects[i:i+2]]
+            else:
+                run("ar", "rcs", f"b{turn}_{i}.a", *(f"{o}.o" for o in objects[i:i+2]), cwd=d)
+                words.append(f"b{turn}_{i}.a")
+        i, j = sorted(rng.sample(range(1, len(words)+1), 2))
+        words = [*words[:i], "--start-group", *words[i:j], "--end-group", *words[j:]]
+        words.insert(rng.randint(i+1, j+1) if rng.random() < 0.8 else rng.randint(1, len(words)), f"--defsym=y={rng.choice(names)}+4")
+        p = run(test.directory / "bfd" / "ld", "-static", *words, "--trace", "--trace", "--noinhibit-exec", "-z", "muldefs", "-o", "out", cwd=d, ok=False)
+        theirs, found = re.findall(rf"p{turn}_\d(?=\.o)", p.stdout), chosen(test, d, *words)
+        assert found == theirs or found is None and "undefined symbol" in p.stderr, (words, found, theirs, p.stderr)
+        refused += found is None
+    print(f"  with --defsym at any place, the Lean linker selects the same files as GNU ld for {100-refused} commands, and both refuse {refused}")
 
 
 def part_threads(test, d):
