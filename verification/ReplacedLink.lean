@@ -64,6 +64,7 @@ def Placed.piece (names : Places ν) (p : Placed ν β) : Piece β :=
 
 /-- Byte `j` of the file is in the room of the piece. -/
 def Placed.Has (p : Placed ν β) (j : Nat) : Prop := p.start ≤ j ∧ j < p.stop
+instance (p : Placed ν β) (j : Nat) : Decidable (p.Has j) := inferInstanceAs (Decidable (_ ∧ _))
 
 /-- **What is assumed of a full link**: at any layout it writes each source at its place, with the addresses of the names
 that the source reads. -/
@@ -246,7 +247,96 @@ theorem copied {l : Layout ν β} {other : Placed ν β → Placed ν β} (alike
     obtain ⟨one,two⟩ := s.suits p hp
     exact ⟨by simpa only [a.place,a.needs] using one,by simpa only [Layout.choose,a.place,a.needs] using two⟩
 
+/-- What the program has in memory at an address, if the file has it. -/
+def Layout.at (l : Layout ν β) (address : Nat) : Option β :=
+  (l.segments.find? fun s => decide (s.address ≤ address ∧ address < s.address + s.file)).bind fun s =>
+    l.written.image (address - s.address + s.offset)
+
+/-- The `size` bytes at `a` and at `b` are the same, and the program can't write them. -/
+def Constant (l : Layout ν β) (size a b : Nat) : Prop :=
+  (∀ k < size, l.at (a + k) = l.at (b + k) ∧ l.at (a + k) ≠ none) ∧
+    ∀ x ∈ [a, b], ∃ s ∈ l.segments, s.written = false ∧ s.address ≤ x ∧ x + size ≤ s.address + s.memory
+
+/-- `q` is a copy as good as `p`, but where `q` reads the name `n`, `p` reads `twin n`. That is at the same address, or both
+are constants of the same bytes: each object has its own copy of the text that an inline function uses. -/
+structure Similar (l : Layout ν β) (twin : ν → ν) (size : ν → Nat) (p q : Placed ν β) : Prop where
+  place : q.address = p.address ∧ q.size = p.size ∧ q.start = p.start ∧ q.stop = p.stop
+  bytes : q.source.bytes = p.source.bytes
+  stores : p.source.field l.names p.address = q.source.field (l.names ∘ twin) q.address
+  needs : q.source.align = p.source.align ∧ q.source.loaded = p.source.loaded ∧ q.source.written = p.source.written ∧
+    q.source.runs = p.source.runs
+  leads : ∀ n ∈ q.source.reads, l.names (twin n) = l.names n ∨ Constant l (size n) (l.names (twin n)) (l.names n)
+
+/-- **A copy that reads another copy of a constant.** The files with the one and with the other differ only in what the
+relocations of such a copy store, and there both lead to the same bytes. The layout is as sound. -/
+theorem similar {l : Layout ν β} {other : Placed ν β → Placed ν β} {twin : ν → ν} {size : ν → Nat}
+    (like : ∀ p ∈ l.placed, Similar l twin size p (other p)) :
+    (Sound l → Sound (l.choose other)) ∧
+    ∀ j, (l.choose other).written.plain j = l.written.plain j ∨
+      ∃ p ∈ l.placed, p.Has j ∧ (p.source.field l.names p.address (j - p.start) ≠ none ∨
+          (other p).source.field l.names p.address (j - p.start) ≠ none) ∧
+        ∃ n ∈ (other p).source.reads, Constant l (size n) (l.names (twin n)) (l.names n) := by
+  refine ⟨fun s => ⟨?_,?_,?_⟩,fun j => ?_⟩
+  · refine List.pairwise_map.mpr (s.apart.imp_of_mem fun {p q} hp hq c => ?_)
+    have a := like p hp
+    have b := like q hq
+    simpa only [Clear,a.place,a.needs,b.place,b.needs] using c
+  · intro t ht q hq
+    obtain ⟨p,hp,rfl⟩ := List.mem_map.mp hq
+    have a := like p hp
+    simpa only [a.place] using s.stamp t ht p hp
+  · intro q hq
+    obtain ⟨p,hp,rfl⟩ := List.mem_map.mp hq
+    have a := like p hp
+    obtain ⟨one,two⟩ := s.suits p hp
+    exact ⟨by simpa only [a.place,a.needs] using one,by simpa only [Layout.choose,a.place,a.needs] using two⟩
+  · -- The same piece has the byte in both files.
+    have find (ps : List (Placed ν β)) (sub : ∀ p ∈ ps, p ∈ l.placed) :
+        ((ps.map other).map (Placed.piece l.names)).find? (·.Has j) =
+          (ps.find? fun p => decide (p.Has j)).map fun p => (other p).piece l.names := by
+      induction ps with
+      | nil => rfl
+      | cons p ps ih =>
+        have a := like p (sub p (List.mem_cons_self ..))
+        have has : ((other p).piece l.names).Has j ↔ p.Has j := by
+          show (other p).start ≤ j ∧ j < (other p).stop ↔ _
+          rw [a.place.2.2.1,a.place.2.2.2]; rfl
+        by_cases h : p.Has j
+        · rw [List.map_cons,List.map_cons,List.find?_cons_of_pos (by simpa using has.mpr h),List.find?_cons_of_pos (by simpa using h)]; rfl
+        · rw [List.map_cons,List.map_cons,List.find?_cons_of_neg (by simpa using fun x => h (has.mp x)),List.find?_cons_of_neg (by simpa using h)]
+          exact ih fun q hq => sub q (List.mem_cons_of_mem _ hq)
+    have mine (ps : List (Placed ν β)) : (ps.map (Placed.piece l.names)).find? (·.Has j) =
+        (ps.find? fun p => decide (p.Has j)).map (Placed.piece l.names) := by rw [List.find?_map]; rfl
+    have left : (l.choose other).written.pieces.find? (·.Has j) = _ := find l.placed fun _ h => h
+    have right : l.written.pieces.find? (·.Has j) = _ := mine l.placed
+    unfold Written.plain
+    rw [left,right]
+    cases at_ : l.placed.find? fun p => decide (p.Has j) with
+    | none => exact .inl rfl
+    | some p =>
+      have hp := List.mem_of_find?_eq_some at_
+      have has : p.Has j := by simpa using List.find?_some at_
+      have a := like p hp
+      by_cases same : ∀ n ∈ (other p).source.reads, l.names (twin n) = l.names n
+      · have stores := a.stores
+        rw [(other p).source.only (p := l.names ∘ twin) (q := l.names) (other p).address same,a.place.1] at stores
+        left
+        simp only [Option.map_some,Written.byte,Placed.piece,a.place,a.bytes,← stores]; rfl
+      · obtain ⟨n,hn⟩ := Classical.not_forall.mp same
+        obtain ⟨hn,ne⟩ := Classical.not_imp.mp hn
+        have twins := (a.leads n hn).resolve_left ne
+        by_cases none_ : p.source.field l.names p.address (j - p.start) = none ∧
+            (other p).source.field l.names p.address (j - p.start) = none
+        · left
+          simp only [Option.map_some,Written.byte,Placed.piece,a.place,a.bytes,none_]; rfl
+        · right
+          refine ⟨p,hp,has,?_,n,hn,twins⟩
+          by_cases one : p.source.field l.names p.address (j - p.start) = none
+          · exact .inr fun two => none_ ⟨one,two⟩
+          · exact .inl one
+
 end ReplacedLink
 
 #print axioms ReplacedLink.replaced
 #print axioms ReplacedLink.copied
+#print axioms ReplacedLink.similar

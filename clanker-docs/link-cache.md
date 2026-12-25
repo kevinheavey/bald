@@ -298,7 +298,11 @@ alignment and a segment with the right permissions, and the patched file is the 
 
 **`copied`**: an equal copy is as good. When an edit changes which object of a COMDAT group is loaded first, a patch can keep another copy than
 a full link would. If the copy has the same bytes, its relocations store the same there, and it needs the same of its place, the full link
-that chooses it writes the same file. That Bald only keeps such copies is stream 95.
+that chooses it writes the same file.
+
+**`similar`**: a copy can also read another copy of a constant. In a debug build, each object has its own copy of the text that an inline
+function uses, outside of the group. The two files then differ only in what the relocations of such a section store, and there both lead to
+the same read-only bytes. That Bald only keeps copies like these two kinds is stream 95.
 
 | Part | Says | Proved about the shipped Rust |
 | --- | --- | --- |
