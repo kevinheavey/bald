@@ -21,6 +21,8 @@ It reaches 1,455 lines of code and 469 of comments, static programs included.
 
 - [ShortVersionProofs](../verification/ShortVersionProofs.lean): both descriptions read the same versions from the records of DT_VERNEED and DT_VERDEF, and find the same version for a row.
 - [ShortExportProofs](../verification/ShortExportProofs.lean): what the row of an exported name says: name, version, binding, visibility, kind, size, and where it leads.
+- [ShortScriptProofs](../verification/ShortScriptProofs.lean): both descriptions read the same words and rules from a version script, and give a definition with a plain name the same version. This is
+  for scripts of ASCII characters, in GNU mode.
 
 Still open are the rest of `Orders`, the names that the file asks for and exports, copies, and the step from there to `runs`.
 
@@ -145,6 +147,7 @@ These tests found mistakes in the description itself. The comparison with real p
 The changed bytes found program headers at the wrong address, tables without an end, records of versions in another format, copies that the loader skips,
 hash tables that lead out of memory, a first symbol that isn't local, and more first values than thread-local variables.
 Random links with indirect functions found that a name of `--defsym` for one was taken for an ordinary function.
+The proof about version scripts found that comments with `#` were read as text.
 The work on the proof found the worst one: the description asked that a call goes to the address of the function, also where a program gives it an address of its own. In such a process, no library that calls
 functions of others would have been right. The checker didn't try such a process then.
 
