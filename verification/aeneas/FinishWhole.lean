@@ -70,6 +70,15 @@ structure Whole {offsets shards : Std.Usize} (pd : bald_layout_bin_merge_dedup.P
     pd.frag_table_of.val[i]? = some t ∧ pd.frag_tables.val[t.val]? = some table ∧ pd.frag_table_sections.val[t.val]? = some si ∧ MergeInputId.index si = ok k ∧
     pd.sec_ni.val[k.val]? = some n' ∧ m.2.1 = some new' ∧ Based (bases n'.val) table.val new'.val
 
+/-- Every merged input has a name, a representative with the same name, and a table with rows, unless a shard is too large. The function refuses that link. -/
+structure Routes {offsets : Std.Usize} (shards : Std.Usize) (pd : bald_layout_bin_merge_dedup.PreDedupN offsets) (inputs : Nat) : Prop where
+  each : pd.sec_ni.val.length = inputs
+  known : ∀ n ∈ pd.sec_ni.val, n.val < pd.names.val.length
+  /-- An input and its representative have the same name, and the table of the input has rows. -/
+  count : pd.representatives.val.length = inputs
+  same : ∀ (i : Nat) (r : MergeInputId), pd.representatives.val[i]? = some r → ∃ k n, MergeInputId.index r = ok k ∧ pd.sec_ni.val[i]? = some n ∧ pd.sec_ni.val[k.val]? = some n
+  table : (∀ sh < shards.val, ∀ s, pd.shards.val[sh]? = some s → ∀ z ∈ s.sizes.val, z.val < 2^32) → ∀ i < inputs, ∃ t table, pd.frag_table_of.val[i]? = some t ∧ pd.frag_tables.val[t.val]? = some table ∧ table.val ≠ []
+
 /-- What it needs to return. The parts that are not translated return too. -/
 structure Ready {offsets : Std.Usize} (shards : Std.Usize) (par : bald_par.Par) (pd : bald_layout_bin_merge_dedup.PreDedupN offsets) (context : MergeDedupContext (σ := σ))
     (placements : Slice (Slice bald_layout_placement.Placement)) : Prop where
@@ -80,12 +89,7 @@ structure Ready {offsets : Std.Usize} (shards : Std.Usize) (par : bald_par.Par) 
   entry : ∀ s ∈ context.merge_inputs.val, Returns (entry_size context.files s)
   writes : ∀ (osec : Slice OutputSectionId) (places : ShardPlaces shards) (sections : Slice OutputSection), osec.val.length = pd.names.val.length → (∀ o ∈ osec.val, o.val < sections.val.length ∧ Returns (places.bases o)) →
     Returns (plan_writes par pd.shards osec places sections)
-  each : pd.sec_ni.val.length = context.merge_inputs.val.length
-  known : ∀ n ∈ pd.sec_ni.val, n.val < pd.names.val.length
-  /-- An input and its representative have the same name, and the table of the input has rows. -/
-  count : pd.representatives.val.length = context.merge_inputs.val.length
-  same : ∀ (i : Nat) (r : MergeInputId), pd.representatives.val[i]? = some r → ∃ k n, MergeInputId.index r = ok k ∧ pd.sec_ni.val[i]? = some n ∧ pd.sec_ni.val[k.val]? = some n
-  table : ∀ i < context.merge_inputs.val.length, ∃ t table, pd.frag_table_of.val[i]? = some t ∧ pd.frag_tables.val[t.val]? = some table ∧ table.val ≠ []
+  routes : Routes shards pd context.merge_inputs.val.length
   listed : Listed context.merge_inputs.val placements.val
   offsets_ : ∀ file ∈ placements.val, ∀ p ∈ file.val, p.offset.val < 2^63
 
@@ -98,7 +102,7 @@ theorem finish_ends {T : OutSecs → Prop} {shards offsets : Std.Usize} (par : b
     Ends (finish_merge_dedup shards par pd context out placements) fun r => ∀ merge many plan, r.1 = .Ok (merge,many,plan) →
       merge.inputs = context.merge_inputs ∧ merge.maps.val.length = context.merge_inputs.val.length ∧
       ∃ osec regions bases first size, Whole pd out.secs.val r.2.2.2.secs.val merge.maps.val osec (shards := shards) regions bases first size := by
-  have each := ready.each
+  have each := ready.routes.each
   unfold finish_merge_dedup
   obtain ⟨z,run,wraps,sum⟩ := Straight.plusSize shards 1#usize (by have : (1#usize : Std.Usize).val = 1 := rfl; have := ready.parts; have := offsets.hBounds; scalar_tac)
   have sure : massert (offsets = z) = ok () := by
@@ -137,7 +141,7 @@ theorem finish_ends {T : OutSecs → Prop} {shards offsets : Std.Usize} (par : b
     exact ⟨v,run,by simpa using size⟩
   simp only [lift,bind_ok,alloc.vec.Vec.deref_mut,uncurry]
   have fills := input_sections_returns context.files (alloc.vec.Vec.deref context.merge_inputs) (alloc.vec.Vec.deref pd.sec_ni) (alloc.vec.Vec.deref osec) sizes.slice
-    (by rw [bare,bare,each]) (by rw [bare,bare,count]; exact ready.known) (by rw [bare,count]; exact sizes_) (by rw [bare]; exact ready.entry)
+    (by rw [bare,bare,each]) (by rw [bare,bare,count]; exact ready.routes.known) (by rw [bare,count]; exact sizes_) (by rw [bare]; exact ready.entry)
   refine (Returns.of fills).step fun w routed => ?_
   have filled := gives_of_ends fills w routed
   obtain ⟨many_,routed⟩ := input_sections_gives _ _ _ _ _ w routed
@@ -340,16 +344,16 @@ theorem finish_ends {T : OutSecs → Prop} {shards offsets : Std.Usize} (par : b
   obtain ⟨all,tables2⟩ := w
   dsimp only at wrapped ⊢
   refine Returns.step (⟨(),by
-    have : alloc.vec.Vec.len context.merge_inputs = alloc.vec.Vec.len pd.representatives := UScalar.eq_of_val_eq (by simpa using ready.count.symm)
+    have : alloc.vec.Vec.len context.merge_inputs = alloc.vec.Vec.len pd.representatives := UScalar.eq_of_val_eq (by simpa using ready.routes.count.symm)
     simp [massert,this]⟩ : Returns _) fun _ _ => ?_
   refine (from_assigned_returns _ _ _ (ready.listed.moved moves) fun i lt => ?_).step fun merge assigned => Ends.ret fun merge' many plan is => ?_
-  · obtain ⟨rep,hrep⟩ : ∃ rep, pd.representatives.val[i]? = some rep := ⟨_,List.getElem?_eq_getElem (by rw [ready.count]; exact lt)⟩
-    obtain ⟨k,n,h1,h2,h3⟩ := ready.same i rep hrep
+  · obtain ⟨rep,hrep⟩ : ∃ rep, pd.representatives.val[i]? = some rep := ⟨_,List.getElem?_eq_getElem (by rw [ready.routes.count]; exact lt)⟩
+    obtain ⟨k,n,h1,h2,h3⟩ := ready.routes.same i rep hrep
     obtain ⟨o,h4,h5⟩ := where_ h2
     obtain ⟨o',h6,h7⟩ := where_ h3
     rw [h4] at h6
     cases h6
-    obtain ⟨t,table,g1,g2,g3⟩ := ready.table i lt
+    obtain ⟨t,table,g1,g2,g3⟩ := ready.routes.table tops i lt
     obtain ⟨new_,g4,late,_,g5,g6⟩ := moved t.val table g2
     refine ⟨⟨rep,k,o,hrep,h1,h5,h7⟩,t,new_,g1,by show all.val[t.val]? = _; rw [wrapped,List.getElem?_map,made,g4]; rfl,fun none_ => g3 ?_⟩
     cases late with
