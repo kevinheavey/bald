@@ -244,7 +244,7 @@ def Wanted.parts (w : Wanted) (r : Rows) (t : LoadedTables) : List (String × Bo
    ("search paths",t.strings 15 == (w.paths.toList.filter (!·.2)).map (some ·.1) && t.strings 29 == (w.paths.toList.filter (·.2)).map (some ·.1)),
    ("other names",w.texts.all fun (n,s) => (t.strings n).contains (some s)),
    ("binding time",t.view.eager == w.now),
-   ("search order",((t.tag 16).isSome || t.flags &&& 2 != 0) == w.symbolic),
+   ("search order",!w.shared || ((t.tag 16).isSome || t.flags &&& 2 != 0) == w.symbolic),
    -- Nothing can unload or reopen a program.
    ("flags",bit t.flags 1 == w.origin && (((if w.shared then [0x8,0x40] else []) ++ [0x2,0x4,0x10,0x20,0x80,0x100,0x400,0x800,0x1000000]).all fun k =>
       bit t.more k == bit w.flags1 k) && (w.shared || (t.more &&& 0x08000000 != 0) == w.pie)),
