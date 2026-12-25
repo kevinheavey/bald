@@ -56,22 +56,24 @@ instance : Calls Modeled where
   function23 := by intros; exact fail .panic
   function24 := by intros; exact fail .panic
   function25 := by intros; exact fail .panic
-  function26 obj _ := ok (.Ok obj.data)
-  function27 _ _ := ok (.Ok (.Full rows))
-  function28 _ := ok true
-  function29 := by intros; exact fail .panic
-  function30 k at_ s a p z := do
+  function26 := by intros; exact fail .panic
+  function27 obj _ := ok (.Ok obj.data)
+  function28 _ _ := ok (.Ok (.Full rows))
+  function29 _ := ok true
+  function30 := by intros; exact fail .panic
+  function31 k at_ s a p z := do
     let r ← (down k).store at_ s a p z
     ok (r.map FrameRender.got)
-  function31 := _root_.bald_output_eh_reloc.position
-  function32 := _root_.bald_output_eh_reloc.cie_pointer
-  function33 := by intros; exact fail .panic
-  function34 _ _ _ := ok false
-  function35 _ _ _ value addend := ok (.Ok (value,addend))
-  function36 := by intros; exact fail .panic
-  function37 := by intros; exact fail .panic
+  function32 := _root_.bald_output_eh_reloc.position
+  function33 := _root_.bald_output_eh_reloc.cie_pointer
+  function34 := by intros; exact fail .panic
+  function35 := fail .panic
+  function36 _ _ _ := ok false
+  function37 _ _ _ value addend := ok (.Ok (value,addend))
   function38 := by intros; exact fail .panic
   function39 := by intros; exact fail .panic
+  function40 := by intros; exact fail .panic
+  function41 := by intros; exact fail .panic
 
 theorem linked : Stored Modeled where
   relocate _ _ _ _ _ _ _ _ := rfl
@@ -260,10 +262,10 @@ theorem witness (clear : Bool) (out : Slice Std.U8) (size : out.val.length = 48)
     | 0 => cases h; exact a
     | 1 => cases h; exact b
     | n+2 => simp [frags] at h
-  obtain ⟨r,out',run,len,done_⟩ := FrameWrittenRun.written linked.toLinked context rfl frags clear S new (two shows0 shows1) (size := 48) (by decide) 0#usize out
+  obtain ⟨r,out',run,len,_,done_⟩ := FrameWrittenRun.written linked.toLinked context rfl frags clear S new (wrong := fun _ => True) (two shows0 shows1) (size := 48) (by decide) 0#usize out
     (two (by simp) (by simp)) (by rw [size]; scalar_tac) (two (by rw [size]; decide) (by rw [size]; decide))
   refine ⟨r,out',run,len.trans size,fun w yes => ?_⟩
-  obtain ⟨a,b⟩ := done_ w yes
+  obtain ⟨a,b,_⟩ := done_ w yes
   exact ⟨a,b 0 cie rfl,b 1 fde rfl⟩
 
 #print axioms witness
