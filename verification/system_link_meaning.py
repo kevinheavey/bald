@@ -417,6 +417,25 @@ def misplaced(checker, folder):
     return [row.split(" ")[0] for row in p.stdout.splitlines()] == ["differs", "means"]
 
 
+def limits(linkers, checker, folder):
+    """A library defines the names of the limits of the image. Linkers then export their own ones, which nobody relies on."""
+    folder.mkdir()
+    names = ("end", "edata", "etext", "_etext", "__etext", "__executable_start")
+    data = "".join(f".globl {n}\n.type {n},@object\n.size {n},4\n{n}: .long 1\n" for n in names)
+    note = '.section .note.GNU-stack,"",@progbits\n'
+    run("as", "-o", folder/"l.o", source=f".globl f\nf: ret\n.data\n{data}{note}")
+    run("ld.bfd", "-shared", "-soname", "l.so", folder/"l.o", "-o", folder/"l.so")
+    run("as", "-o", folder/"m.o", source=f".globl _start\n_start: call f@PLT\nret\n{note}")
+    answers = {}
+    for kind in ([], ["-pie"], ["-shared"]):
+        args = [*kind, "--dynamic-linker", "/lib64/ld-linux-x86-64.so.2", folder/"m.o", folder/"l.so"]
+        for name, linker in linkers.items():
+            run(*linker, *args, "-o", folder/name)
+            p = subprocess.run([checker, folder/name, "--", *(["--flavor", "ld.lld"] if name.startswith("lld") else []), *args], text=True, capture_output=True)
+            answers[name, *kind] = (p.stdout+p.stderr).strip()
+    return {k: a for k, a in answers.items() if not a.startswith("means")}
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("checker", type=Path, help="the compiled SystemLinkMeaningMain")
@@ -438,6 +457,8 @@ def main():
                     print(f"{name:18} {compiler:6} {label:9} {problem or 'means'}{' as known' if known else ''}", flush=True)
                     bad += problem != known if known else bool(problem) and problem != REFUSED
         require(misplaced(checker, Path(root)/"misplaced"), "a copy with too little alignment is accepted")
+        wrong = limits(linkers, checker, Path(root)/"limits")
+        require(not wrong, f"limits of the image: {wrong}")
     require(not bad, f"{bad} problems")
 
 
