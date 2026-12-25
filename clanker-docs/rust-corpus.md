@@ -1,24 +1,31 @@
 # Rust crate corpus
 
 `scripts/rust-corpus` compiles popular crates once and replays their links with any
-Bald (see its `README.md`). This records the runs of 2026-12-24 on x86-64 Linux with
+Bald (see its `README.md`). This records runs of 2026-12-24 and 2026-12-25 on x86-64 Linux with
 Rust 1.100.0, whose default linker is LLD 23.1.5.
+
+The recorded links are published in the `rust/` directory of the
+[Gentoo linker corpus's dataset](https://huggingface.co/datasets/kheavey/gentoo-linker-corpus/tree/main/rust),
+so `corpus.py fetch` and `corpus.py test` need no compiling.
 
 ## Results
 
-The corpus pins 338 crates and 834 units (a crate in one mode). So far 442 units are
-recorded, and Bald at `0f188f7d` did this with them:
+The corpus pins 338 crates and 834 units (a crate in one mode), of which 765 are
+recorded. Bald at `cf93ddab` did this with them, in an empty store that `fetch` had filled:
 
 | | |
 | --- | --- |
-| Links | 3,389, all as the reference linker's |
-| Programs run | 4,982 |
-| Tests in them | 59,028, all with the same outcome |
+| Links | 10,772, all as the reference linker's |
+| Programs run | 13,649 |
+| Tests in them | 113,385, all with the same outcome in at least one of up to four runs |
 | Relinks after edits | 1,606 in 25 programs, each equal to a full link |
 
-Bald re-placed the changed objects in 635 of these relinks and patched 13 in place. In
-507 nothing had changed, and 451 were full links, 113 of them because there was no cache yet.
-The relinks take every change from one to another of a program and three edits of it.
+The relinks take every change from one to another of a program and three edits of it. With Bald
+at `cd9a8b0485`, 543 re-placed the changed objects, 11 patched them in place, 507 had nothing to do
+and 545 were full links, 113 of them because there was no cache yet. At `0f188f7d` 451 were full
+links. Most of the added ones come from two checks that refuse more than they need to: `asked_afresh` in
+`bald-elf-replace-demand`, for archive members that a lost definition may have kept out, and
+`may_move` in `bald-elf-replace-demand-order`, for the order of initializers.
 
 35 units were also replayed with `--icf=all`, `--emit-relocs`, `-z pack-relative-relocs`
 and `--compress-debug-sections=zstd` added to each link of both linkers.
@@ -33,17 +40,18 @@ of 40 corrupted exception tables.
 
 ## Time
 
-On 4 cores:
+On 4 cores, with other work on the machine:
 
 | | |
 | --- | --- |
-| Compiling and recording the 442 units, once | 5.3 hours, with other work on the machine |
-| First test, with the reference linker's part | 23 minutes for 391 units, likewise |
-| Testing a later Bald | 4 minutes |
+| Compiling and recording the 765 units, once | 13 hours |
+| `fetch` of all of them from a local directory | 66 seconds |
+| First test in a store | 67 minutes |
+| Testing a later Bald that writes the same bytes, 442 units | 4 minutes |
 
 A later Bald costs least where it writes the same bytes as an earlier one, since verdicts
 are kept by the hash of a file. The Balds here were a few commits apart, and all did.
-What a replay needs of the store takes about 2.5 GB.
+What a replay needs of the store takes 11 GB, and `RUST_CORPUS_HOT_GB` more.
 
 ## Differences that are not faults
 

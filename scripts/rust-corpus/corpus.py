@@ -17,6 +17,7 @@ import time
 import urllib.request
 
 import build
+import dataset
 import replay
 import store
 from store import ROOT, crates, fresh, read_json, write_json
@@ -117,6 +118,22 @@ def build_(options):
               + ("" if unit["complete"] else ", some targets do not compile"), flush=True)
 
 
+def fetch(options):
+    """Get the recorded units from the pinned dataset, or from one in a directory."""
+    dataset.fetch(list(chosen(options)), options.from_, options.sources)
+
+
+def publish(options):
+    """Write the store's units to a dataset's directory, and with `--upload` send it to Hugging Face."""
+    options.directory.mkdir(parents=True, exist_ok=True)
+    if options.base_sources:
+        dataset.publish_sources(options.directory)
+    else:
+        dataset.publish(list(chosen(options)), options.directory)
+    if options.upload:
+        dataset.upload(options.directory, options.base_sources)
+
+
 def result_path(linker, name, mode):
     return ROOT/"results"/linker/name/f"{mode}.json"
 
@@ -172,6 +189,7 @@ def test(options):
         write_json(path, result)
         return unit, result, True
     results, crashed = {}, []
+    store.base()
     with ProcessPoolExecutor(os.cpu_count(), multiprocessing.get_context("spawn")) as pool, ThreadPoolExecutor(options.jobs) as threads:
         for future in [threads.submit(one, unit, pool) for unit in units]:
             try:
@@ -262,6 +280,14 @@ def main():
     one.add_argument("--keep", metavar="DIR", help="copy the files of both linkers there when their facts differ")
     one.add_argument("--verbose", action="store_true")
     command("status", status, "what is built, how large it is, and the runs so far")
+    one = command("fetch", fetch, "get recorded links, reference results, the base system and the toolchain from the dataset instead of compiling")
+    one.add_argument("--from", dest="from_", metavar="DIR", type=Path, help="a directory with the dataset (default: the pinned revision on Hugging Face)")
+    one.add_argument("--sources", action="store_true", help="also the archives of all dependencies, which `build` needs")
+    one = command("publish", publish, "write the store's units to a dataset's directory; new objects go to new packs", False)
+    one.add_argument("directory", type=Path)
+    one.add_argument("--base-sources", action="store_true", help="write the sources of the base system's packages instead, for a dataset of their own")
+    one.add_argument("--upload", action="store_true", help=f"then add the files to {dataset.FOLDER}/ in the dataset on Hugging Face and pin its new revision")
+    one.set_defaults(crate=[], mode=None, shard="1/1")
     one = command("export", lambda options: store.export(options.file), "write what replays need to a tar archive", False)
     one.add_argument("file", type=Path)
     one = command("import", lambda options: store.import_(options.file), "add an exported archive to the store", False)

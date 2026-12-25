@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 import time
 
-from store import (ROOT, add_blobs, archive, base, crates, fresh, lock, lock_of, sandbox, sha256, unpack_crate, vendor, write_json)
+from store import (ROOT, add_blobs, archive, base, crates, fresh, lock, lock_of, read_json, sandbox, sha256, unpack_crate, vendor, write_json)
 
 GNU, MUSL = "x86_64-unknown-linux-gnu", "x86_64-unknown-linux-musl"
 # What each mode adds to a build. Modes with the same `share` use one directory for compiled dependencies.
@@ -214,7 +214,9 @@ def save(name, mode, work, target, source, states, facts):
 
 
 def is_built(name, mode):
-    return unit_path(name, mode).exists()
+    """Whether a unit is recorded, for the version that is pinned now."""
+    path = unit_path(name, mode)
+    return path.exists() and read_json(path)["source"] == f"{name}-{crates()[name]['version']}"
 
 
 def missing_sources(name):

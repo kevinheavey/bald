@@ -5,9 +5,15 @@ links and tests them again with any Bald without running rustc. See
 `clanker-docs/rust-corpus.md` for results.
 
 ```sh
-scripts/rust-corpus/corpus.py build                      # once: fetch, compile and record
+scripts/rust-corpus/corpus.py fetch                      # once: download the recorded links
 scripts/rust-corpus/corpus.py test --bald target/release/bald
 ```
+
+`fetch` gets what others compiled from [`rust/` in the Gentoo linker corpus's
+dataset](https://huggingface.co/datasets/kheavey/gentoo-linker-corpus/tree/main/rust):
+the links and their inputs, the reference linker's results, the root file system and the
+toolchain. `fetch ripgrep --mode edit` gets one crate or mode. `corpus.py build` compiles
+and records instead, which takes hours.
 
 `test` is the command for a new Bald. It links every recorded program, compares
 the files with the reference linker's, runs the crates' tests, and ends with
@@ -31,7 +37,7 @@ Everything is kept in `$RUST_CORPUS` (default `~/rust-corpus`):
 | --- | --- | --- |
 | `cas` | Link inputs by SHA-256, compressed | No |
 | `units` | For each crate and mode: the links, and how Cargo runs the tests | No |
-| `dl`, `base` | Pinned downloads, and the root file system unpacked from them | Yes, if the servers still have them |
+| `dl`, `base` | Pinned downloads, and the root file system unpacked from them | Yes, if the servers or the dataset still have them |
 | `refs` | What the reference linker's files looked like and did | Yes, costs one more run |
 | `results`, `runs.jsonl` | One result for each linker, crate and mode | Yes, loses the history |
 | `memo` | Verdicts by the hash of a linked file | Yes, costs time |
@@ -49,9 +55,22 @@ Everything is kept in `$RUST_CORPUS` (default `~/rust-corpus`):
   units (a crate in one mode) that this Bald has done. A Bald is known by the
   hash of its file; `--label` gives it a name. `--keep DIR` copies both linkers'
   files where they differ. `--as ld.bfd` tests Bald's GNU ld behaviour with the same
-  links; the facts then differ from LLD's where GNU ld's do, so look at the other problems. `--against lld` compares with LLD where the build used GNU ld, and
+  links; the facts then differ from LLD's where GNU ld's do, so look at the other
+  problems. `--against lld` compares with LLD where the build used GNU ld, and
   `--bald lld` tests LLD itself, which shows what is not Bald's fault.
   `--with=--icf=all` adds an argument to every link of both linkers.
+- `fetch [NAME...] [--mode MODE] [--shard 1/4]` downloads the units from the dataset's
+  revision in `dataset.json`, and only the objects that the store lacks. Each is checked
+  by its SHA-256. `--from DIR` reads a copy of the dataset's `rust/` directory.
+  `--sources` adds the archives of all dependencies, so that `build` needs no other server.
+- `publish DIR` writes the store's units to a directory in the dataset's form. Objects
+  that the pinned revision has stay where they are, and new ones go to new packs, which are
+  all that DIR then has. A unit whose crate or any dependency of it has no free
+  licence is left out and listed. `--upload` adds the files to `rust/` in
+  the dataset, which is public, and pins the new revision; commit `dataset.json` then. It
+  needs `hf` (`huggingface_hub`) with a login. It never deletes, and changes only the index files
+  there. `--base-sources` does the same for the source packages of
+  `base.tsv`, which have a dataset of their own.
 - `status` says what is built and what each run found.
 - `export FILE` and `import FILE` move the store to another machine, or merge the
   parts that several machines built with `--shard`. The archive is not
