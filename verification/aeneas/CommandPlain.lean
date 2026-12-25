@@ -253,6 +253,7 @@ theorem plain {ws : List String} (covered : Covered ws) : ∀ {s t : State}, par
     | WholePages nmagic =>
       rcases CommandRequests.whole_pages nmagic (noted s n) with e | e <;> rw [e]
       exacts [h,⟨h.1,h.2.1,h.2.2.1,h.2.2.2.1,rfl,h.2.2.2.2.2⟩]
+    | Hint x => cases x <;> exact h
     | _ => exact h
   | asked named fine _ ih =>
     intro s t e h

@@ -26,7 +26,7 @@ theorem common : ∃ c, bald_args_state.CommonState.Insts.CoreDefaultDefault.def
     c.args.temporaries = .OutsideMerge ∧ c.icf = .Mode .None ∧ c.args.rpath.val = [] ∧ c.args.init = none ∧
     c.args.soname = none ∧ c.args.dependency_file = none ∧ c.args.map_file = none ∧ c.print_map = false ∧
     c.information.no_standard_libraries = false ∧ c.args.image_base = none ∧ c.args.no_warnings = false ∧
-    c.args.fatal_warnings = false := by
+    c.args.fatal_warnings = false ∧ c.args.trace.val = 0 := by
   simp [bald_args_state.CommonState.Insts.CoreDefaultDefault.default,std.path.PathBuf.Insts.CoreConvertFromShared0T.from,
     bald_args_common.CommonArgs.Insts.CoreDefaultDefault.default,
     bald_args_threads.Threads.Insts.CoreDefaultDefault.default,
@@ -42,6 +42,7 @@ theorem common : ∃ c, bald_args_state.CommonState.Insts.CoreDefaultDefault.def
     bald_args_common.side_output.Destination.Insts.CoreDefaultDefault.default,
     core.default.DefaultBool.default,
     core.option.Option.Insts.CoreDefaultDefault.default,alloc.vec.Vec.Insts.CoreDefaultDefault.default]
+  rfl
 
 theorem layout {l : bald_symbol_list.SymbolList}
     (names : bald_symbol_list.SymbolList.Insts.CoreDefaultDefault.default = ok l) :
@@ -76,7 +77,9 @@ theorem link : ∃ x, bald_args_state.ElfLinkState.Insts.CoreDefaultDefault.defa
     x.unresolved_diagnostics.severity = .Error ∧ x.z.flags.cet.ibt = false ∧ x.z.flags.cet.shstk = false ∧
     x.z.flags.cet.retpoline_plt = false ∧ x.z.max_page_size = none ∧ x.z.flags.stack_size = none ∧
     x.args.target_options.val = [] ∧ x.z.flags.symbols.dynamic_undefined_weak = none ∧ x.args.gc_keep_exported = false ∧
-    x.z.flags.execstack_if_needed = false ∧ x.unresolved_diagnostics.keep_output = false ∧ x.z.flags.gnu_flags_1.val = 0 := by
+    x.z.flags.execstack_if_needed = false ∧ x.unresolved_diagnostics.keep_output = false ∧ x.z.flags.gnu_flags_1.val = 0 ∧
+    x.args.gc_report = .Disabled ∧ x.reports.stack_error = none ∧ x.reports.stack = none ∧ x.reports.writable_code_error = none ∧
+    x.reports.writable_code = none := by
   simp [bald_args_state.ElfLinkState.Insts.CoreDefaultDefault.default,bald_args_exports.Reports.Insts.CoreDefaultDefault.default,
     bald_args_elf.LinkingArgs.Insts.CoreDefaultDefault.default,
     bald_args_unresolved.DiagnosticPolicy.Insts.CoreDefaultDefault.default,
@@ -111,7 +114,7 @@ theorem dynamic : ∃ x, bald_args_state.ElfDynamicState.Insts.CoreDefaultDefaul
     core.option.Option.Insts.CoreDefaultDefault.default,alloc.vec.Vec.Insts.CoreDefaultDefault.default]
 
 theorem optimization : ∃ x, bald_args_state.OptimizationState.Insts.CoreDefaultDefault.default = ok x ∧
-    x.args.emit_relocs = false ∧ x.args.relax = true ∧ x.args.emulation = none := by
+    x.args.emit_relocs = false ∧ x.args.relax = true ∧ x.args.emulation = none ∧ x.args.print_memory_usage = false := by
   simp [bald_args_state.OptimizationState.Insts.CoreDefaultDefault.default,
     bald_args_elf.OptimizationArgs.Insts.CoreDefaultDefault.default,
     bald_args_elf.ArmOptions.Insts.CoreDefaultDefault.default,

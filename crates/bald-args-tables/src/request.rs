@@ -22,6 +22,9 @@ pub enum Request {
     },
     /// `--package-metadata` without a text.
     NoPackage,
+    /// `--error-execstack` and `--error-rwx-segments`: refuse such a link.
+    StackIsError,
+    WritableCodeIsError,
     Hint(Hint),
 }
 
@@ -38,6 +41,8 @@ impl Request {
             "--no-nmagic" => Self::WholePages { nmagic: true },
             "--no-omagic" => Self::WholePages { nmagic: false },
             "--package-metadata" => Self::NoPackage,
+            "--error-execstack" => Self::StackIsError,
+            "--error-rwx-segments" => Self::WritableCodeIsError,
             _ => Self::Hint(Hint::parse(arg)?),
         })
     }
@@ -79,6 +84,8 @@ impl Request {
                 }
             }
             Self::NoPackage => layout.args.package_metadata = None,
+            Self::StackIsError => link.reports.stack_error = Some(true),
+            Self::WritableCodeIsError => link.reports.writable_code_error = Some(true),
             Self::Hint(hint) => hint.set(input, common, layout, link, optimization),
         }
     }
