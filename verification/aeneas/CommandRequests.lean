@@ -31,8 +31,11 @@ def answered : Request → State → State
   | .ListCppNew, s => s.listed ["_Znw*","_Zna*","_Zdl*","_Zda*"]
   | .ListCppTypeinfo, s => s.listed ["_ZTI*","_ZTS*"]
   | .KeepExported, s => s.loading ({· with keepExported := true})
-  | .WholePages true, s => if s.job.loading.magic == .nmagic then s.packed .demand else s
-  | .WholePages false, s => if s.job.loading.magic == .omagic || s.job.options.flavor != some .lld then s.packed .demand else s
+  | .Pages false true, s => {s.packed (if s.job.loading.magic == .omagic && s.job.options.flavor == some .lld then .omagic else .nmagic) with
+      flags.static := true}
+  | .Pages true true, s => {s.packed .omagic with flags.static := true}
+  | .Pages false false, s => if s.job.loading.magic == .nmagic then s.packed .demand else s
+  | .Pages true false, s => if s.job.loading.magic == .omagic || s.job.options.flavor != some .lld then s.packed .demand else s
   | .NoPackage, s => s.described none ""
   | .StackIsError, s => s.reports ({· with stackError := true})
   | .WritableCodeIsError, s => s.reports ({· with codeError := true})
@@ -59,10 +62,19 @@ theorem demanded_ok {o : Request} {s t : State} (h : demanded o s = .ok t) : t =
     rfl
   | _ => cases h; rfl
 
-theorem whole_pages (nmagic : Bool) (s : State) : answered (.WholePages nmagic) s = s ∨ answered (.WholePages nmagic) s = s.packed .demand := by
-  cases nmagic
-  · exact ite_eq_or_eq .. |>.symm
-  · exact ite_eq_or_eq .. |>.symm
+/-- What `-n`, `-N` and the words that take them back do in GNU ld's mode. -/
+def paging (omagic on : Bool) (old : bald_args_elf.Magic) : bald_args_elf.Magic := match omagic,on,old with
+  | true,true,_ => .OMagic
+  | false,true,_ => .NMagic
+  | false,false,.OMagic => .OMagic
+  | _,false,_ => .Normal
+
+theorem paged (omagic on : Bool) (layout : bald_args_state.ElfLayoutState) :
+    ∃ n, bald_args_values.magic_mode omagic on layout false =
+      ok {layout with lld_nmagic := n, args := {layout.args with magic := paging omagic on layout.args.magic}} := by
+  obtain ⟨⟩ | ⟨⟩ := omagic <;> obtain ⟨⟩ | ⟨⟩ := on <;> cases h : layout.args.magic <;>
+    exact ⟨_,by simp [bald_args_values.magic_mode,bald_args_elf.Magic.Insts.CoreCmpPartialEqMagic.eq,Discriminant.read_discriminant,
+      bald_args_elf.Magic.read_discriminant,h,paging]; rfl⟩
 
 local macro "long " n:term : tactic => `(tactic| exact ⟨$n,fun _ _ => read_switch (n := $n) _ (by decide +kernel)
   (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl⟩)
@@ -194,7 +206,7 @@ theorem read_request {w : String} {o} (h : (w,o) ∈ requests) :
     obtain ⟨n,read⟩ := read_hint r row
     exact ⟨n,fun s rest => (read s rest).trans rfl⟩
   simp only [demands,List.mem_cons,Prod.mk.injEq,List.not_mem_nil,or_false] at h
-  obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := h
+  obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := h
   · exact ⟨_,fun _ _ => read_short_switch (w := "-w") _ (by decide +kernel) (by decide +kernel) rfl rfl⟩
   · long "no-warnings"
   · long "fatal-warnings"
@@ -203,6 +215,10 @@ theorem read_request {w : String} {o} (h : (w,o) ∈ requests) :
   · long "dynamic-list-cpp-new"
   · long "dynamic-list-cpp-typeinfo"
   · long "gc-keep-exported"
+  · exact ⟨_,fun _ _ => read_short_switch (w := "-n") _ (by decide +kernel) (by decide +kernel) rfl rfl⟩
+  · long "nmagic"
+  · exact ⟨_,fun _ _ => read_short_switch (w := "-N") _ (by decide +kernel) (by decide +kernel) rfl rfl⟩
+  · long "omagic"
   · long "no-nmagic"
   · long "no-omagic"
   · refine ⟨"package-metadata",fun s rest => (read_switch (n := "package-metadata") rest (by decide +kernel) (by decide +kernel)
@@ -379,6 +395,53 @@ theorem set_hint (x : Hint) {s : State} {b : Bald σ} (h : Carries s b) :
     exact ⟨_,_,_,_,_,go (m := bald_args_state.ElfLinkState.set_incremental _ _) rfl rfl,carried% h h.switches (kept% old),fun _ r => room r ⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩ rfl rfl ⟨rfl,rfl⟩ rfl⟩
   all_goals exact ⟨_,_,_,_,_,rfl,carried% h h.switches (kept% old),fun _ r => room r ⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩ rfl rfl ⟨rfl,rfl⟩ rfl⟩
 
+/-- What the reference makes of these words in GNU ld's mode. -/
+theorem answered_pages (omagic on : Bool) {s : State} (flavor : s.job.options.flavor = some .gnu) :
+    ∃ m, pages m = paging omagic on (pages s.job.loading.magic) ∧
+      answered (.Pages omagic on) s = {s.packed m with flags := {s.flags with static := s.flags.static || on}} := by
+  have other : (some LinkObjects.Flavor.gnu == some LinkObjects.Flavor.lld) = false := rfl
+  have foreign : (some LinkObjects.Flavor.gnu != some LinkObjects.Flavor.lld) = true := rfl
+  cases on with
+  | true =>
+    cases omagic with
+    | true => exact ⟨.omagic,rfl,by rw [Bool.or_true]; rfl⟩
+    | false => exact ⟨.nmagic,by cases s.job.loading.magic <;> rfl,by rw [Bool.or_true]; simp only [answered,flavor,other,Bool.and_false]; rfl⟩
+  | false =>
+    cases omagic with
+    | true => exact ⟨.demand,by cases s.job.loading.magic <;> rfl,by simp [answered,flavor,foreign]; rfl⟩
+    | false =>
+      cases m : s.job.loading.magic with
+      | nmagic => exact ⟨.demand,rfl,by simp [answered,m]; rfl⟩
+      | demand => exact ⟨.demand,rfl,by
+          have : (s.job.loading.magic == .nmagic) = false := by rw [m]; rfl
+          simp only [answered,this,Bool.false_eq_true,↓reduceIte,Bool.or_false]; rw [← m]; rfl⟩
+      | omagic => exact ⟨.omagic,rfl,by
+          have : (s.job.loading.magic == .nmagic) = false := by rw [m]; rfl
+          simp only [answered,this,Bool.false_eq_true,↓reduceIte,Bool.or_false]; rw [← m]; rfl⟩
+
+/-- Bald's `magic_mode` keeps the two alike. -/
+theorem set_pages (omagic on : Bool) {s : State} {b : Bald σ} {k : Nat} (h : Carries s b) (r : Spare b k) :
+    ∃ input common layout link dynamic optimization,
+      Request.set (.Pages omagic on) b.input b.common b.layout b.link b.dynamic b.optimization = ok (input,common,layout,link,dynamic,optimization) ∧
+      Carries (answered (.Pages omagic on) s) {b with input, common, layout, link, dynamic, optimization} ∧
+      Spare {b with input, common, layout, link, dynamic, optimization} k := by
+  have old := h.more
+  obtain ⟨g,mode,_⟩ := h.kind
+  have lld : bald_args_output_mode.OutputMode.lld b.common.mode = ok false := by rw [mode]; rfl
+  obtain ⟨n,made⟩ := paged omagic on b.layout
+  obtain ⟨m,is,whole⟩ := answered_pages omagic on old.flavor
+  rw [whole]
+  refine ⟨{b.input with link_static := b.input.link_static || on},b.common,
+    {b.layout with lld_nmagic := n, args := {b.layout.args with magic := paging omagic on b.layout.args.magic}},b.link,b.dynamic,b.optimization,?_,
+    Carries.mk ⟨h.inputs.argv,by simp [h.inputs.settings],h.inputs.plain,h.inputs.saved,h.inputs.coff,h.inputs.lib,
+      h.inputs.matched,h.inputs.depth,h.inputs.items⟩
+    ⟨h.elf.1,h.elf.2.1,h.elf.2.2⟩ h.kind h.output h.entry h.dirs h.forced h.gc h.header h.finish h.switches h.loader ?_,
+    ⟨⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩,r.dirs,r.forced,r.plugins,r.names⟩⟩
+  · cases omagic <;> cases on <;> simp [Request.set,lld,made]
+  · more old
+    refine ⟨fun whole => ?_,old.settled.2⟩
+    exact (congrArg (paging omagic on) (old.settled.1 whole)).trans is.symm
+
 set_option maxHeartbeats 1000000 in
 /-- Bald's `Request::set` keeps the two alike. -/
 theorem set_request (o : Request) {s : State} {b : Bald σ} {k : Nat} (h : Carries s b) (r : Spare b (k+1)) :
@@ -460,20 +523,7 @@ theorem set_request (o : Request) {s : State} {b : Bald σ} {k : Nat} (h : Carri
     refine ⟨_,_,_,_,_,_,rfl,carried% h h.switches ?_,⟨less.inputs,less.dirs,less.forced,less.plugins,less.names⟩⟩
     more old
     exact ⟨old.reports.1,old.reports.2.1,old.reports.2.2.1,old.reports.2.2.2.1,old.reports.2.2.2.2.1,rfl,old.reports.2.2.2.2.2.2⟩
-  | WholePages nmagic =>
-    have still (nmagic') : Carries s {b with layout := {b.layout with args := {b.layout.args with magic := .Normal}, lld_nmagic := nmagic'}} ∧
-        Carries (s.packed .demand) {b with layout := {b.layout with args := {b.layout.args with magic := .Normal}, lld_nmagic := nmagic'}} := by
-      constructor
-      all_goals
-        refine carried% h h.switches ?_
-        more old
-        exact ⟨fun _ => rfl,old.settled.2⟩
-    cases nmagic
-    all_goals
-      refine ⟨_,_,_,_,_,_,rfl,?_,⟨less.inputs,less.dirs,less.forced,less.plugins,less.names⟩⟩
-      rcases whole_pages _ s with e | e <;> rw [e]
-      · exact (still _).1
-      · exact (still _).2
+  | Pages omagic on => exact set_pages omagic on h less
   | Hint x =>
     obtain ⟨input,common,layout,link,optimization,made,same,room⟩ := set_hint x h
     exact ⟨_,_,_,_,_,_,go made rfl,same,room _ less⟩

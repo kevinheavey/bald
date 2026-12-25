@@ -88,7 +88,7 @@ theorem undefined_carries {s : State} {b : Bald σ} (h : Carries s b) {refuse al
     old.packs old.marks old.origin old.relax old.machine old.root old.paths old.init old.fini old.audit
     old.depaudit old.filter old.auxiliary old.overlooked old.required old.hash old.packed old.orphans
     old.soname old.dependencies old.standard old.nearby old.report
-    old.properties old.retpoline old.page old.stack old.base old.quiet old.fatal old.shown old.listed old.lists old.versions old.definitions old.assigned old.data old.leading old.left old.weak old.visible old.stacked old.lone old.reports old.settled)
+    old.properties old.retpoline old.page old.stack old.base old.quiet old.fatal old.shown old.listed old.lists old.versions old.definitions old.assigned old.data old.leading old.left old.weak old.visible old.stacked old.lone old.reports old.starts old.settled)
 
 /-- The flag of a group. -/
 theorem group_carries {s : State} {b : Bald σ} (h : Carries s b) :
@@ -101,7 +101,7 @@ theorem group_carries {s : State} {b : Bald σ} (h : Carries s b) :
     old.commons old.packs marks old.origin old.relax old.machine old.root old.paths old.init old.fini
     old.audit old.depaudit old.filter old.auxiliary old.overlooked old.required old.hash old.packed
     old.orphans old.soname old.dependencies old.standard old.nearby old.report
-    old.properties old.retpoline old.page old.stack old.base old.quiet old.fatal old.shown old.listed old.lists old.versions old.definitions old.assigned old.data old.leading old.left old.weak old.visible old.stacked old.lone old.reports old.settled)
+    old.properties old.retpoline old.page old.stack old.base old.quiet old.fatal old.shown old.listed old.lists old.versions old.definitions old.assigned old.data old.leading old.left old.weak old.visible old.stacked old.lone old.reports old.starts old.settled)
 
 set_option maxHeartbeats 1000000 in
 /-- Bald's `Setting::set` keeps the two alike. -/
@@ -513,6 +513,42 @@ theorem set_choice (c : Choice) {s t : State} {b : Bald σ} (h : Carries s b) (e
     refine ⟨_,_,_,_,rfl,carried% h h.switches ?_,fun _ r => room r ⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩ rfl rfl ⟨rfl,rfl⟩ rfl⟩
     more old
     rfl
+  | Text address =>
+    cases e
+    obtain ⟨t0,d0,b0,row,h1,h2,h3,h4⟩ := old.starts
+    obtain ⟨starts,made,val⟩ := Straight.result (Array.update_spec b.layout.args.control.short_segment_starts 0#usize (some address)
+      (by simp))
+    refine ⟨_,_,_,_,go made rfl,carried% h h.switches ?_,fun _ r => room r ⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩ rfl rfl ⟨rfl,rfl⟩ rfl⟩
+    more old
+    refine ⟨some address,d0,b0,by simp [val,row],by change List.lookup ".text" ((".text",address.val)::s.job.loading.starts) = _; simp,by change List.lookup ".data" ((".text",address.val)::s.job.loading.starts) = _; simp [List.lookup,h2],by change List.lookup ".bss" ((".text",address.val)::s.job.loading.starts) = _; simp [List.lookup,h3],?_⟩
+    intro x m
+    rcases List.mem_cons.mp m with rfl | m
+    · simp
+    · exact h4 x m
+  | Data address =>
+    cases e
+    obtain ⟨t0,d0,b0,row,h1,h2,h3,h4⟩ := old.starts
+    obtain ⟨starts,made,val⟩ := Straight.result (Array.update_spec b.layout.args.control.short_segment_starts 1#usize (some address)
+      (by simp))
+    refine ⟨_,_,_,_,go made rfl,carried% h h.switches ?_,fun _ r => room r ⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩ rfl rfl ⟨rfl,rfl⟩ rfl⟩
+    more old
+    refine ⟨t0,some address,b0,by simp [val,row],by change List.lookup ".text" ((".data",address.val)::s.job.loading.starts) = _; simp [List.lookup,h1],by change List.lookup ".data" ((".data",address.val)::s.job.loading.starts) = _; simp,by change List.lookup ".bss" ((".data",address.val)::s.job.loading.starts) = _; simp [List.lookup,h3],?_⟩
+    intro x m
+    rcases List.mem_cons.mp m with rfl | m
+    · simp
+    · exact h4 x m
+  | Bss address =>
+    cases e
+    obtain ⟨t0,d0,b0,row,h1,h2,h3,h4⟩ := old.starts
+    obtain ⟨starts,made,val⟩ := Straight.result (Array.update_spec b.layout.args.control.short_segment_starts 2#usize (some address)
+      (by simp))
+    refine ⟨_,_,_,_,go made rfl,carried% h h.switches ?_,fun _ r => room r ⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩ rfl rfl ⟨rfl,rfl⟩ rfl⟩
+    more old
+    refine ⟨t0,d0,some address,by simp [val,row],by change List.lookup ".text" ((".bss",address.val)::s.job.loading.starts) = _; simp [List.lookup,h1],by change List.lookup ".data" ((".bss",address.val)::s.job.loading.starts) = _; simp [List.lookup,h2],by change List.lookup ".bss" ((".bss",address.val)::s.job.loading.starts) = _; simp,?_⟩
+    intro x m
+    rcases List.mem_cons.mp m with rfl | m
+    · simp
+    · exact h4 x m
   | Packing on =>
     cases e
     cases on
