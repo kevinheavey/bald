@@ -1492,7 +1492,8 @@ Own the merges of streams 10, 11 and 75 to 106, and the proof jobs of
      either side changed. The slow proof suites don't hold up a roll-up: each stream has run its own, and a change from
      `main` that breaks a proof has already broken it there.
   3. Push the merge to `proofs`, then the same commit to `main`. Both are fast-forwards. If either has moved, merge what is new and
-     repeat step 2 for what it touches.
+     repeat step 2 for what it touches. If `main` brought only crates that `proofs` did not change, push once the merge
+     compiles, and run their tests after that.
   4. Keep the suites that `scripts/changed-proofs.py` names running beside this, on the newest merge, for everything merged since they
      last passed. Repair what an outside change broke on `proofs`. Send a stream's own fault back to it, and revert its commits if it
      can't fix them within about an hour.
