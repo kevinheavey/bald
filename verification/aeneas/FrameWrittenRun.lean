@@ -65,7 +65,8 @@ theorem Shows.gives {c : FragContext (σ := σ)} {frags : Slice bald_layout_scri
   · exact h.once _ _ b m
   · exact absurd b (none_ _)
 
-/-- **`write_run` leaves at each record's place bytes for which `S` holds**, and returns the rows of all records in order. Or it returns an error. -/
+/-- **`write_run` leaves at each record's place bytes for which `S` holds**, and returns the rows of all records in order.
+Bytes outside the records stay, or become zero with `clear`. Or it returns an error. -/
 theorem written (linked : FrameRender.Linked σ) (c : FragContext (σ := σ)) (alone : c.recording = false) (frags : Slice bald_layout_script_types.Frag) (clear : Bool)
     (S : Nat → List Std.U8 → Prop) (new : Nat → List (Std.U64 × Std.U64)) {wrong : Nat → Prop}
     (shows_ : ∀ (i : Nat) f, frags.val[i]? = some f → Shows c frags (collects c) i f.len.val (S i) (new i) (wrong i))
@@ -74,7 +75,9 @@ theorem written (linked : FrameRender.Linked σ) (c : FragContext (σ := σ)) (a
     (room : ∀ (i : Nat) f, frags.val[i]? = some f → f.out_off.val+f.len.val ≤ base.val+out.val.length) :
     ∃ r out', write_run (σ := σ) false clear false c frags 0#usize base out = ok (r,out') ∧ out'.val.length = out.val.length ∧
       (∀ e, r = .Err e → ∃ i f, frags.val[i]? = some f ∧ wrong i) ∧ ∀ w, r = .Ok w → w.fdes.val = rowsOf new frags.val.length ∧
-        ∀ (i : Nat) f, frags.val[i]? = some f → S i ((out'.val.drop (f.out_off.val-base.val)).take f.len.val) := by
+        (∀ (i : Nat) f, frags.val[i]? = some f → S i ((out'.val.drop (f.out_off.val-base.val)).take f.len.val)) ∧
+        ∀ k < out.val.length, (∀ f ∈ frags.val, ¬(f.out_off.val ≤ base.val+k ∧ base.val+k < f.out_off.val+f.len.val)) →
+          out'.val[k]? = if clear then some 0#u8 else out.val[k]? := by
   classical
   -- Bytes for every record: those that `S` allows, or `b`.
   let pick (b : Std.U8) (i : Nat) : List Std.U8 := if h : ∃ a, S i a then h.choose else List.replicate ((frags.val[i]?.map (·.len.val)).getD 0) b
@@ -90,7 +93,13 @@ theorem written (linked : FrameRender.Linked σ) (c : FragContext (σ := σ)) (a
   obtain ⟨r2,out2,run2,_,_,done2⟩ := run_exact linked c alone frags clear (pick 1#u8) new (renders 1#u8) fits base out (fun f h => start 0 f h) wide room
   rw [run] at run2
   obtain ⟨rfl,rfl⟩ : r = r2 ∧ out' = out2 := by simpa using run2
-  refine ⟨r,out',run,len',far,fun w yes => ⟨(done_ w yes).1,fun i f h => ?_⟩⟩
+  refine ⟨r,out',run,len',far,fun w yes => ⟨(done_ w yes).1,fun i f h => ?_,fun k lt free => ?_⟩⟩
+  rotate_left
+  · refine (done_ w yes).2.other k (Nat.zero_le _) lt ?_
+    rintro ⟨i,p,_,_,h,low,high⟩
+    simp only [spans,List.getElem?_map,Option.map_eq_some_iff] at h
+    obtain ⟨f,h,rfl⟩ := h
+    exact free f (List.mem_of_getElem? h) ⟨low,by simpa using high⟩
   have lt := (List.getElem?_eq_some_iff.mp h).1
   have s := shows_ i f h
   have part (b : Std.U8) (left : FrameFill.Left (spans frags) (pick b) clear 0 frags.val.length base.val 0 out.val out'.val) (size : (pick b i).length = f.len.val) :

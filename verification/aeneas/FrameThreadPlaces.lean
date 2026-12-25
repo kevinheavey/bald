@@ -9,18 +9,31 @@ open FrameThreads (Whole Shared)
 namespace FrameThreadPlaces
 variable {σ : Type} [Foreign σ] [Calls σ]
 
-/-- **On any number of threads, the records `ps` are in their places afterwards**, and the rows of the table are theirs, in order. -/
+theorem spots_end : ∀ (ps : List FrameImage.Piece) (at_ j off : Nat) (p), (FrameImage.spots at_ ps)[j]? = some (off,p) →
+    off+p.size ≤ at_+(ps.map FrameImage.Piece.size).sum
+  | [], _, _, _, _, h => by simp [FrameImage.spots] at h
+  | q :: ps, at_, 0, off, p, h => by
+    simp only [FrameImage.spots,List.getElem?_cons_zero,Option.some.injEq,Prod.mk.injEq] at h
+    obtain ⟨rfl,rfl⟩ := h
+    simp only [List.map_cons,List.sum_cons]; omega
+  | q :: ps, at_, j+1, off, p, h => by
+    have := spots_end ps (at_+q.size) j off p (by simpa [FrameImage.spots] using h)
+    simp only [List.map_cons,List.sum_cons]; omega
+
+/-- **On any number of threads, the records `ps` are in their places afterwards**, and the rows of the table are theirs, in order.
+Bytes after them, such as the terminator, stay or become zero. -/
 theorem threads_exact (linked : FrameRender.Linked σ) (shared : Shared σ) (par : bald_par.Par) {c : FragContext (σ := σ)} (fixed : FrameWriter.Static c)
     (whole : Whole c.layout.eh) {frags : alloc.vec.Vec bald_layout_script_types.Frag} (all : c.layout.eh.frags = frags) (ps : List FrameImage.Piece)
     (places : frags.val.map (fun f => (f.out_off.val,f.len.val)) = (FrameImage.spots 0 ps).map (fun s => (s.1,s.2.size)))
     (sources : ∀ (i off : Nat) f p, frags.val[i]? = some f → (FrameImage.spots 0 ps)[i]? = some (off,p) → Source c f p)
-    (header preserve : Bool) (out : Slice Std.U8) (len : out.val.length = (ps.map FrameImage.Piece.size).sum) (size : c.layout.eh.size.val = out.val.length) :
+    (header preserve : Bool) (out : Slice Std.U8) (len : (ps.map FrameImage.Piece.size).sum ≤ out.val.length) (size : c.layout.eh.size.val = out.val.length) :
     ∃ r out', write_records par c header preserve out = ok (r,out') ∧ out'.val.length = out.val.length ∧
       (∀ e, r = .Err e → ∃ s ∈ FrameImage.spots 0 ps, ¬Reaches (c.osec.addr.val+c.layout.eh.base.val) s.1 s.2) ∧ ∀ rows slots, r = .Ok (rows,slots) →
-      FrameImage.Placed (c.osec.addr.val+c.layout.eh.base.val) 0 ps out'.val ∧
+      FrameImage.Placed (c.osec.addr.val+c.layout.eh.base.val) 0 ps (out'.val.take (ps.map FrameImage.Piece.size).sum) ∧
       (header = true → collects c = true → rows.val.map (fun t => (t.1.val,t.2.val)) =
         (FrameImage.pieceRows (c.osec.addr.val+c.layout.eh.base.val) (FrameImage.spots 0 ps)).map fun r => (r.span.start,r.fde)) ∧
-      ∀ s ∈ FrameImage.spots 0 ps, Reaches (c.osec.addr.val+c.layout.eh.base.val) s.1 s.2 := by
+      (∀ s ∈ FrameImage.spots 0 ps, Reaches (c.osec.addr.val+c.layout.eh.base.val) s.1 s.2) ∧
+      ∀ k < out.val.length, (ps.map FrameImage.Piece.size).sum ≤ k → FrameSplit.Kept out.val out'.val k := by
   have isFrags : frags.deref.val = frags.val := alloc.vec.Vec.from_val _ _
   have back (i off : Nat) (p) (h : (FrameImage.spots 0 ps)[i]? = some (off,p)) : ∃ f, frags.val[i]? = some f ∧ f.out_off.val = off ∧ f.len.val = p.size := by
     have := congrArg (·[i]?) places
@@ -95,15 +108,26 @@ theorem threads_exact (linked : FrameRender.Linked σ) (shared : Shared σ) (par
       exact (done' yes).2.2.2⟩,z⟩
   obtain ⟨r,out',run,len',far,done_⟩ := FrameThreads.records_exact linked shared par fixed.alone fixed.arch whole all shows_ header preserve out size fits
   refine ⟨r,out',run,len',fun e no => by obtain ⟨_,_,w⟩ := far e no; exact w,fun rows slots yes => ?_⟩
-  obtain ⟨table,bytes⟩ := done_ rows slots yes
-  refine ⟨?_,?_,fun ⟨off,p⟩ hs => ?_⟩
-  · have := FrameWriteRun.gathered (c.osec.addr.val+c.layout.eh.base.val) out'.val ps 0 (by omega) fun j off p h => ?_
+  obtain ⟨table,bytes,others⟩ := done_ rows slots yes
+  have within (j off : Nat) p (h : (FrameImage.spots 0 ps)[j]? = some (off,p)) : off+p.size ≤ (ps.map FrameImage.Piece.size).sum := by
+    simpa using spots_end ps 0 j off p h
+  refine ⟨?_,?_,fun ⟨off,p⟩ hs => ?_,fun k lt after_ => others k lt fun f m ⟨_,high⟩ => ?_⟩
+  rotate_right
+  · obtain ⟨j,h⟩ := List.getElem?_of_mem m
+    obtain ⟨p,got⟩ := pair j f h
+    obtain ⟨f',h',_,size'⟩ := back j _ p got
+    rw [h] at h'
+    cases h'
+    have := within j _ p got
+    omega
+  · have := FrameWriteRun.gathered (c.osec.addr.val+c.layout.eh.base.val) (out'.val.take (ps.map FrameImage.Piece.size).sum) ps 0 (by rw [List.length_take]; omega) fun j off p h => ?_
     · simpa using this
+    have low := within j off p h
     obtain ⟨f,got,rfl,same⟩ := back j off p h
     obtain ⟨_,a,b,_⟩ := good f j p got h
     have own := a frags.deref j (by rw [isFrags]; exact got)
     refine ⟨_,own.size.trans same,b,fun t lt => ?_⟩
-    rw [← (bytes f (List.mem_of_getElem? got)).1,List.getElem?_take_of_lt (by omega),List.getElem?_drop]
+    rw [List.getElem?_take_of_lt (by omega),← (bytes f (List.mem_of_getElem? got)).1,List.getElem?_take_of_lt (by omega),List.getElem?_drop]
   · intro h wants
     have count : frags.val.length = ps.length := by
       have := congrArg List.length places
