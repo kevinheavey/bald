@@ -7,13 +7,15 @@ import NameBytes
 /-! What Bald binds a name to if no object defines it. -/
 open Aeneas Aeneas.Std Result ControlFlow
 namespace bald_resolve_bind_undefined
+universe u v w
 open bald_resolve_types (Global Definition)
 open NameBytes (bytes literal)
 set_option maxRecDepth 8192
+set_option linter.unusedSectionVars false
 set_option maxHeartbeats 1000000
-variable {σ : Type} [Foreign σ]
+variable {σ : Type} [Foreign σ] [Calls σ]
 
-private theorem bound {α β : Type} {m : Result α} {f : α → Result β} {out : β} (h : (m >>= f) = ok out) :
+private theorem bound {α : Type v} {β : Type w} {m : Result α} {f : α → Result β} {out : β} (h : Std.bind m f = ok out) :
     ∃ x, m = ok x ∧ f x = ok out := by
   cases m <;> simp_all
 
@@ -21,11 +23,13 @@ private theorem bound {α β : Type} {m : Result α} {f : α → Result β} {out
 local macro "walk" ran:ident : tactic => `(tactic|
   repeat' first
     | (split at $ran:ident)
-    | (obtain ⟨x,step,$ran:ident⟩ := bound $ran:ident
+    | (with_reducible have more := bound $ran:ident
+       clear $ran:ident
+       obtain ⟨x,step,$ran:ident⟩ := more
        try obtain ⟨_,_⟩ : _ × _ := x
        try simp only [uncurry] at $ran:ident))
 
-private theorem same {α : Type} {x y : α} (h : ok x = ok y) : x = y := by simpa using h
+private theorem same {α : Type v} {x y : α} (h : ok x = ok y) : x = y := by simpa using h
 
 private theorem indexed {α : Type} {s : Slice α} {i : Std.Usize} {x : α} (h : Slice.index_usize s i = ok x) :
     s.val[i.val]? = some x := by
@@ -197,7 +201,9 @@ theorem image_name {p : bald_elf_reserved_symbols.Policy} (arch : p.arch = some 
   repeat' first
     | (simp at ran; done)
     | (split at ran)
-    | (obtain ⟨x,step,ran⟩ := bound ran; cases x <;> simp only [Bool.false_eq_true,ite_false,ite_true] at ran)
+    | (with_reducible have more := bound ran
+       clear ran
+       obtain ⟨x,step,ran⟩ := more; cases x <;> simp only [Bool.false_eq_true,ite_false,ite_true] at ran)
   all_goals first | exact listed ‹_› ‹_› | exact placed ‹_›
 
 private theorem stripped {n r : Slice Std.U8} {k : Std.Usize} {a : Array Std.U8 k}
@@ -305,7 +311,7 @@ theorem Kept.trans {a b c : Global (σ := σ)} (h : Kept a b) (k : Kept b c) : K
 
 variable {S : Type} {inst : bind.Surroundings (σ := σ) S} {rules : bind.Rules}
 
-theorem image {s s' : S} {n : Slice Std.U8} (usual : Usual rules)
+theorem image {S : Type u} {inst : bind.Surroundings (σ := σ) S} {s s' : S} {n : Slice Std.U8} (usual : Usual rules)
     (ran : bind.is_image_symbol inst rules s n = ok (true,s')) :
     Reserved (bytes n) ∧ bytes n ≠ LinkReserved.ascii "_SDA_BASE_" := by
   have policy {a b c} (h : bald_elf_reserved_symbols.Policy.defines_image rules.reserved n a b c = ok true) :
@@ -323,7 +329,9 @@ theorem image {s s' : S} {n : Slice Std.U8} (usual : Usual rules)
   repeat' first
     | (simp at ran; done)
     | (split at ran)
-    | (obtain ⟨x,step,ran⟩ := bound ran; cases x <;> simp only [Bool.false_eq_true,ite_false,ite_true] at ran)
+    | (with_reducible have more := bound ran
+       clear ran
+       obtain ⟨x,step,ran⟩ := more; cases x <;> simp only [Bool.false_eq_true,ite_false,ite_true] at ran)
   all_goals first
     | exact policy ‹_›
     | exact text (by assumption) (by decide)
@@ -369,7 +377,7 @@ private theorem broken {α : Type} {r : Option Never} {x : α} (h : core.option.
   | none => simp at h
   | some v => exact nomatch v
 
-theorem spelled {s s' : S} {n : Slice Std.U8} {r}
+theorem spelled {S : Type u} {inst : bind.Surroundings (σ := σ) S} {s s' : S} {n : Slice Std.U8} {r}
     (ran : bind.bounds_spelled inst rules s n = ok (some r,s')) : Reserved (bytes n) := by
   unfold bind.bounds_spelled at ran
   walk ran
@@ -378,11 +386,11 @@ theorem spelled {s s' : S} {n : Slice Std.U8} {r}
     | (cases same ran; exact (broken (by assumption)).elim)
     | simp at ran
 
-theorem mapped {s s' : S} {n : Slice Std.U8} (usual : Usual rules) :
+theorem mapped {S : Type u} {inst : bind.Surroundings (σ := σ) S} {s s' : S} {n : Slice Std.U8} (usual : Usual rules) :
     bind.bounds_load_image inst rules s n ≠ ok (true,s') := by
   simp [bind.bounds_load_image,usual.physical]
 
-theorem sized {s s' : S} {n : Slice Std.U8}
+theorem sized {S : Type u} {inst : bind.Surroundings (σ := σ) S} {s s' : S} {n : Slice Std.U8}
     (ran : bind.measures_section inst rules s n = ok (true,s')) : Reserved (bytes n) := by
   unfold bind.measures_section at ran
   walk ran

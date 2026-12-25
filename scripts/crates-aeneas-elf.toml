@@ -1291,12 +1291,17 @@ modules = { Straight = [], LoopRounds = [], NameBytes = [], AssignedNames = ["in
 [resolve-bind-undefined]
 uses = ["resolve-walk", "resolve-assign"]
 seconds = 180
-roots = ["crate::bind::bind_all", "crate::bind::pending"]
-include = ["bald_resolve_types::_", "bald_elf_reserved_symbols::_", "bald_elf_types::_", "bald_input_types::_", "bald_resolve_section_names::marker_visibility"]
-types = ["bald_global_name.ShortBytes"]
-functions = ["bald_global_name.ShortBytes.get", "bald_byte_search.find", "core.num.U8.is_ascii_alphabetic", "core.num.U8.is_ascii_alphanumeric"]
+roots = ["crate::bind::bind_all", "crate::bind::pending", "crate::around::_::new", "{impl crate::bind::Surroundings for crate::around::Around}"]
+arbitrary = true
+parallel = true
+include = ["bald_resolve_types::_", "bald_elf_reserved_symbols::_", "bald_elf_types::_", "bald_input_types::_", "bald_resolve_section_names::marker_visibility", "bald_dso_definitions::DsoSym", "bald_dso_definitions::_::import_type", "bald_dynamic::SharedObject"]
 cases = "UndefinedNamesCases"
-modules = { Straight = [], LoopRounds = [], NameBytes = [], UndefinedNames = ["pending_exact", "bind_exact", "all_exact"], LinkedNames = ["import_exact", "bind_linked", "all_steps", "all_linked"], BindFinish = ["binds", "inputs", "once", "finished"], BindLast = ["definition", "defsym", "bound"], BindJoined = ["Joined.merged", "spelt", "symbol"], BindNames = ["Whole.names", "Whole.single", "Whole.undefined"] }
+modules = { Straight = [], LoopRounds = [], NameBytes = [], UndefinedNames = ["pending_exact", "bind_exact", "all_exact"], BindStates = ["bind_reached"], LinkedNames = ["import_exact", "bind_linked", "all_steps", "all_linked"], LinkLibraries = ["real_keeps", "provided_exact", "new_exact", "real_linked"], BindFinish = ["binds", "inputs", "once", "finished"], BindLast = ["definition", "defsym", "bound"], BindJoined = ["Joined.merged", "spelt", "symbol"], BindNames = ["Whole.names", "Whole.single", "Whole.undefined"] }
+
+[resolve-bind-undefined.models]
+"Shared0A.Insts.CoreCmpOrd.cmp" = "fun a b => OrdInst.cmp a b"
+"Slice.Insts.CoreCmpPartialOrdSlice.partial_cmp" = "fun a b => do let first ← (a.val.zip b.val).foldlM (fun (known : Option Ordering) (p : T × T) => if known = some .eq then cmpPartialOrdInst.partial_cmp p.1 p.2 else ok known) (some .eq); ok (if first = some .eq then some (compare a.val.length b.val.length) else first)"
+"Slice.Insts.CoreCmpOrd.cmp" = "fun a b => do let first ← (a.val.zip b.val).foldlM (fun (known : Ordering) (p : T × T) => if known = .eq then cmpOrdInst.cmp p.1 p.2 else ok known) .eq; ok (if first = .eq then compare a.val.length b.val.length else first)"
 
 [layout-bin-constructors]
 roots = ["crate::sort_gnu_inits"]

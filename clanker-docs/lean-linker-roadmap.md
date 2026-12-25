@@ -2122,7 +2122,8 @@ that objects define, and the marking of sections.
 answers to it (`Request.Chooses.provider` in [SystemLinkProviderProofs](../verification/SystemLinkProviderProofs.lean)).
 
 **Proved** about Bald, for every kind of x86-64 output: an ordinary name that no object defines gets the definition that the libraries offer if it has default visibility,
-and otherwise none (`all_linked` in [LinkedNames](../verification/aeneas/LinkedNames.lean)). `first_definition` finds the first library in its list whose symbols answer to
+and otherwise none (`all_linked` in [LinkedNames](../verification/aeneas/LinkedNames.lean)). In a real link in GNU mode, that is what
+`FirstDefinitions::get` found for the name (`real_linked` in [LinkLibraries](../verification/aeneas/LinkLibraries.lean)). `first_definition` finds the first library in its list whose symbols answer to
 the name (`first_answer` in [DsoFirst](../verification/aeneas/DsoFirst.lean)), if the parser has read each of them as `definition_ok` of stream 121 asks. The same
 holds for `FirstDefinitions::get`, which passes on all libraries with their places in the list (`first_library` in
 [FirstLibrary](../verification/aeneas/FirstLibrary.lean)). The index that Bald builds for very large links is not covered.
@@ -2145,8 +2146,8 @@ holds for `FirstDefinitions::get`, which passes on all libraries with their plac
 - SHF_LINK_ORDER sections whose owner lost its COMDAT group. Stream 129 has them, too.
 
 **Next**
-1. Join the theorems: `provided` returns what `FirstDefinitions::get` found, and the libraries come in the same order in both linkers. Stream 121 proves that
-   `first_definition` finds the Lean linker's library. Both linkers then take the same one.
+1. Join `real_linked`, `first_library` and `first_provider` of stream 121, which are about three translations: both linkers then take a name from the same library, if they have
+   the libraries in the same order. Bald settles the library of an import once more after `--as-needed`, in `selected_metadata`, which translates.
 2. The visibility of a name after the walk over the objects.
 3. Version scripts: `classify_versioned`, then `classify_with`.
 4. Exports, then `--as-needed`.

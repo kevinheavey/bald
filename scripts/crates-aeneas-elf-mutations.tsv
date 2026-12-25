@@ -826,3 +826,5 @@ Answers	reloc	src/lib.rs	    resolver_word || addend == 0	    resolver_word && a
 CopyShared	layout-dyn-copies	src/lib.rs	if size > self.size {	if size < self.size {	[some 12, some 8]	[some 8, some 4]	CopyRooms	assigned
 AddedName	layout-dyn-info	src/dynsym.rs	    dynstr.push(0);	    dynstr.push(1);	some (1, [0, 97, 98, 0])	some (1, [0, 97, 98, 1])	SymbolNames	added
 NumberedRows	layout-dyn-info	src/dynsym.rs	        map.insert(global, DynamicSymbolId::from_u32(index as u32 + 1));	        map.insert(global, DynamicSymbolId::from_u32(index as u32 + 2));	some [2, 1]	some [3, 2]	LookupNames	numbered
+LibraryPlace	resolve-bind-undefined	src/around.rs	*self.providers.get(at)?	*self.providers.get(at / 2)?	some [1, 2, 3]	some [1, 1, 2]	LinkLibraries	provided_exact
+LibraryName	resolve-bind-undefined	src/around.rs	first.get(name);	first.get(&name[1..]);	some [1, 2, 3]	some [0, 1, 2]	LinkLibraries	new_exact
