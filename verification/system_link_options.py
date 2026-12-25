@@ -894,7 +894,7 @@ def copied(bench):
                 got = " ".join(v[v.index("[lib")+4:-4] for t, v in dynamic(where/"out") if t == "NEEDED") if p.returncode == 0 else None
                 require(got == expect, (who, command, kind, got, p.stderr))
     args = ["-shared", "-L", where, where/"use_two.o", "--copy-dt-needed-entries", "-lone", "-o", where/"out"]
-    # LLD lacks it, and only GNU ld and Bald can turn it off again.
+    # LLD lacks it.
     run(bench.linkers["reference"], "--flavor", "ld.lld", *args, failure="LLD has no option --copy-dt-needed-entries")
     run(bench.linkers["lld"], *args, failure="copy-dt-needed-entries")
 
@@ -947,6 +947,24 @@ def strangers(bench):
         require(p.returncode != 0 and "unrecognized option" in p.stderr, (name, p.stderr))
 
 
+# Options that change nothing, and values that GNU ld takes and refuses.
+TUNING = [("--gpsize", ["8", "0x10"], ["x", "8k"]), ("--max-cache-size", ["5", "0"], ["x", "1K"]), ("--hash-size", ["5", "0x10"], ["x", "0"]),
+          ("--flto-partition", ["one", "x"], []),
+          ("--demangle", ["none", "auto", "gnu-v3", "java", "gnat", "dlang", "rust"], ["x", "gnu", "None"])]
+
+
+def tuned(bench):
+    where = Path("tuned")
+    where.mkdir()
+    renamed = where.resolve()/"ld.bfd"
+    renamed.symlink_to(bench.linkers["bald"])
+    for who in (bench.linkers["reference"], bench.linkers["gnu"], renamed):
+        for option, good, bad in TUNING:
+            for value in good+bad:
+                p = subprocess.run([who, "small.o", f"{option}={value}", "-o", where/"out"], text=True, capture_output=True, timeout=30)
+                require((p.returncode == 0) == (value in good), (who, option, value, p.stderr))
+
+
 def dashes(bench):
     where = Path("dashes")
     where.mkdir()
@@ -986,7 +1004,7 @@ def main():
             require((p.returncode != 0) == fails, (options, p.returncode, p.stderr))
             return p.stderr if fails else Path(out).read_bytes()
         with ThreadPoolExecutor(4) as pool:
-            for job in [pool.submit(check_list, link), *(pool.submit(f, bench) for f in (symbols, binding, resolvers, aliases, boundaries, describing, unloaded, tags, metadata, strict, undefined, versioned, exported, globbed, forced, retained, copied, fixed, dashes, strangers))]:
+            for job in [pool.submit(check_list, link), *(pool.submit(f, bench) for f in (symbols, binding, resolvers, aliases, boundaries, describing, unloaded, tags, metadata, strict, undefined, versioned, exported, globbed, forced, retained, copied, fixed, tuned, dashes, strangers))]:
                 job.result()
     print("Lean system links treat every ELF option of Bald as documented")
 
