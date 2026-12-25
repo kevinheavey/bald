@@ -1,6 +1,6 @@
 #!/usr/bin/env -S uv run --script
 # /// script
-# requires-python = ">=3.11"
+# requires-python = ">=3.12"
 # dependencies = ["zstandard"]
 # ///
 """Relink the captured links of many packages with a new Bald.
@@ -45,6 +45,7 @@ replay = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(replay)
 
 CHUNK = 100
+CHUNK_SECONDS = 60  # a chunk of slow links hands the rest back after this long
 # What Bald says of LLVM bitcode when it has no plugin to read it with.
 NEEDS_PLUGIN = "needs LLVMgold.so"
 GOOD = {"linked", "same-failure", "different-failure"}
@@ -129,9 +130,12 @@ def is_shipped(path: Path, shipped: set[str]) -> bool:
     return record["exit"] == 0 and record.get("output_build_id") in shipped
 
 
-def relink(chunk: list[tuple]) -> list[dict]:
-    results, packed = [], {}
-    for name, path, index, store in chunk:
+def relink(chunk: list[tuple]) -> tuple[list[dict], list[tuple]]:
+    """The results of a chunk's links, and the links it did not get to."""
+    results, packed, start = [], {}, time.monotonic()
+    for i, (name, path, index, store) in enumerate(chunk):
+        if i and time.monotonic() - start > CHUNK_SECONDS:
+            return results, chunk[i:]
         try:
             if index is None:
                 record = json.loads(path.read_text(errors="surrogateescape"))
@@ -149,7 +153,7 @@ def relink(chunk: list[tuple]) -> list[dict]:
         except Exception as e:  # noqa: BLE001 - report it and go on
             result = {"record": name, "status": "error", "stderr": repr(e)}
         results.append(result)
-    return results
+    return results, []
 
 
 def load(path: Path) -> dict[str, dict]:
@@ -205,6 +209,14 @@ def main() -> int:
             ap.error(f"not in any source: {' '.join(sorted(missing))}")
         packages = {cp: packages[cp] for cp in args.packages}
 
+    # Creating and deleting a network namespace takes a lock that the whole
+    # host shares, and thousands a minute stall it. All links use one that has
+    # no network at all.
+    try:
+        os.unshare(os.CLONE_NEWNET)
+        args.offline = True
+    except PermissionError:  # not root: each sandbox makes its own
+        args.offline = False
     args.argv0, args.keep_outputs = None, None
     args.compare_bytes = args.linker == "ref"
     args.root_links = replay.base_root_links(args.base)
@@ -239,17 +251,22 @@ def main() -> int:
             start = last = time.monotonic()
             done = 0
             with open(args.out, "a") as out:
-                for chunk in pool.imap_unordered(relink, chunks):
-                    for result in chunk:
-                        results[result["record"]] = result
-                        out.write(json.dumps(result, separators=(",", ":")) + "\n")
-                    out.flush()
-                    done += len(chunk)
-                    if time.monotonic() - last > 60:
-                        last = time.monotonic()
-                        rate = done / (last - start)
-                        print(f"{done}/{len(links)}, {rate:.0f} a second, "
-                              f"{(len(links) - done) / rate / 60:.0f} minutes left", flush=True)
+                while chunks:
+                    slow = []
+                    for finished_links, rest in pool.imap_unordered(relink, chunks):
+                        for result in finished_links:
+                            results[result["record"]] = result
+                            out.write(json.dumps(result, separators=(",", ":")) + "\n")
+                        out.flush()
+                        slow += rest
+                        done += len(finished_links)
+                        if time.monotonic() - last > 60:
+                            last = time.monotonic()
+                            rate = done / (last - start)
+                            print(f"{done}/{len(links)}, {rate:.1f} a second, "
+                                  f"{(len(links) - done) / rate / 60:.0f} minutes left", flush=True)
+                    # The links that slow chunks handed back, now one at a time.
+                    chunks = [[link] for link in slow]
     print(json.dumps(collections.Counter(r["status"] for r in results.values()), sort_keys=True))
     if args.compare_bytes:
         bad = [r for r in results.values() if r["status"] not in ("identical", "same-failure")]

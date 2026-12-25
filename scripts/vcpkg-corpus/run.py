@@ -27,6 +27,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import c2_object
 import facts
+import licences
 
 VCPKG = "5d4a3dc90c0b3773f3bac81bf41297b54328f471"  # 2026.10.16
 VCPKG_SHA256 = "9365b35cbe83eec3ab3a02f3facafeb7270149e5db663b420912edb01a2b4440"
@@ -280,8 +281,7 @@ class Build:
         about = self.root / "ports" / (port[1] if port else "") / "vcpkg.json"
         if not self.capture or not port or not about.is_file():
             return False
-        terms = json.loads(about.read_text(encoding="utf-8")).get("license") or "unknown"
-        return " OR " in terms or not re.search("GPL|MPL|unknown", terms)
+        return licences.licence_is_free(json.loads(about.read_text(encoding="utf-8")).get("license"))
 
     def proof(self, result, bad):
         """Bald did the links of the second build: by the shim's records, and by the images themselves."""

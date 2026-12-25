@@ -19,6 +19,9 @@ on:
         description: Link with link.exe and LLD, and keep the facts of what they make for the dataset
         type: boolean
         default: false
+      repeat:
+        description: How often to link each port
+        default: '1'
 
 permissions:
   contents: read
@@ -63,6 +66,7 @@ jobs:
       PORTS: ${{ inputs.ports }}
       CAPTURES: ${{ inputs.captures }}
       REFERENCE: ${{ inputs.reference }}
+      REPEAT: ${{ inputs.repeat }}
       VCPKG_CORPUS: D:/vcpkg-corpus
     steps:
       - uses: actions/checkout@v7
@@ -92,7 +96,7 @@ jobs:
           if [ "$REFERENCE" = true ]; then
             options+=(--reference "$(cygpath -m "$VCToolsInstallDir")/bin/Hostx64/x64/link.exe")
           else
-            options+=(--bald bald/bald-pe.exe --commit "$GITHUB_SHA")
+            options+=(--bald bald/bald-pe.exe --commit "$GITHUB_SHA" --repeat "$REPEAT" --keep different)
           fi
           read -ra ports <<< "$PORTS"
           python -u scripts/vcpkg-corpus/replay.py "${options[@]}" "${ports[@]}"
@@ -101,5 +105,13 @@ jobs:
         with:
           name: vcpkg-corpus-results-${{ matrix.triplet }}-replay
           path: results
+          retention-days: 14
+          if-no-files-found: ignore
+      # Bald's images, PDBs and commands of the links that differ. None of the inputs.
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: vcpkg-replay-different-${{ matrix.triplet }}
+          path: different
           retention-days: 14
           if-no-files-found: ignore
