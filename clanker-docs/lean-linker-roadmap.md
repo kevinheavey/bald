@@ -486,8 +486,8 @@ given. Stream 85 should prove the first three:
   [A control check](../verification/aeneas/control/GlobalRecordInputs.lean) covers this loop, but no theorem joins the two.
   `SymbolLayout::values` then finds a value by the number of the global. Before the loop, `prepare_globals` gives each COMMON symbol
   in the table `commons` the address of its place. Stream 85.
-- `Live`: section GC sweeps no global that a field or the entry uses. It holds because the definition of such a name lies in a section
-  that is kept. Stage 82 should prove it about `gc_dead_globals`.
+- `Live`: section GC sweeps no global that a field or the entry uses. `Linking.unswept_uses` in
+  [LiveGlobals](../verification/aeneas/LiveGlobals.lean) proves it for static links, from the claim of stage 82 and `SweepsGlobals`.
 - `Interned`: no two globals share a name, and each symbol of a file has the global of its name. Stream 81.
 - `Numbered`: section numbers fit in 32 bits, no two sections with contents share a new number (`Moved.own`), and the
   reference defines no name of `commons` in an input section. Stream 83.
@@ -502,7 +502,9 @@ given. Stream 85 should prove the first three:
   if each such name that the reference defines comes from its options. The reference chooses these names before the
   layout gives them values. [LinkReferenceNamedValues](../verification/LinkReferenceNamedValues.lean) proves that any other values
   lead to a choice with the same sections (`Named.Resolves.revalue`), and `values_exist` and `valued` give it those of Bald.
-  They assume that no name of `--defsym`, no `__start_x` without a section x and no weak `_DYNAMIC` is one of Bald's own names.
+  All of this is about names in use. If only dead code names `__start_x`, the reference makes it zero, and Bald the address of the
+  section x. `values_exist` assumes that no name in use is both one of Bald's own and either in `--defsym` or one that the
+  reference makes zero. GNU mode has `_end`, `_edata` and `__bss_start` as its own names even with `--defsym`, which `Unassigned` leaves out.
   Left is `Named.Placed`: that the values serve their purpose, for all names together. `ImageNames.serves` and `NamedBounds.spans`
   prove this for right edges and sections. Stream 85.
 - For `GlobalStage.entry`: some input file defines the entry symbol, in code that is not merged. `GlobalStage.taken` proves
