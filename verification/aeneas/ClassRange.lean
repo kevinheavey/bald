@@ -165,4 +165,5 @@ theorem range_tells {q : Inputs (σ := σ)} {first classes hints} :
   · rintro ⟨r,hs,e⟩ ⟨bad,size,wide,links⟩
     exact .value ⟨bad,size,wide,links⟩
 
+#print axioms range_step_tells
 end bald_input_parse
