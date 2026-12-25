@@ -563,6 +563,10 @@ What is proved about the parser is [in a table](aeneas.md#small-crates-from-one-
   [SectionSizes](../verification/aeneas/SectionSizes.lean) proves that the table of short sizes, which later steps read in place
   of the headers, has the size of each section, or 65535 for a longer one (`sizes_yields`).
   The last assumption is that a relink cache has a row for each global. A link without one does not need it (`keyless_rows`).
+  These assumptions hold together: [ObjectModel](../verification/aeneas/ObjectModel.lean) proves them all for made-up versions of the functions
+  that are not translated, and there `object_file` accepts [an object of 744 bytes](../verification/aeneas/ObjectWitness.lean) that GNU as wrote. Until 2026-12-25 two of
+  them could not hold, so `object_accepts` said nothing. The example takes three things for granted, about which Lean and Aeneas say
+  nothing: addresses have 64 bits, `Ehdr`, `Shdr`, `Sym`, `Rela` and `u32` are different types (`Different`), and some pointer to a section header has an address (`Addressed`).
   [The list of reasons](../verification/LinkReferenceMalformed.lean) agrees with
   Bald on objects with one damaged field ([test](../verification/link_reference_malformed.py)). Only `huge` is untested, since it
   needs a file of 4 GiB. On 2026-12-23, 24,467 such files were also given to GNU ld and LLD. Both accept some that Bald refuses,
