@@ -32,7 +32,8 @@ def facts (v : View) : Bool :=
     v.tags.lookup 23 == some 312 && v.tags.lookup 2 == some 24 && v.tags.lookup 3 == some 0x1230 && (v.segments.any fun s => s.kind == 2 && s.vaddr == 0x1180) && !v.eager &&
     v.symbol bytes 1 == some ⟨[102],false,0,none,none⟩ && v.writes bytes == [(0x1250,8),(0x1248,8),(0x1238,16)] && v.machine == .x86 &&
     v.offset bytes 368 16 == some 368 && v.allows 5 368 16 && !writable 368 16 && v.entries == [⟨0x1250,6,1,0⟩,⟨0x1248,7,1,0⟩] &&
-    v.allows 2 0x1248 16 && v.tags.lookup 20 == some 7 && v.tags.lookup 0x6ffffff9 == none
+    v.allows 2 0x1248 16 && v.tags.lookup 20 == some 7 && v.tags.lookup 0x6ffffff9 == none &&
+    (v.kind == 3 && v.tags.lookup 12 == none && v.tags.lookup 13 == none && (v.segments.find? (·.kind == 0x6474e552)).isNone && (v.access.filter (·.1.kind == 0x6474e553)).isEmpty)
 
 theorem opens : ∃ f, File.open bytes none = .ok f ∧ facts f.view = true := by
   obtain ⟨w,ok,writes,tests,all⟩ : ∃ w, parse bytes .x86 none = .ok w ∧ w.writes bytes = [(0x1250,8),(0x1248,8),(0x1238,16)] ∧
@@ -81,10 +82,13 @@ def resolved : Resolved := {files := #[object], names := #[#[none,some 0]], glob
 /-- The program asks for `f`, which its library defines. -/
 def program : Selection := {options := default, atoms := #[⟨0,code⟩], link := ⟨resolved,#[1]⟩}
 
+/-- The code is at 368. -/
+def places : Places := {count := 2, base := ({} : Std.HashMap Section Nat).insert (0,1) 368}
+
 theorem kind : program.plan.kind 0 = 2 := by decide +kernel
 theorem bound_ : program.plan.dynamic 0 = true ∧ (program.link.place 0 != .missing) = true := by decide +kernel
 /-- It asks for no version. -/
-theorem version : (⟨program,{count := 2},f⟩ : Case).version 0 = none := rfl
+theorem version : (⟨program,places,f⟩ : Case).version 0 = none := rfl
 
 theorem plain : splitVersion "f" = ("f",none) := by
   have : "f".splitOn "@" = ["f"] := by
@@ -121,7 +125,7 @@ theorem g : (312#usize : Std.Usize).val = 312 := by simp
 theorem one : (1#usize : Std.Usize).val = 1 := by simp
 
 /-- The program and the file. -/
-def case (f : File) : Case := ⟨program,{count := 2},f⟩
+def case (f : File) : Case := ⟨program,places,f⟩
 
 /-- **The file meets all hypotheses of `delivers`**, so a call to 0x160 runs `f`. -/
 theorem calls {f : File} (opened : File.open bytes none = .ok f) (facts_ : facts f.view = true) : (case f).calls 0x160 0 false = true := by
@@ -132,8 +136,8 @@ theorem calls {f : File} (opened : File.open bytes none = .ok f) (facts_ : facts
   obtain ⟨b,v,read,spans,spanned⟩ := f
   cases own
   simp only [facts,Bool.and_eq_true,beq_iff_eq,Bool.not_eq_true'] at facts_
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨code,still⟩,got⟩,rows⟩,empty⟩,list⟩,size'⟩,start⟩,dynamic⟩,lazy_⟩,symbol⟩,_⟩,_⟩,_⟩,_⟩,_⟩,_⟩,_⟩,_⟩,_⟩ := facts_
-  let c : Case := ⟨program,{count := 2},⟨bytes,v,read,spans,spanned⟩⟩
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨code,still⟩,got⟩,rows⟩,empty⟩,list⟩,size'⟩,start⟩,dynamic⟩,lazy_⟩,symbol⟩,_⟩,_⟩,_⟩,_⟩,_⟩,_⟩,_⟩,_⟩,_⟩,_⟩ := facts_
+  let c : Case := ⟨program,places,⟨bytes,v,read,spans,spanned⟩⟩
   change c.calls 0x160 0 false = true
   obtain ⟨inst,stores⟩ := stores_slice
   let out : Slice Std.U8 := Slice.from (List.replicate 600 0#u8) (by rw [List.length_replicate]; scalar_tac)
@@ -195,7 +199,7 @@ theorem example_calls : ∃ c : Case, File.open c.bytes none = .ok c.file ∧ c.
   have late : f.view.eager = false := by
     unfold facts at all
     simp only [Bool.and_eq_true,Bool.not_eq_true'] at all
-    exact all.1.1.1.1.1.1.1.1.1.1.2
+    exact all.1.1.1.1.1.1.1.1.1.1.1.2
   exact ⟨case f,by rw [show (case f).bytes = bytes from own]; exact opened,late,rfl,calls opened all⟩
 
 #print axioms example_calls
