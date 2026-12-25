@@ -140,11 +140,18 @@ def thread_common(lib):
     lib.put("Q", at+8, 16)
 
 
+def hidden(lib):
+    """GNU ld can list `__start_x` like this. Its version entry can say that it is local."""
+    lib.put("B", lib.symbol(b"w")[1]+5, 2)
+    lib.version(b"w", 0)
+
+
 # What the checker says about a library with one change. `broken`: not `intact`, and the two read it differently.
 # `untidy`: Bald refuses it. `reads`: the claim covers it.
 ODD = {
     "empty own name": ("reads", lambda lib: lib.put("Q", lib.tag(14)+8, 0)),
     "alignment 0": ("reads", lambda lib: lib.put("Q", lib.header(lib.named(b".data"))+48, 0)),
+    "hidden definition": ("reads", hidden),
     "two run paths": ("broken", lambda lib: (lib.put("Q", lib.tag(15, 29), 29), lib.spare(29, lib.get("Q", lib.tag(1)+8)))),
     "two dynamic sections": ("broken", second_dynamic),
     "other strings of definitions": ("broken", lambda lib: lib.put("I", lib.header(lib.kind(0x6ffffffd)[0])+40, lib.named(b".strtab"))),
