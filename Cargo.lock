@@ -18589,7 +18589,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-auto-import-aliases"
-version = "25.0.0"
+version = "26.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -19442,7 +19442,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-export-roots"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",
@@ -19455,7 +19455,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-fresh"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "bald-archive-extract",
  "bald-par",
@@ -19518,7 +19518,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-queue"
-version = "27.0.0"
+version = "28.0.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",
@@ -19539,7 +19539,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-requests"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "bald-coff-directive-option",
  "bald-coff-types",
@@ -19552,7 +19552,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-resume"
-version = "26.0.0"
+version = "27.0.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",
@@ -19581,7 +19581,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-scan"
-version = "39.0.0"
+version = "40.0.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",
@@ -19632,7 +19632,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-types"
-version = "38.0.0"
+version = "39.0.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",
@@ -19660,7 +19660,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-weak"
-version = "21.0.0"
+version = "22.0.0"
 dependencies = [
  "bald-par",
  "bald-pe-archive-names",
@@ -19876,7 +19876,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-icf-types"
-version = "19.0.0"
+version = "20.0.0"
 dependencies = [
  "bald-pe-write-types",
 ]
@@ -21537,7 +21537,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-library-index"
-version = "27.0.0"
+version = "28.0.0"
 dependencies = [
  "bald-coff-archive",
  "bald-par",
@@ -22495,7 +22495,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-verbose"
-version = "15.0.0"
+version = "16.0.0"
 dependencies = [
  "bald-coff",
  "bald-coff-archive",
