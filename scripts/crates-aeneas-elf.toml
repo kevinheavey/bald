@@ -2078,7 +2078,7 @@ include = ["bald_parallel_write::image::ImageMut", "bald_parallel_write::SharedM
 arbitrary = true
 opaque = ["crate::keep_first"]
 cases = "FrameSectionsCases"
-modules = { Straight = [], LoopRounds = [], FrameSections = ["tail", "index_written", "placed", "holds"], FrameComplete = ["complete"], FrameStored = ["stored", "complete"], FrameShipped = ["two", "functions", "writer", "collected"], FrameJoined = ["sources", "joined"] }
+modules = { Straight = [], LoopRounds = [], FrameSections = ["tail", "index_written", "placed", "holds"], FrameComplete = ["complete"], FrameStored = ["stored", "complete"], FrameShipped = ["two", "functions", "writer", "collected"], FrameJoined = ["sources", "joined"], FrameBare = ["unchanged", "absent", "writer"] }
 
 [output-apply-eh.models]
 "bald_parallel_write.image.ImageMut.get" = "fun out range => core.slice.index.SliceIndexRangeUsizeSlice.get range out.bytes.ptr"
