@@ -399,8 +399,10 @@ private theorem followed_trans {b c d : ByteArray} {f g h : FileInfo} {p q u v :
     · unfold keeps at keep
       simp only [Bool.and_eq_true,beq_iff_eq] at keep
       exact ⟨keep.1.1.1.1.2,keep.1.1.1.2⟩
-  refine ⟨by rw [first.null,second.null],fun x => first.sorted (second.sorted x),fun x => first.tidy (second.tidy x),fun i s t here there => ?_,fun t mt at_ n mn some_ few => ?_,
+  refine ⟨by rw [first.null,second.null],fun some_ x => first.sorted some_ (second.sorted ?_ x),fun x => first.tidy (second.tidy x),fun i s t here there => ?_,fun t mt at_ n mn some_ few => ?_,
     fun w mw aw m mm some_ s here => ?_,fun s ms ls w at_ => ?_,fun s ms ls kind w at_ j lt x => ?_⟩
+  · obtain ⟨_,at_,_⟩ := one.symbols 0 _ (Array.getElem?_eq_getElem some_)
+    exact Nat.zero_lt_of_lt (Array.getElem?_eq_some_iff.mp at_).choose
   · obtain ⟨m,at_,_⟩ := one.symbols i s here
     have a := first.symbols i s m here at_
     have c := second.symbols _ m t at_ there

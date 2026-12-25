@@ -127,7 +127,7 @@ theorem Linking.means (h : Linking x d raw us m b opt i ps) {ms : List ByteArray
     · exact ⟨info,sect⟩
     · rw [Edited.untouched] at no; cases no
   have binding : z.binding = y.binding := by unfold Objects.Symbol.binding; rw [info]
-  have sorted := (c.moved.follows rfl).sorted ((Sources.selected_sorted (reading_plain d) made there chosen c.read).1 _ (Array.getElem?_eq_some_iff.mp at_).choose)
+  have sorted := (c.moved.follows rfl).sorted (Nat.zero_lt_of_lt (Array.getElem?_eq_some_iff.mp row).choose) ((Sources.selected_sorted (reading_plain d) made there chosen c.read).1 _ (Array.getElem?_eq_some_iff.mp at_).choose)
   have first := c.reads.globals sorted sym y row
   cases stands with
   | bound global shows ls spelled =>
