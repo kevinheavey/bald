@@ -627,7 +627,7 @@ modules = { Straight = [], RunPacking = [], AlignUp = [], EmptyData = ["empty_ex
 roots = ["crate::ImageEdges::value"]
 cases = "ImageNamesCases"
 uses = ["layout-segments", "output-apply-types", "layout-builtin-step", "layout-symbol-range"]
-modules = { ImageNames = ["value_exact", "serves"], EdgeStage = ["memory", "text", "last_code", "data", "stocked_data", "bss", "divides", "edges", "code_taken", "data_taken"], EdgeParts = ["keeps", "spots", "home", "sits", "rests"] }
+modules = { ImageNames = ["value_exact", "serves"], EdgeStage = ["memory", "text", "last_code", "data", "stocked_data", "bss", "cleared", "divides", "edges", "code_taken", "data_taken"], EdgeParts = ["keeps", "spots", "home", "sits", "rests"] }
 
 [layout-assign-finish]
 roots = ["crate::entry::defined", "crate::entry::address"]

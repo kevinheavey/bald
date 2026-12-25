@@ -16,6 +16,8 @@ abbrev Seen (σ : Type) [bald_layout_symbol_range.Foreign σ] := bald_layout_sym
 def fin (o : Out) : Nat := o.addr.val + o.size.val
 def zero (o : Out) : Prop := o.sh_type = 8#u32
 def code (o : Out) : Prop := o.flags &&& 4#u64 ≠ 0#u64
+def writes (o : Out) : Prop := o.flags.val.testBit 0 = true
+def bss_ (o : Out) : Prop := o.name.val.map (·.val) = LinkReserved.ascii ".bss"
 /-- All of it is in the range. A lazy GOT has only its header there. -/
 def protected_ (relro : Nat × Nat) (o : Out) : Prop := relro.1 ≤ o.addr.val ∧ o.addr.val < relro.2 ∧ fin o ≤ relro.2
 
@@ -28,7 +30,8 @@ structure Usual (image : List Out) : Prop where
   alive : ∀ o ∈ image, o.flags.val.testBit 1 ∧ ¬(o.flags.val.testBit 10 ∧ o.sh_type.val = 8) ∧ 0 < o.size.val
   /-- No large data, which would follow `.bss`. -/
   small : ∀ o ∈ image, o.flags &&& 0x10000000#u64 = 0#u64
-  zeros : ∀ (i j : Nat) o p, i < j → image[i]? = some o → image[j]? = some p → zero o → zero p
+  /-- Nothing stored follows `.bss`. -/
+  bss : ∀ (i j : Nat) o p, i < j → image[i]? = some o → image[j]? = some p → bss_ o → zero p
   code : ∀ (i j k : Nat) o p q, i < k → k < j → image[i]? = some o → image[j]? = some p → image[k]? = some q →
     EdgeStage.code o → EdgeStage.code p → EdgeStage.code q
 
@@ -154,8 +157,8 @@ def Rests (j : Job) (l : Layout) (after : List Out) : Prop :=
 /-- Each part with ordinary writable data lies in its output section (`EdgeParts.sits`). -/
 def Sits (j : Job) (l : Layout) (after : List Out) : Prop :=
   ∀ p ∈ j.parts, partPermissions p = 6 ∧ 0 < p.size ∧ isTls p.flags = false ∧ p.block.unwind = false →
-    ∃ o ∈ after, o.flags.val.testBit 1 ∧ ¬(o.flags.val.testBit 10 ∧ o.sh_type.val = 8) ∧ (p.zeroFill = false → ¬zero o) ∧
-      o.addr.val ≤ (atId l p.block.id).address ∧ (atId l p.block.id).address + p.size ≤ fin o
+    ∃ o ∈ after, o.flags.val.testBit 1 ∧ ¬(o.flags.val.testBit 10 ∧ o.sh_type.val = 8) ∧ writes o ∧ (p.zeroFill = false → ¬zero o) ∧
+      (Named.outputName p.name = LinkReserved.ascii ".bss" ↔ bss_ o) ∧ o.addr.val ≤ (atId l p.block.id).address ∧ (atId l p.block.id).address + p.size ≤ fin o
 
 /-- The file stores what lies in a section that is not zero-filled. -/
 private theorem filed (laid : LoadStage.Laid before after a start) (is : Image after image) (u : Usual image) {o : Out} (mem : o ∈ image)
@@ -170,14 +173,16 @@ def LastData (image : List Out) (relro : Nat × Nat) (k : Nat) : Prop :=
   (∃ o, image[k]? = some o ∧ ¬zero o ∧ ¬protected_ relro o) ∧
     ∀ (n : Nat) o, k < n → image[n]? = some o → zero o ∨ protected_ relro o
 
-/-- The address follows everything that is stored, and nothing zero-filled starts before it. -/
-def Cuts (image : List Out) (n : Nat) : Prop := ∀ o ∈ image, (¬zero o → fin o ≤ n) ∧ (zero o → n ≤ o.addr.val)
+/-- The address follows the stored data and comes before zero-filled `.bss`. GNU ld stores the bytes of `.bss` behind `__bss_start`, and
+zero-filled data of other names can lie on both sides. -/
+def Cuts (image : List Out) (n : Nat) : Prop :=
+  ∀ o ∈ image, writes o → (¬zero o → ¬bss_ o → fin o ≤ n) ∧ (zero o → bss_ o → n ≤ o.addr.val)
 
 /-- **The end of the data.** It follows the last initialized section and RELRO. -/
 theorem data (laid : LoadStage.Laid before after a start) (is : Image after image) (u : Usual image) {k : Nat}
     (ends : LastData image relro k) {last : Out} (at_ : image[k]? = some last) {n : Nat} (low : fin last ≤ n) (guarded : relro.2 ≤ n)
-    (zeros : ∀ o ∈ image, zero o → n ≤ o.addr.val) : Cuts image n := by
-  refine fun o mem => ⟨fun nz => ?_,zeros o mem⟩
+    (zeros : ∀ o ∈ image, zero o → bss_ o → n ≤ o.addr.val) : Cuts image n := by
+  refine fun o mem _ => ⟨fun nz _ => ?_,zeros o mem⟩
   obtain ⟨i,x⟩ := List.mem_iff_getElem?.mp mem
   rcases Nat.lt_trichotomy i k with l|rfl|g
   · have := apart laid is u l x at_
@@ -199,40 +204,46 @@ theorem stocked_data (laid : LoadStage.Laid before after a start) (is : Image af
     · rcases ends.2 n d g y with z|z
       · exact absurd z dz
       · unfold protected_ at z; omega
-  refine ⟨behind,data laid is u ends at_ (le_refl _) (le_of_lt behind) fun o mem zo => ?_⟩
+  refine ⟨behind,data laid is u ends at_ (le_refl _) (le_of_lt behind) fun o mem zo bo => ?_⟩
   obtain ⟨⟨o',x,nz,-⟩,-⟩ := ends
   cases at_.symm.trans x
   obtain ⟨i,z⟩ := List.mem_iff_getElem?.mp mem
   rcases Nat.lt_trichotomy i k with l|rfl|g
-  · exact absurd (u.zeros i k _ _ l z at_ zo) nz
+  · exact absurd (u.bss i k _ _ l z at_ bo) nz
   · rw [z] at at_; cases at_; exact absurd zo nz
   · exact apart laid is u g at_ z
 
-/-- **The start of the zero-filled data.** Every section before it has contents. -/
+/-- **The start of `.bss`**, whether the file stores it or not. -/
 theorem bss (laid : LoadStage.Laid before after a start) (is : Image after image) (u : Usual image)
-    {k : Nat} {first : Out} (at_ : image[k]? = some first) (z : zero first)
-    (least : ∀ (n : Nat) o, n < k → image[n]? = some o → ¬zero o) : Cuts image first.addr.val := by
-  intro o mem
+    {k : Nat} {first : Out} (at_ : image[k]? = some first) (b : bss_ first)
+    (least : ∀ (n : Nat) o, n < k → image[n]? = some o → ¬bss_ o) : Cuts image first.addr.val := by
+  intro o mem _
   obtain ⟨i,y⟩ := List.mem_iff_getElem?.mp mem
   rcases Nat.lt_trichotomy i k with l|rfl|g
-  · exact ⟨fun _ => apart laid is u l y at_,fun zo => absurd zo (least i o l y)⟩
-  · rw [y] at at_; cases at_; exact ⟨fun nz => absurd z nz,fun _ => le_refl _⟩
+  · exact ⟨fun _ _ => apart laid is u l y at_,fun _ bo => absurd bo (least i o l y)⟩
+  · rw [y] at at_; cases at_; exact ⟨fun _ no => absurd b no,fun _ _ => le_refl _⟩
   · have := apart laid is u g at_ y
-    exact ⟨fun nz => absurd (u.zeros k i _ _ g at_ y z) nz,fun _ => by unfold fin at this; omega⟩
+    exact ⟨fun nz => absurd (u.bss k i _ _ g at_ y b) nz,fun _ _ => by unfold fin at this; omega⟩
+
+/-- **Without stored data** besides that of `.bss`, every address before `.bss` will do. -/
+theorem cleared (none_ : ∀ o ∈ image, writes o → ¬zero o → bss_ o) {n : Nat} (low : ∀ o ∈ image, bss_ o → n ≤ o.addr.val) : Cuts image n :=
+  fun o mem w => ⟨fun nz no => absurd (none_ o mem w nz) no,fun _ => low o mem⟩
 
 /-- Such an address divides the writable data as the reference asks. -/
 theorem divides (laid : LoadStage.Laid before after a start) (is : Image after image) (u : Usual image) {j : Job} {l : Layout}
     (sits : Sits j l after) {n : Nat} (cuts : Cuts image n) : Named.Divides j l a.loads n := by
   intro p mp plain
-  obtain ⟨o,mo,one,two,kind,low,high⟩ := sits p mp plain
+  obtain ⟨o,mo,one,two,w,kind,called,low,high⟩ := sits p mp plain
   have mem := is.2 o mo one two (by have := plain.2.1; unfold fin at high; omega)
   split
-  · refine fun _ => ?_
+  · refine fun b => ?_
     by_cases zo : zero o
-    · exact .inl (le_trans ((cuts o mem).2 zo) low)
+    · exact .inl (le_trans ((cuts o mem w).2 zo (called.mp b)) low)
     · exact .inr (filed laid is u mem zo low high)
   · rename_i zf
-    exact .inl (le_trans high ((cuts o mem).1 (kind (Bool.eq_false_iff.mpr zf))))
+    by_cases b : bss_ o
+    · exact .inr (called.mpr b)
+    · exact .inl (le_trans high ((cuts o mem w).1 (kind (Bool.eq_false_iff.mpr zf)) b))
 
 /-- A part with ordinary writable data. -/
 def Plain (p : Part) : Prop := partPermissions p = 6 ∧ 0 < p.size ∧ isTls p.flags = false
@@ -240,15 +251,11 @@ def Plain (p : Part) : Prop := partPermissions p = 6 ∧ 0 < p.size ∧ isTls p.
 /-- How `prepare_globals` takes the end of the data and the start of the zero-filled data, without a script.
 `top` is an address in memory that they do not pass, such as the end of RELRO. -/
 inductive Split (e : bald_layout_linker_names.ImageEdges) (image : List Out) (j : Job) (top : Nat) : Prop
-  /-- Both names follow the stored data (`data`, `stocked_data` and `bss`). If RELRO protects all of it, they follow RELRO, and
+  /-- Both names divide the data (`data`, `stocked_data`, `bss` and `cleared`). If RELRO protects all of it, they follow RELRO, and
   the LOAD ends there too. -/
   | data : Cuts image e.file_backed_end.val → Cuts image e.bss_start.val →
       (∃ o, image.getLast? = some o ∧ e.file_backed_end.val ≤ up (max (fin o) top) ∧ e.bss_start.val ≤ up (max (fin o) top) ∧
         fin o ≤ e.end.val ∧ e.end.val ≤ up (max (fin o) top)) → Split e image j top
-  /-- Only zero-filled data. The end of the data lies somewhere before it. -/
-  | zeros {k o} : (∀ p ∈ j.parts, Plain p → p.zeroFill = true) → image[k]? = some o → zero o →
-      (∀ (n : Nat) p, n < k → image[n]? = some p → ¬zero p) → e.bss_start = o.addr → e.file_backed_end.val ≤ o.addr.val →
-      (∃ o, image.getLast? = some o ∧ fin o ≤ e.end.val ∧ e.end.val ≤ up (fin o)) → Split e image j top
   /-- No data. `EmptyData.empty_exact` gives the place of the empty segment. -/
   | none {o} : (∀ p ∈ j.parts, ¬Plain p) → image.getLast? = some o → e.bss_start = e.file_backed_end →
       fin o ≤ e.file_backed_end.val → e.file_backed_end.val ≤ up (fin o) + 4096 →
@@ -309,14 +316,6 @@ theorem edges (laid : LoadStage.Laid before after a start) (is : Image after ima
     exact ⟨code,⟨divides laid is u sits one,le_trans (le_trans low most) (Nat.le_add_right ..)⟩,
       ⟨divides laid is u sits two,le_trans (le_trans low' most) (Nat.le_add_right ..)⟩,
       ⟨past at_ round.1,le_trans (le_trans round.2 most) (Nat.le_add_right ..)⟩,header⟩
-  | @zeros k' b all_ y nobits least eq₂ low rounded =>
-    obtain ⟨last,at_,round⟩ := rounded
-    have whole := divides laid is u sits (bss laid is u y nobits least)
-    have under : b.addr.val ≤ fin last := le_trans (Nat.le_add_right ..) (below at_ y)
-    refine ⟨code,⟨fun p mp plain => ?_,page at_ _ (le_trans low under)⟩,by rw [eq₂]; exact ⟨whole,page at_ _ under⟩,final at_ round,header⟩
-    have := whole p mp plain
-    rw [ite_eq_left (all_ p mp ⟨plain.1,plain.2.1,plain.2.2.1⟩)] at this ⊢
-    exact fun b => (this b).imp_left (le_trans low)
   | @none last none_ at_ same low high round =>
     have empty_ (n : Nat) : Named.Divides j l a.loads n := fun p mp plain => absurd ⟨plain.1,plain.2.1,plain.2.2.1⟩ (none_ p mp)
     have room : Named.spare j = 4096 := by
@@ -421,6 +420,7 @@ theorem data_taken {T : Type} (inst : core.ops.function.Fn T (Seen σ) Bool) (f 
 #print axioms data
 #print axioms stocked_data
 #print axioms divides
+#print axioms cleared
 #print axioms bss
 #print axioms edges
 #print axioms code_taken

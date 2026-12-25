@@ -18,8 +18,8 @@ private theorem fold_or (q : Part → Nat) : ∀ (ps : List Part) (n i : Nat), n
   | nil => exact fun _ _ h => h
   | cons p ps ih => exact fun n i h => ih _ _ (by rw [Nat.testBit_or,h]; rfl)
 
-/-- A part keeps its permission to run when it gets those of its neighbors. -/
-theorem joined_code (all : List Part) (ids : List Nat) (p : Part) (c : p.flags.testBit 2 = true) : (Named.joined all ids p).flags.testBit 2 = true := by
+/-- A part keeps its permissions when it gets those of its neighbors. -/
+theorem joined_bit (i : Nat) (all : List Part) (ids : List Nat) (p : Part) (c : p.flags.testBit i = true) : (Named.joined all ids p).flags.testBit i = true := by
   unfold Named.joined
   split
   · exact fold_or _ _ _ _ (by rw [Nat.testBit_or,c]; rfl)
@@ -29,6 +29,11 @@ private theorem four (n : Nat) : (n &&& 4 == 4) = n.testBit 2 := by
   have := Nat.and_two_pow n 2
   rw [show (4 : Nat) = 2^2 from rfl,this]
   cases n.testBit 2 <;> rfl
+
+private theorem odd (n : Nat) : (n &&& 1 == 1) = n.testBit 0 := by
+  have := Nat.and_two_pow n 0
+  rw [show (1 : Nat) = 2^0 from rfl,this]
+  cases n.testBit 0 <;> rfl
 
 theorem four_ne (n : Nat) : n &&& 4 ≠ 0 ↔ n.testBit 2 = true := by
   have := Nat.and_two_pow n 2
@@ -51,7 +56,7 @@ theorem home {t : Target} (unique : (t.job.parts.map (·.block.id)).Nodup)
     (arranged : Arranged d sizes s m b t g) (merged : Merged s m b t g) (same : Same s a)
     {p : Part} (mem : p ∈ t.job.parts) (whole : p.flags &&& 16 = 0 ∨ p.flags &&& 3 ≠ 2) (live : 0 < p.size) :
     ∃ o, a.outputs[(g.place p.block.id).1]? = some o ∧ (isTls p.flags = false → LayoutStage.Takes o) ∧ (p.zeroFill = false → o.sh_type.val ≠ 8) ∧
-      (p.flags &&& 4 ≠ 0 → o.flags.val.testBit 2 = true) ∧ o.addr.val ≤ (atId (g.layout a t) p.block.id).address ∧
+      (p.flags &&& 4 ≠ 0 → o.flags.val.testBit 2 = true) ∧ (p.flags.testBit 0 = true → o.flags.val.testBit 0 = true) ∧ o.addr.val ≤ (atId (g.layout a t) p.block.id).address ∧
       (atId (g.layout a t) p.block.id).address + p.size ≤ o.addr.val + o.size.val := by
   -- The part before the entries, with stored zeros or without.
   have there : Named.stored g.stored p ∈ (Named.store t.job g.stored).parts := by
@@ -102,13 +107,19 @@ theorem home {t : Target} (unique : (t.job.parts.map (·.block.id)).Nodup)
   have base : g.base a q = ⟨q.block.id,o.addr.val + (g.place q.block.id).2,coordinate q (o.offset.val + (g.place q.block.id).2)⟩ := by
     unfold Plan.base; rw [here]
   rw [id_] at here inside base
-  refine ⟨o,here,fun plain => ⟨flags' ▸ on,fun ⟨x,_⟩ => ?_⟩,fun z e => ?_,fun c => ?_,?_,?_⟩
+  refine ⟨o,here,fun plain => ⟨flags' ▸ on,fun ⟨x,_⟩ => ?_⟩,fun z e => ?_,fun c => ?_,fun c => ?_,?_,?_⟩
   · rw [flags,plain,← flags',tls_bit,x] at own; cases own
   · have := kind.mpr e; rw [zero z] at this; cases this
-  · have := joined_code (g.cut t).parts g.joined q (by rw [flags]; exact (four_ne _).mp c)
+  · have := joined_bit 2 (g.cut t).parts g.joined q (by rw [flags]; exact (four_ne _).mp c)
     unfold partPermissions access at perm
     rw [four,four,this] at perm
     cases h : o.flags.val.testBit 2
+    · rw [h] at perm; simp only [ite_true,Bool.false_eq_true,ite_false] at perm; split at perm <;> split at perm <;> omega
+    · rfl
+  · have := joined_bit 0 (g.cut t).parts g.joined q (by rw [flags]; exact c)
+    unfold partPermissions access at perm
+    rw [odd,odd,this] at perm
+    cases h : o.flags.val.testBit 0
     · rw [h] at perm; simp only [ite_true,Bool.false_eq_true,ite_false] at perm; split at perm <;> split at perm <;> omega
     · rfl
   · rw [at_,base]; exact Nat.le_add_right ..
@@ -123,24 +134,25 @@ variable {j : Job} {t : Target} {after : List Out}
 /-- `after` has every output section that takes memory. -/
 def Kept (a : Addresses) (after : List Out) : Prop := ∀ o ∈ a.outputs, LayoutStage.Takes o → o ∈ after
 
-/-- **Writable data lies in its output section.** -/
+/-- **Writable data lies in its output section.** What belongs to `.bss` by its name lies there, and nothing else does (`called`). -/
 theorem sits (is : t.job = Named.unframed j) (unique : (t.job.parts.map (·.block.id)).Nodup)
-    (arranged : Arranged d sizes s m b t g) (merged : Merged s m b t g) (same : Same s a) (kept : Kept a after) :
+    (arranged : Arranged d sizes s m b t g) (merged : Merged s m b t g) (same : Same s a) (kept : Kept a after)
+    (called : ∀ p ∈ t.job.parts, 0 < p.size → ∀ o, a.outputs[(g.place p.block.id).1]? = some o →
+      (Named.outputName p.name = LinkReserved.ascii ".bss" ↔ EdgeStage.bss_ o)) :
     EdgeStage.Sits j (g.layout a t) after := by
   intro p mp ⟨perm,live,tls,unwind⟩
   have mem : p ∈ t.job.parts := by rw [is]; exact List.mem_filter.mpr ⟨mp,by rw [unwind]; rfl⟩
-  have writable : p.flags &&& 3 ≠ 2 := by
-    rw [three]
+  have one : p.flags &&& 1 = 1 := by
     unfold partPermissions at perm
-    have : p.flags &&& 1 = 1 := by
-      by_contra no
-      rw [show (p.flags &&& 1 == 1) = false from beq_eq_false_iff_ne.mpr no] at perm
-      simp only [Bool.false_eq_true,ite_false] at perm
-      split at perm <;> omega
-    omega
-  obtain ⟨o,here,takes,data,-,low,high⟩ := home unique arranged merged same mem (.inr writable) live
+    by_contra no
+    rw [show (p.flags &&& 1 == 1) = false from beq_eq_false_iff_ne.mpr no] at perm
+    simp only [Bool.false_eq_true,ite_false] at perm
+    split at perm <;> omega
+  have writable : p.flags &&& 3 ≠ 2 := by rw [three]; omega
+  obtain ⟨o,here,takes,data,-,w,low,high⟩ := home unique arranged merged same mem (.inr writable) live
   have takes := takes tls
-  exact ⟨o,kept o (List.mem_of_getElem? here) takes,takes.1,takes.2,fun z e => data z (congrArg UScalar.val e),low,high⟩
+  exact ⟨o,kept o (List.mem_of_getElem? here) takes,takes.1,takes.2,w (by rw [← odd,one]; rfl),fun z e => data z (congrArg UScalar.val e),
+    called p mem live o here,low,high⟩
 
 /-- **So do the parts that merging leaves whole.** An ordinary program has no thread-local ones (`lone`). -/
 theorem rests (is : t.job = Named.unframed j) (lone : ∀ p ∈ t.job.parts, isTls p.flags = false) (unique : (t.job.parts.map (·.block.id)).Nodup)
@@ -151,7 +163,7 @@ theorem rests (is : t.job = Named.unframed j) (lone : ∀ p ∈ t.job.parts, isT
   simp only [Bool.and_eq_true,decide_eq_true_eq,beq_iff_eq,Bool.not_eq_true'] at own
   obtain ⟨⟨⟨live,whole⟩,unwind⟩,-⟩ := own
   have mem : p ∈ t.job.parts := by rw [is]; exact List.mem_filter.mpr ⟨mp,by rw [unwind]; rfl⟩
-  obtain ⟨o,here,takes,-,code,low,high⟩ := home unique arranged merged same mem (.inl whole) live
+  obtain ⟨o,here,takes,-,code,-,low,high⟩ := home unique arranged merged same mem (.inl whole) live
   have takes := takes (lone p mem)
   refine ⟨o,kept o (List.mem_of_getElem? here) takes,takes.1,takes.2,fun c e => ?_,low,high⟩
   have e := congrArg UScalar.val e

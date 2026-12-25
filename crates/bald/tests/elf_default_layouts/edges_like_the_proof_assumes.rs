@@ -33,7 +33,8 @@ fn unmet(elf: &Image) -> Vec<String> {
     let relro = elf.segments.iter().find(|h| h.kind == PT_GNU_RELRO).map_or(0..0, |h| h.vaddr..h.vaddr + h.memsz);
 
     check("Laid.apart", image.windows(2).all(|pair| end(pair[0]) <= pair[1].addr));
-    check("Usual.zeros", image.windows(2).all(|pair| !zero(pair[0]) || zero(pair[1])));
+    let bss = |s: &Section| s.name == ".bss";
+    check("Usual.bss", image.iter().skip_while(|s| !bss(s)).skip(1).all(|s| zero(s)));
     check("Usual.small", image.iter().all(|s| s.flags & LARGE == 0));
     let first_code = image.iter().position(|s| s.flags & CODE != 0).unwrap();
     let last_code = image.iter().rposition(|s| s.flags & CODE != 0).unwrap();
@@ -47,7 +48,12 @@ fn unmet(elf: &Image) -> Vec<String> {
     let top = end(last);
     check("Split.code", is("etext", &|v| v == end(image[last_code])));
     if image.iter().any(|s| s.flags & WRITE != 0) {
-        let cuts = |v: u64| image.iter().all(|s| if zero(s) { v <= s.addr } else { end(s) <= v });
+        let cuts = |v: u64| {
+            image
+                .iter()
+                .filter(|s| s.flags & WRITE != 0)
+                .all(|s| if zero(s) { !bss(s) || v <= s.addr } else { bss(s) || end(s) <= v })
+        };
         check("Split.data", is("_edata", &cuts));
         check("Split.bss", is("__bss_start", &cuts));
         let reach = top.max(relro.end).next_multiple_of(PAGE);
@@ -111,6 +117,16 @@ fn ordinary_links_meet_what_the_proof_of_their_edges_assumes() {
     let array = ".section .init_array,\"aw\"\n.quad 0\n";
     assert_eq!(bare("guarded", array), [""; 0]);
     assert_eq!(bare("cleared", &format!("{array}.bss\n.zero 8\n")), [""; 0]);
+    // The file stores `.bss`, and RELRO has data that it does not store.
+    assert_eq!(
+        bare("stored", ".data\n.quad 1\n.section .bss.x,\"aw\",@progbits\n.quad 1\n.section foo,\"aw\"\n.quad 1\n"),
+        [""; 0]
+    );
+    let empty = ".section .bss.rel.ro,\"aw\",@nobits\n.zero 8\n.section .data.rel.ro.x,\"aw\",@nobits\n.zero 8\n";
+    for (name, rest) in [("relro", ""), ("relro_data", ".data\n.quad 1\n"), ("relro_bss", ".bss\n.zero 8\n")] {
+        assert_eq!(bare(name, &format!("{empty}{rest}")), [""; 0], "{name}");
+        assert_eq!(bare(name, &format!("{array}{empty}{rest}")), [""; 0], "{name} with an array");
+    }
     // A segment ends later than its contents before an aligned section without any.
     for (name, section) in [("late", ".section .late,\"aw\",@nobits"), ("code", ".section .routines,\"ax\"")] {
         assert_eq!(bare(name, &format!(".data\n.quad 1\n{section}\n.balign 0x10000\n")), [""; 0], "{name}");

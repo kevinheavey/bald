@@ -469,10 +469,10 @@ given. Stream 85 should prove the first three:
 
 [EdgeStage](../verification/aeneas/EdgeStage.lean) takes these as given for `_end`, `_edata`, `etext` and `__bss_start`:
 
-- `Usual` and `Image`: the order of the sections. RELRO and other data come before zero-filled sections, code is in
+- `Usual` and `Image`: the order of the sections. Nothing that the file stores follows `.bss`, code is in
   one run, and there is no large data. Streams 83 and 85.
 - `Split`: `prepare_globals` passes these sections to `last_code`, `last_initialized` and `end_value`, and an image without data to
-  `Cursor::empty` ([EmptyData](../verification/aeneas/EmptyData.lean)), and keeps the results. `.bss` is the first zero-filled section, and
+  `Cursor::empty` ([EmptyData](../verification/aeneas/EmptyData.lean)), and keeps the results. `__bss_start` is the address of `.bss` if there is one, and
   no option gives a section an address.
 - `Sits` and `Rests` follow from stages 83 and 84 for a program without thread-local data ([EdgeParts](../verification/aeneas/EdgeParts.lean)).
   Its `spots` also gives the fields `aligned`, `carried` and `apart` of `Addressed`. Both use `Fits.memory`: the output section of
@@ -1327,7 +1327,8 @@ These parts have no proof about Rust yet:
   options then satisfy. [OrdinaryRoute](../verification/aeneas/OrdinaryRoute.lean) proves which options lead a link to
   the address stage (`Plain`), what it learns of them (`link`), and that its addresses arrive in `AssignedAddresses`.
   [OrdinaryOrder](../verification/aeneas/OrdinaryOrder.lean) does the same for the order stage and its rank rules. Open: that `assign_addresses`
-  and `order_sections` take these routes first (Charon needs more than 8 GB for the whole of `assign_addresses`), and the drivers around them, `bald-layout-assign`, `bald-layout-assign-sections` and
+  and `order_sections` take these routes first (Charon needs more than 8 GB for the whole of `assign_addresses`), and the drivers around them,
+  `bald-layout-assign`, `bald-layout-assign-sections` and
   `bald-layout-assign-finish`. They have to carry the results of the proved functions into the finished `Layout` unchanged.
   From there `HeaderHandover` covers the way to the header writer.
 - **Where LOADs end.** A LOAD can end later than its contents: at the end of the page if RELRO protects all writable data, and at the alignment
@@ -1338,8 +1339,8 @@ These parts have no proof about Rust yet:
 - **`_edata` and `__bss_start`.** GNU ld and Bald store a zero-filled `.data.x` in `.data`, so it lies before both names, and so does zero-filled
   RELRO. If an input has bytes for `.bss`, these lie after `__bss_start`. `Named.Divides` did not allow any of this. It now asks what a program
   needs that clears its memory from there to `_end`. Bald put `.data1` and `foo` after such a `.bss`, so a program would have cleared them. In GNU mode
-  it now puts them before `.bss`, like GNU ld (`stored_bss`). `Split` and `Usual.zeros` still leave out links with bytes for `.bss`
-  or zero-filled RELRO.
+  it now puts them before `.bss`, like GNU ld (`stored_bss`). `EdgeStage.Cuts` covers all these links. `EdgeParts.sits` assumes that in GNU mode an
+  output section is `.bss` exactly if its inputs belong there by name (`called`, stage 83).
 - **Order.** `DefaultOrder` covers the whole order of an ordinary link, and its `usable` gives what `DefaultStage.Ready` asks of
   it. Open are its assumptions about the sections (`Inputs`), which stages 83 and 84 make, and that at most one section has the
   rank of `.got.plt`. A zero-filled `.plt.got` or `.plt.sec` really breaks `front`.
