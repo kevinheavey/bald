@@ -64,9 +64,9 @@ instance : Calls Modeled where
   function30 := by intros; exact fail .panic
   function31 := by intros; exact fail .panic
   function32 := by intros; exact fail .panic
-  function33 := by intros; exact fail .panic
-  function34 := fail .panic
-  function35 := by intros; exact fail .panic
+  function33 _ _ := ok false
+  function34 := ok 0#u32
+  function35 _ _ _ a _ := ok a
   function36 _ := ok true
   function37 _ out _ := ok (.Ok none,out)
   function38 k at_ s a p z := do
@@ -139,17 +139,17 @@ def frags : Slice bald_layout_script_types.Frag := .from [cie,fde] (by scalar_ta
 
 /-- `.eh_frame` at 0x2000. -/
 def output : bald_layout_merge_types.OutputSection :=
-  { «name» := .from [] (by simp), flags := 2#u64, sh_type := 1#u32, script_command := none, align := 8#u64, size := 48#u64, entsize := 0#u64, addr := 0x2000#u64, lma := (),
+  { «name» := .from [] (by simp), flags := 2#u64, sh_type := 1#u32, script_command := none, align := 8#u64, size := 52#u64, entsize := 0#u64, addr := 0x2000#u64, lma := (),
     offset := (), rank := 0#u16, mbind_node := 0#u16, inputs := (), script_name_primary := false, backend_metadata := (), script_input_policy := () }
 
 def frames : bald_layout_script_types.EhFrames :=
-  ⟨0#u32,3#u8,(.from [cie,fde] (by scalar_tac) : alloc.vec.Vec _),48#u64,1#usize,0#u64,.new _,false,.All,none,none,.Gnu,false,false⟩
+  ⟨0#u32,3#u8,(.from [cie,fde] (by scalar_tac) : alloc.vec.Vec _),52#u64,1#usize,0#u64,.new _,false,.All,none,none,.Gnu,false,false⟩
 
 /-- The code is at 0x1000. -/
 def layout : EhLayout :=
   { arch := .X86_64, lld := false, outsecs := .from [output] (by scalar_tac), sections := some ⟨0#u32,some 0#u32⟩, eh := frames, deletions := (),
     values := .from [.from [0#u64,0x1000#u64] (by scalar_tac)] (by scalar_tac), symbol_flags := .from [.from [0#u8,0#u8] (by scalar_tac)] (by scalar_tac),
-    placements := .from [] (by simp), merge := .from [] (by simp), global_flags := .from [] (by simp), resolution := names, got := (), got_addr := 0#u64, pic := false }
+    placements := .from [.from [⟨0#u32,0#u64⟩,⟨0#u32,0#u64⟩,⟨0#u32,0#u64⟩] (by scalar_tac)] (by scalar_tac), merge := .from [] (by simp), global_flags := .from [] (by simp), resolution := names, got := (), got_addr := 0#u64, pic := false }
 
 def context : FragContext := ⟨files,layout,output,false⟩
 
