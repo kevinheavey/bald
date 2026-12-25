@@ -18,10 +18,9 @@ def choice (style : Str) (lld : Bool) : Option (Nat × List Nat) :=
   | .ok (.Selected (.Hash .Sha1)) => some (20,[])
   | .ok (.Selected (.Hash .Sha256)) => some (32,[])
   | .ok (.Selected (.Hex b)) => some (2,b.val.map (·.val))
-  | .ok (.Selected (.Uuid b)) => some (3,b.val.map (·.val))
+  | .ok .Random => some (3,[])
   | .ok (.Invalid (.Unknown s)) => some (4,s.val.map (·.val))
   | .ok (.Invalid (.InvalidHex s)) => some (5,s.val.map (·.val))
-  | .ok (.Invalid (.Entropy _)) => some (6,[])
   | _ => none
 
 def BuildIdOdd := (choice (toStr "0xabc") true,choice (toStr "0xabc") false)
@@ -31,5 +30,10 @@ def BuildIdNoBytes := (choice (toStr "0x") false,choice (toStr "0x") true)
 def BuildIdUnknown := (choice (toStr "bad") false,choice (toStr "bad") true)
 def BuildIdXx := choice (toStr "xx") false
 def BuildIdRandom := choice (toStr "uuid") true
+def BuildIdEntropy :=
+  let run : Result (core.result.Result (Option bald_args_elf.BuildId) (StyleError (σ := Unit))) := Selection.resolve .Random
+  match run.match with
+  | .ok (.Err (.Entropy _)) => true
+  | _ => false
 
 end BuildIdCases
