@@ -24,6 +24,8 @@ pub enum Choice {
     Packing(bool),
     /// The order of common symbols by alignment.
     Commons(SortCommon),
+    /// Whether messages show names as they are in the files.
+    Mangled(bool),
 }
 
 pub fn folding(mode: &str) -> Option<IcfArg> {
@@ -60,6 +62,7 @@ impl Choice {
             "--build-id" => Self::Identity(styled(value)?),
             "--compress-debug-sections" => Self::Compression(compression(value)?),
             "--pack-dyn-relocs" => Self::Packing(keyword::relative(value)?),
+            "--demangle" => Self::Mangled(keyword::mangled(value)?),
             "--sort-common" => {
                 Self::Commons(if keyword::descending(value)? { SortCommon::Descending } else { SortCommon::Ascending })
             }
@@ -86,6 +89,7 @@ impl Choice {
             Self::Text(address) => layout.args.control.short_segment_starts[0] = Some(address),
             Self::Data(address) => layout.args.control.short_segment_starts[1] = Some(address),
             Self::Bss(address) => layout.args.control.short_segment_starts[2] = Some(address),
+            Self::Mangled(on) => link.reports.mangled_names = Some(on),
             Self::Commons(order) => link.args.sort_common = order,
             Self::Compression(style) => layout.args.compress_debug = style,
             // Only LLD has this one.

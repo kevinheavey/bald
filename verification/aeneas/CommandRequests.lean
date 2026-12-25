@@ -83,7 +83,7 @@ local macro "long " n:term : tactic => `(tactic| exact ⟨$n,fun _ _ => read_swi
 set_option maxHeartbeats 4000000 in
 theorem read_hint : ∀ r ∈ hints, ∃ n, ∀ (s : State) (rest : List String), parse s (r.1::rest) = parse (hinted r.2 (noted s n)) rest := by
   simp only [hints,List.forall_mem_cons,List.not_mem_nil,false_implies,implies_true,and_true]
-  refine ⟨?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_⟩
+  refine ⟨?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_⟩
   · long "Qy"
   · long "flto"
   · long "no-android-memtag-note"
@@ -180,6 +180,7 @@ theorem read_hint : ∀ r ∈ hints, ∃ n, ∀ (s : State) (rest : List String)
   · long "no-warn-shared-textrel"
   · long "warn-backrefs"
   · long "no-warn-backrefs"
+  · long "demangle"
   · long "no-demangle"
   · long "traditional-format"
   · long "warn-section-align"
@@ -188,6 +189,7 @@ theorem read_hint : ∀ r ∈ hints, ∃ n, ∀ (s : State) (rest : List String)
   · long "no-threads"
   · long "no-color-diagnostics"
   · long "force-exe-suffix"
+  · exact ⟨_,fun _ _ => read_short_switch (w := "-g") _ (by decide +kernel) (by decide +kernel) rfl rfl⟩
   · exact ⟨_,fun _ _ => read_short_switch (w := "-v") _ (by decide +kernel) (by decide +kernel) rfl rfl⟩
   · long "stats"
   · exact ⟨_,fun _ _ => read_short_switch (w := "-t") _ (by decide +kernel) (by decide +kernel) rfl rfl⟩
@@ -252,10 +254,11 @@ def defines (x : String) : Bool := match cut x with
   | (key,some value) => ordinary key && (numeral value).toOption.isSome
   | _ => false
 
-/-- The value names one thing. Bald sends a list of archives, or an empty one, to other handlers. -/
+/-- The value names one thing, or is a number. Bald sends a list of archives, or an empty one, to other handlers. -/
 def fine (w x : String) : Prop :=
   (w = "--exclude-libs" → x ≠ "" ∧ 44 ∉ x.toByteArray.data.toList ∧ 58 ∉ x.toByteArray.data.toList) ∧
-  (w = "--defsym" → defines x = true) ∧ (w = "--format" ∨ w = "--oformat" → x = "elf64-x86-64" ∨ x = "default")
+  (w = "--defsym" → defines x = true) ∧ (w = "--format" ∨ w = "--oformat" → x = "elf64-x86-64" ∨ x = "default") ∧
+  (w = "--gpsize" ∨ w = "--max-cache-size" → (numeral x).toOption.isSome = true) ∧ (w = "--hash-size" → (numeral x).toOption.any (· != 0) = true)
 
 instance (w x : String) : Decidable (fine w x) := inferInstanceAs (Decidable (_ ∧ _))
 
@@ -279,6 +282,13 @@ def asked (w : String) (s : State) (x : String) : LinkObjects.ResultOf State :=
     if d.target.isSome then return s
     let a : LinkObjects.Assignment := ⟨← symbol d.name,d.value.toNat,none⟩
     return s.options fun o => {o with definitions := o.definitions ++ [a]}
+  else if w = "--gpsize" ∨ w = "--max-cache-size" then do
+    let _ ← numeral x
+    return s
+  else if w = "--hash-size" then do
+    if (← numeral x) == 0 then invalid "--hash-size needs a number other than 0"
+    return s
+  else if w = "--flto-partition" then pure s
   else pure (s.loading fun l => {l with exports := l.exports ++ [x]})
 
 theorem absent {c : Char} {b : UInt8} {x : String} (one : (String.singleton c).toByteArray.data.toList = [b])
@@ -309,11 +319,15 @@ theorem read_asked {w : String} (h : w ∈ askers) : ∃ n, ∀ (s : State) (x :
     parse s (w::x::rest) = asked w (noted s n) x >>= (parse · rest) ∧
     parse s ((w ++ "=" ++ x)::rest) = asked w (noted s n) x >>= (parse · rest) := by
   simp only [askers,List.mem_cons,List.not_mem_nil,or_false] at h
-  obtain rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl := h
-  rotate_right 3
+  obtain rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl := h
+  rotate_right 7
   · whole "format"
   · whole "oformat"
   · whole "defsym"
+  · whole "gpsize"
+  · whole "max-cache-size"
+  · whole "hash-size"
+  · whole "flto-partition"
   · whole "version-script"
   · whole "dynamic-list"
   · whole "export-dynamic-symbol-list"
@@ -687,9 +701,9 @@ theorem set_defined {x : String} {v : Str} (t : Text v x) (f : defines x = true)
   subst reads
   refine ⟨{b.dynamic with exports := v'},?_,carried% h h.switches ?_,⟨less.inputs,less.dirs,less.forced,less.plugins,?_⟩⟩
   · have other : ∀ w ∈ ["--version-script","--dynamic-list","--export-dynamic-symbol-list","--export-dynamic-symbol",
-        "--exclude-libs","--format","--oformat"], str "--defsym" ≠ str w := by
+        "--exclude-libs","--format","--oformat","--gpsize","--max-cache-size","--hash-size","--flto-partition"], str "--defsym" ≠ str w := by
       have small : ∀ w ∈ ["--version-script","--dynamic-list","--export-dynamic-symbol-list","--export-dynamic-symbol",
-        "--exclude-libs","--format","--oformat"], w.toByteArray.size ≤ 64 ∧ lit "--defsym" ≠ lit w := by decide +kernel
+        "--exclude-libs","--format","--oformat","--gpsize","--max-cache-size","--hash-size","--flto-partition"], w.toByteArray.size ≤ 64 ∧ lit "--defsym" ≠ lit w := by decide +kernel
       intro w m
       rw [str_lit (small w m).1,str_lit (by decide +kernel)]
       exact (small w m).2
@@ -741,6 +755,54 @@ theorem unnamed {s : State} {b : Bald σ} {v' : alloc.vec.Vec bald_args_exports.
   · exact old.definitions.trans (by simp [val,n4])
   · exact old.assigned.trans (by simp [numbers,val,n4])
 
+theorem kept_tuning {w x : String} {s u : State} (h : w ∈ ["--gpsize","--max-cache-size","--hash-size","--flto-partition"]) (e : asked w s x = .ok u) : u = s := by
+  simp only [List.mem_cons,List.not_mem_nil,or_false] at h
+  rcases h with rfl | rfl | rfl | rfl
+  all_goals simp only [asked,String.reduceEq,↓reduceIte,or_true,true_or,or_self] at e
+  · obtain ⟨_,_,e⟩ := then_ok e; cases e; rfl
+  · obtain ⟨_,_,e⟩ := then_ok e; cases e; rfl
+  · obtain ⟨_,_,e⟩ := then_ok e
+    split at e
+    · exact (invalid_not e).elim
+    · cases e; rfl
+  · cases e; rfl
+
+/-- Bald only checks the values of these options. -/
+theorem tuning {w x : String} (h : w ∈ ["--gpsize","--max-cache-size","--hash-size","--flto-partition"]) {v : Str} (t : Text v x) (f : fine w x) (input : bald_args_state.InputState)
+    (dynamic : bald_args_state.ElfDynamicState (σ := σ)) : bald_args_tables.request.valued (str w) v input dynamic = ok (true,dynamic) := by
+  have other : ∀ w ∈ ["--gpsize","--max-cache-size","--hash-size","--flto-partition"], ∀ o ∈ ["--version-script","--dynamic-list","--export-dynamic-symbol-list","--export-dynamic-symbol",
+      "--exclude-libs","--format","--oformat"] ++ ["--gpsize","--max-cache-size","--hash-size","--flto-partition"], w ≠ o → str w ≠ str o := by
+    have small : ∀ w ∈ ["--gpsize","--max-cache-size","--hash-size","--flto-partition"], ∀ o ∈ ["--version-script","--dynamic-list","--export-dynamic-symbol-list","--export-dynamic-symbol",
+        "--exclude-libs","--format","--oformat"] ++ ["--gpsize","--max-cache-size","--hash-size","--flto-partition"], w.toByteArray.size ≤ 64 ∧ o.toByteArray.size ≤ 64 ∧ (w ≠ o → lit w ≠ lit o) := by decide +kernel
+    intro w m o k ne
+    obtain ⟨a,b,c⟩ := small w m o k
+    rw [str_lit a,str_lit b]
+    exact c ne
+  have here := other w h
+  have number {x : String} (t : Text v x) (some_ : (numeral x).toOption.isSome = true) :
+      ∃ n : Std.U64, bald_args_words.number.number v = ok (some n) ∧ (numeral x).toOption = some n.val := by
+    cases e : numeral x with
+    | error _ => rw [e] at some_; cases some_
+    | ok n =>
+      obtain ⟨n',made,is⟩ := CommandNumbers.number_ok t e
+      exact ⟨n',made,by rw [is]; rfl⟩
+  simp only [List.cons_append,List.nil_append,List.forall_mem_cons] at here
+  simp only [List.mem_cons,List.not_mem_nil,or_false] at h
+  rcases h with rfl | rfl | rfl | rfl
+  · obtain ⟨n,made,_⟩ := number t (f.2.2.2.1 (.inl rfl))
+    simp [bald_args_tables.request.valued,core.str.traits.PartialEqStr.eq,toStr_str,here,made]
+  · obtain ⟨n,made,_⟩ := number t (f.2.2.2.1 (.inr rfl))
+    simp [bald_args_tables.request.valued,core.str.traits.PartialEqStr.eq,toStr_str,here,made]
+  · have some_ := f.2.2.2.2 rfl
+    obtain ⟨n,made,is⟩ := number t (Option.isSome_of_any some_)
+    rw [is] at some_
+    have ne : n ≠ 0#u64 := by
+      rintro rfl
+      simp at some_
+    simp [bald_args_tables.request.valued,core.str.traits.PartialEqStr.eq,toStr_str,here,made,core.option.Option.is_some_and,
+      bald_args_tables.request.valued.closure.Insts.CoreOpsFunctionFnOnceTupleU64Bool.call_once,ne]
+  · simp [bald_args_tables.request.valued,core.str.traits.PartialEqStr.eq,toStr_str,here]
+
 /-- Bald's `request::valued` keeps the two alike. -/
 theorem set_asked {w x : String} (m : w ∈ askers) {v : Str} (t : Text v x) (f : fine w x) {s u : State} {b : Bald σ} {k : Nat}
     (h : Carries s b) (r : Spare b (k+1)) (e : asked w s x = .ok u) :
@@ -755,8 +817,8 @@ theorem set_asked {w x : String} (m : w ∈ askers) {v : Str} (t : Text v x) (f 
     have two := r.names b.dynamic.args.exclude_libs.val.length (by simp [lengths])
     omega
   simp only [askers,List.mem_cons,List.not_mem_nil,or_false] at m
-  obtain rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl := m
-  rotate_right 3
+  obtain rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl := m
+  rotate_right 7
   · obtain ⟨v',pushed,val⟩ := push_ok b.dynamic.exports (.InputFormat (alloc.vec.Vec.len b.input.inputs)) fits.1
     obtain rfl := kept_format e (.inl rfl)
     refine ⟨{b.dynamic with exports := v'},?_,carried% h h.switches (unnamed old val rfl),
@@ -765,7 +827,7 @@ theorem set_asked {w x : String} (m : w ∈ askers) {v : Str} (t : Text v x) (f 
         (by differ : str "--format" ≠ str "--version-script"),(by differ : str "--format" ≠ str "--dynamic-list"),
         (by differ : str "--format" ≠ str "--export-dynamic-symbol-list"),
         (by differ : str "--format" ≠ str "--export-dynamic-symbol"),(by differ : str "--format" ≠ str "--exclude-libs"),
-        decide_false,Bool.false_eq_true,↓reduceIte,ordinary_eq t (f.2.2 (.inl rfl)),pushed]
+        decide_false,Bool.false_eq_true,↓reduceIte,ordinary_eq t (f.2.2.1 (.inl rfl)),pushed]
     · grown r val
   · obtain ⟨v',pushed,val⟩ := push_ok b.dynamic.exports (.OutputFormat x) fits.1
     obtain rfl := kept_format e (.inr rfl)
@@ -776,9 +838,12 @@ theorem set_asked {w x : String} (m : w ∈ askers) {v : Str} (t : Text v x) (f 
         (by differ : str "--oformat" ≠ str "--export-dynamic-symbol-list"),
         (by differ : str "--oformat" ≠ str "--export-dynamic-symbol"),(by differ : str "--oformat" ≠ str "--exclude-libs"),
         (by differ : str "--oformat" ≠ str "--format"),
-        decide_false,Bool.false_eq_true,↓reduceIte,ordinary_eq t (f.2.2 (.inr rfl)),made,pushed]
+        decide_false,Bool.false_eq_true,↓reduceIte,ordinary_eq t (f.2.2.1 (.inr rfl)),made,pushed]
     · grown r val
   · exact set_defined t (f.2.1 rfl) h r e
+  iterate 4
+    obtain rfl := kept_tuning (by simp) e
+    exact ⟨b.dynamic,tuning (by simp) t f _ _,h,less⟩
   · simp only [asked,↓reduceIte] at e
     split at e
     · exact (invalid_not e).elim
