@@ -260,7 +260,11 @@ class Build:
         notes, seconds = [], {"link": 0, "bald": 0, "lld": 0}
         for (place, record), job in zip(records, jobs):
             kinds["tests of the build system" if record["probe"] else "links"] += 1
-            for kind, about, rows in job.result():
+            try:
+                found = job.result()
+            except Exception:  # Of an image that this script cannot read. The other links still count.
+                found = [("not compared", f"{Path(record['output']).name} ({place.name})", traceback.format_exc().splitlines()[-12:])]
+            for kind, about, rows in found:
                 if kind.startswith("note"):
                     notes.append({"kind": kind, "about": about, "rows": rows[:20]})
                 else:

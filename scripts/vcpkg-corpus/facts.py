@@ -109,8 +109,10 @@ def resources(at):
                 walk(top+(child & 0x7FFFFFFF), [*path, key(name)])
                 continue
             where, length = struct.unpack("<II", at.read(top+child, 8))
-            data = at.read(where, length)
-            if path[0] == str(MANIFEST):
+            data = at.read(where, length) if length else b""
+            if data is None:
+                found["/".join([*path, key(name)])] = f"{length} bytes outside the image"
+            elif path[0] == str(MANIFEST):
                 found["/".join([*path, key(name)])] = manifest(data)
             else:
                 found["/".join([*path, key(name)])] = f"{length} {digest(data)}"
