@@ -1697,7 +1697,11 @@ loops, but not `dyn` or parallel iterators.
     and a borrow inside a structure (`impl FnOnce(Region<'a>) -> Filled<'a>`). The function that receives it is inlined, so it must not be recursive.
   - Two named functions with the same signature, both used as values. Their Lean names clashed; now they contain the name of the function.
   - Now an error: a function that stays generic and calls `f: impl Fn(&mut A) -> (B, A)`. It got a **wrong** translation that Lean
-    accepted, with the second component of the result as the updated argument. No closure could be passed to it in Lean.
+    accepted, with the second component of the result as the updated argument. No closure could be passed to it in Lean. The pins up to
+    e2526a50 still have this fault. All 314 entries translate the same without it, so none is affected.
+  - Large functions with `labels = true` whose conditions have many `&&`, `||` and `?`. Aeneas didn't finish them, or reported
+    "There should be no bottoms in the value".
+  - Several `matches!` with byte strings in one condition, without `labels`: "Unsupported operation: &raw const .. with_metadata".
 - **`map_or`, `is_some_and`, `unwrap_or_else`, `filter` or `map_err` with a closure that changes a captured variable:** include the function,
   for example `core::option::_::map_or`. Then its own Rust body is translated instead of our model, which can't return the changed variable.
 - **`Vec::new` as a value,** as in `resize_with(n, Vec::new)`: write `|| Vec::new()`. The code is the same.
@@ -1867,6 +1871,12 @@ A test marked `known-failure` must still be rejected.
   `match` but one leave, the code after it runs exactly when that arm was taken, so it moves into the arm. No code is copied or
   reordered. A flag gets a value on paths that never read it, and a value of a `Copy` type is remembered longer, which only
   matters for joining paths. The Lean code gave the results of the Rust code on 900 random inputs.
+- **Labels in large functions** (`labels_with_joins.rs`). Paths join after each branching here, and a variable needs a value on all of them. So the fork
+  gives a scalar, an option or the return value an initial value. rustc only accepts a function if each read comes after an assignment,
+  so nothing ever reads that value. It also ignores the end of a lifetime inside the label, which does nothing at run time:
+  drops are separate statements. The Lean code gave the results of the Rust code for 1,000 calls.
+- **Byte strings as patterns** (`slice_patterns_twice.rs`). The fork replaces the comparison of two raw pointers by one of the slices they come from.
+  If Charon copied the code, each copy has its own assignments of the pointers. The fork checks that nothing else uses them.
 - **Values that borrow from `'static`** (`loop_static_borrows.rs`). A join copies the value inside a shared loan. That is safe if
   all of its borrows are shared and `'static`, since these never end and give nothing back. Other lifetimes and `&'static mut` are
   still rejected.
