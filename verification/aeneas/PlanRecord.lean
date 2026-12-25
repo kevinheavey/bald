@@ -143,12 +143,12 @@ theorem table_fresh {cached : CachedPatch} {c chash time data output} {f : Patch
       exact from_part (by rw [built.parts]; simp) fields_ was' renews
     · exact absurd h (no s ms)
 
-/-- A write of the plan is for one of the two hashes of a section, and has the new one. -/
+/-- A write of the plan is for one of the two hashes of a section that is not left alone, and has the new one. -/
 def Known (pb : Record) (blob : Std.Usize) (steps : List PlanLoop.Step) (w : Std.Usize × Std.U64) : Prop :=
-  ∃ s ∈ steps, ∃ fields o, bald_input_cache_fingerprint.PatchBlobView.hash_field_offsets pb s.id = ok (some fields) ∧ w.1.val = (blob.val + o.val) % UScalar.size .Usize ∧
+  ∃ s ∈ steps, s.planned ≠ .Nothing ∧ ∃ fields o, bald_input_cache_fingerprint.PatchBlobView.hash_field_offsets pb s.id = ok (some fields) ∧ w.1.val = (blob.val + o.val) % UScalar.size .Usize ∧
     (fields.section = some o ∧ w.2 = s.sec.sechash ∨ fields.relocation_window = some o ∧ w.2 = s.sec.winhash)
 
-private theorem known {pb : Record} {blob : Std.Usize} {steps : List PlanLoop.Step} {s : PlanLoop.Step} (m : s ∈ steps) {fields hash_ windows_ part}
+private theorem known {pb : Record} {blob : Std.Usize} {steps : List PlanLoop.Step} {s : PlanLoop.Step} (m : s ∈ steps) (busy : s.planned ≠ .Nothing) {fields hash_ windows_ part}
     (has : bald_input_cache_fingerprint.PatchBlobView.hash_field_offsets pb s.id = ok (some fields)) (renews : PlanStep.Renews fields s.sec blob hash_ windows_ part) :
     ∀ w ∈ hashes [part], Known pb blob steps w := by
   intro w mw
@@ -157,28 +157,41 @@ private theorem known {pb : Record} {blob : Std.Usize} {steps : List PlanLoop.St
   · have h := renews.hash
     rw [e] at h
     obtain ⟨value,o,is,at_⟩ := h
-    exact ⟨s,m,fields,o,has,at_,.inl ⟨is,value⟩⟩
+    exact ⟨s,m,busy,fields,o,has,at_,.inl ⟨is,value⟩⟩
   · have h := renews.windows
     rw [e] at h
     obtain ⟨value,o,is,at_⟩ := h
-    exact ⟨s,m,fields,o,has,at_,.inr ⟨is,value⟩⟩
+    exact ⟨s,m,busy,fields,o,has,at_,.inr ⟨is,value⟩⟩
 
 /-- **A plan writes no other hashes** into the cache. -/
 theorem no_others {cached : CachedPatch} {c chash time data output} {f : PatchFile} {pb : Record} {fp : PlanBuild.Print}
     {bytes windows steps tables symbols frames} (built : PlanBuild.Built cached c chash time data output f pb fp bytes windows steps tables symbols frames)
-    (numbered : Numbered σ) : ∀ w ∈ hashes f.secs.val, Known pb cached.patch_file_off steps w := by
+    (numbered : Numbered σ) (few : fp.secs.val.length ≤ 2^32) : ∀ w ∈ hashes f.secs.val, Known pb cached.patch_file_off steps w := by
   -- The step of a section that a part names.
-  have step {i s sec} (named : bald_input_types.SectionId.from_usize_unchecked i = ok s) (has : alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice PlanParts.Fresh) fp.secs i = ok sec) :
-      ∃ t ∈ steps, t.id = s ∧ t.sec = sec := by
-    have at_ := PartialLoop.got _ has
-    have lt := (List.getElem?_eq_some_iff.mp at_).1
-    have e : steps[i.val]? = some (steps[i.val]'(by rw [built.each]; exact lt)) := List.getElem?_eq_getElem _
+  have step {i s sec} (named : bald_input_types.SectionId.from_usize_unchecked i = ok s) (has : alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice PlanParts.Fresh) fp.secs i = ok sec)
+      {t : PlanLoop.Step} (m : t ∈ steps) (is : t.i = i) : t.id = s ∧ t.sec = sec := by
+    obtain ⟨k,e⟩ := List.mem_iff_getElem?.mp m
     have sound := built.sound _ _ e
-    refine ⟨_,List.mem_of_getElem? e,?_,Option.some.inj (sound.sec.symm.trans at_)⟩
-    have same : (steps[i.val]'(by rw [built.each]; exact lt)).i = i := UScalar.eq_of_val_eq sound.i
+    have at_ := PartialLoop.got _ has
+    rw [← is,sound.i] at at_
     have n := sound.named
-    rw [same] at n
-    exact ok_injective (n.symm.trans named)
+    rw [is] at n
+    exact ⟨ok_injective (n.symm.trans named),Option.some.inj (sound.sec.symm.trans at_)⟩
+  -- The table of symbols or the unwind section.
+  have table {t : PlanLoop.Step} (m : t ∈ steps) {kind} (d : t.defers kind) {s i sec} (is : (kind = .Symbols ∧ pb.symtab_idx = some s) ∨ (kind = .Frames ∧ pb.eh_shndx = some s))
+      (index : bald_input_types.SectionId.index s = ok i) (has : alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice PlanParts.Fresh) fp.secs i = ok sec) :
+      t.planned ≠ .Nothing ∧ t.id = s ∧ t.sec = sec := by
+    obtain ⟨k,e⟩ := List.mem_iff_getElem?.mp m
+    have sound := built.sound _ _ e
+    obtain ⟨old,seen,kind',was,asked,good⟩ := sound.good
+    rw [show t.planned = .Defer kind from d] at good
+    have same : t.id = s := by
+      rcases is with ⟨rfl,is⟩ | ⟨rfl,is⟩
+      · exact Option.some.inj ((asked.told _ good.2.2).symm.trans is)
+      · exact Option.some.inj ((asked.told _ good.2.2).symm.trans is)
+    have low : t.i.val < 2^32 := by have := (List.getElem?_eq_some_iff.mp sound.sec).1; rw [sound.i]; omega
+    have here : t.i = i := ok_injective ((index_of numbered low sound.named).symm.trans (same ▸ index))
+    exact ⟨by rw [show t.planned = .Defer kind from d]; simp,same,(step (numbered _ _ index) has m here).2⟩
   have all : ∀ part ∈ f.secs.val, ∀ w ∈ hashes [part], Known pb cached.patch_file_off steps w := by
     intro part m
     rw [built.parts] at m
@@ -194,29 +207,32 @@ theorem no_others {cached : CachedPatch} {c chash time data output} {f : PatchFi
         rw [p] at good
         obtain ⟨q,made,_,_,⟨fields,has,renews⟩,_⟩ := good
         rw [made] at m; obtain rfl := List.mem_singleton.mp m
-        exact known ms has renews
+        exact known ms (by rw [p]; simp) has renews
       | Kept =>
         rw [p] at good
         obtain ⟨q,_,_,_,_,made,_,_,_,_,_,⟨fields,has,renews⟩,_⟩ := good
         rw [made] at m; obtain rfl := List.mem_singleton.mp m
-        exact known ms has renews
+        exact known ms (by rw [p]; simp) has renews
       | Grown tail routes =>
         rw [p] at good
         obtain ⟨q,_,_,_,made,_,_,_,_,_,_,_,⟨fields,has,renews⟩,_⟩ := good
         rw [made] at m; obtain rfl := List.mem_singleton.mp m
-        exact known ms has renews
-    · obtain ⟨i,_,_,s,sec,fields,named,at_,has,renews⟩ := (SymCommits.related built.tables.1).2 part m
-      obtain ⟨t,mt,rfl,rfl⟩ := step named at_
-      exact known mt has (renews 0#u64 0#u64)
-    · rcases built.symbols with ⟨_,_,_,b⟩ | ⟨_,none_⟩
-      · obtain ⟨s,i,sec,fields,_,_,part',_,_,_,index,at_,has,_,made,_,renews,_⟩ := b.part
+        exact known ms (by rw [p]; simp) has renews
+    · obtain ⟨i,mi,_,s,sec,fields,named,at_,has,renews⟩ := (SymCommits.related built.tables.1).2 part m
+      obtain ⟨t,mt,is⟩ := List.mem_map.mp mi
+      obtain ⟨mt,d⟩ := List.mem_filter.mp mt
+      obtain ⟨rfl,rfl⟩ := step named at_ mt is
+      have d : t.defers .Relocations := by simpa using d
+      exact known mt (by rw [show t.planned = .Defer .Relocations from d]; simp) has (renews 0#u64 0#u64)
+    · rcases built.symbols with ⟨⟨t,mt,d⟩,_,_,b⟩ | ⟨_,none_⟩
+      · obtain ⟨s,i,sec,fields,_,_,part',_,_,place,index,at_,has,_,made,_,renews,_⟩ := b.part
         rw [made] at m; obtain rfl := List.mem_singleton.mp m
-        obtain ⟨t,mt,rfl,rfl⟩ := step (numbered _ _ index) at_
-        exact known mt has renews
+        obtain ⟨busy,rfl,rfl⟩ := table mt d (.inl ⟨rfl,place⟩) index at_
+        exact known mt busy has renews
       · rw [none_] at m; cases m
-    · rcases built.frames with ⟨_,b⟩ | ⟨_,none_⟩
-      · obtain ⟨s,i,_,sec,fields,_,_,_,records,last,_,index,_,_,_,at_,has,_,_,_,made,_,renews,_,each⟩ := b.parts
-        obtain ⟨t,mt,rfl,rfl⟩ := step (numbered _ _ index) at_
+    · rcases built.frames with ⟨⟨t,mt,d⟩,b⟩ | ⟨_,none_⟩
+      · obtain ⟨s,i,_,sec,fields,_,_,_,records,last,place,index,_,_,_,at_,has,_,_,_,made,_,renews,_,each⟩ := b.parts
+        obtain ⟨busy,rfl,rfl⟩ := table mt d (.inr ⟨rfl,place⟩) index at_
         rw [made] at m
         rcases List.mem_append.mp m with m | m
         · obtain ⟨l,ml,m⟩ := List.mem_flatten.mp m
@@ -226,9 +242,9 @@ theorem no_others {cached : CachedPatch} {c chash time data output} {f : PatchFi
           · rw [one] at m; cases m
           · obtain ⟨q,_,_,made,_,renews,_⟩ := one
             rw [made] at m; obtain rfl := List.mem_singleton.mp m
-            exact known mt has renews
+            exact known mt busy has renews
         · obtain rfl := List.mem_singleton.mp m
-          exact known mt has renews
+          exact known mt busy has renews
       · rw [none_] at m; cases m
   intro w mw
   obtain ⟨part,m,h⟩ := List.mem_flatMap.mp mw
@@ -322,11 +338,11 @@ theorem symbols_current {cached : CachedPatch} {c chash time data output} {f : P
     exact ((SymCommits.commits_sound run).1 k old new was now).imp id fun ⟨w,m,h⟩ => ⟨w,List.mem_append_right _ m,h⟩
   · obtain ⟨s,m,h⟩ := changed; exact absurd h (no s m)
 
-/-- **A plan writes no other sizes**: each one is that of a section that is resized in the output, or that of a symbol. -/
+/-- **A plan writes no other sizes**: each one is that of a section that is resized in the output, or that of a symbol, if the symbol table changed. -/
 theorem no_other_sizes {cached : CachedPatch} {c chash time data output} {f : PatchFile} {pb : Record} {fp : PlanBuild.Print}
     {bytes windows steps tables symbols frames} (built : PlanBuild.Built cached c chash time data output f pb fp bytes windows steps tables symbols frames) :
     ∀ w ∈ f.symsize_commits.val, (∃ s ∈ steps, s.resized = true ∧ w = ⟨s.field,UScalar.cast .U32 s.sec.body.len⟩) ∨
-      ∃ i new, fp.sym_sizes.val[i.val]? = some new ∧ SymCommits.Puts pb cached.patch_file_off i new w := by
+      (∃ s ∈ steps, s.defers .Symbols) ∧ ∃ i new, fp.sym_sizes.val[i.val]? = some new ∧ SymCommits.Puts pb cached.patch_file_off i new w := by
   obtain ⟨_,_,_,_,sizes,more⟩ := built.sizes
   rw [sizes]
   intro w m
@@ -334,9 +350,9 @@ theorem no_other_sizes {cached : CachedPatch} {c chash time data output} {f : Pa
   · obtain ⟨s,ms,rfl⟩ := List.mem_map.mp m
     obtain ⟨ms,r⟩ := List.mem_filter.mp ms
     exact .inl ⟨s,ms,r,rfl⟩
-  · rcases more with ⟨_,v,run,rfl⟩ | ⟨_,rfl⟩
+  · rcases more with ⟨some_,v,run,rfl⟩ | ⟨_,rfl⟩
     · obtain ⟨i,_,new,_,now,_,h⟩ := (SymCommits.commits_sound run).2 w m
-      exact .inr ⟨i,new,now,h⟩
+      exact .inr ⟨some_,i,new,now,h⟩
     · cases m
 
 /-- The part has the relocation records of a section in the new input `data`, and the place of the old ones in the cache, which take as many bytes. -/
