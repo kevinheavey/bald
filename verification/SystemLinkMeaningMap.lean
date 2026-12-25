@@ -73,7 +73,8 @@ def ofMap (p : Selection) (b : ByteArray) (parts : Parts) : Result Places := do
         | .relative, _ => (at_+r.offset : Int)+Case.signed rule.width raw
         | _, _ => -1
       let a := target-r.addend-off
-      if 0 < a && a.toNat % atoms[(g,n)]!.align == 0 then base := base.insert (g,n) a.toNat
+      -- The empty part of `.eh_frame` that marks the start of the records lies right behind the last ones before it.
+      if 0 < a && (Frames.named atoms[(g,n)]! || a.toNat % atoms[(g,n)]!.align == 0) then base := base.insert (g,n) a.toNat
   let count := Compare.count f.view b
   let w : Places := {base, count, startup, row := if p.options.static then {} else exportRows p f.view b count}
   let present := Case.present ⟨p,w,f⟩
