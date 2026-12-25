@@ -22,7 +22,7 @@ private theorem made {g g' : Global (σ := σ)} (ran : bind.define_bound rules g
   · obtain ⟨_,_,ran⟩ := passed ran
     cases equal ran; rfl
 
-private theorem drawn (gnu : rules.symbols.ld_lld = false) {g g' : Global (σ := σ)} (ran : bind.define_image_symbol rules g = ok g') : g'.def = .LinkerDefined := by
+private theorem image_drawn (gnu : rules.symbols.ld_lld = false) {g g' : Global (σ := σ)} (ran : bind.define_image_symbol rules g = ok g') : g'.def = .LinkerDefined := by
   unfold bind.define_image_symbol at ran
   simp only [gnu,Bool.false_eq_true,ite_false] at ran
   repeat' first
@@ -50,7 +50,7 @@ theorem bind_marked (gnu : rules.symbols.ld_lld = false) {start s s' : S} (from_
   | true =>
     obtain ⟨g1,step,ran⟩ := passed ran
     cases equal ran
-    exact drawn gnu step
+    exact image_drawn gnu step
   | false =>
     simp only [Bool.false_eq_true,ite_false] at ran
     obtain ⟨x,second,ran⟩ := passed ran
