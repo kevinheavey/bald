@@ -105,10 +105,14 @@ def difference(ours, theirs):
     """For each kind of fact that differs in a way that matters, what our file lacks and what it adds."""
     # LLD also keeps the exception tables of functions that it drops, with the imports of the types that these would catch.
     types = references(theirs)-references(ours)
+    elf = Elf(Path(theirs).read_bytes())
+    library = elf.type == 3 and not elf.entry
     ours, theirs = view(ours), view(theirs)
     # LLD keeps the personality routine that unwind records name, and all that it calls, also where no kept function has such
     # a record. In a Rust library that exports nothing this is most of the file, with its imports and thread-locals.
     unused = any("'rust_eh_personality'" in row for row in theirs.get("unwinding", ())) and not any("'rust_eh_personality'" in row for row in ours.get("unwinding", ()))
+    # Without a symbol table the routine has no name.
+    unused = unused or library and not any(facts.get(kind) for facts in (ours, theirs) for kind in ("export", "global"))
     for kind in sorted(ours.keys() | theirs.keys()):
         lacks, adds = theirs.get(kind, Counter())-ours.get(kind, Counter()), ours.get(kind, Counter())-theirs.get(kind, Counter())
         if not lacks and kind in ("global", "unwinding"):

@@ -152,8 +152,6 @@ pub fn finish(par: &bald_par::Par, input: FinishInput<'_>) -> Result<EmitOutput>
     // A patch splices an incremental output's trie (bald-macho-trie-splice).
     let slotted = link.options.commands.header.incremental;
     let options = &link.options;
-    let in_file = image.output.in_file();
-    let headers = bald_macho_finish_emit::end_of_headers(config.arch, &layout, image.output.len());
     let symtab_inputs = SymtabInputs {
         folded: options.symbols.folded,
         out_secs: &image.out_secs,
@@ -178,7 +176,9 @@ pub fn finish(par: &bald_par::Par, input: FinishInput<'_>) -> Result<EmitOutput>
         local_symbols: options.commands.header.local_symbols,
     };
     #[cfg(unix)]
-    let early = early_output.filter(|_| !in_file).map(|early| (early.file(), headers));
+    let early = early_output
+        .filter(|_| !image.output.in_file())
+        .map(|early| (early.file(), bald_macho_finish_emit::end_of_headers(config.arch, &layout, image.output.len())));
     #[cfg(not(unix))]
     let early = None;
     let relocation = RelocateInput {

@@ -22,7 +22,7 @@ RELATIVE, IRELATIVE = 8, 37
 UNWINDING = {"__do_init", "__do_fini"}
 
 # Raise this when a change here can change a verdict: earlier results then count as missing.
-VERSION = 8
+VERSION = 9
 
 
 class Image:
@@ -193,6 +193,10 @@ class Pair:
         if not (first["flags"] | second["flags"]) & 5 and (x[:1] == y[:1] or self.a.read(a-1, 1) == self.b.read(b-1, 1)):
             return True
         if first["name"] == second["name"] and self.same_data(a, b, x, y, depth):
+            return True
+        # The end of a table of pointers, which loops compare with.
+        p, q = self.a.read(a-16, 16), self.b.read(b-16, 16)
+        if first["name"] == second["name"] == ".data.rel.ro" and (any(p) or any(q)) and self.same_data(a-16, b-16, p, q, depth):
             return True
         if len(x) >= 8 and len(y) >= 8:
             p, q = struct.unpack_from("<Q", x)[0], struct.unpack_from("<Q", y)[0]

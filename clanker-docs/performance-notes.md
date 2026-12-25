@@ -11206,3 +11206,19 @@ is 0.77 times Mold's time, so most of the way is left.
   fat LTO; writes out of order or through a mapping; `mlock` or `WILLNEED`
   before the first access; sharing freed blocks of 4 KiB or more between
   threads.
+
+### Branch islands of an image with room (Linux, EPYC 9454P, December 26, 2026)
+
+An image over 128 MiB plans islands of branch thunks (`bald-macho-thunks`).
+The room that a cached link leaves after each section put 75,136 atoms of the
+Bald 1.0.0 debug build near the reach of a branch, against 28,810 without it,
+and the planner scanned every branch twice and went five rounds: 300 ms at 4
+threads. It now scans again only when the ends of a branch can have moved apart
+by its margin, and the first round also gives thunks to branches that barely
+reach. That leaves one scan and two rounds. A first link with the default cache goes from
+1376 to 1157 ms at 4 threads and from 731 to 577 ms at the default count
+(medians of 5); the image grows by 0.04%.
+
+At `--threads=1`, Bald writes on its one thread since `d391bca70f`. Before, it
+wrote on threads of its own beside it, so one-thread times from before that
+commit are 3 to 7% lower than one CPU allows.
