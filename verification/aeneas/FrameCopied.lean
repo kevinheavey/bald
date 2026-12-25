@@ -43,6 +43,8 @@ structure Leads (c : Case) (i : Nat) (s : SystemLink.Reloc) (y : bald_elf_abi.Re
   offset : s.offset = y.r_offset.val
   value : (symbol : Int)+s.addend = (value.val : Int)+addend.val
   small : symbol < 2^64
+  /-- In a file that can move, no distance leads to a number or a missing name. -/
+  mobile : c.immobile (c.link.key c.program.atoms[i]!.file s.symbol) = false
   stands : c.stands (c.link.key c.program.atoms[i]!.file s.symbol) symbol s.addend (c.plan.kind (c.link.key c.program.atoms[i]!.file s.symbol) != 3) = true
 
 omit [Calls σ] in
@@ -74,7 +76,7 @@ theorem copied {c : Case} {i a p : Nat} {r : SystemLink.Frames.Record} {s : Inpu
     rw [four] at bits
     have field := region.number at_.val 4 (by omega)
     refine SystemLink.Stages.fine_distance leads.kind (place := a+at_.val) (raw := Stub.unsigned ((out.drop at_.val).take 4)) (symbol := symbol) ?_ field
-      (region.still _ _ (by omega)) ?_ leads.small leads.stands
+      (region.still _ _ (by omega)) ?_ leads.small leads.mobile leads.stands
     · omega
     · rw [bits]
       simp only [Form.admit,signed64,modulus,expression,ite_true,spot,decide_eq_true_eq] at admits

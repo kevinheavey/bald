@@ -380,8 +380,10 @@ def stands (k : Key) (a : Nat) (addend : Int) (seen : Bool) : Bool :=
   | .missing => a == 0 || c.dynamic k && c.publishes k a && c.calls a k seen
   | .layout _ => c.places.edge[c.label k]? == some a
 
-/-- Both ends of a table that a program without a loader finds empty. -/
-def vacant (k : Key) : Bool := ["__rela_iplt_start","__rela_iplt_end"].contains (c.label k)
+/-- The address stays the same wherever the loader puts this file: a missing optional name, or a number. -/
+def immobile (k : Key) : Bool := c.view.kind != 2 && match c.place k with
+  | .missing | .absolute _ | .layout false => true
+  | _ => false
 
 /-- A program can settle that nothing defines an optional name, and store a null pointer. Then it does not ask the loader for the name elsewhere, either. -/
 def absent (k : Key) : Bool := !c.shared && c.view.entries.all fun e => !c.asks e.row k
@@ -391,13 +393,13 @@ def points (site : Nat) (k : Key) (addend : Int) : Bool :=
   let less := fun (n : Nat) => (((n : Int)-addend) % 2^64).toNat
   match c.view.word c.bytes site with
   | some (.found row a) => a == (addend % 2^64).toNat && c.finds k row
-  | some (.moved n) => match c.place k with
+  | some (.moved n) => !c.immobile k && match c.place k with
     | .missing | .absolute _ => false
     | _ => c.stands k (less n) addend true
   | some (.fixed n) => c.file.still site 8 && c.stands k (less n) addend true && match c.place k with
     | .missing => less n == 0 && (!c.dynamic k || c.absent k)
     | .absolute _ => true
-    | .layout _ => c.view.kind == 2 || c.vacant k && less n == 0
+    | .layout _ => c.view.kind == 2 || c.immobile k && less n == 0
     | _ => c.view.kind == 2
   | _ => addend == 0 && c.indirect k && c.bound site k && match c.place k with
     | .inside g n off => !c.places.spot.contains ((g,n),off)
@@ -414,7 +416,7 @@ def reaches (k : Key) (a : Nat) (addend : Int := 0) : Bool :=
   else match c.place k with
     -- The program has to test an optional function before it calls it.
     | .missing => true
-    | _ => c.stands k a addend false
+    | _ => !c.immobile k && c.stands k a addend false
 
 /-- A call through this word runs an indirect function of this file, itself or through the PLT. A call doesn't see the address, so unlike `points` this
 doesn't ask that all words for the function hold the same one. -/
@@ -448,12 +450,12 @@ def field (base file : Nat) (d : Contribution) (r : Reloc) (rule : Rule) : Optio
   | .address =>
     if rule.width == 8 then return ← when (c.points a k r.addend) own
     let try_ := fun (n : Int) => c.stands k ((n-r.addend) % 2^64).toNat r.addend true
-    when (quiet && (rule.fit != .signed && try_ raw || rule.fit != .unsigned && try_ there)) own
+    when (quiet && (c.view.kind == 2 || c.immobile k) && (rule.fit != .signed && try_ raw || rule.fit != .unsigned && try_ there)) own
   | .relative =>
     let call := r.offset != 0 && d.code && [0xe8,0xe9].contains (Elf.bytes d.data (r.offset-1)) && r.addend == -4
     if call then when (quiet && c.reaches k target) own else
     -- In code the field ends an instruction that addresses the symbol plus the rest.
-    when (quiet && c.stands k target (if d.code then r.addend+4 else r.addend) (d.code || c.plan.kind k != 3)) own
+    when (quiet && !c.immobile k && c.stands k target (if d.code then r.addend+4 else r.addend) (d.code || c.plan.kind k != 3)) own
   | .branch => when (quiet && c.reaches k target (r.addend+4)) own
   | .slotRelative .address =>
     let old := fun i => Elf.bytes d.data (r.offset-i)
@@ -464,19 +466,19 @@ def field (base file : Nat) (d : Contribution) (r : Reloc) (rule : Rule) : Optio
     let store := old 6 == 0x62 && old 5 % 16 == 2 && old 4 % 128 == 0x7d
     let may := r.offset ≥ 2 && r.addend == -4 && ([41,42,43].contains r.code || r.code == 9 && old 3/8 == 9 && !store)
     if may && load && old 2 == 0x8b && new 2 == 0x8d && new 1 == old 1 then
-      -- A load becomes the address itself. In a file that can move, no distance leads to a null pointer.
-      return ← when (quiet && (c.view.kind == 2 || c.place k != .missing) && c.stands k target 0 true) (r.offset-2,6)
+      -- A load becomes the address itself. In a file that can move, no distance leads to a null pointer or another number.
+      return ← when (quiet && !c.immobile k && c.stands k target 0 true) (r.offset-2,6)
     if r.offset ≥ 2 && r.addend == -4 && [9,41].contains r.code && old 2 == 0xff && old 1 == 0x15 && new 2 == 0x67 && new 1 == 0xe8 then
       return ← when (quiet && c.reaches k target) (r.offset-2,6)
     if r.offset ≥ 2 && r.addend == -4 && [9,41].contains r.code && old 2 == 0xff && old 1 == 0x25 && new 2 == 0xe9 && c.has (a+3) [0x90] then
       return ← when (c.file.still (a-2) 6 && (c.leads (a-1)).any (c.reaches k ·)) (r.offset-2,6)
-    -- The address becomes an operand. The register moves to another field, and its top bits in the prefix.
+    -- The address becomes an operand, if it can't move. The register moves to another field, and its top bits in the prefix.
     let operand := match old 2 with
       | 0x8b => some (0xc7,0xc0+register)
       | 0x85 => some (0xf7,0xc0+register)
       | op => if op % 8 == 3 && op < 0x40 then some (0x81,0xc0+op+register-3) else none
     if may && load && r.code != 9 && operand == some (new 2,new 1) then
-      let ok := quiet && c.stands k (there % 2^64).toNat 0 true
+      let ok := quiet && (c.view.kind == 2 || c.immobile k) && c.stands k (there % 2^64).toNat 0 true
       if r.code == 41 then return ← when ok (r.offset-2,6)
       let prefix_ := if r.code == 42 then old 3/8*8+old 3/4%2 else old 3/8%2*8+old 3/64%2*16+old 3/4%2
       return ← when (ok && r.offset ≥ 3 && new 3 == prefix_) (r.offset-3,7)
@@ -486,7 +488,7 @@ def field (base file : Nat) (d : Contribution) (r : Reloc) (rule : Rule) : Optio
   | .fromTable | .branchFromTable | .slotOffset .address =>
     let to := (((← c.table : Nat) : Int)+there-r.addend) % 2^64 |>.toNat
     when (quiet && match rule.value with
-      | .fromTable => c.stands k to r.addend true
+      | .fromTable => !c.immobile k && c.stands k to r.addend true
       | .branchFromTable => c.reaches k to r.addend
       | _ => c.points to k 0) own
   | .size =>
@@ -860,8 +862,9 @@ def edges : Bool := c.places.edge.toList.all fun (name,a) =>
     let start := Elf.number c.bytes 32 8
     c.near a 64 == some 0 && c.near (a+start) (56*Elf.number c.bytes 56 2) == some start
   | "__GNU_EH_FRAME_HDR" => c.view.segments.any fun s => s.kind == 0x6474e550 && s.vaddr == a
-  | "__rela_iplt_start" => (c.places.edge["__rela_iplt_end"]?).any fun b => (c.places.startup.getD (a,a)).1 == a || a == b && c.view.entries.isEmpty
-  | "__rela_iplt_end" => (c.places.edge["__rela_iplt_start"]?).any fun b => (c.places.startup.getD (a,a)).2 == a || a == b && c.view.entries.isEmpty
+  -- Without a list for the startup code, the loader or the program itself has already called the resolvers.
+  | "__rela_iplt_start" => (c.places.edge["__rela_iplt_end"]?).any fun b => c.places.startup.any (·.1 == a) || a == b && (c.places.startup.isNone || c.view.entries.isEmpty)
+  | "__rela_iplt_end" => (c.places.edge["__rela_iplt_start"]?).any fun b => c.places.startup.any (·.2 == a) || a == b && (c.places.startup.isNone || c.view.entries.isEmpty)
   | _ => true
 
 /-- A static program applies its relocations, if it has any. At a fixed address, it only knows how to call resolvers. -/
