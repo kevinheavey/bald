@@ -1315,6 +1315,17 @@ modules = { Straight = [], LoopRounds = [], FirstUses = [], SlotPlaces = [], Loo
 "std.collections.hash.map.HashMap.Insts.CoreOpsIndexIndexShared0QV.index" = "fun m q => do let o ← std.collections.hash.map.search coreborrowBorrowInst corecmpEqInst1 q m.entries; match o with | some v => ok v | none => fail .panic"
 "std.collections.hash.map.HashMap.reserve" = "fun m _ => ok m"
 "std.collections.hash.set.HashSet.is_empty" = "fun s => ok s.keys.isEmpty"
+"std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"
+"std.collections.hash.map.EntryAKVGlobal.or_default" = "fun e => do let d ← coredefaultDefaultInst.default; std.collections.hash.map.Entry.or_insert e d"
+# An iterator over a set goes through its list.
+"std.collections.hash.set.Iter" = "List K"
+"std.collections.hash.set.HashSet.iter" = "fun s => ok s.keys"
+"SharedAHashSet.Insts.CoreIterTraitsCollectIntoIteratorSharedATIter.into_iter" = "fun s => ok s.keys"
+"std.collections.hash.set.Iter.Insts.CoreIterTraitsIteratorIteratorSharedAK.next" = "fun it => match it with | [] => ok (none, []) | x :: xs => ok (some x, xs)"
+# All entries, and how many of them were taken. A taken value goes back to its key.
+"std.collections.hash.map.ValuesMut" = "List (K × V) × Nat"
+"std.collections.hash.map.HashMap.values_mut" = "fun m => ok ((m.entries, 0), fun it => ⟨it.1⟩)"
+"std.collections.hash.map.ValuesMut.Insts.CoreIterTraitsIteratorIteratorMutAV.next" = "fun it => match it.1[it.2]? with | none => ok (none, it, fun after _ => after) | some (k, v) => ok (some v, (it.1, it.2 + 1), fun after new => (after.1.set it.2 (k, new.getD v), it.2))"
 
 # The section of the GOT, and how many thread-local records the loader gets for its words.
 [layout-dyn-got]
