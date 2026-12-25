@@ -188,9 +188,9 @@ theorem runs (d : Driver σ) {files : Files} {args : List String} {x : LinkRefer
     (LinkReference.Equivalence.native prepared static)
   rw [places] at opened
   have took : Took d files args b s.job.dirs := ⟨⟨raw,rust,expanded,texts,run⟩,dirs⟩
-  obtain ⟨⟨gs,after,found,exists_⟩,same⟩ := opened sized.disk (d.look sized.disk b s.job.dirs) (searches x86).symm rfl rfl
+  obtain ⟨⟨gs,after,found,exists_⟩,same⟩ := opened ⟨sized.disk,sized.scripts⟩ (d.look ⟨sized.disk,sized.scripts⟩ b s.job.dirs) (searches x86).symm rfl rfl
   obtain ⟨ts,made⟩ := exists_ (CommandGathered.prepared read prepared static)
-  exact ⟨(settings b args,ts),⟨b,_,gs,took,⟨sized.disk,after,found⟩,made,rfl⟩,same gs after ts found made⟩
+  exact ⟨(settings b args,ts),⟨b,_,gs,took,⟨⟨sized.disk,sized.scripts⟩,after,found⟩,made,rfl⟩,same gs after ts found made⟩
 
 /-- **`ArgumentsClaim` for the commands of `Handled`.** The next stages get the files and options
 that the reference reads. -/
