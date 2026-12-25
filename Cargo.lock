@@ -25208,6 +25208,7 @@ dependencies = [
  "bald-dynamic",
  "bald-elf-error-policy",
  "bald-elf-reserved-symbols",
+ "bald-elf-types",
  "bald-error",
  "bald-input-name",
  "bald-input-storage",
