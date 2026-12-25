@@ -725,6 +725,9 @@ The suite replaced 379 Kani harnesses:
   visibility gets the definition that the libraries offer. If they offer none, it stays undefined, is left to TLS relaxation in a program, or to the loader in a
   shared object. A name with another visibility never gets a library's definition. This holds for names that no linker defines itself. What the libraries offer is an
   assumption (`Answers`): the answer depends only on the name and its reference, and the list of names that Bald looks up is the one that it binds.
+- [FirstLibrary](../verification/aeneas/FirstLibrary.lean): `FirstDefinitions::get` returns the first library of its list whose symbols answer to a name, with its
+  place and the record of the symbol (`first_library`). This is the search without the index, which only very large links build. The model `Real` fills the open
+  types and functions of the translation with those of the entry `dynamic`, so that its theorems apply.
 - [AssignedNames](../verification/aeneas/AssignedNames.lean): Bald finds the global of a name or adds one behind all others.
   A change to it leaves every other name and all numbers alone. With that, `--defsym` gives each name its last number and
   `-u` marks each name as needed, whatever the inputs define, and GNU ld's default script takes `_edata`, `__bss_start`

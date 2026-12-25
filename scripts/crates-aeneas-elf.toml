@@ -837,6 +837,13 @@ modules = { Straight = [], StubBytes = [], LeFields = [], LinkBytes = [], LinkFi
 "anyhow.error.Error.msg" = "fun _ => ok ()"
 "core.result.Result.Insts.AnyhowContext.with_context" = "fun r _ => ok (match r with | .Ok x => .Ok x | .Err _ => .Err ())"
 
+[dso-first-definition]
+uses = ["dynamic"]
+roots = ["crate::_::get"]
+arbitrary = true
+cases = "FirstDefinitionCases"
+modules = { Straight = [], IteratorStream = [], FirstLibrary = ["asks", "first_library"] }
+
 [layout-dyn-gnu-order]
 roots = ["crate::group_counts", "crate::prefix_groups", "crate::scatter_run", "crate::fine_order", "crate::order"]
 include = ["bald_elf_hash::_", "bald_layout_types::_", "bald_input_types::GlobalId", "bald_input_types::DynamicSymbolId", "bald_input_types::_::index", "bald_input_types::_::from_usize_unchecked", "bald_input_types::_::clone", "bald_input_types::_::eq"]
