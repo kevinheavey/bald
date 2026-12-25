@@ -23,7 +23,7 @@ private theorem written_ {before mid : OutSecs} {n f ty k} (h : Found before mid
   obtain ⟨n3,s3,a3,f3,t3⟩ := then_
   have size : last.size = s.size := s3.trans s1
   rw [← size]
-  exact h.table here (n3.trans (n1.trans n2)) (by rw [a3,a1,a2]) (by rw [f3,f1]; exact f2) (fun e => by rw [t3,t1,t2,e]) (put last)
+  exact h.table here (n3.trans (n1.trans n2)) (by rw [a3,a1,a2]) (by rw [f3,f1]; exact f2) (.inl (by rw [t3,t1,t2])) (put last)
 
 /-- 24 bytes for each relocation of `.rela.plt`. -/
 private theorem relocations {before : OutSecs} (mode : before.append_descriptions = false) (names : Names before) (room : before.secs.val.length < 2^32) (count : Std.U64) (few : count.val < 2^40) :

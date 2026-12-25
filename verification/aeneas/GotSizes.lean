@@ -48,7 +48,7 @@ private theorem sized {before mid : bald_layout_script_types.OutSecs} {n f ty k}
   rw [← same] at x y z v w
   have size_ : last.size = size := y
   rw [← size_]
-  exact h.table at_ x z (.inl v) (fun e => w.trans e) (by rw [put2,put,List.set_set])
+  exact h.table at_ x z (.inl v) (.inl w) (by rw [put2,put,List.set_set])
 
 /-- The same after a change of the flags. -/
 private theorem flagged {before mid : bald_layout_script_types.OutSecs} {n f ty k} (h : Found before mid n f ty k) {size a : Std.U64} {r0 r1 r2 : OutputSection × (OutputSection → alloc.vec.Vec OutputSection)} {last : OutputSection}
@@ -68,7 +68,7 @@ private theorem flagged {before mid : bald_layout_script_types.OutSecs} {n f ty 
   rw [← same,← same1] at x y z v w
   have size_ : last.size = size := y
   rw [← size_]
-  exact h.table at_ x z (.inr v) (fun e => w.trans e) (by rw [put2,put1,put,List.set_set,List.set_set])
+  exact h.table at_ x z (.inr v) (.inl w) (by rw [put2,put1,put,List.set_set,List.set_set])
 
 theorem times {a b c : Std.U64} (n : Nat) (few : a.val = n) (small : n * b.val < 2^64) (run : a * b = ok c ∨ lift (core.num.U64.wrapping_mul a b) = ok c) : c.val = n * b.val := by
   rcases run with run | run
@@ -218,9 +218,11 @@ theorem got_section {outsecs : bald_layout_script_types.OutSecs} (mode : outsecs
     obtain ⟨here,put⟩ := changed _ _ write
     obtain ⟨n,s,a,v,w⟩ := generated made
     have s : new.size = got.size := s
-    have stays (e : sec.sh_type = bald_elf_types.SHT_PROGBITS) : new.sh_type = bald_elf_types.SHT_PROGBITS := by
-      rw [e] at kind
-      exact w.trans (ParseRun.same (by split at kind <;> exact kind)).symm
+    have stays : new.sh_type = sec.sh_type ∨ new.sh_type = bald_elf_types.SHT_PROGBITS ∧ bald_elf_types.SHT_PROGBITS = bald_elf_types.SHT_PROGBITS := by
+      rw [w]
+      split at kind <;> cases ParseRun.same kind
+      · exact .inr ⟨rfl,rfl⟩
+      · exact .inl rfl
     exact ⟨dot,dot_,s ▸ (payload mode names room _ _ _ (flat _ (by simp [dot_]) (by simp [dot_])) _ get).table here n a (.inr v) stays (put new)⟩
   refine Every.either (fun x => ?_) fun _ => Every.known rfl (Every.known rfl (tail _ rfl))
   refine Every.step fun s _ => Every.step fun o _ => Every.either (fun _ => ?_) fun _ => Every.known rfl (Every.known rfl (tail _ rfl))

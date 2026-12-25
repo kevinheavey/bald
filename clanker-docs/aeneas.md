@@ -548,7 +548,7 @@ The suite replaced 379 Kani harnesses:
     has. The names that code calls or whose address it computes have it (`one_address`). This is for GNU mode in programs at a fixed address.
   - [PayloadSections](../verification/aeneas/PayloadSections.lean): `get_payload_sec` finds or adds an output section with the name and changes no size or alignment.
     This is for links without an INSERT script. `Table` says that one section got the size and alignment of a table and all others stay.
-    A new section has the type and the permissions that the caller asks for. An old one loses no flag.
+    A new section has the type and the flags (write, load, execute and thread-local) that the caller asks for. An old one gets only flags that Bald asks for.
     [GotSizes](../verification/aeneas/GotSizes.lean) proves it for `.got` and, on x86-64, for the stubs, words and relocations of the IFUNCs.
     `count_tls_relocations` counts one record for each thread-local word that the loader fills.
     [PltSizes](../verification/aeneas/PltSizes.lean): the same on x86-64 for `.rela.plt`, `.plt`, `.plt.sec` and `.got.plt`, with IBT and with retpolines.
@@ -566,6 +566,7 @@ The suite replaced 379 Kani harnesses:
     large enough for all names of its address, and the loader copies one object into it, which fills it (`one_record`). What a name stands for in its library
     (`copied_object`) is an assumption. [CopyPlaces](../verification/aeneas/CopyPlaces.lean): each room lies in its section, behind what the section had, and
     rooms do not overlap (`rooms`).
+  - [LayoutSeats](../verification/aeneas/LayoutSeats.lean): the sections of the last three modules are what the claim about the layout asks for these tables.
 
   [AllPaths](../verification/aeneas/AllPaths.lean) has `Every` and the tactic `every_path` for functions with many ends, without a translation.
   [MapLooks](../verification/aeneas/MapLooks.lean) says what a hash map holds after an insertion or a removal.

@@ -94,8 +94,8 @@ theorem Packed.row (h : Packed rooms ps mine) {k : Nat} {r : LayoutRoom} (is : r
   · rfl
   · have := List.pairwise_iff_getElem.mp strict y x hy hx l; omega
 
-theorem Packed.separate (h : Packed rooms ps mine) {es : List (Extra × Nat × Nat)} (own : ∀ e ∈ es, ∀ p ∈ ps, p.room ≠ e.2.1)
-    (one : es.Pairwise fun d e => d.2.1 ≠ e.2.1) : separate rooms ps es = true := by
+theorem Packed.separate (h : Packed rooms ps mine) {es : List (Extra × Nat × Nat)} (own : ∀ e ∈ es, ∀ p ∈ ps, p.room = e.2.1 → p.offset+p.size ≤ e.2.2)
+    (one : es.Pairwise fun d e => d.2.1 = e.2.1 → d.2.2+d.1.size ≤ e.2.2 ∨ e.2.2+e.1.size ≤ d.2.2) : separate rooms ps es = true := by
   refine List.all_eq_true.mpr fun k mk => LayoutImage.pairs_apart ?_
   have is := Array.getElem?_eq_getElem (List.mem_range.mp mk)
   obtain ⟨stop,-,c⟩ := h.chain k _ is
@@ -108,13 +108,16 @@ theorem Packed.separate (h : Packed rooms ps mine) {es : List (Extra × Nat × N
     obtain ⟨d,m,o⟩ := d
     obtain ⟨e,n,o'⟩ := e
     simp only [Option.ite_none_right_eq_some,beq_iff_eq,Option.some.injEq] at ex ey
-    exact absurd (ex.1.trans ey.1.symm) ne
+    obtain ⟨rfl,rfl⟩ := ex
+    obtain ⟨same,rfl⟩ := ey
+    exact (ne same.symm).imp_right .inl
   · intro x mx y my
     obtain ⟨p,mp,rfl⟩ := List.mem_map.mp mx
     obtain ⟨⟨e,n,o⟩,me,ey⟩ := List.mem_filterMap.mp my
-    simp only [Option.ite_none_right_eq_some,beq_iff_eq] at ey
+    simp only [Option.ite_none_right_eq_some,beq_iff_eq,Option.some.injEq] at ey
     have := h.member.mp (List.mem_filter.mp mp).1
-    exact absurd (this.2.trans ey.1.symm) (own _ me p this.1)
+    rw [← ey.2]
+    exact .inl (own _ me p this.1 (this.2.trans ey.1.symm))
 
 /-- An empty part takes no place, not even for its alignment. -/
 def calm : Nat → List Piece → Prop
@@ -367,7 +370,7 @@ theorem Chain.idle {n stop : Nat} {ps : List Piece} (h : Chain n ps stop) (zero 
       · rw [Nat.div_eq_of_lt (by omega),Nat.zero_mul]
     rw [this,none_ p (by simp)]
 
-/-- What the linker adds lies in rooms of its own. -/
+/-- What the linker adds has a room, and the room is of its kind. -/
 structure Seat (q : Setting) (rooms : Array LayoutRoom) (e : Extra) (k offset : Nat) (r : LayoutRoom) : Prop where
   room : rooms[k]? = some r
   align : e.align ≠ 0 ∧ e.align ∣ r.align ∧ e.align ∣ offset
@@ -401,9 +404,9 @@ structure Stored (q : Setting) (rooms : Array LayoutRoom) (ps : List Piece) (es 
   packed : Packed rooms ps mine
   toned : ∀ p ∈ ps, p.size ≠ 0 → ∃ r, rooms[p.room]? = some r ∧ Toned ps p r
   seats : ∀ e ∈ es, ∃ r, Seat q rooms e.1 e.2.1 e.2.2 r
-  /-- Each slot or table has a room for itself. -/
-  own : ∀ e ∈ es, ∀ p ∈ ps, p.room ≠ e.2.1
-  one : es.Pairwise fun d e => d.2.1 ≠ e.2.1
+  /-- Most slots and tables have a room for themselves. Copies lie behind the inputs of their room, one after the other. -/
+  own : ∀ e ∈ es, ∀ p ∈ ps, p.room = e.2.1 → p.offset+p.size ≤ e.2.2
+  one : es.Pairwise fun d e => d.2.1 = e.2.1 → d.2.2+d.1.size ≤ e.2.2 ∨ e.2.2+e.1.size ≤ d.2.2
   sorted : ∀ name ∈ [".preinit_array",".init_array",".fini_array"],
     Kept rooms ps name fun k r => Chain 0 (mine k) r.size ∧ calm 0 (mine k) ∧ (mine k).Pairwise fun p q => p.size ≠ 0 → q.size ≠ 0 → sooner q p = false
   startup : ∀ name ∈ [".init",".fini"], Kept rooms ps name fun k _ => (mine k).Pairwise fun p q => p.size ≠ 0 → q.size ≠ 0 → ordered q p = false

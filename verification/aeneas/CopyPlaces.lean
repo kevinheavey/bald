@@ -15,14 +15,20 @@ variable {σ : Type} [Foreign σ] [ForeignCalls σ]
 /-- The alignment is a power of two, as in every library that Bald reads. -/
 def Aligned (r : Slot) : Prop := ∃ k, r.alignment.val = 2^k
 
+/-- `.data.rel.ro` -/
+def readonly_ : List Std.U8 := [46#u8,100#u8,97#u8,116#u8,97#u8,46#u8,114#u8,101#u8,108#u8,46#u8,114#u8,111#u8]
+
 /-- The name of the section for a room: `.data.rel.ro` for an object that the program can only read, or else `.bss`, or `.dynbss` with a script. -/
 def title (scripted : Bool) (r : Slot) : List Std.U8 :=
-  if r.readonly then [46#u8,100#u8,97#u8,116#u8,97#u8,46#u8,114#u8,101#u8,108#u8,46#u8,114#u8,111#u8] else
+  if r.readonly then readonly_ else
     if scripted then [46#u8,100#u8,121#u8,110#u8,98#u8,115#u8,115#u8] else [46#u8,98#u8,115#u8,115#u8]
+
+/-- The type of a new section for a room. -/
+def kind (r : Slot) : Std.U32 := if r.readonly then bald_elf_types.SHT_PROGBITS else bald_elf_types.SHT_NOBITS
 
 /-- Room `r` starts at offset `a` of section `k`. `x` is where the section ends now. -/
 structure Room (scripted : Bool) (before after : OutSecs) (k : OutputSectionId) (r : Slot) (a x : Std.U64) : Prop where
-  table : ∃ (label : Slice Std.U8) (type : Std.U32), label.val = title scripted r ∧ Table before after label 3#u64 type k x r.alignment
+  table : ∃ label : Slice Std.U8, label.val = title scripted r ∧ Table before after label 3#u64 (kind r) k x r.alignment
   ends : x.val = a.val + r.size.val
   starts : r.alignment.val ∣ a.val
   behind : ∀ s, before.secs.val[k.val]? = some s → s.size.val ≤ a.val ∧ a.val < s.size.val + r.alignment.val
@@ -41,31 +47,31 @@ theorem room {before : OutSecs} (mode : before.append_descriptions = false) (nam
   unfold make_room
   simp only [allocated,writable,either_,bytes_,bind_ok]
   refine Every.step fun ⟨label,type⟩ hl => ?_
-  have kind : label.val = title scripted r ∧ Flat label type := by
-    unfold title
+  have flat_ : label.val = title scripted r ∧ Flat label type ∧ type = kind r := by
+    unfold title kind
     split at hl
     · rename_i h
-      cases ParseRun.same hl; exact ⟨by rw [ite_eq_left h]; rfl,flat _ (by simp) (by simp)⟩
+      cases ParseRun.same hl; exact ⟨by rw [ite_eq_left h]; rfl,flat _ (by simp) (by simp),by rw [ite_eq_left h]⟩
     · rename_i h
       obtain ⟨_,run,hl⟩ := ParseRun.bind_ok.1 hl
       cases ParseRun.same hl
       split at run <;> rename_i h2 <;> cases ParseRun.same run
-      · exact ⟨by rw [ite_eq_right h,ite_eq_left h2]; rfl,flat _ (by simp) (by simp)⟩
-      · exact ⟨by rw [ite_eq_right h,ite_eq_right h2]; rfl,flat _ (by simp) (by simp)⟩
-  obtain ⟨label_,kind⟩ := kind
+      · exact ⟨by rw [ite_eq_right h,ite_eq_left h2]; rfl,flat _ (by simp) (by simp),by rw [ite_eq_right h]⟩
+      · exact ⟨by rw [ite_eq_right h,ite_eq_right h2]; rfl,flat _ (by simp) (by simp),by rw [ite_eq_right h]⟩
+  obtain ⟨label_,flat_,rfl⟩ := flat_
   refine Every.step fun ⟨mid,k⟩ get => ?_
-  have found : Found before mid label 3#u64 type k := by
+  have found : Found before mid label 3#u64 (kind r) k := by
     split at get
     · split at get
       · obtain ⟨⟨_,_⟩,run,get⟩ := ParseRun.bind_ok.1 get
         cases ParseRun.same get
-        exact payload mode names few _ _ _ kind _ run
+        exact payload mode names few _ _ _ flat_ _ run
       · obtain ⟨⟨_,_⟩,run,get⟩ := ParseRun.bind_ok.1 get
         cases ParseRun.same get
-        exact plain mode names few _ _ _ kind _ run
+        exact plain mode names few _ _ _ flat_ _ run
     · obtain ⟨⟨_,_⟩,run,get⟩ := ParseRun.bind_ok.1 get
       cases ParseRun.same get
-      exact home mode names few _ _ _ kind _ run
+      exact home mode names few _ _ _ flat_ _ run
   dsimp only [uncurry]
   refine Every.step fun ⟨sec,back⟩ write => Every.step fun top ht => ?_
   cases ParseRun.same ht
@@ -92,7 +98,7 @@ theorem room {before : OutSecs} (mode : before.append_descriptions = false) (nam
   have done_ {last : OutputSection} (h : last.name = sec.name ∧ last.size = x ∧ last.align = core.cmp.impls.OrdU64.max sec.align r.alignment ∧ last.flags = sec.flags ∧ last.sh_type = sec.sh_type) :
       ∃ k x, Room scripted before {mid with secs := back last} k r a x := by
     obtain ⟨h1,h2,h3,h4,h5⟩ := h
-    refine ⟨k,x,⟨label,type,label_,h2 ▸ found.table here h1 h3 (.inl h4) (fun y => h5.trans y) (put last)⟩,x_,starts,fun s at_ => ?_,fun out => ?_⟩
+    refine ⟨k,x,⟨label,label_,h2 ▸ found.table here h1 h3 (.inl h4) (.inl h5) (put last)⟩,x_,starts,fun s at_ => ?_,fun out => ?_⟩
     · rw [← old s at_]; exact ⟨low,high⟩
     · rw [new out] at high
       have : (0#u64 : Std.U64).val = 0 := rfl
@@ -121,13 +127,13 @@ theorem Grown.trans {s t u : OutputSection} (a : Grown s t) (b : Grown t u) : Gr
   rw [← a4,BitVec.and_assoc,b4,a4]
 
 theorem Room.grown {scripted before after k r a x} (h : Room scripted before after k r a x) (j : Nat) (s : OutputSection) (at_ : before.secs.val[j]? = some s) : ∃ t, after.secs.val[j]? = some t ∧ Grown s t := by
-  obtain ⟨label,type,_,table⟩ := h.table
+  obtain ⟨label,_,table⟩ := h.table
   by_cases e : j = k.val
   · subst e
     obtain ⟨t,there,name_,size,_,old⟩ := table.here
     obtain ⟨align,flags,named⟩ := old s at_
     exact ⟨t,there,name_.trans named.symm,by rw [size,h.ends]; have := (h.behind s at_).1; omega,by rw [align]; exact Nat.le_max_left _ _,flags⟩
-  · obtain ⟨t,there,size,align,name_,flags⟩ := table.others j s e at_
+  · obtain ⟨t,there,⟨size,align,name_,flags⟩,_⟩ := table.others j s e at_
     exact ⟨t,there,name_,by rw [size],by rw [align],by rw [flags]; apply UScalar.eq_of_val_eq; show (s.flags.bv &&& s.flags.bv).toNat = s.flags.bv.toNat; rw [BitVec.and_self]⟩
 
 /-- Room `i` of `l` starts at offset `at_[i]` of section `ks[i]`. -/
@@ -142,12 +148,15 @@ structure Placed (scripted : Bool) (before after : OutSecs) (l : List Slot) (ks 
     ∀ s, before.secs.val[k.val]? = some s → s.size.val ≤ a.val
   /-- Rooms of one section follow each other. -/
   apart : ∀ (i j : Nat) r k a b, i < j → l[i]? = some r → ks[i]? = some k → at_[i]? = some a → ks[j]? = some k → at_[j]? = some b → a.val + r.size.val ≤ b.val
-  kept : ∀ (j : Nat) s, before.secs.val[j]? = some s → ∃ t, after.secs.val[j]? = some t ∧ Grown s t ∧ ((∀ k ∈ ks, k.val ≠ j) → Alike s t)
+  kept : ∀ (j : Nat) s, before.secs.val[j]? = some s → ∃ t, after.secs.val[j]? = some t ∧ Grown s t ∧ ((∀ k ∈ ks, k.val ≠ j) → Alike s t ∧ t.sh_type = s.sh_type)
+  /-- No section gets code or thread-local data for a room, and the one for objects that the program can only read has bytes in the file. -/
+  kinds : ∀ (j : Nat) t, after.secs.val[j]? = some t → ((∀ s, before.secs.val[j]? = some s → s.flags &&& 1028#u64 = 0#u64) → t.flags &&& 1028#u64 = 0#u64) ∧
+    (t.name.val = readonly_ → (∀ s, before.secs.val[j]? = some s → s.sh_type ≠ bald_elf_types.SHT_NOBITS) → t.sh_type ≠ bald_elf_types.SHT_NOBITS)
   bound : ∀ (j : Nat) t, after.secs.val[j]? = some t → (∃ s, before.secs.val[j]? = some s ∧ t.size.val ≤ s.size.val + need l) ∨ before.secs.val.length ≤ j ∧ t.size.val ≤ need l
 
 theorem Placed.nothing {scripted} {before : OutSecs} (names : Names before) : Placed scripted before before [] [] [] :=
-  ⟨rfl,names,⟨rfl,rfl⟩,by simp,by simp,by simp,fun j s h => ⟨s,h,⟨rfl,le_refl _,le_refl _,by apply UScalar.eq_of_val_eq; show (s.flags.bv &&& s.flags.bv).toNat = s.flags.bv.toNat; rw [BitVec.and_self]⟩,fun _ => ⟨rfl,rfl,rfl,rfl⟩⟩,
-    fun j t h => .inl ⟨t,h,by simp [need]⟩⟩
+  ⟨rfl,names,⟨rfl,rfl⟩,by simp,by simp,by simp,fun j s h => ⟨s,h,⟨rfl,le_refl _,le_refl _,by apply UScalar.eq_of_val_eq; show (s.flags.bv &&& s.flags.bv).toNat = s.flags.bv.toNat; rw [BitVec.and_self]⟩,fun _ => ⟨⟨rfl,rfl,rfl,rfl⟩,rfl⟩⟩,
+    fun j t h => ⟨fun f => f t h,fun _ f => f t h⟩,fun j t h => .inl ⟨t,h,by simp [need]⟩⟩
 
 private theorem last {T : Type} (l : List T) (x y : T) (i : Nat) : (l++[x])[i]? = some y ↔ l[i]? = some y ∨ i = l.length ∧ y = x := by
   rcases Nat.lt_trichotomy i l.length with h | h | h
@@ -155,16 +164,32 @@ private theorem last {T : Type} (l : List T) (x y : T) (i : Nat) : (l++[x])[i]? 
   · subst h; simp [eq_comm]
   · rw [List.getElem?_eq_none (by simp; omega),List.getElem?_eq_none (by omega)]; simp; omega
 
+private theorem masked_or {a : Std.U64} (h : a &&& 1028#u64 = 0#u64) : (a ||| 3#u64) &&& 1028#u64 = 0#u64 := by
+  apply UScalar.eq_of_val_eq
+  have h : a.bv &&& 1028#64 = 0#64 := congrArg UScalar.bv h
+  show ((a.bv ||| 3#64) &&& 1028#64).toNat = (0#64).toNat
+  rw [BitVec.and_or_distrib_right,h]; rfl
+
+private theorem masked_new {a : Std.U64} (h : a &&& 1031#u64 = 3#u64 &&& 1031#u64) : a &&& 1028#u64 = 0#u64 := by
+  apply UScalar.eq_of_val_eq
+  have h : a.bv &&& 1031#64 = 3#64 &&& 1031#64 := congrArg UScalar.bv h
+  show (a.bv &&& 1028#64).toNat = (0#64).toNat
+  rw [show (1028#64) = 1031#64 &&& 1028#64 from rfl,← BitVec.and_assoc,h]; rfl
+
+/-- The numbers of the two types. -/
+private theorem bytes_or_zeros : bald_elf_types.SHT_PROGBITS ≠ bald_elf_types.SHT_NOBITS := by
+  unfold bald_elf_types.SHT_PROGBITS bald_elf_types.SHT_NOBITS; decide
+
 theorem Placed.next {scripted} {before mid after : OutSecs} {l ks at_} (h : Placed scripted before mid l ks at_) {r k a x} (room : Room scripted mid after k r a x) :
     Placed scripted before after (l++[r]) (ks++[k]) (at_++[a]) := by
-  obtain ⟨label,type,label_,table⟩ := room.table
+  obtain ⟨label,label_,table⟩ := room.table
   obtain ⟨m1,m2⟩ := h.many
   have more : need (l++[r]) = need l + (r.alignment.val + r.size.val) := by simp [need]
   obtain ⟨t,there,name_,size,_,old⟩ := table.here
   have before_ (s : OutputSection) (y : before.secs.val[k.val]? = some s) : s.size.val ≤ a.val := by
     obtain ⟨u,z,g,_⟩ := h.kept _ s y
     exact g.2.1.trans (room.behind u z).1
-  refine ⟨table.mode.trans h.mode,table.names,⟨by simp [m1],by simp [m2]⟩,by have := h.grows; have := table.grows; simp; omega,?_,?_,?_,?_⟩
+  refine ⟨table.mode.trans h.mode,table.names,⟨by simp [m1],by simp [m2]⟩,by have := h.grows; have := table.grows; simp; omega,?_,?_,?_,?_,?_⟩
   · intro i q j b x1 x2 x3
     rw [last] at x1 x2 x3
     rcases x1 with x1 | ⟨rfl,rfl⟩
@@ -203,10 +228,45 @@ theorem Placed.next {scripted} {before mid after : OutSecs} {l ks at_} (h : Plac
     obtain ⟨u,z,g,same⟩ := h.kept j s y
     obtain ⟨v,w,g2⟩ := room.grown j u z
     refine ⟨v,w,g.trans g2,fun none_ => ?_⟩
-    obtain ⟨v',w',a1,a2,a3,a4⟩ := table.others j u (fun e => none_ k (by simp) e.symm) z
+    obtain ⟨v',w',⟨a1,a2,a3,a4⟩,a5⟩ := table.others j u (fun e => none_ k (by simp) e.symm) z
     obtain rfl : v = v' := Option.some.inj (w.symm.trans w')
-    obtain ⟨b1,b2,b3,b4⟩ := same fun n mem => none_ n (by simp [mem])
-    exact ⟨a1.trans b1,a2.trans b2,a3.trans b3,a4.trans b4⟩
+    obtain ⟨⟨b1,b2,b3,b4⟩,b5⟩ := same fun n mem => none_ n (by simp [mem])
+    exact ⟨⟨a1.trans b1,a2.trans b2,a3.trans b3,a4.trans b4⟩,a5.trans b5⟩
+  · intro j v y
+    by_cases e : j = k.val
+    · subst e
+      obtain rfl : t = v := Option.some.inj (there.symm.trans y)
+      by_cases i : k.val < mid.secs.val.length
+      · have z := List.getElem?_eq_getElem i
+        obtain ⟨flags,type_⟩ := table.stays _ _ z there
+        obtain ⟨p,q⟩ := h.kinds _ _ z
+        refine ⟨fun f => ?_,fun n f => ?_⟩
+        · rcases flags with e | e <;> rw [e]
+          · exact p f
+          · exact masked_or (p f)
+        · rcases type_ with e | e <;> rw [e]
+          · exact q (by rw [(old _ z).2.2,← name_]; exact n) f
+          · exact bytes_or_zeros
+      · obtain ⟨u,z,_,_,new,_⟩ := table.here
+        obtain rfl : t = u := Option.some.inj (there.symm.trans z)
+        obtain ⟨_,flags,type_⟩ := new (by omega)
+        refine ⟨fun _ => masked_new flags,fun n _ => ?_⟩
+        rw [name_,label_] at n
+        rw [type_]
+        unfold title at n
+        unfold kind
+        split
+        · exact bytes_or_zeros
+        · rename_i no
+          rw [ite_eq_right no] at n
+          split at n <;> exact absurd n (by decide)
+    · by_cases i : j < mid.secs.val.length
+      · have z := List.getElem?_eq_getElem i
+        obtain ⟨u,w,⟨_,_,a3,a4⟩,a5⟩ := table.others j _ e z
+        obtain rfl : v = u := Option.some.inj (y.symm.trans w)
+        rw [a3,a4,a5]
+        exact h.kinds _ _ z
+      · exact absurd (table.sole j (by omega) (List.getElem?_eq_some_iff.1 y).1) e
   · intro j v y
     rw [more]
     by_cases e : j = k.val
@@ -228,7 +288,7 @@ theorem Placed.next {scripted} {before mid after : OutSecs} {l ks at_} (h : Plac
         exact .inr ⟨by omega,by omega⟩
     · by_cases i : j < mid.secs.val.length
       · have z := List.getElem?_eq_getElem i
-        obtain ⟨u,w,p,_⟩ := table.others j _ e z
+        obtain ⟨u,w,⟨p,_⟩,_⟩ := table.others j _ e z
         obtain rfl : v = u := Option.some.inj (y.symm.trans w)
         rw [p]
         rcases h.bound _ _ z with ⟨s,p,q⟩ | ⟨p,q⟩

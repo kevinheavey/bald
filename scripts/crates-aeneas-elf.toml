@@ -1398,7 +1398,7 @@ types = [
 ]
 functions = ["bald_layout_dyn_copies.copied_object", "bald_resolve_types.Resolution.lookup"]
 cases = "GotSizesCases"
-modules = { Straight = [], AllPaths = [], ParseRun = [], ParseLoops = [], PayloadSections = ["payload"], GotSizes = ["got_section", "ifunc_sections", "thread_records"], PltSizes = ["plt_sections"], MapLooks = [], CopyRooms = ["assigned", "aliased", "finished", "placed", "one_record"], CopyPlaces = ["rooms"] }
+modules = { Straight = [], AllPaths = [], ParseRun = [], ParseLoops = [], PayloadSections = ["payload"], GotSizes = ["got_section", "ifunc_sections", "thread_records"], PltSizes = ["plt_sections"], MapLooks = [], CopyRooms = ["assigned", "aliased", "finished", "placed", "one_record"], CopyPlaces = ["rooms"], LayoutSeats = ["Makes.seats", "got", "plt", "ifuncs", "copies"] }
 
 [layout-dyn.models]
 # Nothing calls them.

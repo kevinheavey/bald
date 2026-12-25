@@ -32,13 +32,14 @@ theorem flat {n : Slice Std.U8} (ty : Std.U32) (a : n.val.length ≠ 11) (b : n.
   unfold Flat bald_gnu_section_policy.array_type
   simp only [a,b,ite_false]
 
-/-- Section `i` has the name, and all sections from before stay. A new one is empty, and has the type and the permissions (read, write and execute)
+/-- Section `i` has the name, and all sections from before stay. A new one is empty, and has the type and the flags (write, load, execute and thread-local)
 that the caller asks for. -/
 structure Found (out out' : OutSecs) (n : Slice Std.U8) (f : Std.U64) (ty : Std.U32) (i : OutputSectionId) : Prop where
   mode : out'.append_descriptions = out.append_descriptions
   names : Names out'
-  here : ∃ t, out'.secs.val[i.val]? = some t ∧ t.name = n ∧ (out.secs.val.length ≤ i.val → t.size = 0#u64 ∧ t.align = 1#u64 ∧ t.flags &&& 7#u64 = f &&& 7#u64 ∧ t.sh_type = ty)
+  here : ∃ t, out'.secs.val[i.val]? = some t ∧ t.name = n ∧ (out.secs.val.length ≤ i.val → t.size = 0#u64 ∧ t.align = 1#u64 ∧ t.flags &&& 1031#u64 = f &&& 1031#u64 ∧ t.sh_type = ty)
   kept : ∀ (k : Nat) s, out.secs.val[k]? = some s → ∃ t, out'.secs.val[k]? = some t ∧ Alike s t
+  types : ∀ (k : Nat) s t, out.secs.val[k]? = some s → out'.secs.val[k]? = some t → t.sh_type = s.sh_type ∨ k = i.val ∧ t.sh_type = bald_elf_types.SHT_PROGBITS
   grows : out'.secs.val.length ≤ out.secs.val.length + 1
   sole : ∀ j, out.secs.val.length ≤ j → j < out'.secs.val.length → j = i.val
 
@@ -66,11 +67,11 @@ theorem written (v : alloc.vec.Vec OutputSection) (k : Std.Usize) {r} (run : all
     exact (ParseRun.failed no).elim
 
 theorem Found.stay {out : OutSecs} (names : Names out) {n f ty i s} (at_ : out.secs.val[i.val]? = some s) (named : s.name = n) : Found out out n f ty i :=
-  ⟨rfl,names,⟨s,at_,named,fun out_ => absurd (List.getElem?_eq_some_iff.1 at_).1 (by omega)⟩,fun _ s x => ⟨s,x,rfl,rfl,rfl,rfl⟩,by omega,fun j a b => by omega⟩
+  ⟨rfl,names,⟨s,at_,named,fun out_ => absurd (List.getElem?_eq_some_iff.1 at_).1 (by omega)⟩,fun _ s x => ⟨s,x,rfl,rfl,rfl,rfl⟩,fun _ s t x y => .inl (by rw [Option.some.inj (x.symm.trans y)]),by omega,fun j a b => by omega⟩
 
 /-- One section can get another type if the section with the name is an old one. -/
-theorem Found.retype {out out' : OutSecs} {n f ty i} (h : Found out out' n f ty i) (old : i.val < out.secs.val.length) {v : alloc.vec.Vec OutputSection} {j : Nat} {s t : OutputSection} (at_ : out'.secs.val[j]? = some s)
-    (now : v.val = out'.secs.val.set j t) (alike : Alike s t) : Found out {out' with secs := v} n f ty i := by
+theorem Found.retype {out out' : OutSecs} {n f ty i} (h : Found out out' n f ty i) (old : i.val < out.secs.val.length) {v : alloc.vec.Vec OutputSection} {j : Nat} (own : j = i.val) {s t : OutputSection} (at_ : out'.secs.val[j]? = some s)
+    (now : v.val = out'.secs.val.set j t) (alike : Alike s t) (kind : t.sh_type = bald_elf_types.SHT_PROGBITS) : Found out {out' with secs := v} n f ty i := by
   have inside := (List.getElem?_eq_some_iff.1 at_).1
   have look (k : Nat) (x : OutputSection) (y : out'.secs.val[k]? = some x) : ∃ z, v.val[k]? = some z ∧ Alike x z := by
     rw [now]
@@ -80,7 +81,14 @@ theorem Found.retype {out out' : OutSecs} {n f ty i} (h : Found out out' n f ty 
       obtain rfl := Option.some.inj y
       exact ⟨t,List.getElem?_set_self inside,alike⟩
     · exact ⟨x,by rw [List.getElem?_set_ne e]; exact y,rfl,rfl,rfl,rfl⟩
-  refine ⟨h.mode,fun m k b => ?_,?_,fun k x y => ?_,by show v.val.length ≤ _; rw [now,List.length_set]; exact h.grows,
+  refine ⟨h.mode,fun m k b => ?_,?_,fun k x y => ?_,fun k x y a b => by
+    have b : v.val[k]? = _ := b
+    by_cases e : j = k
+    · subst e
+      rw [now,List.getElem?_set_self inside] at b
+      exact .inr ⟨own,by rw [← Option.some.inj b]; exact kind⟩
+    · rw [now,List.getElem?_set_ne e] at b
+      exact h.types k x y a b,by show v.val.length ≤ _; rw [now,List.length_set]; exact h.grows,
     fun m a b => h.sole m a (by have b : m < v.val.length := b; rwa [now,List.length_set] at b)⟩
   · obtain ⟨x,y,z⟩ := h.names m k b
     obtain ⟨w,l,_,_,r,_⟩ := look _ _ y
@@ -114,7 +122,7 @@ theorem next (v : alloc.vec.Vec OutputSection) (room : v.val.length < 2^32) {i} 
 
 /-- A new section at the end. -/
 theorem pushed {out : OutSecs} (names : Names out) {n : Slice Std.U8} {i : OutputSectionId} (i_ : i.val = out.secs.val.length) {s : OutputSection}
-    (named : s.name = n) (size : s.size = 0#u64) (align : s.align = 1#u64) {f ty} (rights : s.flags &&& 7#u64 = f &&& 7#u64) (kind : s.sh_type = ty) {v : alloc.vec.Vec OutputSection} (push : alloc.vec.Vec.push out.secs s = ok v)
+    (named : s.name = n) (size : s.size = 0#u64) (align : s.align = 1#u64) {f ty} (rights : s.flags &&& 1031#u64 = f &&& 1031#u64) (kind : s.sh_type = ty) {v : alloc.vec.Vec OutputSection} (push : alloc.vec.Vec.push out.secs s = ok v)
     {by_name} (bind : by_name = out.by_name ∨ by_name = (n,i) :: out.by_name) : Found out {out with secs := v, by_name := by_name} n f ty i := by
   have now : v.val = out.secs.val ++ [s] := by
     unfold alloc.vec.Vec.push at push
@@ -125,7 +133,7 @@ theorem pushed {out : OutSecs} (names : Names out) {n : Slice Std.U8} {i : Outpu
   have old (k : Nat) (x) (y : out.secs.val[k]? = some x) : v.val[k]? = some x := by
     rw [now,List.getElem?_append_left (List.getElem?_eq_some_iff.1 y).1]; exact y
   have new : v.val[i.val]? = some s := by rw [now,i_]; simp
-  refine ⟨rfl,fun m k b => ?_,⟨s,new,named,fun _ => ⟨size,align,rights,kind⟩⟩,fun k x y => ⟨x,old k x y,rfl,rfl,rfl,rfl⟩,by show v.val.length ≤ _; rw [now]; simp,
+  refine ⟨rfl,fun m k b => ?_,⟨s,new,named,fun _ => ⟨size,align,rights,kind⟩⟩,fun k x y => ⟨x,old k x y,rfl,rfl,rfl,rfl⟩,fun k x y a b => .inl (by rw [Option.some.inj ((old k x a).symm.trans b)]),by show v.val.length ≤ _; rw [now]; simp,
     fun m a b => by have b : m < v.val.length := b; rw [now] at b; simp at b; omega⟩
   rcases bind with rfl | rfl
   · obtain ⟨x,y,z⟩ := names m k b
@@ -142,10 +150,10 @@ theorem empty (n : Slice Std.U8) (f : Std.U64) (t : Std.U32) : Every (bald_layou
   unfold bald_layout_section_init.empty_section bald_layout_section_init.empty_section_owned
   refine Every.known rfl (Every.step fun _ _ => Every.step fun _ _ => Every.value ⟨rfl,rfl,rfl,rfl,rfl⟩)
 
-/-- A new section keeps the permissions. -/
-private theorem masked {m : Std.U64} (h : m &&& 7#u64 = 7#u64) (f : Std.U64) : (f &&& m) &&& 7#u64 = f &&& 7#u64 := by
+/-- A new section keeps these flags. -/
+private theorem masked {m : Std.U64} (h : m &&& 1031#u64 = 1031#u64) (f : Std.U64) : (f &&& m) &&& 1031#u64 = f &&& 1031#u64 := by
   apply UScalar.eq_of_val_eq
-  show ((f.bv &&& m.bv) &&& 7#64).toNat = (f.bv &&& 7#64).toNat
+  show ((f.bv &&& m.bv) &&& 1031#64).toNat = (f.bv &&& 1031#64).toNat
   rw [BitVec.and_assoc]
   congr 2
   exact congrArg UScalar.bv h
@@ -159,7 +167,7 @@ private theorem named : bald_layout_script_types.NAMED_FLAGS = ok 2415920135#u64
   simp only [a,b,c,d,lift,bind_ok]
   rfl
 
-private theorem known_flags : ∃ a b : Std.U64, bald_layout_script_types.NAMED_FLAGS = ok a ∧ bald_elf_types.SHF_GROUP = ok b ∧ (a &&& 7#u64 : Std.U64) = 7#u64 ∧ ((a ||| b) &&& 7#u64 : Std.U64) = 7#u64 :=
+private theorem known_flags : ∃ a b : Std.U64, bald_layout_script_types.NAMED_FLAGS = ok a ∧ bald_elf_types.SHF_GROUP = ok b ∧ (a &&& 1031#u64 : Std.U64) = 1031#u64 ∧ ((a ||| b) &&& 1031#u64 : Std.U64) = 1031#u64 :=
   ⟨2415920135#u64,512#u64,named,by unfold bald_elf_types.SHF_GROUP; rfl,rfl,rfl⟩
 
 theorem unique {out : OutSecs} (names : Names out) (room : out.secs.val.length < 2^32) (n : Slice Std.U8) (f : Std.U64) (t : Std.U32) :
@@ -288,13 +296,18 @@ private theorem primary {out : OutSecs} (names : Names out) {n f ty i} (run : ou
   obtain ⟨s,at_,named⟩ := names n i (ParseRun.same run)
   exact .stay names at_ named
 
-private theorem retagged {out : OutSecs} (names : Names out) (room : out.secs.val.length < 2^32) {n f t r} (added : out.bound_or_added n f t = ok r) (old : ¬r.1.2 = true) {j : Std.Usize} {w}
-    (write : alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice OutputSection) r.2.secs j = ok w) (u : Std.U32) :
-    Found out {r.2 with secs := w.2 {w.1 with sh_type := u}} n f t r.1.1 := by
+private theorem indexed {i : OutputSectionId} {j : Std.Usize} (h : i.index = ok j) : j.val = i.val := by
+  unfold OutputSectionId.index at h
+  simp only [lift,ok.injEq] at h
+  rw [← h]; simp
+
+private theorem retagged {out : OutSecs} (names : Names out) (room : out.secs.val.length < 2^32) {n f t r} (added : out.bound_or_added n f t = ok r) (old : ¬r.1.2 = true) {j : Std.Usize} (id : r.1.1.index = ok j) {w}
+    (write : alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice OutputSection) r.2.secs j = ok w) :
+    Found out {r.2 with secs := w.2 {w.1 with sh_type := bald_elf_types.SHT_PROGBITS}} n f t r.1.1 := by
   obtain ⟨h,same⟩ := bound_or names room _ _ _ _ added
   obtain ⟨at_,put⟩ := written r.2.secs j write
   obtain ⟨_,here,_⟩ := h.here
-  refine h.retype ?_ at_ (put _) ⟨rfl,rfl,rfl,rfl⟩
+  refine h.retype ?_ (indexed id) at_ (put _) ⟨rfl,rfl,rfl,rfl⟩ rfl
   rw [← congrArg (·.secs.val.length) (same (by simpa using old))]
   exact (List.getElem?_eq_some_iff.1 here).1
 
@@ -306,7 +319,7 @@ theorem ordinary {out : OutSecs} (names : Names out) (room : out.secs.val.length
   every_path
   all_goals first
     | exact (bound_or names room _ _ _ _ (by assumption)).1
-    | exact retagged names room (by assumption) (by assumption) (by assumption) _
+    | exact retagged names room (by assumption) (by assumption) (by assumption) (by assumption)
     | exact orphan_after names room (by assumption) (by assumption) _ _
     | exact primary names (by assumption)
 
@@ -338,28 +351,31 @@ theorem plain {out : OutSecs} (mode : out.append_descriptions = false) (names : 
   exact ordinary names room false n f t kind
 
 /-- A table has its section: `after` differs from `before` only in section `k`, which has the name, the size and the alignment `align`, or a larger one
-that it had before. A new section has the type and the permissions that Bald asks for, and an old one loses no flag. -/
+that it had before. A new section has the type and the flags that Bald asks for, and an old one loses no flag. -/
 structure Table (before after : OutSecs) (n : Slice Std.U8) (f : Std.U64) (ty : Std.U32) (k : OutputSectionId) (size align : Std.U64) : Prop where
   mode : after.append_descriptions = before.append_descriptions
   names : Names after
   here : ∃ t, after.secs.val[k.val]? = some t ∧ t.name = n ∧ t.size = size ∧
-    (before.secs.val.length ≤ k.val → t.align.val = max 1 align.val ∧ t.flags &&& 7#u64 = f &&& 7#u64 ∧ t.sh_type = ty) ∧
+    (before.secs.val.length ≤ k.val → t.align.val = max 1 align.val ∧ t.flags &&& 1031#u64 = f &&& 1031#u64 ∧ t.sh_type = ty) ∧
     (∀ s, before.secs.val[k.val]? = some s → t.align.val = max s.align.val align.val ∧ s.flags &&& t.flags = s.flags ∧ s.name = n)
-  others : ∀ (j : Nat) s, j ≠ k.val → before.secs.val[j]? = some s → ∃ u, after.secs.val[j]? = some u ∧ Alike s u
+  others : ∀ (j : Nat) s, j ≠ k.val → before.secs.val[j]? = some s → ∃ u, after.secs.val[j]? = some u ∧ Alike s u ∧ u.sh_type = s.sh_type
   grows : after.secs.val.length ≤ before.secs.val.length + 1
+  /-- An old section gets no flag but those that Bald asks for. -/
+  stays : ∀ s t, before.secs.val[k.val]? = some s → after.secs.val[k.val]? = some t →
+    (t.flags = s.flags ∨ t.flags = s.flags ||| f) ∧ (t.sh_type = s.sh_type ∨ t.sh_type = bald_elf_types.SHT_PROGBITS)
   /-- No other section is new. -/
   sole : ∀ j, before.secs.val.length ≤ j → j < after.secs.val.length → j = k.val
 
 /-- Writing the size into the section that was found. -/
 theorem Found.table {before mid : OutSecs} {n f ty k} (h : Found before mid n f ty k) {old new : OutputSection} (at_ : mid.secs.val[k.val]? = some old) (named : new.name = old.name)
-    {align : Std.U64} (aligned : new.align = core.cmp.impls.OrdU64.max old.align align) (rights : new.flags = old.flags ∨ new.flags = old.flags ||| f) (kind : old.sh_type = ty → new.sh_type = ty) {v : alloc.vec.Vec OutputSection} (now : v.val = mid.secs.val.set k.val new) :
+    {align : Std.U64} (aligned : new.align = core.cmp.impls.OrdU64.max old.align align) (rights : new.flags = old.flags ∨ new.flags = old.flags ||| f) (kind : new.sh_type = old.sh_type ∨ new.sh_type = bald_elf_types.SHT_PROGBITS ∧ ty = bald_elf_types.SHT_PROGBITS) {v : alloc.vec.Vec OutputSection} (now : v.val = mid.secs.val.set k.val new) :
     Table before {mid with secs := v} n f ty k new.size align := by
   have inside := (List.getElem?_eq_some_iff.1 at_).1
   obtain ⟨t,x,name_,fresh⟩ := h.here
   obtain rfl : t = old := Option.some.inj (x.symm.trans at_)
   have max_ : new.align.val = max t.align.val align.val := by
     rw [aligned]; simp
-  refine ⟨h.mode,fun m j b => ?_,⟨new,by show v.val[k.val]? = _; rw [now]; exact List.getElem?_set_self inside,named.trans name_,rfl,fun out => ?_,fun s y => ?_⟩,fun j s ne y => ?_,?_,fun j a b => h.sole j a (by have b : j < v.val.length := b; rwa [now,List.length_set] at b)⟩
+  refine ⟨h.mode,fun m j b => ?_,⟨new,by show v.val[k.val]? = _; rw [now]; exact List.getElem?_set_self inside,named.trans name_,rfl,fun out => ?_,fun s y => ?_⟩,fun j s ne y => ?_,?_,fun s u y z => ?_,fun j a b => h.sole j a (by have b : j < v.val.length := b; rwa [now,List.length_set] at b)⟩
   · obtain ⟨s,y,z⟩ := h.names m j b
     show ∃ s, v.val[j.val]? = _ ∧ _
     rw [now]
@@ -369,17 +385,17 @@ theorem Found.table {before mid : OutSecs} {n f ty k} (h : Found before mid n f 
       exact ⟨new,by rw [← e]; exact List.getElem?_set_self inside,named.trans z⟩
     · exact ⟨s,by rw [List.getElem?_set_ne e]; exact y,z⟩
   · obtain ⟨_,one,right,type_⟩ := fresh out
-    refine ⟨by rw [max_,one]; rfl,?_,kind type_⟩
+    refine ⟨by rw [max_,one]; rfl,?_,kind.elim (·.trans type_) fun e => e.1.trans e.2.symm⟩
     rcases rights with e | e
     · rw [e,right]
     · rw [e]
       apply UScalar.eq_of_val_eq
-      have right : t.flags.bv &&& 7#64 = f.bv &&& 7#64 := congrArg UScalar.bv right
-      show ((t.flags.bv ||| f.bv) &&& 7#64).toNat = (f.bv &&& 7#64).toNat
+      have right : t.flags.bv &&& 1031#64 = f.bv &&& 1031#64 := congrArg UScalar.bv right
+      show ((t.flags.bv ||| f.bv) &&& 1031#64).toNat = (f.bv &&& 1031#64).toNat
       congr 1; ext i h
       have := congrArg (·[i]) right
       simp only [BitVec.getElem_and,BitVec.getElem_or] at this ⊢
-      revert this; cases t.flags.bv[i] <;> cases f.bv[i] <;> cases (7#64)[i] <;> simp
+      revert this; cases t.flags.bv[i] <;> cases f.bv[i] <;> cases (1031#64)[i] <;> simp
   · obtain ⟨u,z,_,a,named_,same⟩ := h.kept _ s y
     obtain rfl : u = t := Option.some.inj (z.symm.trans at_)
     refine ⟨by rw [max_,a],?_,named_.symm.trans name_⟩
@@ -391,9 +407,19 @@ theorem Found.table {before mid : OutSecs} {n f ty k} (h : Found before mid n f 
     · show (u.flags.bv &&& (u.flags.bv ||| f.bv)).toNat = u.flags.bv.toNat
       congr 1; ext i; simp +contextual
   · obtain ⟨u,z,w⟩ := h.kept j s y
-    exact ⟨u,by show v.val[j]? = _; rw [now,List.getElem?_set_ne (Ne.symm ne)]; exact z,w⟩
+    exact ⟨u,by show v.val[j]? = _; rw [now,List.getElem?_set_ne (Ne.symm ne)]; exact z,w,(h.types j s u y z).resolve_right fun e => ne e.1⟩
   · show v.val.length ≤ _
     rw [now,List.length_set]; exact h.grows
+  · have z : v.val[k.val]? = _ := z
+    rw [now,List.getElem?_set_self inside] at z
+    obtain rfl := Option.some.inj z
+    obtain ⟨w,at',_,_,_,same⟩ := h.kept _ s y
+    obtain rfl : w = t := Option.some.inj (at'.symm.trans at_)
+    rw [← same]
+    refine ⟨rights,?_⟩
+    rcases kind with e | e
+    · rw [e]; exact (h.types _ s w y at_).imp_right And.right
+    · exact .inr e.1
 
 #print axioms payload
 end PayloadSections
