@@ -105,8 +105,14 @@ structure Loads (outs outs' : Slice Step.Section) (order : Slice LoadBody.Id) (o
   padded : Padded (ruled o bss) order ss ss'
   keeps : ss'.length = ss.length ∧ ∀ (k : Nat) s s', ss[k]? = some s → ss'[k]? = some s' →
     s'.flags = s.flags ∧ s'.sh_type = s.sh_type ∧ s.size.val ≤ s'.size.val
+  aligns : ∀ (k : Nat) s s', ss[k]? = some s → ss'[k]? = some s' → s'.align = s.align
   /-- The addresses go from the end of the headers to `top`, which the sizes and the number of LOADs `n` limit. -/
   near : Near (ruled o bss) T order ss ss' n (UScalar.val (ty := .U64) o.base + UScalar.val (ty := .U64) o.headers) top
+
+/-- The output sections are those of the order, apart from sections that are not loaded. Only offsets of sections without memory differ. -/
+structure Covers (ss' : List Step.Section) (a : BaldStage.Addresses) : Prop where
+  listed : ∀ o ∈ a.outputs, o.flags.val.testBit 1 → ∃ t ∈ ss', loaded t ∧ o = { staged t with offset := o.offset } ∧ (Lives o → o = staged t)
+  shown : ∀ t ∈ ss', loaded t → ∃ o ∈ a.outputs, o = { staged t with offset := o.offset }
 
 /-- What the RELRO range says of sections with places. It ends on a page, covers all that RELRO protects, and nothing that stays writable
 from its start on, except for the header of a lazy GOT. -/
@@ -136,7 +142,7 @@ theorem assigned {outs : Slice Step.Section} {order : Slice LoadBody.Id} {ss : L
       FilePlaces.Placed (over filed outs') (over filed final_) order finish.val A.file.val ∧
       ∀ a : BaldStage.Addresses, a.outputs = final_.val.map staged → a.segments = A.segments.val.map (fun g => final (mapped g)) →
         a.finish = finish.val → Paged a (UScalar.val (ty := .U64) o.pages.load) → a.headers ≤ o.headers.val →
-        Sited (outs.val.map staged) a ∧ Runs (ss'.map staged) a ∧ Ends (ruled o bss) T ss ss' a ∧
+        Sited (outs.val.map staged) a ∧ Covers ss' a ∧ Runs (ss'.map staged) a ∧ Ends (ruled o bss) T ss ss' a ∧
           (o.separate = .Loadable → ∀ h ∈ a.loads, h.segment.offset + h.segment.filesz ≤ a.finish) ∧
           (RelroPlace.Ahead (ruled o bss) T ss ss' → Fenced A.relro a) ∧ ∃ low ≤ o.base.val, o.base.val < low + UScalar.val (ty := .U64) o.pages.load ∧ Held low A.memory.val ((ss.map LoadCosts.hang).sum + o.word.val) a := by
   unfold assign at run
@@ -243,6 +249,9 @@ theorem assigned {outs : Slice Step.Section} {order : Slice LoadBody.Id} {ss : L
     have kept := (laid (alone (w.val.map final) (UScalar.val (ty := .U64) o.pages.load) file'.val) rfl rfl
       ⟨R.small,Nat.dvd_refl _,R.pages.1⟩).1.same.2 k (staged s) (staged s') (by simp [f]) (by simp [f'])
     exact ⟨kept.1,kept.2.1,kept.2.2.1⟩
+  have aligns_ : ∀ (k : Nat) s s', ss[k]? = some s → ss'[k]? = some s' → s'.align = s.align := fun k s s' f f' =>
+    ((laid (alone (w.val.map final) (UScalar.val (ty := .U64) o.pages.load) file'.val) rfl rfl
+      ⟨R.small,Nat.dvd_refl _,R.pages.1⟩).1.same.2 k (staged s) (staged s') (by simp [f]) (by simp [f'])).2.2.2
   obtain ⟨r₃,outs₅,file₃,runU',placed⟩ := FilePlaces.placed ord file' power
   obtain ⟨rfl,rfl,rfl⟩ : r₃ = .Ok u₂ ∧ outs₅ = outs₄ ∧ file₃ = file₂ := by
     have := runU'.symm.trans runU
@@ -334,7 +343,7 @@ theorem assigned {outs : Slice Step.Section} {order : Slice LoadBody.Id} {ss : L
     · exact le_trans (r.covers i s s' ⟨s',f',l⟩ f f' h).2 reach
     · obtain ⟨-,n,small,lazy_,far⟩ := r.leaves i s s' start ⟨s',f',l⟩ f f' h live is le
       exact ⟨n,small,lazy_,by show start.val + length.val ≤ _; rw [stop]; exact far⟩
-  refine ⟨outs',over unfiled outs₅,file',bss,ss',by rw [over_comp],⟨row',others,runB,padded,keeps,isA ▸ near⟩,shields,by rw [there]; exact placed,fun a outputs segments ends paged heads => ?_⟩
+  refine ⟨outs',over unfiled outs₅,file',bss,ss',by rw [over_comp],⟨row',others,runB,padded,keeps,aligns_,isA ▸ near⟩,shields,by rw [there]; exact placed,fun a outputs segments ends paged heads => ?_⟩
   have segments : a.segments = w.val.map final := by
     rw [segments,vec_val,List.map_map]; rfl
   let a₀ : BaldStage.Addresses := { a with outputs := outs'.val.map staged }
@@ -343,8 +352,28 @@ theorem assigned {outs : Slice Step.Section} {order : Slice LoadBody.Id} {ss : L
   have L₀ := (laid a₀ segments ends ⟨paged.small,paged.divides,paged.valid⟩).1
   obtain ⟨down,-,close⟩ := down
   have sizes : size.val + base'.val = o.headers.val + o.base.val := sizes
-  refine ⟨refiled (sited N L₀ rfl (show a.headers ≤ size.val by omega)) same,L.runs,(laid a segments ends paged).2.1,
+  refine ⟨refiled (sited N L₀ rfl (show a.headers ≤ size.val by omega)) same,?covers,L.runs,(laid a segments ends paged).2.1,
     fun e => (laid a segments ends paged).2.2.1 (by show DefaultCalls.separate o.separate = _; rw [e]; rfl),fun ahead some_ => ?_,base'.val,down,close,?_⟩
+  case covers =>
+    refine ⟨fun x mem on => ?_,fun t mem l => ?_⟩
+    · obtain ⟨k,f⟩ := List.mem_iff_getElem?.mp mem
+      obtain ⟨t,g⟩ : ∃ t, outs'.val[k]? = some t := by
+        have lt := (List.getElem?_eq_some_iff.mp f).1
+        rw [same.1,List.length_map] at lt
+        exact ⟨_,List.getElem?_eq_getElem lt⟩
+      obtain ⟨e,still⟩ := same.2 k (staged t) x (by simp [g]) f
+      have on : t.flags.val.testBit 1 := by rw [e] at on; exact on
+      refine ⟨t,?_,(allocated_bit t).mpr on,e,fun l => still (by rw [e] at l; exact l)⟩
+      by_cases here : k ∈ order.val.map LoadBody.number
+      · obtain ⟨i,-,-,q⟩ := N.at here
+        exact List.mem_of_getElem? (q.trans g)
+      · exact absurd (N.whole k t (by rw [← N.others.2 k here]; exact g) on) here
+    · have m : some t ∈ order.val.map fun id => outs'.val[LoadBody.number id]? := by rw [N.after.row]; exact List.mem_map_of_mem mem
+      obtain ⟨id,-,e⟩ := List.mem_map.mp m
+      obtain ⟨o,f⟩ : ∃ o, a.outputs[LoadBody.number id]? = some o := by
+        have lt := (List.getElem?_eq_some_iff.mp e).1
+        exact ⟨_,List.getElem?_eq_getElem (by rw [same.1,List.length_map]; exact lt)⟩
+      exact ⟨o,List.mem_of_getElem? f,(same.2 _ (staged t) o (by simp [e]) f).1⟩
   rotate_left
   · have both : ∀ x ∈ a.outputs, x.flags.val.testBit 1 → ∃ t ∈ ss', loaded t ∧ x = { staged t with offset := x.offset } := fun x mem on => by
       obtain ⟨k,f⟩ := List.mem_iff_getElem?.mp mem

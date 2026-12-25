@@ -1,3 +1,4 @@
+import ThreadOrder
 import DefaultStage
 import DefaultOrder
 import RankFits
@@ -31,6 +32,11 @@ structure Ready (now : Bool) (outs : Slice Step.Section) (o : bald_layout_defaul
 structure Plain (o : bald_layout_default_addresses.Options) (T : Step.Section → bald_layout_builtin_step.plain.Traits) (ss : List Step.Section) : Prop where
   stored : ∀ s ∈ ss, (T s).relro = true → LoadPlace.zero s = true → LoadPlace.overlay s = true
   lazy_ : ∀ s ∈ ss, (T s).relro = true → (T s).lazy = true → o.lazy.val = 0
+
+/-- The thread-local sections are writable data with contents, and memory ends far enough below the top. -/
+structure Threaded (outs : Slice Step.Section) (ss : List Step.Section) (top : Nat) : Prop where
+  kind : ∀ s ∈ outs.val, s.flags.val.testBit 10 → s.flags.val.testBit 1 ∧ s.flags.val.testBit 0 ∧ 0 < s.size.val
+  room : ∀ s ∈ ss, ThreadStage.local_ s → top + s.align.val ≤ 2^47
 
 /-- At most one section has the rank of `.got.plt`. -/
 theorem Ready.alone {now : Bool} {outs : Slice Step.Section} {o : bald_layout_default_addresses.Options} {r : bald_layout_segments.Grouping}
@@ -70,7 +76,10 @@ theorem placed (total : SectionKeys.Total σ)
           ∀ a : BaldStage.Addresses, a.outputs = final_.val.map staged →
             a.segments = A.segments.val.map (fun g => final (DefaultCalls.mapped g)) → a.finish = finish.val →
             Paged a (UScalar.val (ty := .U64) o.pages.load) → a.headers ≤ o.headers.val →
-            Sited (outs.val.map staged) a ∧ Runs (ss'.map staged) a ∧ Ends (DefaultStage.ruled o bss) T ss ss' a ∧
+            Sited (outs.val.map staged) a ∧
+            (Threaded outs ss (A.memory.val + ((ss.map LoadCosts.hang).sum + o.word.val)) →
+              LayoutPlaces.Threads (a.outputs.map TlsStage.view) a.loads ∧ LayoutPlaces.Leading (a.outputs.map TlsStage.view)) ∧
+            Ends (DefaultStage.ruled o bss) T ss ss' a ∧
             (o.separate = .Loadable → ∀ h ∈ a.loads, h.segment.offset + h.segment.filesz ≤ a.finish) ∧ (o.relro = true → DefaultStage.Fenced A.relro a) ∧
             (∃ low ≤ UScalar.val (ty := .U64) o.base, UScalar.val (ty := .U64) o.base < low + UScalar.val (ty := .U64) o.pages.load ∧ Held low A.memory.val ((ss.map LoadCosts.hang).sum + o.word.val) a) ∧
             -- The end of all memory, from the sizes and alignments.
@@ -78,7 +87,7 @@ theorem placed (total : SectionKeys.Total σ)
               20 * (UScalar.val (ty := .U64) o.pages.load + UScalar.val (ty := .U64) o.pages.relro) +
               ((ss.map (LoadCosts.needs (DefaultStage.ruled o bss) T)).sum + o.word.val + UScalar.val (ty := .U64) o.pages.relro) := by
   have on : (DefaultStage.ruled { o with relro := true } none).relro = true := rfl
-  obtain ⟨order,outs',align,run,perm,len,each,good,final_,pairs,behind,phased,-,-⟩ :=
+  obtain ⟨order,outs',align,run,perm,len,each,good,final_,pairs,behind,phased,⟨-,tops⟩,raised⟩ :=
     DefaultOrder.arranged total native on tests R.sections inst inputs ranks shared
   obtain ⟨ss,row,usual,count,whole⟩ := DefaultOrder.usable perm len (fun s m => (good s m).2) final_
   refine ⟨order,outs',run,fun v g A outs₂ groups is go low => ?_⟩
@@ -232,7 +241,7 @@ theorem placed (total : SectionKeys.Total σ)
           · exact ((Bool.and_eq_true _ _).mp ((ahead relro).before m j x t lt' h f' lx own wx (.inl shut.2.2))).2
         have := plain.stored x (List.mem_of_getElem? h) kept zero
         rw [own] at this; cases this
-  obtain ⟨sited,runs,closed,extent,fenced,held⟩ := all_ a outputs segments ends paged heads
+  obtain ⟨sited,covers,runs,closed,extent,fenced,held⟩ := all_ a outputs segments ends paged heads
   -- There are at most 20 LOADs.
   have few : v.val.length ≤ 20 := by
     obtain ⟨v',run',loads_⟩ := LoadGroups.grouped r (over grouped outs') order.slice (ss.map grouped) (ordered row) R.grouping.1
@@ -273,7 +282,97 @@ theorem placed (total : SectionKeys.Total σ)
       unfold SectionLoads.perm
       rw [show SectionLoads.writable (grouped s) = SectionLoads.writable (grouped t) from w,
         show ((grouped s).flags &&& 4#u64 != 0#u64) = ((grouped t).flags &&& 4#u64 != 0#u64) from x]
-  refine ⟨sited.earlier (by simp [len]) fun k x y f f' => ?_,runs,closed,extent,fun relro => fenced (ahead relro),held,?_⟩
+  refine ⟨sited.earlier (by simp [len]) fun k x y f f' => ?_,?threads,closed,extent,fun relro => fenced (ahead relro),held,?_⟩
+  case threads =>
+    intro given
+    have code {y : Step.Section} (my : y ∈ ss) (ly : loaded y) (wy : y.flags.val.testBit 0) : y.flags.val.testBit 2 = false := by
+      have := usual.split y my ly (by unfold SectionLoads.writable; exact bne_iff_ne.mpr ((wrote y).mpr wy))
+      rw [UScalar.eq_equiv,UScalar.val_and] at this
+      have this : y.flags.val &&& 4 = 0 := this
+      rw [(RankFits.bits y.flags.val).2.2.1] at this
+      cases z : y.flags.val.testBit 2 <;> simp [z] at this ⊢
+    -- What the input says of a section in the order.
+    have kind {y : Step.Section} (my : y ∈ ss) (t : y.flags.val.testBit 10) : y.flags.val.testBit 1 ∧ y.flags.val.testBit 0 ∧ 0 < y.size.val := by
+      obtain ⟨k,f⟩ := List.mem_iff_getElem?.mp my
+      obtain ⟨n,-,g⟩ := fetch f
+      obtain ⟨x,h,kept⟩ := back g
+      have fl : y.flags = x.flags := by rw [kept.same]
+      have sz : y.size = x.size := by rw [kept.same]
+      rw [fl] at t ⊢; rw [sz]
+      exact given.kind x (List.mem_of_getElem? h) t
+    have B : ThreadStage.Block ss := ThreadOrder.block (fun s m => (good s (in_ m)).1)
+      ((pair pairs).imp fun h a b => h ((wrote _).mpr a) ((wrote _).mpr b)) (fun s m l => (kind m l.2).2.1) usual.front
+      (fun i j s t lt f g w l => (wrote t).mp (wide lt f g ((wrote s).mpr w) l)) fun s m l w => code m l w
+    have B' := B.moved loads.keeps.1 loads.keeps.2
+    -- From a placed section to the one before.
+    have old {k : Nat} {s' : Step.Section} (f : ss'[k]? = some s') : ∃ s, ss[k]? = some s ∧ s'.flags = s.flags ∧ s'.align = s.align ∧ s.size.val ≤ s'.size.val := by
+      obtain ⟨s,g⟩ : ∃ s, ss[k]? = some s := ⟨_,List.getElem?_eq_getElem (by rw [← loads.keeps.1]; exact (List.getElem?_eq_some_iff.mp f).1)⟩
+      obtain ⟨a,-,b⟩ := loads.keeps.2 k s s' g f
+      exact ⟨s,g,a,loads.aligns k s s' g f,b⟩
+    have front' (i j : Nat) (s t : Step.Section) (lt : i < j) (f : ss'[i]? = some s) (g : ss'[j]? = some t) (l : loaded t) : loaded s := by
+      obtain ⟨s₀,f₀,a,-⟩ := old f
+      obtain ⟨t₀,g₀,b,-⟩ := old g
+      rw [allocated_bit,a,← allocated_bit]
+      exact usual.front i j s₀ t₀ lt f₀ g₀ (by rw [allocated_bit,← b,← allocated_bit]; exact l)
+    have same {s' : Step.Section} (m : s' ∈ ss') (l : ThreadStage.local_ s') : ∃ s ∈ ss, ThreadStage.local_ s ∧ s'.align = s.align ∧ s.size.val ≤ s'.size.val := by
+      obtain ⟨k,f⟩ := List.mem_iff_getElem?.mp m
+      obtain ⟨s,g,a,b,c⟩ := old f
+      exact ⟨s,List.mem_of_getElem? g,⟨by rw [allocated_bit,← a,← allocated_bit]; exact l.1,by rw [← a]; exact l.2⟩,b,c⟩
+    have alloc : ∀ x ∈ a.outputs, x.flags.val.testBit 10 → 0 < x.size.val → x.flags.val.testBit 1 := fun x m t _ => by
+      obtain ⟨k,f⟩ := List.mem_iff_getElem?.mp m
+      obtain ⟨y,g⟩ : ∃ y, (outs'.val.map staged)[k]? = some y := ⟨_,List.getElem?_eq_getElem (by rw [← sited.same.1]; exact (List.getElem?_eq_some_iff.mp f).1)⟩
+      have fl := (sited.same.2 k y x g f).1
+      obtain ⟨z,h,rfl⟩ : ∃ z, outs'.val[k]? = some z ∧ staged z = y := by simpa using g
+      obtain ⟨w,h',kept⟩ := back h
+      have e : x.flags = w.flags := by rw [fl]; show z.flags = _; rw [kept.same]
+      rw [e] at t ⊢
+      exact (given.kind w (List.mem_of_getElem? h') t).1
+    have power {s : Step.Section} (m : s ∈ ss) : s.align.val = 2^s.align.val.log2 := by
+      have := usual.aligns s m
+      simp only [Relr.Dynamic.Place.valid,Bool.and_eq_true,beq_iff_eq] at this
+      exact this.1
+    -- `.tbss` can pass the end of memory by its own size and the padding.
+    have ends {s : Step.Section} (m : s ∈ ss') (l : loaded s) : LoadBody.fin s ≤ A.memory.val + ((ss.map LoadCosts.hang).sum + o.word.val) := by
+      obtain ⟨h,all_,le⟩ := LoadCosts.hung (rules := DefaultStage.ruled o bss) (order := order.slice) (ss := ss) row.once
+      have le : LoadBody.upTo h ss.length ≤ (ss.map LoadCosts.hang).sum + o.word.val := le
+      cases v : LoadPlace.overlay s with
+      | true => have := (loads.near.hangs h all_ s m l v).2; omega
+      | false => have := (loads.near.below s m l v).2; omega
+    refine ⟨ThreadStage.threads loads.near runs B' front' covers alloc (fun s m l => ?_) fun s m l t mt lt => ?_,
+      ThreadStage.leading loads.near B' front' covers alloc (fun s m l => ?_) (fun s m l => ?_) (most := align.val) (fun s m l => ?_) fun i s f l first_ => ?_⟩
+    · obtain ⟨s₀,m₀,-,e,-⟩ := same m l; rw [e]; exact power m₀
+    · obtain ⟨t₀,m₀,l₀,e,-⟩ := same mt lt
+      have a := given.room t₀ m₀ l₀
+      have b := ends m l.1
+      unfold LoadBody.fin at b
+      rw [e]; omega
+    · obtain ⟨s₀,m₀,l₀,-,le⟩ := same m l; have := (kind m₀ l₀.2).2.2; omega
+    · obtain ⟨s₀,m₀,-,e,-⟩ := same m l; rw [e]; exact power m₀
+    · obtain ⟨s₀,m₀,l₀,e,-⟩ := same m l
+      rw [e]; exact tops s₀ (in_ m₀) (by
+        have t := l₀.2
+        rw [← bne_iff_ne,SectionStep.flag s₀.flags 1024#u64 10 rfl]; exact t)
+    · obtain ⟨s₀,g,fl,al,-⟩ := old f
+      have at_ {k : Nat} {id} (h : order.val[k]? = some id) : outs'.val[DefaultOrder.number id]? = ss[k]? := by
+        have := congrArg (·[k]?) row.row
+        simp only [List.getElem?_map] at this
+        rw [show order.slice.val[k]? = some id from h] at this
+        cases w : ss[k]? with
+        | none => rw [w] at this; cases this
+        | some x => rw [w] at this; exact Option.some.inj this
+      obtain ⟨id,h⟩ : ∃ id, order.val[i]? = some id := by
+        have := congrArg List.length row.row
+        simp only [List.length_map] at this
+        exact ⟨_,List.getElem?_eq_getElem (by rw [show order.val.length = ss.length from this]; exact (List.getElem?_eq_some_iff.mp g).1)⟩
+      have bit (x : Step.Section) : x.flags &&& 1024#u64 ≠ 0#u64 ↔ x.flags.val.testBit 10 := by
+        rw [← bne_iff_ne,SectionStep.flag x.flags 1024#u64 10 rfl]
+      rw [al]
+      refine raised i id s₀ h ((at_ h).trans g) ((bit s₀).mpr (by rw [← fl]; exact l.2)) fun j id' t lt h' q => ?_
+      rw [at_ h'] at q
+      obtain ⟨t',q'⟩ : ∃ t', ss'[j]? = some t' := ⟨_,List.getElem?_eq_getElem (by rw [loads.keeps.1]; exact (List.getElem?_eq_some_iff.mp q).1)⟩
+      have := first_ j t' lt q'
+      rw [(loads.keeps.2 j t t' q q').1,← bit] at this
+      exact not_not.mp this
   · obtain ⟨s,g,rfl⟩ : ∃ s, outs.val[k]? = some s ∧ staged s = x := by simpa using f
     obtain ⟨t,g',rfl⟩ : ∃ t, outs'.val[k]? = some t ∧ staged t = y := by simpa using f'
     obtain ⟨u,h,kept⟩ := back g'

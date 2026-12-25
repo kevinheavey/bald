@@ -463,6 +463,10 @@ structure Near (rules : bald_layout_builtin_step.plain.Rules) (T : Step.Section 
   /-- `.tbss` can pass the end of memory. -/
   hangs : ∀ h, LoadBody.Hung rules order ss (fun _ => True) h → ∀ s ∈ ss', loaded s → LoadPlace.overlay s = true →
     low ≤ s.addr.val ∧ LoadBody.fin s ≤ top + LoadBody.upTo h ss.length
+  /-- Every section has its alignment, `.tbss` too. -/
+  level : ∀ s ∈ ss', loaded s → s.addr.val % s.align.val = 0
+  ahead : ∀ (i j : Nat) s t, i < j → ss'[i]? = some s → ss'[j]? = some t → loaded s → loaded t → LoadPlace.overlay s = false → LoadPlace.overlay t = false →
+    LoadBody.fin s ≤ t.addr.val
   /-- In a run of thread-local sections with the same permissions, a `.tbss` section comes behind the others: they come before the first
   `.tbss` section, or are one too. -/
   threads : ∀ (i j : Nat) s t, i < j → ss'[i]? = some s → ss'[j]? = some t →
@@ -660,7 +664,8 @@ theorem layout {F : Type} (inst : core.ops.function.Fn F Step.Section bald_layou
   have near : Near rules T order ss ss' v.val.length c.address.val c'.address.val := by
     have in_ {k : Nat} (h : ∃ s, ss'[k]? = some s ∧ loaded s) : LoadLayout.Covered (v.val.map opened) (v.val.map opened).length k :=
       h.elim fun _ h => covered h.1 h.2
-    refine ⟨⟨fun e i s s' p => L.shield.shut e i s s' (in_ p),fun i j s s' t t' p q => L.shield.pages i j s s' t t' (in_ p) (in_ q)⟩,?_,fun s mem l own => ?_,fun h all_ s mem l own => ?_,fun i j s t lt f f' all_ own first_ => ?_⟩
+    refine ⟨⟨fun e i s s' p => L.shield.shut e i s s' (in_ p),fun i j s s' t t' p q => L.shield.pages i j s s' t t' (in_ p) (in_ q)⟩,?_,fun s mem l own => ?_,fun h all_ s mem l own => ?_,fun s mem l => ?_,
+      fun i j s t lt f f' l l' o o' => (spread.ahead i j s t (covered f l) (covered f' l') lt f f').1 o o',fun i j s t lt f f' all_ own first_ => ?_⟩
     · have := L.reach ss.length fun k g _ f => by
         obtain ⟨g₀,mem,rfl⟩ := List.mem_map.mp (List.mem_of_getElem? f)
         exact (inside g₀ mem).2
@@ -672,6 +677,9 @@ theorem layout {F : Type} (inst : core.ops.function.Fn F Step.Section bald_layou
       exact L.hangs h (fun i s _ => all_ i s trivial) ss.length (fun k g _ f => by
         obtain ⟨g₀,mem,rfl⟩ := List.mem_map.mp (List.mem_of_getElem? f)
         exact (inside g₀ mem).2) k s (covered f l) f own
+    · obtain ⟨k,f⟩ := List.mem_iff_getElem?.mp mem
+      obtain ⟨s₀,-,m,-⟩ := spread.back (covered f l) f
+      rw [m.kinds.2.2]; exact m.«at».1
     · obtain ⟨g,mem,a',b'⟩ := loads.run (p := SectionLoads.perm (grouped s)) (Nat.le_of_lt lt)
         (by have := (List.getElem?_eq_some_iff.mp f').1; rw [List.length_map,← len]; exact this) fun k a' b' => by
           obtain ⟨x,q,l,local_,same⟩ := all_ k a' b'

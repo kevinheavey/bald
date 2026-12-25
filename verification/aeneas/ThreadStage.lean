@@ -21,12 +21,29 @@ structure Block (ss' : List Step.Section) : Prop where
 variable {rules : bald_layout_builtin_step.plain.Rules} {T : Step.Section → bald_layout_builtin_step.plain.Traits} {order : Slice LoadBody.Id}
   {ss ss' : List Step.Section} {n low top : Nat} {a : BaldStage.Addresses}
 
-/-- Every output section with thread-local data has its place in the order. Only offsets of sections without memory differ. -/
-def Listed (ss' : List Step.Section) (a : BaldStage.Addresses) : Prop :=
-  ∀ o ∈ a.outputs, o.flags.val.testBit 1 → ∃ t ∈ ss', loaded t ∧ o = { staged t with offset := o.offset } ∧ (Lives o → o = staged t)
+/-- Placing sections keeps the block. -/
+theorem Block.moved (B : Block ss) (len : ss'.length = ss.length) (keeps : ∀ (k : Nat) s s', ss[k]? = some s → ss'[k]? = some s' →
+    s'.flags = s.flags ∧ s'.sh_type = s.sh_type ∧ s.size.val ≤ s'.size.val) : Block ss' := by
+  have back {k : Nat} {s' : Step.Section} (f : ss'[k]? = some s') : ∃ s, ss[k]? = some s ∧ s'.flags = s.flags ∧ s'.sh_type = s.sh_type ∧ (local_ s' ↔ local_ s) := by
+    obtain ⟨s,g⟩ : ∃ s, ss[k]? = some s := ⟨_,List.getElem?_eq_getElem (by rw [← len]; exact (List.getElem?_eq_some_iff.mp f).1)⟩
+    obtain ⟨a,b,-⟩ := keeps k s s' g f
+    exact ⟨s,g,a,b,by unfold local_; rw [allocated_bit,allocated_bit,a]⟩
+  constructor
+  · intro i j s t le f g ls lt k a b
+    obtain ⟨s₀,f₀,fl,-,ls₀⟩ := back f
+    obtain ⟨t₀,g₀,-,-,lt₀⟩ := back g
+    obtain ⟨x,h,lx,ax⟩ := B.run i j s₀ t₀ le f₀ g₀ (ls₀.mp ls) (lt₀.mp lt) k a b
+    obtain ⟨x',h'⟩ : ∃ x', ss'[k]? = some x' := ⟨_,List.getElem?_eq_getElem (by rw [len]; exact (List.getElem?_eq_some_iff.mp h).1)⟩
+    obtain ⟨x₀,h₀,fx,-,lx₀⟩ := back h'
+    cases h.symm.trans h₀
+    exact ⟨x',h',lx₀.mpr lx,by rw [fx,fl]; exact ax⟩
+  · intro i j s t lt f g ls lt' z
+    obtain ⟨s₀,f₀,-,ty,ls₀⟩ := back f
+    obtain ⟨t₀,g₀,-,ty',lt₀⟩ := back g
+    rw [ty']; exact B.zeros i j s₀ t₀ lt f₀ g₀ (ls₀.mp ls) (lt₀.mp lt') (by rw [← ty]; exact z)
 
 theorem threads (N : Near rules T order ss ss' n low top) (R : Runs (ss'.map staged) a) (B : Block ss')
-    (N₀ : ∀ (i j : Nat) s t, i < j → ss'[i]? = some s → ss'[j]? = some t → loaded t → loaded s) (listed : Listed ss' a)
+    (N₀ : ∀ (i j : Nat) s t, i < j → ss'[i]? = some s → ss'[j]? = some t → loaded t → loaded s) (covers : DefaultStage.Covers ss' a)
     (alloc : ∀ o ∈ a.outputs, o.flags.val.testBit 10 → 0 < o.size.val → o.flags.val.testBit 1)
     (power : ∀ s ∈ ss', local_ s → s.align.val = 2^s.align.val.log2)
     (small : ∀ s ∈ ss', local_ s → ∀ t ∈ ss', local_ t → s.addr.val + s.size.val + t.align.val ≤ 2^47) :
@@ -42,7 +59,7 @@ theorem threads (N : Near rules T order ss ss' n low top) (R : Runs (ss'.map sta
       · rw [b] at e; exact absurd e h
       · rfl
     have size : o.size.val ≠ 0 := h.2
-    obtain ⟨t,mt,l,e,same⟩ := listed o mo (alloc o mo bit (by omega))
+    obtain ⟨t,mt,l,e,same⟩ := covers.listed o mo (alloc o mo bit (by omega))
     obtain ⟨k,f⟩ := List.mem_iff_getElem?.mp mt
     have fl : o.flags = t.flags := by rw [e]; rfl
     have sz : o.size = t.size := by rw [e]; rfl
@@ -118,5 +135,91 @@ theorem threads (N : Near rules T order ss ss' n low top) (R : Runs (ss'.map sta
         obtain ⟨p,q⟩ := (Bool.and_eq_true _ _).mp o
         exact y (B.zeros m k u t before g f ⟨N₀ m k u t before g f l.1,p⟩ l ((zero_bits u).mp q))
 
+/-- **The first section has the alignment of the block,** and the lowest address. -/
+theorem leading (N : Near rules T order ss ss' n low top) (B : Block ss')
+    (N₀ : ∀ (i j : Nat) s t, i < j → ss'[i]? = some s → ss'[j]? = some t → loaded t → loaded s) (covers : DefaultStage.Covers ss' a)
+    (alloc : ∀ o ∈ a.outputs, o.flags.val.testBit 10 → 0 < o.size.val → o.flags.val.testBit 1)
+    (full : ∀ s ∈ ss', local_ s → 0 < s.size.val) (power : ∀ s ∈ ss', local_ s → s.align.val = 2^s.align.val.log2) {most : Nat}
+    (below : ∀ s ∈ ss', local_ s → s.align.val ≤ most)
+    (raised : ∀ (i : Nat) s, ss'[i]? = some s → local_ s → (∀ (j : Nat) t, j < i → ss'[j]? = some t → ¬t.flags.val.testBit 10) → most ≤ s.align.val) :
+    Leading (a.outputs.map TlsStage.view) := by
+  have find {v : Mir.Section} (mem : v ∈ a.outputs.map TlsStage.view) (h : Holds v) : ∃ (k : Nat) (t : Step.Section), ss'[k]? = some t ∧ local_ t ∧
+      v.addr = t.addr.val ∧ v.align = t.align.val := by
+    obtain ⟨o,mo,rfl⟩ := List.mem_map.mp mem
+    have bit : o.flags.val.testBit 10 := by
+      have h : o.flags.val &&& 1024 ≠ 0 := h.1
+      have e := Nat.and_two_pow o.flags.val 10
+      cases b : o.flags.val.testBit 10
+      · rw [b] at e; exact absurd e h
+      · rfl
+    have size : o.size.val ≠ 0 := h.2
+    obtain ⟨t,mt,l,e,-⟩ := covers.listed o mo (alloc o mo bit (by omega))
+    obtain ⟨k,f⟩ := List.mem_iff_getElem?.mp mt
+    exact ⟨k,t,f,⟨l,by rw [show t.flags = o.flags by rw [e]; rfl]; exact bit⟩,by show o.addr.val = _; rw [e]; rfl,by show o.align.val = _; rw [e]; rfl⟩
+  have kind (x : Step.Section) (lx : local_ x) : LoadPlace.overlay x = true ↔ x.sh_type.val = 8 := by
+    unfold LoadPlace.overlay
+    rw [lx.2,Bool.true_and]; exact zero_bits x
+  intro v mv hv lowest w mw hw
+  obtain ⟨k,s,f,ls,ea,-⟩ := find mv hv
+  obtain ⟨m,t,g,lt,-,el⟩ := find mw hw
+  -- The first thread-local section of the order.
+  obtain ⟨i,x,fx,lx,first_⟩ : ∃ (i : Nat) (x : Step.Section), ss'[i]? = some x ∧ local_ x ∧ ∀ (j : Nat) u, j < i → ss'[j]? = some u → ¬u.flags.val.testBit 10 := by
+    have ex : ∃ i, ∃ x : Step.Section, ss'[i]? = some x ∧ x.flags.val.testBit 10 := ⟨k,s,f,ls.2⟩
+    classical
+    obtain ⟨x,fx,tx⟩ := Nat.find_spec ex
+    refine ⟨Nat.find ex,x,fx,⟨?_,tx⟩,fun j u lt h t => Nat.find_min ex lt ⟨u,h,t⟩⟩
+    rcases Nat.lt_or_eq_of_le (Nat.find_min' ex ⟨s,f,ls.2⟩) with lt|e
+    · exact N₀ _ k x s lt fx f ls.1
+    · rw [e] at fx; cases fx.symm.trans f; exact ls.1
+  -- It comes before all others.
+  have before {j : Nat} {u : Step.Section} (lt' : i < j) (h : ss'[j]? = some u) (lu : local_ u) : x.addr.val + x.size.val ≤ u.addr.val := by
+    cases o : LoadPlace.overlay u with
+    | false =>
+      refine N.ahead i j x u lt' fx h lx.1 lu.1 ?_ o
+      cases o' : LoadPlace.overlay x with
+      | false => rfl
+      | true => rw [(kind u lu).mpr (B.zeros i j x u lt' fx h lx lu ((kind x lx).mp o'))] at o; cases o
+    | true =>
+      refine N.threads i j x u lt' fx h (fun q p r => ?_) o (.inr fun q y p e => ?_)
+      · obtain ⟨y,fy,ly,ay⟩ := B.run i j x u (Nat.le_of_lt lt') fx h lx lu q p r
+        refine ⟨y,fy,ly.1,?_,ay⟩
+        show (y.flags &&& 1024#u64 != 0#u64) = true
+        rw [SectionStep.flag y.flags 1024#u64 10 rfl]; exact ly.2
+      · have := first_ q y p e
+        unfold LoadPlace.overlay
+        rw [Bool.eq_false_iff.mpr this]; rfl
+  have same : k = i := by
+    by_contra ne
+    have lt' : i < k := by
+      by_contra no
+      exact first_ k s (by omega) f ls.2
+    have a := before lt' f ls
+    have b := full x (List.mem_of_getElem? fx) lx
+    -- The first one is an output section, too.
+    obtain ⟨o,mo,e⟩ := covers.shown x (List.mem_of_getElem? fx) lx.1
+    have fl : o.flags = x.flags := by rw [e]; rfl
+    have sz : o.size = x.size := by rw [e]; rfl
+    have ad : o.addr = x.addr := by rw [e]; rfl
+    have := lowest (TlsStage.view o) (List.mem_map_of_mem mo) ⟨by
+      show o.flags.val &&& 1024 ≠ 0
+      rw [fl]
+      have t : x.flags.val.testBit 10 = true := lx.2
+      have := Nat.and_two_pow x.flags.val 10
+      rw [t] at this
+      have this : x.flags.val &&& 1024 = 1024 := this
+      rw [this]; decide,by show o.size.val ≠ 0; rw [sz]; omega⟩
+    rw [ea] at this
+    have this : s.addr.val ≤ o.addr.val := this
+    rw [ad] at this
+    omega
+  subst same
+  cases fx.symm.trans f
+  rw [ea,el]
+  have mx := List.mem_of_getElem? f
+  have mt := List.mem_of_getElem? g
+  have div : t.align.val ∣ s.align.val := LinkReference.Tls.Audit.power_dvd (power t mt lt) (power s mx ls) (Nat.le_trans (below t mt lt) (raised k s f ls first_))
+  exact Nat.mod_eq_zero_of_dvd (Nat.dvd_trans div (Nat.dvd_of_mod_eq_zero (N.level s mx ls.1)))
+
 #print axioms threads
+#print axioms leading
 end ThreadStage

@@ -324,7 +324,8 @@ theorem arranged (total : SectionKeys.Total σ)
       SectionOrder.Final (over OrderStage.sorted outs') order.val ∧ RankFits.Placed (over OrderStage.sorted outs') order.val ∧
       OrderNotes.Behind (over OrderStage.sorted outs') order.val ∧
       Phases.Phased (SortLevels.Live (over OrderStage.sorted outs')) (SortLevels.Fits (over OrderStage.sorted outs')) 20 order.val ∧
-      (∀ s ∈ outs.val, s.flags &&& 1024#u64 ≠ 0#u64 → s.align.val ≤ align.val) ∧
+      ((∀ s ∈ outs.val, s.flags &&& 1024#u64 ≠ 0#u64 → s.align.val ≤ align.val) ∧
+        ∀ s ∈ outs'.val, s.flags &&& 1024#u64 ≠ 0#u64 → s.align.val ≤ align.val) ∧
       (∀ (i : Nat) id s, order.val[i]? = some id → outs'.val[number id]? = some s → s.flags &&& 1024#u64 ≠ 0#u64 →
         (∀ (j : Nat) id' t, j < i → order.val[j]? = some id' → outs'.val[number id']? = some t → t.flags &&& 1024#u64 = 0#u64) →
         align.val ≤ s.align.val) := by
@@ -418,7 +419,7 @@ theorem arranged (total : SectionKeys.Total σ)
     rw [val] at m
     obtain ⟨u,mu,rfl⟩ := List.mem_map.mp m
     rw [e]; exact I.aligns u mu
-  refine ⟨order,over taken outs₂,align,?_,?_,by rw [val,List.length_map,q.length,p.length,len],fun k s f => ?_,fun s m => ?_,?_,?_,?_,?_,fun s m t => ?_,
+  refine ⟨order,over taken outs₂,align,?_,?_,by rw [val,List.length_map,q.length,p.length,len],fun k s f => ?_,fun s m => ?_,?_,?_,?_,?_,⟨fun s m t => ?_,fun s m t => ?_⟩,
     fun i id s h f t before => ?_⟩
   · unfold arrange
     rw [runR]
@@ -527,6 +528,22 @@ theorem arranged (total : SectionKeys.Total σ)
       rw [a,a',b,b']; exact this
   · obtain ⟨k,f⟩ := List.mem_iff_getElem?.mp m
     exact p.most k (given s) (List.getElem?_eq_some_iff.mp f).1 (by rw [val]; simp [f]) t
+  · obtain ⟨k,f⟩ := List.mem_iff_getElem?.mp m
+    rw [val] at f
+    obtain ⟨u,g,rfl⟩ : ∃ u, outs₂.val[k]? = some u ∧ taken u = s := by simpa using f
+    obtain ⟨v,h,e,c⟩ := fine g
+    show u.align.val ≤ align.val
+    rcases c with c|⟨-,c⟩
+    · have lt : k < (over given outs).val.length := by rw [← p.length]; exact (List.getElem?_eq_some_iff.mp h).1
+      have f₀ := List.getElem?_eq_getElem lt
+      obtain ⟨v',h',r⟩ := p.done k _ (by simpa [val] using lt) f₀
+      obtain rfl := Option.some.inj (h.symm.trans h')
+      have al : v.align = (over given outs).val[k].align := by rw [r.1]
+      have fl : u.flags = (over given outs).val[k].flags := by rw [e]; show v.flags = _; rw [r.1]
+      have t : u.flags &&& 1024#u64 ≠ 0#u64 := t
+      rw [c,al]
+      exact p.most k _ (by simpa [val] using lt) f₀ (by rw [fl] at t; exact t)
+    · rw [c]
   · have move {k : Nat} {s : Step.Section} (f : (over taken outs₂).val[k]? = some s) :
         ∃ u t, outs₂.val[k]? = some u ∧ taken u = s ∧ secs.val[k]? = some t ∧ u.flags = t.flags := by
       rw [val] at f
