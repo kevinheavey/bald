@@ -112,7 +112,7 @@ private theorem flat_go : ∀ xs : List Input, Lazy.flatten.flattenAll xs = xs.f
   | x::xs => by simp only [Lazy.flatten.flattenAll,List.flatMap_cons]; rw [flat_go xs]
 
 mutual
-private theorem flatten_objects : ∀ x : Input, (Lazy.flatten x).flatMap Input.objects = x.objects
+theorem Lazy.flatten_objects : ∀ x : Input, (Lazy.flatten x).flatMap Input.objects = x.objects
   | .object _ => by simp [Lazy.flatten]
   | .shared .. => by simp [Lazy.flatten]
   | .archive .. => by simp [Lazy.flatten]
@@ -120,7 +120,7 @@ private theorem flatten_objects : ∀ x : Input, (Lazy.flatten x).flatMap Input.
   | .group items => by simp only [Lazy.flatten,Input.objects]; exact flatten_go items
 private theorem flatten_go : ∀ xs : List Input, (Lazy.flatten.flattenAll xs).flatMap Input.objects = Input.objects.go xs
   | [] => rfl
-  | x::xs => by simp only [Lazy.flatten.flattenAll,Input.objects.go,List.flatMap_append]; rw [flatten_objects x,flatten_go xs]
+  | x::xs => by simp only [Lazy.flatten.flattenAll,Input.objects.go,List.flatMap_append]; rw [Lazy.flatten_objects x,flatten_go xs]
 end
 
 theorem searched_objects {o : Options} {inputs files : List Input} (h : Searched o inputs files) :
@@ -132,7 +132,7 @@ theorem searched_objects {o : Options} {inputs files : List Input} (h : Searched
     obtain ⟨y,hy,eq⟩ := List.mem_map.mp (h.subset hx)
     obtain ⟨z,hz,hy⟩ := List.mem_flatMap.mp hy
     refine List.mem_flatMap.mpr ⟨z,hz,?_⟩
-    rw [← flatten_objects z]
+    rw [← Lazy.flatten_objects z]
     refine List.mem_flatMap.mpr ⟨y,hy,?_⟩
     subst eq
     cases y <;> exact hg

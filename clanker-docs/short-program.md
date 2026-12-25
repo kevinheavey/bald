@@ -54,6 +54,9 @@ That is GNU ld's way. LLD's is this:
 - The members of an archive are remembered where it stands, and of several with one name only the first counts. A file that needs a name loads
   the member at once, also from an archive before it, and then the members that this one needs, one after the other. Groups make no difference.
 - The names of `-u` count from the start. Those of the entry point and of `--defsym` load members after all files.
+- `--wrap f` changes nothing about this choice, so a reference to `f` can load a member that defines `f`. After all files, if any of them has the name `f`,
+  also in an archive, LLD looks for `__wrap_f`, then for `f` if something has the name `__real_f`, but for neither if `f` is weak, and then for `__real_f`.
+  Then all references to `f` mean `__wrap_f`, and those to `__real_f` mean `f`, also in the file that defines the old name.
 
 A command starts with the name of its linker, which says whose rules hold: GNU ld's for `ld.bfd`, and LLD's for `ld.lld` and `bald`, as in Bald. `--flavor ld.bfd` and `--flavor ld.lld`
 change that. A plain `ld` can be GNU ld or Bald, so without `--flavor` no file is correct for it.
@@ -85,7 +88,7 @@ Any other undefined name has to be weak, and its address is zero.
   the C library (`Choices`, `Memory.choose`), a program at a fixed address or at any (`Image.fixed`, `Image.moved`), what a relocation means (`formula`, `Means`, `changes`), and the claim (`Program`, `Correct`).
 - [LinkTlsForms](../verification/LinkTlsForms.lean) lists the replacements for thread-local accesses.
 
-`lean --run ClaimSize.lean ShortProgram Short.Correct` counts all that it reaches, without proofs: 1,046 lines of code and 313 of comments. The same count
+`lean --run ClaimSize.lean ShortProgram Short.Correct` counts all that it reaches, without proofs: 1,064 lines of code and 320 of comments. The same count
 for `LinkReference.Equivalence.Equivalent` gives about 25,600 lines of code.
 
 ## Checking one program
@@ -124,6 +127,7 @@ for the objects that its `--trace` names, and those of the others for the words 
 - `part_proved`: the checker with a proof accepts static programs of all four linkers, also as PIEs, and none of 32 kinds of damaged copies.
 - 150 random commands with archives, thin archives, groups, weak and COMMON definitions and COMDAT groups select the same files in the same
   order as GNU ld, and by LLD's rules the same as LLD 18 and 23. Only for `--defsym` LLD 18 has another order. By both rules the Lean linker selects them too.
+- `part_wrap`: 200 random commands with `--wrap` select the same files as LLD 23, in the Lean linker too. The description accepts the files that both write if no name is missing, and refuses them without the option.
 - 16 faults in the C program and 8 in the unwind information of the C++ program are each refused at the true placement, so some clause
   fails. The test prints which one.
 - In the small program, a change to any byte of a section breaks a clause at the true placement, and a change to
@@ -258,11 +262,14 @@ It says nothing about these, so nothing is guaranteed for them:
 - what is cut from the end of an unwind record, beyond that it is zeros
 
 Files that need these don't meet the description yet, even if they are right: linker scripts with more than `GROUP` and `INPUT`, `--icf`,
-and `--wrap` or shared libraries by LLD's rules. The proof about a whole command covers GNU ld's rules only. [Another part](short-dynamic.md) covers dynamic programs and shared libraries.
+and by LLD's rules shared libraries, or `--defsym` for a name of `--wrap`. The proof about a whole command covers GNU ld's rules only. [Another part](short-dynamic.md) covers dynamic programs and shared libraries.
 
 GNU ld searches a group again only if a new undefined name appeared. So it can miss a member with the ordinary definition of a variable that has only COMMON storage
 so far. Its manual, Bald, the Lean linker and this description all go on until nothing is loaded any more. But Bald stops like GNU ld if the storage takes the place of a weak definition: for `int v` that is weak in
 the first object, and an archive with a member for the ordinary `v` before one that brings COMMON storage for `v`, neither loads the first member. The Lean linker and this description do, so they refuse such a file.
+
+For LLD 23, a missing `__wrap_f` is no error if `f` only has a weak definition: the references that `--wrap f` changes are zero then. The description refuses
+such a file, and the Lean linker reports the name. With `-z muldefs`, `--wrap` can make LLD forget that a definition is strong, so that a later one takes its place. The Lean linker keeps the first.
 
 LLD 18 differs from GNU ld and Bald in two ways that the description refuses. It leaves `.ctors` where they are, so nothing runs them. And in
 the data of a program it stores `x@dtpoff` as a distance from the thread pointer, where the other linkers count from the start of the block. Compilers only

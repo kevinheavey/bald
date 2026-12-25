@@ -440,6 +440,12 @@ def asking [Disk m] (j : Job) (o : Options) (inputs : List Input) : m (List Inpu
 
 /-- The inputs of the command, and between them the names that it asks for there. -/
 def gathered [Disk m] (j : Job) (src : ScriptSource.State) (o : Options) : m (List Input) := do
+  if o.lazy && !j.finish.wrap.isEmpty then
+    -- LLD chooses the files before `--wrap` changes their names.
+    let plain ← openInputs ⟨{j.finish with wrap := []},o⟩ src.files
+    let (chosen,used) ← Disk.lift (SystemLink.Lazy.wrapped (SystemLink.request o) (j.finish.wrap.map CoreLink.spell) plain)
+    let inputs ← openInputs ⟨{j.finish with wrap := j.finish.wrap.filter (used.contains <| CoreLink.spell ·)},o⟩ src.files
+    return SystemLink.Lazy.picked chosen inputs
   asking j o (← openInputs ⟨j.finish,o⟩ src.files)
 
 /-- Stage 1: the script files and other inputs of a job, with its settings. The libraries behind others come last,
