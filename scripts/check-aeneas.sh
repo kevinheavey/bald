@@ -1607,7 +1607,7 @@ cli() {
     # separately from the loops that call it. Reuse the shared vocabulary
     # and emulation classifier. Include both sorted name tables. Only
     # the larger per-driver trie arrays are supplied as table inputs.
-    frontend --no-code-duplication --start-from crate::scan::operand_count \
+    frontend --no-code-duplication --include bald_driver_option_bounds --start-from crate::scan::operand_count \
         --start-from crate::validate --start-from crate::Matched::pe_library --start-from crate::coff_question \
         --start-from crate::scan::pe_arity --opaque bald_args_spelling::scan::expanded_arity \
         --opaque crate::ELF --opaque crate::COFF --opaque crate::MACHO --opaque crate::MINGW --opaque crate::GNU \

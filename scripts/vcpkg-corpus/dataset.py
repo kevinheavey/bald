@@ -90,6 +90,11 @@ def captured():
             tests[triplet, port] += 1
         else:
             found[triplet, port][int(place.parent.name), place].append((path.stem, link))
+    # A job whose script failed does not say which tools it had, so nothing can be compared with its links.
+    nameless = {place for runs in found.values() for _, place in runs if not tools_of(place)}
+    for place in sorted(nameless):
+        print(f"{place} is not used: it has no results that name its tools")
+    found = {unit: usable for unit, runs in found.items() if (usable := {key: links for key, links in runs.items() if key[1] not in nameless})}
     best = {}
     for unit, runs in found.items():
         run, place = max(runs, key=lambda key: (sum(link["complete"] for _, link in runs[key]), key[0], key[1].name))
@@ -97,12 +102,13 @@ def captured():
     return best, {unit: count for unit, count in tests.items() if unit not in found}
 
 
+@lru_cache(None)
 def tools_of(place):
-    """The tools that a capture was made with, from the results of the same job."""
+    """The tools that a capture was made with, from the results of the same job, or None."""
     for path in place.with_name(place.name.replace("-links-", "-results-")).glob("*.json"):
         if key := json.loads(path.read_text(encoding="utf-8")).get("key"):
             return {name: key[name] for name in ("vcpkg", "toolset", "sdk", "lld")}
-    raise SystemExit(f"{place} has no results that name its tools")
+    return None
 
 
 def machine_of(triplet):

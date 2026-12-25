@@ -1,6 +1,6 @@
 [package]
 name = "bald-symbol-order"
-version = "21.0.0"
+version = "22.0.0"
 include.workspace = true
 license.workspace = true
 repository.workspace = true

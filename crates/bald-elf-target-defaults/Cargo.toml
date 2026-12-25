@@ -1,6 +1,6 @@
 [package]
 name = "bald-elf-target-defaults"
-version = "34.0.0"
+version = "35.0.0"
 include.workspace = true
 license.workspace = true
 repository.workspace = true
