@@ -1445,8 +1445,9 @@ Two sessions share what is left. **90a** has `Opens` and `parse_options`.
   stays outside.
 - Options that Bald accepts and the reference refuses, found by the random layouts of stream 125: `-z rodynamic`, `-z nosectionheader`, and
   `--image-base=` for PIEs and shared libraries. No surveyed link has the first two.
-- `CommandHanded.told_agrees` follows the options into `LinkArgs`, and assumes what `finish_parse` of `bald-args` does in between (`Passed`).
-  Translate that part: it only moves the options and adds the entry point to the undefined names.
+- `CommandFinish.finished_agrees` follows the options into `LinkArgs`. It proves how the entry point joins the undefined names, and assumes that
+  the steps of `finish_parse` before that change no option which decides what the output means (`Finished`). These steps settle the requests that
+  the words left, which `CommandSettle` proves, and handle files, scripts and other formats.
 - Show one command, with its files, that meets all hypotheses of `CommandAsked.options_claim`.
 
 ### Options that the reference refuses
