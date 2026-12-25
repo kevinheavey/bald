@@ -1,5 +1,6 @@
 import SystemLinkResolve
 import SystemLinkFrames
+import SystemLinkTraces
 import CoreLinkLive
 
 /-! The sections that reach the output, in input order. Without
@@ -121,7 +122,7 @@ namespace Live
 
 /-- Merged separately, or a request rather than contents. -/
 def consumed (c : Contribution) : Bool :=
-  c.kind == 7 && (c.name == propertyName || c.name == ".note.gnu.build-id")
+  c.kind == 7 && (c.name == propertyName || c.name == ".note.gnu.build-id") || Traces.named c
 
 /-- Run by the loader or the startup code without being named. -/
 def implicit (c : Contribution) : Bool :=

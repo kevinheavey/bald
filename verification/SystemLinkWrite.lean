@@ -96,6 +96,13 @@ def syntheticData (name : String) : Option ByteArray :=
   | ".got.plt" => some x.slots
   -- The records are written once their code addresses are known.
   | ".eh_frame_hdr" => some ⟨Array.replicate (x.layout.size name) 0⟩
+  | ".sframe" => do
+    let t ← x.plan.traces.toOption.bind id
+    return t.encode x.machine (x.layout.addr name) x.plan.link.source.files fun k =>
+      let s := x.plan.link.source.files[k.file]!.symbols[k.symbol]!
+      (((match s.location with
+        | .inside n => (x.layout.located[(k.file,n)]?).getD 0
+        | _ => 0 : Nat) : Int) + s.value + k.addend).toNat
   -- Storage for copies is empty, and the unwinder stops at a zero word.
   | ".dynbss" | ".dynrelro" | ".eh_frame.end" => some ⟨Array.replicate (x.layout.size name) 0⟩
   | _ => none

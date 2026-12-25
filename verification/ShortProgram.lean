@@ -705,8 +705,8 @@ def Section.stays (s : Section) : Bool :=
   s.flags &&& 0x200000 != 0 || s.kind == 7 || s.kind == 16 || [".init",".fini"].any (ascii · == s.name) ||
     ([".init_array",".fini_array",".ctors",".dtors"].map ascii).any fun n => s.name == n || (n ++ [46]).isPrefixOf s.name
 
-/-- Linkers make notes of their own for these. -/
-def Section.replaced (s : Section) : Bool := [".note.gnu.property",".note.gnu.build-id"].any (ascii · == s.name)
+/-- Linkers make notes and a table for stack traces of their own for these. -/
+def Section.replaced (s : Section) : Bool := [".note.gnu.property",".note.gnu.build-id",".sframe"].any (ascii · == s.name)
 
 /-- The first part of a name, such as `data` for `.data.rel`. Linkers put sections whose names start alike together. -/
 def Section.stem (s : Section) : List Nat := (s.name.drop 1).takeWhile (· != 46)
