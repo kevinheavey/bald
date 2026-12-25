@@ -2249,13 +2249,14 @@ The tables that Bald writes for the loader (dynamic symbols and strings, hash ta
   - The two version tables (`.gnu.version_r`, `.gnu.version_d`), and the list of tags in the dynamic section for x86-64.
   - Layout sorts the exports by bucket and moves their names, versions and rows with them.
   - Each symbol gets the row of `.dynsym` that layout gave it (`SymbolPlaces.placed`).
-  - What the row says, for x86-64: symbols of libraries and of objects, copied variables and their other names, undefined symbols and fixed values (`DynamicRows`, `CopiedRows`).
+  - What the row says, for x86-64: symbols of libraries and of objects, copied variables and their other names, common and undefined symbols and fixed values (`DynamicRows`, `CopiedRows`).
+  - The rows, the strings and the path of the loader get to their places in the file, and no other byte changes (`DynamicPayload`).
   - The SysV hash table: a loader finds every symbol through it.
 - **Joined with the claim's reader:** the two version tables (`SystemLinkVersionBytes`) and both hash tables (`DynGnuTable`, `DynSysvTable`).
 
 **Next**
-- The remaining rows of `.dynsym`: symbols of the linker and of scripts, common symbols and indirect functions.
-- The string table and the bytes of the rows (`write_symbol_payloads`).
+- The remaining rows of `.dynsym`: symbols of the linker and of scripts and indirect functions.
+- The names in the string table, which `bald-layout-dyn-strings` makes.
 - Join the parts with `TablesClaim`.
 - When 129 and 119 have landed: ask for DT_RELACOUNT in `dynamic symbols` of `Means`, with a damaged file that only this condition refuses.
 
