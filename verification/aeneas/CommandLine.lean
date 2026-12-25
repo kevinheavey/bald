@@ -32,12 +32,6 @@ theorem given_carries {s : State} {b : Bald σ} (h : Carries s b) (more : List S
 theorem noted_carries {s : State} {b : Bald σ} (h : Carries s b) (n : String) : Carries (noted s n) b :=
   given_carries h _
 
-def full (o : bald_args_tables.named.Named) (x : String) : Bool := !(o matches .SharedName) || x ≠ ""
-
-theorem full_name {o x} (h : full o x = true) : o = .SharedName → x ≠ "" := by
-  rintro rfl
-  simpa [full] using h
-
 /-- Lines of files, options from the tables, and the words that those take. -/
 inductive Covered : List String → Prop
   | nil : Covered []
@@ -50,14 +44,12 @@ inductive Covered : List String → Prop
   | keyword {w k ws} : Keyword w k → Covered ws → Covered ("-z"::w::ws)
   | machine {w target ws} : targets.lookup w = some target → Covered ws → Covered ("-m"::w::ws)
   | setting {w o ws} : settings.lookup w = some o → Covered ws → Covered (w::ws)
-  /-- An empty -soname takes the other handlers, which warn about it. -/
-  | named {w o x ws} : names.lookup w = some o → full o x = true → Covered ws → Covered (w::x::ws)
+  | named {w o x ws} : names.lookup w = some o → Covered ws → Covered (w::x::ws)
   /-- `Spelled` also covers the value in a word of its own. -/
   | choice {w x c ws} : choice w x = some c → Covered ws → Covered ((w ++ "=" ++ x)::ws)
   /-- The address in a word of its own is in `Spelled` too. -/
   | base {w x n ws} : w ∈ bases → hexadecimal x = .ok n → Covered ws → Covered ((w ++ "=" ++ x)::ws)
   | request {w o ws} : requests.lookup w = some o → Covered ws → Covered (w::ws)
-  /-- The other handlers split a list of archives. -/
   | asked {w x ws} : w ∈ askers → CommandRequests.fine w x → Covered ws → Covered (w::x::ws)
   /-- The text of a note that describes the package. -/
   | package {x ws} : Covered ws → Covered (("--package-metadata" ++ "=" ++ x)::ws)

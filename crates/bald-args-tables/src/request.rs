@@ -4,7 +4,7 @@ use crate::hint::Hint;
 use bald_args_exports::{Definition, Export, Source};
 use bald_args_state::{CommonState, ElfDynamicState, ElfLayoutState, ElfLinkState, InputState, OptimizationState};
 use bald_args_values::magic_mode;
-use bald_args_words::number::number;
+use bald_args_words::{list::exclude, number::number};
 
 pub enum Request {
     /// Show no warnings, and link in spite of undefined names.
@@ -116,8 +116,7 @@ pub fn valued(option: &str, value: &str, input: &InputState<'_>, dynamic: &mut E
         }
         "--export-dynamic-symbol-list" => dynamic.exports.push(Export::List(Source { path: value.into(), dirs })),
         "--export-dynamic-symbol" => dynamic.exports.push(Export::Pattern(value.into())),
-        // The other handler splits a list of archives.
-        "--exclude-libs" if single(value) => dynamic.args.exclude_libs.push(value.into()),
+        "--exclude-libs" => exclude(value, &mut dynamic.args.exclude_libs),
         "--format" if ordinary(value) => dynamic.exports.push(Export::InputFormat(input.inputs.len())),
         "--oformat" if ordinary(value) => dynamic.exports.push(Export::OutputFormat(value.into())),
         // These only tune GNU ld. The other handlers report what is no number.
@@ -149,8 +148,4 @@ fn define(text: &str, input: &InputState<'_>, dynamic: &mut ElfDynamicState) -> 
 
 fn plain(byte: u8) -> bool {
     matches!(byte, b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'_' | b'.' | b'$')
-}
-
-fn single(value: &str) -> bool {
-    !value.is_empty() && value.split_once(',').is_none() && value.split_once(':').is_none()
 }
