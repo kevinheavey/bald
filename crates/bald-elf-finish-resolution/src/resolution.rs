@@ -582,7 +582,8 @@ pub fn run<'link>(
             .map(|index| &resolution.globals[index])
             .filter(|global| global.rank == resolve_types::RANK_UNDEF);
         if !resolve.symbols.ld_lld {
-            let names = undefined.clone().map(|global| global.name());
+            // No library can provide a hidden or protected name.
+            let names = undefined.clone().filter(|global| global.visibility() == 0).map(|global| global.name());
             let mut used = vec![false; dsos.len()];
             for global in resolution.globals.iter() {
                 if let resolve_types::Definition::Dynamic { source, .. } = global.def
