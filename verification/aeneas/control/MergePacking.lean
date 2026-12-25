@@ -145,11 +145,12 @@ def verify : IO Unit := do
     (105,"_231 = copy _58"),(105,"::incremental_slot(move _231)"),
     (109,"_236 = copy _59"),(109,"_237 = copy _224"),(109,"align: move _236, advance: move _237"),
     (109,"_240 = &two-phase-mut (*_220)"),(109,"_241 = copy _232"),(110,"::store<"),
-    (112,"_238 = copy _246"),(113,"_256 = copy _238"),(113,"offset: move _256"),
-    (113,"(*_4)[copy _257] = move _253")]
+    -- SerialRows.lean proves that write_row changes the row of this section and no other.
+    (112,"_238 = copy _246"),(112,"_255 = copy _50"),(112,"_256 = copy _88"),(112,"_257 = copy _238"),
+    (112,"::write_row<"),(112,"(move _254, move _255, move _256, move _257)")]
   sequences "checked contribution" fn_assign 1 (fun b => [(111,arm (b 0) "Err" "Ok")])
-    (fun b => if b 0 then [0] else [0,1,2])
-    [(110,"::store<",0),(112,"::into<",1),(113,"(*_4)[copy _257] = move _253",2)]
+    (fun b => if b 0 then [0] else [0,1])
+    [(110,"::store<",0),(112,"::write_row<",1)]
     {entry := 110,stop := [114,121]} [111]
   -- SectionAppend.lean proves what append itself does to every section.
   sequences "append" fn_append 1 (fun b => [(9,residual (b 0))]) (fun b => if b 0 then [0] else [0,1])
