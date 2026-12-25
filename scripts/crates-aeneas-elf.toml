@@ -1998,7 +1998,7 @@ roots = ["crate::write"]
 include = ["bald_binary_write::signed32"]
 parallel = true
 cases = "FrameHeaderCases"
-modules = { Straight = [], StubBytes = [], LeFields = [], FrameHeader = ["written", "refers"] }
+modules = { Straight = [], StubBytes = [], LeFields = [], FrameHeader = ["written", "refers"], PartialLoop = [], FrameHeaderReach = ["reached"] }
 
 [eh-frame-collect]
 parallel = true
@@ -2067,16 +2067,18 @@ include = ["bald_input_types::_", "bald_resolve_types::Resolution", "bald_eh_fra
 arbitrary = true
 opaque = ["bald_input_types::_::section_name", "bald_input_types::_::section_bytes", "bald_input_types::_::relas_for", "bald_eh_frame_runs::fill", "bald_eh_frame_runs::stores::relocate", "bald_eh_frame_runs::stores::link", "bald_eh_frame_runs::relocs::_::take", "bald_output_eh_reloc::_::store", "bald_output_eh_reloc::_::value", "bald_output_eh_reloc::position", "bald_output_eh_reloc::cie_pointer", "crate::relative_fields", "crate::shorten", "crate::write_extended", "crate::import", "crate::_::section_target", "crate::_::imported"]
 cases = "FrameRenderCases"
-modules = { FrameRender = ["stores"], FrameFinish = ["pc_exact", "finish_exact"], FrameTake = ["rows", "slice_exact"], FrameWriter = ["cie_exact", "fde_exact", "render_exact", "enter_exact", "take_here"], FrameWriteRun = ["run_exact", "placed_exact", "runs_join"], FrameFields = ["value_exact", "gives", "relocated"], FrameWritten = ["cie_written", "fde_written", "reads_code"], FrameWrittenRun = ["written", "cie_shows", "fde_shows"], FrameCopied = ["copied"], FrameListed = ["listed"], FrameLists = ["header", "description", "laid", "back"], FrameWrittenWitness = ["witness"], PartialLoop = [], LoopEnds = [], FrameSplit = ["loop_exact", "cut_exact"], FrameThreads = ["thread", "records_exact"] }
+modules = { FrameRender = ["stores"], FrameFinish = ["pc_exact", "finish_exact"], FrameTake = ["rows", "slice_exact"], FrameWriter = ["cie_exact", "fde_exact", "render_exact", "enter_exact", "take_here"], FrameWriteRun = ["run_exact", "placed_exact", "runs_join"], FrameFields = ["value_exact", "gives", "relocated"], FrameWritten = ["cie_written", "fde_written", "reads_code"], FrameWrittenRun = ["written", "cie_shows", "fde_shows"], FrameCopied = ["copied"], FrameListed = ["listed"], FrameLists = ["header", "description", "laid", "back"], FrameWrittenWitness = ["witness"], PartialLoop = [], LoopEnds = [], FrameSplit = ["loop_exact", "cut_exact"], FrameThreads = ["thread", "records_exact"], FrameThreadPlaces = ["threads_exact"] }
 
 [output-apply-eh]
+uses = ["output-eh-record"]
 labels = true
+parallel = true
 roots = ["crate::write_eh_frame"]
 include = ["bald_parallel_write::image::ImageMut", "bald_parallel_write::SharedMut", "bald_output_eh_record::EhLayout", "bald_output_eh_record::FragContext", "bald_output_eh_record::FrameSections", "bald_layout_script_types::EhFrames", "bald_layout_script_types::Frag", "bald_layout_script_types::FragKind", "bald_layout_script_types::EhFrameFragmentId", "bald_layout_script_types::EhSection", "bald_layout_merge_types::OutputSection", "bald_layout_merge_types::OutputSectionId", "bald_layout_merge_types::_::index", "bald_layout_merge_types::_::is_nobits", "bald_eh_frame_policy::Table", "bald_eh_frame_policy::_::eq", "bald_eh_frame_hdr::Far", "bald_plt_unwind_types::_", "bald_plt_unwind::write", "bald_elf_types::_", "bald_address_domains::_"]
 arbitrary = true
 opaque = ["crate::keep_first"]
 cases = "FrameSectionsCases"
-modules = { Straight = [], LoopRounds = [], FrameSections = ["tail", "index_written", "placed", "holds"] }
+modules = { Straight = [], LoopRounds = [], FrameSections = ["tail", "index_written", "placed", "holds"], FrameStored = ["stored"] }
 
 [output-apply-eh.models]
 "bald_parallel_write.image.ImageMut.get" = "fun out range => core.slice.index.SliceIndexRangeUsizeSlice.get range out.bytes.ptr"

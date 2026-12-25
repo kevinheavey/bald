@@ -196,12 +196,22 @@ theorem table_written (par : Par) (out : Slice Std.U8) (table : Slice (Std.U64 �
   change Std.bind (Lends.put _ _) _ = _
   rw [put]; simp
 
-/-- For addresses in reach the header holds the version, the encodings, the distance to `.eh_frame`,
-the number of rows and the rows in their order, however the work is divided. -/
-theorem written (par : Par) (out : Slice Std.U8) (base frames : Std.U64) (table : Slice (Std.U64 × Std.U64)) (count : Std.U32)
-    (size : out.val.length = 12+8*table.val.length) (back : Near frames (core.num.U64.wrapping_add base 4#u64))
-    (near : ∀ r ∈ table.val, Near r.1 base ∧ Near r.2 base) :
-    ∃ r, write false false par out base frames table count = ok (.Ok (),r) ∧ r.val = header base frames count table.val := by
+/-- The threads that write the rows of the header, each in its part of `out`. -/
+abbrev threads (par : Par) (out : Slice Std.U8) (n : Std.Usize) (table : Slice (Std.U64 × Std.U64)) (base : Std.U64) :=
+  rayon.iter.ParallelIterator.try_for_each.default
+    (rayon.iter.zip.Zip.Insts.RayonIterParallelIteratorPair
+      (rayon.slice.chunks.ChunksMut.Insts.RayonIterIndexedParallelIteratorMutSlice Std.U8)
+      (rayon.slice.chunks.Chunks.Insts.RayonIterIndexedParallelIteratorSharedSlice (Std.U64 × Std.U64)))
+    (write.closure.Insts.CoreOpsFunctionFnTuplePairMut3SliceU8Shared4SlicePairU64U64ResultTupleFar false false)
+    (core.result.Result.Insts.RayonIterPrivateTryTResultNeverE Unit Far) ⟨⟨par,out,n⟩,⟨par,table,RUN⟩⟩ base
+
+/-- What `write` does before the threads start. -/
+theorem prepared (par : Par) (out : Slice Std.U8) (base frames : Std.U64) (table : Slice (Std.U64 × Std.U64)) (count : Std.U32)
+    (size : out.val.length = 12+8*table.val.length) (back : Near frames (core.num.U64.wrapping_add base 4#u64)) :
+    ∃ (s : Slice Std.U8) (restore : Slice Std.U8 → Slice Std.U8) (n : Std.Usize), n.val = 8*4096 ∧ s.val.length = 8*table.val.length ∧
+      write false false par out base frames table count = (threads par s n table base >>= fun x => ok (x.1,restore x.2.a.slice)) ∧
+      ∀ s' : Slice Std.U8, s'.val.length = s.val.length → (restore s').val = [1#u8,0x1b#u8,3#u8,0x3b#u8] ++
+        octets (low frames (core.num.U64.wrapping_add base 4#u64)) ++ octets count ++ s'.val := by
   have top := out.property
   have near0 := word_near _ _ back
   have update (o : Slice Std.U8) (i : Std.Usize) (v : Std.U8) (h : i.val < o.val.length) :
@@ -254,8 +264,7 @@ theorem written (par : Par) (out : Slice Std.U8) (base frames : Std.U64) (table 
     rcases System.Platform.numBits_eq with h | h <;> simp only [Std.Usize.numBits_eq,h] <;> omega)
   rw [run_size] at width
   change n.val = 8*4096 at width
-  obtain ⟨after,all,is⟩ := table_written par s table base n width (by rw [rest]; simp; omega) near
-  refine ⟨restore after.slice,?_,?_⟩
+  refine ⟨s,restore,n,width,by rw [rest]; simp; omega,?_,fun s' same => ?_⟩
   · unfold write
     simp only [lift,bind_ok]
     refine (Straight.pass near0 _).trans ?_
@@ -276,13 +285,23 @@ theorem written (par : Par) (out : Slice Std.U8) (base frames : Std.U64) (table 
       (right := rayon.slice.chunks.Chunks.Insts.RayonIterIndexedParallelIteratorSharedSlice (Std.U64 × Std.U64))
       (fun _ => ⟨par,table,RUN⟩) (ParLaws.gives_chunks_mut par s n) fun _ => rfl
     refine (Straight.pass zipped _).trans ?_
-    exact (Straight.pass all _).trans rfl
-  · rw [put,is,start,twelve,header]
-    have fits : (table.val.flatMap (row base)).length = out.val.length-12 := by rw [rows_length]; omega
+    rfl
+  · rw [put,start,twelve]
     rw [← front,show ∀ a b c : List Std.U8, b.length = c.length → (a ++ b).setSlice! a.length c = a ++ c by
       intro a b c h
       simp [List.setSlice!,h]]
-    simp; omega
+    rw [same,rest,front]
+
+/-- For addresses in reach the header holds the version, the encodings, the distance to `.eh_frame`,
+the number of rows and the rows in their order, however the work is divided. -/
+theorem written (par : Par) (out : Slice Std.U8) (base frames : Std.U64) (table : Slice (Std.U64 × Std.U64)) (count : Std.U32)
+    (size : out.val.length = 12+8*table.val.length) (back : Near frames (core.num.U64.wrapping_add base 4#u64))
+    (near : ∀ r ∈ table.val, Near r.1 base ∧ Near r.2 base) :
+    ∃ r, write false false par out base frames table count = ok (.Ok (),r) ∧ r.val = header base frames count table.val := by
+  obtain ⟨s,restore,n,width,len,run,put⟩ := prepared par out base frames table count size back
+  obtain ⟨after,all,is⟩ := table_written par s table base n width len near
+  refine ⟨restore after.slice,run.trans ((Straight.pass all _).trans rfl),?_⟩
+  rw [put _ (by rw [is,rows_length,len]),is]; rfl
 
 /-- An offset that the reference accepts is in reach, and both encode it alike. -/
 theorem agrees (x base : Std.U64) (v : Nat) (h : LinkReference.Frames.relative x.val base.val = .ok v) :
