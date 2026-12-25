@@ -851,7 +851,8 @@ The suite replaced 379 Kani harnesses:
   ranks, with zero-filled orphans after `.bss` (`sorted`). So protected sections come before other writable ones (`before`),
   if each rank fits the protection (`Fits`) and at most one section has the rank of `.got.plt`.
 - [RankFits](../verification/aeneas/RankFits.lean): the shipped ranks fit in x86-64 links in GNU mode without a script (`fits`),
-  so protected sections come before other writable ones (`placed`, `protected_first`). `linked_rank` makes the last
+  so protected sections come before other writable ones (`placed`, `protected_first`). Only `.got.plt` and writable `.plt` and `.iplt` can have
+  the rank of `.got.plt` (`slot_names`). `linked_rank` makes the last
   changes to a rank, such as those of `.toc`, `.got2` and `.igot`; [RankLink](../verification/aeneas/RankLink.lean) says which.
   [RelroNames](../verification/aeneas/RelroNames.lean) says exactly which sections `in_relro_for` protects in GNU mode. `Ordinary` lists
   what the proof excludes, because Bald's order really breaks there: protected sections with the flag for large data,
@@ -907,7 +908,8 @@ The suite replaced 379 Kani harnesses:
 - [OrdinaryStage](../verification/aeneas/OrdinaryStage.lean): `placed` joins DefaultOrder and DefaultStage. `arrange` returns, and if
   `assign` then succeeds with memory that ends below 2^47, the result satisfies `LayoutStage.Sited` for the sections as they were
   before both, and with `-z relro` also `Fenced`. `Ready` lists the assumptions, all about those sections and the options: `DefaultOrder.Inputs`, at most
-  one section with the rank of `.got.plt`, and no `.bss` with the flag SHF_TLS.
+  one section called `.got.plt`, no writable `.plt` or `.iplt`, and no `.bss` with the flag SHF_TLS.
+  With `-z separate-loadable-segments`, the default for x86-64, all LOADs end within the loaded part of the file.
   It also gives `LoadStage.Ends`, where each LOAD ends, and the loaded sections in their order in the file.
 - [FilePlaces](../verification/aeneas/FilePlaces.lean): `placed` proves where `bald_layout_unloaded::place` puts the sections
   that a link does not load: after the loaded part of the file, aligned, in their order, and apart. Loaded sections keep

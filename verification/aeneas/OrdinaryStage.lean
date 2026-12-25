@@ -17,13 +17,25 @@ structure Ready (now : Bool) (outs : Slice Step.Section) (o : bald_layout_defaul
   sections : DefaultOrder.Inputs now outs
   some_ : outs.val ≠ []
   room : outs.val.length < Std.U32.max
-  /-- At most one section has the rank of `.got.plt`. -/
-  one : ∀ (i j : Nat) s t, i ≠ j → outs.val[i]? = some s → outs.val[j]? = some t → RankFits.ranking now s = 35 → RankFits.ranking now t ≠ 35
+  /-- The merge joins sections of one name. -/
+  one : ∀ (i j : Nat) s t, i ≠ j → outs.val[i]? = some s → outs.val[j]? = some t → bytes s.name = str ".got.plt" → bytes t.name ≠ str ".got.plt"
+  /-- On x86-64 these are code. -/
+  stubs : ∀ s ∈ outs.val, bytes s.name ∈ RelroNames.plts → s.flags.val.testBit 0 = false
   bss : ∀ s ∈ outs.val, bytes s.name = str ".bss" → s.flags.val.testBit 10 = false
   now_ : o.now = now
   grouping : r.inserted = false ∧ r.rosegment = true
   pages : valid (UScalar.val (ty := .U64) o.pages.load) ∧ valid (UScalar.val (ty := .U64) o.pages.relro) ∧ valid o.word.val
   small : 4096 ∣ UScalar.val (ty := .U64) o.pages.load
+
+/-- At most one section has the rank of `.got.plt`. -/
+theorem Ready.alone {now : Bool} {outs : Slice Step.Section} {o : bald_layout_default_addresses.Options} {r : bald_layout_segments.Grouping}
+    (R : Ready now outs o r) (i j : Nat) (s t : Step.Section) (ne : i ≠ j) (f : outs.val[i]? = some s) (g : outs.val[j]? = some t)
+    (h : RankFits.ranking now s = 35) : RankFits.ranking now t ≠ 35 := fun h' => by
+  have named {x : Step.Section} (m : x ∈ outs.val) (h : RankFits.ranking now x = 35) : bytes x.name = str ".got.plt" := by
+    obtain ⟨w,e|e⟩ := RankFits.slot_names h
+    · exact e
+    · rw [R.stubs x m e] at w; cases w
+  exact R.one i j s t ne f g (named (List.mem_of_getElem? f) h) (named (List.mem_of_getElem? g) h')
 
 theorem rank_of_place {s : OrderStage.Sorted} (h : RelroOrder.place s = 140) : s.rank.val = 35 := by
   unfold RelroOrder.place at h
@@ -52,7 +64,8 @@ theorem placed (total : SectionKeys.Total σ)
           ∀ a : BaldStage.Addresses, a.outputs = final_.val.map staged →
             a.segments = A.segments.val.map (fun g => final (DefaultCalls.mapped g)) → a.finish = finish.val →
             Paged a (UScalar.val (ty := .U64) o.pages.load) → a.headers ≤ o.headers.val →
-            Sited (outs.val.map staged) a ∧ Ends (DefaultStage.ruled o bss) T ss ss' a ∧ (o.relro = true → DefaultStage.Fenced A.relro a) ∧
+            Sited (outs.val.map staged) a ∧ Ends (DefaultStage.ruled o bss) T ss ss' a ∧
+            (o.separate = .Loadable → ∀ h ∈ a.loads, h.segment.offset + h.segment.filesz ≤ a.finish) ∧ (o.relro = true → DefaultStage.Fenced A.relro a) ∧
             (∃ low ≤ UScalar.val (ty := .U64) o.base, UScalar.val (ty := .U64) o.base < low + UScalar.val (ty := .U64) o.pages.load ∧ Held low A.memory.val ((ss.map LoadCosts.hang).sum + o.word.val) a) ∧
             -- The end of all memory, from the sizes and alignments.
             A.memory.val ≤ UScalar.val (ty := .U64) o.base + UScalar.val (ty := .U64) o.headers +
@@ -70,7 +83,7 @@ theorem placed (total : SectionKeys.Total σ)
       some_ := fun e => R.some_ (List.eq_nil_of_length_eq_zero (by rw [← count,e]; rfl)) }
   obtain ⟨loaded_,last,finish,bss,ss',out,loads,filed,all_⟩ := DefaultStage.assigned ready T (fun s => by rw [R.now_]; exact tests s) groups is go low
   refine ⟨loaded_,last,finish,bss,ss,ss',out,row,loads,filed,fun a outputs segments ends paged heads => ?_⟩
-  obtain ⟨sited,closed,fenced,held⟩ := all_ a outputs segments ends paged heads
+  obtain ⟨sited,closed,extent,fenced,held⟩ := all_ a outputs segments ends paged heads
   -- The section before the order that a section after it comes from.
   have back {k : Nat} {s' : Step.Section} (f : outs'.val[k]? = some s') : ∃ s, outs.val[k]? = some s ∧ DefaultOrder.Kept now s s' := by
     have lt : k < outs.val.length := by rw [← len]; exact (List.getElem?_eq_some_iff.mp f).1
@@ -100,7 +113,7 @@ theorem placed (total : SectionKeys.Total σ)
       obtain ⟨n,g',f'⟩ := fetch (List.getElem?_eq_getElem hj)
       obtain ⟨s,h,k⟩ := back f
       obtain ⟨t,h',k'⟩ := back f'
-      refine R.one m n s t (fun e => ?_) h h' (k.rank.symm.trans (rank_of_place a)) (k'.rank.symm.trans (rank_of_place b))
+      refine R.alone m n s t (fun e => ?_) h h' (k.rank.symm.trans (rank_of_place a)) (k'.rank.symm.trans (rank_of_place b))
       subst e
       have := (List.Nodup.getElem?_inj (List.getElem?_eq_some_iff.mp g).1 row.once).mp (g.trans g'.symm)
       omega
@@ -179,7 +192,7 @@ theorem placed (total : SectionKeys.Total σ)
       unfold SectionLoads.perm
       rw [show SectionLoads.writable (grouped s) = SectionLoads.writable (grouped t) from w,
         show ((grouped s).flags &&& 4#u64 != 0#u64) = ((grouped t).flags &&& 4#u64 != 0#u64) from x]
-  refine ⟨sited.earlier (by simp [len]) fun k x y f f' => ?_,closed,fun relro => fenced (ahead relro),held,?_⟩
+  refine ⟨sited.earlier (by simp [len]) fun k x y f f' => ?_,closed,extent,fun relro => fenced (ahead relro),held,?_⟩
   · obtain ⟨s,g,rfl⟩ : ∃ s, outs.val[k]? = some s ∧ staged s = x := by simpa using f
     obtain ⟨t,g',rfl⟩ : ∃ t, outs'.val[k]? = some t ∧ staged t = y := by simpa using f'
     obtain ⟨u,h,kept⟩ := back g'
@@ -207,13 +220,14 @@ theorem ready {link : bald_layout_default_addresses.Link} {outs' : Slice Ordinar
     (made : bald_layout_default_addresses.options link outs' = ok (some o)) (page : 4096 ∣ link.page.val) (word : valid link.word.val)
     (sections : DefaultOrder.Inputs link.now outs) (some_ : outs.val ≠ []) (room : outs.val.length < Std.U32.max)
     (one : ∀ (i j : Nat) s t, i ≠ j → outs.val[i]? = some s → outs.val[j]? = some t →
-      RankFits.ranking link.now s = 35 → RankFits.ranking link.now t ≠ 35)
+      bytes s.name = str ".got.plt" → bytes t.name ≠ str ".got.plt")
+    (stubs : ∀ s ∈ outs.val, bytes s.name ∈ RelroNames.plts → s.flags.val.testBit 0 = false)
     (bss : ∀ s ∈ outs.val, bytes s.name = str ".bss" → s.flags.val.testBit 10 = false)
     (grouping : r.inserted = false ∧ r.rosegment = true) : Ready link.now outs o r := by
   obtain ⟨r,run,all_,-⟩ := OrdinaryOptions.options_exact link outs'
   obtain rfl : some o = r := by simpa using made.symm.trans run
   obtain ⟨g,-⟩ := all_ o rfl
-  refine { sections, some_, room, one, bss, now_ := g.now, grouping, pages := ⟨?_,?_,?_⟩, small := ?_ }
+  refine { sections, some_, room, one, stubs, bss, now_ := g.now, grouping, pages := ⟨?_,?_,?_⟩, small := ?_ }
   · rw [g.load]; exact (SectionStep.powerOfTwo _ (by exact UScalar.hBounds _)).mp g.powers.1
   · rw [g.relroPage]; exact (SectionStep.powerOfTwo _ (by exact UScalar.hBounds _)).mp g.powers.2
   · rw [g.word]; exact word

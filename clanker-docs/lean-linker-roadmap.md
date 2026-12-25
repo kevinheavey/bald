@@ -1316,8 +1316,7 @@ Two sessions share what is left:
   layout facts that [the header proof assumes](#stream-10-rust-equivalence). `RelroPlace` proves those about the start of
   PT_GNU_RELRO, but it assumes `Ahead`: protected sections come before other writable ones. `RelroOrder` derives that from the
   key by which Bald sorts, and `RankFits` proves that each section's rank fits its protection. `OrderNotes.ahead`
-  derives `Ahead` for the order after the notes move. Open: `DefaultOrder.Inputs` from the inputs of a link, and
-  that at most one section has the rank of `.got.plt`.
+  derives `Ahead` for the order after the notes move. Open: `DefaultOrder.Inputs` from the inputs of a link.
 - **85b, symbol values:** definitions and the thread-local block, so `resolve_general` first.
 
 These parts have no proof about Rust yet:
@@ -1342,8 +1341,9 @@ These parts have no proof about Rust yet:
   it now puts them before `.bss`, like GNU ld (`stored_bss`). `EdgeStage.Cuts` covers all these links. `EdgeParts.sits` assumes that in GNU mode an
   output section is `.bss` exactly if its inputs belong there by name (`called`, stage 83).
 - **Order.** `DefaultOrder` covers the whole order of an ordinary link, and its `usable` gives what `DefaultStage.Ready` asks of
-  it. Open are its assumptions about the sections (`Inputs`), which stages 83 and 84 make, and that at most one section has the
-  rank of `.got.plt`. A zero-filled `.plt.got` or `.plt.sec` really breaks `front`.
+  it. Open are its assumptions about the sections (`Inputs`), which stages 83 and 84 make. At most one section has the rank of `.got.plt`
+  (`OrdinaryStage.Ready.alone`), because only `.got.plt` and writable `.plt` and `.iplt` can have it (`RankFits.slot_names`). That assumes that
+  the merge joins sections of one name and that `.plt` and `.iplt` are code (stage 83). A zero-filled `.plt.got` or `.plt.sec` really breaks `front`.
 - **Other layouts.** The general loop: scripts, chosen addresses, `-z noseparate-code`, a writable
   first LOAD, and large-model data after `.bss`.
 - **Read-only data in an executable LOAD.** `Carries` and the reference (`h.flags = partPermissions p`) ask each LOAD for
@@ -1399,6 +1399,8 @@ These parts have no proof about Rust yet:
   steps that append to these sections (COMMON symbols, merged entries), that each part is a section of a selected file or a part of the
   reference (`known`), and that the tables are small (`tables`). The reference takes neither
   IFUNCs nor GOT relocations that survive relaxation, so there is no PLT or GOT that grows with the inputs.
+- **Where the file ends.** `OrdinaryStage.placed` gives the field `extent` of `Addressed` if each LOAD starts on a file page of its own, which is Bald's
+  default for x86-64. `-z separate-code` and a larger `-z max-page-size` pack the file. Then `extent` has no proof for LOADs without file bytes.
 - **Fields of `Addressed` without a theorem.** `placed`.
 
 **Stream 88 so far.** [FrameClaims](../verification/aeneas/FrameClaims.lean) proves `UnwindClaim` from `Supplied`, the

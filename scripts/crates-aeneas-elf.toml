@@ -944,7 +944,7 @@ labels = true
 parallel = true
 cases = "SectionOrderCases"
 uses = ["layout-segments", "output-apply-types", "layout-builtin-step", "layout-script-order"]
-modules = { Straight = [], ScriptNames = ["total", "named"], SectionKeys = ["lld_key", "gnu_key"], SectionOrder = ["sort_exact", "sort_lld_exact", "read_only_first", "execute_only", "lld_order"], OrderStage = ["usual"], RelroOrder = ["sorted", "before"], NameTests = [], RankFits = ["fits", "placed", "protected_first"], WritableLast = ["written_last", "sides"], Phases = [], SortLevels = ["by_level", "ranges"] }
+modules = { Straight = [], ScriptNames = ["total", "named"], SectionKeys = ["lld_key", "gnu_key"], SectionOrder = ["sort_exact", "sort_lld_exact", "read_only_first", "execute_only", "lld_order"], OrderStage = ["usual"], RelroOrder = ["sorted", "before"], NameTests = [], RankFits = ["fits", "slot_names", "placed", "protected_first"], WritableLast = ["written_last", "sides"], Phases = [], SortLevels = ["by_level", "ranges"] }
 
 [layout-gnu-notes]
 roots = ["crate::place", "crate::move_property_after_text"]

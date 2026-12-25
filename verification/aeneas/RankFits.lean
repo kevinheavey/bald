@@ -178,6 +178,60 @@ get others. -/
 def ranking (now : Bool) (s : LoadStage.Step.Section) : Nat :=
   RankLink.linked now (bytes s.name) s.flags.val (Rust.rank (bytes s.name) s.flags.val s.sh_type.val)
 
+/-- A name from such a table has the rank 35 only if a row with this rank is about it. -/
+theorem ranked_from (l : List Name) (n : Name) (d : Nat) (rs : List (Name × Bool × Nat)) (other : d ≠ 35)
+    (all_ : ∀ r ∈ rs, r.2.2 = 35 → r.2.1 = false ∧ r.1 ∈ l) (h : Rust.ranked n d rs = 35) : n ∈ l := by
+  unfold Rust.ranked at h
+  cases f : rs.find? fun (s,starts,_) => if starts then s.isPrefixOf n else n == s with
+  | none => rw [f] at h; exact absurd h other
+  | some r =>
+    rw [f] at h
+    obtain ⟨whole,mem⟩ := all_ r (List.mem_of_find?_eq_some f) h
+    have on := List.find?_some f
+    simp only [whole,Bool.false_eq_true,↓reduceIte,beq_iff_eq] at on
+    exact on ▸ mem
+
+/-- **Only three names have the rank of `.got.plt`,** and only if they are writable. -/
+theorem slot_names {now : Bool} {s : LoadStage.Step.Section} (h : ranking now s = 35) :
+    s.flags.val.testBit 0 = true ∧ (bytes s.name = str ".got.plt" ∨ bytes s.name ∈ RelroNames.plts) := by
+  have r : Rust.rank (bytes s.name) s.flags.val s.sh_type.val = 35 := by
+    unfold ranking RankLink.linked at h
+    split at h
+    · omega
+    split at h
+    · omega
+    split at h <;> omega
+  have low := (bits s.flags.val).1
+  unfold Rust.rank at r
+  cases w : s.flags.val.testBit 0 with
+  | false =>
+    rw [low,w] at r
+    simp only [Bool.false_eq_true,↓reduceIte,beq_self_eq_true] at r
+    exfalso
+    split at r
+    · omega
+    split at r
+    · omega
+    split at r
+    · exact List.not_mem_nil (ranked_from [] _ _ _ (by decide) (by decide) r)
+    · exact List.not_mem_nil (ranked_from [] _ _ _ (by decide) (by decide) r)
+  | true =>
+    rw [low,w] at r
+    simp only [↓reduceIte,show ((1 : Nat) == 0) = false from rfl,Bool.false_eq_true] at r
+    refine ⟨rfl,?_⟩
+    split at r
+    · omega
+    split at r
+    · split at r <;> omega
+    split at r
+    · split at r <;> omega
+    split at r
+    · exact absurd (ranked_from [] _ _ _ (by decide) (by decide) r) List.not_mem_nil
+    split at r
+    · omega
+    · have := ranked_from (str ".got.plt" :: RelroNames.plts) _ _ _ (by decide) (by decide) r
+      exact List.mem_cons.mp this
+
 structure Ordinary (now : Bool) (s : LoadStage.Step.Section) : Prop extends Plain now s where
   ranked : s.rank.val = ranking now s
 
@@ -295,6 +349,7 @@ theorem fits
       | (split <;> first | contradiction | skip)
 
 #print axioms fits
+#print axioms slot_names
 
 open LoadStage OrderStage in
 /-- Every section of the sort is one of the layout. -/
