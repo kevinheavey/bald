@@ -44,6 +44,8 @@ pub struct BinFinishOptions<'a> {
     pub orphan_handling: bald_args_elf::OrphanHandling,
     /// Script-placed strings that end others are stored as their tails.
     pub script_tails: bool,
+    /// Drop the entries of mergeable sections that nothing uses.
+    pub gc_strings: bool,
     /// Output sections whose mergeable inputs a script layout keeps apart.
     pub script_apart: &'a [bald_layout_merge_types::OutputSectionId],
     pub sort_common: bald_args_elf::SortCommon,
@@ -702,6 +704,12 @@ pub fn bin_finish<'link>(
         }
     }
     let ordered_orphans = core_options.mode.script_merge();
+    let used = match opts.script {
+        Some(script) if opts.gc_strings && core_options.mode.merge_sections() && !incremental => {
+            Some(bald_layout_string_gc::used(par, files, resolution, &placements, script)?)
+        }
+        _ => None,
+    };
     let pending = script_merge::plan(
         par,
         storage,
@@ -714,6 +722,7 @@ pub fn bin_finish<'link>(
             script: opts.script.filter(|_| !relocatable && (core_options.mode.merge_sections() || ordered_orphans)),
             ordered_orphans,
             tails: opts.script_tails,
+            used: used.as_ref(),
             writes: !merge_writes.is_empty(),
             apart: opts.script_apart,
         },

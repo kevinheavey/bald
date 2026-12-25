@@ -4,7 +4,12 @@ use bald_elf_replace_state::State;
 use crate::NAMES;
 
 const INVALID: &str = "the replacement read-only arena is malformed";
-const SLACK: u64 = 1 << 16;
+
+/// The room a moved table of `size` bytes gets beyond twice that: four times
+/// as much, from 16 to 64 KiB.
+pub fn slack(size: u64) -> u64 {
+    size.saturating_mul(4).clamp(16 << 10, 64 << 10)
+}
 
 /// The end of the room constants can use, before any allocated dynamic table.
 pub(super) fn limit(state: &State) -> Result<u64, String> {
@@ -53,7 +58,7 @@ pub(super) fn reserve(state: &State, sizes: [u64; 5]) -> Result<[Area; 5], Strin
         }
         let capacity = size
             .checked_mul(2)
-            .and_then(|n| n.checked_add(SLACK))
+            .and_then(|n| n.checked_add(slack(size)))
             .and_then(|n| n.checked_add(15))
             .map(|n| n & !15)
             .ok_or(INVALID)?;

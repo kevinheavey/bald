@@ -26,6 +26,7 @@ bald-elf-replace-copies.workspace = true
 bald-elf-replace-admit.workspace = true
 bald-elf-replace-spaced.workspace = true
 bald-elf-replace-zeroed.workspace = true
+bald-elf-replace-arrays.workspace = true
 bald-elf-replace-names.workspace = true
 bald-elf-replace-needed.workspace = true
 bald-elf-replace-first.workspace = true

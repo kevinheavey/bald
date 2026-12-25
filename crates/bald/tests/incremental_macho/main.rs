@@ -83,7 +83,6 @@ fn link_dylib(
 }
 
 /// Keep the fresh output separate so the test can inspect both images.
-#[cfg(unix)]
 #[track_caller]
 fn link_edit(t: &bald_test_support_macho::macho::Md, command: &mut std::process::Command, cold: bool) -> String {
     use bald_test_support_drivers::CheckedCommand;

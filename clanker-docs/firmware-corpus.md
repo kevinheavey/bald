@@ -57,7 +57,7 @@ The comparison has two blind spots:
 
 ## Faults found
 
-All but the last two are fixed, with tests in `elf_arch_backends/firmware_layouts.rs`
+All but the last one are fixed, with tests in `elf_arch_backends/firmware_layouts.rs`
 unless another is named.
 
 - `KEEP` in `/DISCARD/` was no `--gc-sections` root. Zephyr's final link lost
@@ -100,9 +100,13 @@ unless another is named.
   `.riscv.attributes`.
 - defmt's `.defmt 1 (INFO)` got an alignment warning in every link
   (`lld_issues_elf_cross_b::an_unloaded_section_may_start_off_its_alignment`).
-- Open: in LLD mode `--gc-sections` keeps the strings of dropped functions in
-  a mergeable section, where LLD drops each string alone. That is 1 to 5 KB of
-  flash in Clang and Rust debug firmware. `output-order-policy.md` allows it.
+- In LLD mode `--gc-sections` kept the strings of dropped functions, 1 to 5 KB
+  of flash in Clang and Rust debug firmware (`lld_unused_strings.rs`, and
+  [why only with `MEMORY`](output-order-policy.md#strings-that-only-dropped-code-used)).
+  Clang Zephyr (3 configurations) and Rust images (cortex-m-rt, cortex-m's test
+  suite, defmt, riscv-rt) now have LLD's section sizes, but for up to 12 bytes
+  of padding where the strings are in another order. Those that QEMU runs behave
+  as LLD's do. Embassy and esp-hal were not linked again.
 - Open: LLD makes an empty `.gnu.sgstubs` of every ARM link, so orphans can
   land after that description there and before it here.
 

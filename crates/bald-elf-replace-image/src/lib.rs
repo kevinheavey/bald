@@ -2,8 +2,8 @@ use bald_elf_replace_arch::Machine;
 use bald_elf_replace_elf::{DYN_SIZE, Dyn, Elf, Rela, STV_DEFAULT, Symbol, string, u64_at};
 use bald_elf_replace_notes::Refusal as MetadataRefusal;
 use bald_elf_types::{
-    DT_NULL, DT_RELA, DT_RELACOUNT, DT_RELASZ, ET_DYN, PT_DYNAMIC, PT_GNU_EH_FRAME, PT_LOAD, PT_NULL, SHN_UNDEF,
-    SHT_DYNSYM, SHT_RELA, SHT_SYMTAB, STB_LOCAL,
+    DT_NULL, DT_RELA, DT_RELACOUNT, DT_RELASZ, ET_DYN, PT_DYNAMIC, PT_GNU_EH_FRAME, PT_NULL, SHN_UNDEF, SHT_DYNSYM,
+    SHT_RELA, SHT_SYMTAB, STB_LOCAL,
 };
 use bald_par::{Once, Par, RaceOnce};
 use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
@@ -80,6 +80,9 @@ pub struct Image<'a> {
     /// What keeps the image's tables as they are, if its link collected
     /// unused sections and knew.
     pub kept: Option<std::sync::Arc<bald_elf_replace_kept::Kept>>,
+    /// Where each initializer with a priority is, and which it has
+    /// (`bald_elf_replace_zeroed::priority`), if the link's record says.
+    pub priorities: Option<Vec<(u64, u64)>>,
     /// The current x86 input population remerged to these same properties.
     properties: bald_elf_replace_notes::Verified,
     /// Lazily test whether a checked GNU PIE proof has old call sources.
@@ -219,6 +222,7 @@ impl<'a> Image<'a> {
             imported: RaceOnce::new(),
             folds: None,
             kept: None,
+            priorities: None,
             properties: bald_elf_replace_notes::Verified::Unchecked,
             has_gnu_hidden_calls: None,
             asked: bald_par::Mutex::new(FxHashMap::default()),
@@ -726,10 +730,6 @@ impl<'a> Image<'a> {
 
     pub fn relative_count(&self) -> Option<u64> {
         Some(self.dynamic.as_ref()?.get(DT_RELACOUNT as u64)?.1)
-    }
-
-    pub fn loaded_end(&self) -> u64 {
-        self.elf.segments.iter().filter(|s| s.kind == PT_LOAD).map(|s| s.vaddr + s.memsz).max().unwrap_or(0)
     }
 
     /// The program headers a patch may turn into segments.

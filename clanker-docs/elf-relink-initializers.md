@@ -35,15 +35,25 @@ edited object's copy is dropped where an unchanged object before it has the
 group. If the copy to keep is an unchanged object's that the image leaves out,
 or a patch has laid out one that may share the group, the link runs in full.
 
+**An entry with a priority keeps its place** (`.init_array.00200`, also the
+module constructors of GCC's ASan, TSan and `--coverage`). A full link orders
+such entries by name and then by object, so an edited object's entry may take
+the place of its old one if the name is the same. The image does not have those
+names. The link that prepares the cache notes the end of each such name with
+the entry's address, beside what it notes of zero-filled data
+(`bald-output-kept`, `bald_elf_replace_zeroed::priority`). A name whose end is
+longer than seven bytes counts as unknown. Until 2026-12-25 these entries never
+kept their place, so only edits of the same size were patched in such builds.
+
 These still link in full:
 
 * static images, old startup code and programs that name `__init_array_start`
   or a like name: the end of the array is in their instructions;
 * stripped images, which have no symbol table to look for such a name in;
 * an image without the array, or with no room left after it;
-* new entries with a priority, and entries whose priority changes;
+* new entries with a priority, ones that go, and entries whose priority changes;
 * an entry that would come before all others while some have a priority: the
-  cache has the length of a section's name only, and ld.lld takes
+  array's parts do not tell which those are, and ld.lld takes
   `.init_array.first` as one without a priority;
 * `.ctors`, `.preinit_array`, `--sort-section`, `--shuffle-sections` and
   linker scripts, which leave no room;

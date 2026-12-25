@@ -80,13 +80,25 @@ pub fn resizable(par: &Par, image: &Image<'_>, which: usize) -> Result<(), Strin
     }
 }
 
+/// Where each initializer with a priority is now, and which it has: `noted`
+/// has them where the full link put them.
+pub fn priorities(arrays: Option<&[Array; 2]>, noted: &[(u32, u64, u64)]) -> Vec<(u64, u64)> {
+    let now = |address: u64| {
+        let there = arrays
+            .into_iter()
+            .flatten()
+            .find_map(|array| array.now(array.area.offset().checked_add(address.checked_sub(array.area.vaddr())?)?));
+        // Where one was that is no more, another may be.
+        there.unwrap_or(Some(address))
+    };
+    noted.iter().filter_map(|&(_, address, priority)| Some((now(address)?, priority))).collect()
+}
+
 /// An object the patch lays out, or adds sections to.
 pub struct Owner<'a> {
     pub object: &'a Object<'a>,
     /// The loaded ranges it leaves (`Old::replaced`).
     pub replaced: &'a [(u64, u64, bool)],
-    /// Where a priority may have ordered its entries.
-    pub prioritized: &'a [u64],
     /// Where each section is of an object laid out again unchanged.
     pub was: Option<&'a FxHashMap<usize, u64>>,
     /// Those of an object that stays, to which sections are added.
@@ -101,11 +113,11 @@ type At = Option<FxHashMap<usize, u64>>;
 impl<'a> Owner<'a> {
     pub fn new(
         object: &'a Object<'a>,
-        (replaced, prioritized): (&'a [(u64, u64, bool)], &'a [u64]),
+        replaced: &'a [(u64, u64, bool)],
         [was, present]: [&'a At; 2],
         live: &'a [bool],
     ) -> Self {
-        Self { object, replaced, prioritized, was: was.as_ref(), present: present.as_ref(), live }
+        Self { object, replaced, was: was.as_ref(), present: present.as_ref(), live }
     }
 }
 
@@ -217,8 +229,6 @@ pub fn relay(
 struct Stay {
     at: u64,
     owner: (usize, usize),
-    /// Its object did not change.
-    unchanged: bool,
 }
 
 /// What the owners do to an array.
@@ -254,12 +264,11 @@ fn changes(image: &Image<'_>, owners: &[Owner<'_>], which: usize, several: bool)
         let had: Vec<(u64, u64)> = owner.replaced.iter().filter(within).map(|&(at, size, _)| (at, size)).collect();
         // An object that did not change has the entries it had.
         let mut stay: Vec<(u64, usize)> = own.iter().filter_map(|&i| Some((*owner.was?.get(&i)?, i))).collect();
-        let unchanged = !stay.is_empty();
-        if !unchanged {
+        if stay.is_empty() {
             stay = bald_elf_replace_own::array_slots(
                 &image.elf,
                 owner.object,
-                (owner.replaced, owner.prioritized),
+                (owner.replaced, image.priorities.as_deref()),
                 kind.section,
                 (&laid, several),
             );
@@ -269,7 +278,7 @@ fn changes(image: &Image<'_>, owners: &[Owner<'_>], which: usize, several: bool)
             changes.prioritized |= owner.object.section_name(i) != kind.name;
             changes.come.push(((k, i), sections[i].size));
         }
-        changes.stay.extend(stay.into_iter().map(|(at, i)| Stay { at, owner: (k, i), unchanged }));
+        changes.stay.extend(stay.into_iter().map(|(at, i)| Stay { at, owner: (k, i) }));
         changes.had.extend(had);
     }
     resized.then_some(changes)
@@ -309,7 +318,7 @@ fn merge(
     if !contributions.is_sorted_by_key(|part| part.place) {
         return Err("the image's initializers are not in the order of its objects".into());
     }
-    let mut come = changes.come;
+    let come = changes.come;
     let (mut parts, mut old, mut found) = (Vec::new(), 0, 0);
     for contribution in contributions {
         let (at, length) = (start + old, contribution.size);
@@ -320,8 +329,6 @@ fn merge(
         let stay = changes.stay.iter().find(|stay| stay.at == at);
         let order = |section: usize| contribution.place.map(|place| (place, section));
         match stay {
-            // One that had a priority, and has none now.
-            Some(stay) if contribution.place.is_none() && !stay.unchanged => come.push((stay.owner, length)),
             Some(stay) => {
                 parts.push(Part { order: order(stay.owner.1), old: here, owner: Some(stay.owner), contribution });
             }

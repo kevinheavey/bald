@@ -1,4 +1,4 @@
-use super::{SAMPLE, object_debug_info, sample, sample_gcc_lto, startup_object};
+use super::{SAMPLE, object_debug_info, sample, sample_gcc_lto, sample_patchable, startup_object};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -261,4 +261,34 @@ fn gcc_lto_code_is_told_from_machine_code() {
     let text = dir.path().join("text.o");
     std::fs::write(&text, "no object").unwrap();
     assert_eq!(sample_gcc_lto([text.as_path()]), None);
+}
+
+#[test]
+fn objects_that_always_take_a_full_link_are_told() {
+    let dir = tempfile::tempdir().unwrap();
+    let text = "int data[4] = {1}; int zeros[4];\nint value(int x) { return data[x & 3] + zeros[x & 3]; }\n";
+    let mut objects = Vec::new();
+    for (name, flags, patchable) in [
+        ("plain", &["-g", "-fno-common"][..], true),
+        ("common", &["-g", "-fcommon"], false),
+        ("address", &["-g", "-fno-common", "-fsanitize=address"], false),
+        ("thread", &["-g", "-fno-common", "-fsanitize=thread"], true),
+        ("mapped", &["-g", "-fno-common", "-fprofile-instr-generate", "-fcoverage-mapping"], false),
+    ] {
+        let Some(object) = compiled(dir.path(), name, text, "x86_64-linux-gnu", flags) else {
+            eprintln!("skipping: {name}: clang not found");
+            return;
+        };
+        assert_eq!(sample_patchable([object.as_path()]), Some(patchable), "{name}");
+        objects.push(object);
+    }
+    // One object that can be patched is enough.
+    assert_eq!(sample_patchable([objects[1].as_path(), &objects[2]]), Some(false));
+    assert_eq!(sample_patchable([objects[1].as_path(), &objects[0]]), Some(true));
+    assert_eq!(sample_patchable([dir.path()]), None);
+    // A damaged table says nothing against it.
+    let mut bytes = std::fs::read(&objects[1]).unwrap();
+    bytes.truncate(bytes.len() - 64);
+    std::fs::write(&objects[1], bytes).unwrap();
+    assert_ne!(sample_patchable([objects[1].as_path()]), Some(false));
 }

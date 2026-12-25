@@ -215,6 +215,19 @@ pub fn output_for(outputs: &[OutputState], merges: &[(Vec<u8>, u32)], name: &[u8
         .or_else(|| (first.1.chars & mask == chars & mask).then(|| u32::try_from(first.0).ok()).flatten())
 }
 
+/// Whether a section `name` may stay in output section `out`, where a definition of it was.
+/// One whose name the full link did not send there may not: its new name can bring other
+/// permissions, or a place between the bounds of another table. If [`output_for`] cannot tell
+/// (a merged name, or no same-named output with these flags), `out` must be known to take the name.
+pub fn may_stay(outputs: &[OutputState], merges: &[(Vec<u8>, u32)], name: &[u8], chars: u32, out: u32) -> bool {
+    if let Some(named) = output_for(outputs, merges, name, chars) {
+        return named == out;
+    }
+    let base = bald_coff_types::subsection::Namespace::of(name).bytes();
+    outputs.get(out as usize).is_some_and(|output| output.name == base)
+        || merges.iter().any(|m| m.0 == base && m.1 == out)
+}
+
 /// Local-import references use two otherwise unavailable owner words.
 /// Constructors and queries share the wire encoding used by State.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -242,6 +255,29 @@ impl LocalImportOwner {
             && rows.binary_search(&Self::IGNORED.row(key)).is_err()
             && Self::object(oi).is_none_or(|owner| rows.binary_search(&owner.row(key)).is_err())
     }
+}
+
+#[test]
+fn a_section_stays_only_where_its_name_goes() {
+    let output = |name: &[u8], chars| OutputState {
+        name: name.to_vec(),
+        chars,
+        rva: 0x1000,
+        file_off: 0x400,
+        size: 16,
+        raw: 512,
+        reserve: (0, 0),
+        cursor: 0,
+    };
+    const DATA: u32 = 0xC000_0040;
+    const READ_ONLY: u32 = 0x4000_0040;
+    let outputs = [output(b".data", DATA), output(b".mine", DATA), output(b".mine", READ_ONLY)];
+    let merges = [(b".merged".to_vec(), 0)];
+    let stays = |name: &[u8], chars, out| may_stay(&outputs, &merges, name, chars, out);
+    assert!(stays(b".data$a", DATA, 0) && !stays(b".data", DATA, 1));
+    assert!(!stays(b".other", DATA, 0), "the image has no such section");
+    assert!(stays(b".merged", DATA, 0) && !stays(b".merged", DATA, 1));
+    assert!(stays(b".mine", READ_ONLY, 2) && !stays(b".mine", READ_ONLY, 1));
 }
 
 #[test]
