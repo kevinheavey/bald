@@ -691,17 +691,10 @@ fn link_inner<'scope, 'link: 'scope>(
         if claimed.is_none() {
             output_transaction.reuse_in_place_only_when_unused();
         }
-        let (file, _) = bald_output_io::open_output(output, output_transaction)?;
-        // Only a reused file needs emptying, so that the room the writer
-        // skips reads as zeros. To one byte, which the header overwrites,
-        // not to zero: on ext4 (auto_da_alloc), a file truncated to zero
-        // flushes on close, synchronously (ripgrep's 10.5 MB incremental
-        // image: 10-14 ms).
-        if file.metadata().is_ok_and(|metadata| metadata.len() > 1) {
-            file.set_len(1).with_context(|| format!("cannot truncate output file {}", output.display()))?;
-        }
-        file
+        bald_macho_write_signed::open(output, output_transaction)?
     };
+    #[cfg(unix)]
+    let early_output = bald_macho_output_early::EarlyOutput::new(&output_file);
     // A later link may patch this output only if the link writes nothing
     // a patch would leave stale, and folds no code by content.
     let side_outputs = lto.save_temps
@@ -732,7 +725,7 @@ fn link_inner<'scope, 'link: 'scope>(
         lto_references: &lto_references,
         replan: replan.as_deref(),
         #[cfg(unix)]
-        early_output: Some(&output_file),
+        early_output: Some(&early_output),
         #[cfg(not(unix))]
         early_output: None,
         retain_link: input_context.storage().is_one_shot(),
@@ -918,7 +911,7 @@ fn link_inner<'scope, 'link: 'scope>(
     let uuid = bald_macho_write_signed::write_signed(
         par,
         output,
-        &output_file,
+        &early_output,
         linked,
         digests,
         patch.as_mut().map(|source| &mut source.unsigned_hashes),

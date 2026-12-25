@@ -442,9 +442,8 @@ pub struct MachoOpts<'a> {
     pub error_limit: usize,
     /// `--icf`: fold identical code atoms.
     pub icf: bald_macho_atoms::IcfMode,
-    /// The opened output, for writing the image's segments while its
-    /// symbol table is still being built.
-    pub early_output: Option<&'a std::fs::File>,
+    /// The opened output, for writing the image before the link ends.
+    pub early_output: Option<&'a bald_macho_output_early::EarlyOutput<'a>>,
     /// Leave the link's own structures for process exit to reclaim.
     pub retain_link: bool,
     /// Hand the objects and their placements back with the image, for a

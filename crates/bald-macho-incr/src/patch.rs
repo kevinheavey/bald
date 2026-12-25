@@ -817,7 +817,7 @@ pub fn patch(
         drop(prepared);
         bald_output_io::fresh_signed_patch(request.output, request.transaction).map(Some)
     } else {
-        bald_output_io::stage_prepared_signed_patch(request.output, &file, request.transaction, prepared)
+        bald_macho_patch::patch::stage(request.output, &file, (request.transaction, prepared), Some(cache_path))
     }
     .map_err(|error| format!("the output cannot be staged: {error}"))?;
     let source = &file;

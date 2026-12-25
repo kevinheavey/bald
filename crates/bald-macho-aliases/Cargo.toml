@@ -9,6 +9,9 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-macho-input.workspace = true
+bald-par.workspace = true
+rayon.workspace = true
 bald-error.workspace = true
 anyhow.workspace = true
 bald-macho-core.workspace = true

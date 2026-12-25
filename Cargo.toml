@@ -836,6 +836,7 @@ bald-macho-discover = { path = "crates/bald-macho-discover", version = "7.0.0" }
 bald-macho-driver = { path = "crates/bald-macho-driver", version = "1.0.0" }
 bald-macho-archive-tentative = { path = "crates/bald-macho-archive-tentative", version = "4.0.0" }
 bald-macho-flat-imports = { path = "crates/bald-macho-flat-imports", version = "2.0.0" }
+bald-macho-output-early = { path = "crates/bald-macho-output-early", version = "1.0.0" }
 bald-macho-parent-umbrella = { path = "crates/bald-macho-parent-umbrella", version = "1.0.0" }
 bald-macho-driver-archive = { path = "crates/bald-macho-driver-archive", version = "6.0.0" }
 bald-macho-driver-dylibs = { path = "crates/bald-macho-driver-dylibs", version = "5.0.0" }
@@ -1064,6 +1065,7 @@ bald-output-gdb-symbols = { path = "crates/bald-output-gdb-symbols", version = "
 bald-output-gdb-units = { path = "crates/bald-output-gdb-units", version = "12.0.0" }
 bald-output-header-layout = { path = "crates/bald-output-header-layout", version = "1.0.0" }
 bald-output-image-edits = { path = "crates/bald-output-image-edits", version = "1.0.0" }
+bald-output-growing-map = { path = "crates/bald-output-growing-map", version = "1.0.0" }
 bald-output-early-map = { path = "crates/bald-output-early-map", version = "7.1.0" }
 bald-output-io = { path = "crates/bald-output-io", version = "7.0.0" }
 bald-output-io-files = { path = "crates/bald-output-io-files", version = "1.0.1" }

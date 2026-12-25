@@ -30,10 +30,10 @@ pub struct PdbOutput<'a> {
     faulted: std::sync::atomic::AtomicUsize,
 }
 
-#[cfg(target_os = "linux")]
-use crate::linux::EarlyMap;
 #[cfg(windows)]
 use crate::map::EarlyMap;
+#[cfg(target_os = "linux")]
+use bald_output_growing_map::EarlyMap;
 
 #[cfg(any(windows, target_os = "linux"))]
 enum Early {

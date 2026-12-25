@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-macho-output-early.workspace = true
 bald-macho-arm.workspace = true
 bald-macho-stubs.workspace = true
 bald-binary-read.workspace = true

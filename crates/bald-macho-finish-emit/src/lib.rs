@@ -15,6 +15,7 @@ use bald_macho_link_synthetics::SyntheticSections;
 use bald_macho_linkedit::{LinkeditLayout, LinkeditPayload};
 use bald_macho_map::{MapInputs, render_map};
 use bald_macho_names::{NameId, NameTable, ObjectNames};
+use bald_macho_output_early::{EarlyOutput, ImageBytes};
 use bald_macho_read::uuid_field;
 use bald_macho_types::{INDIRECT_SYMBOL_LOCAL, N_EXT, N_WEAK_DEF};
 use bald_macho_write::{BuiltSymtab, build_symtab};
@@ -101,7 +102,7 @@ pub struct EmitInput<'a> {
 pub struct EmitOutput {
     pub weak_exports: bool,
     /// The file up to its link-edit data.
-    pub image: Vec<u8>,
+    pub image: ImageBytes,
     /// Zero padding in `image` a fresh output file leaves unwritten.
     pub holes: Vec<std::ops::Range<u64>>,
     /// The rest of the file, from `linkedit_start`: `image.len()`, or the
@@ -228,11 +229,12 @@ pub fn signed_page_hashes(
 pub fn emit(
     par: &bald_par::Par,
     mut input: EmitInput<'_>,
-    early_output: Option<&std::fs::File>,
+    early_output: Option<&EarlyOutput<'_>>,
     phase: &mut dyn FnMut(&str),
 ) -> Result<EmitOutput> {
     let weak_exports = input.symbols.weak_exports;
-    let mut image = std::mem::take(&mut input.image.output);
+    let mut image = std::mem::replace(&mut input.image.output, ImageBytes::Heap(Vec::new()));
+    let in_file = image.in_file();
     let page = 1usize << bald_macho_types::CS_PAGE_SIZE_LOG2;
     let split = (input.config.arch.header_size() as usize + input.layout.sizeofcmds as usize)
         .next_multiple_of(page)
@@ -263,7 +265,12 @@ pub fn emit(
                     )]
                     let (written, hashes) = bald_par::Par::enter(|par| {
                         par.join(
-                            |_| bald_macho_linkedit::write_around_holes(file, tail, split as u64, holes),
+                            |_| match in_file {
+                                true => Ok(()),
+                                false => {
+                                    bald_macho_linkedit::write_around_holes(file.file(), tail, split as u64, holes)
+                                }
+                            },
                             |par| bald_macho_sign::page_hashes(par, tail),
                         )
                     });
@@ -299,7 +306,7 @@ fn emit_parts(
     input: EmitInput<'_>,
     head: &mut [u8],
     image_len: usize,
-    early_file: Option<&std::fs::File>,
+    early_file: Option<&EarlyOutput<'_>>,
     phase: &mut dyn FnMut(&str),
 ) -> Result<Parts> {
     let EmitInput {
@@ -387,6 +394,7 @@ fn emit_parts(
     let symtab_page = symtab_at / page_size * page_size;
     bald_execution::threads::scope(|scope| -> Result<Parts> {
         let first = early_file.map(|file| {
+            let part = file.part(image_len..symtab_at);
             scope.spawn(move || -> Result<Vec<[u8; 32]>> {
                 #[expect(
                     clippy::disallowed_methods,
@@ -395,7 +403,7 @@ fn emit_parts(
                 let written = bald_par::Par::enter(|par| {
                     bald_macho_linkedit::write_and_hash(
                         par,
-                        file,
+                        part,
                         &before_pieces,
                         image_len..symtab_at,
                         image_len..symtab_page,
@@ -602,6 +610,7 @@ fn emit_parts(
         let rest = early_file.zip(boundary).map(|(file, boundary)| {
             linkedit_start = code_signature;
             linkedit = vec![0; file_end - code_signature];
+            let part = file.part(symtab_at..code_signature);
             scope.spawn(move || -> Result<Vec<[u8; 32]>> {
                 let pieces = [
                     (symtab_page, &boundary[..]),
@@ -623,7 +632,7 @@ fn emit_parts(
                 let written = bald_par::Par::enter(|par| {
                     bald_macho_linkedit::write_and_hash(
                         par,
-                        file,
+                        part,
                         &pieces,
                         symtab_at..code_signature,
                         symtab_page..code_signature,

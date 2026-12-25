@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+anyhow.workspace = true
 bald-output-deleted.workspace = true
 bald-input-cache-store.workspace = true
 bald-par.workspace = true
@@ -27,6 +28,9 @@ bald-input-load.workspace = true
 bald-macho-types.workspace = true
 bald-macho-patch-snapshot.workspace = true
 memmap2.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+bald-output-spare.workspace = true
 
 [lints]
 workspace = true

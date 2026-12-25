@@ -12491,9 +12491,12 @@ dependencies = [
  "bald-error",
  "bald-macho-core",
  "bald-macho-ids",
+ "bald-macho-input",
  "bald-macho-link-synthetics",
  "bald-macho-names",
  "bald-macho-types",
+ "bald-par",
+ "bald-rayon",
  "rustc-hash",
 ]
 
@@ -12654,6 +12657,7 @@ dependencies = [
  "bald-macho-atoms",
  "bald-macho-ids",
  "bald-macho-names",
+ "bald-macho-output-early",
  "bald-macho-types",
  "bald-ragged-table",
  "bald-relink-reuse",
@@ -12761,6 +12765,7 @@ dependencies = [
  "bald-macho-map",
  "bald-macho-names-ahead",
  "bald-macho-order-file",
+ "bald-macho-output-early",
  "bald-macho-parent-umbrella",
  "bald-macho-patch",
  "bald-macho-patch-proof",
@@ -13155,6 +13160,7 @@ dependencies = [
  "bald-macho-layout",
  "bald-macho-link-image",
  "bald-macho-names",
+ "bald-macho-output-early",
  "bald-macho-thunks",
  "bald-macho-types",
  "bald-par",
@@ -13208,6 +13214,7 @@ dependencies = [
  "bald-macho-linkedit",
  "bald-macho-map",
  "bald-macho-names",
+ "bald-macho-output-early",
  "bald-macho-read",
  "bald-macho-sign",
  "bald-macho-types",
@@ -14093,6 +14100,7 @@ dependencies = [
  "bald-macho-link-synthetics",
  "bald-macho-names",
  "bald-macho-names-ahead",
+ "bald-macho-output-early",
  "bald-macho-patch-snapshot",
  "bald-macho-prepare",
  "bald-macho-reloc-target",
@@ -14125,6 +14133,7 @@ dependencies = [
  "bald-macho-input",
  "bald-macho-link-synthetics",
  "bald-macho-names",
+ "bald-macho-output-early",
  "bald-macho-reloc-target",
  "bald-macho-stubs",
  "bald-macho-types",
@@ -14179,6 +14188,7 @@ dependencies = [
  "anyhow",
  "bald-error",
  "bald-fill-regions",
+ "bald-macho-output-early",
  "bald-macho-sign",
  "bald-macho-types",
  "bald-par",
@@ -14395,6 +14405,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-macho-output-early"
+version = "1.0.0"
+dependencies = [
+ "bald-execution",
+ "bald-output-growing-map",
+ "bald-par",
+ "rustix",
+ "tempfile",
+]
+
+[[package]]
 name = "bald-macho-parent-umbrella"
 version = "1.0.0"
 dependencies = [
@@ -14416,6 +14437,7 @@ dependencies = [
 name = "bald-macho-patch"
 version = "1.0.0"
 dependencies = [
+ "anyhow",
  "bald-ar",
  "bald-binary-read",
  "bald-env",
@@ -14443,6 +14465,7 @@ dependencies = [
  "bald-output-io",
  "bald-output-patch-write",
  "bald-output-retain",
+ "bald-output-spare",
  "bald-par",
  "bald-test-support-par",
  "memmap2",
@@ -15181,6 +15204,7 @@ dependencies = [
  "bald-macho-finish-emit",
  "bald-macho-link",
  "bald-macho-linkedit",
+ "bald-macho-output-early",
  "bald-output-io",
  "bald-output-stage",
  "bald-par",
@@ -16625,13 +16649,13 @@ dependencies = [
  "bald-alloc-pages",
  "bald-execution",
  "bald-large-folio-output",
+ "bald-output-growing-map",
  "bald-output-io",
  "bald-output-windows-map",
  "bald-par",
  "bald-pdb-model",
  "bald-rayon",
  "bald-test-support-par",
- "memmap2",
  "rustix",
  "tempfile",
  "windows-sys",
@@ -16859,6 +16883,15 @@ dependencies = [
  "bald-relink-reuse",
  "rustc-hash",
  "twox-hash",
+]
+
+[[package]]
+name = "bald-output-growing-map"
+version = "1.0.0"
+dependencies = [
+ "bald-large-folio-output",
+ "memmap2",
+ "tempfile",
 ]
 
 [[package]]

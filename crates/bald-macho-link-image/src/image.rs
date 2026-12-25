@@ -24,6 +24,8 @@ pub struct ImageRequest<'a> {
     pub synthetics: ImageSynthetics<'a>,
     pub out_secs: Vec<OutSec>,
     pub addresses: ResolvedAddresses<'a>,
+    /// The output file, to build the image in.
+    pub early_output: Option<&'a bald_macho_output_early::EarlyOutput<'a>>,
 }
 
 pub struct ImageOptions<'a> {
@@ -57,7 +59,7 @@ pub struct ImageSynthetics<'a> {
 pub struct BuiltImage {
     // Input sections with relocations are initialized by finish's relocation
     // jobs; only relocation-free inputs and synthetic data are populated here.
-    pub output: Vec<u8>,
+    pub output: bald_macho_output_early::ImageBytes,
     pub out_secs: Vec<OutSec>,
     pub imports: Imports,
     pub common_symbols: Vec<CommonSymbol>,
@@ -101,6 +103,7 @@ pub fn build(par: &bald_par::Par, request: ImageRequest<'_>) -> Result<BuiltImag
         synthetics: ImageSynthetics { synthetic, stub_names, objc_stub_names, objc_msg_send, got_names, local_got },
         out_secs,
         addresses,
+        early_output,
     } = request;
     // Parsing proved every input section's bytes lie in its file, so the
     // image is bounded by its inputs and synthetic tables. Its only hard
@@ -108,7 +111,11 @@ pub fn build(par: &bald_par::Par, request: ImageRequest<'_>) -> Result<BuiltImag
     // browser framework, an incremental image with its reserves) may well
     // exceed any smaller "sanity" cap.
     u32::try_from(linkedit_fileoff).map_err(|e| int_context(e, "Mach-O __LINKEDIT offset exceeds u32"))?;
-    let mut output = vec![0u8; align_up(linkedit_fileoff, page) as usize];
+    let length = align_up(linkedit_fileoff, page) as usize;
+    let mut output = match early_output {
+        Some(early) => early.image(length),
+        None => bald_macho_output_early::ImageBytes::Heap(vec![0; length]),
+    };
     copy_sections(par, &mut output, objects, &out_secs);
     for (&(section, relative), (_, _, data)) in synthetic.sectcreate.iter().zip(sectcreate) {
         let section = &out_secs[section.index()];
