@@ -1,4 +1,4 @@
-import InputCacheLookup
+import InputCacheStore
 import Straight
 
 /-! When a link takes the tables of an object from the cache: only if the entry has the size, the times, the counts
@@ -6,7 +6,7 @@ and the hash of the symbol table that the link read, and only if each name stays
 the one that the index was asked for, and `CacheStage` says what the checksum of the tables adds. -/
 open Aeneas Aeneas.Std Result core.iter.traits.iterator
 namespace CacheLookup
-open bald_input_cache_lookup
+open bald_input_cache_store bald_input_cache_lookup
 variable {σ : Type} [Foreign σ]
 
 private theorem cast_val (v : Std.U32) : (UScalar.cast .Usize v).val = v.val := UScalar.cast_val_mod_pow_of_inBounds_eq _ _ (by scalar_tac)

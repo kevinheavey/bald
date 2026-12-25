@@ -165,7 +165,8 @@ A link takes the tables of an object from the entry with its path.
 [CacheLookup](../verification/aeneas/CacheLookup.lean) proves that this entry must have the
 size, time, stamp, symbol counts and symbol table hash that the link read
 (`belongs_exact`), and that every cached name must end inside the string table
-(`bounds_exact`). Then the checksum of the tables is compared. An entry for other bytes
+(`bounds_exact`). Then the checksum of the tables is compared.
+[CacheAnswer](../verification/aeneas/CacheAnswer.lean) proves this for `lookup` as a whole (`lookup_exact`). An entry for other bytes
 passes only if all of these agree: a file whose stamp did not change is taken to be the same.
 
 The checksums of an entry's names, tables and patch are compared when they are first

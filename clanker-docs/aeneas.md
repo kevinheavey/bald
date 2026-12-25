@@ -358,6 +358,7 @@ The suite replaced 379 Kani harnesses:
   [NotesRead](../verification/aeneas/NotesRead.lean) and
   [NotesWrite](../verification/aeneas/NotesWrite.lean): so do the files that a link read.
   [CacheLookup](../verification/aeneas/CacheLookup.lean): an entry about another object is refused.
+  [CacheAnswer](../verification/aeneas/CacheAnswer.lean): what `lookup` gives comes from the entry for this path, and only if that entry isn't refused.
   [CacheGc](../verification/aeneas/CacheGc.lean): the GC table is read only as its bytes say.
   [PatchBack](../verification/aeneas/PatchBack.lean): what a later patch needs to know of an object reads back.
   [ImageFilled](../verification/aeneas/ImageFilled.lean): the store puts every table where the entry of its input says.
