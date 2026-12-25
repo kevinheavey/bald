@@ -259,7 +259,10 @@ fn select_relocation_imports(
     };
     // The symbols of such an object that live sections refer to and that
     // lead to an import, but for those whose name an earlier object has:
-    // only a name's first use counts, and hardly any object has one.
+    // only a name's first use counts, and hardly any object has one. The
+    // earlier one has to use it: where it is not known what live sections
+    // refer to, as in GNU mode, or one of the object's own gets no address,
+    // the use may be in a section that is not in the image.
     let wanted: Vec<Vec<u32>> = if gc {
         let first: Vec<AtomicU32> =
             par.into_iter(0..externals.count()).with_min_len(1 << 14).map(|_| AtomicU32::new(u32::MAX)).collect();
@@ -284,7 +287,8 @@ fn select_relocation_imports(
                         && (ec || import_of(name(), shared).is_some())
                 });
                 let wanted: Vec<_> = wanted.collect();
-                for id in wanted.iter().filter_map(|&(_, id)| id) {
+                let used = referred.is_some_and(|referred| !referred.is_loose(object_index));
+                for id in wanted.iter().filter_map(|&(_, id)| id).filter(|_| used) {
                     first[id as usize].fetch_min(object_index as u32, Relaxed);
                 }
                 wanted
@@ -292,7 +296,7 @@ fn select_relocation_imports(
             .collect();
         (par.into_iter(wanted).enumerate())
             .map(|(object_index, wanted)| {
-                let own = |id: u32| first[id as usize].load(Relaxed) == object_index as u32;
+                let own = |id: u32| first[id as usize].load(Relaxed) >= object_index as u32;
                 wanted.into_iter().filter(|&(_, id)| id.is_none_or(own)).map(|(at, _)| at).collect()
             })
             .collect()
