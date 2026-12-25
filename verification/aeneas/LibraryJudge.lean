@@ -320,6 +320,15 @@ theorem names_x86 (w : List UInt8) : fits .x86 w = (w == "elf64-x86-64".toUTF8.d
 
 theorem bytes_x86 : bytes .x86 = [2,1,62,0] := by decide +kernel
 
+/-- What the search does with what it finds at a path. -/
+theorem takes_table (inst : Library L) (m : Array Std.U8 4#usize) (format alias_ : Slice Std.U8) :
+    bald_library_target.takes inst m format alias_ .Nothing = ok (false,.Nothing) ∧
+      bald_library_target.takes inst m format alias_ .Unread = ok (true,.Unread) ∧
+      ∀ first f yes g, suits inst m format alias_ first f = ok (yes,g) →
+        bald_library_target.takes inst m format alias_ (.File first f) = ok (yes,.File first g) :=
+  ⟨rfl,rfl,fun first f yes g run => by simp only [bald_library_target.takes,run,bind_ok,uncurry]⟩
+
+#print axioms takes_table
 #print axioms judged
 #print axioms names_x86
 end LibraryJudge
