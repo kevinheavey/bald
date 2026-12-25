@@ -576,7 +576,7 @@ fn first_unselected(
     Ok(false)
 }
 
-pub(crate) fn strong_reference(meta: &bald_input_types::GsymMeta) -> bool {
+pub fn strong_reference(meta: &bald_input_types::GsymMeta) -> bool {
     use bald_input_types::GsymMeta;
     meta.flags
         & (GsymMeta::GROUPED_DEFINITION
