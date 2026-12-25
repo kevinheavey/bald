@@ -408,7 +408,10 @@ pub fn apply_section_order(
             };
             let mut members: FxHashMap<OutputSectionId, Vec<(u64, InputSectionId)>> = FxHashMap::default();
             for (output, offset, input) in bald_layout_bin_order::placed_inputs(placements) {
-                if !fixed(&outsecs.secs[output].name) && (!sort || outsecs.secs[output].script_index().is_none()) {
+                let section = &outsecs.secs[output];
+                if !fixed(&section.name)
+                    && (!sort || section.script_index().is_none() && gnu_text::listed(&section.name))
+                {
                     members.entry(output).or_default().push((offset, input));
                 }
             }
