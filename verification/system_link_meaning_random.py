@@ -38,7 +38,7 @@ def gnu_fault(args, row):
     if re.match("unknown gnu: (different type or size of `n|invalid PLT entry$|invalid symbol hash table$)", row):
         return True
     # A call of a wrapped name that a version script lists goes to address zero.
-    if {"--wrap", "--version-script"} <= set(args) and row.startswith("unknown gnu: two addresses for") and row.endswith("0x0"):
+    if {"--wrap", "--version-script"} <= set(args) and re.match("unknown gnu: (two addresses for .*0x0$|.* has to be kept, but is not in the file$)", row):
         return True
     # For a name that an option lets it leave undefined, it can compute an address that moves with the image.
     if "--unresolved-symbols=ignore-all" in args and re.match("(differs|unknown) gnu:", row):
@@ -49,6 +49,9 @@ def gnu_fault(args, row):
         return True
     # A program at a fixed address exports an indirect function at its PLT entry, but reads the function's own address from its GOT.
     if row == "differs gnu: sections" and not {"-shared", "-pie", "-static"} & set(args):
+        return True
+    # It forgets the relocation of a word with `__ehdr_start` in a file that moves.
+    if "pack-relative-relocs" in args and {"-shared", "-pie"} & set(args) and re.search(r"\(\.data\.limit\) has to be kept", row):
         return True
     # It leaves an empty `.eh_frame` in a segment without contents.
     if row == "unknown gnu: unmapped .eh_frame":
@@ -313,6 +316,9 @@ def check(job):
         rows = [] if p.returncode == 3 else p.stdout.splitlines()
         if p.returncode == 3:
             accepted, files = ["outside"], []
+        # With another entry point, nobody applies the relocations of a static program.
+        if "-e" in args:
+            rows = [re.sub("^unknown (\\w+): the program does not apply its relocations", r"means \1", row) for row in rows]
         # Such a file is right, but the proof about the short description does not cover it.
         rows = [re.sub("^differs (\\w+): unusual .*", r"means \1", row) for row in rows]
         if any(gnu_fault(args, row) for row in rows):
