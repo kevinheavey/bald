@@ -233,7 +233,7 @@ other linkers check the same property on each input.
 into one claim for each stage of a static x86-64 link. `Stages` has a function for
 each stage and `Stages.link` runs them in order. [join](../verification/aeneas/BaldJoin.lean)
 proves that the link is `Equivalent` if every claim holds and no two names in
-its inputs share a length and a hash (`Clear`, which also asks that every object is `Unmarked` and that the files and the command have a size that Linux and the memory allow, `Sized`). Bald compares the 64-bit hash of a name, with
+its inputs share a length and a hash (`Clear`, which also asks that every object is `Unmarked` and smaller than 4 GiB, and that the files and the command have a size that Linux and the memory allow, `Sized`). Bald compares the 64-bit hash of a name, with
 random keys for each link, and never the name itself. Streams
 [79 to 90](lean-linker-roadmap.md#stages-of-a-fresh-link) prove the claims.
 
@@ -586,6 +586,8 @@ What is proved about the parser is [in a table](aeneas.md#small-crates-from-one-
 * `Unmarked`: Bald marks the images that it converts from ELF32 or big-endian input in two padding bytes of
   `e_ident`. It would misread the tables of a native file with these bytes set, but no reader requires them
   to be zero. `Stages.Clear` excludes such files.
+* `indexed` is only claimed for an object below 4 GiB, because Bald counts the bytes of a name and the members of a group with
+  32 bits. `Stages.Clear` asks this of each object that the link reads, members of archives included.
 
 ### Relocated contents
 
