@@ -108,3 +108,58 @@ fn many_auto_import_aliases_load_before_and_with_their_object() {
 fn absent_object_is_an_error() {
     assert!(Selection::default().add_object::<true>(&[], 0, false, None).is_err());
 }
+
+#[test]
+fn a_direct_dll_function_is_kept_from_weak_defaults_by_any_strong_reference() {
+    const NAMES: usize = 60_000;
+    // The first object has a weak external for each name, whose default is its
+    // first symbol; the second refers to every other name.
+    let object = |weak: bool| {
+        let symbols = 1 + NAMES * (1 + usize::from(weak));
+        let mut bytes = vec![0; 20 + symbols * 18 + 4];
+        Le::put_at::<u16>(&mut bytes, 0, 0x8664u16);
+        Le::put_at(&mut bytes, 8, 20u32);
+        Le::put_at(&mut bytes, 12, symbols as u32);
+        bytes[20..24].copy_from_slice(b"zero");
+        Le::put_at(&mut bytes, 32, -1i16);
+        bytes[36] = 3;
+        for name in 0..NAMES {
+            let at = 20 + 18 * (1 + name * (1 + usize::from(weak)));
+            if weak || name % 2 == 0 {
+                bytes[at..at + 6].copy_from_slice(format!("f{name:05}").as_bytes());
+            } else {
+                bytes[at] = b'x';
+            }
+            bytes[at + 16] = if weak { 105 } else { 2 };
+            bytes[at + 17] = weak.into();
+            if weak {
+                Le::put_at(&mut bytes, at + 22, 3u32);
+            }
+        }
+        Le::put_at(&mut bytes, 20 + symbols * 18, 4u32);
+        bytes
+    };
+    let bytes = [object(true), object(false)];
+    let objects = bytes.each_ref().map(|bytes| CoffObject::parse("o.obj", bytes).unwrap());
+    for direct_dll in [false, true] {
+        let imports: Vec<_> = (0..NAMES)
+            .map(|name| ShortImport {
+                machine: 0x8664,
+                dll: "f.dll".into(),
+                name: format!("f{name:05}").into(),
+                import_name: format!("f{name:05}").into(),
+                import_type: IMPORT_TYPE_CODE,
+                name_type: 1,
+                direct_dll,
+                ordinal_or_hint: 0,
+                library: "f.dll".into(),
+                member: (0, 0),
+            })
+            .collect();
+        let mut selection = Selection::default().gnu_ld(true);
+        selection.add_object::<true>(&objects, 0, false, Some(&imports)).unwrap();
+        assert_eq!(selection.names.len(), if direct_dll { NAMES / 2 } else { 0 });
+        assert!(!selection.names.contains_key(b"f00002".as_slice()));
+        assert_eq!(selection.names.contains_key(b"f00003".as_slice()), direct_dll);
+    }
+}
