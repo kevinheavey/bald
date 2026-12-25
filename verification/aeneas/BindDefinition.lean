@@ -101,7 +101,7 @@ theorem Together.definition (h : Together inputs on us m held lost_ infos after)
     (agree : Agree (rowOf m.slots after m.symbol) (symbolsOf inputs on (places on inputs.files.val.length) (nameAt on p)) (LinkResolve.unmasked i)
       (key (spelling infos on p)) c (LinkPlan.oracle i (key (spelling infos on p)))) :
     BaldStage.SameDefinition us m i ps (spelling infos on p) (shown g.def) := by
-  have def_ := holds.2.1
+  have def_ := holds.1
   have placed_ {o : Visit σ} (mem : o ∈ symbolsOf inputs on (places on inputs.files.val.length) (nameAt on p)) (plain : o.sym.st_shndx.val ≠ 0xfff2)
       (win : some (rowOf m.slots after m.symbol o) = LinkPlan.oracle i (key (spelling infos on p))) :
       BaldStage.SameDefinition us m i ps (spelling infos on p) (.Section ⟨o.source.file,o.source.sym⟩) := by

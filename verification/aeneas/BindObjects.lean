@@ -227,7 +227,7 @@ theorem OneObject.fields (h : OneObject v u old new f g place symbol idx lost_ m
     (row (look v mask leaves a i)).common.isSome = ((look v mask leaves a i).sym.st_shndx.val == 0xfff2) ∧
       (row (look v mask leaves a i)).size = (look v mask leaves a i).sym.st_size.val ∧
       (row (look v mask leaves a i)).value = (look v mask leaves a i).sym.st_value.val ∧
-      (row (look v mask leaves a i)).weak = ((look v mask leaves a i).sym.st_info.val / 16 == 2) := by
+      (row (look v mask leaves a i)).binding = (look v mask leaves a i).sym.st_info.val / 16 := by
   rw [row_ i s m]
   obtain ⟨m,p⟩ := List.mem_filter.mp m
   rw [List.mk_mem_indexed_iff_getElem?,Array.getElem?_toList] at m
@@ -250,7 +250,7 @@ theorem OneObject.fields (h : OneObject v u old new f g place symbol idx lost_ m
     · have := low (by omega); omega
   · have : (LinkObjects.fromSymbol idx (symbol i) (renewed g symbol i)).binding = s.info / 16 := by
       simp only [LinkObjects.fromSymbol,Relr.Elf.Objects.Symbol.binding,info]
-    rw [LinkResolve.Defn.weak,this,← same_.info]; rfl
+    rw [this,← same_.info]; rfl
 
 #print axioms OneObject.same
 #print axioms OneObject.fields
@@ -300,7 +300,7 @@ theorem Objects.name (h : Objects τ inputs on nm held k lost_ slots note after 
     ⟨_,List.getElem?_eq_getElem (h.length ▸ (List.getElem?_eq_some_iff.mp at_).1)⟩
   have every {o} (m : o ∈ symbolsOf inputs on (places on inputs.files.val.length) nm) :
       (rowOf slots after symbols o).common.isSome = (o.sym.st_shndx.val == 0xfff2) ∧ (rowOf slots after symbols o).size = o.sym.st_size.val ∧
-        (rowOf slots after symbols o).value = o.sym.st_value.val ∧ (rowOf slots after symbols o).weak = (o.sym.st_info.val / 16 == 2) := by
+        (rowOf slots after symbols o).value = o.sym.st_value.val ∧ (rowOf slots after symbols o).binding = o.sym.st_info.val / 16 := by
     rw [by_file] at m
     obtain ⟨a,here,m⟩ := List.mem_flatMap.mp m
     have lt := List.mem_range.mp here
@@ -348,7 +348,7 @@ open LinkObjects in
 /-- After the walk over a shard, the global of a name has the definition that the reference picks from the same objects. If the
 reference has two strong ones, Bald reports the name instead, unless --allow-multiple-definition was given. -/
 theorem Objects.winner {T R : Type} {inst : Table (σ := σ) T} {hears : Report (σ := σ) R} {shows : T → Nat → Option (bald_resolve_types.Global (σ := σ))}
-    {Inv : T → Option Nat → List Place → Prop} (laws : Lawful inst on shows Inv) (plain : Plain inputs)
+    {Inv : T → Option Nat → List Place → Prop} (laws : Lawful inst on shows Inv) (plain : Plain inputs on)
     (few : inputs.files.val.length ≤ 2^32) {t : T} (inv : Inv t none []) (empty : ∀ n, shows t n = none) {s : Slice Std.U32} {notes : ShardNotes} {r : R}
     {out : T × Slice Std.U32 × ShardNotes × R} (ran : walk_shard inst hears inputs t s notes r = ok out)
     {reg arc : List ByteArray} {opt : LinkOptions} {mode : ReadMode} {i : LinkResolve.Input} {ps : List LinkObjects.Part} {xs}

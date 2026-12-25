@@ -68,14 +68,13 @@ theorem definition (t : Together inputs on us m held lost infos after) (occurs :
   by_cases zero : g.rank = 0#u8
   · -- No object defines the name, so the reference has nothing for it.
     have none_ : LinkPlan.oracle i (key (spelling infos on p)) = none := by
-      have r := holds.1
-      rw [← rank,zero] at r
+      have r := holds.empty.mp (rank.symm.trans zero)
       generalize LinkPlan.oracle i (key (spelling infos on p)) = w at agree
       cases agree <;> first | rfl | (exfalso; simp at r)
     have open_ : ∀ x, At look shards gs (spelling infos on p) = some x → x.rank = 0#u8 := fun x f => by
       obtain rfl := Option.some.inj (here.symm.trans f); exact zero
     have empty : g.def = .WeakUndef := by
-      have d := holds.2.1
+      have d := holds.1
       rw [none_] at agree
       cases agree
       generalize g.def = e at same
@@ -94,18 +93,16 @@ theorem definition (t : Together inputs on us m held lost infos after) (occurs :
     obtain rfl := Option.some.inj (there.symm.trans f)
     rw [e]
     have shows : last g.def = bald_resolve_walk.shown h.def := by
-      have d := holds.2.1
-      have r := holds.1
+      have d := holds.1
       refine same.shown ?_
       rw [d]
       generalize LinkPlan.oracle i (key (spelling infos on p)) = w at agree
       cases agree with
-      | none => exact absurd (UScalar.eq_of_val_eq (by rw [rank,r]; rfl)) zero
+      | none => exact absurd (rank.trans (holds.empty.mpr rfl)) zero
       | weak | strong => exact .inl ⟨_,rfl⟩
       | common => exact .inr ⟨_,_,rfl⟩
     refine ⟨by rw [shows]; exact walk,fun gone => ?_⟩
-    have d := holds.2.1
-    have r := holds.1
+    have d := holds.1
     generalize g.def = a at same gone
     generalize LinkPlan.oracle i (key (spelling infos on p)) = w at agree ⊢
     cases agree with
