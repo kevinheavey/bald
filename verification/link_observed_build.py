@@ -51,24 +51,39 @@ def graph(events, changed):
     return order
 
 
-def build(root, instrument, crates=OBSERVED):
+def edited(crate, source, instrument):
+    """The source of a crate with what this build adds to it. It fails if the code that it looks for is gone."""
     from link_rooms import instrument as rooms
     from link_rounds import instrument as rounds
 
+    if crate == MOVES:
+        return rounds(source)
+    if crate in link_stores.SITES:
+        return link_stores.instrument(crate, source)
+    return rooms(crate, source) if crate in ROOMS else instrument(crate, source)
+
+
+def stale(crates):
+    """The crates of this build among `crates`, each with the reason why it can't be edited any more, if any."""
+    from link_observe import instrument
+
+    found = {}
+    for crate in sorted(OBSERVED.intersection(crates)):
+        try:
+            edited(crate, (ROOT / "crates" / crate / "src/lib.rs").read_text(), instrument)
+            found[crate] = None
+        except ValueError as error:
+            found[crate] = str(error)
+    return found
+
+
+def build(root, instrument, crates=OBSERVED):
     sources = {}
     for crate in crates:
         src = shutil.copytree(ROOT / "crates" / crate / "src", root / crate)
         sources[crate] = src
         file = src / "lib.rs"
-        source = file.read_text()
-        if crate == MOVES:
-            file.write_text(rounds(source))
-        elif crate in link_stores.SITES:
-            file.write_text(link_stores.instrument(crate, source))
-        elif crate in ROOMS:
-            file.write_text(rooms(crate, source))
-        else:
-            file.write_text(instrument(crate, source))
+        file.write_text(edited(crate, file.read_text(), instrument))
     return rebuild(root, sources)
 
 

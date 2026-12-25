@@ -23,7 +23,8 @@ or of a derived function.
 
 This reads names, and no compiler, so the second list is longer than need be. It ignores comments,
 version numbers and tests. It leaves out the Kani harnesses, for which there is kani-changes.py, and
-the programs that compare finished links.
+the programs that compare finished links. One of these edits the source of some crates to watch a link.
+If such a crate changed, the last list names it, and says whether the edit still applies.
 """
 
 import argparse
@@ -33,6 +34,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -314,6 +316,13 @@ def entries(script, change, known, crates):
                    closure([*entry["modules"], entry["cases"]], known))
 
 
+def observed(crates):
+    """What the instrumented build of check-relr-proof.sh says of the crates that changed."""
+    sys.path.insert(0, str(ROOT / "verification"))
+    from link_observed_build import stale
+    return [f"  {crate}: " + (f"the edit fails, {reason}" if reason else "the edit applies") for crate, reason in stale(crates).items()]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--copied", action="store_true", help="list only the functions whose compiled code a proof copies")
@@ -366,6 +375,8 @@ def main():
           *second or ["  nothing"], sep="\n")
     for form, names in compared.items():
         print(f"\n  scripts/check-crates-aeneas.py --format {form} --compare {rev[:10]} {args.fork} {' '.join(names)}")
+    if lines := observed(change.code):
+        print("\nscripts/check-relr-proof.sh --static builds edited copies of these crates:", *lines, sep="\n")
 
 
 if __name__ == "__main__":
