@@ -34,8 +34,10 @@ It reaches 1,530 lines of code and 496 of comments, static programs included.
 - [ShortOfferProofs](../verification/ShortOfferProofs.lean): a library defines the same names for a link in both descriptions, and asks for the same ones (`library_offers`, `library_asks`).
 - [ShortSupplierProofs](../verification/ShortSupplierProofs.lean): a name that no object defines comes from the same library in both, the first one that has it, and from the same symbol there (`supplied_same`).
 - [ShortNamedProofs](../verification/ShortNamedProofs.lean): the file asks the loader for the name and version of the library's definition (`requested_library`).
+- [ShortInsistProofs](../verification/ShortInsistProofs.lean): where the Lean linker takes a name for one that has to exist, a symbol of an object insists on it, or the command (`firm_from`).
+  A name and version that the detailed description finds in a library, the short one finds, too (`given_supplied`).
 
-Still open are the step from these names to the symbols of the objects, the exported names as a whole, copies, and the step from there to `runs`.
+Still open are the clause `names` as a whole, the exported names as a whole, copies, and the step from there to `runs`.
 
 The work on the proof shows where the detailed description is too weak. It accepted these files, which glibc 2.39 can't run or runs wrongly:
 
@@ -51,9 +53,11 @@ The work on the proof shows where the detailed description is too weak. It accep
 - any address in code for an optional name that nothing defines, in a program with a loader;
 - the row of a copied variable, or of a function with an address in the program, that is local, hidden or of an unknown binding: glibc skips it, so the library uses its own;
 - an address of a function that comes from an entry for calls (R_X86_64_JUMP_SLOT): glibc then skips the address that the program gives the function;
-- a name that the file asks for, if the number of its version has the mark for hidden ones: glibc ignores the mark, and the detailed description then sees no version.
+- a name that the file asks for, if the number of its version has the mark for hidden ones: glibc ignores the mark, and the detailed description then sees no version;
+- an entry that nothing uses, if the loader can't find its name although the file insists on it: a library has the version, but not for this name; only an older, hidden version of the name
+  exists; or no file of the command has the name, and a library only needs it once it calls it.
 
-The detailed description refuses all but the last one now. The short one accepted one kind that the detailed one refuses: a hidden version for a copied variable or for a function
+The detailed description refuses all but the last two now. The short one accepted one kind that the detailed one refuses: a hidden version for a copied variable or for a function
 with an address in the program, which a library that asks without a version doesn't find.
 [short_against_detailed.py](../verification/short_against_detailed.py) gives damaged files to both checkers and lists those that only the short description refuses.
 Some of these are no gaps: the short checker also compares sections that nothing refers to, which both texts let a linker leave out. The short text is stricter

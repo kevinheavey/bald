@@ -85,4 +85,44 @@ theorem requested_library (h : Loaded c moves) (ok : c.versioned = true) (close 
       exact Prod.ext (hashed w at_).symm rfl
 
 end Loaded
+
+/-- What the short description expects the loader to look for, if a library of the link has the name. The name has the default visibility, and neither an object
+nor the linker defines it. -/
+theorem asked_supplied {x : Inputs} {r : Request} {unasked : List Name} {n : Name} (visible : visibility x n = 0) (own : ownDefinition x n = none)
+    (linker : purpose (objects x) n = none) (wanted : n ∉ unasked) {o : Object} {q : NameRow} (from_ : supplied x n = some (o,q)) :
+    asked x r unasked n = some ((splitName n).1,q.version) := by
+  unfold asked
+  simp [visible,own,linker,wanted,from_]
+
+namespace Loaded
+
+/-- **The file looks for the name and version that the short description expects.** Neither the script nor an object defines the name `n`, and `cut` says that both
+descriptions see the same version in it. -/
+theorem asked_same (h : Loaded c moves) (ok : c.versioned = true) (close : Close c.bytes) (once : ((versions c.bytes).map (·.number)).Nodup)
+    (low : ∀ e ∈ c.view.versions, 2 ≤ e.1) {i : Nat} (inside : i < c.places.count) (open_ : (nameRow c.bytes i).place = 0) (clear_ : (nameRow c.bytes i).hidden = false)
+    {k : Key} {n : String} (label : c.label k = n) (asks : c.asks i k = true) (cut : (splitName (letters n)).1 = letters (SystemLink.splitVersion n).1)
+    {x : Inputs} {r : Request} {unasked : List Name} (visible : visibility x (letters n) = 0) (own : ownDefinition x (letters n) = none)
+    (linker : purpose (objects x) (letters n) = none) (wanted : letters n ∉ unasked)
+    {q : SystemLink.Request} {inputs : List SystemLink.Input} {ch : SystemLink.Choosing} {es : List SystemLink.Entered} (chosen : q.Chooses inputs ch es)
+    (script : n ∉ q.assigned) (objects_ : ∀ a b lost, SystemLink.Entered.object a b lost ∈ es → ∀ o ∈ (a.summary lost).offers, o.name ≠ n)
+    (same : Agree (Answers n q.supplied) (libraries x) (es.filterMap SystemLink.Entered.library?)) (free : n ∉ q.supplied.supplied)
+    (hashed : ∀ o ∈ libraries x, ∀ t ∈ o.rows, ∀ w ∈ t.version, w.1 = sysvHash w.2)
+    {l j : Nat} (place : c.place k = .shared l j) (owner : ch.owner n = (.shared l j,false)) (libs : c.link.source.libraries = ch.libraries) :
+    asked x r unasked (letters n) = some ((nameRow c.bytes i).name,(nameRow c.bytes i).version) := by
+  rcases supplied_same chosen script objects_ same free with ⟨_,none_⟩ | ⟨o,lib,t,k',j',_,from_,at_,own_,symbol⟩
+  · rw [none_] at owner; cases owner
+  · rw [own_] at owner
+    cases owner
+    have there : c.link.source.libraries[l]! = lib := by rw [libs,getElem!_def,at_]
+    have found : t ∈ o.rows ∧ o ∈ libraries x := by
+      have shape : supplied x (letters n) = (libraries x).findSome? fun o => (o.row (letters n)).map (o,·) := rfl
+      rw [shape] at from_
+      obtain ⟨_,o',_,split_,here,_⟩ := List.findSome?_eq_some_iff.mp from_
+      obtain ⟨t',row,made⟩ := Option.map_eq_some_iff.mp here
+      cases made
+      exact ⟨List.mem_of_find?_eq_some row,by rw [split_]; simp⟩
+    obtain ⟨name,version⟩ := h.requested_library ok close once low inside open_ clear_ asks place (q := t) (by rw [there]; exact symbol) (hashed o found.2 t found.1)
+    rw [asked_supplied visible own linker wanted from_,name,version,label,cut]
+
+end Loaded
 end Short
