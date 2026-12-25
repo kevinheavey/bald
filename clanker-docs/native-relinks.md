@@ -74,8 +74,10 @@ A patch of a link that removes unused code (`bald-pe-incr-live`) works like this
   from what the rest of the image may use of them, and drops what it does not reach.
 - Where the walk reaches a definition that the image lacks, the unchanged object that has it joins the patch.
 - What only the old contents of the changed objects used stays in the image if it belongs to an unchanged object.
-  Nothing refers to it, and it is in no list that the start-up code walks, as those are always kept. It costs
-  room until the next full link.
+  Nothing refers to it, and it costs room until the next full link. The exception is a COMDAT that brings an entry of a
+  list that a program walks, such as a `.CRT$XCU` initializer associated with it: the entry takes effect by being
+  there. While an unchanged object has one that no `/INCLUDE` keeps, an edit that stops using a definition of an
+  unchanged object links in full.
 - The fallback of a weak name that changed code uses stays or returns even if another object defines the name
   strongly, as the records do not say how strong that definition is. A thread-local one adds its bytes to each
   thread's block, unused.

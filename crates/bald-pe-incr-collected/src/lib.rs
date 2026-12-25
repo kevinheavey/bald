@@ -48,6 +48,9 @@ pub struct Collected<'a> {
     /// Sorted: (name, object) for the names that only code left out of an
     /// object refers to, of objects patches laid out.
     users: Vec<(u128, u32)>,
+    /// Sorted: the objects with an entry of a table that the program walks,
+    /// such as a `.CRT$XCU` initializer, that goes when its COMDAT goes.
+    entries: Vec<u32>,
 }
 
 fn word(bytes: &[u8]) -> u32 {
@@ -161,6 +164,20 @@ impl<'a> Collected<'a> {
         self.users.dedup();
     }
 
+    /// Note which of the `patched` objects have table `entries` to lose. A
+    /// full link's record takes all of them.
+    pub fn enter(&mut self, patched: impl Fn(u32) -> bool, entries: impl IntoIterator<Item = u32>) {
+        self.entries.retain(|&object| !patched(object));
+        self.entries.extend(entries);
+        self.entries.sort_unstable();
+        self.entries.dedup();
+    }
+
+    /// The objects with table entries that section GC could leave out.
+    pub fn entries(&self) -> &[u32] {
+        &self.entries
+    }
+
     /// The part patches do not change, as `parse` reads it.
     pub fn base(&self) -> &[u8] {
         &self.base
@@ -177,6 +194,10 @@ impl<'a> Collected<'a> {
         write_usize(out, this.users.len());
         for (key, object) in &this.users {
             out.extend_from_slice(&key.to_le_bytes());
+            out.extend_from_slice(&object.to_le_bytes());
+        }
+        write_usize(out, this.entries.len());
+        for object in &this.entries {
             out.extend_from_slice(&object.to_le_bytes());
         }
     }
@@ -209,7 +230,11 @@ impl<'a> Collected<'a> {
         for _ in 0..c.num()? {
             table.users.push((u128::from_le_bytes(c.array()?), u32::from_le_bytes(c.array()?)));
         }
-        table.users.is_sorted_by(|a, b| a < b).then_some(Some(table))
+        for _ in 0..c.num()? {
+            table.entries.push(u32::from_le_bytes(c.array()?));
+        }
+        let entries = table.entries.is_sorted_by(|a, b| a < b) && table.entries.iter().all(|&o| (o as usize) < objects);
+        (entries && table.users.is_sorted_by(|a, b| a < b)).then_some(Some(table))
     }
 }
 
@@ -236,6 +261,9 @@ mod tests {
         assert_eq!((table.get(3), table.get(4), table.get(7)), (None, None, None));
         assert_eq!(table.owned(|owner| owner != 0), [(9, at(1)), (5, at(2))]);
         table.refer(|_| false, [(5, 1), (3, 0), (5, 1)]);
+        table.enter(|_| true, [2, 0]);
+        table.enter(|object| object == 0, [1]);
+        assert_eq!(table.entries(), [1, 2]);
         let mut edits = Vec::new();
         Collected::write_edits(Some(&table), &mut edits);
         let read = |objects| Collected::parse(table.base(), &mut Cursor::new(&edits), objects);

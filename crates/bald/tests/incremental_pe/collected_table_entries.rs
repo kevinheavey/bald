@@ -1,0 +1,62 @@
+//! Table entries, such as initializers, that go with a COMDAT which section
+//! GC leaves out once nothing uses it.
+use crate::support::assemble_for;
+use bald_test_support_base::bald_executable;
+use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_pe::pe::{P, pe_section_bytes};
+use std::process::Command;
+
+/// The initializer table of a link, fresh or after the last one, and its log.
+fn initializers(t: &P, fresh: bool) -> (Vec<u8>, String) {
+    let image = t.path(if fresh { "fresh.exe" } else { "app.exe" });
+    let output = Command::new(bald_executable())
+        .args(["--no-fork", "--stats", "/entry:entry", "/subsystem:console", "/nodefaultlib", "/incremental"])
+        .args(["/debug", "/opt:ref,noicf"])
+        .arg(format!("/out:{}", image.display()))
+        .args(["entry.obj", "kept.obj"].map(|input| t.path(input)))
+        .env("BALD_CACHE", if fresh { "0".into() } else { t.path("cache").into_os_string() })
+        .checked_output();
+    let mut table = pe_section_bytes(&image, b".CRT");
+    table.retain(|&byte| byte != 0);
+    (table, String::from_utf8(output.stderr).unwrap())
+}
+
+/// The program runs whatever is in its initializer table: an edit that stops
+/// calling a function of another object must also drop the initializer that is
+/// associated with it, or with one that only it calls.
+#[test]
+fn an_initializer_goes_with_the_function_an_edit_no_longer_calls() {
+    let Some(t) = P::with_tools() else { return };
+    let object = |name: &str, body: &str| assemble_for(&t, "x86_64-pc-windows-msvc", name, body);
+    let entry = |body: &str| object("entry", &format!(".text\n.globl entry\nentry: {body}\nret\n"));
+    // `init` gives 0x11 and `/INCLUDE`d `own` 0x22, which stays in any case.
+    let kept = |init: &str| {
+        format!(
+            ".section .text,\"xr\",discard,outer\n.globl outer\nouter: call inner\nret\n\
+             .section .text,\"xr\",discard,inner\n.globl inner\ninner: ret\n{init}\
+             .section .text,\"xr\",discard,own\n.globl own\nown: ret\n\
+             .section .CRT$XCU,\"dr\",associative,own\n.quad 0x22\n\
+             .section .drectve,\"yn\"\n.ascii \" /INCLUDE:own\"\n"
+        )
+    };
+    object("kept", &kept(".section .CRT$XCU,\"dr\",associative,inner\n.quad 0x11\n"));
+    for (body, table) in [("call outer", &[0x11, 0x22][..]), ("nop", &[0x22]), ("call inner", &[0x11, 0x22])] {
+        entry(body);
+        let (patched, log) = initializers(&t, false);
+        assert_eq!(patched, table, "{body}: {log}");
+        assert_eq!(initializers(&t, true).0, table, "{body}");
+    }
+    entry("call inner\nnop");
+    assert!(initializers(&t, false).1.contains("patch-link"));
+
+    // One that stays anyway is no reason for a full link.
+    object("kept", &kept(""));
+    for body in ["call outer", "nop\ncall outer"] {
+        entry(body);
+        initializers(&t, false);
+    }
+    entry("nop");
+    let (patched, log) = initializers(&t, false);
+    assert_eq!(patched, [0x22]);
+    assert!(log.contains("patch-link"), "{log}");
+}

@@ -41,5 +41,11 @@ pub fn collected(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> Collected<'sta
     let rows = objects()
         .flat_map_iter(|oi| missing(oi, defined).filter_map(move |(symbol, key)| Some((key, row(oi, symbol)?))));
     let references = objects().flat_map_iter(|oi| missing(oi, undefined).map(move |(_, key)| (key, oi as u32)));
-    Collected::record(rows.collect(), &references.collect::<Vec<_>>()).unwrap_or_default()
+    let mut table = Collected::record(rows.collect(), &references.collect::<Vec<_>>()).unwrap_or_default();
+    let entries = objects().filter(|&oi| {
+        let live = |si: usize| p.placements[oi].get(si).is_some_and(|placement| !placement.dropped());
+        super::tables::entry(&inputs.objects[oi], &p.comdats[oi], p.gnu_ld, live)
+    });
+    table.enter(|_| true, entries.map(|oi| oi as u32).collect::<Vec<_>>());
+    table
 }
