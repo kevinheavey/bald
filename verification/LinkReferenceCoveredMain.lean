@@ -35,9 +35,32 @@ private def mixed (gc : Bool) (cs : List Contribution) : List String :=
   (if cs.any fun x => x.name == LinkReserved.ascii ".sframe" || (LinkReserved.ascii ".eh_frame.").isPrefixOf x.name then ["traces"] else []) ++
   if cs.any fun x => (LinkArrays.family x.name).isSome && x.header.size != 0 && x.align != 8 then ["arrays"] else []
 
-/-- The conditions about the selected program that fail. `Passed` is left out: it needs a search of all archives. -/
-private def about (r : Request) (mode : ReadMode) : ResultOf (List String) := do
-  let ms ← archiveGroup r.regular.length r.archives mode
+/-- A selected file needs a name that no selected file defines. -/
+private def openNames (i : LinkResolve.Input) : List Nat :=
+  let chosen := LinkResolve.select i
+  let defs := Std.HashSet.ofList (chosen.flatMap fun o => o.defs.map (·.key))
+  (chosen.flatMap LinkResolve.Object.refs).filterMap fun r => if r.weak || defs.contains r.key then none else some r.key
+
+/-- `Passed` with the members that the archives have. The statement also allows any contents of a thin archive. -/
+private def passed (r : Request) (i : LinkResolve.Input) : List String := Id.run do
+  let needs := openNames i
+  if needs.isEmpty then return []
+  let mut out := []
+  if r.archives.any fun | .thin .. => true | _ => false then out := ["Passed (any contents of a thin archive)"]
+  for rm in [ReadMode.reference,.runtime] do
+    let mut files := r.regular
+    for a in r.archives do
+      match a.lazyMembers 0 rm with
+      | .ok ms => files := files ++ ms
+      | .error _ => pure ()
+    for m in files do
+      match decodeWith [] [m] r.options rm with
+      | .ok (j,_,_) => if j.archive.any fun x => needs.any (LinkResolve.provides · x) then return "Passed"::out
+      | .error _ => pure ()
+  return out
+
+/-- The conditions about the selected program that fail for these members in this mode. -/
+private def failing (r : Request) (ms : List ByteArray) (mode : ReadMode) : ResultOf (List String) := do
   let (i,ps,_) ← decodeWith r.regular ms r.options mode
   let chosen := LinkResolve.select i
   let index := LinkResolve.winners i
@@ -51,9 +74,23 @@ private def about (r : Request) (mode : ReadMode) : ResultOf (List String) := do
     some_ (ps.any fun p => !p.block.unwind && p.block.sites.any fun a =>
       (a.key.bind index.find).any fun t => records.contains t.sectionId) "Unread" ++
     some_ ((SectionBounds.requests r.options i ps).any fun e => ps.any fun p => e.ids.contains p.block.id && p.flags &&& 16 != 0) "Unpooled" ++
+    passed r i ++
     some_ (defs.any fun x => x.weak && defs.any fun y => y.key == x.key && y.common.isSome &&
       defs.any fun z => z.key == x.key && !z.weak && z.common.isNone) "Overtaken" ++
     some_ (defs.any (assigned.contains ·.key)) "Unassigned"
+
+/-- The statement asks for the conditions with every list of members and in every mode. This tries the real ones, and then no members and the other modes. -/
+private def about (r : Request) (mode : ReadMode) : ResultOf (List String) := do
+  let ms ← archiveGroup r.regular.length r.archives mode
+  let real ← failing r ms mode
+  let mut out := real
+  for (name,ms',rm) in [("no members",[],mode),("reference mode",ms,.reference),("runtime mode",ms,.runtime),("certificate mode",ms,.certificate),("PIC mode",ms,.pic),
+      ("PIC runtime mode",ms,.picRuntime)] do
+    if rm != mode || name == "no members" && !ms.isEmpty then
+      match failing r ms' rm with
+      | .ok more => out := out ++ (more.filter (!real.contains ·)).map (s!"{name}: " ++ ·)
+      | .error _ => pure ()
+  return out
 
 /-- The stages that take a link. -/
 private def route (j : Command.Job) (p : Planned) : String :=
