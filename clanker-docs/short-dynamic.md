@@ -46,7 +46,8 @@ The work on the proof shows where the detailed description is too weak. It accep
 - a version that no library has, if no entry uses it: glibc checks all of them when it starts the program;
 - a program that moves and has no PT_PHDR: glibc takes the load address from there;
 - any address in code for an optional name that nothing defines, in a program with a loader;
-- the row of a copied variable, or of a function with an address in the program, that is local, hidden or of an unknown binding: glibc skips it, so the library uses its own.
+- the row of a copied variable, or of a function with an address in the program, that is local, hidden or of an unknown binding: glibc skips it, so the library uses its own;
+- an address of a function that comes from an entry for calls (R_X86_64_JUMP_SLOT): glibc then skips the address that the program gives the function.
 
 The detailed description refuses them all now. The short one accepted one kind that the detailed one refuses: a hidden version for a copied variable or for a function
 with an address in the program, which a library that asks without a version doesn't find.
