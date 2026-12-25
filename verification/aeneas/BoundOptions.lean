@@ -212,7 +212,7 @@ theorem Bound.extend {raw : List ByteArray} {us : List (Parsed σ)} {m : Match} 
     · rcases fresh c mc with own | ⟨zero,_⟩
       · exact absurd (same ▸ own) other
       · exact zero
-  refine ⟨fun file sym s use global => ?_,fun given g mg undef s named t win => ?_,fun file sec u at_ inside part => ?_⟩
+  refine ⟨fun file sym s use global => ?_,fun given g mg undef s named t win => ?_,fun n own t win => ?_,fun file sec u at_ inside part => ?_⟩
   · obtain ⟨g,of,same⟩ := bound.names file sym s use global
     refine ⟨g,of,?_⟩
     obtain ⟨mg,x,nx,called⟩ := spelt.spelt file sym s g use global of
@@ -254,6 +254,15 @@ theorem Bound.extend {raw : List ByteArray} {us : List (Parsed σ)} {m : Match} 
       obtain ⟨h,mh,def_,y,ny,eq'⟩ := (own a.name.bytes).mpr ⟨a,same ▸ ma,rfl⟩
       obtain rfl := spelt.once g mg h mh s y named ny (by rw [← is,eq'])
       rcases undef with u | u <;> rw [def_] at u <;> cases u
+  · have short : ∀ c ∈ n, c < 256 := by
+      obtain ⟨_,_,_,y,_,eq⟩ := own
+      rw [eq]; intro c mc
+      obtain ⟨y,_,rfl⟩ := List.mem_map.mp mc
+      exact y.hBounds
+    rcases kept_or n short with kept | ⟨a,ma,rfl⟩
+    · have win₀ := (e.winner kept).symm.trans win
+      exact (bound.own n own t win₀).imp e.alike.1.lost (e.seat win₀)
+    · exact .inr (constant ma win).1
   · have low : (m.section file sec) % LinkIndex.stride ≠ inputCommon := by
       have := spelt.small file sec (Nat.lt_of_lt_of_le inside (spelt.few u (List.mem_of_getElem? at_)))
       unfold Match.section LinkIndex.stride inputCommon
