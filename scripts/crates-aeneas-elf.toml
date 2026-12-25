@@ -731,11 +731,11 @@ cases = "WalkCases"
 modules = { Straight = [], Walk = ["closure", "refused"], GcStage = ["Graphed.uses", "Graphed.edge", "Graphed.marking"], GcRings = ["waits_exact", "Orders.ordered", "Orders.edge", "Listed.ring", "Listed.pairs", "Ringed.sibling", "Ringed.rings"], GcMarkers = ["Referrers.referred"], GcRows = ["expanded_uses", "Reads.uses"], GcObject = ["Twin.home", "Twin.listed", "Twins.found", "Twins.leads"], GcSelected = ["Walked.exact", "Selected.picks", "Selected.picked"], GcSwept = ["Masked.dead"], GcRoots = ["Pinned.first", "Pinned.origin", "Worded.first", "Worded.origin", "Graphed.rooted"] }
 
 [dso-selection-policy]
-roots = ["crate::required::visit_missing", "crate::required::satisfied"]
-include = ["bald_resolve_types::Definition", "bald_input_types::_"]
-types = ["bald_resolve_types.DynamicSource"]
+roots = ["crate::required::visit_missing", "crate::required::satisfied", "crate::selected_metadata"]
+include = ["bald_resolve_types::_", "bald_input_types::_", "bald_elf_types::_", "bald_dso_definitions::DsoSym", "bald_dso_definitions::_::import_type", "bald_dynamic::SharedObject", "bald_dynamic::DsoRef", "bald_dynamic::DsoRefKind", "bald_dynamic::_::eq"]
+arbitrary = true
 cases = "RequiredNamesCases"
-modules = { LoopRounds = [], RequiredNames = ["reports", "provided"] }
+modules = { LoopRounds = [], RequiredNames = ["reports", "provided"], Straight = [], IteratorStream = [], RetainedLibrary = ["reselected", "settled"] }
 
 [layout-dyn-info]
 roots = ["crate::dynsym::name_symbols", "crate::dynsym::insert_participating"]

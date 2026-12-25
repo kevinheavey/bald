@@ -2128,6 +2128,10 @@ the name (`first_answer` in [DsoFirst](../verification/aeneas/DsoFirst.lean)), i
 holds for `FirstDefinitions::get`, which passes on all libraries with their places in the list (`first_library` in
 [FirstLibrary](../verification/aeneas/FirstLibrary.lean)). The index that Bald builds for very large links is not covered.
 
+After `--as-needed`, an import in GNU mode stays with its library if that one is left, and otherwise goes to the first one left that has the name. If those left are in the
+order of the list, that is the first of them that has it in both cases (`reselected` and `settled` in [RetainedLibrary](../verification/aeneas/RetainedLibrary.lean)). If a
+group loads them in another order, `effective_dynamic` asks `first_definition` in that order. That caller does not translate.
+
 **What Aeneas says** about Bald's functions for libraries, versions and exports, on 2026-12-25 with the pin 6cd9c977. Lean has not checked these translations yet.
 
 | Condition | Translate | Rejected |
@@ -2147,7 +2151,7 @@ holds for `FirstDefinitions::get`, which passes on all libraries with their plac
 
 **Next**
 1. Join `real_linked`, `first_library` and `first_provider` of stream 121, which are about three translations: both linkers then take a name from the same library, if they have
-   the libraries in the same order. Bald settles the library of an import once more after `--as-needed`, in `selected_metadata`, which translates.
+   the libraries in the same order.
 2. The visibility of a name after the walk over the objects.
 3. Version scripts: `classify_versioned`, then `classify_with`.
 4. Exports, then `--as-needed`.

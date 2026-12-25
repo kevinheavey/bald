@@ -6,7 +6,7 @@ ones from the last to the first, once for each time that they were given. -/
 open Aeneas Aeneas.Std Result
 open bald_dso_selection_policy
 namespace RequiredNames
-variable {σ : Type} [Foreign σ] {I D W : Type}
+variable {σ : Type} [Foreign σ] [Calls σ] {I D W : Type}
 
 /-- `next_back` gives the names `xs` from the last to the first. -/
 inductive Backwards (it : core.iter.traits.double_ended.DoubleEndedIterator I Str) : I → List Str → Prop
