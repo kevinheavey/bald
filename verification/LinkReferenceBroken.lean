@@ -35,14 +35,15 @@ def Owned (gc : Bool) (opt : LinkOptions) (i : Input) (ps : List Part) (start : 
 
 /-- A live section uses a name that nothing defines. GNU ld and Bald drop a section with SHF_LINK_ORDER if they dropped the one that
 it describes, for example because its COMDAT group lost, and then nobody misses the names that only this section uses. So
-this says nothing about links with such a section, which the reference refuses. The name must be one that some object needs, or that
-this object defines in a section that was dropped. The reference also refuses a weak thread-local name that nothing defines, but linkers
-use zero for it. -/
+this says nothing about links with such a section, which the reference refuses. A local symbol of a
+dropped section does not count, because GNU ld and Bald leave it alone in .gcc_except_table. Some object must need the name, or this one
+has a strong definition of it in a section that was dropped. The reference also refuses a weak thread-local name that nothing defines,
+but linkers use zero for it. -/
 def Missing (gc : Bool) (opt : LinkOptions) (i : Input) (ps : List Part) : Prop :=
   ∃ start k p a, (winners i).find (key opt.start.bytes) = some start ∧ Owned gc opt i ps start ∧
     p ∈ keptBy (rooted gc opt i ps start) (winners i).find Part.block ps ∧ p.block.unwind = false ∧
     a ∈ p.block.sites ∧ a.key = some k ∧ a.weakUndef = false ∧ (winners i).find k = none ∧
-    (weakOnly i k = false ∨ ∃ d ∈ p.block.object.defs, d.key = k)
+    external k = true ∧ (weakOnly i k = false ∨ ∃ d ∈ p.block.object.defs, d.key = k ∧ d.weak = false)
 
 /-- The files that a command selects, once the linker has defined some
 names of its own. -/
