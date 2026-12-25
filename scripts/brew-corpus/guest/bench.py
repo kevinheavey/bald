@@ -23,7 +23,7 @@ def command(args, folder):
 
 
 def once(linker, record, folder, env):
-    """One link. Bald forks unless told not to, which would hide its CPU time."""
+    """One link. Bald and Mold fork unless told not to, which would hide their CPU time."""
     extra = [] if linker.endswith("/ld-apple") else ["--no-fork"]
     shutil.rmtree(folder, ignore_errors=True)
     os.makedirs(folder)
@@ -52,7 +52,7 @@ def main():
         for name in os.listdir(f"{work}/records"):
             with open(f"{work}/records/{name}") as f:
                 record = json.load(f)
-            if record.get("apple_exit") == 0 and record["apple_seconds"] >= spec["min_seconds"] and not record["probe"]:
+            if record.get("apple_exit") == 0 and record["apple_seconds"] >= spec["min_seconds"] and not record["probe"] and re.search(spec.get("match", ""), record["output"]):
                 records.append(record)
         for record in sorted(records, key=lambda r: -r["apple_seconds"])[:spec.get("most", 8)]:
             result = {"formula": formula, "output": record["output"], "captured": [record["apple_seconds"], record.get("bald_seconds")]}
@@ -66,11 +66,15 @@ def main():
                     if os.path.lexists(path):
                         os.remove(path)
                     shutil.copyfile(f"{work}/store/{item['sha256']}", path)
-                # The record leaves out an archive that the link took nothing from.
+                # A record names an archive by what its symlink led to, and leaves out one the link took nothing from.
+                named = {os.path.basename(i["path"]): i["sha256"] for i in record["inputs"] if i.get("sha256") and not i.get("system")}
                 for name in record["args"]:
                     path = os.path.join(record["cwd"], name)
                     if name.endswith(".a") and not name.startswith("-") and not os.path.exists(path):
                         os.makedirs(os.path.dirname(path), exist_ok=True)
+                        if os.path.basename(name) in named:
+                            shutil.copyfile(f"{work}/store/{named[os.path.basename(name)]}", path)
+                            continue
                         with open(path, "wb") as f:
                             f.write(b"!<arch>\n")
                 env = dict(record["env"], PATH="/usr/bin:/bin", HOME=os.environ.get("HOME", "/"), BALD_CACHE="0", TMPDIR="/private/tmp")

@@ -86,6 +86,9 @@ impl<'input> NativeInput<'input> {
                 .is_some_and(|triple| triple.windows(5).any(|w| w == b"apple" || w == b"darwi"));
             let options = match bald_llvm_irsymtab::coff_linker_options(self.bytes).filter(|_| !apple) {
                 Some(options) => options.to_vec(),
+                None if matches!(bald_llvm_irsymtab::bitstream::may_have_linker_options(self.bytes), Ok(false)) => {
+                    Vec::new()
+                }
                 None => Module::parse_metadata_eager(&session.lib, self.bytes)?.linker_options(),
             };
             let _ = self.linker_options.set(options);
@@ -129,6 +132,7 @@ fn order_references(symbols: &mut [(Vec<u8>, u32)], bytes: &[u8]) {
 pub struct NativeLink<'session, 'input> {
     session: &'session Session,
     modules: Vec<&'input [u8]>,
+    inputs: &'input [&'input NativeInput<'input>],
     names: Vec<Option<&'input str>>,
     options: CompileOptions<'input>,
     /// The helper's controls beyond `options`; see `with_adapter_options`.
@@ -144,6 +148,7 @@ impl<'session, 'input> NativeLink<'session, 'input> {
         Self {
             session,
             modules: inputs.iter().map(|input| input.bytes).collect(),
+            inputs,
             names: inputs.iter().map(|input| input.identifier.as_deref().or(input.name.as_deref())).collect(),
             options,
             adapter: adapter::Options::default(),
@@ -198,7 +203,9 @@ impl<'session, 'input> NativeLink<'session, 'input> {
     pub fn compile_liblto(&mut self, preserve: &[&[u8]]) -> Result<Vec<Vec<u8>>> {
         self.session.configure(self.options)?;
         let policy = self.adapter.cache_policy.as_deref();
-        bald_llvm_lto_capi::compile(&self.session.lib, &self.modules, preserve, self.options, policy)
+        let metadata = |input: &&'input NativeInput<'input>| Ok((input.bytes, input.metadata(self.session)?));
+        let modules = self.inputs.iter().map(metadata).collect::<Result<Vec<_>>>()?;
+        bald_llvm_lto_capi::compile(&self.session.lib, &modules, preserve, self.options, policy)
     }
     pub fn compile_adapter<const PIC: bool>(
         &mut self,

@@ -1,4 +1,3 @@
-use bald_llvm_lto_capi::compile;
 use bald_llvm_lto_core::{Lib, Module};
 use bald_llvm_lto_types::CompileOptions;
 use std::path::{Path, PathBuf};
@@ -19,6 +18,21 @@ fn bitcode(directory: &Path, tools: &Path, name: &str, body: &str, thin: bool) -
     let output = command.arg(&source).arg("-o").arg(&object).output().unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     std::fs::read(object).unwrap()
+}
+
+fn compile(
+    lib: &Lib,
+    modules: &[&[u8]],
+    preserve: &[&[u8]],
+    options: CompileOptions<'_>,
+    cache_policy: Option<&str>,
+) -> anyhow::Result<Vec<Vec<u8>>> {
+    let metadata: Vec<_> = modules
+        .iter()
+        .map(|module| Ok(Module::parse_metadata(lib, module)?.metadata()))
+        .collect::<anyhow::Result<_>>()?;
+    let modules: Vec<_> = modules.iter().copied().zip(&metadata).collect();
+    bald_llvm_lto_capi::compile(lib, &modules, preserve, options, cache_policy)
 }
 
 fn options() -> CompileOptions<'static> {
@@ -121,6 +135,7 @@ fn eager_metadata_retains_autolink_options_in_a_disposable_context() {
                 "define i32 @foo() { ret i32 1 }"
             };
             let bytes = bitcode(directory.path(), &tools, "options", body, thin);
+            assert_eq!(bald_llvm_irsymtab::bitstream::may_have_linker_options(&bytes).unwrap(), options);
             for _ in 0..3 {
                 let module = Module::parse_metadata_eager(&lib, &bytes).unwrap();
                 let linker_options = module.linker_options();

@@ -1,7 +1,8 @@
 """What dbghelp.dll says of an image and its PDB, read from the files: facts.debugger() for systems other than Windows.
 
 The rules are what dbghelp's answers for link.exe's and LLD's PDBs show:
-- Functions are the procedures of the modules, by the name in the record. Thunks are none.
+- Functions are the procedures of the modules, by the name in the record. Thunks are none, nor are procedures
+  whose record has a decorated name (`??@HASH@`, `__sse2_exp2@@16`): their public symbols count instead.
 - A public symbol is hidden at the address of a function or of a global variable (not of a thread-local one),
   and if it has no address in a section.
 - The lines of an address are those of the module that contributed it, even where equal functions of other
@@ -217,6 +218,8 @@ class Pdb:
         functions, taken = set(), set()
         for number in range(len(self.rows)):
             for name, size, section, offset in self.module(number).procedures():
+                if b"@" in name:
+                    continue
                 rva = self.rva(section, offset)
                 functions.add(f"{name[:NAME_LIMIT].decode('latin-1')} {size} {'?' if rva is None else self.line(rva)}")
                 taken.add(rva)

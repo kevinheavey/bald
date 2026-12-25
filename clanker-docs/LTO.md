@@ -36,6 +36,13 @@ before the ThinLTO ones, which is LLVM's own order and decides the order of
 initializers; and a strong default-visibility definition stays exported after
 libLTO's module merge hides it for a weak hidden copy.
 
+A link reads each module once, without function bodies. LLVM must read a whole
+module to say what its auto-link options are, so Bald asks only when the
+module's metadata names some. Asking always, one module after another, took
+about 6 ms for a 190 KB C++ module: with every object in the ThinLTO cache, a
+link of 200 such modules went from 1.66 s to 0.35 s without it (Apple's `ld`:
+0.39 s; Apple M4, busy, 15 rounds, 2026-12-25).
+
 With either backend, Mach-O LTO runs again when generated code refers to a
 name that only bitcode defines: a libcall whose definition was in an archive
 member not loaded yet, or was dropped because LLVM does not list the libcall

@@ -72,3 +72,14 @@ for a long run, and `--jobs 2` if memory allows: much of a formula's time is
 downloads and tests that leave the cores idle. The run stops below 20 GB
 free (exit 75), and a guest is stopped below 12 GB.
 A `brew test` that uses the network usually fails, with either linker.
+
+## Timing captured links
+
+```sh
+./bench.py --golden IMAGE --out FILE.jsonl --bald new=target/release/bald --mold MOLD redis=DIR/capture/redis/links.tar.gz
+```
+
+The linkers take turns to go first, in one guest without a network. `--match`
+picks links by output. Only JSON comes back. A link whose inputs include a file
+the capture leaves out, such as an `-exported_symbols_list`, fails with every
+linker.

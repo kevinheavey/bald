@@ -44,8 +44,9 @@ def get_microsoft(place):
     """Let xwin download Microsoft's libraries from Microsoft's servers. Only for one who accepts their licence."""
     if not (tool := shutil.which("xwin")):
         raise SystemExit("needs xwin: cargo install xwin --version 0.10.0 --locked")
-    subprocess.run([tool, "--accept-license", "--cache-dir", f"{place}-cache", *XWIN, "splat", "--include-debug-libs", "--preserve-ms-arch-notation",
+    subprocess.run([tool, "--accept-license", "--cache-dir", f"{place}-cache", *XWIN, "splat", "--include-debug-libs", "--include-debug-symbols", "--preserve-ms-arch-notation",
                     "--output", place], check=True)
+    shutil.rmtree(f"{place}-cache")
 
 
 class Paths:
@@ -92,29 +93,37 @@ class Paths:
         return found if out else [*found, f"/out:{side/name}"]
 
 
-def lay_out(unit, work, paths, present, link):
-    """Put a link's inputs where its command looks for them. An input can have other contents than for the link before."""
-    for path, sha in link["files"].items():
-        target = paths.place(path)
-        if present.get(target) == sha:
+def lay_out(work, paths, present, files, later):
+    """Put a link's inputs where its command looks for them, and drop those that no link needs from here on. An input can have
+    other contents than for the link before."""
+    wanted = {paths.place(path): (sha, re.split(r"[\\/]", path)[-1]) for path, sha in files.items()}
+    kept = {*later, *files.values()}
+    for target, sha in list(present.items()):
+        if sha not in kept or target in wanted and wanted[target][0] != sha:
+            target.unlink()
+            del present[target]
+    for own in (work/"files").iterdir():
+        if own.name not in kept:
+            own.unlink()
+    unpack({sha for sha, _ in wanted.values() if not (work/"files"/sha).exists()}, work/"files")
+    for target, (sha, leaf) in wanted.items():
+        if target in present:
             continue
         target.parent.mkdir(parents=True, exist_ok=True)
         target.unlink(missing_ok=True)
-        own = work/"files"/sha
         try:
-            os.link(own, target)
+            os.link(work/"files"/sha, target)
         except OSError:
-            shutil.copyfile(own, target)
-        leaf = re.split(r"[\\/]", path)[-1]
+            shutil.copyfile(work/"files"/sha, target)
         if not WINDOWS and leaf != target.name and not target.with_name(leaf).exists():
             # An object can name a library as the build spelled it.
+            target.with_name(leaf).unlink(missing_ok=True)
             target.with_name(leaf).symlink_to(target.name)
         present[target] = sha
 
 
 def unpack(shas, into):
     """The plain contents of the store's files, checked again: another program could have changed the store."""
-    into.mkdir(parents=True)
     names = into.with_suffix(".txt")
     names.write_text("".join(f"{dataset.blob(sha)}\n" for sha in shas))
     if shas:
@@ -153,17 +162,16 @@ def one_unit(job):
     (triplet, port), options, other = job
     unit, work = dataset.read_unit(triplet, port), fresh(options.work/triplet/port)
     paths = Paths(work/"root", options.microsoft)
-    needs = {sha for link in unit["links"] for sha in link["files"].values()}
-    unpack(needs, work/"files")
+    (work/"files").mkdir()
     result = {"triplet": triplet, "port": port, "version": unit["version"], "bald": options.commit, "links": 0, "seconds": 0, "not repeated": [],
-              "problems": [], "notes": 0, "control": []}
+              "problems": [], "notes": 0, "control": [], "errors with both": []}
     present, again = {}, {}
-    for link in unit["links"]:
+    for number, link in enumerate(unit["links"]):
         name = re.split(r"[\\/]", link["output"])[-1]
         if gone := [path for path in link["system"] if other.get(path) == "missing"]:
             result["not repeated"].append(f"{name} ({link['id']}): this machine lacks {', '.join(gone)}")
             continue
-        lay_out(unit, work, paths, present, link)
+        lay_out(work, paths, present, link["files"], {sha for later in unit["links"][number+1:] for sha in later["files"].values()})
         cwd, place = paths.place(link["cwd"]), options.outputs/triplet/port/link["id"] if options.outputs else work/"out"/link["id"]
         cwd.mkdir(parents=True, exist_ok=True)
         fresh(place)
@@ -187,6 +195,19 @@ def one_unit(job):
         result["links"] += 1
         result["seconds"] += seconds
         seen = {"link": link["link"], "lld": link["lld"], "bald": None if code else run.read_output(place, "bald", name)}
+        read = None
+        if options.lld and link["lld"]:
+            # The recorded LLD's result must come out again. What differs is due to this machine and not to Bald.
+            done, said, _ = link_again(options.lld, link, paths, cwd, place, "lld")
+            read = None if done else run.read_output(place, "lld", name)
+            rows = [f"exit code {done}", *said.splitlines()[:10]] if read is None else [
+                f"{row['what']}: {text}" for row in differences(link["lld"], read) for text in row["rows"]]
+            if rows:
+                result["control"].append({"about": about, "rows": rows[:20]})
+                if read and hint:
+                    # Then what LLD makes of the libraries that are here is the measure.
+                    seen["link"] = seen["lld"] = read
+                    about += " [compared with LLD's result here]"
         if any(re.fullmatch(r"[-/]debug:fastlink", word, re.I) for word in link["arguments"]):
             # The PDB of link.exe then only says where the objects are.
             seen = {who: read and {key: value for key, value in read.items() if not key.startswith("debugger's")} for who, read in seen.items()}
@@ -200,15 +221,8 @@ def one_unit(job):
                 found.append(("broken image", about, problems))
         result["notes"] += sum(kind.startswith("note") for kind, *_ in found)
         result["problems"] += [{"kind": kind, "about": what, "rows": rows[:20]} for kind, what, rows in found if not kind.startswith("note")]
-        if options.lld and link["lld"]:
-            # The recorded LLD's result must come out again. What differs is due to this machine and not to Bald.
-            code, out, _ = link_again(options.lld, link, paths, cwd, place, "lld")
-            read = None if code else run.read_output(place, "lld", name)
-            rows = [f"exit code {code}", *out.splitlines()[:10]] if read is None else [
-                f"{row['what']}: {text}" for row in differences(link["lld"], read) for text in row["rows"]]
-            if rows:
-                result["control"].append({"about": about, "rows": rows[:20]})
-            if options.wine and read and seen["bald"] and not any(map(DEBUG_RUNTIME.search, link["system"])):
+        if read:
+            if options.wine and seen["bald"] and not any(map(DEBUG_RUNTIME.search, link["system"])):
                 for who in ("bald", "lld"):
                     kept = options.work/"run"/triplet/who/port/link["id"]/name
                     kept.parent.mkdir(parents=True)
@@ -249,12 +263,14 @@ def run_programs(options, results):
         files = [{(path.parts[-3], path.parts[-2]): path for path in (options.work/"run"/triplet/who).glob("*/*/*")} for who in ("bald", "lld")]
         if not files[0]:
             continue
-        changed, good, bad = wine.compare(options.work, *files)
+        changed, good, failed = wine.compare(options.work, *files)
         for port, number, how, ours, theirs in changed:
             rows = [f"{who}: {code} {out.strip()[:300]!r}" for who, (code, out) in (("bald", ours), ("lld", theirs))]
             units[triplet, port]["problems"].append({"kind": "runs differently", "about": f"{files[0][port, number].name} ({number}) {how}", "rows": rows})
             units[triplet, port]["status"] = "problems"
-        print(f"{triplet} under Wine: {len(files[0])} files, {good+bad+len(changed)} runs: {good} work with both linkers, {bad} fail with both, "
+        for port, number, how, (code, out) in failed:
+            units[triplet, port]["errors with both"].append({"about": f"{files[0][port, number].name} ({number}) {how}", "rows": [f"exit code {code}", out.strip()[:300]]})
+        print(f"{triplet} under Wine: {len(files[0])} files, {good+len(failed)+len(changed)} runs: {good} work with both linkers, {len(failed)} end with an error with both, "
               f"{len(changed)} differ", flush=True)
         for port, number, how, ours, theirs in changed:
             print(f"  runs differently: {port} {files[0][port, number].name} ({number}) {how}\n      bald: {ours}\n      lld: {theirs}"[:1500], flush=True)
@@ -266,13 +282,16 @@ def compare_microsoft(paths):
     other = {}
     with open(dataset.ROOT/"microsoft.csv", encoding="utf-8", newline="") as file:
         rows = list(csv.DictReader(file))
+    digests = {}
     for row in rows:
-        path = paths.place(row["path"])
+        digests.setdefault(row["path"], set()).add(row["sha256"])
+    for name, known in digests.items():
+        path = paths.place(name)
         if not path.is_file():
-            other[row["path"]] = "missing"
-        elif sha256(path) != row["sha256"]:
-            other[row["path"]] = "differs"
-    return rows, other
+            other[name] = "missing"
+        elif sha256(path) not in known:
+            other[name] = "differs"
+    return digests, other
 
 
 def main():

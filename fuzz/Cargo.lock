@@ -3784,6 +3784,7 @@ dependencies = [
  "bald-error",
  "bald-execution",
  "bald-llvm-assembly-symbols",
+ "bald-llvm-irsymtab",
  "bald-llvm-irsymtab-check",
  "bald-llvm-lto-core",
  "bald-llvm-lto-types",

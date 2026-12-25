@@ -350,10 +350,14 @@ enum Probe {
     ObjcCategory,
     ObjcOrSwift,
     CIdentifierSection,
+    LinkerOptions,
 }
+/// The module block that holds named metadata.
+const METADATA: u64 = 15;
 fn block_text(width: usize, block: &[u8], inherited: &[Vec<Op>], wanted: Probe) -> Result<Option<Vec<u8>>> {
     let mut cursor = Cursor { bytes: block, bit: 0 };
     let mut local = inherited.to_vec();
+    let mut info = BlockInfo::new();
     loop {
         let mut values = Vec::new();
         let mut blob = &[][..];
@@ -361,9 +365,18 @@ fn block_text(width: usize, block: &[u8], inherited: &[Vec<Op>], wanted: Probe) 
             0 => return Ok(None),
             1 => {
                 let id = cursor.vbr(8)?;
-                cursor.block()?;
+                let (width, block) = cursor.block()?;
                 if matches!(wanted, Probe::Block(wanted) if id == wanted) {
                     return Ok(Some(Vec::new()));
+                }
+                if matches!(wanted, Probe::LinkerOptions) {
+                    if id == 0 {
+                        info = block_info(width, block, &[])?;
+                    }
+                    let inherited = info.get(&METADATA).map_or(&[][..], Vec::as_slice);
+                    if id == METADATA && block_text(width, block, inherited, wanted)?.is_some() {
+                        return Ok(Some(Vec::new()));
+                    }
                 }
                 continue;
             }
@@ -388,6 +401,16 @@ fn block_text(width: usize, block: &[u8], inherited: &[Vec<Op>], wanted: Probe) 
             {
                 return Ok(Some(Vec::new()));
             }
+        }
+        // METADATA_NAME, and the strings (METADATA_STRINGS, or one record
+        // each) that may name the module flag LLVM upgrades to it.
+        let flag = b"Linker Options";
+        if matches!(wanted, Probe::LinkerOptions)
+            && (code == 4 && values == b"llvm.linker.options"
+                || code == 1 && values == flag
+                || code == 35 && blob.windows(flag.len()).any(|text| text == flag))
+        {
+            return Ok(Some(Vec::new()));
         }
         if matches!(wanted, Probe::Record(wanted) if code == wanted) {
             return Ok(Some(if values.is_empty() { blob.to_vec() } else { values }));
@@ -508,6 +531,13 @@ pub fn has_objc_or_swift(bytes: &[u8]) -> Result<bool> {
 /// Explicit C-identifier section names in module headers; function bodies stay opaque.
 pub fn has_c_identifier_section(bytes: &[u8]) -> Result<bool> {
     Ok(module_probe(bytes, Probe::CIdentifierSection)?.is_some())
+}
+
+/// Whether the module may hold linker options (`!llvm.linker.options`, or the
+/// module flag that carried them before LLVM 5), without reading function
+/// bodies. LLVM has to read the whole module to say what they are.
+pub fn may_have_linker_options(bytes: &[u8]) -> Result<bool> {
+    Ok(module_probe(bytes, Probe::LinkerOptions)?.is_some())
 }
 
 /// A ThinLTO summary block, without reading function bodies or IR values.

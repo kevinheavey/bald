@@ -141,8 +141,7 @@ def in_sources(job):
 
 def check(place):
     """Exits with an error if anything is found that is not known to be public."""
-    system = dataset.microsoft()
-    theirs, parts = {row["sha256"] for row in system.values()}, {sha for row in system.values() for sha in row.get("members", ())}
+    _, theirs, parts = dataset.microsoft()
     index = objects_in(gzip.decompress((place/INDEX).read_bytes()).decode())
     listed = dict(reversed(line.split("  ", 1)) for line in (place/"SHA256SUMS").read_text().splitlines())
     here = {path.relative_to(place).as_posix(): path for path in place.rglob("*") if path.is_file() and path.name != "SHA256SUMS"}
