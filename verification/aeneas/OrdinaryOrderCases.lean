@@ -1,6 +1,6 @@
 import LayoutAssignSectionOrder
 
-/-! An ordinary link and one without headers, the rules of a link with and without `-z now`, and a zero-filled `.data.rel.ro` before a GOT. -/
+/-! An ordinary link and one without headers, the rules of a link with and without `-z now`, a zero-filled `.data.rel.ro` before a GOT, and the first inputs. -/
 open Aeneas Aeneas.Std Result bald_layout_assign_section_order
 namespace OrdinaryOrderCases
 
@@ -12,7 +12,7 @@ instance : Foreign Unit where
   type4 := Unit
   type5 := Unit
   type6 := Unit
-  type7 := Std.U64
+  type7 := Unit
   type8 := Unit
   type9 := Unit
   type10 := Unit
@@ -22,9 +22,8 @@ def bytes : alloc.vec.Vec α := ⟨.from [] (by scalar_tac)⟩
 
 /-- The order has one number, 1 for an ordinary link and 2 for another one. -/
 instance : Calls Unit where
-  function0 _ outs _ _ _ _ := ok (⟨.from [1#u64] (by simp; scalar_tac)⟩,outs)
-  function1 _ _ _ := ok bytes
-  function2 _ outs _ _ _ _ _ := ok (.Ok (⟨.from [2#u64] (by simp; scalar_tac)⟩,bytes,none),outs)
+  function0 _ outs _ _ _ _ := ok (⟨.from [1#u32] (by simp; scalar_tac)⟩,outs)
+  function1 _ outs _ _ _ _ _ := ok (.Ok (⟨.from [2#u32] (by simp; scalar_tac)⟩,bytes,none),outs)
 
 
 def control : bald_layout_control.LayoutControl :=
@@ -65,5 +64,12 @@ def OrderZeros : List Nat :=
     section_ [46#u8,103#u8,111#u8,116#u8] (by simp; scalar_tac) 1#u32] (by simp; scalar_tac))).match with
   | .ok outs => outs.val.map (·.sh_type.val)
   | _ => []
+
+/-- The first inputs of three output sections: the last one has the inputs 0 and 2, the first one input 1, and the other none. -/
+def NoteRankLast : Option (List Nat) :=
+  let place (id : Std.U32) : bald_layout_placement.Placement := { out_sec := ~~~id, offset := 0#u64 }
+  match (input_ranks (σ := Unit) 3#usize (.from [.from [place 2#u32,place 0#u32,place 2#u32] (by simp; scalar_tac)] (by simp; scalar_tac)) (.from [] (by scalar_tac))).match with
+  | .ok ranks => some (ranks.val.map (·.val))
+  | _ => none
 
 end OrdinaryOrderCases
