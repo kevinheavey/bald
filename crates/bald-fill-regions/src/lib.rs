@@ -146,13 +146,39 @@ pub fn append<T: Send, R: Send, E: Send>(
     Ok(results)
 }
 
+/// Fills one region in each of two vectors. A closure does, too. Aeneas needs a trait: it loses what a closure writes to a region.
+pub trait FillPair<A, B>: Sync {
+    fn fill<'a>(&self, index: usize, first: Region<'a, A>, second: Region<'a, B>) -> (Filled<'a, A>, Filled<'a, B>);
+}
+
+impl<A, B, F> FillPair<A, B> for F
+where
+    F: for<'a> Fn(usize, Region<'a, A>, Region<'a, B>) -> (Filled<'a, A>, Filled<'a, B>) + Sync,
+{
+    #[inline(always)]
+    fn fill<'a>(&self, index: usize, first: Region<'a, A>, second: Region<'a, B>) -> (Filled<'a, A>, Filled<'a, B>) {
+        self(index, first, second)
+    }
+}
+
 /// As [`append`], for two vectors whose regions are filled together, by calls
 /// that cannot fail: with many small regions, a result for each costs time.
+#[inline]
 pub fn append_pair<A: Send, B: Send>(
+    par: &Par,
+    out: (&mut Vec<A>, &mut Vec<B>),
+    lens: impl Iterator<Item = (usize, usize)> + Clone,
+    fill: impl for<'a> Fn(usize, Region<'a, A>, Region<'a, B>) -> (Filled<'a, A>, Filled<'a, B>) + Sync,
+) {
+    append_parts(par, out, lens, &fill);
+}
+
+/// As [`append_pair`].
+pub fn append_parts<A: Send, B: Send>(
     par: &Par,
     (first, second): (&mut Vec<A>, &mut Vec<B>),
     lens: impl Iterator<Item = (usize, usize)> + Clone,
-    fill: impl for<'a> Fn(usize, Region<'a, A>, Region<'a, B>) -> (Filled<'a, A>, Filled<'a, B>) + Sync,
+    parts: &impl FillPair<A, B>,
 ) {
     let totals = (total(lens.clone().map(|len| len.0)), total(lens.clone().map(|len| len.1)));
     first.reserve(totals.0);
@@ -163,7 +189,7 @@ pub fn append_pair<A: Send, B: Send>(
     let given = regions.iter().fold((0, 0), |sum, (a, b)| (sum.0 + a.slots.len(), sum.1 + b.slots.len()));
     assert_eq!(given, totals, "the lengths changed");
     par.into_iter(regions).enumerate().for_each(|(index, (a, b))| {
-        let _filled = fill(index, a, b);
+        let _filled = parts.fill(index, a, b);
     });
     // SAFETY: as in `append`. If `A` is `B` a call may return its two regions
     // swapped, but it still returned both.
