@@ -369,7 +369,7 @@ theorem numbered_revised {n : String} (listed : n ∈ defs) (exact_ : r.Indexed)
       · cases e; exact .inr ⟨listed,rfl⟩
       · exact .inl ⟨h,e,.refl h⟩
 
-theorem assign_revised {d : Definition} (listed : d.name ∈ defs) (exact_ : r.Indexed) (ok : r.assign d = .ok t) : Revised defs spare r t := by
+theorem assign_revised {d : Definition} {lld : Bool} (listed : d.name ∈ defs) (exact_ : r.Indexed) (ok : assign lld r d = .ok t) : Revised defs spare r t := by
   obtain ⟨first,g,eg,name⟩ := numbered_revised (spare := spare) listed exact_
   unfold assign at ok
   dsimp only at ok
@@ -396,7 +396,7 @@ theorem adjust_revised {o : Options} (listed : ∀ d ∈ o.definitions, d.name �
   obtain ⟨u,all,ok⟩ := bind_ok.mp ok
   obtain ⟨_,_,ok⟩ := bind_ok.mp ok
   cases ok
-  have first : ∀ (ds : List Definition) (r : Resolved), r.Indexed → (∀ d ∈ ds, d.name ∈ defs) → ds.foldlM assign r = .ok u → Revised defs spare r u := by
+  have first : ∀ (ds : List Definition) (r : Resolved), r.Indexed → (∀ d ∈ ds, d.name ∈ defs) → ds.foldlM (assign o.lazy) r = .ok u → Revised defs spare r u := by
     intro ds
     induction ds with
     | nil => intro r _ _ ok; cases ok; exact .refl _
