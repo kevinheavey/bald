@@ -1,4 +1,5 @@
 use bald_macho_atoms::{Folds, IcfMode};
+use bald_macho_icf::compute;
 use bald_macho_ids::AtomId;
 use bald_macho_input::{MachoObject, MachoSection};
 use bald_macho_names::{NameTable, ObjectNames};
@@ -83,6 +84,7 @@ pub fn split(par: &bald_par::Par, opts: AtomOptions<'_>, objects: &mut [MachoObj
                     opts.separate_cstring_literals,
                     opts.routing,
                     candidates,
+                    true,
                 )
             },
             unwind_edges: None,
@@ -111,6 +113,8 @@ pub fn split(par: &bald_par::Par, opts: AtomOptions<'_>, objects: &mut [MachoObj
                     opts.separate_cstring_literals,
                     opts.routing,
                     None,
+                    // A later patch moves strings, not numbers.
+                    !opts.incremental,
                 )
             }
         },
@@ -134,14 +138,15 @@ pub fn plan(
     // before the join, so it runs beside code folding.
     let (mut folds, (bald_macho_coalesce::WeakFolds { folds: weak_folds, offsets }, live)) = par.join(
         |par| {
+            let mut literals = split.literal_folds;
+            let aliased = !opts.aliases.is_empty();
             let mut folds = if opts.icf.folds_code() {
-                bald_macho_icf::compute(par, objects_view, opts.icf, object_names, opts.flat_namespace)
+                compute(par, objects_view, opts.icf, object_names, opts.flat_namespace, &literals, aliased)
             } else {
                 Folds::default()
             };
             // Keep the larger allocation: string-heavy links already have
             // a complete map, often with no code folds to merge into it.
-            let mut literals = split.literal_folds;
             if folds.len() < literals.len() {
                 literals.extend(folds);
                 literals

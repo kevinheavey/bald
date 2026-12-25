@@ -198,14 +198,15 @@ pub fn split_weak_functions<const LITERALS: bool>(par: &bald_par::Par, objects: 
     par.iter_mut(objects).for_each(|object| split_object::<false>(object, Some(mode)));
 }
 
-/// `split_weak_functions` with every C string, for a link that neither
+/// `split_weak_functions` with every literal, for a link that neither
 /// strips nor orders atoms nor patches them in place later. Only a C
-/// string that occurs twice can fold, so only those get atoms of their own:
+/// string or a number that occurs twice can fold, so only those get atoms
+/// of their own:
 /// a run of unique strings stays one atom, placed byte for byte as its
 /// strings would be. Splitting every string made each later pass walk
 /// tens of thousands more sections.
 ///
-/// Returns, per object, the C string atoms holding a string that occurs
+/// Returns, per object, the literal atoms holding a literal that occurs
 /// twice: no other atom can have the same bytes as one of the rest.
 pub fn split_weak_functions_and_shared_strings(
     par: &bald_par::Par,
@@ -221,7 +222,7 @@ pub fn split_weak_functions_and_shared_strings(
         .collect()
 }
 
-/// The atoms of `object` that hold the start of a string `shared` marks.
+/// The atoms of `object` that hold the start of a literal `shared` marks.
 /// An original section's atoms are adjacent and cover it in order.
 fn may_fold(object: &MachoObject, shared: &[Vec<bool>]) -> Vec<u32> {
     let mut atoms = Vec::new();
@@ -234,8 +235,9 @@ fn may_fold(object: &MachoObject, shared: &[Vec<bool>]) -> Vec<u32> {
         };
         let size: u64 = pieces.iter().map(|piece| piece.size).sum();
         let bytes = &object.data[pieces[0].offset as usize..][..size as usize];
-        let mut starts =
-            (string_ranges(bytes).zip(flags)).filter(|(_, shared)| **shared).map(|((start, _), _)| start as u64);
+        let mut starts = (literal_ranges(pieces[0].sect_type(), bytes).zip(flags))
+            .filter(|(_, shared)| **shared)
+            .map(|((start, _), _)| start as u64);
         let mut next = starts.next();
         for (offset, piece) in pieces.iter().enumerate() {
             let end = piece.alignment_offset - pieces[0].alignment_offset + piece.size;
@@ -250,9 +252,8 @@ fn may_fold(object: &MachoObject, shared: &[Vec<bool>]) -> Vec<u32> {
     atoms
 }
 
-/// Per object and section, for each C string of a byte-aligned C string
-/// section, whether another string in the link may have the same bytes.
-/// Strings are compared by hash: a collision only costs an extra cut.
+/// Per object and section, for each literal of a section of literals,
+/// whether another in the link may have the same bytes. Literals are compared by hash: a collision only costs an extra cut.
 fn shared_strings(par: &bald_par::Par, objects: &[MachoObject]) -> Vec<Vec<Vec<bool>>> {
     use std::hash::Hasher;
     let hash = |bytes: &[u8]| {
@@ -264,11 +265,11 @@ fn shared_strings(par: &bald_par::Par, objects: &[MachoObject]) -> Vec<Vec<Vec<b
         .map(|object| {
             (object.sections.iter())
                 .map(|section| {
-                    if section.sect_type() != 0x2 || section.size == 0 {
+                    if section.sect_type() != 0x2 && !holds_numbers(section) || section.size == 0 {
                         return Vec::new();
                     }
                     let bytes = &object.data[section.offset as usize..][..section.size as usize];
-                    string_ranges(bytes).map(|(start, end)| hash(&bytes[start..end])).collect()
+                    literal_ranges(section.sect_type(), bytes).map(|(start, end)| hash(&bytes[start..end])).collect()
                 })
                 .collect()
         })
@@ -289,9 +290,32 @@ fn shared_strings(par: &bald_par::Par, objects: &[MachoObject]) -> Vec<Vec<Vec<b
         .collect()
 }
 
-/// Whether a section's unique C strings may stay together in one atom.
-fn runs_of_strings(section: &MachoSection) -> bool {
-    section.sect_type() == 0x2 && section.size != 0 && section.align_pow2 == 0
+/// Whether a section's unique literals may stay together in one atom.
+fn runs_of_literals(section: &MachoSection) -> bool {
+    section.size != 0 && (section.sect_type() == 0x2 && section.align_pow2 == 0 || holds_numbers(section))
+}
+
+/// The size of each literal of a section of numbers.
+pub fn number_size(sect_type: u32) -> Option<u64> {
+    match sect_type {
+        S_4BYTE_LITERALS => Some(4),
+        S_8BYTE_LITERALS => Some(8),
+        S_16BYTE_LITERALS => Some(16),
+        _ => None,
+    }
+}
+
+/// Whether `section` holds whole numbers and nothing else.
+fn holds_numbers(section: &MachoSection) -> bool {
+    number_size(section.sect_type()).is_some_and(|size| section.size.is_multiple_of(size)) && section.relocs.is_empty()
+}
+
+/// Each literal's range in a section of `sect_type`.
+fn literal_ranges(sect_type: u32, bytes: &[u8]) -> impl Iterator<Item = (usize, usize)> + '_ {
+    let size = number_size(sect_type).unwrap_or(1) as usize;
+    let numbers = number_size(sect_type).map(|_| (0..bytes.len() / size).map(move |at| (at * size, (at + 1) * size)));
+    let strings = numbers.is_none().then(|| string_ranges(bytes));
+    numbers.into_iter().flatten().chain(strings.into_iter().flatten())
 }
 
 /// Each C string's range: up to and including its terminator. A section
@@ -317,6 +341,10 @@ enum Narrow<'a> {
 impl Narrow<'_> {
     fn split_literals(self) -> bool {
         matches!(self, Self::WithLiterals { .. })
+    }
+
+    fn shares_numbers(self) -> bool {
+        matches!(self, Self::WithLiterals { shared: Some(_), .. })
     }
 
     fn wants(self, obj: &MachoObject, symbol: &bald_macho_types::Nlist64) -> bool {
@@ -350,7 +378,11 @@ fn split_object<const KEEP_LSDA: bool>(obj: &mut MachoObject, narrow: Option<Nar
     if let Some(narrow) = narrow
         && !large_bss
         && !(narrow.split_literals()
-            && obj.sections.iter().any(|section| section.sect_type() == 0x2 || section.sectname == "__cfstring"))
+            && obj.sections.iter().any(|section| {
+                section.sect_type() == 0x2
+                    || section.sectname == "__cfstring"
+                    || narrow.shares_numbers() && holds_numbers(section)
+            }))
         && !(obj.symbols.iter().enumerate()).any(|(index, symbol)| {
             narrow.wants(obj, symbol)
                 && symbol.is_defined_sect()
@@ -414,13 +446,8 @@ fn split_prepared_sections(
     for (si, sec) in old.iter().enumerate() {
         if !keep_whole[si]
             && narrow.is_none()
-            && matches!(sec.sect_type(), S_4BYTE_LITERALS | S_8BYTE_LITERALS | S_16BYTE_LITERALS)
+            && let Some(width) = number_size(sec.sect_type())
         {
-            let width = match sec.sect_type() {
-                S_4BYTE_LITERALS => 4,
-                S_8BYTE_LITERALS => 8,
-                _ => 16,
-            };
             if sec.size.is_multiple_of(width) {
                 cuts[si].extend((width..sec.size).step_by(width as usize));
             }
@@ -430,15 +457,20 @@ fn split_prepared_sections(
             cuts[si].extend((32..sec.size).step_by(32));
             continue;
         }
-        if narrow.is_some_and(|mode| !mode.split_literals()) || sec.sect_type() != 0x2 || keep_whole[si] {
+        let numbers = narrow.is_some_and(Narrow::shares_numbers) && holds_numbers(sec);
+        if narrow.is_some_and(|mode| !mode.split_literals())
+            || sec.sect_type() != 0x2 && !numbers
+            || sec.size == 0 && numbers
+            || keep_whole[si]
+        {
             continue;
         }
         let bytes = &obj.data[sec.offset as usize..sec.offset as usize + sec.size as usize];
         if let Some(Narrow::WithLiterals { shared: Some(shared), .. }) = narrow
-            && let Some(shared) = shared.get(si).filter(|_| runs_of_strings(sec))
+            && let Some(shared) = shared.get(si).filter(|_| runs_of_literals(sec))
         {
-            // Around each string that may fold; the section's ends need no cut.
-            for ((start, end), _) in string_ranges(bytes).zip(shared).filter(|(_, shared)| **shared) {
+            // Around each literal that may fold; the section's ends need no cut.
+            for ((start, end), _) in literal_ranges(sec.sect_type(), bytes).zip(shared).filter(|(_, shared)| **shared) {
                 cuts[si]
                     .extend([start, end].into_iter().filter(|&at| at != 0 && at != bytes.len()).map(|at| at as u64));
             }
@@ -500,9 +532,14 @@ fn split_prepared_sections(
                 prev.r_type() == subtractor && !prev.is_extern() && obj.cputype != bald_macho_types::CPU_TYPE_ARM
             });
             let Some(index) = InputSectionId::from_macho_ordinal(relocation.symbolnum()) else { continue };
+            // An address held in data may be the end of one number, not the
+            // start of the next, which could move apart.
+            let end_of_number = old.get(index.index()).is_some_and(holds_numbers);
             if let Some(cuts) = cuts.get_mut(index.index())
                 && !cuts.is_empty()
-                && (minuend_of_section || !(relocation.r_type() == UNSIGNED_RELOC && relocation.length() == 3))
+                && (end_of_number
+                    || minuend_of_section
+                    || !(relocation.r_type() == UNSIGNED_RELOC && relocation.length() == 3))
                 && x86_pcrel_target(obj.cputype, obj.data, section, relocation).is_none()
             {
                 cuts.clear();

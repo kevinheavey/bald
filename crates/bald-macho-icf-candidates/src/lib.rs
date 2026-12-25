@@ -1,10 +1,12 @@
-use bald_macho_atoms::{IcfMode, splittable};
+use bald_macho_atoms::{Folds, IcfMode, splittable};
+use bald_macho_coalesce::winners::Winners;
 use bald_macho_ids::{AtomId, InputSectionId, InputSymbolId, Naming, ObjectId, SymbolId};
 use bald_macho_input::{MachoObject, MachoSection};
 use bald_macho_names::{NameId, ObjectNames};
 use bald_macho_types::{
     ARM64_RELOC_ADDEND, ARM64_RELOC_POINTER_TO_GOT, CPU_TYPE_ARM64, CPU_TYPE_X86_64, MH_SUBSECTIONS_VIA_SYMBOLS,
-    N_WEAK_REF, RelocationInfo, X86_64_RELOC_GOT,
+    N_WEAK_REF, RelocationInfo, S_4BYTE_LITERALS, S_8BYTE_LITERALS, S_16BYTE_LITERALS, S_CSTRING_LITERALS,
+    X86_64_RELOC_GOT,
 };
 use rayon::prelude::*;
 use rustc_hash::FxHashSet;
@@ -18,30 +20,61 @@ mod unwind;
 
 #[derive(Clone, Copy)]
 pub(crate) struct Bindings<'a> {
+    objects: &'a [MachoObject<'a>],
     names: &'a ObjectNames,
     flat_namespace: bool,
+    /// Each candidate's number, by object and atom.
+    ids: &'a [Vec<u32>],
+    /// What names are bound to.
+    winners: Option<&'a Winners>,
+    /// What each literal atom folds onto.
+    literals: &'a Folds,
 }
 
-/// What `r` points at. Undefined and weak externals bind by name; a weak
-/// definition in this object may be overridden elsewhere. Absolute symbols
-/// and ARM64 explicit addends are values. Other targets retain their local
-/// (section, offset) identity, a candidate's if `ids` numbers it. Flat lookup
-/// also binds public strong definitions by name, so dyld may interpose them.
+impl Bindings<'_> {
+    /// Every external name stays a name.
+    fn by_name(self) -> Self {
+        Self { winners: None, ..self }
+    }
+
+    fn atom(self, object: ObjectId, section: InputSectionId, offset: u64) -> RefinementTarget {
+        if let Some(&id) = self.ids[object.index()].get(section.index()).filter(|&&id| id != u32::MAX) {
+            return RefinementTarget::Candidate(id as usize, offset);
+        }
+        let atom = AtomId::new(object, section);
+        let folds = (self.objects[object.index()].sections.get(section.index())).is_some_and(|target| {
+            matches!(target.sect_type(), S_CSTRING_LITERALS | S_4BYTE_LITERALS | S_8BYTE_LITERALS | S_16BYTE_LITERALS)
+                || target.sectname == "__cfstring"
+        });
+        RefinementTarget::Local(folds.then(|| self.literals.get(&atom).copied()).flatten().unwrap_or(atom), offset)
+    }
+
+    /// The definition the external `name` is bound to.
+    fn bound(self, name: NameId) -> Option<RefinementTarget> {
+        let symbol = self.winners?.get(name)?;
+        let object = &self.objects[symbol.object().index()];
+        let section = *object.sym_sect.get(symbol.symbol().index())?;
+        let start = object.sections.get(section.index())?.addr;
+        let value = object.symbols[symbol.symbol().index()].n_value;
+        Some(self.atom(symbol.object(), section, value.saturating_sub(start)))
+    }
+}
+
+/// What `r` points at. An external binds to the definition that wins in
+/// this link, or by name where dyld may choose another. Absolute symbols
+/// and ARM64 explicit addends are values. Other targets are an atom and an
+/// offset in it, a candidate's if `ids` numbers it. Flat lookup also binds
+/// public strong definitions by name, so dyld may interpose them.
 fn target_of(
     obj: &MachoObject,
     oi: ObjectId,
     bindings: Bindings<'_>,
-    ids: &[u32],
     r: &RelocationInfo,
     source: Option<&MachoSection>,
 ) -> Option<RefinementTarget> {
     if obj.cputype == CPU_TYPE_ARM64 && r.r_type() == ARM64_RELOC_ADDEND {
         return Some(RefinementTarget::Constant(r.arm64_addend() as u64));
     }
-    let local = |section: InputSectionId, offset| match ids.get(section.index()).filter(|&&id| id != u32::MAX) {
-        Some(&id) => RefinementTarget::Candidate(id as usize, offset),
-        None => RefinementTarget::Local(section, offset),
-    };
     if !r.is_extern() {
         // Fields compare byte-for-byte, but a local field holds an input
         // address (an absolute pointer's) or a displacement from its input
@@ -51,7 +84,7 @@ fn target_of(
         let section_id = InputSectionId::from_macho_ordinal(r.symbolnum())?;
         let place = if r.pcrel() { source?.addr.wrapping_add(r.r_address as u32 as u64) } else { 0 };
         let correction = place.wrapping_sub(obj.sections.get(section_id.index())?.addr);
-        return Some(local(section_id, correction));
+        return Some(bindings.atom(oi, section_id, correction));
     }
     let symbol_id = SymbolId::from_raw(r.symbolnum());
     let sym = obj.symbols.get(symbol_id.index())?;
@@ -70,13 +103,22 @@ fn target_of(
     if sym.is_absolute() {
         return Some(RefinementTarget::Constant(sym.n_value));
     }
-    if sym.is_ext() && (sym.is_weak_def() || bindings.flat_namespace && !sym.is_private_ext()) {
-        return Some(RefinementTarget::Name(bindings.names.get(InputSymbolId::new(oi, symbol_id))));
+    if sym.is_ext() {
+        let name = bindings.names.get(InputSymbolId::new(oi, symbol_id));
+        if bindings.flat_namespace && !sym.is_private_ext() {
+            return Some(RefinementTarget::Name(name));
+        }
+        if let Some(target) = bindings.bound(name) {
+            return Some(target);
+        }
+        if sym.is_weak_def() {
+            return Some(RefinementTarget::Name(name));
+        }
     }
     if sym.is_defined_sect() {
         let section = *obj.sym_sect.get(symbol_id.index())?;
         let sec = obj.sections.get(section.index())?;
-        Some(local(section, sym.n_value.saturating_sub(sec.addr)))
+        Some(bindings.atom(oi, section, sym.n_value.saturating_sub(sec.addr)))
     } else {
         Some(RefinementTarget::Name(bindings.names.get(InputSymbolId::new(oi, symbol_id))))
     }
@@ -201,14 +243,18 @@ impl Candidates {
 /// addresses nothing takes, or does not matter. `Safe`
 /// folds, in an object with a `-faddrsig` table, the atoms whose addresses
 /// no table marks significant, as ld64.lld does; in one without, none.
+///
+/// `literals` are the folds of literal atoms. `aliased` says that the link
+/// names symbols by `-alias`.
 pub fn build(
     par: &bald_par::Par,
     objects: &[MachoObject],
     object_names: &ObjectNames,
     mode: IcfMode,
     flat_namespace: bool,
+    literals: &Folds,
+    aliased: bool,
 ) -> Option<Candidates> {
-    let bindings = Bindings { names: object_names, flat_namespace };
     let significant = (mode == IcfMode::Safe).then(|| addrsig::significant_names(objects, object_names));
     let exported_weak = if mode != IcfMode::Deduplicate {
         FxHashSet::default()
@@ -283,6 +329,10 @@ pub fn build(
         })
         .collect();
 
+    // An alias can bind a name to something other than its definition.
+    let winners = (!aliased).then(|| Winners::new(par, objects, object_names, mode == IcfMode::Deduplicate));
+    let bindings =
+        Bindings { objects, names: object_names, flat_namespace, ids: &ids, winners: winners.as_ref(), literals };
     let metadata: Vec<_> = par
         .iter(objects)
         .map(|object| {
@@ -309,12 +359,11 @@ pub fn build(
             let section = &object.sections[atom.section().index()];
             let mut targets = Vec::with_capacity(section.relocs.len() + usize::from(metadata[atom.object().index()].1));
             targets.extend(section.relocs.iter().map(|relocation| {
-                let ids = &ids[atom.object().index()];
-                let target = target_of(object, atom.object(), bindings, ids, relocation, Some(section));
+                let target = target_of(object, atom.object(), bindings, relocation, Some(section));
                 target.unwrap_or(RefinementTarget::Missing)
             }));
             let shape = shape(object, section, &targets);
-            let seed = targets.iter().fold(shape, |h, t| hash(h, target_hash(atom.object(), t, |_| unreachable!())));
+            let seed = targets.iter().fold(shape, |h, t| hash(h, target_hash(t, |_| unreachable!())));
             (seed, targets)
         })
         .collect();
@@ -400,19 +449,11 @@ pub fn build(
             targets.reserve(extra);
             let old_len = targets.len();
             for (i, record) in records.iter().enumerate() {
-                unwind::append(
-                    object,
-                    atom.object(),
-                    bindings,
-                    &ids[atom.object().index()],
-                    record,
-                    (from + i) as u32,
-                    targets,
-                );
+                unwind::append(object, atom.object(), bindings, record, (from + i) as u32, targets);
             }
             *seed = targets[old_len..]
                 .iter()
-                .fold(*seed, |h, t| hash(h, target_hash(atom.object(), t, |index| all[index as usize].shape(object))));
+                .fold(*seed, |h, t| hash(h, target_hash(t, |index| all[index as usize].shape(object))));
         });
         unwind
     } else {
@@ -421,11 +462,11 @@ pub fn build(
     Some(Candidates { atoms, prepared, unwind })
 }
 
-fn target_hash(object: ObjectId, target: &RefinementTarget, metadata: impl FnOnce(u32) -> u64) -> u64 {
+fn target_hash(target: &RefinementTarget, metadata: impl FnOnce(u32) -> u64) -> u64 {
     match *target {
         RefinementTarget::Candidate(_, offset) => hash(1, offset),
-        RefinementTarget::Local(section, offset) => {
-            hash(hash(hash(2, object.index() as u64), section.index() as u64), offset)
+        RefinementTarget::Local(atom, offset) => {
+            hash(hash(hash(2, atom.object().index() as u64), atom.section().index() as u64), offset)
         }
         RefinementTarget::Name(name) => hash(3, name.index() as u64),
         RefinementTarget::Slot(id) => hash(hash(6, id.object().index() as u64), id.symbol().index() as u64),

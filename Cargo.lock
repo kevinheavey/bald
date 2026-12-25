@@ -13286,6 +13286,7 @@ version = "7.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-macho-atoms",
+ "bald-macho-coalesce",
  "bald-macho-icf-taken",
  "bald-macho-icf-types",
  "bald-macho-ids",
