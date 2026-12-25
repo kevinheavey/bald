@@ -3,6 +3,7 @@
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 import contextlib
 import fcntl
+import functools
 import gzip
 import hashlib
 import io
@@ -61,7 +62,12 @@ def fresh(path):
 # Pins
 
 def crates():
-    return tomllib.loads(PINS.read_text()) if PINS.exists() else {}
+    return read_pins(PINS.stat().st_mtime_ns) if PINS.exists() else {}
+
+
+@functools.lru_cache(1)
+def read_pins(_):
+    return tomllib.loads(PINS.read_text())
 
 
 def write_text(path, text):
@@ -197,6 +203,13 @@ def base():
     place = ROOT/"base"/sha256(BASE)[:12]
     if place.exists():
         return place
+    with lock("base"):
+        if not place.exists():
+            unpack_base(place)
+    return place
+
+
+def unpack_base(place):
     fetch([])
     own = fresh(place.with_name(f".{place.name}"))
     root, rust = own/"root", own/"rust"
@@ -217,7 +230,6 @@ def base():
     (root/"etc/hosts").write_text("127.0.0.1 localhost\n::1 localhost\n")
     (root/"etc/resolv.conf").write_text("")
     own.rename(place)
-    return place
 
 
 def inside(member, target):
