@@ -710,7 +710,8 @@ The suite replaced 379 Kani harnesses:
   shard, in GNU and LLD mode, including lost and excluded sections, tentative definitions and
   archive members that were loaded out of order.
   [ShardWinner](../verification/aeneas/ShardWinner.lean): every global then has the definition that
-  the reference linker picks ([what is assumed](link-resolve.md#connection-to-bald-and-limits)).
+  the reference linker picks ([what is assumed](link-resolve.md#connection-to-bald-and-limits)), and the name of its
+  symbols (`walk_named`).
 - [BindGroups](../verification/aeneas/BindGroups.lean): Bald's masks mark the sections that the reference drops with COMDAT
   groups that lost (`masks_exact`), for groups that are parsed as stage 79 proves (`same_groups`).
   [LinkReferenceGroupRows](../verification/LinkReferenceGroupRows.lean) says which groups the reference reads (`group_rows`).
@@ -750,6 +751,8 @@ The suite replaced 379 Kani harnesses:
   last `--defsym` counts, then the definition of an object. Any other name stays undefined, is left to TLS relaxation, or is
   one that the linker makes itself. The [steps for scripts, libraries, versions and aliases](lean-linker-roadmap.md) are
   assumed to change nothing.
+- [NamesOccur](../verification/aeneas/NamesOccur.lean): the lists of the first pass and the numbers of names are what the walk
+  over a shard assumes (`Occurs`), if the walk reads them back as they were written (`Reads`).
 - [BindFinish](../verification/aeneas/BindFinish.lean) joins the walk, these steps and `bind_all` (`finished`). The names that
   the linker defines itself are then reserved ones, since the walk leaves a name undefined, COMMON or defined by one of
   its symbols ([WalkKinds](../verification/aeneas/WalkKinds.lean)). The three crates are separate translations, so it assumes that
@@ -759,6 +762,11 @@ The suite replaced 379 Kani harnesses:
   (`bound`). [LinkReferenceCommanded](../verification/LinkReferenceCommanded.lean) proves that the reference takes the command's definition
   of a name. The command may define each name only once, and the objects no default bound, since
   [the reference differs from the linkers there](link-reference.md#the-stages-of-bald).
+- [BindJoined](../verification/aeneas/BindJoined.lean) puts the globals of all shards in one table: the global under the number of a
+  symbol has the symbol's name and the definition of the reference (`symbol`), and no other global has that name (`once`).
+  [BindNames](../verification/aeneas/BindNames.lean) says this in the types of the later stages (`Whole.names`), as `Bound.names` and
+  `Interned` ask. `Whole` lists what it takes from the other parts and what is assumed. If Bald leaves a name undefined, the
+  reference has no definition of it (`Whole.undefined`), also if only the command uses the name.
 - [NumberedNames](../verification/aeneas/NumberedNames.lean): a shard numbers its names without a key in the order of their
   first symbols, behind the names with a key and without gaps. Two of its symbols then get one number exactly if their
   names have the same hash and length (`Counted.same_number`). If names with a key keep to their own numbers, two symbols

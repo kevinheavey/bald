@@ -106,7 +106,7 @@ theorem Together.definition (h : Together inputs on us m held lost_ infos after)
       (win : some (rowOf m.slots after m.symbol o) = LinkPlan.oracle i (key (spelling infos on p))) :
       BaldStage.SameDefinition us m i ps (spelling infos on p) (.Section ⟨o.source.file,o.source.sym⟩) := by
     obtain ⟨u,x,v,k,hu,hx,hv,hk,value,sect,size⟩ := section_ h occurs here mem plain
-    exact ⟨_,u,x,v,k,win.symm,hu,hx,hv,hk,value,.inl ⟨sect,size⟩⟩
+    exact ⟨_,win.symm,u,x,v,k,hu,hx,hv,hk,value,.inl ⟨sect,size⟩⟩
   generalize win : LinkPlan.oracle i (key (spelling infos on p)) = w at agree
   cases agree with
   | none => rw [def_]; intro t some_; rw [win] at some_; cases some_

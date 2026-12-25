@@ -176,7 +176,7 @@ theorem live_of_tables {d : Demand} {us : List (Parsed σ)} {m : Match}
     (extra : ∀ start, (winners i).find (key opt.start.bytes) = some start → ∀ ms,
       archiveGroup d.request.regular.length d.request.archives d.reading = .ok ms → ∀ p ∈ ps, p.block.unwind = false → ∀ n, Real us n →
         p.block.id = m.section n.1 n.2 → Marked (roots start) (edges start) n →
-          Spared.Keeps (d.request.regular ++ ms) i (Spared.words opt) (alive d.request.gc opt i ps start) p.block.id)
+          Spared.Keeps (d.request.regular ++ ms) i ps (Spared.words opt) (alive d.request.gc opt i ps start) p.block.id)
     (swept : ∀ start, (winners i).find (key opt.start.bytes) = some start →
       Swept these (Dead dropped collectable (Marked (roots start) (edges start)) owner) us live)
     (parts : ∀ p ∈ ps, p.block.unwind = false → ∀ n, Real us n → p.block.id = m.section n.1 n.2 → these n)

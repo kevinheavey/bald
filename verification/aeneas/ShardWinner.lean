@@ -45,7 +45,7 @@ theorem shard_exact {inst : Table (σ := σ) T} {hears : Report (σ := σ) R} {o
         (nameAt on p ∈ ids ↔ inputs.policy.allow_multiple_def = false ∧ 2 ≤ (LinkResolve.strong (rows (ordinaryDefs (unmasked i)) k)).length) ∧
         (¬2 ≤ (LinkResolve.strong (rows (ordinaryDefs (unmasked i)) k)).length → ∃ g c, shows out.1 (nameAt on p) = some g ∧ Holds g c ∧
           Agree row (symbolsOf inputs on (places on inputs.files.val.length) (nameAt on p)) (unmasked i) k c (LinkPlan.oracle i k)) := by
-  obtain ⟨ids,good,heard⟩ := walk_exact laws plain few inv empty ran
+  obtain ⟨ids,good,heard,_⟩ := walk_exact laws plain few inv empty ran
   refine ⟨ids,heard,fun p here i turn row k named => ?_⟩
   rcases good (nameAt on p) with ⟨none_,_⟩ | ⟨g,c,clash,has,holds,steps,report⟩
   · exact absurd rfl (none_ p here)
