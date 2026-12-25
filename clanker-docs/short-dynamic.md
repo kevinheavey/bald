@@ -4,7 +4,7 @@
 programs that a dynamic loader starts and to shared libraries, for x86-64. The description of the program's own sections stays the same:
 contents, access, constructors, unwinding. New are the names that another file can define.
 
-It reaches 1,455 lines of code and 469 of comments, static programs included.
+It reaches 1,469 lines of code and 478 of comments, static programs included.
 
 **It is tested, not proved.** No theorem says yet that the [detailed description](link-claim.md) implies it or that its checker is sound. What is proved so far:
 

@@ -239,12 +239,12 @@ inductive Candidate where
   | object (file : ObjectFile) (always : Bool) (summary : Summary Claim)
   | shared (file : SharedFile) (always : Bool) (summary : Summary Claim)
 
-/-- Everything one input adds to its group. Groups do not nest. -/
+/-- Everything one input adds to its group. Groups do not nest. The empty pool tells a group from an archive alone, which nobody searches afresh. -/
 def Input.pools (outlook : Outlook) : Input → List (List Candidate)
   | .object f => [[.object f true (f.summary {})]]
   | .shared lib asNeeded => [[.shared lib (!asNeeded) (lib.summary outlook)]]
   | .archive members whole => [members.toList.map fun f => .object f whole (f.summary {})]
-  | .group items => go items
+  | .group items => go items ++ [[]]
   | .behind _ => []
 where go : List Input → List (List Candidate)
   | [] => []
@@ -324,14 +324,32 @@ def load (c : Choosing) : Candidate → Result Choosing
                    libraries := c.libraries.push lib}
 
 /-- GNU ld also loads an archive member or an --as-needed library that initializes
-a tentative definition. A weak definition or a function does not count. -/
-def initializes (c : Choosing) : Candidate → Bool
-  | .object f _ s => s.offers.any fun o => o.claim == .regular false && f.symbols[o.symbol]!.kind != 2 &&
+a tentative definition. A weak definition or a function does not count, and neither does a closed name of a member. -/
+def initializes (c : Choosing) (x : Candidate) (closed : List String := []) : Bool := match x with
+  | .object f _ s => s.offers.any fun o => o.claim == .regular false && f.symbols[o.symbol]!.kind != 2 && !closed.contains o.name &&
     ((c.table.find? o.name).bind (·.chosen)).any (·.claim matches .common ..)
   | .shared lib _ s => !c.libraries.any (·.soname == lib.soname) && s.offers.any fun o => o.claim == .shared .replaces &&
     ((c.table.find? o.name).bind (·.chosen)).any (·.claim matches .common _ _ false)
 
-def search : Search Choosing Candidate := ⟨fun c x => c.initializes x || c.wants x,load⟩
+/-- The file puts a name on GNU ld's list of undefined names: a strong reference to a name without a definition that had none, or
+tentative storage for a new name. Storage in the place of a weak definition or reference doesn't count. -/
+def grows (c : Choosing) (x : Candidate) : Bool :=
+  let s := match x with | .object _ _ s | .shared _ _ s => s
+  (s.demands.any fun d => d.pulls && (c.table.find? d.name).all fun g => g.chosen.isNone && !g.pulls) ||
+    s.offers.any fun o => (o.claim matches .common ..) && (c.table.find? o.name).isNone
+
+/-- The names of an archive member that have a definition with contents. GNU ld never looks at them again in the same search, not
+even if tentative storage takes the place of a weak definition. -/
+def closed (c : Choosing) : Candidate → List String
+  | .object _ _ s => (s.offers.toList.filter fun o => ((c.table.find? o.name).bind (·.chosen)).any fun d => !(d.claim matches .common ..)).map (·.name)
+  | .shared .. => []
+
+def search : Search Choosing Candidate where
+  wants c x := c.initializes x || c.wants x
+  load := load
+  grows := grows
+  closed := closed
+  stale names c x := !(c.initializes x names || c.wants x)
 
 /-- The owner of a name, and whether its definition is weak. -/
 def owner (c : Choosing) (name : String) : Owner × Bool :=
@@ -645,6 +663,8 @@ structure Request where
   machine : Machine := .x86
   /-- Names that the command refers to. -/
   roots : List String := []
+  /-- Those that LLD looks for from the start. -/
+  early : List String := []
   source : Option Scripted.Source := none
   /-- Names that --defsym defines. -/
   defined : List String := []

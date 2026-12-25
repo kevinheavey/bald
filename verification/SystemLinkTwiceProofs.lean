@@ -14,66 +14,32 @@ def Choosing.Twice (c : Choosing) : Prop :=
 
 /-! ## Allowing them changes no other link -/
 
-private theorem search_map {σ μ : Type} {x : Search σ μ} {φ : σ → σ} (wants : ∀ s m, x.wants (φ s) m = x.wants s m)
+private theorem search_map {σ μ : Type} {x : Search σ μ} {φ : σ → σ} (wants : ∀ s m, x.wants (φ s) m = x.wants s m) (grows : ∀ s m, x.grows (φ s) m = x.grows s m)
+    (closed : ∀ s m, x.closed (φ s) m = x.closed s m) (stale : ∀ ns s m, x.stale ns (φ s) m = x.stale ns s m)
     (load : ∀ s m t, x.load s m = .ok t → x.load (φ s) m = .ok (φ t)) {s t : σ} {groups : List (List (List μ))}
     (ok : x.run s groups = .ok t) : x.run (φ s) groups = .ok (φ t) := by
-  have sweep : ∀ (ms left : List μ) (s t : σ) (rest : List μ), x.sweep s ms left = .ok (t,rest) → x.sweep (φ s) ms left = .ok (φ t,rest) := by
-    intro ms
-    induction ms with
-    | nil => intro left s t rest ok; simp only [Search.sweep,Except.ok.injEq,Prod.mk.injEq] at ok ⊢; exact ⟨by rw [ok.1],ok.2⟩
-    | cons m ms ih =>
-      intro left s t rest ok
-      simp only [Search.sweep,wants] at ok ⊢
-      split at ok <;> rename_i w
-      · split at ok
-        · rename_i u loaded; simp only [w,ite_true,load _ _ _ loaded]; exact ih _ _ _ _ ok
-        · cases ok
-      · simp only [w,Bool.false_eq_true,ite_false]; exact ih _ _ _ _ ok
-  have exhaust : ∀ (n : Nat) (pool : List μ), pool.length = n → ∀ (s t : σ) (rest : List μ),
-      x.exhaust s pool = .ok (t,rest) → x.exhaust (φ s) pool = .ok (φ t,rest) := by
-    intro n
-    induction n using Nat.strongRecOn with
-    | ind n ih =>
-      intro pool len s t rest ok
-      unfold Search.exhaust at ok ⊢
-      split at ok
-      · cases ok
-      · rename_i u left swept
-        simp only [sweep _ _ _ _ _ swept]
-        split at ok <;> rename_i less
-        · simp only [less,ite_true]; exact ih _ (len ▸ less) _ rfl _ _ _ ok
-        · cases ok; simp only [less,ite_false]
-  have round : ∀ (pools : List (List μ)) (s t : σ) (rest : List (List μ)), x.round s pools = .ok (t,rest) →
-      x.round (φ s) pools = .ok (φ t,rest) := by
-    intro pools
-    induction pools with
-    | nil => intro s t rest ok; simp only [Search.round,Except.ok.injEq,Prod.mk.injEq] at ok ⊢; exact ⟨by rw [ok.1],ok.2⟩
-    | cons p ps ih =>
-      intro s t rest ok
-      simp only [Search.round] at ok ⊢
-      split at ok
-      · cases ok
-      · rename_i u left done
-        simp only [exhaust _ _ rfl _ _ _ done]
-        split at ok
-        · cases ok
-        · rename_i v more next
-          cases ok
-          simp only [ih _ _ _ next]
-  have settle : ∀ (n : Nat) (pools : List (List μ)), Search.count pools = n → ∀ (s t : σ) (rest : List (List μ)),
-      x.settle s pools = .ok (t,rest) → x.settle (φ s) pools = .ok (φ t,rest) := by
-    intro n
-    induction n using Nat.strongRecOn with
-    | ind n ih =>
-      intro pools len s t rest ok
-      unfold Search.settle at ok ⊢
-      split at ok
-      · cases ok
-      · rename_i u left done
-        simp only [round _ _ _ _ done]
-        split at ok <;> rename_i less
-        · simp only [less,ite_true]; exact ih _ (len ▸ less) _ rfl _ _ _ ok
-        · cases ok; simp only [less,ite_false]
+  have takes : ∀ s l, x.takes (φ s) l = x.takes s l := fun s l => by unfold Search.takes; rw [wants,stale]
+  have pass : ∀ {s ls t rest more}, Search.Pass x s ls t rest more → Search.Pass x (φ s) ls (φ t) rest more := by
+    intro s ls t rest more h
+    induction h with
+    | done => exact .done _
+    | take w l _ ih => rw [← grows]; exact .take ((takes ..).trans w) (load _ _ _ l) ih
+    | skip w _ ih => rw [← closed]; exact .skip ((takes ..).trans w) ih
+  have exhaust : ∀ {s pool t rest more}, Search.Exhausts x s pool t rest more → Search.Exhausts x (φ s) pool (φ t) rest more := by
+    intro s pool t rest more h
+    induction h with
+    | stop p last => exact .stop (pass p) last
+    | again p less _ ih => exact .again (pass p) less ih
+  have round : ∀ {s pools t rest more}, Search.Rounds x s pools t rest more → Search.Rounds x (φ s) pools (φ t) rest more := by
+    intro s pools t rest more h
+    induction h with
+    | done => exact .done _
+    | next one _ ih => exact .next (exhaust one) ih
+  have settle : ∀ {s pools t rest}, Search.Settles x s pools t rest → Search.Settles x (φ s) pools (φ t) rest := by
+    intro s pools t rest h
+    induction h with
+    | stop p last => exact .stop (round p) last
+    | again p many less _ ih => exact .again (round p) many less ih
   unfold Search.run at ok ⊢
   induction groups generalizing s with
   | nil => cases ok; rfl
@@ -82,7 +48,7 @@ private theorem search_map {σ μ : Type} {x : Search σ μ} {φ : σ → σ} (w
     obtain ⟨u,first,ok⟩ := bind_ok.mp ok
     obtain ⟨⟨v,left⟩,done,eq⟩ := bind_ok.mp first
     cases eq
-    exact bind_ok.mpr ⟨_,bind_ok.mpr ⟨_,settle _ _ rfl _ _ _ done,rfl⟩,ih ok⟩
+    exact bind_ok.mpr ⟨_,bind_ok.mpr ⟨_,Search.settles_iff.mpr (settle (Search.settles_iff.mp done)),rfl⟩,ih ok⟩
 
 private theorem fold_more {α β : Type} {f g : β → α → CoreLink.Result β} (more : ∀ b a c, f b a = .ok c → g b a = .ok c)
     {xs : List α} {b c : β} (ok : xs.foldlM f b = .ok c) : xs.foldlM g b = .ok c := by
@@ -150,7 +116,8 @@ theorem Request.choose_allowing {q : Request} {inputs : List Input} {c : Choosin
   refine bind_ok.mpr ⟨_,bind_ok.mpr ⟨u,add_more added,rfl⟩,bind_ok.mpr ⟨t,asked,?_⟩⟩
   obtain ⟨d,ran,eq⟩ := bind_ok.mp ok
   cases eq
-  refine bind_ok.mpr ⟨_,search_map (φ := Choosing.allowing) (fun s m => by cases m <;> rfl) (fun _ _ _ => load_more) ran,?_⟩
+  refine bind_ok.mpr ⟨_,search_map (x := Choosing.search) (φ := Choosing.allowing) (fun s m => by cases m <;> rfl) (fun s m => by cases m <;> rfl)
+    (fun s m => by cases m <;> rfl) (fun _ s m => by cases m <;> rfl) (fun _ _ _ => load_more) ran,?_⟩
   rw [arrange_allowing]; rfl
 
 /-! ## Without it there are none -/

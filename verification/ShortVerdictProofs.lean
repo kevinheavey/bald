@@ -71,17 +71,24 @@ theorem group_sound : ∀ {g : Group} {is : List Input}, g.mapM archive = .ok is
 theorem inputs_sound {gs : List Group} {is : List Input} (ok : inputs gs = .ok is) : Choosing.Pairs SameInput gs is := by
   unfold inputs at ok
   refine pairs_of (fun g _ i one => ?_) ok
-  cases e : g.mapM archive with
-  | error => rw [e] at one; cases one
-  | ok all => rw [e] at one; cases one; exact .group (group_sound e)
+  split at one
+  · rename_i ps back
+    have back : g = ps.reverse ++ [[]] := by rw [← List.reverse_reverse g,back]; simp
+    cases e : ps.reverse.mapM archive with
+    | error => rw [e] at one; cases one
+    | ok all => rw [e] at one; cases one; rw [back]; exact .group (group_sound e)
+  · rename_i p _ back
+    have back : g = [p] := by rw [← List.reverse_reverse g,back]; rfl
+    rw [back]; exact archive_sound one
+  · cases one
 
 /-- The files of a link come from the command. -/
 theorem select_from {P : Object → Prop} (asked : List Name) {gs : List Group} : ∀ {x : Inputs}, (∀ g ∈ gs, ∀ p ∈ g, ∀ m ∈ p, P m.1) → (∀ o ∈ x, P o) → ∀ o ∈ select x asked gs, P o := by
-  have pass_ : ∀ {p : Pool} {x : Inputs}, (∀ m ∈ p, P m.1) → (∀ o ∈ x, P o) → (∀ o ∈ (pass asked x p).1, P o) ∧ ∀ m ∈ (pass asked x p).2, P m.1 := by
-    intro p
-    induction p with
+  have pass_ : ∀ {ls : Looks} {x : Inputs}, (∀ l ∈ ls, P l.1.1) → (∀ o ∈ x, P o) → (∀ o ∈ (pass asked x ls).1, P o) ∧ ∀ l ∈ (pass asked x ls).2.1, P l.1.1 := by
+    intro ls
+    induction ls with
     | nil => intro x _ hx; exact ⟨hx,by simp [pass]⟩
-    | cons m ms ih =>
+    | cons l ls ih =>
       intro x hp hx
       have rest := fun k hk => hp k (List.mem_cons_of_mem _ hk)
       unfold pass
@@ -89,35 +96,53 @@ theorem select_from {P : Object → Prop} (asked : List Name) {gs : List Group} 
       · refine ih rest fun o ho => ?_
         rcases Array.mem_push.mp ho with ho | rfl
         · exact hx o ho
-        · exact hp m List.mem_cons_self
+        · exact hp l List.mem_cons_self
       · obtain ⟨a,b⟩ := ih rest hx
-        exact ⟨a,fun k hk => (List.mem_cons.mp hk).elim (fun e => e ▸ hp m List.mem_cons_self) (b k)⟩
-  have often_ : ∀ {α : Type} {Q : α → Prop} {f : α → α}, (∀ a, Q a → Q (f a)) → ∀ n a, Q a → Q (often n f a) := by
-    intro α Q f step n a ha
-    unfold often
-    generalize List.range n = is
-    induction is generalizing a with
-    | nil => exact ha
-    | cons _ _ ih => exact ih _ (step a ha)
-  have exhaust_ : ∀ {p : Pool} {x : Inputs}, (∀ m ∈ p, P m.1) → (∀ o ∈ x, P o) → (∀ o ∈ (exhaust asked x p).1, P o) ∧ ∀ m ∈ (exhaust asked x p).2, P m.1 := fun hp hx =>
-    often_ (Q := fun s : Search => (∀ o ∈ s.1, P o) ∧ ∀ m ∈ s.2, P m.1) (fun s hs => pass_ hs.2 hs.1) _ _ ⟨hx,hp⟩
-  have turn_ : ∀ {g : Group} {x : Inputs}, (∀ p ∈ g, ∀ m ∈ p, P m.1) → (∀ o ∈ x, P o) → (∀ o ∈ (turn asked x g).1, P o) ∧ ∀ p ∈ (turn asked x g).2, ∀ m ∈ p, P m.1 := by
+        exact ⟨a,fun k hk => (List.mem_cons.mp hk).elim (fun e => e ▸ hp l List.mem_cons_self) (b k)⟩
+  have bare : ∀ {ls : Looks}, (∀ l ∈ ls, P l.1.1) → ∀ m ∈ ls.map (·.1), P m.1 := fun h m hm => by
+    obtain ⟨l,hl,rfl⟩ := List.mem_map.mp hm; exact h l hl
+  have exhaust_ : ∀ (n : Nat) {ls : Looks} {x : Inputs}, (∀ l ∈ ls, P l.1.1) → (∀ o ∈ x, P o) →
+      (∀ o ∈ (exhaust asked n x ls).1, P o) ∧ ∀ m ∈ (exhaust asked n x ls).2.1, P m.1 := by
+    intro n
+    induction n with
+    | zero => intro ls x hp hx; exact ⟨hx,bare hp⟩
+    | succ n ih =>
+      intro ls x hp hx
+      obtain ⟨a,b⟩ := pass_ hp hx
+      unfold exhaust
+      dsimp only
+      split
+      · exact ih b a
+      · exact ⟨a,bare b⟩
+  have turn_ : ∀ {g : Group} {x : Inputs}, (∀ p ∈ g, ∀ m ∈ p, P m.1) → (∀ o ∈ x, P o) → (∀ o ∈ (turn asked x g).1, P o) ∧ ∀ p ∈ (turn asked x g).2.1, ∀ m ∈ p, P m.1 := by
     intro g
     induction g with
     | nil => intro x _ hx; exact ⟨hx,by simp [turn]⟩
     | cons p ps ih =>
       intro x hg hx
-      obtain ⟨a,b⟩ := exhaust_ (hg p List.mem_cons_self) hx
+      obtain ⟨a,b⟩ := exhaust_ (p.length+1) (ls := p.map (·,[])) (fun l hl => by
+        obtain ⟨m,hm,rfl⟩ := List.mem_map.mp hl; exact hg p List.mem_cons_self m hm) hx
       obtain ⟨d,e⟩ := ih (fun q hq => hg q (List.mem_cons_of_mem _ hq)) a
       unfold turn
       exact ⟨d,fun q hq => (List.mem_cons.mp hq).elim (fun h => h ▸ b) (e q)⟩
+  have rounds_ : ∀ (n : Nat) {g : Group} {x : Inputs}, (∀ p ∈ g, ∀ m ∈ p, P m.1) → (∀ o ∈ x, P o) → ∀ o ∈ turns asked n x g, P o := by
+    intro n
+    induction n with
+    | zero => intro g x _ hx; exact hx
+    | succ n ih =>
+      intro g x hg hx
+      obtain ⟨a,b⟩ := turn_ hg hx
+      unfold turns
+      dsimp only
+      split
+      · exact ih b a
+      · exact a
   unfold select
   induction gs with
   | nil => intro x _ hx; exact hx
   | cons g gs ih =>
     intro x hg hx
-    exact ih (fun h hh => hg h (List.mem_cons_of_mem _ hh)) (often_ (Q := fun s : Inputs × Group => (∀ o ∈ s.1, P o) ∧ ∀ p ∈ s.2, ∀ m ∈ p, P m.1)
-      (fun s hs => turn_ hs.2 hs.1) _ _ ⟨hx,hg g List.mem_cons_self⟩).1
+    exact ih (fun h hh => hg h (List.mem_cons_of_mem _ hh)) (rounds_ _ (hg g List.mem_cons_self) hx)
 
 /-- **A file that the checker accepts is a correct program for the command.** -/
 theorem verdict_sound {files : Name → Option ByteArray} {words : List String} {b : ByteArray} (ok : verdict files words b = .ok []) : Correct files words b := by

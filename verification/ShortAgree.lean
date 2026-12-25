@@ -41,7 +41,8 @@ mutual
 def input : Input → Group → Option Group
   | .object f, [(o,true)] :: g => if object o f && (o.member || own f) then some g else none
   | .archive fs whole, p :: g => if pool own p fs.toList whole then some g else none
-  | .group xs, g => inputs xs g
+  -- An empty pool ends a group.
+  | .group xs, g => (inputs xs g).bind fun g => match g with | [] :: g => some g | _ => none
   | _, _ => none
 def inputs : List Input → Group → Option Group
   | [], g => some g

@@ -90,7 +90,12 @@ theorem visits_retained {c d : Choosing} {vs : List (Candidate × Bool)} (h : Vi
     | shared l always sum =>
       have one := step s kept same l always sum i
       have no : ¬search.wants s (.shared l always sum) = true := by
-        rw [unwanted]; simp
+        rcases unwanted with no | ⟨closed,no⟩
+        · rw [no]; simp
+        · have no : (!(s.initializes (.shared l always sum) || s.wants (.shared l always sum))) = true := no
+          intro yes
+          have yes : (s.initializes (.shared l always sum) || s.wants (.shared l always sum)) = true := yes
+          rw [yes] at no; cases no
       rw [ite_eq_right no] at one
       obtain ⟨looks,libs,states,last⟩ := ih one (i+1)
       refine ⟨⟨s,l,always,sum⟩::looks,by rw [List.map_cons,libs]; rfl,fun x hx => ?_,last⟩

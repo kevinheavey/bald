@@ -42,10 +42,13 @@ The files of a command are selected like this:
 
 - After the name of the linker, the words are read from left to right. An object always takes part. `-lx` is `libx.a` in the first directory of a `-L` before it that has
   it. A small linker script names other files. An option that the description doesn't list has no meaning, so no file is correct for it.
-- An archive is searched where it stands: its members are looked at in order, again and again, until none is loaded any more. The archives
-  of a group are searched in turn until none of them gives anything.
+- An archive is searched where it stands: its members are looked at in order, and then again as long as the last pass loaded a member that asks for something new.
+  The archives of a group are searched in turn, and the group again as long as a member in the last turn asked for something new.
+- A file asks for something new if it has a strong reference for a name that nobody needed and nothing defined so far, or COMMON storage for a name that nobody
+  mentioned so far, not even with a weak reference.
 - A member is loaded if it defines a name that a loaded file, the entry point or `-u` needs and that nothing defines yet. A weak reference needs nothing.
-  A member is also loaded for the ordinary definition of a variable that only has COMMON storage so far.
+  A member is also loaded for the ordinary definition of a variable that only has COMMON storage so far. That doesn't count
+  if this search of the archive has looked at the member before, when the name had a definition with contents.
 - `--defsym g=f` defines `g` before all files. If no file before it mentions `f`, then `f` counts as needed from there on. Inside a group the option has no meaning here. With `--wrap f`, files that only refer to `f` mean `__wrap_f`, and `__real_f` means `f`.
   If `f` is an indirect function, `--defsym g=f` makes `g` one too, and both names have the same address.
 
@@ -85,7 +88,7 @@ Any other undefined name has to be weak, and its address is zero.
   the C library (`Choices`, `Memory.choose`), a program at a fixed address or at any (`Image.fixed`, `Image.moved`), what a relocation means (`formula`, `Means`, `changes`), and the claim (`Program`, `Correct`).
 - [LinkTlsForms](../verification/LinkTlsForms.lean) lists the replacements for thread-local accesses.
 
-`lean --run ClaimSize.lean ShortProgram Short.Correct` counts all that it reaches, without proofs: 1,046 lines of code and 313 of comments. The same count
+`lean --run ClaimSize.lean ShortProgram Short.Correct` counts all that it reaches, without proofs: 1,059 lines of code and 321 of comments. The same count
 for `LinkReference.Equivalence.Equivalent` gives about 25,600 lines of code.
 
 ## Checking one program
@@ -124,6 +127,7 @@ for the objects that its `--trace` names, and those of the others for the words 
 - `part_proved`: the checker with a proof accepts static programs of all four linkers, also as PIEs, and none of 32 kinds of damaged copies.
 - 150 random commands with archives, thin archives, groups, weak and COMMON definitions and COMDAT groups select the same files in the same
   order as GNU ld, and by LLD's rules the same as LLD 18 and 23. Only for `--defsym` LLD 18 has another order.
+  The Lean linker selects these files too, by both rules. For GNU ld's, that is not compared with `--defsym`.
 - 16 faults in the C program and 8 in the unwind information of the C++ program are each refused at the true placement, so some clause
   fails. The test prints which one.
 - In the small program, a change to any byte of a section breaks a clause at the true placement, and a change to
@@ -260,9 +264,9 @@ It says nothing about these, so nothing is guaranteed for them:
 Files that need these don't meet the description yet, even if they are right: linker scripts with more than `GROUP` and `INPUT`, `--icf`,
 and `--wrap` or shared libraries by LLD's rules. The proof about a whole command covers GNU ld's rules only. [Another part](short-dynamic.md) covers dynamic programs and shared libraries.
 
-GNU ld searches a group again only if a new undefined name appeared. So it can miss a member with the ordinary definition of a variable that has only COMMON storage
-so far. Its manual, Bald, the Lean linker and this description all go on until nothing is loaded any more. But Bald stops like GNU ld if the storage takes the place of a weak definition: for `int v` that is weak in
-the first object, and an archive with a member for the ordinary `v` before one that brings COMMON storage for `v`, neither loads the first member. The Lean linker and this description do, so they refuse such a file.
+GNU ld's manual says that a group is searched until no new undefined references appear. It doesn't say that COMMON storage counts only for a new name, or that
+a name with a definition is not looked at again. Both rules are in its source (`elf_link_add_archive_symbols` and `bfd_link_add_undef`), and Bald follows them too. An
+example: `int v` is weak in the first object, and an archive has a member with the ordinary `v` before one that brings COMMON storage for `v`. The first member isn't loaded then.
 
 LLD 18 differs from GNU ld and Bald in two ways that the description refuses. It leaves `.ctors` where they are, so nothing runs them. And in
 the data of a program it stores `x@dtpoff` as a distance from the thread pointer, where the other linkers count from the start of the block. Compilers only

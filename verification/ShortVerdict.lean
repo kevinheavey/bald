@@ -31,7 +31,11 @@ def archive (p : Pool) : Result Input := do
   require (p.all (·.2 == whole)) "a mixed archive"
   return .archive (← p.mapM object).toArray whole
 
-def inputs (gs : List Group) : Result (List Input) := gs.mapM fun g => .group <$> g.mapM archive
+/-- An empty pool ends each group. Other inputs are one pool. -/
+def inputs (gs : List Group) : Result (List Input) := gs.mapM fun g => match g.reverse with
+  | [] :: ps => .group <$> ps.reverse.mapM archive
+  | [p] => archive p
+  | _ => throw "several archives outside a group"
 
 /-- What the short request means for the Lean linker, and whether the program has flags that ask a loader to bind all functions at once. -/
 def options (r : Request) (now : Bool) : Options :=

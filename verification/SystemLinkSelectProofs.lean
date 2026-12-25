@@ -285,6 +285,36 @@ theorem History.wants_iff (h : History base needs c es) (x : Candidate) : c.want
     rw [← named]
     cases c.table.find? o.name <;> simp only [Option.any_some,Option.any_none,Bool.and_eq_true,Bool.or_eq_true,Bool.false_eq_true,false_and]
 
+/-- A name leads with tentative storage. -/
+theorem History.common_iff (h : History base needs c es) (n : String) :
+    ((c.table.find? n).bind (·.chosen)).any (·.claim matches .common ..) = true ↔ ∃ m a h, Leads c.multiple base es n (.common m a h) := by
+  obtain ⟨ds,table,_⟩ := h.table
+  unfold Leads
+  rw [table.chosen n]
+  cases (c.table.find? n).bind (·.chosen) with
+  | none => simp
+  | some d => cases e : d.claim <;> simp [e]
+
+/-- Without the names in `closed`, the reason of `Initializes`. -/
+theorem History.initializes_object (h : History base needs c es) (f : ObjectFile) (always : Bool) (s : Summary Claim) (closed : List String) :
+    c.initializes (.object f always s) closed = true ↔ ∃ o ∈ s.offers, o.claim = .regular false ∧ f.symbols[o.symbol]!.kind ≠ 2 ∧ o.name ∉ closed ∧
+      ∃ n a h, Leads c.multiple base es o.name (.common n a h) := by
+  simp only [initializes,Array.any_eq_true',Bool.and_eq_true,beq_iff_eq,bne_iff_ne,ne_eq,and_assoc,Bool.not_eq_true',← Bool.not_eq_true,List.contains_iff_mem]
+  exact exists_congr fun o => and_congr_right fun _ => and_congr_right fun _ => and_congr_right fun _ => and_congr_right fun _ => h.common_iff o.name
+
+theorem History.chosen_iff (h : History base needs c es) (n : String) :
+    ((c.table.find? n).bind (·.chosen)).isSome = true ↔ ∃ s ∈ base :: es.map Entered.summary, ∃ o ∈ s.offers, o.name = n := by
+  obtain ⟨ds,table,_⟩ := h.table
+  rw [CoreLink.winner_some (table.chosen n),Bool.not_eq_true',← Bool.not_eq_true,List.isEmpty_iff,← ne_eq]
+  constructor
+  · intro some_
+    obtain ⟨⟨i,o⟩,mem⟩ := List.exists_mem_of_ne_nil _ some_
+    obtain ⟨s,hs,ho,name⟩ := CoreLink.mem_offersOf.mp mem
+    exact ⟨s,List.mem_of_getElem? hs,o,ho,name⟩
+  · rintro ⟨s,hs,o,ho,name⟩
+    obtain ⟨i,hi⟩ := List.getElem?_of_mem hs
+    exact List.ne_nil_of_mem (CoreLink.mem_offersOf.mpr ⟨s,hi,ho,name⟩)
+
 theorem History.initializes_iff (h : History base needs c es) (x : Candidate) :
     c.initializes x = true ↔ Initializes c.multiple base es x := by
   obtain ⟨ds,table,_⟩ := h.table
@@ -305,16 +335,7 @@ theorem History.initializes_iff (h : History base needs c es) (x : Candidate) :
       simp only [beq_iff_eq,not_exists,not_and,h.libraries.mem_iff,ne_eq]
     simp only [initializes,Initializes,Array.any_eq_true',Bool.and_eq_true,beq_iff_eq,fresh]
     exact and_congr_right fun _ => exists_congr fun o => and_congr_right fun _ => and_congr_right fun _ => wins o.name
-  | object f always s =>
-    have wins : ∀ n, ((c.table.find? n).bind (·.chosen)).any (·.claim matches .common ..) = true ↔ ∃ m a h, Leads c.multiple base es n (.common m a h) := by
-      intro n
-      unfold Leads
-      rw [table.chosen n]
-      cases (c.table.find? n).bind (·.chosen) with
-      | none => simp
-      | some d => cases e : d.claim <;> simp [e]
-    simp only [initializes,Initializes,Array.any_eq_true',Bool.and_eq_true,beq_iff_eq,bne_iff_ne,ne_eq,and_assoc]
-    exact exists_congr fun o => and_congr_right fun _ => and_congr_right fun _ => and_congr_right fun _ => wins o.name
+  | object f always s => simpa [Initializes] using h.initializes_object f always s []
 
 theorem History.search_iff (h : History base needs c es) (x : Candidate) :
     search.wants c x = true ↔ Initializes c.multiple base es x ∨ Reason base needs es x := by
@@ -431,7 +452,7 @@ private theorem pools_has (supplied : Outlook) : ∀ (i : Input) (x : Candidate)
     simp only [Input.pools,List.flatten_cons,List.flatten_nil,List.append_nil,List.mem_map,Array.mem_toList_iff]
     exact ⟨fun ⟨f,hf,e⟩ => e ▸ .member w hf,fun h => by cases h with | member _ m => exact ⟨_,m,rfl⟩⟩
   | .group items, x => by
-    rw [Input.pools,go_has supplied items x]
+    rw [Input.pools,List.flatten_append,show ([[]] : List (List Candidate)).flatten = [] from rfl,List.append_nil,go_has supplied items x]
     exact ⟨fun ⟨i,m,h⟩ => .group m h,fun h => by cases h with | group m h => exact ⟨_,m,h⟩⟩
   | .behind _, x => ⟨fun h => by simp [Input.pools] at h,fun h => by cases h⟩
 private theorem go_has (supplied : Outlook) : ∀ (is : List Input) (x : Candidate),
@@ -457,6 +478,12 @@ theorem Request.begin_history {q : Request} {c : Choosing} (ok : q.begin_ = .ok 
   obtain ⟨t,add,rfl⟩ := ok
   have := CoreLink.Table.add_settled CoreLink.Table.empty_settled add
   exact ⟨⟨⟨_,this,by simp⟩,rfl,rfl,.refl _,rfl,rfl,by simp,by simp,by simp,by simp⟩,rfl,rfl⟩
+
+/-- Only the names count that something asks for, not their order. -/
+theorem Choosing.History.same {base : Summary Claim} {needs others : List Demand} {c : Choosing} {es : List Entered} (h : c.History base needs es)
+    (eq : ∀ d, d ∈ needs ↔ d ∈ others) : c.History base others es := by
+  obtain ⟨ds,table,each⟩ := h.table
+  exact {h with table := ⟨ds,table,fun d => by rw [each,eq]⟩}
 
 theorem Choosing.History.need {base : Summary Claim} {needs more : List Demand} {c : Choosing} {es : List Entered}
     {t : Table Claim} (h : c.History base needs es) (ok : c.table.need more = .ok t) :

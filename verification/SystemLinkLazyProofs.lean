@@ -10,6 +10,11 @@ open Std
 open SystemLink.Choosing
 open CoreLink (Offer Demand Summary bind_ok)
 
+private theorem mentions_le (x : Candidate) : (mentions x).length ≤ x.summary.demands.size := by
+  unfold mentions
+  rw [List.length_map,← Array.length_toList]
+  exact List.length_filter_le _ _
+
 /-- The demands of members that are not in the link. -/
 private def owed (taken : Nat → Bool) : Nat → List Candidate → Nat
   | _, [] => 0
@@ -140,16 +145,17 @@ theorem Reads.unique {s t u : State} {xs : List Candidate} (a : Reads s xs t) (b
     | load v => rw [w] at v; cases v
     | offer _ k b => rw [l] at k; cases k; exact ih b
 
-/-- LLD's order as rules: read every file, then look for the roots. -/
+/-- LLD's order as rules: ask for the names of `-u`, read every file, then look for the roots. -/
 def Rules (q : Request) (inputs : List Input) (c : Choosing) : Prop :=
-  ∃ b s t u, q.begin_ = .ok b ∧ Reads {chosen := b} (inputs.flatMap fun x => (x.pools q.supplied).flatten) s ∧ s.chosen.table.need q.needs = .ok t ∧
+  ∃ b e s t u, q.begin_ = .ok b ∧ b.table.need q.firstNeeds = .ok e ∧ Reads {chosen := {b with table := e}} (inputs.flatMap fun x => (x.pools q.supplied).flatten) s ∧ s.chosen.table.need q.needs = .ok t ∧
     Pulls {s with chosen := {s.chosen with table := t}} q.wanted u ∧ c = u.chosen
 
 /-- The rules leave no choice. -/
 theorem Rules.unique {q : Request} {inputs : List Input} {c d : Choosing} (a : Rules q inputs c) (b : Rules q inputs d) : c = d := by
-  obtain ⟨b1,s1,t1,u1,x1,y1,z1,w1,rfl⟩ := a
-  obtain ⟨b2,s2,t2,u2,x2,y2,z2,w2,rfl⟩ := b
+  obtain ⟨b1,e1,s1,t1,u1,x1,f1,y1,z1,w1,rfl⟩ := a
+  obtain ⟨b2,e2,s2,t2,u2,x2,f2,y2,z2,w2,rfl⟩ := b
   rw [x1] at x2; cases x2
+  rw [f1] at f2; cases f2
   cases y1.unique y2
   rw [z1] at z2; cases z2
   rw [w1.unique w2]
@@ -204,7 +210,7 @@ private theorem open_after {base : Summary Claim} {needs : List Demand} {es : Li
   rcases List.mem_append.mp hf with hf | hf
   · exact .inl ⟨free,d,.inr ⟨f,hf,a⟩,name,pulls⟩
   cases List.mem_singleton.mp hf
-  refine .inr (List.mem_map.mpr ⟨d,Array.mem_toList_iff.mpr ?_,name⟩)
+  refine .inr (List.mem_map.mpr ⟨d,List.mem_filter.mpr ⟨Array.mem_toList_iff.mpr ?_,pulls⟩,name⟩)
   cases x with
   | object g _ s =>
     cases e with
@@ -322,7 +328,8 @@ private theorem pull_good {needs : List Demand} (sub : ∀ d ∈ needs, d ∈ q.
             · exact .inr (List.mem_append_right _ a)
           · exact .inr (List.mem_append_left _ new)
         obtain ⟨more,extra,done_,left,rule⟩ := ih good' pending' (by
-          simp only [List.length_append,mentions,List.length_map,Array.length_toList,m1]
+          have := mentions_le y
+          simp only [List.length_append,m1]
           omega) ok
         exact ⟨e::more,y::extra,by simpa using done_,by simpa using left,.take offered loaded rule⟩
 
@@ -337,13 +344,13 @@ private theorem wants_reason {needs : List Demand} {s : State} {es : List Entere
     obtain ⟨o,ho,eq⟩ := listed_offers hn
     exact ⟨o,ho,eq ▸ open_⟩
 
-private theorem add_good {fuel : Nat} (honest : ∀ x ∈ files, x.Honest q.supplied) {s t : State} {es : List Entered} {ms done : List Candidate} {x : Candidate}
-    (h : Good q files [] s es ms done) (pending : Pending q [] s es []) (mem : x ∈ files)
+private theorem add_good {needs : List Demand} (sub : ∀ d ∈ needs, d ∈ q.needs) {fuel : Nat} (honest : ∀ x ∈ files, x.Honest q.supplied) {s t : State} {es : List Entered} {ms done : List Candidate} {x : Candidate}
+    (h : Good q files needs s es ms done) (pending : Pending q needs s es []) (mem : x ∈ files)
     (enough : ((done++[x]).map fun x => x.summary.demands.size).sum ≤ fuel) (ok : add fuel s x = .ok t) :
-    ∃ es' ms', Good q files [] t es' ms' (done++[x]) ∧ Pending q [] t es' [] ∧ ∀ {xs u}, Reads t xs u → Reads s (x::xs) u := by
+    ∃ es' ms', Good q files needs t es' ms' (done++[x]) ∧ Pending q needs t es' [] ∧ ∀ {xs u}, Reads t xs u → Reads s (x::xs) u := by
   have sum : ((done++[x]).map fun x => x.summary.demands.size).sum = (done.map fun x => x.summary.demands.size).sum + x.summary.demands.size := by simp
-  have grow : ∀ {t : State} {es ms}, Good q files [] t es ms done → (∀ f a s, x = .object f a s → x ∈ ms ∨ x ∈ t.members) →
-      Good q files [] t es ms (done++[x]) := fun g new =>
+  have grow : ∀ {t : State} {es ms}, Good q files needs t es ms done → (∀ f a s, x = .object f a s → x ∈ ms ∨ x ∈ t.members) →
+      Good q files needs t es ms (done++[x]) := fun g new =>
     ⟨g.history,g.settings,g.pairs,g.from_,g.why,g.members,g.offers,g.taken,Nat.le_trans g.budget (by omega),fun y hy f a s eq => by
       rcases List.mem_append.mp hy with hy | hy
       · exact g.seen y hy f a s eq
@@ -352,11 +359,11 @@ private theorem add_good {fuel : Nat} (honest : ∀ x ∈ files, x.Honest q.supp
   split at ok
   · rename_i wanted
     obtain ⟨u,loaded,ok⟩ := bind_ok.mp ok
-    obtain ⟨e,enters,good,m1,m2,m3⟩ := load_good h (by simp) honest mem (wants_reason h.history x wanted) loaded
+    obtain ⟨e,enters,good,m1,m2,m3⟩ := load_good h sub honest mem (wants_reason h.history x wanted) loaded
     have budget := h.budget
-    obtain ⟨more,extra,good,left,rule⟩ := pull_good (by simp) honest good (fun n hn j hj => (open_after enters (honest x mem) hn).imp
+    obtain ⟨more,extra,good,left,rule⟩ := pull_good sub honest good (fun n hn j hj => (open_after enters (honest x mem) hn).imp
         (fun old => by rw [m3]; exact (pending n old j (m2 ▸ hj)).resolve_right (by simp)) id)
-      (by simp only [mentions,List.length_map,Array.length_toList,m1,m3]; omega) ok
+      (by have := mentions_le x; simp only [m1,m3]; omega) ok
     exact ⟨_,_,grow good fun _ _ _ _ => .inl (by simp),left,.load wanted loaded rule⟩
   rename_i unwanted
   have still : s.wants x = false := by simpa using unwanted
@@ -374,7 +381,7 @@ private theorem add_good {fuel : Nat} (honest : ∀ x ∈ files, x.Honest q.supp
       | false => rfl
       | true => simp [State.wants] at still
     subst always_
-    have no : ∀ n ∈ Candidate.listed (.object f false summary), ¬Open q.base [] es n := fun n hn open_ => by
+    have no : ∀ n ∈ Candidate.listed (.object f false summary), ¬Open q.base needs es n := fun n hn open_ => by
       simp only [State.wants,Bool.false_or,List.any_eq_false] at still
       exact still n hn ((h.history.open_iff n).mpr open_)
     have at_ : ∀ i : Nat, (s.members.push (.object f false summary))[i]? = if i = s.members.size then some (.object f false summary) else s.members[i]? :=
@@ -447,16 +454,16 @@ private theorem add_good {fuel : Nat} (honest : ∀ x ∈ files, x.Honest q.supp
         · rename_i has; exact absurd hn (no n has)
         · cases hi
 
-private theorem adds_good {fuel : Nat} (honest : ∀ x ∈ files, x.Honest q.supplied) {s t : State} {es : List Entered} {ms done rest : List Candidate}
-    (h : Good q files [] s es ms done) (pending : Pending q [] s es []) (split : files = done++rest)
+private theorem adds_good {needs : List Demand} (sub : ∀ d ∈ needs, d ∈ q.needs) {fuel : Nat} (honest : ∀ x ∈ files, x.Honest q.supplied) {s t : State} {es : List Entered} {ms done rest : List Candidate}
+    (h : Good q files needs s es ms done) (pending : Pending q needs s es []) (split : files = done++rest)
     (enough : (files.map fun x => x.summary.demands.size).sum ≤ fuel) (ok : rest.foldlM (add fuel) s = .ok t) :
-    ∃ es' ms', Good q files [] t es' ms' files ∧ Pending q [] t es' [] ∧ Reads s rest t := by
+    ∃ es' ms', Good q files needs t es' ms' files ∧ Pending q needs t es' [] ∧ Reads s rest t := by
   induction rest generalizing s es ms done with
   | nil => cases ok; rw [List.append_nil] at split; subst split; exact ⟨es,ms,h,pending,.done _⟩
   | cons x rest ih =>
     rw [List.foldlM_cons] at ok
     obtain ⟨u,one,ok⟩ := bind_ok.mp ok
-    obtain ⟨_,_,good,left,rule⟩ := add_good honest h pending (by rw [split]; simp) (by
+    obtain ⟨_,_,good,left,rule⟩ := add_good sub honest h pending (by rw [split]; simp) (by
       rw [split] at enough
       simp only [List.map_append,List.sum_append,List.map_cons,List.sum_cons,List.map_nil,List.sum_nil] at enough ⊢
       omega) one
@@ -471,6 +478,7 @@ theorem pass_chooses {inputs : List Input} {c : Choosing} (ok : pass q inputs = 
       ∀ i ∈ inputs, ∀ f a s, i.Has q.supplied (.object f a s) → n ∈ Candidate.listed (.object f a s) → ∃ y ∈ ms, ∃ o ∈ y.summary.offers, o.name = n := by
   unfold pass at ok
   obtain ⟨b,begun,ok⟩ := bind_ok.mp ok
+  obtain ⟨e,early,ok⟩ := bind_ok.mp ok
   obtain ⟨s,all,ok⟩ := bind_ok.mp ok
   obtain ⟨t,asked,ok⟩ := bind_ok.mp ok
   obtain ⟨u,last,ok⟩ := bind_ok.mp ok
@@ -481,11 +489,15 @@ theorem pass_chooses {inputs : List Input} {c : Choosing} (ok : pass q inputs = 
     rw [← hfiles,List.mem_flatMap]; simp only [Input.mem_pools]
   have honest : ∀ x ∈ files, x.Honest q.supplied := fun x hx => by
     obtain ⟨i,_,h⟩ := (has x).mp hx; exact h.honest
-  have first : Good q files [] {chosen := b} [] [] [] :=
-    ⟨start,⟨m1,m2⟩,.nil,by simp,by simp,by simp,fun n i => by simp [First],by simp,by simp [owed],by simp⟩
-  obtain ⟨es,ms,good,left,reads⟩ := adds_good (rest := files) honest first (fun n hn i hi => by simp at hi) rfl (by omega) all
+  have sub : ∀ d ∈ q.firstNeeds, d ∈ q.needs := fun d hd => by
+    obtain ⟨n,hn,rfl⟩ := List.mem_map.mp hd
+    exact List.mem_map_of_mem (List.mem_filter.mp hn).1
+  have first : Good q files q.firstNeeds {chosen := {b with table := e}} [] [] [] :=
+    ⟨by simpa using start.need early,⟨m1,m2⟩,.nil,by simp,by simp,by simp,fun n i => by simp [First],by simp,by simp [owed],by simp⟩
+  obtain ⟨es,ms,good,left,reads⟩ := adds_good (rest := files) sub honest first (fun n hn i hi => by simp at hi) rfl (by omega) all
   have good' : Good q files q.needs {s with chosen := {s.chosen with table := t}} es ms files :=
-    ⟨by simpa using good.history.need (more := q.needs) asked,good.settings,good.pairs,good.from_,good.why,good.members,good.offers,good.taken,
+    ⟨(good.history.need (more := q.needs) asked).same fun d => by
+        rw [List.mem_append]; exact ⟨fun h => h.elim (sub d) id,.inr⟩,good.settings,good.pairs,good.from_,good.why,good.members,good.offers,good.taken,
       good.budget,good.seen⟩
   obtain ⟨more,extra,done,closed,pulls⟩ := pull_good (fun _ h => h) honest good' (names := q.wanted) (fun n hn i hi => by
       obtain ⟨free,d,from_,name,pulls⟩ := hn
@@ -494,7 +506,7 @@ theorem pass_chooses {inputs : List Input} {c : Choosing} (ok : pass q inputs = 
         exact .inr (name ▸ hm)
       · exact .inl ((left n ⟨free,d,.inr a,name,pulls⟩ i hi).resolve_right (by simp)))
     (by have := good.budget; simp only; omega) last
-  refine ⟨_,_,⟨done.history,done.settings,fun before e after eq => ?_⟩,⟨b,s,t,u,begun,by rw [hfiles]; exact reads,asked,pulls,rfl⟩,done.pairs,fun n hn i hi f a s h named => ?_⟩
+  refine ⟨_,_,⟨done.history,done.settings,fun before e after eq => ?_⟩,⟨b,e,s,t,u,begun,early,by rw [hfiles]; exact reads,asked,pulls,rfl⟩,done.pairs,fun n hn i hi f a s h named => ?_⟩
   · obtain ⟨x,hx,enters,why⟩ := done.why before e after eq
     obtain ⟨i,hi,h⟩ := (has x).mp hx
     exact ⟨i,hi,x,h,enters,.inr why⟩

@@ -120,8 +120,11 @@ theorem input_sound : ∀ (x : Input) {g rest : Group}, input own x g = some res
       · cases ok
   | .group xs, g, rest, ok => by
     unfold input at ok
-    obtain ⟨front,e,items⟩ := inputs_sound xs ok
-    exact ⟨front,e,.group items⟩
+    obtain ⟨mid,one,last⟩ := Option.bind_eq_some_iff.mp ok
+    obtain ⟨front,e,items⟩ := inputs_sound xs one
+    split at last
+    · cases last; exact ⟨front ++ [[]],by rw [e]; simp,.group items⟩
+    · cases last
   | .shared .., g, rest, ok => by simp [input] at ok
   | .behind .., g, rest, ok => by simp [input] at ok
 theorem inputs_sound : ∀ (xs : List Input) {g rest : Group}, inputs own xs g = some rest → ∃ front, g = front ++ rest ∧ Items front xs

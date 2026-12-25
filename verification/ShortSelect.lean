@@ -42,7 +42,8 @@ def members (files : Name → Option ByteArray) (directory : Name) (b : ByteArra
 /-- A file before it is known whether it takes part, and whether it does in any case. -/
 abbrev Candidate := Object × Bool
 
-/-- An archive, or a single object, and then those that are searched together: the ones of a group, or just one. -/
+/-- An archive, or a single object, and then those that are searched together: just one, or the ones of a group. A group ends with an empty archive,
+which tells a group of one archive from the archive alone. -/
 abbrev Pool := List Candidate
 abbrev Group := List Pool
 
@@ -165,7 +166,7 @@ def item (files : Name → Option ByteArray) (look : Name → Option (Name × By
     | kind :: "(" :: rest =>
       if rest.getLast? != some ")" || !["GROUP","INPUT"].contains kind then none else do
         let ps ← scriptFiles files look whole optional rest.dropLast
-        return if kind == "GROUP" then [ps] else ps.map ([·])
+        return if kind == "GROUP" then [ps ++ [[]]] else ps.map ([·])
     | _ => none
 
 /-- `-lNAME` is `libNAME.so` or `libNAME.a` in the first directory that has one, and `-l:NAME` is the file `NAME`. -/
@@ -246,7 +247,7 @@ def Command.read (files : Name → Option ByteArray) (c : Command) : List String
       | "--whole-archive" => Command.read files {c with whole := true} ws
       | "--no-whole-archive" => Command.read files {c with whole := false} ws
       | "--start-group" | "-(" => if c.outer.isSome then none else Command.read files {c with outer := some c.items, items := []} ws
-      | "--end-group" | "-)" => c.outer.bind fun before => Command.read files {c with outer := none, items := before ++ [c.items.flatten]} ws
+      | "--end-group" | "-)" => c.outer.bind fun before => Command.read files {c with outer := none, items := before ++ [c.items.flatten ++ [[]]]} ws
       | _ =>
         if w.startsWith "-l" then file (find files c.static c.directories (ascii (w.drop 2).toString))
         else if w.startsWith "-L" && w != "-L" then Command.read files {c with directories := c.directories ++ [ascii (w.drop 2).toString]} ws
@@ -279,10 +280,15 @@ def Command.of (files : Name → Option ByteArray) : List String → Option Comm
 
 /-! ## Which members are loaded -/
 
-/-- Some loaded file, or the command, needs this name, and no loaded file has a definition of it. A weak reference doesn't need its name. -/
-def missing (asked : List Name) (x : Inputs) (n : Name) : Bool :=
-  (asked.contains n || x.any fun o => o.symbols.any fun s => s.name == n && s.bind != 0 && s.bind != 2 && s.place == 0) &&
-    (List.range x.size).all fun o => x[o]!.symbols.all fun s => s.name != n || strength x o s == 0
+/-- The command or a loaded file needs this name: it has a strong reference to it. -/
+def needed (asked : List Name) (x : Inputs) (n : Name) : Bool :=
+  asked.contains n || x.any fun o => o.symbols.any fun s => s.name == n && s.bind != 0 && s.bind != 2 && s.place == 0
+
+/-- A loaded file defines this name. -/
+def provided (x : Inputs) (n : Name) : Bool := (List.range x.size).any fun o => x[o]!.symbols.any fun s => s.name == n && strength x o s != 0
+
+/-- Somebody needs this name, and nothing defines it so far. -/
+def missing (asked : List Name) (x : Inputs) (n : Name) : Bool := needed asked x n && !provided x n
 
 /-- The loaded files have only COMMON storage for this name, and no ordinary definition. -/
 def tentative (x : Inputs) (n : Name) : Bool :=
@@ -290,32 +296,49 @@ def tentative (x : Inputs) (n : Name) : Bool :=
   has 2 && !has 3
 
 /-- A file of an archive is loaded for a definition of a missing name, or for the ordinary definition of a variable that
-only has COMMON storage so far. -/
-def wanted (asked : List Name) (x : Inputs) (m : Candidate) : Bool :=
+only has COMMON storage so far, unless that name is closed for the file. -/
+def wanted (asked : List Name) (x : Inputs) (m : Candidate) (closed : List Name := []) : Bool :=
   m.2 || m.1.symbols.any fun s => s.bind != 0 && s.place != 0 &&
-    (missing asked x s.name || s.bind != 2 && !s.common && s.kind != 2 && tentative x s.name)
+    (missing asked x s.name || s.bind != 2 && !s.common && s.kind != 2 && !closed.contains s.name && tentative x s.name)
 
-/-- The loaded files, and those left. -/
-abbrev Search := Inputs × Pool
+/-- The names of a file that have a definition with contents. The same search of an archive doesn't look at them again, not even if COMMON storage
+takes the place of a weak definition. -/
+def closedNames (x : Inputs) (o : Object) : List Name :=
+  (o.symbols.toList.filter fun s => s.bind != 0 && s.place != 0 && provided x s.name && !tentative x s.name).map (·.name)
 
-/-- Look at each file once, in order. -/
-def pass (asked : List Name) (x : Inputs) : Pool → Search
-  | [] => (x,[])
-  | m :: ms => if wanted asked x m then pass asked (x.push m.1) ms else let r := pass asked x ms; (r.1,m :: r.2)
+/-- The file asks for something new: with a strong reference for a name that nothing defines and nothing needed so far, or with COMMON storage for a
+name that no file mentions. Storage in the place of a weak definition or reference is nothing new. -/
+def asksNew (asked : List Name) (x : Inputs) (o : Object) : Bool := o.symbols.any fun s =>
+  let weakly := x.any fun o => o.symbols.any fun t => t.name == s.name && t.bind == 2 && t.place == 0
+  s.bind != 0 && !needed asked x s.name && !provided x s.name && (s.place == 0 && s.bind != 2 || s.common && !weakly)
 
-/-- Do something `n` times. -/
-def often (n : Nat) (f : α → α) (a : α) : α := (List.range n).foldl (fun a _ => f a) a
+/-- The files that a search of an archive looks at, each with its closed names. -/
+abbrev Looks := List (Candidate × List Name)
 
-/-- Look at a file or archive until nothing more is loaded. That needs no more turns than there are files. -/
-def exhaust (asked : List Name) (x : Inputs) (p : Pool) : Search := often p.length (fun s => pass asked s.1 s.2) (x,p)
+/-- Look at each file once, in order: what is loaded then, what is left, and whether a loaded file asks for something new. -/
+def pass (asked : List Name) (x : Inputs) : Looks → Inputs × Looks × Bool
+  | [] => (x,[],false)
+  | (m,closed) :: ls =>
+    if wanted asked x m closed then let r := pass asked (x.push m.1) ls; (r.1,r.2.1,asksNew asked x m.1 || r.2.2)
+    else let r := pass asked x ls; (r.1,(m,closed ++ closedNames x m.1) :: r.2.1,r.2.2)
 
-/-- The same for each file of a group in turn. -/
-def turn (asked : List Name) : Inputs → Group → Inputs × Group
-  | x, [] => (x,[])
-  | x, p :: ps => let r := exhaust asked x p; let rest := turn asked r.1 ps; (rest.1,r.2 :: rest.2)
+/-- Search an archive, and again as long as something new is asked for. `n` is more than the number of files. -/
+def exhaust (asked : List Name) : (n : Nat) → Inputs → Looks → Inputs × Pool × Bool
+  | 0, x, ls => (x,ls.map (·.1),false)
+  | n+1, x, ls => let r := pass asked x ls
+    if r.2.2 then let q := exhaust asked n r.1 r.2.1; (q.1,q.2.1,true) else (r.1,r.2.1.map (·.1),false)
 
-def settle (asked : List Name) (x : Inputs) (g : Group) : Inputs :=
-  (often (g.map List.length).sum (fun s => turn asked s.1 s.2) (x,g)).1
+/-- Search each archive of a group in turn. -/
+def turn (asked : List Name) : Inputs → Group → Inputs × Group × Bool
+  | x, [] => (x,[],false)
+  | x, p :: ps => let r := exhaust asked (p.length+1) x (p.map (·,[])); let q := turn asked r.1 ps; (q.1,r.2.1 :: q.2.1,r.2.2 || q.2.2)
+
+/-- The same again as long as something new is asked for, if this is a group and not one archive. -/
+def turns (asked : List Name) : (n : Nat) → Inputs → Group → Inputs
+  | 0, x, _ => x
+  | n+1, x, g => let r := turn asked x g; if r.2.2 && 1 < g.length then turns asked n r.1 r.2.1 else r.1
+
+def settle (asked : List Name) (x : Inputs) (g : Group) : Inputs := turns asked ((g.map List.length).sum+1) x g
 
 /-- The files of a link, in order. Each group is settled once, where it stands. -/
 def select (own : Inputs) (asked : List Name) (items : List Group) : Inputs := items.foldl (settle asked) own
@@ -327,6 +350,9 @@ the other, the members that this one needs. Groups make no difference. -/
 
 /-- The names that a file needs. -/
 def Object.needs (o : Object) : List Name := (o.symbols.toList.filter fun s => s.bind != 0 && s.bind != 2 && s.place == 0).map (·.name)
+
+/-- The loaded files, and those left. -/
+abbrev Search := Inputs × Pool
 
 /-- Load what these names need. Of several members with a name, only the first counts. The mark of a member says that it is loaded.
 `n` is at least the number of names that can come up. -/

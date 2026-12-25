@@ -62,7 +62,7 @@ theorem admitted {lib : SharedFile} {always : Bool} (h : History base needs c es
     (ok : search.run c [[[.shared lib always (lib.summary supplied)]]] = .ok d) :
     (d.libraries = c.libraries.push lib ↔ Serves c.multiple base needs es (.shared lib always (lib.summary supplied))) ∧
       (¬Serves c.multiple base needs es (.shared lib always (lib.summary supplied)) → d = c) := by
-  rw [CoreLink.Search.run_single] at ok
+  rw [CoreLink.Search.run_single _ _ fun w => by have w : (_ || _) = true := w; show (!(_ || _)) = false; rw [w]; rfl] at ok
   by_cases w : search.wants c (.shared lib always (lib.summary supplied)) = true
   · rw [ite_eq_left w] at ok
     have why := (h.search_iff (.shared lib always (lib.summary supplied))).mp w

@@ -43,8 +43,9 @@ structure Picked where
   x : Inputs := #[]
   groups : HashMap (List Nat) Unit := {}
   needs : HashMap (List Nat) Unit := {}
-  /-- All global names so far. -/
+  /-- All global names so far, and those with a weak reference. -/
   known : HashMap (List Nat) Unit := {}
+  weak : HashMap (List Nat) Unit := {}
   /-- The strongest definition of each name. -/
   has : HashMap (List Nat) Nat := {}
 
@@ -57,21 +58,26 @@ def Picked.add (p : Picked) (o : Object) : Picked := Id.run do
   let mut needs := p.needs
   let mut has := p.has
   let mut known := p.known
+  let mut weak := p.weak
   for s in o.symbols do
     if s.bind == 0 then continue
     known := known.insert s.name ()
     if s.place == 0 then
-      if s.bind != 2 then needs := needs.insert s.name ()
+      if s.bind != 2 then needs := needs.insert s.name () else weak := weak.insert s.name ()
     else
       let k := if s.same.isSome then 4 else if s.common then 2 else if !s.absolute && lost.contains s.place then 0
         else if s.bind == 2 then 1 else 3
       if k > has.getD s.name 0 then has := has.insert s.name k
-  return ⟨p.x.push o,groups,needs,known,has⟩
+  return ⟨p.x.push o,groups,needs,known,weak,has⟩
 
-def Picked.wants (p : Picked) (m : Candidate) : Bool :=
+def Picked.wants (p : Picked) (m : Candidate) (closed : List Name) : Bool :=
   m.2 || m.1.symbols.any fun s => s.bind != 0 && s.place != 0 &&
     let k := p.has.getD s.name 0
-    (k == 0 && p.needs.contains s.name || k == 2 && s.bind != 2 && !s.common && s.kind != 2)
+    (k == 0 && p.needs.contains s.name || k == 2 && s.bind != 2 && !s.common && s.kind != 2 && !closed.contains s.name)
+
+/-- `asksNew` -/
+def Picked.new (p : Picked) (o : Object) : Bool := o.symbols.any fun s => s.bind != 0 && p.has.getD s.name 0 == 0 && !p.needs.contains s.name &&
+  (s.place == 0 && s.bind != 2 || s.common && !p.weak.contains s.name)
 
 def Picked.settle (p : Picked) (g : Group) : Picked := Id.run do
   let mut p := p
@@ -81,16 +87,22 @@ def Picked.settle (p : Picked) (g : Group) : Picked := Id.run do
     again := false
     let mut next := []
     for pool in left do
-      let mut pool := pool
+      let mut pool : Looks := pool.map (·,[])
       let mut more := true
       while more do
         more := false
         let mut rest := []
-        for m in pool do
-          if p.wants m then p := p.add m.1; more := true; again := true else rest := m :: rest
+        for (m,closed) in pool do
+          if p.wants m closed then
+            if p.new m.1 then more := true; again := true
+            p := p.add m.1
+          else
+            let now := (m.1.symbols.toList.filter fun s => s.bind != 0 && s.place != 0 && ![0,2].contains (p.has.getD s.name 0)).map (·.name)
+            rest := (m,closed ++ now) :: rest
         pool := rest.reverse
-      next := pool :: next
+      next := pool.map (·.1) :: next
     left := next.reverse
+    if g.length ≤ 1 then again := false
   return p
 
 /-- The same as `selectAhead`, with tables. -/

@@ -18,6 +18,29 @@ def contest (join : Join δ) (name : String) (c : Option (Choice δ)) (e : Nat �
 def winner (join : Join δ) (name : String) (es : List (Nat × Offer δ)) : Result (Option (Choice δ)) :=
   es.foldlM (contest join name) none
 
+/-- A contest ends with a choice as soon as there is an entry. -/
+theorem winner_some {join : Join δ} {name : String} {es : List (Nat × Offer δ)} {c : Option (Choice δ)}
+    (ok : winner join name es = .ok c) : c.isSome = !es.isEmpty := by
+  have grow : ∀ (es : List (Nat × Offer δ)) (a c : Option (Choice δ)), es.foldlM (contest join name) a = .ok c →
+      c.isSome = (a.isSome || !es.isEmpty) := by
+    intro es
+    induction es with
+    | nil => intro a c ok; cases ok; simp
+    | cons e es ih =>
+      intro a c ok
+      obtain ⟨b,one,ok⟩ := bind_ok.mp (by simpa only [List.foldlM_cons] using ok)
+      rw [ih b c ok]
+      have : b.isSome := by
+        unfold contest at one
+        split at one
+        · cases one; rfl
+        · split at one <;> cases one; rfl
+      simp [this]
+  simpa using grow es none c ok
+
+theorem winner_none {join : Join δ} {n : String} {es : List (Nat × Offer δ)} (h : winner join n es = .ok none) : es = [] := by
+  simpa using winner_some h
+
 /-- The definitions of a name, each with the number of its file. -/
 def offersOf (ss : List (Summary δ)) (name : String) : List (Nat × Offer δ) :=
   ss.zipIdx.flatMap fun (s,i) => (s.offers.toList.filter (·.name == name)).map (i,·)
@@ -50,12 +73,14 @@ structure Settled (join : Join δ) (t : Table δ) (ss : List (Summary δ)) (ds :
   chosen : ∀ n, winner join n (offersOf ss n) = .ok ((t.find? n).bind (·.chosen))
   pulls : ∀ n, (t.find? n).any (·.pulls) = true ↔ ∃ d ∈ ds, d.name = n ∧ d.pulls = true
   strict : ∀ n, (t.find? n).any (·.strict) = true ↔ ∃ d ∈ ds, d.name = n ∧ d.strict = true
+  /-- The table has the names with a definition and those that somebody asks for. -/
+  there : ∀ n, (t.find? n).isSome = true ↔ ((t.find? n).bind (·.chosen)).isSome = true ∨ ∃ d ∈ ds, d.name = n
 
 variable {join : Join δ} {t u : Table δ} {ss : List (Summary δ)} {ds : List Demand}
 
 theorem empty_settled : Settled join ({} : Table δ) [] [] :=
   ⟨empty_sound.exact,rfl,fun n => by simp [offersOf,winner,find?,pure,Except.pure],fun n => by simp [find?],
-    fun n => by simp [find?]⟩
+    fun n => by simp [find?],fun n => by simp [find?]⟩
 
 theorem need_settled {more : List Demand} (h : t.Settled join ss ds) (ok : t.need more = .ok u) :
     u.Settled join ss (ds++more) := by
@@ -66,7 +91,7 @@ theorem need_settled {more : List Demand} (h : t.Settled join ss ds) (ok : t.nee
     obtain ⟨ev,fv,g,hg,look⟩ := put_exact h.exact (fun _ _ e => by cases e; rfl) one
     cases hg
     have step : v.Settled join ss (ds++[d]) := by
-      refine ⟨ev,by rw [fv]; exact h.files,fun n => ?_,fun n => ?_,fun n => ?_⟩
+      refine ⟨ev,by rw [fv]; exact h.files,fun n => ?_,fun n => ?_,fun n => ?_,fun n => ?_⟩
       · rw [h.chosen n,look n]
         split
         · rename_i e; subst e
@@ -90,6 +115,17 @@ theorem need_settled {more : List Demand} (h : t.Settled join ss ds) (ok : t.nee
           | none => simp only [hf,Option.any_none,Bool.false_eq_true,false_iff] at old; simp; grind
           | some g => simp only [hf,Option.any_some] at old; simp; grind
         · rw [ite_eq_right e,old]; simp; grind
+      · have old := h.there n
+        rw [look n]
+        by_cases e : n = d.name
+        · subst e
+          rw [ite_eq_left rfl]
+          exact iff_of_true rfl (.inr ⟨d,by simp,rfl⟩)
+        · rw [ite_eq_right e,old]
+          refine or_congr Iff.rfl ⟨fun ⟨c,hc,eq⟩ => ⟨c,List.mem_append_left _ hc,eq⟩,fun ⟨c,hc,eq⟩ => ?_⟩
+          rcases List.mem_append.mp hc with hc | hc
+          · exact ⟨c,hc,eq⟩
+          · cases List.mem_singleton.mp hc; exact absurd eq.symm e
     have := ih step ok
     rwa [List.append_assoc] at this
 
@@ -112,9 +148,10 @@ private theorem offers_settled {files : Array String} {file : Nat} {os : List (O
     (ok : os.foldlM (fun t o => t.put o.name (define join files file o)) t = .ok u) :
     u.Exact ∧ u.files = t.files ∧
       (∀ n, winner join n (start n ++ (os.filter (·.name == n)).map (file,·)) = .ok ((u.find? n).bind (·.chosen))) ∧
-      ∀ n, (u.find? n).any (·.pulls) = (t.find? n).any (·.pulls) ∧ (u.find? n).any (·.strict) = (t.find? n).any (·.strict) := by
+      ∀ n, (u.find? n).any (·.pulls) = (t.find? n).any (·.pulls) ∧ (u.find? n).any (·.strict) = (t.find? n).any (·.strict) ∧
+        ((u.find? n).isSome = true ↔ (t.find? n).isSome = true ∨ ((u.find? n).bind (·.chosen)).isSome = true) := by
   induction os generalizing t start with
-  | nil => cases ok; exact ⟨exact,rfl,by simpa using chosen,fun _ => ⟨rfl,rfl⟩⟩
+  | nil => cases ok; exact ⟨exact,rfl,by simpa using chosen,fun n => ⟨rfl,rfl,by cases u.find? n <;> simp⟩⟩
   | cons o os ih =>
     obtain ⟨v,one,ok⟩ := bind_ok.mp (by simpa only [List.foldlM_cons] using ok)
     obtain ⟨ev,fv,g,hg,look⟩ := put_exact exact (fun _ _ e => (define_contest e).2.1) one
@@ -139,46 +176,68 @@ private theorem offers_settled {files : Array String} {file : Nat} {os : List (O
     · rw [← cu n]
       congr 1
       by_cases e : (o.name == n) = true <;> simp [e]
-    · rw [(mu n).1,(mu n).2,look n]
-      split
-      · rename_i e; subst e
-        rw [Option.any_some,Option.any_some,pull,strict]
-        cases t.find? o.name <;> exact ⟨rfl,rfl⟩
-      · exact ⟨rfl,rfl⟩
+    · refine ⟨?_,?_,?_⟩
+      · rw [(mu n).1,look n]
+        split
+        · rename_i e; subst e
+          rw [Option.any_some,pull]
+          cases t.find? o.name <;> rfl
+        · rfl
+      · rw [(mu n).2.1,look n]
+        split
+        · rename_i e; subst e
+          rw [Option.any_some,strict]
+          cases t.find? o.name <;> rfl
+        · rfl
+      · rw [(mu n).2.2,look n]
+        by_cases e : n = o.name
+        · subst e
+          have some_ : ((u.find? o.name).bind (·.chosen)).isSome = true := by
+            have won := cu o.name
+            cases c : (u.find? o.name).bind (·.chosen) with
+            | some _ => rfl
+            | none =>
+              rw [c] at won
+              have := winner_none won
+              simp at this
+          simp [some_]
+        · rw [ite_eq_right e]
 
 theorem add_settled {s : Summary δ} (h : t.Settled join ss ds) (ok : t.add join s = .ok u) :
     u.Settled join (ss++[s]) (ds++s.demands.toList) := by
   obtain ⟨v,offers,needs⟩ := bind_ok.mp ok
   obtain ⟨ev,fv,cv,mv⟩ := offers_settled (t := {t with files := t.files.push s.path}) h.exact h.chosen offers
-  refine need_settled ⟨ev,by rw [fv]; simp [h.files],fun n => ?_,fun n => ?_,fun n => ?_⟩ needs
+  refine need_settled ⟨ev,by rw [fv]; simp [h.files],fun n => ?_,fun n => ?_,fun n => ?_,fun n => ?_⟩ needs
   · rw [offersOf_snoc,← h.files]; exact cv n
   · rw [(mv n).1]; exact h.pulls n
-  · rw [(mv n).2]; exact h.strict n
+  · rw [(mv n).2.1]; exact h.strict n
+  · rw [(mv n).2.2]
+    have more : ((t.find? n).bind (·.chosen)).isSome = true → ((v.find? n).bind (·.chosen)).isSome = true := fun some_ => by
+      cases c : (v.find? n).bind (·.chosen) with
+      | some _ => rfl
+      | none =>
+        have won := cv n
+        rw [c] at won
+        have none_ := List.append_eq_nil_iff.mp (winner_none won)
+        have old := h.chosen n
+        rw [none_.1] at old
+        have old : none = (t.find? n).bind (·.chosen) := Except.ok.inj old
+        rw [← old] at some_; cases some_
+    show (t.find? n).isSome = true ∨ _ ↔ _
+    rw [h.there n]
+    constructor
+    · rintro ((a | a) | a)
+      · exact .inl (more a)
+      · exact .inr a
+      · exact .inl a
+    · rintro (a | a)
+      · exact .inr a
+      · exact .inl (.inr a)
 
 theorem Settled.sound_choice (h : t.Settled join ss ds) {n : String} {g : Global δ} (at_ : t.find? n = some g) :
     winner join n (offersOf ss n) = .ok g.chosen := by simpa [at_] using h.chosen n
 
 end Table
-
-/-- A contest ends with a choice as soon as there is an entry. -/
-theorem winner_some {join : Join δ} {name : String} {es : List (Nat × Offer δ)} {c : Option (Choice δ)}
-    (ok : winner join name es = .ok c) : c.isSome = !es.isEmpty := by
-  have grow : ∀ (es : List (Nat × Offer δ)) (a c : Option (Choice δ)), es.foldlM (contest join name) a = .ok c →
-      c.isSome = (a.isSome || !es.isEmpty) := by
-    intro es
-    induction es with
-    | nil => intro a c ok; cases ok; simp
-    | cons e es ih =>
-      intro a c ok
-      obtain ⟨b,one,ok⟩ := bind_ok.mp (by simpa only [List.foldlM_cons] using ok)
-      rw [ih b c ok]
-      have : b.isSome := by
-        unfold contest at one
-        split at one
-        · cases one; rfl
-        · split at one <;> cases one; rfl
-      simp [this]
-  simpa using grow es none c ok
 
 namespace Table
 variable {join : Join δ} {t : Table δ} {ss : List (Summary δ)} {ds : List Demand}

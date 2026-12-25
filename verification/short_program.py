@@ -669,9 +669,19 @@ def random_object(rng, name, names):
     return ".data\n" + "\n".join(out) + "\n"
 
 
+def chosen(test, d, *words):
+    """The objects that the Lean linker selects, by the places of their marks in the output. If nothing defines the name behind `--defsym`, there is none."""
+    p = run(test.directory / "lean" / "ld", *words, "--unresolved-symbols=ignore-all", "-z", "muldefs", "-o", "chosen", cwd=d, ok=False)
+    if p.returncode:
+        assert "--defsym" in p.stderr and "no object defines" in p.stderr, (words, p.stderr)
+        return None
+    marks = re.findall(r"^(\w+) \w mark_(\w+)$", run("nm", "chosen", cwd=d).stdout, re.M)
+    return [name for _, name in sorted(marks)]
+
+
 def part_select(test, d):
     """Random commands load the same files in the same order as GNU ld, whose trace names them."""
-    rng, compared, members, early, alike = random.Random(5), 0, 0, 0, 0
+    rng, compared, members, alike = random.Random(5), 0, 0, 0
     names = [f"n{i}" for i in range(9)]
     # LLD 18 looks for the names of --defsym at another time than LLD 23, which Bald follows.
     newer = "lld" in test.linkers and int(re.search(r"LLD (\d+)", run(test.directory / "lld" / "ld", "--version").stdout)[1]) >= 23
@@ -710,16 +720,10 @@ def part_select(test, d):
         p = run(test.directory / "bfd" / "ld", "-static", *words, "--trace", "--trace", "--noinhibit-exec", "-z", "muldefs", "-o", "out", cwd=d, ok=False)
         theirs = re.findall(rf"o{turn}_\d(?=\.o)", p.stdout)
         ours = re.findall(rf"mark_(o{turn}_\d)", run(test.main, "--files", "ld.bfd", *words, cwd=d).stdout)
-        if ours != theirs:
-            # GNU ld only searches an archive or group again if a new undefined name appeared, so it can miss the definition of a COMMON variable.
-            twice = [w for word in words for w in ([word]*2 if word.endswith(".a") else [word])]
-            if "--start-group" in twice:
-                i, j = twice.index("--start-group"), twice.index("--end-group")
-                twice = [*twice[:j+1], *twice[i:]]
-            p = run(test.directory / "bfd" / "ld", "-static", *twice, "--trace", "--trace", "--noinhibit-exec", "-z", "muldefs", "-o", "out", cwd=d, ok=False)
-            theirs = list(dict.fromkeys(re.findall(rf"o{turn}_\d(?=\.o)", p.stdout)))
-            early += 1
         assert ours == theirs, (words, ours, theirs, p.stderr)
+        # The Lean linker counts the name behind --defsym from the start of the command.
+        if "lean" in test.linkers and not defines:
+            assert (found := chosen(test, d, *words)) in (None, theirs), (words, found, theirs)
         compared, members = compared+1, members+len(theirs)
         if "lld" in test.linkers:
             more = [*words, *["--defsym", f"x={rng.choice(names)}+4"]*(newer and rng.random() < 0.2)]
@@ -727,13 +731,14 @@ def part_select(test, d):
             theirs = re.findall(rf"o{turn}_\d(?=\.o)", p.stdout)
             ours = re.findall(rf"mark_(o{turn}_\d)", run(test.main, "--files", "ld", "--flavor", "ld.lld", *more, cwd=d).stdout)
             assert ours == theirs, (more, ours, theirs, p.stderr)
+            if "lean" in test.linkers:
+                assert (found := chosen(test, d, "--flavor", "ld.lld", *more)) in (None, theirs), (more, found, theirs)
         if test.agree and not defines:
             # `asked_correct` needs that the Lean linker reads the command alike. The names here can be missing, and some have two definitions.
             answer = run(test.agree, "ld.bfd", "-static", *words, "-o", "out", cwd=d, ok=False).stdout
             assert answer == "alike\n" or answer.startswith("unknown") and ("undefined reference" in answer or "multiple definition" in answer), (words, answer)
             alike += answer == "alike\n"
-    assert early <= 3, early
-    print(f"  {compared} random commands select the same {members} files in the same order as GNU ld, {early} of them only if it searches an archive or group twice")
+    print(f"  {compared} random commands select the same {members} files in the same order as GNU ld")
     if test.agree:
         print(f"  the Lean linker reads {alike} of them alike, and doesn't answer for the others")
 

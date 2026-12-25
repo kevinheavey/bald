@@ -302,8 +302,8 @@ These results start at the command line and hold for every image that `prepare` 
 - **Files.** Each file of the link had a reason when it was read ([`Reason`](../verification/SystemLinkSelectProofs.lean)).
   An archive member supplies a name that is still missing. A library has a new SONAME, and is either wanted in any case
   or supplies a missing name. The search follows GNU ld's order (`Settles`) or
-  [LLD's](../verification/SystemLinkLazyProofs.lean) (`Rules`), and both leave no choice. When GNU ld's search leaves
-  a group, nothing in it is wanted any more.
+  [LLD's](../verification/SystemLinkLazyProofs.lean) (`Rules`), and both leave no choice. GNU ld searches an archive or a
+  group again only if a loaded file asked for a new name.
 - **Archives.** Candidates are [the ELF members of the archive](../verification/SystemLinkArchiveProofs.lean), in its order.
   Their bytes are those of the member, also in thin and nested archives.
 - **Libraries.** DT_NEEDED lists the chosen libraries in [the order of the command line](../verification/SystemLinkSelectProofs.lean), without
@@ -973,7 +973,8 @@ QEMU runs programs of all machines but x32, which needs a kernel. Debian's knows
   earlier library also defines stays with that library, as in GNU ld.
 - `.preinit_array` is an error in a shared library, as in GNU ld, since nothing would run it.
   `--flavor ld.lld` accepts it.
-- An archive member that initializes a tentative definition is loaded, as in GNU ld.
+- An archive member that initializes a tentative definition is loaded, as in GNU ld. As there, storage in the place of a weak definition
+  or reference starts no new search, and the same search never looks again at a name that had a definition with contents ([the rule](short-program.md#in-plain-words)).
   With `--flavor ld.lld` the tentative definition stays.
 - `--as-needed` keeps a library when it defines a name that is strongly
   referenced at that point, or initializes a tentative definition, as in GNU ld.
