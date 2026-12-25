@@ -5,30 +5,30 @@ change the sections of the objects (`bound_section`), and a file that only moves
 (`moves_memory`). -/
 namespace Short
 
-variable {cleared : List (Nat × Nat × Nat)} {ask : Name → Option (Name × Option Version)} {answer : Bool → Name → Option Version → Option (Nat × Nat × Nat)} {x : Inputs}
+variable {w : Decisions} {ask : Name → Option (Name × Option Version)} {answer : Need → Bool → Name → Option Version → Option (Nat × Nat × Nat)} {x : Inputs}
 
-theorem bound_size : (bound cleared ask answer x).size = x.size := by simp [bound]
+theorem bound_size : (bound w ask answer x).size = x.size := by simp [bound]
 
-theorem bound_object {o : Nat} (lt : o < x.size) : (bound cleared ask answer x)[o]!.sections = x[o]!.sections ∧
-    (bound cleared ask answer x)[o]!.groups = x[o]!.groups ∧ (bound cleared ask answer x)[o]!.bytes = x[o]!.bytes ∧ (bound cleared ask answer x)[o]!.member = x[o]!.member := by
-  have lt' : o < (bound cleared ask answer x).size := by rw [bound_size]; exact lt
+theorem bound_object {o : Nat} (lt : o < x.size) : (bound w ask answer x)[o]!.sections = x[o]!.sections ∧
+    (bound w ask answer x)[o]!.groups = x[o]!.groups ∧ (bound w ask answer x)[o]!.bytes = x[o]!.bytes ∧ (bound w ask answer x)[o]!.member = x[o]!.member := by
+  have lt' : o < (bound w ask answer x).size := by rw [bound_size]; exact lt
   rw [getElem!_pos _ o lt',getElem!_pos _ o lt]
   simp [bound]
 
 /-- The sections of the objects stay the same. -/
-theorem bound_section (q : Nat × Nat) : (bound cleared ask answer x).at_ q = x.at_ q := by
+theorem bound_section (q : Nat × Nat) : (bound w ask answer x).at_ q = x.at_ q := by
   unfold Inputs.at_
   by_cases lt : q.1 < x.size
   · rw [(bound_object lt).1]
-  · rw [getElem!_neg (bound cleared ask answer x) q.1 (by rw [bound_size]; exact lt),getElem!_neg x q.1 lt]
+  · rw [getElem!_neg (bound w ask answer x) q.1 (by rw [bound_size]; exact lt),getElem!_neg x q.1 lt]
 
-theorem bound_groups (o : Nat) : (bound cleared ask answer x)[o]!.groups = x[o]!.groups := by
+theorem bound_groups (o : Nat) : (bound w ask answer x)[o]!.groups = x[o]!.groups := by
   by_cases lt : o < x.size
   · exact (bound_object lt).2.1
-  · rw [getElem!_neg (bound cleared ask answer x) o (by rw [bound_size]; exact lt),getElem!_neg x o lt]
+  · rw [getElem!_neg (bound w ask answer x) o (by rw [bound_size]; exact lt),getElem!_neg x o lt]
 
 /-- So do the copies of COMDAT groups that are left out. -/
-theorem bound_dropped (o s : Nat) : dropped (bound cleared ask answer x) o s = dropped x o s := by
+theorem bound_dropped (o s : Nat) : dropped (bound w ask answer x) o s = dropped x o s := by
   unfold dropped
   simp only [bound_groups]
 

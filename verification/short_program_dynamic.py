@@ -373,10 +373,7 @@ def program_damage(path):
     yield "a name less for a copy", d.change(d.hidden_from(name))
     yield "a copy that is too short", d.change(d.number(d.symbol(d.names.index(name))+16, 8))
     yield "a copy of another variable", d.change(d.number(copy[0]+12, d.names.index("aligned" if d.names[copy[3]] != "aligned" else "constant"), "<I"))
-    taken = position(b, d.row(d.names.index("taken"))[4])
-    taken += 4*(b[taken:taken+4] == b"\xf3\x0f\x1e\xfa")
-    assert b[taken:taken+2] == b"\xff\x25"
-    yield "an address that runs another function", d.change(d.number(taken+2, struct.unpack_from("<i", b, taken+2)[0]+8, "<i"))
+    yield from address_damage(path)
     row = d.symbol(jump[3])
     yield "a request for another name", d.change(d.number(row, struct.unpack_from("<I", b, d.symbol(d.names.index("hook")))[0], "<I"))
     yield "another format of versions", d.change(d.number(position(b, d.tag(0x6ffffffe)), 2, "<H"))
@@ -457,6 +454,15 @@ def packed_damage(path):
     yield "a version that no library has", d.change(d.number(q, 7, "<I"))
     yield "two versions with one number", d.change((q+6, b[other+6:other+8]))
     yield "packed relocations that glibc doesn't accept", d.change((q, b[other:other+4]), (q+8, b[other+8:other+12]))
+
+
+def address_damage(path):
+    """The code at the address that the program gives a function goes on through another word."""
+    d = Dynamic(path)
+    taken = position(d.b, d.row(d.names.index("taken"))[4])
+    taken += 4*(d.b[taken:taken+4] == b"\xf3\x0f\x1e\xfa")
+    assert d.b[taken:taken+2] == b"\xff\x25"
+    yield "an address that runs another function", d.change(d.number(taken+2, struct.unpack_from("<i", d.b, taken+2)[0]+8, "<i"))
 
 
 def writable_damage(path):
@@ -547,6 +553,11 @@ int one(int) __attribute__((ifunc("choose"))); extern int other(int) __attribute
     (d / "word.c").write_text("int one(int); __attribute__((used)) static int (*word)(int) = one; int again(int); int use(void) { return again(1); }\n")
     links.compile("word.o", "word.c", "-fPIC")
     links.make("words", "gcc", "-shared", "-Wl,--defsym=again=one", "names.o", "word.o")
+    # A library calls a function and takes its address. GNU ld then has one word for both, and in a program that gives the function an address, it holds that one.
+    (d / "both.c").write_text("int far(int); int (*where(void))(int) { return far; } int call(void) { return far(1)+far(2); }\n")
+    links.compile("both.o", "both.c", "-fPIC")
+    for option in ("now", "lazy"):
+        links.make(f"both-{option}", "gcc", "-shared", "both.o", f"-Wl,-z,{option}")
     # A command with something that the description has no words for is right for no file.
     path, words = links.make("again", "gcc", "small.o")["bfd"]
     (d / "strange.map").write_text('{ extern "C++" { f*; }; };\n')
@@ -740,6 +751,10 @@ def part_faults(test, d):
     refuse(test, more, other_damage, alone)
     refuse(test, links.program("packed", *WAYS["packed"][1], flags=WAYS["packed"][0]), packed_damage, alone)
     refuse(test, links.program("eager", "-no-pie", "-Wl,-z,now", flags=["-fno-pic"]), writable_damage, alone)
+    # This program never calls the functions, so only other files would notice.
+    (d / "address.c").write_text("int taken(int), plain(int); int main(void) { int (*volatile f)(int) = taken, (*volatile g)(int) = plain; return f == g; }\n")
+    links.compile("address.o", "address.c", "-fno-pic")
+    refuse(test, links.make("address", "gcc", "-no-pie", "-Wl,-z,lazy", "address.o", each=lambda k: [f"-L{d / f'lib-{k}'}", "-lprovider"]), address_damage, alone)
     print("refused by one clause alone:", ", ".join(sorted(alone)))
     assert alone == CLAUSES, sorted(alone ^ CLAUSES)
 

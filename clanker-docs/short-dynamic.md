@@ -19,13 +19,17 @@ It reaches 1382 lines of code and 440 of comments, static programs included.
   tables lead to the same rows.
 - [ShortLateProofs](../verification/ShortLateProofs.lean): each slot for a late call has the code that the short description asks for, so the loader can fill it in (`Late`).
 
-Still open are versions, the rest of `Orders`, the names that the file asks for and exports, copies, and the step from there to `runs`.
+- [ShortVersionProofs](../verification/ShortVersionProofs.lean): both descriptions read the same versions from the records of DT_VERNEED and DT_VERDEF, and find the same version for a row.
+
+Still open are the rest of `Orders`, the names that the file asks for and exports, copies, and the step from there to `runs`.
 
 The work on the proof shows where the detailed description is too weak. It accepted these files, which glibc 2.39 can't run or runs wrongly:
 
 - a function of a library that has an address in the program, if its row isn't in the hash table: pointers to it then differ between the two;
 - an entry of an unknown kind, or for a row behind the end of the table of names, if no section uses its word;
-- an empty DT_JMPREL with DT_PLTREL = DT_REL.
+- an empty DT_JMPREL with DT_PLTREL = DT_REL;
+- a name that the file asks for, if its row is local or has a visibility: glibc then takes the row itself and doesn't search;
+- a PT_TLS that is far larger than the thread-local sections.
 
 [Stream 120](lean-linker-roadmap.md) adds conditions for them. The proofs have them as premises until then.
 [short_against_detailed.py](../verification/short_against_detailed.py) gives damaged files to both checkers and lists those that only the short description refuses.
@@ -51,8 +55,8 @@ A program or shared library is right if, for some placement of its sections:
 2. **Names from elsewhere.** A name that no input defines is looked up with the version that the first library of the command has for it. A shared library also
    looks up its own names, since others can replace them. It doesn't do that for hidden and protected names, with `-Bsymbolic`, for names that a
    dynamic list leaves out, or for names that a version script makes local.
-3. **References.** Data, words of the GOT and direct accesses hold the address that the loader finds. Calls go there, or to code that jumps
-   through a word that holds it. An optional name that nobody defines is zero. A program can also store zero in data for an optional name that no library of the
+3. **References.** Data, words of the GOT and direct accesses hold the address that the loader finds. Calls go to the function that the loader finds for calls, or to code that jumps
+   through a word that holds its address. That is another address only if the program gives the function one of its own (4). A call can go to that one too, since the code there goes on to the function. An optional name that nobody defines is zero. A program can also store zero in data for an optional name that no library of the
    command has, although a library that is loaded later could define it.
 4. **Addresses given to others.** If a program gives a library's function an address of its own, every file finds that address, and the code there runs the
    function. If it keeps a library's variable in its own memory, the loader copies the right variable in full, aligned, into memory that nothing else uses, and the
@@ -131,13 +135,15 @@ The parts `loader`, `options`, `languages`, `faults`, `bytes` and `random` of [s
   280 small and all 127 larger links. The two others are programs that don't start, because of the empty entry below. With Bald it accepts all of them. No link was refused because of `extern "C++"`,
   text relocations or filters.
 
-[ShortCheckDynamic](../verification/ShortCheckDynamic.lean) can't try every process. It takes three in which each name and version has an address of its own: the file's own definitions come first, or
-other files define everything before it, and optional names are there or not.
+[ShortCheckDynamic](../verification/ShortCheckDynamic.lean) can't try every process. It takes five in which each name and version has an address of its own: the file's own definitions come first, or
+other files define everything before it, and optional names are there or not. In one, the program gives each function an address of its own, and in one all functions of other files are indirect.
 
 These tests found mistakes in the description itself. The comparison with real processes found one in the model: the C library of Ubuntu 24.04 has R_X86_64_JUMP_SLOT entries with an addend, which the model had added.
 The changed bytes found program headers at the wrong address, tables without an end, records of versions in another format, copies that the loader skips,
 hash tables that lead out of memory, a first symbol that isn't local, and more first values than thread-local variables.
 Random links with indirect functions found that a name of `--defsym` for one was taken for an ordinary function.
+The work on the proof found the worst one: the description asked that a call goes to the address of the function, also where a program gives it an address of its own. In such a process, no library that calls
+functions of others would have been right. The checker didn't try such a process then.
 
 ## Differences between linkers
 

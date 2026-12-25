@@ -190,6 +190,10 @@ structure World where
   taken : Bool
   /-- The names that nothing in the link has are there. -/
   extra : Bool
+  /-- A program at a fixed address loads this library, and gives each function an address of its own. Calls still find the function itself. -/
+  given : Bool := false
+  /-- All functions of other files are indirect ones. -/
+  indirect : Bool := false
 
 /-- A file that has the name with this version at an address of its own. -/
 def elsewhere (n : Name) (v : Option Version) (kind : Nat) : Definition :=
@@ -203,7 +207,9 @@ def World.find (w : World) (r : Reading) (m : Module) (need : Need) (n : Name) (
   let full := match v with
     | some v => versioned n v.2
     | none => n
-  let other := match t.supplied[full]? with
+  let given := fun (f : Definition) => if ![0,2].contains f.2.kind then f else
+    if w.given && need == .address then (f.1,{f.2 with place := 0, value := f.2.value+16}) else if w.indirect && f.2.kind == 2 then (f.1,{f.2 with kind := 10}) else f
+  let other := Option.map given <| match t.supplied[full]? with
     | some (_,s) => some (elsewhere n v (if w.taken && s.kind == 10 then 2 else s.kind))
     | none =>
       -- A program that loads this library, or a newer library, can have it.
@@ -230,11 +236,11 @@ def World.load (w : World) (r : Reading) : Ready × Module :=
     behind := (m.below : Int)-own, lookup := fun n offset => others[n]?.map (m.threadPlace · offset), described := (threads[·]?)},m)
 
 /-- The objects as the program sees them in this process. -/
-def World.objects (w : World) (r : Reading) (m : Module) (unasked : List Name) (cleared : List (Nat × Nat × Nat) := []) : Inputs :=
-  let ask := HashMap.ofList <| (t.strong.toList.map (·.1)).filterMap fun n => (t.asked unasked n).map (n,·)
-  let answer := fun thread n v => (w.find t r m (if thread then .call else .address) n v).map fun f =>
+def World.objects (w : World) (r : Reading) (m : Module) (d : Decisions) : Inputs :=
+  let ask := HashMap.ofList <| (t.strong.toList.map (·.1)).filterMap fun n => (t.asked d.unasked n).map (n,·)
+  let answer := fun need thread n v => (w.find t r m (if thread then .call else need) n v).map fun f =>
     (if thread then m.threadPlace f.1 f.2.value else f.address,if f.2.place == 0 then 2 else f.2.kind,f.2.size)
-  bound cleared (ask[·]?) answer t.own.x
+  bound d (ask[·]?) answer t.own.x
 
 /-! ## Testing the clauses -/
 
@@ -491,24 +497,38 @@ def Names.seeds (g : Bound) (b : Ready) (r : Reading) : Solve Unit := do
     if let some a := tag r.b first then placeRow g m (ascii name) (b.bias+a)
 
 /-- Words for optional names that the loader doesn't fill in, although it looks for the name. -/
-def Names.cleared (r : Reading) (l : Layout) : List (Nat × Nat × Nat) :=
+def Names.cleared (r : Reading) (l : Layout) : List Site :=
   let filled : HashMap Nat Unit := HashMap.ofList (r.entries.map (·.site,()))
   l.kept.flatMap fun (o,s) => (t.own.x[o]!.relocs[s]!.zipIdx).filterMap fun (e,n) =>
     let y := t.own.x[o]!.symbols[e.symbol]!
     if y.bind == 2 && t.optional y.name && !filled.contains (l.place o s e.offset) &&
       (formula e.kind).any (fun f => f.1 == .plain || f.1 == .relative) then some (o,s,n) else none
 
+/-- Calls by way of a word that isn't only for calls. -/
+def Names.direct (r : Reading) (l : Layout) : List Site :=
+  let own : Memory := fun a => (mapped r.b a).map .byte
+  let kinds : HashMap Nat Nat := HashMap.ofList (r.entries.map fun e => (e.site,e.kind))
+  let table := (l.names (ascii "_GLOBAL_OFFSET_TABLE_")).getD 0
+  l.kept.flatMap fun (o,s) => (t.own.x[o]!.relocs[s]!.zipIdx).filterMap fun (e,n) => do
+    guard e.calls
+    let p := l.place o s e.offset
+    let a ← if e.kind == 4 then own.names p 4 e.addend else (own.number p 8).map fun v => (((v : Int)+table-e.addend) % 2^64).toNat
+    let (q,_) ← through own a
+    guard (kinds[q]? != some 7)
+    return (o,s,n)
+
 def Names.solve (r : Reading) : Except String Layout := do
-  let w : World := ⟨if num r.b 16 2 == 2 then 0 else trial,false,true⟩
+  let w : World := ⟨if num r.b 16 2 == 2 then 0 else trial,false,true,false,false⟩
   let (b,m) := w.load t r
-  let g := bind (w.objects t r m (t.unasked r))
+  let g := bind (w.objects t r m {unasked := t.unasked r})
   solveAt g b t.c [] (t.seeds g b r)
 
 /-- Our file in one process. It doesn't run if something is missing, and then the description says nothing. -/
-def World.check (w : World) (r : Reading) (l : Layout) (unasked : List Name) (cleared : List (Nat × Nat × Nat)) : Clauses :=
+def World.check (w : World) (r : Reading) (l : Layout) (d : Decisions) : Clauses :=
   let (g,m) := w.load t r
+  if w.given && !t.c.shared then [] else
   if r.entries.any fun e => e.kind != 36 && e.kind != 5 && (m.filled (w.find t r m) e).isNone then [] else
-  let y := w.objects t r m unasked cleared
+  let y := w.objects t r m d
   let l := l.shift w.bias
   let writable := (((l.data y).filter (·.2.2)).map fun d => (d.1,d.2.1)).mergeSort (fun a b => decide (a.1 ≤ b.1)) |>.toArray
   [("runs.program",checkAt (bind y) g l t.c),
@@ -537,12 +557,11 @@ def alone (r : Reading) : Except String Unit := do
 /-- All of `DynamicLinks`, with the processes that this tries. -/
 def Names.clauses (r : Reading) (l : Layout) : Clauses :=
   let b := r.b
-  let unasked := t.unasked r
-  let cleared := t.cleared r l
+  let d : Decisions := {unasked := t.unasked r, cleared := t.cleared r l, direct := t.direct r l}
   let fixed : Ready := {file := b, bias := 0, heads := headers b, loads := (loads b).toArray, sites := {}}
   let kept : HashMap (Nat × Nat) Unit := HashMap.ofList (l.kept.map (·,()))
   [("fits",mappable (t.c.moves || t.c.shared) b),("visible",test (t.c.shared || visible b) "program headers in memory")] ++
-  orders r ++ requests t r unasked ++ starts t l b fixed kept ++ exports_ t l r fixed kept ++
+  orders r ++ requests t r d.unasked ++ starts t l b fixed kept ++ exports_ t l r fixed kept ++
   [("copied",do for e in r.entries do if e.kind == 5 then copied t r e),
    ("late",do
       if !eager b then for (e,i) in ((tag b 23).elim [] fun a => records b a ((tag b 2).getD 0)).zipIdx do
@@ -550,7 +569,8 @@ def Names.clauses (r : Reading) (l : Layout) : Clauses :=
   [("alone",alone t r)] ++
   -- Not the loader, but the file fixes the place of a program that can't move.
   let there := num b 16 2 == 2
-  ([⟨0,false,true⟩,⟨if there then 0 else 0x555555400000,true,true⟩,⟨if there then 0 else 0x555555400000,true,false⟩] : List World).flatMap fun w => w.check t r l unasked cleared
+  ([⟨0,false,true,false,false⟩,⟨if there then 0 else 0x555555400000,true,true,false,false⟩,⟨if there then 0 else 0x555555400000,true,false,false,false⟩,⟨0x555555400000,true,true,true,false⟩,
+    ⟨if there then 0 else 0x555555400000,true,true,t.c.shared,true⟩] : List World).flatMap fun w => w.check t r l d
 
 /-- The clauses that fail, each with a reason. -/
 def Names.failures (b : ByteArray) (l : Layout) : List (String × String) :=
