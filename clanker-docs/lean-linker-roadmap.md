@@ -1466,8 +1466,10 @@ These parts have no proof about Rust yet:
   proves which ends of a section names such as `__start_x` and `__init_array_start` stand for, and that these serve the reference
   (`Named.Spans`) if the section holds its inputs in a row and nothing else (`Follows`, from `RowFollows` of stage 83). GNU ld splits inputs
   of one name by type, and the names then bound the output section of the first input (`Named.leading`). LLD has one section, so
-  the reference accepts both. Left: those assumptions, `Edges` in LLD mode, and that the
-  inputs in the row are those that `Named.Spans` asks for.
+  the reference accepts both. `RowFollows.row_leads` derives from `Rows.meets` that a section holds exactly these inputs in GNU mode,
+  and `c_name` that a name in C is the output section of the inputs called so, except `LARGE_COMMON`, which GNU ld puts into `.lbss`.
+  Left: those assumptions, `Edges` in LLD mode, and the same for `__init_array_start` and the like: an input called `.init_array.x`
+  is in the output section, but not in the list of the reference.
 - **The thread-local block.** `TlsStage.template` derives `template` from `tls_layout_in` and the places
   of the thread-local parts, under [assumptions about the layout](#stream-10-rust-equivalence). `template` asks for `Tls.Audit.Serves`, not for the smallest block (`Valid`):
   GNU ld and Bald keep a thread-local section that only a note refers to, and the reference does not.

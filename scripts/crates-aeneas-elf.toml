@@ -641,7 +641,7 @@ opaque = ["crate::array_fallback"]
 arbitrary = true
 cases = "NamedBoundsCases"
 uses = ["output-apply-types"]
-modules = { Straight = [], RunPacking = ["placeAll_exact"], AlignUp = [], LoopRounds = [], ImageEnds = ["code_exact", "data_exact", "end_exact", "stocked_exact"], NamedBounds = ["present", "absent", "array", "no_array", "packed", "spans"], RowFollows = ["follows_row"] }
+modules = { Straight = [], RunPacking = ["placeAll_exact"], AlignUp = [], LoopRounds = [], ImageEnds = ["code_exact", "data_exact", "end_exact", "stocked_exact"], NamedBounds = ["present", "absent", "array", "no_array", "packed", "spans"], RowFollows = ["follows_row", "c_name", "requested", "row_leads"] }
 
 [layout-user-placement]
 roots = ["crate::empty_data::_::empty"]
