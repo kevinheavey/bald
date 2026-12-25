@@ -411,6 +411,17 @@ the places from the layout and the slots with their keys, and changes only its o
 The way there: `Slots.Enough` gives each relocation its slot, `filled` says what is in it, and the proofs of 87 say which number a field gets for a given address. Then each
 relocation meets `Case.field` or `Case.access`. `Before` stands for what the layout has established. It is a parameter until 125 has its statement.
 
+[SectionMeans](../verification/SectionMeans.lean) has this way for one section, about any linker. By `holds`, a section with bytes in the file is right (`Case.holds`) if each of its
+relocations is right by itself, its other bytes are those of the input, and the loader writes only fields of relocations in it. These files say when a relocation is right:
+
+- [FieldMeans](../verification/FieldMeans.lean): a field has the value of its rule, for an address that the claim allows for the symbol (`plain`).
+- [RelaxMeans](../verification/RelaxMeans.lean): a use of a word in the GOT becomes `lea`, a direct call or jump, or an operation with a number.
+- [ThreadMeans](../verification/ThreadMeans.lean): an access to a thread-local variable keeps its form, and the word in the GOT holds what it is for.
+- [ThreadRelax](../verification/ThreadRelax.lean): a program changes such an access into a cheaper one.
+
+They assume what the linker's own stage has to give: the new bytes, that the loader leaves them alone, and that the address is one for the symbol. Not covered are sizes of symbols,
+changed code for `_TLS_MODULE_BASE_`, local-dynamic code that subtracts, unwind records, merged constants and sections of zeros. No example yet shows that the assumptions of `holds` can be met together.
+
 [The test](../verification/contents_stage.py) looks at every word of the GOT and every PLT entry of a file and asks for a name of the program that explains it, and it does the same for the symbols that relocations name. On 2026-12-24 it
 explained all of them in 583 files of Bald. It also noticed each of 73 changed words. GNU ld leaves unused jump slots, so its files are not part of the test.
 Its search for places follows the code from the entry point, but without `--gc-sections` the file also has sections that no code reaches. A word that only they use has to hold exactly the address that

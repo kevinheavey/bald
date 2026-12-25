@@ -2482,7 +2482,8 @@ The same for one stub of an indirect function, if its word has the right relocat
 **Next**
 1. The table of `R_X86_64_IRELATIVE` relocations, so that `PltCalls.stub` holds for each stub that Bald writes. `write_iplt` is not translated.
 2. The words of the GOT with their relocations (`bald-output-dyn-relocs`), and packed relocations (`bald-elf-relr`).
-3. The fields of relocations, with `Slots.Enough` of 123 and the proofs of 87 about the numbers.
+3. The fields of relocations. It is proved [what a section needs](claim-stages.md#contents), for unchanged and changed instructions. Next, the proofs of 87 have to give the bytes that
+   Bald writes, and `Slots.Enough` of 123 the addresses.
 4. The hypotheses of `PltCalls.delivers`: the places of the sections (125), the dynamic section and the rows of the symbols (124), and that later writers leave the PLT alone.
 5. A witness for the whole claim. The example file has a GOT word, a PLT entry and dynamic relocations, but it is only shown to meet the hypotheses about the PLT.
 6. Begun: `processor features`. `PropertyFold` has the merged bits, but not the reading of the notes or the note that Bald writes.
