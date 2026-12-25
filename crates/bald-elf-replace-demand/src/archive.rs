@@ -369,6 +369,9 @@ pub fn transitions<'s>(
         // Telling this costs a look through every object's record.
         let absent = names.iter().copied().filter(|name| !held.contains(name)).collect();
         held.extend(loaded_definitions(par, shelf, changed, &absent).into_keys());
+        // A library's definition stands only while nothing asks for the name ahead of an archive before the library.
+        let imported = image.import_names(par);
+        held.extend(names.iter().filter(|name| imported.contains(*name)));
     }
     // LLD takes every name from the first archive that has it, whoever
     // asks and when, so only that member counts, unless the image has the

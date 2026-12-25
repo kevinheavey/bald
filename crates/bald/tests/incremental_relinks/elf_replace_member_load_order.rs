@@ -1232,3 +1232,24 @@ fn a_thin_archives_member_goes_when_only_a_library_or_what_it_asks_for_keeps_it(
         );
     }
 }
+
+/// `z` asks for `base` behind `libbase.a`, so it is the shared library's. An edit that asks for it ahead of `libbase.a`
+/// has GNU ld load its member.
+#[test]
+fn a_new_reference_ahead_of_an_archive_takes_a_name_from_it_and_not_from_a_library() {
+    skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
+    relinks_as_fresh(
+        "-fuse-ld=bfd",
+        (
+            &[
+                ("base.c", "int base(int a) { return a + 1; }\n"),
+                ("z.c", "int base(int);\nint z(int a) { return base(a) * 2; }\n"),
+                ("shared.c", "int base(int a) { return a + 1000; }\n"),
+            ],
+            &[("libbase.a", &["base.o"]), ("libz.a", &["z.o"]), ("libshared.so", &["shared.o"])],
+            "",
+        ),
+        &["main.o", "libbase.a", "libz.a", "-lshared"],
+        &[("z(1)", Some("2002\n")), ("z(2)", Some("2004\n")), ("z(2) + base(0)", Some("7\n"))],
+    );
+}
