@@ -12,19 +12,24 @@ def CopyPieces : Option (List Nat) :=
 
 def symbol (n : Std.U32) : bald_elf_abi.Sym := ⟨n,0#u8,0#u8,0#u16,0#u64,0#u64⟩
 
-def ofAlias : core.ops.function.Fn Unit bald_layout_types.CopyAlias (core.result.Result bald_elf_abi.Sym anyhow.Error) where
-  FnMutInst := { FnOnceInst := ⟨fun _ a => ok (.Ok (symbol a.«name»))⟩, call_mut := fun _ a => ok (.Ok (symbol a.«name»),()) }
-  call _ a := ok (.Ok (symbol a.«name»))
-
-def ordinary : core.ops.function.FnMut Unit (Std.Usize × Std.Usize) (core.result.Result bald_elf_abi.Sym anyhow.Error) where
-  FnOnceInst := ⟨fun _ p => ok (.Ok (symbol (UScalar.cast .U32 p.1)))⟩
-  call_mut _ p := ok (.Ok (symbol (UScalar.cast .U32 p.1)),())
+/-- Each row names its alias or its position. -/
+def maker : MakeRows Unit Unit where
+  of_alias _ a := ok (.Ok (symbol a.«name»))
+  ordinary _ position _ slots := ok (.Ok (symbol (UScalar.cast .U32 position)),slots)
 
 /-- Rows 1 to 4 with an alias in row 2. -/
 def AliasRow : Option (List Nat) :=
-  match (fill_rows ofAlias ordinary (Array.to_slice (Array.repeat 4#usize (symbol 9#u32))) 1#usize
-      (Array.to_slice (Array.make 1#usize [⟨100#u32,0#u32,2#u32,0#u8,false,false,0#u64⟩])) () ()).match with
-  | .ok (.Ok (),rows) => some (rows.val.map fun s => s.st_name.val)
+  match (fill_rows maker (Array.to_slice (Array.repeat 4#usize (symbol 9#u32))) 1#usize
+      (Array.to_slice (Array.make 1#usize [⟨100#u32,0#u32,2#u32,0#u8,false,false,0#u64⟩])) () (.new Unit)).match with
+  | .ok (.Ok (),rows,_) => some (rows.val.map fun s => s.st_name.val)
+  | _ => none
+
+/-- The same rows as a run of the whole table. -/
+def TableRows : Option (List Nat) :=
+  match (fill_runs maker .alone (Array.to_slice (Array.repeat 4#usize (symbol 9#u32)))
+      (Array.to_slice (Array.make 1#usize [⟨100#u32,0#u32,2#u32,0#u8,false,false,0#u64⟩])) ()
+      (Slice.from [.Ok (.new Unit)] (by simp; scalar_tac))).match with
+  | .ok (rows,_) => some (rows.val.map fun s => s.st_name.val)
   | _ => none
 
 /-- The strings 5 6 and the rows 7 8 in a file of eight zeros. -/
