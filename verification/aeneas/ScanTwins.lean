@@ -141,7 +141,7 @@ theorem moved_exact (s : Seated a us place) (b : Built a a.base) {size : Nat →
     subst r_
     subst e
     cases Option.some.inj (hc.symm.trans hp)
-    exact ⟨⟨.inr ⟨j,fo⟩,fresh.plain,fresh.entry,fresh.kind,fresh.visible,fresh.waits,⟨m,hm,by rw [← ez,chose]; exact hp⟩,fun h => by rw [fresh.late] at h; cases h⟩,names,
+    exact ⟨⟨.inr ⟨j,fo⟩,fresh.plain,fresh.entry,fresh.kind,.inl fresh.visible,fresh.waits,⟨m,hm,by rw [← ez,chose]; exact hp⟩,fun h => by rw [fresh.late] at h; cases h⟩,names,
       z,target,⟨m,hm,ez.symm⟩,hp,to',due_⟩
   obtain ⟨u,hu,label_⟩ := ProviderPick.key_exact q.entry.entry
   rcases which with ⟨later,own⟩ | ⟨alone,e⟩
@@ -218,7 +218,7 @@ theorem moved_exact (s : Seated a us place) (b : Built a a.base) {size : Nat →
         subst now_
         obtain ⟨g,hg,eg⟩ := ProviderPick.index_exact mi
         have hc' : a.member g.val = some c := by rw [eg,num,same_]; exact hc
-        refine ⟨⟨.inr ⟨j,fo⟩,fresh.plain,fresh.entry,fresh.kind,fresh.visible,⟨rfl,fresh.waits.2⟩,⟨mi,rfl,by rw [num,same_,chose]; exact hc⟩,fun h => ?_⟩,names,
+        refine ⟨⟨.inr ⟨j,fo⟩,fresh.plain,fresh.entry,fresh.kind,.inl fresh.visible,⟨rfl,fresh.waits.2⟩,⟨mi,rfl,by rw [num,same_,chose]; exact hc⟩,fun h => ?_⟩,names,
           g,?_,⟨mi,rfl,eg.symm⟩,hc',⟨?_,?_⟩,?_⟩
         · have h : q.entry.after_provider = true := h
           rw [fresh.late] at h; cases h
