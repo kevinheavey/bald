@@ -342,7 +342,7 @@ def requests (r : Reading) (unasked : List Name) : Clauses :=
    ("requests.optional",test (unasked.all fun n => t.own.globals.contains n || t.optional n) "a name that isn't optional"),
    ("requests.settings",test (c.settings.all fun s => settings.contains s || s.startsWith "max-page-size=" || s.startsWith "common-page-size=") "a setting without a meaning here"),
    ("requests.symbolic",test (!itselfFirst b || c.symbolic) "DT_SYMBOLIC"),
-   ("requests.unique",test ((tag b 0x6ffffdf4).getD 0 == if (c.settings.filter fun s => s == "unique" || s == "nounique").getLast? == some "unique" then 1 else 0) "DT_GNU_FLAGS_1"),
+   ("requests.unique",test ((tag b 0x6ffffdf4).getD 0 == if c.lld != some true && (c.settings.filter fun s => s == "unique" || s == "nounique").getLast? == some "unique" then 1 else 0) "DT_GNU_FLAGS_1"),
    ("requests.eager",test (eager b == ((c.settings.filter fun s => s == "now" || s == "lazy").getLast? == some "now")) "when functions are bound"),
    ("requests.flags",test (!c.shared || loaderFlags.all fun f => ((tag b 0x6ffffffb).getD 0 &&& f.2 != 0) == c.settings.contains f.1 && (tag b 0x6ffffffb).getD 0 &&& 0x08000000 == 0) "DT_FLAGS_1"),
    ("requests.threads",test (!c.shared || !r.entries.any (·.kind == 18) || (tag b 30).getD 0 &&& 16 == 16) "DF_STATIC_TLS"),
