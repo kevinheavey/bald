@@ -23,9 +23,9 @@ private theorem membership (input : Bytes) (names : List Bytes) :
 
 theorem data_bound (s : Bytes) :
     bounds.data_bound s = ok (dataNames.contains (s.val.map UScalar.val)) := by
-  have names : (bald_elf_replace_plan.DATA_BOUNDS.val.map fun n => n.val.map UScalar.val) =
+  have names : (bald_elf_reserved_symbols.DATA_BOUNDS.val.map fun n => n.val.map UScalar.val) =
       dataNames := by
-    rw [bald_elf_replace_plan.DATA_BOUNDS]
+    rw [bald_elf_reserved_symbols.DATA_BOUNDS]
     decide +kernel
   simp only [bounds.data_bound,lift,bind_ok,core.slice.Slice.contains,Array.val_to_slice]
   exact (membership s _).trans (by rw [names])
