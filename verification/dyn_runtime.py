@@ -2,14 +2,14 @@
 """Versioned diamond with COPY of relocated pointers, two TLS blocks and lazy IFUNCs."""
 
 import argparse
-import os
 from pathlib import Path
 import subprocess
 import tempfile
 
+from freestanding_loader import freestanding_loader
 from lean_replay import lean_command
 
-LOADER = os.environ.get("BALD_FREESTANDING_LOADER", "/lib64/ld-linux-x86-64.so.2")
+LOADER = freestanding_loader()
 
 LEAF = """
 .data

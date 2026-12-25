@@ -2,14 +2,15 @@
 """Replay one freestanding Bald ET_EXEC startup and teardown against glibc ld.so."""
 
 import argparse
-import os
 from pathlib import Path
 import struct
 import subprocess
 import tempfile
 
+from freestanding_loader import freestanding_loader
 
-LOADER = os.environ.get("BALD_FREESTANDING_LOADER", "/lib64/ld-linux-x86-64.so.2")
+
+LOADER = freestanding_loader()
 
 # The implementation returns its address and the DSO load bias in extra
 # registers. Both are independent of the slot observations in the caller.
