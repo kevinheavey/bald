@@ -18,6 +18,7 @@ structure Simple (o : Options) : Prop where
   definitions : o.definitions = []
   strict : o.tolerant = false ∧ o.ignored = []
   versions : o.versions.active = false
+  kind : o.kind = .exec
 
 variable {x : Inputs} {es : List SystemLink.Entered} {c : Choosing}
 
@@ -46,7 +47,10 @@ theorem collected (like : Like x es) {base : CoreLink.Summary SystemLink.Claim} 
   obtain ⟨noted,size,all⟩ := Resolved.collect_noted c q.wanted
   unfold SystemLink.Request.collect
   rw [none_,List.foldl_nil]
-  obtain ⟨log,h',names,has⟩ := interned (Resolved.longest (Resolved.collect c q.wanted)) noted
+  obtain ⟨_,h1,names1,has1⟩ := interned (Resolved.longest (Resolved.collect c q.wanted)) noted
+  obtain ⟨log,h',names2,has2⟩ := interned (q.shadowed _) h1
+  have names := names2.trans names1
+  have has := fun k m a => has2 k m (has1 k m a)
   -- The order is the script, and then the objects.
   have shape : c.order.toList = .script :: (List.range x.size).map .object := by
     apply List.ext_getElem?
@@ -96,9 +100,12 @@ theorem collected (like : Like x es) {base : CoreLink.Summary SystemLink.Claim} 
       obtain ⟨k,a,b⟩ := this
       exact ⟨k,a,has _ _ b⟩
 
+/-- The names that the layout gives in a program at a fixed address. -/
+def reserved : List (String × Nat) := (SystemLink.registerNames .x86).map (·,2) ++ SystemLink.OutputForm.names {}
+
 /-- What the layout does to a name, after the search. -/
 def after (o : Options) (sections : HashSet String) (g : Global) : Global :=
-  Resolved.overwrite o (Resolved.reserve ((SystemLink.registerNames .x86)++SystemLink.layoutNames) sections g)
+  Resolved.overwrite o (Resolved.reserve reserved sections g)
 
 /-- The loop that collects the names of the sections. -/
 theorem titled_loop (files : Array ObjectFile) (s : String) : (forIn (m := Id) [:files.size] ({} : HashSet String) fun f sections => do
@@ -183,16 +190,16 @@ theorem settled {o : Options} (simple : Simple o) {asked : List Name} (names : �
   obtain ⟨_,_,ok⟩ := bind_ok.mp ok
   obtain ⟨r2,two,ok⟩ := bind_ok.mp ok
   cases ok
-  have request_ : SystemLink.request o = {machine := .x86, roots := SystemLink.roots o ++ o.pulled, source := none, defined := o.definitions.map (·.name), multiple := o.multiple, lld := false} := by
+  have request_ : SystemLink.request o = {machine := .x86, roots := SystemLink.roots o ++ o.pulled, source := none, defined := o.definitions.map (·.name), multiple := o.multiple, lld := false, form := {shared := false, pic := false, static := o.static}} := by
     unfold SystemLink.request
-    rw [simple.machine,simple.script,simple.order]
+    rw [simple.machine,simple.script,simple.order,simple.kind]
+    rfl
   obtain ⟨sections,finish_,titles⟩ : ∃ sections, (r,script) = ({(SystemLink.request o).collect c with
-      globals := ((SystemLink.request o).collect c).globals.map (Resolved.reserve (SystemLink.registerNames .x86++SystemLink.layoutNames) sections)},none) ∧
+      globals := ((SystemLink.request o).collect c).globals.map (Resolved.reserve reserved sections)},none) ∧
       ∀ s : String, sections.contains s = true ↔ ∃ f < ((SystemLink.request o).collect c).files.size, ∃ d ∈ ((SystemLink.request o).collect c).files[f]!.sections,
         d.alloc = true ∧ Resolved.identifier d.name = true ∧ d.name = s := by
     rw [eq,request_]
-    refine ⟨_,rfl,?_⟩
-    exact titled_loop _
+    cases o.static <;> exact ⟨_,rfl,titled_loop _⟩
   cases finish_
   -- No option changes a name.
   unfold Resolved.adjust at one
@@ -376,15 +383,35 @@ def storageOf (l : SystemLink.Linkage) (n : Nat) : Nat × Nat → Option Name :=
 them knows, such as `__GNU_EH_FRAME_HDR`, and no object defines a name that GNU ld's default script assigns, such as `_end`. -/
 structure Supplied (x : Inputs) (o : Options) (ch : Choosing) (sections : HashSet String) (name : String) : Prop where
   known : (ch.owner name).1 = .undefined → ((purpose x (letters name)).isSome = true ↔
-    ((SystemLink.registerNames .x86++SystemLink.layoutNames).contains name ||
+    ((reserved.map (·.1)).contains name ||
       ((name.dropPrefix? "__start_").any fun s => sections.contains s.toString) || (name.dropPrefix? "__stop_").any fun s => sections.contains s.toString) = true)
   own : (ch.owner name).1 = .undefined ∨ Resolved.assignedNames.contains name = false
+  alone : ∀ l s, (ch.owner name).1 ≠ .shared l s
 
 theorem after_name (o : Options) (sections : HashSet String) (g : Global) : (after o sections g).name = g.name := by
   unfold after Resolved.overwrite Resolved.reserve
-  dsimp only
   repeat' split
   all_goals rfl
+
+theorem lookup_there {l : List (String × Nat)} {n : String} {v : Nat} (h : l.lookup n = some v) : (l.map (·.1)).contains n = true := by
+  induction l with
+  | nil => cases h
+  | cons p l ih =>
+    rw [List.lookup_cons] at h
+    rw [List.map_cons,List.contains_cons]
+    split at h
+    · rename_i same; rw [same]; rfl
+    · rw [ih h,Bool.or_true]
+
+theorem lookup_absent {l : List (String × Nat)} {n : String} (h : l.lookup n = none) : ¬ (l.map (·.1)).contains n = true := by
+  induction l with
+  | nil => simp
+  | cons p l ih =>
+    rw [List.lookup_cons] at h
+    rw [List.map_cons,List.contains_cons]
+    split at h
+    · cases h
+    · rename_i other; rw [other,Bool.false_or]; exact ih h
 
 /-- What the layout leaves of the choice of the search. -/
 theorem after_owner {o : Options} {ch : Choosing} {sections : HashSet String} {g : Global} (own : (g.owner,g.weak) = ch.owner g.name)
@@ -392,32 +419,39 @@ theorem after_owner {o : Options} {ch : Choosing} {sections : HashSet String} {g
       if (ch.owner g.name).1 = .undefined ∧ (purpose x (letters g.name)).isSome = true then .layout true else (ch.owner g.name).1 := by
   have owner : g.owner = (ch.owner g.name).1 := by rw [← own]
   have known := sup.known
-  have result : (Resolved.reserve (SystemLink.registerNames .x86++SystemLink.layoutNames) sections g).owner =
+  have edges : Resolved.bound sections g.name = (((g.name.dropPrefix? "__start_").any fun s => sections.contains s.toString) ||
+      (g.name.dropPrefix? "__stop_").any fun s => sections.contains s.toString) := by simp [Resolved.bound]
+  have result : (Resolved.reserve reserved sections g).owner =
       if (ch.owner g.name).1 = .undefined ∧ (purpose x (letters g.name)).isSome = true then .layout true else (ch.owner g.name).1 := by
+    unfold Resolved.reserve
     by_cases none_ : (ch.owner g.name).1 = .undefined
     · have known := known none_
-      by_cases some_ : (purpose x (letters g.name)).isSome = true
-      · have yes := known.mp some_
-        unfold Resolved.reserve
-        dsimp only
-        rw [owner,none_,yes]
-        simp [some_]
-      · have no := Bool.eq_false_iff.mpr fun h => some_ (known.mpr h)
-        unfold Resolved.reserve
-        dsimp only
-        rw [owner,none_,no]
-        simp [some_,owner,none_]
+      rw [Bool.or_assoc,← edges] at known
+      rw [owner,none_]
+      by_cases edge : Resolved.bound sections g.name = true
+      · rw [ite_eq_left (by rw [edge]; rfl),ite_eq_left ⟨rfl,known.mpr (by rw [edge,Bool.or_true])⟩]
+      · rw [Bool.not_eq_true] at edge
+        rw [edge,Bool.or_false] at known
+        rw [edge,ite_eq_right (by simp),ite_eq_left (by rfl)]
+        cases found : reserved.lookup g.name with
+        | some v =>
+          rw [ite_eq_left ⟨rfl,known.mpr (lookup_there found)⟩]
+        | none =>
+          rw [ite_eq_right fun h => lookup_absent found (known.mp h.2)]
+          exact owner.trans none_
     · have e : ((ch.owner g.name).1 == Owner.undefined) = false := by simpa using none_
-      unfold Resolved.reserve
-      dsimp only
-      rw [owner,e]
-      simp [none_,owner]
-  have name : (Resolved.reserve (SystemLink.registerNames .x86++SystemLink.layoutNames) sections g).name = g.name := by
+      rw [owner,ite_eq_right (by
+        cases own : (ch.owner g.name).1 with
+        | undefined => exact absurd own none_
+        | shared l s => exact absurd own (sup.alone l s)
+        | _ => simp),ite_eq_right (by rw [e]; simp),ite_eq_right fun h => none_ h.1]
+      exact owner
+  have name : (Resolved.reserve reserved sections g).name = g.name := by
     unfold Resolved.reserve
-    dsimp only
-    split <;> rfl
+    repeat' split
+    all_goals rfl
   unfold after
-  generalize Resolved.reserve (SystemLink.registerNames .x86++SystemLink.layoutNames) sections g = h at result name ⊢
+  generalize Resolved.reserve reserved sections g = h at result name ⊢
   unfold Resolved.overwrite
   split
   · rename_i set
@@ -433,7 +467,6 @@ theorem after_owner {o : Options} {ch : Choosing} {sections : HashSet String} {g
 
 theorem after_kinds (o : Options) (sections : HashSet String) (g : Global) : (after o sections g).owner = .layout true ∨ (after o sections g).owner = g.owner := by
   unfold after Resolved.overwrite Resolved.reserve
-  dsimp only
   repeat' split
   all_goals first | exact .inl rfl | exact .inr rfl
 

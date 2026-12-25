@@ -66,7 +66,7 @@ def boundary (name : String) : Nat :=
   -- Code uses gp only after a linker shortened it, so any address will do.
   | "__global_pointer$" => (if l.has ".sdata" then l.addr ".sdata" else l.addr ".got.plt")+0x800
   | "_DYNAMIC" => l.addr ".dynamic"
-  | "__ehdr_start" | "__executable_start" => l.base
+  | "__ehdr_start" | "__executable_start" | "__dso_handle" => l.base
   | "_etext" | "etext" | "__etext" => last (·.region == .code)
   | "_edata" | "edata" | "__bss_start" => last fun s => !s.zero
   | "_end" | "end" => last (·.solid)
@@ -86,7 +86,7 @@ def boundary (name : String) : Nat :=
   | "__exidx_start" => l.addr ".ARM.exidx"
   | "__exidx_end" => l.stop ".ARM.exidx"
   | "__GNU_EH_FRAME_HDR" => l.addr ".eh_frame_hdr"
-  | "_TLS_MODULE_BASE_" => l.template
+  | "_TLS_MODULE_BASE_" | "__tdata_start" => l.template
   | _ =>
     match name.dropPrefix? "__start_", name.dropPrefix? "__stop_" with
     | some s, _ => l.addr s.toString

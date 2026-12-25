@@ -1298,7 +1298,11 @@ private def Context.seeds (c : Context) : Result (Array (Step c)) := do
     let size := number c.b (p+16) 8
     let relay := size != own.size && own.kind == 2 && (relayAt c.b c.still s.value).any (·.size == size)
     require (bytes c.b (p+4)/16 == own.binding) s!"different binding of {describe c k}"
-    require ((kind == own.kind || c.indirect k && kind == 10) && bytes c.b (p+5) % 4 == own.visibility % 4 && (size == own.size || relay || !plain && size == 0))
+    -- GNU ld exports a limit of the image like the variable of a library with the same name.
+    let named := (x.plan.place k matches .layout _) && limits.contains (ofLetters want.name) && x.plan.link.source.libraries.any fun l =>
+      l.symbols.any fun y => y.defined && y.name == ofLetters want.name && y.kind == kind && y.size == size
+    require (named && bytes c.b (p+5) % 4 == own.visibility % 4 ||
+        (kind == own.kind || c.indirect k && kind == 10) && bytes c.b (p+5) % 4 == own.visibility % 4 && (size == own.size || relay || !plain && size == 0))
       s!"different type or size of {describe c k}"
     if let .inside f n off := x.plan.place k then
       if let some i := c.atoms[(f,n)]? then
