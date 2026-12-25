@@ -689,15 +689,12 @@ def part_random(test, d):
 def beyond_lld(linker, words, reason):
     """Why the description refuses a file by LLD's rules that has a known fault, or that it doesn't cover."""
     libraries = any(w.endswith(".so") for w in words)
-    names = {w.split("=")[0] for w in words if "=" in w} | {w.split("=")[1] for w in words if w.startswith("--defsym=")}
     if linker == "lld" and "no hash table" in reason and "--dynamic-linker" in words and not libraries:
         return "a program of LLD without a dynamic section, which crashes in the loader"
     if "__wrap_" in reason and any(w.startswith("--wrap") for w in words):
         return "a missing __wrap_ name"
     if reason.endswith("overlapping sections"):
         return "two equal sections that nothing refers to"
-    if re.search(rf"the row of ({'|'.join(map(re.escape, names)) or '$'})$", reason):
-        return "the visibility of a name of --defsym"
     return None
 
 
@@ -720,6 +717,66 @@ def part_missing(test, d, flavors):
                     run(test.directory / k / "ld", *flavors[k], *words, "-o", f"maybe.{k}", cwd=d)
                     asked[k] = " maybe" in run("readelf", "-rW", f"maybe.{k}", cwd=d).stdout
                 assert set(asked.values()) == {bool(kind == ["-shared"] or library) and "nodynamic-undefined-weak" not in option}, (words, asked)
+
+
+def part_named(test, d, flavors):
+    """By LLD's rules, `--defsym x=y` doesn't give x the visibility of y, and COMMON storage stays when a library has a variable of the name, but grows to its size."""
+    (d / "alias.s").write_text(""".globl hidden, protected
+.hidden hidden
+.protected protected
+.data
+hidden: .quad 1
+protected: .quad 2
+.type hidden, @object
+.type protected, @object
+.size hidden, 8
+.size protected, 8
+.quad x, z
+.section .note.GNU-stack
+""")
+    (d / "tentative.s").write_text(".globl _start\n_start: mov v@GOTPCREL(%rip), %rax\n call f@PLT\n.comm v, 4, 4\n.section .note.GNU-stack\n")
+    for name in ("alias", "tentative"):
+        run("as", f"{name}.s", "-o", f"{name}.o", cwd=d)
+
+    def row(path, name):
+        return next(w[2:7] for w in map(str.split, run("readelf", "--dyn-syms", "-W", path, cwd=d).stdout.splitlines()) if len(w) == 8 and w[7] == name)
+
+    def judge(paths, words):
+        p = run(test.main, "--command", ",".join(paths), "ld.lld", *words, cwd=d, ok=False)
+        return [line.startswith("correct ") for line in p.stdout.splitlines()[1:]]
+    words = ["-shared", "alias.o", "--defsym", "x=hidden", "--defsym", "z=protected"]
+    for k in flavors:
+        run(test.directory / k / "ld", *flavors[k], *words, "-o", f"alias.{k}", cwd=d)
+        assert row(f"alias.{k}", "x")[2:4] == row(f"alias.{k}", "z")[2:4] == ["GLOBAL", "DEFAULT"], k
+    # GNU ld follows its own rule.
+    run(test.directory / "bfd" / "ld", *words, "-o", "alias.bfd", cwd=d)
+    assert judge([*(f"alias.{k}" for k in flavors), "alias.bfd"], words) == [True]*len(flavors) + [False]
+    for bind in ("globl", "weak"):
+        for section, value in (("data", ".quad 5, 6, 7, 8"), ("bss", ".skip 32")):
+            (d / "own.s").write_text(f""".{bind} v
+.{section}
+.balign 32
+v: {value}
+.type v, @object
+.size v, 32
+.text
+.globl f
+.type f, @function
+f: mov v@GOTPCREL(%rip), %rax
+ ret
+.section .note.GNU-stack
+""")
+            library = f"lib{bind}{section}.so"
+            run("as", "own.s", "-o", "own.o", cwd=d)
+            run(test.directory / "lld" / "ld", "-shared", "own.o", "-o", library, cwd=d)
+            for inputs in (["tentative.o", library], [library, "tentative.o"]):
+                words = ["--dynamic-linker", "/lib64/ld-linux-x86-64.so.2", *inputs]
+                for k in flavors:
+                    run(test.directory / k / "ld", *flavors[k], *words, "-o", f"tentative.{k}", cwd=d)
+                kept = {k: row(f"tentative.{k}", "v")[0] == "32" for k in flavors}
+                # Bald in LLD mode takes the library's variable if it is strong and has initial values, as GNU ld does.
+                assert kept == {k: k != "bald" or (bind, section) != ("globl", "data") for k in flavors}, (words, kept)
+                assert judge([f"tentative.{k}" for k in flavors], words) == list(kept.values()), words
 
 
 def part_lazy(test, d):
@@ -760,6 +817,7 @@ def part_lazy(test, d):
     for why, n in known.items():
         print(f"  refused {n} times: {why}")
     part_missing(test, d, flavors)
+    part_named(test, d, flavors)
     # Compiler drivers name libgcc_s and libc twice, and the first one behind --as-needed.
     for name, command in (("lazy-cxx", ["g++", "main.o"]), ("lazy-old", ["g++", "-no-pie", "-Wl,--as-needed", "main.o", "-lm"]), ("lazy-lib", ["g++", "-shared", "-fPIC", "shared.o"])):
         if name == "lazy-lib":
