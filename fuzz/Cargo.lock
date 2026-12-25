@@ -711,7 +711,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-pe-values"
-version = "25.0.0"
+version = "26.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",

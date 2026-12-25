@@ -93,7 +93,7 @@ bald-args-pe-conflicts = { path = "crates/bald-args-pe-conflicts", version = "39
 bald-args-pe-lld = { path = "crates/bald-args-pe-lld", version = "17.0.0" }
 bald-args-pe-mingw = { path = "crates/bald-args-pe-mingw", version = "45.0.0" }
 bald-args-pe-options = { path = "crates/bald-args-pe-options", version = "27.0.0" }
-bald-args-pe-values = { path = "crates/bald-args-pe-values", version = "25.0.0" }
+bald-args-pe-values = { path = "crates/bald-args-pe-values", version = "26.0.0" }
 bald-args-plain = { path = "crates/bald-args-plain", version = "9.0.0" }
 bald-args-exports = { path = "crates/bald-args-exports", version = "2.0.0" }
 bald-args-tables = { path = "crates/bald-args-tables", version = "7.0.0" }
