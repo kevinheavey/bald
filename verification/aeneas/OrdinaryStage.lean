@@ -86,6 +86,9 @@ theorem placed (total : SectionKeys.Total σ)
               (∀ (k : Nat) s s', outs.val[k]? = some s → DefaultOrder.Kept now s s' → loaded s' →
                 LayoutRelro.Fits uses (DefaultStage.ruled o bss) T k s') →
               LayoutPlaces.Covered uses (outs.val.map staged) a.outputs (LayoutRelro.range A.relro)) ∧
+            -- It lies in one writable LOAD.
+            (o.relro = true → Plain o T ss → A.relro.size.val ≠ 0 → ∃ g ∈ a.segments, g.flags.val &&& 2 ≠ 0 ∧ g.vaddr.val ≤ A.relro.address.val ∧
+              A.relro.address.val < g.vaddr.val + g.memsz.val ∧ A.relro.address.val + A.relro.size.val ≤ g.vaddr.val + g.memsz.val) ∧
             Ends (DefaultStage.ruled o bss) T ss ss' a ∧
             (o.separate = .Loadable → ∀ h ∈ a.loads, h.segment.offset + h.segment.filesz ≤ a.finish) ∧ (o.relro = true → DefaultStage.Fenced A.relro a) ∧
             (∃ low ≤ UScalar.val (ty := .U64) o.base, UScalar.val (ty := .U64) o.base < low + UScalar.val (ty := .U64) o.pages.load ∧ Held low A.memory.val ((ss.map LoadCosts.hang).sum + o.word.val) a) ∧
@@ -172,7 +175,8 @@ theorem placed (total : SectionKeys.Total σ)
     have g : (T s).relro = true := ((Bool.and_eq_true _ _).mp g).2
     have small := (good s (in_ m)).1.small (.inl (by rw [(tests s).1,g]))
     exact ⟨(allocated_bit s).mpr small.1,(wrote s).mpr small.2.1⟩
-  have shields (plain : Plain o T ss) : DefaultStage.Shields (DefaultStage.ruled o bss) T ss ss' A.relro := by
+  have both (plain : Plain o T ss) : DefaultStage.Shields (DefaultStage.ruled o bss) T ss ss' A.relro ∧ (A.relro.size.val ≠ 0 →
+      Lodged (DefaultStage.ruled o bss) T ss ss' (A.segments.val.map fun g => final (DefaultCalls.mapped g)) A.relro.address.val (A.relro.address.val + A.relro.size.val)) := by
     refine protected_ ⟨fun i m j s u t p q _ le lt f h f' mark open_ shut => ?_,fun i s _ f is => ⟨?_,fun lazy_ => ?_⟩⟩ fun i j s t lt f f' l mark shut m a b => ?_
     · -- After the first section that stays writable, RELRO protects nothing more.
       have relro : o.relro = true := ((Bool.and_eq_true _ _).mp shut.2.2).1
@@ -246,7 +250,7 @@ theorem placed (total : SectionKeys.Total σ)
           · exact ((Bool.and_eq_true _ _).mp ((ahead relro).before m j x t lt' h f' lx own wx (.inl shut.2.2))).2
         have := plain.stored x (List.mem_of_getElem? h) kept zero
         rw [own] at this; cases this
-  refine ⟨loaded_,last,finish,bss,ss,ss',out,row,loads,shields,filed,fun a outputs segments ends paged heads => ?_⟩
+  refine ⟨loaded_,last,finish,bss,ss,ss',out,row,loads,fun p => (both p).1,filed,fun a outputs segments ends paged heads => ?_⟩
   obtain ⟨sited,covers,alone,runs,closed,extent,fenced,held⟩ := all_ a outputs segments ends paged heads
   -- There are at most 20 LOADs.
   have few : v.val.length ≤ 20 := by
@@ -288,10 +292,19 @@ theorem placed (total : SectionKeys.Total σ)
       unfold SectionLoads.perm
       rw [show SectionLoads.writable (grouped s) = SectionLoads.writable (grouped t) from w,
         show ((grouped s).flags &&& 4#u64 != 0#u64) = ((grouped t).flags &&& 4#u64 != 0#u64) from x]
-  refine ⟨sited.earlier (by simp [len]) fun k x y f f' => ?_,alone,?threads,?relro,closed,extent,fun relro => fenced (ahead relro),held,?_⟩
+  refine ⟨sited.earlier (by simp [len]) fun k x y f f' => ?_,alone,?threads,?relro,?lodged,closed,extent,fun relro => fenced (ahead relro),held,?_⟩
+  case lodged =>
+    intro relro plain some_
+    obtain ⟨g,mg,i,s,s',f,f',guard,live,-,flags,lo,hi,stop⟩ := (both plain).2 some_
+    refine ⟨g,by rw [segments]; exact mg,?_,lo,hi,stop⟩
+    obtain ⟨fl,-,-⟩ := loads.keeps.2 i s s' f f'
+    have w := (ahead relro).writes s (List.mem_of_getElem? f) (by rw [allocated_bit,← fl]; exact live.1) guard
+    rw [← fl] at w
+    rw [flags,LayoutPlaces.access_bits,w]
+    cases s'.flags.val.testBit 2 <;> decide
   case relro =>
     intro relro own plain uses fits
-    refine LayoutRelro.covered (order := order.slice) (shields plain) covers (fenced (ahead relro)) relro paged.small own loads.keeps
+    refine LayoutRelro.covered (order := order.slice) (both plain).1 covers (fenced (ahead relro)) relro paged.small own loads.keeps
       (fun i s s' f g t => (ahead relro).still i s s' f g ((Bool.and_eq_true _ _).mpr ⟨relro,t⟩)) (fun i id s h f l => ?_) _
     obtain ⟨n,h',g⟩ := fetch f
     obtain ⟨x,q,kept⟩ := back g

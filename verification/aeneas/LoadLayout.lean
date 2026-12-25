@@ -348,6 +348,11 @@ def OneLoad (rules : plain.Rules) (T : Section → plain.Traits) (gs : List Segm
   ∀ (m n : Nat) g h i j s t, m < n → gs[m]? = some g → gs[n]? = some h → Within g i → Within h j → ss[i]? = some s → ss[j]? = some t →
     Guarded rules (T s) → ¬shielded rules T t
 
+/-- The RELRO range `(x,e)` lies in one of the first `n` LOADs, and starts with a section there. -/
+def Homed (rules : plain.Rules) (T : Section → plain.Traits) (n : Nat) (gs gs' : List Segment) (ss ss' : List Section) (x e : Nat) : Prop :=
+  ∃ (k : Nat) (g g' : Segment) (i : Nat) (s s' : Section), k < n ∧ gs[k]? = some g ∧ gs'[k]? = some g' ∧ Within g i ∧ ss[i]? = some s ∧ ss'[i]? = some s' ∧
+    lives s' ∧ s'.addr.val = x ∧ Guarded rules (T s) ∧ Mir.up e rules.pages.relro.val ≤ g'.vaddr.val + g'.memsz.val
+
 /-- The first `n` LOADs have places. -/
 structure Laid (rules : plain.Rules) (T : Section → plain.Traits) (order : Slice Id) (n : Nat) (gs gs' : List Segment)
     (c c' : plain.Cursor) (ss ss' : List Section) : Prop where
@@ -358,6 +363,9 @@ structure Laid (rules : plain.Rules) (T : Section → plain.Traits) (order : Sli
   quiet : Quiet rules T ss (Covered gs n) c c'
   range : c.relro_start = none → OneRun rules T order ss (Covered gs n) → OneLoad rules T gs ss → Ranged rules T ss ss' (Covered gs n) false c'
   length : gs'.length = gs.length
+  /-- RELRO protects memory of one LOAD. -/
+  home : c.relro_start = none → OneRun rules T order ss (Covered gs n) → OneLoad rules T gs ss → ∀ x, c'.relro_start = some x →
+    Homed rules T n gs gs' ss ss' x.val c'.relro_end.val
   rest : ∀ k, n ≤ k → gs'[k]? = gs[k]?
   mapped : ∀ k g g', k < n → gs[k]? = some g → gs'[k]? = some g' → Mapped rules ss' g g' ∧
     g'.vaddr.val + g'.memsz.val ≤ c'.address.val ∧ g'.offset.val + g'.filesz.val ≤ c'.offset.val
@@ -413,8 +421,21 @@ theorem Laid.next {rules T order gs gs' c c₁ c₂ ss ss₁ ss₂} {n : Nat} {g
   have fresh i (h : Within g i) : ss₁[i]? = ss[i]? := x.spread.rest i fun w => absurd (early i i w h) (lt_irrefl _)
   have a₁ := x.later
   have a₂ := y.later
+  have over_ (none_ : c.relro_start = none) (one : OneRun rules T order ss (Covered gs (n + 1))) (load : OneLoad rules T gs ss) :
+      Ranged rules T ss ss₂ (Covered gs (n + 1)) false c₂ ∧ Ranged rules T ss₁ ss₂ (Within g) false c₂ ∧
+        (c₁.relro_start ≠ none → c₂.relro_end = c₁.relro_end) := by
+    have r₁ := x.range none_ (one.mono fun i h => (split i).mpr (.inl h)) load
+    obtain ⟨w,b⟩ := y.starts
+    have one₂ := one.mono fun i h => (split i).mpr (.inr h)
+    obtain ⟨r₂,over⟩ := y.range ⟨fun i k j s u t p q r le lt f h f' => one₂.run i k j s u t p q r le lt ((fresh i p).symm.trans f) ((fresh k q).symm.trans h)
+        ((fresh j r).symm.trans f'),fun i s p f => one₂.kinds i s p ((fresh i p).symm.trans f)⟩ ⟨r₁.ending,fun h j t q f mark => by
+      obtain ⟨_,a⟩ := x.starts
+      obtain ⟨z,is⟩ := Option.ne_none_iff_exists'.mp h
+      obtain ⟨-,⟨i,s,⟨m,g₀,lt,f₀,p⟩,fi,-,guard,-⟩,-,-⟩ := a.fresh none_ z is
+      exact load m n g₀ g i j s t lt f₀ at_ p q fi ((fresh j q).symm.trans f) guard mark,r₁.low⟩
+    exact ⟨r₁.join r₂ split kept fresh x.spread (Nat.le_refl _) y.spread over b,r₂,over⟩
   refine ⟨(x.spread.join y.spread early ⟨a₁.1,le_rfl,a₂.1⟩ ⟨a₁.2,le_rfl,a₂.2⟩).cast split,⟨?_,?_⟩,
-    ⟨by omega,by omega⟩,?_,?_,?_,by simp [x.length],fun k h => by rw [old k (by omega)]; exact x.rest k (by omega),?_,?_,?_,?_,?_,?_,fun k h lt f => ?_⟩
+    ⟨by omega,by omega⟩,?_,?_,?_,by simp [x.length],fun none_ one load z is => ?_,fun k h => by rw [old k (by omega)]; exact x.rest k (by omega),?_,?_,?_,?_,?_,?_,fun k h lt f => ?_⟩
   · intro _ i s s' h f f' z
     rcases (split i).mp h with h|h
     · rw [kept i h] at f'
@@ -442,16 +463,22 @@ theorem Laid.next {rules T order gs gs' c c₁ c₂ ss ss₁ ss₂} {n : Nat} {g
   · obtain ⟨_,b⟩ := y.starts
     exact x.quiet.join (fun h m j t q f => y.quiet h m j t q ((fresh j q).trans f)) b fun i => (split i).mp
   · intro none_ one load
-    have r₁ := x.range none_ (one.mono fun i h => (split i).mpr (.inl h)) load
-    obtain ⟨w,b⟩ := y.starts
-    have one₂ := one.mono fun i h => (split i).mpr (.inr h)
-    obtain ⟨r₂,over⟩ := y.range ⟨fun i k j s u t p q r le lt f h f' => one₂.run i k j s u t p q r le lt ((fresh i p).symm.trans f) ((fresh k q).symm.trans h)
-        ((fresh j r).symm.trans f'),fun i s p f => one₂.kinds i s p ((fresh i p).symm.trans f)⟩ ⟨r₁.ending,fun h j t q f mark => by
-      obtain ⟨_,a⟩ := x.starts
-      obtain ⟨z,is⟩ := Option.ne_none_iff_exists'.mp h
-      obtain ⟨-,⟨i,s,⟨m,g₀,lt,f₀,p⟩,fi,-,guard,-⟩,-,-⟩ := a.fresh none_ z is
-      exact load m n g₀ g i j s t lt f₀ at_ p q fi ((fresh j q).symm.trans f) guard mark,r₁.low⟩
-    exact r₁.join r₂ split kept fresh x.spread (Nat.le_refl _) y.spread over b
+    exact (over_ none_ one load).1
+  · obtain ⟨-,r₂,over⟩ := over_ none_ one load
+    obtain ⟨_,b⟩ := y.starts
+    cases h : c₁.relro_start with
+    | none =>
+      obtain ⟨s',⟨i,s,p,f,f',guard,-⟩,live,e⟩ := b.fresh h z is
+      refine ⟨n,g,g',i,s,s',by omega,at_,new,p,(fresh i p).symm.trans f,f',live,(congrArg UScalar.val e).symm,guard,?_⟩
+      have far := r₂.ending (by rw [is]; simp)
+      simp only [Bool.false_eq_true,ite_false] at far
+      rw [y.ends.1]; exact far
+    | some w =>
+      have same : c₂.relro_start = some w := b.kept w h
+      obtain rfl := Option.some.inj (is.symm.trans same)
+      obtain ⟨k,g₀,g₀',i,s,s',lt,f₀,f₀',p,f,f',rest⟩ := x.home none_ (one.mono fun i h => (split i).mpr (.inl h)) load z h
+      rw [over (by rw [h]; simp)]
+      exact ⟨k,g₀,g₀',i,s,s',by omega,f₀,by rw [old k (by omega)]; exact f₀',p,f,by rw [kept i ⟨k,g₀,lt,f₀,p⟩]; exact f',rest⟩
   · intro k h h' lt f f'
     by_cases e : k = n
     · subst e
@@ -545,7 +572,7 @@ theorem laid {F : Type} (inst : core.ops.function.Fn F Section plain.Traits) (f 
       Spread.none _ _ _ (fun i h => by obtain ⟨_,_,lt,_⟩ := h; omega) _ _ _ _,
       ⟨fun _ i _ _ h => by obtain ⟨_,_,lt,_⟩ := h; omega,fun i _ _ _ _ _ h => by obtain ⟨_,_,lt,_⟩ := h; omega⟩,
       ⟨le_rfl,le_rfl⟩,⟨⟨0#u64,0#u64,false,false,none⟩,fun _ h => h,fun h a k => absurd (h.symm.trans k) (by simp),by simp⟩,
-      fun _ _ _ _ h => by obtain ⟨_,_,lt,_⟩ := h; omega,fun e _ _ => .empty (fun i h => by obtain ⟨_,_,lt,_⟩ := h; omega) (fun h => absurd e h) (fun a h => absurd (e.symm.trans h) (by simp)),rfl,fun _ _ => rfl,fun k _ _ lt => absurd lt (by omega),fun _ _ => by simp only [Nat.zero_mul,Nat.add_zero]; exact Nat.le_add_right ..,fun _ _ _ _ _ _ h => by obtain ⟨_,_,lt,_⟩ := h; omega,fun _ k _ _ _ lt => absurd lt (by omega),
+      fun _ _ _ _ h => by obtain ⟨_,_,lt,_⟩ := h; omega,fun e _ _ => .empty (fun i h => by obtain ⟨_,_,lt,_⟩ := h; omega) (fun h => absurd e h) (fun a h => absurd (e.symm.trans h) (by simp)),rfl,fun e _ _ _ k => absurd (e.symm.trans k) (by simp),fun _ _ => rfl,fun k _ _ lt => absurd lt (by omega),fun _ _ => by simp only [Nat.zero_mul,Nat.add_zero]; exact Nat.le_add_right ..,fun _ _ _ _ _ _ h => by obtain ⟨_,_,lt,_⟩ := h; omega,fun _ k _ _ _ lt => absurd lt (by omega),
         fun _ k _ lt => absurd lt (by omega),fun k _ _ _ _ lt => absurd lt (by omega),fun k _ lt => absurd lt (by omega)⟩,fun _ _ _ lt => absurd lt (by omega)⟩
   · obtain ⟨⟨r,x,y,z⟩,run,q⟩ := goal
     exact ⟨r,x,y,z,run,q⟩

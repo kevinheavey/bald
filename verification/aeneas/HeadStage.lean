@@ -35,7 +35,7 @@ theorem headed (now : Bool) (outsecs : Slice Step.Section) (order : Slice LoadBo
         (base'.val ≤ base.val ∧ base'.val % rules.pages.load.val = 0 ∧ base.val < base'.val + rules.pages.load.val) ∧ size.val + base'.val = c.offset.val + base.val ∧
         (res = .Ok () → c'.address.val < 2^47 → ∀ w : alloc.vec.Vec Seg.Segment, w.val = segs'.val.map closed →
           ∃ v₂ finish ss', bald_layout_segments.omit_empty_loads w (over grouped outs') order c'.offset headers = ok (v₂,finish) ∧
-            LoadBody.Ordered outs' order ss' ∧ LoadBody.Others order outsecs outs' ∧ Starts rules T ss ss' c c' ∧ Protects rules T order ss ss' c c' ∧ Padded rules order ss ss' ∧ Near rules T order ss ss' v.val.length c.address.val c'.address.val ∧
+            LoadBody.Ordered outs' order ss' ∧ LoadBody.Others order outsecs outs' ∧ Starts rules T ss ss' c c' ∧ Protects rules T order ss ss' c c' (v₂.val.map final) ∧ Padded rules order ss ss' ∧ Near rules T order ss ss' v.val.length c.address.val c'.address.val ∧
             ∀ a : BaldStage.Addresses, a.segments = v₂.val.map final → a.finish = finish.val → Paged a rules.pages.load.val →
               Laid (ss.map staged) (ss'.map staged) a size.val ∧ Ends rules T ss ss' a ∧
                 (rules.separate = .Loadable → ∀ h ∈ a.loads, h.segment.offset + h.segment.filesz ≤ a.finish) ∧

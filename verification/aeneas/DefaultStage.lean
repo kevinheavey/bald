@@ -125,10 +125,11 @@ structure Shields (rules : DefaultCalls.Rules) (T : Step.Section → bald_layout
   leaves : ∀ (i : Nat) (s s' : Step.Section), ss[i]? = some s → ss'[i]? = some s' → loaded s' → LoadBody.exposed rules T s → 0 < s'.size.val → r.size.val ≠ 0 →
     r.address.val ≤ s'.addr.val → ∃ n ≤ s'.size.val, (n = 0 ∨ (T s).lazy = true ∧ n = rules.lazy.val) ∧ r.address.val + r.size.val ≤ s'.addr.val + n
 
-/-- The range has `Shields` if RELRO protects one run of sections in one LOAD. -/
+/-- The range has `Shields` if RELRO protects one run of sections in one LOAD, and lies in that. -/
 def Protected (rules : DefaultCalls.Rules) (T : Step.Section → bald_layout_builtin_step.plain.Traits) (order : Slice LoadBody.Id) (ss ss' : List Step.Section)
-    (r : Relro) : Prop :=
-  RelroRange.OneRun rules T order ss (fun k => ∃ s, ss[k]? = some s ∧ loaded s) → Sealed rules T ss → Shields rules T ss ss' r
+    (segs : List Out.Segment) (r : Relro) : Prop :=
+  RelroRange.OneRun rules T order ss (fun k => ∃ s, ss[k]? = some s ∧ loaded s) → Sealed rules T ss →
+    Shields rules T ss ss' r ∧ (r.size.val ≠ 0 → Lodged rules T ss ss' segs r.address.val (r.address.val + r.size.val))
 
 /-- `assign` gives the output sections, the LOADs and the RELRO range of stage 85. The end of the loaded part of the file
 is `finish`. The sections that the link does not load follow it. -/
@@ -140,7 +141,7 @@ theorem assigned {outs : Slice Step.Section} {order : Slice LoadBody.Id} {ss : L
     {g : alloc.vec.Vec Given.Segment} (is : g.val = v.val.map back) {A : Addresses} {outs₂ : Slice Given.Section}
     (run : assign (σ := Unit) (over given outs) order g o = ok (.Ok A,outs₂)) (low : A.memory.val < 2^47) :
     ∃ (outs' final_ : Slice Step.Section) (finish : Std.U64) (bss : Option Std.Usize) (ss' : List Step.Section), outs₂ = over given final_ ∧
-      Loads outs outs' order o bss T v.val.length A.memory.val ss ss' ∧ Protected (ruled o bss) T order ss ss' A.relro ∧
+      Loads outs outs' order o bss T v.val.length A.memory.val ss ss' ∧ Protected (ruled o bss) T order ss ss' (A.segments.val.map fun g => final (mapped g)) A.relro ∧
       FilePlaces.Placed (over filed outs') (over filed final_) order finish.val A.file.val ∧
       ∀ a : BaldStage.Addresses, a.outputs = final_.val.map staged → a.segments = A.segments.val.map (fun g => final (mapped g)) →
         a.finish = finish.val → Paged a (UScalar.val (ty := .U64) o.pages.load) → a.headers ≤ o.headers.val →
@@ -306,8 +307,8 @@ theorem assigned {outs : Slice Step.Section} {order : Slice LoadBody.Id} {ss : L
           have le := le x rfl
           obtain ⟨z,a,b,e⟩ := Straight.minus64 up x (by omega)
           rw [b]; omega
-  have shields : Protected (ruled o bss) T order ss ss' ⟨start,spot,length⟩ := fun one sealed => by
-    have r := protects rfl one sealed
+  have shields : Protected (ruled o bss) T order ss ss' (w.val.map final) ⟨start,spot,length⟩ := fun one sealed => by
+    obtain ⟨r,lodged⟩ := protects rfl one sealed
     have page : 0 < UScalar.val (ty := .U64) o.pages.relro := valid_pos R.pages.2.1
     have L := (laid (alone (w.val.map final) (UScalar.val (ty := .U64) o.pages.load) file'.val) rfl rfl
       ⟨R.small,Nat.dvd_refl _,R.pages.1⟩).1
@@ -317,7 +318,7 @@ theorem assigned {outs : Slice Step.Section} {order : Slice LoadBody.Id} {ss : L
       refine ⟨(allocated_bit s').mp l,(overlay_bits s').mp ?_,by have := h.2.1; show 0 < s'.size.val; omega⟩
       rw [← h.1]; unfold LoadPlace.overlay LoadPlace.zero; rw [fl,ty]
     rcases range_ with ⟨z,z',off⟩|⟨is,stop⟩
-    · refine ⟨fun h => absurd z' h,fun i s s' f f' l h => ?_,fun _ _ _ _ _ _ _ _ h => absurd z' h⟩
+    · refine ⟨⟨fun h => absurd z' h,fun i s s' f f' l h => ?_,fun _ _ _ _ _ _ _ _ h => absurd z' h⟩,fun h => absurd z' h⟩
       exfalso
       rcases off with off|off
       · exact (r.covers i s s' ⟨s',f',l⟩ f f' h).1 off
@@ -325,8 +326,10 @@ theorem assigned {outs : Slice Step.Section} {order : Slice LoadBody.Id} {ss : L
         rw [show (ruled o bss).relro = o.relro from rfl,off] at this; cases this
     have stop := stop r.low
     have reach : c'.relro_end.val ≤ start.val + length.val := by rw [stop]; exact (aligned _ _ page).1
-    refine ⟨fun _ => by show (start.val + length.val) % _ = 0; rw [stop]; exact (aligned _ _ page).2.1,fun i s s' f f' l h => ⟨?_,?_⟩,
-      fun i s s' f f' l h live _ le => ?_⟩
+    refine ⟨⟨fun _ => by show (start.val + length.val) % _ = 0; rw [stop]; exact (aligned _ _ page).2.1,fun i s s' f f' l h => ⟨?_,?_⟩,
+      fun i s s' f f' l h live _ le => ?_⟩,fun _ => by
+        show Lodged _ _ _ _ _ start.val (start.val + length.val)
+        rw [stop]; exact lodged start is⟩
     · -- The range starts at the first section that it protects.
       obtain ⟨k,s₀,s₀',f₀,f₀',l₀,e,-,first_⟩ := starts rfl _ is
       show start.val ≤ _
@@ -345,7 +348,10 @@ theorem assigned {outs : Slice Step.Section} {order : Slice LoadBody.Id} {ss : L
     · exact le_trans (r.covers i s s' ⟨s',f',l⟩ f f' h).2 reach
     · obtain ⟨-,n,small,lazy_,far⟩ := r.leaves i s s' start ⟨s',f',l⟩ f f' h live is le
       exact ⟨n,small,lazy_,by show start.val + length.val ≤ _; rw [stop]; exact far⟩
-  refine ⟨outs',over unfiled outs₅,file',bss,ss',by rw [over_comp],⟨row',others,runB,padded,keeps,aligns_,isA ▸ near⟩,shields,by rw [there]; exact placed,fun a outputs segments ends paged heads => ?_⟩
+  refine ⟨outs',over unfiled outs₅,file',bss,ss',by rw [over_comp],⟨row',others,runB,padded,keeps,aligns_,isA ▸ near⟩,?shields,by rw [there]; exact placed,fun a outputs segments ends paged heads => ?_⟩
+  case shields =>
+    refine (congrArg (fun l => Protected (ruled o bss) T order ss ss' l ⟨start,spot,length⟩) ?_).mpr shields
+    rw [vec_val,List.map_map]; rfl
   have segments : a.segments = w.val.map final := by
     rw [segments,vec_val,List.map_map]; rfl
   let a₀ : BaldStage.Addresses := { a with outputs := outs'.val.map staged }
