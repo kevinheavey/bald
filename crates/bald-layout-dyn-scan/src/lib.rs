@@ -323,6 +323,13 @@ pub fn scan_prepare(
                     remember_nonexported(gidx, g, Some(symver));
                     return None;
                 };
+                // A program can export a weak thread-local symbol that nothing defines, for a library loaded later. Only a
+                // definition has one of the script's versions: the loader would look for `x@V1` in that library.
+                let version = if matches!(g.def, Definition::WeakUndef) {
+                    bald_version_script::ExportVersion::Base
+                } else {
+                    version
+                };
                 Some((
                     GlobalId::from_usize_unchecked(gidx),
                     version,
