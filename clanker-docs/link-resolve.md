@@ -70,7 +70,8 @@ assume the site's role as a call or pointer and the supplied placement.
   [Replay.exact](../verification/LinkResolveReplay.lean) proves that such a run
   loads the reference's members, in the same order. The first two leave
   out tentative (COMMON) definitions, and archives with a name in two members. The replay has both. A name in two
-  members goes to the next one behind the member that wants it, and then around, as in `later_provider`. The model has
+  members goes to the next one behind the member that wants it, and then around, as in `later_provider`. The model has no
+  owner for a name. It says instead what `after_provider` and `admits` check before Bald loads a second member with a name. It also has
   no record of names that were already defined when the scan passed them (`skipped`), which in random links mattered only for a name with a weak, a COMMON
   and a strong definition. The claims leave such links out (`Overtaken`).
   [finish_passes](../verification/LinkReferenceArchives.lean) says that
@@ -173,16 +174,17 @@ whose result it used:
 In GNU mode 42 of the 66 start with `settle_in_scan_order`. The other 24 take it after a first drain, which called `speculate` in 8.
 No link reached `bald_resolve_extract_unordered::drain` or `lld_order::settle`.
 
-`Replay` is written by hand after `settle_in_scan_order`. Its parts stand for these functions. The rows that name a proof have one about the Rust:
+`Replay` is written by hand after `settle_in_scan_order`, and [ScanReplay](../verification/aeneas/ScanReplay.lean) proves that each round of the loop
+takes its steps ([with these assumptions](lean-linker-roadmap.md#stream-10-rust-equivalence)). Its parts stand for these functions. The rows that name a proof have one about the Rust:
 
 | `Replay` | Rust |
 | --- | --- |
 | The queue, and that the earliest item comes first | `Waiting::push`, `pop` and `discard_current` ([ScanTurn](../verification/aeneas/ScanTurn.lean)) |
 | `Due` and `Due.next` | `Visit`, `ScanOrder::next_visit` and `next_sweep` ([ScanVisits](../verification/aeneas/ScanVisits.lean)) |
-| `Seeds`: the first turn of each reference | `wait_for_first_visits` |
+| `Seeds`: the first turn of each reference | `wait_for_first_visits` ([ScanFirst](../verification/aeneas/ScanFirst.lean)) |
 | `drop` | `has_turn` ([ScanDrop](../verification/aeneas/ScanDrop.lean), except for COMMON symbols), and `serial_step` where it loads nothing |
 | `drop` for a COMMON symbol, which can wait again | `wait_for_strong` |
-| `load`, with the owners of names | `serial_step`, `OrderedRecord::record` ([ScanRecord](../verification/aeneas/ScanRecord.lean), for `raise_and_record_definitions`) |
+| `load` | `serial_step` ([ServeScan](../verification/aeneas/ServeScan.lean)), `OrderedRecord::record` ([ScanRecord](../verification/aeneas/ScanRecord.lean)) |
 | `ThenAll`: what a loaded member asks for | `append_rows`, `wait_for_next_visits` with `later_provider` ([ScanWait](../verification/aeneas/ScanWait.lean), for any `later_provider`) |
 | Left out | `Skipped`, `GroupPasses::allows`, linker scripts (`map_walk`) |
 

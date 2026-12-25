@@ -349,7 +349,13 @@ if no name is contested, and [LinkResolveReplay](../verification/LinkResolveRepl
     `BALD_INTERNAL_VERIFY_UNORDERED`). No stage statement mentions them.
   - [All 66 links with a C library](link-resolve.md#which-code-chooses-the-archive-members) of the survey end in
     `settle_in_scan_order` in GNU mode, and in `onepass::decide` in LLD mode. `speculate` decided none.
-- `settle_in_scan_order` takes the steps of `Replay`, compared by reading. The queue does give each reference its turn when the scan
+- [ScanReplay](../verification/aeneas/ScanReplay.lean) proves that `settle_in_scan_order` takes the steps of `Replay` (`rounds_exact`),
+  for links without COMMON symbols and without a name in two members of one archive. It assumes the calls in `Inputs` that no proof covers,
+  that no visit is skipped (`ScanDrop.Open`), and that no open reference leads back to an archive that GNU ld has passed for good (`Calm`).
+  A round is written as the Rust calls in it. That the loop makes these rounds is still compared by reading, and so is how it starts.
+  It needs no assumption that a name is uncontested: `Replay` says what `admits` and `after_provider` check, and
+  [its proof](../verification/LinkResolveReplay.lean) shows that this is enough.
+  The queue gives each reference its turn when the scan
   comes to its member ([ScanTurn](../verification/aeneas/ScanTurn.lean), with a model of `BinaryHeap`), if the table orders the
   archives as the command does (`Placed`). The steps `wait_for_next_visits` ([ScanWait](../verification/aeneas/ScanWait.lean)) and
   `has_turn` ([ScanDrop](../verification/aeneas/ScanDrop.lean)) have proofs too, and so has what a loaded member's
@@ -357,8 +363,8 @@ if no name is contested, and [LinkResolveReplay](../verification/LinkResolveRepl
   [ServeScan](../verification/aeneas/ServeScan.lean) proves that `serial_step` does this and queues what the member needs.
   It does the same with the prepared lists of [definitions](../verification/aeneas/ScanListed.lean) and
   [references](../verification/aeneas/ScanAppend.lean), but no proof covers `MemberLists`, which makes them.
-  [ScanFirst](../verification/aeneas/ScanFirst.lean) covers `wait_for_first_visits`. Not yet proved are COMMON symbols
-  and the loop that joins these steps. In particular, `GroupPasses::allows` skips no pass
+  [ScanFirst](../verification/aeneas/ScanFirst.lean) covers `wait_for_first_visits`. Not yet proved are COMMON symbols,
+  and that `GroupPasses::allows` skips no pass
   over a group in which an open reference has its turn.
 - The ranks and archive starts in `ScanOrder` are the places of the inputs in the command (`Seated`), and the queue has no
   reference that a passed archive alone could serve, which `Asks` excludes (`Passed`).
