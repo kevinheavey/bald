@@ -239,7 +239,7 @@ def dynamic : List (Nat × Nat) :=
       -- The count covers only entries which stay in this table.
       when (!o.relr && relative != 0) [(if x.machine.inPlace then 0x6ffffffa else 0x6ffffff9,relative)]) ++
     when (has ".relr.dyn") [(36,l.addr ".relr.dyn"),(35,l.size ".relr.dyn"),(37,x.machine.word)] ++
-    when (flags != 0) [(30,flags)] ++ when (flags1 != 0) [(0x6ffffffb,flags1)] ++
+    when (flags != 0) [(30,flags)] ++ when (flags1 != 0) [(0x6ffffffb,flags1)] ++ when o.lone [(0x6ffffdf4,1)] ++
     when (has ".gnu.version") [(0x6ffffff0,l.addr ".gnu.version")] ++
     when (has ".gnu.version_d") [(0x6ffffffc,l.addr ".gnu.version_d"),(0x6ffffffd,x.tables.defCount)] ++
     when (has ".gnu.version_r") [(0x6ffffffe,l.addr ".gnu.version_r"),

@@ -222,6 +222,7 @@ Supported: `now` `lazy` `relro` `norelro` `defs` `undefs` `muldefs` `execstack` 
 `max-page-size` `pack-relative-relocs` `nopack-relative-relocs` `nocopyreloc` `origin` `global` `globalaudit`
 `dynamic-undefined-weak` `nodynamic-undefined-weak`
 `initfirst` `interpose` `loadfltr` `nodefaultlib` `nodelete` `nodlopen` `nodump` `ibt` `force-ibt` `shstk`
+`unique` `nounique` (in LLD's mode without effect, as in LLD)
 
 Accepted without effect, because the output already behaves that way or only its layout would change:
 `separate-code` `noseparate-code` `separate-loadable-segments` `common-page-size` `ibtplt` `text` `notext`
