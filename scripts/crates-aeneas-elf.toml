@@ -1282,6 +1282,54 @@ modules = { Straight = [], LoopRounds = [], FirstUses = [], SlotPlaces = [], Loo
 "std.collections.hash.map.HashMap.reserve" = "fun m _ => ok m"
 "std.collections.hash.set.HashSet.is_empty" = "fun s => ok s.keys.isEmpty"
 
+# The section of the GOT, and how many thread-local records the loader gets for its words.
+[layout-dyn-got]
+labels = true
+roots = ["crate::configure_got_section", "crate::count_tls_relocations"]
+include = ["bald_got_key::_", "bald_input_types::_", "bald_id::_", "bald_elf_types::_", "bald_got_types::_", "bald_layout_types::_", "bald_resolve_types::_", "bald_layout_script_types::OutSecs", "bald_layout_merge_types::_", "bald_output_section_bits::_", "bald_address_domains::_"]
+opaque = ["bald_got_key::_::hash", "bald_resolve_types::_::lookup", "bald_layout_script_types::_::get_payload_sec"]
+types = [
+    "bald_gc_edges.parent.ParentWord",
+    "bald_input_name.NameHashKeys",
+    "bald_input_storage.ArenaAlloc",
+    "bald_resolve_names.KeyedNames",
+    "bald_resolve_names.ShardEntry",
+]
+functions = ["bald_resolve_types.Resolution.lookup", "bald_layout_script_types.OutSecs.get_payload_sec"]
+cases = "GotSizesCases"
+modules = { Straight = [], AllPaths = [], ParseRun = [], GotSizes = ["got_section", "thread_records"] }
+
+[layout-dyn-got.models]
+"bald_got_key.GotTarget.Insts.CoreHashHash.hash" = "fail"
+"bald_got_key.GotEntry.Insts.CoreHashHash.hash" = "fail"
+"Isize.Insts.CoreHashHash.hash" = "fail"
+"U32.Insts.CoreHashHash.hash" = "fail"
+"U64.Insts.CoreHashHash.hash" = "fail"
+"TupleTBC.Insts.CoreHashHash.hash" = "fail"
+"core.option.Option.Insts.CoreHashHash.hash" = "fail"
+"core.option.Option.Insts.CoreCmpEq.assert_fields_are_eq" = "fun _ => ok ()"
+"anyhow.Error" = "Unit"
+"bald_global_name.ShortBytes" = "Slice Std.U8"
+"core.option.Option.as_deref_mut" = "fun o => match o with | none => ok (none, fun _ => none) | some x => do let (y, back) ← opsderefDerefMutInst.deref_mut x; ok (some y, fun o => o.map back)"
+"core.option.Option.get_or_insert_with" = "fun o f => match o with | some x => ok (x, some) | none => do let x ← opsfunctionFnOnceFTupleTInst.call_once f (); ok (x, some)"
+# The new key is in the map when the entry goes back to it.
+"std.collections.hash.map.VacantEntry.insert" = "fun e v => ok (v, fun v => ⟨(e.key, v) :: e.entries, e.key⟩)"
+"Box.Insts.CoreDefaultDefault.default" = "coredefaultDefaultInst.default"
+"P.Insts.CoreOpsFunctionFnOnceTupleBox.call_once" = "fun made _ => made"
+"alloc.vec.Vec.reserve" = "fun v _ => ok v"
+"std.collections.hash.map.HashMapKVSGlobal.with_capacity_and_hasher" = "fun _ _ => ok ⟨[]⟩"
+"rustc_hash.FxBuildHasher.Insts.CoreDefaultDefault.default" = "ok ()"
+"rustc_hash.FxHasher" = "Unit"
+"rustc_hash.FxHasher.Insts.CoreHashHasher.finish" = "fail"
+"rustc_hash.FxHasher.Insts.CoreHashHasher.write" = "fail"
+"rustc_hash.FxBuildHasher.Insts.CoreHashBuildHasherFxHasher.build_hasher" = "fail"
+# A key has one entry, which `insert` replaces, and a removed key has none.
+"std.collections.hash.map.HashMap.insert" = "fun m k v => do let old ← std.collections.hash.map.search (core.borrow.Borrow.Blanket K) corecmpEqInst k m.entries; let es ← m.entries.foldrM (fun (e : K × V) (es : List (K × V)) => do let b ← corecmpEqInst.partialEqInst.eq k e.1; ok (if b then es else e :: es)) []; ok (old, ⟨(k, v) :: es⟩)"
+"std.collections.hash.map.HashMap.remove" = "fun m q => do let old ← std.collections.hash.map.search coreborrowBorrowInst corecmpEqInst1 q m.entries; let es ← m.entries.foldrM (fun (e : K × V) (es : List (K × V)) => do let k ← coreborrowBorrowInst.borrow e.1; let b ← corecmpEqInst1.partialEqInst.eq q k; ok (if b then es else e :: es)) []; ok (old, ⟨es⟩)"
+"std.collections.hash.map.HashMap.Insts.CoreOpsIndexIndexShared0QV.index" = "fun m q => do let o ← std.collections.hash.map.search coreborrowBorrowInst corecmpEqInst1 q m.entries; match o with | some v => ok v | none => fail .panic"
+"std.collections.hash.map.HashMap.reserve" = "fun m _ => ok m"
+"std.collections.hash.set.HashSet.is_empty" = "fun s => ok s.keys.isEmpty"
+
 # The imports of all files: how each is used, and in which order they come.
 [layout-import-flags]
 labels = true
