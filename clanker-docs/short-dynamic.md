@@ -23,8 +23,10 @@ It reaches 1,455 lines of code and 469 of comments, static programs included.
 - [ShortExportProofs](../verification/ShortExportProofs.lean): what the row of an exported name says: name, version, binding, visibility, kind, size, and where it leads.
 - [ShortScriptProofs](../verification/ShortScriptProofs.lean): both descriptions read the same words and rules from a version script, and give a definition with a plain name the same version. This is
   for scripts of ASCII characters, in GNU mode.
+- [ShortOrdersProofs](../verification/ShortOrdersProofs.lean): all of `Orders` (`Loaded.orders`), apart from what `TidyFile` lists because the detailed description doesn't say it: only known tags, no
+  DF_TEXTREL, the sizes of program headers, headers of unknown kinds, and at least one row of names. With a count of 0 rows, the detailed one says nothing about hash tables.
 
-Still open are the rest of `Orders`, the names that the file asks for and exports, copies, and the step from there to `runs`.
+Still open are the names that the file asks for and exports, copies, and the step from there to `runs`.
 
 The work on the proof shows where the detailed description is too weak. It accepted these files, which glibc 2.39 can't run or runs wrongly:
 
