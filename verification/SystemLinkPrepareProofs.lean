@@ -263,6 +263,7 @@ def Resolved.Indexed (r : Resolved) : Prop :=
 structure Revised (defs : List String) (spare : String → Prop) (r t : Resolved) : Prop where
   libraries : t.libraries = r.libraries
   index : r.Indexed → t.Indexed
+  keeps : ∀ n : String, (r.index[n]?).isSome = true → (t.index[n]?).isSome = true
   globals : ∀ (k : Nat) (h : Global), t.globals[k]? = some h →
     (∃ g, r.globals[k]? = some g ∧ Changed defs spare g h) ∨ (h.name ∈ defs ∧ h.strong = false ∧ (h.excused = true → spare h.name))
 
@@ -312,11 +313,11 @@ theorem Changed.trans {defs : List String} {spare : String → Prop} {a b c : Gl
     · exact .inr (.inr (.inr (x.name ▸ v)))
 
 theorem Revised.refl {defs : List String} {spare : String → Prop} (r : Resolved) : Revised defs spare r r :=
-  ⟨rfl,id,fun _ h e => .inl ⟨h,e,.refl h⟩⟩
+  ⟨rfl,id,fun _ => id,fun _ h e => .inl ⟨h,e,.refl h⟩⟩
 
 theorem Revised.trans {defs : List String} {spare : String → Prop} {a b c : Resolved} (x : Revised defs spare a b) (y : Revised defs spare b c) :
     Revised defs spare a c := by
-  refine ⟨y.libraries.trans x.libraries,y.index ∘ x.index,fun k h e => ?_⟩
+  refine ⟨y.libraries.trans x.libraries,y.index ∘ x.index,fun n => y.keeps n ∘ x.keeps n,fun k h e => ?_⟩
   rcases y.globals k h e with ⟨g,eg,cg⟩ | new
   · rcases x.globals k g eg with ⟨f,ef,cf⟩ | ⟨n,weak⟩
     · exact .inl ⟨f,ef,cf.trans cg⟩
@@ -332,7 +333,7 @@ variable {defs : List String} {spare : String → Prop} {r t : Resolved}
 /-- A change to one row. -/
 theorem modify_revised (k : Nat) (f : Global → Global) (ok : ∀ g, r.globals[k]? = some g → Changed defs spare g (f g)) :
     Revised defs spare r {r with globals := r.globals.modify k f} := by
-  refine ⟨rfl,fun exact_ n j hj => ?_,fun j h e => .inl ?_⟩
+  refine ⟨rfl,fun exact_ n j hj => ?_,fun _ => id,fun j h e => .inl ?_⟩
   · obtain ⟨g,eg,name⟩ := exact_ n j hj
     simp only [Array.getElem?_modify]
     split
@@ -348,7 +349,7 @@ theorem modify_revised (k : Nat) (f : Global → Global) (ok : ∀ g, r.globals[
 /-- A change to every row. -/
 theorem map_revised (f : Global → Global) (ok : ∀ g, Changed defs spare g (f g)) :
     Revised defs spare r {r with globals := r.globals.map f} := by
-  refine ⟨rfl,fun exact_ n j hj => ?_,fun j h e => .inl ?_⟩
+  refine ⟨rfl,fun exact_ n j hj => ?_,fun _ => id,fun j h e => .inl ?_⟩
   · obtain ⟨g,eg,name⟩ := exact_ n j hj
     exact ⟨f g,by simp [eg],(ok g).name.trans name⟩
   simp only [Array.getElem?_map] at e
@@ -388,7 +389,7 @@ theorem numbered_revised {n : String} (listed : n ∈ defs) (exact_ : r.Indexed)
   unfold numbered
   split
   · rename_i k h; exact ⟨.refl r,exact_ n k h⟩
-  · refine ⟨⟨rfl,fun _ m j hj => ?_,fun j h e => ?_⟩,{name := n},by simp,rfl⟩
+  · refine ⟨⟨rfl,fun _ m j hj => ?_,fun m has => by simp only [HashMap.getElem?_insert]; split <;> simp_all,fun j h e => ?_⟩,{name := n},by simp,rfl⟩
     · simp only [HashMap.getElem?_insert] at hj
       split at hj
       · rename_i e; cases hj; exact ⟨{name := n},by simp,by simpa using e⟩
@@ -413,7 +414,7 @@ theorem assign_revised {d : Definition} {lld : Bool} (listed : d.name ∈ defs) 
     have one := modify_revised (r := p.1) (defs := defs) (spare := spare) p.2
       (fun g => {g with owner := .regular file n, weak := false, regular := true, visibility := strict g.visibility v}) fun h eh => by
         rw [eg] at eh; cases eh; exact ⟨rfl,.inr (.inr (name ▸ listed)),id,.inl,.inl,.inr (.inr (.inr (name ▸ listed)))⟩
-    refine ⟨a,fun e n k => ?_,fun k h e => ?_⟩
+    refine ⟨a,fun e n k => ?_,fun n => by rw [b]; exact id,fun k h e => ?_⟩
     · rw [b,c]; exact one.index e n k
     · rw [c] at e; exact one.globals k h e
   cases ok
@@ -470,6 +471,7 @@ only has tentative definitions. -/
 structure Stored (r t : Resolved) : Prop where
   libraries : t.libraries = r.libraries
   outside : t.outside = r.outside
+  index : t.index = r.index
   files : ∀ f < r.files.size, t.files[f]? = r.files[f]?
   size : t.globals.size = r.globals.size
   data : ∀ x, t.files[r.files.size]? = some x → ∀ c ∈ x.sections, c.code = false
@@ -555,11 +557,11 @@ theorem allocate_stored (r : Resolved) : Stored r (allocate r) := by
   split
   · rename_i one
     simp only [beq_iff_eq] at one
-    refine ⟨rfl,rfl,fun _ _ => rfl,rfl,fun x hx => by simp at hx,fun _ _ h _ => h,fun k g n a h eq => ?_⟩
+    refine ⟨rfl,rfl,rfl,fun _ _ => rfl,rfl,fun x hx => by simp at hx,fun _ _ h _ => h,fun k g n a h eq => ?_⟩
     obtain ⟨i,pos,_,_,w,z⟩ := own k g n a (lt h) h eq
     have := (Array.getElem?_eq_some_iff.mp z).1
     omega
-  · refine ⟨rfl,rfl,fun f h => ?_,sizes.2.2,fun x hx => by
+  · refine ⟨rfl,rfl,rfl,fun f h => ?_,sizes.2.2,fun x hx => by
         change (r.files.push _)[r.files.size]? = some x at hx
         rw [Array.getElem?_push,ite_eq_left rfl] at hx; cases hx; exact data,same,fun k g n a h eq => ?_⟩
     · change (r.files.push _)[f]? = _
@@ -581,14 +583,15 @@ end Linkage
 structure Carried (r t : Resolved) : Prop where
   libraries : t.libraries = r.libraries
   outside : t.outside = r.outside
+  index : t.index = r.index
   globals : t.globals = r.globals
   files : ∀ (f : Nat) (x : ObjectFile), r.files[f]? = some x → (∀ c ∈ x.sections, c.code = false) →
     ∃ y, t.files[f]? = some y ∧ y.sections = x.sections ∧ y.symbols = x.symbols
 
-theorem Carried.refl (r : Resolved) : Carried r r := ⟨rfl,rfl,rfl,fun _ x h _ => ⟨x,h,rfl,rfl⟩⟩
+theorem Carried.refl (r : Resolved) : Carried r r := ⟨rfl,rfl,rfl,rfl,fun _ x h _ => ⟨x,h,rfl,rfl⟩⟩
 
 theorem Carried.trans {a b c : Resolved} (x : Carried a b) (y : Carried b c) : Carried a c := by
-  refine ⟨y.libraries.trans x.libraries,y.outside.trans x.outside,y.globals.trans x.globals,fun f z h data => ?_⟩
+  refine ⟨y.libraries.trans x.libraries,y.outside.trans x.outside,y.index.trans x.index,y.globals.trans x.globals,fun f z h data => ?_⟩
   obtain ⟨u,hu,s1,s2⟩ := x.files f z h data
   obtain ⟨v,hv,t1,t2⟩ := y.files f u hu (by rw [s1]; exact data)
   exact ⟨v,hv,t1.trans s1,t2.trans s2⟩
@@ -617,7 +620,7 @@ theorem add_carried (o : Options) (l : Linkage) (free : ∀ (k : Nat) (g : Globa
   have again : ∀ r : Resolved, r.globals = l.source.globals → Carried r (Linkage.make r).source := by
     intro r eq
     have h := Linkage.allocate_stored r
-    refine ⟨h.libraries,h.outside,?_,fun f x hx _ => ⟨x,?_,rfl,rfl⟩⟩
+    refine ⟨h.libraries,h.outside,h.index,?_,fun f x hx _ => ⟨x,?_,rfl,rfl⟩⟩
     · apply Array.ext_getElem?
       intro k
       rw [Linkage.make_source]
@@ -644,7 +647,7 @@ theorem add_carried (o : Options) (l : Linkage) (free : ∀ (k : Nat) (g : Globa
     · refine ⟨{r with
           files := r.files.set! f (file {options := o, link := l, atoms := #[]} (compact o l.source) f).1
           names := r.names.modify f (· ++ Array.replicate (file {options := o, link := l, atoms := #[]} (compact o l.source) f).2 none)},
-        by rw [ite_eq_left more]; rfl,h.libraries,h.outside,h.globals,fun g x hx data => ?_⟩
+        by rw [ite_eq_left more]; rfl,h.libraries,h.outside,h.index,h.globals,fun g x hx data => ?_⟩
       obtain ⟨y,hy,a,b⟩ := h.files g x hx data
       by_cases same : f = g
       · subst same
@@ -669,9 +672,9 @@ theorem Fate.make_carried (o : Options) (l : Linkage) : Carried l.source (Fate.m
       rw [← hr]
       apply CoreLink.loop_run (P := fun _ (r : Resolved) => Carried l.source r) (.refl _)
       intro _ f _ r _ h
-      exact ⟨_,rfl,h.libraries,h.outside,h.globals,h.files⟩
+      exact ⟨_,rfl,h.libraries,h.outside,h.index,h.globals,h.files⟩
     split
-    · refine h.trans ⟨rfl,rfl,rfl,fun f x hx _ => ⟨{x with features := 0, markers := []},?_,rfl,rfl⟩⟩
+    · refine h.trans ⟨rfl,rfl,rfl,rfl,fun f x hx _ => ⟨{x with features := 0, markers := []},?_,rfl,rfl⟩⟩
       simp [hx]
     · exact h
 
@@ -777,7 +780,9 @@ in GNU ld's or LLD's order. -/
 theorem settleNames_exact {o : Options} {inputs : List Input} {fate : Fate} {index : HashMap String Nat} (ok : settleNames o inputs = .ok (fate,index)) :
     ∃ files c es log, Searched o inputs files ∧ (request o).Chooses files c es ∧
       (fate.link.source.libraries = c.libraries ∧ ∃ r : Resolved, r.libraries = c.libraries ∧ fate.link.source.outside = r.around o.lazy inputs) ∧
-      (∀ n : Note, n ≠ {name := n.name} → (n ∈ log ↔ n ∈ Resolved.notes c (request o).wanted)) ∧
+      ((∀ n : Note, n ≠ {name := n.name} → (n ∈ log ↔ n ∈ Resolved.notes c (request o).wanted)) ∧
+        -- The index has each name that is mentioned, and finds the row of that name.
+        fate.link.source.Indexed ∧ ∀ t ∈ log, (fate.link.source.index[t.name]?).isSome = true) ∧
       ∀ (k : Nat) (g : Global), fate.link.source.globals[k]? = some g → Settled o c log fate.link.source g := by
   unfold settleNames at ok
   obtain ⟨⟨r,script⟩,chosen,ok⟩ := bind_ok.mp ok
@@ -796,7 +801,7 @@ theorem settleNames_exact {o : Options} {inputs : List Input} {fate : Fate} {ind
   have a1 : Revised defs o.spares r r1 := Resolved.adjust_revised (o := {o with script, interp := o.loader r}) (fun d hd => List.mem_map_of_mem hd) (fun _ h => h) (r0.index exact_) one
   have a2 : Revised defs o.spares r1 r2 := by
     have := Resolved.localize_revised (defs := defs) (spare := o.spares) two
-    exact ⟨this.libraries,this.index,this.globals⟩
+    exact ⟨this.libraries,this.index,this.keeps,this.globals⟩
   have all := (r0.trans a1).trans a2
   have store := Linkage.allocate_stored r2
   have free : ∀ (k : Nat) (g : Global), (Linkage.allocate r2).globals[k]? = some g → ∀ n a, g.owner ≠ .common n a := by
@@ -810,7 +815,21 @@ theorem settleNames_exact {o : Options} {inputs : List Input} {fate : Fate} {ind
     · have := store.same k _ hr fun n a e => com ⟨n,a,e⟩
       rw [hk] at this; cases this; exact com ⟨n,a,eq⟩
   have carried := (Thunk.add_carried {o with script, interp := o.loader r} (Linkage.make r2) free).trans (Fate.make_carried {o with script, interp := o.loader r} _)
-  refine ⟨files,c,es,log,searched,h,?_,marks,fun k g hg => ?_⟩
+  have index : (Fate.make {o with script, interp := o.loader r} (Thunk.add {o with script, interp := o.loader r} (Linkage.make r2))).link.source.index = r2.index := by
+    rw [carried.index,Linkage.make_source,store.index]
+  refine ⟨files,c,es,log,searched,h,?_,⟨marks,?_,fun t mem => ?_⟩,fun k g hg => ?_⟩
+  rotate_left
+  · intro n k at_
+    rw [index] at at_
+    obtain ⟨g,hg,name⟩ := all.index exact_ n k at_
+    rw [carried.globals,Linkage.make_source]
+    by_cases com : ∃ n a, g.owner = .common n a
+    · obtain ⟨n',a,e⟩ := com
+      obtain ⟨i,x,_⟩ := store.own k g n' a hg e
+      exact ⟨_,x,name⟩
+    · exact ⟨g,store.same k g hg fun n a e => com ⟨n,a,e⟩,name⟩
+  · rw [index]; exact all.keeps _ ((noted.seen t.name).mpr ⟨t,mem,rfl⟩)
+  rotate_right
   · exact ⟨by rw [carried.libraries,Linkage.make_source,store.libraries,all.libraries,noted.same.2.2.1],r1,
       by rw [(r0.trans a1).libraries,noted.same.2.2.1],
       by rw [carried.outside,Linkage.make_source,store.outside,(Resolved.localize_same two).2]; rfl⟩
