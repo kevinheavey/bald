@@ -60,7 +60,7 @@ theorem starts : ∃ d, DynamicEntries.Insts.CoreDefaultDefault.default = ok d �
   exact ⟨_,rfl,⟨Nat.le_of_eq v_,Nat.le_of_eq v_,Nat.le_of_eq w_,Nat.le_of_eq v_,Nat.le_of_eq v_⟩⟩
 
 theorem parse_accepts (host : Host σ) (joins : Joins σ) (concats : Concats σ) (calls : FileCalls σ)
-    (shared : ∀ (A : Type) (a : alloc.rcs.arc.Arc (Source (σ := σ))), alloc.rcs.arc.Arc.Insts.CoreOpsDerefDeref.deref (σ := σ) A a = ok a) (arena : Arena σ) (tables : TableCalls σ) (layouts : Layouts σ)
+    {content : bald_dso_definitions.cell.MapCell (σ := σ) → Option bald_dso_definitions.Map} (cells : bald_dso_definitions.Cells σ content) (allocates : Allocates σ content) (arena : Arena σ) (tables : TableCalls σ) (layouts : Layouts σ)
     (defined_ : DefinedLayouts σ) (half : Casts σ U16.Insts.BytemuckPodPod 2 fun l x => x.val = unsigned l) (raw : Casts σ U8.Insts.BytemuckPodPod 1 fun _ _ => True)
     {d : Slice Std.U8} (at_ : FileAt σ d.val) (definedAt : DefinedAt σ d.val) (small : d.val.length < 2^32) (headed : Headed d.val)
     (good : ∀ e (hs : Slice Shdr), Headers d.val e hs.val → Loaded d.val e ∧ Versioned d.val hs.val ∧ ∀ (l : Library (σ := σ)) names, l.data = d → l.sections = hs →
@@ -140,7 +140,7 @@ theorem parse_accepts (host : Host σ) (joins : Joins σ) (concats : Concats σ)
     obtain ⟨dynamic,start2,within⟩ := starts
     refine .next ⟨_,start2,rfl⟩ fun x _ (x_ : _ = _) => ?_
     subst x_
-    obtain ⟨symbols1,dynamic1,read⟩ := tables_accept host joins concats calls shared tables layouts raw (r := ⟨par,⟨s,d,e,phdrs,hs,storage,index,versions,false⟩⟩) rfl small wide
+    obtain ⟨symbols1,dynamic1,read⟩ := tables_accept host joins concats calls cells allocates tables layouts raw (r := ⟨par,⟨s,d,e,phdrs,hs,storage,index,versions,false⟩⟩) rfl small wide
       at_.toTablesAt (good ⟨s,d,e,phdrs,hs,storage,index,versions,false⟩ names rfl rfl rfl defs (held keep) marks) few within
     refine .next ⟨_,read,rfl⟩ fun x _ (x_ : _ = _) => ?_
     subst x_

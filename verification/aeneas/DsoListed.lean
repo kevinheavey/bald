@@ -30,6 +30,42 @@ theorem owned (f : Nat → List (List Std.U8 × Nat)) (p : Nat → Bool) (text :
     rw [List.flatMap_cons,List.filter_append,List.map_append,ih,each,List.filter_cons]
     cases p i <;> rfl
 
+/-- Each name of the list has a symbol of the library. -/
+theorem list_inside (joins : Joins σ) {l : Lookup} {b : KeyListBuilder} {par storage} {list : KeyList}
+    (run : b.finish (σ := σ) par storage = ok list) (sound : ∀ r ∈ b.runs, r.Sound)
+    (names : b.runs.flatMap KeyListBuilder.names = (List.range' 1 (l.syms.val.length - 1)).flatMap (plainAt l))
+    (written : b.runs.flatMap KeyListBuilder.written = (List.range' 1 (l.syms.val.length - 1)).flatMap (versionedAt l)) :
+    list.symbols.val.length = list.keys.val.length ∧ ∀ i ∈ list.symbols.val, i.val < l.syms.val.length := by
+  obtain ⟨paired,_,rows⟩ := finish_ok joins run sound
+  refine ⟨paired,fun i mem => ?_⟩
+  have mem : i.val ∈ (list.rows.map fun r => (r.1.val,r.2.val)).map (·.2) := by
+    rw [List.map_map]
+    have : list.rows.map (·.2) = list.symbols.val := List.map_snd_zip (Nat.le_of_eq paired)
+    have := this ▸ mem
+    obtain ⟨r,at_,rfl⟩ := List.mem_map.mp this
+    exact List.mem_map.mpr ⟨r,at_,rfl⟩
+  rw [rows,names,written] at mem
+  obtain ⟨r,at_,is⟩ := List.mem_map.mp mem
+  have own : ∃ j ∈ List.range' 1 (l.syms.val.length - 1), r.2 = j := by
+    rcases List.mem_append.mp at_ with at_ | at_ <;> obtain ⟨j,here,at_⟩ := List.mem_flatMap.mp at_ <;> refine ⟨j,here,?_⟩
+    · unfold plainAt plainOf at at_
+      cases h : l.syms.val[j]? <;> rw [h] at at_
+      · cases at_
+      · dsimp only [Option.elim] at at_
+        split at at_
+        · rw [List.mem_singleton.mp at_]
+        · cases at_
+    · unfold versionedAt versionedOf at at_
+      cases h : l.syms.val[j]? <;> rw [h] at at_
+      · cases at_
+      · dsimp only [Option.elim] at at_
+        split at at_
+        · obtain ⟨_,_,rfl⟩ := List.mem_map.mp at_; rfl
+        · cases at_
+  obtain ⟨j,here,own⟩ := own
+  have := List.mem_range'_1.mp here
+  rw [← is,own]; omega
+
 /-- The list that the parser makes is the one that a lookup needs. -/
 theorem listed_ok (joins : Joins σ) {l : Lookup} (plain : Plain l) {b : KeyListBuilder} {par storage} {list : KeyList}
     (run : b.finish (σ := σ) par storage = ok list) (sound : ∀ r ∈ b.runs, r.Sound)
@@ -54,33 +90,7 @@ theorem listed_ok (joins : Joins σ) {l : Lookup} (plain : Plain l) {b : KeyList
     | none => simp [entry,is]
     | some y => rw [entry_iff plain.ended clean is,ite_eq_right fun h => plain.first y is h.1]
   refine ⟨paired,by omega,fun i mem => ?_,fun text clean => ?_,fun text clean => ?_⟩
-  · have mem : i.val ∈ (list.rows.map fun r => (r.1.val,r.2.val)).map (·.2) := by
-      rw [List.map_map]
-      have : list.rows.map (·.2) = list.symbols.val := List.map_snd_zip (Nat.le_of_eq paired)
-      have := this ▸ mem
-      obtain ⟨r,at_,rfl⟩ := List.mem_map.mp this
-      exact List.mem_map.mpr ⟨r,at_,rfl⟩
-    rw [rows,names,written] at mem
-    obtain ⟨r,at_,is⟩ := List.mem_map.mp mem
-    have own : ∃ j ∈ List.range' 1 (l.syms.val.length - 1), r.2 = j := by
-      rcases List.mem_append.mp at_ with at_ | at_ <;> obtain ⟨j,here,at_⟩ := List.mem_flatMap.mp at_ <;> refine ⟨j,here,?_⟩
-      · unfold plainAt plainOf at at_
-        cases h : l.syms.val[j]? <;> rw [h] at at_
-        · cases at_
-        · dsimp only [Option.elim] at at_
-          split at at_
-          · rw [List.mem_singleton.mp at_]
-          · cases at_
-      · unfold versionedAt versionedOf at at_
-        cases h : l.syms.val[j]? <;> rw [h] at at_
-        · cases at_
-        · dsimp only [Option.elim] at at_
-          split at at_
-          · obtain ⟨_,_,rfl⟩ := List.mem_map.mp at_; rfl
-          · cases at_
-    obtain ⟨j,here,own⟩ := own
-    have := List.mem_range'_1.mp here
-    rw [← is,own]; omega
+  · exact (list_inside joins run sound names written).2 i mem
   · rw [owners_text,front,names,owned _ _ text (plain_at plain.ended clean)]
     exact from0 _ (by simp [HashedNames.default,zero text clean])
   · rw [owners_text,back,written]
