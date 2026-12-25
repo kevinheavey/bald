@@ -268,15 +268,16 @@ theorem packed (h : Loaded c moves) (ok : c.versioned = true) (close : Close c.b
     · rw [lib,← l]; rfl
     · exact n.symm
 
-/-- Some library of the link defines the name, with this version if there is one. -/
+/-- Some library of the link defines the name, with this version if there is one, and else so that a request without a version finds it. -/
 theorem provided_from {n : Name} {w : Option (List Nat × List Nat)} (ok : c.provided.contains (n,w) = true) :
-    ∃ l ∈ c.link.source.libraries, ∃ y ∈ l.symbols, y.defined = true ∧ letters y.name = n ∧ ∀ v ∈ w, y.version.map (fun u => (letters l.soname,letters u)) = some v := by
+    ∃ l ∈ c.link.source.libraries, ∃ y ∈ l.symbols, y.defined = true ∧ letters y.name = n ∧ (∀ v ∈ w, y.version.map (fun u => (letters l.soname,letters u)) = some v) ∧
+      (w = none → y.hidden = false) := by
   unfold Case.provided at ok
   let Known := fun (s : Std.HashSet (List Nat × Option (List Nat × List Nat))) => ∀ q, s.contains q = true → ∃ l ∈ c.link.source.libraries, ∃ y ∈ l.symbols,
-    y.defined = true ∧ letters y.name = q.1 ∧ ∀ v ∈ q.2, y.version.map (fun u => (letters l.soname,letters u)) = some v
+    y.defined = true ∧ letters y.name = q.1 ∧ (∀ v ∈ q.2, y.version.map (fun u => (letters l.soname,letters u)) = some v) ∧ (q.2 = none → y.hidden = false)
   suffices Known (c.link.source.libraries.foldl (init := {}) fun all l => l.symbols.foldl (init := all) fun all y =>
       if !y.defined then all else
-        let all := all.insert (letters y.name,none)
+        let all := if y.hidden then all else all.insert (letters y.name,none)
         y.version.elim all fun v => all.insert (letters y.name,some (letters l.soname,letters v))) from this _ ok
   rw [← Array.foldl_toList]
   refine List.foldlRecOn (motive := Known) _ _ (fun q no => by simp at no) fun all known l ml => ?_
@@ -289,12 +290,15 @@ theorem provided_from {n : Name} {w : Option (List Nat × List Nat)} (ok : c.pro
   · rename_i defined
     have defined : y.defined = true := by simpa using defined
     intro q mem
-    have plain : (all.insert (letters y.name,none)).contains q = true → ∃ l ∈ c.link.source.libraries, ∃ y ∈ l.symbols,
-        y.defined = true ∧ letters y.name = q.1 ∧ ∀ v ∈ q.2, y.version.map (fun u => (letters l.soname,letters u)) = some v := by
+    have plain : (if y.hidden then all else all.insert (letters y.name,none)).contains q = true → ∃ l ∈ c.link.source.libraries, ∃ y ∈ l.symbols,
+        y.defined = true ∧ letters y.name = q.1 ∧ (∀ v ∈ q.2, y.version.map (fun u => (letters l.soname,letters u)) = some v) ∧ (q.2 = none → y.hidden = false) := by
       intro mem
+      split at mem
+      · exact known q mem
+      rename_i open_
       rw [Std.HashSet.contains_insert,Bool.or_eq_true,beq_iff_eq] at mem
       rcases mem with rfl | mem
-      · exact ⟨l,ml,y,my,defined,rfl,by simp⟩
+      · exact ⟨l,ml,y,my,defined,rfl,by simp,fun _ => by simpa using open_⟩
       · exact known q mem
     cases version : y.version with
     | none => simp only [version,Option.elim] at mem; exact plain mem
@@ -305,8 +309,8 @@ theorem provided_from {n : Name} {w : Option (List Nat × List Nat)} (ok : c.pro
       · exact ⟨l,ml,y,my,defined,rfl,by simp [version]⟩
       · exact plain mem
 
-/-- An object insists on the name. -/
-def Firm (c : Case) (n : String) : Prop := ∃ k ∈ c.link.source.index[n]?, c.link.source.globals[k]!.firm = true
+/-- An object insists on the name, which leads to this version. -/
+def Firm (c : Case) (w : Option (List Nat × List Nat)) (n : String) : Prop := ∃ k ∈ c.link.source.index[n]?, c.link.source.globals[k]!.firm = true ∧ c.version k = w
 
 private theorem rows_asked {es : List SystemLink.Entry} {e : SystemLink.Entry} (mem : e ∈ es) :
     (es.foldl (fun s e => s.insert e.row) (∅ : Std.HashSet Nat)).contains e.row = true := by
@@ -324,13 +328,38 @@ private theorem rows_asked {es : List SystemLink.Entry} {e : SystemLink.Entry} (
         · exact .inr h
   exact this es _ (.inr mem)
 
-/-- What the loader looks for elsewhere: it insists on a name exactly if an object does. A program only insists on names that some library has, or that the linker let pass. -/
+/-- The rows that the loader needs at the start, as `Case.requests` lists them, leave out late calls only. -/
+private theorem rows_late {late : SystemLink.Entry → Prop} [DecidablePred late] {es : List SystemLink.Entry} {e : SystemLink.Entry} (mem : e ∈ es)
+    (no : (es.foldl (fun s e => if late e then s else s.insert e.row) (∅ : Std.HashSet Nat)).contains e.row = false) : late e := by
+  by_cases h : late e
+  · exact h
+  · exfalso
+    have : ∀ (es : List SystemLink.Entry) (s : Std.HashSet Nat), (s.contains e.row = true ∨ e ∈ es) →
+        (es.foldl (fun s e => if late e then s else s.insert e.row) s).contains e.row = true := by
+      intro es
+      induction es with
+      | nil => intro s h; simpa using h
+      | cons x es ih =>
+        intro s known
+        refine ih _ ?_
+        rcases known with known | known
+        · left; dsimp only; split
+          · exact known
+          · simp [known]
+        · rcases List.mem_cons.mp known with rfl | known
+          · left; simp [h]
+          · exact .inr known
+    rw [this es _ (.inr mem)] at no; cases no
+
+/-- What the loader looks for elsewhere: it insists on a name exactly if an object does. A program only insists on names that some
+library has, that the linker let pass, or that a library asks for, too, if the entry is a late call. -/
 theorem requested (h : Loaded c moves) (ok : c.requests = true) (loaded : c.loaded = true) {e : Fixup} (mem : e ∈ entries c.bytes) (some_ : e.symbol ≠ 0)
     (inside : e.symbol < c.places.count) (open_ : (nameRow c.bytes e.symbol).place = 0) :
     ∃ s, c.view.symbol c.bytes e.symbol = some s ∧ s.name = (nameRow c.bytes e.symbol).name ∧
-      let firm := ∃ n ∈ ofLetters s.name :: s.version.toList.map (fun v => ofLetters s.name++"@"++ofLetters v.2), Firm c n
-      ((nameRow c.bytes e.symbol).bind = 2 ∧ ¬firm ∨ (nameRow c.bytes e.symbol).bind ≠ 2 ∧ firm ∧ (c.shared = true ∨
-        s.version = none ∧ (∃ k ∈ c.link.source.index[ofLetters s.name]?, c.link.source.globals[k]!.wanted = true ∨ c.link.source.globals[k]!.excused = true) ∨
+      let firm := ∃ n ∈ ofLetters s.name :: s.version.toList.map (fun v => ofLetters s.name++"@"++ofLetters v.2), Firm c s.version n
+      ((nameRow c.bytes e.symbol).bind = 2 ∧ ¬firm ∨ (nameRow c.bytes e.symbol).bind ≠ 2 ∧ firm ∧ (c.shared = true ∧ c.options.defs = false ∧ s.version = none ∧ 64 ∉ s.name ∨
+        s.version = none ∧ (∃ k ∈ c.link.source.index[ofLetters s.name]?, c.link.source.globals[k]!.excused = true ∨
+          c.link.source.globals[k]!.wanted = true ∧ c.view.machine.request e.kind = some .jump ∧ c.view.eager = false) ∨
         c.provided.contains (s.name,s.version) = true)) ∧ (nameRow c.bytes e.symbol).visibility = 0 ∧ ((nameRow c.bytes e.symbol).bind = 1 ∨ (nameRow c.bytes e.symbol).bind = 2) := by
   obtain ⟨f,mf,rfl⟩ := h.entry_of mem
   simp only [asFixup] at some_ inside open_ ⊢
@@ -360,20 +389,22 @@ theorem requested (h : Loaded c moves) (ok : c.requests = true) (loaded : c.load
       have ok := ok.2
       rw [bind,seen]
       have firm : ((ofLetters s.name :: s.version.toList.map fun (_,v) => ofLetters s.name ++ "@" ++ ofLetters v).any fun n =>
-          (c.link.source.index[n]?).any fun k => c.link.source.globals[k]!.firm) = true ↔
-          ∃ n ∈ ofLetters s.name :: s.version.toList.map (fun v => ofLetters s.name++"@"++ofLetters v.2), Firm c n := by
-        simp only [List.any_eq_true,Option.any_eq_true,Firm]
+          (c.link.source.index[n]?).any fun k => c.link.source.globals[k]!.firm && c.version k == s.version) = true ↔
+          ∃ n ∈ ofLetters s.name :: s.version.toList.map (fun v => ofLetters s.name++"@"++ofLetters v.2), Firm c s.version n := by
+        simp only [List.any_eq_true,Option.any_eq_true,Firm,Bool.and_eq_true,beq_iff_eq]
         rfl
-      by_cases strong : ∃ n ∈ ofLetters s.name :: s.version.toList.map (fun v => ofLetters s.name++"@"++ofLetters v.2), Firm c n
+      by_cases strong : ∃ n ∈ ofLetters s.name :: s.version.toList.map (fun v => ofLetters s.name++"@"++ofLetters v.2), Firm c s.version n
       · rw [firm.mpr strong] at ok
         simp only [Bool.bne_true,Bool.not_eq_true',beq_eq_false_iff_ne,Bool.or_eq_true,beq_iff_eq,Option.any_eq_true,Option.isNone_iff_eq_none,
           List.contains_iff_mem,List.mem_cons,List.not_mem_nil,or_false,Bool.and_eq_true] at ok
         refine ⟨.inr ⟨ok.1.2,strong,?_⟩,ok.1.1.2,ok.1.1.1⟩
-        rcases ok.2 with ((two | shared) | common) | given
+        rcases ok.2 with ((two | excused) | given) | shared
         · exact absurd two ok.1.2
-        · exact .inl shared
-        · exact .inr (.inl common)
+        · obtain ⟨none_,k,at_k,why⟩ := excused
+          refine .inr (.inl ⟨none_,k,at_k,why.imp_right fun ⟨wants,no⟩ => ⟨wants,?_⟩⟩)
+          exact rows_late mf no
         · exact .inr (.inr given)
+        · exact .inl (by simpa [and_assoc] using shared)
       · rw [Bool.eq_false_iff.mpr fun yes => strong (firm.mp yes)] at ok
         simp only [Bool.bne_false,beq_iff_eq,List.contains_iff_mem,List.mem_cons,List.not_mem_nil,or_false] at ok
         exact ⟨.inl ⟨ok.1.2,strong⟩,ok.1.1.2,ok.1.1.1⟩

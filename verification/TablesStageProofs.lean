@@ -401,12 +401,14 @@ theorem aliases_of (says : w.Says r c.tables) (count : r.count = c.places.count)
 def Need (c : Case) (o : Asked) : Prop :=
   let name := ofLetters o.name
   let index := c.link.source.index
-  let strong := (name :: o.version.toList.map fun (_,v) => name ++ "@" ++ ofLetters v).any fun n => (index[n]?).any fun k => c.link.source.globals[k]!.firm
-  let common := o.version.isNone && (index[name]?).any fun k => c.link.source.globals[k]!.wanted || c.link.source.globals[k]!.excused
+  let strong := (name :: o.version.toList.map fun (_,v) => name ++ "@" ++ ofLetters v).any fun n => (index[n]?).any fun k =>
+    c.link.source.globals[k]!.firm && c.version k == o.version
+  let excused := o.version.isNone && (index[name]?).any fun k => c.link.source.globals[k]!.excused
   -- glibc takes a symbol with a value for a definition if another file looks for the name.
   let given := o.value == 0 || (name :: o.version.toList.map fun (_,v) => name ++ "@" ++ ofLetters v).any fun n =>
     (index[n]?).any fun k => c.plan.function k && c.calls o.value k true
-  given = true ∧ (o.optional != strong && (o.optional || c.shared || common || c.provided.contains (o.name,o.version))) = true
+  given = true ∧ (o.optional != strong && (o.optional || excused || c.provided.contains (o.name,o.version) ||
+    c.shared && !c.options.defs && o.version.isNone && !o.name.contains 64)) = true
 
 /-- The relocations use only the symbols that they were given, and everything asked for has a reason. The rows of `Places` are those of the exports. -/
 structure Requested (c : Case) (w : Wanted) (r : Rows) : Prop where
@@ -612,7 +614,17 @@ theorem requests_of (says : w.Says r c.tables) (count : r.count = c.places.count
     have need := need.2
     simp only [← name,← version,← optional] at need
     rw [seen,open_]
-    exact need
+    rw [Bool.and_eq_true] at need ⊢
+    refine ⟨by simpa using need.1,?_⟩
+    have need := need.2
+    simp only [Bool.or_eq_true] at need ⊢
+    rcases need with ((a | a) | a) | a
+    · exact .inl (.inl (.inl a))
+    · rw [Bool.and_eq_true] at a
+      obtain ⟨k,at_,yes⟩ := (Option.any_eq_true _ _).mp a.2
+      exact .inl (.inl (.inr ((Bool.and_eq_true _ _).mpr ⟨a.1,(Option.any_eq_true _ _).mpr ⟨k,at_,by rw [yes]; rfl⟩⟩)))
+    · exact .inl (.inr a)
+    · exact .inr a
 
 /-- The tags for the work of other stages are those that they gave. -/
 theorem settings_of (says : w.Says r c.tables) : ∀ n ∈ Stages.foreign, c.view.tags.lookup n = w.settings.lookup n := by
