@@ -7,22 +7,23 @@ open SystemLink (View Key Place)
 open SystemLink.Meaning
 open Relr
 
-variable {c : Case} {first last : Nat} {x : Inputs} {l : Layout}
+variable {c : Case} {β : Nat} {x : Inputs} {l : Layout}
+
+/-- The resolvers that the startup code of a program at a fixed address calls. A program that relocates itself has called all when it looks at the list. -/
+def listOf (c : Case) : List Choice := if c.view.kind = 2 then choicesOf c.view else []
 
 /-- No two resolvers fill the same byte. -/
-theorem filled (h : Fixed c first last) : (choicesOf c.view).Pairwise fun c d => c.site+8 ≤ d.site ∨ d.site+8 ≤ c.site := by
-  have apart := (List.pairwise_append.mp c.file.read.apart).1
-  unfold choicesOf
-  refine List.pairwise_map.mpr ((List.pairwise_map.mp apart).imp_of_mem fun he hf far => ?_)
-  dsimp only at far ⊢
-  rwa [show c.file.view.written c.file.bytes _ = 8 from Fixed.written h.reads.machine (h.resolves.each _ he).1,
-    show c.file.view.written c.file.bytes _ = 8 from Fixed.written h.reads.machine (h.resolves.each _ hf).1] at far
+theorem filled (h : Alone c β) : (listOf c).Pairwise fun c d => c.site+8 ≤ d.site ∨ d.site+8 ≤ c.site := by
+  unfold listOf
+  split
+  · exact List.pairwise_map.mpr h.apart
+  · exact .nil
 
 /-- The stack holds no code. `silent` and `asks` are about the inputs: a file that says nothing about the stack, and one that asks for an executable one. -/
-theorem stack (h : Fixed c first last) (heads : c.headers = true)
+theorem stack (h : Alone c β) (heads : c.headers = true)
     (silent : c.silent = true → ∃ o < x.size, ∀ s < x[o]!.sections.size, (x.at_ (o,s)).name ≠ ascii ".note.GNU-stack")
     (asks : c.options.execStack = true → ∃ o < x.size, ∀ s < x[o]!.sections.size, (x.at_ (o,s)).name = ascii ".note.GNU-stack" → (x.at_ (o,s)).code = true) :
-    (∃ g ∈ (image c).headers, g.kind = 0x6474e551 ∧ g.flags % 2 = 0) ∨
+    (∃ g ∈ (image c β).headers, g.kind = 0x6474e551 ∧ g.flags % 2 = 0) ∨
       ∃ o < x.size, ∀ s < x[o]!.sections.size, (x.at_ (o,s)).name = ascii ".note.GNU-stack" → (x.at_ (o,s)).code = true := by
   by_cases quiet : c.silent = true
   · obtain ⟨o,lt,none_⟩ := silent quiet
@@ -36,7 +37,7 @@ theorem stack (h : Fixed c first last) (heads : c.headers = true)
   rw [h.reads.access,List.any_map,List.any_eq_true] at there
   obtain ⟨g,mem,is⟩ := there
   have is : g.kind = 0x6474e551 := by simpa [Header.segment] using is
-  refine ⟨g,mem,is,?_⟩
+  refine ⟨g,by rw [image_headers]; exact mem,is,?_⟩
   have mine := List.all_eq_true.mp heads.2 (g.segment,g.flags,g.align) (by rw [h.reads.access]; exact List.mem_map_of_mem mem)
   simp only [Header.segment,is] at mine
   simp only [Bool.and_eq_true,Bool.or_eq_true,beq_iff_eq,bne_iff_ne,quiet,Bool.not_eq_true] at mine exec
@@ -49,26 +50,28 @@ theorem stack (h : Fixed c first last) (heads : c.headers = true)
   simp at this
 
 /-- The program starts at its entry symbol. `k` is the Lean linker's name for the symbol that the short description finds. -/
-theorem entry (h : Fixed c first last) {common : Nat × Nat → Option Name} (ad : Addressed x l c common) (ok : c.enters = true) {name : Name} {k : Key}
+theorem entry (h : Alone c β) {common : Nat × Nat → Option Name} (ad : Addressed x l c common) (ok : c.enters = true) {name : Name} {k : Key}
     (known : c.link.source.index[c.options.entry.getD "_start"]? = some k) {o i : Nat} {t : Target} {kind : Nat}
     (wins : Wins x o i) (named : x[o]!.symbols[i]!.name = name) (refers : Refers x o i t kind) (meets : Meets x c common k (c.place k) t)
     {g n off : Nat} (place : c.place k = .inside g n off) (flat : Case.mergeable (origin_ c (g,n)) = false) :
-    ∃ o i t kind, Wins x o i ∧ x[o]!.symbols[i]!.name = name ∧ Refers x o i t kind ∧ l.Has x (image c) t ∧ (image c).entry = l.address x t := by
+    ∃ o i t kind, Wins x o i ∧ x[o]!.symbols[i]!.name = name ∧ Refers x o i t kind ∧ (l.shift β).Has x (running c β) t ∧ (running c β).entry = (l.shift β).address x t := by
   unfold Case.enters Case.begins at ok
   simp only [known,Option.map_some,place,beq_iff_eq] at ok
   obtain ⟨base,at_,start⟩ := Option.map_eq_some_iff.mp ok
   have here := ad.here _ _ at_
   refine ⟨o,i,t,kind,wins,named,refers,?_⟩
-  have run : (image c).entry = c.view.start := h.reads.start.symm
+  have run : (running c β).entry = β+c.view.start := by
+    show β+(image c β).entry = _
+    rw [image_entry,h.reads.start]
   rw [run,← start]
   rw [place] at meets
   cases meets with
   | inside own =>
     rw [own] at here
-    exact ⟨⟨here.1,here.2 flat off⟩,(ad.whole (g,n) own flat _ at_ off).symm⟩
+    exact ⟨⟨here.1,here.2 flat off⟩,congrArg (β+·) (ad.whole (g,n) own flat _ at_ off).symm⟩
   | common own =>
     rw [own] at here
-    exact ⟨here,((ad.storage _ _ own).2 _ at_).symm⟩
+    exact ⟨here,congrArg (β+·) ((ad.storage _ _ own).2 _ at_).symm⟩
 
 /-! ## What has to be there -/
 
