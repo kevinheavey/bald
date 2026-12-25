@@ -97,7 +97,7 @@ theorem sample_read (wide : System.Platform.numBits = 64) (different : Different
   have held {T : Type} {copy : core.marker.Copy T} {o v s} (h : bald_arena_core.StorageOwner.retain_copy_slice (σ := World) copy o v = ok s) : s.val = v.val := by
     rw [← same h]; exact Slice.from_val _ _
   have reference : SharedFile.read "t" (letters fallback.val) (bytes d.val) = .ok sampleFile := by rw [own,is]; exact sample_file
-  obtain ⟨u,parsed⟩ := complete (assumed wide different d.val) joins concats arena layouts (returning different d.val) held reference x86
+  obtain ⟨u,parsed⟩ := complete (assumed wide different d.val) joins concats arena layouts (returning wide different d.val) held reference x86
     (by rw [is]; exact sample_tidy) par storage (nm := "t") (by rw [show ("t".toByteArray.size) = 1 from by decide +kernel]; scalar_tac) fallback false
   have few : d.val.length < 24 * 2^32 := by have := congrArg ByteArray.size is; rw [bytes_size] at this; omega
   have tables := covers_bare (assumed wide different d.val) joins concats arena layouts allocates held few parsed (by rw [is]; exact sample_info)
@@ -363,7 +363,7 @@ theorem tabled_read (wide : System.Platform.numBits = 64) (different : Different
   have held {T : Type} {copy : core.marker.Copy T} {o v s} (h : bald_arena_core.StorageOwner.retain_copy_slice (σ := World) copy o v = ok s) : s.val = v.val := by
     rw [← same h]; exact Slice.from_val _ _
   have reference : SharedFile.read "t" (letters fallback.val) (bytes d.val) = .ok tabledFile := by rw [own,is]; exact tabled_file
-  obtain ⟨u,parsed⟩ := complete (assumed wide different d.val) joins concats arena layouts (returning different d.val) held reference x86
+  obtain ⟨u,parsed⟩ := complete (assumed wide different d.val) joins concats arena layouts (returning wide different d.val) held reference x86
     (by rw [is]; exact tabled_tidy) par storage (nm := "t") (by rw [show ("t".toByteArray.size) = 1 from by decide +kernel]; scalar_tac) fallback false
   have few : d.val.length < 24 * 2^32 := by rw [is,long]; decide
   have tables := tabled_covers (assumed wide different d.val) joins concats arena layouts allocates held raw_bytes (fun _ => rfl) is parsed

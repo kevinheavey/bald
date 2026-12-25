@@ -327,7 +327,7 @@ theorem known_reads {content : cell.MapCell (σ := σ) → Option Map} {d fallba
       rw [Std.Usize.numBits_def]; exact assumed.host.wide
     rw [Std.Usize.max,this]; decide
   have parsed : Parsed content u.defs s := by
-    refine ⟨read.source,read.listed (by rw [← read.syms]; exact first),by rw [read.syms]; omega,fun m is => ?_,plain.ended,fun g is => ?_⟩
+    refine ⟨read.source,read.made,read.listed (by rw [← read.syms]; exact first),by rw [read.syms]; omega,fun m is => ?_,plain.ended,fun g is => ?_⟩
     · rw [read.empty] at is; cases is
     · obtain ⟨no,from_⟩ := read.hash g is
       obtain ⟨_,_,_,_,_,_,_,_,_,_,_,reads⟩ := read.found.hash g from_

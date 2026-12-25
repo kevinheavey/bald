@@ -2142,7 +2142,8 @@ section. Whatever table the parser reads from it leads to its definition, in eve
 It is not proved that the parser takes this table and not the map of names, which is always allowed.
 
 **Assumed**
-- `Cells`, for code that fills memory behind a shared reference: `Records::get` returns what its closure makes, a cell holds a map or none, and
+- `Cells`, for code that fills memory behind a shared reference: `Source::record` returns what its closure makes for each symbol, if the library has a slot for each (`Made`, which
+  the parser's proof shows). `Records::get` would panic past the last slot. Also, a cell holds a map or none, and
   `get_or_init` returns the map that is there or else the one that its closure makes. Both closures give the same result for each caller. Tests with
   several threads cover the two modules, also under Miri. `Cells` also says that an `Arc` gives its value, that a new map is empty, and that
   the option that reports each built map is off.

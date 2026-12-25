@@ -11,6 +11,7 @@ variable {σ : Type} [Foreign σ] [Calls σ]
 /-- Definitions as the parser makes them. The cell may have got its map since. -/
 structure Parsed (content : cell.MapCell (σ := σ) → Option Map) (d : Definitions (σ := σ)) (s : Source (σ := σ)) : Prop where
   source : d.source = some s
+  made : Made s
   listed : Listed s.lookup s.list
   small : 2 * s.lookup.syms.val.length ≤ Std.Usize.max
   cell : ∀ m, content d.map = some m → s.build_map = ok m
@@ -39,7 +40,7 @@ theorem get_ok {content} (cells : Cells σ content) (d : Definitions (σ := σ))
   have count : s.lookup.syms.val.length ≤ Std.Usize.max := by scalar_tac
   have each (i : Nat) : ∃ r, ∀ h : i < s.lookup.syms.val.length, (∀ u : Std.Usize, u.val = i → s.record u = ok r) ∧ Tells s i s.lookup.syms.val[i] r := by
     by_cases h : i < s.lookup.syms.val.length
-    · obtain ⟨r,run,tells⟩ := filled_ok cells s (Usize.ofNatCore i (by scalar_tac)) h
+    · obtain ⟨r,run,tells⟩ := filled_ok cells s parsed.made (Usize.ofNatCore i (by scalar_tac)) h
       exact ⟨r,fun _ => ⟨fun u is => by rw [← run]; congr 1; exact UScalar.eq_of_val_eq is,tells⟩⟩
     · exact ⟨⟨0#u8,false,false,false,0#u8,false,0#u16,0#u64,0#u64,none⟩,fun x => absurd x h⟩
   choose record are using each

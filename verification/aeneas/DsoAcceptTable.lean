@@ -47,9 +47,14 @@ variable {σ : Type} [Foreign σ] [Calls σ]
 
 /-- The calls outside of the translation that the symbol table and its hash table need. -/
 structure TableCalls (σ : Type) [Foreign σ] [Calls σ] : Prop where
-  /-- `Take::count` gives a count, of at most as many as it takes. -/
-  counts : ∀ {I T : Type} (it : Iterator I T) (t : core.iter.adapters.take.Take I), ∃ n,
-    core.iter.adapters.take.Take.Insts.CoreIterTraitsIteratorIterator.count (σ := σ) it t = ok n ∧ n.val ≤ t.n.val
+  /-- `Take::count` gives a count, of at most as many as it takes, for the two iterators over a chain of the table: from a place on, and back from it. -/
+  forward : ∀ t, ∃ n, core.iter.adapters.take.Take.Insts.CoreIterTraitsIteratorIterator.count (σ := σ)
+    (core.iter.traits.iterator.IteratorTakeWhile (core.iter.traits.iterator.IteratorSliceIter Std.U32)
+      GnuHash.crowded.closure.Insts.CoreOpsFunctionFnMutTupleShared1Shared2U32Bool) t = ok n ∧ n.val ≤ t.n.val
+  back : ∀ t, ∃ n, core.iter.adapters.take.Take.Insts.CoreIterTraitsIteratorIterator.count (σ := σ)
+    (core.iter.traits.iterator.IteratorTakeWhile (core.iter.traits.iterator.IteratorRev
+      (core.slice.iter.Iter.Insts.CoreIterTraitsDouble_endedDoubleEndedIteratorSharedT Std.U32))
+      GnuHash.crowded.closure.Insts.CoreOpsFunctionFnMutTupleShared1Shared2U32Bool) t = ok n ∧ n.val ≤ t.n.val
   /-- The setting that turns the hash tables off can be read. -/
   trusted : ∃ b, tables_trusted (σ := σ) = ok b
   wide : ∀ s, ∃ r, bytemuck.try_cast_slice (σ := σ) (bytemuck.no_uninit.NoUninit.Blanket U8.Insts.BytemuckPodPod)
@@ -73,13 +78,13 @@ theorem crowded_gives (calls : TableCalls σ) (g : GnuHash) : ∃ b, g.crowded (
       refine .next (.value (P := fun _ => True) trivial) fun p _ _ => ?_
       refine .next (.value (P := fun _ => True) trivial) fun p _ _ => ?_
       refine .next (.value (P := fun t => t.n = GnuHash.crowded.LONG) rfl) fun t _ t_ => ?_
-      refine .next (calls.counts _ _) fun n _ n_ => ?_
+      refine .next (calls.forward _) fun n _ n_ => ?_
       split
       · refine .next (.value (P := fun _ => True) trivial) fun p _ _ => ?_
         refine .next (.value (P := fun _ => True) trivial) fun p _ _ => ?_
         refine .next (.value (P := fun _ => True) trivial) fun p _ _ => ?_
         refine .next (.value (P := fun t => t.n = GnuHash.crowded.LONG) rfl) fun t' _ t_' => ?_
-        refine .next (calls.counts _ _) fun m _ m_ => ?_
+        refine .next (calls.back _) fun m _ m_ => ?_
         rw [t_,small] at n_
         rw [t_',small] at m_
         obtain ⟨z,add1,add2,_⟩ := Straight.plusSize n m (by scalar_tac)

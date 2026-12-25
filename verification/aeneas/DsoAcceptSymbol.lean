@@ -26,8 +26,8 @@ structure DynsymPart.Within (p : DynsymPart) (n : Nat) : Prop where
 structure SymbolCalls (σ : Type) [Foreign σ] [Calls σ] : Prop where
   scans : ∀ s, ∃ n, bald_input_name.nul_len (σ := σ) s = ok n
   owner : ∀ s, ∃ o, bald_input_storage.LinkStorage.Insts.CoreOpsDerefDerefStorageOwner.deref (σ := σ) s = ok o
-  /-- Slices of bytes can be joined, if the result fits in memory. -/
-  concat : ∀ s : Slice (Slice Std.U8), (s.val.flatMap (·.val)).length ≤ Std.Usize.max → ∃ v, Slice.Insts.AllocSliceConcatTVec.concat (σ := σ) core.clone.CloneU8 (Shared0T.Insts.CoreBorrowBorrow (Slice Std.U8)) s = ok v
+  /-- Slices of bytes can be joined, up to 16 GiB. -/
+  concat : ∀ s : Slice (Slice Std.U8), (s.val.flatMap (·.val)).length < 2^34 → ∃ v, Slice.Insts.AllocSliceConcatTVec.concat (σ := σ) core.clone.CloneU8 (Shared0T.Insts.CoreBorrowBorrow (Slice Std.U8)) s = ok v
 
 /-- Bald can read symbol `i`: its name is in the string table, and so are the versions that it wants. -/
 structure Readable (d : Dynsyms (σ := σ)) (i : Nat) (y : Sym) : Prop where

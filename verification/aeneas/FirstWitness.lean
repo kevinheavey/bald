@@ -114,6 +114,7 @@ private theorem never_asked (syms few text i) : _root_.bald_dynamic.asked (table
 /-- The parser could have read each of the two. -/
 theorem parsed (defined : Bool) : Parsed _root_.bald_dynamic.held_ (library defined).defs (source defined) where
   source := rfl
+  made := ⟨none,rfl⟩
   listed := by
     obtain ⟨keys,symbols,plain_,syms⟩ := rows_are defined
     refine ⟨?_,?_,?_,fun text _ => ?_,fun text _ => ?_⟩

@@ -125,7 +125,7 @@ theorem parse_accepts (host : Host σ) (joins : Joins σ) (concats : Concats σ)
     subst x_
     refine .plain ?_
     dsimp only
-    obtain ⟨versions,keep⟩ := calls.retained (core.option.Option.Insts.CoreMarkerCopy (Shared0T.Insts.CoreMarkerCopy (Slice Std.U8))) so names
+    obtain ⟨versions,keep⟩ := calls.retained so names
     refine .next ⟨_,keep,rfl⟩ fun x _ (x_ : _ = _) => ?_
     subst x_
     obtain ⟨index,marks,_⟩ := versym_accepts host half at_.half (nm := s) versioned.index

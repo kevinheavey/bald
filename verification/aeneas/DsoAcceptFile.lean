@@ -140,9 +140,11 @@ structure FileCalls (σ : Type) [Foreign σ] [Calls σ] : Prop extends ScanCalls
   /-- The arena of the link runs a function on itself. -/
   arena : ∀ {F R : Type} (f : core.ops.function.FnOnce F (bald_input_storage.LinkArena (σ := σ)) (R × bald_input_storage.LinkArena (σ := σ))) st c,
     (∀ a, ∃ r, f.call_once c a = ok r) → ∃ r, bald_input_storage.LinkStorage.with_arena (σ := σ) f st c = ok r
-  copies : ∀ {T : Type} (copy : core.marker.Copy T) a s, ∃ r, bald_input_storage.LinkArena.copy_slice (σ := σ) copy a s = ok r
-  fills : ∀ {T : Type} (copy : core.marker.Copy T) a n x, ∃ r, bald_input_storage.LinkArena.slice (σ := σ) copy a n x = ok r
-  retained : ∀ {T : Type} (copy : core.marker.Copy T) o v, ∃ s, bald_arena_core.StorageOwner.retain_copy_slice (σ := σ) copy o v = ok s
+  copies : ∀ a s, ∃ r, bald_input_storage.LinkArena.copy_slice (σ := σ) (BuiltinCopy (Slice Std.U8 × Slice Std.U8)) a s = ok r
+  /-- The parser keeps one value in a slice. -/
+  fills : ∀ a x, ∃ r, bald_input_storage.LinkArena.slice (σ := σ) warnings.Sections.Insts.CoreMarkerCopy a 1#usize x = ok r
+  retained : ∀ o v, ∃ s, bald_arena_core.StorageOwner.retain_copy_slice (σ := σ)
+    (core.option.Option.Insts.CoreMarkerCopy (Shared0T.Insts.CoreMarkerCopy (Slice Std.U8))) o v = ok s
   maps : ∀ {S : Type} (d : core.default.Default S), ∃ m, std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefaultDefault.default (σ := σ) (Slice Std.U8)
     bald_dso_definitions.DsoSym d = ok m
   full : ∀ m, ∃ c, bald_dso_definitions.cell.MapCell.full (σ := σ) m = ok c
@@ -156,10 +158,10 @@ theorem kept_gives (calls : FileCalls σ) (arena : Arena σ) (st c) : ∃ r, bal
   suffices gives : Gives (warnings.sections.closure_3.Insts.CoreOpsFunctionFnOnceTupleMut11LinkArenaShared2Sections.call_once (v,s,s1,e,b) a) fun _ => True from
     gives.imp fun _ h => h.1
   unfold warnings.sections.closure_3.Insts.CoreOpsFunctionFnOnceTupleMut11LinkArenaShared2Sections.call_once
-  refine .next (P := fun _ => True) ((calls.copies _ a _).imp fun _ h => ⟨h,trivial⟩) fun r _ _ => ?_
+  refine .next (P := fun _ => True) ((calls.copies a _).imp fun _ h => ⟨h,trivial⟩) fun r _ _ => ?_
   obtain ⟨i,ident,_⟩ := Straight.result (Array.index_usize_spec e.e_ident 7#usize (by simp))
   refine .next ⟨_,ident,trivial⟩ fun i _ (_ : True) => ?_
-  obtain ⟨⟨q,a'⟩,fill⟩ := calls.fills warnings.Sections.Insts.CoreMarkerCopy r.2 1#usize ⟨i,b,s,r.1,s1⟩
+  obtain ⟨⟨q,a'⟩,fill⟩ := calls.fills r.2 ⟨i,b,s,r.1,s1⟩
   refine .next ⟨_,fill,rfl⟩ fun x _ (x_ : _ = _) => ?_
   subst x_
   have filled := arena.filled fill

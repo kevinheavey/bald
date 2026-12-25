@@ -12,12 +12,17 @@ variable {σ : Type} [Foreign σ] [Calls σ]
 
 abbrev Map := std.collections.hash.map.HashMap (Slice Std.U8) DsoSym
 
+/-- The library has a slot for the record of each symbol, as `Definitions::lazy` makes them. -/
+def Made (s : Source (σ := σ)) : Prop :=
+  ∃ storage, records.Records.new (σ := σ) DsoSym.Insts.CoreMarkerCopy storage (Slice.len s.lookup.syms) = ok s.records
+
 /-- What the proofs assume of `records.rs` and `cell.rs`, which fill memory behind a shared reference, and of the
-library functions around them. A record is what the first caller made, and each caller would make the same. A cell
+library functions around them. A record is what the first caller made, and `Source::record` is the only
+caller, so that each would make the same. A slot past the end would panic. A cell
 holds a map or none. Without one, `get_or_init` returns the map that it was given to make. -/
 structure Cells (σ : Type) [Foreign σ] [Calls σ] (content : cell.MapCell (σ := σ) → Option Map) : Prop where
-  record : ∀ {T T2 : Type} (copy : core.marker.Copy T) (once : core.ops.function.FnOnce T2 Unit T) (r : records.Records (σ := σ) T)
-    (i : Std.Usize) (make : T2), records.Records.get copy once r i make = once.call_once make ()
+  record : ∀ (s : Source (σ := σ)) (i : Std.Usize), Made s → i.val < s.lookup.syms.val.length →
+    s.record i = Source.record.closure.Insts.CoreOpsFunctionFnOnceTupleDsoSym.call_once (s,i) ()
   get : ∀ c, cell.MapCell.get c = ok (content c)
   fill : ∀ {T : Type} (once : core.ops.function.FnOnce T Unit Map) c make,
     cell.MapCell.get_or_init once c make = match content c with | some m => ok m | none => once.call_once make ()
@@ -136,10 +141,10 @@ theorem make_ok (s : Source (σ := σ)) (i : Std.Usize) (y : Sym) (is : s.lookup
     · rw [ite_eq_right h]; dsimp only; rw [ite_eq_right (fun x => h (five.mp x))]; exact low
 
 /-- What a walk or a lookup gets for symbol `i`. -/
-theorem filled_ok {content} (cells : Cells σ content) (s : Source (σ := σ)) (i : Std.Usize) (inside : i.val < s.lookup.syms.val.length) :
+theorem filled_ok {content} (cells : Cells σ content) (s : Source (σ := σ)) (made : Made s) (i : Std.Usize) (inside : i.val < s.lookup.syms.val.length) :
     ∃ d, s.record i = ok d ∧ Tells s i.val s.lookup.syms.val[i.val] d := by
   obtain ⟨d,run,tells⟩ := make_ok s i _ (List.getElem?_eq_getElem inside)
-  exact ⟨d,(cells.record _ _ _ _ _).trans run,tells⟩
+  exact ⟨d,(cells.record s i made inside).trans run,tells⟩
 
 /-! # The map -/
 
