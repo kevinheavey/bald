@@ -46,6 +46,8 @@ pub struct Roots<'a> {
     /// The ld.lld driver, which picks providers as lld does.
     pub ld_lld: bool,
     pub cross_ref_frontiers: bool,
+    /// Every input needs its place in the order of loading.
+    pub record_load_order: bool,
     /// No archive member upgrades a common symbol.
     pub keep_commons: bool,
     /// GNU references allowed to remain undefined do not extract backward.
@@ -203,6 +205,9 @@ where
     if options.roots.cross_ref_frontiers {
         policy.push_str("|cross-ref-frontiers");
     }
+    if options.roots.record_load_order {
+        policy.push_str("|load-order");
+    }
     if options.roots.ld_lld && !options.roots.undefined_glob.is_empty() {
         policy.push_str(&format!("|glob-read-phases:{:?}", options.roots.undefined_glob));
     }
@@ -221,7 +226,7 @@ where
     let mut replayed = false;
     let mut why = want_why.then_some(&mut why_records);
     let root_options = bald_resolve_extract_types::Roots {
-        record_load_order: options.roots.cross_ref_frontiers,
+        record_load_order: options.roots.record_load_order,
         expressions: options.roots.expressions,
         undefined: &[],
         definitions: options.roots.definitions,

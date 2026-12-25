@@ -34,7 +34,13 @@ def select (prior : Rank) (weak _lld allow _extracted earlier fileDemand : Bool)
     else
       ⟨false, 1, 0, false, true, none⟩
   | .strong, false =>
-    ⟨false, 3, 0, false, false, (if (!allow) then some false else none)⟩
+    if allow then
+      if earlier then
+        ⟨true, 3, 0, false, true, none⟩
+      else
+        ⟨false, 3, 0, false, true, none⟩
+    else
+      ⟨false, 3, 0, false, false, some false⟩
   | .strong, true =>
     ⟨false, 3, 0, false, false, none⟩
 

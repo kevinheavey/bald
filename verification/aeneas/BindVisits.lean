@@ -132,7 +132,7 @@ theorem Files.winners (h : Files τ inputs on held lost_ slots note infos after 
       (∀ a ∈ opt.definitions, a.name.bytes ≠ n) →
       (nameAt on p ∈ ids ↔ inputs.policy.allow_multiple_def = false ∧
         2 ≤ (LinkResolve.strong (LinkReference.Selector.rows (LinkResolve.ordinaryDefs (LinkResolve.unmasked i)) (key n))).length) ∧
-      (¬2 ≤ (LinkResolve.strong (LinkReference.Selector.rows (LinkResolve.ordinaryDefs (LinkResolve.unmasked i)) (key n))).length →
+      (inputs.policy.allow_multiple_def = true ∨ ¬2 ≤ (LinkResolve.strong (LinkReference.Selector.rows (LinkResolve.ordinaryDefs (LinkResolve.unmasked i)) (key n))).length →
         ∃ g c, shows out.1 (nameAt on p) = some g ∧ Holds g c ∧
           Agree (rowOf slots after symbols) (symbolsOf inputs on (places on inputs.files.val.length) (nameAt on p)) (LinkResolve.unmasked i) (key n) c
             (LinkPlan.oracle i (key n))) := by

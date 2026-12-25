@@ -361,7 +361,7 @@ theorem Objects.winner {T R : Type} {inst : Table (σ := σ) T} {hears : Report 
       (∀ o ∈ symbolsOf inputs on (places on inputs.files.val.length) (nameAt on p), o.tentative = true → ∃ k < 64, o.sym.st_value.val = 2^k) →
       (nameAt on p ∈ ids ↔ inputs.policy.allow_multiple_def = false ∧
         2 ≤ (LinkResolve.strong (LinkReference.Selector.rows (LinkResolve.ordinaryDefs (LinkResolve.unmasked i)) k)).length) ∧
-      (¬2 ≤ (LinkResolve.strong (LinkReference.Selector.rows (LinkResolve.ordinaryDefs (LinkResolve.unmasked i)) k)).length →
+      (inputs.policy.allow_multiple_def = true ∨ ¬2 ≤ (LinkResolve.strong (LinkReference.Selector.rows (LinkResolve.ordinaryDefs (LinkResolve.unmasked i)) k)).length →
         ∃ g c, shows out.1 (nameAt on p) = some g ∧ Holds g c ∧
           Agree (rowOf slots after symbols) (symbolsOf inputs on (places on inputs.files.val.length) (nameAt on p)) (LinkResolve.unmasked i) k c (LinkPlan.oracle i k)) := by
   obtain ⟨ids,heard,all⟩ := shard_exact laws plain few inv empty ran

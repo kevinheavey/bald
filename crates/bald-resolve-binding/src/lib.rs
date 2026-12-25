@@ -145,20 +145,20 @@ pub fn select(
         && matches!(g.rank, RANK_WEAK | RANK_COMMON)
         && (g.unique == UniqueState::SELECTED || (g.unique.is_lost() && !(unique && g.rank == RANK_WEAK)));
     let unique_collision = (unique && g.rank == RANK_STRONG) || previous_unique;
-    if (rank == RANK_STRONG && g.rank == RANK_STRONG || unique_collision)
-        && !(allow_multiple_def && unique_collision && (rank > g.rank || (unique && g.rank == RANK_COMMON)))
-    {
+    let repeated = rank == RANK_STRONG && g.rank == RANK_STRONG && !allow_multiple_def;
+    if repeated || unique_collision && !(allow_multiple_def && (rank > g.rank || (unique && g.rank == RANK_COMMON))) {
         return (!allow_multiple_def).then_some(Collision { previous_unique });
     }
-    let earlier_weak = rank == RANK_WEAK
-        && g.rank == RANK_WEAK
-        && matches!(g.def, Definition::Section(previous) if loaded_before(previous));
-    if unique && g.rank == RANK_WEAK && !earlier_weak && g.unique == UniqueState::NONE {
+    // Of several weak definitions, or strong ones that may repeat, linkers
+    // keep the one that they load first. Its archive can come behind that of
+    // the other one.
+    let earlier = rank == g.rank && matches!(g.def, Definition::Section(previous) if loaded_before(previous));
+    if unique && g.rank == RANK_WEAK && !earlier && g.unique == UniqueState::NONE {
         g.unique = UniqueState::lost(source.file.index());
     }
     // UNIQUE ties WEAK in arrival order but outranks COMMON.
     // A scalar rank cannot express both relations.
-    if rank > g.rank || earlier_weak || (unique && g.rank == RANK_COMMON) {
+    if rank > g.rank || earlier || (unique && g.rank == RANK_COMMON) {
         let lost_unique = if g.unique == UniqueState::SELECTED {
             // Only a section definition is ever selected as unique.
             UniqueState::lost(g.def.section().unwrap().file.index())

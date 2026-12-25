@@ -70,7 +70,7 @@ A second strong definition is reported unless --allow-multiple-definition was gi
 def Settles (inputs : Inputs (σ := σ)) (on : Contents) (shown : Nat → Option (Global (σ := σ))) (done : List Place)
     (ids : List Nat) (n : Nat) : Prop :=
   ((∀ p ∈ done, nameAt on p ≠ n) ∧ shown n = none ∧ n ∉ ids) ∨
-    ∃ g c clash, shown n = some g ∧ Holds g c ∧ Steps inputs.files (symbolsOf inputs on done n) c clash ∧
+    ∃ g c clash, shown n = some g ∧ Holds g c ∧ Steps inputs.files inputs.policy.allow_multiple_def (symbolsOf inputs on done n) c clash ∧
       ((clash && !inputs.policy.allow_multiple_def) = true ↔ n ∈ ids)
 
 private theorem walk_bound {α β : Type} {m : Result α} {f : α → Result β} {out : β} (h : (m >>= f) = ok out) :
@@ -95,23 +95,23 @@ private theorem allot_valid {c : Choice} (v : Valid c) (s a : Std.U64) : Valid (
   · exact v
   · exact ⟨by simp,fun _ => ⟨_,_,rfl⟩⟩
 
-private theorem define_valid {c : Choice} (v : Valid c) (s : InputSymbolId) (w e : Bool) : Valid (define c s w e).1 := by
+private theorem define_valid {c : Choice} (v : Valid c) (s : InputSymbolId) (w e m : Bool) : Valid (define c s w e m).1 := by
   unfold define
   split
   · cases w <;> exact ⟨by simp,by simp⟩
   · cases w <;> cases e <;> first | exact v | exact ⟨by simp,by simp⟩
   · cases w <;> first | exact v | exact ⟨by simp,by simp⟩
-  · exact v
+  · cases w <;> cases e <;> cases m <;> first | exact v | exact ⟨by simp,by simp⟩
 
-private theorem steps_valid {files : Slice (ObjectFile (σ := σ))} {os : List (Visit σ)} {c : Choice} {clash : Bool}
-    (h : Steps files os c clash) : Valid c := by
+private theorem steps_valid {files : Slice (ObjectFile (σ := σ))} {os : List (Visit σ)} {c : Choice} {many clash : Bool}
+    (h : Steps files many os c clash) : Valid c := by
   induction h with
   | nil => exact ⟨by simp [start],by simp [start]⟩
   | snoc _ step ih =>
     cases step with
     | keep => exact ih
     | tentative => exact allot_valid ih _ _
-    | definition => exact define_valid ih _ _ _
+    | definition => exact define_valid ih _ _ _ _
 
 private theorem small (n : Nat) (h : n < 2^32) : (⟨BitVec.ofNat 32 n⟩ : Std.U32).val = n := by
   change (BitVec.ofNat 32 n).toNat = n
@@ -141,7 +141,7 @@ private theorem visit_exact {inst : Table (σ := σ) T} {hears : Report (σ := �
   rw [← idv] at start_ after
   have named : nameAt on (f.val,a.val) = id := by rw [nameAt,← is,idv]
   -- What the global was before this symbol.
-  have before : ∃ c clash, Holds g c ∧ Steps inputs.files (symbolsOf inputs on done id) c clash ∧ 
+  have before : ∃ c clash, Holds g c ∧ Steps inputs.files inputs.policy.allow_multiple_def (symbolsOf inputs on done id) c clash ∧ 
       ((clash && !inputs.policy.allow_multiple_def) = true ↔ id ∈ ids) := by
     rcases good id with ⟨none_,empty,quiet⟩ | ⟨g',c,clash,has,h,walk,report⟩
     · refine ⟨start,false,?_,?_,by simp [quiet]⟩
@@ -164,10 +164,10 @@ private theorem visit_exact {inst : Table (σ := σ) T} {hears : Report (σ := �
   have grown : symbolsOf inputs on (done ++ [(f.val,a.val)]) id = symbolsOf inputs on done id ++ [⟨⟨(⟨BitVec.ofNat 32 f.val⟩ : Std.U32),
       (⟨BitVec.ofNat 32 o.symbol.val⟩ : Std.U32)⟩,file,x,lost file (maskOf inputs f.val) excludes o.symbol.val⟩] := by
     simp [symbolsOf,List.filter_append,named,seen]
-  have more : Steps inputs.files (symbolsOf inputs on (done ++ [(f.val,a.val)]) id) next (clash || second) := by
+  have more : Steps inputs.files inputs.policy.allow_multiple_def (symbolsOf inputs on (done ++ [(f.val,a.val)]) id) next (clash || second) := by
     rw [grown]
     refine .snoc walk ?_
-    change Step inputs.files (⟨BitVec.ofNat 32 f.val⟩ : Std.U32).val file x _ (⟨BitVec.ofNat 32 o.symbol.val⟩ : Std.U32).val c next _
+    change Step inputs.files _ (⟨BitVec.ofNat 32 f.val⟩ : Std.U32).val file x _ (⟨BitVec.ofNat 32 o.symbol.val⟩ : Std.U32).val c next _
     rw [small _ here,small _ narrow]
     exact taken
   have finish (ids' : List Nat) (mine : ((clash || second) && !inputs.policy.allow_multiple_def) = true ↔ id ∈ ids') (others : ∀ n, n ≠ id → (n ∈ ids' ↔ n ∈ ids)) :
