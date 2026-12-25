@@ -2060,7 +2060,7 @@ modules = { Straight = [], FrameRoom = ["table_size_exact", "settle_exact"] }
 [x86-retpoline]
 roots = ["crate::x86_64_iplt_jump", "crate::plt::write"]
 cases = "IpltJumpCases"
-modules = { Straight = [], StubBytes = [], LeFields = [], IpltJump = ["jump_exact", "jumps", "entered"], LoopRounds = [], PltWriter = ["entry_exact", "lazy_exact", "stores_slice", "round", "written", "present", "called_exact", "waits", "witness", "contract", "contract_starts"] }
+modules = { Straight = [], StubBytes = [], LeFields = [], IpltJump = ["jump_exact", "jumps", "entered"], LoopRounds = [], PltWriter = ["entry_exact", "lazy_exact", "stores_slice", "round", "written", "present", "called_exact", "waits", "witness", "contract", "contract_starts"], FileRows = ["tables", "last", "calls_slot", "calls_resolver"], PltCalls = ["calls", "delivers", "stub"], PltCallsWitness = ["example_calls"] }
 
 [output-plt]
 roots = ["crate::reach::disp32"]

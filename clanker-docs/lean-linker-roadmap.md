@@ -2034,7 +2034,7 @@ need a new session, which Kevin Heavey has to approve. "After" says what has to 
 | 123 Slots | Each relocation gets the GOT word, PLT entry, copy or dynamic relocation that `Means` asks for | `bald-reloc-scan-x86-64`, `bald-layout-dyn-got`, `bald-layout-dyn-plt`, `bald-layout-dyn-copies` | 120, 86 |
 | 124 Dynamic tables | Symbols, strings, hash tables, versions and the dynamic section say what `exports`, `requests`, `hashed` and `directory` ask for | `bald-layout-dyn-gnu-order`, `bald-dso-gnu-hash`, `bald-output-dyn-symbols`, `bald-output-dyn-tables` | 120 |
 | 125 Layout | Sections, tables, RELRO and the thread-local block in the segments of every kind | `bald-layout-builtin-segments`, then the proofs of 83 to 85 | 120, 83 to 85 |
-| 126 Contents | Fields, GOT words, PLT code and dynamic relocations | `bald-output-apply-x86-64`, `bald-x86-got-relax`, `bald-output-plt`, `bald-output-dyn-relocs`, `bald-elf-relr` | 123, 87 |
+| [126 Contents](#stream-126-contents) (started) | Fields, GOT words, PLT code and dynamic relocations | `bald-output-apply-x86-64`, `bald-x86-got-relax`, `bald-output-plt`, `bald-output-dyn-relocs`, `bald-elf-relr` | 123, 87 |
 | 127 Unwinding and startup | Records in position-independent output, and what `libc.a` runs before `main`. [Statement](claim-stages.md#unwinding) for the records | `bald-eh-frame-rewrite`, `bald-plt-unwind`, `bald-iplt-table` | 120, 88 |
 | 128 Arguments | The options of `gcc`, `clang` and `rustc` for all kinds. [Statement](claim-stages.md#arguments) | The proofs of 90 | 120, 90 |
 
@@ -2363,6 +2363,22 @@ prove that they give `SystemEquivalentIf`. [The statements](claim-stages.md) are
   sections in place of two. ROM overlays, scripts and other processors would stay with the first half. [Details](claim-stages.md#freestanding-links).
 
 **Done when** each stage has a tested statement, and the join is proved from them.
+
+## Stream 126: contents
+
+Prove [`ContentsClaim`](claim-stages.md#contents) about Bald: every PLT entry and GOT word does what it is for, the loader's relocations name the right symbols, and each field of an
+input section reaches its target, for every kind of x86-64 output.
+
+**Proved:** a call through the PLT of x86-64 runs the function whose dynamic symbol its entry has, with and without IBT, also at the first call
+([PltCalls](../verification/aeneas/PltCalls.lean), on top of `PltWriter` of 127). An example file meets all hypotheses of this theorem.
+The same for one stub of an indirect function, if its word has the right relocation.
+
+**Next**
+1. The table of `R_X86_64_IRELATIVE` relocations, so that `PltCalls.stub` holds for each stub that Bald writes. `write_iplt` is not translated.
+2. The words of the GOT with their relocations (`bald-output-dyn-relocs`), and packed relocations (`bald-elf-relr`).
+3. The fields of relocations, with `Slots.Enough` of 123 and the proofs of 87 about the numbers.
+4. The hypotheses of `PltCalls.delivers`: the places of the sections (125), the dynamic section and the rows of the symbols (124), and that later writers leave the PLT alone.
+5. A witness for the whole claim. The example file has a GOT word, a PLT entry and dynamic relocations, but it is only shown to meet the hypotheses about the PLT.
 
 ## Stream 127: unwinding and startup
 

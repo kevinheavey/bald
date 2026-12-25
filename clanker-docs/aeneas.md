@@ -2117,6 +2117,12 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   `contract`, these are the bytes of `DynPltX86`, whose theorems follow a call through them. The writer stores through a trait, `Image`. The proof assumes that `put` stores its bytes, as for a
   slice (`stores_slice`). Assumed too: the sections do not overlap in the file, and all code reaches all words, which `check_x86_64_reach` tests. By `witness`, the conditions on places can hold together. `written` and `present` hold for x32 too, with its smaller relocations. The rest is
   about x86-64. Not translated: `write_x86_64` in `bald-output-dyn-tables`, which reads the places from the layout, and its test that x32's numbers fit in 32 bits (see `four_value`).
+- [PltCalls](../verification/aeneas/PltCalls.lean): by `delivers`, after `bald_x86_retpoline::plt::write` each call through the PLT of x86-64 runs the function whose dynamic symbol the entry has, as
+  the claim about whole links says it (`Case.calls`), in every file that keeps these bytes. Assumed: the sections are mapped at their addresses, and the code is read-only and
+  reaches the words; the dynamic section names the relocations, behind which no copies follow; functions are bound at the start, or the loader finds its two words of the GOT empty. By `example_calls` in
+  [PltCallsWitness](../verification/aeneas/PltCallsWitness.lean), a small program with lazy binding meets all of this. [FileRows](../verification/aeneas/FileRows.lean) is about the claim's reader: by `tables`,
+  it finds exactly the rows of the tables that the dynamic section names, and by `last`, a row of the PLT's table decides what the loader writes to its word.
+  By `stub`, a call to a stub of `.iplt` runs the indirect function whose resolver the relocation of its word names.
 - [FrameSpans](../verification/aeneas/FrameSpans.lean) proves that the header plan counts FDEs at distinct addresses if
   it is certain. By `counts` and `covers`, the FDEs of a run start in increasing order inside one input section, in the
   span that the run gives; for GNU, their code does not overlap either. By `grows` and `pushed`, a span that takes in
