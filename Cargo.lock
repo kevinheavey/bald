@@ -4631,6 +4631,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-elf-replace-merged"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-replace-elf",
+ "bald-elf-types",
+ "bald-par",
+]
+
+[[package]]
 name = "bald-elf-replace-missing"
 version = "1.0.0"
 dependencies = [
@@ -4733,6 +4742,7 @@ dependencies = [
  "bald-elf-replace-elf",
  "bald-elf-replace-folds",
  "bald-elf-replace-image",
+ "bald-elf-replace-merged",
  "bald-elf-replace-object",
  "bald-elf-replace-plan",
  "bald-elf-replace-spaced",
