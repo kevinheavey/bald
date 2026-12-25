@@ -299,7 +299,7 @@ opaque = ["crate::_::resolvers", "crate::_::linker", "crate::_::local_entry"]
 labels = true
 arbitrary = true
 cases = "DynamicRowsCases"
-modules = { Straight = [], PartialLoop = [], DynamicRows = ["imported", "placed", "defined"] }
+modules = { Straight = [], PartialLoop = [], DynamicRows = ["imported", "placed", "defined"], CopiedRows = ["aliased", "copied", "undefined", "fixed"] }
 
 [output-dyn-entry.models]
 "anyhow.Error" = "Unit"
