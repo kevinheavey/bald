@@ -118,7 +118,7 @@ impl<'a> Externals<'a> {
         par: &bald_par::Par,
         objects: &'a [CoffObject<'a>],
         placements: &[Placements],
-        comdats: &[Vec<Option<Comdat<'_>>>],
+        comdats: &[Vec<Option<Comdat>>],
         names: Names<'a>,
     ) -> Self {
         let known = names.map_or(0, |names| names.count());
@@ -148,8 +148,8 @@ impl<'a> Externals<'a> {
                     if placement.dropped() && !placement.collected() {
                         continue;
                     }
-                    let replaced =
-                        placement.local_only && role(section).is_some_and(|role| role.replaces_name_with(name));
+                    let replaced = placement.local_only
+                        && role(section).is_some_and(|role| role.replaces(object, external.index as usize));
                     let id = id();
                     if !placement.dropped() {
                         let External { index: symbol, value, sym_type, .. } = *external;
@@ -333,7 +333,7 @@ mod tests {
                 assert_eq!(externals.objects[0].collected, [(3, of("gone"))]);
                 assert_eq!(externals.objects[0].others, [(4, of("common"))]);
                 assert_eq!(externals.objects[1].others, [(3, of("abs"))]);
-                assert_eq!(objects[1].symbols[3].section_number, IMAGE_SYM_ABSOLUTE);
+                assert_eq!(objects[1].symbols.at(3).section_number, IMAGE_SYM_ABSOLUTE);
                 assert_eq!(externals.undefined(par), [(of("ref"), 0, 0), (of("gone"), 1, 0)]);
                 assert_eq!((id("lost"), id("absent")), (None, None));
                 assert_eq!(externals.table_id(of("ref")), None);

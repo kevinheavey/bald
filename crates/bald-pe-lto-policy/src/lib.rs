@@ -12,6 +12,10 @@ pub struct Selection {
     pub warnings: Vec<bald_pe_warning::Warning>,
 }
 impl Selection {
+    /// Whether [`Self::apply`] changes no object.
+    pub fn is_empty(&self) -> bool {
+        self.losers.is_empty()
+    }
     pub fn apply(&self, object: &mut CoffObject<'_>) -> Result<()> {
         if let Some(losers) = self.losers.get(&(object.data.as_ptr() as usize)) {
             let mut discarded = vec![false; object.sections.len()];
@@ -76,7 +80,7 @@ pub fn select(objects: &[&CoffObject<'_>], modules: &FxHashMap<usize, (usize, Fx
             if symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL || symbol.section_number <= 0 {
                 continue;
             }
-            let name = object.symbol_name(symbol);
+            let name = object.symbol_name(&symbol);
             if ir.is_some_and(|(_, strong)| !strong.contains(name)) {
                 continue;
             }
@@ -147,7 +151,7 @@ pub fn undefined_with_weak(
                     (s.storage_class == IMAGE_SYM_CLASS_EXTERNAL && (s.section_number != 0 || s.value != 0))
                         || s.storage_class == IMAGE_SYM_CLASS_WEAK_EXTERNAL
                 })
-                .map(|s| object.symbol_name(s).to_vec())
+                .map(|s| object.symbol_name(&s).to_vec())
         })
         .collect();
     for import in imports {
@@ -162,11 +166,11 @@ pub fn undefined_with_weak(
         if !summaries.contains(&(object.data.as_ptr() as usize)) {
             continue;
         }
-        for symbol in &object.symbols {
+        for symbol in object.symbols.iter() {
             if symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL || symbol.section_number != 0 || symbol.value != 0 {
                 continue;
             }
-            let name = object.symbol_name(symbol);
+            let name = object.symbol_name(&symbol);
             if defined.contains(name)
                 || weak_undefined.contains(name)
                 || name.strip_prefix(b"__imp_").is_some_and(|local| defined.contains(local))
@@ -212,7 +216,7 @@ pub fn undefined_after_codegen(
                 .symbols
                 .iter()
                 .filter(|s| s.section_number != 0 || (s.storage_class == IMAGE_SYM_CLASS_EXTERNAL && s.value != 0))
-                .map(|s| object.symbol_name(s).to_vec()),
+                .map(|s| object.symbol_name(&s).to_vec()),
         );
     }
     let mut missing = undefined.iter().filter(|(name, _)| !defined.contains(name)).peekable();

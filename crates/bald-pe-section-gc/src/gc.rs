@@ -2,6 +2,7 @@ use crate::walk::Walk;
 use anyhow::{Context, Result};
 use bald_coff::CoffObject;
 use bald_coff_index::External;
+use bald_coff_index::SectionFamilies;
 use bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL;
 use bald_pe_comdat::Comdat;
 use bald_pe_externals::referred::{Referred, note};
@@ -179,9 +180,10 @@ pub fn retain_reachable<'a>(
         .zip(objects)
         .enumerate()
         .flat_map_iter(|(oi, (selected, object))| {
+            let unwinds = !gnu_ld && object.has_sections(SectionFamilies::EH_FRAME);
             selected.iter_mut().enumerate().filter_map(move |(index, selected)| {
                 // lld-link's isDWARF() counts `.eh_frame` too: kept, but no root.
-                let unwind = !gnu_ld && *selected && object.section_name_at(index) == b".eh_frame";
+                let unwind = unwinds && *selected && object.section_name_at(index) == b".eh_frame";
                 let dwarf = *selected && object.is_kept_dwarf(index) || unwind;
                 *selected &= !object.is_droppable_section(index) && !unwind;
                 dwarf.then(|| InputSectionRef::from_indices_unchecked(oi, index))
@@ -203,10 +205,7 @@ pub fn retain_reachable<'a>(
             for external in object.externals() {
                 let value = if let Some(si) = external.section() {
                     let kept = *kept[oi].get(si).context("COFF definition names a missing input section")?;
-                    if !kept
-                        || roles[oi][si]
-                            .is_some_and(|role| role.replaces_name_with(|| object.symbol_name_of(external.index)))
-                    {
+                    if !kept || roles[oi][si].is_some_and(|role| role.replaces(object, external.index as usize)) {
                         continue;
                     }
                     Definition::Section(InputSectionRef::from_indices_unchecked(oi, si), external.value)
@@ -273,7 +272,7 @@ pub fn retain_reachable<'a>(
     }
     let mut local_weak = Vec::new();
     for alias in choices.local {
-        let fallback = &objects[alias.object].symbols[alias.target.index()];
+        let fallback = &objects[alias.object].symbols.at(alias.target.index());
         if fallback.section_number > 0 && fallback.storage_class != IMAGE_SYM_CLASS_EXTERNAL {
             let si = fallback.section_number as usize - 1;
             if kept[alias.object].get(si) == Some(&true) {
@@ -351,7 +350,7 @@ pub fn retain_reachable<'a>(
         let specs = script.commands().iter().flat_map(bald_script_sections::Command::input_specs);
         bald_script_claim::AnySpec::new(specs.filter(|spec| spec.keep).collect())
     });
-    let is_root = |oi: usize, si: usize, role: &Option<Comdat<'_>>| {
+    let is_root = |oi: usize, si: usize, role: &Option<Comdat>| {
         let object = &objects[oi];
         kept_inputs.as_ref().is_some_and(|specs| {
             let name = object.section_name_at(si);
@@ -413,7 +412,7 @@ pub fn retain_reachable<'a>(
     if options.export_all && !options.filter.is_empty() {
         for object in objects {
             for (index, symbol) in object.symbols.iter().enumerate() {
-                let name = object.symbol_name(symbol);
+                let name = object.symbol_name(&symbol);
                 if (symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL && symbol.section_number > 0
                     || options.filter.lld && object.lto_weak_definition(index).is_some())
                     && options.filter.allows(&object.name, name)
@@ -496,7 +495,7 @@ impl Bindings<'_, '_> {
     /// `resolve` for the name with `id` in the link's name table, if given:
     /// by that first, which finds the definition `resolve` would.
     pub(crate) fn resolve_at<'n>(&self, id: Option<usize>, name: impl Fn() -> &'n [u8]) -> Option<InputSectionRef> {
-        match id.and_then(|id| self.definitions.names.get_at(Some(id), b"")) {
+        match id.and_then(|id| self.definitions.names.get_at(Some(id), || b"")) {
             Some(definition) => self.definitions.section(definition),
             None => self.resolve(name()),
         }

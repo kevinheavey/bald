@@ -77,7 +77,7 @@ impl Fixups {
                 object
                     .symbols
                     .iter()
-                    .any(|symbol| symbol.section_number > 0 && object.symbol_name(symbol) == entry.as_bytes())
+                    .any(|symbol| symbol.section_number > 0 && object.symbol_name(&symbol) == entry.as_bytes())
             })
             && exports.clone().next().is_none()
             && !objects.iter().any(|object| {
@@ -85,7 +85,7 @@ impl Fixups {
                     symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
                         && symbol.section_number == 0
                         && symbol.value == 0
-                        && !object.symbol_name(symbol).starts_with(b"__imp_")
+                        && !object.symbol_name(&symbol).starts_with(b"__imp_")
                 })
             })
         {
@@ -112,7 +112,7 @@ impl Fixups {
                 o.symbols.iter().filter_map(move |s| {
                     (s.storage_class == IMAGE_SYM_CLASS_EXTERNAL
                         && (s.section_number == 0 && s.value == 0) == undefined)
-                        .then_some(o.symbol_name(s))
+                        .then_some(o.symbol_name(&s))
                 })
             })
         };
@@ -134,7 +134,7 @@ impl Fixups {
             .chain(objects.iter().flat_map(|o| {
                 o.symbols
                     .iter()
-                    .filter_map(|s| (s.storage_class == IMAGE_SYM_CLASS_WEAK_EXTERNAL).then_some(o.symbol_name(s)))
+                    .filter_map(|s| (s.storage_class == IMAGE_SYM_CLASS_WEAK_EXTERNAL).then_some(o.symbol_name(&s)))
             }))
             .collect();
         // Each decorated definition by its cdecl name, the first in name

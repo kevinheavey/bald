@@ -1,6 +1,5 @@
 use anyhow::Result;
 use bald_coff::CoffObject;
-use bald_pe_comdat::comdat_info_noting;
 use bald_pe_comdat_select::{Leaders, select_with_displaced};
 use bald_pe_icf_types::folds::Folds;
 use bald_pe_section_gc::gc::{self, GcOptions};
@@ -20,17 +19,8 @@ pub fn plan_with_security_timed<'a>(
     phase: &mut dyn FnMut(&str),
 ) -> Result<SectionPlan<'a>> {
     let total_sections: usize = objects.iter().map(|object| object.sections.len()).sum();
-    // The roles, and the name IDs of the leaders that have them.
-    let classify = |object: &'a CoffObject<'a>| {
-        let ids = names.and_then(|names| object.name_ids(names.table()));
-        let mut leaders = Vec::new();
-        let roles = comdat_info_noting(object, |section, symbol| {
-            if let Some(&id) = ids.and_then(|ids| ids.get(symbol)) {
-                leaders.push((section as u32, id));
-            }
-        });
-        roles.map(|roles| (roles, leaders))
-    };
+    let table = names.map(|names| names.table());
+    let classify = |object| bald_pe_comdat::classify(object, table);
     let (mut comdat_info, leaders): (Vec<_>, Vec<_>) =
         if total_sections >= PARALLEL_COMDAT_MIN_SECTIONS && rayon::current_num_threads() > 1 {
             let classified: Vec<Result<_>> = par.iter(objects).map(classify).collect();
@@ -182,7 +172,7 @@ pub fn plan_with_security_timed<'a>(
                         .symbols
                         .iter()
                         .filter(|s| s.storage_class == 2 && s.section_number > 0)
-                        .map(|s| object.symbol_name(s))
+                        .map(|s| object.symbol_name(&s))
                         .filter(|name| icf.filter.allows(&object.name, name)),
                 );
             }

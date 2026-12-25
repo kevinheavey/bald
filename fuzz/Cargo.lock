@@ -1337,6 +1337,7 @@ dependencies = [
  "bald-binary-read",
  "bald-coff-types",
  "bald-par",
+ "bald-rayon",
  "bytemuck",
 ]
 

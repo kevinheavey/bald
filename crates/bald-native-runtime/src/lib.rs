@@ -408,6 +408,11 @@ fn run(
         let pe = input_format == InputFormat::Coff && (cfg!(windows) || cfg!(target_os = "linux") && !defer_pool);
         let pe_route =
             pe.then(|| pool::pe_route(worker_environment, parsed.common.threads, &parsed.common.inputs)).flatten();
+        let every_core = bald_pool_policy::PeRoute::EVERY_CORE_BYTES;
+        let giant = (pe_route.is_some() && parsed.pe.pdb.is_none() && bald_pool_topology::linux_hybrid_host())
+            && bald_elf_estimate::reaches(&parsed.common.inputs, every_core);
+        let pe_route = pe_route
+            .map(|route| if giant { route.loading_on_most_cores(bald_execution::allowed_cpus()) } else { route });
         let defer_pool = defer_pool && pe_route.is_none();
         let layout_tuning = if elf_input {
             let environment = bald_env::layout();
@@ -718,7 +723,10 @@ fn run(
         .with_chroot(parsed.common.chroot.as_deref())
         .with_output(existing_output)
         .with_cache_paths(cache_paths)
-        .with_read_cutoff(full_input_bytes, initial_pool.as_ref().map(rayon::ThreadPool::current_num_threads));
+        .with_read_cutoff(
+            full_input_bytes.or(giant.then_some(every_core)),
+            initial_pool.as_ref().map(rayon::ThreadPool::current_num_threads),
+        );
         let output_transaction =
             bald_driver_reports::protection::transaction::<true>(&parsed, &input_context, record_dependencies);
         let execution = LinkExecution {

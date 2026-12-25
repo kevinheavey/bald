@@ -45,7 +45,7 @@ impl EntryThunk {
         let oi = self.object.index();
         let object = &objects[oi];
         [self.function, self.thunk].map(|index| {
-            let symbol = &object.symbols[index.index()];
+            let symbol = &object.symbols.at(index.index());
             if symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL && symbol.section_number > 0 {
                 let input = InputSectionRef::from_indices_unchecked(oi, symbol.section_number as usize - 1);
                 Target::Local(input, symbol.value)
@@ -180,7 +180,7 @@ pub fn edges<'a>(
         for symbol in
             object.symbols.iter().filter(|s| s.storage_class == IMAGE_SYM_CLASS_EXTERNAL && s.section_number > 0)
         {
-            let name = object.symbol_name(symbol);
+            let name = object.symbol_name(&symbol);
             if let Some(function) = name.strip_prefix(b"EXP+")
                 && let Some(thunk) = resolve(name)
                 && let Some(target) = resolve(&[function, b"$hp_target"].concat())
@@ -218,7 +218,7 @@ fn import_edges(
                     *thunk_of.entry(index).or_insert_with(|| {
                         let symbol = object.symbols.get(index).filter(|symbol| symbol.section_number == 0)?;
                         let (import, _) =
-                            bald_pe_arm64ec_imports::classify(object.symbol_name(symbol), |n| kinds.get(n).copied())?;
+                            bald_pe_arm64ec_imports::classify(object.symbol_name(&symbol), |n| kinds.get(n).copied())?;
                         exits.get(import.as_ref()).copied()
                     })
                 })
@@ -286,13 +286,13 @@ fn selected_definitions<'a>(
     let mut defined = FxHashMap::default();
     defined.reserve(wanted.len());
     'objects: for (oi, object) in objects.iter().enumerate() {
-        for symbol in &object.symbols {
+        for symbol in object.symbols.iter() {
             if symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL || symbol.section_number <= 0 {
                 continue;
             }
             let si = symbol.section_number as usize - 1;
             let Some(live) = selected(oi, si) else { continue };
-            let name = object.symbol_name(symbol);
+            let name = object.symbol_name(&symbol);
             if wanted.remove(name) {
                 defined.insert(name, (InputSectionRef::from_indices_unchecked(oi, si), symbol.value, live));
                 if wanted.is_empty() {

@@ -291,10 +291,10 @@ mod tests {
         bytes.extend_from_slice(&strings);
         let rewritten = rewrite(&bytes, &renames).unwrap();
         let parsed = bald_coff::CoffObject::parse("x", &rewritten).unwrap();
-        let names: Vec<_> = parsed.symbols.iter().map(|symbol| parsed.symbol_name(symbol).to_vec()).collect();
+        let names: Vec<_> = parsed.symbols.iter().map(|symbol| parsed.symbol_name(&symbol).to_vec()).collect();
         assert_eq!(names, [b"__wrap_malloc".to_vec(), b"__wrap_malloc".to_vec(), b"malloc".to_vec()]);
-        assert_eq!(parsed.symbols[0].section_number, -1);
-        assert_eq!(parsed.symbols[1].section_number, 0);
+        assert_eq!(parsed.symbols.at(0).section_number, -1);
+        assert_eq!(parsed.symbols.at(1).section_number, 0);
         let i386 = wrap_renames(&["f".into()], true);
         assert_eq!(i386[b"_f".as_slice()], b"___wrap_f");
         assert_eq!(i386[b"___real_f".as_slice()], b"_f");
@@ -342,7 +342,10 @@ mod tests {
     fn wide_values_have_only_an_internal_low_word_record() {
         let bytes = absolute_object(0x8664, &[("big".into(), (1 << 32) + 7)]).unwrap();
         assert_eq!(
-            bald_coff::CoffObject::parse(bald_coff_types::SyntheticObject::Defsym.name(), &bytes).unwrap().symbols[0]
+            bald_coff::CoffObject::parse(bald_coff_types::SyntheticObject::Defsym.name(), &bytes)
+                .unwrap()
+                .symbols
+                .at(0)
                 .value,
             7
         );

@@ -454,9 +454,9 @@ fn import_publics(
             .definitions
             .get(name)
             .and_then(|definition| definition.source())
-            .map(|(object, symbol)| (&objects[object], &objects[object].symbols[symbol]));
+            .map(|(object, symbol)| (&objects[object], objects[object].symbols.at(symbol)));
         // Strong definitions already have a module public under this spelling.
-        if source.is_some_and(|(object, symbol)| object.symbol_name(symbol) == name) {
+        if source.is_some_and(|(object, symbol)| object.symbol_name(&symbol) == name) {
             continue;
         }
         let Ok(target) = bald_pe_resolve_target::resolve_name(name, &context, || None) else {

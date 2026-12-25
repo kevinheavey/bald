@@ -51,7 +51,7 @@ pub fn append<'d>(
     }
     let roles = bald_pe_comdat::comdat_info(&object).map_err(|error| error.to_string())?;
     if let Some(key) = roles.iter().find_map(|role| match role {
-        Some(bald_pe_comdat::Comdat::Leader { key, .. }) if defined(key) => Some(*key),
+        Some(bald_pe_comdat::Comdat::Leader { key, .. }) if defined(key.name(&object)) => Some(key.name(&object)),
         _ => None,
     }) {
         return Err(format!("{name} would be pulled in with a copy of `{}`", String::from_utf8_lossy(key)));
@@ -112,7 +112,7 @@ pub fn moves_member(state: &State, (earliest, linked): (usize, usize), body: &[u
             && symbol.section_number == 0
             && symbol.value == 0
             && {
-                let key = name_key(object.symbol_name(symbol));
+                let key = name_key(object.symbol_name(&symbol));
                 let owner = match state.resolve_key(key) {
                     Some(Resolved::Defined { rva, .. }) => state.owner_of(rva),
                     Some(_) => None,
@@ -232,13 +232,13 @@ pub fn vacated(
 
 pub(crate) fn defined_keys(par: &bald_par::Par, object: &CoffObject<'_>) -> FxHashSet<u128> {
     use rayon::prelude::*;
-    let defined = |s: &&bald_coff_types::Symbol| s.storage_class == IMAGE_SYM_CLASS_EXTERNAL && s.section_number > 0;
-    let key = |s: &bald_coff_types::Symbol| name_key(object.symbol_name(s));
+    let defined = |s: &bald_coff_types::Symbol| s.storage_class == IMAGE_SYM_CLASS_EXTERNAL && s.section_number > 0;
+    let key = |s: bald_coff_types::Symbol| name_key(object.symbol_name(&s));
     // A Debug object defines tens of thousands of names to hash.
     if object.symbols.len() < 4096 {
         object.symbols.iter().filter(defined).map(key).collect()
     } else {
-        par.iter(&object.symbols[..]).filter(defined).map(key).collect()
+        object.symbols.par_iter(par).filter(defined).map(key).collect()
     }
 }
 
@@ -289,7 +289,7 @@ fn add_unresolved(
                 if symbol.section_number != 0 || symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL || symbol.value != 0 {
                     return None;
                 }
-                let key = name_key(object.symbol_name(symbol));
+                let key = name_key(object.symbol_name(&symbol));
                 let unresolved = state.resolve_key(key).is_none() && !collected(state, key) || state.weak_default(key);
                 (unresolved && !defined.contains(&key) && !importable(key)).then_some(key)
             })
@@ -435,7 +435,7 @@ pub fn new_references(
                 if symbol.section_number != 0 || symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL || symbol.value != 0 {
                     return None;
                 }
-                let key = name_key(object.symbol_name(symbol));
+                let key = name_key(object.symbol_name(&symbol));
                 // A weak external's default is `needed`'s to handle. A name whose
                 // first definer in the archives is an import member pulls only
                 // that member (`shadowed` passes it by), never an object.
@@ -479,7 +479,7 @@ fn weak_import(par: &bald_par::Par, state: &State, objects: &[(usize, CoffObject
             if symbol.section_number != 0 || symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL || symbol.value != 0 {
                 return None;
             }
-            let name = object.symbol_name(symbol);
+            let name = object.symbol_name(&symbol);
             let key = name_key(name);
             let import = spec(key)?;
             let sibling = match name.strip_prefix(b"__imp_") {

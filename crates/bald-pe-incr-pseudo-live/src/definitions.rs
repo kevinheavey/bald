@@ -83,13 +83,13 @@ fn prepare_present(
     let mut provided: BTreeSet<_> =
         absolute_values.iter().filter_map(|&(key, value)| (value != Resolved::Gone).then_some(key)).collect();
     for (_, object) in objects {
-        for symbol in &object.symbols {
+        for symbol in object.symbols.iter() {
             if symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL
                 || !(symbol.section_number > 0 || symbol.section_number == IMAGE_SYM_ABSOLUTE || symbol.value != 0)
             {
                 continue;
             }
-            let key = name_key(object.symbol_name(symbol));
+            let key = name_key(object.symbol_name(&symbol));
             if let Some(alias) = aliases.get(key) {
                 provided.insert(key);
                 if alias.owned {
@@ -252,14 +252,14 @@ pub fn publics(state: &State<'_>, objects: &[(usize, CoffObject<'_>)]) -> Public
     let mut names = BTreeSet::new();
     let mut retired = BTreeSet::new();
     for (_, object) in objects {
-        for symbol in &object.symbols {
+        for symbol in object.symbols.iter() {
             if !matches!(
                 symbol.storage_class,
                 IMAGE_SYM_CLASS_EXTERNAL | bald_coff_types::IMAGE_SYM_CLASS_WEAK_EXTERNAL
             ) {
                 continue;
             }
-            let name = object.symbol_name(symbol);
+            let name = object.symbol_name(&symbol);
             if view.aliases().get(name_key(name)).is_some() {
                 retired.insert(name_key(name));
             }

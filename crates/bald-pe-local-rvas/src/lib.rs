@@ -7,6 +7,7 @@
 //! every record.
 
 use bald_coff::CoffObject;
+use bald_coff_index::symbols::Symbols;
 use bald_coff_types::Symbol;
 use bald_pe_placements::Placements;
 use bald_pe_write_plan::{NO_RVA, OutSec};
@@ -86,7 +87,7 @@ impl LocalRvas {
 pub enum Locals<'a> {
     Listed(&'a [u64]),
     Placed {
-        symbols: &'a [Symbol],
+        symbols: &'a Symbols<'a>,
         placements: &'a Placements,
         outputs: &'a [u64],
         cleared: Option<(&'a FxHashSet<(u32, u32)>, u32)>,
@@ -119,7 +120,7 @@ impl Locals<'_> {
                 if cleared.is_some_and(|(cleared, object)| cleared.contains(&(object, index as u32))) {
                     return Some(NO_RVA);
                 }
-                Some(outputs[placement.out.index()] + placement.off + value(symbol))
+                Some(outputs[placement.out.index()] + placement.off + value(&symbol))
             }
         }
     }

@@ -131,7 +131,7 @@ pub fn record(par: &bald_par::Par, inputs: &Inputs<'_, '_>, observed: &[(&[u8], 
     for &(name, def) in observed {
         if !direct
             && def.source().is_some_and(|(oi, si)| {
-                inputs.objects[oi].symbols[si].storage_class != bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
+                inputs.objects[oi].symbols.at(si).storage_class != bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
             })
         {
             sources.insert(name);

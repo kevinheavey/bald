@@ -48,17 +48,32 @@ struct Ready<'a> {
 pub struct Ahead<'a> {
     pub(crate) parsed: Vec<Member<'a>>,
     ready: FxHashMap<(usize, u64), Ready<'a>>,
+    /// Objects to classify while the walk goes on (`classify_ahead`).
+    pub behind: Vec<ParsedCoff<'a>>,
+    /// Those to add to them once members were read ahead: until then every
+    /// worker is busy.
+    pub waiting: Vec<ParsedCoff<'a>>,
 }
 
 /// The names of `object` that its queue entry and weak aliases need IDs for.
 fn asked<'o>(object: &'o ParsedCoff<'_>, symbols: &'o ArchiveSymbols) -> impl Iterator<Item = &'o [u8]> {
-    let weak = symbols.weak_indices.iter().map(|&index| object.symbol_name(&object.symbols[index]));
+    let weak = symbols.weak_indices.iter().map(|&index| object.symbol_name(&object.symbols.at(index)));
     let alternates = symbols.alternate_names.then(|| object.directive_values(DirectiveOption::AlternateName));
     let sides = alternates.into_iter().flatten().filter_map(|value| {
         let equal = value.iter().position(|&byte| byte == b'=')?;
         Some([&value[..equal], &value[equal + 1..]])
     });
     weak.chain(sides.flatten())
+}
+
+/// Work out the COMDAT roles of `objects`, whose names have IDs in `table`,
+/// on other workers: the walk leaves them idle.
+pub fn classify_behind<'s, 'a: 's>(scope: bald_par::Scope<'_, 's>, mut objects: Vec<ParsedCoff<'a>>, table: u64) {
+    const JOB: usize = 32;
+    while !objects.is_empty() {
+        let job = objects.split_off(objects.len().saturating_sub(JOB));
+        scope.spawn(move |_, _| job.iter().for_each(|object| bald_pe_comdat::classify_ahead(object, table)));
+    }
 }
 
 /// Give the names that `objects`' queue entries need, with [`MakeEntry`], IDs.
@@ -110,7 +125,7 @@ pub(crate) fn prepare<'a>(
             let symbols = planned
                 .finish(&object, known.table(), |_, key| known.lookup_key(key).expect("its names were interned above"));
             if !symbols.weak_indices.is_empty() {
-                let weak = symbols.weak_indices.iter().map(|&index| id(object.symbol_name(&object.symbols[index])));
+                let weak = symbols.weak_indices.iter().map(|&index| id(object.symbol_name(&object.symbols.at(index))));
                 symbols.weak_ids.get_or_init(|| weak.collect());
             }
             let symbols = Arc::new(symbols);
@@ -119,6 +134,8 @@ pub(crate) fn prepare<'a>(
             Ok((symbols, Ready { key, object, entry, fresh, thin }))
         })
         .collect();
+    caches.ahead.behind.append(&mut caches.ahead.waiting);
+    caches.ahead.behind.extend(ready.iter().flatten().map(|(_, ready)| ready.object.clone()));
     caches.objects.reserve(ready.len());
     caches.ahead.ready.reserve(ready.len());
     caches.lto.expect_thin(ready.len());

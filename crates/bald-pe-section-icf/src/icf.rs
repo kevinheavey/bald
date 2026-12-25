@@ -9,7 +9,7 @@ use bald_pe_write_types::InputSectionRef;
 pub fn fold_reusing<'a>(
     par: &bald_par::Par,
     objects: &'a [CoffObject<'a>],
-    roles: &[Vec<Option<Comdat<'a>>>],
+    roles: &[Vec<Option<Comdat>>],
     kept: &[Vec<bool>],
     shared_definitions: Option<gc::Definitions<'a>>,
     unique: Option<&[Vec<bool>]>,
@@ -17,9 +17,7 @@ pub fn fold_reusing<'a>(
     options: IcfOptions<'_>,
     entry_thunks: &[(InputSectionRef, (InputSectionRef, u32))],
 ) -> Folds {
-    let Some(candidates) =
-        bald_pe_icf_candidates::build_reusing(par, objects, roles, kept, unique, phase, options.reuse)
-    else {
+    let Some(candidates) = bald_pe_icf_candidates::build(par, objects, roles, kept, unique, phase) else {
         return Folds::default();
     };
     let bald_pe_icf_types::Candidates { ids, mut nodes, classes, uniform_alignment } = candidates;

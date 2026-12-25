@@ -177,7 +177,7 @@ impl Manifest {
                     // /START-LIB objects have no archive index. Their
                     // own external symbols provide the lazy definitions.
                     if !defined || eager || offset == 0 {
-                        self.symbol(if defined { b'D' } else { b'R' }, obj.symbol_name(sym))?;
+                        self.symbol(if defined { b'D' } else { b'R' }, obj.symbol_name(&sym))?;
                     }
                 } else if sym.storage_class == IMAGE_SYM_CLASS_WEAK_EXTERNAL {
                     let (target, search) = obj
@@ -185,7 +185,7 @@ impl Manifest {
                         .context("missing weak external auxiliary record")?;
                     ensure!(target.index() < obj.symbols.len(), "invalid weak external target");
                     ensure!((1..=4).contains(&search), "unsupported weak external search {search}");
-                    self.symbol(b'W', obj.symbol_name(sym))?;
+                    self.symbol(b'W', obj.symbol_name(&sym))?;
                     self.data.push(u8::try_from(search)?);
                 } else if !largest
                     && sym.storage_class == bald_coff_types::IMAGE_SYM_CLASS_STATIC
@@ -208,7 +208,7 @@ impl Manifest {
                     if let Some(bald_pe_comdat::Comdat::Leader { key, selection }) = role
                         && selection.wire() == bald_coff_types::IMAGE_COMDAT_SELECT_LARGEST
                     {
-                        self.symbol(b'Z', key)?;
+                        self.symbol(b'Z', key.name(&obj))?;
                     }
                 }
             }

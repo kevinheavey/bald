@@ -97,6 +97,19 @@ impl CanonicalSet {
         self.paths.push(path.to_path_buf());
     }
 
+    /// Look at the paths inserted, in parallel, as the first `contains` would
+    /// one by one: each takes a system call, and a link can have thousands.
+    pub fn index(&mut self, par: &bald_par::Par) {
+        use rayon::iter::ParallelIterator as _;
+        if !self.unusual && self.keys.is_none() {
+            let names: Vec<Option<Vec<u8>>> =
+                par.iter(&self.paths[self.indexed..]).map(|path| plain_name(path)).collect();
+            self.unusual = names.contains(&None);
+            self.names.extend(names.into_iter().flatten());
+            self.indexed = self.paths.len();
+        }
+    }
+
     pub fn contains(&mut self, path: &Path) -> bool {
         if !self.unusual {
             // Most explicit-only links never need to compare library paths.

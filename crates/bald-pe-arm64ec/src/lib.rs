@@ -238,7 +238,7 @@ impl Image {
         if let Some(out) = self.hexpthk {
             for (at, thunk) in self.export_thunks.iter().enumerate() {
                 if let Some((object, symbol)) = thunk.name {
-                    let name = objects[object].symbol_name(&objects[object].symbols[symbol]);
+                    let name = objects[object].symbol_name(&objects[object].symbols.at(symbol));
                     symbols.replace_definition(name, Def::synthetic(self.thunk_rva(prepared, at), out));
                 }
             }

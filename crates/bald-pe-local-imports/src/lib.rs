@@ -108,7 +108,7 @@ fn local_imports<'a>(
     let externals = &prepared.externals;
     let undefined = externals.undefined(par);
     let name = |&(_, object, symbol): &(u32, usize, usize)| {
-        Some(objects[object].symbol_name(&objects[object].symbols[symbol])).filter(|&name| local(name))
+        Some(objects[object].symbol_name(&objects[object].symbols.at(symbol))).filter(|&name| local(name))
     };
     let undefined: Vec<&[u8]> = par.iter(&undefined).filter_map(name).collect();
     let mut seen = FxHashSet::default();
@@ -225,7 +225,7 @@ impl<'a> LocalImports<'a> {
             let (target, definer) = match source {
                 Some((object, symbol)) => {
                     let object = &objects[object];
-                    let symbol = &object.symbols[symbol];
+                    let symbol = &object.symbols.at(symbol);
                     (object.symbol_name(symbol), object.name.as_str())
                 }
                 None => (
@@ -246,8 +246,8 @@ impl<'a> LocalImports<'a> {
         }
         for object in objects {
             let mut warned = FxHashSet::default();
-            for symbol in &object.symbols {
-                let name = object.symbol_name(symbol);
+            for symbol in object.symbols.iter() {
+                let name = object.symbol_name(&symbol);
                 if symbol.section_number == 0
                     && symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
                     && names.contains(name)
@@ -324,9 +324,9 @@ impl<'a> LocalImports<'a> {
 fn common_definers<'a>(objects: &'a [CoffObject<'_>]) -> FxHashMap<&'a [u8], (u32, usize)> {
     let mut best = FxHashMap::default();
     for (oi, object) in objects.iter().enumerate() {
-        for symbol in &object.symbols {
+        for symbol in object.symbols.iter() {
             if symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL && symbol.section_number == 0 && symbol.value != 0 {
-                let (size, definer) = best.entry(object.symbol_name(symbol)).or_insert((symbol.value, oi));
+                let (size, definer) = best.entry(object.symbol_name(&symbol)).or_insert((symbol.value, oi));
                 if symbol.value > *size {
                     (*size, *definer) = (symbol.value, oi);
                 }

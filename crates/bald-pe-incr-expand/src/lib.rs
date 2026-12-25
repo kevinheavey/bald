@@ -454,9 +454,9 @@ fn unlinked_changes_select_alike<D: AsRef<[u8]>>(
         let Ok(updated) = bald_coff::CoffObject::parse(object.name.clone(), data) else {
             return false;
         };
-        for symbol in &updated.symbols {
+        for symbol in updated.symbols.iter() {
             if symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL && symbol.section_number > 0 {
-                retained_definitions.insert(bald_pe_incr_state::state::name_key(updated.symbol_name(symbol)));
+                retained_definitions.insert(bald_pe_incr_state::state::name_key(updated.symbol_name(&symbol)));
             }
         }
         let place = |out: u32, off: u64, len: u64| {
@@ -499,7 +499,7 @@ fn unlinked_changes_select_alike<D: AsRef<[u8]>>(
         let Ok(roles) = bald_pe_comdat::comdat_info(&object) else {
             return false;
         };
-        for symbol in &object.symbols {
+        for symbol in object.symbols.iter() {
             // Absolute and common definitions provide index names too: a
             // full link pulls the member for them as for section ones.
             let defines = symbol.section_number > 0
@@ -508,7 +508,7 @@ fn unlinked_changes_select_alike<D: AsRef<[u8]>>(
             if symbol.storage_class != bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL || !defines {
                 continue;
             }
-            let symbol_name = object.symbol_name(symbol);
+            let symbol_name = object.symbol_name(&symbol);
             let key = bald_pe_incr_state::state::name_key(symbol_name);
             let comdat =
                 symbol.section_number > 0 && roles.get(symbol.section_number as usize - 1).copied().flatten().is_some();

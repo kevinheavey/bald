@@ -100,7 +100,7 @@ fn resolve(
     {
         return Ok(Target::absolute_value(u64::from(symbol.value)));
     }
-    let mut name = object.symbol_name(symbol);
+    let mut name = object.symbol_name(&symbol);
     let mut fallback = object.weak_fallback_index(id);
     loop {
         match state.resolve(name) {
@@ -134,7 +134,7 @@ fn resolve(
         }
         match fallback.take() {
             Some(next) => {
-                let next = &object.symbols[next.index()];
+                let next = &object.symbols.at(next.index());
                 if next.section_number == IMAGE_SYM_ABSOLUTE {
                     return Ok(Target::absolute_value(u64::from(next.value)));
                 }
@@ -258,7 +258,7 @@ fn relocate(
             Some(target) => target,
             None => {
                 let target = resolve(state, object, layout, r.symbol, unwind)?;
-                if object.symbols[index].section_number <= 0
+                if object.symbols.at(index).section_number <= 0
                     && let Some(slot) = named.get_mut(index)
                 {
                     *slot = Some(target);
@@ -272,7 +272,7 @@ fn relocate(
         // does: function pointers must still compare equal.
         if !layout.thunks.is_empty()
             && !unwind
-            && object.symbols[index].storage_class != bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
+            && object.symbols.at(index).storage_class != bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
             && let Some((addend, inline)) = entry_addend(state.machine, r.rtype, &bytes, r.virtual_address as usize)
             && !measured_from_data(state.machine, r.rtype, code, &bytes, r.virtual_address as usize)
         {
@@ -290,7 +290,7 @@ fn relocate(
         if bald_pe_incr_refs::is_address(state.machine, r.rtype) {
             let symbol_rvas = SymbolRvas::at(layout, r.symbol);
             let own = symbol_rvas.body() != NO_RVA;
-            let private = object.symbols[index].storage_class != bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL;
+            let private = object.symbols.at(index).storage_class != bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL;
             if own && private && !unwind && layout.shared[si] {
                 if target
                     .out()
@@ -312,7 +312,7 @@ fn relocate(
                 let direct = symbol_rvas.direct()
                     || state.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386
                         && (layouts.iter().any(|l| SymbolRvas::contains_direct(l, target.rva))
-                            || unchanged_entry(state, object.symbol_name(&object.symbols[index]), target.rva));
+                            || unchanged_entry(state, object.symbol_name(&object.symbols.at(index)), target.rva));
                 if direct {
                     emitted.code.entry.push(target.rva);
                 } else {

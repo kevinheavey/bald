@@ -106,7 +106,7 @@ pub fn snapshot<'a>(
     let recorded = recorded.filter(|(_, state, _)| {
         state.is_some()
             || prepared.local_weak.iter().all(|alias| {
-                objects[alias.object].symbols[alias.target.index()].section_number
+                objects[alias.object].symbols.at(alias.target.index()).section_number
                     == bald_coff_types::IMAGE_SYM_ABSOLUTE
             })
     });

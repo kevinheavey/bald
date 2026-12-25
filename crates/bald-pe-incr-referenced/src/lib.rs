@@ -22,7 +22,7 @@ pub fn referenced(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> (Vec<(u64, u3
         .map(|(oi, object)| {
             let (mut keys, mut undefined) = (Vec::new(), Vec::new());
             for s in object.symbols.iter().filter(|s| bald_pe_incr_refs::policy::refers(object, s)) {
-                let hash = fx(object.symbol_name(s));
+                let hash = fx(object.symbol_name(&s));
                 keys.push((hash, oi as u32));
                 if s.section_number == 0 {
                     undefined.push(hash);

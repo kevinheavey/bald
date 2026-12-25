@@ -22,7 +22,7 @@ pub fn chain_change(state: &State, oi: usize, object: &CoffObject<'_>, keys: &[u
         if symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
             && (state.chain_names).binary_search_by(|&(n, o, _)| (n, o).cmp(&(k, u32::MAX))).is_ok()
         {
-            now.entry(k).or_insert((object.symbol_name(symbol), 0)).1 |= if symbol.section_number > 0 { 2 } else { 1 };
+            now.entry(k).or_insert((object.symbol_name(&symbol), 0)).1 |= if symbol.section_number > 0 { 2 } else { 1 };
         }
     }
     if let Some((_, &(name, _))) = now.iter().find(|&(&k, &(_, bits))| old(k) != bits) {

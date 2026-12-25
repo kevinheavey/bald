@@ -97,12 +97,12 @@ impl ImportAddresses {
 
     /// The address `name` has in `object` where the image's other code has
     /// it at `rva`: x64 code's `__imp_` names have their own.
-    pub fn seen_by(&self, object: &CoffObject<'_>, name: &[u8], rva: u64) -> u64 {
+    pub fn seen_by<'n>(&self, object: &CoffObject<'_>, name: impl FnOnce() -> &'n [u8], rva: u64) -> u64 {
         let slot = || {
-            let import = name.strip_prefix(b"__imp_")?;
+            let import = name().strip_prefix(b"__imp_")?;
             (self.slots.get(import) == Some(&rva)).then(|| self.x64_slots.get(import).copied())?
         };
-        let x64 = object.header.machine == bald_coff_types::IMAGE_FILE_MACHINE_AMD64;
+        let x64 = !self.x64_slots.is_empty() && object.header.machine == bald_coff_types::IMAGE_FILE_MACHINE_AMD64;
         if x64 { slot().unwrap_or(rva) } else { rva }
     }
 }
@@ -189,7 +189,7 @@ pub fn resolve_with_synthetics<'a>(
             }
             let first = |input: &IdItem<'a, Def>| {
                 let id = (input.id != NONE).then_some(input.id as usize);
-                definitions.get_at(id, input.name).and_then(|first| first.source())
+                definitions.get_at(id, || input.name).and_then(|first| first.source())
             };
             let input = (inputs.iter().position(|input| first(input) != input.value.source()))
                 .map(|at| others.partition_point(|&(before, _)| before <= at));
@@ -227,7 +227,7 @@ pub fn resolve_with_synthetics<'a>(
                     && !first.is_source(object_index, symbol_index)
                 {
                     if warn_multiple {
-                        let site = definition(&objects[object_index].symbols[symbol_index]);
+                        let site = definition(&objects[object_index].symbols.at(symbol_index));
                         let sites = [source(objects, first), (object_index, site)];
                         warnings.push(locations.duplicate(input.name, sites).into());
                     }
@@ -258,7 +258,7 @@ pub fn resolve_with_synthetics<'a>(
                 Definition::Absolute(name, value, symbol_index) => {
                     if let Some(source) = definitions.get(name).and_then(|def| def.source()) {
                         if options.strict_absolutes && !(object_index == 0 && command.is_some()) {
-                            let first = definition(&objects[source.0].symbols[source.1]);
+                            let first = definition(&objects[source.0].symbols.at(source.1));
                             return Err(bald_error::resolution(
                                 locations.duplicate(name, [(source.0, first), (object_index, None)]),
                             ));
@@ -280,7 +280,7 @@ pub fn resolve_with_synthetics<'a>(
                                         .symbols
                                         .iter()
                                         .filter(|s| s.section_number == bald_coff_types::IMAGE_SYM_ABSOLUTE)
-                                        .map(|s| command.symbol_name(s))
+                                        .map(|s| command.symbol_name(&s))
                                         .collect()
                                 })
                                 .contains(name)
@@ -348,7 +348,7 @@ pub fn resolve_with_synthetics<'a>(
     add_synthetic_definitions(&mut symbols, prepared, !options.stdcall.msvc || options.stdcall.mingw, options.gnu_ld);
     if let Some(command) = command {
         let names: Vec<&[u8]> = if command.symbols.len() <= symbols.definitions.len() {
-            command.symbols.iter().map(|symbol| command.symbol_name(symbol)).collect()
+            command.symbols.iter().map(|symbol| command.symbol_name(&symbol)).collect()
         } else {
             symbols
                 .definitions
@@ -356,7 +356,7 @@ pub fn resolve_with_synthetics<'a>(
                 .filter_map(|(name, _)| {
                     (symbols.absolutes.contains_key(name)
                         && command_names
-                            .get_or_init(|| command.symbols.iter().map(|s| command.symbol_name(s)).collect())
+                            .get_or_init(|| command.symbols.iter().map(|s| command.symbol_name(&s)).collect())
                             .contains(name))
                     .then_some(name)
                 })
@@ -395,9 +395,8 @@ pub fn resolve_with_synthetics<'a>(
         }
         // One of an import has no definition, as its slot and jump have none.
         symbols.alias_publics.retain(|name| match symbols.definitions.get(name) {
-            Some(definition) => {
-                (definition.source()).is_some_and(|(oi, si)| objects[oi].symbol_name(&objects[oi].symbols[si]) != *name)
-            }
+            Some(definition) => (definition.source())
+                .is_some_and(|(oi, si)| objects[oi].symbol_name(&objects[oi].symbols.at(si)) != *name),
             None => !symbols.absolutes.contains_key(name),
         });
         symbols.alias_publics.sort_unstable();
@@ -455,7 +454,7 @@ pub fn resolve_with_synthetics<'a>(
 /// The object and place of a definition an input made.
 fn source(objects: &[CoffObject<'_>], first: &Def) -> (usize, Option<Site>) {
     let (object, symbol) = first.source().unwrap();
-    (object, definition(&objects[object].symbols[symbol]))
+    (object, definition(&objects[object].symbols.at(symbol)))
 }
 
 /// Where each name's first definition that a link collected is: its object,
@@ -479,7 +478,7 @@ fn named(object: &CoffObject<'_>, name: &[u8]) -> Option<Site> {
     (object.symbols.iter())
         .filter(|symbol| symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL)
         .filter(|symbol| object.symbol_name(symbol) == name)
-        .find_map(definition)
+        .find_map(|symbol| definition(&symbol))
 }
 
 /// lld's `>>> defined at` lines for an absolute `name` that is `old` in an
@@ -572,7 +571,7 @@ fn absolute_definers(objects: &[CoffObject<'_>], name: &[u8], old: u64, object: 
             symbol.section_number == bald_coff_types::IMAGE_SYM_ABSOLUTE
                 && symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
                 && u64::from(symbol.value) == old
-                && candidate.symbol_name(symbol) == name
+                && candidate.symbol_name(&symbol) == name
         })
     };
     let first = objects[..object].iter().find(defines);
@@ -610,7 +609,7 @@ fn every_duplicate<'a>(
         let later = (inputs.iter().enumerate())
             .filter_map(|(at, input)| Some((at, input.name, input.value.source()?)))
             .filter(|(_, name, source)| first[name] != *source)
-            .map(|(at, name, (_, symbol))| ((at, true), name, definition(&object.symbols[symbol])));
+            .map(|(at, name, (_, symbol))| ((at, true), name, definition(&object.symbols.at(symbol))));
         let collected = others.iter().enumerate().filter_map(|(at, (before, event))| match event {
             Definition::Collected(name) if first.contains_key(name) || dead[name] != (index, at) => {
                 Some(((*before, false), *name, named(object, name)))
@@ -625,7 +624,7 @@ fn every_duplicate<'a>(
         found.sort_by_key(|&(at, ..)| at);
         for (_, name, site) in found {
             let earlier = match first.get(name) {
-                Some(&(earlier, symbol)) => (earlier, definition(&objects[earlier].symbols[symbol])),
+                Some(&(earlier, symbol)) => (earlier, definition(&objects[earlier].symbols.at(symbol))),
                 None => (dead[name].0, named(&objects[dead[name].0], name)),
             };
             messages.push(locations.duplicate(name, [earlier, (index, site)]));
@@ -742,7 +741,7 @@ fn resolve_local_weak_aliases<'a>(
         }
         let oi = alias.object;
         let id = alias.target;
-        let fallback = &objects[oi].symbols[id.index()];
+        let fallback = &objects[oi].symbols.at(id.index());
         if fallback.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL {
             continue;
         }
@@ -803,12 +802,12 @@ fn define_direct<'a: 'b, 'b>(
     absolutes: &FxHashMap<&'a [u8], u64>,
     aliases: impl Iterator<Item = &'b (&'a [u8], &'a [u8])>,
 ) -> Vec<&'b (&'a [u8], &'a [u8])> {
-    let mut aliases: Vec<_> = aliases.collect();
+    let aliases: Vec<_> = aliases.collect();
     let known = &*definitions;
     let found: Vec<(bool, Option<usize>, Option<Def>)> = (par.iter(&aliases).with_min_len(256))
         .map(|(name, fallback)| {
             let id = known.id_of(name);
-            let open = known.get_at(id, name).is_none() && !absolutes.contains_key(name);
+            let open = known.get_at(id, || name).is_none() && !absolutes.contains_key(name);
             (open, id, known.get(fallback).filter(|_| open).copied())
         })
         .collect();
@@ -820,14 +819,19 @@ fn define_direct<'a: 'b, 'b>(
     if names.len() < left.len() || !left.is_empty() && shared() {
         return aliases;
     }
-    for ((name, _), &(_, id, definition)) in rows() {
-        if let Some(definition) = definition {
-            definitions.insert_if_absent_at(id, name, definition);
-        }
-    }
-    let mut found = found.into_iter();
-    aliases.retain(|_| found.next().is_some_and(|(open, _, definition)| open && definition.is_none()));
-    aliases
+    let defined = (par.iter(&aliases).zip(&found)).filter_map(|((name, _), &(_, id, found))| Some((id, *name, found?)));
+    let defined: Vec<_> = defined.collect();
+    definitions.insert_absent(par, defined);
+    // Only one whose fallback has a definition now, or is one of these
+    // names itself, can still get one.
+    let known = &*definitions;
+    let left = (par.iter(&aliases).zip(&found)).filter(|((_, fallback), (open, _, definition))| {
+        *open
+            && definition.is_none()
+            && (names.contains(fallback) || known.contains_key(fallback) || absolutes.contains_key(fallback))
+    });
+    let left: Vec<_> = left.map(|(&alias, _)| alias).collect();
+    left
 }
 
 /// Define aliases in order, pass after pass, until a pass defines none.

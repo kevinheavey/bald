@@ -1871,6 +1871,7 @@ dependencies = [
  "bald-binary-read",
  "bald-coff-types",
  "bald-par",
+ "bald-rayon",
  "bytemuck",
 ]
 
@@ -7843,6 +7844,7 @@ dependencies = [
  "bald-input-load",
  "bald-input-name",
  "bald-par",
+ "bald-rayon",
  "tempfile",
 ]
 
@@ -15590,6 +15592,7 @@ dependencies = [
  "bald-par",
  "bald-performance-policy",
  "bald-pool",
+ "bald-pool-policy",
  "bald-pool-topology",
  "bald-priced-inputs",
  "bald-process-lifetime",
@@ -19054,6 +19057,7 @@ dependencies = [
  "bald-coff-directive-option",
  "bald-coff-types",
  "bald-par",
+ "bald-pe-placements",
  "bald-pe-write-plan",
  "bald-pe-write-prepare",
  "bald-pe-write-types",
@@ -19728,6 +19732,7 @@ dependencies = [
  "bald-pdb-type-facts",
  "bald-pe-archive-names",
  "bald-pe-arm64ec-imports",
+ "bald-pe-comdat",
  "bald-pe-driver-lto",
  "bald-pe-extract-fresh",
  "bald-pe-extract-queue",
@@ -19870,6 +19875,7 @@ dependencies = [
  "bald-llvm-lto-types",
  "bald-name-table",
  "bald-par",
+ "bald-parallel-write",
  "bald-pdb-type-facts",
  "bald-pe-archive-names",
  "bald-pe-definition",
@@ -19888,6 +19894,7 @@ name = "bald-pe-extract-weak"
 version = "22.0.0"
 dependencies = [
  "bald-par",
+ "bald-parallel-write",
  "bald-pe-archive-names",
  "bald-pe-extract-types",
  "bald-rayon",
@@ -20062,8 +20069,7 @@ dependencies = [
  "bald-pe-icf-types",
  "bald-pe-write-types",
  "bald-rayon",
- "bald-relink-reuse",
- "rustc-hash",
+ "twox-hash",
 ]
 
 [[package]]
@@ -21258,6 +21264,7 @@ dependencies = [
  "bald-cache-codec",
  "bald-code-addresses",
  "bald-coff",
+ "bald-coff-index",
  "bald-coff-types",
  "bald-elf-types",
  "bald-elf64-view",
@@ -21512,6 +21519,7 @@ dependencies = [
  "bald-coff",
  "bald-coff-types",
  "bald-par",
+ "bald-pe-comdat",
  "bald-pe-names",
  "bald-pe-write-plan",
  "bald-rayon",
@@ -21820,6 +21828,7 @@ name = "bald-pe-local-rvas"
 version = "1.0.0"
 dependencies = [
  "bald-coff",
+ "bald-coff-index",
  "bald-coff-types",
  "bald-pe-placements",
  "bald-pe-write-plan",
@@ -22710,6 +22719,7 @@ dependencies = [
  "anyhow",
  "bald-coff",
  "bald-coff-archive",
+ "bald-coff-index",
  "bald-coff-types",
  "bald-error",
  "bald-error-core",

@@ -50,9 +50,9 @@ pub fn run<'a, const STRICT: bool>(
         }
     }
     for object in objects {
-        for symbol in &object.symbols {
+        for symbol in object.symbols.iter() {
             if symbol.storage_class == 2 && symbol.section_number != 0 {
-                initial_defined.insert(object.symbol_name(symbol).to_vec());
+                initial_defined.insert(object.symbol_name(&symbol).to_vec());
             }
         }
     }
@@ -440,7 +440,7 @@ fn provided_references<'s>(script: &'s Sections, objects: &[CoffObject<'_>]) -> 
     let provided: FxHashSet<_> = assignments.filter(|a| a.provide).map(|a| a.name.as_bytes()).collect();
     let undefined = objects.iter().flat_map(|object| {
         let symbols = object.symbols.iter().filter(|symbol| symbol.section_number == 0);
-        symbols.map(|symbol| object.symbol_name(symbol))
+        symbols.map(|symbol| object.symbol_name(&symbol))
     });
     undefined.filter_map(|name| provided.get(name).copied()).collect()
 }

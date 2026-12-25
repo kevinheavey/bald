@@ -39,7 +39,7 @@ pub(crate) fn aliases<'a>(
                 common.map(|external| external.index).chain(index.weaks.iter().copied()).collect();
             symbols.sort_unstable();
             let aliases = symbols.into_iter().filter_map(|index| {
-                let (index, symbol) = (index as usize, &object.symbols[index as usize]);
+                let (index, symbol) = (index as usize, &object.symbols.at(index as usize));
                 let weak = object.weak_external(SymbolId::from_usize_unchecked(index));
                 if weak.is_none() && symbol.common_size().is_none() {
                     return None;
@@ -50,7 +50,7 @@ pub(crate) fn aliases<'a>(
                     |(fallback, _)| {
                         let fallback = object.symbols.get(fallback.index())?;
                         let public = fallback.storage_class == IMAGE_SYM_CLASS_EXTERNAL;
-                        public.then(|| object.symbol_name(fallback))
+                        public.then(|| object.symbol_name(&fallback))
                     },
                 );
                 Some((name, fallback))

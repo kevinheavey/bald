@@ -55,14 +55,14 @@ pub fn bytes(depth: usize, mode: ProofMode, machine: u16) -> Vec<u8> {
     bytes
 }
 
-pub fn roles(depth: usize, mode: ProofMode) -> Vec<Option<Comdat<'static>>> {
+pub fn roles(depth: usize, mode: ProofMode) -> Vec<Option<Comdat>> {
     let mut roles: Vec<_> =
         (0..depth).map(|i| Some(Comdat::Associative { parent: InputSectionId::from_usize_unchecked(i + 1) })).collect();
     roles.push(match mode {
         ProofMode::Plain => None,
         ProofMode::Cycle => Some(Comdat::Associative { parent: InputSectionId::from_u32(0) }),
         ProofMode::Code | ProofMode::Unshared | ProofMode::NoDup | ProofMode::Unwind => Some(Comdat::Leader {
-            key: b"leader",
+            key: bald_pe_comdat::Key::section(0),
             selection: if mode == ProofMode::NoDup {
                 bald_pe_comdat::LeaderMode::NO_DUPLICATES
             } else {

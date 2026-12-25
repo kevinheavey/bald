@@ -143,7 +143,7 @@ fn relocate(
                 return Err(format!(
                     "{} describes `{}`, which the image does not define",
                     object.name,
-                    String::from_utf8_lossy(object.symbol_name(symbol))
+                    String::from_utf8_lossy(object.symbol_name(&symbol))
                 ));
             };
             if offset {
@@ -348,7 +348,7 @@ pub fn named_jumps(state: &State<'_>, object: &CoffObject<'_>, layout: &Layout) 
     });
     moved
         .map(|(index, symbol)| {
-            let name = object.symbol_name(symbol);
+            let name = object.symbol_name(&symbol);
             let name = jumps::name(name.strip_prefix(lead).unwrap_or(name));
             ([lead, &name].concat(), layout.public[index])
         })

@@ -38,8 +38,8 @@ fn wrap_renames_weak_external_names_without_changing_fallback_records() {
             let (bytes, header, size) = weak_reference(big, search);
             let rewritten = Renames::new(&["t".into()], false, false, &[]).rewrite(&bytes).unwrap();
             let object = CoffObject::parse("weak.obj", &rewritten).unwrap();
-            assert_eq!(object.symbol_name(&object.symbols[0]), b"__wrap_t");
-            assert_eq!(object.symbols[0].storage_class, 105);
+            assert_eq!(object.symbol_name(&object.symbols.at(0)), b"__wrap_t");
+            assert_eq!(object.symbols.at(0).storage_class, 105);
             assert_eq!(&rewritten[header + size..header + size * 3], &bytes[header + size..header + size * 3]);
             assert!(rewrite(&bytes, &wrap_renames(&["t".into()], false)).is_none());
             assert!(Renames::new(&["t".into()], false, true, &[]).rewrite(&bytes).is_none());
@@ -57,7 +57,7 @@ fn wrapped_weak_symbols_preserve_trailing_payload_and_absolute_fallback() {
         let object = CoffObject::parse("trailing-weak.obj", &rewritten).unwrap();
         let fallback = object.weak_fallback_index(bald_coff_types::SymbolId::from_u32(0)).unwrap();
         assert_eq!(fallback.index(), 2);
-        assert_eq!(object.symbols[fallback.index()].section_number, -1);
+        assert_eq!(object.symbols.at(fallback.index()).section_number, -1);
     }
 }
 
@@ -70,23 +70,23 @@ fn gnu_defsym_redirects_undefined_and_defined_names_and_preserves_lld_policy() {
         let (bytes, _, _) = weak_reference(big, 1);
         let rewritten = gnu.rewrite(&bytes).unwrap();
         let object = CoffObject::parse("alias.obj", &rewritten).unwrap();
-        assert_eq!(object.symbol_name(&object.symbols[0]), b"target_function");
-        assert_eq!(object.symbols[0].storage_class, 2);
+        assert_eq!(object.symbol_name(&object.symbols.at(0)), b"target_function");
+        assert_eq!(object.symbols.at(0).storage_class, 2);
         assert!(lld.rewrite(&bytes).is_none());
     }
     let mut strong = absolute_object(0x8664, &[("t".into(), 0)]).unwrap();
     // The definition keeps its name, and references would use the new symbol.
     let rewritten = gnu.rewrite(&strong).unwrap();
     let object = CoffObject::parse("strong.obj", &rewritten).unwrap();
-    assert_eq!(object.symbol_name(&object.symbols[0]), b"t");
-    assert_eq!(object.symbols[0].section_number, -1);
-    assert_eq!(object.symbol_name(&object.symbols[1]), b"target_function");
-    assert_eq!(object.symbols[1].section_number, 0);
+    assert_eq!(object.symbol_name(&object.symbols.at(0)), b"t");
+    assert_eq!(object.symbols.at(0).section_number, -1);
+    assert_eq!(object.symbol_name(&object.symbols.at(1)), b"target_function");
+    assert_eq!(object.symbols.at(1).section_number, 0);
     assert!(lld.rewrite(&strong).is_none());
     strong[32..34].fill(0);
     let rewritten = gnu.rewrite(&strong).unwrap();
     let object = CoffObject::parse("strong-alias.obj", &rewritten).unwrap();
-    assert_eq!(object.symbol_name(&object.symbols[0]), b"target_function");
+    assert_eq!(object.symbol_name(&object.symbols.at(0)), b"target_function");
     assert!(lld.rewrite(&strong).is_none());
 }
 
@@ -101,7 +101,7 @@ fn long_defsym_chains_and_cycles_rename_to_their_ends() {
         let rewritten = Renames::new(&[], false, false, &aliases).rewrite(&weak_reference(false, 1).0);
         let rewritten = rewritten.unwrap();
         let object = CoffObject::parse("chain.obj", &rewritten).unwrap();
-        assert_eq!(object.symbol_name(&object.symbols[0]), expected.as_bytes());
+        assert_eq!(object.symbol_name(&object.symbols.at(0)), expected.as_bytes());
     }
 }
 
@@ -113,7 +113,7 @@ fn command_aliases_compose_after_wrapping_and_keep_immediate_expression_roots() 
     bytes[32..34].fill(0);
     let rewritten = rewrites.rewrite(&bytes).unwrap();
     let object = CoffObject::parse("wrapped-alias.obj", &rewritten).unwrap();
-    assert_eq!(object.symbol_name(&object.symbols[0]), b"t3");
+    assert_eq!(object.symbol_name(&object.symbols.at(0)), b"t3");
     let mut directives = Vec::new();
     bald_pe_command_symbols::append_alias_directives(&mut directives, &aliases, true);
     assert_eq!(directives, ["/alternatename:t=t2", "/include:t2", "/alternatename:t2=t3", "/include:t3"]);
@@ -149,8 +149,8 @@ fn bigobj() -> Vec<u8> {
 fn bigobj_wrap_uses_the_wide_header_and_preserves_definitions() {
     let rewritten = rewrite(&bigobj(), &wrap_renames(&["f".into()], false)).unwrap();
     let object = CoffObject::parse("wrap.obj", &rewritten).unwrap();
-    assert_eq!(object.symbol_name(&object.symbols[0]), b"f");
-    assert_eq!(object.symbol_name(&object.symbols[1]), b"__wrap_f");
+    assert_eq!(object.symbol_name(&object.symbols.at(0)), b"f");
+    assert_eq!(object.symbol_name(&object.symbols.at(1)), b"__wrap_f");
 }
 
 #[test]
@@ -161,7 +161,7 @@ fn bigobj_lto_redirect_appends_a_symbol_and_retargets_the_call() {
     assert_eq!(object.header.number_of_sections, 1);
     assert_eq!(object.header.number_of_symbols, 3);
     let relocation = object.relocs(0).next().unwrap();
-    assert_eq!(object.symbol_name(&object.symbols[relocation.symbol.index()]), b"__wrap_f");
+    assert_eq!(object.symbol_name(&object.symbols.at(relocation.symbol.index())), b"__wrap_f");
 }
 
 #[test]
@@ -180,7 +180,7 @@ fn wrap_keeps_raw_data_after_the_string_table_at_its_original_offset() {
     put32(&mut bytes, 56, 0xc0000040);
     let rewritten = rewrite(&bytes, &wrap_renames(&["malloc".into()], false)).unwrap();
     let object = CoffObject::parse("trailing.obj", &rewritten).unwrap();
-    assert_eq!(object.symbol_name(&object.symbols[0]), b"__wrap_malloc");
+    assert_eq!(object.symbol_name(&object.symbols.at(0)), b"__wrap_malloc");
     assert_eq!(object.section_data(&object.sections[0]), b"retained");
 }
 
@@ -213,7 +213,7 @@ fn redirect_preserves_trailing_payload_and_weak_auxiliary_identity() {
     assert_eq!(&rewritten[174..191], b"trailing sentinel");
     let object = CoffObject::parse("weak.obj", &rewritten).unwrap();
     let relocation = object.relocs(0).next().unwrap();
-    assert_eq!(object.symbol_name(&object.symbols[relocation.symbol.index()]), b"__wrap_f");
+    assert_eq!(object.symbol_name(&object.symbols.at(relocation.symbol.index())), b"__wrap_f");
 }
 
 #[test]
@@ -240,7 +240,7 @@ fn redirect_retargets_relocations_stored_after_the_original_tables() {
         redirect::redirect_definitions(&bytes, &redirect::wrapped_definitions(&["f".into()], false)).unwrap();
     let object = CoffObject::parse("trailing-relocations.obj", &rewritten).unwrap();
     let relocation = object.relocs(0).next().unwrap();
-    assert_eq!(object.symbol_name(&object.symbols[relocation.symbol.index()]), b"__wrap_f");
+    assert_eq!(object.symbol_name(&object.symbols.at(relocation.symbol.index())), b"__wrap_f");
 }
 
 // Built independently of the benchmark: start from absolute_object's symbol
@@ -332,7 +332,7 @@ fn wrapper_ranks_redirect_many_names_and_aliases() {
                                 } else {
                                     original
                                 };
-                                let name = object.symbol_name(&object.symbols[relocation.symbol.index()]);
+                                let name = object.symbol_name(&object.symbols.at(relocation.symbol.index()));
                                 assert_eq!(name, expected, "{context}");
                             }
                         }
@@ -373,7 +373,7 @@ fn replacement_record_widths_preserve_inline_names_and_bigobj_padding() {
                     for (i, relocation) in object.relocs(0).enumerate() {
                         let original = names[i * 37 % names.len()].as_bytes();
                         let expected = wrapped.get(original).map_or(original, Vec::as_slice);
-                        assert_eq!(object.symbol_name(&object.symbols[relocation.symbol.index()]), expected);
+                        assert_eq!(object.symbol_name(&object.symbols.at(relocation.symbol.index())), expected);
                     }
                 }
             }

@@ -60,7 +60,7 @@ fn full_choice_policy(rows: &[(u128, Candidate)], policy: Policy, strong: Option
             &objects,
             Alias {
                 name: b"weak",
-                fallback: objects[oi].symbol_name(&objects[oi].symbols[0]),
+                fallback: objects[oi].symbol_name(&objects[oi].symbols.at(0)),
                 object: oi,
                 target: SymbolId::from_usize_unchecked(row.target as usize),
                 search: 3,

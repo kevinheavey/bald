@@ -40,7 +40,7 @@ pub fn objects<'a>(
                         || (symbol.storage_class == IMAGE_SYM_CLASS_WEAK_EXTERNAL
                             && object.symbol_name(symbol).starts_with(b"__imp_"))
                 })
-                .map(|symbol| object.symbol_name(symbol))
+                .map(|symbol| object.symbol_name(&symbol))
         })
         .collect();
     let referenced: FxHashSet<_> = inputs
@@ -52,7 +52,7 @@ pub fn objects<'a>(
                 .filter(|symbol| {
                     symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL && symbol.section_number == 0 && symbol.value == 0
                 })
-                .map(|symbol| object.symbol_name(symbol))
+                .map(|symbol| object.symbol_name(&symbol))
         })
         .collect();
     let imported: FxHashSet<_> = imported.collect();

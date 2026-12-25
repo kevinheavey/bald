@@ -33,7 +33,7 @@ fn symbol_views_preserve_resolution_kinds_and_directives() {
         if name.as_ref() == b"root" {
             assert_eq!(origin, u32::MAX);
         } else if origin != u32::MAX {
-            assert_eq!(object.symbol_name(&object.symbols[origin as usize]), name.as_ref());
+            assert_eq!(object.symbol_name(&object.symbols.at(origin as usize)), name.as_ref());
         }
     }
     let mut names = ArchiveNames::default();

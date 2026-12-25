@@ -75,6 +75,7 @@ workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 bald-alloc-pages.workspace = true
+bald-pool-policy.workspace = true
 bald-pool-topology.workspace = true
 bald-lto-index.workspace = true
 bald-lto-process.workspace = true

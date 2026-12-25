@@ -56,7 +56,7 @@ pub(crate) fn thunks(objects: &[CoffObject<'_>], prepared: &Prepared<'_>, entry:
     let mut defined_names: FxHashSet<&[u8]> = FxHashSet::default();
     for (oi, object) in objects.iter().enumerate() {
         for (index, symbol) in object.symbols.iter().enumerate() {
-            let name = object.symbol_name(symbol);
+            let name = object.symbol_name(&symbol);
             let Some(function) =
                 name.strip_prefix(b"EXP+").filter(|_| symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL)
             else {
@@ -74,7 +74,7 @@ pub(crate) fn thunks(objects: &[CoffObject<'_>], prepared: &Prepared<'_>, entry:
             }
         }
     }
-    let defined_name = |(o, s, _): &(usize, usize, Vec<u8>)| objects[*o].symbol_name(&objects[*o].symbols[*s]);
+    let defined_name = |(o, s, _): &(usize, usize, Vec<u8>)| objects[*o].symbol_name(&objects[*o].symbols.at(*s));
     references.retain(|reference| !defined_names.contains(defined_name(reference)));
     // The link makes its thunks in the order it meets their `EXP+` names:
     // the objects' references, then the entry point's and the exports'.
@@ -109,7 +109,7 @@ pub(crate) fn thunks(objects: &[CoffObject<'_>], prepared: &Prepared<'_>, entry:
         .collect();
     let mut ranks: Vec<usize> = (thunks.iter())
         .map(|thunk| {
-            thunk.name.and_then(|(o, s)| referenced(objects[o].symbol_name(&objects[o].symbols[s]))).unwrap_or(0)
+            thunk.name.and_then(|(o, s)| referenced(objects[o].symbol_name(&objects[o].symbols.at(s)))).unwrap_or(0)
         })
         .collect();
     let mut made = |thunks: &mut Vec<Thunk>, name: Vec<u8>, target, rank| {
@@ -130,7 +130,7 @@ pub(crate) fn thunks(objects: &[CoffObject<'_>], prepared: &Prepared<'_>, entry:
     {
         let name = [b"EXP+".as_slice(), ec_entry.as_deref().unwrap_or(entry)].concat();
         match (thunks.iter_mut()).find(|thunk| {
-            thunk.name.is_some_and(|(o, s)| objects[o].symbol_name(&objects[o].symbols[s]) == name.as_slice())
+            thunk.name.is_some_and(|(o, s)| objects[o].symbol_name(&objects[o].symbols.at(s)) == name.as_slice())
         }) {
             Some(thunk) => thunk.entry = true,
             None => {
@@ -143,7 +143,7 @@ pub(crate) fn thunks(objects: &[CoffObject<'_>], prepared: &Prepared<'_>, entry:
         |at: InputSectionRef| Range::of_section(&objects[at.object().index()], at.section().index()) == Range::Arm64Ec;
     let thunk_name = |thunk: &Thunk| -> Option<Vec<u8>> {
         match thunk.name {
-            Some((o, s)) => Some(objects[o].symbol_name(&objects[o].symbols[s]).to_vec()),
+            Some((o, s)) => Some(objects[o].symbol_name(&objects[o].symbols.at(s)).to_vec()),
             None => thunk.defines.clone(),
         }
     };
@@ -173,7 +173,7 @@ pub(crate) fn thunks(objects: &[CoffObject<'_>], prepared: &Prepared<'_>, entry:
     let mut thunks: Vec<Thunk> = ranked.into_iter().map(|(_, thunk)| thunk).collect();
     // A thunk an object defines: lld-link takes an x64 section's `EXP+f` for one.
     for &(object, symbol, ref function) in &defined_thunks {
-        let section = objects[object].symbols[symbol].section_number as usize - 1;
+        let section = objects[object].symbols.at(symbol).section_number as usize - 1;
         let placement = &prepared.placements[object][section];
         let header = &objects[object].sections[section];
         if placement.dropped() || chunk_machine(objects[object].header.machine, header.characteristics) != AMD64 {
@@ -187,7 +187,7 @@ pub(crate) fn thunks(objects: &[CoffObject<'_>], prepared: &Prepared<'_>, entry:
         if let Some(&(at, value, true)) = target {
             let custom =
                 Some((InputSectionRef::from_indices_unchecked(object, section), u64::from(header.contribution_size())));
-            let name = objects[object].symbol_name(&objects[object].symbols[symbol]);
+            let name = objects[object].symbol_name(&objects[object].symbols.at(symbol));
             let exports = custom_exports.remove(name).unwrap_or_default();
             thunks.push(Thunk { name: None, target: (at, value), entry: false, custom, defines: None, exports });
         }

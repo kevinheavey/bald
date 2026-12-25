@@ -24,7 +24,7 @@ fn single_keys_match_complete_keys_for_arbitrary_forward_and_cyclic_associations
                         0..=3 => None,
                         4 => Some(Comdat::Discarded),
                         5..=7 => Some(Comdat::Leader {
-                            key: b"entry",
+                            key: bald_pe_comdat::Key::section(0),
 
                             selection: if seed & 1 == 0 {
                                 bald_pe_comdat::LeaderMode::ANY

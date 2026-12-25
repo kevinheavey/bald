@@ -550,6 +550,10 @@ pub fn extract<'a>(
             loads: loads.as_mut(),
             ahead: Default::default(),
         };
+        caches
+            .ahead
+            .waiting
+            .extend(held.objects[..eager_count].iter().filter(|object| object.ahead.is_empty()).cloned());
         let (_, mut live_state) = match walk {
             PreparedWalk::Gnu(gnu, reads) => {
                 let definer = |id| {
@@ -610,25 +614,28 @@ pub fn extract<'a>(
                 let archives = &*archives;
                 let lookups = (|slot| library_indexes.get(&slot), |slot, at: usize| archives[&slot].index[at].0);
                 let mut taken = None;
-                let load = |loc, reason: &usize, frontier: &archive_extract::Frontier<'_>| {
-                    let step = (loc, *reason, frontier);
-                    let loaded =
-                        bald_pe_extract_member::queue_load(par, &mut held, (&inputs, &mut caches), &parsed, step)?;
-                    if first
-                        && let bald_pe_extract_member::QueueLoad::LoadedObject(entry, _) = &loaded
-                        && entry.requests_unloaded
-                        && taken.is_none()
-                    {
-                        let view = held.view((walk_base, import_base), requesters.len());
-                        taken = Some(bald_pe_extract_member::walk::Loaded::new(view));
-                    }
-                    Ok(loaded)
-                };
                 let shadow = (bald_env::test_hooks() && (lld_from.is_some() || stage.is_some())).then(|| walk.clone());
-                let (outcome, checkpoint) = {
+                let table = caches.names.table();
+                let (outcome, checkpoint) = par.in_place_scope(|par, scope| {
+                    let load = |loc, reason: &usize, frontier: &archive_extract::Frontier<'_>| {
+                        let step = (loc, *reason, frontier);
+                        let loaded =
+                            bald_pe_extract_member::queue_load(par, &mut held, (&inputs, &mut caches), &parsed, step)?;
+                        if first
+                            && let bald_pe_extract_member::QueueLoad::LoadedObject(entry, _) = &loaded
+                            && entry.requests_unloaded
+                            && taken.is_none()
+                        {
+                            let view = held.view((walk_base, import_base), requesters.len());
+                            taken = Some(bald_pe_extract_member::walk::Loaded::new(view));
+                        }
+                        let behind = std::mem::take(&mut caches.ahead.behind);
+                        bald_pe_extract_member::ahead::classify_behind(scope, behind, table);
+                        Ok(loaded)
+                    };
                     let stage = may_add_roots.then_some(&mut stage);
-                    queue::walk_with_optional(par, walk, &optional, lookups, load, lld_from, stage)?
-                };
+                    queue::walk_with_optional(par, walk, &optional, lookups, load, lld_from, stage)
+                })?;
                 if let (Some(walk), Some(before)) = (shadow, before.as_mut()) {
                     // The same selection and state as walking afresh, or the checkpoint missed state.
                     let mut fresh = before.walk();

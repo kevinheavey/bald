@@ -135,16 +135,16 @@ fn labels(flags: u8, owner: usize, object: &CoffObject<'_>, name_key: impl Fn(&[
     while let Some(symbol) = object.symbols.get(at) {
         at += 1 + usize::from(symbol.aux_count);
         if flags & 16 != 0
-            && let Some(label) = absolute_local(object, symbol)
+            && let Some(label) = absolute_local(object, &symbol)
         {
             labels.push((owner as u32, name_key(&label)));
         }
-        if !lists_local(flags, symbol) || symbol.section_number <= 0 {
+        if !lists_local(flags, &symbol) || symbol.section_number <= 0 {
             continue;
         }
         let section = object.sections.get(symbol.section_number as usize - 1);
         if section.is_some_and(|s| symbol.value >= s.size_of_raw_data.max(s.virtual_size)) {
-            labels.push((owner as u32, name_key(object.symbol_name(symbol))));
+            labels.push((owner as u32, name_key(object.symbol_name(&symbol))));
         }
     }
     labels
@@ -253,7 +253,7 @@ pub fn symbol_shape(object: &CoffObject<'_>) -> [u8; 16] {
     let mut bytes = Vec::new();
     let mut at = 0;
     while at < object.symbols.len() {
-        let symbol = &object.symbols[at];
+        let symbol = &object.symbols.at(at);
         at += 1 + usize::from(symbol.aux_count);
         if !matches!(symbol.storage_class, IMAGE_SYM_CLASS_EXTERNAL | bald_coff_types::IMAGE_SYM_CLASS_WEAK_EXTERNAL)
             && !(symbol.section_number > 0
@@ -314,4 +314,32 @@ pub fn read_shapes(cursor: &mut Cursor<'_>, policy: &mut Vec<u8>, expected: usiz
         }
         Some(Vec::new())
     }
+}
+
+/// The COMDATs some copy of which selects by size or contents, even one a larger
+/// displaced: an ANY copy then merges into that selection (`bald_pe_comdat`).
+pub fn content_comdats(
+    par: &bald_par::Par,
+    objects: &[CoffObject<'_>],
+    comdats: &[Vec<Option<bald_pe_comdat::Comdat>>],
+    name_key: impl Fn(&[u8]) -> u128 + Sync,
+) -> Vec<u128> {
+    use bald_pe_comdat::Comdat;
+    let name_key = &name_key;
+    let mut keys: Vec<u128> = par
+        .iter(comdats)
+        .zip(objects)
+        .flat_map_iter(|(roles, object)| {
+            roles.iter().filter_map(move |role| match role {
+                Some(Comdat::Leader { key, selection }) if selection.content_sensitive() => {
+                    Some(name_key(key.name(object)))
+                }
+                Some(Comdat::LocalOnly { key }) => Some(name_key(key.name(object))),
+                _ => None,
+            })
+        })
+        .collect();
+    par.sort_unstable(&mut keys);
+    keys.dedup();
+    keys
 }

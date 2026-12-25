@@ -779,7 +779,7 @@ fn finish(
     if pdb.is_some() {
         for ((_, object), layout) in objects.iter().zip(&layouts) {
             let moved = bald_pe_incr_pdb::moved_functions(object, layout);
-            tables.retired.extend(moved.map(|i| name_key(object.symbol_name(&object.symbols[i]))));
+            tables.retired.extend(moved.map(|i| name_key(object.symbol_name(&object.symbols.at(i)))));
         }
     }
     phase("pe-replace-tables");

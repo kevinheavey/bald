@@ -21,7 +21,7 @@ pub fn fix_up(objects: &[CoffObject<'_>], requests: &mut [ExportRequest]) {
     if !wanted.is_empty() {
         for object in objects {
             for symbol in object.symbols.iter().filter(|symbol| symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL) {
-                let name = object.symbol_name(symbol);
+                let name = object.symbol_name(&symbol);
                 if (symbol.section_number != 0 || symbol.value != 0) && wanted.contains(name) {
                     defined.insert(name);
                 }
@@ -59,8 +59,8 @@ pub fn aliases<'a>(objects: &'a [CoffObject<'a>], requests: &[ExportRequest]) ->
     let names: FxHashSet<&[u8]> = wanted.iter().flat_map(|(plain, mangled)| [plain.as_slice(), *mangled]).collect();
     let mut found: rustc_hash::FxHashMap<&[u8], &'a [u8]> = rustc_hash::FxHashMap::default();
     for object in objects {
-        for symbol in &object.symbols {
-            let name = object.symbol_name(symbol);
+        for symbol in object.symbols.iter() {
+            let name = object.symbol_name(&symbol);
             if names.contains(name) {
                 found.entry(name).or_insert(name);
             }

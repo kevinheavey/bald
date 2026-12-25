@@ -232,10 +232,10 @@ fn apply_section(
                 object.symbols.len()
             )
         })?;
-        if opts.mingw && bald_pe_resolve_target::absent_symbol(object, symbol, placements) {
+        if opts.mingw && bald_pe_resolve_target::absent_symbol(object, &symbol, placements) {
             return Ok(Step::Skip);
         }
-        let mut target = match resolve_target(object, symbol, reloc.symbol, &context, discarded_local) {
+        let mut target = match resolve_target(object, &symbol, reloc.symbol, &context, discarded_local) {
             // A GC-collected target has no address. GNU clears debug
             // relocation fields including their in-place addends, just as
             // for a discarded COMDAT, rather than leaving stale addresses.
@@ -263,7 +263,7 @@ fn apply_section(
             }
             // `ld -r` leaves a section symbol without a section for each COMDAT
             // copy it drops, which GNU ld binds to zero.
-            Err(_) if opts.mingw && bald_pe_resolve_target::dropped_by_partial_link(symbol) => {
+            Err(_) if opts.mingw && bald_pe_resolve_target::dropped_by_partial_link(&symbol) => {
                 return Ok(if dwarf || object.section_name_at(si) == b".eh_frame" {
                     Step::Discarded { unloaded: true }
                 } else {
@@ -277,7 +277,7 @@ fn apply_section(
             }
             Err(_)
                 if !opts.mingw
-                    && bald_pe_resolve_target::ignored_local(symbol, placements)
+                    && bald_pe_resolve_target::ignored_local(&symbol, placements)
                     && object.section_name_at(si) == b".eh_frame" =>
             {
                 return Ok(Step::Discarded { unloaded: true });
@@ -288,7 +288,7 @@ fn apply_section(
                 if opts.gnu
                     && discarded_names
                         .get_or_init(|| bald_pe_resolve_target::script_discards(objects, &prepared.placements))
-                        .contains(object.symbol_name(symbol)) =>
+                        .contains(object.symbol_name(&symbol)) =>
             {
                 return Ok(Step::Discarded { unloaded: dwarf || object.section_name_at(si) == b".eh_frame" });
             }
@@ -297,7 +297,7 @@ fn apply_section(
         if discarded_local == DiscardedLocal::Ignore
             && target.absolute()
             && target.rva == 0
-            && bald_pe_resolve_target::ignored_local(symbol, placements)
+            && bald_pe_resolve_target::ignored_local(&symbol, placements)
         {
             return Ok(Step::Discarded { unloaded: dwarf || object.section_name_at(si) == b".eh_frame" });
         }
@@ -462,7 +462,7 @@ fn apply_section(
         if apply_fast(fast, file, field_at, site_rva, base_relocations) {
             continue;
         }
-        let symbol = &object.symbols[reloc.symbol.index()];
+        let symbol = &object.symbols.at(reloc.symbol.index());
         let (target_rva, target_absolute) = maybe_write_range_thunk(
             output,
             prepared,

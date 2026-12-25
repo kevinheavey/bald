@@ -19,7 +19,7 @@ const SPLIT: usize = 32;
 pub(crate) struct Walk<'r, 'a, 'i> {
     objects: &'r [CoffObject<'a>],
     kept: &'r [Vec<bool>],
-    roles: &'r [Vec<Option<Comdat<'a>>>],
+    roles: &'r [Vec<Option<Comdat>>],
     bindings: &'r Bindings<'a, 'i>,
     /// By object and section: those reached.
     reached: Vec<Vec<AtomicBool>>,
@@ -49,7 +49,7 @@ impl<'r, 'a, 'i> Walk<'r, 'a, 'i> {
         par: &Par,
         objects: &'r [CoffObject<'a>],
         kept: &'r [Vec<bool>],
-        roles: &'r [Vec<Option<Comdat<'a>>>],
+        roles: &'r [Vec<Option<Comdat>>],
         bindings: &'r Bindings<'a, 'i>,
         names: usize,
     ) -> Self {
@@ -131,6 +131,10 @@ impl<'r, 'a, 'i> Walk<'r, 'a, 'i> {
             }
         };
         let referred = self.referred.of(oi);
+        // It will have no address, and something may refer to it.
+        if object.is_droppable_section(si) {
+            self.referred.note_loose(oi);
+        }
         for relocation in object.relocs(si) {
             let index = relocation.symbol.index();
             note(referred, index);
@@ -138,7 +142,7 @@ impl<'r, 'a, 'i> Walk<'r, 'a, 'i> {
                 && id != NONE
             {
                 if set(&self.names[id as usize]) {
-                    let name = || object.symbol_name(&object.symbols[index]);
+                    let name = || object.symbol_name(&object.symbols.at(index));
                     self.bindings.resolve_at(Some(id as usize), name).into_iter().for_each(&mut push);
                 }
                 continue;
@@ -147,16 +151,22 @@ impl<'r, 'a, 'i> Walk<'r, 'a, 'i> {
                 bail!("COFF relocation symbol is outside the symbol table");
             };
             if symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL || symbol.section_number <= 0 {
+                if symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL {
+                    self.referred.note_loose(oi);
+                }
                 if set(&self.symbols[oi].get_or_init(|| unset(object.symbols.len()))[index]) {
-                    self.bindings.resolve(object.symbol_name(symbol)).into_iter().for_each(&mut push);
+                    self.bindings.resolve(object.symbol_name(&symbol)).into_iter().for_each(&mut push);
                 }
                 continue;
             }
             let target = symbol.section_number as usize - 1;
             if *self.kept[oi].get(target).context("COFF relocation target names a missing input section")? {
                 push(InputSectionRef::from_indices_unchecked(oi, target));
-            } else if let Some(Comdat::Leader { key, .. }) = &self.roles[oi][target] {
-                self.bindings.resolve(key).into_iter().for_each(&mut push);
+            } else {
+                self.referred.note_loose(oi);
+                if let Some(Comdat::Leader { key, .. }) = &self.roles[oi][target] {
+                    self.bindings.resolve(key.name(object)).into_iter().for_each(&mut push);
+                }
             }
         }
         let children = &self.children[oi];

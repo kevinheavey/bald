@@ -60,7 +60,7 @@ fn address<const EXPLICIT: bool>(
     if symbol.storage_class == IMAGE_SYM_CLASS_STATIC {
         return None;
     }
-    let name = object.symbol_name(symbol);
+    let name = object.symbol_name(&symbol);
     // An address an uninstrumented object takes by name is a FID only for
     // an input's COFF function, as the full link (`bald-pe-security`) asks.
     let function = |out: u32| executable(out) && (EXPLICIT || guard.untyped.binary_search(&name_key(name)).is_err());
@@ -137,7 +137,7 @@ pub(crate) fn keep_types(
     layout: &Layout,
     guard: &Guard<'_>,
 ) -> Result<(), String> {
-    for symbol in &object.symbols {
+    for symbol in object.symbols.iter() {
         if symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL || symbol.section_number <= 0 {
             continue;
         }
@@ -147,7 +147,7 @@ pub(crate) fn keep_types(
         if state.outputs[out as usize].chars & IMAGE_SCN_MEM_EXECUTE == 0 {
             continue;
         }
-        let name = object.symbol_name(symbol);
+        let name = object.symbol_name(&symbol);
         let untyped = symbol.sym_type & 0x30 != 0x20;
         if untyped != guard.untyped.binary_search(&name_key(name)).is_ok() {
             return Err(format!(

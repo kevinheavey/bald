@@ -454,7 +454,7 @@ where
     let entry_definition = symbols.definitions.get(opts.image.entry.as_bytes());
     if let Some((object, symbol)) = entry_definition.and_then(|definition| definition.source()) {
         let object = &objects[object];
-        let symbol = &object.symbols[symbol];
+        let symbol = &object.symbols.at(symbol);
         let section = &object.sections[symbol.section_number as usize - 1];
         let offset = if symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_SECTION { 0 } else { symbol.value };
         anyhow::ensure!(
