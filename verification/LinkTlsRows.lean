@@ -75,6 +75,60 @@ theorem rewritten_places (gap : Option Nat) (v : View) : ∀ rs : List Row, (rew
     | some c => exact single_rows s
   | [] => rfl
 
+/-- What an access has to look like to be rewritten alone. -/
+theorem single_needs {v : View} {x : Row} {c : Change} (made : single none v x = some c) : x.record.code = 21 ∨ x.record.code = 17 ∨
+    (x.record.code = 35 ∧ v.read x.record.offset 2 = [0xff,0x10]) ∨ x.record.addend = minusFour ∧ x.record.offset + 4 ≤ v.text.size ∧
+      ((x.record.code = 22 ∧ (ieForm (v.before x.record.offset 3)).isSome) ∨ (x.record.code = 34 ∧ (descForm (v.before x.record.offset 3)).isSome) ∨
+        (x.record.code = 44 ∧ (apxForm 0x8b (v.before x.record.offset 4)).isSome) ∨ (x.record.code = 45 ∧ (apxForm 0x8d (v.before x.record.offset 4)).isSome) ∨
+        (x.record.code = 50 ∧ (evexForm (v.before x.record.offset 6)).isSome)) := by
+  unfold single at made
+  dsimp only at made
+  split at made
+  · exact .inl ‹_›
+  · exact .inr (.inl ‹_›)
+  · rename_i e
+    by_cases same : (v.read x.record.offset 2 == [0xff,0x10]) = true
+    · exact .inr (.inr (.inl ⟨e,eq_of_beq same⟩))
+    · simp [guard,same,failure,bind] at made
+  · by_cases low : (x.record.addend == minusFour && decide (x.record.offset+4 ≤ v.text.size)) = true
+    case neg => simp only [guard,low,failure,bind,Option.bind,Bool.false_eq_true,ite_false] at made; cases made
+    simp only [guard,low,bind,Option.bind,pure,ite_true] at made
+    simp only [Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq] at low
+    refine .inr (.inr (.inr ⟨low.1,low.2,?_⟩))
+    simp only [Functor.map,Option.map_eq_some_iff] at made
+    obtain ⟨f,form,_⟩ := made
+    split at form
+    · exact .inl ⟨‹_›,by rw [form]; rfl⟩
+    · exact .inr (.inl ⟨‹_›,by rw [form]; rfl⟩)
+    · exact .inr (.inr (.inl ⟨‹_›,by rw [form]; rfl⟩))
+    · exact .inr (.inr (.inr (.inl ⟨‹_›,by rw [form]; rfl⟩)))
+    · exact .inr (.inr (.inr (.inr ⟨‹_›,by rw [form]; rfl⟩)))
+    · cases form
+
+/-- What an access has to look like to be rewritten with the call in the next row. -/
+theorem pair_needs {v : View} {x y : Row} {c : Change} (made : pair none v x y = some c) : ∃ f c',
+    (x.record.code = 19 ∧ (gdForm (v.before x.record.offset 4) (v.after x.record.offset 15)).or (gdForm (v.before x.record.offset 3) (v.after x.record.offset 15)) = some (f,c') ∨
+      x.record.code = 20 ∧ ldForm (v.before x.record.offset 3) (v.after x.record.offset 15) = some (f,c')) ∧
+    y.record.offset = x.record.offset + c'.delta ∧ y.record.code ∈ c'.codes ∧ y.record.addend = c'.addend ∧ v.symbol y.record resolver = true ∧
+      x.record.offset - f.back + f.code.length ≤ v.text.size := by
+  unfold pair at made
+  simp only [bind,Option.bind_eq_some_iff,Option.elim] at made
+  obtain ⟨_,_,made⟩ := made
+  split at made
+  all_goals
+    simp only [Option.bind_eq_some_iff] at made
+    obtain ⟨⟨f,c'⟩,form,_,rest,_⟩ := made
+  case h_3 => cases form
+  all_goals
+    simp only [guard] at rest
+    split at rest
+    case isFalse => cases rest
+    rename_i ok
+    simp only [Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq,List.contains_iff_mem] at ok
+    obtain ⟨⟨⟨⟨at_,code⟩,addend⟩,call⟩,fits⟩ := ok
+  · exact ⟨f,c',.inl ⟨‹_›,form⟩,at_,code,addend,call,fits⟩
+  · exact ⟨f,c',.inr ⟨‹_›,form⟩,at_,code,addend,call,fits⟩
+
 /-- Rows that name no TLS access stay as they are. -/
 theorem rewritten_plain {gap : Option Nat} {v : View} : ∀ {rs : List Row}, (∀ r ∈ rs, tlsCode r.record.code = false) → rewritten gap v rs = rs := by
   have one {x : Row} (h : tlsCode x.record.code = false) : single gap v x = none := by
