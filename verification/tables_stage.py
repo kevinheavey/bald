@@ -247,6 +247,14 @@ def damages(data):
     for at, name, info, other, place, value, size in f.symbols:
         if f.text(name) == "fixed_one" and place == 0xfff1 and struct.unpack_from("<H", data, 16)[0] == 3:
             yield "fixed export that moves", "exports", f.changed("<H", at+6, 1)
+    for i, (at, name, info, other, place, value, size) in enumerate(f.symbols):
+        # GNU ld and Bald write a symbol for each version.
+        if (info, place, value, size) == (17, 0xfff1, 0, 0) and versions and version(i) > 1:
+            yield "version symbol with a value", "other symbols", f.changed("<Q", at+8, 1)
+            yield "version symbol that moves", "other symbols", f.changed("<H", at+6, 1)
+            yield "weak version symbol", "other symbols", f.changed("B", at+4, info ^ 0x30)
+            yield "version symbol without its version", "other symbols", f.changed("<H", versions+2*i, 1)
+            yield "hidden version symbol", "other symbols", f.changed("<H", versions+2*i, version(i) | 0x8000)
     for i in copied:
         at, name, info, other, place, value, size = f.symbols[i]
         yield "copy at another place", "copied variables", f.changed("<Q", at+8, value+8)
@@ -301,7 +309,7 @@ def damages(data):
         yield "flag 0x1 for all namespaces", "known tags", f.changed("<Q", f.place(0x6ffffdf4)+8, 0)
     if f.value(0x6ffffffd):
         # No symbol has the last version.
-        yield "one version too few", "defined versions, records of versions", f.changed("<Q", f.place(0x6ffffffd)+8, f.value(0x6ffffffd)-1)
+        yield "one version too few", "other symbols, defined versions, records of versions", f.changed("<Q", f.place(0x6ffffffd)+8, f.value(0x6ffffffd)-1)
     end = f.value(10)
     yield "strings without an end", "strings", f.changed("<Q", f.place(10)+8, end-1)
     needed = [(p, v) for p, t, v in f.tags if t == 1]
