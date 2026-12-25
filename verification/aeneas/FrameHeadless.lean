@@ -200,7 +200,7 @@ theorem written {par : bald_par.Par} {cache : bald_input_cache_state.CacheRecord
     · rw [at_ _ (by omega),ite_eq_right (by omega)]
 
 /-- An input of a link with a live function has unwind records. -/
-theorem unwinds {d : Demand} {x : Audit.Input} (ready : Audit.prepare d.request = .ok x) (some_ : x.records ≠ []) :
+theorem unwinds {d : Demand} {x : Audit.Input} (mode : d.mode = .runtime) (ready : Audit.prepare d.request = .ok x) (some_ : x.records ≠ []) :
     Equivalence.Unwinds d := by
   unfold Audit.prepare at ready
   obtain ⟨⟨j,files⟩,input,ready⟩ := FrameCells.ok_bind ready
@@ -217,7 +217,8 @@ theorem unwinds {d : Demand} {x : Audit.Input} (ready : Audit.prepare d.request 
   unfold LinkObjects.parseWith at parsed
   obtain ⟨⟨i,ps,a⟩,decoded,chosen⟩ := FrameCells.ok_bind parsed
   have sub := (LinkReference.Targets.chosen chosen).parts
-  refine ⟨.runtime,ms,i,ps,a,group,decoded,?_⟩
+  have reading : d.reading = .runtime := by unfold Equivalence.Demand.reading; rw [mode]
+  refine ⟨ms,i,ps,a,by rw [reading]; exact group,by rw [reading]; exact decoded,?_⟩
   by_contra none_
   dsimp only at ready
   have empty : j'.parts.filter (·.block.unwind) = [] := by
@@ -294,7 +295,7 @@ theorem unindexed {xs} (placed : Placed s files args d xs raw m p sizes o a t g)
   refine headless placed job code unasked ?_ loose solid ship got
   cases placed.planned.knows.selects with
   | ordinary => cases runtime
-  | runtime _ ready => cases runtime; exact unwinds ready some_
+  | runtime mode ready => cases runtime; exact unwinds mode ready some_
 
 /-- **`Writer` for a link without an index whose unwind sections hold no live record, only end marks.** The section then gets four zeros. -/
 theorem marked (unasked : d.index = false) (used : Equivalence.Unwinds d)
