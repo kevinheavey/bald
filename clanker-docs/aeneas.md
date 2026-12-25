@@ -83,6 +83,26 @@ keep their IDs and Rust edits. A failed translation or an unrelated
 compiler error does not count as detecting the intended fault. Native
 tests continue to exercise the surrounding Rust interfaces.
 
+### Theorems without an example
+
+A theorem whose hypotheses contradict each other says nothing. An example shows that they don't: a theorem without hypotheses whose
+proof hands them all to it, so that the kernel checks that they hold together. [unshown.py](../scripts/unshown.py) lists the audited theorems
+that have none, over all catalogs and the modules of `verification/` outside of them, except for the older dynamic linker:
+
+- An application counts only if none of the hypotheses rests on something that the proof itself assumes, as `h` in `fun h => ...`. What a
+  proof takes apart (`obtain`) or has shown (`have`) is fine. A case of `by_cases` counts as assumed, so the list is rather too long.
+- A theorem that another audited one uses is left out, since an example of that one covers it, unless `claim-stages.md` or `link-claim.md` names it.
+- Theorems that only assume that functions return, or ranges of numbers, are left out too, unless two such hypotheses are about one value.
+  Such hypotheses fail together only if the function never returns, and `check-crates-aeneas.py` refuses functions that a model stops.
+- An example may assume 64 bits, and what the list `accepted` in [aeneas-chain.lean](../scripts/aeneas-chain.lean) has, with a reason for each. Now that is
+  only `Different`, which says that types declared separately are different. Stream 121 replaces it after the next pin of Aeneas.
+- Theorems without hypotheses that prove something only if a function returns are in a list of their own. They need a proof that it returns.
+
+Priority 1 and 2 are for modules that these two documents name, 1 with the theorem. 3 has a predicate, a quantifier or data that carries proofs, and 4 only
+equations and predicates of the library. The column `example` says `apply` if theorems prove each predicate already, perhaps for different
+values, `partly` if other hypotheses are left, and `missing` with the predicates that no theorem proves. It doesn't see a predicate defined by
+`def` under an `∃`.
+
 ### Which proofs a change can break
 
 [`scripts/changed-proofs.py REV`](../scripts/changed-proofs.py) lists them, where REV is a commit on
