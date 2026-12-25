@@ -97,4 +97,15 @@ def FoundUses : Option (List (Nat × Nat × Nat)) :=
   | .ok (live,_) => some (live.val.map fun u => ((show Std.U32 from u.1).val,u.2.1.val,u.2.2.val))
   | _ => none
 
+/-- The second file uses global 7 twice and global 5 once, and the first uses global 5. The result has the first file of
+global 7, the number of its uses and the file of each. -/
+def JoinedUses : Option (Option Nat × Nat × List Nat) :=
+  let file (xs : List (Std.U32 × Std.Usize × Std.U64)) (few : xs.length ≤ 100 := by decide) :
+      alloc.vec.Vec (Std.U32 × Std.Usize × Std.U64) × alloc.vec.Vec Std.U32 := (alloc.vec.Vec.from xs (by scalar_tac),alloc.vec.Vec.new _)
+  match (join (alloc.vec.Vec.from [file [(5#u32,1#usize,8#u64)],file [(7#u32,2#usize,0#u64),(5#u32,2#usize,4#u64),(7#u32,3#usize,8#u64)]] (by scalar_tac)) true).match with
+  | .ok (referenced,_,locations) =>
+    let l := locations.entries.find? fun e => e.1 = (7#u32 : Std.U32)
+    some ((referenced.entries.find? fun e => e.1 = (7#u32 : Std.U32)).map (·.2.val),(l.map (·.2.count.val)).getD 0,(l.map fun e => e.2.sites.val.map (·.1.val)).getD [])
+  | _ => none
+
 end UndefinedCandidatesCases

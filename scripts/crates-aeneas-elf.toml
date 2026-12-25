@@ -2041,12 +2041,17 @@ cases = "VerdictCases"
 modules = { UndefinedVerdict = ["live_refused", "hidden_refused", "unused_passes"] }
 
 [undefined-collect]
-roots = ["crate::candidates::undefined_candidates", "crate::file_references"]
-include = ["bald_resolve_types::_", "bald_input_types::_"]
+roots = ["crate::candidates::undefined_candidates", "crate::file_references", "crate::join"]
+include = ["bald_resolve_types::_", "bald_input_types::_", "bald_undefined_references::Locations", "bald_undefined_references::_::push", "bald_undefined_references::_::default"]
 opaque = ["bald_input_types::_::section_name", "bald_input_types::_::relas_for", "bald_input_types::_::section_bytes", "bald_resolve_types::NameIndex"]
 cases = "UndefinedCandidatesCases"
 arbitrary = true
-modules = { Straight = [], LoopRounds = [], UndefinedCandidates = ["needed", "undefined_only", "candidates_exact", "strong_found"], FoundReferences = ["uses_found"] }
+modules = { Straight = [], LoopRounds = [], UndefinedCandidates = ["needed", "undefined_only", "candidates_exact", "strong_found"], FoundReferences = ["uses_found"], JoinedReferences = ["names_exact", "joined", "located"] }
+
+[undefined-collect.models]
+"std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"
+"std.collections.hash.set.HashSetTSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"
+"std.collections.hash.map.EntryAKVGlobal.or_default" = "fun e => do let v ← coredefaultDefaultInst.default; std.collections.hash.map.Entry.or_insert e v"
 
 [resolve-names]
 roots = ["crate::number::number_names", "crate::scatter::count_shards", "crate::scatter::scatter"]
