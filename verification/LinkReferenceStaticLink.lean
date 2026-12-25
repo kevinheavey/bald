@@ -303,12 +303,66 @@ private def fold (a : Command.Job) (all : Bool) (known : LinkFinish.Inputs) (inp
   let (files,known) ← (files.toList.mapM fun (name,b) => return (name,← o.file name b) : LinkFinish.Edit _).run {}
   return (known,files,report)
 
+/-- The last --defsym of a name counts, in GNU ld and LLD. -/
+def lasting : List Assignment → List Assignment
+  | [] => []
+  | a::rest => if rest.any (·.name.bytes == a.name.bytes) then lasting rest else a::lasting rest
+
+theorem lasting_names {as : List Assignment} {n : List Nat} : (∃ a ∈ lasting as, a.name.bytes = n) ↔ ∃ a ∈ as, a.name.bytes = n := by
+  induction as with
+  | nil => simp [lasting]
+  | cons a rest ih =>
+    unfold lasting
+    split
+    · next again =>
+      rw [ih]
+      obtain ⟨b,mem,same⟩ := List.any_eq_true.mp again
+      constructor
+      · rintro ⟨x,m,e⟩; exact ⟨x,List.mem_cons_of_mem _ m,e⟩
+      · rintro ⟨x,m,e⟩
+        rcases List.mem_cons.mp m with rfl | m
+        · exact ⟨b,mem,(beq_iff_eq.mp same).trans e⟩
+        · exact ⟨x,m,e⟩
+    · simp only [List.mem_cons,exists_eq_or_imp,ih]
+
+/-- So no name has two values. -/
+theorem lasting_once (as : List Assignment) : ((lasting as).map (·.name.bytes)).Nodup := by
+  induction as with
+  | nil => simp [lasting]
+  | cons a rest ih =>
+    unfold lasting
+    split
+    · exact ih
+    · next last =>
+      rw [List.map_cons,List.nodup_cons]
+      refine ⟨fun m => ?_,ih⟩
+      obtain ⟨b,mb,same⟩ := List.mem_map.mp m
+      obtain ⟨c,mc,same'⟩ := lasting_names.mp ⟨b,mb,same⟩
+      exact last (List.any_eq_true.mpr ⟨c,mc,by simp [same']⟩)
+
+/-- What stays is the last one. -/
+theorem lasting_last {as : List Assignment} {a : Assignment} (mem : a ∈ lasting as) :
+    ∃ before after, as = before ++ a::after ∧ ∀ b ∈ after, b.name.bytes ≠ a.name.bytes := by
+  induction as with
+  | nil => simp [lasting] at mem
+  | cons x rest ih =>
+    unfold lasting at mem
+    split at mem
+    · obtain ⟨before,after,rfl,no⟩ := ih mem
+      exact ⟨x::before,after,rfl,no⟩
+    · next last =>
+      rcases List.mem_cons.mp mem with rfl | mem
+      · exact ⟨[],rest,rfl,fun b m same => last (List.any_eq_true.mpr ⟨b,m,by simp [same]⟩)⟩
+      · obtain ⟨before,after,rfl,no⟩ := ih mem
+        exact ⟨x::before,after,rfl,no⟩
+
 def plan [Disk m] (job : Command.Job) (view : View := {}) : m Plan := do
   Disk.lift (job.refuse Command.loaderSettings)
   if let some d := job.loading.definitions.find? (·.target.isSome) then
     Disk.fail s!"--defsym {d.name} needs a number for {job.kind.describe}"
   let (src,source) ← job.read
   gathered src.files
+  let job := {job with options.definitions := lasting job.options.definitions}
   let finishing := if view.finish then some job.finish else none
   if source.isSome && (finishing.bind (·.icf)).isSome then Disk.fail "linker scripts are unsupported with --icf"
   let (roots,source) ← Disk.lift (ScriptRoots.parse symbol source)
@@ -441,6 +495,11 @@ def Target.native (machine : Option Nat) : Target → ResultOf Unit
   | .image (.regular ..) => Relr.Elf.need (machine.all (· == 62)) "-m names another machine than the inputs"
   | _ => .ok ()
 
+/-- No name has two values from the command. `lasting` left one for each, but a symbol version can make two names equal. -/
+def Target.once : Target → ResultOf Unit
+  | .image (.regular r _) => Relr.Elf.need (decide (r.options.definitions.map (·.name.bytes)).Nodup) "--defsym defines a name twice"
+  | _ => .ok ()
+
 /-- Stages 1 to 4 and the plan of the last one. -/
 def prepare [Disk m] (job : Command.Job) : m (Target × LinkFinish.Stage × Notes) := do
   if job.finish.relocatable then
@@ -448,7 +507,7 @@ def prepare [Disk m] (job : Command.Job) : m (Target × LinkFinish.Stage × Note
     return (t,{},notes)
   let p ← plan job
   let t ← Disk.lift p.target
-  Disk.lift (do t.noted job.finish; t.native job.machine)
+  Disk.lift (do t.noted job.finish; t.native job.machine; t.once)
   return (t,p.stage,p.notes)
 
 /-- The complete output, written from nothing. -/
