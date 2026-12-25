@@ -525,8 +525,9 @@ def read_output(place, who, name):
     if pdbs:
         seen.update({f"debugger's {k}": v for k, v in (facts.debugger(path, pdbs[0]) or {}).items()})
     seen["has a PDB"] = bool(pdbs)
-    seen["import library"] = [f"{p.name.lower()} {row}" for p in sorted((place / who).glob("*.lib"))
-                              for row in facts.import_library(p) or []]
+    # A program without exports can stand beside another image's library.
+    libraries = sorted((place / who).glob("*.lib")) if seen["exports"] else []
+    seen["import library"] = [f"{p.name.lower()} {row}" for p in libraries for row in facts.import_library(p) or []]
     return seen
 
 
