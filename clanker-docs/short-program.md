@@ -46,7 +46,7 @@ The files of a command are selected like this:
   of a group are searched in turn until none of them gives anything.
 - A member is loaded if it defines a name that a loaded file, the entry point or `-u` needs and that nothing defines yet. A weak reference needs nothing.
   A member is also loaded for the ordinary definition of a variable that only has COMMON storage so far.
-- `--defsym` defines a name before all files. In front of the first file, the name that it stands for counts as needed, too. With `--wrap f`, files that only refer to `f` mean `__wrap_f`, and `__real_f` means `f`.
+- `--defsym g=f` defines `g` before all files. If no file before it mentions `f`, then `f` counts as needed from there on. Inside a group the option has no meaning here. With `--wrap f`, files that only refer to `f` mean `__wrap_f`, and `__real_f` means `f`.
   If `f` is an indirect function, `--defsym g=f` makes `g` one too, and both names have the same address.
 
 That is GNU ld's way. LLD's is this:
@@ -85,7 +85,7 @@ Any other undefined name has to be weak, and its address is zero.
   the C library (`Choices`, `Memory.choose`), a program at a fixed address or at any (`Image.fixed`, `Image.moved`), what a relocation means (`formula`, `Means`, `changes`), and the claim (`Program`, `Correct`).
 - [LinkTlsForms](../verification/LinkTlsForms.lean) lists the replacements for thread-local accesses.
 
-`lean --run ClaimSize.lean ShortProgram Short.Correct` counts all that it reaches, without proofs: 1,025 lines of code and 306 of comments. The same count
+`lean --run ClaimSize.lean ShortProgram Short.Correct` counts all that it reaches, without proofs: 1,046 lines of code and 313 of comments. The same count
 for `LinkReference.Equivalence.Equivalent` gives about 25,600 lines of code.
 
 ## Checking one program
@@ -193,7 +193,7 @@ The first five apply to every output, the others to programs without a loader. T
 | `once` | No record of the inputs is in the file twice. | Linkers copy each one once. |
 | `joined` | If a linker can join a constant with written sections, the name of one of these starts alike. | Linkers join sections by the start of their names, and so does the short rule. |
 | `startup` | A program at a fixed address has a list of resolvers for its startup code, which can be empty, with nothing else in it. | Linkers put only resolvers there. |
-| `moves` | A static PIE has a dynamic section, only relative relocations and resolvers, in words that it can write, and no alignment above 2<sup>21</sup>. If code finds an empty list of resolvers at zero, its ends have no other address. Code that counts from the GOT asks for its address. | Nothing else can be resolved without a loader, and the kernel picks addresses in such steps. |
+| `moves` | A static PIE has a dynamic section, only relative relocations and resolvers, in words that it can write, and no alignment above 2<sup>21</sup>. Code that counts from the GOT asks for its address. | Nothing else can be resolved without a loader, and the kernel picks addresses in such steps. |
 | `addresses` | The file has no address above 2<sup>46</sup>, and at a fixed address none below 2<sup>16</sup>. A static PIE has no list for startup code, so `__rela_iplt_start` and `__rela_iplt_end` have no address there. | Linkers start at 2<sup>22</sup> or 2<sup>21</sup>, and the kernel refuses very low ones. |
 | `libraries` | No shared library is in the link. | A program without a loader can't use one. |
 | `entry` | The program starts at a symbol in a section of the inputs. | It is `_start` of the C library. |
@@ -261,7 +261,8 @@ Files that need these don't meet the description yet, even if they are right: li
 and `--wrap` or shared libraries by LLD's rules. The proof about a whole command covers GNU ld's rules only. [Another part](short-dynamic.md) covers dynamic programs and shared libraries.
 
 GNU ld searches a group again only if a new undefined name appeared. So it can miss a member with the ordinary definition of a variable that has only COMMON storage
-so far. Its manual, Bald, the Lean linker and this description all go on until nothing is loaded any more.
+so far. Its manual, Bald, the Lean linker and this description all go on until nothing is loaded any more. But Bald stops like GNU ld if the storage takes the place of a weak definition: for `int v` that is weak in
+the first object, and an archive with a member for the ordinary `v` before one that brings COMMON storage for `v`, neither loads the first member. The Lean linker and this description do, so they refuse such a file.
 
 LLD 18 differs from GNU ld and Bald in two ways that the description refuses. It leaves `.ctors` where they are, so nothing runs them. And in
 the data of a program it stores `x@dtpoff` as a distance from the thread pointer, where the other linkers count from the start of the block. Compilers only
