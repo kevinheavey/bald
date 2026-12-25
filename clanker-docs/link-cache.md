@@ -501,6 +501,8 @@ the same read-only bytes. That Bald only keeps copies like these two kinds is st
   record the rest of their old section as their room. A throwaway build that checked this found no exception in 397 re-placing links.
   A section whose place means something, such as an array of initializers, goes back to that place without a check that it is free.
   These places are assumed to be apart from each other and from all of the others (`Land.fixed`).
+  Another throwaway build found all claims of 368 re-placed files apart, those of these places included, and each section that stays and each
+  jump in a recorded range.
 - *The calls of the loop* (`Rests` in `ObjectPlaces`) do what the theorems about them say. Those are about the same Rust functions, but in separate
   translations, so a reader compares the statements. A `LazyCell` gives what its function returns.
 
