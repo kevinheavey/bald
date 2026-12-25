@@ -1007,11 +1007,8 @@ def tools(fork):
         env = {key: value for key, value in os.environ.items() if key != "LEAN_PATH"}
         return subprocess.run(cmd, check=True, cwd=cwd, env=env, text=True, stdout=subprocess.PIPE).stdout.strip()
 
-    pin = re.search(r"^pin=(\w+)$", (ROOT / "scripts/check-relr-aeneas.sh").read_text(), re.M)[1]
-    charon_pin = (fork / "charon-pin").read_text().split()[-1]
-    if (read("git", "rev-parse", "HEAD", cwd=fork) != pin
-            or read("git", "rev-parse", "HEAD", cwd=fork / "charon") != charon_pin):
-        raise SystemExit(f"Expected kevinheavey/aeneas at {pin} and its pinned Charon")
+    if subprocess.run([ROOT / "scripts/check-aeneas-build.sh", fork]).returncode:
+        raise SystemExit(1)
     read(str(ROOT / "scripts/check-lean-version.sh"), str(lean_dir / "lean-toolchain"), cwd=lean_dir)
     sysroot = read("rustc", f"+{TOOLCHAIN}", "--print", "sysroot")
     old = os.environ.get("LD_LIBRARY_PATH")

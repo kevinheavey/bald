@@ -3955,6 +3955,9 @@ module you are editing, and the whole check once it compiles.
   dependency of the crate stays compiled there, and Cargo takes it for current if the next run has the same path. The
   observations then fail for the crate as shipped (`did not evaluate to true`).
 - After the pin in `scripts/check-relr-aeneas.sh` moves, run the setup again.
+- All checks call `scripts/check-aeneas-build.sh`, which also asks both tools from which
+  commit they were built. A fork can be at the pin and still hold older tools: on 2026-12-25
+  such a build made one correct proof fail, and entries had to be checked again.
 - If a step fails, its log is in `~/aeneas/setup-logs`. A second run continues.
 - The session needs network access to GitHub, crates.io, static.rust-lang.org,
   opam.ocaml.org, releases.lean-lang.org and cache.mathlib.org.
