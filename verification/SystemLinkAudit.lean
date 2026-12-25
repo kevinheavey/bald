@@ -512,11 +512,12 @@ def cleared : List (Nat × Nat) :=
 /-- The definitions that other modules can see, besides copies. -/
 def exports : HashSet Key := HashSet.ofList (exported x.plan.options x.plan.link)
 
-/-- The row is one of these exports or a copy. -/
+/-- The row is one of these exports, a copy or the name of a version. -/
 def publishes (exports : HashSet Key) (row : Row) : Bool :=
   match row.source with
   | .key k => exports.contains k
   | .copy i => i < x.plan.copies.size
+  | .version => !x.plan.options.lazy
   | .none => false
 
 /-- Fields in other sections and the words of the GOT. The loader writes all of one, or

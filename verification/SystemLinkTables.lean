@@ -12,6 +12,8 @@ inductive Source where
   | key (k : Key)
   /-- A name for copied library data. -/
   | copy (index : Nat)
+  /-- The name of a version that the output defines. -/
+  | version
   deriving DecidableEq, Repr, Inhabited
 
 structure Row where
@@ -136,7 +138,7 @@ The first names the file itself. An executable can define a version
 without a script. -/
 private def definitions (p : Plan) (rows : Array Row) : Result (List (String × List String × Nat)) := do
   -- A version that a symbol has is not weak, even if the script gives it no names.
-  let used := rows.toList.filterMap fun r => r.tag.map (·.1)
+  let used := (rows.toList.filter (·.source != .version)).filterMap fun r => r.tag.map (·.1)
   let listed := p.options.versions.nodes.map fun n =>
     let name := ofLetters n.name
     (name,n.parents.map ofLetters,if n.weak && !used.contains name then 2 else 0)
@@ -149,6 +151,13 @@ private def definitions (p : Plan) (rows : Array Row) : Result (List (String × 
   if (listed ++ extra).isEmpty then return []
   let file := p.options.soname.getD (named (((p.options.output.splitOn "/").getLast?).getD ""))
   return (file,[],1) :: listed ++ extra
+
+/-- GNU ld gives each version of the script a symbol with its name, unless the name means something else in the link. Nothing uses it, but
+Debian's tools compare the list of symbols. -/
+def versionRows (p : Plan) : List Row :=
+  if p.options.lazy then [] else
+    ((p.options.versions.nodes.map (ofLetters ·.name)).filter fun v => !p.link.source.index.contains v).map fun v =>
+      ⟨v,1,1,0,0,.version,none,some (v,false),true⟩
 
 def tables (p : Plan) : Result Tables := do
   let r := p.link.source
@@ -170,7 +179,7 @@ def tables (p : Plan) : Result Tables := do
   let canon := imports.filter fun k => p.canonical.contains k
   let mut found : List (Row × Option Key) :=
     canon.toList.map (fun k => (importRow p k,some k)) ++ copies.map (·,none) ++
-      exports.map fun k => (exportRow p k,some k)
+      exports.map (fun k => (exportRow p k,some k)) ++ (versionRows p).map (·,none)
   let buckets := max 1 (found.length/2)
   found := found.mergeSort fun a b => decide (gnuHash a.1.name % buckets ≤ gnuHash b.1.name % buckets)
   let rows := #[default] ++ bare.map (importRow p) ++ (found.map (·.1)).toArray
