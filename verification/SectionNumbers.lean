@@ -243,7 +243,7 @@ theorem Lined.named {fs : Array ObjectFile} (h : Lined fs) {file : Nat} {row : I
   rw [Array.getElem_modify]
   split <;> rfl
 
-theorem assign_lined {r t : Resolved} {d : Definition} (h : Lined r.files) (ok : r.assign d = .ok t) : Lined t.files := by
+theorem assign_lined {r t : Resolved} {lld : Bool} {d : Definition} (h : Lined r.files) (ok : Resolved.assign lld r d = .ok t) : Lined t.files := by
   unfold Resolved.assign at ok
   dsimp only at ok
   obtain ⟨⟨file,row⟩,_,ok⟩ := CoreLink.bind_ok.mp ok
