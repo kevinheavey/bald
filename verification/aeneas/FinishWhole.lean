@@ -38,7 +38,7 @@ structure Handed (T : OutSecs → Prop) {offsets : Std.Usize} (shards : Std.Usiz
   powers : ∀ s ∈ pd.shards.val, ∀ a ∈ s.aligns.val, ∃ k, max a.val 1 = 2^k
   small : ∀ s ∈ out.secs.val, s.size.val ≤ most
   bound : most < 2^63
-  fits : ∀ i < pd.names.val.length, ∀ regions : Array Region shards, OfShards pd.shards.val i regions → most + need regions.val 0 < 2^63
+  fits : ∀ i < pd.names.val.length, ∀ regions : Array Region shards, OfShards pd.shards.val i regions → most + need regions.val 0 < 2^64
   /-- No table is left for later. -/
   now : ∀ d ∈ pd.deferred.val, d = false
   covered : pd.frag_tables.val.length ≤ pd.deferred.val.length
