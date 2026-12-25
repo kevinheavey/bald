@@ -1,4 +1,5 @@
 import MergeBatches
+import MergeShelfSizes
 
 /-! All batches of the grouped route, and `dedup_in_batches` itself. -/
 open Aeneas Aeneas.Std Result ControlFlow PartialLoop
@@ -31,12 +32,15 @@ def HasRows (inputs : Inputs) (scans : Nat → List FragStage) (batches : List B
     b.starts[j]? = some s ∧ ∀ (k : Nat) (row : MergeFrag), t.val[k]? = some row → b.final[s.val + k]? = some row
 
 /-- What the shards have after the first `upto` sections. -/
-structure Shelved (inputs : Inputs) (scans : Nat → List FragStage) (batches : List Batch) (tables : List (Slice MergeFrag)) (shards : List Shard) (upto top : Nat) : Prop where
+structure Shelved (inputs : Inputs) (scans : Nat → List FragStage) (batches : List Batch) (tables : List (Slice MergeFrag)) (shards : List Shard) (upto top names : Nat) : Prop where
   many : tables.length = upto
   count : shards.length = 32
   each : ∀ (sh : Nat) (shard : Shard), shards[sh]? = some shard → (∃ kept, Stocked batches sh kept shard.tables.val shard.out.sizes.val shard.out.aligns.val) ∧
     ∀ sz ∈ shard.out.sizes.val, sz.val ≤ top
   covers : ∀ i, i < upto → HasRows inputs scans batches tables i
+  /-- All shards together have room for each byte and one gap for each fragment. -/
+  budget : ∃ budget : Nat → Nat, ((List.range 32).map budget).sum ≤ top ∧ ∀ (sh : Nat) (shard : Shard), shards[sh]? = some shard → ∀ sz ∈ shard.out.sizes.val, sz.val ≤ budget sh
+  steady : ∀ shard ∈ shards, Steady names inputs.align.val shard.out.sizes.val shard.out.aligns.val
 
 theorem slice_part {T : Type} {v : Slice T} {a b : Std.Usize} :
     Gives (core.slice.index.Slice.index (core.slice.index.SliceIndexRangeUsizeSlice T) v { start := a, «end» := b }) fun s =>
@@ -61,12 +65,12 @@ theorem Shelved.next {files : Slice (bald_input_types.ObjectFile (σ := σ))} {i
     {start stop : Nat} (lt : start ≤ stop) (within : stop ≤ ids.val.length)
     (names : local_.name.val = (inputs.name.val.drop start).take (stop - start)) (aligns : local_.align.val = (inputs.align.val.drop start).take (stop - start))
     (room : bytesFrom size start (stop - start) < 2^32)
-    {batches : List Batch} {tables : alloc.vec.Vec (Slice MergeFrag)} {shards : Slice Shard}
-    (old : Shelved inputs scans batches tables.val shards.val start (bytesFrom size 0 start * (1 + most)))
+    {batches : List Batch} {tables : alloc.vec.Vec (Slice MergeFrag)} {shards : Slice Shard} {count_ : Nat}
+    (old : Shelved inputs scans batches tables.val shards.val start (bytesFrom size 0 start * (1 + most)) count_)
     {grouped : Grouped} {lists : List (List (List Rec))} (grouping : Grouping (fun i => scans (start + i)) 0 (stop - start) lists grouped.groups.val)
     (sums : SumsOf (grouped.groups.val.flatMap (·.counts.val)) grouped.frag_start.val)
     (par : bald_par.Par) (storage : bald_input_storage.LinkStorage) :
-    Gives (place_all par storage shards grouped local_ tables) fun r => ∃ b, Shelved inputs scans (b :: batches) r.1.val r.2.1.val stop (bytesFrom size 0 stop * (1 + most)) := by
+    Gives (place_all par storage shards grouped local_ tables) fun r => ∃ b, Shelved inputs scans (b :: batches) r.1.val r.2.1.val stop (bytesFrom size 0 stop * (1 + most)) count_ := by
   have top : 2^32 - 1 ≤ Std.Usize.max := by scalar_tac
   have short := m.short
   have counted := grouping.counted
@@ -148,8 +152,10 @@ theorem Shelved.next {files : Slice (bald_input_types.ObjectFile (σ := σ))} {i
     rw [counted,old.many]; omega) r ran
   rw [counted] at count
   let b : Batch := ⟨local_,grouped.frag_start.val,final,lists.map List.flatten,grouped.groups.val.flatMap (·.counts.val),fun i => scans (start + i),recorded⟩
-  refine ⟨b,⟨by rw [all_,List.length_append,old.many,count]; omega,many.trans old.count,fun sh after at_ => ?_,fun i lt_ => ?_⟩⟩
-  · have small_ : sh < 32 := by
+  -- What one shard does with its own records.
+  have one (sh : Nat) (after : Shard) (at_ : r.2.1.val[sh]? = some after) : ∃ (small_ : sh < 32) (sh' : Std.Usize) (shard : Shard), sh'.val = sh ∧ shards.val[sh]? = some shard ∧
+      Shard.place shard sh' grouped local_ (writerOf final) = ok after := by
+    have small_ : sh < 32 := by
       have := (List.getElem?_eq_some_iff.mp at_).1
       rw [many,old.count] at this
       exact this
@@ -159,14 +165,24 @@ theorem Shelved.next {files : Slice (bald_input_types.ObjectFile (σ := σ))} {i
     obtain ⟨after',ha,placed_⟩ := each sh' shard hs
     rw [val,at_] at ha
     cases ha
-    obtain ⟨⟨kept,stocked⟩,tops⟩ := old.each sh shard hs
-    obtain ⟨⟨current,shelf⟩,grown,risen⟩ := place_sound shard sh' small_ grouped local_ final _ grouping.sorted good kept stocked.held _ bounded (fun sz ms => by
-      have := tops sz ms
-      rw [total,Nat.add_mul]
-      omega) after placed_
+    exact ⟨small_,sh',shard,val,hs,placed_⟩
+  have own (sh : Nat) : ((shardRecs sh (lists.map List.flatten).flatten).map (cost local_)).sum ≤ ((lists.map List.flatten).flatten.map (cost local_)).sum :=
+    ((List.filter_sublist).map (cost local_)).sum_le_sum fun _ _ => Nat.zero_le _
+  have placed_ (B : Nat) (bounded : B < 2^63) (sh : Nat) (after : Shard) (at_ : r.2.1.val[sh]? = some after)
+      (fits : ∀ shard, shards.val[sh]? = some shard → ∀ sz ∈ shard.out.sizes.val, sz.val + ((shardRecs sh (lists.map List.flatten).flatten).map (cost local_)).sum ≤ B) :
+      (∃ kept, Stocked (b :: batches) sh kept after.tables.val after.out.sizes.val after.out.aligns.val) ∧ ∀ sz ∈ after.out.sizes.val, sz.val ≤ B := by
+    obtain ⟨small_,sh',shard,rfl,hs,placed_⟩ := one sh after at_
+    obtain ⟨⟨kept,stocked⟩,_⟩ := old.each sh'.val shard hs
+    obtain ⟨⟨current,shelf⟩,grown,risen⟩ := place_sound shard sh' small_ grouped local_ final _ grouping.sorted good kept stocked.held _ bounded (fits shard hs) after placed_
     refine ⟨stocked.next b shelf grown risen,fun sz ms => ?_⟩
     obtain ⟨n,hn⟩ := List.mem_iff_getElem?.mp ms
     simpa using shelf.spent n sz hn
+  refine ⟨b,⟨by rw [all_,List.length_append,old.many,count]; omega,many.trans old.count,fun sh after at_ => ?_,fun i lt_ => ?_,?_,fun after ma => ?_⟩⟩
+  · refine placed_ _ bounded sh after at_ fun shard hs sz ms => ?_
+    have := (old.each sh shard hs).2 sz ms
+    have := own sh
+    rw [total,Nat.add_mul]
+    omega
   · by_cases before_ : i < start
     · obtain ⟨b',mb,j,c,t,s,hc,x1,x2,x3,ht,rest⟩ := old.covers i before_
       exact ⟨b',List.mem_cons_of_mem _ mb,j,c,t,s,hc,x1,x2,x3,by rw [all_,List.getElem?_append_left (by rw [old.many]; exact before_)]; exact ht,rest⟩
@@ -187,6 +203,29 @@ theorem Shelved.next {files : Slice (bald_input_types.ObjectFile (σ := σ))} {i
         simp only [Option.toList_some,List.map_cons,List.map_nil,List.sum_cons,List.sum_nil] at b
         rw [eq,List.length_take,List.length_drop]
         omega
+  · obtain ⟨budget,sum_,below⟩ := old.budget
+    have shared := shards_cost (cost local_) (lists.map List.flatten).flatten 32
+    have whole : ((List.range 32).map fun sh => budget sh + ((shardRecs sh (lists.map List.flatten).flatten).map (cost local_)).sum).sum ≤ bytesFrom size 0 stop * (1 + most) := by
+      have add (g h : Nat → Nat) : ∀ l : List Nat, (l.map fun x => g x + h x).sum = (l.map g).sum + (l.map h).sum := by
+        intro l
+        induction l with
+        | nil => simp
+        | cons x l ih => simp only [List.map_cons,List.sum_cons,ih]; omega
+      rw [add,total,Nat.add_mul]
+      omega
+    refine ⟨_,whole,fun sh after at_ => ?_⟩
+    obtain ⟨small_,_⟩ := one sh after at_
+    have part := List.le_sum_of_mem (List.mem_map_of_mem (f := fun sh => budget sh + ((shardRecs sh (lists.map List.flatten).flatten).map (cost local_)).sum) (List.mem_range.mpr small_))
+    refine (placed_ _ (by omega) sh after at_ fun shard hs sz ms => ?_).2
+    have := below sh shard hs sz ms
+    omega
+  · obtain ⟨sh,at_⟩ := List.mem_iff_getElem?.mp ma
+    obtain ⟨_,sh',shard,_,hs,ran⟩ := one sh after at_
+    have before_ := old.steady shard (List.mem_of_getElem? hs)
+    -- The alignments of the shard may come from earlier batches, too.
+    have wide := place_steady shard sh' grouped local_ (writerOf final) (own := inputs.align.val) (fun a ma => by
+      rw [aligns] at ma; exact List.mem_of_mem_drop (List.mem_of_mem_take ma)) before_ after ran
+    exact wide
 
 #print axioms Shelved.next
 end bald_layout_bin_merge_dedup
