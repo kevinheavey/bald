@@ -22,7 +22,7 @@ use bald_layout_bin_names::{
 use bald_layout_bin_script::{Contrib, ContribRank, apply_script_order};
 use bald_layout_bin_types::BinCore;
 use bald_layout_bin_types::options::BinOptions;
-use bald_layout_merge_types::{MergeMapId, OutputSection};
+use bald_layout_merge_types::{MergeMapId, OutputSection, OutputSectionId};
 use bald_layout_placement::{DROPPED, Deletions, EH_FRAME_SEC, Placement};
 use bald_layout_script_types::OutSecs;
 use bald_layout_types::LinkWarning;
@@ -504,7 +504,7 @@ fn bin_impl<'o, 'link: 'o, const COMMON: bool, const ROUTING: bool>(
             Err(Misfit::Threads) => return Err(bald_elf_section_contracts::tls_mismatch(&osec.name)),
             Err(Misfit::Size(error)) => return Err(anyhow::Error::msg(error)),
         };
-        file_placements[shndx] = Placement { out_sec: idx.into(), offset };
+        write_row(file_placements, shndx, idx, offset);
         if script.is_some() {
             contribs.push(Contrib {
                 out_sec: idx,
@@ -609,6 +609,12 @@ pub fn store(
     }
     bald_layout_bin_types::flags::add(output, input.flags, input.entsize, machine, relocatable, lld);
     append(output, input.sh_type, input.align, input.advance).map_err(Misfit::Size)
+}
+
+/// Note where the section `shndx` of a file went.
+#[inline(always)]
+pub fn write_row(rows: &mut [Placement], shndx: usize, section: OutputSectionId, offset: u64) {
+    rows[shndx] = Placement { out_sec: section.into(), offset };
 }
 
 /// Put an input (or a packed chunk) at the end of its output section and

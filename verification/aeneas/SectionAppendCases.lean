@@ -122,4 +122,11 @@ def RunClass : Option (List Nat) :=
   | .ok a => some (a.map UScalar.val)
   | _ => none
 
+/-- The rows of a file after the binner noted where its second section went. -/
+def WrittenRow : Option (List (Nat × Nat)) :=
+  let none_ : bald_layout_placement.Placement := ⟨0#u32,0#u64⟩
+  match (write_row (Array.make 3#usize [none_,none_,none_]).to_slice 1#usize 7#u32 45#u64).match with
+  | .ok rows => some (rows.val.map fun p => (p.out_sec.val,p.offset.val))
+  | _ => none
+
 end SectionAppendCases

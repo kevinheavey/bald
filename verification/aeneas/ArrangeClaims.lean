@@ -36,8 +36,8 @@ structure Ran (d : BaldStage.Demand) (raw : List ByteArray) (sizes : List Nat) (
   wanted : ∀ a ∈ all, Loaded a → (meant a).flags &&& 0x80000000 = 0 ∧ LinkObjects.isUnwind (meant a).name = false ∧
     b.dropped (spot (meant a)).1 (spot (meant a)).2 = false
   kept : Kept d sizes s m b t out last all meant mine tail
-  /-- Each input has a row with its slot. Without a sort it is the row of the binner (`PlacedClasses.class_placed`).
-  After one, `StoredOffsets.store_exact` stored the offset that `OffsetAssign.assign_exact` gave. -/
+  /-- Each input has a row with its slot. Without a sort it is the row of the binner (`PlacedClasses.class_placed` and `SerialRows.serial_exact`).
+  After one, `SortedRows.rows_sorted` gives it. -/
   rows : ∀ k, ((∀ a ∈ mine k, mine k = all.filter (·.2.1 == a.2.1)) ∧ ∀ a ∈ mine k, TableRows.Row s m (meant a) k a.2.2) ∨
     ∀ e ∈ (mine k).zip (TableRows.slots meant (mine k)), TableRows.Row s m (meant e.1) k e.2
   /-- Output sections have small numbers. -/

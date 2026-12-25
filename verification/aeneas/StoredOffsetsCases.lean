@@ -1,6 +1,7 @@
 import LayoutBinOrder
 
-/-! The offsets that a sort gives to three inputs, as they are stored, one write to real rows, and the order of three SHF_LINK_ORDER inputs. -/
+/-! The offsets that a sort gives to three inputs, as they are stored, one write to real rows, the order of three SHF_LINK_ORDER inputs, and
+two inputs in a new order. -/
 open Aeneas Aeneas.Std Result bald_layout_bin_order
 namespace StoredOffsetsCases
 
@@ -39,5 +40,46 @@ def RowWrite : Option (List (List (Nat × Nat))) :=
   match (SliceSlicePlacement.Insts.Bald_layout_bin_orderRows.set_offset table ⟨1#u32,1#u32⟩ 16#u64).match with
   | .ok rows => some (rows.val.map fun r => r.val.map fun p => let out : Std.U32 := p.out_sec; (out.val,p.offset.val))
   | _ => none
+
+instance : Foreign Unit := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
+
+/-- Section 0 has 5 bytes and alignment 4, section 1 has 3 bytes and alignment 8. -/
+instance : ForeignCalls Unit := ⟨fun _ _ input _ => ok (if input.section = 0#u32 then (5#u64,4#u64) else (3#u64,8#u64))⟩
+
+abbrev Table := Slice (Slice bald_layout_placement.Placement)
+
+def output : bald_layout_merge_types.OutputSection where
+  «name» := Slice.from [] (by simp)
+  flags := 0#u64
+  sh_type := 1#u32
+  script_command := none
+  align := 8#u64
+  size := 11#u64
+  entsize := 0#u64
+  addr := 0#u64
+  lma := 0#u64
+  offset := 0#u64
+  rank := 0#u16
+  mbind_node := 0#u16
+  inputs := 0#u8
+  script_name_primary := false
+  backend_metadata := 0#u8
+  script_input_policy := 0#u8
+
+private def table : Table :=
+  Slice.from [Slice.from [⟨9#u32,0#u64⟩,⟨9#u32,8#u64⟩] (by simp; scalar_tac)] (by simp; scalar_tac)
+
+private def offsets (r : Result ((core.result.Result Unit anyhow.Error) × Table × bald_layout_merge_types.OutputSection)) : Option (List Nat × Nat) :=
+  match r.match with
+  | .ok (_,rows,out) => some (rows.val.flatMap fun r => r.val.map (·.offset.val),out.size.val)
+  | _ => none
+
+/-- The offsets of both sections and the size of their output section, once section 1 is first. -/
+def LaidRows : Option (List Nat × Nat) :=
+  offsets (lay_out (Slice.from [] (by simp)) () table output (Slice.from [⟨0#u32,1#u32⟩,⟨0#u32,0#u32⟩] (by simp; scalar_tac)))
+
+/-- The same for a list with the old offsets. -/
+def LaidReordered : Option (List Nat × Nat) :=
+  offsets (lay_out_reordered .alone (Slice.from [] (by simp)) () table output (Slice.from [(8#u64,⟨0#u32,1#u32⟩),(0#u64,⟨0#u32,0#u32⟩)] (by simp; scalar_tac)) false)
 
 end StoredOffsetsCases
