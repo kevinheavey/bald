@@ -283,7 +283,7 @@ Both pass over hidden definitions, as loaders do. GNU ld can list `__start_x` as
 The theorem speaks of `known`, which makes a `Library` from what the parser returns. The names of the definitions are those that the parser lists, and each has the answers of
 `SharedObject::definition`, `enlarges_common`, `displaces_common` and `copy_alignment`. [show_library](../crates/bald-dynamic/examples/show_library.rs), which the
 test runs, takes the names from `Definitions::keys`. If no name has two definitions, [these are the parser's names in their order](../verification/aeneas/DsoListedKeys.lean).
-Otherwise `keys` walks the map, about whose order nothing is proved. `Definitions` fills its records lazily through atomics and raw
+Otherwise `keys` walks the map, and gives the same names once each, in an order about which nothing is proved (`map_keys`). `Definitions` fills its records lazily through atomics and raw
 pointers, for which the proof has a model ([assumptions](lean-linker-roadmap.md#stream-121-shared-libraries-as-inputs)).
 Which libraries Bald keeps depends on the definitions of all inputs. `Resolved.loads` states it, and it belongs to the stage that selects files (122).
 
@@ -299,9 +299,10 @@ object defines gets the definition that the Lean linker takes, the first symbol 
 
 From 2^21 questions on, one for each name and library, Bald builds an index of all names. It gives the same answers as the search without one (`index_same` in
 [IndexedSearch](../verification/aeneas/IndexedSearch.lean)), however the work is split among threads: each name leads to the first library that has it (`new_ok` in
-[IndexedNames](../verification/aeneas/IndexedNames.lean)). For this, a walk over the keys of a library has to meet the names in its list (`Walks`). That is proved for libraries in which no name has
-two definitions (`exact_walks`). For the others, Bald walks a `HashMap` through `Iter::next`, whose records are made with atomics and raw pointers, so there it is an assumption. The Rust test
-[index.rs](../crates/bald-dso-first-definition/tests/index.rs) compares both ways for such libraries.
+[IndexedNames](../verification/aeneas/IndexedNames.lean)). For this, a walk over the keys of a library has to meet the names in its list. That is proved for each library as the parser returns it (`listed_walks`). If a name has two
+definitions, Bald walks a `HashMap` there, and the proof assumes of Rust's standard library that such a walk meets each entry once, in some order (`EachEntry` in
+[DsoListedKeys](../verification/aeneas/DsoListedKeys.lean)). It also assumes that `distinct` returns, which tells whether there is such a name. Its answer doesn't matter: the names are the same either way.
+The Rust test [index.rs](../crates/bald-dso-first-definition/tests/index.rs) compares the search with and without the index for such libraries.
 
 After `--as-needed`, the import goes to the first library that is left and has the name, in the order in which those libraries are loaded, also if a group loads them in another order than the one in which
 names were bound (`settles` in [SkippedLibraries](../verification/aeneas/SkippedLibraries.lean)). `effective_dynamic` skips the first libraries of the list if Bald has the index or the table of typed
@@ -309,6 +310,10 @@ references, which it builds from 2^24 names times references on, for example 2,0
 type it expects (`skipped` in [MentionedLibraries](../verification/aeneas/MentionedLibraries.lean)). So skipping changes neither the library nor the type nor the size (`skipping`). As the reference reads those libraries, this is the first one that supplies the name, and the import's
 type and size are about the symbol that the reference takes (`kept_library` in [KeptLibraries](../verification/aeneas/KeptLibraries.lean)). `effective_dynamic` itself, which calls `settled_metadata` for each
 import in parallel, is not translated. That both linkers keep the same libraries is a condition of its own.
+
+**From an open name to its library in the finished link** (`imported_library` in [ImportedLibraries](../verification/aeneas/ImportedLibraries.lean)): Bald binds the name to the first library that defines it, or
+leaves it open (`bound_library`), and after `--as-needed` the import has the first library that is left and supplies the name in the reference, or none if none does. In a shared library, an open name may be an import from
+no library in between. The global that `bind_all` leaves and the one that `settled_metadata` reads have one type in Rust, but two in the translations. `SameGlobal` assumes that they agree in what matters here.
 
 Not covered are LLD mode, names with `@@`, and `classify`, which passes the names on. The join with `Chosen.Claim` is still to do.
 
