@@ -274,7 +274,7 @@ def copying (j : Job) (src : ScriptSource.State) : List String :=
 
 /-- The inputs for the libraries that a program loads through others. If a library of `paths` that the program needs leads to one of them,
 it acts as if the command ended with it after --as-needed. -/
-def copied (j : Job) (paths : List String) (o : Options) (inputs : List Input) (more : List SystemLink.SharedFile) :
+def copied (paths : List String) (o : Options) (inputs : List Input) (more : List SystemLink.SharedFile) :
     CoreLink.Result (List Input) := do
   if paths.isEmpty then return more.map .behind
   let all := more.map Input.behind
@@ -385,7 +385,7 @@ def opened [Disk m] (j : Job) : m (ScriptSource.State × Options × List Input) 
   let inputs ← openInputs ⟨j.finish,o⟩ src.files
   if inputs.isEmpty then Disk.fail ("no input files\n" ++ Command.usage)
   let more ← behind j src o inputs
-  let more ← Disk.lift (copied j (copying j src) o inputs more)
+  let more ← Disk.lift (copied (copying j src) o inputs more)
   let all := (Input.placeAll 0 (inputs ++ more)).2 ++ (j.finish.package.map (package o.machine)).toList
   return (src,← Disk.lift (do exporting j (← pulling j o all) all),all)
 

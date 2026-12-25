@@ -87,7 +87,7 @@ private partial def openedPaths (chosen : Std.HashSet String) : Input → List S
 def survey (j : Job) : IO Survey := do
   let lld := j.options.flavor == some .lld
   let count := j.reports.trace
-  let cross := j.last ["--cref","--no-cref"] == some "--cref"
+  let cross := j.reports.cross
   if count == 0 && j.traced.isEmpty && !cross then return {}
   let (src,text) ← j.read
   let all := if count == 0 then [] else ScriptSource.pathsOf src.files

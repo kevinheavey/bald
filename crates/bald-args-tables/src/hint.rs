@@ -44,7 +44,7 @@ pub enum Hint {
     IndexForGdb(bool),
     IndexNames(bool),
     HideSkippedLibraries,
-    NoCrossReference,
+    CrossReference(bool),
     /// Whether to warn about text relocations. The policy of `--warn-textrel`
     /// replaces an earlier `-z text`.
     WarnTextRelocations {
@@ -159,7 +159,8 @@ impl Hint {
             "--debug-names" => Self::IndexNames(true),
             "--no-debug-names" => Self::IndexNames(false),
             "--no-warn-search-mismatch" => Self::HideSkippedLibraries,
-            "--no-cref" => Self::NoCrossReference,
+            "--cref" => Self::CrossReference(true),
+            "--no-cref" => Self::CrossReference(false),
             "--warn-textrel" => Self::WarnTextRelocations { on: true, policy: true },
             "--warn-shared-textrel" => Self::WarnTextRelocations { on: true, policy: false },
             "--no-warn-textrel" | "--no-warn-shared-textrel" => Self::WarnTextRelocations { on: false, policy: false },
@@ -243,7 +244,7 @@ impl Hint {
             Self::IndexForGdb(on) => reports.gdb_index = Some(on),
             Self::IndexNames(on) => reports.debug_names = Some(on),
             Self::HideSkippedLibraries => reports.hide_skipped_libraries = true,
-            Self::NoCrossReference => reports.no_cross_reference = true,
+            Self::CrossReference(on) => reports.cross_reference = Some(on),
             Self::WarnTextRelocations { on, policy } => {
                 reports.text_relocations = Some(on);
                 if policy && matches!(link.z.flags.notext, Some(false)) {
