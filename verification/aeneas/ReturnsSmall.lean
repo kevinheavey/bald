@@ -57,15 +57,27 @@ theorem entry_yields (w : bald_reloc_wire.Wire) : Yields (bald_reloc_wire.Wire.e
   unfold bald_reloc_wire.Wire.entry_size
   cases w <;> exact ⟨_,rfl,by decide⟩
 
+omit [Foreign σ] [Calls σ] [Quiet σ] in
+/-- A test that returns for every item has an answer for every item. -/
+theorem answers {P Item : Type} {f : P → Item → Result Bool} {p : P} (h : ∀ x, Returns (f p x)) : ∃ g : Item → Bool, ∀ x, f p x = ok (g x) :=
+  ⟨fun x => (h x).choose,fun x => (h x).choose_spec⟩
+
+/-- The search for `@` returns, also in parallel. -/
 theorem has_version_returns {par s} : Returns (bald_input_parse_tables.has_version (σ := σ) par s) := by
+  have test (x : Slice Std.U8) : Returns (bald_input_parse_tables.has_version.closure.Insts.CoreOpsFunctionFnTupleShared2SliceU8Bool.call (σ := σ) () x) := by
+    unfold bald_input_parse_tables.has_version.closure.Insts.CoreOpsFunctionFnTupleShared2SliceU8Bool.call
+    through
   unfold bald_input_parse_tables.has_version
-  first
-    | refine step ⟨_,rfl⟩ fun _ _ => step ⟨_,rfl⟩ fun _ _ => ?_
-    | (obtain ⟨i1,run,is⟩ := Straight.result (UScalar.mul_spec (x := 4#usize) (y := 1024#usize) (by scalar_tac))
-       refine step ⟨i1,run⟩ fun i again => ?_
-       cases same (run.symm.trans again)
-       refine step (times (by scalar_tac)) fun _ _ => ?_)
-  through
+  refine step (specified (p := fun n => 0 < n.val) (by unfold bald_input_parse_tables.VERSION_SEARCH; step*)) fun n size => ?_
+  refine either (fun _ => test _) fun _ => ?_
+  have pos : 0 < n.val := by
+    have spec : bald_input_parse_tables.VERSION_SEARCH ⦃ n => 0 < n.val ⦄ := by unfold bald_input_parse_tables.VERSION_SEARCH; step*
+    rw [size] at spec
+    simpa using spec
+  refine step ⟨_,ParLaws.chunks_ok par s pos⟩ fun c cut => ?_
+  cases same ((ParLaws.chunks_ok par s pos).symm.trans cut)
+  obtain ⟨g,all⟩ := answers test
+  exact ⟨_,ParLaws.any_ok () (ParLaws.gives_chunks par s n) fun x _ => all x⟩
 
 theorem ifuncs_returns {st s} : Returns (bald_input_storage.LinkStorage.note_ifunc_definitions (σ := σ) st s) := by
   unfold bald_input_storage.LinkStorage.note_ifunc_definitions

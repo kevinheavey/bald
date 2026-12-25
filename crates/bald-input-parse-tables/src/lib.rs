@@ -17,6 +17,7 @@ use bald_input_policy::names_merge_bytes;
 use bald_input_storage::LinkStorage;
 use bald_input_types::{GsymMeta, SectionId, SectionNameLength, aligned_slice};
 use bald_performance_policy::input::PRODUCTION;
+use rayon::iter::ParallelIterator;
 use std::mem::size_of;
 use std::num::NonZeroU32;
 
@@ -288,21 +289,11 @@ fn bad_section_header(name: &str, i: usize, shdr: &Shdr, names: usize) -> anyhow
         msg(format!("{name}: section {i} alignment {align} is too large or not a power of two"))
     }
 }
-// A single object's string table can be hundreds of megabytes.
-// Inlined, this costs the walk over the symbols three instructions for each of them.
-#[inline(never)]
+/// A single object's string table can be hundreds of megabytes.
+const VERSION_SEARCH: usize = 4 * 1024 * 1024;
 fn has_version(par: &bald_par::Par, names: &[u8]) -> bool {
-    if names.len() <= 4 * 1024 * 1024 {
-        bald_byte_search::find(b'@', names).is_some()
-    } else {
-        half_has_version(par, names)
-    }
-}
-#[cold]
-fn half_has_version(par: &bald_par::Par, names: &[u8]) -> bool {
-    let (left, right) = names.split_at(names.len() / 2);
-    let (a, b) = par.join(|par| has_version(par, left), |par| has_version(par, right));
-    a || b
+    let found = |names: &[u8]| bald_byte_search::find(b'@', names).is_some();
+    if names.len() <= VERSION_SEARCH { found(names) } else { par.chunks(names, VERSION_SEARCH).any(found) }
 }
 fn extended_indices<'link>(
     storage: &'link LinkStorage,
