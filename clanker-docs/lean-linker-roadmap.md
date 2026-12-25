@@ -2456,7 +2456,7 @@ Seeds from 4,000,000 on have tables for stack traces, too.
 
 Tables for stack traces (`.sframe`) are covered now: `traceable` in [Means](../verification/SystemLinkMeaning.lean) says what the joined table has to tell
 about each function. What it says about the PLT is not checked, only that it is not about other code.
-[The stage `traces`](claim-stages.md#stack-traces) is proved for `bald-sframe`: 13 planted faults, all in what the proof reads.
+[The stage `traces`](claim-stages.md#stack-traces) is proved for `bald-sframe`: 16 planted faults, all in what the proof reads.
 
 **Next**
 - `--defsym` for the name of a tentative definition, which the reference refuses.
