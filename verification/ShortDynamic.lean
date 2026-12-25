@@ -53,9 +53,9 @@ def Symbol.plain (s : Symbol) : Symbol := match splitName s.name with
 def plainObjects (x : Inputs) : Inputs := (x.filter (!·.shared)).map fun o => {o with symbols := o.symbols.map Symbol.plain}
 
 /-- The strictest visibility that any object asks for: STV_INTERNAL (1), STV_HIDDEN (2), STV_PROTECTED (3) and then STV_DEFAULT (0). A name of `--defsym` takes
-that of the other name too. -/
+that of the other name too, but not by LLD's rules. -/
 def visibility (x : Inputs) (n : Name) : Nat :=
-  let names := n :: (plainObjects x).toList.flatMap fun o => o.symbols.toList.filterMap fun s => if s.name = n then s.same.map (·.1) else none
+  let names := n :: (plainObjects x).toList.flatMap fun o => o.symbols.toList.filterMap fun s => if s.name = n ∧ !o.lld then s.same.map (·.1) else none
   (plainObjects x).foldl (fun v o =>
     let table := (o.sections.toList.find? (·.kind == 2)).elim 0 (·.offset)
     o.symbols.toList.zipIdx.foldl (fun v (s,i) =>
@@ -66,10 +66,10 @@ def visibility (x : Inputs) (n : Name) : Nat :=
 def supplied (x : Inputs) (n : Name) : Option (Object × NameRow) :=
   (libraries x).findSome? fun o => (o.rows.find? fun r => r.defines && r.names.contains n).map (o,·)
 
-/-- COMMON storage gives way to a variable of a library that has initial values, unless the name is hidden. -/
+/-- COMMON storage gives way to a variable of a library that has initial values, unless the name is hidden. By LLD's rules it stays. -/
 def yields (x : Inputs) (n : Name) : Bool :=
   strongest (plainObjects x) n == 2 && (visibility x n == 0 || visibility x n == 3) &&
-    (supplied x n).any fun (o,r) => r.bind == 1 && r.kind == 1 && stored o.bytes r.value < o.bytes.size
+    (supplied x n).any fun (o,r) => !o.lld && r.bind == 1 && r.kind == 1 && stored o.bytes r.value < o.bytes.size
 
 /-- A name that gives way is only a reference. -/
 def Symbol.settled (x : Inputs) (s : Symbol) : Symbol := if s.bind ≠ 0 ∧ yields x s.name then {s with place := 0} else s
@@ -279,8 +279,9 @@ def Presents (o i : Nat) (r : NameRow) : Prop :=
   -- A linker can take the type and size from a library if the object has none.
   else r.value = a ∧ (s.kind = 0 ∧ r.kind ≤ 2 ∨
     if s.common then
-      -- COMMON storage can grow to the size of a library's variable. Nothing else is there.
-      r.kind = 1 ∧ (commonSize y s.name).1 ≤ r.size ∧ ∀ d ∈ l.data y, d.1 = a ∨ d.1+d.2.1 ≤ a ∨ a+r.size ≤ d.1
+      -- COMMON storage grows to the size of a library's variable. Nothing else is there.
+      r.kind = 1 ∧ (commonSize y s.name).1 ≤ r.size ∧ (∀ d ∈ supplied x s.name, (d.1.lld = true ∨ d.2.bind = 1) → d.2.kind = 1 → d.2.size ≤ r.size) ∧
+      ∀ d ∈ l.data y, d.1 = a ∨ d.1+d.2.1 ≤ a ∨ a+r.size ≤ d.1
     else r.kind = s.kind ∧ r.size = s.size)
 
 /-- The definition is in a section that takes no memory, such as Rust's metadata. Then the row for its name says nothing. -/

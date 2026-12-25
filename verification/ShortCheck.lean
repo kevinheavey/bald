@@ -96,7 +96,7 @@ def Picked.settle (p : Picked) (g : Group) : Picked := Id.run do
   return p
 
 /-- The same as `selectAhead`, with tables. -/
-def pickAhead (asked late wrapped : List Name) (files : Array Candidate) : Inputs × List Name × HashMap Name Nat := Id.run do
+def pickAhead (asked late wrapped : List Name) (files : Array Candidate) : Inputs × List Name := Id.run do
   let mut p : Picked := {needs := HashMap.ofList (asked.map (·,()))}
   let mut offers : HashMap Name Nat := {}
   let mut taken : HashMap Nat Unit := {}
@@ -144,7 +144,7 @@ def pickAhead (asked late wrapped : List Name) (files : Array Candidate) : Input
       p := p.add files[j]!.1
       waits := refer waits files[j]!.1
       todo := files[j]!.1.needs ++ ns
-  return (p.x,used,p.has)
+  return (p.x,used)
 
 def inputs (files : Name → Option ByteArray) (words : List String) (opened : Object → Object := id) : Option (Inputs × Request) :=
   (Command.of files words).bind fun c =>
@@ -161,9 +161,8 @@ def inputs (files : Name → Option ByteArray) (words : List String) (opened : O
       let library := fun (o : Object) => num o.bytes 16 2 == 3
       if mixed || !r.wrapped.isEmpty && all.any (library ·.1) then none else
       let late := (if r.shared && r.entry == ascii "_start" then [] else [r.entry]) ++ r.defined.filterMap (·.2.1)
-      let (x,used,has) := pickAhead r.asked late r.wrapped (onceEach (all.map fun m => (if library m.1 then opened m.1 else m.1,m.2))).toArray
-      if x.any fun o => library o && o.symbols.any fun s => s.place != 0 && s.kind == 1 && has.getD s.name 0 == 2 then none else
-      some (aliased (r.own ++ if used.isEmpty then x else x.map (redirect used)),r)
+      let (x,used) := pickAhead r.asked late r.wrapped (onceEach (all.map fun m => (if library m.1 then opened m.1 else m.1,m.2))).toArray
+      some ((aliased (r.own ++ if used.isEmpty then x else x.map (redirect used))).map fun o => {o with lld := true},r)
     else
     let items := c.items.map (·.map (·.map fun m => (opened (r.wrap m.1),m.2)))
     let start : Picked := {needs := HashMap.ofList (r.names.map (·,()))}
