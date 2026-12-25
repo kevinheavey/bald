@@ -134,8 +134,9 @@ PatchStrict	input-cache-format	src/lib.rs	new::<HEADER_ARGS>	new::<HEADER_RENAME
 PatchRename	input-cache-format	src/lib.rs	new::<HEADER_RENAME_ARGS>	new::<HEADER_ARGS>	some (112, 5, 0)	some (32, 5, 0)	CachePatches	rename_exact
 PatchIdentity	input-cache-format	src/lib.rs	new::<HEADER_OUT_SIZE>	new::<HEADER_OUT_MTIME>	some (120, 3, 4)	some (128, 3, 4)	CachePatches	identity_exact
 PatchTimes	input-cache-format	src/lib.rs	new::<HEADER_OUT_MTIME>	new::<HEADER_OUT_CTIME>	some (128, 5, 6)	some (136, 5, 6)	CachePatches	times_exact
-LookupStamp	input-cache-lookup	src/lib.rs	&& e.stamp == key.stamp	&& e.stamp != key.stamp	(some true, some false)	(some false, some true)	CacheLookup	belongs_exact
-LookupNames	input-cache-lookup	src/lib.rs	saturating_add(meta.len as usize) < strtab_len	saturating_add(meta.len as usize) <= strtab_len	(some true, some false)	(some true, some true)	CacheLookup	bounds_exact
+LookupStamp	input-cache-store	input-cache-lookup:src/lib.rs	&& e.stamp == key.stamp	&& e.stamp != key.stamp	(some true, some false)	(some false, some true)	CacheLookup	belongs_exact
+LookupNames	input-cache-store	input-cache-lookup:src/lib.rs	saturating_add(meta.len as usize) < strtab_len	saturating_add(meta.len as usize) <= strtab_len	(some true, some false)	(some true, some true)	CacheLookup	bounds_exact
+LookupRacy	input-cache-store	src/lib.rs	    if key.racy {	    if false && key.racy {	(some true, some false)	(some true, some true)	CacheAnswer	lookup_exact
 GcTable	cache-gc-codec	src/lib.rs	off.checked_add(count.checked_mul(width)?)	off.checked_add(count.checked_add(width)?)	some (some [1, 2, 3, 4, 5, 6, 7, 8], 9)	some (some [1, 2, 3, 4, 5, 6], 7)	CacheGc	gc_read
 PatchCounts	input-cache-fingerprint	input-cache-types:src/patch_header.rs	dynsym_slot_count: rd_u32(header, 44)?	dynsym_slot_count: rd_u32(header, 32)?	some (some (7, 9, false, true))	some (some (7, 7, false, true))	PatchHead	header_decoded
 PatchFlags	input-cache-fingerprint	input-cache-types:src/patch_header.rs	bytes[25] = self.has_dynsym as u8 |	bytes[25] = self.incremental as u8 & 0 |	some (some (7, 9, false, true))	some (some (7, 9, false, false))	PatchHead	header_encoded

@@ -358,6 +358,7 @@ The suite replaced 379 Kani harnesses:
   [NotesRead](../verification/aeneas/NotesRead.lean) and
   [NotesWrite](../verification/aeneas/NotesWrite.lean): so do the files that a link read.
   [CacheLookup](../verification/aeneas/CacheLookup.lean): an entry about another object is refused.
+  [CacheAnswer](../verification/aeneas/CacheAnswer.lean): what `lookup` gives comes from the entry for this path, and only if that entry isn't refused.
   [CacheGc](../verification/aeneas/CacheGc.lean): the GC table is read only as its bytes say.
   [PatchBack](../verification/aeneas/PatchBack.lean): what a later patch needs to know of an object reads back.
   [ImageFilled](../verification/aeneas/ImageFilled.lean): the store puts every table where the entry of its input says.
@@ -445,8 +446,9 @@ The suite replaced 379 Kani harnesses:
   and the two hashes that `c_str_hash2` gives, also when threads share the work.
   [ParseIndexed](../verification/aeneas/ParseIndexed.lean): these are the names that the reference reads.
   [ObjectNames](../verification/aeneas/ObjectNames.lean) states this for `object_file`, with or without a relink cache or an archive
-  scan before it. `CacheHolds` assumes that the cache returns the rows which the parser would compute for the file, and
-  `recorded` proves that the parser records such rows for the section groups. `ScanHolds` says the same of the scan of an
+  scan before it. `CacheHolds` says that the rows of a cache are right for the file. [CacheJoin](../verification/aeneas/CacheJoin.lean)
+  derives it from what the parser records, link after link, and from two assumptions: `CacheAnswers` about the code of the cache, and
+  `OneFile` about files. `ScanHolds` says the same of the scan of an
   archive. [ArchiveRows](../verification/aeneas/ArchiveRows.lean) proves it for rows that come from a scan of the same symbols.
 - [GroupShards](../verification/aeneas/GroupShards.lean): `by_shard` lists the section groups of each
   shard in the order of the file.
@@ -1764,9 +1766,9 @@ loops, but not `dyn` or parallel iterators.
     and the closure may change captured variables and contain loops with `return` or `?`. An iterator of your own must not have its own `try_fold` or
     `try_for_each`. The method of `bald_par` with this name still has its model.
   - `r = 'a: loop { .. loop { .. break 'a Err(x); .. } .. }`, where only some ways out of the inner loop give `r` a value.
-- **On `lean-fixes`, for a later pin:**
+- **Since the pin eee0d719:**
   - Closures that write to what they capture, in `any`, `all`, `find` and `find_map`, in `filter`, `filter_map` and `map` (in a `for` loop, before one of
-    these methods, or before `collect` into a vector), and in `HashMap`'s `entry(k).or_insert_with(..)`. Until then, Lean stops with "expected a product type".
+    these methods, or before `collect` into a vector), and in `HashMap`'s `entry(k).or_insert_with(..)`.
     The captured values must be borrows, so `move` with a counter inside doesn't count.
   - `Vec::retain` and `retain_mut` with closures that write to what they capture, if the caller reads it later. Other calls of `retain` stay as they are.
   - `match` on the entry of a `HashMap`, with `e.into_mut()` and `e.insert(v)`.
@@ -1774,14 +1776,13 @@ loops, but not `dyn` or parallel iterators.
   - `break 'a Some(t[i])` out of an inner loop, where `i` belongs to the loop around it.
   - Not yet: `from_fn`, `sort_by_key`, `fold`, `position` and `Option::get_or_insert_with` with such closures, and an inner loop which both returns
     and gives a value to a `break 'a`.
-  - A structure of which only one branch moves a field out: `if a { v.extend(w.rows) } for s in w.slots { .. }`. Until then, take it apart first:
-    `let Written { rows, slots } = w;`.
+  - A structure of which only one branch moves a field out: `if a { v.extend(w.rows) } for s in w.slots { .. }`.
   - A callback that writes to its arguments: also a named function (`each(xs, clear)`), several arguments (`impl Fn(&mut [u8], &[u8])`),
     and a borrow inside a structure (`impl FnOnce(Region<'a>) -> Filled<'a>`). The function that receives it is inlined, so it must not be recursive.
   - Two named functions with the same signature, both used as values. Their Lean names clashed; now they contain the name of the function.
   - Now an error: a function that stays generic and calls `f: impl Fn(&mut A) -> (B, A)`. It got a **wrong** translation that Lean
     accepted, with the second component of the result as the updated argument. No closure could be passed to it in Lean. The pins up to
-    e2526a50 still have this fault. All 314 entries translate the same without it, so none is affected.
+    e2526a50 had this fault. All 314 entries translated the same without it, so none was affected.
   - Large functions with `labels = true` whose conditions have many `&&`, `||` and `?`. Aeneas didn't finish them, or reported
     "There should be no bottoms in the value".
   - Several `matches!` with byte strings in one condition, without `labels`: "Unsupported operation: &raw const .. with_metadata".
@@ -2028,7 +2029,7 @@ A test marked `known-failure` must still be rejected.
   original. The fork takes the new names back at the end of a loop's iteration or of a branch if only one of the two is still used. Both names stand for the
   same value, and the final comparison of the paths still checks the result.
 - **Closures in searches, adapters, `or_insert_with` and `retain`** (`search_closures.rs`, `lazy_closures.rs`, `map_entry_closures.rs`,
-  `retain_closures.rs`; after e2526a50). The call becomes the loop or `match` that the library runs, with the closure's body in place of its call.
+  `retain_closures.rs`; since eee0d719). The call becomes the loop or `match` that the library runs, with the closure's body in place of its call.
   The closure runs once for each item, in the same order, and not after the search ends. For `retain`, the vector is emptied first and gets the
   items back one by one; the closure can't look at the vector while it is borrowed, so it can't see this. The two helper functions `take_all` and
   `take_first` are defined in Lean, not assumed. A panic ends the function either way: Aeneas doesn't model what an unwinding `retain` leaves behind.
