@@ -252,6 +252,12 @@ pub fn note_side_inputs(par: &bald_par::Par, context: &InputContext<'_>, opts: &
         bald_input_cache_state::veto_null(context.cache_recorder());
     }
     for path in &opts.aux_files {
+        #[cfg(unix)]
+        if std::fs::metadata(path).is_ok_and(|file| std::os::unix::fs::FileTypeExt::is_fifo(&file.file_type())) {
+            // The option parser has read what the pipe held.
+            bald_input_cache_state::veto_null(context.cache_recorder());
+            continue;
+        }
         bald_input_load::mmap_input(par, context, path)?;
     }
     for path in &opts.library_misses {

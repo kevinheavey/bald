@@ -23,6 +23,8 @@ pub struct LoadedInputs<'link> {
     /// The archives of `paths` loaded whole.
     pub whole_archives: rustc_hash::FxHashSet<PathBuf>,
     pub thin_paths: Vec<PathBuf>,
+    /// The files that options name, if they were read for the relink cache.
+    pub option_files: rustc_hash::FxHashMap<PathBuf, &'link [u8]>,
     /// The `.res` inputs, archive members included, and their bytes.
     pub resource_paths: Vec<(PathBuf, &'link [u8])>,
     pub type_server_inputs: Vec<([u8; 16], PathBuf)>,
@@ -79,6 +81,8 @@ pub fn is_gui_subsystem(subsystem: Option<bald_args_pe::Subsystem>) -> bool {
 
 /// Format-neutral inputs the PE backend shares with the other drivers.
 pub struct LinkRequest<'view, 'arg> {
+    /// The expanded arguments, if they are those of this process.
+    pub command_line: Option<&'view [&'view str]>,
     pub common: &'view CommonArgs<'arg>,
     pub script_sections: Option<&'view bald_script_sections::Sections>,
     pub section_starts: &'view [(String, u64)],

@@ -19158,7 +19158,6 @@ dependencies = [
  "bald-pe-write-plan",
  "bald-pe-write-types",
  "bald-rayon",
- "bald-relink-args",
  "bald-timing",
  "rustc-hash",
 ]
@@ -19246,6 +19245,7 @@ version = "4.0.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
+ "bald-args-pe",
  "bald-coff",
  "bald-coff-archive",
  "bald-coff-directive-option",
@@ -19269,6 +19269,7 @@ dependencies = [
  "bald-pe-input-policy",
  "bald-pe-library-machine",
  "bald-rayon",
+ "bald-relink-args",
  "bald-script-expr",
  "bald-test-support-par",
  "bald-vfs-overlay",
