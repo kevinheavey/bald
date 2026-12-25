@@ -3465,6 +3465,11 @@ do for a covered line.
   reference (`Equivalence.native`). The reference puts
   the objects between `--start-lib` and `--end-lib` into an archive before it edits them (`StaticLink.gathered`), so a command that
   it links has the tree of inputs that the claim needs ([CommandGathered](../verification/aeneas/CommandGathered.lean)). `whole` gives the claim itself once `Handled` holds for every command that both linkers know.
+- [CommandAsked](../verification/aeneas/CommandAsked.lean): the same for the options of every kind of x86-64 output. `asked` turns the state of the
+  parser into the [settings](claim-stages.md#arguments) of the claim for system links, and `options_claim` shows that they are those of the Lean linker for all
+  commands of `Handled`. `options_whole` gives `Settings.Claim`. `agrees` goes from the relation `Carries` to the 43 conditions, and
+  `settings_made` says what options the reference makes of a job. This is about the parser's state. The `LinkArgs` that `ElfBuildStates` makes of it
+  are only tested, by `argument_stage.py`, apart from the fields in `BaldStageCommand.builds`.
 - `read` in the crate `bald-library-script`, proved in the entry `library-script`, reads such scripts for the driver that follows GNU ld.
   `bald_library_script::gather` calls it for a script and the files of each `INCLUDE`, and `parse_with_memory_and_dirs` sends all others to the general parser. The reference reads a library script
   with a small grammar of its own ([LinkReferenceLibraryScript](../verification/LinkReferenceLibraryScript.lean)) and refuses what GNU ld reads in

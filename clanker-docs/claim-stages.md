@@ -427,8 +427,11 @@ change what a linker may choose anyway.
 
 What the version script and the dynamic lists say about a name has a claim of its own, `PatternClaim`: it needs the reader of these scripts and the matching of patterns, and nothing else does.
 
-The inputs are not part of it. Stream 90 compares them for all kinds, in the words of `Job`, and `Claim.sound` starts from the same `Hands`. To prove it, extend `CommandOptions` of stream 90 by the
-fields that it lacks: interpreter, soname, run paths, version scripts, lists, binding, `-z` options and the rules for undefined names.
+The first claim is proved for the commands whose words stream 90 covers: [CommandAsked](../verification/aeneas/CommandAsked.lean) has the function and the theorem. It is about the state of
+the parser when it has read the last word. What the driver then makes of it is tested below. `PatternClaim` is open.
+
+The inputs are not part of it. Stream 90 compares them for all kinds, in the words of `Job`, and `Claim.sound` starts from the same `Hands`. The claim needs a program for x86-64: without
+`-m`, the default page of the Lean linker depends on the machine of the first input.
 
 [The test](../verification/argument_stage.py) asks Bald's own parser, through the example [show_options](../crates/bald-args/examples/show_options.rs). On 2026-12-24, about 7,800
 commands agreed: each option alone in every kind of output, random combinations, and the commands of GCC and Clang. The example does not show definitions that Bald keeps as
@@ -436,7 +439,9 @@ assignments of a script, which happens if one name has several. The test does no
 
 - Bald lists the entry point of a program among the undefined names.
 - With `-Bsymbolic-functions`, `DynamicArgs::dynamic_data` is set, but data is only exported if the list says so.
-- `-h=NAME` is refused by GNU ld and Bald, and taken by the Lean linker and LLD.
+- After `-shared`, GNU ld and Bald keep its rules about undefined names if `-pie` or `-no-pie` follows. The Lean linker had refused such names.
+- With `-w`, GNU ld and Bald hide errors and go on. Undefined names are then zero, and the first of several definitions stays. The Lean linker had refused both. It
+  still refuses the other errors that GNU ld hides, such as a relocation that overflows.
 
 ## Dynamic tables
 
