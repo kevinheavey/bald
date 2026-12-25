@@ -271,7 +271,16 @@ theorem ordinary_row {obj : bald_input_types.ObjectFile (σ := σ)} {stop : Nat}
       exact ⟨table,rs,loaded,decoded,by simp [ScanRows.wanted]⟩
   · rw [ite_eq_right fun h => read h.1,other fun h => read (same.mpr h)]
 
+/-- The row of a section that GC does not read is empty. -/
+theorem unread_row {obj : bald_input_types.ObjectFile (σ := σ)} {stop : Nat} {rows : List (Set Nat)} {f : Findings}
+    (h : Scanned obj stop 0 ([],none_) (rows,f)) (si : Std.Usize) (lt : si.val < stop) (no : ¬Readable obj si.val) : rowOf rows f si.val = ∅ := by
+  obtain ⟨f',g,section_,is⟩ := row_exact h si lt
+  obtain ⟨c,source,alloc,root,class_,source_,_,_,adds,other⟩ := section_
+  rw [is]
+  rw [other fun yes => no (yes.elim (fun yes => .inl ⟨c,class_,by rw [source_,yes]⟩) .inr)]
+
 #print axioms edges_renumbered
 #print axioms edges_lead
 #print axioms ordinary_row
+#print axioms unread_row
 end GraphEdges

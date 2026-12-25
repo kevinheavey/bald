@@ -25,7 +25,7 @@ private theorem Linking.reads_of (h : Linking x d raw us m b opt i ps) {file : N
 private theorem steady_of (h : Linking x d raw us m b opt i ps) {file : Nat} {old : ByteArray} {f : FileInfo} (holds : Holds raw file old f) :
     Edited.steady f = true := by
   obtain ⟨_,_,members,made⟩ := h.decoded.read
-  exact (h.tidy members made holds).2
+  exact (h.tidy members made holds).2.1
 
 /-- A symbol leads only to sections with contents. -/
 theorem Linking.solid (h : Linking x d raw us m b opt i ps) {file sym : Nat} {n : Place} (leads : Leads us b file sym n) (real : Real us n)
@@ -109,7 +109,7 @@ theorem Linking.marking (h : Linking x d raw us m b opt i ps) (short : Short us 
       ⟨old,f,o,holds,by rw [← Array.getElem?_toList] at at_; exact List.mem_of_getElem? at_,Edited.read_sections holds.2 at_,lasts⟩
   · intro file old f sym y n holds at_ global word leads real nonzero safe
     obtain ⟨w,mw,spelled⟩ := word
-    exact .word (List.mem_append_left _ mw) holds at_ global spelled (.defined leads (h.solid leads real nonzero))
+    exact .word (List.mem_append_left _ mw) holds at_ global spelled.1.symm (.defined leads (h.solid leads real nonzero))
   · intro n old f s called shows safe why
     have ls := shows.lasting h
     rcases why with keep | ⟨note,flags⟩ | array | start

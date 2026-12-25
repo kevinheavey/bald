@@ -465,4 +465,22 @@ def SweptOwners : Option (List Bool) :=
   | .ok (_,mask) => some mask.val
   | _ => none
 
+/-! What the parser notes for a loaded `.eh_frame` and for an unloaded note with that name: whether GC reads it, and whether it is pinned, `.eh_frame` or `.sframe`. -/
+
+private def notedClass (type : Std.U32) (flags : Std.U64) : Result (Bool × Option (Bool × Bool × Bool)) := do
+  let header : bald_elf_abi.Shdr := ⟨0#u32,type,flags,0#u64,0#u64,32#u64,0#u32,0#u32,1#u64,0#u64⟩
+  let c ← bald_section_class.SectionClass.of header
+  let c ← bald_section_class.SectionClass.with_gc_name c
+    (.from [46#u8,101#u8,104#u8,95#u8,102#u8,114#u8,97#u8,109#u8,101#u8] (by simp; scalar_tac)) header
+  let source ← bald_section_class.SectionClass.gc_source c
+  let facts ← bald_section_class.SectionClass.gc_name c
+  ok (source,facts)
+
+def NotedClass : Option (List (Bool × Option (Bool × Bool × Bool))) :=
+  match (do let a ← notedClass 1#u32 2#u64; let b ← notedClass 7#u32 0#u64; ok [a,b]).match with
+  | .ok out => some out
+  | _ => none
+
+def NotedClass.note := NotedClass
+
 end GcClosureCases
