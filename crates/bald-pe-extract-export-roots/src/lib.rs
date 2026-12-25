@@ -80,8 +80,10 @@ fn native(
             let known = names.iter().filter(|&(id, name)| name.contains(&b'@') && known(id));
             Prefixes::new(known.map(|(id, _)| id))
         });
-        let first = |prefix: &[u8]| decorated.first(prefix, |id| names.name(id).unwrap());
-        if let Some(id) = find_mangle(symbol, options.i386, !options.msvc, first) {
+        let name = |id| names.name(id).unwrap();
+        let found = find_mangle(symbol, options.i386, !options.msvc, |prefix| decorated.first(prefix, name))
+            .or_else(|| options.msvc.then(|| decorated.undecorated(symbol, options.i386, name))?);
+        if let Some(id) = found {
             return id;
         }
         *pending = true;

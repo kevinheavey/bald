@@ -79,6 +79,9 @@ impl Roots<'_> {
                 && let Some(mangled) = find_mangle_by(symbol.as_bytes(), self.i386, !self.stdcall.msvc, |prefix| {
                     prefixes.first(prefix, |at| names[at])
                 })
+                .or_else(|| {
+                    self.stdcall.msvc.then(|| prefixes.undecorated(symbol.as_bytes(), self.i386, |at| names[at]))?
+                })
             {
                 roots.insert(String::from_utf8_lossy(names[mangled]).into_owned());
             }

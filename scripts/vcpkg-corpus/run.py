@@ -24,6 +24,7 @@ import urllib.request
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import c2_object
 import facts
 
 VCPKG = "5d4a3dc90c0b3773f3bac81bf41297b54328f471"  # 2026.10.16
@@ -262,7 +263,7 @@ class Build:
                     bad(kind, about, rows)
                     keep = self.results / "links" / name / place.name
                     if sum(f.stat().st_size for f in place.rglob("*") if f.is_file()) < 60_000_000:
-                        shutil.copytree(place, keep, ignore=shutil.ignore_patterns("inputs.tar"), dirs_exist_ok=True)
+                        shutil.copytree(place, keep, ignore=shutil.ignore_patterns("inputs.tar", "c2"), dirs_exist_ok=True)
             if not record["probe"] and not record["status"]:
                 for linker, field in (("link", "seconds"), ("bald", "bald_seconds"), ("lld", "lld_seconds")):
                     seconds[linker] += record[field]
@@ -488,6 +489,9 @@ def compare_link(place, record, capture, work):
     refused = record.get("lld_status")
     if record["bald_status"]:
         found.append(("refused", about, [f"Bald {record['bald_status']}, LLD {refused}", *said("bald")]))
+        if (made := place / "c2/c2.iobj").exists():
+            for name in sorted(set(re.findall(r"`([^`]+)`", " ".join(said("bald"))))):
+                found.append(("C2's object", about, c2_object.around(made, name)))
         return found
     if record["probe"]:
         return found
