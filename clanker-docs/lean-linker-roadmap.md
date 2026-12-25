@@ -2392,15 +2392,15 @@ Their hypotheses name what is still to be joined: the linker's own sections, the
   [LayoutImages](../verification/aeneas/LayoutImages.lean) the headers.
 
 **Next**
-- The rest of `Passed`: the sections of the special headers (`Leads`) and the base of a PIE.
-- An input `.data.rel.ro` without bytes in the file: with `-z now` Bald leaves `.got.plt` writable, as it starts a LOAD behind the zeros. GNU ld stores the zeros. Only assembly code has such a section. A `.bss` with bytes in
-  the file: `_edata` is at its end, and before it in GNU ld.
+- The rest of `Passed`: that the special headers are for the sections that the claim names (`Leads`).
+- `EdgeStage.Usual` for an ordinary link, which the proofs about `_etext` and `_edata` assume: that no note comes between two code sections, and that nothing with bytes follows `.bss`.
 - The rooms of the linker's own sections, and the sections as `arrange` leaves them, for `LayoutContents` and `LayoutKinds`.
 - The drivers. Aeneas translates `ordinary::options` and `ordinary::addresses` of `bald-layout-assign-addresses`, the path of ordinary GNU links, and `has_relro` of `bald-layout-builtin-segments`. It rejects
   `build_load_segments` of `bald-layout-segments` and `empty_starts_with_cursor`, which `headers_apart` calls for `--section-start` ("Could not match the contexts"), `prepare` of `bald-layout-assign-sections` (types without
   `include` first, then an internal error) and `assign_addresses` of `bald-layout-assign` (nested mutable borrows). It does not finish `bald_layout_builtin_segments::layout` in 14 minutes, nor `finish` of
   `bald-layout-assign-finish` in 6.
-- Other layouts: `-z noseparate-code`, chosen addresses, LLD mode.
+- Other layouts. LLD mode and chosen addresses take `bald_layout_builtin_segments::layout`, which Aeneas does not finish. With `-z noseparate-code` constants share a LOAD with code, but `BaldStage.Carries` asks for
+  exactly the permissions of each section.
 
 **Done when** `LayoutClaim` is proved for the shipped code, for all kinds of output and the options that the claim covers.
 
