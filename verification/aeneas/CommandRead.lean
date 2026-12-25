@@ -176,11 +176,12 @@ theorem read_value {w : String} {o} (h : (w,o) ∈ operands) :
     ∃ n, ∀ (s : State) (x : String) (rest : List String), parse s (w::x::rest) = wanted o (noted s n) x >>= (parse · rest) := by
   simp only [operands,List.mem_cons,Prod.mk.injEq,List.not_mem_nil,or_false] at h
   obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ |
-    ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := h
+    ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := h
   · joined "undefined"
   · apart "undefined"
   · apart "dynamic-linker"
   · apart "dynamic-linker"
+  · joined "I"
   · joined "output"
   · apart "output"
   · joined "entry"
