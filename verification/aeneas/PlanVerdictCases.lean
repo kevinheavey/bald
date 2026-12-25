@@ -71,7 +71,7 @@ instance : Calls Unit where
       shdr_hash := other 12
       strtab_hash := other 8
       secs := two
-      patch_windows := some (vec [.Explicit (vec [])]) })
+      patch_windows := some (if d.val.length == 9 then vec [.Explicit (vec []),.Explicit (vec [])] else vec [.Explicit (vec [])]) })
   function22 d := match d with
     | .Read v => ok v.deref
     | _ => fail .panic
