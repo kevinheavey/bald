@@ -429,7 +429,7 @@ assignments of a script, which happens if one name has several. The test does no
 ## Dynamic tables
 
 `Wanted` is what the earlier stages decided, and `Wanted.Says` compares it with what a loader reads from the finished tables: symbols and strings, hash
-tables, versions and the dynamic section. It asks for no order of symbols, number of buckets or kind of hash table. `Rows` gives
+tables, versions and the dynamic section. A loader knows every tag, and finds every record of the version tables. It asks for no order of symbols, number of buckets or kind of hash table. `Rows` gives
 the number of the symbol for each entry of `Wanted`, which relocations need.
 
 What it takes from other stages:
@@ -440,14 +440,14 @@ What it takes from other stages:
 | `copies` | The variables that the loader copies, under all names that the library gives them | 123, with addresses from 125 |
 | `requests` | The names that relocations ask for, whether the file can do without them, and the PLT entry that is the address of a function for all files | 122 and 123 |
 | `versions`, `features`, `others` | The versions to define, versions to need without a symbol, and global names in sections that no loader maps | 122 |
-| `needed`, `soname`, `paths`, `texts`, `now`, `origin`, `symbolic`, `flags1`, `shared`, `pie` | Libraries, names and flags | 122 for `needed`, and 128 |
+| `needed`, `soname`, `paths`, `texts`, `now`, `origin`, `symbolic`, `flags1`, `lone`, `shared`, `pie` | Libraries, names and flags | 122 for `needed`, and 128 |
 | `settings`, `relative` | The tags for relocations, constructors, `.init`, `.fini` and the GOT, and how many relative relocations come first | 123, 125 and 126 |
 
 `limits` says what these have to keep to, such as names without a zero byte. The type of the file, `.interp`, and whether the loader can write where it has to
 belong to other stages.
 
 `TablesClaim` is about two functions. `arrange` runs before there are addresses, numbers the symbols and gives the size of each table. `write` fills the rooms that the
-layout chose, and touches nothing else. `sound` holds for every later file with the same bytes in these rooms.
+layout chose, and touches nothing else. The rooms have addresses below 2^64, and the file is smaller than 2^63 bytes. `sound` holds for every later file with the same bytes in these rooms.
 
 [TablesStageProofs](../verification/TablesStageProofs.lean) proves `delivers`: `Says` gives all conditions that the join asks of 124 (`Delivers .tables`). `Given` lists what
 the other stages owe for it: the type of the file and `.interp`, constructors in order, exported values that are right, the names of each copied variable, and

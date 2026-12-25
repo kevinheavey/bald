@@ -2473,9 +2473,10 @@ The tables that Bald writes for the loader (dynamic symbols and strings, hash ta
   - The rows, the strings and the path of the loader get to their places in the file, and no other byte changes (`DynamicPayload`).
   - The SysV hash table: a loader finds every symbol through it.
   - The names of the symbols in small links, and the order of the symbols: the hash tables cover every one with an address (`SymbolNames`, `LookupNames`, `SymbolOrder`).
-- **Joined with the claim's reader:** the two version tables (`SystemLinkVersionBytes`) and both hash tables (`DynGnuTable`, `DynSysvTable`).
+- **Joined with the claim's reader:** the two version tables (`SystemLinkVersionBytes`, and that a loader finds every record: `SystemLinkVersionChains`) and both hash tables (`DynGnuTable`, `DynSysvTable`).
 
 **Next**
+- About Bald: each version number that a symbol asks for has a record, packed relocations come with GLIBC_ABI_DT_RELR, and symbol 0 is local. `TablesClaim` asks for these.
 - The remaining parts of `.dynsym`'s rows: the type of a linker's symbol, LLD's aliases of indirect functions, and `st_other` for PowerPC (`local_entry`, which is translated).
 - The names in the string table: `name_symbols` and `insert_participating` are proved (`SymbolNames`, `LookupNames`), and the texts for the loader are (`LoaderNames`). Open are `build_large` and
   `compact_symbol_names`.
