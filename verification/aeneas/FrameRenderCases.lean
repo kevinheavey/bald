@@ -36,14 +36,16 @@ instance : Calls Unit := by
     | .Ok (.Word _ v) => ok (.Ok (),r,out.set 0#usize (UScalar.cast .U8 v))
     | _ => ok (.Ok (),r,out)
   case function18 => exact fun _ out _ => ok out
-  case function29 => exact fun _ => ok true
-  case function31 => exact fun _ rel _ _ place _ => ok (some (.Word rel (UScalar.cast .U32 place)))
-  case function32 => exact fun offset record _ _ => do
+  case function33 => exact fun _ _ => ok false
+  case function34 => exact ok 0#u32
+  case function35 => exact fun _ _ _ addend bias => do lift (core.num.I64.wrapping_add addend bias)
+  case function36 => exact fun _ => ok true
+  case function38 => exact fun _ rel _ _ place _ => ok (some (.Word rel (UScalar.cast .U32 place)))
+  case function39 => exact fun offset record _ _ => do
     let rel ← offset - record
     ok (some (UScalar.cast .Usize rel))
-  case function33 => exact fun _ _ => ok (some 0#u32)
-  case function35 => exact ok 2#usize
-  case function37 => exact fun _ _ _ value addend => ok (.Ok (value,addend))
+  case function40 => exact fun _ _ => ok (some 0#u32)
+  case function43 => exact ok 2#usize
   all_goals intros; exact fail .panic
 
 /-- Every table is empty, every number zero and every condition false. -/
@@ -109,6 +111,16 @@ def FrameThreadStart : Option (Nat × Nat) :=
   let c := { context with layout := { context.layout with eh := { context.layout.eh with frags := many, size := 20000#u64 } } }
   match (runs.write_records default c true false old).match with
   | .ok (.Ok _,out) => some ((out.val.map (·.val)).getD 0 0,(out.val.map (·.val)).getD 16384 0)
+  | _ => none
+
+/-- Address 5 and addend 7 of the symbol of an ordinary section, in a link that merges the contents of others. -/
+def FrameTargetPlain : Option (Nat × Int) :=
+  let symbol : bald_elf_abi.Sym := ⟨0#u32,3#u8,0#u8,1#u16,0#u64,0#u64⟩
+  let place : bald_layout_placement.Placement := { (by blank : bald_layout_placement.Placement) with offset := 0#u64 }
+  let layout : EhLayout (σ := Unit) := { context.layout with placements := slice [slice [place,place]], merge := slice [(by blank)] }
+  let object : bald_input_types.ObjectFile (σ := Unit) := { (by blank : bald_input_types.ObjectFile (σ := Unit)) with symbols := slice [symbol] }
+  match (EhLayout.section_target layout object ⟨0#u32,0#u32⟩ 5#u64 7#i64).match with
+  | .ok (.Ok (v,a)) => some (v.val,a.val)
   | _ => none
 
 end FrameRenderCases
