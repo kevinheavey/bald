@@ -497,10 +497,10 @@ def chosen : bald_args_spelling.link_mode.LinkMode → State → LinkObjects.Res
   | .Relocatable _, s => s.partly
 
 /-- What an option does with the word after it. -/
-inductive Want | output | entry | directory | library | forced | loader
+inductive Want | output | entry | directory | library | forced | loader | shortLoader
 
 def operands : List (String × Want) :=
-  [("-u",.forced),("--undefined",.forced),("-dynamic-linker",.loader),("--dynamic-linker",.loader),
+  [("-u",.forced),("--undefined",.forced),("-dynamic-linker",.loader),("--dynamic-linker",.loader),("-I",.shortLoader),
    ("-o",.output),("--output",.output),("-e",.entry),("--entry",.entry),
    ("-L",.directory),("--library-path",.directory),("-l",.library),("--library",.library)]
 
@@ -516,6 +516,7 @@ def wanted : Want → State → String → LinkObjects.ResultOf State
     let n ← symbol x
     return s.options fun o => {o with forced := o.forced ++ [n]}
   | .loader, s, x => pure {s.loading ({· with interpreter := some x}) with dynamicLinker := true, lifted := true}
+  | .shortLoader, s, x => pure {s.loading ({· with interpreter := some x}) with dynamicLinker := true}
 
 theorem then_ok {α β : Type} {x : LinkObjects.ResultOf α} {f : α → LinkObjects.ResultOf β} {t : β}
     (h : x >>= f = .ok t) : ∃ y, x = .ok y ∧ f y = .ok t := by

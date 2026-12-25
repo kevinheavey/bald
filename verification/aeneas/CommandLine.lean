@@ -128,7 +128,7 @@ theorem value_only {w : String} {o} (h : (w,o) ∈ operands) :
       modes.lookup w = none ∧ settings.lookup w = none ∧ names.lookup w = none := by
   simp only [operands,List.mem_cons,Prod.mk.injEq,List.not_mem_nil,or_false] at h
   obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩
-    | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := h
+    | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := h
   all_goals exact ⟨rfl,rfl,rfl,rfl,rfl,rfl⟩
 
 theorem setting_only {w : String} {o} (h : (w,o) ∈ settings) :
