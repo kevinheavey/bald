@@ -2265,7 +2265,7 @@ kind of x86-64 output. Then the table of resolvers that a static program runs. S
 
 **Proved:** [how the claim finds the records](claim-stages.md#unwinding) that a file has, the search table that Bald writes (`FrameTable`), [the record for the PLT](aeneas.md#small-crates-from-one-catalog) (`PltRecord`), the room for the search table (`FrameRoom`), the slots of indirect
 functions (`IpltSlots`), that their stubs jump through them (`IpltJump`), and what Bald writes for a record with any number of relocations (`FrameWritten`). Bald collects from an input section
-exactly the records that the Lean linker reads, for any headers and relocations (`FrameAny.section_exact`), a small link keeps exactly those whose code it keeps, each with its own header (`FrameMany.serial`), and both read the same encoding from a header (`CieAgrees`).
+exactly the records that the Lean linker reads, for any headers and relocations (`FrameAny.section_exact`), a small link keeps exactly those whose code it keeps, each with its own header (`FrameMany.serial`), as does `collect_with_policy` for links of any size (`FrameAnyLink.any_link`), and both read the same encoding from a header (`CieAgrees`).
 
 **What Aeneas says** about the functions behind the claim, on 2026-12-24:
 
@@ -2288,9 +2288,9 @@ linker makes that code unwindable. The Lean linker and Bald in GNU mode drop the
 [refuses the file](compatibility.md), and so does Bald in LLD mode.
 
 **Next**
-1. Join `FrameMany.serial` with `FrameAny.section_exact` and `collect_with_policy`, as 88 did for sections with one header (`FrameWholeLink`).
-2. `write_eh_frame` (88) with `FrameWrittenRun.written` in place of `placed_exact`, which has one relocation in each FDE and none in a CIE. Then show that the
-   records which `written` describes are those that `UnwindClaim` asks for (`FrameListed.listed` does so for one record).
+1. `write_eh_frame` (88) with `FrameWrittenRun.written` in place of `placed_exact`. Then show that the records which `written` describes are those that `UnwindClaim` asks for
+   (`FrameListed.listed` does so for one record).
+2. Let the Lean linker refuse a damaged CIE, for which GNU ld and Bald write no search table, and prove that Bald reads all others.
 3. Join with 88: the collector and the writer give `Tabled` and `Follows`, so that `Lists` holds.
 4. The functions in the table above, first with rewrites that cost nothing.
 5. The code that fills `bald-iplt-table`, and the one that writes `.igot`, `.iplt` and their relocations.

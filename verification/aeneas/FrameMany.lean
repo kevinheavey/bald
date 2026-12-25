@@ -151,6 +151,97 @@ theorem serial [DecidableEq K] (eq : core.cmp.Eq K) (hash : core.hash.Hash K) (s
   obtain ⟨eh,out,made,good,whole⟩ := FrameGather.collected eq hash same ids parsed long its run few small
   exact ⟨eh,out,made,good,whole.linked,by rw [whole.fdes]; exact are⟩
 
+/-- Each CIE that the walk leaves has its key. -/
+theorem rowed (live : Nat → Bool) : ∀ (ps : List (FrameMixed.Part K)) (met : List (Std.U32 × CachedCie × K)) (rs' : List Rec) (n : Nat),
+    Owned met ps → Picks live (ps.flatMap FrameMixed.Part.out) rs' →
+    (FrameShare.rows n rs').length = (FrameCies.survivors live met.length (ps.flatMap FrameMixed.Part.keys)).length
+  | [], _, _, _, _, picks => by cases picks; rfl
+  | .cie a b c k :: ps, met, rs', n, own, picks => by
+    obtain ⟨number,_,own⟩ := own
+    have no : isFde (FrameParse.record a b c.key c.encoding (if c.relative then .RelativeCie else .Cie)) = false := by
+      unfold FrameParse.record isFde; cases c.relative <;> rfl
+    have num : (FrameParse.record a b c.key c.encoding (if c.relative then .RelativeCie else .Cie)).payload.val = met.length := number
+    have ih (rs' : List Rec) (n : Nat) (picks : Picks live (ps.flatMap FrameMixed.Part.out) rs') := rowed live ps (met ++ [(UScalar.cast .U32 a,c,k)]) rs' n own picks
+    simp only [List.length_append,List.length_singleton] at ih
+    simp only [List.flatMap_cons,FrameMixed.Part.out,FrameMixed.Part.keys,List.singleton_append,FrameCies.survivors] at picks ⊢
+    cases picks with
+    | drop _ dead picks =>
+      rw [num] at dead
+      simpa [dead] using ih _ n picks
+    | @keep _ r' _ _ yes same _ picks =>
+      rw [num] at yes
+      have cie : isFde r' = false := by rw [← no]; unfold isFde; rw [same.2.2.2]
+      simpa [yes,FrameShare.rows,cie] using ih _ n picks
+  | .fde a b o c stays :: ps, met, rs', n, own, picks => by
+    cases stays with
+    | false => simpa [FrameMixed.Part.keys] using rowed live ps met rs' n own.2 (by simpa [FrameMixed.Part.out] using picks)
+    | true =>
+      simp only [List.flatMap_cons,FrameMixed.Part.out,FrameMixed.Part.keys,ite_true,List.singleton_append,List.nil_append] at picks ⊢
+      cases picks with
+      | drop no _ _ => simp [FrameParse.record,isFde] at no
+      | @keep _ r' _ rs' yes same number picks =>
+        have fde : isFde r' = true := by unfold isFde; rw [same.2.2.2]; rfl
+        simpa [FrameShare.rows,fde] using rowed live ps met rs' (n+1) own.2 picks
+
+theorem keyed {ps : List (FrameMixed.Part K)} {rs : List Rec} {ks : List K} (own : Owned [] ps)
+    (left : Left (ps.any FrameMixed.Part.gone) (ps.flatMap FrameMixed.Part.out) (ps.flatMap FrameMixed.Part.keys) rs ks) :
+    (FrameShare.rows 0 rs).length = ks.length := by
+  unfold Left at left
+  split at left
+  · obtain ⟨rfl,rfl⟩ := left; rfl
+  · obtain ⟨live,picks,rfl⟩ := left
+    exact rowed live ps [] rs 0 own picks
+
+theorem items_length (s : InputSectionId) : ∀ (rs : List Rec) (met ks : List K) its, items s met rs ks = some its → its.length = rs.length
+  | [], _, _, _, h => by cases h; rfl
+  | r :: rs, met, ks, its, h => by
+    unfold items at h
+    split at h
+    · split at h
+      · obtain ⟨more,run,rfl⟩ := Option.map_eq_some_iff.mp h
+        simp [items_length s rs _ _ _ run]
+      · cases h
+    · split at h
+      · obtain ⟨more,run,rfl⟩ := Option.map_eq_some_iff.mp h
+        simp [items_length s rs _ _ _ run]
+      · cases h
+
+theorem lives_length : ∀ (ps : List (FrameMixed.Part K)) (met : List (Std.U32 × CachedCie × K)), Owned met ps → (lives met ps).length = (ps.map FrameMixed.Part.seen).sum
+  | [], _, _ => rfl
+  | .cie a b c k :: ps, met, own => by simpa [lives,FrameMixed.Part.seen] using lives_length ps _ own.2.2
+  | .fde a b o c stays :: ps, met, own => by
+    obtain ⟨⟨k,here⟩,own⟩ := own
+    cases stays <;> simp [lives,here,FrameMixed.Part.seen,lives_length ps met own]; omega
+
+/-- The FDEs that the observer saw are among the records. -/
+theorem seen_few (s : InputSectionId) {ps : List (FrameMixed.Part K)} {rs : List Rec} {ks : List K} (own : Owned [] ps)
+    (left : Left (ps.any FrameMixed.Part.gone) (ps.flatMap FrameMixed.Part.out) (ps.flatMap FrameMixed.Part.keys) rs ks) :
+    (ps.map FrameMixed.Part.seen).sum ≤ rs.length := by
+  obtain ⟨its,run,all⟩ := listed s own left
+  rw [← lives_length ps [] own,all.length_eq,← items_length s rs [] ks its run]
+  exact List.length_filter_le ..
+
+theorem all_keyed : ∀ {xs : List (InputSectionId × List (FrameMixed.Part K))} {ss : List InputSectionId} {ps : List (alloc.vec.Vec Rec × alloc.vec.Vec K)}, ss.length = ps.length →
+    List.Forall₂ Gives xs (ss.zip ps) → ∀ p ∈ ps, (FrameShare.rows 0 p.1.val).length = p.2.val.length := by
+  intro xs ss ps long gives p m
+  obtain ⟨i,lt,rfl⟩ := List.getElem_of_mem m
+  have here : i < (ss.zip ps).length := by simp [long,lt]
+  obtain ⟨_,own,left⟩ := (List.forall₂_iff_get.mp gives).2 i (by rw [gives.length_eq]; exact here) here
+  simp only [List.get_eq_getElem,List.getElem_zip] at left
+  exact keyed own left
+
+/-- **So does a large link**, whatever its workers do. -/
+theorem parallel [DecidableEq K] (eq : core.cmp.Eq K) (hash : core.hash.Hash K) (same : ∀ a b, eq.partialEqInst.eq a b = ok (decide (a = b))) (par : bald_par.Par)
+    (ids : Slice InputSectionId) (parsed : Slice (alloc.vec.Vec Rec × alloc.vec.Vec K)) (long : ids.val.length = parsed.val.length)
+    (xs : List (InputSectionId × List (FrameMixed.Part K))) (gives : List.Forall₂ Gives xs (ids.val.zip parsed.val)) (few : FrameGather.count parsed.val < 2^32)
+    (small : FrameGather.total parsed.val+4 < 2^64) (room : parsed.val.length < Std.Usize.max) :
+    ∃ eh out, bald_eh_frame_collect.parallel.collect_parallel eq hash par ids parsed = ok (.Ok eh) ∧ FrameGather.Collected eh out ∧ FrameGather.Linked out ∧
+      List.Forall₂ (fun (x : InputSectionId × Live K) i => Has x.1 x.2 i) (all xs) (FrameGather.fdes out) := by
+  obtain ⟨its,run,are⟩ := linked gives
+  obtain ⟨eh,out,made,good,whole⟩ := FrameParallel.gathered eq hash same par ids parsed long its run (all_keyed long gives) few small room
+  exact ⟨eh,out,made,good,whole.linked,by rw [whole.fdes]; exact are⟩
+
 #print axioms listed
+#print axioms parallel
 #print axioms serial
 end FrameMany

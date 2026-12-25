@@ -1887,7 +1887,7 @@ modules = { Straight = [], FrameCollect = ["cie_kept", "fde_kept", "reuse_kept"]
 uses = ["eh-frame-collect", "eh-frame-read", "eh-frame-pc-begin"]
 roots = ["crate::in_order", "crate::run", "crate::fill", "crate::relocs", "crate::cies", "crate::stores", "crate::spans", "crate::live"]
 cases = "FrameRunsCases"
-modules = { Straight = [], LoopRounds = [], FrameRuns = ["in_order_exact", "run_exact", "apart"], FrameFill = ["fill_exact"], FrameRelocs = ["shares_exact", "in_order_passes"], FrameCursor = ["take_exact"], StubBytes = [], LeFields = [], FrameStores = ["relocate_exact", "fde_exact"], FrameRelocated = ["others", "fields"], FrameSpans = ["counts", "place_exact", "covers", "grows", "pushed", "apart_exact", "distinct"], FrameCies = ["owner_exact", "add_knows", "find_exact", "keeps_owner"], FrameCollect = [], FrameRetain = [], FrameRetained = ["retained"], FrameShared = ["accepted"], FrameLive = ["in_section", "keeps_exact", "answers_exact"], FrameParsed = ["records_exact"], FrameMixed = ["walked", "owned"], FrameMany = ["listed", "serial"], FrameSizes = ["ranged", "pointers_ok", "same_size", "at_first"], FrameFile = ["derives", "collects"], FrameReads = ["reads", "link_live"] }
+modules = { Straight = [], LoopRounds = [], FrameRuns = ["in_order_exact", "run_exact", "apart"], FrameFill = ["fill_exact"], FrameRelocs = ["shares_exact", "in_order_passes"], FrameCursor = ["take_exact"], StubBytes = [], LeFields = [], FrameStores = ["relocate_exact", "fde_exact"], FrameRelocated = ["others", "fields"], FrameSpans = ["counts", "place_exact", "covers", "grows", "pushed", "apart_exact", "distinct"], FrameCies = ["owner_exact", "add_knows", "find_exact", "keeps_owner"], FrameCollect = [], FrameRetain = [], FrameRetained = ["retained"], FrameShared = ["accepted"], FrameLive = ["in_section", "keeps_exact", "answers_exact"], FrameParsed = ["records_exact"], FrameMixed = ["walked", "owned"], FrameMany = ["listed", "serial", "parallel"], FrameSizes = ["ranged", "pointers_ok", "same_size", "at_first"], FrameFile = ["derives", "collects"], FrameReads = ["reads", "link_live"] }
 
 [eh-frame-live]
 uses = ["eh-frame-collect", "eh-frame-read", "eh-frame-pc-begin", "eh-frame-runs"]
@@ -1909,7 +1909,7 @@ arbitrary = true
 parallel = true
 opaque = ["bald_input_types::_::section_name", "bald_input_types::_::section_bytes", "bald_input_types::_::relas_for", "crate::whole_section", "crate::sorted_relas", "crate::relocations_outside_records"]
 cases = "FrameSourceCases"
-modules = { Straight = [], FrameSource = ["asks"], FrameKeys = ["key_exact"], FrameSection = ["parse_exact"], FrameAny = ["section_exact"], FrameOutput = ["gathering", "inputs", "described", "collected"], FramePlan = ["appends", "planned"], FrameTrack = ["observes", "tracks", "ends"], FrameWholeLink = ["finds", "whole_link"] }
+modules = { Straight = [], FrameSource = ["asks"], FrameKeys = ["key_exact"], FrameSection = ["parse_exact"], FrameAny = ["section_exact"], FrameOutput = ["gathering", "inputs", "described", "collected"], FramePlan = ["appends", "planned"], FrameTrack = ["observes", "tracks", "ends"], FrameWholeLink = ["finds", "whole_link"], FrameAnyLink = ["any_finds", "any_link"] }
 
 [output-eh-reloc]
 seconds = 50

@@ -265,6 +265,11 @@ private def whole (data : Slice Std.U8) : Relr.Elf.Objects.Section := ⟨0,1,2,0
 
 private theorem holds (data : Slice Std.U8) : EhFrame.Holds data.val (whole data) data := ⟨by simp [whole],by simp [whole]⟩
 
+/-- Bald cannot read this header: it ends too early, for example. -/
+def Refused (data : Slice Std.U8) (r : Record) : Prop :=
+  r.cie = none ∧ ∃ (b : Slice Std.U8) (e : _root_.bald_eh_frame_read.augmentation.CieError), b.val = (data.val.drop r.start).take r.size ∧
+    _root_.bald_eh_frame_read.augmentation.fde_encoding b 8#usize .All = ok (.Err e)
+
 /-- **The walk gets the records that the Lean linker reads**, or refuses one of the headers. `met` has the headers before `pos`. -/
 theorem derives (gnu : p.lld = false) (is : c.data = LinkBytes.bytes data.val) (small : data.val.length < 2^32-16)
     (asks : Asks inst input data c relas here there fixed glob code Is) : ∀ {pos next : Nat} {rs : List Record}, Split c .x86 pos next rs →
@@ -275,7 +280,7 @@ theorem derives (gnu : p.lld = false) (is : c.data = LinkBytes.bytes data.val) (
       (∀ r ∈ rs, r.cie.isSome → (∃ x, r.subject = .ok x) ∧ code (r.start+8)) →
       ∃ ps res, Rest (σ := Shipped) inst input data ⟨false,false,glob⟩ p (FrameParsed.Shown relas) (⟨data,at_,false,false⟩ : _root_.bald_eh_frame_read.Records) at_ row live met ps res ∧
         ps.length ≤ rs.length ∧ match res with
-          | none => True
+          | none => ∃ r ∈ rs, Refused data r
           | some (last,rows) => (rows.val ≤ relas.length ∧ FrameRelocs.Ordered last.val ((relas.map (·.r_offset)).drop rows.val)) ∧ List.Forall₂ (Tells data c p.pic (FrameLive.stays here there fixed glob.val p.lld) Is) rs ps := by
   have mx := data.property
   obtain ⟨len,_⟩ := forall_get asks.names
@@ -325,7 +330,7 @@ theorem derives (gnu : p.lld = false) (is : c.data = LinkBytes.bytes data.val) (
       obtain ⟨out,parsed,_⟩ := CieRead.encoding_exact b 8#usize .All
       cases out with
       | Err err =>
-        refine ⟨[],none,.refused stepped xi order (by simp only; omega) (by simp only; omega) inside_ fetch fun b' h found => ?_,Nat.zero_le _,trivial⟩
+        refine ⟨[],none,.refused stepped xi order (by simp only; omega) (by simp only; omega) inside_ fetch fun b' h found => ?_,Nat.zero_le _,_,List.mem_cons_self,by simp,b,err,by rw [bytes]; congr 1; simp only; omega,parsed⟩
         rw [just b' h]
         exact FrameSizes.pointers_err b err parsed glob p gnu found
       | Ok raw =>
@@ -370,7 +375,7 @@ theorem derives (gnu : p.lld = false) (is : c.data = LinkBytes.bytes data.val) (
           rw [just b' h']
           exact FrameSizes.pointers_ok b raw parsed glob p gnu found
         · cases res with
-          | none => trivial
+          | none => obtain ⟨r,m,bad⟩ := all; exact ⟨r,List.mem_cons_of_mem _ m,bad⟩
           | some lr => exact ⟨all.1,.cons ⟨start,stop,h,key,rfl,rfl,by simp only; omega,read,_,cut,keys⟩ all.2⟩
     · -- a frame description
       have names_ : (if (id == 0) = true then none else some (start.val+4-id) : Option Nat) = some (start.val+4-id) := by simp [header]
@@ -401,7 +406,7 @@ theorem derives (gnu : p.lld = false) (is : c.data = LinkBytes.bytes data.val) (
       refine ⟨.fde start stop m.1 m.2 k :: ps,res,.fde stepped (by simp only; omega) (off := m.1) (by simp only; omega) there (by simp only; omega) (by simp only; omega)
         inside_ fetch verdict_ walk_,by simp; omega,?_⟩
       cases res with
-      | none => trivial
+      | none => obtain ⟨r,m,bad⟩ := all; exact ⟨r,List.mem_cons_of_mem _ m,bad⟩
       | some lr =>
         refine ⟨all.1,.cons ?_ all.2⟩
         unfold Tells
@@ -420,14 +425,14 @@ theorem count {m : SystemLink.Machine} : ∀ {pos next : Nat} {rs : List Record}
     · simp only [List.length_cons]; omega
 
 /-- **What the collector gets of an input section.** If the Lean linker reads the records `rs` there, and each frame description names its code,
-then the walk succeeds, or it refuses a header. It gives the records in order: `Tells` says which stay, and `Left` what goes when no frame
+then the walk succeeds, or it cannot read a header. It gives the records in order: `Tells` says which stay, and `Left` what goes when no frame
 description needs it. -/
 theorem collects (gnu : p.lld = false) (is : c.data = LinkBytes.bytes data.val) (small : data.val.length < 2^32-16)
     (asks : Asks inst input data c relas here there fixed glob code Is) {rs : Array Record} (read : SystemLink.Frames.records c = .ok rs)
     (subjects : ∀ r ∈ rs, r.cie.isSome → (∃ x, r.subject = .ok x) ∧ code (r.start+8)) {O C : Type} {watch : walk.Observer O C} {ctx : C} {Held : Nat → O → Prop}
     (seen : FrameParse.Takes watch ctx (FrameParsed.Shown relas) Held) (o : O) (held : Held 0 o) (found : Found) :
     ∃ res o' found', walk.records (σ := Shipped) inst watch input ctx o ⟨false,false,glob⟩ p found = ok (res,o',found') ∧
-      ((∃ err, res = .Err err) ∨ ∃ (w : walk.Walked K) (ps : List (FrameMixed.Part K)), res = .Ok (some w) ∧
+      ((∃ err, res = .Err err ∧ ∃ r ∈ rs, Refused data r) ∨ ∃ (w : walk.Walked K) (ps : List (FrameMixed.Part K)), res = .Ok (some w) ∧
         List.Forall₂ (Tells data c p.pic (FrameLive.stays here there fixed glob.val p.lld) Is) rs.toList ps ∧ FrameMixed.Owned [] ps ∧
         w.rows.val ≤ relas.length ∧ FrameMixed.Marks (ps.any FrameMixed.Part.relative) found found' ∧ Held (ps.map FrameMixed.Part.seen).sum o' ∧
         FrameMixed.Left (ps.any FrameMixed.Part.gone) (ps.flatMap FrameMixed.Part.out) (ps.flatMap FrameMixed.Part.keys) w.records.val w.keys.val) := by
@@ -466,7 +471,10 @@ theorem collects (gnu : p.lld = false) (is : c.data = LinkBytes.bytes data.val) 
     rw [gnu] at run
     exact run
   · cases r with
-    | none => exact .inl gives
+    | none =>
+      obtain ⟨err,is⟩ := gives
+      obtain ⟨r,m,bad⟩ := all
+      exact .inl ⟨err,is,r,Array.mem_toList_iff.mp m,bad⟩
     | some lr =>
       obtain ⟨w',ok_,rows,marks,held',left⟩ := gives
       exact .inr ⟨w',ps,ok_,all.2,FrameMixed.owned rest [] rfl (by simp),by rw [rows]; exact all.1.1,marks,by simpa using held',by simpa using left⟩

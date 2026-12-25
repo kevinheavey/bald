@@ -1905,15 +1905,18 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   every live FDE of these sections and no other.
 - [FrameFile](../verification/aeneas/FrameFile.lean) says what `walk::records` gives for any input section, with several CIEs, such as those of C++ functions with an
   exception table, and any number of relocations. By `collects`, if the Lean linker reads the records of the section (`Frames.records`) and each FDE names its
-  code, the walk returns these records in order, or an error if the parser refuses a CIE. An FDE stays if the link keeps the code of its symbol, unless that code
+  code, the walk returns these records in order, or an error if Bald cannot read a CIE (`Refused`), for example because it ends too early. An FDE stays if the link keeps the code of its symbol, unless that code
   is empty. This is for GNU mode on x86-64. Assumed (`Asks`): the answers of the input, and that no relocation has the type 0. The 12,103 unwind sections in the C, C++ and Rust
   libraries of an Ubuntu 24.04 machine have none, and 522 of them have several CIEs. [FrameMixed](../verification/aeneas/FrameMixed.lean) has the walk itself, and
   [FrameSizes](../verification/aeneas/FrameSizes.lean) the encodings that GNU ld converts in position-independent output, and which code is empty.
   [FrameMany](../verification/aeneas/FrameMany.lean) joins it to `collect_serial`: by `serial`, a small link keeps in order every FDE that these walks leave, and no other. Each comes
-  after a CIE with the key of its own one, also if its section has several. `FrameMixed.owned` says that the walk gives each FDE the CIE that its pointer names.
+  after a CIE with the key of its own one, also if its section has several. By `parallel`, so does a large link (`collect_parallel`). `FrameMixed.owned` says that the walk gives each FDE the CIE that its pointer names.
 - [FrameAny](../verification/aeneas/FrameAny.lean) says the same of `parse_section`, the caller of that walk in `bald-eh-frame` (`section_exact`). Assumed (`Sound`): that the
   file's symbols and relocations are those of the Lean linker, and which sections global symbols name. By `FrameKeys.key_exact`, the key by which Bald merges equal CIEs has the bytes of the
   CIE and the place, type, target and addend of each relocation ([FrameKeys](../verification/aeneas/FrameKeys.lean)).
+  [FrameAnyLink](../verification/aeneas/FrameAnyLink.lean) goes on to `collect_with_policy`: by `any_link`, it returns every FDE that the link keeps, for sections with any headers and links of
+  any size, and `any_finds` gets what this needs from `section_exact`. Assumed: Bald can read all CIEs, and it converts no addresses. In GNU mode it keeps a section with a damaged CIE whole and
+  writes no search table, as GNU ld does, while the Lean linker does not look for the damage yet.
 - [FrameDead](../verification/aeneas/FrameDead.lean) and [FrameDeadUses](../verification/aeneas/FrameDeadUses.lean) check `bald-eh-frame-live`, which tells the scan
   of relocations what it can skip in an input `.eh_frame`. By `dead_exact`, `dead_ranges` returns, in the order of the section, the records that only belong to dropped
   code: the FDEs whose code address has a relocation for a dropped symbol, and the CIEs that no other FDE uses. By `collected_exact`, `collected_ranges` does the same. By `fde_ranges_exact`, `dead_fde_ranges` returns only the
@@ -1935,7 +1938,7 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   check `collect_with_policy`, which calls `parse_section` for each input section in parallel. By `inputs`, these are the
   sections that the layout placed in `.eh_frame`, in the order of the link. By `whole_link`, it returns what
   `collect_serial` or, from 65,536 records on, `collect_parallel` makes of the CIE and the kept FDEs of each, and `finds` gets these
-  from `parse_exact`. There may be up to 2^32 records. Assumed: `par_flatten` joins its lists, and printing a warning returns.
+  from `parse_exact`. There may be up to 2^32 records. A section can be only an end mark, as that of `crtend.o`: if no record is left, the output gets one (`Sized`). Assumed: `par_flatten` joins its lists, and printing a warning returns.
 - [FramePlan](../verification/aeneas/FramePlan.lean) proves that the plans of the sections then join. By `appends`,
   `HeaderPlanBuilder::append` returns if the counts add up to a `usize`. Assumed: a hash map can be made from finitely many pairs.
 - [FrameReads](../verification/aeneas/FrameReads.lean) compares these FDEs with the records that the reference reads
