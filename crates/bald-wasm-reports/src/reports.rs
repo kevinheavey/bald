@@ -413,7 +413,7 @@ pub fn map(
                 }
             }
             let mut groups: Vec<_> = groups.into_iter().collect();
-            groups.sort_by_key(|(_, rows)| {
+            groups.sort_by_cached_key(|(_, rows)| {
                 rows.iter()
                     .filter_map(|s| match s.location {
                         Location::Data { address, .. } => Some(address.saturating_sub(s.input_offset)),

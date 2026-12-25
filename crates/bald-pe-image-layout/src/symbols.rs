@@ -48,6 +48,7 @@ impl<'a> Symbols<'a> {
             coff_weak: &prepared.coff_weak_by_source,
             local_rvas: Locals::NONE,
             placements: &[],
+            comdats: &[],
             import_slot_rvas: &imports.slots,
             thunk_rvas: &imports.thunks,
             x64_import_slots: imports.x64_slots(),

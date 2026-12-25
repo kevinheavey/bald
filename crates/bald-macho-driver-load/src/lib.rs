@@ -162,7 +162,8 @@ pub fn load<'link>(
                     (&preceding, target_cputype),
                     Some(extra_roots),
                 )?;
-                let mut exporters: FxHashMap<_, _> = first_exporters(&parsed, inputs)
+                let mut exporters: FxHashMap<_, _> = parsed
+                    .first_exporters(inputs)
                     .into_iter()
                     .filter_map(|(name, dylib)| {
                         state
@@ -228,7 +229,7 @@ pub fn load<'link>(
                 (preceding, target_cputype),
                 None,
             )?;
-            let _ = first.set(first_exporters(parsed.get_or_init(|| dylibs), inputs));
+            let _ = first.set(parsed.get_or_init(|| dylibs).first_exporters(inputs));
             Ok(())
         };
         // A member is not loaded for a name a dylib before its archive exports.
@@ -440,29 +441,6 @@ fn parse_preceding_dylibs<'link>(
         needed,
     )?;
     Ok((parsed, inputs.len()))
-}
-
-/// The first of the parsed dylibs that exports each name, by its
-/// command-line position. Names borrow from the parse, so mapping a large
-/// umbrella such as libSystem copies none of its exports.
-fn first_exporters(parsed: &bald_macho_driver_dylibs::ParsedDylibs, inputs: usize) -> FxHashMap<&[u8], usize> {
-    let exports = parsed.dylibs.iter().map(|dylib| dylib.exports.len()).sum();
-    let mut first = FxHashMap::with_capacity_and_hasher(exports, Default::default());
-    for (index, dylib) in parsed.dylibs.iter().enumerate() {
-        let position =
-            parsed.early_reexports.as_deref().and_then(|parents| parents.get(&index)).copied().unwrap_or_else(|| {
-                index.checked_sub(inputs).map_or(index, |implicit| parsed.implicit_parents[implicit])
-            });
-        let weak: FxHashSet<_> = dylib.weak_exports.iter().collect();
-        for name in &dylib.exports {
-            if weak.contains(name) {
-                continue;
-            }
-            let entry = first.entry(name.as_slice()).or_insert(position);
-            *entry = (*entry).min(position);
-        }
-    }
-    first
 }
 
 fn search<'a>(request: &'a LoadRequest<'_, '_>) -> Search<'a> {

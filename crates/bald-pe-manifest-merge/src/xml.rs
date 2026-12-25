@@ -6,7 +6,7 @@
 
 /// An element with its namespace resolved; whitespace-only text and
 /// comments are dropped, as `mt.exe` drops them.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Element {
     pub namespace: String,
     pub name: String,

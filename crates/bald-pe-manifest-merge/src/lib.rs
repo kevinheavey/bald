@@ -14,6 +14,7 @@
 //! written as default declarations where they change, with no prefixes.
 mod xml;
 
+use std::collections::{HashMap, HashSet};
 use xml::Element;
 
 const ASSEMBLY: &str = "urn:schemas-microsoft-com:asm.v1";
@@ -67,40 +68,111 @@ fn merge_into(into: &mut Element, from: Element) -> Option<()> {
         (None, Some(_)) => return None,
         _ => {}
     }
+    let mut siblings = None;
     for child in from.children {
         if into.text.is_some() {
             return None;
         }
-        if into.children.iter().any(|existing| same(existing, &child)) {
+        if into.children.len() > SCANNED && siblings.is_none() {
+            siblings = Some(Siblings::of(&into.children));
+        }
+        let (present, namesake) = match &siblings {
+            Some(siblings) => siblings.find(&into.children, &child),
+            None => (
+                into.children.iter().any(|existing| same(existing, &child)),
+                into.children.iter().position(|existing| namesakes(existing, &child)),
+            ),
+        };
+        if present {
             continue;
         }
-        let namesake = into
-            .children
-            .iter_mut()
-            .find(|existing| same_namespace(&existing.namespace, &child.namespace) && existing.name == child.name);
         match namesake {
-            Some(existing) if SINGLE.contains(&child.name.as_str()) => merge_into(existing, child)?,
+            Some(at) if SINGLE.contains(&child.name.as_str()) => merge_into(&mut into.children[at], child)?,
             Some(_) if !REPEATED.contains(&child.name.as_str()) => return None,
-            _ => into.children.push(child),
+            _ => {
+                if let Some(siblings) = &mut siblings {
+                    siblings.add(into.children.len(), &child);
+                }
+                into.children.push(child);
+            }
         }
     }
     Some(())
 }
 
+/// How many children are compared one by one with each to merge.
+const SCANNED: usize = 32;
+
+/// An index of an element's children.
+#[derive(Default)]
+struct Siblings {
+    /// The first child of each name, the only one of them merged into.
+    first: HashMap<(String, String), usize>,
+    /// The others, each as `canonical`.
+    others: HashSet<Element>,
+}
+
+impl Siblings {
+    fn of(children: &[Element]) -> Self {
+        let mut siblings = Self::default();
+        for (at, child) in children.iter().enumerate() {
+            siblings.add(at, child);
+        }
+        siblings
+    }
+
+    fn key(element: &Element) -> (String, String) {
+        (namespace(&element.namespace).to_owned(), element.name.clone())
+    }
+
+    fn add(&mut self, at: usize, child: &Element) {
+        if *self.first.entry(Self::key(child)).or_insert(at) != at {
+            self.others.insert(canonical(child));
+        }
+    }
+
+    /// Whether a child is the `same` as `wanted`, and its first namesake.
+    fn find(&self, children: &[Element], wanted: &Element) -> (bool, Option<usize>) {
+        let Some(&first) = self.first.get(&Self::key(wanted)) else { return (false, None) };
+        (same(&children[first], wanted) || self.others.contains(&canonical(wanted)), Some(first))
+    }
+}
+
+/// An element equal to that of every element `same` as it.
+fn canonical(element: &Element) -> Element {
+    let mut attributes = element.attributes.clone();
+    attributes.sort_unstable();
+    Element {
+        namespace: namespace(&element.namespace).to_owned(),
+        name: element.name.clone(),
+        attributes,
+        children: element.children.iter().map(canonical).collect(),
+        text: element.text.clone(),
+    }
+}
+
 const ASSEMBLY_VERSIONS: &[&str] = &[ASSEMBLY, "urn:schemas-microsoft-com:asm.v2", "urn:schemas-microsoft-com:asm.v3"];
+
+fn namesakes(a: &Element, b: &Element) -> bool {
+    same_namespace(&a.namespace, &b.namespace) && a.name == b.name
+}
 
 /// `mt.exe` and LLVM's merger read the assembly schema's versions as one
 /// namespace: a `trustInfo` in asm.v2 (Visual Studio's `app.manifest`) or
 /// inheriting asm.v1 is the generated asm.v3 one's namesake. Kept apart,
 /// the image would hold two `trustInfo`s, which Windows refuses.
 fn same_namespace(a: &str, b: &str) -> bool {
-    a == b || (ASSEMBLY_VERSIONS.contains(&a) && ASSEMBLY_VERSIONS.contains(&b))
+    a == b || namespace(a) == namespace(b)
+}
+
+/// One name for all of an element's equal namespaces.
+fn namespace(uri: &str) -> &str {
+    if ASSEMBLY_VERSIONS.contains(&uri) { ASSEMBLY } else { uri }
 }
 
 /// Equal as XML: attribute order does not count.
 fn same(a: &Element, b: &Element) -> bool {
-    same_namespace(&a.namespace, &b.namespace)
-        && a.name == b.name
+    namesakes(a, b)
         && a.text == b.text
         && a.attributes.len() == b.attributes.len()
         && a.attributes.iter().all(|attribute| b.attributes.contains(attribute))
@@ -171,6 +243,44 @@ mod tests {
         format!(
             "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><assembly xmlns=\"urn:schemas-microsoft-com:asm.v1\" manifestVersion=\"1.0\">{TRUST}{body}</assembly>"
         )
+    }
+
+    /// Merging past the size that is indexed gives what merging in small
+    /// steps does: equal elements once, the rest in their order.
+    #[test]
+    fn many_repeated_elements_merge_once_in_order() {
+        let compatibility = |ids: &mut dyn Iterator<Item = String>| {
+            let ids: String = ids.map(|id| format!("<supportedOS {id}/>")).collect();
+            assembly(&format!(
+                "<compatibility xmlns=\"urn:schemas-microsoft-com:compatibility.v1\"><application>{ids}</application></compatibility>"
+            ))
+        };
+        let id = |i: usize| format!("Id=\"{i}\" b=\"{}\"", i % 3);
+        let swapped = |i: usize| format!("b=\"{}\" Id=\"{i}\"", i % 3);
+        const N: usize = 60_000;
+        let a = compatibility(&mut (0..N).map(id));
+        let b = compatibility(&mut (N / 2..N + N / 2).rev().flat_map(|i| [swapped(i), id(i)]));
+        let expected = compatibility(&mut (0..N).map(id).chain((N..N + N / 2).rev().map(swapped)));
+        assert!(merged(&[&a, &b]).unwrap() == expected);
+    }
+
+    /// An element merged into stops being equal to what it was, and becomes
+    /// equal to others, however many siblings it has.
+    #[test]
+    fn merged_elements_compare_as_they_are_now() {
+        let setting = |name: &str| format!("<windowsSettings><{name}>true</{name}></windowsSettings>");
+        for fill in [0, 100] {
+            let systems =
+                |from: usize| -> String { (from..from + fill).map(|i| format!("<supportedOS Id=\"{i}\"/>")).collect() };
+            let of = |body: String| {
+                assembly(&format!("<application xmlns=\"urn:schemas-microsoft-com:asm.v3\">{body}</application>"))
+            };
+            let first = of(systems(0) + &setting("a"));
+            let second = of(setting("b") + &setting("a") + &systems(fill / 2) + &setting("b"));
+            let both = "<windowsSettings><a>true</a><b>true</b></windowsSettings>";
+            let expected = of(systems(0) + both + &systems(fill)[..systems(fill).len() / 2]);
+            assert_eq!(merged(&[&first, &second]).unwrap(), expected);
+        }
     }
 
     /// Nesting is bounded, as libxml2 bounds it, rather than recursing until

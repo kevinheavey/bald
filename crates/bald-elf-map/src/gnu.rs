@@ -133,10 +133,10 @@ pub fn render(
             }
         });
         print_symbols(out, unplaced);
-        for &(_, address, size) in thunks.iter().filter(|(owner, _, _)| *owner == id) {
+        for &(_, address, size) in crate::of_output(&thunks, id, |thunk| thunk.0) {
             let _ = writeln!(out, " {:14} {address:#0width$x} {size:#10x} linker stubs", format!("{name}.stub"));
         }
-        for extra in extras.iter().filter(|extra| extra.output == id) {
+        for extra in crate::of_output(&extras, id, |extra| extra.output) {
             let _ = writeln!(
                 out,
                 " {:14} {:#0width$x} {:#10x} <internal>",

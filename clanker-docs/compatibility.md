@@ -1032,6 +1032,13 @@ link with the layout on by default prepares its cache and leaves room for
 patches, so its first relink can already patch (`speculative_cold` in
 bald-relink-strategy decides).
 
+A WebAssembly link follows the ELF rule when the layout is only its default (`plain` in bald-wasm-cache-policy):
+its output's first link, and any whose last output was moved, deleted or rewritten, leaves no room and prepares no
+cache, unless rustc drives it. A renamed `<name>.tmp` counts as moved, as WebAssembly links do not patch one. With the
+cache off or nowhere to keep it, no link leaves room. So the modules that Emscripten rewrites and those that
+`wasm-component-ld` links to a new temporary name have none, which made them about 60% larger
+([sizes](wasm-toolchains.md#debug-builds)).
+
 A relink patches an ELF output only while that is sooner than a full link:
 when the changed objects are at most a 48th of the output's size, or 1 MiB
 (for `rustc`'s, a 64th, or 5 MiB). Except for `rustc`'s, eight bytes of

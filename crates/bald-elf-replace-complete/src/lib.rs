@@ -154,18 +154,16 @@ pub fn complete<'a>(
         let mut takes: FxHashMap<usize, FxHashSet<Vec<u8>>> = FxHashMap::default();
         let mut pulled: Vec<usize> = Vec::new();
         let mut inherited: FxHashSet<&[u8]> = FxHashSet::default();
-        for name in moved.iter().chain(&dropped).filter(|name| fresh.contains(*name)) {
-            if seen.incomplete.is_some() {
-                break;
-            }
-            let copies = seen.copies.get(name).map_or(&[][..], Vec::as_slice);
-            let placed = |c: &Changed<'_>| c.old.present.is_some() || c.old.was.is_some();
-            if copies.is_empty() && !changed.iter().any(placed) {
-                continue;
-            }
-            let Some(heir) = bald_elf_replace_winners::heir(par, image, shelf, &changed, (&held, copies), name) else {
-                continue;
-            };
+        let placed = |c: &Changed<'_>| c.old.present.is_some() || c.old.was.is_some();
+        let any_placed = changed.iter().any(placed);
+        let going = moved.iter().chain(&dropped).filter(|name| fresh.contains(*name) && seen.incomplete.is_none());
+        let going: Vec<(&[u8], &[usize])> = going
+            .map(|name| (name.as_slice(), seen.copies.get(name).map_or(&[][..], Vec::as_slice)))
+            .filter(|(_, copies)| any_placed || !copies.is_empty())
+            .collect();
+        let heirs = bald_elf_replace_winners::heirs(par, image, shelf, &changed, &held, &going);
+        for (&(name, _), heir) in going.iter().zip(heirs) {
+            let Some(heir) = heir else { continue };
             inherited.insert(name);
             if !heir.changed {
                 takes.entry(heir.index).or_default().insert(heir.signature);
@@ -383,9 +381,7 @@ pub fn transitions<'s>(
     }
     named.extend(undefined.iter().cloned());
     let unimported = bald_elf_replace_imports::prove(par, image, changed, shelf, tables, &named, patched)?;
-    let named_before = |key: &str, name: &[u8]| previously_named(par, shelf, key, name);
-    let others = |name: &[u8]| bald_elf_replace_weak::read_directly(par, image, shelf, changed, name);
-    bald_elf_replace_weak::copies_still_read(par, image, changed, &named_before, &others)?;
+    bald_elf_replace_weak::copies_still_read(par, image, shelf, changed)?;
     if image.dynsym.is_some() {
         for c in changed.iter().filter(|c| c.old.present.is_none()) {
             let global = |(_, s): &(usize, &bald_elf_replace_elf::Symbol)| s.binding() != STB_LOCAL && s.in_section();
@@ -638,28 +634,4 @@ pub fn transitions<'s>(
     }
     imported.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(Bindings { bounds_unused: unused, imports: imported, unimported, exported_bounds })
-}
-
-/// Whether the object `key` named `name` in the cached link or as a patch
-/// placed it.
-fn previously_named(
-    par: &bald_par::Par,
-    shelf: &bald_elf_replace_inputs::Shelf<'_, '_, '_>,
-    key: &str,
-    name: &[u8],
-) -> bool {
-    if let Some(record) = shelf.state.and_then(|s| s.objects.iter().find(|o| o.key == key)) {
-        return record
-            .undefined
-            .iter()
-            .chain(record.names.iter().map(|n| &n.name))
-            .chain(&record.spare)
-            .any(|old| old == name);
-    }
-    let hash = bald_input_name::name_bytes_hash(name);
-    let confirm = bald_input_name::name_confirm(shelf.keys, name);
-    // `key` is the stable form, a codegen unit's session dropped.
-    bald_elf_replace_old::recorded(par, shelf.loaded, key).is_some_and(|entry| {
-        entry.meta().iter().any(|meta| meta.len as usize == name.len() && meta.h == hash && meta.c == confirm)
-    })
 }

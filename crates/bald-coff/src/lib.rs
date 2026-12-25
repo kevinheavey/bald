@@ -634,7 +634,7 @@ impl<'a> CoffObject<'a> {
         let u16_at = |bytes: &[u8], at: usize| bytes.get(at..at + 2).map(|b| u16::from_le_bytes([b[0], b[1]]));
         let u32_at =
             |bytes: &[u8], at: usize| bytes.get(at..at + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
-        for (index, section) in self.sections.iter().enumerate() {
+        for (index, section) in self.codeview_sections() {
             if self.section_name_at(index) != b".debug$S" {
                 continue;
             }

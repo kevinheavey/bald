@@ -410,14 +410,19 @@ pub fn prepare<'link>(
     for (name, bound) in target_symbols(&outsecs, base, opts.script, arch, (has_tls, dyn_info.is_some(), shared, pic)) {
         script_objsyms.entry(name).or_insert(ObjSym::Bound(bound, false));
     }
+    // The script moves the copy ICF kept, not the folded one.
+    let mut kept: FxHashMap<_, _> = (script_objsyms.values())
+        .filter_map(|symbol| if let ObjSym::Sec { input, .. } = symbol { Some((*input, *input)) } else { None })
+        .filter(|(input, _)| folded.contains(input))
+        .collect();
+    if !kept.is_empty() {
+        for fold in folds.iter().rev() {
+            kept.entry(fold.removed()).and_modify(|input| *input = fold.representative());
+        }
+    }
     for symbol in script_objsyms.values_mut() {
         if let ObjSym::Sec { input, val, off, .. } = symbol {
-            // The script moves the copy ICF kept, not the folded one.
-            if folded.contains(input)
-                && let Some(fold) = folds.iter().find(|fold| fold.removed() == *input)
-            {
-                *input = fold.representative();
-            }
+            *input = *kept.get(input).unwrap_or(input);
             let relaxed = deletions.remap(*input, (*val).into()).get();
             *off = off.wrapping_sub(*val).wrapping_add(relaxed);
             *val = relaxed;

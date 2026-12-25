@@ -184,3 +184,41 @@ fn pending_interrupt_removes_only_registered_files_after_the_guard_drops() {
     assert!(!dir.path().join("working").try_exists().unwrap());
     assert_eq!(std::fs::read(dir.path().join("published")).unwrap(), b"done");
 }
+
+/// A change can hang in a call on a stalled file system.
+#[cfg(unix)]
+#[test]
+fn an_interrupt_does_not_wait_for_ever_for_another_threads_change() {
+    use bald_output_stage::cleanup::{WorkingFileGuard, remember, remove_working_files_on_interrupt};
+    use nix::sys::signal::{SigSet, Signal, raise};
+    use std::os::unix::process::ExitStatusExt as _;
+
+    const CHILD: &str = "BALD_INTERNAL_TEST_STALLED_CHANGE";
+    if let Some(working) = std::env::var_os(CHILD) {
+        remove_working_files_on_interrupt();
+        let (sender, held) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _change = WorkingFileGuard::new().unwrap();
+            remember(working.as_ref());
+            sender.send(()).unwrap();
+            loop {
+                std::thread::park();
+            }
+        });
+        held.recv().unwrap();
+        SigSet::from(Signal::SIGTERM).thread_unblock().unwrap();
+        raise(Signal::SIGTERM).unwrap();
+        panic!("SIGTERM was not delivered");
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let working = dir.path().join("working");
+    std::fs::write(&working, b"staged").unwrap();
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "an_interrupt_does_not_wait_for_ever_for_another_threads_change"])
+        .env(CHILD, &working)
+        .status()
+        .unwrap();
+    assert_eq!(status.signal(), Some(libc::SIGTERM));
+    assert!(!working.try_exists().unwrap());
+}

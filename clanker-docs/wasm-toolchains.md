@@ -30,12 +30,32 @@ Worth knowing:
 - Swift's SDK passes `--global-base=4096`. Bald and wasm-ld 23 refuse that when the stack comes first; the LLD of
   Swift's LLVM 21 puts the stack last.
 - Emscripten and `wasm-component-ld` write another file from the linker's, and wasm-bindgen's programs always link
-  in full, so these builds gain nothing from incremental links. With `-g` they still get the padding: an Emscripten
-  program had 748 KB instead of 100 KB. `-Wl,--no-incremental` leaves it out.
+  in full, so these builds gain nothing from incremental links.
 - LTO needs a libLTO of the toolchain's LLVM ([LTO](../crates/bald-wasm/LTO.md)). Neither Emscripten nor wasi-sdk
   ships one. For Emscripten 7.0.5, apt.llvm.org's LLVM 24 serves. wasi-sdk 35 has an LLVM 23 whose C++
   exceptions call another function of libunwind than other LLVM 23 releases, so its libLTO has to be built.
   `build-wasm-llvm-sdk.py` does so for wasi-sdk 33 only.
+
+## Debug builds
+
+Objects with debug information are linked incrementally by default. Two kinds of build can never use that:
+
+- Emscripten's tools write the linked module anew under the same name, so the next link finds a file that it did not
+  write.
+- `wasm-component-ld` has the module linked in a new temporary directory each time, and makes the component from it.
+
+Until 2026-12-25 every one of their links left room and prepared a cache. Now a link does so only if it finds the
+output as the last link left it ([the rule](compatibility.md#incremental-layout)), and these links write what
+`--no-incremental` does. One link of a C++ program that uses `std::map` and `iostream`, on one thread, counted by
+Cachegrind:
+
+| Link | Module before | After | Instructions before | After | Cache before |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Emscripten, `-g` | 4,039,748 | 2,456,577 | 218.6 M | 155.9 M | 1.2 MB |
+| wasip2, `-g` | 5,512,143 | 3,452,003 | 256.0 M | 177.4 M | 1.6 MB, for each link |
+
+The price is one more full link where the output is left alone, as in wasip1 builds and in Cargo's for
+wasm32-unknown-unknown: the second link prepares, and the third is the first that can patch.
 
 ## Comparing every link of a build
 
@@ -86,9 +106,8 @@ All are fixed, with tests:
 - Swift's `swiftcall` function types were demangled wrongly.
 - LTO against a libunwind of another LLVM failed with an undefined symbol that nothing in the program names. The
   error now says where it comes from.
-
-Not fixed: when `--export` names nothing, Bald reports only that, and LLD also the undefined symbols
-(Emscripten's `test_nostdlib` looks for both). Both refuse the link.
+- When `--export` named nothing, that was the only error, and undefined symbols were not reported
+  (Emscripten's `test_nostdlib` looks for both).
 
 Not covered: OpenCV, Leptos, Emscripten's browser suites, wit-bindgen's C bindings, and running webp2 components.
 Yew and eframe programs were linked and validated, not run.

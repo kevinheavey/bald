@@ -245,3 +245,30 @@ fn absent_insert_header_cursor_survives_final_default_symbol_refresh() {
         assert_eq!(pass.symbols[b"image_end".as_slice()], 0x5000);
     }
 }
+
+#[test]
+fn each_command_restores_its_own_default_bindings() {
+    use bald_script_early::{DefaultPhase, Defined, FactKind, SortedFacts};
+    let mut facts = Vec::new();
+    for at in 0..60 {
+        let phase = if at % 3 == 0 { DefaultPhase::After } else { DefaultPhase::Before };
+        let default = FactKind::Default { command: at * 7 % 11, phase };
+        for kind in [FactKind::Defined, default, FactKind::Provide] {
+            let name = format!("n{}", at % 13).into_bytes();
+            facts.push(Defined { kind, boundary: at, assignment: None, name, value: at % 2 == 0 });
+        }
+    }
+    let facts = SortedFacts::new(facts);
+    for command in 0..12 {
+        let scanned = facts.iter().filter_map(|fact| match fact.kind {
+            FactKind::Default { command: entry, phase } if entry == command => Some((fact.boundary, phase)),
+            FactKind::Defined
+            | FactKind::Reference
+            | FactKind::Provide
+            | FactKind::Assignment
+            | FactKind::Default { .. } => None,
+        });
+        assert!(super::provide::defaults_of(&facts, command).map(|(fact, phase)| (fact.boundary, phase)).eq(scanned));
+    }
+    assert_eq!(super::provide::defaults_of(&[], 0).count(), 0);
+}

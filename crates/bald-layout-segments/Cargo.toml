@@ -29,11 +29,13 @@ bald-layout-types.workspace = true
 bald-layout-merge-types.workspace = true
 bald-layout-file-overlap.workspace = true
 bald-script-sections.workspace = true
+rustc-hash.workspace = true
 
 [lints]
 workspace = true
 
 [dev-dependencies]
+bald-script-decls = { path = "../bald-script-decls" }
 bald-script-expr = { path = "../bald-script-expr" }
 bald-bumpalloc = { path = "../bald-bumpalloc" }
 bald-test-support-output-section = { path = "../bald-test-support-output-section" }

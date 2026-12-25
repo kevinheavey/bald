@@ -964,13 +964,14 @@ fn open_staged(
         let text = format!("cannot open output file {}: Is a directory", path.display());
         return Err(bald_error::message(bald_error_core::ErrorKind::Environment, text).into_anyhow());
     }
+    // This open can block, on another process's lease for one: an interrupt
+    // must not have to wait for it.
+    let old = existing
+        .filter(|metadata| reuse && bald_output_stage::reusable_metadata(metadata, mode == OutputMode::Executable))
+        .and_then(|_| OpenOptions::new().read(true).write(true).open(path).ok())
+        .filter(|file| bald_output_stage::reusable_handle(file) && transaction.staging.may_overwrite(file));
     let change = bald_output_stage::cleanup::WorkingFileGuard::new()?;
-    if let Some(metadata) = &existing
-        && reuse
-        && bald_output_stage::reusable_metadata(metadata, mode == OutputMode::Executable)
-        && let Ok(file) = OpenOptions::new().read(true).write(true).open(path)
-        && bald_output_stage::reusable_handle(&file)
-        && transaction.staging.may_overwrite(&file)
+    if let Some(file) = old
         && std::fs::rename(path, &working).is_ok()
         // Another link may have replaced the output between the open and the
         // rename (`check_moved` puts its file back): then write a fresh one.

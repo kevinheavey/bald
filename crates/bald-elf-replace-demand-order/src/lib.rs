@@ -318,21 +318,26 @@ pub fn unchanged(
         // objects ask, in the archive's own order. It is the archive's
         // only one with initializers: its place among the others' is as it
         // was.
-        let archive = archive_of;
-        let alone = |name: &str| initializing.iter().filter(|(other, _)| archive(other) == archive(name)).count() == 1;
-        let settled = |name: &str| {
-            let at = archive(name).filter(|_| alone(name)).and_then(|archive| eager.get(stable(archive).as_str()));
-            at.is_some_and(|&at| asked_before(shelf, &recorded, (name, at), (&held, eager, keys)))
-        };
-        let initializing: Vec<FxHashSet<Key>> =
-            initializing.iter().filter(|(name, _)| !settled(name)).map(|(_, defined)| defined.clone()).collect();
+        let mut of_archive: FxHashMap<&str, usize> = FxHashMap::default();
+        for archive in initializing.iter().filter_map(|(name, _)| archive_of(name)) {
+            *of_archive.entry(archive).or_default() += 1;
+        }
+        let alone: Vec<(&str, usize)> = (initializing.iter())
+            .filter_map(|&(name, _)| {
+                let archive = archive_of(name).filter(|archive| of_archive[archive] == 1)?;
+                Some((name, *eager.get(stable(archive).as_str())?))
+            })
+            .collect();
+        let settled = asked_before(par, shelf, &recorded, &alone, (&held, eager, keys));
+        // Which of the rest define each name, in order.
+        let mut definers: FxHashMap<Key, Vec<usize>> = FxHashMap::default();
+        for (input, (_, defined)) in initializing.iter().enumerate().filter(|(_, (name, _))| !settled.contains(name)) {
+            defined.iter().for_each(|&key| definers.entry(key).or_default().push(input));
+        }
         let loads = |list: &[Key]| {
-            let mut order: Vec<usize> = Vec::new();
-            for key in list {
-                let first = (0..initializing.len()).filter(|&input| initializing[input].contains(key));
-                order.extend(first.filter(|input| !order.contains(input)).collect::<Vec<_>>());
-            }
-            order
+            let mut seen: FxHashSet<usize> = FxHashSet::default();
+            let inputs = list.iter().filter_map(|key| definers.get(key)).flatten().copied();
+            inputs.filter(|&input| seen.insert(input)).collect::<Vec<_>>()
         };
         if requests.iter().any(|(was, now)| loads(was) != loads(now)) {
             return Err(ORDERED.into());
@@ -417,49 +422,66 @@ fn archive_of(name: &str) -> Option<&str> {
     name.strip_suffix(')').and_then(|name| name.rsplit_once('(')).map(|(archive, _)| archive)
 }
 
-/// Whether an unchanged object the command line names outright before
-/// place `at`, where the archive of the member recorded as `member` is,
-/// asks (and not weakly) for a name the member defines: `held` holds the
-/// changed objects' keys, and `eager` each such object's place.
-fn asked_before(
+/// Those of `members`, each the key of an archive's member with the place of
+/// the archive, for which an unchanged object the command line names outright
+/// before that place asks (and not weakly) for a name the member defines:
+/// `held` holds the changed objects' keys, and `eager` each such object's
+/// place.
+fn asked_before<'m>(
+    par: &bald_par::Par,
     shelf: &Shelf<'_, '_, '_>,
     recorded: &[(&&[u8], &bald_input_cache_format::EntryView<'_>)],
-    (member, at): (&str, usize),
+    members: &[(&'m str, usize)],
     (held, eager, keys): (&FxHashSet<&str>, &FxHashMap<String, usize>, &NameHashKeys),
-) -> bool {
+) -> FxHashSet<&'m str> {
+    let mut asked: FxHashSet<&str> = FxHashSet::default();
+    if members.is_empty() {
+        return asked;
+    }
     let key = |name: &[u8]| (name.len() as u32, name_bytes_hash(name), name_confirm(keys, name));
-    let Some((_, definer)) = recorded.iter().find(|(name, _)| ***name == *member.as_bytes()) else {
-        return false;
-    };
-    let defined: FxHashSet<Key> =
-        definer.meta().iter().filter(|m| m.flags & 1 << 20 != 0).map(|m| (m.len, m.h, m.c)).collect();
-    let before = |path: &str| {
-        let stable = stable(path);
-        !path.ends_with(')')
-            && eager.get(stable.as_str()).is_some_and(|&place| place < at)
-            && !held.contains(stable.as_str())
-    };
-    let candidates =
-        recorded.iter().filter(|(_, entry)| entry.meta().iter().any(|m| defined.contains(&(m.len, m.h, m.c))));
-    let mut paths = candidates.filter_map(|(name, _)| std::str::from_utf8(name).ok()).filter(|path| before(path));
+    let places: FxHashMap<&[u8], (&str, usize)> =
+        members.iter().map(|&(member, at)| (member.as_bytes(), (member, at))).collect();
+    let mut definers: FxHashMap<Key, Vec<(&str, usize)>> = FxHashMap::default();
+    for &(name, entry) in recorded {
+        let Some(&member) = places.get(*name) else { continue };
+        for m in entry.meta().iter().filter(|m| m.flags & 1 << 20 != 0) {
+            definers.entry((m.len, m.h, m.c)).or_default().push(member);
+        }
+    }
+    let wanted = bald_elf_replace_filter::Wanted::new(definers.iter().map(|(&key, members)| (key, members)));
+    // The objects that name one of those names before a member's archive.
+    let paths: Vec<(&str, usize)> = (par.iter(recorded))
+        .filter_map(|(path, entry)| {
+            let path = std::str::from_utf8(path).ok().filter(|path| !path.ends_with(')'))?;
+            let last =
+                entry.meta().iter().filter_map(|m| wanted.get(m)).flat_map(|of| of.iter()).map(|of| of.1).max()?;
+            let stable = stable(path);
+            let place = *eager.get(stable.as_str()).filter(|_| !held.contains(stable.as_str()))?;
+            (place < last).then_some((path, place))
+        })
+        .collect();
     // Its symbols say which requests are not weak, which its record does not.
     // An input rustc renamed is where it is now.
     let renames = shelf.others.changes.cache.rename.iter().flat_map(|rename| &rename.renamed);
     let renamed: FxHashMap<&str, &str> = renames.map(|(cached, now)| (cached.as_str(), now.as_str())).collect();
-    paths.any(|path| {
+    for (path, place) in paths {
+        if asked.len() == members.len() {
+            break;
+        }
         let (_, data) = shelf.others.mapped(renamed.get(path).copied().unwrap_or(path));
         let Some((symtab, strtab, first)) = data.and_then(bald_elf_replace_elf::symbol_tables) else {
-            return false;
+            continue;
         };
-        (first..symtab.len() / bald_elf_replace_elf::SYMBOL_SIZE).any(|i| {
+        for i in first..symtab.len() / bald_elf_replace_elf::SYMBOL_SIZE {
             let symbol = bald_elf_replace_elf::Symbol::read(symtab, i * bald_elf_replace_elf::SYMBOL_SIZE);
             let strong =
                 symbol.filter(|s| s.shndx == u32::from(SHN_UNDEF) && s.binding() == bald_elf_types::STB_GLOBAL);
-            strong
-                .and_then(|s| bald_elf_replace_elf::string(strtab, s.name))
-                .is_some_and(|name| defined.contains(&key(name)))
-        })
-    })
+            let name = strong.and_then(|s| bald_elf_replace_elf::string(strtab, s.name));
+            let of = name.and_then(|name| definers.get(&key(name)));
+            asked.extend(of.into_iter().flatten().filter(|&&(_, at)| place < at).map(|&(member, _)| member));
+        }
+    }
+    asked
 }
 
 /// Command-line positions of eagerly loaded files, by their stable keys.

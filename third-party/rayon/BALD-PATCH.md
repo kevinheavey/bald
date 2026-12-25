@@ -7,6 +7,8 @@ One Rust source differs: a `Vec` collected from an iterator of unknown length
 copies its parts together on every thread once they reach 1 MiB
 (`append_all` in `src/iter/extend.rs`). Upstream copies them on the calling
 thread, which left every other one idle while it faulted in the new pages.
+`copy_parts` does it by bytes, not by element type: generic, its jobs came with
+every `collect` and made Bald 5 MB larger.
 
 The package description marks this private fork as unsupported for external use.
 Manifest lint settings silence unused-import and deprecation warnings from

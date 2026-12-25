@@ -234,3 +234,23 @@ fn self_relative_data_keeps_a_weak_definition_after_a_library() {
         assert_eq!(execute(&out, "e.run()", "{}"), json!(5), "{kind}");
     }
 }
+
+/// Selection wants the bitcode member for the stub's `f6`, and the replay of
+/// wasm-ld's order, in which `f1` comes from another member, does not: the
+/// link used to select and return it forever.
+#[test]
+fn a_member_that_replay_never_reaches_ends_the_search() {
+    let Some(t) = Scratch::new(&["clang", "llvm-ar"], true) else { return };
+    let weak = "__attribute__((weak)) void";
+    let f5 = t.compile("f5", &format!("void f6(void); {weak} f5(void){{f6();}}"), &[]);
+    let f1 = t.compile("f1", "void f5(void); void f1(void){f5();}", &[]);
+    let f16 = t.compile("f16", &format!("void f1(void){{}} {weak} f16(void){{}}"), &[]);
+    let f6 = t.compile("f6", &format!("{weak} f6(void){{}}"), &["-flto"]);
+    let main = format!("void f16(void); {weak} j6(void); void _start(void){{f16();j6();}}");
+    let main = t.compile("main", &main, &["-flto"]);
+    let stub = t.path("stub.so");
+    std::fs::write(&stub, "#STUB\nj6: f1, f6\n").unwrap();
+    let objects = [t.archive("first.a", &[f5, f1]), stub, t.archive("second.a", &[f16, f6]), main];
+    let out = t.link_with(Linker::Bald, &objects, &["--export=_start"], "out.wasm");
+    assert_eq!(execute(&out, "typeof e._start", "{env:{j6(){}}}"), json!("function"));
+}

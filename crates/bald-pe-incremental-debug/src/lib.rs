@@ -409,8 +409,12 @@ pub fn record(
     if let Some(indices) = &symbols.public_sources {
         c.publics = indices[oi].clone();
     }
-    let targets =
-        RelocTargetContext { local_rvas: locals, placements: &p.placements[oi], ..symbols.name_context(p, imports) };
+    let targets = RelocTargetContext {
+        local_rvas: locals,
+        placements: &p.placements[oi],
+        comdats: &p.comdats[oi],
+        ..symbols.name_context(p, imports)
+    };
     if has_pdb {
         bald_pe_debug_relocations::record_missing(o, &targets, &p.outsecs, &mut c.defs)?;
     }

@@ -88,6 +88,19 @@ impl<'a> GlobIndex<'a> {
                 globs[index].push(pattern);
             }
         }
+        // The search numbers the places where runs end before all others,
+        // swapping each with the first other place, and then follows the swaps.
+        // Where most runs start with another run, as `_a1`, `_a10` and `_a100`,
+        // there are few others and each swap moves a place moved before: that
+        // took the square of the runs. A first run of as many places, which no
+        // wildcard has, keeps the swaps apart.
+        let spare;
+        if runs.len() > 100 && runs.iter().filter(|run| at.contains_key(&run[..run.len() - 1])).count() * 2 > runs.len()
+        {
+            spare = [runs[0], &vec![0; runs.len()]].concat();
+            runs.insert(0, &spare);
+            globs.insert(0, Vec::new());
+        }
         let runs = aho_corasick::AhoCorasick::new(runs).ok()?;
         patterns.retain(|pattern| literal_run(pattern.as_bytes()).len() < 3);
         Some(Self { runs, globs })
@@ -111,7 +124,9 @@ impl<'a> GlobIndex<'a> {
 /// Any name it matches holds that run.
 fn literal_run(pattern: &[u8]) -> &[u8] {
     let end = pattern.iter().position(|byte| matches!(byte, b'[' | b'\\')).unwrap_or(pattern.len());
-    pattern[..end].split(|byte| matches!(byte, b'*' | b'?')).max_by_key(|run| run.len()).unwrap_or_default()
+    let run = pattern[..end].split(|byte| matches!(byte, b'*' | b'?')).max_by_key(|run| run.len()).unwrap_or_default();
+    // The table of a short list takes the square of a run of one byte repeated.
+    &run[..run.len().min(256)]
 }
 impl<'a> PatternSet<'a> {
     pub fn new(patterns: &'a [BytePattern]) -> Self {

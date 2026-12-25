@@ -154,6 +154,7 @@ pub fn pdb<'a>(
                 objects,
                 local_rvas: symbols.local_rvas.object(oi, object, &prepared.placements[oi])?,
                 placements: &prepared.placements[oi],
+                comdats: &prepared.comdats[oi],
                 ..symbols.name_context(prepared, imports)
             },
             bald_pe_resolve_target::DiscardedLocal::Winner,

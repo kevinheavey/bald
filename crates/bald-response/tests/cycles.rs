@@ -63,3 +63,20 @@ fn a_file_named_twice_in_a_row_is_no_cycle() {
     let once = ["one", "three", "two", "three"];
     assert_eq!(arguments.iter().collect::<Vec<_>>(), [once, once].concat());
 }
+
+#[test]
+fn files_that_each_name_the_next_twice_reach_a_limit() {
+    let files = Files::new("doubling");
+    let name = |level: usize| format!("level{level}");
+    let doubling = |levels: usize| {
+        for level in 0..levels {
+            let next = files.reference(&name(level + 1));
+            files.write(&name(level), &format!("{next} {next}"));
+        }
+        files.write(&name(levels), "word");
+        Arguments::from_lld_link_options(&[&files.reference(&name(0))])
+    };
+    assert_eq!(doubling(12).unwrap().iter().len(), 1 << 12);
+    // Reading every one would take 2^40 reads.
+    assert!(doubling(40).err().unwrap().to_string().contains("over 100000 times"));
+}

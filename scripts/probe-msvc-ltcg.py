@@ -59,7 +59,8 @@ def run(directory, args, env, expect=0, diagnostic=None, *, capture=None):
         log.write(result.stdout)
         log.write(f"\nexit {result.returncode} in {elapsed:.2f} ms\n".encode())
     if result.returncode != expect:
-        raise RuntimeError(f"{args[0]} returned {result.returncode}, expected {expect}. See {directory / 'probe.log'}")
+        raise RuntimeError(f"{subprocess.list2cmdline(args)[-1000:]} returned {result.returncode}, expected {expect}: "
+                           f"{result.stdout[-2000:].decode(errors='replace')}. See {directory / 'probe.log'}")
     if diagnostic and diagnostic not in result.stdout:
         raise RuntimeError(f"Missing {diagnostic!r} in {directory / 'probe.log'}")
     if capture is not None:
