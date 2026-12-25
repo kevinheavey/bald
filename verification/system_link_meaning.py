@@ -8,6 +8,7 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
+import re
 import shutil
 import struct
 import subprocess
@@ -465,6 +466,75 @@ def limits(linkers, checker, folder):
     return {k: a for k, a in answers.items() if not a.startswith("means")}
 
 
+
+def parts(text):
+    """The input sections of a map of GNU ld, Bald or LLD as the checker reads them: file, name, address and size."""
+    if "Linker script and memory map" in text:
+        rows = re.findall(r"^ (\S+)\s+0x([0-9a-f]+)\s+0x([0-9a-f]+) (\S.*)$", text[text.index("Linker script and memory map"):], re.M)
+        rows = [(file, name, at, size) for name, at, size, file in rows]
+    else:
+        rows = re.findall(r"^\s*([0-9a-f]+)\s+[0-9a-f]+\s+([0-9a-f]+)\s+\d+\s+(\S.*):\(([^()]+)\)$", text, re.M)
+        rows = [(file, name, at, size) for at, size, file, name in rows]
+    return "".join(f"{file}\t{name}\t{int(at, 16)}\t{int(size, 16)}\n" for file, name, at, size in rows)
+
+
+SPARED = """.globl _start
+.section .text._start,"ax",@progbits
+_start: call used
+lea table(%rip),%rax
+ret
+.section .text.used,"ax",@progbits
+used: ret
+.section .data.table,"aw",@progbits
+table: .quad used
+.section .text.pick,"ax",@progbits
+.type pick,@gnu_indirect_function
+pick: lea target(%rip),%rax
+ret
+.section .text.target,"ax",@progbits
+target: call helper
+ret
+.section .text.helper,"ax",@progbits
+helper: lea word(%rip),%rax
+ret
+.section .data.word,"aw",@progbits
+word: .quad helper
+.section .text.asks,"ax",@progbits
+asks: call pick
+ret
+.section .note.GNU-stack,"",@progbits
+"""
+
+
+def spared(checker, folder):
+    """A file has sections that --gc-sections could remove, and the loader calls a function in one of them. They have to be right, with all that
+    they refer to. This links without the option and asks about the command with it."""
+    folder.mkdir()
+    run("as", "-o", folder/"m.o", source=SPARED)
+    args = ["-pie", "--dynamic-linker", "/lib64/ld-linux-x86-64.so.2", folder/"m.o"]
+    run("ld.bfd", *args, f"-Map={folder/'map'}", "-o", folder/"whole")
+    (folder/"whole.parts").write_text(parts((folder/"map").read_text()))
+    where = {name: int(at) for _, name, at, _ in (line.split("\t") for line in (folder/"whole.parts").read_text().splitlines())}
+    data = (folder/"whole").read_bytes()
+    phoff, = struct.unpack_from("<Q", data, 32)
+    heads = [struct.unpack_from("<IIQQQQQQ", data, phoff+56*i) for i in range(struct.unpack_from("<H", data, 56)[0])]
+    bad = []
+    # The resolver's reference, a call in what it returns, and a reference in the function that this calls.
+    for name, step in ((".text.pick", 3), (".text.target", 1), (".text.helper", 3)):
+        at = where[name]+step
+        out = bytearray(data)
+        out[next(at-h[3]+h[2] for h in heads if h[0] == 1 and h[3] <= at < h[3]+h[5])] ^= 1
+        (folder/f"bad{name}").write_bytes(out)
+        bad.append(folder/f"bad{name}")
+    ask = lambda *words: subprocess.run([checker, *words], text=True, capture_output=True).stdout
+    good = ask(folder/"whole", "--", "--gc-sections", *args)
+    worse = ask("--copies", folder/"whole", *bad, "--", "--gc-sections", *args).splitlines()
+    # Without a map the sections are not known, so nothing explains the resolver.
+    (folder/"whole.parts").unlink()
+    return good.startswith("means") and len(worse) == 3 and all(row.startswith("differs") for row in worse) and \
+        not ask(folder/"whole", "--", "--gc-sections", *args).startswith("means")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("checker", type=Path, help="the compiled SystemLinkMeaningMain")
@@ -486,6 +556,7 @@ def main():
                     print(f"{name:18} {compiler:6} {label:9} {problem or 'means'}{' as known' if known else ''}", flush=True)
                     bad += not problem.endswith(known) if known else bool(problem) and problem != REFUSED
         require(misplaced(checker, Path(root)/"misplaced"), "a copy with too little alignment is accepted")
+        require(spared(checker, Path(root)/"spared"), "sections that the program does not need")
         wrong = limits(linkers, checker, Path(root)/"limits")
         require(not wrong, f"limits of the image: {wrong}")
     require(not bad, f"{bad} problems")
