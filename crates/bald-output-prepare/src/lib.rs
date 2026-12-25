@@ -188,10 +188,8 @@ pub fn open_and_plan(par: &bald_par::Par, request: OpenPlanRequest<'_, '_>) -> R
                 .checked_add(output.size)
                 .and_then(|end| usize::try_from(end).ok())
                 .context("output-section end exceeds address space")?;
-            let slotted = slots
-                && nested.is_empty()
-                && output.flags & bald_elf_types::SHF_EXECINSTR != 0
-                && output.name.starts_with(b".text");
+            let slotted =
+                slots && output.flags & bald_elf_types::SHF_EXECINSTR != 0 && output.name.starts_with(b".text");
             let start = GapState { previous_end, slot_end: None };
             sections.push(Section {
                 start,
@@ -236,20 +234,14 @@ pub fn open_and_plan(par: &bald_par::Par, request: OpenPlanRequest<'_, '_>) -> R
                 if output_end < previous_end {
                     return Err(bald_error::internal("internal error: copy job exceeds its output section"));
                 }
-                let trailing = if let Some(split) = slot_end.filter(|&end| end < output_end) {
-                    pieces_to.push((split as u64, output_end as u64));
-                    (split - previous_end) as u64
-                } else {
-                    let mut trailing = 0;
-                    nested.uncovered(previous_end as u64, output_end as u64, |(from, to)| {
-                        if from == previous_end as u64 {
-                            trailing = to - from;
-                        } else {
-                            pieces_to.push((from, to));
-                        }
-                    });
-                    trailing
-                };
+                let mut trailing = 0;
+                padding((previous_end, slot_end, output_end), &nested, |(from, to)| {
+                    if from == previous_end as u64 {
+                        trailing = to - from;
+                    } else {
+                        pieces_to.push((from, to));
+                    }
+                });
                 last.set_trailing(
                     u32::try_from(trailing)
                         .map_err(|error| int_context(error, "reused output gap exceeds the supported 4 GiB limit"))?,
@@ -328,6 +320,24 @@ impl GapState {
     }
 }
 
+/// The ranges of padding from the end of a job to `end`, in order: a fresh
+/// output's no-ops restart at the end of the job's slot (`split`) and after
+/// what a script or the linker writes there (`nested`).
+fn padding(
+    (start, split, end): (usize, Option<usize>, usize),
+    nested: &NestedRanges,
+    mut emit: impl FnMut((u64, u64)),
+) {
+    let split = split.filter(|split| (start..end).contains(split)).map(|split| split as u64);
+    nested.uncovered(start as u64, end as u64, |(from, to)| match split.filter(|&split| from < split && split < to) {
+        Some(split) => {
+            emit((from, split));
+            emit((split, to));
+        }
+        None => emit((from, to)),
+    });
+}
+
 /// Plan the leading gaps of `jobs` (sorted, in one output section) into
 /// `gaps`, from `state`, pushing the ranges cleared up front to `pieces_to`
 /// in job order.
@@ -344,22 +354,14 @@ fn plan_gaps(
         if start < previous_end {
             return Err(bald_error::internal("internal error: reused copy jobs overlap"));
         }
-        let leading = if let Some(split) = slot_end.filter(|&end| end < start) {
-            pieces_to.push((previous_end as u64, split as u64));
-            (start - split) as u64
-        } else if nested.is_empty() {
-            (start - previous_end) as u64
-        } else {
-            let mut leading = 0;
-            nested.uncovered(previous_end as u64, start as u64, |(from, to)| {
-                if to == start as u64 {
-                    leading = to - from;
-                } else {
-                    pieces_to.push((from, to));
-                }
-            });
-            leading
-        };
+        let mut leading = 0;
+        padding((previous_end, slot_end, start), nested, |(from, to)| {
+            if to == start as u64 {
+                leading = to - from;
+            } else {
+                pieces_to.push((from, to));
+            }
+        });
         *gap = JobGap::new(
             u32::try_from(leading)
                 .map_err(|error| int_context(error, "reused output gap exceeds the supported 4 GiB limit"))?,
@@ -745,7 +747,9 @@ mod tests {
                 Job { section: bald_input_types::InputSectionId::from_u32(0, i as u32), output, addr: 0 }
             })
             .collect();
-        for (slotted, nested) in [(false, vec![(1000, 1003), (20_000, 20_009)]), (true, Vec::new())] {
+        for (slotted, nested) in
+            [(false, vec![(1000, 1003), (20_000, 20_009)]), (true, Vec::new()), (true, vec![(1000, 1003)])]
+        {
             let nested = NestedRanges::new(nested).unwrap();
             let start = GapState { previous_end: 90, slot_end: None };
             let mut one = vec![JobGap::new(0); jobs.len()];

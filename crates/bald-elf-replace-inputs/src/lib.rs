@@ -193,6 +193,9 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
         keys: &FxHashSet<&str>,
     ) -> Option<&'n [u8]> {
         use bald_input_types::GsymMeta;
+        if names.is_empty() {
+            return None;
+        }
         let stable = bald_elf_replace_old::stable;
         let placed: FxHashMap<&str, _> =
             self.state.iter().flat_map(|state| &state.objects).map(|object| (object.key.as_str(), object)).collect();

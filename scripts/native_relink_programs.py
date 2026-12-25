@@ -23,6 +23,8 @@ class Program:
     stops: str = ""
     # Edits tried first, in this order. Random ones follow.
     first: list = field(default_factory=list)
+    # Whether to delete the outputs before each link and hard-link them after it, as Cargo does.
+    cargo: bool = False
 
 
 def pad(count, indent="    ", variable="v"):
@@ -447,6 +449,8 @@ PROGRAMS = [
     Program("library", library_files, CXX_KNOBS, library=("thrower.cc", "shapes.cc", "local.cc"), language="c++",
             stops="main.cc", first=[*GROW, ("kinds", 1), ("thrown", 1)]),
     Program("rust", rust_files, RUST_KNOBS, language="rust", stops="main.rs", first=[*GROW, ("kinds", 1)]),
+    # As Cargo builds it: the outputs are deleted before each link, and get a second name after it.
+    Program("cargo", rust_files, RUST_KNOBS, language="rust", stops="main.rs", first=[*GROW, ("kinds", 1)], cargo=True),
     Program("objc", objc_files, OBJC_KNOBS, language="objc", stops="main.m",
             first=[("plain", 1), ("body", 1), ("constant", 1), ("plain", 2), ("text", 1), ("methods", 1)]),
     Program("swift", swift_files, SWIFT_KNOBS, language="swift", stops="main.swift", first=[*GROW, ("kinds", 1)]),

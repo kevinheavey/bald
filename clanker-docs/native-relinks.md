@@ -21,6 +21,8 @@ gh workflow run native-relinks.yml -f systems=macos -f options='--only ^c$ --edi
 
 The programs are in `scripts/native_relink_programs.py`. Each has knobs, such as the
 length of a function or the size of a thread-local, and an edit is a new value for one.
+`cargo` is the Rust program built as Cargo does it: its image and PDB are deleted before each link and
+hard-linked after it, rustc chooses the number of codegen units, and Bald gets no option or variable that asks for incremental links.
 MinGW also works from Linux, with Wine, which is how to try a change of the script.
 
 The [relink fuzzers](../scripts/README.md#relink-fuzzing) make many more kinds of edits, but
@@ -99,4 +101,6 @@ sorted tables (3), changed which archive members are needed or their order (4), 
 In the patched ripgrep, 134,305 addresses in 31,891 functions had the same function, file, line and inlined calls as in the clean link. Cargo picks a new directory when `Cargo.lock` changes. Attempts were not spaced
 (`BALD_INTERNAL_REPLACE_SPACING=0`), and by default the prediction from earlier link times also declines some in links of
 0.1 to 0.2 s, where a patch of the 40 to 50 codegen units that a commit changes takes about as long.
+With a small `codegen-units`, such as the 16 of the `rust` program of the script above, rustc merges units, and an edit can move
+many functions to other objects. Then most links are full: a COMDAT's kept copy or `main` would change its object.
 Before, a Cargo binary's link (but no test's or library's) could patch on Windows itself, as it kept all unused code.
