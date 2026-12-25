@@ -822,6 +822,10 @@ pub fn run<'link: 'options, 'options>(
         bald_input_rank::rescan_after_plugin(retained.units(), generated_at, false);
     }
     for setup in &mut plugins {
+        #[cfg(unix)]
+        if let Some(text) = setup.gcc_wrapper.as_ref().and_then(|wrapper| wrapper.printed()) {
+            options.diagnostics.retain_printed(&text);
+        }
         setup.gcc_wrapper = None;
         setup.resolution_file = None;
     }
