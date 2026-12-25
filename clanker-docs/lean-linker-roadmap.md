@@ -1448,8 +1448,8 @@ Two sessions share what is left. **90a** has `Opens` and `parse_options`.
 - `CommandFinish.finished_agrees` follows the options into `LinkArgs`. It proves how the entry point joins the undefined names, and assumes that
   the steps of `finish_parse` before that change no option which decides what the output means (`Finished`). These steps settle the requests that
   the words left, which `CommandSettle` proves, and handle files, scripts and other formats.
-- `CommandWitness` has a command, with its files, that meets all hypotheses of `CommandAsked.options_claim`. Show the same for what
-  `CommandClaim.Driver` assumes about the driver: the parser's first state, the search for libraries and the reader of scripts.
+- `CommandWitness` has a command, with its files, that meets all hypotheses of `CommandAsked.options_claim`, and `CommandDriver` shows that the
+  assumptions about the driver can hold. Prove them about Bald's own search for libraries and its reader of scripts.
 
 ### Options that the reference refuses
 

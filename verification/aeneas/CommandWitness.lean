@@ -1,4 +1,5 @@
 import CommandAsked
+import CommandDriver
 
 /-! One command for which all hypotheses of `CommandAsked.options_claim` hold: a shared library from `a.o`, where `a.o` is an object
 without loaded sections. So the theorem says something. The object has none because Lean's hash maps depend on the size of a word, which
@@ -99,12 +100,13 @@ theorem hypotheses : ∃ own f, Settings.Asked disk command own f ∧ BaldStage.
     unfold command
     exact (Option.isSome_iff_exists.mp (by decide +kernel)).imp fun _ => CommandSpelled.of_spell
 
-/-- So Bald's parser returns options for this command, and they agree with those of the Lean linker. -/
-theorem witnessed {σ : Type} [bald_args.Foreign σ] (d : Driver σ) : ∃ own f s, Settings.Asked disk command own f ∧
+/-- So for some driver, Bald's parser returns options for this command, and they agree with those of the Lean linker. -/
+theorem witnessed : ∃ (d : Driver Unit) (own : SystemLink.Options) (f : LinkFinish.Options) (s : Settings), Settings.Asked disk command own f ∧
     read d disk command = some s ∧ s.Agrees own f := by
+  obtain ⟨d⟩ := CommandDriver.driver_possible
   obtain ⟨own,f,asks,sized,paged,handled⟩ := hypotheses
   obtain ⟨s,run,good⟩ := options_claim d asks sized paged handled
-  exact ⟨own,f,s,asks,run,good⟩
+  exact ⟨d,own,f,s,asks,run,good⟩
 
 #print axioms hypotheses
 #print axioms witnessed
