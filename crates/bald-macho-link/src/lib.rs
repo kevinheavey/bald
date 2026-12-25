@@ -70,7 +70,7 @@ fn link_unique<'link>(
     (phase, duplicates): (&mut dyn FnMut(&str), &bald_macho_symbol_errors::Duplicates),
 ) -> Result<LinkedImage<'link>> {
     let args = opts.args;
-    bald_macho_link_image::early::expect_inputs(opts.early_output, &objects);
+    let expected = bald_macho_link_image::early::expect_inputs(opts.early_output, &objects);
     // Treat object aliases like -alias throughout resolution, GC, exports,
     // and emission. Objects without N_INDR need no extra symbol traversal.
     // Command-line aliases enter the symbol table before object definitions.
@@ -148,8 +148,8 @@ fn link_unique<'link>(
         mut undefined_roots,
         symbol_order,
     } = prepare(par, opts, (&explicit_alias_roots, duplicates), (objects, interned), dylibs, dylib_uses, phase)?;
-    let strings = if opts.discard_locals { 0 } else { names.name_bytes() };
-    bald_macho_link_image::early::expect_merged(opts.early_output, &out_secs, strings);
+    let strings = (!opts.discard_locals).then(|| names.name_bytes());
+    bald_macho_link_image::early::expect_merged(opts.early_output, &out_secs, expected, strings);
     let (page, stub_size) = (arch.page(), arch.stub_size());
     if let Some(live) = &live {
         aliases.retain(|(_, alias)| names.find(alias.as_bytes()).is_none_or(|name| live.name_is_referenced(name)));
