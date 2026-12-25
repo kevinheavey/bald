@@ -85,7 +85,19 @@ theorem fine_distance {c : Case} {i start size a place raw symbol : Nat} {s : Re
   unfold Case.field
   simp only [at_,Rule.whole,value,bind,Option.bind_some,target,data_,Bool.and_false,Bool.false_and,Bool.false_eq_true,ite_false,still,Bool.true_and,Bool.false_or,stands,ite_true]
 
+/-- **A field with the address of a symbol satisfies its relocation** (`R_X86_64_32`). Compilers use it for programs at fixed addresses, for an exception table
+or the personality routine. -/
+theorem fine_address {c : Case} {i start size a place raw symbol : Nat} {s : Reloc} (kind : s.code = 10) (at_ : a+(s.offset-start) = place) (value : c.number place 4 = some raw)
+    (still : c.file.still place 4 = true) (reaches : ((raw : Int)-((symbol : Int)+s.addend)) % 2^64 = 0) (small : symbol < 2^64)
+    (stands : c.stands (c.link.key c.program.atoms[i]!.file s.symbol) symbol s.addend true = true) : ∃ rule, Fine c i start size a s rule := by
+  refine ⟨_,by rw [kind]; rfl,?_⟩
+  have target : (((raw : Int)-s.addend) % 2^64).toNat = symbol := by omega
+  unfold Case.field
+  simp [at_,Rule.whole,value,still]
+  exact target.symm ▸ stands
+
 #print axioms recorded_of_copied
 #print axioms written_of_copied
 #print axioms fine_distance
+#print axioms fine_address
 end SystemLink.Stages

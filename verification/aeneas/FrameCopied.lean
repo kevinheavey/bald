@@ -37,32 +37,42 @@ theorem Region.number {c : Case} {a p : Nat} {out : List Std.U8} (h : Region c a
   · rfl
   · rw [Nat.add_assoc,h.bytes (k+i) (by omega),byte_at]
 
-/-- The relocation `s` of the inputs is the one that Bald applies in row `y`, and it leads to `symbol`, where the claim finds the symbol. -/
-structure Leads (c : Case) (i : Nat) (s : SystemLink.Reloc) (y : bald_elf_abi.Rela) (value : Std.U64) (addend : Std.I64) (symbol : Nat) : Prop where
-  kind : s.code = 2
-  offset : s.offset = y.r_offset.val
+/-- The relocations that the usual compilers put into unwind data, and what Bald does for each: `R_X86_64_PC32`, and `R_X86_64_32` in C++ code for programs at
+fixed addresses (`-fno-pie`). -/
+inductive Means : Nat → bald_output_eh_reloc.EhReloc → Prop where
+  | distance : Means 2 .Pc32
+  | address : Means 10 .Unsigned32
+
+theorem Means.known {n k} (h : Means n k) : n = 2 ∧ k = .Pc32 ∨ n = 10 ∧ k = .Unsigned32 := by cases h <;> simp
+
+theorem Means.four {n k} (h : Means n k) : (width k).val = 4 := by cases h <;> rfl
+
+theorem Means.rule {n k} (h : Means n k) : ∃ rule, SystemLink.X86.rule n = some rule ∧ rule.width = 4 := by cases h <;> exact ⟨_,rfl,rfl⟩
+
+/-- The relocation `s` of the inputs asks for the value that Bald writes, `value+addend`, and it leads to `symbol`, where the claim finds the symbol. -/
+structure Leads (c : Case) (i : Nat) (s : SystemLink.Reloc) (kind : bald_output_eh_reloc.EhReloc) (value : Std.U64) (addend : Std.I64) (symbol : Nat) : Prop where
+  means : Means s.code kind
   value : (symbol : Int)+s.addend = (value.val : Int)+addend.val
   small : symbol < 2^64
-  stands : c.stands (c.link.key c.program.atoms[i]!.file s.symbol) symbol s.addend (c.plan.kind (c.link.key c.program.atoms[i]!.file s.symbol) != 3) = true
+  stands : c.stands (c.link.key c.program.atoms[i]!.file s.symbol) symbol s.addend
+    (kind matches .Unsigned32 || c.plan.kind (c.link.key c.program.atoms[i]!.file s.symbol) != 3) = true
 
 omit [Calls σ] in
-/-- **A record that Bald writes is a copy of the input's in the sense of the claim**, if its bytes are at `a` in the output. All its references are distances,
-as in the output of the usual compilers. -/
+/-- **A record that Bald writes is a copy of the input's in the sense of the claim**, if its bytes are at `a` in the output. -/
 theorem copied {c : Case} {i a p : Nat} {r : SystemLink.Frames.Record} {s : InputFrames (σ := σ)} {frag : bald_layout_script_types.Frag} {place : Std.U64} {what : Plan}
     {free : Nat → Prop} {raw out : List Std.U8} (wrote : Wrote s frag place what free raw out) (region : Region c a p out) (address : place.val = a)
     (size : raw.length = r.size) (long_ : 8 ≤ r.size) (length : Stub.unsigned (out.take 4) = r.size-4)
     (only_ : ∀ q, free q → q < 8) (input : ∀ q (h : q < raw.length), Relr.Elf.bytes (c.data i).data (r.start+q) = raw[q].val) (room : a+out.length < 2^64)
-    (references : ∀ x ∈ r.relocs, r.start ≤ x.offset ∧ x.offset+4 ≤ r.start+r.size ∧ ∃ (j : Nat) (y : bald_elf_abi.Rela) (at_ : Std.Usize) (value : Std.U64) (addend : Std.I64) (symbol : Nat), Row s frag j y ∧ x.offset = r.start+at_.val ∧
-      what j = some (.Pc32,at_,value,addend) ∧ Leads c i x y value addend symbol)
-    (none_else : ∀ j y, Row s frag j y → ∀ k at_ v n, what j = some (k,at_,v,n) → ∃ x ∈ r.relocs, x.offset = r.start+at_.val ∧ k = .Pc32) :
+    (references : ∀ x ∈ r.relocs, r.start ≤ x.offset ∧ x.offset+4 ≤ r.start+r.size ∧ ∃ (kind : bald_output_eh_reloc.EhReloc) (j : Nat) (y : bald_elf_abi.Rela) (at_ : Std.Usize) (value : Std.U64) (addend : Std.I64) (symbol : Nat), Row s frag j y ∧ x.offset = r.start+at_.val ∧
+      what j = some (kind,at_,value,addend) ∧ Leads c i x kind value addend symbol)
+    (none_else : ∀ j y, Row s frag j y → ∀ k at_ v n, what j = some (k,at_,v,n) → ∃ x ∈ r.relocs, x.offset = r.start+at_.val ∧ Means x.code k) :
     SystemLink.Stages.Copied c i r a p := by
   have len : out.length = r.size := wrote.length.trans size
   refine ⟨long_,?_,by rw [← len]; exact region.fixed,by have := region.near 0 out.length (by omega); simpa [len] using this,fun x m => ?_,fun q low high free_ => ?_⟩
   · have := region.number 0 4 (by omega)
     simpa [length] using this
-  · obtain ⟨low,high,j,y,at_,value,addend,symbol,row,offset,plan,leads⟩ := references x m
+  · obtain ⟨low,high,kind,j,y,at_,value,addend,symbol,row,offset,plan,leads⟩ := references x m
     obtain ⟨g,rel,isForm,admits,bits⟩ := wrote.field j y row _ _ _ _ plan
-    cases isForm
     have spot : (spotAt place at_).val = a+at_.val := by
       have wide : (UScalar.cast .U64 at_ : Std.U64).val = at_.val := by
         rw [UScalar.cast_val_eq]
@@ -70,15 +80,27 @@ theorem copied {c : Case} {i a p : Nat} {r : SystemLink.Frames.Record} {s : Inpu
       unfold spotAt
       rw [core.num.U64.wrapping_add_val_eq,wide,address]
       exact Nat.mod_eq_of_lt (by scalar_tac)
-    have four : (width .Pc32).val = 4 := rfl
-    rw [four] at bits
+    rw [leads.means.four] at bits
     have field := region.number at_.val 4 (by omega)
-    refine SystemLink.Stages.fine_distance leads.kind (place := a+at_.val) (raw := Stub.unsigned ((out.drop at_.val).take 4)) (symbol := symbol) ?_ field
-      (region.still _ _ (by omega)) ?_ leads.small leads.stands
+    have value_ := leads.value
+    have stands := leads.stands
+    rcases leads.means.known with ⟨code,rfl⟩ | ⟨code,rfl⟩
+    on_goal 2 =>
+      cases isForm
+      refine SystemLink.Stages.fine_address code (place := a+at_.val) (raw := Stub.unsigned ((out.drop at_.val).take 4)) (symbol := symbol) (by omega) field
+        (region.still _ _ (by omega)) ?_ leads.small stands
+      rw [bits]
+      simp only [Form.admit,modulus,expression,Bool.false_eq_true,ite_false,Int.sub_zero,decide_eq_true_eq] at admits
+      have is : Form.unsigned.bits (expression false value addend (spotAt place at_)) = (((value.val : Int)+addend.val) % 4294967296).toNat := by
+        rw [show expression false value addend (spotAt place at_) = (value.val : Int)+addend.val by simp [expression]]; rfl
+      rw [is,value_]
+      omega
+    cases isForm
+    refine SystemLink.Stages.fine_distance code (place := a+at_.val) (raw := Stub.unsigned ((out.drop at_.val).take 4)) (symbol := symbol) ?_ field
+      (region.still _ _ (by omega)) ?_ leads.small stands
     · omega
     · rw [bits]
       simp only [Form.admit,signed64,modulus,expression,ite_true,spot,decide_eq_true_eq] at admits
-      have value_ := leads.value
       have is : Form.signed.bits (expression true value addend (spotAt place at_)) = (((value.val : Int)+addend.val-(a+at_.val : Nat)) % 4294967296).toNat := by
         rw [← spot]; rfl
       rw [is]
@@ -86,11 +108,10 @@ theorem copied {c : Case} {i a p : Nat} {r : SystemLink.Frames.Record} {s : Inpu
       split at admits <;> split <;> omega
   · rw [region.bytes q (by omega)]
     have := wrote.other q (fun f => by have := only_ q f; omega) fun j y row k at_ v n plan inside => by
-      obtain ⟨x,m,offset,rfl⟩ := none_else j y row k at_ v n plan
-      obtain ⟨_,_,_,_,_,_,_,_,_,_,_,leads⟩ := references x m
-      have four : (width .Pc32).val = 4 := rfl
-      refine free_ x m _ (by rw [leads.kind]; rfl) ?_
-      change x.offset-r.start ≤ q ∧ q < x.offset-r.start+4
+      obtain ⟨x,m,offset,means⟩ := none_else j y row k at_ v n plan
+      obtain ⟨rule,is,wide⟩ := means.rule
+      have four := means.four
+      refine free_ x m _ is ?_
       omega
     rw [List.getElem?_eq_getElem (by omega),List.getElem?_eq_getElem (by omega)] at this
     rw [Option.some.inj this,input q (by omega)]

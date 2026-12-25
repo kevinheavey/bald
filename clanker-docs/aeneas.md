@@ -2269,7 +2269,7 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   of `written` hold together for a header and a frame description. By `reads_code`, the Lean linker reads that address back in the encoding of
   all usual compilers. The step for one relocation is in [FrameFields](../verification/aeneas/FrameFields.lean), for all relocation types that x86-64 has there except
   `R_X86_64_PC16` and `R_X86_64_GOTPCREL`. By `copied` ([FrameCopied](../verification/aeneas/FrameCopied.lean)), such a record is a copy of the input's in the
-  sense of [the claim](claim-stages.md#unwinding), if all its references are distances of 32 bits. By `listed` ([FrameListed](../verification/aeneas/FrameListed.lean)), the claim finds the record of
+  sense of [the claim](claim-stages.md#unwinding), if all its references are distances or addresses of 32 bits. By `listed` ([FrameListed](../verification/aeneas/FrameListed.lean)), the claim finds the record of
   a function that `write_run` wrote, with its header and the address of the code. By `laid` ([FrameLists](../verification/aeneas/FrameLists.lean)), all records that `write_run` wrote
   are what a reader finds from the start of the section on, which `lists_of_filled` asks for. Assumed: no record gets another encoding than in its input, and in position-independent output no field holds an address itself.
 - [FrameSplit](../verification/aeneas/FrameSplit.lean) and [FrameThreads](../verification/aeneas/FrameThreads.lean) prove `write_records`, which
