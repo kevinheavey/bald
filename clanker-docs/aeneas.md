@@ -1067,6 +1067,13 @@ The suite replaced 379 Kani harnesses:
   terms of `LayoutOrdinary.claimed`. The segments and the page stay the same (`segments_on`, `paged`), there is room for the headers (`room`), and
   the notes keep their places (`notes_on`). It joins SegmentNumbers, Addressed and FinishPages. That `prepare` and `finish` call these functions one after the
   other with each other's results is by reading. A link with `-z common-page-size` above 4096 and no `-z max-page-size` is left out, as its segments can state more.
+- [LayoutFinished](../verification/aeneas/LayoutFinished.lean): what `LayoutOrdinary.claimed` assumes of the drivers (`Passed`) holds for what
+  `bald_output_header_layout::of` makes of the finished `Layout`, and `program_headers` writes the table for it (`carried`). It assumes `Carried`, one line for
+  each value that `prepare` and `finish` store, and `Fits`: limits of addresses and counts, one header planned for each row, and which
+  sections the special headers name. That a LOAD holds the headers and that the segments are in order comes from the address stage (`LayoutStage.Alone`).
+  `LayoutHanded` proves the lines about segments, the page, the room for headers, notes and PT_PHDR for the functions that the drivers call, and the others hold by
+  reading the drivers, except one. `prepare` stores zero as the size of RELRO if `has_relro` found nothing to protect. That the address stage gives zero then,
+  too, is not proved. No example shows yet that all these assumptions can hold together.
 - [OrdinaryOptions](../verification/aeneas/OrdinaryOptions.lean): `options` gives a link the default addresses exactly if both page sizes are powers of
   two and no loaded section with bytes is aligned to more than a page. `OrdinaryStage.ready` derives from it what `placed` assumes of the options.
 - [OrdinaryStage](../verification/aeneas/OrdinaryStage.lean): `placed` joins DefaultOrder and DefaultStage. `arrange` returns, and if
