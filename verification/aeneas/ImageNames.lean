@@ -59,8 +59,8 @@ theorem value_exact (e : ImageEdges) {n : Slice Std.U8} {s : Boundaries.Symbol} 
 /-- What the edges have to be. `prepare_globals` takes them from the output sections. -/
 structure Edges (e : ImageEdges) (j : Job) (l : Layout) (ps : List Program) : Prop where
   code : Named.Past j l true e.exec_end.val ∧ e.exec_end.val ≤ Boundaries.value ps .textEnd
-  data : Named.Divides j l e.file_backed_end.val ∧ e.file_backed_end.val ≤ up (Boundaries.value ps .memoryEnd) + Named.spare j
-  bss : Named.Divides j l e.bss_start.val ∧ e.bss_start.val ≤ up (Boundaries.value ps .memoryEnd) + Named.spare j
+  data : Named.Divides j l ps e.file_backed_end.val ∧ e.file_backed_end.val ≤ up (Boundaries.value ps .memoryEnd) + Named.spare j
+  bss : Named.Divides j l ps e.bss_start.val ∧ e.bss_start.val ≤ up (Boundaries.value ps .memoryEnd) + Named.spare j
   last : Named.Past j l false e.end.val ∧ e.end.val ≤ up (Boundaries.value ps .memoryEnd) + Named.spare j
   /-- Names for the header are used only if a segment loads it. -/
   header : (EmptyArrays.headerLoad ps).isSome → e.base.val = Boundaries.value ps .header ∧

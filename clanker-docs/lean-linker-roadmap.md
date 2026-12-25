@@ -474,8 +474,8 @@ given. Stream 85 should prove the first three:
 - `Split`: `prepare_globals` passes these sections to `last_code`, `last_initialized` and `end_value`, and an image without data to
   `Cursor::empty` ([EmptyData](../verification/aeneas/EmptyData.lean)), and keeps the results. `.bss` is the first zero-filled section, and
   no option gives a section an address.
-- `Sits`: writable data lies in its output section (stage 83's `Arranged.fits`), and a zero-filled part goes only to a zero-filled section.
-- `Rests`: each part with a place of its own lies in an output section, and code in one with code. This also follows from `Arranged.fits`.
+- `Kept`: an output section with a part of the image is loaded, takes memory and is among those that the address stage ordered. With this,
+  [EdgeParts](../verification/aeneas/EdgeParts.lean) derives from stages 83 and 84 that each part lies in its output section (`Sits`, `Rests`).
 - The values for the ELF header, which only names such as `__ehdr_start` need.
 
 [A test](../crates/bald/tests/elf_default_layouts/edges_like_the_proof_assumes.rs) computes `Usual`, `Stocked`, and `Split` for static,
@@ -1330,6 +1330,11 @@ These parts have no proof about Rust yet:
   LOAD, which was false for such links. It now asks that all contents end before the name, and the name not after the LOAD (`Past`). 1200 links with
   random sections, some of them empty and aligned, met this. LLD puts `_end` at the end of the LOAD. Without data that RELRO leaves alone,
   `Stocked` is false, so `Split` needs another case.
+- **`_edata` and `__bss_start`.** GNU ld and Bald store a zero-filled `.data.x` in `.data`, so it lies before both names, and so does zero-filled
+  RELRO. If an input has bytes for `.bss`, these lie after `__bss_start`. `Named.Divides` did not allow any of this. It now asks what a program
+  needs that clears its memory from there to `_end`. Bald put `.data1` and `foo` after such a `.bss`, so a program would have cleared them. In GNU mode
+  it now puts them before `.bss`, like GNU ld (`stored_bss`). `Split` and `Usual.zeros` still leave out links with bytes for `.bss`
+  or zero-filled RELRO.
 - **Order.** `DefaultOrder` covers the whole order of an ordinary link, and its `usable` gives what `DefaultStage.Ready` asks of
   it. Open are its assumptions about the sections (`Inputs`), which stages 83 and 84 make, and that at most one section has the
   rank of `.got.plt`. A zero-filled `.plt.got` or `.plt.sec` really breaks `front`.

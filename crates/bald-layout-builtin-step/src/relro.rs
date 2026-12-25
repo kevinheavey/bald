@@ -101,7 +101,7 @@ pub struct RankRules {
     pub aarch64: bool,
 }
 
-/// Moves sections in or out of the RELRO run (rank 34) where the target or the options ask for it.
+/// Moves sections in or out of the RELRO run (rank 34) where the target or the options ask for it, and stored `.bss` to the end.
 pub fn linked_rank(rank: u32, name: &[u8], flags: u64, sh_type: u32, rules: RankRules) -> u32 {
     // AArch64 small-PIC loads use unsigned 15-bit Page(GOT) offsets.
     // IFUNC slots resolve at startup even for lazy PLTs; keep .igot near .got in RELRO.
@@ -122,7 +122,13 @@ pub fn linked_rank(rank: u32, name: &[u8], flags: u64, sh_type: u32, rules: Rank
     if rank == 34 && foreign_table(name, rules) {
         return 37;
     }
-    rank
+    stored_bss(rank, name)
+}
+
+/// GNU ld puts `.bss` after all other data even if an input has bytes for it. A program that clears
+/// memory from `__bss_start` to `_end` would lose data that follows.
+fn stored_bss(rank: u32, name: &[u8]) -> u32 {
+    if rank == 37 && matches!(name, b".bss") { 40 } else { rank }
 }
 
 pub fn ppc64_table(name: &[u8]) -> bool {

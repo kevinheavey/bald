@@ -22,7 +22,7 @@ def Tail (s : OutputSection) : Prop := s.sh_type = 8#u32 ∧ s.flags &&& 1024#u6
 structure Ranges (s : OutputSection) : Prop where
   read : memory s → s.flags &&& 1#u64 = 0#u64 → s.flags &&& 4#u64 = 0#u64 → s.rank.val ≤ 15 ∨ 27 ≤ s.rank.val ∧ s.rank.val ≤ 29
   code : memory s → s.flags &&& 1#u64 = 0#u64 → s.flags &&& 4#u64 ≠ 0#u64 → 20 ≤ s.rank.val ∧ s.rank.val ≤ 26
-  stored : memory s → s.flags &&& 1#u64 ≠ 0#u64 → ¬Tail s → s.rank.val ≤ 37 ∨ s.rank.val = 41
+  stored : memory s → s.flags &&& 1#u64 ≠ 0#u64 → ¬Tail s → s.rank.val ≤ 37 ∨ s.rank.val = 40 ∨ s.rank.val = 41
   zero : memory s → s.flags &&& 1#u64 ≠ 0#u64 → Tail s → s.rank.val = 34 ∨ s.rank.val = 40 ∨ s.rank.val = 42
 
 /-- What is named like an unwind table is ordinary read-only data, and nothing is named like a part of `.plt`. -/
@@ -222,7 +222,7 @@ theorem key_tells (total : Total σ) (s : OutputSection) (sides : Sides s) (band
       · have := r.stored m w z; omega
     -- What the place says.
     have spot : (Tail s → (place s = 136 ∨ place s = 160 ∨ place s = 168) ∧ k.2.1.toNat = 1) ∧
-        (¬Tail s → (place s ≤ 148 ∨ place s = 164) ∧ 116 ≤ place s ∧ (k.2.1.toNat = 1 → place s = 120)) := by
+        (¬Tail s → (place s ≤ 148 ∨ place s = 160 ∨ place s = 164) ∧ 116 ≤ place s ∧ (k.2.1.toNat = 1 → place s = 120)) := by
       refine ⟨fun z => ⟨?_,by rw [flag,z.1]; decide⟩,fun z => ?_⟩
       · unfold place; split
         · omega
@@ -397,11 +397,16 @@ theorem ranges {now : Bool} {s : LoadStage.Step.Section} (o : RankFits.Ordinary 
       cases s.flags.val.testBit 2 <;> cases s.flags.val.testBit 10 <;> cases s.flags.val.testBit 28 <;> simp
     rw [own,is]; unfold RankLink.linked
     rw [b3,w,ite_eq_right (by cases s.flags.val.testBit 1 <;> simp)]
-    refine ite_eq_right fun h => ?_
-    have h := h.1
-    split at h
-    · omega
-    split at h <;> omega
+    rw [ite_eq_right fun h => ?_]
+    · refine ite_eq_right fun h => ?_
+      have h := h.1
+      split at h
+      · omega
+      split at h <;> omega
+    · have h := h.1
+      split at h
+      · omega
+      split at h <;> omega
   constructor
   · intro m w x
     rw [low (mem.mp m) (rdo.mp w),ite_eq_right (by rw [dat.mp x]; simp)]
@@ -421,11 +426,12 @@ theorem ranges {now : Bool} {s : LoadStage.Step.Section} (o : RankFits.Ordinary 
     generalize RelroNames.plts.contains (bytes s.name) = p
     generalize RelroNames.tables.contains (bytes s.name) = q at *
     generalize RankLink.slots.contains (bytes s.name) = k
+    generalize (bytes s.name == str ".bss") = b
     generalize Rust.zero (bytes s.name) = x at *
     generalize Rust.rw (bytes s.name) = y at *
     revert z table
     cases s.flags.val.testBit 2 <;> cases s.flags.val.testBit 10 <;> cases s.flags.val.testBit 28 <;> cases (s.sh_type.val == 8) <;>
-      cases now <;> cases k <;> cases p <;> cases q <;> simp <;> (try split) <;> omega
+      cases now <;> cases k <;> cases p <;> cases q <;> cases b <;> simp <;> (repeat' split) <;> omega
 
 #print axioms ranges
 

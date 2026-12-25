@@ -3,7 +3,7 @@ import Straight
 import NameTests
 
 /-! The rank that GNU ld's x86-64 links give a section in the end: ifunc slots that startup code fills join the RELRO run, and
-tables of other targets leave it. -/
+tables of other targets leave it. `.bss` comes after other data even if the file stores it. -/
 open Aeneas Aeneas.Std Result
 open bald_layout_builtin_step
 open Relr.Dynamic.Merge NameTests
@@ -16,7 +16,7 @@ def tables : List Name := [str ".toc",str ".got2"]
 
 /-- The rank, from the one of the name, the flags and the type. -/
 def linked (now : Bool) (n : Name) (flags r : Nat) : Nat :=
-  if flags &&& 3 = 3 ∧ (now && slots.contains n) = true then 34 else if r = 34 ∧ tables.contains n = true then 37 else r
+  if flags &&& 3 = 3 ∧ (now && slots.contains n) = true then 34 else if r = 34 ∧ tables.contains n = true then 37 else if r = 37 ∧ n = str ".bss" then 40 else r
 
 private theorem slots_eq : slots = [[46,105,103,111,116],[46,105,103,111,116,46,112,108,116],[46,105,112,108,116]] := by decide
 private theorem tables_eq : tables = [[46,116,111,99],[46,103,111,116,50]] := by decide
@@ -36,6 +36,21 @@ theorem foreign {now : Bool} {rules : relro.RankRules} (native : Native now rule
   simp only [native.ppc64,native.ppc32]
   among
 
+theorem stored (r : Std.U32) (n : Slice Std.U8) :
+    Gives (fun v => v.val = if r.val = 37 ∧ bytes n = str ".bss" then 40 else r.val) (relro.stored_bss r n) := by
+  have word : str ".bss" = [46,98,115,115] := by decide
+  have same : (r = 37#u32) = (r.val = 37) := by rw [UScalar.eq_equiv]; rfl
+  rw [word]
+  unfold relro.stored_bss
+  refine .either (fun e => ?_) (fun e => ⟨_,rfl,by rw [ite_eq_right fun x => e (same ▸ x.1)]⟩)
+  refine Gives.next (P := fun b => b = [[46,98,115,115]].contains (bytes n)) ?_ fun b is => ?_
+  · change Among [[46,98,115,115]] n _
+    among
+  · subst is
+    refine .either (fun k => ⟨_,rfl,?_⟩) (fun k => ⟨_,rfl,?_⟩)
+    · rw [ite_eq_left ⟨same ▸ e,by simpa using k⟩]; rfl
+    · rw [ite_eq_right fun x => k (by simpa using x.2)]
+
 theorem linked_exact {now : Bool} {rules : relro.RankRules} (native : Native now rules) (r : Std.U32) (n : Slice Std.U8) (flags : Std.U64)
     (ty : Std.U32) : Gives (fun v => v.val = linked now (bytes n) flags.val r.val) (relro.linked_rank r n flags ty rules) := by
   have shift : ∀ (k : Std.I32) (h : 0 ≤ k.val ∧ k.toNat < 64), 1#u64 <<< k = ok ⟨1#64 <<< k.toNat⟩ := fun k h => Straight.shl _ _ h
@@ -46,7 +61,7 @@ theorem linked_exact {now : Bool} {rules : relro.RankRules} (native : Native now
   have same : (r = 34#u32) = (r.val = 34) := by rw [UScalar.eq_equiv]; rfl
   have rest : (now && slots.contains (bytes n)) = false ∨ ¬ flags.val &&& 3 = 3 →
       Gives (fun v => v.val = linked now (bytes n) flags.val r.val)
-        (if r = 34#u32 then do let b ← relro.foreign_table n rules; if b then ok 37#u32 else ok r else ok r) := by
+        (if r = 34#u32 then do let b ← relro.foreign_table n rules; if b then ok 37#u32 else relro.stored_bss r n else relro.stored_bss r n) := by
     intro no
     have no' : ¬(flags.val &&& 3 = 3 ∧ (now && slots.contains (bytes n)) = true) := by
       rintro ⟨h,k⟩; rcases no with e|e
@@ -57,10 +72,10 @@ theorem linked_exact {now : Bool} {rules : relro.RankRules} (native : Native now
     refine .either (fun e => ?_) (fun e => ?_)
     · refine (foreign native n).next fun b is => ?_
       subst is
-      refine .either (fun h => ⟨_,rfl,?_⟩) (fun h => ⟨_,rfl,?_⟩)
+      refine .either (fun h => ⟨_,rfl,?_⟩) (fun h => ?_)
       · rw [ite_eq_left ⟨same ▸ e,h⟩]; rfl
-      · rw [ite_eq_right fun x => h x.2]
-    · exact ⟨_,rfl,by rw [ite_eq_right fun x => e (same ▸ x.1)]⟩
+      · rw [ite_eq_right fun x => h x.2]; exact stored r n
+    · rw [ite_eq_right fun x => e (same ▸ x.1)]; exact stored r n
   unfold relro.linked_rank
   simp only [native.gnu,native.now,native.ppc64,native.aarch64,Bool.false_eq_true,↓reduceIte,a,w,lift,bind_ok,mask]
   refine .either (fun h => ?_) (fun h => rest (.inr (both ▸ h)))

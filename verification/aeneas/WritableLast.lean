@@ -250,7 +250,7 @@ theorem sides {now : Bool} {s : LoadStage.Step.Section} (o : RankFits.Ordinary n
       rw [b0,b1,b2,big,a,w]
       cases s.flags.val.testBit 2 <;> cases s.flags.val.testBit 10 <;> cases s.flags.val.testBit 28 <;> simp <;> omega
     rw [rank_]; unfold RankFits.ranking RankLink.linked
-    rw [b3,w,a,ite_eq_right (by simp),ite_eq_right (by omega)]
+    rw [b3,w,a,ite_eq_right (by simp),ite_eq_right (by omega),ite_eq_right (by omega)]
     exact low
   · intro m w
     have a : s.flags.val.testBit 1 = true := (bit s.flags (n := 1) 2#u64 rfl).mp m
@@ -271,10 +271,11 @@ theorem sides {now : Bool} {s : LoadStage.Step.Section} (o : RankFits.Ordinary n
       generalize RelroNames.plts.contains (bytes s.name) = p
       generalize RelroNames.tables.contains (bytes s.name) = q
       generalize RankLink.slots.contains (bytes s.name) = k
+      generalize (bytes s.name == str ".bss") = b
       generalize Rust.zero (bytes s.name) = x at *
       generalize Rust.rw (bytes s.name) = y at *
       cases s.flags.val.testBit 2 <;> cases s.flags.val.testBit 10 <;> cases s.flags.val.testBit 28 <;> cases (s.sh_type.val == 8) <;>
-        cases now <;> cases k <;> cases p <;> cases q <;> simp <;> (try split) <;> omega
+        cases now <;> cases k <;> cases p <;> cases q <;> cases b <;> simp <;> (repeat' split) <;> omega
     exact ⟨both.1,fun e => (bit s.flags (n := 10) 1024#u64 rfl).mpr (both.2 e)⟩
 
 #print axioms sides
