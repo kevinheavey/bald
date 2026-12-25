@@ -174,6 +174,8 @@ def NamedRow := seen [toStr "-P",word] audits
 def NamedSet := NamedRow
 def TargetSet := LineMachine
 def KeywordUndefined := line [toStr "-z",toStr "undefs"] (·.link.z.unresolved.objects matches .Ignore)
+def ModeLeft := line [toStr "-shared",toStr "-pie"] (·.common.mode matches .Gnu (.Pie true))
+def WeakSwitch := line [toStr "-z",toStr "nodynamic-undefined-weak"] (·.link.z.flags.symbols.dynamic_undefined_weak)
 def LoaderMark := line [toStr "-z",toStr "nodump"] (·.link.z.flags.dt_flags_1.val)
 def ChoiceRow := line [toStr "--build-id=md5"] (·.layout.build_id matches .Selected (.Hash .Md5))
 def ChoiceSet := line [toStr "--pack-dyn-relocs",toStr "relr"] (·.link.z.packing_format matches .Relr)

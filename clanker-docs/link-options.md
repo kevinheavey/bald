@@ -51,6 +51,8 @@ For AArch64, and an error elsewhere: `fix-cortex-a53-843419` `no-fix-cortex-a53-
 
 Details that differ from GNU ld or LLD:
 
+- `-w` allows undefined names and several definitions of a name, as in GNU ld. The other errors that GNU ld then hides, such as an
+  overflow of a relocation, are still errors here.
 - `--defsym` takes a number, a symbol, or a symbol plus or minus a number. Other
   expressions are an error. The target has to be defined in an object.
 - `--version-script`, `--dynamic-list` and `--export-dynamic-symbol-list` read names

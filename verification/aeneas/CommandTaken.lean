@@ -1110,7 +1110,8 @@ theorem plugged {s : State} {b : Bald σ} {l} (h : Carries s b) (p : Plugged b.l
   exacts [old.exports.trans (congrArg (·.export_dynamic) e).symm,old.unique.trans (congrArg (·.gnu_unique) e).symm,
     (congrArg (·.fortran_common) e).trans old.commons,root ▸ old.root,
     old.fini.trans (congrArg (·.fini.getD "_fini") e).symm,old.overlooked.trans (congrArg (·.ignore_unresolved.val) e).symm,
-    old.orphans.trans (congrArg (placed ·.orphan_handling) e).symm]
+    old.orphans.trans (congrArg (placed ·.orphan_handling) e).symm,
+    old.visible.trans (congrArg (·.gc_keep_exported) e).symm]
 
 theorem plugged_spare {b : Bald σ} {l} {k : Nat} (r : Spare b (k+1)) (p : Plugged b.link l) : Spare {b with link := l} k := by
   have less := r.less (Nat.le_succ k)
@@ -1219,7 +1220,7 @@ theorem runs {raw words : List String} (spelled : Spelled raw words) : ∀ {args
     rw [read_file _ file] at e
     obtain ⟨x,v,made,pushed,inputs,room⟩ := push_ok' h.inputs r.inputs true (.file text file)
     have same : Carries (s.add w) {b with input := {b.input with inputs := v}} :=
-      moved_carries h ⟨_,by rw [State.add,addInput_eq]; exact ⟨rfl,rfl,rfl⟩⟩ inputs rfl
+      moved_carries h ⟨_,by rw [State.add,addInput_eq]; exact ⟨rfl,rfl,rfl,rfl⟩⟩ inputs rfl
     obtain ⟨b',run,rest⟩ := ih texts e same ⟨room,(r.less (Nat.le_succ _)).dirs,(r.less (Nat.le_succ _)).forced,(r.less (Nat.le_succ _)).plugins,
       (r.less (Nat.le_succ _)).names⟩
     refine ⟨b',reads_one (word_file (i := {b.input with inputs := v}) (file_word text file) ?_) run,rest⟩
@@ -1298,10 +1299,9 @@ theorem runs {raw words : List String} (spelled : Spelled raw words) : ∀ {args
   | @keyword w _ _ _ row _ ih =>
     rintro _ s t b (_ | ⟨text,_ | ⟨value,texts⟩⟩) e h r
     rw [read_keyword row] at e
-    have old := h.more
     obtain ⟨z,made,same,spare⟩ := CommandKeywords.set_keyword
       (s := (noted s "z").link fun j => {j with given := j.given ++ ["-z " ++ (cut w).1]}) row value
-      (carried% h h.switches (kept% old)) (r.less (Nat.le_succ _))
+      (CommandLine.given_carries (noted_carries h _) _) (fun on is => CommandLine.stack_word (is ▸ row) _) (r.less (Nat.le_succ _))
     obtain ⟨b',run,rest⟩ := ih texts e same spare
     exact ⟨b',reads_two (known (by decide +kernel) text ▸ word_keyword (b := b) made) run,rest⟩
   | machine row _ ih =>

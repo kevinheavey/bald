@@ -113,7 +113,7 @@ theorem starts {s : bald_args_state.ParseState (σ := σ)} {w} (first : First s 
   obtain ⟨c,c0,c1,c2,c3,c4,c5,c6,c7,c8,c9,c10,c11,c12,c13,c14,c15,c16,c17,c18⟩ := CommandStart.common
   obtain ⟨_,names⟩ := d.names
   obtain ⟨l,l0,l1,l2,l3,l4,l5,l6,l7,l8,l9,l10⟩ := CommandStart.layout names
-  obtain ⟨z,z0,z1,z2,z3,z4,z5,z6,z7,z8,z9,z10,z11,z12,z13,z14,z15,z16,z17,z18,z19,z20,z21,z22,z23,z24,z25,z26,z27⟩ := CommandStart.link
+  obtain ⟨z,z0,z1,z2,z3,z4,z5,z6,z7,z8,z9,z10,z11,z12,z13,z14,z15,z16,z17,z18,z19,z20,z21,z22,z23,z24,z25,z26,z27,z28,z29⟩ := CommandStart.link
   obtain ⟨y,y0,y1,y2,y3,y4,y5,y6,y7,y8,y9,y10,y11,y12,y13,y14,y15⟩ := CommandStart.dynamic (σ := σ)
   obtain ⟨p,p0,p1,p2,p3⟩ := CommandStart.optimization
   obtain ⟨m,m0,m1⟩ := CommandStart.macho
@@ -125,7 +125,7 @@ theorem starts {s : bald_args_state.ParseState (σ := σ)} {w} (first : First s 
   obtain rfl : p = (parts s).optimization := by simpa using p0.symm.trans d.optimization
   obtain rfl : m = (parts s).macho := by simpa using m0.symm.trans d.macho
   have output : Text (str "a.out") "a.out" := CommandRead.text_str (by rw [U32.max_eq]; decide +kernel)
-  dsimp only [parts] at i2 i4 i5 i7 c4 c5 c6 c7 c8 c9 c13 c14 l5 l7 l8 l10 y5 y6 y7 y8 y9 y10 y11 y12 y13 z7 z8 z19 z27 p1
+  dsimp only [parts] at i2 i4 i5 i7 c4 c5 c6 c7 c8 c9 c13 c14 l5 l7 l8 l10 y5 y6 y7 y8 y9 y10 y11 y12 y13 z7 z8 z19 z27 z28 z29 p1
   have more : More defaults (ready s w) := by
     constructor
     · rfl
@@ -175,6 +175,10 @@ theorem starts {s : bald_args_state.ParseState (σ := σ)} {w} (first : First s 
     · unfold numbers; rw [y12]; rfl
     · rw [y15]; rfl
     · exact show (ready s w).layout.static_mode = false from l3
+    · rfl
+    · rw [z28]; rfl
+    · rw [z29]; rfl
+    · nofun
   refine ⟨⟨⟨q.native,?_,⟨i3,i6⟩,?_,?_,?_,?_,⟨0#u32,?_,rfl⟩,?_⟩,⟨m1.1,m1.2,?_⟩,⟨_,rfl,.executable false⟩,
     ⟨_,output,?_⟩,?_,?_,?_,l1,l2,?_,⟨z3,z4,z5,by simp; rfl⟩,⟨l6,nofun⟩,more⟩,⟨?_,?_,?_,?_⟩,?_,?_,
       by simpa [z7,z8] using short,by simpa [lengths,c9,y5,y6,y7,y8,y9,z19,y10,l8,y11,z27,y12,y13] using short⟩
@@ -549,18 +553,11 @@ def searched (b : Bald σ) (dirs : List String) : List String :=
   (dirs ++ if b.common.information.no_standard_libraries then [] else
     standardDirs (wanted b)).map (LinkReference.ScriptSource.rooted (root b))
 
-/-- **Stage 90, for the options of covered lines.** They say the same in both programs, and so do the
-inputs and search directories. `raw` is the command without response files, and `words` has
-each value in a word of its own. -/
-theorem options {files : Files} {args raw words : List String}
+/-- The two steps of `interpret` on a covered line: all words, and then `State.finish`. -/
+theorem accepted_steps {files : Files} {args raw words : List String}
     (expanded : (CoreLink.Command.expand .gnu 16 args : Snapshot _).run files = .ok raw)
-    (spelled : CommandSpelled.Spelled raw words) {rust : Slice Str} (texts : List.Forall₂ Text rust.val raw) {s : State}
-    (accepted : (interpret args : Snapshot State).run files = .ok s) (short : words.length ≤ U32.max)
-    {s₀ : bald_args_state.ParseState (σ := σ)} {w₀} (start : First s₀ w₀) :
-    ∃ b' last, ReadAll rust s₀ w₀ b' ∧ BaldStage.SameOptions (settings b' args) s.job ∧
-      Items s.job.inputs [] false last b'.input.inputs.val ∧ List.Forall₂ Path b'.input.lib_dirs.val s.job.dirs ∧
-      Path b'.common.args.output s.job.output ∧ s.job.sysroot = root b' ∧ s.job.searchDirs = searched b' s.job.dirs ∧
-      s.job.wanted = wanted b' ∧ s.job.systemDirs = !b'.common.information.no_standard_libraries := by
+    (spelled : CommandSpelled.Spelled raw words) {s : State} (accepted : (interpret args : Snapshot State).run files = .ok s) :
+    ∃ t, parse defaults words = .ok t ∧ t.finish = .ok s := by
   have steps : (interpret args : Snapshot State).run files =
       ((CoreLink.Command.expand .gnu 16 args : Snapshot _).run files >>= fun w =>
         (CoreLink.Disk.lift (parse defaults w >>= State.finish) : Snapshot State).run files >>= fun s =>
@@ -576,10 +573,24 @@ theorem options {files : Files} {args raw words : List String}
     | error => rw [e] at accepted; cases accepted
     | ok => rw [e] at accepted; cases accepted; rfl
   rw [CommandSpelled.same_line spelled] at whole
-  obtain ⟨t,parsed,finished⟩ := then_ok whole
+  exact then_ok whole
+
+/-- **Stage 90, for the options of covered lines.** They say the same in both programs, and so do the
+inputs and search directories. `raw` is the command without response files, and `words` has
+each value in a word of its own. -/
+theorem options {files : Files} {args raw words : List String}
+    (expanded : (CoreLink.Command.expand .gnu 16 args : Snapshot _).run files = .ok raw)
+    (spelled : CommandSpelled.Spelled raw words) {rust : Slice Str} (texts : List.Forall₂ Text rust.val raw) {s : State}
+    (accepted : (interpret args : Snapshot State).run files = .ok s) (short : words.length ≤ U32.max)
+    {s₀ : bald_args_state.ParseState (σ := σ)} {w₀} (start : First s₀ w₀) :
+    ∃ b' last, ReadAll rust s₀ w₀ b' ∧ BaldStage.SameOptions (settings b' args) s.job ∧
+      Items s.job.inputs [] false last b'.input.inputs.val ∧ List.Forall₂ Path b'.input.lib_dirs.val s.job.dirs ∧
+      Path b'.common.args.output s.job.output ∧ s.job.sysroot = root b' ∧ s.job.searchDirs = searched b' s.job.dirs ∧
+      s.job.wanted = wanted b' ∧ s.job.systemDirs = !b'.common.information.no_standard_libraries := by
+  obtain ⟨t,parsed,finished⟩ := accepted_steps expanded spelled accepted
   have covered := CommandSpelled.covered spelled
   have plain := CommandPlain.plain covered parsed CommandPlain.start_plain
-  obtain ⟨⟨_,_,same⟩,_⟩ := CommandPlain.finish_job finished
+  obtain ⟨⟨_,same⟩,_⟩ := CommandPlain.finish_job finished
   obtain ⟨b',run,h,closed,_⟩ := command spelled texts parsed short start
   have items := h.inputs.items
   have shut : t.lib = false := outside h.inputs closed
@@ -603,7 +614,7 @@ theorem options {files : Files} {args raw words : List String}
       simp only [settings,e]
       exact symbol_bytes sym
     · rename_i no
-      simp only [settings,e,plain (by simpa using no)]
+      simp only [settings,e,plain.1 (by simpa using no)]
       rfl
   · have f := h.forced
     simp only [settings]

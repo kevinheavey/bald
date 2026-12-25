@@ -582,6 +582,21 @@ UNDEFINED = [
     ("--warn-unresolved-symbols --fatal-warnings", False), ("--fatal-warnings --warn-unresolved-symbols -w", True),
     ("--fatal-warnings --warn-unresolved-symbols --unresolved-symbols=ignore-all", True),
 ]
+# In GNU ld, -w hides errors, and the link goes on. The second value is about an undefined name, and the third about two definitions.
+HUSHED = [
+    ("-w", True, True), ("--no-warnings", True, True), ("-w --error-unresolved-symbols", True, True), ("-w --fatal-warnings", True, True),
+    ("-w -shared -z defs", True, True), ("-w --unresolved-symbols=report-all", True, True), ("--fatal-warnings", False, False),
+]
+
+# In GNU ld, the rules of -shared stay if another kind of output follows. The second value is about an undefined name in an
+# object, and the third about one in a library.
+LEFT = [
+    ("-shared -no-pie", True, True), ("-shared -pie", True, True), ("-pie -shared -pie", True, True), ("-pie", False, False),
+    ("-shared -z defs -pie", False, True), ("-z defs -shared -no-pie", False, True), ("-shared -pie --no-undefined", False, True),
+    ("-shared -pie --unresolved-symbols=report-all", False, False), ("-shared -pie --no-allow-shlib-undefined", True, False),
+    ("--unresolved-symbols=ignore-in-shared-libs -shared -pie", False, True), ("-shared -pie --error-unresolved-symbols", True, True),
+    ("--no-allow-shlib-undefined -z undefs -shared -no-pie", True, False),
+]
 
 
 def undefined(bench):
@@ -591,6 +606,26 @@ def undefined(bench):
         for who, linker in bench.linkers.items():
             p = subprocess.run([linker, *options.split(), "loose.o", "-o", "loose"], text=True, capture_output=True, timeout=30)
             require((p.returncode == 0) == allowed, (who, options, p.stdout+p.stderr))
+    where = Path("left")
+    where.mkdir()
+    sources = ["int gone(void); int f(void) { return gone(); }", "int f(void); void _start(void) { f(); }"]
+    library, user = compile_all("gcc", sources, ["-fPIC"], where)
+    run("gcc", "-shared", "-nostdlib", library, "-o", "left/libf.so")
+    renamed = where.resolve()/"ld.bfd"
+    renamed.symlink_to(bench.linkers["bald"])
+    Path("twice.s").write_text('.globl _start\n_start: ret\n nop\n.section .note.GNU-stack,"",@progbits\n')
+    run("as", "twice.s", "-o", "twice.o")
+    for who in (bench.linkers["reference"], bench.linkers["gnu"], renamed):
+        for options, missing, twice in HUSHED:
+            for allowed, files in ((missing, ["loose.o"]), (twice, ["small.o", "twice.o"])):
+                command = [who, *options.split(), *files, "-o", "loose"]
+                p = subprocess.run(command, text=True, capture_output=True, timeout=30)
+                require((p.returncode == 0) == allowed, (command, p.stdout+p.stderr))
+        for options, objects, libraries in LEFT:
+            for allowed, files in ((objects, ["loose.o"]), (libraries, [user, "left/libf.so"])):
+                command = [who, "--dynamic-linker=/x", *options.split(), *files, "-o", "loose"]
+                p = subprocess.run(command, text=True, capture_output=True, timeout=30)
+                require((p.returncode == 0) == allowed, (command, p.stdout+p.stderr))
 
 
 # A version script with --default-symver, and the exported names with their versions, where FILE is the name of the library.

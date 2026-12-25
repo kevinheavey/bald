@@ -77,6 +77,8 @@ structure State where
   dynamicLinker : Bool := true
   /-- -static came before the first input. -/
   leading : Bool := false
+  /-- -shared came. In GNU ld, its rules about undefined names stay if the command then asks for another kind of output. -/
+  shared : Bool := false
   /-- The names after -R. For a file, GNU ld reads its symbols, which is not supported.
   Any other name is a directory for the loader. -/
   separate : List String := []
@@ -191,7 +193,7 @@ form of -N, which is not supported. LLD keeps -r. -/
 def State.choose (s : State) (k : Kind) : ResultOf State :=
   if s.job.finish.relocatable && s.job.options.flavor != some .lld then
     invalid "-r and options for another kind of output may not be used together"
-  else pure (s.kind k)
+  else pure {s.kind k with shared := s.shared || k == .shared}
 
 /-- -r also only searches for archives, as -Bstatic does. -/
 def State.partly (s : State) : ResultOf State :=
@@ -587,6 +589,14 @@ def parse (s : State) : List String → ResultOf State
 
 #guard (parse {} ["a.o","--"]).isOk && !(parse {} ["a.o","--","b.o"]).isOk
 
+/-- The rules that -shared leaves to another kind of output: undefined names are no errors, unless an option says so. -/
+def Loading.open (l : Loading) : Loading :=
+  {l with openLibraries := l.openLibraries.or (some true), missing := {l.missing with ignore := l.missing.ignore || !l.noUndefined}}
+
+/-- In GNU ld, -w also hides errors, and the link goes on. Of several definitions the first one stays, and undefined names are zero.
+Other errors that it hides are still errors here. -/
+def Loading.hushed (l : Loading) : Loading := {l with multiple := true, missing := {l.missing with report := true}}
+
 /-- Settle the output kind once every option has been read. A PIE
 without an interpreter has to relocate itself. -/
 def State.finish (s : State) : ResultOf State := do
@@ -594,10 +604,14 @@ def State.finish (s : State) : ResultOf State := do
   -- Then GNU ld takes no shared library, even after -Bdynamic. In LLD, -static is about the inputs after it.
   let fixed := s.leading && s.dynamicLinker && s.job.loading.interpreter.isNone && s.job.kind != .shared &&
     s.job.options.flavor != some .lld
-  let s := s.link fun j => {j with finish, fixed, given := j.given ++ if finish.nameless then [namelessRecords] else []}
+  let left := s.shared && s.job.kind != .shared && s.job.options.flavor != some .lld
+  let quiet := s.job.loading.missing.quiet && s.job.options.flavor != some .lld
+  let s := s.link fun j => {j with
+    finish, fixed, loading := if left then j.loading.open else j.loading
+    given := j.given ++ (if finish.nameless then [namelessRecords] else []) ++ if left || quiet then ["--unresolved-symbols"] else []}
   let m := s.job.loading.missing
   -- No other message can become an error.
-  let s := if m.fatal && !m.quiet then s.missing ({· with report := false}) else s
+  let s := if quiet then s.loading Loading.hushed else if m.fatal && !m.quiet then s.missing ({· with report := false}) else s
   if s.job.finish.relocatable then
     unless s.job.kind == .executable do invalid "-r conflicts with -shared and -pie"
     return s

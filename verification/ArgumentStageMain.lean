@@ -22,12 +22,12 @@ private def Told.line (t : Told) (word : String) (rest : List String) : Except S
   | "kind", ["pie"] => to {s with kind := .pie}
   | "kind", ["shared"] => to {s with kind := .shared}
   | "loader", [x] => to {s with loader := some x}
-  | "soname", [x] => to {s with soname := some x}
-  | "entry", [x] => to {s with entry := some x}
-  | "init", [x] => to {s with init := x}
-  | "fini", [x] => to {s with fini := x}
-  | "undefined", [x] => to {s with undefined := s.undefined ++ [x]}
-  | "required", [x] => to {s with required := s.required ++ [x]}
+  | "soname", [x] => to {s with soname := some (CoreLink.named x)}
+  | "entry", [x] => to {s with entry := some (CoreLink.named x)}
+  | "init", [x] => to {s with init := CoreLink.named x}
+  | "fini", [x] => to {s with fini := CoreLink.named x}
+  | "undefined", [x] => to {s with undefined := s.undefined ++ [CoreLink.named x]}
+  | "required", [x] => to {s with required := s.required ++ [CoreLink.named x]}
   | "path", [x] => to {s with paths := s.paths ++ [x]}
   | "tag", [n,x] => to {s with tags := s.tags ++ [(n.toNat!,x)]}
   | "build-id", [n] => to {s with buildId := some n.toNat!}
@@ -39,9 +39,9 @@ private def Told.line (t : Told) (word : String) (rest : List String) : Except S
     let some b := ([("none",.none),("functions",.functions),("all",.all),("non-weak",.nonWeak),("non-weak-functions",.nonWeakFunctions)] :
       List (String × Symbolic)).lookup x | throw s!"unknown binding {x}"
     to {s with binding := b}
-  | "value", [name,n] => to {s with values := s.values ++ [(name,n.toInt!)]}
-  | "alias", [name,x] => to {s with aliases := s.aliases ++ [(name,x)]}
-  | "ignored", [x] => to {s with ignored := s.ignored ++ [x]}
+  | "value", [name,n] => to {s with values := s.values ++ [(CoreLink.named name,n.toInt!)]}
+  | "alias", [name,x] => to {s with aliases := s.aliases ++ [(CoreLink.named name,CoreLink.named x)]}
+  | "ignored", [x] => to {s with ignored := s.ignored ++ [CoreLink.named x]}
   | "wraps", [x] => to {s with wraps := s.wraps ++ [x]}
   | "excludes", [x] => to {s with excluded := s.excluded ++ [x]}
   | "hides", [x] => return {t with hidden := x :: t.hidden}

@@ -7,9 +7,30 @@ open LinkReference.Command bald_args CommandWords CommandTables CommandInputs Co
 namespace CommandLine
 variable {σ : Type} [Foreign σ]
 
-theorem noted_carries {s : State} {b : Bald σ} (h : Carries s b) (n : String) : Carries (noted s n) b :=
+/-- The words that came before still count. -/
+theorem stacked_more {j : Job} (h : j.stacked = true) (more : List String) : Job.stacked {j with given := j.given ++ more} = true := by
+  unfold Job.stacked at h ⊢
+  rw [List.any_append,h,Bool.true_or]
+
+/-- A command with one of these words decides about the stack. -/
+theorem stack_word {w : String} {on : Bool} (row : Keyword w (.switch .ExecutableStack on)) (j : Job) :
+    Job.stacked {j with given := j.given ++ ["-z " ++ (cut w).1]} = true := by
+  have rows : ∀ r ∈ keywords, (match r.2 with | .switch .ExecutableStack _ => true | _ => false) = true →
+      ["-z execstack","-z noexecstack"].contains ("-z " ++ (cut r.1).1) = true := by decide +kernel
+  cases row with
+  | listed m =>
+    unfold Job.stacked
+    rw [List.any_append,List.any_cons,rows _ m rfl,Bool.true_or,Bool.or_true]
+
+theorem given_carries {s : State} {b : Bald σ} (h : Carries s b) (more : List String) :
+    Carries (s.link fun j => {j with given := j.given ++ more}) b := by
   have old := h.more
-  carried% h h.switches (kept% old)
+  refine carried% h h.switches ?_
+  more old
+  exact fun x => stacked_more (old.stacked x) more
+
+theorem noted_carries {s : State} {b : Bald σ} (h : Carries s b) (n : String) : Carries (noted s n) b :=
+  given_carries h _
 
 def full (o : bald_args_tables.named.Named) (x : String) : Bool := !(o matches .SharedName) || x ≠ ""
 
@@ -47,25 +68,25 @@ inductive Covered : List String → Prop
 
 /-- `change` keeps all but the inputs. -/
 theorem changed_rest {o} {s t : State} (e : changed o s = .ok t) :
-    ∃ xs, t.job = {s.job with inputs := xs} ∧ t.dynamicLinker = s.dynamicLinker ∧ t.leading = s.leading := by
+    ∃ xs, t.job = {s.job with inputs := xs} ∧ t.dynamicLinker = s.dynamicLinker ∧ t.leading = s.leading ∧ t.shared = s.shared := by
   have add (s : State) (a) : (s.addInput a).job = {s.job with inputs := (added s.job.inputs s.groups a).1} ∧
-      (s.addInput a).dynamicLinker = s.dynamicLinker ∧ (s.addInput a).leading = s.leading := by
-    rw [addInput_eq]; exact ⟨rfl,rfl,rfl⟩
+      (s.addInput a).dynamicLinker = s.dynamicLinker ∧ (s.addInput a).leading = s.leading ∧ (s.addInput a).shared = s.shared := by
+    rw [addInput_eq]; exact ⟨rfl,rfl,rfl,rfl⟩
   obtain _ | _ | b | b | _ | _ | _ | _ := o
   all_goals
     simp only [changed] at e
     repeat' split at e
     all_goals first
       | exact (invalid_not e).elim
-      | (cases e; exact ⟨_,rfl,rfl,rfl⟩)
+      | (cases e; exact ⟨_,rfl,rfl,rfl,rfl⟩)
       | (cases e; exact ⟨_,add _ _⟩)
 
 /-- An option that only changes the inputs keeps the rest alike. -/
 theorem moved_carries {s t : State} {b : Bald σ} (h : Carries s b)
-    (moved : ∃ xs, t.job = {s.job with inputs := xs} ∧ t.dynamicLinker = s.dynamicLinker ∧ t.leading = s.leading) {i stack}
+    (moved : ∃ xs, t.job = {s.job with inputs := xs} ∧ t.dynamicLinker = s.dynamicLinker ∧ t.leading = s.leading ∧ t.shared = s.shared) {i stack}
     (inputs : Inputs t i stack) (dirs : i.lib_dirs = b.input.lib_dirs) :
     Carries t {b with input := i, stack := stack} := by
-  obtain ⟨xs,job,linker,first⟩ := moved
+  obtain ⟨xs,job,linker,first,came⟩ := moved
   have old := h.more
   refine ⟨inputs,h.elf,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_⟩
   · rw [job]; exact h.kind
@@ -81,7 +102,7 @@ theorem moved_carries {s t : State} {b : Bald σ} (h : Carries s b)
   · constructor <;> try rw [job]
     exacts [old.flavor,old.exports,old.tags,old.binds,old.unique,old.strict,old.undefined,old.multiple,old.commons,old.packs,old.marks,old.origin,old.relax,old.machine,old.root,old.paths,old.init,old.fini,old.audit,old.depaudit,old.filter,old.auxiliary,old.overlooked,old.required,
       old.hash,old.packed,old.orphans,old.soname,old.dependencies,old.standard,old.nearby,old.report,
-      old.properties,old.retpoline,old.page,old.stack,old.base,old.quiet,old.fatal,old.shown,old.listed,old.lists,old.versions,old.definitions,old.assigned,old.data,old.leading.trans first.symm]
+      old.properties,old.retpoline,old.page,old.stack,old.base,old.quiet,old.fatal,old.shown,old.listed,old.lists,old.versions,old.definitions,old.assigned,old.data,old.leading.trans first.symm,came.trans old.left,old.weak,old.visible,old.stacked]
 
 theorem section_only {w : String} {o} (h : (w,o) ∈ sections) :
     scopes.lookup w = none := by
