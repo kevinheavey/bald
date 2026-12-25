@@ -10826,6 +10826,12 @@ right after one of Mold's starts at lower clocks (442 ms of Godot's, not 424).
 | Godot | 443 ms | 437 ms | 575 ms | 1.32 |
 | Chromium | 3,950 ms | 3,946 ms | 5,167 ms | 1.31 |
 
+Hours later the same builds of Bald were 4% slower and Mold's times had not
+moved: 457 ms against 571 (1.25) for Godot, 936 against 1,215 (1.30) for Debug
+Clang, 3,933 against 5,094 (1.30) for Chromium. The page cache had fragmented
+the free memory by then (8 GB of 75 in blocks of 2 MiB), and Godot's link took
+147,000 page faults, not 55,000. That this is the cause is not proven.
+
 - Without `/opt:ref`, import planning looks at each object's undefined symbols,
   which are listed, not at all symbols: 7 ms of Debug Clang, not 25.
 - The PDB's blocks are allocated by the thread that writes it once its modules
@@ -10841,7 +10847,9 @@ right after one of Mold's starts at lower clocks (442 ms of Godot's, not 424).
   - a copy of the leader's symbol in each COMDAT definition: 20 ms longer, as
     parsing writes more;
   - tables in place of matching each symbol record's kind;
-  - a budget for huge pages of a quarter to all of the input's size.
+  - a budget for huge pages of a quarter to all of the input's size;
+  - not reading, for ICF, the contents of sections that are alone with their
+    flags, sizes and relocation count: few are.
 
 ## Slowdowns of the audits of 23 to 25 December (4-core cloud VM, 2026-12-25)
 
