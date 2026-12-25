@@ -4,7 +4,6 @@ use bald_macho_ids::{InputSectionId, InputSymbolId, ObjectId};
 use bald_macho_input::MachoObject;
 use bald_macho_names::{NameTable, ObjectNamesBuilder};
 use bald_macho_types::{CPU_TYPE_X86_64, N_EXT, N_SECT, N_WEAK_DEF, Nlist64};
-use rustc_hash::FxHashMap;
 
 #[test]
 fn weak_flags_keep_the_selected_owner_atom_value_and_name() {
@@ -44,7 +43,7 @@ fn weak_flags_keep_the_selected_owner_atom_value_and_name() {
         Def::Section { obj, .. } => bald_id::NonMaxU32::new(obj.get()),
         Def::Common { .. } | Def::Absolute { .. } => None,
     };
-    let globals = FxHashMap::from_iter([
+    let globals = bald_macho_names::map::NameMap::from_iter([
         (same, definition(0, 0, 16)),
         (other, definition(0, 0, 16)),
         (alias, definition(0, 0, 16)),
@@ -66,7 +65,7 @@ fn weak_flags_keep_the_selected_owner_atom_value_and_name() {
                             && object.sym_sect[si].index() == section
                             && object_names.get(InputSymbolId::from_indices_unchecked(oi, si)) == name
                     });
-                    let globals = FxHashMap::from_iter([(name, definition(oi, section, value))]);
+                    let globals = bald_macho_names::map::NameMap::from_iter([(name, definition(oi, section, value))]);
                     let (outside, weak) = global_constraints(&objects, &object_names, &globals, definer);
                     assert_eq!(weak.contains(&name), previous);
                     let previous_outside = objects.iter().enumerate().any(|(other_oi, other)| {
@@ -83,7 +82,7 @@ fn weak_flags_keep_the_selected_owner_atom_value_and_name() {
         }
     }
     for def in [Def::Common { addr: 16 }, Def::Absolute { value: 16 }] {
-        let globals = FxHashMap::from_iter([(other, def)]);
+        let globals = bald_macho_names::map::NameMap::from_iter([(other, def)]);
         let (_, weak) = global_constraints(&objects, &object_names, &globals, definer);
         assert!(!weak.contains(&other));
     }

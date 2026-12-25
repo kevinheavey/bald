@@ -227,9 +227,7 @@ class Source:
             except OSError as error:
                 if attempt == 6 or getattr(error, "code", None) in (401, 403, 404):
                     raise
-                # `RateLimit` says how many seconds are left until more requests are allowed.
-                wait = re.search(r"\bt=(\d+)", (getattr(error, "headers", None) or {}).get("RateLimit") or "") if getattr(error, "code", None) == 429 else None
-                time.sleep(int(wait[1])+1 if wait else 2**attempt)
+                time.sleep(pause(error, attempt))
 
     def tables(self, *names):
         """The checked contents of some of the dataset's files. Those of a pinned revision are kept."""
@@ -325,9 +323,22 @@ class Packs:
         return self.index
 
 
+def pause(error, attempt):
+    """The seconds to wait before another request."""
+    # `RateLimit` says how many seconds are left until more requests are allowed.
+    wait = re.search(r"\bt=(\d+)", (getattr(error, "headers", None) or {}).get("RateLimit") or "") if getattr(error, "code", None) == 429 else None
+    return int(wait[1])+1 if wait else 2**attempt
+
+
 def ask_hub(path):
-    with urllib.request.urlopen(urllib.request.Request(f"{HUB}/{path}", headers={"User-Agent": "link-corpus"}), timeout=120) as answer:
-        return answer.read(), answer.headers.get("Link") or ""
+    for attempt in range(7):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(f"{HUB}/{path}", headers={"User-Agent": "link-corpus"}), timeout=120) as answer:
+                return answer.read(), answer.headers.get("Link") or ""
+        except OSError as error:
+            if attempt == 6 or getattr(error, "code", None) in (401, 403, 404):
+                raise
+            time.sleep(pause(error, attempt))
 
 
 def files_of(dataset, revision="main"):

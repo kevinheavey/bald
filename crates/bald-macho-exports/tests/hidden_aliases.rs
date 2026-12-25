@@ -2,7 +2,7 @@ use bald_macho_core::{Def, MachoPlacements, OutSec, OutputMode, Placement};
 use bald_macho_exports::{ExportInputs, collect};
 use bald_macho_ids::{AtomId, ObjectId, OutputSectionId};
 use bald_macho_names::{NameTable, ObjectNamesBuilder};
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashSet;
 use std::fmt::Write as _;
 use std::process::Command;
 
@@ -27,7 +27,7 @@ fn aliases_of_many_hidden_definitions() {
     let object = &objects[0];
     let mut names = NameTable::default();
     let mut object_names = ObjectNamesBuilder::default();
-    let mut globals = FxHashMap::default();
+    let mut globals = bald_macho_names::map::NameMap::default();
     let mut row = object_names.start_object();
     for (index, symbol) in object.symbols.iter().enumerate() {
         let name = names.intern_unchecked(object.sym_name(symbol));

@@ -17,7 +17,7 @@ pub struct DyldContext<'a> {
     pub placements: &'a MachoPlacements,
     pub names: &'a NameTable<'a>,
     pub object_names: &'a ObjectNames,
-    pub globals: &'a FxHashMap<NameId, Def>,
+    pub globals: &'a bald_macho_names::map::NameMap<Def>,
     pub import_ordinals: &'a FxHashMap<NameId, DylibOrdinal>,
     pub weak_imports: &'a FxHashSet<NameId>,
     pub imported_weak_defs: &'a FxHashSet<NameId>,

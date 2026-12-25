@@ -68,7 +68,7 @@ pub fn run<'a, const STRICT: bool>(
     let alignment_of = |oi: usize, si: usize| align_of_characteristics(objects[oi].sections[si].characteristics);
     let wanted = OnceCell::new();
     let wanted = || wanted.get_or_init(|| provided_references(script, objects));
-    let inputs = crate::statements::Inputs::new(p, objects, script);
+    let inputs = bald_pe_script_synthetic::statements::Inputs::new(p, objects, script);
     let mut values = FxHashMap::default();
     let limit = script.commands().len()
         + script.commands().iter().filter_map(Command::output).map(|o| o.body.len()).sum::<usize>()
@@ -106,7 +106,7 @@ pub fn run<'a, const STRICT: bool>(
         let mut current = None;
         let mut synthetic_claimed = [false; 4];
         let mut cursors = FxHashMap::default();
-        for command in crate::statements::ordered(p, script) {
+        for command in bald_pe_script_synthetic::statements::ordered(p, script) {
             let (command_index, command) = match command {
                 Ok(command) => command,
                 Err(id) => {
@@ -168,7 +168,7 @@ pub fn run<'a, const STRICT: bool>(
                     // A section the image drops as empty that has an address or
                     // assigns something still moves dot there, as in GNU ld.
                     let dropped = !live[id.index()];
-                    if dropped && !crate::statements::moves_dot(output) {
+                    if dropped && !bald_pe_script_synthetic::statements::moves_dot(output) {
                         continue;
                     }
                     let section = &p.outsecs[id.index()];

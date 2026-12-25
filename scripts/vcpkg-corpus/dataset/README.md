@@ -32,8 +32,8 @@ where it was stopped, links everything again and lists what differs from `link.e
 The checkout pins the revision of this dataset. `--from DIR` reads a downloaded copy instead,
 and `dataset.py fetch` only downloads.
 
-All ports take about 10 GB of disk on Linux: 2.3 GB for the store, 2.2 GB for Microsoft's libraries, and up to 5 GB for the
-unpacked inputs of the links that run at once.
+All ports take about 12 GB of disk on Linux: 4 GB for the store, 2.2 GB for Microsoft's libraries, and up to 6 GB for the
+unpacked inputs of the links that run at once. The links with `/GL` objects (`x64-ltcg`) can only be repeated on Windows.
 
 ## Microsoft's libraries are not here
 

@@ -52,13 +52,17 @@ fn kept(object: &CoffObject<'_>, layout: &Layout) -> Result<Vec<usize>, String> 
     let mut kept = Vec::new();
     for (si, section) in object.sections.iter().enumerate() {
         let name = object.section_name_at(si);
+        let refused = || format!("{}: {} is not patched", object.name, String::from_utf8_lossy(name));
+        // A full link reads it as the `.debug_*` section it holds.
+        if name.starts_with(b".zdebug_") {
+            return Err(refused());
+        }
         if !is_dwarf(name)
             || section.size_of_raw_data == 0
             || section.characteristics & bald_coff_types::IMAGE_SCN_LNK_REMOVE != 0
         {
             continue;
         }
-        let refused = || format!("{}: {} is not patched", object.name, String::from_utf8_lossy(name));
         if !supported(base(name)) {
             return Err(refused());
         }

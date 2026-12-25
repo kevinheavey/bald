@@ -47,6 +47,19 @@ impl Headers {
         mapped.min(next)
     }
 
+    /// The virtual size of a section of `size` bytes whose contents now take
+    /// `needed`. Even one that `shrinks` keeps a byte of its last page, as
+    /// Windows loads no image with a gap before the next section.
+    #[inline]
+    pub fn resized_in_place(&self, size: u64, needed: u64, shrinks: bool) -> u64 {
+        let align = u64::from(self.section_alignment.max(1));
+        match (shrinks, needed) {
+            (false, _) => size.max(needed),
+            (true, 0) => 0,
+            (true, _) => needed.max(size.saturating_sub(1) / align * align + 1),
+        }
+    }
+
     /// Initialized bytes that fit both virtual and physical bounds.
     #[inline]
     pub fn backed_capacity(&self, header: &SectionHeader) -> u64 {

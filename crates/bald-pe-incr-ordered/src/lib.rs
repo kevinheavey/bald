@@ -435,7 +435,7 @@ pub fn project(
                 if end > capacity || out.file_off != u64::from(header.raw_offset) {
                     return Err(Decline::new(Kind::Capacity, "ordered TLS exceeds its mapped output capacity"));
                 }
-                let virtual_size = if pure && out.reserve.1 == 0 { end } else { out.size.max(end) };
+                let virtual_size = headers.resized_in_place(out.size, end, pure && out.reserve.1 == 0);
                 if virtual_size != out.size {
                     if virtual_size == 0 {
                         // Windows loads no image with an empty section.

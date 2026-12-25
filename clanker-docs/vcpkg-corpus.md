@@ -37,7 +37,7 @@ lld-link shares all of these but the second. `settle` in `facts.py` leaves them 
 - MSBuild names `odbccp32.lib` on every link, and that library has old copies of four objects of the C runtime
   (`guard_support.obj` and others). `link.exe` looks for what a library's member needs in that library first, and so
   takes them from `msvcrt.lib`. Bald reads libraries in LLD's order, and like LLD takes the old copies (`_wmi.pyd`,
-  libusb). The programs run the same.
+  libusb). The DLLs load and work. Kevin decided on 2026-12-25 to keep LLD's order.
 - With `/guard:cf` (Qt, ICU), `link.exe` also sets the flags for a protected table of delayed imports and for
   export suppression, and lists a few functions fewer as targets of indirect calls. LLD's table is as Bald's.
 - The PDBs of the others list functions whose code was discarded, at address 0 (`_InterlockedAdd` on ARM64). Bald's do not.
@@ -143,14 +143,19 @@ lld-link shares all of these but the second. `settle` in `facts.py` leaves them 
   type databases, and `/verbose:lib` the libraries that objects ask for, which the first leaves out. `/linkrepro:DIR` would copy
   all of it, but also Microsoft's libraries and the whole environment (`env.setting`), and without paths (`probe:linkrepro`).
   Such a link has `ltcg` in its record and can be repeated only on Windows: its code comes from Microsoft's C2.
-- LGPL, GPL and MPL ports are left out (cairo, glib). Import libraries of such ports are among
+- LGPL, GPL and MPL ports are left out (such as cairo, glib and zeromq). Import libraries of such ports are among
   the inputs of others and stay: they hold names only.
 - vcpkg has `"license": null` for ports whose terms are only in their copyright file. `licences.toml` has the ones that were read:
   snappy, quirc and opencv4 with its default features. qtbase and ffmpeg stay out: they are under the LGPL.
 - opencv4's portfile collects the notices of SoftFloat, MSCR, KAZE and AKAZE by a pattern, which `licences.py` does not follow: `MORE` names
   them. `gapi` is a default feature but is not built without `ade`.
 - A static library brings its port into another port's links: utf8-range in protobuf, abseil in re2, quirc in opencv4. The first
-  revision has utf8-range's objects without its licence text (MIT); the next one adds it, and `check` now looks for both.
+  revision had utf8-range's objects without its licence text (MIT). The second has it, and `check` looks for both.
+- A unit stays as the published revision has it unless a new capture adds links or a version: every build has other objects,
+  so that taking all new captures would have added gigabytes without a new case.
+- Second revision, 2026-12-25: 1,320 links of 196 units. Linux repeats 1,237 without a difference that is not known. 83 results
+  of LLD there are not as recorded, all in links with other versions of Microsoft's libraries. The 83 `/GL` links were
+  repeated on Windows: all as recorded with link.exe, and with Bald all but openjph.0.32.dll, whose PDB has two more functions.
 - The images that `link.exe` made are not kept, only their facts: they contain Microsoft's runtime.
 - LLD on Linux makes from the same inputs what it made on Windows, so it shows whether a machine is fit for a comparison.
 - First full replay on Linux, 2026-12-25: 926 links of 132 units. LLD gave the recorded results for 923. The other

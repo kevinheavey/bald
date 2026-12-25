@@ -107,7 +107,7 @@ pub fn next_state(
     // weak one's dropped copy elsewhere loses its record.
     let redefined: rustc_hash::FxHashSet<&[u8]> = (mini.globals.iter())
         .filter(|(_, def)| matches!(def, bald_macho_core::Def::Section { .. }))
-        .map(|(&name, _)| mini.names.get(name))
+        .map(|(name, _)| mini.names.get(name))
         .collect();
     let mut globals: Vec<GlobalState> = (0..state.global_count())
         .map(|index| state.global_at(index))
@@ -156,7 +156,7 @@ pub fn next_state(
                 })
         })
         .collect();
-    for (&name, &def) in &mini.globals {
+    for (name, &def) in mini.globals.iter() {
         let bald_macho_core::Def::Section { obj, .. } = def else {
             continue;
         };

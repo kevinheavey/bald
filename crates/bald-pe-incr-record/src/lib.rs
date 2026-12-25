@@ -77,11 +77,7 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
     };
     let used = |name: &[u8]| used_by(name, false);
     // A local import's pointer (`State::local_imports`).
-    let local_import = |name: &[u8], def: &Def| {
-        name.starts_with(b"__imp_")
-            && def.source().is_none()
-            && (inputs.import_thunks.get::<[u8]>(name) != Some(&def.rva))
-    };
+    let local_import = |name: &[u8], def: &Def| inputs.is_local_import(name, def);
     let member = |def: &Def| {
         (def.source_object()).is_some_and(|o| inputs.objects.get(o).is_some_and(|o| ObjectOrigin::of(o).on_demand()))
     };
@@ -376,6 +372,7 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
                     // A local import's pointer holds its address.
                     || inputs.definitions.contains_key([b"__imp_".as_slice(), name].concat().as_slice())
             },
+            local_import: &|name: &[u8], def: &Def| inputs.is_local_import(name, def),
         },
         &observed.into_inner(),
     );
@@ -547,12 +544,7 @@ fn local_imports(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> Vec<(u128, u32
         return Vec::new();
     }
     let names: FxHashSet<&[u8]> = (inputs.definitions.par_iter(par))
-        .filter(|(name, def)| {
-            name.starts_with(b"__imp_")
-                && def.source().is_none()
-                && (inputs.import_thunks.get::<[u8]>(name) != Some(&def.rva))
-                && !(inputs.import_slots).contains_key(&name[6..])
-        })
+        .filter(|(name, def)| inputs.is_local_import(name, def) && !inputs.import_slots.contains_key(&name[6..]))
         .map(|(name, _)| name)
         .collect();
     if names.is_empty() {
@@ -745,10 +737,10 @@ impl<'a> Registries<'a> {
     #[inline(always)]
     fn note(&mut self, object: &'a CoffObject<'_>, placements: &bald_pe_placements::Placements) {
         for (si, placement) in placements.iter().enumerate() {
-            if placement.dropped() || object.sections[si].characteristics & IMAGE_SCN_CNT_CODE != 0 {
-                continue;
-            }
-            if let Some(group) = bald_pe_incr_refs::policy::group_of(object.section_name_at(si)) {
+            let data = !placement.dropped() && object.sections[si].characteristics & IMAGE_SCN_CNT_CODE == 0;
+            // A reflow of the exception table, which is sorted, would clear the records earlier patches added.
+            let name = Some(object.section_name_at(si)).filter(|name| data && !exception_records(name));
+            if let Some(group) = name.and_then(bald_pe_incr_refs::policy::group_of) {
                 self.join(group, false);
             }
         }

@@ -94,7 +94,7 @@ fn main() {
         (fingerprint, start.elapsed().as_nanos())
     } else {
         let mut names = NameTable::default();
-        let seed: FxHashMap<_, _> = definitions
+        let seed: bald_macho_names::map::NameMap<Def> = definitions
             .iter()
             .map(|(name, symbol)| (names.intern_unchecked(name), Def::Absolute { value: symbol.n_value }))
             .collect();

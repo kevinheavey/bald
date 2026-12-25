@@ -50,10 +50,8 @@ pub fn referenced(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> (Vec<(u64, u3
         &mut keys,
         (inputs.definitions.par_iter(par)).filter_map(|(name, def)| {
             let target = name.strip_prefix(b"__imp_")?;
-            (def.source().is_none()
-                && (inputs.import_thunks.get::<[u8]>(name) != Some(&def.rva))
-                && !(inputs.import_slots).contains_key(target))
-            .then(|| (fx(target), u32::MAX))
+            (inputs.is_local_import(name, def) && !inputs.import_slots.contains_key(target))
+                .then(|| (fx(target), u32::MAX))
         }),
     );
     par.sort_unstable(&mut keys);

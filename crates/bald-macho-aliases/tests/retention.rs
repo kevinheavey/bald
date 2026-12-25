@@ -9,7 +9,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 struct Link {
     names: NameTable<'static>,
     roots: Vec<NameId>,
-    globals: FxHashMap<NameId, Def>,
+    globals: bald_macho_names::map::NameMap<Def>,
     commons: FxHashMap<NameId, Definition>,
     imports: FxHashMap<NameId, DylibOrdinal>,
 }
@@ -18,7 +18,7 @@ struct Link {
 fn link() -> Link {
     let mut names = NameTable::default();
     let roots: Vec<_> = (0..4).map(|i| names.intern_unchecked(format!("root{i}").as_bytes())).collect();
-    let globals = FxHashMap::from_iter([(roots[0], Def::Absolute { value: 77 })]);
+    let globals = bald_macho_names::map::NameMap::from_iter([(roots[0], Def::Absolute { value: 77 })]);
     let commons = FxHashMap::from_iter([(roots[1], Definition { size: 8, align: 8, private: false, object: 0 })]);
     let imports = FxHashMap::from_iter([(roots[2], DylibOrdinal::SELF)]);
     Link { names, roots, globals, commons, imports }

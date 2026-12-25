@@ -107,6 +107,10 @@ A patch of a link that removes unused code (`bald-pe-incr-live`) works like this
 - A name that the records do not explain links in full. So does a definition that goes while unused code still names it,
   as a full link reports an undefined symbol even there.
 
+For each `raw-dylib` block of a `windows-gnu` program, rustc has dlltool write an import library into the link's own temporary
+directory, and dlltool names the library's symbols after that path. A library that differs only in this counts as unchanged.
+Until 12-25 every link of such a program was full.
+
 rustc writes `-exclude-symbols` for each hidden symbol of a `windows-gnu` object. It only matters to a link that exports
 every definition by itself, so otherwise a patch ignores changes to it.
 

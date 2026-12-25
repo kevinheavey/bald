@@ -16,7 +16,7 @@ pub(crate) struct Request<'a> {
     pub mode: OutputMode,
     pub objects: &'a [MachoObject<'a>],
     pub names: &'a NameTable<'a>,
-    pub globals: &'a FxHashMap<NameId, Def>,
+    pub globals: &'a bald_macho_names::map::NameMap<Def>,
     pub commons: &'a FxHashMap<NameId, bald_macho_link_synthetics::common::Definition>,
     pub import_aliases: &'a FxHashMap<NameId, NameId>,
     pub import_ordinal: &'a FxHashMap<NameId, DylibOrdinal>,

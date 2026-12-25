@@ -271,7 +271,8 @@ fn pe_lld_link() {
     run_all(&links, &mode);
 }
 
-/// Wasm: a freestanding module exporting `det_entry`.
+/// Wasm: a freestanding module exporting `det_entry`, in both layouts. The
+/// default layout of a debug build follows from whether there is a cache.
 #[test]
 fn wasm32() {
     let probe = std::process::Command::new("clang")
@@ -290,20 +291,22 @@ fn wasm32() {
         &["clang++", "--target=wasm32"],
         &["-g", "-O1", "-DNO_TLS", "-ffunction-sections", "-fdata-sections"],
     );
-    let output = dir.join("out/det.wasm");
-    let links = [Link {
-        name: "wasm".into(),
-        dir: dir.to_owned(),
-        args: [
-            strings(&["-flavor", "wasm", "--no-entry", "--export=det_entry", "--gc-sections", "-o"]),
-            vec![output.display().to_string()],
-            strings(&objects),
-        ]
-        .concat(),
-        output,
-        extra: Vec::new(),
-        threads: Threads::Gnu,
-    }];
+    let links = [("incremental", "det.wasm"), ("no-incremental", "plain.wasm")].map(|(layout, output)| {
+        let output = dir.join("out").join(output);
+        Link {
+            name: format!("wasm-{layout}"),
+            dir: dir.to_owned(),
+            args: [
+                strings(&["-flavor", "wasm", "--no-entry", "--export=det_entry", "--gc-sections"]),
+                vec![format!("--{layout}"), "-o".into(), output.display().to_string()],
+                strings(&objects),
+            ]
+            .concat(),
+            output,
+            extra: Vec::new(),
+            threads: Threads::Gnu,
+        }
+    });
     run_all(&links, &mode);
 }
 

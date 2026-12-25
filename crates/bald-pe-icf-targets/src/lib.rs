@@ -202,14 +202,15 @@ pub fn resolve<'a>(
     phase("pe-icf-definitions");
     // A command absolute replaces native bindings, and repeated values keep
     // their last definition. The COFF carrier's low word is never its identity.
-    let mut overrides_inputs = false;
-    if let Some(command) = objects.first().filter(|object| bald_coff_types::SyntheticObject::Defsym.is(&object.name)) {
+    // Collection may have forgotten the input's definition already.
+    let command = objects.first().filter(|object| bald_coff_types::SyntheticObject::Defsym.is(&object.name));
+    let overrides_inputs = command.is_some();
+    if let Some(command) = command {
         for (index, symbol) in command.symbols.iter().enumerate() {
             let name = command.symbol_name(symbol);
             let value = command_absolute_values.get(index).copied().unwrap_or(u64::from(symbol.value));
             let target = Target::Absolute(value);
             if definitions.get(name) != Some(&target) {
-                overrides_inputs |= matches!(definitions.get(name), Some(Target::Section(..) | Target::Candidate(..)));
                 definitions.insert(name, target);
             }
         }

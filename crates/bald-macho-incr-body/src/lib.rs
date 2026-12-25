@@ -20,7 +20,7 @@ pub fn repair(
 ) -> Result<Vec<(u64, u64)>, String> {
     repair_headers(mini, image, relocated)?;
     let mut moved = FxHashMap::default();
-    for (&name, &def) in &mini.globals {
+    for (name, &def) in mini.globals.iter() {
         if !matches!(def, Def::Section { .. }) || mini.thunks.iter().any(|thunk| thunk.name == name) {
             continue;
         }

@@ -39,7 +39,7 @@ pub struct IncrementalSource<'link> {
     pub has_weak_rust_dylib_exports: bool,
     pub names: bald_macho_names::NameTable<'link>,
     pub object_names: bald_macho_names::ObjectNames,
-    pub globals: FxHashMap<bald_macho_names::NameId, bald_macho_core::Def>,
+    pub globals: bald_macho_names::map::NameMap<bald_macho_core::Def>,
     /// The output sections, without their atom lists.
     pub sections: Vec<bald_macho_core::OutSec>,
     pub imports: bald_macho_core::Imports,

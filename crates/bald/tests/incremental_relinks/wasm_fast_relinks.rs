@@ -543,6 +543,8 @@ fn only_outputs_left_alone_get_room_for_patches() {
         let output = t.path(directory).join("out.wasm");
         let bytes = std::fs::read(&output).unwrap();
         std::fs::remove_file(&output).unwrap();
+        // The new file can get the old one's inode. Its times tell them apart once the kernel's clock has ticked.
+        std::thread::sleep(std::time::Duration::from_millis(20));
         std::fs::write(output, bytes).unwrap();
     };
     for n in 1..4 {

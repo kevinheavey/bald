@@ -327,8 +327,8 @@ pub fn detail(
             String::from_utf8_lossy(key)
         ));
     }
-    // Slots reach to the next section start or pinned definition of
-    // another section, or the end of the run.
+    // Slots reach to the next section start, ordered entry or pinned
+    // definition of another section, or the end of the run.
     let anchored: Vec<(usize, u64)> = starts
         .iter()
         .filter_map(|(&si, &start)| Some((si, start?)))
@@ -345,6 +345,11 @@ pub fn detail(
     let mut bounds: Vec<(u64, usize)> = anchored.iter().map(|&(si, start)| (start, si)).collect();
     bounds.extend(pinned.iter().map(|&(si, rva, _)| (rva, si)));
     bounds.extend(given_up.iter().map(|&(_, rva)| (rva, usize::MAX)));
+    // An ordered table's entry has its own slot, though no name may say so.
+    bounds.extend((ordered.iter().filter(|row| row.len != 0)).map(|row| {
+        let base = state.outputs[row.output as usize].rva;
+        (base + row.offset, usize::MAX)
+    }));
     bounds.sort_unstable();
     let next_bound = |after: u64, own: usize, run_end: u64| {
         let at = bounds.partition_point(|b| b.0 <= after);

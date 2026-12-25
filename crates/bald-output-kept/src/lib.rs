@@ -152,28 +152,72 @@ pub fn record_placements(
 ) {
     let owners = owners(files, layout);
     let reach = resolution.gc_parents.as_deref().and_then(|p| Reach::new(p, &owners));
-    let kept = reach.and_then(|view| chains_with_owners(par, files, (layout, resolution), view));
-    let kept_empty = kept.as_ref() == Some(&Kept::default());
-    if !kept_empty {
-        Kept::write(kept.as_ref(), cache, generation);
-    }
-    if let Some(view) = reach {
-        view.write(cache, generation);
-    }
-    let placed = zeroed_placements(par, files, layout, &owners);
-    if !placed.is_empty() {
-        bald_elf_replace_zeroed::write(cache, generation, &placed);
-    }
+    // Beside each other: the output's writers keep the pool busy, and one after another these ended 40 ms after them on
+    // Zed, whose reach alone takes one thread 30 ms to store.
+    let chains = |par: &bald_par::Par| {
+        let kept = reach.and_then(|view| chains_with_owners(par, files, (layout, resolution), view));
+        let empty = kept.as_ref() == Some(&Kept::default());
+        if !empty {
+            Kept::write(kept.as_ref(), cache, generation);
+        }
+        empty
+    };
+    let zeroed = |par: &bald_par::Par| {
+        let placed = zeroed_placements(par, files, layout, &owners);
+        if !placed.is_empty() {
+            bald_elf_replace_zeroed::write(cache, generation, &placed);
+        }
+        placed.is_empty()
+    };
+    let store = |_: &bald_par::Par| {
+        if let Some(view) = reach {
+            view.write(cache, generation);
+        }
+    };
+    let ((), (kept_empty, zeroed_empty)) = par.join(store, |par| par.join(chains, zeroed));
     let routes = &layout.relocations.branch_routes;
     if !routes.is_empty() {
         bald_elf_replace_routes::Routes::new(routes.iter().map(|(_, to)| to).collect()).write(cache, generation);
     }
     let empty = bald_elf_replace_room::EmptyTables {
         kept: kept_empty.then_some(bald_elf_replace_room::NoKept),
-        zeroed: placed.is_empty().then_some(bald_elf_replace_room::NoZeroed),
+        zeroed: zeroed_empty.then_some(bald_elf_replace_room::NoZeroed),
         routes: routes.is_empty().then_some(bald_elf_replace_room::NoRoutes),
     };
     bald_elf_replace_room::write_with_tables(cache, generation, available_room(layout), empty);
+}
+
+/// Record the calls a GNU link made straight to hidden functions, by the relocations that a patch would not know to be
+/// such.
+pub fn record_calls(cache: bald_input_cache_state::CacheRecorder<'_>, files: &[FileRef<'_>], layout: &Layout<'_>) {
+    if layout.image.pie
+        && !layout.target.lld
+        && bald_input_cache_state::incremental_enabled(cache.read())
+        && layout.dynamic.info.as_ref().is_none_or(|info| !info.metadata.shared)
+        && let (Some(path), Some(keys)) = (cache.read().cache_path(), cache.name_hash_keys())
+    {
+        let metadata = layout.dynamic.info.as_ref().map(|info| &info.metadata);
+        let calls = metadata.and_then(|metadata| metadata.gnu_hidden_calls.as_deref());
+        let local = metadata.map_or(&[][..], |metadata| &metadata.gnu_local_calls);
+        bald_elf_replace_state::calls::write(
+            path,
+            cache.next_generation().0,
+            calls.into_iter().flatten().flatten().map(|&(target, source)| {
+                let object = files[source.file.index()];
+                let name = object.sym_name(&object.symbols[source.sym.index()]);
+                (
+                    (
+                        name.len() as u32,
+                        bald_input_name::name_bytes_hash(name),
+                        bald_input_name::name_confirm(keys, name),
+                    ),
+                    target.get(),
+                    source.file.get(),
+                    local.binary_search(&target).is_ok(),
+                )
+            }),
+        );
+    }
 }
 
 fn available_room(layout: &Layout<'_>) -> bald_elf_replace_room::Room {

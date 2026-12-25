@@ -1,4 +1,5 @@
 #![forbid(clippy::pub_use)]
+pub mod statements;
 use anyhow::Result;
 use bald_coff::CoffObject;
 use bald_pe_write_plan::{DebugPlan, OutSec, PeOptions};

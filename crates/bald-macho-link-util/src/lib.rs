@@ -74,7 +74,7 @@ fn half_needs_fixup(
     obj: &MachoObject<'_>,
     object_id: ObjectId,
     r: &RelocationInfo,
-    globals: &FxHashMap<NameId, Def>,
+    globals: &bald_macho_names::map::NameMap<Def>,
     object_names: &ObjectNames,
     imports: &FxHashMap<NameId, DylibOrdinal>,
     sec: &MachoSection,
@@ -136,7 +136,7 @@ pub struct PointerInputs<'a> {
     pub placements: &'a MachoPlacements,
     pub objects: &'a [MachoObject<'a>],
     /// Resolved definitions: a pointer to an absolute one is not slid.
-    pub globals: &'a FxHashMap<NameId, Def>,
+    pub globals: &'a bald_macho_names::map::NameMap<Def>,
     pub object_names: &'a ObjectNames,
     pub imports: &'a FxHashMap<NameId, DylibOrdinal>,
     pub text_segment_index: OutputSegmentId,

@@ -12,7 +12,6 @@ use bald_macho_core::{Def, OutSec};
 use bald_macho_ids::OutputSectionId;
 use bald_macho_names::NameId;
 use bald_macho_types::{S_REGULAR, S_THREAD_LOCAL_ZEROFILL, S_ZEROFILL};
-use rustc_hash::FxHashMap;
 
 /// A referenced section bound, defined once layout has placed the section.
 #[derive(Clone, Copy, Debug)]
@@ -116,7 +115,7 @@ pub fn parse(name: &[u8]) -> Option<(&str, &str, bool)> {
 pub fn plan(
     candidates: &[(NameId, &[u8])],
     out_secs: &mut Vec<OutSec>,
-    globals: &mut FxHashMap<NameId, Def>,
+    globals: &mut bald_macho_names::map::NameMap<Def>,
     routing: &bald_macho_section_renames::Routing<'_>,
 ) -> anyhow::Result<Boundaries> {
     let mut boundaries = Boundaries::default();
@@ -167,7 +166,7 @@ pub fn resolve(
     boundaries: &Boundaries,
     out_secs: &[OutSec],
     segments: &[(&str, u64, u64)],
-    globals: &mut FxHashMap<NameId, Def>,
+    globals: &mut bald_macho_names::map::NameMap<Def>,
 ) -> anyhow::Result<()> {
     for boundary in &boundaries.sections {
         let addr = boundary.address(out_secs);
