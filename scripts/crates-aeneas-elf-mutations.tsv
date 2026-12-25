@@ -982,3 +982,7 @@ GotWordsStored	got-types	src/words.rs	Word::Stored(address.wrapping_sub(self.thr
 GotWordsIndex	got-types	src/words.rs	else { Word::Stored(1) }	else { Word::Stored(0) }	[[1], [16]]	[[0], [16]]	GotEntries	number
 GotWordsBound	got-types	src/words.rs	Word::Loaded(Base::Module, 0), Word::Loaded(Base::Block, 0)	Word::Loaded(Base::Block, 0), Word::Loaded(Base::Module, 0)	[[16, 0], [17, 0]]	[[17, 0], [16, 0]]	GotEntries	index
 GotWordsDescriptor	got-types	src/words.rs	Variable::Own(address) => address.wrapping_sub(self.start)	Variable::Own(address) => address.wrapping_sub(self.thread)	16	18446744073709551504	GotEntries	descriptor
+GotRecordPacked	output-dyn-records	src/got.rs	if packed {	if !packed {	some 0	some 4096	GotRecords	recorded
+GotRecordImport	output-dyn-records	src/got.rs	self.imports.contains(&global) ||	self.imports.contains(&global) &&	some 0	some 4096	GotRecords	recorded
+GotRecordFixed	output-dyn-records	src/got.rs	bald_reloc_scan::GF_BASE_REL == 0	bald_reloc_scan::GF_BASE_REL != 0	some 0	some 4096	GotRecords	recorded
+GotRecordAddend	output-dyn-records	src/got.rs	value.wrapping_add(addend as u64)	value.wrapping_sub(addend as u64)	some 4104	some 4088	GotRecords	recorded
