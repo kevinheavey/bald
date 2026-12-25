@@ -375,6 +375,8 @@ pub fn apply_relocs_arm64(
     let out_addr = out_secs[pl.out_sec.index()].addr + pl.offset;
     let out_len = out.len();
     let last = Last::default();
+    let atom = bald_macho_ids::AtomId::new(oi, si);
+    let routes = context.thunks.routes(atom);
 
     // Process in FILE order: a pair's pseudo-entry (ADDEND, SUBTRACTOR)
     // precedes its partner in array order, not by address. An
@@ -399,9 +401,12 @@ pub fn apply_relocs_arm64(
         got_extern(Arch::Arm64, obj, sec, r)?;
         let names = Site::new(context, oi, r, &last);
         let fixup = names.fixup(out_addr, sec.addr, pending_addend);
-        let atom = bald_macho_ids::AtomId::new(oi, si);
-        let route =
-            |target| bald_macho_thunks::route(image, out_secs, context.thunks, (atom, idx), fixup.place, target);
+        let route = |target| {
+            if !routes {
+                return Ok(target);
+            }
+            bald_macho_thunks::route(image, out_secs, context.thunks, (atom, idx), fixup.place, target)
+        };
         if let Err(failure) = arm64::apply(out, fixup, &names, route)
             && !dtrace::<true>(out, fixup.at, obj, r)?
         {

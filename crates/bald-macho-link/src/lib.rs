@@ -513,12 +513,21 @@ fn link_unique<'link>(
     // them into compressed pages; patch links keep regular pages and the
     // reserve. An island between two functions keeps the first one's end:
     // count again once islands are placed.
-    let unwind_reserve = (synthetic.unwind.filter(|_| !opts.header.incremental))
-        .zip(arch.as_64())
-        .map(|(section, arch)| (section, out_secs[section.index()].extent, arch));
+    let unwind_reserve =
+        (synthetic.unwind.filter(|_| !opts.header.incremental)).zip(arch.as_64()).map(|(section, arch)| {
+            let inputs = bald_macho_unwind_bound::Inputs {
+                arch,
+                objects: &objects,
+                placements: &placements,
+                folds: &folds,
+                object_names: &object_names,
+                personality_indices: &pers_idx,
+            };
+            (section, out_secs[section.index()].extent, bald_macho_unwind_bound::Functions::read(par, &inputs))
+        });
     let size_unwind =
         |out_secs: &mut [bald_macho_core::OutSec], placements: &bald_macho_core::MachoPlacements| -> Result<()> {
-            let Some((section, reserve, arch)) = unwind_reserve else { return Ok(()) };
+            let Some((section, reserve, unwound)) = &unwind_reserve else { return Ok(()) };
             // No entry lies further from the first than the whole image,
             // aligned, by -sectalign too.
             let sectalign = args.sectalign.iter().map(|&(.., align)| align).max().unwrap_or(0);
@@ -526,19 +535,11 @@ fn link_unique<'link>(
                 let align = 1u64.checked_shl(section.align_pow2.max(sectalign).max(16)).unwrap_or(u64::MAX);
                 span.saturating_add(section.extent.allocated()).saturating_add(align)
             });
-            let inputs = bald_macho_unwind_bound::Inputs {
-                arch,
-                objects: &objects,
-                placements,
-                folds: &folds,
-                object_names: &object_names,
-                personality_indices: &pers_idx,
-            };
-            let counts = bald_macho_unwind_bound::counts(par, &inputs, span, pers_names.len());
+            let counts = unwound.counts(par, placements, span, pers_names.len());
             let size = u64::try_from(bald_macho_unwind_table::size_bound(counts))?;
             // The bound covers compressed pages, which can outgrow a regular
             // reserve of one or two entries by their table.
-            out_secs[section.index()].extent = if size > 0 { size.into() } else { reserve };
+            out_secs[section.index()].extent = if size > 0 { size.into() } else { *reserve };
             Ok(())
         };
     size_unwind(&mut out_secs, &placements)?;
