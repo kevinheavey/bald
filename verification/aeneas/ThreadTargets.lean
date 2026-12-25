@@ -132,5 +132,77 @@ theorem thread_targets (files : Slice (ObjectFile (σ := σ))) (res : bald_resol
     rw [e,ok.injEq,Option.some.injEq] at e1; subst e1
     rw [← e2]; simpa using m.2
 #print axioms thread_targets
+
+/-- If the search finds nothing, no element passed the test. -/
+theorem none_found {T P : Type} (pred : core.ops.function.FnMut P T Bool) (s : Slice T) (p : P) (own : ∀ x, Every (pred.call_mut p x) fun r => r.2 = p) :
+    ∀ (rest : List T) (i : Nat), s.val.drop i = rest →
+      Every (core.iter.traits.iterator.Iterator.find.default (core.iter.traits.iterator.IteratorSliceIter T) pred ⟨s,i⟩ p) fun r => r.1 = none → ∀ x ∈ rest, pred.call_mut p x = ok (false,p) := by
+  intro rest
+  induction rest with
+  | nil => intro i _; exact fun _ _ _ => by simp
+  | cons x rest ih =>
+    intro i e
+    obtain ⟨next_,e',_⟩ := LoopRounds.item s i x rest e
+    unfold core.iter.traits.iterator.Iterator.find.default
+    refine looped_ (Every.known (x := (some x,⟨s,i+1⟩)) next_ (Every.step fun (yes,q) e2 => ?_))
+    have : q = p := own _ _ e2
+    subst this
+    cases yes with
+    | true => exact Every.value fun no => by cases no
+    | false =>
+      refine Every.value ((ih (i+1) e').imp fun r h no y m => ?_)
+      rcases List.mem_cons.1 m with rfl | m
+      · exact e2
+      · exact h no y m
+
+/-- **A file that `keeps_all` lets through has no site that `tls::retain` would leave out**, if it is right that the file has no thread-local symbol of its own and the
+bits have every such global of the link. -/
+theorem kept_all (files : Slice (ObjectFile (σ := σ))) (res : bald_resolve_types.Resolution (σ := σ)) (flags : Slice Std.U8) (bits : Slice Std.U64) (file : Std.Usize) (o : ObjectFile (σ := σ))
+    (is : Slice.index_usize files file = ok o)
+    (features : bald_input_facts.symbol_features.SymbolFeatures.tls_symbols o.symbol_features = ok (some false) → ∀ y ∈ o.symbols.val, bald_elf_abi.Sym.sym_type y ≠ ok bald_elf_types.STT_TLS)
+    (marked : ∀ (id : GlobalId) j, GlobalId.index id = ok j → bald_reloc_recovery.tls.tls_global files res flags j = ok true →
+      bald_reloc_recovery.tls.keeps_all.closure.Insts.CoreOpsFunctionFnTupleShared6GlobalIdBool.call bits id ≠ ok false) :
+    Every (bald_reloc_recovery.tls.keeps_all files res bits file) fun yes => yes = true → ∀ n, ¬ Own files res flags file o n := by
+  unfold bald_reloc_recovery.tls.keeps_all
+  refine Every.known is (Every.step fun has e1 => Every.step fun same_ e2 => ?_)
+  refine Every.either (fun x => ?_) (fun _ => Every.value fun no => by cases no)
+  have no_own : has = some false := by
+    subst x
+    rcases has with _ | _ | _ <;> simp [core.option.PartialEqOption.eq,core.cmp.impls.PartialEqBool.eq] at e2 ⊢
+  subst no_own
+  refine Every.step fun row e3 => Every.known (x := ⟨row,0⟩) rfl (Every.step fun (found,_) e4 => Every.value fun yes => ?_)
+  have none_ : found = false := by simpa using yes
+  subst none_
+  have all : ∀ id ∈ row.val, bald_reloc_recovery.tls.keeps_all.closure.Insts.CoreOpsFunctionFnMutTupleShared6GlobalIdBool.call_mut bits id = ok (false,bits) := by
+    unfold core.slice.iter.IteratorSliceIter.any core.iter.traits.iterator.Iterator.any.default at e4
+    cases e5 : core.iter.traits.iterator.Iterator.find.default (core.iter.traits.iterator.IteratorSliceIter GlobalId)
+        bald_reloc_recovery.tls.keeps_all.closure.Insts.CoreOpsFunctionFnMutTupleShared6GlobalIdBool ⟨row,0⟩ bits <;> rw [e5] at e4 <;> simp at e4
+    rename_i r
+    obtain ⟨u,w⟩ := r
+    simp at e4
+    refine none_found _ row bits (fun x => ?_) row.val 0 rfl _ e5 e4.1
+    exact Every.step fun b _ => Every.value rfl
+  intro n own
+  unfold Own at own
+  split at own
+  · obtain ⟨y,a,b⟩ := own
+    refine features e1 y ?_ b
+    have inside : n.val < o.symbols.val.length := by
+      by_contra no
+      simp [Slice.index_usize,List.getElem?_eq_none (by omega : o.symbols.val.length ≤ n.val)] at a
+    simp [Slice.index_usize,List.getElem?_eq_getElem inside] at a
+    rw [← a]; exact List.getElem_mem _
+  · obtain ⟨row',m,id,j,a,b,c,d,e⟩ := own
+    rw [e3,ok.injEq] at a; subst a
+    have inside : m.val < row.val.length := by
+      by_contra no
+      simp [Slice.index_usize,List.getElem?_eq_none (by omega : row.val.length ≤ m.val)] at c
+    simp [Slice.index_usize,List.getElem?_eq_getElem inside] at c
+    refine marked id j d e ?_
+    have run := all id (by rw [← c]; exact List.getElem_mem _)
+    unfold bald_reloc_recovery.tls.keeps_all.closure.Insts.CoreOpsFunctionFnMutTupleShared6GlobalIdBool.call_mut at run
+    cases k : bald_reloc_recovery.tls.keeps_all.closure.Insts.CoreOpsFunctionFnTupleShared6GlobalIdBool.call bits id <;> rw [k] at run <;> simp at run
+    rw [run]
+#print axioms kept_all
 #print axioms drained
 end DroppedSites
