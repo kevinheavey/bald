@@ -306,3 +306,11 @@ pub fn macho_library(
     }
     command.args(arguments).env("BALD_CACHE", cache(dir, fresh)).output().unwrap()
 }
+
+/// `dir` as a process that runs in it names it, after which the default cache
+/// of a relative output is named: without the symbolic link in macOS's
+/// temporary path. Windows keeps the spelling it was given, and `canonicalize`
+/// would change that (`\\?\`, long names for short ones).
+pub fn working_directory(dir: &std::path::Path) -> std::path::PathBuf {
+    if cfg!(windows) { dir.to_owned() } else { dir.canonicalize().unwrap() }
+}
