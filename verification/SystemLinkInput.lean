@@ -220,10 +220,16 @@ private def readSymbol' (m : Machine) (sections : Array Contribution) (i : Nat) 
 def linkedSections (sections : List Section) : List (Nat × Nat) :=
   sections.zipIdx.filterMap fun (s,i) => if s.flags &&& 0x80 != 0 then some (i,s.link) else none
 
+/-- Add the sections that describe one of these, until there are no more. One can come before the section that it describes. -/
+def spread (links : List (Nat × Nat)) : Nat → List Nat → List Nat
+  | 0, members => members
+  | fuel+1, members =>
+    let more := links.foldl (fun ms (i,owner) => if ms.contains owner && !ms.contains i then ms++[i] else ms) members
+    if more.length == members.length then members else spread links fuel more
+
 /-- A section that describes a member of a group goes with it. LLD refuses the link instead, and GNU ld exports a
 definition in such a section with a meaningless address, or refuses a reference to it. -/
-def follow (links : List (Nat × Nat)) (members : List Nat) : List Nat :=
-  links.foldl (fun ms (i,owner) => if ms.contains owner then ms++[i] else ms) members
+def follow (links : List (Nat × Nat)) (members : List Nat) : List Nat := spread links links.length members
 
 /-- Read an object. The path is added later. -/
 def ObjectFile.decode (b : ByteArray) : Result ObjectFile := do
