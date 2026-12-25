@@ -1,0 +1,40 @@
+import LayoutSectionOverlap
+
+/-! One section of an ordinary link. The functions that must not run set its address to 0 and the end of the file to 9. -/
+open Aeneas Aeneas.Std Result bald_layout_section_overlap
+namespace AddressedCases
+instance : Foreign Unit where
+  type0 := Unit
+  type1 := Unit
+  type2 := Unit
+  type3 := Unit
+  type4 := Unit
+  type5 := Unit
+  type6 := Unit
+  type7 := Unit
+  type8 := Unit
+
+def outsecs (address : Std.U64) : Slice (bald_layout_merge_types.OutputSection (σ := Unit)) :=
+  .from [{ «name» := .from [] (by scalar_tac), flags := 2#u64, sh_type := 1#u32, script_command := none, align := 8#u64, size := 8#u64
+           entsize := 0#u64, addr := address, lma := (), offset := (), rank := 0#u16, mbind_node := 0#u16, inputs := ()
+           script_name_primary := false, backend_metadata := (), script_input_policy := () }] (by scalar_tac)
+
+instance : Calls Unit where
+  function0 _ _ _ _ := ok (.Ok ())
+  function1 segments _ := ok segments
+  function2 _ _ _ _ _ := ok (9#u64,outsecs 0#u64)
+  function3 _ _ _ := ok (.Ok (),outsecs 0#u64)
+  function4 _ _ := ok (.Ok ())
+  function5 _ _ _ _ := ok (.Ok none)
+
+def AddressedRoom : List Nat :=
+  match (make_room (σ := Unit) none (false,false) (.from [] (by scalar_tac)) (outsecs 8#u64) (.from [] (by scalar_tac)) 7#u64).match with
+  | .ok (finish,_,_) => [finish.val]
+  | _ => []
+
+def AddressedCheck : List Nat :=
+  match (check_sections (σ := Unit) () (outsecs 8#u64) (.from [] (by scalar_tac)) (true,.X86_64) (false,false,false) none).match with
+  | .ok (_,outs) => outs.val.map (·.addr.val)
+  | _ => []
+
+end AddressedCases

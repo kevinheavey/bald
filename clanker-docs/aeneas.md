@@ -1044,6 +1044,8 @@ The suite replaced 379 Kani harnesses:
 - [SegmentNumbers](../verification/aeneas/SegmentNumbers.lean): once empty sections have left the order, `renumber_segments` gives each segment the
   range of its sections that stay, and changes nothing else (`segments_kept`). Groups of notes keep the sections at their ends (`notes_kept`). It takes the new order
   as the old one without some sections, which `drop_empty_sections` has to show.
+- [Addressed](../verification/aeneas/Addressed.lean): the two functions that get the sections and segments to change after the address stage,
+  `make_room` and `check_sections`, leave those of an ordinary x86-64 link as they are (`room_kept`, `check_kept`).
 - [OrdinaryOptions](../verification/aeneas/OrdinaryOptions.lean): `options` gives a link the default addresses exactly if both page sizes are powers of
   two and no loaded section with bytes is aligned to more than a page. `OrdinaryStage.ready` derives from it what `placed` assumes of the options.
 - [OrdinaryStage](../verification/aeneas/OrdinaryStage.lean): `placed` joins DefaultOrder and DefaultStage. `arrange` returns, and if
