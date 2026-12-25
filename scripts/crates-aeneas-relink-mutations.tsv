@@ -158,3 +158,9 @@ KindLoaded	elf-replace-own	src/lib.rs	section.flags & (SHF_TLS | SHF_EXECINSTR) 
 KindRelro	elf-replace-own	src/lib.rs	&[RELOCATED, PATCHED]	&[DATA, PATCHED]	[some [2, 4], some [3, 4]]	[some [3, 4], some [3, 4]]	PlaceKinds	kinds_exact
 RelinkApart	elf-replace-churn	src/lib.rs	        apart &= seen.insert(item);	        apart = seen.insert(item);	some false	some true	RelinkOrder	reordered_known
 RelinkHanded	fast-relink-cache	src/retry.rs	    if files.is_empty() {	    if files.len() < 2 {	some true	some false	RelinkCalls	relink_known
+ReadsWide	size-readers	src/lib.rs	matches!(kind, R_X86_64_SIZE32 | R_X86_64_SIZE64)	kind == R_X86_64_SIZE32 && kind != R_X86_64_SIZE64	some true	some false	ReadersOfSize	reads_exact
+SizeUnknown	size-readers	src/lib.rs	if before(name) != Some(size)	if before(name).is_some_and(|old| old != size)	some [[2], [3]]	some [[2]]	ReadersOfSize	resized_exact
+SingleTwice	size-readers	src/lib.rs	            found.insert(name, None);	            let _ = name;	some [some none, some (some 6)]	some [some (some 7), some (some 6)]	ReadersOfSize	single_exact
+TablesOnce	size-readers	src/lib.rs	tables.dedup();	tables.reverse();	some (some [2, 4])	some (some [4, 4, 2])	ReadersOfSize	tables_exact
+TablesSpelled	size-readers	src/lib.rs	spelled(table, entry)? == name	spelled(table, entry)? != name	some (some [4])	some (some [2])	ReadersOfSize	tables_exact
+TablesUnread	size-readers	src/lib.rs	spelled(table, entry)? == name	spelled(table, entry) == Some(name)	some none	some (some [4])	ReadersOfSize	tables_exact

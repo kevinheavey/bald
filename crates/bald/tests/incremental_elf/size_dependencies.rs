@@ -146,3 +146,44 @@ fn both_size_widths_and_signed_addends_survive_provider_extent_edits() {
         }
     }
 }
+
+/// Both links re-place `callee` alone. The size that `_start` exits with is in a file that did not change, so the
+/// patch must ask for `_start` too. The first reader of a size has to be told to the cache by a full link.
+#[test]
+fn a_patch_that_replaces_a_function_repairs_the_readers_of_its_size() {
+    for driver in ["ld.bfd", "ld.lld"] {
+        let temp = fixture();
+        let dir = temp.path();
+        let linker = dir.join(format!("{driver}{}", std::env::consts::EXE_SUFFIX));
+        bald_test_support_base::fs::make_file_link(bald_test_support_base::bald_executable(), &linker).unwrap();
+        // Each ends in a return: Bald leaves a function in place if the code before it may run on into it.
+        let function = |name: &str, body: &str| {
+            let head =
+                format!(".section .text.{name},\"ax\",@progbits\n.globl {name}\n.type {name},@function\n{name}:");
+            let source = format!("{head}\n.cfi_startproc\n{body}\nret\n.cfi_endproc\n.size {name},.-{name}\n");
+            x86_64_object(dir, name, &format!("{source}.section .note.GNU-stack,\"\",@progbits\n"));
+        };
+        let start = |status: &str| {
+            function("_start", &format!("call callee\nmov ${status},%edi\nmov $60,%eax\nsyscall\n.quad callee"));
+        };
+        let run = |size: usize| {
+            function("callee", &".byte 0x90\n".repeat(size - 1));
+            let args = ["-static", "--incremental", "--eh-frame-hdr", "--no-fork", "--threads=1", "--stats"];
+            let files = ["-o", "app", "_start.o", "callee.o", "other.o"];
+            let cache = bald_test_support_incremental::cache(dir, false);
+            let log = checked(command_in(&linker, dir).args(args).args(files).env("BALD_CACHE", cache));
+            let status = std::process::Command::new(dir.join("app")).status().unwrap().code().unwrap();
+            (log.contains("replace-link:"), status)
+        };
+        function("other", ".quad _start");
+        start("7");
+        assert_eq!(run(6), (false, 7), "{driver}");
+        // Nothing reads a size, and the patch need not look for a reader.
+        assert_eq!(run(35), (true, 7), "{driver}");
+        start("callee@SIZE");
+        assert_eq!(run(35), (false, 35), "{driver}");
+        for size in [9, 150, 6, 196] {
+            assert_eq!(run(size), (true, size as i32), "{driver}");
+        }
+    }
+}

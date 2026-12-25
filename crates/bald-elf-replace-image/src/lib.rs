@@ -293,10 +293,7 @@ impl<'a> Image<'a> {
                 par.iter(tags).enumerate().filter_map(hit).collect()
             }
         };
-        let mut said: FxHashMap<&[u8], Option<Symbol>> = FxHashMap::default();
-        for (name, symbol) in hits {
-            said.entry(name).and_modify(|seen| *seen = None).or_insert(Some(symbol));
-        }
+        let said = bald_size_readers::single(hits);
         self.looked.with(|looked| {
             looked.extend(fresh.iter().map(|name| (name.to_vec(), said.get(name).copied())));
             found.extend(names.iter().filter_map(|name| Some((name.to_vec(), (*looked.get(*name)?)?))));

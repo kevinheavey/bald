@@ -3,7 +3,7 @@ use bald_elf_replace_copies::{Incumbent, LinkOrder, ObjectIndex, Told};
 use bald_elf_replace_eh::Selected;
 use bald_elf_replace_image::Image;
 use bald_elf_replace_object::Object;
-use bald_elf_replace_plan_definitions::Definitions;
+use bald_elf_replace_plan_definitions::{Definitions, Provided};
 use bald_elf_replace_refused::{Movement, Refused};
 use bald_elf_replace_reloc::Target;
 use bald_elf_replace_spans::{Spans, cursor::Cursor};
@@ -682,7 +682,7 @@ fn liveness(
     let mut definers = FxHashMap::default();
     for (k, (object, old)) in objects.iter().enumerate() {
         let mut exported = vec![false; object.elf.sections.len()];
-        for (name, &(section, _, _, _)) in &definitions[k].defined {
+        for (name, &Provided { section, .. }) in &definitions[k].defined {
             exported[section] |= options.exports.is_some_and(|added| added.contains(name));
             definers.entry(name.as_slice()).or_insert((k, section));
         }
@@ -804,7 +804,8 @@ fn lay_out(
         }
         // So does what the link folded into another object's section,
         // while it is still what is there: what it refers to may have moved.
-        let unfolded = |i: usize| defined.iter().any(|(name, &(at, ..))| at == i && options.unfold.contains(name));
+        let unfolded =
+            |i: usize| defined.iter().any(|(name, provided)| provided.section == i && options.unfold.contains(name));
         if let Some(&at) = old.folded.get(&i).filter(|_| !unfolded(i)) {
             (address[i], live[i]) = (Some(at), true);
             verify.push(i);
@@ -948,7 +949,7 @@ fn lay_out(
         }
     }
     let mut names = FxHashMap::default();
-    for (name, (section, value, (function, weak, visibility), size)) in defined {
+    for (name, Provided { section, value, size, function, weak, visibility }) in defined {
         let Some(base) = address.get(section).copied().flatten() else {
             continue;
         };

@@ -7,9 +7,28 @@ use bald_elf_replace_refused::{Movement, Refused};
 use bald_elf_types::{SHF_TLS, STB_WEAK, STT_FUNC, STT_TLS};
 use rustc_hash::{FxHashMap, FxHashSet};
 
-/// A provided global: its section, value, whether it is a function and
-/// whether weak, and its size.
-pub type Provided = (usize, u64, (bool, bool, u8), u64);
+/// A global that an object provides.
+#[derive(Clone, Copy)]
+pub struct Provided {
+    pub section: usize,
+    pub value: u64,
+    pub size: u64,
+    pub function: bool,
+    pub weak: bool,
+    pub visibility: u8,
+}
+impl Provided {
+    fn new(section: usize, symbol: &bald_elf_replace_elf::Symbol) -> Self {
+        Self {
+            section,
+            value: symbol.value,
+            size: symbol.size,
+            function: symbol.kind() == STT_FUNC,
+            weak: symbol.binding() == STB_WEAK,
+            visibility: symbol.visibility(),
+        }
+    }
+}
 /// Pinned section names and provided globals.
 pub struct Definitions {
     pub pinned_in: Vec<Vec<(u64, Pinned)>>,
@@ -51,15 +70,7 @@ pub fn definitions_of<'o>(
             let at = base.wrapping_add(symbol.value);
             let own = |value: u64| value == at || jumps.get(name) == Some(&(value, at));
             if image_globals.get(name).is_none_or(|g| own(g.value)) && claimed.insert(name) {
-                defined.insert(
-                    name.to_vec(),
-                    (
-                        section,
-                        symbol.value,
-                        (symbol.kind() == STT_FUNC, symbol.binding() == STB_WEAK, symbol.visibility()),
-                        symbol.size,
-                    ),
-                );
+                defined.insert(name.to_vec(), Provided::new(section, symbol));
             }
             continue;
         }
@@ -133,15 +144,7 @@ pub fn definitions_of<'o>(
             )
             .into());
         }
-        defined.insert(
-            name.to_vec(),
-            (
-                section,
-                symbol.value,
-                (symbol.kind() == STT_FUNC, symbol.binding() == STB_WEAK, symbol.visibility()),
-                symbol.size,
-            ),
-        );
+        defined.insert(name.to_vec(), Provided::new(section, symbol));
     }
     let mut aliases = FxHashMap::default();
     for (section, names) in pinned_in.iter().enumerate() {

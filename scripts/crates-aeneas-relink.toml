@@ -344,3 +344,22 @@ roots = ["crate::inspect", "crate::restore"]
 include = ["bald_input_fingerprint::SecFp", "bald_input_fingerprint::SectionCheck", "bald_input_fingerprint::FileSpan", "bald_input_fingerprint::_::eq", "bald_input_patch_spans::union::RegularWindows"]
 cases = "PlanVerdictCases"
 modules = { Straight = [], PlanVerdict = ["inspect_sound"] }
+
+[size-readers]
+roots = ["crate::reads_size", "crate::resized", "crate::single", "crate::tables"]
+include = ["bald_elf_types::_"]
+cases = "SizeReadersCases"
+modules = { Straight = [], IteratorStream = [], PartialLoop = [], ReadersOfSize = ["reads_exact", "resized_exact", "single_exact", "tables_exact"] }
+
+# No proof depends on a hash. The newest entry of a key comes first, and that is the one that `get` finds.
+[size-readers.models]
+"rustc_hash.FxHasher" = "Unit"
+"rustc_hash.FxHasher.Insts.CoreHashHasher.finish" = "fail"
+"rustc_hash.FxHasher.Insts.CoreHashHasher.write" = "fail"
+"rustc_hash.FxBuildHasher.Insts.CoreDefaultDefault.default" = "ok ()"
+"rustc_hash.FxBuildHasher.Insts.CoreHashBuildHasherFxHasher.build_hasher" = "fail"
+"U8.Insts.CoreHashHash.hash" = "fail"
+"Slice.Insts.CoreHashHash.hash" = "fail"
+"Shared0T.Insts.CoreHashHash.hash" = "fail"
+"std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"
+"std.collections.hash.map.HashMap.insert" = "fun m k v => do let old ← std.collections.hash.map.search (core.borrow.Borrow.Blanket K) corecmpEqInst k m.entries; ok (old, ⟨(k, v) :: m.entries⟩)"

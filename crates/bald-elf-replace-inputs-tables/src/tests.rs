@@ -75,6 +75,23 @@ fn unselected_members_cannot_supply_uses_when_the_changed_object_is_skipped() {
     });
 }
 #[test]
+fn users_are_the_recorded_objects_that_spell_a_name_and_unknown_without_every_input() {
+    bald_test_support_par::par(|par| {
+        let (symbols, strings) = symbols();
+        let mut tables = fixture(&symbols, &strings);
+        let users = |tables: &Tables<'_>, name: &str| {
+            let users = tables.users(par, &[name.as_bytes().to_vec()].into_iter().collect())?;
+            Some(users.into_iter().map(|(key, data)| (key, data.to_vec())).collect::<Vec<_>>())
+        };
+        let selected = vec![("archive(member.o)".to_string(), b"selected".to_vec())];
+        assert_eq!(users(&tables, "wanted"), Some(selected.clone()));
+        assert_eq!(users(&tables, "defined"), Some(selected));
+        assert_eq!(users(&tables, "want"), Some(Vec::new()));
+        tables.incomplete = Some("unreadable.o".into());
+        assert_eq!(users(&tables, "wanted"), None);
+    });
+}
+#[test]
 fn an_unreadable_input_cannot_prove_a_reference_absent() {
     bald_test_support_par::par(|par| {
         let (symbols, strings) = symbols();

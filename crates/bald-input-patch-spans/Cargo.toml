@@ -14,6 +14,7 @@ bald-elf-types.workspace = true
 bald-elf-x86-64.workspace = true
 bald-elf-ppc64.workspace = true
 bald-input-types.workspace = true
+bald-size-readers.workspace = true
 
 [lints]
 workspace = true

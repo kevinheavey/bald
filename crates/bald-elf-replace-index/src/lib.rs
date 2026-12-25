@@ -79,7 +79,7 @@ impl Lookup {
             let mut index = if rayon::current_num_threads() == 1 || self.globals.len() <= 1 {
                 let mut index = Vec::with_capacity(total);
                 for (k, found) in self.globals.iter().enumerate() {
-                    index.extend(found.iter().enumerate().map(|(at, g)| key(g.hash, k as u32, at as u32)));
+                    index.extend(rows(k, found));
                 }
                 index
             } else {
@@ -92,9 +92,7 @@ impl Lookup {
                     rest = after;
                 }
                 par.into_iter(places).zip(par.iter(&self.globals)).enumerate().for_each(|(k, (place, found))| {
-                    for (at, (slot, g)) in place.iter_mut().zip(found).enumerate() {
-                        *slot = key(g.hash, k as u32, at as u32);
-                    }
+                    place.iter_mut().zip(rows(k, found)).for_each(|(slot, row)| *slot = row);
                 });
                 index
             };
@@ -196,6 +194,11 @@ struct SortedIndex<T>(T);
 /// Each 16-byte row can be zero-initialized and sorted as a single integer.
 fn key(hash: u64, table: u32, global: u32) -> u128 {
     (u128::from(hash) << 64) | (u128::from(table) << 32) | u128::from(global)
+}
+
+/// The rows of one table's globals.
+fn rows(table: usize, found: &[Global]) -> impl Iterator<Item = u128> + '_ {
+    found.iter().enumerate().map(move |(at, global)| key(global.hash, table as u32, at as u32))
 }
 
 /// Exact names are checked by the caller.

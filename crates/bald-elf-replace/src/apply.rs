@@ -177,10 +177,7 @@ pub fn apply(
             for (r, rela) in relocations.iter().enumerate() {
                 // Only a full link can set the cache flag that makes later
                 // edits revisit unchanged readers of a symbol's size.
-                if !size_relocations
-                    && machine == Machine::X86_64
-                    && matches!(rela.kind, bald_elf_types::R_X86_64_SIZE32 | bald_elf_types::R_X86_64_SIZE64)
-                {
+                if !size_relocations && bald_size_readers::reads_size(arch, rela.kind) {
                     return Err("the first SIZE relocation needs a full link".into());
                 }
                 let (fields, target) = resolve(rela)?;

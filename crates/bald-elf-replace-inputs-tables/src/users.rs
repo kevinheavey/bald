@@ -12,21 +12,13 @@ impl<'a> Tables<'a> {
         if self.incomplete.is_some() || !self.lookup(par).unreadable().is_empty() {
             return None;
         }
-        let mut users = FxHashMap::default();
-        for name in names {
-            for (k, global) in self.named(par, name_hash(name)) {
-                let table = &self.tables[k];
-                let actual = global.name(table.symtab, table.strtab)?;
-                if let Some(key) = table.member.recorded.as_ref()
-                    && actual == name.as_slice()
-                {
-                    users.insert(k, (key.clone(), table.member.data));
-                }
-            }
-        }
-        let mut users: Vec<_> = users.into_iter().collect();
-        users.sort_unstable_by_key(|&(k, _)| k);
-        Some(users.into_iter().map(|(_, user)| user).collect())
+        let users = bald_size_readers::tables(
+            names.iter().map(Vec::as_slice),
+            |name| self.named(par, name_hash(name)),
+            |k, global| global.name(self.tables[k].symtab, self.tables[k].strtab),
+        )?;
+        let recorded = |k: usize| Some((self.tables[k].member.recorded.clone()?, self.tables[k].member.data));
+        Some(users.into_iter().filter_map(recorded).collect())
     }
 
     /// The objects the link has whose recorded key `wanted` takes: each

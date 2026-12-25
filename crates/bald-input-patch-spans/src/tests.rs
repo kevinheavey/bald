@@ -48,3 +48,21 @@ fn reject_bad_geometry_before_exposing_a_copy() {
     assert!(gap_copies(&windows, &[(1, 2), (2, 1)], 8).is_none());
     assert_eq!(spans(&gap_copies(&windows, &[(1, 1), (2, 2)], 8).unwrap()), [(4, 8, 1)]);
 }
+
+#[test]
+fn a_table_reports_that_it_reads_a_size() {
+    use bald_elf_types::{Arch, R_X86_64_64, R_X86_64_SIZE32, R_X86_64_SIZE64};
+    for (arch, kinds, reads) in [
+        (Arch::X86_64, [R_X86_64_64, R_X86_64_SIZE32, R_X86_64_64], true),
+        (Arch::X86_64, [R_X86_64_SIZE64, R_X86_64_64, R_X86_64_64], true),
+        (Arch::X86_64, [R_X86_64_64; 3], false),
+        (Arch::Aarch64, [R_X86_64_SIZE32, R_X86_64_SIZE64, R_X86_64_64], false),
+    ] {
+        for (alloc, before) in [(false, false), (true, false), (true, true)] {
+            let mut seen = before;
+            let records = kinds.iter().enumerate().map(|(i, &kind)| Some((8 * i as u64, kind, 0)));
+            relocations::windows_of(arch, records, 24, alloc, &mut seen).unwrap();
+            assert_eq!(seen, reads || before, "{kinds:?} {alloc}");
+        }
+    }
+}

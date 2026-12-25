@@ -10,7 +10,7 @@ use bald_elf_types::{
     R_RISCV_TLS_GOT_HI20, R_RISCV_TLSDESC_ADD_LO12, R_RISCV_TLSDESC_CALL, R_RISCV_TLSDESC_HI20,
     R_RISCV_TLSDESC_LOAD_LO12, R_RISCV_TPREL_ADD, R_RISCV_TPREL_HI20, R_RISCV_TPREL_LO12_I, R_RISCV_TPREL_LO12_S,
     R_X86_64_32, R_X86_64_32S, R_X86_64_64, R_X86_64_DTPOFF32, R_X86_64_DTPOFF64, R_X86_64_NONE, R_X86_64_PC32,
-    R_X86_64_PC64, R_X86_64_SIZE32, R_X86_64_SIZE64,
+    R_X86_64_PC64,
 };
 /// Window a relocation may have rewritten: relaxations touch a few bytes
 /// before the reloc (opcode/modrm rewrites reach back 4; TLS sequences 8
@@ -144,7 +144,7 @@ fn windows_for<const X86_ALLOC: bool>(
     };
     for relocation in relocations {
         let (offset, rtype, addend) = relocation?;
-        saw_sizes |= arch == Arch::X86_64 && matches!(rtype, R_X86_64_SIZE32 | R_X86_64_SIZE64);
+        saw_sizes |= bald_size_readers::reads_size(arch, rtype);
         let offset = usize::try_from(offset).ok()?;
         if alloc && arch == Arch::Riscv64 && rtype == R_RISCV_ALIGN {
             let end = usize::try_from(addend)

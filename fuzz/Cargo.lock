@@ -3074,6 +3074,7 @@ dependencies = [
  "bald-elf-types",
  "bald-elf-x86-64",
  "bald-input-types",
+ "bald-size-readers",
 ]
 
 [[package]]
@@ -5865,6 +5866,14 @@ dependencies = [
 [[package]]
 name = "bald-shared-prefix"
 version = "1.0.0"
+
+[[package]]
+name = "bald-size-readers"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-types",
+ "rustc-hash",
+]
 
 [[package]]
 name = "bald-special-output"

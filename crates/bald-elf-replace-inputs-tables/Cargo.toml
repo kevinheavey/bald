@@ -22,6 +22,7 @@ bald-par.workspace = true
 memchr.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
+bald-size-readers.workspace = true
 
 [dev-dependencies]
 bald-test-support-par.workspace = true

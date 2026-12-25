@@ -19,7 +19,7 @@ The verdict is a first reading until a row says "gone". "Covered" means that a n
 | --- | --- | --- | --- |
 | `Headers`, `HeaderOrder`, `HeaderVisibility` | Layout leaves room for exactly the program headers that the writer makes, in the order of GNU ld or LLD | 17 | Gone: `HeaderCount`, `HeaderRows`, `SectionPlan`, and `dyn_headers_native.py` for the order |
 | `ScanPaths`, `DeferredSites` | The relocation scan asks for the right GOT slots, imports and IFUNC entries on 21 machines | 13 | Partly covered for x86-64 (`ScanFile`, `LibraryNotes`). Rewrite the rest |
-| `DemandPaths`, `DemandGates`, `DemandCache` | An incremental link patches the readers of a symbol whose size changed | 11 | Rewrite |
+| `DemandPaths`, `DemandGates`, `DemandCache` | An incremental link patches the readers of a symbol whose size changed | 11 | Gone: `ReadersOfSize`, `CacheHeadEncode` and tests for the calls |
 | `Transaction`, `LinkTransactionSites` | A link is published, or rolled back and its cache withdrawn, in the right order | 11 | Rewrite by the names of the calls |
 | `MergePacking`, `MergeLookup` | Each input section gets its output section, its offset and its padding | 10 | Covered: `ChunkPlaces`, `ChunkTypes`, `OffsetAssign`, `StoreInput`, `CodeFill`, `SlotRung` |
 | `PlacementScript`, `HeaderFloor` | A script's layout is accepted only when nothing moves any more and the header table fits | 9 | Gone: `HeaderRounds`, `DynOperators`, and tests for long chains of counters and the carry-over of MEMORY regions |

@@ -45,6 +45,7 @@ bald-elf-replace-state-words.workspace = true
 bald-elf-replace-tables.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
+bald-size-readers.workspace = true
 
 [lints]
 workspace = true

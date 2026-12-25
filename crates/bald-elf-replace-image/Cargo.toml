@@ -20,6 +20,7 @@ bald-elf-replace-kept.workspace = true
 bald-elf-replace-elf.workspace = true
 bald-elf-replace-arch.workspace = true
 rustc-hash.workspace = true
+bald-size-readers.workspace = true
 
 [dev-dependencies]
 bald-test-support-par.workspace = true

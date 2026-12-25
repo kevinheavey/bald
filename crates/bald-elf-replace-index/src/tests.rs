@@ -115,7 +115,8 @@ fn reading_globals_keeps_symbol_positions_weak_uses_and_invalid_name_filtering()
 
 #[test]
 fn named_preserves_order_across_empty_and_uneven_tables() {
-    bald_test_support_par::par(|par| {
+    let one = rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap();
+    let order = |par: &bald_par::Par| {
         let mut lookup = fixture();
         lookup.globals.clear();
         lookup.archives.clear();
@@ -136,7 +137,10 @@ fn named_preserves_order_across_empty_and_uneven_tables() {
             let last = (hash == 3).then_some((3, 42));
             assert!(lookup.named(par, hash.into()).map(|(k, g)| (k, g.symbol)).eq(first.chain(last)));
         }
-    });
+    };
+    // One thread fills the index in another way.
+    bald_test_support_par::install(&one, order);
+    bald_test_support_par::par(order);
 }
 
 #[test]

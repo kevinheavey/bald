@@ -143,17 +143,16 @@ The [Aeneas check](aeneas.md) freshly extracts the production code.
 | Boundary | Checked connection |
 | --- | --- |
 | Lookup, pin publication and budgets | The existing [matching](link-closure-mir.md), [publication](link-prefilter.md) and [threshold](link-adoption.md) refinements supply the shared contracts. |
-| Old symbol eligibility and the resize callback | [LinkDemandRefines](../verification/aeneas/LinkDemandRefines.lean) proves the translated functions for arbitrary records. Its list scan composes the extracted callback with models of ordered iteration, membership and optional lookup. |
+| Old symbol eligibility | [LinkDemandRefines](../verification/aeneas/LinkDemandRefines.lean) proves the translated function for arbitrary records. |
+| Readers of a size, resized names and their readers | [ReadersOfSize](../verification/aeneas/ReadersOfSize.lean) proves the functions of `bald-size-readers`: the two relocation types, the names whose old size is missing or different, that a name with several old definitions has no size, and that all tables which spell a name are found, or none is answered if a candidate cannot be read. |
 | Ordinary and exported symbol rows | [LinkDemandRowsRefines](../verification/aeneas/LinkDemandRowsRefines.lean) proves all fields of both rows from [Definition::rows](../crates/bald-elf-replace-symtab/src/definition.rs) for nonlocal, non-TLS symbols. This includes the checked addition and the error result on overflow. |
 | SIZE32 and SIZE64 | [LinkRepairSize](../verification/aeneas/LinkRepairSize.lean) proves the translated relocation writer against the field contract, including refusal, short buffers and wraparound. The model for Rust's wrapping signed addition uses Aeneas unsigned wrapping addition and a cast. |
-| Cache and duplicate old names | [DemandCache](../verification/aeneas/control/DemandCache.lean) checks the selected ULLBC operands for the size-table fold, cache flag load and store, and duplicate handling. |
-| Callers | [DemandGates](../verification/aeneas/control/DemandGates.lean) and [DemandPaths](../verification/aeneas/control/DemandPaths.lean) check selected decisions, typed operands and normal paths through the scans, definition insertions, lookup, retry and first-use guard. |
+| Cache flag | [CacheHeadEncode](../verification/aeneas/CacheHeadEncode.lean) and [CacheHead](../verification/aeneas/CacheHead.lean) prove the byte that the flag has in the cache, in both directions. |
+| Callers | The tests in `size_dependencies.rs` and `size_observers_folds_and_branch_graphs.rs`. That a size change asks for its readers before anything is written, that the first reader of a size needs a full link, and that the flag is set where a table has such a relocation are not proved. |
 
-The control checks observe projections of the compiler's normal paths.
-They leave the effects of general Rust services such as maps, concurrency
-and I/O outside the proof. The two Lean versions use the same contract
-sources. The trust boundary includes the compiler, Charon, Aeneas and
-the library models.
+General Rust services such as maps, concurrency and I/O are outside the
+proof. The two Lean versions use the same contract sources. The trust
+boundary includes the compiler, Charon, Aeneas and the library models.
 
 ## Scope and assumptions
 

@@ -1,11 +1,8 @@
-import Resize
 import GlobalSize
 import LinkDemandMir
 
-open Aeneas Aeneas.Std Result bald_elf_replace
+open Aeneas Aeneas.Std Result
 namespace LinkDemand.Extracted
-abbrev Symbol := bald_elf_replace_elf.Symbol
-abbrev Pinned := bald_elf_replace_copies.entry.Pinned
 
 open bald_elf_replace_image in
 theorem eligible (s : bald_elf_replace_image.bald_elf_replace_elf.Symbol) :
@@ -29,48 +26,5 @@ theorem eligible (s : bald_elf_replace_image.bald_elf_replace_elf.Symbol) :
     bald_elf_types.SHN_UNDEF,shift,lift,bind_ok]
   split_ifs <;> simp [eq,hv,vis,bne_iff_ne] at * <;> grind
 
-/-- Standard Option::is_none_or with the extracted closure. -/
-def check (p : Pinned) (old : Option Symbol) : Result Bool :=
-  match old with
-  | none => ok true
-  | some s => patch.closure_31.Insts.CoreOpsFunctionFnOnceTupleShared8SymbolBool.call_once p s
-
-theorem changed (p : Pinned) (old : Option Symbol) :
-    check p old = ok (Mir.resized (old.map fun s => s.size.val) p.size.val) := by
-  cases old with
-  | none => rfl
-  | some s =>
-    have eq (a b : Std.U64) : a = b ↔ a.val = b.val :=
-      ⟨congrArg UScalar.val, UScalar.eq_of_val_eq⟩
-    simp [check,Mir.resized,patch.closure_31.Insts.CoreOpsFunctionFnOnceTupleShared8SymbolBool.call_once]
-    exact Bool.eq_iff_iff.mpr (by simp [eq])
-
-/-- The rows are in the iteration order of the flattened definition maps.
-Keys denote exact byte spellings. Model the two independent membership
-and image lookups, preserving the order and multiplicity of pushes. -/
-def scan (seen : List Nat) (old : Nat → Option Symbol) :
-    List (Nat × Pinned) → Result (List Nat)
-  | [] => ok []
-  | (k,p) :: rs => do
-    if seen.contains k then scan seen old rs
-    else
-      let add ← check p (old k)
-      let rest ← scan seen old rs
-      ok (if add then k :: rest else rest)
-
-theorem pending (seen : List Nat) (old : Nat → Option Symbol) (rs : List (Nat × Pinned)) :
-    scan seen old rs = ok (Mir.pending Prod.fst (fun r => r.2.size.val)
-      (fun k => (old k).map fun s => s.size.val) rs seen) := by
-  induction rs with
-  | nil => rfl
-  | cons r rs ih =>
-    rcases r with ⟨k,p⟩
-    cases held : seen.contains k <;>
-      simp only [scan,held,changed,ih,Mir.pending,List.filter_cons,Bool.not_true,Bool.not_false,
-        Bool.false_eq_true,↓reduceIte,bind_ok]
-    split <;> simp
-
 #print axioms eligible
-#print axioms changed
-#print axioms pending
 end LinkDemand.Extracted

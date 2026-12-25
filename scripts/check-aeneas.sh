@@ -124,16 +124,12 @@ control_check() {
         Decision BooleanChanges Scalar ByteCases \
         DynImportsMir DynLayoutMir DynEmitMir DynFlowMir \
         ElfExpr PltFields RelaFields DynHeadersRust DynScratchMir
-    local modules=(DemandCache)
-    audit_modules DemandCache header_eq table_eq previous_eq
-    modules=(DemandGates)
-    audit_modules DemandGates resized_eq scan_eq first_eq
-    modules=(DeferredSites)
+    local modules=(DeferredSites)
     audit_modules DeferredSites record_eq report_eq
     run_wave header_layout scan_locations control_restart_gates lto_resolution control_shard_guards
     # These checks only read the compiled modules. Keep each Lean process
     # independent so a failed proof or mutation test fails the whole batch.
-    printf '%s\n' Dispatch Transaction Publication Movement Selection DemandPaths Retention Planner \
+    printf '%s\n' Dispatch Transaction Publication Movement Selection Retention Planner \
         Tables Imports Layout Emit Tls GotFlow FlowSlots Flow Placement \
         Records Wire WireSwap MergeLookup MergePacking BackendRoutes AuthPaths \
         ScanPaths ScratchPaths ArchivePaths ArchiveQueue ArchivePublication Occurrences ShardWorker ShardSlots ShardInit ShardSpelling ShardBinding \
@@ -256,17 +252,11 @@ movement() {
     refines PerformancePolicy LinkAdoption bytes objects
     translate elf_replace_index elf-replace-index --start-from crate::matching
     refines ElfReplaceIndex LinkClosure exact_matching key_fields
-    # Translate the actual is_none_or callback on the two production records.
-    frontend --no-code-duplication --start-from crate::patch --include bald_elf_replace_elf::Symbol \
-        --include bald_elf_replace_copies::entry::Pinned --dest-file "$out/resize.llbc" \
-        -- --locked -p bald-elf-replace --lib --no-default-features
-    "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error -strict-joins \
-        -focus-function 'patch::{impl * for *::{closure#31}<*>}::call_once' -dest . resize.llbc
     translate global_size elf-replace-image --no-code-duplication --start-from crate::eligible \
         --include bald_elf_replace_elf --include bald_elf_types
     cp "$v/LinkDemandMir.lean" "$src/LinkDemandRefines.lean" .
-    local modules=(GlobalSize Resize LinkDemandMir LinkDemandRefines)
-    audit_modules LinkDemand.Extracted eligible changed pending
+    local modules=(GlobalSize LinkDemandMir LinkDemandRefines)
+    audit_modules LinkDemand.Extracted eligible
     translate symbol_rows elf-replace-symtab --no-code-duplication \
         --start-from crate::definition::Definition::rows \
         --include bald_elf_replace_elf --include bald_elf_types

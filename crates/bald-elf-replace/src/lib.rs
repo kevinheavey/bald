@@ -318,13 +318,10 @@ pub fn patch(
         let pending = || plan.defined.iter().flatten().filter(|(name, _)| !movable.contains(*name));
         let names = pending().map(|(name, _)| name.as_slice()).collect();
         let previous = image.globals(par, &names);
-        let mut resized = Vec::new();
-        for (name, symbol) in pending() {
-            if previous.get(name).and_then(Option::as_ref).is_none_or(|old| old.size != symbol.size) {
-                resized.push(name.clone());
-            }
-        }
+        let sizes = pending().map(|(name, symbol)| (name.as_slice(), symbol.size));
+        let resized = bald_size_readers::resized(sizes, |name| Some(previous.get(name)?.as_ref()?.size));
         if !resized.is_empty() {
+            let resized = resized.into_iter().map(<[u8]>::to_vec).collect();
             return Err(Refused::Moves(bald_elf_replace_refused::Movement::Addresses(resized)));
         }
     }
