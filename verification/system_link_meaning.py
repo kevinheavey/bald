@@ -745,6 +745,88 @@ def details(linkers, checker, folder):
     return wrong
 
 
+def leftovers(linkers, checker, folder):
+    """Requests that glibc refuses at the start, although nothing in the file needs them: a linker left them behind. The files have one object more than the
+    command that they are checked against, so that its entry for the loader is such a request."""
+    folder.mkdir()
+    note = '.section .note.GNU-stack,"",@progbits\n'
+    assemble = lambda name, text: run("as", "-o", folder/f"{name}.o", source=text+note)
+    pointer = lambda name: f".data\n.balign 8\n.quad {name}\n"
+    assemble("b", ".globl g,k\n.type g,@function\n.type k,@function\ng: ret\nk: ret\n")
+    (folder/"map").write_text("V1 { g; };\nV2 { k; };\n")
+    run("ld.bfd", "-shared", "-soname", "b.so", "--version-script", folder/"map", folder/"b.o", "-o", folder/"b.so")
+    assemble("old", ".globl old\n.type old,@function\nold: ret\n.symver old,x@V1\n.globl z\n.type z,@function\nz: ret\n")
+    (folder/"old.map").write_text("V0 { z; };\nV1 { global: x; local: old; };\n")
+    run("ld.bfd", "-shared", "-soname", "old.so", "--version-script", folder/"old.map", folder/"old.o", "-o", folder/"old.so")
+    assemble("late", ".globl late\n.type late,@function\nlate: jmp x@PLT\n")
+    run("ld.bfd", "-shared", "-soname", "late.so", folder/"late.o", "-o", folder/"late.so")
+    assemble("two", ".globl one,two\n.type one,@function\n.type two,@function\none: ret\ntwo: ret\n.symver one,f@P1\n.symver two,f@@P2\n")
+    (folder/"two.map").write_text("P1 { local: one; two; };\nP2 { global: f; } P1;\n")
+    run("ld.bfd", "-shared", "-soname", "two.so", "--version-script", folder/"two.map", folder/"two.o", "-o", folder/"two.so")
+    assemble("f", ".globl uses\nuses: call f@PLT\nret\n")
+    assemble("old-f", ".weak before\n.symver before,f@P1\n.data\n.balign 8\n.quad before\n")
+    assemble("a", ".globl a\na: call g@PLT\nret\n")
+    assemble("k", pointer("k"))
+    assemble("keep", ".globl keep\n"+pointer("x").replace(".quad", "keep: .quad"))
+    assemble("kept", ".globl kept\n.symver y,x@V1\n"+pointer("y").replace(".quad", "kept: .quad"))
+    # Section collection drops the only use of `x`.
+    dead = '.globl _start\n_start: call {}@PLT\nret\n.section .text.dead,"ax",@progbits\n.quad x\n'
+    assemble("m", dead.format("late"))
+    assemble("n", dead.format("z"))
+    program = ["-pie", "--gc-sections", "--dynamic-linker", "/lib64/ld-linux-x86-64.so.2", "-z", "lazy"]
+    rows = lambda f: {m[2]: int(m[1]) for m in re.finditer(r"^ *(\d+): .* (?:UND|\d+) ([^\s@]+)", subprocess.run(["readelf", "--dyn-syms", "-W", f], text=True, capture_output=True, check=True).stdout, re.M)}
+    start = lambda f, name: int(re.search(rf" {re.escape(name)} +\w+ +\w+ (\w+)", subprocess.run(["readelf", "-SW", f], text=True, capture_output=True, check=True).stdout)[1], 16)
+    wrong = []
+
+    def judged(name, args, *copies):
+        paths = []
+        for n, data in enumerate(copies):
+            paths.append(folder/f"{name}-{n}")
+            paths[-1].write_bytes(data)
+        p = subprocess.run([checker, "--copies", folder/name, *paths, "--", *args], text=True, capture_output=True)
+        return [row.split(": ", 1)[1] if ": " in row else row.split(" ")[0] for row in p.stdout.splitlines()] or [p.stderr.strip()]
+
+    for who in ("gnu", "bald"):
+        def link(name, args, more):
+            run(*linkers[who], *args, *more, f"-Map={folder/'places'}", "-o", folder/name)
+            (folder/f"{name}.parts").write_text(parts((folder/"places").read_text()))
+            return bytearray((folder/name).read_bytes()), rows(folder/name)
+
+        # A version that the library has, but for another name.
+        args = ["-shared", "--hash-style=gnu", folder/"a.o", folder/"b.so"]
+        data, row = link(f"version-{who}", args, [folder/"k.o"])
+        symbols, versions = start(folder/f"version-{who}", ".dynsym"), start(folder/f"version-{who}", ".gnu.version")
+        data[symbols+24*row["k"]:symbols+24*row["k"]+4] = data[symbols+24*row["g"]:symbols+24*row["g"]+4]
+        same = data[:]
+        same[versions+2*row["k"]:versions+2*row["k"]+2] = data[versions+2*row["g"]:versions+2*row["g"]+2]
+        if (got := judged(f"version-{who}", args, same, data)) != ["means", "dynamic symbols"]:
+            wrong.append((who, "version", got))
+        # A version with the mark for a hidden one. The loader ignores the mark, but other readers see a name without a version.
+        marked = same[:]
+        marked[versions+2*row["k"]+1] |= 0x80
+        if (got := judged(f"version-{who}", args, marked)) != ["dynamic symbols"]:
+            wrong.append((who, "mark", got))
+        # One object needs the default version of a name, and another can do without an old one. Such a file is right.
+        args = ["-shared", folder/"f.o", folder/"old-f.o", folder/"two.so"]
+        run(*linkers[who], *args, "-o", folder/f"two-{who}")
+        shown = subprocess.run([checker, folder/f"two-{who}", "--", *args], text=True, capture_output=True).stdout
+        if not shown.startswith("means"):
+            wrong.append((who, "two versions", shown))
+        # The library that wants the name only calls it, perhaps never, and this entry needs it at the start.
+        args = [*program, folder/"m.o", folder/"late.so", "--unresolved-symbols=ignore-in-shared-libs"]
+        data, row = link(f"late-{who}", args, ["-u", "keep", folder/"keep.o", "--unresolved-symbols=ignore-all"])
+        if (got := judged(f"late-{who}", args, data)) != ["dynamic symbols"]:
+            wrong.append((who, "late", got))
+        # The library has the name only with a hidden version, which a request without a version does not find.
+        args = [*program, folder/"n.o", folder/"old.so"]
+        data, row = link(f"hidden-{who}", args, ["-u", "kept", folder/"kept.o"])
+        at = start(folder/f"hidden-{who}", ".gnu.version")+2*row["x"]
+        data[at:at+2] = b"\1\0"
+        if (got := judged(f"hidden-{who}", args, data)) != ["dynamic symbols"]:
+            wrong.append((who, "hidden", got))
+    return wrong
+
+
 def limits(linkers, checker, folder):
     """A library defines the names of the limits of the image. Linkers then export their own ones, which nobody relies on."""
     folder.mkdir()
@@ -859,6 +941,8 @@ def main():
         require(not wrong, f"the bit of -z unique: {wrong}")
         wrong = details(linkers, checker, Path(root)/"details")
         require(not wrong, f"not only the right files are accepted: {wrong}")
+        wrong = leftovers(linkers, checker, Path(root)/"leftovers")
+        require(not wrong, f"requests that a loader refuses: {wrong}")
         wrong = limits(linkers, checker, Path(root)/"limits")
         require(not wrong, f"limits of the image: {wrong}")
     require(not bad, f"{bad} problems")
