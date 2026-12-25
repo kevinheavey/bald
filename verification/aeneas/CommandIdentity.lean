@@ -258,7 +258,7 @@ theorem set_identity {v : Str} {x : String} {id : ByteArray} (t : Text v ("0x" +
     {b : Bald σ} (h : Carries s b) : ∃ layout,
       bald_args_tables.choice.set (str "--build-id") v b.input b.common b.layout b.link = ok (true,b.input,b.common,layout,b.link) ∧
       Carries (s.finishing ({· with buildId := some (.bytes id)})) {b with layout} ∧
-      ∀ k, Spare b k → Spare {b with layout} k := by
+      ∀ {m} k, Spare b k m → Spare {b with layout} k m := by
   have old := h.more
   have finish := h.finish
   obtain ⟨out,made,is⟩ := bytes_ok t read

@@ -181,7 +181,10 @@ def chose : Choice → State → LinkObjects.ResultOf State
   | .Undefined .IgnoreInSharedLibs, s => pure ((s.undefined true).loading ({· with openLibraries := some true}))
   | .Undefined .ReportAll, s => pure ((s.undefined true).loading ({· with openLibraries := some false}))
   | .Undefined .Default, _ => invalid "no word asks for this"
-  | .Identity hash, s => pure (s.finishing ({· with buildId := hash.bind hashed}))
+  | .Identity x, s => pure (s.finishing ({· with buildId := match x with
+      | .Off => none
+      | .Random => some .uuid
+      | .Hash h => hashed h}))
   | .Compression .None, s => pure (s.finishing ({· with compress := false}))
   | .Compression .Zlib, s => pure (s.finishing ({· with compress := true}))
   | .Compression .Zstd, _ => invalid "zstd"
@@ -223,8 +226,9 @@ theorem read_choice {w x : String} {c} (h : choice w x = some c) :
     · equal "unresolved-symbols=report-all", "unresolved-symbols", "report-all"
     · equal "unresolved-symbols=ignore-in-object-files", "unresolved-symbols", "ignore-in-object-files"
     · equal "unresolved-symbols=ignore-in-shared-libs", "unresolved-symbols", "ignore-in-shared-libs"
-  · obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := value
+  · obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := value
     · equal "build-id=none", "build-id", "none"
+    · equal "build-id=uuid", "build-id", "uuid"
     · equal "build-id=sha1", "build-id", "sha1"
     · equal "build-id=tree", "build-id", "tree"
     · equal "build-id=md5", "build-id", "md5"
