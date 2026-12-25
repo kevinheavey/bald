@@ -1,0 +1,224 @@
+import SymbolKinds
+import ClaimRows
+import PartialLoop
+import ParLaws
+
+/-! The strong references that `collect_object_seed` queues before the scan of the archives: one for each undefined global symbol of an object
+whose name is in the table. -/
+set_option linter.unusedTactic false
+set_option linter.unreachableTactic false
+open Aeneas Aeneas.Std Result ControlFlow bald_resolve_extract_pipeline
+open bald_resolve_extract_pipeline.bald_elf_abi (Sym)
+open bald_resolve_extract_pipeline.bald_input_types (ObjectFile)
+open bald_resolve_extract_pipeline.bald_input_facts.member (GsymMeta)
+open bald_resolve_extract_pipeline.bald_resolve_lazy_table (LazyTable EntryRef)
+open bald_resolve_extract_pipeline.bald_resolve_extract_queue (QueueEntry)
+namespace SeedRows
+open PartialLoop (bound)
+open AppendRows (Gives)
+variable {σ : Type} [Foreign σ] [Calls σ]
+
+abbrev Seed := bald_resolve_extract_seed_inputs.FileSeed
+private theorem ok_inj {α : Type} {x y : α} (h : (ok x : Result α) = ok y) : x = y := by simpa using h
+
+/-- What a symbol with the entry `e` adds to the queue: a strong undefined one adds its reference. -/
+def Adds (t : LazyTable) (file : Std.Usize) (s : Sym) (e : EntryRef) (qs : List QueueEntry) : Prop :=
+  if s.st_shndx.val = 0 ∧ s.st_info.val / 16 ≠ 2 then ∃ q, QueueEntry.reference_from t e file = ok q ∧ qs = [{ q with «local» := s.st_other &&& 3#u8 != 0#u8 }] else qs = []
+
+/-- Nothing but the queue and the names of the reports is looked at here. -/
+def Kept (seed seed' : Seed) : Prop := seed'.queue = seed.queue ∧ seed'.trace = seed.trace
+
+theorem weak_keeps {t : LazyTable} {file : Std.Usize} {e : EntryRef} {l : Bool} {seed seed' : Seed} (run : bald_resolve_extract_seed_inputs.weak_reference t file e l seed = ok seed') : Kept seed seed' := by
+  unfold bald_resolve_extract_seed_inputs.weak_reference at run
+  obtain ⟨_, _, run⟩ := bound run
+  split at run
+  · obtain ⟨_, _, run⟩ := bound run
+    obtain ⟨_, _, run⟩ := bound run
+    obtain ⟨_, _, run⟩ := bound run
+    split at run
+    · obtain ⟨_, _, run⟩ := bound run
+      cases ok_inj run; exact ⟨rfl, rfl⟩
+    · cases ok_inj run; exact ⟨rfl, rfl⟩
+  · cases ok_inj run; exact ⟨rfl, rfl⟩
+
+theorem define_keeps {t : LazyTable} {file : Std.Usize} {e : EntryRef} {d} {seed seed' : Seed} (run : bald_resolve_extract_seed_inputs.define t file e d seed = ok seed') : Kept seed seed' := by
+  unfold bald_resolve_extract_seed_inputs.define at run
+  obtain ⟨_, _, run⟩ := bound run
+  obtain ⟨_, _, run⟩ := bound run
+  obtain ⟨_, _, run⟩ := bound run
+  obtain ⟨_, _, run⟩ := bound run
+  split at run
+  · obtain ⟨_, _, run⟩ := bound run
+    obtain ⟨_, _, run⟩ := bound run
+    cases ok_inj run; exact ⟨rfl, rfl⟩
+  · obtain ⟨_, _, run⟩ := bound run
+    cases ok_inj run; exact ⟨rfl, rfl⟩
+
+theorem push_adds {q : QueueEntry} {n : Slice Std.U8} {seed seed' : Seed} (run : bald_resolve_extract_seed_inputs.FileSeed.push seed q n = ok seed') :
+    seed'.queue.val = seed.queue.val ++ [q] ∧ seed'.trace = seed.trace := by
+  unfold bald_resolve_extract_seed_inputs.FileSeed.push at run
+  obtain ⟨v, pushed, run⟩ := bound run
+  have is := PartialLoop.pushed _ pushed
+  split at run
+  · obtain ⟨_, _, run⟩ := bound run
+    cases ok_inj run; exact ⟨is, rfl⟩
+  · cases ok_inj run; exact ⟨is, rfl⟩
+
+/-- **One symbol adds its reference to the queue.** It is no COMMON symbol. -/
+theorem record_exact {t : LazyTable} {file : Std.Usize} {s : Sym} {n : Slice Std.U8} {e : EntryRef} {seed seed' : Seed} (plain : s.st_shndx.val ≠ 0xfff2)
+    (run : bald_resolve_extract_seed_inputs.record_object_hit false t file s n e seed = ok seed') :
+    seed'.trace = seed.trace ∧ ∃ qs, seed'.queue.val = seed.queue.val ++ qs ∧ Adds t file s e qs := by
+  have quiet (h : Kept seed seed') (no : ¬(s.st_shndx.val = 0 ∧ s.st_info.val / 16 ≠ 2)) : seed'.trace = seed.trace ∧ ∃ qs, seed'.queue.val = seed.queue.val ++ qs ∧ Adds t file s e qs :=
+    ⟨h.2, [], by rw [h.1, List.append_nil], by unfold Adds; rw [ite_eq_right no]⟩
+  obtain ⟨b, bind_, weak⟩ := SymbolKinds.binding_exact s
+  unfold bald_resolve_extract_seed_inputs.record_object_hit at run
+  have run := (ite_eq_right (by decide)).symm.trans run
+  have run := (Straight.pass (SymbolKinds.undef_exact s) _).symm.trans run
+  by_cases u : s.st_shndx.val = 0
+  · have run := (ite_eq_left (by simpa using u)).symm.trans run
+    have run := (Straight.pass bind_ _).symm.trans run
+    by_cases w : s.st_info.val / 16 = 2
+    · have run := (ite_eq_right (by rw [weak.mpr w]; simp)).symm.trans run
+      obtain ⟨_, _, run⟩ := bound run
+      exact quiet (weak_keeps run) fun h => h.2 w
+    · have run := (ite_eq_left (by have : b ≠ bald_elf_types.STB_WEAK := fun h => w (weak.mp h); simpa [bne_iff_ne] using this)).symm.trans run
+      obtain ⟨_, _, run⟩ := bound run
+      obtain ⟨_, _, run⟩ := bound run
+      obtain ⟨i, other, run⟩ := bound run
+      cases ok_inj other
+      obtain ⟨q, made, run⟩ := bound run
+      obtain ⟨h1, h2⟩ := push_adds run
+      refine ⟨h2, _, h1, ?_⟩
+      unfold Adds
+      rw [ite_eq_left ⟨u, w⟩]
+      exact ⟨q, made, rfl⟩
+  · have run := (ite_eq_right (by simpa using u)).symm.trans run
+    have run := (Straight.pass (SymbolKinds.common_exact s) _).symm.trans run
+    have run := (ite_eq_right (by simpa using plain)).symm.trans run
+    obtain ⟨_, _, run⟩ := bound run
+    obtain ⟨_, _, run⟩ := bound run
+    exact quiet (define_keeps run) fun h => u h.1
+
+/-! ### The global symbols of an object -/
+abbrev Keys := bald_input_name.NameHashKeys
+
+/-- Global symbol `i` of the object: its name, and what it adds to the queue. A name without an entry adds nothing. -/
+def Global (t : LazyTable) (keys : Keys) (obj : ObjectFile (σ := σ)) (file : Std.Usize) (fg i : Nat) (qs : List QueueEntry) : Prop :=
+  ∃ (j : Std.Usize) (s : Sym) (n : Slice Std.U8) (h c : Std.U64), j.val = fg + i ∧ obj.symbols.val[j.val]? = some s ∧ ObjectFile.sym_name_hashed2_at (σ := σ) obj keys j = ok (n, h, c) ∧
+    ((LazyTable.may_contain t h = ok false ∧ qs = []) ∨ (∃ o, t.entry h c n.len = ok o ∧ match o with | none => qs = [] | some e => Adds t file s e qs))
+
+/-- The metadata of an object has the hashes of its global names. -/
+def Hashed (keys : Keys) (obj : ObjectFile (σ := σ)) (fg : Std.Usize) (metadata : Slice GsymMeta) : Prop :=
+  ∀ (i j : Std.Usize) m, metadata.val[i.val]? = some m → j.val = fg.val + i.val → ∀ s, obj.symbols.val[j.val]? = some s → ∃ n c, ObjectFile.sym_name_hashed2_at (σ := σ) obj keys j = ok (n, m.h, c)
+
+theorem scan_loop {t : LazyTable} {keys : Keys} {obj : ObjectFile (σ := σ)} {file fg : Std.Usize} {metadata : Slice GsymMeta} (hashed : Hashed keys obj fg metadata)
+    (plain : ∀ s ∈ obj.symbols.val, s.st_shndx.val ≠ 0xfff2) {it : core.ops.range.Range Std.Usize} {is : List Std.Usize} (gives : Gives ServeStep.range it is)
+    (inside : ∀ i ∈ is, fg.val + i.val < obj.symbols.val.length) :
+    ∀ {v v1 v2 o b b1 v3 v4 v5 v6 v7 b2 b3 v8 v9 v10 r}, bald_resolve_extract_seed_inputs.scan_symbols_loop (σ := σ) false obj it keys file obj.cache_record obj.e_machine
+      obj.elf32 obj.big_endian obj.e_flags obj.origin obj.name_flags obj.section_features obj.common_storage obj.has_deplibs obj.attributes_section obj.first_global
+      obj.relas obj.alloc_rela_count obj.copied_bytes obj.section_sizes obj.merge_bytes obj.versioned_globals obj.symbol_features obj.has_merge_symbol obj.may_have_link_order
+      obj.unknown_alloc_type obj.nonalloc_relocations obj.decompressed t v v1 v2 o b b1 v3 v4 v5 v6 v7 b2 b3 v8 v9 v10 fg metadata = ok r →
+      r.2.2.2.2.2.1 = b1 ∧ ∃ qss, r.2.2.2.2.2.2.1.val = v3.val ++ qss.flatten ∧ List.Forall₂ (Global t keys obj file fg.val) (is.map (·.val)) qss := by
+  induction gives with
+  | none stop =>
+    intro v v1 v2 o b b1 v3 v4 v5 v6 v7 b2 b3 v8 v9 v10 r run
+    unfold bald_resolve_extract_seed_inputs.scan_symbols_loop at run
+    obtain ⟨c, one, rest⟩ := AppendRows.loop_ok run
+    dsimp only at one
+    unfold bald_resolve_extract_seed_inputs.scan_symbols_loop.body at one
+    have one := (Straight.pass stop _).symm.trans one
+    cases ok_inj one
+    have rest : _ = r := rest
+    subst rest
+    exact ⟨rfl, [], by simp, .nil⟩
+  | @some it it' i is step _ ih =>
+    intro v v1 v2 o b b1 v3 v4 v5 v6 v7 b2 b3 v8 v9 v10 r run
+    unfold bald_resolve_extract_seed_inputs.scan_symbols_loop at run
+    obtain ⟨c, one, rest⟩ := AppendRows.loop_ok run
+    dsimp only at one
+    unfold bald_resolve_extract_seed_inputs.scan_symbols_loop.body at one
+    have one := (Straight.pass step _).symm.trans one
+    have lt := inside i (by simp)
+    have next := @ih fun i h => inside i (by simp [h])
+    unfold bald_resolve_extract_seed_inputs.scan_symbols_loop at next
+    obtain ⟨meta_, got, one⟩ := bound one
+    have got : metadata.val[i.val]? = meta_ := ok_inj got
+    obtain ⟨hash, hs, one⟩ := bound one
+    have called : ∃ (j : Std.Usize) (s : Sym) (n : Slice Std.U8) (c : Std.U64), j.val = fg.val + i.val ∧ fg + i = ok j ∧ obj.symbols.val[j.val]? = some s ∧ ObjectFile.sym_name_hashed2_at (σ := σ) obj keys j = ok (n, hash, c) := by
+      obtain ⟨j, add, ej⟩ : ∃ j, fg + i = ok j ∧ j.val = fg.val + i.val := by
+        obtain ⟨j, h1, h2⟩ := Straight.result (Std.Usize.add_spec (x := fg) (y := i) (by have := obj.symbols.property; scalar_tac))
+        exact ⟨j, h1, by scalar_tac⟩
+      have here : obj.symbols.val[j.val]? = some (obj.symbols.val[j.val]'(by omega)) := List.getElem?_eq_getElem _
+      cases meta_ with
+      | none =>
+        obtain ⟨j', add', hs⟩ := bound hs
+        cases ok_inj (add.symm.trans add')
+        obtain ⟨⟨n, h, c⟩, read, hs⟩ := bound hs
+        cases ok_inj hs
+        exact ⟨j, _, n, c, ej, add, here, read⟩
+      | some m =>
+        cases ok_inj hs
+        obtain ⟨n, c, read⟩ := hashed i j m got ej _ here
+        exact ⟨j, _, n, c, ej, add, here, read⟩
+    obtain ⟨j, s, n, cf, ej, add, here, read⟩ := called
+    obtain ⟨maybe, bloom, one⟩ := bound one
+    cases maybe with
+    | false =>
+      cases ok_inj one
+      obtain ⟨h1, qss, h2, each⟩ := next rest
+      exact ⟨h1, [] :: qss, by rw [h2]; simp, .cons ⟨j, s, n, hash, cf, ej, here, read, .inl ⟨bloom, rfl⟩⟩ each⟩
+    | true =>
+      have one := (ite_eq_left rfl).symm.trans one
+      have one := (Straight.pass add _).symm.trans one
+      obtain ⟨s', at_, one⟩ := bound one
+      have : s' = s := by
+        have own : Slice.index_usize obj.symbols j = ok s := by
+          unfold Slice.index_usize
+          rw [show obj.symbols[j]? = some s from here]
+        exact ok_inj (at_.symm.trans own)
+      subst this
+      have one := (Straight.pass read _).symm.trans one
+      obtain ⟨found, look, one⟩ := bound one
+      cases found with
+      | none =>
+        cases ok_inj one
+        obtain ⟨h1, qss, h2, each⟩ := next rest
+        exact ⟨h1, [] :: qss, by rw [h2]; simp, .cons ⟨j, s', n, hash, cf, ej, here, read, .inr ⟨none, look, rfl⟩⟩ each⟩
+      | some e =>
+        obtain ⟨seed, added, one⟩ := bound one
+        cases ok_inj one
+        obtain ⟨t1, qs, t2, adds⟩ := record_exact (plain _ (List.mem_of_getElem? here)) added
+        obtain ⟨h1, qss, h2, each⟩ := next rest
+        exact ⟨h1.trans t1, qs :: qss, by rw [h2, t2]; simp, .cons ⟨j, s', n, hash, cf, ej, here, read, .inr ⟨some e, look, adds⟩⟩ each⟩
+
+/-- The first global symbol. -/
+def first (obj : ObjectFile (σ := σ)) : Nat := min obj.first_global.val obj.symbols.val.length
+
+omit [Calls σ] in
+theorem first_exact (obj : ObjectFile (σ := σ)) : (core.cmp.impls.OrdUsize.min obj.first_global (Slice.len obj.symbols)).val = first obj := by
+  simp only [core.cmp.impls.OrdUsize.min, first]
+  (split <;> simp_all [Slice.len]); omega
+
+/-- What is known of an object: no COMMON symbols, and its metadata has the hashes of its names. -/
+structure Object_ (keys : Keys) (obj : ObjectFile (σ := σ)) : Prop where
+  plain : ∀ s ∈ obj.symbols.val, s.st_shndx.val ≠ 0xfff2
+  hashed : ∀ metadata, ObjectFile.gsym_meta_all (σ := σ) obj = ok metadata → ∀ fg : Std.Usize, fg.val = first obj → Hashed keys obj fg metadata
+
+theorem scan_exact {t : LazyTable} {keys : Keys} {obj : ObjectFile (σ := σ)} (known : Object_ keys obj) {file lo hi : Std.Usize} (order : lo.val ≤ hi.val) (inside : first obj + hi.val ≤ obj.symbols.val.length)
+    {seed seed' : Seed} (run : bald_resolve_extract_seed_inputs.scan_symbols (σ := σ) false keys file obj t ⟨lo, hi⟩ seed = ok seed') :
+    seed'.trace = seed.trace ∧ ∃ qss, seed'.queue.val = seed.queue.val ++ qss.flatten ∧ List.Forall₂ (Global t keys obj file (first obj)) (List.range' lo.val (hi.val - lo.val)) qss := by
+  unfold bald_resolve_extract_seed_inputs.scan_symbols at run
+  have run := (Straight.pass rfl _).symm.trans run
+  obtain ⟨metadata, read, run⟩ := bound run
+  obtain ⟨r, loop_, run⟩ := bound run
+  have fg := first_exact obj
+  obtain ⟨is, gives, vals⟩ := ClaimRows.range_gives hi (hi.val - lo.val) lo (by omega)
+  obtain ⟨h1, qss, h2, each⟩ := scan_loop (known.hashed _ read _ fg) known.plain gives (fun i hi' => by
+    have : i.val ∈ List.range' lo.val (hi.val - lo.val) := vals ▸ List.mem_map_of_mem hi'
+    rw [List.mem_range'_1] at this
+    omega) loop_
+  cases ok_inj run
+  rw [vals, fg] at each
+  exact ⟨h1, qss, h2, each⟩
+#print axioms scan_exact
+end SeedRows
