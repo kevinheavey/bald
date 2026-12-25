@@ -28,6 +28,9 @@ BranchReach	elf-replace-reloc-aarch64	src/code.rs	(-(1 << 27)..(1 << 27))	(-(1 <
 SlotAdd	elf-replace-reloc-aarch64	src/code.rs	0x9100_0210 | (low << 10)	0x9100_0210 | ((low >> 3) << 10)	[3489660944, 4181724689, 2432721424, 3592356384]	[3489660944, 4181724689, 2432699920, 3592356384]	ArmPatchCode	stub_calls
 SlotAlign	elf-replace-reloc-aarch64	src/code.rs	slot & 7 != 0	slot & 3 != 0	[]	[3489660944, 4181721617, 2432700944, 3592356384]	ArmPatchCode	stub_calls
 StubPages	elf-replace-reloc-aarch64	src/code.rs	(-(1 << 20)..(1 << 20))	(-(1 << 21)..(1 << 21))	[]	[2424307728, 4181721617, 2432696848, 3592356384]	ArmPatchCode	stub_calls
+FirstLater	elf-replace-first-copy	src/lib.rs	before(next, first)	before(first, next)	[1, 0]	[2, 1]	FirstOf	first_exact
+FirstUntold	elf-replace-first-copy	src/lib.rs	None => return Err(Unknown),	None => {}	9	2	FirstOf	first_exact
+AnyUntold	elf-replace-first-copy	src/lib.rs	None => told = false,	None => told = true,	[9, 1, 0]	[0, 1, 0]	FirstOf	any_exact
 BackwardMember	elf-replace-reach	src/archive.rs	positions[i] <= positions[j]	positions[i] <= positions[j] || i != j	[0, 1, 1, 0]	[1, 1, 1, 1]	ArchiveSelect	select_exact
 PassedMember	elf-replace-reach	src/archive.rs	return Some(false);	return Some(true);	[0, 1, 1, 0]	[1, 1, 1, 0]	ArchiveSelect	select_exact
 SameArchive	elf-replace-reach	src/archive.rs	positions[i] <= positions[j]	positions[i] < positions[j]	[1, 1, 1, 1]	[0, 1, 1, 0]	ArchiveSelect	select_exact
