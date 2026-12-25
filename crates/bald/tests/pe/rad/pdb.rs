@@ -188,7 +188,16 @@ fn pdbstripped() {
     link_image(&t, "image.exe", &both, &[&root, &unit]);
     let full = fs::read(t.path("full.pdb")).unwrap();
     let stripped = fs::read(t.path("public.pdb")).unwrap();
-    assert!(fs::read(&output).unwrap() == reference_image, "image changed when producing the companion");
+    // The GUID is a hash of the PDB, which has the command line.
+    let without_guid = |mut image: Vec<u8>| {
+        let at = image.windows(4).position(|bytes| bytes == b"RSDS").unwrap() + 4;
+        image[at..at + 16].fill(0);
+        image
+    };
+    assert!(
+        without_guid(fs::read(&output).unwrap()) == without_guid(reference_image),
+        "image changed when producing the companion"
+    );
     let reader = Reader::new(&full).unwrap();
     let public = Reader::new(&stripped).unwrap();
     let full_info = bald_test_support_par::par(|par| reader.stream(par, 1)).unwrap().unwrap();
