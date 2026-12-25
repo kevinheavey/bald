@@ -135,14 +135,15 @@ theorem ObjectFile.read_bytes {path : String} {b : ByteArray} {f : ObjectFile} (
 /-! ## What can be a library -/
 
 /-- A library is an ELF file of type ET_DYN without the flag of a PIE. Its
-identity is its SONAME, or the name in the command if it has none. -/
+identity is its SONAME, or the name in the command if it has none or an empty one. -/
 theorem SharedFile.read_exact {path name : String} {b : ByteArray} {l : SharedFile} (ok : SharedFile.read path name b = .ok l) :
     l.path = path ∧ Machine.ofFile b = some l.machine ∧ l.machine.read b 16 2 = 3 ∧ l.machine.read b 18 2 = l.machine.code ∧
       ∃ f dyn, l.machine.format.readInfo 3 l.machine.code b 11 = .ok f ∧ f.sections.toList.find? (·.kind == 6) = some dyn ∧
         (∀ t ∈ tags l.machine b dyn, t.1 = 0x6ffffffb → t.2 &&& 0x08000000 = 0) ∧
         ((∀ t ∈ tags l.machine b dyn, t.1 ≠ 14) ∧ l.soname = name ∨
           ∃ t ∈ tags l.machine b dyn, t.1 = 14 ∧ ∃ strings bytes, f.sections[dyn.link]? = some strings ∧
-            Relr.Elf.Objects.nameAt b strings t.2 = .ok bytes ∧ l.soname = CoreLink.ofLetters bytes) := by
+            Relr.Elf.Objects.nameAt b strings t.2 = .ok bytes ∧
+              l.soname = if (CoreLink.ofLetters bytes).isEmpty then name else CoreLink.ofLetters bytes) := by
   have ok := run_label.mp ok
   cases hm : Machine.ofFile b with
   | none => rw [hm] at ok; cases ok

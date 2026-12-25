@@ -115,16 +115,21 @@ is read-only once loaded, and how it meets a tentative definition of the program
   `.gnu.hash`, as the loader does. Two of 686 system libraries have version names that were changed later, so that their tables miss them.
 - `complete`: Bald reads what the Lean linker reads, if the tables have the form of the ELF specification (`tidy`).
 
+`sound` is proved ([DsoClaim](../verification/aeneas/DsoClaim.lean)) for the parser as Bald ships it, in GNU mode. The end-to-end claim has to carry the
+assumption that every shared library of the command is `intact`: no linker writes others. `complete` is not proved.
+
 Two differences are no faults. Bald keeps the definition of a version (`LibrarySymbol.marker`), which is no symbol of the program. And it checks more of the tables.
 
-To prove it, wrap the translation of `SharedObject::parse_with_policy` in a function that returns a `Library`. `definitions` comes from
-`Definitions::keys` and `SharedObject::definition`, `grows` and `replaces` from `enlarges_common` and `displaces_common`, and `align` from `copy_alignment`, as in
-[show_library](../crates/bald-dynamic/examples/show_library.rs), which the test runs. `Definitions` fills its records lazily through atomics and raw
-pointers, so the lookup needs a model, like the index over merged fragments ([assumptions](lean-linker-roadmap.md#stream-10-rust-equivalence)).
+The theorem speaks of `known`, which makes a `Library` from what the parser returns. The names of the definitions are those that the parser lists, and each has the answers of
+`SharedObject::definition`, `enlarges_common`, `displaces_common` and `copy_alignment`. [show_library](../crates/bald-dynamic/examples/show_library.rs), which the
+test runs, takes the names from `Definitions::keys`, about which nothing is proved. `Definitions` fills its records lazily through atomics and raw
+pointers, for which the proof has a model ([assumptions](lean-linker-roadmap.md#stream-121-shared-libraries-as-inputs)).
 Which libraries Bald keeps depends on the definitions of all inputs. `Resolved.loads` states it, and it belongs to the stage that selects files (122).
 
-On 2026-12-24 it held for all 686 libraries of an Ubuntu 24.04 system and for 400 random ones. Of 9,000 copies with one changed bit in a table, those
-that both read and that are `intact` agree, and Bald refuses none that is `tidy`.
+`intact` and `tidy` list what a library must look like. On 2026-12-24, of the 686 libraries of an Ubuntu 24.04 system all met both, apart from two whose version names were changed later.
+So did 164 random ones. A library that breaks `intact` can be read differently: Bald reads a second dynamic section and joins two DT_RUNPATH, the reference
+takes the first of each. Bald stops at a needed version that is not at a multiple of 4, and the reference reads on. `ODD` in the test has a library with one odd field for each such case. Of 6,000 copies with one changed bit in a
+table, those that both read and that are `intact` agree, and Bald refuses none that is `tidy`.
 
 ## Slots
 
