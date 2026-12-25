@@ -39,32 +39,6 @@ pub struct Prepared<'a> {
     pub optional: Vec<Vec<u8>>,
 }
 
-/// An indexed /GL member triggers a retry when the native walk selects
-/// it. llvm-ar may leave MSVC IR out of the index entirely, so look for
-/// that case only on thin libraries and before the normal native walk.
-#[inline]
-pub fn detect_thin(
-    context: &InputContext<'_>,
-    request: &LinkRequest<'_, '_>,
-    active: bool,
-    path: &Path,
-    data: &[u8],
-) -> Result<()> {
-    let pe = request.options;
-    if thin::is_thin(data)
-        && !active
-        && pe.lld_link
-        && !pe.lld_mingw
-        && pe.msvc_ltcg.is_none()
-        && thin::unindexed_ir(path, data, |p| {
-            bald_input_load::peek_input(context, p, bald_coff_archive::is_msvc_gl).unwrap_or(false)
-        })?
-    {
-        return Err(anyhow::anyhow!("unindexed /GL input in {}", path.display()).context(bald_coff::MsvcGl));
-    }
-    Ok(())
-}
-
 #[inline]
 pub fn prepare<'a>(
     loader: (&bald_par::Par, &InputContext<'a>),

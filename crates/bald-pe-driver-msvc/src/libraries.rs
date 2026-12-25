@@ -7,7 +7,7 @@ use bald_coff::CoffObject;
 use bald_coff_archive::{Archive, Member, Members, SymbolIndex};
 use bald_input_load::{InputContext, mmap_input};
 use bald_par::ParIteratorExt as _;
-use bald_pe_driver_paths::{LibraryMode, next_pe_default_library};
+use bald_pe_driver_paths::{LibraryMode, LibraryRequests, next_pe_default_library};
 use rayon::iter::{IndexedParallelIterator, ParallelIterator};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::path::{Path, PathBuf};
@@ -146,15 +146,10 @@ impl Resolver for Search<'_, '_> {
                 Arc::new(CoffObject::parse("selected LTCG inputs", &requests)?),
             ];
             let mut pending = Vec::new();
-            while let Some((path, _, mode)) = next_pe_default_library(
-                self.par,
-                &objects,
-                cache,
-                self.dirs,
-                false,
-                true,
-                self.context.cache_recorder(),
-            )? {
+            let requests = LibraryRequests::of(self.par, &objects);
+            while let Some((path, _, mode)) =
+                next_pe_default_library(&requests, cache, self.dirs, false, true, self.context.cache_recorder())?
+            {
                 cache.mark_inferred(&path);
                 pending.push((path, mode != LibraryMode::Lazy));
             }

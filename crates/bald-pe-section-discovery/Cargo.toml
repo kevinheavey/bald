@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-coff-directive-option.workspace = true
 bald-parallel-write.workspace = true
 bald-pe-icf-types.workspace = true
 bald-pe-placements.workspace = true

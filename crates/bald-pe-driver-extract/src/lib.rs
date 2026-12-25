@@ -2,6 +2,7 @@ use anyhow::{Context, Result};
 use bald_coff_archive as coff_archive;
 use bald_pe_driver_lto::lto;
 use bald_pe_extract_types::{ExportRoots, ExtractionCache, ParsedCoff};
+use rayon::iter::ParallelIterator as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -79,8 +80,11 @@ impl<'a> Selection<'a> {
         Ok(())
     }
 
-    pub fn into_owned(self) -> impl Iterator<Item = Result<bald_coff::CoffObject<'a>>> {
-        self.0.into_iter().map(|object| Arc::into_inner(object).context("COFF input is still shared after extraction"))
+    /// The objects, which nothing else may hold; moved out in parallel, as a
+    /// large link has tens of megabytes of them.
+    pub fn into_owned(self, par: &bald_par::Par) -> Result<Vec<bald_coff::CoffObject<'a>>> {
+        let owned = |object| Arc::into_inner(object).context("COFF input is still shared after extraction");
+        par.into_iter(self.0).map(owned).collect()
     }
 }
 
@@ -89,10 +93,11 @@ fn selection_consumes_live_objects_without_cloning_shared_inputs() {
     let data = bald_pe_driver_directives::object(0x8664, &[]).unwrap();
     let object = Arc::new(bald_coff::CoffObject::parse("input.obj", &data).unwrap());
     let (_, shared) = finish(ExtractionCache::default(), Fallbacks::default(), vec![Arc::clone(&object)]);
-    assert!(shared.into_owned().next().unwrap().is_err());
+    assert!(bald_test_support_par::par(|par| shared.into_owned(par)).is_err());
     let name = object.name.as_ptr();
     let (_, selected) = finish(ExtractionCache::default(), Fallbacks::default(), vec![object]);
-    assert_eq!(selected.into_owned().next().unwrap().unwrap().name.as_ptr(), name);
+    let selected = bald_test_support_par::par(|par| selected.into_owned(par)).unwrap();
+    assert_eq!(selected[0].name.as_ptr(), name);
 }
 
 /// Extraction's finished name table, with its names' hashes by ID.
@@ -154,14 +159,16 @@ pub fn extract_coff_inputs<'a>(
         bald_pe_extract_load::Prepared::Eager(objects) => {
             use bald_pe_extract_resume::Resumed;
             let objects = match snapshot.filter(|_| !lto.has_ir()) {
-                Some(snapshot) => match bald_pe_extract_resume::resume(snapshot, (paths, entry), objects, cache)? {
-                    Resumed::Done(objects, imports, snapshot) => {
-                        fallbacks.checkpoint = Checkpoint::Gnu(snapshot);
-                        phase("pe-archive-extract");
-                        return Ok((objects, imports));
+                Some(snapshot) => {
+                    match bald_pe_extract_resume::resume(par, snapshot, (paths, entry), objects, cache)? {
+                        Resumed::Done(objects, imports, snapshot) => {
+                            fallbacks.checkpoint = Checkpoint::Gnu(snapshot);
+                            phase("pe-archive-extract");
+                            return Ok((objects, imports));
+                        }
+                        Resumed::Restart(objects) => objects,
                     }
-                    Resumed::Restart(objects) => objects,
-                },
+                }
                 None => objects,
             };
             exports.i386 |=
@@ -189,7 +196,7 @@ pub fn extract_coff_inputs<'a>(
         }
     };
     if let Some(count) = cache.stage_one.as_ref().map(|(count, _)| *count) {
-        let libraries = stage_one_libraries(cache, count, &fallbacks.requesters, &objects);
+        let libraries = stage_one_libraries(par, cache, count, &fallbacks.requesters, &objects);
         cache.stage_one = Some((count, libraries));
     }
     Ok((objects, imports))
@@ -201,13 +208,17 @@ pub fn extract_coff_inputs<'a>(
 /// them. A round that reuses the last selection walks nothing, but its
 /// objects are the same and its new libraries' requesters are known.
 fn stage_one_libraries(
+    par: &bald_par::Par,
     cache: &ExtractionCache<'_>,
     count: usize,
     requesters: &[(usize, String)],
     objects: &[ParsedCoff<'_>],
 ) -> Vec<usize> {
     let early = &objects[..count.min(objects.len())];
-    let objects: rustc_hash::FxHashSet<&str> = early.iter().map(|object| object.name.as_str()).collect();
+    let named: rustc_hash::FxHashSet<&str> = requesters.iter().map(|(_, by)| by.as_str()).collect();
+    let objects: Vec<&str> =
+        par.iter(early).map(|object| object.name.as_str()).filter(|name| named.contains(name)).collect();
+    let objects: rustc_hash::FxHashSet<&str> = objects.into_iter().collect();
     let command_line = bald_coff_types::SyntheticObject::CommandLine.name();
     let mut slots: Vec<usize> = (cache.archives.keys().copied())
         .filter(|&slot| match requesters.iter().find(|(library, _)| *library == slot) {
@@ -247,8 +258,9 @@ pub fn add_next_pe_default_libraries<'a>(
     read: impl Fn(&Path) -> Result<&'a [u8]>,
 ) -> Result<bool> {
     let mut added = false;
+    let requests = bald_pe_driver_paths::LibraryRequests::of(par, objects);
     while let Some((path, source, mode)) =
-        bald_pe_driver_paths::next_pe_default_library(par, objects, cache, dirs, suppress_all, lld_link, recorder)?
+        bald_pe_driver_paths::next_pe_default_library(&requests, cache, dirs, suppress_all, lld_link, recorder)?
     {
         let data = if mode == bald_pe_driver_paths::LibraryMode::Promote
             && let Some(slot) = paths.iter().position(|input| *input == path)

@@ -96,6 +96,8 @@ version = "1.5.0"
 dependencies = [
  "anyhow",
  "bald-archive-providers",
+ "bald-par",
+ "bald-rayon",
  "rustc-hash",
 ]
 
@@ -1213,6 +1215,7 @@ dependencies = [
  "bald-shared-prefix",
  "memchr",
  "rustc-hash",
+ "twox-hash",
 ]
 
 [[package]]
@@ -2299,6 +2302,14 @@ name = "bald-graph-components"
 version = "2.0.0"
 dependencies = [
  "bytemuck",
+]
+
+[[package]]
+name = "bald-hash-groups"
+version = "1.0.0"
+dependencies = [
+ "bald-par",
+ "bald-rayon",
 ]
 
 [[package]]
@@ -4585,6 +4596,7 @@ dependencies = [
  "anyhow",
  "bald-binary-read",
  "bald-error",
+ "bald-hash-groups",
  "bald-par",
  "bald-pdb-source-names",
  "crc32fast",
@@ -4653,6 +4665,7 @@ dependencies = [
  "bald-error",
  "bald-input-file-name",
  "bald-par",
+ "bald-parallel-write",
  "bald-pdb-index",
  "bald-pdb-model",
  "bald-pdb-source-names",
@@ -4683,6 +4696,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-pdb-symbol-indexes"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-binary-read",
+ "bald-codeview-types",
+ "bald-hash-groups",
+ "bald-par",
+ "bald-parallel-write",
+ "bald-pdb-index",
+ "bald-pdb-model",
+ "bald-rayon",
+ "twox-hash",
+]
+
+[[package]]
 name = "bald-pdb-symbols"
 version = "11.0.0"
 dependencies = [
@@ -4708,9 +4737,11 @@ dependencies = [
  "bald-error",
  "bald-execution",
  "bald-graph-components",
+ "bald-hash-groups",
  "bald-par",
  "bald-rayon",
  "rustc-hash",
+ "twox-hash",
 ]
 
 [[package]]
@@ -4748,15 +4779,13 @@ dependencies = [
  "anyhow",
  "bald-binary-read",
  "bald-codeview-types",
- "bald-error",
+ "bald-hash-groups",
  "bald-par",
  "bald-pdb-model",
  "bald-pdb-type-facts",
  "bald-pdb-type-giant",
  "bald-pdb-type-server",
  "bald-rayon",
- "bytemuck",
- "hashbrown 0.15.5",
  "rustc-hash",
 ]
 
@@ -4864,6 +4893,7 @@ dependencies = [
  "bald-pdb-name-table",
  "bald-pdb-sections",
  "bald-pdb-source-names",
+ "bald-pdb-symbol-indexes",
  "bald-pdb-symbols",
  "bald-pdb-type-facts",
  "bald-pdb-type-merge",
@@ -4882,17 +4912,19 @@ version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
+ "bald-codeview-type-stream",
  "bald-codeview-types",
  "bald-error",
  "bald-execution",
  "bald-input-file-name",
  "bald-par",
- "bald-pdb-index",
+ "bald-parallel-write",
  "bald-pdb-model",
  "bald-pdb-msf",
  "bald-pdb-msf-file",
  "bald-pdb-msf-write",
  "bald-pdb-source-names",
+ "bald-pdb-symbol-indexes",
  "bald-pdb-symbols",
  "bald-pdb-type-facts",
  "bald-pdb-type-merge",
@@ -4912,11 +4944,11 @@ dependencies = [
  "bald-input-file-name",
  "bald-par",
  "bald-pdb-dbi",
- "bald-pdb-index",
  "bald-pdb-linker",
  "bald-pdb-model",
  "bald-pdb-sections",
  "bald-pdb-source-names",
+ "bald-pdb-symbol-indexes",
  "bald-rayon",
  "rustc-hash",
 ]
@@ -5031,7 +5063,7 @@ version = "2.0.0"
 
 [[package]]
 name = "bald-rayon"
-version = "1.15.0"
+version = "1.15.1"
 dependencies = [
  "bald-rayon-core",
  "either",

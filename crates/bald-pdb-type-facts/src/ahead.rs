@@ -186,7 +186,7 @@ mod tests {
         let ready = queue.ready();
         let facts = ready.take(&good).unwrap();
         let expected = embedded(&good, &mut Scratch::default()).unwrap().unwrap();
-        assert_eq!(facts.hashes, expected.hashes);
+        assert!(facts.hashes == expected.hashes);
         assert_eq!(facts.records.len(), 1000);
         for types in [&good, &small, &bad] {
             assert!(ready.take(types).is_none());

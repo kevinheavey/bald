@@ -24,7 +24,9 @@ fn absolute_alias_chains_keep_definition_strength_and_coff_precedence() {
         (b"cycle_a", b"cycle_b"),
         (b"cycle_b", b"cycle_a"),
     ];
-    resolve_absolute_aliases(&mut definitions, &mut absolutes, &weak, &alternate, &weak.into_iter().collect());
+    bald_test_support_par::par(|par| {
+        resolve_absolute_aliases(par, &mut definitions, &mut absolutes, &weak, &alternate, &weak.into_iter().collect())
+    });
     for name in [b"weak".as_slice(), b"middle", b"chain"] {
         assert_eq!(absolutes.get(name), Some(&42));
         assert!(!definitions.contains_key(name));
@@ -114,7 +116,9 @@ fn long_alias_chains_resolve_as_repeated_passes_would() {
             }
         });
         let resolved = resolve(&base, &constants, &alternate, |definitions, absolutes| {
-            resolve_absolute_aliases(definitions, absolutes, &[], &alternate, &FxHashMap::default());
+            bald_test_support_par::par(|par| {
+                resolve_absolute_aliases(par, definitions, absolutes, &[], &alternate, &FxHashMap::default())
+            });
         });
         assert_eq!(resolved, expected);
     }
@@ -126,7 +130,9 @@ fn an_alias_chain_listed_from_its_far_end_resolves() {
     let alternate: Vec<_> = names.windows(2).map(|pair| (pair[0].as_slice(), pair[1].as_slice())).collect();
     let end = [(names[100_000].as_slice(), 7)];
     let resolved = resolve(&end, &[], &alternate, |definitions, absolutes| {
-        resolve_absolute_aliases(definitions, absolutes, &[], &alternate, &FxHashMap::default());
+        bald_test_support_par::par(|par| {
+            resolve_absolute_aliases(par, definitions, absolutes, &[], &alternate, &FxHashMap::default())
+        });
     });
     assert!(resolved.iter().all(|&resolved| resolved == (Some(7), None)));
 }

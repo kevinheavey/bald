@@ -87,27 +87,6 @@ impl<T: SymbolIds> SymbolIds for std::sync::Arc<T> {
     }
 }
 
-#[cfg(test)]
-/// The same ordered extraction for callers that have interned dense symbol IDs.
-/// Keeps defined/wanted bits in a dense table instead of hashing names.
-/// Newly parsed members may introduce IDs beyond the initial interner size.
-fn extract_ids_lookup<M, D, I, F, S>(
-    symbol_count: usize,
-    defined: D,
-    roots: I,
-    definer: impl Fn(usize) -> Option<M>,
-    load: F,
-) -> Result<FxHashSet<M>>
-where
-    M: Copy + Eq + Hash,
-    D: IntoIterator<Item = usize>,
-    I: IntoIterator<Item = usize>,
-    F: FnMut(M, &usize) -> Result<S>,
-    S: SymbolIds,
-{
-    Ok(extract_ids_with_state(symbol_count, defined, roots, definer, load)?.0)
-}
-
 /// Per-symbol-ID state bits: some input defines the ID; a reference to it
 /// was visited.
 const DEFINED: u8 = 1;
@@ -132,6 +111,13 @@ pub struct IdState {
 }
 
 impl IdState {
+    /// `self.clone()` by every worker.
+    pub fn copy(&self, par: &bald_par::Par) -> Self {
+        use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
+        let bits = par.iter(&self.bits).with_min_len(1 << 16).copied().collect();
+        Self { bits, unresolved_claims: self.unresolved_claims.clone() }
+    }
+
     /// Empty state sized for the current symbol interner; later IDs can grow it.
     pub fn new(symbol_count: usize) -> Result<Self> {
         let mut bits = Vec::new();
@@ -191,6 +177,9 @@ impl IdState {
 }
 
 #[cfg(test)]
+/// The ordered extraction for callers that have interned dense symbol IDs:
+/// defined and wanted bits in a dense table. Newly parsed members may add IDs
+/// beyond the initial size.
 fn extract_ids_with_state<M, D, I, F, S>(
     symbol_count: usize,
     defined: D,
@@ -356,7 +345,7 @@ mod tests {
         definer: &FxHashMap<usize, M>,
         load: impl FnMut(M, &usize) -> Result<S>,
     ) -> Result<FxHashSet<M>> {
-        extract_ids_lookup(symbol_count, defined, roots, |id| definer.get(&id).copied(), load)
+        Ok(extract_ids_with_state(symbol_count, defined, roots, |id| definer.get(&id).copied(), load)?.0)
     }
 
     #[test]

@@ -5,6 +5,7 @@ use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_STATIC, IMAGE_SY
 use bald_pe_image_layout::symbols::{ImportAddresses, Symbols};
 use bald_pe_local_rvas::Locals;
 use bald_pe_locations::{Locations, References, Site};
+use bald_pe_names::set::NameSet;
 use bald_pe_resolve_target::{DiscardedLocal, RelocTargetContext, resolve_name, resolve_target};
 use bald_pe_write_prepare::Prepared;
 use bstr::BString;
@@ -283,31 +284,32 @@ fn unresolved<'a>(
             }
         })
     };
-    let collected_names: FxHashSet<&[u8]> = par
-        .iter(objects)
-        .enumerate()
-        .filter(|&(object_index, _)| collected && prepared.placements[object_index].any_collected())
-        .flat_map_iter(|(object_index, object)| {
-            let placements = &prepared.placements[object_index];
-            let gone = move |symbol: &bald_coff_types::Symbol| {
-                symbol.section_number > 0
-                    && (placements.get(symbol.section_number as usize - 1))
-                        .is_some_and(|placement| placement.collected())
-            };
-            (object.named_symbols())
-                .filter(move |&(index, symbol)| match symbol.storage_class {
-                    IMAGE_SYM_CLASS_EXTERNAL => gone(symbol),
-                    // A weak external stands for its static default, whose
-                    // own name says nothing.
-                    IMAGE_SYM_CLASS_WEAK_EXTERNAL => object
-                        .weak_fallback_index(SymbolId::from_usize_unchecked(index))
-                        .and_then(|default| object.symbols.get(default.index()))
-                        .is_some_and(|default| default.storage_class == IMAGE_SYM_CLASS_STATIC && gone(default)),
-                    _ => false,
-                })
-                .map(|(_, symbol)| object.symbol_name(symbol))
-        })
-        .collect();
+    let table = symbols.definitions.name_table();
+    let gone = |object_index: usize, symbol: &bald_coff_types::Symbol| {
+        symbol.section_number > 0
+            && (prepared.placements[object_index].get(symbol.section_number as usize - 1))
+                .is_some_and(|placement| placement.collected())
+    };
+    let gone_symbols = |object_index: usize, object: &'a CoffObject<'a>| {
+        let any = collected && prepared.placements[object_index].any_collected();
+        let named = any.then(|| object.named_symbols()).into_iter().flatten();
+        named
+            .filter(move |&(index, symbol)| match symbol.storage_class {
+                IMAGE_SYM_CLASS_EXTERNAL => gone(object_index, symbol),
+                // A weak external stands for its static default, whose
+                // own name says nothing.
+                IMAGE_SYM_CLASS_WEAK_EXTERNAL => object
+                    .weak_fallback_index(SymbolId::from_usize_unchecked(index))
+                    .and_then(|default| object.symbols.get(default.index()))
+                    .is_some_and(|default| {
+                        default.storage_class == IMAGE_SYM_CLASS_STATIC && gone(object_index, default)
+                    }),
+                _ => false,
+            })
+            .map(|(index, _)| index)
+    };
+    let collected_names =
+        if collected { NameSet::of_symbols(par, objects, table, gone_symbols) } else { NameSet::default() };
     // Every scanned relocation's target is resolved: in parallel per object,
     // keeping the first-seen order.
     let failed: Vec<Vec<&[u8]>> = par
@@ -315,6 +317,7 @@ fn unresolved<'a>(
         .enumerate()
         .map(|(object_index, object)| {
             let mut failed = Vec::new();
+            let ids = table.and_then(|table| object.name_ids(table.table()));
             // Collected sections matter only to lld-link's report.
             let placements = &prepared.placements[object_index];
             let every = if collected && placements.any_collected() { &placements[..] } else { &[] };
@@ -346,7 +349,9 @@ fn unresolved<'a>(
                     }
                     // A collected COMDAT's own definitions have no address.
                     if placement.collected()
-                        && (symbol.section_number != 0 || collected_names.contains(object.symbol_name(symbol)))
+                        && (symbol.section_number != 0
+                            || collected_names
+                                .contains_at(ids.map(|ids| ids[reloc.symbol.index()]), object.symbol_name(symbol)))
                     {
                         continue;
                     }
@@ -438,7 +443,7 @@ fn unresolved<'a>(
 /// weak external's default or `/ALTERNATENAME` chain, or as `__imp_X` with
 /// X so defined (lld-link's local import). Checked only for a reference that
 /// failed, so ordinary links never reach it.
-fn reaches_collected(original: &[u8], prepared: &Prepared<'_>, collected_names: &FxHashSet<&[u8]>) -> bool {
+fn reaches_collected(original: &[u8], prepared: &Prepared<'_>, collected_names: &NameSet<'_>) -> bool {
     let defined = |name: &[u8]| {
         collected_names.contains(name)
             || name.strip_prefix(b"__imp_").is_some_and(|base| collected_names.contains(base))

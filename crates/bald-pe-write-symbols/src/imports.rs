@@ -5,9 +5,10 @@ use bald_coff::CoffObject;
 use bald_coff_archive::ShortImport;
 use bald_coff_types::{IMAGE_FILE_MACHINE_ARM64, IMAGE_SYM_UNDEFINED};
 use bald_pe_import as import;
+use bald_pe_import_selection::{ImportSelection, add_import, import_of, select_import};
 use bald_pe_placements::Placements;
 use bald_pe_section_plan::SectionPlan;
-use bald_pe_write_plan::{ImportSelection, collect_forced_symbols, select_import};
+use bald_pe_write_plan::collect_forced_symbols;
 use bald_pe_write_types::OutputSectionId;
 use bstr::BString;
 use rayon::prelude::*;
@@ -303,13 +304,24 @@ fn select_relocation_imports(
         })
         .collect();
     // Indexed collection preserves first-use ordering of import slots/thunks.
-    let mut selected = FxHashSet::default();
-    for names in candidates {
-        for name in names? {
-            if selected.insert(name) {
-                select(name, selection, ec);
+    if ec {
+        let mut selected = FxHashSet::default();
+        for names in candidates {
+            for name in names? {
+                if selected.insert(name) {
+                    select(name, selection, ec);
+                }
             }
         }
+        return Ok(());
+    }
+    // Most names lead to no import: C++'s are weak aliases of functions.
+    let shared = &*selection;
+    let found: Vec<Vec<_>> = (par.into_iter(candidates))
+        .map(|names| Ok(names?.into_iter().filter_map(|name| import_of(name, shared)).collect()))
+        .collect::<Result<_>>()?;
+    for import in found.into_iter().flatten() {
+        add_import(import, selection);
     }
     Ok(())
 }

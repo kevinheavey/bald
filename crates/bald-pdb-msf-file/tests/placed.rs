@@ -1,6 +1,7 @@
 //! Streams placed as they are built end up in the file as if they had not been.
+use bald_pdb_model::{OutputBytes, OutputPiece, OutputStream};
 use bald_pdb_msf_file::place::Placer;
-use bald_pdb_msf_file::prefix::{Head, Placed};
+use bald_pdb_msf_file::prefix::{Batch, Head, Placed};
 use bald_pdb_msf_file::write::write_msf_placed;
 use rayon::prelude::*;
 
@@ -25,18 +26,31 @@ fn words(module: usize, size: usize) -> Vec<(usize, u32)> {
         .collect()
 }
 
+/// A file that takes streams from the start.
+struct Early(bald_par::Mutex<Vec<u8>>);
+impl OutputStream for Early {
+    fn write(&self, piece: OutputPiece, _made: bool) {
+        self.0.with(|file| {
+            for (range, at) in &piece.parts {
+                file[*at as usize..][..range.len()].copy_from_slice(&piece.bytes.get()[range.clone()]);
+            }
+        });
+    }
+}
+
 /// The file and its GUID, written through a placer, over a file that is
 /// there from the start or not.
 fn write(par: &bald_par::Par, early: bool, block: Option<usize>) -> (Vec<u8>, [u8; 16]) {
     let modules = modules();
-    let mut file = vec![0; if early { 64 << 20 } else { 0 }];
-    let placer = Placer::new(modules.len(), BLOCK, true, early.then_some(&mut file[..]));
+    let file = Early(bald_par::Mutex::new(vec![0; if early { 64 << 20 } else { 0 }]));
+    let placer = Placer::new(modules.len(), BLOCK, true, early.then_some(&file as &dyn OutputStream));
     // Out of order, by several workers.
     par.into_iter(0..modules.len())
         .rev()
         .with_max_len(1)
         .for_each(|at| placer.submit(at, modules[at].clone(), CHANGING.min(modules[at].len())));
     let (mut batch, mut left) = placer.finish().unwrap();
+    let mut file = file.0.into_inner();
     assert_eq!(batch.is_copied(), early);
     let (mut all, mut in_file) = (Vec::new(), Vec::new());
     for (at, module) in modules.iter().enumerate() {
@@ -118,4 +132,29 @@ fn a_file_of_other_blocks_gets_what_was_copied_early() {
             assert_eq!(streams(&file, 2 * BLOCK)[1][12..28], guid);
         }
     });
+}
+
+#[test]
+fn a_row_may_be_given_in_pieces() {
+    let row: Vec<u8> = (0..(9 * BLOCK * BLOCK) as u32).map(|at| (at / 5) as u8).collect();
+    let batch = Batch::leading(&[row.len() - 7], BLOCK, false).unwrap();
+    let whole = Early(bald_par::Mutex::new(vec![0; 10 * BLOCK * BLOCK]));
+    let shared: bald_pdb_model::SharedBytes = std::sync::Arc::new(row.clone());
+    batch.stream(0, &shared, &whole);
+    let pieces = Early(bald_par::Mutex::new(vec![0; 10 * BLOCK * BLOCK]));
+    let mut at = 0;
+    for size in (1..).map(|n| n * 700_001) {
+        let end = (at + size).min(row.len());
+        // Of what has another byte before it.
+        let bytes = [&[0], &row[at..end]].concat();
+        batch.stream_part(0, at, (OutputBytes::Owned(bytes), 1..1 + end - at), &pieces);
+        at = end;
+        if at == row.len() {
+            break;
+        }
+    }
+    let (whole, pieces) = (whole.0.into_inner(), pieces.0.into_inner());
+    assert!(whole == pieces);
+    assert!(whole[4 * BLOCK..].starts_with(&row[..BLOCK]));
+    assert_eq!(batch.head(0), row.len() - BLOCK);
 }

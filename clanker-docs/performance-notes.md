@@ -10607,3 +10607,53 @@ Clang without debug information: 855 against 611 (899).
 - No gain: 20 to 32 workers for the PDB; copying it beside the symbol indexes
   from extra threads, whose start alone took 5 to 11 ms while pages were being
   faulted in; more early faulting while the copy was still a pass of its own.
+
+### Fifth round (2026-12-25)
+
+Medians of interleaved rounds. Mold's own times varied by up to 14% with the
+state of the machine, so compare only within a row.
+
+| Workload | Before | After | Mold 3.1.0 |
+| --- | --- | --- | --- |
+| Chromium | 5,865 ms | 4,665 ms | 5,880 ms |
+| Debug Clang | 1,178 ms | 1,032 ms | 1,288 ms |
+| Godot | 560 ms | 530 ms | 598 ms |
+| Chromium, `/debug:none` | 3,767 ms | 2,470 ms | 1,400 ms |
+| Debug Clang, `/debug:none` | 851 ms | 789 ms | 600 ms |
+| Godot, `/debug:none` | | 290 ms | 262 ms |
+
+- **Look at the link's own pool alone.** The type merge's pool kept every CPU
+  busy, so a profile of the whole process hid the stretches where one thread of
+  the link's pool worked and the others waited. Sampled at 3 kHz and cut where
+  only one of that pool's threads was on a CPU, they added up to over a second
+  of Chromium: rayon's `collect` of parts whose lengths are not known, flattening,
+  frees, string-keyed maps of weak aliases, directives and output sections.
+- **With debug information the memory bus is full.** Planning and the type
+  merge together move 80 to 93 GB/s, all this machine has. Wider pools and more
+  or earlier helpers gave nothing; only moving fewer bytes did.
+- **One thread writing with `pwrite` beats a mapping.** One file on ext4 takes
+  about 5.7 GiB/s however it is written, and faulting a mapping's pages in costs
+  as much as writing them, before the copy into them. The PDB's streams are
+  handed to one writer thread as they are made (`bald-output-early-map`'s
+  `FileStream`), the types first, before the rest of the PDB is known. The file
+  is the same as when nothing takes streams early.
+- **Type records and shared symbol records are the same if their 128-bit hashes
+  and lengths are** (`bald-hash-groups`), as merged strings already were. Bald
+  compared the bytes before, which read each copy of a record from memory again.
+  Mold trusts 128 bits here too, and lld-link's `/DEBUG:GHASH` 64. ICF still
+  compares sections.
+- The record hashes are grouped by shard with no locks: each source's records
+  are split by hash, and one worker takes a shard of all sources.
+- Directives keep a byte for which option each is, so passes that want one
+  option no longer compare names. Rayon's `collect` copies long parts in
+  parallel (`third-party/rayon/BALD-PATCH.md`).
+- Inputs are not hashed for a CodeView record that nothing signs, and a
+  dependency list is only built where one is asked for.
+- No gain: the PDB on 20 to 32 workers; populating the output earlier, or with
+  1, 2 or 4 helpers; more copying threads; `pwrite` and populated pages mixed;
+  `fallocate`; a wider pool without debug information; huge pages everywhere;
+  other limits for reading instead of mapping inputs.
+- Left, without debug information: loading and selection (1.0 s of Chromium
+  against Mold's 0.72) and planning (1.1 s against 0.67). Planning moves 120 GB
+  against 73: each pass goes over all external symbols again, where Mold
+  resolves each name once.

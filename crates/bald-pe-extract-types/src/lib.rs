@@ -175,12 +175,6 @@ pub struct CachedArchive<'a> {
 }
 
 impl<'a> CachedArchive<'a> {
-    pub fn name_at_rank(&self, rank: usize) -> Option<&'a [u8]> {
-        if !self.sorted_index.by_name() {
-            return None;
-        }
-        self.index.get(rank).map(|entry| entry.0)
-    }
     pub fn member(&self, offset: u64) -> Option<coff_archive::Member<'a>> {
         self.members.get(offset).map(|(member, _)| member)
     }
@@ -418,7 +412,7 @@ pub fn cached_archive_symbols<'a>(
             let plan = SymbolPlan::new(object, gnu);
             let ids: Vec<usize> = plan.names.iter().map(|name| names.intern_cow(name.clone())).collect();
             record_name_ids(object, &plan.symbols, &ids, names.table());
-            plan_symbols(plan, ids)
+            plan_symbols(plan, &ids)
         }
     };
     let symbols = Arc::new(symbols);
@@ -457,16 +451,25 @@ pub fn cached_archive_symbols_all<'a>(
                 .then(|| SymbolPlan::new(object, gnu))
         })
         .collect();
-    let batch = plans.iter().flatten().flat_map(|plan| plan.names.iter().cloned()).collect();
-    let mut ids = names.intern_all(par, batch).into_iter();
-    for (plan, &(object, key)) in plans.into_iter().zip(objects) {
-        if let Some(plan) = plan {
-            let ids: Vec<usize> = ids.by_ref().take(plan.names.len()).collect();
-            record_name_ids(object, &plan.symbols, &ids, names.table());
-            let symbols = Arc::new(plan_symbols(plan, ids));
-            cache.summaries.insert(key, symbols);
-        }
-    }
+    let batch = par.iter(&plans).flatten().flat_map_iter(|plan| plan.names.iter().cloned()).collect();
+    let ids = names.intern_all(par, batch);
+    let mut rest = &ids[..];
+    let planned: Vec<_> = (plans.into_iter().zip(objects))
+        .filter_map(|(plan, &(object, key))| {
+            let plan = plan?;
+            let ids = rest.split_off(..plan.names.len()).expect("each planned name was interned");
+            Some((plan, ids, object, key))
+        })
+        .collect();
+    let table = names.table();
+    let summaries: Vec<_> = par
+        .into_iter(planned)
+        .map(|(plan, ids, object, key)| {
+            record_name_ids(object, &plan.symbols, ids, table);
+            (key, Arc::new(plan_symbols(plan, ids)))
+        })
+        .collect();
+    cache.summaries.extend(summaries);
     objects.iter().map(|&(object, key)| cached_archive_symbols(object, key, names, cache, gnu)).collect()
 }
 
@@ -556,14 +559,14 @@ impl<'a> PlannedSymbols<'a> {
 }
 
 /// `plan`'s names, given their `ids`, as extraction's symbol summary.
-pub fn plan_symbols(plan: SymbolPlan<'_>, ids: Vec<usize>) -> ArchiveSymbols {
+pub fn plan_symbols(plan: SymbolPlan<'_>, ids: &[usize]) -> ArchiveSymbols {
     let mut symbols = ArchiveSymbols {
         weak_indices: plan.weak_indices,
         alternate_names: plan.alternate_names,
         exports: plan.exports,
         ..Default::default()
     };
-    for (id, defined) in ids.into_iter().zip(plan.defined) {
+    for (&id, defined) in ids.iter().zip(plan.defined) {
         if defined {
             symbols.defined.push(id);
         } else {

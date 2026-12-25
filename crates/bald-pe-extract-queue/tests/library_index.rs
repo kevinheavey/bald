@@ -1,4 +1,5 @@
-use bald_pe_extract_queue::{Parsed, Step, Walk, outcome_differs, walk, walk_with_optional};
+use bald_archive_extract::Frontier;
+use bald_pe_extract_queue::{Parsed, Stage, Step, Walk, outcome_differs, walk, walk_with_optional};
 use bald_pe_extract_types::{ArchiveSymbols, CachedArchive};
 use bald_pe_library_index::{LibraryIndex, library_index};
 use std::sync::Arc;
@@ -40,7 +41,8 @@ fn loads_at(archive: &CachedArchive<'static>, slot: usize, names: usize) -> Vec<
     };
     let index = |_| -> Option<&LibraryIndex> { Some(&library) };
     let name = |_, at: usize| archive.index[at].0;
-    walk(plan, (index, name), |_, &reason: &usize, _: &_| Ok(parsed(vec![reason], vec![]))).unwrap().order
+    let load = |_, &reason: &usize, _: &Frontier<'_>| Ok(parsed(vec![reason], vec![]));
+    bald_test_support_par::par(|par| walk(par, plan, (index, name), load)).unwrap().order
 }
 
 fn loads(archive: &CachedArchive<'static>, names: usize) -> Vec<u64> {
@@ -105,17 +107,12 @@ fn resume_keeps_pending_fetches_ahead_of_a_new_default_library() {
         };
         let mut loads = Vec::new();
         let lookups = (|slot: usize| libraries.get(slot), |_, _| b"".as_slice());
-        let result = walk_with_optional(
-            plan,
-            &[],
-            lookups,
-            |at, &id, _| {
-                loads.push(at);
-                Ok(if id == 0 { member(symbol_count == 2) } else { parsed(vec![id], vec![]) })
-            },
-            resume,
-        )
-        .unwrap();
+        let load = |at, &id: &usize, _: &Frontier<'_>| {
+            loads.push(at);
+            Ok(if id == 0 { member(symbol_count == 2) } else { parsed(vec![id], vec![]) })
+        };
+        let walk = |par: &bald_par::Par| walk_with_optional(par, plan, &[], lookups, load, resume, None);
+        let result = bald_test_support_par::par(walk).unwrap();
         (result, loads)
     };
     let ((_, checkpoint), _) = run(2, None);
@@ -124,4 +121,45 @@ fn resume_keeps_pending_fetches_ahead_of_a_new_default_library() {
     assert_eq!(loads, [(0, 20), (1, 30)]);
     assert_eq!(resumed.order, [(0, 10), (0, 20), (1, 30)]);
     assert_eq!(outcome_differs(&fresh, &resumed), Vec::<&str>::new());
+}
+
+#[test]
+fn a_later_pass_continues_after_the_first_stage() {
+    // The command line's object needs name 0, whose member needs name 1. The
+    // late roots name 2 and, in the second pass, 3, whose member needs 4.
+    let library = LibraryIndex { entries: (0..5).map(|id| (id, (1, id as u64))).collect(), ..Default::default() };
+    let needs = |id: usize| parsed(vec![id], if id == 0 || id == 3 { vec![id + 1] } else { vec![] });
+    let object = needs(5);
+    let object = Arc::new(Parsed { alternates: vec![(Arc::from(&b"z"[..]), 6, 4)], ..(*object).clone() });
+    let command = parsed(vec![], vec![0, 6]);
+    let run = |late: &[usize], stage: Option<&mut Option<Stage>>| {
+        let plan = Walk {
+            symbol_count: 7,
+            defined: vec![],
+            command_line: vec![Step::Object(&command), Step::Object(&object), Step::Library(1)],
+            deferred_libraries: &[],
+            stage_two: late,
+            fallbacks: true,
+            banned: &Default::default(),
+            late_exports: &Default::default(),
+        };
+        let mut loads = Vec::new();
+        let load = |(_, member): (usize, u64), _: &usize, _: &Frontier<'_>| {
+            loads.push(member);
+            Ok(needs(member as usize))
+        };
+        let lookups = (|_: usize| Some(&library), |_, _| b"".as_slice());
+        let walk = |par: &bald_par::Par| walk_with_optional(par, plan, &[], lookups, load, None, stage);
+        let (outcome, _) = bald_test_support_par::par(walk).unwrap();
+        (outcome, loads)
+    };
+    let mut stage = None;
+    let (_, first) = run(&[2], Some(&mut stage));
+    assert_eq!(first, [0, 1, 2, 4]);
+    let (continued, loads) = run(&[2, 3], Some(&mut stage));
+    let (fresh, walked) = run(&[2, 3], None);
+    assert_eq!(bald_pe_extract_queue::outcome_differs(&continued, &fresh), Vec::<&str>::new());
+    // Only what follows the first stage loads again.
+    assert_eq!(walked, [&[0, 1][..], &loads].concat());
+    assert_eq!(loads, [2, 3, 4]);
 }

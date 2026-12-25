@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+twox-hash.workspace = true
 bald-error.workspace = true
 bald-graph-components.workspace = true
 bald-pdb-model.workspace = true

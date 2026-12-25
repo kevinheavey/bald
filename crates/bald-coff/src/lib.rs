@@ -1,7 +1,7 @@
 mod gnu;
 use anyhow::{Context, Result, bail};
 use bald_binary_read::FixedRecord;
-use bald_coff_directive_option::DirectiveOption;
+use bald_coff_directive_option::{DirectiveKinds, DirectiveOption};
 use bald_coff_types::{
     CodeViewTypeSections, FileHeader, IMAGE_FILE_MACHINE_UNKNOWN, IMAGE_SCN_CNT_UNINITIALIZED_DATA, IMAGE_SCN_LNK_INFO,
     IMAGE_SCN_LNK_REMOVE, IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_SECTION, IMAGE_SYM_CLASS_WEAK_EXTERNAL,
@@ -49,7 +49,7 @@ pub struct CoffObject<'a> {
     guard_sections: Vec<u32>,
     directives: Vec<Directive<'a>>,
     directive_start: usize,
-    directive_options: u32, // DirectiveOption::mask_of the directives from directive_start
+    directive_kinds: DirectiveKinds, // of the directives from directive_start
     raw_directives: RawSectionsCache<'a>,
     /// Each symbol's name ID in a link's name table, which `set_name_ids`
     /// names: `u32::MAX` where the table has none.
@@ -134,7 +134,7 @@ impl<'a> CoffObject<'a> {
                 info_sections: Vec::new(),
                 codeview_sections: Vec::new(),
                 guard_sections: Vec::new(),
-                directive_options: DirectiveOption::mask_of(directives.iter().map(|d| d.name())),
+                directive_kinds: DirectiveKinds::of(directives.iter().map(|d| d.name())),
                 directives,
                 directive_start: 0,
                 raw_directives,
@@ -406,7 +406,7 @@ impl<'a> ParsedHeaders<'a> {
             info_sections,
             codeview_sections,
             guard_sections,
-            directive_options: DirectiveOption::mask_of(directives[directive_start..].iter().map(|d| d.name())),
+            directive_kinds: DirectiveKinds::of(directives[directive_start..].iter().map(|d| d.name())),
             directives,
             directive_start,
             raw_directives,
@@ -715,9 +715,13 @@ impl<'a> CoffObject<'a> {
     }
     /// Occurrences of an option, including directives missing a required value.
     pub fn directive_arguments(&self, option: DirectiveOption) -> impl Iterator<Item = Option<&[u8]>> + '_ {
-        let start =
-            if self.directive_options & option.mask() != 0 { self.directive_start } else { self.directives.len() };
-        (self.directives[start..].iter()).filter_map(move |d| option.is(d.name()).then_some(d.value()))
+        self.directives_of(option.mask()).map(|(_, value)| value)
+    }
+    /// The directives that give any of the `options` (`DirectiveOption::mask`),
+    /// in order.
+    pub fn directives_of(&self, options: u32) -> impl Iterator<Item = (DirectiveOption, Option<&[u8]>)> + '_ {
+        let directives = &self.directives[self.directive_start..];
+        self.directive_kinds.positions(options).map(|(at, option)| (option, directives[at].value()))
     }
     /// Iterate a section's already-validated relocation records without
     /// allocating or repeating its bounds proof.

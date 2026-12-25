@@ -18,8 +18,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use bald_codeview_types::{
-    FIRST, Index, Map, Merged, Record, ServerFacts, Space, Table, cstring_end, is_precompiled_end, merge_records,
-    merge_records_after, parse_record, record_iter, u32_at,
+    FIRST, Index, Map, Merged, Record, ServerFacts, Space, Table, TypeSink, cstring_end, is_precompiled_end,
+    merge_records, merge_records_after, parse_record, record_iter, u32_at,
 };
 
 #[cfg(test)]
@@ -55,9 +55,11 @@ pub fn merge_sources_with_servers_timed(
     inputs: &[([u8; 16], PathBuf)],
     phase: &mut dyn FnMut(&str),
 ) -> Result<Merged> {
-    merge_sources_with_ifc_timed(par, modules, output_dir, inputs, None, &Ready::default(), phase)
+    merge_sources_with_ifc_timed(par, modules, output_dir, inputs, None, &Ready::default(), None, phase)
 }
 
+/// `sink` may take the types, but does not where only one thread merges them.
+#[expect(clippy::too_many_arguments, reason = "the link's parallelism and the merge's inputs")]
 pub fn merge_sources_with_ifc_timed(
     par: &bald_par::Par,
     modules: &[bald_pdb_model::TypeSource<'_>],
@@ -65,6 +67,7 @@ pub fn merge_sources_with_ifc_timed(
     inputs: &[([u8; 16], PathBuf)],
     ifcs: Option<&bald_pdb_type_server::ifc::Inputs>,
     ready: &Ready,
+    sink: Option<&dyn TypeSink>,
     phase: &mut dyn FnMut(&str),
 ) -> Result<Merged> {
     if let Some(ifcs) = ifcs {
@@ -78,7 +81,7 @@ pub fn merge_sources_with_ifc_timed(
     };
     if !modules.iter().any(|m| precomp::uses(m.types))
         && (cfg!(test) || (rayon::current_num_threads() > 1 && large()))
-        && let Some(merged) = parallel::merge_with_servers(par, modules, output_dir, inputs, ready, phase)?
+        && let Some(merged) = parallel::merge_with_servers(par, modules, output_dir, inputs, ready, sink, phase)?
     {
         #[cfg(test)]
         {
