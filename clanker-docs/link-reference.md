@@ -358,6 +358,9 @@ versions were wrong, and the same cases can come up in the proofs:
 * `Live.extra` allowed Bald to keep more than the reference only for unwind records, markers and debug information. A shorter TLS access no longer calls `__tls_get_addr`,
   and the reference, which edits the accesses first, then drops this function if nothing else calls it. Bald and GNU ld decide on the
   relocations as written and keep it. `Spared.Next` allows this now. It also follows the files' own sections, so it sees empty sections, which are no part of the program.
+* `Broken.Contradicts` let the linker define names that the inputs define, such as `_start`. With `--gc-sections` no code was live then, so `refuses` left out
+  links with a live use of a name that nothing defines. Now the linker only defines names without a definition in the program (`Broken.Free`).
+  GNU ld and Bald also assign `_end`, `_edata` and `__bss_start` over a definition of an input, but `Asks` leaves such links out.
 * `Named.Resolves` let `__start_x` stand for any sections, and the names of the first round could change which files take part. Both are now conditions. The
   reference checks the second, and `Placed` demands the first.
 * An input can have a table for stack traces, `.sframe`. The system stages now join these tables, as GNU ld and Bald do, and leave out functions that section GC drops.
