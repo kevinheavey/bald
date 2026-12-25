@@ -68,7 +68,7 @@ private theorem selected {gc opt mode i ps a j} (ok : selectParts gc opt mode i 
   obtain ⟨_,good,ok⟩ := bind_read ok
   obtain ⟨_,ready,_⟩ := bind_read ok
   rintro (⟨k,d,e,two,_⟩ | ⟨first,k,p,a,here,_,live,code,site,use,strong,none,_⟩)
-  · have one := ((valid_exact i).mp (checked good)).1 k
+  · have one := ((valid_exact i).mp ((Bool.and_eq_true _ _).mp (checked good)).1).1 k
     have := two.length_le
     simp only [List.length_cons,List.length_nil] at this
     omega
