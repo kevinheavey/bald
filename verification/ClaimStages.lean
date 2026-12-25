@@ -179,7 +179,7 @@ theorem join {s : Pipeline σ τ υ} {m : Meanings σ τ υ} (h : Correct s m) :
     obtain ⟨c,same,extends_⟩ := h.completes.finish files args p extra kept x t l own ready written
     cases finished.symm.trans same
     have bytes := File.open_bytes opened
-    exact ⟨own,extends_,extra,m.places t l,f,chose.allowed,bytes,delivered fun stage => h.owes stage files args p extra kept x t l own f ready written bytes opened⟩
+    exact ⟨own,extends_,extra,m.places t l,f,chose.allowed,opened,delivered fun stage => h.owes stage files args p extra kept x t l own f ready written bytes opened⟩
 
 #print axioms join
 end LinkReference.Equivalence
