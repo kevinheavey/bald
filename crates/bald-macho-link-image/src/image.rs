@@ -43,7 +43,7 @@ pub struct ImageLink<'a> {
     pub objects: &'a [MachoObject<'a>],
     pub placements: &'a MachoPlacements,
     pub names: &'a NameTable<'a>,
-    pub globals: &'a FxHashMap<NameId, Def>,
+    pub globals: &'a bald_macho_names::map::NameMap<Def>,
     pub import_ordinal: &'a FxHashMap<NameId, DylibOrdinal>,
 }
 
@@ -74,7 +74,7 @@ pub struct BuiltImage {
 struct LinkView<'a> {
     arch: Arch,
     names: &'a NameTable<'a>,
-    globals: &'a FxHashMap<NameId, Def>,
+    globals: &'a bald_macho_names::map::NameMap<Def>,
     placements: &'a MachoPlacements,
     objects: &'a [MachoObject<'a>],
     out_secs: &'a [OutSec],

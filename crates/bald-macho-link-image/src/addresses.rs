@@ -49,7 +49,7 @@ pub struct AddressSymbols<'a> {
     pub section_boundaries: &'a bald_macho_link_synthetics::boundaries::Boundaries,
     /// Each segment's name, address and size, for `segment$` bounds.
     pub segments: &'a [(&'a str, u64, u64)],
-    pub globals: &'a mut FxHashMap<NameId, Def>,
+    pub globals: &'a mut bald_macho_names::map::NameMap<Def>,
 }
 
 pub struct ResolvedAddresses<'slots> {

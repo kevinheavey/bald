@@ -20,7 +20,7 @@ pub struct RelocateInput<'a> {
     pub objects: &'a [MachoObject<'a>],
     pub folds: &'a bald_macho_atoms::Folds,
     pub object_names: &'a ObjectNames,
-    pub globals: &'a FxHashMap<NameId, Def>,
+    pub globals: &'a bald_macho_names::map::NameMap<Def>,
     pub imports: &'a Imports,
     pub arch: Arch,
     pub optimize_hints: bool,

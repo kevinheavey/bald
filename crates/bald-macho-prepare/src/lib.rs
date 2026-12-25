@@ -30,7 +30,7 @@ pub struct Prepared<'link> {
     pub live: Option<bald_macho_live_state::LiveSections>,
     pub out_secs: Vec<OutSec>,
     pub placements: bald_macho_core::MachoPlacements,
-    pub globals: FxHashMap<NameId, Def>,
+    pub globals: bald_macho_names::map::NameMap<Def>,
     /// Referenced `section$start$`/`section$end$` symbols, placed after layout.
     pub section_boundaries: bald_macho_link_synthetics::boundaries::Boundaries,
     pub commons: FxHashMap<NameId, CommonDefinition>,

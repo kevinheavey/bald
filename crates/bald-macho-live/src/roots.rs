@@ -1,6 +1,6 @@
-use crate::graph::Definitions;
 use bald_macho_ids::{AtomId, InputSymbolId, Naming};
 use bald_macho_input::{MachoObject, MachoSection};
+use bald_macho_live_definitions::Definitions;
 use bald_macho_names::{NameTable, ObjectNames};
 use bald_macho_types::{
     MH_SUBSECTIONS_VIA_SYMBOLS, N_NO_DEAD_STRIP, N_WEAK_REF, REFERENCED_DYNAMICALLY, S_ATTR_LIVE_SUPPORT,
@@ -136,9 +136,10 @@ pub(crate) fn collect(
 
 /// The atoms of `live_support` sections, which no root list names: each
 /// lives only if it refers to something live.
-pub(crate) fn live_support(objects: &[MachoObject]) -> Vec<AtomId> {
-    (objects.iter().enumerate())
-        .flat_map(|(object_index, object)| {
+pub(crate) fn live_support(par: &bald_par::Par, objects: &[MachoObject]) -> Vec<AtomId> {
+    use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
+    (par.iter(objects).enumerate())
+        .flat_map_iter(|(object_index, object)| {
             (object.sections.iter().enumerate())
                 .filter(|(_, section)| section.flags & S_ATTR_LIVE_SUPPORT != 0 && !is_root(object, section))
                 .map(move |(section, _)| AtomId::from_indices_unchecked(object_index, section))

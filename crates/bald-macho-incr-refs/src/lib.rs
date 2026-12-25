@@ -162,7 +162,7 @@ pub fn consumers(
 fn global_constraints(
     objects: &[MachoObject<'_>],
     names: &ObjectNames,
-    globals: &FxHashMap<NameId, Def>,
+    globals: &bald_macho_names::map::NameMap<Def>,
     definer: impl Fn(NameId, &Def) -> Option<NonMaxU32>,
 ) -> (FxHashSet<NameId>, FxHashSet<NameId>) {
     let (mut outside, mut weak) = (FxHashSet::default(), FxHashSet::default());
@@ -245,7 +245,7 @@ pub fn globals(source: &PatchSource<'_>, link: &IncrementalSource<'_>) -> Vec<Gl
         })
         .collect();
     let mut globals: Vec<GlobalState> = (link.globals.iter())
-        .map(|(&name, &def)| {
+        .map(|(name, &def)| {
             let weak = weak_definitions.contains(&name);
             let definer = definer(name, &def);
             GlobalState {

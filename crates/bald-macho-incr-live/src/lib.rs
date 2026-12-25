@@ -93,7 +93,7 @@ pub fn atom_keys(object: &MachoObject, symbols_by_atom: &[Vec<usize>]) -> Vec<u6
 pub fn live_atoms(
     par: &bald_par::Par,
     objects: &[MachoObject<'static>],
-    globals: &FxHashMap<NameId, Def>,
+    globals: &bald_macho_names::map::NameMap<Def>,
     names: &NameTable,
     object_names: &ObjectNames,
     symbols_by_atom: &[Vec<Vec<usize>>],
@@ -117,7 +117,7 @@ pub fn live_atoms(
     let exported = exported.map(bald_symbol_pattern::bytes::PatternSet::new);
     let unexported = unexported.map(bald_symbol_pattern::bytes::PatternSet::new);
     let mut selected = vec![None; names.len()];
-    for (&name, &definition) in globals {
+    for (name, &definition) in globals.iter() {
         if let Def::Section { obj, sect, .. } = definition {
             selected[name.index()] = Some((AtomId::new(obj, sect), weak.contains(&name)));
         }

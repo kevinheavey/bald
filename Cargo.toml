@@ -929,6 +929,7 @@ bald-macho-link-util = { path = "crates/bald-macho-link-util", version = "6.0.0"
 bald-macho-linkedit = { path = "crates/bald-macho-linkedit", version = "4.0.0" }
 bald-macho-literal-fold = { path = "crates/bald-macho-literal-fold", version = "7.0.0" }
 bald-macho-live = { path = "crates/bald-macho-live", version = "6.0.0" }
+bald-macho-live-definitions = { path = "crates/bald-macho-live-definitions", version = "1.0.0" }
 bald-macho-live-state = { path = "crates/bald-macho-live-state", version = "11.0.0" }
 bald-macho-lto-live = { path = "crates/bald-macho-lto-live", version = "1.0.0" }
 bald-macho-lto-tentative = { path = "crates/bald-macho-lto-tentative", version = "5.0.0" }

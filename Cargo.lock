@@ -14359,6 +14359,7 @@ dependencies = [
  "bald-macho-atom-lookup",
  "bald-macho-ids",
  "bald-macho-input",
+ "bald-macho-live-definitions",
  "bald-macho-live-state",
  "bald-macho-names",
  "bald-macho-read",
@@ -14371,6 +14372,20 @@ dependencies = [
  "bald-rayon",
  "bald-test-support-par",
  "rustc-hash",
+]
+
+[[package]]
+name = "bald-macho-live-definitions"
+version = "1.0.0"
+dependencies = [
+ "bald-macho-aliases",
+ "bald-macho-ids",
+ "bald-macho-input",
+ "bald-macho-names",
+ "bald-macho-types",
+ "bald-par",
+ "bald-rayon",
+ "bald-test-support-par",
 ]
 
 [[package]]
@@ -14508,6 +14523,9 @@ dependencies = [
  "bald-macho-ids",
  "bald-macho-input",
  "bald-name-table",
+ "bald-par",
+ "bald-rayon",
+ "bald-test-support-par",
  "hashbrown 0.15.5",
 ]
 

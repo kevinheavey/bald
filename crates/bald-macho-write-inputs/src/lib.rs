@@ -22,7 +22,7 @@ pub struct SymtabInputs<'a> {
     /// Synthesized private selector stub definitions.
     pub objc_stubs: &'a FxHashMap<NameId, u64>,
     pub weak_imports: &'a FxHashSet<NameId>,
-    pub globals: &'a FxHashMap<NameId, Def>,
+    pub globals: &'a bald_macho_names::map::NameMap<Def>,
     /// Weak names resolution found hidden; see `symbols::Plan::hidden_weak`.
     pub hidden_weak: &'a FxHashSet<NameId>,
     /// `__mh_execute_header`, `__mh_dylib_header` or `__mh_bundle_header`.

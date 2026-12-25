@@ -36,7 +36,7 @@ pub fn check(
         .globals
         .iter()
         .filter(|&(_, &definition)| is_tlv(context, Some(definition)))
-        .map(|(&name, _)| name)
+        .map(|(name, _)| name)
         .collect();
     let scan = Scan { arch, tlv_imports, tlv_globals };
     match par

@@ -2,7 +2,6 @@ pub mod arm;
 
 use anyhow::{Context, Result, anyhow, bail};
 use bald_parallel_write::image::ImageMut;
-use rustc_hash::FxHashMap;
 
 use bald_macho_core::{Arch, Def, Imports, MachoPlacements, OutSec, Placement};
 use bald_macho_ids::{InputSectionId, InputSymbolId, ObjectId, SymbolId};
@@ -27,7 +26,7 @@ pub struct RelocContext<'a> {
     pub placements: &'a MachoPlacements,
     pub objects: &'a [MachoObject<'a>],
     pub object_names: &'a ObjectNames,
-    pub globals: &'a FxHashMap<NameId, Def>,
+    pub globals: &'a bald_macho_names::map::NameMap<Def>,
     pub imports: &'a Imports,
     pub demangle: bool,
     pub overflows: &'a Overflows,

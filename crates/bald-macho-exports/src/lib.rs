@@ -12,7 +12,7 @@ pub struct ExportInputs<'a, 'image> {
     pub objects: &'a [MachoObject<'a>],
     pub placements: &'a MachoPlacements,
     pub sections: &'image [OutSec],
-    pub globals: &'a FxHashMap<NameId, Def>,
+    pub globals: &'a bald_macho_names::map::NameMap<Def>,
     /// Weak names resolution found hidden.
     pub hidden_weak: &'a FxHashSet<NameId>,
     pub object_names: &'a ObjectNames,
@@ -332,7 +332,7 @@ fn filter_exports(exports: &mut Vec<Export<'_>>, exported: Option<&[BytePattern]
 
 pub struct WeakDefinitionInputs<'a> {
     pub objects: &'a [MachoObject<'a>],
-    pub globals: &'a FxHashMap<NameId, Def>,
+    pub globals: &'a bald_macho_names::map::NameMap<Def>,
     pub hidden_weak: &'a FxHashSet<NameId>,
     pub object_names: &'a ObjectNames,
     pub names: &'a NameTable<'a>,

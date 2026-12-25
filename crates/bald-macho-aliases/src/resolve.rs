@@ -14,7 +14,7 @@ pub struct Resolved {
 pub fn resolve(
     aliases: &[(String, String)],
     commons: &FxHashMap<NameId, CommonDefinition>,
-    globals: &mut FxHashMap<NameId, Def>,
+    globals: &mut bald_macho_names::map::NameMap<Def>,
     names: &mut NameTable,
     import_ordinal: &FxHashMap<NameId, DylibOrdinal>,
     demangle: bool,
@@ -26,7 +26,7 @@ pub fn resolve(
 pub fn resolve_with_warnings(
     aliases: &[(String, String)],
     commons: &FxHashMap<NameId, CommonDefinition>,
-    globals: &mut FxHashMap<NameId, Def>,
+    globals: &mut bald_macho_names::map::NameMap<Def>,
     names: &mut NameTable,
     import_ordinal: &FxHashMap<NameId, DylibOrdinal>,
     demangle: bool,
@@ -38,7 +38,7 @@ pub fn resolve_with_warnings(
 fn resolve_inner<const WARN_MISSING: bool>(
     aliases: &[(String, String)],
     commons: &FxHashMap<NameId, CommonDefinition>,
-    globals: &mut FxHashMap<NameId, Def>,
+    globals: &mut bald_macho_names::map::NameMap<Def>,
     names: &mut NameTable,
     import_ordinal: &FxHashMap<NameId, DylibOrdinal>,
     demangle: bool,

@@ -15,6 +15,7 @@ rustc-hash.workspace = true
 bald-macho-read.workspace = true
 bald-macho-unwind-graph.workspace = true
 bald-macho-reloc-target.workspace = true
+bald-macho-live-definitions.workspace = true
 bald-macho-live-state.workspace = true
 bald-par.workspace = true
 rayon.workspace = true

@@ -335,7 +335,7 @@ pub struct OwnedCommon {
 pub fn changed_commons(
     objects: &[MachoObject<'_>],
     (names, object_names): (&NameTable<'_>, &ObjectNames),
-    globals: &FxHashMap<NameId, Def>,
+    globals: &bald_macho_names::map::NameMap<Def>,
     (owned, groups): (&[OwnedCommon], &FxHashSet<&[u8]>),
     paths: &[Vec<u8>],
     image: &OutputImage,

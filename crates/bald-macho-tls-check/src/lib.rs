@@ -14,7 +14,7 @@ pub struct Inputs<'a> {
     pub placements: &'a MachoPlacements,
     pub object_names: &'a ObjectNames,
     pub names: &'a NameTable<'a>,
-    pub globals: &'a FxHashMap<NameId, Def>,
+    pub globals: &'a bald_macho_names::map::NameMap<Def>,
     pub dylibs: &'a [MachoDylib],
     /// `-bundle_loader`'s thread-local exports, sorted.
     pub loader_thread_locals: &'a [Vec<u8>],

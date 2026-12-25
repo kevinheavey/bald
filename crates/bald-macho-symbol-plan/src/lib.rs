@@ -3,15 +3,15 @@ use bald_macho_core::Def;
 use bald_macho_ids::{DylibOrdinal, InputSymbolId, ObjectId};
 use bald_macho_input::MachoObject;
 use bald_macho_link_synthetics::common::Definition as CommonDefinition;
+use bald_macho_names::map::NameMap;
 use bald_macho_names::{NameId, NameTable, ObjectNames, diagnostic_symbol};
 use bald_macho_types::N_WEAK_REF;
 use bald_symbol_pattern::bytes::{BytePattern, PatternSet};
 use rustc_hash::{FxHashMap, FxHashSet};
-use std::collections::hash_map::Entry;
 
 pub struct Plan {
     pub alias_warnings: Vec<String>,
-    pub globals: FxHashMap<NameId, Def>,
+    pub globals: NameMap<Def>,
     pub commons: FxHashMap<NameId, CommonDefinition>,
     pub import_aliases: FxHashMap<NameId, NameId>,
     pub alias_common_targets: FxHashMap<NameId, NameId>,
@@ -65,10 +65,11 @@ pub fn resolve(par: &bald_par::Par, input: ResolveInputs<'_, '_>) -> Result<Plan
         track_resolved_imports,
         max_default_common_align,
     } = input;
+    let all_names = names.len();
     // Weak imports read only the objects' references, so they are found
     // while definitions resolve.
     let (globals, ImportFacts { weak_imports, mut resolved_imports }) = par.join(
-        |par| defined_symbols(par, objects, object_names),
+        |par| defined_symbols(par, objects, object_names, all_names),
         |par| {
             import_facts(
                 par,
@@ -153,7 +154,7 @@ pub fn resolve(par: &bald_par::Par, input: ResolveInputs<'_, '_>) -> Result<Plan
 }
 
 struct Definitions {
-    globals: FxHashMap<NameId, Def>,
+    globals: NameMap<Def>,
     /// Each still-weak name, and whether every copy so far is hidden.
     weak_defs: FxHashMap<NameId, u8>,
     /// Every name an absolute definition was recorded for.
@@ -162,7 +163,12 @@ struct Definitions {
     repeated: Option<Vec<Vec<usize>>>,
 }
 
-fn defined_symbols(par: &bald_par::Par, objects: &[MachoObject], object_names: &ObjectNames) -> Definitions {
+fn defined_symbols(
+    par: &bald_par::Par,
+    objects: &[MachoObject],
+    object_names: &ObjectNames,
+    names: usize,
+) -> Definitions {
     use rayon::prelude::*;
     // Filter in parallel but keep only symbol indices. Each object already
     // owns the values and section references. Resolving them in input order
@@ -188,62 +194,128 @@ fn defined_symbols(par: &bald_par::Par, objects: &[MachoObject], object_names: &
                 .collect()
         })
         .collect();
-    let definitions = per_object.iter().map(Vec::len).sum();
-    let mut globals = FxHashMap::with_capacity_and_hasher(definitions, Default::default());
-    let mut weak_defs: FxHashMap<NameId, u8> = FxHashMap::default();
+    // A name's definitions are weighed in input order, but no name against
+    // another, so each range of names is resolved on its own.
+    let definitions: usize = per_object.iter().map(Vec::len).sum();
+    let shards = if definitions < 1 << 14 || rayon::current_num_threads() == 1 { 1 } else { 64 };
+    let width = names.div_ceil(shards).max(1);
+    let length = objects.len().div_ceil(4 * rayon::current_num_threads()).max(1);
+    let runs: Vec<Vec<Vec<Definition>>> = par
+        .chunks(&per_object, length)
+        .enumerate()
+        .map(|(run, lists)| {
+            let mut sharded: Vec<Vec<Definition>> = (0..shards).map(|_| Vec::new()).collect();
+            for (index, list) in lists.iter().enumerate() {
+                let object_index = run * length + index;
+                let object = &objects[object_index];
+                for &symbol_index in list {
+                    let definition = definition(object, object_index, symbol_index, object_names);
+                    sharded[definition.name.index() / width].push(definition);
+                }
+            }
+            sharded
+        })
+        .collect();
+    let mut globals: Vec<Option<Def>> = par.into_iter(0..names).with_min_len(1 << 14).map(|_| None).collect();
+    let resolved: Vec<Shard> = par
+        .chunks_mut(&mut globals, width)
+        .enumerate()
+        .map(|(shard, globals)| resolve_shard(runs.iter().map(|run| run[shard].as_slice()), globals, shard * width))
+        .collect();
+    par.into_iter(runs).for_each(drop);
+    let mut weak_defs = FxHashMap::default();
+    weak_defs.reserve(resolved.iter().map(|shard| shard.weak.len()).sum());
     let mut absolute = Vec::new();
     let mut repeated = false;
-    for (object_index, (object, list)) in objects.iter().zip(&per_object).enumerate() {
-        for &symbol_index in list {
-            let symbol = &object.symbols[symbol_index];
-            let name = object_names.get(InputSymbolId::from_indices_unchecked(object_index, symbol_index));
-            // A weak copy is hidden if private extern or auto-hidden.
-            let weak = symbol.is_weak_def().then(|| {
-                let auto = symbol.n_desc & N_WEAK_REF != 0
-                    || (object.sym_name(symbol).starts_with(b"l")
-                        && symbol.n_desc & bald_macho_types::REFERENCED_DYNAMICALLY == 0);
-                u8::from(symbol.is_private_ext() || auto) | (u8::from(symbol.is_private_ext()) << 1)
-            });
-            let is_absolute = symbol.is_absolute();
-            let definition = if is_absolute {
-                Def::Absolute { value: symbol.n_value }
-            } else {
-                Def::Section {
-                    obj: ObjectId::from_usize_unchecked(object_index),
-                    sect: object.sym_sect[symbol_index],
-                    value: symbol.n_value,
+    for shard in resolved {
+        weak_defs.extend(shard.weak);
+        absolute.extend(shard.absolute);
+        repeated |= shard.repeated;
+    }
+    let globals = NameMap::from_entries(par, globals);
+    Definitions { globals, weak_defs, absolute, repeated: repeated.then_some(per_object) }
+}
+
+/// One object's definition of a name, and how it is hidden if weak.
+struct Definition {
+    name: NameId,
+    weak: Option<u8>,
+    definition: Def,
+}
+
+fn definition(
+    object: &MachoObject,
+    object_index: usize,
+    symbol_index: usize,
+    object_names: &ObjectNames,
+) -> Definition {
+    let symbol = &object.symbols[symbol_index];
+    // A weak copy is hidden if private extern or auto-hidden.
+    let weak = symbol.is_weak_def().then(|| {
+        let auto = symbol.n_desc & N_WEAK_REF != 0
+            || (object.sym_name(symbol).starts_with(b"l")
+                && symbol.n_desc & bald_macho_types::REFERENCED_DYNAMICALLY == 0);
+        u8::from(symbol.is_private_ext() || auto) | (u8::from(symbol.is_private_ext()) << 1)
+    });
+    let definition = if symbol.is_absolute() {
+        Def::Absolute { value: symbol.n_value }
+    } else {
+        Def::Section {
+            obj: ObjectId::from_usize_unchecked(object_index),
+            sect: object.sym_sect[symbol_index],
+            value: symbol.n_value,
+        }
+    };
+    Definition {
+        name: object_names.get(InputSymbolId::from_indices_unchecked(object_index, symbol_index)),
+        weak,
+        definition,
+    }
+}
+
+#[derive(Default)]
+struct Shard {
+    weak: FxHashMap<NameId, u8>,
+    absolute: Vec<NameId>,
+    repeated: bool,
+}
+
+/// Choose each name's definition among those of `runs`, in input order, for
+/// `globals`, whose first entry is the name `first`'s.
+fn resolve_shard<'a>(runs: impl Iterator<Item = &'a [Definition]>, globals: &mut [Option<Def>], first: usize) -> Shard {
+    let mut shard = Shard::default();
+    for &Definition { name, weak, definition } in runs.flatten() {
+        let global = &mut globals[name.index() - first];
+        let replaces = match (global.is_some(), weak) {
+            (false, Some(hidden)) => {
+                shard.weak.insert(name, hidden);
+                true
+            }
+            (false, None) => true,
+            (true, Some(hidden)) => {
+                // Hidden only if every copy is (a plain global copy makes
+                // the definition public); but once a copy is private
+                // extern, ld64 picks it over an auto-hidden one, so no
+                // export list can make it public.
+                if let Some(merged) = shard.weak.get_mut(&name) {
+                    *merged = (*merged & hidden & 1) | ((*merged | hidden) & 2);
                 }
-            };
-            match globals.entry(name) {
-                Entry::Occupied(_) if weak.is_some() => {
-                    // Hidden only if every copy is (a plain global copy makes
-                    // the definition public); but once a copy is private
-                    // extern, ld64 picks it over an auto-hidden one, so no
-                    // export list can make it public.
-                    if let (Some(hidden), Some(merged)) = (weak, weak_defs.get_mut(&name)) {
-                        *merged = (*merged & hidden & 1) | ((*merged | hidden) & 2);
-                    }
-                }
-                Entry::Occupied(mut entry) if weak_defs.remove(&name).is_some() => {
-                    entry.insert(definition);
-                    if is_absolute {
-                        absolute.push(name);
-                    }
-                }
-                Entry::Occupied(_) => repeated = true,
-                Entry::Vacant(entry) => {
-                    if let Some(hidden) = weak {
-                        weak_defs.insert(name, hidden);
-                    }
-                    entry.insert(definition);
-                    if is_absolute {
-                        absolute.push(name);
-                    }
-                }
+                false
+            }
+            (true, None) => {
+                let was_weak = shard.weak.remove(&name).is_some();
+                shard.repeated |= !was_weak;
+                was_weak
+            }
+        };
+        if replaces {
+            *global = Some(definition);
+            if matches!(definition, Def::Absolute { .. }) {
+                shard.absolute.push(name);
             }
         }
     }
-    Definitions { globals, weak_defs, absolute, repeated: repeated.then_some(per_object) }
+    shard
 }
 
 // Linker-discarded metadata and ld64's temporary literal labels never define
@@ -267,7 +339,7 @@ fn ignored_label(object: &MachoObject<'_>, index: usize) -> bool {
 fn common_symbols(
     par: &bald_par::Par,
     objects: &[MachoObject],
-    globals: &FxHashMap<NameId, Def>,
+    globals: &NameMap<Def>,
     object_names: &ObjectNames,
     max_default_align: u8,
 ) -> FxHashMap<NameId, CommonDefinition> {
@@ -468,7 +540,7 @@ fn strong_definitions_replace_weak_values_in_object_order() {
     }
     let names = inputs.finish();
     bald_test_support_par::par(|par| {
-        let defs = defined_symbols(par, &objects, &names);
+        let defs = defined_symbols(par, &objects, &names, 3);
         assert!(defs.weak_defs.is_empty());
         assert_eq!(defs.absolute, [b]);
         assert!(

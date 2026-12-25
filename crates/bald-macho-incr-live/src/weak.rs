@@ -97,7 +97,7 @@ impl Copies {
 pub fn choose_weak<'state>(
     objects: &[MachoObject<'static>],
     copies: FxHashMap<NameId, Vec<(usize, usize)>>,
-    strong: &FxHashMap<NameId, Def>,
+    strong: &bald_macho_names::map::NameMap<Def>,
     old: &crate::ObjectMap,
     state: &StateView<'_>,
     replaced: &FxHashSet<u32>,

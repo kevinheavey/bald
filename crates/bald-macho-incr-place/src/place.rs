@@ -47,7 +47,7 @@ pub struct Mini {
     /// Each name's recorded global, by [`NameId`].
     pub recorded: Vec<Option<u32>>,
     pub object_names: ObjectNames,
-    pub globals: FxHashMap<NameId, Def>,
+    pub globals: bald_macho_names::map::NameMap<Def>,
     pub imports: Imports,
     pub import_ordinal: FxHashMap<NameId, DylibOrdinal>,
     pub weak_imports: FxHashSet<NameId>,
@@ -235,7 +235,7 @@ pub fn prepare(
     let global_of = |name: NameId| global_index(name).map(|index| state.global_at(index));
     // What the changed objects define, which must not take a name from an
     // object that did not change, nor give one up that such an object uses.
-    let mut globals: FxHashMap<NameId, Def> = FxHashMap::default();
+    let mut globals: bald_macho_names::map::NameMap<Def> = Default::default();
     let mut weak_copies: FxHashMap<NameId, Vec<(usize, usize)>> = FxHashMap::default();
     for (object_index, object) in objects.iter().enumerate() {
         for (symbol_index, symbol) in object.symbols.iter().enumerate() {
@@ -313,14 +313,14 @@ pub fn prepare(
     .map_err(Refusal::from)?;
     globals.extend(weak.globals.iter().copied());
     let dropped: FxHashSet<(usize, usize)> = weak.dropped.iter().copied().collect();
-    let defined: FxHashSet<usize> = globals.keys().filter_map(|&name| global_index(name)).collect();
+    let defined: FxHashSet<usize> = globals.keys().filter_map(&global_index).collect();
     // The slots of the names here: few of the changed objects' many names
     // have one.
     let local_got: FxHashMap<NameId, u64> =
         state.local_got().filter_map(|(name, slot)| Some((names.find(name.as_bytes())?, slot))).collect();
     // Retained consumers embed both the value and whether dyld slides it.
     // Even equal numeric values need different fixups when binding kind changes.
-    for (&name, &def) in &globals {
+    for (name, &def) in globals.iter() {
         let Some(index) = global_index(name) else {
             continue;
         };
@@ -486,7 +486,7 @@ pub fn prepare(
     // The slot holds the recorded address, which the name keeps or a thunk
     // stands for (below); a slot whose name has no live record holds an
     // address the patch does not know.
-    for &name in globals.keys() {
+    for name in globals.keys() {
         if let Some(&slot) = local_got.get(&name) {
             if !global_of(name).is_some_and(|global| global.addr != 0) {
                 return fail(format!("the GOT entry for {} holds an address the image no longer records", text(name)));
@@ -853,7 +853,7 @@ pub fn prepare(
     let mut now_placed: Option<Vec<(u64, u64)>> = None;
     let mut body_users = FxHashSet::default();
     let mut implicit = vec![None; objects.len()];
-    for (&name, &def) in &globals {
+    for (name, &def) in globals.iter() {
         let Def::Section { obj, sect, value } = def else {
             continue;
         };
@@ -949,7 +949,7 @@ pub fn prepare(
     }
     if !entries.is_empty() {
         let thunked: FxHashSet<NameId> = thunks.iter().map(|thunk| thunk.name).collect();
-        for (&name, &def) in &globals {
+        for (name, &def) in globals.iter() {
             let Def::Section { obj, sect, value } = def else {
                 continue;
             };

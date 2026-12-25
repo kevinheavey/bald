@@ -6,6 +6,7 @@ use bald_macho_ids::InputSymbolId;
 use bald_macho_input::SymbolName;
 use bald_name_table::hash_bytes as name_hash;
 
+pub mod map;
 pub mod shared;
 
 /// Render a Mach-O symbol for a linker diagnostic.
