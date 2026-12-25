@@ -50,6 +50,10 @@ class ChangedProofs(unittest.TestCase):
             (root / "crates/bald-low/src/lib.rs").write_text(code.replace(before, after))
             change = script.Change("HEAD")
             shown = script.Shown(change, script.dependencies())
+            probe = root / "verification/probe.rs"
+            probe.parent.mkdir()
+            probe.write_text("fn main() {\n    let x = bald_low::free(1);\n}\n")
+            self.programs = dict(shown.programs({probe: {"bald-low"}}, change.files))
             return change.code, {name for name in CRATES if shown.crates({name})}
 
     def test_comment(self):
@@ -64,6 +68,13 @@ class ChangedProofs(unittest.TestCase):
 
     def test_signature(self):
         self.assertEqual(self.shown("free(x: u32)", "free(x: u8)"), ({"bald-low"}, {"bald-caller"}))
+
+    def test_program(self):
+        """A program outside of the workspace breaks if a function that it calls changes, but not with another one."""
+        self.shown("free(x: u32)", "free(x: u8)")
+        self.assertEqual(self.programs, {"probe.rs": ["bald-low"]})
+        self.shown("sum(&self) -> u32", "sum(&self) -> u64")
+        self.assertEqual(self.programs, {})
 
     def test_functions(self):
         """Constants count, and comments do not."""
