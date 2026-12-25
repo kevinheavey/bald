@@ -80,7 +80,7 @@ pub fn check(
                 other.meta().iter().any(|meta| meta.flags & 1 << 20 != 0 && key(meta) == *wanted)
                     && order_of(other).zip(own).is_some_and(|(other, own)| other < own)
             };
-            if !par.iter(&entries).any(|other| first(other)) {
+            if !par.iter(&entries).any(first) {
                 let name = String::from_utf8_lossy(&name);
                 return Err(format!("{name}, which an edited object defined, is a string that others may share"));
             }

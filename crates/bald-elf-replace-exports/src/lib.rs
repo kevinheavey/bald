@@ -30,9 +30,12 @@ pub fn scripted(
     changed.iter().flat_map(defined).collect()
 }
 
+/// Whether the command line names an input itself.
+pub type Eager<'a> = &'a dyn Fn(&str) -> bool;
+
 /// Whether `--exclude-libs` keeps what the input at `key` defines from being exported. An input that `eager` does not
 /// know and that is no regular archive's member can be a thin archive's.
-fn excluded(key: &str, lld: bool, libraries: &[String], eager: &dyn Fn(&str) -> bool) -> bool {
+fn excluded(key: &str, lld: bool, libraries: &[String], eager: Eager<'_>) -> bool {
     match key.strip_suffix(')').and_then(|key| key.rsplit_once('(')) {
         Some((archive, _)) => {
             bald_input_origin::archive_member_is_excluded(archive, archive.len() as u32, libraries, lld)
@@ -46,7 +49,7 @@ fn excluded(key: &str, lld: bool, libraries: &[String], eager: &dyn Fn(&str) -> 
 pub fn crossing(
     image: &Image<'_>,
     changed: &[Changed<'_>],
-    (lld, libraries, eager): (bool, &[String], &dyn Fn(&str) -> bool),
+    (lld, libraries, eager): (bool, &[String], Eager<'_>),
 ) -> Result<(), String> {
     if libraries.is_empty() || image.dynsym.is_none() {
         return Ok(());
@@ -82,8 +85,7 @@ pub fn crossing(
 }
 
 /// The version script, the archives of `--exclude-libs`, and whether the command line names an input itself.
-pub type Withholding<'a> =
-    (&'a Option<Arc<bald_version_script::VersionScript>>, &'a [String], &'a dyn Fn(&str) -> bool);
+pub type Withholding<'a> = (&'a Option<Arc<bald_version_script::VersionScript>>, &'a [String], Eager<'a>);
 
 /// The names that objects of a patch placed in `state` bring into the image and that it does not export, though they are
 /// global.

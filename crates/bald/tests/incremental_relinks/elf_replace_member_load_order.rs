@@ -1095,12 +1095,15 @@ fn a_function_that_moves_behind_an_archive_that_has_it_is_a_duplicate() {
     }
 }
 
+/// Sources by name, archives with their members, and a linker script.
+type Sources<'a> = (&'a [(&'a str, &'a str)], &'a [(&'a str, &'a [&'a str])], &'a str);
+
 /// Links the C files with `inputs`, then again after each edit of `main.c`: a relink has to do what a fresh link does.
 /// `archives` are made with `ar rcs`, or `ar rcsT` if the name starts with `libthin`, and `libscript.so` is a script.
 /// An edit is what `main` prints, with what the program then writes, or none if the link fails.
 fn relinks_as_fresh(
     linker: &str,
-    (files, archives, script): (&[(&str, &str)], &[(&str, &[&str])], &str),
+    (files, archives, script): Sources<'_>,
     inputs: &[&str],
     edits: &[(&str, Option<&str>)],
 ) {
