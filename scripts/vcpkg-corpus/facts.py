@@ -297,6 +297,13 @@ def debugger(path, pdb):
 LAYOUT = {"bytes", "sections", "debug", "unwind rows", "checksum"}
 
 
+def without_own_names(seen):
+    """The facts without the names that each linker gives its own code and tables, such as __imp_load_f and __imp___load_f."""
+    own = re.compile("IMPORT_DESCRIPTOR|NULL_THUNK_DATA|^__volatile_metadata$|^__(hmod__|imp_load_|imp___load_|sz_|tailMerge_)").search
+    key = "debugger's publics"
+    return {**seen, key: [name for name in seen[key] if not own(name)]} if seen.get(key) else seen
+
+
 def settle(reference, other):
     """The reference without differences that are understood and harmless: see clanker-docs/vcpkg-corpus.md."""
     reference = dict(reference)
@@ -344,9 +351,6 @@ def settle(reference, other):
         # The others fold more equal handlers of x86's C++ exceptions. Too few would be a fault.
         reference["load configuration"] = {**ours, "safe handlers": theirs["safe handlers"]}
     if "debugger's publics" in reference:
-        reference["debugger's publics"] = [n for n in reference["debugger's publics"]
-                                           if not re.search("IMPORT_DESCRIPTOR|NULL_THUNK_DATA|^__volatile_metadata$"
-                                                            "|^__(hmod__|imp_load_|sz_|tailMerge_)", n)]
         # link.exe leaves out the C runtime's second names of a place: memcpy_$fo$, memcpy_avx_ermsb_Intel.
         have = set(reference["debugger's publics"])
         second = [n for n in other.get("debugger's publics") or [] if n not in have and re.search(r"_\$fo(_default)?\$$|^mem\w+_(Intel|amd)$", n)]
@@ -396,6 +400,7 @@ def rebuilt(seen):
 
 def difference(reference, other, limit=8):
     """Each fact that differs, as `name: ...` lines."""
+    reference, other = without_own_names(reference), without_own_names(other)
     found, reference = [], settle(reference, other)
     for name in reference:
         a, b = reference[name], other.get(name)
