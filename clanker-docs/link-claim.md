@@ -65,6 +65,7 @@ Code that nothing reaches is not checked.
   field leads to the definition that the command selects, directly or through a GOT word, PLT entry or copied variable. Changed
   instructions (GOT and thread-local accesses) must be one of the known forms. All references to one string or constant lead to the same copy, and
   all that see the address of an indirect function get the same one. No variable of the program is also a word of the GOT.
+  In a file that the loader can put anywhere, a distance never leads to a number or a null pointer, and no instruction holds an address as a number.
   A program can settle that nothing defines an optional (weak) name and store a null pointer, but then nothing else in it asks the loader for that name.
 - **Which sections.** Everything that a needed section refers to is needed. So are the entry point, exports, constructors, startup code, notes
   and `SHF_GNU_RETAIN` sections. A linker can keep more than that, so the statement needs no exact set of live sections.
