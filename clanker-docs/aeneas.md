@@ -1989,8 +1989,8 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
 - [FrameFieldStore](../verification/aeneas/FrameFieldStore.lean): `position` finds the fields that lie in their record,
   and `EhReloc::store` puts the reference's bits there. `wrote` derives `FrameImage.Wrote` for an FDE from what
   `FrameStores` says of the loop.
-- [FrameWriteRun](../verification/aeneas/FrameWriteRun.lean) proves `write_run` in `bald-output-eh-record` as it ships, for a static
-  x86-64 link that deletes no code. By `run_exact`, each record gets its bytes at its place, and the rows of the table come in the
+- [FrameWriteRun](../verification/aeneas/FrameWriteRun.lean) proves `write_run` in `bald-output-eh-record` as it ships, for an
+  x86-64 link of any kind that deletes no code. By `run_exact`, each record gets its bytes at its place, and the rows of the table come in the
   order of the records. By `placed_exact`, a run leaves the records of `FrameImage.Placed` and the rows that the
   reference expects, or an error. By `runs_join`, the runs of several threads together leave what one run would. `Source` says what each record needs: `section_target` gives the relocation of its code
   address that address, and its other relocations have type 0. The parts are `Stores::store`
@@ -1998,6 +1998,13 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   choice of relocations ([FrameTake](../verification/aeneas/FrameTake.lean)) and `render`
   ([FrameWriter](../verification/aeneas/FrameWriter.lean)). `Linked` says that the functions of other crates, which have
   translations of their own, are the shipped ones.
+- [FrameWritten](../verification/aeneas/FrameWritten.lean) says what `render` writes for records with any number of relocations, such as those of C++ functions with
+  an exception table, in every kind of output. By `cie_exact` and `fde_exact`, a record has its input's bytes, each field has the value that the Lean linker gives
+  it, an FDE has the distance to its CIE, and the table gets the address of its code. By `written` ([FrameWrittenRun](../verification/aeneas/FrameWrittenRun.lean)),
+  `write_run` leaves each of them at its place, or returns an error. By `reads_code`, the Lean linker reads that address back in the encoding of
+  all usual compilers. The step for one relocation is in [FrameFields](../verification/aeneas/FrameFields.lean), for all relocation types that x86-64 has there except
+  `R_X86_64_PC16` and `R_X86_64_GOTPCREL`. By `copied` ([FrameCopied](../verification/aeneas/FrameCopied.lean)), such a record is a copy of the input's in the
+  sense of [the claim](claim-stages.md#unwinding), if all its references are distances of 32 bits. Assumed: no record gets another encoding than in its input, and in position-independent output no field holds an address itself.
 - [FrameInputs](../verification/aeneas/FrameInputs.lean): the FDEs that the reference takes from the inputs satisfy
   `Regular` when they all follow one shared CIE, as they do in Bald's output.
 - [FrameCovers](../verification/aeneas/FrameCovers.lean): each of these FDEs lies in one live, executable

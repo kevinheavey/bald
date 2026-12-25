@@ -751,6 +751,7 @@ FrameRenderField	output-eh-record	src/lib.rs	let p = self.frag_addr.wrapping_add
 FrameRenderRow	output-eh-record	src/lib.rs	written.fdes.push((pc, self.addr));	written.fdes.push((pc, cie_addr));	some (18, [(1049, 1034)])	some (18, [(1049, 1002)])	FrameFinish	finish_exact
 FrameRenderPlace	output-eh-record	src/lib.rs	context.osec.addr + layout.eh.base + frag.out_off;	context.osec.addr + frag.out_off;	some (18, [(1049, 1034)])	some (16, [(1047, 1032)])	FrameWriter	render_exact
 FrameRenderSpan	output-eh-record	src/lib.rs	else { u64::from(frag.len) })	else { u64::from(frag.len / 2) })	some (32, 24)	some (32, 12)	FrameWriteRun	run_exact
+FrameFieldsFixed	output-eh-record	src/lib.rs	if layout.pic && kind.absolute() {	if kind.absolute() {	some (18, [(1049, 1034)])	none	FrameFields	relocated
 TagNames	output-dyn-tags	src/lib.rs	{ bald_elf_types::DT_RPATH } else { DT_RUNPATH }	{ DT_RUNPATH } else { bald_elf_types::DT_RPATH }	[(1, 11), (1, 12), (29, 13)]	[(1, 11), (1, 12), (15, 13)]	DynamicTags	listed
 TagSymbols	output-dyn-tags	src/lib.rs	metadata.dynstr.len() as u64	metadata.dynstr.len() as u64 + 1	[(6, 100), (11, 24), (5, 200), (10, 3)]	[(6, 100), (11, 24), (5, 200), (10, 4)]	DynamicTags	listed
 TagHooks	output-dyn-tags	src/lib.rs	push(entries, DT_FINI, value);	push(entries, DT_FINI, value + 1);	[(12, 77), (13, 78), (25, 700), (27, 70)]	[(12, 77), (13, 79), (25, 700), (27, 70)]	DynamicTags	listed

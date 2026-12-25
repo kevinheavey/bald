@@ -2255,7 +2255,7 @@ kind of x86-64 output. Then the table of resolvers that a static program runs. S
 65,536 or more records. Its theorems are reused and made more general.
 
 **Proved:** [how the claim finds the records](claim-stages.md#unwinding) that a file has, the search table that Bald writes (`FrameTable`), [the record for the PLT](aeneas.md#small-crates-from-one-catalog) (`PltRecord`), the room for the search table (`FrameRoom`), the slots of indirect
-functions (`IpltSlots`), that their stubs jump through them (`IpltJump`), and what a record with any number of relocations holds (`FrameRelocated`). Bald collects from an input section
+functions (`IpltSlots`), that their stubs jump through them (`IpltJump`), and what Bald writes for a record with any number of relocations (`FrameWritten`). Bald collects from an input section
 exactly the records that the Lean linker reads, for any headers and relocations (`FrameAny.section_exact`), a small link keeps exactly those whose code it keeps, each with its own header (`FrameMany.serial`), and both read the same encoding from a header (`CieAgrees`).
 
 **What Aeneas says** about the functions behind the claim, on 2026-12-24:
@@ -2269,7 +2269,7 @@ exactly the records that the Lean linker reads, for any headers and relocations 
 | `IpltTable::address_taken` (only i386 uses it) | Translated, no theorem |
 | `attach_eh_frame` | Translated since its steps are functions of their own. `FrameRoom` proves the size of the search table |
 | `Tracker` and `classify` in `bald-eh-frame-plan` | Translated since `observe` is split in two (no more instructions in C++ links), no theorem |
-| `parse_section`, `collect_with_policy`, `write_run` | Translated, with theorems of 88 |
+| `parse_section`, `collect_with_policy`, `write_run` | Translated, with theorems of 88. Those about `write_run` hold for every kind of output |
 | `needed` in `bald-layout-settle` | "Mutable borrows inside shared borrows are not supported yet" |
 | `clear_header_tail`, `write` in `bald-plt-unwind` | "Unreachable", because they write through `ImageMut` |
 | `bald-reloc-scan-eh` | "Nested borrows are not supported yet" |
@@ -2280,7 +2280,8 @@ linker makes that code unwindable. The Lean linker and Bald in GNU mode drop the
 
 **Next**
 1. Join `FrameMany.serial` with `FrameAny.section_exact` and `collect_with_policy`, as 88 did for sections with one header (`FrameSmallLink`).
-2. The addresses that relocations give, when a personality routine is reached through a word of the GOT (123) or by distance.
+2. `write_eh_frame` (88) with `FrameWrittenRun.written` in place of `placed_exact`, which has one relocation in each FDE and none in a CIE. Then show that the
+   records which `written` describes are those that `UnwindClaim` asks for (`FrameCopied.copied` and `UnwindWritten.written_of_copied` do so for one record).
 3. Join with 88: the collector and the writer give `Tabled` and `Follows`, so that `Lists` holds.
 4. The functions in the table above, first with rewrites that cost nothing.
 5. The code that fills `bald-iplt-table`, and the one that writes `.igot`, `.iplt` and their relocations.
