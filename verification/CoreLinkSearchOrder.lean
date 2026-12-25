@@ -207,7 +207,7 @@ private theorem swap (a b c d : List μ) : ((a++b)++(c++d)).Perm ((a++c)++(b++d)
   rw [← List.append_assoc,← List.append_assoc c]
   exact List.perm_append_comm.append_right d
 
-private theorem Rounds.looks {s t : σ} {pools rest : List (List μ)} (h : Rounds x s pools t rest) :
+theorem Rounds.looks {s t : σ} {pools rest : List (List μ)} (h : Rounds x s pools t rest) :
     ∃ vs, Looks x s pools.flatten t rest.flatten vs := by
   induction h with
   | done => exact ⟨[],.done _,by simp [taken],by simp,by simp⟩
