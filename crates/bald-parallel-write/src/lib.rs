@@ -515,16 +515,22 @@ pub fn append_runs<'r, T: Copy + Send + Sync + 'r>(
         }
         return;
     }
-    let offsets = run_offsets(runs.iter().map(|run| run.len()));
-    let write = |par: &bald_par::Par| {
-        use rayon::prelude::*;
-        let parts = par.into_iter(runs).map(|run| run.iter().copied());
-        par.extend(out, runs::ordered(parts, &|i| offsets[i]));
+    let front = std::mem::take(out);
+    *out = match pool {
+        Some(pool) => par.install_in(pool, |par| append_parallel(par, front, runs)),
+        None => append_parallel(par, front, runs),
     };
-    match pool {
-        Some(pool) => par.install_in(pool, write),
-        None => write(par),
-    }
+}
+
+fn append_parallel<T: Copy + Send + Sync>(
+    par: &bald_par::Par,
+    mut out: std::vec::Vec<T>,
+    runs: Vec<&[T]>,
+) -> std::vec::Vec<T> {
+    use rayon::prelude::*;
+    let offsets = run_offsets(runs.iter().map(|run| run.len()));
+    runs::extend(par, &mut out, par.into_iter(runs).map(|run| run.iter().copied()), |i| offsets[i]);
+    out
 }
 
 #[cfg(test)]
