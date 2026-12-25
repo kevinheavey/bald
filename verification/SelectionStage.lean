@@ -124,7 +124,7 @@ def exportOf (k : Key) : Export :=
 
 /-- Linkers export these without being asked. Nobody relies on them. -/
 def incidental (x : Export) : Bool :=
-  ["_edata","__bss_start","_end"].contains x.1 || x.1.startsWith "__start_" || x.1.startsWith "__stop_" ||
+  limits.contains x.1 || x.1.startsWith "__start_" || x.1.startsWith "__stop_" ||
     x.2.any (·.1 == x.1) || p.link.source.files.any fun f => f.symbols.any fun y => (splitVersion y.name).1 == x.1 && y.binding != 0 && match y.location with
       | .inside j => !f.sections[j]!.alloc
       | _ => false

@@ -54,7 +54,7 @@ def names (x : Image) (v : View) (b : ByteArray) (n : Nat) : Result Unit := do
       -- GNU ld also exports its own symbols, which have no type, and
       -- an absolute one for each version that the file defines.
       let name := show_ s.name
-      let own := ["_edata","__bss_start","_end"].contains name || name.startsWith "__start_" || name.startsWith "__stop_"
+      let own := limits.contains name || name.startsWith "__start_" || name.startsWith "__stop_"
       let made := ((v.tags.lookup 6).bind fun t => v.offset b (t+24*i) 24).any fun p =>
         own && bytes b (p+4) % 16 == 0 || v.own.any (·.2 == s.name) && number b (p+6) 2 == 0xfff1
       -- It also exports symbols of sections that are not in memory, such as Rust's metadata.
