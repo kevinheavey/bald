@@ -69,7 +69,7 @@ theorem paged {a : BaldStage.Addresses} {page : Std.U64} (is : a.page = page.val
 theorem room (segments : Slice SegmentNumbers.Segment) (headers : Std.U64) (phdr required : Bool) (phnum : Std.U64) (some_ : phdr = true → 1 ≤ phnum.val)
     (fits : ∀ s ∈ segments.val, s.offset.val + s.filesz.val < 2 ^ 64) (size : headers.val = 64 + 56 * phnum.val) :
     ∃ b n, bald_layout_section_overlap.header_table (over mapped segments) (64#u64,headers) (phdr,required) phnum = ok (b,n) ∧ 64 + 56 * n.val ≤ headers.val ∧
-      -- A program that needs its PT_PHDR keeps it. Those with a loader do, and `HeaderCount.phdr_exact` proves that they have one.
+      -- A program that needs its PT_PHDR keeps it. Those with a loader do, and `told` proves that they have one.
       (required = true → b = phdr) ∧
       -- Any other PT_PHDR describes headers that a LOAD holds.
       (b = true → required = false → ∃ s ∈ segments.val, s.offset.val ≤ 64 ∧ headers.val ≤ s.offset.val + s.filesz.val) := by
@@ -84,6 +84,17 @@ theorem room (segments : Slice SegmentNumbers.Segment) (headers : Std.U64) (phdr
   · simp only [over,Slice.from_val,List.mem_map] at mem
     obtain ⟨s,mem,rfl⟩ := mem
     exact ⟨s,mem,m⟩
+
+/-- **A program with a loader has a PT_PHDR.** `prepare` asks `has_phdr_header`, and `finish` requires the header if there is a loader and the link is in GNU mode,
+whether a script names the headers (`scripted`), whether the count holds a PT_PHDR (`counted`), and whether there is a script at all (`script`).
+This is what `LayoutOrdinary.Passed` assumes as `told`. -/
+theorem told {α : Type} (loader : Option α) (there : loader ≠ none) (magic : bald_layout_section_overlap.bald_args_elf.Magic) (headerless scripted counted script : Bool)
+    (segments : Slice bald_layout_section_overlap.bald_layout_placement.Segment) (ends : Std.U64 × Std.U64) (phnum : Std.U64) :
+    ∃ phdr, bald_layout_section_overlap.bald_layout_segments.headers.has_phdr_header loader.isSome false magic headerless = ok phdr ∧
+      bald_layout_section_overlap.header_table segments ends (phdr,!(!scripted && counted && (loader.isNone || false && script))) phnum = ok (true,phnum) := by
+  obtain ⟨x,rfl⟩ := Option.ne_none_iff_exists'.mp there
+  obtain ⟨a,b⟩ := Addressed.loader_kept magic headerless segments ends phnum
+  exact ⟨true,a,by simpa using b⟩
 
 /-! ## Notes -/
 
@@ -123,5 +134,6 @@ theorem notes_on {outsecs : Slice bald_layout_note_groups.bald_layout_merge_type
 #print axioms segments_on
 #print axioms paged
 #print axioms room
+#print axioms told
 #print axioms notes_on
 end LayoutHanded
