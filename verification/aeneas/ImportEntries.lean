@@ -231,6 +231,34 @@ theorem assembled {files : Slice (bald_input_types.ObjectFile (σ := σ))} {reso
   have := filled files resolution (alloc.vec.Vec.len resolution.globals) order order.val 0 outcomes [] d ⟨alloc.vec.Vec.new _,v,plts,alloc.vec.Vec.new _,alloc.vec.Vec.new _,alloc.vec.Vec.new _⟩
     (alloc.vec.Vec.new _) (by simp) ⟨rfl,empty,rfl,rfl,rfl,rfl⟩ (by simpa using few)
   exact this.imp fun r all t is => by simpa only [List.nil_append] using all t is
+/-- Each import enters the tables with one row. -/
+theorem rows_once {outs : List (GlobalId × Outcome)} (once : (outs.map (·.1)).Nodup) : ((rows outs).map (·.1)).Nodup := by
+  refine once.sublist ?_
+  clear once
+  induction outs with
+  | nil => simp [rows]
+  | cons p outs ih =>
+    obtain ⟨g,o⟩ := p
+    unfold rows at ih ⊢
+    rw [List.filterMap_cons]
+    cases o <;> simp only [List.map_cons]
+    · exact ih.cons _
+    all_goals exact ih.cons_cons _
+
+/-- A name of a library with a copy has no PLT entry, and its address is not left to the loader. So it has one address in this file. -/
+theorem one_address {t : ClassifiedImports} {canonical : alloc.vec.Vec GlobalId} {l : List Row} (h : Entered t canonical l) (once : (l.map (·.1)).Nodup) {g : GlobalId}
+    (copy : g ∈ t.copies.val.map (·.global)) : g ∉ t.plt_syms.val ∧ g ∉ canonical.val ∧ g ∉ t.abs_imports.val := by
+  rw [h.copies] at copy
+  obtain ⟨r,mem,is,rfl⟩ := mem_pick.1 copy
+  have other {p : Row → Bool} (no : ∀ q, copied q = true → p q = false) : r.1 ∉ pick p l := by
+    intro x
+    obtain ⟨q,mem',is',same⟩ := mem_pick.1 x
+    obtain rfl : q = r := List.inj_on_of_nodup_map once mem' mem same
+    rw [no q is] at is'; cases is'
+  rw [h.calls,h.fixed,h.symbolic]
+  refine ⟨other ?_,other ?_,other ?_⟩ <;> (rintro ⟨_,_,s⟩ x; cases s <;> simp_all [copied,called,published,symbolic])
+
 #print axioms enter
 #print axioms assembled
+#print axioms one_address
 end ImportEntries
