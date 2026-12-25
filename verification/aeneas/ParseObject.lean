@@ -60,6 +60,22 @@ def RelocsOf (par : bald_par.Par) (storage : bald_input_storage.LinkStorage (σ 
   ∃ p, bald_input_relocations.parse_with_mode (σ := σ) par storage nm d u.sections (t.symbols.len,scan.symtab) scan.relocation_tables false =
     ok (.Ok p) ∧ u.relas = p.relas ∧ u.lazy_relas = p.lazy
 
+/-- What the parser got from the relink cache. Without a key for the file it does not ask. -/
+def Asked (options : ParseOptions (σ := σ)) (hs : Headers) (t : SymbolTables) (lookup : CacheLookup) : Prop :=
+  ∃ cache key, (options.cache_key = none → key = none) ∧ lookup_cache (σ := σ) cache hs t key = ok lookup
+
+theorem Asked.none {options : ParseOptions (σ := σ)} {hs t lookup} (h : Asked options hs t lookup) (keyless : options.cache_key = none) : lookup.tables = none := by
+  obtain ⟨_,key,same_,run⟩ := h
+  rw [same_ keyless] at run
+  unfold lookup_cache at run
+  cases same run
+  rfl
+
+theorem usable_keyless {options : ParseOptions (σ := σ)} {t key} (run : usable_cache_key options t = ok key) (keyless : options.cache_key = none) : key = none := by
+  unfold usable_cache_key at run
+  rw [keyless] at run
+  exact (same run).symm
+
 set_option maxHeartbeats 1000000 in
 theorem object_ok (layouts : Layouts σ) {par storage options} {nm : Str} {d : Slice Std.U8} {u}
     (gnu : options.lld = false) (plain : Plain (bytes d.val))
@@ -68,7 +84,7 @@ theorem object_ok (layouts : Layouts σ) {par storage options} {nm : Str} {d : S
     (h : object_file (σ := σ) par storage nm d options = ok (.Ok (some u))) :
     ∃ hs scan t, ObjectOf d hs scan t u ∧ RelocsOf par storage nm d scan t u ∧
       ∃ keys lookup o record ct, Metas keys t lookup options.prehashed_globals u.gsym_meta ∧
-        GroupsOf storage d scan t keys lookup u o record ct ∧ ∃ cache key, lookup_cache cache o.headers t key = ok lookup := by
+        GroupsOf storage d scan t keys lookup u o record ct ∧ Asked options o.headers t lookup := by
   unfold object_file at h
   peel h with b _b
   skip h with _b
@@ -124,7 +140,7 @@ theorem object_ok (layouts : Layouts σ) {par storage options} {nm : Str} {d : S
     peel h with i1 _i
     peel h with r _r
     pass h with dec e
-    peel h with key _k
+    peel h with key key_
     peel h with cr _c
     peel h with lookup found
     peel h with on _o
@@ -158,6 +174,6 @@ theorem object_ok (layouts : Layouts σ) {par storage options} {nm : Str} {d : S
     peel h with s4 _s
     cases same h
     exact ⟨hs,scan,t,⟨headers,repaired,seen,headers.data ▸ tables,headers.data,rfl,rfl,rfl,rfl,rfl⟩,⟨p,by rw [← headers.data,← gnu]; exact relocs,rfl,rfl⟩,_,_,_,_,ct,metas_ok named,
-      ⟨⟨_,_,deref_,hash_,keys_⟩,rfl,rfl,headers.data,rfl,rfl,rfl,rfl,known,listed,rfl⟩,_,_,found⟩
+      ⟨⟨_,_,deref_,hash_,keys_⟩,rfl,rfl,headers.data,rfl,rfl,rfl,rfl,known,listed,rfl⟩,_,_,usable_keyless key_,found⟩
 
 end bald_input_parse

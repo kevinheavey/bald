@@ -8,11 +8,17 @@ open Relr.Elf.Objects (readInfoAs)
 open LinkReference.Equivalence (Malformed)
 variable {σ : Type} [Foreign σ] [Calls σ] [Quiet σ]
 
+omit [Quiet σ] in
+/-- A link without a relink cache gets no rows from one. -/
+theorem keyless_rows {options : ParseOptions (σ := σ)} (none_ : options.cache_key = none) {hs t r c} (asked : Asked options hs t r)
+    (there : r.tables = some c) : (t.symbols.val.drop t.first_global.val).length ≤ c.globals.val.length := by
+  rw [asked.none none_] at there; cases there
+
 /-- In GNU mode the parser gives a result for every file that the reference reads, unless it is malformed. -/
 theorem object_accepts [QuietTables σ] [QuietClasses σ] [QuietContents σ] (layouts : Layouts σ) (relas_ : Casts σ bald_elf_abi.Rela.Insts.BytemuckPodPod 24 RelaOf) (ids_ : Ids σ) {par storage options} {nm : Str} {d : Slice Std.U8} {f}
     (gnu : options.lld = false) (gnu_ : bald_input_storage.LinkStorage.lld_input_validation (σ := σ) storage = ok false)
     (roomy : d.val.length * d.val.length ≤ Std.Usize.max)
-    (full : ∀ {cache hs t key r c}, lookup_cache (σ := σ) cache hs t key = ok r → r.tables = some c →
+    (full : ∀ {hs t r c}, Asked options hs t r → r.tables = some c →
       (t.symbols.val.drop t.first_global.val).length ≤ c.globals.val.length)
     (restores : Restores σ) (blames : Blames σ) (chunked : Chunked σ)
     (ok_ : readInfoAs 8 1 (bytes d.val) = .ok f) (sound : ¬Malformed (bytes d.val) f) :

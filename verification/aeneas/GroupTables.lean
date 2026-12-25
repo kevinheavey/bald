@@ -134,30 +134,37 @@ structure SymbolsAre (t : bald_input_parse_tables.SymbolTables) (a : bald_input_
   shndx_ext : a.shndx_ext = t.shndx_ext
   first_global : a.first_global = t.first_global
 
-/-- What the parser relies on when a relink cache has rows for the object `a`: they are the rows that it computes without the cache.
+/-- What the parser relies on if a relink cache has rows for the object `a`: they are the rows that it computes without the cache.
 A cache finds a file by its size and by hashes of its symbols and section names, so this is false for a file whose hashes agree by chance
 with those of another. -/
-structure CacheHolds (storage : bald_input_storage.LinkStorage (σ := σ)) (a : bald_input_types.ObjectFile (σ := σ)) : Prop where
-  globals : ∀ {cache hs t key r c keys}, KeysOf storage keys → SymbolsAre t a → lookup_cache (σ := σ) cache hs t key = ok r →
+structure CacheHolds (storage : bald_input_storage.LinkStorage (σ := σ)) (options : ParseOptions (σ := σ)) (a : bald_input_types.ObjectFile (σ := σ)) : Prop where
+  globals : ∀ {hs t r c keys}, KeysOf storage keys → SymbolsAre t a → Asked options hs t r →
     r.tables = some c → List.Forall₂ (fun x m => Hashed keys t.strtab (Sym.st_name x) m) (t.symbols.val.drop t.first_global.val) c.globals.val
-  signatures : ∀ {cache key r c} {o : Object (σ := σ)} {ids}, KeysOf storage o.keys → SymbolsAre o.symbols a → o.headers.sections = a.sections →
-    o.headers.shstrtab = a.shstrtab → o.headers.data = a.data → lookup_cache (σ := σ) cache o.headers o.symbols key = ok r →
+  signatures : ∀ {r c} {o : Object (σ := σ)} {ids}, KeysOf storage o.keys → SymbolsAre o.symbols a → o.headers.sections = a.sections →
+    o.headers.shstrtab = a.shstrtab → o.headers.data = a.data → Asked options o.headers o.symbols r →
     r.tables = some c → o.globals = c.globals → o.cached = some c.comdat_signatures →
     ids.val.map (·.val) = ((List.range a.sections.val.length).filter fun i => (a.sections.val[i]?).any (·.sh_type.val == 17)) →
     AllCached o ids
+
+/-- A link without a relink cache relies on nothing. -/
+theorem CacheHolds.keyless {storage options} {a : bald_input_types.ObjectFile (σ := σ)} (none_ : options.cache_key = none) : CacheHolds storage options a :=
+  ⟨fun _ _ asked there => (by rw [asked.none none_] at there; cases there),fun _ _ _ _ _ asked there => (by rw [asked.none none_] at there; cases there)⟩
 
 /-- What the scan of an archive measured for a member: the hash of the name of each global. -/
 def ScanHolds (storage : bald_input_storage.LinkStorage (σ := σ)) (options : ParseOptions (σ := σ)) (a : bald_input_types.ObjectFile (σ := σ)) : Prop :=
   ∀ keys m, KeysOf storage keys → options.prehashed_globals = some m → m.val.length = (a.symbols.val.drop a.first_global.val).length →
     List.Forall₂ (fun x m => Hashed keys a.strtab (Sym.st_name x) m) (a.symbols.val.drop a.first_global.val) m.val
 
+/-- An object that comes from no archive relies on nothing either. -/
+theorem ScanHolds.unscanned {storage options} {a : bald_input_types.ObjectFile (σ := σ)} (none_ : options.prehashed_globals = none) :
+    ScanHolds storage options a := fun _ _ _ there => by rw [none_] at there; cases there
+
 /-- Each global has the hash of its name, wherever the rows come from. -/
 theorem globals_hashed {storage options} {d : Slice Std.U8} {hs scan t keys lookup o record ct} {a : bald_input_types.ObjectFile (σ := σ)}
-    (cache : CacheHolds storage a) (before : ScanHolds storage options a) (ob : ObjectOf d hs scan t a)
+    (cache : CacheHolds storage options a) (before : ScanHolds storage options a) (ob : ObjectOf d hs scan t a)
     (metas : Metas keys t lookup options.prehashed_globals a.gsym_meta) (g : GroupsOf storage d scan t keys lookup a o record ct)
-    (looked : ∃ session key, lookup_cache (σ := σ) session o.headers t key = ok lookup) :
+    (looked : Asked options o.headers t lookup) :
     List.Forall₂ (fun x m => Hashed keys t.strtab (Sym.st_name x) m) (t.symbols.val.drop t.first_global.val) a.gsym_meta.val := by
-  obtain ⟨session,key,looked⟩ := looked
   cases metas with
   | cached there eq => rw [eq]; exact cache.globals g.hashing ⟨ob.symbols,ob.strtab,ob.shndx_ext,ob.first_global⟩ looked there
   | scanned _ there len =>
@@ -170,7 +177,7 @@ theorem object_file_groups {look : BaldStage.Lookup} (layouts : Layouts σ) (ids
     {d : Slice Std.U8} {a f} {u : BaldStage.Parsed τ} (gnu : options.lld = false)
     (law : ∀ keys, KeysOf (σ := σ) storage keys → Names look keys)
     (gnu_ : bald_input_storage.LinkStorage.lld_input_validation (σ := σ) storage = ok false)
-    (cache : CacheHolds storage a) (before : ScanHolds storage options a)
+    (cache : CacheHolds storage options a) (before : ScanHolds storage options a)
     (small : d.val.length < 4294967296) (roomy : d.val.length * d.val.length ≤ Std.Usize.max)
     (run : object_file (σ := σ) par storage nm d options = ok (.Ok (some a))) (same_ : Carried a u.file)
     (ok : readInfoAs 8 1 (bytes d.val) = .ok f) :
@@ -179,7 +186,6 @@ theorem object_file_groups {look : BaldStage.Lookup} (layouts : Layouts σ) (ids
   obtain ⟨hs,scan,t,ob,_,keys,lookup,o,record,ct,metas,g,looked⟩ := object_run layouts gnu run ok
   have reads := reads_of ob same_ ok
   have rows := globals_hashed cache before ob metas g looked
-  obtain ⟨session,key,looked⟩ := looked
   rw [g.groups]
   have found : scan.groups.val.map (·.val) = (List.range a.sections.val.length).filter fun i => (a.sections.val[i]?).any (·.sh_type.val == 17) :=
     ob.seen.groups (by
