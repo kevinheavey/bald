@@ -26,6 +26,15 @@ where
     Runs { runs, offset }
 }
 
+/// Append ordered runs to `out`, whose allocation grows once.
+#[inline]
+pub fn extend<T: Send, I, F: Fn(usize) -> usize + Sync>(par: &bald_par::Par, out: &mut Vec<T>, runs: I, offset: F)
+where
+    I: IndexedParallelIterator<Item: ExactSizeIterator<Item = T>>,
+{
+    par.extend(out, ordered(runs, &offset));
+}
+
 struct Runs<'a, I, F> {
     runs: I,
     offset: &'a F,
