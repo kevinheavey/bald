@@ -57,7 +57,7 @@ theorem kinds {r : Request} {i : Input} {parts : List Part} {s : Boundaries.Symb
   have mem := (List.mem_filter.mp mem).1
   unfold Boundaries.available at mem
   rcases List.mem_append.mp mem with h | h
-  · exact .inl h
+  · exact .inl (List.mem_filter.mp h).1
   rcases List.mem_append.mp h with h | h
   · unfold Boundaries.ipltSymbols at h
     split at h
