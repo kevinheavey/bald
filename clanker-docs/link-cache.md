@@ -339,6 +339,9 @@ Random edits of files in regular and thin archives, beside libraries and linker 
   An edited caller got the object's own function.
 - A function moves into an archive that `--exclude-libs` names, or out of it. A full link exports it from one of the two only. The patch left the
   export as it was.
+- An object and a member of such an archive both define a function, and an edit adds, removes or weakens one of the two. GNU ld hides the name
+  if a definition from the archive is left, even one that lost, unless it is in a dropped copy of a COMDAT group. LLD hides it if it takes the
+  archive's. The image had the same definition as before, and the patch left the export as it was.
 - A shared library asks for a function that the link defines hidden. GNU ld refuses that, unless it collects the function. An edit used it, and
   the patch took it.
 - A thin archive's member had been loaded for a name that nothing asks for any more. Another member asks for a second name that it defines, and a
