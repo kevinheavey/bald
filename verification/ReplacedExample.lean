@@ -147,14 +147,14 @@ def land : Land where
     subst ha
     exact ⟨by simp [Apart],fun j r hr => by split at hr <;> simp_all [Apart],by simp [Apart]⟩
 
-/-- One claim of each kind: a section that stays, one in the plain range, one in the segment, and
-section 7, whose place means something. -/
-theorem lays : Lays land ⟨0,[⟨50,58⟩,⟨200,204⟩,⟨32,36⟩,⟨10,14⟩],[⟨36,40⟩],[⟨204,250⟩],8⟩ := by
-  refine .claim (.claim (.claim (.claim .start (.stays _ ⟨10,14⟩ ⟨10,20⟩ ?_ ?_ ?_)) (.again _ ⟨32,36⟩ ⟨30,40⟩ [⟨36,40⟩] ?_ ?_ ?_ ?_))
-    (.fresh _ ⟨200,204⟩ [] [] ⟨200,250⟩ rfl ?_ ?_)) (.fixed _ ⟨50,58⟩ 7 ?_ ?_)
+/-- One claim of each kind: a thread-local block at the end of the segment, a section that stays, one in the plain range, one in the
+segment, and section 7, whose place means something. -/
+theorem lays : Lays land ⟨0,[⟨50,58⟩,⟨200,204⟩,⟨32,36⟩,⟨10,14⟩,⟨240,250⟩],[⟨36,40⟩],[⟨204,240⟩],8⟩ := by
+  refine .claim (.claim (.claim (.claim (.claim .start (.fresh _ ⟨240,250⟩ [] [] ⟨200,250⟩ ⟨200,240⟩ rfl ?_ ?_ ?_)) (.stays _ ⟨10,14⟩ ⟨10,20⟩ ?_ ?_ ?_)) (.again _ ⟨32,36⟩ ⟨30,40⟩ [⟨36,40⟩] ?_ ?_ ?_ ?_))
+    (.fresh _ ⟨200,204⟩ [] [] ⟨200,240⟩ ⟨204,240⟩ rfl ?_ ?_ ?_)) (.fixed _ ⟨50,58⟩ 7 ?_ ?_)
   all_goals simp [land,Within,Apart]
 
-theorem applies : [Span.mk 50 58,⟨200,204⟩,⟨32,36⟩,⟨10,14⟩].Pairwise Apart := (claimed_free lays).1
+theorem applies : [Span.mk 50 58,⟨200,204⟩,⟨32,36⟩,⟨10,14⟩,⟨240,250⟩].Pairwise Apart := (claimed_free lays).1
 
 end ReplacedRooms.Example
 

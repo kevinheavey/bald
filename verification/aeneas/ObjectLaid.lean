@@ -141,6 +141,131 @@ theorem laid_known {land : Land} {R : ∀ held, Rests (σ := σ) (once inst) (ha
   · rw [keeps1.2]; exact now'.count.trans of_.k
   · rw [← keeps0.1,← of_.object]; exact each
 
+/-- `left` is what is left of `c` when the `n` bytes at `p` at its end are taken. -/
+def Tail (c left : Cursor) (p n : Std.U64) : Prop := left.next = c.next ∧ left.end = p ∧ c.next ≤ p ∧ p.val + n.val ≤ c.end.val
+
+/-- What `Cursor::reserve_template` promises, proved of the shipped Rust in `LinkAllocation.Extracted.route`: the thread-local
+block gets the last bytes of one segment, and the other stays. -/
+def Reserves : Prop := ∀ (relro data : Cursor) (n align : Std.U64), relro.next ≤ relro.end → data.next ≤ data.end →
+  Gives (bald_elf_replace_spans.cursor.Cursor.reserve_template relro data n align) fun r => ∀ p, r.1 = .Ok p →
+    (r.2.1 = relro ∧ Tail data r.2.2 p n) ∨ (r.2.2 = data ∧ Tail relro r.2.1 p n)
+
+private theorem thread_locals (start) (it) (plan : Plan (σ := σ)) : Gives (template_loop0_loop0 it plan start) fun after => Keeps after plan := by
+  refine Gives.loops (fun s => Keeps s.2 plan) ?_ ⟨rfl,rfl⟩
+  rintro ⟨it,now⟩ keeps
+  unfold template_loop0_loop0.body
+  refine Gives.step fun ⟨o,it⟩ _ => ?_
+  cases o with
+  | none => exact Gives.ret keeps
+  | some p =>
+    obtain ⟨⟨⟨_,i⟩,k,_⟩,offset⟩ := p
+    exact Gives.step fun _ _ => Gives.step fun ⟨_,_⟩ _ => Gives.ret keeps
+
+private theorem no_ok (it order lives sections k data header segments sections' extended symtab symbols relocations group_of groups identity) :
+    Gives (template_loop0_loop1 (σ := σ) it order lives sections k data header segments sections' extended symtab symbols relocations group_of groups
+      identity) fun r => r.2.1 ≠ some (.Ok ()) := by
+  refine Gives.loops (fun _ => True) ?_ trivial
+  rintro ⟨it,sections⟩ _
+  unfold template_loop0_loop1.body
+  refine Gives.step fun ⟨o,it⟩ _ => ?_
+  cases o with
+  | none => exact Gives.ret (by simp)
+  | some p =>
+    refine Gives.step fun _ _ => Gives.step fun _ _ => ?_
+    split
+    · exact Gives.ret trivial
+    refine Gives.step fun ⟨_,_⟩ _ => Gives.step fun _ _ => ?_
+    split
+    case isFalse => exact Gives.ret trivial
+    refine Gives.step fun _ _ => ?_
+    split
+    · exact Gives.ret trivial
+    refine Gives.step fun _ _ => Gives.step fun _ _ => Gives.step fun _ _ => ?_
+    split
+    case isFalse => exact Gives.ret (by simp)
+    refine Gives.step fun _ _ => Gives.step fun _ _ => Gives.step fun _ _ => Gives.step fun r _ => Gives.step fun cf is => ?_
+    cases r with
+    | Ok v => obtain rfl := ParseRun.same is; exact Gives.step fun _ _ => Gives.ret trivial
+    | Err e =>
+      obtain rfl := ParseRun.same is
+      refine Gives.step fun r1 h => Gives.ret fun e => ?_
+      obtain ⟨_,_,h⟩ := PartialLoop.bound (Option.some.inj e ▸ h)
+      cases ParseRun.same h
+
+/-- **The thread-local block.** Laid out afresh, it has the last bytes of one of the patch's own segments, free as every other claim. The
+objects are laid out after it. -/
+theorem template_known {land : Land} (reserves : Reserves) (image : Image (σ := σ)) (objects) (order) (lives) (areas : Areas) (plan : Plan (σ := σ)) (lld)
+    {s : State} (lays : Lays land s) (unused : s.unused = ends areas) (valid : Valid areas) :
+    Gives (template image objects order lives areas plan lld) fun r => r.1 = .Ok () → ∃ (p n : Std.U64) (t : State), Lays land t ∧ Valid r.2.1 ∧ Keeps r.2.2 plan ∧
+      t.unused = ends r.2.1 ∧ t.claimed = span p n :: s.claimed ∧ (∃ x ∈ s.unused, Within (span p n) x) ∧ t.object = s.object ∧ t.free = s.free ∧ t.next = s.next ∧
+      ∃ laid block, bald_elf_replace_tls.Rebuilt.placed laid p lld = ok block ∧ laid.initialized = n ∧ r.2.2.template = some block := by
+  unfold template
+  refine Gives.step fun pi _ => ?_
+  dsimp only
+  split
+  · exact Gives.step fun _ _ => Gives.ret fun h => by cases h
+  refine Gives.step fun it _ => Gives.step fun it _ => ?_
+  refine Gives.loops (fun _ => True) ?_ trivial
+  rintro ⟨it,sections⟩ _
+  unfold template_loop0.body
+  refine Gives.step fun ⟨o,it⟩ _ => ?_
+  cases o with
+  | some p =>
+    obtain ⟨k,o1,_⟩ := p
+    refine Gives.step fun _ _ => Gives.step fun _ _ => Gives.step fun ⟨_,o2,b⟩ inner => ?_
+    cases o2 with
+    | some r => exact Gives.ret fun h => (no_ok _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ inner (congrArg some h)).elim
+    | none =>
+      cases b with
+      | true => exact Gives.ret trivial
+      | false => exact Gives.step fun _ _ => Gives.ret fun h => by cases h
+  | none =>
+    refine Gives.step fun ⟨_,_⟩ _ => Gives.step fun _ _ => Gives.step fun _ _ => Gives.step fun _ _ => Gives.step fun shapes _ => Gives.step fun b _ => ?_
+    split
+    · exact Gives.step fun _ _ => Gives.ret fun h => by cases h
+    refine Gives.step fun ⟨offsets,laid⟩ _ => Gives.step fun ⟨r,relro,data⟩ got => Gives.step fun cf is => ?_
+    have got := reserves _ _ _ _ valid.2.2.2 valid.2.2.1 _ got
+    cases r with
+    | Err e =>
+      obtain rfl := ParseRun.same is
+      refine Gives.step fun r1 h => Gives.ret fun e => ?_
+      obtain ⟨_,_,h⟩ := PartialLoop.bound ((show r1 = core.result.Result.Ok () from e) ▸ h)
+      cases ParseRun.same h
+    | Ok p =>
+      obtain rfl := ParseRun.same is
+      refine Gives.step fun _ _ => Gives.step fun _ _ => Gives.step fun plan1 told => Gives.step fun block placed => Gives.ret fun _ => ?_
+      have keeps := thread_locals _ _ _ _ told
+      have claim (before after : List Span) (c left : Cursor) (is : s.unused = before ++ rest c :: after) (tail : Tail c left p laid.initialized) :
+          Lays land { s with claimed := span p laid.initialized :: s.claimed, unused := before ++ rest left :: after } ∧
+            ∃ x ∈ s.unused, Within (span p laid.initialized) x := by
+        obtain ⟨n,e,low,fit⟩ := tail
+        have low : c.next.val ≤ p.val := low
+        have within : Within (span p laid.initialized) (rest c) := ⟨low,fit⟩
+        exact ⟨.claim lays (.fresh _ _ before after (rest c) (rest left) is within ⟨by simp [rest,n],by simp only [rest,e]; omega⟩
+          (.inl (by simp [rest,span,e]))),_,by rw [is]; simp,within⟩
+      have fine {c left : Cursor} (tail : Tail c left p laid.initialized) : left.next ≤ left.end := by rw [tail.1,tail.2.1]; exact tail.2.2.1
+      rcases got p rfl with ⟨rfl,tail⟩ | ⟨rfl,tail⟩
+      · obtain ⟨lays,home⟩ := claim [rest areas.code,rest areas.rodata] [rest areas.relro] areas.data data unused tail
+        exact ⟨p,_,_,lays,⟨valid.1,valid.2.1,fine tail,valid.2.2.2⟩,keeps,rfl,rfl,home,rfl,rfl,rfl,laid,block,placed,rfl,rfl⟩
+      · obtain ⟨lays,home⟩ := claim [rest areas.code,rest areas.rodata,rest areas.data] [] areas.relro relro unused tail
+        exact ⟨p,_,_,lays,⟨valid.1,valid.2.1,valid.2.2.1,fine tail⟩,keeps,rfl,rfl,home,rfl,rfl,rfl,laid,block,placed,rfl,rfl⟩
+
+/-- **The start.** Before the first object, the patch has claimed nothing but the thread-local block, if it lays that out afresh. -/
+theorem started {land : Land} {R : ∀ held, Rests (σ := σ) (once inst) (had inst) held land} (reserves : Reserves) (areas : Areas) (plan : Plan (σ := σ))
+    (taken : bald_elf_replace_spans.Taken) (spare : land.spare = ends areas) (valid : Valid areas) (first : plan.objects.val = [])
+    (none_ : ∀ held, (R held).has taken []) :
+    Ready inst R (alloc.vec.Vec.deref plan.arrays) 0 [] ⟨0,[],land.plain 0,land.spare,0⟩ areas plan taken ∧
+    ∀ image objects order lives lld, Gives (template image objects order lives areas plan lld) fun r => r.1 = .Ok () → ∃ (p n : Std.U64) (t : State),
+      Ready inst R (alloc.vec.Vec.deref plan.arrays) 0 [] t r.2.1 r.2.2 taken ∧ t.claimed = [span p n] ∧
+      ∃ laid block, bald_elf_replace_tls.Rebuilt.placed laid p lld = ok block ∧ laid.initialized = n ∧ r.2.2.template = some block := by
+  have core : Core land 0 [] ⟨0,[],land.plain 0,land.spare,0⟩ := ⟨.start,rfl,by simp⟩
+  refine ⟨⟨core,rfl,rfl,none_,spare,valid,rfl,by rw [first]; rfl⟩,fun image objects order lives lld => ?_⟩
+  refine (template_known reserves image objects order lives areas plan lld core.lays spare valid).imp fun r known is => ?_
+  obtain ⟨p,n,t,lays,valid,keeps,unused,claimed,⟨x,hx,within⟩,object,free,next,block⟩ := known is
+  exact ⟨p,n,t,⟨⟨lays,object,fun u hu => by
+    rw [claimed] at hu; obtain rfl := List.mem_singleton.mp hu; exact .inr ⟨x,hx,within⟩⟩,next,free,none_,unused,valid,by rw [keeps.1],by
+    rw [keeps.2,first]; rfl⟩,claimed,block⟩
+
 /-- An object with what the last link recorded, its names, and which of its sections live. -/
 abbrev Input := Object (σ := σ) × Old × bald_elf_replace_plan_definitions.Definitions × alloc.vec.Vec Bool × Option bald_elf_replace_eh.Selected
 
@@ -188,5 +313,7 @@ theorem all_known {land : Land} {R : ∀ held, Rests (σ := σ) (once inst) (had
 
 #print axioms lay_out_runs
 #print axioms laid_known
+#print axioms template_known
+#print axioms started
 #print axioms all_known
 end ObjectLaid
