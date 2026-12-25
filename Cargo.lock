@@ -1511,7 +1511,7 @@ version = "2.0.0"
 
 [[package]]
 name = "bald-bumpalloc"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bald-alloc-pages",
  "bald-bumpalloc-classes",
@@ -18316,7 +18316,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-dbi"
-version = "9.0.0"
+version = "10.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -18528,7 +18528,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-model"
-version = "9.1.0"
+version = "9.2.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -18618,7 +18618,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-sections"
-version = "8.0.0"
+version = "9.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -20304,7 +20304,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-image-buf"
-version = "4.1.0"
+version = "4.2.0"
 dependencies = [
  "bald-output-stage",
  "bald-par",
@@ -22158,7 +22158,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-names"
-version = "13.1.0"
+version = "13.2.0"
 dependencies = [
  "bald-coff",
  "bald-demangle",
@@ -22207,7 +22207,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-pdb"
-version = "18.0.0"
+version = "19.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -22279,7 +22279,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-pdb-rows"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",

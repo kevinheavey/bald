@@ -144,7 +144,7 @@ bald-branch-chain = { path = "crates/bald-branch-chain", version = "11.0.0" }
 bald-bucket-sort = { path = "crates/bald-bucket-sort", version = "5.2.0" }
 bald-build-id-ledger = { path = "crates/bald-build-id-ledger", version = "3.0.0" }
 bald-build-runtime = { path = "crates/bald-build-runtime", version = "2.0.0" }
-bald-bumpalloc = { path = "crates/bald-bumpalloc", version = "1.0.0" }
+bald-bumpalloc = { path = "crates/bald-bumpalloc", version = "1.1.0" }
 bald-bumpalloc-classes = { path = "crates/bald-bumpalloc-classes", version = "1.0.0" }
 bald-byte-search = { path = "crates/bald-byte-search", version = "1.0.0" }
 bald-cache-codec = { path = "crates/bald-cache-codec", version = "4.0.0" }
@@ -193,7 +193,7 @@ bald-pe-guard-counts = { version = "1.0.0", path = "crates/bald-pe-guard-counts"
 bald-pe-import-selection = { version = "3.0.0", path = "crates/bald-pe-import-selection" }
 bald-pe-image-pdb = { path = "crates/bald-pe-image-pdb", version = "1.0.0" }
 bald-pe-pdb-prepared = { path = "crates/bald-pe-pdb-prepared", version = "3.0.0" }
-bald-pe-pdb-rows = { path = "crates/bald-pe-pdb-rows", version = "3.0.0" }
+bald-pe-pdb-rows = { path = "crates/bald-pe-pdb-rows", version = "4.0.0" }
 bald-previous-output = { path = "crates/bald-previous-output", version = "2.0.0" }
 bald-wasm-cache-policy = { path = "crates/bald-wasm-cache-policy", version = "1.0.0" }
 bald-zeroed = { path = "crates/bald-zeroed", version = "1.0.0" }
@@ -1145,7 +1145,7 @@ bald-thread-reservoir = { path = "crates/bald-thread-reservoir", version = "1.0.
 bald-parallel-write = { path = "crates/bald-parallel-write", version = "9.2.0" }
 bald-pauth-data = { path = "crates/bald-pauth-data", version = "13.0.0" }
 bald-pauth-relr = { path = "crates/bald-pauth-relr", version = "11.0.0" }
-bald-pdb-dbi = { path = "crates/bald-pdb-dbi", version = "9.0.0" }
+bald-pdb-dbi = { path = "crates/bald-pdb-dbi", version = "10.0.0" }
 bald-pdb-globals = { path = "crates/bald-pdb-globals", version = "13.0.0" }
 bald-pdb-incremental = { path = "crates/bald-pdb-incremental", version = "15.0.0" }
 bald-pdb-incremental-edits = { path = "crates/bald-pdb-incremental-edits", version = "11.0.0" }
@@ -1157,11 +1157,11 @@ bald-pdb-incremental-fresh = { path = "crates/bald-pdb-incremental-fresh", versi
 bald-pdb-incremental-servers = { path = "crates/bald-pdb-incremental-servers", version = "10.0.0" }
 bald-pdb-index = { path = "crates/bald-pdb-index", version = "11.0.0" }
 bald-pdb-linker = { path = "crates/bald-pdb-linker", version = "9.1.0" }
-bald-pdb-model = { path = "crates/bald-pdb-model", version = "9.1.0" }
+bald-pdb-model = { path = "crates/bald-pdb-model", version = "9.2.0" }
 bald-pdb-symbol-indexes = { version = "1.0.0", path = "crates/bald-pdb-symbol-indexes" }
 bald-pdb-msf = { path = "crates/bald-pdb-msf", version = "3.1.0" }
 bald-pdb-msf-write = { path = "crates/bald-pdb-msf-write", version = "8.0.0" }
-bald-pdb-sections = { path = "crates/bald-pdb-sections", version = "8.0.0" }
+bald-pdb-sections = { path = "crates/bald-pdb-sections", version = "9.0.0" }
 bald-pdb-name-table = { path = "crates/bald-pdb-name-table", version = "3.0.0" }
 bald-pdb-source-names = { path = "crates/bald-pdb-source-names", version = "1.0.0" }
 bald-pdb-symbols = { path = "crates/bald-pdb-symbols", version = "12.0.0" }
@@ -1233,7 +1233,7 @@ bald-pe-icf-candidates = { path = "crates/bald-pe-icf-candidates", version = "8.
 bald-pe-icf-refine = { path = "crates/bald-pe-icf-refine", version = "10.0.0" }
 bald-pe-icf-targets = { path = "crates/bald-pe-icf-targets", version = "4.0.0" }
 bald-pe-icf-types = { path = "crates/bald-pe-icf-types", version = "20.0.0" }
-bald-pe-image-buf = { path = "crates/bald-pe-image-buf", version = "4.1.0" }
+bald-pe-image-buf = { path = "crates/bald-pe-image-buf", version = "4.2.0" }
 bald-pe-image-entry = { path = "crates/bald-pe-image-entry", version = "3.0.0" }
 bald-pe-image-layout = { path = "crates/bald-pe-image-layout", version = "3.0.0" }
 bald-pe-image-metadata = { path = "crates/bald-pe-image-metadata", version = "2.0.0" }
@@ -1348,10 +1348,10 @@ bald-c2-toolset = { path = "crates/bald-c2-toolset", version = "2.0.0" }
 bald-pe-msvc-inputs = { path = "crates/bald-pe-msvc-inputs", version = "8.0.0" }
 bald-pe-msvc-ltcg = { path = "crates/bald-pe-msvc-ltcg", version = "9.0.0" }
 bald-pe-msvc-dirs = { path = "crates/bald-pe-msvc-dirs", version = "1.1.0" }
-bald-pe-names = { path = "crates/bald-pe-names", version = "13.1.0" }
+bald-pe-names = { path = "crates/bald-pe-names", version = "13.2.0" }
 bald-pe-option-files = { path = "crates/bald-pe-option-files", version = "27.0.0" }
 bald-pe-option-warnings = { path = "crates/bald-pe-option-warnings", version = "13.0.0" }
-bald-pe-pdb = { path = "crates/bald-pe-pdb", version = "18.0.0" }
+bald-pe-pdb = { path = "crates/bald-pe-pdb", version = "19.0.0" }
 bald-pe-pdb-chunks = { path = "crates/bald-pe-pdb-chunks", version = "8.0.0" }
 bald-pe-pdb-synthetic = { path = "crates/bald-pe-pdb-synthetic", version = "3.0.0" }
 bald-pe-range-thunks = { path = "crates/bald-pe-range-thunks", version = "6.0.0" }
