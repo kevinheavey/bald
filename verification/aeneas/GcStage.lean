@@ -40,7 +40,7 @@ structure Tabled1 (raw : List ByteArray) (us : List (Parsed σ)) (b : Binding σ
     Prepared obj words c g targets goes rows fin
   agrees : Agrees obj old f
   leads : ∀ sym w t, SymbolEdge.target obj sym = some w → Word file goes w t → Leads us b file.val sym (spot t) ∧ Solid raw (spot t)
-  found : ∀ sym n, Leads us b file.val sym n → Real us n → ∃ w t, SymbolEdge.target obj sym = some w ∧ Word file goes w t ∧ spot t = n
+  found : ∀ sym n, Leads us b file.val sym n → Real us n → n.2 ≠ 0 → ∃ w t, SymbolEdge.target obj sym = some w ∧ Word file goes w t ∧ spot t = n
   /-- A zero terminator of .eh_frame has no relocation. -/
   frames : ∀ (si : Aeneas.Std.Usize) s, f.sections[si.val]? = some s →
     (Edited.unwinds old f s = true ∨ ∃ w, Edited.called old f s = some w ∧ (LinkReserved.ascii ".eh_frame.").isPrefixOf w = true) →
@@ -155,7 +155,7 @@ theorem Tabled1.source {file : GcFileId} {old : ByteArray} {f : FileInfo} {obj :
 theorem Graphed.uses (h : Graphed τ raw us b graph) {file : Nat} {old : ByteArray} {f : FileInfo} {q s : Objects.Section} {n : Place}
     (holds : Holds raw file old f) (mq : q ∈ f.sections.toList) (rel : q.relocations = true) (ms : s ∈ f.sections.toList) (info : q.info = s.index)
     (loaded : s.flags &&& 2 ≠ 0) (plain : Edited.unwinds old f s = false) (bare : ∀ w, Edited.called old f s = some w → ¬Equivalence.Traced w)
-    {sym : Nat} (mem : sym ∈ Edited.symbolsOf old q) (some_ : sym ≠ 0) (lead : Leads us b file sym n) (real : Real us n) :
+    {sym : Nat} (mem : sym ∈ Edited.symbolsOf old q) (some_ : sym ≠ 0) (lead : Leads us b file sym n) (real : Real us n) (nonzero : n.2 ≠ 0) :
     Drained graph (file,s.index) n := by
   have here := (List.getElem?_eq_some_iff.mp holds.1).choose
   have few := h.few
@@ -165,7 +165,7 @@ theorem Graphed.uses (h : Graphed τ raw us b graph) {file : Nat} {old : ByteArr
   have low := numbered holds.2 ms
   obtain ⟨sec,rfl,is⟩ := sectionOf_ fi (k := s.index) (by omega)
   obtain ⟨words,c,g,targets,graph1,graph2,made⟩ := tab.prepared
-  obtain ⟨w,t,target,word,at_⟩ := tab.found sym n lead real
+  obtain ⟨w,t,target,word,at_⟩ := tab.found sym n lead real nonzero
   refine ⟨sec,t,by rw [spot,is],at_,List.mem_append_left _ ?_⟩
   exact (edges_lead graph1 graph2 made (by rw [tab.agrees.count,is]; exact low.1)
     (fun w mw => (tab.source holds.2 (by rw [is]; exact low.1) mw).1) t).mpr
@@ -242,7 +242,7 @@ theorem Graphed.marking (h : Graphed τ raw us b graph) (fixed : Fixed raw) {gro
     (least : marks = LateMarks.Least (fun s t => Kept groups s t ∨ t ∈ leads graph s) (fun m => {t | ∃ s ∈ m, named s t}) first)
     (origin : ∀ s ∈ first, Origin raw us b words (spot s))
     (asked : ∀ file old f sym y n, Holds raw file old f → f.symbols[sym]? = some y → y.binding ≠ 0 →
-      (∃ w ∈ words, Edited.base y.name = Edited.base w) → Leads us b file sym n → Real us n → b.dropped n.1 n.2 ≠ true → ∃ s ∈ first, spot s = n)
+      (∃ w ∈ words, Edited.base y.name = Edited.base w) → Leads us b file sym n → Real us n → n.2 ≠ 0 → b.dropped n.1 n.2 ≠ true → ∃ s ∈ first, spot s = n)
     (pinned : ∀ n old f s called, Shows raw n old f s called → b.dropped n.1 n.2 ≠ true →
       (s.flags &&& 0x200000 ≠ 0 ∨ s.kind = 7 ∧ s.flags = 2 ∨ (LinkArrays.family called).isSome ∨ startup called s.flags = true) → ∃ s ∈ first, spot s = n)
     (swept : Swept (Loaded raw) (Dead (fun n => b.dropped n.1 n.2 = true) collectable (fun n => ∃ s ∈ marks, spot s = n) (Describes raw)) us live)
@@ -277,8 +277,8 @@ theorem Graphed.marking (h : Graphed τ raw us b graph) (fixed : Fixed raw) {gro
   have lead {a n : Place} (h : Drained graph a n) : ∃ s t, spot s = a ∧ spot t = n ∧ Follow graph groups named s t := by
     obtain ⟨s,t,one,two,kept⟩ := h; exact ⟨s,t,one,two,.inl (.inr kept)⟩
   refine ⟨⟨?_,?_,?_⟩,⟨asked,pinned,?_⟩,?_,?_,by rw [marked]; exact swept,loaded⟩
-  · intro file old f q s n holds mq rel ms info on plain bare sym mem some_ way real
-    exact lead (h.uses holds mq rel ms info on plain bare mem some_ way real)
+  · intro file old f q s n holds mq rel ms info on plain bare sym mem some_ way real nonzero
+    exact lead (h.uses holds mq rel ms info on plain bare mem some_ way real nonzero)
   · intro file old f t holds mt kind x mx y my
     refine (h.rings file old f t holds mt kind x mx y my).lift id fun a n step => ?_
     obtain ⟨s,t,one,two,next⟩ := step

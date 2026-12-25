@@ -48,7 +48,7 @@ structure Followed (b new : ByteArray) (f g : FileInfo) (place symbol : Nat → 
   null : symbol 0 = 0
   /-- If local symbols come first, they did before. -/
   sorted : LinkObjects.orderedBindings g = true → LinkObjects.orderedBindings f = true
-  /-- If no section is in two groups, none was. The same holds of relocations that change a table. -/
+  /-- If no section is in two groups, none was. The same holds of the other checks. -/
   tidy : LinkObjects.tidy new g = true → LinkObjects.tidy b f = true
   symbols : ∀ (i : Nat) s t, f.symbols[i]? = some s → g.symbols[symbol i]? = some t → threaded t = threaded s ∧ (Has g t.sect → Has f s.sect)
   /-- Such a section uses no symbol that it did not use before. -/

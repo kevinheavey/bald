@@ -362,8 +362,8 @@ versions were wrong, and the same cases can come up in the proofs:
   copies them like data. With section GC, the reference, GNU ld 2.42 and GNU ld 2.44 drop such a table. Bald and a snapshot of GNU ld 2.47.50 (December 2026) keep the entries
   of live functions. Bald also reads sections such as `.eh_frame.x` as unwind records. The claims are not about links with either (`Separate.traces`).
   This exclusion should go one day, since a toolchain can turn these tables on by default (`as --gsframe`).
-* The reference refuses a section in two groups, unwind records in a group or with a follower, and relocations that change a loaded table of relocations,
-  symbols or names. No object of glibc or libstdc++ has any.
+* The reference refuses a section in two groups, unwind records in a group or with a follower, and symbols, `SHF_LINK_ORDER` or sections
+  read by section GC that lead to a table of relocations, symbols or names. No object of glibc or libstdc++ has any.
 * `ArrangeClaim.entries` asked for `Merged` even if a field uses an address outside of a merged section, such as `.quad .rodata.str1.1+100` with
   8 bytes of strings. No plan with divided sections gives it a meaning. The reference and GNU ld link this, GNU ld with a message. Bald
   refuses it, but only when it applies relocations. These links are now a case of their own (`Strays`, `ArrangeClaim.strays`).
@@ -494,13 +494,23 @@ program is one, if claim 82 holds and GC sweeps only globals of dropped sections
 * What `Aside` lists. `-u` names no `__start_x`, since stage 81 says nothing about names of the
   command. And there is no `--wrap`, for which `Moved` says less.
 
+`Marking` can hold: [Linking.marking](../verification/aeneas/LiveWitness.lean) shows that every link which the reference reads has such tables, if no
+file has more global numbers than symbols (`Short`). The first attempt failed. A symbol without a definition leads to section 0, for which `Follows`
+asked for an edge and `Edge` allowed none, so `live_sound` said nothing about objects with such a local symbol in a relocation. `Follows`, `Starts`,
+`Graphed` and `Worded` now leave section 0 out. The other gaps were symbols, loaded sections and `SHF_LINK_ORDER` that lead to a table of relocations,
+symbols or names. The reference refuses these now (`Edited.steady`). None of 28,079 objects from Ubuntu's libraries and Rust's has any.
+[marks_met](../verification/aeneas/LiveWitness.lean) shows the same for `Marks`, which asks this of the stage: under all of its conditions there is such an answer.
+`Marks` used to ask for it with `--wrap` too, where nothing says that Bald's file is as tidy as the copy that the reference checks. `live_sound` never
+covered these links, but one of them could have made its assumption false.
+
 `marking_exact` said nothing about Bald at first. `Together` promised right rows of waiting records for any number of groups and records, but a row has
 32 bits for each number, as [waiting_exact](../verification/aeneas/ChaseSteps.lean) says. So no program could keep the promise. It is now about fewer than 2^32.
 
 The assumptions of two theorems about Bald's functions hold together. [MarkWitness](../verification/aeneas/MarkWitness.lean) proves them all for
 a small link with a pinned section, an unwind record, metadata and a late root, for any marks and groups. Its marking returns what `marking_exact` says.
 [ReplayWitness](../verification/aeneas/ReplayWitness.lean) does the same for `parallel_exact` and an object with two loaded sections, without `.eh_frame`.
-Such a small link shows that the assumptions fit together, not that Bald meets them.
+Such a small link shows that the assumptions fit together, not that Bald meets them. Nobody has shown either yet for `Graphed`, `Waits` and `Worded`, nor
+that the reader of `.eh_frame` goes forward, as `Under` assumes.
 
 If the program cannot contain the winner of a name, for example because its section has `SHF_EXCLUDE`, Bald takes another definition of
 the name. `Spared.Means` lets the name lead there, so Bald can keep that section although the reference does not.

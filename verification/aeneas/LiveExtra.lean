@@ -57,7 +57,7 @@ theorem Linking.file (h : Linking x d raw us m b opt i ps) {ms : List ByteArray}
   obtain ⟨rfl,rfl⟩ := here.same copy.holds
   exact ⟨idx,new,g,u,there,copy,(h.same.selected idx).mpr (.inl (List.mem_of_getElem? copy.slot))⟩
 
-/-- No file of Bald has a section in two groups or relocations that change a table, since the reference refuses the copy otherwise. -/
+/-- The files of Bald are tidy as well, since the reference refuses the copies otherwise. -/
 theorem Linking.tidy (h : Linking x d raw us m b opt i ps) {ms : List ByteArray} {xs : List Absolute}
     (members : archiveGroup d.request.regular.length d.request.archives d.reading = .ok ms)
     (made : decodeWith d.request.regular ms opt d.reading = .ok (i,ps,xs)) {file : Nat} {old : ByteArray} {f : FileInfo} (here : Holds raw file old f) :
@@ -71,9 +71,9 @@ def Fixed (raw : List ByteArray) : Prop :=
     Edited.scanned s = true → Edited.lasting s = true
 
 theorem Linking.fixed (h : Linking x d raw us m b opt i ps) : Fixed raw := by
-  intro file old f holds q mq rel s ms info on
+  intro file old f holds q _ _ s ms _ on
   obtain ⟨_,_,members,made⟩ := h.decoded.read
-  exact Edited.steady_sound (h.tidy members made holds).2 mq rel (by rw [info]; exact (numbered holds.2 ms).2.1) info.symm on
+  exact Edited.steady_scanned (h.tidy members made holds).2 ms on
 
 /-- A section of Bald's file in that copy. -/
 theorem Copy.new {file idx old new f g} {u : Parsed σ} (c : Copy x d raw us m file idx old new f g u) {s : Objects.Section}

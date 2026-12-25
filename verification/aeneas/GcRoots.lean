@@ -70,7 +70,7 @@ structure Worded (raw : List ByteArray) (us : List (Parsed σ)) (b : Binding σ)
     (selected : List Nat → List GcSection) : Prop where
   /-- The table of names has the global that the files' symbols of this name are bound to. -/
   finds : ∀ file old f sym y n w, Holds raw file old f → f.symbols[sym]? = some y → y.binding ≠ 0 → w ∈ words → Edited.base y.name = Edited.base w →
-    Leads us b file sym n → Real us n → ∃ t, defined w = some t ∧ spot t = n
+    Leads us b file sym n → Real us n → n.2 ≠ 0 → ∃ t, defined w = some t ∧ spot t = n
   found : ∀ w ∈ words ++ ["_init","_fini"].map LinkReserved.ascii, ∀ t, defined w = some t → ∃ file old f sym y, Holds raw file old f ∧
     f.symbols[sym]? = some y ∧ y.binding ≠ 0 ∧ Edited.base y.name = Edited.base w ∧ Leads us b file sym (spot t) ∧ Solid raw (spot t)
   /-- DT_INIT and DT_FINI name functions, no markers. -/
@@ -86,10 +86,10 @@ variable {defined : List Nat → Option GcSection} {selected : List Nat → List
 /-- `asked` in `Graphed.marking`. -/
 theorem Worded.first (h : Worded raw us b words defined selected) (all : ∀ w ∈ words, w ∈ asked) {file : Nat} {old : ByteArray} {f : FileInfo}
     {sym : Nat} {y : Objects.Symbol} {n : Place} (holds : Holds raw file old f) (row : f.symbols[sym]? = some y) (global : y.binding ≠ 0)
-    (word : ∃ w ∈ words, Edited.base y.name = Edited.base w) (leads : Leads us b file sym n) (real : Real us n) :
+    (word : ∃ w ∈ words, Edited.base y.name = Edited.base w) (leads : Leads us b file sym n) (real : Real us n) (nonzero : n.2 ≠ 0) :
     ∃ t ∈ rootsOf defined selected asked, spot t = n := by
   obtain ⟨w,mem,spelled⟩ := word
-  obtain ⟨t,found,is⟩ := h.finds file old f sym y n w holds row global mem spelled leads real
+  obtain ⟨t,found,is⟩ := h.finds file old f sym y n w holds row global mem spelled leads real nonzero
   exact ⟨t,List.mem_flatMap.mpr ⟨w,all w mem,by simp [found]⟩,is⟩
 
 /-- `origin` in `Graphed.marking` for the roots of the command's words. -/
@@ -126,8 +126,8 @@ theorem Graphed.rooted (h : Graphed τ raw us b graph) (fixed : Fixed raw) {grou
     · exact pins.origin mem.1 mem.2
     · exact worded.origin only_ (sub s mem)
     · exact worded.origin only_ mem
-  · intro file old f sym y n holds row global word leads real _
-    obtain ⟨t,mem,is⟩ := worded.first all holds row global word leads real
+  · intro file old f sym y n holds row global word leads real nonzero _
+    obtain ⟨t,mem,is⟩ := worded.first all holds row global word leads real nonzero
     exact ⟨t,.inr mem,is⟩
   · intro n old f s called shows safe why
     obtain ⟨t,mem,root,is⟩ := pins.first shows safe why
