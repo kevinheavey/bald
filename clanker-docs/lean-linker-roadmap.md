@@ -332,7 +332,7 @@ start at `words::start`. Stream 90 should remove all of these except the last:
   numbers of the directories of the command, of all listed ones with those of scripts, and of `x86_64_dirs`. The directory of `--sysroot` replaces the bytes that
   `bald_input_selection::sysroot_marker` counts, also in a library script, and is in front of `x86_64_dirs`. It puts it in front of an absolute name in a script below it as well, and opens what it returns. Its lookup accepts each file that is there, except those for another machine:
   `bald-input-libsearch` gives `bald_library_target::suits` the bytes of the file and follows its verdict
-  ([Lookup](../verification/aeneas/CommandLookup.lean)). The file with a member of a thin archive is next to the archive, unless its name is absolute. A name that is not UTF-8 names no file. It passes a library script to `bald_library_script::gather`, whose receiver does what `CommandFiles.Scripts` says: it reads for an `INCLUDE` the file that `bald_input_selection::find_from_here` finds in the search directories so far, adds each `SEARCH_DIR` to the end of the list, unless the command has `-nostdlib`, and keeps the other parts in their order. A script has fewer than 2³² groups. Then it opens the names in order, and asks `find_script_input` for a relative one. Directories that a script adds count for all later names and inputs. A name in quotes is a file, even if it starts with `-l`.
+  ([Lookup](../verification/aeneas/CommandLookup.lean)). The file with a member of a thin archive is next to the archive, unless its name is absolute. A name that is not UTF-8 names no file. It passes a library script to `bald_library_script::gather`, whose receiver is [proved](../verification/aeneas/ScriptReader.lean) up to two steps of its caller, which `CommandFiles.Scripts` describes. It reads for an `INCLUDE` the file that `bald_input_selection::find_from_here` finds in the search directories so far, and adds each `SEARCH_DIR` to the end of the list, unless the command has `-nostdlib`. A library script has at most 1 MiB. Then it opens the names in order, and asks `find_script_input` for a relative one. Directories that a script adds count for all later names and inputs. A name in quotes is a file, even if it starts with `-l`.
 - Each input gets its rank from `bald_input_rank::scan_ranks`, and each name in a script from `EntryRanks::next`. Later stages
   take the inputs of one rank as a group. [The proofs](aeneas.md#command-lines-of-an-ordinary-elf-link) show that these ranks
   make the groups of `CommandOpens.tree`.
@@ -1471,8 +1471,8 @@ Two sessions share what is left. **90a** has `Opens` and `parse_options`.
   the steps of `finish_parse` before that change no option which decides what the output means (`Finished`). These steps settle the requests that
   the words left, which `CommandSettle` proves, and handle files, scripts and other formats.
 - `CommandWitness` has a command, with its files, that meets all hypotheses of `CommandAsked.options_claim`, and `CommandDriver` shows that the
-  assumptions about the driver can hold. Until 2026-12-25 they could not, and `CommandClaim.claim`, `whole` and `CommandAsked.options_claim` said
-  nothing. Prove them about Bald's own search for libraries and its reader of scripts.
+  assumptions about the driver (`CommandClaim.Driver`) can hold. Prove them about Bald: its search for libraries, and two steps for library scripts,
+  to look in one more directory and to open the file of an INCLUDE (`CommandFiles.Scripts`). `ScriptReader` has the rest of the reader.
 
 ### Options that the reference refuses
 

@@ -491,11 +491,11 @@ seconds = 120
 modules = { Straight = [], IteratorStream = [], LibrarySearch = ["search_in_order", "find_with_in_order", "library_name", "find_in_order"], LibraryReference = ["library_eq", "locate_eq", "same_library", "archive_first"], LibraryDirs = ["system_dirs", "directory_order"], ScriptPlaces = ["here_in_order", "places_in_order", "directory_exact"], SysrootMarker = ["marker_exact", "placed"], BinaryScope = ["finish_exact", "option_exact", "keeps_outside", "operand_exact", "static_exact", "markers_exact"] }
 
 [library-script]
-roots = ["crate::read", "crate::gather"]
+roots = ["crate::read", "crate::gather", "crate::parts::_::new", "crate::parts::_::take", "{impl crate::Gather for crate::parts::Reader<_>}"]
 include = []
 uses = ["input-selection"]
 cases = "LibraryScriptCases"
-modules = { ScriptWords = ["words_run"], ScriptLists = ["list_run", "file_run", "other_run", "read_run"], ScriptResolve = ["resolved"], ScriptGather = ["gathers", "text_read", "Gathers.all_known", "marks_same"], ScriptWalk = ["gather_run"] }
+modules = { ScriptWords = ["words_run"], ScriptLists = ["list_run", "file_run", "other_run", "read_run"], ScriptResolve = ["resolved"], ScriptGather = ["gathers", "text_read", "Gathers.all_known", "marks_same"], ScriptWalk = ["gather_run", "few_dirs"], ScriptReader = ["all_marks", "keeps", "begins"] }
 
 [library-target]
 roots = ["crate::suits", "crate::script_suits", "crate::object_suits"]

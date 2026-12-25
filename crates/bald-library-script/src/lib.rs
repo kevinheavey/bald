@@ -2,6 +2,7 @@
 //! comments, lists of file names, and the commands that have no effect
 //! on sections. Every other script is left to the general parser, which
 //! reads these alike.
+pub mod parts;
 
 /// Where a word stands in the text. One in quotes has them at its ends.
 #[derive(Clone, Copy)]

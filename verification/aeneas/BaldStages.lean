@@ -107,9 +107,11 @@ structure Understood (s : Stages σ) (files : Files) (args : List String) (d : D
   live : ∀ opt i ps, Offers d p.binding.Own opt → Decoded d opt i ps → Live d p.files opt m p.live i ps
 
 /-- What Linux and the memory allow. A path has at most 4096 bytes, and a file and each word fit into memory. An option and its value
-in one word count as two words, and Bald counts words with 32 bits. -/
+in one word count as two words, and Bald counts words with 32 bits. Bald counts what library scripts name with 32 bits, too. -/
 structure Sized (files : Files) (args : List String) : Prop where
   disk : ∀ p b, files.read p = some b → p.utf8ByteSize ≤ 4096 ∧ b.size ≤ Aeneas.Std.Usize.max
+  /-- Those of glibc have less than 300 bytes. -/
+  scripts : ∀ q (src : String), files.read q = some src.toByteArray → (LinkReference.ScriptSource.libraryWords src).isSome → src.utf8ByteSize ≤ 2^20
   command : ∀ words, (CoreLink.Command.expand .gnu 16 args : CoreLink.Snapshot _).run files = .ok words →
     2 * words.length ≤ Aeneas.Std.U32.max ∧ ∀ w ∈ words, w.utf8ByteSize ≤ Aeneas.Std.Usize.max
 
