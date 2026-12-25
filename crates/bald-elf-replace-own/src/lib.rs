@@ -180,6 +180,7 @@ pub fn kinds(section: &Section, name: &[u8], zeroed: bool, guarded: bool) -> &'s
 }
 
 /// Where a changed object's sections of every kind of initializer go (`array_slots`).
+#[inline]
 pub fn initializers(
     image: &Elf<'_>,
     object: &Object<'_>,
