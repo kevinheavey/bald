@@ -296,7 +296,7 @@ structure TablesAt (σ : Type) [Foreign σ] [Calls σ] (d : List Std.U8) : Prop 
 
 open bald_dso_gnu_hash (TableCalls) in
 theorem tables_accept (host : Host σ) (joins : Joins σ) (concats : Concats σ) (calls : FileCalls σ)
-    (shared : ∀ (A : Type) (a : alloc.rcs.arc.Arc (Source (σ := σ))), alloc.rcs.arc.Arc.Insts.CoreOpsDerefDeref.deref (σ := σ) A a = ok a) (tables : TableCalls σ) (layouts : Layouts σ)
+    {content : bald_dso_definitions.cell.MapCell (σ := σ) → Option bald_dso_definitions.Map} (cells : bald_dso_definitions.Cells σ content) (allocates : Allocates σ content) (tables : TableCalls σ) (layouts : Layouts σ)
     (raw : Casts σ U8.Insts.BytemuckPodPod 1 fun _ _ => True) {r : FileTables (σ := σ)} (gnu : r.library.lld = false) (small : r.library.data.val.length < 2^32)
     (wide : 2^63 ≤ Std.Usize.max) (at_ : TablesAt σ r.library.data.val) (good : Good r.library) {symbols dynamic}
     (few : symbols.strong_undefs.val.length = 0) (within : dynamic.Within 0) :
@@ -344,7 +344,7 @@ theorem tables_accept (host : Host σ) (joins : Joins σ) (concats : Concats σ)
         rw [ite_eq_right (by omega)] at n6
         obtain ⟨table,readable⟩ := good.symbols h mem kind
         have refs := within.refs
-        obtain ⟨sy',refs',run,refs'_⟩ := read_symbols_accepts host joins concats calls.toScanCalls shared tables layouts.sym raw gnu small wide at_.sym at_.byte table
+        obtain ⟨sy',refs',run,refs'_⟩ := read_symbols_accepts host joins concats calls.toScanCalls cells allocates tables layouts.sym raw gnu small wide at_.sym at_.byte table
           (fun g mem kind => good.inside g mem (by omega)) good.needs readable r.par (few.resolve_left (by omega)) (refs := dy.refs) (by omega)
         have run : FileTables.Insts.Bald_dynamicReadTables.symbols (σ := σ) r h sy dy.refs = ok (.Ok (),sy',refs') := run
         simp only [run,Std.bind_ok,uncurry]

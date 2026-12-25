@@ -307,6 +307,14 @@ def bind_foreign(path, types, functions):
     path.write_text(f"{text[:start]}{parameters}\n{text[start:]}")
 
 
+def without_unused(signature):
+    """Lean cannot infer an implicit type that the rest does not mention, such as an allocator."""
+    for binder in re.findall(r"\{\w+ : Type\} ?", signature):
+        if len(re.findall(rf"\b{re.split(r'[{ ]', binder)[1]}\b", signature)) == 1:
+            signature = signature.replace(binder, "")
+    return signature
+
+
 def bind_rest(path, models):
     """Make every foreign item without a model an arbitrary parameter. The types that the
     signatures name move to the front, so one class can hold all of the functions."""
@@ -324,7 +332,7 @@ def bind_rest(path, models):
         # The name of a field or argument is not a use.
         words.append(set(word.findall(re.sub(r"[\w«»']+\s*:(?!=)", ":", rest))))
         if kind == "axiom" and name not in models:
-            rest = re.sub(r"\bType _", "Type", rest).strip()
+            rest = without_unused(re.sub(r"\bType _", "Type", rest).strip())
             item = types if re.search(r":\s+Type$", rest) else functions
             field = f"{'type' if item is types else 'function'}{len(item)}"
             item.append(f"  {field} {rest}\n")
@@ -398,10 +406,7 @@ def bind_models(path, models, own=()):
 
     def define(match):
         name, signature = match[1], match[2].replace("Type _", "Type")
-        # Lean cannot infer an implicit type that the rest does not mention, such as an allocator.
-        for binder in re.findall(r"\{\w+ : Type\} ?", signature):
-            if len(re.findall(rf"\b{re.split(r'[{ ]', binder)[1]}\b", signature)) == 1:
-                signature = signature.replace(binder, "")
+        signature = without_unused(signature)
         if name not in models:
             raise ValueError(f"no model of {name} in {path.name}")
         body = "by intros; exact fail .undef" if models[name] == "fail" else models[name]

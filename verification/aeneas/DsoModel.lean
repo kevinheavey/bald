@@ -134,6 +134,8 @@ noncomputable instance : Calls World := by
     | exact fun _ _ _ _ => ok ⟨[]⟩
     | exact fun _ _ (v : alloc.vec.Vec _) => ok (.from v.val v.property)
     | exact fun _ _ (_ : Std.Usize) => ok ((() : Unit) : records.Records (σ := World) _)
+    | exact fun _ => ok (none,())
+    | exact fun _ => ok ()
     | (intros; exact fail .undef)
 
 /-! # Reading types from bytes -/
@@ -443,7 +445,7 @@ theorem scan_calls (wide : System.Platform.numBits = 64) : ScanCalls World where
   base _ := ⟨_,rfl⟩
   copied _ _ := ⟨_,rfl⟩
   cell := ⟨_,rfl⟩
-  variants _ := ⟨_,rfl⟩
+  values _ := ⟨(),[],rfl,.nil rfl⟩
 
 theorem file_calls (wide : System.Platform.numBits = 64) : FileCalls World where
   toScanCalls := scan_calls wide

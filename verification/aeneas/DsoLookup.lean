@@ -32,6 +32,40 @@ theorem named_inside {l : Lookup} {text i} (h : named l text = some i) : i < l.s
     · exact first h
   · exact List.mem_of_find?_eq_some h
 
+theorem reached {content} (cells : Cells σ content) {d : Definitions (σ := σ)} {s : Source (σ := σ)} (source : d.source = some s) :
+    core.option.Option.as_deref (alloc.rcs.arc.Arc.Insts.CoreOpsDerefDeref (Source (σ := σ)) alloc.alloc.Global) d.source = ok (some s) := by
+  rw [source]; exact Straight.pass (cells.shared _ s) _
+
+/-- The map of the definitions is the one that `build_map` makes, whether or not the cell has it already. -/
+theorem map_of {content} (cells : Cells σ content) {d : Definitions (σ := σ)} {s : Source (σ := σ)} (source : d.source = some s) {m : Map}
+    (held : ∀ m', content d.map = some m' → m' = m) (build : s.build_map = ok m) : Definitions.impl.map d = ok m := by
+  unfold Definitions.impl.map
+  refine (Straight.pass cells.quiet _).trans ?_
+  refine (Straight.pass (ite_eq_right Bool.false_ne_true) _).trans ((cells.fill _ _ _).trans ?_)
+  cases filled : content d.map with
+  | some m' => exact congrArg ok (held m' filled)
+  | none =>
+    refine (Straight.pass (reached cells source) _).trans ?_
+    refine (Straight.pass (show core.option.Option.map _ (some s) Source.build_map = ok (some m) from Straight.pass build _) _).trans ?_
+    rfl
+
+/-- The map can be built if the list is about symbols of the library. -/
+theorem map_gives {content} (cells : Cells σ content) {d : Definitions (σ := σ)} {s : Source (σ := σ)} (source : d.source = some s) (made : Made s)
+    (empty : content d.map = none) (paired : s.list.symbols.val.length = s.list.keys.val.length) (small : 2 * s.lookup.syms.val.length ≤ Std.Usize.max)
+    (inside : ∀ i ∈ s.list.symbols.val, i.val < s.lookup.syms.val.length) : ∃ m, Definitions.impl.map d = ok m := by
+  classical
+  have count : s.lookup.syms.val.length ≤ Std.Usize.max := by scalar_tac
+  have each (i : Nat) : ∃ r, i < s.lookup.syms.val.length → ∀ u : Std.Usize, u.val = i → s.record u = ok r := by
+    by_cases h : i < s.lookup.syms.val.length
+    · obtain ⟨r,run,_⟩ := filled_ok cells s made (Usize.ofNatCore i (by scalar_tac)) h
+      exact ⟨r,fun _ u is => by rw [← run]; congr 1; exact UScalar.eq_of_val_eq is⟩
+    · exact ⟨⟨0#u8,false,false,false,0#u8,false,0#u16,0#u64,0#u64,none⟩,fun x => absurd x h⟩
+  choose record are using each
+  have length : (Slice.len s.lookup.syms).val = s.lookup.syms.val.length := by simp
+  obtain ⟨m,run,_⟩ := bind_all_ok Source.build_map.closure.Insts.CoreOpsFunctionFnTupleUsizeShared1DsoSym s record s.list
+    (Slice.len s.lookup.syms) paired (by rw [length]; exact small) (fun i mem => are i.val (inside i mem) _ (by simp)) cells
+  exact ⟨m,map_of cells source (fun _ h => by rw [empty] at h; cases h) ((Straight.pass (show Lookup.symbols s.lookup = ok s.lookup.syms from rfl) _).trans run)⟩
+
 /-- For a name without a zero byte, a lookup finds the definition that a scan of all symbols chooses, in the hash table or in the map. -/
 theorem get_ok {content} (cells : Cells σ content) (d : Definitions (σ := σ)) (s : Source (σ := σ)) (parsed : Parsed content d s) :
     ∃ record : Nat → DsoSym, (∀ i, ∀ h : i < s.lookup.syms.val.length, Tells s i s.lookup.syms.val[i] (record i)) ∧
@@ -55,19 +89,8 @@ theorem get_ok {content} (cells : Cells σ content) (d : Definitions (σ := σ))
     exact ⟨m,(Straight.pass (show Lookup.symbols s.lookup = ok s.lookup.syms from rfl) _).trans run,fun key clean => (looks key).trans (bound_named _ _ parsed.listed _ weak key clean)⟩
   obtain ⟨m,build,looks⟩ := made
   have held (m' : Map) (h : content d.map = some m') : m' = m := ParseRun.same ((parsed.cell m' h).symm.trans build)
-  have reach : core.option.Option.as_deref (alloc.rcs.arc.Arc.Insts.CoreOpsDerefDeref (Source (σ := σ)) alloc.alloc.Global) d.source =
-      ok (some s) := by
-    rw [parsed.source]; exact Straight.pass (cells.shared _ s) _
-  have mapped : Definitions.impl.map d = ok m := by
-    unfold Definitions.impl.map
-    refine (Straight.pass cells.quiet _).trans ?_
-    refine (Straight.pass (ite_eq_right Bool.false_ne_true) _).trans ((cells.fill _ _ _).trans ?_)
-    cases filled : content d.map with
-    | some m' => exact congrArg ok (held m' filled)
-    | none =>
-      refine (Straight.pass reach _).trans ?_
-      refine (Straight.pass (show core.option.Option.map _ (some s) Source.build_map = ok (some m) from Straight.pass build _) _).trans ?_
-      rfl
+  have mapped := map_of cells parsed.source held build
+  have reach := reached cells parsed.source
   unfold Definitions.get Definitions.get_with
   refine (Straight.pass (cells.get _) _).trans ?_
   cases filled : content d.map with
@@ -91,6 +114,7 @@ theorem get_ok {content} (cells : Cells σ content) (d : Definitions (σ := σ))
         exact Straight.pass ((are i.val inside).1 i rfl) _
 
 #print axioms get_ok
+#print axioms map_gives
 end bald_dso_definitions
 
 /-! # Names with `@@` -/

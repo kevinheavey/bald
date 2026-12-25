@@ -17,20 +17,22 @@ structure ScanCalls (σ : Type) [Foreign σ] [Calls σ] : Prop extends SymbolCal
     core.ops.range.RangeUsize.Insts.CoreIterTraitsExact_sizeExactSizeIteratorUsize r = ok n ∧ n.val = r.end.val - r.start.val
   /-- Rayon can say how many workers it has. -/
   workers : ∃ b, several_workers (σ := σ) = ok b
-  /-- The runs of names can be joined, if each versioned name can be spelt and each run has a symbol for each key. A library below 4 GiB has fewer names
-  than this. -/
+  /-- The runs of names can be joined, if each versioned name can be spelt and each run has a symbol for each key. A library below 4 GiB has at most
+  this many names, two for each symbol. -/
   joins : ∀ {T : Type} (f : core.ops.function.Fn T (Std.Usize × Std.Usize × Std.Usize) (Slice Std.U8)) par
     (runs : Slice (alloc.vec.Vec (Slice Std.U8) × alloc.vec.Vec Std.U32 × alloc.vec.Vec (Std.Usize × Std.Usize × Std.U32))) spell,
     (∀ (r : Std.Usize) (h : r.val < runs.val.length), ∀ v ∈ runs.val[r.val].2.2.val, ∃ k, f.call spell (r,v.1,v.2.1) = ok k) →
     (∀ r ∈ runs.val, r.2.1.val.length = r.1.val.length) →
-    (runs.val.map (·.1.val.length)).sum + (runs.val.map (·.2.2.val.length)).sum ≤ 2^58 →
+    (runs.val.map (·.1.val.length)).sum + (runs.val.map (·.2.2.val.length)).sum ≤ 2^29 →
     ∃ out, join_runs (σ := σ) (Shared0T.Insts.CoreMarkerCopy (Slice Std.U8)) f par runs spell = ok out
   /-- There is room for the records of all symbols, and for the ranges that the loader protects. -/
   room : ∀ st (n : Std.Usize), n.val ≤ 2^28 → ∃ r, records.Records.new (σ := σ) DsoSym.Insts.CoreMarkerCopy st n = ok r
   base : ∀ r, ∃ n, records.Records.base (σ := σ) DsoSym.Insts.CoreMarkerCopy r = ok n
   copied : ∀ st s, ∃ r, bald_input_storage.LinkStorage.copy_slice (σ := σ) (BuiltinCopy (Std.U64 × Std.U64)) st s = ok r
   cell : ∃ c, cell.MapCell.new (σ := σ) = ok c
-  variants : ∀ d, ∃ b, any_variant_cc (σ := σ) d = ok b
+  /-- A map can be walked to its end. -/
+  values : ∀ m : bald_dso_definitions.Map, ∃ it xs, std.collections.hash.map.HashMap.values (σ := σ) m = ok it ∧
+    (std.collections.hash.map.Values.Insts.CoreIterTraitsIteratorIteratorSharedAV (σ := σ) (Slice Std.U8) DsoSym).Yields it xs
 
 set_option linter.unusedTactic false in
 set_option linter.unreachableTactic false in
@@ -101,17 +103,19 @@ structure DynsymPart.Joined (p : DynsymPart) (n k : Nat) : Prop where
   refs : p.refs.val.length ≤ n
   undefs : p.strong_undefs.val.length ≤ n
   later : p.keys.later.val.length ≤ k
-  runs : ∀ r ∈ p.keys.runs, r.keys.val.length ≤ 2^28 ∧ r.versioned.val.length ≤ 2^28
+  names : (p.keys.runs.map (·.keys.val.length)).sum + (p.keys.runs.map (·.versioned.val.length)).sum ≤ 2*n
 
 theorem DynsymPart.Joined.more {p : DynsymPart} {n k n' k' : Nat} (h : p.Joined n k) (a : n ≤ n') (b : k ≤ k') : p.Joined n' k' :=
-  ⟨Nat.le_trans h.refs a,Nat.le_trans h.undefs a,Nat.le_trans h.later b,h.runs⟩
+  ⟨Nat.le_trans h.refs a,Nat.le_trans h.undefs a,Nat.le_trans h.later b,Nat.le_trans h.names (by omega)⟩
 
-theorem DynsymPart.Within.joined {p : DynsymPart} {n : Nat} (h : p.Within n) (few : n ≤ 2^28) : p.Joined n 0 := by
-  refine ⟨h.refs,h.undefs,by rw [h.later]; exact Nat.le_refl _,fun r mem => ?_⟩
-  unfold KeyListBuilder.runs at mem
-  rw [h.later,List.mem_singleton] at mem
-  subst mem
-  exact ⟨Nat.le_trans h.keys few,Nat.le_trans h.versioned few⟩
+theorem DynsymPart.Within.joined {p : DynsymPart} {n : Nat} (h : p.Within n) : p.Joined n 0 := by
+  refine ⟨h.refs,h.undefs,by rw [h.later]; exact Nat.le_refl _,?_⟩
+  have a := h.keys
+  have b := h.versioned
+  unfold KeyListBuilder.runs
+  rw [h.later]
+  show p.keys.keys.val.length + 0 + (p.keys.versioned.val.length + 0) ≤ _
+  omega
 
 theorem part_append_gives {p q : DynsymPart} {n m k : Nat} (a : p.Joined n k) (b : q.Within m) (few : n + m ≤ 2^28) (runs : k < 2^28) (wide : 2^63 ≤ Std.Usize.max) :
     ∃ r, p.append q = ok r ∧ r.Joined (n+m) (k+1) := by
@@ -134,12 +138,11 @@ theorem part_append_gives {p q : DynsymPart} {n m k : Nat} (a : p.Joined n k) (b
   · show w1.val.length ≤ _; rw [w1_,List.length_append]; omega
   · show w2.val.length ≤ _; rw [w2_,List.length_append]; omega
   · show u.val.length ≤ _; rw [u_,b.later,List.append_nil]; omega
-  · intro r mem
-    have both := (append_ok keys).2
-    rw [both] at mem
-    rcases List.mem_append.mp mem with mem | mem
-    · exact a.runs r mem
-    · exact (b.joined (by omega)).runs r mem
+  · have both := (append_ok keys).2
+    have one := a.names
+    have two := b.joined.names
+    rw [show KeyListBuilder.runs _ = _ from both,List.map_append,List.map_append,List.sum_append,List.sum_append]
+    omega
 
 /-- All parts can be joined. -/
 theorem joined_accepts {parts : alloc.vec.Vec (core.result.Result DynsymPart anyhow.Error)} {sizes : List Nat} (wide : 2^63 ≤ Std.Usize.max)
@@ -154,7 +157,7 @@ theorem joined_accepts {parts : alloc.vec.Vec (core.result.Result DynsymPart any
   rcases cases_ with ⟨rfl,_⟩ | ⟨x,rfl,is⟩
   · obtain ⟨p,made,within,_⟩ := new_gives (n := 0#usize) (by simp) wide
     simp only [next,Std.bind_ok,uncurry,made]
-    exact ⟨_,rfl,(within.joined (by omega)).more (by omega) (by omega)⟩
+    exact ⟨_,rfl,within.joined.more (by omega) (by omega)⟩
   rw [is] at each
   cases each with | @cons _ n _ sizes here others => ?_
   obtain ⟨first,rfl,within⟩ := here
@@ -173,7 +176,7 @@ theorem joined_accepts {parts : alloc.vec.Vec (core.result.Result DynsymPart any
         DynsymPart.Joined ⟨⟨x.2.1,x.2.2.1,x.2.2.2.1,x.2.2.2.2.1,x.2.2.2.2.2.1⟩,x.2.2.2.2.2.2.1,x.2.2.2.2.2.2.2.1,x.2.2.2.2.2.2.2.2.1,
           x.2.2.2.2.2.2.2.2.2.1,x.2.2.2.2.2.2.2.2.2.2.1,x.2.2.2.2.2.2.2.2.2.2.2.1,x.2.2.2.2.2.2.2.2.2.2.2.2.1,x.2.2.2.2.2.2.2.2.2.2.2.2.2⟩ n k)
     (fun x => (alloc.vec.Vec.val x.1).length) _ ?_ _
-    ⟨n,0,sizes,others,few,by omega,by dsimp only; rw [again]; exact within.joined (by omega)⟩
+    ⟨n,0,sizes,others,few,by omega,by dsimp only; rw [again]; exact within.joined⟩
   rintro ⟨it,v,v1,v2,v3,v4,v5,v6,o,b,b1,b2,b3,b4⟩ ⟨n,k,sizes,each,few,runs,have_⟩
   dsimp only at each have_ ⊢
   obtain ⟨o,rest,next,cases_⟩ := pops it
@@ -304,17 +307,10 @@ theorem finish_loop_gives (joins : Joins σ) (calls : ScanCalls σ) (runs : allo
   obtain ⟨out,run,_⟩ := looped
   exact ⟨out,run⟩
 
-theorem sum_few {α : Type} (f : α → Nat) (m : Nat) : ∀ xs : List α, (∀ x ∈ xs, f x ≤ m) → (xs.map f).sum ≤ xs.length * m
-  | [], _ => by simp
-  | x :: xs, h => by
-    have a := h x List.mem_cons_self
-    have b := sum_few f m xs fun y mem => h y (List.mem_cons_of_mem _ mem)
-    rw [List.map_cons,List.sum_cons,List.length_cons,Nat.succ_mul]; omega
-
 set_option linter.unusedTactic false in
 set_option linter.unreachableTactic false in
 theorem finish_gives (joins : Joins σ) (calls : ScanCalls σ) {b : KeyListBuilder} (par storage) (few : b.later.val.length ≤ 2^28)
-    (short : ∀ r ∈ b.runs, r.keys.val.length ≤ 2^28 ∧ r.versioned.val.length ≤ 2^28) (sound : ∀ r ∈ b.runs, r.Sound) (wide : 2^63 ≤ Std.Usize.max) : ∃ l, b.finish (σ := σ) par storage = ok l := by
+    (names : (b.runs.map (·.keys.val.length)).sum + (b.runs.map (·.versioned.val.length)).sum ≤ 2^29) (sound : ∀ r ∈ b.runs, r.Sound) (wide : 2^63 ≤ Std.Usize.max) : ∃ l, b.finish (σ := σ) par storage = ok l := by
   have take : core.mem.take (alloc.vec.Vec.Insts.CoreDefaultDefault KeyListBuilder) b.later = ok (b.later,alloc.vec.Vec.new _) := by
     unfold core.mem.take; exact Straight.pass rfl _
   have chain : core.iter.traits.iterator.Iterator.chain.default (core.iter.traits.iterator.IteratorOnce KeyListBuilder)
@@ -329,12 +325,11 @@ theorem finish_gives (joins : Joins σ) (calls : ScanCalls σ) {b : KeyListBuild
   rw [List.drop_zero,deref_val,runs_] at yields
   have small : (0#usize : Std.Usize).val + ((b.runs.map fun x => alloc.vec.Vec.len x.keys).map (·.val)).sum ≤ Std.Usize.max := by
     rw [List.map_map]
-    have := sum_few (fun x : KeyListBuilder => x.keys.val.length) (2^28) b.runs fun r mem => (short r mem).1
     have same_ : b.runs.map ((·.val) ∘ fun x : KeyListBuilder => alloc.vec.Vec.len x.keys) = b.runs.map fun x => x.keys.val.length :=
       List.map_congr_left fun x _ => by simp
     rw [same_]
     show 0 + _ ≤ _
-    rw [size] at this; omega
+    omega
   obtain ⟨n,total⟩ : ∃ n, core.iter.traits.iterator.Iterator.sum.default (core.iter.traits.iterator.IteratorMap (core.iter.traits.iterator.IteratorSliceIter KeyListBuilder)
       KeyListBuilder.finish.closure.Insts.CoreOpsFunctionFnMutTupleShared1KeyListBuilderUsize) core.iter.traits.accum.checked.SumUsize
       ⟨⟨alloc.vec.Vec.deref runs,0⟩,()⟩ = ok n :=
@@ -349,12 +344,6 @@ theorem finish_gives (joins : Joins σ) (calls : ScanCalls σ) {b : KeyListBuild
   have lists_ : (alloc.vec.Vec.deref lists).val = b.runs.map KeyListBuilder.parts := by rw [deref_val,lists_,runs_]
   rw [runs_] at bytes_
   have sizeB : bytes.val.length = b.runs.length := by simpa using congrArg List.length bytes_
-  have keysum : (b.runs.map fun x => x.keys.val.length).sum ≤ 2^57 := by
-    have := sum_few (fun x : KeyListBuilder => x.keys.val.length) (2^28) b.runs fun r mem => (short r mem).1
-    rw [size] at this; omega
-  have versum : (b.runs.map fun x => x.versioned.val.length).sum ≤ 2^57 := by
-    have := sum_few (fun x : KeyListBuilder => x.versioned.val.length) (2^28) b.runs fun r mem => (short r mem).2
-    rw [size] at this; omega
   obtain ⟨⟨k,s⟩,joined_⟩ := calls.joins
     KeyListBuilder.finish.closure_1.Insts.CoreOpsFunctionFnTupleUsizeUsizeUsizeShared1SliceU8 par (alloc.vec.Vec.deref lists) bytes
     (by
@@ -384,7 +373,7 @@ theorem finish_gives (joins : Joins σ) (calls : ScanCalls σ) {b : KeyListBuild
       intro r mem
       obtain ⟨x,at_,rfl⟩ := List.mem_map.mp mem
       exact (sound x at_).paired)
-    (by rw [lists_,List.map_map,List.map_map]; exact Nat.le_trans (Nat.add_le_add keysum versum) (by omega))
+    (by rw [lists_,List.map_map,List.map_map]; exact names)
   have gives : Gives (b.finish (σ := σ) par storage) fun _ => True := by
     unfold KeyListBuilder.finish
     refine .next ⟨_,take,rfl⟩ fun x _ (x_ : _ = _) => ?_
@@ -411,9 +400,9 @@ theorem finish_gives (joins : Joins σ) (calls : ScanCalls σ) {b : KeyListBuild
 /-- The definitions are ready to be looked up. -/
 theorem lazy_gives (joins : Joins σ) (calls : ScanCalls σ)
     (shared : ∀ (A : Type) (a : alloc.rcs.arc.Arc (Source (σ := σ))), alloc.rcs.arc.Arc.Insts.CoreOpsDerefDeref.deref (σ := σ) A a = ok a) {b : KeyListBuilder} (par storage lookup sections relro any) (count : lookup.syms.val.length ≤ 2^28) (few : b.later.val.length ≤ 2^28)
-    (short : ∀ r ∈ b.runs, r.keys.val.length ≤ 2^28 ∧ r.versioned.val.length ≤ 2^28) (sound : ∀ r ∈ b.runs, r.Sound) (wide : 2^63 ≤ Std.Usize.max) :
+    (names : (b.runs.map (·.keys.val.length)).sum + (b.runs.map (·.versioned.val.length)).sum ≤ 2^29) (sound : ∀ r ∈ b.runs, r.Sound) (wide : 2^63 ≤ Std.Usize.max) :
     ∃ d, Definitions.lazy (σ := σ) par storage lookup sections relro any b = ok d ∧ ∃ n, d.records_base (σ := σ) = ok n := by
-  obtain ⟨l,finish⟩ := finish_gives joins calls par storage few short sound wide
+  obtain ⟨l,finish⟩ := finish_gives joins calls par storage few names sound wide
   obtain ⟨r,room⟩ := calls.room storage (Slice.len lookup.syms) (by simpa using count)
   obtain ⟨c,cell⟩ := calls.cell
   obtain ⟨n,base⟩ := calls.base r
@@ -459,9 +448,25 @@ theorem relro_gives (hs : Slice bald_elf_abi.Phdr) : ∃ v, relro hs = ok v := b
 /-- The strong references that are collected so far fit in memory. -/
 def Few (s : Symbols (σ := σ)) : Prop := s.strong_undefs.val.length ≤ 2^61
 
+/-- Whether a symbol needs a special calling convention can be read off the map. -/
+theorem variant_gives (calls : ScanCalls σ) {d : Definitions (σ := σ)} {m : bald_dso_definitions.Map} (mapped : Definitions.impl.map d = ok m) :
+    ∃ b, any_variant_cc (σ := σ) d = ok b := by
+  obtain ⟨it,xs,start,yields⟩ := calls.values m
+  have flag (x : DsoSym) : ∃ b, x.variant_cc = ok b := by
+    unfold DsoSym.variant_cc
+    exact ⟨_,Straight.pass rfl _⟩
+  choose key flag using flag
+  obtain ⟨j,run,_⟩ := yields.any any_variant_cc.closure.Insts.CoreOpsFunctionFnMutTupleShared2Shared3DsoSymBool () key fun x _ => by
+    show any_variant_cc.closure.Insts.CoreOpsFunctionFnMutTupleShared2Shared3DsoSymBool.call_mut () x = _
+    unfold any_variant_cc.closure.Insts.CoreOpsFunctionFnMutTupleShared2Shared3DsoSymBool.call_mut
+    rw [flag,Std.bind_ok]
+  refine ⟨xs.any key,?_⟩
+  unfold any_variant_cc
+  refine (Straight.pass mapped _).trans <| (Straight.pass start _).trans <| (Straight.pass run _).trans rfl
+
 open bald_dso_gnu_hash (TableCalls) in
 theorem read_symbols_accepts (host : Host σ) (joins : Joins σ) (concats : Concats σ) (calls : ScanCalls σ)
-    (shared : ∀ (A : Type) (a : alloc.rcs.arc.Arc (Source (σ := σ))), alloc.rcs.arc.Arc.Insts.CoreOpsDerefDeref.deref (σ := σ) A a = ok a) (tables : TableCalls σ)
+    {content : bald_dso_definitions.cell.MapCell (σ := σ) → Option bald_dso_definitions.Map} (cells : bald_dso_definitions.Cells σ content) (allocates : Allocates σ content) (tables : TableCalls σ)
     (layout : Casts σ bald_elf_abi.Sym.Insts.BytemuckPodPod 24 SymOf) (raw : Casts σ U8.Insts.BytemuckPodPod 1 fun _ _ => True) {l : Library (σ := σ)}
     (gnu : l.lld = false) (small : l.data.val.length < 2^32) (wide : 2^63 ≤ Std.Usize.max)
     (at_ : CastsAt σ bald_elf_abi.Sym.Insts.BytemuckPodPod 24 8 l.data.val) (byte : CastsAt σ U8.Insts.BytemuckPodPod 1 1 l.data.val)
@@ -506,8 +511,9 @@ theorem read_symbols_accepts (host : Host σ) (joins : Joins σ) (concats : Conc
       rw [cover,List.mem_range'_1] at this; exact this.1
     exact ⟨part,same (one.symm.trans run),within⟩) (by omega) (by rw [List.length_map]; omega)
   obtain ⟨a1,a2,a3,a4,a5,a6,_⟩ := lookup_ok looked
-  have sound : ∀ r ∈ whole.keys.runs, r.Sound := by
-    refine (joined_ok (d := ⟨l,t.syms,t.strtab,UScalar.cast .Usize x.sh_info⟩) (l := lookup) (ranges := rs.map spanned) ?_ joined_).sound
+  have collected : Collected ⟨l,t.syms,t.strtab,UScalar.cast .Usize x.sh_info⟩ lookup (List.range' 1 (lookup.syms.val.length - 1)) whole := by
+    rw [a1,← size_,← cover,List.flatMap_def]
+    refine joined_ok (ranges := rs.map spanned) ?_ joined_
     have all := List.forall₂_iff_get.mp all
     refine List.forall₂_iff_get.mpr ⟨by rw [List.length_map]; exact all.1.symm,fun j h1 h2 => ?_⟩
     rw [List.length_map] at h2
@@ -524,8 +530,12 @@ theorem read_symbols_accepts (host : Host σ) (joins : Joins σ) (concats : Conc
   obtain ⟨kept,copied⟩ := calls.copied l.storage (alloc.vec.Vec.deref p)
   obtain ⟨w,extend1,_⟩ := extend_gives symbols.strong_undefs whole.strong_undefs (by omega)
   obtain ⟨w',extend2,w'_⟩ := extend_gives refs whole.refs (by omega)
-  obtain ⟨d,lazy,n,base⟩ := lazy_gives joins calls shared par l.storage lookup l.sections kept whole.any (by rw [a1]; omega) parts.later parts.runs sound wide
-  obtain ⟨b,variant⟩ := calls.variants d
+  obtain ⟨d,lazy,n,base⟩ := lazy_gives joins calls cells.shared par l.storage lookup l.sections kept whole.any (by rw [a1]; omega) parts.later parts.names collected.sound wide
+  obtain ⟨m,mapped⟩ : ∃ m, Definitions.impl.map d = ok m := by
+    obtain ⟨list,s,finished,b1,b2,b3,_,_,b6,b7,_⟩ := lazy_ok allocates lazy
+    obtain ⟨paired,inside⟩ := list_inside joins finished collected.sound collected.names collected.written
+    exact bald_dso_definitions.map_gives cells b1 b7 b2 (by rw [b6]; exact paired) (by rw [b3,a1]; omega) (by rw [b6,b3]; exact inside)
+  obtain ⟨b,variant⟩ := variant_gives calls mapped
   suffices gives : Gives (l.read_symbols (σ := σ) par x symbols refs) fun r => r.1 = .Ok () ∧ r.2.2 = w' by
     obtain ⟨⟨r,s,u⟩,run,rfl,rfl⟩ := gives
     exact ⟨s,_,run,by rw [w'_,List.length_append]; omega⟩

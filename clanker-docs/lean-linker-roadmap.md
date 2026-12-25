@@ -2097,7 +2097,7 @@ Prove `LibraryClaim` of stream 120 about `SharedObject::parse_with_policy` in `b
 - `records.rs` and `cell.rs` in `bald-dso-definitions`, for which `Cells` below is the model.
 - `join_runs` there, which writes the lists of keys in parallel. Aeneas makes ill-typed Lean of its closure.
 - `tables_trusted` and `several_workers`, which read the state of the process. A proof has to hold for both answers.
-- `property_features` and `any_variant_cc`, which matter only for other processors.
+- `property_features`, which matters only for other processors.
 - `Lookup::distinct`, which decides the order in which Bald walks the names.
 - `Iter::next`, which walks the definitions. Aeneas rejects its loop over an iterator behind `&mut self`. So `Definitions::keys` has a proof only for libraries
   in which no name has two definitions, and `iter` and `values` have none.
@@ -2183,6 +2183,8 @@ It is not proved that the parser takes this table and not the map of names, whic
   `get_or_init` returns the map that is there or else the one that its closure makes. Both closures give the same result for each caller. Tests with
   several threads cover the two modules, also under Miri. `Cells` also says that an `Arc` gives its value, that a new map is empty, and that
   the option that reports each built map is off.
+  Another thread can fill a cell between two lookups. The theorems hold for every `content`, so for the cell before and after, and a lookup
+  has the same answer for both ([get_ok](../verification/aeneas/DsoLookup.lean)).
 - `Allocates` and `held`: a new cell is empty, and copies in the arena of the link have the same values.
 - `Joins`: `retain` keeps the bytes that it gets, and `join_runs` puts the keys and symbols of all runs behind each other.
 - `Concats`: `concat` puts slices of bytes behind each other.
