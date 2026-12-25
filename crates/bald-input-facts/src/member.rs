@@ -162,7 +162,8 @@ impl<'link> ArchiveMetadata<'link> {
     }
 
     pub fn add_flags(&mut self, index: usize, flags: u32) {
-        self.0[index].flags |= flags & !GsymMeta::KIND_MASK;
+        let rows = &mut *self.0;
+        rows[index].flags |= flags & !GsymMeta::KIND_MASK;
     }
 }
 
@@ -315,7 +316,12 @@ const _: [(); std::mem::size_of::<(LazyRows<'static>, &'static [GsymMeta])>()] =
     [(); std::mem::size_of::<MemberSymbols<'static>>()];
 
 impl<'link> MemberSymbols<'link> {
-    pub const EMPTY: Self = Self { symbols: LazyRows::EMPTY, metadata: &[] };
+    pub const EMPTY: Self = Self::none();
+
+    #[inline(always)]
+    pub const fn none() -> Self {
+        Self { symbols: LazyRows::Ready(&[]), metadata: &[] }
+    }
 
     /// Native rows materialize from these exact metadata entries on demand.
     #[inline]

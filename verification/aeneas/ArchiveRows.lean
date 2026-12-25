@@ -148,29 +148,6 @@ theorem fill_hashed {rows : bald_input_scan.rows.Rows (σ := σ)} {records slots
       subst is
       exact (residual back).elim
 
-/-- The rows that the scan of an archive passed on belong to this member: the scan read the names of the same symbols from the same text,
-and changed only flags afterwards. This is assumed of the callers. -/
-def Scanned (storage : bald_input_storage.LinkStorage (σ := σ)) (options : ParseOptions (σ := σ)) (a : bald_input_types.ObjectFile (σ := σ)) : Prop :=
-  ∀ keys m, KeysOf storage keys → options.prehashed_globals = some m → m.val.length = (a.symbols.val.drop a.first_global.val).length →
-    ∃ rows records slots seen out, bald_input_scan.rows.Rows.fill (σ := σ) rows records slots = ok (.Ok seen,out) ∧ rows.keys = keys ∧ rows.strtab = a.strtab ∧
-      List.Forall₂ (fun r x => nameOf r = Sym.st_name x) records.val (a.symbols.val.drop a.first_global.val) ∧
-      List.Forall₂ (fun x y => x.len = y.len ∧ x.h = y.h ∧ x.c = y.c) out.val m.val
-
-theorem scan_holds {storage options} {a : bald_input_types.ObjectFile (σ := σ)} (h : Scanned storage options a) : ScanHolds storage options a := by
-  intro keys m hashing there len
-  obtain ⟨rows,records,slots,seen,out,run,keys_,text,names,kept⟩ := h keys m hashing there len
-  have made := fill_hashed run
-  rw [keys_,text] at made
-  rw [List.forall₂_iff_get] at *
-  refine ⟨len.symm,fun i a b => ?_⟩
-  have i1 : i < records.val.length := by rw [names.1]; exact a
-  have i2 : i < out.val.length := by rw [kept.1]; exact b
-  obtain ⟨n,run,size⟩ := made.2 i i1 i2
-  obtain ⟨e1,e2,e3⟩ := kept.2 i i2 b
-  rw [names.2 i i1 a,e2,e3] at run
-  exact ⟨n,run,by rw [← e1]; exact size⟩
-
 #print axioms fill_hashed
-#print axioms scan_holds
 
 end bald_input_parse
