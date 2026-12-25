@@ -3551,7 +3551,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-script-input-order"
-version = "19.0.0"
+version = "20.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-types",
@@ -3632,7 +3632,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-types"
-version = "23.0.0"
+version = "24.0.0"
 dependencies = [
  "bald-aarch64-auth-relr",
  "bald-aarch64-errata-types",
@@ -3778,7 +3778,7 @@ dependencies = [
 
 [[package]]
 name = "bald-llvm-lto-capi"
-version = "8.0.0"
+version = "9.0.0"
 dependencies = [
  "anyhow",
  "bald-dynamic-library",
@@ -4600,7 +4600,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-model"
-version = "9.0.0"
+version = "9.1.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
