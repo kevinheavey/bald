@@ -359,7 +359,7 @@ theorem requested (h : Loaded c moves) (ok : c.requests = true) (loaded : c.load
       let firm := ∃ n ∈ ofLetters s.name :: s.version.toList.map (fun v => ofLetters s.name++"@"++ofLetters v.2), Firm c s.version n
       ((nameRow c.bytes e.symbol).bind = 2 ∧ ¬firm ∨ (nameRow c.bytes e.symbol).bind ≠ 2 ∧ firm ∧ (c.shared = true ∧ c.options.defs = false ∧ s.version = none ∧ 64 ∉ s.name ∨
         s.version = none ∧ (∃ k ∈ c.link.source.index[ofLetters s.name]?, c.link.source.globals[k]!.excused = true ∨
-          c.link.source.globals[k]!.wanted = true ∧ c.view.machine.request e.kind = some .jump ∧ c.view.eager = false) ∨
+          c.link.source.globals[k]!.wanted = true ∧ (nameRow c.bytes e.symbol).value = 0 ∧ c.view.machine.request e.kind = some .jump ∧ c.view.eager = false) ∨
         c.provided.contains (s.name,s.version) = true)) ∧ (nameRow c.bytes e.symbol).visibility = 0 ∧ ((nameRow c.bytes e.symbol).bind = 1 ∨ (nameRow c.bytes e.symbol).bind = 2) := by
   obtain ⟨f,mf,rfl⟩ := h.entry_of mem
   simp only [asFixup] at some_ inside open_ ⊢
@@ -375,15 +375,15 @@ theorem requested (h : Loaded c moves) (ok : c.requests = true) (loaded : c.load
     | some a =>
       obtain ⟨info,other,size⟩ := a
       obtain ⟨bind,_,seen,_⟩ := linked_attributes h.mappable h.read attributes
-      have row_ : s.name = (nameRow c.bytes f.row).name ∧ (s.defined = true ↔ (nameRow c.bytes f.row).place ≠ 0) := by
+      have row_ : s.name = (nameRow c.bytes f.row).name ∧ (s.defined = true ↔ (nameRow c.bytes f.row).place ≠ 0) ∧ s.value = (nameRow c.bytes f.row).value := by
         have := linked_symbol h.mappable h.read at_
         cases tag6 : tag c.bytes 0x6ffffff0 with
-        | none => have := this.2 tag6; exact ⟨this.1,this.2.1⟩
-        | some _ => obtain ⟨_,r⟩ := this.1 (by rw [tag6]; rfl); exact ⟨r.name,r.defined⟩
+        | none => have := this.2 tag6; exact ⟨this.1,this.2.1,this.2.2.1⟩
+        | some _ => obtain ⟨_,r⟩ := this.1 (by rw [tag6]; rfl); exact ⟨r.name,r.defined,r.value⟩
       have away : s.defined = false := by
         cases d : s.defined with
         | false => rfl
-        | true => exact absurd open_ (row_.2.mp d)
+        | true => exact absurd open_ (row_.2.1.mp d)
       refine ⟨s,rfl,row_.1,?_⟩
       simp only [at_,attributes,away,Bool.false_eq_true,ite_false,rows_asked mf,Bool.not_true,Bool.and_eq_true] at ok
       have ok := ok.2
@@ -401,7 +401,7 @@ theorem requested (h : Loaded c moves) (ok : c.requests = true) (loaded : c.load
         rcases ok.2 with ((two | excused) | given) | shared
         · exact absurd two ok.1.2
         · obtain ⟨none_,k,at_k,why⟩ := excused
-          refine .inr (.inl ⟨none_,k,at_k,why.imp_right fun ⟨wants,no⟩ => ⟨wants,?_⟩⟩)
+          refine .inr (.inl ⟨none_,k,at_k,why.imp_right fun ⟨⟨wants,zero⟩,no⟩ => ⟨wants,row_.2.2.symm.trans zero,?_⟩⟩)
           exact rows_late mf no
         · exact .inr (.inr given)
         · exact .inl (by simpa [and_assoc] using shared)
