@@ -498,11 +498,13 @@ given. Stream 85 should prove the first three:
   nor unwind records, and the symbol is no IFUNC. `section_sym_value` then gives the address of the definition, which
   [SymbolStage](../verification/aeneas/SymbolStage.lean) proves from the tables of stages 83 and 84 (`whole_of_spots`,
   `entry_of_tables`) for the same function in another translation. `GlobalStage.seen` proves the rest. Stream 85.
-- `Valued`: the reference ends up with the values that Bald gives its own names, such as `_end`. `GlobalStage.chosen` derives
-  `Located.chosen` from it, if these names are the ones that the options add (`Supplied`, stream 81). The reference can end up with
-  any values that serve their purpose. `ImageNames.serves` and `NamedBounds.spans` prove this purpose for right edges and
-  sections. Left is that a choice of the reference (`Named.Resolves`) stays one with other values, and `Named.Placed` for all
-  names together. Stream 85.
+- `Located.chosen`: a name that Bald defines itself, such as `_end`, has Bald's value in the reference too. `GlobalStage.chosen` derives it
+  if each such name that the reference defines comes from its options. The reference chooses these names before the
+  layout gives them values. [LinkReferenceNamedValues](../verification/LinkReferenceNamedValues.lean) proves that any other values
+  lead to a choice with the same sections (`Named.Resolves.revalue`), and `values_exist` and `valued` give it those of Bald.
+  They assume that no name of `--defsym`, no `__start_x` without a section x and no weak `_DYNAMIC` is one of Bald's own names.
+  Left is `Named.Placed`: that the values serve their purpose, for all names together. `ImageNames.serves` and `NamedBounds.spans`
+  prove this for right edges and sections. Stream 85.
 - For `GlobalStage.entry`: some input file defines the entry symbol, in code that is not merged. `GlobalStage.taken` proves
   that the program starts at the value of this symbol, if `finish` in `bald-layout-assign-finish` finds a global of
   that name and takes its final value when it has a definition (`Entered`). For the second part,
