@@ -271,7 +271,7 @@ impl State {
     }
 }
 
-const MAGIC: &[u8; 8] = b"BALDERPX";
+const MAGIC: &[u8; 8] = b"BALDERPY";
 /// The encoding ends with a checksum of all that precedes it: a patch
 /// calls and loads through the addresses the state names, so one damaged
 /// on disk (a zeroed byte moved a function 256 KiB) takes a full link.

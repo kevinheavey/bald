@@ -276,3 +276,26 @@ fn a_patched_library_keeps_its_exports_when_stripped() {
         assert_eq!((output.status.code(), output.stdout.as_slice()), (Some(0), b"43\n".as_slice()), "{strip}");
     }
 }
+
+/// What a patch leaves of old debug information does not stop the tools that
+/// packages of programs are made with.
+#[test]
+fn emptied_debug_units_do_not_stop_other_tools() {
+    let Some(mut t) = patched() else { return };
+    // A second object with units that a patch empties.
+    t.obj("other.c", "int grows(int); int other(int x) { return grows(x) * grows(x + 1) + x * x * 7 + 1; }", COMPILE);
+    let inputs = ["main.o", "grows.o", "other.o"].map(|name| t.path(name));
+    let mut command = incremental_driver(&t, "cc", &["-pie"], "out", "out");
+    expect_route(checked_log(command.env("BALD_INTERNAL_REPLACE_SPACING", "0").args(&inputs)), "replace");
+    if available("abidw") {
+        let output = Command::new("abidw").arg(t.path("out")).output().unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        assert!(String::from_utf8_lossy(&output.stdout).contains("name='grows'"));
+    }
+    if available("debugedit") {
+        std::fs::copy(t.path("out"), t.path("edited")).unwrap();
+        let output =
+            Command::new("debugedit").args(["-b", "/no", "-d", "/where"]).arg(t.path("edited")).output().unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    }
+}
