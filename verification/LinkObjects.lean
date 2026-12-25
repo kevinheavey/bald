@@ -1098,11 +1098,44 @@ def LinkOptions.scriptRoots (opt : LinkOptions) (s : Source) (ps : List Part) : 
 def retainedRoots (s : Source) :=
   ((selected s).filter Block.retain).map Block.id
 
+/-- LLD keeps the first of the weak and the GNU unique definitions of a name, where GNU ld prefers the unique one. In LLD mode
+the reference refuses a name that has both. Any other unique definition counts as a strong one in both linkers. -/
+def LinkOptions.ranked (opt : LinkOptions) (i : Input) : Bool :=
+  opt.flavor != some .lld ||
+    let ds := unmasked i
+    let unique := Std.HashSet.ofList ((ds.filter fun d => d.binding == 10).map Defn.key)
+    ds.all fun d => !(d.weak && unique.contains d.key)
+
+theorem LinkOptions.ranked_exact {opt : LinkOptions} {i : Input} : opt.ranked i = true ↔
+    (opt.flavor = some .lld → ∀ d ∈ unmasked i, ∀ e ∈ unmasked i, d.key = e.key → d.binding = 10 → e.weak = false) := by
+  have shared (e : Defn) : (Std.HashSet.ofList (((unmasked i).filter fun d => d.binding == 10).map Defn.key)).contains e.key = true ↔
+      ∃ d ∈ unmasked i, d.binding = 10 ∧ d.key = e.key := by
+    simp [Std.HashSet.contains_ofList,and_assoc]
+  simp only [ranked,Bool.or_eq_true,bne_iff_ne,ne_eq,List.all_eq_true]
+  constructor
+  · rintro (other | all) lld d md e me same ten
+    · exact absurd lld other
+    · have := all e me
+      rw [(shared e).mpr ⟨d,md,ten,same⟩] at this
+      simpa using this
+  · intro all
+    by_cases lld : opt.flavor = some .lld
+    · refine .inr fun e me => ?_
+      cases weak : e.weak with
+      | false => rfl
+      | true =>
+        have : ¬ _ = true := fun h => by
+          obtain ⟨d,md,ten,same⟩ := (shared e).mp h
+          rw [all lld d md e me same ten] at weak; cases weak
+        simpa using this
+    · exact .inl lld
+
 def selectParts (gc : Bool) (opt : LinkOptions) (mode : ReadMode) (i : Input)
     (parts : List Part) (absolute : List Absolute) : ResultOf Job := do
   let index := winners i
   let some d := index.find (key opt.start.bytes) | throw "entry missing"
-  need (valid i) "unresolved symbol or duplicate definition"
+  need (valid i && opt.ranked i) (if valid i then "weak and GNU unique definitions of one name in LLD mode"
+    else "unresolved symbol or duplicate definition")
   let base : Source := ⟨i, parts.map Part.block, opt.roots i d, gc,opt.excluded i parts⟩
   let s := { base with roots := base.roots ++ (retainedRoots base ++ opt.scriptRoots base parts) }
   let ids := (kept s index.find).map Block.id
