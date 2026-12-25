@@ -535,8 +535,10 @@ pub fn place(
                 (p.off, p.capacity)
             }
             _ if adopted.is_some() => adopted.unwrap(),
-            // A new static initializer takes a spare entry.
+            // A new static initializer takes a spare entry. One that section
+            // GC left out before has a place in the table among the others.
             _ if name.starts_with(b".CRT$XCU")
+                && state.collected.is_none()
                 && spare.is_some_and(|(spare_out, off, len)| {
                     let base = state.outputs[spare_out as usize].rva + off;
                     spare_out == out && aligned_offset(base, spare_used, align) + size <= len

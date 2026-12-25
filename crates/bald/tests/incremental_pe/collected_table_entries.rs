@@ -60,3 +60,26 @@ fn an_initializer_goes_with_the_function_an_edit_no_longer_calls() {
     assert_eq!(patched, [0x22]);
     assert!(log.contains("patch-link"), "{log}");
 }
+
+/// Initializers run in the order of their objects and sections: one that an
+/// edit brings back goes before those that follow it, not after all of them.
+#[test]
+fn an_initializer_that_comes_back_keeps_its_place_in_the_table() {
+    let Some(t) = P::with_tools() else { return };
+    let object = |name: &str, body: &str| assemble_for(&t, "x86_64-pc-windows-msvc", name, body);
+    let entry = |body: &str| object("entry", &format!(".text\n.globl entry\nentry: {body}\nret\n"));
+    object(
+        "kept",
+        ".section .text,\"xr\",discard,first\n.globl first\nfirst: ret\n\
+         .section .CRT$XCU,\"dr\",associative,first\n.quad 0x11\n\
+         .section .text,\"xr\",discard,second\n.globl second\nsecond: ret\n\
+         .section .CRT$XCU,\"dr\",associative,second\n.quad 0x22\n\
+         .section .drectve,\"yn\"\n.ascii \" /INCLUDE:second\"\n",
+    );
+    for (body, table) in [("nop", &[0x22][..]), ("ret", &[0x22]), ("call first", &[0x11, 0x22])] {
+        entry(body);
+        let (patched, log) = initializers(&t, false);
+        assert_eq!(patched, table, "{body}: {log}");
+        assert_eq!(initializers(&t, true).0, table, "{body}");
+    }
+}
