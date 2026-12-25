@@ -1329,6 +1329,9 @@ The suite replaced 379 Kani harnesses:
   point with the ordinary edges, for any records (Kani checked two and one ordinary edge).
 - [RequiredNames](../verification/aeneas/RequiredNames.lean): the names of `--require-defined`
   that are missing are reported last to first, once for each time they were given.
+- [TraceWhole](../verification/aeneas/TraceWhole.lean): the joined table for stack traces of `bald-sframe` tells
+  [what the claim asks for](claim-stages.md#stack-traces). The parts on the way are the reader (`TraceTable`), the rows that stay (`TraceKeep`,
+  `TraceSection`), the writer (`TraceLoop`, `TraceJoined`), and the starts of the functions (`TraceStarts`).
 - [SframeRetired](../verification/aeneas/SframeRetired.lean): a merged SFrame table drops exactly
   the input sections it took, for any placements (Kani checked two files with two sections each).
 - [SectionAssert](../verification/aeneas/SectionAssert.lean): a section `ASSERT` is recognized by
