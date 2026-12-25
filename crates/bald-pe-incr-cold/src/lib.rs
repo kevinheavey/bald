@@ -156,13 +156,14 @@ pub fn detail(
     }
     let section_ordered: Vec<Option<_>> = keys.iter().map(|key| rows.get(key.as_slice()).copied()).collect();
     use rayon::prelude::*;
-    let claims: Vec<_> = par
-        .iter(&object.symbols[..])
+    let claims: Vec<_> = object
+        .symbols
+        .par_iter(par)
         .filter_map(|symbol| {
             if symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL || symbol.section_number <= 0 {
                 return None;
             }
-            let name = object.symbol_name(symbol);
+            let name = object.symbol_name(&symbol);
             let Some(Resolved::Defined { rva, out }) = state.resolve(name) else {
                 return None;
             };
@@ -311,12 +312,12 @@ pub fn detail(
     // In an ordered group (`.tls$`, `.rdata$r`), its row records that.
     let misplaced = par.iter(&roles).enumerate().find_map_first(|(si, role)| match role {
         Some(Comdat::Leader { key, .. })
-            if let Some(Resolved::Defined { rva, .. }) = state.resolve(key)
+            if let Some(Resolved::Defined { rva, .. }) = state.resolve(key.name(object))
                 && run_of(rva).is_some()
                 && starts.get(&si).copied().flatten().is_none()
                 && section_ordered[si].is_none() =>
         {
-            Some(key)
+            Some(key.name(object))
         }
         _ => None,
     });

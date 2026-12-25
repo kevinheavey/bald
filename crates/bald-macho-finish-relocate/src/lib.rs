@@ -6,7 +6,8 @@ use bald_macho_core::{Arch, Def, Imports, MachoPlacements, OutSec, Placement};
 use bald_macho_ids::{AtomId, InputSectionId, ObjectId, OutputSectionId, PersonalityId};
 use bald_macho_input::MachoObject;
 use bald_macho_loh::apply_optimization_hints_arm64;
-use bald_macho_names::{NameId, ObjectNames, SymbolKey};
+use bald_macho_name_map::{NameMap, NameSet};
+use bald_macho_names::{ObjectNames, SymbolKey};
 use bald_macho_reloc::{RelocContext, apply_relocs_arm64, apply_relocs_x86_64};
 use bald_macho_types::{S_THREAD_LOCAL_REGULAR, S_THREAD_LOCAL_VARIABLES, S_THREAD_LOCAL_ZEROFILL, SECTION_TYPE};
 use bald_macho_unwind::Fde;
@@ -20,7 +21,7 @@ pub struct RelocateInput<'a> {
     pub objects: &'a [MachoObject<'a>],
     pub folds: &'a bald_macho_atoms::Folds,
     pub object_names: &'a ObjectNames,
-    pub globals: &'a bald_macho_names::map::NameMap<Def>,
+    pub globals: &'a NameMap<Def>,
     pub imports: &'a Imports,
     pub arch: Arch,
     pub optimize_hints: bool,
@@ -29,7 +30,7 @@ pub struct RelocateInput<'a> {
     pub error_limit: usize,
     /// Exported weak definitions dyld may coalesce; their local GOT slots
     /// are weak-bound.
-    pub weak_defs: &'a FxHashSet<NameId>,
+    pub weak_defs: &'a NameSet,
     /// The local GOT slots that hold a rebased image address (never an
     /// absolute value); only loads through these may be relaxed.
     pub rebased_got: &'a [u64],

@@ -5,6 +5,7 @@ use bald_macho_core::{Def, MachoPlacements, OutSec, SegOut};
 use bald_macho_ids::{AtomId, DylibOrdinal, InputSymbolId, ObjectId, OutputSegmentId, SymbolId};
 use bald_macho_input::{MachoObject, MachoSection};
 use bald_macho_loh::import_ord;
+use bald_macho_name_map::{NameMap, NameSet};
 use bald_macho_names::{NameId, NameTable, ObjectNames};
 use bald_macho_opcodes::{Bind, Rebase, WeakBind};
 use bald_macho_read::pairs::{Pairing, paired_relocations};
@@ -12,7 +13,6 @@ use bald_macho_types::{
     ARM64_RELOC_AUTHENTICATED_POINTER, ARM64_RELOC_UNSIGNED, RelocationInfo, S_THREAD_LOCAL_VARIABLES,
 };
 use rayon::prelude::*;
-use rustc_hash::{FxHashMap, FxHashSet};
 
 #[inline(always)]
 fn relocation_field(bytes: &[u8], offset: usize) -> Result<FixedRecord<'_, 8>> {
@@ -74,9 +74,9 @@ fn half_needs_fixup(
     obj: &MachoObject<'_>,
     object_id: ObjectId,
     r: &RelocationInfo,
-    globals: &bald_macho_names::map::NameMap<Def>,
+    globals: &NameMap<Def>,
     object_names: &ObjectNames,
-    imports: &FxHashMap<NameId, DylibOrdinal>,
+    imports: &NameMap<DylibOrdinal>,
     sec: &MachoSection,
 ) -> Result<()> {
     let target = if r.is_extern() {
@@ -131,21 +131,21 @@ fn auth_and_addend(obj: &MachoObject<'_>, sec: &MachoSection, r: &RelocationInfo
 /// Inputs used to find pointers that dyld must fix up.
 pub struct PointerInputs<'a> {
     pub names: &'a NameTable<'a>,
-    pub weak_imports: &'a FxHashSet<NameId>,
+    pub weak_imports: &'a NameSet,
     pub out_sections: &'a [OutSec],
     pub placements: &'a MachoPlacements,
     pub objects: &'a [MachoObject<'a>],
     /// Resolved definitions: a pointer to an absolute one is not slid.
-    pub globals: &'a bald_macho_names::map::NameMap<Def>,
+    pub globals: &'a NameMap<Def>,
     pub object_names: &'a ObjectNames,
-    pub imports: &'a FxHashMap<NameId, DylibOrdinal>,
+    pub imports: &'a NameMap<DylibOrdinal>,
     pub text_segment_index: OutputSegmentId,
     pub data_segments: &'a [SegOut],
     pub image_base: u64,
     pub text_vmsize: u64,
     /// Weak definitions of this image that dyld coalesces: their pointers
     /// need weak binds, plus rebases when encoded as classic fixups.
-    pub weak_defs: &'a FxHashSet<NameId>,
+    pub weak_defs: &'a NameSet,
     /// `-no_pie`: the image loads where it was linked, so a pointer into it
     /// needs no rebase, wherever it is; binds and weak binds still apply.
     pub no_pie: bool,

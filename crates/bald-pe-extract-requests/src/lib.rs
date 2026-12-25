@@ -60,11 +60,11 @@ pub fn duplicates<'o, 'a: 'o>(
 /// in a COMDAT (`Some(false)`), or not at all.
 fn plain_definition(object: &ParsedCoff<'_>, id: usize, names: &ArchiveNames<'_>) -> Option<bool> {
     let mut found = None;
-    let external = |symbol: &&bald_coff_types::Symbol| {
+    let external = |symbol: &bald_coff_types::Symbol| {
         symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL && symbol.section_number != 0
     };
     for symbol in object.symbols.iter().filter(external) {
-        if names.lookup(object.symbol_name(symbol)) == Some(id) {
+        if names.lookup(object.symbol_name(&symbol)) == Some(id) {
             let section = usize::try_from(symbol.section_number - 1).ok().and_then(|at| object.sections.get(at));
             let comdat = section.is_some_and(|s| s.characteristics & bald_coff_types::IMAGE_SCN_LNK_COMDAT != 0);
             found = Some(found.unwrap_or(false) || !comdat);

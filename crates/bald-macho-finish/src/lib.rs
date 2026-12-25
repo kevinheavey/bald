@@ -7,6 +7,7 @@ use bald_macho_finish_relocate::{RelocateInput, UnwindInput, relocate};
 use bald_macho_ids::{DylibOrdinal, PersonalityId};
 use bald_macho_layout::ImageLayout;
 use bald_macho_link_image::{addresses::section_addr, image::BuiltImage};
+use bald_macho_name_map::{NameMap, NameSet};
 use bald_macho_names::{NameId, NameTable, SymbolKey};
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -33,31 +34,31 @@ pub struct FinishContext<'a> {
 pub struct FinishDynamic<'a> {
     pub native_weak_overrides: &'a FxHashSet<&'a [u8]>,
     pub loader_weak_exports: &'a [Vec<u8>],
-    pub import_ordinal: &'a FxHashMap<NameId, DylibOrdinal>,
-    pub imported_weak_defs: &'a FxHashSet<NameId>,
-    pub weak_imports: &'a FxHashSet<NameId>,
+    pub import_ordinal: &'a NameMap<DylibOrdinal>,
+    pub imported_weak_defs: &'a NameSet,
+    pub weak_imports: &'a NameSet,
     pub indirect: IndirectTables<'a>,
     pub pers_idx: &'a FxHashMap<SymbolKey, PersonalityId>,
     /// Exported weak definitions dyld may coalesce; see
     /// `bald_macho_exports::weak_definitions`.
-    pub weak_defs: &'a FxHashSet<NameId>,
+    pub weak_defs: &'a NameSet,
     /// Those of `weak_defs` that are a flat-namespace dylib's strong
     /// exports, bound by flat lookup rather than weak-bound.
-    pub interposable: &'a FxHashSet<NameId>,
+    pub interposable: &'a NameSet,
     /// Imports the export trie re-exports from their dylibs.
     pub reexports: &'a [(NameId, NameId)],
     /// Positive load-command ordinals preserved when imports use flat lookup.
-    pub reexport_ordinals: Option<&'a FxHashMap<NameId, DylibOrdinal>>,
+    pub reexport_ordinals: Option<&'a NameMap<DylibOrdinal>>,
 }
 
 /// Resolve weakness before flat lookup replaces the chosen provider's ordinal.
 pub fn imported_weak_definitions(
     dylibs: &[MachoDylib],
     names: &NameTable<'_>,
-    import_ordinal: &FxHashMap<NameId, DylibOrdinal>,
+    import_ordinal: &NameMap<DylibOrdinal>,
     loader_weak_exports: &[Vec<u8>],
-) -> FxHashSet<NameId> {
-    let mut imported_weak_defs: FxHashSet<NameId> = dylibs
+) -> NameSet {
+    let mut imported_weak_defs: NameSet = dylibs
         .iter()
         .enumerate()
         .flat_map(|(index, dylib)| {
@@ -237,9 +238,8 @@ pub fn finish(par: &bald_par::Par, input: FinishInput<'_>) -> Result<EmitOutput>
     // re-export), is still an undefined symbol, as in ld64 and ld64.lld.
     // Each bound import is listed once, so most links have none unbound.
     if dyld.import_symbols.len() < image.imports.names.len() {
-        let bound: FxHashSet<NameId> = dyld.import_symbols.iter().copied().collect();
-        let mut unbound: Vec<NameId> =
-            (image.imports.names.iter().copied()).filter(|name| !bound.contains(name)).collect();
+        let bound: NameSet = dyld.import_symbols.iter().copied().collect();
+        let mut unbound: Vec<NameId> = image.imports.names.iter().filter(|name| !bound.contains(name)).collect();
         let names = link.names;
         unbound.sort_unstable_by(|&left, &right| names[left].cmp(&names[right]));
         dyld.import_symbols.extend(unbound);

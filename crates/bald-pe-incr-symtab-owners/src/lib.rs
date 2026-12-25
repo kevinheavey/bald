@@ -104,7 +104,7 @@ pub fn starting_locals<'a>(object: &'a CoffObject<'_>) -> FxHashSet<&'a [u8]> {
                 .get((symbol.section_number as usize).wrapping_sub(1))
                 .is_some_and(|s| s.size_of_raw_data.max(s.virtual_size) != 0)
         {
-            names.insert(object.symbol_name(symbol));
+            names.insert(object.symbol_name(&symbol));
         }
     }
     names
@@ -135,7 +135,7 @@ pub fn referred(state: &State, objects: &[(usize, CoffObject<'_>)], name: &[u8])
                         s.storage_class,
                         IMAGE_SYM_CLASS_EXTERNAL | bald_coff_types::IMAGE_SYM_CLASS_WEAK_EXTERNAL
                     )
-                    && object.symbol_name(s) == name
+                    && object.symbol_name(&s) == name
             })
         })
 }

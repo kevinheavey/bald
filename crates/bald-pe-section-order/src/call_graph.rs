@@ -59,11 +59,11 @@ pub(super) fn order(
     };
     let mut globals = FxHashMap::default();
     for (oi, o) in objects.iter().enumerate() {
-        for symbol in &o.symbols {
+        for symbol in o.symbols.iter() {
             if symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
-                && let Some(node) = section_node(oi, symbol)
+                && let Some(node) = section_node(oi, &symbol)
             {
-                globals.entry(o.symbol_name(symbol)).or_insert(node);
+                globals.entry(o.symbol_name(&symbol)).or_insert(node);
             }
         }
     }
@@ -75,8 +75,8 @@ pub(super) fn order(
         let symbol = object.symbols.get(index as usize)?;
         match symbol.storage_class {
             0 => None,
-            IMAGE_SYM_CLASS_EXTERNAL => globals.get(object.symbol_name(symbol)).copied(),
-            _ => section_node(oi, symbol),
+            IMAGE_SYM_CLASS_EXTERNAL => globals.get(object.symbol_name(&symbol)).copied(),
+            _ => section_node(oi, &symbol),
         }
     };
     let mut weights: FxHashMap<(NodeId, NodeId), u64> = FxHashMap::default();
@@ -149,8 +149,8 @@ fn print_symbol_order(
             continue;
         }
         let section_name = object.section_name_at(si);
-        for symbol in &object.symbols {
-            let name = object.symbol_name(symbol);
+        for symbol in object.symbols.iter() {
+            let name = object.symbol_name(&symbol);
             let section_symbol = symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_STATIC
                 && symbol.value == 0
                 && name == section_name;

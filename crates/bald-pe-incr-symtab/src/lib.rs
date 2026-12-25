@@ -119,7 +119,7 @@ fn geometry_fixed(
                 && matches!(s.storage_class, IMAGE_SYM_CLASS_EXTERNAL | IMAGE_SYM_CLASS_STATIC | IMAGE_SYM_CLASS_LABEL)
         })
         .all(|s| {
-            let name = object.symbol_name(s);
+            let name = object.symbol_name(&s);
             if name.is_empty() || (s.storage_class == IMAGE_SYM_CLASS_STATIC && s.aux_count != 0 && s.sym_type == 0) {
                 return true;
             }
@@ -382,7 +382,7 @@ fn retire_bounds_present(
                     continue;
                 }
                 let now_referred = objects.iter().any(|(_, object)| {
-                    object.symbols.iter().any(|s| s.section_number == 0 && object.symbol_name(s) == name)
+                    object.symbols.iter().any(|s| s.section_number == 0 && object.symbol_name(&s) == name)
                 });
                 if !state.movable(key) || now_referred {
                     return Err("an empty GNU output still has referenced section bounds".into());
@@ -434,7 +434,7 @@ fn rewrite(
                         && s.storage_class == IMAGE_SYM_CLASS_EXTERNAL
                         && layout.actual[*i] != bald_pe_write_plan::NO_RVA
                 })
-                .map(|(_, s)| name_key(object.symbol_name(s)))
+                .map(|(_, s)| name_key(object.symbol_name(&s)))
         })
         .collect();
     overlay.rows.retain(|row| {
@@ -505,7 +505,7 @@ fn rewrite(
         let mut at = 0;
         while at < object.symbols.len() {
             let index = at;
-            let s = &object.symbols[index];
+            let s = &object.symbols.at(index);
             at += 1 + usize::from(s.aux_count);
             let class = s.storage_class;
             let external = class == IMAGE_SYM_CLASS_EXTERNAL;
@@ -579,7 +579,7 @@ fn rewrite(
                         IMAGE_SYM_CLASS_EXTERNAL | bald_coff_types::IMAGE_SYM_CLASS_WEAK_EXTERNAL
                     )
             }) {
-                let name = object.symbol_name(s);
+                let name = object.symbol_name(&s);
                 if !selected(name) || listed.contains(name) || bald_pe_incr_symbol_policy::unlisted(name) {
                     continue;
                 }

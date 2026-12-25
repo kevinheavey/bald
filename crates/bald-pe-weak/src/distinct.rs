@@ -36,7 +36,7 @@ pub(crate) fn distinct<'a>(
     }
     let aliases = bald_parallel_write::par_flatten(par, groups);
     let public = |alias: &Alias<'_>| {
-        let target = &objects[alias.object].symbols[alias.target.index()];
+        let target = &objects[alias.object].symbols.at(alias.target.index());
         target.storage_class == IMAGE_SYM_CLASS_EXTERNAL && target.section_number != IMAGE_SYM_ABSOLUTE
     };
     let named: Vec<Vec<_>> = (par.chunks(&aliases, FEW).enumerate())

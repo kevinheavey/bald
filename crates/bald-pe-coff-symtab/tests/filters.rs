@@ -131,10 +131,10 @@ fn build(
         let def = match (i + seed) % 6 {
             0 => Some(Def::synthetic(rva, first)),
             1 => Some(Def::synthetic(rva, first)),
-            2 if objects[1].symbols[i].section_number > 0 => Some(Def::from_input(rva, first, 1, i)),
+            2 if objects[1].symbols.at(i).section_number > 0 => Some(Def::from_input(rva, first, 1, i)),
             2 => Some(Def::synthetic(rva, first)),
             3 => Some(Def::synthetic(0x20_0000 + i as u64, second)),
-            4 if objects[0].symbols[i].section_number > 0 => Some(Def::from_input(rva, first, 0, i)),
+            4 if objects[0].symbols.at(i).section_number > 0 => Some(Def::from_input(rva, first, 0, i)),
             4 => Some(Def::synthetic(rva, first)),
             _ => None,
         };

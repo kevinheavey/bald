@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-macho-name-map.workspace = true
 bald-macho-lto-settings.workspace = true
 bald-error-core.workspace = true
 bald-lto-cache-dir.workspace = true

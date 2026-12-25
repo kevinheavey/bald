@@ -60,6 +60,9 @@ impl<'a> Selection<'a> {
     /// Reuse each summary allocation until the LTO session can be dropped.
     /// Native inputs do not need an extra reference-count operation.
     pub fn replace_summaries(&mut self, lto: &lto::Lto<'_, 'a>, retained: Option<&RetainedImports<'_>>) -> Result<()> {
+        if !lto.has_summaries() {
+            return Ok(());
+        }
         for slot in &mut self.0 {
             let view = if let Some((selected, aliases)) = retained {
                 lto.directive_view_with_imports(slot.data, selected, aliases)?
@@ -81,10 +84,14 @@ impl<'a> Selection<'a> {
     }
 
     /// The objects, which nothing else may hold; moved out in parallel, as a
-    /// large link has tens of megabytes of them.
-    pub fn into_owned(self, par: &bald_par::Par) -> Result<Vec<bald_coff::CoffObject<'a>>> {
-        let owned = |object| Arc::into_inner(object).context("COFF input is still shared after extraction");
-        par.into_iter(self.0).map(owned).collect()
+    /// large link has tens of megabytes of them, to where there is room for
+    /// the few that the linker adds.
+    pub fn into_owned(mut self, par: &bald_par::Par) -> Result<Vec<bald_coff::CoffObject<'a>>> {
+        const SHARED: &str = "COFF input is still shared after extraction";
+        anyhow::ensure!(par.iter_mut(&mut self.0).all(|object| Arc::get_mut(object).is_some()), SHARED);
+        let mut objects = Vec::with_capacity(self.0.len() + 16);
+        par.into_iter(self.0).map(|object| Arc::into_inner(object).expect(SHARED)).collect_into_vec(&mut objects);
+        Ok(objects)
     }
 }
 
@@ -262,6 +269,9 @@ pub fn add_next_pe_default_libraries<'a>(
 ) -> Result<bool> {
     let mut added = false;
     let requests = bald_pe_driver_paths::LibraryRequests::of(par, objects);
+    if lld_link && !requests.is_empty() {
+        cache.index_loaded(par);
+    }
     while let Some((path, source, mode)) =
         bald_pe_driver_paths::next_pe_default_library(&requests, cache, dirs, suppress_all, lld_link, recorder)?
     {

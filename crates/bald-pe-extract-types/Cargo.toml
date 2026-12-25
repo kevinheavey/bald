@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-parallel-write.workspace = true
 bald-pdb-type-facts.workspace = true
 bald-pe-archive-names.workspace = true
 bald-par.workspace = true

@@ -9,14 +9,22 @@ pub(super) fn suffixes<'a>(object: &'a CoffObject<'_>, sections: impl Iterator<I
     sections.filter_map(|i| object.section_name_at(i).strip_prefix(b".wowthk$")).collect()
 }
 
+/// The suffix that names the group of a [`Comdat::ThunkUnwind`] section.
+fn own_suffix<'a>(object: &'a CoffObject<'_>, section: usize) -> Option<&'a [u8]> {
+    let name = object.section_name_at(section);
+    name.strip_prefix(b".pdata$").or_else(|| name.strip_prefix(b".xdata$"))
+}
+
 /// Only a group with at least one prevailing thunk contributes a table.
 /// An object with nothing but losing copies must not add empty records.
-pub fn select_unwind(object: &CoffObject<'_>, roles: &[Option<Comdat<'_>>], kept: &mut [bool]) {
+pub fn select_unwind(object: &CoffObject<'_>, roles: &[Option<Comdat>], kept: &mut [bool]) {
     let mut groups = None;
     for (i, role) in roles.iter().enumerate() {
-        let Some(Comdat::ThunkUnwind { suffix }) = role else { continue };
+        if !matches!(role, Some(Comdat::ThunkUnwind)) {
+            continue;
+        }
         let groups = groups.get_or_insert_with(|| suffixes(object, (0..kept.len()).filter(|&j| kept[j])));
-        kept[i] = groups.contains(suffix);
+        kept[i] = own_suffix(object, i).is_some_and(|suffix| groups.contains(suffix));
     }
 }
 
@@ -25,7 +33,7 @@ pub fn select_unwind(object: &CoffObject<'_>, roles: &[Option<Comdat<'_>>], kept
 /// lost COMDAT selection or isn't otherwise reachable.
 pub fn add_unwind_edges(
     objects: &[CoffObject<'_>],
-    roles: &[Vec<Option<Comdat<'_>>>],
+    roles: &[Vec<Option<Comdat>>],
     kept: &[Vec<bool>],
     edges: &mut Vec<(Option<InputSectionRef>, InputSectionRef)>,
 ) {
@@ -34,7 +42,9 @@ pub fn add_unwind_edges(
             continue;
         }
         for (si, role) in roles[oi].iter().enumerate() {
-            let Some(Comdat::ThunkUnwind { suffix }) = role else { continue };
+            if !matches!(role, Some(Comdat::ThunkUnwind)) {
+                continue;
+            }
             if !kept[oi][si] || !object.section_name_at(si).starts_with(b".pdata$") {
                 continue;
             }
@@ -43,7 +53,7 @@ pub fn add_unwind_edges(
                 let Some(symbol) = object.symbols.get(reloc.symbol.index()) else { continue };
                 let target = symbol.section_number.wrapping_sub(1) as usize;
                 if kept[oi].get(target) == Some(&true)
-                    && object.section_name_at(target).strip_prefix(b".wowthk$") == Some(suffix)
+                    && object.section_name_at(target).strip_prefix(b".wowthk$") == own_suffix(object, si)
                 {
                     edges.push((Some(InputSectionRef::from_indices_unchecked(oi, target)), table));
                 }

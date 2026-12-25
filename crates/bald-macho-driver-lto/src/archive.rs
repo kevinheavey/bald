@@ -4,8 +4,8 @@ use anyhow::Result;
 use bald_llvm_lto::Session;
 use bald_macho_driver_archive::{lto::Symbols, ordered};
 use bald_macho_load_types::LoadedState;
+use bald_macho_name_map::NameMap;
 use bald_macho_names::{NameId, NameTable};
-use rustc_hash::FxHashMap;
 
 pub type Eager = ((usize, usize), Symbols);
 
@@ -59,7 +59,7 @@ pub fn select(
     symbols: &[Symbols],
     positions: &[((usize, usize), usize)],
     forced: &[u8],
-    providers: &FxHashMap<NameId, usize>,
+    providers: &NameMap<usize>,
     eager: &[Eager],
     roots: &[NameId],
     count: usize,

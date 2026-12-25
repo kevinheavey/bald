@@ -591,6 +591,8 @@ def judge(about, seen):
         third = ("LLD refused" if lld is None else "LLD's is as Bald's" if same else
                  "LLD's is as link.exe's" if lld.get(what) == seen["link"].get(what) else "LLD's differs from both")
         found.append((f"{'note: as LLD: ' if same else ''}{what}", about, [f"{row['count']} differ; {third}", *row["rows"][:8]]))
+    if (error := seen["bald"].get("debugger's error")) and any(seen["link"].get(f"debugger's {what}") for what in ("functions", "publics")):
+        found.append(("debugger's error", about, [error]))
     return found
 
 

@@ -3,6 +3,7 @@ use bald_macho_core::{Def, MachoPlacements, OutSec};
 use bald_macho_ids::{AtomId, InputSymbolId, ObjectId, SymbolId};
 use bald_macho_input::MachoObject;
 use bald_macho_link_synthetics::SyntheticSections;
+use bald_macho_name_map::NameMap;
 use bald_macho_names::{NameId, ObjectNames};
 use rustc_hash::FxHashSet;
 
@@ -19,7 +20,7 @@ pub fn extend(
     placements: &MachoPlacements,
     objects: &[MachoObject<'_>],
     names: &ObjectNames,
-    globals: &bald_macho_names::map::NameMap<Def>,
+    globals: &NameMap<Def>,
     synthetic: &SyntheticSections,
     slots: Slots<'_>,
 ) -> usize {

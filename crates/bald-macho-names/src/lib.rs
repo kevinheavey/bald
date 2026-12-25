@@ -6,7 +6,6 @@ use bald_macho_ids::InputSymbolId;
 use bald_macho_input::SymbolName;
 use bald_name_table::hash_bytes as name_hash;
 
-pub mod map;
 pub mod shared;
 
 /// Render a Mach-O symbol for a linker diagnostic.
@@ -35,7 +34,7 @@ pub struct NameId(u32);
 
 impl NameId {
     #[inline]
-    const fn from_usize_unchecked(value: usize) -> Self {
+    pub const fn from_usize_unchecked(value: usize) -> Self {
         debug_assert!(value <= u32::MAX as usize);
         Self(value as u32)
     }

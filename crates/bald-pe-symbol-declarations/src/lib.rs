@@ -36,7 +36,7 @@ impl References<'_, '_> {
         let Self(externals, objects) = self;
         let common = |(oi, object): (usize, &bald_pe_externals::Object), id: u32| {
             object.others.iter().any(|&(symbol, other)| {
-                other == id && objects[oi].symbols[symbol as usize].section_number == IMAGE_SYM_UNDEFINED
+                other == id && objects[oi].symbols.at(symbol as usize).section_number == IMAGE_SYM_UNDEFINED
             })
         };
         externals.id(name).is_some_and(|id| {
@@ -92,12 +92,12 @@ pub fn collect<'a>(
         kinds.common |= index.common;
         kinds.weak |= !index.weaks.is_empty();
         for &(at, _) in &found.others {
-            if object.symbols[at as usize].section_number == bald_coff_types::IMAGE_SYM_ABSOLUTE {
+            if object.symbols.at(at as usize).section_number == bald_coff_types::IMAGE_SYM_ABSOLUTE {
                 absolutes.insert(object.symbol_name_of(at));
             }
         }
         for &at in index.weaks.iter().filter(|_| weak_lists) {
-            let (symbol, name) = (&object.symbols[at as usize], object.symbol_name_of(at));
+            let (symbol, name) = (&object.symbols.at(at as usize), object.symbol_name_of(at));
             if symbol.section_number > 0 {
                 let placement = placements[oi].get(symbol.section_number as usize - 1);
                 if placement.is_some_and(|placement| !placement.dropped()) {

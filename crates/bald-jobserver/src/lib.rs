@@ -289,13 +289,13 @@ impl JobSlots {
     /// longer before they sleep linked Typst on 16 workers in 77 ms, not 94.
     /// Beside other links both cost time: 16 of rust-analyzer's at once took
     /// 320 ms, not 254.
-    pub fn place_macho(automatic: bool, sizes: (Option<u64>, Option<u64>, usize), bytes: impl FnOnce() -> u64) {
+    pub fn place_macho(automatic: bool, sizes: (Option<u64>, Option<u64>, usize), bytes: u64) {
         #[cfg(target_os = "linux")]
         {
             // Before looking for others, so that links that start together
             // see each other.
             bald_exiting::register_linking();
-            let one_domain = automatic && is_short(sizes) && bytes() < MACHO_DOMAIN_BYTES;
+            let one_domain = automatic && is_short(sizes) && bytes < MACHO_DOMAIN_BYTES;
             if one_domain || bald_exiting::other_links() != 0 || !load::mostly_idle() {
                 return Self::place(automatic, sizes);
             }

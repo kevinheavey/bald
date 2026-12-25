@@ -2,10 +2,10 @@ use bald_binary_read::endian::{ByteOrder, Le};
 use bald_macho_core::DylibUse;
 use bald_macho_ids::DylibOrdinal;
 use bald_macho_input::parse_bytes;
+use bald_macho_name_map::NameSet;
 use bald_macho_names::{NameTable, ObjectNamesBuilder};
 use bald_macho_symbol_plan::import_facts;
 use bald_macho_types::{CPU_TYPE_ARM64, MH_MAGIC_64, MH_OBJECT, N_EXT, N_UNDF, N_WEAK_REF, Nlist64};
-use rustc_hash::FxHashSet;
 
 #[test]
 fn tracked_and_untracked_facts_preserve_strength_across_remapped_names() {
@@ -45,7 +45,7 @@ fn tracked_and_untracked_facts_preserve_strength_across_remapped_names() {
     .into_iter()
     .collect();
     let uses = [DylibUse::default(), DylibUse { weak: true, ..DylibUse::default() }];
-    let expected: FxHashSet<_> = [optional, forced].into_iter().collect();
+    let expected: NameSet = [optional, forced].into_iter().collect();
     for tracked in [false, true] {
         let facts = bald_test_support_par::par(|par| {
             import_facts(par, &objects, &uses, &ordinals, &object_names, tracked.then_some(&names))

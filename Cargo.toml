@@ -943,6 +943,7 @@ bald-macho-load-types = { path = "crates/bald-macho-load-types", version = "10.0
 bald-macho-loh = { path = "crates/bald-macho-loh", version = "8.0.0" }
 bald-macho-map = { path = "crates/bald-macho-map", version = "7.0.0" }
 bald-macho-names-ahead = { path = "crates/bald-macho-names-ahead", version = "4.0.0" }
+bald-macho-name-map = { path = "crates/bald-macho-name-map", version = "1.0.0" }
 bald-macho-names = { path = "crates/bald-macho-names", version = "12.0.0" }
 bald-macho-opcodes = { path = "crates/bald-macho-opcodes", version = "1.0.0" }
 bald-macho-order-file = { path = "crates/bald-macho-order-file", version = "10.0.0" }
@@ -1084,7 +1085,7 @@ bald-output-early-map = { path = "crates/bald-output-early-map", version = "7.1.
 bald-output-io = { path = "crates/bald-output-io", version = "7.0.0" }
 bald-output-io-files = { path = "crates/bald-output-io-files", version = "1.0.1" }
 bald-output-kept = { path = "crates/bald-output-kept", version = "8.0.0" }
-bald-output-lease = { path = "crates/bald-output-lease", version = "2.1.0" }
+bald-output-lease = { path = "crates/bald-output-lease", version = "2.2.0" }
 bald-output-mapped = { path = "crates/bald-output-mapped", version = "1.0.0" }
 bald-output-notes = { path = "crates/bald-output-notes", version = "12.0.0" }
 bald-output-patch = { path = "crates/bald-output-patch", version = "3.0.0" }
@@ -1128,7 +1129,7 @@ bald-output-synthetic = { path = "crates/bald-output-synthetic", version = "3.0.
 bald-output-tail = { path = "crates/bald-output-tail", version = "18.0.0" }
 bald-output-strtab = { path = "crates/bald-output-strtab", version = "8.0.0" }
 bald-output-tail-compare = { path = "crates/bald-output-tail-compare", version = "2.0.0" }
-bald-output-unmap = { path = "crates/bald-output-unmap", version = "6.0.0" }
+bald-output-unmap = { path = "crates/bald-output-unmap", version = "6.1.0" }
 bald-output-windows-map = { path = "crates/bald-output-windows-map", version = "2.1.0" }
 bald-par = { path = "crates/bald-par", version = "2.0.0" }
 bald-thread-reservoir = { path = "crates/bald-thread-reservoir", version = "1.0.0" }

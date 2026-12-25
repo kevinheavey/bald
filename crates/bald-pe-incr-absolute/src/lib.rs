@@ -67,7 +67,7 @@ pub fn record_common(
                 .symbols
                 .iter()
                 .filter(|symbol| symbol.common_size().is_some())
-                .map(|symbol| name_key(object.symbol_name(symbol)))
+                .map(|symbol| name_key(object.symbol_name(&symbol)))
         })
         .collect();
     if managed.is_empty() {
@@ -164,7 +164,7 @@ fn scan<'a>(
                     && (symbol.section_number == IMAGE_SYM_ABSOLUTE || symbol.common_size().is_some())
                     && eligible(managed, object.symbol_name(symbol))
             })
-            .map(|symbol| object.symbol_name(symbol))
+            .map(|symbol| object.symbol_name(&symbol))
             .collect()
     } else {
         Vec::new()
@@ -410,7 +410,7 @@ pub(crate) fn prepare(
                         o.symbols
                             .iter()
                             .filter(|s| s.storage_class == IMAGE_SYM_CLASS_EXTERNAL)
-                            .map(|s| (name_key(o.symbol_name(s)), o.symbol_name(s).to_vec()))
+                            .map(|s| (name_key(o.symbol_name(&s)), o.symbol_name(&s).to_vec()))
                     })
                     .collect::<BTreeMap<_, _>>()
             });

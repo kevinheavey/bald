@@ -120,7 +120,7 @@ fn gnu_forwarders(requests: &mut [ExportRequest], objects: &[CoffObject<'_>], i3
                             || s.section_number == bald_coff_types::IMAGE_SYM_ABSOLUTE
                             || s.common_size().is_some())
                 })
-                .map(|s| object.symbol_name(s))
+                .map(|s| object.symbol_name(&s))
         })
         .collect();
     for request in requests {
@@ -420,11 +420,11 @@ fn add_all_symbols<'a, const ELIGIBLE_COMDATS: bool>(
         let mut eligible = rustc_hash::FxHashSet::default();
         for (oi, object) in objects.iter().enumerate() {
             let plain = !object.name.ends_with(')');
-            for symbol in &object.symbols {
+            for symbol in object.symbols.iter() {
                 if symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL || symbol.section_number <= 0 {
                     continue;
                 }
-                let name = object.symbol_name(symbol);
+                let name = object.symbol_name(&symbol);
                 if let Some(name) = name.strip_prefix(b"__imp_") {
                     imported.insert(name.to_vec());
                 }
@@ -445,7 +445,7 @@ fn add_all_symbols<'a, const ELIGIBLE_COMDATS: bool>(
         let imported = |object: &CoffObject<'_>| -> Vec<Vec<u8>> {
             (object.symbols.iter())
                 .filter(|s| s.storage_class == IMAGE_SYM_CLASS_EXTERNAL && s.section_number > 0)
-                .filter_map(|s| object.symbol_name(s).strip_prefix(b"__imp_").map(<[u8]>::to_vec))
+                .filter_map(|s| object.symbol_name(&s).strip_prefix(b"__imp_").map(<[u8]>::to_vec))
                 .collect()
         };
         let imported: Vec<Vec<Vec<u8>>> = par.iter(objects).map(imported).collect();
@@ -461,7 +461,7 @@ fn add_all_symbols<'a, const ELIGIBLE_COMDATS: bool>(
         }
         for (index, symbol) in object.symbols.iter().enumerate() {
             let definition = if symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL {
-                *symbol
+                symbol
             } else if filter.lld
                 && let Some(target) = object.lto_weak_definition(index)
             {
@@ -469,7 +469,7 @@ fn add_all_symbols<'a, const ELIGIBLE_COMDATS: bool>(
             } else {
                 continue;
             };
-            let symbol_name = object.symbol_name(symbol);
+            let symbol_name = object.symbol_name(&symbol);
             let symbol = &definition;
             // GNU uses the symbol type; LLD uses the section permissions.
             let data = if symbol.section_number > 0 {
@@ -622,7 +622,7 @@ fn decorate_targets<const I386: bool>(
                             || s.common_size().is_some()))
                         || s.storage_class == IMAGE_SYM_CLASS_WEAK_EXTERNAL
                 })
-                .map(|s| object.symbol_name(s))
+                .map(|s| object.symbol_name(&s))
         })
         .chain(aliases.iter().map(|&(from, _)| from))
         .chain(imports.iter().map(|import| import.name.as_bytes()))

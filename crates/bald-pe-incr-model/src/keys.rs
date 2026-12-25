@@ -29,7 +29,7 @@ pub fn first_by_key<'a, T>(rows: &'a [T], key: impl Fn(&'a T) -> &'a [u8]) -> im
 }
 
 /// Plain and discarded contributions are numbered among equal section names.
-pub fn numbered(role: Option<Comdat<'_>>) -> bool {
+pub fn numbered(role: Option<Comdat>) -> bool {
     !matches!(role, Some(Comdat::Leader { .. } | Comdat::Associative { .. } | Comdat::LocalOnlyAssociative { .. }))
 }
 fn append_number(key: &mut Vec<u8>, prefix: &[u8], value: usize) {
@@ -42,7 +42,7 @@ fn append_number(key: &mut Vec<u8>, prefix: &[u8], value: usize) {
     key.extend_from_slice(digits);
 }
 
-fn base_key(object: &CoffObject<'_>, role: Option<Comdat<'_>>, si: usize, ordinal: usize) -> Vec<u8> {
+fn base_key(object: &CoffObject<'_>, role: Option<Comdat>, si: usize, ordinal: usize) -> Vec<u8> {
     let name = object.section_name_at(si);
     let mut key = name.to_vec();
     match role {
@@ -52,7 +52,7 @@ fn base_key(object: &CoffObject<'_>, role: Option<Comdat<'_>>, si: usize, ordina
             } else {
                 b"\0c\0"
             });
-            key.extend_from_slice(leader);
+            key.extend_from_slice(leader.name(object));
         }
         Some(Comdat::Associative { .. } | Comdat::LocalOnlyAssociative { .. }) => {
             // One leader can own several equally named contributions. Their
@@ -102,7 +102,7 @@ fn compact(key: &mut Vec<u8>, name: &[u8]) {
 }
 
 /// A section's stable name/ordinal or COMDAT/associative identity.
-pub fn section_keys(par: &Par, object: &CoffObject<'_>, comdats: &[Option<Comdat<'_>>]) -> Vec<Vec<u8>> {
+pub fn section_keys(par: &Par, object: &CoffObject<'_>, comdats: &[Option<Comdat>]) -> Vec<Vec<u8>> {
     let mut ordinals: FxHashMap<&[u8], usize> = FxHashMap::default();
     let mut siblings = FxHashMap::default();
     let mut associative = false;
@@ -203,7 +203,7 @@ pub fn section_keys(par: &Par, object: &CoffObject<'_>, comdats: &[Option<Comdat
 pub fn section_key(
     par: &Par,
     object: &CoffObject<'_>,
-    comdats: &[Option<Comdat<'_>>],
+    comdats: &[Option<Comdat>],
     si: usize,
     ordinal: usize,
 ) -> Vec<u8> {

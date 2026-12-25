@@ -34,14 +34,14 @@ pub fn alias_over_member<'o>(state: &State, oi: usize, object: &'o CoffObject<'_
     };
     let classify = |index| {
         let target = object.weak_fallback_index(bald_coff_types::SymbolId::from_usize_unchecked(index))?;
-        let name = object.symbol_name(&object.symbols[index]);
+        let name = object.symbol_name(&object.symbols.at(index));
         let Some(bald_pe_incr_model::Resolved::Defined { rva, .. }) = state.resolve(name) else {
             return None;
         };
         if (state.kept_aliases).binary_search(&(oi as u32, key(name))).is_ok() {
             return Some(AliasDisposition::Kept);
         }
-        let target = object.symbols.get(target.index()).map(|symbol| object.symbol_name(symbol));
+        let target = object.symbols.get(target.index()).map(|symbol| object.symbol_name(&symbol));
         if target.and_then(|target| state.resolve(target)).is_some_and(
             |resolved| matches!(resolved, bald_pe_incr_model::Resolved::Defined { rva: at, .. } if at == rva),
         ) {

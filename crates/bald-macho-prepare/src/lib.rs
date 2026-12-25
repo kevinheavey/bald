@@ -1,5 +1,6 @@
 use bald_error::implementation::integer_context as int_context;
 use bald_macho_link_synthetics::common::Definition as CommonDefinition;
+use bald_macho_name_map::{NameMap, NameSet};
 mod atoms;
 use bald_macho_section_merge as sections;
 use bald_macho_symbol_plan as symbols;
@@ -11,7 +12,6 @@ use bald_macho_ids::DylibOrdinal;
 use bald_macho_input::MachoObject;
 use bald_macho_names::{NameId, NameTable, ObjectNames};
 use bald_macho_names_ahead::{Ahead, Interned};
-use rustc_hash::{FxHashMap, FxHashSet};
 
 pub struct Prepared<'link> {
     pub warnings: Vec<String>,
@@ -22,7 +22,7 @@ pub struct Prepared<'link> {
     pub previous_dylibs: Vec<bald_macho_types::PreviousDylib>,
     pub names: NameTable<'link>,
     pub object_names: ObjectNames,
-    pub import_ordinal: FxHashMap<NameId, DylibOrdinal>,
+    pub import_ordinal: NameMap<DylibOrdinal>,
     pub flat_ok: bool,
     pub objects: Vec<MachoObject<'link>>,
     pub dylibs: Vec<MachoDylib>,
@@ -30,15 +30,15 @@ pub struct Prepared<'link> {
     pub live: Option<bald_macho_live_state::LiveSections>,
     pub out_secs: Vec<OutSec>,
     pub placements: bald_macho_core::MachoPlacements,
-    pub globals: bald_macho_names::map::NameMap<Def>,
+    pub globals: NameMap<Def>,
     /// Referenced `section$start$`/`section$end$` symbols, placed after layout.
     pub section_boundaries: bald_macho_link_synthetics::boundaries::Boundaries,
-    pub commons: FxHashMap<NameId, CommonDefinition>,
-    pub import_aliases: FxHashMap<NameId, NameId>,
-    pub alias_common_targets: FxHashMap<NameId, NameId>,
-    pub weak_imports: FxHashSet<NameId>,
+    pub commons: NameMap<CommonDefinition>,
+    pub import_aliases: NameMap<NameId>,
+    pub alias_common_targets: NameMap<NameId>,
+    pub weak_imports: NameSet,
     pub resolved_imports: Vec<NameId>,
-    pub hidden_weak: FxHashSet<NameId>,
+    pub hidden_weak: NameSet,
     /// Undefined names the command line asks for, which the link must report
     /// (or warn about with `-undefined warning`).
     pub undefined_roots: Vec<bald_macho_symbol_errors::Root>,
@@ -307,7 +307,7 @@ pub fn prepare<'link>(
         }
         // An alias imports its base, which must itself be imported or allowed
         // to stay undefined.
-        if let std::collections::hash_map::Entry::Vacant(slot) = dylib_plan.import_ordinal.entry(target) {
+        if let bald_macho_name_map::Entry::Vacant(slot) = dylib_plan.import_ordinal.entry(target) {
             if bald_macho_names::unreported_undefined(name) {
                 if args.undefined.dynamic() {
                     slot.insert(DylibOrdinal::from_raw(i64::from(bald_macho_types::BIND_SPECIAL_DYLIB_FLAT_LOOKUP)));

@@ -210,7 +210,7 @@ impl NewNames {
                     && symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
                     && !bald_coff_types::is_function_type(symbol.sym_type)
             });
-            data.extend(names.map(|symbol| key(object.symbol_name(symbol)) as u64));
+            data.extend(names.map(|symbol| key(object.symbol_name(&symbol)) as u64));
         }
         data.sort_unstable();
         data.dedup();

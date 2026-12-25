@@ -108,7 +108,7 @@ impl<'a> Locations<'a> {
         let after = named.partition_point(|&(section, offset, _)| (section, offset) <= (site.section, site.offset));
         match after.checked_sub(1).map(|at| named[at]) {
             Some((section, _, symbol)) if section == site.section => {
-                self.spelling.name(object.symbol_name(&object.symbols[symbol])).into_owned()
+                self.spelling.name(object.symbol_name(&object.symbols.at(symbol))).into_owned()
             }
             _ => {
                 let section = object.section_name_at(site.section);
@@ -173,7 +173,7 @@ fn named(object: &CoffObject<'_>) -> Vec<(usize, u32, usize)> {
             symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
                 || symbol.storage_class == IMAGE_SYM_CLASS_STATIC && !(symbol.value == 0 && symbol.aux_count != 0)
         })
-        .filter_map(|(index, symbol)| definition(symbol).map(|at| (at.section, at.offset, index)))
+        .filter_map(|(index, symbol)| definition(&symbol).map(|at| (at.section, at.offset, index)))
         .collect();
     named.sort_unstable();
     named.dedup_by_key(|&mut (section, offset, _)| (section, offset));
@@ -235,7 +235,7 @@ fn relocated(
         let mut value = [0; 8];
         value[..width].copy_from_slice(field);
         let mut value = u64::from_le_bytes(value);
-        if let Some(target) = definition(object.symbols.get(reloc.symbol.index())?) {
+        if let Some(target) = definition(&object.symbols.get(reloc.symbol.index())?) {
             value = value.wrapping_add(u64::from(target.offset));
             if !is_debug(target.section) {
                 value = value.wrapping_add(bases.base(target.section)?);

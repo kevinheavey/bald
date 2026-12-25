@@ -1,6 +1,7 @@
 pub mod arm;
 
 use anyhow::{Context, Result, anyhow, bail};
+use bald_macho_name_map::NameMap;
 use bald_parallel_write::image::ImageMut;
 
 use bald_macho_core::{Arch, Def, Imports, MachoPlacements, OutSec, Placement};
@@ -26,7 +27,7 @@ pub struct RelocContext<'a> {
     pub placements: &'a MachoPlacements,
     pub objects: &'a [MachoObject<'a>],
     pub object_names: &'a ObjectNames,
-    pub globals: &'a bald_macho_names::map::NameMap<Def>,
+    pub globals: &'a NameMap<Def>,
     pub imports: &'a Imports,
     pub demangle: bool,
     pub overflows: &'a Overflows,

@@ -331,11 +331,11 @@ impl<'a> ExtractionCache<'a> {
         if !self.optional_roots.is_empty() {
             let mut pending: rustc_hash::FxHashSet<&[u8]> = self.optional_roots.iter().map(Vec::as_slice).collect();
             for object in objects.iter().filter(|object| !native(object.data)) {
-                for symbol in &object.symbols {
+                for symbol in object.symbols.iter() {
                     if symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
                         && (symbol.section_number != IMAGE_SYM_UNDEFINED || symbol.value != 0)
                     {
-                        pending.remove(object.symbol_name(symbol));
+                        pending.remove(object.symbol_name(&symbol));
                     }
                 }
                 if pending.is_empty() {
@@ -434,20 +434,24 @@ pub fn cached_archive_symbols_all<'a>(
     cache: &mut SymbolCache<'a>,
     gnu: bool,
 ) -> Vec<Arc<ArchiveSymbols>> {
-    let plans: Vec<Option<SymbolPlan<'a>>> = par
+    // Each new object's plan, its names apart: they go into the batch.
+    let (plans, batch): (Vec<_>, Vec<Vec<std::borrow::Cow<'a, [u8]>>>) = par
         .iter(objects)
         .map(|&(object, key)| {
-            (!cache.summaries.contains_key(&key) && !cache.planned.contains_key(&key))
-                .then(|| SymbolPlan::new(object, gnu))
+            if cache.summaries.contains_key(&key) || cache.planned.contains_key(&key) {
+                return (None, Vec::new());
+            }
+            let mut plan = SymbolPlan::new(object, gnu);
+            let names = std::mem::take(&mut plan.names);
+            (Some(plan), names)
         })
-        .collect();
-    let batch = par.iter(&plans).flatten().flat_map_iter(|plan| plan.names.iter().cloned()).collect();
-    let ids = names.intern_all(par, batch);
+        .unzip();
+    let ids = names.intern_all(par, bald_parallel_write::par_flatten(par, batch));
     let mut rest = &ids[..];
     let planned: Vec<_> = (plans.into_iter().zip(objects))
         .filter_map(|(plan, &(object, key))| {
             let plan = plan?;
-            let ids = rest.split_off(..plan.names.len()).expect("each planned name was interned");
+            let ids = rest.split_off(..plan.defined.len()).expect("each planned name was interned");
             Some((plan, ids, object, key))
         })
         .collect();

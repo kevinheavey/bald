@@ -9,7 +9,8 @@ use bald_macho_incr_ranges::Ranges;
 use bald_macho_incr_state::StateView;
 use bald_macho_input::MachoObject;
 use bald_macho_link_synthetics::common::Symbol as CommonSymbol;
-use bald_macho_names::{NameId, NameTable, ObjectNames};
+use bald_macho_name_map::NameMap;
+use bald_macho_names::{NameTable, ObjectNames};
 use bald_macho_types::{N_ABS, N_EXT, N_PEXT, N_SECT, N_TYPE, Nlist64};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::cell::OnceCell;
@@ -335,12 +336,12 @@ pub struct OwnedCommon {
 pub fn changed_commons(
     objects: &[MachoObject<'_>],
     (names, object_names): (&NameTable<'_>, &ObjectNames),
-    globals: &bald_macho_names::map::NameMap<Def>,
+    globals: &NameMap<Def>,
     (owned, groups): (&[OwnedCommon], &FxHashSet<&[u8]>),
     paths: &[Vec<u8>],
     image: &OutputImage,
 ) -> Result<Vec<CommonSymbol>, String> {
-    let owners: FxHashMap<NameId, usize> = (owned.iter())
+    let owners: NameMap<usize> = (owned.iter())
         .filter_map(|owned| Some((names.find(&owned.name)?, paths.iter().position(|object| *object == owned.path)?)))
         .collect();
     let section_of = |addr: u64| {

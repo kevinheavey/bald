@@ -212,7 +212,7 @@ fn write<'a>(
                 if matches!(class, IMAGE_SYM_CLASS_EXTERNAL | IMAGE_SYM_CLASS_WEAK_EXTERNAL) {
                     // The global the name resolved to, wherever it is defined,
                     // when an input section defines it under this name.
-                    let name = object.symbol_name(symbol);
+                    let name = object.symbol_name(&symbol);
                     let Some(definition) = symbols.definitions.get(name) else {
                         continue;
                     };
@@ -239,7 +239,7 @@ fn write<'a>(
                         continue;
                     }
                     if let Some(row) = row_of(object_index, symbol.section_number as usize - 1) {
-                        lines.push(Line { row, rva, name: object.symbol_name(symbol) });
+                        lines.push(Line { row, rva, name: object.symbol_name(&symbol) });
                     }
                 }
             }

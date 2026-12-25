@@ -1,17 +1,16 @@
 use anyhow::{Result, bail};
 use bald_macho_core::{Arch, Def, Placement, is_tlvp_reloc};
 use bald_macho_ids::{InputSectionId, InputSymbolId, ObjectId, SymbolId};
-use bald_macho_names::NameId;
+use bald_macho_name_map::NameSet;
 use bald_macho_reloc::RelocContext;
 use bald_macho_types::S_THREAD_LOCAL_VARIABLES;
-use rustc_hash::FxHashSet;
 
 struct Scan {
     arch: Arch,
     tlv_imports: bool,
     /// The globals defined in a thread-local descriptor section: a handful,
     /// where `globals` holds every name of the link.
-    tlv_globals: FxHashSet<NameId>,
+    tlv_globals: NameSet,
 }
 
 /// Reject non-TLV relocations that reach a thread-local descriptor, import or
@@ -36,7 +35,7 @@ pub fn check(
         .globals
         .iter()
         .filter(|&(_, &definition)| is_tlv(context, Some(definition)))
-        .map(|(name, _)| name)
+        .map(|(&name, _)| name)
         .collect();
     let scan = Scan { arch, tlv_imports, tlv_globals };
     match par

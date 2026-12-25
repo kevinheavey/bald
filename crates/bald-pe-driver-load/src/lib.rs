@@ -856,7 +856,7 @@ fn load_objects<'link>(
         None
     };
     let auto_export_exclusions = if (dll || pe_args.export_all_symbols) && lld {
-        // The interner lists its `__imp_` spellings: walking every name for them took 33 ms of Chromium's link.
+        // The interner lists its `__imp_` spellings.
         (extraction_cache.names.import_names())
             .filter_map(|(_, name)| name.strip_prefix(b"__imp_").map(<[u8]>::to_vec))
             .chain(lto.locally_imported_definitions().map(<[u8]>::to_vec))
@@ -912,7 +912,7 @@ fn load_objects<'link>(
     }
     let thin_paths = lto.into_thin_paths();
     let mut objects = selected_objects.into_owned(par)?;
-    for object in &mut objects {
+    for object in if comdats.is_empty() { &mut [][..] } else { &mut objects[..] } {
         if let Some(selected) =
             comdats.native.get_mut(&(object.data.as_ptr() as usize)).and_then(|rows| rows.pop_front())
         {

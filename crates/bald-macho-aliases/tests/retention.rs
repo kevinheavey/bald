@@ -3,24 +3,25 @@ use bald_macho_aliases::resolve::{resolve, resolve_with_warnings};
 use bald_macho_core::Def;
 use bald_macho_ids::DylibOrdinal;
 use bald_macho_link_synthetics::common::Definition;
+use bald_macho_name_map::NameMap;
 use bald_macho_names::{NameId, NameTable};
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashSet;
 
 struct Link {
     names: NameTable<'static>,
     roots: Vec<NameId>,
-    globals: bald_macho_names::map::NameMap<Def>,
-    commons: FxHashMap<NameId, Definition>,
-    imports: FxHashMap<NameId, DylibOrdinal>,
+    globals: NameMap<Def>,
+    commons: NameMap<Definition>,
+    imports: NameMap<DylibOrdinal>,
 }
 
 /// `root0` is absolute, `root1` common, `root2` imported and `root3` undefined.
 fn link() -> Link {
     let mut names = NameTable::default();
     let roots: Vec<_> = (0..4).map(|i| names.intern_unchecked(format!("root{i}").as_bytes())).collect();
-    let globals = bald_macho_names::map::NameMap::from_iter([(roots[0], Def::Absolute { value: 77 })]);
-    let commons = FxHashMap::from_iter([(roots[1], Definition { size: 8, align: 8, private: false, object: 0 })]);
-    let imports = FxHashMap::from_iter([(roots[2], DylibOrdinal::SELF)]);
+    let globals = NameMap::from_iter([(roots[0], Def::Absolute { value: 77 })]);
+    let commons = NameMap::from_iter([(roots[1], Definition { size: 8, align: 8, private: false, object: 0 })]);
+    let imports = NameMap::from_iter([(roots[2], DylibOrdinal::SELF)]);
     Link { names, roots, globals, commons, imports }
 }
 

@@ -217,7 +217,7 @@ fn import_helper(bytes: &[u8]) -> bool {
         .symbols
         .iter()
         .filter(|s| s.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL && s.section_number > 0)
-        .map(|s| object.symbol_name(s))
+        .map(|s| object.symbol_name(&s))
         .peekable();
     defined.peek().is_some()
         && defined.all(|name| {
@@ -306,9 +306,9 @@ fn optional_roots(
             && bald_coff::is_coff(data)
             && let Ok(object) = bald_coff::CoffObject::parse("", data)
         {
-            for symbol in &object.symbols {
+            for symbol in object.symbols.iter() {
                 if symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL && symbol.section_number != 0 {
-                    let name = object.symbol_name(symbol);
+                    let name = object.symbol_name(&symbol);
                     consider(name, is_root(name), true, &mut matched);
                 }
             }
@@ -403,7 +403,7 @@ pub fn retain_optional_definitions<'a, 'root>(
                 object.symbols.iter().filter_map(move |symbol| {
                     (symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
                         && (symbol.section_number != 0 || symbol.value != 0))
-                        .then(|| object.symbol_name(symbol))
+                        .then(|| object.symbol_name(&symbol))
                         .filter(|name| requested.contains(*name))
                 })
             })

@@ -46,7 +46,7 @@ impl Roots<'_> {
                             || symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
                                 && (symbol.section_number != 0 || symbol.value != 0)
                     })
-                    .map(|symbol| object.symbol_name(symbol))
+                    .map(|symbol| object.symbol_name(&symbol))
             })
         };
         let mut export = |export: bald_pe_export_request::ExportRequest, directive: bool| -> Result<()> {

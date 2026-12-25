@@ -7,11 +7,12 @@ use bald_macho_arm::{
 use bald_macho_core::{Def, OutSec};
 use bald_macho_ids::{AtomId, InputSymbolId, ObjectId, SymbolId};
 use bald_macho_input::MachoObject;
-use bald_macho_names::{NameId, ObjectNames};
+use bald_macho_name_map::{NameMap, NameSet};
+use bald_macho_names::ObjectNames;
 use bald_macho_reloc_target::SectionIndex;
 use bald_macho_types::{ARM_RELOC_BR24, ARM_THUMB_32BIT_BRANCH, ARM_THUMB_RELOC_BR22};
 use bald_parallel_write::image::ImageMut;
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
 
 /// Whether `id` is a Thumb function this object defines.
 pub fn defines_thumb(object: &MachoObject, id: SymbolId) -> bool {
@@ -24,7 +25,7 @@ pub fn defines_thumb(object: &MachoObject, id: SymbolId) -> bool {
 pub struct Modes<'a> {
     pub objects: &'a [MachoObject<'a>],
     pub names: &'a ObjectNames,
-    pub globals: &'a bald_macho_names::map::NameMap<Def>,
+    pub globals: &'a NameMap<Def>,
     pub sections: &'a SectionIndex<'a>,
 }
 
@@ -87,7 +88,7 @@ impl Interwork {
 }
 
 /// Branches to `stubs` are left out: those have their own Thumb entries.
-pub fn plan_interwork(sections: &[OutSec], modes: Modes<'_>, stubs: &FxHashSet<NameId>) -> Interwork {
+pub fn plan_interwork(sections: &[OutSec], modes: Modes<'_>, stubs: &NameSet) -> Interwork {
     let mut plan = Interwork::default();
     let mut shared = FxHashMap::default();
     for &(atom, _) in sections.iter().flat_map(|section| &section.parts) {

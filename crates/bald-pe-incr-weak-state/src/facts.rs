@@ -40,7 +40,7 @@ impl Owner {
                     || symbol.section_number == IMAGE_SYM_ABSOLUTE
                     || symbol.common_size().is_some())
             {
-                let row = public.entry(name_key(object.symbol_name(symbol))).or_default();
+                let row = public.entry(name_key(object.symbol_name(&symbol))).or_default();
                 row.word(symbol.section_number.min(1) as u64);
                 row.word(if symbol.section_number > 0 { 0 } else { u64::from(symbol.value != 0) });
             }

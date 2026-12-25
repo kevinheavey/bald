@@ -42,20 +42,59 @@ pub fn mapped_here(file: &File) -> bool {
     if file.metadata().is_ok_and(|metadata| metadata.len() == 0) {
         return false;
     }
-    // The device in a mapping's row need not be the one `stat` reports (Btrfs
-    // and OverlayFS), so find the file's own row by mapping it once more.
-    let Ok(probe) = memmap2::MmapOptions::new().len(1).map_raw_read_only(file) else { return true };
-    let Ok(maps) = std::fs::read("/proc/self/maps") else { return true };
-    // `start-end permissions offset device inode path`
-    let rows = maps.split(|&byte| byte == b'\n').filter_map(|row| {
+    let Some((maps, probe)) = Probe::new(file) else { return true };
+    rows(&maps).any(|row| row.0 != probe.start && row.1 == probe.device && row.2 == probe.inode)
+}
+
+/// Whether another process has `file` mapped, as Wine has a program it runs,
+/// or that cannot be told. Unlike a lease, this passes over one that only has
+/// the file open. It reads the mappings of every process, so ask it only once
+/// [`check_exclusive`] was refused. A process whose mappings this one may not
+/// read does not count: there is nearly always one (another user's), and it
+/// would make every answer "mapped".
+pub fn mapped_elsewhere(file: &File) -> bool {
+    if file.metadata().is_ok_and(|metadata| metadata.len() == 0) {
+        return false;
+    }
+    let Some((_, probe)) = Probe::new(file) else { return true };
+    let Ok(processes) = std::fs::read_dir("/proc") else { return true };
+    let own = std::process::id();
+    processes.flatten().any(|process| {
+        let id = process.file_name().to_str().and_then(|name| name.parse::<u32>().ok());
+        id.is_some_and(|id| id != own)
+            && std::fs::read(process.path().join("maps"))
+                .is_ok_and(|maps| rows(&maps).any(|row| row.1 == probe.device && row.2 == probe.inode))
+    })
+}
+
+/// A mapping of a file, and how `/proc/PID/maps` names the file. The device
+/// there need not be the one `stat` reports (Btrfs and OverlayFS), so this
+/// takes both from the row of a mapping of its own.
+struct Probe {
+    start: usize,
+    device: Vec<u8>,
+    inode: Vec<u8>,
+}
+
+impl Probe {
+    /// With this process's mappings, of which the probe's is one.
+    fn new(file: &File) -> Option<(Vec<u8>, Self)> {
+        let map = memmap2::MmapOptions::new().len(1).map_raw_read_only(file).ok()?;
+        let maps = std::fs::read("/proc/self/maps").ok()?;
+        let (start, device, inode) = rows(&maps).find(|row| row.0 == map.as_ptr().addr())?;
+        let probe = Self { start, device: device.to_vec(), inode: inode.to_vec() };
+        Some((maps, probe))
+    }
+}
+
+/// The start, device and inode of each `start-end permissions offset device inode path`.
+fn rows(maps: &[u8]) -> impl Iterator<Item = (usize, &[u8], &[u8])> {
+    maps.split(|&byte| byte == b'\n').filter_map(|row| {
         let mut fields = row.split(|&byte| byte == b' ');
         let start = fields.next()?.split(|&byte| byte == b'-').next()?;
         let start = usize::from_str_radix(std::str::from_utf8(start).ok()?, 16).ok()?;
-        Some((start, (fields.nth(2)?, fields.next()?)))
-    });
-    let rows: Vec<_> = rows.collect();
-    let Some(&(start, inode)) = rows.iter().find(|(start, _)| *start == probe.as_ptr().addr()) else { return true };
-    rows.iter().any(|row| row.0 != start && row.1 == inode)
+        Some((start, fields.nth(2)?, fields.next()?))
+    })
 }
 
 pub struct ReadLease {

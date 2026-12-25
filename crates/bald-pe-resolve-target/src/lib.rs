@@ -43,14 +43,14 @@ pub fn dropped_by_partial_link(symbol: &Symbol) -> bool {
 /// among them: a name that only it defines is undefined.
 pub fn script_discards<'a>(objects: &'a [CoffObject<'a>], placements: &[Placements]) -> FxHashSet<&'a [u8]> {
     let named = objects.iter().zip(placements).flat_map(|(object, placements)| {
-        let dead = move |symbol: &&Symbol| {
+        let dead = move |symbol: &Symbol| {
             // Every common a script keeps is defined.
             symbol.common_size().is_some()
                 || symbol.section_number > 0
                     && symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
                     && placements.get(symbol.section_number as usize - 1).is_some_and(Placement::discarded_by_script)
         };
-        object.symbols.iter().filter(dead).map(|symbol| object.symbol_name(symbol))
+        object.symbols.iter().filter(dead).map(|symbol| object.symbol_name(&symbol))
     });
     named.collect()
 }
@@ -83,7 +83,7 @@ pub struct RelocTargetContext<'a, 'data> {
     pub local_rvas: Locals<'a>,
     pub placements: &'a Placements,
     /// The object's COMDAT roles, which only `DiscardedLocal::Winner` reads.
-    pub comdats: &'a [Option<bald_pe_comdat::Comdat<'data>>],
+    pub comdats: &'a [Option<bald_pe_comdat::Comdat>],
     pub import_slot_rvas: &'a FxHashMap<BString, u64>,
     pub thunk_rvas: &'a FxHashMap<BString, u64>,
     /// An ARM64EC image's slots for x64 code's `__imp_` names, where those
@@ -163,7 +163,7 @@ pub fn resolve_target(
     // name ID where the definitions index them.
     let id = context.definitions.id_table().and_then(|table| o.name_ids(table)?.get(idx.index()).copied());
     if let Some(id) = id.filter(|&id| id != u32::MAX)
-        && let Some(d) = context.definitions.get_at(Some(id as usize), o.symbol_name(sym))
+        && let Some(d) = context.definitions.get_at(Some(id as usize), || o.symbol_name(sym))
     {
         return Ok(RelocTarget::image(d.rva, Some(d.out)));
     }

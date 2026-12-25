@@ -1348,6 +1348,7 @@ dependencies = [
  "bald-binary-read",
  "bald-coff-types",
  "bald-par",
+ "bald-rayon",
  "bytemuck",
 ]
 
@@ -1791,6 +1792,7 @@ version = "9.0.0"
 dependencies = [
  "bald-ar",
  "bald-args-common",
+ "bald-bumpalloc",
  "bald-execution",
  "bald-input-name",
  "bald-jobserver",
@@ -4777,7 +4779,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-lease"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "bald-output-policy",
  "libc",
@@ -4988,7 +4990,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-unmap"
-version = "6.0.0"
+version = "6.1.0"
 dependencies = [
  "bald-execution",
  "bald-output-digest",

@@ -2,9 +2,9 @@ use bald_macho_core::{Def, MachoPlacements, OutSec};
 use bald_macho_ids::{DylibOrdinal, OutputSectionId};
 use bald_macho_input::MachoObject;
 use bald_macho_link_synthetics::common::{IndexedVisibility, Symbol as CommonSymbol};
+use bald_macho_name_map::{NameMap, NameSet};
 use bald_macho_names::{NameId, NameTable, ObjectNames};
 use bald_symbol_pattern::bytes::BytePattern;
-use rustc_hash::{FxHashMap, FxHashSet};
 
 pub struct SymtabInputs<'a> {
     pub folded: Option<&'a bald_macho_atoms::Folds>,
@@ -16,15 +16,15 @@ pub struct SymtabInputs<'a> {
     pub object_names: &'a ObjectNames,
     pub common_syms: &'a [CommonSymbol],
     pub import_syms: &'a [NameId],
-    pub import_ordinal: &'a FxHashMap<NameId, DylibOrdinal>,
+    pub import_ordinal: &'a NameMap<DylibOrdinal>,
     /// Imports resolved to weak definitions in their provider.
-    pub weak_def_imports: &'a FxHashSet<NameId>,
+    pub weak_def_imports: &'a NameSet,
     /// Synthesized private selector stub definitions.
-    pub objc_stubs: &'a FxHashMap<NameId, u64>,
-    pub weak_imports: &'a FxHashSet<NameId>,
-    pub globals: &'a bald_macho_names::map::NameMap<Def>,
+    pub objc_stubs: &'a NameMap<u64>,
+    pub weak_imports: &'a NameSet,
+    pub globals: &'a NameMap<Def>,
     /// Weak names resolution found hidden; see `symbols::Plan::hidden_weak`.
-    pub hidden_weak: &'a FxHashSet<NameId>,
+    pub hidden_weak: &'a NameSet,
     /// `__mh_execute_header`, `__mh_dylib_header` or `__mh_bundle_header`.
     pub header_symbol: &'static [u8],
     pub base: u64,

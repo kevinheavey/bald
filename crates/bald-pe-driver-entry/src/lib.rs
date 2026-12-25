@@ -22,7 +22,7 @@ pub fn mangled_entry(
                 (symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL && symbol.section_number > 0)
                     || symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_WEAK_EXTERNAL
             })
-            .map(|symbol| object.symbol_name(symbol))
+            .map(|symbol| object.symbol_name(&symbol))
     });
     // The archive index answers at once; the command line's objects, read in
     // parallel, otherwise (each extraction round asks again).
@@ -33,7 +33,7 @@ pub fn mangled_entry(
                 let strong = symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL && symbol.section_number != 0;
                 let weak = symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_WEAK_EXTERNAL;
                 (strong || weak)
-                    && object.symbol_name(symbol) == entry
+                    && object.symbol_name(&symbol) == entry
                     && (strong || weak_entry_defined(object, index, cache))
             })
         })
@@ -65,13 +65,13 @@ pub fn mangled_entry(
     // the same order. Each extraction round asks again; serially, over
     // DuckDB's names, that took 20 ms a round.
     let mangled = |name: &[u8]| bald_pe_write_types::find_mangle(entry, false, false, [name]).is_some();
-    let defined = |symbol: &&bald_coff_types::Symbol| {
+    let defined = |symbol: &bald_coff_types::Symbol| {
         (symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL && symbol.section_number > 0)
             || symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_WEAK_EXTERNAL
     };
     let found = par.iter(&cache.object_slots).find_map_first(|&slot| {
         let object = &cache.objects[&direct_object_key(slot)];
-        object.symbols.iter().filter(defined).map(|symbol| object.symbol_name(symbol)).find(|&name| mangled(name))
+        object.symbols.iter().filter(defined).map(|symbol| object.symbol_name(&symbol)).find(|&name| mangled(name))
     });
     let found = found.or_else(|| {
         (cache.names.par_iter(par)).find_map_first(|(id, name)| {
@@ -96,12 +96,12 @@ fn weak_entry_defined(
             return true;
         }
         if symbol.storage_class != bald_coff_types::IMAGE_SYM_CLASS_WEAK_EXTERNAL {
-            let name = object.symbol_name(symbol);
+            let name = object.symbol_name(&symbol);
             return cache.objects.values().any(|candidate| {
                 candidate.symbols.iter().any(|symbol| {
                     symbol.section_number != 0
                         && symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
-                        && candidate.symbol_name(symbol) == name
+                        && candidate.symbol_name(&symbol) == name
                 })
             });
         }
@@ -296,11 +296,11 @@ pub fn main_definitions(
             .map(|&slot| {
                 let object = &cache.objects[&direct_object_key(slot)];
                 let mut found = [false; 4];
-                for symbol in &object.symbols {
+                for symbol in object.symbols.iter() {
                     if symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL && symbol.section_number > 0
                         || symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_WEAK_EXTERNAL
                     {
-                        mark(object.symbol_name(symbol), &mut found);
+                        mark(object.symbol_name(&symbol), &mut found);
                     }
                 }
                 found

@@ -28,7 +28,7 @@ pub fn retain_defaults(inputs: &Inputs<'_, '_>, defaults: &mut Vec<u128>) {
                 .filter(|symbol| {
                     symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL && symbol.section_number == IMAGE_SYM_ABSOLUTE
                 })
-                .map(|symbol| name_key(object.symbol_name(symbol)))
+                .map(|symbol| name_key(object.symbol_name(&symbol)))
         })
         .collect();
     defaults.retain(|key| !absolute.contains(key));
@@ -60,18 +60,18 @@ pub fn record(par: &bald_par::Par, inputs: &Inputs<'_, '_>, states: &[ObjectStat
             groups.entry(row.key).or_default().push((order(owner.rank, row.candidate.symbol), row.candidate));
             spellings
                 .entry(row.key)
-                .or_insert(object.symbol_name(&object.symbols[row.candidate.symbol as usize]).to_vec());
+                .or_insert(object.symbol_name(&object.symbols.at(row.candidate.symbol as usize)).to_vec());
         }
         let sections = owner.sections();
         if !sections.is_empty() {
             placements.push((oi as u128, bald_pe_incr_weak_placement::cold(par, inputs, owner.digest, &sections, oi)?));
         }
         owners.push((oi as u128, owner.encode()));
-        for symbol in &object.symbols {
+        for symbol in object.symbols.iter() {
             if symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL {
                 continue;
             }
-            let key = name_key(object.symbol_name(symbol));
+            let key = name_key(object.symbol_name(&symbol));
             if symbol.section_number > 0 || symbol.common_size().is_some() {
                 public.insert(key, true);
                 defined.insert(key);
@@ -100,8 +100,8 @@ pub fn record(par: &bald_par::Par, inputs: &Inputs<'_, '_>, states: &[ObjectStat
             || inputs.definitions.get(name.as_slice()).is_some_and(|def| {
                 def.source().is_none_or(|(oi, si)| {
                     let object = &inputs.objects[oi];
-                    object.symbols[si].storage_class == IMAGE_SYM_CLASS_EXTERNAL
-                        && object.symbol_name(&object.symbols[si]) == name
+                    object.symbols.at(si).storage_class == IMAGE_SYM_CLASS_EXTERNAL
+                        && object.symbol_name(&object.symbols.at(si)) == name
                 })
             });
         if !strong && defined.contains(&key) {

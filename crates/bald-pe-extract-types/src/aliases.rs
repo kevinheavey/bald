@@ -188,7 +188,7 @@ impl ScannedAliases {
             self.note(at, object);
             let ids = symbols.weak_ids.get_or_init(|| {
                 (symbols.weak_indices.iter())
-                    .map(|&index| names.intern(object.symbol_name(&object.symbols[index])))
+                    .map(|&index| names.intern(object.symbol_name(&object.symbols.at(index))))
                     .collect()
             });
             for &id in ids {

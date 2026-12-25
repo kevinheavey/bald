@@ -308,7 +308,11 @@ pub fn load<'a>(
         // A newly loaded weak alias replaces a lazy name, preventing later
         // references from queuing its earlier archive provider.
         symbols.weak_ids.get_or_init(|| {
-            symbols.weak_indices.iter().map(|&i| caches.names.intern(object.symbol_name(&object.symbols[i]))).collect()
+            symbols
+                .weak_indices
+                .iter()
+                .map(|&i| caches.names.intern(object.symbol_name(&object.symbols.at(i))))
+                .collect()
         });
     }
     if let Some(gnu) = gnu {

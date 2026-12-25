@@ -62,6 +62,15 @@ pub fn paired_relocations(relocs: &[RelocationInfo], cputype: i32) -> PairedRelo
     PairedRelocations { relocs, next: 0, dialect, after_subtractor: false }
 }
 
+/// Each of `relocs` but the `ARM64_RELOC_ADDEND` entries, with its index:
+/// `paired_relocations` for a reader of targets alone, which it lets scan
+/// several times as fast.
+#[inline]
+pub fn targets(relocs: &[RelocationInfo], cputype: i32) -> impl Iterator<Item = (usize, RelocationInfo)> + '_ {
+    let addend = if cputype == CPU_TYPE_ARM64 { ARM64_RELOC_ADDEND } else { u8::MAX };
+    relocs.iter().copied().enumerate().filter(move |(_, reloc)| reloc.r_type() != addend)
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Dialect {
     Arm64,
@@ -132,6 +141,15 @@ mod tests {
 
     fn reloc(kind: u8, symbolnum: u32) -> RelocationInfo {
         RelocationInfo { r_address: 0, r_info: (u32::from(kind) << 28) | (symbolnum & 0x00ff_ffff) }
+    }
+
+    #[test]
+    fn targets_are_the_entries_the_paired_reader_yields() {
+        let relocs: Vec<_> = (0..16).map(|kind| reloc(kind, u32::from(kind) + 1)).collect();
+        for cputype in [CPU_TYPE_ARM64, CPU_TYPE_ARM, CPU_TYPE_X86_64, 0] {
+            let paired = paired_relocations(&relocs, cputype).map(|paired| (paired.index, paired.reloc));
+            assert!(targets(&relocs, cputype).eq(paired), "{cputype}");
+        }
     }
 
     #[test]

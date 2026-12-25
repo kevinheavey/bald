@@ -1882,6 +1882,7 @@ dependencies = [
  "bald-binary-read",
  "bald-coff-types",
  "bald-par",
+ "bald-rayon",
  "bytemuck",
 ]
 
@@ -3023,6 +3024,7 @@ version = "9.0.0"
 dependencies = [
  "bald-ar",
  "bald-args-common",
+ "bald-bumpalloc",
  "bald-execution",
  "bald-input-name",
  "bald-jobserver",
@@ -7893,6 +7895,7 @@ dependencies = [
  "bald-input-load",
  "bald-input-name",
  "bald-par",
+ "bald-rayon",
  "tempfile",
 ]
 
@@ -12668,6 +12671,7 @@ dependencies = [
  "bald-macho-ids",
  "bald-macho-input",
  "bald-macho-link-synthetics",
+ "bald-macho-name-map",
  "bald-macho-names",
  "bald-macho-types",
  "bald-par",
@@ -12717,6 +12721,7 @@ dependencies = [
  "bald-macho-core",
  "bald-macho-ids",
  "bald-macho-input",
+ "bald-macho-name-map",
  "bald-macho-names",
  "bald-macho-reloc-target",
  "bald-macho-types",
@@ -12844,6 +12849,7 @@ dependencies = [
  "bald-macho-arm",
  "bald-macho-atoms",
  "bald-macho-ids",
+ "bald-macho-name-map",
  "bald-macho-names",
  "bald-macho-output-early",
  "bald-macho-types",
@@ -12900,6 +12906,7 @@ dependencies = [
  "bald-macho-link-synthetics",
  "bald-macho-live",
  "bald-macho-live-state",
+ "bald-macho-name-map",
  "bald-macho-names",
  "bald-macho-reloc-target",
  "bald-macho-section-name",
@@ -13119,6 +13126,7 @@ dependencies = [
  "bald-macho-lto-settings",
  "bald-macho-lto-tentative",
  "bald-macho-lto-weak",
+ "bald-macho-name-map",
  "bald-macho-names",
  "bald-macho-symbol-errors",
  "bald-macho-types",
@@ -13229,6 +13237,7 @@ dependencies = [
  "bald-macho-dylib",
  "bald-macho-dylib-merge",
  "bald-macho-ids",
+ "bald-macho-name-map",
  "bald-macho-names",
  "bald-macho-types",
  "rustc-hash",
@@ -13313,6 +13322,7 @@ dependencies = [
  "bald-macho-ids",
  "bald-macho-input",
  "bald-macho-link-synthetics",
+ "bald-macho-name-map",
  "bald-macho-names",
  "bald-macho-types",
  "bald-par",
@@ -13348,6 +13358,7 @@ dependencies = [
  "bald-macho-ids",
  "bald-macho-layout",
  "bald-macho-link-image",
+ "bald-macho-name-map",
  "bald-macho-names",
  "bald-macho-output-early",
  "bald-macho-thunks",
@@ -13370,6 +13381,7 @@ dependencies = [
  "bald-macho-input",
  "bald-macho-layout",
  "bald-macho-link-util",
+ "bald-macho-name-map",
  "bald-macho-names",
  "bald-macho-opcodes",
  "bald-macho-types",
@@ -13402,6 +13414,7 @@ dependencies = [
  "bald-macho-link-synthetics",
  "bald-macho-linkedit",
  "bald-macho-map",
+ "bald-macho-name-map",
  "bald-macho-names",
  "bald-macho-output-early",
  "bald-macho-read",
@@ -13429,6 +13442,7 @@ dependencies = [
  "bald-macho-ids",
  "bald-macho-input",
  "bald-macho-loh",
+ "bald-macho-name-map",
  "bald-macho-names",
  "bald-macho-reloc",
  "bald-macho-reloc-target",
@@ -13496,6 +13510,7 @@ dependencies = [
  "bald-macho-icf-types",
  "bald-macho-ids",
  "bald-macho-input",
+ "bald-macho-name-map",
  "bald-macho-names",
  "bald-macho-types",
  "bald-par",
@@ -13848,6 +13863,7 @@ dependencies = [
  "bald-macho-input",
  "bald-macho-literal-fold",
  "bald-macho-live",
+ "bald-macho-name-map",
  "bald-macho-names",
  "bald-macho-types",
  "bald-par",
@@ -13932,6 +13948,7 @@ dependencies = [
  "bald-macho-incr-state",
  "bald-macho-incr-symtab-stale",
  "bald-macho-input",
+ "bald-macho-name-map",
  "bald-macho-names",
  "bald-macho-reloc-target",
  "bald-macho-types",
@@ -14002,6 +14019,7 @@ dependencies = [
  "bald-macho-incr-slots-state",
  "bald-macho-incr-state",
  "bald-macho-input",
+ "bald-macho-name-map",
  "bald-macho-names",
  "bald-macho-patch-snapshot",
  "bald-macho-read",
@@ -14077,6 +14095,7 @@ dependencies = [
  "bald-macho-ids",
  "bald-macho-incr-state",
  "bald-macho-input",
+ "bald-macho-name-map",
  "bald-macho-names",
  "bald-macho-types",
  "rustc-hash",
@@ -14112,6 +14131,7 @@ dependencies = [
  "bald-macho-incr-state",
  "bald-macho-input",
  "bald-macho-link-synthetics",
+ "bald-macho-name-map",
  "bald-macho-names",
  "bald-macho-types",
  "bald-par",
@@ -14139,6 +14159,7 @@ dependencies = [
  "bald-macho-incr-thunks",
  "bald-macho-input",
  "bald-macho-link-util",
+ "bald-macho-name-map",
  "bald-macho-names",
  "bald-macho-opcodes",
  "bald-macho-thunks",
@@ -14287,6 +14308,7 @@ dependencies = [
  "bald-macho-layout",
  "bald-macho-link-image",
  "bald-macho-link-synthetics",
+ "bald-macho-name-map",
  "bald-macho-names",
  "bald-macho-names-ahead",
  "bald-macho-output-early",
@@ -14321,6 +14343,7 @@ dependencies = [
  "bald-macho-ids",
  "bald-macho-input",
  "bald-macho-link-synthetics",
+ "bald-macho-name-map",
  "bald-macho-names",
  "bald-macho-output-early",
  "bald-macho-reloc-target",
@@ -14340,6 +14363,7 @@ dependencies = [
  "bald-macho-arm",
  "bald-macho-core",
  "bald-macho-ids",
+ "bald-macho-name-map",
  "bald-macho-names",
  "bald-macho-section-renames",
  "bald-macho-types",
@@ -14361,6 +14385,7 @@ dependencies = [
  "bald-macho-ids",
  "bald-macho-input",
  "bald-macho-loh",
+ "bald-macho-name-map",
  "bald-macho-names",
  "bald-macho-opcodes",
  "bald-macho-read",
@@ -14478,6 +14503,7 @@ dependencies = [
  "bald-macho-core",
  "bald-macho-ids",
  "bald-macho-input",
+ "bald-macho-name-map",
  "bald-macho-names",
  "bald-macho-types",
  "bald-output-field",
@@ -14555,6 +14581,7 @@ dependencies = [
  "bald-macho-ids",
  "bald-macho-input",
  "bald-macho-link-synthetics",
+ "bald-macho-name-map",
  "bald-macho-names",
  "bald-macho-types",
  "bald-par",
@@ -14563,6 +14590,16 @@ dependencies = [
  "bald-test-support-par",
  "rustc-hash",
  "tempfile",
+]
+
+[[package]]
+name = "bald-macho-name-map"
+version = "1.0.0"
+dependencies = [
+ "bald-macho-names",
+ "bald-par",
+ "bald-rayon",
+ "bald-test-support-par",
 ]
 
 [[package]]
@@ -14751,6 +14788,7 @@ dependencies = [
  "bald-macho-dylib-interface",
  "bald-macho-ids",
  "bald-macho-input",
+ "bald-macho-name-map",
  "bald-macho-names",
  "bald-macho-read",
  "bald-macho-types",
@@ -14794,6 +14832,7 @@ dependencies = [
  "bald-macho-literal-fold",
  "bald-macho-live",
  "bald-macho-live-state",
+ "bald-macho-name-map",
  "bald-macho-names",
  "bald-macho-names-ahead",
  "bald-macho-order-file",
@@ -15001,6 +15040,7 @@ dependencies = [
  "bald-macho-ids",
  "bald-macho-input",
  "bald-macho-loh",
+ "bald-macho-name-map",
  "bald-macho-names",
  "bald-macho-read",
  "bald-macho-reloc-field",
@@ -15032,6 +15072,7 @@ dependencies = [
  "bald-macho-core",
  "bald-macho-ids",
  "bald-macho-input",
+ "bald-macho-name-map",
  "bald-macho-names",
  "bald-macho-reloc-field",
  "bald-macho-section-name",
@@ -15144,6 +15185,7 @@ dependencies = [
  "bald-macho-ids",
  "bald-macho-input",
  "bald-macho-live-state",
+ "bald-macho-name-map",
  "bald-macho-names",
  "bald-macho-sans-debug",
  "bald-macho-types",
@@ -15166,6 +15208,7 @@ dependencies = [
  "bald-macho-input",
  "bald-macho-link-synthetics",
  "bald-macho-live-state",
+ "bald-macho-name-map",
  "bald-macho-names",
  "bald-macho-symbol-errors",
  "bald-macho-types",
@@ -15244,6 +15287,7 @@ dependencies = [
  "bald-macho-core",
  "bald-macho-ids",
  "bald-macho-input",
+ "bald-macho-name-map",
  "bald-macho-names",
  "bald-macho-read",
  "bald-macho-types",
@@ -15262,6 +15306,7 @@ dependencies = [
  "bald-macho-dylib",
  "bald-macho-ids",
  "bald-macho-input",
+ "bald-macho-name-map",
  "bald-macho-names",
  "bald-macho-types",
  "rustc-hash",
@@ -15368,6 +15413,7 @@ dependencies = [
  "bald-macho-core",
  "bald-macho-ids",
  "bald-macho-input",
+ "bald-macho-name-map",
  "bald-macho-names",
  "bald-macho-reloc-target",
  "bald-macho-types",
@@ -15405,6 +15451,7 @@ dependencies = [
  "bald-macho-ids",
  "bald-macho-input",
  "bald-macho-link-synthetics",
+ "bald-macho-name-map",
  "bald-macho-names",
  "bald-macho-strtab",
  "bald-macho-symtab-events",
@@ -15424,6 +15471,7 @@ dependencies = [
  "bald-macho-ids",
  "bald-macho-input",
  "bald-macho-link-synthetics",
+ "bald-macho-name-map",
  "bald-macho-names",
  "bald-symbol-pattern",
  "rustc-hash",
@@ -15640,6 +15688,7 @@ dependencies = [
  "bald-par",
  "bald-performance-policy",
  "bald-pool",
+ "bald-pool-policy",
  "bald-pool-topology",
  "bald-priced-inputs",
  "bald-process-lifetime",
@@ -17218,7 +17267,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-lease"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "bald-output-policy",
  "libc",
@@ -18095,7 +18144,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-unmap"
-version = "6.0.0"
+version = "6.1.0"
 dependencies = [
  "bald-execution",
  "bald-output-digest",
@@ -19104,6 +19153,7 @@ dependencies = [
  "bald-coff-directive-option",
  "bald-coff-types",
  "bald-par",
+ "bald-pe-placements",
  "bald-pe-write-plan",
  "bald-pe-write-prepare",
  "bald-pe-write-types",
@@ -19535,6 +19585,7 @@ dependencies = [
  "bald-input-generation-note",
  "bald-input-load",
  "bald-input-name",
+ "bald-output-lease",
  "bald-output-retain",
  "bald-output-side",
  "bald-par",
@@ -19778,6 +19829,7 @@ dependencies = [
  "bald-pdb-type-facts",
  "bald-pe-archive-names",
  "bald-pe-arm64ec-imports",
+ "bald-pe-comdat",
  "bald-pe-driver-lto",
  "bald-pe-extract-fresh",
  "bald-pe-extract-queue",
@@ -19920,6 +19972,7 @@ dependencies = [
  "bald-llvm-lto-types",
  "bald-name-table",
  "bald-par",
+ "bald-parallel-write",
  "bald-pdb-type-facts",
  "bald-pe-archive-names",
  "bald-pe-definition",
@@ -19938,6 +19991,7 @@ name = "bald-pe-extract-weak"
 version = "22.0.0"
 dependencies = [
  "bald-par",
+ "bald-parallel-write",
  "bald-pe-archive-names",
  "bald-pe-extract-types",
  "bald-rayon",
@@ -20112,8 +20166,7 @@ dependencies = [
  "bald-pe-icf-types",
  "bald-pe-write-types",
  "bald-rayon",
- "bald-relink-reuse",
- "rustc-hash",
+ "twox-hash",
 ]
 
 [[package]]
@@ -21308,6 +21361,7 @@ dependencies = [
  "bald-cache-codec",
  "bald-code-addresses",
  "bald-coff",
+ "bald-coff-index",
  "bald-coff-types",
  "bald-elf-types",
  "bald-elf64-view",
@@ -21562,6 +21616,7 @@ dependencies = [
  "bald-coff",
  "bald-coff-types",
  "bald-par",
+ "bald-pe-comdat",
  "bald-pe-names",
  "bald-pe-write-plan",
  "bald-rayon",
@@ -21870,6 +21925,7 @@ name = "bald-pe-local-rvas"
 version = "1.0.0"
 dependencies = [
  "bald-coff",
+ "bald-coff-index",
  "bald-coff-types",
  "bald-pe-placements",
  "bald-pe-write-plan",
@@ -22760,6 +22816,7 @@ dependencies = [
  "anyhow",
  "bald-coff",
  "bald-coff-archive",
+ "bald-coff-index",
  "bald-coff-types",
  "bald-error",
  "bald-error-core",

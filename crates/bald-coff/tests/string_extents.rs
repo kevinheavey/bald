@@ -41,7 +41,7 @@ fn exhaustive_declared_extent_and_terminator_matrix() {
                     if let Ok(object) = result {
                         let expected = &payload[(offset - 4) as usize..nul];
                         assert_eq!(object.symbol_name_at(SymbolId::from_u32(0)), expected);
-                        assert_eq!(object.symbol_name(&object.symbols[0]), expected);
+                        assert_eq!(object.symbol_name(&object.symbols.at(0)), expected);
                     }
                 }
             }

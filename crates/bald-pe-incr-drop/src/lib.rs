@@ -54,12 +54,14 @@ pub fn dropped(
         let now = par
             .iter(objects)
             .map_par(|par, (index, object)| {
-                par.iter(&object.symbols[..])
+                object
+                    .symbols
+                    .par_iter(par)
                     .filter(|s| {
                         (s.section_number == 0 && s.storage_class != bald_coff_types::IMAGE_SYM_CLASS_STATIC)
                             || refers(object, s)
                     })
-                    .map(|s| (s.storage_class, name_key(object.symbol_name(s))))
+                    .map(|s| (s.storage_class, name_key(object.symbol_name(&s))))
                     .filter(|&(class, key)| class != IMAGE_SYM_CLASS_WEAK_EXTERNAL || !weak(*index as u32, key))
                     .map(|(_, key)| key)
             })
@@ -131,7 +133,7 @@ pub fn dropped(
     };
     let refers_now = |user: u32, key: u128| {
         objects.iter().filter(|(index, _)| *index == user as usize).any(|(_, object)| {
-            object.symbols.iter().any(|s| s.section_number == 0 && name_key(object.symbol_name(s)) == key)
+            object.symbols.iter().any(|s| s.section_number == 0 && name_key(object.symbol_name(&s)) == key)
         })
     };
     for &(key, owner) in &stood_in {
@@ -258,8 +260,8 @@ pub fn dropped(
             object.symbols.iter().any(|s| {
                 s.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
                     && s.section_number > 0
-                    && !refers(object, s)
-                    && !unreferenced(name_key(object.symbol_name(s)))
+                    && !refers(object, &s)
+                    && !unreferenced(name_key(object.symbol_name(&s)))
             })
         })
     };

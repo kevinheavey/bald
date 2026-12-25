@@ -4165,6 +4165,17 @@ whole page while other workers can be waiting. Partly freed pages can split.
   were 5–20% faster with huge pages disabled. None of the tested phase
   windows or size thresholds kept that gain while recovering the 5–10%
   benefit on larger links.
+* **Mach-O by size (EPYC, 96 CPUs, Linux 6.8, 2026-12-25).** A threshold
+  does work there. Clang took 88,600 faults, Mold 7,100. With huge pages from
+  16 MiB of inputs (4 MiB on one worker, `bald_elf_estimate::macho_huge_pages`):
+
+  | Inputs | 1 thread | 4 threads | default |
+  | --- | ---: | ---: | ---: |
+  | One 2 KB object, always on | 3.6 → 5.2 ms | 3.9 → 5.2 ms | 3.9 → 5.1 ms |
+  | 6 MB of objects, always on | 18.5 → 14.6 ms | 11.7 → 11.4 ms | 12.1 → 13.3 ms |
+  | 29 MB of objects | 80 → 53 ms | 40 → 34 ms | 36 → 28 ms |
+  | Clang (215 MB) | 966 → 792 ms | 294 → 260 ms | 156 → 130 ms |
+  | Bald debug | 5,839 → 4,645 ms | 1,792 → 1,431 ms | 810 → 636 ms |
 * **Immediately filled buffers (a7cae29b80, i9, 2026-12-11).** The s390x
   CMake debug link transcoded 1.3 GB of objects. Huge pages saved 9% at
   eight workers and cost 3–6% at 16–24.
@@ -10923,6 +10934,45 @@ ms to 71. Medians of interleaved rounds, before and after:
   leaves its plan to the process's end.
 - No gain: a module's symbol subsections in one buffer instead of an allocation
   each. Those come from memory still in the cache; the buffer grows into new.
+
+### Tenth round: without debug info (2026-12-25)
+
+Without a PDB, Mold was still ahead on Debug Clang (0.94x) and Chromium (0.83x).
+Link time followed memory traffic: 89 GB to Mold's 73 on Chromium. Medians of
+interleaved rounds with 1.5 s pauses, `/debug:none`, in ms:
+
+| | Before | After | Mold 3.1.0 |
+| --- | --- | --- | --- |
+| Godot | 242 | 230 | 281 |
+| Debug Clang | 628 | 557 | 602 |
+| Chromium | 1,630 | 1,424 | 1,442 |
+
+- **An object's symbols are read from its file each time.** Decoding 40 million
+  of them took a gigabyte of zeroed pages that later passes then read back. Only
+  what changes a symbol (LTO, import aliases) decodes an object's.
+- **Names are what costs, not lookups**: finding the end of a C++ name reads
+  several cache lines from anywhere in the inputs. That was 4 of 43 GB of misses
+  by name, in passes that had the name's ID at hand. `get_at` and `contains_at`
+  now take a closure, and a COMDAT's key is the index of its symbol or section:
+  12 bytes for a section's role, not 24.
+- **Only sections in the image have a placement**; collected ones take a bit.
+  Passes over kept sections then read one table from start to end.
+- Walks of relocations that were not needed: an import's first use is looked for
+  only in the first object that needs it (22 to 9 ms); the names whose address
+  is taken are gathered once, not twice; undefined symbols are checked among an
+  object's externals, and local ones only where the collection met a doubtful one.
+- **Folding trusts a 128-bit digest of a section's contents too**, as it does of
+  its relocations. Comparing the contents read them all again.
+- **Idle workers classify COMDATs while one thread selects members** (37 ms of
+  Chromium's link). They start once the members were read ahead: any earlier, and
+  they slow down the reading that the walk waits for.
+- Stretches with one busy CPU, 1 to 8 ms each, added up to 150 ms of 1,600. Moving
+  a list of 44,000 objects because one was pushed took 5 ms; collecting a list of
+  `Result`s of large structures 6 ms; counting a table to compare its length 4 ms;
+  a map keyed by names that a caller asked for one key 4 ms.
+- Without a PDB, links of over 2 GB of objects also load on three quarters of the
+  CPUs, and map small files instead of reading them.
+- No gain: taking a member's deferred notes without looking it up in a map.
 
 ## Slowdowns of the audits of 23 to 25 December (4-core cloud VM, 2026-12-25)
 

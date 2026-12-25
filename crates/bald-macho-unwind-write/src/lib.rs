@@ -1,6 +1,7 @@
 use anyhow::{Context, Result, bail};
 use bald_binary_read::{read_u32_le, read_u64_le};
 use bald_error::implementation::integer_context as int_context;
+use bald_macho_name_map::NameMap;
 use bald_par::Par;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -76,12 +77,7 @@ impl CuResolver<'_> {
     /// A field whose extern relocation names a symbol this object leaves
     /// undefined: the image offset of the global defining it. `None` when
     /// the field is not such a reference.
-    fn global(
-        &self,
-        field_off: usize,
-        globals: &bald_macho_names::map::NameMap<Def>,
-        object_names: &ObjectNames,
-    ) -> Result<Option<u64>> {
+    fn global(&self, field_off: usize, globals: &NameMap<Def>, object_names: &ObjectNames) -> Result<Option<u64>> {
         let obj = &self.objects[self.object_index.index()];
         let Some(r) = i64::try_from(field_off).ok().and_then(|field| self.relocations.get(&field)) else {
             return Ok(None);
@@ -155,7 +151,7 @@ pub struct UnwindInfoInputs<'a> {
     pub object_names: &'a ObjectNames,
     pub personality_indices: &'a FxHashMap<SymbolKey, PersonalityId>,
     /// Each global's definition: an LSDA may live in another object.
-    pub globals: &'a bald_macho_names::map::NameMap<Def>,
+    pub globals: &'a NameMap<Def>,
     /// Each FDE, sorted by function address, with one entry per address.
     pub fde_offsets: &'a [Fde],
     pub base: u64,

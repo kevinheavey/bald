@@ -5,11 +5,11 @@ use bald_error::implementation::integer_context as int_context;
 use bald_macho_core::{Arch, Def, Imports, OutSec};
 use bald_macho_input::MachoObject;
 use bald_macho_link_synthetics::common::Symbol as CommonSymbol;
+use bald_macho_name_map::NameMap;
 use bald_macho_reloc_target::final_addr;
 use bald_macho_stubs::{
     write_objc_stub, write_objc_stub_arm, write_objc_stub_small, write_objc_stub_x86_64, write_stub,
 };
-use rustc_hash::FxHashMap;
 
 use crate::addresses::ResolvedAddresses;
 use bald_arithmetic::align_up_pow2 as align_up;
@@ -43,8 +43,8 @@ pub struct ImageLink<'a> {
     pub objects: &'a [MachoObject<'a>],
     pub placements: &'a MachoPlacements,
     pub names: &'a NameTable<'a>,
-    pub globals: &'a bald_macho_names::map::NameMap<Def>,
-    pub import_ordinal: &'a FxHashMap<NameId, DylibOrdinal>,
+    pub globals: &'a NameMap<Def>,
+    pub import_ordinal: &'a NameMap<DylibOrdinal>,
 }
 
 pub struct ImageSynthetics<'a> {
@@ -74,7 +74,7 @@ pub struct BuiltImage {
 struct LinkView<'a> {
     arch: Arch,
     names: &'a NameTable<'a>,
-    globals: &'a bald_macho_names::map::NameMap<Def>,
+    globals: &'a NameMap<Def>,
     placements: &'a MachoPlacements,
     objects: &'a [MachoObject<'a>],
     out_secs: &'a [OutSec],
@@ -500,7 +500,7 @@ fn write_tlvp(
     output: &mut [u8],
     section_and_address: (Option<OutputSectionId>, u64),
     tlvp: &bald_macho_discover::TlvpSlots,
-    imports_and_mode: (&FxHashMap<NameId, DylibOrdinal>, bool, bool),
+    imports_and_mode: (&NameMap<DylibOrdinal>, bool, bool),
     linked: &LinkView<'_>,
 ) -> Result<TlvpFixups> {
     let (section, section_address) = section_and_address;

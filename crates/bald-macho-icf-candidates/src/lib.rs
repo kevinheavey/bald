@@ -2,6 +2,7 @@ use bald_macho_atoms::{Folds, IcfMode, splittable};
 use bald_macho_coalesce::winners::Winners;
 use bald_macho_ids::{AtomId, InputSectionId, InputSymbolId, Naming, ObjectId, SymbolId};
 use bald_macho_input::{MachoObject, MachoSection};
+use bald_macho_name_map::NameSet;
 use bald_macho_names::{NameId, ObjectNames};
 use bald_macho_types::{
     ARM64_RELOC_ADDEND, ARM64_RELOC_POINTER_TO_GOT, CPU_TYPE_ARM64, CPU_TYPE_X86_64, MH_SUBSECTIONS_VIA_SYMBOLS,
@@ -9,7 +10,6 @@ use bald_macho_types::{
     X86_64_RELOC_GOT,
 };
 use rayon::prelude::*;
-use rustc_hash::FxHashSet;
 
 use bald_macho_icf_taken::{Taken, auto_hidden};
 use bald_macho_icf_types::metadata::ObjectUnwind;
@@ -136,7 +136,7 @@ fn unobservable_atoms(
     obj: &MachoObject,
     oi: ObjectId,
     object_names: &ObjectNames,
-    exported_weak: &FxHashSet<NameId>,
+    exported_weak: &NameSet,
     taken: &Taken,
     winners: Option<&Winners>,
 ) -> Vec<bool> {
@@ -180,7 +180,7 @@ fn unobservable_atoms(
 
 /// The weak names some object defines exported: the output exports them,
 /// even where a hidden or auto-hidden copy wins.
-fn exported_weak_names(par: &bald_par::Par, objects: &[MachoObject], object_names: &ObjectNames) -> FxHashSet<NameId> {
+fn exported_weak_names(par: &bald_par::Par, objects: &[MachoObject], object_names: &ObjectNames) -> NameSet {
     use rayon::prelude::*;
     (par.iter(objects).enumerate())
         .flat_map_iter(|(oi, obj)| {
@@ -216,6 +216,34 @@ fn shape(obj: &MachoObject, sec: &MachoSection, targets: &[RefinementTarget]) ->
         }
     }
     h
+}
+
+/// A hash of what is cheap to read of `sec` and that equal atoms share.
+fn outline(obj: &MachoObject, sec: &MachoSection) -> u64 {
+    let bytes = obj.section_bytes(sec);
+    let mut h = hash(hash(0x9216_d5d9_8979_fb1b, sec.size), sec.relocs.len() as u64);
+    h = hash_bytes(h, &bytes[..bytes.len().min(64)]);
+    // A relocation's low 24 bits name its target.
+    sec.relocs
+        .iter()
+        .take(8)
+        .fold(h, |h, r| hash(h, u64::from(r.r_info & 0xff00_0000) | (u64::from(r.r_address as u32) << 32)))
+}
+
+/// Which of `count` hashes occur more than once, and whether any does: by
+/// sorting them, on all threads, rather than through a set on one.
+fn repeated(par: &bald_par::Par, count: usize, hash_at: impl Fn(usize) -> u64 + Sync) -> (Vec<bool>, bool) {
+    let mut hashes: Vec<(u64, u32)> = par.into_iter(0..count).map(|index| (hash_at(index), index as u32)).collect();
+    par.sort_unstable(&mut hashes);
+    let mut shared = vec![false; count];
+    let mut any = false;
+    for run in hashes.chunk_by(|a, b| a.0 == b.0).filter(|run| run.len() > 1) {
+        any = true;
+        for &(_, index) in run {
+            shared[index as usize] = true;
+        }
+    }
+    (shared, any)
 }
 
 /// Frozen output of candidate discovery. The two candidate columns have
@@ -266,11 +294,8 @@ pub fn build(
     aliased: bool,
 ) -> Option<Candidates> {
     let significant = (mode == IcfMode::Safe).then(|| addrsig::significant_names(objects, object_names));
-    let exported_weak = if mode != IcfMode::Deduplicate {
-        FxHashSet::default()
-    } else {
-        exported_weak_names(par, objects, object_names)
-    };
+    let exported_weak =
+        if mode != IcfMode::Deduplicate { NameSet::default() } else { exported_weak_names(par, objects, object_names) };
     // An alias can bind a name to something other than its definition.
     let winners = (!aliased).then(|| Winners::new(par, objects, object_names, mode == IcfMode::Deduplicate));
     let taken = (mode == IcfMode::Deduplicate).then(|| bald_macho_icf_taken::find(par, objects, object_names));
@@ -360,11 +385,23 @@ pub fn build(
         })
         .collect();
     let has_metadata = metadata.iter().any(|&(present, _)| present);
+    // An atom whose size, first bytes and first relocations no other shares
+    // cannot fold: only the rest are hashed whole and have their relocations
+    // resolved.
+    let outlines: Vec<u64> = (par.iter(&atoms))
+        .map(|atom| {
+            let object = &objects[atom.object().index()];
+            outline(object, &object.sections[atom.section().index()])
+        })
+        .collect();
+    let (shared, _) = repeated(par, outlines.len(), |index| outlines[index]);
     // Resolve relocation identities once. Refinement then visits dense class
     // arrays, as on ELF, without rehashing names or probing an atom map.
-    let mut prepared: Vec<_> = par
-        .iter(&atoms)
-        .map(|&atom| {
+    let mut prepared: Vec<_> = (par.iter(&atoms).zip(&shared).zip(&outlines))
+        .map(|((&atom, &shared), &outline)| {
+            if !shared {
+                return (outline, Vec::new());
+            }
             let object = &objects[atom.object().index()];
             let section = &object.sections[atom.section().index()];
             let mut targets = Vec::with_capacity(section.relocs.len() + usize::from(metadata[atom.object().index()].1));
@@ -380,26 +417,13 @@ pub fn build(
     // A unique code hash cannot fold. Hash collisions only add work:
     // the final partition still compares code and metadata exactly.
     let unwind = if has_metadata {
-        // Whether each candidate's code hash repeats: found by sorting the
-        // hashes, on all threads, rather than through a set on one.
-        let mut shared = vec![false; prepared.len()];
         let uniform = prepared.windows(2).all(|pair| pair[0].0 == pair[1].0);
-        if !uniform {
-            let mut seeds: Vec<(u64, u32)> =
-                par.iter(&prepared).enumerate().map(|(index, &(seed, _))| (seed, index as u32)).collect();
-            par.sort_unstable(&mut seeds);
-            let mut any = false;
-            for run in seeds.chunk_by(|a, b| a.0 == b.0).filter(|run| run.len() > 1) {
-                any = true;
-                for &(_, index) in run {
-                    shared[index as usize] = true;
-                }
-            }
-            // Metadata can only split code classes. With no repeated code
-            // hash, neither unwind scanning nor exact partitioning can fold.
-            if !any {
-                return None;
-            }
+        let (shared, any) =
+            if uniform { (Vec::new(), true) } else { repeated(par, prepared.len(), |index| prepared[index].0) };
+        // Metadata can only split code classes. With no repeated code
+        // hash, neither unwind scanning nor exact partitioning can fold.
+        if !any {
+            return None;
         }
         let scan = |oi: usize, object: &MachoObject| {
             if uniform || per_object[oi].iter().all(|&si| shared[ids[oi][si] as usize]) {

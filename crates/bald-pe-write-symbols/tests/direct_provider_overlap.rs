@@ -32,6 +32,7 @@ fn plan(gnu: bool, direct: bool, slot: bool, count: usize) -> anyhow::Result<usi
         traditional_import: None,
         warnings: vec![],
         deferred_merges: vec![],
+        guard_names: None,
     };
     bald_test_support_par::par(|par| {
         imports::plan(

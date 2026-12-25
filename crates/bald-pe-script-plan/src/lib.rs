@@ -301,14 +301,14 @@ fn common_inputs(objects: &[CoffObject<'_>]) -> Vec<usize> {
         let mut makes = false;
         for symbol in object.symbols.iter().filter(|symbol| symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL) {
             if let Some(size) = symbol.common_size() {
-                if let Some(old) = largest.entry(object.symbol_name(symbol)).or_insert(Some(0))
+                if let Some(old) = largest.entry(object.symbol_name(&symbol)).or_insert(Some(0))
                     && size > *old
                 {
                     *old = size;
                     makes = true;
                 }
             } else if symbol.section_number != bald_coff_types::IMAGE_SYM_UNDEFINED {
-                largest.insert(object.symbol_name(symbol), None);
+                largest.insert(object.symbol_name(&symbol), None);
             }
         }
         if makes {

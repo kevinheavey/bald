@@ -122,7 +122,7 @@ pub fn prepare(
             && let Some((at, (_, object))) = objects.iter().enumerate().find(|(_, (oi, _))| *oi == owner as usize)
         {
             *origin = object.symbols.iter().enumerate().find_map(|(index, symbol)| {
-                (symbol.section_number > 0 && object.symbol_name(symbol) == mangle(TABLE_NAMES[i], pe32))
+                (symbol.section_number > 0 && object.symbol_name(&symbol) == mangle(TABLE_NAMES[i], pe32))
                     .then(|| {
                         let out = layouts[at].outs[symbol.section_number as usize - 1]?;
                         let rva = u32::try_from(layouts[at].public[index]).ok()?;
@@ -174,7 +174,7 @@ pub fn prepare(
     });
     for (((oi, object), _), rows) in objects.iter().zip(layouts).zip(&rows) {
         for &index in rows.iter().flatten() {
-            let symbol = &object.symbols[index];
+            let symbol = &object.symbols.at(index);
             let name = object.symbol_name(symbol);
             if symbol.section_number == 0 && matches!(state.resolve(name), None | Some(Resolved::Gone)) {
                 guard.pending.entry(name_key(name)).or_default().push(*oi as u32);

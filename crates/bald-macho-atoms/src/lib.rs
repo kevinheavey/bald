@@ -520,11 +520,15 @@ fn split_prepared_sections(
     // ADDEND entries carry a value, not a section index.
     let arm64 = obj.cputype != CPU_TYPE_X86_64;
     let subtractor = if arm64 { bald_macho_types::ARM64_RELOC_SUBTRACTOR } else { X86_64_RELOC_SUBTRACTOR };
-    for section in &old {
+    // The sections with a relocation that names a section: splitting changes
+    // nothing in the others, which hold most code.
+    let mut names_section = vec![false; old.len()];
+    for (section, names_section) in old.iter().zip(&mut names_section) {
         for (index, &relocation) in section.relocs.iter().enumerate() {
             if relocation.is_extern() || arm64 && relocation.r_type() == bald_macho_types::ARM64_RELOC_ADDEND {
                 continue;
             }
+            *names_section = true;
             // A minuend's field holds its target's address only when the
             // subtrahend is a symbol; after a section-relative one it holds
             // the difference, which locates no piece.
@@ -578,7 +582,7 @@ fn split_prepared_sections(
     }
 
     // Repoint section-based relocations at the piece they actually mean.
-    for si in 0..old.len() {
+    for si in (0..old.len()).filter(|&si| names_section[si]) {
         // The field is in the section HOLDING the relocation, `si`, read
         // from the object's mapping: `section_bytes` would borrow the
         // section, which is mutated below, and nothing has rewritten a

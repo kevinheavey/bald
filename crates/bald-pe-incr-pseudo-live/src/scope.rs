@@ -24,12 +24,14 @@ pub fn refer(
     let refs: Vec<_> = par
         .iter(objects)
         .map_par(|par, (owner, object)| {
-            par.iter(&object.symbols[..])
+            object
+                .symbols
+                .par_iter(par)
                 .filter(|symbol| {
                     (symbol.section_number == 0 && symbol.storage_class != IMAGE_SYM_CLASS_STATIC)
                         || bald_pe_incr_refs::policy::refers(object, symbol)
                 })
-                .map(|symbol| (name_key(object.symbol_name(symbol)), *owner as u32, symbol.section_number == 0))
+                .map(|symbol| (name_key(object.symbol_name(&symbol)), *owner as u32, symbol.section_number == 0))
         })
         .flatten()
         .collect();
@@ -56,15 +58,15 @@ fn refer_present(
     for (owner, object) in objects {
         let owner = u32::try_from(*owner).map_err(|_| "pseudo owner exceeds u32")?;
         let mut names = Vec::new();
-        for symbol in &object.symbols {
+        for symbol in object.symbols.iter() {
             let refers = (symbol.section_number == 0 && symbol.storage_class != IMAGE_SYM_CLASS_STATIC)
-                || bald_pe_incr_refs::policy::refers(object, symbol);
+                || bald_pe_incr_refs::policy::refers(object, &symbol);
             // Definitions also belong to the scope: removing a real provider
             // can restore an auto-import even when this owner has no sites.
             if !refers && (view.is_none() || symbol.storage_class == IMAGE_SYM_CLASS_STATIC) {
                 continue;
             }
-            let key = name_key(object.symbol_name(symbol));
+            let key = name_key(object.symbol_name(&symbol));
             if refers {
                 refs.push((key, owner, symbol.section_number == 0));
             }

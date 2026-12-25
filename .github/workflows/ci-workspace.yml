@@ -98,7 +98,7 @@ jobs:
             g++-sh4-linux-gnu g++-m68k-linux-gnu libc6-dev-m68k-cross g++-14-loongarch64-linux-gnu
             g++-mingw-w64-x86-64-win32 g++-mingw-w64-i686-win32 wine wine32:i386 wine64
             gcc-i686-linux-gnu libc6-dev-i386-cross musl-tools nasm fuse3 gdb valgrind mold locales
-            elfutils wasi-libc libclang-rt-18-dev-wasm32' || 'rsync' }}
+            elfutils wasi-libc libclang-rt-18-dev-wasm32' || 'rsync gcc-mingw-w64-x86-64-win32' }}
       - name: Name the QEMU emulators and the LoongArch GCC as the tests do
         if: runner.os == 'Linux'
         run: |

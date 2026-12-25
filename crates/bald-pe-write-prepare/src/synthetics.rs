@@ -13,7 +13,7 @@ use bald_pe_write_exports::ExportPlan;
 use bald_pe_write_plan::{DebugPlan, OutSec, codeview_guid_and_digests};
 use bald_pe_write_types::OutputSectionId;
 use bstr::BString;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 /// The most ARM64EC code an import brings: its thunk and its extended check
 /// thunk (`bald_pe_arm64ec_import_layout`).
 const ARM64EC_IMPORT_CODE: u64 = 12 + 28;
@@ -50,17 +50,16 @@ pub(super) fn plan<'a>(
             .map(|r| r.target_name().as_slice())
             .chain([entry.as_bytes()])
             .collect();
-        bald_pe_section_placement::guard::aligned(
-            par,
-            objects,
-            &sections.placements,
-            &sections.comdats,
-            &Default::default(),
-            (&roots, &sections.externals),
-        )
-        .1
+        let externals = &sections.externals;
+        let names: Vec<&[u8]> = sections.guard_names.take().unwrap_or_else(|| {
+            let (placements, roles) = (&sections.placements, &sections.comdats);
+            let folds = Default::default();
+            bald_pe_section_placement::guard::aligned(par, objects, placements, roles, &folds, (&roots, externals)).1
+        });
+        let thunks = imports.thunk_syms.iter().map(|name| name.as_slice());
+        bald_pe_section_placement::guard::taken(par, thunks, &names, &roots, externals)
     } else {
-        FxHashMap::default()
+        FxHashSet::default()
     };
     // An ARM64EC image's thunks go among its code's ranges (`bald_pe_arm64ec`).
     let thunk_syms: &[BString] =
@@ -177,7 +176,7 @@ fn reserve_import_thunks(
     thunk_symbols: &[BString],
     (thunk_size, gnu_ld): (u64, bool),
     opts: SyntheticOptions<'_>,
-    targets: &FxHashMap<&[u8], bool>,
+    targets: &FxHashSet<&[u8]>,
 ) -> (u64, Option<OutputSectionId>, Vec<u64>) {
     let mut text_idx = sections.out_index.get(b".text".as_slice()).copied();
     if thunk_symbols.is_empty() {
@@ -212,7 +211,7 @@ fn reserve_import_thunks(
     let end = if opts.guard_cf {
         let mut next = base;
         for name in thunk_symbols {
-            let at = align_up(next, if targets.contains_key(name.as_slice()) { alignment.max(16) } else { alignment });
+            let at = align_up(next, if targets.contains(name.as_slice()) { alignment.max(16) } else { alignment });
             offsets.push(at - base);
             next = at + thunk_size;
         }

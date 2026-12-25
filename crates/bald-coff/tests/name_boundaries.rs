@@ -45,7 +45,7 @@ fn names_never_borrow_length_prefix_or_following_payload() {
                     let tail = &payload[(offset - 4) as usize..];
                     let expected = &tail[..tail.iter().position(|&v| v == 0).unwrap()];
                     assert_eq!(object.symbol_name_at(SymbolId::from_u32(0)), expected);
-                    assert_eq!(object.symbol_name(&object.symbols[0]), expected);
+                    assert_eq!(object.symbol_name(&object.symbols.at(0)), expected);
                 }
             }
         }

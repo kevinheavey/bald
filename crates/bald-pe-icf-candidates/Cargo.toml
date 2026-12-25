@@ -11,14 +11,13 @@ rust-version.workspace = true
 [dependencies]
 bald-par.workspace = true
 rayon.workspace = true
-bald-relink-reuse.workspace = true
 bald-coff.workspace = true
 bald-coff-types.workspace = true
 bald-icf-partition.workspace = true
 bald-pe-comdat.workspace = true
 bald-pe-icf-types.workspace = true
 bald-pe-write-types.workspace = true
-rustc-hash.workspace = true
+twox-hash.workspace = true
 bald-parallel-write.workspace = true
 
 [lints]

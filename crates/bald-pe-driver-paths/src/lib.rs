@@ -246,6 +246,10 @@ impl DefaultLibraryCache {
         }
     }
 
+    /// Look at the paths loaded by every worker, ahead of the requests.
+    pub fn index_loaded(&mut self, par: &Par) {
+        self.loaded.index(par);
+    }
     pub fn mark_loaded(&mut self, path: &Path, whole: bool) {
         if let Some(name) = self.note_loaded(path, whole) {
             self.supplied_names.insert(name);
@@ -306,6 +310,9 @@ pub struct LibraryRequests<'o>(Vec<(&'o str, u16, Vec<Directive<'o>>)>);
 type Directive<'o> = (DirectiveOption, Option<&'o [u8]>);
 
 impl<'o> LibraryRequests<'o> {
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
     pub fn of(par: &Par, objects: &'o [ParsedCoff<'_>]) -> Self {
         use DirectiveOption::{DefaultLib, DisallowLib, InferAsanLibs, NoDefaultLib};
         let relevant = DefaultLib.mask() | NoDefaultLib.mask() | DisallowLib.mask() | InferAsanLibs.mask();
