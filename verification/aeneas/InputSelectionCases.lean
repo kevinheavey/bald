@@ -46,6 +46,9 @@ def DirectoryLast : List (Option (Bool × Nat)) := [0#usize,1#usize,2#usize,3#us
   | .ok (some (.Usual at_)) => some (false,at_.val)
   | _ => none
 
+def MarkerPlain := match (sysroot_marker (toStr "$SYSROO/lib")).match with | .ok n => some n.val | _ => none
+def MarkerName := match (sysroot_marker (toStr "$SYSROOT/lib")).match with | .ok n => some n.val | _ => none
+
 /-- A place for a name of a script, as numbers. -/
 def spot : ScriptPlace Std.Usize Std.Usize Std.Usize → Nat × Nat
   | .Near a => (0,a.val)

@@ -21,6 +21,29 @@ pub fn x86_64_dirs() -> [&'static str; 12] {
     ]
 }
 
+/// How many bytes in front of a path stand for the sysroot: one for `=`, eight for `$SYSROOT`, and none otherwise.
+pub fn sysroot_marker(path: &[u8]) -> usize {
+    if path.is_empty() {
+        return 0;
+    }
+    if path[0] == b'=' {
+        return 1;
+    }
+    if path.len() >= 8
+        && path[0] == b'$'
+        && path[1] == b'S'
+        && path[2] == b'Y'
+        && path[3] == b'S'
+        && path[4] == b'R'
+        && path[5] == b'O'
+        && path[6] == b'O'
+        && path[7] == b'T'
+    {
+        return 8;
+    }
+    0
+}
+
 /// A directory of a search, by its place in the list that it is from.
 pub enum Directory {
     /// From the command or a script.

@@ -74,9 +74,8 @@ pub fn native_path(bytes: &[u8]) -> Result<PathBuf, String> {
 
 /// The path after an explicit sysroot prefix, as written.
 pub fn sysroot_rest(input: &Path) -> Option<Cow<'_, Path>> {
-    let bytes = input.as_os_str().as_encoded_bytes();
-    let prefix = ["=", "$SYSROOT"].into_iter().find(|prefix| bytes.starts_with(prefix.as_bytes()))?;
-    Some(skip_ascii(input, prefix.len()))
+    let marker = bald_input_selection::sysroot_marker(input.as_os_str().as_encoded_bytes());
+    (marker > 0).then(|| skip_ascii(input, marker))
 }
 
 /// `path` without its first `count` characters, which must be ASCII. The rest keeps the host's path encoding.

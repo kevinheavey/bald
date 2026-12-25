@@ -2,6 +2,7 @@ import CommandGathered
 import LinkReferenceNoted
 import BaldStages
 import LibraryDirs
+import SysrootMarker
 
 /-! Stage 90 as one function: the inputs and options that Bald reads from a command, and the claim
 `ArgumentsClaim` for the commands that `Handled` allows. -/
@@ -19,12 +20,13 @@ structure Driver (σ : Type) [bald_args.Foreign σ] where
   first : bald_args_state.ParseState (σ := σ)
   before : bald_args_plain.words.Before (σ := σ)
   start : BaldStageCommand.First first before
-  /-- After the directories `own` of the command, Bald searches its usual ones, whose names are `system`, or none
-  after `-nostdlib`. They are below `base`, the directory of `--sysroot`. Then come the directories `more` of the scripts so far.
+  /-- Bald puts the directory `base` of `--sysroot` in front of a directory of the command as `bald_input_selection::sysroot_marker` says,
+  which makes `own` out of `named`. After the directories `own`, Bald searches its usual ones, whose names are `system`, or none
+  after `-nostdlib`. They are below `base` too. Then come the directories `more` of the scripts so far.
   `bald_input_selection::directory` gives the order. -/
-  search : ∀ files (base : String) (own system : List String),
+  search : ∀ files (base : String) (named own system : List String), List.Forall₂ (SysrootMarker.Placed base) named own →
     (system = [] ∨ ∃ a, bald_input_selection.x86_64_dirs = ok a ∧ List.Forall₂ LibraryReference.Bytes a.val system) →
-    ∀ more dirs, LibraryDirs.Listed (own.map (rooted base)) (system.map (base ++ ·)) more dirs → Search files dirs
+    ∀ more dirs, LibraryDirs.Listed own (system.map (base ++ ·)) more dirs → Search files dirs
 
 /-- The usual directories, unless the command has `-nostdlib`. -/
 def usual (b : CommandOptions.Bald σ) : List String :=
@@ -64,7 +66,9 @@ def Driver.look (d : Driver σ) (files : Files) (b : CommandOptions.Bald σ) (ow
   base := root b
   closed := b.common.information.no_standard_libraries
   start := own.map (rooted (root b)) ++ (usual b).map (root b ++ ·)
-  of more := d.search files (root b) own _ (by
+  of more := d.search files (root b) own _ _ (by
+    rw [List.forall₂_map_right_iff]
+    exact List.forall₂_same.mpr fun p _ => SysrootMarker.placed _ p) (by
     unfold usual
     split
     · exact .inl rfl

@@ -3438,6 +3438,9 @@ do for a covered line.
   `CommandClaim` had assumed a search that Bald does not make. Now `Driver` gives Bald's search `x86_64_dirs` itself.
   `directory` tells the search which directory is next: those of the command, then the usual ones, then those of scripts, and
   nothing after the last one (`directory_order`). `Driver` takes the order from it (`Listed`).
+- [SysrootMarker](../verification/aeneas/SysrootMarker.lean) in the same entry: `sysroot_marker` gives the length of a leading `=` or
+  `$SYSROOT`, which are the bytes that the reference replaces by the directory of `--sysroot` (`marker_exact`). Bald asks it
+  for `-L`, inputs and names in scripts, which used to compare the bytes in two places, one of which lost names that are not UTF-8.
 
 The covered words are listed in the tables `scopes`, `sections`, `removals`, `kinds`, `operands`, `settings`, `names`, `choices`,
 `requests` and `askers`. `keywords`
