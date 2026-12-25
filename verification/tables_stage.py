@@ -315,7 +315,9 @@ def damages(data):
     if f.value(29):
         yield "search path of the older kind", "search paths", f.changed("<Q", f.place(29), 15)
     if f.value(30) is not None:
-        for bit, part in {8: "binding time", 2: "search order", 1: "flags"}.items():
+        # A program is the first place where the loader looks anyway, so the search order changes nothing there.
+        library = data[16] == 3 and not (f.value(0x6ffffffb) or 0) & 0x08000000
+        for bit, part in {8: "binding time", **({2: "search order"} if library else {}), 1: "flags"}.items():
             # Other tags can say the same.
             if not (bit == 8 and (f.value(24) is not None or (f.value(0x6ffffffb) or 0) & 1) or bit == 2 and f.value(16) is not None):
                 yield f"flag {bit}", part, f.changed("<Q", f.place(30)+8, f.value(30) ^ bit)
