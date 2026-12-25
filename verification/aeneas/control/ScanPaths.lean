@@ -174,20 +174,20 @@ def deferredSite (t : Table) := writes t [
   (15,"_24",.call "alloc::vec::{alloc::vec::Vec<T>}::push" [.move "_25" .other,.move "_28" .other])]
 
 def nonallocInputs (t : Table) := writes t [
-  (384,"_692",.use (.copy "_7.prepare.gc_sections" .bool)),
-  (397,"_716",.use (.copy "_709" .bool)),
-  (398,"_718",.other "&_699"),
-  (398,"_717",.call "alloc::vec::{alloc::vec::Vec<T>}::is_empty" [.move "_718" .other]),
-  (401,"_727",.other "&_699"),
-  (402,"_729",.use (.copy "_56" .bool)),
-  (402,"_728",.not (.move "_729" .bool)),
-  (402,"_719",.call "bald_layout_dyn_inputs::nonalloc::referenced"
-    [.move "_720" .other,.move "_721" .other,.move "_722" .other,.move "_723" .other,
-     .move "_724" .other,.move "_728" .bool]),
-  (403,"_731",.other "&two-phase-mut _622"),
-  (403,"_732",.use (.move "_719" .other)),
-  (403,"_730",.call "alloc::vec::{impl core::iter::traits::collect::Extend<T> for alloc::vec::Vec<T>}::extend"
-    [.move "_731" .other,.move "_732" .other])]
+  (405,"_731",.use (.copy "_7.prepare.gc_sections" .bool)),
+  (418,"_755",.use (.copy "_748" .bool)),
+  (419,"_757",.other "&_738"),
+  (419,"_756",.call "alloc::vec::{alloc::vec::Vec<T>}::is_empty" [.move "_757" .other]),
+  (422,"_766",.other "&_738"),
+  (423,"_768",.use (.copy "_56" .bool)),
+  (423,"_767",.not (.move "_768" .bool)),
+  (423,"_758",.call "bald_layout_dyn_inputs::nonalloc::referenced"
+    [.move "_759" .other,.move "_760" .other,.move "_761" .other,.move "_762" .other,
+     .move "_763" .other,.move "_767" .bool]),
+  (424,"_770",.other "&two-phase-mut _661"),
+  (424,"_771",.use (.move "_758" .other)),
+  (424,"_769",.call "alloc::vec::{impl core::iter::traits::collect::Extend<T> for alloc::vec::Vec<T>}::extend"
+    [.move "_770" .other,.move "_771" .other])]
 
 def sections : IO Unit := do
   require fn_dropped [(0,"::DROPPED")]
@@ -265,14 +265,14 @@ def sections : IO Unit := do
     (85,"_117",.call "bald_undefined_references::{bald_undefined_references::Locations}::push"
       [.move "_118" .other,.move "_119" .other,.int .usize 0]),
     (35,"_153",.construct "bald_resolve_types::Definition" (some 0) [])]
-  require fn_gather [(396,"::any"),(398,"::is_empty")]
+  require fn_gather [(417,"::any"),(419,"::is_empty")]
   sequences "non-allocated imports" fn_gather 3
-    (fun b => [(384,bit (b 0)),(397,bit (b 1)),(399,bit (b 2))])
+    (fun b => [(405,bit (b 0)),(418,bit (b 1)),(420,bit (b 2))])
     (fun b => if b 0 && b 1 && !b 2 then ["find","extend"] else [])
-    [(402,"::nonalloc::referenced","find"),(403,"::extend","extend")]
-    {entry := 384,stop := [417]} [384,397,399]
+    [(423,"::nonalloc::referenced","find"),(424,"::extend","extend")]
+    {entry := 405,stop := [438]} [405,418,420]
   rejectChanges data_fn_gather nonallocInputs [
-    (384,"_692",.use (.bool true)),(402,"_728",.use (.move "_729" .bool))]
+    (405,"_731",.use (.bool true)),(423,"_767",.use (.move "_768" .bool))]
 
 def collect : IO Unit := do
   -- Only links with an IFUNC take the loop that asks what one needs, and the target's hook runs after that.
