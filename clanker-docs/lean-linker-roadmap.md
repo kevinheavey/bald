@@ -1514,6 +1514,7 @@ These parts have no proof about Rust yet:
   [OrdinaryOrder](../verification/aeneas/OrdinaryOrder.lean) does the same for the whole of `order_sections` and its rank rules. `assign_addresses` first calls `ordinary::route`
   and returns what it gives (`link_route`). Only this one call is not translated, as Charon needs more than 8 GB for the whole function.
   [SegmentNumbers](../verification/aeneas/SegmentNumbers.lean) covers the new numbers that segments and notes get when empty sections leave the order.
+  [Addressed](../verification/aeneas/Addressed.lean) proves that nothing changes sections and segments between the address stage and that step.
   Open: the drivers around them,
   `bald-layout-assign`, `bald-layout-assign-sections` and
   `bald-layout-assign-finish`. They have to carry the results of the proved functions into the finished `Layout` unchanged.
