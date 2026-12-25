@@ -63,6 +63,7 @@ mod replaced_object_data_bounds;
 mod resize_hash;
 mod route_admission;
 mod runtime_relink_differential;
+mod runtime_relink_tables;
 mod selection_precision;
 mod sparse_words;
 mod stable_proof_fields;
