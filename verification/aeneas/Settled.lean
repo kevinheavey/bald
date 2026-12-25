@@ -154,29 +154,46 @@ theorem own_takes {own : Own} (good : Good own) (kinds : Slice Std.Usize) (size 
         refine Gives.ret ⟨put.1,put.2.1,?_⟩
         rw [← same]; exact put.2.2
 
+/-- A range is taken, if there is room to note it. -/
+theorem pushed {taken : Taken} {ranges : List (Std.U64 × Std.U64)} (has : TakenSpans.Good taken ranges) (r : Std.U64 × Std.U64) :
+    Gives (taken.push r) fun t => TakenSpans.Good t (ranges ++ [r]) := by
+  intro t ran
+  have few : ranges.length < Std.Usize.max := by
+    have ran := ran
+    unfold Taken.push at ran
+    obtain ⟨v,add,_⟩ := PartialLoop.bound ran
+    have add := PartialLoop.pushed _ add
+    have := v.property
+    rw [show v.val = _ from add,← has.all] at *
+    simp at this
+    omega
+  obtain ⟨t',run,good⟩ := TakenSpans.push_good has r few
+  obtain rfl : t' = t := by rw [run] at ran; simpa using ran
+  exact good
+
 /-- **Where a section goes that does not stay.** It is at its alignment, and it is one of the claims `again` and `fresh`: its bytes
 are cut from an old place of its object, which `taken` has then, or from the start of the segment's unused end. -/
 theorem settled {own : Own} (good : Good own) (kinds : Slice Std.Usize) (size align : Std.U64) (end_ : cursor.Cursor)
     (valid : end_.next ≤ end_.end) {taken : Taken} {ranges : List (Std.U64 × Std.U64)} (has : TakenSpans.Good taken ranges)
-    (few : ranges.length < Std.Usize.max) (l : ReplacedRooms.Land) (s : ReplacedRooms.State) (free : s.free = places own.val)
+    (l : ReplacedRooms.Land) (s : ReplacedRooms.State) (free : s.free = places own.val)
     (before after : List Span) (unused : s.unused = before ++ ⟨end_.next.val,end_.end.val⟩ :: after) :
     Gives (own.settle kinds (size,align) end_ taken) fun r => ∀ p, r.1 = .Ok p → max align.val 1 ∣ p.val ∧
       ∃ t : ReplacedRooms.State, ReplacedRooms.Claims l s ⟨p.val,p.val + size.val⟩ t ∧
-        t.object = s.object ∧ t.claimed = ⟨p.val,p.val + size.val⟩ :: s.claimed ∧ Good r.2.1 ∧ t.free = places r.2.1.val ∧
-        t.unused = before ++ ⟨r.2.2.1.next.val,r.2.2.1.end.val⟩ :: after ∧
-        (TakenSpans.Good r.2.2.2 (ranges ++ [(p,size)]) ∧ r.2.2.1 = end_ ∨ r.2.2.2 = taken ∧ t.free = s.free) := by
+        t.object = s.object ∧ t.next = s.next ∧ t.claimed = ⟨p.val,p.val + size.val⟩ :: s.claimed ∧ Good r.2.1 ∧ t.free = places r.2.1.val ∧
+        t.unused = before ++ ⟨r.2.2.1.next.val,r.2.2.1.end.val⟩ :: after ∧ r.2.2.1.next ≤ r.2.2.1.end ∧
+        (TakenSpans.Good r.2.2.2 (ranges ++ [(p,size)]) ∨ r.2.2.2 = taken ∧ ∃ x ∈ s.unused, Within ⟨p.val,p.val + size.val⟩ x) := by
   unfold Own.settle
   -- With no old place, the cursor gives one.
   have new {own' : Own} (good' : Good own') (same : places own'.val = places own.val) (r : core.result.Result Std.U64 String)
       (end' : cursor.Cursor) (ran : cursor.Cursor.take end_ size align = ok (r,end')) (p : Std.U64) (is : r = .Ok p) :
       max align.val 1 ∣ p.val ∧
       ∃ t : ReplacedRooms.State, ReplacedRooms.Claims l s ⟨p.val,p.val + size.val⟩ t ∧
-        t.object = s.object ∧ t.claimed = ⟨p.val,p.val + size.val⟩ :: s.claimed ∧ Good own' ∧ t.free = places own'.val ∧
-        t.unused = before ++ ⟨end'.next.val,end'.end.val⟩ :: after ∧
-        (TakenSpans.Good taken (ranges ++ [(p,size)]) ∧ end' = end_ ∨ taken = taken ∧ t.free = s.free) := by
+        t.object = s.object ∧ t.next = s.next ∧ t.claimed = ⟨p.val,p.val + size.val⟩ :: s.claimed ∧ Good own' ∧ t.free = places own'.val ∧
+        t.unused = before ++ ⟨end'.next.val,end'.end.val⟩ :: after ∧ end'.next ≤ end'.end ∧
+        (TakenSpans.Good taken (ranges ++ [(p,size)]) ∨ taken = taken ∧ ∃ x ∈ s.unused, Within ⟨p.val,p.val + size.val⟩ x) := by
     subst is
-    obtain ⟨dvd,claims⟩ := OwnRooms.fresh_claims end_ size align valid ran l s before after unused
-    exact ⟨dvd,_,claims,rfl,rfl,good',by rw [same]; exact free,rfl,.inr ⟨rfl,rfl⟩⟩
+    obtain ⟨dvd,claims,left,within⟩ := OwnRooms.fresh_claims end_ size align valid ran l s before after unused
+    exact ⟨dvd,_,claims,rfl,rfl,rfl,good',by rw [same]; exact free,rfl,left,.inr ⟨rfl,_,by rw [unused]; simp,within⟩⟩
   show Gives (if (size != 0#u64) = true then _ else _) _
   split
   · refine Gives.step fun ⟨o,own'⟩ ran => ?_
@@ -188,11 +205,10 @@ theorem settled {own : Own} (good : Good own) (kinds : Slice Std.Usize) (size al
       obtain ⟨dvd,r,mem,within,cut⟩ := post
       refine Gives.step fun taken' push => Gives.ret fun q is => ?_
       obtain rfl : p = q := by simpa using is
-      obtain ⟨t',run,has'⟩ := TakenSpans.push_good has (p,size) few
-      obtain rfl : t' = taken' := by rw [run] at push; simpa using push
       exact ⟨dvd,_,.again s _ r (places own'.val) (by rw [free]; exact mem) within (by rw [free]; exact cut) good'.apart,
-        rfl,rfl,good',rfl,unused,.inl ⟨has',rfl⟩⟩
+        rfl,rfl,rfl,good',rfl,unused,valid,.inl (pushed has _ _ push)⟩
   · exact Gives.step fun ⟨r,end'⟩ ran => Gives.ret fun p is => new good rfl r end' ran p is
 
+#print axioms pushed
 #print axioms settled
 end Settled

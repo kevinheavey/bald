@@ -2,7 +2,7 @@ import SpanRooms
 import Straight
 import IteratorStream
 import SpanFront
-import ReplacedRooms
+import ReplacedExample
 
 /-! The places that an object leaves, which its new sections take again. Each section gets aligned room inside of one place,
 and no two get the same byte. -/
@@ -427,14 +427,15 @@ theorem fresh_claims (c : cursor.Cursor) (n a : Std.U64) (valid : c.next ≤ c.e
     (ran : c.take n a = ok (.Ok p,c')) (l : ReplacedRooms.Land) (s : ReplacedRooms.State) (before after : List ReplacedRooms.Span)
     (is : s.unused = before ++ ⟨c.next.val,c.end.val⟩ :: after) :
     max a.val 1 ∣ p.val ∧ ReplacedRooms.Claims l s ⟨p.val,p.val + n.val⟩
-      { s with claimed := ⟨p.val,p.val + n.val⟩ :: s.claimed, unused := before ++ ⟨c'.next.val,c'.end.val⟩ :: after } := by
+      { s with claimed := ⟨p.val,p.val + n.val⟩ :: s.claimed, unused := before ++ ⟨c'.next.val,c'.end.val⟩ :: after } ∧
+      c'.next ≤ c'.end ∧ ReplacedRooms.Within ⟨p.val,p.val + n.val⟩ ⟨c.next.val,c.end.val⟩ := by
   obtain ⟨⟨o,d⟩,run,post⟩ := returns (appendExact c n a valid)
   obtain ⟨rfl,rfl⟩ : o = .Ok p ∧ d = c' := by rw [run] at ran; simpa using ran
   obtain ⟨⟨low,dvd,_⟩,next,within,stop⟩ := post
   have within : d.next.val ≤ d.end.val := within
   have stop : d.end.val = c.end.val := congrArg UScalar.val stop
   simp only at next low dvd
-  refine ⟨Nat.dvd_of_mod_eq_zero (by simpa [Mir.Request.a,Nat.max_comm] using dvd),?_⟩
+  refine ⟨Nat.dvd_of_mod_eq_zero (by simpa [Mir.Request.a,Nat.max_comm] using dvd),?_,within,low,by simp only; omega⟩
   rw [next,stop]
   exact .fresh s _ before after ⟨c.next.val,c.end.val⟩ is ⟨low,by simp only; omega⟩ (Nat.le_add_right _ _)
 
