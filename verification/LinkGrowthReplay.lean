@@ -57,6 +57,9 @@ private def owner (v : Invocation) : Except String (Nat × Owner) := do
 
 private def roundUp (n page : Nat) := ((n+page-1)/page)*page
 
+/-- Room for `n` bytes to change in: four times as much, within limits. -/
+private def room (n least most : Nat) : Nat := min most (max least (4*n))
+
 /-- The first replacement layout with retained EH tables, no dynamic
 tables, and a trailing extensible string table. Check this layout's
 section inventory before using its reserve formulas. -/
@@ -74,11 +77,14 @@ private def initial (b : ByteArray) (f : FileInfo) : Except String Window := do
   let loads := (List.range (number b 56 2)).map (fun i => ph+56*i) |>.filter (fun p => number b p 4 == 1)
   let page := loads.foldl (fun n p => max n (number b (p+48) 8)) 4096
   let top := loads.foldl (fun n p => max n (number b (p+16) 8 + number b (p+40) 8)) 0
-  let file := max b.size (endNames+strings.size/4+65536)
+  let file := max b.size (endNames+strings.size/4+room strings.size (2^14) (2^16))
   let sizes := sections.map Section.size
-  let code := roundUp (max (sizes[1]?.getD 0 / 2) (2*2^20)) page
-  let read := roundUp (65536+2^20) page
-  let data := roundUp (max ((sizes[4]?.getD 0 + sizes[5]?.getD 0)/4) (2^18)) page
+  let text := sizes[1]?.getD 0
+  let written := sizes[4]?.getD 0 + sizes[5]?.getD 0
+  let code := roundUp (max (text/2) (room text (2^19) (2^21))) page
+  -- Dynamic relocations, then constants, of which this layout has none.
+  let read := roundUp (65536 + room 0 (2^18) (2^20)) page
+  let data := roundUp (max (written/4) (room written (2^16) (2^18))) page
   let base := roundUp top page + page + code + read
   return ⟨base,roundUp file page + code + read,⟨base,base+data⟩⟩
 
