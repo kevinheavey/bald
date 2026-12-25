@@ -309,7 +309,7 @@ opaque = ["crate::_::resolvers", "crate::_::local_entry", "bald_resolve_types::_
 labels = true
 arbitrary = true
 cases = "DynamicRowsCases"
-modules = { Straight = [], PartialLoop = [], DynamicRows = ["imported", "placed", "defined"], CopiedRows = ["aliased", "copied", "undefined", "fixed", "common"], PlacedSection = ["section_at_in", "defined"], LinkerRows = ["linked", "kept"] }
+modules = { Straight = [], PartialLoop = [], DynamicRows = ["imported", "placed", "defined"], CopiedRows = ["aliased", "copied", "undefined", "fixed", "common"], PlacedSection = ["section_at_in", "numbered"], LinkerRows = ["linked", "kept"], IndirectRows = ["indirect", "resolver_at", "exports"] }
 
 [output-dyn-entry.models]
 "anyhow.Error" = "Unit"

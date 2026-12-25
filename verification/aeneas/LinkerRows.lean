@@ -80,7 +80,7 @@ theorem linked (r : Records (σ := σ)) (gidx : GlobalId) (off : DynStringOffset
       exact placed ran
   exact ⟨aliases,resolver,script,asked,script_,rfl,rfl,both.1,both.2⟩
 
-/-- The row says that the symbol is defined, unless a script leaves it undefined. `marker` and `pointer` are as in `PlacedSection.defined`. -/
+/-- The row says that the symbol is defined, unless a script leaves it undefined. `marker` and `pointer` are as in `PlacedSection.numbered`. -/
 theorem kept (r : Records (σ := σ)) (rows : ∀ e ∈ r.by_addr.val, e.2.2 ≠ 0#u16) (gidx : GlobalId) (off : DynStringOffset) (g : Global)
     (plain : Plain r gidx) (at_ : r.resolution.globals.val[number gidx]? = some g) (def_ : g.def = .LinkerDefined)
     (marker : ∀ i n, std.collections.hash.map.HashMap.get (core.borrow.Borrow.Blanket GlobalId) GlobalId.Insts.CoreCmpEq r.marker_sections gidx =
@@ -91,7 +91,7 @@ theorem kept (r : Records (σ := σ)) (rows : ∀ e ∈ r.by_addr.val, e.2.2 ≠
         ok (.Ok i) := by
   refine Gives.imp (linked r gidx off g plain at_ def_) fun s made sym eq => ?_
   obtain ⟨_,_,script,_,_,_,_,_,placed⟩ := made sym eq
-  exact PlacedSection.defined r rows gidx g marker pointer script _ _ _ placed
+  exact PlacedSection.numbered r rows gidx g marker pointer script _ _ _ placed
 
 #print axioms linked
 #print axioms kept

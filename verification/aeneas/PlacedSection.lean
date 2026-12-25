@@ -304,7 +304,7 @@ theorem first (r : Records (σ := σ)) : Gives (Records.first_section r) (· ≠
 
 /-- The section of a symbol that the linker or a script defines. It is zero, which leaves the symbol undefined, only where a script does.
 `marker` and `pointer` are about sections that must have a header: the one whose start or end a marker names, and `.sdata`. -/
-theorem defined (r : Records (σ := σ)) (rows : ∀ e ∈ r.by_addr.val, e.2.2 ≠ 0#u16) (gidx : GlobalId) (g : Global)
+theorem numbered (r : Records (σ := σ)) (rows : ∀ e ∈ r.by_addr.val, e.2.2 ≠ 0#u16) (gidx : GlobalId) (g : Global)
     (marker : ∀ i n, std.collections.hash.map.HashMap.get (core.borrow.Borrow.Blanket GlobalId) GlobalId.Insts.CoreCmpEq r.marker_sections gidx =
       ok (some (some i)) → Slice.index_usize r.sec_shndx i = ok n → n ≠ 0#u16)
     (pointer : Gives (Records.global_pointer_section r) (· ≠ 0#u16))
@@ -339,5 +339,5 @@ theorem defined (r : Records (σ := σ)) (rows : ∀ e ∈ r.by_addr.val, e.2.2 
     · exact some_ fun n got => marker _ n asked got
 
 #print axioms section_at_in
-#print axioms defined
+#print axioms numbered
 end PlacedSection

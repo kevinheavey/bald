@@ -2358,13 +2358,14 @@ The tables that Bald writes for the loader (dynamic symbols and strings, hash ta
   - Each symbol gets the row of `.dynsym` that layout gave it (`SymbolPlaces.placed`).
   - What the row says, for x86-64: symbols of libraries and of objects, copied variables and their other names, common and undefined symbols and fixed values (`DynamicRows`, `CopiedRows`).
     Symbols of the linker and of scripts have the value from layout and are defined, unless a script leaves them undefined (`LinkerRows`).
+    An indirect function has the address of its resolver, or is an ordinary function at its PLT entry (`IndirectRows`).
   - The rows, the strings and the path of the loader get to their places in the file, and no other byte changes (`DynamicPayload`).
   - The SysV hash table: a loader finds every symbol through it.
   - The names of the symbols in small links, and the order of the symbols: the hash tables cover every one with an address (`SymbolNames`, `LookupNames`, `SymbolOrder`).
 - **Joined with the claim's reader:** the two version tables (`SystemLinkVersionBytes`) and both hash tables (`DynGnuTable`, `DynSysvTable`).
 
 **Next**
-- The remaining rows of `.dynsym`: indirect functions (`resolvers`), the type of a linker's symbol, and `st_other` for PowerPC (`local_entry`).
+- The remaining parts of `.dynsym`'s rows: which aliases export a resolver (`resolvers`), the type of a linker's symbol, and `st_other` for PowerPC (`local_entry`).
 - The names in the string table: `name_symbols` and `insert_participating` are proved (`SymbolNames`, `LookupNames`), and the texts for the loader are (`LoaderNames`). Open are `build_large` and
   `compact_symbol_names`.
 - Join the parts with `TablesClaim`.
