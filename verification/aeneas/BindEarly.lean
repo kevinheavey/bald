@@ -38,8 +38,8 @@ theorem Joined.ranked {read base} {shown : Nat → Nat → Option (Walk.Global (
   cases some_
 
 /-- **Every global of the walk keeps its number and its section.** -/
-theorem sections_stay {may bounds xs shards gs shards' gs'} (tabled : Tabled look spell shards gs)
-    (s : Settled look spell may bounds xs shards gs shards' gs') (ranked : ∀ g ∈ gs, (placedAt g.def).isSome → g.rank ≠ 0#u8)
+theorem sections_stay {may must bounds xs shards gs shards' gs'} (tabled : Tabled look spell shards gs)
+    (s : Settled look spell may must bounds xs shards gs shards' gs') (ranked : ∀ g ∈ gs, (placedAt g.def).isSome → g.rank ≠ 0#u8)
     (free : Unbound spell bounds xs gs) {i : Nat} {g : Assign.Global (σ := σ)} (here : gs[i]? = some g) :
     ∃ g', gs'[i]? = some g' ∧ spell g'.name = spell g.name ∧ placedAt g'.def = placedAt g.def := by
   have mem := List.mem_of_getElem? here
