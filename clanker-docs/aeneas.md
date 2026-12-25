@@ -2276,8 +2276,11 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   [UnwindRead](../verification/UnwindRead.lean) asks for, so the unwinder reads the same rows, in every kind of output.
 - [FrameRoom](../verification/aeneas/FrameRoom.lean) is about the room that the layout leaves for the search table in `.eh_frame_hdr`
   (`bald-layout-unwind`). By `table_size_exact`, a table for fewer than 2^32 functions gets exactly the bytes of its header and rows. By
-  `settle_exact`, the number of functions that the layout settled on replaces that of the collector, and the table stays. Not proved: that `attach_eh_frame`,
-  which translates, stores this size.
+  `settle_exact`, the number of functions that the layout settled on replaces that of the collector, and the table stays.
+- [FrameAttach](../verification/aeneas/FrameAttach.lean) is about the function that makes this room, `attach_eh_frame`. By `keeps`, it changes the unwind records only
+  as `settle` does, so the fragments and their size are those of the collector. By `room`, `.eh_frame` gets the size of the records and `.eh_frame_hdr` that of the
+  search table, and without `.eh_frame` there are no records. `room` assumes that `OutSecs::get_default_sec` returns a section with the requested name and
+  keeps the names and sizes of the others (`Adds`), which follows from `OutputLookup.get_exact` in links without a linker script.
 - [PltRecord](../verification/aeneas/PltRecord.lean) is about the record that Bald adds for its own x86-64 PLT (`bald-plt-unwind`). By `described`, its bytes are the
   header of GNU as, unless an input has that one, the distance to the header and the instructions for this kind of PLT. By `decoded`, these are the instructions of
   [SystemLinkPltFrames](../verification/SystemLinkPltFrames.lean), which find the caller from everywhere in the PLT. By `relocated`, the record gets the distance
@@ -2404,9 +2407,12 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   [FrameHeadless](../verification/aeneas/FrameHeadless.lean) does the same without an index, and [FrameBare](../verification/aeneas/FrameBare.lean) for a link without records.
   [FrameOrdinary](../verification/aeneas/FrameOrdinary.lean) covers ordinary mode, where the reference checks the records but leaves them out of the program.
   By `gave`, each unwind section that the reference takes in a static link has readable records or is an end mark. `sizes` gets from this that the collector succeeds, in both modes.
-  [FrameServedWitness](../verification/aeneas/FrameServedWitness.lean) is an example for `write_records`: an object file of 688 bytes that the reference accepts.
-  By `served`, the hypotheses of `found` and `threads_exact` hold together for it. There is no such example yet for `joined` and the other theorems that give `Writer`,
-  so what they assume of layout and the stages could still contradict itself.
+  [FrameObject](../verification/aeneas/FrameObject.lean) has an object file of 688 bytes that the reference accepts. By `gathers`
+  ([FrameCollectedWitness](../verification/aeneas/FrameCollectedWitness.lean)), the hypotheses of `reference_records` hold together for it. By `collected_written`
+  ([FrameServedWitness](../verification/aeneas/FrameServedWitness.lean)), so do those of `found` and `threads_exact`, for the records that the collector returned.
+  By `shipped` and `delivers` ([FrameShippedWitness](../verification/aeneas/FrameShippedWitness.lean)), `Shipped` holds for a stage that runs `write_eh_frame` on this
+  link, and the stage writes the record and its index into a file of zeros as `FrameClaims.Stored` asks.
+  There is no such example yet for `joined` and the other theorems that give `Writer`, so what they assume of the other stages could still contradict itself.
 - [FrameInputs](../verification/aeneas/FrameInputs.lean): the FDEs that the reference takes from the inputs satisfy
   `Regular` when they all follow one shared CIE, as they do in Bald's output.
 - [FrameCovers](../verification/aeneas/FrameCovers.lean): each of these FDEs lies in one live, executable

@@ -89,17 +89,18 @@ theorem script {files args d} (asks : Asks files args d) : d.request.options.scr
 /-- Every program that the reference selects has a target for each field. -/
 theorem Selects.scanned {files args d t} (asks : Asks files args d) (h : Selects d t) : Scanned t := by
   have plain := script asks
-  obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,facts⟩ := asks
-  have unread : Targets.Unread _ := fun ms rm i ps xs ok => (facts ms rm i ps xs ok).2.2.1
+  have unread : Targets.Unread d.request d.reading := by
+    obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,facts⟩ := asks
+    exact fun ms i ps xs members ok => (facts ms i ps xs members ok).2.2.1
   cases h with
-  | ordinary _ found =>
-    obtain ⟨sound,covered⟩ := Targets.ordinary found unread
+  | ordinary on found =>
+    obtain ⟨sound,covered⟩ := Targets.ordinary found ((show d.reading = .reference by simp [LinkReference.Equivalence.Demand.reading,on]) ▸ unread)
     refine ⟨sound,?_,fun _ none => nomatch none⟩
     change covers _ (blank _ (_ ++ [])) _ = true
     rw [List.append_nil]
     exact covered
-  | runtime _ found =>
-    obtain ⟨sound,covered,inside⟩ := Targets.runtime found plain unread
+  | runtime on found =>
+    obtain ⟨sound,covered,inside⟩ := Targets.runtime found plain ((show d.reading = .runtime by simp [LinkReference.Equivalence.Demand.reading,on]) ▸ unread)
     exact ⟨sound,covered,fun _ same block => by cases same; exact inside block⟩
 
 theorem Understood.knows {s : Stages σ} {files args d xs raw m p t}
@@ -169,15 +170,17 @@ theorem readable_of {files args d} (asks : Asks files args d) (linked : Linked f
       rename_i i ps a decoded
       exact ⟨i,ps,ms,a,members,decoded⟩
 
-theorem Decoded.reads {d : Demand} {own opt i ps} (named : Supplied d own opt) (read : Decoded d opt i ps) :
-    Broken.Reads d.reading d.request opt i ps := by
-  obtain ⟨defs,hidden,rfl,reserved,_⟩ := named
+theorem Decoded.reads {d : Demand} {own opt i ps} (named : Supplied d own opt) (read : Decoded d opt i ps)
+    (free : ∀ i₀ ps₀, Decoded d d.request.options i₀ ps₀ → ∀ n, own n → ∀ t, LinkPlan.oracle i₀ (key n) = some t →
+      Lost i₀ ps₀ t.sectionId ∨ ∀ p ∈ ps₀, p.block.id ≠ t.sectionId) : Broken.Reads d.reading d.request opt i ps := by
+  obtain ⟨defs,hidden,rfl,reserved,names⟩ := named
   obtain ⟨ms,a,members,decoded⟩ := read
-  exact ⟨⟨defs,d.request.options.markers,hidden,rfl,reserved⟩,ms,a,members,decoded⟩
+  exact ⟨ms,a,members,⟨defs,d.request.options.markers,hidden,rfl,fun x mem => ⟨reserved x mem,fun i₀ ps₀ a₀ read₀ =>
+    free i₀ ps₀ ⟨ms,a₀,members,read₀⟩ _ ((names _).mpr ⟨x,mem,rfl⟩)⟩⟩,decoded⟩
 
 theorem Decoded.plain {d : Demand} {i ps} (h : Broken.Reads d.reading d.request d.request.options i ps) :
     Decoded d d.request.options i ps := by
-  obtain ⟨_,ms,a,members,decoded⟩ := h
+  obtain ⟨ms,a,members,_,decoded⟩ := h
   exact ⟨ms,a,members,decoded⟩
 
 end BaldStage
