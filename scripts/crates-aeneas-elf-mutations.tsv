@@ -202,7 +202,7 @@ StoredBytes	output-apply-types	input-types:src/lib.rs	let start = shdr.sh_offset
 PlacedMerge	output-apply-types	layout-placement:src/lib.rs	MERGE.0 && self.offset <= u32::MAX as u64 {	MERGE.0 && self.offset < u32::MAX as u64 {	[some (some 7), some (some 4294967295), some none, some none]	[some (some 7), some none, some none, some none]	BaldStageTables	merge_exact
 NamesIndex	input-parse	elf64-view:src/lib.rs	first.u32_le::<40>() as usize)	first.u32_le::<44>() as usize)	[some 5, some 7]	[some 9, some 7]	ParseHeader	names_index
 Companion	input-parse	elf64-view:src/lib.rs	Some(index) => candidate == index && current	Some(index) => candidate != index && current	[some true, some false]	[some false, some true]	ParseSections	scan_ok
-Repaired	input-parse	input-scan:src/lib.rs	header.sh_addralign &= header.sh_addralign.wrapping_neg();	header.sh_addralign &= header.sh_addralign.wrapping_sub(1);	some [4, 16, 0]	some [8, 0, 0]	ParseSections	scan_ok
+Repaired	input-parse	input-parse-tables:src/normalize.rs	header.sh_addralign &= header.sh_addralign.wrapping_neg();	header.sh_addralign &= header.sh_addralign.wrapping_sub(1);	some [4, 16, 0]	some [8, 0, 0]	ParseSections	scan_ok
 LargeCommon	input-parse	input-parse-tables:src/lib.rs	symbol.st_shndx == 0xff02 && self	symbol.st_shndx == 0xfff2 && self	[some true, some false]	[some false, some true]	ParseSymbols	tables_ok
 GroupOrder	input-parse	input-parse-groups:src/lib.rs	let end = offsets[shard] + counts[shard];	let end = offsets[shard] + 1;	some ([1, 3, 0, 2], [0, 1, 2, 2, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4])	none	GroupShards	sharded
 GlobalRow	input-parse	input-parse-groups:src/lib.rs	        len: name.len() as u32,	        len: name.len() as u32 + 1,	some 2	some 3	GroupHashes	hashed_rows
@@ -241,6 +241,7 @@ TableEntry	input-parse	input-decompress:src/sections.rs	self.0.insert(index, val
 EagerDecoder	input-parse	input-decompress:src/lib.rs	sharded.map_or_else(|| self.decode(), Ok)	sharded.map_or_else(|| Err(literal("")), Ok)	false	true	ContentsRefuse	eager_fails
 ScannedName	input-parse	input-scan:src/rows.rs	[record[0], record[1], record[2], record[3]]	[record[1], record[0], record[2], record[3]]	some [2]	none	ArchiveRows	fill_hashed
 MarkedRow	input-parse	input-facts:src/member.rs	rows[index].flags |= flags & !GsymMeta::KIND_MASK;	rows[index].len |= flags & !GsymMeta::KIND_MASK;	some [3]	some [7]	NativeScan	add_flagged
+KeptTable	input-parse	input-scan:src/lib.rs	self.symbols = Some((i, sh));	self.symbols = Some((i + 1, sh));	some 3	some 4	WalkScan	note_of_file
 LinkedStrings	input-parse	elf64-view:src/lib.rs	self.record.u32_le::<40>()	self.record.u32_le::<44>()	some 5	some 9	NativeScan	scan_supplies
 LoadZeroTail	layout-segments	src/lib.rs	(!zero_filled || section.is_nobits())	(zero_filled || section.is_nobits())	some [(0, 1, 6), (2, 2, 6)]	some [(0, 2, 6)]	LoadGroups	grouped
 LoadWritable	layout-segments	src/lib.rs	rules.scriptless	!rules.scriptless	some [(0, 1, 7)]	some [(0, 0, 6), (1, 1, 7)]	LoadGroups	grouped

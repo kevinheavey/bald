@@ -135,8 +135,10 @@ structure SymbolsAre (t : bald_input_parse_tables.SymbolTables) (a : bald_input_
   first_global : a.first_global = t.first_global
 
 /-- What the parser relies on if a relink cache has rows for the object `a`: they are the rows that it computes without the cache.
-A cache finds a file by its size and by hashes of its symbols and section names, so this is false for a file whose hashes agree by chance
-with those of another. -/
+A cache takes a file for the one that it recorded if the path, the size, the modification time, the stamp of its inode and change time, and the hash of its symbols and
+section names agree (`belongs_exact` in CacheLookup). The string table isn't hashed. So this is an assumption about files: one that agrees in all of these has the same bytes. A rewrite within the clock tick of the last change keeps the times,
+so the parser records no usable stamp for a file that changed that recently (`changed_recently` in bald-input-name). What remains is a program that writes on through
+a shared mapping after the link read the file, and a file server whose clock is behind. -/
 structure CacheHolds (storage : bald_input_storage.LinkStorage (σ := σ)) (options : ParseOptions (σ := σ)) (a : bald_input_types.ObjectFile (σ := σ)) : Prop where
   globals : ∀ {hs t r c keys}, KeysOf storage keys → SymbolsAre t a → Asked options hs t r →
     r.tables = some c → List.Forall₂ (fun x m => Hashed keys t.strtab (Sym.st_name x) m) (t.symbols.val.drop t.first_global.val) c.globals.val

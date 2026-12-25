@@ -24,9 +24,9 @@ theorem mapped_all {T U F : Type} {fn : core.ops.function.FnMut F T U} {f : F} {
     refine .cons ?_ ih
     simp [core.iter.adapters.map.Map.next,step,call]
 
-theorem common_ok {storage} {l m : Slice Sym} (h : bald_input_scan.normalize_large_commons (σ := σ) storage l = ok m) :
+theorem common_ok {storage} {l m : Slice Sym} (h : bald_input_parse_tables.normalize.normalize_large_commons (σ := σ) storage l = ok m) :
     m.val = l.val.map common := by
-  unfold bald_input_scan.normalize_large_commons bald_input_scan.normalize_index at h
+  unfold bald_input_parse_tables.normalize.normalize_large_commons bald_input_parse_tables.normalize.normalize_index at h
   peel h with so _s
   peel h with i iter
   cases same iter
@@ -36,10 +36,10 @@ theorem common_ok {storage} {l m : Slice Sym} (h : bald_input_scan.normalize_lar
   peel h with v1 kept
   cases same kept
   cases same h
-  have run := mapped_all (fn := bald_input_scan.normalize_index.closure.Insts.CoreOpsFunctionFnMutTupleShared1SymSym)
+  have run := mapped_all (fn := bald_input_parse_tables.normalize.normalize_index.closure.Insts.CoreOpsFunctionFnMutTupleShared1SymSym)
     (f := (65282#u16,bald_elf_types.SHN_COMMON)) (g := common) (by
       intro x
-      simp only [bald_input_scan.normalize_index.closure.Insts.CoreOpsFunctionFnMutTupleShared1SymSym.call_mut,common]
+      simp only [bald_input_parse_tables.normalize.normalize_index.closure.Insts.CoreOpsFunctionFnMutTupleShared1SymSym.call_mut,common]
       have : (x.st_shndx = 65282#u16) ↔ x.st_shndx.val = 0xff02 :=
         ⟨fun h => by rw [h]; rfl,fun h => UScalar.eq_of_val_eq (h.trans rfl)⟩
       show (if x.st_shndx = 65282#u16 then ok (_,_) else ok (_,_)) = _
@@ -314,12 +314,12 @@ private theorem plain {l : List Sym} (h : ∀ (j : Nat) x, j < l.length → l[j]
 /-- The step after the walk replaces the large COMMON symbols. -/
 theorem replaced {storage} {l m : Slice Sym} {f : SymbolFacts} {sf} (seen : Marked l.val l.val.length f)
     (h : (if f.large_common = true then do
-        let symbols2 ← bald_input_scan.normalize_large_commons (σ := σ) storage l
+        let symbols2 ← bald_input_parse_tables.normalize.normalize_large_commons (σ := σ) storage l
         let sf1 ← observe_common f.features symbols2
         ok (symbols2,sf1)
       else do
         let s ← if f.lds = true then
-            bald_input_scan.normalize_index storage l bald_elf_amdgpu.SHN_AMDGPU_LDS bald_elf_types.SHN_ABS
+            bald_input_parse_tables.normalize.normalize_index storage l bald_elf_amdgpu.SHN_AMDGPU_LDS bald_elf_types.SHN_ABS
           else ok l
         ok (s,f.features)) = ok (m,sf)) : m.val = l.val.map common := by
   rcases tested h with ⟨_,h⟩ | ⟨no,h⟩
