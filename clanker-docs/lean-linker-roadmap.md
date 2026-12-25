@@ -2537,8 +2537,9 @@ The same for one stub of an indirect function, if its word has the right relocat
    a word needs. It is proved what Bald decides for thread-local variables (`GotEntries`) and which addresses in the file get a relocation (`GotRecords`), but not that the
    writers put it into the file. `TlsRecords` has the relocations of thread-local entries, but isn't joined with `GotWords` yet.
    Nothing covers `got::write` in `bald-output-content-tables`, which writes the words, and the crates that call it.
-3. The fields of relocations. It is proved [what a section needs](claim-stages.md#contents), for unchanged and changed instructions. Next, the proofs of 87 have to give the bytes that
-   Bald writes, and `Slots.Enough` of 123 the addresses.
+3. The fields of relocations. It is proved [what a section needs](claim-stages.md#contents), for unchanged and changed instructions, and
+   that Bald writes the fields whose instruction stays (`FieldsWritten`). Next, the same for changed instructions, from the proofs of 87, and the addresses from
+   `Slots.Enough` of 123.
 4. The hypotheses of `PltCalls.delivers`: the places of the sections (125), the dynamic section and the rows of the symbols (124), and that later writers leave the PLT alone.
 5. More examples. [ContentsExample](../verification/aeneas/ContentsExample.lean) has one small file that meets all that `ContentsClaim` says about a file. It has no thread-local
    variables, IBT, packed relocations or indirect functions, and nothing shows yet that Bald writes it.
