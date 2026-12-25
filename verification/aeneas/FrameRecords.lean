@@ -76,7 +76,7 @@ def Comes (files : List ByteArray) (ps : List Part) (id : Part → InputSectionI
 
 omit [DecidableEq K] in
 theorem comes {files : List ByteArray} {kept : Nat → Bool} {id : Part → InputSectionId} {k : K} {ps : List Part}
-    {xs : List (FrameSerial.Input K)} {rss : List (List Frames.Record)} (read : ps.mapM (Frames.read files) = .ok rss)
+    {xs : List (FrameSerial.Input K)} {rss : List (List Frames.Record)} (read : List.Forall₂ (FrameReads.Gave files) ps rss)
     (parsed : List.Forall₂ (Parsed files kept id k) ps xs) :
     List.Forall₂ (Comes files ps id) (xs.flatMap FrameSerial.Input.live) (rss.flatten.filter fun r => kept r.code) := by
   have walked : List.Forall₂ (FrameReads.Walked files kept) ps (xs.map (·.fdes)) := by
@@ -148,7 +148,7 @@ omit [ForeignCalls σ] in
 /-- **What the collector returns are the records of the reference**: one CIE and then each record whose code the
 link keeps, in order and without gaps, and nothing if there is none. -/
 theorem gathered {files : List ByteArray} {kept : Nat → Bool} {id : Part → InputSectionId} {k : K} {ps : List Part}
-    {xs : List (FrameSerial.Input K)} {rss : List (List Frames.Record)} (read : ps.mapM (Frames.read files) = .ok rss)
+    {xs : List (FrameSerial.Input K)} {rss : List (List Frames.Record)} (read : List.Forall₂ (FrameReads.Gave files) ps rss)
     (parsed : List.Forall₂ (Parsed files kept id k) ps xs) {eh : EhFrames} (made : FrameSerial.Made eh xs) (l : LinkPlan.Layout) :
       let rs := rss.flatten.filter fun r => kept r.code
       if rs = [] then eh.frags.val = [] ∧ eh.size.val = 0 ∧ eh.fde_count.val = 0
@@ -177,7 +177,7 @@ theorem gathered {files : List ByteArray} {kept : Nat → Bool} {id : Part → I
     refine ⟨?_,by simpa using good.size,by simpa [FrameGather.fdes] using number⟩
     generalize eh.frags.val = fs at frags ⊢
     cases frags; rfl
-  · obtain ⟨x,mx,some_,file,_,cie⟩ := from_ (c,0) (by rw [shape]; simp)
+  · obtain ⟨x,mx,takes,file,_,cie⟩ := from_ (c,0) (by rw [shape]; simp)
     obtain ⟨_,stop,num⟩ := info x mx
     have cie := cie no
     have some_ : ¬rs = [] := by
@@ -185,7 +185,7 @@ theorem gathered {files : List ByteArray} {kept : Nat → Bool} {id : Part → I
       have : xs.flatMap FrameSerial.Input.live = [] := by
         rw [← fdes_]; exact List.length_eq_zero_iff.mp (by rw [count]; exact congrArg List.length empty)
       have := List.flatMap_eq_nil_iff.mp this x mx
-      exact some_ (by simpa [FrameSerial.Input.live] using this)
+      exact takes (by simpa [FrameSerial.Input.live] using this)
     rw [ite_eq_right some_]
     have frags := good.frags
     have tight := good.tight
@@ -206,11 +206,18 @@ theorem gathered {files : List ByteArray} {kept : Nat → Bool} {id : Part → I
     have ps_ : i < ps.length := by rw [parsed.length_eq]; exact lt
     have its := ((List.forall₂_iff_get.mp parsed).2 i ps_ lt).2.1
     simp only [List.get_eq_getElem,here] at its
+    have valid_ : ∀ i (a : i < ps.length) (b : i < xs.length), xs[i] = x → FrameReads.Valid files ps[i] := by
+      intro i a b here
+      have walked := ((List.forall₂_iff_get.mp parsed).2 i a b).1
+      have gave := (List.forall₂_iff_get.mp read).2 i a (read.length_eq ▸ a)
+      simp only [List.get_eq_getElem,here] at walked gave
+      refine FrameReads.some_valid gave walked fun none_ => takes ?_
+      simp [FrameSerial.Input.kept,FrameParse.kept,none_]
     have long_ : f.len.val = 24 := by
       have : c.record.len.val = 24 := by rw [cie,num,stop]; rfl
       rw [len]; exact this
     obtain ⟨tail,sum⟩ := shown_fdes l rest records_ (fun r m => (List.mem_filter.mp m).2) tight
-    refine ⟨.cons (.cie at_ long_ kind (section_.trans (file.trans its)) (by rw [in_,cie]; simp [FrameParse.cie,FrameParse.record,UScalar.cast_val_eq]) (List.getElem_mem ps_) (FrameReads.all_valid read _ (List.getElem_mem ps_))) ?_,?_,by rw [number,count]⟩
+    refine ⟨.cons (.cie at_ long_ kind (section_.trans (file.trans its)) (by rw [in_,cie]; simp [FrameParse.cie,FrameParse.record,UScalar.cast_val_eq]) (List.getElem_mem ps_) (valid_ i ps_ lt here)) ?_,?_,by rw [number,count]⟩
     · rw [long_] at tail; exact tail
     · rw [size,sum,long_]
       simp only [rs,pieces,List.map_cons,List.sum_cons,Piece.size]
