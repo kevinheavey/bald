@@ -22,6 +22,7 @@ bald-elf-replace-old.workspace = true
 bald-elf-replace-reach.workspace = true
 bald-elf-replace-resolve-kept.workspace = true
 bald-elf-replace-state.workspace = true
+bald-elf-replace-unprovided.workspace = true
 bald-elf-types.workspace = true
 bald-input-cache-fingerprint.workspace = true
 bald-input-name.workspace = true

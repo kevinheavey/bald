@@ -736,13 +736,7 @@ fn place(
             (attempt.localizes, &attempt.required),
             &gc,
         )?;
-        bald_elf_replace_imports_kept::unprovided::unprovided(
-            par,
-            &parsed,
-            changed,
-            &shelf,
-            attempt.ignores_undefined,
-        )?;
+        bald_elf_replace_unprovided::unprovided(par, &parsed, changed, &shelf, attempt.ignores_undefined)?;
         unused.extend(relaid.borrow().unused.iter().cloned());
         unused.retain(|name| !attempt.required.contains(name));
         if let Some(policy) = attempt.exports.as_ref().filter(|_| changed.len() > named) {

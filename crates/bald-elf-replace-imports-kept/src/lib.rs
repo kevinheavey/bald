@@ -5,19 +5,12 @@ use bald_elf_replace_image::Image;
 use bald_elf_replace_imports::{owned, versioned, with_spellings};
 use bald_elf_replace_inputs::Shelf;
 use bald_elf_replace_state::Object;
+use bald_elf_replace_unprovided::undefined;
 use bald_elf_types::{SHN_UNDEF, STB_LOCAL};
 use bald_input_name::{name_bytes_hash, name_confirm};
 use bald_input_types::SectionId;
 use rayon::prelude::*;
 use rustc_hash::FxHashSet;
-
-pub mod unprovided;
-
-/// The global names `object` leaves undefined.
-fn undefined<'a>(object: &'a bald_elf_replace_object::Object<'_>) -> impl Iterator<Item = &'a [u8]> {
-    let global = |s: &bald_elf_replace_elf::Symbol| s.binding() != STB_LOCAL && s.shndx == u32::from(SHN_UNDEF);
-    (0..object.symbols.len()).filter(move |&i| global(&object.symbols[i])).map(|i| object.symbol_name(i))
-}
 
 /// The global names `object`'s unwind records refer to.
 fn unwinding<'a>(

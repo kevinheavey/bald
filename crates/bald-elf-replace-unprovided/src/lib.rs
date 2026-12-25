@@ -2,7 +2,14 @@
 use bald_elf_replace::Changed;
 use bald_elf_replace_image::Image;
 use bald_elf_replace_inputs::Shelf;
+use bald_elf_types::{SHN_UNDEF, STB_LOCAL};
 use rustc_hash::FxHashSet;
+
+/// The global names `object` leaves undefined.
+pub fn undefined<'a>(object: &'a bald_elf_replace_object::Object<'_>) -> impl Iterator<Item = &'a [u8]> {
+    let global = |s: &bald_elf_replace_elf::Symbol| s.binding() != STB_LOCAL && s.shndx == u32::from(SHN_UNDEF);
+    (0..object.symbols.len()).filter(move |&i| global(&object.symbols[i])).map(|i| object.symbol_name(i))
+}
 
 /// Fail where a changed object uses, or used, an import that no shared
 /// library provides and that a full link may bind in another way.
@@ -38,7 +45,7 @@ pub fn unprovided(
     let pointer = image.machine.map(|machine| machine.kinds().symbolic);
     for c in changed {
         let mut weak = false;
-        for (name, import) in super::undefined(&c.object).filter_map(|name| Some((name, imports.get(name)?))) {
+        for (name, import) in undefined(&c.object).filter_map(|name| Some((name, imports.get(name)?))) {
             if import.weak {
                 weak = true;
             } else {

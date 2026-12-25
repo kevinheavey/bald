@@ -4519,6 +4519,7 @@ dependencies = [
  "bald-elf-replace-spans",
  "bald-elf-replace-state",
  "bald-elf-replace-unbind",
+ "bald-elf-replace-unprovided",
  "bald-elf-types",
  "bald-gc-edges",
  "bald-input-cache-fingerprint",
@@ -5135,6 +5136,7 @@ dependencies = [
  "bald-elf-replace-spaced",
  "bald-elf-replace-state",
  "bald-elf-replace-unloaded",
+ "bald-elf-replace-unprovided",
  "bald-elf-replace-verified",
  "bald-elf-replace-weak",
  "bald-elf-replace-winners",
@@ -5545,6 +5547,21 @@ dependencies = [
  "bald-elf-types",
  "bald-input-name",
  "bald-input-types",
+ "bald-par",
+ "rustc-hash",
+]
+
+[[package]]
+name = "bald-elf-replace-unprovided"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-replace",
+ "bald-elf-replace-elf",
+ "bald-elf-replace-image",
+ "bald-elf-replace-imports",
+ "bald-elf-replace-inputs",
+ "bald-elf-replace-object",
+ "bald-elf-types",
  "bald-par",
  "rustc-hash",
 ]
