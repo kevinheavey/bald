@@ -258,7 +258,8 @@ mixes the stages. [The driver](aeneas.md#the-elf-driver) gives the same result o
 | 89 | `HeaderClaim` | `Headed`: the headers describe the layout, and the last stage only `Extends` it |
 | 90 | `ArgumentsClaim` | `Arguments`: the same files and options |
 
-[Part of 90](aeneas.md#command-lines-of-an-ordinary-elf-link) is proved: `CommandClaim.claim` is the claim for commands with common options.
+[Part of 90](aeneas.md#command-lines-of-an-ordinary-elf-link) is proved: `CommandClaim.claim` is the claim for commands with common options, and for a driver
+whose search for libraries and reader of scripts keep `CommandClaim.Driver`, which nobody has proved about Bald's.
 89 [is proved](aeneas.md#headers-of-an-ordinary-elf-file) from facts about the layout.
 Of 79, [object_file_relocations](../verification/aeneas/ReaderFile.lean) proves `Reads` for Bald's parser,
 with [an assumption about converted images](#reading-objects).
