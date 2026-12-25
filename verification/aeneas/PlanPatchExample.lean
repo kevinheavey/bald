@@ -525,7 +525,7 @@ theorem deferred {s : PlanLoop.Step} (is : Is s 2) (same : fp = { print with pat
   | Defer j => rw [p,kind_] at good; rw [Option.some.inj good.2.2]
   | Unplaced => rw [p] at good; obtain ⟨_,_,_,_,_,no⟩ := good; rw [no sized] at kind_; cases kind_
   | Kept => rw [p] at good; obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,no⟩ := good; rw [no sized] at kind_; cases kind_
-  | Grown tail routes => rw [p] at good; obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,_,no⟩ := good; rw [no sized] at kind_; cases kind_
+  | Grown tail routes => rw [p] at good; obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,_,no,_⟩ := good; rw [no sized] at kind_; cases kind_
 
 /-- One size is written. -/
 theorem one_size {patched blob} (same : fp = { print with patch_windows := fp.patch_windows })

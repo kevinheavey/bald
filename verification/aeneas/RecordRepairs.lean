@@ -36,10 +36,10 @@ structure Renewed (t n : Tables) (ws : List Write) : Prop where
   windows : ∀ (k : Nat) a b, t.windows[k]? = some a → n.windows[k]? = some b → a = b ∨ (t.windowsAt + 8 * k,le64 b) ∈ ws
   symbols : ∀ (k : Nat) a b, t.symbols[k]? = some a → n.symbols[k]? = some b → a = b ∨ (t.symbolsAt + 4 * k,le32 b) ∈ ws
 
-/-- The relocation records are behind the tables, and none of them meet. -/
+/-- The relocation records are behind the tables, and no two of the writes disagree. -/
 structure Behind (t : Tables) (r : List Write) : Prop where
   after : ∀ w ∈ r, t.stop ≤ w.1
-  apart : ∀ a ∈ r, ∀ b ∈ r, a = b ∨ Apart a b
+  agree : ∀ a ∈ r, ∀ b ∈ r, FieldRepairs.Agree a b
 
 theorem order (t : Tables) : 112 + t.flags.length ≤ t.sizesAt ∧ t.sizesAt + 4 * t.sizes.length ≤ t.hashesAt ∧ t.hashesAt + 8 * t.hashes.length = t.windowsAt ∧
     t.windowsAt + 8 * t.windows.length = t.offsetsAt ∧ t.offsetsAt + 4 * t.offsets.length ≤ t.lengthsAt ∧ t.lengthsAt + 4 * t.lengths.length ≤ t.symbolsAt ∧
@@ -68,11 +68,12 @@ theorem agree {t n : Tables} {r ws} (alike : Alike t n) (behind : Behind t r) (f
   rcases (fields a ma).place alike behind with ⟨j,x,hx,lj,rfl⟩ | ⟨j,x,hx,lj,rfl⟩ | ⟨j,x,hx,lj,rfl⟩ | ⟨j,x,hx,lj,rfl⟩ | ⟨ha,la⟩ <;>
     rcases (fields b mb).place alike behind with ⟨k,y,hy,lk,rfl⟩ | ⟨k,y,hy,lk,rfl⟩ | ⟨k,y,hy,lk,rfl⟩ | ⟨k,y,hy,lk,rfl⟩ | ⟨hb,lb⟩ <;>
     first
-    | exact behind.apart _ ha _ hb
-    | (by_cases e : j = k
+    | exact behind.agree _ ha _ hb
+    | (refine agree_of ?_
+       by_cases e : j = k
        · left; have := same e hx hy; subst e; subst this; rfl
        · right; unfold Apart; simp only [le32_length,le64_length]; omega)
-    | (right; unfold Apart; simp only [le32_length,le64_length]; omega)
+    | (refine agree_of (.inr ?_); unfold Apart; simp only [le32_length,le64_length]; omega)
 
 /-- **The writes leave the new tables**, and the header before them. -/
 theorem tables_renewed {t n : Tables} {r ws : List Write} {d : Bytes} (alike : Alike t n) (behind : Behind t r) (stored : Stored t d) (fields : ∀ w ∈ ws, Field t n r w)
