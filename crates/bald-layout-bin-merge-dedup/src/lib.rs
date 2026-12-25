@@ -133,7 +133,7 @@ impl<'link> Prescanned<'link> {
                 );
             }
         }
-        let scanned = scan_merge_sections_dispatch(par, storage, cache.read(), files, inputs, naming.relocatable)?;
+        let scanned = scan_merge_sections_dispatch(par, storage, cache.read(), files, inputs, naming)?;
         record_and_dedup(par, storage, CacheHandles::new(None).recorder(), files, inputs, scanned, naming)
     }
 }
@@ -185,8 +185,7 @@ fn prescan_merge_inputs<'link>(
     if let Some(dedup) = prescan_grouped(par, storage, files, &merge_inputs, pre.naming)? {
         return Ok(Prescanned { merge_inputs, dedup, scans: None });
     }
-    let scanned =
-        scan_merge_sections_dispatch(par, storage, cache_session.read(), files, &merge_inputs, pre.naming.relocatable)?;
+    let scanned = scan_merge_sections_dispatch(par, storage, cache_session.read(), files, &merge_inputs, pre.naming)?;
     let scans = Some(retain_scans(&scanned));
     let dedup = record_and_dedup(par, storage, cache_session, files, &merge_inputs, scanned, pre.naming)?;
     Ok(Prescanned { merge_inputs, dedup, scans })
@@ -222,7 +221,7 @@ fn prescan_merge_pipelined_inputs<'link>(
         cache_session.read(),
         files,
         &merge_inputs,
-        pre.naming.relocatable,
+        pre.naming,
         loaded_indices,
         pipeline,
     )?;

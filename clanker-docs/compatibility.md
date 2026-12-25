@@ -87,6 +87,10 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   `get_pc_thunk.bx` names LLD knows and for uClibc-ng's `__get_pc_thunk_bx`,
   which both its i386 `crti.o` and `crtn.o` define (LLD 23 cannot link that
   libc's shared libraries).
+- In LLD mode, Bald 1.1.0 gives some constants in `.gnu.linkonce.*` sections
+  wrong addresses, without an error. It needs at least 256 mergeable sections
+  of at most 1 MiB together, equal ones among them with different
+  `.gnu.linkonce.*` names, and no script with `SECTIONS`. GNU mode is right.
 - Split-stack prologues are never rewritten: both ELF drivers link such
   objects as they are, as GNU ld does (supply the runtime). A split function
   calling non-split code with a large frame can overflow its stack segment,
