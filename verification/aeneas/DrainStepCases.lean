@@ -523,6 +523,26 @@ def Noted : Option Nat :=
   | .ok v => some v.val.length
   | _ => none
 
+/-- How many references a strong and a weak undefined symbol of input 0 add. -/
+def Seeded : Option (Nat × Nat) :=
+  let told (info : Std.U8) : Result Nat := do
+    let none_ ← bald_resolve_extract_seed_inputs.FileSeed.Insts.CoreDefaultDefault.default
+    let seed ← bald_resolve_extract_seed_inputs.record_object_hit false Providers.table 0#usize ⟨0#u32,info,0#u8,0#u16,0#u64,0#u64⟩ text
+      (References.entry 8#usize false false).entry none_
+    ok seed.queue.val.length
+  match (do ok (← told 0x10#u8,← told 0x20#u8)).match with
+  | .ok r => some r
+  | _ => none
+
+/-- The queue of a chunk of symbols behind that of the chunk before it. -/
+def Chained : Option (List Nat) :=
+  let part (q : bald_resolve_extract_pipeline.bald_resolve_extract_queue.QueueEntry) : Result bald_resolve_extract_seed_inputs.FileSeed := do
+    let none_ ← bald_resolve_extract_seed_inputs.FileSeed.Insts.CoreDefaultDefault.default
+    bald_resolve_extract_seed_inputs.FileSeed.push none_ q text
+  match (do bald_resolve_extract_seed_inputs.FileSeed.append_symbol_hits (← part (References.entry 4#usize false false)) (← part (References.entry 8#usize false false))).match with
+  | .ok s => some (s.queue.val.map (·.entry.ordinal.inner.val.val))
+  | _ => none
+
 end Queue
 
 abbrev PickFirst := Providers.PickFirst
@@ -568,6 +588,8 @@ abbrev SkipNear := Queue.Near
 abbrev DropFirst := Queue.Dropped
 abbrev AppendEmpty := Queue.Appended
 abbrev LookShard := Queue.Found
+abbrev SeedWeak := Queue.Seeded
+abbrev SeedAppend := Queue.Chained
 abbrev EagerWeak := Queue.Heard
 abbrev EagerKeep := Queue.Noted
 abbrev WitnessRound := Queue.Cause
