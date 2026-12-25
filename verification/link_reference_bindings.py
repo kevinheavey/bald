@@ -86,6 +86,14 @@ def unique_priority(ref, bald, start, definition):
             execute(path, 8 if earlier_weak else 42)
             require(symbols(path)["answer"][1] == ("W" if earlier_weak else "u"), path)
             run(ref, "--audit", path, *args, failure="GNU unique symbol type mismatch" if earlier_weak else None)
+    # LLD's choice depends on the order, so the reference refuses a name with both.
+    for providers in cases:
+        run(ref, "-o", "unique-lld", "--flavor", "ld.lld", "--gc-sections", start, *providers,
+            failure="weak and GNU unique definitions")
+    for i, providers in enumerate([(definition,), (common, definition), (definition, common)]):
+        lld = Path(f"unique-lld-{i}")
+        run(ref, "-o", lld, "--flavor", "ld.lld", "--gc-sections", start, *providers)
+        execute(lld, 42)
 
 
 def unique(ref, producers, bald):
