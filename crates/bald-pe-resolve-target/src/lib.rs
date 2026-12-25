@@ -228,6 +228,13 @@ pub fn resolve_name(
         if name == b"__ImageBase" {
             return Ok(RelocTarget::image(0, None));
         }
+        // `__imp_<X>` is the address of X's IAT slot, which defines the name
+        // even if an object has a weak default for it.
+        if let Some(x) = name.strip_prefix(b"__imp_")
+            && let Some(&slot) = context.import_slot_rvas.get(x)
+        {
+            return Ok(RelocTarget::image(slot, None));
+        }
         if let Some(&fallback_name) = context.coff_weak.get(name) {
             // GNU's auto-import of `x` replaces every optional default of `x`.
             if name == original
@@ -239,13 +246,7 @@ pub fn resolve_name(
             name = fallback_name;
             continue;
         }
-        // `__imp_<X>` is the address of X's IAT slot; a bare code import
-        // resolves to its jump thunk.
-        if let Some(x) = name.strip_prefix(b"__imp_")
-            && let Some(&slot) = context.import_slot_rvas.get(x)
-        {
-            return Ok(RelocTarget::image(slot, None));
-        }
+        // A bare code import resolves to its jump thunk.
         if let Some(&t) = context.thunk_rvas.get(name) {
             return Ok(RelocTarget::image(t, None));
         }

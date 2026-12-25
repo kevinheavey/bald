@@ -3,8 +3,8 @@ use bald_test_support_drivers::write_fixture;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld};
 use bald_test_support_pe::pe::{
-    P, PeCommand, assembler, assert_exit_in_prefix, assert_runs_42, bald, bald_msvc, hex, pe_data_directory, readobj,
-    run, run_err, stderr, tools,
+    P, PeCommand, assembler, assert_exit_in_prefix, assert_runs_42, bald, bald_msvc, hex, pe_data_directory,
+    pe_section, readobj, run, run_err, stderr, tools,
 };
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -282,6 +282,39 @@ fn local_imports_through_aliases_and_commons_match_lld() {
                     assert!(linked.status.success() && error.contains(&expected), "{name} {tag}: {error}");
                 }
             }
+        }
+    }
+}
+
+/// An import library defines `__imp_hook`: a weak default for that name, here
+/// the function itself, gives way. The program would read code as a pointer.
+#[test]
+fn an_imports_pointer_wins_over_a_weak_default_of_it() {
+    let Some(t) = P::with_tools() else { return };
+    let assemble = |name: &str, text: &str| {
+        let source = write_fixture(t.path(&format!("{name}.s")), text);
+        let object = t.path(&format!("{name}.obj"));
+        run(assembler("x86_64-pc-windows-msvc").arg("-o").arg(&object).arg(&source));
+        object
+    };
+    let provider = assemble("provider", ".globl hook\nhook: ret\n.section .drectve,\"yn\"\n.ascii \" /export:hook\"\n");
+    let library = t.path("provider.lib");
+    run(t
+        .as_lld_link()
+        .args(["/dll", "/noentry", "/nodefaultlib"])
+        .path_arg("/out", &t.path("provider.dll"))
+        .path_arg("/implib", &library)
+        .arg(provider));
+    let default = assemble("default", ".weak __imp_hook\n.set __imp_hook, hook\n");
+    let entry = assemble("entry", ".globl entry\nentry: movq __imp_hook(%rip), %rax\n  callq *%rax\n  ret\n");
+    for (order, objects) in [("after", [&entry, &default]), ("before", [&default, &entry])] {
+        for (tag, mut linker) in [("bald", t.as_lld_link()), ("lld", reference_lld(Flavor::LldLink))] {
+            let out = t.path(&format!("weak_import_{order}_{tag}.exe"));
+            linker.args(["/entry:entry", "/subsystem:console", "/nodefaultlib"]).path_arg("/out", &out);
+            run(linker.args(objects).arg(&library));
+            let (text, code) = pe_section(&out, b".text");
+            let pointer = text + 7 + u64::from(Le::get_at::<u32>(&code, 3));
+            assert_eq!(pointer, u64::from(pe_data_directory(&out, 12).0), "{order} {tag}");
         }
     }
 }

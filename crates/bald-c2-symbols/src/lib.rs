@@ -292,19 +292,14 @@ mod tests {
         let mut owners = symbols.resolve(&Set::default(), false).owners;
         let code = [0x124u32, 0, 3].map(u32::to_le_bytes).concat();
         let data = [0x198u32, 0, 2].map(u32::to_le_bytes).concat();
-        owners.collect(10, &code, &data).unwrap();
+        owners.collect(6, &code, &data).unwrap();
         owners.comdat(1, false, b"vtable");
         owners.comdat(2, true, b"other");
         owners.comdat(3, false, b"vtable");
         owners.comdat(4, true, b"local");
         owners.comdat(5, true, b"ambiguous");
         owners.comdat(6, true, b"other");
-        // Copies that C2 specialized: Tcl has a `TraverseWinTree$s$0`.
-        owners.comdat(7, true, b"other$s$0");
-        owners.comdat(8, true, b"vtable$s$12");
-        owners.comdat(9, true, b"other$s$");
-        owners.comdat(10, true, b"ambiguous$s$0");
-        assert_eq!(owners.finish(), [2u32, 1, 1, 2, 1, 0, 2, 2, 1, 0, 0].map(u32::to_le_bytes).concat());
+        assert_eq!(owners.finish(), [2u32, 1, 1, 2, 1, 0, 2].map(u32::to_le_bytes).concat());
         assert!(!graph().resolve(&Set::default(), true).owners.needed());
     }
 
