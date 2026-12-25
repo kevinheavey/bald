@@ -57,11 +57,16 @@ private theorem pushed (p : Placed) (s : bald_input_types.InputSectionId) (r : R
   have both := And.intro add wrap
   simp only [Placed.push,run,lift,bind_ok,both]
 
+/-- A CIE says whether the link converts a pointer in it. -/
+theorem cie_kind (r : Rec) : ∃ k, cie_fragment r = ok (.Cie k) ∧ (r.kind = .Cie → k = 0#u32) := by
+  unfold cie_fragment
+  cases r.kind <;> simp [RecKind.Insts.CoreCmpPartialEqRecKind.eq,Discriminant.read_discriminant,RecKind.read_discriminant]
+
 /-- A new CIE goes to the end and gets the next number, which is also the last of the section's CIEs. -/
 theorem cie_kept (p : Placed) (s : bald_input_types.InputSectionId) (r : Rec) (kept : Kept p) (room : Room p r) :
     ∃ id q kind, Placed.cie p s r = ok (some id,q) ∧ id.val = p.frags.val.length ∧
       q.frags.val = p.frags.val ++ [⟨s,r.in_off,r.len,p.size,.Cie kind⟩] ∧ q.local_cies.val = p.local_cies.val ++ [id] ∧
-      q.fde_count = p.fde_count ∧ Kept q := by
+      q.fde_count = p.fde_count ∧ Kept q ∧ (r.kind = .Cie → kind = 0#u32) := by
   obtain ⟨id,run,is⟩ : ∃ id : Std.U32, EhFrameFragmentId.try_from_usize (alloc.vec.Vec.len p.frags) = ok (some id) ∧
       id.val = p.frags.val.length := by
     obtain ⟨c,run,is⟩ : ∃ c : Std.U32, core.convert.num.ptr_try_from_impls.TryFromU32Usize.try_from
@@ -78,13 +83,11 @@ theorem cie_kept (p : Placed) (s : bald_input_types.InputSectionId) (r : Rec) (k
     refine ⟨c,?_,is⟩
     simp only [EhFrameFragmentId.try_from_usize,run,bind_ok,core.result.Result.ok,core.option.Try.branch]
   obtain ⟨v,grow,more⟩ := Straight.result (alloc.vec.Vec.push_spec p.local_cies id (by have := room.locals; scalar_tac))
-  obtain ⟨kind,cie⟩ : ∃ k, cie_fragment r = ok (.Cie k) := by
-    simp only [cie_fragment,RecKind.Insts.CoreCmpPartialEqRecKind.eq,bind_ok]
-    split <;> exact ⟨_,rfl⟩
+  obtain ⟨kind,cie,plain⟩ := cie_kind r
   obtain ⟨q,push,frags,size,count,locals⟩ := pushed { p with local_cies := v } s r (.Cie kind) room.frags room.size
   simp only at frags size count locals
   have last : IsCie q.frags.val id.val := ⟨⟨s,r.in_off,r.len,p.size,.Cie kind⟩,by rw [frags,is]; simp,kind,rfl⟩
-  refine ⟨id,q,kind,?_,is,frags,by rw [locals]; exact more,count,?_,?_,?_⟩
+  refine ⟨id,q,kind,?_,is,frags,by rw [locals]; exact more,count,⟨?_,?_,?_⟩,plain⟩
   · simp only [Placed.cie,run,bind_ok,core.option.Try.branch,grow,cie,push]
   · rw [frags,size]; exact kept.tight.push rfl
   · intro i f c enc at_ is'
