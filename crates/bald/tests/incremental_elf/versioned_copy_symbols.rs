@@ -113,3 +113,55 @@ fn changed_default_version_of_copied_data_requires_a_full_link() {
     assert_eq!(run(&t.path("out")), b"29\n");
     assert_eq!(run(&t.path("out")), run(&t.path("fresh")));
 }
+
+/// Which library must define each version, whatever the order.
+fn required(image: &Path) -> Vec<(String, String)> {
+    let shown = Command::new("readelf").arg("-VW").arg(image).checked_as("version requirements");
+    let mut library = String::new();
+    let mut required = Vec::new();
+    for line in String::from_utf8_lossy(&shown.stdout).lines() {
+        let after = |key| line.split_once(key).map(|(_, rest)| rest.split_whitespace().next().unwrap().to_owned());
+        library = after(" File: ").unwrap_or(library);
+        required.extend(after("   Name: ").map(|version| (library.clone(), version)));
+    }
+    required.sort();
+    required
+}
+
+#[test]
+fn a_new_import_requires_its_version_of_the_library_that_it_binds_to() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    std::fs::write(t.path("versions.map"), "V1 { global: *; };").unwrap();
+    let library = |name: &str, source: &str| {
+        std::fs::write(t.path("library.c"), source).unwrap();
+        let output = t.path(name);
+        Command::new("cc")
+            .args(["-shared", "-fPIC", &format!("-Wl,-soname,{name}")])
+            .arg(format!("-Wl,--version-script={}", t.path("versions.map").display()))
+            .arg(t.path("library.c"))
+            .arg("-o")
+            .arg(&output)
+            .checked_as("versioned library");
+        output
+    };
+    // Both define `both`, and only the second one is required at first.
+    let first = library("libfirst.so", "int both(void) { return 1; }");
+    let second = library("libsecond.so", "int both(void) { return 2; } int other(void) { return 7; }");
+    let main = t.obj(
+        "main.c",
+        "#include <stdio.h>\nint other(void), side(void); int main(void) { printf(\"%d\\n\", other() * 100 + side()); return 0; }",
+        FLAGS,
+    );
+    let side = t.obj("side.c", "int side(void) { return 3; }", FLAGS);
+    let inputs = ["-Wl,--no-as-needed".into(), main, side, first, second];
+    link(&t, &inputs, false);
+    t.obj("side.c", "int both(void); int side(void) { int n = both(); return n * 10 + both(); }", FLAGS);
+    let log = link(&t, &inputs, false);
+    assert!(log.contains("replace-link"), "{log}");
+    link(&t, &inputs, true);
+    assert_eq!(run(&t.path("out")), b"711\n");
+    assert_eq!(run(&t.path("out")), run(&t.path("fresh")));
+    let needs = required(&t.path("out"));
+    assert!(needs.contains(&("libfirst.so".into(), "V1".into())), "{needs:?}");
+    assert_eq!(needs, required(&t.path("fresh")));
+}
