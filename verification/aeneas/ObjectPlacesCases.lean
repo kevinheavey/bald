@@ -7,31 +7,10 @@ namespace ObjectPlacesCases
 /-- Every foreign type is a range here: a `Taken` is the last range that it got. -/
 abbrev Range := Std.U64 × Std.U64
 instance : Foreign Range := by constructor <;> exact Range
-instance : Calls Range where
-  function0 _ _ := fail .undef
-  function1 _ _ _ := fail .undef
-  function2 _ := fail .undef
-  function3 _ := fail .undef
-  function4 _ _ _ := fail .undef
-  function5 _ _ := fail .undef
-  function6 _ _ := fail .undef
-  function7 _ := fail .undef
-  function8 _ _ _ _ := fail .undef
-  function9 _ _ _ _ := ok true
-  function10 _ _ := fail .undef
-  function11 _ _ := fail .undef
-  function12 _ _ := fail .undef
-  function13 _ _ _ _ _ _ := ok (some 100#u64)
-  function14 _ _ _ _ _ := fail .undef
-  function15 _ _ _ _ := fail .undef
-  function16 _ _ _ := fail .undef
-  function17 _ r := ok r
-  function18 _ _ _ _ _ := fail .undef
-  function19 _ := fail .undef
-  function20 _ _ := fail .undef
-  function21 _ := fail .undef
-  function22 _ _ _ _ := fail .undef
-  function23 _ _ := fail .undef
+/-- Questions are answered with yes, `stays` gives the address 100, and `push` keeps the new range. -/
+instance : Calls Range := by
+  constructor <;> intros <;>
+    first | exact ok true | exact ok (some 100#u64) | (rename_i r; exact ok r) | exact fail .undef
 
 private instance {t} : Inhabited (UScalar t) := ⟨⟨0⟩⟩
 private instance {α : Type} : Inhabited (Slice α) := ⟨.from [] (by simp)⟩
