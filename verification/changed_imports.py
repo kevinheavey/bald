@@ -6,10 +6,10 @@ have the same body, so that `--icf` folds them. Users call the functions, and `m
 prints what the users return, and the imports have to be those of a full link.
 
 A user or `main` can also have a weak copy of a function, which it calls by a local name. So the link keeps that copy even if
-another definition wins.
+another definition wins. A user can have a constructor too, which runs also if nothing calls the user.
 
 The output is a program, or a library with a small program that loads it. Such a library exports everything, or only `run`
-by a version script or since the other names are hidden.
+by a version script or since the other names are hidden. In some programs, some files have all their functions in one section.
 """
 import argparse
 from collections import Counter
@@ -44,7 +44,9 @@ class Program:
         self.deeper = [self.random.randrange(2) for _ in range(DEEPER)]
         self.users = [self.some(FUNCTIONS, 3) for _ in range(USERS)]
         self.main, self.own, self.shown, self.start = self.some(FUNCTIONS, 2), self.some(len(IMPORTS), 2), [0, 1, 2], 0
+        self.together = {name for name in ["main", *(f"u{i}" for i in range(USERS))] if self.random.random() < self.random.choice([0, .5])}
         self.copies = {name: self.copy() for name in ["main", *(f"u{i}" for i in range(USERS))]}
+        self.constructors = [self.constructor() for _ in range(USERS)]
         self.files = ["main", *(f"f{i}" for i in range(FUNCTIONS)), *(f"d{i}" for i in range(DEEPER)), *(f"u{i}" for i in range(USERS))]
         self.random.shuffle(self.files)
 
@@ -56,6 +58,10 @@ class Program:
         if self.random.random() < .6:
             return None
         return self.random.randrange(FUNCTIONS), self.random.choice([None, 0, 1, 2]), self.random.randrange(len(IMPORTS))
+
+    def constructor(self):
+        """The function that a user calls at the start, by a constructor that is local or not, or None."""
+        return None if self.random.random() < .7 else (self.random.randrange(FUNCTIONS), self.random.choice(["static ", ""]))
 
     def copied(self, name):
         """The text of the copy, and the call of it."""
@@ -82,6 +88,7 @@ class Program:
         elif kind == 4:
             user = self.random.randrange(USERS)
             self.users[user], self.copies[f"u{user}"] = self.some(FUNCTIONS, 3), self.copy()
+            self.constructors[user] = self.constructor()
         else:
             self.functions[self.random.randrange(FUNCTIONS)] = self.function()
 
@@ -94,6 +101,9 @@ class Program:
         calls = lambda functions: "".join(f" r = r * 3 + f{i}(r & 7);" for i in functions)
         for i, functions in enumerate(self.users):
             text, call = self.copied(f"u{i}")
+            if self.constructors[i]:
+                function, local = self.constructors[i]
+                text += f'{local}__attribute__((constructor)) void start{i}(void) {{ printf("(%d)", f{function}(3)); }}\n'
             yield f"u{i}", f"{text}int u{i}(void) {{ int r = 0;{call}{calls(functions)} return r; }}"
         own = "".join(f' if (x > 9) printf("%d", {IMPORTS[i]});' for i in self.own)
         shown = "".join(f' printf(" %d", u{i}());' for i in self.shown)
@@ -102,11 +112,12 @@ class Program:
             f'{"__attribute__((visibility(\"default\"))) int run" if self.kind == "-shared" else "int main"}(int x, char **words) {{ int r = {self.start};{call}{calls(self.main)}{own} printf("%d", r);{shown} return 0; }}')
 
     def compile(self, text, out):
-        key = *self.code, text
+        sections = ["-fno-function-sections"] if out.removesuffix(".o") in self.together else ["-ffunction-sections"]
+        key = *self.code, *sections, text
         if key not in self.objects:
             path = self.objects["directory"] / f"{len(self.objects)}.c"
             path.write_text(text)
-            subprocess.run(["gcc", "-w", "-O1", *self.code, "-fno-builtin", "-ffunction-sections", "-fdata-sections", "-c", path,
+            subprocess.run(["gcc", "-w", "-O1", *self.code, "-fno-builtin", *sections, "-fdata-sections", "-c", path,
                             "-o", path.with_suffix(".o")], check=True)
             self.objects[key] = path.with_suffix(".o")
         shutil.copy(self.objects[key], self.directory / out)
