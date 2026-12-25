@@ -789,8 +789,8 @@ has to prove. If the collector lost a record, the theorem would not show it:
   and `FrameBare.writer` for one that has nothing to write. They assume that the stages call `collect_with_policy` and `write_eh_frame` as
   `Shipped` says, that layout passes the collector's records on (`Passed`), and what both read from the input files (`Read`, `Serves`).
   In ordinary mode, the reference only checks the records of the inputs and leaves them out. `FrameOrdinary.joined` proves `Writer` there. It
-  assumes that the command asks for no index, since the reference always takes runtime mode for one. `Writer` has no theorem for a link whose
-  only unwind section is an end mark, which gives the output section four zeros and no records.
+  assumes that the command asks for no index, since the reference always takes runtime mode for one. If the inputs have end marks but no live record,
+  the output section gets four zeros. `FrameHeadless.marked` proves `Writer` for that, also only without an index.
 - `none`: if no function is live, the index is empty or missing, as the reference allows.
 
 These say more about single steps:

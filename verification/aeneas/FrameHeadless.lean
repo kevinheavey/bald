@@ -296,7 +296,29 @@ theorem joined {xs} (placed : Placed s files args d xs raw m p sizes o a t g) {x
   | ordinary => cases runtime
   | runtime _ ready => cases runtime; exact unwinds ready some_
 
+/-- **`Writer` for a link without an index whose unwind sections hold no live record, only end marks.** The section then gets four zeros. -/
+theorem marked (unasked : d.index = false) (used : Equivalence.Unwinds d)
+    {fr : Out} (loose : Loose o a fr) {par cache preserve inputs layout osec} {c : _root_.bald_output_eh_record.FragContext (σ := τ)}
+    (ship : Shipped (σ := σ) s p o a fr par cache preserve inputs layout osec c) (none_ : c.layout.eh.frags.val = []) (four : layout.eh.size.val = 4) :
+    Nonempty (FrameClaims.Writer s d p o a t g) := by
+  obtain ⟨⟨addr,off,size⟩,settled,calls⟩ := ship
+  obtain ⟨i,frames,at_⟩ := loose.sections
+  have result (out : Image) (big : a.finish ≤ (bytes out).length) := written (ps := []) (preserve := preserve) (settled out big)
+    (by simp [none_,spots]) (fun i off f p h => by simp [none_] at h) (by simpa using four)
+  refine ⟨⟨[],by simp,fun _ => .inr used,fun old new big _ ran => ?_,fun old big _ => ?_,fun _ _ asked => ?_,fun _ _ asked => ?_,fun _ _ asked => ?_⟩⟩
+  · obtain ⟨out,isOut,goes,_⟩ := calls old big
+    obtain ⟨image,run,isImage⟩ := goes new ran
+    have inside := (settled out (isOut.1 ▸ big)).room.inside
+    obtain ⟨_,same,_,others⟩ := (result out (isOut.1 ▸ big)).2 image run
+    have same : new.size = old.size := by rw [isImage.1,isOut.1,same]
+    exact ⟨.next (lo := fr.offset.val) (hi := fr.offset.val+layout.eh.size.val) ⟨i,by simp [frames],fr,at_,loose.stored,loose.loaded,Nat.le_refl _,by rw [size]; omega⟩
+      ⟨same,fun k out_ => isImage.same isOut same (others k (by omega))⟩ (.done _),by simp⟩
+  · obtain ⟨out,isOut,_,back⟩ := calls old big
+    exact back ((result out (isOut.1 ▸ big)).1 (by simp [reached,spots,pieceRows]))
+  all_goals exact absurd (unasked.symm.trans asked) Bool.false_ne_true
+
 #print axioms steps
+#print axioms marked
 #print axioms joined
 #print axioms writer
 #print axioms written
