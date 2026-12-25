@@ -11,7 +11,7 @@ The validator here is the model of LinkValidationPlan and
 LinkValidationMixed. It is not tied to the compiled code any more: what
 the shipped `validate_patch_plan` accepts is proved in PlanFiles. -/
 namespace LinkPatch.Builder
-open Aeneas Aeneas.Std Result Admission PatchPolicy
+open Aeneas Aeneas.Std Result Admission PatchPolicy PatchPolicy.bald_input_cache_patch
 
 abbrev Emit (α : Type) := Input → OutputPatch → Result (Option (List α))
 

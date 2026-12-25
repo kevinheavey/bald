@@ -41,7 +41,7 @@ the caller consumes them. Input records go to temporary files and
 | `bald-elf-replace-moves` | [Requests, readers, charges and adoption rounds](link-rounds.md) |
 | `bald-elf-replace-plan` | [Unpinned allocation requests, cursor state and results](link-rooms.md), [pins and ICF decisions](link-ownership.md) |
 | `bald-elf-replace-relink` and `bald-elf-replace-again` | [Mapped write requests and pre-store files](link-rollback.md#real-replacement-queues) |
-| `bald-input-cache-patch` | [Output comparison](../verification/link_decision_capture.py) operands and decision for every placed test section |
+| `bald-input-cache-patch-plan` | [Output comparison](../verification/link_decision_capture.py) operands and decision for every placed test section |
 | `bald-output-patch` | [Validated in-place operations](../verification/link_patch_capture.py) and file bytes before the first write |
 | `bald-elf-replace-spans` | Ordered free rooms and cached misses for the requested kinds |
 
@@ -215,7 +215,7 @@ a ninth change on the bounded path or switch the cache layout flag.
 ### Choosing a section repair
 
 [The admission proof](../verification/aeneas/LinkDecisionAdmission.lean)
-uses two functions called by [the cache patcher](../crates/bald-input-cache-patch/src/lib.rs).
+uses two functions called by [the cache patcher](../crates/bald-input-cache-patch-plan/src/lib.rs).
 For any prior and current section records, `examine` determines when
 `inspect` calls the output comparison, consults a deferred table,
 skips the section, rejects the patch, selects protected copies or

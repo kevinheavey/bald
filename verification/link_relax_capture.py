@@ -3,7 +3,7 @@
 CAPTURE = """
                     if let Some(deletions) = pb.deletions.get(&section)
                         && std::path::Path::new("observe-relax").is_dir()
-                        && c.path == "regions.o"
+                        && observes("regions.o")
                     {
                         let &(off, extent) = pb.jobs.get(&section).unwrap();
                         let off = usize::try_from(off).unwrap();

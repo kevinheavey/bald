@@ -1,20 +1,29 @@
 """Record same-size comparison operands and the Rust verdict before validation."""
 
-CRATE = "bald-input-cache-patch"
-ANCHOR = ("compare_output(windows.view(), sec, &data, pb.jobs.get(&section), "
+CRATE = "bald-input-cache-patch-plan"
+ANCHOR = ("compare_output(windows.view(), sec, data, pb.jobs.get(&section), "
           "pb.deletions.get(&section), output)")
+
+# The comparison does not know which file it is for, so note the path where the plan of a file starts, on the same thread.
+STATE_ANCHOR = "/// Shape-check one changed object against its cached fingerprint and build"
+STATE = """std::thread_local! { static OBSERVED: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) }; }
+fn observes(path: &str) -> bool { OBSERVED.with(|observed| *observed.borrow() == path) }
+
+"""
+START = "let pb = decode_patch_blob(cached.patch)?;"
+NOTE = "OBSERVED.with(|observed| *observed.borrow_mut() = c.path.to_owned());\n    "
 
 # Restrict this extra I/O to the focused trace. Each file describes a
 # single decision, including an unchanged section which leaves no write.
 CAPTURE = """
                     if sec.body.len != 0 && std::path::Path::new("observe-decisions").is_dir() {
-                        assert_eq!(c.path, "regions.o");
+                        assert!(observes("regions.o"));
                         let &(at, len) = pb.jobs.get(&section).unwrap();
                         let at = usize::try_from(at).unwrap();
                         let len = usize::try_from(len).unwrap();
                         assert_eq!(len, sec.body.len);
                         assert!(!pb.deletions.contains_key(&section));
-                        let (tag, copies): (usize, &[GapCopy]) = match &comparison {
+                        let (tag, copies): (usize, &[bald_input_patch_spans::GapCopy]) = match &comparison {
                             Comparison::Unchanged => (0, &[]),
                             Comparison::Changed => (1, &[]),
                             Comparison::Gaps(ws) => (2, ws),

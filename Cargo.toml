@@ -540,7 +540,8 @@ bald-input-cache-lookup = { path = "crates/bald-input-cache-lookup", version = "
 bald-input-cache-manifest = { path = "crates/bald-input-cache-manifest", version = "12.0.0" }
 bald-input-cache-merge-scan = { path = "crates/bald-input-cache-merge-scan", version = "23.0.0" }
 bald-input-cache-notes = { path = "crates/bald-input-cache-notes", version = "9.0.0" }
-bald-input-cache-patch = { path = "crates/bald-input-cache-patch", version = "13.0.0" }
+bald-input-cache-patch = { path = "crates/bald-input-cache-patch", version = "14.0.0" }
+bald-input-cache-patch-plan = { path = "crates/bald-input-cache-patch-plan", version = "1.0.0" }
 bald-input-cache-prepare = { path = "crates/bald-input-cache-prepare", version = "16.0.0" }
 bald-input-cache-records = { path = "crates/bald-input-cache-records", version = "14.0.0" }
 bald-input-cache-refresh = { path = "crates/bald-input-cache-refresh", version = "16.0.0" }

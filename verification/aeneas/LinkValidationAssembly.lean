@@ -7,7 +7,7 @@ arm of the validator. Decode offsets and lengths from the returned
 OutputPatch. This deliberately takes no forecast, prior list of writes
 or separate validation witness as an input. -/
 namespace LinkPatch.Validation
-open Aeneas Aeneas.Std Result Admission PatchPolicy Relr Relr.Elf
+open Aeneas Aeneas.Std Result Admission PatchPolicy Relr Relr.Elf PatchPolicy.bald_input_cache_patch
 open bald_input_patch_spans.union
 
 def operation (limit : Nat) (data : Scan.Block) (op : OutputPatch) :

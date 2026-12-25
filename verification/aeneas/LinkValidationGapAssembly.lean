@@ -7,7 +7,7 @@ branch decodes all three coordinates from the actual GapCopy vector.
 The windows of the original section are proof data on this branch,
 never a source of writes. -/
 namespace LinkPatch.Validation.Combined
-open Aeneas Aeneas.Std Result Admission PatchPolicy Relr Relr.Store Relr.Elf
+open Aeneas Aeneas.Std Result Admission PatchPolicy Relr Relr.Store Relr.Elf PatchPolicy.bald_input_cache_patch
 open bald_input_patch_spans
 
 def piece (x : GapCopy) : Gaps.Piece :=

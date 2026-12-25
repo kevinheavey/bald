@@ -1,0 +1,30 @@
+[package]
+name = "bald-input-cache-patch-plan"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-input-cache-patch.workspace = true
+bald-elf-replace-eh.workspace = true
+bald-incremental-slots.workspace = true
+bald-input-patch-bytes.workspace = true
+bald-input-patch-relocs.workspace = true
+bald-elf-incr-route.workspace = true
+bald-input-patch-compare.workspace = true
+bald-elf-code-fill.workspace = true
+bald-elf64-view.workspace = true
+bald-input-patch-spans.workspace = true
+bald-input-name.workspace = true
+bald-input-fingerprint.workspace = true
+bald-elf-types.workspace = true
+bald-binary-read.workspace = true
+bald-input-cache-fingerprint.workspace = true
+bald-input-types.workspace = true
+
+[lints]
+workspace = true

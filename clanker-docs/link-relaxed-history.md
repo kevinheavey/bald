@@ -10,7 +10,7 @@ lost all earlier deletions.
 
 [The observer](../verification/link_relax_capture.py) records the input
 and prior output slices, relocation windows, deletion pairs and the
-comparison verdict in `bald-input-cache-patch`. It runs before the
+comparison verdict in `bald-input-cache-patch-plan`. It runs before the
 unchanged test can omit a contribution. A second
 [observation](../verification/link_patch_capture.py) in `bald-output-patch`
 captures the complete validated writer plan and preceding file before

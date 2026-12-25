@@ -833,9 +833,10 @@ patch_comparisons() (
         --start-from 'bald_input_patch_spans::union::_::view' \
         --start-from bald_input_patch_compare::compare_output \
         --include 'bald_input_patch_spans::union::_::view' --include 'bald_input_patch_compare::compare_output' \
+        --include bald_input_cache_patch::OutputPatch --include bald_input_cache_patch::PatchMode \
         --include 'bald_input_patch_spans::union::RegularWindows' \
         --include 'bald_input_patch_spans::union::_::len' --include 'bald_input_patch_spans::union::FOUR_BYTE' \
-        --dest-file "$PWD/patch_policy.llbc" -- --locked -p bald-input-cache-patch --lib --no-default-features
+        --dest-file "$PWD/patch_policy.llbc" -- --locked -p bald-input-cache-patch-plan --lib --no-default-features
     mkdir PatchPolicy
     (cd PatchPolicy && extract ../patch_policy -split-files -impl-namespace -checks -namespace PatchPolicy \
         -lean-external-class PatchPolicy.Scans)

@@ -6,7 +6,7 @@ import LinkPatchSelection
 Decode the generated OutputPatch from its own source range, union
 and destination. No observed tags or stores are inputs. -/
 namespace LinkPatch.Admission
-open Aeneas Aeneas.Std Result Relr.Store PatchPolicy
+open Aeneas Aeneas.Std Result Relr.Store PatchPolicy PatchPolicy.bald_input_cache_patch
 open PatchPolicy.bald_input_patch_spans.union PatchPolicy.bald_input_patch_compare
 
 structure Input where
