@@ -95,25 +95,15 @@ pub struct Placement<'a> {
 /// whose fingerprint a link's layout chose (opaque sections, `.text`
 /// slots) or that holds relaxation deletions.
 pub fn write_placement(old: &[u8], placement: &Placement<'_>, blob: &mut [u8]) -> Option<()> {
-    let shape = Shape::of(old, placement)?;
-    if blob.len() != old.len() {
-        return None;
-    }
+    let shape = Shape::of(old, placement).filter(|_| blob.len() == old.len())?;
     blob.copy_from_slice(old);
     let mut header = shape.header;
     header.out_symtab_off = placement.symtab_off;
     header.out_dynsym_off = placement.dynsym_off;
     blob[..PATCH_BLOB_HEADER_LEN].copy_from_slice(&header.encode());
     blob[PATCH_MODE_OFFSET] = old[PATCH_MODE_OFFSET];
-    let mut put = |at: usize, bytes: &[u8]| blob[at..at + bytes.len()].copy_from_slice(bytes);
-    for (i, slot) in placement.symtab_slots.iter().enumerate() {
-        put(shape.layout.symtab_slots + i * 8, &slot.input.get().to_le_bytes());
-        put(shape.layout.symtab_slots + i * 8 + 4, &slot.output.get().to_le_bytes());
-    }
-    for (i, slot) in placement.dynsym_slots.iter().enumerate() {
-        put(shape.layout.dynsym_slots + i * 8, &slot.input.get().to_le_bytes());
-        put(shape.layout.dynsym_slots + i * 8 + 4, &slot.output.get().to_le_bytes());
-    }
+    super::write_symtab_slots(blob, shape.layout.symtab_slots, placement.symtab_slots)?;
+    super::write_dynsym_slots(blob, shape.layout.dynsym_slots, placement.dynsym_slots)?;
     super::write_fdes(&mut PlacedFdes { old, at: shape.layout.fdes }, blob, header.fde_count, placement.fde_slots)?;
     // Whether a job's section was dropped is the placement's too.
     for job in placement.jobs {
