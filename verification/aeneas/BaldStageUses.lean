@@ -1,4 +1,5 @@
 import BaldStageSited
+import LiveSources
 import BaldJoinLayout
 
 /-! Names that a program uses. The reference takes a name without a definition as zero only
@@ -68,6 +69,25 @@ theorem has_place {d : Demand} {t : Target} (h : Selects d t) {opt i ps} (decode
           rw [Targets.same_order (reading_static d) read' read mq (pick.parts.subset mp) eq.symm] at link
           obtain ⟨q,here,id⟩ := pick.owners p mp _ link
           exact ih q here id
+        | orphan mq link away =>
+          intro p mp eq
+          rw [Targets.same_order (reading_static d) read' read mq (pick.parts.subset mp) eq.symm] at link
+          obtain ⟨q,here,id⟩ := pick.owners p mp _ link
+          -- The owner is a section of a file, so it is a part for the other options too.
+          have own : q.block.id % LinkIndex.stride ≠ inputCommon := by
+            rcases Sources.part_source (reading_static d) read p (pick.parts.subset mp) with ⟨c,_,rfl⟩ | ⟨idx,b,f,s,_,from_⟩
+            · cases link
+            rw [from_.order,orderedOwner] at link
+            split at link
+            · cases link
+            · rename_i flag
+              have few := (tables from_.read).2.1
+              have low := from_.owned (fun none_ => flag (by simp [none_]))
+              rw [id,← Option.some.inj link]
+              unfold LinkIndex.stride inputCommon
+              omega
+          obtain ⟨o,mo,same⟩ := Targets.same_place (reading_static d) read' read (pick.parts.subset here) (pick.objects q here) own
+          exact away o mo (by rw [same]; exact id)
       exact none_ lost p (kept p mp) own
     · exact away p (inside p mp) own
   · have number := constant_ids h _ constant
@@ -79,7 +99,7 @@ theorem has_place {d : Demand} {t : Target} (h : Selects d t) {opt i ps} (decode
         rcases number with zero | abs
         · rw [zero]; decide
         · rw [abs]; decide
-      | follower mq =>
+      | follower mq | orphan mq =>
         obtain ⟨some_,other⟩ := (made.parts _ mq).1
         rw [id] at number
         exact number.elim some_ other
