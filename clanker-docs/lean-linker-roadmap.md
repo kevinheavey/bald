@@ -1968,6 +1968,17 @@ for x86-64, then `Library.Reads` holds. The library has to be `intact`, and its 
 - The own name, the needed libraries and the folders ([DsoIdentity](../verification/aeneas/DsoIdentity.lean)) and the requests in their order ([DsoRequests](../verification/aeneas/DsoRequests.lean)).
 - `intact` gives all that these steps ask of a library ([DsoIntact](../verification/aeneas/DsoIntact.lean)).
 
+**Proved: `complete`.** [complete](../verification/aeneas/DsoComplete.lean): if `SharedFile.read` reads a library for x86-64 that is `tidy`, `parse_with_policy` accepts
+it in GNU mode. With `sound` this is `LibraryClaim` ([claim](../verification/aeneas/DsoComplete.lean)). The main steps are:
+- `tidy` gives what the parser checks, in the words of the reference ([tidy_ok](../verification/aeneas/DsoTidy.lean)). If the reference reads the versions, each index that a
+  symbol uses has one.
+- Each part of the parser accepts such tables: the [versions](../verification/aeneas/DsoAccept.lean), the [needed versions](../verification/aeneas/DsoAcceptNeeds.lean), the
+  [symbols and their hash table](../verification/aeneas/DsoAcceptTable.lean), [one symbol](../verification/aeneas/DsoAcceptSymbol.lean), their
+  [scan](../verification/aeneas/DsoAcceptScan.lean), the [dynamic section](../verification/aeneas/DsoAcceptDynamic.lean) and the
+  [file](../verification/aeneas/DsoAcceptFile.lean). No sum overflows, because the file is smaller than 4 GiB.
+
+These proofs use the predicates `Gives` and `Accepts` of [DsoReturns](../verification/aeneas/DsoReturns.lean), which go forward from call to call.
+
 **Proved** for the parser in GNU mode. [parse_ok](../verification/aeneas/DsoParse.lean): if it accepts a file with one symbol table and one dynamic section, `Comes`
 says where each part of the result is from: the headers, the version tables, the symbols with the definitions that a lookup uses, the last DT_SONAME
 that is not empty or else the given name, the needed libraries, the folders of DT_RUNPATH or else those of DT_RPATH, and the names that the
@@ -2020,15 +2031,12 @@ hashes of the old names. The loader does not find these names either.
 - `Host`: Bald runs on a 64-bit computer, and `nul_len` finds the first zero byte.
 - `Casts` and `DefinedLayouts`: rustc gives the version records the layout of the C structures, and `bytemuck` casts bytes to them only
   if they hold whole records. The host is little-endian. For the needed versions, `Placed` also says that a cast at a multiple of 4 in the file succeeds.
-- The file of the library is smaller than 96 GiB, so that the number of a symbol fits 32 bits.
+- `Returning`, only for `complete`: the calls outside of the translation return. [claim-stages.md](claim-stages.md#shared-libraries-as-inputs) lists them.
 
 **Next**
 1. `Definitions::keys` and `iter`, which stream 122 needs: for a library as parsed they give the stored names in order. The Aeneas fork translates
    them on its branch `lean-fixes`, so this waits for the next pin. Bald needs no rewrite.
-2. `complete`: the parser accepts what the reference reads. Nothing is proved for it yet. The end-to-end claim needs it, so that a linker that refuses everything
-   cannot meet the claim. Agreed with stream 120: state it for names that come from bytes, with one named predicate that stream 128 can show for every command, and
-   take that calls outside of the translation return as named assumptions, listed in [claim-stages.md](claim-stages.md#shared-libraries-as-inputs). If a library is `tidy`
-   and Bald refuses it for a good reason, `tidy` or Bald has to change.
+2. The assumptions were compared by hand and don't contradict each other as far as that shows. A model that meets all of them would prove it.
 
 ## Stream 123: slots
 

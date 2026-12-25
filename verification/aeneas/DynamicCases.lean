@@ -109,11 +109,13 @@ def KeySpelled := seen (do
 def NameDoubled := seen (SharedObject.default_version.closure.Insts.CoreOpsFunctionFnMutTupleShared3UsizeBool.call_mut
   (Array.make 2#usize [64#u8,65#u8]).to_slice 0#usize) (·.1)
 
+def header : bald_elf_abi.Ehdr := ⟨Array.repeat 16#usize 0#u8,0#u16,0#u16,0#u32,0#u64,0#u64,0#u64,0#u32,0#u16,0#u16,0#u16,0#u16,0#u16,0#u16⟩
+
 /-- What symbol 0 asks for in a library without needed versions: the length of the name, and whether it is weak. -/
 def ask (info : Std.U8) (index : Std.U16) : Option (Option (Nat × Bool)) := seen (do
   let part ← DynsymPart.new 1#usize
   let library : Library (σ := Unit) :=
-    ⟨toStr "a",text,⟨Array.repeat 16#usize 0#u8,0#u16,0#u16,0#u32,0#u64,0#u64,0#u64,0#u32,0#u16,0#u16,0#u16,0#u16,0#u16,0#u16⟩,
+    ⟨toStr "a",text,header,
       .from [] (by simp),.from [] (by simp),(),some (Array.make 1#usize [index]).to_slice,.from [] (by simp),false⟩
   let read : Dynsyms (σ := Unit) := ⟨library,lookup.syms,lookup.strtab,0#usize⟩
   read.symbol 0#usize (sym 1#u32 info 0#u16) part) (·.2.refs.val.head?.map fun r => (r.«name».val.length,match r.kind with | .Weak => true | _ => false))
@@ -165,5 +167,27 @@ def HashShift := seen (GnuHash.parse (σ := Unit) (Array.make 28#usize [1#u8,0#u
 
 /-- The highest index after a needed version with index 2 and the hidden bit. -/
 def NeedHidden := seen (put_need (σ := Unit) (alloc.vec.Vec.new _) lookup.strtab ⟨1#u16,1#u16,1#u32,16#u32,0#u32⟩ ⟨0#u32,0#u16,32770#u16,1#u32,0#u32⟩) (·.val.length)
+
+/-! # Libraries that Bald has to accept -/
+
+/-- Whether Bald reads a symbol table of one symbol, all of whose symbols are local. -/
+def AllLocal := outcome (dynsym (σ := Unit) (toStr "a") file header (sections 11#u32 1#u64 0#u32 1#u32)
+  { section_ 11#u32 1#u64 0#u32 1#u32 with sh_entsize := 1#u64 } none false) fun _ => 0
+
+def library (versym : Option (Slice Std.U16)) : Library (σ := Unit) :=
+  ⟨toStr "a",file,header,.from [] (by simp),sections 6#u32 0#u64 0#u32 0#u32,(),versym,.from [] (by simp),false⟩
+
+/-- Whether it reads a definition of the version `global`. -/
+def PlainVersion := (value do
+  let part ← DynsymPart.new 1#usize
+  let read : Dynsyms (σ := Unit) := ⟨library (some (Array.make 1#usize [1#u16]).to_slice),lookup.syms,lookup.strtab,0#usize⟩
+  read.symbol 0#usize (sym 1#u32 16#u8 1#u16) part).map fun r => match r.1 with | .Ok _ => true | .Err _ => false
+
+/-- Whether it reads a dynamic section of one entry. -/
+def OneEntry := (value do
+  let d ← DynamicEntries.Insts.CoreDefaultDefault.default
+  (library none).read_dynamic (σ := Unit) { section_ 6#u32 16#u64 0#u32 0#u32 with sh_entsize := 16#u64 } d).map fun r =>
+    match r.1 with | .Ok _ => true | .Err _ => false
+
 
 end DynamicCases

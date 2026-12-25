@@ -71,7 +71,7 @@ theorem intact_ok {b : ByteArray} {file : SharedFile} {f : FileInfo} (info : (Ma
   rw [info] at ok
   dsimp only at ok
   simp only [Bool.and_eq_true] at ok
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨a1,a2⟩,a3⟩,a4⟩,a5⟩,a6⟩,a7⟩,a8⟩,a9⟩,a10⟩ := ok
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨_,a1⟩,a2⟩,a3⟩,a4⟩,a5⟩,a6⟩,a7⟩,a8⟩,a9⟩,a10⟩ := ok
   have dyn : ∃ dyn, f.sections.toList.filter (·.kind == 6) = [dyn] := List.length_eq_one_iff.mp (by simpa using a1)
   obtain ⟨dyn,only_⟩ := dyn
   have is {k : Nat} {x : Section} (h : f.sections.toList.find? (·.kind == k) = some x) : x ∈ f.sections.toList ∧ x.kind = k :=
@@ -163,6 +163,15 @@ theorem intact_ok {b : ByteArray} {file : SharedFile} {f : FileInfo} (info : (Ma
       · exact .inl six
       · rw [ite_eq_right (by simpa using six)] at h
         exact .inr (beq_iff_eq.mp h)
+
+/-- The claim is about files smaller than 4 GiB. -/
+theorem intact_small {b : ByteArray} {file : SharedFile} (ok : intact b file = true) : b.size < 2^32 := by
+  unfold intact at ok
+  split at ok
+  · cases ok
+  · dsimp only at ok
+    simp only [Bool.and_eq_true] at ok
+    simpa using ok.1.1.1.1.1.1.1.1.1.1
 
 #print axioms intact_ok
 
