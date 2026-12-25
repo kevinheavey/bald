@@ -15,17 +15,26 @@ def Short (us : List (Parsed σ)) (b : Binding σ) : Prop :=
 variable {x : Settings} {d : Demand} {raw : List ByteArray} {us : List (Parsed σ)} {m : Match} {b : Binding σ} {opt : LinkOptions}
   {i : Input} {ps : List Part}
 
-private theorem Linking.reads_of (h : Linking x d raw us m b opt i ps) {file : Nat} {u : Parsed σ} (parsed : us[file]? = some u) :
+theorem Linking.reads_of (h : Linking x d raw us m b opt i ps) {file : Nat} {u : Parsed σ} (parsed : us[file]? = some u) :
     ∃ old f, Holds raw file old f ∧ Reads u old f := by
   obtain ⟨ms,xs,members,made⟩ := h.decoded.read
   obtain ⟨_,old,_,f,_,u',_,copy⟩ := h.copied members made (List.getElem?_eq_some_iff.mp parsed).choose
   obtain rfl := Option.some.inj (parsed.symm.trans copy.parsed)
   exact ⟨old,f,copy.holds,copy.reads⟩
 
-private theorem steady_of (h : Linking x d raw us m b opt i ps) {file : Nat} {old : ByteArray} {f : FileInfo} (holds : Holds raw file old f) :
+theorem steady_of (h : Linking x d raw us m b opt i ps) {file : Nat} {old : ByteArray} {f : FileInfo} (holds : Holds raw file old f) :
     Edited.steady f = true := by
   obtain ⟨_,_,members,made⟩ := h.decoded.read
   exact (h.tidy members made holds).2.1
+
+/-- The local symbols of each file come first. -/
+theorem Linking.sorted (h : Linking x d raw us m b opt i ps) {file sym : Nat} {old : ByteArray} {f : FileInfo} (holds : Holds raw file old f)
+    (low : sym < f.symbols.size) : orderedBindings f = true := by
+  obtain ⟨_,_,members,made⟩ := h.decoded.read
+  obtain ⟨_,_,g,_,there,copy,chosen⟩ := h.file members made holds
+  obtain ⟨_,at_,_⟩ := copy.moved.symbols sym _ (Array.getElem?_eq_getElem low)
+  exact (copy.moved.follows rfl).sorted ((Sources.selected_sorted (reading_plain d) made there chosen copy.read).1 _
+    (Array.getElem?_eq_some_iff.mp at_).choose)
 
 /-- A symbol leads only to sections with contents. -/
 theorem Linking.solid (h : Linking x d raw us m b opt i ps) {file sym : Nat} {n : Place} (leads : Leads us b file sym n) (real : Real us n)
@@ -53,7 +62,7 @@ theorem Linking.solid (h : Linking x d raw us m b opt i ps) {file sym : Nat} {n 
   | own parsed _ row v_ ran => rw [← v_] at row; exact at_ parsed row ran real some_
   | global _ _ parsed row v_ ran => rw [← v_] at row; exact at_ parsed row ran real some_
 
-private theorem Shows.real (h : Linking x d raw us m b opt i ps) {n old f s called} (shows : Shows raw n old f s called) : Real us n := by
+theorem Shows.real (h : Linking x d raw us m b opt i ps) {n old f s called} (shows : Shows raw n old f s called) : Real us n := by
   have low := (List.getElem?_eq_some_iff.mp shows.holds.1).choose
   have parsed := List.getElem?_eq_getElem (l := us) (i := n.1) (by rw [h.reads.length_eq]; exact low)
   obtain ⟨old',f',holds,reads⟩ := h.reads_of parsed
