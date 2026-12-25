@@ -334,3 +334,38 @@ fn the_first_copy_counts_after_its_holder_changed_with_another() {
         histories((linker, &[]), &[], &order, &[&start, &first, &second, &both, &other]);
     }
 }
+
+/// The definition of `w` in the changed object loses, but `main` still calls that code by a local name. So the link keeps
+/// it, and what only it uses: `f`, `atoi` and `x`, or `g` and `atol`.
+#[test]
+fn a_losing_definition_with_a_local_name_keeps_what_it_uses() {
+    skip_unless!(available("gcc"), "skipping: gcc not available");
+    let main = |calls: &str, uses: &str| {
+        format!(
+            "extern int atoi(const char *);\nint f(void), g(void), other(void);\n\
+             __attribute__((weak, noinline)) int w(void) {{ return {calls}() + 1; }}\n\
+             static int local(void) __attribute__((alias(\"w\")));\n\
+             int main(void) {{ printf(\"%d %d %d\\n\", local(), other(), {uses}); return 0; }}\n"
+        )
+    };
+    let (all, few) = (main("f", "f() + atoi(\"5\")"), main("f", "2"));
+    let (one, new) = (main("f", "f()"), main("g", "4"));
+    let start = [
+        ("main.c", &all[..]),
+        ("wins.c", "int w(void) { return 40; }\nint other(void) { return w(); }\n"),
+        ("f.c", "int data = 7, x(void);\nint f(void) { return x() + data; }\n"),
+        (
+            "x.c",
+            "extern int atoi(const char *);\nextern long atol(const char *);\nint n = 1;\n\
+             int x(void) { return atoi(\"30\") + n; }\nint g(void) { return atol(\"99\"); }\n",
+        ),
+    ];
+    let edit = |text| [("main.c", text)];
+    let (few, one, new, all) = (edit(&few[..]), edit(&one), edit(&new), edit(&all));
+    let order = ["main.o", "wins.o", "f.o", "x.o"];
+    for linker in ["bfd", "lld"] {
+        for edits in [[&start[..], &few, &one, &new, &few, &all], [&start, &one, &few, &new, &all, &few]] {
+            histories((linker, &[]), &["-Wl,--gc-sections"], &order, &edits);
+        }
+    }
+}

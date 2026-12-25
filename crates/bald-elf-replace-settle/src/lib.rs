@@ -9,6 +9,8 @@
 use bald_par::ParIteratorExt;
 use rayon::iter::ParallelIterator;
 
+mod rounds;
+
 /// Asks object `.0` to keep its section `.1`.
 pub type Ask<'a> = &'a mut dyn FnMut(usize, usize);
 
@@ -27,45 +29,37 @@ pub struct Kept<'a, T> {
 }
 
 /// What each object keeps from `roots` and from what the others ask of it.
-pub fn settle<T: Send>(par: &bald_par::Par, mut roots: Vec<Vec<usize>>, kept: &Kept<'_, T>) -> Result<Vec<T>, String> {
-    let count = roots.len();
-    let mut states: Vec<Option<T>> = (0..count).map(|_| None).collect();
-    let mut rooted: Vec<Vec<bool>> = (0..count).map(|k| vec![false; (kept.sections)(k)]).collect();
-    let mut read = rooted.clone();
-    for (k, roots) in roots.iter().enumerate() {
-        roots.iter().for_each(|&root| rooted[k][root] = true);
-    }
-    let mut again: Vec<usize> = (0..count).collect();
-    let mut queued = vec![false; count];
-    while !again.is_empty() {
+pub fn settle<T: Send>(par: &bald_par::Par, roots: Vec<Vec<usize>>, kept: &Kept<'_, T>) -> Result<Vec<T>, String> {
+    let read = (0..roots.len()).map(|k| vec![false; (kept.sections)(k)]).collect();
+    let states = roots.iter().map(|_| None).collect();
+    let states = rounds::settle(roots, read, states, &Parallel { par, kept })?;
+    Ok(states.into_iter().flatten().collect())
+}
+
+struct Parallel<'a, T> {
+    par: &'a bald_par::Par,
+    kept: &'a Kept<'a, T>,
+}
+
+impl<T: Send> rounds::Objects<T> for Parallel<'_, T> {
+    fn keep(&self, again: &[usize], roots: &[Vec<usize>], states: &mut [Option<T>]) -> Result<(), String> {
         let found: Vec<Result<T, String>> =
-            par.iter(&again).map_par(|par, &k| (kept.keep)(par, k, &roots[k])).collect();
+            self.par.iter(again).map_par(|par, &k| (self.kept.keep)(par, k, &roots[k])).collect();
         for (&k, found) in again.iter().zip(found) {
             states[k] = Some(found?);
         }
-        let mut next = Vec::new();
-        for &k in &again {
-            let mut ask = |j: usize, at: usize| {
-                let kept_already = states[j].as_ref().is_some_and(|state| (kept.has)(state, at));
-                if !kept_already && !std::mem::replace(&mut rooted[j][at], true) {
-                    roots[j].push(at);
-                    if !std::mem::replace(&mut queued[j], true) {
-                        next.push(j);
-                    }
-                }
-            };
-            let Some(state) = states[k].as_ref() else {
-                continue;
-            };
-            for section in 0..read[k].len() {
-                if (kept.has)(state, section) && !std::mem::replace(&mut read[k][section], true) {
-                    (kept.uses)(k, section, &mut ask);
-                }
-            }
-            (kept.whole)(k, state, &mut ask);
-        }
-        next.iter().for_each(|&k| queued[k] = false);
-        again = next;
+        Ok(())
     }
-    Ok(states.into_iter().flatten().collect())
+
+    fn has(&self, state: &T, section: usize) -> bool {
+        (self.kept.has)(state, section)
+    }
+
+    fn uses(&self, k: usize, section: usize, states: &[Option<T>], asked: &mut rounds::Asked) {
+        (self.kept.uses)(k, section, &mut |j, at| asked.ask(self, states, j, at));
+    }
+
+    fn whole(&self, k: usize, state: &T, states: &[Option<T>], asked: &mut rounds::Asked) {
+        (self.kept.whole)(k, state, &mut |j, at| asked.ask(self, states, j, at));
+    }
 }

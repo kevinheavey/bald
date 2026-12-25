@@ -193,6 +193,14 @@ include = ["bald_elf_replace_elf::Symbol", "bald_elf_replace_elf::_::binding", "
 cases = "SectionTargetCases"
 modules = { Straight = [], SectionTargets = ["of_exact", "group_exact", "ring_reaches"] }
 
+[elf-replace-settle]
+roots = ["crate::rounds::settle", "crate::rounds::_::ask"]
+cases = "SettledObjectsCases"
+modules = { Straight = [], PartialLoop = [], IteratorIndex = [], YieldLoop = [], SettledObjectsCases = [], SettledObjects = ["settle_exact"] }
+
+[elf-replace-settle.models]
+"core.mem.take" = "fun x => do let fresh ← defaultDefaultInst.default; ok (x, fresh)"
+
 [elf-replace-imports-kept]
 uses = ["elf-replace-references"]
 roots = ["crate::rescue::walk", "crate::record_uses", "crate::retained_uses", "crate::Uses::holds", "crate::Uses::wanted"]

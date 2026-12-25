@@ -109,7 +109,11 @@ theorem certain {o : K → Object} {owner : K → Std.U32} {wins : Name → Opti
       | group => exact absurd from_ moved
     · exact .through (ih from_) keeps moved
 
-/-- What the search is told of the objects that the patch lays out. -/
+/-- What the search is told of the objects that the patch lays out.
+
+One case is outside this: a section whose global definitions all lost, but which a local symbol still leads to. `names` calls
+what it refers to unsure instead of used. The link then runs in full before any of that goes: `settle` does not let such a name
+go (`stays` and `still`). A test has it: `a_losing_definition_with_a_local_name_keeps_what_it_uses`. -/
 structure Sure (g : Facts K) (o : K → Object) (wins : Name → Option (K × Std.Usize)) (same : K → Prop) (root : Sec K → Prop) : Prop where
   /-- The names that a kept section refers to count as used. -/
   names : ∀ k p row s, Certain o g.owner wins same root (k,g.owner k,p) → row ∈ (o k).rows p → (o k).symbols[row.sym.val]? = some s →
