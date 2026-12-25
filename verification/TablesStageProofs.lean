@@ -76,7 +76,10 @@ theorem manners_of (says : w.Says r c.tables) (asked : Flagged c w) : c.manners 
   rw [Bool.or_eq_true]
   right
   simp only [Bool.and_eq_true]
-  exact ⟨⟨⟨⟨by rw [beq_iff_eq] at now ⊢; exact now.symm,flags.1.1⟩,flags.1.2⟩,flags.2⟩,order⟩
+  refine ⟨⟨⟨⟨by rw [beq_iff_eq] at now ⊢; exact now.symm,flags.1.1⟩,flags.1.2⟩,flags.2⟩,?_⟩
+  cases kind : c.shared with
+  | false => rfl
+  | true => simp only [kind,Bool.and_true,Bool.not_true,Bool.false_or] at order ⊢; exact order
 
 private theorem paired {α : Type} {p : α → Nat → Bool} {xs : List α} {rows : List Nat} (h : Paired p xs rows = true) {i : Nat} {x : α} {row : Nat}
     (hx : xs[i]? = some x) (hr : rows[i]? = some row) : p x row = true := by
@@ -462,8 +465,9 @@ private theorem harmless_incidental {row : Nat} {s : View.Symbol} (own : ∀ v �
   unfold LoadedTables.harmless at is
   unfold incidental
   simp only [Bool.or_eq_true,Bool.and_eq_true] at is ⊢
-  rcases is with (⟨named_,kind⟩ | ⟨version,place⟩) | other
-  · refine .inl (.inl ⟨named_,?_⟩)
+  rcases is with ((limit | ⟨named_,kind⟩) | ⟨version,place⟩) | other
+  · exact .inl (.inl (.inl limit))
+  · refine .inl (.inl (.inr ⟨named_,?_⟩))
     cases ha : c.view.attributes c.bytes row with
     | none => simp [show c.tables.attributes row = none from ha] at kind
     | some q => simpa [show c.tables.attributes row = some q from ha] using kind
@@ -582,6 +586,11 @@ structure Given (c : Case) (w : Wanted) (r : Rows) : Prop where
   exports : Exported c w r
   moved : Moved c w r
   requests : Requested c w r
+  /-- Open for 124: where the chains of versions end, that each number has a record, that symbol 0 is local, and that there is no other tag. -/
+  versioned : c.versioned = true
+  understood : c.understood = true
+  /-- 123 knows whether the loader fills in offsets from the thread pointer. -/
+  anchored : c.anchored = true
   /-- 125 puts constructors and destructors in order, and gives the places and sizes of their lists. -/
   constructors : (∀ n ∈ Stages.foreign, c.view.tags.lookup n = w.settings.lookup n) → c.startsAndStops = true
 
@@ -597,9 +606,9 @@ theorem delivers (says : w.Says r c.tables) (given : Given c w r) : Delivers Sta
     | exact given.constructors (settings_of says)
     | exact given.loader.trans (named_of says given.names)
     | exact spelled_of says
-    | exact manners_of says given.flags
+    | (dsimp only; rw [manners_of says given.flags,given.understood,given.anchored]; rfl)
     | exact exports_of says given.exports
-    | exact requests_of says given.count given.requests
+    | (dsimp only; rw [requests_of says given.count given.requests,given.versioned]; rfl)
     | exact aliases_of says given.count given.moved
     | exact hashed_of says given.count
 
