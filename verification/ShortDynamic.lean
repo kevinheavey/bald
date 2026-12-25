@@ -259,6 +259,12 @@ def Process.answer (p : Process) (k : Nat) (need : Need) (thread : Bool) (n : Na
 def Process.serves (p : Process) (k : Nat) (e : Fixup) : Prop :=
   e.kind = 36 ∨ e.kind = 5 ∨ (p[k]!.filled (p.find k) e).isSome = true
 
+/-- A late call of a name that no library of the command has, but that one of them needs. A library may leave names to the program, except with `-z defs`. GNU ld can keep such an entry when no code uses it any more.
+The claim leaves out what happens with LD_BIND_NOW: the loader then looks for the name at the start. The row gives others no address (a value). -/
+def Idle (b : ByteArray) (e : Fixup) : Prop := let r := nameRow b e.symbol
+  (c.shared = true → "defs" ∈ c.settings) ∧ e.kind = 7 ∧ eager b = false ∧ r.version = none ∧ r.value = 0 ∧ supplied x r.name = none ∧
+    ∃ o ∈ libraries x, ∃ q ∈ o.rows, q.place = 0 ∧ q.bind ≠ 0 ∧ q.bind ≠ 2 ∧ r.name ∈ q.names
+
 /-- File `k` of the process is this one, and it runs: the loader finds everything that the file needs. -/
 structure Process.Holds (p : Process) (k : Nat) (b : ByteArray) : Prop where
   here : k < p.length ∧ p[k]!.file = b
@@ -267,7 +273,7 @@ structure Process.Holds (p : Process) (k : Nat) (b : ByteArray) : Prop where
   numbers : p.Pairwise fun m n => m.number ≠ n.number
   /-- The thread pointer is at the end of the program's block, and the number of the program is 1. The block of a library can be anywhere. -/
   program : c.shared = false → k = 0 ∧ p[k]!.number = 1 ∧ p[k]!.below = threadSize (headers b)
-  found : ∀ e ∈ entries b, p.serves k e
+  found : ∀ e ∈ entries b, p.serves k e ∨ Idle x c b e
 
 /-! ## What others find in the file -/
 
@@ -454,13 +460,13 @@ structure Requests (w : Decisions) : Prop where
   /-- DT_SONAME, and DT_RUNPATH or DT_RPATH. -/
   named : (tag b 14).map (string b) = c.soname ∧ let paths := if c.paths = [] then none else some ([58].intercalate c.paths)
     (tag b 29).map (string b) = (if c.oldPaths then none else paths) ∧ (tag b 15).map (string b) = if c.oldPaths then paths else none
-  /-- The loader looks for no other names and versions than the inputs do. It only insists on one if an input or `-u` does. If no library of the command has it,
-  the program that loads this library has to. -/
+  /-- The loader has to find each name that it insists on: in this file, in a library of the command, or, if this is a library, in the program that loads it.
+  An object or `-u` insists on that name, too, at some version. If one insists on just what the row asks for, the file does so as well. -/
   names : ∀ e ∈ entries b, let r := nameRow b e.symbol
-    e.symbol = 0 ∨ e.kind = 5 ∨ (r.visibility = 0 ∨ r.place ≠ 0) ∧ ∃ o ∈ objects x, ∃ s ∈ o.symbols, s.bind ≠ 0 ∧
-      -- It can also ask for a name that others find in it.
-      (asked x c [] s.name = some (r.name,r.version) ∨ (offers x c s.name).map ((splitName s.name).1,·.1) = some (r.name,r.version)) ∧
-      (r.bind = 2 ∨ (s.bind ≠ 2 ∨ s.name ∈ c.asked) ∧ ((supplied x s.name).isSome = true ∨ (ownDefinition x s.name).isSome = true ∨ c.shared = true ∧ "defs" ∉ c.settings))
+    let insists := fun (n : Name) => n ∈ c.asked ∨ ∃ o ∈ objects x, ∃ s ∈ o.symbols, s.name = n ∧ s.bind ≠ 0 ∧ s.bind ≠ 2
+    e.symbol = 0 ∨ e.kind = 5 ∨ r.place ≠ 0 ∧ (∃ t ∈ tables b, e.symbol ∈ t r.name) ∨ r.place = 0 ∧ r.visibility = 0 ∧
+      (r.bind = 2 ∧ (∀ n, insists n → asked x c [] n ≠ some (r.name,r.version)) ∨ r.bind ≠ 2 ∧ (∃ n, insists n ∧ (splitName n).1 = r.name) ∧
+      ((supplied x (r.version.elim r.name fun v => versioned r.name v.2)).isSome = true ∨ c.shared = true ∧ "defs" ∉ c.settings ∧ r.version = none ∨ Idle x c b e))
   /-- The loader follows the records of versions until one has no next. That is the last one by their number too. The format of all records is number 1. -/
   records : (∀ p ∈ versionTable b 0x6ffffffe 12 ++ versionTable b 0x6ffffffc 16, numberAt b p 2 = 1) ∧ let last := fun (next : Nat) (ps : List Nat) => ∀ p ∈ ps.getLast?, numberAt b (p+next) 4 = 0
     last 12 (versionTable b 0x6ffffffe 12) ∧ last 16 (versionTable b 0x6ffffffc 16) ∧ ∀ p ∈ versionTable b 0x6ffffffe 12, last 12 (neededBy b p)
@@ -510,7 +516,7 @@ structure Dynamic (w : Decisions) : Prop where
   /-- The loader only knows how to wait with functions. The others in the same table are descriptors and resolvers. -/
   late : eager b = false → ∀ q ∈ (((tag b 23).elim [] fun a => records b a ((tag b 2).getD 0)).zipIdx), q.1.kind = 7 ∧ Late b q.2 q.1 ∨ q.1.kind = 36 ∨ q.1.kind = 37
   /-- In every process with this file, each reference leads to what the loader finds, and the program is as in `Program`. -/
-  runs : ∀ (p : Process) k, p.Holds c k b → let m := p[k]!
+  runs : ∀ (p : Process) k, p.Holds x c k b → let m := p[k]!
     let g := m.image (p.find k) fun n => p.find? (·.number = n)
     let y := bound w (asked x c w.unasked) (p.answer k) (objects x)
     Program y g (l.shift m.bias) c ∧
