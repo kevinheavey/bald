@@ -7,7 +7,8 @@ pub mod runs;
 use anyhow::{Result, bail};
 use bald_arithmetic::{Pow2Alignment, offsets::place};
 use bald_elf_types::{
-    SHF_EXCLUDE, SHF_EXECINSTR, SHF_LINK_ORDER, SHF_MERGE, SHT_GROUP, SHT_LLVM_ADDRSIG, SHT_NOBITS, SHT_PROGBITS,
+    SHF_ALLOC, SHF_EXCLUDE, SHF_EXECINSTR, SHF_LINK_ORDER, SHF_MERGE, SHF_TLS, SHT_GROUP, SHT_LLVM_ADDRSIG, SHT_NOBITS,
+    SHT_PROGBITS,
 };
 use bald_input_policy::{is_linker_ir_section, warnings::Sections as WarningSections};
 use bald_input_storage::LinkStorage;
@@ -26,6 +27,8 @@ use bald_layout_placement::{DROPPED, Deletions, EH_FRAME_SEC, Placement};
 use bald_layout_script_types::OutSecs;
 use bald_layout_types::LinkWarning;
 use bald_merge_eligibility::is_mergeable;
+use bald_script_expr::Expr;
+use bald_script_sections::{Command, Sections};
 use rayon::prelude::{IndexedParallelIterator, ParallelIterator};
 #[inline(always)]
 pub fn bin<'link, const COMMON: bool>(
@@ -54,6 +57,46 @@ enum Item<'o, 'link> {
     RiscvAttributes(usize),
     EhFrame(usize),
     Place(Place<'o, 'link>),
+}
+
+/// The arrays of functions that the loader calls.
+const STARTUP_ARRAYS: [&[u8]; 3] = [b".preinit_array", b".init_array", b".fini_array"];
+
+/// The startup arrays that `script` describes, but that what it does not put there may not fit: one that takes
+/// thread-local data, is in an overlay, has an address as well as a region, or comes before something at a fixed
+/// address or with a load address.
+fn confined_arrays(script: &Sections) -> Vec<&'static [u8]> {
+    let fixed = |expression: &Expr| {
+        !expression.any(&|node| {
+            matches!(node, Expr::Dot | Expr::Sym(_) | Expr::Addr(_) | Expr::LoadAddr(_) | Expr::SizeOf(_))
+                // These read the address so far too.
+                || matches!(node, Expr::Align(None, _) | Expr::DataSegmentAlign(..) | Expr::DataSegmentRelroEnd(..))
+        })
+    };
+    let confines = |command: &Command| match command {
+        Command::Output(output) => output.at.is_some() || output.addr.as_ref().is_some_and(fixed),
+        Command::Assign(assignment) => assignment.is_dot() && fixed(&assignment.expr),
+        Command::Assert(..) | Command::Discard(_) => false,
+    };
+    let last = script.commands().iter().rposition(confines);
+    let takes_tls = |command: &Command| {
+        let mut patterns = command.input_specs().flat_map(|spec| spec.sections());
+        patterns.any(|pattern| pattern.matches(b".tdata") || pattern.matches(b".tbss"))
+    };
+    let mut arrays = Vec::new();
+    for (index, command) in script.commands().iter().enumerate() {
+        if let Some(output) = command.output()
+            && let Some(name) = STARTUP_ARRAYS.into_iter().find(|name| *name == output.name.as_bytes())
+            && (last.is_some_and(|last| index < last)
+                || output.at.is_some()
+                || output.overlay.is_some()
+                || output.addr.is_some() && output.region.is_some()
+                || takes_tls(command))
+        {
+            arrays.push(name);
+        }
+    }
+    arrays
 }
 
 /// Receives a file's items in input order.
@@ -128,6 +171,7 @@ fn bin_impl<'o, 'link: 'o, const COMMON: bool, const ROUTING: bool>(
     } else {
         0
     };
+    let confined = script.filter(|_| opts.orphan_policy.unique()).map(confined_arrays).unwrap_or_default();
     // The headers and names of the sections are cold, and nothing here depends
     // on the sections before: large links read them in parallel.
     let classify = |file_idx: usize, sink: &mut Sink<'_, 'o, 'link>| -> Result<()> {
@@ -276,11 +320,10 @@ fn bin_impl<'o, 'link: 'o, const COMMON: bool, const ROUTING: bool>(
                 priority = bald_layout_bin_names::is_init_priority_output(init_name, opts.mode.lld());
             }
             // The loader finds one array of each kind, and the unwinder one ARM index. LLD's --unique splits the arrays,
-            // and its programs crash.
+            // and its programs crash. Data that cannot join an array, or has no room there, stays apart all the same.
             let sole = || {
-                opts.mode.lld()
-                    && !relocatable
-                    && matches!(name, b".preinit_array" | b".init_array" | b".fini_array" | b".ARM.exidx")
+                let array = || shdr.sh_flags & (SHF_ALLOC | SHF_TLS) == SHF_ALLOC && !confined.contains(&name);
+                opts.mode.lld() && !relocatable && (name == b".ARM.exidx" || STARTUP_ARRAYS.contains(&name) && array())
             };
             let orphan = || {
                 if script.is_some_and(|script| script.owns_addresses()) {

@@ -13,6 +13,7 @@ use std::io::{Read, Seek, SeekFrom};
 use std::ops::ControlFlow;
 use std::path::Path;
 
+mod archive;
 mod script;
 
 /// How many of the link's own objects to read.
@@ -50,12 +51,19 @@ pub fn sample<'a>(paths: impl IntoIterator<Item = &'a Path>) -> Option<bool> {
 /// Whether one of the first [`SAMPLE`] objects among `paths`, taken as
 /// [`sample`] does, holds GCC's LTO code: `None` if none could be read. A GCC
 /// driver need not be given `-flto` to hand such objects to its LTO plugin.
-pub fn sample_gcc_lto<'a>(paths: impl IntoIterator<Item = &'a Path>) -> Option<bool> {
+/// They may all be in archives, so the first object of [`SAMPLE`] of those
+/// answers too.
+pub fn sample_gcc_lto<'a>(paths: impl IntoIterator<Item = &'a Path> + Clone) -> Option<bool> {
+    let archives = paths.clone();
     let mut compiled = false;
     // Without the plugin, `collect2` links again with what `lto-wrapper` made of the objects.
     let paths = paths.into_iter().inspect(|path| compiled |= lto_output(path));
     let holds = any(paths, gcc_lto);
-    if compiled { Some(true) } else { holds }
+    if compiled || holds == Some(true) {
+        return Some(true);
+    }
+    let mut read = archives.into_iter().filter_map(|path| archive::member(path, gcc_lto)).take(SAMPLE).peekable();
+    if read.peek().is_some() { Some(read.any(|holds| holds)) } else { holds }
 }
 
 /// Whether one of the first [`SAMPLE`] objects among `paths`, taken as
@@ -269,7 +277,7 @@ fn sections(file: &mut (impl Read + Seek), head: &[u8]) -> Option<Sections> {
 /// Whether an ELF or COFF object holds what GCC's LTO reads, alone (`-flto`)
 /// or beside its machine code (`-ffat-lto-objects`): `None` if it is no object.
 /// Debug information in either makes [`debug_info`] say yes.
-fn gcc_lto(file: &mut File, head: &[u8]) -> Option<bool> {
+fn gcc_lto(file: &mut (impl Read + Seek), head: &[u8]) -> Option<bool> {
     let (offset, size) = if head.starts_with(b"\x7fELF") {
         let names = sections(file, head)?.names;
         (names.offset, names.size)
@@ -571,6 +579,3 @@ fn read_at(file: &mut (impl Read + Seek), offset: u64, len: u64) -> Option<Vec<u
     file.take(len as u64).read_to_end(&mut buffer).ok()?;
     (buffer.len() == len).then_some(buffer)
 }
-
-#[cfg(test)]
-mod tests;

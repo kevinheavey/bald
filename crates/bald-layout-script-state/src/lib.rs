@@ -233,7 +233,9 @@ impl LayoutEnv<'_> {
         let placed = |index: usize| self.placed.get(index) == Some(&true);
         let primary = |name: &[u8]| self.placed_section(name).is_some();
         match read {
-            Read::Symbol(name) => self.assignment != Some(name) && self.syms.contains_key(name),
+            Read::Symbol(name) => {
+                self.sc.insert().is_none() && self.assignment != Some(name) && self.syms.contains_key(name)
+            }
             Read::Section(name) => primary(name) || self.empty.listed.contains_key(name),
             Read::LoadAddress(name) => primary(name) || self.empty.load_addresses.contains_key(name),
             Read::Alignment(name) => self.names.find(self.outsecs, name, |_| true).is_some_and(placed),

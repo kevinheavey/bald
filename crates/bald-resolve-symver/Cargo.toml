@@ -19,6 +19,7 @@ rayon.workspace = true
 rustc-hash.workspace = true
 bald-input-name.workspace = true
 bald-input-types.workspace = true
+bald-resolve-symver-order.workspace = true
 bald-resolve-types.workspace = true
 bald-version-script.workspace = true
 

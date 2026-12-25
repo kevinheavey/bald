@@ -211,6 +211,38 @@ fn lld_unique_keeps_the_startup_arrays_whole() {
     assert_eq!(names.iter().filter(|name| *name == ".ARM.exidx").count(), 1, "{names:?}");
 }
 
+/// What a script leaves out of its startup array joins it, unless the array may have no room before a section at a fixed
+/// address, or it holds thread-local data. Bald refused both, and LLD does not.
+#[test]
+fn lld_unique_splits_startup_arrays_that_cannot_be_whole() {
+    let dir = scratch_dir();
+    let entry = ".globl _start\n_start: ret\n";
+    let arrays = ".section .first,\"aw\"\n.quad 1\n.section .init_array,\"aw\"\n.quad 2\n";
+    assemble(&dir, "a", &format!("{entry}{arrays}"));
+    let text = ".text 0x10000 : { *(.text) }";
+    for (next, expected) in [
+        (".next 0x20008 : { QUAD(3) }", 2),
+        (". = 0x20008; .next : { QUAD(3) }", 2),
+        (".next : AT(0x20008) { QUAD(3) }", 2),
+        (".next : { QUAD(3) }", 1),
+        (". = ALIGN(16); .next : { QUAD(3) }", 1),
+        (". = DATA_SEGMENT_ALIGN(0x1000, 0x1000); .next : { QUAD(3) }", 1),
+    ] {
+        let script = format!("SECTIONS {{ {text} .init_array 0x20000 : {{ *(.first) }} {next} }}");
+        std::fs::write(dir.join("s.ld"), script).unwrap();
+        linked(&dir, &["--unique", "-T", "s.ld", "a.o", "-o", "t"]);
+        let names = section_names(&dir.join("t"));
+        assert_eq!(names.iter().filter(|name| *name == ".init_array").count(), expected, "{next} {names:?}");
+    }
+    let array = |flags: &str| format!(".section .init_array,\"{flags}\",%init_array\n.quad 1\n");
+    assemble(&dir, "plain", &format!("{entry}{}", array("aw")));
+    assemble(&dir, "local", &array("awT"));
+    linked(&dir, &["--unique", "plain.o", "local.o", "-o", "t"]);
+    assemble(&dir, "tls", ".section .tdata,\"awT\"\n.quad 1\n");
+    std::fs::write(dir.join("s.ld"), "SECTIONS { .init_array : { *(.tdata) } }").unwrap();
+    linked(&dir, &["--unique", "-T", "s.ld", "plain.o", "tls.o", "-o", "t"]);
+}
+
 /// LLD 23 (LoongArch) rewrites an adjacent `pcalau12i` +
 /// `ld.d` pair (`R_LARCH_GOT_PC_HI20` + `R_LARCH_GOT_PC_LO12`) against a
 /// non-preemptible, non-IFUNC symbol to `pcalau12i` + `addi.d` (PC-relative
