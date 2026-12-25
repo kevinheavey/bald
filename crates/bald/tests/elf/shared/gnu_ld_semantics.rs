@@ -548,6 +548,35 @@ fn sort_section_orders_input_sections_by_name_or_alignment() {
     }
 }
 
+/// A program walks its own section between `__start_x` and `__stop_x`, and others
+/// between symbols of its first and last object. GNU ld keeps their order.
+#[test]
+fn sort_section_keeps_the_order_of_sections_that_the_default_script_does_not_list() {
+    let Some(t) = TestDir::x86_64() else { return };
+    let part = |name: &str, align: u32, value: u32, id: u32| {
+        format!(".section {name},\"aw\",@progbits,unique,{id}\n.balign {align}\n.byte {value}\n")
+    };
+    let mut text = String::from(".globl _start\n_start: movzbl __start_mine(%rip), %edi\nmovl $60, %eax\nsyscall\n");
+    for (at, name) in ["mine", ".mine"].into_iter().enumerate() {
+        text += &part(name, 1, 1, at as u32 * 2);
+        text += &part(name, 16, 2, at as u32 * 2 + 1);
+    }
+    t.write("s.s", &text);
+    command_in("as", t.dir.path()).args(["s.s", "-o", "s.o"]).checked_output();
+    for sort in ["name", "alignment"] {
+        command_in(bald_bfd_executable(), t.dir.path())
+            .args(["--sort-section", sort, "s.o", "-o", "out"])
+            .checked_output();
+        assert_eq!(command_in(t.path("out"), t.dir.path()).status().unwrap().code(), Some(1), "{sort}");
+        let dump = Command::new("objcopy")
+            .args(["-O", "binary", "-j", ".mine"])
+            .args([t.path("out"), t.path("mine")])
+            .checked_output();
+        drop(dump);
+        assert_eq!(std::fs::read(t.path("mine")).unwrap()[0], 1, "{sort}");
+    }
+}
+
 #[test]
 fn raw_output_formats_write_what_gnu_ld_writes() {
     let Some(t) = TestDir::x86_64() else { return };
