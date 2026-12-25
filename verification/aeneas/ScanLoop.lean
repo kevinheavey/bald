@@ -82,7 +82,7 @@ theorem absolute_total (x : X86) (c : Std.U8) : ∃ b, X86.Insts.Bald_reloc_scan
   exact ⟨c &&& 2#u8 != 0#u8,by simp only [X86.Insts.Bald_reloc_scan_loopRelocScanU8.absolute,abs64,lift,bind_ok,bind_tc_ok]⟩
 
 theorem resolves_total (x : X86) (cx : FileCx) (direct : cx.common.gnu_hidden_calls = false) (c : Std.U8) :
-    ∃ b, X86.Insts.Bald_reloc_scan_loopRelocScanU8.resolves x cx c = ok b := by
+    ∃ b, X86.Insts.Bald_reloc_scan_loopRelocScanU8.resolves x cx c = ok b ∧ (c &&& 12#u8 ≠ 0#u8 → b = true) := by
   have full : bald_reloc_scan_x86_64.bald_reloc_scan_x86_64_classes.RC_FULL = ok 8#u8 := by
     simp only [bald_reloc_scan_x86_64.bald_reloc_scan_x86_64_classes.RC_FULL]; rw [Straight.shl _ _ (by decide)]; rfl
   have pie : bald_reloc_scan_x86_64.bald_reloc_scan_x86_64_classes.RC_PIE_ABS = ok 4#u8 := by
@@ -90,7 +90,16 @@ theorem resolves_total (x : X86) (cx : FileCx) (direct : cx.common.gnu_hidden_ca
   have symbol : bald_reloc_scan_x86_64.bald_reloc_scan_x86_64_classes.RC_SYMBOL = ok 128#u8 := by
     simp only [bald_reloc_scan_x86_64.bald_reloc_scan_x86_64_classes.RC_SYMBOL]; rw [Straight.shl _ _ (by decide)]; rfl
   simp only [X86.Insts.Bald_reloc_scan_loopRelocScanU8.resolves,full,pie,symbol,direct,lift,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false]
-  split <;> exact ⟨_,rfl⟩
+  split
+  · exact ⟨_,rfl,fun _ => rfl⟩
+  · rename_i none_
+    refine ⟨_,rfl,fun some_ => absurd ?_ some_⟩
+    have within : c &&& 12#u8 = c &&& (8#u8 ||| 4#u8 ||| 128#u8) &&& 12#u8 := by
+      apply UScalar.eq_of_val_eq
+      simp only [UScalar.val_and,Nat.and_assoc]
+      rfl
+    rw [within,show c &&& (8#u8 ||| 4#u8 ||| 128#u8) = 0#u8 from Classical.byContradiction fun no => none_ (bne_iff_ne.mpr no)]
+    exact UScalar.eq_of_val_eq (by rw [UScalar.val_and]; exact Nat.zero_and _)
 
 theorem scan_exact (x : X86) (c : Std.U8) (s : Site) (text : X86Section) (out : demands.Demands) :
     X86.Insts.Bald_reloc_scan_loopRelocScanU8.scan x c s text out = (do let (r,b) ← X86.site x c s text out; ok (r,x,text,b)) := rfl
@@ -258,10 +267,32 @@ theorem note_consumed_same (cx : FileCx) (closed : Closed cx) (shndx : Std.Usize
 
 /-- What a row has to satisfy: its symbol, field and type. -/
 structure Row (cx : FileCx) (text : X86Section) (rows : Relocations) (i : Std.Usize) (r : bald_elf_abi.Rela) : Prop where
-  own : ∀ n : Std.Usize, n.val = (row r).symbol → Local cx.obj n
+  own : (row r).code ∉ plain → ∀ n : Std.Usize, n.val = (row r).symbol → Local cx.obj n
   inside : (row r).offset ≤ text.bytes.val.length
   accepted : ∀ next, (∀ j : Std.Usize, j.val = i.val + 1 → Relocations.get rows j = ok next) →
     Accepted (nats text.bytes) cx.obj (row r) next
+
+/-- From row `i` on, the reference accepts each access. A call belongs to the row before it and is not looked at alone. -/
+inductive Heard (cx : FileCx) (text : X86Section) (rows : Relocations) : Nat → Prop
+  | done {i : Nat} : count rows ≤ i → Heard cx text rows i
+  | step {i : Std.Usize} {r : bald_elf_abi.Rela} : Relocations.get rows i = ok (some r) → Row cx text rows i r →
+      ((row r).code ∈ plain ∨ Single (nats text.bytes) (row r) → Heard cx text rows (i.val + 1)) →
+      ((∃ j y, j.val = i.val + 1 ∧ Relocations.get rows j = ok (some y) ∧ Call (nats text.bytes) cx.obj (row r) (row y)) → Heard cx text rows (i.val + 2)) →
+      Heard cx text rows i.val
+
+theorem Heard.of_all {cx : FileCx} {text : X86Section} {rows : Relocations} (all : ∀ (i : Std.Usize) r, Relocations.get rows i = ok (some r) → Row cx text rows i r)
+    (k : Nat) : ∀ i, count rows ≤ i + k → Heard cx text rows i := by
+  induction k using Nat.strongRecOn with
+  | ind k ih =>
+    intro i le
+    by_cases lt : i < count rows
+    · obtain ⟨n,vn⟩ : ∃ n : Std.Usize, n.val = i := by
+        obtain ⟨len,_,vl⟩ := len_exact rows
+        exact ⟨Std.Usize.ofNatCore i (by have := len.hBounds; scalar_tac),by simp⟩
+      subst vn
+      obtain ⟨r,here,_⟩ := read rows n lt
+      exact .step here (all n r here) (fun _ => ih (k-1) (by omega) _ (by omega)) (fun _ => if h : k = 1 then .done (by omega) else ih (k-2) (by omega) _ (by omega))
+    · exact .done (by omega)
 
 /-- In a static link with fixed addresses, Bald scans a loaded section whose
 relocations the reference accepts without an error, and asks for no GOT slot. -/
@@ -271,20 +302,20 @@ theorem section_slots (self : X86) (first_ : self.options.initial_exec = none) (
     (pic : cx.common.pic = false) (shndx : Std.Usize) (rows : Relocations)
     (head : bald_elf_abi.Shdr) (is : cx.obj.sections.val[shndx.val]? = some head) (loaded : head.sh_flags &&& 2#u64 ≠ 0#u64)
     (small : shndx.val < 2^32 ∧ count rows < 2^32) (room : text.bytes.val.length + 32 ≤ Std.Usize.max)
-    (accepted : ∀ (i : Std.Usize) r, Relocations.get rows i = ok (some r) → Row cx text rows i r)
+    (accepted : Heard cx text rows 0)
     (out : demands.Demands) (space : out.absolute.val.length + count rows ≤ Std.Usize.max)
     (space' : noted out + count rows ≤ Std.Usize.max) (once : cx.common.all_errors = false) :
     ∃ out', scan_relocations false (target (σ := σ)) self cx shndx rows true text out = ok (.Ok (),self,text,out') ∧ out'.got = out.got ∧
       out'.absolute.val.length ≤ out.absolute.val.length + count rows ∧ noted out' ≤ noted out + count rows := by
   let keep (i : Nat) (x : X86) (s : X86Section) (b : demands.Demands) : Prop :=
-    x = self ∧ s = text ∧ b.got = out.got ∧ b.absolute.val.length ≤ out.absolute.val.length + i ∧ noted b ≤ noted out + i
+    Heard cx text rows i ∧ x = self ∧ s = text ∧ b.got = out.got ∧ b.absolute.val.length ≤ out.absolute.val.length + i ∧ noted b ≤ noted out + i
   suffices steps : ∀ x s a (i : Std.Usize), i.val < count rows → keep i.val x s a → ∃ n x' s' a',
       scan_relocation false (target (σ := σ)) x s cx (shndx,rows,i) true a = ok (.Ok n,x',s',a') ∧
         1 ≤ n.val ∧ i.val + n.val ≤ count rows ∧ keep (i.val + n.val) x' s' a' by
-    obtain ⟨x,s,b,run,same,still,rest⟩ := scan_keeps false target cx shndx rows true head is loaded once keep steps self text out ⟨rfl,rfl,rfl,Nat.le_refl _,Nat.le_refl _⟩
+    obtain ⟨x,s,b,run,_,same,still,rest⟩ := scan_keeps false target cx shndx rows true head is loaded once keep steps self text out ⟨accepted,rfl,rfl,rfl,Nat.le_refl _,Nat.le_refl _⟩
     exact ⟨b,by rw [run,same,still],rest⟩
   intro x s a i lt now
-  obtain ⟨same,still,got,few,held⟩ := now
+  obtain ⟨heard,same,still,got,few,held⟩ := now
   subst same
   replace still : s = text := still
   rw [still]
@@ -299,7 +330,15 @@ theorem section_slots (self : X86) (first_ : self.options.initial_exec = none) (
       exact ⟨some y,fun k h => by rw [same k h]; exact ⟨ry,fun _ => more⟩⟩
     · exact ⟨none,fun k h => by rw [same k h]; exact ⟨past rows j more,by simp⟩⟩
   obtain ⟨next,after⟩ := total
-  have good := accepted i r here
+  obtain ⟨good,single,double⟩ : Row cx text rows i r ∧ ((row r).code ∈ plain ∨ Single (nats text.bytes) (row r) → Heard cx text rows (i.val + 1)) ∧
+      ((∃ j y, j.val = i.val + 1 ∧ Relocations.get rows j = ok (some y) ∧ Call (nats text.bytes) cx.obj (row r) (row y)) → Heard cx text rows (i.val + 2)) := by
+    generalize same_ : i.val = k at heard
+    cases heard with
+    | done over => omega
+    | @step i' r' here' good one two =>
+      obtain rfl : i' = i := UScalar.eq_of_val_eq same_.symm
+      obtain rfl : r' = r := by simpa using here'.symm.trans here
+      exact ⟨good,one,two⟩
   have low : i.val < 2^32 := by omega
   have up : i.val + 1 ≤ Std.Usize.max := by omega
   obtain ⟨j,add,add',vj⟩ := Straight.plusSize i 1#usize (by change i.val + 1 ≤ _; omega)
@@ -324,12 +363,7 @@ theorem section_slots (self : X86) (first_ : self.options.initial_exec = none) (
       refine ⟨{ a with absolute := v },?_,got,?_,held⟩
       · simp only [ite_true,rid,push,bind_ok,bind_tc_ok]
       · simp only [is,List.length_append,List.length_singleton]; omega
-  obtain ⟨need,isNeed⟩ := resolves_total (σ := σ) x cx closed.direct c
-  cases need
-  · refine ⟨1#usize,x,text,a1,?_,Nat.le_refl _,lt,rfl,rfl,got1,by change _ ≤ _ + (i.val + 1); omega,by change _ ≤ _ + (i.val + 1); omega⟩
-    unfold scan_relocation
-    simp only [core.mem.maybe_uninit.MaybeUninit.uninit,at_,uncurry,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false,classify_exact _ _ _ _ _ cls,quiet_debug,
-      core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.map_err,isWord,push1,isNeed,add,add',lift]
+  obtain ⟨need,isNeed,always⟩ := resolves_total (σ := σ) x cx closed.direct c
   obtain ⟨c',n,b,cls',site,⟨gotb,fewb,heldb⟩,one⟩ := no_slot x first_ symbols absolute table ⟨cx,shndx,rows,i,r,true⟩ text a1 closed.toProgram (closed.home _) pic
     (fun b => b.got = out.got ∧ b.absolute.val.length ≤ out.absolute.val.length + i.val + 1 ∧ noted b ≤ noted out + i.val)
     ⟨got1,few1,held1⟩
@@ -339,7 +373,13 @@ theorem section_slots (self : X86) (first_ : self.options.initial_exec = none) (
     have := cls'.symm.trans cls
     simpa using this
   subst this
-  rcases one with zero | ⟨one,some_⟩
+  cases need
+  · have next_ := one.elim (fun h => single h.2) fun h => absurd (always h.2.2) (by decide)
+    refine ⟨1#usize,x,text,a1,?_,Nat.le_refl _,lt,next_,rfl,rfl,got1,by change _ ≤ _ + (i.val + 1); omega,by change _ ≤ _ + (i.val + 1); omega⟩
+    unfold scan_relocation
+    simp only [core.mem.maybe_uninit.MaybeUninit.uninit,at_,uncurry,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false,classify_exact _ _ _ _ _ cls,quiet_debug,
+      core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.map_err,isWord,push1,isNeed,add,add',lift]
+  rcases one with ⟨zero,alone⟩ | ⟨one,⟨y,rfl,call⟩,_⟩
   · have : n = 0#usize := UScalar.eq_of_val_eq zero
     subst this
     have still_ : 1#usize + 0#usize = ok 1#usize ∧ Std.Usize.wrapping_add 1#usize 0#usize = 1#usize := by
@@ -347,13 +387,13 @@ theorem section_slots (self : X86) (first_ : self.options.initial_exec = none) (
       have : z = 1#usize := UScalar.eq_of_val_eq v
       subst this
       exact ⟨a,b⟩
-    refine ⟨1#usize,x,text,b,?_,Nat.le_refl _,lt,rfl,rfl,gotb,by change _ ≤ _ + (i.val + 1); omega,by change _ ≤ _ + (i.val + 1); omega⟩
+    refine ⟨1#usize,x,text,b,?_,Nat.le_refl _,lt,single alone,rfl,rfl,gotb,by change _ ≤ _ + (i.val + 1); omega,by change _ ≤ _ + (i.val + 1); omega⟩
     unfold scan_relocation
     simp only [core.mem.maybe_uninit.MaybeUninit.uninit,at_,uncurry,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false,classify_exact _ _ _ _ _ cls,quiet_debug,
       core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.map_err,isWord,push1,isNeed,add,add',lift,ite_true,scan_exact,site,bne_self_eq_false,still_.1,still_.2]
   · have : n = 1#usize := UScalar.eq_of_val_eq one
     subst this
-    have fits : j.val < count rows := (after j vj).2 some_
+    have fits : j.val < count rows := (after j vj).2 rfl
     obtain ⟨p,q,rp,rq,cq⟩ := taken rows j 1#usize (by change j.val + 1 ≤ _; omega)
     have one_ : count q = 1 := cq
     obtain ⟨b',rb,g,f,h⟩ := note_consumed_same cx closed shndx q b (by omega)
@@ -362,7 +402,7 @@ theorem section_slots (self : X86) (first_ : self.options.initial_exec = none) (
       have : z = 2#usize := UScalar.eq_of_val_eq v
       subst this
       exact ⟨a,b⟩
-    refine ⟨2#usize,x,text,b',?_,by decide,by change i.val + 2 ≤ _; omega,rfl,rfl,g.trans gotb,by rw [f]; change _ ≤ _ + (i.val + 2); omega,
+    refine ⟨2#usize,x,text,b',?_,by decide,by change i.val + 2 ≤ _; omega,double ⟨j,y,vj,(after j vj).1,call⟩,rfl,rfl,g.trans gotb,by rw [f]; change _ ≤ _ + (i.val + 2); omega,
       by change _ ≤ _ + (i.val + 2); omega⟩
     unfold scan_relocation
     simp only [core.mem.maybe_uninit.MaybeUninit.uninit,at_,uncurry,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false,classify_exact _ _ _ _ _ cls,quiet_debug,
