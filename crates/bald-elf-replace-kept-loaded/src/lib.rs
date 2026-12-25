@@ -38,14 +38,15 @@ pub type Now<'n> =
 
 /// Fail if a name the edit asks for no longer (`dropped`) is defined by a
 /// recorded input loaded when asked (`lazy`) that a full link may no
-/// longer load: none that stays loaded asks for one of its names.
+/// longer load: none that stays loaded asks for one of its names. `imported`
+/// are the names that a shared library defines, or that the image imports.
 pub fn dropped(
     par: &bald_par::Par,
     recorded: &[(&[u8], &EntryView<'_>)],
     dropped: &FxHashSet<Key>,
     lazy: &(dyn Fn(&[u8]) -> bool + Sync),
     (current, patched, stable): Now<'_>,
-    imported: impl FnOnce() -> FxHashSet<Key>,
+    imported: impl FnOnce() -> Result<FxHashSet<Key>, String>,
 ) -> Result<(), String> {
     let keys = |entry: &EntryView<'_>, wanted: fn(u32) -> bool| -> Vec<Key> {
         entry.meta().iter().filter(|m| wanted(m.flags)).map(|m| (m.len, m.h, m.c)).collect()
@@ -69,10 +70,11 @@ pub fn dropped(
                     keys(entry, |flags| flags & DEFINES != 0),
                 ),
             };
-            Some(Input { key, lazy: lazy(path), defines, asks })
+            // (A regular archive's member and a lazy input can keep only each other.)
+            Some(Input { key, lazy: path.ends_with(b")") || lazy(path), defines, asks })
         })
         .collect();
-    let kept = kept(&inputs, &imported());
+    let kept = kept(&inputs, &imported()?);
     let gone = |&(path, entry): &(&[u8], &EntryView<'_>)| {
         lazy(path) && drops(path, entry) && std::str::from_utf8(path).is_ok_and(|key| !kept.contains(key))
     };

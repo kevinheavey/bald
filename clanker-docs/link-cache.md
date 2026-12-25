@@ -326,6 +326,8 @@ Random edits of files in regular and thin archives, beside libraries and linker 
   place, and kept a definition of another archive.
 - The same with a shared library that the script names under `AS_NEEDED`: the patch left out a library that a new reference takes.
 - Only a linker script names two archives, which define the same name. The patch took one of them for the first.
+- A member of a thin archive went with the last use of it. The patch kept it because something asks for a name that it defines, but a library
+  defines that name as well, or only a member that it loads itself asks for it.
 
 Comparing `Patch` with the Rust, and [changed_copies.py](../verification/changed_copies.py), which makes random edits of files that share
 inline functions, found three more on 2026-12-25. Two of them are about three files with copies of `f`: `a`, `b` and the holder `z`, where the

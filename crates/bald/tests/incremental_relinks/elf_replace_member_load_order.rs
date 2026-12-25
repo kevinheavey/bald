@@ -1197,3 +1197,38 @@ fn archives_that_only_a_script_names_have_no_known_order() {
         &[("x(1)", Some("1\n")), ("x(2)", Some("2\n")), ("x(2) + base(0)", None)],
     );
 }
+
+/// The member of a thin archive was loaded for `y`, and the shared library ahead defines `base` too. When nothing asks
+/// for `y` any more, `base` is the library's. Nor do a thin archive's member and another one's keep each other.
+#[test]
+fn a_thin_archives_member_goes_when_only_a_library_or_what_it_asks_for_keeps_it() {
+    skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
+    for linker in ["-fuse-ld=bfd", "-O1"] {
+        let member = "int base(int a) { return a + 100; }\nint y(int a) { return a + 200; }\n";
+        relinks_as_fresh(
+            linker,
+            (
+                &[("member.c", member), ("shared.c", "int base(int a) { return a + 1; }\n")],
+                &[("libshared.so", &["shared.o"]), ("libthin.a", &["member.o"])],
+                "",
+            ),
+            &["main.o", "-lshared", "libthin.a"],
+            &[("base(1) + y(1)", Some("302\n")), ("base(2) + y(1)", Some("303\n")), ("base(3)", Some("4\n"))],
+        );
+        // (`main` prints whether the link has the member.)
+        relinks_as_fresh(
+            linker,
+            (
+                &[
+                    ("x.c", "int y(int);\nint x(int a) { return a ? y(a - 1) : 7; }\nint kept(void) { return 1; }\n"),
+                    ("y.c", "int x(int);\nint y(int a) { return a ? x(a - 1) : 8; }\n"),
+                    ("has.c", "__attribute__((weak)) int kept(void);\nint z(int a) { return kept ? a : -a; }\n"),
+                ],
+                &[("libthin.a", &["x.o"]), ("liby.a", &["y.o"])],
+                "",
+            ),
+            &["main.o", "has.o", "-Wl,--start-group", "libthin.a", "liby.a", "-Wl,--end-group"],
+            &[("z(1) + x(0)", Some("8\n")), ("z(2) + x(0)", Some("9\n")), ("z(3)", Some("-3\n"))],
+        );
+    }
+}

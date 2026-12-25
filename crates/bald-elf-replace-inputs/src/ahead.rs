@@ -80,12 +80,27 @@ impl Shelf<'_, '_, '_> {
     ) -> Result<FxHashSet<u64>, String> {
         let paths: FxHashSet<&str> = archives.collect();
         let last = paths.into_iter().map(|path| self.place(path).unwrap_or(usize::MAX)).max().unwrap_or(0);
+        let counts = |path: &str| self.context.lld() || self.place(path).is_none_or(|at| at <= last);
+        self.defined_by_libraries(par, counts, name_hash)
+    }
+    /// The names, as `key` gives them, that any shared library of the link defines.
+    pub fn library_names<K: Eq + std::hash::Hash>(
+        &self,
+        par: &bald_par::Par,
+        key: impl Fn(&[u8]) -> K,
+    ) -> Result<FxHashSet<K>, String> {
+        self.defined_by_libraries(par, |_| true, key)
+    }
+    fn defined_by_libraries<K: Eq + std::hash::Hash>(
+        &self,
+        par: &bald_par::Par,
+        counts: impl Fn(&str) -> bool,
+        key: impl Fn(&[u8]) -> K,
+    ) -> Result<FxHashSet<K>, String> {
         let mut settled = FxHashSet::default();
         for (path, data) in self.others.all(par)? {
             let data = data.ok_or_else(|| format!("{path} is unreadable"))?;
-            if data.get(16..18) != Some(&ET_DYN.to_le_bytes()[..])
-                || !self.context.lld() && self.place(path).is_some_and(|at| at > last)
-            {
+            if data.get(16..18) != Some(&ET_DYN.to_le_bytes()[..]) || !counts(path) {
                 continue;
             }
             let unreadable = || format!("{path} has dynamic symbols a patch cannot read");
@@ -93,7 +108,7 @@ impl Shelf<'_, '_, '_> {
             let Some(table) = elf.sections.iter().position(|section| section.kind == SHT_DYNSYM) else { continue };
             for symbol in elf.symbols(par, table).ok_or_else(unreadable)? {
                 if symbol.binding() != STB_LOCAL && symbol.shndx != u32::from(SHN_UNDEF) {
-                    settled.insert(name_hash(elf.symbol_name(table, symbol).ok_or_else(unreadable)?));
+                    settled.insert(key(elf.symbol_name(table, symbol).ok_or_else(unreadable)?));
                 }
             }
         }
