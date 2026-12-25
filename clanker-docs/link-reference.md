@@ -426,7 +426,12 @@ These functions of Bald have a theorem, for any input:
 | `named_roots` | [names_exact](../verification/aeneas/NamedRoots.lean) | The names of the entry, of `-u` and of `DT_INIT` and `DT_FINI` add the section that defines each and what a marker of this name selects, and nothing else. That `NamedSections` looks these up is by reading |
 | `marker_group` | [marker_exact, armed_exact](../verification/aeneas/MarkerGroup.lean) | A section keeps another one for a marker exactly if it refers to the marker and the marker selects the other. With the groups of the unwind records this meets what the fixpoint assumes (`Armed`) |
 | `sweep_file` | [sweep_exact](../verification/aeneas/SweepFile.lean) | The sweep drops exactly the candidates without a mark |
+| `sweeps`, for each global in `dead_globals` and `recorded_dead_globals` | [sweeps_exact](../verification/aeneas/SweepFile.lean) | A global counts as swept exactly if the section of its definition is a candidate without a mark. That the two loops ask this for the global's own section is by reading |
 | `drop_followers`, for each file in `sweep_link_order` | [drop_followers_exact](../verification/aeneas/LinkOrderSweep.lean) | A section with `SHF_LINK_ORDER` is dropped exactly if its chain of owners reaches a dropped section |
+
+Layout gives no value to a swept global. [Linking.unswept_uses](../verification/aeneas/LiveGlobals.lean) shows that no name in a field of the
+program is one, if claim 82 holds and GC sweeps only globals of dropped sections (`SweepsGlobals`).
+[SweepsGlobals.stays](../verification/aeneas/LiveGlobals.lean) says the same of any symbol whose section stays, for every kind of output.
 
 [The drain itself](aeneas.md#parallel-code) reaches the closure of these edges in any interleaving. Still missing:
 

@@ -5,7 +5,7 @@ use bald_gc_closure::{GcGraphView, GcTarget, Threads, drain_pre, fde_fixpoint};
 use bald_gc_pre::{GcPre, dense_idx, script_keep_roots};
 use bald_gc_start_stop::StartStop;
 use bald_gc_start_stop::exports::{dynamic_list_roots, dynamic_reference_roots, exported_section_roots};
-use bald_gc_state::{FramePolicy, GroupRing, Live, definition_section, group_ring, sweep_pre};
+use bald_gc_state::{FramePolicy, GroupRing, Live, definition_section, group_ring, sweep_pre, sweeps};
 use bald_gc_unwind::chase::Waiting;
 use bald_gc_unwind::conditional::Passes;
 use bald_gc_unwind::late::{Late, finish_marks};
@@ -575,10 +575,8 @@ fn recorded_dead_globals(
         let at = word * 64..((word + 1) * 64).min(sections.len());
         for (offset, (&section, global)) in sections[at.clone()].iter().zip(&resolution.globals[at]).enumerate() {
             let (Some(index), Definition::Section(r)) = (section.checked_sub(1), &global.def) else { continue };
-            let index = index as usize;
-            let collectable =
-                pre.collectable[r.file.index()].get(index / 64).is_some_and(|word| word & (1 << (index % 64)) != 0);
-            if collectable && !live.get(InputSectionId::new(r.file, SectionId::from_usize_unchecked(index))) {
+            let section = InputSectionId::new(r.file, SectionId::from_usize_unchecked(index as usize));
+            if sweeps(live, pre.collectable[r.file.index()], section) {
                 *bits |= 1 << offset;
             }
         }
@@ -598,11 +596,7 @@ fn dead_globals(par: &bald_par::Par, cache: &TargetCache<'_>, pre: &GcPre<'_>, l
             let Some(section) = cache.get(slot).and_then(GcTarget::section) else {
                 continue;
             };
-            let index = section.section().index();
-            let collectable = pre.collectable[section.file().index()]
-                .get(index / 64)
-                .is_some_and(|word| word & (1 << (index % 64)) != 0);
-            if collectable && !live.get(section) {
+            if sweeps(live, pre.collectable[section.file().index()], section) {
                 *bits |= 1 << (slot % 64);
             }
         }
