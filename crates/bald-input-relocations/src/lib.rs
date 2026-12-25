@@ -12,7 +12,7 @@ use bald_par::Par;
 use bald_reloc_records::Relocations;
 use bald_reloc_records::bounds::{Walked, check_allocated};
 use lazy::{LazyEncoding, LazyRelocations};
-use rayon::iter::IndexedParallelIterator;
+use rayon::iter::{IndexedParallelIterator, ParallelIterator};
 use std::mem::MaybeUninit;
 /// Parsed relocation tables: per-section slices, allocated/note GC capacity,
 /// and non-allocated explicit CREL/profile REL tables left encoded
@@ -481,7 +481,9 @@ fn first_bad_in_parallel(
     symbols: u32,
     tables: &[(Relocations<'_>, bool, u64)],
 ) -> Option<usize> {
-    par.iter(tables).with_min_len(64).position_first(|table| check_one(name, symbols, table).is_err())
+    let bad =
+        par.iter(tables).with_min_len(64).enumerate().find_first(|(_, table)| check_one(name, symbols, table).is_err());
+    bad.map(|(i, _)| i)
 }
 fn parse_impl<'link, const LLD: bool>(
     par: &Par,

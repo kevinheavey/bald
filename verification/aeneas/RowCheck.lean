@@ -582,6 +582,41 @@ theorem one_yields {nm n} {z : Relocations × Bool × Std.U64} : Yields (check_o
   dsimp only [Std.uncurry]
   exact Yields.next (walked_yields visits_one) fun w _ tells => tells nm n known size
 
+omit [Foreign σ] [Calls σ] in
+/-- The parallel search finds one of the tables, or none. -/
+theorem first_bad_in_parallel_yields {par nm n} {l : Slice (Relocations × Bool × Std.U64)} : Yields (first_bad_in_parallel par nm n l) fun o =>
+    ∀ i, o = some i → i.val < l.val.length := by
+  have test (x : Std.Usize × Relocations × Bool × Std.U64) : Returns
+      (first_bad_in_parallel.closure.Insts.CoreOpsFunctionFnTupleShared8PairUsizeShared4TupleRelocationsBoolU64Bool.call (nm,n) x) := by
+    unfold first_bad_in_parallel.closure.Insts.CoreOpsFunctionFnTupleShared8PairUsizeShared4TupleRelocationsBoolU64Bool.call
+    obtain ⟨_,_,_,_⟩ := x
+    exact step one_yields.returns fun r _ => by cases r <;> exact ⟨_,rfl⟩
+  obtain ⟨g,all⟩ := answers test
+  obtain ⟨ys,run,_,places⟩ := ParLaws.numbered_ok l.val 0 (by have := l.property; omega)
+  unfold first_bad_in_parallel
+  refine Yields.step ⟨_,rfl⟩ fun it a => Yields.step ⟨_,rfl⟩ fun ml b => Yields.step ⟨_,rfl⟩ fun e c => ?_
+  cases same a
+  cases same b
+  cases same c
+  have found := ParLaws.find_first_ok (fn := first_bad_in_parallel.closure.Insts.CoreOpsFunctionFnTupleShared8PairUsizeShared4TupleRelocationsBoolU64Bool)
+    (nm,n) (ParLaws.gives_enumerate (inst := rayon.iter.len.MinLen.Insts.RayonIterIndexedParallelIterator
+      (rayon.slice.Iter.Insts.RayonIterIndexedParallelIteratorSharedT (Relocations × Bool × Std.U64))) (i := ⟨⟨par,l⟩⟩) (ParLaws.gives_iter par l) run) fun x _ => all x
+  refine Yields.step ⟨_,found⟩ fun o again => ?_
+  cases same (found.symm.trans again)
+  cases first : ys.find? g with
+  | none => exact ⟨_,rfl,nofun⟩
+  | some x =>
+    obtain ⟨i,z⟩ := x
+    refine ⟨some i,by
+      obtain ⟨_,_,_⟩ := z
+      simp [core.option.Option.map,
+        first_bad_in_parallel.closure_1.Insts.CoreOpsFunctionFnOnceTuplePairUsizeShared4TupleRelocationsBoolU64Usize.call_once],fun j is => ?_⟩
+    cases is
+    have mem : i.val ∈ ys.map (·.1.val) := List.mem_map_of_mem (f := fun y : Std.Usize × Relocations × Bool × Std.U64 => y.1.val) (List.mem_of_find?_eq_some first)
+    rw [places,List.mem_range'] at mem
+    obtain ⟨k,lt,is⟩ := mem
+    omega
+
 /-- The search for a table with a bad row finds one of the tables, or none. -/
 theorem first_bad_yields [Quiet σ] {par nm n} {l : Slice (Relocations × Bool × Std.U64)} : Yields (first_bad (σ := σ) par nm n l) fun o =>
     ∀ i, o = some i → i.val < l.val.length := by
@@ -601,7 +636,7 @@ theorem first_bad_yields [Quiet σ] {par nm n} {l : Slice (Relocations × Bool �
       refine Yields.step (by unfold Relocations.len; cases t <;> exact ⟨_,rfl⟩) fun _ _ => Yields.step ⟨_,rfl⟩ fun _ _ => Yields.value ⟨rfl,(List.getElem?_eq_some_iff.mp here).1,trivial⟩
   refine Yields.step (specified (p := fun _ => True) (by step*; all_goals (rcases System.Platform.numBits_eq with h | h <;> simp [h]))) fun limit _ => ?_
   refine Yields.step (either (fun _ => step Quiet.relocation_threads fun _ _ => value) fun _ => value) fun many _ => ?_
-  refine Yields.either (fun _ => Quiet.first_bad par nm n l) fun _ => ?_
+  refine Yields.either (fun _ => first_bad_in_parallel_yields) fun _ => ?_
   refine Yields.step ⟨_,rfl⟩ fun it0 a => Yields.step ⟨_,rfl⟩ fun it b => ?_
   cases same a
   cases same b

@@ -3024,6 +3024,7 @@ dependencies = [
  "bald-par",
  "bald-parallel-write",
  "bald-performance-policy",
+ "bald-rayon",
  "bald-section-class",
 ]
 
