@@ -181,7 +181,7 @@ pub(super) fn bin<'link>(
                                 cache.read(),
                                 files,
                                 &merge_inputs,
-                                opts.mode.relocatable(),
+                                opts.naming(),
                                 loaded_indices,
                                 scans,
                             )
@@ -192,7 +192,7 @@ pub(super) fn bin<'link>(
                             cache.read(),
                             files,
                             &merge_inputs,
-                            opts.mode.relocatable(),
+                            opts.naming(),
                         ),
                     };
                     record_and_dedup(par, storage, cache, files, &merge_inputs, scanned?, opts.naming())
