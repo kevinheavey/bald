@@ -2281,7 +2281,7 @@ linker makes that code unwindable. The Lean linker and Bald in GNU mode drop the
 **Next**
 1. Join `FrameMany.serial` with `FrameAny.section_exact` and `collect_with_policy`, as 88 did for sections with one header (`FrameSmallLink`).
 2. `write_eh_frame` (88) with `FrameWrittenRun.written` in place of `placed_exact`, which has one relocation in each FDE and none in a CIE. Then show that the
-   records which `written` describes are those that `UnwindClaim` asks for (`FrameCopied.copied` and `UnwindWritten.written_of_copied` do so for one record).
+   records which `written` describes are those that `UnwindClaim` asks for (`FrameListed.listed` does so for one record).
 3. Join with 88: the collector and the writer give `Tabled` and `Follows`, so that `Lists` holds.
 4. The functions in the table above, first with rewrites that cost nothing.
 5. The code that fills `bald-iplt-table`, and the one that writes `.igot`, `.iplt` and their relocations.

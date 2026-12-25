@@ -2004,7 +2004,8 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   `write_run` leaves each of them at its place, or returns an error. By `reads_code`, the Lean linker reads that address back in the encoding of
   all usual compilers. The step for one relocation is in [FrameFields](../verification/aeneas/FrameFields.lean), for all relocation types that x86-64 has there except
   `R_X86_64_PC16` and `R_X86_64_GOTPCREL`. By `copied` ([FrameCopied](../verification/aeneas/FrameCopied.lean)), such a record is a copy of the input's in the
-  sense of [the claim](claim-stages.md#unwinding), if all its references are distances of 32 bits. Assumed: no record gets another encoding than in its input, and in position-independent output no field holds an address itself.
+  sense of [the claim](claim-stages.md#unwinding), if all its references are distances of 32 bits. By `listed` ([FrameListed](../verification/aeneas/FrameListed.lean)), the claim finds the record of
+  a function that `write_run` wrote, with its header and the address of the code. Assumed: no record gets another encoding than in its input, and in position-independent output no field holds an address itself.
 - [FrameInputs](../verification/aeneas/FrameInputs.lean): the FDEs that the reference takes from the inputs satisfy
   `Regular` when they all follow one shared CIE, as they do in Bald's output.
 - [FrameCovers](../verification/aeneas/FrameCovers.lean): each of these FDEs lies in one live, executable
