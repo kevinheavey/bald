@@ -188,8 +188,10 @@ def closure(names, known):
         path = todo.pop()
         if path not in files:
             files.add(path)
+            # The files right in `verification` are compiled without the others, some of which have the same name.
+            alone = path.is_relative_to(PROOFS[-1]) and not path.is_relative_to(PROOFS[-2])
             todo += [other for name in re.findall(r"^(?:public |meta )*import\s+(?:all\s+)?(\S+)", path.read_text(), re.M)
-                     for other in known.get(name.replace(".", "/"), ())]
+                     for other in known.get(name.replace(".", "/"), ()) if not (alone and other.is_relative_to(PROOFS[-2]))]
     return {path.relative_to(ROOT).as_posix() for path in files}
 
 
