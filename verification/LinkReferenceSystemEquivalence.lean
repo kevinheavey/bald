@@ -20,7 +20,7 @@ open Command SystemLink SystemLink.Meaning
 /-- A command that the claim is about, and the job that it describes: one that the system stages take, with options that
 both linkers know and GNU ld's rules. With --icf each linker chooses which functions share their code. -/
 inductive Hands (files : Files) (args : List String) : Job → Prop
-  | intro {words s} : (CoreLink.Command.expand .gnu 16 args : Snapshot _).run files = .ok words → levels words → plugins words →
+  | intro {words s} : (CoreLink.Command.expand .gnu 16 args : Snapshot _).run files = .ok words → plugins words →
       (interpret args : Snapshot State).run files = .ok s → (∀ o ∈ s.job.given, o ∉ unshared) → s.job.finish.icf = none →
       s.job.options.flavor ≠ some .lld →
       (s.job.kind ≠ .executable ∨ (System.suits s.job : Snapshot Bool).run files = .ok true) → Hands files args s.job
@@ -189,7 +189,7 @@ private theorem reference_steps {files : Files} {args : List String} {j : Job} {
     (ok : reference files args = some b) :
     ∃ x stage notes own, (System.plan j : Snapshot _).run files = .ok (x,stage,notes) ∧
       SystemLink.Meaning.emit x notes.named = .ok own ∧ LinkFinish.Extends own b := by
-  obtain ⟨_,_,_,read,shared,_,_,route⟩ := hands
+  obtain ⟨_,_,read,shared,_,_,route⟩ := hands
   have ok : (Command.link args : Snapshot ByteArray).run files = .ok b := by
     unfold reference at ok
     cases h : (Command.link args : Snapshot ByteArray).run files with
@@ -210,7 +210,7 @@ private theorem reference_steps {files : Files} {args : List String} {j : Job} {
   exact ⟨x,stage,notes,own,plan,fresh,LinkFinish.Stage.run_extends ran⟩
 
 private theorem Hands.whole {files : Files} {args : List String} {j : Job} (h : Hands files args j) : j.finish.icf = none := by
-  obtain ⟨_,_,_,_,_,whole,_,_⟩ := h; exact whole
+  obtain ⟨_,_,_,_,whole,_,_⟩ := h; exact whole
 
 theorem reference_shows {files : Files} {args : List String} {p : Selection} {b : ByteArray} (asks : AsksSystem files args p)
     (ok : reference files args = some b) : Shows p b := by

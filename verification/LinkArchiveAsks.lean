@@ -81,9 +81,6 @@ theorem comparable {inputs i ps a ms} (h : archiveGroup 1 [.regular lib] .refere
     decide +kernel
 
 theorem words_ : (Command.expand .gnu 16 args : Snapshot _).run files = .ok ["-static","-o","out","c.o","lib.a"] := by kernel_rfl
-theorem leveled : levels ["-static","-o","out","c.o","lib.a"] := by
-  have no : ∀ w ∈ ["-static","-o","out","c.o","lib.a"], w.startsWith "-O" = false := by simp only [List.forall_mem_cons]; refine ⟨?_,?_,?_,?_,?_,fun _ h => nomatch h⟩ <;> cbv
-  exact fun w hw o => absurd o (by rw [no w hw]; decide)
 theorem plugged : plugins ["-static","-o","out","c.o","lib.a"] := by
   have one : ∀ w ∈ ["-static","-o","out","c.o","lib.a"], w.startsWith "-plugin-opt" = false := by simp only [List.forall_mem_cons]; refine ⟨?_,?_,?_,?_,?_,fun _ h => nomatch h⟩ <;> cbv
   have two : ∀ w ∈ ["-static","-o","out","c.o","lib.a"], w.startsWith "--plugin-opt" = false := by simp only [List.forall_mem_cons]; refine ⟨?_,?_,?_,?_,?_,fun _ h => nomatch h⟩ <;> cbv
@@ -97,7 +94,7 @@ theorem asks : Asks files args ⟨.ordinary,req,false,[0]⟩ := by
   have f : stateOf.job.frameHeader = false := by kernel_rfl
   have flat : Flat src.files := by rw [inputs]; intro ys h; simp at h
   rw [← f]
-  refine Asks.intro words_ leveled plugged (run interprets) given (by kernel_rfl) (job_ ▸ run go_sources) flat (job_ ▸ run prepares) rfl (by kernel_rfl) (by kernel_rfl) ?_
+  refine Asks.intro words_ plugged (run interprets) given (by kernel_rfl) (job_ ▸ run go_sources) flat (job_ ▸ run prepares) rfl (by kernel_rfl) (by kernel_rfl) ?_
   exact fun ms i ps a h d => comparable h d
 
 #print axioms asks

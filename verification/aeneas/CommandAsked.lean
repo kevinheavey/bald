@@ -617,7 +617,7 @@ noncomputable def read (d : Driver σ) (files : Files) (args : List String) : Op
 theorem reads (d : Driver σ) {files : Files} {args : List String} {j : Job} (hands : Equivalence.Hands files args j)
     (sized : BaldStage.Sized files args) (handled : Handled files args) :
     ∃ s, Read d files args s ∧ (Whole j → ∀ own, Settings.Asked files args own j.finish → s.Agrees own j.finish) := by
-  obtain @⟨raw,u,expanded,_,_,accepted,_,_,_,_⟩ := hands
+  obtain @⟨raw,u,expanded,_,accepted,_,_,_,_⟩ := hands
   obtain ⟨words,spelled⟩ := handled raw expanded
   obtain ⟨many,size⟩ := sized.command raw expanded
   have small := CommandClaim.each_small size
@@ -629,7 +629,7 @@ theorem reads (d : Driver σ) {files : Files} {args : List String} {j : Job} (ha
   rw [closed,show t.lib = false from CommandInputs.outside h.inputs closed] at items
   obtain ⟨_,rest,n,_,shut,none_,_⟩ := items
   refine ⟨_,⟨raw,rust,b,expanded,texts,run,rfl⟩,?_⟩
-  rintro whole own ⟨j,src,o,inputs,⟨_,_,_,again,_,_,_,_⟩,opened,informed,_,x86⟩
+  rintro whole own ⟨j,src,o,inputs,⟨_,_,again,_,_,_,_⟩,opened,informed,_,x86⟩
   cases accepted.symm.trans again
   exact agrees h (CommandPlain.plain (CommandSpelled.covered spelled) parsed CommandPlain.start_plain) whole job
     (CommandOpens.closed_inputs shut).1 opened informed x86
