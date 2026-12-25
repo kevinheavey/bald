@@ -1,0 +1,136 @@
+import DroppedSites
+/-! Words that hold the offset of a thread-local variable of the link itself. The linker writes them, so that the loader has nothing to do. -/
+open Aeneas Aeneas.Std Result ControlFlow bald_layout_dyn_inputs AllPaths
+set_option linter.unusedSimpArgs false
+namespace DroppedSites
+open bald_input_types (ObjectFile SectionRelocationId FileId SectionId SymbolId GlobalId)
+variable {σ : Type} [Foreign σ] [ForeignCalls σ]
+
+theorem pushed_ {T : Type} {v w : alloc.vec.Vec T} {x : T} (run : alloc.vec.Vec.push v x = ok w) : w.val = v.val ++ [x] := by
+  unfold alloc.vec.Vec.push at run
+  simp only at run
+  split at run
+  · simp at run; subst run; simp
+  · simp at run
+
+/-- What a test says, if it returns. -/
+def verdict {T : Type} (drop : T → Result Bool) (s : T) : Bool := match (drop s).match with
+  | .ok b => b
+  | _ => false
+
+/-- A loop that takes a list from its front and keeps what passes a test. -/
+theorem drained {T : Type} {body : alloc.vec.Vec T × alloc.vec.Vec T → Result (ControlFlow (alloc.vec.Vec T × alloc.vec.Vec T) (alloc.vec.Vec T))} (drop : T → Result Bool)
+    (stop : ∀ v v' out, alloc.vec.Vec.take_first v = ok (none,v') → body (v,out) = ok (done out))
+    (go : ∀ v v' s out, alloc.vec.Vec.take_first v = ok (some s,v') → body (v,out) = (do
+      let b ← drop s
+      if ¬ b then
+        let out' ← alloc.vec.Vec.push out s
+        ok (cont (v',out'))
+      else ok (cont (v',out)))) : ∀ (left : List T) (v out : alloc.vec.Vec T), v.val = left →
+    Every (loop body (v,out)) fun r => r.val = out.val ++ left.filter (fun s => !verdict drop s) ∧ ∀ s ∈ left, drop s = ok (verdict drop s) := by
+  intro left
+  induction left with
+  | nil =>
+    intro v out e
+    refine looped_ ?_
+    rw [stop v v out (alloc.vec.Vec.take_first_nil v e)]
+    exact Every.value ⟨by simp,by simp⟩
+  | cons s left ih =>
+    intro v out e
+    refine looped_ ?_
+    obtain ⟨v',e',run⟩ := alloc.vec.Vec.take_first_cons v s left e
+    rw [go v v' s out run]
+    refine Every.step fun b e1 => ?_
+    have says_ : verdict drop s = b := by simp [verdict,e1]
+    refine Every.either (fun x => Every.step fun out' e2 => Every.value ?_) (fun x => Every.value ?_)
+    · have x : b = false := by simpa using x
+      refine (ih v' out' e').imp fun r h => ⟨?_,?_⟩
+      · rw [h.1,pushed_ e2]; simp [says_,x]
+      · intro s' m
+        rcases List.mem_cons.1 m with rfl | m
+        · rw [e1,says_]
+        · exact h.2 s' m
+    · have x : b = true := by simpa using x
+      refine (ih v' out e').imp fun r h => ⟨?_,?_⟩
+      · rw [h.1]; simp [says_,x]
+      · intro s' m
+        rcases List.mem_cons.1 m with rfl | m
+        · rw [e1,says_]
+        · exact h.2 s' m
+
+/-- Symbol `n` of the file is a thread-local variable that the link itself defines and that no other module can take over. -/
+def Own (files : Slice (ObjectFile (σ := σ))) (res : bald_resolve_types.Resolution (σ := σ)) (flags : Slice Std.U8) (file : Std.Usize) (o : ObjectFile (σ := σ)) (n : Std.Usize) : Prop :=
+  if n < o.first_global then ∃ y, Slice.index_usize o.symbols n = ok y ∧ bald_elf_abi.Sym.sym_type y = ok bald_elf_types.STT_TLS
+  else ∃ row m id j, alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Slice GlobalId)) res.file_globals file = ok row ∧ n - o.first_global = ok m ∧ Slice.index_usize row m = ok id ∧
+    GlobalId.index id = ok j ∧ bald_reloc_recovery.tls.tls_global files res flags j = ok true
+
+omit [Foreign σ] [ForeignCalls σ] in
+theorem no_slot (t : Std.U32) : bald_reloc.got_address_site .X86_64 t = ok false := by
+  have a : bald_elf_types.Arch.Insts.CoreCmpPartialEqArch.eq .X86_64 .X86 = ok false := by simp [bald_elf_types.Arch.Insts.CoreCmpPartialEqArch.eq,Discriminant.read_discriminant,bald_elf_types.Arch.read_discriminant]
+  have b : bald_elf_types.Arch.Insts.CoreCmpPartialEqArch.eq .X86_64 .S390x = ok false := by simp [bald_elf_types.Arch.Insts.CoreCmpPartialEqArch.eq,Discriminant.read_discriminant,bald_elf_types.Arch.read_discriminant]
+  simp [bald_reloc.got_address_site,a,b]
+
+theorem offset_ (files : Slice (ObjectFile (σ := σ))) (res : bald_resolve_types.Resolution (σ := σ)) (flags : Slice Std.U8) (file : Std.Usize) (o : ObjectFile (σ := σ)) (s : SectionRelocationId) :
+    Every (bald_reloc_recovery.tls.names_offset files res flags (file,o) (some .X86_64) s) fun b => ∃ n, named o s = ok (some n) ∧ (b = true ↔ Own files res flags file o n) := by
+  unfold bald_reloc_recovery.tls.names_offset
+  refine Every.step fun si e1 => Every.step fun i e2 => Every.step fun table e3 => Every.step fun rows e4 => Every.step fun ri e5 => Every.step fun j e6 => Every.step fun row e7 => ?_
+  have e3' : table = .Ok rows := by
+    cases table <;> simp [core.result.Result.unwrap] at e4
+    rw [e4]
+  subst e3'
+  refine Every.step fun slot e8 => ?_
+  have : slot = false := by
+    simp only [core.option.Option.is_some_and] at e8
+    have : Every (bald_reloc_recovery.tls.names_offset.closure.Insts.CoreOpsFunctionFnOnceTupleArchBool.call_once row .X86_64) fun b => b = false := by
+      unfold bald_reloc_recovery.tls.names_offset.closure.Insts.CoreOpsFunctionFnOnceTupleArchBool.call_once
+      refine Every.step fun t _ => ?_
+      rw [no_slot]; exact Every.value rfl
+    exact this _ e8
+  subst this
+  refine Every.either (fun no => by cases no) (fun _ => Every.step fun x e9 => Every.known rfl ?_)
+  have name_ : named o s = ok (some (UScalar.cast .Usize x)) := by simp [named,e1,e2,e3,e5,e6,e7,e9]
+  refine Every.either (fun low => ?_) (fun high => ?_)
+  · refine Every.step fun y f1 => Every.step fun kind f2 => Every.value ⟨_,name_,?_⟩
+    rw [Own,ite_eq_left low,decide_eq_true_iff]
+    refine ⟨fun is => ⟨y,f1,by rw [f2,is]⟩,?_⟩
+    rintro ⟨_,a,b⟩
+    rw [f1,ok.injEq] at a; subst a
+    rw [f2,ok.injEq] at b; exact b
+  · refine Every.step fun r f1 => Every.step fun m f2 => Every.step fun id f3 => Every.step fun q f4 => fun b f5 => ⟨_,name_,?_⟩
+    rw [Own,ite_eq_right high]
+    refine ⟨fun is => ⟨r,m,id,q,f1,f2,f3,f4,by rw [f5,is]⟩,?_⟩
+    rintro ⟨_,_,_,_,a,b',c,d,e⟩
+    rw [f1,ok.injEq] at a; subst a
+    rw [f2,ok.injEq] at b'; subst b'
+    rw [f3,ok.injEq] at c; subst c
+    rw [f4,ok.injEq] at d; subst d
+    rw [f5,ok.injEq] at e; exact e
+
+/-- **`tls::retain` leaves out exactly the sites that hold the offset of the link's own thread-local variables.** This is for x86-64. -/
+theorem thread_targets (files : Slice (ObjectFile (σ := σ))) (res : bald_resolve_types.Resolution (σ := σ)) (flags : Slice Std.U8) (file : Std.Usize) (sites : alloc.vec.Vec SectionRelocationId)
+    (o : ObjectFile (σ := σ)) (is : Slice.index_usize files file = ok o) (machine : o.e_machine = 62#u16) :
+    Every (bald_reloc_recovery.tls.retain files res flags file sites) fun left => Leaves o (Own files res flags file o) sites.val left.val := by
+  unfold bald_reloc_recovery.tls.retain
+  refine Every.known is ?_
+  have arch : bald_elf_types.Arch.from_machine o.e_machine = ok (some .X86_64) := by rw [machine]; rfl
+  refine Every.known arch (Every.known rfl ?_)
+  unfold bald_reloc_recovery.tls.retain_loop
+  refine (drained (bald_reloc_recovery.tls.names_offset files res flags (file,o) (some .X86_64)) 
+    (fun v v' out e => by simp only [bald_reloc_recovery.tls.retain_loop.body,e,bind_ok,bind_tc_ok,uncurry])
+    (fun v v' s out e => by simp only [bald_reloc_recovery.tls.retain_loop.body,e,bind_ok,bind_tc_ok,uncurry]) sites.val sites _ rfl).imp fun left h => ?_
+  have test : ∀ s ∈ sites.val, ∃ n, named o s = ok (some n) ∧ (verdict (bald_reloc_recovery.tls.names_offset files res flags (file,o) (some .X86_64)) s = true ↔ Own files res flags file o n) := by
+    intro s m
+    exact offset_ files res flags file o s _ (h.2 s m)
+  have is_ : left.val = sites.val.filter fun s => !verdict (bald_reloc_recovery.tls.names_offset files res flags (file,o) (some .X86_64)) s := by simpa using h.1
+  refine ⟨by rw [is_]; exact List.filter_sublist,fun s m no => ?_,fun s m n e => ?_⟩
+  · obtain ⟨n,e1,e2⟩ := test s m
+    refine ⟨n,e1,e2.1 ?_⟩
+    rw [is_,List.mem_filter] at no
+    simpa [m] using no
+  · rw [is_,List.mem_filter] at m
+    obtain ⟨n',e1,e2⟩ := test s m.1
+    rw [e,ok.injEq,Option.some.injEq] at e1; subst e1
+    rw [← e2]; simpa using m.2
+#print axioms thread_targets
+#print axioms drained
+end DroppedSites
