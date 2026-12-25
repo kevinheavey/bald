@@ -1,6 +1,7 @@
 import ClassStage
 import GcCalled
 import GcObject
+import GcPins
 import GcRoots
 import GcSwept
 import LiveWitness
@@ -62,6 +63,8 @@ structure GcFileDriven (w : GcWork τ υ) (us : List (Parsed σ)) (b : Binding �
     sym ≠ 0 → ((∃ r ∈ rs, ScanRows.symbolOf r = sym) ↔
       ∃ q ∈ f.sections.toList, q.relocations = true ∧ q.info = si.val ∧ sym ∈ Edited.symbolsOf old q)
   machine : obj.e_machine.val ≠ 40
+  /-- It is an object, not the data that `-b binary` asks for. -/
+  plain : bald_gc_closure.bald_section_class.features.NameFlags.binary_root obj.name_flags = .ok false
   ordered : ∀ i, (∃ n ∈ obj.link_order_sections.val, n.val = i) ↔ ∃ s, f.sections[i]? = some s ∧ s.flags &&& 0x80 ≠ 0
   asks : obj.may_have_link_order = true ↔ obj.link_order_sections.val ≠ []
   few : obj.link_order_sections.val.length < 2^32
@@ -78,8 +81,9 @@ structure GcFileDriven (w : GcWork τ υ) (us : List (Parsed σ)) (b : Binding �
       (Edited.unwinds old f s = true ∨ ∃ w, Edited.called old f s = some w ∧ (LinkReserved.ascii ".eh_frame.").isPrefixOf w = true) → rowOf rows fin si.val = ∅) ∧
     ∃ (ids : List bald_input_types.GlobalId) (ids' : List bald_gc_closure.bald_input_types.GlobalId), b.files[file.val]? = some ids ∧
       ids.map (fun g => Aeneas.Std.UScalar.val (ty := .U32) g) = ids'.map (fun g => Aeneas.Std.UScalar.val (ty := .U32) g) ∧
-      ∀ (a : GcSection) (k : Nat), a.file = file → ((a,k) ∈ w.referrers ↔ a.section.val < f.sections.size ∧
-        ∃ e ∈ rowOf rows fin a.section.val, 2^31 ≤ e ∧ MarkerRefs.markOf w.markers obj.first_global.val ids' (e - 2^31) = some k)
+      (∀ (a : GcSection) (k : Nat), a.file = file → ((a,k) ∈ w.referrers ↔ a.section.val < f.sections.size ∧
+        ∃ e ∈ rowOf rows fin a.section.val, 2^31 ≤ e ∧ MarkerRefs.markOf w.markers obj.first_global.val ids' (e - 2^31) = some k)) ∧
+      ∀ t : GcSection, t.file = file → (t ∈ w.pinned ↔ t.section.val ∈ fin.pins)
   masked : Masked obj f (fun n => b.dropped n.1 n.2 = true) w.collectable (fun n => ∃ s ∈ w.marks, spot s = n) file.val (w.before file.val) (w.after file.val)
 
 /-- Section `s` is metadata that is neither loaded nor debug information, and one of its relocations names a symbol in section `t`. -/
@@ -115,7 +119,11 @@ structure GcDriven (w : GcWork τ υ) (raw : List ByteArray) (us : List (Parsed 
   plain : ∀ file old f s x, Holds raw file old f → s ∈ f.sections.toList → s.flags &&& 2 ≠ 0 → x ∈ spelled w.names → Edited.called old f s = some x →
     s.flags &&& 0x80000000 = 0
   /-- The roots, and the marking from them. -/
-  pins : Pinned raw (fun n => b.dropped n.1 n.2 = true) w.pinned w.kept
+  pinned : ∀ t ∈ w.pinned, t.file.val < raw.length
+  /-- `Pins::is_root` asks this of the section's name and header. -/
+  roots : ∀ t ∈ w.pinned, ∀ old f s called word header, Holds raw t.file.val old f → s ∈ f.sections.toList → s.index = t.section.val →
+    Edited.called old f s = some called → Tests word header s called → ∃ alloc,
+      (w.kept t ↔ b.dropped (spot t).1 (spot t).2 ≠ true ∧ bald_section_class.pin_is_root word header alloc false false false = .ok true)
   worded : Worded raw us b words w.defined w.selected
   all : ∀ x ∈ words, x ∈ w.asked
   only_ : ∀ x ∈ w.asked, x ∈ words ++ ["_init","_fini"].map LinkReserved.ascii
@@ -228,6 +236,83 @@ private theorem GcDriven.tabled (h : GcDriven w raw us b words live) (l : Linkin
         exact low
     rw [symbols,← reads.symbols.1]; exact low
 
+/-- The scan lists the sections that `is_pinned` accepts, as `Pinned` wants it. -/
+private theorem GcDriven.pins (h : GcDriven w raw us b words live) (l : Linking x d raw us m b opt i ps) :
+    Pinned raw (fun n => b.dropped n.1 n.2 = true) w.pinned w.kept := by
+  obtain ⟨_,_,members,made⟩ := l.decoded.read
+  -- The pins that the scan of a file leaves.
+  have scan {file : GcFileId} {old : ByteArray} {f : FileInfo} {obj : GcFile τ} (holds : Holds raw file.val old f) (q : GcFileDriven w us b file old f obj)
+      (count : obj.sections.val.length = f.sections.size) {t : GcSection} (same : t.file = file) :
+      t ∈ w.pinned ↔ ∃ si : Aeneas.Std.Usize, si.val = t.section.val ∧ si.val < f.sections.size ∧ PinnedAt obj si := by
+    obtain ⟨goes,rows,fin,⟨_,_,_,_,_,_,prepared⟩,_,frames,_,_,_,_,_,pins⟩ := q.scan
+    rw [pins t same,scanned_pins q.plain prepared.scanned ?_]
+    · simp [ChunkTables.none_,count]
+    · intro si k _ high facts frame
+      have inside : si.val < f.sections.size := by rw [← count]; exact high
+      have at_ : f.sections[si.val]? = some (f.sections[si.val]'inside) := Array.getElem?_eq_getElem inside
+      have empty : rowOf rows fin si.val = ∅ := by
+        by_cases on : Edited.scanned (f.sections[si.val]'inside) = true
+        · obtain ⟨k',facts',framed,_⟩ := q.classed.facts (l.tidy members made holds).2.2 si _ at_ on
+          have eq := facts.symm.trans facts'
+          simp only [Aeneas.Std.Result.ok.injEq,Prod.mk.injEq] at eq
+          exact frames si _ at_ (framed.mp (eq.2.1 ▸ frame))
+        · exact unread_row prepared.scanned si high fun yes => on ((q.classed.readable _ _ at_).mp yes)
+      have long := scanned_length prepared.scanned (Nat.zero_le _)
+      unfold rowOf at empty
+      obtain ⟨row,is⟩ : ∃ row, (rows ++ [fin.edges])[si.val+1]? = some row := ⟨_,List.getElem?_eq_getElem (by simp at long ⊢; omega)⟩
+      rw [is,Option.getD_some] at empty
+      simpa [empty] using is
+  have get {file : Nat} {old : ByteArray} {f : FileInfo} (holds : Holds raw file old f) : ∃ (fi : GcFileId) (obj : GcFile τ), fi.val = file ∧
+      GcFileDriven w us b fi old f obj ∧ obj.sections.val.length = f.sections.size := by
+    have here := (List.getElem?_eq_some_iff.mp holds.1).choose
+    have few := h.few.1
+    obtain ⟨fi,rfl⟩ := fileWith (k := file) (by omega)
+    obtain ⟨old',f',u,obj,holds',parsed,reads,_,twin,q⟩ := h.at l here
+    obtain ⟨rfl,rfl⟩ := holds.same holds'
+    exact ⟨fi,obj,rfl,q,by simpa using (h.listed l holds parsed reads twin q).headers.length_eq⟩
+  have wide {k : Nat} (small : k < 2^32) : ∃ si : Aeneas.Std.Usize, si.val = k := ⟨Aeneas.Std.UScalar.cast .Usize (⟨BitVec.ofNat 32 k⟩ : Aeneas.Std.U32),by
+    rw [Aeneas.Std.U32.cast_Usize_val_eq]; exact Nat.mod_eq_of_lt small⟩
+  -- A listed section, with what the bytes say about it.
+  have known {t : GcSection} (mem : t ∈ w.pinned) : ∃ old f s n header, Holds raw t.file.val old f ∧ s ∈ f.sections.toList ∧ s.index = t.section.val ∧
+      Edited.lasting s = true ∧ Edited.called old f s = some (n.val.map Aeneas.Std.UScalar.val) ∧ Tests n header s (n.val.map Aeneas.Std.UScalar.val) ∧
+        bald_section_class.is_pinned n header = .ok true := by
+    obtain ⟨old,f,_,obj,holds,_,_,_,_,q⟩ := h.at l (h.pinned t mem)
+    obtain ⟨fi,obj',same,q',count⟩ := get holds
+    obtain rfl : fi = t.file := Aeneas.Std.UScalar.eq_of_val_eq same
+    obtain ⟨si,is,inside,pin⟩ := (scan holds q' count rfl).mp mem
+    have at_ : f.sections[si.val]? = some (f.sections[si.val]'inside) := Array.getElem?_eq_getElem inside
+    have ms : f.sections[si.val]'inside ∈ f.sections.toList := by simp
+    have on := (q'.classed.readable _ _ at_).mp pin.1
+    obtain ⟨header,n,tests,named,_,iff_⟩ := q'.classed.pinned at_ on
+    exact ⟨old,f,_,n,_,holds,ms,(Edited.read_sections holds.2 at_).trans is,Edited.steady_scanned (steady_of l holds) ms on,named,tests,iff_.mp pin⟩
+  refine ⟨?_,?_,?_⟩
+  · intro n old f s called shows
+    obtain ⟨fi,obj,eq,q,count⟩ := get shows.holds
+    have low := numbered shows.holds.2 shows.here
+    rw [shows.index] at low
+    obtain ⟨si,is⟩ := wide (k := n.2) (by omega)
+    have at_ : f.sections[si.val]? = some s := by rw [is]; exact low.2.1
+    have on : Edited.scanned s = true := by
+      have both : s.flags &&& 0x200082 &&& 2 = s.flags &&& 2 := by rw [Nat.and_assoc]; rfl
+      have : s.flags &&& 0x200082 ≠ 0 := fun zero => shows.loaded (by rw [← both,zero]; rfl)
+      simp [Edited.scanned,this]
+    obtain ⟨header,word,tests,named,_,iff_⟩ := q.classed.pinned at_ on
+    obtain rfl := Option.some.inj (shows.named.symm.trans named)
+    refine ⟨word,_,tests,fun pin => ?_⟩
+    obtain ⟨sec,sec_⟩ : ∃ x : bald_gc_closure.bald_input_types.SectionId, x.val = n.2 := ⟨⟨BitVec.ofNat 32 n.2⟩,Nat.mod_eq_of_lt (by omega)⟩
+    refine ⟨⟨fi,sec⟩,(scan (by rw [eq]; exact shows.holds) q count rfl).mpr ⟨si,by rw [is]; exact sec_.symm,by rw [is]; exact low.1,iff_.mpr pin⟩,?_⟩
+    exact Prod.ext eq sec_
+  · intro t mem old f s called holds ms index named
+    obtain ⟨old',f',s',n,header,holds',ms',index',_,named',tests,pin⟩ := known mem
+    obtain ⟨rfl,rfl⟩ := holds.same holds'
+    obtain rfl := Edited.read_single holds.2 ms ms' (index.trans index'.symm)
+    obtain rfl := Option.some.inj (named.symm.trans named')
+    obtain ⟨alloc,is⟩ := h.roots t mem old f s _ n header holds ms index named tests
+    exact ⟨n,header,alloc,tests,pin,is⟩
+  · intro t mem
+    obtain ⟨old,f,s,n,_,holds,ms,index,lasts,named,_⟩ := known mem
+    exact ⟨old,f,s,_,holds,ms,index,lasts,named⟩
+
 /-- **The tables of a link are as `Marking` says**, if the driver does what `GcDriven` lists. -/
 theorem GcDriven.marking (h : GcDriven w raw us b words live) (l : Linking x d raw us m b opt i ps) :
     ∃ roots edges, Marking raw us b words roots edges w.collectable live := by
@@ -296,7 +381,7 @@ theorem GcDriven.marking (h : GcDriven w raw us b words live) (l : Linking x d r
   have referrers : Referrers τ raw us b w.graph (spelled w.names) w.referrers := by
     refine ⟨fun file inside => ?_,fun a k mem => by rw [h.count.1]; exact h.refer a k mem,h.count.1,few⟩
     obtain ⟨old,f,u,obj,holds,parsed,reads,at_,twin,q⟩ := h.at l (by rw [← h.count.1]; exact inside)
-    obtain ⟨goes,rows,fin,prepared,bound,frames,ids,ids',has,alike,finds⟩ := q.scan
+    obtain ⟨goes,rows,fin,prepared,bound,frames,ids,ids',has,alike,finds,_⟩ := q.scan
     refine ⟨old,f,holds,obj,goes,rows,fin,_,h.tabled l holds parsed reads at_ twin q prepared bound frames,
       h.started.called holds parsed twin.first ?_ has alike,finds⟩
     intro sym y row
@@ -333,7 +418,7 @@ theorem GcDriven.marking (h : GcDriven w raw us b words live) (l : Linking x d r
       (by rw [info,si_,index]) followed plain used some_ row (.defined leads solid)
     rwa [index] at this
   have waits := waits_exact few orders solid h.silent metadata refers h.marker
-  refine graphed.rooted fixed waits h.marks rfl h.entry h.pins h.worded h.all h.only_ rfl ?_ h.collects
+  refine graphed.rooted fixed waits h.marks rfl h.entry (h.pins l) h.worded h.all h.only_ rfl ?_ h.collects
   -- The sweep.
   refine ⟨?_,fun n none_ => (h.live n.1 n.2).mpr fun both => none_ both.1⟩
   rintro n ⟨old,f,s,called,shows,_⟩
