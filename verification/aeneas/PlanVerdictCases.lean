@@ -227,6 +227,14 @@ def tableHashes : Option (List (Option (Nat × Nat) × Option (Nat × Nat))) :=
 def TableHash : Bool := tableHashes == some [(some (103,2),some (105,1))]
 def TableWindows : Bool := tableHashes == some [(some (103,2),some (105,1))]
 
+/-- What goes into the cache for relocation 1 of the records at 5 of a blob at 100, whose first and last of four words changed. -/
+def rewords : Option (List (Nat × Nat)) :=
+  match (route_checks (vec [⟨1#u32,Std.Array.make 4#usize [6#u32,7#u32,8#u32,9#u32],9#u8⟩]) 100#usize 0#u32 5#usize (vec [],vec [])).match with
+  | .ok (some _,checks,_) => some (checks.val.map fun c => (c.1.val,c.2.val))
+  | _ => none
+def RouteField : Bool := rewords == some [(137,6),(149,9)]
+def RouteMask : Bool := RouteField
+
 def field (entry : Std.U64) : Option (Option Nat) :=
   match (size_field (.from (List.replicate 48 0#u8) (by rw [List.length_replicate]; scalar_tac)) entry 0#u8 0#u64).match with
   | .ok (some f) => some (f.map (·.val))
