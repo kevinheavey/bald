@@ -132,8 +132,14 @@ theorem library_run (files : Files) (dirs : List String) (n : String) (static : 
 
 /-! ## The shipped judgement -/
 
-/-- How Bald's lookup treats the file at a path. It opens the file. One that is not there is not taken, and one
-without 20 bytes is. For all others it follows `bald_library_target::suits`. -/
+/-- What Bald's lookup finds at the path `p`. It opens the file and reads its first 20 bytes. `Of` gives the states of its reader. -/
+inductive Finds {L : Type} (files : Files) (Of : String → ByteArray → L → Prop) (p : String) : bald_library_target.Found L → Prop
+  | nothing : files.read p = none → Finds files Of p .Nothing
+  | unread {b} : files.read p = some b → b.size < 20 → Finds files Of p .Unread
+  | file {b first f} : files.read p = some b → 20 ≤ b.size → LibraryFormats.raw first.val = (b.extract 0 20).data.toList → Of p b f →
+      Finds files Of p (.File first f)
+
+/-- How Bald's lookup treats the file at a path: it follows `bald_library_target::takes`. -/
 structure Lookup (files : Files) (takes : String → Bool) : Type 1 where
   {L : Type}
   reader : bald_library_target.Library L
@@ -149,11 +155,8 @@ structure Lookup (files : Files) (takes : String → Bool) : Type 1 where
   beside : ∀ p b, LibraryJudge.Beside reader (Of p b) (LibraryJudge.neighbour files.read p)
   /-- Files fit in the address space. -/
   small : ∀ p b, files.read p = some b → b.size ≤ Usize.max
-  absent : ∀ p, files.read p = none → takes p = false
-  short : ∀ p b, files.read p = some b → b.size < 20 → takes p = true
-  judged : ∀ p b, files.read p = some b → 20 ≤ b.size → ∃ (first : Array Std.U8 20#usize) (f : L),
-    LibraryFormats.raw first.val = (b.extract 0 20).data.toList ∧ Of p b f ∧
-    ∀ yes g, bald_library_target.suits reader machine format alias_ first f = ok (yes,g) → takes p = yes
+  opens : ∀ p, ∃ found, Finds files Of p found ∧
+    ∀ yes g, bald_library_target.takes reader machine format alias_ found = ok (yes,g) → takes p = yes
 
 theorem taken_absent {files : Files} {p : String} (h : files.read p = none) : taken files p = false := by
   have look : @Disk.present ResultOf (fixed files) p = .ok false := by
@@ -184,22 +187,22 @@ theorem taken_verdict {files : Files} {p : String} {b : ByteArray} (h : files.re
 /-- The lookup takes the files of the reference. -/
 theorem Lookup.takes_taken {files : Files} {takes : String → Bool} (K : Lookup files takes) : takes = taken files := by
   funext p
-  cases h : files.read p with
-  | none => rw [K.absent p h,taken_absent h]
-  | some b =>
-    by_cases short : b.size < 20
-    · rw [K.short p b h short]
-      rw [taken_verdict h]
-      unfold LibraryJudge.verdict judge
-      have : (b.extract 0 20).data.toList.length < 20 := by simp [ByteArray.size_data] ; omega
-      simp only [this,ite_true]
-    · obtain ⟨first,f,start,here,verdict⟩ := K.judged p b h (by omega)
-      have names (w : List UInt8) : LibraryFormats.named K.format K.alias_ w = fits .x86 w := by
-        unfold LibraryFormats.named
-        rw [K.format_is,K.alias_is,Bool.or_self,LibraryJudge.names_x86]
-      obtain ⟨g,run,_⟩ := LibraryJudge.judged .x86 files.read p K.machine (K.machine_is.trans LibraryJudge.bytes_x86.symm)
-        K.format K.alias_ names first start (K.reads p b) (K.beside p b) (K.small p b h) K.small f here
-      rw [verdict _ g run,taken_verdict h]
+  obtain ⟨found,finds,tells⟩ := K.opens p
+  obtain ⟨t1,t2,t3⟩ := LibraryJudge.takes_table K.reader K.machine K.format K.alias_
+  cases finds with
+  | nothing h => rw [tells _ _ t1,taken_absent h]
+  | @unread b h short =>
+    rw [tells _ _ t2,taken_verdict h]
+    unfold LibraryJudge.verdict judge
+    have : (b.extract 0 20).data.toList.length < 20 := by simp [ByteArray.size_data] ; omega
+    simp only [this,ite_true]
+  | @file b first f h long start here =>
+    have names (w : List UInt8) : LibraryFormats.named K.format K.alias_ w = fits .x86 w := by
+      unfold LibraryFormats.named
+      rw [K.format_is,K.alias_is,Bool.or_self,LibraryJudge.names_x86]
+    obtain ⟨g,run,_⟩ := LibraryJudge.judged .x86 files.read p K.machine (K.machine_is.trans LibraryJudge.bytes_x86.symm)
+      K.format K.alias_ names first start (K.reads p b) (K.beside p b) (K.small p b h) K.small f here
+    rw [tells _ _ (t3 _ _ _ _ run),taken_verdict h]
 
 #print axioms Lookup.takes_taken
 end CommandFiles
