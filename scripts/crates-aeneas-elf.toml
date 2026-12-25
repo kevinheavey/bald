@@ -1528,7 +1528,7 @@ types = [
 ]
 functions = ["got.add_site"]
 cases = "GotTableCases"
-modules = { Straight = [], LoopRounds = [], FirstUses = [], SlotPlaces = [], LoopRun = [], AllPaths = [], MapLooks = [], GotLookup = ["get_exact"], GotAdds = ["add_exact"], GotRows = ["Holds.add"], GotStream = ["Holds.stream"], GotMerge = ["merged"], ParseRun = [], IfuncSlots = ["added", "marked", "stubs_shared", "one_address", "one_address_holds", "retained"], IfuncPlaces = ["shared"], ParseLoops = [], IfuncOrigins = ["definition_ok", "place_ok", "one_function"], OriginWitness = ["one_function_holds"] }
+modules = { Straight = [], LoopRounds = [], FirstUses = [], SlotPlaces = [], LoopRun = [], AllPaths = [], MapLooks = [], GotLookup = ["get_exact"], GotAdds = ["add_exact"], GotRows = ["Holds.add"], GotStream = ["Holds.stream"], GotMerge = ["merged"], ParseRun = [], IfuncSlots = ["added", "marked", "stubs_shared", "one_address", "one_address_holds", "retained"], IfuncPlaces = ["shared"], ParseLoops = [], IfuncOrigins = ["definition_ok", "place_ok", "one_function"], OriginWitness = ["one_function_holds"], MergeWitness = ["merged_holds"] }
 
 [layout-ifunc-aliases.models]
 "bald_got_key.GotTarget.Insts.CoreHashHash.hash" = "fail"
@@ -1579,7 +1579,7 @@ types = [
 ]
 functions = ["bald_layout_dyn_copies.copied_object", "bald_resolve_types.Resolution.lookup"]
 cases = "GotSizesCases"
-modules = { Straight = [], AllPaths = [], ParseRun = [], ParseLoops = [], PayloadSections = ["payload"], GotSizes = ["got_section", "ifunc_sections", "thread_records"], PltSizes = ["plt_sections"], MapLooks = [], CopyRooms = ["assigned", "aliased", "finished", "placed", "one_record"], CopyPlaces = ["rooms"], LayoutSeats = ["Makes.seats", "got", "plt", "ifuncs", "copies"], DynTables = ["symbol_tables", "version_tables", "relative_table", "relocation_tables", "interpreter", "dynamic"], LoopRounds = [], LayoutWitness = ["got_holds", "ifunc_holds", "plt_holds", "rooms_hold", "record_holds"] }
+modules = { Straight = [], AllPaths = [], ParseRun = [], ParseLoops = [], PayloadSections = ["payload"], GotSizes = ["got_section", "ifunc_sections", "thread_records"], PltSizes = ["plt_sections"], MapLooks = [], CopyRooms = ["assigned", "aliased", "finished", "placed", "one_record"], CopyPlaces = ["rooms"], LayoutSeats = ["Makes.seats", "got", "plt", "ifuncs", "copies"], DynTables = ["symbol_tables", "version_tables", "relative_table", "relocation_tables", "interpreter", "dynamic"], LoopRounds = [], LayoutWitness = ["threads_hold", "got_holds", "ifunc_holds", "plt_holds", "rooms_hold", "record_holds"] }
 
 [layout-dyn.models]
 "equivalent.Equivalent.Blanket.equivalent" = "fun q k => do let k ← coreborrowBorrowInst.borrow k; corecmpEqInst.partialEqInst.eq q k"
