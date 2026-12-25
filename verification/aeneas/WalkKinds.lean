@@ -57,13 +57,13 @@ theorem steps_kind {files : Slice (ObjectFile (σ := σ))} {os : List (Visit σ)
 /-- **The inputs define no name as the linker does.** After the walk over a shard, a global is undefined, COMMON or
 defined by one of the symbols with its name. -/
 theorem walk_kinds {inst : Table (σ := σ) T} {hears : Report (σ := σ) R} {on : Contents}
-    {shows : T → Nat → Option (Global (σ := σ))} {Inv : T → Option Nat → List Place → Prop} (laws : Lawful inst on shows Inv)
-    {inputs : Inputs (σ := σ)} (plain : Plain inputs on) (few : inputs.files.val.length ≤ 2^32)
+    {shows : T → Nat → Option (Global (σ := σ))} {Inv : T → Option Nat → List Place → Prop} {Does : Place → Global (σ := σ) → Global (σ := σ) → Prop}
+    (laws : LawfulFor Does inst on shows Inv) {inputs : Inputs (σ := σ)} (steady : Steady Does inputs on) (plain : Plain inputs on) (few : inputs.files.val.length ≤ 2^32)
     {t : T} (inv : Inv t none []) (empty : ∀ n, shows t n = none) {s : Slice Std.U32} {notes : ShardNotes} {r : R}
     {out : T × Slice Std.U32 × ShardNotes × R} (ran : walk_shard inst hears inputs t s notes r = ok out) {n : Nat}
     {g : Global (σ := σ)} (has : shows out.1 n = some g) :
     ∃ c, Holds g c ∧ Kind (symbolsOf inputs on (places on inputs.files.val.length) n) c := by
-  obtain ⟨_,good,_⟩ := walk_exact laws plain few inv empty ran
+  obtain ⟨_,good,_⟩ := walk_exact laws steady plain few inv empty ran
   rcases good n with ⟨_,none_,_⟩ | ⟨g',c,_,some_,holds,steps,_⟩
   · rw [has] at none_; cases none_
   · obtain rfl := Option.some.inj (has.symm.trans some_)
