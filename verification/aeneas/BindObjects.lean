@@ -348,7 +348,8 @@ open LinkObjects in
 /-- After the walk over a shard, the global of a name has the definition that the reference picks from the same objects. If the
 reference has two strong ones, Bald reports the name instead, unless --allow-multiple-definition was given. -/
 theorem Objects.winner {T R : Type} {inst : Table (σ := σ) T} {hears : Report (σ := σ) R} {shows : T → Nat → Option (bald_resolve_types.Global (σ := σ))}
-    {Inv : T → Option Nat → List Place → Prop} (laws : Lawful inst on shows Inv) (plain : Plain inputs on)
+    {Inv : T → Option Nat → List Place → Prop} {Does : Place → bald_resolve_types.Global (σ := σ) → bald_resolve_types.Global (σ := σ) → Prop}
+    (laws : LawfulFor Does inst on shows Inv) (steady : Steady Does inputs on) (plain : Plain inputs on)
     (few : inputs.files.val.length ≤ 2^32) {t : T} (inv : Inv t none []) (empty : ∀ n, shows t n = none) {s : Slice Std.U32} {notes : ShardNotes} {r : R}
     {out : T × Slice Std.U32 × ShardNotes × R} (ran : walk_shard inst hears inputs t s notes r = ok out)
     {reg arc : List ByteArray} {opt : LinkOptions} {mode : ReadMode} {i : LinkResolve.Input} {ps : List LinkObjects.Part} {xs}
@@ -364,7 +365,7 @@ theorem Objects.winner {T R : Type} {inst : Table (σ := σ) T} {hears : Report 
       (inputs.policy.allow_multiple_def = true ∨ ¬2 ≤ (LinkResolve.strong (LinkReference.Selector.rows (LinkResolve.ordinaryDefs (LinkResolve.unmasked i)) k)).length →
         ∃ g c, shows out.1 (nameAt on p) = some g ∧ Holds g c ∧
           Agree (rowOf slots after symbols) (symbolsOf inputs on (places on inputs.files.val.length) (nameAt on p)) (LinkResolve.unmasked i) k c (LinkPlan.oracle i k)) := by
-  obtain ⟨ids,heard,all⟩ := shard_exact laws plain few inv empty ran
+  obtain ⟨ids,heard,all⟩ := shard_exact laws steady plain few inv empty ran
   refine ⟨ids,heard,fun p here k public_ free objects powers => ?_⟩
   obtain ⟨turn,named⟩ := objects.name.exact static decoded public_ free selected single few objects.rising
     (fun files order => follows files order _) powers
