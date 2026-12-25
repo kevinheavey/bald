@@ -220,6 +220,17 @@ pub fn first_definition<'a, 'link: 'a, K>(
     })
 }
 impl<'link> SharedObject<'link> {
+    /// The names that [`SharedObject::definition`] finds, apart from `name@@V`.
+    #[inline]
+    pub fn keys(&self) -> impl Iterator<Item = &&'link [u8]> + '_ {
+        self.defs.keys()
+    }
+
+    #[inline]
+    pub fn key_count(&self) -> usize {
+        self.defs.len()
+    }
+
     /// Resolve @@ requests through the default definition, without extra DSO keys.
     #[inline]
     pub fn definition(&self, name: &[u8]) -> Option<&&'link DsoSym<'link>> {

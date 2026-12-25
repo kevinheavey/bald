@@ -20,12 +20,24 @@ pub struct FirstDefinitions<'a, 'link> {
     index: Option<Vec<FxHashMap<&'a [u8], u32>>>,
 }
 
+#[inline]
+fn add_key<'a>(first: &mut FxHashMap<&'a [u8], u32>, key: &'a [u8], index: u32) {
+    first.entry(key).or_insert(index);
+}
+
+/// Note library `index` for each of its keys that no earlier library has.
+fn add_keys<'a>(first: &mut FxHashMap<&'a [u8], u32>, dso: &'a SharedObject<'_>, index: u32) {
+    for &key in dso.keys() {
+        add_key(first, key, index);
+    }
+}
+
 impl<'a, 'link> FirstDefinitions<'a, 'link> {
     /// For about `names` questions about `dsos`.
     pub fn new(par: &bald_par::Par, dsos: Vec<&'a SharedObject<'link>>, names: usize) -> Self {
         let probes = names.saturating_mul(dsos.len());
         let indexed = probes >= MIN_PROBES
-            && par.iter(&dsos).map(|dso| dso.defs.len()).sum::<usize>().saturating_mul(PROBES_PER_KEY) < probes;
+            && par.iter(&dsos).map(|dso| dso.key_count()).sum::<usize>().saturating_mul(PROBES_PER_KEY) < probes;
         let index = indexed.then(|| {
             // A lookup asks each run, so a wide pool does not get one each.
             let run = dsos.len().div_ceil(rayon::current_num_threads().min(8));
@@ -34,9 +46,7 @@ impl<'a, 'link> FirstDefinitions<'a, 'link> {
                 .map(|(at, dsos)| {
                     let mut first = FxHashMap::default();
                     for (index, dso) in (at * run..).zip(dsos) {
-                        for &key in dso.defs.keys() {
-                            first.entry(key).or_insert(index as u32);
-                        }
+                        add_keys(&mut first, dso, index as u32);
                     }
                     first
                 })
