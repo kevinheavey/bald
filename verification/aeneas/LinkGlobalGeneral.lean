@@ -1,7 +1,7 @@
 import LinkGlobalAbsolute
 
 /-! The general resolver uses the same section arithmetic for ordinary
-definitions. Only the cardinalities of the deletion and tail tables
+definitions. Only the sizes of the two tables of deletions
 are read when all deletions leave symbols in place. -/
 open Aeneas Aeneas.Std Result
 open Locals Locals.bald_input_types Locals.bald_layout_placement
@@ -10,10 +10,10 @@ namespace LinkReference.GlobalValue
 set_option maxRecDepth 16384
 set_option maxHeartbeats 10000000
 
-/-- Every deleted range has a tail, and Rust can count them. -/
+/-- No deletion moves a symbol, and Rust can count the sections with deletions. -/
 structure Tails (del : Deletions) : Prop where
-  same : del.map.entries.length = del.tails.keys.length
-  fits : del.tails.keys.length ≤ Std.Usize.max
+  same : del.map.entries.length = del.unreached.keys.length
+  fits : del.unreached.keys.length ≤ Std.Usize.max
 
 theorem unmoved {del : Deletions} (tails : Tails del)
     (id : InputSectionId) (off : InputOffset) : Deletions.impl.remap_symbol del id off = ok off := by
