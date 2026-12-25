@@ -155,7 +155,7 @@ theorem reference_records (sections_ : FrameSection.Linked σ) (outputs : FrameO
     ∃ eh, collect_with_policy (σ := σ) par d files resolution placements p = ok (.Ok eh) ∧
       let rs := rss.flatten.filter fun r => kept r.code
       if rs = [] then eh.frags.val = [] ∧ eh.size.val = 0 ∧ (eh.table ≠ .Omit → eh.fde_count.val = 0)
-      else ∃ fs, eh.frags.val = fs.map frag ∧ List.Forall₂ (FrameRecords.Shown link id l) fs (FrameImage.spots 0 (FrameRecords.pieces l rs)) ∧
+      else ∃ fs, eh.frags.val = fs.map frag ∧ List.Forall₂ (FrameRecords.Shown link ps kept id l) fs (FrameImage.spots 0 (FrameRecords.pieces l rs)) ∧
         eh.size.val = ((FrameRecords.pieces l rs).map FrameImage.Piece.size).sum + 4 ∧ (eh.table ≠ .Omit → eh.fde_count.val = rs.length) := by
   obtain ⟨starts,xs,finds,parsed⟩ := all_found sections_ boxes collects read same
   have small : count xs < 4294967295 := by

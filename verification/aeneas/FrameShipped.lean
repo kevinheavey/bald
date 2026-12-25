@@ -1,3 +1,4 @@
+import FrameServed
 import FrameStored
 
 /-! The assumption `FrameClaims.Writer` about the writer of unwind records, for links with an index and at least one live function. What is left
@@ -7,7 +8,7 @@ open BaldStage LinkReference LinkReference.Frames
 open FrameImage (Piece pieceRows spots owned)
 open FrameClaims (Distance needed Records)
 open FrameSections (Image bytes place)
-open FrameStored (IsFile Link)
+open FrameStored (IsFile Settled Sourced)
 namespace FrameShipped
 variable {ρ : Type} [_root_.bald_output_apply_types.Foreign ρ]
 variable {σ : Type} [bald_output_apply_eh.Foreign σ] [bald_output_apply_eh.Calls σ]
@@ -63,15 +64,15 @@ theorem two {s : Sections} {a : Addresses} {lo hi lo' hi' : Nat} (one : FrameTou
       · exact same i (by omega) (by omega)
     · rw [(past i ge).1,(past i ge).2.2]
 
-/-- Stage 88 calls `write_eh_frame` for this link, whose records are `ps`. -/
-structure Shipped (s : Stages ρ) (p : BaldStage.Program ρ) (o : Sections) (a : Addresses) (fr hd : Out) (ps : List Piece)
+/-- Stage 88 calls `write_eh_frame` for this link. -/
+structure Shipped (s : Stages ρ) (p : BaldStage.Program ρ) (o : Sections) (a : Addresses) (fr hd : Out)
     (par : bald_par.Par) (cache : bald_output_apply_eh.bald_input_cache_state.CacheRecorder (σ := σ)) (preserve : Bool)
     (files : Slice (bald_output_apply_eh.bald_input_types.ObjectFile (σ := σ)))
     (layout : bald_output_apply_eh.bald_output_eh_record.EhLayout (σ := σ)) (osec hdr : bald_output_apply_eh.bald_layout_merge_types.OutputSection (σ := σ))
     (c : _root_.bald_output_eh_record.FragContext (σ := τ)) : Prop where
   records : fr.addr = osec.addr ∧ fr.offset.val = place osec ∧ fr.size = osec.size
   index : hd.addr = hdr.addr ∧ hd.offset.val = place hdr ∧ hd.size.val = 12+8*layout.eh.fde_count.val
-  link : ∀ out : Image, a.finish ≤ (bytes out).length → Link par cache out files layout osec hdr c ps
+  settled : ∀ out : Image, a.finish ≤ (bytes out).length → Settled par cache out files layout osec hdr c
   calls : ∀ old, a.finish ≤ old.size → ∃ out : Image, Is old (bytes out) ∧
     (∀ new, s.rewrite p o a old = some new → ∃ image, bald_output_apply_eh.write_eh_frame par cache preserve out files layout = ok (.Ok (),image) ∧ Is new (bytes image)) ∧
     ((∃ image, bald_output_apply_eh.write_eh_frame par cache preserve out files layout = ok (.Ok (),image)) → (s.rewrite p o a old).isSome)
@@ -79,18 +80,47 @@ structure Shipped (s : Stages ρ) (p : BaldStage.Program ρ) (o : Sections) (a :
 variable {s : Stages ρ} {files : CoreLink.Files} {args : List String} {d : Demand} {raw : List ByteArray} {m : Match} {p : BaldStage.Program ρ}
   {sizes : List Nat} {o : Sections} {a : Addresses} {t : Target} {g : Plan}
 
+/-- Each function lies in a part of the program, below 2^63. -/
+theorem functions {xs} (placed : Placed s files args d xs raw m p sizes o a t g) {x : Audit.Input} (runtime : t.runtime = some x)
+    (solid : ∀ r ∈ x.records, ∀ e ∈ g.entries, e.owner ≠ r.code) (u) (hu : u ∈ x.records) :
+    FrameLoaded.Within a t g (Audit.placed (g.layout a t) u).span.start ∧ (Audit.placed (g.layout a t) u).span.start < 2^63 := by
+  obtain ⟨job,code,_⟩ := FrameApart.linked placed.understood.asks placed.linked runtime placed.planned.knows.selects
+  have addressed := placed.addressed
+  have merged := placed.planned.merged
+  have arranged := placed.planned.arranged
+  obtain ⟨w,mw,id,_,_,_,fit⟩ := code u hu
+  obtain ⟨z,mz,own,size⟩ := FrameApart.whole_code (g := g) (job ▸ mw) (id ▸ solid u hu)
+  have mine : z ∈ g.parts t := List.mem_append_left _ mz
+  have at_ := at_part (a := a) merged mine
+  have here : (Audit.placed (g.layout a t) u).span.start = (LinkPlan.atId (g.layout a t) z.block.id).address+u.addend := by
+    simp only [Audit.placed,own,id]
+  refine ⟨.part (p := z) ?_ (by omega) (by omega),?_⟩
+  · unfold Plan.whole; rw [runtime]; exact mine
+  · obtain ⟨v,hv,inside,_⟩ := (fits arranged merged mine).inside
+    rw [here,at_]
+    unfold Plan.base
+    split
+    · rename_i v' hv'
+      have := (addressed.same.2 _ _ _ hv hv').2.2.1
+      have := (addressed.aligned z mz v' hv').2
+      simp only; omega
+    · rename_i none_
+      have := (List.getElem?_eq_some_iff.mp hv).1
+      rw [← addressed.same.1] at this
+      exact absurd (List.getElem?_eq_none_iff.mp none_) (by omega)
+
 /-- **`Writer` for one link.** -/
 theorem writer {xs} (placed : Placed s files args d xs raw m p sizes o a t g) {x : Audit.Input} (runtime : t.runtime = some x) (asked : d.index = true)
     (some_ : x.records ≠ []) {q : _root_.bald_output_apply_types.bald_layout_placement.Segment} (named : a.index = some q) {fr hd : Out} (framed : Framed o a q fr hd)
     {ps : List Piece} (recs : Records x (g.layout a t) fr hd ps) (solid : ∀ r ∈ x.records, ∀ e ∈ g.entries, e.owner ≠ r.code)
     {par cache preserve inputs layout osec hdr} {c : _root_.bald_output_eh_record.FragContext (σ := τ)}
-    (ship : Shipped (σ := σ) s p o a fr hd ps par cache preserve inputs layout osec hdr c) : Nonempty (FrameClaims.Writer s d p o a t g) := by
+    (ship : Shipped (σ := σ) s p o a fr hd par cache preserve inputs layout osec hdr c) (sourced : Sourced layout osec c ps) : Nonempty (FrameClaims.Writer s d p o a t g) := by
   obtain ⟨job,code,one⟩ := FrameApart.linked placed.understood.asks placed.linked runtime placed.planned.knows.selects
   have addressed := placed.addressed
   have merged := placed.planned.merged
   have arranged := placed.planned.arranged
   have clear := FrameApart.functions_apart arranged merged addressed job code solid one
-  obtain ⟨⟨addrO,offO,sizeO⟩,⟨addrE,offE,sizeE⟩,link,calls⟩ := ship
+  obtain ⟨⟨addrO,offO,sizeO⟩,⟨addrE,offE,sizeE⟩,settled,calls⟩ := ship
   obtain ⟨i,j,frames,ati,atj⟩ := framed.sections
   have room := recs.room
   have exact_ := recs.exact
@@ -104,28 +134,7 @@ theorem writer {xs} (placed : Placed s files args d xs raw m p sizes o a t g) {x
     exact ⟨by omega,fun u lo hi => .load hm (by omega) (by omega)⟩
   obtain ⟨lowO,inO⟩ := section_ fr (by simp)
   obtain ⟨lowE,inE⟩ := section_ hd (by simp)
-  -- Each function lies in a part of the program.
-  have function_ (u) (hu : u ∈ x.records) : FrameLoaded.Within a t g (Audit.placed (g.layout a t) u).span.start ∧ (Audit.placed (g.layout a t) u).span.start < 2^63 := by
-    obtain ⟨w,mw,id,_,_,_,fit⟩ := code u hu
-    obtain ⟨z,mz,own,size⟩ := FrameApart.whole_code (g := g) (job ▸ mw) (id ▸ solid u hu)
-    have mine : z ∈ g.parts t := List.mem_append_left _ mz
-    have at_ := at_part (a := a) merged mine
-    have here : (Audit.placed (g.layout a t) u).span.start = (LinkPlan.atId (g.layout a t) z.block.id).address+u.addend := by
-      simp only [Audit.placed,own,id]
-    refine ⟨.part (p := z) ?_ (by omega) (by omega),?_⟩
-    · unfold Plan.whole; rw [runtime]; exact mine
-    · obtain ⟨v,hv,inside,_⟩ := (fits arranged merged mine).inside
-      rw [here,at_]
-      unfold Plan.base
-      split
-      · rename_i v' hv'
-        have := (addressed.same.2 _ _ _ hv hv').2.2.1
-        have := (addressed.aligned z mz v' hv').2
-        simp only; omega
-      · rename_i none_
-        have := (List.getElem?_eq_some_iff.mp hv).1
-        rw [← addressed.same.1] at this
-        exact absurd (List.getElem?_eq_none_iff.mp none_) (by omega)
+  have function_ := functions placed runtime solid
   have rows (r) (hr : r ∈ pieceRows fr.addr.val (spots 0 ps)) : (∃ u ∈ x.records, r.span = (Audit.placed (g.layout a t) u).span) ∧
       fr.addr.val ≤ r.fde ∧ r.fde+8 ≤ fr.addr.val+fr.size.val := by
     refine ⟨?_,?_⟩
@@ -168,7 +177,7 @@ theorem writer {xs} (placed : Placed s files args d xs raw m p sizes o a t g) {x
       FrameClaims.Stored fr hd ps new ∧ (∀ r ∈ needed fr.addr.val hd.addr.val ps, r.Fits) ∧ FrameTouches.Writes o a old new := by
     obtain ⟨out,isOut,goes,_⟩ := calls old big
     obtain ⟨image,run,isImage⟩ := goes new ran
-    have link := link out (isOut.1 ▸ big)
+    have link : FrameStored.Link par cache out inputs layout osec hdr c ps := ⟨settled out (isOut.1 ▸ big),sourced⟩
     have within := link.room.inside
     have first := link.first
     have zoneO (k : Nat) (lo : fr.offset.val ≤ k) (hi : k < fr.offset.val+fr.size.val) : frameZone o a k :=
@@ -194,7 +203,7 @@ theorem writer {xs} (placed : Placed s files args d xs raw m p sizes o a t g) {x
     exact ⟨w,b⟩
   · intro old big reach
     obtain ⟨out,isOut,_,back⟩ := calls old big
-    exact back (FrameStored.complete (link out (isOut.1 ▸ big)) spread (by rw [← addrO,← addrE]; exact reach))
+    exact back (FrameStored.complete ⟨settled out (isOut.1 ▸ big),sourced⟩ spread (by rw [← addrO,← addrE]; exact reach))
   · intro x' h _
     cases runtime.symm.trans h
     exact solid
@@ -210,6 +219,57 @@ theorem writer {xs} (placed : Placed s files args d xs raw m p sizes o a t g) {x
     cases runtime.symm.trans h
     exact absurd nothing some_
 
+/-- The collector found the records `fs` in the sections `parts` of the files `link`, and layout passed them on as they are. -/
+structure Collected (x : Audit.Input) (l : LinkPlan.Layout) (layout : bald_output_apply_eh.bald_output_eh_record.EhLayout (σ := σ))
+    (c : _root_.bald_output_eh_record.FragContext (σ := τ)) (link : List ByteArray) (parts : List LinkObjects.Part)
+    (id : LinkObjects.Part → _root_.bald_eh_frame_collect.bald_input_types.InputSectionId) (fs : List _root_.bald_eh_frame_collect.bald_layout_script_types.Frag) : Prop where
+  shown : List.Forall₂ (FrameRecords.Shown link parts (fun code => x.job.parts.any fun p => p.block.id == code) id l) fs (spots 0 (FrameRecords.pieces l x.records))
+  carried : c.layout.eh.frags.val = fs.map FrameServed.frag
+  serves : ∀ p ∈ parts, ∃ s, s.id = FrameServed.ident (id p) ∧ FrameServed.Serves c link (fun code => x.job.parts.any fun p => p.block.id == code) l p s
+  sum : layout.eh.size.val = ((FrameRecords.pieces l x.records).map Piece.size).sum+4
+  count : layout.eh.fde_count.val = x.records.length
+  small : layout.eh.size.val < 2^32-16
+
+/-- **`Writer` for one link, from what the collector returned.** -/
+theorem collected {xs} (placed : Placed s files args d xs raw m p sizes o a t g) {x : Audit.Input} (runtime : t.runtime = some x) (asked : d.index = true)
+    (some_ : x.records ≠ []) {q : _root_.bald_output_apply_types.bald_layout_placement.Segment} (named : a.index = some q) {fr hd : Out} (framed : Framed o a q fr hd)
+    (loaded : fr.flags.val &&& 2 ≠ 0 ∧ hd.flags.val &&& 2 ≠ 0) (solid : ∀ r ∈ x.records, ∀ e ∈ g.entries, e.owner ≠ r.code)
+    {par cache preserve inputs layout osec hdr} {c : _root_.bald_output_eh_record.FragContext (σ := τ)}
+    (ship : Shipped (σ := σ) s p o a fr hd par cache preserve inputs layout osec hdr c)
+    {link parts id fs} (got : Collected x (g.layout a t) layout c link parts id fs) : Nonempty (FrameClaims.Writer s d p o a t g) := by
+  obtain ⟨mode,ready⟩ : d.mode = .runtime ∧ Audit.prepare d.request = .ok x := by
+    cases placed.planned.knows.selects with
+    | ordinary => cases runtime
+    | runtime mode ready => cases runtime; exact ⟨mode,ready⟩
+  have low := fun u hu => (functions placed runtime solid u hu).2
+  obtain ⟨settled,room⟩ : (∃ out : Image, Settled par cache out inputs layout osec hdr c) ∧ layout.eh.size.val ≤ osec.size.val := by
+    obtain ⟨out,isOut,_⟩ := ship.calls ⟨Array.replicate a.finish 0⟩ (by simp [ByteArray.size])
+    have settled := ship.settled out (by rw [← isOut.1]; simp [ByteArray.size])
+    exact ⟨⟨out,settled⟩,by have := settled.room.inside; omega⟩
+  obtain ⟨out,settled⟩ := settled
+  have small := got.small
+  have sum := got.sum
+  have recs := FrameRecords.records (l := g.layout a t) ready some_ (fun u hu => by have := low u hu; omega) loaded (o := fr) (by rw [ship.records.2.2]; omega) (by omega)
+    (e := hd) (by rw [ship.index.2.2,got.count]; omega)
+  have high : fr.addr.val+fr.size.val < 2^47 := by
+    obtain ⟨bits,_,h,hm,cs⟩ := framed.kinds fr (by simp)
+    have up := (cs.stored bits).1
+    have start := cs.start
+    have ok := placed.addressed.segments h hm
+    have := ok.room; have := ok.low
+    omega
+  have base : c.osec.addr.val+c.layout.eh.base.val = fr.addr.val := by
+    rw [settled.same.addr,settled.same.base,ship.records.1]; simpa using settled.first
+  have size := ship.records.2.2
+  obtain ⟨places,sources⟩ := FrameServed.found got.serves got.shown got.carried (by omega) (by rw [base,size] at *; omega) low
+  refine writer placed runtime asked some_ named framed recs solid ship ⟨places,sources,sum,?_⟩
+  have rows := congrArg List.length (FrameImage.owned_spans osec.addr.val (FrameRecords.pieces (g.layout a t) x.records) 0)
+  have same := recs.same.length_eq
+  simp only [List.length_map] at rows same
+  rw [got.count]; omega
+
 #print axioms two
+#print axioms functions
 #print axioms writer
+#print axioms collected
 end FrameShipped

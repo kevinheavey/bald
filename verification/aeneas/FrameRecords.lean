@@ -46,21 +46,23 @@ theorem records {x : Audit.Input} {l : LinkPlan.Layout} {o e : bald_output_apply
   short := short
   exact := exact_
 
-/-- The output record `f` is the piece at `at_`. An FDE takes its bytes from the section where the reference reads the record. -/
-inductive Shown (files : List ByteArray) (id : Part → InputSectionId) (l : LinkPlan.Layout) : Frag → Nat × Piece → Prop
-  | cie {f at_ kind} : f.out_off.val = at_ → f.len.val = Cfi.cie.length → f.kind = .Cie kind → Shown files id l f (at_,.cie Cfi.cie)
-  | fde {f at_ enc} {p : Part} {i : FrameParse.Item} {r} : f.out_off.val = at_ → f.len.val = 16+r.instructions.length → f.kind = .Fde 0#u32 enc →
-      f.section = id p → f.in_off.val = i.start.val → FrameReads.Shows files (p,i) r → Shown files id l f (at_,.fde Cfi.cie 0 (Audit.placed l r))
+/-- The output record `f` is the piece at `at_`. It takes its bytes from one of the sections `ps`: an FDE from the one where the reference reads
+the record of a function that the link keeps, and the CIE from any. -/
+inductive Shown (files : List ByteArray) (ps : List Part) (kept : Nat → Bool) (id : Part → InputSectionId) (l : LinkPlan.Layout) : Frag → Nat × Piece → Prop
+  | cie {f at_} {p : Part} : f.out_off.val = at_ → f.len.val = Cfi.cie.length → f.kind = .Cie 0#u32 →
+      f.section = id p → f.in_off.val = 0 → p ∈ ps → FrameReads.Valid files p → Shown files ps kept id l f (at_,.cie Cfi.cie)
+  | fde {f at_} {p : Part} {i : FrameParse.Item} {r} : f.out_off.val = at_ → f.len.val = 16+r.instructions.length → f.kind = .Fde 0#u32 27#u8 →
+      f.section = id p → f.in_off.val = i.start.val → p ∈ ps → FrameReads.Shows files (p,i) r → kept r.code = true → Shown files ps kept id l f (at_,.fde Cfi.cie 0 (Audit.placed l r))
 
 /-- The collector's records are where the writer looks for them (`FrameStored.Link.places`). -/
-theorem shown_places {files : List ByteArray} {id : Part → InputSectionId} {l : LinkPlan.Layout} : ∀ {fs : List Frag} {ps : List (Nat × Piece)},
-    List.Forall₂ (Shown files id l) fs ps → fs.map (fun f => (f.out_off.val,f.len.val)) = ps.map fun s => (s.1,s.2.size)
+theorem shown_places {files : List ByteArray} {parts : List Part} {kept : Nat → Bool} {id : Part → InputSectionId} {l : LinkPlan.Layout} : ∀ {fs : List Frag} {ps : List (Nat × Piece)},
+    List.Forall₂ (Shown files parts kept id l) fs ps → fs.map (fun f => (f.out_off.val,f.len.val)) = ps.map fun s => (s.1,s.2.size)
   | _, _, .nil => rfl
   | _, _, .cons one rest => by
     rw [List.map_cons,List.map_cons,shown_places rest]
     cases one with
-    | cie at_ len _ => rw [at_,len]; rfl
-    | fde at_ len _ _ _ _ => rw [at_,len]; rfl
+    | cie at_ len _ _ _ _ _ => rw [at_,len]; rfl
+    | fde at_ len _ _ _ _ _ _ => rw [at_,len]; rfl
 
 /-- What the walk gave for the section `p`. -/
 def Parsed (files : List ByteArray) (kept : Nat → Bool) (id : Part → InputSectionId) (k : K) (p : Part) (x : FrameSerial.Input K) : Prop :=
@@ -68,34 +70,34 @@ def Parsed (files : List ByteArray) (kept : Nat → Bool) (id : Part → InputSe
     ∀ i ∈ x.fdes, i.stop.val < 2^32
 
 /-- The input record `it` is the reference's record `r`. -/
-def Comes (files : List ByteArray) (id : Part → InputSectionId) (it : Item K) (r : Frames.Record) : Prop :=
-  ∃ p i, FrameReads.Shows files (p,i) r ∧ it.file = id p ∧ it.record.in_off.val = i.start.val ∧ it.record.len.val = 16+r.instructions.length ∧
-    isFde it.record = true
+def Comes (files : List ByteArray) (ps : List Part) (id : Part → InputSectionId) (it : Item K) (r : Frames.Record) : Prop :=
+  ∃ p i, p ∈ ps ∧ FrameReads.Shows files (p,i) r ∧ it.file = id p ∧ it.record.in_off.val = i.start.val ∧ it.record.len.val = 16+r.instructions.length ∧
+    isFde it.record = true ∧ it.record.pc_enc = 27#u8
 
 omit [DecidableEq K] in
 theorem comes {files : List ByteArray} {kept : Nat → Bool} {id : Part → InputSectionId} {k : K} {ps : List Part}
     {xs : List (FrameSerial.Input K)} {rss : List (List Frames.Record)} (read : ps.mapM (Frames.read files) = .ok rss)
     (parsed : List.Forall₂ (Parsed files kept id k) ps xs) :
-    List.Forall₂ (Comes files id) (xs.flatMap FrameSerial.Input.live) (rss.flatten.filter fun r => kept r.code) := by
+    List.Forall₂ (Comes files ps id) (xs.flatMap FrameSerial.Input.live) (rss.flatten.filter fun r => kept r.code) := by
   have walked : List.Forall₂ (FrameReads.Walked files kept) ps (xs.map (·.fdes)) := by
     rw [List.forall₂_map_right_iff]; exact parsed.imp fun _ _ h => h.1
   have shown := FrameReads.link_live read walked
-  have same : ∀ {ps : List Part} {xs : List (FrameSerial.Input K)}, List.Forall₂ (Parsed files kept id k) ps xs →
-      List.Forall₂ (fun (it : Item K) (y : Part × FrameParse.Item) => y.2.stop.val < 2^32 ∧ it.file = id y.1 ∧
+  have same : ∀ {qs : List Part} {xs : List (FrameSerial.Input K)}, List.Forall₂ (Parsed files kept id k) qs xs → (∀ q ∈ qs, q ∈ ps) →
+      List.Forall₂ (fun (it : Item K) (y : Part × FrameParse.Item) => y.1 ∈ ps ∧ y.2.stop.val < 2^32 ∧ it.file = id y.1 ∧
         it.record = FrameParse.record y.2.start y.2.stop 0#u32 27#u8 .Fde)
-        (xs.flatMap FrameSerial.Input.live) ((ps.zip (xs.map (·.fdes))).flatMap fun x => FrameReads.live x.1 x.2) := by
-    intro ps xs h
+        (xs.flatMap FrameSerial.Input.live) ((qs.zip (xs.map (·.fdes))).flatMap fun x => FrameReads.live x.1 x.2) := by
+    intro qs xs h all
     induction h with
     | nil => exact .nil
-    | @cons p x ps xs one _ ih =>
+    | @cons p x qs xs one _ ih =>
       simp only [List.flatMap_cons,List.map_cons,List.zip_cons_cons]
-      refine List.rel_append ?_ ih
+      refine List.rel_append ?_ (ih fun q m => all q (List.mem_cons_of_mem _ m))
       obtain ⟨_,file,_,_,cie,small⟩ := one
       unfold FrameSerial.Input.live FrameSerial.Input.kept FrameParse.kept FrameReads.live
       rw [List.map_map,List.forall₂_map_left_iff,List.forall₂_map_right_iff,List.forall₂_same]
       intro i m
-      exact ⟨small i (List.mem_of_mem_filter m),file,by rw [Function.comp,cie]⟩
-  have pairs := same parsed
+      exact ⟨all p (by simp),small i (List.mem_of_mem_filter m),file,by rw [Function.comp,cie]⟩
+  have pairs := same parsed fun _ h => h
   clear same walked read parsed
   revert shown pairs
   generalize (ps.zip (xs.map (·.fdes))).flatMap (fun x => FrameReads.live x.1 x.2) = ys
@@ -108,10 +110,10 @@ theorem comes {files : List ByteArray} {kept : Nat → Bool} {id : Part → Inpu
     cases shown with
     | @cons _ r _ _ first rest =>
     refine .cons ?_ (ih _ rest)
-    obtain ⟨small,file,is⟩ := one
+    obtain ⟨mine,small,file,is⟩ := one
     obtain ⟨p,i⟩ := y
     have size : i.stop.val = i.start.val + 16 + r.instructions.length := by obtain ⟨_,_,_,_,_,_,size,_⟩ := first; exact size
-    refine ⟨p,i,first,file,?_,?_,by rw [is]; rfl⟩
+    refine ⟨p,i,mine,first,file,?_,?_,by rw [is]; rfl,by rw [is]; rfl⟩
     · rw [is]
       exact (FrameParse.thin (v := i.start) (by simp only at small; omega)).2
     · rw [is]
@@ -120,23 +122,23 @@ theorem comes {files : List ByteArray} {kept : Nat → Bool} {id : Part → Inpu
       rw [Nat.mod_eq_of_lt (by omega)]; omega
 
 omit [DecidableEq K] in
-private theorem shown_fdes {files : List ByteArray} {id : Part → InputSectionId} (l : LinkPlan.Layout) :
+private theorem shown_fdes {files : List ByteArray} {ps : List Part} {kept : Nat → Bool} {id : Part → InputSectionId} (l : LinkPlan.Layout) :
     ∀ {fs : List Frag} {its : List (Item K)} {rs : List Frames.Record} {off stop : Nat}, List.Forall₂ FrameGather.Draws fs (its.map (·,0)) →
-      List.Forall₂ (Comes files id) its rs → FrameCollect.Tight off fs stop →
-      List.Forall₂ (Shown files id l) fs (spots off (rs.map fun r => .fde Cfi.cie 0 (Audit.placed l r))) ∧
+      List.Forall₂ (Comes files ps id) its rs → (∀ r ∈ rs, kept r.code = true) → FrameCollect.Tight off fs stop →
+      List.Forall₂ (Shown files ps kept id l) fs (spots off (rs.map fun r => .fde Cfi.cie 0 (Audit.placed l r))) ∧
         stop = off + ((rs.map fun r => Piece.fde Cfi.cie 0 (Audit.placed l r)).map Piece.size).sum
-  | _, [], _, _, _, .nil, .nil, h => ⟨.nil,by simpa [FrameCollect.Tight] using h⟩
-  | f :: fs, it :: its, r :: rs, off, stop, .cons one more, .cons comes_ rest, h => by
-    obtain ⟨p,i,shows_,file,in_,len,fde⟩ := comes_
+  | _, [], _, _, _, .nil, .nil, _, h => ⟨.nil,by simpa [FrameCollect.Tight] using h⟩
+  | f :: fs, it :: its, r :: rs, off, stop, .cons one more, .cons comes_ rest, live, h => by
+    obtain ⟨p,i,mine,shows_,file,in_,len,fde,enc⟩ := comes_
     obtain ⟨section_,in_off,len_,kind⟩ := one
     simp only at section_ in_off len_ kind
-    rw [fde,ite_eq_left rfl] at kind
+    rw [fde,ite_eq_left rfl,enc] at kind
     obtain ⟨c,kind,zero⟩ := kind
     obtain rfl : c = 0#u32 := UScalar.eq_of_val_eq zero
     obtain ⟨at_,h⟩ := h
-    obtain ⟨tail,sum⟩ := shown_fdes l more rest h
+    obtain ⟨tail,sum⟩ := shown_fdes l more rest (fun r m => live r (by simp [m])) h
     have size : f.len.val = 16+r.instructions.length := by rw [len_,len]
-    refine ⟨.cons (.fde at_ size kind (section_.trans file) (by rw [in_off,in_]) shows_) ?_,?_⟩
+    refine ⟨.cons (.fde at_ size kind (section_.trans file) (by rw [in_off,in_]) mine shows_ (live r (by simp))) ?_,?_⟩
     · have : (Piece.fde Cfi.cie 0 (Audit.placed l r)).size = f.len.val := size.symm
       simpa only [List.map_cons,this] using tail
     · rw [sum,size]
@@ -150,7 +152,7 @@ theorem gathered {files : List ByteArray} {kept : Nat → Bool} {id : Part → I
     (parsed : List.Forall₂ (Parsed files kept id k) ps xs) {eh : EhFrames} (made : FrameSerial.Made eh xs) (l : LinkPlan.Layout) :
       let rs := rss.flatten.filter fun r => kept r.code
       if rs = [] then eh.frags.val = [] ∧ eh.size.val = 0 ∧ eh.fde_count.val = 0
-      else List.Forall₂ (Shown files id l) eh.frags.val (spots 0 (pieces l rs)) ∧
+      else List.Forall₂ (Shown files ps kept id l) eh.frags.val (spots 0 (pieces l rs)) ∧
         eh.size.val = ((pieces l rs).map Piece.size).sum + 4 ∧ eh.fde_count.val = rs.length := by
   obtain ⟨out',good,linked,fdes_,from_⟩ := made
   have records_ := comes read parsed
@@ -195,15 +197,20 @@ theorem gathered {files : List ByteArray} {kept : Nat → Bool} {id : Part → I
     cases frags with
     | @cons f _ _ _ first rest =>
     obtain ⟨at_,tight⟩ := tight
-    obtain ⟨_,_,len,kind⟩ := first
-    simp only at len kind
+    obtain ⟨section_,in_,len,kind⟩ := first
+    simp only at section_ in_ len kind
     rw [no,ite_eq_right Bool.false_ne_true] at kind
-    obtain ⟨a,kind⟩ := kind
+    obtain ⟨a,kind,plain⟩ := kind
+    obtain rfl : a = 0#u32 := plain (by rw [cie,num]; rfl)
+    obtain ⟨i,lt,here⟩ := List.getElem_of_mem mx
+    have ps_ : i < ps.length := by rw [parsed.length_eq]; exact lt
+    have its := ((List.forall₂_iff_get.mp parsed).2 i ps_ lt).2.1
+    simp only [List.get_eq_getElem,here] at its
     have long_ : f.len.val = 24 := by
       have : c.record.len.val = 24 := by rw [cie,num,stop]; rfl
       rw [len]; exact this
-    obtain ⟨tail,sum⟩ := shown_fdes l rest records_ tight
-    refine ⟨.cons (.cie at_ long_ kind) ?_,?_,by rw [number,count]⟩
+    obtain ⟨tail,sum⟩ := shown_fdes l rest records_ (fun r m => (List.mem_filter.mp m).2) tight
+    refine ⟨.cons (.cie at_ long_ kind (section_.trans (file.trans its)) (by rw [in_,cie]; simp [FrameParse.cie,FrameParse.record,UScalar.cast_val_eq]) (List.getElem_mem ps_) (FrameReads.all_valid read _ (List.getElem_mem ps_))) ?_,?_,by rw [number,count]⟩
     · rw [long_] at tail; exact tail
     · rw [size,sum,long_]
       simp only [rs,pieces,List.map_cons,List.sum_cons,Piece.size]

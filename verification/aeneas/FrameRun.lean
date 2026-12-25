@@ -134,11 +134,9 @@ theorem made (mine : Nat → Bool) (s : InputSectionId) (every : List K) (fin : 
       | true =>
         rw [own] at head
         have fresh : owner out k = none := by simpa using head
-        obtain ⟨kind,cie⟩ : ∃ kind, cie_fragment x = ok (.Cie kind) := by
-          simp only [cie_fragment,RecKind.Insts.CoreCmpPartialEqRecKind.eq,bind_ok]
-          split <;> exact ⟨_,rfl⟩
+        obtain ⟨kind,cie,plain⟩ := FrameCollect.cie_kind x
         refine returns ⟨r.section,x.in_off,x.len,r.out_off,.Cie kind⟩ (⟨s,x,k⟩,out.length) ks' (met ++ [k]) later m c k
-          ⟨sec,rfl,rfl,by simp only [f,Bool.false_eq_true,ite_false]; exact ⟨kind,rfl⟩⟩ rfl rfl rfl (by rw [adds]; simp [f,fresh]) rfl ?_ is'
+          ⟨sec,rfl,rfl,by simp only [f,Bool.false_eq_true,ite_false]; exact ⟨kind,rfl,plain⟩⟩ rfl rfl rfl (by rw [adds]; simp [f,fresh]) rfl ?_ is'
           (by simp [every_]) (by simp [ism,metIs]) (by simpa using same) new' known'
         intro l sub wraps
         have both := And.intro (And.intro (And.intro add wrap) (And.intro addo wrapo)) (And.intro (And.intro sub wraps) (And.intro (And.intro addm wrapm) @pure_))

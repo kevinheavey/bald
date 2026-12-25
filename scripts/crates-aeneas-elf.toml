@@ -2027,7 +2027,7 @@ modules = { Straight = [], FrameCollect = ["cie_kept", "fde_kept", "reuse_kept"]
 uses = ["eh-frame-collect", "eh-frame-read", "eh-frame-pc-begin"]
 roots = ["crate::in_order", "crate::run", "crate::fill", "crate::relocs", "crate::cies", "crate::stores", "crate::spans", "crate::live"]
 cases = "FrameRunsCases"
-modules = { Straight = [], LoopRounds = [], FrameRuns = ["in_order_exact", "run_exact", "apart"], FrameFill = ["fill_exact"], FrameRelocs = ["shares_exact", "in_order_passes"], FrameCursor = ["take_exact"], StubBytes = [], LeFields = [], FrameStores = ["relocate_exact", "fde_exact"], FrameRelocated = ["others", "fields"], FrameSpans = ["counts", "place_exact", "covers", "grows", "pushed", "apart_exact", "distinct"], FrameCies = ["owner_exact", "add_knows", "find_exact", "keeps_owner"], FrameCollect = [], FrameRetain = [], FrameRetained = ["retained"], FrameShared = ["accepted"], FrameLive = ["in_section", "keeps_exact", "answers_exact"], FrameParsed = ["records_exact"], FrameMixed = ["walked", "owned"], FrameMany = ["listed", "serial", "parallel"], FrameSizes = ["ranged", "pointers_ok", "same_size", "at_first"], FrameFile = ["derives", "collects"], FrameReads = ["reads", "link_live"] }
+modules = { Straight = [], LoopRounds = [], FrameRuns = ["in_order_exact", "run_exact", "apart"], FrameFill = ["fill_exact"], FrameRelocs = ["shares_exact", "in_order_passes"], FrameCursor = ["take_exact"], StubBytes = [], LeFields = [], FrameStores = ["relocate_exact", "fde_exact"], FrameRelocated = ["others", "fields"], FrameSpans = ["counts", "place_exact", "covers", "grows", "pushed", "apart_exact", "distinct"], FrameCies = ["owner_exact", "add_knows", "find_exact", "keeps_owner"], FrameCollect = [], FrameRetain = [], FrameRetained = ["retained"], FrameShared = ["accepted"], FrameLive = ["in_section", "keeps_exact", "answers_exact"], FrameParsed = ["records_exact"], FrameMixed = ["walked", "owned"], FrameMany = ["listed", "serial", "parallel"], FrameSizes = ["ranged", "pointers_ok", "same_size", "at_first"], FrameFile = ["derives", "collects"], FrameReads = ["reads", "one_each", "link_live"] }
 
 [eh-frame-live]
 uses = ["eh-frame-collect", "eh-frame-read", "eh-frame-pc-begin", "eh-frame-runs"]
@@ -2067,7 +2067,7 @@ include = ["bald_input_types::_", "bald_resolve_types::Resolution", "bald_eh_fra
 arbitrary = true
 opaque = ["bald_input_types::_::section_name", "bald_input_types::_::section_bytes", "bald_input_types::_::relas_for", "bald_eh_frame_runs::fill", "bald_eh_frame_runs::stores::relocate", "bald_eh_frame_runs::stores::link", "bald_eh_frame_runs::relocs::_::take", "bald_output_eh_reloc::_::store", "bald_output_eh_reloc::_::value", "bald_output_eh_reloc::position", "bald_output_eh_reloc::cie_pointer", "crate::relative_fields", "crate::shorten", "crate::write_extended", "crate::import", "crate::_::section_target", "crate::_::imported"]
 cases = "FrameRenderCases"
-modules = { FrameRender = ["stores"], FrameFinish = ["pc_exact", "finish_exact"], FrameTake = ["rows", "slice_exact"], FrameWriter = ["cie_exact", "fde_exact", "render_exact", "enter_exact", "take_here"], FrameWriteRun = ["run_exact", "placed_exact", "runs_join"], FrameFields = ["value_exact", "gives", "relocated"], FrameWritten = ["cie_written", "fde_written", "reads_code"], FrameWrittenRun = ["written", "cie_shows", "fde_shows"], FrameCopied = ["copied"], FrameListed = ["listed"], FrameLists = ["header", "description", "laid", "back"], FrameWrittenWitness = ["witness"], PartialLoop = [], LoopEnds = [], FrameSplit = ["loop_exact", "cut_exact"], FrameThreads = ["thread", "records_exact"], FrameThreadPlaces = ["threads_exact"] }
+modules = { FrameRender = ["stores"], FrameFinish = ["pc_exact", "finish_exact"], FrameTake = ["rows", "slice_exact"], FrameWriter = ["cie_exact", "fde_exact", "render_exact", "enter_exact", "take_here"], FrameWriteRun = ["run_exact", "placed_exact", "runs_join"], FrameFields = ["value_exact", "gives", "relocated"], FrameWritten = ["cie_written", "fde_written", "reads_code"], FrameWrittenRun = ["written", "cie_shows", "fde_shows"], FrameCopied = ["copied"], FrameListed = ["listed"], FrameLists = ["header", "description", "laid", "back"], PartialLoop = [], LoopEnds = [], FrameSplit = ["loop_exact", "cut_exact"], FrameThreads = ["thread", "records_exact"], FrameThreadPlaces = ["threads_exact"], FrameServed = ["sorted", "source", "found"], FrameWrittenWitness = ["witness"] }
 
 [output-apply-eh]
 uses = ["output-eh-record"]
@@ -2078,7 +2078,7 @@ include = ["bald_parallel_write::image::ImageMut", "bald_parallel_write::SharedM
 arbitrary = true
 opaque = ["crate::keep_first"]
 cases = "FrameSectionsCases"
-modules = { Straight = [], LoopRounds = [], FrameSections = ["tail", "index_written", "placed", "holds"], FrameComplete = ["complete"], FrameStored = ["stored", "complete"], FrameShipped = ["two", "writer"] }
+modules = { Straight = [], LoopRounds = [], FrameSections = ["tail", "index_written", "placed", "holds"], FrameComplete = ["complete"], FrameStored = ["stored", "complete"], FrameShipped = ["two", "functions", "writer", "collected"], FrameJoined = ["sources", "joined"] }
 
 [output-apply-eh.models]
 "bald_parallel_write.image.ImageMut.get" = "fun out range => core.slice.index.SliceIndexRangeUsizeSlice.get range out.bytes.ptr"
