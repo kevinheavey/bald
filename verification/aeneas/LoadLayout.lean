@@ -3,7 +3,7 @@ import LoadBody
 /-! The default layout: every LOAD has pages of its own, and holds its
 sections in memory and in the file. -/
 open Aeneas Aeneas.Std Result bald_layout_builtin_step
-open Relr.Dynamic Relr.Dynamic.Place Relr.Dynamic.Place.Extracted SectionStep LoadStart LoadPlace LoadBody
+open Relr.Dynamic Relr.Dynamic.Place Relr.Dynamic.Place.Extracted SectionStep LoadStart LoadPlace LoadBody RelroRange
 namespace LoadLayout
 set_option linter.unusedSimpArgs false
 
@@ -54,7 +54,7 @@ theorem widest_exact (outsecs : Slice Section) (order : Slice Id) (ss : List Sec
 
 structure Closed (rules : plain.Rules) (widest : Nat) (w : plain.Within) (c c' : plain.Cursor) (g g' : Segment) : Prop where
   same : g' = { g with vaddr := w.address, paddr := w.address, offset := w.offset, filesz := g'.filesz, memsz := g'.memsz, align := g'.align }
-  relro : c'.relro_start = c.relro_start
+  relro : c'.relro_start = c.relro_start ∧ c'.relro_end = c.relro_end
   file : c'.offset = c.offset ∧ w.offset.val + g'.filesz.val = c.offset.val
   memory : w.address.val + g'.memsz.val = c'.address.val ∧
     c'.address.val = if w.relro = true then Mir.up c.address.val rules.pages.relro.val else c.address.val
@@ -73,7 +73,7 @@ theorem closed (g : Segment) (widest : Std.U64) (w : plain.Within) (c : plain.Cu
           { g with vaddr := w.address, paddr := w.address, offset := w.offset, filesz := n, memsz := k, align := a } := by
     have := line.1
     obtain ⟨k,sub₂,wrap₂,kv⟩ := Straight.minus64 z w.address (by omega)
-    exact ⟨k,sub₂,wrap₂,fun a h => ⟨rfl,rfl,⟨rfl,by simp only; omega⟩,⟨by simp only; omega,is⟩,h⟩⟩
+    exact ⟨k,sub₂,wrap₂,fun a h => ⟨rfl,⟨rfl,rfl⟩,⟨rfl,by simp only; omega⟩,⟨by simp only; omega,is⟩,h⟩⟩
   have agree (h : core.num.U64.wrapping_sub w.address w.offset &&& m = 0#u64) :
       w.address.val % widest.val = w.offset.val % widest.val := by
     have := skew w.offset w.address
@@ -135,6 +135,8 @@ structure Loaded (rules : plain.Rules) (T : Section → plain.Traits) (order : S
   mapped : Mapped rules ss' g g'
   starts : ∃ w, Began (At rules T ss ss' (Within g)) w c c'
   quiet : Quiet rules T ss (Within g) c c'
+  range : OneRun rules T order ss (Within g) → Ready rules T ss (Within g) c →
+    Ranged rules T ss ss' (Within g) false c' ∧ (c.relro_start ≠ none → c'.relro_end = c.relro_end)
   ends : g'.vaddr.val + g'.memsz.val = c'.address.val ∧ g'.offset.val + g'.filesz.val = c'.offset.val
   /-- The LOAD ends with its last section, or at the end of that page if RELRO protects the section. -/
   tight : ∀ s s', ss[g.last.val]? = some s → ss'[g.last.val]? = some s' → lives s' →
@@ -147,6 +149,7 @@ structure Loaded (rules : plain.Rules) (T : Section → plain.Traits) (order : S
   /-- What `Filled.hangs` says about its `.tbss` sections. -/
   hangs : ∀ h, Hung rules order ss (Within g) h → ∀ i s', Within g i → ss'[i]? = some s' → overlay s' = true →
     c.address.val ≤ s'.addr.val ∧ fin s' + upTo h g.first.val ≤ c'.address.val + upTo h (g.last.val + 1)
+  strand : Follows ss' (Within g)
 
 /-- Where the headers end, in memory and in the file. -/
 structure Headers (rules : plain.Rules) (base : Std.U64) (c : plain.Cursor) : Prop where
@@ -230,7 +233,7 @@ theorem loaded {F : Type} (inst : core.ops.function.Fn F Section plain.Traits) (
   have co₃ : c₃.offset.val = c₂.offset.val := congrArg _ file.1
   have onPage : p.val % rules.pages.load.val = v.val % rules.pages.load.val := mod_.symm
   have back {i t} (h : Within g i) (k : ss'[i]? = some t) := state.spread.back h k
-  refine ⟨state.spread.widen ⟨ca,grown⟩ ⟨co,by omega⟩,⟨?_,state.shield.pages⟩,⟨by omega,by omega⟩,?_,⟨w₂,?_⟩,fun h k => state.quiet (by simp) (start.relro.1.trans h) (x.relro.symm.trans k),?_,?_,?_,?_,fun h all_ i t p f own => ?_⟩
+  refine ⟨state.spread.widen ⟨ca,grown⟩ ⟨co,by omega⟩,⟨?_,state.shield.pages⟩,⟨by omega,by omega⟩,?_,⟨w₂,?_⟩,fun h k => state.quiet (by simp) (start.relro.1.trans h) (x.relro.1.symm.trans k),?_,?_,?_,?_,?_,fun h all_ i t p f own => ?_,(state.strand rfl).follows⟩
   · intro _ i a b h q r z
     cases on : w₂.relro with
     | false => exact le_trans (state.shield.shut on i a b h q r z) grown
@@ -273,8 +276,18 @@ theorem loaded {F : Type} (inst : core.ops.function.Fn F Section plain.Traits) (
       rw [va]; omega
   · have b := state.starts (by simp)
     have from_ := start.relro.1
-    exact ⟨fun a h => by rw [x.relro]; exact b.kept a (from_.trans h),
-      fun h a k => b.fresh (from_.trans h) a (x.relro.symm.trans k),fun h => by rw [x.relro]; exact b.runs h⟩
+    exact ⟨fun a h => by rw [x.relro.1]; exact b.kept a (from_.trans h),
+      fun h a k => b.fresh (from_.trans h) a (x.relro.1.symm.trans k),fun h => by rw [x.relro.1]; exact b.runs h⟩
+  · intro one ready
+    have same₁ := start.relro
+    have ready₁ : Ready rules T ss (Within g) c₁ := by
+      refine ⟨fun h => ?_,fun h => ready.over (by rw [← same₁.1]; exact h)⟩
+      have := ready.ending (by rw [← same₁.1]; exact h)
+      simp only [Bool.false_eq_true,ite_false] at this ⊢
+      rw [same₁.2]; exact le_trans this ca
+    have going := state.range rfl one ready₁
+    refine ⟨going.close x.relro.1 x.relro.2 x.memory.2,fun h => ?_⟩
+    rw [x.relro.2,(going.over (by rw [same₁.1]; exact h)).2.1,same₁.2]
   · rw [va,fa]; omega
   · intro s s' f f' live
     obtain ⟨a,b⟩ := state.ends g.last.val s s' low rfl f f' live.1
@@ -304,6 +317,11 @@ theorem loaded {F : Type} (inst : core.ops.function.Fn F Section plain.Traits) (
 /-- A position whose section belongs to one of the first `n` LOADs. -/
 def Covered (gs : List Segment) (n i : Nat) : Prop := ∃ k g, k < n ∧ gs[k]? = some g ∧ Within g i
 
+/-- What RELRO protects lies in one LOAD, or at least nothing that it protects as a whole comes in a later one. -/
+def OneLoad (rules : plain.Rules) (T : Section → plain.Traits) (gs : List Segment) (ss : List Section) : Prop :=
+  ∀ (m n : Nat) g h i j s t, m < n → gs[m]? = some g → gs[n]? = some h → Within g i → Within h j → ss[i]? = some s → ss[j]? = some t →
+    Guarded rules (T s) → ¬shielded rules T t
+
 /-- The first `n` LOADs have places. -/
 structure Laid (rules : plain.Rules) (T : Section → plain.Traits) (order : Slice Id) (n : Nat) (gs gs' : List Segment)
     (c c' : plain.Cursor) (ss ss' : List Section) : Prop where
@@ -312,6 +330,7 @@ structure Laid (rules : plain.Rules) (T : Section → plain.Traits) (order : Sli
   later : c.address.val ≤ c'.address.val ∧ c.offset.val ≤ c'.offset.val
   starts : ∃ w, Began (At rules T ss ss' (Covered gs n)) w c c'
   quiet : Quiet rules T ss (Covered gs n) c c'
+  range : c.relro_start = none → OneRun rules T order ss (Covered gs n) → OneLoad rules T gs ss → Ranged rules T ss ss' (Covered gs n) false c'
   length : gs'.length = gs.length
   rest : ∀ k, n ≤ k → gs'[k]? = gs[k]?
   mapped : ∀ k g g', k < n → gs[k]? = some g → gs'[k]? = some g' → Mapped rules ss' g g' ∧
@@ -332,6 +351,8 @@ structure Laid (rules : plain.Rules) (T : Section → plain.Traits) (order : Sli
   tight : ∀ k g g' s s', k < n → gs[k]? = some g → gs'[k]? = some g' → g.first.val ≤ g.last.val → ss[g.last.val]? = some s →
     ss'[g.last.val]? = some s' → lives s' →
     g'.vaddr.val + g'.memsz.val = if (rules.relro && (T s).relro) = true then Mir.up (fin s') rules.pages.relro.val else fin s'
+  /-- The `.tbss` sections of a LOAD come behind each other, and behind what comes before the first one. -/
+  strand : ∀ k g, k < n → gs[k]? = some g → Follows ss' (Within g)
 
 theorem Mapped.keep {rules ss ss' g g'} (m : Mapped rules ss g g') (h : ∀ i, Within g i → ss'[i]? = ss[i]?) :
     Mapped rules ss' g g' :=
@@ -367,7 +388,7 @@ theorem Laid.next {rules T order gs gs' c c₁ c₂ ss ss₁ ss₂} {n : Nat} {g
   have a₁ := x.later
   have a₂ := y.later
   refine ⟨(x.spread.join y.spread early ⟨a₁.1,le_rfl,a₂.1⟩ ⟨a₁.2,le_rfl,a₂.2⟩).cast split,⟨?_,?_⟩,
-    ⟨by omega,by omega⟩,?_,?_,by simp [x.length],fun k h => by rw [old k (by omega)]; exact x.rest k (by omega),?_,?_,?_,?_,?_,?_⟩
+    ⟨by omega,by omega⟩,?_,?_,?_,by simp [x.length],fun k h => by rw [old k (by omega)]; exact x.rest k (by omega),?_,?_,?_,?_,?_,?_,fun k h lt f => ?_⟩
   · intro _ i s s' h f f' z
     rcases (split i).mp h with h|h
     · rw [kept i h] at f'
@@ -394,6 +415,17 @@ theorem Laid.next {rules T order gs gs' c c₁ c₂ ss ss₁ ss₂} {n : Nat} {g
     exact ⟨i,s₀,p,(fresh i p).symm.trans f,f',g,fun j t q lt k => all_ j t q lt ((fresh j q).trans k)⟩
   · obtain ⟨_,b⟩ := y.starts
     exact x.quiet.join (fun h m j t q f => y.quiet h m j t q ((fresh j q).trans f)) b fun i => (split i).mp
+  · intro none_ one load
+    have r₁ := x.range none_ (one.mono fun i h => (split i).mpr (.inl h)) load
+    obtain ⟨w,b⟩ := y.starts
+    have one₂ := one.mono fun i h => (split i).mpr (.inr h)
+    obtain ⟨r₂,over⟩ := y.range ⟨fun i k j s u t p q r le lt f h f' => one₂.run i k j s u t p q r le lt ((fresh i p).symm.trans f) ((fresh k q).symm.trans h)
+        ((fresh j r).symm.trans f'),fun i s p f => one₂.kinds i s p ((fresh i p).symm.trans f)⟩ ⟨r₁.ending,fun h j t q f mark => by
+      obtain ⟨_,a⟩ := x.starts
+      obtain ⟨z,is⟩ := Option.ne_none_iff_exists'.mp h
+      obtain ⟨-,⟨i,s,⟨m,g₀,lt,f₀,p⟩,fi,-,guard,-⟩,-,-⟩ := a.fresh none_ z is
+      exact load m n g₀ g i j s t lt f₀ at_ p q fi ((fresh j q).symm.trans f) guard mark⟩
+    exact r₁.join r₂ split kept fresh x.spread (Nat.le_refl _) y.spread over b
   · intro k h h' lt f f'
     by_cases e : k = n
     · subst e
@@ -450,6 +482,14 @@ theorem Laid.next {rules T order gs gs' c c₁ c₂ ss ss₁ ss₂} {n : Nat} {g
     · rw [old k e] at f'
       rw [kept _ ⟨k,h,by omega,f,le,by omega⟩] at q'
       exact x.tight k h h' s s' (by omega) f f' le q q' live
+  · by_cases e : k = n
+    · subst e
+      obtain rfl := Option.some.inj (at_.symm.trans f)
+      exact y.strand
+    · have same i (p : Within h i) : ss₂[i]? = ss₁[i]? := kept i ⟨k,h,by omega,f,p⟩
+      intro i j s t p q lt f₁ f₂ own a
+      exact x.strand k h (by omega) f i j s t p q lt ((same i p).symm.trans f₁) ((same j q).symm.trans f₂) own
+        (a.imp id fun a m u r lt g => a m u r lt ((same m r).trans g))
 
 /-- Every LOAD and its sections get places, or the caller learns what does
 not fit. LOADs come in the order of their sections. -/
@@ -479,8 +519,8 @@ theorem laid {F : Type} (inst : core.ops.function.Fn F Section plain.Traits) (f 
       Spread.none _ _ _ (fun i h => by obtain ⟨_,_,lt,_⟩ := h; omega) _ _ _ _,
       ⟨fun _ i _ _ h => by obtain ⟨_,_,lt,_⟩ := h; omega,fun i _ _ _ _ _ h => by obtain ⟨_,_,lt,_⟩ := h; omega⟩,
       ⟨le_rfl,le_rfl⟩,⟨⟨0#u64,0#u64,false,false,none⟩,fun _ h => h,fun h a k => absurd (h.symm.trans k) (by simp),by simp⟩,
-      fun _ _ _ _ h => by obtain ⟨_,_,lt,_⟩ := h; omega,rfl,fun _ _ => rfl,fun k _ _ lt => absurd lt (by omega),fun _ _ => by simp only [Nat.zero_mul,Nat.add_zero]; exact Nat.le_add_right ..,fun _ _ _ _ _ _ h => by obtain ⟨_,_,lt,_⟩ := h; omega,fun _ k _ _ _ lt => absurd lt (by omega),
-        fun _ k _ lt => absurd lt (by omega),fun k _ _ _ _ lt => absurd lt (by omega)⟩,fun _ _ _ lt => absurd lt (by omega)⟩
+      fun _ _ _ _ h => by obtain ⟨_,_,lt,_⟩ := h; omega,fun e _ _ => .empty (fun i h => by obtain ⟨_,_,lt,_⟩ := h; omega) (fun h => absurd e h),rfl,fun _ _ => rfl,fun k _ _ lt => absurd lt (by omega),fun _ _ => by simp only [Nat.zero_mul,Nat.add_zero]; exact Nat.le_add_right ..,fun _ _ _ _ _ _ h => by obtain ⟨_,_,lt,_⟩ := h; omega,fun _ k _ _ _ lt => absurd lt (by omega),
+        fun _ k _ lt => absurd lt (by omega),fun k _ _ _ _ lt => absurd lt (by omega),fun k _ lt => absurd lt (by omega)⟩,fun _ _ _ lt => absurd lt (by omega)⟩
   · obtain ⟨⟨r,x,y,z⟩,run,q⟩ := goal
     exact ⟨r,x,y,z,run,q⟩
   rintro n ⟨outs,segs,c₁,previous,k⟩ ⟨rfl,le,first_,same,ss',o',others,state,first_at⟩

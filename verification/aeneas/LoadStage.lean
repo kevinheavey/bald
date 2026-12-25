@@ -448,6 +448,13 @@ structure Near (rules : bald_layout_builtin_step.plain.Rules) (T : Step.Section 
   /-- `.tbss` can pass the end of memory. -/
   hangs : ∀ h, LoadBody.Hung rules order ss (fun _ => True) h → ∀ s ∈ ss', loaded s → LoadPlace.overlay s = true →
     low ≤ s.addr.val ∧ LoadBody.fin s ≤ top + LoadBody.upTo h ss.length
+  /-- In a run of thread-local sections with the same permissions, a `.tbss` section comes behind the others: they come before the first
+  `.tbss` section, or are one too. -/
+  threads : ∀ (i j : Nat) s t, i < j → ss'[i]? = some s → ss'[j]? = some t →
+    (∀ k, i ≤ k → k ≤ j → ∃ x, ss'[k]? = some x ∧ loaded x ∧ SectionLoads.threadLocal (grouped x) = true ∧
+      BaldStage.access x.flags.val = BaldStage.access s.flags.val) →
+    LoadPlace.overlay t = true → (LoadPlace.overlay s = true ∨ ∀ k u, k < i → ss'[k]? = some u → LoadPlace.overlay u = false) →
+    LoadBody.fin s ≤ t.addr.val
 
 /-- A default layout: group the sections into LOADs, give them addresses and
 leave out empty LOADs. The headers can have a LOAD of their own. If this succeeds below 2^47, stage 85 holds for its
@@ -595,7 +602,7 @@ theorem layout {F : Type} (inst : core.ops.function.Fn F Step.Section bald_layou
   have near : Near rules T order ss ss' v.val.length c.address.val c'.address.val := by
     have in_ {k : Nat} (h : ∃ s, ss'[k]? = some s ∧ loaded s) : LoadLayout.Covered (v.val.map opened) (v.val.map opened).length k :=
       h.elim fun _ h => covered h.1 h.2
-    refine ⟨⟨fun e i s s' p => L.shield.shut e i s s' (in_ p),fun i j s s' t t' p q => L.shield.pages i j s s' t t' (in_ p) (in_ q)⟩,?_,fun s mem l own => ?_,fun h all_ s mem l own => ?_⟩
+    refine ⟨⟨fun e i s s' p => L.shield.shut e i s s' (in_ p),fun i j s s' t t' p q => L.shield.pages i j s s' t t' (in_ p) (in_ q)⟩,?_,fun s mem l own => ?_,fun h all_ s mem l own => ?_,fun i j s t lt f f' all_ own first_ => ?_⟩
     · have := L.reach ss.length fun k g _ f => by
         obtain ⟨g₀,mem,rfl⟩ := List.mem_map.mp (List.mem_of_getElem? f)
         exact (inside g₀ mem).2
@@ -607,6 +614,22 @@ theorem layout {F : Type} (inst : core.ops.function.Fn F Step.Section bald_layou
       exact L.hangs h (fun i s _ => all_ i s trivial) ss.length (fun k g _ f => by
         obtain ⟨g₀,mem,rfl⟩ := List.mem_map.mp (List.mem_of_getElem? f)
         exact (inside g₀ mem).2) k s (covered f l) f own
+    · obtain ⟨g,mem,a',b'⟩ := loads.run (p := SectionLoads.perm (grouped s)) (Nat.le_of_lt lt)
+        (by have := (List.getElem?_eq_some_iff.mp f').1; rw [List.length_map,← len]; exact this) fun k a' b' => by
+          obtain ⟨x,q,l,local_,same⟩ := all_ k a' b'
+          obtain ⟨s₀,q₀,fl,-⟩ := kinds k x q
+          refine ⟨grouped s₀,by simp [q₀],(alive q₀ q).mp l,?_,?_⟩
+          · apply UScalar.eq_of_val_eq
+            rw [perm_access,perm_access]
+            show BaldStage.access s₀.flags.val = BaldStage.access s.flags.val
+            rw [← fl]; exact same
+          · have : SectionLoads.threadLocal (grouped s₀) = true := by
+              rw [← local_]; unfold SectionLoads.threadLocal grouped; simp only [fl]
+            unfold SectionLoads.zeroTail
+            rw [this]; simp
+      obtain ⟨n,at_⟩ := List.mem_iff_getElem?.mp mem
+      exact L.strand n (opened g) (by rw [List.length_map]; exact (List.getElem?_eq_some_iff.mp at_).1) (by simp [at_]) i j s t
+        ⟨a',by show i < g.last.val + 1; omega⟩ ⟨by show g.first.val ≤ j; omega,Nat.lt_succ_of_le b'⟩ lt f f' own (first_.imp id fun h k u _ lt g => h k u lt g)
   refine ⟨v₂,finish,ss',run₃,o',others,starts_,padded,near,fun a segs top paged => ?_⟩
   have wide := valid_pos fit.load
   have kept {x : Seg.Segment} (mem : x ∈ v₂.val) : x ∈ lead ∨ ∃ (n : Nat) (g' : Step.Segment), segs'.val[n]? = some g' ∧ x = closed g' := by
