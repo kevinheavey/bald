@@ -25002,6 +25002,7 @@ version = "18.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-dynamic",
+ "bald-elf-abi",
  "bald-elf-types",
  "bald-input-name",
  "bald-input-types",
