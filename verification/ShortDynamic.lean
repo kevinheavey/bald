@@ -243,7 +243,9 @@ def Presents (o i : Nat) (r : NameRow) : Prop :=
   let t := s.target o
   let a := l.address y t
   r.name = (splitName s.name).1 ∧ some (r.version,r.hidden) = offers x c s.name ∧ r.bind = s.bind ∧ r.visibility = visibility x s.name ∧
-  l.Has y (.fixed b []) t ∧ r.place ≠ 0 ∧ (r.kind ≠ 6 → (r.place = 0xfff1 ↔ t matches .number _)) ∧
+  l.Has y (.fixed b []) t ∧ r.place ≠ 0 ∧
+  -- In a file that moves, SHN_ABS says that the value doesn't.
+  (num b 16 2 = 3 → r.kind ≠ 6 → (r.place = 0xfff1 ↔ t matches .number _)) ∧
   -- `--defsym` can name a thread-local variable.
   if s.kind = 6 ∨ s.same.isSome = true ∧ r.kind = 6 then r.kind = 6 ∧ (s.same.isSome = true ∨ r.size = s.size) ∧ a = (template (headers b)).elim 0 (·.address)+r.value
   -- An indirect function that has a second address is an ordinary function there, under all of its names.
