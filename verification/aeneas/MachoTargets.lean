@@ -139,12 +139,68 @@ private theorem glue {α β : Type} (x : α) (f : α → Result β) {y : Result 
 
 /-- The global table's definition of a name. -/
 def lookup (T : RelocTargetContext) (id : bald_macho_names.NameId) : Option Def :=
-  (T.globals.entries.find? (fun e => decide (id = e.1))).map Prod.snd
+  (T.globals.entries.val.find? (fun e => decide (id = e.1))).map Prod.snd
 
-theorem lookup_is (T : RelocTargetContext) (id : bald_macho_names.NameId) :
-    std.collections.hash.map.HashMap.get (core.borrow.Borrow.Blanket bald_macho_names.NameId)
-      bald_macho_names.NameId.Insts.CoreCmpEq T.globals id = ok (lookup T id) := by
-  exact std.collections.hash.map.HashMap.get.spec _ _ _ _ (fun x => x) (fun _ _ => rfl) (fun _ => rfl)
+/-- The table lists each name once, and its slot says where, counted from one. A slot of zero has no name. -/
+structure Filed {V : Type} (m : bald_macho_name_map.NameMap V) : Prop where
+  slot : ∀ (i : Nat) e, m.entries.val[i]? = some e → ∃ s, m.slots.val[e.1.val]? = some s ∧ s.val = i + 1
+  entry : ∀ (id : bald_macho_names.NameId) s, m.slots.val[id.val]? = some s → s.val ≠ 0 →
+    ∃ v, m.entries.val[s.val - 1]? = some (id,v)
+
+theorem lookup_is {T : RelocTargetContext} (filed : Filed T.globals) (id : bald_macho_names.NameId) :
+    bald_macho_name_map.NameMap.get T.globals id = ok (lookup T id) := by
+  -- What the list has for the name is what its slot points at.
+  have found : ∀ {v}, (id,v) ∈ T.globals.entries.val → ∃ s, T.globals.slots.val[id.val]? = some s ∧ s.val ≠ 0 ∧
+      T.globals.entries.val[s.val - 1]? = some (id,v) := fun mem => by
+    obtain ⟨i,at_⟩ := List.mem_iff_getElem?.mp mem
+    obtain ⟨s,slot,is⟩ := filed.slot i _ at_
+    exact ⟨s,slot,by omega,by rw [is]; exact at_⟩
+  have none_ (no : ∀ s, T.globals.slots.val[id.val]? = some s → s.val = 0) : lookup T id = none := by
+    simp only [lookup,Option.map_eq_none_iff,List.find?_eq_none]
+    rintro ⟨n,v⟩ mem same
+    obtain rfl : id = n := of_decide_eq_true same
+    obtain ⟨s,slot,ne,_⟩ := found mem
+    exact ne (no s slot)
+  have reach : (alloc.vec.Vec.deref T.globals.slots).val[(UScalar.cast .Usize id : Std.Usize).val]? = T.globals.slots.val[id.val]? := by
+    rw [wide]; simp [alloc.vec.Vec.deref]
+  simp only [bald_macho_name_map.NameMap.get,bald_macho_name_map.NameMap.find,bald_macho_names.NameId.index,bind_ok,
+    core.slice.Slice.get,core.slice.index.Usize.get,Slice.getElem?_Usize_eq,reach]
+  cases slot : T.globals.slots.val[id.val]? with
+  | none =>
+    rw [none_ (by simp [slot])]
+    simp [core.option.Try.branch,core.option.FromResidual.from_residual]
+  | some s =>
+    by_cases zero : s = 0#u32
+    · subst zero
+      rw [none_ fun s is => by cases slot.symm.trans is; rfl]
+      split <;> first | contradiction | rename_i got; cases got
+      split
+      · simp [core.option.Try.branch,core.option.FromResidual.from_residual]
+      · rename_i no; exact absurd rfl no
+    have pos : s.val ≠ 0 := fun h => zero (UScalar.eq_of_val_eq h)
+    obtain ⟨v,at_⟩ := filed.entry id s slot pos
+    have have_ : lookup T id = some v := by
+      cases is : T.globals.entries.val.find? (fun e => decide (id = e.1)) with
+      | none => exact absurd (decide_eq_true rfl) (List.find?_eq_none.mp is (id,v) (List.mem_of_getElem? at_))
+      | some e =>
+        obtain ⟨n,w⟩ := e
+        obtain rfl : id = n := by simpa using List.find?_some is
+        obtain ⟨s',slot',_,at'⟩ := found (List.mem_of_find?_eq_some is)
+        cases slot.symm.trans slot'
+        cases at_.symm.trans at'
+        simp [lookup,is]
+    obtain ⟨i,less,wraps,vi⟩ := Straight.minusSize (UScalar.cast .Usize s) 1#usize (by rw [wide]; scalar_tac)
+    rw [wide,show (1#usize : Std.Usize).val = 1 from rfl] at vi
+    rw [← vi] at at_
+    rw [have_]
+    split
+    · simp_all
+    · rename_i t _ same
+      cases same
+      split
+      · exact absurd rfl zero
+      · simp only [lift,bind_ok,less,wraps,core.option.Try.branch,at_vec at_]
+        rfl
 
 /-- Bald's form of a definition. Without one, a dylib has the symbol or it is missing. -/
 def Means : Home → Option Def → Prop
@@ -165,6 +221,7 @@ structure Reads (x : Object) (i : Nat) (y : Entry) (s : MachoLink.Symbol) : Prop
 
 /-- Bald's tables have the reference's choices, as far as symbol `i` of an object needs them. -/
 structure Agrees (T : RelocTargetContext) (r : MachoLink.Resolved) (o : bald_macho_ids.ObjectId) (i : Std.U32) (y : Entry) : Prop where
+  table : Filed T.globals
   entry : ∃ x s, T.objects.val[o.val]? = some x ∧ x.symbols.val[i.val]? = some y ∧
     (r.files[o.val]?).bind (·.symbols[i.val]?) = some s ∧ Reads x i.val y s ∧
     ∃ id, bald_macho_names.ObjectNames.get T.object_names ⟨o,i⟩ = ok id ∧
@@ -230,7 +287,7 @@ theorem chosen {T : RelocTargetContext} {r : MachoLink.Resolved} {o : bald_macho
     rw [refers,ite_eq_left (reads.external.mpr out)]
   simp only [reloc_target,bald_macho_ids.ObjectId.index,bind_ok,at_slice obj,extern,ite_true,num,
     bald_macho_ids.SymbolId.from_raw,bald_macho_ids.SymbolId.from_u32,bald_macho_ids.SymbolId.index,at_vec sym,absolute,defined,weak_,ext,
-    bald_macho_ids.InputSymbolId.new,named,lookup_is]
+    bald_macho_ids.InputSymbolId.new,named,lookup_is agrees.table]
   by_cases one : type y = 1
   · refine ⟨some (.Absolute y.n_value),?_,?_⟩
     · rw [settled (.inr one) fun w => by have := w.1.1; omega]; exact constant one
