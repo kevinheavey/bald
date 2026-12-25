@@ -2670,6 +2670,8 @@ The tables that Bald writes for the loader (dynamic symbols and strings, hash ta
   share bytes stay readable (`CompactNames`). In links with many, `name_in_parallel` gives the same table (`ParallelNames`).
   LLD's order has the same symbols, each once (`RankedOrder`).
 - For a whole link: supply the hypotheses of `claimed`, `tags_right`, `records_right` and `tables_right` from one run of Bald's functions, and state `TablesClaim` for them.
+  Not started. Begin with `ClaimedSymbols.claimed`: `WrittenSymbols.written` gives its rows and `SeatedRows.names_read` the names. For each symbol of the link it needs the condition of `RowConditions` that applies.
+  Then `Tells` for layout's record: `symbolic` only has to hold for libraries now, as "search order" asks nothing of programs.
 - When 129 and 119 have landed: ask for DT_RELACOUNT in `dynamic symbols` of `Means`, with a damaged file that only this condition refuses.
 
 **For stream 129.** Three differences between the reference and Bald, where GNU ld 2.42 does what Bald does:
