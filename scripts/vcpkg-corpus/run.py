@@ -22,11 +22,13 @@ import time
 import tomllib
 import traceback
 import urllib.request
+import uuid
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import c2_object
 import facts
+import licences
 
 VCPKG = "5d4a3dc90c0b3773f3bac81bf41297b54328f471"  # 2026.10.16
 VCPKG_SHA256 = "9365b35cbe83eec3ab3a02f3facafeb7270149e5db663b420912edb01a2b4440"
@@ -251,7 +253,8 @@ class Build:
     def links(self, name, result, bad):
         """Compare each link that link.exe did with Bald's and LLD's of the same inputs."""
         records = list(self.shim.records("link"))
-        jobs = [self.pool.submit(compare_link, place, record, self.free(record) and self.capture / name, self.work)
+        self.licences(result)
+        jobs = [self.pool.submit(compare_link, place, record, self.free(record) and self.capture / name, self.work, self.closed)
                 for place, record in records]
         kinds = {"links": 0, "tests of the build system": 0}
         notes, seconds = [], {"link": 0, "bald": 0, "lld": 0}
@@ -264,7 +267,7 @@ class Build:
                     bad(kind, about, rows)
                     keep = self.results / "links" / name / place.name
                     # C2's object is of the package's code only, and as public as its objects may be.
-                    drop = ("inputs.tar",) if self.free(record) else ("inputs.tar", "c2")
+                    drop = ("inputs.tar", "inputs") if self.free(record) else ("inputs.tar", "inputs", "c2")
                     kept = [f for f in place.rglob("*") if f.is_file() and not {*drop, "c2"} & set(f.relative_to(place).parts)]
                     if sum(f.stat().st_size for f in kept) < 100_000_000:
                         shutil.copytree(place, keep, ignore=shutil.ignore_patterns(*drop), dirs_exist_ok=True)
@@ -277,11 +280,30 @@ class Build:
     def free(self, record):
         """Whether to keep a link's inputs. Artifacts are public, and some licences ask for the source beside objects."""
         port = re.search(r"\\buildtrees\\([^\\]+)\\", record["output"])
-        about = self.root / "ports" / (port[1] if port else "") / "vcpkg.json"
-        if not self.capture or not port or not about.is_file():
-            return False
-        terms = json.loads(about.read_text(encoding="utf-8")).get("license") or "unknown"
-        return " OR " in terms or not re.search("GPL|MPL|unknown", terms)
+        return bool(self.capture and port and (self.root / "ports" / port[1] / "vcpkg.json").is_file() and port[1] not in self.closed)
+
+    def licences(self, result):
+        """Find the ports in link.exe's build whose files must not be kept. For those that name no licence, licences.toml decides."""
+        self.closed, features = set(), installed_features(self.work / "link/installed/vcpkg", self.triplet)
+        for about in (self.root / "ports").glob("*/vcpkg.json"):
+            manifest, port = json.loads(about.read_text(encoding="utf-8")), about.parent.name
+            if manifest.get("license"):
+                if not licences.licence_is_free(manifest["license"]):
+                    self.closed.add(port)
+                continue
+            self.closed.add(port)
+            text = self.installed("link") / "share" / port / "copyright"
+            if port not in features or not text.is_file():
+                continue
+            text, version = text.read_bytes(), licences.version_of(manifest)
+            if licences.reviewed(port, version, text, features[port]):
+                self.closed.remove(port)
+                if self.capture:
+                    (self.capture / "copyright").mkdir(parents=True, exist_ok=True)
+                    (self.capture / "copyright" / port).write_bytes(text)
+            else:
+                result["notes"].append({"kind": "note: no licence named", "about": f"{port} {version}, not as licences.toml has it", "rows": [
+                    f"copyright {hashlib.sha256(text).hexdigest()}", f"features {', '.join(sorted(features[port]))}"]})
 
     def proof(self, result, bad):
         """Bald did the links of the second build: by the shim's records, and by the images themselves."""
@@ -485,7 +507,23 @@ def compare_files(one, two):
     return found
 
 
-def compare_link(place, record, capture, work):
+# The class of an anonymous object that /GL makes: only Microsoft's C2 can turn it into code.
+LTCG = uuid.UUID("0cb3fe38-d9a5-4dab-ac9b-d6b6222653c2").bytes_le
+
+
+def installed_features(vcpkg, triplet):
+    """The features of each port that vcpkg's records have as installed."""
+    found = {}
+    for path in (vcpkg / "status", *sorted((vcpkg / "updates").glob("*"))):
+        if path.is_file():
+            for text in re.split(r"\r?\n\r?\n", path.read_text(encoding="utf-8")):
+                row = dict(re.findall(r"^(\w[\w-]*): *(.*?)\r?$", text, re.M))
+                if row.get("Status") == "install ok installed" and row.get("Architecture") == triplet:
+                    found.setdefault(row["Package"], set()).add(row.get("Feature", "core"))
+    return found
+
+
+def compare_link(place, record, capture, work, closed):
     """(kind, about, rows) for each difference of one recorded link. A kind that starts with "note" is no fault."""
     about, found = f"{Path(record['output']).name} ({place.name})", []
     said = lambda who: (place / f"{who}.txt").read_text(encoding="utf-8", errors="replace").splitlines()[:20]
@@ -521,7 +559,7 @@ def compare_link(place, record, capture, work):
         found.append(("broken image", about, problems))
     found += judge(about, seen)
     if capture:
-        keep(place, record, capture, work, seen)
+        keep(place, record, capture, work, seen, closed)
     return found
 
 
@@ -556,15 +594,22 @@ def read_output(place, who, name):
     return seen
 
 
-def keep(place, record, capture, work, seen):
-    """Keep a link's inputs, but only those that this build made or unpacked: Microsoft's libraries stay here."""
-    files, system = {}, []
+def keep(place, record, capture, work, seen, closed):
+    """Keep a link's inputs, but only those that this build made or unpacked: Microsoft's libraries stay here.
+
+    So do static libraries of ports in `closed`, whose licence does not let us keep them."""
+    files, system, withheld, ltcg = {}, [], {}, []
 
     def add(path, read):
         if not Path(path).is_relative_to(work):
             system.append(path)
             return
         data = read()
+        if LTCG in data:
+            ltcg.append(path)
+        if others := licences.built_from(data) & closed:
+            withheld[path] = sorted(others)
+            return
         name = hashlib.sha256(data).hexdigest()
         files[path] = name
         store = capture.parent / "files" / name[:2] / name
@@ -584,15 +629,19 @@ def keep(place, record, capture, work, seen):
                 parts = member.name.split("/", 2)
                 if member.isfile() and len(parts) == 3 and len(parts[1]) == 1:
                     add(f"{parts[1]}:\\{parts[2].replace('/', '\\')}", lambda m=member: tar.extractfile(m).read())
+    for index, path in enumerate(record.get("listed", [])):     # by link.exe, where LLD failed
+        add(path, (place / "inputs" / str(index)).read_bytes)
     for index, path in enumerate(record.get("option_files", [])):
         for copy in (place / "options").glob(f"{index}-*"):
             add(path, copy.read_bytes)
     save(capture / f"{place.name}.json", {
         **{k: record[k] for k in ("cwd", "output", "arguments", "LIB", "LINK", "_LINK_")},
-        "files": files, "system": sorted(set(system)), "complete": archive.exists() and not record["lld_status"],
+        "files": files, "system": sorted(set(system)), "withheld": withheld, "ltcg": bool(ltcg),
+        "complete": (archive.exists() and not record["lld_status"] or "listed" in record) and not withheld,
         "link": seen["link"], "lld": seen.get("lld"),
     })
     archive.unlink(missing_ok=True)
+    shutil.rmtree(place / "inputs", ignore_errors=True)
 
 
 OUTPUTS = "out pdb implib map lldmap manifestfile pdbstripped ilk tlbout idlout winmdfile".split()
@@ -606,7 +655,7 @@ def replay(options, ports):
     shutil.copy2(options.bald, bald)
     present = {}
     for store in options.previous.glob("**/files"):
-        for port in sorted(p for p in store.parent.iterdir() if p != store and (not ports or p.name in ports)):
+        for port in sorted(p for p in store.parent.iterdir() if p.name not in ("files", "copyright") and (not ports or p.name in ports)):
             result = {"port": port.name, "bald": options.commit, "problems": [], "links": 0, "incomplete": 0, "seconds": 0}
             for path in sorted(port.glob("*.json")):
                 link = json.loads(path.read_text(encoding="utf-8"))

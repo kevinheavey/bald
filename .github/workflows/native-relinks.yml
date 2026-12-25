@@ -89,6 +89,23 @@ jobs:
         run: |
           read -ra options <<< "$OPTIONS"
           python scripts/verify-native-relinks.py --bald target/ci-test/bald-pe.exe --toolchain msvc --debug "${options[@]}"
+      - &windows_volumes
+        name: Build with Cargo on drives C and D and a Dev Drive
+        if: ${{ !cancelled() && !contains(inputs.options, '--lto') }}
+        shell: pwsh
+        run: |
+          $disk = "$env:SystemDrive\dev-drive.vhdx"
+          "create vdisk file=$disk maximum=61440 type=expandable", 'attach vdisk', 'convert gpt', 'create partition primary',
+            'assign letter=R' | Set-Content disk.txt
+          diskpart /s disk.txt
+          try { Format-Volume -DriveLetter R -DevDrive -Confirm:$false -ErrorAction Stop }
+          catch { "No Dev Drive: $_"; Format-Volume -DriveLetter R -FileSystem ReFS -Confirm:$false }
+          Get-Volume | Format-Table DriveLetter, FileSystemType, DriveType, Size
+          fsutil devdrv query R:
+          fsutil fsinfo refsinfo R:
+          "The cache of the user is in $env:LOCALAPPDATA"
+          python scripts/verify-cargo-volumes.py --bald target/ci-test/bald-pe.exe C:/p D:/p R:/p
+          exit $LASTEXITCODE
       - name: Edit, relink and run with MinGW
         if: ${{ !cancelled() }}
         shell: bash
@@ -114,6 +131,7 @@ jobs:
           rustup toolchain install
       - *windows_build
       - *windows_msvc
+      - *windows_volumes
       - name: Edit, relink and run ARM64EC programs
         if: ${{ !cancelled() && !contains(inputs.options, '--lto') }}
         shell: bash

@@ -152,7 +152,7 @@ bald-cache-generation = { path = "crates/bald-cache-generation", version = "1.0.
 bald-cache-metadata-types = { path = "crates/bald-cache-metadata-types", version = "1.0.0" }
 bald-cache-output-identity = { path = "crates/bald-cache-output-identity", version = "2.0.0" }
 bald-cache-output-metadata = { path = "crates/bald-cache-output-metadata", version = "3.1.0" }
-bald-cache-path-policy = { path = "crates/bald-cache-path-policy", version = "25.0.0" }
+bald-cache-path-policy = { path = "crates/bald-cache-path-policy", version = "26.0.0" }
 bald-cache-session-config = { path = "crates/bald-cache-session-config", version = "17.0.0" }
 bald-call-graph-chain = { path = "crates/bald-call-graph-chain", version = "1.0.0" }
 bald-call-graph-sort = { path = "crates/bald-call-graph-sort", version = "1.0.0" }
@@ -381,7 +381,7 @@ bald-elf-replace-arrays = { path = "crates/bald-elf-replace-arrays", version = "
 bald-elf-replace-plan = { path = "crates/bald-elf-replace-plan", version = "12.0.0" }
 bald-elf-replace-properties = { path = "crates/bald-elf-replace-properties", version = "2.0.0" }
 bald-elf-replace-quiet = { path = "crates/bald-elf-replace-quiet", version = "2.0.2" }
-bald-elf-replace-reach = { path = "crates/bald-elf-replace-reach", version = "23.0.0" }
+bald-elf-replace-reach = { path = "crates/bald-elf-replace-reach", version = "23.1.0" }
 bald-elf-replace-references = { path = "crates/bald-elf-replace-references", version = "1.0.0" }
 bald-elf-replace-refused = { path = "crates/bald-elf-replace-refused", version = "20.0.0" }
 bald-elf-replace-replan = { path = "crates/bald-elf-replace-replan", version = "10.0.0" }
@@ -466,7 +466,7 @@ bald-pe-comdat-select = { path = "crates/bald-pe-comdat-select", version = "16.0
 bald-pe-image-section-layout = { path = "crates/bald-pe-image-section-layout", version = "1.0.0" }
 bald-pe-incr-unwinds = { path = "crates/bald-pe-incr-unwinds", version = "1.0.0" }
 bald-pe-selection-facts = { path = "crates/bald-pe-selection-facts", version = "5.0.0" }
-bald-parallel-reads = { path = "crates/bald-parallel-reads", version = "3.0.0" }
+bald-parallel-reads = { path = "crates/bald-parallel-reads", version = "3.1.0" }
 bald-pe-symbol-plan = { path = "crates/bald-pe-symbol-plan", version = "11.0.0" }
 bald-pe-thin-inputs = { version = "1.0.0", path = "crates/bald-pe-thin-inputs" }
 bald-pe-traditional-import = { path = "crates/bald-pe-traditional-import", version = "1.0.0" }
@@ -590,7 +590,7 @@ bald-input-scan = { path = "crates/bald-input-scan", version = "25.0.0" }
 bald-input-script = { path = "crates/bald-input-script", version = "20.0.0" }
 bald-input-script-depth = { path = "crates/bald-input-script-depth", version = "1.0.0" }
 bald-input-section-classify = { path = "crates/bald-input-section-classify", version = "10.0.0" }
-bald-input-selection = { path = "crates/bald-input-selection", version = "2.3.0" }
+bald-input-selection = { path = "crates/bald-input-selection", version = "2.4.0" }
 bald-input-shared = { path = "crates/bald-input-shared", version = "10.0.0" }
 bald-input-snapshots = { path = "crates/bald-input-snapshots", version = "11.0.0" }
 bald-input-splice = { path = "crates/bald-input-splice", version = "8.0.0" }
@@ -871,6 +871,7 @@ bald-macho-frontend = { path = "crates/bald-macho-frontend", version = "1.0.0" }
 bald-macho-icf = { path = "crates/bald-macho-icf", version = "6.0.0" }
 bald-macho-icf-candidates = { path = "crates/bald-macho-icf-candidates", version = "7.0.0" }
 bald-macho-icf-refine = { path = "crates/bald-macho-icf-refine", version = "6.0.0" }
+bald-macho-icf-taken = { path = "crates/bald-macho-icf-taken", version = "1.0.0" }
 bald-macho-icf-types = { path = "crates/bald-macho-icf-types", version = "9.0.0" }
 bald-macho-ids = { path = "crates/bald-macho-ids", version = "1.0.0" }
 bald-macho-incr = { path = "crates/bald-macho-incr", version = "1.0.0" }
@@ -1554,7 +1555,7 @@ bald-script-sort-policy = { path = "crates/bald-script-sort-policy", version = "
 bald-script-sort-section = { path = "crates/bald-script-sort-section", version = "17.0.0" }
 bald-script-spec-index = { path = "crates/bald-script-spec-index", version = "4.0.0" }
 bald-script-symbol-types = { path = "crates/bald-script-symbol-types", version = "18.0.0" }
-bald-script-targets = { path = "crates/bald-script-targets", version = "4.0.0" }
+bald-script-targets = { path = "crates/bald-script-targets", version = "4.1.0" }
 bald-script-text = { path = "crates/bald-script-text", version = "3.3.0" }
 bald-script-type-choices = { path = "crates/bald-script-type-choices", version = "21.0.0" }
 bald-script-types = { path = "crates/bald-script-types", version = "16.0.0" }

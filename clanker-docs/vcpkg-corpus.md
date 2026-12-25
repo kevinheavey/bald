@@ -121,9 +121,19 @@ lld-link shares all of these but the second. `settle` in `facts.py` leaves them 
 `scripts/vcpkg-corpus/dataset.py` makes a dataset of the captures, so that they outlive the 14 days of artifacts.
 
 - One capture is kept for each port and triplet: that with most whole links, and then the newest.
-- Links with `/GL` objects are left out. LLD records no inputs for them, as it refuses them, so no `x64-ltcg` link is there.
+- LLD records no inputs of a link that it refuses, such as all with `/GL` objects, so the first revision has no `x64-ltcg` link.
+  The shim now asks link.exe for them, with a second link: `/linkreprofullpathrsp:FILE` lists what the command line names and the
+  type databases, and `/verbose:lib` the libraries that objects ask for, which the first leaves out. `/linkrepro:DIR` would copy
+  all of it, but also Microsoft's libraries and the whole environment (`env.setting`), and without paths (`probe:linkrepro`).
+  Such a link has `ltcg` in its record and can be repeated only on Windows: its code comes from Microsoft's C2.
 - LGPL, GPL and MPL ports are left out (cairo, glib). Import libraries of such ports are among
   the inputs of others and stay: they hold names only.
+- vcpkg has `"license": null` for ports whose terms are only in their copyright file. `licences.toml` has the ones that were read:
+  snappy, quirc and opencv4 with its default features. qtbase and ffmpeg stay out: they are under the LGPL.
+- On Windows opencv4 installs only its Apache text: OpenCV puts the notices of SoftFloat, MSCR, KAZE and AKAZE into `etc/licenses`,
+  where the portfile does not look. `MORE` in `licences.py` adds them to the dataset. `gapi` is a default feature but is not built without `ade`.
+- A static library brings its port into another port's links: utf8-range in protobuf, abseil in re2, quirc in opencv4. The first
+  revision has utf8-range's objects without its licence text (MIT); the next one adds it, and `check` now looks for both.
 - The images that `link.exe` made are not kept, only their facts: they contain Microsoft's runtime.
 - LLD on Linux makes from the same inputs what it made on Windows, so it shows whether a machine is fit for a comparison.
 - First full replay on Linux, 2026-12-25: 926 links of 132 units. LLD gave the recorded results for 923. The other

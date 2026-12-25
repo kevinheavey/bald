@@ -9,6 +9,7 @@ use bald_macho_types::{
 use rayon::prelude::*;
 use rustc_hash::FxHashSet;
 
+use bald_macho_icf_taken::{Taken, auto_hidden};
 use bald_macho_icf_types::metadata::ObjectUnwind;
 use bald_macho_icf_types::{RefinementTarget, hash, hash_bytes};
 
@@ -81,17 +82,21 @@ fn target_of(
     }
 }
 
-/// Per atom: named, and by nothing another image can see. ld64 folds
-/// local and hidden functions and auto-hidden weak definitions, and keeps
-/// an exported function's address its own. A weak name is exported when
-/// any of its copies is (`exported_weak`), whichever copy wins.
+/// Per atom: named, by nothing another image can see, and by nothing whose
+/// address this one may compare (`taken`). ld64 folds local and hidden
+/// functions that are only called and auto-hidden weak definitions, and
+/// keeps an exported function's address its own. A weak name is exported
+/// when any of its copies is (`exported_weak`), whichever copy wins.
 fn unobservable_atoms(
     obj: &MachoObject,
     oi: ObjectId,
     object_names: &ObjectNames,
     exported_weak: &FxHashSet<NameId>,
+    taken: &Taken,
 ) -> Vec<bool> {
-    // Marked: named only privately.
+    // Atoms with a name every copy of which is auto-hidden.
+    let mut exempt = vec![false; obj.sections.len()];
+    // Marked: named only privately, and by no name whose address is taken.
     let mut state = vec![Naming::Unnamed; obj.sections.len()];
     for (index, symbol) in obj.symbols.iter().enumerate() {
         if symbol.is_stab() || !symbol.is_defined_sect() {
@@ -103,20 +108,22 @@ fn unobservable_atoms(
         let Some(slot) = state.get_mut(atom) else {
             continue;
         };
-        let auto_hidden = symbol.is_weak_def() && symbol.n_desc & N_WEAK_REF != 0;
-        let exported = (symbol.is_ext() && !symbol.is_private_ext() && !auto_hidden)
-            || (symbol.is_ext()
-                && symbol.is_weak_def()
-                && !exported_weak.is_empty()
-                && exported_weak
-                    .contains(&object_names.get(InputSymbolId::new(oi, SymbolId::from_usize_unchecked(index)))));
-        // Assembler-local labels (`ltmp0`, `l_...`) name nothing.
-        let label = !symbol.is_ext() && obj.sym_name(symbol).starts_with(b"l");
-        if exported || !label {
-            slot.note(!exported);
+        if !symbol.is_ext() {
+            // Assembler-local labels (`ltmp0`, `l_...`) name nothing.
+            if !obj.sym_name(symbol).starts_with(b"l") {
+                slot.note(true);
+            }
+            continue;
         }
+        let name = object_names.get(InputSymbolId::new(oi, SymbolId::from_usize_unchecked(index)));
+        let exported =
+            !symbol.is_private_ext() && !auto_hidden(symbol) || symbol.is_weak_def() && exported_weak.contains(&name);
+        slot.note(!exported && !taken.name(name));
+        exempt[atom] |= taken.exempt(name);
     }
-    state.into_iter().map(Naming::only_marked).collect()
+    (state.into_iter().zip(exempt).enumerate())
+        .map(|(atom, (naming, exempt))| naming.only_marked() && !taken.atom(oi, atom, exempt))
+        .collect()
 }
 
 /// The weak names some object defines exported: the output exports them,
@@ -190,7 +197,8 @@ impl Candidates {
 }
 
 /// Which code atoms `mode` may fold. `All` folds any. `Deduplicate` folds
-/// what ld64's deduplication folds: atoms no exported symbol names. `Safe`
+/// what ld64's deduplication folds: atoms no exported symbol names and whose
+/// addresses nothing takes, or does not matter. `Safe`
 /// folds, in an object with a `-faddrsig` table, the atoms whose addresses
 /// no table marks significant, as ld64.lld does; in one without, none.
 pub fn build(
@@ -207,6 +215,7 @@ pub fn build(
     } else {
         exported_weak_names(par, objects, object_names)
     };
+    let taken = (mode == IcfMode::Deduplicate).then(|| bald_macho_icf_taken::find(par, objects, object_names));
     let per_object: Vec<Vec<usize>> = (par.iter(objects).enumerate())
         .map(|(oi, obj)| {
             if obj.flags & MH_SUBSECTIONS_VIA_SYMBOLS == 0 {
@@ -236,7 +245,10 @@ pub fn build(
                     };
                     Some(atoms)
                 }
-                _ => Some(unobservable_atoms(obj, ObjectId::from_usize_unchecked(oi), object_names, &exported_weak)),
+                _ => (taken.as_ref()).map(|taken| {
+                    let oi = ObjectId::from_usize_unchecked(oi);
+                    unobservable_atoms(obj, oi, object_names, &exported_weak, taken)
+                }),
             };
             (obj.sections.iter().enumerate())
                 .filter(|&(si, sec)| splittable(sec) && foldable.as_ref().is_none_or(|atoms| atoms[si]))

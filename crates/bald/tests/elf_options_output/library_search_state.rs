@@ -218,6 +218,36 @@ fn dependent_libraries_use_the_final_search_state() {
     }
 }
 
+/// A dependent library nobody can find fails only ld.lld's link: GNU ld never
+/// looks for one (libc++ asks for `rt`). Once it exists, a relink uses it.
+#[test]
+fn missing_dependent_library_fails_only_in_lld_mode() {
+    let Some(t) = AsmLinks::ready(&["clang", "llvm-ar"], true) else { return };
+    let main = t.obj(
+        "asks",
+        ".text\n.globl _start\n.weak foo\n_start: mov $7,%edi\nlea foo(%rip),%rax\ntest %rax,%rax\nje 1f\n\
+         call foo\nmov %eax,%edi\n1: mov $60,%eax\nsyscall\n\
+         .section .deplibs,\"MS\",@llvm_dependent_libraries,1\n.asciz \"foo\"\n.asciz \"./none.a\"\n",
+    );
+    let search = format!("-L{}", t.path("").display());
+    let args = [main.as_str(), search.as_str()];
+    for (mode, links) in [("bald", true), ("ld.lld", false)] {
+        reference(&t, mode, &args, links);
+        compare(&t, mode, &args, links);
+    }
+    let object = t.obj("late", ".text\n.globl foo\nfoo: mov $9,%eax\nret\n");
+    for (created, dynamic) in [(false, false), (true, true)] {
+        if created {
+            t.run_ok(&gnu_ld(), &["-shared", &object, "-o", "libfoo.so"]);
+        }
+        compare(&t, "bald", &args, true);
+        assert_eq!(Image::read(&t.path("out")).has(".dynamic"), dynamic, "created: {created}");
+        if !dynamic {
+            assert_eq!(t.exit_code("out"), Some(7));
+        }
+    }
+}
+
 /// Both linkers expand `=` in -L and script INPUT. Only GNU expands a
 /// positional path. Give its literal spelling a distinct implementation.
 #[test]
