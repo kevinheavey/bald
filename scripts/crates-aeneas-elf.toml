@@ -1575,7 +1575,6 @@ modules = { Straight = [], LoopRounds = [], FirstUses = [], SlotPlaces = [], Loo
 "bald_global_name.ShortBytes" = "Slice Std.U8"
 "core.option.Option.get_or_insert_with" = "fun o f => match o with | some x => ok (x, some) | none => do let x ← opsfunctionFnOnceFTupleTInst.call_once f (); ok (x, some)"
 # The new key is in the map when the entry goes back to it.
-"std.collections.hash.map.VacantEntry.insert" = "fun e v => ok (v, fun v => ⟨(e.key, v) :: e.entries, e.key⟩)"
 "Box.Insts.CoreDefaultDefault.default" = "coredefaultDefaultInst.default"
 "P.Insts.CoreOpsFunctionFnOnceTupleBox.call_once" = "fun made _ => made"
 "alloc.vec.Vec.reserve" = "fun v _ => ok v"
@@ -1640,7 +1639,6 @@ fun m q => m.foldr (fun (k, v) rest => do
 "core.option.Option.as_deref_mut" = "fun o => match o with | none => ok (none, fun _ => none) | some x => do let (y, back) ← opsderefDerefMutInst.deref_mut x; ok (some y, fun o => o.map back)"
 "core.option.Option.get_or_insert_with" = "fun o f => match o with | some x => ok (x, some) | none => do let x ← opsfunctionFnOnceFTupleTInst.call_once f (); ok (x, some)"
 # The new key is in the map when the entry goes back to it.
-"std.collections.hash.map.VacantEntry.insert" = "fun e v => ok (v, fun v => ⟨(e.key, v) :: e.entries, e.key⟩)"
 "Box.Insts.CoreDefaultDefault.default" = "coredefaultDefaultInst.default"
 "P.Insts.CoreOpsFunctionFnOnceTupleBox.call_once" = "fun made _ => made"
 "alloc.vec.Vec.reserve" = "fun v _ => ok v"
@@ -1672,8 +1670,6 @@ modules = { Straight = [], LoopRounds = [], FirstUses = [], ImportLists = ["list
 
 [layout-import-flags.models]
 "Shared0Bool.Insts.CoreOpsBitNotBool.not" = "fun b => ok (!b)"
-"std.collections.hash.map.VacantEntry.insert" = "fun e v => ok (v, fun v => ⟨(e.key, v) :: e.entries, e.key⟩)"
-"std.collections.hash.map.OccupiedEntry.into_mut" = "fun e => match e.entries[e.place]? with | none => fail .panic | some (k, v) => ok (v, fun v => ⟨e.entries.set e.place (k, v), e.place⟩)"
 "std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"
 "rustc_hash.FxBuildHasher.Insts.CoreDefaultDefault.default" = "ok ()"
 
@@ -2311,7 +2307,6 @@ cases = "IpltSlotsCases"
 modules = { Straight = [], IpltSlots = ["try_add_exact", "byte_offset_exact"] }
 
 [iplt-table.models]
-"std.collections.hash.map.VacantEntry.insert" = "fun e v => ok (v,fun v => ⟨(e.key,v) :: e.entries,e.key⟩)"
 
 [layout-note-groups]
 roots = ["crate::note_groups", "crate::note_segment"]

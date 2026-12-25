@@ -688,7 +688,7 @@ shows. It has a copy of the conditions, so change both together:
     lookup, `store` and `write_row` with the same section and offset, and the loops of `classify` and `run` come to each section once.
     `write_row` costs no instructions. Moving `store` with it, or the fields of `Stored`, to functions costs up to 25,000 in an ordinary
     link of 7,000 sections and up to five for each section with `--unique`. Stream 75 translated `assign` alone with the pin
-    e2526a50. No entry has it yet, and `or_insert_with` may keep it from type-checking in Lean.
+    e2526a50. No entry has it yet. Lean accepts `or_insert_with` since the pin eee0d719.
   - Sorts: [LaidOut](../verification/aeneas/LaidOut.lean) proves that `lay_out` (constructors) and `lay_out_reordered` (`.text` in GNU
     mode, `--sort-section` and the like) give each input of their list the offset of `offsets::assign` and change no other row.
     [SortedRows](../verification/aeneas/SortedRows.lean) derives from it that these are the slots (`rows_sorted`). Assumed: the list has all inputs
