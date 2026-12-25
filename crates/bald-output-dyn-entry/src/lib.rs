@@ -87,9 +87,14 @@ impl Records<'_, '_> {
         }
     }
 
-    /// One entry.
+    /// The entry of the symbol at this position of the list.
     #[inline(always)]
-    pub fn entry(&self, gidx: GlobalId, name_off: DynStringOffset) -> Result<Sym> {
+    pub fn at(&self, position: usize) -> Result<Sym> {
+        self.entry(self.dynamic.dynsyms[position], self.dynamic.dynsym_name_offs[position])
+    }
+
+    #[inline(always)]
+    fn entry(&self, gidx: GlobalId, name_off: DynStringOffset) -> Result<Sym> {
         validate_name_offset(name_off, self.dynamic.dynstr.len())?;
         let g = self
             .resolution
