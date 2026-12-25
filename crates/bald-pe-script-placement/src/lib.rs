@@ -106,7 +106,7 @@ pub fn layout<'a>(
         let mut symbols = bald_pe_image_layout::symbols::resolve(par, objects, opts, prepared)?;
         let imports = bald_pe_image_layout::symbols::import_addresses(prepared);
         bald_pe_gnu_symbols::define_all(par, &mut symbols, objects, prepared, &imports, opts);
-        let program = walk::run::<false>(prepared, objects, opts, &symbols, result.headers_size)?;
+        let program = walk::run::<false>(prepared, objects, opts, (&symbols, &imports), result.headers_size)?;
         let mut changed = !program.grown.is_empty();
         for id in program.grown {
             prepared.outsecs[id.index()].align = prepared.sect_align;
@@ -220,7 +220,8 @@ pub fn define<'a>(
     }) {
         return Ok(());
     }
-    let program = walk::run::<true>(prepared, objects, opts, symbols, headers)?;
+    let imports = bald_pe_image_layout::symbols::import_addresses(prepared);
+    let program = walk::run::<true>(prepared, objects, opts, (symbols, &imports), headers)?;
     for assignment in program.assignments {
         if assignment.provide
             && (symbols.definitions.contains_key(assignment.name) || symbols.absolutes.contains_key(assignment.name))
@@ -250,7 +251,8 @@ pub fn write(
     if opts.script_sections.is_none() {
         return Ok(());
     }
-    let program = walk::run::<true>(prepared, objects, opts, symbols, headers)?;
+    let imports = bald_pe_image_layout::symbols::import_addresses(prepared);
+    let program = walk::run::<true>(prepared, objects, opts, (symbols, &imports), headers)?;
     ensure!(program.grown.is_empty(), "PE script sections grew after layout");
     for (out, offset, bytes) in program.data {
         let out = &prepared.outsecs[out.index()];

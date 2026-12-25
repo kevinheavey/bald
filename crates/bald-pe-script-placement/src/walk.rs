@@ -5,7 +5,7 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use bald_coff::CoffObject;
 use bald_coff_types::align_of_characteristics;
-use bald_pe_image_layout::symbols::Symbols;
+use bald_pe_image_layout::symbols::{ImportAddresses, Symbols};
 use bald_pe_write_plan::PeOptions;
 use bald_pe_write_prepare::Prepared;
 use bald_pe_write_types::OutputSectionId;
@@ -37,12 +37,14 @@ pub fn run<'a, const STRICT: bool>(
     p: &Prepared<'_>,
     objects: &[CoffObject<'_>],
     opts: &'a PeOptions,
-    symbols: &Symbols<'_>,
+    (symbols, imports): (&Symbols<'_>, &ImportAddresses),
     headers: u64,
 ) -> Result<Program<'a>> {
     let script = opts.script_sections.as_ref().context("missing PE script")?;
     let assignments = script.commands().iter().flat_map(Command::assignments);
     let script_names: FxHashSet<_> = assignments.map(|a| a.name.as_bytes()).collect();
+    let replaced: FxHashSet<&[u8]> =
+        script.symbol_assignments().filter(|a| !a.provide).map(|a| a.name.as_bytes()).collect();
     let mut initial_defined = FxHashSet::default();
     for name in symbols.absolutes.keys() {
         if !script_names.contains(name) {
@@ -51,8 +53,14 @@ pub fn run<'a, const STRICT: bool>(
     }
     for object in objects {
         for symbol in object.symbols.iter() {
-            if symbol.storage_class == 2 && symbol.section_number != 0 {
-                initial_defined.insert(object.symbol_name(&symbol).to_vec());
+            if symbol.storage_class != 2 {
+                continue;
+            }
+            // A COMMON symbol has a value and no section. It gets no storage,
+            // and so no address to read, where the script assigns its name.
+            let name = object.symbol_name(&symbol);
+            if symbol.section_number != 0 || symbol.value != 0 && !replaced.contains(name) {
+                initial_defined.insert(name.to_vec());
             }
         }
     }
@@ -133,6 +141,7 @@ pub fn run<'a, const STRICT: bool>(
                 headers,
                 prepared: p,
                 symbols,
+                imports,
                 values: &values,
                 script,
             };
@@ -225,6 +234,7 @@ pub fn run<'a, const STRICT: bool>(
                             headers,
                             prepared: p,
                             symbols,
+                            imports,
                             values: &values,
                             script,
                         };
