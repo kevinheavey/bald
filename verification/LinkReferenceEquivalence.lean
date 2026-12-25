@@ -210,7 +210,8 @@ default layout and options that both linkers know. The planning stages of
 the reference define this, so options, archive searches and COMDAT choices
 are part of the claim. Its inputs can have extra local symbols, which mark
 the place of debug information, and one more object with the note for a
-build ID. With --icf each linker chooses which functions share their code,
+build ID. The last condition is about what the reference reads: the files of the
+request, and the members of the archives that are left in it. With --icf each linker chooses which functions share their code,
 so the claim leaves it out. -/
 inductive Asks (files : Files) (args : List String) : Demand → Prop
   | intro {words s src script p r mode} : (CoreLink.Command.expand .gnu 16 args : Snapshot _).run files = .ok words →
@@ -221,7 +222,8 @@ inductive Asks (files : Files) (args : List String) : Demand → Prop
       p.image = .static (.image (.regular r mode)) → r.options.script = none →
       -- Only a script gives such names a value before the reference defines its own.
       r.options.markers = [] →
-      (∀ ms rm i ps a, decodeWith r.regular ms r.options rm = .ok (i,ps,a) →
+      (∀ ms i ps a, archiveGroup r.regular.length r.archives (Demand.reading ⟨mode,r,s.job.frameHeader,p.notes.named⟩) = .ok ms →
+        decodeWith r.regular ms r.options (Demand.reading ⟨mode,r,s.job.frameHeader,p.notes.named⟩) = .ok (i,ps,a) →
         (∀ o ∈ LinkResolve.select i, ∀ x ∈ o.refs, x.key ≠ etext) ∧ Separate r.gc (r.regular ++ ms) i ∧ Unread i ps ∧
           Unpooled r.options i ps ∧ ¬Passed files src.files r.options i ∧ ¬Overtaken i ∧ Unassigned r.options i) →
       Asks files args ⟨mode,r,s.job.frameHeader,p.notes.named⟩

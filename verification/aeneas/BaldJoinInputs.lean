@@ -90,7 +90,7 @@ theorem script {files args d} (asks : Asks files args d) : d.request.options.scr
 theorem Selects.scanned {files args d t} (asks : Asks files args d) (h : Selects d t) : Scanned t := by
   have plain := script asks
   obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,facts⟩ := asks
-  have unread : Targets.Unread _ := fun ms rm i ps xs ok => (facts ms rm i ps xs ok).2.2.1
+  have unread : Targets.Unread _ _ := fun ms i ps xs members ok => (facts ms i ps xs members ok).2.2.1
   cases h with
   | ordinary _ found =>
     obtain ⟨sound,covered⟩ := Targets.ordinary found unread
