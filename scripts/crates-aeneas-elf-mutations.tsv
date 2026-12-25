@@ -1013,6 +1013,9 @@ TraceTotal	sframe	src/lib.rs	(16, fre_bytes)	(16, fre_bytes + 1)	[6]	[7]	TraceHe
 TraceSorted	sframe	src/lib.rs	table[3] |= F_FDE_SORTED;	table[3] &= F_FDE_SORTED;	[3]	[1]	TraceJoined	written_ok
 TraceStart	sframe	src/lib.rs	starts.push((value.wrapping_add_signed(fde.addend), starts.len()));	starts.push((value.wrapping_add_signed(fde.addend + 1), starts.len()));	some [4100]	some [4101]	TraceStarts	functions_loop
 TraceBoth	sframe	src/lib.rs	plan.fdes.extend_from_slice(&input.fdes);	plan.fdes.extend_from_slice(&[]);	some 2	some 1	TraceJoin	join_loop_ok
+TraceAdded	sframe	src/lib.rs	                self.fre_bytes += fres.len() as u64;	                self.fre_bytes += 3;	some 12	some 6	TracePlan	lazy_adds
+TraceLastStep	sframe	src/lib.rs	const ENTRY: &[u8] = &[0, CFA_SP, 8, 9, CFA_SP, 16];	const ENTRY: &[u8] = &[0, CFA_SP, 8, 9, CFA_SP];	some [0, 3, 8, 9, 3, 16]	some [0, 3, 8, 9, 3]	TracePlan	known_proper
+TraceSize	sframe	src/lib.rs	(self.fdes.len() + self.synthetic.len()) * stride	(self.fdes.len() + 1 + self.synthetic.len()) * stride	some 77	some 97	TracePlan	size_ok
 GotWordsThread	got-types	src/words.rs	Variable::Own(address) if self.shared => Word::Loaded(Base::Thread, address.wrapping_sub(self.start))	Variable::Own(address) if self.shared => Word::Loaded(Base::Thread, address.wrapping_sub(self.thread))	[18, 16]	[18, 18446744073709551504]	GotEntries	thread_offset
 GotWordsStored	got-types	src/words.rs	Word::Stored(address.wrapping_sub(self.thread))	Word::Stored(address.wrapping_sub(self.start))	[16]	[144]	GotEntries	thread_offset
 GotWordsIndex	got-types	src/words.rs	else { Word::Stored(1) }	else { Word::Stored(0) }	[[1], [16]]	[[0], [16]]	GotEntries	number
