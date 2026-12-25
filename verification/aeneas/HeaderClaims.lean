@@ -66,7 +66,7 @@ theorem claim {s : Stages μ} {par} {work} (h : Supplied σ τ s par work) : Hea
   extent := by
     intro files args d xs raw m p sizes o a t g placed
     obtain ⟨n,extent,r⟩ := h.ready _ _ _ _ _ _ _ _ _ _ _ _ placed
-    exact ⟨n,extent,Nat.le_trans r.given.sorted.2.1 r.given.sorted.2.2⟩
+    exact ⟨n,extent,Nat.le_trans r.given.sorted.2.1 r.given.sorted.2.2,r.mapped⟩
   sound := by
     intro files args d xs raw m p sizes o a t g n old new placed extent size blank run
     obtain ⟨n',extent',r⟩ := h.ready _ _ _ _ _ _ _ _ _ _ _ _ placed
