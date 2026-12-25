@@ -71,6 +71,10 @@ def Leads (c : Case) (k : Key) (r : NameRow) : Prop := match c.place k with
 def exportTag (c : Case) (k : Key) : Option (String × Bool) :=
   (SystemLink.ownVersion c.plan k).filter fun (t : String × Bool) => !(t.1.isEmpty && c.view.tags.lookup 0x6ffffff0 == none)
 
+/-- GNU ld can give a limit of the image, such as `end`, the type and size of a variable of a library with the same name. -/
+def Lent (c : Case) (k : Key) (r : NameRow) : Prop := (∃ e, c.place k = .layout e) ∧ (defined c k).1 ∈ SystemLink.limits ∧
+  ∃ l ∈ c.link.source.libraries, ∃ y ∈ l.symbols, y.defined = true ∧ y.name = (defined c k).1 ∧ y.kind = r.kind ∧ y.size = r.size
+
 /-- All that `Case.exportsName` says about a row. -/
 structure Exported (c : Case) (k : Key) (r : NameRow) : Prop where
   name : r.name = letters (defined c k).1
@@ -79,8 +83,8 @@ structure Exported (c : Case) (k : Key) (r : NameRow) : Prop where
   place : r.place ≠ 0
   /-- Where the file moves, a row for a place in it doesn't say SHN_ABS. -/
   moving : c.view.kind ≠ 2 → r.kind ≠ 6 → (∀ n, c.place k ≠ .absolute n) → c.indirect k = false → r.place ≠ 0xfff1
-  kind : r.kind = (defined c k).2.2.1 ∨ c.indirect k = true ∧ (r.kind = 2 ∨ r.kind = 10)
-  size : c.indirect k = true ∨ r.size = (defined c k).2.2.2
+  kind : r.kind = (defined c k).2.2.1 ∨ c.indirect k = true ∧ (r.kind = 2 ∨ r.kind = 10) ∨ Lent c k r
+  size : c.indirect k = true ∨ r.size = (defined c k).2.2.2 ∨ Lent c k r
   leads : Leads c k r
 
 theorem exported_row (h : Loaded c moves) {k : Key} {row : Nat} (ok : c.exportsName k row = true) : Exported c k (nameRow c.bytes row) ∧
@@ -115,7 +119,7 @@ theorem exported_row (h : Loaded c moves) {k : Key} {row : Nat} (ok : c.exportsN
         · rename_i g n off inside
           have home : c.home (g,n) off = some s.value := by simpa using ok
           refine ⟨row_.1.trans name,b1.trans bind,b3.trans visible,row_.2.1.mp some_,fun _ _ _ no => absurd own.1 (by simp [no]),
-            .inr ⟨own.1,.inr (b2.trans own.2)⟩,.inl own.1,?_⟩
+            .inr (.inl ⟨own.1,.inr (b2.trans own.2)⟩),.inl own.1,?_⟩
           unfold Leads
           rw [inside]
           dsimp only
@@ -124,7 +128,18 @@ theorem exported_row (h : Loaded c moves) {k : Key} {row : Nat} (ok : c.exportsN
         · simp at ok
       · rename_i other_
         simp only [Option.bind_eq_some_iff,guard_some] at ok
-        obtain ⟨_,extent,_,sort,z,⟨t6,tag6,read⟩,_,abs,ok⟩ := ok
+        obtain ⟨_,shape,z,⟨t6,tag6,read⟩,_,abs,ok⟩ := ok
+        have shape : Lent c k (nameRow c.bytes row) ∨ (size = (defined c k).2.2.2 ∨ c.indirect k = true ∧ size = 0) ∧
+            (info % 16 = (defined c k).2.2.1 ∨ c.indirect k = true ∧ info % 16 = 2) := by
+          refine shape.imp (fun lent => ?_) id
+          obtain ⟨⟨layout,limit⟩,from_⟩ := lent
+          refine ⟨?_,List.contains_iff_mem.mp limit,?_⟩
+          · split at layout
+            · exact ⟨_,‹_›⟩
+            · cases layout
+          · obtain ⟨l,ml,y,my,rest⟩ := by simpa only [Array.any_eq_true'] using from_
+            simp only [Bool.and_eq_true,beq_iff_eq] at rest
+            exact ⟨l,ml,y,my,rest.1.1.1,rest.1.1.2,rest.1.2.trans b2.symm,rest.2.trans b4.symm⟩
         have not_ : ¬ (c.indirect k = true ∧ (nameRow c.bytes row).kind = 10) := by rw [b2]; exact other_
         refine ⟨row_.1.trans name,b1.trans bind,b3.trans visible,row_.2.1.mp some_,?_,?_,?_,?_⟩
         · intro kind six far _
@@ -145,11 +160,13 @@ theorem exported_row (h : Loaded c moves) {k : Key} {row : Nat} (ok : c.exportsN
             · rename_i n same; exact absurd same (far n)
             · cases abs
           · simpa using abs
-        · rcases sort with sort | ⟨own,two⟩
+        · rcases shape with lent | ⟨_,sort | ⟨own,two⟩⟩
+          · exact .inr (.inr lent)
           · exact .inl (b2.trans sort)
-          · exact .inr ⟨own,.inl (b2.trans two)⟩
-        · rcases extent with same | ⟨own,_⟩
-          · exact .inr (b4.trans same)
+          · exact .inr (.inl ⟨own,.inl (b2.trans two)⟩)
+        · rcases shape with lent | ⟨same | ⟨own,_⟩,_⟩
+          · exact .inr (.inr lent)
+          · exact .inr (.inl (b4.trans same))
           · exact .inl own
         · unfold Leads
           split at ok
