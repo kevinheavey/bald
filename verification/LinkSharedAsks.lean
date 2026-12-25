@@ -66,7 +66,7 @@ theorem comparable {inputs i ps a ms} (h : archiveGroup 2 [] .reference = .ok ms
   obtain rfl : decoded.2.1 = ps := congrArg (·.2.1) e
   clear e d
   have sel : LinkResolve.select decoded.1 = chosen := chosen_is
-  refine ⟨?_,separate,?_,?_,?_,?_,?_⟩
+  refine ⟨?_,separate,?_,?_,?_,?_,?_,?_⟩
   · rw [sel]; decide +kernel
   · have none_ : ∀ q ∈ decoded.2.1, q.block.unwind = false := by decide +kernel
     exact fun p _ _ x _ t _ q hq u => absurd (none_ q hq) (by rw [u]; decide)
@@ -82,6 +82,9 @@ theorem comparable {inputs i ps a ms} (h : archiveGroup 2 [] .reference = .ok ms
     have all : ∀ o ∈ chosen, ∀ d ∈ o.defs, d.weak = false := by decide +kernel
     exact absurd weak (by rw [all x hx a ha]; decide)
   · unfold Unassigned Assigned
+    rw [sel]
+    decide +kernel
+  · unfold Lasting
     rw [sel]
     decide +kernel
 
