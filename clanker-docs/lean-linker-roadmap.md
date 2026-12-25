@@ -2306,6 +2306,26 @@ give itself (`Outlook.supplied`), and for any order of the list. Stream 122 join
 of the translation do there what the assumptions say. It needs a computer with 64 bits, and that Lean's types of the records are different (`Different`). Lean cannot decide the
 latter for two structures of the same size, such as the file header and a section header.
 
+**Planned: no more `Different`** (121, with 79 for its example and 75 for the script). The world picks the reading of `try_cast_slice` by the type alone. If each trait instance named its type, one function
+could read two structures of the same size in two ways, also if Lean took them for one type. In a small file outside of Bald this worked, with one field and a tactic:
+
+```lean
+def Tag (_ : Type) := String
+elab "type_name" : tactic => do
+  let goal ← getMainGoal
+  match (← whnfR (← goal.getType)).getAppArgs[0]!.getAppFn with
+  | .const n _ => goal.assign (toExpr n.toString)
+  | _ => throwError "no name"
+structure Zeroable (Self : Type) where
+  tag : Tag Self := by type_name
+```
+
+- Aeneas writes `Zeroable Ehdr := {}`, so the instances stay as they are and get the name. `AnyBitPattern.Blanket` hands it on to the cast. `check-crates-aeneas.py` would add the field to
+  `bytemuck.zeroable.Zeroable`. The step for `zeroed` there already changes generated structures.
+- The tactic has to refuse types with parameters and must not unfold names. The script has to fail if a type gets no name or two types get one, with a test for a wrong name.
+- `DsoModel` and `ObjectModel` then ask for the type and its name together, so that a wrong name proves nothing false.
+- `size_of` gets no instance. For it, types of different sizes are different because they have different numbers of values, which can be proved.
+
 **None of the theorems is empty.** [DsoWitness](../verification/aeneas/DsoWitness.lean) has a library of 392 bytes with one symbol. It is `intact` and `tidy`, the reference reads it, and in that world
 Bald's parser accepts it, both read the same (`sample_read`), and `first_definition` finds the symbol (`sample_found`). A second library of 488 bytes also has a `.gnu.hash`
 section. Whatever table the parser reads from it leads to its definition, in every world with the GNU hash (`tabled_covers`), and both linkers read the same from it (`tabled_read`).

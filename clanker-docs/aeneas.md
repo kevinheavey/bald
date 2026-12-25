@@ -823,6 +823,8 @@ The suite replaced 379 Kani harnesses:
   `FirstDefinitions::get`, one by one or in parallel (`new_exact`), nothing that Bald asks the link later changes what it found (`real_keeps`), and `provided`
   makes the import of it (`provided_exact`). So an ordinary name gets the library that `get` found for it (`real_linked`). `classify`, which passes the names on, does not translate.
   [LinkWitness](../verification/aeneas/LinkWitness.lean) is a small link in which all assumptions of `real_linked` hold, and those of `same_library` ([SameLibrary](../verification/aeneas/SameLibrary.lean)), which joins it with the search in the libraries.
+  Its library is [written by hand](../verification/aeneas/DsoByHand.lean), so that it needs no assumption about how the parser reads bytes, or parsed from a file.
+  [OwnerWitness](../verification/aeneas/OwnerWitness.lean) has a link for the theorems about the reference's choice (`owner_first`, `owner_open`).
 - [RetainedLibrary](../verification/aeneas/RetainedLibrary.lean): which library an import has after `--as-needed`, in GNU mode. `selected_metadata` keeps the library if it
   is still there, and otherwise takes the first one that is and has the name (`reselected`). If names were bound to the first library of the list, and those left are in
   the same order, the import gets the first of them that has the name (`settled`). What `first_definition` returns is an assumption here (`Searches`), which `first_exact` proves.
@@ -830,7 +832,8 @@ The suite replaced 379 Kani harnesses:
   the libraries are loaded in another order, the import goes to the first one in that order (`settles`).
   [KeptLibraries](../verification/aeneas/KeptLibraries.lean) says that this is the first library that supplies the name in the reference (`kept_library`).
   [ImportedLibraries](../verification/aeneas/ImportedLibraries.lean) starts from the name that the objects leave open (`imported_library`).
-  [RetainedWitness](../verification/aeneas/RetainedWitness.lean) is an example in which all assumptions of `settled` and of `skipping` hold.
+  [RetainedWitness](../verification/aeneas/RetainedWitness.lean) is an example in which all assumptions of `settled`, `skipping` and `settles` hold, and
+  [ImportedWitness](../verification/aeneas/ImportedWitness.lean) one for `kept_library` and `imported_library`.
 - [FirstLibrary](../verification/aeneas/FirstLibrary.lean): `FirstDefinitions::get` returns the first library of its list whose symbols answer to a name, with its
   place and the record of the symbol (`first_library`). This is the search without the index, which only very large links build. The model `Real` fills the open
   types and functions of the translation with those of the entry `dynamic`, so that its theorems apply.
@@ -841,6 +844,7 @@ The suite replaced 379 Kani harnesses:
   [ParSum](../verification/aeneas/ParSum.lean), which the script imports only where a translation calls it, so that a change there doesn't touch the other parallel entries.
 - [MentionedLibraries](../verification/aeneas/MentionedLibraries.lean): how many libraries a search may skip (`FirstMentions::skip`). None of them defines the name, and if no library
   does, none of them refers to it with a type (`skipped`).
+  [IndexWitness](../verification/aeneas/IndexWitness.lean) has examples for the theorems about the index. They have too few names for Bald to build one, so they don't show that it returns.
 - [AssignedNames](../verification/aeneas/AssignedNames.lean): Bald finds the global of a name or adds one behind all others.
   A change to it leaves every other name and all numbers alone. With that, `--defsym` gives each name its last number and
   `-u` marks each name as needed, whatever the inputs define, and GNU ld's default script takes `_edata`, `__bss_start`
