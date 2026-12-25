@@ -174,51 +174,56 @@ private theorem narrow {fp : PlanBuild.Print} {bytes : Slice Std.U8} {sec relas}
     unfold PlanFrames.width at w
     split at w <;> (try split at w) <;> (try split at w) <;> simp at w <;> omega
 
+/-- The pieces of the sizes that the parts `made` write. -/
+def sizesOf (size : Std.U64 → Pair) (made : List PatchSec) : List Pair := made.flatMap fun part => match part.output with
+  | some o => match o.mode with
+    | .FieldWrites writes => writes.val.map fun w => size w.output_offset
+    | _ => []
+  | none => []
+
+/-- The pieces of the unwind records that the output has, if the plan has parts `made` for them. -/
+def recordsOf (record : Nat → Pair) (pb : PlanParts.Record) (made : List PatchSec) : List Pair :=
+  if made.isEmpty then [] else (List.range pb.fdes.val.length).flatMap fun k => if (pb.fdes.val[k]?.bind (·.out_off)).isSome then [record k] else []
+
 /-- **Everything that `build_patch_file` plans for an input serves the input's pieces.** `piece k` is that of section `k`, if it has one. The others that are
-served are those of symbols' sizes and of unwind records. `file` is the planned file for the check: its input is `bytes`. -/
+served are those of symbols' sizes that are written and of unwind records. `file` is the planned file for the check: its input is `bytes`. -/
 theorem input_serves {cached : CachedPatch} {c : PatchCandidate} {chash time data output} {f : PatchFile} {pb : PlanParts.Record} {fp : PlanBuild.Print}
     {bytes windows steps tables symbols frames} (built : PlanBuild.Built cached c chash time data output f pb fp bytes windows steps tables symbols frames)
     (host : UScalar.size .Usize = 2 ^ 64) (called : PlanFits.Called (σ := σ)) (file : PlanFiles.File (σ := τ))
     (own : ∀ d, bald_output_patch_validate.bald_input_patch_bytes.InputBytes.Insts.CoreOpsDerefDerefSliceU8.deref file.data = ok d → d = bytes)
     {piece : Nat → Option Pair} {l : Nat → WindowGaps.Windows} {record : Nat → Pair} {size : Std.U64 → Pair}
     (known : ∀ (k : Nat) s, steps[k]? = some s → Section pb bytes output s (piece k) (l k)) (others : Tables pb fp bytes output record size) :
-    ∃ sizes records, (∀ y ∈ sizes, ∃ at_, y = size at_) ∧ (∀ y ∈ records, ∃ k, y = record k) ∧
-      Serves file output f.secs.val ((List.range steps.length).flatMap (fun k => (piece k).toList) ++ (sizes ++ records)) := by
+    Serves file output f.secs.val ((List.range steps.length).flatMap (fun k => (piece k).toList) ++ (sizesOf size symbols ++ recordsOf record pb frames)) := by
   have first : Serves file output (steps.flatMap (·.made)) ((List.range steps.length).flatMap fun k => (piece k).toList) := by
     have := Serves.flatten (file := file) (output := output) (steps.map (·.made)) (fun k => (piece k).toList) fun k m e => by
       obtain ⟨s,at_,rfl⟩ := List.getElem?_map .. ▸ e |> Option.map_eq_some_iff.mp
       exact step_serves file own called (built.sound k s at_) (known k s at_)
     rwa [List.length_map,← List.flatMap_def] at this
   have second := Serves.nothing file output built.tables.1
-  obtain ⟨sizes,from1,third⟩ : ∃ sizes, (∀ y ∈ sizes, ∃ at_, y = size at_) ∧ Serves file output symbols sizes := by
+  have third : Serves file output symbols (sizesOf size symbols) := by
     rcases built.symbols with ⟨_,patched,_,h⟩ | ⟨_,rfl⟩
-    · obtain ⟨part,o,writes,rfl,out,_,covers⟩ := PlanSymbols.sizes_fit file others.sizes h
-      exact ⟨_,fun y m => by obtain ⟨w,_,rfl⟩ := List.mem_map.mp m; exact ⟨_,rfl⟩,.one out covers⟩
-    · exact ⟨[],by simp,.nothing file output (by simp)⟩
-  obtain ⟨records,from2,fourth⟩ : ∃ records, (∀ y ∈ records, ∃ k, y = record k) ∧ Serves file output frames records := by
+    · obtain ⟨part,o,writes,rfl,out,mode,covers⟩ := PlanSymbols.sizes_fit file others.sizes h
+      have : sizesOf size [part] = writes.val.map fun w => size w.output_offset := by simp [sizesOf,out,mode]
+      rw [this]; exact .one out covers
+    · exact .nothing file output (by simp)
+  have fourth : Serves file output frames (recordsOf record pb frames) := by
     rcases built.frames with ⟨_,h⟩ | ⟨_,rfl⟩
-    · obtain ⟨s,i,eh,sec,fields,_,_,relas,made,last,place,index,has,_,_,at_,_,_,relocated,rfl,none_,_,_,each⟩ := h.parts
-      let emitted (k : Nat) : List Pair := if (pb.fdes.val[k]?.bind (·.out_off)).isSome then [record k] else []
-      refine ⟨(List.range made.length).flatMap emitted ++ [],fun y m => ?_,.append (.flatten made emitted fun k m e => ?_) (.nothing file output (by simpa using none_))⟩
-      · rw [List.append_nil] at m
-        obtain ⟨k,_,m⟩ := List.mem_flatMap.mp m
-        refine ⟨k,?_⟩
-        simp only [emitted] at m
-        split at m
-        · simpa using m
-        · simp at m
-      · obtain ⟨new,old,en,eo,done⟩ := each k m e
-        rcases PlanRecords.record_fits (map := output) (output := output) (p := (record k).1) (q := (record k).2) file own host (narrow relocated)
-          (fun place' out => others.records s i eh sec relas place index has at_ relocated k new old place' en eo out) done with ⟨out,rfl⟩ | ⟨part,o,rfl,is,covers⟩
-        · simp only [emitted,eo,Option.bind_some,out]
-          exact .nothing file output (by simp)
-        · have out : old.out_off ≠ none := by
-            obtain ⟨_,_,done⟩ := done
-            intro out; rw [out] at done; cases done
-          simp only [emitted,eo,Option.bind_some,Option.isSome_iff_ne_none.mpr out,ite_true]
-          exact .one is covers
-    · exact ⟨[],by simp,.nothing file output (by simp)⟩
-  refine ⟨sizes,records,from1,from2,?_⟩
+    · obtain ⟨s,i,eh,sec,fields,_,_,relas,made,last,place,index,has,_,_,at_,_,_,relocated,rfl,none_,_,len,each⟩ := h.parts
+      have : recordsOf record pb (made.flatten ++ [last]) = (List.range made.length).flatMap (fun k => if (pb.fdes.val[k]?.bind (·.out_off)).isSome then [record k] else []) ++ [] := by
+        simp [recordsOf,len]
+      rw [this]
+      refine .append (.flatten made _ fun k m e => ?_) (.nothing file output (by simpa using none_))
+      obtain ⟨new,old,en,eo,done⟩ := each k m e
+      rcases PlanRecords.record_fits (map := output) (output := output) (p := (record k).1) (q := (record k).2) file own host (narrow relocated)
+        (fun place' out => others.records s i eh sec relas place index has at_ relocated k new old place' en eo out) done with ⟨out,rfl⟩ | ⟨part,o,rfl,is,covers⟩
+      · simp only [eo,Option.bind_some,out]
+        exact .nothing file output (by simp)
+      · have out : old.out_off ≠ none := by
+          obtain ⟨_,_,done⟩ := done
+          intro out; rw [out] at done; cases done
+        simp only [eo,Option.bind_some,Option.isSome_iff_ne_none.mpr out,ite_true]
+        exact .one is covers
+    · exact .nothing file output (by simp)
   rw [built.parts]
   simpa [List.append_assoc] using ((first.append second).append third).append fourth
 

@@ -207,8 +207,10 @@ that a full link of the new inputs writes at the old layout, but for its build I
 - *The filler and the output sections*: `Fills`, and the output sections that give their code room are among those that the writer fills with instructions (`Executable`).
 - *The crates are translated apart*, so that the comparison called by the planner is the proved one is an assumption (`Called`). `usize` has 64 bits.
 
-Examples show that the assumptions can hold together: [all kinds of parts](../verification/aeneas/PlanWholeExample.lean) for `patch_exact`, and
-[one section](../verification/aeneas/PlanInputExample.lean) for `Section`. None covers `patch_leaves_full_link` as a whole.
+[An example](../verification/aeneas/PlanPatchExample.lean) meets all of these assumptions at once: an object with a function that grows, a call in it whose field moves
+with it, and its size in the symbol table. Lean runs the translated planner and the translated check on it. The functions that both call in other
+crates are made up for it, but for the comparison.
+[Another one](../verification/aeneas/PlanWholeExample.lean) has every kind of part, for `patch_exact` alone.
 
 ### What a plan holds
 
