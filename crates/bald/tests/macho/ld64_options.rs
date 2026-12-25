@@ -997,8 +997,10 @@ fn verbose_links_list_the_search_directories() {
     let (_, output) = ld64_link(&t, "arm64", "a.out", &[&object, &stub], &flags);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{stderr}");
+    // The host's separator goes between the root and a directory.
+    let root = format!("{root}{}", std::path::MAIN_SEPARATOR);
     let expected =
-        format!("Library search paths:\n\t{root}/L\n\t{own}\n\t{root}/usr/lib\nFramework search paths:\n\t{fw}\n");
+        format!("Library search paths:\n\t{root}L\n\t{own}\n\t{root}usr/lib\nFramework search paths:\n\t{fw}\n");
     assert!(stderr.contains(&expected), "{stderr}");
     let (_, output) = ld64_link(&t, "arm64", "a.out", &[&object, &stub], &flags[1..]);
     assert!(!String::from_utf8_lossy(&output.stderr).contains("search paths"));
