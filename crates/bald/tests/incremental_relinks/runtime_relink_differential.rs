@@ -645,3 +645,39 @@ fn a_position_dependent_pointer_to_a_weak_undefined_name_stays_zero() {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+/// An object loses its weak `value`, and two others gain one in the same edit: the first in the link's order counts,
+/// whether the link collects sections or not.
+#[test]
+fn of_two_new_weak_definitions_the_first_in_the_link_counts() {
+    let dir = scratch("two-new-weak");
+    bald_as(&bald_bin(&dir), "ld.bfd");
+    let cflags = ["-O1", "-fPIE", "-ffunction-sections"];
+    let main = |own: &str, calls: &str| {
+        format!(
+            "#include <stdio.h>\nint held(int), value(int), last(int), user(int);\n{own}\n\
+             int main(void) {{ printf(\"%d\\n\", held(1) + user(0) + last(0){calls}); return 0; }}\n"
+        )
+    };
+    let weak = |more: u32| format!("__attribute__((weak)) int value(int a) {{ return a + {more}; }}\n");
+    let (held, last) = ("int held(int a) { return a; }\n", "int last(int a) { return a; }\n");
+    for flags in [&["-fuse-ld=bfd"][..], &["-O1"], &["-fuse-ld=bfd", "-Wl,--gc-sections"]] {
+        let user = compile(&dir, "user", "int value(int);\nint user(int a) { return value(a); }\n", &cflags);
+        let objects = |main: &str, second: &str, third: &str| {
+            [("main", main), ("behind", second), ("last", third)].map(|(name, text)| compile(&dir, name, text, &cflags))
+        };
+        let exe = dir.join("out");
+        let _ = std::fs::remove_file(&exe);
+        let [first, second, third] = objects(&main("", " + value(0)"), held, &format!("{last}{}", weak(0)));
+        let inputs = [&*first, &*user, &*second, &*third];
+        link(&dir, flags, &inputs, &exe, true);
+        assert_eq!(run(&exe).1, "1\n", "{flags:?}");
+        objects(&main(&weak(10), ""), &format!("{held}{}", weak(200)), last);
+        let log = link(&dir, flags, &inputs, &exe, true);
+        let fresh = dir.join("fresh");
+        link(&dir, flags, &inputs, &fresh, false);
+        assert_eq!(run(&fresh).1, "11\n", "{flags:?}: the fresh link");
+        assert_eq!(run(&exe).1, "11\n", "{flags:?}: the relink\n{log}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

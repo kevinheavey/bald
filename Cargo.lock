@@ -1634,7 +1634,7 @@ dependencies = [
 
 [[package]]
 name = "bald-cache-path-policy"
-version = "25.0.0"
+version = "26.0.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
@@ -4122,6 +4122,7 @@ dependencies = [
  "bald-elf-replace-first",
  "bald-elf-replace-image",
  "bald-elf-replace-object",
+ "bald-elf-replace-spans",
  "bald-elf-replace-state",
  "bald-elf-types",
  "bald-fast-relink-plan",
@@ -4289,6 +4290,7 @@ dependencies = [
  "bald-elf-replace-same-copies",
  "bald-elf-replace-scans",
  "bald-elf-replace-state",
+ "bald-elf-replace-still-loaded",
  "bald-elf-replace-unloaded",
  "bald-elf-types",
  "bald-input-cache-fingerprint",
@@ -4382,8 +4384,10 @@ dependencies = [
  "bald-args-elf",
  "bald-elf-replace",
  "bald-elf-replace-image",
+ "bald-elf-replace-state",
  "bald-elf-replace-symtab",
  "bald-elf-types",
+ "bald-input-origin",
  "bald-par",
  "bald-version-script",
  "rustc-hash",
@@ -4663,8 +4667,10 @@ dependencies = [
  "bald-elf-replace-elf",
  "bald-elf-replace-filter",
  "bald-elf-replace-image",
+ "bald-elf-replace-object",
  "bald-elf-replace-old",
  "bald-elf-replace-state",
+ "bald-elf-types",
  "bald-input-cache-fingerprint",
  "bald-input-cache-format",
  "bald-input-name",
@@ -4739,6 +4745,7 @@ dependencies = [
  "bald-elf-replace-inputs",
  "bald-elf-replace-object",
  "bald-elf-replace-old",
+ "bald-elf-replace-places",
  "bald-elf-replace-state",
  "bald-elf-types",
  "bald-input-name",
@@ -5017,7 +5024,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-reach"
-version = "23.0.0"
+version = "23.1.0"
 dependencies = [
  "bald-binary-read",
  "bald-elf-replace-eh",
@@ -5125,9 +5132,10 @@ dependencies = [
  "bald-elf-replace-room",
  "bald-elf-replace-routes",
  "bald-elf-replace-spaced",
- "bald-elf-replace-spans",
  "bald-elf-replace-state",
+ "bald-elf-replace-unloaded",
  "bald-elf-replace-verified",
+ "bald-elf-replace-weak",
  "bald-elf-replace-winners",
  "bald-elf-replace-writable",
  "bald-elf-replace-zeroed",
@@ -5245,9 +5253,13 @@ dependencies = [
  "bald-elf-replace-image",
  "bald-elf-replace-input-order",
  "bald-elf-replace-inputs",
+ "bald-elf-replace-merged",
  "bald-elf-replace-object",
  "bald-elf-replace-old",
  "bald-elf-replace-same-copies",
+ "bald-elf-types",
+ "bald-input-cache-fingerprint",
+ "bald-input-cache-format",
  "bald-input-name",
  "bald-input-types",
  "bald-par",
@@ -5387,6 +5399,7 @@ dependencies = [
  "bald-elf-replace-image",
  "bald-elf-replace-inputs",
  "bald-elf-replace-old",
+ "bald-elf-replace-places",
  "bald-elf-replace-state",
  "bald-elf-types",
  "bald-input-cache-format",
@@ -5524,11 +5537,13 @@ dependencies = [
  "bald-elf-archive-patch",
  "bald-elf-replace",
  "bald-elf-replace-demand",
+ "bald-elf-replace-elf",
  "bald-elf-replace-inputs",
  "bald-elf-replace-old",
  "bald-elf-replace-places",
  "bald-elf-types",
  "bald-input-name",
+ "bald-input-types",
  "bald-par",
  "rustc-hash",
 ]
@@ -5591,9 +5606,11 @@ dependencies = [
  "bald-elf-replace-inputs",
  "bald-elf-replace-object",
  "bald-elf-replace-old",
+ "bald-elf-replace-state",
  "bald-elf-types",
  "bald-input-cache-fingerprint",
  "bald-input-name",
+ "bald-input-types",
  "bald-par",
  "bald-rayon",
  "rustc-hash",
@@ -7857,7 +7874,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-selection"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "bald-args-spelling",
 ]
@@ -13274,6 +13291,7 @@ version = "7.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-macho-atoms",
+ "bald-macho-icf-taken",
  "bald-macho-icf-types",
  "bald-macho-ids",
  "bald-macho-input",
@@ -13294,6 +13312,18 @@ dependencies = [
  "bald-macho-icf-types",
  "bald-macho-input",
  "bald-par",
+]
+
+[[package]]
+name = "bald-macho-icf-taken"
+version = "1.0.0"
+dependencies = [
+ "bald-macho-ids",
+ "bald-macho-input",
+ "bald-macho-names",
+ "bald-macho-types",
+ "bald-par",
+ "bald-rayon",
 ]
 
 [[package]]
@@ -17829,7 +17859,7 @@ dependencies = [
 
 [[package]]
 name = "bald-parallel-reads"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "bald-par",
  "tempfile",
@@ -25848,7 +25878,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-targets"
-version = "4.0.0"
+version = "4.1.0"
 dependencies = [
  "bald-elf-types",
  "bald-par",

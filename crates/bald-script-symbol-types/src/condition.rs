@@ -59,16 +59,7 @@ impl<'a> Assignments<'a> {
             stack.push((start, false));
             while let Some((index, finish)) = stack.pop() {
                 if finish {
-                    let defined = |name: &[u8]| {
-                        result.history.get(name).map_or_else(
-                            || {
-                                resolution.lookup(name).is_some_and(|global| {
-                                    !matches!(global.def, Definition::WeakUndef | Definition::DeferredUndef)
-                                })
-                            },
-                            |history| history[0] < index,
-                        )
-                    };
+                    let defined = |name: &[u8]| result.defined(name, index, resolution);
                     let lookup = |name: &[u8]| result.value(name, index);
                     result.values[index] = value(assigned[index].1, files, resolution, &defined, &lookup, lld);
                     state[index] = 2;

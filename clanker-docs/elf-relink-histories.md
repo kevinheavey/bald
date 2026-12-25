@@ -86,6 +86,8 @@ These differences were looked at in December 2026 and left:
 | A symbol no longer demands its archive member | A full link would not load the member, with its initializers and data. |
 | A new reference to a common that an unselected archive member defines | A common keeps no member out: a full link loads it for a reference read before the common. |
 | Selected archive properties | The new member's notes or thread-local data change what the image declares. |
+| An edited object defined a string that others may share | A weak string merged with other objects' stays in the image, which cannot tell whose it is. An edit that keeps it is patched. |
+| The edit changes how the link binds a weak reference nothing defines | GNU ld binds such a name by all its references: zero for every object where non-PIC code takes the address; in an x86 PIE, words of data are the loader's only if an object loads the name through the GOT or calls it. So objects the edit left alone read another value. |
 | The image exports a symbol, which goes | A shared library of the link may refer to it. |
 | The GNU ABI mark may go with the last unique symbol | What decides the mark in LLD's mode is every input. |
 | A first call to a hidden GNU PIE target | The symbol turns local in `.symtab`, whose locals come first. |

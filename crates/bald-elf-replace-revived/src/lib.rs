@@ -2,6 +2,7 @@
 //!
 //! The image has neither: nothing used the name. The scan that brings the object back picks the right one of a name that
 //! something newly uses, but the object can use its own copy of a further name.
+pub mod merged;
 use bald_elf_replace::Changed;
 use bald_elf_replace_image::Image;
 use bald_elf_replace_inputs::Shelf;

@@ -38,6 +38,13 @@ So it does where one of several objects edited together gains a group that
 another has: the signatures are the full link's, and would not tell a later
 patch that the object had it.
 
+**A group with a name can hold an entry too**: clang puts the initializer of an
+inline variable, or of a template's static member, in the variable's group. It
+runs in the place of the first object with the group, and C++ lets that object's
+own initializers read the variable. So an equal copy of a later object does not
+stand for one that an edited object gains, as an equal function does: the later
+object gives its group up (`initializes` in `bald-elf-replace-winners`).
+
 **An entry with a priority keeps its place** (`.init_array.00200`, also the
 module constructors of GCC's ASan, TSan and `--coverage`). A full link orders
 such entries by name and then by object, so an edited object's entry may take

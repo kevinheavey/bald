@@ -83,9 +83,9 @@ impl ObjSym {
         )
     }
     /// `Bound::settled` for a bound.
-    pub fn settle(&mut self, outsecs: &[OutputSection], ends: (u64, u64, u64), bss_placed: bool) {
+    pub fn settle(&mut self, outsecs: &[OutputSection], ends: (u64, u64, u64), bss: Option<u64>) {
         if let Self::Bound(bound, _) = self {
-            *bound = bound.settled(outsecs, ends, bss_placed);
+            *bound = bound.settled(outsecs, ends, bss);
         }
     }
     pub fn value(&self, outsecs: &[OutputSection]) -> Option<u64> {

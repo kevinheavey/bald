@@ -67,6 +67,23 @@ Elsewhere a copy is made only once a link found the image deleted, as for ELF. W
 its link is full, as Windows locks the image. The copy, by then its last name, cannot be deleted either, so Bald
 renames it to `.output.old` and removes it in a later link. Otherwise the link after that one would be full too.
 
+### Which volume
+
+There are no hard links across volumes, so the copies need the cache to be on the output's. The user's cache in
+`%LOCALAPPDATA%` is usually on C:, but in a directory with a `CACHEDIR.TAG` the cache is beside the output. Cargo writes
+that file only if it makes the target directory itself. With one that was there before, such as
+`mkdir D:\target` for `CARGO_TARGET_DIR` or the root of a Dev Drive, programs and DLLs on another volume than C: linked in full every
+time until 2026-12-25. Test binaries were patched, as nothing deletes them. Bald now also takes a directory
+`deps/`, `build/` or `examples/` beside Cargo's `.cargo-lock` for a cache directory (`bald-default-cache`).
+
+`scripts/verify-cargo-volumes.py` checks this with Cargo's own builds, with and without the tag. The workflow
+runs it on C:, on D: (NTFS) and on a Dev Drive (ReFS) that it makes in a virtual disk.
+Its input `tests` runs tests of `bald` with their outputs on D: and the user's cache on C:.
+
+There is no fallback to a real copy. Cargo's outputs no longer need one, unless the file system has no hard links at
+all, as exFAT, where links stay full. A copy would be another file than the one the cache describes, so
+Windows would need the stamps and proofs that copies have elsewhere, and writing it costs every link the size of the image and PDB.
+
 A patch of a link that removes unused code (`bald-pe-incr-live`) works like this:
 
 - A full link records which definitions it left out, which object has each, and which objects refer to them (`bald-pe-incr-collected`).

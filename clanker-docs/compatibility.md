@@ -973,7 +973,9 @@ An output in a directory marked with `CACHEDIR.TAG` within seven levels
 `.out.bald-cache.d/`: the build tool owns that directory and removes it
 whole, and rustc deletes its output before every link, so Bald restores it
 from a copy kept beside the cache by a rename or clone, which needs the same
-file system (a 1.25 GB cache with that copy for one Rust binary). The
+file system (a 1.25 GB cache with that copy for one Rust binary). Cargo tags only a target
+directory that it made, so one that was there before, such as `mkdir D:\target`, is known by the
+`.cargo-lock` beside `deps/`, `build/` and `examples/`. The
 leading dot keeps the directory out of a build's `out.*`: Chromium's
 `reorder-imports.py` copies every `chrome.exe.*` beside it and could not
 copy a directory. For Cargo outputs in `build/<package>/<unit-hash>/out/`,
@@ -1664,6 +1666,17 @@ prefix and takes three bytes when replaced by a NOP.
   (ld64 also warns). ld64.lld refuses it.
 - Deduplication of identical functions runs only at `-O1` and above or with
   `-deduplicate`, not by default as in ld64.
+- Deduplication folds a local or hidden function only when every reference
+  to it is a branch, as ld64 does: the program may compare an address that
+  anything else takes. Auto-hidden weak definitions
+  (`.weak_def_can_be_hidden` in every copy, none private extern) and Swift
+  functions other than `@objc` thunks fold even then. Until 2026-12-25 Bald
+  ignored the references, so two such functions could compare equal. Where
+  ld64 folds more, Bald keeps two copies: exported Swift functions, a
+  function whose address only `-dead_strip`ped code takes, an auto-hidden one
+  whose address is taken through another local name, and functions whose
+  unwinding only `__eh_frame` describes. Bald also folds groups of mutually
+  recursive functions, which ld64 leaves apart.
 - Not done: `-static -pie` (ld64 slides a static PIE through local
   relocations); bald refuses it rather than writing a fixed image.
 - References to a symbol a dylib exports weak are weak-bound in every output

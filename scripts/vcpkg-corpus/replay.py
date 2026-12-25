@@ -160,7 +160,7 @@ def link_again(linker, link, paths, cwd, place, who):
 def one_unit(job):
     """Link all of a port's links again. For each what differs, and which of Microsoft's files were other ones."""
     (triplet, port), options, other = job
-    unit, work = dataset.read_unit(triplet, port), fresh(options.work/triplet/port)
+    unit, work = dataset.read_unit(triplet, port), fresh(options.work/triplet/(port if options.repeat == 1 else f"{port}.{os.getpid()}"))
     paths = Paths(work/"root", options.microsoft)
     (work/"files").mkdir()
     result = {"triplet": triplet, "port": port, "version": unit["version"], "bald": options.commit, "links": 0, "seconds": 0, "not repeated": [],
@@ -170,6 +170,9 @@ def one_unit(job):
         name = re.split(r"[\\/]", link["output"])[-1]
         if gone := [path for path in link["system"] if other.get(path) == "missing"]:
             result["not repeated"].append(f"{name} ({link['id']}): this machine lacks {', '.join(gone)}")
+            continue
+        if link.get("ltcg") and sys.platform != "win32":
+            result["not repeated"].append(f"{name} ({link['id']}): it has /GL objects, which need Microsoft's C2")
             continue
         lay_out(work, paths, present, link["files"], {sha for later in unit["links"][number+1:] for sha in later["files"].values()})
         cwd, place = paths.place(link["cwd"]), options.outputs/triplet/port/link["id"] if options.outputs else work/"out"/link["id"]
@@ -219,6 +222,8 @@ def one_unit(job):
             found = run.judge(about, seen)
             if problems := facts.broken(place/"bald"/name):
                 found.append(("broken image", about, problems))
+        if options.keep and any(not kind.startswith("note") for kind, *_ in found):
+            keep(options.keep/triplet/port/link["id"], place, name, seen["bald"])
         result["notes"] += sum(kind.startswith("note") for kind, *_ in found)
         result["problems"] += [{"kind": kind, "about": what, "rows": rows[:20]} for kind, what, rows in found if not kind.startswith("note")]
         if read:
@@ -236,6 +241,26 @@ def one_unit(job):
         path.write_bytes(gzip.compress(json.dumps(again, separators=(",", ":")).encode(), 9, mtime=0))
     result["status"] = "problems" if result["problems"] else "ok"
     return result
+
+
+def keep(into, place, name, first):
+    """Copy what Bald made of a link that differs, and read it again: other facts now mean that the file was not ready, or not readable, at first."""
+    if into.exists():
+        # An earlier repetition's.
+        into = into.with_name(f"{into.name}-{len(list(into.parent.glob(into.name+'*')))}")
+    into.mkdir(parents=True)
+    shutil.copyfile(place/"bald.rsp", into/"bald.rsp")
+    if (place/"bald").exists():
+        shutil.copytree(place/"bald", into/"bald")
+    if first is not None:
+        # From the copy, and by the reader that does not use dbghelp.
+        second = run.read_output(into, "bald", name)
+        pdbs = sorted((into/"bald").glob("*.pdb"))
+        count = lambda read: {key: len(read[key]) for key in ("functions", "publics", "error") if key in read}
+        run.save(into/"facts.json", {
+            "read again": {key: "same" if first.get(key) == value else "other" for key, value in second.items()},
+            "functions and publics": [len(read.get(f"debugger's {what}") or ()) for read in (first, second) for what in ("functions", "publics")],
+            "pdb_facts": {pdb.name: count(pdb_facts.debugger(into/"bald"/name, pdb)) for pdb in pdbs}})
 
 
 def only_publics(seen):
@@ -309,18 +334,22 @@ def main():
     parser.add_argument("--lld", type=Path, help="also link with this LLD, which must make what was recorded: a test of the machine")
     parser.add_argument("--wine", action="store_true", help="also load the DLLs and start the programs that Bald and --lld made, under Wine in a sandbox")
     parser.add_argument("--outputs", type=Path, help="keep what the linkers made here")
+    parser.add_argument("--keep", type=Path, help="copy Bald's output and command of each link that differs here")
+    parser.add_argument("--repeat", type=int, default=1, help="link each port this many times, to find what goes wrong only sometimes")
     parser.add_argument("--results", type=Path, help="write a JSON file for each unit here")
     parser.add_argument("--work", type=Path, default=dataset.ROOT/"replay")
     options = parser.parse_args()
     if bool(options.bald) == bool(options.reference) or options.reference and not options.results:
         parser.error("needs either --bald, or --reference with --results")
+    if options.repeat > 1 and (options.wine or options.reference or options.outputs):
+        parser.error("--repeat is only for comparisons with --bald, without --wine and --outputs")
     if options.wine and (WINDOWS or not options.lld or not options.bald):
         parser.error("--wine needs --bald and --lld, and is not for Windows")
     if options.accept_microsoft_license and not (options.microsoft/"crt").exists():
         get_microsoft(options.microsoft)
     if not WINDOWS and not (options.microsoft/"crt").exists():
         raise SystemExit(f"{options.microsoft} has no libraries of Microsoft's: --accept-microsoft-license downloads them, if you accept their licence")
-    for name in ("bald", "reference", "lld", "outputs", "results", "work", "microsoft"):
+    for name in ("bald", "reference", "lld", "outputs", "keep", "results", "work", "microsoft"):
         if getattr(options, name):
             setattr(options, name, getattr(options, name).resolve())
     if options.here:
@@ -345,8 +374,10 @@ def main():
     # On Windows ports share the original paths, so there one at a time.
     workers = 1 if WINDOWS else os.cpu_count()
     results = []
+    for path in [options.keep/unit[0]/unit[1] for unit in units] if options.keep else []:
+        shutil.rmtree(path, ignore_errors=True)
     with ProcessPoolExecutor(workers) as pool:
-        for result in pool.map(one_unit, [(unit, options, other) for unit in units]):
+        for result in pool.map(one_unit, [(unit, options, other) for unit in units for _ in range(options.repeat)]):
             results.append(result)
             print(f"## {result['triplet']} {result['port']}: {result['status']}, {result['links']} links in {result['seconds']:.1f} s, "
                   f"{result['notes']} known differences", flush=True)
@@ -359,7 +390,8 @@ def main():
     if options.wine:
         run_programs(options, results)
     if options.results:
-        for result in results:
+        # Of several repetitions, one with problems says more.
+        for result in sorted(results, key=lambda result: bool(result["problems"])):
             run.save(options.results/result["triplet"]/f"{result['port']}.json", result)
     bad = [result for result in results if result["status"] != "ok"]
     print(f"{sum(result['links'] for result in results)} links of {len(results)} units, {sum(len(result['not repeated']) for result in results)} not repeated; "

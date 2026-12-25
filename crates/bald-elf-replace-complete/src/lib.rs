@@ -75,6 +75,7 @@ pub fn complete<'a>(
 ) -> Result<Completed<'a>, String> {
     let (loaded, state) = (shelf.loaded, shelf.state);
     sooner::check_arrays(par, image, &changed)?;
+    bald_elf_replace_revived::merged::check(par, image, shelf, &changed)?;
     if let gc::Collection::Archive(selection) = gc {
         let unused = selection.apply(par, image, shelf, &mut changed)?;
         return Ok(Completed {

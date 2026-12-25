@@ -319,6 +319,25 @@ publication.
 | `/root/bald-tests-20261222.Q069woWP/batches/cap[a-z][0-9]*`, `private/capstore` beside `batches` | the later captures and their inputs |
 | `/root/bald-gentoo-20261220.YrRHPXbb/roc-build2`, with the same `capstore` | rocSPARSE, hipFFT and hipRAND |
 
+### Relinking everything (2026-12-25)
+
+All 380,359 saved links of the 9,951 packages were run with Bald
+`c2f15b26ae`. Bald linked 354,440 of them. Another 25,862 fail with the
+original linker too, and 45 that it refused now link. That leaves 12:
+
+| Links | Package | Cause |
+| --- | --- | --- |
+| 5 | syslinux | Bald refuses input that LLD turns into a broken program |
+| 3 | aflplusplus | the sandbox lacks LLVM 21's library; the original linker fails there too |
+| 2 | lapack, flexiblas | old records without the compiler's settings, so the sandbox has no `lto-wrapper` |
+| 2 | libcxx, libcxxabi | a Bald bug, fixed: in GNU mode it failed when a library named only in an object's `.deplibs` was missing. GNU ld ignores that section |
+
+It takes about two hours on 96 cores. Most of the last hour is ROCm's GPU
+code, where one link can run for minutes. Every link used to make its own
+network namespace. The kernel deletes those one at a time under a lock shared
+by the whole host, so 210,000 of them piled up and stalled networking calls for
+20 minutes. `relink.py` now makes one for the whole run.
+
 ## Pilot findings (2026-12-15)
 
 A random sample of 300 selected packages (seed 20261215) was built on a

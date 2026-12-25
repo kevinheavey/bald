@@ -39,16 +39,16 @@ pub fn loose_definitions(shelf: &Shelf<'_, '_, '_>, without: &FxHashSet<&str>) -
 /// (an archive, library or `--start-lib` group's): an object before it
 /// that asks for a name extracts the member that defines it under GNU ld's
 /// rules as well as LLD's. Told by the relink of its command line
-/// (`note_order`), 0 until then.
+/// (`note_order`), 0 until then. `assigned` are the names that `--defsym` defines.
 static FIRST_OTHER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-pub fn note_order(inputs: &[bald_args_common::Input<'_>]) {
+pub fn note_order(inputs: &[bald_args_common::Input<'_>], assigned: &[Vec<u8>]) {
     let object = |i: &bald_args_common::Input<'_>| {
         !i.lazy && matches!(&i.kind, bald_args_common::InputKind::File(p) if p.ends_with(".o"))
     };
     let first = inputs.iter().position(|i| !object(i)).unwrap_or(inputs.len());
     FIRST_OTHER.store(first, std::sync::atomic::Ordering::Relaxed);
-    bald_elf_replace_inputs::ahead::note(inputs);
+    bald_elf_replace_inputs::ahead::note(inputs, assigned);
     bald_elf_replace_places::note(inputs);
 }
 
@@ -369,6 +369,9 @@ pub fn transitions<'s>(
         // Telling this costs a look through every object's record.
         let absent = names.iter().copied().filter(|name| !held.contains(name)).collect();
         held.extend(loaded_definitions(par, shelf, changed, &absent).into_keys());
+        // A library's definition stands only while nothing asks for the name ahead of an archive before the library.
+        let imported = image.import_names(par);
+        held.extend(names.iter().filter(|name| imported.contains(*name)));
     }
     // LLD takes every name from the first archive that has it, whoever
     // asks and when, so only that member counts, unless the image has the
@@ -566,9 +569,15 @@ fn first_unselected(
             continue;
         };
         let members = std::cell::LazyCell::new(|| bald_elf_archive_patch::regular_members(data));
+        // (Another archive can be ahead of one that a script names. The first member of this one counts.)
+        let certain = scripts.certain(shelf, path);
+        let mut seen: FxHashSet<&[u8]> = FxHashSet::default();
         for (name, header) in symbols {
-            if !pending.remove(name) {
+            if !pending.contains(name) || !seen.insert(name) {
                 continue;
+            }
+            if certain {
+                pending.remove(name);
             }
             // (A member's bytes follow its header.)
             let body = data.as_ptr() as usize + header + 60;

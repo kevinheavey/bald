@@ -21,7 +21,7 @@ use bald_elf_replace_object::Object;
 use bald_elf_replace_old::stable;
 use bald_elf_replace_same_copies as same;
 use bald_elf_replace_spans::Spans;
-use bald_elf_types::{STB_GNU_UNIQUE, STB_LOCAL, STB_WEAK};
+use bald_elf_types::{SHT_FINI_ARRAY, SHT_INIT_ARRAY, STB_GNU_UNIQUE, STB_LOCAL, STB_WEAK};
 use bald_input_cache_format::EntryView;
 use bald_input_types::GsymMeta;
 use rayon::prelude::*;
@@ -186,7 +186,7 @@ pub fn settle<'a>(
         let differ: FxHashSet<Vec<u8>> = (groups.iter())
             .filter(|group| {
                 let here = here.entry(group.k).or_insert_with(|| same::Copies::of(&changed[group.k].object));
-                !same::copy(par, here, &there, &group.signature)
+                initializes(&owner, &group.signature) || !same::copy(par, here, &there, &group.signature)
             })
             .map(|group| group.signature.clone())
             .collect();
@@ -348,12 +348,12 @@ fn overtaken<'a>(
     let mut here = FxHashMap::default();
     for (first, groups) in firsts {
         let there = bald_elf_replace_drops::object(shelf, first).ok_or("an object with a first copy is unreadable")?;
-        let there = Object::parse_in(par, there, &shelf.copies)?;
-        let there = same::Copies::of(&there);
+        let object = Object::parse_in(par, there, &shelf.copies)?;
+        let there = same::Copies::of(&object);
         for n in groups {
             let (k, signature, _) = &own[n];
             let here = here.entry(*k).or_insert_with(|| same::Copies::of(&changed[*k].object));
-            if !same::copy(par, here, &there, signature) {
+            if initializes(&object, signature) || !same::copy(par, here, &there, signature) {
                 taken.push((n, first.clone()));
             }
         }
@@ -380,6 +380,18 @@ fn overtaken<'a>(
         added = true;
     }
     Ok(added)
+}
+
+/// Whether the group `signature` of `object` has an initializer: that of an inline variable, or of a template's, which
+/// clang puts there. One runs in the place of the object whose copy the link keeps, so no equal copy stands for it.
+fn initializes(object: &Object<'_>, signature: &[u8]) -> bool {
+    let array = |&i: &usize| {
+        let kind = object.elf.sections.get(i).map(|section| section.kind);
+        matches!(kind, Some(SHT_INIT_ARRAY | SHT_FINI_ARRAY))
+            || [&b".ctors"[..], b".dtors"].iter().any(|name| object.section_name(i).starts_with(name))
+    };
+    let mut groups = object.groups.iter().filter(|group| group.comdat && group.signature == signature);
+    groups.any(|group| group.members.iter().any(array))
 }
 
 /// Note that the image's copy of `group` stands for its object's own, which

@@ -1,6 +1,7 @@
 //! Relinks of links that bitcode takes part in.
 #![cfg(unix)]
 
+use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_macho::image::symbol_table;
 use bald_test_support_macho::macho::{Md, link_command};
 use std::collections::BTreeSet;
@@ -56,5 +57,28 @@ fn a_patched_lto_link_keeps_the_native_code_a_full_link_keeps() {
                 }
             }
         }
+    }
+}
+
+/// An LTO link strips dead code without `-dead_strip`, so `-why_live` reports; a
+/// relink that kept the output printed nothing.
+#[test]
+fn an_unchanged_lto_link_reports_why_live_again() {
+    let Some(t) = Md::with_tools() else { return };
+    let compiler = ["clang", "-target", "arm64-apple-macos14"];
+    let ir = t.compile(&compiler, "ir.c", "int g(int);\nint start(int x) { return g(x); }\n", &["-O1", "-flto"]);
+    let native = t.compile(&compiler, "native.c", "int g(int x) { return x + 1; }\n", &["-O1"]);
+    for step in ["the first link", "an unchanged link"] {
+        let output = link_command()
+            .args(["--incremental", "--stats", "--no-fork"])
+            .args(bald_test_support_incremental::dylib_args("arm64", "14", "/program"))
+            .args(["-exported_symbol", "_start", "-why_live", "_g"])
+            .args([&ir, &native])
+            .arg("-o")
+            .arg(t.path("out"))
+            .env("BALD_CACHE", t.path("cache"))
+            .checked_output();
+        let report = String::from_utf8_lossy(&output.stderr);
+        assert!(report.contains("_g from "), "{step}: {report}");
     }
 }

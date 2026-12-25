@@ -193,6 +193,38 @@ fn an_initializer_that_objects_share_runs_once() {
     h.step("a", &unit("a", 0, 0, 11), "full");
 }
 
+/// Clang puts the initializer of an inline variable, or of a template's, in the variable's COMDAT group. It runs in the
+/// place of the first object that has the group, whose own initializers may read the variable.
+#[test]
+fn an_inline_variables_initializer_runs_where_its_first_object_is() {
+    let Some(mut h) = history(&[]) else { return };
+    let shares = |name: &str, version: usize| {
+        unit(name, 1, 0, version)
+            + "extern int once; static int *volatile shared __attribute__((used)) = &once;\n\
+               __asm__(\".pushsection .bss.once,\\\"awG\\\",@nobits,once,comdat\\n.weak once\\n.type once,@object\\n\
+               .size once,4\\nonce: .zero 4\\n\
+               .section .rodata.once,\\\"aG\\\",@progbits,once,comdat\\n.Ltext: .string \\\"once\\\"\\n\
+               .section .text.once,\\\"axG\\\",@progbits,once,comdat\\n\
+               .Lrun: leaq .Ltext(%rip), %rdi\\njmp puts@PLT\\n\
+               .section .init_array,\\\"awG\\\",@init_array,once,comdat\\n.balign 8\\n.quad .Lrun\\n.popsection\");\n"
+    };
+    // `d` is the only one, then `b` is before it, then `a` before both, and they go again.
+    h.t.pie("d.c", &shares("d", 2));
+    h.unrouted();
+    for (name, source) in [
+        ("b", shares("b", 3)),
+        ("a", shares("a", 4)),
+        ("d", unit("d", 1, 0, 5)),
+        ("a", unit("a", 1, 0, 6)),
+        ("d", shares("d", 7)),
+        ("b", unit("b", 1, 0, 8)),
+        ("c", shares("c", 9)),
+    ] {
+        h.t.pie(&format!("{name}.c"), &source);
+        h.unrouted();
+    }
+}
+
 /// The same of archive members and `--start-lib` objects, whose signatures
 /// the link records apart from those of the objects it is given to load.
 #[test]

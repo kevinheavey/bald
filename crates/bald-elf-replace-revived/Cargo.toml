@@ -11,6 +11,8 @@ rust-version.workspace = true
 [dependencies]
 bald-elf-replace-input-order.workspace = true
 bald-elf-replace-drops.workspace = true
+bald-input-cache-fingerprint.workspace = true
+bald-input-cache-format.workspace = true
 bald-input-name.workspace = true
 bald-input-types.workspace = true
 rayon.workspace = true
@@ -18,8 +20,10 @@ bald-par.workspace = true
 bald-elf-replace.workspace = true
 bald-elf-replace-image.workspace = true
 bald-elf-replace-inputs.workspace = true
+bald-elf-replace-merged.workspace = true
 bald-elf-replace-object.workspace = true
 bald-elf-replace-old.workspace = true
+bald-elf-types.workspace = true
 bald-elf-replace-same-copies.workspace = true
 rustc-hash.workspace = true
 

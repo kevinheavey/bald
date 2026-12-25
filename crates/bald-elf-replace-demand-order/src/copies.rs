@@ -168,7 +168,8 @@ impl<'a> Shifted<'a> {
 }
 
 /// Whether the edit can have the link keep another definition of a name than it did, and that is not the same. A weak
-/// definition of an input that can load at another time can come before another input's then.
+/// definition of an input that can load at another time can come before another input's then. A member
+/// that was loaded for that name may not be loaded at all then.
 pub(super) fn contested(
     par: &bald_par::Par,
     Shifted { inputs, moving }: &Shifted<'_>,
@@ -176,7 +177,7 @@ pub(super) fn contested(
     ahead: impl Fn(&str) -> bool + Sync,
 ) -> Result<bool, String> {
     let key = |name: &[u8]| name_key(shelf.keys, name);
-    // What they define weakly and another input defines too, but none strongly, nor an object ahead of the archives.
+    // What they define and another input defines too. The copies count if none is strong, nor of an object ahead of the archives.
     let collect = |input: &Input<'_>, names: &mut dyn FnMut(&Key, bool)| {
         input.defines(|name, weak| {
             names(name, weak);
@@ -185,10 +186,8 @@ pub(super) fn contested(
     };
     let mut open: FxHashSet<u64> = FxHashSet::default();
     for (input, _) in inputs.iter().zip(moving).filter(|(_, moves)| **moves) {
-        collect(input, &mut |name, weak| {
-            if weak {
-                open.insert(name.2);
-            }
+        collect(input, &mut |name, _| {
+            open.insert(name.2);
         });
     }
     if open.is_empty() {
@@ -206,6 +205,26 @@ pub(super) fn contested(
     };
     let mut held: Vec<(Key, bool, usize)> = par.iter(inputs).enumerate().flat_map_iter(holds).collect();
     held.sort_unstable();
+    // The one of several members that comes first can keep the others out, if something asks for the name.
+    let lazily = |of: &&[(Key, bool, usize)]| {
+        let settled = of.iter().any(|&(_, wins, i)| wins && !inputs[i].asked);
+        !settled && of.iter().filter(|&&(.., i)| inputs[i].asked).count() > 1
+    };
+    let mut risky: FxHashSet<u64> = held.chunk_by(|a, b| a.0 == b.0).filter(lazily).map(|of| of[0].0.2).collect();
+    if !risky.is_empty() {
+        let mut asked: FxHashSet<u64> = FxHashSet::default();
+        inputs.iter().for_each(|input| {
+            input.asks(&mut |name| {
+                if risky.contains(&name) {
+                    asked.insert(name);
+                }
+            });
+        });
+        risky = asked;
+    }
+    if !risky.is_empty() && !bald_elf_replace_still_loaded::all(par, shelf, changed, &risky) {
+        return Ok(true);
+    }
     let contested = held.chunk_by(|a, b| a.0 == b.0).filter(|of| of.len() > 1 && !of.iter().any(|&(_, wins, _)| wins));
     let contested: Vec<(Key, usize)> = contested.flatten().map(|&(name, _, i)| (name, i)).collect();
     if contested.is_empty() {

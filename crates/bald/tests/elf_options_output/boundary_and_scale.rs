@@ -176,6 +176,54 @@ fn a34_scale_02_script_output_section_lookup_is_linear() {
     }
 }
 
+/// Link with `small` and with eight times as many definitions, which `write` puts in a file for `option`.
+fn definitions_link_in_linear_time(name: &str, option: &str, small: usize, write: fn(usize) -> String) {
+    skip_unless!(available("as"), "skipping: GNU as is missing");
+    let dir = scratch(name);
+    std::fs::write(dir.join("a.s"), ".globl _start\n_start: ret\n").unwrap();
+    ok(&run(&dir, "as", &["a.s", "-o", "a.o"]), "as");
+    let [small, large] = [("small", small), ("large", small * 8)].map(|(file, count)| {
+        std::fs::write(dir.join(file), write(count)).unwrap();
+        fastest(&dir, "ld", &[("BALD_CACHE", "0")], &["a.o", &format!("{option}{file}")], file)
+    });
+    let ratio = large.as_secs_f64() / small.as_secs_f64();
+    assert!(ratio < 24.0, "8x the definitions took {ratio:.1}x as long ({small:?} -> {large:?})");
+}
+
+/// GNU ld 2.44 links 20,000 aliases in 0.2 s. Bald took 5.5 s.
+#[test]
+fn many_defsym_aliases_link_in_linear_time() {
+    definitions_link_in_linear_time("aliases", "@", 5_000, |count| {
+        (0..count).map(|i| format!("--defsym=a{i}=_start\n")).collect()
+    });
+}
+
+/// Bald compared each expression's names with every alias.
+#[test]
+fn many_defsym_aliases_and_expressions_link_in_linear_time() {
+    definitions_link_in_linear_time("mixed", "@", 10_000, |count| {
+        (0..count).map(|i| format!("--defsym=a{i}=_start{}\n", if i % 2 == 0 { "" } else { "+1" })).collect()
+    });
+}
+
+/// For each assignment that reads a name which the script assigns later, Bald went through all assignments.
+#[test]
+fn many_reads_of_a_later_assignment_link_in_linear_time() {
+    definitions_link_in_linear_time("later", "-T", 20_000, |count| {
+        let assignments: String = (0..count).map(|i| format!("a{i} = later + {i};\n")).collect();
+        assignments + "SECTIONS { . = 0x400000 + SIZEOF_HEADERS; later = .; .text : { *(.text) } }\n"
+    });
+}
+
+/// Bald looked through the script for an output section for each undefined name that it reads.
+#[test]
+fn many_reads_of_undefined_names_link_in_linear_time() {
+    definitions_link_in_linear_time("undefined", "-T", 10_000, |count| {
+        let provided: String = (0..count).map(|i| format!("PROVIDE(a{i} = DEFINED(b{i}) ? b{i} : 7);\n")).collect();
+        provided + "SECTIONS { . = 0x400000 + SIZEOF_HEADERS; .text : { *(.text) } }\n"
+    });
+}
+
 /// A stand-in SDK whose libSystem stub exports `dyld_stub_binder`.
 fn macho_sdk(dir: &Path) -> PathBuf {
     let root = dir.join("sdk");

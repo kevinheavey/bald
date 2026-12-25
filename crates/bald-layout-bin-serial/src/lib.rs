@@ -28,8 +28,9 @@ use bald_layout_script_types::OutSecs;
 use bald_layout_types::LinkWarning;
 use bald_merge_eligibility::is_mergeable;
 use bald_script_expr::Expr;
-use bald_script_sections::{Command, Sections};
+use bald_script_sections::{Command, OutputSection as Output, Sections};
 use rayon::prelude::{IndexedParallelIterator, ParallelIterator};
+use rustc_hash::FxHashSet;
 #[inline(always)]
 pub fn bin<'link, const COMMON: bool>(
     par: &bald_par::Par,
@@ -63,22 +64,9 @@ enum Item<'o, 'link> {
 const STARTUP_ARRAYS: [&[u8]; 3] = [b".preinit_array", b".init_array", b".fini_array"];
 
 /// The startup arrays that `script` describes, but that what it does not put there may not fit: one that takes
-/// thread-local data, is in an overlay, has an address as well as a region, or comes before something at a fixed
-/// address or with a load address.
+/// thread-local data, is in an overlay, has an address as well as a region, or comes before something that does not
+/// move when the array grows.
 fn confined_arrays(script: &Sections) -> Vec<&'static [u8]> {
-    let fixed = |expression: &Expr| {
-        !expression.any(&|node| {
-            matches!(node, Expr::Dot | Expr::Sym(_) | Expr::Addr(_) | Expr::LoadAddr(_) | Expr::SizeOf(_))
-                // These read the address so far too.
-                || matches!(node, Expr::Align(None, _) | Expr::DataSegmentAlign(..) | Expr::DataSegmentRelroEnd(..))
-        })
-    };
-    let confines = |command: &Command| match command {
-        Command::Output(output) => output.at.is_some() || output.addr.as_ref().is_some_and(fixed),
-        Command::Assign(assignment) => assignment.is_dot() && fixed(&assignment.expr),
-        Command::Assert(..) | Command::Discard(_) => false,
-    };
-    let last = script.commands().iter().rposition(confines);
     let takes_tls = |command: &Command| {
         let mut patterns = command.input_specs().flat_map(|spec| spec.sections());
         patterns.any(|pattern| pattern.matches(b".tdata") || pattern.matches(b".tbss"))
@@ -87,16 +75,61 @@ fn confined_arrays(script: &Sections) -> Vec<&'static [u8]> {
     for (index, command) in script.commands().iter().enumerate() {
         if let Some(output) = command.output()
             && let Some(name) = STARTUP_ARRAYS.into_iter().find(|name| *name == output.name.as_bytes())
-            && (last.is_some_and(|last| index < last)
-                || output.at.is_some()
+            && (output.at.is_some()
                 || output.overlay.is_some()
                 || output.addr.is_some() && output.region.is_some()
-                || takes_tls(command))
+                || takes_tls(command)
+                || holds_back(output, &script.commands()[index + 1..]))
         {
             arrays.push(name);
         }
     }
     arrays
+}
+
+/// Whether one of the commands `after` a startup array has a load address, or an address that stays as it is when the
+/// array grows: a constant, or one computed from what is in front.
+fn holds_back(array: &Output, after: &[Command]) -> bool {
+    // The later sections, and the symbols that hold an address behind the array.
+    let (mut sections, mut symbols) = (FxHashSet::default(), FxHashSet::default());
+    for command in after {
+        let moves = |expression: &Expr, symbols: &FxHashSet<&[u8]>| {
+            expression.any(&|node| {
+                if let Expr::Sym(name) = node {
+                    symbols.contains(name.as_bytes())
+                } else if let Expr::Addr(name) | Expr::LoadAddr(name) = node {
+                    sections.contains(name.as_bytes())
+                } else if let Expr::SizeOf(name) = node {
+                    *name == array.name
+                } else {
+                    // These read the address so far too.
+                    matches!(node, Expr::Dot | Expr::Align(None, _))
+                        || matches!(node, Expr::DataSegmentAlign(..) | Expr::DataSegmentRelroEnd(..))
+                }
+            })
+        };
+        let held = match command {
+            Command::Output(output) => {
+                output.at.is_some() || output.addr.as_ref().is_some_and(|address| !moves(address, &symbols))
+            }
+            Command::Assign(assignment) => assignment.is_dot() && !moves(&assignment.expr, &symbols),
+            Command::Assert(..) | Command::Discard(_) => false,
+        };
+        if held {
+            return true;
+        }
+        for assignment in command.assignments().filter(|assignment| !assignment.is_dot()) {
+            if moves(&assignment.expr, &symbols) {
+                symbols.insert(assignment.name.as_bytes());
+            } else {
+                symbols.remove(assignment.name.as_bytes());
+            }
+        }
+        if let Some(output) = command.output() {
+            sections.insert(output.name.as_bytes());
+        }
+    }
+    false
 }
 
 /// Receives a file's items in input order.

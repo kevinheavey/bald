@@ -142,7 +142,8 @@ fn goal<'a>(shelf: &'a Shelf<'_, '_, '_>, key: String) -> Option<Goal<'a>> {
 
 type Entry<'a> = (&'a &'a [u8], &'a bald_input_cache_format::EntryView<'a>);
 
-/// Of each goal, whether an object ahead asks for a name that only it defines, and the members that do.
+/// Of each goal, whether an object ahead asks for a name that only it defines, or it before the others, and the members
+/// that ask for one that only it does.
 fn round(
     par: &bald_par::Par,
     shelf: &Shelf<'_, '_, '_>,
@@ -214,12 +215,29 @@ fn round(
     }
     let lengths = texts.keys().fold(0u64, |lengths, name| lengths | 1 << (name.len() % 64));
     let text = |name: &[u8]| (lengths >> (name.len() % 64) & 1 != 0).then(|| texts.get(name).copied()).flatten();
+    // An object, a library or an option can define a name ahead of all archives.
+    let of_archive = |key: &str| archive_of(key).is_some_and(|of| archives(shelf).any(|path| path == of));
+    let defines = found.iter().filter(|(key, _, says)| matches!(says, Says::Defines) && !of_archive(key));
+    let mut elsewhere: FxHashSet<u64> = defines.map(|&(_, hash, _)| hash).collect();
+    elsewhere.extend(shelf.assigned().iter().filter_map(|name| text(name)));
+    // Which archive comes first of those with a member that defines a name, and which goal that member is.
+    let scripts = bald_elf_replace_places::Scripts::read(par, shelf).ok()?;
+    let mut first: FxHashMap<u64, (usize, Option<usize>)> = FxHashMap::default();
     for path in archives(shelf) {
         let data = shelf.others.mapped(shelf.others.now(path)).1?;
         for (name, header) in bald_ar::gnu_symbols(data)? {
             let Some(hash) = text(name) else { continue };
             if goal_of(&hash).is_none_or(|k| (goals[k].archive, goals[k].header) != (path, header)) {
                 spoiled.insert(hash);
+            }
+            let at = scripts.earliest(shelf, path);
+            let goal = goals.iter().position(|goal| (goal.archive, goal.header) == (path, header));
+            let goal = goal.filter(|_| scripts.certain(shelf, path));
+            let sooner = first.entry(hash).or_insert((at, goal));
+            match at.cmp(&sooner.0) {
+                std::cmp::Ordering::Less => *sooner = (at, goal),
+                std::cmp::Ordering::Equal if sooner.1 != goal => sooner.1 = None,
+                std::cmp::Ordering::Equal | std::cmp::Ordering::Greater => {}
             }
         }
     }
@@ -232,15 +250,20 @@ fn round(
         let Some(table) = elf.sections.iter().position(|section| section.kind == SHT_DYNSYM) else { continue };
         for symbol in elf.symbols(par, table)? {
             if symbol.binding() != STB_LOCAL && symbol.shndx != u32::from(SHN_UNDEF) {
-                spoiled.extend(text(elf.symbol_name(table, symbol)?));
+                elsewhere.extend(text(elf.symbol_name(table, symbol)?));
             }
         }
     }
     if !shelf.others.loose_defining(par, &|name| texts.contains_key(name)).ok()?.is_empty() {
         return None;
     }
+    spoiled.extend(&elsewhere);
     let mut out: Vec<(bool, Vec<String>)> = goals.iter().map(|_| (false, Vec::new())).collect();
     for (key, hash, _) in found.into_iter().filter(|(.., says)| matches!(says, Says::Asks)) {
+        // An object ahead of all archives with the name has the first one's member loaded. Nothing else defines it by then.
+        if let Some(&(_, Some(k))) = first.get(&hash).filter(|_| !elsewhere.contains(&hash) && !key.ends_with(')')) {
+            out[k].0 |= shelf.order.get(&key).is_some_and(|&at| at < goals[k].at);
+        }
         let Some(k) = goal_of(&hash).filter(|_| !spoiled.contains(&hash)) else { continue };
         // GNU ld takes a member only for what was asked for when it comes to the archive, or by another member of it.
         let in_time = |place: Option<usize>, last: usize| place.is_some_and(|at| shelf.context.lld() || at <= last);

@@ -59,14 +59,39 @@ impl<'a> Scripts<'a> {
     }
     /// The first place that the archive at `path` can have.
     pub fn earliest(&self, shelf: &Shelf<'_, '_, '_>, path: &str) -> usize {
-        shelf.place(path).unwrap_or(self.first)
+        // (A script can name an archive that the command line also has, further on.)
+        match shelf.place(path) {
+            Some(at) if self.names(path) => at.min(self.first),
+            Some(at) => at,
+            None => self.first,
+        }
+    }
+    /// Whether only the command line tells the place of the archive at `path`. One that a script names can be behind
+    /// others that it names, too.
+    pub fn certain(&self, shelf: &Shelf<'_, '_, '_>, path: &str) -> bool {
+        shelf.place(path).is_some() && !self.names(path)
+    }
+    /// Whether a script may name the archive or the library at `path`.
+    pub fn names(&self, path: &str) -> bool {
+        let file = path.rsplit('/').next().unwrap_or(path);
+        let ending = |name: &str| name.find(".so").or_else(|| name.strip_suffix(".a").map(str::len));
+        let library = file.strip_prefix("lib").and_then(|name| name.get(..ending(name)?));
+        let searched = library.map(|name| format!("-l{name}"));
+        // (`-lgcc` is not `-lgcc_s`.)
+        let ends = |byte: &u8| !byte.is_ascii_alphanumeric() && !b"_-+.".contains(byte);
+        self.texts.iter().any(|text| {
+            memchr::memmem::find(text, file.as_bytes()).is_some()
+                || searched.as_ref().is_some_and(|name| {
+                    let mut found = memchr::memmem::find_iter(text, name.as_bytes());
+                    found.any(|at| text.get(at + name.len()).is_none_or(ends))
+                })
+        })
     }
     /// The place of the archive at `path`, if the link looks through it there and never again.
     pub fn once(&self, path: &str) -> Option<usize> {
         let file = path.rsplit('/').next().unwrap_or(path);
         let library = file.strip_prefix("lib").and_then(|name| name.strip_suffix(".a"));
-        let named = library.unwrap_or(file).as_bytes();
-        if self.texts.iter().any(|text| memchr::memmem::find(text, named).is_some()) {
+        if self.names(path) {
             return None;
         }
         let key = stable(path);

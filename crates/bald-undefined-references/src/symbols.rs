@@ -36,13 +36,16 @@ pub(crate) struct Symbols {
     sized: Vec<(Start, u64, u64)>,
     /// Named functions and untyped symbols.
     functions: Vec<Function>,
+    /// The functions among them. Labels in one can be many.
+    typed: Vec<Function>,
     /// The last answer of [`Self::preceding`], its end cut at a later symbol.
     last: Cell<Option<Function>>,
 }
 
 impl Symbols {
     pub(crate) fn of(object: &ObjectFile<'_>) -> Self {
-        let mut found = Self { source: None, sized: Vec::new(), functions: Vec::new(), last: Cell::new(None) };
+        let mut found =
+            Self { source: None, sized: Vec::new(), functions: Vec::new(), typed: Vec::new(), last: Cell::new(None) };
         for (index, sym) in object.symbols.iter().enumerate() {
             let kind = sym.sym_type();
             if kind == STT_FILE && found.source.is_none() {
@@ -70,6 +73,7 @@ impl Symbols {
     /// Order the symbols and fill in how far each one's predecessors reach.
     fn finish(&mut self) {
         self.functions.sort_unstable_by_key(|function| function.start);
+        self.typed = self.functions.iter().filter(|function| function.typed).copied().collect();
         self.sized.sort_unstable();
         let mut furthest = (0, 0);
         for ((section, ..), end, reach) in &mut self.sized {
@@ -91,9 +95,8 @@ impl Symbols {
     /// The function whose bytes hold `offset`, the first in table order of
     /// several at one address. Labels may lie between; functions do not nest.
     pub(crate) fn function(&self, section: usize, offset: u64) -> Option<usize> {
-        let before = self.functions.partition_point(|f| (f.start.0, f.start.1) <= (section, offset));
-        let mut functions =
-            self.functions[..before].iter().rev().take_while(|f| f.start.0 == section).filter(|f| f.typed).peekable();
+        let before = self.typed.partition_point(|f| (f.start.0, f.start.1) <= (section, offset));
+        let mut functions = self.typed[..before].iter().rev().take_while(|f| f.start.0 == section).peekable();
         let value = functions.peek()?.start.1;
         functions.take_while(|f| f.start.1 == value).filter(|f| f.end > offset).map(|f| f.start.2).last()
     }
@@ -146,6 +149,10 @@ mod tests {
     use super::{Function, Symbols};
     use std::cell::Cell;
 
+    fn empty() -> Symbols {
+        Symbols { source: None, sized: Vec::new(), functions: Vec::new(), typed: Vec::new(), last: Cell::new(None) }
+    }
+
     #[test]
     fn enclosing_agrees_with_a_scan_of_the_table() {
         let mut seed = 7u64;
@@ -156,7 +163,7 @@ mod tests {
         for _ in 0..200 {
             let table: Vec<(usize, u64, u64)> =
                 (0..next(12)).map(|_| (next(3) as usize, next(20), 1 + next(9))).collect();
-            let mut symbols = Symbols { source: None, sized: Vec::new(), functions: Vec::new(), last: Cell::new(None) };
+            let mut symbols = empty();
             for (index, &(section, value, size)) in table.iter().enumerate() {
                 symbols.sized.push(((section, value, index), value + size, 0));
             }
@@ -231,7 +238,7 @@ mod tests {
         for _ in 0..2000 {
             let table: Vec<(usize, u64, u64, bool)> =
                 (0..next(12)).map(|_| (next(2) as usize, next(20), next(9), next(2) == 0)).collect();
-            let mut symbols = Symbols { source: None, sized: Vec::new(), functions: Vec::new(), last: Cell::new(None) };
+            let mut symbols = empty();
             for (index, &(section, value, size, typed)) in table.iter().enumerate() {
                 symbols.functions.push(Function { start: (section, value, index), end: value + size.max(1), typed });
             }
@@ -242,5 +249,24 @@ mod tests {
                 assert_eq!(symbols.preceding(section, offset), bfd.find(&table, section, offset), "{table:?}");
             }
         }
+    }
+
+    #[test]
+    fn a_function_is_found_behind_many_labels() {
+        const LABELS: usize = 400_000;
+        let function = |value: usize, typed: bool, size: u64| Function {
+            start: (0, value as u64, value),
+            end: value as u64 + size,
+            typed,
+        };
+        let mut symbols = empty();
+        symbols.functions.push(function(0, true, LABELS as u64));
+        symbols.functions.extend((1..LABELS).map(|value| function(value, false, 1)));
+        symbols.finish();
+        // Each search walked over all labels in between, which took a minute.
+        let start = std::time::Instant::now();
+        assert!((0..LABELS as u64).all(|offset| symbols.function(0, offset) == Some(0)));
+        assert!(start.elapsed().as_secs() < 10, "{:?}", start.elapsed());
+        assert_eq!(symbols.function(0, LABELS as u64), None);
     }
 }

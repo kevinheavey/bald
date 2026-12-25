@@ -87,6 +87,27 @@ pub fn record(uuid: [u8; 16], source: &PatchSource<'_>) -> Option<IncrState> {
                 continue;
             };
             if folded(id) {
+                // A label of a losing copy names the copy selected instead,
+                // which another object may hold: record it as an empty
+                // atom's, whose address tells no patch whose label it is.
+                if source.folds.get(&id).is_some_and(|kept| kept.object() != id.object())
+                    && by_atom[atom_index].iter().any(|&symbol| {
+                        let symbol = &object.symbols[symbol];
+                        !symbol.is_ext() && !bald_macho_core::is_temporary_name(object.sym_name(symbol))
+                    })
+                {
+                    atoms.push(AtomState {
+                        key: atom_key(object, atom_index, *rank - 1, &by_atom[atom_index]),
+                        addr: link.sections.get(placement.out_sec.index())?.addr + placement.offset,
+                        size: 0,
+                        slot: 0,
+                        out_sec: u32::try_from(placement.out_sec.index()).ok()?,
+                        section_attrs: atom.flags & !bald_macho_types::SECTION_TYPE,
+                        pinned: true,
+                        shared: false,
+                        end_label: true,
+                    });
+                }
                 continue;
             }
             let section = link.sections.get(placement.out_sec.index())?;

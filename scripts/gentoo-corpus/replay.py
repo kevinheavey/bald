@@ -424,8 +424,8 @@ if [ "$lto1" = lto1 ] && [ -x "${1%/*}/lto1" ]; then
   if [ "$as" = as ]; then as=$(command -v as); fi
 fi
 # make runs the partitions for -flto=N and auto. Bald hands the plugin a
-# /bin/sh proxy for lto-wrapper that may also run mkdir, ln and cp.
-extra=$(for p in make sh mkdir ln cp; do command -v $p; done)
+# /bin/sh proxy for lto-wrapper that may also run mkdir, ln, cp and cat.
+extra=$(for p in make sh mkdir ln cp cat; do command -v $p; done)
 for f in "$drv" "$lto1" "$as" $extra "$@"; do
   echo "prog $f"
   ldd "$f" 2>&1 | while read -r a b c d; do
@@ -695,7 +695,8 @@ def replay_record(args, tool: Path, prefix: list[str], record: dict, name: str) 
         if getattr(args, "llvm_plugin", None):
             env = [*env, "--setenv", "BALD_LLVM_PLUGIN", "/corpus-tool/lib/LLVMgold.so"]
         cmd = [
-            "bwrap", "--unshare-all", "--die-with-parent", "--new-session",
+            "bwrap", "--unshare-all", *(["--share-net"] if getattr(args, "offline", False) else []),
+            "--die-with-parent", "--new-session",
             "--bind", str(root), "/", "--ro-bind", str(tool), "/corpus-tool", *lto_binds,
             "--dev", "/dev", "--proc", "/proc", "--chdir", record["cwd"],
             "--clearenv", *env, "--setenv", "LC_ALL", "C",

@@ -119,12 +119,16 @@ pub struct Attempt<'a> {
     property_options: bald_elf_replace_properties::Options,
     provided: rustc_hash::FxHashSet<Vec<u8>>,
     required: rustc_hash::FxHashSet<Vec<u8>>,
+    /// The names `--defsym` defines.
+    assigned: Vec<Vec<u8>>,
     /// The names `--defsym` gives another name to.
     aliased: rustc_hash::FxHashSet<Vec<u8>>,
     /// The options let an executable's strong references stay undefined.
     ignores_undefined: bool,
     inputs: &'a [bald_args_common::Input<'a>],
     exports: Option<std::sync::Arc<exports::Policy>>,
+    /// The archives of `--exclude-libs`.
+    excluded: &'a [String],
     /// The link's version script, which makes the names it does not keep
     /// global local.
     script: Option<std::sync::Arc<bald_version_script::VersionScript>>,
@@ -341,12 +345,17 @@ fn attempt<'cmd>(
             bald_args_elf::SectionOrder::Shuffle(_) | bald_args_elf::SectionOrder::ShuffleMatching(_)
         ),
         required,
+        assigned: (elf.dynamic.defsyms.iter().map(|(name, _)| name))
+            .chain(elf.dynamic.defsym_aliases.iter().map(|(name, _)| name))
+            .map(|name| name.as_bytes().to_vec())
+            .collect(),
         aliased: elf.dynamic.defsym_aliases.iter().map(|(_, name)| name.as_bytes().to_vec()).collect(),
         ignores_undefined: output != FinalImage::Shared
             && (!elf.linking.unresolved.checks_object_undefined(elf.output_kind, false)
                 || !elf.linking.ignore_unresolved.is_empty()),
         inputs: &args.common.inputs,
         exports,
+        excluded: &elf.dynamic.exclude_libs,
         script,
         provided: elf
             .dynamic
@@ -493,7 +502,8 @@ fn place(
         bald_elf_replace_arrays::priorities(state.as_ref().map(|state| &state.arrays), noted)
     });
     let eager = bald_elf_replace_demand_order::positions(attempt.inputs);
-    bald_elf_replace_demand::archive::note_order(attempt.inputs);
+    bald_elf_replace_demand::archive::note_order(attempt.inputs, &attempt.assigned);
+    let directly = |key: &str| eager.contains_key(&bald_elf_replace_old::stable(key));
     let reach = if attempt.gc.enabled() {
         parsed.kept = bald_elf_replace_kept::Kept::read_with_empty(snapshot).map(std::sync::Arc::new);
         bald_elf_replace_reach::Reach::read(cache_path, &loaded.generation)
@@ -707,6 +717,7 @@ fn place(
             return Err("a link that sorts sections by name places a changed object's thread-local data afresh".into());
         }
         bald_elf_replace_writable::preflight(par, changed, attempt.gc.enabled(), parsed.tls_calls)?;
+        bald_elf_replace_unloaded::weakened(par, &shelf, changed)?;
         bald_elf_replace_demand_order::unchanged(
             par,
             (loaded, &shelf),
@@ -743,6 +754,10 @@ fn place(
         }
         if attempt.lld {
             bald_elf_replace_ctf::unchanged(&parsed.elf, loaded, changed)?;
+        }
+        exports::crossing(&parsed, changed, (attempt.lld, attempt.excluded, &directly))?;
+        if attempt.localizes {
+            bald_elf_replace_localized::assigned(par, &parsed, changed.iter().map(|c| &c.object), &attempt.assigned)?;
         }
         let replan = bald_elf_replace_replan::Slot::default();
         let names = 'plan: loop {
@@ -906,10 +921,17 @@ fn place(
     };
     let changed = checked.changes();
     shelf.others.none_wanted(par, &patched.unexported)?;
+    if !attempt.lld && parsed.dynsym.is_some() {
+        let names = (&attempt.script, attempt.excluded, &directly as _);
+        shelf.others.none_withheld(par, exports::withheld((&parsed, &patched.state), changed, names))?;
+    }
     let placed = patched.state.objects.iter().filter(|object| changed.iter().any(|c| c.key == object.key));
     let placed = placed.flat_map(|object| &object.names).map(|name| (name.name.as_slice(), name.visibility)).collect();
     bald_elf_replace_imports::constrained(par, &parsed, keys, changed, &shelf, placed)?;
     bald_elf_replace_needed::unchanged(par, &parsed, &shelf, changed, (&unimported, patched_in))?;
+    if !attempt.lld && !shared {
+        bald_elf_replace_weak::rebound::check(par, &parsed, &shelf, changed)?;
+    }
     if !attempt.lld {
         let ctf_inputs: Vec<_> = changed.iter().map(|input| (input.key.as_str(), input.object.elf.data)).collect();
         bald_elf_ctf::relink::replace(par, context, &parsed.elf, &ctf_inputs, &mut patched)
@@ -965,14 +987,7 @@ fn place(
     let saved = provisional.write_and_publish(par, &state, cache_path, attempt.parallel, cache, write)?;
     timer.phase("replace-write");
     commit(par, cache, &attempt.changes, &dirty, saved.and_then(|record| record.revision));
-    if attempt.stats {
-        let of = |area: bald_elf_replace_spans::cursor::Area| format!("{} of {}", area.used(), area.capacity());
-        let (code, constants, data, relocated) = (of(state.code), of(state.rodata), of(state.data), of(state.relro));
-        let _ = writeln!(
-            std::io::stderr(),
-            "bald: patch segments: code {code}, read-only {constants}, data {data}, relocated {relocated} bytes"
-        );
-    }
+    capacity::report(attempt.stats, &state);
     if saved.is_some()
         && let Some(update) = update
     {

@@ -575,3 +575,144 @@ fn a_library_comes_with_the_first_reference_ahead_of_it() {
         assert_eq!(link(&["-Wl,--incremental"], "out"), expected, "the object behind still asks: {still}");
     }
 }
+
+/// A script ahead names a library under `AS_NEEDED` that the command line gives again later. A new reference takes it
+/// there, not the library between them that the image names.
+#[test]
+fn a_new_reference_takes_a_library_that_an_earlier_script_names() {
+    skip_unless!(available("gcc"), "skipping: gcc not available");
+    for linker in ["-fuse-ld=bfd", "-O1"] {
+        let temp = gnu_dir();
+        let dir = temp.path();
+        bald_as(dir, "ld.bfd");
+        for (name, text) in [
+            ("first", "int offered(void) { return 100; }\n"),
+            ("second", "int offered(void) { return 200; }\nint kept(void) { return 0; }\n"),
+        ] {
+            let source = format!("{name}.c");
+            std::fs::write(dir.join(&source), text).unwrap();
+            let library = format!("lib{name}.so");
+            let output = gcc(dir, &["-shared", "-fPIC", &source, "-o", &library, &format!("-Wl,-soname,{library}")]);
+            assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        }
+        std::fs::write(dir.join("libscript.so"), "INPUT ( AS_NEEDED ( -lfirst ) )\n").unwrap();
+        compile(dir, "main.c", MAIN);
+        compile(dir, "other.c", "int other(void) { return 0; }\n");
+        let bin = format!("-B{}", dir.display());
+        let link = |more: &[&str], out: &str| {
+            let objects = ["main.o", "value.o", "other.o", "-L.", "-lscript", "-lsecond", "-Wl,--as-needed", "-lfirst"];
+            let options = ["-pie", &bin, linker, "-Wl,-rpath,."];
+            let output = gcc(dir, &[&options[..], &objects, more, &["-o", out]].concat());
+            assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+            let output = Command::new(dir.join(out)).current_dir(dir).output().unwrap();
+            String::from_utf8(output.stdout).unwrap()
+        };
+        for (value, expected) in
+            [("kept() + 1", "1\n"), ("kept() + 2 + 3 * 7", "23\n"), ("offered() + kept()", "100\n")]
+        {
+            compile(
+                dir,
+                "value.c",
+                &format!("int offered(void), kept(void);\nint value(void) {{ return {value}; }}\n"),
+            );
+            assert_eq!(link(&[], "fresh"), expected, "{linker}: the fresh link of {value}");
+            assert_eq!(link(&["-Wl,--incremental"], "out"), expected, "{linker}: the relink of {value}");
+        }
+    }
+}
+
+/// `--exclude-libs` hides what an archive defines. A function that moves into the archive is exported no more, and one
+/// that moves out of it is.
+#[test]
+fn a_function_that_moves_into_an_excluded_archive_is_exported_no_more() {
+    skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
+    let temp = gnu_dir();
+    let dir = temp.path();
+    bald_as(dir, "ld.bfd");
+    bald_as(dir, "ld.lld");
+    compile(
+        dir,
+        "main.c",
+        "#define _GNU_SOURCE\n#include <dlfcn.h>\n#include <stdio.h>\nint kept(int), moves(int);\n\
+         int main(void) { printf(\"%d %d\\n\", kept(0) + moves(1), dlsym(RTLD_DEFAULT, \"moves\") != 0); }\n",
+    );
+    let bin = format!("-B{}", dir.display());
+    let moves = "int moves(int a) { return a; }\n";
+    let kept = "int kept(int a) { return a; }\n";
+    for linker in ["-fuse-ld=bfd", "-fuse-ld=lld"] {
+        for (own, member, expected) in [(moves, "", "1 1\n"), ("", moves, "1 0\n"), (moves, "", "1 1\n")] {
+            compile(dir, "own.c", &format!("int own;\n{own}"));
+            compile(dir, "member.c", &format!("{kept}{member}"));
+            let _ = std::fs::remove_file(dir.join("libreg.a"));
+            assert!(
+                Command::new("ar").current_dir(dir).args(["rcs", "libreg.a", "member.o"]).status().unwrap().success()
+            );
+            for (out, more) in [("fresh", &[][..]), (&linker[1..], &["-Wl,--incremental"])] {
+                let objects = ["main.o", "own.o", "libreg.a", "-ldl"];
+                let options = ["-pie", "-rdynamic", "-Wl,--exclude-libs=ALL", &bin, linker];
+                let output = gcc(dir, &[&options[..], &objects, more, &["-o", out]].concat());
+                assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+                let output = Command::new(dir.join(out)).output().unwrap();
+                assert_eq!(String::from_utf8(output.stdout).unwrap(), expected, "{linker}: {out}");
+            }
+        }
+    }
+}
+
+/// GNU ld refuses a hidden definition that a library asks for, unless it collects it. An edit that uses it first is
+/// refused as well.
+#[test]
+fn a_hidden_function_that_a_library_asks_for_is_refused_once_it_is_used() {
+    skip_unless!(available("gcc"), "skipping: gcc not available");
+    let temp = gnu_dir();
+    let dir = temp.path();
+    bald_as(dir, "ld.bfd");
+    std::fs::write(dir.join("asks.c"), "int late(int);\nint asks(int a) { return late(a); }\n").unwrap();
+    // (GNU ld's own `-shared` leaves the name undefined.)
+    let output = gcc(dir, &["-shared", "-fPIC", "asks.c", "-o", "libasks.so", "-Wl,-soname,libasks.so"]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    compile(
+        dir,
+        "other.c",
+        "__attribute__((visibility(\"hidden\"), section(\".text.late\"))) int late(int a) { return a; }\nint other(void) { return 0; }\n",
+    );
+    compile(dir, "main.c", MAIN);
+    let bin = format!("-B{}", dir.display());
+    for (value, links) in [("1", true), ("2 + 3 * other()", true), ("late(3)", false)] {
+        compile(dir, "value.c", &format!("int late(int), other(void);\nint value(void) {{ return {value}; }}\n"));
+        for (out, more) in [("fresh", &[][..]), ("out", &["-Wl,--incremental"])] {
+            let objects = ["main.o", "value.o", "other.o", "-Wl,--no-as-needed", "./libasks.so"];
+            let options = ["-pie", &bin, "-fuse-ld=bfd", "-Wl,--gc-sections"];
+            let output = gcc(dir, &[&options[..], &objects, more, &["-o", out]].concat());
+            assert_eq!(output.status.success(), links, "{out}: {value}\n{}", String::from_utf8_lossy(&output.stderr));
+        }
+    }
+}
+
+/// An edit gives a function that the link collects to one object, and the next edit gives it to another one. A full link
+/// reports the two definitions.
+#[test]
+fn a_second_definition_beside_a_collected_one_of_an_earlier_patch_is_refused() {
+    skip_unless!(available("gcc"), "skipping: gcc not available");
+    let temp = gnu_dir();
+    let dir = temp.path();
+    bald_as(dir, "ld.bfd");
+    compile(dir, "main.c", MAIN);
+    let twice = "__attribute__((section(\".text.twice\"))) int twice(int a) { return a; }";
+    let (value, other) = ("int value(void) { return 1; }\n", "int other(void) { return 2; }\n");
+    let bin = format!("-B{}", dir.display());
+    let edits = [
+        ("value.c", format!("{value}__attribute__((weak)) {twice}\n")),
+        ("other.c", format!("{other}{twice}\n")),
+        ("value.c", format!("{value}{twice}\n")),
+    ];
+    compile(dir, "other.c", other);
+    for (step, (name, text)) in edits.iter().enumerate() {
+        compile(dir, name, text);
+        for (out, more) in [("fresh", &[][..]), ("out", &["-Wl,--incremental"])] {
+            let options = ["-pie", &bin, "-fuse-ld=bfd", "-Wl,--gc-sections", "main.o", "value.o", "other.o"];
+            let output = gcc(dir, &[&options[..], more, &["-o", out]].concat());
+            assert_eq!(output.status.success(), step < 2, "{out}: {step}\n{}", String::from_utf8_lossy(&output.stderr));
+        }
+    }
+}

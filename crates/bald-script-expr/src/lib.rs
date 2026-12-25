@@ -225,6 +225,17 @@ impl Assign {
     pub fn is_dot(&self) -> bool {
         self.name == "."
     }
+    /// How far a constant step (`. += N`) moves `.`; 0 for any other assignment.
+    pub fn dot_step(&self) -> u64 {
+        if self.is_dot()
+            && let Expr::Bin(BinOp::Add, left, right) = &self.expr
+            && let (Expr::Dot, Expr::Num(n)) | (Expr::Num(n), Expr::Dot) = (&**left, &**right)
+        {
+            *n
+        } else {
+            0
+        }
+    }
 }
 
 /// Expression environment for constants and page sizes before layout.

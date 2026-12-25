@@ -20,6 +20,8 @@ pub(crate) fn may_meet(
         state.objects.iter().any(|object| {
             object.undefined.iter().any(|name| names.contains(name))
                 || object.names.iter().any(|name| !name.weak && strong.contains(&name.name))
+                // (Of one that the link collects, the record does not tell whether it is weak.)
+                || object.spare.iter().any(|name| strong.contains(name))
         })
     }) || shelf.may_use_or_define(par, names, strong)
 }

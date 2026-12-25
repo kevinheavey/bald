@@ -65,11 +65,10 @@ impl Bound {
 
     /// The bound in a finished image whose `_edata`, unaligned `_end` and headers' end are `ends`.
     /// Section addresses alone do not tell where the default script starts an empty data segment.
-    /// With `-Tbss` GNU ld moves `.bss` alone, and `__bss_start` stays behind the data.
-    pub fn settled(self, outsecs: &[OutputSection], ends: (u64, u64, u64), bss_placed: bool) -> Self {
-        let bss = bss_placed && matches!(self, Self::BssStart | Self::SmallBssStart);
-        let bound = if bss { Self::FileBackedEnd } else { self };
-        Self::At(bound.value_with(outsecs, Some(ends)))
+    /// Nor where `__bss_start` lies beside a `.bss` that is empty or that `-Tbss` moves: `bss` is that place.
+    pub fn settled(self, outsecs: &[OutputSection], ends: (u64, u64, u64), bss: Option<u64>) -> Self {
+        let bss = bss.filter(|_| matches!(self, Self::BssStart | Self::SmallBssStart));
+        Self::At(bss.unwrap_or_else(|| self.value_with(outsecs, Some(ends))))
     }
 
     /// The bound's address in `outsecs` as laid out so far.
@@ -396,7 +395,7 @@ pub fn for_script(
     // stand-in for them. GNU ld reads both names as undefined there: it
     // defines `__ehdr_start` after the script, `__executable_start` only in
     // its default script.
-    if !script.lld && replaces_default(script) && matches!(name, b"__ehdr_start" | b"__executable_start") {
+    if !script.lld && matches!(name, b"__ehdr_start" | b"__executable_start") && replaces_default(script) {
         return None;
     }
     let original = match name {

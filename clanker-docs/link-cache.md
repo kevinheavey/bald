@@ -325,6 +325,34 @@ On 2026-12-24 it found these faults, now fixed:
 [changed_kinds.py](../verification/changed_kinds.py) does the same for common, thread-local, weak, aliased, hidden and protected definitions, with
 a library, an archive and shared libraries as output. It had found no fault before it used `--icf` more often. With a refusal taken out of the Rust, 3 of its 40 programs fail.
 
+Random edits of files in regular and thin archives, beside libraries and linker scripts, found these on 2026-12-25:
+
+- A linker script names an archive that the command line gives again further on. The link comes to it at the script. The patch took the later
+  place, and kept a definition of another archive.
+- The same with a shared library that the script names under `AS_NEEDED`: the patch left out a library that a new reference takes.
+- Only a linker script names two archives, which define the same name. The patch took one of them for the first.
+- A member of a thin archive went with the last use of it. The patch kept it because something asks for a name that it defines, but a library
+  defines that name as well, or only a member that it loads itself asks for it.
+- An edit has an object ahead of an archive ask for a name that the image imports. GNU ld then loads the member that defines it. The patch left
+  the program on the library's.
+- An edit has a member load sooner that defines a name for which the link had loaded another member. One of the two definitions is strong, so the
+  patch took the choice for settled. But a full link no longer loads the other member at all.
+- GNU ld loads no member for a name that `--defsym` defines. The patch kept one for it.
+- One edit takes the weak definition of a name from an object and gives one to each of two others. Without `--gc-sections` the patch took that of
+  the first edited object by path, and not of the first in the link.
+- `--defsym` gives a name to another function, and an object defines it hidden too. A position-independent GNU link holds the name as a local.
+  An edited caller got the object's own function.
+- A function moves into an archive that `--exclude-libs` names, or out of it. A full link exports it from one of the two only. The patch left the
+  export as it was.
+- A shared library asks for a function that the link defines hidden. GNU ld refuses that, unless it collects the function. An edit used it, and
+  the patch took it.
+- A thin archive's member had been loaded for a name that nothing asks for any more. Another member asks for a second name that it defines, and a
+  full link takes that from a member that the link had left out. The patch kept the first one.
+- One edit gave a collected function to one object, and the next one gave it to a second. A full link reports both. The patch looked for the
+  first definition only among those that earlier patches laid out.
+- ld.lld loads a member for a name that only a shared library asks for, unless a weak reference came first. An edit added or dropped such a
+  reference ahead of the library, and the patch kept the members.
+
 Comparing `Patch` with the Rust, and [changed_copies.py](../verification/changed_copies.py), which makes random edits of files that share
 inline functions, found three more on 2026-12-25. Two of them are about three files with copies of `f`: `a`, `b` and the holder `z`, where the
 copy of `a` is equal to that of `z`. An edit gives `b` another `f`:

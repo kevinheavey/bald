@@ -21,7 +21,7 @@ use bald_script_expr::Expr;
 use bald_script_operators::BinOp;
 use bald_script_sections::Sections;
 use bald_script_type_choices::native::{Native, NativeTypes};
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 enum Typing<'a> {
     Gnu,
@@ -146,7 +146,7 @@ fn script_symbols_observed(
     // assignment history: DEFINED(alias) can see a command-line definition
     // even before any script statement. The script's own overrides still win.
     if !resolution.linker_aliases.is_empty() && !symbols.is_empty() {
-        let scripted: rustc_hash::FxHashSet<_> = script.symbols().into_iter().map(|(name, ..)| name).collect();
+        let scripted: FxHashSet<_> = script.symbols().into_iter().map(|(name, ..)| name).collect();
         let mut inherited: FxHashMap<_, _> =
             symbols.iter().map(|symbol| (resolution.globals[symbol.global.index()].name(), *symbol)).collect();
         for &(alias, target) in &resolution.linker_aliases {
@@ -192,6 +192,11 @@ fn assignment_types(
         Typing::LldWithChoices { choices, ids } => (true, Some((*choices, ids.as_slice()))),
     };
     let condition_values = std::cell::OnceCell::new();
+    // The names with an assignment that doesn't read the name's own value.
+    let replaced = std::cell::LazyCell::new(|| {
+        let assignments = assigned.iter().filter(|(name, expr)| !expr.reads_value(name));
+        assignments.map(|&(name, _)| name).collect::<FxHashSet<_>>()
+    });
     let mut previous = (assigned.len() != last.len()).then(FxHashMap::default);
     let mut nondefault_history = false;
     let mut sources = Vec::with_capacity(assigned.len());
@@ -225,7 +230,7 @@ fn assignment_types(
                     if !ld_lld
                         && previous.as_ref().is_none_or(|previous| !previous.contains_key(name))
                         && last.get(name).is_some_and(|&last| last >= index)
-                        && assigned.iter().all(|&(n, e)| n != name || e.reads_value(name)) =>
+                        && !replaced.contains(name) =>
                 {
                     TypeSource::Value((original_type(name), visibility, false))
                 }

@@ -1094,3 +1094,317 @@ fn a_function_that_moves_behind_an_archive_that_has_it_is_a_duplicate() {
         }
     }
 }
+
+/// Sources by name, archives with their members, and a linker script.
+type Sources<'a> = (&'a [(&'a str, &'a str)], &'a [(&'a str, &'a [&'a str])], &'a str);
+
+/// Links the C files with `inputs`, then again after each edit of `main.c`: a relink has to do what a fresh link does.
+/// `archives` are made with `ar rcs`, or `ar rcsT` if the name starts with `libthin`, and `libscript.so` is a script.
+/// An edit is what `main` prints, with what the program then writes, or none if the link fails.
+fn relinks_as_fresh(
+    linker: &str,
+    (files, archives, script): Sources<'_>,
+    inputs: &[&str],
+    edits: &[(&str, Option<&str>)],
+) {
+    let temp = scratch(&["ld", "ld.bfd"]);
+    let dir = temp.path();
+    let compile = |name: &str, text: &str| {
+        std::fs::write(dir.join(name), text).unwrap();
+        checked(dir, "gcc", "0", &["-O1", "-fPIC", "-ffunction-sections", "-c", name]);
+    };
+    files.iter().for_each(|(name, text)| compile(name, text));
+    for (archive, members) in archives {
+        if archive.ends_with(".so") {
+            let name = format!("-Wl,-soname,{archive}");
+            checked(dir, "gcc", "0", &[&["-shared", &name, "-o", archive], *members].concat());
+        } else {
+            let mode = if archive.starts_with("libthin") { "rcsT" } else { "rcs" };
+            checked(dir, "ar", "0", &[&[mode, archive], *members].concat());
+        }
+    }
+    std::fs::write(dir.join("libscript.so"), script).unwrap();
+    let (path, cache) = (format!("-B{}", dir.display()), dir.join("cache"));
+    let run_path = format!("-Wl,-rpath,{}", dir.display());
+    for (sum, expected) in edits {
+        let names = "int printf(const char *, ...), base(int), twin(int), x(int), y(int), z(int);\n";
+        compile("main.c", &format!("{names}int main(void) {{ int n = {sum}; printf(\"%d\\n\", n); }}\n"));
+        let link = |out: &str, cache: &std::path::Path, extra: &str| {
+            let mut gcc = std::process::Command::new("gcc");
+            gcc.current_dir(dir).env("BALD_CACHE", cache).args([&path, linker, "-pie", "-L.", &run_path]);
+            let output = gcc.args(inputs).args(["-o", out, extra]).output().unwrap();
+            (output.status.success(), String::from_utf8_lossy(&output.stderr).into_owned())
+        };
+        let (fresh, _) = link("fresh", "0".as_ref(), "-Wl,--no-fork");
+        let (relinked, stats) = link("prog", &cache, "-Wl,--incremental,--no-fork,--stats");
+        assert_eq!(fresh, expected.is_some(), "{linker}: the fresh link of {sum}");
+        assert_eq!(relinked, fresh, "{linker}: the relink of {sum}\n{stats}");
+        if let Some(expected) = expected {
+            assert_eq!(stdout_of(&dir.join("fresh")), *expected, "{linker}: the fresh link of {sum}");
+            assert_eq!(stdout_of(&dir.join("prog")), *expected, "{linker}: the relink of {sum}\n{stats}");
+        }
+    }
+}
+
+/// A linker script ahead names an archive that the command line gives again behind the others. So the link comes to it
+/// first, and an edit that has a member load before that script takes the script's `base`.
+#[test]
+fn an_archive_that_an_earlier_script_names_too_is_looked_through_there() {
+    skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
+    let spare = ("spare.c", "int base(int a) { return a + 1000; }\n");
+    let script = "GROUP ( -lspare )\n";
+    relinks_as_fresh(
+        "-fuse-ld=bfd",
+        (
+            &[
+                ("x.c", "int base(int);\nint x(int a) { return base(a) * 2; }\n"),
+                ("y.c", "int x(int);\nint y(int a) { return x(a) + 1; }\n"),
+                ("reg.c", "int base(int a) { return a + 1; }\n"),
+                spare,
+            ],
+            &[("libx.a", &["x.o"]), ("liby.a", &["y.o"]), ("libreg.a", &["reg.o"]), ("libspare.a", &["spare.o"])],
+            script,
+        ),
+        &["main.o", "libx.a", "-lscript", "liby.a", "libx.a", "libreg.a", "-lspare"],
+        &[("y(1)", Some("5\n")), ("y(2)", Some("7\n")), ("y(3) + x(0)", Some("4007\n"))],
+    );
+    // LLD takes `base` from there, and `libreg.a`'s, which `y` has it load, is a second one.
+    relinks_as_fresh(
+        "-O1",
+        (
+            &[("reg.c", "int base(int a) { return a + 1; }\nint y(int a) { return a * 2 + 1; }\n"), spare],
+            &[("libreg.a", &["reg.o"]), ("libspare.a", &["spare.o"])],
+            script,
+        ),
+        &["main.o", "-lscript", "libreg.a", "-lspare"],
+        &[("y(1)", Some("3\n")), ("y(2)", Some("5\n")), ("y(3) + base(0)", None)],
+    );
+}
+
+/// Only a script names two archives, not in the order of their names. LLD takes `base` from the first of them, and the
+/// other's, which `x` has it load, is a second one.
+#[test]
+fn archives_that_only_a_script_names_have_no_known_order() {
+    skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
+    relinks_as_fresh(
+        "-O1",
+        (
+            &[
+                ("a.c", "int base(int a) { return a + 1000; }\nint x(int a) { return a; }\n"),
+                ("c.c", "int base(int a) { return a + 1; }\n"),
+            ],
+            &[("liba.a", &["a.o"]), ("libc1.a", &["c.o"])],
+            "INPUT ( -lc1 -la )\n",
+        ),
+        &["main.o", "-lscript"],
+        &[("x(1)", Some("1\n")), ("x(2)", Some("2\n")), ("x(2) + base(0)", None)],
+    );
+}
+
+/// The member of a thin archive was loaded for `y`, and the shared library ahead defines `base` too. When nothing asks
+/// for `y` any more, `base` is the library's. Nor do a thin archive's member and another one's keep each other.
+#[test]
+fn a_thin_archives_member_goes_when_only_a_library_or_what_it_asks_for_keeps_it() {
+    skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
+    for linker in ["-fuse-ld=bfd", "-O1"] {
+        let member = "int base(int a) { return a + 100; }\nint y(int a) { return a + 200; }\n";
+        relinks_as_fresh(
+            linker,
+            (
+                &[("member.c", member), ("shared.c", "int base(int a) { return a + 1; }\n")],
+                &[("libshared.so", &["shared.o"]), ("libthin.a", &["member.o"])],
+                "",
+            ),
+            &["main.o", "-lshared", "libthin.a"],
+            &[("base(1) + y(1)", Some("302\n")), ("base(2) + y(1)", Some("303\n")), ("base(3)", Some("4\n"))],
+        );
+        // (`main` prints whether the link has the member.)
+        relinks_as_fresh(
+            linker,
+            (
+                &[
+                    ("x.c", "int y(int);\nint x(int a) { return a ? y(a - 1) : 7; }\nint kept(void) { return 1; }\n"),
+                    ("y.c", "int x(int);\nint y(int a) { return a ? x(a - 1) : 8; }\n"),
+                    ("has.c", "__attribute__((weak)) int kept(void);\nint z(int a) { return kept ? a : -a; }\n"),
+                ],
+                &[("libthin.a", &["x.o"]), ("liby.a", &["y.o"])],
+                "",
+            ),
+            &["main.o", "has.o", "-Wl,--start-group", "libthin.a", "liby.a", "-Wl,--end-group"],
+            &[("z(1) + x(0)", Some("8\n")), ("z(2) + x(0)", Some("9\n")), ("z(3)", Some("-3\n"))],
+        );
+    }
+}
+
+/// `z` asks for `base` behind `libbase.a`, so it is the shared library's. An edit that asks for it ahead of `libbase.a`
+/// has GNU ld load its member.
+#[test]
+fn a_new_reference_ahead_of_an_archive_takes_a_name_from_it_and_not_from_a_library() {
+    skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
+    relinks_as_fresh(
+        "-fuse-ld=bfd",
+        (
+            &[
+                ("base.c", "int base(int a) { return a + 1; }\n"),
+                ("z.c", "int base(int);\nint z(int a) { return base(a) * 2; }\n"),
+                ("shared.c", "int base(int a) { return a + 1000; }\n"),
+            ],
+            &[("libbase.a", &["base.o"]), ("libz.a", &["z.o"]), ("libshared.so", &["shared.o"])],
+            "",
+        ),
+        &["main.o", "libbase.a", "libz.a", "-lshared"],
+        &[("z(1)", Some("2002\n")), ("z(2)", Some("2004\n")), ("z(2) + base(0)", Some("7\n"))],
+    );
+}
+
+/// `strong.o` is loaded for `base` alone. An edit has `weak.o` load before anything asks for `base`, which it defines
+/// weakly, so the link has no need of `strong.o` any more.
+#[test]
+fn a_weak_definition_that_comes_sooner_leaves_out_the_member_with_the_strong_one() {
+    skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
+    let weak = "int x(int a) { return a; }\n__attribute__((weak)) int base(int a) { return a + 1; }\n";
+    for linker in ["-fuse-ld=bfd", "-O1"] {
+        relinks_as_fresh(
+            linker,
+            (
+                &[
+                    ("strong.c", "int base(int a) { return a + 1000; }\n"),
+                    ("weak.c", weak),
+                    ("z.c", "int base(int);\nint z(int a) { return base(a) * 2; }\n"),
+                    ("y.c", "int x(int);\nint y(int a) { return x(a) * 3; }\n"),
+                ],
+                &[("libreg.a", &["strong.o", "weak.o"]), ("libz.a", &["z.o"]), ("liby.a", &["y.o"])],
+                "",
+            ),
+            &["main.o", "-Wl,--start-group", "libreg.a", "libz.a", "liby.a", "-Wl,--end-group"],
+            &[("z(1) + y(1)", Some("2005\n")), ("z(2) + y(1)", Some("2007\n")), ("x(0) + z(2) + y(1)", Some("9\n"))],
+        );
+    }
+}
+
+/// The other way round: the member with the strong `base` loads sooner, and nothing needs the one with the weak one.
+#[test]
+fn a_strong_definition_that_comes_sooner_leaves_out_the_member_with_the_weak_one() {
+    skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
+    let has = "__attribute__((weak)) int kept(void);\nint z(int a) { return kept ? a : -a; }\n";
+    relinks_as_fresh(
+        "-fuse-ld=bfd",
+        (
+            &[
+                ("strong.c", "int base(int a) { return a + 1; }\nint other(int a) { return a; }\n"),
+                ("weak.c", "__attribute__((weak)) int base(int a) { return a + 1; }\nint kept(void) { return 1; }\n"),
+                ("x.c", "int base(int);\nint x(int a) { return base(a); }\n"),
+                ("y.c", "int other(int);\nint y(int a) { return other(a); }\n"),
+                ("has.c", has),
+            ],
+            &[("libstrong.a", &["strong.o"]), ("libreg.a", &["weak.o", "x.o", "y.o"])],
+            "",
+        ),
+        &["main.o", "has.o", "-Wl,--start-group", "libstrong.a", "libreg.a", "-Wl,--end-group"],
+        &[
+            ("z(1) + x(0) + y(0)", Some("2\n")),
+            ("z(2) + x(0) + y(0)", Some("3\n")),
+            ("z(3) + x(0) + y(0) + base(0)", Some("-1\n")),
+        ],
+    );
+}
+
+/// GNU ld loads no member for a name that `--defsym` defines ahead of what asks for it, so that does not keep one.
+#[test]
+fn a_name_that_defsym_defines_keeps_no_member() {
+    skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
+    relinks_as_fresh(
+        "-fuse-ld=bfd",
+        (
+            &[
+                ("own.c", "int own(int a) { return 0; }\n"),
+                (
+                    "member.c",
+                    "int base(int a) { return a; }\nint x(int a) { return a; }\nint kept(void) { return 1; }\n",
+                ),
+                ("has.c", "__attribute__((weak)) int kept(void);\nint z(int a) { return kept ? a : -a; }\n"),
+            ],
+            &[("libreg.a", &["member.o"])],
+            "",
+        ),
+        &["own.o", "-Wl,--defsym=base=own", "main.o", "has.o", "libreg.a"],
+        &[
+            ("z(1) + base(1) + x(0)", Some("1\n")),
+            ("z(2) + base(1) + x(0)", Some("2\n")),
+            ("z(3) + base(1)", Some("-3\n")),
+        ],
+    );
+}
+
+/// A position-independent GNU link holds a hidden function's name as a local. With `--defsym` for that name, the name is
+/// the other function's all the same, whichever object an edit changes.
+#[test]
+fn a_hidden_function_that_defsym_replaces_stays_replaced() {
+    skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
+    let hidden = "__attribute__((weak, visibility(\"hidden\"))) int twin(int a) { return a + 100; }\n";
+    relinks_as_fresh(
+        "-fuse-ld=bfd",
+        (
+            &[
+                ("own.c", "int own(int a) { return 0; }\n"),
+                ("has.c", &format!("{hidden}int z(int a) {{ return a; }}\n")),
+                ("member.c", "int x(int a) { return a; }\n"),
+            ],
+            &[("libreg.a", &["member.o"])],
+            "",
+        ),
+        &["own.o", "main.o", "has.o", "libreg.a", "-Wl,--defsym=twin=own"],
+        &[
+            ("z(1) + twin(0) + x(0)", Some("1\n")),
+            ("z(2) + twin(0) + x(0)", Some("2\n")),
+            ("z(3) + twin(0) + twin(1) + x(0)", Some("3\n")),
+        ],
+    );
+}
+
+/// A member asks for a name that an earlier member of the thin archive had been loaded with. Once nothing asks for that
+/// one before, GNU ld comes to a later member that defines the name, which it had left out.
+#[test]
+fn a_thin_archives_member_goes_when_one_that_was_left_out_can_come_first() {
+    skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
+    relinks_as_fresh(
+        "-fuse-ld=bfd",
+        (
+            &[
+                ("first.c", "int base(int a) { return a + 100; }\nint x(int a) { return a; }\n"),
+                ("asks.c", "int base(int);\nint z(int a) { return base(a); }\n"),
+                ("last.c", "int base(int a) { return a + 200; }\n"),
+            ],
+            &[("libthin.a", &["first.o", "asks.o", "last.o"])],
+            "",
+        ),
+        &["main.o", "libthin.a"],
+        &[("z(1) + x(0)", Some("101\n")), ("z(2) + 3 * x(0)", Some("102\n")), ("z(3)", Some("203\n"))],
+    );
+}
+
+/// ld.lld loads a member for a name that only a shared library asks for, but not if a weak reference came before that.
+/// An edit that adds one leaves the name to the member that is loaded for another name.
+#[test]
+fn a_weak_reference_ahead_of_a_library_keeps_a_member_from_loading_for_it() {
+    skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
+    relinks_as_fresh(
+        "-O1",
+        (
+            &[
+                ("asks.c", "int base(int);\nint z(int a) { return base(a); }\n"),
+                ("first.c", "__attribute__((weak)) int base(int a) { return a + 100; }\n"),
+                ("second.c", "__attribute__((weak)) int base(int a) { return a + 200; }\nint x(int a) { return a; }\n"),
+            ],
+            &[("libasks.so", &["asks.o"]), ("libreg.a", &["first.o", "second.o"])],
+            "",
+        ),
+        &["main.o", "./libasks.so", "libreg.a"],
+        &[
+            ("z(1) + x(0)", Some("101\n")),
+            ("z(2) + 3 * x(0)", Some("102\n")),
+            ("z(3) + x(0); extern int base(int) __attribute__((weak)); n += base ? 0 : 7", Some("203\n")),
+            ("z(4) + x(0)", Some("104\n")),
+        ],
+    );
+}

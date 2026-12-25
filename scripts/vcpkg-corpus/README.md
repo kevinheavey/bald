@@ -58,7 +58,10 @@ gh workflow run vcpkg-corpus.yml -f ports='["pilot"]' -f previous=RUN -f replay=
 ```
 
 Microsoft's libraries are never kept, as artifacts are public. The machine that replays has
-its own. Nor are objects of ports under the GPL, LGPL or MPL, or of ports that name no licence. `ports` and `triplets` must be those of the earlier run.
+its own. Nor are objects of ports under the GPL, LGPL or MPL, or of ports that name no licence, also when
+another port links them as a static library. For ports whose `vcpkg.json` has `"license": null`, `licences.toml` lists
+those whose terms someone has read. An entry counts only for one version, the listed features and the SHA-256 of the
+installed copyright file; otherwise the run's notes say what it found instead. `ports` and `triplets` must be those of the earlier run.
 
 ## The dataset
 
@@ -86,6 +89,9 @@ LLD made on the original machine. `--triplet` chooses triplets.
 - `--wine` then also loads the release DLLs under Wine and starts the programs with `--version` and `--help`, those of
   Bald and those of LLD. It needs `wine` and `bwrap`, about 1 GB of disk for Wine's files, and works for x64 and x86. They see no network and none of your files.
   Debug builds need Microsoft's debug runtime and are not run.
+- `--keep DIR` copies Bald's image, PDB and command of each link that differs, and reads them a second time (`facts.json`):
+  other facts then mean that the first reading was the fault. `--repeat N` links each port N times. The workflow
+  keeps them as the artifact `vcpkg-replay-different-TRIPLET`, and has `-f repeat=N`.
 - Off Windows, `pdb_facts.py` reads PDBs in place of `dbghelp.dll`. It gives the same facts.
 
 To add ports, capture them with the workflow, and then:

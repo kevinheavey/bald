@@ -509,3 +509,82 @@ fn an_edit_that_keeps_a_weak_string_merged_with_others_is_patched() {
         );
     }
 }
+
+/// Such a string goes with the last object that has it, also if a patch laid that object out before, whole or for a
+/// section that nothing used: the image kept the string, and a weak reference still found it.
+#[test]
+fn a_weak_string_goes_from_an_object_that_a_patch_laid_out() {
+    let main = "#include <stdio.h>\nextern char mark[] __attribute__((weak));\nchar *volatile seen = mark;\n\
+                int f(int); int g(int);\n\
+                int main(void) { printf(\"%s %d %d\\n\", seen ? seen : \"none\", f(1), g(2)); return 0; }";
+    let mark = "__asm__(\".pushsection .rodata.str1.1,\\\"aMS\\\",@progbits,1\\n.weak mark\\n.type mark, @object\\n\
+                .size mark, 5\\nmark: .string \\\"here\\\"\\n.popsection\");\n";
+    let first = "int unused(int x) { return x - 9; }\nint f(int x) { return x + 3; }\n";
+    let edited = "int puts(const char *); int unused(int x) { return x - 9; }\n\
+                  int h(int x) { puts(\"more\"); return x * 7; }\nint f(int x) { return h(x) + h(x + 1); }\n";
+    let (marked, edited_marked) = (format!("{mark}{first}"), format!("{mark}{edited}"));
+    let g = "int g(int x) { return x; }";
+    let uses_more = "int unused(int); extern int more; int g(int x) { return unused(x) + more; }\nint more = 2;";
+    for (earlier, link) in [(("f.c", edited_marked.as_str()), None), (("g.c", uses_more), Some("-Wl,--gc-sections"))] {
+        let links = std::cell::Cell::new(0);
+        let mut options = vec!["-Wl,--stats"];
+        options.extend(link);
+        compare(
+            (&["-O1", "-ffunction-sections"], &options),
+            &[("main.c", main), ("f.c", &marked), ("g.c", g)],
+            &[earlier, ("f.c", edited)],
+            |image, output| {
+                // The third link is the relink of the earlier edit.
+                let relink = links.replace(links.get() + 1) == 2;
+                let patched = String::from_utf8_lossy(&output.stderr).contains("incremental re-place: ");
+                (printed(image).expect("the program runs"), !relink || patched)
+            },
+        );
+    }
+}
+
+/// GNU ld binds a weak name nothing defines by all the references to it: zero, if code of a position-dependent executable
+/// takes the address; the loader's, in a PIE's data too, if any object loads it through the GOT. An edit in another
+/// object left what it does not lay out as it was.
+#[test]
+fn an_edit_that_changes_how_a_weak_name_nothing_defines_is_bound_is_not_patched() {
+    let nothing = |name: &str| format!("void *{name}(void) {{ return 0; }}");
+    let direct = |name: &str| {
+        format!(
+            "__asm__(\".weak hook\"); void *{name}(void) {{ void *p; __asm__(\"movl $hook, %k0\" : \"=r\"(p)); return p; }}"
+        )
+    };
+    let loads = |name: &str| {
+        format!(
+            "__asm__(\".weak hook\");\
+             void *{name}(void) {{ void *p; __asm__(\"movq hook@GOTPCREL(%%rip), %0\" : \"=r\"(p)); return p; }}"
+        )
+    };
+    let word = |name: &str| {
+        format!(
+            "extern int hook(void) __attribute__((weak)); void *volatile word_{name} = (void *)hook;\
+             void *{name}(void) {{ return word_{name}; }}"
+        )
+    };
+    let main = "void *f(void); void *g(void); int main(void) { return f() != 0 || g() != 0; }";
+    for (pie, unchanged, first, edited) in [
+        (false, direct("g"), nothing("f"), loads("f")),
+        (false, direct("g"), direct("f"), loads("f")),
+        (false, loads("g"), direct("f"), nothing("f")),
+        (true, word("g"), nothing("f"), loads("f")),
+        (true, word("g"), loads("f"), nothing("f")),
+        (true, word("g"), loads("f"), word("f")),
+        (true, nothing("g"), loads("f"), word("f")),
+    ] {
+        let (compile, link) = if pie { ("-fPIE", "-pie") } else { ("-fno-pie", "-no-pie") };
+        compare(
+            (&["-O1", compile], &[link]),
+            &[("main.c", main), ("g.c", &unchanged), ("f.c", &first)],
+            &[("f.c", &edited)],
+            |image, _| {
+                let relocations = told("readelf", &["-rW"], image);
+                relocations.lines().filter(|line| line.contains(" hook")).count()
+            },
+        );
+    }
+}

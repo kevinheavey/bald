@@ -24,6 +24,7 @@ bald-elf-replace-old.workspace = true
 bald-elf-replace-same-copies.workspace = true
 bald-elf-replace-scans.workspace = true
 bald-elf-replace-state.workspace = true
+bald-elf-replace-still-loaded.workspace = true
 bald-elf-types.workspace = true
 bald-input-cache-fingerprint.workspace = true
 bald-input-cache-format.workspace = true

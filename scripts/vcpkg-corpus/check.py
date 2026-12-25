@@ -105,16 +105,18 @@ def one_pack(job):
     with tarfile.open(place/name) as tar:
         tar.extractall(work, filter="data")
     if {path.stem for path in work.glob("*.zst")} != set(rows):
-        return [(name, "does not have the files that the index says")], set()
+        return [(name, "does not have the files that the index says")], set(), {}
     found = unpacked(work, keep=True)
     wrong = [(sha, "does not have its contents") for sha, (true, _) in found.items() if true != sha]
-    plain = work/"plain"
+    plain, ports = work/"plain", defaultdict(set)
     for sha, kind in rows.items():
         if kind == "file":
             wrong += [(sha, what) for what in look(plain/sha, theirs, parts)]
+            for port in licences.built_from((plain/sha).read_bytes()):
+                ports[port].add(sha)
     hits = scan(plain)
     fresh(work).rmdir()
-    return wrong, hits
+    return wrong, hits, ports
 
 
 def no_address(text, domains):
@@ -152,11 +154,20 @@ def check(place):
     for sha, row in index.items():
         packs[row["pack"]][sha] = row["kind"]
     jobs = [(place, name, packs[name], theirs, parts) for name in here if name.startswith("data/")]
-    hits = set()
+    hits, made_of = set(), defaultdict(set)
     with ProcessPoolExecutor(max(1, os.cpu_count()//2)) as pool:
-        for bad, seen in pool.map(one_pack, jobs):
+        for bad, seen, ports in pool.map(one_pack, jobs):
             wrong += bad
+            for port, names in ports.items():
+                made_of[port] |= names
             hits |= seen
+    described = {row["port"] for row in dataset.json_lines(gzip.decompress((place/"licenses.jsonl.gz").read_bytes()).decode())}
+    # A static library can bring another port into a link.
+    for port, names in sorted(made_of.items()):
+        if not licences.licence_is_free(licences.about(dataset.vcpkg_tree(), port)["license"]):
+            wrong.append((min(names), f"was built from {port}, whose licence is not free ({len(names)} files)"))
+        if port not in described:
+            wrong.append((min(names), f"was built from {port}, of which licenses.jsonl.gz has no text"))
     # The texts and tables, too.
     work = fresh(dataset.ROOT/"work"/"tables")
     for name, path in here.items():

@@ -1,5 +1,5 @@
 #![cfg(target_os = "linux")]
-use crate::support::{gas, readelf};
+use crate::support::{gas, nm_values, readelf};
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_drivers::{CheckedCommand, uncached};
@@ -72,4 +72,59 @@ fn an_inserted_read_of_end_is_the_images_end() {
             }
         }
     }
+}
+
+/// An INSERT group before the first writable section that only advances `.`
+/// moves that section once: the two moved each other without end, and the link
+/// was refused. The program writes its data, which RELRO must leave alone.
+#[test]
+fn an_inserted_step_moves_the_first_writable_section_once() {
+    let t = TestDir::new();
+    let dir = t.path("");
+    for array in ["", ".section .init_array,\"aw\"\n.quad 1\n"] {
+        let object = gas(
+            &dir,
+            "s",
+            &format!(
+                ".text\n.globl _start\n_start: movl $7, d(%rip)\n mov $60, %eax\n xor %edi, %edi\n syscall\n\
+                 {array}.data\nd: .quad 1\n"
+            ),
+        );
+        for place in ["BEFORE .data", "BEFORE .init_array", "AFTER .tdata"] {
+            for (steps, least) in
+                [(". = . + 0x100;", 0x100), (". += 0x40; . = ALIGN(8);", 0x40), (". += 0x2000;", 0x2000)]
+            {
+                let script = format!("SECTIONS {{ before = .; {steps} after = .; }} INSERT {place};\n");
+                let image = link(&dir, &script, &[], &object);
+                let symbols = nm_values(&image);
+                let value = |name: &str| symbols.iter().find(|(symbol, _)| symbol == name).unwrap().1;
+                let next = if array.is_empty() || place == "BEFORE .data" { ".data" } else { ".init_array" };
+                let table = readelf(&["-SW"], &image);
+                let line = table.lines().find(|line| line.contains(&format!(" {next} "))).unwrap();
+                let address = line.split_whitespace().rev().nth(7).unwrap();
+                let address = u64::from_str_radix(address, 16).unwrap();
+                assert_eq!(value("after"), address, "{script}{table}");
+                assert_eq!(value("after") - value("before"), least, "{script}{table}");
+                assert_eq!(Command::new(&image).output().unwrap().status.code(), Some(0), "{script}{table}");
+            }
+        }
+    }
+}
+
+/// A section inserted among RELRO's places that only moves `.` protects
+/// nothing: layout counted a PT_GNU_RELRO that is not written, and the link
+/// ended in an internal error.
+#[test]
+fn an_inserted_reserve_alone_needs_no_relro() {
+    let t = TestDir::new();
+    let dir = t.path("");
+    let object = gas(
+        &dir,
+        "r",
+        ".text\n.globl _start\n_start: ret\n.section .rodata,\"a\"\n.ascii \"abc\"\n.data\nd: .quad 1\n",
+    );
+    let script = "SECTIONS { .reserve : AT(.) { . = ALIGN(64); } } INSERT AFTER .tdata;\n";
+    let image = link(&dir, script, &[], &object);
+    let headers = readelf(&["-lW"], &image);
+    assert!(headers.contains(".reserve") && !headers.contains("GNU_RELRO"), "{headers}");
 }

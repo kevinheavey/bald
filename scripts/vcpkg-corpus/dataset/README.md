@@ -64,7 +64,8 @@ the machine gives the recorded results. `--wine` then runs what both made, in a 
 - `SHA256SUMS`: the hashes of all these files.
 
 A record is JSON. `links` holds each link's `arguments` (response files are expanded), `cwd`, the variables
-`LIB`, `LINK` and `_LINK_`, `files` with a hash for each input's path, `system` with the paths
+`LIB`, `LINK` and `_LINK_`, `files` with a hash for each input's path, `ltcg` if it has `/GL`
+objects, which only Microsoft's compiler can finish, so that it can be linked again on Windows only, `system` with the paths
 of Microsoft's files, and the facts of the results in `link` (from `link.exe`) and `lld`. Paths such as `D:\w` are
 those of the machine that built the ports. The programs and DLLs themselves are not here, as they contain parts of
 Microsoft's runtime.

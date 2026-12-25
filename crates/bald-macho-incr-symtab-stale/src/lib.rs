@@ -39,6 +39,12 @@ pub struct Freed<'a> {
     /// The range boundaries an unchanged atom also has (sorted), found on
     /// the first symbol at a boundary: most patches meet none.
     shared: OnceCell<Vec<u64>>,
+    /// Where the changed objects' old atoms start that other objects' copies
+    /// may have been folded onto.
+    folded_onto: FxHashSet<u64>,
+    /// Those where an unchanged object's atom starts too, found on the
+    /// first local label at one: most patches meet none.
+    held_elsewhere: OnceCell<FxHashSet<u64>>,
     /// Where an atom ends in a local label, and whether a changed object's.
     end_labels: OnceCell<Vec<(u64, bool)>>,
 }
@@ -52,12 +58,22 @@ impl<'a> Freed<'a> {
         state: &'a StateView<'a>,
         changed: &'a (dyn Fn(usize) -> bool + Sync),
     ) -> Result<Self, String> {
-        // Nothing tells the address of an empty atom's label from another's.
-        if (0..state.object_count())
-            .filter(|&object| changed(object))
-            .any(|object| state.atoms(object).any(|atom| atom.end_label && atom.slot.max(atom.size) == 0))
-        {
-            return Err("a changed object has a label in an empty section".into());
+        let literal: Vec<bool> = (0..state.section_count())
+            .map(|section| {
+                use bald_macho_types::{S_4BYTE_LITERALS, S_8BYTE_LITERALS, S_16BYTE_LITERALS, S_CSTRING_LITERALS};
+                let kind = state.section(section).flags & bald_macho_types::SECTION_TYPE;
+                matches!(kind, S_CSTRING_LITERALS | S_4BYTE_LITERALS | S_8BYTE_LITERALS | S_16BYTE_LITERALS)
+            })
+            .collect();
+        let mut folded_onto = FxHashSet::default();
+        for atom in (0..state.object_count()).filter(|&object| changed(object)).flat_map(|object| state.atoms(object)) {
+            // Nothing tells the address of an empty atom's label from another's.
+            if atom.end_label && atom.slot.max(atom.size) == 0 {
+                return Err("a changed object has a label in an empty section, or on a copy that was dropped".into());
+            }
+            if atom.shared || literal.get(atom.out_sec as usize) == Some(&true) {
+                folded_onto.insert(atom.addr);
+            }
         }
         Ok(Self {
             ranges: Ranges::new(old_ranges),
@@ -65,6 +81,8 @@ impl<'a> Freed<'a> {
             changed,
             par,
             shared: OnceCell::new(),
+            folded_onto,
+            held_elsewhere: OnceCell::new(),
             end_labels: OnceCell::new(),
         })
     }
@@ -85,6 +103,21 @@ impl<'a> Freed<'a> {
             labels
         });
         labels.binary_search(&(value, changed)).is_ok()
+    }
+
+    /// Whether a changed object's old atom at `value` has an unchanged
+    /// object's copy folded onto it, or the same literal.
+    fn held_elsewhere(&self, value: u64) -> bool {
+        use rayon::prelude::*;
+        let (state, changed, folded_onto) = (self.state, self.changed, &self.folded_onto);
+        let held = self.held_elsewhere.get_or_init(|| {
+            (self.par.into_iter(0..state.object_count()))
+                .filter(|&object| !changed(object))
+                .flat_map_iter(|object| state.atoms(object).map(|atom| atom.addr))
+                .filter(|addr| folded_onto.contains(addr))
+                .collect()
+        });
+        held.contains(&value)
     }
 
     pub fn ranges(&self) -> &Ranges {
@@ -138,6 +171,16 @@ impl<'a> Freed<'a> {
             && self.ends_in_label(symbol.n_value, place == Place::SharedEnd)
         {
             return Err("a local label ends an atom where another starts".into());
+        }
+        // Nor does it say which copy a label names: the one the image kept
+        // or one folded onto it, which an unchanged object may hold.
+        if symbol.n_type & N_TYPE == N_SECT
+            && !global
+            && matches!(place, Place::Changed | Place::SharedStart)
+            && self.folded_onto.contains(&symbol.n_value)
+            && self.held_elsewhere(symbol.n_value)
+        {
+            return Err("a local label names a copy two objects share".into());
         }
         // Each case reads the name at most once.
         let mut name = Some(name);

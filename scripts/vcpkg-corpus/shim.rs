@@ -158,6 +158,57 @@ fn leaf(path: &str) -> &str {
 }
 
 /// The command with every output in `side`.
+/// Link again with link.exe and copy the inputs that it names, when LLD could not: it refuses `/GL` objects.
+///
+/// `/linkreprofullpathrsp` lists what the command line names and the type databases, and `/verbose:lib` the libraries
+/// that objects ask for. Files outside `top`, which are Visual Studio's and the SDK's, are only named.
+fn list_inputs(real: &Path, words: &[String], dll: bool, log: &Path, top: &Path) -> Option<Vec<String>> {
+    let (side, full) = (log.join("list"), log.join("full.rsp"));
+    fs::create_dir_all(&side).ok()?;
+    let mut arguments = redirect(words, &side, dll);
+    arguments.extend([format!("/linkreprofullpathrsp:{}", full.display()), "/verbose:lib".to_owned()]);
+    let response = log.join("list.rsp");
+    fs::write(&response, arguments.iter().map(|w| quote(w) + "\r\n").collect::<String>()).ok()?;
+    let done = Command::new(real).arg(format!("@{}", response.display())).stdin(Stdio::null()).output().ok()?;
+    let _ = fs::write(log.join("list.txt"), &done.stdout);
+    let _ = fs::remove_dir_all(&side);
+    if !done.status.success() || !full.exists() {
+        return None;
+    }
+    let mut named = Vec::new();
+    for word in split(&read_text(&full)) {
+        named.push(match option(&word) {
+            // The same path twice, with `=` between.
+            Some((name, Some(value))) if name == "pdbmap" => value[..value.len() / 2].to_owned(),
+            Some((name, Some(value))) if name == "manifestinput" => value.split(',').next().unwrap_or(value).to_owned(),
+            Some((_, value)) => value?.to_owned(),
+            None => word,
+        });
+    }
+    let said = String::from_utf8_lossy(&done.stdout);
+    named.extend(said.lines().filter_map(|l| Some(l.trim().strip_prefix("Searching ")?.strip_suffix(':')?.to_owned())));
+    let (mut seen, mut found) = (std::collections::HashSet::new(), Vec::new());
+    let inside = top.display().to_string().to_lowercase() + "\\";
+    fs::create_dir_all(log.join("inputs")).ok()?;
+    for path in named {
+        if !seen.insert(path.to_lowercase()) {
+            continue;
+        }
+        if !Path::new(&path).is_file() {
+            // link.exe can do without a type database, and nothing else.
+            if path.to_lowercase().ends_with(".pdb") {
+                continue;
+            }
+            return None;
+        }
+        if path.to_lowercase().starts_with(&inside) {
+            fs::copy(&path, log.join("inputs").join(found.len().to_string())).ok()?;
+        }
+        found.push(path);
+    }
+    Some(found)
+}
+
 fn redirect(words: &[String], side: &Path, dll: bool) -> Vec<String> {
     let mut out: Vec<String> = words
         .iter()
@@ -305,6 +356,7 @@ fn main() {
             }
             field("option_files", json_list(&read));
         }
+        let mut reproduced = true;
         for name in ["bald", "lld"] {
             if status != 0 && name == "lld" {
                 continue;
@@ -326,7 +378,9 @@ fn main() {
                 .stdout(printed.try_clone().unwrap_or_else(|e| fail(&e.to_string())))
                 .stderr(printed)
                 .status();
-            field(&format!("{name}_status"), result.map_or(-1, |s| s.code().unwrap_or(120)).to_string());
+            let result = result.map_or(-1, |s| s.code().unwrap_or(120));
+            field(&format!("{name}_status"), result.to_string());
+            reproduced = result == 0;
             field(&format!("{name}_seconds"), format!("{:.3}", clock.elapsed().as_secs_f64()));
             // Without /LTCG too: link.exe turns that on when it reads a /GL object.
             let said = fs::read(log.join(format!("{name}.txt"))).unwrap_or_default();
@@ -342,6 +396,12 @@ fn main() {
                 let _ = fs::write(&response, text);
                 let printed = fs::File::create(log.join("c2.txt")).unwrap_or_else(|e| fail(&e.to_string()));
                 let _ = Command::new(&real).arg(format!("@{}", response.display())).stdin(Stdio::null()).stdout(printed).status();
+            }
+        }
+        if status == 0 && !probe && !reproduced {
+            let top = log.parent().and_then(Path::parent).unwrap_or_else(|| fail("no directory for the log"));
+            if let Some(found) = list_inputs(&real, &words, dll, &log, top) {
+                field("listed", json_list(&found));
             }
         }
     }

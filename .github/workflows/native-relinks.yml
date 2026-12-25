@@ -11,6 +11,9 @@ on:
       options:
         description: More options for scripts/verify-native-relinks.py
         default: ''
+      tests:
+        description: On Windows x64, also a test target of the bald package and names of its tests, such as 'pe_fast_relink deleted_outputs'
+        default: ''
 
 permissions:
   contents: read
@@ -89,6 +92,38 @@ jobs:
         run: |
           read -ra options <<< "$OPTIONS"
           python scripts/verify-native-relinks.py --bald target/ci-test/bald-pe.exe --toolchain msvc --debug "${options[@]}"
+      - name: Run tests
+        if: ${{ !cancelled() && inputs.tests }}
+        shell: bash
+        env:
+          TESTS: ${{ inputs.tests }}
+          # As in Bald's default use: the outputs are on another drive than the cache of the user.
+          TMP: D:\t
+          TEMP: D:\t
+          BALD_INTERNAL_USER_CACHE: C:\bald-user-cache
+        run: |
+          mkdir -p /d/t
+          export PATH="/c/Program Files/LLVM/bin:$PATH"
+          clang --version
+          read -ra tests <<< "$TESTS"
+          cargo test --locked --profile ci-test --no-default-features -p bald --test "${tests[0]}" -- "${tests[@]:1}"
+      - &windows_volumes
+        name: Build with Cargo on drives C and D and a Dev Drive
+        if: ${{ !cancelled() && !contains(inputs.options, '--lto') }}
+        shell: pwsh
+        run: |
+          $disk = "$env:SystemDrive\dev-drive.vhdx"
+          "create vdisk file=$disk maximum=61440 type=expandable", 'attach vdisk', 'convert gpt', 'create partition primary',
+            'assign letter=R' | Set-Content disk.txt
+          diskpart /s disk.txt
+          try { Format-Volume -DriveLetter R -DevDrive -Confirm:$false -ErrorAction Stop }
+          catch { "No Dev Drive: $_"; Format-Volume -DriveLetter R -FileSystem ReFS -Confirm:$false }
+          Get-Volume | Format-Table DriveLetter, FileSystemType, DriveType, Size
+          fsutil devdrv query R:
+          fsutil fsinfo refsinfo R:
+          "The cache of the user is in $env:LOCALAPPDATA"
+          python scripts/verify-cargo-volumes.py --bald target/ci-test/bald-pe.exe C:/p D:/p R:/p
+          exit $LASTEXITCODE
       - name: Edit, relink and run with MinGW
         if: ${{ !cancelled() }}
         shell: bash
@@ -114,6 +149,7 @@ jobs:
           rustup toolchain install
       - *windows_build
       - *windows_msvc
+      - *windows_volumes
       - name: Edit, relink and run ARM64EC programs
         if: ${{ !cancelled() && !contains(inputs.options, '--lto') }}
         shell: bash

@@ -3,7 +3,8 @@
 
 The same rule as `bald_default_cache::default_cache_directory` (a test there
 checks the two agree): an output under a directory with a `CACHEDIR.TAG`
-file within eight levels (Cargo's `target/`) keeps its cache beside it, in
+file within eight levels (Cargo's `target/`), or in a directory of Cargo's
+beside its `.cargo-lock`, keeps its cache beside it, in
 `.<name>.bald-cache.d`; any other output's is in the user's cache directory,
 `<root>/bald/links/<FNV-1a of the absolute path>-<name's first 48 characters>`.
 The root is `BALD_INTERNAL_USER_CACHE`, else `XDG_CACHE_HOME`, else
@@ -48,7 +49,10 @@ def _root() -> Path | None:
 
 
 def _tagged(parent: Path) -> bool:
-    return any((directory / "CACHEDIR.TAG").is_file() for directory in [parent, *parent.parents][:8])
+    above = [parent, *parent.parents]
+    return any((directory / "CACHEDIR.TAG").is_file() for directory in above[:8]) or any(
+        (directory.parent / lock).is_file() for directory in above[:4] if directory.name in ("deps", "build", "examples")
+        for lock in (".cargo-lock", ".cargo-build-lock"))
 
 
 def default_cache_dir(output: str | os.PathLike[str]) -> Path | None:

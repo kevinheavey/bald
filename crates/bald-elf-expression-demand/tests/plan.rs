@@ -65,3 +65,29 @@ fn guarded_reads_freeze_only_preceding_unconditional_script_definitions() {
         }
     }
 }
+
+#[test]
+fn aliases_stand_among_the_assignments_in_command_line_order() {
+    const COUNT: usize = 200;
+    let options: Vec<_> = (0..COUNT)
+        .map(|i| if i % 3 != 0 { format!("--defsym=a{i}=b{i}") } else { format!("--defsym=a{i}=b{i}+1") })
+        .collect();
+    let ControlFlow::Continue(args) = bald_test_support_par::par(|par| {
+        parse_with_diagnostics_and_program(
+            par,
+            &Diagnostics::default(),
+            ["a.o"].into_iter().chain(options.iter().map(String::as_str)),
+            Some(OsStr::new("ld.bfd")),
+        )
+    })
+    .unwrap() else {
+        panic!("informational parse")
+    };
+    assert_eq!(args.elf.dynamic.defsym_aliases.len(), COUNT * 2 / 3);
+    let plan = bald_elf_expression_demand::plan(&LinkArgs { common: &args.common, elf: &args.elf }, &[0], 1);
+    assert_eq!(plan.provides.len(), COUNT);
+    for (index, provide) in plan.provides.iter().enumerate() {
+        assert_eq!(provide.name.as_bytes(), format!("a{index}").as_bytes());
+        assert_eq!(provide.reads[0].name.as_bytes(), format!("b{index}").as_bytes());
+    }
+}
