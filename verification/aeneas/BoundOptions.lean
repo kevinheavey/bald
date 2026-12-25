@@ -1,4 +1,5 @@
 import BaldStageNames
+import BaldStageSited
 import LinkReferenceCommanded
 import LiveSources
 
@@ -17,17 +18,13 @@ structure Extends (d : Demand) (opt : LinkOptions) (added : List Assignment) (i�
   more : opt.definitions = d.request.options.definitions ++ added
 
 /-- Two readings with the same sections. -/
-structure Alike (i : Input) (ps : List Part) (i' : Input) (ps' : List Part) : Prop where
+structure OneProgram (i : Input) (ps : List Part) (i' : Input) (ps' : List Part) : Prop where
   groups : discarded i' = discarded i
   parts : ∀ p ∈ ps, p.block.id % LinkIndex.stride ≠ inputCommon → ∃ q ∈ ps', q.block = p.block
   back : ∀ p ∈ ps', p.block.id % LinkIndex.stride ≠ inputCommon → ∃ q ∈ ps, q.block = p.block
   owners : ∀ p ∈ ps, ∀ id, p.block.linkOrder = some id → id % LinkIndex.stride < 2^32
   /-- Storage for COMMON symbols follows nothing. -/
   free : ∀ p ∈ ps, p.block.id % LinkIndex.stride = inputCommon → p.block.linkOrder = none
-
-theorem reading_static (d : Demand) : Targets.Static d.reading := by
-  unfold Equivalence.Demand.reading
-  cases d.mode <;> simp [Targets.Static]
 
 variable {d : Demand} {opt : LinkOptions} {added : List Assignment} {i₀ i : Input} {ps₀ ps : List Part}
 
@@ -68,7 +65,7 @@ private theorem Extends.both (e : Extends d opt added i₀ ps₀ i ps) : ∃ ms 
   exact ⟨ms,xs,ys,one,two⟩
 
 /-- Both readings have the same sections. -/
-theorem Extends.alike (e : Extends d opt added i₀ ps₀ i ps) : Alike i₀ ps₀ i ps ∧ Alike i ps i₀ ps₀ := by
+theorem Extends.alike (e : Extends d opt added i₀ ps₀ i ps) : OneProgram i₀ ps₀ i ps ∧ OneProgram i ps i₀ ps₀ := by
   obtain ⟨ms,xs,ys,one,two⟩ := e.both
   have static := reading_static d
   have there : ∀ p ∈ ps₀, p.block.id % LinkIndex.stride ≠ inputCommon → ∃ q ∈ ps, q.block = p.block := fun p mp own => by
@@ -82,7 +79,7 @@ theorem Extends.alike (e : Extends d opt added i₀ ps₀ i ps) : Alike i₀ ps�
   have groups := Targets.same_discarded one two e.slots
   exact ⟨⟨groups,there,back,(owners static one).1,(owners static one).2⟩,⟨groups.symm,back,there,(owners static two).1,(owners static two).2⟩⟩
 
-theorem Alike.lost {i' ps'} (a : Alike i ps i' ps') {id : Nat} (lost : Lost i ps id) : Lost i' ps' id := by
+theorem OneProgram.lost {i' ps'} (a : OneProgram i ps i' ps') {id : Nat} (lost : Lost i ps id) : Lost i' ps' id := by
   have moved {p : Part} (mp : p ∈ ps) {o : Nat} (link : p.block.linkOrder = some o) : ∃ q ∈ ps', q.block = p.block :=
     a.parts p mp fun common => by rw [a.free p mp common] at link; cases link
   induction lost with
@@ -98,7 +95,7 @@ theorem Alike.lost {i' ps'} (a : Alike i ps i' ps') {id : Nat} (lost : Lost i ps
       rw [eq]; unfold inputCommon; omega)
     exact away r' mr' (same' ▸ eq)
 
-theorem Alike.unplaced {i' ps'} (a : Alike i ps i' ps') {t : Defn} (h : Unplaced i ps t) : Unplaced i' ps' t := by
+theorem OneProgram.unplaced {i' ps'} (a : OneProgram i ps i' ps') {t : Defn} (h : Unplaced i ps t) : Unplaced i' ps' t := by
   rcases h with lost | ⟨low,some_,away⟩
   · exact .inl (a.lost lost)
   · refine .inr ⟨low,some_,fun p mp eq => ?_⟩
@@ -266,5 +263,49 @@ theorem Bound.extend {raw : List ByteArray} {us : List (Parsed σ)} {m : Match} 
     obtain ⟨one_,two_⟩ := bound.groups file sec u at_ inside ⟨q,mq,by rw [same]; exact id⟩
     exact ⟨fun h => one_ (e.alike.1.groups ▸ h),fun h => e.alike.1.lost (two_ h)⟩
 
+/-- **Stage 81's claim for the options of the request gives it for all that the reference can end up with.** For the names that
+Bald supplies, this assumes that they change neither the archive members nor their order. -/
+theorem Bound.offers {raw : List ByteArray} {us : List (Parsed σ)} {m : Match} {b : Binding σ} (first : Decoded d d.request.options i₀ ps₀)
+    (bound : Bound d raw us m b d.request.options i₀ ps₀) (spelt : Spelt raw us m d b)
+    (simple : ∀ o ∈ select i₀, o.linkonce.entries = [])
+    (gone : ∀ g ∈ b.globals, (g.def = .WeakUndef ∨ g.def = .DeferredUndef) → ∀ s, bald_resolve_types.Global.impl.name g = .ok s →
+      ∀ t, oracle i₀ (key (s.val.map (·.val))) = some t → Unplaced i₀ ps₀ t)
+    (steady : ∀ opt i ps, Supplied d b.Own opt → Decoded d opt i ps → (select i).map Object.fileSlot = (select i₀).map Object.fileSlot) :
+    ∀ opt i ps, Offers d b.Own opt → Decoded d opt i ps → Bound d raw us m b opt i ps := by
+  intro opt i ps offer second
+  have finish {added : List Assignment} (e : Extends d opt added i₀ ps₀ i ps)
+      (fresh : ∀ a ∈ added, b.Own a.name.bytes ∨ a.value = 0 ∧ oracle i₀ (key a.name.bytes) = none) : Bound d raw us m b opt i ps := by
+    refine bound.extend e spelt ?_ simple fresh gone
+    obtain ⟨ms,xs,ys,one,two⟩ := e.both
+    obtain ⟨rest,left,right⟩ := Targets.same_lists one two e.slots (reading_static d)
+    intro o mo
+    rw [right] at mo
+    rcases List.mem_cons.mp mo with rfl | mo
+    · rfl
+    · exact simple o (left ▸ List.mem_cons_of_mem _ mo)
+  cases offer with
+  | plain =>
+    obtain ⟨ms,xs,members,one⟩ := first.read
+    obtain ⟨ms',xs',members',two⟩ := second.read
+    obtain rfl := Except.ok.inj (members.symm.trans members')
+    cases one.symm.trans two
+    exact bound
+  | @chosen c j mode found backed =>
+    obtain ⟨ms,xs,members,one⟩ := first.read
+    obtain ⟨ms',xs',members',two⟩ := second.read
+    obtain rfl := Except.ok.inj (members.symm.trans members')
+    have reading : d.reading = .reference := by simp [Equivalence.Demand.reading,mode]
+    rw [reading] at members one two
+    obtain ⟨none_,slots⟩ := found.fresh members one
+    refine finish ⟨first,second,slots two,c.definitions d.request⟩ fun a ma => ?_
+    by_cases zero : a.value = 0
+    · exact .inr ⟨zero,none_ a ma⟩
+    · exact .inl (backed a ma zero)
+  | supplied given =>
+    have slots := steady opt i ps given second
+    obtain ⟨defs,hidden,rfl,_,own⟩ := given
+    exact finish (added := defs) ⟨first,second,slots,rfl⟩ fun a ma => .inl ((own a.name.bytes).mpr ⟨a,ma,rfl⟩)
+
 #print axioms Bound.extend
+#print axioms Bound.offers
 end BaldStage
