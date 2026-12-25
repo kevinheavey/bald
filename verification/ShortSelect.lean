@@ -321,10 +321,24 @@ def Request.wrap (r : Request) (o : Object) : Object :=
 /-- The names that the command itself needs: the entry symbol, unless a shared library has none, and those of `-u`. -/
 def Request.names (r : Request) : List Name := (if r.shared && r.entry == ascii "_start" then [] else [r.entry]) ++ r.asked
 
+/-- The strongest definition of a name, as in `strength`. -/
+def strongest (x : Inputs) (n : Name) : Nat :=
+  (List.range x.size).foldl (fun k o => x[o]!.symbols.foldl (fun k s => if s.name = n then max k (strength x o s) else k) k) 0
+
+/-- The kind of thing that the files define under a name. -/
+def kindOf (x : Inputs) (n : Name) : Option Nat := (List.range x.size).findSome? fun o =>
+  (x[o]!.symbols.find? fun s => s.name == n && strength x o s != 0 && strength x o s == strongest x n).map (·.kind)
+
+/-- A name that `--defsym` makes equal to an indirect function is an indirect function too. -/
+def aliased (x : Inputs) : Inputs :=
+  let same := fun (s : Symbol) => if s.same.any (fun (n,plus) => plus == 0 && kindOf x n == some 10) then {s with kind := 10} else s
+  x.map fun o => {o with symbols := o.symbols.map same}
+
 /-- The files and the request of a command. `opened` can add what `library` leaves out. -/
 def Command.inputs (files : Name → Option ByteArray) (words : List String) (opened : Object → Object := id) : Option (Inputs × Request) :=
   (Command.read files {} words).map fun c =>
     let r := c.request
-    (select r.own r.names (c.items.map (·.map (·.map fun m => (opened (r.wrap m.1),m.2)))),r)
+    let x := select r.own r.names (c.items.map (·.map (·.map fun m => (opened (r.wrap m.1),m.2))))
+    (if r.defined.isEmpty then x else aliased x,r)
 
 end Short

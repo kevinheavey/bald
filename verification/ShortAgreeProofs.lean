@@ -182,7 +182,7 @@ theorem asked_correct {fs : CoreLink.Files} {j : LinkReference.Command.Job} {src
       unfold Command.inputs
       rw [read]
       dsimp only [Option.map_some]
-      rw [own_]
+      simp only [own_,defined_]
       rfl
     refine ⟨_,c.request,whole,fun o mo => ?_,?_⟩
     · refine Verdict.select_from (P := fun o => num o.bytes 16 2 ≠ 3) _ (fun g hg q hq m hm => ?_) (by simp) o mo
