@@ -1,19 +1,9 @@
 //! Names for the jumps that moved functions leave. Without one, tools take a
 //! jump for part of the function before it.
-use bald_dwarf_retire::jumps::{STUB, THUNK};
 use bald_elf_replace_elf::{Symbol, string};
 use bald_elf_types::{STB_LOCAL, STT_FUNC};
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
-
-/// If GDB might find another function by that name, the function's body has
-/// this second name, and the jump is a thunk to that.
-const MOVED: &[u8] = b".moved";
-/// Whether `name`, of a local symbol in code a patch replaces, is one that
-/// `append` gave.
-pub(super) fn names(name: &[u8]) -> bool {
-    name.starts_with(THUNK) || name.ends_with(STUB) || name.ends_with(MOVED)
-}
 
 /// The local entry for the jump at `exported`, the function's own address, if
 /// `entry` says the function's body is elsewhere.
@@ -81,7 +71,8 @@ pub(super) fn append(
     };
     for jump in jumps {
         let digit = jump.name.first().is_some_and(u8::is_ascii_digit);
-        let suffix = if !digit && jump.local && taken.contains(&jump.name) { MOVED } else { b"" };
+        let suffix =
+            if !digit && jump.local && taken.contains(&jump.name) { bald_elf_replace_symtab_rows::MOVED } else { b"" };
         if !suffix.is_empty() {
             row(locals, jump.body, &[jump.name, suffix])?;
         }
@@ -104,6 +95,6 @@ fn a_function_gdb_could_mistake_has_a_second_name() {
         let named = |row: &Symbol| (string(&added, row.name - strings.len() as u32).unwrap().to_vec(), row.value);
         assert_eq!(named(&locals[5]), (b"g.moved".to_vec(), 0x50));
         assert_eq!(named(&locals[6]), (b"_ZThn0_7g.moved".to_vec(), 1));
-        assert!(added.split(|&byte| byte == 0).filter(|name| !name.is_empty()).all(names));
+        assert!(added.split(|&byte| byte == 0).filter(|name| !name.is_empty()).all(bald_elf_replace_symtab_rows::jump));
     });
 }

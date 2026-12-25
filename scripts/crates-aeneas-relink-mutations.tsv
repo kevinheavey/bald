@@ -165,6 +165,8 @@ KindZeroed	elf-replace-own	src/lib.rs	} else if zeroed {	} else if false && zero
 KindLoaded	elf-replace-own	src/lib.rs	section.flags & (SHF_TLS | SHF_EXECINSTR) == 0	section.flags & SHF_EXECINSTR == 0	some []	some [5]	PlaceKinds	kinds_exact
 KindRelro	elf-replace-own	src/lib.rs	&[RELOCATED, PATCHED]	&[DATA, PATCHED]	[some [2, 4], some [3, 4]]	[some [3, 4], some [3, 4]]	PlaceKinds	kinds_exact
 KeptWhole	elf-replace-plan	src/lib.rs	reused.push((base, section.size));	reused.push((base, section.align));	some 8	some 4	ObjectPlaces	place_all_known
+StaleRow	elf-replace-symtab-rows	src/lib.rs	if touched || self.frames.get	if self.frames.get	some (some 7)	some (some 1)	RowsThatStay	keep_exact
+ForgottenRow	elf-replace-symtab-rows	src/lib.rs	self.globals.contains(name) || 		some none	some (some 7)	RowsThatStay	keep_exact
 RelinkApart	elf-replace-churn	src/lib.rs	        apart &= seen.insert(item);	        apart = seen.insert(item);	some false	some true	RelinkOrder	reordered_known
 RelinkHanded	fast-relink-cache	src/retry.rs	    if files.is_empty() {	    if files.len() < 2 {	some true	some false	RelinkCalls	relink_known
 ReadsWide	size-readers	src/lib.rs	matches!(kind, R_X86_64_SIZE32 | R_X86_64_SIZE64)	kind == R_X86_64_SIZE32 && kind != R_X86_64_SIZE64	some true	some false	ReadersOfSize	reads_exact

@@ -134,6 +134,20 @@ modules = { Straight = [], IteratorStream = [], ParseRun = [], PartialLoop = [],
 [elf-replace-plan.models]
 "std.collections.hash.map.HashMap.contains_key" = "fun m k => do let o ← std.collections.hash.map.search coreborrowBorrowInst corecmpEqInst1 k m.entries; ok o.isSome"
 
+# Which of the image's symbols stay in the table.
+[elf-replace-symtab-rows]
+roots = ["crate::_::keep"]
+include = ["bald_elf_types::_", "bald_elf_replace_elf::_", "bald_elf_replace_copies::entry::Pinned"]
+arbitrary = true
+cases = "RowsThatStayCases"
+modules = { Straight = [], IteratorStream = [], ScanOn = [], ParseRun = [], PartialLoop = [], RowsThatStay = ["keep_exact"] }
+
+[elf-replace-symtab-rows.models]
+"std.collections.hash.set.HashSet.is_empty" = "fun s => ok s.keys.isEmpty"
+"Shared0T.Insts.CoreBorrowBorrow.borrow" = "fun x => ok x"
+"alloc.vec.Vec.Insts.CoreBorrowBorrowSlice.borrow" = "fun v => ok (alloc.vec.Vec.deref v)"
+"std.collections.hash.map.HashMap.contains_key" = "fun m k => do let o ← std.collections.hash.map.search coreborrowBorrowInst corecmpEqInst1 k m.entries; ok o.isSome"
+
 [elf-replace-copies]
 roots = ["crate::select_owner", "crate::entry::Pinned::publish"]
 cases = "CopyOwnersCases"

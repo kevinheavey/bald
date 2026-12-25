@@ -5442,12 +5442,27 @@ dependencies = [
  "bald-elf-replace-object",
  "bald-elf-replace-plan",
  "bald-elf-replace-state",
+ "bald-elf-replace-symtab-rows",
  "bald-elf-reserved-symbols",
  "bald-elf-types",
  "bald-par",
  "bald-parallel-write",
  "bald-rayon",
  "bald-test-support-par",
+ "rustc-hash",
+]
+
+[[package]]
+name = "bald-elf-replace-symtab-rows"
+version = "1.0.0"
+dependencies = [
+ "bald-dwarf-retire",
+ "bald-elf-replace-copies",
+ "bald-elf-replace-elf",
+ "bald-elf-replace-plan",
+ "bald-elf-replace-spans",
+ "bald-elf-reserved-symbols",
+ "bald-elf-types",
  "rustc-hash",
 ]
 

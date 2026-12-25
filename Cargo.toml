@@ -414,6 +414,7 @@ bald-elf-replace-spans = { path = "crates/bald-elf-replace-spans", version = "2.
 bald-elf-replace-stage = { path = "crates/bald-elf-replace-stage", version = "4.0.0" }
 bald-elf-replace-state = { path = "crates/bald-elf-replace-state", version = "12.1.0" }
 bald-elf-replace-symtab = { path = "crates/bald-elf-replace-symtab", version = "9.0.0" }
+bald-elf-replace-symtab-rows = { path = "crates/bald-elf-replace-symtab-rows", version = "1.0.0" }
 bald-elf-replace-tables = { path = "crates/bald-elf-replace-tables", version = "3.0.0" }
 bald-elf-replace-tls = { path = "crates/bald-elf-replace-tls", version = "17.0.0" }
 bald-elf-replace-transfer = { path = "crates/bald-elf-replace-transfer", version = "6.0.0" }
