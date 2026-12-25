@@ -99,6 +99,12 @@ theorem stands (f : File) (symbol : Nat) : (⟨program,places,f⟩ : Case).stand
   rw [beq_iff_eq]
   exact ⟨fun h => (Option.some.inj h).symm,fun h => congrArg some h.symm⟩
 
+/-- The function moves with the file. -/
+theorem moves (f : File) : (⟨program,places,f⟩ : Case).immobile 1 = false := by
+  have a : (⟨program,places,f⟩ : Case).place 1 = .inside 0 1 0 := place_
+  unfold Case.immobile
+  rw [a]; exact Bool.and_false _
+
 /-- The records of the input, the header and the description. -/
 def header : SystemLink.Frames.Record := ⟨0,24,none,#[]⟩
 def record : SystemLink.Frames.Record := ⟨24,24,some 0,#[{offset := 32, code := 2, symbol := 1, addend := 0}]⟩
@@ -208,7 +214,8 @@ theorem reaches : FrameOwn.Reaches (link f) context 1 input record := by
   match n with
   | 0 =>
     cases Option.some.inj hy
-    refine ⟨.Pc32,0x1000#u64,0#i64,0x1000,⟨.distance,by decide,by decide,?_⟩,(fun h => by cases h),known_⟩
+    refine ⟨.Pc32,0x1000#u64,0#i64,0x1000,⟨.distance,by decide,by decide,
+      show (link f).immobile (program.link.key 0 1) = false by rw [key_]; exact moves f,?_⟩,(fun h => by cases h),known_⟩
     change (link f).stands (program.link.key 0 1) 0x1000 0 ((link f).plan.kind (program.link.key 0 1) != 3) = true
     rw [key_,show (link f).plan.kind 1 = 3 from kind_.1]
     exact (stands f 0x1000).mpr rfl
