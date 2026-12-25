@@ -198,3 +198,51 @@ fn a_patch_keeps_one_unwind_record_for_code_others_were_folded_into() {
         assert!(starts.windows(2).all(|pair| pair[0] != pair[1]), "{linker}: two unwind records for one function");
     }
 }
+
+/// LLD lists the static functions of all objects at the address they were folded to. A patch that laid an unchanged
+/// object out again took entries of the same name there from others, or its own, though its function stays folded.
+#[test]
+fn a_patch_keeps_the_entries_of_static_functions_that_stay_folded() {
+    skip_unless!(available("clang") && available("nm"), "skipping: clang or nm not available");
+    let temp = scratch(&["ld.lld"]);
+    let dir = temp.path();
+    let cache = dir.join("cache");
+    let cache = cache.to_str().unwrap();
+    // Each calls the next, so an object whose function and data move has another one laid out again.
+    let compile = |i: usize, more: usize| {
+        let next = i % 5 + 1;
+        let source = format!(
+            "int twice(int), f{next}(int); extern int v{next}[]; int v{i}[{}] = {{{i}}};\n\
+             __attribute__((noinline)) static int same(int x) {{ return twice(x) + 9; }}\n\
+             int f{i}(int x) {{ if (x > 9) return v{next}[0]; {} return same(x) + f{next}(x + 3) + v{i}[0]; }}\n",
+            4 + more,
+            "twice(x);".repeat(more),
+        );
+        std::fs::write(dir.join(format!("u{i}.c")), source).unwrap();
+        checked(dir, "clang", "0", &["-O1", "-ffunction-sections", "-fdata-sections", "-c", &format!("u{i}.c")]);
+    };
+    (1..=5).for_each(|i| compile(i, 0));
+    std::fs::write(
+        dir.join("main.c"),
+        "#include <stdio.h>\nint f1(int), n; int twice(int x) { n++; return x * 2; }\n\
+         int main(void) { printf(\"%d\\n\", f1(1)); }\n",
+    )
+    .unwrap();
+    checked(dir, "clang", "0", &["-O1", "-c", "main.c"]);
+    let objects = ["main.o", "u1.o", "u2.o", "u3.o", "u4.o", "u5.o"];
+    let options = ["-static", "-Wl,--icf=all,--gc-sections", "-Wl,--incremental,--no-fork,--stats"];
+    link(dir, None, cache, &objects, &options, "prog");
+    let entries = |out: &str| {
+        let output = std::process::Command::new("nm").arg(dir.join(out)).output().unwrap();
+        String::from_utf8(output.stdout).unwrap().lines().filter(|line| line.ends_with(" same")).count()
+    };
+    assert_eq!(entries("prog"), 5);
+    for (i, more) in [(1, 3), (2, 6), (5, 4), (1, 0)] {
+        compile(i, more);
+        let stats = link(dir, None, cache, &objects, &options, "prog");
+        assert!(stats.contains("replace-link:"), "{stats}");
+        link(dir, None, "0", &objects, &options, "clean");
+        assert_eq!(stdout_of(&dir.join("prog")), stdout_of(&dir.join("clean")));
+        assert_eq!(entries("prog"), 5, "after an edit of u{i}.c");
+    }
+}

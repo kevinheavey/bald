@@ -356,7 +356,10 @@ pub fn record(
         })
         .filter_map(|(i, symbol)| {
             let address = laid.address.get(symbol.shndx as usize).copied().flatten()? + symbol.value;
-            (!held.meets(address, 1)).then(|| (object.symbol_name(i).to_vec(), address))
+            // GNU links list no local of a folded section.
+            let folded = laid.verify.contains(&(symbol.shndx as usize));
+            let named = (!held.meets(address, 1)).then(|| (object.symbol_name(i).to_vec(), address))?;
+            (!folded || changed.old.outside.contains(&named)).then_some(named)
         })
         .collect();
     let names = plan.defined[k]
