@@ -2210,6 +2210,7 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   `FrameClaims.Writer` for one call. `Settled` lists what they take from layout, and `Sourced` what they take from the collector. By `found`
   ([FrameServed](../verification/aeneas/FrameServed.lean)), the writer finds the bytes and the code address of each record that the collector kept. So by `joined`
   ([FrameJoined](../verification/aeneas/FrameJoined.lean)), `Writer` holds for a link with an index and at least one live function if layout passes on what `collect_with_policy` returned.
+  [FrameHeadless](../verification/aeneas/FrameHeadless.lean) does the same without an index, and [FrameBare](../verification/aeneas/FrameBare.lean) for a link without records.
 - [FrameInputs](../verification/aeneas/FrameInputs.lean): the FDEs that the reference takes from the inputs satisfy
   `Regular` when they all follow one shared CIE, as they do in Bald's output.
 - [FrameCovers](../verification/aeneas/FrameCovers.lean): each of these FDEs lies in one live, executable
