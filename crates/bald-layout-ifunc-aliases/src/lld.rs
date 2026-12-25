@@ -82,7 +82,10 @@ fn unify_origins<Origin: Eq + std::hash::Hash>(
     let mut keys = Vec::with_capacity(iplt.keys.len());
     for &target in &iplt.keys {
         let next = IpltSlotId::try_from_usize(keys.len()).unwrap();
-        let slot = origin(target).map_or(next, |origin| *definitions.entry(origin).or_insert(next));
+        let slot = match origin(target) {
+            Some(origin) => *definitions.entry(origin).or_insert(next),
+            None => next,
+        };
         remap.push(slot);
         if slot == next {
             keys.push(target);
