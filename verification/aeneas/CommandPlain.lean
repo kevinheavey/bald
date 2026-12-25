@@ -76,14 +76,22 @@ theorem plain_asked {w x : String} {s t : State} (h : Plain s) (e : CommandReque
   by_cases c : w = "--format"
   · rw [ite_eq_left c] at e
     split at e
-    · cases e; exact h
-    · exact (invalid_not e).elim
+    all_goals
+      dsimp only at e
+      split at e
+      · cases e; exact h
+      · obtain ⟨_,no,_⟩ := then_ok e
+        exact (invalid_not no).elim
   rw [ite_eq_right c] at e
   by_cases c : w = "--oformat"
   · rw [ite_eq_left c] at e
     split at e
-    · cases e; exact h
-    · exact (invalid_not e).elim
+    all_goals
+      dsimp only at e
+      split at e
+      · cases e; exact h
+      · obtain ⟨_,no,_⟩ := then_ok e
+        exact (invalid_not no).elim
   rw [ite_eq_right c] at e
   by_cases c : w = "--defsym"
   · rw [ite_eq_left c] at e
@@ -228,7 +236,7 @@ theorem plain {ws : List String} (covered : Covered ws) : ∀ {s t : State}, par
     rw [read] at e
     refine ih e ?_
     exact plain_setting h
-  | @named w o x _ look _ _ ih =>
+  | @named w o x _ look _ ih =>
     intro s t e h
     obtain ⟨n,read⟩ := read_named (lookup_mem look)
     replace h := note h n

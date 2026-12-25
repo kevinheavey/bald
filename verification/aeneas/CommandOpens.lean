@@ -480,7 +480,7 @@ through library scripts that its small reader accepts, and the tree of these fil
 theorem opened_arguments {σ : Type} [bald_args.Foreign σ] {args raw words : List String}
     (expanded : (CoreLink.Command.expand .gnu 16 args : Snapshot _).run files = .ok raw)
     (spelled : CommandSpelled.Spelled raw words) {rust : Slice Str} (texts : List.Forall₂ Text rust.val raw) {s : Command.State}
-    (accepted : (interpret args : Snapshot Command.State).run files = .ok s) (short : words.length ≤ U32.max)
+    (accepted : (interpret args : Snapshot Command.State).run files = .ok s) (short : words.length ≤ U32.max ∧ CommandTaken.weigh words ≤ Usize.max)
     {s₀ : bald_args_state.ParseState (σ := σ)} {w₀} (start : BaldStageCommand.First s₀ w₀)
     {src : ScriptSource.State} {script : Option String} (read : (s.job.read : Snapshot _).run files = .ok (src,script))
     (flat : Equivalence.Flat src.files) (x86 : s.job.wanted = .x86) :
