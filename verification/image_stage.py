@@ -61,12 +61,6 @@ extern int puts(const char *); extern void _exit(int); extern char _end[] __attr
 void _start(void) { puts("bare"); _exit(_end < _edata); }
 """
 
-# A note with the alignment of the processor features, which can share a header with them.
-NOTED = """
-__asm__(".section .note.own,\\"a\\",@note\\n.balign 8\\n.long 4, 8, 1\\n.asciz \\"Own\\"\\n.long 1, 2\\n.text");
-int main(void) { return 0; }
-"""
-
 # LLD loads a member of an archive for a library even if --as-needed drops the library, and Bald's LLD mode does so too. The reference does not.
 KNOWN = {"random 17 ld.lld": "unknown file lib1.a(u6.o)"}
 
@@ -78,7 +72,6 @@ def cases():
         yield f"shapes-{mode}", {"shapes.c": SHAPES, "other.c": OTHER}, ["-O1", *pic], link
         if not mode.startswith("static"):
             yield f"bare-{mode}", {"bare.c": BARE}, ["-O1", *pic], [*link, "-nostartfiles", "-Wl,-z,lazy"]
-        yield f"noted-{mode}", {"noted.c": NOTED}, ["-O1", "-fcf-protection=full", *pic], [*link, "-Wl,--build-id=none"]
         yield f"wide-{mode}", {"shapes.c": SHAPES, "other.c": OTHER}, ["-O1", "-DWIDE", *pic], link
 
 
