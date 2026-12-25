@@ -22280,6 +22280,7 @@ dependencies = [
  "bald-pe-write-plan",
  "bald-pe-write-types",
  "bald-rayon",
+ "bald-script-claim",
  "bald-script-sections",
  "bald-test-support-par",
  "bstr",
