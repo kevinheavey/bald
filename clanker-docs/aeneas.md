@@ -1330,7 +1330,12 @@ The suite replaced 379 Kani harnesses:
   have weak records, which a loader forgives. If a file needs a `GLIBC_2.*` of a `libc.so.*`, then it also asks for the versions that mark its features,
   packed relocations and marked PLTs ([GlibcFeatures](../verification/aeneas/GlibcFeatures.lean), with the names in `features_right`).
   [NumberedVersions](../verification/aeneas/NumberedVersions.lean) proves this for one more version, and
-  [LinkedVersions](../verification/aeneas/LinkedVersions.lean) for all symbols. Which version a symbol gets from its library is not covered.
+  [LinkedVersions](../verification/aeneas/LinkedVersions.lean) for all symbols.
+- [SymbolVersions](../verification/aeneas/SymbolVersions.lean): all of `build_requirements`, for any symbols and any number of threads (`required`). If a library
+  provides a symbol, then the symbol's number leads to the record with this library's name and the version that the library gives the symbol
+  ([ProvidedVersions](../verification/aeneas/ProvidedVersions.lean)). Any other symbol has the number from `.symver` or from its node in the version script, or 0 in LLD mode if nothing
+  defines it. The other names of copied variables get theirs in the same way. The file asks no library for a version without a reason. The theorem assumes fewer than
+  32,768 own versions, which `build_definitions` checks. What a library says of a name (`SharedObject::definition`) is a foreign function here; `DsoLookup.definition_ok` is about it.
 - [OwnVersions](../verification/aeneas/OwnVersions.lean): the versions that a file defines. Each named node of a version script and each version that only
   `.symver` names gets a record of its own in `.gnu.version_d`, with its name, hash and number (`nodes_numbered`, `all_defined`). A symbol with a version
   gets this number, hidden unless it is the default (`bound_right`), `foo@` gets the hidden version of the file (`explicit_right`), and

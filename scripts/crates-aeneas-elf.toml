@@ -803,7 +803,7 @@ include = ["bald_layout_types::_", "bald_dynamic::SharedObject", "bald_input_typ
 arbitrary = true
 parallel = true
 cases = "LoaderNamesCases"
-modules = { Straight = [], LoopRounds = [], ParLaws = [], LoaderNames = ["grown_exact", "append_exact", "each_readable"], MapLooks = [], PartialLoop = [], VersionText = ["names_plain"], OwnVersions = ["nodes_numbered", "all_defined", "bound_right", "explicit_right", "node_right", "described"], NumberedVersions = ["number"], LinkedVersions = ["aliases_numbered", "symbols_numbered"], GlibcFeatures = ["features_numbered", "features_right"], ListedNeeds = ["listed", "turned", "assigned"], NeedsWitness = ["numbered", "defined"], ProvidedVersions = ["version_right", "versions_right"] }
+modules = { Straight = [], LoopRounds = [], ParLaws = [], LoaderNames = ["grown_exact", "append_exact", "each_readable"], MapLooks = [], PartialLoop = [], VersionText = ["names_plain"], OwnVersions = ["nodes_numbered", "all_defined", "bound_right", "explicit_right", "node_right", "described"], NumberedVersions = ["number"], LinkedVersions = ["aliases_numbered", "symbols_numbered"], GlibcFeatures = ["features_numbered", "features_right"], ListedNeeds = ["listed", "turned", "assigned"], NeedsWitness = ["numbered", "defined"], ProvidedVersions = ["offered", "version_right", "versions_right"], SymbolVersions = ["filtered", "required"], SymbolVersionsWitness = ["leads"] }
 
 [layout-dyn-strings.models]
 # A key has one entry, which `insert` replaces.

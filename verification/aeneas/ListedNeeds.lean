@@ -371,8 +371,9 @@ structure Assigned (bytes : N → Slice Std.U8) (base : Nat) (start : List Std.U
   numbers : List.Forall₂ (Rightly base l) (.inr 0#u16 :: uses.provided.val.map (ofProvided uses.lld) ++ uses.aliases.val.map ofAlias) symbols
   leads : ∀ (k : Nat) e, l[k]? = some e → Leads table dsos records bytes (base + k) e
   few : base + l.length ≤ 2^15
-  /-- No record is too many. -/
-  only_ : ∀ need ∈ records, need.auxes.val ≠ [] ∧ ∀ x ∈ need.auxes.val, ∃ (k : Nat) (e : needs.Need N), l[k]? = some e ∧ x = e.record
+  /-- No record is too many, or in the list of another library. -/
+  only_ : ∀ need ∈ records, need.auxes.val ≠ [] ∧ ∀ x ∈ need.auxes.val, ∃ (k : Nat) (e : needs.Need N), l[k]? = some e ∧ x = e.record ∧
+    ∃ object, dsos[e.version.1.val]? = some object ∧ closed object.soname.slice <+: table.drop need.soname_off.val
   reason : ∀ e ∈ l, Reason bytes dsos uses e.version
   /-- LLD asks every libc for the versions that mark features, GNU ld one of them. -/
   features : ∀ v ∈ uses.features.val, ∀ a, Used uses a → Glibc bytes dsos a → ∃ d n, (uses.lld = true → d = a.1) ∧ Has base l (d,v) true n
@@ -429,14 +430,16 @@ theorem assigned {inst : needs.Name N} {bytes : N → Slice Std.U8} (plain : Pla
               unfold group; exact List.mem_map.2 ⟨e,by simp [mem],rfl⟩
             obtain ⟨need,hn,name_,auxes,_⟩ := (partners done.each).1 _ (done.all _ (List.ne_nil_of_mem inside) (within e mem))
             exact ⟨num,by rw [← table_]; exact tells.more extra,need,hn,by rw [auxes]; exact inside,name_⟩
-          have only_ : ∀ need ∈ records.val, need.auxes.val ≠ [] ∧ ∀ x ∈ need.auxes.val, ∃ (k : Nat) (e : needs.Need N), h3.list.val[k]? = some e ∧ x = e.record := by
+          have only_ : ∀ need ∈ records.val, need.auxes.val ≠ [] ∧ ∀ x ∈ need.auxes.val, ∃ (k : Nat) (e : needs.Need N), h3.list.val[k]? = some e ∧ x = e.record ∧
+              ∃ object, dsos.val[e.version.1.val]? = some object ∧ closed object.soname.slice <+: t4.val.drop need.soname_off.val := by
             intro need hn
-            obtain ⟨d,_,_,auxes,some_⟩ := (partners done.each).2 need hn
+            obtain ⟨d,_,name_,auxes,some_⟩ := (partners done.each).2 need hn
             refine ⟨some_,fun x hx => ?_⟩
             rw [auxes] at hx
             obtain ⟨e,he,rfl⟩ := List.mem_map.1 hx
-            obtain ⟨k,at_⟩ := List.getElem?_of_mem (List.mem_filter.1 he).1
-            exact ⟨k,e,at_,rfl⟩
+            obtain ⟨he,d_⟩ := List.mem_filter.1 he
+            obtain ⟨k,at_⟩ := List.getElem?_of_mem he
+            exact ⟨k,e,at_,rfl,by rw [of_decide_eq_true d_]; exact name_⟩
           have features : ∀ v ∈ uses.features.val, ∀ a, Used uses a → Glibc bytes dsos.val a → ∃ d n, (uses.lld = true → d = a.1) ∧ Has (2 + named.val) h3.list.val (d,v) true n := by
             intro v hv a ha glibc
             obtain ⟨e,he,rfl⟩ := used a ha
@@ -461,7 +464,9 @@ theorem assigned {inst : needs.Name N} {bytes : N → Slice Std.U8} (plain : Pla
               exact ⟨num,tells,need',perm.symm.subset hn',by rw [auxes]; exact List.mem_reverse.2 inside,object,at_o,by rw [off]; exact name_⟩
             · obtain ⟨need',hn',off,auxes⟩ := (partners turns).2 need (perm.subset hn)
               obtain ⟨some_,all_⟩ := only_ need' hn'
-              exact ⟨by rw [auxes]; simpa using some_,fun x inside => all_ x (by rw [auxes] at inside; exact List.mem_reverse.1 inside)⟩
+              refine ⟨by rw [auxes]; simpa using some_,fun x inside => ?_⟩
+              rw [off]
+              exact all_ x (by rw [auxes] at inside; exact List.mem_reverse.1 inside)
         · exact Gives.step fun r1 err => Gives.ret fun _ _ h => absurd h (failed _ _ err _)
       · exact Gives.step fun r1 err => Gives.ret fun _ _ h => absurd h (failed _ _ err _)
     · exact Gives.step fun r1 err => Gives.ret fun _ _ h => absurd h (failed _ _ err _)

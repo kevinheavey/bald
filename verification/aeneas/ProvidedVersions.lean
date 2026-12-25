@@ -270,6 +270,7 @@ theorem versions_right (s : symbols.Symbols (σ := σ)) (par : bald_par.Par) (dy
   intro r ran
   exact each_right (version_right s) (ParLaws.collect_map (ParLaws.gives_iter par dynsyms) _ _ ran)
 
+#print axioms offered
 #print axioms version_right
 #print axioms versions_right
 end ProvidedVersions

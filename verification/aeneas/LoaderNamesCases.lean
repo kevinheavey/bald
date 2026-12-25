@@ -63,4 +63,29 @@ def ExplicitNumbers : Option (List (Option Nat)) :=
       | _ => none
     else none
 
+macro "blank" : tactic => `(tactic| repeat' first
+  | exact (none : Option _) | exact false | exact (0#u8) | exact (0#u16) | exact (0#u32) | exact (0#u64) | exact (0#usize) | exact () | exact ""
+  | exact (Slice.from [] (by simp)) | exact (alloc.vec.Vec.from [] (by simp)) | exact (⟨[]⟩ : std.collections.hash.set.HashSet _)
+  | exact (⟨[]⟩ : std.collections.hash.map.HashMap _ _) | constructor!)
+
+private def anySymbol : bald_dso_definitions.DsoSym := by blank
+private def anyGlobal : bald_resolve_types.Global (σ := World) := by blank
+private def anyResolution : bald_resolve_types.Resolution (σ := World) := by blank
+private def anyInputs : versions.RequirementInputs := by blank
+
+/-- A library gives every name the version `a`. -/
+instance answers : Calls World where
+  function0 _ _ := ok (some { anySymbol with version := some (text [97#u8] (by simp)) })
+  function1 _ := ok (text [98#u8] (by simp))
+  function2 := ok
+
+/-- The numbers with a symbol of a library, first one that the link names and then one that only another library names. -/
+def ProvidedNumbers : Option (List (List Nat)) :=
+  [false,true].mapM fun indirect =>
+    match (versions.build_requirements .alone table (.from [{ library with indirect := indirect }] (by simp; scalar_tac))
+      { anyResolution with globals := .from [{ anyGlobal with «def» := .Dynamic 1#u32 0#u8 0#u64 false }] (by simp; scalar_tac) } ⟨[]⟩
+      { anyInputs with dynsyms := .from [0#u32] (by simp; scalar_tac) }).match with
+    | .ok (.Ok out,_) => some (out.symbols.val.map (·.val))
+    | _ => none
+
 end LoaderNamesCases

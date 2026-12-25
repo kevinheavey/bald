@@ -178,11 +178,6 @@ layout-dyn-common identities0Once identities::{impl * for *::{closure}<*>}::call
 layout-dyn-loader +retained bald_layout_dyn_loader::retained_direct
 layout-dyn-loader retainedDirect0Mut retained_direct::{impl * for *::{closure}<*>}::call_mut
 layout-dyn-loader retainedDirect0Once retained_direct::{impl * for *::{closure}<*>}::call_once
-layout-dyn-strings buildRequirements1_0Once build_requirements::{closure#1}::{impl * for *::{closure}<*>}::call_once
-layout-dyn-strings buildRequirements1_1Once build_requirements::{closure#1}::{impl * for *::{closure#1}<*>}::call_once
-layout-dyn-strings +versionFilter build_requirements::{impl * for *::{closure#1}<*>}::call
-layout-dyn-strings buildRequirements1Mut build_requirements::{impl * for *::{closure#1}<*>}::call_mut
-layout-dyn-strings buildRequirements1Once build_requirements::{impl * for *::{closure#1}<*>}::call_once
 dso-definitions +importType DsoSym<*>}::import_type
 dynamic +defaultVersion SharedObject<*>}::default_version
 dynamic +separator default_version::{closure}::{promoted_const}

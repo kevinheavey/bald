@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use bald_elf_types::{VER_FLG_BASE, VER_NDX_GLOBAL};
+use bald_elf_types::VER_NDX_GLOBAL;
 use bald_input_types::{DsoId, GlobalId};
 use bald_layout_dyn_select::EffectiveDynamic;
 use bald_layout_types::{CopyAlias, DynStringOffset, VerDef, VerNeed};
@@ -227,15 +227,14 @@ pub fn build_requirements<'link>(
         nodes: inputs.export_node,
     };
     let provided = symbols.versions(par, inputs.dynsyms);
-    let named_definition_count =
-        inputs.verdefs.iter().filter(|definition| definition.flags & VER_FLG_BASE == 0).count();
     // Verdef and verneed share one index space. Named definitions occupy the
-    // first indices after the base version.
+    // first indices after the base version, whose record is the first.
+    let named = inputs.verdefs.len().saturating_sub(1);
     let (mut symbols, needed) = needs::assign(
         dynstr,
         dsos,
         inputs.needed_names,
-        named_definition_count as u16,
+        named as u16,
         &needs::Uses {
             lld: inputs.lld,
             provided: &provided,
