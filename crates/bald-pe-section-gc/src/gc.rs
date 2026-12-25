@@ -290,7 +290,7 @@ pub fn retain_reachable<'a>(
             definitions.names.remove(name);
         }
     }
-    let alternate: FxHashMap<_, _> = alternate_list.into_iter().collect();
+    let mut alternate: FxHashMap<_, _> = alternate_list.into_iter().collect();
     let mut imports = FxHashMap::default();
     for import in options.imports {
         *imports.entry(import.name.as_bytes()).or_insert(false) |=
@@ -299,6 +299,21 @@ pub fn retain_reachable<'a>(
     if options.arm64ec {
         let ec = options.imports.iter().map(|import| (import.name.as_slice(), import.import_type));
         bald_pe_arm64ec_imports::drop_shadowed_aliases(ec, &mut weak, &mut Vec::new());
+    }
+    if !options.gnu_ld {
+        // lld-link applies no pair whose target nothing defines, which
+        // leaves `__imp_X` a local import.
+        let known = |name: &[u8]| {
+            let import = name.strip_prefix(b"__imp_").unwrap_or(name);
+            definitions.names.contains_key(name) || weak.contains_key(name) || imports.contains_key(import)
+        };
+        let next = |name: &&[u8]| alternate.get(*name).copied();
+        let resolves = |name| std::iter::successors(next(&name), next).take(alternate.len()).any(known);
+        let pointers = alternate.keys().copied().filter(|name| name.starts_with(b"__imp_"));
+        let dead: Vec<&[u8]> = pointers.filter(|name| !resolves(*name)).collect();
+        for name in dead {
+            alternate.remove(name);
+        }
     }
     let table = options.names;
     let symbol_ids = objects.iter().map(|o| table.and_then(|table| o.name_ids(table.table()))).collect();
