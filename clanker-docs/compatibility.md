@@ -595,6 +595,12 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   member unless something else needs it, so its other definitions do not
   count either: if it also has a strong `__wrap_foo` and another file a weak
   one, references to `foo` go to the strong one for ld.lld only.
+- With `-shared --wrap=foo`, ld.lld doesn't export a COMMON `foo` unless a
+  file refers to `__real_foo`. Bald exports it, as both export every other
+  definition of `foo`: without it, other files would miss a variable that the
+  library defines.
+- Known gap: a file that defines `__real_foo` and uses it itself reads its own
+  one in LLD mode if only a shared library has `foo`. ld.lld leads it to `foo`.
 
 ### Identical code folding and ordering
 

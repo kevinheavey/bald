@@ -17,7 +17,7 @@ fn strong_ir_binding_survives_codegen_weakening_without_promoting_the_definition
     let file = FileId::from_u32(0);
     globals[original.index()].rank = RANK_WEAK;
     globals[original.index()].def = Definition::Section(InputSymbolId::new(file, SymbolId::from_u32(1)));
-    super::intern(&storage, keys, &mut shards, &mut globals, &["foo".to_owned()], &[b"foo".to_vec()]);
+    super::intern(&storage, keys, &mut shards, &mut globals, &["foo".to_owned()], &[b"foo".to_vec()], |_| None);
     let wrapper = lookup_gidx(&shards, keys, b"__wrap_foo").unwrap();
     assert_eq!(globals[wrapper.index()].strong_reference(), Some(StrongReference::File(file)));
     assert_eq!(globals[original.index()].rank, RANK_WEAK);
@@ -48,7 +48,7 @@ fn weak_binding_and_independent_wrapper_demands_survive_interning() {
                         Definition::Absolute { value: 1, size: 0, sym_type: 0, version_name: false }
                     };
                     globals[wrapper.index()].set_strong_ref(direct);
-                    super::intern(&storage, keys, &mut shards, &mut globals, &["foo".to_owned()], &[]);
+                    super::intern(&storage, keys, &mut shards, &mut globals, &["foo".to_owned()], &[], |_| None);
                     assert_eq!(lookup_gidx(&shards, keys, b"__wrap_foo"), Some(wrapper));
                     let transferred = if rank == RANK_WEAK {
                         None
@@ -76,7 +76,7 @@ fn forcing_a_real_alias_promotes_the_original_after_capturing_wrapper_binding() 
     let original = intern_extra(&mut shards, &mut globals, keys, b"foo");
     globals[original.index()].rank = RANK_WEAK;
     globals[original.index()].def = Definition::Section(InputSymbolId::new(FileId::from_u32(0), SymbolId::from_u32(1)));
-    super::intern(&storage, keys, &mut shards, &mut globals, &["foo".to_owned()], &[]);
+    super::intern(&storage, keys, &mut shards, &mut globals, &["foo".to_owned()], &[], |_| None);
     let wrapper = lookup_gidx(&shards, keys, b"__wrap_foo").unwrap();
     assert!(globals[wrapper.index()].strong_reference().is_none());
     assert!(super::roots::real(&shards, keys, &mut globals, &[], &["foo".into()], &["foo".to_owned()]).is_none());
@@ -86,4 +86,31 @@ fn forcing_a_real_alias_promotes_the_original_after_capturing_wrapper_binding() 
     assert_eq!(roots[0].as_bytes(), b"foo");
     assert_eq!(globals[original.index()].rank, RANK_STRONG);
     assert!(globals[wrapper.index()].strong_reference().is_none());
+}
+
+#[test]
+fn an_unreferenced_strong_common_makes_its_wrapper_strong() {
+    let file = FileId::from_u32(0);
+    for (owner, demand, expected) in [
+        (Some(file), None, Some(StrongReference::File(file))),
+        (None, None, None),
+        (None, Some(StrongReference::Forced), Some(StrongReference::Forced)),
+    ] {
+        let storage = LinkStorage::new();
+        let keys = storage.name_hash().keys();
+        let mut shards = bald_resolve_types::NameIndex::new(
+            (0..NSHARDS).map(|_| Shard::with_capacity_in(0, ArenaAlloc::new(&storage))).collect(),
+            None,
+        );
+        let mut globals = Vec::new();
+        let original = intern_extra(&mut shards, &mut globals, keys, b"foo");
+        globals[original.index()].def = Definition::Common { size: 8, align: 8 };
+        globals[original.index()].set_strong_ref(demand);
+        super::intern(&storage, keys, &mut shards, &mut globals, &["foo".to_owned()], &[], |global| {
+            assert_eq!(global, original);
+            owner
+        });
+        let wrapper = lookup_gidx(&shards, keys, b"__wrap_foo").unwrap();
+        assert_eq!(globals[wrapper.index()].strong_ref(), expected);
+    }
 }
