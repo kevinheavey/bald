@@ -128,7 +128,6 @@ noncomputable instance : Calls World := by
     | exact fun _ => ok 0#usize
     | exact fun _ _ => ok 0#usize
     | exact fun (s : Slice Std.U8) => ok (hashOf s.val)
-    | exact fun _ => ok false
     | exact fun _ _ _ => ok 0#u32
     | exact fun _ _ _ => ok ⟨[]⟩
     | exact fun _ _ _ _ => ok ⟨[]⟩
