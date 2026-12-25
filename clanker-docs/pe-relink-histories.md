@@ -97,6 +97,7 @@ Each patch below was wrong, and its test failed before the fix.
 | The import library kept `DATA` for a variable that became a function | Full link | `export_kinds` |
 | With GNU ld's rules, so it did for a label that gained a function type | Full link | `export_kinds` |
 | The symbol table and the PDB kept the old end of a resized pseudo-relocation table | Followed | `pseudo_labels` |
+| With `--gc-sections`, a patch dropped an edited object's compressed DWARF (`.zdebug_*`) from the image | Full link | `gained_dwarf` |
 | An object before the one whose COMDAT copy the image keeps changed its own copy, and the image kept the old value | Full link | `shadowed_comdats` |
 | The symbol table kept or lost a global at the very end of a section when its object changed | Followed | `empty_section_symbols` |
 | The last thread-local went, and `.tls` stayed with a virtual size of zero, at the address of the next section | Full link | `ordered_tables` |
