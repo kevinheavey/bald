@@ -9123,6 +9123,7 @@ dependencies = [
  "bald-input-types",
  "bald-layout-bin-merge-core",
  "bald-layout-bin-merge-equal",
+ "bald-layout-bin-merge-names",
  "bald-layout-bin-merge-parts",
  "bald-layout-bin-names",
  "bald-memory-advice",

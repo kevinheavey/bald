@@ -303,8 +303,14 @@ pub fn bin_finish<'link>(
         let pd: PreDedup<'link> = match prescanned {
             Some(pd) => pd,
             None => {
-                let scanned =
-                    scan_merge_sections_dispatch(par, storage, cache.read(), files, &merge_inputs, relocatable)?;
+                let scanned = scan_merge_sections_dispatch(
+                    par,
+                    storage,
+                    cache.read(),
+                    files,
+                    &merge_inputs,
+                    core_options.naming(),
+                )?;
                 record_and_dedup(par, storage, cache, files, &merge_inputs, scanned, core_options.naming())?
             }
         };
