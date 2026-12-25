@@ -51,7 +51,7 @@ theorem needs_small : ∀ l, ∀ c ∈ Writer.needs l, c < 256
 
 /-- One request for `x` with the version `V1` of the library `c`. -/
 def wanted : Wanted :=
-  ⟨[],[],[⟨[120],some ([99],[86,49]),false,0⟩],[],[],[],[[99]],none,none,[],false,false,false,false,false,0,[],0⟩
+  ⟨[],[],[⟨[120],some ([99],[86,49]),false,0,false⟩],[],[],[],[[99]],none,none,[],false,false,false,false,false,0,false,[],0⟩
 
 theorem asks (a : bald_input_types.DsoId × Slice Std.U8) : Asks libraries.val (symbolsOf libraries resolution ⟨[]⟩ inputs) inputs a ↔ a = (0#u32,version) := by
   constructor
