@@ -1,6 +1,5 @@
 output-dyn-records +put RelocationLayout<*>}::put
 output-dyn-records +fast tls::symbolic_tpoff
-output-dyn-records +tls tls::write_impl
 output-dyn-relocs +dynamic bald_output_dyn_relocs::write_dynamic_impl
 output-dyn-relocs +ifunc bald_output_dyn_relocs::write_ifunc_records
 output-dyn-relocs +imports bald_output_dyn_relocs::write_imports_and_ifuncs

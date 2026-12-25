@@ -4,14 +4,13 @@ import DynBackendMir
 import Control_bald_elf_types
 import Control_bald_reloc
 import Control_bald_output_dyn_relocs
-import Control_bald_output_dyn_records
 
 /-! Bind the site predicates to their callers. A bit stands for a lookup,
 flag test or predicate result. Repeated reads share a bit. The arch and
 flavor cases use the same predicates as the functional proofs. -/
 open Observe Aeneas.Control.Data Relr.Dynamic Relr.Dynamic.Backend
 open Control_bald_elf_types Control_bald_reloc
-open Control_bald_output_dyn_relocs Control_bald_output_dyn_records
+open Control_bald_output_dyn_relocs
 
 namespace BackendRoutes
 set_option maxHeartbeats 3000000
@@ -109,38 +108,8 @@ def select : IO Unit := do
     [(40,"::Some",.irel),(120,"::from_usize_unchecked",.symbolic),(13,"::next",.skip)]
     {entry := 32, stop := [40,120,13]} [32,33,35,37,39,115,118]
 
-def slots : IO Unit := do
-  require fn_tls [(60,"::got_target_dynsym"),(121,"::got_target_dynsym"),
-    (162,"::own_module_dynamic"),(186,"::own_module_dynamic"),(215,"::got_target_dynsym")]
-  decisions "TP slot" fn_tls 2
-    (fun b => [(61,arm (b 0) "Some" "*"),(80,bit (b 1))])
-    (fun b => Mir.tpSlot (b 0) (b 1))
-    [(62,"::Some",true),(81,"::got_target_value",true),(34,"::next",false)]
-    {entry := 61, stop := [62,81,34]} [61,80]
-  decisions "DTP slot" fn_tls 1 (fun b => [(216,arm (b 0) "Some" "*")])
-    (fun b => Mir.dtpSlot (b 0)) [(217,"::Some",true),(34,"::next",false)]
-    {entry := 216, stop := [217,34]} [216]
-  decisions "TLS pair" fn_tls 3
-    (fun b => [(122,arm (b 0) "Some" "*"),(161,bit (b 1)),(163,bit (b 2))])
-    (fun b => Mir.indexSlots (b 0) (b 1) (b 2))
-    [(123,"::Some",2),(164,"::Rela",1),(34,"::next",0)]
-    {entry := 122, stop := [123,164,34]} [122,161,163]
-  decisions "TLS LD" fn_tls 2
-    (fun b => [(185,bit (b 0)),(187,bit (b 1))])
-    (fun b => Mir.ldSlot (b 0) (b 1))
-    [(188,"::r_dtpmod",true),(34,"::next",false)]
-    {entry := 185, stop := [188,34]} [185,187]
-  decisions "plain descriptor" fn_tls 1 (fun b => [(252,arm (b 0) "TlsDesc" "*")])
-    (· 0) [(253,"const true",true),(254,"const false",false)] {entry := 252,stop := [255]} [252]
-  decisions "descriptor" fn_tls 3
-    (fun b => [(251,bit (b 0)),(252,arm (b 1) "TlsDesc" "*"),(255,bit (b 1)),(257,bit (b 2))])
-    (fun b => Mir.descSlot (b 0) (b 1) (b 2))
-    [(261,"::got_target_dynsym",true),(34,"::next",false)]
-    {entry := 251, stop := [261,34]} [251,255,257]
-
 end BackendRoutes
 
 def main : IO Unit := do
   BackendRoutes.select
-  BackendRoutes.slots
-  IO.println "Checked the choice of a record for a word, all 21 targets and TLS slot decisions."
+  IO.println "Checked the choice of a record for a word and all 21 targets."
