@@ -305,17 +305,18 @@ modules = { Straight = [], LoopRounds = [], PartialLoop = [], DynSymbolsCopy = [
 [output-dyn-entry]
 roots = ["crate::alias_symbol", "crate::_::entry"]
 include = ["bald_resolve_types::_", "bald_layout_types::_", "bald_elf_types::_", "bald_layout_placement::_", "bald_layout_merge_types::OutputSection", "bald_layout_merge_types::OutputSectionId", "bald_layout_merge_types::FragMap", "bald_layout_merge_types::_::index", "bald_input_types::_", "bald_got_key::_", "bald_elf_abi::_"]
-opaque = ["crate::_::resolvers", "crate::_::linker", "crate::_::local_entry"]
+opaque = ["crate::_::resolvers", "crate::_::local_entry", "bald_resolve_types::_::aliased_layout_target"]
 labels = true
 arbitrary = true
 cases = "DynamicRowsCases"
-modules = { Straight = [], PartialLoop = [], DynamicRows = ["imported", "placed", "defined"], CopiedRows = ["aliased", "copied", "undefined", "fixed", "common"] }
+modules = { Straight = [], PartialLoop = [], DynamicRows = ["imported", "placed", "defined"], CopiedRows = ["aliased", "copied", "undefined", "fixed", "common"], PlacedSection = ["section_at_in", "defined"], LinkerRows = ["linked", "kept"] }
 
 [output-dyn-entry.models]
 "anyhow.Error" = "Unit"
 "bald_error.internal" = "fun _ => ok ()"
 "alloc.rcs.arc.Arc" = "T"
 "alloc.rcs.arc.Arc.Insts.CoreOpsDerefDeref.deref" = "fun x => ok x"
+"std.collections.hash.map.HashMap.contains_key" = "fun m k => do let found ← std.collections.hash.map.search coreborrowBorrowInst corecmpEqInst1 k m.entries; ok found.isSome"
 
 [elf-hash]
 roots = ["crate::elf_hash", "crate::elf_hash_cstr", "crate::gnu_hash", "crate::gnu_hash_cstr", "crate::_::new", "crate::_::table_size"]

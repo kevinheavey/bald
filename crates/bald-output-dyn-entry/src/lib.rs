@@ -528,6 +528,20 @@ impl Records<'_, '_> {
         {
             return self.first_section();
         }
+        self.assigned_section(gidx, g, script, value, absolute)
+    }
+
+    /// The section of a symbol without a rule of its own.
+    #[inline(always)]
+    fn assigned_section(
+        &self,
+        gidx: GlobalId,
+        g: &Global<'_>,
+        script: Option<(u8, ScriptSection)>,
+        value: u64,
+        absolute: bool,
+    ) -> u16 {
+        let resolution = self.resolution;
         if resolution.undefined_assigned.binary_search(&gidx).is_ok() {
             return SHN_UNDEF;
         }

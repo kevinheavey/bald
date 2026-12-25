@@ -1008,11 +1008,16 @@ The suite replaced 379 Kani harnesses:
 - [DynamicRows](../verification/aeneas/DynamicRows.lean): what a row of `.dynsym` says for x86-64 (`entry` in `bald-output-dyn-entry`). A
   symbol that a shared library defines, without a copy, is undefined with size zero and the binding of the reference. A symbol that an
   object defines has the address that layout gave it, or its offset in thread-local storage, the header index of the output section
-  that its input section is in, its size after relaxation, and its own type and binding. Symbols of the linker and of scripts and
-  IFUNCs are not covered. The place of merged and unwind data is only covered as far as that there is one.
+  that its input section is in, its size after relaxation, and its own type and binding. IFUNCs are not
+  covered. The place of merged and unwind data is only covered as far as that there is one.
 - [CopiedRows](../verification/aeneas/CopiedRows.lean): the other rows of `.dynsym` that `entry` and `alias_symbol` make. A copied variable and each other name of
   it have the place of the copy. A symbol that nothing defines is weak unless a reference needs it. A fixed value is absolute.
   A common symbol is in the section for them, with its address. A thread-local one has its offset in the block, but its section is not proved.
+- [LinkerRows](../verification/aeneas/LinkerRows.lean): the row of a symbol that the linker or a script defines. It has the value from
+  layout, and a thread-local one has its offset in the block. The symbol is defined unless a script leaves it undefined (`kept`).
+  Assumed: the table of sections by address has no zero, and a section that a marker names and `.sdata` have headers. For an indirect function
+  without a PLT entry of its own the value is what `resolvers` returns, which is not proved. The type and the binding are not proved.
+- [PlacedSection](../verification/aeneas/PlacedSection.lean): `section_at` only gives section numbers from its table, and what follows for `linker_section`.
 - [DefinedTypes](../verification/aeneas/DefinedTypes.lean): `defined_types` collects the types of
   all globals that the files define, whatever the schedule of its [reduction](#parallel-code).
 - [FocusLibraries](../verification/aeneas/FocusLibraries.lean): the two parallel lists of `focus`

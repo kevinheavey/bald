@@ -4,7 +4,7 @@ import PartialLoop
 /-! What a row of the dynamic symbol table says about its symbol: one that a shared library defines, and one that an object defines in
 a section that has a place of its own in the output. This is for x86-64. [CopiedRows](CopiedRows.lean)
 has copies, their other names, and symbols without a definition or with a fixed value. It also has common
-symbols. Symbols of the linker and of scripts and IFUNCs are not covered. -/
+symbols. [LinkerRows](LinkerRows.lean) has symbols of the linker and of scripts. IFUNCs are not covered. -/
 open Aeneas Aeneas.Std Result
 open PartialLoop (Gives)
 open bald_output_dyn_entry
