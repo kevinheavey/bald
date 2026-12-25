@@ -2508,8 +2508,8 @@ The same for one stub of an indirect function, if its word has the right relocat
 3. The fields of relocations. It is proved [what a section needs](claim-stages.md#contents), for unchanged and changed instructions. Next, the proofs of 87 have to give the bytes that
    Bald writes, and `Slots.Enough` of 123 the addresses.
 4. The hypotheses of `PltCalls.delivers`: the places of the sections (125), the dynamic section and the rows of the symbols (124), and that later writers leave the PLT alone.
-5. An example for the whole claim. [ContentsExample](../verification/aeneas/ContentsExample.lean) has one file with relocated code, a PLT entry, a word of the GOT and dynamic
-   relocations. It meets what is assumed about each of these, but `ContentsClaim` itself has more conditions.
+5. More examples. [ContentsExample](../verification/aeneas/ContentsExample.lean) has one small file that meets all that `ContentsClaim` says about a file. It has no thread-local
+   variables, IBT, packed relocations or indirect functions, and nothing shows yet that Bald writes it.
 6. The other conditions of 126. `LoaderRows` has `written words` and `resolvers`, once each relocation is in order. For `processor features`, `PropertyFold`
    has the merged bits, but not the reading of the notes or the note that Bald writes. Not begun: `startup routines`, `names of the linker`, `startup relocations`, `GOT words`
    and `protection`.
