@@ -68,7 +68,7 @@ def names (x : Inputs) (c : Request) : Names := Id.run do
   -- `yields`, for each name.
   let gives := fun (n : Name) => (plain.globals[n]?).any (·.1 == 2) && !hidden.contains n && (supplied[n]?).any fun (i,r) =>
     let b := libraries[i]!.1.bytes
-    r.bind == 1 && r.kind == 1 && stored b r.value < b.size
+    !libraries[i]!.1.lld && r.bind == 1 && r.kind == 1 && stored b r.value < b.size
   let settled := fun (s : Symbol) => if s.bind != 0 && gives s.name then {s with place := 0} else s
   let own := bind (plain.x.map fun o => {o with symbols := o.symbols.map settled})
   let mut visible := {}
@@ -83,7 +83,7 @@ def names (x : Inputs) (c : Request) : Names := Id.run do
       visible := visible.insert s.name (if w == 0 then v else if v == 0 then w else min v w)
       strong := strong.insert s.name (strong.getD s.name false || s.bind != 2)
   for o in own.x do for s in o.symbols do
-    if let some (other,_) := s.same then
+    if let some (other,_) := if o.lld then none else s.same then
       let v := visible.getD s.name 0
       let w := visible.getD other 0
       visible := visible.insert s.name (if w == 0 then v else if v == 0 then w else min v w)
@@ -376,7 +376,8 @@ def presents (b : ByteArray) (kept : HashMap (Nat × Nat) Unit) (o i : Nat) (r :
     | none => r.kind == 10 && r.value == a
     | some p => r.kind == 2 && r.value == p
   else r.value == a && (s.kind == 0 && r.kind ≤ 2 ||
-    if s.common then r.kind == 1 && (commonSize y s.name).1 ≤ r.size && (l.data y).all fun d => d.1 == a || d.1+d.2.1 ≤ a || a+r.size ≤ d.1
+    if s.common then r.kind == 1 && (commonSize y s.name).1 ≤ r.size &&
+      (t.supplied[s.name]?).all (fun (i,q) => !(t.libraries[i]!.1.lld || q.bind == 1) || q.kind != 1 || q.size ≤ r.size) && (l.data y).all fun d => d.1 == a || d.1+d.2.1 ≤ a || a+r.size ≤ d.1
     else r.kind == s.kind && r.size == s.size)
 
 def Names.unloaded (o i : Nat) : Bool := match t.own.x[o]!.symbols[i]!.target o with

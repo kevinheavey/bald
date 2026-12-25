@@ -174,8 +174,8 @@ private theorem AllCome.named {m : Machine} {gs : List ObjectFile} {file : Nat} 
     exact hs
   · exact h _ (Array.getElem_mem lt)
 
-theorem Resolved.assign_come {m : Machine} {gs : List ObjectFile} {r t : Resolved} {d : Definition} (h : AllCome m gs r.files)
-    (ok : r.assign d = .ok t) : AllCome m gs t.files := by
+theorem Resolved.assign_come {m : Machine} {gs : List ObjectFile} {r t : Resolved} {d : Definition} {lld : Bool} (h : AllCome m gs r.files)
+    (ok : assign lld r d = .ok t) : AllCome m gs t.files := by
   unfold assign at ok
   dsimp only at ok
   obtain ⟨⟨file,row⟩,_,ok⟩ := CoreLink.bind_ok.mp ok
