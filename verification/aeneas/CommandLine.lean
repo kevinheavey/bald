@@ -56,7 +56,7 @@ inductive Covered : List String → Prop
   /-- `-R`, of a directory. The parser reads the symbols of a file elsewhere. -/
   | runpath {x ws} : Covered ws → Covered ("--just-symbols"::x::ws)
   | identity {x id ws} : LinkFinish.hexBytes x = .ok id → Covered ws → Covered (("--build-id" ++ "=" ++ ("0x" ++ x))::ws)
-  | level {w ws} : w ∈ levels → Covered ws → Covered (w::ws)
+  | level {x n ws} : numeral x = .ok n → Covered ws → Covered (("-O" ++ x)::ws)
   /-- GCC names its plugin in every link. -/
   | plugin {x ws} : Covered ws → Covered ("-plugin"::x::ws)
   /-- LLD reads `jobs=` as a number of threads. -/
