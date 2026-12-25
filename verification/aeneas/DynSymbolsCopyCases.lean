@@ -27,4 +27,23 @@ def AliasRow : Option (List Nat) :=
   | .ok (.Ok (),rows) => some (rows.val.map fun s => s.st_name.val)
   | _ => none
 
+/-- The strings 5 6 and the rows 7 8 in a file of eight zeros. -/
+def Payloads : Option (List Nat) :=
+  let slice := fun (l : List Std.U8) (h : l.length ≤ 8) => (Slice.from l (by scalar_tac) : Slice Std.U8)
+  match (copy_payloads (core.ops.index.IndexMutSlice (core.slice.index.SliceIndexRangeUsizeSlice Std.U8)) ⟨fun (_ : Unit) _ s => ok s⟩
+      (slice (List.replicate 8 0#u8) (by simp)) none (⟨1#usize,3#usize⟩,slice [5#u8,6#u8] (by simp)) (⟨4#usize,6#usize⟩,slice [7#u8,8#u8] (by simp)) ()).match with
+  | .ok (.Ok _,t) => some (t.val.map UScalar.val)
+  | _ => none
+
+private def output : bald_layout_merge_types.OutputSection :=
+  { «name» := Slice.from [] (by simp), flags := 0#u64, sh_type := 1#u32, script_command := none, align := 1#u64, size := 8#u64, entsize := 0#u64, addr := 0#u64,
+    lma := 0#u64, offset := 20#u64, rank := 0#u16, mbind_node := 0#u16, inputs := 0#u8, script_name_primary := false, backend_metadata := 0#u8,
+    script_input_policy := 0#u8 }
+
+/-- The range of 8 bytes in a section at 20, for files of 28 and 27 bytes. -/
+def PayloadRange : List (Option (Nat × Nat)) := [28#usize,27#usize].map fun file =>
+  match (validate_payload_range file (Slice.from [output] (by simp; scalar_tac)) 0#u32 8#usize (toStr "")).match with
+  | .ok (.Ok r) => some (r.start.val,r.end.val)
+  | _ => none
+
 end DynSymbolsCopyCases

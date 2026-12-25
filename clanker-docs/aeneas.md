@@ -970,6 +970,11 @@ The suite replaced 379 Kani harnesses:
   variable has the row that layout gave it, and the ordinary symbols take the other rows in their order, each asked for with
   its position and row. This holds for every start, so it does not matter how threads share the table. Layout must give the
   aliases ascending rows after row 0. What the two callbacks put in a row is not part of it.
+- [DynamicPayload](../verification/aeneas/DynamicPayload.lean): how the path of the loader, `.dynstr` and `.dynsym` get into a 64-bit file. If
+  `write_symbol_payloads` succeeds, each payload is in its range and no other byte has changed. The ranges are those of the
+  sections, with the size of the payload (`ranged`). Assumed: writing at a range of the file changes only that range, which `slices` proves for a plain slice, and
+  `bytemuck` gives the bytes of the rows. The function takes a `CopyTable` and not a closure, because Aeneas loses what a closure
+  writes through a `&mut` argument.
 - [DynamicRows](../verification/aeneas/DynamicRows.lean): what a row of `.dynsym` says for x86-64 (`entry` in `bald-output-dyn-entry`). A
   symbol that a shared library defines, without a copy, is undefined with size zero and the binding of the reference. A symbol that an
   object defines has the address that layout gave it, or its offset in thread-local storage, the header index of the output section

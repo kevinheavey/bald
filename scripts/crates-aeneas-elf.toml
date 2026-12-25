@@ -286,11 +286,21 @@ cases = "IndexListCases"
 modules = { IndexList = ["last_list_wins"] }
 
 [output-dyn-symbols]
-roots = ["crate::par_copy", "crate::fill_rows"]
-include = ["bald_layout_types::CopyAlias", "bald_layout_types::DynStringOffset", "bald_layout_types::CopyRelocationId", "bald_input_types::DynamicSymbolId", "bald_input_types::_::index", "bald_elf_abi::Sym"]
+roots = ["crate::par_copy", "crate::fill_rows", "crate::write_symbol_payloads", "crate::validate_payload_range", "{impl crate::CopyTable for bald_par::Par}"]
+include = ["bald_layout_types::CopyAlias", "bald_layout_types::DynStringOffset", "bald_layout_types::CopyRelocationId", "bald_input_types::DynamicSymbolId", "bald_input_types::_::index", "bald_elf_abi::_", "bald_elf_types::Arch", "bald_elf_types::_::is_32bit", "bald_elf_types::SHT_NOBITS", "bald_layout_merge_types::_", "bald_output_section_bits::_", "bald_address_domains::_"]
 parallel = true
+arbitrary = true
 cases = "DynSymbolsCopyCases"
-modules = { Straight = [], LoopRounds = [], PartialLoop = [], DynSymbolsCopy = ["copied"], SymbolPlaces = ["placed"] }
+modules = { Straight = [], LoopRounds = [], PartialLoop = [], DynSymbolsCopy = ["copied"], SymbolPlaces = ["placed"], DynamicPayload = ["slices", "parallel", "stored", "ranged"] }
+
+[output-dyn-symbols.models]
+"anyhow.Error" = "Unit"
+"anyhow.__private.format_err" = "fun _ => ok ()"
+"bald_error.implementation.integer_context" = "fun _ _ => ok ()"
+"bald_error.implementation.integer_context_message" = "fun _ _ => ok ()"
+"core.option.Option.Insts.AnyhowContextTNever.with_context" = "fun o _ => ok (match o with | some x => .Ok x | none => .Err ())"
+"core.option.Option.Insts.AnyhowContextTNever.context" = "fun o _ => ok (match o with | some x => .Ok x | none => .Err ())"
+"U16.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from" = "fun x => ok (if h : x.val < 2 ^ 16 then .Ok (UScalar.ofNatCore x.val h) else .Err ())"
 
 [output-dyn-entry]
 roots = ["crate::alias_symbol", "crate::_::entry"]

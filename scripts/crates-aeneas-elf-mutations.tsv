@@ -35,6 +35,8 @@ OnPool	resolve-extract-speculate	src/lib.rs	Some(pool) => par.install_in(pool, w
 BothFiles	resolve-dso-types	src/lib.rs	.reduce(|| 0, |a, b| a | b)	.reduce(|| 0, |a, b| a & b)	some 6	some 0	DefinedTypes	all_types
 CopyPieces	output-dyn-symbols	src/lib.rs	.zip(par.chunks(source, CHUNK))	.zip(par.chunks(source, CHUNK / (1 << 19)))	some [1, 2, 3]	none	DynSymbolsCopy	copied
 AliasRow	output-dyn-symbols	src/lib.rs	aliases[alias].index.index() == index {	aliases[alias].index.index() == index + 1 {	some [0, 100, 1, 2]	some [100, 0, 1, 2]	SymbolPlaces	placed
+Payloads	output-dyn-symbols	src/lib.rs	if !string_range.is_empty() {	if string_range.is_empty() {	some [0, 5, 6, 0, 7, 8, 0, 0]	some [0, 0, 0, 0, 7, 8, 0, 0]	DynamicPayload	stored
+PayloadRange	output-dyn-symbols	src/lib.rs	if end > output_len {	if end > output_len + 1 {	[some (20, 28), none]	[some (20, 28), some (20, 28)]	DynamicPayload	ranged
 ImportKind	output-dyn-entry	src/lib.rs	if sym_type == STT_GNU_IFUNC && shndx == SHN_UNDEF	if sym_type == STT_GNU_IFUNC && shndx != SHN_UNDEF	some 2	some 10	DynamicRows	imported
 RaggedSparse	ragged-table	src/lib.rs	self.positions.sort_unstable();	let _ = count;	[(0, 0), (2, 0)]	[(2, 0), (0, 0)]	RaggedOrder	positions_in_order
 RaggedDense	ragged-table	src/lib.rs	marked.then_some((row, column))	marked.then_some((column, row))	[(0, 0), (0, 1), (2, 0), (2, 1)]	[(0, 0), (1, 0), (0, 2), (1, 2)]	RaggedOrder	positions_in_order
