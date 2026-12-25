@@ -20,6 +20,21 @@ private def pull (path : String) (whole : Bool) : IO ByteArray := do
       if b.size == n then return bare b
   IO.FS.readBinFile path
 
+/-- The objects of the command and of its archives, and whether only a reference loads them. -/
+private partial def listed : SystemLink.Input → List (String × Bool)
+  | .object f => [(f.path,false)]
+  | .archive files whole => files.toList.map (·.path,!whole)
+  | .group xs => xs.flatMap listed
+  | .shared .. | .behind _ | .asks _ => []
+
+/-- The files of the command in its own order. In LLD mode the plan can have only the chosen ones, in the order in which LLD loads them. -/
+private def inOrder (j : Job) (x : SystemLink.Image) : IO SystemLink.Image := do
+  if !x.plan.options.lazy then return x
+  let (src,text) ← j.read
+  let o ← System.settings (System.yielding j) (← System.target src) text
+  let inputs := (← System.openInputs ⟨j.finish,o⟩ src.files).flatMap listed
+  return {x with plan := {x.plan with options := {x.plan.options with inputs}}}
+
 /-- Plan a command once. The result reads a file, compares it with the plan and describes the comparison. -/
 def comparison (args : List String) : IO (String → IO (SystemLink.Result (List String))) := do
   -- Our own linker keeps the order of the command.
@@ -27,6 +42,7 @@ def comparison (args : List String) : IO (String → IO (SystemLink.Result (List
   let s ← interpret args
   -- The other linker can choose other sections to fold, so plan without.
   let (x,_) ← System.plan s.job.unfolded
+  let x ← inOrder s.job.unfolded x
   let whole := beyond x
   return fun path => do
     let b ← pull path whole
