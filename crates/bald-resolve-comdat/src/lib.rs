@@ -282,8 +282,9 @@ fn drop_link_order_dependents(
 }
 
 /// [`drop_link_order_dependents`] for one file. A follower can come before
-/// the section it follows, and that one can follow another, so look again
-/// after a pass that dropped some.
+/// the section it follows, and that one can follow another. Those that wait
+/// for one that a later step may drop are looked up from there, so that a
+/// long chain takes one pass.
 fn drop_followers(
     listed: &[u32],
     sections: &[Shdr],
@@ -293,17 +294,37 @@ fn drop_followers(
 ) {
     // Parse listed the link-order sections; synthetic objects list none.
     let count = if listed.is_empty() { sections.len() } else { listed.len() };
-    let mut again = true;
-    while again {
-        again = false;
-        for at in 0..count {
-            let si = if listed.is_empty() { at } else { listed[at] as usize };
-            if follows_lost(&sections[si], mask, si) {
-                if let Some(bytes) = dropped {
-                    *bytes += copied_bytes(&sections[si], classes, si);
-                }
-                mask[si] = true;
-                again = true;
+    let mut drop = |mask: &mut [bool], si: usize| {
+        if let Some(bytes) = dropped {
+            *bytes += copied_bytes(&sections[si], classes, si);
+        }
+        mask[si] = true;
+    };
+    // Owners that follow another section, and who follows them.
+    let mut waiting: Vec<(usize, usize)> = Vec::new();
+    for at in 0..count {
+        let si = if listed.is_empty() { at } else { listed[at] as usize };
+        if follows_lost(&sections[si], mask, si) {
+            drop(mask, si);
+        } else if sections[si].sh_flags & SHF_LINK_ORDER != 0 && !mask[si] {
+            let owner = sections[si].sh_link as usize;
+            if owner != 0 && sections.get(owner).is_some_and(|header| header.sh_flags & SHF_LINK_ORDER != 0) {
+                waiting.push((owner, si));
+            }
+        }
+    }
+    if waiting.is_empty() {
+        return;
+    }
+    waiting.sort_unstable();
+    let mut lost: Vec<usize> = waiting.iter().map(|&(owner, _)| owner).filter(|&owner| mask[owner]).collect();
+    lost.dedup();
+    while let Some(owner) = lost.pop() {
+        let first = waiting.partition_point(|&(other, _)| other < owner);
+        for &(_, si) in waiting[first..].iter().take_while(|&&(other, _)| other == owner) {
+            if !mask[si] {
+                drop(mask, si);
+                lost.push(si);
             }
         }
     }
@@ -321,6 +342,61 @@ fn follows_lost(header: &Shdr, mask: &[bool], si: usize) -> bool {
 #[inline]
 fn copied_bytes(header: &Shdr, classes: &[SectionClass], si: usize) -> u64 {
     if si < classes.len() && classes[si].copied() { header.sh_size } else { 0 }
+}
+
+/// The drop mask and dropped bytes for sections with these flags and links, of which `gone` are lost.
+#[cfg(test)]
+fn after_dropping(links: &[(u64, u32)], listed: &[u32], gone: &[usize]) -> (Vec<bool>, Option<u64>) {
+    let sections: Vec<Shdr> = (links.iter())
+        .map(|&(sh_flags, sh_link)| Shdr {
+            sh_name: 0,
+            sh_type: bald_elf_types::SHT_PROGBITS,
+            sh_flags,
+            sh_addr: 0,
+            sh_offset: 0,
+            sh_size: 3,
+            sh_link,
+            sh_info: 0,
+            sh_addralign: 1,
+            sh_entsize: 0,
+        })
+        .collect();
+    let classes: Vec<SectionClass> = sections.iter().map(SectionClass::of).collect();
+    let mut mask = vec![false; sections.len()];
+    for &section in gone {
+        mask[section] = true;
+    }
+    let mut dropped = Some(0);
+    drop_followers(listed, &sections, &classes, &mut mask, &mut dropped);
+    (mask, dropped)
+}
+
+#[test]
+fn sections_go_with_the_lost_one_they_follow() {
+    // 1 is lost, so 4 goes, and 3 and 2, which come before the one they follow. 5 and 6 follow each other, 7 itself,
+    // 8 nothing, 9 a section that stays, 10 one that does not exist, and 11 has a link but no flag.
+    let follow = bald_elf_types::SHF_ALLOC | SHF_LINK_ORDER;
+    let mut links = vec![(0, 0), (follow, 0), (follow, 3), (follow, 4), (follow, 1), (follow, 6), (follow, 5)];
+    links.extend([(follow, 7), (follow, 0), (follow, 8), (follow, 99), (bald_elf_types::SHF_ALLOC, 1)]);
+    let listed: Vec<u32> = (1..=10).collect();
+    for listed in [&listed[..], &[]] {
+        let (mask, dropped) = after_dropping(&links, listed, &[1]);
+        let gone: Vec<usize> = (0..mask.len()).filter(|&section| mask[section]).collect();
+        assert_eq!((gone, dropped), (vec![1, 2, 3, 4], Some(9)));
+    }
+}
+
+/// A pass over the file for every link of the chain took minutes.
+#[test]
+fn a_long_chain_of_followers_goes_in_one_pass() {
+    let count = 200_000;
+    let mut links: Vec<(u64, u32)> = (0..count).map(|section| (SHF_LINK_ORDER, section + 1)).collect();
+    links[0] = (0, 0);
+    links.push((0, 0));
+    let start = std::time::Instant::now();
+    let (mask, _) = after_dropping(&links, &[], &[count as usize]);
+    assert!(!mask[0] && mask[1..].iter().all(|&lost| lost));
+    assert!(start.elapsed() < std::time::Duration::from_secs(10), "{:?}", start.elapsed());
 }
 
 /// Groups ahead of the shard walk whose descriptors are fetched.
