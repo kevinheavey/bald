@@ -127,6 +127,7 @@ TargetSecond	library-target	src/lib.rs	if said == 2 && !fits(word, format, alias
 TargetField	library-target	src/lib.rs	first[19] == wanted[3]	first[19] == first[19]	some false	some true	LibraryJudge	judged
 TargetThin	library-target	src/lib.rs	object_at(wanted, &mut other, 0)	object_at(wanted, &mut other, 1)	some false	some true	LibraryJudge	judged
 TargetNested	library-target	src/lib.rs	if stop < 16 && header[stop] == b':'	if stop < 16 && header[stop] == b';'	some false	some true	LibraryThin	thin_run
+TargetUnread	library-target	src/lib.rs	Found::Unread => true	Found::Unread => false	some true	some false	LibraryJudge	takes_table
 GroupTail	reproduce	src/arguments.rs	if delimiter && head == "--" {	if !delimiter && head == "--" {	(some (some (true, 2), 0), some (some (false, 1), 1))	(some (some (false, 1), 1), some (some (true, 2), 0))	ArgumentGroups	next_exact
 GroupNext	reproduce	src/arguments.rs	rest.first().copied()	None	some (some (false, 1), 1)	some (some (false, 0), 2)	ArgumentGroups	next_exact
 GroupEnd	reproduce	src/arguments.rs	.min(rest.len())	.min(rest.len() / 2)	some (some (false, 2), 0)	some (some (false, 1), 1)	ArgumentGroups	next_exact
