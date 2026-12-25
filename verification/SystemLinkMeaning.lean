@@ -1189,11 +1189,11 @@ def incidental (row : Nat) (s : View.Symbol) : Bool :=
       | .inside j => f.sections[j]!.flags &&& 2 == 0
       | _ => false
 
-/-- The names that the libraries define, alone and with the library and version. -/
+/-- The names that the libraries define, with the library and version, and alone if a request without a version finds them. -/
 def provided : HashSet (List Nat × Option (List Nat × List Nat)) :=
   c.link.source.libraries.foldl (init := {}) fun all l => l.symbols.foldl (init := all) fun all y =>
     if !y.defined then all else
-      let all := all.insert (letters y.name,none)
+      let all := if y.hidden then all else all.insert (letters y.name,none)
       y.version.elim all fun v => all.insert (letters y.name,some (letters l.soname,letters v))
 
 /-- Another name of a variable that the file has a copy of, as the library has it. LLD leaves out its version. -/
@@ -1207,7 +1207,7 @@ def alias (row : Nat) (s : View.Symbol) : Bool := (c.view.sites[s.value]?).any f
         | none => (c.view.tags.lookup 0x6ffffff0).all fun a => c.number (a+2*row) 2 == some 1
 
 /-- The file defines nothing else. A name that it asks for is optional exactly if the inputs can do without it. Else a
-library has it or asks for it too, an option lets the link do without it, or a shared object leaves it to the program. Without a loader, the startup code can add the load
+library has it, an option lets the link do without it, only a late call that nothing makes and a library ask for it, or a shared object leaves a name without a version to the program. A loader compares names as they are, so a name with `@` finds nothing. Without a loader, the startup code can add the load
 address and call resolvers, but not search for a name. -/
 def requests : Bool :=
   let nameless := fun (e : SystemLink.Entry) => [some .relative,some .indirect].contains (c.view.machine.request e.code)
@@ -1219,6 +1219,8 @@ def requests : Bool :=
   let asked := c.view.entries.foldl (fun s e => s.insert e.row) (∅ : HashSet Nat)
   let index := c.link.source.index
   let provided := c.provided
+  -- The loader looks for the names of all others when the program starts.
+  let soon := c.view.entries.foldl (fun s e => if c.view.machine.request e.code == some .jump && !c.view.eager then s else s.insert e.row) (∅ : HashSet Nat)
   (List.range (c.places.count-1)).all fun i =>
     let row := i+1
     match c.view.symbol c.bytes row, c.view.attributes c.bytes row with
@@ -1229,14 +1231,16 @@ def requests : Bool :=
       let given := s.value == 0 || (name :: s.version.toList.map fun (_,v) => name ++ "@" ++ ofLetters v).any fun n =>
         (index[n]?).any fun k => c.plan.function k && c.calls s.value k true
       given && if !asked.contains row then true else
-        -- An object can ask for it with its version or without.
+        -- An object can ask for it with its version or without. Without one, it asks for the default version, which can be that of another row.
         let strong := (name :: s.version.toList.map fun (_,v) => name ++ "@" ++ ofLetters v).any fun n =>
-          (index[n]?).any fun k => c.link.source.globals[k]!.firm
+          (index[n]?).any fun k => c.link.source.globals[k]!.firm && c.version k == s.version
         let optional := info/16 == 2
-        -- GNU ld can keep a request for `__tls_get_addr` that a library makes as well.
-        let common := s.version.isNone && (index[name]?).any fun k => c.link.source.globals[k]!.wanted || c.link.source.globals[k]!.excused
+        -- GNU ld can keep a PLT entry for `__tls_get_addr` that only a library needs. If nothing calls it, it does no harm.
+        let excused := s.version.isNone && (index[name]?).any fun k =>
+          c.link.source.globals[k]!.excused || c.link.source.globals[k]!.wanted && !soon.contains row
         -- A loader takes a local or hidden row itself, and doesn't look for the name.
-        [1,2].contains (info/16) && other % 4 == 0 && optional != strong && (optional || c.shared || common || provided.contains (s.name,s.version))
+        [1,2].contains (info/16) && other % 4 == 0 && optional != strong && (optional || excused || provided.contains (s.name,s.version) ||
+          c.shared && !c.options.defs && s.version.isNone && !s.name.contains 64)
     | _, _ => false
 
 /-- The addresses of exactly `n` records, each of which has the distance to the next one at `link`. The last one has 0 there, where a loader stops. -/
@@ -1250,7 +1254,8 @@ def chain (link : Nat) : Nat → Nat → Option (List Nat)
 
 /-- A loader goes through all records of versions, and through the names in each. The number of each name has a record, and only a name that the file
 defines can have one of the file's own versions. glibc looks for each version that the file
-needs, also if no name has it, unless the record says that it can be missing. It refuses packed relocations
+needs, also if no name has it, unless the record says that it can be missing. In a name that the file asks for, it ignores the mark for hidden versions
+(0x8000), so there the mark would only hide the version from other readers. It refuses packed relocations
 if the file doesn't ask for the version of glibc that knows them. Symbol 0 is the empty one, which has to be local. -/
 def versioned : Bool :=
   let records := fun (table count link names first last : Nat) => match c.view.tags.lookup table, c.view.tags.lookup count with
@@ -1259,8 +1264,9 @@ def versioned : Bool :=
     | _, _ => false
   records 0x6ffffffe 0x6fffffff 12 2 8 12 && records 0x6ffffffc 0x6ffffffd 16 6 12 4 &&
     (c.view.tags.lookup 0x6ffffff0).all (fun t => (List.range c.places.count).all fun row =>
-      (c.number (t+2*row) 2).any fun v => v % 0x8000 ≤ 1 || (c.view.versions.lookup (v % 0x8000)).isSome ||
-        (c.view.own.lookup (v % 0x8000)).isSome && (c.view.symbol c.bytes row).any (·.defined)) &&
+      (c.number (t+2*row) 2).any fun v =>
+        let defined := (c.view.symbol c.bytes row).any (·.defined)
+        v % 0x8000 ≤ 1 || (c.view.versions.lookup (v % 0x8000)).isSome && (v < 0x8000 || defined) || (c.view.own.lookup (v % 0x8000)).isSome && defined) &&
     (c.view.versions.all fun (i,library,v) => (c.strings 1).contains (some library) &&
       (c.view.optional.contains i || c.link.source.libraries.any fun l => letters l.soname == library && l.versions.any (letters · == v))) &&
     ((c.view.tags.lookup 36).isNone || !(c.strings 1).contains (some (letters "libc.so.6")) ||
