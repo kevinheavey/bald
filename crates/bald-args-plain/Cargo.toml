@@ -23,6 +23,7 @@ bald-args-words.workspace = true
 bald-args-z-words.workspace = true
 bald-args-threads.workspace = true
 bald-args-values.workspace = true
+bald-script-name.workspace = true
 bald-input-script.workspace = true
 bald-version-script.workspace = true
 bald-native-argv.workspace = true
