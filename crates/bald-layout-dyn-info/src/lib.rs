@@ -300,7 +300,7 @@ pub fn build_dyn_info(par: &bald_par::Par, request: DynInfoRequest<'_>) -> Resul
             resolution,
             outsecs,
             &effective_dynamic,
-            options.lld,
+            (options.lld, options.diagnostics),
         )?;
         let sparc_registers = if options.arch == bald_elf_types::Arch::Sparc64 {
             registers::build(files, resolution, &mut symbols, copy_aliases.len(), dsos, &retained_dsos)?

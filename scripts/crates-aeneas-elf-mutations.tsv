@@ -35,6 +35,7 @@ OnPool	resolve-extract-speculate	src/lib.rs	Some(pool) => par.install_in(pool, w
 BothFiles	resolve-dso-types	src/lib.rs	.reduce(|| 0, |a, b| a | b)	.reduce(|| 0, |a, b| a & b)	some 6	some 0	DefinedTypes	all_types
 CopyPieces	output-dyn-symbols	src/lib.rs	.zip(par.chunks(source, CHUNK))	.zip(par.chunks(source, CHUNK / (1 << 19)))	some [1, 2, 3]	none	DynSymbolsCopy	copied
 AliasRow	output-dyn-symbols	src/lib.rs	aliases[alias].index.index() == index {	aliases[alias].index.index() == index + 1 {	some [0, 100, 1, 2]	some [100, 0, 1, 2]	SymbolPlaces	placed
+ImportKind	output-dyn-entry	src/lib.rs	if sym_type == STT_GNU_IFUNC && shndx == SHN_UNDEF	if sym_type == STT_GNU_IFUNC && shndx != SHN_UNDEF	some 2	some 10	DynamicRows	imported
 RaggedSparse	ragged-table	src/lib.rs	self.positions.sort_unstable();	let _ = count;	[(0, 0), (2, 0)]	[(2, 0), (0, 0)]	RaggedOrder	positions_in_order
 RaggedDense	ragged-table	src/lib.rs	marked.then_some((row, column))	marked.then_some((column, row))	[(0, 0), (0, 1), (2, 0), (2, 1)]	[(0, 0), (1, 0), (0, 2), (1, 2)]	RaggedOrder	positions_in_order
 INIT9	input-cache-io	src/read_candidate.rs	Ok(0) => return None	Ok(0) => return Some(data)	some none	some (some [7])	ExactRead	read_exact
@@ -93,6 +94,7 @@ SearchDefault	input-selection	src/wasm.rs	Self::OutputDefault => !pic,	Self::Out
 MarkerOpens	input-selection	src/wasm.rs	!std::mem::replace(&mut self.lazy, true)	std::mem::replace(&mut self.lazy, true)	some true	some false	BinaryScope	markers_exact
 PlaceHere	input-selection	src/lib.rs	if let Some(found) = lookup(ScriptPlace::Here(here)) {	if let (Some(found), true) = (lookup(ScriptPlace::Here(here)), false) {	some [(0, 7), (1, 8)]	some [(0, 7), (1, 8), (2, 0)]	ScriptPlaces	places_in_order
 PlaceRoot	input-selection	src/lib.rs	while end > 0 && script[end - 1] == b'/' {	while end > 1 && script[end - 1] == b'/' {	some 0	some 1	ScriptPlaces	directory_exact
+DirectoryLast	input-selection	src/lib.rs	    if index < first {	    if index < listed {	[some (true, 0), some (false, 0), some (false, 1), some (true, 1), some (true, 2), none]	[some (true, 0), some (true, 1), some (true, 2), some (true, 1), some (true, 2), none]	LibraryDirs	directory_order
 ScriptNeeded	library-script	src/lib.rs	            as_needed = true;	            as_needed = false;	some (some ["format", "group", "file /lib/c.so.6 false false true", "file /lib/ld.so false true true", "file c.a false false true"])	some none	ScriptLists	list_run
 ScriptGroup	library-script	src/lib.rs	at + 1, true, &mut items	at + 1, false, &mut items	some (some ["group", "file a.o false false true", "file b.o false false false", "group", "file -lm false false true"])	some (some ["group", "file a.o false false false", "file b.o false false false", "group", "file -lm false false false"])	ScriptLists	read_run
 ScriptComment	library-script	src/lib.rs	return Some(at + 2);	return Some(at + 1);	some (some ["file b.o false false false"])	some none	ScriptWords	words_run
@@ -186,10 +188,15 @@ NullSection	input-parse	input-decompress:src/sections.rs	header.sh_type == SHT_N
 PackedSize	input-parse	input-decompress:src/lib.rs	header.u64_le::<8>(), header.u64_le::<16>()	header.u64_le::<16>(), header.u64_le::<16>()	some (some 5)	some (some 1)	ContentsHeader	flagged_ok
 LinkOrder	input-parse	input-section-classify:src/lib.rs	shdr.sh_link as usize >= sections.len()	shdr.sh_link as usize > sections.len()	[some true, some false]	[some true, some true]	ClassRefuses	classify_tells
 FirstTarget	input-parse	input-relocations:src/lib.rs	filter(|header| target != 0 &&	filter(|header| target > 1 &&	[some false, some true]	[some false, some false]	ReaderErrors	headers_tell
-Rows	elf-crel	src/lib.rs	value |= u64::MAX << (shift + 7);	value |= u64::MAX << (shift + 8);	some [(1, 4294967298, -4), (17, 4294967297, -4)]	some [(1, 4294967298, -132), (17, 8589934465, -132)]	CrelLeb	leb_ok
-Longest	elf-crel	src/lib.rs	payload != 0 && payload != 0x7f }	payload != 0 && payload != 0x3f }	some (9223372036854775808, 10)	none	CrelLeb	leb_ok
-Far	elf-crel	src/lib.rs	.wrapping_shl(7 - flags)	.wrapping_shl(6 - flags)	some [(4294967296, 0, 5)]	some [(2147483648, 0, 5)]	CrelRows	decode_into_ok
-Packed	elf-crel	reloc-records:src/lib.rs	symbol >> (32 - KIND_BITS) != 0 {	symbol >> (32 - KIND_BITS) > 1 {	[some (some 4503595332407295), some none]	[some (some 4503595332407295), some (some 0)]	CrelCompact	compact_ok
+CrelPair	input-parse	elf-crel:src/lib.rs	value |= u64::MAX << (shift + 7);	value |= u64::MAX << (shift + 8);	some [(1, 4294967298, -4), (17, 4294967297, -4)]	some [(1, 4294967298, -132), (17, 8589934465, -132)]	CrelLeb	leb_ok
+CrelLongest	input-parse	elf-crel:src/lib.rs	payload != 0 && payload != 0x7f }	payload != 0 && payload != 0x3f }	some (9223372036854775808, 10)	none	CrelLeb	leb_ok
+CrelFar	input-parse	elf-crel:src/lib.rs	.wrapping_shl(7 - flags)	.wrapping_shl(6 - flags)	some [(4294967296, 0, 5)]	some [(2147483648, 0, 5)]	CrelRows	full_ok
+Implicit	input-parse	reloc-wire:src/implicit.rs	((value << (64 - bits)) as i64) >> (64 - bits)	(value << (64 - bits) >> (64 - bits)) as i64	some [-2, 0]	some [4294967294, 0]	CrelTables	decode_ok
+CrelPacked	input-parse	reloc-records:src/lib.rs	symbol >> (32 - KIND_BITS) != 0 {	symbol >> (32 - KIND_BITS) > 1 {	[some (some 4503595332407295), some none]	[some (some 4503595332407295), some (some 0)]	CrelCompact	compact_ok
+CrelTight	input-parse	elf-crel:src/lib.rs	table.count() > bytes.len() - table.pos	table.count() >= bytes.len() - table.pos	some [(0, 0, 0)]	none	CrelReturns	parse_yields
+FieldEnd	input-parse	input-relocations:src/decoded.rs	width + skip <= size - row.r_offset	width + skip < size - row.r_offset	some [-2]	none	CrelWords	addends_yields
+RowAtEnd	input-parse	reloc-records:src/bounds.rs	r.sym() >= nsyms) || r.r_offset > size)	r.sym() >= nsyms) || r.r_offset >= size)	some true	some false	RowCheck	check_allocated_yields
+ScannedName	input-parse	input-scan:src/rows.rs	[record[0], record[1], record[2], record[3]]	[record[1], record[0], record[2], record[3]]	some [2]	none	ArchiveRows	fill_hashed
 LoadZeroTail	layout-segments	src/lib.rs	(!zero_filled || section.is_nobits())	(zero_filled || section.is_nobits())	some [(0, 1, 6), (2, 2, 6)]	some [(0, 2, 6)]	LoadGroups	grouped
 LoadWritable	layout-segments	src/lib.rs	rules.scriptless	!rules.scriptless	some [(0, 1, 7)]	some [(0, 0, 6), (1, 1, 7)]	LoadGroups	grouped
 LoadSeparate	layout-segments	src/lib.rs	!rules.rosegment	rules.rosegment	some [(0, 0, 4), (1, 1, 5)]	some [(0, 1, 5)]	LoadGroups	grouped
@@ -732,8 +739,9 @@ FrameSectionPlan	eh-frame	src/lib.rs	let (walked, proof) = if HEADER {	let (walk
 FrameOutputPlaces	eh-frame	src/lib.rs	placement.out_sec == EH_FRAME_SEC	placement.out_sec != EH_FRAME_SEC	some [(0, 0), (1, 1)]	some [(0, 1), (1, 0)]	FrameOutput	inputs
 FrameOutputCount	eh-frame	src/lib.rs	records += recs.len();	records = recs.len();	some 3	some 1	FrameOutput	gathering
 FrameOutputSize	eh-frame	src/lib.rs	.is_ok_and(|b| b.starts_with(&[0; 4])))	.is_ok_and(|b| !b.starts_with(&[0; 4])))	some 0	some 4	FrameOutput	described
-FrameOutputPlan	eh-frame	src/lib.rs	let track = policy.header && !policy.lld;	let track = policy.header && policy.lld;	some [7, 0]	some [0, 7]	FrameOutput	collected
+FrameOutputPlan	eh-frame	src/lib.rs	let track = policy.header && !policy.lld;	let track = policy.header && policy.lld;	some [true, false]	some [false, true]	FrameOutput	collected
 FramePlanSpans	eh-frame	eh-frame-policy:src/lib.rs	self.spans.push(incoming);	self.spans.push(incoming); self.spans.push(incoming);	some 1	some 2	FramePlan	appends
+FrameTrackWidth	eh-frame	eh-frame-plan:src/lib.rs	R_X86_64_PC32 | R_X86_64_PLT32, 0x1b) | (EM_AARCH64, R_AARCH64_PREL32, 0x1b) => 4,	R_X86_64_PC32 | R_X86_64_PLT32, 0x1b) | (EM_AARCH64, R_AARCH64_PREL32, 0x1b) => 12,	some 4	some 12	FrameTrack	observes
 FrameSmallLinkTrack	eh-frame	src/lib.rs	    if track {	    if !track {	some [true, false]	some [false, true]	FrameSmallLink	small_link
 FrameRenderField	output-eh-record	src/lib.rs	let p = self.frag_addr.wrapping_add(rel as u64);	let p = self.frag_addr;	some (18, [(1049, 1034)])	some (10, [(1049, 1034)])	FrameRender	stores
 FrameRenderRow	output-eh-record	src/lib.rs	written.fdes.push((pc, self.addr));	written.fdes.push((pc, cie_addr));	some (18, [(1049, 1034)])	some (18, [(1049, 1002)])	FrameFinish	finish_exact
@@ -752,12 +760,15 @@ HashShape	elf-hash	src/lib.rs	nbucket: (symbols / 4).max(1)	nbucket: (symbols / 
 SysvName	elf-hash	src/lib.rs	h = (h << 4).wrapping_add(u32::from(b));	h = (h << 3).wrapping_add(u32::from(b));	some 125371814	some 4198790	SysvHash	cstr
 SysvWhole	elf-hash	src/lib.rs	h = (h << 4).wrapping_add(b as u32);	h = (h << 3).wrapping_add(b as u32);	some 151363953	some 287121	SysvHash	whole
 SymbolHash	output-dyn-meta	src/lib.rs	index.checked_sub(1)	index.checked_sub(2)	[some 4, some 177670]	[some 2, some 177670]	HashNames	named
+SymbolSysvHash	output-dyn-meta	src/lib.rs	layout.dynsym_hashes[index - 1].elf	layout.dynsym_hashes[index - 1].gnu	[some 3, some 97]	[some 4, some 97]	SysvNames	asked
+SysvWords	output-dyn-meta	src/lib.rs	chains + i as usize * 4, head);	chains + i as usize * 4, head + 1);	some [3, 2, 0, 0, 0, 1]	some [3, 2, 0, 1, 1, 2]	SysvTable	written
 LibraryWeak	dynamic	dso-definitions:src/lib.rs	weak: sym.binding() == STB_WEAK	weak: sym.binding() != STB_WEAK	some true	some false	DsoRecords	filled_ok
 MapSettled	dynamic	dso-definitions:src/lib.rs	if !versioned && current.weak && !entry.weak {	if versioned && current.weak && !entry.weak {	some (some 1)	some (some 2)	DsoRecords	bind_all_ok
 NameDoubled	dynamic	src/lib.rs	name.get(at + 1) == Some(&b'@')	name.get(at) == Some(&b'@')	some false	some true	DsoLookup	definition_ok
 KeySpelled	dynamic	dso-definitions:src/lib.rs	self.bytes.push(b'@');	self.bytes.push(b'#');	some [65, 64, 65]	some [65, 35, 65]	DsoKeys	push_ok
 AskWeak	dynamic	src/lib.rs	kind: if sym.binding() == STB_WEAK {	kind: if sym.binding() != STB_WEAK {	[some (some (1, true)), some (some (1, false))]	[some (some (1, false)), some (some (1, true))]	DsoRefs	refs_ok
 AskHidden	dynamic	src/lib.rs	.map_or(0, |raw| raw & !VERSYM_HIDDEN);	.map_or(0, |raw| raw & VERSYM_HIDDEN);	some (some (1, false))	some none	DsoRefs	refs_ok
+PlainOnce	dynamic	src/lib.rs	|| versioned.then(||	|| (!versioned).then(||	some true	none	DsoFirst	first_exact
 HeaderSized	layout-bin-merge-dedup	layout-bin-merge-names:src/lib.rs	let (size, align) = obj.section_geometry(index);	let (size, align) = (shdr.sh_size, obj.section_geometry(index).1);	some (3, 3)	some (1, 3)	MergeHeader	read_header_ends
 GotRepeats	layout-ifunc-aliases	got-types:src/lib.rs	self.size += entry.size(self.word);	self.size += self.word;	some ([0, 8, 24], 32)	some ([0, 8, 16], 24)	GotAdds	add_exact
 GotThreads	layout-ifunc-aliases	got-types:src/local.rs	Self::ThreadOffsets(values) => values.get(global.index()),	Self::ThreadOffsets(values) => values.get(global.index() / 2),	some (some 8)	some (some 0)	GotLookup	get_exact

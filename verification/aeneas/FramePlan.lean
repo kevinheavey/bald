@@ -145,17 +145,17 @@ theorem appends (collects : Collects σ) {a b : HeaderPlanBuilder} {m n : Nat} (
 
 /-- What is asked of the plans once the sections are read, which Aeneas does not translate: that of a section ends with no more FDEs than it
 was shown, and that of the link starts empty. -/
-structure Ends (Held : Nat → bald_eh_frame_plan.Tracker (σ := σ) → Prop) : Prop where
+structure Ends (Held : Nat → bald_eh_frame_plan.Tracker → Prop) : Prop where
   finish : ∀ n t, n < 4294967295 → Held n t → ∃ b, bald_eh_frame_plan.Tracker.finish t = ok b ∧ Small n b
   starts : ∃ h, core.bool.Bool.then (P.Insts.CoreOpsFunctionFnOnceTupleBox (σ := σ) HeaderPlanBuilder.Insts.CoreDefaultDefault) true
     (Box.Insts.CoreDefaultDefault.default HeaderPlanBuilder.Insts.CoreDefaultDefault) = ok (some h) ∧ Small 0 h
   collects : Collects σ
 
 /-- The section's plan was shown no more FDEs than the section has records. -/
-def Told (Held : Nat → bald_eh_frame_plan.Tracker (σ := σ) → Prop) (y : FrameOutput.Parsed σ) : Prop :=
+def Told (Held : Nat → bald_eh_frame_plan.Tracker → Prop) (y : FrameOutput.Parsed σ) : Prop :=
   ∀ t, y.2.2.2 = some t → ∃ n, n ≤ y.1.val.length ∧ Held n t
 
-theorem joins {Held : Nat → bald_eh_frame_plan.Tracker (σ := σ) → Prop} (ends : Ends Held) : ∀ (ys : List (FrameOutput.Parsed σ)) (h : HeaderPlanBuilder) (m : Nat),
+theorem joins {Held : Nat → bald_eh_frame_plan.Tracker → Prop} (ends : Ends Held) : ∀ (ys : List (FrameOutput.Parsed σ)) (h : HeaderPlanBuilder) (m : Nat),
     Small m h → (∀ y ∈ ys, Told Held y) → m+(ys.map (·.1.val.length)).sum < 4294967295 → ∃ last, FrameOutput.Joins (some h) ys last
   | [], h, _, _, _, _ => ⟨_,.nil⟩
   | y :: ys, h, m, small, told, room => by
@@ -176,7 +176,7 @@ theorem joins {Held : Nat → bald_eh_frame_plan.Tracker (σ := σ) → Prop} (e
 
 /-- **The plans of the sections of a link make one for its header.** LLD's table has a row for each FDE, and a link without a table has none:
 neither plans it while it parses, so nothing is asked then. -/
-theorem planned {Held : Nat → bald_eh_frame_plan.Tracker (σ := σ) → Prop} {track : Bool} (ends : track = true → Ends Held) (ys : List (FrameOutput.Parsed σ))
+theorem planned {Held : Nat → bald_eh_frame_plan.Tracker → Prop} {track : Bool} (ends : track = true → Ends Held) (ys : List (FrameOutput.Parsed σ))
     (told : ∀ y ∈ ys, Told Held y) (few : (ys.map (·.1.val.length)).sum < 4294967295) :
     ∃ header last, core.bool.Bool.then (P.Insts.CoreOpsFunctionFnOnceTupleBox (σ := σ) HeaderPlanBuilder.Insts.CoreDefaultDefault) track
       (Box.Insts.CoreDefaultDefault.default HeaderPlanBuilder.Insts.CoreDefaultDefault) = ok header ∧ FrameOutput.Joins header ys last := by

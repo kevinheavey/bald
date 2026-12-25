@@ -101,6 +101,26 @@ theorem first_exact {queue : Slice Entry} {live : Slice Bool} {scan scan' : bald
     refine List.rel_append each (.cons ⟨i,?_,made⟩ .nil)
     rw [List.length_take]
     omega
+
+/-- The names of the visit stay. -/
+theorem first_names {queue : Slice Entry} {live : Slice Bool} {scan scan' : bald_resolve_extract_drain.Scan (σ := σ)} {head : Std.Usize}
+    (run : bald_resolve_extract_drain.wait_for_first_visits t c queue causes live scan head = ok scan') : scan'.defined = scan.defined := by
+  unfold bald_resolve_extract_drain.wait_for_first_visits at run
+  obtain ⟨_,_,run⟩ := bound run
+  obtain ⟨_,_,run⟩ := bound run
+  obtain ⟨_,_,run⟩ := bound run
+  unfold bald_resolve_extract_drain.wait_for_first_visits_loop at run
+  refine Gives.loops (fun st => st.2.defined = scan.defined) (post := fun z => z.defined = scan.defined) ?_ rfl _ run
+  rintro ⟨it,now⟩ same res step
+  dsimp only at same step
+  unfold bald_resolve_extract_drain.wait_for_first_visits_loop.body at step
+  obtain ⟨⟨o,_⟩,_,step⟩ := bound step
+  cases o with
+  | none => cases ok_inj step; exact same
+  | some p =>
+    simp only [uncurry] at step
+    repeat (obtain ⟨_,_,step⟩ := bound step)
+    cases ok_inj step; exact same
 end
 
 /-- Without a linker script, a reference from the command starts before every visit, and one from a file starts at the visit
@@ -148,5 +168,6 @@ theorem source_exact {t : bald_resolve_lazy_table.LazyTable} {c : Chosen (σ := 
         exact ⟨k,h5,index_found ran⟩
 
 #print axioms first_exact
+#print axioms first_names
 #print axioms source_exact
 end ScanFirst

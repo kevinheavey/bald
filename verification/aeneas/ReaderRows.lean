@@ -1,4 +1,5 @@
 import ReaderSlots
+import CrelAddends
 import ExpandKeeps
 import BaldStage
 import LinkCrelProofs
@@ -16,7 +17,7 @@ def Wide (d : Slice Std.U8) : Prop := ∀ x, d.val[15]? = some x → x ≠ 1#u8
 /-- How the reader decoded a CREL table: explicit addends stand in the table, implicit ones in the target. -/
 def Decoded (q : Inputs (σ := σ)) (t : bald_input_relocations.Table) (rows : Relocations) : Prop :=
   ∃ bytes crel, bald_binary_read.slice_u64 q.data t.header.sh_offset t.header.sh_size = ok (some bytes) ∧
-    bald_elf_crel.CrelTable.parse (σ := σ) bytes = ok (.Ok crel) ∧
+    bald_elf_crel.CrelTable.parse bytes = ok (.Ok crel) ∧
     ((∃ x m, bald_elf_crel.CrelTable.explicit crel = ok (some x) ∧ decoded.retained q.storage crel = ok (.Ok (rows,m))) ∨
       (bald_elf_crel.CrelTable.explicit crel = ok none ∧ ∃ xs m, bald_elf_crel.CrelTable.decode crel = ok (.Ok xs) ∧
         decoded.addends q.storage q.data t.target_header q.machine false xs = ok (.Ok (rows,m))))
@@ -128,6 +129,7 @@ theorem crel_table_gives {q : Inputs (σ := σ)} {t : bald_input_relocations.Tab
 open Relr.Elf (number)
 open Relr.Elf.Objects (Section FileInfo crelKind)
 open LinkCrel (Record)
+open bald_elf_crel (Same)
 open LinkReference (StaticRelocations.encoded StaticRelocations.expand StaticRelocations.implicitWord)
 open LinkReference.StaticRelocations
 
@@ -137,12 +139,6 @@ open LinkReference.StaticRelocations
 def Listed (rows : Relocations) (l : List Rela) : Prop := match rows with
   | .Full s => l = s.val
   | .Compact s => List.Forall₂ (fun c x => CompactRela.decode c = ok x) s.val l
-
-/-- One relocation in both programs. -/
-structure SameRecord (x : Rela) (r : Record) : Prop where
-  offset : x.r_offset.val = r.offset
-  info : x.r_info.val = r.symbol * 2^32 + r.code
-  addend : x.r_addend.bv.toNat = r.addend
 
 /-- The RELA record at this place in the file. -/
 def SameRow (b : ByteArray) (x : Rela) (p : Nat) : Prop :=
@@ -160,20 +156,6 @@ structure Head (x : Shdr) (s : Section) : Prop where
   start : x.sh_offset.val = s.start
   size : x.sh_size.val = s.size
   info : x.sh_info.val = s.info
-
-/-- What the proof assumes of the CREL decoders, which Aeneas translates apart from the parser. -/
-structure Decoders (σ : Type) [Foreign σ] [Calls σ] (d : Slice Std.U8) : Prop where
-  /-- `decode_into_ok` and `compact_ok` prove this of the two decoders that `retained` calls. -/
-  explicit : ∀ {bytes crel x storage rows m}, bald_elf_crel.CrelTable.parse (σ := σ) bytes = ok (.Ok crel) →
-    bald_elf_crel.CrelTable.explicit crel = ok (some x) → decoded.retained storage crel = ok (.Ok (rows,m)) →
-    ∃ t, LinkCrel.decode (LinkBytes.bytes bytes.val) = .ok t ∧ t.hasAddends = true ∧ ∃ l, Listed rows l ∧ List.Forall₂ SameRecord l t.rows
-  /-- Addends in the contents of a section that is not compressed. -/
-  implicit : ∀ {bytes crel storage target xs rows m s}, bald_elf_crel.CrelTable.parse (σ := σ) bytes = ok (.Ok crel) →
-    bald_elf_crel.CrelTable.explicit crel = ok none → bald_elf_crel.CrelTable.decode crel = ok (.Ok xs) →
-    decoded.addends storage d target 62#u16 false xs = ok (.Ok (rows,m)) → Head target s → s.flags &&& 0x800 = 0 →
-    ∃ t, LinkCrel.decode (LinkBytes.bytes bytes.val) = .ok t ∧ t.hasAddends = false ∧
-      ∀ rs, t.rows.mapM (fun r => do return {r with addend := ← implicitWord (LinkBytes.bytes d.val) s r}) = .ok rs →
-        ∃ l, Listed rows l ∧ List.Forall₂ SameRecord l rs
 
 theorem number_halves (b : ByteArray) (p : Nat) : number b p 8 = number b (p+4) 4 * 2^32 + number b p 4 := by
   simp [number,Relr.Store.read,List.range_succ,Relr.value,Nat.add_assoc]
@@ -237,7 +219,7 @@ theorem records_read {b : ByteArray} {f : FileInfo} {t : Section} {rs} (h : reco
     ∃ s table, f.sections[t.info]? = some s ∧ t.flags &&& 2 = 0 ∧ decodeTable b t = .ok table ∧
       (table.hasAddends = true → rs = table.rows) ∧
       (table.hasAddends = false → s.flags &&& 0x800 = 0 →
-        table.rows.mapM (fun r => do return {r with addend := ← implicitWord b s r}) = .ok rs) := by
+        table.rows.mapM (fun r => do return {r with addend := ← implicitWord b s r}) = .ok rs) ∧ (s.kind ≠ 8 ∨ table.rows = []) := by
   unfold records at h
   split at h
   case h_2 => cases h
@@ -246,8 +228,8 @@ theorem records_read {b : ByteArray} {f : FileInfo} {t : Section} {rs} (h : reco
   have valid := LinkObjects.checked check
   simp only [Bool.and_eq_true,beq_iff_eq] at valid
   obtain ⟨table,made,h⟩ := bind_read h
-  obtain ⟨_,_,h⟩ := bind_read h
-  refine ⟨s,table,target,valid.1.1.1.2,made,fun yes => ?_,fun no plain => ?_⟩
+  obtain ⟨_,held,h⟩ := bind_read h
+  refine ⟨s,table,target,valid.1.1.1.2,made,fun yes => ?_,fun no plain => ?_,by simpa [or_comm] using LinkObjects.checked held⟩
   · simp only [yes,Bool.true_or,ite_true,pure_bind] at h
     have := each_same (g := pure) (fun x y h => by obtain ⟨_,_,h⟩ := bind_read h; exact h) h
     rw [List.mapM_pure] at this
@@ -260,7 +242,7 @@ theorem records_read {b : ByteArray} {f : FileInfo} {t : Section} {rs} (h : reco
     exact each_same (fun x y h => by obtain ⟨_,_,h⟩ := bind_read h; exact h) h
 
 /-- A row of the table that the reference wrote. -/
-theorem SameRecord.row {c : ByteArray} {p : Nat} {x r} (h : SameRecord x r) (at_ : LinkReference.StaticRelocations.row c p = r) : SameRow c x p := by
+theorem same_row {c : ByteArray} {p : Nat} {x r} (h : Same x r) (at_ : LinkReference.StaticRelocations.row c p = r) : SameRow c x p := by
   subst at_
   refine ⟨h.offset,?_,h.addend⟩
   rw [h.info,number_halves]
@@ -269,7 +251,7 @@ theorem SameRecord.row {c : ByteArray} {p : Nat} {x r} (h : SameRecord x r) (at_
 /-- The records that the reference wrote for a table. -/
 theorem written_rows {c : ByteArray} {u : Section} {l rs} (kind : u.kind = 4) (size : u.size = rs.length*24)
     (rows : ∀ r i, (r,i) ∈ rs.zipIdx → LinkReference.StaticRelocations.row c (u.start+24*i) = r)
-    (h : List.Forall₂ SameRecord l rs) : List.Forall₂ (SameRow c) l (LinkObjects.offsetsOf [u]) := by
+    (h : List.Forall₂ Same l rs) : List.Forall₂ (SameRow c) l (LinkObjects.offsetsOf [u]) := by
   simp only [LinkObjects.offsetsOf,List.flatMap_cons,List.flatMap_nil,kind,beq_self_eq_true,ite_true,List.append_nil]
   rw [List.forall₂_iff_get] at h ⊢
   refine ⟨by simp [size,h.1],fun k l1 l2 => ?_⟩
@@ -277,7 +259,7 @@ theorem written_rows {c : ByteArray} {u : Section} {l rs} (kind : u.kind = 4) (s
   have here := h.2 k l1 lt
   simp only [List.get_eq_getElem,List.getElem_map,List.getElem_range] at here ⊢
   rw [Nat.mul_comm k 24]
-  exact here.row (rows _ k (List.mem_zipIdx_iff_getElem?.mpr (by simp [List.getElem?_eq_getElem lt])))
+  exact same_row here (rows _ k (List.mem_zipIdx_iff_getElem?.mpr (by simp [List.getElem?_eq_getElem lt])))
 
 /-- A loaded section of the new file is one of the old file. -/
 theorem own_section {b c : ByteArray} {f g : FileInfo} {s : Section} (read : Relr.Elf.Objects.readInfoAs 8 1 b = .ok f)
@@ -308,7 +290,7 @@ theorem loaded_of {x : Shdr} {s : Section} (head : Head x s) (loaded : s.flags &
 /-- **The rows of a loaded section.** The section may not be compressed, because the reference refuses that. -/
 theorem relocations_match (layout : Casts σ bald_elf_abi.Rela.Insts.BytemuckPodPod 24 RelaOf) {q : Inputs (σ := σ)} {relas rows}
     {f g : FileInfo} {c : ByteArray} {s : Section} {i : Std.Usize}
-    (decoders : Decoders σ q.data) (wide : Wide q.data) (machine : q.machine = 62#u16)
+    (native : ∀ x, q.data.val[14]? = some x → x ≠ 2#u8) (wide : Wide q.data) (machine : q.machine = 62#u16)
     (tables_ : Tables q relas)
     (heads : ∀ (i : Nat) x, q.sections.val[i]? = some x → ∃ s, f.sections[i]? = some s ∧ s.index = i ∧ Head x s)
     (len : q.sections.val.length = f.sections.size)
@@ -418,7 +400,7 @@ theorem relocations_match (layout : Casts σ bald_elf_abi.Rela.Insts.BytemuckPod
         · exact heady.kind ▸ e
         · exact (no9 e).elim
       obtain ⟨_,rs,made,four,_,_,wide_,rows_⟩ := from_.resolve_left fun ⟨e,_⟩ => by simp [encoded,kind] at e
-      obtain ⟨s',table,named_,_,decoded_,hold,find⟩ := records_read made
+      obtain ⟨s',table,named_,_,decoded_,hold,find,nobits⟩ := records_read made
       rw [show o.info = k by rw [← heady.info,dest,at_,index],own] at named_
       cases named_
       have decoded_ : LinkCrel.decode (LinkBytes.bytes bytes.val) = .ok table := by
@@ -428,15 +410,23 @@ theorem relocations_match (layout : Casts σ bald_elf_abi.Rela.Insts.BytemuckPod
         obtain ⟨_,_,h⟩ := LinkObjects.bind_read decoded_
         exact h
       rcases forms with ⟨x,m,form,kept⟩ | ⟨form,xs,m,raw,kept⟩
-      · obtain ⟨t,same_,yes,l,listed,each⟩ := decoders.explicit parsed form kept
+      · obtain ⟨t,same_,yes,-,l,listed,each⟩ := retained_ok parsed kept
         cases decoded_.symm.trans same_
-        cases hold yes
+        cases hold (yes.trans (explicit_of form))
         exact ⟨l,listed,written_rows four wide_ rows_ each⟩
       · rw [machine] at kept
-        obtain ⟨t,same_,no,each⟩ := decoders.implicit parsed form raw kept head plain
+        obtain ⟨t,same_,no,each⟩ := decode_ok parsed raw
         cases decoded_.symm.trans same_
-        obtain ⟨l,listed,each⟩ := each rs (find no plain)
-        exact ⟨l,listed,written_rows four wide_ rows_ each⟩
+        have no := no.trans (explicit_of form)
+        have little : ∀ x, q.data.val[5]? = some x → x ≠ 2#u8 := by
+          intro x here e
+          have one := (header_of read).1.little
+          obtain ⟨lt,at_⟩ := List.getElem?_eq_some_iff.mp here
+          rw [LinkFields.number_unsigned _ _ _ (by omega),Stub.single _ _ lt] at one
+          rw [at_,e] at one
+          simp [Stub.unsigned] at one
+        obtain ⟨l,rfl,each⟩ := addends_ok head.kind head.flags head.start head.size plain nobits native little each (fun r mem => ⟨(bare same_ r mem).1 no,(bare same_ r mem).2⟩) kept rs (find no plain)
+        exact ⟨l.val,rfl,written_rows four wide_ rows_ each⟩
 
 #print axioms relocations_match
 

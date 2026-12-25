@@ -436,14 +436,15 @@ The suite replaced 379 Kani harnesses:
   ([ParseSymbols](../verification/aeneas/ParseSymbols.lean)). COMDAT groups, section
   classes and hashes stay arbitrary. [What this assumes](lean-linker-roadmap.md#stream-10-rust-equivalence).
 - [ReaderFile](../verification/aeneas/ReaderFile.lean): `relas_for` returns the relocations that the reference reads for each
-  loaded section, if [the CREL decoders](link-reference.md#reading-objects) do what `Decoders` says. To go over a function with many early
+  loaded section, unless Bald [marked the file](link-reference.md#reading-objects) as an image that it converted. To go over a function with many early
   returns, state what holds of every result (`Every` in [ReaderSlots](../verification/aeneas/ReaderSlots.lean)) and let `paths` split it.
 - [GroupHashes](../verification/aeneas/GroupHashes.lean): the row of each global in `hash_globals` holds the length of its name
   and the two hashes that `c_str_hash2` gives, also when threads share the work.
   [ParseIndexed](../verification/aeneas/ParseIndexed.lean): these are the names that the reference reads.
   [ObjectNames](../verification/aeneas/ObjectNames.lean) states this for `object_file`, with or without a relink cache or an archive
   scan before it. `CacheHolds` assumes that the cache returns the rows which the parser would compute for the file, and
-  `recorded` proves that the parser records such rows for the section groups. `ScanHolds` assumes the hashes of an archive scan.
+  `recorded` proves that the parser records such rows for the section groups. `ScanHolds` says the same of the scan of an
+  archive. [ArchiveRows](../verification/aeneas/ArchiveRows.lean) proves it for rows that come from a scan of the same symbols.
 - [GroupShards](../verification/aeneas/GroupShards.lean): `by_shard` lists the section groups of each
   shard in the order of the file.
 - [GroupRead](../verification/aeneas/GroupRead.lean): `read_group` keeps the members, the COMDAT flag and the hash of the
@@ -472,11 +473,12 @@ The suite replaced 379 Kani harnesses:
   that the lemma does not fit, which took 40 of 56 seconds. [ReturnsOutside](../verification/aeneas/ReturnsOutside.lean) lists what
   is assumed. [ReturnsReader](../verification/aeneas/ReturnsReader.lean) shows that a call returns and what it returns at the
   same time (`Yields`), for counters that must not overflow. [ObjectParses](../verification/aeneas/ObjectParses.lean) concludes that `object_file` accepts every object that is not malformed.
-- [CrelRows](../verification/aeneas/CrelRows.lean): if `decode_into` accepts a CREL table, the
-  reference decodes it to the same rows, for any table, and no symbol is above the maximum that
-  it returns. The model of `MaybeUninit` fails on a slot that was not written.
-  [CrelCompact](../verification/aeneas/CrelCompact.lean): the same for `try_decode_compact_into`,
-  whose twelve-byte rows expand to the reference's rows.
+- [CrelRows](../verification/aeneas/CrelRows.lean): if the parser decodes a CREL table, the reference decodes it to the same rows,
+  for any table, and the largest symbol is the one that Bald returns. The model of `MaybeUninit` fails on a slot that was not
+  written. [CrelCompact](../verification/aeneas/CrelCompact.lean): the same for twelve-byte rows, which expand to the
+  reference's rows. [CrelReturns](../verification/aeneas/CrelReturns.lean): the decoder returns for any bytes, and refuses only a
+  table that the reference refuses. [CrelWords](../verification/aeneas/CrelWords.lean) says the same about addends that lie in the
+  contents of the section.
 - [ProviderLists](../verification/aeneas/ProviderLists.lean): the archive index lists every
   member that defines a symbol, in archive order, for any members and symbols. The index with
   one provider per symbol accepts exactly distinct IDs inside its domain.
@@ -944,6 +946,13 @@ The suite replaced 379 Kani harnesses:
   variable has the row that layout gave it, and the ordinary symbols take the other rows in their order, each asked for with
   its position and row. This holds for every start, so it does not matter how threads share the table. Layout must give the
   aliases ascending rows after row 0. What the two callbacks put in a row is not part of it.
+- [DynamicRows](../verification/aeneas/DynamicRows.lean): what a row of `.dynsym` says for x86-64 (`entry` in `bald-output-dyn-entry`). A
+  symbol that a shared library defines, without a copy, is undefined with size zero and the binding of the reference. A symbol that an
+  object defines has the address that layout gave it, or its offset in thread-local storage, the header index of the output section
+  that its input section is in, its size after relaxation, and its own type and binding. Symbols of the linker and of scripts, common
+  symbols and IFUNCs are not covered. The place of merged and unwind data is only covered as far as that there is one.
+- [CopiedRows](../verification/aeneas/CopiedRows.lean): the other rows of `.dynsym` that `entry` and `alias_symbol` make. A copied variable and each other name of
+  it have the place of the copy. A symbol that nothing defines is weak unless a reference needs it. A fixed value is absolute.
 - [DefinedTypes](../verification/aeneas/DefinedTypes.lean): `defined_types` collects the types of
   all globals that the files define, whatever the schedule of its [reduction](#parallel-code).
 - [FocusLibraries](../verification/aeneas/FocusLibraries.lean): the two parallel lists of `focus`
@@ -1209,12 +1218,17 @@ The suite replaced 379 Kani harnesses:
   this in turn. [SysvHash](../verification/aeneas/SysvHash.lean) proves the hash for the SysV table.
 - [GnuTable](../verification/aeneas/GnuTable.lean): the `.gnu.hash` table of a full link (`write_gnu_table`). If the function
   succeeds, the section holds a right table for the hashes that it asked for, whatever was there before: the header, the first
-  symbol of each bucket, the hashes with a mark at the end of each bucket, and both filter bits. It assumes the size and shape that
-  `GnuHashShape` gives, and is for 64-bit files. [HashNames](../verification/aeneas/HashNames.lean)
+  symbol of each bucket, the hashes with a mark at the end of each bucket, and both filter bits. It assumes a size and shape that
+  `GnuHashShape` gives (`usable` in [DynHashRefines](../verification/aeneas/DynHashRefines.lean)), and is for 64-bit files. [HashNames](../verification/aeneas/HashNames.lean)
   proves about the function that supplies these hashes (`gnu_hash_of`) that each is the hash of the symbol's own name, or the one that
   layout stored for it. [ExportTable](../verification/aeneas/ExportTable.lean) proves that layout stores the right ones. Given hashes of the names,
   [DynGnuTable](../verification/DynGnuTable.lean) proves that the reader of ELF files accepts the section, that every defined symbol is
   found through it by its name, and that no other row is in it.
+- [SysvTable](../verification/aeneas/SysvTable.lean): the `.hash` table (`write_sysv_table`), for every machine but s390x, which has words of eight bytes.
+  If the function succeeds, each bucket has the last symbol with such a hash, and each symbol leads to the one before it. The
+  section has to hold zeros before, also in a file that Bald overwrites: copying the inputs clears the gaps between them.
+  [SysvNames](../verification/aeneas/SysvNames.lean) proves that each hash is that of the symbol's own name, or the stored one.
+  [DynSysvTable](../verification/DynSysvTable.lean) proves that the reader of ELF files accepts such a table and finds every symbol through it.
 - [VersionTables](../verification/aeneas/VersionTables.lean): the three version tables of a full link. `write_symbol_versions`,
   `write_needs` and `write_definitions` fill a section of the right size with exactly the bytes that
   [DynWriter](dyn-writer.md) lists for the records, or `write_needs` and `write_definitions` fail because a count does not fit its 16 bits.
@@ -1529,6 +1543,7 @@ and leave Bald's faster code as it is.
 | A closure that tests a captured `Option<&T>` twice; `map_or` with a closure that assigns to a captured variable | `build_load_segments`, the loop for placed sections | A `move` closure; a `match` |
 | `entries.iter().zip(symbols).enumerate()` with an `if` in the loop, where `entries` holds borrows | `Batch::write` | A loop over positions, with the two `if`s in inline helper functions |
 | A loop that carries a slice or element taken from inside another shared slice | `resolve_phase1`, `record_and_dedup`, `dedup_comdats` and its `Lookahead` | Carry an index and read the element where it is used |
+| A loop over structs with a `&'static` borrow deep inside ("Cannot split a shared loan containing nested borrows", "Could not match the contexts") | `files_operations` over `PatchFile`, whose `InputBytes` can be `Lent(&'static [u8])` | No change to the Rust: name the type that holds the borrow under `opaque`, and in no `include` |
 | A loop that pushes elements with borrows from a slice into a vector | `drain`, `dedup_comdats` | Push positions, or take the vector by value and move its elements |
 | A mutable loop over structs that have `&mut` fields | `bin_core` over `file_bins` | Own the data in the struct |
 | A closure that only calls a method on a captured `&mut &mut T` | Argument parsers | Pass the value itself |
@@ -1806,18 +1821,18 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   `parse_section` in `bald-eh-frame`, which calls that walk. By `asks`, `Source` gives the walk the relocations of the
   table and the sections of the symbols that they name. By `parse_exact`, `parse_section` returns
   what `records_exact` says, for GNU ld and ld.lld, with and without a header. Assumed: the bytes and the relocation table that
-  `ObjectFile` returns for the section, and that each relocation names a symbol with a section (`Sound`). For a GNU link
-  with `.eh_frame_hdr`, also that `Tracker::observe` returns for the FDEs that the walk shows it (`Tracks`): their places,
-  rows and relocations lie in the section and its table, and there are fewer than 2³² - 1. It need not return for
-  others: its count can overflow, and `Context::new` panics on an unknown file. Two functions stay foreign because
+  `ObjectFile` returns for the section, and that each relocation names a symbol with a section (`Sound`). Two functions stay foreign because
   such a section never reaches them: `sorted_relas` and `relocations_outside_records`.
+- [FrameTrack](../verification/aeneas/FrameTrack.lean) checks the plan of a GNU link's `.eh_frame_hdr`, `Tracker` in
+  `bald-eh-frame-plan`. By `tracks`, `observe` returns for each FDE that the walk shows it, and by `ends`, `finish` returns
+  a plan of no more FDEs than that. `observe` need not return for others: its count can overflow, and `classify` panics
+  on an unknown file. Assumed: `Box::default` holds the default value (`Boxes`).
 - [FrameOutput](../verification/aeneas/FrameOutput.lean) and [FrameSmallLink](../verification/aeneas/FrameSmallLink.lean)
   check `collect_with_policy`, which calls `parse_section` for each input section in parallel. By `inputs`, these are the
   sections that the layout placed in `.eh_frame`, in the order of the link. By `small_link`, if they have fewer than 65,536
   records, it returns what `collect_serial` makes of the CIE and the kept FDEs of each, and `finds` gets these from
   `parse_exact`. With 65,536 records or more Bald calls `collect_parallel`, which has no proof. Assumed: `par_flatten`
-  joins its lists, and `bald_eh_frame_plan::plan` leaves the records alone. A GNU link with `.eh_frame_hdr` also needs
-  `Tracker::finish` to return, with no more FDEs than it was shown (`Ends`).
+  joins its lists, and printing a warning returns.
 - [FramePlan](../verification/aeneas/FramePlan.lean) proves that the plans of the sections then join. By `appends`,
   `HeaderPlanBuilder::append` returns if the counts add up to a `usize`. Assumed: a hash map can be made from finitely many pairs.
 - [FrameReads](../verification/aeneas/FrameReads.lean) compares these FDEs with the records that the reference reads
@@ -1829,7 +1844,7 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   has room and is below 4 GiB, and the index has one row for each record.
 - [FrameCollected](../verification/aeneas/FrameCollected.lean): by `reference_records`, `collect_with_policy` returns the reference's
   records whose code the link keeps, if there are fewer than 65,536 with their CIEs. `Read` says what this takes from the
-  parser of objects: the bytes, relocations and symbols of each section, and that the reference's list of sections is Bald's.
+  parser of objects and the layout: the bytes, relocations and symbols of each section, a placement for each, and that the reference's list of sections is Bald's.
 - [FrameRuns](../verification/aeneas/FrameRuns.lean) checks how threads share `.eh_frame` (`bald-eh-frame-runs`).
   By `in_order_exact`, `in_order` answers yes exactly if each record ends before the next one starts and the last
   within the section. By `run_exact`, a run then has room for exactly the bytes of its records, and all later records
@@ -3120,6 +3135,8 @@ do for a covered line.
 - [LibraryDirs](../verification/aeneas/LibraryDirs.lean) in the same entry: `x86_64_dirs` has the usual places of libraries in the
   order of the reference (`system_dirs`). The reference had left out three of GNU ld's until these were compared, so
   `CommandClaim` had assumed a search that Bald does not make. Now `Driver` gives Bald's search `x86_64_dirs` itself.
+  `directory` tells the search which directory is next: those of the command, then the usual ones, then those of scripts, and
+  nothing after the last one (`directory_order`). `Driver` takes the order from it (`Listed`).
 
 The covered words are listed in the tables `scopes`, `sections`, `removals`, `kinds`, `operands`, `settings`, `names`, `choices`,
 `requests` and `askers`. `keywords`

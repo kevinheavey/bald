@@ -16,7 +16,7 @@ use anyhow::Result;
 use bald_args_common::{Input, InputKind};
 use bald_input_cache_state as cache;
 use bald_input_load::InputContext;
-use bald_input_selection::ScriptPlace;
+use bald_input_selection::{Directory, ScriptPlace};
 use bald_par::Once;
 use rustc_hash::FxHashSet;
 use std::borrow::Cow;
@@ -438,15 +438,16 @@ impl<'a> LibrarySearch<'a> {
         self.probe_compatible(par, input_context, path, name)
     }
 
-    /// Every directory to search in order: the given ones, then the default ones.
+    /// Every directory to search in order.
     fn places<'s>(&'s self, context: &'s InputContext<'_>) -> impl Iterator<Item = (&'s LibrarySearch<'s>, usize)> {
-        let own = (0..self.first).map(move |index| (self, index));
-        own.chain(
-            std::iter::once_with(move || self.defaults(context))
-                .flatten()
-                .flat_map(|search| (0..search.dirs.len()).map(move |index| (search, index))),
-        )
-        .chain((self.first..self.dirs.len()).map(move |index| (self, index)))
+        let defaults = move || self.defaults(context);
+        (0..).map_while(move |index| {
+            let usual = || defaults().map_or(0, |search| search.dirs.len());
+            match bald_input_selection::directory(index, self.first, self.dirs.len(), usual)? {
+                Directory::Given(at) => Some((self, at)),
+                Directory::Usual(at) => defaults().map(|search| (search, at)),
+            }
+        })
     }
 
     /// Resolve `-l<name>` in GNU order: per directory, `lib<name>.so` then
@@ -565,12 +566,9 @@ impl bald_library_target::Library for Probe<'_, '_> {
 }
 
 impl LibrarySearch<'_> {
-    /// Explicit paths precede lazy GNU defaults, including for script INPUTs. Those of scripts come after them.
-    pub fn all_dirs(&self, context: &InputContext<'_>) -> impl Iterator<Item = &PathBuf> {
-        self.dirs[..self.first]
-            .iter()
-            .chain(std::iter::once_with(move || self.defaults(context)).flatten().flat_map(|search| search.dirs.iter()))
-            .chain(&self.dirs[self.first..])
+    /// The directories in the order of the search, also for the names in scripts.
+    pub fn all_dirs<'s>(&'s self, context: &'s InputContext<'_>) -> impl Iterator<Item = &'s PathBuf> {
+        self.places(context).map(|(search, index)| &search.dirs[index])
     }
 
     /// Probe a candidate for a script's `INPUT`/`GROUP` name: GNU ld skips

@@ -631,17 +631,15 @@ and overlap after sorting the nonempty destinations. For ordinary
 same-size edits, [the constructor proof](../verification/aeneas/LinkValidationAssembly.lean)
 starts with the result of Rust's section decision and reads the offsets,
 size and borrowed intervals from its actual `OutputPatch`.
-[The validator projection](../verification/aeneas/LinkValidationDriver.lean)
-checks the nested loops, the [Window path](../verification/aeneas/LinkValidationWindow.lean),
-the sort and comparison callbacks, and return of the original operation
-order. This path has no auxiliary writes, loader changes, build ID or
-slot extension. It assumes successful preliminary guards.
+The validator in these proofs is a model written by hand. It is
+[not tied to the compiled validator](link-cache.md#what-the-check-of-a-plan-accepts)
+any more: what the shipped function accepts is proved there about the
+Rust itself. The model has no auxiliary writes, loader changes, build ID
+or slot extension, and assumes successful preliminary guards.
 [The direct theorem](../verification/aeneas/LinkValidationPlan.lean)
 derives acceptance, disjointness and the unique commit effect from a
 successful forecast and any grouping and enumeration of its admitted
 Rust inputs. The destination and worker sorts can break ties independently.
-[22 controls](../verification/aeneas/LinkValidationChecks.lean) change
-operands and branches in the extracted program.
 
 [The commit proof](../verification/aeneas/LinkMutationQueue.lean)
 follows the caller of `parallel_windows` inside Rust's
@@ -716,14 +714,8 @@ This includes empty intervals, a nonzero file offset and adjacent
 copies. For unrelaxed comparisons with the same relative offsets, it
 produces the corresponding slices of the original input file.
 
-[The Rust control check](../verification/aeneas/LinkValidationGap.lean)
-tracks the slot, file and mapping through the selective-copy arm.
-It checks the operand and failure edge of each arithmetic operation,
-both cursors across an arbitrary loop iteration, the absolute output
-coordinates, input slice, vector and operation tag. As for windows,
-the growth branch is outside the equal-slot case.
-[31 controls](../verification/aeneas/LinkValidationGapChecks.lean)
-change these operands, branches and return paths.
+For the shipped validator, [`gaps_exact`](../verification/aeneas/PlanSections.lean)
+proves the coordinates, the order and the input bytes of these copies.
 
 [The mixed plan](../verification/LinkPatchMixed.lean) keeps one
 reservation per changed section. A window writes around relocation

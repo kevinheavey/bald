@@ -39,6 +39,13 @@ def SearchName := visits [(1,"libλ.so")] (toStr "λ") false [(0,"libλ.so"),(0,
 /-- The usual place after the three with the name of the target. -/
 def SearchPlaces := match x86_64_dirs.match with | .ok a => a.val[3]? == some (toStr "/usr/lib/x86_64-linux-gnu64") | _ => false
 
+/-- The order of a directory of the command, two usual ones and two of scripts. -/
+def DirectoryLast : List (Option (Bool × Nat)) := [0#usize,1#usize,2#usize,3#usize,4#usize,5#usize].map fun n =>
+  match (directory (⟨fun _ _ => ok 2#usize⟩ : core.ops.function.FnOnce Unit Unit Std.Usize) n 1#usize 3#usize ()).match with
+  | .ok (some (.Given at_)) => some (true,at_.val)
+  | .ok (some (.Usual at_)) => some (false,at_.val)
+  | _ => none
+
 /-- A place for a name of a script, as numbers. -/
 def spot : ScriptPlace Std.Usize Std.Usize Std.Usize → Nat × Nat
   | .Near a => (0,a.val)

@@ -1132,27 +1132,23 @@ patch_validation() (
     cd "$out/validation"
     export LEAN_PATH="$PWD:$out/mutation:$out/windows:$out/fields:$out/comparisons:$out/reference:$libs"
     local crate thm
-    patch_programs "$root" patch-validation.manifest bald-output-patch-validate bald-input-cache-patch
+    patch_programs "$root" patch-validation.manifest bald-input-cache-patch
     cp "$src"/LinkValidation*.lean "$src"/LinkBuilder{Section*,File*,Callback*,Iteration,Checks}.lean .
-    local modules=(Control_bald_output_patch_validate Control_bald_input_cache_patch
+    local modules=(Control_bald_input_cache_patch
         LinkBuilderFileValues LinkBuilderFile LinkBuilderCallbackValues LinkBuilderCallbacks
         LinkBuilderSectionValues LinkBuilderSectionCalls LinkBuilderIteration LinkBuilderChecks
-        LinkValidationRangeValues LinkValidationRanges LinkValidationFiles
-        LinkValidationWindowValues LinkValidationWindow
-        LinkValidationGapValues LinkValidationGap LinkValidationGapChecks
-        LinkValidationDriverValues LinkValidationDriver
-        LinkValidationChecks LinkValidationAssembly LinkValidationPlan
+        LinkValidationFiles LinkValidationAssembly LinkValidationPlan
         LinkValidationGapAssembly LinkValidationMixed LinkValidationPublication LinkValidationEnumeration)
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
         echo "Unexpected declaration in the patch validation proof" >&2
         exit 1
     fi
-    # The two large graphs each have about a thousand blocks.
-    # Their kernel reductions need several GB each, so run those one at a time.
-    local heavy=(LinkBuilder{File,Callbacks,Iteration} LinkValidation{Window,Gap,Driver})
+    # The large graph has about a thousand blocks.
+    # Its kernel reductions need several GB each, so run those one at a time.
+    local heavy=(LinkBuilder{File,Callbacks,Iteration})
     python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs "$jobs" \
         "${heavy[@]/#/--heavy=}" --flag=-DwarningAsError=true "${modules[@]}" | tee validation.log || renumber_hint --patch
-    for thm in Bounds.decoded Files.decoded Window.decoded Gap.decoded Driver.decoded selects assembled planned direct \
+    for thm in Files.decoded selects assembled planned direct \
             Combined.coordinates Combined.selects Combined.assembled Combined.planned Combined.direct \
             Combined.enumerated; do
         grep -Fxq "'LinkPatch.Validation.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" validation.log
@@ -1160,7 +1156,7 @@ patch_validation() (
     for thm in File.decoded Callbacks.decoded Iteration.decoded; do
         grep -Fxq "'LinkPatch.Builder.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" validation.log
     done
-    echo "Checked Rust patch construction, window and gap validation and trace-independent execution"
+    echo "Checked Rust patch construction and trace-independent execution"
 )
 
 patch_candidates() (

@@ -8,7 +8,7 @@ about plain records and not about translated Rust, and is computed. A test runs 
 | --- | --- | --- | --- |
 | Shared libraries as inputs (121) | `LibraryClaim` in [LibraryStage](../verification/LibraryStage.lean) | [library_stage.py](../verification/library_stage.py) | Ready to prove |
 | Slots (123) | `Slots.Claim` in [SlotStage](../verification/SlotStage.lean) | [slot_stage.py](../verification/slot_stage.py) | Ready to prove |
-| Dynamic tables (124) | Written by stream 124 | | |
+| Dynamic tables (124) | `TablesClaim` in [TablesStage](../verification/TablesStage.lean) | [tables_stage.py](../verification/tables_stage.py) | Ready to prove |
 | Layout (125) | `LayoutClaim` in [ImageStage](../verification/ImageStage.lean) | [image_stage.py](../verification/image_stage.py) | Ready to prove |
 | Contents (126) | `ContentsClaim` in [ContentsStage](../verification/ContentsStage.lean) | [contents_stage.py](../verification/contents_stage.py) | Ready to prove |
 | Selection (122) | `Chosen.Claim` in [SelectionStage](../verification/SelectionStage.lean) | [selection_stage.py](../verification/selection_stage.py) | Ready to prove |
@@ -314,6 +314,46 @@ assignments of a script, which happens if one name has several. The test does no
 - Bald lists the entry point of a program among the undefined names.
 - With `-Bsymbolic-functions`, `DynamicArgs::dynamic_data` is set, but data is only exported if the list says so.
 - `-h=NAME` is refused by GNU ld and Bald, and taken by the Lean linker and LLD.
+
+## Dynamic tables
+
+`Wanted` is what the earlier stages decided, and `Wanted.Says` compares it with what a loader reads from the finished tables: symbols and strings, hash
+tables, versions and the dynamic section. It asks for no order of symbols, number of buckets or kind of hash table. `Rows` gives
+the number of the symbol for each entry of `Wanted`, which relocations need.
+
+What it takes from other stages:
+
+| Field of `Wanted` | Contents | From |
+| --- | --- | --- |
+| `offers` | The exported names: version, binding, visibility, kind and size. The value, and whether it moves with the image | 122. The value from 125, or from 123 if a PLT entry stands for an indirect function |
+| `copies` | The variables that the loader copies, under all names that the library gives them | 123, with addresses from 125 |
+| `requests` | The names that relocations ask for, whether the file can do without them, and the PLT entry that is the address of a function for all files | 122 and 123 |
+| `versions`, `features`, `others` | The versions to define, versions to need without a symbol, and global names in sections that no loader maps | 122 |
+| `needed`, `soname`, `paths`, `texts`, `now`, `origin`, `symbolic`, `flags1`, `shared`, `pie` | Libraries, names and flags | 122 for `needed`, and 128 |
+| `settings`, `relative` | The tags for relocations, constructors, `.init`, `.fini` and the GOT, and how many relative relocations come first | 123, 125 and 126 |
+
+`limits` says what these have to keep to, such as names without a zero byte. The type of the file, `.interp`, and whether the loader can write where it has to
+belong to other stages.
+
+`TablesClaim` is about two functions. `arrange` runs before there are addresses, numbers the symbols and gives the size of each table. `write` fills the rooms that the
+layout chose, and touches nothing else. `sound` holds for every later file with the same bytes in these rooms.
+
+[TablesStageProofs](../verification/TablesStageProofs.lean) proves `delivers`: `Says` gives all conditions that the join asks of 124 (`Delivers .tables`). `Given` lists what
+the other stages owe for it: the type of the file and `.interp`, constructors in order, exported values that are right, the names of each copied variable, and
+relocations that only use the symbols in `Rows`. `says_of_open` connects the two readings: if the claim can open the file, `LoadedTables.read` finds the same tables in it.
+[SystemLinkVersionBytes](../verification/SystemLinkVersionBytes.lean) proves for the two version tables that this reader finds exactly the versions
+in the bytes that [the proof about Bald's writer](../verification/aeneas/VersionTables.lean) gives.
+
+It asks for a few things that `Means` does not, because a program would not start or would crash:
+
+- Each needed version belongs to a needed library, something uses it, and it is weak only if all that ask for it are optional.
+- The versions of the script are defined, also those without a symbol.
+- DT_RELACOUNT is not larger than the number of relative relocations at the start of the table. The loader does not look at their type.
+- The value of a requested symbol is 0 or the PLT entry of the function. A tag for a table of another stage has the right value, or is missing if there is no table.
+
+On 2026-12-24 it held for the files of GNU ld and Bald for 22 commands with versions, copies, indirect functions, three styles of hash
+tables and most options that change these tables. About 1,000 copies of Bald's files with one thing changed are refused, each for the one reason that the change has.
+It also held for Bald's files of 636 random links. Of more than 30,000 random changes of one bit in the tables, it refuses all that these conditions of `Means` refuse.
 
 ## Differences that the tests of this stream found
 

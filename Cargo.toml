@@ -1017,6 +1017,7 @@ bald-output-dyn-records = { path = "crates/bald-output-dyn-records", version = "
 bald-output-dyn-relocs = { path = "crates/bald-output-dyn-relocs", version = "3.0.0" }
 bald-output-dyn-symbols = { path = "crates/bald-output-dyn-symbols", version = "4.0.0" }
 bald-output-dyn-tables = { path = "crates/bald-output-dyn-tables", version = "16.0.0" }
+bald-output-dyn-entry = { path = "crates/bald-output-dyn-entry", version = "1.0.0" }
 bald-output-dyn-tags = { path = "crates/bald-output-dyn-tags", version = "1.0.0" }
 bald-output-eh-reloc = { path = "crates/bald-output-eh-reloc", version = "4.2.0" }
 bald-output-endbr = { path = "crates/bald-output-endbr", version = "1.0.0" }

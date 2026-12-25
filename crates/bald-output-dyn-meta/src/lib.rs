@@ -27,12 +27,6 @@ pub fn write_hash_tables(out: &mut ImageMut<'_>, layout: HashLayout<'_>, dynsyms
     // loader must find them to bind DSO-internal writes to the copies).
     let nsym = u32::try_from(dynsyms.len()).map_err(|e| int_context(e, "ELF dynamic-symbol count exceeds u32"))?;
     let nbucket = nsym.max(1);
-    let dynstr_name = |off: u32| -> Result<&[u8]> {
-        let off = usize::try_from(off).map_err(|e| int_context(e, "dynamic-string offset exceeds usize"))?;
-        let rest = layout.dynstr.get(off..).context("dynamic-string offset is outside .dynstr")?;
-        let end = rest.iter().position(|&b| b == 0).context("unterminated dynamic-string name")?;
-        Ok(&rest[..end])
-    };
     if !layout.dynsym_hashes.is_empty() && layout.dynsym_hashes.len().checked_add(1) != Some(dynsyms.len()) {
         bail!("dynamic-symbol hash count does not match .dynsym");
     }
@@ -44,24 +38,8 @@ pub fn write_hash_tables(out: &mut ImageMut<'_>, layout: HashLayout<'_>, dynsyms
             .and_then(|size| dynsyms.len().checked_mul(4).and_then(|n| size.checked_add(n)))
             .context("ELF hash-table size overflows usize")?;
         let h0 = section_start(out.len(), layout.outsecs, hash_sec, required, ".hash")?;
-        Le::put_at::<u32>(out, h0, nbucket);
-        Le::put_at::<u32>(out, h0 + 4, nsym);
-        let buckets = h0 + 8;
-        let chains = buckets + nbucket_usize * 4;
-        for (i, sym) in dynsyms.iter().enumerate().skip(1) {
-            let elf_h = if layout.dynsym_hashes.is_empty() {
-                elf_hash(dynstr_name(sym.st_name)?)
-            } else {
-                layout.dynsym_hashes[i - 1].elf
-            };
-            let bucket =
-                usize::try_from(elf_h % nbucket).map_err(|e| int_context(e, "ELF hash bucket index exceeds usize"))?;
-            let b = buckets + bucket * 4;
-            let head = Le::get_at::<u32>(&out[b..b + 4], 0);
-            let symbol = u32::try_from(i).map_err(|e| int_context(e, "ELF dynamic-symbol index exceeds u32"))?;
-            Le::put_at::<u32>(out, b, symbol);
-            Le::put_at::<u32>(out, chains + i * 4, head);
-        }
+        let hash_of = |i: usize| elf_hash_of(layout, dynsyms, i);
+        write_sysv_table(&mut out[h0..h0 + required], nbucket, nsym, hash_of)?;
         // Widen the table in place to s390x's eight-byte words, last word
         // first so no word is read after being overwritten.
         if layout.arch == Arch::S390x {
@@ -100,6 +78,41 @@ pub fn write_hash_tables(out: &mut ImageMut<'_>, layout: HashLayout<'_>, dynsyms
         let g0 = section_start(out.len(), layout.outsecs, gh_sec, required, ".gnu.hash")?;
         let hash_of = |k: usize| gnu_hash_of(layout, dynsyms, symoffset_usize + k);
         write_gnu_table(&mut out[g0..g0 + required], shape, bits, symoffset, nexp_usize, hash_of)?;
+    }
+    Ok(())
+}
+
+/// The SysV hash of the name of dynamic symbol `index`, which is not the null symbol.
+#[inline(always)]
+fn elf_hash_of(layout: HashLayout<'_>, dynsyms: &[Sym], index: usize) -> Result<u32> {
+    if layout.dynsym_hashes.is_empty() {
+        Ok(elf_hash(dynamic_name(layout.dynstr, dynsyms[index].st_name)?))
+    } else {
+        Ok(layout.dynsym_hashes[index - 1].elf)
+    }
+}
+
+/// The name at `offset` in `.dynstr`, without its end.
+fn dynamic_name(dynstr: &[u8], offset: u32) -> Result<&[u8]> {
+    let offset = usize::try_from(offset).map_err(|e| int_context(e, "dynamic-string offset exceeds usize"))?;
+    let rest = dynstr.get(offset..).context("dynamic-string offset is outside .dynstr")?;
+    let end = rest.iter().position(|&b| b == 0).context("unterminated dynamic-string name")?;
+    Ok(&rest[..end])
+}
+
+/// Fill the `.hash` section `table` for `count` symbols. `hash_of` gives the hash of each but the first, which
+/// is the null symbol. `table` has exactly the size that this takes with four-byte words, and holds zeros.
+#[inline(always)]
+fn write_sysv_table(table: &mut [u8], nbucket: u32, count: u32, hash_of: impl Fn(usize) -> Result<u32>) -> Result<()> {
+    Le::put_at::<u32>(table, 0, nbucket);
+    Le::put_at::<u32>(table, 4, count);
+    let chains = 8 + nbucket as usize * 4;
+    for i in 1..count {
+        let bucket = 8 + (hash_of(i as usize)? % nbucket) as usize * 4;
+        // The newest symbol of a bucket is the first of its chain.
+        let head = Le::get_at::<u32>(table, bucket);
+        Le::put_at::<u32>(table, bucket, i);
+        Le::put_at::<u32>(table, chains + i as usize * 4, head);
     }
     Ok(())
 }

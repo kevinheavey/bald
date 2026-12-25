@@ -169,17 +169,23 @@ impl Run {
             extent
         };
         self.exact = !self.starts.extent(extent)
-            || (rows.len() > 1 && crowded(&table.slice(rows), at, range + width as u64, relocation.r_offset));
+            || (rows.start + 1 < rows.end && crowded(table, rows, at, range + width as u64, relocation.r_offset));
         self.exact
     }
 }
 
-/// Whether relocations other than the one at `own` apply to the addresses from `at` to `end`, or two apply at `at`.
-/// Most FDEs have one relocation, so this stays out of the loop over them.
+/// Whether relocations of `rows` other than the one at `own` apply to the addresses from `at` to `end`, or two apply at
+/// `at`. Most FDEs have one relocation, so this stays out of the loop over them.
 #[inline(never)]
-fn crowded(relas: &Relocations<'_>, at: u64, end: u64, own: u64) -> bool {
-    relas.iter().any(|row| row.r_offset >= at && row.r_offset < end && row.r_offset != own)
-        || relas.iter().filter(|row| row.r_offset == at).take(2).count() > 1
+fn crowded(table: &Relocations<'_>, rows: std::ops::Range<usize>, at: u64, end: u64, own: u64) -> bool {
+    let mut here = 0;
+    for row in table.slice(rows).iter() {
+        here += usize::from(row.r_offset == at);
+        if here > 1 || row.r_offset >= at && row.r_offset < end && row.r_offset != own {
+            return true;
+        }
+    }
+    false
 }
 
 impl Tracker {
@@ -296,5 +302,32 @@ pub fn plan(diagnostics: &Diagnostics, eh: &mut EhFrames, builder: bald_eh_frame
         Some(Box::new(bald_eh_frame_policy::HeaderProof { rewrites: None, spans: plan.spans, exact: plan.exact }));
     if eh.table == bald_eh_frame_policy::Table::Omit {
         diagnostics.warn(format_args!("error in .eh_frame; no .eh_frame_hdr table will be created"));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Whether an FDE whose code address and length are at 8 and 12 is crowded by relocations at `offsets`.
+    fn crowds(offsets: &[u64]) -> bool {
+        let rows: Vec<_> =
+            offsets.iter().map(|&r_offset| bald_elf_abi::Rela { r_offset, r_info: 0, r_addend: 0 }).collect();
+        crowded(&Relocations::Full(&rows), 0..rows.len(), 8, 16, 8)
+    }
+
+    #[test]
+    fn only_other_relocations_of_the_range_crowd_it() {
+        assert!(!crowds(&[8]));
+        assert!(!crowds(&[8, 16, 20]));
+        assert!(crowds(&[8, 12]));
+        assert!(crowds(&[8, 8]));
+        assert!(crowds(&[10, 8]));
+    }
+
+    #[test]
+    fn rows_of_other_records_do_not_count() {
+        let row = |r_offset| bald_elf_abi::Rela { r_offset, r_info: 0, r_addend: 0 };
+        assert!(!crowded(&Relocations::Full(&[row(12), row(8), row(12)]), 1..2, 8, 16, 8));
     }
 }

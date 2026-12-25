@@ -232,6 +232,9 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   For a variable named in writable data GNU ld leaves the field to the loader, and LLD does so for 64 bits, but these programs do not
   start: the library is too far away for 32 bits, and the loader does not know the type for 64. Where no copy is possible
   (`-z nocopyreloc`, a protected variable) and for an undefined weak symbol in a PIE, Bald reports an error.
+- Deliberate difference: GNU mode warns if a program uses a library's variable directly and the library gives it no size, as an
+  assembler label can. The program gets an empty place for it, as with GNU ld, so the program and the library both miss the
+  library's value. GNU ld says nothing. LLD refuses the link.
 - Local-exec TLS against a shared library's thread-local is refused on every
   target, as by lld; run as ld.lld, `--noinhibit-exec` only warns. A shared
   library's own local-exec access is refused with a message naming both

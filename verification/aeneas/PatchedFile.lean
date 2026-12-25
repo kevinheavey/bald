@@ -175,6 +175,14 @@ theorem mends {fill : Filling} {sections : List (Std.Usize × Std.Usize)} {n : N
       · unfold Piece.Has at c
         rw [far j (by omega),filled,ite_eq_right (by omega),copied,ite_eq_right (by omega)]
 
+/-- **One operation on its own.** It leaves the bytes of the new link in the room of its piece and writes nothing else. This does not need
+the rest of the file to be that of a full link, nor `Keeps`. -/
+theorem one_exact {old new : Written Std.U8} (fills : new.fill = old.fill) {sections : List (Std.Usize × Std.Usize)} {n : Nat} {m m' : Image}
+    {p q : Piece Std.U8} {op : Op (σ := σ)} (stop : q.stop = p.stop) (was : ∀ j, p.Has j → m j = old.byte p j)
+    (serves : Serves new.fill sections n m p q (some op)) (does : Does new.fill sections n m op m') :
+    (∀ j, q.Has j → m' j = new.byte q j) ∧ ∀ j, ¬ q.Has j → m' j = m j :=
+  ⟨(mends serves does).1.exact fills stop was,(mends serves does).2⟩
+
 /-! ### All operations -/
 
 /-- Whether a plan serves a piece depends only on the bytes in its room. -/
@@ -322,5 +330,6 @@ theorem operations_exact {old new : Written Std.U8} {steps : List (Step (σ := �
   exact mended s mem
 
 #print axioms operations_exact
+#print axioms one_exact
 
 end PatchedFile

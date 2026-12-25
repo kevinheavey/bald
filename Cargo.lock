@@ -9325,6 +9325,7 @@ name = "bald-layout-dyn-copies"
 version = "14.0.0"
 dependencies = [
  "anyhow",
+ "bald-args-diagnostics",
  "bald-arithmetic",
  "bald-binary-read",
  "bald-bumpalloc",
@@ -16054,6 +16055,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-output-dyn-entry"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-elf-abi",
+ "bald-elf-types",
+ "bald-error",
+ "bald-got-key",
+ "bald-input-types",
+ "bald-layout-ifunc-aliases",
+ "bald-layout-placement",
+ "bald-layout-symbol-range",
+ "bald-layout-types",
+ "bald-resolve-types",
+ "bald-script-rejected",
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-output-dyn-meta"
 version = "20.0.0"
 dependencies = [
@@ -16151,16 +16171,14 @@ dependencies = [
  "bald-elf-abi",
  "bald-elf-types",
  "bald-error",
- "bald-got-key",
  "bald-input-cache-state",
  "bald-input-cache-types",
  "bald-input-types",
- "bald-layout-ifunc-aliases",
  "bald-layout-merge-types",
  "bald-layout-placement",
  "bald-layout-segments",
- "bald-layout-symbol-range",
  "bald-layout-types",
+ "bald-output-dyn-entry",
  "bald-par",
  "bald-parallel-write",
  "bald-rayon",

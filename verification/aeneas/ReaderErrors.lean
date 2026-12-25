@@ -1,5 +1,8 @@
 import ReaderFile
 import ParseSymbolErrors
+import CrelWords
+import RowCheck
+import ContentsRefuse
 
 /-! Why the reader of the relocations returns an error. -/
 open Aeneas Aeneas.Std Result ControlFlow ParseRun
@@ -8,39 +11,89 @@ open bald_elf_abi (Shdr Rela)
 open bald_input_relocations bald_reloc_records
 variable {σ : Type} [Foreign σ] [Calls σ]
 
-/-- One of the rows uses a symbol that the object does not have, or lies behind the section. -/
-def Astray (symbols : Nat) (known : Bool) (size : Nat) (rows : Relocations) : Prop :=
-  ∃ l, Listed rows l ∧ ∃ x ∈ l, (known = false ∧ symbols ≤ x.r_info.val / 2^32) ∨ size < x.r_offset.val
-
 /-- The two programs put a relocation in the same place and give it the same symbol. -/
 def SamePlace (x : Rela) (r : LinkCrel.Record) : Prop := x.r_offset.val = r.offset ∧ x.r_info.val / 2^32 = r.symbol
 
 /-- What an error means of the functions that the reader calls outside the translation. This is assumed. -/
-structure Blames (σ : Type) [Foreign σ] [Calls σ] (d : Slice Std.U8) : Prop where
+structure Blames (σ : Type) [Foreign σ] [Calls σ] : Prop where
   /-- A RELA record may start anywhere, so only the number of bytes can be wrong. -/
   whole : ∀ {s e}, bytemuck.try_cast_slice (σ := σ) (bytemuck.no_uninit.NoUninit.Blanket U8.Insts.BytemuckPodPod)
     (bytemuck.anybitpattern.AnyBitPattern.Blanket bald_elf_abi.Rela.Insts.BytemuckPodPod) s = ok (.Err e) → s.val.length % 24 ≠ 0
-  walked : ∀ {rows w nm n known size e}, bounds.Walked.scan (σ := σ) check_table.closure_1.Insts.CoreOpsFunctionFnMutTupleRelaTuple rows () = ok w →
-    bounds.Walked.check (σ := σ) w nm n known size = ok (.Err e) → Astray n.val known size.val rows
-  deferred : ∀ {par nm n l e}, check_deferred (σ := σ) par nm n l = ok (.Err e) →
-    ∃ z ∈ l.val, Astray n.val z.2.1 z.2.2.val z.1
-  parse : ∀ {b e}, bald_elf_crel.CrelTable.parse (σ := σ) b = ok (.Err e) → ∀ t, LinkCrel.decode (LinkBytes.bytes b.val) ≠ .ok t
-  decode : ∀ {b c e}, bald_elf_crel.CrelTable.parse (σ := σ) b = ok (.Ok c) → bald_elf_crel.CrelTable.decode (σ := σ) c = ok (.Err e) →
-    ∀ t, LinkCrel.decode (LinkBytes.bytes b.val) ≠ .ok t
-  retained : ∀ {b c st e}, bald_elf_crel.CrelTable.parse (σ := σ) b = ok (.Ok c) → decoded.retained (σ := σ) st c = ok (.Err e) →
-    ∀ t, LinkCrel.decode (LinkBytes.bytes b.val) ≠ .ok t
-  /-- The addends in the contents of the section cannot be read. -/
-  addends : ∀ {b c xs st h e f r s}, bald_elf_crel.CrelTable.parse (σ := σ) b = ok (.Ok c) → bald_elf_crel.CrelTable.explicit (σ := σ) c = ok none →
-    bald_elf_crel.CrelTable.decode (σ := σ) c = ok (.Ok xs) → decoded.addends (σ := σ) st d h 62#u16 false xs = ok (.Err e) →
-    Relr.Elf.Objects.readInfoAs 8 1 (LinkBytes.bytes d.val) = .ok f → r ∈ f.sections → r.kind = Relr.Elf.Objects.crelKind →
-    b.val = Stub.field d.val r.start r.size → f.sections[r.info]? = some s → Head h s →
-    ∀ rs, LinkReference.StaticRelocations.records (LinkBytes.bytes d.val) f r ≠ .ok rs
-  /-- The rows that are there, and the largest symbol. -/
-  rows : ∀ {b c st h xs rows m n}, bald_elf_crel.CrelTable.parse (σ := σ) b = ok (.Ok c) → bald_elf_crel.CrelTable.count (σ := σ) c = ok n →
-    decoded.retained (σ := σ) st c = ok (.Ok (rows,m)) ∨
-      (bald_elf_crel.CrelTable.decode (σ := σ) c = ok (.Ok xs) ∧ decoded.addends (σ := σ) st d h 62#u16 false xs = ok (.Ok (rows,m))) →
-    ∃ t, LinkCrel.decode (LinkBytes.bytes b.val) = .ok t ∧ (0 < n.val → ∃ r ∈ t.rows, r.symbol = m.val) ∧
-      ∃ l, Listed rows l ∧ List.Forall₂ SamePlace l t.rows
+  /-- The decoder of a compressed section that relocations without addends apply to. It fails only for a stream that the reference cannot
+  expand to at most 4 GiB, and returns as many bytes as the header says. -/
+  stream : ∀ {s e}, bald_input_decompress.Stream.decode (σ := σ) s = ok (.Err e) → ¬Sound s
+  expanded : ∀ {s v}, bald_input_decompress.Stream.decode (σ := σ) s = ok (.Ok v) → v.val.length = s.size.val
+
+/-- What the reader keeps of a compact table: the places and symbols of its rows, and the largest symbol. -/
+def Expanded (b : Slice Std.U8) (n : Std.Usize) (rows : Relocations) (m : Std.U32) : Prop :=
+  ∃ t, LinkCrel.decode (LinkBytes.bytes b.val) = .ok t ∧ (0 < n.val → ∃ r ∈ t.rows, r.symbol = m.val) ∧
+    ∃ l, Listed rows l ∧ List.Forall₂ SamePlace l t.rows
+
+omit [Foreign σ] [Calls σ] in
+theorem some_row {b : Slice Std.U8} {c n t} (parsed : bald_elf_crel.CrelTable.parse b = ok (.Ok c)) (count : bald_elf_crel.CrelTable.count c = ok n)
+    (is : LinkCrel.decode (LinkBytes.bytes b.val) = .ok t) (some_ : 0 < n.val) : t.rows ≠ [] := by
+  obtain ⟨_,small,head⟩ := bald_elf_crel.table_ok (head_of parsed)
+  have many := bald_elf_crel.sized small count rfl
+  obtain ⟨_,w,start,head',rows⟩ := bald_elf_crel.decode_counts is
+  cases head.symm.trans head'
+  intro none_
+  rw [none_] at rows
+  simp only [List.length_nil] at rows
+  omega
+
+omit [Foreign σ] [Calls σ] in
+theorem rows_placed {l : List Rela} {rs : List LinkCrel.Record} (same_ : List.Forall₂ bald_elf_crel.Same l rs) (small : ∀ r ∈ rs, r.code < 2^32) : List.Forall₂ SamePlace l rs := by
+  induction same_ with
+  | nil => exact .nil
+  | cons one _ ih =>
+    have few := small _ (.head _)
+    exact .cons ⟨one.offset,by rw [one.info]; omega⟩ (ih fun r mem => small r (.tail _ mem))
+
+omit [Foreign σ] [Calls σ] in
+/-- An error of a decoder means that the reference decodes nothing. -/
+theorem refused_never {α : Type} {m : Result (core.result.Result α anyhow.Error)} {b : Slice Std.U8} {e}
+    (h : Yields m fun r => ∀ e, r = .Err e → bald_elf_crel.Fails (LinkCrel.decode (LinkBytes.bytes b.val))) (run : m = ok (.Err e)) :
+    ∀ t, LinkCrel.decode (LinkBytes.bytes b.val) ≠ .ok t := by
+  obtain ⟨r,again,tells⟩ := h
+  cases same (again.symm.trans run)
+  exact fun t is => (tells _ rfl).never is
+
+omit [Calls σ] in
+theorem retained_kept {b : Slice Std.U8} {c st n rows m} (parsed : bald_elf_crel.CrelTable.parse b = ok (.Ok c)) (count : bald_elf_crel.CrelTable.count c = ok n)
+    (run : decoded.retained (σ := σ) st c = ok (.Ok (rows,m))) : Expanded b n rows m := by
+  obtain ⟨t,is,_,top,l,listed,same_⟩ := retained_ok parsed run
+  refine ⟨t,is,fun some_ => top.2 (some_row parsed count is some_),l,?_,rows_placed same_ fun r mem => (bare is r mem).2⟩
+  cases rows <;> exact listed
+
+theorem addends_kept [Quiet σ] {b d : Slice Std.U8} {c st h n xs rows m} (parsed : bald_elf_crel.CrelTable.parse b = ok (.Ok c)) (count : bald_elf_crel.CrelTable.count c = ok n)
+    (raw : bald_elf_crel.CrelTable.decode c = ok (.Ok xs)) (run : decoded.addends (σ := σ) st d h 62#u16 false xs = ok (.Ok (rows,m))) : Expanded b n rows m := by
+  obtain ⟨t,is,_,same_⟩ := decode_ok parsed raw
+  obtain ⟨r,again,done_⟩ := addends_yields (σ := σ) (st := st) (d := d) (target := h) (xs := xs) Quiet.rotate
+    Quiet.bald_input_storage_LinkStorage_Insts_CoreOpsDerefDerefStorageOwner_deref Quiet.stream
+  cases same (again.symm.trans run)
+  obtain ⟨l,rfl,moved,top⟩ := done_
+  have places := rows_placed same_ fun r mem => (bare is r mem).2
+  have shifted {xs ys : List Rela} {rs : List LinkCrel.Record} (a : List.Forall₂ Moved xs ys) (b : List.Forall₂ SamePlace xs rs) : List.Forall₂ SamePlace ys rs := by
+    induction a generalizing rs with
+    | nil => exact b
+    | cons one _ ih =>
+      cases b with
+      | cons two rest => exact .cons ⟨by rw [one.1]; exact two.1,by rw [one.2]; exact two.2⟩ (ih rest)
+  refine ⟨t,is,fun some_ => ?_,_,rfl,shifted moved places⟩
+  have some_ := some_row parsed count is some_
+  rw [List.forall₂_iff_get] at places
+  obtain ⟨size,each⟩ := places
+  rcases top.2 with zero | ⟨j,lt,x,here,most⟩
+  · have lt : 0 < t.rows.length := List.length_pos_iff.mpr some_
+    have low := top.1 0 (by omega) _ (List.getElem?_eq_getElem (by omega))
+    have same2 := (each 0 (by omega) lt).2
+    refine ⟨t.rows[0],List.getElem_mem _,?_⟩
+    simp only [List.get_eq_getElem] at same2
+    rw [← same2]; omega
+  · obtain ⟨lt',is'⟩ := List.getElem?_eq_some_iff.mp here
+    have same2 := (each j lt' (by omega)).2
+    simp only [List.get_eq_getElem,is'] at same2
+    exact ⟨t.rows[j]'(by omega),List.getElem_mem _,by rw [← same2]; exact most⟩
 
 /-- The contents of a CREL table. -/
 def Coded (q : Inputs (σ := σ)) (t : bald_input_relocations.Table) (b : Slice Std.U8) : Prop :=
@@ -54,8 +107,8 @@ inductive Fault (q : Inputs (σ := σ)) (t : bald_input_relocations.Table) : Pro
   | records {rows} : t.header.sh_type.val = 4 → Loaded t.target_header → Records (σ := σ) q.data t.header rows →
       Astray q.symbols.val false t.target_header.sh_size.val rows → Fault q t
   | encoding {b} : Coded q t b → (∀ x, LinkCrel.decode (LinkBytes.bytes b.val) ≠ .ok x) → Fault q t
-  | addends {b c xs st e} : Coded q t b → bald_elf_crel.CrelTable.parse (σ := σ) b = ok (.Ok c) → bald_elf_crel.CrelTable.explicit (σ := σ) c = ok none →
-      bald_elf_crel.CrelTable.decode (σ := σ) c = ok (.Ok xs) → decoded.addends (σ := σ) st q.data t.target_header q.machine false xs = ok (.Err e) → Fault q t
+  | addends {b c xs st e} : Coded q t b → bald_elf_crel.CrelTable.parse b = ok (.Ok c) → bald_elf_crel.CrelTable.explicit c = ok none →
+      bald_elf_crel.CrelTable.decode c = ok (.Ok xs) → decoded.addends (σ := σ) st q.data t.target_header q.machine false xs = ok (.Err e) → Fault q t
   | symbol {b x r} : Coded q t b → LinkCrel.decode (LinkBytes.bytes b.val) = .ok x → Loaded t.target_header → r ∈ x.rows → q.symbols.val ≤ r.symbol → Fault q t
   | place {rows b x l} : Coded q t b → LinkCrel.decode (LinkBytes.bytes b.val) = .ok x → Loaded t.target_header → Listed rows l →
       List.Forall₂ SamePlace l x.rows → Astray q.symbols.val true t.target_header.sh_size.val rows → Fault q t
@@ -136,7 +189,7 @@ theorem Tells.then {l : Later (σ := σ)} {f : Found} {Why Why' : Prop} {Wait Wa
   · exact .value (h.map nofun why wait)
   · exact .step fun r2 _ => .value (h.map (fun _ _ => ⟨e,rfl⟩) why wait)
 
-theorem check_table_tells {q : Inputs (σ := σ)} (blames : Blames σ q.data) {t rows c} {f : Found} {l : Later (σ := σ)} (other : f.allocated_ordered = false) :
+theorem check_table_tells [Quiet σ] {q : Inputs (σ := σ)} {t rows c} {f : Found} {l : Later (σ := σ)} (other : f.allocated_ordered = false) :
     Every (check_table (σ := σ) q t rows c f l) (Tells l f (Loaded t.target_header ∧ Astray q.symbols.val c t.target_header.sh_size.val rows)
       fun z => z = (rows,c,t.target_header.sh_size) ∧ Loaded t.target_header) := by
   unfold check_table
@@ -148,7 +201,7 @@ theorem check_table_tells {q : Inputs (σ := σ)} (blames : Blames σ q.data) {t
     | exact .put rfl ‹_› ⟨rfl,loaded_yes ‹_› ‹_› ‹_›⟩
     | exact .put other ‹_› ⟨rfl,loaded_yes ‹_› ‹_› ‹_›⟩
     | (obtain ⟨e,rfl⟩ := breaks ‹_›
-       exact .bad other ⟨loaded_yes ‹_› ‹_› ‹_›,blames.walked ‹_› ‹_›⟩)
+       exact .bad other ⟨loaded_yes ‹_› ‹_› ‹_›,walked ‹_› ‹_›⟩)
 
 theorem implicit_table_tells {q : Inputs (σ := σ)} {t} {f : Found} {l : Later (σ := σ)} (other : f.allocated_ordered = false)
     (gnu : bald_input_storage.LinkStorage.lld_input_validation (σ := σ) q.storage = ok false) (kind : t.header.sh_type.val = 9) :
@@ -162,7 +215,7 @@ theorem implicit_table_tells {q : Inputs (σ := σ)} {t} {f : Found} {l : Later 
     | exact .fine other
     | exact .bad other (.rel kind)
 
-theorem rela_table_tells {q : Inputs (σ := σ)} (blames : Blames σ q.data) {t} {f : Found} {l : Later (σ := σ)} (other : f.allocated_ordered = false)
+theorem rela_table_tells [Quiet σ] {q : Inputs (σ := σ)} (blames : Blames σ) {t} {f : Found} {l : Later (σ := σ)} (other : f.allocated_ordered = false)
     (stride : ∀ n, core.mem.size_of (σ := σ) Rela = ok n → n.val = 24) (kind : t.header.sh_type.val = 4) :
     Every (rela_table (σ := σ) false q t f l) (Tells l f (Fault q t) (Waits q t)) := by
   unfold rela_table
@@ -204,7 +257,7 @@ theorem rela_table_tells {q : Inputs (σ := σ)} (blames : Blames σ q.data) {t}
   seen; seen
   have rows : Records (σ := σ) q.data t.header (.Full v) := ⟨b,v,cut,read,rfl⟩
   refine Every.step fun r check => ?_
-  have tells := (check_table_tells blames other _ check).then (Relocations.Full v) (Why' := Fault q t) (Wait' := Waits q t)
+  have tells := (check_table_tells other _ check).then (Relocations.Full v) (Why' := Fault q t) (Wait' := Waits q t)
     (fun why => .records kind why.1 rows why.2) fun z is => by
       obtain ⟨rfl,loaded⟩ := is
       exact ⟨loaded,rfl,fun why => .records kind loaded rows why⟩
@@ -214,8 +267,7 @@ theorem rela_table_tells {q : Inputs (σ := σ)} (blames : Blames σ q.data) {t}
 structure Drawn (q : Inputs (σ := σ)) (t : bald_input_relocations.Table) (b : Slice Std.U8) (n : Std.Usize)
     (r : core.result.Result (Relocations × Std.U32) anyhow.Error) : Prop where
   err : ∀ e, r = .Err e → Fault q t
-  rows : ∀ rows m, r = .Ok (rows,m) → ∃ x, LinkCrel.decode (LinkBytes.bytes b.val) = .ok x ∧
-    (0 < n.val → ∃ r ∈ x.rows, r.symbol = m.val) ∧ ∃ l, Listed rows l ∧ List.Forall₂ SamePlace l x.rows
+  rows : ∀ rows m, r = .Ok (rows,m) → Expanded b n rows m
 
 /-- Go over the rest of `crel_table` after a decoder. -/
 macro "after_decoder " drawn:term : tactic => `(tactic|
@@ -234,11 +286,11 @@ macro "after_decoder " drawn:term : tactic => `(tactic|
        all_goals first
          | (obtain ⟨r,mem,is⟩ := top (by simpa using ‹_ > 0#usize›)
             exact .bad ‹_› (.symbol ‹Coded _ _ _› decoded_ (loaded_yes ‹_› ‹_› ‹_›) mem (by rw [is]; simpa using ‹_ ≥ _›)))
-         | exact (check_table_tells ‹_› ‹_› _ ‹check_table _ _ _ _ _ _ = ok _›).map (by intro e is; first | (cases is; done) | exact breaks ‹_›)
+         | exact (check_table_tells ‹_› _ ‹check_table _ _ _ _ _ _ = ok _›).map (by intro e is; first | (cases is; done) | exact breaks ‹_›)
              (fun why => .place ‹Coded _ _ _› decoded_ why.1 listed places why.2)
              fun z is => by obtain ⟨e,loaded⟩ := is; subst e; exact ⟨loaded,rfl,fun why => .place ‹Coded _ _ _› decoded_ loaded listed places why⟩))
 
-theorem crel_table_tells {q : Inputs (σ := σ)} (blames : Blames σ q.data) {t} {f : Found} {l : Later (σ := σ)} (other : f.allocated_ordered = false)
+theorem crel_table_tells [Quiet σ] {q : Inputs (σ := σ)} {t} {f : Found} {l : Later (σ := σ)} (other : f.allocated_ordered = false)
     (wide : Wide q.data) (machine : q.machine = 62#u16) (notRela : t.header.sh_type.val ≠ 4) (notRel : t.header.sh_type.val ≠ 9) :
     Every (crel_table (σ := σ) false q t f l) (Tells l f (Fault q t) (Waits q t)) := by
   unfold crel_table
@@ -254,7 +306,7 @@ theorem crel_table_tells {q : Inputs (σ := σ)} (blames : Blames σ q.data) {t}
   cases r with
   | Err e =>
     seen; seen; paths
-    exact .bad other (.encoding cut (blames.parse parsed))
+    exact .bad other (.encoding cut (refused_never bald_elf_crel.parse_yields parsed))
   | Ok c =>
   seen; seen
   refine Every.step fun n count => ?_
@@ -264,8 +316,8 @@ theorem crel_table_tells {q : Inputs (σ := σ)} (blames : Blames σ q.data) {t}
   refine Every.either (fun no => by cases no) fun _ => ?_
   refine Every.step fun form shape => ?_
   have explicit_ {st r} (run : decoded.retained (σ := σ) st c = ok r) : Drawn q t b n r :=
-    ⟨fun e is => .encoding cut (blames.retained parsed (is ▸ run)),fun rows m is =>
-      blames.rows (h := t.target_header) (xs := alloc.vec.Vec.new _) parsed count (.inl (is ▸ run))⟩
+    ⟨fun e is => .encoding cut (refused_never (retained_yields parsed) (is ▸ run)),fun rows m is =>
+      retained_kept parsed count (is ▸ run)⟩
   cases form with
   | none =>
     refine Every.either (fun no => by simp at no) fun _ => ?_
@@ -274,12 +326,12 @@ theorem crel_table_tells {q : Inputs (σ := σ)} (blames : Blames σ q.data) {t}
     refine Every.either (fun _ => ?_) fun no => by simp at no
     refine Every.step fun r raw => ?_
     cases r with
-    | Err e => exact .value ⟨fun _ _ => .encoding cut (blames.decode parsed raw),nofun⟩
+    | Err e => exact .value ⟨fun _ _ => .encoding cut (refused_never (bald_elf_crel.decode_yields parsed) raw),nofun⟩
     | Ok xs =>
       intro r run
       have run : decoded.addends (σ := σ) q.storage q.data t.target_header q.machine false xs = ok r := run
       exact ⟨fun e is => .addends cut parsed shape raw (is ▸ run),fun rows m is =>
-        blames.rows (st := q.storage) (h := t.target_header) parsed count (.inr ⟨raw,by rw [← machine,← is]; exact run⟩)⟩
+        addends_kept (st := q.storage) (h := t.target_header) parsed count raw (by rw [← machine,← is]; exact run)⟩
   | some x =>
     refine Every.either (fun _ => ?_) fun no => by simp at no
     refine Every.either (fun _ => ?_) fun _ => ?_
@@ -337,7 +389,7 @@ theorem stored_tells {q : Inputs (σ := σ)} {m : Result (core.result.Result Rel
     exact .value ⟨nofun,later,tells.other⟩
   · exact .step fun _ _ => .value ⟨fun _ _ => .table head here (tells.err e rfl),later,tells.other⟩
 
-theorem read_table_tells {q : Inputs (σ := σ)} (blames : Blames σ q.data) {x tables row} {f : Found} {l : Later (σ := σ)}
+theorem read_table_tells [Quiet σ] {q : Inputs (σ := σ)} (blames : Blames σ) {x tables row} {f : Found} {l : Later (σ := σ)}
     (other : f.allocated_ordered = false) (wide : Wide q.data) (machine : q.machine = 62#u16) (image : q.image = none)
     (stride : ∀ n, core.mem.size_of (σ := σ) Rela = ok n → n.val = 24)
     (gnu : bald_input_storage.LinkStorage.lld_input_validation (σ := σ) q.storage = ok false) :
@@ -415,7 +467,7 @@ theorem read_table_tells {q : Inputs (σ := σ)} (blames : Blames σ q.data) {x 
     refine Every.either (fun rel => ?_) fun notRel => Every.either (fun rela => ?_) fun notRela => ?_
     · exact stored_tells (t := ⟨x,target,y,g⟩) rfl here (implicit_table_tells other gnu (by simp [rel,bald_elf_types.SHT_REL]))
     · exact stored_tells (t := ⟨x,target,y,g⟩) rfl here (rela_table_tells blames other stride (by simp [rela,bald_elf_types.SHT_RELA]))
-    · exact stored_tells (t := ⟨x,target,y,g⟩) rfl here (crel_table_tells blames other wide machine
+    · exact stored_tells (t := ⟨x,target,y,g⟩) rfl here (crel_table_tells other wide machine
         (fun e => notRela (by simp only [bald_elf_types.SHT_RELA]; scalar_tac)) (fun e => notRel (by simp only [bald_elf_types.SHT_REL]; scalar_tac)))
 
 /-- What an error of the pass over the headers means. -/
@@ -432,7 +484,7 @@ inductive Spoiled (q : Inputs (σ := σ)) : Prop
 def Pending (q : Inputs (σ := σ)) (z : Relocations × Bool × Std.U64) : Prop :=
   ∃ (j : Nat) (x : Shdr), q.sections.val[j]? = some x ∧ IsTable x ∧ Queued q x z
 
-theorem headers_tell {q : Inputs (σ := σ)} (blames : Blames σ q.data) {f : Found} {l : Later (σ := σ)} {tables row}
+theorem headers_tell [Quiet σ] {q : Inputs (σ := σ)} (blames : Blames σ) {f : Found} {l : Later (σ := σ)} {tables row}
     (other : f.allocated_ordered = false) (wide : Wide q.data) (machine : q.machine = 62#u16) (image : q.image = none)
     (stride : ∀ n, core.mem.size_of (σ := σ) Rela = ok n → n.val = 24)
     (gnu : bald_input_storage.LinkStorage.lld_input_validation (σ := σ) q.storage = ok false)

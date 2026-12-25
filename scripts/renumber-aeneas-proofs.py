@@ -37,7 +37,7 @@ CONTROL = 'verification/aeneas/control'
 DIGESTS = f'{CONTROL}/control.sha256'
 CACHE = ROOT / 'target/control-programs'
 PATCH = {'patch-commit.manifest': ['bald-output-patch', 'bald-output-io', 'bald-fast-relink'],
-         'patch-validation.manifest': ['bald-output-patch-validate', 'bald-input-cache-patch']}
+         'patch-validation.manifest': ['bald-input-cache-patch']}
 # Commits to try, before the one that recorded a digest, for the code it describes.
 TRIES = 8
 

@@ -1,16 +1,15 @@
 pub mod fat;
 mod indexed;
 pub mod object_only;
+mod rows;
 use anyhow::{Context, Result, anyhow, bail};
 
 use bald_elf_abi::{Shdr, Sym};
 use bald_elf_string_table::validate_elf_string_table;
-use bald_elf_types::{
-    SHF_GROUP, SHN_COMMON, SHN_LORESERVE, SHN_UNDEF, SHN_XINDEX, SHT_STRTAB, SHT_SYMTAB, SHT_SYMTAB_SHNDX, STB_WEAK,
-};
+use bald_elf_types::{SHF_GROUP, SHN_COMMON, SHT_STRTAB, SHT_SYMTAB, SHT_SYMTAB_SHNDX};
 use bald_elf64_view::{Elf64View, SectionHeader, SymbolTable};
 use bald_input_elf32 as elf32;
-use bald_input_name::{NameHashKeys, c_str_hash2, name_bytes_hash, name_confirm};
+use bald_input_name::{NameHashKeys, name_bytes_hash, name_confirm};
 use bald_input_storage::LinkStorage;
 use bald_input_types::{ArchiveMetadata, GsymMeta, LazyKind, LazyRowSource, LazyRows, LazySym, MemberSymbols};
 use bald_llvm_irsymtab::SymbolKind;
@@ -595,7 +594,6 @@ fn scan_native_symbols<'link>(
     mut plain: bool,
 ) -> Result<MemberSymbols<'link>> {
     let name_hash_keys = storage.name_hash().keys();
-    let sparc_registers = view.machine() == bald_elf_types::EM_SPARCV9;
     let shnum = view.section_count();
     let mut syms = MemberSymbols::EMPTY;
     if let Some((symtab_index, sh)) = symtab_section {
@@ -624,76 +622,19 @@ fn scan_native_symbols<'link>(
         let nglobals = records.len() / std::mem::size_of::<Sym>();
         let (globals, source) = storage
             .with_arena(|arena| (arena.slice_zeroed::<GsymMeta>(nglobals), arena.slice_uninit::<LazyRowSource>(1)));
-        // Whether a global's name holds `@` (a symbol version), checked while
-        // each name is in cache; local names never need versions.
-        let mut holds_at = false;
-        let rows = symtab.globals().enumerate().map(|(gi, symbol)| -> Result<_> {
-            let st_name = symbol.name_offset();
-            if st_name as usize >= strtab.len() {
-                bail!(
-                    "{name}: global symbol {} name offset {st_name} is outside its string table",
-                    sh.info() as usize + gi
-                );
-            }
-            let st_info = symbol.info();
-            let st_shndx = symbol.section_index();
-            // Find the NUL and build both hashes in the summary's first walk.
-            // Resolution and any later full parse consume these exact bits.
-            let (nm, h, c) = c_str_hash2(name_hash_keys, strtab, st_name);
-            holds_at |= memchr::memchr(b'@', nm).is_some();
-            let undefined = st_shndx == SHN_UNDEF;
-            // Local visibility also prevents a shared definition from
-            // displacing a tentative definition in a selected member.
-            let local = symbol.other() & 3 != 0;
-            let mut meta = GsymMeta {
-                len: nm.len() as u32,
-                flags: (if local { GsymMeta::LOCAL_REFERENCE } else { 0 })
-                    | GsymMeta::replace_flags(u32::from(st_shndx), st_info, symbol.other()),
-                h,
-                c,
-            };
-            if matches!(st_info & 15, bald_elf_types::STT_FUNC | bald_elf_types::STT_GNU_IFUNC)
-                || ((0xff00..=0xff1f).contains(&st_shndx) && st_shndx != 0xff02)
-            {
-                meta.flags |= GsymMeta::NON_DATA_DEFINITION;
-                if st_info & 15 == bald_elf_types::STT_GNU_IFUNC && !undefined {
-                    storage.note_ifunc_definition();
-                }
-            }
-            if sparc_registers && st_info & 15 == 13 {
-                meta.flags |= GsymMeta::REGISTER_REFERENCE;
-            }
-            let binding = st_info >> 4;
-            plain &= st_info.wrapping_sub(bald_elf_types::STB_GLOBAL << 4) <= 2;
-            let section = match st_shndx {
-                SHN_XINDEX => {
-                    let at = (sh.info() as usize + gi) * 4;
-                    let index = extended.get(at..at + 4).and_then(|b| b.try_into().ok());
-                    index.map_or(usize::MAX, |b| u32::from_le_bytes(b) as usize)
-                }
-                index if index >= SHN_LORESERVE => usize::MAX,
-                index => usize::from(index),
-            };
-            if binding == STB_WEAK
-                && !undefined
-                && view.section(section).is_some_and(|section| section.flags() & SHF_GROUP != 0)
-            {
-                meta.flags |= GsymMeta::GROUPED_DEFINITION;
-            }
-            let kind = if undefined {
-                if binding == STB_WEAK { LazyKind::WeakUndef } else { LazyKind::StrongUndef }
-            } else if st_shndx == SHN_COMMON || st_shndx == 0xff02 && view.machine() == bald_elf_types::EM_X86_64 {
-                plain = false;
-                LazyKind::Common
-            } else if binding == STB_WEAK {
-                LazyKind::Def
-            } else {
-                LazyKind::StrongDef
-            };
-            Ok((meta, kind))
-        });
-        let mut globals = ArchiveMetadata::scan(globals, rows)?;
-        if holds_at {
+        let rows = rows::Rows {
+            storage,
+            name,
+            view: *view,
+            keys: name_hash_keys,
+            strtab,
+            extended,
+            first_global: sh.info() as usize,
+        };
+        let seen = rows.fill(records.as_chunks::<24>().0, globals)?;
+        plain &= seen.plain;
+        let mut globals = ArchiveMetadata::filled(globals);
+        if seen.holds_at {
             plain = false;
             // Versioned names: whether each definition spells a default version.
             for (gi, record) in records.as_chunks::<24>().0.iter().enumerate() {

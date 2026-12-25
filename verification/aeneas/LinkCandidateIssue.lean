@@ -5,7 +5,11 @@ import LinkValidationAssembly
 by index. Deferred edits, transplant, relaxed slots and nonempty slot
 tails are outside this projection. The emitter only sees placed
 outputs, as in PatchFile::outputs. Retain the originating input as a
-witness for the protected intervals of a Gaps reply. -/
+witness for the protected intervals of a Gaps reply.
+
+The validator here is the model of LinkValidationPlan and
+LinkValidationMixed. It is not tied to the compiled code any more: what
+the shipped `validate_patch_plan` accepts is proved in PlanFiles. -/
 namespace LinkPatch.Builder
 open Aeneas Aeneas.Std Result Admission PatchPolicy
 
