@@ -172,9 +172,12 @@ impl<'link> Aliases<'link> {
         self.records.is_empty()
     }
 
-    fn filter_providers(&mut self, keep: impl Fn(DsoId) -> bool) {
+    /// Forgets the versions of the other libraries.
+    fn filter_providers<T>(&mut self, dsos: &[T], keep: impl Fn(&T) -> bool) {
         for version in &mut self.versions {
-            if version.is_some_and(|(dso, _)| !keep(dso)) {
+            if let Some((dso, _)) = version
+                && !keep(&dsos[dso.index()])
+            {
                 *version = None;
             }
         }
@@ -212,7 +215,7 @@ pub fn build_requirements<'link>(
 ) -> Result<Requirements> {
     let mut aliases = inputs.aliases;
     if !inputs.lld {
-        aliases.filter_providers(|dso| !(dsos[dso.index()].indirect || dsos[dso.index()].copied_dependency));
+        aliases.filter_providers(dsos, |library| !(library.indirect || library.copied_dependency));
     }
     // Found once and in parallel, since each one is a cold probe of a table.
     let symbols = Symbols {
@@ -317,7 +320,7 @@ fn copy_aliases_keep_provider_identity_through_version_assignment() {
                 );
             }
             let storage = (aliases.records.as_ptr(), aliases.versions.as_ptr());
-            aliases.filter_providers(|id| !omit_second || id != second);
+            aliases.filter_providers(&[DsoId::from_u32(0), DsoId::from_u32(1)], |&id| !omit_second || id != second);
             assert_eq!(storage.1, aliases.versions.as_ptr());
             let mut symbols = vec![VER_NDX_LOCAL];
             let mut dynstr = Vec::new();
