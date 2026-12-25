@@ -35,9 +35,36 @@ theorem table_main {b : ByteArray} {ss : List Mapping.Segment} {ts : Elf.Tags} {
     · cases ok
   · cases ok
 
+/-- The relocation of a packed one. Its addend is what the word holds. -/
+def packed (b : ByteArray) (ss : List Mapping.Segment) (p : Nat) : Option Entry := (Mapping.mapRange ss b.size p (Machine.word .x86)).map fun o => ⟨p,8,0,Elf.number b o 8⟩
+
+theorem packed_loop {b : ByteArray} {ss : List Mapping.Segment} {f : Nat → List Entry → Result (ForInStep (List Entry))}
+    (step : ∀ p done, f p done = match packed b ss p with | some e => .ok (.yield (e :: done)) | none => .error "unmapped packed relocation") :
+    ∀ (sites : List Nat) (done all : List Entry), forIn sites done f = .ok all → ∃ es, sites.mapM (packed b ss) = some es ∧ all = es.reverse ++ done
+  | [], done, all, h => by cases h; exact ⟨[],rfl,rfl⟩
+  | p :: sites, done, all, h => by
+    rw [List.forIn_cons,step] at h
+    cases e : packed b ss p with
+    | none => rw [e] at h; cases h
+    | some x =>
+      rw [e] at h
+      obtain ⟨es,is,rfl⟩ := packed_loop step sites (x :: done) all h
+      exact ⟨x :: es,by simp [e,is],by simp⟩
+
+theorem mapM_mem {α β : Type} {f : α → Option β} : ∀ {l : List α} {out : List β}, l.mapM f = some out → ∀ {x}, x ∈ l → ∃ y ∈ out, f x = some y
+  | a :: l, out, h, x, mem => by
+    simp only [List.mapM_cons,Option.bind_eq_bind,Option.bind_eq_some_iff,Option.pure_def,Option.some.injEq] at h
+    obtain ⟨y,one,ys,rest,rfl⟩ := h
+    rcases List.mem_cons.mp mem with rfl | mem
+    · exact ⟨y,List.mem_cons_self,one⟩
+    · obtain ⟨z,own,is⟩ := mapM_mem rest mem
+      exact ⟨z,List.mem_cons_of_mem _ own,is⟩
+
 /-- What the tables of a file have. `startup` is the table that a program without a dynamic section reads itself. -/
 structure Tables (b : ByteArray) (startup : Option (Nat × Nat)) (v : View) (packed main jumps : List Entry) : Prop where
   all : v.entries = packed ++ main ++ jumps
+  /-- The words of the packed table name the sites. -/
+  sites : ∃ t sites, Elf.table b v.segments v.tags 36 35 37 8 = .ok t ∧ readIncremental (Elf.payload b t) = some sites ∧ sites.mapM (FileRows.packed b v.segments) = some packed.reverse
   rest : ∀ p n, v.tags.lookup 7 = some p → v.tags.lookup 8 = some n → ∃ o, v.offset b p n = some o ∧ main = rows b o n
   calls : ∀ p n, v.tags.lookup 23 = some p → v.tags.lookup 2 = some n → n ≠ 0 → ∃ o, v.offset b p n = some o ∧ jumps = rows b o n
   direct : ∀ a z, startup = some (a,z) → a ≠ z → ∃ o, v.offset b a (z-a) = some o ∧ jumps = rows b o (z-a)
@@ -66,10 +93,16 @@ theorem tables {b : ByteArray} {startup : Option (Nat × Nat)} {f : File} (opene
     obtain ⟨ts,_,parsed⟩ := CoreLink.bind_ok.mp parsed
     obtain ⟨x,same,parsed⟩ := CoreLink.bind_ok.mp parsed
     cases same
-    obtain ⟨_,_,parsed⟩ := CoreLink.bind_ok.mp parsed
+    obtain ⟨_,from_,parsed⟩ := CoreLink.bind_ok.mp parsed
     split at parsed
     case h_2 => cases parsed
-    obtain ⟨_,_,parsed⟩ := CoreLink.bind_ok.mp parsed
+    rename_i decoded
+    obtain ⟨_,loop,parsed⟩ := CoreLink.bind_ok.mp parsed
+    have all := fun ss step => packed_loop (b := b) (ss := ss) step _ _ _ loop
+    obtain ⟨es,sites,rfl⟩ := all _ fun p done => by
+      unfold packed
+      generalize Mapping.mapRange _ b.size p (Machine.word .x86) = r
+      cases r <;> rfl
     obtain ⟨m,main,parsed⟩ := CoreLink.bind_ok.mp parsed
     split at parsed
     case h_4 => obtain ⟨_,no,_⟩ := CoreLink.bind_ok.mp parsed; cases no
@@ -84,7 +117,7 @@ theorem tables {b : ByteArray} {startup : Option (Nat × Nat)} {f : File} (opene
       obtain ⟨⟨_,_,_⟩,_,parsed⟩ := CoreLink.bind_ok.mp parsed
       obtain ⟨_,_,parsed⟩ := CoreLink.bind_ok.mp parsed
       cases parsed
-      refine ⟨_,_,_,rfl,fun _ _ => table_main main,fun p' n' a s _ => ?_,nofun⟩
+      refine ⟨_,_,_,rfl,⟨_,_,from_,decoded,by simpa using sites⟩,fun _ _ => table_main main,fun p' n' a s _ => ?_,nofun⟩
       cases e1.symm.trans a; cases e2.symm.trans s
       exact ⟨o,found,rela_rows ..⟩
     all_goals
@@ -93,7 +126,7 @@ theorem tables {b : ByteArray} {startup : Option (Nat × Nat)} {f : File} (opene
       obtain ⟨⟨_,_,_⟩,_,parsed⟩ := CoreLink.bind_ok.mp parsed
       obtain ⟨_,_,parsed⟩ := CoreLink.bind_ok.mp parsed
       cases parsed
-      refine ⟨_,_,_,rfl,fun _ _ => table_main main,fun p' n' a s no => ?_,nofun⟩
+      refine ⟨_,_,_,rfl,⟨_,_,from_,decoded,by simpa using sites⟩,fun _ _ => table_main main,fun p' n' a s no => ?_,nofun⟩
       simp_all
   · rename_i first stop _
     obtain ⟨_,_,parsed⟩ := CoreLink.bind_ok.mp parsed
@@ -101,17 +134,23 @@ theorem tables {b : ByteArray} {startup : Option (Nat × Nat)} {f : File} (opene
     · rename_i same
       obtain ⟨x,h,parsed⟩ := CoreLink.bind_ok.mp parsed
       cases h
-      obtain ⟨_,_,parsed⟩ := CoreLink.bind_ok.mp parsed
+      obtain ⟨_,from_,parsed⟩ := CoreLink.bind_ok.mp parsed
       split at parsed
       case h_2 => cases parsed
-      obtain ⟨_,_,parsed⟩ := CoreLink.bind_ok.mp parsed
+      rename_i decoded
+      obtain ⟨_,loop,parsed⟩ := CoreLink.bind_ok.mp parsed
+      have all := fun ss step => packed_loop (b := b) (ss := ss) step _ _ _ loop
+      obtain ⟨es,sites,rfl⟩ := all _ fun p done => by
+        unfold packed
+        generalize Mapping.mapRange _ b.size p (Machine.word .x86) = r
+        cases r <;> rfl
       obtain ⟨m,main,parsed⟩ := CoreLink.bind_ok.mp parsed
       obtain ⟨_,h,parsed⟩ := CoreLink.bind_ok.mp parsed
       cases h
       obtain ⟨⟨_,_,_⟩,_,parsed⟩ := CoreLink.bind_ok.mp parsed
       obtain ⟨_,_,parsed⟩ := CoreLink.bind_ok.mp parsed
       cases parsed
-      refine ⟨_,_,_,rfl,fun _ _ => nofun,fun _ _ => nofun,fun a z h no => ?_⟩
+      refine ⟨_,_,_,rfl,⟨_,_,from_,decoded,by simpa using sites⟩,fun _ _ => nofun,fun _ _ => nofun,fun a z h no => ?_⟩
       cases h
       exact absurd (by simpa using same) no
     · split at parsed
@@ -119,17 +158,23 @@ theorem tables {b : ByteArray} {startup : Option (Nat × Nat)} {f : File} (opene
       rename_i o found
       obtain ⟨x,h,parsed⟩ := CoreLink.bind_ok.mp parsed
       cases h
-      obtain ⟨_,_,parsed⟩ := CoreLink.bind_ok.mp parsed
+      obtain ⟨_,from_,parsed⟩ := CoreLink.bind_ok.mp parsed
       split at parsed
       case h_2 => cases parsed
-      obtain ⟨_,_,parsed⟩ := CoreLink.bind_ok.mp parsed
+      rename_i decoded
+      obtain ⟨_,loop,parsed⟩ := CoreLink.bind_ok.mp parsed
+      have all := fun ss step => packed_loop (b := b) (ss := ss) step _ _ _ loop
+      obtain ⟨es,sites,rfl⟩ := all _ fun p done => by
+        unfold packed
+        generalize Mapping.mapRange _ b.size p (Machine.word .x86) = r
+        cases r <;> rfl
       obtain ⟨m,main,parsed⟩ := CoreLink.bind_ok.mp parsed
       obtain ⟨_,h,parsed⟩ := CoreLink.bind_ok.mp parsed
       cases h
       obtain ⟨⟨_,_,_⟩,_,parsed⟩ := CoreLink.bind_ok.mp parsed
       obtain ⟨_,_,parsed⟩ := CoreLink.bind_ok.mp parsed
       cases parsed
-      refine ⟨_,_,_,rfl,fun _ _ => nofun,fun _ _ => nofun,fun a z h no => ?_⟩
+      refine ⟨_,_,_,rfl,⟨_,_,from_,decoded,by simpa using sites⟩,fun _ _ => nofun,fun _ _ => nofun,fun a z h no => ?_⟩
       cases h
       exact ⟨o,found,rela_rows ..⟩
 

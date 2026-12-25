@@ -420,7 +420,8 @@ relocations is right by itself, its other bytes are those of the input, and the 
 - [ThreadRelax](../verification/ThreadRelax.lean): a program changes such an access into a cheaper one.
 
 They assume what the linker's own stage has to give: the new bytes, that the loader leaves them alone, and that the address is one for the symbol. Not covered are sizes of symbols,
-changed code for `_TLS_MODULE_BASE_`, local-dynamic code that subtracts, unwind records, merged constants and sections of zeros. No example yet shows that the assumptions of `holds` can be met together.
+changed code for `_TLS_MODULE_BASE_`, local-dynamic code that subtracts, unwind records, merged constants and sections of zeros. [ContentsExample](../verification/aeneas/ContentsExample.lean)
+has a file that meets the assumptions about a section, a PLT entry, a word of the GOT and the loader's relocations.
 
 [The test](../verification/contents_stage.py) looks at every word of the GOT and every PLT entry of a file and asks for a name of the program that explains it, and it does the same for the symbols that relocations name. On 2026-12-24 it
 explained all of them in 583 files of Bald. It also noticed each of 73 changed words. GNU ld leaves unused jump slots, so its files are not part of the test.
