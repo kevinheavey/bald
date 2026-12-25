@@ -102,6 +102,8 @@ private theorem enters {place t places} (h : Shared place t places) (k : GotTarg
     · rw [List.getElem?_append_left (List.getElem?_eq_some_iff.1 at_).1]; exact at_
     · exact at_
 
+omit [ForeignCalls σ]
+
 /-- One round of the loop, with the fields of the resolution that it takes apart. -/
 private abbrev body (r : bald_resolve_types.Resolution) (files : Slice bald_input_types.ObjectFile) (targets : Slice GotTarget) (lld : Bool)
     (x : core.slice.iter.Iter GotTarget × IpltTable × std.collections.hash.map.HashMap Place IpltSlotId) :=
