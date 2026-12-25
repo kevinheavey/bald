@@ -2,7 +2,7 @@ import LinkArchivePlan
 
 /-! The claim about whole links is about this one. -/
 namespace LinkArchive
-open LinkReference LinkObjects LinkPlan Relr.Elf CoreLink LinkReference.Equivalence
+open LinkReference LinkObjects LinkPlan Relr.Elf CoreLink LinkEvaluate LinkReference.Equivalence
 set_option maxRecDepth 100000
 set_option maxHeartbeats 0
 set_option cbv.maxSteps 100000000
