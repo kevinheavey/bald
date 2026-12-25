@@ -112,9 +112,9 @@ theorem starts {s : bald_args_state.ParseState (σ := σ)} {w} (first : First s 
   obtain ⟨i,i0,i1,i2,i3,i4,i5,i6,i7,i8,i9⟩ := CommandStart.input
   obtain ⟨c,c0,c1,c2,c3,c4,c5,c6,c7,c8,c9,c10,c11,c12,c13,c14,c15,c16,c17,c18⟩ := CommandStart.common
   obtain ⟨_,names⟩ := d.names
-  obtain ⟨l,l0,l1,l2,l3,l4,l5,l6,l7,l8,l11,l9,l10⟩ := CommandStart.layout names
-  obtain ⟨z,z0,z1,z2,z3,z4,z5,z6,z7,z8,z9,z10,z11,z12,z13,z14,z15,z16,z17,z18,z19,z20,z21,z22,z23,z24,z25,z26,z27,z28,z29⟩ := CommandStart.link
-  obtain ⟨y,y0,y1,y2,y3,y4,y5,y6,y7,y8,y9,y10,y11,y12,y13,y14,y15⟩ := CommandStart.dynamic (σ := σ)
+  obtain ⟨l,l0,l1,l2,l3,l4,l5,l6,l7,l8,l11,l12,l13,l9,l10⟩ := CommandStart.layout names
+  obtain ⟨z,z0,z1,z2,z3,z4,z5,z6,z7,z8,z9,z10,z11,z12,z13,z14,z15,z16,z17,z18,z19,z20,z21,z22,z23,z24,z25,z26,z27,z28,z29,z30,z31⟩ := CommandStart.link
+  obtain ⟨y,y0,y1,y2,y3,y4,y5,y6,y7,y8,y9,y10,y11,y12,y13,y14,y15,y16,y17⟩ := CommandStart.dynamic (σ := σ)
   obtain ⟨p,p0,p1,p2,p3⟩ := CommandStart.optimization
   obtain ⟨m,m0,m1⟩ := CommandStart.macho
   obtain rfl : i = (parts s).input := by simpa using i0.symm.trans d.input
@@ -179,6 +179,7 @@ theorem starts {s : bald_args_state.ParseState (σ := σ)} {w} (first : First s 
     · rw [z28]; rfl
     · rw [z29]; rfl
     · nofun
+    · exact ⟨fun _ => l12,l13,z30,z31.trans c17.symm,fun on => Bool.noConfusion (y15.symm.trans on),y16,y17⟩
   refine ⟨⟨⟨q.native,?_,⟨i3,i6⟩,?_,?_,?_,?_,⟨0#u32,?_,rfl⟩,?_⟩,⟨m1.1,m1.2,?_⟩,⟨_,rfl,.executable false⟩,
     ⟨_,output,?_⟩,?_,?_,?_,l1,l2,?_,⟨z3,z4,z5,by simp; rfl⟩,⟨l6,nofun⟩,more⟩,⟨?_,?_,?_,?_⟩,?_,?_,
       by simpa [z7,z8] using short,by simpa [lengths,c9,y5,y6,y7,y8,y9,z19,y10,l8,y11,z27,y12,y13] using short⟩

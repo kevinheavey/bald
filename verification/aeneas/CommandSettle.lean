@@ -20,6 +20,11 @@ def output (old : Option String) : List Export → Option String
   | .OutputFormat n::xs => output (some n) xs
   | _::xs => output old xs
 
+/-- Whether a request names something to export. `--dynamic-list-data` does not. -/
+def names' : Export → Bool
+  | .Pattern _ | .CppNew | .CppTypeinfo | .List _ => true
+  | _ => false
+
 /-- The names and numbers for `--defsym`. -/
 def numbers' : Export → List (String × U64)
   | .Definition d => [(d.name,d.value)]
@@ -59,7 +64,7 @@ def Same (a b : bald_args_elf.DynamicArgs (σ := σ)) : Prop :=
 theorem stored {d e : bald_args_state.ElfDynamicState (σ := σ)} {n : String} {v p g}
     (h : bald_args_values.store_number d n v p g = ok e) :
     e.args.defsyms.val = d.args.defsyms.val ++ [(n,v)] ∧ Same d.args e.args ∧ e.version_text = d.version_text ∧
-      e.args.dynamic_list = d.args.dynamic_list := by
+      e.args.dynamic_list = d.args.dynamic_list ∧ e.dynamic_list_explicit = d.dynamic_list_explicit := by
   unfold bald_args_values.store_number at h
   obtain ⟨_,_,h⟩ := bound h
   obtain ⟨_,_,h⟩ := bound h
@@ -69,7 +74,7 @@ theorem stored {d e : bald_args_state.ElfDynamicState (σ := σ)} {n : String} {
   obtain ⟨v,add,h⟩ := bound h
   simp only [ok.injEq] at h
   subst h
-  exact ⟨pushed add,rfl,rfl,rfl⟩
+  exact ⟨pushed add,rfl,rfl,rfl,rfl⟩
 
 /-- **After a success, every number of `--defsym` is in the list that the link reads.** Nothing else in the arguments
 changed but the list of names, which only the reader of files writes. -/
@@ -78,7 +83,8 @@ theorem settled {it : core.iter.traits.iterator.Iterator I Export} {r : Files (�
     settle_loop it r i f d v o = ok (.Ok o',f',d',v') →
       d'.args.defsyms.val = d.args.defsyms.val ++ xs.flatMap numbers' ∧ v'.val = v.val ++ xs.flatMap formats ∧
       o' = output o xs ∧ Same d.args d'.args ∧
-      Served r xs f d.version_text d.args.dynamic_list f' d'.version_text d'.args.dynamic_list := by
+      Served r xs f d.version_text d.args.dynamic_list f' d'.version_text d'.args.dynamic_list ∧
+      d'.dynamic_list_explicit = (d.dynamic_list_explicit || xs.any names') := by
   induction reads with
   | nil stop =>
     intro f f' d d' v v' o o' run
@@ -90,7 +96,7 @@ theorem settled {it : core.iter.traits.iterator.Iterator I Export} {r : Files (�
     subst here
     simp only [ok.injEq,Prod.mk.injEq,core.result.Result.Ok.injEq] at run
     obtain ⟨rfl,rfl,rfl,rfl⟩ := run
-    exact ⟨by simp,by simp,rfl,rfl,.nil⟩
+    exact ⟨by simp,by simp,rfl,rfl,.nil,by simp⟩
   | @cons i j x xs step _ ih =>
     intro f f' d d' v v' o o' run
     unfold settle_loop at run
@@ -105,32 +111,32 @@ theorem settled {it : core.iter.traits.iterator.Iterator I Export} {r : Files (�
       simp only [ok.injEq] at here
       subst here
       obtain rfl : d.name = n := by simpa [alloc.string.String.Insts.CoreCloneClone.clone] using copied
-      obtain ⟨all,same,text,list⟩ := stored kept
-      obtain ⟨h1,h2,h3,h4,h5⟩ := ih run
+      obtain ⟨all,same,text,list,flag⟩ := stored kept
+      obtain ⟨h1,h2,h3,h4,h5,h6⟩ := ih run
       rw [text,list] at h5
-      refine ⟨by rw [h1,all]; simp [numbers'],by rw [h2]; simp [formats],h3,?_,.number placed h5⟩
+      refine ⟨by rw [h1,all]; simp [numbers'],by rw [h2]; simp [formats],h3,?_,.number placed h5,by rw [h6,flag]; simp [names']⟩
       unfold Same at *
       rw [h4,same]
     | InputFormat n =>
       obtain ⟨w,add,here⟩ := bound here
       simp only [ok.injEq] at here
       subst here
-      obtain ⟨h1,h2,h3,h4,h5⟩ := ih run
-      exact ⟨by rw [h1]; simp [numbers'],by rw [h2,pushed add]; simp [formats],h3,h4,.format rfl h5⟩
+      obtain ⟨h1,h2,h3,h4,h5,h6⟩ := ih run
+      exact ⟨by rw [h1]; simp [numbers'],by rw [h2,pushed add]; simp [formats],h3,h4,.format rfl h5,by rw [h6]; simp [names']⟩
     | OutputFormat n =>
       obtain ⟨w,copied,here⟩ := bound here
       simp only [ok.injEq] at here
       subst here
       obtain rfl : n = w := by simpa [alloc.string.String.Insts.CoreCloneClone.clone] using copied
-      obtain ⟨h1,h2,h3,h4,h5⟩ := ih run
-      exact ⟨by rw [h1]; simp [numbers'],by rw [h2]; simp [formats],h3,h4,.format rfl h5⟩
+      obtain ⟨h1,h2,h3,h4,h5,h6⟩ := ih run
+      exact ⟨by rw [h1]; simp [numbers'],by rw [h2]; simp [formats],h3,h4,.format rfl h5,by rw [h6]; simp [names']⟩
     | Versions s =>
       obtain ⟨⟨q,g,u⟩,made,here⟩ := bound here
       rcases q with _ | e
       · simp [core.result.Result.Insts.CoreOpsTry.branch] at here
         subst here
-        obtain ⟨h1,h2,h3,h4,h5⟩ := ih run
-        exact ⟨by rw [h1]; simp [numbers'],by rw [h2]; simp [formats],h3,h4,.versions made h5⟩
+        obtain ⟨h1,h2,h3,h4,h5,h6⟩ := ih run
+        exact ⟨by rw [h1]; simp [numbers'],by rw [h2]; simp [formats],h3,h4,.versions made h5,by rw [h6]; simp [names']⟩
       · simp [core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual] at here
         subst here
         simp at run
@@ -139,8 +145,8 @@ theorem settled {it : core.iter.traits.iterator.Iterator I Export} {r : Files (�
       rcases q with _ | e
       · simp [core.result.Result.Insts.CoreOpsTry.branch] at here
         subst here
-        obtain ⟨h1,h2,h3,h4,h5⟩ := ih run
-        refine ⟨by rw [h1]; simp [numbers'],by rw [h2]; simp [formats],h3,?_,.names rfl made h5⟩
+        obtain ⟨h1,h2,h3,h4,h5,h6⟩ := ih run
+        refine ⟨by rw [h1]; simp [numbers'],by rw [h2]; simp [formats],h3,?_,.names rfl made h5,by rw [h6]; simp [names']⟩
         unfold Same at *
         rw [h4]
       · simp [core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual] at here
