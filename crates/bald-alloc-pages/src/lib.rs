@@ -322,12 +322,24 @@ pub unsafe fn outside_alloc<const ZEROED: bool>(layout: Layout) -> *mut u8 {
             VirtualAlloc(std::ptr::null(), layout.size(), MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE).cast()
         };
     }
+    #[cfg(target_vendor = "apple")]
+    if in_pieces(layout) {
+        return bald_vm_objects::allocate(layout.size());
+    }
     let ptr = unsafe { if ZEROED { System.alloc_zeroed(layout) } else { System.alloc(layout) } };
     #[cfg(target_os = "linux")]
     if !ptr.is_null() && layout.size() >= CHUNK && PREFER_HUGE_PAGES.load(Ordering::Relaxed) {
         advise_heap_pages(ptr, layout.size());
     }
     ptr
+}
+
+/// Whether a buffer is mapped in pieces that threads can fault at once
+/// (`bald_vm_objects`): large enough for several of them.
+#[cfg(target_vendor = "apple")]
+#[inline]
+fn in_pieces(layout: Layout) -> bool {
+    layout.size() >= 2 * bald_vm_objects::PIECE && layout.align() <= PAGE
 }
 
 #[cfg(target_os = "linux")]
@@ -355,6 +367,11 @@ pub unsafe fn outside_dealloc(ptr: *mut u8, layout: Layout) {
         }
         return;
     }
+    #[cfg(target_vendor = "apple")]
+    if in_pieces(layout) {
+        // SAFETY: outside_alloc mapped a layout of this size.
+        return unsafe { bald_vm_objects::free(ptr, layout.size()) };
+    }
     unsafe {
         System.dealloc(ptr, layout);
     }
@@ -365,10 +382,14 @@ pub unsafe fn outside_dealloc(ptr: *mut u8, layout: Layout) {
 /// The pointer and layout must describe a live outside_alloc allocation;
 /// new_size must be nonzero and fit a Layout with the same alignment.
 pub unsafe fn outside_realloc(ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_vendor = "apple"))]
     {
         let new_layout = unsafe { Layout::from_size_align_unchecked(new_size, layout.align()) };
-        if virtual_layout(layout) || virtual_layout(new_layout) {
+        #[cfg(windows)]
+        let moves = virtual_layout(layout) || virtual_layout(new_layout);
+        #[cfg(target_vendor = "apple")]
+        let moves = in_pieces(layout) || in_pieces(new_layout);
+        if moves {
             let next = unsafe { outside_alloc::<false>(new_layout) };
             if !next.is_null() {
                 unsafe {

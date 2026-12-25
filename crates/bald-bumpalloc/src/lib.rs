@@ -441,6 +441,11 @@ fn carve_block(n: usize, align: usize) -> usize {
     carve_block_slow(n)
 }
 
+#[cfg(target_vendor = "apple")]
+fn is_odd_chunk(chunk: usize) -> bool {
+    (chunk - BASE.load(Ordering::Relaxed)) / CHUNK % 2 == 1
+}
+
 #[cold]
 fn carve_block_slow(n: usize) -> usize {
     // Buckets above CHUNK are powers of two and claim an exclusive run of
@@ -465,6 +470,12 @@ fn carve_block_slow(n: usize) -> usize {
     }
     #[cfg(windows)]
     if !commit_chunk(c) {
+        return 0;
+    }
+    #[cfg(target_vendor = "apple")]
+    // SAFETY: this thread just claimed the chunk, and the next chunk's index
+    // is odd where this one's is even.
+    if !unsafe { bald_vm_objects::separate(c as *mut u8, reserved, is_odd_chunk(c)) } {
         return 0;
     }
     // Chunk starts are page-aligned (page-aligned base, CHUNK-multiple

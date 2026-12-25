@@ -5,13 +5,14 @@ use bald_macho_name_map::NameMap;
 use bald_parallel_write::image::ImageMut;
 use std::cell::Cell;
 
-use bald_macho_core::{Arch, Def, Imports, MachoPlacements, OutSec, Placement};
+use bald_macho_core::{Arch, Def, Imports, MachoPlacements, OutSec, Placement, is_tlvp_reloc};
 use bald_macho_ids::{InputSectionId, InputSymbolId, ObjectId, SymbolId};
-use bald_macho_input::MachoObject;
+use bald_macho_input::{MachoObject, MachoSection};
+use bald_macho_known_addresses::KnownAddresses;
 use bald_macho_loh::{relocation_field, relocation_field32};
 use bald_macho_names::{NameId, ObjectNames};
 use bald_macho_read::pairs::{Pairing, paired_relocations};
-use bald_macho_reloc_field::{Failure, Fixup, Names, arm64, difference, x86_64};
+use bald_macho_reloc_field::{Failure, Fixup, Names, arm64, difference, difference::Ends, x86_64};
 use bald_macho_reloc_target::{
     RelocTargetContext, check_literal_target, difference_ends, got_extern, reloc_target, section_in_addr,
 };
@@ -20,6 +21,7 @@ use bald_macho_types::{
     ARM64_RELOC_BRANCH26, ARM64_RELOC_POINTER_TO_GOT, ARM64_RELOC_SUBTRACTOR, CPU_TYPE_ARM64, CPU_TYPE_X86_64,
     RelocationInfo, X86_64_RELOC_BRANCH, X86_64_RELOC_SUBTRACTOR, X86_64_RELOC_TLV, X86_64_RELOC_UNSIGNED,
 };
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 /// Link-wide tables shared by every per-section relocation job.
 #[derive(Clone, Copy)]
@@ -34,6 +36,11 @@ pub struct RelocContext<'a> {
     pub overflows: &'a Overflows,
     pub sections: &'a bald_macho_reloc_target::SectionIndex<'a>,
     pub thunks: &'a bald_macho_thunks::BranchThunks,
+    /// Not for 32-bit ARM.
+    pub known: Option<&'a KnownAddresses>,
+    /// Set if a relocation that is not for a thread-local variable may
+    /// reach one: nothing says that its target is anything else.
+    pub thread_local: &'a AtomicBool,
 }
 
 impl<'a> RelocContext<'a> {
@@ -93,6 +100,11 @@ impl<'a> RelocContext<'a> {
             globals: self.globals,
             demangle: self.demangle,
         }
+    }
+
+    #[inline]
+    fn known_target(&self, oi: ObjectId, r: RelocationInfo) -> Option<u64> {
+        self.known?.target(self.objects, self.object_names, oi, r)
     }
 
     #[inline]
@@ -172,6 +184,9 @@ struct Last {
     symbol: Cell<Option<SymbolId>>,
     import: Cell<Option<NameId>>,
     address: Cell<Option<u64>>,
+    /// Whether the address came from the tables, so is no thread-local
+    /// variable's.
+    known: Cell<bool>,
 }
 
 /// A relocation, and the tables that say what it names.
@@ -190,11 +205,28 @@ impl<'a, 'c> Site<'a, 'c> {
     fn new(context: &'c RelocContext<'a>, object: ObjectId, reloc: RelocationInfo, last: &'c Last) -> Self {
         let symbol = reloc.is_extern().then(|| SymbolId::from_raw(reloc.symbolnum()));
         if symbol.is_none() || last.symbol.get() != symbol {
+            let import = symbol.and_then(|symbol| context.import_name(object, symbol));
             last.symbol.set(symbol);
-            last.import.set(symbol.and_then(|symbol| context.import_name(object, symbol)));
-            last.address.set(None);
+            last.import.set(import);
+            // A section's address is this relocation's alone.
+            let address = if import.is_some() { None } else { context.known_target(object, reloc) };
+            last.address.set(address);
+            last.known.set(address.is_some());
         }
         Self { context, object, reloc, symbol, import: last.import.get(), last }
+    }
+
+    /// Note a relocation with no known address that may reach a thread-local
+    /// variable without being for one.
+    #[inline]
+    fn look_for_thread_local(&self, arch: Arch) {
+        let may_reach = match self.import {
+            Some(name) => self.context.imports.tlv.contains_key(&name),
+            None => true,
+        };
+        if may_reach && !is_tlvp_reloc(arch, self.reloc.r_type()) {
+            self.context.thread_local.store(true, Relaxed);
+        }
     }
 
     /// The relocation in a section at these addresses in the output and in
@@ -258,7 +290,6 @@ impl Names for Site<'_, '_> {
             return Ok(address);
         }
         let address = reloc_target(&self.context.target_context(), self.object, self.reloc)?;
-        // A section's address is this relocation's alone (see `new`).
         self.last.address.set(Some(address));
         Ok(address)
     }
@@ -276,6 +307,24 @@ impl Names for Site<'_, '_> {
     }
 }
 
+/// `difference_ends`, if both ends are known.
+#[inline]
+fn known_ends(
+    context: &RelocContext<'_>,
+    oi: ObjectId,
+    sec: &MachoSection,
+    from: RelocationInfo,
+    to: RelocationInfo,
+) -> Option<Ends> {
+    let start = context.known_target(oi, from)?;
+    let to = if sec.is_section(bald_macho_types::SectionKind::EhFrame) {
+        context.known?.own_target(context.objects, context.object_names, oi, to)?
+    } else {
+        context.known_target(oi, to)?
+    };
+    Some(Ends { to, from: start, from_input: section_in_addr(context.objects, oi, from) })
+}
+
 /// Store the difference that the SUBTRACTOR `from` and the UNSIGNED `to`
 /// state, which has its addend in the field. An FDE's pc_begin, for one, is
 /// `func - .` against the section-start label, the field holding -(offset of
@@ -290,7 +339,13 @@ fn apply_difference(
 ) -> Result<()> {
     let obj = &context.objects[oi.index()];
     let sec = &obj.sections[si.index()];
-    let ends = difference_ends(&context.target_context(), oi, sec, from, to)?;
+    let ends = match known_ends(context, oi, sec, from, to) {
+        Some(ends) => ends,
+        None => {
+            context.thread_local.store(true, Relaxed);
+            difference_ends(&context.target_context(), oi, sec, from, to)?
+        }
+    };
     let place = i128::from(sec.addr.wrapping_add(from.r_address as u64));
     let subtrahend = obj.symbols.get(from.symbolnum() as usize).filter(|_| from.is_extern());
     let behind = subtrahend.map_or(0, |symbol| place - i128::from(symbol.n_value));
@@ -400,6 +455,9 @@ pub fn apply_relocs_arm64(
 
         got_extern(Arch::Arm64, obj, sec, r)?;
         let names = Site::new(context, oi, r, &last);
+        if !last.known.get() {
+            names.look_for_thread_local(Arch::Arm64);
+        }
         let fixup = names.fixup(out_addr, sec.addr, pending_addend);
         let route = |target| {
             if !routes {
@@ -451,6 +509,9 @@ pub fn apply_relocs_x86_64(
 
         got_extern(Arch::X86_64, obj, sec, r)?;
         let names = Site::new(context, oi, r, &last);
+        if !last.known.get() {
+            names.look_for_thread_local(Arch::X86_64);
+        }
         let fixup = names.fixup(out_addr, sec.addr, 0);
         if let Err(failure) = x86_64::apply(out, fixup, &names)
             && !dtrace::<false>(out, field, obj, r)?

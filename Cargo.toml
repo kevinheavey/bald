@@ -878,6 +878,7 @@ bald-macho-export-trie = { path = "crates/bald-macho-export-trie", version = "1.
 bald-macho-exports = { path = "crates/bald-macho-exports", version = "8.0.0" }
 bald-macho-fat = { path = "crates/bald-macho-fat", version = "1.1.0" }
 bald-macho-finish = { path = "crates/bald-macho-finish", version = "4.0.1" }
+bald-macho-known-addresses = { path = "crates/bald-macho-known-addresses", version = "1.0.0" }
 bald-macho-finish-dyld = { path = "crates/bald-macho-finish-dyld", version = "6.0.0" }
 bald-macho-finish-emit = { path = "crates/bald-macho-finish-emit", version = "4.0.0" }
 bald-macho-finish-relocate = { path = "crates/bald-macho-finish-relocate", version = "6.0.0" }
@@ -964,6 +965,7 @@ bald-macho-rel-debug = { path = "crates/bald-macho-rel-debug", version = "6.0.0"
 bald-macho-rel-support = { path = "crates/bald-macho-rel-support", version = "8.0.0" }
 bald-macho-rel-symbols = { path = "crates/bald-macho-rel-symbols", version = "6.0.0" }
 bald-macho-relink-probe = { path = "crates/bald-macho-relink-probe", version = "2.0.0" }
+bald-macho-references = { path = "crates/bald-macho-references", version = "1.0.0" }
 bald-macho-reloc = { path = "crates/bald-macho-reloc", version = "6.0.0" }
 bald-macho-reloc-field = { path = "crates/bald-macho-reloc-field", version = "1.0.0" }
 bald-macho-reloc-target = { path = "crates/bald-macho-reloc-target", version = "9.0.0" }
@@ -995,6 +997,7 @@ bald-macho-write = { path = "crates/bald-macho-write", version = "6.0.0" }
 bald-macho-write-inputs = { path = "crates/bald-macho-write-inputs", version = "7.0.0" }
 bald-macho-write-signed = { path = "crates/bald-macho-write-signed", version = "2.0.0" }
 bald-memory-advice = { path = "crates/bald-memory-advice", version = "2.3.0" }
+bald-vm-objects = { path = "crates/bald-vm-objects", version = "1.0.0" }
 bald-merge-eligibility = { path = "crates/bald-merge-eligibility", version = "2.0.0" }
 bald-merge-radix = { path = "crates/bald-merge-radix", version = "12.1.0" }
 bald-elf-relink-map = { path = "crates/bald-elf-relink-map", version = "2.0.0" }
