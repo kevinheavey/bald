@@ -183,10 +183,10 @@ theorem segment_exact {t : Table} {seg : Slice Entry} {c : Chosen (σ := σ)} {w
         | true =>
           obtain ⟨dup,_,step⟩ := bound step
           obtain ⟨⟨noted,it2⟩,redefined,step⟩ := bound step
-          have quiet : it2 = it' ∧ noted.providers = admitted.providers ∧ noted.contested = admitted.contested := by
+          have quiet : it2 = it' ∧ noted.providers = admitted.providers ∧ noted.contested = admitted.contested ∧ noted.group_shadows = admitted.group_shadows := by
             clear step
             cases dup with
-            | false => cases ok_inj redefined; exact ⟨rfl,rfl,rfl⟩
+            | false => cases ok_inj redefined; exact ⟨rfl,rfl,rfl,rfl⟩
             | true =>
               rw [ite_eq_left rfl] at redefined
               obtain ⟨_,_,redefined⟩ := bound redefined
@@ -195,7 +195,7 @@ theorem segment_exact {t : Table} {seg : Slice Entry} {c : Chosen (σ := σ)} {w
               obtain ⟨x,note,redefined⟩ := bound redefined
               cases ok_inj redefined
               cases b3 with
-              | false => cases ok_inj note; exact ⟨rfl,rfl,rfl⟩
+              | false => cases ok_inj note; exact ⟨rfl,rfl,rfl,rfl⟩
               | true => exact ⟨rfl,redefined_same note⟩
           clear redefined
           obtain ⟨it_,providers,contested⟩ := quiet

@@ -546,8 +546,12 @@ The suite replaced 379 Kani harnesses:
     have one stub in GNU mode, and it is the address of all of them or of none (`one_function`).
   - [IfuncSlots](../verification/aeneas/IfuncSlots.lean): after `mark_stubs` and `share_stubs`, all names with one slot have the stub as their address, or none
     has. The names that code calls or whose address it computes have it (`one_address`). This is for GNU mode in programs at a fixed address.
-  - [GotSizes](../verification/aeneas/GotSizes.lean): `configure_got_section` gives `.got` the size and alignment that the table asks for and changes no other
-    section (`Sized`). `count_tls_relocations` counts one record for each thread-local word that the loader fills.
+  - [PayloadSections](../verification/aeneas/PayloadSections.lean): `get_payload_sec` finds or adds an output section with the name and changes no size or alignment.
+    This is for links without an INSERT script. `Table` says that one section got the size and alignment of a table and all others stay.
+    A new section has the type and the permissions that the caller asks for. An old one loses no flag.
+    [GotSizes](../verification/aeneas/GotSizes.lean) proves it for `.got` and, on x86-64, for the stubs, words and relocations of the IFUNCs.
+    `count_tls_relocations` counts one record for each thread-local word that the loader fills.
+    [PltSizes](../verification/aeneas/PltSizes.lean): the same on x86-64 for `.rela.plt`, `.plt`, `.plt.sec` and `.got.plt`, with IBT and with retpolines.
   - [ImportLists](../verification/aeneas/ImportLists.lean): `sparse_imports` sets the bit of a use if and only if some file notes it.
   - [ImportKinds](../verification/aeneas/ImportKinds.lean): on x86-64, the slot that `outcome` gives an import serves all of its uses (`answered`): a copy
     or a PLT entry that is the address for code that uses the address, a PLT entry for a call, and a word in the GOT for a load.
@@ -560,7 +564,8 @@ The suite replaced 379 Kani harnesses:
     [WordKinds](../verification/aeneas/WordKinds.lean): the same three functions for every architecture and every type of relocation.
   - [CopyRooms](../verification/aeneas/CopyRooms.lean): copies of library variables share a room exactly if they are at one address in one library. A room is
     large enough for all names of its address, and the loader copies one object into it, which fills it (`one_record`). What a name stands for in its library
-    (`copied_object`) is an assumption.
+    (`copied_object`) is an assumption. [CopyPlaces](../verification/aeneas/CopyPlaces.lean): each room lies in its section, behind what the section had, and
+    rooms do not overlap (`rooms`).
 
   [AllPaths](../verification/aeneas/AllPaths.lean) has `Every` and the tactic `every_path` for functions with many ends, without a translation.
   [MapLooks](../verification/aeneas/MapLooks.lean) says what a hash map holds after an insertion or a removal.
@@ -607,7 +612,8 @@ The suite replaced 379 Kani harnesses:
   ld's scan loads first. The visits and the order of extraction are inputs of the theorem.
 - [NameLookup](../verification/aeneas/NameLookup.lean): `c_str_hash2` returns the bytes before
   the first NUL, with the key that `name_key` gives those bytes, for any table and offset (Kani
-  checked one table of six bytes). A search by bytes stands for the SIMD scan `nul_len`.
+  checked one table of six bytes). A search by bytes stands for the SIMD scan `nul_len`. [NameTotal](../verification/aeneas/NameTotal.lean): a
+  name of any length has a key, so neither the hash nor the extra rounds for names over 8 KiB read outside the name or its keys.
 - [KeptText](../verification/aeneas/KeptText.lean) and
   [KeptHint](../verification/aeneas/KeptHint.lean): a name that is `.text` or `.ltext`, alone or
   with a dot and any bytes, goes to that output, or with `-z keep-text-section-prefix` to the one
@@ -743,12 +749,14 @@ The suite replaced 379 Kani harnesses:
 - [LinkLibraries](../verification/aeneas/LinkLibraries.lean): that assumption holds for real links in GNU mode (`real_answers`). `Around::new` looks up each name with
   `FirstDefinitions::get`, one by one or in parallel (`new_exact`), nothing that Bald asks the link later changes what it found (`real_keeps`), and `provided`
   makes the import of it (`provided_exact`). So an ordinary name gets the library that `get` found for it (`real_linked`). `classify`, which passes the names on, does not translate.
+  [LinkWitness](../verification/aeneas/LinkWitness.lean) is a small link in which all assumptions of `real_linked` hold.
 - [RetainedLibrary](../verification/aeneas/RetainedLibrary.lean): which library an import has after `--as-needed`, in GNU mode. `selected_metadata` keeps the library if it
   is still there, and otherwise takes the first one that is and has the name (`reselected`). If names were bound to the first library of the list, and those left are in
   the same order, the import gets the first of them that has the name (`settled`). What `first_definition` returns is an assumption here (`Searches`), which `first_exact` proves.
 - [FirstLibrary](../verification/aeneas/FirstLibrary.lean): `FirstDefinitions::get` returns the first library of its list whose symbols answer to a name, with its
   place and the record of the symbol (`first_library`). This is the search without the index, which only very large links build. The model `Real` fills the open
   types and functions of the translation with those of the entry `dynamic`, so that its theorems apply.
+  [FirstWitness](../verification/aeneas/FirstWitness.lean) has two libraries for which all assumptions hold, and Bald takes the second.
 - [AssignedNames](../verification/aeneas/AssignedNames.lean): Bald finds the global of a name or adds one behind all others.
   A change to it leaves every other name and all numbers alone. With that, `--defsym` gives each name its last number and
   `-u` marks each name as needed, whatever the inputs define, and GNU ld's default script takes `_edata`, `__bss_start`
@@ -983,6 +991,9 @@ The suite replaced 379 Kani harnesses:
   builder for many symbols and shared endings of names are not covered.
   [LookupNames](../verification/aeneas/LookupNames.lean) covers symbols that only take part in the lookup (`insert_participating`): the symbols, their name
   offsets and hashes go to the same rows, and every symbol gets its new row. Assumed: `Vec::splice` with an empty range inserts the items.
+- [SymbolOrder](../verification/aeneas/SymbolOrder.lean): the order of the dynamic symbols (`import_groups` and `symbol_order` in `bald-layout-dyn-info`). First come
+  the undefined ones and the exports that the hash tables leave out, then functions of libraries with a PLT entry as their address, copied variables and the other
+  exports. The hash tables cover exactly the last three groups (`covered`). LLD mode sorts them again afterwards, which is not covered.
 - [DynamicPayload](../verification/aeneas/DynamicPayload.lean): how the path of the loader, `.dynstr` and `.dynsym` get into a 64-bit file. If
   `write_symbol_payloads` succeeds, each payload is in its range and no other byte has changed. The ranges are those of the
   sections, with the size of the payload (`ranged`). Assumed: writing at a range of the file changes only that range, which `slices` proves for a plain slice, and
@@ -1538,7 +1549,10 @@ loops, but not `dyn` or parallel iterators.
   - `chunks_mut` and `chunks_exact_mut`.
   - `zip` and `enumerate` over several iterators with mutable borrows, such as `jobs.chunks(n).zip(gaps.chunks_mut(n)).enumerate()`, in `for` loops,
     `while let` loops and `for_each`, also if the loop returns early. The sides can be slices and ranges, but not iterators with closures.
-  - A loop that takes items from a second `iter_mut()`, `chunks_mut()` or `chunks_exact_mut()` by hand, with a later loop that changes the same slice.
+  - A loop after which a mutable borrow is still alive that nothing uses, with a later loop that changes the same data. For example, the first loop takes
+    items from a second `iter_mut()` by hand.
+  - An inner loop with several exits that changes an item of the loop around it.
+  - A loop inside a loop over structures that contain borrows, as in `for shard in shards { for &size in shard.sizes.iter() { ... return ... } }`.
   - `iter.map(closure).collect()` into a vector if the closure changes captured variables that are used afterwards, or returns mutable borrows,
     such as the pieces that `split_at_mut` cuts from a slice.
   - Closures that change captured variables, passed to functions that take `impl FnOnce` or `&mut dyn FnMut`, that pass `&mut f` on to an
@@ -1734,8 +1748,12 @@ A test marked `known-failure` must still be rejected.
 - **Split iterators** (`zip_mut_iterators.rs`, `whole_iterators.rs`). The iterator is replaced by its parts, and `next` by what `Zip::next` and `Enumerate::next`
   do in the standard library. For slices the library has a second `Zip::next`, which leaves the parts in another state at the end. Nobody
   can see this, as only iterators without side effects are split and only if nothing else than `next` uses them.
-- **Iterators that nothing uses anymore** (`iterators_in_exits.rs`). The fork ends a mutable iterator over a slice after the last loop that uses it, instead
-  of at the end of the function. These iterators do nothing when they are dropped. If something did use the iterator later, the fork would report an error.
+- **Borrows that nothing uses anymore** (`iterators_in_exits.rs`). The fork ends them before the next loop, and inside a loop before branches
+  meet, instead of at the end of the function. It only does so for references, options and tuples of them and slice iterators, which do nothing when they
+  are dropped. If something did use such a variable later, the fork would report an error.
+- **References that a loop's exits end** (`iterators_in_exits.rs`). If every exit ends the same reference, the fork ends it after the loop, which is the same moment.
+- **What a loop leaves alone** (`loops_after_partly_ended.rs`). To see that a loop needs no more analysis, the fork compares what it knows before and after an iteration.
+  It now also accepts forms that it could not compare before, if both sides are identical.
 - **`map` with `collect`** (`map_collect.rs`). `collect` calls the closure once for each item, in order, as the loop that replaces it does. The
   capacity of the vector can differ, which the translation does not show.
 - **Inlined calls with closures** (`closure_users.rs`). A call is replaced by the body of the function, with the closure as a variable of the caller. A `return` in

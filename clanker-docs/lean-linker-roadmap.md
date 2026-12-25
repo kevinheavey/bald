@@ -330,8 +330,8 @@ if no name is contested, and [LinkResolveReplay](../verification/LinkResolveRepl
 
 - `drain_with_threshold`, `serial_step`, `append_rows` and the claims of `Chosen` (`admits`, `claim_names`, `note_defined`) take the
   steps of `Drain`. [LoadedMembers](../verification/aeneas/LoadedMembers.lean) proves this where no COMMON symbol waits for a definition, except for
-  `note_defined`, which reports through an atomic. It assumes that no input in a group defines a name after its first provider
-  (`group_shadows` is empty), and that the member in a name's own entry is its first in the command.
+  `note_defined`, which reports through an atomic. It assumes that no name is contested at the end, that no input in a group defines a name after its first provider
+  (`group_shadows` is empty at the start), and that the member in a name's own entry is its first in the command.
 - After a member is loaded, each name's byte in the table holds its strongest definition in the loaded files, and the
   member's flag is set (`At`). [TableWrites](../verification/aeneas/TableWrites.lean) proves this for the byte if each write
   stores what `Definition::promotion` returns. The write goes through an atomic, which the translation does not show.
@@ -371,7 +371,24 @@ if no name is contested, and [LinkResolveReplay](../verification/LinkResolveRepl
   leads back to an archive that GNU ld has passed for good. It says nothing about the references that `take_late_references` puts aside.
   Without a script the archive walk (`MapWalk`) then [holds back nothing](../verification/aeneas/ScanScript.lean), and what `Chosen` notes
   for LLD and for messages [changes no choice](../verification/aeneas/PickNotes.lean).
-  It needs no assumption that a name is uncontested: `Replay` says what `admits` and `after_provider` check, and
+- For one small link all assumptions of these theorems are proved together, so they do not exclude each other: a named file, and an
+  archive of two members in its group. The example of [`scan_loads`](../verification/aeneas/ScanWitnessEnd.lean) runs the translated start
+  of the loop and one round, and that of [`members_exact`](../verification/aeneas/DrainWitness.lean) one step of the drain. The second
+  found that `members_exact` had said nothing: `Calm` asked for something of every state that a step can reach, and `Batch` could
+  reach states that the Rust never makes. [DrainKeeps](../verification/aeneas/DrainKeeps.lean) now proves what a step keeps. The
+  examples have no name in several archives, no late reference, and no reference in a member. `Made` has no example.
+- How many links of the survey meet the assumptions of `scan_loads` was counted on 25 December 2026 in GNU mode, with tests put into the Rust
+  for this and not kept. `settle_in_scan_order` ran in the 66 links with a C library. All that was tested holds in 54 of them: the 24
+  static ones, which load 423 to 767 members, and 30 that load none. The other 12 fail:
+  - The six Rust links without a static C library fail because a group defines a name after its first provider (`group_shadows`). It is
+    empty in their first run of the scan and not in the last, which decides.
+  - All eight links that write a shared library, two of them among those six, fail because `skip_backward` is set. No reference was `blocked`
+    in them, so `Built.free` asks for more than the proof should need.
+
+  The tests looked at the table (default versions, `skip_backward`, a plugin), a linker script, `read_definitions`, COMMON symbols in members,
+  each queued reference (`upgrade_common`, `blocked`, `expression`, late, not from a file), an open reference that leads back to an earlier
+  archive, and a turn that `GroupPasses` skips. They did not look at `Command`, `Seated`, `Leads`, `cover` or what the table says (`At`, `Built.listed`).
+- `scan_loads` needs no assumption that a name is uncontested: `Replay` says what `admits` and `after_provider` check, and
   [its proof](../verification/LinkResolveReplay.lean) shows that this is enough.
   The queue gives each reference its turn when the scan
   comes to its member ([ScanTurn](../verification/aeneas/ScanTurn.lean), with a model of `BinaryHeap`), if the table orders the
@@ -1316,8 +1333,8 @@ Two sessions share what is left. **90a** has `Opens` and `parse_options`.
 **Next**
 - Remove what `Search` assumes about `bald-input` ([stream 10](#stream-10-rust-equivalence)). It reads files in parallel, so
   move its choice of files into pure functions.
-- Cover the rest of the options. Of 455 names that Bald accepts for ELF in GNU mode on x86-64, 236 are proved. For 114 the
-  reference gives an error, so the claim says nothing, and 73 are outside the claim: `-T`, `--gc-keep-exported`, and those in `unshared`, which
+- Cover the rest of the options. Of 455 names that Bald accepts for ELF in GNU mode on x86-64, 236 are proved. For 112 the
+  reference gives an error, so the claim says nothing, and 75 are outside the claim: `-T`, `--gc-keep-exported`, and those in `unshared`, which
   GNU ld for x86-64 refuses, whose values the reference ignores, or which stream 117 added. The other 32 are not proved. (Counted on 2026-12-24
   with a link for each of the 553 names in Bald's catalogs. 98 names failed with every value that was tried, so they
   are not counted.) LLD mode is not covered. Left are:
@@ -1340,7 +1357,7 @@ Two sessions share what is left. **90a** has `Opens` and `parse_options`.
 
 ### Options that the reference refuses
 
-Bald accepts 114 option names for ELF in GNU mode that the reference refuses. This list proposes which of them a drop-in
+Bald accepts 112 option names for ELF in GNU mode that the reference refuses. This list proposes which of them a drop-in
 reference should support, the most useful first. [Stream 117](#stream-117-common-options-that-the-reference-refuses)
 has added the most common ones. These are not decided or started. A search for the
 long names in the specs of GCC 13 and the text of Clang 18, rustc 1.100, CMake 3.28 and libtool found only `EB`, `Ur`, `dc`,
@@ -1350,7 +1367,6 @@ therefore a judgement about projects' own flags and distributions, not a count.
 
 | Options | Who uses them | Stage it touches |
 | --- | --- | --- |
-| `--version-exports-section`, `--undefined-glob` | Few libraries | 90 and the tables of symbols |
 | `--noinhibit-exec` | Few, in debugging | An output in spite of errors, which the claim has no place for |
 | `--reproduce`, `--time-trace`, `--why-live`, `--why-extract`, `--print-archive-stats`, `--dependent-libraries` | Users of LLD | Reports only, except the last |
 
@@ -1893,13 +1909,14 @@ The most common options are done. In GNU ld's and in LLD's mode, the reference t
 - [`--error-rwx-segments` and `--error-execstack`](link-options.md#supported), which only GNU ld has,
 - [the reports](link-output.md#reports) `-t`, `-y`, `--cref`, `--print-gc-sections` and `--print-memory-usage`,
 - [`-d`, `-dc`, `-dp`, `-Ur`, `--unique` and `--force-group-allocation`](link-output.md#relocatable-output), for `-r`, and
-- [`--copy-dt-needed-entries`, `--add-needed`, `--retain-symbols-file` and `--default-symver`](link-options.md#supported).
+- [`--copy-dt-needed-entries`, `--add-needed`, `--retain-symbols-file`, `--default-symver`, `--version-exports-section` and `--undefined-glob`](link-options.md#supported).
 
 `unshared` in [LinkReferenceEquivalence](../verification/LinkReferenceEquivalence.lean) leaves all of them out of the claims. The tests are
 `system_link_options.py`, `system_link_placed.py`, `system_link_reports.py` and `link_relocatable.py`. They compare the files and texts with those of GNU ld, LLD and Bald.
 
 Bald lost the `.note.package` sections of the inputs with `-r --package-metadata`, and warned about an empty text. Of several `--unique=PATTERN`,
-it used only the last. All are fixed.
+it used only the last. With `--version-exports-section`, it ignored the new version if there was a version script too, wrote an empty version
+name, and with `-r` marked `.exports` for removal by the next link. All are fixed.
 
 **Next**: the first row of [the rest](#options-that-the-reference-refuses), then the others in their order, one family at a time.
 
@@ -2099,6 +2116,7 @@ every kind of x86-64 output. Stream 86 proves which notes the scan of a file mak
 - The flags of a global say what its definition is. A 64-bit address gets a record of the loader exactly if the loader chooses the definition or the
   address moves.
 - Names of one address in a library share one copy, which is large enough for all of them and gets one record.
+- `.got` and the sections for the PLT and for IFUNCs have the size of their tables, and making them changes no other section.
 
 **Assumed**
 - `classify` maps `outcome` over the imports in parallel, and `collect` calls the functions above for each file in turn. Both are not translated yet.
@@ -2106,10 +2124,11 @@ every kind of x86-64 output. Stream 86 proves which notes the scan of a file mak
 - The flags of the globals cover all of them (`flagged` in `merged`). `canonicalize` clears the flag of an IFUNC whose stub is its address, and a copy or
   PLT entry sets the flag for a moving address (`Settled` in `LoaderWords`).
 - What a copied name stands for in its library (`copied_object`).
+- The output sections are complete before the tables: every bound name has a section of this name (`Names`), and no INSERT script adds descriptions.
 
 **Next**
 1. The rest of the table of IFUNCs (`canonicalize`, `mark_words`, `unify_origins`), and the parallel ways: `merge_all_global_addresses_in` and `dense_imports`.
-2. The sizes of the sections, and the step that puts the rooms of copies into sections.
+2. The step that puts the rooms of copies into sections, and that the tables of slots have as many entries as these sections have room for.
 3. `Slots.Claim` of stream 120, from these and the lemmas of stream 86.
 
 ## Stream 122: selection
@@ -2321,6 +2340,7 @@ The tables that Bald writes for the loader (dynamic symbols and strings, hash ta
   - What the row says, for x86-64: symbols of libraries and of objects, copied variables and their other names, common and undefined symbols and fixed values (`DynamicRows`, `CopiedRows`).
   - The rows, the strings and the path of the loader get to their places in the file, and no other byte changes (`DynamicPayload`).
   - The SysV hash table: a loader finds every symbol through it.
+  - The names of the symbols in small links, and the order of the symbols: the hash tables cover every one with an address (`SymbolNames`, `LookupNames`, `SymbolOrder`).
 - **Joined with the claim's reader:** the two version tables (`SystemLinkVersionBytes`) and both hash tables (`DynGnuTable`, `DynSysvTable`).
 
 **Next**

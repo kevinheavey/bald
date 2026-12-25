@@ -1,62 +1,205 @@
-import LayoutDynGot
-import AllPaths
-import Straight
-import ParseRun
+import PayloadSections
 /-! The section of the GOT is as large as its table, and the loader gets the records that the thread-local words need. -/
-open Aeneas Aeneas.Std Result bald_layout_dyn_got AllPaths
+open Aeneas Aeneas.Std Result bald_layout_dyn bald_layout_dyn.bald_layout_dyn_plt bald_layout_dyn.bald_layout_dyn_got bald_layout_dyn.bald_layout_dyn_copies AllPaths
 set_option linter.unusedSimpArgs false
 -- The sum is checked or wraps, depending on the overflow checks.
 set_option linter.unusedTactic false
 set_option linter.unreachableTactic false
 namespace GotSizes
+open PayloadSections
 open bald_got_key (GotEntry GotTarget)
 open bald_layout_merge_types (OutputSection OutputSectionId)
 variable {σ : Type} [Foreign σ]
 
-/-- One output section got size `n`, flags `f` and an alignment of at least `a`. All others stay. -/
-def Sized (before after : List OutputSection) (k : Nat) (n a f : Std.U64) : Prop :=
-  ∃ old new, before[k]? = some old ∧ after = before.set k new ∧ new.size = n ∧ new.align = core.cmp.impls.OrdU64.max old.align a ∧ new.flags = old.flags ||| f ∧ new.name = old.name
-
-/-- The flags of a section that the program can write. -/
+/-- The permissions of a section. -/
 theorem allocated : bald_elf_types.SHF_ALLOC = ok 2#u64 := by unfold bald_elf_types.SHF_ALLOC; rfl
 theorem writable : bald_elf_types.SHF_WRITE = ok 1#u64 := by unfold bald_elf_types.SHF_WRITE; rfl
+theorem executable : bald_elf_types.SHF_EXECINSTR = ok 4#u64 := by unfold bald_elf_types.SHF_EXECINSTR; rfl
 
-private theorem changed (v : alloc.vec.Vec OutputSection) (k : OutputSectionId) {x put}
+theorem changed (v : alloc.vec.Vec OutputSection) (k : OutputSectionId) {x put}
     (run : alloc.vec.VecOutputSection.Insts.CoreOpsIndexIndexMutOutputSectionIdOutputSection.index_mut v k = ok (x,put)) :
     v.val[k.val]? = some x ∧ ∀ y, (put y).val = v.val.set k.val y := by
   have wide : (UScalar.cast .Usize k : Std.Usize).val = k.val := by simp
   unfold alloc.vec.VecOutputSection.Insts.CoreOpsIndexIndexMutOutputSectionIdOutputSection.index_mut at run
   simp only [OutputSectionId.index,bind_ok] at run
-  by_cases inside : k.val < v.val.length
-  · obtain ⟨⟨y,back⟩,write,now,rfl⟩ := Straight.result (Slice.index_mut_usize_spec v.slice (UScalar.cast .Usize k) (by rw [wide]; exact inside))
-    simp only [alloc.vec.Vec.index_mut,core.slice.index.SliceIndexUsizeSlice,core.slice.index.Usize.index_mut,write] at run
-    replace run := (bind_tc_ok _ _).symm.trans run
-    obtain ⟨rfl,rfl⟩ := Prod.mk.inj (by simpa [pure] using run)
-    refine ⟨?_,fun z => ?_⟩
-    · rw [List.getElem?_eq_getElem inside,now]
-      simp only [wide]
-      rfl
-    · show (v.slice.set (UScalar.cast .Usize k) z).val = _
-      rw [Slice.set_val_eq,wide]
-      rfl
-  · have out : Slice.index_mut_usize v.slice (UScalar.cast .Usize k) = fail .arrayOutOfBounds := by
-      unfold Slice.index_mut_usize Slice.index_usize
-      rw [Slice.getElem?_Usize_eq,wide,List.getElem?_eq_none (by simp at inside ⊢; exact inside)]
-      simp
-    simp only [alloc.vec.Vec.index_mut,core.slice.index.SliceIndexUsizeSlice,core.slice.index.Usize.index_mut,out] at run
-    obtain ⟨_,no,_⟩ := ParseRun.bind_ok.1 run
-    exact (ParseRun.failed no).elim
+  have := written v _ run
+  rwa [wide] at this
+
+/-- The alignment for Bald's own data also keeps a larger one that the section has. -/
+theorem generated {s t : OutputSection} {a : Std.U64} (run : s.set_generated_alignment a = ok t) :
+    t.name = s.name ∧ t.size = s.size ∧ t.align = core.cmp.impls.OrdU64.max s.align a ∧ t.flags = s.flags ∧ t.sh_type = s.sh_type := by
+  unfold OutputSection.set_generated_alignment at run
+  obtain ⟨_,_,run⟩ := ParseRun.bind_ok.1 run
+  obtain ⟨_,x,run⟩ := ParseRun.bind_ok.1 run
+  cases ParseRun.same x
+  cases ParseRun.same run
+  exact ⟨rfl,rfl,rfl,rfl,rfl⟩
+
+/-- The size and then the alignment of a section that was found. -/
+private theorem sized {before mid : bald_layout_script_types.OutSecs} {n f ty k} (h : Found before mid n f ty k) {size a : Std.U64} {r1 r2 : OutputSection × (OutputSection → alloc.vec.Vec OutputSection)} {last : OutputSection}
+    (one : alloc.vec.VecOutputSection.Insts.CoreOpsIndexIndexMutOutputSectionIdOutputSection.index_mut mid.secs k = ok r1)
+    (two : alloc.vec.VecOutputSection.Insts.CoreOpsIndexIndexMutOutputSectionIdOutputSection.index_mut (r1.2 {r1.1 with size}) k = ok r2)
+    (three : r2.1.set_generated_alignment a = ok last) : Table before {mid with secs := r2.2 last} n f ty k size a := by
+  obtain ⟨at_,put⟩ := changed _ _ one
+  obtain ⟨at2,put2⟩ := changed _ _ two
+  obtain ⟨x,y,z,v,w⟩ := generated three
+  rw [put,List.getElem?_set_self (List.getElem?_eq_some_iff.1 at_).1] at at2
+  have same := Option.some.inj at2
+  rw [← same] at x y z v w
+  have size_ : last.size = size := y
+  rw [← size_]
+  exact h.table at_ x z (.inl v) (fun e => w.trans e) (by rw [put2,put,List.set_set])
+
+/-- The same after a change of the flags. -/
+private theorem flagged {before mid : bald_layout_script_types.OutSecs} {n f ty k} (h : Found before mid n f ty k) {size a : Std.U64} {r0 r1 r2 : OutputSection × (OutputSection → alloc.vec.Vec OutputSection)} {last : OutputSection}
+    (zero : alloc.vec.VecOutputSection.Insts.CoreOpsIndexIndexMutOutputSectionIdOutputSection.index_mut mid.secs k = ok r0)
+    (one : alloc.vec.VecOutputSection.Insts.CoreOpsIndexIndexMutOutputSectionIdOutputSection.index_mut (r0.2 {r0.1 with flags := r0.1.flags ||| f}) k = ok r1)
+    (two : alloc.vec.VecOutputSection.Insts.CoreOpsIndexIndexMutOutputSectionIdOutputSection.index_mut (r1.2 {r1.1 with size}) k = ok r2)
+    (three : r2.1.set_generated_alignment a = ok last) : Table before {mid with secs := r2.2 last} n f ty k size a := by
+  obtain ⟨at_,put⟩ := changed _ _ zero
+  obtain ⟨at1,put1⟩ := changed _ _ one
+  obtain ⟨at2,put2⟩ := changed _ _ two
+  obtain ⟨x,y,z,v,w⟩ := generated three
+  have inside := (List.getElem?_eq_some_iff.1 at_).1
+  rw [put,List.getElem?_set_self inside] at at1
+  have same1 := Option.some.inj at1
+  rw [put1,put,List.set_set,List.getElem?_set_self inside] at at2
+  have same := Option.some.inj at2
+  rw [← same,← same1] at x y z v w
+  have size_ : last.size = size := y
+  rw [← size_]
+  exact h.table at_ x z (.inr v) (fun e => w.trans e) (by rw [put2,put1,put,List.set_set,List.set_set])
+
+theorem times {a b c : Std.U64} (n : Nat) (few : a.val = n) (small : n * b.val < 2^64) (run : a * b = ok c ∨ lift (core.num.U64.wrapping_mul a b) = ok c) : c.val = n * b.val := by
+  rcases run with run | run
+  · rw [ParseRun.times run,few]
+  · rw [← ParseRun.same run]
+    simp only [core.num.U64.wrapping_mul,UScalar.wrapping_mul_val_eq,UScalar.size_def,few]
+    exact Nat.mod_eq_of_lt small
+
+theorem plus {a b c : Std.U64} {n : Nat} (is : a.val = n) (small : n + b.val < 2^64) (run : a + b = ok c ∨ lift (core.num.U64.wrapping_add a b) = ok c) : c.val = n + b.val := by
+  rcases run with run | run
+  · rw [ParseRun.plus run,is]
+  · rw [← ParseRun.same run]
+    simp only [core.num.U64.wrapping_add,UScalar.wrapping_add_val_eq,UScalar.size_def,is]
+    exact Nat.mod_eq_of_lt small
+
+-- These steps return in both builds. A sum or product is a step of its own, which can wrap.
+theorem either_ (a b : Std.U64) : lift (a ||| b) = ok (a ||| b) := rfl
+theorem wide_ (a : Std.Usize) : lift (UScalar.cast .U64 a) = ok (UScalar.cast .U64 a) := rfl
+theorem bytes_ {n : Std.Usize} (a : Array Std.U8 n) : lift a.to_slice = ok a.to_slice := rfl
+
+theorem facts : bald_elf_types.Arch.got_entry_size .X86_64 = ok 8#u64 ∧ bald_elf_types.Arch.reloc_entry_size .X86_64 = ok 24#u64 ∧ bald_elf_types.Arch.is_ppc64 .X86_64 = ok false ∧
+    bald_elf_types.Arch.is_aarch64 .X86_64 = ok false ∧ bald_elf_types.Arch.uses_rela .X86_64 = ok true ∧ bald_elf_types.Arch.word_size .X86_64 = ok 8#u64 ∧
+    bald_elf_types.Arch.is_x86_family .X86_64 = ok true ∧ bald_elf_types.Arch.Insts.CoreCmpPartialEqArch.eq .X86_64 .X86 = ok false := by
+  refine ⟨?_,?_,?_,?_,?_,?_,?_,?_⟩ <;>
+    simp [bald_elf_types.Arch.got_entry_size,bald_elf_types.Arch.reloc_entry_size,bald_elf_types.Arch.reloc_format,bald_elf_types.Arch.is_ppc64,bald_elf_types.Arch.is_aarch64,
+      bald_elf_types.Arch.uses_rela,bald_elf_types.Arch.word_size,bald_elf_types.Arch.is_32bit,bald_elf_types.Arch.is_x86_family,bald_elf_types.Arch.is_x86_64,
+      bald_elf_types.Arch.Insts.CoreCmpPartialEqArch.eq,Discriminant.read_discriminant,bald_elf_types.Arch.read_discriminant,bald_elf_types.RelocFormat.read_discriminant]
+  all_goals first | rfl | decide
+
+/-- The sections for `n` IFUNCs on x86-64: `.iplt` with 16 bytes for each stub, and 32 more for a retpoline, `.igot` with 8 bytes for each word, and
+in a program without a loader `.rela.iplt` with 24 bytes for each relocation. -/
+def IfuncTables (before after : bald_layout_script_types.OutSecs) (n : Nat) (retpoline static : Bool) (s : bald_layout_types.IfuncSections) : Prop :=
+  ∃ (stubs words : Slice Std.U8) (one two : bald_layout_script_types.OutSecs) (x y : Std.U64), stubs.val = [46#u8,105#u8,112#u8,108#u8,116#u8] ∧ words.val = [46#u8,105#u8,103#u8,111#u8,116#u8] ∧
+    x.val = n*16 + (if retpoline then 32 else 0) ∧ y.val = n*8 ∧ Table before one stubs 6#u64 bald_elf_types.SHT_PROGBITS s.iplt x 16#u64 ∧ Table one two words 3#u64 bald_elf_types.SHT_PROGBITS s.igot y 8#u64 ∧
+    if static then ∃ (relocations : Slice Std.U8) (k : OutputSectionId) (z : Std.U64), relocations.val = [46#u8,114#u8,101#u8,108#u8,97#u8,46#u8,105#u8,112#u8,108#u8,116#u8] ∧ s.rela_iplt = some k ∧
+      z.val = n*24 ∧ Table two after relocations 2#u64 bald_elf_types.SHT_RELA k z 8#u64
+    else s.rela_iplt = none ∧ after = two
+
+/-- Each table for IFUNCs has a section of its own, and no other section changes. -/
+theorem ifunc_sections {outsecs : bald_layout_script_types.OutSecs} (mode : outsecs.append_descriptions = false) (names : Names outsecs) (room : outsecs.secs.val.length + 2 < 2^32)
+    (iplt : bald_iplt_table.IpltTable) (few : iplt.keys.val.length < 2^32) (routing : IfuncRouting) (lld pic retpoline ibt pac replacing : Bool) :
+    Every (configure_ifunc_sections outsecs iplt routing .X86_64 (lld,pic) retpoline ibt pac replacing) fun out =>
+      (out.1 = none → out.2 = outsecs ∧ iplt.keys.val = []) ∧
+      ∀ s, out.1 = some s → IfuncTables outsecs out.2 iplt.keys.val.length retpoline (!routing.in_jmprel && !routing.in_rela_dyn) s := by
+  obtain ⟨a,b,c,d,e,f,g,h⟩ := facts
+  unfold configure_ifunc_sections
+  simp only [allocated,writable,executable,a,b,c,d,e,f,g,h,either_,wide_,bytes_,bind_ok,uncurry,Bool.false_eq_true,ite_false,ite_true,ite_self]
+  have count : (UScalar.cast .U64 iplt.keys.len : Std.U64).val = iplt.keys.val.length := by
+    rw [UScalar.cast_val_eq]
+    simp
+    omega
+  refine Every.step fun none_ hn => Every.either (fun x => Every.value ⟨fun _ => ⟨rfl,?_⟩,by simp⟩) fun _ => ?_
+  · subst x
+    simpa [alloc.vec.Vec.is_empty] using hn
+  refine Every.step fun tail ht => Every.step fun r1 get1 => Every.step fun w0 h0 => Every.step fun r2 h1 => Every.step fun w1 h2 => Every.step fun w2 h3 => Every.step fun t1 h4 => ?_
+  have first : ∃ x : Std.U64, x.val = iplt.keys.val.length*16 + (if retpoline then 32 else 0) ∧ r2.2 = x ∧ r2.1 = w0.2 {w0.1 with flags := w0.1.flags ||| 6#u64} := by
+    have entry : bald_layout_types.IPLT_ENTRY_SIZE = 16#u64 := by unfold bald_layout_types.IPLT_ENTRY_SIZE; rfl
+    have thunk : bald_x86_retpoline.IPLT_THUNK_SIZE = 32#u64 := by unfold bald_x86_retpoline.IPLT_THUNK_SIZE; rfl
+    rw [entry,thunk] at h1
+    cases retpoline
+    · cases ParseRun.same ht
+      obtain ⟨q,test,h1⟩ := ParseRun.bind_ok.1 h1
+      obtain rfl : q = false := by
+        simpa [core.cmp.PartialEq.ne.trait_default,core.cmp.PartialEq.ne.default,bald_layout_types.IpltTail.Insts.CoreCmpPartialEqIpltTail.eq,Discriminant.read_discriminant,bald_layout_types.IpltTail.read_discriminant] using test.symm
+      obtain ⟨z,product,h1⟩ := ParseRun.bind_ok.1 h1
+      cases ParseRun.same h1
+      exact ⟨z,by simpa using times (b := 16#u64) _ count (by simp; omega) (by first | exact .inl product | exact .inr product),rfl,rfl⟩
+    · cases ParseRun.same ht
+      obtain ⟨q,test,h1⟩ := ParseRun.bind_ok.1 h1
+      obtain rfl : q = true := by
+        simpa [core.cmp.PartialEq.ne.trait_default,core.cmp.PartialEq.ne.default,bald_layout_types.IpltTail.Insts.CoreCmpPartialEqIpltTail.eq,Discriminant.read_discriminant,bald_layout_types.IpltTail.read_discriminant] using test.symm
+      obtain ⟨z,product,h1⟩ := ParseRun.bind_ok.1 h1
+      obtain ⟨u,sum,h1⟩ := ParseRun.bind_ok.1 h1
+      cases ParseRun.same h1
+      have z_ := times (b := 16#u64) _ count (by simp; omega) (by first | exact .inl product | exact .inr product)
+      refine ⟨u,?_,rfl,rfl⟩
+      have := plus (b := 32#u64) z_ (by simp; omega) (by first | exact .inl sum | exact .inr sum)
+      simpa using this
+  obtain ⟨x,x_,rx,rv⟩ := first
+  rw [rv] at h2
+  rw [rx] at h3
+  have one := flagged (payload mode names (by omega) _ _ _ (flat _ (by simp) (by simp)) _ get1) h0 h2 h3 h4
+  refine Every.step fun r3 get2 => Every.step fun w3 h5 => ?_
+  -- Only the order of the product differs between the two builds.
+  first
+    | refine Every.step fun (y : Std.U64) hy => Every.step fun w4 h6 => ?_
+    | refine Every.step fun w4 h6 => Every.step fun (y : Std.U64) hy => ?_
+  refine Every.step fun w5 h7 => Every.step fun t2 h8 => ?_
+  have two := flagged (payload (one.mode.trans mode) one.names (by have := one.grows; omega) _ _ _ (flat _ (by simp) (by simp)) _ get2) h5 h6 h7 h8
+  have y_ : y.val = iplt.keys.val.length*8 := times (b := 8#u64) _ count (by simp; omega) (by first | exact .inl hy | exact .inr hy)
+  refine Every.step fun r9 last => ?_
+  have third : ∃ rela, r9.2.2.2.2 = rela ∧ IfuncTables outsecs ⟨r9.1,r9.2.1,r9.2.2.1,r9.2.2.2.1⟩ iplt.keys.val.length retpoline (!routing.in_jmprel && !routing.in_rela_dyn)
+      ⟨r1.1,r3.1,rela,routing.in_rela_dyn,tail,ibt,false⟩ := by
+    refine ⟨_,rfl,_,_,_,_,x,y,?_,?_,x_,y_,one,two,?_⟩
+    · rfl
+    · rfl
+    cases p : routing.in_jmprel
+    · cases q : routing.in_rela_dyn
+      · rw [p,q] at last
+        simp only [Bool.false_eq_true,ite_false] at last
+        obtain ⟨r4,get3,last⟩ := ParseRun.bind_ok.1 last
+        first
+          | (obtain ⟨(z : Std.U64),hz,last⟩ := ParseRun.bind_ok.1 last
+             obtain ⟨w6,h9,last⟩ := ParseRun.bind_ok.1 last)
+          | (obtain ⟨w6,h9,last⟩ := ParseRun.bind_ok.1 last
+             obtain ⟨(z : Std.U64),hz,last⟩ := ParseRun.bind_ok.1 last)
+        obtain ⟨w7,h10,last⟩ := ParseRun.bind_ok.1 last
+        obtain ⟨t3,h11,last⟩ := ParseRun.bind_ok.1 last
+        cases ParseRun.same last
+        have three := sized (plain (two.mode.trans (one.mode.trans mode)) two.names (by have := one.grows; have := two.grows; omega) _ _ _ (flat _ (by simp) (by simp)) _ get3) h9 h10 h11
+        exact ⟨_,_,z,rfl,rfl,times (b := 24#u64) _ count (by simp; omega) (by first | exact .inl hz | exact .inr hz),three⟩
+      · rw [p,q] at last
+        cases ParseRun.same last
+        exact ⟨rfl,rfl⟩
+    · rw [p] at last
+      cases ParseRun.same last
+      exact ⟨rfl,rfl⟩
+  obtain ⟨rela,rela_,third⟩ := third
+  subst rela_
+  refine Every.step fun r5 _ => Every.either (fun _ => Every.step fun _ _ => Every.value ⟨by simp,?_⟩) fun _ => Every.value ⟨by simp,?_⟩ <;> rintro _ ⟨⟩ <;> exact third
 
 section
 variable [ForeignCalls σ]
 
 /-- `.got` gets the size and the alignment that the table of the GOT asks for, and no other section changes. Without words there is a
 section only if somebody asks for it. -/
-theorem got_section (outsecs : bald_layout_script_types.OutSecs) (got : bald_got_types.GotTable) (r : bald_resolve_types.Resolution) (wants : Bool × Bool) (force : Bool) :
+theorem got_section {outsecs : bald_layout_script_types.OutSecs} (mode : outsecs.append_descriptions = false) (names : Names outsecs) (room : outsecs.secs.val.length < 2^32)
+    (got : bald_got_types.GotTable) (r : bald_resolve_types.Resolution) (wants : Bool × Bool) (force : Bool) :
     Every (configure_got_section outsecs got r wants force) fun out =>
       (out.1 = none → out.2 = outsecs ∧ got.entries.val = []) ∧
-      ∀ k, out.1 = some k → ∃ dot o1, bald_layout_script_types.OutSecs.get_payload_sec outsecs dot 3#u64 1#u32 = ok (k,o1) ∧ dot.val = [46#u8,103#u8,111#u8,116#u8] ∧
-        Sized o1.secs.val out.2.secs.val k.val got.size got.word 3#u64 := by
+      ∀ k, out.1 = some k → ∃ dot, dot.val = [46#u8,103#u8,111#u8,116#u8] ∧ Table outsecs out.2 dot 3#u64 bald_elf_types.SHT_PROGBITS k got.size got.word := by
   obtain ⟨base,x86⟩ := wants
   unfold configure_got_section
   simp only [allocated,writable,uncurry,bind_ok]
@@ -69,15 +212,16 @@ theorem got_section (outsecs : bald_layout_script_types.OutSecs) (got : bald_got
       let i4 ← if x86 = true then if (got.size != 0#u64) = true then ok got.word else ok sec.entsize else ok sec.entsize
       let new ← OutputSection.set_generated_alignment { sec with flags := i2, sh_type := i3, size := got.size, entsize := i4 } got.word
       ok (some index, { outsecs1 with secs := back new })) fun out => (out.1 = none → out.2 = outsecs ∧ got.entries.val = []) ∧
-      ∀ k, out.1 = some k → ∃ dot o1, bald_layout_script_types.OutSecs.get_payload_sec outsecs dot 3#u64 1#u32 = ok (k,o1) ∧ dot.val = [46#u8,103#u8,111#u8,116#u8] ∧
-        Sized o1.secs.val out.2.secs.val k.val got.size got.word 3#u64 := by
-    refine Every.step fun ⟨k,o1⟩ get => Every.step fun ⟨sec,back⟩ write => Every.known rfl (Every.step fun i3 _ => Every.step fun i4 _ => Every.step fun new made => Every.value ⟨by simp,?_⟩)
+      ∀ k, out.1 = some k → ∃ dot, dot.val = [46#u8,103#u8,111#u8,116#u8] ∧ Table outsecs out.2 dot 3#u64 bald_elf_types.SHT_PROGBITS k got.size got.word := by
+    refine Every.step fun ⟨k,o1⟩ get => Every.step fun ⟨sec,back⟩ write => Every.known rfl (Every.step fun i3 kind => Every.step fun i4 _ => Every.step fun new made => Every.value ⟨by simp,?_⟩)
     rintro _ ⟨⟩
     obtain ⟨here,put⟩ := changed _ _ write
-    unfold OutputSection.set_generated_alignment at made
-    simp only [lift,bind_ok] at made
-    cases e : bald_output_section_bits.BackendMetadata.generated got.word (decide (got.size = 0#u64)) <;> rw [e] at made <;> simp at made
-    exact ⟨dot,o1,by simpa [bald_elf_types.SHT_PROGBITS] using get,dot_,sec,new,here,put new,by rw [← made],by rw [← made],by rw [← made],by rw [← made]⟩
+    obtain ⟨n,s,a,v,w⟩ := generated made
+    have s : new.size = got.size := s
+    have stays (e : sec.sh_type = bald_elf_types.SHT_PROGBITS) : new.sh_type = bald_elf_types.SHT_PROGBITS := by
+      rw [e] at kind
+      exact w.trans (ParseRun.same (by split at kind <;> exact kind)).symm
+    exact ⟨dot,dot_,s ▸ (payload mode names room _ _ _ (flat _ (by simp [dot_]) (by simp [dot_])) _ get).table here n a (.inr v) stays (put new)⟩
   refine Every.either (fun x => ?_) fun _ => Every.known rfl (Every.known rfl (tail _ rfl))
   refine Every.step fun s _ => Every.step fun o _ => Every.either (fun _ => ?_) fun _ => Every.known rfl (Every.known rfl (tail _ rfl))
   refine Every.either (fun _ => Every.known rfl (Every.known rfl (tail _ rfl))) fun _ => Every.either (fun _ => Every.known rfl (Every.known rfl (tail _ rfl))) fun _ => Every.value ⟨fun _ => ⟨rfl,?_⟩,by simp⟩
@@ -175,4 +319,5 @@ theorem thread_records {F : Type} (inst : core.ops.function.Fn F GotTarget Bool)
 
 #print axioms got_section
 #print axioms thread_records
+#print axioms ifunc_sections
 end GotSizes

@@ -1,10 +1,10 @@
-import LayoutDynCopies
+import LayoutDyn
 import MapLooks
 import AllPaths
 import ParseLoops
 import Straight
 /-! Copies of library variables: all names of one address in a library share one copy, which has room for the largest object there. -/
-open Aeneas Aeneas.Std Result ControlFlow bald_layout_dyn_copies MapLooks AllPaths
+open Aeneas Aeneas.Std Result ControlFlow bald_layout_dyn bald_layout_dyn.bald_layout_dyn_plt bald_layout_dyn.bald_layout_dyn_got bald_layout_dyn.bald_layout_dyn_copies MapLooks AllPaths
 open core.iter.adapters.enumerate core.slice.iter ParseRun
 set_option linter.unusedSimpArgs false
 namespace CopyRooms

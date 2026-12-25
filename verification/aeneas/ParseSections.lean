@@ -460,7 +460,7 @@ macro "failure " h:ident : tactic =>
 open bald_input_parse_tables in
 theorem steps_ok {nm : Str} {d : Slice Std.U8} {e l names policy} {it back s ns y} (one : OneExtra l.val) {k}
     (at_ : Before l k it) (seen : Seen l.val k s) (old : ∀ (j : Nat) x, j < k → l.val[j]? = some x → Checked names x)
-    (h : walk_sections_loop.body (σ := σ) nm d e l names policy it back s ns = ok y) :
+    (h : walk_sections_loop.body nm d e l names policy it back s ns = ok y) :
     (∃ it' back' s' ns', y = .cont (it',back',s',ns') ∧ k < l.val.length ∧ Before l (k+1) it' ∧ Seen l.val (k+1) s' ∧
       ∀ (j : Nat) x, j < k+1 → l.val[j]? = some x → Checked names x) ∨
     ∃ z, y = .done z ∧ ∀ t, z = .Ok (.Object t) → Seen l.val l.val.length t ∧
@@ -602,7 +602,7 @@ theorem steps_ok {nm : Str} {d : Slice Std.U8} {e l names policy} {it back s ns 
 open bald_input_parse_tables in
 theorem loop_seen {nm : Str} {d : Slice Std.U8} {e l names policy} {it back s ns z} (one : OneExtra l.val)
     (at_ : Before l 0 it) (seen : Seen l.val 0 s)
-    (h : walk_sections_loop (σ := σ) it back nm d e l names policy s ns = ok (.Ok (.Object z))) :
+    (h : walk_sections_loop it back nm d e l names policy s ns = ok (.Ok (.Object z))) :
     Seen l.val l.val.length z ∧ ∀ x ∈ l.val, Checked names x := by
   unfold walk_sections_loop at h
   refine loop_ok
@@ -626,6 +626,7 @@ theorem loop_seen {nm : Str} {d : Slice Std.U8} {e l names policy} {it back s ns
       exact rest
 
 open bald_input_parse_tables in
+omit [Calls σ] in
 theorem walk_ok {storage} {nm : Str} {headers policy z} (one : OneExtra headers.sections.val)
     (h : walk_sections (σ := σ) storage nm headers policy = ok (.Ok (.Object z))) :
     Seen headers.sections.val headers.sections.val.length z ∧ ∀ x ∈ headers.sections.val, Checked headers.shstrtab x := by
@@ -768,6 +769,7 @@ theorem Repaired.kept {x y : Shdr} (h : Repaired x y) (p : x.sh_addralign.val = 
   rw [this]
 
 open bald_input_parse_tables in
+omit [Calls σ] in
 theorem scan_ok {storage} {nm : Str} {headers headers' policy z}
     (one : OneExtra headers.sections.val)
     (h : scan_sections (σ := σ) storage nm headers policy = ok (.Ok (.Object z),headers')) :

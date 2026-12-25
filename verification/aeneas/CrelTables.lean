@@ -272,6 +272,7 @@ theorem addend_ok {kind : Std.U32} {f : Slice Std.U8} {v : Std.I64} (size : f.va
   exact signed_ok size width_ small signs
 
 #print axioms retained_ok
+#print axioms addend_ok
 #print axioms decode_ok
 
 end bald_input_parse

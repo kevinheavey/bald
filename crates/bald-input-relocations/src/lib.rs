@@ -12,7 +12,7 @@ use bald_par::Par;
 use bald_reloc_records::Relocations;
 use bald_reloc_records::bounds::{Walked, check_allocated};
 use lazy::{LazyEncoding, LazyRelocations};
-use rayon::iter::IndexedParallelIterator;
+use rayon::iter::{IndexedParallelIterator, ParallelIterator};
 use std::mem::MaybeUninit;
 /// Parsed relocation tables: per-section slices, allocated/note GC capacity,
 /// and non-allocated explicit CREL/profile REL tables left encoded
@@ -453,15 +453,37 @@ fn check_deferred(par: &Par, name: &str, symbols: u32, tables: &[(Relocations<'_
 fn check_one(name: &str, symbols: u32, &(table, checked, size): &(Relocations<'_>, bool, u64)) -> Result<()> {
     Walked::scan(&table, |_| {}).check(name, symbols, checked, size)
 }
+fn threads() -> usize {
+    rayon::current_num_threads()
+}
 /// The first table with a bad row.
 #[inline(always)]
 fn first_bad(par: &Par, name: &str, symbols: u32, tables: &[(Relocations<'_>, bool, u64)]) -> Option<usize> {
-    let total: usize = tables.iter().map(|(table, _, _)| table.len()).sum();
-    if total >= 1 << 16 && rayon::current_num_threads() > 1 {
-        par.iter(tables).with_min_len(64).position_first(|table| check_one(name, symbols, table).is_err())
-    } else {
-        tables.iter().position(|table| check_one(name, symbols, table).is_err())
+    let mut total = 0usize;
+    for (table, _, _) in tables {
+        // Tables can share rows, so nothing bounds the sum. It only chooses how to search.
+        total = total.wrapping_add(table.len());
     }
+    let many = total >= 1 << 16 && threads() > 1;
+    if many {
+        return first_bad_in_parallel(par, name, symbols, tables);
+    }
+    for (i, table) in tables.iter().enumerate() {
+        if check_one(name, symbols, table).is_err() {
+            return Some(i);
+        }
+    }
+    None
+}
+fn first_bad_in_parallel(
+    par: &Par,
+    name: &str,
+    symbols: u32,
+    tables: &[(Relocations<'_>, bool, u64)],
+) -> Option<usize> {
+    let bad =
+        par.iter(tables).with_min_len(64).enumerate().find_first(|(_, table)| check_one(name, symbols, table).is_err());
+    bad.map(|(i, _)| i)
 }
 fn parse_impl<'link, const LLD: bool>(
     par: &Par,

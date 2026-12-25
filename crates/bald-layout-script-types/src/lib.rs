@@ -524,7 +524,7 @@ impl OutSecs {
         if self.append_descriptions {
             return self.get_default_sec(name, flags, sh_type);
         }
-        if self.by_name.get(name).is_some_and(|id| self.secs[*id].script_index().is_some()) {
+        if self.primary_section(name).is_some_and(|id| self.secs[id].script_index().is_some()) {
             if let Some(index) = self
                 .secs
                 .iter()

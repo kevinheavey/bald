@@ -469,7 +469,9 @@ impl VersionScript {
     }
     /// Section export entries are patterns, independent of script lexer syntax.
     pub fn append_export_patterns(&mut self, version: &[u8], names: Vec<Vec<u8>>) -> bald_error_core::Result<()> {
-        let mut tokens = vec![Tok::Word(version.into()), Tok::LBrace];
+        // As in GNU ld, an empty version makes the node anonymous.
+        let mut tokens = if version.is_empty() { Vec::new() } else { vec![Tok::Word(version.into())] };
+        tokens.push(Tok::LBrace);
         if !names.is_empty() {
             tokens.extend([Tok::Word(b"global".as_slice().into()), Tok::Colon]);
             for name in names {

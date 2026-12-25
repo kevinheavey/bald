@@ -126,7 +126,7 @@ private theorem passed {b : Bool} {reason : String} {u : Unit} (ok : Relr.Elf.ne
   · cases ok
   · rfl
 
-private theorem little (b : ByteArray) (p n : Nat) : ({} : Relr.Elf.Format).number b p n = number b p n :=
+private theorem plain_format (b : ByteArray) (p n : Nat) : ({} : Relr.Elf.Format).number b p n = number b p n :=
   Relr.Elf.Format.number_little _ b p n rfl
 
 theorem flagged_holds {b : ByteArray} {s : Relr.Elf.Objects.Section} {nm'} (flag : s.flags &&& 0x800 ≠ 0)
@@ -165,7 +165,7 @@ theorem flagged_streamed {b : ByteArray} {s : Relr.Elf.Objects.Section} {nm'} {r
   replace long := passed long
   replace one := passed one
   have header : ({} : Relr.Elf.Format).compression = 24 := rfl
-  simp only [little,header,Nat.reduceMul,Nat.reduceSub,decide_eq_true_eq,beq_iff_eq,← data,extract_drop,bytes_size,ge_iff_le] at long one expands small align
+  simp only [plain_format,header,Nat.reduceMul,Nat.reduceSub,decide_eq_true_eq,beq_iff_eq,← data,extract_drop,bytes_size,ge_iff_le] at long one expands small align
   have kind' : x.sh_type.val ≠ 8 := by
     intro e
     rw [kind] at e
@@ -425,11 +425,59 @@ inductive Collected (r : Rewriter (σ := σ)) : Overrides (σ := σ) → Prop
   | none {o} : Overrides.Insts.CoreDefaultDefault.default = ok o → Collected r o
   | more {o o' par i p} : Collected r o → Rewriter.rewrite r par i = ok (.Ok (some p)) → Overrides.set o p = ok o' → Collected r o'
 
-/-- What is assumed of two functions that are not translated. The check of the streams that are kept for later finds one that the
+theorem vec_next {T : Type} {it it' : alloc.vec.into_iter.IntoIter T} {o} (h : alloc.vec.into_iter.IteratorIntoIter.next it = ok (o,it')) :
+    o = none ∨ ∃ x, o = some x ∧ it.val = x :: it'.val := by
+  unfold alloc.vec.into_iter.IteratorIntoIter.next at h
+  split at h
+  · cases same h; exact .inl rfl
+  · rename_i x xs is
+    cases same h
+    exact .inr ⟨x,rfl,is.trans (by simp)⟩
+
+/-- The check of the streams that are kept for later fails for one that cannot be read. -/
+theorem check_tells {r : Rewriter (σ := σ)} {o} : Every (Rewriter.check_deferred r o) fun z => ∀ e, z = .Err e → ∃ i e, Overrides.bytes o i = ok (some (.Err e)) := by
+  unfold Rewriter.check_deferred
+  refine .step fun v _ => .step fun it _ z run => ?_
+  unfold Rewriter.check_deferred_loop at run
+  refine loop_ok (fun _ => True) (fun it => it.val.length) (fun z => ∀ e, z = .Err e → ∃ i e, Overrides.bytes o i = ok (some (.Err e))) ?_ ?_ _ _ trivial run
+  · intro it y _ step
+    refine ⟨trivial,?_⟩
+    unfold Rewriter.check_deferred_loop.body at step
+    peel step with n next
+    obtain ⟨o,it'⟩ := n
+    obtain rfl | ⟨i,rfl,cut⟩ := vec_next next
+    · cases same step
+    peel step with b read
+    have shorter : it'.val.length < it.val.length := by rw [cut]; simp
+    cases b with
+    | none => cases same step; exact shorter
+    | some b =>
+      peel step with c named
+      peel step with cf went
+      cases cf with
+      | Continue _ => cases same step; exact shorter
+      | Break _ => peel step with _r _e; cases same step
+  · intro it z _ step
+    unfold Rewriter.check_deferred_loop.body at step
+    peel step with n next
+    obtain ⟨o,it'⟩ := n
+    obtain rfl | ⟨i,rfl,cut⟩ := vec_next next
+    · cases same step; exact nofun
+    peel step with b read
+    cases b with
+    | none => cases same step
+    | some b =>
+      peel step with c named
+      peel step with cf went
+      cases b with
+      | Err e => exact fun _ _ => ⟨i,e,read⟩
+      | Ok v => cases same named; cases same went; cases same step
+
+/-- What is assumed of the parts that are not translated. A stream that is kept for later and cannot be decoded is one that the
 reference cannot expand. The parallel path, for a file of 2 MiB with two large streams, fails for one of the reasons of the serial path. -/
 structure Restores (σ : Type) [Foreign σ] [Calls σ] : Prop where
   decodes : Decodes σ
-  deferred : ∀ {r : Rewriter (σ := σ)} {o e}, Collected r o → Rewriter.check_deferred r o = ok (.Err e) →
+  deferred : ∀ {r : Rewriter (σ := σ)} {o i e}, Collected r o → Overrides.bytes o i = ok (some (.Err e)) →
     ∃ i x raw legacy s a, Opens r i x raw legacy ∧ compressed_stream raw x legacy r.inputs.elf32 r.inputs.lld = ok (.Ok (s,a)) ∧ ¬Sound s
   groups : ∀ {r : Rewriter (σ := σ)} {par gs o o' e}, Collected r o → Rewriter.rewrite_groups r par gs o = ok (.Err e,o') →
     (∃ par i e, Rewriter.rewrite r par i = ok (.Err e)) ∨ ∃ o e, Collected r o ∧ Rewriter.check_deferred r o = ok (.Err e)
@@ -437,7 +485,8 @@ structure Restores (σ : Type) [Foreign σ] [Calls σ] : Prop where
 theorem deferred_refuses (restores : Restores σ) {d : Slice Std.U8} {f : FileInfo} {r : Rewriter (σ := σ)} (known : Rewrites d f r) {o e}
     (had : Collected r o) (h : Rewriter.check_deferred r o = ok (.Err e)) : Malformed (bytes d.val) f := by
   by_contra fine
-  obtain ⟨i,x,raw,legacy,s,a,opens,run,bad⟩ := restores.deferred had h
+  obtain ⟨_,_,unread⟩ := check_tells _ h _ rfl
+  obtain ⟨i,x,raw,legacy,s,a,opens,run,bad⟩ := restores.deferred had unread
   obtain ⟨_,_,is,sound⟩ := opens_sound known fine opens _ run
   cases is
   exact bad sound

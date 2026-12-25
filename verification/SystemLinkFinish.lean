@@ -107,15 +107,55 @@ def stage (o : LinkFinish.Options) (x : Image) : LinkFinish.Stage where
 
 /-! ## Before the link -/
 
+/-- The first section `.exports` of an object, which `--version-exports-section` reads. GNU ld looks at no other. -/
+def exportsAt (o : ObjectFile) : Option Nat := o.sections.findIdx? (·.name == ".exports")
+
+/-- Mark this section as one to leave out. -/
+def withoutExports (o : ObjectFile) (b : ByteArray) : ByteArray :=
+  match exportsAt o with
+  | none => b
+  | some i =>
+    let f := o.machine.format
+    let head := f.sections b + f.section_*i
+    LinkFinish.patch b (head+8) f.word ((f.readSection b i head).flags ||| 0x80000000) f
+
+/-- The patterns in it, each of which ends with a zero byte. -/
+def exportPatterns (o : ObjectFile) : List (List Nat) :=
+  match exportsAt o with
+  | none => []
+  | some i =>
+    let f := o.machine.format
+    let s := f.readSection o.bytes i (f.sections o.bytes + f.section_*i)
+    if s.kind == 8 then [] else
+      (((o.bytes.extract s.start (s.start+s.size)).toList.map UInt8.toNat).splitOn 0).filter (!·.isEmpty)
+
+/-- For `--version-exports-section`: the version script with one more version, which has the names of these patterns.
+All other names are local. An empty version only selects names. -/
+def exporting (s : VersionScript) (version : String) (patterns : List (List Nat)) : Result VersionScript := do
+  let v := letters version
+  if v.isEmpty then
+    require (!s.active) "the empty version of --version-exports-section cannot be combined with a version script"
+  else
+    require (LinkReference.Dynamic.versionNameOk v) s!"invalid version for --version-exports-section: {version}"
+    require (!s.nodes.any (·.name == v)) s!"--version-exports-section repeats version {version}"
+    require (!s.rules.any (·.version.isEmpty)) "--version-exports-section cannot be combined with a version script without versions"
+  let rules ← patterns.mapM fun p => do return ⟨v,false,← LinkReference.Dynamic.VersionPattern.parse false false p⟩
+  return {s with
+    active := true
+    nodes := s.nodes ++ if v.isEmpty then [] else [⟨v,[],false⟩]
+    rules := s.rules ++ rules ++ [⟨v,true,.glob [.star]⟩]}
+
 /-- An object without the parts that nothing loads, but still with its ELF header. The sections and symbols have
 been read. -/
 def slim (f : LinkFinish.Options) (o : ObjectFile) : ObjectFile :=
-  if f.loadedOnly then {o with bytes := o.bytes.extract 0 64} else o
+  if f.loadedOnly && f.exports.isNone then {o with bytes := o.bytes.extract 0 64} else o
 
 /-- Apply the options that change the names of an input. -/
 def edit (f : LinkFinish.Options) (o : Options) (name : String) (hide : Bool) (b : ByteArray) : Result ObjectFile := do
   let changed ← if f.wrap.isEmpty && !hide then pure none else LinkFinish.Options.plain {f with wrapOwn := o.lazy} name hide b
-  slim f <$> Resolved.plain o <$> ObjectFile.read name (changed.getD b)
+  let b := changed.getD b
+  let b ← if f.exports.isNone then pure b else (withoutExports · b) <$> ObjectFile.read name b
+  slim f <$> Resolved.plain o <$> ObjectFile.read name b
 
 /-- The name that GNU ld looks for in place of this one with `--wrap`, for a library or for the target of `--defsym`.
 LLD changes only the references of objects. -/

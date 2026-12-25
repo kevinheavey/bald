@@ -22,6 +22,21 @@ fn malformed_globs_fail_the_link() {
         assert!(!output.status.success(), "{option}");
         assert!(stderr.contains("invalid glob pattern, unmatched '['"), "{option}: {stderr}");
     }
+    // Half an escape is an error too, even without a wildcard.
+    for option in [
+        "--shuffle-sections=x\\=1",
+        "--undefined-glob=x\\",
+        "--undefined-glob=x*\\",
+        "--warn-backrefs-exclude=x\\",
+        "--compress-sections=x\\=zlib",
+        "--why-live=x\\",
+    ] {
+        let (_, output) = t.link(&["-flavor", "ld.lld", option]);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "{option}");
+        assert!(stderr.contains("invalid glob pattern, stray '\\'"), "{option}: {stderr}");
+    }
+    t.link_ok(&["-flavor", "ld.lld", "--undefined-glob=x\\\\"]);
     // LLD reads the level with getAsInteger(0, unsigned): radix prefixes
     // count, a leading zero means octal, and an empty level is an error.
     for level in ["x", "", "00009", "0b2", "4294967296"] {

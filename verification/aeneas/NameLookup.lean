@@ -189,11 +189,11 @@ theorem route_total (s : Slice Std.U8) : ∃ w, name_route_hash s = ok w := by
       simp only [none_,ite_false,load,lift,uncurry,bind_ok,bind_tc_ok]
       exact finish_total _ _
 
-private theorem key_read (keys : NameHashKeys) (i : Std.Usize) (h : i.val < 1026) : ∃ x, Array.index_usize keys i = ok x := by
+theorem key_read (keys : NameHashKeys) (i : Std.Usize) (h : i.val < 1026) : ∃ x, Array.index_usize keys i = ok x := by
   obtain ⟨x,run,_⟩ := Straight.result (Array.index_usize_spec keys i (by simpa using h))
   exact ⟨x,run⟩
 
-private theorem confirm_total (keys : NameHashKeys) (s : Slice Std.U8) (short : s.val.length < 16) : ∃ w, short_confirm keys s = ok w := by
+theorem confirm_total (keys : NameHashKeys) (s : Slice Std.U8) (short : s.val.length < 16) : ∃ w, short_confirm keys s = ok w := by
   have len : (Slice.len s).val = s.val.length := by simp [Slice.length]
   obtain ⟨a,ha⟩ : ∃ a, (if Slice.len s ≥ 8#usize then do
       let o ← core.slice.Slice.first_chunk 8#usize s

@@ -1,3 +1,4 @@
+import ReturnsSmall
 import ReaderSlots
 import GroupFill
 import ParseSymbolErrors
@@ -71,6 +72,7 @@ theorem index_mut_keeps {T : Type} {s : Slice T} {i} : Every (Slice.index_mut_us
   exact .step fun _ _ => .value fun w => by simp
 
 set_option maxHeartbeats 4000000 in
+omit [Calls σ] in
 theorem range_step_tells {a b c slots tables e lz first nm sections names lengths hinter hints sum n} {it : Enumerate (IterMut SectionClass)} {back}
     (size : it.iter.slice.val.length = n) (keeps : Keeps n back) :
     Every (classify_range_loop.body (σ := σ) a b c slots tables e lz first nm sections names lengths it back hinter hints sum)
@@ -118,13 +120,18 @@ theorem range_step_tells {a b c slots tables e lz first nm sections names length
         rfl,by first | assumption | exact Nat.le_succ _⟩
     | exact ⟨fun _ _ => unordered ‹_› ‹_› ‹_› ‹_› ‹_› ‹_›,on _ _ size',by first | rfl | assumption⟩
 
+/-- What holds for the value of a call holds for its result. -/
+theorem kept_by {α : Type} {m : Result α} {P : α → Prop} {r} (h : Yields m P) (run : m = ok r) : P r := by
+  obtain ⟨x,again,is⟩ := h
+  exact same (again.symm.trans run) ▸ is
+
 /-- What is assumed of the parallel classification of an object with 8192 sections or more: it refuses what the loop
-refuses and keeps the number of classes, as `mark_stabstr` does. -/
+refuses and keeps the number of classes. -/
 structure Chunked (σ : Type) [Foreign σ] [Calls σ] : Prop where
   chunks : ∀ {par q per classes hints r}, classify_chunks (σ := σ) par q per classes hints = ok r →
     (∀ e, r.1 = .Err e → Unordered q.names.sections) ∧ r.2.1.val.length = classes.val.length
-  strings : ∀ {classes headers names r}, SectionClass.mark_stabstr (σ := σ) classes headers names = ok r → r.2.val.length = classes.val.length
 
+omit [Calls σ] in
 theorem range_tells {q : Inputs (σ := σ)} {first classes hints} :
     Every (classify_range (σ := σ) q first classes hints) fun r =>
       (∀ e, r.1 = .Err e → Unordered q.names.sections) ∧ r.2.1.val.length = classes.val.length := by
@@ -210,7 +217,7 @@ theorem classify_tells (chunked : Chunked σ) {par storage} {q : Object (σ := �
   · refine .next (Q := fun r => r.1.val.length = q.names.sections.val.length) ?_ ?_
     · refine .either (fun _ => ?_) fun _ => .value size'
       refine .step fun r marked => ?_
-      have := chunked.strings marked
+      have := kept_by stabs_yields marked
       obtain ⟨n,cs'⟩ := r
       exact .step fun _ _ => .value (this.trans size')
     · rintro ⟨cs',sum'⟩ size''

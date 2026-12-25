@@ -104,27 +104,26 @@ pub fn version_exports<'link>(
     args: &bald_args_elf::ElfArgs,
     files: &mut [bald_input_types::FileRef<'link>],
 ) -> anyhow::Result<Option<bald_args_elf::ElfArgs>> {
-    let Some(version) = args.dynamic.version_exports_section.as_ref() else {
+    // GNU ld keeps the sections with -r, for the final link to read.
+    let Some(version) = args.dynamic.version_exports_section.as_ref().filter(|_| !args.output_kind.is_relocatable())
+    else {
         return Ok(None);
     };
+    // Parsing classified names by the version script alone.
+    storage.invalidate_name_classes();
     let mut names = Vec::new();
     for file in files {
-        let mut sections = None;
-        for (index, section) in file.sections.iter().enumerate() {
-            if file.section_name(section) != b".exports" {
-                continue;
-            }
-            let bytes = file.section_bytes(index)?;
-            for name in bytes.split(|&byte| byte == 0).filter(|name| !name.is_empty()) {
-                names.push(name.to_vec());
-            }
-            sections.get_or_insert_with(|| file.sections.to_vec())[index].sh_flags |= bald_elf_types::SHF_EXCLUDE;
-        }
-        if let Some(sections) = sections {
-            let mut object = (**file).clone();
-            object.sections = storage.retain(sections);
-            *file = storage.retain_no_drop(object);
-        }
+        // GNU ld reads only the first of several.
+        let Some(index) = file.sections.iter().position(|section| file.section_name(section) == b".exports") else {
+            continue;
+        };
+        let bytes = file.section_bytes(index)?;
+        names.extend(bytes.split(|&byte| byte == 0).filter(|name| !name.is_empty()).map(<[u8]>::to_vec));
+        let mut sections = file.sections.to_vec();
+        sections[index].sh_flags |= bald_elf_types::SHF_EXCLUDE;
+        let mut object = (**file).clone();
+        object.sections = storage.retain(sections);
+        *file = storage.retain_no_drop(object);
     }
     let mut output = args.clone();
     let versions = output.dynamic.version_script.get_or_insert_with(Default::default);

@@ -35,7 +35,7 @@ inductive Claiming (t : Table) (seg : List Entry) : List (Std.Usize × Std.Usize
   | refuse {ps taken c admitted out c' q} {off i : Std.Usize} : i ∉ taken → seg[off.val]? = some q → Chosen.admits c t q i = ok (false,admitted) →
       Claiming t seg ps taken admitted out c' → Claiming t seg ((off,i) :: ps) taken c out c'
   | claim {ps taken c admitted noted before claimed out c' q kind ks} {off i : Std.Usize} : i ∉ taken → seg[off.val]? = some q → Chosen.admits c t q i = ok (true,admitted) →
-      noted.providers = admitted.providers → noted.contested = admitted.contested → Chosen.note_lld_pick noted t q i = ok before →
+      noted.providers = admitted.providers → noted.contested = admitted.contested ∧ noted.group_shadows = admitted.group_shadows → Chosen.note_lld_pick noted t q i = ok before →
       NamesOf (σ := σ) members m t i ks → After t.order i kind ks before claimed → (before.contested.1 = true → claimed.contested.1 = true) →
       Claiming t seg ps (taken ++ [i]) claimed out c' → Claiming t seg ((off,i) :: ps) taken c ((off,i) :: out) c'
 
@@ -76,7 +76,7 @@ structure Batch (t later : Table) (head : Std.Usize) (c : Chosen (σ := σ)) (qu
   onward : head.val ≤ head'.val
   inside : head'.val ≤ queue.val.length
   claims : ∃ picks last, Picks t flags 0 ((queue.val.take head'.val).drop head.val) picks ∧
-    Claiming members m t ((queue.val.take head'.val).drop head.val) picks [] c claimed last ∧ (∀ n, got c' n = got last n) ∧ c'.contested = last.contested
+    Claiming members m t ((queue.val.take head'.val).drop head.val) picks [] c claimed last ∧ (∀ n, got c' n = got last n) ∧ c'.contested = last.contested ∧ c'.group_shadows = last.group_shadows
   marks : flags'.val = claimed.foldl (fun l x => l.set x.2.val true) flags.val
   finds : ∃ found, List.Forall₂ (fun x es => Finds members names m rename why t c' flags' x.2 es) claimed found ∧ added = keep members m later found [] (claimed.map Prod.snd) found
   grows : queue'.val = queue.val ++ added.flatten

@@ -827,6 +827,42 @@ fn unique_pattern_keeps_matching_sections_apart() {
     );
 }
 
+/// `--version-exports-section` gives the names in `.exports` a version of their own, beside those of a version script.
+#[test]
+fn exports_section_adds_a_version_to_the_script() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "a.s",
+        ".globl foo, bar, scripted, other\n.text\nfoo: ret\nbar: ret\nscripted: ret\nother: ret\n\
+         .section .exports,\"\",@progbits\n.asciz \"foo\"\n.asciz \"ba*\"\n\
+         .section .exports,\"\",@progbits,unique,1\n.asciz \"other\"\n",
+    );
+    let script = t.write("versions", "V0 { global: scripted; };\n");
+    let script = script.to_str().unwrap().to_string();
+    let names = |args: &[&str]| {
+        let text = readelf_stdout(&["-W", "--dyn-syms"], &t.link_ok(args));
+        let mut names: Vec<_> = text
+            .lines()
+            .filter(|line| line.contains(" GLOBAL ") && !line.contains(" ABS "))
+            .filter_map(|line| Some(line.split_whitespace().last()?.to_string()))
+            .collect();
+        names.sort();
+        names
+    };
+    // As in GNU ld, only the first section of an object counts.
+    let alone = ["-shared", "--version-exports-section", "V1"];
+    assert_eq!(names(&alone), ["bar@@V1", "foo@@V1"]);
+    let both = ["-shared", "--version-exports-section=V1", "--version-script", &script];
+    assert_eq!(names(&both), ["bar@@V1", "foo@@V1", "scripted@@V0"]);
+    // An empty version only selects the names.
+    assert_eq!(names(&["-shared", "--version-exports-section="]), ["bar", "foo"]);
+
+    // With -r the section stays, for the final link to read.
+    let partial = readelf_stdout(&["-WS"], &t.link_ok(&["-r", "--version-exports-section=V1"]));
+    let section = partial.lines().find(|line| line.contains(" .exports ")).expect("a section .exports");
+    assert!(!section.contains(" E "), "the next link would drop {section}");
+}
+
 /// `--orphan-handling=discard` drops the sections a script never named —
 /// the same set ld drops, and no more.
 #[test]
