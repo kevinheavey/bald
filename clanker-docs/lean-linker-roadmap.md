@@ -533,7 +533,8 @@ given. Stream 85 should prove the first three:
 - `Interned`: no two globals share a name, and each symbol of a file has the global of its name. `Whole.single` and `Whole.names` in
   [BindNames](../verification/aeneas/BindNames.lean) prove it. Stream 81.
 - `Numbered`: section numbers fit in 32 bits, no two sections with contents share a new number (`Moved.own`), and the
-  reference defines no name of `commons` in an input section. Stream 83.
+  reference defines no name of `commons` in an input section. [ArrangeClaims](../verification/aeneas/ArrangeClaims.lean) proves it (`numbered`)
+  if Bald's tables are `Tidy`: rows only for sections with contents that Bald keeps, and `commons` only for COMMON symbols. Stream 83.
 - `own`: each name that Bald defines itself is one that the reference refuses to take as zero (`LinkReserved.ordinary`).
   [BindFinish](../verification/aeneas/BindFinish.lean) proves it for the globals that `settle` leaves (`finished`). Left is to
   carry it over to the globals of stage 85, which are another translation. Streams 81 and 85.
@@ -691,8 +692,9 @@ shows. It has a copy of the conditions, so change both together:
   - Sorts: [LaidOut](../verification/aeneas/LaidOut.lean) proves that `lay_out` (constructors) and `lay_out_reordered` (`.text` in GNU
     mode, `--sort-section` and the like) give each input of their list the offset of `offsets::assign` and change no other row.
     [SortedRows](../verification/aeneas/SortedRows.lean) derives from it that these are the slots (`rows_sorted`). Assumed: the list has all inputs
-    of the output section, each once, and `input_geometry` reads the size and alignment of the input. `place`, for ordering files, and
-    `apply_link_order` pair the inputs themselves, and this is assumed.
+    of the output section, each once. `geometry_exact` proves that the size and alignment are those of the section's header, for
+    links that delete no bytes from sections and inputs that were not compressed. `place`, for ordering files, and `apply_link_order`
+    pair the inputs themselves, and this is assumed.
   - 4,096 or more offsets of SHF_LINK_ORDER sections: the parallel loop with `rows[section.section().index()].offset = offset` in
     [lib.rs](../crates/bald-layout-bin-ordering/src/lib.rs) is assumed as a whole.
 - The COMMON symbols of a section are one block, and `s.commons` has the offsets that `pack_checked` gave them from the end of the
