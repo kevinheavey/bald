@@ -224,7 +224,7 @@ SecondTable	input-parse	input-relocations:src/lib.rs	slots[target] = *stored as 
 MissingThin	input-parse	input-storage:src/lib.rs	data.len() == MISSING_THIN_MEMBER.len() && data == MISSING_THIN_MEMBER	data.len() == MISSING_THIN_MEMBER.len()	[some true, some false]	[some true, some true]	ObjectErrors	object_refuses
 NullSection	input-parse	input-decompress:src/sections.rs	header.sh_type == SHT_NULL || kept(header.sh_flags)	header.sh_type == SHT_NULL && kept(header.sh_flags)	some true	some false	ContentsRefuse	contents_refuse
 PackedSize	input-parse	input-decompress:src/lib.rs	header.u64_le::<8>(), header.u64_le::<16>()	header.u64_le::<16>(), header.u64_le::<16>()	some (some 5)	some (some 1)	ContentsHeader	flagged_ok
-LinkOrder	input-parse	input-section-classify:src/lib.rs	shdr.sh_link as usize >= sections.len()	shdr.sh_link as usize > sections.len()	[some true, some false]	[some true, some true]	ClassRefuses	classify_tells
+LinkOrder	input-parse	input-section-classify:src/lib.rs	shdr.sh_link as usize >= sections.len()	shdr.sh_link as usize > sections.len()	[some true, some false]	[some true, some true]	ClassRange	range_step_tells
 FirstTarget	input-parse	input-relocations:src/lib.rs	filter(|header| target != 0 &&	filter(|header| target > 1 &&	[some false, some true]	[some false, some false]	ReaderErrors	headers_tell
 CrelPair	input-parse	elf-crel:src/lib.rs	value |= u64::MAX << (shift + 7);	value |= u64::MAX << (shift + 8);	some [(1, 4294967298, -4), (17, 4294967297, -4)]	some [(1, 4294967298, -132), (17, 8589934465, -132)]	CrelLeb	leb_ok
 CrelLongest	input-parse	elf-crel:src/lib.rs	payload != 0 && payload != 0x7f }	payload != 0 && payload != 0x3f }	some (9223372036854775808, 10)	none	CrelLeb	leb_ok
