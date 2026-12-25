@@ -148,7 +148,7 @@ theorem verdict_sound {files : Name → Option ByteArray} {words : List String} 
         rw [command]
         dsimp only [Option.map_some]
         rw [own]
-        simp only [id]
+        simp only [id,still,ite_true]
       refine ⟨_,c.request,found,fun o mo => ?_,?_⟩
       · refine select_from (P := fun o => num o.bytes 16 2 ≠ 3) _ (fun g hg p hp m hm => ?_) (by simp) o mo
         simpa using List.all_eq_true.mp (List.all_eq_true.mp (List.all_eq_true.mp libraries g hg) p hp) m hm
