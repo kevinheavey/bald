@@ -509,7 +509,8 @@ given. Stream 85 should prove the first three:
   that an option chose, `prepare_globals` takes all of them from `edges::stocked` (through `edges::proved`), and `EdgeStage.stocked_split` derives `Split`
   from it. It takes as given that `prepare_globals` passes this function the sections of the image and `.bss`, and passes the end on to
   `end_value`; that the last initialized section is writable; and that `.bss`, if it has bytes, is the first
-  zero-filled section, and otherwise there is none (`Described`). So it leaves out a `.bss` with contents in the file. For an image without
+  zero-filled section, and otherwise there is none (`Described`). So it leaves out a `.bss` with contents in the file,
+  where `edges::proved` keeps the values of the general code and `_edata` lies before `.bss`. For an image without
   data `Split` stays an assumption about the call of `Cursor::empty` ([EmptyData](../verification/aeneas/EmptyData.lean)). Stream 85.
 - `Sits`: writable data lies in its output section (stage 83's `Arranged.fits`), and a zero-filled part goes only to a zero-filled section.
 - The values for the ELF header, which only names such as `__ehdr_start` need.
