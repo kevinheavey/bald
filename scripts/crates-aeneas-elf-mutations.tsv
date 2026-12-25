@@ -495,6 +495,7 @@ PackedFlags	layout-bin-classify	src/lib.rs	flags: shdr.sh_flags, wx, align, adva
 StoredPlace	layout-bin-order	src/lib.rs	rows.set_offset(input, offset);	rows.set_offset(input, offset | 1);	some [(1, 4, 0), (0, 2, 8), (1, 3, 16)]	some [(1, 4, 1), (0, 2, 9), (1, 3, 17)]	StoredOffsets	store_exact
 LinkedOrder	layout-bin-order	src/lib.rs	(row.last, row.rank, (row.offset, row.input))	(row.last, row.offset, (row.rank, row.input))	some [1, 2, 3]	some [2, 1, 3]	LinkedSort	sort_exact
 LinkedKey	layout-bin-order	src/lib.rs	(self.address.wrapping_add(offset), self.rank)	(self.rank, offset)	[some (108, 3), some (3, 8)]	[some (3, 8), some (3, 8)]	LinkedSort	key_address
+RowWrite	layout-bin-order	src/lib.rs	self[input.file().index()][input.section().index()].offset = offset;	self[input.file().index()][input.section().index()].offset = offset | 1;	some [[(9, 0), (8, 4)], [(7, 0), (9, 16)]]	some [[(9, 0), (8, 4)], [(7, 0), (9, 17)]]	StoredRows	writes_exact
 AssignOffset	layout-bin-serial	arithmetic:src/offsets.rs	input.0 = offset;	input.0 = offset + input.0;	some ([0, 8, 8, 13], 14)	some ([3, 8, 13, 14], 14)	OffsetAssign	assign_exact
 CommonStep	layout-common-storage	src/lib.rs	offsets.push((global, offset));	offsets.push((global, end));	some ([64, 128, 172], 174, 128)	some ([17, 95, 171], 174, 128)	CommonPack	pack_exact
 CommonAlign	layout-common-storage	src/lib.rs	max_align = max_align.max(align);	max_align = align;	some ([64, 128, 172], 174, 128)	some ([64, 128, 172], 174, 4)	CommonPack	pack_exact
