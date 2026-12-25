@@ -806,9 +806,8 @@ These say more about single steps:
   [FrameServed](../verification/aeneas/FrameServed.lean)). `FrameServed.found` proves the rest from this:
   the only relocation of an FDE is that of its code address, and the CIE in the output has the bytes of the reference's one.
   The static reference refuses inputs with exception tables (LSDA and personality pointers), so the claim does not cover them.
-- `sort_by_position` in `bald-bucket-sort` leaves a sorted permutation of the rows. It scatters
-  into uninitialized memory. [ScatterSlots](../verification/aeneas/ScatterSlots.lean) proves the slots.
-  `Vec::dedup_by_key` keeps rows with different addresses. Both are `Sorts` in `FrameStored`.
+- That `sort_by_position` leaves a sorted permutation of the rows is [proved](aeneas.md#small-crates-from-one-catalog) (`SortedItems.rows_sorted`), and is still to
+  be joined with this claim. `Vec::dedup_by_key` keeps rows with different addresses. Both are `Sorts` in `FrameStored`.
 - No live FDE has an empty range. The reference refuses such inputs ([FrameInputs](../verification/aeneas/FrameInputs.lean)),
   and Bald leaves those FDEs out of the header.
 

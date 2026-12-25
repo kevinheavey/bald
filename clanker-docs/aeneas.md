@@ -1112,9 +1112,12 @@ The suite replaced 379 Kani harnesses:
 - [ScatterSlots](../verification/aeneas/ScatterSlots.lean): the stable parallel
   scatter gives every item its own slot. The slots cover the output, buckets are in
   order, and equal buckets keep the input order, for any number of chunks, items and
-  buckets (Kani checked two chunks of two). `Plan::count` and
-  `PositionedRow::destinations` are not extracted. The proof covers the step they
-  share, `advance`, run over each chunk's buckets.
+  buckets (Kani checked two chunks of two).
+- [SortedItems](../verification/aeneas/SortedItems.lean): `sort_by_position` returns the items in order, a permutation of what it got (`sort_ok`), for
+  up to 2^32 items, any number of threads and any way that Rayon splits the work. The order has to be a strict weak order, and the position must not contradict
+  it. `rows_sorted` says so for the rows of `.eh_frame_hdr`, and `witness` is an example. Its steps are the scatter for many threads (`scatter_ok`), the ranges
+  that are sorted by themselves (`distribute_ok`) and the version for one thread (`SortSerial`). Vectors that nobody has filled yet are vectors of options, and
+  the proof shows that all are filled at the end. Assumed: after the join of the scatter's threads, memory holds what each of them wrote (`place` in the catalog).
 - [MemberTrailer](../verification/aeneas/MemberTrailer.lean): the archive members
   saved in a replacement record read back in order, for any number and length (Kani
   checked two short ones). The reader accepts nothing but the empty trailer and what
@@ -1506,7 +1509,8 @@ Lean reports.
   series of 60 operations. Some keys were equal but not identical. For the heap this compared only the keys, since either of two
   equal items may come first. `as_slice` was not compared.
 - A closure over `&mut` items returns what it leaves in them. The script turns its `Fn` instance
-  into `Writes`, and `for_each` puts each result back in its own place.
+  into `Writes`, and `for_each` puts each result back in its own place. The same goes for a vector of `&mut` items that `into_iter` consumes
+  (`into_iter.lent`), if the caller reads the items afterwards.
 - The model runs a closure on every item, also where Rayon stops early. So it may fail where Rust
   returns, and never the other way round.
 - `try_for_each` has a result in the model only if every call succeeds. Rust does not say which
