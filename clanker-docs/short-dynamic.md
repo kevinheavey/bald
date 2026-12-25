@@ -40,8 +40,12 @@ It reaches 1,534 lines of code and 497 of comments, static programs included.
   has premises that aren't proved yet: only references and tentative definitions of the name in the objects, and no other library with a version of the same name. glibc doesn't
   compare libraries, but the detailed description does.
 - [ShortSeenProofs](../verification/ShortSeenProofs.lean): both give a name the same visibility, the strictest one that any object asks for (`seen_same`).
+- [ShortTextProofs](../verification/ShortTextProofs.lean): the row of an exported name with a plain name has the name, version, binding and visibility that the short description asks for
+  (`exported_text`).
+- [ShortPresentProofs](../verification/ShortPresentProofs.lean): with that, such a row says all that others have to know about the definition (`Loaded.presents`): its address, kind and size too.
+  The hash tables lead to it (`complete_row`).
 
-Still open are the premises of the clause `names`, the exported names as a whole, copies, and the step from there to `runs`.
+Still open are the premises of these theorems, exported names like `f@V`, that nothing else is exported, copies, and the step from there to `runs`.
 
 The work on the proof shows where the detailed description is too weak. It accepted these files, which glibc 2.39 can't run or runs wrongly:
 
