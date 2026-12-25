@@ -165,6 +165,7 @@ dependencies = [
  "bald-args-pe-defaults",
  "bald-args-pe-gnu",
  "bald-args-pe-options",
+ "bald-args-plain",
  "bald-args-remap",
  "bald-args-script",
  "bald-args-spelling",
@@ -749,6 +750,7 @@ dependencies = [
  "bald-args-z-words",
  "bald-input-script",
  "bald-native-argv",
+ "bald-script-name",
  "bald-version-script",
 ]
 
