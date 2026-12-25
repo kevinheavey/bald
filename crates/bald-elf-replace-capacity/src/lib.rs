@@ -90,3 +90,17 @@ pub fn check(
     }
     Ok(())
 }
+
+/// Say how much of each patch segment is used, for `--stats`.
+pub fn report(stats: bool, state: &State) {
+    use std::io::Write as _;
+    if !stats {
+        return;
+    }
+    let of = |area: bald_elf_replace_spans::cursor::Area| format!("{} of {}", area.used(), area.capacity());
+    let (code, constants, data, relocated) = (of(state.code), of(state.rodata), of(state.data), of(state.relro));
+    let _ = writeln!(
+        std::io::stderr(),
+        "bald: patch segments: code {code}, read-only {constants}, data {data}, relocated {relocated} bytes"
+    );
+}

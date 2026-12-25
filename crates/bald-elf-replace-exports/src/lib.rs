@@ -81,14 +81,18 @@ pub fn crossing(
     }
 }
 
+/// The version script, the archives of `--exclude-libs`, and whether the command line names an input itself.
+pub type Withholding<'a> =
+    (&'a Option<Arc<bald_version_script::VersionScript>>, &'a [String], &'a dyn Fn(&str) -> bool);
+
 /// The names that objects of a patch placed in `state` bring into the image and that it does not export, though they are
-/// global: `scripted` are those that a version script makes local.
+/// global.
 pub fn withheld(
-    state: &bald_elf_replace_state::State,
+    (image, state): (&Image<'_>, &bald_elf_replace_state::State),
     changed: &[Changed<'_>],
-    scripted: &rustc_hash::FxHashSet<Vec<u8>>,
-    (libraries, eager): (&[String], &dyn Fn(&str) -> bool),
+    (script, libraries, eager): Withholding<'_>,
 ) -> Vec<Vec<u8>> {
+    let scripted = scripted((script, false, image), changed);
     let mut names = Vec::new();
     for c in changed {
         let Some(placed) = state.objects.iter().find(|object| object.key == c.key) else { continue };

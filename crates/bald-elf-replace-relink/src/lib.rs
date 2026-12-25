@@ -757,8 +757,7 @@ fn place(
         }
         exports::crossing(&parsed, changed, (attempt.lld, attempt.excluded, &directly))?;
         if attempt.localizes {
-            let objects = changed.iter().map(|c| &c.object);
-            bald_elf_replace_localized::assigned(par, &parsed, objects, &attempt.assigned)?;
+            bald_elf_replace_localized::assigned(par, &parsed, changed.iter().map(|c| &c.object), &attempt.assigned)?;
         }
         let replan = bald_elf_replace_replan::Slot::default();
         let names = 'plan: loop {
@@ -923,9 +922,8 @@ fn place(
     let changed = checked.changes();
     shelf.others.none_wanted(par, &patched.unexported)?;
     if !attempt.lld && parsed.dynsym.is_some() {
-        let scripted = exports::scripted((&attempt.script, attempt.lld, &parsed), changed);
-        let withheld = exports::withheld(&patched.state, changed, &scripted, (attempt.excluded, &directly));
-        shelf.others.none_withheld(par, withheld)?;
+        let names = (&attempt.script, attempt.excluded, &directly as _);
+        shelf.others.none_withheld(par, exports::withheld((&parsed, &patched.state), changed, names))?;
     }
     let placed = patched.state.objects.iter().filter(|object| changed.iter().any(|c| c.key == object.key));
     let placed = placed.flat_map(|object| &object.names).map(|name| (name.name.as_slice(), name.visibility)).collect();
@@ -989,14 +987,7 @@ fn place(
     let saved = provisional.write_and_publish(par, &state, cache_path, attempt.parallel, cache, write)?;
     timer.phase("replace-write");
     commit(par, cache, &attempt.changes, &dirty, saved.and_then(|record| record.revision));
-    if attempt.stats {
-        let of = |area: bald_elf_replace_spans::cursor::Area| format!("{} of {}", area.used(), area.capacity());
-        let (code, constants, data, relocated) = (of(state.code), of(state.rodata), of(state.data), of(state.relro));
-        let _ = writeln!(
-            std::io::stderr(),
-            "bald: patch segments: code {code}, read-only {constants}, data {data}, relocated {relocated} bytes"
-        );
-    }
+    capacity::report(attempt.stats, &state);
     if saved.is_some()
         && let Some(update) = update
     {
