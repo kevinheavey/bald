@@ -9,6 +9,19 @@ open bald_args_tables.hint (Hint)
 namespace CommandRequests
 variable {σ : Type} [Foreign σ]
 
+/-- What the reference does for the options in `hints`. It ignores all but these. -/
+def hinted : Hint → State → State
+  | .ListInputs, s => s.reports fun r => {r with trace := r.trace + 1}
+  | .ListCollected, s => s.reports ({· with collected := true})
+  | .HideCollected, s => s.reports ({· with collected := false})
+  | .ListMemory, s => s.reports ({· with memory := true})
+  | .WarnStack, s | .WarnStackObjects, s => s.reports ({· with stackWarning := true})
+  | .AllowStack, s => s.reports ({· with stackWarning := false})
+  | .StackIsNoError, s => s.reports ({· with stackError := false})
+  | .WarnWritableCode on, s => s.reports ({· with codeWarning := on})
+  | .WritableCodeIsNoError, s => s.reports ({· with codeError := false})
+  | _, s => s
+
 /-- What the reference does for the options in `requests`. -/
 def answered : Request → State → State
   | .Quiet, s => s.missing ({· with quiet := true})
@@ -20,17 +33,23 @@ def answered : Request → State → State
   | .WholePages true, s => if s.job.loading.magic == .nmagic then s.packed .demand else s
   | .WholePages false, s => if s.job.loading.magic == .omagic || s.job.options.flavor != some .lld then s.packed .demand else s
   | .NoPackage, s => s.described none ""
-  | .Hint _, s => s
+  | .StackIsError, s => s.reports ({· with stackError := true})
+  | .WritableCodeIsError, s => s.reports ({· with codeError := true})
+  | .Hint x, s => hinted x s
 
-/-- LLD has no `--package-metadata` without a text. -/
+/-- LLD has no `--package-metadata` without a text, and no option for the two errors. -/
 def demanded : Request → State → LinkObjects.ResultOf State
   | .NoPackage, s => if s.job.options.flavor == some .lld then invalid "--package-metadata needs =JSON in the same word"
     else pure (answered .NoPackage s)
+  | .StackIsError, s => if s.job.options.flavor == some .lld then invalid "LLD has no option --error-execstack"
+    else pure (answered .StackIsError s)
+  | .WritableCodeIsError, s => if s.job.options.flavor == some .lld then invalid "LLD has no option --error-rwx-segments"
+    else pure (answered .WritableCodeIsError s)
   | o, s => pure (answered o s)
 
 theorem demanded_ok {o : Request} {s t : State} (h : demanded o s = .ok t) : t = answered o s := by
   cases o with
-  | NoPackage =>
+  | NoPackage | StackIsError | WritableCodeIsError =>
     simp only [demanded] at h
     split at h <;> cases h
     rfl
@@ -45,9 +64,9 @@ local macro "long " n:term : tactic => `(tactic| exact ⟨$n,fun _ _ => read_swi
   (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl⟩)
 
 set_option maxHeartbeats 4000000 in
-theorem read_hint : ∀ r ∈ hints, ∃ n, ∀ (s : State) (rest : List String), parse s (r.1::rest) = parse (noted s n) rest := by
+theorem read_hint : ∀ r ∈ hints, ∃ n, ∀ (s : State) (rest : List String), parse s (r.1::rest) = parse (hinted r.2 (noted s n)) rest := by
   simp only [hints,List.forall_mem_cons,List.not_mem_nil,false_implies,implies_true,and_true]
-  refine ⟨?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_⟩
+  refine ⟨?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_⟩
   · long "Qy"
   · long "flto"
   · long "no-android-memtag-note"
@@ -153,6 +172,10 @@ theorem read_hint : ∀ r ∈ hints, ∃ n, ∀ (s : State) (rest : List String)
   · long "force-exe-suffix"
   · exact ⟨_,fun _ _ => read_short_switch (w := "-v") _ (by decide +kernel) (by decide +kernel) rfl rfl⟩
   · long "stats"
+  · exact ⟨_,fun _ _ => read_short_switch (w := "-t") _ (by decide +kernel) (by decide +kernel) rfl rfl⟩
+  · long "trace"
+  · long "print-gc-sections"
+  · long "print-memory-usage"
   · long "sort-common"
   · long "sort_common"
   · long "incremental"
@@ -167,7 +190,7 @@ theorem read_request {w : String} {o} (h : (w,o) ∈ requests) :
     obtain ⟨n,read⟩ := read_hint r row
     exact ⟨n,fun s rest => (read s rest).trans rfl⟩
   simp only [demands,List.mem_cons,Prod.mk.injEq,List.not_mem_nil,or_false] at h
-  obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := h
+  obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := h
   · exact ⟨_,fun _ _ => read_short_switch (w := "-w") _ (by decide +kernel) (by decide +kernel) rfl rfl⟩
   · long "no-warnings"
   · long "fatal-warnings"
@@ -185,6 +208,10 @@ theorem read_request {w : String} {o} (h : (w,o) ∈ requests) :
       return (noted s "package-metadata").described none "" : LinkObjects.ResultOf State) >>= _) = _
     simp only [demanded]
     cases (noted s "package-metadata").job.options.flavor == some LinkObjects.Flavor.lld <;> rfl
+  · exact ⟨"error-execstack",fun s rest => read_switch (n := "error-execstack") rest (by decide +kernel) (by decide +kernel)
+      (by decide +kernel) (by decide +kernel) rfl⟩
+  · exact ⟨"error-rwx-segments",fun s rest => read_switch (n := "error-rwx-segments") rest (by decide +kernel) (by decide +kernel)
+      (by decide +kernel) (by decide +kernel) rfl⟩
 
 /-- A byte that a name after `--defsym` can have. -/
 def letter (b : Nat) : Bool := (97 ≤ b && b ≤ 122) || (65 ≤ b && b ≤ 90) || (48 ≤ b && b ≤ 57) || b == 95 || b == 46 || b == 36
@@ -287,17 +314,26 @@ theorem read_asked {w : String} (h : w ∈ askers) : ∃ n, ∀ (s : State) (x :
     exact ⟨one,(read_long (n := "exclude-libs") _ _ rfl (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
       (by decide +kernel) (by decide +kernel)).trans one⟩
 
+/-- One more in a byte, which stops at its largest value. -/
+theorem counted {v : Std.U8} {n : Nat} (h : v.val = min n 255) : (core.num.U8.saturating_add v 1#u8).val = min (n+1) 255 := by
+  have : (core.num.U8.saturating_add v 1#u8).val = min (v.val + 1) 255 := by
+    show (BitVec.ofNat 8 _).toNat = _
+    simp only [BitVec.toNat_ofNat]
+    have : UScalar.max .U8 = 255 := by simp [U8.max_eq]
+    rw [this,Nat.mod_eq_of_lt (by omega)]
+    exact Nat.min_comm ..
+  omega
+
 set_option maxHeartbeats 1000000 in
-/-- Nothing that the two have in common depends on a hint. -/
+/-- Bald's `Hint::set` keeps the two alike. -/
 theorem set_hint (x : Hint) {s : State} {b : Bald σ} (h : Carries s b) :
     ∃ input common layout link optimization,
       Hint.set x b.input b.common b.layout b.link b.optimization = ok (input,common,layout,link,optimization) ∧
-      Carries s {b with input, common, layout, link, optimization} ∧
+      Carries (hinted x s) {b with input, common, layout, link, optimization} ∧
       ∀ k, Spare b k → Spare {b with input, common, layout, link, optimization} k := by
   have old := h.more
-  rcases x with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | on | _ | _ | _ | _ | _ |
-    ⟨on,policy⟩ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _
-  case WarnTextRelocations =>
+  cases x
+  case WarnTextRelocations on policy =>
     have same (z) : Carries s {b with link := {b.link with
           z := {b.link.z with flags := {b.link.z.flags with notext := z}}, reports := {b.link.reports with text_relocations := some on}}} ∧
         ∀ k, Spare b k → Spare {b with link := {b.link with
@@ -310,7 +346,22 @@ theorem set_hint (x : Hint) {s : State} {b : Bald σ} (h : Carries s b) :
       · exact ⟨_,_,_,_,_,by simp [Hint.set,n],same none⟩
       · exact ⟨_,_,_,_,_,by simp [Hint.set,n],same none⟩
       · exact ⟨_,_,_,_,_,by simp [Hint.set,n],same (some true)⟩
-  case WarnWritableCode => cases on <;> exact ⟨_,_,_,_,_,rfl,carried% h h.switches (kept% old),fun _ r => room r ⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩ rfl rfl ⟨rfl,rfl⟩ rfl⟩
+  case ListInputs =>
+    refine ⟨_,_,_,_,_,go (m := lift _) rfl rfl,carried% h h.switches ?_,fun _ r => room r ⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩ rfl rfl ⟨rfl,rfl⟩ rfl⟩
+    more old
+    exact ⟨counted old.reports.1,old.reports.2⟩
+  case ListCollected | HideCollected | ListMemory | WarnStack | WarnStackObjects | AllowStack | StackIsNoError | WritableCodeIsNoError =>
+    refine ⟨_,_,_,_,_,rfl,carried% h h.switches ?_,fun _ r => room r ⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩ rfl rfl ⟨rfl,rfl⟩ rfl⟩
+    more old
+    obtain ⟨r1,r2,r3,r4,r5,r6,r7⟩ := old.reports
+    refine ⟨?_,?_,?_,?_,?_,?_,?_⟩ <;> first | rfl | assumption
+  case WarnWritableCode on =>
+    cases on
+    all_goals
+      refine ⟨_,_,_,_,_,rfl,carried% h h.switches ?_,fun _ r => room r ⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩ rfl rfl ⟨rfl,rfl⟩ rfl⟩
+      more old
+      obtain ⟨r1,r2,r3,r4,r5,r6,r7⟩ := old.reports
+      exact ⟨r1,r2,r3,r4,r5,r6,rfl⟩
   case OwnLibraries =>
     exact ⟨_,_,_,_,_,rfl,Carries.mk
       ⟨h.inputs.argv,h.inputs.settings,⟨rfl,h.inputs.plain.2⟩,h.inputs.saved,h.inputs.coff,h.inputs.lib,
@@ -387,6 +438,14 @@ theorem set_request (o : Request) {s : State} {b : Bald σ} {k : Nat} (h : Carri
   | NoPackage =>
     exact ⟨_,_,_,_,_,_,rfl,settled% h (by simp only [answered,State.described,State.finishing,State.link,h.finish]; rfl) h.loader (kept% old),
       ⟨less.inputs,less.dirs,less.forced,less.plugins,less.names⟩⟩
+  | StackIsError =>
+    refine ⟨_,_,_,_,_,_,rfl,carried% h h.switches ?_,⟨less.inputs,less.dirs,less.forced,less.plugins,less.names⟩⟩
+    more old
+    exact ⟨old.reports.1,old.reports.2.1,old.reports.2.2.1,rfl,old.reports.2.2.2.2⟩
+  | WritableCodeIsError =>
+    refine ⟨_,_,_,_,_,_,rfl,carried% h h.switches ?_,⟨less.inputs,less.dirs,less.forced,less.plugins,less.names⟩⟩
+    more old
+    exact ⟨old.reports.1,old.reports.2.1,old.reports.2.2.1,old.reports.2.2.2.1,old.reports.2.2.2.2.1,rfl,old.reports.2.2.2.2.2.2⟩
   | WholePages nmagic =>
     have still (nmagic') : Carries s {b with layout := {b.layout with args := {b.layout.args with magic := .Normal}, lld_nmagic := nmagic'}} ∧
         Carries (s.packed .demand) {b with layout := {b.layout with args := {b.layout.args with magic := .Normal}, lld_nmagic := nmagic'}} := by

@@ -1,9 +1,9 @@
 use bald_args_diagnostics::{ColorMode, Diagnostics};
 use bald_args_exports::{Export, Reports, Source};
+use bald_args_plain::settle::Files;
 use bald_args_script::{load_dynamic_list, load_version_script};
 use bald_args_state::{CommonState, ElfLinkState, ParseState};
 use bald_args_tables::hint::{SECTION_ALIGN, TRADITIONAL_FORMAT};
-use bald_args_tables::settle::Files;
 use bald_args_threads::Threads;
 use bald_args_unresolved::DiagnosticPolicy;
 use bald_input_script::CliScriptOrder;
@@ -98,10 +98,10 @@ fn settle_reports(asked: Reports, reports: &mut bald_args_elf::DiagnosticsArgs) 
     reports.warn_common = asked.common.unwrap_or(reports.warn_common);
     reports.warn_execstack = asked.stack.unwrap_or(reports.warn_execstack);
     reports.warn_execstack_explicit = asked.stack_explicit.unwrap_or(reports.warn_execstack_explicit);
-    reports.error_execstack &= !asked.stack_no_error;
+    reports.error_execstack = asked.stack_error.unwrap_or(reports.error_execstack);
     reports.warn_rwx_segments = asked.writable_code.unwrap_or(reports.warn_rwx_segments);
     reports.warn_rwx_explicit |= asked.writable_code_explicit;
-    reports.error_rwx_segments &= !asked.writable_code_no_error;
+    reports.error_rwx_segments = asked.writable_code_error.unwrap_or(reports.error_rwx_segments);
     reports.gdb_index = asked.gdb_index.unwrap_or(reports.gdb_index);
     reports.debug_names = asked.debug_names.unwrap_or(reports.debug_names);
     reports.no_warn_search_mismatch |= asked.hide_skipped_libraries;
@@ -181,7 +181,7 @@ pub fn settle_front(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> an
         hash: &mut state.common.aux_hash,
     };
     let formats = &mut state.script.input_format_events;
-    if let Some(name) = bald_args_tables::settle::settle(exports.iter(), &mut files, dynamic, formats)? {
+    if let Some(name) = bald_args_plain::settle::settle(exports.iter(), &mut files, dynamic, formats)? {
         state.optimization.args.oformat = None;
         state.optimization.args.oformat_explicit = true;
         state.common.information.output_format = Some(name);

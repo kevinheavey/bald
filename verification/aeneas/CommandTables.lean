@@ -38,7 +38,7 @@ theorem parse_setting (a : Str) : Setting.parse a = ok (pick settings a) := by
     settings,pick,decide_eq_true_eq,toStr_str]
   simp only [apply_ite ok]
 
-/-- The options of `Hint::parse`. The reference ignores them. -/
+/-- The options of `Hint::parse`. The reference ignores them, except those that `CommandRequests.hinted` lists. -/
 def hints : List (String × Hint) :=
   [("-Qy",.Nothing),("-flto",.Nothing),("--no-android-memtag-note",.Nothing),
    ("--accept-unknown-input-arch",.Nothing),("--no-accept-unknown-input-arch",.Nothing),
@@ -80,7 +80,8 @@ def hints : List (String × Hint) :=
    ("--traditional-format",.TraditionalFormat),("--warn-section-align",.WarnSectionAlign),
    ("--verbose-bp-section-orderer",.VerboseOrder),("--no-bp-compression-sort-startup-functions",.PlainStartup),
    ("--no-threads",.OneThread),("--no-color-diagnostics",.PlainMessages),("--force-exe-suffix",.ExeSuffix),
-   ("-v",.ShowVersion),("--stats",.Statistics),("--sort-common",.LargeCommonsFirst),("--sort_common",.LargeCommonsFirst),
+   ("-v",.ShowVersion),("--stats",.Statistics),("-t",.ListInputs),("--trace",.ListInputs),
+   ("--print-gc-sections",.ListCollected),("--print-memory-usage",.ListMemory),("--sort-common",.LargeCommonsFirst),("--sort_common",.LargeCommonsFirst),
    ("--incremental",.Incremental true),("--no-incremental",.Incremental false)]
 
 set_option maxHeartbeats 1000000 in
@@ -94,7 +95,8 @@ theorem parse_hint (a : Str) : Hint.parse a = ok (pick hints a) := by
 def demands : List (String × Request) :=
   [("-w",.Quiet),("--no-warnings",.Quiet),("--fatal-warnings",.FatalWarnings true),("--no-fatal-warnings",.FatalWarnings false),
    ("--dynamic-list-data",.ListData),("--dynamic-list-cpp-new",.ListCppNew),("--dynamic-list-cpp-typeinfo",.ListCppTypeinfo),
-   ("--gc-keep-exported",.KeepExported),("--no-nmagic",.WholePages true),("--no-omagic",.WholePages false),("--package-metadata",.NoPackage)]
+   ("--gc-keep-exported",.KeepExported),("--no-nmagic",.WholePages true),("--no-omagic",.WholePages false),("--package-metadata",.NoPackage),
+   ("--error-execstack",.StackIsError),("--error-rwx-segments",.WritableCodeIsError)]
 
 /-- The options of `Request::parse`. -/
 def requests : List (String × Request) := demands ++ hints.map fun r => (r.1,.Hint r.2)
@@ -202,7 +204,7 @@ def firstSingles : List String :=
    "check-sections","check-uleb128","ctf-variables","ctors-in-init-array","debug-names","detach",
    "disable-linker-version","disable-multiple-abs-defs","disable-new-dtags","discard-none","dynamic-list-cpp-new",
    "dynamic-list-cpp-typeinfo","dynamic-list-data","eh-frame-hdr","emit-relocs","enable-new-dtags","end-group",
-   "end-lib","error-unresolved-symbols","fat-lto-objects","fatal-warnings","force-exe-suffix","fork","fortran-common","gc-keep-exported","gc-sections",
+   "end-lib","error-execstack","error-rwx-segments","error-unresolved-symbols","fat-lto-objects","fatal-warnings","force-exe-suffix","fork","fortran-common","gc-keep-exported","gc-sections",
    "gdb-index","gnu-unique","ignore-data-address-equality","ignore-function-address-equality","keep-files-mapped",
    "keep-memory","mmap-output-file"]
 
@@ -221,9 +223,10 @@ def negativeSingles : List String :=
    "no-warn-symbol-ordering","no-warnings","no-wchar-size-warning","no-whole-archive","no-xosegment"]
 
 def lastSingles : List String :=
-  ["package-metadata","pic-executable","pop-state","posix-fallocate","preread-archive-symbols","print-icf-sections","print-map",
+  ["package-metadata","pic-executable","pop-state","posix-fallocate","preread-archive-symbols","print-gc-sections","print-icf-sections","print-map",
+   "print-memory-usage",
    "push-state","quick-exit","reduce-memory-overheads","relax","relocatable","rosegment","secure-plt","sort-common","start-group",
-   "start-lib","strip-all","strip-debug","strip-discarded","strip-lto-sections","text-reorder","verbose",
+   "start-lib","strip-all","strip-debug","strip-discarded","strip-lto-sections","text-reorder","trace","verbose",
    "vs-diagnostics","warn-alternate-em","warn-common","warn-constructors","warn-drop-version","warn-execstack",
    "warn-execstack-objects","warn-ifunc-textrel","warn-multiple-gp","warn-once","warn-rwx-segments",
    "warn-search-mismatch","warn-symbol-ordering","warn-unresolved-symbols","whole-archive","xosegment"]
