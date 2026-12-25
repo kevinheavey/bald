@@ -6,6 +6,7 @@ Needs a developer prompt for the target, and nothing but Python's standard libra
 """
 
 import argparse
+import ctypes
 from concurrent.futures import ProcessPoolExecutor
 from difflib import unified_diff
 import hashlib
@@ -416,13 +417,16 @@ class Build:
                 report = top / "report.xml"
                 report.unlink(missing_ok=True)
                 skip = ["-E", about["skip"]] if "skip" in about else []
-                run(["ctest", "--test-dir", top, "--output-junit", report, "--timeout", "300", "-j", "2", *skip], top, 2400, env, log)
+                run(["ctest", "--test-dir", top, "--output-junit", report, "--timeout", "120", "-j", "2", *skip], top, 2400, env, log)
             told[mode] = outcomes(report)
             if "fail" in told[mode].values():
                 # Tests of OpenEXR that run at the same time take the same directory.
                 with (self.results / "logs" / f"{name}-suite-{mode}.txt").open("ab") as log:
-                    run(["ctest", "--test-dir", top, "--rerun-failed", "--output-junit", report, "--timeout", "300", *skip], top, 1200, env, log)
+                    run(["ctest", "--test-dir", top, "--rerun-failed", "--output-junit", report, "--timeout", "120", *skip], top, 1200, env, log)
                 told[mode].update(outcomes(report))
+            if "run" not in told[mode].values() and mode == "link":
+                result["suite"] = f"none of {len(told[mode])} pass with link.exe"
+                return
             if mode == "link":
                 result["suite links"] = 0
                 for path in linked(top):
@@ -673,6 +677,9 @@ def main():
     parser.add_argument("--replay", action="store_true", help="only link the inputs kept in --previous again")
     parser.add_argument("ports", nargs="+", help="ports, or batches of ports.toml")
     options = parser.parse_args()
+    if sys.platform == "win32":
+        # A program that cannot start must fail, not show a box and wait. The programs started here inherit this.
+        ctypes.windll.kernel32.SetErrorMode(0x8003)
     # Git's shell has another link.exe, which makes hard links, before the compiler's directory.
     os.environ["PATH"] = f"{Path(shutil.which('cl')).parent};{os.environ['PATH']}"
     batches = tomllib.loads((HERE / "ports.toml").read_text())
