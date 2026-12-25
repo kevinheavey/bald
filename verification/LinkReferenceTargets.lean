@@ -10,9 +10,6 @@ namespace LinkReference.Targets
 open LinkObjects LinkPlan LinkResolve Relr.Elf Relr.Elf.Objects
 set_option maxRecDepth 8192
 
-/-- The two ways in which the reference reads the objects of a static link. -/
-def Static (mode : ReadMode) : Prop := mode = .reference ∨ mode = .runtime
-
 /-- A site belongs to its section. Only bytes without a relocation have no name. -/
 structure Shaped (id size : Nat) (a : Site) : Prop where
   owner : a.owner = id
@@ -820,6 +817,26 @@ private theorem index_small {b : ByteArray} {f : FileInfo} {i : Nat} {s : Object
     exact done read (by omega)
   · omega
 
+/-- A name that leads to storage for a COMMON symbol leads to that of its own. -/
+theorem common_defn {reg arc opt mode i ps xs} (static : Static mode) (ok : decodeWith reg arc opt mode = .ok (i,ps,xs)) {k : Nat} {d : Defn}
+    (win : oracle i k = some d) (own : d.sectionId % LinkIndex.stride = inputCommon) : ∃ c ∈ allocations (unmasked i), d = c.defn := by
+  have mem : d ∈ candidates i k := by
+    unfold oracle at win
+    rcases Option.or_eq_some_iff.mp win with h | ⟨_,h⟩
+    · exact (List.mem_filter.mp (List.mem_of_mem_head? h)).1
+    · exact List.mem_of_mem_head? h
+  rcases List.mem_append.mp (List.mem_filter.mp mem).1 with h | h
+  · exfalso
+    have plain := (List.mem_filter.mp h).2
+    rcases stems static ok (List.mem_filter.mp (List.mem_filter.mp h).1).1 with ⟨a,_,rfl⟩ | ⟨idx,b,f,n,s,_,read,row,_,⟨_,rfl,_⟩,_⟩
+    · simp [Assignment.defn,inputCommon,LinkIndex.stride] at own
+    · have low := index_small read row
+      change (s.sect + LinkIndex.stride * idx) % LinkIndex.stride = inputCommon at own
+      rw [Nat.add_mul_mod_self_left,Nat.mod_eq_of_lt low] at own
+      simp [fromSymbol,own,isCommon,LinkIndex.isCommon] at plain
+  · obtain ⟨c,mc,rfl⟩ := List.mem_map.mp h
+    exact ⟨c,mc,rfl⟩
+
 /-- No name leads to the note for a build ID. -/
 theorem note_unnamed {reg arc opt mode i ps xs} (static : Static mode) (ok : decodeWith reg arc opt mode = .ok (i,ps,xs))
     {n k b} (file : (reg ++ arc)[n]? = some b) (note : LinkFinish.noteReads b k = true) {key_ d} (win : oracle i key_ = some d) :
@@ -1210,13 +1227,95 @@ theorem contained {opt i ps xs} (made : Read opt i ps xs) {t : Job} {qs : List P
 /-! ## More names of the linker itself -/
 
 section
-variable {reg arc : List ByteArray} {opt opt' : LinkOptions} {i i' : Input} {ps ps' : List Part} {xs xs' : List Absolute}
+variable {reg arc : List ByteArray} {mode : ReadMode} {opt opt' : LinkOptions} {i i' : Input} {ps ps' : List Part} {xs xs' : List Absolute}
+
+/-- Only files that take part in the link have parts. -/
+theorem part_selected {opt i ps xs} (static : Static mode) (ok : decodeWith reg arc opt mode = .ok (i,ps,xs)) {p} (mem : p ∈ ps)
+    (own : p.block.id % LinkIndex.stride ≠ inputCommon) : p.block.object ∈ select i := by
+  obtain ⟨rest,lists,filed⟩ := listed static ok
+  have whole := ok
+  obtain ⟨units,loaded,more⟩ := bind_read ok
+  obtain ⟨_,_,assembled⟩ := bind_read more
+  simp only [pure,Except.pure,Except.ok.injEq,Prod.mk.injEq] at assembled
+  rw [← assembled.2.1] at mem
+  rcases List.mem_append.mp mem with h | h
+  case inr =>
+    obtain ⟨c,_,rfl⟩ := List.mem_map.mp h
+    exact absurd (LinkIndex.split (by decide)).2 own
+  obtain ⟨q,here,rfl⟩ := List.mem_map.mp h
+  change q.block.object ∈ _
+  obtain ⟨u,unit,here⟩ := List.mem_flatMap.mp here
+  have extra : opt.extra mode = [opt.command] := by rcases static with rfl | rfl <;> rfl
+  have front : i.regular = opt.command :: (units.map UnitFile.object).take reg.length := by
+    rw [← assembled.1]; simp only [unitInput,extra]; rfl
+  unfold loadUnits at loaded
+  dsimp only at loaded
+  split at loaded
+  · rename_i none_
+    have none_ : arc = [] := by
+      rcases static with rfl | rfl <;> exact List.isEmpty_iff.mp ((Bool.or_eq_true_iff.mp none_).resolve_right (by decide))
+    subst none_
+    obtain ⟨⟨idx,b⟩,at_,parsed⟩ := (read_map loaded _).mp unit
+    obtain ⟨f,md,file,info,obj,_,full,_⟩ := input_facts parsed
+    rw [((unit_made static (full rfl)).1 q here).object]
+    obtain ⟨rest',eq,_⟩ := select_split i
+    rw [eq,front]
+    refine List.mem_append_left _ (List.mem_cons_of_mem _ ?_)
+    have len : units.length = reg.length := by simpa using (read_slots loaded).1
+    rw [List.take_of_length_le (by rw [List.length_map,len]; exact Nat.le_refl _)]
+    exact List.mem_map_of_mem unit
+  · obtain ⟨rows,first,second⟩ := bind_read loaded
+    obtain ⟨⟨idx,b⟩,at_,parsed⟩ := (read_map second _).mp unit
+    obtain ⟨f,md,file,info,obj,_,full,empty⟩ := input_facts parsed
+    cases active : ((select (unitInput reg.length opt mode rows)).filterMap Object.fileSlot).contains idx with
+    | false => rw [empty active] at here; cases here
+    | true =>
+      rw [((unit_made static (full active)).1 q here).object,obj]
+      rw [List.contains_iff_mem,indexed_selection first whole] at active
+      obtain ⟨o,mo,slot⟩ := List.mem_filterMap.mp active
+      rw [lists] at mo
+      rcases List.mem_cons.mp mo with rfl | inside
+      · cases slot
+      have here' : Filed mode (reg ++ arc) md.object :=
+        ⟨idx,b,f,md,List.mk_mem_indexed_iff_getElem?.mp at_,file,info,rfl,(catalogued static file info).2⟩
+      rw [here'.same (filed o inside) ((catalogued static file info).2.trans slot.symm),lists]
+      exact List.mem_cons_of_mem _ inside
+
+/-- Storage for a COMMON symbol. -/
+theorem common_part {opt i ps xs} (ok : decodeWith reg arc opt mode = .ok (i,ps,xs)) (static : Static mode) {p : Part} :
+    (p ∈ ps ∧ p.block.id % LinkIndex.stride = inputCommon) ↔ ∃ c ∈ allocations (unmasked i), p = commonPart opt c := by
+  obtain ⟨units,loaded,more⟩ := bind_read ok
+  obtain ⟨live,mapped,_⟩ := loaded_units loaded
+  obtain ⟨_,_,assembled⟩ := bind_read more
+  simp only [pure,Except.pure,Except.ok.injEq,Prod.mk.injEq] at assembled
+  constructor
+  · rintro ⟨mem,common⟩
+    rw [← assembled.2.1] at mem
+    rcases List.mem_append.mp mem with h | h
+    · obtain ⟨q,here,rfl⟩ := List.mem_map.mp h
+      obtain ⟨u,unit,here⟩ := List.mem_flatMap.mp here
+      obtain ⟨⟨idx,b⟩,_,parsed⟩ := (read_map mapped _).mp unit
+      obtain ⟨_,_,_,_,_,_,full,empty⟩ := input_facts parsed
+      cases active : live idx with
+      | false => rw [empty active] at here; cases here
+      | true =>
+        obtain ⟨s,_,low,id⟩ := ((unit_made static (full active)).1 q here).id
+        change q.block.id % _ = _ at common
+        rw [id] at common
+        unfold LinkIndex.stride inputCommon at common
+        omega
+    · obtain ⟨c,mc,rfl⟩ := List.mem_map.mp h
+      exact ⟨c,assembled.1 ▸ mc,rfl⟩
+  · rintro ⟨c,mc,rfl⟩
+    refine ⟨?_,(LinkIndex.split (by decide)).2⟩
+    rw [← assembled.2.1,assembled.1]
+    exact List.mem_append_right _ (List.mem_map_of_mem mc)
 
 /-- The same files give the same sections. -/
-theorem same_part (old : decodeWith reg arc opt .reference = .ok (i,ps,xs))
-    (new : decodeWith reg arc opt' .reference = .ok (i',ps',xs'))
+theorem same_part (old : decodeWith reg arc opt mode = .ok (i,ps,xs))
+    (new : decodeWith reg arc opt' mode = .ok (i',ps',xs'))
     (slots : (select i').map Object.fileSlot = (select i).map Object.fileSlot)
-    {p} (mem : p ∈ ps') (live : p.block.object ∈ select i') :
+    {p} (mem : p ∈ ps') (live : p.block.object ∈ select i') (static : Static mode := by first | exact .inl rfl | assumption) :
     (∃ q ∈ ps, q.block = p.block ∧ p.block.object ∈ select i) ∨ ∃ c, p.block = (commonPart opt' c).block := by
   obtain ⟨units,loaded,more⟩ := bind_read old
   obtain ⟨_,mapped,active⟩ := loaded_units loaded
@@ -1240,13 +1339,13 @@ theorem same_part (old : decodeWith reg arc opt .reference = .ok (i,ps,xs))
     cases h : live' idx with
     | true => rfl
     | false => rw [empty h] at here; cases here)
-  have object := ((unit_made (.inl rfl) loadedHere).1 q here).object
+  have object := ((unit_made static loadedHere).1 q here).object
   have slot : some idx ∈ (select i).map Object.fileSlot := by
     rw [← slots]
     refine List.mem_map.mpr ⟨_,live,?_⟩
     change q.block.object.fileSlot = some idx
     rw [object,obj]
-    exact (catalogued (.inl rfl) file info).2
+    exact (catalogued static file info).2
   obtain ⟨v,there,parsed'⟩ := read_all mapped _ at_
   rw [assembled.1] at active
   obtain ⟨_,_,_,_,_,_,full',_⟩ := input_facts parsed'
@@ -1258,7 +1357,7 @@ theorem same_part (old : decodeWith reg arc opt .reference = .ok (i,ps,xs))
     have live : q.block.object ∈ select i' := live
     rw [right] at live
     rcases List.mem_cons.mp live with no | here
-    · have := (catalogued (.inl rfl) file info).2
+    · have := (catalogued static file info).2
       rw [← obj,← object,no] at this
       cases this
     · rw [left]; exact List.mem_cons_of_mem _ here
