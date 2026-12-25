@@ -7,7 +7,7 @@ set_option maxRecDepth 100000
 set_option maxHeartbeats 0
 set_option cbv.maxSteps 100000000
 /-- The program that the command asks for. -/
-noncomputable def program : SystemLink.Meaning.Selection := ⟨fate.options,fate.link,atoms.toArray,.ofList (System.named inputs fate.link)⟩
+noncomputable def program : SystemLink.Meaning.Selection := ⟨fate.options,fate.link,atoms.toArray,.ofList (System.named inputs fate.link),[]⟩
 theorem programs : go (System.program j1) files = .ok program := by
   unfold System.program
   simp only [go_bind,opens,ok_bind,go_lift,informs]

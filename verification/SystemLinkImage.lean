@@ -196,9 +196,12 @@ def startup : Option (Nat × Nat) :=
   if x.plan.options.static then some (x.boundary "__rela_iplt_start",x.boundary "__rela_iplt_end") else none
 
 def entryPoint : Nat :=
-  ((x.plan.link.source.index[x.plan.options.entry.getD "_start"]?).map fun k =>
+  let o := x.plan.options
+  let start := ((x.plan.link.source.index[o.entry.getD "_start"]?).map fun k =>
     -- Another module cannot replace the entry of this file.
     if x.symbol k == 0 then x.defined k else x.symbol k).getD 0
+  -- As in GNU ld, a script whose program has no such symbol starts it at the first code.
+  if start == 0 && o.script.isSome && !o.lazy && o.kind != .shared && x.layout.has ".text" then x.layout.addr ".text" else start
 
 /-- The dynamic section. The choice of tags does not depend on addresses. -/
 def dynamic : List (Nat × Nat) :=

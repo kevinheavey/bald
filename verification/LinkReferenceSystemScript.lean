@@ -69,9 +69,10 @@ def standard (base : Nat) (magic : SystemLink.Magic := .demand) : String :=
 /-- Read the scripts of a job. `base` is where the image starts if they do not say it. -/
 def readScript (text : String) (base : Nat) : ResultOf (ScriptRoots.Roots × SystemLink.Scripted.Source) := do
   let (roots,src) ← ScriptRoots.parse Command.symbol (some text)
+  let whole := ScriptSource.whole src
   let (src,_) ← ScriptSource.combine src (standard base) true
   let some src := src | throw "linker script: no SECTIONS"
-  return (roots,← SystemLink.Scripted.read src)
+  return (roots,{← SystemLink.Scripted.read src with adds := !whole})
 
 /-- Whether the freestanding stages can read these scripts. They know
 OVERLAY, but not the segment functions, constraints and dynamic segments

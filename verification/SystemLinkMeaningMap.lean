@@ -75,6 +75,13 @@ def ofMap (p : Selection) (b : ByteArray) (parts : Parts) : Result Places := do
       let a := target-r.addend-off
       -- The empty part of `.eh_frame` that marks the start of the records lies right behind the last ones before it.
       if 0 < a && (Frames.named atoms[(g,n)]! || a.toNat % atoms[(g,n)]!.align == 0) then base := base.insert (g,n) a.toNat
+  -- A map has tentative definitions under the names of the files that ask for them. The symbol table tells where each of them is.
+  let symbols := match Relr.Elf.Objects.readInfoAs 8 (number b 16 2) b with | .ok i => i.symbols | .error _ => #[]
+  let known : HashMap (List Nat) Nat := symbols.foldl (init := {}) fun m s => if s.sect != 0 then m.insertIfNew s.name s.value else m
+  if let some g := p.link.source.files.findIdx? (·.path == "<common>") then
+    for y in p.link.source.files[g]!.symbols do
+      if let .inside n := y.location then
+        if let some a := known[letters y.name]? then if atoms.contains (g,n) then base := base.insert (g,n) a
   let count := symbolCount f.view b
   let w : Places := {base, count, startup, row := if p.options.static then {} else exportRows p f.view b count}
   let present := Case.present ⟨p,w,f⟩
@@ -83,8 +90,8 @@ def ofMap (p : Selection) (b : ByteArray) (parts : Parts) : Result Places := do
     for r in p.atoms[i]!.data.relocs do
       let k := p.link.key p.atoms[i]!.file r.symbol
       if p.link.place k matches .layout _ then used := used.insert (p.link.name k)
-  let symbols := match Relr.Elf.Objects.readInfoAs 8 (number b 16 2) b with | .ok i => i.symbols | .error _ => #[]
-  let known : HashMap (List Nat) Nat := symbols.foldl (init := {}) fun m s => if s.sect != 0 then m.insertIfNew s.name s.value else m
+  for k in exported p.options p.link do
+    if p.link.place k matches .layout _ then used := used.insert (p.link.name k)
   let edges := p.link.source.globals.toList.filterMap fun g => match g.owner with
     | .layout _ => if used.contains g.name then (known[letters g.name]?).map (g.name,·) else none
     | _ => none

@@ -585,12 +585,7 @@ theorem constant_part {cs : Case} {a b n m flags : Nat} (whole : cs.constant a n
     refine ⟨x,mx,?_⟩
     simp only [Bool.and_eq_true,decide_eq_true_eq] at h ⊢
     exact ⟨⟨h.1.1,by omega⟩,by omega⟩
-  · unfold Case.writable at calm ⊢
-    rw [List.any_eq_false] at calm ⊢
-    intro x mx h
-    refine calm x mx ?_
-    simp only [Bool.and_eq_true,decide_eq_true_eq] at h ⊢
-    exact ⟨⟨h.1.1,by omega⟩,by omega⟩
+  · exact Case.writable_part calm lo hi
 
 /-- `Own` is about nothing but Bald's own records. -/
 theorem own_same {σ : Type} [bald_output_apply_eh.Foreign σ] [bald_output_apply_eh.Calls σ] {layout : bald_output_apply_eh.bald_output_eh_record.EhLayout (σ := σ)}

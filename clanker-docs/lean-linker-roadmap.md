@@ -2531,13 +2531,23 @@ Seeds from 4,000,000 on have tables for stack traces, too.
   has such sections. No compiler defines a symbol there.
 - **Patterns in `extern "C++"`** in a version script or dynamic list (stream 117), until somebody proves
   that [CppDemangle](../verification/CppDemangle.lean) writes the text that the ABI describes.
+- **An optional name in data and in the GOT of a program at a fixed address.** GNU ld, LLD and Bald put zero into the word of data, although the loader looks for the
+  name for the GOT entry or the call. If a library that is loaded later has it, the program sees two answers. The claim wants one. It is left out rather than allowed, because
+  no link of the surveys has it, and a weaker condition would be harder to read.
 
 Tables for stack traces (`.sframe`) are covered now: `traceable` in [Means](../verification/SystemLinkMeaning.lean) says what the joined table has to tell
 about each function. What it says about the PLT is not checked, only that it is not about other code.
 [The stage `traces`](claim-stages.md#stack-traces) is proved for `bald-sframe`: 16 planted faults, all in what the proof reads.
 
+**Links with a placement script are outside the general claim today** (`Covers`). `Means` alone doesn't fit them: scripts decide about RELRO, `_end` and its relatives, the order of
+constructors and which sections share a page. [A statement of its own](link-claim.md#with-a-linker-script) says what a script asks of a file. The checker finds that all files of Bald and
+of the reference meet it in thousands of random links. No theorem about Bald uses it yet.
+
 **Next**
 - `--defsym` for the name of a tentative definition, which the reference refuses. Compilers make none without `-fcommon`.
+- With `--as-needed`, the reference names a library that defines `n` of `--defsym x=n`. GNU ld and Bald leave it out if nothing else needs it.
+- Names that a script itself reads: the reference asks for them from the start, GNU ld where `-T` stands.
+- `Follows` for scripts with MEMORY, PHDRS, AT and fill patterns, and an example of it that the kernel checks.
 - More random links with options that change the layout, and more kinds of real programs.
 - In 3,000 further random links (seeds from 100,000, 3,100,000 and 4,100,000 on), all files of Bald and of the reference are right. The checker has no
   answer for two files of GNU ld: one doesn't export `_edata`, which an `--as-needed` library that it dropped defines, too (3100386), and one has an
@@ -2555,6 +2565,8 @@ and `bald-section-class`:
   a script it joined them. Tests: `a_script_joins_the_tables_too`.
 - With `-u NAME`, which [needs an `--as-needed` library that defines the name](compatibility.md) on purpose, Bald passed over a library in front
   of the first object, and loaded other archive members than with an object that refers to the name. Tests: `a_request_acts_as_an_object_before_all_other_inputs_would`.
+- With a script that places `.dynamic`, `_DYNAMIC` had an address in a program without such a table, after `--as-needed` dropped its only library. Tests:
+  `a_static_program_has_no_dynamic_table_even_if_the_script_places_one`.
 
 ## Stream 130: proofs that survive edits
 

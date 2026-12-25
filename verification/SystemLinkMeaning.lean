@@ -25,6 +25,8 @@ structure Selection where
   atoms : Array Atom
   /-- The files that the command names itself, by their place in the link. Archives supply the others. -/
   named : HashSet Nat := {}
+  /-- Memory in which a linker script puts constants beside variables, from the first address to the second. -/
+  mixed : List (Nat × Nat) := []
 
 def Selection.plan (p : Selection) : Plan := {options := p.options, link := p.link, atoms := p.atoms}
 
@@ -162,9 +164,28 @@ def has (a : Nat) (code : List Nat) : Bool :=
 /-- The address that four bytes at the end of an instruction lead to. -/
 def leads (a : Nat) : Option Nat := (c.displacement a 4).map fun d => (((a+4 : Nat) : Int)+d) % 2^64 |>.toNat
 
-/-- A segment that the program can write has some of these bytes. -/
-def writable (a n : Nat) : Bool :=
+/-- A segment that the program can write has some of these bytes. With a linker script, `mixed` doesn't count. -/
+def writable (a n : Nat) : Bool := (c.options.script.isNone || !c.program.mixed.any fun (x,y) => x ≤ a && a+n ≤ y) &&
   c.view.access.any fun (s,f,_) => s.kind == 1 && f &&& 2 != 0 && s.vaddr < a+n && a < s.vaddr+s.memsz
+
+theorem writable_plain (plain : c.options.script = none) (a n : Nat) : c.writable a n =
+  c.view.access.any fun (s,f,_) => s.kind == 1 && f &&& 2 != 0 && s.vaddr < a+n && a < s.vaddr+s.memsz := by simp [writable,plain]
+
+/-- A part of bytes that the program cannot write. -/
+theorem writable_part {c : Case} {a b n m : Nat} (calm : c.writable a n = false) (lo : a ≤ b) (hi : b+m ≤ a+n) : c.writable b m = false := by
+  unfold writable at calm ⊢
+  rw [Bool.and_eq_false_iff] at calm ⊢
+  rcases calm with mixed | calm
+  · left
+    simp only [Bool.or_eq_false_iff,Bool.not_eq_false',List.any_eq_true,Bool.and_eq_true,decide_eq_true_eq] at mixed ⊢
+    obtain ⟨script,x,mem,h⟩ := mixed
+    exact ⟨script,x,mem,by omega,by omega⟩
+  · right
+    rw [List.any_eq_false] at calm ⊢
+    intro x mem h
+    refine calm x mem ?_
+    simp only [Bool.and_eq_true,decide_eq_true_eq] at h ⊢
+    exact ⟨⟨h.1.1,by omega⟩,by omega⟩
 
 /-- Nothing changes these bytes, and they have at least this access. -/
 def constant (a n flags : Nat) : Bool := c.view.allows flags a n && !c.writable a n && c.file.still a n

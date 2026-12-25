@@ -83,13 +83,13 @@ theorem allowed_two {extra : List Meaning.Section} (h : program.allows extra = t
 def word : Std.HashSet (SystemLink.Slot × Nat) := Std.HashSet.emptyWithCapacity.insert (.threadOffset,4)
 def fill : Std.HashSet ((Nat × Nat) × Nat) := Std.HashSet.emptyWithCapacity.insert ((0,5),0)
 def slots : Slots := ⟨word,.emptyWithCapacity,.emptyWithCapacity,fill,.emptyWithCapacity⟩
-noncomputable def all : Selection := ⟨fate.options,fate.link,grownAtoms,direct_⟩
+noncomputable def all : Selection := ⟨fate.options,fate.link,grownAtoms,direct_,[]⟩
 theorem grown_is : program.grown [] = all := by
   have a : (program.grown []).atoms = grownAtoms := grownAtoms_is
   unfold all; rw [← a]; rfl
 -- With `d`.
-evaluated moreAtoms : Array SystemLink.Atom := (Selection.grown ⟨fate.options,fate.link,atoms.toArray,direct_⟩ [(0,4)]).atoms
-noncomputable def more : Selection := ⟨fate.options,fate.link,moreAtoms,direct_⟩
+evaluated moreAtoms : Array SystemLink.Atom := (Selection.grown ⟨fate.options,fate.link,atoms.toArray,direct_,[]⟩ [(0,4)]).atoms
+noncomputable def more : Selection := ⟨fate.options,fate.link,moreAtoms,direct_,[]⟩
 theorem more_is : program.grown [(0,4)] = more := by
   have a : (program.grown [(0,4)]).atoms = moreAtoms := moreAtoms_is
   unfold more; rw [← a]; rfl

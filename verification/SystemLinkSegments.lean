@@ -259,7 +259,7 @@ private def declared (o : Options) (c : Context) (s : State) (hs : List Header) 
   return {x with segments := out}
 
 /-- The names that expressions read from the inputs. -/
-private def imports (p : Plan) (s : Source) : List (String × (Nat ⊕ (Nat × Nat))) := Id.run do
+def imports (p : Plan) (s : Source) : List (String × (Nat ⊕ (Nat × Nat))) := Id.run do
   let own := s.assignments.map (·.1.name)
   let mut at_ : HashMap (Nat × Nat) Nat := {}
   for i in [:p.atoms.size] do at_ := at_.insert (p.atoms[i]!.file,p.atoms[i]!.data.index) i
@@ -313,21 +313,24 @@ private def frames (p : Plan) (l : Layout) : Result (Option (Nat × Nat)) := do
   require (first+size == l.stop ".eh_frame.end") "linker script: the .eh_frame records are not kept together"
   return some (first,size)
 
-/-- Put the unwind table of ARM in the order of the code. -/
-private def indexed (p : Plan) (steps : List Step) : List Step := Id.run do
-  let some kind := p.machine.unwindTable | return steps
+/-- Put sections that describe others (SHF_LINK_ORDER), such as the unwind table of ARM, in the order of these. -/
+def indexed (p : Plan) (steps : List Step) : List Step := Id.run do
+  let describes := fun (m : Member) => match m.piece with
+    | .atom i => p.atoms[i]!.data.flags &&& 0x80 != 0 || p.machine.unwindTable == some m.kind
+    | _ => false
+  if !steps.any (·.members.any describes) then return steps
   let mut rank : HashMap (Nat × Nat) Nat := {}
   for s in steps do
     for m in s.members do
       if let .atom i := m.piece then
-        if m.code then rank := rank.insert (p.atoms[i]!.file,p.atoms[i]!.data.index) rank.size
+        if !describes m then rank := rank.insert (p.atoms[i]!.file,p.atoms[i]!.data.index) rank.size
   let place := fun (m : Member) => match m.piece with
     | .atom i => rank.getD (p.atoms[i]!.file,p.atoms[i]!.data.link) 0
     | _ => 0
   return steps.map fun
     | .output o ps => .output o <| ps.map fun
       | .members ms =>
-        .members (if ms.all (·.kind == kind) then ms.mergeSort fun a b => decide (place a ≤ place b) else ms)
+        .members (if ms.all describes then ms.mergeSort fun a b => decide (place a ≤ place b) else ms)
       | q => q
     | s => s
 

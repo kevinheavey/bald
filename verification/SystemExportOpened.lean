@@ -21,7 +21,7 @@ theorem opens_file : go (System.openInput ⟨j1.finish,o1⟩ (.file "e.o" flag))
 theorem gathers : go (System.gathered j1 src o1) files = .ok inputs := by
   unfold System.gathered
   have l : (o1.lazy && !j1.finish.wrap.isEmpty) = false := by kernel_rfl
-  have k : (o1.lazy || o1.script.isSome || j1.loading.asks.isEmpty || inputs.isEmpty) = true := by kernel_rfl
+  have k : (o1.lazy || j1.loading.asks.isEmpty || inputs.isEmpty) = true := by kernel_rfl
   simp only [l,Bool.false_eq_true,ite_false,go_bind,named]
   unfold System.openInputs System.openInputs
   simp only [go_bind,opens_file,ok_bind,go_pure]
@@ -29,7 +29,7 @@ theorem gathers : go (System.gathered j1 src o1) files = .ok inputs := by
   change go (if (o1.lazy && inputs.any SystemLink.Lazy.libraries) = true then _ else _) files = _
   simp only [m,Bool.false_eq_true,ite_false]
   unfold System.asking
-  change go (if (o1.lazy || o1.script.isSome || j1.loading.asks.isEmpty || inputs.isEmpty) = true then _ else _) files = _
+  change go (if (o1.lazy || j1.loading.asks.isEmpty || inputs.isEmpty) = true then _ else _) files = _
   simp only [k,ite_true,go_pure]; rfl
 theorem behinds : go (System.behind j1 src o1 inputs) files = .ok [] := by rw [go_is]; kernel_rfl
 theorem opens : go (System.opened j1) files = .ok (src,o1,inputs) := by
