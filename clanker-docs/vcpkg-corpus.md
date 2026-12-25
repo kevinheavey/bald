@@ -7,6 +7,7 @@ with Microsoft's compiler, with `link.exe` and with Bald, and compares the resul
 
 At vcpkg `5d4a3dc90c`, MSVC 14.44 and SDK 10.0.26100, in December 2026. All of these build and work alike with Bald,
 apart from the differences below; the test suites of `suites.toml` have the same results.
+OpenEXR's suite runs only for static libraries: with DLLs its tests hang, with `link.exe` too.
 
 | Triplet | Batches of `ports.toml` |
 | --- | --- |
@@ -114,6 +115,10 @@ lld-link shares all of these but the second. `settle` in `facts.py` leaves them 
   Bald's PDB lacked such names, which both other linkers' have (OpenEXR on ARM64). Now full links and patches
   write them. Test: `pdb_publics_name_aliases_of_imports` in
   [`lld_link_options.rs`](../crates/bald/tests/pe/lld_link_options.rs).
+- libusb links with `/ASSEMBLYRESOURCE:libusb-1.0.rc`, an option for .NET assemblies, which Bald and LLD did not know.
+  `link.exe` ignores this and its relatives for other images, and does not open the files (`probe:assembly`). Now Bald
+  does so too. Test: `link_exe_compatibility_options_are_ignored` in
+  [`lld_link_options.rs`](../crates/bald/tests/pe/lld_link_options.rs).
 
 ## Limits that remain
 
@@ -135,8 +140,8 @@ lld-link shares all of these but the second. `settle` in `facts.py` leaves them 
   the inputs of others and stay: they hold names only.
 - vcpkg has `"license": null` for ports whose terms are only in their copyright file. `licences.toml` has the ones that were read:
   snappy, quirc and opencv4 with its default features. qtbase and ffmpeg stay out: they are under the LGPL.
-- On Windows opencv4 installs only its Apache text: OpenCV puts the notices of SoftFloat, MSCR, KAZE and AKAZE into `etc/licenses`,
-  where the portfile does not look. `MORE` in `licences.py` adds them to the dataset. `gapi` is a default feature but is not built without `ade`.
+- opencv4's portfile collects the notices of SoftFloat, MSCR, KAZE and AKAZE by a pattern, which `licences.py` does not follow: `MORE` names
+  them. `gapi` is a default feature but is not built without `ade`.
 - A static library brings its port into another port's links: utf8-range in protobuf, abseil in re2, quirc in opencv4. The first
   revision has utf8-range's objects without its licence text (MIT); the next one adds it, and `check` now looks for both.
 - The images that `link.exe` made are not kept, only their facts: they contain Microsoft's runtime.

@@ -83,7 +83,9 @@ pub fn unchanged(
         (before.difference(&now).copied().collect(), now.difference(&before).copied().collect());
     went.extend(left);
     came.extend(joined);
-    if went.is_empty() && came.is_empty() {
+    // To LLD a reference counts only in code that the link keeps: an import can go with a function that an edit leaves
+    // unused, though no edited object asks for another name than before.
+    if went.is_empty() && came.is_empty() && (gnu || unimported.is_empty()) {
         return Ok(());
     }
     let lengths: FxHashSet<u32> = went.iter().chain(&came).map(|key| key.0).collect();

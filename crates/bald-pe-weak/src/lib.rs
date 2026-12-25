@@ -192,10 +192,43 @@ impl<'a> Selection<'a> {
         imports: &[bald_coff_archive::ShortImport],
     ) {
         // GNU ld's choice also depends on which object declares an alias.
-        let aliases =
-            if self.gnu_ld { groups.into_iter().flatten().collect() } else { distinct::distinct(par, objects, groups) };
-        for alias in aliases {
-            self.insert_imported::<ORDERED>(objects, alias, prefer_nonzero, Some(imports));
+        if self.gnu_ld {
+            for alias in groups.into_iter().flatten() {
+                self.insert_imported::<ORDERED>(objects, alias, prefer_nonzero, Some(imports));
+            }
+            return;
+        }
+        use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
+        let aliases = distinct::distinct(par, objects, groups);
+        // Most names have one alias, of a public symbol, and no import: that
+        // it is the choice needs no more than finding this out, which reads
+        // memory all over, by every worker.
+        let fresh = self.names.is_empty();
+        let code = self.imports.get_or_init(|| code_imports(imports));
+        let plain: Vec<bool> = (par.iter(&aliases).with_min_len(256))
+            .map(|(alias, several)| {
+                let target = &objects[alias.object].symbols[alias.target.index()];
+                fresh
+                    && !several
+                    && alias.search != IMAGE_WEAK_EXTERN_ANTI_DEPENDENCY
+                    && target.storage_class == IMAGE_SYM_CLASS_EXTERNAL
+                    && !code.contains_key(alias.name)
+            })
+            .collect();
+        // Growing would hash each name again, anywhere in memory.
+        self.names.reserve(aliases.len());
+        if ORDERED {
+            self.ordered.reserve(aliases.len());
+        }
+        for ((alias, _), plain) in aliases.into_iter().zip(plain) {
+            if plain {
+                self.names.insert(alias.name, alias.fallback);
+                if ORDERED {
+                    self.ordered.push((alias.name, alias.fallback));
+                }
+            } else {
+                self.insert_imported::<ORDERED>(objects, alias, prefer_nonzero, Some(imports));
+            }
         }
     }
     /// A loaded code import defines its thunk; a weak external is only an
@@ -237,13 +270,7 @@ impl<'a> Selection<'a> {
             }
         }
         if let Some(imports) = imports {
-            let code = self.imports.get_or_init(|| {
-                imports
-                    .iter()
-                    .filter(|import| import.import_type == bald_coff_archive::IMPORT_TYPE_CODE)
-                    .map(|import| (import.name.to_vec(), import.direct_dll))
-                    .collect()
-            });
+            let code = self.imports.get_or_init(|| code_imports(imports));
             if code
                 .get(alias.name)
                 .is_some_and(|&direct| !(self.gnu_ld && direct) || strongly_referenced(objects, alias.name))
@@ -360,6 +387,11 @@ impl<'a> Selection<'a> {
             self.anti.insert(alias.name, (alias, position, local_position));
         }
     }
+}
+
+fn code_imports(imports: &[bald_coff_archive::ShortImport]) -> FxHashMap<Vec<u8>, bool> {
+    let code = imports.iter().filter(|import| import.import_type == bald_coff_archive::IMPORT_TYPE_CODE);
+    code.map(|import| (import.name.to_vec(), import.direct_dll)).collect()
 }
 
 // Only public absolute-zero fallbacks whose aliases are replaced need this

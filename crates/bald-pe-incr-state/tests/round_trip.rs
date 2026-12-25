@@ -395,10 +395,10 @@ fn pseudo(owner: u32, output: u32, rva: u32, capacity: u32) -> Vec<u8> {
 fn pseudo_state_is_optional_checked_and_published_in_the_mutable_tail() {
     let mut state = fixture();
     let ordinary = state.encode();
-    assert_eq!(&ordinary[..8], b"BPEINCSX");
+    assert_eq!(&ordinary[..8], b"BPEINCSY");
     state.pseudo = Some(pseudo(0, 0, 0x1800, 3));
     let encoded = state.encode();
-    assert_eq!(&encoded[..8], b"BPEINCPW");
+    assert_eq!(&encoded[..8], b"BPEINCPX");
     assert_eq!(&encoded[8..ordinary.len() - 2], &ordinary[8..ordinary.len() - 2]);
     // The optional GUID mode and optional binding root terminate both tails.
     assert_eq!(&encoded[encoded.len() - 2..], &ordinary[ordinary.len() - 2..]);
@@ -422,7 +422,7 @@ fn pseudo_state_is_optional_checked_and_published_in_the_mutable_tail() {
     corrupt[ordinary.len() + 20] ^= 1;
     assert!(State::decode(&corrupt).is_none());
     let mut mislabeled = encoded;
-    mislabeled[..8].copy_from_slice(b"BPEINCSX");
+    mislabeled[..8].copy_from_slice(b"BPEINCSY");
     assert!(State::decode(&mislabeled).is_none());
     assert!(State::decode(&ordinary).unwrap().pseudo.is_none());
 }

@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-process-lifetime.workspace = true
 bald-pe-msvc-ltcg.workspace = true
 bald-pe-pdb-prepared.workspace = true
 bald-pe-image-pdb.workspace = true

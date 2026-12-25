@@ -47,7 +47,8 @@ pub fn offsets_by_output(
     needs: &[Needs],
     outsecs: &mut [OutSec],
 ) -> Vec<u64> {
-    let mut offsets = vec![0; needs.len()];
+    // By every worker: one would fault its pages in for as long as the rest takes.
+    let mut offsets: Vec<u64> = par.into_iter(0..needs.len()).map(|_| 0).collect();
     let mut rest = (contributions, needs, &mut offsets[..]);
     let runs: Vec<_> = (outsecs.iter_mut().enumerate())
         .map(|(index, os)| {

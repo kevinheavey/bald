@@ -203,7 +203,7 @@ struct Selection {
 impl Selection {
     /// `self.clone()`, whose tables of every name take every worker: their
     /// pages are new, and a large link has millions of names.
-    fn copy(&self, par: &bald_par::Par) -> Self {
+    fn copy(&self, par: &bald_par::Par, names: usize) -> Self {
         let Self { state, lazy, by_command_line, .. } = self;
         let small = Self {
             state: IdState::default(),
@@ -224,9 +224,14 @@ impl Selection {
             anti_dependencies: self.anti_dependencies.clone(),
             ec_functions: self.ec_functions.clone(),
         };
-        let lazy = par.iter(lazy).with_min_len(1 << 14).copied().collect();
-        let by_command_line = par.iter(by_command_line).with_min_len(1 << 16).copied().collect();
-        Self { state: state.copy(par), lazy, by_command_line, ..small }
+        // Copied to where they have room for `names`, and settled for those.
+        let mut settled = Vec::with_capacity(names.max(lazy.len()));
+        par.extend(&mut settled, par.iter(lazy).with_min_len(1 << 14).copied());
+        bald_parallel_write::grow_to(par, &mut settled, names, NONE);
+        let mut listed = Vec::with_capacity(names.max(by_command_line.len()));
+        par.extend(&mut listed, par.iter(by_command_line).with_min_len(1 << 16).copied());
+        bald_parallel_write::grow_to(par, &mut listed, names, false);
+        Self { state: state.copy(par), lazy: settled, by_command_line: listed, ..small }
     }
 
     fn grow(&mut self, id: usize) {
@@ -594,7 +599,7 @@ impl Queue<'_> {
             member,
             tasks,
             libraries,
-            selection: selection.copy(par),
+            selection: selection.copy(par, 0),
         })
     }
 
@@ -694,10 +699,7 @@ pub fn walk_with_optional<'s, 'i, 'n, L: Into<Loaded>>(
     });
     let continued = from.is_some();
     if let Some(kept) = from {
-        let names = queue.selection.lazy.len();
-        queue.selection = kept.selection.copy(par);
-        queue.selection.lazy.resize(names.max(queue.selection.lazy.len()), NONE);
-        queue.selection.by_command_line.resize(names.max(queue.selection.by_command_line.len()), false);
+        queue.selection = kept.selection.copy(par, queue.selection.lazy.len());
     } else {
         queue.selection.state.add_definitions(defined)?;
     }
@@ -848,7 +850,7 @@ pub fn walk_with_optional<'s, 'i, 'n, L: Into<Loaded>>(
     if !continued && !matches!(resumed, Some(Point::Fallback { .. })) {
         drain(&mut queue, Some(&Point::Deferred))?;
         if let Some(stage) = stage {
-            *stage = Some(Stage { inputs: inputs.clone(), selection: queue.selection.copy(par) });
+            *stage = Some(Stage { inputs: inputs.clone(), selection: queue.selection.copy(par, 0) });
         }
     }
     // Fallbacks are set before the queue runs again, each round.

@@ -297,6 +297,7 @@ pub fn rewrite(
     let frames: Vec<bool> =
         (0..image.elf.sections.len()).map(|i| image.elf.section_name(i) == Some(b".eh_frame".as_slice())).collect();
     let section_of = headers::section_of(image, state);
+    let number = headers::numbers(image, state);
     // Each of the image's symbols is kept, or goes, by itself: every core
     // reads its share of a table of a million.
     let keep = |symbol: &Symbol, global: bool| -> Result<Option<Symbol>, String> {
@@ -342,6 +343,8 @@ pub fn rewrite(
             // Padding after an output section can legitimately own symbols.
             // Only changed ranges and rebuilt unwind data need a new owner.
             kept.shndx = section_of(kept.value);
+        } else {
+            kept.shndx = number(kept.shndx);
         }
         Ok(Some(kept))
     };

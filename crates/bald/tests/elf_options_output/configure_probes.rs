@@ -194,14 +194,9 @@ fn another_users_writable_output_is_written_where_its_directory_is_not() {
     let out = dir.path().join("out");
     std::fs::write(&out, "old").unwrap();
     std::fs::set_permissions(&out, std::fs::Permissions::from_mode(0o666)).unwrap();
-    let output = Command::new(&ld)
-        .args(["a.o", "-o", "out"])
-        .env("BALD_CACHE", "0")
-        .current_dir(&dir)
-        .uid(65534)
-        .gid(65534)
-        .output()
-        .unwrap();
+    let mut link = Command::new(&ld);
+    link.args(["a.o", "-o", "out"]).env("BALD_CACHE", "0").current_dir(&dir).uid(65534).gid(65534);
+    let output = bald_test_support_base::elf_core::output_of(&mut link).unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     assert!(std::fs::read(&out).unwrap().starts_with(b"\x7fELF"));
 }
@@ -226,14 +221,9 @@ fn an_input_that_cannot_be_replaced_is_not_truncated() {
     let input = dir.path().join("a.o");
     std::fs::set_permissions(&input, std::fs::Permissions::from_mode(0o666)).unwrap();
     let before = std::fs::read(&input).unwrap();
-    let output = Command::new(&ld)
-        .args(["-r", "a.o", "-o", "a.o"])
-        .env("BALD_CACHE", "0")
-        .current_dir(&dir)
-        .uid(65534)
-        .gid(65534)
-        .output()
-        .unwrap();
+    let mut link = Command::new(&ld);
+    link.args(["-r", "a.o", "-o", "a.o"]).env("BALD_CACHE", "0").current_dir(&dir).uid(65534).gid(65534);
+    let output = bald_test_support_base::elf_core::output_of(&mut link).unwrap();
     assert!(std::fs::read(&input).unwrap() == before, "the input changed: {output:?}");
     let errors = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success() && errors.contains("cannot replace output file"), "{output:?}");

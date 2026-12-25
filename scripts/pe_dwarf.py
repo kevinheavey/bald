@@ -144,8 +144,8 @@ def units(path, places, tables):
     for line in run(DUMP, "--debug-info", path)[0].splitlines() + ["0x00000000: Compile Unit:"]:
         if match := re.match(r"(0x[0-9a-f]+): \w+ Unit:", line):
             text = "\n".join(unit)
-            # A patch's empty units and those for its jumps have no name.
-            if "DW_AT_name" in text:
+            # A patch's empty units and those for its jumps are named so.
+            if "DW_AT_name" in text and not re.search(r'DW_AT_name\s+\("<(gone|jump)>"\)', text):
                 found.append(text)
             unit, base = [], int(match[1], 16)
             continue

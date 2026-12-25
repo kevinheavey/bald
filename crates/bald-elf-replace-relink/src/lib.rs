@@ -749,7 +749,7 @@ fn place(
         if attempt.lld {
             bald_elf_replace_ctf::unchanged(&parsed.elf, loaded, changed)?;
         }
-        exports::crossing(&parsed, changed, (attempt.lld, attempt.excluded, &directly))?;
+        exports::check((par, &parsed, &shelf), changed, &attempt.exports, (attempt.lld, attempt.excluded, &directly))?;
         if attempt.localizes {
             bald_elf_replace_localized::assigned(par, &parsed, changed.iter().map(|c| &c.object), &attempt.assigned)?;
         }

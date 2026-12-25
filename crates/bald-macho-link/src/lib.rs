@@ -27,7 +27,7 @@ use bald_macho_link_synthetics::SyntheticRequest;
 pub struct LinkedImage<'link> {
     /// Complete except for the UUID and code signature: see `signature`.
     /// The file up to its link-edit data, then the rest.
-    pub image: Vec<u8>,
+    pub image: bald_macho_output_early::ImageBytes,
     /// See `EmitOutput::holes`.
     pub holes: Vec<std::ops::Range<u64>>,
     pub linkedit: Vec<u8>,
@@ -42,42 +42,6 @@ pub struct LinkedImage<'link> {
     pub warnings: Vec<String>,
     pub signature: bald_macho_finish_emit::PendingSignature,
     pub patch: Option<PatchSource<'link>>,
-}
-
-/// The definitions of the names in `aliases`, the only ones selecting an
-/// alias asks for: whether each is weak, and its object's position from 1. A
-/// strong definition replaces a weak one; otherwise the first is kept.
-fn alias_definitions<'link>(
-    par: &bald_par::Par,
-    aliases: &[(String, String)],
-    objects: &[MachoObject<'link>],
-) -> rustc_hash::FxHashMap<&'link [u8], (bool, usize)> {
-    use rayon::prelude::*;
-    let named: rustc_hash::FxHashSet<u64> = (aliases.iter())
-        .flat_map(|(real, alias)| [real, alias])
-        .map(|name| bald_macho_input::SymbolName::new(name.as_bytes()).raw_hash())
-        .collect();
-    let found: Vec<Vec<(&[u8], bool)>> = (par.iter(objects))
-        .map(|object| {
-            (object.symbols.iter().enumerate())
-                .filter(|(_, symbol)| {
-                    !symbol.is_stab() && symbol.is_ext() && (symbol.is_defined_sect() || symbol.is_absolute())
-                })
-                .filter(|&(index, _)| named.contains(&object.symbol_hash(index)))
-                .map(|(_, symbol)| (object.sym_name(symbol), symbol.is_weak_def()))
-                .collect()
-        })
-        .collect();
-    let mut definitions = rustc_hash::FxHashMap::default();
-    for (position, names) in found.into_iter().enumerate() {
-        for (name, weak) in names {
-            let entry = definitions.entry(name).or_insert((weak, position + 1));
-            if entry.0 && !weak {
-                *entry = (weak, position + 1);
-            }
-        }
-    }
-    definitions
 }
 
 pub fn link<'link>(
@@ -106,6 +70,7 @@ fn link_unique<'link>(
     (phase, duplicates): (&mut dyn FnMut(&str), &bald_macho_symbol_errors::Duplicates),
 ) -> Result<LinkedImage<'link>> {
     let args = opts.args;
+    bald_macho_link_image::early::expect_inputs(opts.early_output, &objects);
     // Treat object aliases like -alias throughout resolution, GC, exports,
     // and emission. Objects without N_INDR need no extra symbol traversal.
     // Command-line aliases enter the symbol table before object definitions.
@@ -134,7 +99,7 @@ fn link_unique<'link>(
     let input_aliases = aliases.len() != opts.aliases.len();
     let mut effective = *opts;
     if !aliases.is_empty() {
-        let definitions = alias_definitions(par, &aliases, &objects);
+        let definitions = bald_macho_aliases::definitions(par, &aliases, &objects);
         let selected = bald_macho_aliases::strength::select(
             &aliases,
             &alias_positions,
@@ -183,6 +148,8 @@ fn link_unique<'link>(
         mut undefined_roots,
         symbol_order,
     } = prepare(par, opts, (&explicit_alias_roots, duplicates), (objects, interned), dylibs, dylib_uses, phase)?;
+    let strings = if opts.discard_locals { 0 } else { names.name_bytes() };
+    bald_macho_link_image::early::expect_merged(opts.early_output, &out_secs, strings);
     let (page, stub_size) = (arch.page(), arch.stub_size());
     if let Some(live) = &live {
         aliases.retain(|(_, alias)| names.find(alias.as_bytes()).is_none_or(|name| live.name_is_referenced(name)));
@@ -616,6 +583,7 @@ fn link_unique<'link>(
         {
             if arch == Arch::Arm64
                 && islands.extend(
+                    par,
                     bald_macho_thunks::Inputs {
                         objects: &objects,
                         object_names: &object_names,
@@ -722,6 +690,7 @@ fn link_unique<'link>(
             },
             out_secs,
             addresses,
+            early_output: opts.early_output,
         },
     )?;
     init_offsets.write(

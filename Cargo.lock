@@ -4224,7 +4224,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-debug"
-version = "10.0.0"
+version = "10.1.0"
 dependencies = [
  "bald-binary-read",
  "bald-dwarf-read",
@@ -4235,6 +4235,7 @@ dependencies = [
  "bald-elf-replace-plan",
  "bald-elf-replace-reloc",
  "bald-elf-replace-reloc-riscv64",
+ "bald-elf-replace-spans",
  "bald-elf-replace-state",
  "bald-elf-types",
  "bald-par",
@@ -4383,12 +4384,20 @@ version = "1.0.0"
 dependencies = [
  "bald-args-elf",
  "bald-elf-replace",
+ "bald-elf-replace-elf",
  "bald-elf-replace-image",
+ "bald-elf-replace-input-order",
+ "bald-elf-replace-inputs",
+ "bald-elf-replace-object",
+ "bald-elf-replace-old",
  "bald-elf-replace-state",
  "bald-elf-replace-symtab",
  "bald-elf-types",
+ "bald-input-name",
  "bald-input-origin",
+ "bald-input-types",
  "bald-par",
+ "bald-rayon",
  "bald-version-script",
  "rustc-hash",
 ]
@@ -12543,9 +12552,12 @@ dependencies = [
  "bald-error",
  "bald-macho-core",
  "bald-macho-ids",
+ "bald-macho-input",
  "bald-macho-link-synthetics",
  "bald-macho-names",
  "bald-macho-types",
+ "bald-par",
+ "bald-rayon",
  "rustc-hash",
 ]
 
@@ -12706,6 +12718,7 @@ dependencies = [
  "bald-macho-atoms",
  "bald-macho-ids",
  "bald-macho-names",
+ "bald-macho-output-early",
  "bald-macho-types",
  "bald-ragged-table",
  "bald-relink-reuse",
@@ -12813,6 +12826,7 @@ dependencies = [
  "bald-macho-map",
  "bald-macho-names-ahead",
  "bald-macho-order-file",
+ "bald-macho-output-early",
  "bald-macho-parent-umbrella",
  "bald-macho-patch",
  "bald-macho-patch-proof",
@@ -13207,6 +13221,7 @@ dependencies = [
  "bald-macho-layout",
  "bald-macho-link-image",
  "bald-macho-names",
+ "bald-macho-output-early",
  "bald-macho-thunks",
  "bald-macho-types",
  "bald-par",
@@ -13260,6 +13275,7 @@ dependencies = [
  "bald-macho-linkedit",
  "bald-macho-map",
  "bald-macho-names",
+ "bald-macho-output-early",
  "bald-macho-read",
  "bald-macho-sign",
  "bald-macho-types",
@@ -14145,6 +14161,7 @@ dependencies = [
  "bald-macho-link-synthetics",
  "bald-macho-names",
  "bald-macho-names-ahead",
+ "bald-macho-output-early",
  "bald-macho-patch-snapshot",
  "bald-macho-prepare",
  "bald-macho-reloc-target",
@@ -14177,6 +14194,7 @@ dependencies = [
  "bald-macho-input",
  "bald-macho-link-synthetics",
  "bald-macho-names",
+ "bald-macho-output-early",
  "bald-macho-reloc-target",
  "bald-macho-stubs",
  "bald-macho-types",
@@ -14231,6 +14249,7 @@ dependencies = [
  "anyhow",
  "bald-error",
  "bald-fill-regions",
+ "bald-macho-output-early",
  "bald-macho-sign",
  "bald-macho-types",
  "bald-par",
@@ -14447,6 +14466,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-macho-output-early"
+version = "1.0.0"
+dependencies = [
+ "bald-execution",
+ "bald-output-growing-map",
+ "bald-par",
+ "rustix",
+ "tempfile",
+]
+
+[[package]]
 name = "bald-macho-parent-umbrella"
 version = "1.0.0"
 dependencies = [
@@ -14468,6 +14498,7 @@ dependencies = [
 name = "bald-macho-patch"
 version = "1.0.0"
 dependencies = [
+ "anyhow",
  "bald-ar",
  "bald-binary-read",
  "bald-env",
@@ -14495,6 +14526,7 @@ dependencies = [
  "bald-output-io",
  "bald-output-patch-write",
  "bald-output-retain",
+ "bald-output-spare",
  "bald-par",
  "bald-test-support-par",
  "memmap2",
@@ -14896,16 +14928,18 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-strtab"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "anyhow",
- "bald-error",
  "bald-fill-regions",
- "bald-name-table",
+ "bald-macho-names",
+ "bald-macho-symtab-events",
+ "bald-macho-types",
  "bald-par",
  "bald-rayon",
  "bald-test-support-par",
- "hashbrown 0.15.5",
+ "bytemuck",
+ "rustc-hash",
 ]
 
 [[package]]
@@ -14971,7 +15005,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-symtab-events"
-version = "11.0.0"
+version = "12.0.0"
 dependencies = [
  "bald-macho-names",
  "bald-macho-types",
@@ -15190,7 +15224,6 @@ version = "6.0.0"
 dependencies = [
  "anyhow",
  "bald-error",
- "bald-execution",
  "bald-input-file-name",
  "bald-macho-aliases",
  "bald-macho-commands",
@@ -15204,7 +15237,6 @@ dependencies = [
  "bald-macho-symtab-events",
  "bald-macho-types",
  "bald-macho-write-inputs",
- "bald-name-table",
  "bald-par",
  "bald-rayon",
  "rustc-hash",
@@ -15233,6 +15265,7 @@ dependencies = [
  "bald-macho-finish-emit",
  "bald-macho-link",
  "bald-macho-linkedit",
+ "bald-macho-output-early",
  "bald-output-io",
  "bald-output-stage",
  "bald-par",
@@ -16677,13 +16710,13 @@ dependencies = [
  "bald-alloc-pages",
  "bald-execution",
  "bald-large-folio-output",
+ "bald-output-growing-map",
  "bald-output-io",
  "bald-output-windows-map",
  "bald-par",
  "bald-pdb-model",
  "bald-rayon",
  "bald-test-support-par",
- "memmap2",
  "rustix",
  "tempfile",
  "windows-sys",
@@ -16911,6 +16944,15 @@ dependencies = [
  "bald-relink-reuse",
  "rustc-hash",
  "twox-hash",
+]
+
+[[package]]
+name = "bald-output-growing-map"
+version = "1.0.0"
+dependencies = [
+ "bald-large-folio-output",
+ "memmap2",
+ "tempfile",
 ]
 
 [[package]]
@@ -18642,7 +18684,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-auto-import-aliases"
-version = "25.0.0"
+version = "26.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -19495,7 +19537,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-export-roots"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",
@@ -19508,7 +19550,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-fresh"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "bald-archive-extract",
  "bald-par",
@@ -19571,7 +19613,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-queue"
-version = "27.0.0"
+version = "28.0.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",
@@ -19579,6 +19621,7 @@ dependencies = [
  "bald-coff-directive-option",
  "bald-coff-types",
  "bald-par",
+ "bald-parallel-write",
  "bald-pe-archive-names",
  "bald-pe-extract-fresh",
  "bald-pe-extract-types",
@@ -19591,7 +19634,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-requests"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "bald-coff-directive-option",
  "bald-coff-types",
@@ -19604,7 +19647,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-resume"
-version = "26.0.0"
+version = "27.0.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",
@@ -19633,7 +19676,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-scan"
-version = "39.0.0"
+version = "40.0.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",
@@ -19684,7 +19727,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-types"
-version = "38.0.0"
+version = "39.0.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",
@@ -19712,7 +19755,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-weak"
-version = "21.0.0"
+version = "22.0.0"
 dependencies = [
  "bald-par",
  "bald-pe-archive-names",
@@ -19923,11 +19966,12 @@ dependencies = [
  "bald-pe-write-types",
  "bald-rayon",
  "rustc-hash",
+ "twox-hash",
 ]
 
 [[package]]
 name = "bald-pe-icf-types"
-version = "19.0.0"
+version = "20.0.0"
 dependencies = [
  "bald-pe-write-types",
 ]
@@ -21588,7 +21632,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-library-index"
-version = "27.0.0"
+version = "28.0.0"
 dependencies = [
  "bald-coff-archive",
  "bald-par",
@@ -22546,7 +22590,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-verbose"
-version = "15.0.0"
+version = "16.0.0"
 dependencies = [
  "bald-coff",
  "bald-coff-archive",
@@ -22738,6 +22782,7 @@ dependencies = [
  "bald-pe-write-reloc",
  "bald-pe-write-types",
  "bald-pe-write-zero-fill",
+ "bald-process-lifetime",
  "bald-rayon",
  "bald-script-parse",
  "bald-test-support-par",
