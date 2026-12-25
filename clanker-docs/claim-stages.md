@@ -89,6 +89,12 @@ These have the forms that went wrong before, so they come first:
 - **"Returns for all arguments."** `Slots.Claim.complete` and `Chosen.Claim.complete` have no bound for the size of the program, but Bald counts symbols and sections in 32 bits. `LayoutClaim.complete` has one for the bytes (2^40), and is getting one for the number of parts, since empty ones need no bytes.
   In the join, `Excused` and `Meanings.on` can leave such programs out, but the claims of the stages have to say it, too.
 - **"Holds of each state that a relation reaches."** Of the assumptions of `driver_system`, `Threads` is of this kind: any order in which threads write. It only speaks of bytes that are written, and `Faithful.apart` keeps the threads apart. It holds for threads that write one after the other.
+- **"The condition holds for all choices"**, where the command makes only one of them. As the premise of a claim, this leaves out links that the claim should be about. 88 found it in the last condition of `Asks`, and 130 in
+  `Broken.Contradicts`, the premise of `refuses` in the same claim: the linker's own names can be any, also ones that the inputs define. With `--gc-sections`, `_start := 0` keeps nothing, so `refuses` says nothing about a name that nothing defines.
+  88 repairs both. `AsksSystem`, `Clashes` and the premises of the stage claims are free of it, and so are those of `LiveJoin`, `GcStage`, `CommandClaim` and `FrameClaims`, by reading (120, 130). `Sized.disk` is about every file on the disk, which does no harm.
+- **"For every `old` of any size."** Bald's slices hold less than 2^64 bytes, while a `ByteArray` has no limit. A claim that promises success for every file asks for too much, and an assumption that a result exists for each is false.
+- **An example without the thing that it should show.** In a `Placement`, output section 0 stands for a dropped section, 1 for `.eh_frame` and 2 for merged ones. [FrameWitness](../verification/aeneas/FrameWitness.lean) has 0 for its code,
+  so its link has no live function. Its theorem is true all the same. 88 is changing it.
 
 `Threads` stands for how the threads of Bald write one file. 84 has a model for threads that write one table (`SharedMut`), which counts as an assumption of the whole claim, too. `Drives` assumes that memory and disk space suffice. The claim is about links without Bald's trace option for definitions (`quiet`), and assumes that `tables_trusted` doesn't change while Bald reads a library.
 
