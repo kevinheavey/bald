@@ -10,8 +10,8 @@ HERE = Path(__file__).resolve().parent
 SRC = HERE.parent / "crates/bald-resolve-binding/src/lib.rs"
 MUTATIONS = [
     ("binding == STB_WEAK", "binding != STB_WEAK"),
-    ("if rank > g.rank || earlier_weak", "if rank < g.rank || earlier_weak"),
-    ("if rank > g.rank || earlier_weak", "if rank > g.rank || (earlier_weak && extracted)"),
+    ("if rank > g.rank || earlier", "if rank < g.rank || earlier"),
+    ("if rank > g.rank || earlier", "if rank > g.rank || (earlier && extracted)"),
     ("(!allow_multiple_def).then_some", "allow_multiple_def.then_some"),
     ("Collision { previous_unique }", "Collision { previous_unique: !previous_unique }"),
     ("g.rank = rank;", "g.rank = RANK_WEAK;"),

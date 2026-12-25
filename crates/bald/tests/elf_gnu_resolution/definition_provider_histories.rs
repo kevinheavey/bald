@@ -487,3 +487,41 @@ fn ir_selects_like_its_native_compilation_across_visibility_and_archives() {
         }
     }
 }
+
+/// With --allow-multiple-definition, both linkers keep the strong definition
+/// that they load first. A member can load before one that comes earlier in
+/// its archive or on the command line.
+#[test]
+fn allowed_duplicates_keep_the_definition_loaded_first() {
+    let Some(t) = AsmLinks::ready(&["clang", "ar"], true) else { return };
+    t.obj("main", ".globl _start\n_start: call use\nmov %eax,%edi\nmov $60,%eax\nsyscall\n");
+    t.obj("use", ".globl use\nuse: call bar\nret\n");
+    // Loaded for `bar`, and wants the other member for `baz`.
+    t.obj("first", ".globl foo\nfoo: mov $3,%eax\nret\n.globl bar\nbar: call baz\ncall foo\nret\n");
+    t.obj("second", ".globl foo\nfoo: mov $4,%eax\nret\n.globl baz\nbaz: ret\n");
+    // Here only the object wants the member, which so loads after it.
+    t.obj("go", ".globl _start\n_start: call go\nmov %eax,%edi\nmov $60,%eax\nsyscall\n");
+    t.obj("object", ".globl go,foo\ngo: call late\ncall foo\nret\nfoo: mov $3,%eax\nret\n");
+    t.obj("late", ".globl late,foo\nlate: ret\nfoo: mov $4,%eax\nret\n");
+    t.archive("late", &["late.o"]);
+    t.archive("both", &["second.o", "first.o"]);
+    t.archive("first", &["first.o"]);
+    t.archive("second", &["second.o"]);
+    let orders: [(&[&str], i32); 6] = [
+        (&["go.o", "--start-group", "late.a", "object.o", "--end-group"], 3),
+        (&["main.o", "use.o", "both.a"], 3),
+        (&["main.o", "use.o", "--start-group", "both.a", "--end-group"], 3),
+        (&["main.o", "use.o", "--start-group", "second.a", "first.a", "--end-group"], 3),
+        (&["--start-group", "second.a", "first.a", "main.o", "use.o", "--end-group"], 3),
+        // Nothing loads the member behind an object with the name.
+        (&["main.o", "use.o", "second.o", "both.a"], 4),
+    ];
+    for linker in t.pairs().into_iter().flatten() {
+        for (inputs, expected) in orders {
+            for allow in [&["--allow-multiple-definition"][..], &["-z", "muldefs"]] {
+                t.checked(&linker, "out", &[allow, inputs].concat());
+                assert_eq!(t.exit_code("out"), Some(expected), "{} {inputs:?}", linker.display());
+            }
+        }
+    }
+}

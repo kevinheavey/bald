@@ -40,16 +40,17 @@ private theorem kinds (o : Visit σ) : (o.weak = true → o.sym.st_info.val / 16
   simp [Visit.weak,Visit.strong]
 
 /-- Two definitions of a name collide in Bald exactly if the reference has
-two strong ones. Otherwise both linkers pick the same definition. -/
+two strong ones. Otherwise both linkers pick the same definition, and also
+with --allow-multiple-definition. -/
 theorem winner_exact (files : Slice (bald_input_types.ObjectFile (σ := σ))) (turn : Visit σ → Nat)
-    (row : Visit σ → Defn) {os : List (Visit σ)} {c : Choice} {clash : Bool} (walk : Steps files os c clash)
+    (row : Visit σ → Defn) {os : List (Visit σ)} {c : Choice} {many clash : Bool} (walk : Steps files many os c clash)
     (own : ∀ o ∈ os, files.val[(show Std.U32 from o.source.file).val]? = some o.file)
-    (order : ∀ before o after, os = before ++ o :: after → ∀ p ∈ before, p.weak = true → o.weak = true →
+    (order : ∀ before o after, os = before ++ o :: after → ∀ p ∈ before, Rivals many p o →
       bald_input_origin.Origin.loaded_before o.file.origin p.file.origin = ok (decide (turn o < turn p)))
     (powers : ∀ o ∈ os, o.tentative = true → ∃ k < 64, o.sym.st_value.val = 2^k)
     (i : LinkResolve.Input) (k : Nat) (lists : Lists turn row os (unmasked i) k) :
     (clash = true ↔ 2 ≤ (LinkResolve.strong (rows (ordinaryDefs (unmasked i)) k)).length) ∧
-      (clash = false → Agree row os (unmasked i) k c (LinkPlan.oracle i k)) := by
+      (clash = false ∨ many = true → Agree row os (unmasked i) k c (LinkPlan.oracle i k)) := by
   obtain ⟨settled,report⟩ := settled files turn walk own order powers
   obtain ⟨⟨loaded,perm,sorted,same⟩,sizes,alignments,binding⟩ := lists
   have inside {o : Visit σ} (m : o ∈ loaded) : o ∈ os ∧ (o.weak = true ∨ o.strong = true) := by
@@ -78,23 +79,38 @@ theorem winner_exact (files : Slice (bald_input_types.ObjectFile (σ := σ))) (t
   cases eq : os.filter (·.strong) with
   | cons s rest =>
     simp only [Settled,eq] at settled
-    have alone : rest = [] := by
-      have : ¬2 ≤ (os.filter (·.strong)).length := fun h => by simp [report.mpr h] at quiet
-      rw [eq] at this
-      simp only [List.length_cons] at this
-      exact List.eq_nil_of_length_eq_zero (by omega)
-    subst alone
-    have ms : s ∈ loaded ∧ s.strong = true := by simpa using both.mem_iff.mpr (by simp [eq] : s ∈ _)
-    obtain ⟨e,found,me,he⟩ := outcome.strong (row s) (by rw [same]; exact List.mem_map_of_mem ms.1)
-      (by simp [weak_ ms.1,ms.2])
-    rw [same] at me
-    obtain ⟨o,mo,rfl⟩ := List.mem_map.mp me
-    have so : o.strong = true := by simpa [weak_ mo] using he
-    have : o ∈ os.filter (·.strong) := List.mem_filter.mpr ⟨(inside mo).1,so⟩
-    rw [eq,List.mem_singleton] at this
-    subst this
-    rw [settled,found]
-    exact .strong (inside mo).1 so
+    have picked : (if many then first turn rest s else s) = first turn rest s := by
+      cases many with
+      | true => rfl
+      | false =>
+        have : ¬2 ≤ (os.filter (·.strong)).length := fun h => by simp [report.mpr h] at quiet
+        rw [eq] at this
+        simp only [List.length_cons] at this
+        rw [List.eq_nil_of_length_eq_zero (l := rest) (by omega)]
+        rfl
+    rw [picked] at settled
+    obtain ⟨mem,low⟩ := LinkResolve.Visit.least_first turn rest s
+    change first turn rest s ∈ _ at mem
+    change ∀ y ∈ _,turn (first turn rest s) ≤ _ at low
+    generalize first turn rest s = o at settled mem low
+    rw [← eq] at mem low
+    cases ordered : loaded.filter (·.strong) with
+    | nil => rw [ordered] at both; exact absurd both.symm.eq_nil (by simp [eq])
+    | cons x xs =>
+      have found := outcome.strong (row x) (by rw [hard,ordered]; rfl)
+      have rising := sorted.filter (·.strong)
+      rw [ordered] at rising both
+      have here := both.mem_iff.mp (List.mem_cons_self (a := x))
+      have : o = x := by
+        rcases List.mem_cons.mp (both.mem_iff.mpr mem) with e | later
+        · exact e
+        · have := (List.pairwise_cons.mp rising).1 o later
+          have := low x here
+          omega
+      subst this
+      rw [settled,found]
+      obtain ⟨a,b⟩ := List.mem_filter.mp here
+      exact .strong a b
   | nil =>
     simp only [Settled,eq] at settled
     have soft {o : Visit σ} (m : o ∈ loaded) : o.strong = false := by

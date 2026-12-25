@@ -69,26 +69,29 @@ def file (turn : Std.U32) (sym : bald_elf_abi.Sym) : ObjectFile (σ := Unit) whe
 
 def symbol (info : Std.U8) : bald_elf_abi.Sym := ⟨1#u32,info,0#u8,1#u16,0#u64,0#u64⟩
 
-/-- Two weak definitions and a strong one. The member with the second one was loaded first. -/
-def files : Slice (ObjectFile (σ := Unit)) := list [file 2#u32 (symbol 0x20#u8),file 1#u32 (symbol 0x20#u8),file 3#u32 (symbol 0x10#u8)]
+/-- Two weak definitions and two strong ones. Of each two, the member with the second one was loaded first. -/
+def files : Slice (ObjectFile (σ := Unit)) := list [file 2#u32 (symbol 0x20#u8),file 1#u32 (symbol 0x20#u8),
+  file 4#u32 (symbol 0x10#u8),file 3#u32 (symbol 0x10#u8)]
 
 def fresh : bald_resolve_types.Global (σ := Unit) :=
   ⟨(),0#u32,.WeakUndef,0#u8,0#u8,0#u8,0#u8,.None,false,false,0#u8⟩
 
 /-- The rank of the name, the file that defines it and the number of collisions after a walk over some of the files. -/
-def walk (excludes : Bool) (order : List Std.Usize) : Option (Nat × Option Nat × Nat) :=
+def walk (excludes : Bool) (order : List Std.Usize) (many : Bool := false) : Option (Nat × Option Nat × Nat) :=
   let step (state : Option (bald_resolve_types.Global (σ := Unit) × Nat)) (at_ : Std.Usize) := do
     let (g,hits) ← state
     match (do
         let f ← Slice.index_usize files at_
-        resolve_symbol files ⟨false,false⟩ (at_,f) 0#usize none excludes false g 0#u32 (list []) ⟨⟨alloc.vec.Vec.new _⟩,alloc.vec.Vec.new _,alloc.vec.Vec.new _,false⟩ : Result _).match with
+        resolve_symbol files ⟨false,many⟩ (at_,f) 0#usize none excludes false g 0#u32 (list []) ⟨⟨alloc.vec.Vec.new _⟩,alloc.vec.Vec.new _,alloc.vec.Vec.new _,false⟩ : Result _).match with
     | .ok (hit,g,_,_) => some (g,hits + if hit.isSome then 1 else 0)
     | _ => none
   (order.foldl step (some (fresh,0))).map fun (g,hits) =>
     (g.rank.val,match g.def with | .Section s => some (let f : Std.U32 := s.file; f.val) | _ => none,hits)
 
-/-- The weak definition that was loaded first wins, in both orders of a walk. -/
-def FirstWeak := [walk false [0#usize,1#usize],walk false [1#usize,0#usize]]
+/-- Of two weak definitions the one that was loaded first wins, in both orders of a walk. With --allow-multiple-definition so
+does one of two strong definitions, which are reported otherwise. -/
+def FirstLoaded := [walk false [0#usize,1#usize],walk false [1#usize,0#usize],
+  walk false [2#usize,3#usize] true,walk false [3#usize,2#usize] true,walk false [3#usize,2#usize]]
 
 /-- A strong definition wins, unless its section is excluded. -/
 def OneStrong := [walk false [0#usize,2#usize,1#usize],walk true [0#usize,2#usize,1#usize]]
