@@ -112,7 +112,7 @@ theorem starts {s : bald_args_state.ParseState (σ := σ)} {w} (first : First s 
   obtain ⟨i,i0,i1,i2,i3,i4,i5,i6,i7,i8,i9⟩ := CommandStart.input
   obtain ⟨c,c0,c1,c2,c3,c4,c5,c6,c7,c8,c9,c10,c11,c12,c13,c14,c15,c16,c17,c18⟩ := CommandStart.common
   obtain ⟨_,names⟩ := d.names
-  obtain ⟨l,l0,l1,l2,l3,l4,l5,l6,l7,l8,l9,l10⟩ := CommandStart.layout names
+  obtain ⟨l,l0,l1,l2,l3,l4,l5,l6,l7,l8,l11,l9,l10⟩ := CommandStart.layout names
   obtain ⟨z,z0,z1,z2,z3,z4,z5,z6,z7,z8,z9,z10,z11,z12,z13,z14,z15,z16,z17,z18,z19,z20,z21,z22,z23,z24,z25,z26,z27,z28,z29⟩ := CommandStart.link
   obtain ⟨y,y0,y1,y2,y3,y4,y5,y6,y7,y8,y9,y10,y11,y12,y13,y14,y15⟩ := CommandStart.dynamic (σ := σ)
   obtain ⟨p,p0,p1,p2,p3⟩ := CommandStart.optimization
@@ -125,7 +125,7 @@ theorem starts {s : bald_args_state.ParseState (σ := σ)} {w} (first : First s 
   obtain rfl : p = (parts s).optimization := by simpa using p0.symm.trans d.optimization
   obtain rfl : m = (parts s).macho := by simpa using m0.symm.trans d.macho
   have output : Text (str "a.out") "a.out" := CommandRead.text_str (by rw [U32.max_eq]; decide +kernel)
-  dsimp only [parts] at i2 i4 i5 i7 c4 c5 c6 c7 c8 c9 c13 c14 l5 l7 l8 l10 y5 y6 y7 y8 y9 y10 y11 y12 y13 z7 z8 z19 z27 z28 z29 p1
+  dsimp only [parts] at i2 i4 i5 i7 c4 c5 c6 c7 c8 c9 c13 c14 l5 l7 l8 l10 l11 y5 y6 y7 y8 y9 y10 y11 y12 y13 z7 z8 z19 z27 z28 z29 p1
   have more : More defaults (ready s w) := by
     constructor
     · rfl
@@ -194,7 +194,7 @@ theorem starts {s : bald_args_state.ParseState (σ := σ)} {w} (first : First s 
   · exact c3
   · rw [q.dirs]; exact .nil
   · rw [y1]; exact .nil
-  · simp only [finishing,c4,c5,c6,c7,c8,c13,c14,l5,l7,l8,l10,y11,y13,p1]; rfl
+  · simp only [finishing,c4,c5,c6,c7,c8,c13,c14,l5,l7,l8,l10,l11,y11,y13,p1]; rfl
   · simpa [i7] using short
   · simpa [d.stack] using short
   · simpa using short
@@ -267,6 +267,7 @@ structure Kept (b : Bald σ) (elf : bald_args_elf.ElfArgs (σ := σ)) : Prop whe
   hash : elf.layout.hash_style = b.layout.args.hash_style
   compression : elf.layout.compress_debug = b.layout.args.compress_debug
   orphans : elf.linking.orphan_handling = b.link.args.orphan_handling
+  package : elf.layout.package_metadata = b.layout.args.package_metadata
   binds : elf.dynamic.bsymbolic = b.dynamic.args.bsymbolic
   audit : elf.dynamic.audit = b.dynamic.args.audit
   depaudit : elf.dynamic.depaudit = b.dynamic.args.depaudit
@@ -371,7 +372,7 @@ theorem builds {t : State} {b : Bald σ} (h : Carries t b) (states : bald_args_b
       P.Insts.CoreOpsFunctionFnOnceTupleTArc.call_once,alloc.rcs.arc.Arc.new]
   simp only [lift,bind_ok]
   refine ⟨_,rfl,_,rfl,rfl,rfl,?_,rfl,forced,rfl,rfl,?_,fun normal order => ?_,given,path,
-    ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,binds,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩⟩
+    ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,binds,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩⟩
   rotate_left
   · change held = _ ↔ _
     clear * - kept

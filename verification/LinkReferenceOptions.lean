@@ -207,6 +207,12 @@ def emulations : List (String × Nat) :=
    ("armelf_linux_eabi",40),("elf64_s390",22),("m68kelf",4),("shlelf_linux",42),("shlelf",42),
    ("elf32ppclinux",20),("elf32ppc",20),("elf64_sparc",43)]
 
+/-- The text for the note of the package. GNU ld only warns about the last one. -/
+def State.described (s : State) (package : Option ByteArray) (x : String) : State :=
+  let others := s.warnings.filter (!·.startsWith "--package-metadata=")
+  {s.finishing ({· with package}) with
+    warnings := others ++ if package.isNone && !x.isEmpty then [s!"--package-metadata={x} is no JSON object, ignoring it"] else []}
+
 /-- Options without an argument, named without their leading dashes. -/
 def nullary (name : String) : Option (State → ResultOf State) :=
   let flag := fun (f : State → State) => some fun s => pure (f s)
@@ -327,7 +333,7 @@ def nullary (name : String) : Option (State → ResultOf State) :=
   | "no-build-id" => flag (·.finishing ({· with buildId := none}))
   | "package-metadata" => some fun s => do
     if s.job.options.flavor == some .lld then invalid "--package-metadata needs =JSON in the same word"
-    return s.finishing ({· with package := none})
+    return s.described none ""
   | "emit-relocs" => flag (·.finishing ({· with emitRelocs := true}))
   | "print-map" => flag (·.finishing ({· with map := some "-"}))
   | "icf" => some fun _ => invalid "--icf needs =MODE in the same word"
@@ -342,7 +348,7 @@ def optionalValue := ["unique","build-id","icf","package-metadata","threads","co
 
 /-- Options with an argument, given as the next word or after "=". -/
 def valued (name : String) : Option (State → String → ResultOf State) :=
-  if inertValue.contains name || optionalValue.contains name && !["unique","build-id","icf","package-metadata"].contains name then some fun s _ => pure s else
+  if inertValue.contains name || optionalValue.contains name && !["unique","build-id","icf","package-metadata","sort-common"].contains name then some fun s _ => pure s else
   match name with
   | "output" => some fun s x => pure (s.link ({· with output := x}))
   | "repair" => some fun s x => pure {s with repair := some x}
@@ -461,11 +467,12 @@ def valued (name : String) : Option (State → String → ResultOf State) :=
     let id ← LinkFinish.readBuildId x
     return s.finishing ({· with buildId := id})
   | "package-metadata" => some fun s x => do
-    let s := s.finishing ({· with package := none})
-    if x.isEmpty then return s
-    match ← LinkFinish.readPackage (s.job.options.flavor == some .lld) x with
-    | none => return {s with warnings := s.warnings ++ [s!"--package-metadata={x} is no JSON object, ignoring it"]}
-    | package => return s.finishing ({· with package})
+    let package ← if x.isEmpty then pure none else LinkFinish.readPackage (s.job.options.flavor == some .lld) x
+    return s.described package x
+  -- Any order will do.
+  | "sort-common" => some fun s x => do
+    unless ["ascending","descending"].contains x || s.job.options.flavor == some .lld do invalid s!"unknown order --sort-common={x}"
+    return s
   | "compress-debug-sections" => some fun s x => do
     if x == "zstd" then return s.link fun j => {j with given := j.given ++ ["--compress-debug-sections=zstd"]}
     let compress ← LinkFinish.compression x
@@ -509,7 +516,7 @@ def shortNullary : List (String × String) :=
   [("-E","export-dynamic"),("-(","start-group"),("-)","end-group"),("-s","strip-all"),
    ("-S","strip-debug"),("-x","discard-all"),("-X","discard-locals"),
    ("-r","relocatable"),("-t","trace"),("-n","nmagic"),("-N","omagic"),("-i","relocatable"),("-q","emit-relocs"),("-M","print-map"),
-   ("-d","d"),("-w","w"),("-V","V"),("-g","g")]
+   ("-d","d"),("-w","w"),("-v","v"),("-V","V"),("-g","g")]
 
 /-- Names that need two dashes. With one, GNU ld reads -f ormat, -A rchitecture and -m ap-whole-files. -/
 def twoDashes := ["format","architecture","map-whole-files"]

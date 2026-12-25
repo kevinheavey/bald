@@ -246,7 +246,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         s if s.starts_with("-R") && s.len() > 2 => {
             let root = state.common.args.chroot.as_deref();
             if (!state.common.mode.lld() || state.common.gold)
-                && bald_args_script::r_is_just_symbols(root, &s[2..], &mut state.common.aux_hash)
+                && bald_args_script_files::symbols::r_is_just_symbols(root, &s[2..], &mut state.common.aux_hash)
             {
                 state.elf_link.args.just_symbols.push(s[2..].to_string());
                 state.elf_link.args.just_symbol_positions.push(state.input.inputs.len());

@@ -6,7 +6,7 @@ open Aeneas Aeneas.Std Result
 open bald_args CommandWords
 open bald_args_tables.settings (Setting)
 open bald_args_tables.named (Named)
-open bald_args_tables (choice.folding choice.hash choice.packing choice.compression)
+open bald_args_tables (choice.folding choice.compression)
 open bald_args_tables.choice (Choice)
 open bald_args_tables.feature (Feature)
 open bald_args_tables.request (Request)
@@ -79,7 +79,9 @@ def hints : List (String × Hint) :=
    ("--no-warn-backrefs",.WarnBackwardReferences false),("--no-demangle",.MangledNames),
    ("--traditional-format",.TraditionalFormat),("--warn-section-align",.WarnSectionAlign),
    ("--verbose-bp-section-orderer",.VerboseOrder),("--no-bp-compression-sort-startup-functions",.PlainStartup),
-   ("--no-threads",.OneThread),("--no-color-diagnostics",.PlainMessages),("--force-exe-suffix",.ExeSuffix)]
+   ("--no-threads",.OneThread),("--no-color-diagnostics",.PlainMessages),("--force-exe-suffix",.ExeSuffix),
+   ("-v",.ShowVersion),("--stats",.Statistics),("--sort-common",.LargeCommonsFirst),("--sort_common",.LargeCommonsFirst),
+   ("--incremental",.Incremental true),("--no-incremental",.Incremental false)]
 
 set_option maxHeartbeats 1000000 in
 set_option maxRecDepth 4000 in
@@ -92,7 +94,7 @@ theorem parse_hint (a : Str) : Hint.parse a = ok (pick hints a) := by
 def demands : List (String × Request) :=
   [("-w",.Quiet),("--no-warnings",.Quiet),("--fatal-warnings",.FatalWarnings true),("--no-fatal-warnings",.FatalWarnings false),
    ("--dynamic-list-data",.ListData),("--dynamic-list-cpp-new",.ListCppNew),("--dynamic-list-cpp-typeinfo",.ListCppTypeinfo),
-   ("--gc-keep-exported",.KeepExported),("--no-nmagic",.WholePages true),("--no-omagic",.WholePages false)]
+   ("--gc-keep-exported",.KeepExported),("--no-nmagic",.WholePages true),("--no-omagic",.WholePages false),("--package-metadata",.NoPackage)]
 
 /-- The options of `Request::parse`. -/
 def requests : List (String × Request) := demands ++ hints.map fun r => (r.1,.Hint r.2)
@@ -112,12 +114,23 @@ theorem pick_map {α β : Type} (f : α → β) (xs : List (String × α)) (a : 
     simp only [List.map_cons,pick,ih]
     split <;> rfl
 
+theorem ite_or {α : Type} {c : Prop} [Decidable c] (x y z : Option α) : (if c then x else y).or z = if c then x.or z else y.or z := by
+  split <;> rfl
+
+theorem ite_then {α β : Type} {c : Prop} [Decidable c] (x y : Result α) (f : α → Result β) :
+    Std.bind (if c then x else y) f = if c then Std.bind x f else Std.bind y f := by
+  split <;> rfl
+
+theorem ite_pull {α β : Type} {c : Prop} [Decidable c] (x y : Option α) (f : α → Option β) :
+    (if c then x else y).bind f = if c then x.bind f else y.bind f := by
+  split <;> rfl
+
 theorem parse_request (a : Str) : Request.parse a = ok (pick requests a) := by
   rw [requests,pick_append,pick_map]
   simp only [Request.parse,core.str.traits.PartialEqStr.eq,bind_ok,parse_hint,
     demands,pick,decide_eq_true_eq,toStr_str]
-  cases pick hints a <;> simp only [core.option.Try.branch,core.option.FromResidual.from_residual,bind_ok,Option.map_none,Option.map_some] <;>
-    (repeat' split) <;> simp_all
+  cases pick hints a <;> simp only [core.option.Try.branch,core.option.FromResidual.from_residual,bind_ok,Option.map_none,Option.map_some,
+    ite_or,Option.some_or,Option.none_or,apply_ite ok]
 
 /-- The options of `request::valued`. -/
 def askers : List String :=
@@ -208,8 +221,8 @@ def negativeSingles : List String :=
    "no-warn-symbol-ordering","no-warnings","no-wchar-size-warning","no-whole-archive","no-xosegment"]
 
 def lastSingles : List String :=
-  ["pic-executable","pop-state","posix-fallocate","preread-archive-symbols","print-icf-sections","print-map",
-   "push-state","quick-exit","reduce-memory-overheads","relax","relocatable","rosegment","secure-plt","start-group",
+  ["package-metadata","pic-executable","pop-state","posix-fallocate","preread-archive-symbols","print-icf-sections","print-map",
+   "push-state","quick-exit","reduce-memory-overheads","relax","relocatable","rosegment","secure-plt","sort-common","start-group",
    "start-lib","strip-all","strip-debug","strip-discarded","strip-lto-sections","text-reorder","verbose",
    "vs-diagnostics","warn-alternate-em","warn-common","warn-constructors","warn-drop-version","warn-execstack",
    "warn-execstack-objects","warn-ifunc-textrel","warn-multiple-gp","warn-once","warn-rwx-segments",
@@ -222,10 +235,24 @@ def valuedSingles : List String :=
 
 def singles : List String := firstSingles ++ negativeSingles ++ lastSingles ++ valuedSingles
 
-/-- The rows of `double`: each name with one dash, and with two. -/
+/-- Each name with one dash, and with two. -/
 def twice (names : List String) : List (String × String) := names.map fun n => ("-" ++ n,"--" ++ n)
 
-def doubles : List (String × String) := twice singles
+/-- Letters that are short for a long name. -/
+def aliases : List (String × String) := [("-b","--format"),("-F","--filter")]
+
+/-- Other names for options that the tables have. -/
+def dashes : List (String × String) := twice (firstSingles ++ negativeSingles ++ lastSingles) ++ (aliases ++ twice valuedSingles)
+
+/-- These add a directory, because the parser stops before the first one that names a file. -/
+def runpaths : List (String × String) := [("-R","--rpath"),("-just-symbols","--rpath"),("--just-symbols","--rpath")]
+
+/-- The rows of `double`. -/
+def doubles : List (String × String) := dashes ++ runpaths
+
+theorem in_dashes {r : String × String} (h : r ∈ dashes) : r ∈ aliases ∨ r ∈ twice singles := by
+  simp only [dashes,singles,twice,List.map_append,List.mem_append] at h ⊢
+  tauto
 
 set_option maxRecDepth 2000 in
 theorem parse_first (a : Str) : bald_args_words.double.first a = ok ((pick (twice firstSingles) a).map str) := by
@@ -249,19 +276,24 @@ theorem parse_last (a : Str) : bald_args_words.double.last a = ok ((pick (twice 
   rfl
 
 set_option maxRecDepth 2000 in
-theorem parse_valued (a : Str) : bald_args_words.double.valued a = ok ((pick (twice valuedSingles) a).map str) := by
+theorem parse_valued (a : Str) : bald_args_words.double.valued a = ok ((pick (aliases ++ twice valuedSingles) a).map str) := by
   simp only [bald_args_words.double.valued,core.str.traits.PartialEqStr.eq,bind_ok,
-    twice,valuedSingles,List.map_cons,List.map_nil,pick,decide_eq_true_eq,toStr_str]
+    aliases,List.cons_append,List.nil_append,twice,valuedSingles,List.map_cons,List.map_nil,pick,decide_eq_true_eq,toStr_str]
   simp only [apply_ite (Option.map str),apply_ite ok,Option.map_some,Option.map_none]
   rfl
 
+theorem parse_directory (a : Str) : bald_args_words.double.directory a = ok ((pick runpaths a).map str) := by
+  simp only [bald_args_words.double.directory,core.str.traits.PartialEqStr.eq,bind_ok,runpaths,pick,decide_eq_true_eq,toStr_str]
+  simp only [apply_ite (Option.map str),apply_ite ok,Option.map_some,Option.map_none]
+
 theorem parse_double (a : Str) : bald_args_words.double.double a = ok ((pick doubles a).map str) := by
-  have whole : pick doubles a = (((pick (twice firstSingles) a).or (pick (twice negativeSingles) a)).or
-      (pick (twice lastSingles) a)).or (pick (twice valuedSingles) a) := by
-    simp only [doubles,singles,twice,List.map_append,pick_append]
+  have whole : pick doubles a = ((((pick (twice firstSingles) a).or (pick (twice negativeSingles) a)).or
+      (pick (twice lastSingles) a)).or (pick (aliases ++ twice valuedSingles) a)).or (pick runpaths a) := by
+    simp only [doubles,dashes,twice,List.map_append,pick_append (_ ++ _),pick_append (List.map _ _) (List.map _ _)]
   rw [whole]
-  simp only [bald_args_words.double.double,parse_first,parse_negative,parse_last,parse_valued,bind_ok]
-  cases pick (twice firstSingles) a <;> cases pick (twice negativeSingles) a <;> cases pick (twice lastSingles) a <;> rfl
+  simp only [bald_args_words.double.double,parse_first,parse_negative,parse_last,parse_valued,parse_directory,bind_ok]
+  cases pick (twice firstSingles) a <;> cases pick (twice negativeSingles) a <;> cases pick (twice lastSingles) a <;>
+    cases pick (aliases ++ twice valuedSingles) a <;> rfl
 
 /-- The options of `Choice::parse`, and the values that it knows. -/
 def choices : List (String × List (String × Choice)) :=
@@ -276,7 +308,10 @@ def choices : List (String × List (String × Choice)) :=
      ("md5",.Identity (some .Md5)),("fast",.Identity (some .Fast))]),
    ("--compress-debug-sections",[("none",.Compression .None),("zlib",.Compression .Zlib),
      ("zlib-gabi",.Compression .Zlib),("zstd",.Compression .Zstd)]),
-   ("--pack-dyn-relocs",[("none",.Packing false),("relr",.Packing true)])]
+   ("--pack-dyn-relocs",[("none",.Packing false),("relr",.Packing true)]),
+   ("--sort-common",[("descending",.Commons .Descending),("ascending",.Commons .Ascending)]),
+   -- Every text is a value of this one.
+   ("--package-metadata",[])]
 
 /-- What `Choice::parse` makes of an option and its value. The reference reads `zstd`, but it cannot compress with it. -/
 def choice (w x : String) : Option Choice := if x = "zstd" then none else (choices.lookup w).bind (·.lookup x)
@@ -315,11 +350,11 @@ theorem parse_choice (a x : Str) : Choice.parse a x = if a = str "--image-base" 
       cases v <;> simp [core.option.Try.branch]
   rw [ite_eq_right base]
   obtain ⟨n1,n2⟩ := not_or.mp base
-  simp only [n1,n2,↓reduceIte,Choice.parse,choice.folding,choice.hash,choice.packing,choice.compression,
+  simp only [n1,n2,↓reduceIte,Choice.parse,choice.folding,choice.compression,bald_args_build_id.styled,
+    bald_args_words.keyword.relative,bald_args_words.keyword.descending,
     bald_args_values.hash_style,bald_args_values.orphans,bald_args_values.unresolved,
-    core.str.traits.PartialEqStr.eq,bind_ok,choices,pick,decide_eq_true_eq,toStr_str]
-  repeat' split
-  all_goals simp_all [core.option.Try.branch,pick]
+    core.str.traits.PartialEqStr.eq,bind_ok,choices,pick,decide_eq_true_eq,toStr_str,
+    ite_then,ite_pull,core.option.Try.branch,core.option.FromResidual.from_residual,Option.bind_some,Option.bind_none,apply_ite ok,ite_self,Bool.false_eq_true]
 
 #print axioms attached_eq
 #print axioms parse_double

@@ -48,7 +48,7 @@ theorem layout {l : bald_symbol_list.SymbolList}
     ∃ x, bald_args_state.ElfLayoutState.Insts.CoreDefaultDefault.default = ok x ∧
     x.args.gc_sections = false ∧ x.args.eh_frame_hdr = false ∧ x.static_mode = false ∧
     x.eh_frame_hdr_explicit = false ∧ x.build_id = .Disabled ∧ x.args.dynamic_linker_given = false ∧
-    x.args.print_icf_sections = false ∧ x.args.keep_unique.val = [] ∧ x.args.hash_style = .Both ∧
+    x.args.print_icf_sections = false ∧ x.args.keep_unique.val = [] ∧ x.args.package_metadata = none ∧ x.args.hash_style = .Both ∧
     x.args.compress_debug = .None := by
   have text : alloc.string.String.Insts.CoreConvertFromShared0Str.from (toStr "/lib64/ld-linux-x86-64.so.2") =
       ok "/lib64/ld-linux-x86-64.so.2" := by

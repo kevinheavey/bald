@@ -91,7 +91,8 @@ Details that differ from GNU ld or LLD:
 - With `--unresolved-symbols=ignore-all` and similar options, the address of a missing name is zero,
   unless the loader is asked for it. The loader then has to find it.
 - `--flavor ld.lld` searches archives [in LLD's order](system-link.md).
-- `--package-metadata` reads its text [as GNU ld 2.44 or LLD 22 does](link-output.md#package-metadata).
+- `--package-metadata` reads its text [as GNU ld 2.44 or LLD 22 does](link-output.md#package-metadata). In GNU mode only the last text counts, so a bad
+  one before it brings no warning.
 
 ## Accepted without effect
 

@@ -116,7 +116,12 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         }
         s if s.starts_with("--package-metadata=") => {
             let json = &s["--package-metadata=".len()..];
-            layout.package_metadata = parse_package_metadata(json, state.common.mode.lld(), diagnostics)?;
+            // GNU ld only looks at the last text, after the whole command.
+            layout.package_metadata = if state.common.mode.lld() {
+                parse_package_metadata(json, true, diagnostics)?
+            } else {
+                Some(json.into())
+            };
         }
         "--package-metadata" if !state.common.mode.lld() => layout.package_metadata = None,
         "--ld-generated-unwind-info" | "--no-ld-generated-unwind-info" => {

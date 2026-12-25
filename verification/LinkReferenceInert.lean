@@ -27,7 +27,7 @@ def inert : List String := [
    "detect-odr-violations", "no-detect-odr-violations", "accept-unknown-input-arch",
    "no-accept-unknown-input-arch", "disable-multiple-abs-defs", "check-uleb128", "no-check-uleb128",
    "demangle", "no-demangle", "color-diagnostics", "no-color-diagnostics", "vs-diagnostics", "no-cref",
-   "no-print-gc-sections", "no-print-map-discarded", "no-print-map-locals", "stats", "perf", "verbose", "V", "g",
+   "no-print-gc-sections", "no-print-map-discarded", "no-print-map-locals", "stats", "perf", "verbose", "v", "V", "g",
    "enable-non-contiguous-regions-warnings",
    -- How the linker runs.
    "threads", "no-threads", "fork", "no-fork", "detach", "no-detach", "quick-exit", "no-quick-exit",
