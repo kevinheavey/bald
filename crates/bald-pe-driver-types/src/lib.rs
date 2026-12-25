@@ -165,7 +165,11 @@ impl<'view> LinkRequest<'view, '_> {
         for assignment in self.script_assignments(implicit).filter(|a| gnu && !a.provide) {
             assignment.expr.value_refs(&mut names);
         }
-        names.retain(|&name| !self.script_assignments(implicit).any(|a| a.name.as_bytes() == name));
+        if !names.is_empty() {
+            let assigned: rustc_hash::FxHashSet<_> =
+                self.script_assignments(implicit).map(|a| a.name.as_bytes()).collect();
+            names.retain(|name| !assigned.contains(name));
+        }
         names.into_iter().map(<[u8]>::to_vec).collect()
     }
 
