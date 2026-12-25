@@ -130,6 +130,17 @@ noncomputable def stored (symbol : Std.U64) (addend : Std.I64) (fde : Std.U64) :
 noncomputable def made (input : List Std.U8) (back : Std.U32) (symbol : Std.U64) (addend : Std.I64) (fde : Std.U64) : List Std.U8 :=
   input.take 4 ++ (LeFields.bytes back).val ++ (LeFields.bytes (stored symbol addend fde)).val ++ input.drop 12
 
+theorem reaches {symbol place v : Std.U64} {addend : Std.I64} (ran : EhReloc.Pc32.value symbol addend place false = ok (some v)) {code at_ : Nat}
+    (target : (symbol.val : Int)+addend.val = code) (isPlace : place.val = at_) (low : code < 2^63 ∧ at_ < 2^63) : ∃ w, LinkReference.Frames.relative code at_ = .ok w := by
+  obtain ⟨o,ran',is⟩ := agrees .Pc32 .signed true rfl symbol addend place
+  obtain rfl : some v = o := by simpa using ran.symm.trans ran'
+  by_cases good : (-2147483648 ≤ (code : Int)-at_ && (code : Int)-at_ < 2147483648) = true
+  · exact ⟨_,by simp only [LinkReference.Frames.relative,good]; rfl⟩
+  · rw [ite_eq_right (fun h => good (by
+      have : signed64 ((code : Int)-at_) = (code : Int)-at_ := by unfold signed64 modulus; omega
+      simpa [expression,target,isPlace,Form.admit,this] using h.1))] at is
+    cases is
+
 theorem stored_exact (symbol fde : Std.U64) (addend : Std.I64) (at_ : Nat) (isFde : fde.val = at_) (room : at_+8 < 2^64) :
     ∃ (place : Std.U64) (o : Option Std.U64), place.val = at_+8 ∧ EhReloc.Pc32.value symbol addend place false = ok o ∧
       stored symbol addend fde = match o with | some v => UScalar.cast .U32 v | none => 0#u32 := by
@@ -177,7 +188,8 @@ theorem wrote {R E : Type} {inst : _root_.bald_eh_frame_runs.stores.Relocate R E
       ∀ (out : Slice Std.U8) (w : R), out.val.length = input.val.length → Inv w →
       ∃ q w' out', _root_.bald_eh_frame_runs.stores.relocate false inst w first last input none out = ok (q,w',out') ∧
         out'.val.length = input.val.length ∧ (∀ e, q = .Err e → Bad e) ∧ (q = .Ok () → Inv w' ∧ ∃ done_ : Slice Std.U8,
-          _root_.bald_eh_frame_runs.stores.link false out' back = ok done_ ∧ done_.val = made input.val back symbol addend fde) := by
+          _root_.bald_eh_frame_runs.stores.link false out' back = ok done_ ∧ done_.val = made input.val back symbol addend fde ∧
+            (r.span.start < 2^63 ∧ frames+off+8 < 2^63 → ∃ v, LinkReference.Frames.relative r.span.start (frames+off+8) = .ok v)) := by
   have size := reads.length
   have long_ : 12 ≤ input.val.length := by omega
   have small : input.val.length < 4294967301 := by
@@ -191,8 +203,8 @@ theorem wrote {R E : Type} {inst : _root_.bald_eh_frame_runs.stores.Relocate R E
   let pc : Std.U32 := match o with | some v => UScalar.cast .U32 v | none => 0#u32
   have isPc : stored symbol addend fde = pc := isPc.trans (by cases o <;> rfl)
   let store : Nat → List Std.U8 → _root_.bald_eh_frame_runs.stores.Store := fun j _ => if j = one then .Word 8#usize pc else .Nothing
-  have gives : FrameStores.Gives inst (fun i v => first.val ≤ i ∧ Inv v) store last.val input.val.length Bad := by
-    intro i v buf low ⟨from_,held⟩ size
+  have gives : FrameStores.Gives inst (fun i v => first.val ≤ i ∧ Inv v ∧ (one < i → o.isSome)) store last.val input.val.length Bad := by
+    intro i v buf low ⟨from_,held,some_⟩ size
     obtain ⟨q,w',run,bad,is⟩ := code i v buf low from_ held
     refine ⟨q,w',run,bad,fun s h => ?_⟩
     obtain ⟨held,is⟩ := is s h
@@ -211,15 +223,18 @@ theorem wrote {R E : Type} {inst : _root_.bald_eh_frame_runs.stores.Relocate R E
       | some v =>
         simp only [core.option.Try.branch,bind_ok,lift,ok.injEq,Option.some.injEq] at o4
         subst o4
-        refine ⟨by simp only [store,eq,ite_true,same,pc],?_,Nat.le_succ_of_le from_,held⟩
+        refine ⟨by simp only [store,eq,ite_true,same,pc],?_,Nat.le_succ_of_le from_,held,fun _ => rfl⟩
         simp only [same,FrameStores.Inside]
         simp; omega
     · rw [ite_eq_right eq] at is
       subst is
-      exact ⟨by simp only [store,eq,ite_false],trivial,Nat.le_succ_of_le from_,held⟩
+      exact ⟨by simp only [store,eq,ite_false],trivial,Nat.le_succ_of_le from_,held,fun h => some_ (by omega)⟩
   obtain ⟨q,w',out',run,same_,bad,held⟩ := FrameStores.fde_exact first last input out len long_ order one from_ upto pc back
-      (fun j o _ _ => rfl) gives w ⟨Nat.le_refl _,inv⟩
-  exact ⟨q,w',out',run,same_,bad,fun h => ⟨(held h).1.2,by unfold made; rw [isPc]; exact (held h).2⟩⟩
+      (fun j o _ _ => rfl) gives w ⟨Nat.le_refl _,inv,fun h => by omega⟩
+  refine ⟨q,w',out',run,same_,bad,fun h => ?_⟩
+  obtain ⟨⟨_,inv',some_⟩,done_,link_,is⟩ := held h
+  obtain ⟨v,rfl⟩ := Option.isSome_iff_exists.mp (some_ upto)
+  exact ⟨inv',done_,link_,by unfold made; rw [isPc]; exact is,reaches ran target isPlace⟩
 
 /-- A record whose relocations store nothing holds its input's bytes. -/
 theorem copied {R E : Type} {inst : _root_.bald_eh_frame_runs.stores.Relocate R E} {Inv : R → Prop} {first last : Std.Usize}

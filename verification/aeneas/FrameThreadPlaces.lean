@@ -3,7 +3,7 @@ import FrameThreads
 /-! The records of a static x86-64 link after `write_records`, in the words of the claim about unwinding. -/
 open Aeneas Aeneas.Std Result
 open bald_output_eh_record bald_output_eh_record.runs
-open FrameWriteRun (spans collects rowsOf Source Holds Renders)
+open FrameWriteRun (spans collects rowsOf Source Holds Renders Reaches)
 open FrameWrittenRun (Shows)
 open FrameThreads (Whole Shared)
 namespace FrameThreadPlaces
@@ -18,7 +18,8 @@ theorem threads_exact (linked : FrameRender.Linked σ) (shared : Shared σ) (par
     ∃ r out', write_records par c header preserve out = ok (r,out') ∧ out'.val.length = out.val.length ∧ ∀ rows slots, r = .Ok (rows,slots) →
       FrameImage.Placed (c.osec.addr.val+c.layout.eh.base.val) 0 ps out'.val ∧
       (header = true → collects c = true → rows.val.map (fun t => (t.1.val,t.2.val)) =
-        (FrameImage.pieceRows (c.osec.addr.val+c.layout.eh.base.val) (FrameImage.spots 0 ps)).map fun r => (r.span.start,r.fde)) := by
+        (FrameImage.pieceRows (c.osec.addr.val+c.layout.eh.base.val) (FrameImage.spots 0 ps)).map fun r => (r.span.start,r.fde)) ∧
+      ∀ s ∈ FrameImage.spots 0 ps, Reaches (c.osec.addr.val+c.layout.eh.base.val) s.1 s.2 := by
   have isFrags : frags.deref.val = frags.val := alloc.vec.Vec.from_val _ _
   have back (i off : Nat) (p) (h : (FrameImage.spots 0 ps)[i]? = some (off,p)) : ∃ f, frags.val[i]? = some f ∧ f.out_off.val = off ∧ f.len.val = p.size := by
     have := congrArg (·[i]?) places
@@ -47,7 +48,7 @@ theorem threads_exact (linked : FrameRender.Linked σ) (shared : Shared σ) (par
     simp
   let Good (f : bald_layout_script_types.Frag) (v : List Std.U8 × List (Std.U64 × Std.U64)) : Prop := ∀ (i : Nat) p, frags.val[i]? = some f →
     (FrameImage.spots 0 ps)[i]? = some (f.out_off.val,p) → 0 < f.len.val ∧ (∀ (part : Slice bald_layout_script_types.Frag) (j : Nat), part.val[j]? = some f →
-        Renders c part (collects c) j f.len.val v.1 v.2) ∧
+        Renders c part (collects c) j f.len.val v.1 v.2 (Reaches (c.osec.addr.val+c.layout.eh.base.val) f.out_off.val p)) ∧
       Holds (c.osec.addr.val+c.layout.eh.base.val) f.out_off.val p v.1 ∧
       (collects c = true → v.2.map (fun t => (t.1.val,t.2.val)) =
         (p.row (c.osec.addr.val+c.layout.eh.base.val) f.out_off.val).toList.map fun r => (r.span.start,r.fde))
@@ -73,23 +74,33 @@ theorem threads_exact (linked : FrameRender.Linked σ) (shared : Shared σ) (par
     · exact ⟨([],[]),fun i p h => (m (List.mem_of_getElem? h)).elim⟩
   choose v good using some_
   have shows_ (part : Slice bald_layout_script_types.Frag) (i : Nat) f (h : part.val[i]? = some f) (m : f ∈ frags.val) :
-      Shows c part (collects c) i f.len.val (fun a => a = (v f).1) (v f).2 := by
+      Shows c part (collects c) i f.len.val (fun a => a = (v f).1 ∧ ∀ (i : Nat) p, frags.val[i]? = some f →
+        (FrameImage.spots 0 ps)[i]? = some (f.out_off.val,p) → Reaches (c.osec.addr.val+c.layout.eh.base.val) f.out_off.val p) (v f).2 := by
     obtain ⟨j,hj⟩ := List.getElem?_of_mem m
     obtain ⟨p,got⟩ := pair j f hj
     obtain ⟨more,a,_⟩ := good f j p hj got
     have own := a part i h
-    exact ⟨fun _ _ x y => x.trans y.symm,fun _ x => by rw [x]; exact own.size,more,own.short,own.render⟩
+    refine ⟨fun _ _ x y => x.1.trans y.1.symm,fun _ x => by rw [x.1]; exact own.size,more,own.short,fun record w out is ready len room => ?_⟩
+    obtain ⟨q,w',out',ran,len',bad,done_⟩ := own.render record w out is ready len room
+    refine ⟨q,w',out',ran,len',bad,fun yes => ?_⟩
+    obtain ⟨x,y,z,_⟩ := done_ yes
+    exact ⟨x,⟨y,fun k p' hk got' => ((good f k p' hk got').2.1 part i h |>.render record w out is ready len room).elim fun _ h' => by
+      obtain ⟨_,_,ran',_,_,done'⟩ := h'
+      rw [ran] at ran'
+      simp only [ok.injEq,Prod.mk.injEq] at ran'
+      obtain ⟨rfl,_,_⟩ := ran'
+      exact (done' yes).2.2.2⟩,z⟩
   obtain ⟨r,out',run,len',done_⟩ := FrameThreads.records_exact linked shared par fixed.alone fixed.arch whole all shows_ header preserve out size fits
   refine ⟨r,out',run,len',fun rows slots yes => ?_⟩
   obtain ⟨table,bytes⟩ := done_ rows slots yes
-  constructor
+  refine ⟨?_,?_,fun ⟨off,p⟩ hs => ?_⟩
   · have := FrameWriteRun.gathered (c.osec.addr.val+c.layout.eh.base.val) out'.val ps 0 (by omega) fun j off p h => ?_
     · simpa using this
     obtain ⟨f,got,rfl,same⟩ := back j off p h
     obtain ⟨_,a,b,_⟩ := good f j p got h
     have own := a frags.deref j (by rw [isFrags]; exact got)
     refine ⟨_,own.size.trans same,b,fun t lt => ?_⟩
-    rw [← bytes f (List.mem_of_getElem? got),List.getElem?_take_of_lt (by omega),List.getElem?_drop]
+    rw [← (bytes f (List.mem_of_getElem? got)).1,List.getElem?_take_of_lt (by omega),List.getElem?_drop]
   · intro h wants
     have count : frags.val.length = ps.length := by
       have := congrArg List.length places
@@ -103,6 +114,9 @@ theorem threads_exact (linked : FrameRender.Linked σ) (shared : Shared σ) (par
     obtain ⟨f,got,rfl,_⟩ := back j off p h
     simp only [got,Option.map_some,Option.getD_some]
     exact (good f j p got h).2.2.2 wants
+  · obtain ⟨j,h⟩ := List.getElem?_of_mem hs
+    obtain ⟨f,got,rfl,_⟩ := back j off p h
+    exact (bytes f (List.mem_of_getElem? got)).2 j p got h
 
 #print axioms threads_exact
 end FrameThreadPlaces
