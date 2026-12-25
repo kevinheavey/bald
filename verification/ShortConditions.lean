@@ -268,7 +268,7 @@ def complete : Bool :=
   oneEach ((List.range c.program.atoms.size).map fun i => ((c.program.atoms[i]!.file,c.program.atoms[i]!.data.index),i)) &&
   c.places.spot.toList.all (fun ((s,_),_) => known.contains s) &&
   (List.range source.files.size).all (fun f => (List.range source.files[f]!.sections.size).all fun n => let d := source.files[f]!.sections[n]!
-    !Live.candidate source f n || d.size == 0 && !Frames.named d || [".note.gnu.property",".note.gnu.build-id"].contains d.name || known.contains (f,n) ||
+    !Live.candidate source f n || d.size == 0 && !Frames.named d || [".note.gnu.property",".note.gnu.build-id",".sframe"].contains d.name || known.contains (f,n) ||
       c.options.gc && !c.tabled d && !Frames.named d)
 
 /-- The program has an entry symbol, which is in an ordinary section. -/

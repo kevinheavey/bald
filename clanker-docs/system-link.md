@@ -60,6 +60,7 @@ It needs the packages and Rust targets that the `machines` job in
 | `SystemLinkTidy` | Finish what RISC-V and LoongArch assemblers leave open |
 | `SystemLinkResolve`, `SystemLinkAdjust` | Choose the definition of each name, in input order, then apply options such as `--defsym` |
 | `SystemLinkLive`, `SystemLinkFrames` | Drop losing groups, dead sections and their unwind records |
+| `SystemLinkTraces` | Join the tables for stack traces, `.sframe` |
 | `SystemLinkThunk`, `SystemLinkPowerSave` | Add code that calls need and that no input has |
 | `SystemLinkLower`, `SystemLinkEdit` | Make GOT and TLS code of a static PIE direct, and other code changes |
 | `SystemLinkReloc` | The formula, width, range and bit positions of a relocation |
