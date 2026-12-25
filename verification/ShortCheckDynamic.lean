@@ -213,7 +213,7 @@ def elsewhere (n : Name) (v : Option Version) (kind : Nat) : Definition :=
 def Names.source (r : NameRow) : Option (Nat × NameRow) := t.supplied[r.version.elim r.name fun v => versioned r.name v.2]?
 
 /-- `Idle`, for entry `e` with row `r`. -/
-def Names.idle (b : ByteArray) (e : Fixup) (r : NameRow) : Bool := !t.c.shared && e.kind == 7 && !eager b && r.version.isNone && r.value == 0 && (t.source r).isNone &&
+def Names.idle (b : ByteArray) (e : Fixup) (r : NameRow) : Bool := (!t.c.shared || t.c.settings.contains "defs") && e.kind == 7 && !eager b && r.version.isNone && r.value == 0 && (t.source r).isNone &&
   t.libraries.any fun (_,rows) => rows.any fun q => q.place == 0 && q.bind != 0 && q.bind != 2 && q.names.contains r.name
 
 def World.find (w : World) (r : Reading) (m : Module) (need : Need) (n : Name) (v : Option Version) : Option Definition :=

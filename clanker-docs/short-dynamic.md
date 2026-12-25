@@ -4,7 +4,7 @@
 programs that a dynamic loader starts and to shared libraries, for x86-64. The description of the program's own sections stays the same:
 contents, access, constructors, unwinding. New are the names that another file can define.
 
-It reaches 1,530 lines of code and 496 of comments, static programs included.
+It reaches 1,534 lines of code and 497 of comments, static programs included.
 
 **It is tested, not proved.** No theorem says yet that the [detailed description](link-claim.md) implies it or that its checker is sound. What is proved so far:
 
@@ -36,9 +36,10 @@ It reaches 1,530 lines of code and 496 of comments, static programs included.
 - [ShortNamedProofs](../verification/ShortNamedProofs.lean): the file asks the loader for the name and version of the library's definition (`requested_library`).
 - [ShortInsistProofs](../verification/ShortInsistProofs.lean): where the Lean linker takes a name for one that has to exist, a symbol of an object insists on it, or the command (`firm_from`).
   A name and version that the detailed description finds in a library, the short one finds, too (`given_supplied`), and a late call that only a library wants is `Idle` (`late_idle`).
+  Together these give the clause `names` for a row that the file doesn't define (`names_row`), except that no input insists on what a weak row asks for.
 - [ShortSeenProofs](../verification/ShortSeenProofs.lean): both give a name the same visibility, the strictest one that any object asks for (`seen_same`).
 
-Still open are the clause `names` as a whole, the exported names as a whole, copies, and the step from there to `runs`.
+Still open are the rest of the clause `names`, the exported names as a whole, copies, and the step from there to `runs`.
 
 The work on the proof shows where the detailed description is too weak. It accepted these files, which glibc 2.39 can't run or runs wrongly:
 
@@ -58,9 +59,10 @@ The work on the proof shows where the detailed description is too weak. It accep
 - an entry that nothing uses, if the loader can't find its name although the file insists on it: a library has the version, but not for this name; only an older, hidden version of the name
   exists; or no file of the command has the name, and a library only needs it once it calls it.
 
-The detailed description refuses all but the last two now. In one case it refuses right files, too: one object has a weak reference to an old
-version `f@P1`, and another needs the default one of `f`. All linkers then write a weak row for `f@P1`, and the detailed description asks for a strong one.
-The part `faults` has files for each kind of unused entry that the clause `names` accepts, and glibc opens them. The short one accepted one kind that the detailed one refuses: a hidden version for a copied variable or for a function
+The detailed description refuses all of these now. It also refused right files: one object has a weak reference to an old version `f@P1`, and another needs the default
+one of `f`. All linkers then write a weak row for `f@P1`, which it now accepts.
+The part `faults` has files for each kind of unused entry that the clause `names` accepts, and glibc opens them.
+The short description accepted one kind that the detailed one refuses: a hidden version for a copied variable or for a function
 with an address in the program, which a library that asks without a version doesn't find.
 [short_against_detailed.py](../verification/short_against_detailed.py) gives damaged files to both checkers and lists those that only the short description refuses.
 Some of these are no gaps: the short checker also compares sections that nothing refers to, which both texts let a linker leave out. The short text is stricter

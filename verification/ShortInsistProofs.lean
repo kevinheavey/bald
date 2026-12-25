@@ -168,7 +168,7 @@ theorem insists_base {x : Inputs} {r : Request} {name : Name} (bare : 64 ∉ nam
   · exact (base_name bare w).2
 
 /-- A late call that a library wants is `Idle`, unless a library has the name. -/
-theorem late_idle {x : Inputs} {r : Request} {b : ByteArray} {e : Fixup} (program : r.shared = false) (kind : e.kind = 7) (late : eager b = false)
+theorem late_idle {x : Inputs} {r : Request} {b : ByteArray} {e : Fixup} (program : r.shared = true → "defs" ∈ r.settings) (kind : e.kind = 7) (late : eager b = false)
     (version : (nameRow b e.symbol).version = none) (value : (nameRow b e.symbol).value = 0) {libs : List SystemLink.SharedFile}
     (same : Agree SharedAlike (libraries x) libs) {l : SystemLink.SharedFile} (ml : l ∈ libs) {y : SystemLink.SharedSymbol} (my : y ∈ l.symbols)
     (open_ : y.defined = false) (firm : y.binding ≠ 2) {n : String} (wanted : y.wanted = n) (name : letters n = (nameRow b e.symbol).name) :
@@ -183,5 +183,75 @@ theorem late_idle {x : Inputs} {r : Request} {b : ByteArray} {e : Fixup} (progra
     have asks := ((l.summary_exact {}).2 ⟨y.wanted,j,true,false⟩).mpr ⟨j,by simp [List.mem_range'_1,lt],by unfold SystemLink.SharedFile.Asks; rw [row]; exact ⟨open_,firm,rfl⟩⟩
     obtain ⟨q,mq,place,global,strong,there⟩ := (library_asks a.same a.usual).mp ⟨_,asks,wanted⟩
     exact .inr ⟨program,kind,late,version,value,has,o,mo,q,mq,place,global,strong,name ▸ there⟩
+
+theorem jump_kind {code : Nat} (h : SystemLink.Machine.x86.request code = some .jump) : code = 7 := by
+  rw [request_known] at h
+  by_cases seven : code = 7
+  · exact seven
+  · rw [ite_eq_right seven] at h
+    repeat' split at h
+    all_goals cases h
+
+/-- What a search has to do with the names of the detailed description, for `names_row`: where a firm name, a wanted one and the numbers come from. -/
+structure Names (x : Inputs) (r : Request) (c : Case) : Prop where
+  firm : ∀ (w : Option (List Nat × List Nat)) (n : String), Loaded.Firm c w n → InputInsists x r (letters n)
+  strict : ∀ k : Nat, c.link.source.globals[k]!.excused = false
+  wanted : ∀ (n : String) (k : Nat), c.link.source.index[n]? = some k → c.link.source.globals[k]!.wanted = true →
+    ∃ l ∈ c.link.source.libraries.toList, ∃ y ∈ l.symbols, y.defined = false ∧ y.binding ≠ 2 ∧ y.wanted = n
+  libraries : Agree SharedAlike (libraries x) c.link.source.libraries.toList
+  shared : c.shared = r.shared
+  defs : c.options.defs = true ↔ "defs" ∈ r.settings
+
+/-- **The clause `Requests.names` for a row that the file doesn't define**, apart from one thing: that no input insists on a weak row is still said in the words of the
+detailed description. -/
+theorem Loaded.names_row (h : Loaded c moves) (ok : c.requests = true) (versions_ : c.versioned = true) (loaded : c.loaded = true) (close : Close c.bytes)
+    (once : ((versions c.bytes).map (·.number)).Nodup) (low : ∀ e ∈ c.view.versions, 2 ≤ e.1 ∧ e.1 < 2^15) {e : Fixup} (mem : e ∈ entries c.bytes) (some_ : e.symbol ≠ 0)
+    (inside : e.symbol < c.places.count) (open_ : (nameRow c.bytes e.symbol).place = 0) (bare : 64 ∉ (nameRow c.bytes e.symbol).name)
+    (small : ∀ a ∈ (nameRow c.bytes e.symbol).name, a < 256) {x : Inputs} {r : Request} (names : Names x r c)  :
+    let q := nameRow c.bytes e.symbol
+    q.visibility = 0 ∧ (q.bind = 2 ∧ ¬Firm c (c.view.symbol c.bytes e.symbol >>= (·.version)) (CoreLink.ofLetters q.name) ∨ q.bind ≠ 2 ∧
+      (∃ n, InputInsists x r n ∧ (splitName n).1 = q.name) ∧ ((supplied x (q.version.elim q.name fun v => versioned q.name v.2)).isSome = true ∨
+        r.shared = true ∧ "defs" ∉ r.settings ∧ q.version = none ∨ Idle x r c.bytes e)) := by
+  obtain ⟨s,at_,name,why,seen,_⟩ := h.requested ok loaded mem some_ inside open_
+  have version := h.requested_version versions_ close once low inside open_ at_
+  dsimp only at why ⊢
+  refine ⟨seen,?_⟩
+  have spelt : letters (CoreLink.ofLetters s.name) = s.name := CoreLink.letters_exact (by rw [name]; exact small)
+  rcases why with ⟨weak,no⟩ | ⟨strong,⟨n,mn,firm⟩,from_⟩
+  · refine .inl ⟨weak,fun f => no ⟨_,List.mem_cons_self ..,?_⟩⟩
+    rw [at_,← name] at f
+    exact f
+  · refine .inr ⟨strong,?_,?_⟩
+    · rw [← name] at bare ⊢
+      refine insists_base bare (v := s.version.map fun v => letters (CoreLink.ofLetters v.2)) ?_ (names.firm _ _ firm)
+      rcases List.mem_cons.mp mn with rfl | mn
+      · exact .inl spelt
+      · obtain ⟨v,mv,rfl⟩ := List.mem_map.mp mn
+        rw [Option.mem_toList] at mv
+        exact .inr ⟨_,by rw [mv]; rfl,by rw [letters_versioned,spelt]⟩
+    · rw [version,← name]
+      rcases from_ with ⟨shared,defs,none_,_⟩ | ⟨none_,k,mk,excused | ⟨wants,value,late,lazy⟩⟩ | given
+      · exact .inr (.inl ⟨names.shared ▸ shared,fun d => (by rw [names.defs.mpr d] at defs; cases defs),by rw [none_]; rfl⟩)
+      · rw [names.strict] at excused; cases excused
+      · by_cases left : r.shared = true ∧ "defs" ∉ r.settings
+        · exact .inr (.inl ⟨left.1,left.2,by rw [none_]; rfl⟩)
+        · obtain ⟨l,ml,y,my,undefined,firm,called⟩ := names.wanted _ _ mk wants
+          have kind : e.kind = 7 := jump_kind (by rw [← (linked_reads h.read).machine]; exact late)
+          rcases late_idle (r := r) (fun y => Classical.byContradiction fun no => left ⟨y,no⟩) kind (by rw [← linked_eager h.read]; exact lazy)
+            (by rw [version,none_]; rfl) value names.libraries ml my undefined firm called (by rw [spelt,name]) with has | idle
+          · exact .inl (by rw [none_]; rw [← name] at has; exact has)
+          · exact .inr (.inr idle)
+      · obtain ⟨l,ml,y,my,defined,called,versioned_,shown⟩ := provided_from given
+        refine .inl ?_
+        have := given_supplied names.libraries (Array.mem_toList_iff.mpr ml) my defined called (v := s.version.map (·.2)) ?_
+        · cases v : s.version <;> rw [v] at this <;> exact this
+        · cases v : s.version with
+          | none => exact shown v
+          | some w =>
+            have := versioned_ w v
+            obtain ⟨u,at_u,same⟩ := Option.map_eq_some_iff.mp this
+            rw [at_u]
+            simp only [Option.map_some,Option.elim]
+            rw [← same]
 
 end Short

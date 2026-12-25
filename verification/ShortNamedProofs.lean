@@ -10,10 +10,10 @@ variable {c : Case} {moves : Bool}
 
 namespace Loaded
 
-/-- A requested name has the version that the detailed description reads, with its hash. No linker marks a request as `hidden`, or gives a version one of the
-numbers 0 and 1, which stand for none. -/
+/-- A requested name has the version that the detailed description reads, with its hash. No linker gives a version one of the numbers 0 and 1, which stand
+for none, or one with the mark for hidden versions. -/
 theorem requested_version (h : Loaded c moves) (ok : c.versioned = true) (close : Close c.bytes) (once : ((versions c.bytes).map (·.number)).Nodup)
-    (low : ∀ e ∈ c.view.versions, 2 ≤ e.1) {i : Nat} (inside : i < c.places.count) (open_ : (nameRow c.bytes i).place = 0) (clear_ : (nameRow c.bytes i).hidden = false)
+    (low : ∀ e ∈ c.view.versions, 2 ≤ e.1 ∧ e.1 < 2^15) {i : Nat} (inside : i < c.places.count) (open_ : (nameRow c.bytes i).place = 0)
     {s : View.Symbol} (at_ : c.view.symbol c.bytes i = some s) : (nameRow c.bytes i).version = s.version.map fun v => (sysvHash v.2,v.2) := by
   have same := linked_versions h.mappable h.read close
   have shape : (nameRow c.bytes i).version = if (nameRow c.bytes i).number < 2 then none else
@@ -25,38 +25,46 @@ theorem requested_version (h : Loaded c moves) (ok : c.versioned = true) (close 
     rw [shape,number,version]
     cases found : c.view.versions.lookup 0 with
     | none => rfl
-    | some e => have := low _ (lookup_mem found); omega
+    | some e => have := (low _ (lookup_mem found)).1; omega
   | some t =>
     obtain ⟨w,row⟩ := read.1 (by rw [tag6]; rfl)
-    have small : w < 2^15 := by have := row.hidden; rw [clear_] at this; simpa using this
+    -- The number has a record, unless it stands for no version, and then it has no mark.
+    unfold Case.versioned at ok
+    simp only [Bool.and_eq_true] at ok
+    have rows := ok.1.1.1.2
+    rw [linked_tag h.read,tag6] at rows
+    have here := List.all_eq_true.mp (by simpa only [Option.all_some] using rows) i (List.mem_range.mpr inside)
+    obtain ⟨v,stored_,here⟩ := any_some here
+    have raw : (nameRow c.bytes i).number = v % 2^15 ∧ (nameRow c.bytes i).hidden = decide (2^15 ≤ v) := by
+      unfold nameRow
+      simp only [tag6,Option.elim,h.number_at stored_]
+      exact ⟨trivial,trivial⟩
+    have away : s.defined = false := by
+      cases d : s.defined with
+      | false => rfl
+      | true => exact absurd open_ (row.defined.mp d)
+    simp only [at_,Option.any_some,away,Bool.and_false,Bool.or_false,Bool.or_eq_true,Bool.and_eq_true,decide_eq_true_eq] at here
+    have number := row.number
+    have hidden := row.hidden
+    rw [raw.1] at number
+    rw [raw.2] at hidden
+    have marks : 2^15 ≤ v ↔ 2^15 ≤ w := by simpa using hidden
     cases found : c.view.versions.lookup w with
     | some e =>
       obtain ⟨lib,name⟩ := e
       have version : s.version = some (lib,name) := row.version.trans found
-      rw [(same.asked once row version (low _ (lookup_mem found)) small).1,version]; rfl
+      have low := low _ (lookup_mem found)
+      rw [(same.asked once row version low.1 low.2).1,version]; rfl
     | none =>
       rw [row.version,found,shape]
-      -- The number has a record, unless it stands for no version.
-      unfold Case.versioned at ok
-      simp only [Bool.and_eq_true] at ok
-      have rows := ok.1.1.1.2
-      rw [linked_tag h.read,tag6] at rows
-      have here := List.all_eq_true.mp (by simpa only [Option.all_some] using rows) i (List.mem_range.mpr inside)
-      obtain ⟨v,stored_,here⟩ := any_some here
-      have number : (nameRow c.bytes i).number = v % 2^15 := by
-        unfold nameRow
-        simp only [tag6,Option.elim,h.number_at stored_]
-      have same_ : v % 0x8000 = w := by have := row.number; rw [number] at this; omega
-      have away : s.defined = false := by
-        cases d : s.defined with
-        | false => rfl
-        | true => exact absurd open_ (row.defined.mp d)
-      simp only [at_,Option.any_some,away,Bool.and_false,Bool.or_false,same_,found,Option.isSome_none,decide_eq_true_eq] at here
-      rw [ite_eq_left (by rw [number]; omega)]; rfl
+      rcases here with small | ⟨some_,small⟩
+      · rw [ite_eq_left (by rw [raw.1]; omega)]; rfl
+      · have : v % 0x8000 = w := by omega
+        rw [this,found] at some_; cases some_
 
 /-- **The file asks for the definition that the library has**: its row has the name and the version of the library's row. -/
 theorem requested_library (h : Loaded c moves) (ok : c.versioned = true) (close : Close c.bytes) (once : ((versions c.bytes).map (·.number)).Nodup)
-    (low : ∀ e ∈ c.view.versions, 2 ≤ e.1) {i : Nat} (inside : i < c.places.count) (open_ : (nameRow c.bytes i).place = 0) (clear_ : (nameRow c.bytes i).hidden = false)
+    (low : ∀ e ∈ c.view.versions, 2 ≤ e.1 ∧ e.1 < 2^15) {i : Nat} (inside : i < c.places.count) (open_ : (nameRow c.bytes i).place = 0)
     {k : Key} (asks : c.asks i k = true) {l j : Nat} (place : c.place k = .shared l j) {q : NameRow} (same : SameShared q c.link.source.libraries[l]!.symbols[j]!)
     (hashed : ∀ w ∈ q.version, w.1 = sysvHash w.2) :
     (nameRow c.bytes i).name = letters (SystemLink.splitVersion (c.label k)).1 ∧ (nameRow c.bytes i).version = q.version := by
@@ -69,7 +77,7 @@ theorem requested_library (h : Loaded c moves) (ok : c.versioned = true) (close 
     cases tag6 : tag c.bytes 0x6ffffff0 with
     | none => rw [← (this.2 tag6).1]; exact fits.1
     | some _ => obtain ⟨_,row⟩ := this.1 (by rw [tag6]; rfl); rw [← row.name]; exact fits.1
-  · rw [h.requested_version ok close once low inside open_ clear_ at_,fits.2]
+  · rw [h.requested_version ok close once low inside open_ at_,fits.2]
     unfold Case.version
     rw [place]
     dsimp only
@@ -99,7 +107,7 @@ namespace Loaded
 /-- **The file looks for the name and version that the short description expects.** Neither the script nor an object defines the name `n`, and `cut` says that both
 descriptions see the same version in it. -/
 theorem asked_same (h : Loaded c moves) (ok : c.versioned = true) (close : Close c.bytes) (once : ((versions c.bytes).map (·.number)).Nodup)
-    (low : ∀ e ∈ c.view.versions, 2 ≤ e.1) {i : Nat} (inside : i < c.places.count) (open_ : (nameRow c.bytes i).place = 0) (clear_ : (nameRow c.bytes i).hidden = false)
+    (low : ∀ e ∈ c.view.versions, 2 ≤ e.1 ∧ e.1 < 2^15) {i : Nat} (inside : i < c.places.count) (open_ : (nameRow c.bytes i).place = 0)
     {k : Key} {n : String} (label : c.label k = n) (asks : c.asks i k = true) (cut : (splitName (letters n)).1 = letters (SystemLink.splitVersion n).1)
     {x : Inputs} {r : Request} {unasked : List Name} (visible : visibility x (letters n) = 0) (own : ownDefinition x (letters n) = none)
     (linker : purpose (objects x) (letters n) = none) (wanted : letters n ∉ unasked)
@@ -121,7 +129,7 @@ theorem asked_same (h : Loaded c moves) (ok : c.versioned = true) (close : Close
       obtain ⟨t',row,made⟩ := Option.map_eq_some_iff.mp here
       cases made
       exact ⟨List.mem_of_find?_eq_some row,by rw [split_]; simp⟩
-    obtain ⟨name,version⟩ := h.requested_library ok close once low inside open_ clear_ asks place (q := t) (by rw [there]; exact symbol) (hashed o found.2 t found.1)
+    obtain ⟨name,version⟩ := h.requested_library ok close once low inside open_ asks place (q := t) (by rw [there]; exact symbol) (hashed o found.2 t found.1)
     rw [asked_supplied visible own linker wanted from_,name,version,label,cut]
 
 end Loaded
