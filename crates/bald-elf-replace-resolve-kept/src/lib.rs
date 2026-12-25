@@ -37,22 +37,9 @@ pub fn names<'o>(
     let laid = |k: usize, section: usize| {
         plan.objects[k].live.get(section) == Some(&true) && objects[k].0.elf.sections[section].flags & SHF_ALLOC != 0
     };
-    // A section whose global definitions all lose to another object's is
-    // one nothing binds to: what names them means the others.
+    // What names a global whose definition here loses to another object's means the other one. (A section with such a
+    // definition can still be used, by a local name.)
     let wins = |k: usize, name: &[u8]| plan.defined.get(k).is_some_and(|defined| defined.contains_key(name));
-    let lost: Vec<Vec<bool>> = (objects.iter().enumerate())
-        .map(|(k, (object, _))| {
-            let (mut won, mut lost) = (vec![false; object.elf.sections.len()], vec![false; object.elf.sections.len()]);
-            for (i, symbol) in
-                object.symbols.iter().enumerate().filter(|(_, s)| s.binding() != STB_LOCAL && s.in_section())
-            {
-                let of = if wins(k, object.symbol_name(i)) { &mut won } else { &mut lost };
-                of[symbol.shndx as usize] = true;
-            }
-            lost.iter().zip(won).map(|(&lost, won)| lost && !won).collect()
-        })
-        .collect();
-    let laid_for_use = |k: usize, section: usize| laid(k, section) && !lost[k][section];
     // What a full link keeps whatever refers to it, and each definition.
     let mut definers: FxHashMap<&[u8], (usize, usize)> = FxHashMap::default();
     let mut roots: Vec<Vec<usize>> = Vec::with_capacity(objects.len());
@@ -75,7 +62,7 @@ pub fn names<'o>(
                 own.push(symbol.shndx as usize);
             }
         }
-        own.retain(|&section| laid_for_use(k, section));
+        own.retain(|&section| laid(k, section));
         roots.push(own);
     }
     let uses = |k: usize, section: usize, ask: bald_elf_replace_settle::Ask<'_>| {
@@ -83,7 +70,7 @@ pub fn names<'o>(
         for rela in object.relocations_of(par, section) {
             let to = definers.get(object.symbol_name(rela.sym as usize)).copied();
             let global = object.symbols.get(rela.sym as usize).is_some_and(|s| s.binding() != STB_LOCAL);
-            if let Some((j, at)) = to.filter(|&(j, at)| global && j != k && laid_for_use(j, at)) {
+            if let Some((j, at)) = to.filter(|&(j, at)| global && j != k && laid(j, at)) {
                 ask(j, at);
             }
         }
@@ -98,8 +85,13 @@ pub fn names<'o>(
         roots,
         &bald_elf_replace_settle::Kept {
             keep: &|par, k, roots| {
-                let skip = |section| !laid_for_use(k, section);
-                Ok(bald_elf_replace_live::live(par, objects[k].0, roots.iter().copied(), &skip, &|_| true))
+                let object = objects[k].0;
+                let skip = |section| !laid(k, section);
+                let follows = |at: usize| {
+                    let local = object.symbols.get(at).is_none_or(|s| s.binding() == STB_LOCAL || !s.in_section());
+                    local || wins(k, object.symbol_name(at))
+                };
+                Ok(bald_elf_replace_live::live(par, object, roots.iter().copied(), &skip, &follows))
             },
             sections: &|k| objects[k].0.elf.sections.len(),
             has: &|marked: &Vec<bool>, section| marked[section],

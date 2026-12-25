@@ -286,7 +286,7 @@ keeps the function, although nothing can call it then.
 | [SectionTargets](../verification/aeneas/SectionTargets.lean) | `bald_elf_replace_references::of`, `group` | What the relocations of a section refer to, and which section of a group keeps which |
 | [ListedCallers](../verification/aeneas/ListedCallers.lean) | what `Facts::of`, `names` and `settle` note | `Covers` holds, if `Facts::of` notes what it is told of unchanged objects (`Listed`), every name that a kept section of a changed object refers to counts as used (`Sure`), and so does a root's name or its recorded chain (`Rooted`) |
 | [SettledObjects](../verification/aeneas/SettledObjects.lean) | the rounds of `bald_elf_replace_settle::settle` | Each changed object keeps all that its roots and the kept sections of the others ask for, and nothing is a root that does not have to be. Assumed: the callbacks do as they say, and more roots never keep less. Nothing is said about a run that does not end |
-| [SettledUses](../verification/aeneas/SettledUses.lean) | what `names` tells that loop | It keeps every section of a changed object that a full link keeps, so that the names these refer to count as used (`Sure.names`), if `names` hands on what the relocations and groups say (`Asks`). An object that keeps what a walk from its roots reaches keeps no less with more roots, as `SettledObjects` assumes. One case is outside this: code that only a local name leads to after its global definition lost. `settle` does not let go of what that uses |
+| [SettledUses](../verification/aeneas/SettledUses.lean) | what `names` tells that loop | It keeps every section of a changed object that a full link keeps, so that the names these refer to count as used (`Sure.names`), if `names` hands on what the relocations and groups say (`Asks`). An object that keeps what a walk from its roots reaches keeps no less with more roots, as `SettledObjects` assumes. |
 | [RecordedUses](../verification/aeneas/RecordedUses.lean) | `record_uses`, `retained_uses` | What earlier patches recorded of the uses of an object |
 | [ReachRows](../verification/aeneas/ReachRows.lean), [ArchiveSelect](../verification/aeneas/ArchiveSelect.lean) | `edge`, `select`, `Definition::with` | The references of a section, the archive members to load, and the winner of two definitions, for static programs with ordinary sections |
 | [ArchiveEdits](../verification/aeneas/ArchiveEdits.lean), [SelectedMembers](../verification/aeneas/SelectedMembers.lean) | `Change::between`, `weak_change`, `SelectedOwner` | Which members come and go, and which weak references they change |
@@ -447,6 +447,19 @@ Reading `settle` for the premise about roots, and trying every kind of root, sho
   patch dropped the imports of such a function all the same, and a later edit that used it again crashed or got a wrong result. A patch now refuses if a section that it lays
   out refers to an import that it takes out.
 - `--gc-keep-exported` keeps every function that a library could export. A patch dropped them with their last use.
+
+The proof about `settle` pointed at a section that `names` skipped, and eighteen links by hand showed no fault. With such code in
+[changed_imports.py](../verification/changed_imports.py), one random program in twenty got a wrong patch. A function's definition loses to one
+in another file, but its own file calls the code by a local name (`static ... alias`), with `--gc-sections`. Four places took such code for
+unused, or for what the global name means:
+
+- What only that code used counted as unused, so that a later patch dropped a function or an import that the program still called. It crashed.
+- With `--icf`, the record of folded sections had the name with the address of the losing code. A later patch called that.
+- When the winning function lost its last use, the patch could take the other code for the one in question, and keep what only the winner needs.
+- The link had collected the winner, and a patch laid out the losing code. That then stood in `.symtab` under the name, and a later edit that used the name called it.
+
+The same test showed one more fault, without local names. The record of a full link tells a section by its index in its file. After an edit of the file, a patch still looked
+sections up there. If the index was a root in the old file, such as a note, a later patch kept an import that nothing used any more.
 
 **A difference that stays.** Where GNU ld reports an undefined reference because the archive with the definition came too early, Bald in GNU mode
 loads the member, but only for a reference that is not collected. When an edit leaves such a reference unused, a full link does not load the

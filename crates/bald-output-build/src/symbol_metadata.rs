@@ -103,12 +103,13 @@ pub fn owner<T>(
 pub fn folds<'link>(
     par: &Par,
     files: &[bald_input_types::FileRef<'link>],
+    resolution: &bald_resolve_types::Resolution<'link>,
     symtab: &SymtabPlan<'link>,
     placements: &[&mut [bald_layout_placement::Placement]],
     outsecs: &[bald_layout_merge_types::OutputSection],
     folded: &bald_folded_sections::FoldedSections,
 ) -> (Vec<(u64, u64)>, Vec<u32>, Vec<bald_elf_replace_folds::Named>) {
-    use bald_input_types::InputSectionId;
+    use bald_input_types::{InputSectionId, InputSymbolId};
     let is_folded = |file: usize, section: usize| {
         section < files[file].sections.len() && folded.contains(&InputSectionId::from_usize_unchecked(file, section))
     };
@@ -144,8 +145,15 @@ pub fn folds<'link>(
         // The globals `.symtab` leaves out with their folded sections, each
         // where its section's representative is.
         let owner = owner(object, indices, local_chunks.get(file).map_or(&[][..], |chunk| chunk), entry);
+        // (Not one that loses to another object's: the name means that one, even if the link collected it.)
+        let globals = resolution.file_globals.get(file).map_or(&[][..], |globals| globals);
+        let wins = |index: usize| {
+            let global = globals.get(index - object.first_global).and_then(|id| resolution.globals.get(id.index()));
+            global.and_then(|global| global.def.section()) == Some(InputSymbolId::from_usize_unchecked(file, index))
+        };
         let mut names = Vec::new();
-        for index in (object.first_global..object.symbols.len()).filter(|&index| defined_in_fold(file, index)) {
+        let globals = object.first_global..object.symbols.len();
+        for index in globals.filter(|&index| defined_in_fold(file, index) && wins(index)) {
             let symbol = &object.symbols[index];
             let placement = placements[file][usize::from(symbol.st_shndx)];
             let Some(output) = placement.out_sec.output_section().and_then(|id| outsecs.get(id.index())) else {
