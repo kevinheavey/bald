@@ -2235,6 +2235,15 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   sense of [the claim](claim-stages.md#unwinding), if all its references are distances of 32 bits. By `listed` ([FrameListed](../verification/aeneas/FrameListed.lean)), the claim finds the record of
   a function that `write_run` wrote, with its header and the address of the code. By `laid` ([FrameLists](../verification/aeneas/FrameLists.lean)), all records that `write_run` wrote
   are what a reader finds from the start of the section on, which `lists_of_filled` asks for. Assumed: no record gets another encoding than in its input, and in position-independent output no field holds an address itself.
+- [FrameSplit](../verification/aeneas/FrameSplit.lean) and [FrameThreads](../verification/aeneas/FrameThreads.lean) prove `write_records`, which
+  shares the records among threads. By `cut_exact`, the runs have all records in order, and each run its part of the section. By `records_exact`,
+  every record then has its bytes and the table gets the rows in order, or some thread returned an error. By `threads_exact`
+  ([FrameThreadPlaces](../verification/aeneas/FrameThreadPlaces.lean)), that is what `placed_exact` says of one run. `Shared` lists the assumptions.
+- [FrameSections](../verification/aeneas/FrameSections.lean) proves `write_eh_frame` in `bald-output-apply-eh` for a link without PLT records. By `placed`,
+  the file gets what `write_records` and `bald_eh_frame_hdr::write` return, each in its section, and zeros after a table that is
+  shorter than its room. Nothing else changes (`holds`). By `reached` ([FrameHeaderReach](../verification/aeneas/FrameHeaderReach.lean)), a header
+  is only written if a signed 32-bit offset leads to each of its addresses. The same holds for a record and its code (`Reaches` in `threads_exact`). By `stored` ([FrameStored](../verification/aeneas/FrameStored.lean)), the file
+  has what `FrameClaims.Stored` asks for, and all distances in it fit (`sound` in `FrameClaims.Writer`).
 - [FrameInputs](../verification/aeneas/FrameInputs.lean): the FDEs that the reference takes from the inputs satisfy
   `Regular` when they all follow one shared CIE, as they do in Bald's output.
 - [FrameCovers](../verification/aeneas/FrameCovers.lean): each of these FDEs lies in one live, executable

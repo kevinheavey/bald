@@ -40,8 +40,8 @@ def frames : bald_layout_merge_types.OutputSection (σ := Unit) := { (by blank :
 def head : bald_layout_merge_types.OutputSection (σ := Unit) := { (by blank : bald_layout_merge_types.OutputSection (σ := Unit)) with offset := 24#u64, size := 28#u64 }
 
 /-- Two rows are reserved. -/
-def layout : bald_output_eh_record.EhLayout (σ := Unit) :=
-  { (by blank : bald_output_eh_record.EhLayout (σ := Unit)) with
+def layout : bald_output_apply_eh.bald_output_eh_record.EhLayout (σ := Unit) :=
+  { (by blank : bald_output_apply_eh.bald_output_eh_record.EhLayout (σ := Unit)) with
     outsecs := slice [frames,head], sections := some { frame := 0#u32, header := some 1#u32 }
     eh := { (by blank : bald_layout_script_types.EhFrames (σ := Unit)) with base := 2#u64, size := 8#u64, fde_count := 2#usize } }
 

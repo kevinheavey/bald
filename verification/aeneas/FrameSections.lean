@@ -170,12 +170,12 @@ theorem fits_size (x : Std.U64) (h : x.val ≤ Std.Usize.max) :
 def place (o : bald_layout_merge_types.OutputSection (σ := σ)) : Nat := UScalar.val (ty := .U64) o.offset
 
 /-- **The search table**: what `bald_eh_frame_hdr::write` makes of the rows, then zeros up to the end of the reserved rows. -/
-theorem index_written {par : bald_par.Par} {out image : Image} {layout : bald_output_eh_record.EhLayout (σ := σ)} {osec hdr : bald_layout_merge_types.OutputSection (σ := σ)}
+theorem index_written {par : bald_par.Par} {out image : Image} {layout : bald_output_apply_eh.bald_output_eh_record.EhLayout (σ := σ)} {osec hdr : bald_layout_merge_types.OutputSection (σ := σ)}
     {table : Slice (Std.U64 × Std.U64)} (narrow : layout.eh.wide_hdr = false) (arch : layout.arch = .X86_64) (high : osec.addr.val+layout.eh.base.val ≤ Std.U64.max)
     (fits : place hdr+(12+8*layout.eh.fde_count.val) ≤ (bytes out).length) (ran : write_index par out layout osec hdr table = ok (.Ok (),image)) :
     ∃ (old index : Slice Std.U8) (frames : Std.U64) (count : Std.U32), frames.val = osec.addr.val+layout.eh.base.val ∧ count.val = table.val.length ∧
       old.val.length = 12+8*table.val.length ∧ table.val.length ≤ layout.eh.fde_count.val ∧
-      bald_eh_frame_hdr.write (σ := σ) false false par old hdr.addr frames table count = ok (.Ok (),index) ∧ (index.val.length = old.val.length →
+      bald_output_apply_eh.bald_eh_frame_hdr.write (σ := σ) false false par old hdr.addr frames table count = ok (.Ok (),index) ∧ (index.val.length = old.val.length →
         bytes image = ((bytes out).setSlice! (place hdr+(12+8*table.val.length)) (List.replicate (8*(layout.eh.fde_count.val-table.val.length)) 0#u8)).setSlice! (place hdr) index.val) := by
   have small := out.bytes.ptr.property
   unfold write_index at ran
@@ -234,7 +234,7 @@ theorem index_written {par : bald_par.Par} {out image : Image} {layout : bald_ou
   rw [← ran,put index (by omega),mid_,stop_,start_]
 
 /-- What layout has settled. The file has room for both sections. -/
-structure Room (out : Image) (layout : bald_output_eh_record.EhLayout (σ := σ)) (osec hdr : bald_layout_merge_types.OutputSection (σ := σ)) : Prop where
+structure Room (out : Image) (layout : bald_output_apply_eh.bald_output_eh_record.EhLayout (σ := σ)) (osec hdr : bald_layout_merge_types.OutputSection (σ := σ)) : Prop where
   sections : ∃ frame head, layout.sections = some { frame, header := some head } ∧
     SliceOutputSection.Insts.CoreOpsIndexIndexOutputSectionIdOutputSection.index layout.outsecs frame = ok osec ∧
     SliceOutputSection.Insts.CoreOpsIndexIndexOutputSectionIdOutputSection.index layout.outsecs head = ok hdr
@@ -249,7 +249,7 @@ structure Room (out : Image) (layout : bald_output_eh_record.EhLayout (σ := σ)
   alone : layout.eh.generated = none
 
 /-- The rows as the table gets them. -/
-def Sorted (par : bald_par.Par) (layout : bald_output_eh_record.EhLayout (σ := σ)) (rows table : alloc.vec.Vec (Std.U64 × Std.U64)) : Prop :=
+def Sorted (par : bald_par.Par) (layout : bald_output_apply_eh.bald_output_eh_record.EhLayout (σ := σ)) (rows table : alloc.vec.Vec (Std.U64 × Std.U64)) : Prop :=
   ∃ sorted, bald_bucket_sort.sort_by_position (σ := σ) (Pair.Insts.CoreCmpOrd core.cmp.OrdU64 core.cmp.OrdU64) (BuiltinCopy (Std.U64 × Std.U64))
       write_eh_frame.closure_5.Insts.CoreOpsFunctionFnTupleShared6PairU64U64U64 par rows () = ok sorted ∧
     match layout.eh.table with
@@ -266,16 +266,16 @@ theorem no_plan {out : Image} {eh : bald_layout_script_types.EhFrames (σ := σ)
 
 /-- **`write_eh_frame` puts the records where `.eh_frame` has room for them, and their search table into `.eh_frame_hdr`.** Nothing else changes. -/
 theorem placed {par : bald_par.Par} {cache : bald_input_cache_state.CacheRecorder (σ := σ)} {preserve : Bool} {out image : Image} {files : Slice (bald_input_types.ObjectFile (σ := σ))}
-    {layout : bald_output_eh_record.EhLayout (σ := σ)} {osec hdr : bald_layout_merge_types.OutputSection (σ := σ)} (room : Room out layout osec hdr)
+    {layout : bald_output_apply_eh.bald_output_eh_record.EhLayout (σ := σ)} {osec hdr : bald_layout_merge_types.OutputSection (σ := σ)} (room : Room out layout osec hdr)
     (alone : ∃ r, bald_input_cache_state.CacheRecorder.read cache = ok r ∧ bald_input_cache_state.incremental_enabled r = ok false)
     (ran : write_eh_frame par cache preserve out files layout = ok (.Ok (),image)) :
     ∃ (old body : Slice Std.U8) (rows table : alloc.vec.Vec (Std.U64 × Std.U64)) (slots : alloc.vec.Vec (alloc.vec.Vec bald_input_cache_types.FdeOutputSlot))
       (old' index : Slice Std.U8) (frames : Std.U64) (count : Std.U32),
       old.val.length = layout.eh.size.val ∧
-      bald_output_eh_record.runs.write_records par { files, layout, osec, recording := false } true preserve old = ok (.Ok (rows,slots),body) ∧
+      bald_output_apply_eh.bald_output_eh_record.runs.write_records par { files, layout, osec, recording := false } true preserve old = ok (.Ok (rows,slots),body) ∧
       Sorted par layout rows table ∧ frames.val = osec.addr.val+layout.eh.base.val ∧ count.val = table.val.length ∧
       old'.val.length = 12+8*table.val.length ∧ table.val.length ≤ layout.eh.fde_count.val ∧
-      bald_eh_frame_hdr.write (σ := σ) false false par old' hdr.addr frames table.deref count = ok (.Ok (),index) ∧ (index.val.length = old'.val.length →
+      bald_output_apply_eh.bald_eh_frame_hdr.write (σ := σ) false false par old' hdr.addr frames table.deref count = ok (.Ok (),index) ∧ (index.val.length = old'.val.length →
         bytes image = (((bytes out).setSlice! (place osec+layout.eh.base.val) body.val).setSlice! (place hdr+(12+8*table.val.length))
           (List.replicate (8*(layout.eh.fde_count.val-table.val.length)) 0#u8)).setSlice! (place hdr) index.val) := by
   obtain ⟨frame,head,secs,at_,hdr_⟩ := room.sections

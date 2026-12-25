@@ -890,5 +890,5 @@ CopyShared	layout-dyn	layout-dyn-copies:src/lib.rs	if size > self.size {	if size
 SequencedSymbols	layout-dyn-info	src/dynsym.rs	append_where(&mut order, exports, true, &unhashed);	append_where(&mut order, exports, false, &unhashed);	some [1, 5, 2, 4]	some [1, 4, 2, 4]	SymbolOrder	sequence
 FrameSplitRow	output-eh-record	src/runs.rs	        base = end;	        base = start;	some [(0, 16384), (16384, 3616)]	none	FrameSplit	loop_exact
 FrameThreadStart	output-eh-record	src/runs.rs	(false, false) => write_mapped::<false, false>(context, frags, start, bytes),	(false, false) => write_mapped::<false, false>(context, frags, 0, bytes),	some (0, 64)	some (0, 0)	FrameThreads	thread
-FrameSectionsTail	output-apply-eh	src/lib.rs	    out.get_mut(end..reserved_end)	    out.get_mut(end..end)	some [(9, 8), (1, 8), (9, 8), (2, 20), (0, 8), (9, 12)]	some [(9, 8), (1, 8), (9, 8), (2, 20), (9, 20)]	FrameSections	tail
+FrameSectionsTail	output-apply-eh	src/lib.rs	        .fill(0);	        .fill(1);	some [(9, 8), (1, 8), (9, 8), (2, 20), (0, 8), (9, 12)]	some [(9, 8), (1, 8), (9, 8), (2, 20), (1, 8), (9, 12)]	FrameSections	tail
 FrameSectionsStart	output-apply-eh	src/lib.rs	usize::try_from(osec.offset + layout.eh.base)	usize::try_from(osec.offset)	some [(9, 8), (1, 8), (9, 8), (2, 20), (0, 8), (9, 12)]	some [(9, 6), (1, 8), (9, 10), (2, 20), (0, 8), (9, 12)]	FrameSections	placed

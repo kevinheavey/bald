@@ -49,7 +49,12 @@ theorem sorted {par : bald_par.Par} (sorts : Sorts (σ := σ) par) {layout : bal
 /-- A file as the bytes that the claims read. -/
 def IsFile (b : ByteArray) (l : List Std.U8) : Prop := ∀ (k : Nat) x, l[k]? = some x → Relr.Elf.bytes b k = x.val
 
-/-- **After `write_eh_frame`, the file has the records `ps`, and their index, sorted by address.** -/
+private theorem after_four {x : Std.U64} (low : x.val+4 < 2^63) : (core.num.U64.wrapping_add x 4#u64).val = x.val+4 := by
+  rw [core.num.U64.wrapping_add_val_eq]
+  exact Nat.mod_eq_of_lt (by scalar_tac)
+
+/-- **After `write_eh_frame`, the file has the records `ps`, and their index, sorted by address.** It returns an error if a distance in
+them does not fit. -/
 theorem stored {par : bald_par.Par} {cache : bald_input_cache_state.CacheRecorder (σ := σ)} {preserve : Bool} {out image : Image}
     {files : Slice (bald_input_types.ObjectFile (σ := σ))} {layout : bald_output_apply_eh.bald_output_eh_record.EhLayout (σ := σ)}
     {osec hdr : bald_layout_merge_types.OutputSection (σ := σ)} (room : Room out layout osec hdr)
@@ -67,8 +72,9 @@ theorem stored {par : bald_par.Par} {cache : bald_input_cache_state.CacheRecorde
     (apart : place osec+layout.eh.size.val+4 ≤ place hdr ∨ place hdr+(12+8*layout.eh.fde_count.val) ≤ place osec)
     {o e : _root_.bald_output_apply_types.bald_layout_merge_types.OutputSection} (isO : o.addr = osec.addr ∧ o.offset.val = place osec)
     (isE : e.addr = hdr.addr ∧ e.offset.val = place hdr ∧ e.size.val = 12+8*layout.eh.fde_count.val)
+    (low : ∀ r ∈ FrameClaims.needed osec.addr.val hdr.addr.val ps, r.dest < 2^63 ∧ r.base < 2^63)
     (ran : write_eh_frame par cache preserve out files layout = ok (.Ok (),image)) {b : ByteArray} (file : IsFile b (bytes image)) :
-    FrameClaims.Stored o e ps b := by
+    FrameClaims.Stored o e ps b ∧ ∀ r ∈ FrameClaims.needed osec.addr.val hdr.addr.val ps, r.Fits := by
   obtain ⟨old,body,rows,table,slots,old',index,frames,n,len,wrote,order,frames_,n_,len',_,head,puts⟩ := FrameSections.placed room alone ran
   obtain ⟨slots',wrote⟩ := same.records wrote
   have ctx : c.osec.addr.val+c.layout.eh.base.val = osec.addr.val := by rw [same.addr,same.base]; exact by simp [first]
@@ -77,8 +83,8 @@ theorem stored {par : bald_par.Par} {cache : bald_input_cache_state.CacheRecorde
   have := wrote.symm.trans run
   simp only [ok.injEq,Prod.mk.injEq] at this
   obtain ⟨rfl,rfl⟩ := this
-  obtain ⟨placed,rowsAre⟩ := good _ _ rfl
-  rw [ctx] at placed rowsAre
+  obtain ⟨placed,rowsAre,reaches⟩ := good _ _ rfl
+  rw [ctx] at placed rowsAre reaches
   have order := sorted sorts (rowsAre rfl wants) distinct order
   have many : table.val.length = layout.eh.fde_count.val := by
     have := order.1.length_eq
@@ -97,6 +103,30 @@ theorem stored {par : bald_par.Par} {cache : bald_input_cache_state.CacheRecorde
   obtain ⟨_,inBody,inIndex,_,others⟩ := FrameSections.holds (l := bytes out) (body := body.val) (index := index.val) (a := place osec) (h := place hdr)
     (n := 12+8*table.val.length) (tail := 8*(layout.eh.fde_count.val-table.val.length)) (by omega) (by omega) full (by omega)
   rw [← puts] at inBody inIndex others
+  have isFrames : frames = osec.addr := UScalar.eq_of_val_eq (by omega)
+  refine ⟨?_,fun r hr => ?_⟩
+  rotate_left
+  · have low_ := low r hr
+    unfold FrameClaims.Distance.Fits
+    rcases List.mem_cons.mp hr with rfl | hr
+    · have base := after_four (x := hdr.addr) low_.2
+      have := FrameHeaderReach.near_fits back (by rw [base,isFrames]; exact low_)
+      rwa [base,isFrames] at this
+    · obtain ⟨q,hq,hr⟩ := List.mem_flatMap.mp hr
+      obtain ⟨t,ht,is⟩ := List.mem_map.mp (order.1.mem_iff.mpr (List.mem_map.mpr ⟨q,hq,rfl⟩))
+      simp only [Prod.mk.injEq] at is
+      obtain ⟨n1,n2⟩ := near t (by rw [table_]; exact ht)
+      simp only [List.mem_cons,List.not_mem_nil,or_false] at hr
+      rcases hr with rfl | rfl | rfl
+      · obtain ⟨⟨off,p⟩,hs,row⟩ := List.mem_filterMap.mp hq
+        have := reaches _ hs
+        cases p with
+        | cie _ => cases row
+        | fde c origin live => cases row; exact this
+      · have := FrameHeaderReach.near_fits n1 (by rw [is.1]; exact low_)
+        rwa [is.1] at this
+      · have := FrameHeaderReach.near_fits n2 (by rw [is.2]; exact low_)
+        rwa [is.2] at this
   refine ⟨⟨body.val,?_,by omega,?_⟩,⟨par,table.deref,n,old',index,?_,by rw [table_]; exact n_,by rw [table_]; exact len',?_,by omega,?_⟩⟩
   · rw [isO.1]; exact placed
   · intro i x hx
@@ -115,8 +145,7 @@ theorem stored {par : bald_par.Par} {cache : bald_input_cache_state.CacheRecorde
       congr 1; omega
   · rw [isO.1,table_]; exact order
   · rw [isE.1,isO.1]
-    have : frames = osec.addr := UScalar.eq_of_val_eq (by omega)
-    rw [← this]; exact head
+    rw [← isFrames]; exact head
   · intro i x hx
     rw [isE.2.1]
     exact file _ _ (inIndex i x hx)

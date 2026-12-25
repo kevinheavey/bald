@@ -1998,7 +1998,7 @@ roots = ["crate::write"]
 include = ["bald_binary_write::signed32"]
 parallel = true
 cases = "FrameHeaderCases"
-modules = { Straight = [], StubBytes = [], LeFields = [], FrameHeader = ["written", "refers"], PartialLoop = [], FrameHeaderReach = ["reached"] }
+modules = { Straight = [], StubBytes = [], LeFields = [], FrameHeader = ["written", "refers"], PartialLoop = [], FrameHeaderReach = ["near_fits", "reached"] }
 
 [eh-frame-collect]
 parallel = true
