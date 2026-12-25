@@ -1,5 +1,6 @@
 //! The last step of the ELF layout.
 pub mod entry;
+mod pages;
 
 use anyhow::{Context, Result};
 use bald_got_key::GotTarget;
@@ -206,22 +207,8 @@ pub fn finish<'link>(par: &bald_par::Par, inputs: FinishInputs<'_, 'link>) -> Re
         .iter()
         .map(|&group| bald_layout_note_groups::note_segment(&sections.outsecs, &sections.order, group))
         .collect();
-    // On x86 common-page adjustment affects placement, not the backend's default
-    // advertised alignment. Larger naturally aligned segments still promote it.
-    let load_align = if one_segment {
-        1
-    } else if opts.target.max_page_size_explicit || opts.lld || opts.bare_page_default || !arch.is_x86_family() {
-        page
-    } else {
-        arch.default_max_page_size()
-    };
-    if load_align < page && !one_segment {
-        for segment in &mut segments {
-            if segment.align > load_align {
-                segment.align = page.max(segment.align);
-            }
-        }
-    }
+    let asked = opts.target.max_page_size_explicit || opts.lld || opts.bare_page_default;
+    let load_align = pages::stated(&mut segments, page, one_segment, asked, arch);
     // NOBITS-only file offsets keep placement-page congruence, too.
     if let Some(headers) = &mut script_phdrs {
         for header in headers.iter_mut().filter(|header| header.p_type == bald_elf_types::PT_LOAD) {
