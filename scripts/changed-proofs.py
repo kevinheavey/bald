@@ -10,6 +10,9 @@ between, and edits that are not committed. FORK only fills in the commands (defa
 
 Prove the first list again. An entry or suite is on it if the change touches what it reads: the code
 of its crate, one of its Lean modules, its entry or its script. A suite reads several crates.
+Two suites link with Bald, so nearly every change of an ELF crate names them.
+
+The modules right in verification/ are in no catalog. If one changed, the next list has those that depend on it.
 
 The second list may also change. Its entries take a few items from a crate with new code, or they name
 a type, trait, function or constant of a crate whose code they do not translate, and its declaration
@@ -191,6 +194,14 @@ def modules():
     return found
 
 
+def imported(path, known):
+    """The proof files that this one imports."""
+    # The files right in `verification` are compiled without the others, some of which have the same name.
+    alone = path.is_relative_to(PROOFS[-1]) and not path.is_relative_to(PROOFS[-2])
+    return [other for name in re.findall(r"^(?:public |meta )*import\s+(?:all\s+)?(\S+)", path.read_text(), re.M)
+            for other in known.get(name.replace(".", "/"), ()) if not (alone and other.is_relative_to(PROOFS[-2]))]
+
+
 def closure(names, known):
     """The files of these modules and of all that they import."""
     files, todo = set(), [path for name in names for path in known.get(name, ())]
@@ -198,11 +209,18 @@ def closure(names, known):
         path = todo.pop()
         if path not in files:
             files.add(path)
-            # The files right in `verification` are compiled without the others, some of which have the same name.
-            alone = path.is_relative_to(PROOFS[-1]) and not path.is_relative_to(PROOFS[-2])
-            todo += [other for name in re.findall(r"^(?:public |meta )*import\s+(?:all\s+)?(\S+)", path.read_text(), re.M)
-                     for other in known.get(name.replace(".", "/"), ()) if not (alone and other.is_relative_to(PROOFS[-2]))]
+            todo += imported(path, known)
     return {path.relative_to(ROOT).as_posix() for path in files}
+
+
+def dependents(files, known):
+    """The modules right in `verification` that import one of these files, and that no other such module imports."""
+    users = {path: imported(path, known) for paths in known.values() for path in paths if path.parent == PROOFS[-1]}
+    reached = {path for path in users if path.relative_to(ROOT).as_posix() in files}
+    while more := {path for path, others in users.items() if path not in reached and reached & {*others}}:
+        reached |= more
+    below = {other for path in reached for other in users[path]}
+    return sorted(path.stem for path in reached - below)
 
 
 def braces(word):
@@ -221,12 +239,14 @@ def suite_reads(text, known, crates):
              for end in [stem, stem.partition("/")[2], stem.rpartition("/")[2]] if end in known}
     files = closure(names, known) | {f"scripts/{word}" for word in re.findall(r"[\w-]+\.(?:sh|py)", text)}
     files |= {path for path in re.findall(r"verification/[\w./-]+", text)}
+    files |= {path for name in re.findall(r"\bfrom (\w+) import\b", text) if (ROOT / (path := f"scripts/{name}.py")).exists()}
     # The other scripts only take the pin from this one, which changes them all.
     return named & crates, files - {"scripts/check-relr-aeneas.sh"}
 
 
-def suites(known, crates):
+def suites(known, depends):
     """Each script that proves code outside the catalogs: its command, crates and files."""
+    crates = set(depends)
     control, script = ROOT / "verification/aeneas/control", (ROOT / "scripts/check-aeneas.sh").read_text()
     bodies = {name: body + line for name, body, line
               in re.findall(r"^(\w+)\(\) (?:[({]\n(.*?)^[)}]|\{ ([^\n]*) \})$", script, re.M | re.S)}
@@ -258,11 +278,39 @@ def suites(known, crates):
     for path in sorted((ROOT / "scripts").glob("check-*-aeneas.sh")):
         read, files = suite_reads(path.read_text(), known, crates)
         yield f"scripts/{path.name} FORK", read, files | {f"scripts/{path.name}"}
-    # These functions are compared with rustc's MIR of two crates.
-    text = (ROOT / "scripts/check-relr-proof.sh").read_text()
-    mir = {f"bald-elf-replace-{word}" for word in re.search(r"^relr_crates=\((.*?)\)", text, re.M | re.S)[1].split()}
-    yield ("scripts/check-relr-proof.sh --static", mir, closure(["RelrValidateText", "LinkPipeline"], known)
-           | {"verification/proof_mir.py"})
+    linker = {"bald-elf"} | depends["bald-elf"] if "bald-elf" in depends else set()
+    for option, text in image_suites((ROOT / "scripts/check-relr-proof.sh").read_text()).items():
+        read, files = suite_reads(text, known, crates)
+        read |= {f"bald-elf-replace-{word}" for words in re.findall(r"^relr_crates=\((.*?)\)", text, re.M | re.S) for word in words.split()}
+        # Their programs compare what this linker writes.
+        yield f"scripts/check-relr-proof.sh {option}", read & crates | linker, files | {"scripts/check-relr-proof.sh"}
+
+
+def image_suites(text):
+    """The parts of check-relr-proof.sh that --static and --dynamic run."""
+    dynamic = text[:text.index("\n    exit 0\n")]
+    # The functions of --dynamic, its replays, and the modules that compile_modules adds after the return of --static.
+    parts = (r"^check_dynamic_\w+\(\) \{\n.*?^\}\n", r"^ *dynamic_replays=\(\n.*?^ *\)\n", r"(?<=^        return\n    fi\n).*?^\}\n")
+    static, found = re.subn("|".join(parts), "", text, flags=re.M | re.S)
+    if found < 5:
+        sys.exit("changed-proofs.py no longer finds the parts of check-relr-proof.sh that only --dynamic runs.")
+    return {"--static": static, "--dynamic": dynamic}
+
+
+def programs(files, known):
+    """These files, with the Python modules, proofs and Rust programs that the Python ones among them name."""
+    folders = ("verification", "scripts")
+    found, todo = set(), [*files]
+    while todo:
+        if (path := todo.pop()) in found:
+            continue
+        found.add(path)
+        if path.startswith(folders) and path.endswith(".py") and (ROOT / path).exists():
+            text = (ROOT / path).read_text()
+            names = [f"{name}.py" for name in re.findall(r"^\s*(?:from|import) (\w+)", text, re.M)] + re.findall(r"\b\w+\.(?:py|rs)\b", text)
+            todo += [f"{folder}/{name}" for folder in folders for name in names if (ROOT / folder / name).exists()]
+            todo += closure(re.findall(r"\b(\w+)\.lean\b", text), known)
+    return found
 
 
 def functions(text):
@@ -370,9 +418,9 @@ def main():
             second.append(f"  {form} {name}: {show(why)}")
             compared.setdefault(form, []).append(name)
     more = []
-    for command, read, files in suites(known, crates):
+    for command, read, files in suites(known, depends):
         command = command.replace("FORK", args.fork)
-        if why := reasons(read, files):
+        if why := reasons(read, programs(files, known)):
             first.append(f"  {command}: {show(why)}")
             more.append(command)
         elif why := shown.crates(read):
@@ -386,6 +434,9 @@ def main():
     print("Prove these again:", *first or ["  nothing"], sep="\n")
     for form, names in commands.items():
         print(f"\n  scripts/check-crates-aeneas.py --format {form} {args.fork} {' '.join(names)}")
+    if roots := dependents(change.files, known):
+        print("\nThese modules of verification/ import one that changed, some through others. Compile them without the catalogs:",
+              f"  {' '.join(roots)}", "", f"  (cd verification && LEAN_PATH=$(mktemp -d) python3 ../scripts/compile-lean.py --deps {' '.join(roots)})", sep="\n")
     print("\nThese may also change, if an item, type or signature that they show did. Compare their translations:",
           *second or ["  nothing"], sep="\n")
     for form, names in compared.items():
