@@ -47,24 +47,28 @@ instance : Calls Unit where
   function36 _ := ok (Slice.new Std.U8)
   function37 _ _ := ok (Slice.new Std.U8)
   function38 _ _ := ok ()
-  function39 _ _ := ok (Slice.new Std.U8)
-  function40 _ _ := ok (.Ok (Slice.new Std.U8))
-  function41 _ _ := ok (.Ok (.Full (Slice.from [⟨16#u64,1#u64,0#i64⟩,⟨24#u64,2#u64,0#i64⟩] (by scalar_tac))))
-  function42 _ _ _ _ := ok .Dropped
-  function43 _ := ok false
-  function44 _ := ok false
-  function45 _ _ _ _ := ok false
-  function46
+  -- GNU validation. This fixture gives every section the empty name,
+  -- so none of its sections is an unwind input.
+  function39 _ := ok false
+  function40 _ _ := ok (Slice.new Std.U8)
+  function41 _ _ := ok false
+  function42 _ _ := ok (.Ok (Slice.new Std.U8))
+  function43 _ _ := ok (.Ok (.Full (Slice.from [⟨16#u64,1#u64,0#i64⟩,⟨24#u64,2#u64,0#i64⟩] (by scalar_tac))))
+  function44 _ _ _ _ := ok .Dropped
+  function45 _ := ok false
+  function46 _ := ok false
+  function47 _ _ _ _ := ok false
+  function48
     | .Full it => do let (r,it) ← core.slice.iter.IteratorSliceIter.next it; ok (r,.Full it)
     | it => ok (none,it)
-  function47
+  function49
     | .Full s => ok (.Full ⟨s,0⟩)
     | .Compact s => ok (.Compact ⟨s,0⟩)
-  function48 _ _ := ok false
-  function49 _ _ _ _ := ok ""
-  function50 _ _ _ _ _ last := ok ("",last)
-  function51 _ := ok ()
-  function52 _ _ _ _ _ _ := ok none
+  function50 _ _ := ok false
+  function51 _ _ _ _ := ok ""
+  function52 _ _ _ _ _ last := ok ("",last)
+  function53 _ := ok ()
+  function54 _ _ _ _ _ _ := ok none
 
 def global (rank : Std.U8) (strong : Std.U32) : bald_resolve_types.Global (σ := Unit) :=
   ⟨(),strong,.WeakUndef,rank,0#u8,0#u8,0#u8,.None,false,false,0#u8⟩

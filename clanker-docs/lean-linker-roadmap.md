@@ -1829,6 +1829,8 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [DriverScopeDisk](../verification/DriverScopeDisk.lean) transports pair opening and reference behavior using the two disk observations. [The claim](../verification/DriverScopeDiskClaim.lean) isolates the remaining output and refusal obligations for the stated scope. [DriverPairEquality](../verification/DriverPairEquality.lean) recovers the loaded PC32 target from Shows and characterizes which mapped bytes a finish must preserve.
 
+[DriverDiagLive](../verification/aeneas/DriverDiagLive.lean) recovers a packed candidate from the global and file rows. [The controls](../verification/aeneas/DriverDiagLiveControls.lean) exercise live and discarded PC32 uses and policy changes. A returning serial diagnosis still needs resolver consistency, input coverage, foreign calls and capacity. The existing diagnostic fixture now supplies the GNU validation and unwind-name calls for its unnamed sections. [DriverPositiveDiag](../verification/aeneas/DriverPositiveDiag.lean) checks the serial success path without candidates and keeps the empty required-list contract explicit.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
