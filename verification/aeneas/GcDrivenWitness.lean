@@ -1346,19 +1346,9 @@ private theorem shndx (i : Std.Usize) (x : bald_output_apply_types.bald_elf_abi.
   simp [bald_output_apply_types.bald_elf_types.SHN_XINDEX,far,lift]
   exact UScalar.eq_of_val_eq (by rw [UScalar.cast_val_eq,is]; exact Nat.mod_eq_of_lt (by scalar_tac))
 
-private theorem expanded : StaticRelocations.expand object info = .ok (object,info) := by
-  have none_ : (info.sections.toList.filter StaticRelocations.encoded).isEmpty = true := by decide +kernel
-  unfold StaticRelocations.expand
-  simp only [none_,ite_true]
-  rfl
-
-private theorem places : rowOffsets info ⟨1,1,6,64,16,0,0,0⟩ = [112,136] ∧ rowOffsets info ⟨2,1,3,80,16,0,0,0⟩ = [] ∧ rowOffsets info ⟨3,1,2,96,16,0,0,0⟩ = [] := by
+private theorem tables_ : Edited.rowsFor object info ⟨1,1,6,64,16,0,0,0⟩ = some [⟨0,1,1,0⟩,⟨8,2,1,0⟩] ∧
+    Edited.rowsFor object info ⟨2,1,3,80,16,0,0,0⟩ = some [] ∧ Edited.rowsFor object info ⟨3,1,2,96,16,0,0,0⟩ = some [] := by
   decide +kernel
-private theorem stored : number object 112 8 = 0 ∧ number object 120 8 = 4294967297 ∧ number object 128 8 = 0 ∧
-    number object 136 8 = 8 ∧ number object 144 8 = 8589934593 ∧ number object 152 8 = 0 := by decide +kernel
-private theorem same_rows : List.Forall₂ (SameRow object) (parsed.rows 1) [112,136] := by
-  obtain ⟨a,b,c,d,e,f⟩ := stored
-  exact .cons ⟨a.symm,b.symm,c.symm⟩ (.cons ⟨d.symm,e.symm,f.symm⟩ .nil)
 
 private theorem spelled (n : Nat) : BaldStage.text names n = (([0,97,0,98,0,99,0,95,115,116,97,114,116,0,0,0] : List Nat).drop n).takeWhile (· != 0) := by
   unfold BaldStage.text names; rw [Slice.from_val,List.map_drop]; rfl
@@ -1422,18 +1412,15 @@ private theorem reads_ : Reads parsed object info where
     | 1 => cases at_; decide
     | 2 => cases at_; decide
     | i + 3 => cases at_
-  relocations c g made s ms loaded _ := by
-    have both := Prod.mk.inj (Except.ok.inj (expanded.symm.trans made))
-    rw [← both.1,← both.2]
-    rw [← both.2,infos] at ms
-    clear made both
+  relocations s ms loaded _ rs rows := by
+    rw [infos] at ms
     simp only [List.mem_cons,List.not_mem_nil,or_false] at ms
-    obtain ⟨one,two,three⟩ := places
+    obtain ⟨one,two,three⟩ := tables_
     rcases ms with rfl | rfl | rfl | rfl | rfl | rfl | rfl
     · exact absurd rfl loaded
-    · rw [one]; exact same_rows
-    · rw [two]; exact .nil
-    · rw [three]; exact .nil
+    · cases one.symm.trans rows; decide
+    · cases two.symm.trans rows; rfl
+    · cases three.symm.trans rows; rfl
     all_goals exact absurd rfl loaded
 
 /-- The symbols of the only file. -/
