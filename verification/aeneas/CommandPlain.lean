@@ -29,10 +29,10 @@ theorem plain_changed {o} {s t : State} (h : Plain s) (e : changed o s = .ok t) 
   rw [job]
   exact h
 
-theorem plain_setting {o} {s : State} (h : Plain s) : Plain (applied o s) := by
+theorem plain_setting {o} {s : State} (h : Plain s) : Plain (CommandSettings.applied o s) := by
   unfold Plain at h ⊢
   rcases o with _ | _ | (_ | _ | _ | _ | _) | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ <;>
-    simp only [applied,State.loading,State.link,State.undefined,State.missing,State.mark,State.output',State.options,
+    simp only [CommandSettings.applied,State.loading,State.link,State.undefined,State.missing,State.mark,State.output',State.options,
       State.relaxation,State.finishing] <;> exact h
 
 theorem plain_choice {c} {s t : State} (h : Plain s) (e : chose c s = .ok t) : Plain t := by

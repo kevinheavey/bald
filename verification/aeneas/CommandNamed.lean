@@ -109,7 +109,7 @@ theorem set_setting (o : Setting) {s : State} {b : Bald σ} (h : Carries s b) :
     ∃ input common layout link dynamic optimization,
       Setting.set o b.input b.common b.layout b.link b.dynamic b.optimization =
         ok (input,common,layout,link,dynamic,optimization) ∧
-      Carries (applied o s) ⟨input,b.stack,common,layout,link,dynamic,b.macho,optimization⟩ ∧
+      Carries (CommandSettings.applied o s) ⟨input,b.stack,common,layout,link,dynamic,b.macho,optimization⟩ ∧
       ∀ {m} k, Spare b k m → Spare (σ := σ) ⟨input,b.stack,common,layout,link,dynamic,b.macho,optimization⟩ k m := by
   have old := h.more
   have finish := h.finish
@@ -121,7 +121,7 @@ theorem set_setting (o : Setting) {s : State} {b : Bald σ} (h : Carries s b) :
   | RunPath on =>
     refine ⟨_,_,_,_,_,_,rfl,carried% h h.switches ?_,fun _ r => room r ⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩ rfl rfl ⟨rfl,rfl⟩ rfl⟩
     more old
-    simp [applied,State.output',State.loading,State.link]
+    simp [CommandSettings.applied,State.output',State.loading,State.link]
   | Symbolic x =>
     cases x
     all_goals
@@ -162,11 +162,11 @@ theorem set_setting (o : Setting) {s : State} {b : Bald σ} (h : Carries s b) :
     more old
     rfl
   | EmitRelocs =>
-    exact ⟨_,_,_,_,_,_,rfl,settled% h (by simp only [applied,State.finishing,State.link,finish]; rfl) h.loader (kept% old),fun _ r => room r ⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩ rfl rfl ⟨rfl,rfl⟩ rfl⟩
+    exact ⟨_,_,_,_,_,_,rfl,settled% h (by simp only [CommandSettings.applied,State.finishing,State.link,finish]; rfl) h.loader (kept% old),fun _ r => room r ⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩ rfl rfl ⟨rfl,rfl⟩ rfl⟩
   | NoFolding =>
-    exact ⟨_,_,_,_,_,_,rfl,settled% h (by simp only [applied,State.finishing,State.link,finish]; rfl) h.loader (kept% old),fun _ r => room r ⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩ rfl rfl ⟨rfl,rfl⟩ rfl⟩
+    exact ⟨_,_,_,_,_,_,rfl,settled% h (by simp only [CommandSettings.applied,State.finishing,State.link,finish]; rfl) h.loader (kept% old),fun _ r => room r ⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩ rfl rfl ⟨rfl,rfl⟩ rfl⟩
   | ReportFolds on =>
-    exact ⟨_,_,_,_,_,_,rfl,settled% h (by simp only [applied,State.finishing,State.link,finish]; rfl) h.loader (kept% old),fun _ r => room r ⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩ rfl rfl ⟨rfl,rfl⟩ rfl⟩
+    exact ⟨_,_,_,_,_,_,rfl,settled% h (by simp only [CommandSettings.applied,State.finishing,State.link,finish]; rfl) h.loader (kept% old),fun _ r => room r ⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩ rfl rfl ⟨rfl,rfl⟩ rfl⟩
   | NoDynamicLinker =>
     exact ⟨_,_,_,_,_,_,go rfl rfl,settled% h h.finish ⟨h.loader.1,h.loader.2.1,rfl⟩ (kept% old),fun _ r => room r ⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩ rfl rfl ⟨rfl,rfl⟩ rfl⟩
 
@@ -181,7 +181,7 @@ theorem set_setting (o : Setting) {s : State} {b : Bald σ} (h : Carries s b) :
       more old
       rfl
   | PrintMap =>
-    exact ⟨_,_,_,_,_,_,rfl,settled% h (by simp only [applied,State.finishing,State.link,finish]; rfl) h.loader (kept% old),fun _ r => room r ⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩ rfl rfl ⟨rfl,rfl⟩ rfl⟩
+    exact ⟨_,_,_,_,_,_,rfl,settled% h (by simp only [CommandSettings.applied,State.finishing,State.link,finish]; rfl) h.loader (kept% old),fun _ r => room r ⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩ rfl rfl ⟨rfl,rfl⟩ rfl⟩
   | NoStandardLibraries =>
     refine ⟨_,_,_,_,_,_,rfl,carried% h h.switches ?_,fun _ r => room r ⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩ rfl rfl ⟨rfl,rfl⟩ rfl⟩
     more old
@@ -613,7 +613,7 @@ theorem set_choice (c : Choice) {s t : State} {b : Bald σ} (h : Carries s b) (e
 /-- `step` applies a setting. -/
 theorem took_setting {a : Str} {ws : List Str} {b : Bald σ} {o} {s : State} (h : Carries s b) (n1 : pick scopes a = none)
     (n2 : pick sections a = none) (n4 : pick removals a = none) (free : Free a) (p : pick settings a = some o) :
-    ∃ b', Took a ws b ws b' ∧ Carries (applied o s) b' ∧ ∀ {m} k, Spare b k m → Spare b' k m := by
+    ∃ b', Took a ws b ws b' ∧ Carries (CommandSettings.applied o s) b' ∧ ∀ {m} k, Spare b k m → Spare b' k m := by
   obtain ⟨input,common,layout,link,dynamic,optimization,made,same,room⟩ := set_setting o h
   refine ⟨_,fun it j reads => ⟨j,reads,?_⟩,same,room⟩
   simp [bald_args_plain.step,parse_scope,n1,select_sections_eq,n2,leave_none n4,toStr_str,free.1,free.2.1,free.2.2.1,
