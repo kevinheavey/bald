@@ -78,11 +78,18 @@ const SHORT_CALL: &str = "marks an instruction other than the `brasl %r14` that 
 /// bytes earlier. Its rewrite replaces the whole instruction, so the field
 /// is not applied and its `__tls_get_offset` need have no value.
 pub fn relaxed_call(relas: &Relocations<'_>, index: usize) -> bool {
-    let call = &relas.at(index);
-    call.rtype() == R_390_PLT32DBL
-        && [index.wrapping_sub(1), index + 1].into_iter().filter_map(|marker| relas.get(marker)).any(|marker| {
-            matches!(marker.rtype(), R_390_TLS_GDCALL | R_390_TLS_LDCALL) && marker.r_offset + 2 == call.r_offset
-        })
+    let call = relas.at(index);
+    if call.rtype() != R_390_PLT32DBL {
+        return false;
+    }
+    // R_390_NONE does not write a field. Look past it in either ordering
+    // so the PLT displacement cannot overwrite the relaxed instruction.
+    let before = relas.slice(..index).iter().rev().find(|r| r.rtype() != R_390_NONE);
+    let after = relas.slice(index + 1..).iter().find(|r| r.rtype() != R_390_NONE);
+    [before, after].into_iter().flatten().any(|marker| {
+        matches!(marker.rtype(), R_390_TLS_GDCALL | R_390_TLS_LDCALL)
+            && marker.r_offset.checked_add(2) == Some(call.r_offset)
+    })
 }
 
 #[inline]
