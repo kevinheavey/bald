@@ -322,6 +322,13 @@ def survey(job):
             for answer, route, reasons, status in (row.split("\t") for row in rows)]
 
 
+def make_archives(root):
+    for name, flags, sources in (("libfree.a", "rcs", ["more"]), ("libspare.a", "rcs", ["spare"]), ("libthin.a", "rcsT", ["more"])):
+        for source in sources:
+            subprocess.run(["gcc", "-c", f"{source}.c", "-o", f"{source}-in-{name}.o"], cwd=root, check=True)
+        subprocess.run(["ar", flags, name, *(f"{source}-in-{name}.o" for source in sources)], cwd=root, check=True)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("survey", type=Path, help="the compiled LinkReferenceCoveredMain")
@@ -338,10 +345,7 @@ def main():
             (root/name).write_text(text)
         for name, cc, source in (("libapi.so", "gcc", "api.c"), ("libcxx.so", "g++", "api.cc")):
             subprocess.run([cc, "-shared", "-fPIC", "-o", name, source], cwd=root, check=True)
-        for name, flags, sources in (("libfree.a", "rcs", ["more"]), ("libspare.a", "rcs", ["spare"]), ("libthin.a", "rcsT", ["more"])):
-            for source in sources:
-                subprocess.run(["gcc", "-c", f"{source}.c", "-o", f"{source}-in-{name}.o"], cwd=root, check=True)
-            subprocess.run(["ar", flags, name, *(f"{source}-in-{name}.o" for source in sources)], cwd=root, check=True)
+        make_archives(root)
         tools = root/"tools"
         tools.mkdir()
         for name, linker, flavor in (("ld", "ld.bfd", ""), ("ld.bfd", "ld.bfd", ""), ("ld.lld", "ld.lld", "--flavor ld.lld")):
