@@ -48,3 +48,18 @@ fn cycles_end() {
     let aliases = aliases([(1, 0), (2, 1), (0, 2), (4, 4)].into_iter());
     assert_eq!(targets(&aliases)["4"], "4");
 }
+
+#[test]
+fn what_leads_to_a_cycle_stands_for_its_entry() {
+    let aliases = aliases([(1, 0), (2, 1), (3, 2), (4, 3), (2, 4), (3, 5), (5, 6)].into_iter());
+    let targets = targets(&aliases);
+    let found: Vec<&str> = (0..7).map(|alias| targets[alias.to_string().as_str()]).collect();
+    assert_eq!(found, ["2", "2", "2", "3", "4", "3", "3"]);
+}
+
+#[test]
+fn a_long_cycle_is_followed_once() {
+    const COUNT: usize = 200_000;
+    let aliases = aliases((0..COUNT).map(|alias| ((alias + 1) % COUNT, alias)));
+    assert!(targets(&aliases).iter().all(|(alias, target)| alias == target));
+}
