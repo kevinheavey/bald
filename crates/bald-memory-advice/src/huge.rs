@@ -40,7 +40,7 @@ impl<'a> Pages<'a> {
 
     #[inline]
     pub fn advise_arena(self) {
-        if !super::ARENA_HUGE_PAGES {
+        if !super::arena_huge_pages() {
             return;
         }
         #[cfg(target_os = "linux")]

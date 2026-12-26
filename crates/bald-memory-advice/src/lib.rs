@@ -16,7 +16,6 @@ static ARENA: AtomicUsize = AtomicUsize::new(usize::MAX);
 /// Large one-off heap buffers: bounded by all observed free huge memory.
 static LARGE: AtomicUsize = AtomicUsize::new(usize::MAX);
 static SMALL_METADATA_BUDGET: AtomicUsize = AtomicUsize::new(0);
-#[cfg(any(unix, test))]
 const HUGE: usize = 2 << 20;
 
 /// Set by [`keep_thp_off`].
@@ -59,23 +58,27 @@ pub fn metadata_pages(on: bool) {
 }
 
 /// Let Bald's own advice through although the entry point turned huge pages
-/// off, for a large ELF link whose metadata fits well within the free huge
-/// pages. Where the system gives huge pages only to advised memory
+/// off, for a large ELF link. Where the system gives huge pages only to advised memory
 /// (`madvise`), [`metadata_pages`] does nothing for the heap without it. The
 /// process flag still decides when a fault may take one; such a link keeps
 /// its window open through layout ([`metadata_resolved`]).
 ///
-/// With less free the policy stays as it was: later faults would compact
-/// memory.
+/// Metadata that fits well within the free huge pages has all of them.
+/// Otherwise the advice stops at three quarters of what is free: later
+/// faults would compact memory.
 #[cfg(target_os = "linux")]
 fn advise_metadata(input_bytes: u64) {
     if let Ok(buddy) = std::fs::read_to_string("/proc/buddyinfo") {
         let bytes = free_huge_bytes(&buddy, pages::page_size());
-        if fits_free_huge_pages(input_bytes, bytes) {
-            // This snapshot goes stale as the link runs.
-            pressure::watch(bytes);
-            METADATA_ADVICE.store(true, Ordering::Relaxed);
+        if bytes < 8 * HUGE {
+            return;
         }
+        // This snapshot goes stale as the link runs.
+        pressure::watch(bytes);
+        if !fits_free_huge_pages(input_bytes, bytes) {
+            set_budgets(bytes / 4, bytes / 2);
+        }
+        METADATA_ADVICE.store(true, Ordering::Relaxed);
     }
 }
 
@@ -165,6 +168,15 @@ fn thp_disable_mode() -> libc::c_int {
     unsafe { libc::prctl(libc::PR_GET_THP_DISABLE, 0, 0, 0, 0) }
 }
 
+/// Bound the advice for large buffers to `large` bytes, and that for the
+/// allocator and the arenas together to `metadata`.
+#[cfg(target_os = "linux")]
+fn set_budgets(large: usize, metadata: usize) {
+    LARGE.store(large / HUGE * HUGE, Ordering::Relaxed);
+    HEAP.store(metadata / 3 / HUGE * HUGE, Ordering::Relaxed);
+    ARENA.store(metadata * 2 / 3 / HUGE * HUGE, Ordering::Relaxed);
+}
+
 /// Configure before link workers start. Large links reserve a third of the
 /// observed high-order free memory for arenas and a sixth for the global
 /// allocator. This is a conservative snapshot, not a promise that other
@@ -227,9 +239,7 @@ pub fn configure(input_bytes: u64) {
             // blocks but not past them: on fragmented memory, unbounded
             // advice made their faults compact synchronously, while a share
             // of half of free huge memory left too many of them on small pages.
-            LARGE.store(bytes / HUGE * HUGE, Ordering::Relaxed);
-            HEAP.store(total / 3 / HUGE * HUGE, Ordering::Relaxed);
-            ARENA.store(total * 2 / 3 / HUGE * HUGE, Ordering::Relaxed);
+            set_budgets(bytes, total);
         }
     }
 }
@@ -242,9 +252,13 @@ fn early_arena_huge_pages(workers: usize) -> bool {
 }
 
 /// Small commands in wider pools avoid faulting partially used huge pages.
-/// A bounded substantial input in a narrow pool uses those early blocks.
+/// A bounded substantial input in a narrow pool uses those early blocks, as
+/// does a large ELF link in any pool.
 pub fn arena_huge_min(workers: Option<usize>) -> usize {
-    if workers.is_some_and(|workers| workers >= 4 && !early_arena_huge_pages(workers)) { 16 << 20 } else { 2 << 20 }
+    if METADATA_ADVICE.load(Ordering::Relaxed) {
+        return HUGE;
+    }
+    if workers.is_some_and(|workers| workers >= 4 && !early_arena_huge_pages(workers)) { 16 << 20 } else { HUGE }
 }
 
 /// Use huge pages for immediately filled buffers in narrow pools.
@@ -346,8 +360,11 @@ pub unsafe fn large_heap_within(address: *mut u8, bytes: usize, granule: usize) 
     }
 }
 
-/// Partly used worker arenas on x86-64 waste work zeroing 2 MiB per fault.
-const ARENA_HUGE_PAGES: bool = !cfg!(target_arch = "x86_64");
+/// Partly used worker arenas on x86-64 waste work zeroing 2 MiB per fault. A
+/// large ELF link fills them: Chrome's workers read 20 MiB of objects each.
+fn arena_huge_pages() -> bool {
+    !cfg!(target_arch = "x86_64") || METADATA_ADVICE.load(Ordering::Relaxed)
+}
 
 /// # Safety
 /// The range must be a retained page-aligned anonymous mapping.

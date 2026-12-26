@@ -4155,8 +4155,7 @@ whole page while other workers can be waiting. Partly freed pages can split.
   above did nothing for the bump heap here: Bald's own advice stayed off, so
   no fault there could take a huge page. Page faults of release links had
   risen by 22-42% between 14 and 19 December, and Firefox release's time by 17%.
-  With 256 MiB of inputs or more, whose metadata fits in a quarter of the free
-  huge pages, `advise_metadata` lets the advice through and the window stays
+  With 256 MiB of inputs or more, `advise_metadata` lets the advice through and the window stays
   open through layout. Paired medians of the time against the parent:
 
   | Release link | 4 threads (9 rounds) | default (20 rounds) |
@@ -4180,8 +4179,39 @@ whole page while other workers can be waiting. Partly freed pages can split.
   that. Not kept: a threshold of 16 MiB (w6-nogc 6% slower at 4 threads) and
   huge pages throughout (`MIMALLOC_ALLOW_THP`: Blender's write 52 to 80 ms).
   Without free huge pages, the advice given anyway cost Firefox, PyTorch and
-  libmergedlo debug 2-4%, hence the condition. Not measured: a host whose
+  libmergedlo debug 2-4%, hence a bound. Not measured: a host whose
   `enabled` is `always`, where only the longer window is new.
+* **Arenas of large ELF links, and part of the free pages (same host,
+  2026-12-26).** The advice above left out the worker arenas, which on x86-64
+  stayed on small pages because most links fill them only partly. A link of 256
+  MiB of inputs reads them whole into the arenas: 218,000 of the 313,000 faults
+  of Chrome's input phase were `pread` filling them. With the arenas advised from
+  their first 2 MiB block, Chrome's page faults fall from 839,000 to 74,000 and
+  that phase from 172 to 89 ms. Paired medians against the parent:
+
+  | Release link | 1 thread (3 rounds) | 4 threads (7 rounds) | default (14 rounds) |
+  | --- | ---: | ---: | ---: |
+  | Chrome x86-64 | 0.879 [0.876, 0.879] | 0.884 [0.879, 0.887] | 0.848 [0.838, 0.863] |
+  | Chrome arm64 | | 0.899 [0.889, 0.901] | 0.872 [0.865, 0.880] |
+  | Firefox | 0.896 [0.884, 0.899] | 0.920 [0.910, 0.934] | 0.904 [0.796, 0.941] |
+  | Blender | | 0.943 [0.936, 0.958] | 0.953 [0.913, 0.973] |
+  | TensorFlow | | 0.921 [0.910, 0.940] | 0.971 [0.951, 1.007] |
+  | libmergedlo | | 0.932 [0.923, 0.936] | 0.962 [0.918, 1.029] |
+  | PyTorch | | 0.950 [0.938, 0.972] | 0.996 [0.930, 1.064] |
+  | Clang | | 0.951 [0.950, 0.975] | 1.012 [0.972, 1.051] |
+  | ClickHouse | | 0.968 [0.962, 0.990] | 0.998 [0.974, 1.046] |
+
+  (The 4-thread column is from the prototype with the same policy.) Debug links
+  take 0.93-0.97 at 4 threads and are level at the default count. Peak anonymous
+  memory grows by 2-4% (Chrome), 8-12% (ClickHouse) and 6-13% (libmergedlo).
+
+  Metadata that did not fit in a quarter of the free huge pages had none of them,
+  and a page cache that fills the memory leaves few free. Such a link now has up
+  to three quarters of what is free. With 4-5 GB free, ClickHouse takes 0.932
+  [0.915, 0.944] and TensorFlow 0.879 [0.872, 0.901] of the time at 4 threads.
+  With under 200 MB free, Firefox takes 0.97 and the others are level. Check
+  orders 9 and 10 of `/proc/buddyinfo` before comparing timings: with none
+  free, Chrome takes 723 ms where it otherwise takes 570.
 * **PE (7b7cdacebb, Ryzen 7950X3D, 2026-12-18).** Restoring huge pages
   before worker startup cost tiny DLLs 5–7% compared with restoring them
   on the pool. Against disabling them throughout, the pool policy took
