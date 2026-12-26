@@ -135,9 +135,9 @@ def history(args, cc, work):
         ("patch-link", 3, 2, "changed"),
         ("replace-link", 7, 3, "app.o:(.t"),
         ("replace-link", 3, 3, "app.o:(.t"),
-        ("startup", 3, 3, None),  # provider changed
+        ("startup", 3, 3, None),  # size of a provider's symbol changed
         ("startup", 3, 3, "different libraries"),  # provider order changed
-        ("startup", 3, 3, None),
+        ("null-link", 3, 3, None),  # provider's initial value changed, but not its interface
         ("null-link", 3, 3, None),
         ("startup", 3, 3, "bound at a different time"),  # switch to eager binding
         ("replace-link", 7, 4, "app.o:(.t"),

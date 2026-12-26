@@ -355,12 +355,15 @@ jobs:
           cat "$probes/cli-cap.log"
           [[ "$rc_rg_dev" == 0 && "$rc_rg_rel" == 0 && "$rc_cap" == 0 ]]
           pin="$(jq -er .pin "$probes/cli.json")"
+          # Each history links the captured inputs, which moves their ctimes, and
+          # checks that nobody else moves them.
+          cp -a "$probes/cli" "$probes/cli-remove"
           python3 scripts/verify-validator-cargo-edits.py "${tools[@]}" --package bald-lto-build \
             --capture "$probes/cli" --pin "$pin" --share-inputs --stale-controls \
             --edit-function add --work "$probes/add" >"$probes/add.log" 2>&1 &
           p_add=$!
           python3 scripts/verify-validator-cargo-edits.py "${tools[@]}" --package bald-lto-build \
-            --capture "$probes/cli" --pin "$pin" --share-inputs --stale-controls \
+            --capture "$probes/cli-remove" --pin "$pin" --share-inputs --stale-controls \
             --edit-function remove --work "$probes/remove" >"$probes/remove.log" 2>&1 &
           p_rem=$!
           rc_add=0 rc_rem=0
