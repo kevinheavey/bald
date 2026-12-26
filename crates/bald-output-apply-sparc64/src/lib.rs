@@ -414,7 +414,13 @@ pub fn apply_section<'link>(
                 patch(dst, off, 0x3f_ffff, bits::<10>(check(sa as i64, sa >> 32 == 0 || loader_field())? as u64, 31))
             }
             R_SPARC_LM22 => patch(dst, off, 0x3f_ffff, bits::<10>(sa, 31)),
-            R_SPARC_LO10 => patch(dst, off, 0x3ff, bits::<0>(sa, 9)),
+            R_SPARC_LO10 | R_SPARC_HM10 => {
+                // LLD replaces the full simm13, including its sign bit.
+                // GNU ld preserves bits 12:10 of the input instruction.
+                let mask = if layout.lld { 0x1fff } else { 0x3ff };
+                let value = if rtype == R_SPARC_HM10 { bits::<32>(sa, 41) } else { bits::<0>(sa, 9) };
+                patch(dst, off, mask, value);
+            }
             R_SPARC_HIPLT22 => {
                 let v = via_plt();
                 patch(dst, off, 0x3f_ffff, bits::<10>(check(v as i64, v >> 32 == 0)? as u64, 31));
@@ -443,7 +449,6 @@ pub fn apply_section<'link>(
                 patch(dst, off, 0x1fff, v);
             }
             R_SPARC_HH22 => patch(dst, off, 0x3f_ffff, bits::<42>(sa, 63)),
-            R_SPARC_HM10 => patch(dst, off, 0x3ff, bits::<32>(sa, 41)),
             R_SPARC_PC_HH22 => patch(dst, off, 0x3f_ffff, bits::<42>(pc, 63)),
             R_SPARC_PC_HM10 => patch(dst, off, 0x3ff, bits::<32>(pc, 41)),
             R_SPARC_HIX22 => patch(dst, off, 0x3f_ffff, bits::<10>(!sa, 31)),
