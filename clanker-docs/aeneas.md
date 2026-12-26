@@ -1275,6 +1275,8 @@ The suite replaced 379 Kani harnesses:
 - [RowVersions](../verification/aeneas/RowVersions.lean): when a patch makes `.dynsym` again, each symbol keeps its version (`keeps_version`), and
   a name that the patch adds has the base version. [HeaderPlaces](../verification/aeneas/HeaderPlaces.lean): the section headers have the new
   places of what the patch moved (`settle_exact`).
+- [InitializerPlaces](../verification/aeneas/InitializerPlaces.lean): the initializer sections of one kind go to old places of their object in the image's
+  array, each to one with its size and alignment, and no two to one (`slots_exact`).
 - [ThreadBlock](../verification/aeneas/ThreadBlock.lean): when a patch lays the thread-local block out afresh, each section has its own bytes
   in it, at an offset with its alignment, first the initialized data and then the zero-filled data (`laid_exact`).
 - [PutBytes](../verification/aeneas/PutBytes.lean): what a patch puts at addresses is in the file at the place of each address, as if it were

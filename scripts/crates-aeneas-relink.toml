@@ -116,11 +116,11 @@ modules = { Straight = [], OverflowMode = [], SpanShape = [], LinkAllocationRefi
 
 # A section stays where its names are, or goes to a place that the object had or to unused room.
 [elf-replace-own]
-roots = ["crate::stays", "crate::places", "crate::jumps", "crate::kinds", "crate::placeable"]
-include = ["bald_elf_types::_", "bald_elf_replace_elf::_", "bald_elf_replace_copies::entry::Pinned"]
+roots = ["crate::stays", "crate::places", "crate::jumps", "crate::kinds", "crate::placeable", "crate::array_slots"]
+include = ["bald_elf_types::_", "bald_elf_replace_elf::_", "bald_elf_replace_copies::entry::Pinned", "bald_elf_replace_object::Object"]
 arbitrary = true
 cases = "StaysPutCases"
-modules = { Straight = [], IteratorStream = [], ScanOn = [], ParseRun = [], PartialLoop = [], IteratorIndex = [], YieldLoop = [], StaysPut = ["stays_known"], PlainPlaces = ["places_known"], PlaceKinds = ["kinds_exact", "placeable_known"], LeftJumps = ["jumps_known"] }
+modules = { Straight = [], IteratorStream = [], ScanOn = [], ParseRun = [], PartialLoop = [], IteratorIndex = [], YieldLoop = [], StaysPut = ["stays_known"], PlainPlaces = ["places_known"], PlaceKinds = ["kinds_exact", "placeable_known"], LeftJumps = ["jumps_known"], InitializerPlaces = ["slots_exact"] }
 
 # Each section of an object gets its place, one after the other. What it calls to choose one is proved under the two entries above.
 [elf-replace-plan]

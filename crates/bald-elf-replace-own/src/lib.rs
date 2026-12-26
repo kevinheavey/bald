@@ -194,6 +194,42 @@ pub fn initializers(
 /// Addresses of initializers, each with its priority.
 type Priorities<'a> = &'a [(u64, u64)];
 
+/// What a linker calls the array that initializers of `kind` go to.
+fn array_name(kind: u32) -> Option<&'static [u8]> {
+    match kind {
+        bald_elf_types::SHT_INIT_ARRAY => Some(b".init_array"),
+        bald_elf_types::SHT_FINI_ARRAY => Some(b".fini_array"),
+        bald_elf_types::SHT_PREINIT_ARRAY => Some(b".preinit_array"),
+        _ => None,
+    }
+}
+
+/// Give each of the object's `own` initializer sections (its priority and
+/// its number among `sections`) the place that the `old` one in its turn has
+/// (its priority, address and size) in the `array`, which is from an address
+/// to another. False, and nothing is given, unless all fit.
+fn in_turn(
+    old: &[(u64, u64, u64)],
+    own: &[(u64, usize)],
+    sections: &[Section],
+    array: (u64, u64),
+    slots: &mut Vec<(u64, usize)>,
+) -> bool {
+    let fits = |(&(was, at, size), &(now, section)): (&(u64, u64, u64), &(u64, usize))| {
+        sections[section].size == size
+            && was == now
+            && now != bald_elf_replace_zeroed::UNTOLD
+            && array.0 <= at
+            && at + size <= array.1
+            && at % sections[section].align.max(1) == 0
+    };
+    if old.len() != own.len() || !old.iter().zip(own).all(fits) {
+        return false;
+    }
+    slots.extend(old.iter().zip(own).map(|(&(_, at, _), &(_, section))| (at, section)));
+    true
+}
+
 /// Where a changed object's initializer sections of `kind` go: the
 /// places its old contributions have in the image's array, whose order is
 /// the link's. Each section the link keeps (`kept.0`) of the object takes
@@ -213,54 +249,42 @@ pub fn array_slots(
     kind: u32,
     (kept, several): (&dyn Fn(usize) -> bool, bool),
 ) -> Vec<(u64, usize)> {
-    use bald_elf_types::{SHT_FINI_ARRAY, SHT_INIT_ARRAY, SHT_PREINIT_ARRAY};
-    let plain: &[u8] = match kind {
-        SHT_INIT_ARRAY => b".init_array",
-        SHT_FINI_ARRAY => b".fini_array",
-        SHT_PREINIT_ARRAY => b".preinit_array",
-        _ => return Vec::new(),
-    };
+    let Some(plain) = array_name(kind) else { return Vec::new() };
     let mut arrays = image.sections.iter().filter(|section| section.kind == kind);
     let (Some(array), None) = (arrays.next(), arrays.next()) else {
         return Vec::new();
     };
     let end = array.addr.saturating_add(array.size);
-    let within = |&&(at, size, _): &&(u64, u64, bool)| size != 0 && at < end && array.addr < at.saturating_add(size);
     // An entry with a priority (`.init_array.00200`) runs where its name
     // sorts, and among those of the same name where its object is.
     let Some(priorities) = priorities else { return Vec::new() };
     let priority = |at: u64| priorities.iter().find(|&&(of, _)| of == at).map_or(0, |&(_, priority)| priority);
-    let mut old: Vec<(u64, u64, u64)> =
-        replaced.iter().filter(within).map(|&(at, size, _)| (priority(at), at, size)).collect();
+    let mut old = Vec::new();
+    for &(at, size, _) in replaced {
+        if size != 0 && at < end && array.addr < at.saturating_add(size) {
+            old.push((priority(at), at, size));
+        }
+    }
     old.sort_unstable();
-    let named = |i: usize| (bald_elf_replace_zeroed::priority(object.section_name(i), plain), i);
-    let mut own: Vec<(u64, usize)> = (0..object.elf.sections.len())
-        .filter(|&i| object.elf.sections[i].kind == kind && object.elf.sections[i].size != 0 && kept(i))
-        .map(named)
-        .collect();
+    let mut own = Vec::new();
+    for (i, section) in object.elf.sections.iter().enumerate() {
+        if section.kind == kind && section.size != 0 && kept(i) {
+            own.push((bald_elf_replace_zeroed::priority(object.section_name(i), plain), i));
+        }
+    }
     own.sort_unstable();
     if old.len() > 1 && !several {
         return Vec::new();
     }
-    let fits = |(&(was, at, size), &(now, section)): (&(u64, u64, u64), &(u64, usize))| {
-        object.elf.sections[section].size == size
-            && was == now
-            && now != bald_elf_replace_zeroed::UNTOLD
-            && array.addr <= at
-            && at + size <= end
-            && at % object.elf.sections[section].align.max(1) == 0
-    };
     // Those without a priority, and those with one: the array may be laid
     // out again for the first, while the others stay.
-    let plain = (old.partition_point(|old| old.0 == 0), own.partition_point(|own| own.0 == 0));
-    let (old, own) = (old.split_at(plain.0), own.split_at(plain.1));
+    let (old, old_named) = old.split_at(old.partition_point(|old| old.0 == 0));
+    let (own, own_named) = own.split_at(own.partition_point(|own| own.0 == 0));
     let mut slots = Vec::new();
-    for (old, own) in [(old.0, own.0), (old.1, own.1)] {
-        if old.len() == own.len() && old.iter().zip(own).all(fits) {
-            slots.extend(old.iter().zip(own).map(|(&(_, at, _), &(_, section))| (at, section)));
-        } else if kind == SHT_PREINIT_ARRAY {
-            return Vec::new();
-        }
+    let whole = in_turn(old, own, &object.elf.sections, (array.addr, end), &mut slots)
+        & in_turn(old_named, own_named, &object.elf.sections, (array.addr, end), &mut slots);
+    if !whole && kind == bald_elf_types::SHT_PREINIT_ARRAY {
+        return Vec::new();
     }
     slots
 }

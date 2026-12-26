@@ -196,3 +196,4 @@ PutRoom	elf-replace-placed	src/lib.rs	.position(|room| room.holds(address))	.pos
 RoomOffset	elf-replace-placed	src/lib.rs	writes.put(room.offset, room.bytes);	writes.put(room.offset + 1, room.bytes);	some [(10, [0, 7, 0, 0])]	some [(11, [0, 7, 0, 0])]	PutBytes	finish_exact
 ThreadAlign	elf-replace-tls	src/lib.rs	at.next_multiple_of(align.max(1))	at.next_multiple_of(align.min(1))	some [0, 4, 2]	some [0, 4, 1]	ThreadBlock	fill_exact
 ThreadZeroed	elf-replace-tls	src/lib.rs	fill(sections, true, zeroed, &mut offsets)	fill(sections, true, 0, &mut offsets)	some [0, 4, 2]	some [0, 0, 2]	ThreadBlock	laid_exact
+SlotSize	elf-replace-own	src/lib.rs	sections[section].size == size	sections[section].size != size	some [(96, 0)]	some []	InitializerPlaces	slots_exact
