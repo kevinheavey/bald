@@ -1671,6 +1671,8 @@ still establish placement correspondence, geometry and serialized header evidenc
 
 [DriverVisibilityFit](../verification/DriverVisibilityFit.lean) derives the visibility row for successful static GNU x86-64 object choice without command definitions given two-bit notes and per-name report agreement. It allows script hiding. [Controls](../verification/DriverVisibilityFitControls.lean) expose a protected mismatch and weak hidden and internal constraints. Rust report extraction and other Fits rows remain open.
 
+[DriverReplayTail](../verification/DriverReplayTail.lean) recovers static table slices in visible bytes after a joined replay and relates them to driven.write for matching calls. It assumes checked layout and placement, extent, header lengths, nonempty symbol and string payloads and fresh mapping. [Controls](../verification/DriverReplayTailControls.lean) exercise interleaving, a changed string byte and truncation. Production trace provenance, serialization and identify remain open.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
