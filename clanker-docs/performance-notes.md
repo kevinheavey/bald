@@ -4,6 +4,34 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Checking ELF exports during re-placement (2026-12-26)
+
+The Bevy dylib's version script lists 806,601 global names. Checking
+`--no-undefined-version` for one changed object looked up the version
+owning every name. A previous patch already kept the object's defined
+names, including definitions absent from the image. Ask the script about
+those spellings directly. For objects still described by the initial
+cache, compare literal globals against the cached lengths and both name
+hashes. The separate visibility check now skips undefined symbols and
+default-visibility exports before reading their names from `.dynstr`.
+
+Alternate a live C function between 38 and 7 bytes in x86-64 captures.
+Median ms over 24 pairs on the same files, Linux on a Ryzen 9 7950X3D,
+CPUs 0–7, eight workers, `--incremental --stats --no-fork`, with
+timing-based refusal spacing disabled. Every measured edit re-placed
+one object. Process time includes teardown.
+
+| Capture | Scan before | After | Foreground before | After | Process before | After |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Bevy dylib | 203.41 | 75.69 | 295.02 | 166.41 | 333.46 | 204.52 |
+| rustc-driver | 7.95 | 6.58 | 22.12 | 20.47 | 27.63 | 26.30 |
+| Zed debug | 28.34 | 28.22 | 88.74 | 88.83 | 119.97 | 119.70 |
+| Mold debug | 1.92 | 1.90 | 8.54 | 8.52 | 11.17 | 11.15 |
+
+In a separate four-way run the Bevy scan took 203 ms before, 154 ms
+with only the visibility change, 131 ms with only the script change
+and 76 ms with both. Zed and Mold had no version script.
+
 ## Reusing Mach-O link-edit data (2026-12-26)
 
 The second-call edit below replaced four records in a 1,038,458-entry
