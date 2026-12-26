@@ -89,7 +89,7 @@ class Kept:
             print(f"Compiled {self.added} {self.kind}, and found {self.found} from earlier runs", flush=True)
 
 
-# Code that runs while Lean compiles a module can read files. `local_imports` does not
+# Code that runs while Lean compiles a module can read files. `read_source` does not
 # read the other forms of import.
 CODE = re.compile(rb"\belab(?:_rules)?\b|_elab\b|include_(?:str|bin)\b|\brun_(?:cmd|elab|meta)\b|#eval")
 OTHER_IMPORT = re.compile(rb"^\s*(?:(?:public|private|meta)\s+)+import\b|^\s*import\s+(?:all\b|\S+[ \t]+[^\s-])", re.M)
@@ -110,12 +110,21 @@ class Modules(Kept):
     def __init__(self):
         super().__init__("BALD_LEAN_MODULES", "modules")
         self.keys = {}
+        self.sources = {}
+
+    def imports(self, name):
+        source, found = read_source(name)
+        if self.directory:
+            # Keep the full import set. Without --deps the graph omits local
+            # prerequisites outside the build, but the key must cover them.
+            self.sources[name] = source, found
+        return found
 
     def key(self, name):
         """None if the module, or one that it imports, can depend on something else."""
         if name not in self.keys:
-            source = Path(f"{name}.lean").read_bytes()
-            others = [self.key(other) for other in sorted(local_imports(name)) if Path(f"{other}.lean").is_file()]
+            source, found = self.sources.pop(name) if name in self.sources else read_source(name)
+            others = [self.key(other) for other in sorted(found) if Path(f"{other}.lean").is_file()]
             known = None not in others and not unknown(source)
             self.keys[name] = hashlib.sha256(b"\0".join(
                 [self.compiler, *map(str.encode, [*OPTIONS, name, *others]), source])).hexdigest() if known else None
@@ -155,21 +164,24 @@ class Objects(Kept):
             [self.compiler, str(level).encode(), source.read_bytes()])).hexdigest(), command)
 
 
-def local_imports(name):
-    source = Path(f"{name}.lean").read_text()
-    return set(re.findall(r"^\s*import\s+(\w+)", source, re.MULTILINE))
+def read_source(name):
+    source = Path(f"{name}.lean").read_bytes()
+    # Match text-mode universal newlines without changing the bytes hashed.
+    text = source.decode().replace("\r\n", "\n").replace("\r", "\n")
+    return source, set(re.findall(r"^\s*import\s+(\w+)", text, re.MULTILINE))
 
 
 def build(modules, executables, dependencies=False, level=0):
     out = Path(os.environ["LEAN_PATH"])
     # Local imports use one unqualified module per line. Lean itself
     # resolves library imports and rejects any missing prerequisites.
+    compiled = Modules()
     pending = list(dict.fromkeys(modules + executables))
     names = set(pending)
     imports = {}
     while pending:
         name = pending.pop()
-        found = local_imports(name)
+        found = compiled.imports(name)
         if dependencies:
             for dep in sorted(found - names):
                 if Path(f"{dep}.lean").is_file():
@@ -209,7 +221,7 @@ def build(modules, executables, dependencies=False, level=0):
         objects = [out / f"{n}.o" for n in sorted(closure(name))]
         subprocess.run(["leanc", "-o", out / name, *objects], check=True)
 
-    objects, compiled = Objects(), Modules()
+    objects = Objects()
     ready = []
     arrival = count()  # Preserve FIFO order among equal priorities.
     # Other modules need only the .olean, so Clang runs when no module is ready.
