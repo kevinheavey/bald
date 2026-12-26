@@ -122,12 +122,21 @@ Check these first:
 - The whole catalog of Aeneas proofs has not been run with the pin 189389ad97. All 341 entries were translated with it, and the four that changed were proved again.
 - Stream 130 was stopped before its last count of what a reader must review.
 
-Smaller points that no stream has listed:
+**Unwind section names.** With a second function's assembler-generated CFI renamed to `.eh_frame.extra`,
+LLD 22.1.8 relocates the section as ordinary data and indexes only the first function in `.eh_frame_hdr`.
+GNU ld 2.44 merges both into `.eh_frame` and indexes both. Bald used to index both in either mode.
+[The driver tests](../crates/bald/tests/elf/eh_frame.rs) also check that in default and explicit LLD mode
+a retained writable `.eh_frame.payload` keeps its relocation target through GC, while an unused sibling disappears.
 
-- In LLD mode, Bald reads `.eh_frame.*` as unwind records, LLD only `.eh_frame`. The name test is in `bald-input-types` and about ten other crates.
-  Not examined: whether a link comes out wrong because of it.
-- Two measured kinds of patches take 18% and 12% more instructions than before 30520dec74 and ef71eaedf8. Which of the two causes it is not tested.
-  30520dec74 also corrects the order of constructors, so it can't just be taken back.
+**Incremental ELF patch costs.** The original 18% and 12% measurements lack commands.
+[Reconstructed cases](../scripts/bench-elf-patch-definitions.py) trace the increase to
+30520dec74, which checked lost definitions on eager objects to keep constructors in order.
+For 2,000 same-size edits the first and second patches used 22.57% and 19.93% more instructions.
+For 500 growing functions they used 4.95% and 4.25% more. The change at ef71eaedf8
+moved both cases by less than 0.1%. The set difference in c20d168998 preserves the order check
+and saves 17.49% and 29.24% in the first case and 4.27% and 6.66% in the second against
+f42d93d6e3. These are median Callgrind instruction counts from three runs.
+
 
 ## Streams at a glance
 
@@ -1674,6 +1683,18 @@ still establish placement correspondence, geometry and serialized header evidenc
 [DriverReplayTail](../verification/DriverReplayTail.lean) recovers static table slices in visible bytes after a joined replay and relates them to driven.write for matching calls. It assumes checked layout and placement, extent, header lengths, nonempty symbol and string payloads and fresh mapping. [Controls](../verification/DriverReplayTailControls.lean) exercise interleaving, a changed string byte and truncation. Production trace provenance, serialization and identify remain open.
 
 [DriverLayoutBundle](../verification/DriverLayoutBundle.lean) derives Layout and recovers the same header table on one opened image. It needs Fits, merge stability, Laid, name and legacy coverage, strong entry binding and stores, empty startup and matching bounded ordinary LOADs. [Reversed .ctors bases](../verification/DriverLayoutBundleControls.lean) break walked while apart still holds. Production calls must supply the evidence.
+
+[DriverDomainOpen](../verification/DriverDomainOpen.lean) lifts individual reads on a stable snapshot to ordered GNU opening, including repeated paths and first edit failures. Exact bytes exclude wrapping, exports and loadedOnly. Gathering needs direct sources, nonlazy options and no inserted asks. Binding and archive search remain separate.
+
+[DriverDomainNames](../verification/DriverDomainNamesSelection.lean) carries the absence of allocated frame tables through trim and permitted growth. The null row may still spell .eh_frame. The driver result assumes AsksSystemFor and retained byte correspondence with Direct inputs. Output headers remain separate.
+
+[DriverDomainRela](../verification/DriverDomainRelaRows.lean) recovers ordered x86-64 RELA rows and widths on regular GNU inputs given a successful direct parse and a relocation-reading section. The selected corollary assumes selection. Target write bounds, resolution and placement remain open.
+
+[DriverBssBoundary](../verification/DriverBssBoundary.lean) ties five unoverridden aliases and an empty startup interval to the protected zero tail of one opened static image. It needs adjacent stored output and aligned BSS, consistent indexing, no .rela.plt, fixed loads, writable bounds and RELRO permission. [Shifting __bss_start](../verification/DriverBssBoundaryTests.lean) breaks edges without breaking memory checks. General layout and emission correspondence remain open.
+
+[DriverFinishTrace](../verification/DriverFinishTrace.lean) follows the reached no-ID setting through the same write to Stage.link and Shows. It needs Settings.ClaimFor, reached read and selection, Ready, write, StaticWrite and OutputOwes. [The PC32 example](../verification/DriverFinishTraceExample.lean) rejects a requested ID at identify. Production correspondence and requested-ID writing remain open.
+
+[DriverStaticLate](../verification/DriverStaticLate.lean) joins tables, contents and unwind on one opened static ET_EXEC with no interpreter or dynamic symbols, empty startup relocations, placed ordered or empty arrays and quiet inputs. Callers supply Layout and Contents and the trace and header facts. [Controls](../verification/DriverStaticLateTests.lean) distinguish enabled lookup with zero mapped rows from a stray row.
 
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.

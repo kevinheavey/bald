@@ -186,7 +186,7 @@ fn general_hint(shdr: &Shdr, name: &[u8], machine: u16, object_name: &str, keep_
         || name.starts_with(b".zdebug")
         || name.get(1) == Some(&b's')
         || name.starts_with(b".gnu.")
-        || bald_layout_bin_names::is_eh_frame_section(name)
+        || name == b".eh_frame"
     {
         return 0;
     }

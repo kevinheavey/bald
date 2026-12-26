@@ -1,8 +1,10 @@
 use bald_binary_read::read_u32_le as rd_u32;
 
-// Revision seven records edges and frame pins for relocated terminators.
-// Recompute older GC graphs while continuing to use their raw input tables.
-const REVISION: u32 = 7;
+// Revision seven treats dotted frame names as unwind tables, still correct
+// for GNU. Never replay that graph under LLD, or the converse.
+fn revision(lld: bool) -> u32 {
+    if lld { 8 } else { 7 }
+}
 
 /// Whether the words after the header may be read in place.
 fn aligned(blob: &[u8]) -> bool {
@@ -29,11 +31,12 @@ fn put(buf: &mut [u8], off: &mut usize, bytes: &[u8]) -> Option<()> {
     Some(())
 }
 
-/// The gc precompute's per-file tables, all pure functions of the input
+/// The gc precompute's per-file tables, determined by the ELF mode and input
 /// file (edges are fi-free, FDEs a flat u32 stream). Cached as one blob
 /// per entry; served back as slices into the cache mmap.
 #[derive(Clone, Copy)]
 pub struct GcPreParts<'link> {
+    pub lld: bool,
     pub edges: &'link [u32],
     pub offsets: &'link [u32],
     pub referenced: &'link [u64],
@@ -49,7 +52,11 @@ impl<'link> GcPreParts<'link> {
     /// rank u32[nrefw+1], pinned u32*, fdes u32*, personality symbol indices u32*. The u64 array comes
     /// first so an 8-aligned blob keeps it aligned.
     pub fn decode(blob: &'link [u8], want_nsec: usize, want_nrefw: usize) -> Option<Self> {
-        if blob.len() < 24 || rd_u32(blob, 20)? != REVISION || !aligned(blob) {
+        Self::decode_for(blob, want_nsec, want_nrefw, false)
+    }
+
+    pub fn decode_for(blob: &'link [u8], want_nsec: usize, want_nrefw: usize, lld: bool) -> Option<Self> {
+        if blob.len() < 24 || rd_u32(blob, 20)? != revision(lld) || !aligned(blob) {
             return None;
         }
         let nsec = rd_u32(blob, 0)? as usize;
@@ -72,6 +79,7 @@ impl<'link> GcPreParts<'link> {
             return None;
         }
         Some(GcPreParts {
+            lld,
             edges: bytemuck::cast_slice(edges),
             referenced: bytemuck::cast_slice(referenced),
             offsets: bytemuck::cast_slice(offsets),
@@ -138,7 +146,7 @@ impl GcPreEncodePlan<'_> {
         buf.get_mut(8..12)?.copy_from_slice(&self.referenced_count.to_le_bytes());
         buf.get_mut(12..16)?.copy_from_slice(&self.pinned_count.to_le_bytes());
         buf.get_mut(16..20)?.copy_from_slice(&self.fde_word_count.to_le_bytes());
-        buf.get_mut(20..24)?.copy_from_slice(&REVISION.to_le_bytes());
+        buf.get_mut(20..24)?.copy_from_slice(&revision(self.parts.lld).to_le_bytes());
         let mut off = 24usize;
         put(buf, &mut off, bytemuck::cast_slice(self.parts.referenced))?;
         put(buf, &mut off, bytemuck::cast_slice(self.parts.edges))?;

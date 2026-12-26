@@ -194,7 +194,7 @@ fn contribution<'a>(file: &ObjectFile<'a>, si: usize, options: ContractOptions<'
         if section.sh_flags & SHF_LINK_ORDER != 0
             && let Some(target) = file.sections.get(section.sh_link as usize)
             && (merge_sections && target.sh_size != 0 && target.sh_entsize != 0 && target.sh_flags & SHF_MERGE != 0
-                || bald_layout_bin_names::is_eh_frame_section(file.section_name(target)))
+                || file.is_eh_frame(file.section_name(target)))
         {
             return Contribution::InvalidLinkOrder;
         }

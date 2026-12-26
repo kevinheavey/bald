@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-output-stage.workspace = true
 bald-output-deleted.workspace = true
 bald-relink-strategy.workspace = true
 bald-output-superseded.workspace = true

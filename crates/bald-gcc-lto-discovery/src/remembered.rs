@@ -101,10 +101,8 @@ fn store(path: &Path, key: &str, answer: &str) {
     let mut temporary = path.as_os_str().to_owned();
     temporary.push(format!(".{}.tmp", std::process::id()));
     let temporary = PathBuf::from(temporary);
-    if std::fs::write(&temporary, format!("{key}{answer}\n")).is_ok() && std::fs::rename(&temporary, path).is_ok() {
-        return;
-    }
-    let _ = std::fs::remove_file(&temporary);
+    let write = |file: &mut std::fs::File| std::io::Write::write_all(file, format!("{key}{answer}\n").as_bytes());
+    let _ = bald_atomic_write::replace_named(path, &temporary, |name| std::fs::File::create(name), write);
 }
 
 #[cfg(test)]

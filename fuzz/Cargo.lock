@@ -1072,9 +1072,10 @@ dependencies = [
 
 [[package]]
 name = "bald-atomic-write"
-version = "2.4.0"
+version = "2.5.0"
 dependencies = [
  "bald-output-rename",
+ "bald-output-stage",
  "bald-path-exchange",
  "nix",
  "tempfile",
@@ -1168,7 +1169,7 @@ dependencies = [
 
 [[package]]
 name = "bald-cache-gc-codec"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-binary-read",
  "bytemuck",
@@ -1717,7 +1718,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-elf-archive-patch"
-version = "14.0.0"
+version = "15.0.0"
 dependencies = [
  "bald-ar",
  "bald-elf-archive-units",
@@ -2340,11 +2341,13 @@ dependencies = [
 name = "bald-elf-replace-state"
 version = "14.0.0"
 dependencies = [
+ "bald-atomic-write",
  "bald-binary-read",
  "bald-elf-replace-spans",
  "bald-elf-replace-state-words",
  "bald-input-cache-check",
  "bald-input-cache-io",
+ "bald-output-stage",
  "bald-par",
  "memmap2",
 ]
@@ -2920,7 +2923,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-image"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-input-cache-format",
@@ -2941,6 +2944,7 @@ dependencies = [
 name = "bald-input-cache-io"
 version = "33.0.0"
 dependencies = [
+ "bald-atomic-write",
  "bald-cache-metadata-types",
  "bald-cache-output-identity",
  "bald-input-cache-format",
@@ -2968,7 +2972,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-manifest"
-version = "15.0.0"
+version = "16.0.0"
 dependencies = [
  "bald-cache-output-identity",
  "bald-input-cache-format",
@@ -3045,7 +3049,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-prepare"
-version = "18.0.0"
+version = "19.0.0"
 dependencies = [
  "bald-input-cache-fingerprint",
  "bald-input-cache-records",
@@ -3055,7 +3059,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-records"
-version = "16.0.0"
+version = "17.0.0"
 dependencies = [
  "bald-cache-gc-codec",
  "bald-cache-metadata-types",
@@ -3068,7 +3072,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-refresh"
-version = "18.0.0"
+version = "19.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-elf-types",
@@ -3089,7 +3093,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-state"
-version = "15.0.0"
+version = "16.0.0"
 dependencies = [
  "bald-args-diagnostics",
  "bald-cache-gc-codec",
@@ -3172,7 +3176,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-writer"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-cache-gc-codec",
  "bald-execution",
@@ -3374,7 +3378,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-load"
-version = "18.0.0"
+version = "19.0.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
@@ -3732,6 +3736,7 @@ dependencies = [
 name = "bald-input-snapshots"
 version = "12.0.0"
 dependencies = [
+ "bald-atomic-write",
  "bald-input-cache-notes",
  "bald-input-fingerprint",
  "bald-input-generation-note",
@@ -3785,7 +3790,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-types"
-version = "30.0.0"
+version = "30.1.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -4155,7 +4160,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-sequence"
-version = "15.0.0"
+version = "16.0.0"
 dependencies = [
  "anyhow",
  "bald-arithmetic",
@@ -5048,7 +5053,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-stage"
-version = "5.0.0"
+version = "5.1.0"
 dependencies = [
  "bald-execution",
  "bald-input-name",
@@ -5646,7 +5651,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-previous-output"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "bald-input-cache-format",
  "bald-input-cache-io",
@@ -5698,7 +5703,7 @@ dependencies = [
 
 [[package]]
 name = "bald-relink-artifact"
-version = "15.0.0"
+version = "16.0.0"
 dependencies = [
  "anyhow",
  "bald-atomic-write",
@@ -5742,7 +5747,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-relink-reuse"
-version = "15.0.0"
+version = "16.0.0"
 dependencies = [
  "bald-input-cache-state",
  "bald-input-name",
@@ -6419,7 +6424,7 @@ dependencies = [
 
 [[package]]
 name = "bald-section-class"
-version = "2.2.0"
+version = "2.3.0"
 dependencies = [
  "bald-elf-abi",
  "bald-elf-types",
@@ -6667,7 +6672,7 @@ dependencies = [
 
 [[package]]
 name = "bald-toolchain-proof"
-version = "14.0.0"
+version = "15.0.0"
 dependencies = [
  "bald-env",
  "bald-input-cache-notes",
@@ -7810,6 +7815,7 @@ name = "bald-wasm-output"
 version = "4.0.0"
 dependencies = [
  "anyhow",
+ "bald-atomic-write",
  "bald-error",
  "bald-output-bytes",
  "bald-output-stage",

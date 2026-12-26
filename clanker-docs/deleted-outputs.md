@@ -103,6 +103,9 @@ as it is the new link's.
   and then GNU ld's mode keeps the cache too, so the next good link is patched. A full link that had begun to write
   when it failed, as most Mach-O links have, has used the copy up: the next is full.
 - After an interrupt the copy is gone too, as a handler cannot prove it unchanged.
+- An interrupt leaves no working file either, in any format: not of an image, a map, a `--reproduce` archive, a PDB or an
+  import library, nor of the cache (`bald_atomic_write::Temporary`). A previous output that the new one was exchanged
+  with stays registered until it is deleted. Only SIGKILL leaves such files.
 - This costs a good link nothing: the file is noted before it is moved, from what the check of the copy had read.
 
 ## Disk space and privacy

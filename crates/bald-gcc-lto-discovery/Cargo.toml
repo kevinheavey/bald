@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-atomic-write.workspace = true
 bald-file-ranges.workspace = true
 anyhow.workspace = true
 bald-default-cache.workspace = true

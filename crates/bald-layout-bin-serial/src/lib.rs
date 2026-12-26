@@ -16,8 +16,8 @@ use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_bin_classify::{dropped_final_metadata, memtag_membership, uses_default_init_priority};
 use bald_layout_bin_names::{
     SectionDisposition, decompressed_debug_name, discarded_note, incremental_pad_eligible, incremental_slot,
-    is_eh_frame_section, is_gnu_property_section, is_riscv_attributes_section, merge_class_name,
-    named_by_default_script, orphan_output_name, scripted_orphan_name, section_disposition_in,
+    is_gnu_property_section, is_riscv_attributes_section, merge_class_name, named_by_default_script,
+    orphan_output_name, scripted_orphan_name, section_disposition_in,
 };
 use bald_layout_bin_script::{Contrib, ContribRank, apply_script_order};
 use bald_layout_bin_types::BinCore;
@@ -308,7 +308,7 @@ fn bin_impl<'o, 'link: 'o, const COMMON: bool, const ROUTING: bool>(
                 sink(Item::RiscvAttributes(shndx))?;
                 continue;
             }
-            if !relocatable && is_eh_frame_section(in_name) {
+            if !relocatable && obj.is_eh_frame(in_name) {
                 sink(Item::EhFrame(shndx))?;
                 continue;
             }

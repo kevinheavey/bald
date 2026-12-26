@@ -175,22 +175,34 @@ fn symbol_units_preserve_exact_bytes_across_formats_offsets_and_reuse() {
 fn local_groups_and_global_chunks_preserve_all_three_tables() {
     let fixture = [section(b"x", 0, 1, 0, 1, 0)];
     let order = vec![OutputSectionId::from_u32(0); usize::from(bald_elf_types::SHN_LORESERVE)];
-    // Empty inputs, many tiny files, a large unit and one long name.
+    // Two large files. The first can split with a short final run.
+    // The second has a whole run of empty section names. They still
+    // own their string offsets because the file also has named entries.
+    const RUN: usize = 1 << 15;
     let mut sizes = vec![1; 130];
-    sizes.extend([0, 2, 300, 0, 1, 4]);
+    sizes.extend([0, 2, 2 * RUN + 5, 0, 1]);
+    let mixed = sizes.iter().sum::<usize>();
+    sizes.extend([2 * RUN + 1, 4]);
     let count = sizes.iter().sum::<usize>();
     let long = vec![b'x'; 17_000];
     let entries: Vec<_> = (0..count + 7)
         .map(|i| {
+            let empty = (mixed + RUN..mixed + 2 * RUN).contains(&i);
             let sym = Sym {
                 st_name: 0x10000 + i as u32,
-                st_info: 2,
+                st_info: if empty { bald_elf_types::STT_SECTION } else { 2 },
                 st_other: 0,
                 st_shndx: if i % 3 == 0 { SHN_XINDEX } else { 4 },
                 st_value: i as u64,
                 st_size: 1,
             };
-            let name = if i == 432 { long.as_slice() } else { b"sym" };
+            let name: &[u8] = if i == 432 {
+                long.as_slice()
+            } else if empty {
+                b""
+            } else {
+                b"sym"
+            };
             (sym, name)
         })
         .collect();

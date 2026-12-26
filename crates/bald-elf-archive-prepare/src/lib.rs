@@ -291,10 +291,16 @@ where
         par.join(
             |par| select(par),
             |par| {
-                par.iter(units).enumerate().for_each_par(|par, (idx, unit)| {
-                    if let Some(object) = unit.eager_object() {
-                        pipeline.fill(par, storage, cache, idx, object);
-                    }
+                // Schedule the eager objects by themselves. A long archive
+                // after a few large objects can put all the work in one
+                // parallel chunk. Keep each object's original pipeline slot.
+                let eager: Vec<_> = units
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(idx, unit)| unit.eager_object().map(|object| (idx, object)))
+                    .collect();
+                par.iter(&eager).for_each_par(|par, &(idx, object)| {
+                    pipeline.fill(par, storage, cache, idx, object);
                 })
             },
         )
