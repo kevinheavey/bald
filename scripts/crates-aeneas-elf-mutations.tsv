@@ -694,7 +694,7 @@ ShardNumber	resolve-walk	src/region.rs	if occ.keyed() {	if !occ.keyed() {	[some 
 ShardSlot	resolve-walk	src/region.rs	slot.store(id.rebase(base).get()	slot.store(id.get()	[some (4, 3, false), some (5, 1, false)]	[none, none]	ShardTable	number_exact
 ShardSpan	resolve-walk	src/region.rs	offsets[shard + 1] as usize	offsets[shard] as usize	[some (0, 1), some (1, 2)]	[some (0, 0), some (1, 1)]	ShardTable	table_lawful
 ShardName	resolve-walk	src/region.rs	&obj.strtab[start..start + len]	&obj.strtab[start - 1..start + len - 1]	some [104, 105]	some [0, 104]	ShardTable	name_exact
-ShardExclude	resolve-walk	src/region.rs	EXCLUDE && self.files	!EXCLUDE && self.files	some false	none	ShardTable	table_lawful
+ShardExclude	resolve-walk	src/region.rs	EXCLUDE && self.files	!EXCLUDE && self.files	some false	none	ShardTable	excludes_exact
 FirstWrite	resolve-walk	resolve-shard-state:src/first_uses.rs	if ready.missing(id) {	if !ready.missing(id) {	some (7, 7)	none	FirstWrites	get_exact
 FirstAll	resolve-walk	resolve-shard-state:src/first_uses.rs	self.cells[..used]	self.cells[1..used]	some [7]	some []	FirstWrites	finish_exact
 RankPlace	resolve-load-order	src/lib.rs	visits[file].sweep_key(ordinal[file])	visits[file].sweep_key(ordinal[file] & 0)	some [1, 5, 3, 4, 2]	some [1, 5, 2, 4, 3]	LoadRanks	ranks_exact
