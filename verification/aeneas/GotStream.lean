@@ -25,7 +25,7 @@ theorem cell {t : GotTable} {v : alloc.vec.Vec (GotEntry × Std.U64)} {n : Std.U
 theorem cell_old {t : GotTable} {v : alloc.vec.Vec (GotEntry × Std.U64)} {n : Std.U64} {slots : alloc.vec.Vec AddressSlot} {l : List GotEntry}
     (h : Holds (with_ t v n slots) l) {g : bald_input_types.GlobalId} (lt : g.val < slots.val.length) (room : Room t.word.val (l++[.Addr (.Global g)]))
     (used : slots.val[g.val] ≠ vacant) : Holds (with_ t v n slots) (l++[.Addr (.Global g)]) :=
-  h.after room ⟨⟨rfl,rfl,rfl,rfl⟩,Nat.le_refl _,Nat.le_refl _,fun _ => ⟨rfl,rfl,rfl,rfl⟩,fun x => by rw [cell lt,ite_eq_right used] at x; cases x⟩
+  h.after room ⟨Kept.rfl _,Nat.le_refl _,Nat.le_refl _,fun _ => ⟨rfl,rfl,rfl,rfl⟩,fun x => by rw [cell lt,ite_eq_right used] at x; cases x⟩
 
 /-- A new address gets the next slot. -/
 theorem cell_new {t : GotTable} {v w : alloc.vec.Vec (GotEntry × Std.U64)} {n m : Std.U64} {slots : alloc.vec.Vec AddressSlot} {l : List GotEntry}
@@ -35,7 +35,7 @@ theorem cell_new {t : GotTable} {v w : alloc.vec.Vec (GotEntry × Std.U64)} {n m
   have at_ : seat (.Global slots) (.Addr (.Global g)) = some g.val := by simp [seat,lt]
   have look := cell (t := t) (v := v) (n := n) lt
   rw [ite_eq_left free] at look
-  refine h.after room ⟨⟨rfl,rfl,rfl,rfl⟩,?_,?_,fun x => absurd look x,fun _ => ⟨vw,vm,?_⟩⟩
+  refine h.after room ⟨⟨rfl,rfl,rfl,rfl,by simp [with_,span]⟩,?_,?_,fun x => absurd look x,fun _ => ⟨vw,vm,?_⟩⟩
   · simp [with_,vw]
   · simp [with_,vw,signs]
   · simp only [seated,with_,Option.bind_some,at_,Option.map_some,put]
@@ -85,9 +85,9 @@ private theorem round {t : GotTable} {v : alloc.vec.Vec (GotEntry × Std.U64)} {
 private theorem rounds {t : GotTable} {may : bald_input_types.GlobalId → Bool} (s : Slice GotEntry) : ∀ (todo : List GotEntry) (i : Nat) (l : List GotEntry)
     (v : alloc.vec.Vec (GotEntry × Std.U64)) (n : Std.U64) (slots : alloc.vec.Vec AddressSlot), s.val.drop i = todo → Holds (with_ t v n slots) l →
     (∀ e ∈ todo, dense slots.val.length may e = true) → Room t.word.val (l++todo) →
-    ∃ v' n' slots', GotTable.extend_global_addresses_loop ⟨s,i⟩ v n t.word slots = ok (v',n',slots') ∧ Holds (with_ t v' n' slots') (l++todo)
+    ∃ v' n' slots', GotTable.extend_global_addresses_loop ⟨s,i⟩ v n t.word slots = ok (v',n',slots') ∧ slots'.val.length = slots.val.length ∧ Holds (with_ t v' n' slots') (l++todo)
   | [], i, l, v, n, slots, rest, h, _, _ => by
-    refine ⟨v,n,slots,?_,by simpa using h⟩
+    refine ⟨v,n,slots,?_,rfl,by simpa using h⟩
     unfold GotTable.extend_global_addresses_loop
     refine LoopRounds.last ?_
     simp [GotTable.extend_global_addresses_loop.body,LoopRounds.noItem s i rest]
@@ -96,8 +96,8 @@ private theorem rounds {t : GotTable} {may : bald_input_types.GlobalId → Bool}
     have split_ : l++e::todo = l++[e]++todo := by simp
     rw [split_] at room ⊢
     obtain ⟨v',n',slots',run,len,h'⟩ := round h e (fine e List.mem_cons_self) room.before next
-    obtain ⟨a,b,c,run',h''⟩ := rounds s todo (i+1) (l++[e]) v' n' slots' rest' h' (fun x m => by rw [len]; exact fine x (List.mem_cons_of_mem _ m)) room
-    refine ⟨a,b,c,?_,h''⟩
+    obtain ⟨a,b,c,run',len',h''⟩ := rounds s todo (i+1) (l++[e]) v' n' slots' rest' h' (fun x m => by rw [len]; exact fine x (List.mem_cons_of_mem _ m)) room
+    refine ⟨a,b,c,?_,len'.trans len,h''⟩
     unfold GotTable.extend_global_addresses_loop at run' ⊢
     rw [LoopRounds.more (y := (⟨s,i+1⟩,v',n',slots')) (by exact run)]
     exact run'
@@ -115,7 +115,7 @@ theorem Holds.stream {F : Type} {inst : core.ops.function.Fn F bald_input_types.
   unfold GotTable.extend_global_addresses
   unfold taken at room ⊢
   rcases dense_ : t.global_addr with _|(slots|slots|slots)
-  · refine ⟨t,?_,⟨rfl,rfl,rfl,rfl⟩,by simpa using h⟩
+  · refine ⟨t,?_,Kept.rfl t,by simpa using h⟩
     cases t; cases dense_; simp [core.option.Option.as_deref_mut,core.ops.deref.DerefMutBoxInst,alloc.boxed.Box.deref_mut]
   · have test (e : GotEntry) : (GotTable.extend_global_addresses.closure.Insts.CoreOpsFunctionFnMutTupleShared2GotEntryBool inst).call_mut (slots,allowed) e =
         ok (dense slots.val.length may e,(slots,allowed)) := by
@@ -127,18 +127,18 @@ theorem Holds.stream {F : Type} {inst : core.ops.function.Fn F bald_input_types.
     simp only [List.drop_zero] at all_
     by_cases fine : s.val.all (dense slots.val.length may) = true
     · have h' : Holds (with_ t t.entries t.size slots) l := by unfold with_; rw [← dense_]; exact h
-      obtain ⟨v,n,slots',run,h''⟩ := rounds (may := may) s s.val 0 l t.entries t.size slots (by simp) h' (List.all_eq_true.1 fine) (room (by rw [dense_]; exact fine))
-      refine ⟨with_ t v n slots',?_,⟨rfl,rfl,rfl,rfl⟩,by simp only [fine,ite_true]; exact h''⟩
+      obtain ⟨v,n,slots',run,len,h''⟩ := rounds (may := may) s s.val 0 l t.entries t.size slots (by simp) h' (List.all_eq_true.1 fine) (room (by rw [dense_]; exact fine))
+      refine ⟨with_ t v n slots',?_,⟨rfl,rfl,rfl,rfl,by simp [with_,span,dense_,len]⟩,by simp only [fine,ite_true]; exact h''⟩
       simp [core.option.Option.as_deref_mut,core.ops.deref.DerefMutBoxInst,alloc.boxed.Box.deref_mut,core.slice.Slice.iter,all_,fine,alloc.vec.Vec.reserve,SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter,run,with_]
       erw [all_]
       simp [fine]
-    · refine ⟨t,?_,⟨rfl,rfl,rfl,rfl⟩,by simp only [fine]; exact h⟩
+    · refine ⟨t,?_,Kept.rfl t,by simp only [fine]; exact h⟩
       cases t; cases dense_; simp [core.option.Option.as_deref_mut,core.ops.deref.DerefMutBoxInst,alloc.boxed.Box.deref_mut,core.slice.Slice.iter]
       erw [all_]
       simp [fine]
-  · refine ⟨t,?_,⟨rfl,rfl,rfl,rfl⟩,by simpa using h⟩
+  · refine ⟨t,?_,Kept.rfl t,by simpa using h⟩
     cases t; cases dense_; simp [core.option.Option.as_deref_mut,core.ops.deref.DerefMutBoxInst,alloc.boxed.Box.deref_mut]
-  · refine ⟨t,?_,⟨rfl,rfl,rfl,rfl⟩,by simpa using h⟩
+  · refine ⟨t,?_,Kept.rfl t,by simpa using h⟩
     cases t; cases dense_; simp [core.option.Option.as_deref_mut,core.ops.deref.DerefMutBoxInst,alloc.boxed.Box.deref_mut]
 
 #print axioms Holds.stream

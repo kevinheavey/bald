@@ -245,6 +245,7 @@ theorem relocation_ok {p : Plan} {i : Nat} {a : Atom} {r : Reloc} {ns : List Nee
   obtain ⟨inside,ok⟩ := need_ok ok
   obtain ⟨_,target,ok⟩ := CoreLink.bind_ok.mp ok
   have supplied := target_supplied target
+  obtain ⟨_,ok⟩ := need_ok ok
   obtain ⟨kind,ok⟩ := need_ok ok
   obtain ⟨_,grow,has⟩ := adds_tidy tidy ns
   simp only [Bool.or_eq_true,beq_iff_eq] at kind

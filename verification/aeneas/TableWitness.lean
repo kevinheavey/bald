@@ -1,5 +1,6 @@
 import ScanWitness
 import TableBuilt
+import TableLookup
 
 /-! The name table of the link in `ScanWitness` is made as `Made` says, from one part. So the assumptions of `built_exact` do not
 exclude each other. -/
@@ -10,6 +11,8 @@ open NameRow (Key key)
 open NameShard (Filled about named)
 open TableBuilt
 namespace ScanWitness
+set_option linter.unusedTactic false
+set_option linter.unreachableTactic false
 
 def at_ (n : Std.U32) (h : n.val ≠ 0 := by decide) : MemberIndex := ⟨⟨n, by scalar_tac⟩⟩
 def ordinal (n : Std.Usize) (h : n.val ≠ 0 := by scalar_tac) : bald_resolve_lazy_shard.bald_resolve_lazy_buffers.NameOrdinal := ⟨⟨n, by scalar_tac⟩⟩
@@ -128,4 +131,37 @@ theorem made : Made archives shelves spell [part] where
 theorem made_built : DrainRun.Built archives (table 0#u8 0#u8) :=
   built_exact made order_built rfl rfl rfl (built 0#u8 0#u8).within (built 0#u8 0#u8).sub
 #print axioms made_built
+
+/-- The same table with its shard of names, and a filter that has every hash of zero. -/
+def searched : bald_resolve_extract_pipeline.bald_resolve_lazy_table.LazyTable :=
+  { table 0#u8 0#u8 with shards := vec [part.shard.names.map TableLookup.moved], bloom := vec [1#u64], shard_mask := 0#usize }
+
+/-- The assumptions of `lookup_exact` hold together. -/
+theorem looks : TableLookup.Looks archives searched spell (fun _ => 0#u64) [part] where
+  shards := by simp [searched, vec]
+  leads k := by
+    obtain ⟨p, hp, -, entries⟩ := made.gives k
+    cases List.mem_singleton.mp hp
+    refine ⟨part, ?_, entries⟩
+    have : ((UScalar.cast .Usize (0#u64) : Std.Usize) &&& searched.shard_mask).val = 0 := by rw [UScalar.val_and]; simp [searched]
+    rw [this]; rfl
+  lit k e _ := by
+    unfold bald_resolve_extract_pipeline.bald_resolve_lazy_table.LazyTable.may_contain
+    have small : (6#i32 : Std.I32).toNat < UScalarTy.Usize.numBits := by
+      show 6 < System.Platform.numBits
+      rcases System.Platform.numBits_eq with h | h <;> rw [h] <;> decide
+    have slot : bald_resolve_extract_pipeline.bald_resolve_lazy_table.LazyTable.bloom_slot (0#u64) = ok (0#usize, 1#u64) := by
+      unfold bald_resolve_extract_pipeline.bald_resolve_lazy_table.LazyTable.bloom_slot
+      refine (Straight.pass (x := 0#u64) (by first | exact (Straight.shr _ _ (by decide)).trans rfl | rfl) _).trans ?_
+      refine (Straight.pass (x := 0#usize) (congrArg ok (UScalar.eq_of_val_eq (by simp))) _).trans ?_
+      refine (Straight.pass (x := 0#usize) (by first | exact (Straight.shr _ _ ⟨by decide, small⟩).trans (congrArg ok (UScalar.eq_of_val_eq (by show (0#System.Platform.numBits >>> (_ : Nat) : BitVec _).toNat = 0; simp))) | exact congrArg ok (UScalar.eq_of_val_eq (by show (0#System.Platform.numBits >>> (_ : Nat) : BitVec _).toNat = 0; simp))) _).trans ?_
+      refine (Straight.pass (x := 0#usize) (congrArg ok (UScalar.eq_of_val_eq (by simp))) _).trans ?_
+      have zero : (UScalar.cast .U32 (0#usize) : Std.U32) = 0#u32 := UScalar.eq_of_val_eq (by simp)
+      first
+        | exact (Straight.pass (x := 1#u64) rfl _).trans rfl
+        | exact (Straight.pass (x := 1#u64) (congrArg ok ((Straight.shlU64By _ _ (by rw [zero]; decide)).trans (UScalar.eq_of_val_eq (by rw [zero]; rfl)))) _).trans rfl
+    refine (Straight.pass slot _).trans ?_
+    refine (Straight.pass (x := 1#u64) (by rw [alloc.vec.Vec.index_slice_index]; simp [alloc.vec.Vec.index_usize, searched, vec]) _).trans ?_
+    exact (Straight.pass (x := 1#u64) rfl _).trans rfl
+#print axioms looks
 end ScanWitness

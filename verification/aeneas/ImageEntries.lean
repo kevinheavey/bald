@@ -4,39 +4,11 @@ import CacheEncode
 /-! The entries and paths, as the shipped code writes them. -/
 open Aeneas Aeneas.Std Result
 namespace ImageEntries
-open CacheImage CacheFields CacheWrites CacheBytes CacheRows CacheEncode ImagePlace bald_input_cache_image
+open CacheImage CacheFields CacheWrites CacheBytes CacheRows CacheEncode ImagePlace bald_input_cache_writer bald_input_cache_writer.bald_input_cache_image
 set_option linter.unusedSimpArgs false
 variable {σ : Type} [Foreign σ]
 
 variable {T : Type}
-
-/-- The same record as `bald-input-cache-format` has it. -/
-def plain (c : bald_input_cache_image.bald_input_cache_format.CacheEntryRecord) : _root_.bald_input_cache_format.CacheEntryRecord :=
-  ⟨c.path_offset,c.path_len,c.size,c.mtime_ns,c.stamp,c.symbol_count,c.first_global,c.string_table_len,c.metadata_offset,c.symbol_table_hash,c.metadata_count,c.signature_offset,c.signature_count,
-    c.section_lengths_offset,c.section_lengths_count,c.gc_precompute_offset,c.gc_precompute_len,c.merge_scan_offset,c.merge_scan_len,c.patch_offset,c.patch_len⟩
-private theorem offset_same (i : Std.Usize) : bald_input_cache_image.bald_input_cache_format.entry_offset i = _root_.bald_input_cache_format.entry_offset i := by
-  unfold bald_input_cache_image.bald_input_cache_format.entry_offset _root_.bald_input_cache_format.entry_offset
-  simp only [global_simps]; rfl
-private theorem put64_same (s : Slice Std.U8) (k : Std.Usize) (v : Std.U64) :
-    bald_input_cache_image.bald_binary_read.endian.ByteOrder.put_at.default (bald_input_cache_image.bald_binary_read.endian.Order.Insts.Bald_binary_readEndianByteOrder false)
-      bald_input_cache_image.U64.Insts.Bald_binary_readEndianIntArrayU88TryFromSliceError (core.ops.index.IndexMutSlice (core.slice.index.SliceIndexRangeUsizeSlice U8)) s k v =
-    _root_.bald_input_cache_format.bald_binary_read.endian.ByteOrder.put_at.default (_root_.bald_input_cache_format.bald_binary_read.endian.Order.Insts.Bald_binary_readEndianByteOrder false)
-      _root_.bald_input_cache_format.U64.Insts.Bald_binary_readEndianIntArrayU88TryFromSliceError (core.ops.index.IndexMutSlice (core.slice.index.SliceIndexRangeUsizeSlice U8)) s k v := by
-  unfold bald_input_cache_image.bald_binary_read.endian.ByteOrder.put_at.default _root_.bald_input_cache_format.bald_binary_read.endian.ByteOrder.put_at.default
-  simp only [global_simps,Bool.false_eq_true,↓reduceIte,bind_ok,bald_input_cache_image.U64.Insts.Bald_binary_readEndianIntArrayU88TryFromSliceError.to_bytes,
-    _root_.bald_input_cache_format.U64.Insts.Bald_binary_readEndianIntArrayU88TryFromSliceError.to_bytes]
-private theorem put32_same (s : Slice Std.U8) (k : Std.Usize) (v : Std.U32) :
-    bald_input_cache_image.bald_binary_read.endian.ByteOrder.put_at.default (bald_input_cache_image.bald_binary_read.endian.Order.Insts.Bald_binary_readEndianByteOrder false)
-      bald_input_cache_image.U32.Insts.Bald_binary_readEndianIntArrayU84TryFromSliceError (core.ops.index.IndexMutSlice (core.slice.index.SliceIndexRangeUsizeSlice U8)) s k v =
-    _root_.bald_input_cache_format.bald_binary_read.endian.ByteOrder.put_at.default (_root_.bald_input_cache_format.bald_binary_read.endian.Order.Insts.Bald_binary_readEndianByteOrder false)
-      _root_.bald_input_cache_format.U32.Insts.Bald_binary_readEndianIntArrayU84TryFromSliceError (core.ops.index.IndexMutSlice (core.slice.index.SliceIndexRangeUsizeSlice U8)) s k v := by
-  unfold bald_input_cache_image.bald_binary_read.endian.ByteOrder.put_at.default _root_.bald_input_cache_format.bald_binary_read.endian.ByteOrder.put_at.default
-  simp only [global_simps,Bool.false_eq_true,↓reduceIte,bind_ok,bald_input_cache_image.U32.Insts.Bald_binary_readEndianIntArrayU84TryFromSliceError.to_bytes,
-    _root_.bald_input_cache_format.U32.Insts.Bald_binary_readEndianIntArrayU84TryFromSliceError.to_bytes]
-theorem same_encode (c : bald_input_cache_image.bald_input_cache_format.CacheEntryRecord) (d : Slice Std.U8) (i : Std.Usize) :
-    bald_input_cache_image.bald_input_cache_format.CacheEntryRecord.encode_at c d i = _root_.bald_input_cache_format.CacheEntryRecord.encode_at (plain c) d i := by
-  unfold bald_input_cache_image.bald_input_cache_format.CacheEntryRecord.encode_at _root_.bald_input_cache_format.CacheEntryRecord.encode_at
-  simp only [offset_same,put32_same,put64_same,global_simps,plain]; rfl
 
 theorem range_cut (d : Slice Std.U8) (k n : Std.Usize) (room : k.val + n.val ≤ d.val.length) :
     ∃ t back, range_mut d k n = ok (some t,back) ∧ t.val.length = n.val ∧ ∀ x : Slice Std.U8, x.val.length = n.val → (back (some x)).val = put d.val k.val x.val := by
@@ -77,24 +49,23 @@ structure Narrow (r : Record σ) (row : Row T) : Prop where
   patch : row.patch_len.val ≤ Std.U32.max
 
 /-- What the writer encodes for a record. -/
-def wire (r : Record σ) (row : Row T) (path : Std.Usize) : bald_input_cache_image.bald_input_cache_format.CacheEntryRecord :=
+def wire (r : Record σ) (row : Row T) (path : Std.Usize) : bald_input_cache_writer.bald_input_cache_format.CacheEntryRecord :=
   ⟨path,Slice.len r.path,r.size,r.mtime_ns,r.stamp,r.nsyms,r.first_global,r.strtab_len,row.meta,r.symtab_hash,Slice.len r.meta,row.sig,
     Slice.len r.sig,row.seclens,Slice.len r.seclens,row.gc,row.gc_len,row.mergescan,row.mergescan_len,row.patch,row.patch_len⟩
 
 /-- One entry in its place. -/
 theorem entry_ok (r : Record σ) (row : Row T) (path : Std.Usize) (d : Slice Std.U8) (i : Std.Usize) (small : Narrow r row) (room : entryAt i.val + 152 ≤ d.val.length) :
-    ∃ a e, entry r row path = ok (wire r row path) ∧ bald_input_cache_image.bald_input_cache_format.CacheEntryRecord.encode_at (wire r row path) d i = ok (some a,e) ∧
+    ∃ a e, entry r row path = ok (wire r row path) ∧ bald_input_cache_writer.bald_input_cache_format.CacheEntryRecord.encode_at (wire r row path) d i = ok (some a,e) ∧
       CacheImage.Row (slot e.val i.val) (entryFor r row path.val) ∧ Only (fun n => entryAt i.val ≤ n ∧ n < entryAt i.val + 152) d.val e.val := by
-  obtain ⟨a,e,run,av,b,bl,ev,holds⟩ := entry_written (plain (wire r row path)) d i
-    ⟨by simpa [plain,wire] using small.path,small.strings,by simpa [plain,wire] using small.names,by simpa [plain,wire] using small.signatures,by simpa [plain,wire] using small.lengths,small.reach,small.merged,
+  obtain ⟨a,e,run,av,b,bl,ev,holds⟩ := entry_written (wire r row path) d i
+    ⟨by simpa [wire] using small.path,small.strings,by simpa [wire] using small.names,by simpa [wire] using small.signatures,by simpa [wire] using small.lengths,small.reach,small.merged,
       small.patch⟩ room
-  rw [← same_encode] at run
   refine ⟨a,e,by simp only [entry,core.str.Str.len,wire,bind_ok,bind_tc_ok],run,?_,by rw [ev]; have := put_only d.val (entryAt i.val) b.val (by rw [bl]; exact room); rwa [bl] at this⟩
   have whole : slot e.val i.val = b.val := by
     have := part_self d.val (entryAt i.val) b.val (by rw [bl]; exact room)
     rw [bl] at this; rw [ev]; exact this
   rw [whole]
-  have same : CacheRows.entryOf (plain (wire r row path)) = entryFor r row path.val := by simp [CacheRows.entryOf,plain,wire,entryFor]
+  have same : CacheRows.entryOf (wire r row path) = entryFor r row path.val := by simp [CacheRows.entryOf,wire,entryFor]
   rw [← same]; exact holds
 
 /-- What the file has of record `r` before its tables, with its path at `path`. -/

@@ -60,8 +60,12 @@ def writeImage (path : String) (b : ByteArray) (executable : Bool) : IO Unit := 
     IO.setAccessRights path {user := {shared with write := true}, group := shared, other := shared}
 
 /-- Replace any earlier output in one step, as compiler drivers expect.
-A running program keeps the file it was started from. -/
+A running program keeps the file it was started from. A device such as
+/dev/null is written, not replaced: root could remove it for all programs. -/
 def replaceImage (path : String) (b : ByteArray) (executable : Bool) : IO Unit := do
+  if ← System.FilePath.pathExists path then
+    if (← System.FilePath.metadata path).type == .other then
+      return ← IO.FS.withFile path .write fun f => f.write b
   let part := s!"{path}.part{← IO.Process.getPID}"
   try
     writeImage part b executable

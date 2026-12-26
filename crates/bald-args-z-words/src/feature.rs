@@ -12,6 +12,8 @@ pub enum Feature {
     Separate(SeparateCode),
     ReportRelative,
     PlainPlt,
+    /// Returns in the PLT, against branch prediction. The parser refuses it with `ibt` in the end.
+    Retpoline,
     KeepEndbr,
     RepeatedLocals,
     Unsealed,
@@ -32,6 +34,7 @@ impl Feature {
             "noseparate-code" => Self::Separate(SeparateCode::Off),
             "report-relative-reloc" => Self::ReportRelative,
             "nomark-plt" => Self::PlainPlt,
+            "retpolineplt" => Self::Retpoline,
             "norewrite-endbr" => Self::KeepEndbr,
             "nounique-symbol" => Self::RepeatedLocals,
             "nomemory-seal" => Self::Unsealed,
@@ -50,20 +53,19 @@ impl Feature {
             Self::PlainPlt => Some(TargetOption::NomarkPlt),
             Self::KeepEndbr => Some(TargetOption::NorewriteEndbr),
             Self::LocalProtected => Some(TargetOption::NoexternProtectedData),
-            Self::Separate(_) | Self::ReportRelative | Self::RepeatedLocals | Self::Unsealed | Self::HiddenMarkers => {
-                None
-            }
+            Self::Separate(_)
+            | Self::ReportRelative
+            | Self::Retpoline
+            | Self::RepeatedLocals
+            | Self::Unsealed
+            | Self::HiddenMarkers => None,
         }
     }
 
-    /// The result is false if another option rules the feature out.
-    pub fn set(self, link: &mut ElfLinkState) -> bool {
+    pub fn set(self, link: &mut ElfLinkState) {
         let z = &mut link.z;
         match self {
             Self::Landing => {
-                if z.flags.cet.retpoline_plt {
-                    return false;
-                }
                 z.flags.cet.ibt = true;
                 z.flags.cet.ibt_plt = true;
             }
@@ -72,6 +74,7 @@ impl Feature {
             Self::Separate(kind) => z.separate_code = Some(kind),
             Self::ReportRelative => z.flags.report_relative = true,
             Self::PlainPlt => z.mark_plt = false,
+            Self::Retpoline => z.flags.cet.retpoline_plt = true,
             Self::KeepEndbr => z.flags.cet.rewrite_endbr = false,
             Self::RepeatedLocals => z.flags.unique_locals = false,
             Self::Unsealed => z.flags.memory_seal = Some(false),
@@ -82,6 +85,5 @@ impl Feature {
             link.args.target_options.retain(|&item| item != name);
             link.args.target_options.push(name);
         }
-        true
     }
 }

@@ -193,7 +193,7 @@ theorem sections_sound {pb : Record} {fp : bald_input_fingerprint.Fingerprint} {
   step_ run as off eo
   step_ run as first e1
   step_ run as field e2
-  have begins := PlanStep.sum (a := blob) (b := first) e2 (by simp)
+  have begins := PlanParts.sum (a := blob) (b := first) e2 (by simp)
   step_ run as win ew
   obtain rfl := ok_injective ew
   step_ run as it ei
@@ -286,7 +286,7 @@ theorem sections_sound {pb : Record} {fp : bald_input_fingerprint.Fingerprint} {
       cases big with
       | true =>
         rw [ite_eq_left rfl] at e3
-        rw [PlanStep.sum (a := field) (b := 4#usize) e3 (by either),cursor]
+        rw [PlanParts.sum (a := field) (b := 4#usize) e3 (by either),cursor]
         simp [big_]
         congr 1
       | false =>

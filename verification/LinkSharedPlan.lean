@@ -36,18 +36,18 @@ theorem settles : settled = .ok (.inl (req,.ordinary),[],[0,1]) := by kernel_rfl
 theorem interprets : go (Command.interpret args) files = .ok stateOf := by rw [go_is,← disk_is,parsed_is]; kernel_rfl
 theorem job_ : stateOf.job = j1 := by kernel_rfl
 theorem retains : go j1.retained files = .ok j1 := by rw [go_is,← disk_is,kept_is]; kernel_rfl
-theorem prepares : go (Command.Job.prepare j1) files = .ok ⟨.static (.image (.regular req .ordinary)),known.stage j1.finish,{warnings := [],report := "",named := [0,1],files := ["a.o","b.o"]}⟩ := by
+theorem prepares : go (Command.Job.freestanding j1) files = .ok ⟨.static (.image (.regular req .ordinary)),known.stage j1.finish,{warnings := [],report := "",named := [0,1],files := ["a.o","b.o"]}⟩ := by
   have k : j1.kind = .executable := by kernel_rfl
   have r : j1.finish.relocatable = false := by kernel_rfl
   have s : go (System.suits j1) files = .ok false := (go_is _ _).trans suits
-  unfold Command.Job.prepare StaticLink.prepare
+  unfold Command.Job.freestanding StaticLink.prepare
   simp only [k,r,go_bind,go_lift,go_pure,s,ok_bind,planned,← one_is,← two_is,settled_is,settles,Bool.false_eq_true,ite_false]
   kernel_rfl
-theorem linked : ∃ b, (Command.link args : Snapshot ByteArray).run files = .ok b := by
+theorem linked : ∃ b, (Command.linkFreestanding args : Snapshot ByteArray).run files = .ok b := by
   obtain ⟨b,out⟩ := written
   refine ⟨b,?_⟩
   rw [← go_is]
-  unfold Command.link
+  unfold Command.linkFreestanding
   simp only [go_bind,go_lift,go_pure,interprets,ok_bind,job_,retains,prepares]
   have f : Command.Planned.build ⟨.static (.image (.regular req .ordinary)),known.stage j1.finish,{warnings := [],report := "",named := [0,1],files := ["a.o","b.o"]}⟩ Command.fixedBytes = .ok ⟨b,none,none⟩ := by
     unfold Command.Planned.build

@@ -8,6 +8,17 @@ instance : Foreign Unit := by constructor <;> exact Unit
 
 def value {α : Type} (r : Result α) : Option α := match r.match with | .ok a => some a | _ => none
 
+/-- A flag that nobody has set. -/
+def unset : core.sync.atomic.Atomic Bool (core.sync.atomic.private.Align1 Std.U8) := (false,id)
+
+/-- The settings of a plain link in GNU mode. -/
+def storage : bald_input_storage.LinkStorage (σ := Unit) where
+  owner := ⟨0#usize,none,⟨(⟨()⟩,id),(),false,(⟨()⟩,id)⟩⟩
+  parse := {
+    gc_names := unset, defer_debug := unset, overlap_debug := unset, dependent_libraries := unset, gcc_offload := unset, ifunc_definitions := unset
+    lld := unset, relocatable_lto := unset, relocatable_output := unset, native_names := ⟨none⟩, name_classes := ⟨none⟩, stale_name_classes := unset
+    section_hints := ⟨none⟩, name_keys := ⟨0#usize,⟨[]⟩⟩, name_tables := () }
+
 /-- The null section, whose sh_link can hold the index of the names. -/
 def null : bald_binary_read.FixedRecordTable 64#usize :=
   ⟨(Array.make 64#usize ((List.range 64).map fun i => if i = 40 then 5#u8 else if i = 44 then 9#u8 else 0#u8)).to_slice,1#usize⟩
@@ -22,7 +33,7 @@ def Companion := [value (bald_elf64_view.select_symtab_companion (some 3#usize) 
 def section_ (align : Std.U64) : bald_elf_abi.Shdr := ⟨0#u32,1#u32,0#u64,0#u64,0#u64,0#u64,0#u32,0#u32,align,0#u64⟩
 
 def Repaired : Option (List Nat) :=
-  (value (bald_input_parse_tables.normalize.normalize_section_alignments (σ := Unit) ()
+  (value (bald_input_parse_tables.normalize.normalize_section_alignments (σ := Unit) storage
     (Array.make 3#usize [section_ 12#u64,section_ 16#u64,section_ 0#u64]).to_slice)).map fun s => s.val.map (·.sh_addralign.val)
 
 def large (shndx : Std.U16) : Option Bool :=
@@ -56,7 +67,7 @@ def group (shard : Std.U8) : bald_input_types.ComdatGroup := ⟨0#u64,.from [] (
 
 /-- Four groups in three shards. -/
 def GroupOrder : Option (List Nat × List Nat) :=
-  (value (by_shard (σ := Unit) () (Array.make 4#usize [group 3#u8,group 0#u8,group 3#u8,group 1#u8]).to_slice)).map
+  (value (by_shard (σ := Unit) storage (Array.make 4#usize [group 3#u8,group 0#u8,group 3#u8,group 1#u8]).to_slice)).map
     fun (order,offsets) => (order.val.map (·.val),offsets.val.map (·.val))
 
 def keys : bald_input_name.NameHashKeys := Std.Array.repeat 1026#usize 0#u64
@@ -82,7 +93,7 @@ def same_index : core.ops.function.FnMut Unit Std.Usize (core.result.Result Std.
 
 /-- The slots of the arena hold what the closure returns for 0, 1 and 2. -/
 def FilledSlots : Option (List Nat) :=
-  (value (bald_input_storage.LinkStorage.try_fill (σ := Unit) core.marker.CopyUsize same_index () 3#usize ())).bind fun
+  (value (bald_input_storage.LinkStorage.try_fill (σ := Unit) core.marker.CopyUsize same_index storage 3#usize ())).bind fun
     | .Ok s => some (s.val.map (·.val))
     | .Err _ => none
 
@@ -90,7 +101,7 @@ def FilledSlots : Option (List Nat) :=
 def object : Object (σ := Unit) :=
   let row (len : Std.U32) : bald_input_facts.member.GsymMeta := ⟨len,0#u32,0#u64,0#u64⟩
   let none_ : Slice Std.U8 := (Std.Array.empty Std.U8).to_slice
-  { storage := (), keys, «name» := toStr "a.o", globals := (Std.Array.empty _).to_slice,
+  { storage := storage, keys, «name» := toStr "a.o", globals := (Std.Array.empty _).to_slice,
     headers := ⟨none_,⟨Std.Array.repeat 16#usize 0#u8,0#u16,0#u16,0#u32,0#u64,0#u64,0#u64,0#u32,0#u16,0#u16,0#u16,0#u16,0#u16,0#u16⟩,
       (Std.Array.empty _).to_slice,none_⟩,
     symbols :=
@@ -111,13 +122,13 @@ def SlimMarker : Option Bool :=
     { symbols := (Array.make 1#usize [⟨0#u32,0#u8,0#u8,0#u16,0#u64,0#u64⟩]).to_slice, strtab := (Array.make 15#usize [95#u8,95#u8,103#u8,110#u8,117#u8,95#u8,108#u8,116#u8,111#u8,95#u8,115#u8,108#u8,105#u8,109#u8,0#u8]).to_slice,
       shndx_ext := (Std.Array.empty Std.U32).to_slice, first_global := 1#usize, symbol_features := 0#u16, has_merge_symbol := false,
       has_large_common := false, renamed_references := false, versioned_globals := false }
-  (value (reject_slim_lto () (toStr "a.o") tables false false)).map fun | .Ok _ => true | .Err _ => false
+  (value (reject_slim_lto storage (toStr "a.o") tables false false)).map fun | .Ok _ => true | .Err _ => false
 
 /-- One word of bits is enough for two sections. -/
 def MemberBits : Option (List Nat) :=
   let header (size : Std.U64) : bald_elf_abi.Shdr := ⟨0#u32,0#u32,0#u64,0#u64,0#u64,size,0#u32,0#u32,0#u64,0#u64⟩
   let copied : bald_section_class.SectionClass := bald_section_class.SectionClass.COPIED
-  (value (bald_input_groups.comdat_group_bytes (σ := Unit) () (Array.make 2#usize [header 7#u64,header 5#u64]).to_slice
+  (value (bald_input_groups.comdat_group_bytes (σ := Unit) storage (Array.make 2#usize [header 7#u64,header 5#u64]).to_slice
     (Array.make 2#usize [copied,copied]).to_slice
     (Array.make 1#usize [⟨0#u64,(Array.make 1#usize [1#u32]).to_slice,0#u32,0#u8,true⟩]).to_slice)).map fun s => s.val.map (·.val)
 
@@ -161,7 +172,7 @@ def NullSection : Option Bool :=
   let outside : bald_elf_abi.Shdr := ⟨0#u32,0#u32,0#u64,0#u64,64#u64,8#u64,0#u32,0#u32,0#u64,0#u64⟩
   let stab := (Array.make 6#usize [46#u8,115#u8,116#u8,97#u8,98#u8,0#u8]).to_slice
   (value (sections.Rewriter.rewrite (σ := Unit)
-    { storage := (), «name» := toStr "a.o", defer_debug := false, overlap := false,
+    { storage := storage, «name» := toStr "a.o", defer_debug := false, overlap := false,
       inputs := { data := (Array.make 1#usize [0#u8]).to_slice, headers := (Array.make 1#usize [outside]).to_slice, names := stab,
                   elf32 := false, lld := false, has_rewrites := true } } .alone 0#usize)).map fun | .Ok o => o.isNone | .Err _ => false
 
@@ -238,7 +249,7 @@ open bald_input_decompress in
 def ParallelSections : Option Bool :=
   let null : bald_elf_abi.Shdr := ⟨0#u32,0#u32,0#u64,0#u64,64#u64,8#u64,0#u32,0#u32,0#u64,0#u64⟩
   (value (sections.Rewriter.rewrite_groups (σ := Unit)
-    { storage := (), «name» := toStr "a.o", defer_debug := false, overlap := false,
+    { storage := storage, «name» := toStr "a.o", defer_debug := false, overlap := false,
       inputs := { data := (Array.make 1#usize [0#u8]).to_slice, headers := (Array.make 2#usize [null,null]).to_slice,
                   names := (Array.make 1#usize [0#u8]).to_slice, elf32 := false, lld := false, has_rewrites := true } }
     (.mk (fun _ => .at 1 .whole .whole) (fun _ => 0) (fun _ => .alone))
@@ -288,7 +299,7 @@ def LongSection : Option (List Nat) :=
 /-- An archive scan finds the name `AB` at offset 1. -/
 def ScannedName : Option (List Nat) :=
   let rows : bald_input_scan.rows.Rows (σ := Unit) := {
-    storage := (), «name» := toStr "", view := {
+    storage := storage, «name» := toStr "", view := {
       section_headers := { bytes := (Std.Array.empty Std.U8).to_slice, len := 0#usize }, section_names := (Std.Array.empty Std.U8).to_slice,
       section_table_offset := 0#usize, object_type := 1#u16, machine := 62#u16 },
     keys, strtab := (Array.make 4#usize [0#u8,65#u8,66#u8,0#u8]).to_slice, extended := (Std.Array.empty Std.U8).to_slice, first_global := 1#usize }
@@ -315,7 +326,7 @@ def KeptTable : Option Nat :=
 def RecordedRows : Option Bool :=
   let row : bald_input_facts.member.GsymMeta := ⟨0#u32,0#u32,0#u64,0#u64⟩
   let bytes := (Std.Array.empty Std.U8).to_slice
-  (value (record_tables (σ := Unit) () (some ⟨false,toStr "a.o",0#u64,1#u32⟩)
+  (value (record_tables (σ := Unit) none (some ⟨false,toStr "a.o",0#u64,1#u32⟩)
     ⟨bytes,⟨Std.Array.repeat 16#usize 0#u8,1#u16,62#u16,1#u32,0#u64,0#u64,0#u64,0#u32,64#u16,0#u16,0#u16,64#u16,0#u16,0#u16⟩,(Std.Array.empty _).to_slice,bytes⟩
     { symbols := (Std.Array.empty _).to_slice, strtab := bytes, shndx_ext := (Std.Array.empty _).to_slice, first_global := 0#usize,
       symbol_features := 0#u16, has_merge_symbol := false, has_large_common := false, renamed_references := false, versioned_globals := false } ⟨none,0#u64⟩

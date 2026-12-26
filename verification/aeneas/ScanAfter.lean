@@ -92,7 +92,7 @@ theorem after_load (w : Inputs members lists m raise a us place) {t later : Tabl
   cases Option.some.inj (ok_inj (hr.symm.trans symbols))
   have at' := w.raises _ _ _ flags' _ _ _ _ at_ at_j symbols (raised _ symbols) takes.flag
   obtain ⟨entries',causes1,new,e,all,adds⟩ := rows_exact names rows (own := fun _ => none) given (reads _ hl _ vals)
-    (fun _ _ _ _ => PickNotes.unshadowed (track.2.1 ▸ calm.2.1)) (fun _ _ _ _ _ _ _ h => by cases h) run_
+    (fun _ _ _ _ => PickNotes.unshadowed (track.2.1 ▸ calm.2.1)) (fun _ _ e h => (at'.shared _ e h).mp) (fun _ _ _ _ _ _ _ h => by cases h) run_
   cases e
   obtain ⟨timed,each,eq3,queued⟩ := ScanWait.waits_exact (σ := σ) members m v k j moves
   have tail : q2.val.drop s1.head.val = new.map Slot.entry := by rw [e2,all,full]; simp

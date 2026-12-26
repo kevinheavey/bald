@@ -15,7 +15,7 @@ structure Classed (obj : GcFile τ) (old : ByteArray) (f : FileInfo) : Prop wher
     Edited.called old f s = some (n.val.map Aeneas.Std.UScalar.val) ∧ obj.sec_class.val[si]? = some c ∧ ClassFacts.Noted h n c
   asks : (∃ s ∈ f.sections.toList, s.flags &&& 0x80 ≠ 0) → obj.may_have_link_order = true
 
-private theorem scanned_is {h : bald_gc_closure.bald_elf_abi.Shdr} {s : Objects.Section} (flags : h.sh_flags.val = s.flags) (kind : h.sh_type.val = s.kind) :
+theorem scanned_is {h : bald_gc_closure.bald_elf_abi.Shdr} {s : Objects.Section} (flags : h.sh_flags.val = s.flags) (kind : h.sh_type.val = s.kind) :
     Edited.scanned s = true ↔ flagged h 2 ∨ flagged h 0x80 ∨ rooted h := by
   have three : s.flags &&& 0x200082 ≠ 0 ↔ s.flags &&& 2 ≠ 0 ∨ s.flags &&& 0x80 ≠ 0 ∨ s.flags &&& 0x200000 ≠ 0 := by
     show s.flags &&& (2 ||| 0x80 ||| 0x200000) ≠ 0 ↔ _

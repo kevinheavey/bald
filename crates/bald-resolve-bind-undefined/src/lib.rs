@@ -84,6 +84,8 @@ pub fn classify<'link, const HEADER_START: bool>(
 
 /// Only unmatched lost strong definitions need this scan. Batch their uses
 /// so an ODR violation with many missing members remains linear in input size.
+/// A weak use counts, too: GNU ld and LLD refuse any use of a definition that
+/// was dropped.
 fn reference_lost_strong<'link>(
     globals: &mut [Global<'link>],
     undefined: &[usize],
@@ -106,7 +108,6 @@ fn reference_lost_strong<'link>(
             .iter()
             .enumerate()
             .skip(obj.first_global)
-            .filter(|(_, sym)| sym.binding() != bald_elf_types::STB_WEAK)
             .filter_map(|(i, sym)| wanted.get(obj.sym_name(sym)).map(|&global| (i, global)))
             .collect();
         if symbols.is_empty() {

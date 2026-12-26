@@ -12,7 +12,7 @@ use bald_elf_replace_elf::{Symbol, Writes, string};
 use bald_elf_replace_image::Image;
 use bald_elf_replace_state::State;
 use bald_elf_replace_unbind::GONE;
-use bald_elf_types::{DT_GNU_HASH, DT_STRSZ, DT_STRTAB, DT_SYMTAB, DT_VERSYM, SHN_UNDEF};
+use bald_elf_types::{DT_GNU_HASH, DT_STRSZ, DT_STRTAB, DT_SYMTAB, DT_VERNEED, DT_VERNEEDNUM, DT_VERSYM, SHN_UNDEF};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 pub mod arena;
@@ -341,29 +341,23 @@ pub fn rewrite(
     writes.put(areas[3].offset(), versions.into_flattened());
     writes.put(areas[4].offset(), required);
     let dynamic = image.dynamic.as_ref().ok_or("the image has no .dynamic")?;
-    let mut set = |tag: i64, value: u64, required: bool| -> Result<(), String> {
-        match dynamic.get(tag as u64) {
-            Some((at, _)) => writes.put(at + 8, value.to_le_bytes().to_vec()),
-            None if required => return Err("a dynamic entry is missing".into()),
-            None => {}
-        }
-        Ok(())
-    };
-    set(DT_SYMTAB, areas[0].vaddr(), true)?;
-    set(DT_STRTAB, areas[1].vaddr(), true)?;
-    set(DT_STRSZ, strings, true)?;
-    set(DT_GNU_HASH, areas[2].vaddr(), sizes[2] != 0)?;
-    set(DT_VERSYM, areas[3].vaddr(), sizes[3] != 0)?;
-    if sizes[4] != 0 {
-        set(bald_elf_types::DT_VERNEED, areas[4].vaddr(), true)?;
-        set(bald_elf_types::DT_VERNEEDNUM, u64::from(versioned), true)?;
-    }
+    let moved = |n: usize| (sizes[n] != 0).then(|| areas[n].vaddr());
+    let versioned = (sizes[4] != 0).then_some(versioned);
+    let told = [
+        (DT_SYMTAB, Some(areas[0].vaddr())),
+        (DT_STRTAB, Some(areas[1].vaddr())),
+        (DT_STRSZ, Some(strings)),
+        (DT_GNU_HASH, moved(2)),
+        (DT_VERSYM, moved(3)),
+        (DT_VERNEED, moved(4)),
+        (DT_VERNEEDNUM, versioned.map(u64::from)),
+    ];
+    bald_elf_replace_image_dynamic::tell(|tag| dynamic.get(tag), writes, &told).ok_or("a dynamic entry is missing")?;
     let mut sections = Vec::with_capacity(NAMES.len());
     for (n, size) in sizes.into_iter().enumerate().filter(|&(_, size)| size != 0) {
         sections.push((NAMES[n], (areas[n].vaddr(), areas[n].offset(), size)));
     }
     state.dynamic = areas;
-    let versioned = (sizes[4] != 0).then_some(versioned);
     Ok(Some(Rebuilt { sections, index, removed, versioned, unimported: gone }))
 }
 

@@ -48,24 +48,12 @@ def Planned.Good (pb : Record) (fp : bald_input_fingerprint.Fingerprint) (data o
   -- The size or the windows changed, and the part is that of `grown`.
   | .Grown tail routes => ∃ part out_off size g, made = [part] ∧ job pb s = ok (some (out_off,size)) ∧ ¬ Windowed old sec ∧ incremental = true ∧
       grown pb fp data (i,s,sec) (out_off,size) blob output = ok (some g) ∧ part.output = some g.output ∧ tail = g.tail ∧ routes = g.route_changes ∧
-      Renewed part ∧ (Sized old sec → kind = none)
+      Renewed part ∧ (Sized old sec → kind = none) ∧ (old.check = .Hashed ∨ old.check = .Output)
 where Renewed (part : PatchSec) : Prop :=
   ∃ fields, bald_input_cache_fingerprint.PatchBlobView.hash_field_offsets pb s = ok (some fields) ∧ Renews fields sec blob old.sechash old.winhash part
 
 /-- One of the two operations of the overflow modes. -/
 macro "either" : tactic => `(tactic| first | exact Or.inl rfl | exact Or.inr rfl)
-
-omit [Foreign σ] [Calls σ] in
-/-- A sum of offsets that returned, with and without overflow checks. -/
-theorem sum {a b x : Std.Usize} {r : Result Std.Usize} (h : r = ok x) (added : r = a + b ∨ r = lift (a.wrapping_add b)) :
-    x.val = (a.val + b.val) % UScalar.size .Usize := by
-  rcases added with rfl | rfl
-  · have := UScalar.add_equiv a b
-    rw [h] at this
-    rw [← this.2.1]
-    exact (Nat.mod_eq_of_lt (by rw [UScalar.size]; exact x.hBounds)).symm
-  · obtain rfl := ok_injective h
-    exact Std.Usize.wrapping_add_val_eq a b
 
 /-- The hashes that the cache has for section `i`, if it has them. -/
 structure Hashed (pb : Record) (i : Std.Usize) (hash_ windows_ : Std.U64) : Prop where
@@ -105,7 +93,7 @@ theorem hashes_sound {pb : Record} {i : Std.Usize} {sec : Fresh} {fields} {blob 
       split at ef
       · step_ ef as x ex
         obtain rfl := ok_injective ef
-        exact ⟨rfl,o,rfl,sum ex (by simp)⟩
+        exact ⟨rfl,o,rfl,PlanParts.sum ex (by simp)⟩
       · rename_i same
         obtain rfl := ok_injective ef
         simp only [bne_iff_ne,ne_eq,Decidable.not_not] at same
@@ -122,7 +110,7 @@ theorem hashes_sound {pb : Record} {i : Std.Usize} {sec : Fresh} {fields} {blob 
     split at run
     · step_ run as x ex
       obtain ⟨rfl,rfl⟩ := Prod.mk.inj (ok_injective run)
-      exact ⟨one,rfl,o,f,sum ex (by simp)⟩
+      exact ⟨one,rfl,o,f,PlanParts.sum ex (by simp)⟩
     · rename_i same
       obtain ⟨rfl,rfl⟩ := Prod.mk.inj (ok_injective run)
       simp only [bne_iff_ne,ne_eq,Decidable.not_not] at same
@@ -151,6 +139,17 @@ structure Asked (pb : Record) (fp : bald_input_fingerprint.Fingerprint) (data ou
     core.option.PartialEqOption.eq bald_input_types.SectionId.Insts.CoreCmpPartialEqSectionId (some s) pb.symtab_idx = ok sym →
     core.option.PartialEqOption.eq bald_input_types.SectionId.Insts.CoreCmpPartialEqSectionId (some s) pb.eh_shndx = ok frame →
     kind = if target.isSome then some .Relocations else if sym then some .Symbols else if frame then some .Frames else none
+  /-- Which table it is, if it is one. -/
+  told : ∀ k, kind = some k → match k with
+    | .Relocations => ∃ t, alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Option Id)) fp.rela_target i = ok (some t)
+    | .Symbols => pb.symtab_idx = some s
+    | .Frames => pb.eh_shndx = some s
+
+omit [Foreign σ] [Calls σ] in
+private theorem same_id {s : Id} {o : Option Id} (h : core.option.PartialEqOption.eq bald_input_types.SectionId.Insts.CoreCmpPartialEqSectionId (some s) o = ok true) : some s = o := by
+  cases o with
+  | none => simp [core.option.PartialEqOption.eq] at h
+  | some t => simpa [core.option.PartialEqOption.eq,bald_input_types.SectionId.Insts.CoreCmpPartialEqSectionId.eq] using h
 
 /-- **One section of a plan.** If the step returns a value, it is `Good`, and the step added its part, if any, behind the earlier ones. -/
 theorem planned_sound {pb : Record} {fp : bald_input_fingerprint.Fingerprint} {data output : Slice Std.U8} {i : Std.Usize} {s : Id} {sec : Fresh} {check}
@@ -164,11 +163,11 @@ theorem planned_sound {pb : Record} {fp : bald_input_fingerprint.Fingerprint} {d
   step_ run as windows e4
   wanted run as edit ee
   obtain ⟨seen,sees,said⟩ := answer (planned_section.closure.Insts.CoreOpsFunctionFnOnceTupleComparison.call_once (w,sec,data,pb,s,output) ()) .Changed
-  obtain ⟨kind,knows,_⟩ := answer (planned_section.closure_1.Insts.CoreOpsFunctionFnOnceTupleOptionTable.call_once (fp,i,s,pb) ()) none
+  obtain ⟨kind,knows,named⟩ := answer (planned_section.closure_1.Insts.CoreOpsFunctionFnOnceTupleOptionTable.call_once (fp,i,s,pb) ()) none
   have good := PlanVerdict.inspect_said (compares := planned_section.closure.Insts.CoreOpsFunctionFnOnceTupleComparison)
     (tables := planned_section.closure_1.Insts.CoreOpsFunctionFnOnceTupleOptionTable) sees knows ee
   have asks : Asked pb fp data output i s sec w seen kind := by
-    refine ⟨fun view place dels x e1 e2 e3 e4 => sees x ?_,said.imp_right fun h => ?_,fun target sym frame e1 e2 e3 => knows _ ?_⟩
+    refine ⟨fun view place dels x e1 e2 e3 e4 => sees x ?_,said.imp_right fun h => ?_,fun target sym frame e1 e2 e3 => knows _ ?_,fun k is => ?_⟩
     · change (do
         let view ← bald_input_patch_spans.union.WindowUnion.view w
         let place ← job pb s
@@ -193,6 +192,29 @@ theorem planned_sound {pb : Record} {fp : bald_input_fingerprint.Fingerprint} {d
             if frame then ok (some Table.Frames) else ok none) = _
       simp only [e1,e2,e3]
       cases target <;> cases sym <;> cases frame <;> simp
+    · subst is
+      have h := named.resolve_left (by simp)
+      change (do
+        let target ← alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Option Id)) fp.rela_target i
+        if target.isSome then ok (some Table.Relocations) else do
+          let sym ← core.option.PartialEqOption.eq bald_input_types.SectionId.Insts.CoreCmpPartialEqSectionId (some s) pb.symtab_idx
+          if sym then ok (some Table.Symbols) else do
+            let frame ← core.option.PartialEqOption.eq bald_input_types.SectionId.Insts.CoreCmpPartialEqSectionId (some s) pb.eh_shndx
+            if frame then ok (some Table.Frames) else ok none) = ok (some k) at h
+      obtain ⟨target,e1,h⟩ := got h
+      cases target with
+      | some t => obtain rfl := Option.some.inj (ok_injective h); exact ⟨t,e1⟩
+      | none =>
+        simp only [Option.isSome_none,Bool.false_eq_true,ite_false] at h
+        obtain ⟨sym,e2,h⟩ := got h
+        cases sym with
+        | true => obtain rfl := Option.some.inj (ok_injective h); exact (same_id e2).symm
+        | false =>
+          simp only [Bool.false_eq_true,ite_false] at h
+          obtain ⟨frame,e3,h⟩ := got h
+          cases frame with
+          | true => obtain rfl := Option.some.inj (ok_injective h); exact (same_id e3).symm
+          | false => cases ok_injective h
   have was : Recorded pb i check ⟨check,flags,size,hash,windows⟩ := ⟨rfl,e1,PlanParts.sized e2,e3,e4⟩
   have pushed {x : PatchSec} {v} (h : alloc.vec.Vec.push parts x = ok v) : v.val = parts.val ++ [x] := by
     unfold alloc.vec.Vec.push at h
@@ -233,7 +255,7 @@ theorem planned_sound {pb : Record} {fp : bald_input_fingerprint.Fingerprint} {d
       dsimp only at run
       step_ run as v ev
       obtain ⟨rfl,rfl⟩ := done run
-      exact ⟨_,was,asks,pushed ev,_,rfl,rfl,ep,⟨fields,ef,hashes_sound was.hashed eh⟩,good.2.2⟩
+      exact ⟨_,was,asks,pushed ev,_,rfl,rfl,ep,⟨fields,ef,hashes_sound was.hashed eh⟩,good.2.2.1⟩
     | some place =>
       dsimp only at run
       split at run

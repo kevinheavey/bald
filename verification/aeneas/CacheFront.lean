@@ -6,7 +6,7 @@ import CacheBytes
 /-! The front of a cache file, once its header and notes are written and sealed. -/
 open Aeneas Aeneas.Std Result
 namespace CacheFront
-open CacheImage CacheClaims CacheFields CacheWrites CacheBytes CacheEncode CacheChecks CacheHead CacheHeadEncode CacheStage CacheWritten bald_input_cache_format
+open CacheImage CacheClaims CacheFields CacheWrites CacheBytes CacheEncode CacheChecks CacheHead CacheHeadEncode CacheStage CacheWritten bald_input_cache_writer bald_input_cache_writer.bald_input_cache_format
 set_option linter.unusedSimpArgs false
 variable {σ : Type} [Foreign σ] [Calls σ]
 
@@ -67,12 +67,13 @@ theorem front_written {hash : Checksum} (is : Checks σ hash) {exe : Std.U64} (s
     (size : core.mem.size_of (σ := σ) bald_input_facts.member.GsymMeta = ok symbol) (small : symbol.val ≤ Std.U32.max) (h : CacheHeader) (words : bald_input_name.NameHashKeys) {d d' : Slice Std.U8}
     (long : 8456 ≤ d.val.length) (behind : 8456 ≤ h.notes_offset.val) (within : h.notes_offset.val + h.notes_len.val ≤ d.val.length) :
     ∃ e, CacheHeader.encode_prefix (σ := σ) h words d d.len = ok e ∧ (d'.val.length = e.val.length → (∀ a n, a + n ≤ h.notes_offset.val → part d'.val a n = part e.val a n) →
-      ∃ f, seal_notes (σ := σ) d' = ok (some (),f) ∧ Front hash exe.val symbol.val (headOf h) (words.val.flatMap le64) (notesOf d'.val (headOf h)) f.val) := by
+      ∃ f, seal_notes (σ := σ) d' = ok (some (),f) ∧ Front hash exe.val symbol.val (headOf h) (words.val.flatMap le64) (notesOf d'.val (headOf h)) f.val ∧
+        ∀ a n, 8456 ≤ a → part f.val a n = part d'.val a n) := by
   obtain ⟨e,run,holds,check,ours,keys_,len,_,_⟩ := header_written is self size small h words d d.len long
   refine ⟨e,run,fun size_ same => ?_⟩
   have first : Heading hash exe.val symbol.val (headOf h) (words.val.flatMap le64) e.val := ⟨by have := ours known; rwa [show d.len.val = e.val.length by rw [len]; simp] at this,check,holds,keys_⟩
-  obtain ⟨f,run',front,_⟩ := front_sealed is (first.keep size_ fun a n side => same a n (by omega)) (by change h.notes_offset.val + h.notes_len.val ≤ _; rw [size_,len]; exact within) behind
-  exact ⟨f,run',front⟩
+  obtain ⟨f,run',front,rest⟩ := front_sealed is (first.keep size_ fun a n side => same a n (by omega)) (by change h.notes_offset.val + h.notes_len.val ≤ _; rw [size_,len]; exact within) behind
+  exact ⟨f,run',front,rest⟩
 
 #print axioms front_sealed
 #print axioms front_written

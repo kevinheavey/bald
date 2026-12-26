@@ -1,5 +1,5 @@
 import LayoutDyn
-/-! A table of the GOT with thread-local words, `.plt` for IBT, the room of a copy, `.rela.dyn`, and the interpreter. -/
+/-! A table of the GOT with thread-local words, `.plt` for IBT, the room of a copy, `.rela.dyn`, the interpreter, and the notes. -/
 open Aeneas Aeneas.Std Result bald_layout_dyn bald_layout_dyn.bald_layout_dyn_plt bald_layout_dyn.bald_layout_dyn_got bald_layout_dyn.bald_layout_dyn_copies
 namespace GotSizesCases
 
@@ -40,5 +40,18 @@ def InterpreterNamed : Option Nat :=
   match (bald_layout_dyn_sections.interpreter_header out none true).match with
   | .ok found => found.map (·.val)
   | _ => none
+
+private def nothing : bald_layout_script_types.OutSecs := {append_descriptions := false,secs := alloc.vec.Vec.new _,by_name := [],by_command := ⟨[]⟩}
+
+private def note (r : Result (bald_layout_merge_types.OutputSectionId × bald_layout_script_types.OutSecs)) : Option (Nat × Nat) :=
+  match r.match with
+  | .ok (_,out) => (out.secs.val[0]?).map fun s => (s.size.val,s.align.val)
+  | _ => none
+
+/-- The note with 16 bytes of properties, with its alignment. -/
+def PropertySeat : Option (Nat × Nat) := note (bald_layout_script_types.own_sections.properties_note nothing bald_elf_types.SHT_NOTE false 16#u64)
+
+/-- The note with a build ID of 20 bytes, with its alignment. -/
+def IdentitySeat : Option (Nat × Nat) := note (bald_layout_script_types.own_sections.build_id_note nothing false 20#u64)
 
 end GotSizesCases

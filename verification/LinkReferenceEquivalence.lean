@@ -4,12 +4,13 @@ import LinkReferenceFramePool
 import LinkReferenceSpared
 import LinkReferenceMalformed
 
-/-! The end-to-end claim about static x86-64 links: Bald and the
-reference produce the same program from the same command and files.
+/-! The older end-to-end claim, about freestanding static x86-64 links: Bald and the
+freestanding stages of the reference produce the same program from the same command and files.
+LinkReferenceSystemEquivalence has the claim for all links. This one stays as an intermediate form of the finished proofs.
 Equivalent states it for any linker, viewed as a function. The command has
 the meaning that GNU ld gives it, so Bald runs as `ld` or with a leading
 `--flavor ld.bfd`. Its LLD mode searches archives by another rule. The
-claim is proved here for the reference itself, which shows that it can be
+claim is proved here for these stages themselves, which shows that it can be
 met. Proving it for Bald is stream 10 of the roadmap. -/
 namespace LinkReference.Equivalence
 open CoreLink (Disk Files Snapshot)
@@ -18,8 +19,13 @@ open LinkObjects Command
 /-- One link as a build system sees it. A refusal carries no output. -/
 abbrev Linker := Files → List String → Option ByteArray
 
+/-- The Lean linker. -/
 def reference : Linker := fun files args =>
   ((Command.link args : Snapshot ByteArray).run files).toOption
+
+/-- The Lean linker with its freestanding stages, which the claim in this file is about. -/
+def freestanding : Linker := fun files args =>
+  ((Command.linkFreestanding args : Snapshot ByteArray).run files).toOption
 
 /-- The selected inputs that an image has to contain, placed at `l`. Section
 contents, relocations and symbol winners come from the input files. Names such
@@ -80,7 +86,7 @@ def unshared : List String :=
     "threads","color-diagnostics","save-temps",
     "optimize-layout","extend-branches","relax-gp","no-relax-gp","relax-fast","fix-cortex-a53-843419",
     "flavor","archive-mode","fortran-common","no-fortran-common","repair",
-    "package-metadata","Ttext","Tdata","Tbss","section-start","sort-section","nmagic","omagic",
+    "package-metadata","Ttext","Tdata","Tbss","section-start","script","sort-section","nmagic","omagic",
     "d","dc","dp","Ur",
     "unique","force-group-allocation","copy-dt-needed-entries","add-needed",
     "retain-symbols-file","default-symver","version-exports-section","undefined-glob",
@@ -242,7 +248,7 @@ inductive Asks (files : Files) (args : List String) : Demand → Prop
       plugins words → (interpret args : Snapshot State).run files = .ok s →
       (∀ o ∈ s.job.given, o ∉ unshared) → s.job.finish.icf = none →
       (s.job.read : Snapshot _).run files = .ok (src,script) → Flat src.files →
-      (s.job.prepare : Snapshot Planned).run files = .ok p →
+      (s.job.freestanding : Snapshot Planned).run files = .ok p →
       p.image = .static (.image (.regular r mode)) → r.options.script = none →
       -- Only a script gives such names a value before the reference defines its own.
       r.options.markers = [] →
@@ -376,22 +382,22 @@ structure EquivalentIf (on : Files → List String → Prop) (bald : Linker) : P
   sections are well formed, every field can reach its target, and nothing is
   missing from the sections that only Bald and GNU ld keep. -/
   accepts : ∀ files args d, on files args → Asks files args d →
-    (reference files args).isSome → (bald files args).isSome ∨ Crowded d ∨ Unmergeable d ∨
+    (freestanding files args).isSome → (bald files args).isSome ∨ Crowded d ∨ Unmergeable d ∨
       Spared.Strands d.reading d.request ∨ Damaged files args d
   /-- Bald refuses inputs that contradict each other. -/
   refuses : ∀ files args d, on files args → Asks files args d →
     Broken.Contradicts d.reading d.request → bald files args = none
   /-- Both outputs are the program that the command describes. -/
   agrees : ∀ files args d a b, on files args → Asks files args d →
-    reference files args = some a → bald files args = some b → Meets d a ∧ Meets d b
+    freestanding files args = some a → bald files args = some b → Meets d a ∧ Meets d b
 
 /-- The same for every link. -/
 abbrev Equivalent := EquivalentIf fun _ _ => True
 
 private theorem link_steps (files : Files) (args : List String) :
-    (Command.link args : Snapshot ByteArray).run files =
+    (Command.linkFreestanding args : Snapshot ByteArray).run files =
       ((interpret args : Snapshot State).run files >>= fun s =>
-        (s.job.retained : Snapshot Command.Job).run files >>= fun j => (j.prepare : Snapshot Planned).run files >>= fun p =>
+        (s.job.retained : Snapshot Command.Job).run files >>= fun j => (j.freestanding : Snapshot Planned).run files >>= fun p =>
           (Disk.lift (p.build fixedBytes) : Snapshot LinkFinish.Outcome).run files >>= fun x => .ok x.file) := rfl
 
 /-- Without --retain-symbols-file there is no list of names to read. -/
@@ -403,12 +409,12 @@ theorem retained_same (files : Files) {j : Command.Job} (absent : "--retain-symb
 
 /-- The output extends the image that the writers of stage 6 checked. -/
 theorem reference_link {files args d b} (asks : Asks files args d)
-    (ok : reference files args = some b) :
+    (ok : freestanding files args = some b) :
     ∃ own, LinkDelta.Frontend.fresh (.regular d.request d.mode) = .ok own ∧ LinkFinish.Extends own b := by
   obtain @⟨words,s,_,_,p,r,mode,_,_,read,shared,_,_,_,planned,static,_,_⟩ := asks
   have same := retained_same files fun mem => shared _ mem (by decide +kernel)
   have built : ∃ x, p.build fixedBytes = .ok x ∧ x.file = b := by
-    unfold reference at ok
+    unfold freestanding at ok
     rw [link_steps,read] at ok
     simp only [Bind.bind,Except.bind,same,planned] at ok
     cases h : p.build fixedBytes with
@@ -421,7 +427,7 @@ theorem reference_link {files args d b} (asks : Asks files args d)
   exact ⟨own,fresh,LinkFinish.Stage.run_extends ran⟩
 
 theorem reference_meets {files args d b} (asks : Asks files args d)
-    (ok : reference files args = some b) : Meets d b := by
+    (ok : freestanding files args = some b) : Meets d b := by
   obtain ⟨own,built,extends_⟩ := reference_link asks ok
   refine ⟨own,extends_,?_⟩
   obtain ⟨mode,r,index,named⟩ := d
@@ -430,8 +436,8 @@ theorem reference_meets {files args d b} (asks : Asks files args d)
   | ordinary => exact .inl built
 
 theorem reference_refuses {files args d} (asks : Asks files args d)
-    (bad : Broken.Contradicts d.reading d.request) : reference files args = none := by
-  cases h : reference files args with
+    (bad : Broken.Contradicts d.reading d.request) : freestanding files args = none := by
+  cases h : freestanding files args with
   | none => rfl
   | some b =>
     obtain ⟨own,built,_⟩ := reference_link asks h
@@ -440,7 +446,7 @@ theorem reference_refuses {files args d} (asks : Asks files args d)
     | ordinary => exact (Broken.ordinary built bad).elim
     | runtime => exact (Broken.runtime built bad).elim
 
-theorem reference_equivalent : Equivalent reference where
+theorem reference_equivalent : Equivalent freestanding where
   accepts _ _ _ _ _ ok := .inl ok
   refuses _ _ _ _ := reference_refuses
   agrees _ _ _ _ _ _ asks left right := ⟨reference_meets asks left,reference_meets asks right⟩

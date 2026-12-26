@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 bald-elf-types.workspace = true
+bald-undefined-references.workspace = true
 bald-input-name.workspace = true
 bald-resolve-assign.workspace = true
 bald-par.workspace = true

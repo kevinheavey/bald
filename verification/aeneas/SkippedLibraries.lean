@@ -333,7 +333,8 @@ theorem choose_takes {dsos : Slice (SharedObject (σ := σ))} {g : Global (σ :=
     have low := inside id (List.mem_of_getElem? at_)
     exact .inr ⟨k,id,u,d,at_,lib,yes,source_exact one (by omega),by rw [type_exact two],early⟩
 
-private theorem behind_ok (rest front : Slice DsoId) (i : DsoId) :
+/-- Whether Bald is to look at the skipped libraries, too: the import is bound to one of them, and the first of the others is another one. -/
+theorem behind_ok (rest front : Slice DsoId) (i : DsoId) :
     settled_metadata.closure.Insts.CoreOpsFunctionFnOnceTupleDsoIdBool.call_once (rest,front) i = ok (decide (rest.val.head? ≠ some i ∧ i ∈ front.val)) := by
   have other : core.option.Option.is_none_or settled_metadata.closure.closure.Insts.CoreOpsFunctionFnOnceTupleShared7DsoIdBool rest.val.head? i =
       ok (decide (rest.val.head? ≠ some i)) := by

@@ -25,7 +25,7 @@ structure Member where
   stride : Nat := 0
   /-- Code that must not come at the end of a page. -/
   fragile : List Nat := []
-  deriving Inhabited
+  deriving Inhabited, DecidableEq
 
 def Member.writes (m : Member) := m.flags &&& 1 != 0
 def Member.code (m : Member) := m.flags &&& 4 != 0
@@ -98,7 +98,7 @@ def membersOf (p : Plan) (made : Array OutputSection) : Array Member := Id.run d
     out := out.push ⟨.made s.name,linker,s.name,s.kind,s.flags,s.align,s.size,s.stride,[]⟩
   return out
 
-private def mergesInto (o : Output) (name : String) : Bool :=
+def mergesInto (o : Output) (name : String) : Bool :=
   o.name == name && !o.discards && o.only.isNone && o.storage != .unloaded
 
 private def insertAt (steps : List Step) (i : Nat) (s : Step) := steps.take i ++ s :: steps.drop i
@@ -128,9 +128,8 @@ private def Step.add (ms : List Member) : Step → Step
   | .output o ps => .output o (ps ++ [.members ms])
   | s => s
 
-/-- Give every member to the first description that takes it. The result
-includes the members that none takes. -/
-def distribute (t : Table) (machine : Machine) (static : Bool) (all : Array Member) : List Step × List Member := Id.run do
+/-- Give every member to the first description that takes it. The members that none takes come second. -/
+def shares (t : Table) (machine : Machine) (static : Bool) (all : Array Member) : List Step × List Member := Id.run do
   let find := fun (m : Member) => (match m.piece with
     | .atom _ => t.slots m.file m.name
     | .made _ => (((aliases machine static m.name).map (t.slots m.file)).find? fun s => !s.isEmpty).getD [] : List Slot)
@@ -168,6 +167,12 @@ def distribute (t : Table) (machine : Machine) (static : Bool) (all : Array Memb
   for (anchor,before,moved) in moves.reverse do
     let i := (out.findIdx fun | .output o _ => o.name == anchor | _ => false) + if before then 0 else 1
     out := out.take i ++ moved ++ out.drop i
+  return (out,left)
+
+/-- The statements of the script with all members. The result includes the members that no description takes, which go near something similar. -/
+def distribute (t : Table) (machine : Machine) (static : Bool) (all : Array Member) : List Step × List Member := Id.run do
+  let (steps,left) := shares t machine static all
+  let mut out := steps
   for name in (left.map (·.name)).eraseDups do
     let ms := left.filter (·.name == name)
     let name := if name == "COMMON" then ".bss" else name
@@ -206,7 +211,7 @@ structure State where
 def State.fail (s : State) (message : String) : State :=
   {s with problem := s.problem <|> some message}
 
-private def mentions (names : List String) : Tree → Bool
+def mentions (names : List String) : Tree → Bool
   | .atom _ => false
   | .unary _ a => mentions names a
   | .infixOp _ a b => mentions names a || mentions names b
@@ -355,7 +360,8 @@ def finish (m : Machine) (before e : Env) (cmd : Script.Command) (o : Output) (m
   let env := {s.env with body := none, sections := (o.name,sec)::e.sections}
   let s := {s with sections := s.sections.push row, segments := s.segments.push s.tags, env
                    thread := if tls then at_.addr+size else s.thread}
-  if tls && w.zero then {s with env := {env with dot := before.dot, banks := e.banks, loads := e.loads}} else
+  -- Zero-filled TLS data takes no memory, but its alignment counts, as in GNU ld.
+  if tls && w.zero then {s with env := {env with dot := if size == 0 then before.dot else at_.addr, banks := e.banks, loads := e.loads}} else
   let charged := do
     let banks ← Script.Load.charge at_.target size w.zero (← Script.spend e cmd at_.addr (at_.addr+size))
     return (banks,← Script.Load.store e.loads at_.target size w.zero e.later.isNone)

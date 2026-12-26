@@ -288,6 +288,17 @@ def checkTarget (file : ObjectFile) (what : Unit → String) (k : Key) : Result 
     require (!p.link.source.dropped[f]!.contains n && p.link.source.files[f]!.sections[n]!.alloc)
       s!"{what ()} refers to {p.label k} in a discarded section"
 
+/-- The name, the size and the used offset of a mergeable section, if a relocation uses the symbol of that section for a place behind its end. No entry is
+there. GNU ld warns and uses the end, and LLD and Bald refuse the link. Only for x86-64, where the file is checked for it.
+A distance in code counts from the end of its field, so that `mov .rodata.c+25(%rip),%eax` with the addend 21 means offset 25. -/
+def behind (file : ObjectFile) (a : Atom) (r : Reloc) (rule : Rule) (k : Key) : Option (String × Nat × Int) := do
+  guard (p.machine == .x86 && rule.value.slot.isNone && rule.value != .size && (file.symbols[r.symbol]?).any (·.kind == 3))
+  let .inside f n off := p.place k | none
+  let d := p.link.source.files[f]!.sections[n]!
+  let to := off+r.addend+(if rule.value == .branch || rule.value == .relative && a.data.code then 4 else 0)
+  guard (d.flags &&& 0x10 != 0 && (d.size:Int) < to)
+  return (d.name,d.size,to)
+
 /-- What a relocation needs that has no GOT entry. -/
 def direct (atom : Nat) (a : Atom) (r : Reloc) (rule : Rule) (what : Unit → String) (k : Key) : Result (List Need) := do
   let dynamic := p.dynamic k
@@ -336,6 +347,8 @@ def relocation (atom : Nat) (a : Atom) (r : Reloc) : Result (List Need) := do
   let what := fun (_ : Unit) => s!"{file.path}: relocation type {r.code} in {a.data.name}"
   require (r.offset+rule.width ≤ a.data.size) s!"{what ()} is outside the section"
   p.checkTarget file what k
+  let far := p.behind file a r rule k
+  require far.isNone (far.elim "" fun (name,size,off) => s!"{file.path}: {a.data.name} refers to offset {off} of mergeable section {name}, which has only {size} bytes")
   require (p.place k == .missing || rule.value == .size || rule.value.slot == some .module || rule.value.tls == p.threadLocal k)
     s!"{what ()} disagrees about whether {p.label k} is thread-local"
   match rule.value.slot with

@@ -8,7 +8,7 @@ import tempfile
 from link_anonymous_history import anonymous
 from link_bsd_history import bsd
 from link_history import FULL, NULL, PATCH, History, assemble, audit
-from link_reference_tools import require, run, static_link
+from link_reference_tools import compare_file, require, run, static_link, strict
 
 
 def member(work, name, value, padding):
@@ -66,8 +66,10 @@ def history(h, ref):
         h.step(f"thin/{i}", value, args, gc=gc, routes=routes)
         image = h.work / f"{i}.lean"
         run(*static_link(ref), "-o", image, *inputs)
-        run(ref, "--check", image, *inputs)
+        compare_file(ref, image, "-static", *inputs)
         audit(image, value, gc=gc)
+        strict(ref, h.work / f"{i}.strict", *inputs)
+        audit(h.work / f"{i}.strict", value, gc=gc)
         for out in (h.out, "fresh"):
             run(ref, "--audit", out, *inputs)
     print(f"Checked {len(cases)} thin archive revisions with three executions each", dict(h.stats))

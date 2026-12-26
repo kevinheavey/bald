@@ -363,7 +363,7 @@ theorem load_exact {M R : Type} {members : core.ops.function.Fn M Std.Usize (Opt
     (takes : Takes members names t later m rename why slot.entry i queue causes position flags admitted (.Ok (some i)) after causes' queue' flags')
     (symbols : members.call m i = ok (some row)) (defs : Names (σ := σ) a t row o) (silent : after.contested.1 = false)
     (next : At a later (live ++ [o]) flags')
-    (reads : ∀ rs : List Std.Usize, rs.map (·.val) = List.range (min row.1.val.length row.2.2.val.length) → Reads a row.1 row.2.2 rs (hard o))
+    (reads : ∀ rs : List Std.Usize, rs.map (·.val) = List.range (min row.1.val.length row.2.2.val.length) → Reads a row.1 row.2.1 row.2.2 rs (hard o))
     (shadow : after.group_shadows.entries = [])
     (quiet : ∀ d ∈ hard o, Quiet a later (ownOf a after) i o d) :
     ∃ new, queue'.val = queue.val ++ new.map Slot.entry ∧ Known a (live ++ [o]) after ∧ Appended a later flags' (ownOf a after) i o (hard o) new ∧ ∀ slots result,
@@ -389,7 +389,7 @@ theorem load_exact {M R : Type} {members : core.ops.function.Fn M Std.Usize (Opt
       rw [size]
       exact least _ _
     obtain ⟨ls,given,list⟩ := range_gives n (min row.1.val.length row.2.2.val.length) 0#usize (by rw [count]; simp)
-    obtain ⟨entries',causes1,new,e,all,adds⟩ := rows_exact names range given (reads ls (by rw [list,List.range_eq_range']; rfl)) (fun _ _ _ _ => PickNotes.unshadowed shadow) quiet rows
+    obtain ⟨entries',causes1,new,e,all,adds⟩ := rows_exact names range given (reads ls (by rw [list,List.range_eq_range']; rfl)) (fun _ _ _ _ => PickNotes.unshadowed shadow) (fun _ _ e h => (next.shared _ e h).mp) quiet rows
     cases e
     refine ⟨new,all,known2,adds,fun slots result drain => ?_⟩
     exact .load (mid := ownOf a admitted) now wants member passed (fun h => ⟨fun _ _ x => (Option.some_ne_none _ (x.symm.trans (own1 h).1)).elim,(own1 h).2⟩) own2 taken owned next adds drain

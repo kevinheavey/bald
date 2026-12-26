@@ -87,7 +87,7 @@ theorem undefined_carries {s : State} {b : Bald σ} (h : Carries s b) {refuse al
   exact carried% h h.switches (More.mk old.flavor old.exports old.tags old.binds old.unique old.strict same old.multiple old.commons
     old.packs old.marks old.origin old.relax old.machine old.root old.paths old.init old.fini old.audit
     old.depaudit old.filter old.auxiliary old.overlooked old.required old.hash old.packed old.orphans
-    old.soname old.dependencies old.standard old.nearby old.report
+    old.sections old.soname old.dependencies old.standard old.nearby old.report
     old.properties old.retpoline old.page old.stack old.base old.quiet old.fatal old.shown old.listed old.lists old.versions old.definitions old.assigned old.data old.leading old.left old.weak old.visible old.stacked old.lone old.reports old.traced old.starts old.settled)
 
 /-- The flag of a group. -/
@@ -100,7 +100,7 @@ theorem group_carries {s : State} {b : Bald σ} (h : Carries s b) :
   carried% h h.switches (More.mk old.flavor old.exports old.tags old.binds old.unique old.strict old.undefined old.multiple
     old.commons old.packs marks old.origin old.relax old.machine old.root old.paths old.init old.fini
     old.audit old.depaudit old.filter old.auxiliary old.overlooked old.required old.hash old.packed
-    old.orphans old.soname old.dependencies old.standard old.nearby old.report
+    old.orphans old.sections old.soname old.dependencies old.standard old.nearby old.report
     old.properties old.retpoline old.page old.stack old.base old.quiet old.fatal old.shown old.listed old.lists old.versions old.definitions old.assigned old.data old.leading old.left old.weak old.visible old.stacked old.lone old.reports old.traced old.starts old.settled)
 
 set_option maxHeartbeats 1000000 in
@@ -556,6 +556,9 @@ theorem set_choice (c : Choice) {s t : State} {b : Bald σ} (h : Carries s b) (e
     | _ =>
       cases e
       exact ⟨_,_,_,_,rfl,carried% h h.switches (kept% old),fun _ r => room r ⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩ rfl rfl ⟨rfl,rfl⟩ rfl⟩
+  | Sections order =>
+    cases order <;> cases e <;>
+      exact ⟨_,_,_,_,rfl,carried% h h.switches (by more old; rfl),fun _ r => room r ⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩ rfl rfl ⟨rfl,rfl⟩ rfl⟩
   | Base address =>
     cases e
     refine ⟨_,_,_,_,rfl,carried% h h.switches ?_,fun _ r => room r ⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩ rfl rfl ⟨rfl,rfl⟩ rfl⟩

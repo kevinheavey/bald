@@ -307,6 +307,15 @@ EarlyEnd	input-cache-patch-plan	src/lib.rs	note_section(&mut plan, i, planned, s
 SizeEntry	input-cache-patch-plan	src/lib.rs	= slots.get(&input_symbol)	= slots.get(&SymbolId::from_usize_unchecked(0))	true	false	PlanSizes	size_writes_sound
 ExportedEntry	input-cache-patch-plan	src/lib.rs	dynamic_slots.get(&input_symbol)	(dynamic_slots, slots).1.get(&input_symbol)	true	false	PlanSizes	size_writes_sound
 LocalEntry	input-cache-patch-plan	src/lib.rs	if st_info >> 4 != 0 && has_dynsym {	if has_dynsym {	true	false	PlanSizes	size_writes_sound
+TableHash	input-cache-patch-plan	src/lib.rs	fp.secs[i].sechash,	fp.secs[i].winhash,	true	false	PlanTables	relocation_parts_sound
+TableWindows	input-cache-patch-plan	src/lib.rs	fp.secs[i].winhash,	fp.secs[i].sechash,	true	false	PlanTables	relocation_parts_sound
+SizeShrunk	input-cache-patch-plan	src/lib.rs	|&old| old != sz	|&old| old < sz	true	false	SymCommits	commits_sound
+SizePlace	input-cache-patch-plan	src/lib.rs	blob_file_off + pb.symbol_size_field_offset(symbol)?	blob_file_off + blob_file_off + pb.symbol_size_field_offset(symbol)?	true	false	SymCommits	commits_sound
+RecordsPlace	input-cache-patch-plan	src/lib.rs	snapshot_file_off: blob_offset + snapshot.offset	snapshot_file_off: snapshot.offset	true	false	PlanParts	grown_sound
+RecordsCopy	input-cache-patch-plan	src/lib.rs	new_rela: new_rela.to_vec()	new_rela: old_rela.to_vec()	true	false	PlanParts	grown_sound
+RecordsLength	input-cache-patch-plan	src/lib.rs	if old_rela.len() != new_rela.len() {	if old_rela.len() < new_rela.len() {	true	false	PlanParts	grown_sound
+RouteField	input-cache-patch-plan	src/lib.rs	checked_mul(24)?)?.checked_add(8)?;	checked_mul(24)?)?.checked_add(4)?;	true	false	PlanRoutes	route_checks_sound
+RouteMask	input-cache-patch-plan	src/lib.rs	if mask & (1 << i) != 0 {	if mask & (2 << i) != 0 {	true	false	PlanRoutes	route_checks_sound
 PcHalf	input-patch-relocs	src/width.rs	if big { value.swap_bytes() } else { value }.cast_unsigned()	if big { value } else { value }.cast_unsigned()	[some (some [5, 2, 0, 0, 0, 0, 0, 0]), some (some [1, 6, 0, 0, 0, 0, 0, 0])]	[some (some [5, 2, 0, 0, 0, 0, 0, 0]), some (some [6, 1, 0, 0, 0, 0, 0, 0])]	PcRebase	pc16_keeps_its_target
 PcWord	input-patch-relocs	src/width.rs	if big { value.swap_bytes() } else { value }).to_le_bytes()	if big { value } else { value }).to_le_bytes()	[some (some [5, 2, 3, 4, 0, 0, 0, 0]), some (some [1, 2, 3, 0, 0, 0, 0, 0])]	[some (some [5, 2, 3, 4, 0, 0, 0, 0]), some (some [0, 3, 2, 1, 0, 0, 0, 0])]	PcRebase	pc32_keeps_its_target
 PcWide	input-patch-relocs	src/width.rs	if big { value.to_be_bytes() }	if big { value.to_le_bytes() }	[some (some [2, 0, 0, 0, 0, 0, 0, 0]), some (some [255, 0, 0, 0, 0, 0, 0, 3])]	[some (some [2, 0, 0, 0, 0, 0, 0, 0]), some (some [3, 0, 0, 0, 0, 0, 0, 255])]	PcRebase	pc64_keeps_its_target

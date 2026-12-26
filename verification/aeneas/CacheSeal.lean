@@ -4,7 +4,7 @@ import CacheEncode
 /-! The checksums of an entry as the shipped code stores them, once every region is in its place. -/
 open Aeneas Aeneas.Std Result
 namespace CacheSeal
-open CacheImage CacheClaims CacheFields CacheWrites CacheChecks CacheRows CacheFound CacheEncode bald_input_cache_format
+open CacheImage CacheClaims CacheFields CacheWrites CacheChecks CacheRows CacheFound CacheEncode bald_input_cache_writer bald_input_cache_writer.bald_input_cache_format
 set_option linter.unusedSimpArgs false
 variable {σ : Type} [Foreign σ] [Calls σ]
 

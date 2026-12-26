@@ -697,6 +697,7 @@ theorem slots_there {q : Inputs (σ := σ)} {slots l} {f : Found} {m : Later (σ
          exact bind_ok.mpr ⟨_,rfl,bind_ok.mpr ⟨c,run,reads (by simp at is; omega)⟩⟩)
       | exact bind_ok.mpr ⟨_,rfl,bind_ok.mpr ⟨_,rfl,reads (by rw [wrapped_less rfl (by omega),wide])⟩⟩
 
+omit [Calls σ] in
 /-- Sorting the tables that are read later keeps their targets. -/
 theorem lazy_ok {storage : bald_input_storage.LinkStorage (σ := σ)} {v : alloc.vec.Vec (lazy.LazyRelocations (σ := σ))} {r}
     (h : keep_lazy (σ := σ) storage v = ok r) : ∀ z ∈ r.val, z ∈ v.val := by

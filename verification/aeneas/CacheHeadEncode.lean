@@ -4,7 +4,7 @@ import CacheEncode
 /-! The header of a cache as the shipped code writes it. -/
 open Aeneas Aeneas.Std Result
 namespace CacheHeadEncode
-open CacheImage CacheClaims CacheFields CacheWrites CacheChecks CacheDigest CacheHead CacheKeys bald_input_cache_format
+open CacheImage CacheClaims CacheFields CacheWrites CacheChecks CacheDigest CacheHead CacheKeys bald_input_cache_writer bald_input_cache_writer.bald_input_cache_format
 set_option linter.unusedSimpArgs false
 variable {σ : Type} [Foreign σ] [Calls σ]
 
@@ -37,7 +37,7 @@ theorem header_written {hash : Checksum} (is : Checks σ hash) {exe : Std.U64} (
   have l1 : d1.val.length = d.val.length := by rw [e1,put_length]
   -- The other fields.
   obtain ⟨rev,rrun,low,high⟩ := _root_.bald_input_cache_check.revision_written h.elf_state
-  have rrun : _root_.bald_input_cache_format.bald_input_cache_check.revision_bytes h.elf_state = ok rev := rrun
+  have rrun : _root_.bald_input_cache_writer.bald_input_cache_check.revision_bytes h.elf_state = ok rev := rrun
   obtain ⟨churn,crun,cv⟩ := churn_written h.strict_churn
   obtain ⟨out,orun,ov,og⟩ := output_exact h.output
   obtain ⟨e60,add60,wadd60,v60⟩ := Straight.plusSize 44#usize 16#usize (by scalar_tac)

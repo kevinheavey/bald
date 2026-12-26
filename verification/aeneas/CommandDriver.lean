@@ -198,10 +198,11 @@ instance world : Foreign Unit where
   type11 := Unit
   type12 := Unit
   type13 := Unit
-  function0 := ok ()
+  function0 s := ok (.Ok (),s)
   function1 := ok ()
   function2 := ok ()
   function3 := ok ()
+  function4 := ok ()
 
 theorem begins : ∃ s : bald_args_state.ParseState (σ := Unit), bald_args_state.ParseState.Insts.CoreDefaultDefault.default = ok s := by
   obtain ⟨_,i,_⟩ := CommandStart.input
@@ -221,7 +222,7 @@ theorem begins : ∃ s : bald_args_state.ParseState (σ := Unit), bald_args_stat
     bald_args_pe.PeArgs.Insts.CoreDefaultDefault.default,bald_args_pe.entry.Request.Insts.CoreDefaultDefault.default,
     bald_args_state.pe_sizes.SizeErrors.Insts.CoreDefaultDefault.default,bald_args_last_wins.Deferred.Insts.CoreDefaultDefault.default,
     core.default.DefaultBool.default,core.option.Option.Insts.CoreDefaultDefault.default,alloc.vec.Vec.Insts.CoreDefaultDefault.default,
-    Foreign.function0,Foreign.function1,Foreign.function2]
+    Foreign.function1,Foreign.function2,Foreign.function3]
 
 /-- **All assumptions about the driver hold together.** -/
 theorem driver_possible : Nonempty (CommandClaim.Driver Unit) := by

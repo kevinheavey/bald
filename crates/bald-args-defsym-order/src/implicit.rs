@@ -2,7 +2,7 @@ use anyhow::{Context, Result};
 use bald_args_elf::ElfArgs;
 use bald_args_state::ElfDynamicState;
 use bald_args_values::DefsymRhs;
-use bald_input_script::{CliScriptEvent, ImplicitScript};
+use bald_input_script::{CliScriptEvent, CliScriptOrder, ImplicitScript};
 use bald_script_expr::{Assign, AssignId, DataCommandId, Expr};
 use bald_script_sections::{Command, SecCommand, Sections};
 
@@ -20,18 +20,19 @@ pub fn before_script(state: &mut ElfDynamicState) {
     bald_input_script::cli::start(&mut state.cli_script_order, state.args.defsyms.len());
 }
 
-pub fn snapshot(sections: &mut Option<Sections>, state: &mut ElfDynamicState) {
-    let freeze = sections.is_some() || !state.defsym_order.is_empty();
-    let Some(order) = &mut state.cli_script_order else {
-        return;
-    };
+pub fn snapshot(
+    sections: &mut Option<Sections>,
+    slot: &mut Option<Box<CliScriptOrder>>,
+    (values, ordered): (&[(String, u64)], bool),
+) {
+    let Some(order) = slot else { return };
     let mut definitions = false;
     for (_, event) in &mut order.events {
         match event {
             CliScriptEvent::Absolute(index) => {
                 definitions = true;
-                if freeze {
-                    let (name, value) = &state.args.defsyms[*index];
+                if ordered || sections.is_some() {
+                    let (name, value) = &values[*index];
                     *event = CliScriptEvent::Frozen(Box::new(Assign {
                         wrapped_name: None,
                         id: AssignId::from_u32(0),
@@ -66,7 +67,7 @@ pub fn snapshot(sections: &mut Option<Sections>, state: &mut ElfDynamicState) {
     if definitions || !order.memory.is_empty() || sections.as_ref().is_some_and(positional_provides) {
         order.original_sections.clone_from(sections);
     } else if sections.is_none() && order.entry_position.is_none() {
-        state.cli_script_order = None;
+        *slot = None;
     }
 }
 

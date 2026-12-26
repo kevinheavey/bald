@@ -7,7 +7,7 @@ set_option maxRecDepth 100000
 set_option maxHeartbeats 0
 set_option cbv.maxSteps 100000000
 /-- The program that the command asks for. -/
-noncomputable def program : SystemLink.Meaning.Selection := ⟨fate.options,fate.link,atoms.toArray,.ofList (System.named inputs fate.link)⟩
+noncomputable def program : SystemLink.Meaning.Selection := ⟨fate.options,fate.link,atoms.toArray,.ofList (System.named inputs fate.link),[]⟩
 theorem programs : go (System.program j1) files = .ok program := by
   unfold System.program
   simp only [go_bind,opens,ok_bind,go_lift,informs]
@@ -50,8 +50,10 @@ noncomputable def stateOf : Command.State := match parsed with | .ok s => s | .e
 theorem interprets : (Command.interpret args : Snapshot _).run files = .ok stateOf := by kernel_rfl
 theorem job_ : stateOf.job = j1 := by kernel_rfl
 theorem given : ∀ o ∈ stateOf.job.given, o ∉ unshared := by
-  have g : stateOf.job.given = ["--static","--pie","--no-dynamic-linker","--z","-z noexecstack","--output"] := by kernel_rfl
-  rw [g]; decide +kernel
+  have none_ : stateOf.job.given.all (fun o => !unshared.contains o) = true := by decide +kernel
+  intro o mem no
+  have := List.all_eq_true.mp none_ o mem
+  simp [no] at this
 theorem hands : Hands files args j1 := by
   have h : Hands files args stateOf.job := .intro words_ plugged interprets given (by kernel_rfl) (by rw [show stateOf.job.options.flavor = some .gnu from by kernel_rfl]; decide)
     (.inl (by rw [show stateOf.job.kind = .staticPie from by kernel_rfl]; decide))

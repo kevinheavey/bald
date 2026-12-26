@@ -14,7 +14,7 @@ impl<'link> SectionSizes<'link> {
     // A call of its own: inlined into the parser, the loop takes twice the instructions.
     #[inline(never)]
     pub fn record(headers: &[Shdr], out: &'link mut [u16]) -> Self {
-        let address = headers.as_ptr() as usize;
+        let address = headers.as_ptr().addr();
         if out.len() != headers.len() {
             return Self { headers: address, sizes: &[] };
         }
@@ -27,6 +27,6 @@ impl<'link> SectionSizes<'link> {
     /// The sizes, if they describe exactly `headers`.
     #[inline]
     pub fn for_headers(self, headers: &[Shdr]) -> Option<&'link [u16]> {
-        (self.headers == headers.as_ptr() as usize && self.sizes.len() == headers.len()).then_some(self.sizes)
+        (self.headers == headers.as_ptr().addr() && self.sizes.len() == headers.len()).then_some(self.sizes)
     }
 }

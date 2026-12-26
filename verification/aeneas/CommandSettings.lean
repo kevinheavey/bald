@@ -191,6 +191,9 @@ def chose : Choice → State → LinkObjects.ResultOf State
   | .Packing on, s => pure (s.output' ({· with packRelative := on}))
   | .Commons .None, _ => invalid "no word asks for this"
   | .Commons _, s | .Mangled _, s => pure s
+  | .Sections .SortByName, s => pure (s.loading ({· with order := some .name}))
+  | .Sections .SortByAlignment, s => pure (s.loading ({· with order := some .alignment}))
+  | .Sections _, _ => invalid "no word asks for this"
   | .Base address, s => pure (s.loading ({· with base := some address.val}))
   | .Text address, s => pure (s.loading fun l => {l with starts := (".text",address.val)::l.starts})
   | .Data address, s => pure (s.loading fun l => {l with starts := (".data",address.val)::l.starts})
@@ -206,7 +209,7 @@ theorem read_choice {w x : String} {c} (h : choice w x = some c) :
   replace option := lookup_mem option
   replace value := lookup_mem value
   simp only [choices,List.mem_cons,Prod.mk.injEq,List.not_mem_nil,or_false] at option
-  obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := option <;>
+  obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := option <;>
     simp only [List.mem_cons,Prod.mk.injEq,List.not_mem_nil,or_false] at value
   · obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := value
     · equal "icf=none", "icf", "none"
@@ -252,6 +255,9 @@ theorem read_choice {w x : String} {c} (h : choice w x = some c) :
   · obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := value
     · equal "sort-common=descending", "sort-common", "descending"
     · equal "sort-common=ascending", "sort-common", "ascending"
+  · obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := value
+    · equal "sort-section=name", "sort-section", "name"
+    · equal "sort-section=alignment", "sort-section", "alignment"
 
 /-- What the reference does for the options in `bases`. LLD's flavor reads a decimal number after `--image-base`. -/
 def based (w : String) (s : State) (x : String) : LinkObjects.ResultOf State := do

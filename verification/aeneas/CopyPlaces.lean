@@ -35,7 +35,7 @@ structure Room (scripted : Bool) (before after : OutSecs) (k : OutputSectionId) 
   first : before.secs.val.length ≤ k.val → a.val < r.alignment.val
 
 /-- The section where a room goes. -/
-private theorem home {out : OutSecs} (mode : out.append_descriptions = false) (names : Names out) (room : out.secs.val.length < 2^32) (n : Slice Std.U8) (f : Std.U64) (t : Std.U32) (kind : Flat n t) :
+theorem home {out : OutSecs} (mode : out.append_descriptions = false) (names : Names out) (room : out.secs.val.length < 2^32) (n : Slice Std.U8) (f : Std.U64) (t : Std.U32) (kind : Flat n t) :
     Every (out.get_default_sec n f t) fun r => Found out r.2 n f t r.1 := by
   unfold OutSecs.get_default_sec
   simp only [mode,Bool.false_eq_true,ite_false]

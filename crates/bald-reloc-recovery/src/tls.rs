@@ -1,3 +1,4 @@
+use bald_elf_types::Arch;
 use bald_input_types::{FileRef, GlobalId, SectionRelocationId};
 use bald_resolve_types::{Definition, Resolution};
 
@@ -45,20 +46,40 @@ pub fn retain(
     sites: &mut Vec<SectionRelocationId>,
 ) {
     let object = files[file];
-    let arch = bald_elf_types::Arch::from_machine(object.e_machine);
-    sites.retain(|site| {
-        let relocation = object.relas_for(site.section().index()).unwrap().at(site.relocation().index());
-        // Absolute IE operands name the GOT slot and still need load bias.
-        if arch.is_some_and(|arch| bald_reloc::got_address_site(arch, relocation.rtype())) {
-            return true;
-        }
-        let symbol = relocation.sym() as usize;
-        let tls = if symbol < object.first_global {
-            object.symbols[symbol].sym_type() == bald_elf_types::STT_TLS
-        } else {
-            let global = resolution.file_globals[file][symbol - object.first_global];
-            tls_global(files, resolution, global_flags, global.index())
-        };
-        !tls
-    });
+    // Only these have absolute IE operands.
+    let slots = match Arch::from_machine(object.e_machine) {
+        Some(arch @ (Arch::X86 | Arch::S390x)) => Some(arch),
+        _ => None,
+    };
+    let words = Words { files, resolution, global_flags, file, object, slots };
+    sites.retain(|site| !names_offset(&words, site));
+}
+
+/// The absolute words of one file.
+struct Words<'a, 'link> {
+    files: &'a [FileRef<'link>],
+    resolution: &'a Resolution<'link>,
+    global_flags: &'a [u8],
+    file: usize,
+    object: FileRef<'link>,
+    /// The architecture, if a word can name a GOT slot.
+    slots: Option<Arch>,
+}
+
+/// Whether the word at `site` holds the offset of a non-interposable TLS symbol.
+#[inline(always)]
+fn names_offset(words: &Words, site: &SectionRelocationId) -> bool {
+    let object = words.object;
+    let relocation = object.relas_for(site.section().index()).unwrap().at(site.relocation().index());
+    // Absolute IE operands name the GOT slot and still need load bias.
+    if words.slots.is_some_and(|arch| bald_reloc::got_address_site(arch, relocation.rtype())) {
+        return false;
+    }
+    let symbol = relocation.sym() as usize;
+    if symbol < object.first_global {
+        object.symbols[symbol].sym_type() == bald_elf_types::STT_TLS
+    } else {
+        let global = words.resolution.file_globals[words.file][symbol - object.first_global];
+        tls_global(words.files, words.resolution, words.global_flags, global.index())
+    }
 }

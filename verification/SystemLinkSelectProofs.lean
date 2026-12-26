@@ -236,15 +236,26 @@ def Open (base : Summary Claim) (needs : List Demand) (es : List Entered) (name 
   (∀ s ∈ base :: es.map Entered.summary, ∀ o ∈ s.offers, o.name ≠ name) ∧
     ∃ d, (d ∈ needs ∨ ∃ e ∈ es, d ∈ e.summary.demands) ∧ d.name = name ∧ d.pulls = true
 
+/-- A file that is already there wants this name from the same output. -/
+def Sheltered (es : List Entered) (name : String) : Prop :=
+  ∃ f ∈ es.filterMap Entered.object?, ∃ s ∈ f.2.1.symbols, (s.location == .undefined) = true ∧ s.visibility ≠ 0 ∧ s.name = name
+
+theorem History.sheltered_iff (h : History base needs c es) (name : String) : c.sheltered name = true ↔ Sheltered es name := by
+  unfold sheltered Sheltered
+  rw [← Array.any_toList,h.files,List.any_map,List.any_eq_true]
+  refine exists_congr fun f => and_congr_right fun _ => ?_
+  simp only [Function.comp_apply,Array.any_eq_true',Bool.and_eq_true,bne_iff_ne,beq_iff_eq,and_assoc]
+
 /-- An archive member supplies a missing name. A library has a new SONAME, and
-is either wanted in any case or supplies a missing name. That a library asks
+is either wanted in any case or supplies a missing name that no file wants from
+the same output. That a library asks
 for the name counts only if no library names this one itself. -/
 def Reason (base : Summary Claim) (needs : List Demand) (es : List Entered) : Candidate → Prop
   | .object _ always s => always = true ∨ ∃ o ∈ s.offers, Open base needs es o.name
   | .shared lib always s => (∀ l ∈ es.filterMap Entered.library?, l.soname ≠ lib.soname) ∧ (always = true ∨
       ∃ o ∈ s.offers, Open base needs es o.name ∧
         ((∃ d, (d ∈ needs ∨ ∃ e ∈ es, d ∈ e.summary.demands) ∧ d.name = o.name ∧ d.strict = true) ∨
-          ∀ l ∈ es.filterMap Entered.library?, lib.soname ∉ l.needed))
+          ∀ l ∈ es.filterMap Entered.library?, lib.soname ∉ l.needed) ∧ ¬Sheltered es o.name)
 
 /-- The offers of one name, and which of them wins. -/
 def Leads (multiple : Bool) (base : Summary Claim) (es : List Entered) (name : String) (claim : Claim) : Prop :=
@@ -282,8 +293,8 @@ theorem History.wants_iff (h : History base needs c es) (x : Candidate) : c.want
     rw [← h.open_iff,← strict]
     have named : (!c.libraries.any (·.needed.contains lib.soname)) = true ↔ ∀ l ∈ es.filterMap Entered.library?, lib.soname ∉ l.needed := by
       rw [Bool.not_eq_true',← Bool.not_eq_true,libs]; simp
-    rw [← named]
-    cases c.table.find? o.name <;> simp only [Option.any_some,Option.any_none,Bool.and_eq_true,Bool.or_eq_true,Bool.false_eq_true,false_and]
+    rw [← named,← h.sheltered_iff,Bool.not_eq_true,← Bool.not_eq_true']
+    cases c.table.find? o.name <;> simp only [Option.any_some,Option.any_none,Bool.and_eq_true,Bool.or_eq_true,Bool.false_eq_true,false_and,and_assoc]
 
 theorem History.initializes_iff (h : History base needs c es) (x : Candidate) :
     c.initializes x = true ↔ Initializes c.multiple base es x := by
@@ -632,7 +643,7 @@ theorem Reason.more {base : Summary Claim} {needs more : List Demand} (sub : ∀
       ∃ d, (d ∈ more ∨ ∃ e ∈ es, d ∈ e.summary.demands) ∧ d.name = n ∧ p d := fun ⟨d,h,rest⟩ => ⟨d,h.imp_left (sub d),rest⟩
   cases x with
   | object => exact h.imp_right fun ⟨o,ho,free,asked⟩ => ⟨o,ho,free,wider asked⟩
-  | shared => exact ⟨h.1,h.2.imp_right fun ⟨o,ho,⟨free,asked⟩,why⟩ => ⟨o,ho,⟨free,wider asked⟩,why.imp_left wider⟩⟩
+  | shared => exact ⟨h.1,h.2.imp_right fun ⟨o,ho,⟨free,asked⟩,why⟩ => ⟨o,ho,⟨free,wider asked⟩,why.imp_left (Or.imp_left wider)⟩⟩
 
 /-- What a part of the walk adds: files for which `P` holds, each with its reason, and names that the command asks for. -/
 structure Gains (q : Request) (P : Candidate → Prop) (c d : Choosing) : Prop where

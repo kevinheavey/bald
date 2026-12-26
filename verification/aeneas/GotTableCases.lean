@@ -102,4 +102,25 @@ def LinkGathers : Option (List Nat × List Nat × List Nat) :=
   | .ok (some _,flags,t,_) => some (t.keys.val.map number,t.canonical.keys.map number,flags.val.map (·.val))
   | _ => none
 
+private instance : ForeignCalls Unit := ⟨fun _ _ _ _ _ => fail .panic⟩
+
+/-- Two files whose second uses an address again that the first uses. A file between them needs no GOT. -/
+def LinkWords : Option (List Nat × Nat) :=
+  let asks (l : alloc.vec.Vec bald_got_key.GotEntry) : bald_reloc_scan.ScanResult := { notes 1 false with got := l }
+  let once : core.ops.function.FnOnce Unit bald_input_types.GlobalId Bool := ⟨fun _ _ => ok false⟩
+  let none_ : core.ops.function.Fn Unit bald_input_types.GlobalId Bool := ⟨⟨once,fun _ _ => ok (false,())⟩,fun _ _ => ok false⟩
+  match (got.merge_files none_ (table none) (.from [asks (.from [address 3,.TlsIndex (.Global (global 3))] (by simp; scalar_tac)),notes 1 false,asks (.from [address 3,address 4] (by simp; scalar_tac))] (by simp; scalar_tac))
+      (.from [] (by simp),IfuncOrigins.resolution,.from [0#u8,0#u8,0#u8,0#u8,0#u8] (by simp; scalar_tac),⟨⟨[]⟩,.new _,⟨[]⟩,⟨[]⟩⟩) (.X86_64,false,false,false,false) ()).match with
+  | .ok (.Ok (),t) => some (shown t)
+  | _ => none
+
+/-- Three names with a slot each, of which the first and the last have one origin: the slots of the names, and the first names of the slots. -/
+def SlotsJoined : Option (List Nat × List Nat) :=
+  let origin : bald_got_key.GotTarget → Option Std.U32 := fun t => if number t = 2 then some 5#u32 else some 4#u32
+  let finds : core.ops.function.FnMut Unit bald_got_key.GotTarget (Option Std.U32) := ⟨⟨fun _ t => ok (origin t)⟩,fun _ t => ok (origin t,())⟩
+  let numbers : core.cmp.Eq Std.U32 := ⟨⟨fun a b => ok (decide (a = b)),fun a b => ok (decide (a ≠ b))⟩,fun _ => ok ()⟩
+  match (lld.unify_origins numbers ⟨fun _ _ s => ok s⟩ finds ⟨⟨[(target 1,0#u32),(target 2,1#u32),(target 3,2#u32)]⟩,.from [target 1,target 2,target 3] (by simp; scalar_tac),⟨[]⟩,⟨[]⟩⟩ ()).match with
+  | .ok t => some (t.slots.entries.map (·.2.val),t.keys.val.map number)
+  | _ => none
+
 end GotTableCases

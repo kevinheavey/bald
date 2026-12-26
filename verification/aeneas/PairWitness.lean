@@ -225,6 +225,12 @@ theorem heads (k i : Nat) : Heads archives k i ↔ Gives archives k i := by
   rcases (gives k i).mp g with ⟨rfl, rfl | rfl⟩ | ⟨rfl, rfl⟩ <;> rcases (gives _ _).mp gj with ⟨h, rfl | rfl⟩ | ⟨h, rfl⟩ <;>
     first | omega | (rw [starts_, starts_] at same; simp [first] at same)
 
+/-- No shared library has a name of the link. -/
+theorem unshared : SeedNeeds.Unshared archives.base two := by
+  intro r s h
+  simp [archives, table, vec, nameRef, one, two, pair] at h
+  omega
+
 theorem built (x y : Std.U8) : Built archives (table x y) where
   plain := rfl
   versions := rfl
@@ -263,6 +269,8 @@ theorem built (x y : Std.U8) : Built archives (table x y) where
     rcases (gives _ _).mp gi with ⟨rfl, rfl | rfl⟩ | ⟨rfl, rfl⟩ <;> rcases (gives _ _).mp gj with ⟨h, rfl | rfl⟩ | ⟨h, rfl⟩ <;>
       first | rfl | (exfalso; simp [first] at same; done) | cases h
   order := rfl
+  shared k e he := by
+    refine iff_of_true (fun r s h => ?_) fun r s h => ?_ <;> rcases entries he with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> simp [archives, table, vec, nameRef, one, two, pair] at h <;> omega
   steady k e i p he hp := by
     have lt : i.val < 4 := by rcases files hp with ⟨h, -⟩ | ⟨h, -⟩ | ⟨h, -⟩ | ⟨h, -⟩ <;> omega
     rcases entries he with ⟨-, rfl⟩ | ⟨-, rfl⟩
@@ -284,7 +292,7 @@ theorem starts_at : At archives (table 0#u8 0#u8) [user] (flags false false fals
     all_goals
       unfold SeedNeeds.Records SeedNeeds.bytes
       rw [show SeedNeeds.label q = label q.entry from rfl, e]
-      refine ⟨by decide, ?_⟩
+      refine ⟨by decide, _, 0, ?_, Nat.max_eq_left (Nat.zero_le _)⟩
       simp [table, vec, label, nameRef, one, two, pair, SeedNeeds.strongest, user, object]
   inside i o h := by rcases members_ h with ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ <;> simp [flags]
   flag i o h := by rcases members_ h with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> simp [flags, user, near, far, last, object]
@@ -408,7 +416,7 @@ theorem written (t : LazyTable) (e : EntryRef) (asks : List EntryRef) (h : asks.
   · simp at h
 
 theorem reads_row (e : EntryRef) (asks : List EntryRef) (h : asks.length < 2) (ds : List Demand) (same : asks.map some = ds.map fun d => archives.entry d.ref.key)
-    (l : List Std.Usize) (rows : l.map (·.val) = ScanAppend.rowsOf (row e asks h) none) : AppendRows.Reads archives (row e asks h).1 (row e asks h).2.2 l ds := by
+    (l : List Std.Usize) (rows : l.map (·.val) = ScanAppend.rowsOf (row e asks h) none) : AppendRows.Reads archives (row e asks h).1 (row e asks h).2.1 (row e asks h).2.2 l ds := by
   rcases asks with - | ⟨a, - | ⟨b, bs⟩⟩
   · have : ScanAppend.rowsOf (row e [] h) none = [0] := by simp [ScanAppend.rowsOf, row]
     rw [this] at rows
@@ -433,7 +441,7 @@ theorem reads_row (e : EntryRef) (asks : List EntryRef) (h : asks.length < 2) (d
         have e1 : r' = 1#usize := UScalar.eq_of_val_eq rows.2
         subst e0; subst e1
         exact .skip (x := .StrongDef (spelling e)) (o := some e) (by simp [Slice.index_usize, row]) trivial (by simp [Slice.index_usize, row])
-          (.ask (spelt := spelling a) (by simp [Slice.index_usize, row]) (by rw [mine]; simp [Slice.index_usize, row]) .nil)
+          (.ask (spelt := spelling a) (by simp [Slice.index_usize, row]) (by rw [mine]; simp [Slice.index_usize, row]) (fun h => by obtain ⟨m, hm, -⟩ := h; simp [row] at hm) .nil)
       · simp at rows
     · simp at same
   · simp at h

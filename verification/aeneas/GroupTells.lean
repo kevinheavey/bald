@@ -406,13 +406,14 @@ theorem tracks {M R : Type} {members : core.ops.function.Fn M Std.Usize (Option 
     exact ⟨rfl, tells', same.events m acts⟩
 #print axioms tracks
 
-/-- Before the scan, the tracker has read nothing. No name comes from the command line alone. -/
-theorem begins {base : GroupPasses} (eager : base.eager = E) (read : base.read.val = 0) (d : base.deferred = some ⟨0#usize, alloc.vec.Vec.new _⟩) (flags : base.flags.entries = []) (changed : base.changed.keys = []) :
-    Keeps (σ := σ) num a place E (.All base) ⟨fun _ => {}, fun _ _ => False⟩ none := by
+/-- Before the scan, the tracker has read nothing. It has only the names of the command line. -/
+theorem begins {base : GroupPasses} (eager : base.eager = E) (read : base.read.val = 0) (d : base.deferred = some ⟨0#usize, alloc.vec.Vec.new _⟩) (changed : base.changed.keys = [])
+    (inj : ∀ a b, num a = num b → a = b) (flags : ∀ e ∈ base.flags.entries, e.2 = bald_resolve_group_growing.SEEN) :
+    Keeps (σ := σ) num a place E (.All base) (GroupCalm.rooted (base.flags.entries.map fun e => num (GroupNotes.text e.1))) none := by
   have zero : cutAt E none = 0 := by
     show (E.val.takeWhile fun _ => false).length = 0
     cases E.val <;> rfl
-  refine ⟨base, ⟨fun _ => {}, fun _ _ => False⟩, rfl, ?_, ⟨fun _ => rfl, fun _ _ _ _ => Iff.rfl⟩⟩
+  refine ⟨base, GroupCalm.rooted _, rfl, ?_, ⟨fun _ => rfl, fun _ _ _ _ => Iff.rfl⟩⟩
   rw [zero]
   refine ⟨eager, Nat.zero_le _, ?_⟩
   rw [d]
@@ -420,7 +421,22 @@ theorem begins {base : GroupPasses} (eager : base.eager = E) (read : base.read.v
   · rw [read]
     show GroupNotes.replays (GroupNotes.part E 0 0) base = _
     rw [GroupNotes.part_none E (Nat.le_refl _)]; rfl
-  · unfold GroupNotes.look; rw [flags]; exact GroupNotes.fits_none
-  · rw [changed]; simp
+  · show GroupNotes.Fits (GroupNotes.look _ n) (if num n ∈ _ then _ else _) = true
+    have found := List.find?_isSome (p := fun e : GroupNotes.Key × Std.U8 => decide (n = GroupNotes.text e.1)) (xs := base.flags.entries)
+    unfold GroupNotes.look
+    cases h : base.flags.entries.find? fun e => decide (n = GroupNotes.text e.1) with
+    | none =>
+      rw [ite_eq_right fun m => ?_]
+      · exact GroupNotes.fits_none
+      · obtain ⟨e, he, k⟩ := List.mem_map.mp m
+        have := found.mpr ⟨e, he, by simpa using (inj _ _ k).symm⟩
+        rw [h] at this; cases this
+    | some e =>
+      have own : n = GroupNotes.text e.1 := by simpa using List.find?_some h
+      rw [ite_eq_left (List.mem_map.mpr ⟨e, List.mem_of_find?_eq_some h, by rw [← own]⟩)]
+      show GroupNotes.Fits e.2 _ = true
+      rw [flags e (List.mem_of_find?_eq_some h)]
+      exact GroupNotes.fits_seen
+  · rw [changed]; simp [GroupCalm.rooted]
 
 end GroupTells

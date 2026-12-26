@@ -1,3 +1,4 @@
+pub mod own_sections;
 use bald_elf_types::{SHF_ALLOC, SHF_EXCLUDE, SHF_EXECINSTR, SHF_GROUP, SHF_TLS, SHF_WRITE, SHT_NOTE, SHT_PROGBITS};
 use bald_gnu_section_policy::{array_type, nonallocated_output_type};
 use bald_input_types::InputSectionId;

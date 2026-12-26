@@ -148,6 +148,10 @@ def Binds {O : Type} (inst : order.Others (σ := σ) O) (spell : bald_global_nam
   ∀ {s sh gs v r}, inst.bind s sh gs v = ok r → r.1 = sh ∧ r.2.1.val.length = gs.val.length ∧
     ∀ (i : Nat) g, gs.val[i]? = some g → ∃ g', r.2.1.val[i]? = some g' ∧ Left spell may must g g'
 
+/-- The step for undefined names forgets no strong reference. -/
+def Keeps {O : Type} (inst : order.Others (σ := σ) O) : Prop :=
+  ∀ {s sh gs v r}, inst.bind s sh gs v = ok r → ∀ (i : Nat) g g', gs.val[i]? = some g → r.2.1.val[i]? = some g' → g.strong ≠ 0#u32 → g'.strong ≠ 0#u32
+
 /-- GNU ld's default bounds. -/
 def Three (n : List Nat) : Prop := n ∈ ["_edata","__bss_start","_end"].map LinkReserved.ascii
 
@@ -229,13 +233,15 @@ private theorem taken (finds : Finds look spell keys) {O : Type} {inst : order.O
     refine ⟨[bytes DATA_END,bytes BSS_START,bytes IMAGE_END],by simp,fun n => by rw [spelled,Three]; simp,?_,bounds_numbered finds few tabled first⟩
     exact (bounds_exact finds few tabled (by simp only [DATA_END,BSS_START,IMAGE_END]; decide) first).1
 
-/-- The final definition of every name, whatever the inputs define. Each name of `-u` is in the table. -/
+/-- The final definition of every name, whatever the inputs define. Each name of `-u` is in the table. A strong reference stays. -/
 theorem settled (finds : Finds look spell keys) {O : Type} {inst : order.Others (σ := σ) O} (idle : Idle inst) {may must} (binds : Binds inst spell may must)
     {plan : order.Plan} {arena shards values s r} {gs : alloc.vec.Vec (Global (σ := σ))}
     (few : gs.val.length + 3 + plan.numbers.val.length + plan.forced.val.length < 2^32) (tabled : Tabled look spell shards gs.val)
     (ran : order.settle inst arena shards gs values keys plan s = ok r) :
     Settled look spell may must plan.bounds (rows plan.numbers.val) shards gs.val r.2.1 r.2.2.1.val ∧
-      ∀ n ∈ plan.forced.val.map written, ∃ g, At look r.2.1 r.2.2.1.val n = some g := by
+      (∀ n ∈ plan.forced.val.map written, ∃ g, At look r.2.1 r.2.2.1.val n = some g) ∧
+      (Keeps inst → ∀ n g g', (plan.bounds = true → ¬ Three n) → latest (rows plan.numbers.val) n = none → At look shards gs.val n = some g → g.strong ≠ 0#u32 →
+        At look r.2.1 r.2.2.1.val n = some g' → g'.strong ≠ 0#u32) := by
   unfold order.settle at ran
   obtain ⟨⟨ids,sh1,gs1,s1⟩,take,ran⟩ := unbind ran
   simp only [uncurry] at ran
@@ -273,7 +279,9 @@ theorem settled (finds : Finds look spell keys) {O : Type} {inst : order.Others 
   obtain ⟨size9,ends⟩ := define_loop (alloc.vec.Vec.deref ids) ids.val 0 _ _ (by simp [alloc.vec.Vec.deref]) last
   rw [e]
   change Settled look spell may must plan.bounds (rows plan.numbers.val) shards gs.val sh6 gs9.val ∧
-    ∀ n ∈ plan.forced.val.map written, ∃ g, At look sh6 gs9.val n = some g
+    (∀ n ∈ plan.forced.val.map written, ∃ g, At look sh6 gs9.val n = some g) ∧
+      (Keeps inst → ∀ n g g', (plan.bounds = true → ¬ Three n) → latest (rows plan.numbers.val) n = none → At look shards gs.val n = some g → g.strong ≠ 0#u32 →
+        At look sh6 gs9.val n = some g' → g'.strong ≠ 0#u32)
   have steady : ∀ m i, look sh2 m = some i → look sh6 m = some i := fun m i h => third.numbers _ _ (second.numbers _ _ h)
   have listed : ∀ n i, look sh6 n = some i → (i ∈ ids.val.map number ↔ n ∈ names) := by
     intro n i l
@@ -340,7 +348,16 @@ theorem settled (finds : Finds look spell keys) {O : Type} {inst : order.Others 
       · exact .inr (.inl h)
     · exact .inr (.inr (.inl ⟨d,by rw [← named]; exact may_⟩))
     · exact .inr (.inr (.inr d))
-  refine ⟨?_,fun n m => ?_⟩
+  refine ⟨?_,fun n m => ?_,fun keeps n g g' free value at_ needs at9' => ?_⟩
+  rotate_left 2
+  · have at3 : At look sh4 gs4.val n = some g := by rw [second.others n value,first.others n (stop free)]; exact at_
+    obtain ⟨g5,at5,_,_,still⟩ := third.kept n g at3
+    obtain ⟨i,l,here⟩ := at_split at5
+    obtain ⟨g7,h7,_⟩ := left i g5 here
+    have := ends i g7 h7
+    simp only [listed n i l,stop free,ite_false] at this
+    obtain rfl := Option.some.inj (at9'.symm.trans (at_join l this))
+    exact keeps bind_ i g5 _ here h7 (still needs)
   rotate_left
   · obtain ⟨g,at_,_⟩ := third.needed n m
     obtain ⟨g7,_,at9⟩ := finish n g at_

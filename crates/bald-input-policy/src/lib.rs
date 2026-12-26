@@ -82,7 +82,11 @@ pub struct NameKeys {
 pub type SectionHinter = fn(&bald_elf_abi::Shdr, &[u8], u16, &str, bool) -> u32;
 
 /// A name's version-script class as a nonzero code (see `bald_version_script`).
-pub type NameClassifier = Box<dyn Fn(&[u8]) -> u32 + Send + Sync>;
+pub type NameClass = dyn Fn(&[u8]) -> u32 + Send + Sync;
+
+/// The link's [`NameClass`]. A type of its own keeps the trait object out of
+/// `ParsePolicy` in the Lean translation.
+pub struct NameClassifier(pub Box<NameClass>);
 
 /// OS- and processor-specific symbol bindings remain valid extensions.
 #[inline]

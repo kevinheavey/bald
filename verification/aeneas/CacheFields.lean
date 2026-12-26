@@ -1,10 +1,10 @@
-import InputCacheFormat
+import InputCacheWriter
 import CacheImage
 
 /-! Fields and regions of a cache file as the shipped code reads them, in the terms of `CacheImage`. -/
 open Aeneas Aeneas.Std Result
 namespace CacheFields
-open CacheImage bald_input_cache_format
+open CacheImage bald_input_cache_writer bald_input_cache_writer.bald_input_cache_format
 set_option linter.unusedSimpArgs false
 
 theorem below : ∀ l : List Std.U8, Stub.unsigned l < 256 ^ l.length

@@ -4,7 +4,7 @@ import CacheRows
 /-! An entry as the shipped code writes it. -/
 open Aeneas Aeneas.Std Result
 namespace CacheEncode
-open CacheImage CacheFields CacheWrites CacheRows bald_input_cache_format
+open CacheImage CacheFields CacheWrites CacheRows bald_input_cache_writer bald_input_cache_writer.bald_input_cache_format
 set_option linter.unusedSimpArgs false
 
 /-- Lengths and counts have 32 bits in the file. A longer one makes the writer give up. -/

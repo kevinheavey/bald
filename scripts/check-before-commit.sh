@@ -62,6 +62,7 @@ echo "check-before-commit: check-crates-aeneas --check"
 python3 scripts/check-crates-aeneas.py --check || fail "the catalogs of scripts/check-crates-aeneas.py"
 python3 scripts/test_crates_aeneas.py 2> /dev/null || fail "scripts/test_crates_aeneas.py"
 python3 scripts/test_changed_proofs.py 2> /dev/null || fail "scripts/test_changed_proofs.py"
+python3 scripts/test_unshown.py 2> /dev/null || fail "scripts/test_unshown.py"
 
 # Only a note: whether the generated programs changed takes a build and the Aeneas fork to see.
 for branch in proofs main; do
