@@ -33,21 +33,6 @@ pub fn finish(
     opts: &bald_wasm_options::Options,
     map: Option<&[u8]>,
 ) -> Result<Reflow, Decline> {
-    let old_size = file.metadata().map_err(|e| e.to_string())?.len();
-    let resized = snapshot.files.iter().flat_map(|f| &f.members).any(|m| {
-        let MemberKind::Linked(object) = &m.kind else {
-            return false;
-        };
-        object.code.iter().any(|c| match c.chunk.place {
-            Place::At(at) => bodies.get(&at).is_some_and(|b| b.len() as u64 != c.span),
-            Place::Dead | Place::Fixed => false,
-        })
-    });
-    let moved_fields = fields.iter().any(|(&old, field)| old.0 != field.body.0 + field.offset.0);
-    if !resized && !moved_fields && snapshot.offsets.iter().all(|r| r.delta == r.previous_delta) {
-        writes.extend(bodies);
-        return Ok(Reflow { size: old_size, map: None });
-    }
     if snapshot.code_offsets {
         return Err(Decline::new(Kind::Capability, "CODE resizing needs refreshed function-offset relocations"));
     }

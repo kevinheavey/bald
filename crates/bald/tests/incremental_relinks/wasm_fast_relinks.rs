@@ -169,6 +169,30 @@ fn unchanged_relinks_leave_the_output_alone() {
     relink(&t, &[], Verdict::Null);
 }
 
+/// Edits within a slot leave the placement records in their file. The next
+/// edit must still find the new output, including after a relocation moves.
+#[cfg(unix)]
+#[test]
+fn in_slot_edits_only_restamp_the_snapshot() {
+    use std::os::unix::fs::MetadataExt;
+    let Some(t) = two_objects(&["--incremental", "--emit-relocs"]) else { return };
+    relink(&t, &[], Verdict::Full);
+    let path = t.path("out.wasm.cache.wasm-patch");
+    for (index, argument) in ["x", "x * 3", "x"].into_iter().enumerate() {
+        let source = VALUE_C.replace("helper(x)", &format!("helper({argument})"));
+        if index != 0 {
+            t.compile("value.c", &source, &["-O1", "-DVALUE=42"]);
+            relink(&t, &[], Verdict::Patch);
+        }
+        let snapshot = std::fs::File::open(&path).unwrap();
+        for value in [43, 42] {
+            t.compile("value.c", &source, &["-O1", &format!("-DVALUE={value}")]);
+            relink(&t, &[], Verdict::Patch);
+            assert_eq!(snapshot.metadata().unwrap().ino(), path.metadata().unwrap().ino());
+        }
+    }
+}
+
 #[test]
 fn edited_outputs_relink_and_deleted_maps_are_restored() {
     let Some(t) = two_objects(&[]) else { return };
@@ -320,6 +344,11 @@ fn archive_members_patch() {
     assert!(pack());
     relink(&t, &[], Verdict::Patch);
     t.compile("unused.c", unused, &["-O1", "-DUNUSED=2"]);
+    assert!(pack());
+    relink(&t, &[], Verdict::Patch);
+    // The first patch must have saved the new member hash. Otherwise a
+    // reversion looks unchanged and leaves VALUE=2 in the output.
+    t.compile("value.c", TABLE_C, &["-O1", "-DVALUE=1", "-DTABLE=1,2,3,4"]);
     assert!(pack());
     relink(&t, &[], Verdict::Patch);
     // Now it defines another name, which could change what the link selects.

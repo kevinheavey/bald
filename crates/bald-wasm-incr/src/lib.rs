@@ -66,6 +66,8 @@ pub fn patch<T>(
         bodies: &mut bodies,
         fields: &mut fields,
         offsets: &mut snapshot.offsets,
+        reframe: false,
+        member_changed: false,
     };
     for changed in &changes.files {
         let mut found = false;
@@ -77,8 +79,17 @@ pub fn patch<T>(
             return Err("a changed input is not one the snapshot recorded".into());
         }
     }
+    let renamed = changes.cache.rename.as_ref().map_or(&[][..], |rename| &rename.renamed[..]);
+    // Only reflow, new member hashes and renamed inputs change the records.
+    // A patch of a loose object often changes just the output stamp.
+    let restamp = !patch.reframe && !patch.member_changed && renamed.is_empty();
     let before = bald_input_cache_io::stat_path(&opts.module.output).map(|(_, id)| (id.size, id.mtime_ns));
-    let reframed = reflow::finish(&mut file, &mut snapshot, bodies, &mut writes, fields, opts, map)?;
+    let reframed = if patch.reframe {
+        reflow::finish(&mut file, &mut snapshot, bodies, &mut writes, fields, opts, map)?
+    } else {
+        writes.extend(bodies);
+        reflow::Reflow { size: identity.identity.size, map: None }
+    };
     let output_size = reframed.size;
     if writes.iter().any(|(at, bytes)| at.saturating_add(bytes.len() as u64) > output_size) {
         return Err("a patch lies outside the output".into());
@@ -92,7 +103,6 @@ pub fn patch<T>(
     write_staged(par, cache, &opts.module.output, file, &writes, output_size)?;
     let dirty: Vec<_> = (writes.iter()).map(|(at, bytes)| *at as usize..*at as usize + bytes.len()).collect();
     bald_fast_relink_commit::commit_foreign(par, cache, changes, &dirty);
-    snapshot.rename(changes.cache.rename.as_ref().map_or(&[][..], |rename| &rename.renamed[..]));
     if let Some(before) = before {
         let archives: Vec<(&str, &[u8])> = (changes.files.iter())
             .filter(|f| f.data.starts_with(bald_ar::ARCHIVE_MAGIC))
@@ -102,7 +112,12 @@ pub fn patch<T>(
     }
     // The snapshot names the output as the commit left it.
     match bald_output_stat::stat_output(&opts.module.output) {
+        Some(stat) if restamp => {
+            let after = OutputStamp::new(stat.identity, stat.change_ns);
+            bald_wasm_incr_snapshot::follow(&snapshot_path, snapshot.output, after, &[]);
+        }
         Some(stat) => {
+            snapshot.rename(renamed);
             snapshot.output = OutputStamp::new(stat.identity, stat.change_ns);
             if snapshot.save(&snapshot_path).is_none() {
                 let _ = std::fs::remove_file(&snapshot_path);
@@ -160,6 +175,8 @@ struct Patch<'a> {
     bodies: &'a mut std::collections::BTreeMap<u64, Vec<u8>>,
     fields: &'a mut bald_wasm_incr_reframe::Fields,
     offsets: &'a mut Vec<bald_wasm_incr_state::offsets::Reference>,
+    reframe: bool,
+    member_changed: bool,
 }
 
 impl Patch<'_> {
@@ -254,6 +271,7 @@ fn patch_member(patch: &mut Patch<'_>, record: &mut MemberRecord, name: &str, da
             patch_object(patch, object, &parsed)?;
         }
     }
+    patch.member_changed |= record.content != now;
     record.content = now;
     Ok(())
 }
@@ -308,21 +326,23 @@ fn patch_code(
     let bytes = rewritten.as_ref();
     let len = bytes.len() as u64;
     let span = if padded { slot(len) } else { len };
+    // Only rewritten bodies can change a span, field position or mapped
+    // addend. Check them here instead of searching every body in the image.
+    patch.reframe |= span != recorded.span;
     let start = patch.offsets.partition_point(|r| r.body < output);
     let end = patch.offsets.partition_point(|r| r.body <= output);
     for reference in &mut patch.offsets[start..end] {
-        if reference.addend < 0 {
-            reference.delta = reference.addend;
-            continue;
-        }
         // A padded body moves no bytes, so another delta is a debug range's
         // end, which covers the slot (`bald_wasm_incr_fingerprint::debug_offset`).
-        if padded && reference.delta != reference.addend {
-            reference.delta = i64::try_from(span).map_err(|_| "a span is too large")?;
-            continue;
-        }
-        reference.delta = i64::try_from(location.address(reference.addend).map_err(|e| e.to_string())?)
-            .map_err(|_| "function addend overflow")?;
+        reference.delta = if reference.addend < 0 {
+            reference.addend
+        } else if padded && reference.delta != reference.addend {
+            i64::try_from(span).map_err(|_| "a span is too large")?
+        } else {
+            i64::try_from(location.address(reference.addend).map_err(|e| e.to_string())?)
+                .map_err(|_| "function addend overflow")?
+        };
+        patch.reframe |= reference.delta != reference.previous_delta;
     }
     let moved: Vec<_> = object.relocs(chunk).iter().collect();
     if code_relocations(object, index, chunk) != recorded.relocations || moved.len() != recorded.offsets.len() {
@@ -335,24 +355,24 @@ fn patch_code(
     let mut body = vec![0; span];
     body[..bytes.len()].copy_from_slice(bytes);
     bald_wasm_incr_fingerprint::fill_slot(&mut body, bytes.len());
-    let current_offsets: Vec<u32> = moved
-        .iter()
-        .map(|r| location.address(r.offset as i64).and_then(|n| u32::try_from(n).map_err(Into::into)))
-        .collect::<Result<_, _>>()
-        .map_err(|e| e.to_string())?;
-    for ((relocation, &old), &current) in moved.iter().zip(&recorded.offsets).zip(&current_offsets) {
+    for (relocation, old) in moved.iter().zip(&mut recorded.offsets) {
         use bald_wasm_incr_reframe::{BodyOffset, Field, OldBody, OldField};
-        patch.fields.insert(
-            OldField(output + u64::from(old)),
-            Field { body: OldBody(output), offset: BodyOffset(u64::from(current)) },
-        );
+        let current = location
+            .address(relocation.offset as i64)
+            .and_then(|n| u32::try_from(n).map_err(Into::into))
+            .map_err(|e| e.to_string())?;
+        let at = output.checked_add(u64::from(*old)).ok_or("relocation offset overflow")?;
+        if *old != current {
+            patch.reframe = true;
+            patch.fields.insert(OldField(at), Field { body: OldBody(output), offset: BodyOffset(u64::from(current)) });
+            *old = current;
+        }
         let width = Reloc::width_for(relocation.kind);
-        let field = patch.read(output + u64::from(old), width)?;
+        let field = patch.read(at, width)?;
         body.get_mut(current as usize..current as usize + width)
             .ok_or_else(|| String::from("a relocation lies outside its function"))?
             .copy_from_slice(&field);
     }
-    recorded.offsets = current_offsets;
     if patch.bodies.insert(output, body).is_some() {
         return Err("ambiguous function placement".into());
     }
