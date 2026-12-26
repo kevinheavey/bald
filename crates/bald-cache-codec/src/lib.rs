@@ -17,16 +17,43 @@ use core::num::NonZeroUsize;
 /// prefix, which is excluded from the checksum on both write and read.
 pub struct Checksum<const PREFIX: usize>(Vec<u8>);
 
-impl Checksum<0> {
-    /// Seal this suffix as if `first` had been written before it. The
-    /// caller keeps that part of the payload in its original storage.
-    pub fn seal_after(mut self, first: &[u8]) -> Vec<u8> {
+/// A streaming checksum stopped at a prefix the next snapshot will retain.
+pub struct PrefixChecksum(twox_hash::XxHash3_64);
+
+impl PrefixChecksum {
+    fn new(first: &[u8]) -> Self {
         use core::hash::Hasher as _;
         let mut sum = twox_hash::XxHash3_64::default();
         sum.write(first);
-        sum.write(&self.0);
-        self.word(sum.finish());
-        self.0
+        Self(sum)
+    }
+
+    /// Check the entire payload, keeping the state after its first `kept`
+    /// bytes. Only the original suffix and the replacement need separate work.
+    pub fn checked(bytes: &[u8], kept: usize) -> Option<Self> {
+        use core::hash::Hasher as _;
+        let (payload, sum) = bytes.split_last_chunk::<8>()?;
+        let (first, rest) = payload.split_at_checked(kept)?;
+        let prefix = Self::new(first);
+        let mut full = prefix.0.clone();
+        full.write(rest);
+        (full.finish() == u64::from_le_bytes(*sum)).then_some(prefix)
+    }
+
+    /// Append the checksum of the retained prefix and this new suffix.
+    pub fn seal(mut self, mut suffix: Checksum<0>) -> Vec<u8> {
+        use core::hash::Hasher as _;
+        self.0.write(&suffix.0);
+        suffix.word(self.0.finish());
+        suffix.0
+    }
+}
+
+impl Checksum<0> {
+    /// Seal this suffix as if `first` had been written before it. The
+    /// caller keeps that part of the payload in its original storage.
+    pub fn seal_after(self, first: &[u8]) -> Vec<u8> {
+        PrefixChecksum::new(first).seal(self)
     }
 }
 
@@ -267,6 +294,34 @@ mod tests {
                 assert_eq!(tail.seal_after(&payload[..cut]), expected[cut..]);
             }
         }
+    }
+
+    #[test]
+    fn a_checked_prefix_seals_changed_suffixes_across_stripe_boundaries() {
+        let payload: Vec<u8> = (0..4097).map(|i| (i * 13) as u8).collect();
+        for kept in [0, 1, 16, 63, 64, 65, 239, 240, 241, 1023, 1024, 1025, 4097] {
+            for size in [kept, 4097] {
+                let mut old = Checksum::new(&[]);
+                old.bytes(&payload[..size]);
+                let mut sealed = old.seal();
+                for replacement in [0, 7, 240, 1025] {
+                    let prefix = PrefixChecksum::checked(&sealed, kept).unwrap();
+                    let mut tail = Checksum::new(&[]);
+                    tail.bytes(&payload[1..][..replacement]);
+                    let mut whole = Checksum::new(&[]);
+                    whole.bytes(&payload[..kept]);
+                    whole.bytes(&payload[1..][..replacement]);
+                    assert_eq!(prefix.seal(tail), whole.seal()[kept..]);
+                }
+                assert!(PrefixChecksum::checked(&sealed, size + 1).is_none());
+                for at in [0, kept, size, size + 7] {
+                    sealed[at] ^= 1;
+                    assert!(PrefixChecksum::checked(&sealed, kept).is_none());
+                    sealed[at] ^= 1;
+                }
+            }
+        }
+        assert!(PrefixChecksum::checked(&[0; 7], 0).is_none());
     }
 
     #[test]
