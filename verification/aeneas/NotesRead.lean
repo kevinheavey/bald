@@ -5,7 +5,7 @@ import NotesImage
 text, and what it gives is what the bytes say. -/
 open Aeneas Aeneas.Std Result
 namespace NotesRead
-open CacheImage CacheFields NotesImage bald_input_cache_format bald_input_cache_notes
+open CacheImage CacheFields NotesImage bald_input_cache_writer bald_input_cache_writer.bald_input_cache_format bald_input_cache_writer.bald_input_cache_notes
 set_option linter.unusedSimpArgs false
 
 /-- A path that Rust accepts as text. -/

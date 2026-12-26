@@ -7,7 +7,7 @@ import RevisionStamp
 /-! The header of a cache, decoded by the shipped code. -/
 open Aeneas Aeneas.Std Result
 namespace CacheHead
-open CacheImage CacheClaims CacheFields CacheChecks CacheRows CacheDigest bald_input_cache_format
+open CacheImage CacheClaims CacheFields CacheChecks CacheRows CacheDigest bald_input_cache_writer bald_input_cache_writer.bald_input_cache_format
 set_option linter.unusedSimpArgs false
 variable {σ : Type} [Foreign σ] [Calls σ]
 
@@ -40,7 +40,7 @@ structure Good (hash : Checksum) (exe symbol : Nat) (d : Bytes) (length : Nat) :
   places : num d 16 8 ≤ Std.Usize.max ∧ num d 72 8 ≤ Std.Usize.max ∧ num d 80 8 ≤ Std.Usize.max
   room : entryAt (num d 16 8) ≤ length
 
-private theorem revision_same : _root_.bald_input_cache_format.bald_input_cache_check.read_revision = _root_.bald_input_cache_check.read_revision := rfl
+private theorem revision_same : _root_.bald_input_cache_writer.bald_input_cache_check.read_revision = _root_.bald_input_cache_check.read_revision := rfl
 private theorem place_same (c : Std.Usize) : CacheHeader.data_offset c = entry_offset c := rfl
 
 private theorem sixteen (d : Slice Std.U8) (a b : Std.Usize) (h : b.val = a.val + 16) (room : b.val ≤ d.val.length) : ∃ (s : Slice Std.U8) (x : Std.Array Std.U8 16#usize),
@@ -133,7 +133,7 @@ theorem header_read {hash : Checksum} (is : Checks σ hash) {exe : Std.U64} (sel
   have rcut : core.slice.index.Slice.index (core.slice.index.SliceIndexRangeUsizeSlice Std.U8) d ⟨216#usize,248#usize⟩ = ok r := rcut
   have rp : r.val = part d.val 216 32 := rv
   obtain ⟨state,rev,rspec⟩ := _root_.bald_input_cache_check.revision_exact r (by rw [rp]; exact base)
-  have rev : _root_.bald_input_cache_format.bald_input_cache_check.read_revision r = ok state := rev
+  have rev : _root_.bald_input_cache_writer.bald_input_cache_check.read_revision r = ok state := rev
   have low : Stub.unsigned (r.val.take 16) = num d.val 216 16 := by
     rw [rp,num,← part_part d.val 216 32 0 16 (by omega)]; simp [part,Stub.field]
   have high : Stub.unsigned (r.val.drop 16) = num d.val 232 16 := by

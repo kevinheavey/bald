@@ -2673,7 +2673,6 @@ dependencies = [
  "bald-dso-interface-record",
  "bald-elf-archive-patch",
  "bald-execution",
- "bald-input-cache-check",
  "bald-input-cache-fingerprint",
  "bald-input-cache-format",
  "bald-input-cache-image",
@@ -2686,6 +2685,7 @@ dependencies = [
  "bald-input-cache-refresh",
  "bald-input-cache-state",
  "bald-input-cache-types",
+ "bald-input-cache-writer",
  "bald-input-fingerprint",
  "bald-input-member-hashes",
  "bald-input-name",
@@ -2711,6 +2711,24 @@ dependencies = [
  "bald-input-name",
  "bald-input-note",
  "bald-input-types",
+]
+
+[[package]]
+name = "bald-input-cache-writer"
+version = "1.0.0"
+dependencies = [
+ "bald-cache-gc-codec",
+ "bald-execution",
+ "bald-input-cache-check",
+ "bald-input-cache-format",
+ "bald-input-cache-image",
+ "bald-input-cache-merge-scan",
+ "bald-input-cache-notes",
+ "bald-input-cache-prepare",
+ "bald-input-cache-records",
+ "bald-input-name",
+ "bald-input-note",
+ "bald-par",
 ]
 
 [[package]]

@@ -4,7 +4,7 @@ import NotesImage
 /-! The shipped writer of the notes. -/
 open Aeneas Aeneas.Std Result
 namespace NotesWrite
-open CacheImage CacheFields CacheWrites CacheEncode NotesImage bald_input_cache_format bald_input_cache_notes
+open CacheImage CacheFields CacheWrites CacheEncode NotesImage bald_input_cache_writer bald_input_cache_writer.bald_input_cache_format bald_input_cache_writer.bald_input_cache_notes
 set_option linter.unusedSimpArgs false
 
 private theorem add_some {a b : Std.Usize} (h : a.val + b.val ≤ Std.Usize.max) :
