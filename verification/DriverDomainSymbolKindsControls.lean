@@ -1,3 +1,5 @@
+import DriverDomainByteControls
+import EvaluateMatch
 import DriverDomainSymbolKindsSelection
 
 namespace LinkReference.Equivalence.DriverDomainSymbolKinds.Controls
@@ -21,16 +23,34 @@ private def observed (b : ByteArray) :=
     f.symbols.toList.map fun z => (z.binding,z.kind)
 
 set_option maxHeartbeats 8000000
+set_option maxRecDepth 100000
+open DriverDomainByteControls
+attribute [local cbv_opaque] image
+attribute [local cbv_eval] imageSize imageByte SparseFile.get_byte
+
+computed weakBytes : Nat := packBytes (sample 0 0x24)
+computed ifuncBytes : Nat := packBytes (sample 0 0x2a)
+computed bindingBytes : Nat := packBytes (sample 0 0x34)
+computed kindBytes : Nat := packBytes (sample 0 0x25)
+computed nullBytes : Nat := packBytes (sample 10 0x24)
 
 theorem boundary : regular (sample 0 0x24) = true ∧
-    observed (sample 0 0x24) = some [(0,0),(2,4)] := by decide +kernel
+    observed (sample 0 0x24) = some [(0,0),(2,4)] := by
+  rw [checkedImage (b := sample 0 0x24) 394 weakBytes (by kernel_rfl)]
+  decide_cbv
 
 /-- The reader still sees the IFUNC. Its name and section are unchanged. -/
 theorem ifunc : regular (sample 0 0x2a) = false ∧
-    observed (sample 0 0x2a) = some [(0,0),(2,10)] := by decide +kernel
+    observed (sample 0 0x2a) = some [(0,0),(2,10)] := by
+  rw [checkedImage (b := sample 0 0x2a) 394 ifuncBytes (by kernel_rfl)]
+  decide_cbv
 
 theorem independent : regular (sample 0 0x34) = false ∧ regular (sample 0 0x25) = false ∧
-    regular (sample 10 0x24) = false := by decide +kernel
+    regular (sample 10 0x24) = false := by
+  rw [checkedImage (b := sample 0 0x34) 394 bindingBytes (by kernel_rfl),
+      checkedImage (b := sample 0 0x25) 394 kindBytes (by kernel_rfl),
+      checkedImage (b := sample 10 0x24) 394 nullBytes (by kernel_rfl)]
+  decide_cbv
 
 #print axioms boundary
 #print axioms ifunc

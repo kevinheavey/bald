@@ -39,15 +39,21 @@ theorem inside_ok {f t rows x} (h : inside f t rows = true) (m : x ∈ rows) : x
   simpa using List.all_eq_true.mp h x m
 
 theorem clean_sound {b : ByteArray} {f : FileInfo} (h : clean b f = true) : ¬Malformed b f := by
-  simp only [clean,Bool.and_eq_true] at h
+  simp only [clean,Bool.and_eq_true,bne_iff_ne,decide_eq_true_eq] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨size,two⟩,one⟩,named⟩,names⟩,strings⟩,ordered⟩,symbols⟩,sections⟩,apart⟩ := h
-  have each {s} (m : s ∈ f.sections) : fine b f s = true := List.all_eq_true.mp sections s (by simpa using m)
-  have symbol {s} (m : s ∈ f.symbols) := List.all_eq_true.mp symbols s (by simpa using m)
-  have named : Relr.Elf.Objects.sectionNames b ≠ 0 := by simpa using named
+  have each {s} (m : s ∈ f.sections) : fine b f s = true := List.all_eq_true.mp sections s (Array.mem_toList_iff.mpr m)
+  -- Split the section check once for all the ways a section can be malformed.
+  simp only [fine,Bool.and_eq_true,Bool.or_eq_true,beq_iff_eq,bne_iff_ne,
+    decide_eq_true_eq,Bool.not_eq_true'] at each
+  have kinds {s} (m : s ∈ f.sections) := (each m).1.1.1
+  have header {s} (m : s ∈ f.sections) := (kinds m).1.1.1
+  have linked {s} (m : s ∈ f.sections) (rel : s.relocations = true) :=
+    (header m).2.resolve_left (by simp [rel])
+  have symbol {s} (m : s ∈ f.symbols) := List.all_eq_true.mp symbols s (Array.mem_toList_iff.mpr m)
   intro bad
   cases bad with
-  | huge h => simp at size; omega
-  | marked h => rcases h with h | h <;> simp [h] at two one
+  | huge h => exact Nat.not_le_of_lt size h
+  | marked h => exact h.elim two one
   | sectionNames _ at_ h =>
     rw [at_] at names
     simp only [Bool.and_eq_true] at names
@@ -55,14 +61,11 @@ theorem clean_sound {b : ByteArray} {f : FileInfo} (h : clean b f = true) : ¬Ma
     · exact h (by simpa using names.1)
     · exact h (closed_ok names.2)
   | unnamed m _ at_ h =>
-    have := each m
-    simp only [fine,at_,Bool.and_eq_true,decide_eq_true_eq] at this
-    omega
+    have bound := (header m).1.1.1
+    rw [at_] at bound
+    exact Nat.not_le_of_lt (of_decide_eq_true bound) h
   | nameless _ none_ => exact named none_
-  | alignment m ne h =>
-    have := each m
-    simp only [fine,Bool.and_eq_true] at this
-    simp [ne,h] at this
+  | alignment m ne h => exact ((header m).1.1.2.resolve_left ne) h
   | symbolNames _ at_ at' _ h =>
     rw [at_] at strings
     dsimp only at strings
@@ -73,48 +76,33 @@ theorem clean_sound {b : ByteArray} {f : FileInfo} (h : clean b f = true) : ¬Ma
     have := symbol (Array.mem_of_getElem? at_)
     simp [loc,h] at this
   | slim m name_ => have := symbol m; simp [name_] at this
-  | order m flag h =>
-    have := each m
-    simp only [fine,Bool.and_eq_true] at this
-    have := this.1.1.1.1.1.1.1.2
-    simp [flag] at this
-    omega
+  | order m flag h => exact Nat.not_le_of_lt ((header m).1.2.resolve_left flag) h
   | target m rel h =>
-    have := each m
-    simp only [fine,Bool.and_eq_true] at this
-    have := this.1.1.1.1.1.1.2
-    rcases h with h | h <;> simp [rel,h] at this
+    have target := (linked m rel).1
+    exact h.elim target.1 (Bool.eq_false_iff.mp target.2)
   | shared m m' ne rel rel' h =>
-    have := List.all_eq_true.mp (List.all_eq_true.mp apart _ (by simpa using m)) _ (by simpa using m')
+    have row := List.all_eq_true.mp apart _ (Array.mem_toList_iff.mpr m)
+    have := List.all_eq_true.mp row _ (Array.mem_toList_iff.mpr m')
     simp [ne,rel,rel',h] at this
-  | unlinked m rel h =>
-    have := each m
-    simp only [fine,Bool.and_eq_true] at this
-    have := this.1.1.1.1.1.1.2
-    simp [rel,h] at this
-  | implicit m kind => have := each m; simp [fine,kind] at this
+  | unlinked m rel h => exact h (linked m rel).2
+  | implicit m kind => exact (kinds m).1.1.2 kind
   | stride m kind h =>
-    have := each m
-    simp only [fine,Bool.and_eq_true] at this
-    have := this.1.1.2
-    rcases h with h | h <;> simp [kind,h] at this
-  | compact m kind => have := each m; simp [fine,kind] at this
+    have valid := (each m).1.1.2.resolve_left (fun ne => ne kind)
+    exact h.elim (fun ne => ne valid.1) (fun ne => ne valid.2)
+  | compact m kind => exact (kinds m).2 kind
   | @outside r s rs x m at_ _ rows here h =>
-    have := each m
-    simp only [fine,at_,Bool.and_eq_true] at this
+    have check := (each m).2
+    rw [at_] at check
+    have both := Bool.and_eq_true_iff.mp check
     have all : inside f s rs = true := by
       rcases rows with ⟨kind,rfl⟩ | run
-      · have := this.2.1; simpa [kind] using this
-      · have := this.2.2; rw [run] at this; exact this
-    have := inside_ok all here
-    omega
-  | signature m kind => have := each m; simp [fine,kind] at this
-  | member m kind => have := each m; simp [fine,kind] at this
-  | contents m packed_ =>
-    have := each m
-    simp only [fine,Bool.and_eq_true] at this
-    have := this.1.2
-    simp [packed_] at this
+      · have := both.1; simpa [kind] using this
+      · have := both.2; rw [run] at this; exact this
+    have bounds := inside_ok all here
+    exact h.elim (Nat.not_le_of_lt bounds.1) (Nat.not_lt_of_ge bounds.2)
+  | signature m kind => exact (kinds m).1.2 kind
+  | member m kind => exact (kinds m).1.2 kind
+  | contents m packed_ => exact Bool.eq_false_iff.mp (each m).1.2 packed_
 
 def loadedTargets (f : FileInfo) : Bool :=
   f.sections.toList.all fun r => !r.relocations ||
@@ -131,7 +119,7 @@ theorem Healthy.loaded {b f} (h : Healthy b) (read : readInfoAs 8 1 b = .ok f) :
   obtain ⟨g,e,_,all⟩ := h
   cases Except.ok.inj (e.symm.trans read)
   rintro ⟨r,m,rel,s,at_,flag,_⟩
-  have := List.all_eq_true.mp all r (by simpa using m)
+  have := List.all_eq_true.mp all r (Array.mem_toList_iff.mpr m)
   simp [rel,at_,flag] at this
 
 def fullWidth (p : Selection) : Bool :=
@@ -148,7 +136,7 @@ theorem required {p : Selection}
     (static_ : p.link.source.libraries.toList = [])
     (frames : p.options.frameHeader = false) : ¬ Excused p := by
   have noMerge {a} (m : a ∈ p.atoms) : Case.mergeable a.data ≠ true := by
-    simpa using List.all_eq_true.mp plain a (by simpa using m)
+    simpa using List.all_eq_true.mp plain a (Array.mem_toList_iff.mpr m)
   intro bad
   cases bad with
   | damaged m present h =>
@@ -156,10 +144,10 @@ theorem required {p : Selection}
     · exact ok.fit h
     · exact present (by rw [empty]; rfl)
   | narrow m n rule _ lt =>
-    have all := List.all_eq_true.mp width _ (by simpa using m)
-    have := List.all_eq_true.mp all _ (by simpa using n)
-    simp [rule] at this
-    omega
+    have all := List.all_eq_true.mp width _ (Array.mem_toList_iff.mpr m)
+    have := List.all_eq_true.mp all _ (Array.mem_toList_iff.mpr n)
+    simp only [rule,Option.all_some,decide_eq_true_eq] at this
+    exact Nat.not_lt_of_ge this lt
   | large h => exact Nat.not_le_of_lt small h
   | mergeable _ m h => exact noMerge m h
   | outside _ _ m h => exact noMerge m h

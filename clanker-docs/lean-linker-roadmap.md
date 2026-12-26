@@ -1738,6 +1738,20 @@ still establish placement correspondence, geometry and serialized header evidenc
 
 [SystemExampleNumber](../verification/SystemExampleNumber.lean) builds candidate blocks in write order and checks each against the original lookup in the kernel. [SystemExampleOwn](../verification/SystemExampleOwn.lean) reuses one directory evaluation for both projections. The full sum and per-byte checks remain in place.
 
+[DriverAliasPair](../verification/DriverAliasPair.lean) follows repeated GNU object arguments through opening and duplicate refusal with path and payload agreement. Reader and binding observations are still required for driver transfer.
+
+[DriverEntryPair](../verification/DriverEntryPairExamples.lean) ties the selected start row to the decoded ELF entry and tests a shifted start. [DriverLoadPair](../verification/DriverLoadPairExamples.lean) checks placed ranges and mapped fields on both positive images. [DriverProtectPair](../verification/DriverProtectPair.lean) uses the same opened headers for code permissions and startup words, with controls for shared pages and partial words.
+
+[DriverLivePair](../verification/DriverLivePair.lean) traces the unique PC32 use and target to parsed bytes. [DriverExcusePair](../verification/DriverExcusePairControls.lean) reselects both PC16 byte edits and distinguishes the cross-file exception from the same-section case. These are concrete command and input witnesses.
+
+[DriverPositiveExampleHealth](../verification/DriverPositiveExampleHealth.lean) reuses the section and relocation checks across malformed cases without changing the health predicates.
+
+[DriverOpenPair](../verification/DriverOpenPair.lean) derives ordered reads from the two raw GNU lookups. [DriverHomePair](../verification/DriverHomePairSelection.lean) checks all six selection comparisons on the live report and rejects a wrong provider. [DriverCopyPair](../verification/DriverCopyPairExamples.lean) checks retained caller bytes outside the patch, including single-byte edits, and shows why a whole-section copy would fail.
+
+[DriverSignedDisp](../verification/DriverSignedDispControls.lean) checks signed PC32 reach and field encoding at both limits. [DriverInterpPair](../verification/DriverInterpPairFinish.lean) excludes PT_INTERP after a valid finish extension. [DriverNoGrowPair](../verification/DriverNoGrowPairRoute.lean) follows exact section survival in the pair model. [DriverTracePair](../verification/DriverTracePair.lean) compares retained flags with the actual ELF directory, including zero-size inputs.
+
+[DriverDomainByteControls](../verification/DriverDomainByteControls.lean) shares checked byte, size and update facts across GNU domain fixtures.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)

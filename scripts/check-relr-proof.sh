@@ -150,6 +150,10 @@ compile_modules() {
         DriverDomainOpenControls DriverDomainNamesTests DriverBssBoundaryTests DriverDomainRelaControls DriverFinishTraceExample DriverStaticLateTests \
         DriverDomainSymbolKindsControls DriverRouteReadyControls DriverStripParityControls DriverDomainTotalsTests DriverExportFitControls DriverDomainMissingControls DriverLivePcWitnessControls DriverSlotTransportControls DriverTraceFlagsControls \
         DriverJobPairControls DriverTwicePairModel DriverBudgetPairControls DriverMissingPairDiagnostic \
+        DriverAliasPairExample DriverEntryPairExamples DriverEntryPairOutput DriverExcusePair \
+        DriverExcusePairControls DriverLoadPairExamples DriverLivePair DriverProtectPair \
+        DriverProtectPairControls DriverCopyPairExamples DriverHomePairSelection DriverOpenPairControls \
+        DriverInterpPairControls DriverNoGrowPairRoute DriverSignedDispControls DriverTracePairControls \
         DriverIdentifyCallWitness DriverNotePreparedWitness DriverPositiveExampleControls \
         LinkReferenceCommandProofs LinkReferenceLldEdgeExamples LinkReferenceInvocationExamples LinkReferenceSystemEquivalence ClaimStages DriverStages DriverFinish DriverFinishWitness JoinWitness DriverWitness DriverRouteEvidenceWitness DriverFreshExitsCases SystemExampleWitness SystemLinkMeaningScriptExample SystemImportMeans SystemImportSlots SystemExportMeans SystemExportSlots SystemClashMissing SystemClashTwice ContentsStage TablesStageProofs SystemLinkVersionBytes SystemLinkSymbolRows SystemLinkVersionChains SystemLinkHashTables SelectionStage SelectionOrder SectionNumbers UnwindStage UnwindDelivers UnwindDescribes UnwindWritten PltWritten UnwindRegistered UnwindLaid ArgumentStage ImageStageJoin ImageStageFewer ImagePacking SystemLinkMachineProofs SystemLinkMemoryProofs SystemLinkAuditAll ShortAuditAll SectionMeans RelaxMeans ThreadRelax LoaderRows
 }
