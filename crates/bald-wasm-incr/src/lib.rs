@@ -4,6 +4,7 @@ use bald_wasm_incr_state::stamp::OutputStamp;
 pub mod build_id;
 mod map;
 mod reflow;
+mod window;
 
 use bald_fast_relink_plan::{ChangedInput, ForeignChanges};
 use bald_input_cache_state::CacheCommit;
@@ -14,7 +15,7 @@ use bald_wasm_incr_snapshot::{
 };
 use bald_wasm_object::object::{Chunk, Object, Reloc};
 use bald_wasm_options::Options;
-use std::io::{Read as _, Seek as _, SeekFrom};
+use window::Window;
 
 /// Output bytes to write: (file offset, bytes).
 type Writes = Vec<(u64, Vec<u8>)>;
@@ -58,8 +59,7 @@ pub fn patch<T>(
     let mut fields = bald_wasm_incr_reframe::Fields::new();
     let mut patch = Patch {
         opts,
-        output: &mut file,
-        size: identity.identity.size,
+        output: Window::new(&file, identity.identity.size),
         writes: &mut writes,
         bodies: &mut bodies,
         fields: &mut fields,
@@ -82,7 +82,7 @@ pub fn patch<T>(
     // Only reflow, new member hashes and renamed inputs change the records.
     // A patch of a loose object often changes just the output stamp.
     let old_output = snapshot.output;
-    let Patch { reframe, deltas, member_changed, .. } = patch;
+    let Patch { reframe, deltas, member_changed, mut output, .. } = patch;
     let before = bald_input_cache_io::stat_path(&opts.module.output).map(|(_, id)| (id.size, id.mtime_ns));
     let (reframed, next) = if reframe || !deltas.is_empty() {
         let mut snapshot = snapshot.expand();
@@ -92,7 +92,13 @@ pub fn patch<T>(
         let frame = reflow::finish(&mut file, &mut snapshot, bodies, &mut writes, fields, opts, map)?;
         (frame, Some(snapshot))
     } else {
-        writes.extend(bodies);
+        // The bodies are distinct and in output order. Only compare after
+        // ruling out reflow, which must check every recorded placement.
+        for (at, body) in bodies {
+            if output.differs(at, &body)? {
+                writes.push((at, body));
+            }
+        }
         let next = (member_changed || !renamed.is_empty()).then(|| snapshot.expand());
         (reflow::Reflow { size: identity.identity.size, map: None }, next)
     };
@@ -174,10 +180,9 @@ pub fn write_staged(
 }
 
 /// What patching reads and accumulates: the old output, and the writes.
-struct Patch<'a> {
+struct Patch<'a, 'file> {
     opts: &'a Options,
-    output: &'a mut std::fs::File,
-    size: u64,
+    output: Window<'file>,
     writes: &'a mut Writes,
     bodies: &'a mut std::collections::BTreeMap<u64, Vec<u8>>,
     fields: &'a mut bald_wasm_incr_reframe::Fields,
@@ -187,25 +192,10 @@ struct Patch<'a> {
     member_changed: bool,
 }
 
-impl Patch<'_> {
-    /// `len` bytes of the old output at `at`.
-    fn read(&mut self, at: u64, len: usize) -> Result<Vec<u8>, String> {
-        if at.saturating_add(len as u64) > self.size {
-            return Err("a recorded field lies outside the output".into());
-        }
-        let mut bytes = vec![0; len];
-        self.output
-            .seek(SeekFrom::Start(at))
-            .and_then(|_| self.output.read_exact(&mut bytes))
-            .map_err(|_| String::from("the output cannot be read"))?;
-        Ok(bytes)
-    }
-}
-
 fn patch_file(
     par: &bald_par::Par,
     context: &InputContext<'_>,
-    patch: &mut Patch<'_>,
+    patch: &mut Patch<'_, '_>,
     record: &mut FileRecord,
     changed: &ChangedInput,
 ) -> Result<(), String> {
@@ -261,7 +251,7 @@ fn member_name<'n>(archive: &str, unique: &'n str) -> &'n str {
         .map_or(unique, |(_, member)| member)
 }
 
-fn patch_member(patch: &mut Patch<'_>, record: &mut MemberRecord, name: &str, data: &[u8]) -> Result<(), String> {
+fn patch_member(patch: &mut Patch<'_, '_>, record: &mut MemberRecord, name: &str, data: &[u8]) -> Result<(), String> {
     // A loose object records no hash: the cache named it as changed.
     let now = if record.content == 0 { 0 } else { bald_input_fingerprint::probe_hash(data) };
     if now != 0 && now == record.content {
@@ -284,7 +274,7 @@ fn patch_member(patch: &mut Patch<'_>, record: &mut MemberRecord, name: &str, da
     Ok(())
 }
 
-fn patch_object(patch: &mut Patch<'_>, record: &mut ObjectRecord, object: &Object<'_>) -> Result<(), String> {
+fn patch_object(patch: &mut Patch<'_, '_>, record: &mut ObjectRecord, object: &Object<'_>) -> Result<(), String> {
     if record.structure == 0 {
         return Err("a changed object is of a kind a patch cannot rewrite".into());
     }
@@ -309,7 +299,7 @@ fn patch_object(patch: &mut Patch<'_>, record: &mut ObjectRecord, object: &Objec
 /// bytes moved to where the field now is. Wasm code relocations do not
 /// depend on their position, so what the link wrote for one still holds.
 fn patch_code(
-    patch: &mut Patch<'_>,
+    patch: &mut Patch<'_, '_>,
     object: &Object<'_>,
     index: usize,
     chunk: &Chunk<'_>,
@@ -376,10 +366,10 @@ fn patch_code(
             *old = current;
         }
         let width = Reloc::width_for(relocation.kind);
-        let field = patch.read(at, width)?;
+        let field = patch.output.read(at, width)?;
         body.get_mut(current as usize..current as usize + width)
             .ok_or_else(|| String::from("a relocation lies outside its function"))?
-            .copy_from_slice(&field);
+            .copy_from_slice(field);
     }
     if patch.bodies.insert(output, body).is_some() {
         return Err("ambiguous function placement".into());
@@ -391,7 +381,7 @@ fn patch_code(
 /// output bytes: those hold what the link made of the relocation, which is
 /// unchanged.
 fn patch_chunk(
-    patch: &mut Patch<'_>,
+    patch: &mut Patch<'_, '_>,
     object: &Object<'_>,
     index: usize,
     chunk: &bald_wasm_object::object::Chunk<'_>,
@@ -425,7 +415,8 @@ fn patch_chunk(
                     if !zero {
                         break;
                     }
-                    zero &= patch.read(output + start as u64, end - start)?.iter().all(|&b| b == 0);
+                    let field = output.checked_add(start as u64).ok_or("data relocation offset overflow")?;
+                    zero &= patch.output.read(field, end - start)?.iter().all(|&b| b == 0);
                     at = end;
                 }
                 if zero && bytes[at..].iter().all(|&b| b == 0) {
