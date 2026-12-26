@@ -141,5 +141,34 @@ theorem Layout.slices {b wide count rows} (h : Layout b wide count rows) :
   refine ⟨_,v.offset,(),v.afterTable,_,v.cpu,_,v.sub,_,v.size,_,?_,rfl⟩
   exact ite_eq_left v.bounds
 
+theorem Valid.entry_size {b wide count r} (v : Valid b wide count r) :
+    (r.entry b).2.2.size = r.size := by
+  simp [Row.entry,ByteArray.size_extract,Nat.min_eq_left v.bounds]
+
+/-- Each byte of a declared payload is present in the checked image, at
+the stated file position, and no other row can claim that position. -/
+theorem Layout.byte_exact {b wide count rows} (h : Layout b wide count rows)
+    (i k : Nat) (hi : i < rows.length) (hk : k < rows[i].size) :
+    let p := rows[i].start + k
+    8 + stride wide * count ≤ p ∧ p < b.size ∧
+    (rows[i].entry b).2.2[k]? = b[p]? ∧
+    ∀ j (hj : j < rows.length), rows[j].start ≤ p → p < rows[j].start + rows[j].size → j = i := by
+  have v := h.valid rows[i] (List.getElem_mem hi)
+  have inside := Nat.lt_of_lt_of_le (Nat.add_lt_add_left hk rows[i].start) v.bounds
+  refine ⟨Nat.le_trans v.afterTable (Nat.le_add_right _ _),inside,?_,?_⟩
+  · have fits : k < (rows[i].entry b).2.2.size := v.entry_size.symm ▸ hk
+    rw [getElem?_pos (rows[i].entry b).2.2 k fits,getElem?_pos b _ inside]
+    exact congrArg some (ByteArray.getElem_extract fits)
+  · intro j hj lo high
+    have apart := List.pairwise_iff_getElem.mp h.disjoint
+    rcases Nat.lt_trichotomy i j with lt | eq | gt
+    · have sep := apart i j hi hj lt
+      unfold Apart at sep
+      omega
+    · exact eq.symm
+    · have sep := apart j i hj hi gt
+      unfold Apart at sep
+      omega
+
 end Fat
 end MachoLink
