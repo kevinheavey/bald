@@ -1602,6 +1602,12 @@ no frames and untraced input and output. [Two GNU examples](../verification/Driv
 `Means` with model stores and layout projections, including the PC32 patch. Prove the production correspondence,
 layout and residual contents obligations and the remaining fields of `Correct`.
 
+[DriverJoinedLoads](../verification/DriverJoinedLoads.lean) derives both page and alignment checks from one
+ordered LOAD table and bounded placement for 4 KiB loads without TLS or RELRO. Other alignments require
+the serving and packing premises. [DriverMemoryImage](../verification/DriverMemoryImage.lean) uses one RW
+load for zero bytes and access on a single ordinary BSS atom, including RELRO rounding and an empty startup
+range. Serialization and general placement remain open.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
