@@ -7,7 +7,7 @@ pub mod orphans;
 use bald_elf_types::{SHF_ALLOC, SHF_WRITE, SHT_NOBITS, SHT_PROGBITS};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_script_types::{ReplayOut, ScriptSecPlan, ScriptWrite};
-use bald_script_claim::Claim;
+use bald_script_claim::{Claim, FileClaims};
 use bald_script_sections::{Command, Place, SecCommand, Sections};
 use rayon::prelude::*;
 
@@ -125,21 +125,29 @@ pub fn input_relocations_discarded(
     name: &[u8],
     flags: u64,
 ) -> bool {
-    // A non-allocated input keeps its bytes under NOLOAD, relocated.
-    (flags & SHF_ALLOC != 0 || matches!(script.place(file, name, flags), Some(Place::Discard)))
-        && unreferenced_input(script, file, name, flags)
+    relocations_discarded_in(&mut FileClaims::new(script, file), name, flags)
 }
 
-/// Is this input section discarded or placed in a NOLOAD output, allocated
-/// or not?
-pub fn unreferenced_input(script: &Sections, file: bald_input_origin::Source<'_>, name: &[u8], flags: u64) -> bool {
-    match script.place(file, name, flags) {
-        Some(Place::Into { rank, .. }) => script.commands().iter().enumerate().any(|(index, command)| {
-            matches!(command, Command::Output(output) if !script.dropped(index) && output.noload && output.body.iter().any(|item| matches!(item, SecCommand::Input(spec) if spec.rank == rank)))
-        }),
-        Some(Place::Discard) => true,
-        _ => false,
+/// [`input_relocations_discarded`] for one of many sections of a file.
+pub fn relocations_discarded_in(claims: &mut FileClaims<'_, '_>, name: &[u8], flags: u64) -> bool {
+    match claims.claim(name, flags) {
+        None => false,
+        Some((Place::Discard, _)) => true,
+        // A non-allocated input keeps its bytes under NOLOAD, relocated.
+        Some((Place::Into { rank, .. }, output)) => {
+            flags & SHF_ALLOC != 0
+                && (output.is_some_and(|output| output.noload)
+                    || claims.script().classes.is_some() && noload_holds(claims.script(), rank))
+        }
     }
+}
+
+/// Whether a NOLOAD output takes what this input pattern matches. All
+/// references to a section class share its patterns.
+fn noload_holds(script: &Sections, rank: bald_script_sections::InputSpecId) -> bool {
+    script.commands().iter().enumerate().any(|(index, command)| {
+        matches!(command, Command::Output(output) if !script.dropped(index) && output.noload && output.body.iter().any(|item| matches!(item, SecCommand::Input(spec) if spec.rank == rank)))
+    })
 }
 
 /// A data command (`LONG`, `BYTE`, ...) creates read-only storage, whatever
