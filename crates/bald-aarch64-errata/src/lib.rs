@@ -275,7 +275,10 @@ const fn is_843419_sequence(adrp: u32, second: u32, last: u32) -> bool {
 /// byte is at `address`. Only ADRPs at page offsets 0xff8 and 0xffc are
 /// decoded, as in lld.
 pub fn scan_843419(bytes: &[u8], address: u64, start: usize, end: usize, mut f: impl FnMut(usize, usize)) {
-    visit_843419(bytes, address, start, end, &mut f);
+    // An input section can begin with data at an unaligned address. Start
+    // at the first aligned instruction so the page walk cannot skip 0xffc.
+    let skip = (address.wrapping_add(start as u64).wrapping_neg() & 3) as usize;
+    visit_843419(bytes, address, start.saturating_add(skip), end, &mut f);
 }
 
 /// Aeneas loses the final state of a closure that is passed by value.
