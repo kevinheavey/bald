@@ -24,7 +24,7 @@ pub fn replay<T>(
 ) -> Result<BudgetedReplay<T>, Decline> {
     let inputs = expanded + batch.len();
     if bald_env::replace_spacing() == bald_env::ReplaceSpacing::Off
-        || !bald_pe_incr_files::Costs::read(cache).patch_loses(inputs)
+        || !bald_pe_incr_files::Costs::read(cache).stops_patch(inputs)
     {
         return Ok(BudgetedReplay(batch));
     }

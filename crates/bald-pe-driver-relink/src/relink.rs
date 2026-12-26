@@ -556,8 +556,9 @@ fn patch(
     // (`BALD_INTERNAL_REPLACE_SPACING=0`): what a link does must not follow
     // from how long another took.
     if bald_env::replace_spacing() != bald_env::ReplaceSpacing::Off
-        && bald_pe_incr_files::Costs::read(context.cache_read()).patch_loses(changed.len())
+        && bald_pe_incr_files::Costs::read(context.cache_read()).stops_patch(changed.len())
     {
+        bald_pe_incr_files::note_stopped(context.cache_read());
         return Err(bald_relink_reason::Decline::new(
             bald_relink_reason::Kind::Performance,
             format!("a full link is predicted faster than a patch of {} changed inputs", changed.len()),

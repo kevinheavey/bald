@@ -21054,6 +21054,7 @@ dependencies = [
 name = "bald-pe-incr-files"
 version = "1.0.0"
 dependencies = [
+ "bald-elf-replace-counters",
  "bald-input-cache-check",
  "bald-input-cache-io",
  "bald-input-cache-state",

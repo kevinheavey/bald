@@ -275,3 +275,8 @@ common. The rest are the output's second link, an object with the program's firs
 The first link of an output is byte for byte what it was, and what `--no-incremental` writes: `-O1` to `-Ofast`, `-Os`, `-static`, i386,
 DWARF 4, `--gc-sections`, DLLs, and the links that get no room. Random edits, with inlined functions and split `.cold` parts,
 gave the same behaviour and DWARF as clean links. So did gdb under Wine: breakpoints in inlined functions, stepping, locals, backtraces.
+
+## A patch that was held up
+
+A patch held up for seconds, by a disk that flushes, used to make the recorded cost of a patch exceed that of a full link for good. No later
+edit was patched, as only patches corrected it. After four links that this prediction stopped, a patch is now tried, then after 8, and so on to 64.

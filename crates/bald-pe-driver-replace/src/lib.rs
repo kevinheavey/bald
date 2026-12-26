@@ -187,7 +187,7 @@ pub fn replace(
         source.proved = proved.clone();
         source.chunks = chunks.clone();
         // Not where links are compared (`BALD_INTERNAL_REPLACE_SPACING=0`),
-        // as for `Costs::patch_loses`.
+        // as for `Costs::stops_patch`.
         if bald_env::replace_spacing() != bald_env::ReplaceSpacing::Off {
             let inputs = (c.request.common.inputs.iter())
                 .filter_map(|input| std::fs::metadata(input.kind.file_path()?).ok())
@@ -199,12 +199,17 @@ pub fn replace(
             timer.phase(name)
         })
     }
-    .map_err(|miss| bald_pe_incremental::incremental::Miss {
-        kind: miss.kind,
-        cause: miss.cause,
-        replace_cause: bald_relink_reason::Cause::Other,
-        reason: format!("re-placing: {}", miss.reason),
-        changed: miss.cold,
+    .map_err(|miss| {
+        if miss.kind == bald_relink_reason::Kind::Performance {
+            bald_pe_incr_files::note_stopped(c.context.cache_read());
+        }
+        bald_pe_incremental::incremental::Miss {
+            kind: miss.kind,
+            cause: miss.cause,
+            replace_cause: bald_relink_reason::Cause::Other,
+            reason: format!("re-placing: {}", miss.reason),
+            changed: miss.cold,
+        }
     })?;
     let prefix = packed
         .as_ref()
