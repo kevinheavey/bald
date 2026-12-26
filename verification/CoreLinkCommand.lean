@@ -21,21 +21,21 @@ def unixSpace (c : Char) : Bool := c.isWhitespace || c == '\x0b' || c == '\x0c'
 /-- LLVM's rules, and those of GNU binutils before 2.43. `quote` is the open quotation mark, and `done`
 holds the arguments so far, last first. A backslash takes the next character literally, also
 inside either kind of quotes. -/
-def llvmFrom (quote : Option Char) (word : Word) (done : List String) : List Char → List String
+def llvmFrom (lld : Bool) (quote : Option Char) (word : Word) (done : List String) : List Char → List String
   | [] => (word.finish done).reverse
   | '\\'::cs =>
     match cs with
-    | [] => (Word.finish (some (word.getD [])) done).reverse
-    | c::cs => llvmFrom quote (word.push c) done cs
+    | [] => (Word.finish (some (if lld then '\\' :: word.getD [] else word.getD [])) done).reverse
+    | c::cs => llvmFrom lld quote (word.push c) done cs
   | c::cs =>
     match quote with
-    | some q => if c == q then llvmFrom none word done cs else llvmFrom quote (word.push c) done cs
+    | some q => if c == q then llvmFrom lld none word done cs else llvmFrom lld quote (word.push c) done cs
     | none =>
-      if c == '"' || c == '\'' then llvmFrom (some c) (some (word.getD [])) done cs
-      else if unixSpace c then llvmFrom none none (word.finish done) cs
-      else llvmFrom none (word.push c) done cs
+      if c == '"' || c == '\'' then llvmFrom lld (some c) (some (word.getD [])) done cs
+      else if (if lld then c.isWhitespace else unixSpace c) then llvmFrom lld none none (word.finish done) cs
+      else llvmFrom lld none (word.push c) done cs
 
-def splitLlvm (s : String) : List String := llvmFrom none none [] s.toList
+def splitLlvm (s : String) : List String := llvmFrom false none none [] s.toList
 
 /-- What a backslash still escapes inside double quotes. -/
 def escapes (c : Char) : Bool := c == '\n' || c == '"' || c == '$' || c == '\\' || c == '`'
@@ -105,6 +105,8 @@ termination_by b.size-p
 inductive Style where
   | gnu
   | llvm
+  /-- LLVM ELF response files keep VT, FF and a final backslash. -/
+  | lld
   /-- The text can also be UTF-16, and start with a byte order mark. -/
   | windows
   deriving DecidableEq, Repr, Inhabited
@@ -112,6 +114,7 @@ inductive Style where
 def Style.split : Style → String → List String
   | .gnu => splitGnu
   | .llvm => splitLlvm
+  | .lld => fun s => llvmFrom true none none [] s.toList
   | .windows => splitWindows
 
 /-- GNU tools hold the file as a C string, so its first zero byte ends it. -/
@@ -153,8 +156,8 @@ where
 
 /-- Both kinds of Unix linkers read a quoted argument to its closing mark. -/
 private theorem unix_body (word : Word) (done : List String) (cs rest : List Char) :
-    llvmFrom (some '"') word done (cs.flatMap (fun c => if c == '"' || c == '\\' then ['\\',c] else [c]) ++ rest) =
-        llvmFrom (some '"') (cs.foldl Word.push word) done rest ∧
+    llvmFrom false (some '"') word done (cs.flatMap (fun c => if c == '"' || c == '\\' then ['\\',c] else [c]) ++ rest) =
+        llvmFrom false (some '"') (cs.foldl Word.push word) done rest ∧
       gnuFrom (some '"') word done (cs.flatMap (fun c => if c == '"' || c == '\\' then ['\\',c] else [c]) ++ rest) =
         gnuFrom (some '"') (cs.foldl Word.push word) done rest := by
   induction cs generalizing word with
@@ -180,7 +183,7 @@ private theorem push_all (cs : List Char) (w : List Char) :
 
 theorem splitLlvm_quote (args : List String) :
     splitLlvm (String.ofList (args.flatMap fun a => quoteUnix a ++ ['\n'])) = args := by
-  suffices ∀ done, llvmFrom none none done (args.flatMap fun a => quoteUnix a ++ ['\n']) = done.reverse ++ args by
+  suffices ∀ done, llvmFrom false none none done (args.flatMap fun a => quoteUnix a ++ ['\n']) = done.reverse ++ args by
     simpa [splitLlvm] using this []
   induction args with
   | nil => intro done; simp [llvmFrom,Word.finish]
