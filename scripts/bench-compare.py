@@ -7,6 +7,8 @@
         [--rounds 15] [--jobs 1]
         [--modes default,incremental] [--steps cold,over,first,second,null,edits]
     scripts/bench-compare.py report R.json ... [--threshold 1.0]
+    scripts/bench-compare.py versions [--old c54505df23] [--new main]
+        [--threads N] [--rounds 15] [--size 1.0] [--only NAME ...]
 
 A WORKLOAD is a directory as scripts/prepare-linux-cross.py and
 scripts/bench-linux-cross-relink.py write them: `workload.json` (`arguments`,
@@ -62,6 +64,11 @@ whether both builds wrote the same bytes.
 
 `report` prints each state's change from BASE to NEW and lists links that one
 build patched and the other did not.
+
+`versions` needs nothing prepared: it builds two commits (or takes binaries by
+`--old-binary` and `--new-binary`), generates four PE and MinGW workloads and
+prints one table of the time and peak memory of their full links. See
+`scripts/bench-compare.py versions --help`.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -72,9 +79,11 @@ import os
 from pathlib import Path
 import re
 import shutil
+import signal
 import statistics
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -322,13 +331,22 @@ LAUNCHER = r'''
 #include <signal.h>
 #include <sys/resource.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
+#ifdef __APPLE__
+#define RSS_UNIT 1024 /* ru_maxrss is in bytes there, else in KiB */
+#else
+#define RSS_UNIT 1
+#endif
 int main(int argc, char **argv) {
+    struct timespec start, end;
+    clock_gettime(CLOCK_MONOTONIC, &start);
     pid_t child = fork(); siginfo_t info;
     if (child == 0) { execv(argv[2], argv + 2); _exit(127); }
     int status; struct rusage u;
     /* The I/O counters are readable until the child is reaped. */
     if (child < 0 || waitid(P_PID, child, &info, WEXITED | WNOWAIT)) return 125;
+    clock_gettime(CLOCK_MONOTONIC, &end);
     char path[64]; long read_bytes = -1, written = -1;
     snprintf(path, sizeof path, "/proc/%d/io", (int)child);
     FILE *io = fopen(path, "r");
@@ -336,18 +354,19 @@ int main(int argc, char **argv) {
     if (wait4(child, &status, 0, &u) != child) return 125;
     FILE *out = fopen(argv[1], "w");
     if (!out) return 125;
-    fprintf(out, "%ld %ld %ld %ld %ld %ld", u.ru_maxrss, u.ru_minflt + u.ru_majflt, read_bytes, written, u.ru_utime.tv_sec * 1000000L + u.ru_utime.tv_usec,
-            u.ru_stime.tv_sec * 1000000L + u.ru_stime.tv_usec);
+    fprintf(out, "%ld %ld %ld %ld %ld %ld %ld", (long)u.ru_maxrss / RSS_UNIT, u.ru_minflt + u.ru_majflt, read_bytes, written, u.ru_utime.tv_sec * 1000000L + u.ru_utime.tv_usec,
+            u.ru_stime.tv_sec * 1000000L + u.ru_stime.tv_usec,
+            (end.tv_sec - start.tv_sec) * 1000000000L + end.tv_nsec - start.tv_nsec);
     fclose(out);
     return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
 }
 '''
 
 
-def launcher(scratch: Path) -> Path:
+def launcher(scratch: Path, clang: str = 'clang') -> Path:
     path = scratch / 'launcher'
     if not path.exists():
-        subprocess.run(['clang', '-O1', '-x', 'c', '-', '-o', path], input=LAUNCHER, text=True, check=True)
+        subprocess.run([clang, '-O1', '-x', 'c', '-', '-o', path], input=LAUNCHER, text=True, check=True)
     return path
 
 
@@ -399,7 +418,7 @@ def link(arm: Arm, measure: str, extra: list[str], cached: bool, scratch: Path) 
         sample[measure] = int(re.search(r'^summary: (\d+)', counts.read_text(), re.M).group(1))
         counts.unlink()
     else:
-        peak, faults, read, written, user, system = map(int, usage.read_text().split())
+        peak, faults, read, written, user, system, _ = map(int, usage.read_text().split())
         sample.update(rss_kib=peak, faults=faults, read_bytes=read, written_bytes=written, cpu_ms=(user + system) / 1000)
     return sample
 
@@ -559,6 +578,241 @@ def show(paths: list[Path], threshold: float):
         print('\nlinks that took another route:\n  ' + '\n  '.join(routes))
 
 
+# --- Two versions, from nothing --------------------------------------------
+
+VERSIONS = """Compare the full PE and MinGW links of two versions of Bald on this machine.
+
+    scripts/bench-compare.py versions
+
+builds commits c54505df23 and main, generates the workloads with Clang, links
+each with both in turn and prints one table: median and best time, and peak
+memory. Needs git, cargo and clang (any with the x86-64 target, Apple's too).
+
+    pe-objects      300 objects with CodeView, linked with /debug
+    mingw-objects   300 objects with DWARF
+    pe-large        23 objects of 8 MB, almost all of it type records
+    pe-symbols      one object with 300,000 external symbols
+
+`--size` scales the numbers of objects and symbols.
+
+The commits are built from a clone in the work directory (a temporary one, or
+in `--work`) that borrows this repository's objects: the checkout, its `.git`,
+its target directory and its caches are only read. Cargo's own registry is
+used as always. Both are built by `scripts/build-release.sh`, with the profile
+that users get but no debug information, in one target directory, so the
+second build is shorter.
+It asks for 10 GB of free disk before it starts (2 of them for the workloads),
+and removes everything at the end unless `--keep` is given.
+
+Time and memory are of the same process: links run with `--no-fork`, so no
+worker process hides memory or finishes work after the time is taken. The time
+is until that process has ended, including the release of its memory, which a
+normal link does after it reports to the build. Relink caches are off, every
+output is new, and one round before the first timed one warms the files up.
+The order of the two versions changes from round to round.
+
+A time is marked with `*` where the 95% interval of its change leaves out
+zero. Other work on the machine can still cause that: look at the load.
+"""
+
+
+BUILD_GB = 8  # room for the target directory; with ci-test it took 2
+VERSION_WORKLOADS = ('pe-objects', 'mingw-objects', 'pe-large', 'pe-symbols')
+
+
+def many_types(unit: int, types: int) -> str:
+    """A C unit of `types` structures; other units have every fourth too."""
+    lines = []
+    for index in range(types):
+        name = f'shared_{index}' if index % 4 == 0 else f'{unit}_{index}'
+        tag = f'struct Type_with_a_long_name_{name}'
+        lines.append(f'{tag} {{ int first_member_{name}; {tag} *next_member_{name}; '
+                     f'double value_member_{name}[{index % 50 + 1}]; char *text_member_{name}; '
+                     f'long long tail_member_{name}; }};\n{tag} *var_{unit}_{index};')
+    lines.append(f'int unit{unit}(int x) {{ return x + {unit}; }}')
+    if unit == 0:
+        lines.append('int entry(void) { return unit0(1); }')
+    return '\n'.join(lines) + '\n'
+
+
+def many_symbols(symbols: int) -> str:
+    """Assembly that defines `symbols` external names in one section."""
+    lines = ['.text', '.globl entry', 'entry:', 'ret']
+    for index in range(symbols):
+        name = f'a_name_as_long_as_those_that_a_cxx_compiler_writes_{index:07}'
+        lines.append(f'.globl {name}\n{name}:\n.byte 0')
+    return '\n'.join(lines) + '\n'
+
+
+def version_workloads(root: Path, clang: str, size: float, only: list[str] | None) -> list[Path]:
+    """Generate the workloads of `versions`, and return their directories."""
+    pe, mingw = TARGETS['pe-msvc'], TARGETS['mingw']
+    objects, functions = max(2, round(300 * size)), 40
+    programs = [source(unit, objects, functions, None) for unit in range(objects)]
+    cxx = ['-x', 'c++', '-std=c++17', '-O1', '-ffreestanding', '-fno-rtti', '-ffunction-sections', '-fdata-sections']
+    link_pe = [*pe['link'], '/debug', '/out:{output}']
+    plans = {
+        'pe-objects': (pe, link_pe, [*cxx, *pe['flags'], '-g'], programs),
+        'mingw-objects': (mingw, [*mingw['link'], '-o', '{output}'], [*cxx, '-g'], programs),
+        'pe-large': (pe, link_pe, ['-x', 'c', '-g', '-gcodeview'],
+                     [many_types(unit, 20_000) for unit in range(max(1, round(23 * size)))]),
+        'pe-symbols': (pe, link_pe, ['-x', 'assembler'], [many_symbols(max(1, round(300_000 * size)))]),
+    }
+    chosen, jobs = [], []
+    for name, (target, link_arguments, flags, texts) in plans.items():
+        if only and name not in only:
+            continue
+        workload = root / name
+        (workload / 'inputs').mkdir(parents=True)
+        inputs = [f'inputs/unit{unit}.o' for unit in range(len(texts))]
+        record = {'program': target['program'], 'output': target['output'], 'arguments': [*link_arguments, *inputs]}
+        (workload / 'workload.json').write_text(json.dumps(record))
+        chosen.append(workload)
+        for text, path in zip(texts, inputs):
+            jobs.append(([clang, f'--target={target["triple"]}', *flags, '-c', '-', '-o', str(workload / path)], text))
+
+    def compile_job(job):
+        done = subprocess.run(job[0], input=job[1], text=True, capture_output=True)
+        if done.returncode:
+            raise SystemExit(f'{" ".join(job[0])}\n{done.stderr[-3000:]}')
+
+    with ThreadPoolExecutor(os.cpu_count()) as pool:
+        list(pool.map(compile_job, jobs))
+    return chosen
+
+
+def build_version(repository: Path, work: Path, commit: str, profile: str, target: Path) -> Path:
+    """Build `commit` in a clone in `work`, and return a copy of its binary."""
+    clone = work / 'clone'
+    git = ['git', '-C', str(clone), '-c', 'advice.detachedHead=false']
+    if not clone.exists():
+        subprocess.run(['git', 'clone', '--quiet', '--shared', '--no-checkout', str(repository), str(clone)], check=True)
+    subprocess.run([*git, 'checkout', '--quiet', '--force', '--detach', commit], check=True)
+    # As the script's releases are built: no settings of this shell's.
+    environment = {name: value for name, value in bench_env.controlled_environment().items()
+                   if not name.startswith(('CARGO_BUILD_', 'CARGO_PROFILE_', 'BALD_', 'RUSTFLAGS', 'RUSTC_'))}
+    environment.pop('CARGO_ENCODED_RUSTFLAGS', None)
+    environment.pop('CARGO_TARGET_DIR', None)
+    command = (['scripts/build-release.sh'] if profile == 'release' else
+               ['cargo', 'build', '--locked', '--profile', profile])
+    # Neither changes the code, and they are most of what a build writes.
+    for setting in ('debug=0', 'incremental=false'):
+        command += ['--config', f'profile.{profile}.{setting}']
+    command += ['-p', 'bald', '--bin', 'bald', '--message-format=json-render-diagnostics']
+    print(f'building {commit[:10]} ({profile})', file=sys.stderr, flush=True)
+    done = subprocess.run(command, cwd=clone, env=environment, stdout=subprocess.PIPE, text=True)
+    if done.returncode:
+        raise SystemExit(f'cannot build {commit}')
+    messages = [json.loads(line) for line in done.stdout.splitlines() if line.startswith('{')]
+    built = [m['executable'] for m in messages if m.get('executable') and m['target']['name'] == 'bald']
+    if not built:
+        raise SystemExit(f'cargo names no binary of {commit}')
+    shutil.copy2(built[-1], target)
+    return target
+
+
+def cold_link(arm: Arm, scratch: Path, threads: int | None, clang: str) -> dict:
+    arm.reset()
+    environment = bench_env.thread_environment(arm.environment(False), threads)
+    usage = scratch / 'usage'
+    with open(scratch / 'stderr', 'w+') as errors:
+        child = subprocess.run([launcher(scratch, clang), usage, *arm.command(['--no-fork'])], cwd=arm.directory,
+                               env=environment, stdin=subprocess.DEVNULL, stdout=errors, stderr=errors)
+        errors.seek(0)
+        if child.returncode:
+            raise SystemExit(f'{arm.workload.name}: exit {child.returncode}: {errors.read()[-3000:]}')
+    peak, *_, elapsed = map(int, usage.read_text().split())
+    outputs = [path for path in (arm.output, arm.output.with_suffix('.pdb')) if path.is_file()]
+    return {'ms': elapsed / 1e6, 'mb': peak / 1024, 'hashes': [sha256(path) for path in outputs]}
+
+
+def compare_versions(args):
+    repository = Path(__file__).resolve().parent.parent
+    build = not (args.old_binary and args.new_binary)
+    missing = [tool for tool in [args.clang, *(['git', 'cargo'] if build else [])] if not shutil.which(tool)]
+    if missing:
+        raise SystemExit(f'not found: {", ".join(missing)}. This needs Clang for the workloads'
+                         + (', and git and cargo to build Bald.' if build else '.'))
+    names = {}
+    for name in ('old', 'new'):
+        if binary := getattr(args, f'{name}_binary'):
+            names[name] = str(binary)
+            if not binary.is_file():
+                raise SystemExit(f'{binary} is not a file')
+            continue
+        commit = getattr(args, name)
+        for spelling in (commit, f'origin/{commit}'):
+            found = subprocess.run(['git', '-C', str(repository), 'rev-parse', '--verify', '--quiet', f'{spelling}^{{commit}}'],
+                                   capture_output=True, text=True)
+            if not found.returncode:
+                break
+        else:
+            raise SystemExit(f'no commit {commit} in {repository}: git fetch it first')
+        names[name] = found.stdout.strip()
+    if args.work:
+        args.work.mkdir(parents=True, exist_ok=True)
+    space = shutil.disk_usage(args.work or tempfile.gettempdir())
+    needed = (BUILD_GB if build else 0) + max(1, 2 * args.size)
+    if space.free < needed * 1e9:
+        raise SystemExit(f'{args.work or tempfile.gettempdir()} has {space.free / 1e9:.0f} GB free, and this needs '
+                         f'about {needed:.0f}: name another directory with --work')
+    work = Path(tempfile.mkdtemp(prefix='bald-versions-', dir=args.work)).resolve()
+    # So that `kill` cleans up as Ctrl-C does.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    try:
+        binaries = {}
+        for name, version in names.items():
+            binaries[name] = getattr(args, f'{name}_binary') or build_version(
+                repository, work, version, args.profile, work / f'bald-{name}')
+        print('compiling the workloads', file=sys.stderr, flush=True)
+        workloads = version_workloads(work / 'workloads', args.clang, args.size, args.only)
+        load = os.getloadavg()[0]
+        rows = []
+        for workload in workloads:
+            print(f'linking {workload.name}', file=sys.stderr, flush=True)
+            record = json.loads((workload / 'workload.json').read_text())
+            scratch = work / 'scratch' / workload.name
+            arms = {name: Arm(scratch, name, binary, workload, record) for name, binary in binaries.items()}
+            samples = {name: [] for name in arms}
+            orders = ['AB', *bench_stats.balanced_pair_orders(args.rounds, workload.name)]
+            for index, order in enumerate(orders):
+                for name in ('old', 'new') if order == 'AB' else ('new', 'old'):
+                    with arms[name] as arm:
+                        sample = cold_link(arm, scratch, args.threads, args.clang)
+                    if index:
+                        samples[name].append(sample)
+            shutil.rmtree(scratch)
+            rows.append((workload.name, samples))
+        print_versions(names, rows, args, load)
+    finally:
+        if args.keep:
+            print(f'kept {work}', file=sys.stderr)
+        else:
+            shutil.rmtree(work, ignore_errors=True)
+
+
+def print_versions(names: dict, rows: list, args, load: float):
+    cores = len(os.sched_getaffinity(0)) if hasattr(os, 'sched_getaffinity') else os.cpu_count()
+    print(f'\nold: {names["old"]}\nnew: {names["new"]}')
+    print(f'{os.uname().sysname} {os.uname().machine}, {cores} cores, '
+          f'{args.threads or "default"} threads, {args.rounds} rounds, size {args.size:g}, '
+          f'load {load:.1f} before and {os.getloadavg()[0]:.1f} after')
+
+    def cell(old: float, new: float, mark: str = '') -> str:
+        return f'{old:8.1f} -> {new:8.1f} {100 * (new / old - 1):+6.1f}%{mark or " "}'
+
+    print(f'\n{"full link":14} {"median ms":>29} {"best ms":>29} {"peak memory, MB":>29}  outputs')
+    for name, samples in rows:
+        (old_ms, new_ms), (old_mb, new_mb) = ([[s[key] for s in samples[arm]] for arm in ('old', 'new')]
+                                              for key in ('ms', 'mb'))
+        _, low, high = bench_stats.paired_ratio(old_ms, new_ms)
+        same = {tuple(s['hashes']) for arm in samples.values() for s in arm}
+        print(f'{name:14} {cell(statistics.median(old_ms), statistics.median(new_ms), "*" if low > 1 or high < 1 else "")}'
+              f' {cell(min(old_ms), min(new_ms))} {cell(statistics.median(old_mb), statistics.median(new_mb))}'
+              f'  {"same" if len(same) == 1 else "differ"}')
+    print('\n* the 95% interval of the change leaves out zero')
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = p.add_subparsers(dest='action', required=True)
@@ -583,8 +837,26 @@ def main():
     s = commands.add_parser('report', help='print recorded results')
     s.add_argument('results', type=Path, nargs='+')
     s.add_argument('--threshold', type=float, default=1.0)
+    v = commands.add_parser('versions', help='build two commits and compare their PE and MinGW links',
+                            description=VERSIONS, formatter_class=argparse.RawDescriptionHelpFormatter)
+    v.add_argument('--old', default='c54505df23', help='commit (default: %(default)s)')
+    v.add_argument('--new', default='main', help='commit (default: %(default)s)')
+    v.add_argument('--old-binary', type=Path, help='a built Bald, instead of --old')
+    v.add_argument('--new-binary', type=Path, help='a built Bald, instead of --new')
+    v.add_argument('--profile', default='release', help="Cargo's profile for both (default: %(default)s, by scripts/build-release.sh)")
+    v.add_argument('--threads', type=int, help="threads of each link (default: Bald's own choice)")
+    v.add_argument('--rounds', type=int, default=15, help='timed links of each version (default: %(default)s)')
+    v.add_argument('--size', type=float, default=1.0, help='scale of the workloads (default: %(default)s)')
+    v.add_argument('--only', nargs='+', choices=VERSION_WORKLOADS, help='some of the workloads')
+    v.add_argument('--work', type=Path, help='where to make the work directory (default: the temporary directory)')
+    v.add_argument('--keep', action='store_true', help='keep the work directory')
+    v.add_argument('--clang', default='clang')
     args = p.parse_args()
-    if args.action == 'gen':
+    if args.action == 'versions':
+        if args.rounds < 1 or args.size <= 0:
+            p.error('--rounds and --size must be positive')
+        compare_versions(args)
+    elif args.action == 'gen':
         generate(args.root, args.only, args.clang)
     elif args.action == 'run':
         for path in (args.base, args.new):
