@@ -9325,6 +9325,7 @@ dependencies = [
  "bald-symbol-list",
  "bald-symbol-order",
  "bald-symbol-pattern",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 

@@ -432,17 +432,18 @@ pub fn apply_section_order(
             }
             let mut secs: Vec<OutputSectionId> = members.keys().copied().collect();
             secs.sort_unstable();
+            let rules = shuffle_rules(section_order);
             for output_section in secs {
                 let mut list = members.remove(&output_section).unwrap();
                 list.sort_unstable();
                 match section_order {
+                    _ if list.len() < 2 => {}
                     bald_args_elf::SectionOrder::Reverse => list.reverse(),
                     &bald_args_elf::SectionOrder::Shuffle(seed) => {
                         shuffle(&mut list, seed, &outsecs.secs[output_section].name);
                     }
-                    bald_args_elf::SectionOrder::ShuffleMatching(rules) => {
-                        for (glob, seed) in rules.iter() {
-                            let (glob, seed) = (bald_symbol_pattern::Pattern::parse(glob), *seed);
+                    bald_args_elf::SectionOrder::ShuffleMatching(_) => {
+                        for &(ref glob, seed) in &rules {
                             let places: Vec<usize> = (0..list.len())
                                 .filter(|&at| {
                                     let section = list[at].1;
@@ -802,12 +803,19 @@ pub fn reorder_matching(
     }
 }
 
+/// The patterns of `--shuffle-sections=GLOB=SEED`, read once for all sections.
+fn shuffle_rules(order: &bald_args_elf::SectionOrder) -> Vec<(bald_symbol_pattern::Pattern, u64)> {
+    let bald_args_elf::SectionOrder::ShuffleMatching(rules) = order else { return Vec::new() };
+    rules.iter().map(|(glob, seed)| (bald_symbol_pattern::Pattern::parse(glob), *seed)).collect()
+}
+
 fn shuffle_plans(
     files: &[FileRef],
     plans: &mut [ScriptSecPlan],
     order: &bald_args_elf::SectionOrder,
     outsecs: &OutSecs,
 ) {
+    let rules = shuffle_rules(order);
     for plan in plans {
         // Each is one function, which crti.o starts and crtn.o ends.
         if matches!(outsecs.secs[plan.out_sec].name.as_ref(), b".init" | b".fini") {
@@ -816,14 +824,17 @@ fn shuffle_plans(
         for group in &plan.order_groups {
             let bald_layout_script_types::ScriptOrderGroup::Unsorted(range) = group else { continue };
             let items = &mut plan.items[range.clone()];
+            // A lone input stays where it is, whatever the rules.
+            if items.iter().filter(|item| matches!(item, ScriptItem::Input { .. })).nth(1).is_none() {
+                continue;
+            }
             match order {
                 bald_args_elf::SectionOrder::Reverse => reorder_inputs(items, <[_]>::reverse),
                 bald_args_elf::SectionOrder::Shuffle(seed) => {
                     reorder_inputs(items, |selected| shuffle(selected, *seed, &outsecs.secs[plan.out_sec].name));
                 }
-                bald_args_elf::SectionOrder::ShuffleMatching(rules) => {
-                    for (pattern, seed) in rules.iter() {
-                        let pattern = bald_symbol_pattern::Pattern::parse(pattern);
+                bald_args_elf::SectionOrder::ShuffleMatching(_) => {
+                    for (pattern, seed) in &rules {
                         reorder_matching(
                             items,
                             |section| {
