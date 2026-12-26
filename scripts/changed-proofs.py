@@ -3,6 +3,10 @@
 
     scripts/changed-proofs.py REV [FORK]
     scripts/changed-proofs.py --copied REV
+    scripts/changed-proofs.py --batch REV [REV ...] [--fork FORK] [--staged] [--copied]
+
+--batch emits a JSON array in request order, each with the resolved commit and its normal report.
+--staged reads the index alone, including for a single REV. It ignores unstaged and untracked edits.
 
 REV is a commit on which the proofs passed, for example the `main` that you last ran them on.
 The change is everything since then in this checkout: your commits, what `main` brought in
@@ -33,16 +37,28 @@ Rust programs in verification/ that name a declaration that changed, and so may 
 
 import argparse
 from collections import Counter
+from contextlib import redirect_stdout
 import importlib.util
 import io
+import json
+import os
 from pathlib import Path
 import re
 import subprocess
 import sys
+import tempfile
 import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
-PROOFS = [ROOT / "verification/aeneas/control", ROOT / "verification/aeneas", ROOT / "verification"]
+REPO = None  # The original checkout when ROOT is a snapshot of the index.
+TREE = None
+
+
+def proof_dirs():
+    return [ROOT / "verification/aeneas/control", ROOT / "verification/aeneas", ROOT / "verification"]
+
+
+PROOFS = proof_dirs()
 DECLARED = re.compile(
     # A type with its attributes and fields, or a macro.
     r"(?P<block>(?:^ *#\[.*\]\n)*^(?P<in> *)(?:pub(?:\([^)]*\))? )?(?:unsafe )?(?:struct|enum|union|trait|type|macro_rules!) (?P<type>\w+)"
@@ -58,7 +74,7 @@ COMMON = 3
 
 
 def git(*args):
-    return subprocess.run(["git", "-C", ROOT, *args], check=True, stdout=subprocess.PIPE, text=True).stdout
+    return subprocess.run(["git", "-C", REPO or ROOT, *args], check=True, stdout=subprocess.PIPE, text=True).stdout
 
 
 def catalogs():
@@ -89,11 +105,16 @@ def declarations(text):
     return found
 
 
+def others(*paths):
+    return git("ls-files", "--others", "--exclude-standard", "-z", "--", *paths).split("\0")[:-1]
+
+
 class Diff:
     """Old blob IDs by path. Keep both sides of moves and include untracked files."""
 
-    def __init__(self, rev, *paths):
-        records = iter(git("diff", "--raw", "--no-abbrev", "--no-renames", "-z", rev, "--", *paths).split("\0")[:-1])
+    def __init__(self, rev, *paths, untracked=None):
+        revisions = [rev, TREE] if TREE else [rev]
+        records = iter(git("diff", "--raw", "--no-abbrev", "--no-renames", "-z", *revisions, "--", *paths).split("\0")[:-1])
         self.files = set()
         self.old = {}
         for header in records:
@@ -102,7 +123,8 @@ class Diff:
             self.files.add(path)
             if oid.strip("0"):
                 self.old[path] = oid
-        self.files.update(git("ls-files", "--others", "--exclude-standard", "-z", "--", *paths).split("\0")[:-1])
+        if not TREE:
+            self.files.update(others(*paths) if untracked is None else untracked)
 
     def sources(self):
         """Read old sources in one Git process. Only additions have no old blob."""
@@ -113,7 +135,7 @@ class Diff:
         data = io.BytesIO()
         if ids:
             request = "".join(oid + "\n" for oid in ids).encode()
-            data = io.BytesIO(subprocess.run(["git", "-C", ROOT, "cat-file", "--batch"], check=True,
+            data = io.BytesIO(subprocess.run(["git", "-C", REPO or ROOT, "cat-file", "--batch"], check=True,
                                              input=request, stdout=subprocess.PIPE).stdout)
         for path, crate in crates.items():
             before = ""
@@ -132,9 +154,9 @@ class Diff:
 class Change:
     """What differs from `rev`: the files, the crates with new code, and the names that these declare otherwise."""
 
-    def __init__(self, rev):
+    def __init__(self, rev, untracked=None):
         self.rev, self.code, self.names = rev, set(), {}
-        diff = Diff(rev)
+        diff = Diff(rev, untracked=untracked)
         self.files = diff.files
         for crate, before, now in diff.sources():
             texts = [COMMENT.sub("", text) for text in (before, now)]
@@ -146,8 +168,8 @@ class Change:
 
 
 def before(rev, path):
-    return subprocess.run(["git", "-C", ROOT, "show", f"{rev}:{path}"], stdout=subprocess.PIPE,
-                          stderr=subprocess.DEVNULL, text=True, errors="replace").stdout
+    return subprocess.run(["git", "-C", REPO or ROOT, "show", f"{rev}:{path}"], stdout=subprocess.PIPE,
+                          check=True, text=True, errors="replace").stdout
 
 
 def dependencies():
@@ -170,25 +192,41 @@ def dependencies():
     return {name: visit(name) for name in direct}
 
 
+class Rust:
+    """Index the candidate lazily. Only changes to declarations need the workspace scan."""
+
+    def __init__(self, depends):
+        # Even unrelated crates count towards the threshold for common method names.
+        self.sources = {name: "\n".join(COMMENT.sub("", path.read_text(errors="replace"))
+                                  for path in sorted((ROOT / "crates" / name / "src").rglob("*.rs"))
+                                  if not re.search(r"/tests?(?:/|\.rs$)", path.as_posix())) for name in depends}
+        methods = Counter(name for text in self.sources.values() for name in re.findall(r"\bfn (\w+)", text))
+        self.common = {name for name, count in methods.items() if count > COMMON}
+        self.tokens = {}
+
+    def crate(self, name):
+        if name not in self.tokens:
+            text = self.sources[name]
+            words = set(re.findall(r"\w+", text))
+            declared = {key: set(re.findall(r"\w+|\*", " ".join(lines))) for key, lines in declarations(text).items()}
+            self.tokens[name] = words, declared
+        return self.tokens[name]
+
+
 class Shown:
     """Which changed names each crate mentions, also through the declarations of the crates between."""
 
-    def __init__(self, change, depends):
+    def __init__(self, change, depends, rust=None):
         self.names = {crate: {} for crate in depends}
         self.shown = {crate: set() for crate in depends}
         changed = {crate for crate, names in change.names.items() if names}
         if not changed:
             return
-        # Even unrelated crates count towards the threshold for common method names.
-        sources = {name: "\n".join(COMMENT.sub("", path.read_text(errors="replace"))
-                                  for path in sorted((ROOT / "crates" / name / "src").rglob("*.rs"))
-                                  if not re.search(r"/tests?(?:/|\.rs$)", path.as_posix())) for name in depends}
-        methods = Counter(name for text in sources.values() for name in re.findall(r"\bfn (\w+)", text))
-        common = {name for name, count in methods.items() if count > COMMON}
+        rust = rust or Rust(depends)
         for crate in sorted(depends, key=lambda name: len(depends[name])):
             if crate not in changed and not depends[crate] & changed:
                 continue
-            words = set(re.findall(r"\w+", sources[crate]))
+            words, declared = rust.crate(crate)
             # Index each dependency once, not once per declaration and fixed-point iteration.
             visible = {}
             for other in depends[crate]:
@@ -196,12 +234,10 @@ class Shown:
                 for name, origin in self.names[other].items():
                     owner, method, last = name.rpartition("::")
                     if imported or method:
-                        required = owner if method and last in common else None
+                        required = owner if method and last in rust.common else None
                         visible.setdefault(last, set()).add((required, origin))
             self.shown[crate] = self.found(words, visible, {})
             names = self.names[crate] = dict.fromkeys(change.names.get(crate, []), crate)
-            declared = {name: set(re.findall(r"\w+|\*", " ".join(texts)))
-                        for name, texts in declarations(sources[crate]).items() if name not in names}
             # A type that holds a changed one shows it, and so does a function that takes or returns one.
             while True:
                 more = {name: min(origin) for name, tokens in declared.items() if name not in names
@@ -218,10 +254,14 @@ class Shown:
             shown.update(origin for owner, origin in visible[word] if owner is None or owner in words)
         return shown
 
-    def programs(self, probes, files):
+    def programs(self, probes, files, tokens=None):
         """The programs that were edited or show a change, and why."""
+        if tokens is None:
+            tokens = {}
         for path, crates in probes.items():
-            words = set(re.findall(r"\w+", COMMENT.sub("", path.read_text())))
+            if path not in tokens:
+                tokens[path] = set(re.findall(r"\w+", COMMENT.sub("", path.read_text())))
+            words = tokens[path]
             own = {path.relative_to(ROOT).as_posix()} & files
             if why := sorted(own) + sorted({origin for crate in crates for name, origin in self.names[crate].items()
                                            if name.rpartition("::")[2] in words}):
@@ -388,8 +428,7 @@ def functions(text):
     return found
 
 
-def copied(rev):
-    """The functions with new code whose old code a proof copies, and the command that brings the copy up to date."""
+def quotations():
     control = "verification/aeneas/control"
     quoted = {}
     for path in (ROOT / control).glob("*.txt"):
@@ -397,9 +436,15 @@ def copied(rev):
             if line.strip() and not line.startswith("#"):
                 crate, _, pattern = line.split(None, 2)
                 quoted.setdefault(f"bald-{crate}", set()).update(re.findall(r"\w+", pattern.partition(" @")[0]))
-    # A program with another digest than before was generated again.
     digests = f"{control}/control.sha256"
-    fresh = {line.split()[1] for line in {*before(rev, digests).splitlines()} ^ {*(ROOT / digests).read_text().splitlines()}}
+    return quoted, digests, set((ROOT / digests).read_text().splitlines())
+
+
+def copied(rev, inputs=None):
+    """The functions with new code whose old code a proof copies, and the command that brings the copy up to date."""
+    quoted, digests, current = inputs or quotations()
+    # A program with another digest than before was generated again.
+    fresh = {line.split()[1] for line in set(before(rev, digests).splitlines()) ^ current}
     renumber = "scripts/renumber-aeneas-proofs.py FORK, then scripts/check-aeneas.sh FORK --control"
     copies = [(crate, words, renumber) for crate, words in quoted.items() if f"Control_{crate.replace('-', '_')}.lean" not in fresh]
     if not copies:
@@ -419,27 +464,37 @@ def copied(rev):
     return stale
 
 
-def entries(script, change, known, crates):
-    """Each catalog entry: its format and name, whether it changed, the crates whose proofs it needs,
-    those that it takes items from, and its files. `shared` names what it has in common with other entries that changed."""
-    for form in [None, *script.FORMATS]:
+def catalogs_for(known, crates):
+    """Resolve candidate catalog inputs and Lean closures once, independently of old entries."""
+    for form in [None, *catalogs().FORMATS]:
         stem = f"scripts/crates-aeneas{f'-{form}' if form else ''}"
-        old = tomllib.loads(before(change.rev, f"{stem}.toml"))
-        rows = before(change.rev, f"{stem}-mutations.tsv").splitlines()
         catalog = tomllib.loads((ROOT / f"{stem}.toml").read_text())
-        models = ["shared models"] * (catalog.pop("models", {}) != old.pop("models", {}))
-        types = [path for path in ["verification/aeneas/SharedTypes.lean"] if path in change.files]
-        edited = {line.split("\t")[1] for line in {*rows} ^ {*(ROOT / f"{stem}-mutations.tsv").read_text().splitlines()}}
+        models = catalog.pop("models", {})
+        rows = set((ROOT / f"{stem}-mutations.tsv").read_text().splitlines())
+        entries = []
         reading = set()
         for name, entry in catalog.items():
-            if types and (entry.get("shared") or reading & set(entry.get("uses", []))):
+            if entry.get("shared") or reading & set(entry.get("uses", [])):
                 reading.add(name)
             paths = [*entry["roots"], *entry.get("include", []), *entry.get("types", []), *entry.get("functions", [])]
             own = {f"bald-{part}" for part in [name, *entry.get("uses", [])]}
             some = {found.replace("_", "-") for path in paths for found in re.findall(r"\bbald_\w+", path)}
-            shared = models + types * (name in reading)
-            yield (form or "shared", name, name in edited or entry != old.get(name), shared, own & crates, some & crates - own,
-                   closure([*entry["modules"], entry["cases"]], known))
+            files = closure([*entry["modules"], entry["cases"]], known)
+            entries.append((name, entry, own & crates, some & crates - own, files))
+        yield form or "shared", stem, models, rows, reading, entries
+
+
+def entries(catalogs, change):
+    for form, stem, models, rows, reading, current in catalogs:
+        manifest, mutations = f"{stem}.toml", f"{stem}-mutations.tsv"
+        old = tomllib.loads(before(change.rev, manifest)) if manifest in change.files else None
+        previous = set(before(change.rev, mutations).splitlines()) if mutations in change.files else rows
+        shared = ["shared models"] * (old is not None and models != old.pop("models", {}))
+        types = [path for path in ["verification/aeneas/SharedTypes.lean"] if path in change.files]
+        edited = {line.split("\t")[1] for line in rows ^ previous}
+        for name, entry, own, some, files in current:
+            changed = name in edited or (old is not None and entry != old.get(name))
+            yield form, name, changed, shared + types * (name in reading), own, some, files
 
 
 def probes():
@@ -452,28 +507,35 @@ def probes():
 
 def observed(crates):
     """What the instrumented build of check-relr-proof.sh says of the crates that changed."""
-    sys.path.insert(0, str(ROOT / "verification"))
     from link_observed_build import stale
     return [f"  {crate}: " + (f"the edit fails, {reason}" if reason else "the edit applies") for crate, reason in stale(crates).items()]
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--copied", action="store_true", help="list only the functions whose compiled code a proof copies")
-    parser.add_argument("rev", metavar="REV")
-    parser.add_argument("fork", metavar="FORK", nargs="?", default="~/aeneas")
-    args = parser.parse_args()
-    rev = git("rev-parse", "--verify", f"{args.rev}^{{commit}}").strip()
-    if args.copied:
-        for command, names in copied(rev).items():
+class Scan:
+    """Candidate inputs shared by all comparisons in one invocation."""
+
+    def __init__(self):
+        sys.path.insert(0, str(ROOT / "verification"))
+        self.depends, self.known = dependencies(), modules()
+        self.catalogs = list(catalogs_for(self.known, set(self.depends)))
+        self.suites = [(cmd, read, programs(files, self.known)) for cmd, read, files in suites(self.known, self.depends)]
+        self.probes, self.tokens = probes(), {}
+        self.untracked = [] if TREE else others()
+        self.pin = (ROOT / "scripts/check-relr-aeneas.sh").read_text()
+        self.rust = None
+
+
+def report(rev, fork, scan, quotes):
+    if quotes is not None:
+        for command, names in copied(rev, quotes).items():
             print(f"The proofs copy the compiled code of these functions, which changed since {rev[:10]}:")
             print(*(f"  {name}" for name in names), sep="\n")
-            print(f"Bring them up to date with {command.replace('FORK', args.fork)}")
+            print(f"Bring them up to date with {command.replace('FORK', fork)}")
         return
-    change = Change(rev)
-    depends, known, script = dependencies(), modules(), catalogs()
-    shown = Shown(change, depends)
-    crates = set(depends)
+    change = Change(rev, scan.untracked)
+    if scan.rust is None and any(change.names.values()):
+        scan.rust = Rust(scan.depends)
+    shown = Shown(change, scan.depends, scan.rust)
 
     def reasons(read, files):
         return sorted(read & change.code) + sorted(files & change.files)
@@ -481,7 +543,7 @@ def main():
     def show(why):
         return ", ".join(why[:4]) + (f" and {len(why) - 4} more" if len(why) > 4 else "")
     first, second, commands, compared = [], [], {}, {}
-    for form, name, own, shared, read, some, files in entries(script, change, known, crates):
+    for form, name, own, shared, read, some, files in entries(scan.catalogs, change):
         if why := ["its entry"] * own + reasons(read, files):
             first.append(f"  {form} {name}: {show(why)}")
             commands.setdefault(form, []).append(name)
@@ -489,9 +551,9 @@ def main():
             second.append(f"  {form} {name}: {show(why)}")
             compared.setdefault(form, []).append(name)
     more = []
-    for command, read, files in suites(known, depends):
-        command = command.replace("FORK", args.fork)
-        if why := reasons(read, programs(files, known)):
+    for command, read, files in scan.suites:
+        command = command.replace("FORK", fork)
+        if why := reasons(read, files):
             first.append(f"  {command}: {show(why)}")
             more.append(command)
         elif why := shown.crates(read):
@@ -499,25 +561,74 @@ def main():
     tools = change.files & {"scripts/check-crates-aeneas.py", "scripts/aeneas-chain.lean", "scripts/compile-lean.py",
                             "rust-toolchain.toml", "verification/lean-toolchain"}
     pin = [re.search(r"^pin=.*$", text, re.M)[0] for text in (
-        before(change.rev, "scripts/check-relr-aeneas.sh"), (ROOT / "scripts/check-relr-aeneas.sh").read_text())]
+        before(change.rev, "scripts/check-relr-aeneas.sh"), scan.pin)]
     if everything := sorted(tools) + ["the Aeneas pin"] * (pin[0] != pin[1]):
         print(f"All proofs read {' and '.join(everything)}, which changed. The lists below leave that out.\n")
     print("Prove these again:", *first or ["  nothing"], sep="\n")
     for form, names in commands.items():
-        print(f"\n  scripts/check-crates-aeneas.py --format {form} {args.fork} {' '.join(names)}")
-    if roots := dependents(change.files, known):
+        print(f"\n  scripts/check-crates-aeneas.py --format {form} {fork} {' '.join(names)}")
+    if roots := dependents(change.files, scan.known):
         print("\nThese modules of verification/ import one that changed, some through others. Compile them without the catalogs:",
               f"  {' '.join(roots)}", "", f"  (cd verification && LEAN_PATH=$(mktemp -d) python3 ../scripts/compile-lean.py --deps {' '.join(roots)})", sep="\n")
     print("\nThese may also change, if an item, type or signature that they show did. Compare their translations:",
           *second or ["  nothing"], sep="\n")
     for form, names in compared.items():
-        print(f"\n  scripts/check-crates-aeneas.py --format {form} --compare {rev[:10]} {args.fork} {' '.join(names)}")
+        print(f"\n  scripts/check-crates-aeneas.py --format {form} --compare {rev[:10]} {fork} {' '.join(names)}")
     if lines := observed(change.code):
         print("\nscripts/check-relr-proof.sh --static builds edited copies of these crates:", *lines, sep="\n")
-    if broken := dict(shown.programs(probes(), change.files)):
+    if broken := dict(shown.programs(scan.probes, change.files, scan.tokens)):
         print("\nThese Rust programs name something that changed. See whether they still compile:",
               *(f"  verification/{name}: {show(why)}" for name, why in broken.items()), sep="\n")
         print(f"\n  scripts/check-proof-probes.py {' '.join(broken)}")
+
+
+def run(args, revisions):
+    quotes = quotations() if args.copied else None
+    scan = None if args.copied else Scan()
+    results = []
+    for rev in revisions:
+        with redirect_stdout(io.StringIO()) as output:
+            report(rev, args.fork, scan, quotes)
+        results.append(dict(commit=rev, tree=TREE, report=output.getvalue()))
+    # Never publish a partial batch if a later comparison failed.
+    if args.batch:
+        print(json.dumps(results))
+    else:
+        print(results[0]["report"], end="")
+
+
+def main():
+    global ROOT, PROOFS, REPO, TREE
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--copied", action="store_true", help="list only the functions whose compiled code a proof copies")
+    parser.add_argument("--batch", action="store_true", help="compare multiple commits in one scan")
+    parser.add_argument("--staged", action="store_true", help="compare against the staged tree only")
+    parser.add_argument("--fork", metavar="FORK")
+    parser.add_argument("revs", metavar="REV", nargs="+")
+    args = parser.parse_args()
+    if not args.batch and len(args.revs) > 1:
+        if len(args.revs) != 2 or args.fork is not None:
+            parser.error("use --batch for multiple revisions")
+        args.fork = args.revs.pop()
+    if args.fork is None:
+        args.fork = "~/aeneas"
+    revisions = [git("rev-parse", "--verify", "--end-of-options", f"{rev}^{{commit}}").strip() for rev in args.revs]
+    if git("ls-files", "--unmerged", "-z"):
+        parser.error("resolve index conflicts first")
+    if not args.staged:
+        return run(args, revisions)
+
+    # All readers (including imported probe and instrumentation helpers) must
+    # see the same candidate as the diff, even with a dirty working directory.
+    with tempfile.TemporaryDirectory() as temp:
+        TREE = git("write-tree").strip()
+        env = dict(os.environ, GIT_INDEX_FILE=str(Path(temp) / "index"))
+        snapshot = Path(temp) / "tree"
+        for command in (["read-tree", TREE], ["checkout-index", "--all", f"--prefix={snapshot}/"]):
+            subprocess.run(["git", "-C", ROOT, *command], env=env, check=True)
+        REPO, ROOT = ROOT, snapshot
+        PROOFS = proof_dirs()
+        run(args, revisions)
 
 
 if __name__ == "__main__":

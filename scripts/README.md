@@ -1574,3 +1574,14 @@ dependency requires rechecking that scope. Use `scripts/changed-proofs.py
 TESTED_COMMIT` to help identify affected proofs. Verify resolved conflicts
 and interactions between topics explicitly. If main advances, repeat the
 comparison and checks on the reconciled candidate before a normal push.
+
+For several checked branches, run
+`scripts/changed-proofs.py --batch --staged TESTED_COMMIT_1 TESTED_COMMIT_2`.
+This scans the candidate once and prints a JSON array in argument order.
+Each object gives the resolved baseline `commit`, the candidate `tree` from
+`git write-tree`, and the ordinary single-commit text `report`. Check the tree
+against the one you integrate. Run suggested commands in a matching checkout.
+Omit `--staged` to include unstaged and untracked inputs (`tree` is then
+`null`). Use `--fork PATH` to set the fork in commands, or `--copied` for
+the copied-function report. An unresolved commit, index conflict or failed
+input read fails the batch. Recheck uncertain inputs even with an empty list.
