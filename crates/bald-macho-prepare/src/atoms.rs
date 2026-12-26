@@ -225,6 +225,10 @@ pub fn plan(
     }
     // Coalescing preserves selected bodies even when a local alias reached a loser.
     // Apply after ICF rehoming so a selected weak copy cannot become its loser.
+    if folds.objects() == 0 && !weak_folds.is_empty() {
+        // Without literal or code folds, no object has room for its atoms yet.
+        folds = Folds::of_objects(par, objects.iter().map(|object| object.sections.len()));
+    }
     for (atom, mut representative) in weak_folds {
         while let Some(&target) = folds.get(&representative) {
             representative = target;
