@@ -19,7 +19,7 @@ fn small_member_edges_keep_file_ids_across_pipeline_and_cache_paths() {
                 ".section .text.never_{i},\"ax\",@progbits\n.globl never_{i}\nnever_{i}: ret\n.section .note.GNU-stack,\"\",@progbits\n"
             )));
         }
-        let body = if i == 31 { "mov $42,%eax".into() } else { format!("call member_{}", i + 1) };
+        let body = if i == 31 { "call tail".into() } else { format!("call member_{}", i + 1) };
         let mut source = format!(
             ".section .text.live_{i},\"ax\",@progbits\n.globl member_{i}\nmember_{i}: .cfi_startproc\n{body}\nret\n.cfi_endproc\n\
              .section .text.dead_{i},\"ax\",@progbits\n.globl dead_{i}\ndead_{i}: ret\n\
@@ -43,6 +43,15 @@ fn small_member_edges_keep_file_ids_across_pipeline_and_cache_paths() {
     ));
     let refs: Vec<_> = members.iter().map(|p| p.as_path()).collect();
     t.archive("members.a", &refs, "rcs");
+    // The second eager object follows the whole archive. Its scan must
+    // populate its own input slot, not the first member's slot.
+    t.add_source(
+        "tail.s",
+        ".section .text.tail,\"ax\",@progbits\n.globl tail\ntail: jmp answer\n\
+         .section .text.answer,\"ax\",@progbits\nanswer: mov $42,%eax\nret\n\
+         .section .text.dead,\"ax\",@progbits\ndead_tail: ret\n\
+         .section .note.GNU-stack,\"\",@progbits\n",
+    );
     let lld = bald_as(t.dir.path(), "ld.lld");
     for (driver, linker) in [bald_bfd_executable(), lld].into_iter().enumerate() {
         for threads in ["--threads=1", "--threads=8"] {

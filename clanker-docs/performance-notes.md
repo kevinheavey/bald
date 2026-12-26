@@ -4,6 +4,44 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## What Pomar hands the linker (2026-12-26)
+
+Pomar's [Linux debug path](https://github.com/bbodi/pomarlang/blob/4eab6c255ac2e79c249c7cdc15560c24ee491575/src/main.c#L2792-L2825)
+can reuse the C driver's arguments and launch mold directly. It
+[prunes functions and balances code generation](https://github.com/bbodi/pomarlang/blob/4eab6c255ac2e79c249c7cdc15560c24ee491575/src/gen/program.c#L897-L975)
+across at most 16 native objects by default. Its
+[generator](https://github.com/bbodi/pomarlang/blob/4eab6c255ac2e79c249c7cdc15560c24ee491575/bench/gen.py#L116-L125)
+calls a sample of each module. Raising the target from 50,000 to a
+million source lines left about 2.6 MiB of generated objects in both
+cases. To vary linker work, set `POMAR_KEEP_ALL=1` or change the sampling
+step to one.
+
+On the latter 500,000-line case, one worker scanned all 16 generated
+objects. The ELF GC pipeline had divided 1,091 inputs into chunks,
+including the lazy archive members that needed no work yet. Collect the
+eager objects with their original file IDs before distributing the scan.
+This keeps archive selection concurrent and leaves the pipeline slots in
+link order. Limiting the chunk size for every input also splits up the
+idle work in the archives.
+
+Replay the captured Pomar arguments with standalone release `bald-elf`
+at `382032aa44` and with this scheduling change. Median ms through process
+exit over 32 warm pairs on Linux ext4, Ryzen 9 7950X3D, CPUs 0–7, fresh
+output, `BALD_CACHE=0 --no-incremental --no-fork --stats`. Reverse the
+order within each successive pair of trials. Check identical output
+bytes and compare program output with the mold link before timing.
+
+| Generated lines | Functions | Workers | Extract before | After | Process before | After |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 50,000 | Stock | 4 | 0.23 | 0.23 | 5.025 | 5.023 |
+| 500,000 | Call every group | 8 | 4.28 | 1.40 | 35.49 | 32.56 |
+| 500,000 | Keep all | 8 | 3.41 | 1.20 | 30.71 | 28.67 |
+| 1,000,000 | Keep all | 8 | 6.84 | 2.45 | 57.85 | 53.05 |
+
+The pipeline needs at least eight workers, section GC and enough lazy
+archive data. The million-line case traded about 3% more CPU time for
+8% less elapsed time. The ordinary four-worker link stays on its old path.
+
 ## What Blood can skip (2026-12-26)
 
 Blood's [native package path](https://github.com/anomalyco/blood/blob/a05f69e84f2c84d981db5900e23710315ae1e5cd/compiler/emit/cc.blood#L582)
