@@ -24,3 +24,15 @@ built Aeneas "${version#aeneas }" "$pin"
 version=$("$fork/charon/bin/charon" version)
 version=${version##*\(}
 built Charon "${version%\)}" "$charon"
+# Aeneas is also built from a patched copy of Charon's OCaml library. A plain `dune build` after
+# a change of the commit keeps the copy of the old one, and the version doesn't show that.
+library=$(mktemp -d)
+trap 'rm -rf "$library"' EXIT
+mkdir "$library/charon-ml"
+cp "$fork/charon/dune-project" "$library/"
+cp -R "$fork"/charon/charon-ml/{name_matcher_parser,src} "$library/charon-ml/"
+patch -s -F 0 -d "$library" -p1 <"$fork/scripts/charon-ml.patch"
+if ! diff -qr -x .generated-by-aeneas "$library" "$fork/.charon-ml" >&2; then
+    echo "$fork/.charon-ml is not the library of $pin. Run scripts/setup-aeneas.sh $fork" >&2
+    exit 1
+fi
