@@ -429,6 +429,20 @@ Without a script our layout does not follow `-Ttext`, `-Tdata`, `-Tbss` and `--s
 The section headers must give the section that address, and it must hold the input sections that were compared.
 Without section headers the answer is `unsupported`. If nothing defines the entry symbol, a file from GNU ld must start at its first code.
 
+For `R_X86_64_SIZE32` and `SIZE64`, a static field must hold the selected symbol's size plus the addend
+in four or eight bytes. No loader write may touch it. A dynamic field needs a writable site and a RELA
+entry of the same type, symbol name, version and full addend. The initial bytes there are immaterial.
+[`size32_loaded`](../verification/SystemLinkLoaded.lean) gives the low 32 bits of the size chosen by the loader
+plus the addend. The comparison does not predict which definition interposition will select.
+The reference linker still refuses a shared link that needs a size at run time.
+
+On x86-64 the comparison reads RELA and packed RELR. An additional `DT_REL` table can only be inert.
+It needs all three tags, a mapped range, `DT_RELENT = 16`, a whole number of records (possibly zero),
+zero `r_info` in each, and absent or zero `DT_RELCOUNT`. Active entries and nonzero counts give
+`unsupported`. Incomplete, duplicate, malformed or unmapped tables fail validation. A nonempty PLT
+table must use RELA. The whole-link claim and the short specification still exclude REL tags.
+The implicit addends on i386 and ARM and the handling of input object sections are separate.
+
 A thread-local access is compared by the address that it computes. A linker can
 keep its instructions, load the offset from the GOT instead, or put the offset
 in the code. Only the replacements that the ABI and known linkers use are

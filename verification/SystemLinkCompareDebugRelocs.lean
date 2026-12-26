@@ -216,6 +216,11 @@ def Context.unwound (c : Context) (sheet : Sheet c) (at_ : Std.HashMap Key Nat) 
       for r in ← given (LinkEdit.frames s.data) do
         let some cie := r.cie | continue
         let some first := s.relocs.find? (·.offset == r.start+8) | continue
+        -- A local section symbol identifies the input copy described by this FDE.
+        -- Ordinary references may follow a discarded COMDAT to its winner, but
+        -- the discarded copy has no FDE there. Only the winner consumes records.
+        if let some sym := u.object.symbols[first.sym]? then
+          if sym.isLocal && sym.kind == 3 && sym.sect != 0 && c.dead.contains (i,sym.sect-1) then continue
         let (targets,_) ← c.targets sheet at_ i u first (.set 8)
         let some a := targets.findSome? (fun | .value a => some (a%2^64) | _ => none) | continue
         let some home := homes[a]? | wrong part s!"no unwind record for offset {r.start} of {c.label (i,j)}"
@@ -309,9 +314,48 @@ def Context.sectionRecords (c : Context) (sheet : Sheet c) (at_ : Std.HashMap Ke
       wrong part s!"{where_} leads to {((c.symbols[k.sym]?).map fun t => if t.name.isEmpty then s!"section {t.sect}" else text t.name).getD "?"}+{k.addend}"
   return (at_,left,count)
 
+/-- Without names, a complete output section can still give a place. As for a
+symbol, `place` checks its contents, alignment, references and disjointness. -/
+def Context.wholeSections (c : Context) (e : Evidence) : Evidence := Id.run do
+  let mut out := e
+  for h : i in [:c.units.size] do
+    for (s,j) in c.units[i].object.sections.toList.zipIdx do
+      if !solid s || s.size == 0 || c.dead.contains (i,j) || !c.kept (i,j) then continue
+      let rows := c.file.rows.filter fun t => t.allocated && t.name == s.name && t.size == s.size && t.kind == s.kind
+      if let [t] := rows.toList then out := out.add (i,j) t.addr "section headers"
+  return out
+
+/-- Stripping can leave indistinguishable contributions. Never use the records
+under test to choose their own sources or targets. -/
+def Context.independent (c : Context) (at_ : Std.HashMap Key Nat) : Check Unit := do
+  for h : i in [:c.units.size] do
+    let u := c.units[i]
+    for (s,j) in u.object.sections.toList.zipIdx do
+      if !s.allocated || c.dead.contains (i,j) then continue
+      if solid s && s.size > 0 && c.kept (i,j) && !at_.contains (i,j) then
+        unsupported s!"--emit-relocs after stripping: no independent place for {c.label (i,j)}"
+      if !c.kept (i,j) && s.name != ascii ".eh_frame" then continue
+      for r in s.relocs do
+        if r.kind == 0 then continue
+        let some sym := u.object.symbols[r.sym]? | unsupported "bad relocation symbol"
+        let target := if sym.isLocal then some (i,sym) else c.owners[sym.name]?
+        unless target.any (fun (n,t) => t.sect != 0 && at_.contains (n,t.sect-1)) do
+          unsupported s!"--emit-relocs after stripping: no independent target in {c.label (i,j)}"
+
+/-- Check the reduced table against the records only after matching them to the inputs. -/
+def Context.reducedTable (c : Context) (all : Array Kept) : Check Unit := do
+  let used := all.foldl (fun (m : Std.HashSet Nat) k => if k.kind == 0 then m else m.insert k.sym) {}
+  for (s,n) in c.symbols.toList.zipIdx do
+    if n == 0 then continue
+    if s.kind == 3 then
+      must (s.isLocal && s.name.isEmpty && s.size == 0 && s.other == 0 && s.sect != 0 &&
+        (c.file.rows[s.sect]?).any (·.addr == s.value)) "symbol table" "invalid section symbol"
+    else
+      must (used.contains n) "symbol table" s!"unneeded symbol `{text s.name}' after stripping"
+
 /-- `gc` says that sections without a use are gone. LLD keeps no records of the unwind table then.
 `like` says that the linker follows LLD. -/
-def Context.retained (c : Context) (sheet : Sheet c) (at_ : Std.HashMap Key Nat) (gc like : Bool) : Check Matched := do
+def Context.retained (c : Context) (sheet : Sheet c) (at_ : Std.HashMap Key Nat) (gc like reduced : Bool) : Check Matched := do
   let part := "retained relocations"
   if c.symbols.isEmpty then unsupported "--emit-relocs without a symbol table"
   let f := c.file
@@ -391,6 +435,7 @@ def Context.retained (c : Context) (sheet : Sheet c) (at_ : Std.HashMap Key Nat)
     if let some k := ks.head? then
       wrong part s!"one of no input, at {k.site} in {((f.rows[k.section_]?).map (text ·.name)).getD "?"}"
   must (CoreLink.Layout.separate 0 (c.spans at_)) part "two sections at one address"
+  if reduced then c.reducedTable all
   return ⟨count,unwind⟩
 
 end SystemLink.Debug

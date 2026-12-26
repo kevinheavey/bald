@@ -1,4 +1,4 @@
-import MachoLinkImage
+import MachoLinkImageFile
 
 /-! Check finished Mach-O images. `--dump` also prints what dyld finds in
 them, one tab-separated line for each fact, even if the check then fails. -/
@@ -63,11 +63,15 @@ def main (args : List String) : IO UInt32 := do
   let mut bad := 0
   for path in args.filter (· != "--dump") do
     let b ← IO.FS.readBinFile path
+    let result := checkFile b
     if args.contains "--dump" then
-      if let .ok v := read b then
-        let out ← IO.getStdout
+      let views := match result with
+        | .ok vs => vs
+        | .error _ => (read b).toOption.toList
+      let out ← IO.getStdout
+      for v in views do
         for l in lines v do out.putStrLn ("\t".intercalate l)
-    if let .error e := label path (check b) then
+    if let .error e := label path result then
       IO.eprintln e
       bad := 1
   return bad

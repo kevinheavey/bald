@@ -303,7 +303,7 @@ def orders (r : Reading) : Clauses :=
   let b := r.b
   let single := ((tags b).map (·.1)).filter (· != 1)
   [("orders.known",test (r.entries.all fun e => [8,37].contains e.kind && e.symbol == 0 || [16,17,18,36].contains e.kind ||
-      [1,5,6,7,33].contains e.kind && e.symbol != 0) "a kind of entry"),
+      [1,5,6,7,32,33].contains e.kind && e.symbol != 0) "a kind of entry"),
    ("orders.unnamed",test ((r.entries.all fun e => e.symbol != 0) || (nameRow b 0).bind == 0) "a first name"),
    ("orders.plain",test (r.entries.all fun e => ![6,7,16].contains e.kind || e.addend == 0) "an addend"),
    ("orders.apart",test (distinct (r.entries.map fun e => (e.site,e.width b))) "two entries for one place"),

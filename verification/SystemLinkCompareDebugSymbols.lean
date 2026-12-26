@@ -22,6 +22,8 @@ structure Wanted where
   /-- All local names that are not made up by a compiler are wanted. -/
   locals : Bool
   temporaries : Bool
+  /-- With -s -q only names needed by retained records survive. -/
+  reduced : Bool
 
 private abbrev Row' := Name × Nat × Nat × Nat
 
@@ -64,7 +66,7 @@ def member (name : String) : String :=
 name a definition of the inputs. -/
 def Context.table (c : Context) (at_ : Std.HashMap Key Nat) (own : Array Symbol) (want : Wanted) : Check Nat := do
   let part := "symbol table"
-  if want.stripped then
+  if want.stripped && !want.reduced then
     must c.symbols.isEmpty part "none was asked for"
     return 0
   must (!c.symbols.isEmpty) part "missing"
@@ -170,6 +172,8 @@ def Context.table (c : Context) (at_ : Std.HashMap Key Nat) (own : Array Symbol)
   for s in shared do
     if let some t := variables.find? fun t => s.kind != 6 && t.name != s.name && s.value < t.value+t.size && t.value < s.value+s.size then
       wrong part s!"`{text s.name}' and `{text t.name}' overlap"
+  -- Every surviving definition was checked above. The records require the remaining names.
+  if want.reduced then return count
   -- Bald as GNU ld leaves out the local names of folded functions, except for those of one.
   let mut spared : Std.HashSet Row' := {}
   if c.linker != .lld then

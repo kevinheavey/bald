@@ -494,8 +494,8 @@ def gathered [Disk m] (j : Job) (src : ScriptSource.State) (o : Options) : m (Li
 
 /-- Stage 1: the script files and other inputs of a job, with its settings. The libraries behind others come last,
 and then the note about the package. -/
-def opened [Disk m] (j : Job) : m (ScriptSource.State × Options × List Input) := do
-  let (src,text) ← j.read
+def opened [Disk m] (j : Job) (lex : ScriptSource.LibraryLexer := ScriptSource.libraryWords) : m (ScriptSource.State × Options × List Input) := do
+  let (src,text) ← j.read lex
   let o ← settings (yielding j) (← target src) text
   let inputs ← gathered j src o
   if inputs.isEmpty then Disk.fail ("no input files\n" ++ Command.usage)
@@ -532,10 +532,10 @@ def program [Disk m] (j : Job) : m SystemLink.Meaning.Selection := do
     return ⟨fate.options,fate.link,atoms.toArray,.ofList (named inputs fate.link),[]⟩
 
 /-- Stages 1 to 4: everything up to the finished layout. -/
-def plan [Disk m] (j : Job) : m (SystemLink.Image × LinkFinish.Stage × Command.Notes) := do
+def plan [Disk m] (j : Job) (lex : ScriptSource.LibraryLexer := ScriptSource.libraryWords) : m (SystemLink.Image × LinkFinish.Stage × Command.Notes) := do
   -- A comparison writes nothing.
   Disk.lift (j.refuse (if j.finish.loadedOnly then unsupported else Command.foreignSettings ++ unsupported))
-  let (src,o,inputs) ← opened j
+  let (src,o,inputs) ← opened j lex
   Disk.lift do
     let (inputs,report) ← match j.finish.icf with
       | some all => SystemLink.Finish.fold j.finish all o inputs

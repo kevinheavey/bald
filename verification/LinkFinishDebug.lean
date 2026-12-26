@@ -1,5 +1,6 @@
 import LinkFinishImage
 import LinkZlib
+import LinkZstd
 
 /-! Combine the debug sections of the linked objects. Their relocations use
 the addresses of the loaded image. A reference to code or data that is not in
@@ -32,20 +33,29 @@ def isDebug (n : Name) :=
 
 def bigEndian (b : ByteArray) (p n : Nat) := (List.range n).foldl (fun v i => 256*v+(b.get! (p+i)).toNat) 0
 
+/-- The GNU name changes only with a matching legacy header. -/
+def legacyName? (name data : Name) : Option Name :=
+  if hasPrefix name ".zdebug" && data.size ≥ 12 && data.extract 0 4 == "ZLIB".toUTF8 then
+    some (".".toUTF8 ++ name.extract 2 name.size)
+  else none
+
 /-- Expand SHF_COMPRESSED and the older .zdebug form. -/
 def expand (s : LinkEdit.Section) (f : Format := {}) : ResultOf LinkEdit.Section := do
   if s.flags &&& 0x800 != 0 then
     need (s.data.size ≥ f.compression) "truncated compression header"
     let number := f.number
     let kind := number s.data 0 4
-    need (kind == 1) (if kind == 2 then "zstd-compressed debug sections are unsupported" else "unknown section compression")
     let size := number s.data (f.compression-2*f.word) f.word
-    let data ← LinkZlib.inflate (s.data.extract f.compression s.data.size) size
+    let payload := s.data.extract f.compression s.data.size
+    let data ← match kind with
+      | 1 => LinkZlib.inflate payload size
+      | 2 => LinkZstd.inflate payload size
+      | _ => throw "unknown section compression"
     return {s with flags := s.flags-0x800, align := max 1 (number s.data (f.compression-f.word) f.word), size, data}
-  if hasPrefix s.name ".zdebug" && s.data.size ≥ 12 && s.data.extract 0 4 == "ZLIB".toUTF8 then
+  if let some name := legacyName? s.name s.data then
     let size := bigEndian s.data 4 8
     let data ← LinkZlib.inflate (s.data.extract 12 s.data.size) size
-    return {s with name := ".".toUTF8 ++ s.name.extract 2 s.name.size, size, data}
+    return {s with name, size, data}
   return s
 
 def Input.expanded (u : Input) : ResultOf Input := do

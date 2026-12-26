@@ -45,8 +45,8 @@ def openInput [Disk m] (path : String) (whole : Bool) : m Content := do
 
 /-- Open the inputs in link order, expanding scripts and -l names. The
 script text still has to be interpreted by the placement stage. -/
-def Job.read [Disk m] (j : Job) : m (ScriptSource.State × Option String) := do
-  let (s,script) ← ScriptSource.read j.wanted j.searchDirs j.sysroot (!j.systemDirs) j.inputs j.chroot
+def Job.read [Disk m] (j : Job) (lex : ScriptSource.LibraryLexer := ScriptSource.libraryWords) : m (ScriptSource.State × Option String) := do
+  let (s,script) ← ScriptSource.read j.wanted j.searchDirs j.sysroot (!j.systemDirs) j.inputs j.chroot lex
   if let some m := j.machine then
     unless s.machine.all (· == m) do Disk.fail "script target disagrees with -m"
   return ({s with machine := s.machine <|> j.machine},script)

@@ -208,12 +208,7 @@ def replaces (base : Nat) (d : Contribution) : Bool := (d.size != 0 && !d.zero |
     r.offset < n || !c.has (a-n) (before d r n) && !c.has (a-n) ((before d r n).set (n-2) 0x8b)) &&
   (r.code != 35 || !c.has a [0xff,0x10])
 
-/-- Where the offsets in the block of thread-local variables count from, if code of this section finds that place. -/
-def starts (base file : Nat) (d : Contribution) : Option (List (Option Nat)) :=
-  ((List.range d.relocs.size).filter fun n => let r := d.relocs[n]!; r.code == 20 || [34,45].contains r.code && c.label (c.link.key file r.symbol) == moduleBase).mapM
-    fun n => (c.access base file d d.relocs[n]! d.relocs[n+1]? none).map (·.start)
-
-/-- They count from the start of the block or from its end, and the name for that place agrees. -/
+/-- Offsets count from the start of the block or from its end, and the name for that place agrees. -/
 def counts (base file : Nat) (d : Contribution) : Bool := (c.starts base file d).any fun all =>
   let start := all.headD none
   start.all (fun a => c.view.template.isSome && (a == c.block.1 || a == c.block.2)) && (d.code || start.isNone) && d.relocs.all fun r => let k := c.link.key file r.symbol

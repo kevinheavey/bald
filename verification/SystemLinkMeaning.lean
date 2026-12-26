@@ -1,3 +1,4 @@
+import SystemLinkCompareOffset
 import SystemLinkAudit
 import SystemLinkCompareNear
 import LinkTlsForms
@@ -515,7 +516,7 @@ def field (base file : Nat) (d : Contribution) (r : Reloc) (rule : Rule) : Optio
       | _ => c.points to k 0) own
   | .size =>
     match c.view.sites[a]? with
-    | some e => when (rule.width == 8 && c.dynamic k && e.code == r.code && e.addend == r.addend && c.asks e.row k) own
+    | some e => when (rule.width == c.view.written c.bytes e && c.dynamic k && e.code == r.code && e.addend == (r.addend % 2^64).toNat && c.asks e.row k) own
     | none =>
       let size := match c.plan.libraryRow k, c.link.definition k with
         | some s, _ | _, some (_,s) => s.size
@@ -664,13 +665,22 @@ def access (base file : Nat) (d : Contribution) (r : Reloc) (next : Option Reloc
 
 def threadCode (n : Nat) : Bool := [17,18,19,20,21,22,23,34,35,44,45,50].contains n
 
-/-- The changes of all relocations of a section, or none if one is wrong. -/
-def changes (base file : Nat) (d : Contribution) : Option (List Change) := do
+/-- All explicit origins must agree. Only in their absence can standalone
+DTPOFF fields supply the section's origin. -/
+def starts (base file : Nat) (d : Contribution) : Option (List (Option Nat)) := do
   let rs := d.relocs
   let anchors := fun (r : Reloc) => r.code == 20 || [34,45].contains r.code && c.label (c.link.key file r.symbol) == moduleBase
   -- Offsets in the block can come before the code that finds the block.
   let starts ← ((List.range rs.size).filter fun n => anchors rs[n]!).mapM fun n =>
     (c.access base file d rs[n]! rs[n+1]? none).map (·.start)
+  if starts.isEmpty && !c.shared then
+    return (Compare.standaloneBlock c.view c.bytes c.link base file d).toList.map some
+  return starts
+
+/-- The changes of all relocations of a section, or none if one is wrong. -/
+def changes (base file : Nat) (d : Contribution) : Option (List Change) := do
+  let rs := d.relocs
+  let starts ← c.starts base file d
   guard (starts.all (· == starts.headD none))
   let mut out := []
   let mut gone := false
@@ -910,7 +920,7 @@ def bindable : Bool :=
 
 /-- The loader knows each kind of relocation, finds the name in its table, and has a name if the kind needs one. Startup code of glibc skips empty relocations. -/
 def answerable : Bool := c.view.entries.all fun e =>
-  [0,1,5,6,7,8,16,17,18,33,36,37].contains e.code && (e.row == 0 || e.row < c.places.count) && (![1,5,6,7,33].contains e.code || e.row != 0)
+  [0,1,5,6,7,8,16,17,18,32,33,36,37].contains e.code && (e.row == 0 || e.row < c.places.count) && (![1,5,6,7,32,33].contains e.code || e.row != 0)
 
 /-- The first DT_RELACOUNT relocations only add the load address. The loader does not look at their types. -/
 def counted : Bool := (c.view.tags.lookup 0x6ffffff9).all fun n => match c.view.tags.lookup 7, c.view.tags.lookup 8 with

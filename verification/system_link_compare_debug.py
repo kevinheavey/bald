@@ -155,6 +155,65 @@ class Checker:
         return f"--linker={who if who in ('gnu', 'lld') else 'bald'}"
 
 
+def compression(check, where):
+    """Read both sides independently. The changed output is itself a valid frame."""
+    plain, packed = where/"plain", where/"packed"
+    obj, other = where/"unit.o", where/"other.o"
+    run("gcc", *BARE, "-g", "-gdwarf-4", "-c", "-x", "c", "-", "-o", obj, source=MULTI)
+    # Cross a block boundary with nonuniform literals and repeated matches.
+    extra = where/"bytes"
+    extra.write_bytes(b"".join(f"local variable {i} at offset {i%113}\n".encode() for i in range(6000)))
+    run("objcopy", "--add-section", f".debug_extra={extra}", obj)
+    args = [*PLAIN, str(obj)]
+    option = "--compress-debug-sections=zstd"
+    run("ld.bfd", *args, "-o", plain)
+    run("ld.bfd", option, *args, "-o", packed)
+    gnu = "--linker=gnu"
+    check(plain, args, gnu)
+    check(packed, [option, *args], gnu)
+    run(check.bench.linkers["lld"], option, *args, "-o", other)
+    check(other, [option, *args], "--linker=lld")
+    for style in ("zstd", "zlib", "zlib-gnu"):
+        run("objcopy", f"--compress-debug-sections={style}", obj, other)
+        check(plain, [*PLAIN, str(other)], gnu)
+        run("objcopy", f"--compress-debug-sections={style}", plain, other)
+        check(other, args, gnu)
+
+    data = packed.read_bytes()
+    start, _ = span(data, ".debug_extra")
+    frame = start+24
+    require(data[start:start+4] == struct.pack("<I", 2) and data[frame:frame+4] == bytes.fromhex("28b52ffd"), "no zstd")
+    require(section(data, ".debug_info")[2] & 0x800, "uncompressed DWARF")
+    for index in (start+8, frame, frame+4):
+        check.damaged(flipped(data, index, 8), args, gnu, wrong="debug information")
+    # GNU ld uses a single segment and a four-byte content size here.
+    # Make both lengths agree but exceed the actual expansion by one.
+    size = extra.stat().st_size
+    require(data[frame+4] == 0xa0, "expected a single segment with four-byte size")
+    larger = bytearray(data)
+    struct.pack_into("<Q", larger, start+8, size+1)
+    struct.pack_into("<I", larger, frame+5, size+1)
+    check.damaged(larger, args, gnu, wrong="wrong decompressed zstd size")
+    # The first block cannot also be the last.
+    check.damaged(flipped(data, frame+9), args, gnu, wrong="trailing zstd data")
+    for bit, message in ((1, "dictionary"), (4, "checksum")):
+        other.write_bytes(flipped(data, frame+4, bit))
+        check(other, args, gnu, unsupported=message)
+
+    raw = plain.read_bytes()
+    for name, index in ((".debug_info", span(raw, ".debug_info")[0]+4), (".debug_extra", span(raw, ".debug_extra")[1]-1)):
+        other.write_bytes(flipped(raw, index))
+        run("objcopy", option, other)
+        require(section(other.read_bytes(), name)[2] & 0x800, name)
+        check(other, args, gnu, wrong=f"changed bytes in {name}")
+
+    # Invalid input prevents forming the expected bytes.
+    run("objcopy", option, obj, other)
+    source = other.read_bytes()
+    other.write_bytes(flipped(source, span(source, ".debug_extra")[0]+24))
+    check(plain, [*PLAIN, str(other)], gnu, unsupported="zstd frame magic")
+
+
 def digests(check, where):
     """Bald's hashes, computed by another program."""
     data = bytes((17*i+(i >> 5)+19) & 255 for i in range((1 << 20)+1))
@@ -1024,8 +1083,118 @@ near: .quad more,near+8,b+2
 """+STACK
 
 
+STRIPPED = """.text
+.globl _start,one,alias,unused
+_start: mov one(%rip),%eax
+ ret
+unused: nop
+.data
+one:
+alias: .quad one,alias,.data+3,.text+1
+.section .debug_addr,"",@progbits
+.quad _start
+"""
+
+
+def stripped_records(check, where):
+    """GNU-style links keep just the names needed by records. LLD refuses the pair."""
+    linkers = check.bench.linkers
+    obj = assembled(where, "names", STRIPPED)
+    local = assembled(where, "local", ".text\n.globl _start\n_start: ret\n.data\n.quad .text+1\n")
+    more = assembled(where, "more", ".data\n.quad .text\n.text\nnop\n")
+    out = where/"app"
+    lld = where/"ld.lld"
+    lld.symlink_to(Path(linkers["bald"]).resolve())
+    for linker in (linkers["lld"], str(lld)):
+        run(linker, "--emit-relocs", "--strip-all", obj, "-o", str(out), failure="--strip-all and --emit-relocs")
+    for who in ("gnu", "bald"):
+        style = check.style(who)
+        cmd = [linkers[who], *(["--no-incremental", "--no-fork"] if who == "bald" else []), "-o", str(out)]
+        for mode in (["-static"], ["-pie", "--no-dynamic-linker"]):
+            args = [*mode, "--emit-relocs", "--strip-all", obj]
+            run(*cmd, *args)
+            data = out.read_bytes()
+            rank = numbered(data)
+            require(set(rank) == {"one", "alias"}, (who, mode, rank))
+            require("Matched 5 retained relocations" in check(out, args, style), (who, mode))
+            if who == "gnu":
+                # Neither option needs a writer when comparing a stripped file.
+                both = [*args, "--compress-debug-sections=zstd"]
+                run(*cmd, *both)
+                require("Matched 5 retained relocations" in check(out, both, style), (who, both))
+                out.write_bytes(data)
+            start, end = span(data, ".rela.data")
+            first = next(p for p in range(start, end, 24) if struct.unpack_from("<I", data, p+12)[0] == rank["one"])
+            copies = [(i, flipped(data, first+i), "retained relocations") for i in (0, 7, 8, 11, 12, 15, 16, 23)]
+            copies.append(("same address", written(data, first+12, "<I", rank["alias"]), "retained relocations"))
+            copies.append(("duplicate", data[:start]+data[start+24:start+48]+data[start+24:], "retained relocations"))
+            copies.append(("missing", written(data, first+8, "<I", 0), "retained relocations"))
+            copies.append(("field", flipped(data, span(data, ".text")[0]+2), ""))
+            if "-pie" in mode:
+                copies.append(("dynamic addend", flipped(data, span(data, ".rela.dyn")[0]+16), "retained relocations"))
+            missed = check.missed(out, copies, args, style)
+            require(not missed, (who, mode, missed))
+        args = ["-static", "-s", "-q", local]
+        run(*cmd, *args)
+        data = out.read_bytes()
+        require(not numbered(data), who)
+        check(out, args, style)
+        record = span(data, ".rela.data")[0]
+        check.damaged(flipped(data, record+16), args, style, wrong="retained relocations")
+        run(*cmd, "-static", "-q", local)
+        check(out, args, style, wrong="symbol table")
+        # A record cannot locate its own contribution in a concatenation.
+        run(*cmd, *args, more)
+        check(out, [*args, more], style, unsupported="no independent")
+        run(*cmd, "-static", "-s", local)
+        check(out, args, style, unsupported="without a symbol table")
+        run(*cmd, "-r", local)
+        check(out, ["-r", "-s", "-q", local], style, unsupported="--strip-all with -r")
+
+
+def retained_comdat(check, where):
+    """Only the first copy contributes a function and an unwind relocation."""
+    source = """.section .text.f,"axG",@progbits,f,comdat
+.weak f
+.type f,@function
+f: .cfi_startproc
+.rept {count}
+nop
+.endr
+ret
+.cfi_endproc
+.size f,.-f
+""" + STACK
+    copies = [assembled(where, f"group{n}", source.format(count=n)) for n in (1, 2)]
+    out = where/"comdat"
+    style = check.style("gnu")
+    for order in (copies, copies[::-1]):
+        args = ["-static", "-e", "f", "--emit-relocs", *order]
+        run(check.bench.linkers["gnu"], *args, "-o", str(out))
+        check(out, args, style)
+        data = out.read_bytes()
+        start, stop = span(data, ".rela.eh_frame")
+        require(stop-start == 24, "expected one retained FDE relocation")
+        check.damaged(written(data, start+8, "<I", 0), args, style, wrong="retained relocations")
+        check.damaged(flipped(data, start+16), args, style, wrong="retained relocations")
+        # The discarded copy cannot justify a second record for the winner.
+        header = section(data, ".rela.eh_frame")[-1]
+        extra = bytearray(data + data[start:stop]*2)
+        struct.pack_into("<QQ", extra, header+24, len(data), 48)
+        check.damaged(extra, args, style, wrong="retained relocations: one of no input")
+        # GNU ld 2.44 retains an empty marker where 2.42 emits none.
+        for row in rows(data):
+            if row[0] == ".note.GNU-stack" and row[3]:
+                frame = section(data, ".eh_frame")
+                require(row[3] == frame[3]+frame[5], row)
+                for offset in (8, 16):
+                    check.damaged(flipped(data, row[-1]+offset), args, style, wrong="section headers")
+                check.damaged(flipped(data, row[-1]+32), args, style, wrong=".note.GNU-stack comes from no input")
+
+
 def retained(check, where):
     """The records of `--emit-relocs`. Every byte of them has a meaning."""
+    retained_comdat(check, where)
     lld = where/"ld.lld"
     lld.symlink_to(Path(check.bench.linkers["bald"]).resolve())
     objects = [assembled(where, "first", RETAINED), assembled(where, "second", RETAINED_MORE)]
@@ -1074,7 +1243,10 @@ def retained(check, where):
         run(linkers[who], *own, *[a for a in argv if a != "--emit-relocs" and not a.startswith("--flavor")], "-o", str(plain))
         check(plain, argv, check.style(who), wrong=kept)
         check(out, [a for a in argv if a != "--emit-relocs"], check.style(who), wrong=kept)
-        check(out, [*argv, "--strip-all"], check.style(who), unsupported="--emit-relocs")
+        if "lld" in who:
+            check(out, [*argv, "--strip-all"], check.style(who), unsupported="--emit-relocs")
+        else:
+            check(out, [*argv, "--strip-all"], check.style(who), wrong="debug information")
         # Nothing here is folded, which the option allows.
         check(out, [*argv, "--icf=all"], check.style(who))
 
@@ -1265,7 +1437,8 @@ def main():
         bench = Bench(args.reference, str(bald))
         clang = args.clang
         parts = {
-            "digests": digests, "identities": identities, "notes": notes,
+            "stripped-records": stripped_records,
+            "compression": compression, "digests": digests, "identities": identities, "notes": notes,
             "gcc": lambda c, w: separate(c, w, "gcc"), "clang": lambda c, w: separate(c, w, clang), "tables": tables,
             "units": lambda c, w: split_units(c, w, clang), "twins": lambda c, w: twins(c, w, clang),
             "folded": lambda c, w: folded(c, w, clang),

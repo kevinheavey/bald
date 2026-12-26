@@ -2,6 +2,7 @@ import SystemLinkMeaningMap
 import ShortConditions
 import SystemLinkMeaningScriptFind
 import LinkReferenceDriver
+import LinkReferenceAssertionWords
 import LinkReferenceUnfold
 import LinkReferenceSystemLimits
 
@@ -165,7 +166,7 @@ def main (args : List String) : IO UInt32 := do
     let (files,rest) := args.span (· != "--")
     let (inv,raw) := LinkReference.Invocation.checker (rest.drop 1)
     let s ← inv.interpret raw
-    let (x,_,notes) ← LinkReference.System.plan s.job.unfolded
+    let (x,_,notes) ← LinkReference.System.plan s.job.unfolded LinkReference.Assertion.words
     let p := Selection.ofPlan x.plan notes.named
     let freedom := ⟨s.job.folding,false⟩
     if let ["--flips",seed,count,path] := files then return ← flips x p freedom seed.toNat! count.toNat! path
@@ -174,7 +175,7 @@ def main (args : List String) : IO UInt32 := do
       | .ok (all,good) => IO.println s!"{good} of {all} runs accepted"; return 0
       | .error e => IO.println s!"unknown {path}: {e}"; return 1
     -- The claim leaves such a link out.
-    let (_,_,inputs) ← LinkReference.System.opened s.job
+    let (_,_,inputs) ← LinkReference.System.opened s.job LinkReference.Assertion.words
     if let some why := LinkReference.System.beyond inputs p then
       if files != ["own"] then IO.println s!"outside: {why}"; return 3
     let mut bad := 0

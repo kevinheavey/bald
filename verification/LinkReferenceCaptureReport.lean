@@ -29,7 +29,7 @@ structure Counts where
 private def tally (codes : List Nat) : List (Nat × Nat) :=
   (codes.foldl (fun (m : Std.TreeMap Nat Nat Ord.compare) c => m.insert c (m.getD c 0+1)) {}).toList
 
-def Verified.counts (v : Verified disk args b) : Counts :=
+def Verified.counts (v : Verified s args b) : Counts :=
   let link := v.image.plan.link.source
   let report := v.agreement.report
   let compared := report.contents.toList.map fun s => SystemLink.Compare.origin v.image s.atom

@@ -1,3 +1,4 @@
+import SystemLinkCompareOffset
 import SystemLinkCompareMoved
 import SystemLinkCompareStatic
 import SystemLinkCompareNear
@@ -6,7 +7,6 @@ import SystemLinkCompareStarts
 import SystemLinkCompareOrder
 import LinkReferenceCfa
 import LinkTlsForms
-import CoreLinkTasks
 
 /-! Compare an x86-64 file that another linker made with the plan of our own link
 of the same inputs. Placement, the PLT and the GOT can differ, and so can the
@@ -656,13 +656,17 @@ def Context.field (c : Context) (a file : Nat) (d : Contribution) (r : Reloc) (r
     | _ => return (own,← c.word a s k 0)
   | .size =>
     if let some e := c.v.sites[a]? then
-      -- `View.written` has eight bytes for this request.
-      if rule.width != 8 then throw s!"{noRule}short size of {describe c k}, which the loader fills in"
       -- The loader can fill in the size of what it finds, so it has to look for the same name.
       let want := c.x.wantedSymbol k
-      require (c.x.plan.dynamic k && e.code == r.code && e.addend == r.addend && (c.v.symbol c.b e.row).any fun s =>
-        s.name == want.name && s.version == want.version && s.defined == (c.v.sites[s.value]?).any (·.row == e.row)) s!"size of {describe c k} differs"
+      require (c.x.plan.dynamic k && e.code == r.code && e.row != 0 && e.addend == (r.addend % 2^64).toNat &&
+        c.v.written c.b e == rule.width && c.v.allows 2 a rule.width && (c.v.symbol c.b e.row).any fun s =>
+        s.name == want.name && s.version == want.version && s.defined == (c.v.sites[s.value]?).any (·.row == e.row) &&
+        (c.v.attributes c.b e.row).any fun (info,other,size) =>
+          [1,2].contains (info/16) && other%4 == 0 &&
+          (!s.defined || size == c.x.size k && (c.v.sites[s.value]?).any (·.code == 5))) s!"size of {describe c k} differs"
       return (own,.settled)
+    require ((beside c.writes a rule.width).all fun (site,n) => site+n ≤ a || a+rule.width ≤ site)
+      "the loader changes a static size"
     require ((number c.b p rule.width : Int) == (c.x.size k+r.addend) % 2^(8*rule.width)) s!"size of {describe c k} differs"
     return (own,.settled)
   | _ => throw s!"unsupported relocation type {r.code}"
@@ -849,6 +853,8 @@ def Context.atom (c : Context) (i base : Nat) : Result (Array (Step c) × Conten
         let found := (← c.access base a.file d r relocs[n+1]? none).module
         require (module.isNone || module == found) "different places for the thread-local block"
         module := found
+    if module.isNone && !c.shared then
+      module := standaloneBlock c.v c.b c.x.plan.link base a.file d
     let mut gone := false
     for h : n in [:relocs.size] do
       let r := relocs[n]
@@ -1129,8 +1135,9 @@ private def Context.place (c : Context) (sections : HashMap Nat Nat) (at_ : List
       fresh := fresh.push (i,base)
   return (sections,fresh)
 
-/-- Follow sections until there are no new ones. Each is compared once. Comparing one does not depend
-on the others, so many are compared at a time. More would keep too many references in memory. -/
+/-- Follow sections until there are no new ones. Each is compared once. Bound the number of
+references kept at a time. Finish all the comparisons in a round before taking notes, so that
+a section error still precedes an error from following a reference in the same round. -/
 private def follow (c : Context) : Nat → List (Nat × Nat) → Report c.x c.v c.b c.table → Result (Report c.x c.v c.b c.table)
   | _, [], r => .ok r
   | 0, _, _ => .error "too many references"
@@ -1138,12 +1145,12 @@ private def follow (c : Context) : Nat → List (Nat × Nat) → Report c.x c.v 
     let (sections,fresh) ← c.place r.sections (next.take 8192)
     let mut r := {r with sections}
     let mut rest := next.drop 8192
-    for part in ← CoreLink.separately (·.mapM c.meet) (CoreLink.chunks 128 fresh) do
-      for m in part do
-        r := {r with contents := r.contents.push m.contents, frames := r.frames ++ m.frames}
-        let (more,found) ← c.notes r m.steps rest
-        r := more
-        rest := found
+    -- Tasks here would share the plan and output, making reference counts atomic.
+    for m in ← fresh.mapM c.meet do
+      r := {r with contents := r.contents.push m.contents, frames := r.frames ++ m.frames}
+      let (more,found) ← c.notes r m.steps rest
+      r := more
+      rest := found
     follow c fuel rest r
 
 /-- Find an order in which the pieces fill a table from `p` to `stop`. -/
@@ -1395,8 +1402,37 @@ private def Context.found (c : Context) : Bool :=
     | .ok tables => tables.all (·.valid names exports)
     | .error _ => false
 
+/-- x86-64 uses RELA. An additional REL table cannot justify a write. Accept
+only complete, mapped tables of Elf64_Rel records that do nothing, including
+the empty table. A counted prefix would bypass the type check. -/
+private def inertRel (v : View) (b : ByteArray) : Result Unit := do
+  require ((v.tags.lookup 0x6ffffffa).getD 0 == 0) s!"{noRule}DT_RELCOUNT"
+  if let some t ← Relr.Elf.table b v.segments v.tags 17 18 19 16 then
+    for i in [:t.size/16] do
+      require (number b (t.offset+16*i+8) 8 == 0) s!"{noRule}active x86-64 DT_REL relocation"
+
+/-- A size needs ordinary symbol lookup. A counted RELA prefix and a
+lazy PLT have different dispatch rules and cannot perform that lookup. -/
+private def sizeDispatch (v : View) (b : ByteArray) : Result Unit := do
+  if !v.entries.any (fun e => e.code == 32 || e.code == 33) then return
+  let count := (v.tags.lookup 0x6ffffff9).getD 0
+  if count != 0 then
+    let some t ← Relr.Elf.table b v.segments v.tags 7 8 9 24 | throw "missing counted relocations"
+    require (count ≤ t.size/24) "too many counted relocations"
+    for i in [:count] do
+      require (number b (t.offset+24*i+8) 8 == 8) "non-relative counted relocation"
+  if !v.eager then
+    if let some a := v.tags.lookup 23 then
+      let n := (v.tags.lookup 2).getD 0
+      if n == 0 then return
+      let some p := v.offset b a n | throw "unmapped PLT relocations"
+      for i in [:n/24] do
+        require (![32,33].contains (number b (p+24*i+8) 4)) "lazy size relocation"
+
 /-- What the loader is asked to do with the file as a whole. -/
 private def Context.whole (c : Context) : Result Unit := do
+  inertRel c.v c.b
+  sizeDispatch c.v c.b
   let own := c.x.dynamic
   let names := fun (ts : List (Nat × Nat)) (tag : Nat) => (ts.filter (·.1 == tag)).map (·.2)
   let theirs := fun tag => (names c.v.tags tag).map (c.v.string c.b)
@@ -1596,7 +1632,8 @@ private def compared (x : Image) (b : ByteArray) (freedom : Freedom) (ranks : Ar
     let atoms := x.plan.atoms.zipIdx.foldl (fun m (a,i) => m.insert (a.file,a.data.index) i) {}
     -- The hash table of GNU ld says too few if the file defines no name, but relocations show the others.
     require (v.entries.all fun e => e.row*24 ≤ b.size) "a relocation for a symbol that the file does not have"
-    let many := v.entries.foldl (init := count v b) fun n e => if e.row == 0 then n else max n (e.row+1)
+    let symbols := count v b
+    let many := v.entries.foldl (init := symbols) fun n e => if e.row == 0 then n else max n (e.row+1)
     let rows := (List.range many).foldl (init := {}) fun (m : HashMap (List Nat) (List Nat)) i =>
       match v.symbol b i with
       | some s => m.insert s.name (i::m.getD s.name [])
@@ -1645,7 +1682,7 @@ private def compared (x : Image) (b : ByteArray) (freedom : Freedom) (ranks : Ar
     let left := ((left.filter (·.2 != 0)) ++ left.filter (·.2 == 0)).map (·.1)
     let taken := if left.isEmpty then #[] else (r.spans.map fun (a,n,_) => (a,n)).toArray
     let r : Report x v b table ← left.foldlM (fun s i => if s.sections.contains i then pure s else c.find fuel taken r.contents.size s i) r
-    names x v b (count v b)
+    names x v b symbols
     placed x v b r.sections r.edges.toArray !r.moved.isEmpty
     c.inOrder r
     let absent ← need (x.plan.options.relro = false → shielded v = none) "protection that the command turns off"
@@ -1661,10 +1698,11 @@ private def compared (x : Image) (b : ByteArray) (freedom : Freedom) (ranks : Ar
     c.copies
     let spots := r.contents.map fun s => (s.base,origin x s.atom)
     edges x r.edges (startup.getD (0,0)) spots
-    exported v b (count v b) spots
+    exported v b symbols spots
     metadata x b
-    let index : HashMap Nat Nat := r.contents.zipIdx.foldl (fun m (s,i) => m.insert s.atom i) {}
-    let r : Report x v b table := {r with moved := r.moved.map fun _ m => {m with index := index.getD m.atom 0}}
+    let r : Report x v b table := if r.moved.isEmpty then r else
+      let index : HashMap Nat Nat := r.contents.zipIdx.foldl (fun m (s,i) => m.insert s.atom i) {}
+      {r with moved := r.moved.map fun _ m => {m with index := index.getD m.atom 0}}
     let landed ← need (∀ m ∈ r.moved.toList, m.2.lands r.contents = true) "an old address leads elsewhere"
     let known : HashMap (Nat × Nat) Nat := r.taken.foldl (fun m (k,a) => m.insertIfNew k a) {}
     let twice := match r.taken.find? fun t => known.getD t.1 0 != t.2 with

@@ -71,7 +71,7 @@ private theorem nonzero {f : Fixup} (mem : f ∈ entries b) : f.kind ≠ 0 := by
     · exact part _ _ mem
   · exact part _ _ mem
 
-theorem known (h : Loaded c moves) (o : OrderedCase c) : ∀ e ∈ entries c.bytes, [8,37].contains e.kind ∧ e.symbol = 0 ∨ [16,17,18,36].contains e.kind ∨ [1,5,6,7,33].contains e.kind ∧ e.symbol ≠ 0 := by
+theorem known (h : Loaded c moves) (o : OrderedCase c) : ∀ e ∈ entries c.bytes, [8,37].contains e.kind ∧ e.symbol = 0 ∨ [16,17,18,36].contains e.kind ∨ [1,5,6,7,32,33].contains e.kind ∧ e.symbol ≠ 0 := by
   intro f mem
   have some_ := nonzero mem
   obtain ⟨e,he,rfl⟩ := h.entry_of mem
@@ -88,7 +88,7 @@ theorem known (h : Loaded c moves) (o : OrderedCase c) : ∀ e ∈ entries c.byt
     have := List.all_eq_true.mp ok.1 e he
     rw [request] at this
     rcases kind with kind | kind <;> rw [kind] at this <;> simpa [SystemLink.Machine.request,SystemLink.LoaderRequest.all,SystemLink.Machine.number] using this
-  show [8,37].contains e.code ∧ e.row = 0 ∨ [16,17,18,36].contains e.code ∨ [1,5,6,7,33].contains e.code ∧ e.row ≠ 0
+  show [8,37].contains e.code ∧ e.row = 0 ∨ [16,17,18,36].contains e.code ∨ [1,5,6,7,32,33].contains e.code ∧ e.row ≠ 0
   have some_ : e.code ≠ 0 := some_
   simp only [List.contains_cons,List.contains_nil,Bool.or_false,Bool.or_eq_true,beq_iff_eq] at kinds ⊢
   simp only [List.contains_cons,List.contains_nil,Bool.or_false,Bool.or_eq_false_iff,beq_eq_false_iff_ne] at row

@@ -1,4 +1,4 @@
-import LinkReferenceCaptureRecord
+import LinkReferenceCaptureDisk
 import LinkReferenceUnfold
 import SystemLinkCompare
 
@@ -8,51 +8,41 @@ not recorded cannot decide the verdict. -/
 namespace LinkReference.Captured
 open CoreLink LinkReference.Command
 
-/-- Why there is no agreement. Only `wrong` speaks against the linker. -/
-inductive Fault where
-  | wrong (reason : String)
-  | unsupported (reason : String)
-  /-- The capture is damaged or incomplete. -/
-  | evidence (reason : String)
-  | usage (reason : String)
-
-/-- The output `b` has the meaning of our own link of the same files. -/
-structure Verified (disk : Files) (args : List String) (b : ByteArray) where
+/-- Keep the plan, with proofs of its reads, before opening the output. -/
+structure Prepared (s : Source) (args : List String) where
   state : State
   image : SystemLink.Image
   stage : LinkFinish.Stage
   notes : Notes
-  read : (interpret args : Snapshot State).run disk = .ok state
-  planned : (System.plan state.job.unfolded : Snapshot _).run disk = .ok (image,stage,notes)
+  read : Supported s (interpret args : Demand State).spec state
+  planned : Supported s (System.plan state.job.unfolded : Demand _).spec (image,stage,notes)
+
+/-- The output `b` has the meaning of our own link of the same files. -/
+structure Verified (s : Source) (args : List String) (b : ByteArray) extends Prepared s args where
   agreement : SystemLink.Compare.Agreement image b state.job.folding
 
 /-- The verdict holds wherever the recorded lookups have the recorded results. No other
 file on that disk makes a difference. -/
-def Verified.anywhere {directory : String} {table : Table} {args : List String} {b : ByteArray} {disk : Files}
-    (v : Verified (files directory table) args b) (same : Matches directory table disk) : Verified disk args b :=
-  {v with
-    read := Snapshot.steady _ same.within v.read
-    planned := Snapshot.steady _ same.within v.planned}
+theorem Verified.anywhere (v : Verified s args b) :
+    ∃ seen, ∀ disk, Matches s seen disk →
+      (interpret args : Demand State).spec.run disk = .ok v.state ∧
+      (System.plan v.state.job.unfolded : Demand _).spec.run disk = .ok (v.image,v.stage,v.notes) ∧
+      Nonempty (SystemLink.Compare.Agreement v.image b v.state.job.folding) := by
+  obtain ⟨xs,hx⟩ := v.read
+  obtain ⟨ys,hy⟩ := v.planned
+  exact ⟨xs ++ ys,fun disk h => ⟨hx disk (h.restrict (List.subset_append_left xs ys)),
+    hy disk (h.restrict (List.subset_append_right xs ys)),⟨v.agreement⟩⟩⟩
 
-/-- A plan fails for lack of support, or because the record is incomplete. -/
-private def planning (e : String) : Fault :=
-  if e.startsWith Files.unknown then .evidence e else .unsupported e
+def prepare (s : Source) (args : List String) : Try (Prepared s args) := do
+  let ⟨state,read⟩ ← (interpret args : Demand State).run s
+  if state.job.finish.relocatable then throw (.unsupported "a relocatable file")
+  let ⟨(image,stage,notes),planned⟩ ← (System.plan state.job.unfolded : Demand _).run s
+  if image.machine != .x86 then throw (.unsupported "expected an x86-64 file")
+  return ⟨state,image,stage,notes,read,planned⟩
 
-private def comparing (e : String) : Fault :=
-  if e.startsWith SystemLink.Compare.noRule then .unsupported e else .wrong e
-
-def judge (disk : Files) (args : List String) (b : ByteArray) : Except Fault (Verified disk args b) :=
-  match read : (interpret args : Snapshot State).run disk with
-  | .error e => .error (planning e)
-  | .ok state =>
-    if state.job.finish.relocatable then .error (.unsupported "a relocatable file") else
-    -- Static links have other stages too, but only this one has a plan to compare with.
-    match planned : (System.plan state.job.unfolded : Snapshot _).run disk with
-    | .error e => .error (planning e)
-    | .ok (image,stage,notes) =>
-      if image.machine != .x86 then .error (.unsupported "expected an x86-64 file")
-      else match SystemLink.Compare.run image b {folds := state.job.folding} with
-        | .error e => .error (comparing e)
-        | .ok agreement => .ok ⟨state,image,stage,notes,read,planned,agreement⟩
+def judge (p : Prepared s args) (b : ByteArray) : Except Fault (Verified s args b) :=
+  match SystemLink.Compare.run p.image b {folds := p.state.job.folding} with
+  | .error e => .error (if e.startsWith SystemLink.Compare.noRule then .unsupported e else .wrong e)
+  | .ok agreement => .ok ⟨p,agreement⟩
 
 end LinkReference.Captured

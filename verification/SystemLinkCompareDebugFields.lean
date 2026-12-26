@@ -98,7 +98,9 @@ theorem Joined.byte_exact (j : Joined) {q : Nat} (inside : q < j.data.size)
 def File.carried (f : File) : Check (List LinkEdit.Section) :=
   (f.rows.toList.filter fun r => !r.allocated && (r.kind == 1 || r.kind == 7) && r.name != ascii ".gnu_debuglink").mapM fun r => do
     let s : LinkEdit.Section := ⟨r.name,r.kind,r.flags,r.align,r.stride,r.size,f.data r,none,#[],none⟩
-    (expand s).mapError fun e => .wrong "debug information" s!"{text r.name}: {e}"
+    (expand s).mapError fun e =>
+      if e.startsWith "unsupported zstd " then .unsupported s!"{text r.name}: {e}"
+      else .wrong "debug information" s!"{text r.name}: {e}"
 
 private def merged (o : Output) : Bool := o.flags &&& 0x30 == 0x30
 

@@ -52,7 +52,7 @@ def Found (c : Case) (base file : Nat) (d : SystemLink.Contribution) (from_ : Op
 /-- What `Case.changes` accepts, one relocation after the other. -/
 theorem changes_each {cs : List Case.Change} (ok : c.changes base file d = some cs) : ∃ from_ : Option Nat,
     (∀ n < d.relocs.size, anchor c file d.relocs[n]! = true → ∃ acc, c.access base file d d.relocs[n]! d.relocs[n+1]? none = some acc ∧ acc.start = from_) ∧
-    ((∀ n < d.relocs.size, anchor c file d.relocs[n]! = false) → from_ = none) ∧
+    (∃ all, c.starts base file d = some all ∧ from_ = all.headD none) ∧
     ∃ skipped : Nat → Bool, skipped 0 = false ∧
       (∀ n < d.relocs.size, if skipped n = true then skipped (n+1) = false else ∃ ch ∈ cs, Found c base file d from_ n (skipped (n+1)) ch) ∧
       ∀ ch ∈ cs, ∃ n < d.relocs.size, skipped n = false ∧ Found c base file d from_ n (skipped (n+1)) ch := by
@@ -62,16 +62,15 @@ theorem changes_each {cs : List Case.Change} (ok : c.changes base file d = some 
   cases ok
   refine ⟨starts.headD none,?_,?_,?_⟩
   · intro n lt yes
-    obtain ⟨y,mem,at_⟩ := mapM_each listed n (List.mem_filter.mpr ⟨List.mem_range.mpr lt,yes⟩)
-    obtain ⟨acc,found,rfl⟩ := Option.map_eq_some_iff.mp at_
-    exact ⟨acc,found,beq_iff_eq.mp (List.all_eq_true.mp (guard_some.mp same) _ mem)⟩
-  · intro none_
-    have : ((List.range d.relocs.size).filter fun n => anchor c file d.relocs[n]!) = [] :=
-      List.filter_eq_nil_iff.mpr fun n mem => by rw [none_ n (List.mem_range.mp mem)]; exact Bool.false_ne_true
-    replace listed : ((List.range d.relocs.size).filter fun n => anchor c file d.relocs[n]!).mapM _ = some starts := listed
-    rw [this] at listed
-    cases listed
-    rfl
+    unfold Case.starts at listed
+    obtain ⟨raw,found,eq⟩ := Option.bind_eq_some_iff.mp listed
+    obtain ⟨y,mem,at_⟩ := mapM_each found n (List.mem_filter.mpr ⟨List.mem_range.mpr lt,yes⟩)
+    obtain ⟨acc,access,rfl⟩ := Option.map_eq_some_iff.mp at_
+    have nonempty : raw.isEmpty = false := by cases raw <;> first | rfl | cases mem
+    simp only [nonempty,Bool.false_and,Bool.false_eq_true,ite_false] at eq
+    cases eq
+    exact ⟨acc,access,beq_iff_eq.mp (List.all_eq_true.mp (guard_some.mp same) _ mem)⟩
+  · exact ⟨starts,listed,rfl⟩
   · have done := option_loop (I := fun i (s : List Case.Change × Bool × _) => ∃ sk : Nat → Bool, sk 0 = false ∧ sk i = s.2.1 ∧
         (∀ n < i, if sk n = true then sk (n+1) = false else ∃ ch ∈ s.1, Found c base file d (starts.headD none) n (sk (n+1)) ch) ∧
         ∀ ch ∈ s.1, ∃ n < i, sk n = false ∧ Found c base file d (starts.headD none) n (sk (n+1)) ch) ?_ loop

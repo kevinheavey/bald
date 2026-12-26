@@ -1098,7 +1098,7 @@ Links can be checked on Linux, where an emulator runs the simpler programs. The
 | Stream | Owns | Work | Done when |
 | --- | --- | --- | --- |
 | 26 Reader | `MachoLinkInput`, `MachoLinkRead*` | Finished: [what it reads](macho-link.md#reading-files) | |
-| 27 Image checker | `MachoLinkView`, `MachoLinkImage*` | **Finished.** [A proved check](macho-image-check.md) of load commands, segments, chained fixups, older dyld opcodes, the export trie and the symbol table | |
+| 27 Image checker | `MachoLinkView`, `MachoLinkImage*` | **Finished.** [A proved check](macho-image-check.md) of load commands, segments, chained fixups, older dyld opcodes, the export trie and the symbol table in thin files and every slice of a universal file | The FAT32 and FAT64 proof checks table separation, bounds, alignment and pairwise disjointness before reading slices. `Fat.Layout.byte_exact` gives each payload byte a unique file position |
 | 28 Runtime checker | `MachoLinkRuntime*` | **Finished.** [A proved check](macho-runtime.md) of compact unwind, `__eh_frame`, thread-locals, function starts and the code signature. It takes dyld's pointers from 27 | A proved check accepts LLD and Bald images and rejects damaged ones, including every page hash |
 | 29 Relocations | `MachoLinkReloc*` | [Formula and encoding](macho-link-relocations.md) of each type on arm64 and x86-64, with paired records and GOT relaxation | Finished |
 | 30 Tables | `MachoLinkTables*` | **Finished.** [Writers and readers](macho-tables.md) of chained fixups, the export trie, stubs, unwind info and an ad-hoc signature. The readers also accept what LLD and Bald write, so 27 can use them | As 24 |
@@ -1396,6 +1396,8 @@ Nothing here affects a running program, so a failure must say which part of the 
 
 **Finished.** [`SystemLinkCompareDebugMain`](link-debug-check.md) checks build IDs, notes, debug information, symbols,
 separate debug files, maps and the records of `--emit-relocs` of programs from Bald, GNU ld and LLD, and the objects from `-r`.
+For [stripped final links](link-debug-check.md#stripping-while-keeping-records) from GNU ld and Bald in GNU mode,
+the checker needs independent evidence of placement before comparing retained records. LLD and Bald in LLD mode refuse the option pair.
 Each damaged file in the tests of `bald-validate-build-id` and `-debug` fails in Lean.
 
 Both comparisons also accept [links with link-time optimization](link-debug-check.md#link-time-optimization), given the
@@ -1413,6 +1415,12 @@ an import library. `pe_link_meaning.py` and `pe_link_pdb.py` keep the damaged fi
 **Finished.** The scripts, fuzzers and workflows use the Lean checkers, and the x86-64 crates are gone with their
 Kani and Aeneas proofs. Only [the recorder with its list of lookups](link-capture.md#the-recorder), and the LTO and PDB
 checks remain in Rust. [The record](translation-validation.md) compares time and memory and lists what is no longer rejected.
+The comparison now checks standalone x86-64 DTPOFF fields against one TLS base per section.
+Without an explicit access it does not trace arbitrary register setup. It also checks loader SIZE32 writes
+and accepts mapped, inert REL tables. Active REL remains unsupported, and the whole-link and short
+specifications still exclude DT_REL tags.
+For [library scripts](link-reference.md), both the comparison and meaning checkers evaluate constant
+`ASSERT` expressions, including in `INCLUDE` files. Symbols and location queries still need an environment.
 The largest Mold workloads need more memory than a hosted runner has, and have not been run in Lean.
 
 ## Streams 75 to 95: prove an ELF link
@@ -2212,9 +2220,10 @@ references in 380 s. The checks of symbols, debug information and `--emit-relocs
 Most options that Lean had stopped supporting work again, and [the document](translation-validation.md#what-is-no-longer-rejected) lists the rest.
 
 **Left open**
-- Comparing in parallel takes three times the processor time of comparing in turn, as all tasks count references to the same objects.
-- [Replays of recorded links](link-capture.md) keep all inputs in memory, so the debug builds of Firefox and Clang do not fit there.
-- zstd debug sections need a decompressor in Lean.
+- [Section comparison now runs in one thread](lean-comparison-speed.md). Sharing the plan across tasks cost extra CPU. Improving wall time for batches on several cores remains open.
+- Measure Firefox and Clang debug captures with [on-demand replay](link-capture.md#measuring-peak-memory).
+
+[Zstd debug sections](link-debug-check.md#compressed-debug-information) now have a Lean decompressor.
 
 ## Stream 117: common options that the reference refuses
 

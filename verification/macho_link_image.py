@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -597,16 +598,114 @@ def signed(work, path):
     return [(plain, 0, "does not jump through")]
 
 
+def universal(work):
+    """Check all views in table order, including a failure after a good slice."""
+    lipo = shutil.which("llvm-lipo") or run([CLANG, "--print-prog-name=llvm-lipo"]).strip()
+    images = [work / f"small-14.0.{arch}.lld" for arch in ARCHES]
+    views = {struct.unpack_from("<I", p.read_bytes(), 4)[0]: run([CHECKER, "--dump", p]) for p in images}
+    fat = work / "universal"
+    jobs = []
+
+    def malformed(data, error):
+        path = work / f"universal.bad.{len(jobs)}"
+        path.write_bytes(data)
+        jobs.append((path, len(jobs), error))
+
+    def damage(data, offset, replacement, error):
+        damaged = bytearray(data)
+        damaged[offset:offset+len(replacement)] = replacement
+        malformed(damaged, error)
+
+    for flags, magic, step in [(["-fat64"], 0xcafebabf, 32), ([], 0xcafebabe, 20)]:
+        run([lipo, "-create", *flags, *images, "-output", fat])
+        data = fat.read_bytes()
+        assert struct.unpack_from(">II", data) == (magic, 2)
+        cpus = [struct.unpack_from(">I", data, pos)[0] for pos in (8, 8+step)]
+        assert set(cpus) == set(views)
+        assert run([CHECKER, "--dump", fat]) == "".join(views[cpu] for cpu in cpus)
+
+        word = ">Q" if step == 32 else ">I"
+        width = struct.calcsize(word)
+        end = 8 + 2*step
+        second = 8 + step
+        align = second + 8 + 2*width
+        maximum = (1 << (8*width)) - 1
+        start = struct.unpack_from(word, data, second+8)[0]
+        assert struct.unpack_from(word, data, second+8+width)[0] == len(data)-start
+        damage(data, second+8, struct.pack(word, end-1), "overlaps the header or table")
+        damage(data, second+8, struct.pack(word, maximum), "exceeds file bounds")
+        damage(data, second+8+width, struct.pack(word, maximum), "exceeds file bounds")
+        damage(data, second+8+width, struct.pack(word, len(data)-start+1), "exceeds file bounds")
+        damage(data, second+8+width, bytes(width), "slice 2 is empty")
+        damage(data, align, struct.pack(">I", 0xffffffff), "excessive alignment")
+        if step == 32:
+            damage(data, second+28, struct.pack(">I", 1), "nonzero reserved field")
+
+        # Put the last image on a 64 KiB boundary. The offset meets both
+        # alignment requirements, but only exponent 15 is permitted.
+        boundary = (start + 65535) & ~65535
+        padded = bytearray(data[:start]) + bytes(boundary-start) + data[start:]
+        struct.pack_into(word, padded, second+8, boundary)
+        struct.pack_into(">I", padded, align, 15)
+        aligned = work / "aligned"
+        aligned.write_bytes(padded)
+        assert run([CHECKER, "--dump", aligned]) == "".join(views[cpu] for cpu in cpus)
+        damage(padded, align, struct.pack(">I", 16), "excessive alignment")
+
+        # Repack the same images flush against the table and each other.
+        # Reverse the rows so that the lower file offset comes last.
+        packed = bytearray(data[:end])
+        for pos in (8, second):
+            offset = struct.unpack_from(word, data, pos+8)[0]
+            length = struct.unpack_from(word, data, pos+8+width)[0]
+            struct.pack_into(word, packed, pos+8, len(packed))
+            struct.pack_into(">I", packed, pos+8+2*width, 0)
+            packed.extend(data[offset:offset+length])
+        packed[8:end] = packed[second:end] + packed[8:second]
+        adjacent = work / "adjacent"
+        adjacent.write_bytes(packed)
+        assert run([CHECKER, "--dump", adjacent]) == "".join(views[cpu] for cpu in reversed(cpus))
+        damage(packed, align, struct.pack(">I", 7), "slice 2 is misaligned")
+        length = struct.unpack_from(word, packed, second+8+width)[0]
+        damage(packed, second+8+width, struct.pack(word, length+1), "overlapping universal slices")
+        damage(packed, second, packed[8:second], "overlapping universal slices")
+        # A non-neighbouring alias, with a disjoint middle row.
+        triple = bytearray(data)
+        struct.pack_into(">I", triple, 4, 3)
+        damage(triple, end, data[8:second], "overlapping universal slices")
+        malformed(data[:end-1], "truncated universal table")
+
+    single = work / "single"
+    run([lipo, "-extract", "arm64", fat, "-output", single])
+    assert struct.unpack_from(">II", single.read_bytes()) == (0xcafebabe, 1)
+    assert run([CHECKER, "--dump", single]) == views[0x0100000c]
+
+    # The last file is FAT32. Change only the second row or its payload.
+    damage(data, 4, bytes(4), "empty universal file")
+    damage(data, 28, data[8:16], "slice 2 .*architecture disagrees")
+    damage(data, 28, struct.pack(">I", 7), "unsupported universal slice 2")
+    subtype, start, size = struct.unpack_from(">III", data, 32)
+    damage(data, 32, struct.pack(">I", subtype ^ (1 << 31)), "slice 2 .*architecture disagrees")
+    # A readable image that fails Facts because __LINKEDIT no longer ends the slice.
+    assert start + size == len(data)
+    extended = bytearray(data) + bytes(16)
+    struct.pack_into(">I", extended, 40, size+16)
+    malformed(extended, "slice 2 .*__LINKEDIT is not the last")
+    return jobs
+
+
 def main():
     linkers = {name: [Path(os.environ[f"{name.upper()}_DIR"]) / "ld64.lld"] for name in ("lld", "bald")}
     with tempfile.TemporaryDirectory() as directory:
         work = Path(directory)
         objects(work)
         images = links(work, linkers)
+        universal_jobs = universal(work)
         with ThreadPoolExecutor() as pool:
             list(pool.map(compare, images))
             jobs = [job for image in images if re.match(r"(small|dylib)-(10.13|14.0)\.(arm64|x86_64)\.", image.name)
                     for job in damaged(work, image)]
+            jobs += universal_jobs
             jobs += tries(work, work / "dylib-14.0.arm64.lld") + signed(work, work / "dylib.arm64e.bald")
             jobs += [job for arch in ARCHES for job in spare(work, work / f"incremental.{arch}.bald")]
             wrong = list(filter(None, pool.map(reject, jobs)))

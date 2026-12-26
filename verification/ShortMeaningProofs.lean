@@ -668,7 +668,7 @@ private theorem field_slot_from (w : Nat) (fit : CoreLink.Patch.Fit) : c.field b
 private theorem field_size (w : Nat) (fit : CoreLink.Patch.Fit) : c.field base file d r (.whole .size w fit) =
     (c.number (base+r.offset) w).bind fun raw => let k := c.link.key file r.symbol
       match c.view.sites[base+r.offset]? with
-      | some e => give (w == 8 && c.dynamic k && e.code == r.code && e.addend == r.addend && c.asks e.row k) (r.offset,w)
+      | some e => give (w == c.view.written c.bytes e && c.dynamic k && e.code == r.code && e.addend == (r.addend % 2^64).toNat && c.asks e.row k) (r.offset,w)
       | none =>
         give (c.file.still (base+r.offset) w && (raw : Int) == (extentOf c k+r.addend) % 2^(8*w)) (r.offset,w) := rfl
 
