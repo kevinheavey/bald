@@ -1765,6 +1765,16 @@ still establish placement correspondence, geometry and serialized header evidenc
 
 The clash examples share checked source states, [SystemLinkMemoryProofs](../verification/SystemLinkMemoryProofs.lean) shares displacement and byte lemmas and [DriverPositiveExampleMeans](../verification/DriverPositiveExampleMeans.lean) shares proved lookups. The concrete meaning checks still run in the kernel. [DriverPositiveExampleNumber](../verification/DriverPositiveExampleNumber.lean) packs a candidate once and derives both block sums from the checked output digits.
 
+[DriverPairDirectory](../verification/DriverPairDirectory.lean) checks allocated coverage of the returned ELF. [DriverPairHeaders](../verification/DriverPairHeadersReplay.lean) recovers layout headers from the opened LOADs and interpreter absence. [DriverPairAddresses](../verification/DriverPairAddresses.lean) follows numbered placements through both ends of the PC32 displacement and checks removing the target file.
+
+[DriverScanSelect](../verification/DriverScanSelectRows.lean) joins the scan and selection model for the direct pair. [DriverUseHome](../verification/DriverUseHome.lean) follows its live record to the bound section and offset. [DriverTwiceBind](../verification/DriverTwiceBindStages.lean) checks strict duplicate refusal through ordered offers. [DriverNoExcuseAccept](../verification/DriverNoExcuseAccept.lean) requires success on snapshots extending the pair under the stated claim and stage contracts, exhibits a reference witness and rules out an always-refusing implementation.
+
+[DriverOpenSelect](../verification/DriverOpenSelect.lean) recovers the route and identities from the opened pair. [DriverPairClashDomainRoute](../verification/DriverPairClashDomainRoute.lean) exhibits a run through binding to undefined-symbol refusal after renaming the use. The domain-wide driver result still assumes the object equation.
+
+[DriverWriteJoinPair](../verification/DriverWriteJoinPair.lean) checks interleaved writes through the final field. [DriverPatchReadPair](../verification/DriverPatchReadPair.lean) reads that signed field back, restores and reapplies the patch, and checks a sign-changing edit. [DriverPairFinishStrip](../verification/DriverPairFinishStrip.lean) follows entry bytes across finish and strip modes.
+
+[DriverContentsOwes](../verification/DriverContentsOwes.lean) rejects an unpatched write even when the file opens. [DriverFinishComplete](../verification/DriverFinishComplete.lean) checks completion for every Ready witness of the static replay with identification disabled and exhibits a reached case. [DriverDataSplitLayout](../verification/DriverDataSplitLayout.lean) checks a separate unexcused PC32 use from executable code to the second byte of writable data in another object.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
