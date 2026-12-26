@@ -3,7 +3,7 @@ import CacheHead
 /-! Parts of the header as the shipped code writes them: the output's identity and the keys of the name hash. -/
 open Aeneas Aeneas.Std Result
 namespace CacheKeys
-open CacheImage CacheClaims CacheFields CacheWrites CacheChecks CacheDigest CacheHead bald_input_cache_format
+open CacheImage CacheClaims CacheFields CacheWrites CacheChecks CacheDigest CacheHead bald_input_cache_writer bald_input_cache_writer.bald_input_cache_format
 set_option linter.unusedSimpArgs false
 variable {σ : Type} [Foreign σ] [Calls σ]
 

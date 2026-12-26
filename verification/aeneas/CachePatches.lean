@@ -3,7 +3,7 @@ import CacheHeadEncode
 /-! The fields of a header that a relink changes in place. -/
 open Aeneas Aeneas.Std Result
 namespace CachePatches
-open CacheImage CacheClaims CacheFields CacheWrites CacheDigest CacheKeys CacheHead bald_input_cache_format
+open CacheImage CacheClaims CacheFields CacheWrites CacheDigest CacheKeys CacheHead bald_input_cache_writer bald_input_cache_writer.bald_input_cache_format
 set_option linter.unusedSimpArgs false
 
 /-- Written into a file `d` with the header `h`, the patch makes the header `k` of it. What the checksum of the header
