@@ -43,6 +43,7 @@ pub struct InputContext<'a> {
     pub archive_indexes: bald_input_archive_index::catalog::Catalog<'a>,
     cache: cache::CacheRecorder<'a>,
     dependencies: bald_input_cache_notes::dependencies::Ledger,
+    pub piped: bald_input_cache_notes::dependencies::Piped<'a>,
     /// Whether reports (`--reproduce`, dependency files) need every file read.
     pub record_dependencies: bool,
     archive_reports: Option<Box<bald_input_cache_notes::archives::Archives>>,
@@ -104,6 +105,7 @@ impl<'a> InputContext<'a> {
             diagnostics: None,
             cache,
             dependencies: bald_input_cache_notes::dependencies::Ledger::new(record_dependencies),
+            piped: Default::default(),
             record_dependencies,
             archive_reports: None,
             report_names: false,
@@ -862,7 +864,9 @@ fn mmap_opened_hinted<'link>(
             cache::veto_null(context.cache_recorder());
             let bytes = bald_input_io::read_stream(file)
                 .map_err(|error| io_msg(error, format!("cannot read {}", path.display())))?;
-            return Ok((context.storage().retain(bytes), None, true));
+            let bytes = context.storage().retain(bytes);
+            context.piped.record(path, bytes);
+            return Ok((bytes, None, true));
         }
         Err(error) => return Err(io_msg(error, format!("cannot read {}", path.display()))),
     }

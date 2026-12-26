@@ -102,7 +102,7 @@ fn run(
                 |probe| backend.wasm(par, argv, invocation, probe),
                 |banner| {
                     bald_driver_reports::print_version_banner(banner);
-                    let command = bald_driver_reports::CommandLine { program, frontend, argv };
+                    let command = bald_driver_reports::CommandLine { program, frontend, argv, piped: &[] };
                     bald_driver_reports::unparsed::reproduce(par, &diagnostics, command);
                     let error = match rejected {
                         Some(inputs) if inputs.applies_to(par, target) => {
@@ -815,7 +815,7 @@ fn run(
                     &output_transaction,
                     &parsed,
                     &named_output,
-                    bald_driver_reports::CommandLine { program, frontend, argv },
+                    bald_driver_reports::CommandLine { program, frontend, argv, piped: &input_context.piped.all() },
                     dependencies.as_deref().unwrap_or_default(),
                     timer.samples(),
                     done,
@@ -918,7 +918,7 @@ fn run(
                     &diagnostics,
                     &report_transaction,
                     &parsed,
-                    bald_driver_reports::CommandLine { program, frontend, argv },
+                    bald_driver_reports::CommandLine { program, frontend, argv, piped: &input_context.piped.all() },
                     &dependencies,
                     timer.samples(),
                     elf_input,

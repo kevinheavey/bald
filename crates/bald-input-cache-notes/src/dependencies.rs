@@ -8,6 +8,20 @@ use std::sync::Arc;
 #[derive(Clone)]
 pub struct Ledger(Option<Arc<Mutex<State>>>);
 
+/// What the inputs held that can be read only once, by the paths that a [`Ledger`] has.
+#[derive(Default)]
+pub struct Piped<'link>(Mutex<Vec<(PathBuf, &'link [u8])>>);
+
+impl<'link> Piped<'link> {
+    pub fn record(&self, path: &Path, bytes: &'link [u8]) {
+        self.0.with(|piped| piped.push((path.to_path_buf(), bytes)));
+    }
+
+    pub fn all(&self) -> Vec<(PathBuf, &'link [u8])> {
+        self.0.with(|piped| piped.clone())
+    }
+}
+
 std::thread_local! {
     /// What this thread records while `Ledger::deferring` runs.
     static DEFERRED: std::cell::RefCell<Option<Vec<PathBuf>>> = const { std::cell::RefCell::new(None) };

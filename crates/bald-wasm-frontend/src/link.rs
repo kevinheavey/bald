@@ -119,7 +119,7 @@ pub fn link(
             par,
             opts,
             diagnostics,
-            &dependencies,
+            (&dependencies, &context.piped.all()),
             &timer,
             transaction,
             linked.is_ok(),
