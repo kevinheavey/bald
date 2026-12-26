@@ -28,7 +28,7 @@ fn collectable_sections<'link>(arena: &mut LinkArena<'_, 'link>, obj: &ObjectFil
         }
         let name = obj.section_name(shdr);
         // As the uncached walk: neither unwind table is ever swept.
-        if name != b".eh_frame" && !name.starts_with(b".eh_frame.") && name != b".sframe" {
+        if !obj.is_eh_frame(name) && name != b".sframe" {
             out[si / 64] |= 1u64 << (si % 64);
         }
     }
@@ -446,7 +446,7 @@ pub fn precompute<'link>(
     cache_session: CacheRecorder<'link>,
     files: &[FileRef<'link>],
 ) -> Result<GcPre<'link>> {
-    // Everything here is a pure function of ONE input file (edges are
+    // Everything here is a pure function of the ELF mode and ONE input file (edges are
     // fi-free, FDEs are a flat u32 stream, pinned roots are section
     // indices), so a file that passed the warm-relink cache's validators
     // serves its whole precompute from the cache mmap; misses compute it and
@@ -478,9 +478,10 @@ fn file_pre<'link>(
     cache_session: CacheRecorder<'link>,
     obj: &ObjectFile<'link>,
 ) -> Result<FilePre<'link>> {
+    let lld = storage.lld_input_validation();
     let decode = |arena: &mut LinkArena<'_, 'link>, obj: &ObjectFile<'link>| -> Option<FilePre<'link>> {
         let blob = gcpre(cache_session.read(), obj.name)?;
-        let p = GcPreParts::decode(blob, obj.sections.len(), obj.symbols.len().div_ceil(64))?;
+        let p = GcPreParts::decode_for(blob, obj.sections.len(), obj.symbols.len().div_ceil(64), lld)?;
         // The cache file is input, not a soundness boundary. Validate the
         // indices later consumed through GC's invariant-backed hot paths.
         if p.pinned.iter().any(|&s| s as usize >= obj.sections.len())
@@ -507,6 +508,7 @@ fn file_pre<'link>(
             cache_session,
             obj.cache_record,
             GcPreParts {
+                lld,
                 edges: edge_words(fp.edges.edges()),
                 offsets: fp.edges.offsets(),
                 referenced: fp.referenced,

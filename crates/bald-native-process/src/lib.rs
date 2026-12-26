@@ -122,6 +122,11 @@ fn run<const PE_FRONTEND: bool>(
     // Before the link forks, and for WebAssembly too.
     #[cfg(unix)]
     bald_process_lifetime::unix::report_file_size_limit();
+    // Unlink this process's working files if it is interrupted. Installed
+    // before the link forks: its child inherits it.
+    bald_output_stage::cleanup::remove_working_files_on_interrupt();
+    #[cfg(windows)]
+    bald_output_restored::interrupt::install();
     use bald_env::isolated::Target;
     if isolated.map_or_else(
         || bald_driver_options::scan::is_wasm_invocation(&argv, arguments.program()),
@@ -137,7 +142,9 @@ fn run<const PE_FRONTEND: bool>(
                 anyhow::anyhow!("use bald-wasm to link WebAssembly inputs"),
             )
         })?;
-        wasm(par, &argv).map_err(|error| {
+        let result = wasm(par, &argv);
+        bald_output_stage::cleanup::wait_for_active_interrupt();
+        result.map_err(|error| {
             CliFailure::categorized(ErrorKind::InvalidInvocation, error).with_frontend(
                 bald_args_diagnostics::color_mode_with_operands(&argv, bald_args_spelling::wasm::separate_value)
                     .enabled(),
@@ -146,11 +153,6 @@ fn run<const PE_FRONTEND: bool>(
         })?;
         return Ok(Completion::default());
     }
-    // Unlink this process's working files if it is interrupted. Installed
-    // before the link forks: its child inherits it.
-    bald_output_stage::cleanup::remove_working_files_on_interrupt();
-    #[cfg(windows)]
-    bald_output_restored::interrupt::install();
     let invocation = Invocation::one_shot_process(timing_start)
         .with_program(arguments.program())
         .with_target(isolated.map(|request| request.target));

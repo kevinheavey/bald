@@ -545,6 +545,6 @@ impl LinkerSymbol {
 /// Delete the outputs a committed link renamed aside, once it succeeded.
 pub fn remove_superseded(committed: bald_output_io::CommittedOutputs) {
     for path in committed.take_superseded() {
-        let _cleanup_result = std::fs::remove_file(path);
+        bald_output_stage::cleanup::discard(&path);
     }
 }

@@ -9,6 +9,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-output-stage.workspace = true
+bald-atomic-write.workspace = true
 bald-elf-replace-spans.workspace = true
 bald-elf-replace-state-words.workspace = true
 bald-par.workspace = true

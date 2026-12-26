@@ -72,7 +72,7 @@ pub fn copy(
             let skip = output_section.is_nobits() || output_section.ignores_input_contents();
             let is_unwind = (bridge_unwind || !skip) && {
                 let name = object.section_name(&object.sections[section_index]);
-                name == b".eh_frame" || name.starts_with(b".eh_frame.")
+                object.is_eh_frame(name)
             };
             if skip && !is_unwind {
                 continue;

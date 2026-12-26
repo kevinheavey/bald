@@ -157,6 +157,19 @@ impl Staging {
         });
     }
 
+    /// [`publish`](crate::publish) a staged output. The working name, or the
+    /// one returned, then holds the previous output: it stays registered, for
+    /// an interrupt to delete, until [`discard`](crate::cleanup::discard).
+    pub fn publish(&self, working: &Path, path: &Path) -> std::io::Result<Option<PathBuf>> {
+        let previous = crate::publish(working, path);
+        let _change = crate::cleanup::WorkingFileGuard::brief();
+        self.unstage(path);
+        if let Ok(Some(aside)) = &previous {
+            crate::cleanup::remember(aside);
+        }
+        previous
+    }
+
     /// The file to open for `path` now: its working file while it is staged.
     /// Steps that reopen an output by name between writing and publishing
     /// (debug indexes, binary conversion, permissions, recorded identities)

@@ -67,10 +67,10 @@ pub fn write(cache: &Path, generation: [u8; 16], owners: &[u32], base: &[u32], p
     // they are in memory, which is how a little-endian host has them.
     let temporary = bald_input_cache_io::side_file(&path, ".tmp");
     let written = || {
-        let mut file = bald_input_cache_io::create_regular(&temporary)?;
-        file.write_all(&head)?;
-        file.write_all(bytemuck::cast_slice(parents))?;
-        std::fs::rename(&temporary, &path)
+        bald_atomic_write::replace_named(&path, &temporary, bald_input_cache_io::create_regular, |file| {
+            file.write_all(&head)?;
+            file.write_all(bytemuck::cast_slice(parents))
+        })
     };
     if base.len() != owners.len() + 1 || cfg!(target_endian = "big") || written().is_err() {
         let _ = std::fs::remove_file(&path);

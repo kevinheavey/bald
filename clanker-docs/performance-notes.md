@@ -4,6 +4,154 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## One large ELF symbol table (2026-12-26)
+
+[Lane's compiler measurements](https://lane.trisgram.com/measurements/)
+separate collecting declarations from generating and laying out code.
+On 24 threads, the serial collection pass took 98.8 of 230.9 ms for
+1,000,010 generated functions at `-O0`. Layout took 12.0 ms. These are
+the best in-process times on Windows, excluding the executable write.
+
+The analogous bottleneck in Bald was the first pass of ELF resolution.
+Files could run in parallel but a single large file still had one worker
+count its names, fault in storage and distribute the occurrences to 16
+shards. For an unwrapped table with at least 65,536 globals, count runs
+of 16,384 symbols concurrently. Carve each shard into disjoint destinations
+in run order. Within a run, the original symbol index still addresses the
+file's keys. This keeps first occurrence order and needs no second copy
+of the occurrence array. The serial and `--wrap` paths are unchanged.
+
+Independent ELF64 x86-64 test, one object, a million functions, 16 bytes
+of string table per name. The entry calls the last function. The full
+case alternates PC32 references to the following function and PLT32 calls
+to the preceding one. The entry-only case keeps the symbol table and
+removes those pairs. All the code is in one live section.
+
+Standalone release linker at `dfa3e0223c` and with this change. Median ms
+over 32 balanced warm pairs on Linux ext4, Ryzen 9 7950X3D, CPUs 0–7,
+eight workers. Use LLD mode, `--gc-sections -static -e _start`, fresh
+outputs, `BALD_CACHE=0 --no-incremental --no-fork --stats`. Process time
+includes exit. Both builds produced identical files.
+
+| Functions | Bytes each | Resolve before | After | Process before | After |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Global, full | 128 | 32.51 | 27.40 | 128.06 | 123.43 |
+| Global, entry only | 128 | 20.00 | 11.45 | 104.14 | 95.39 |
+| Global, full | 16 | 32.26 | 27.53 | 100.30 | 95.19 |
+| Local, full | 128 | 3.10 | 3.16 | 91.60 | 91.67 |
+
+Section GC preprocessing runs alongside this pass. Its relocation scan
+limits the saving on the full case. The large Bevy dylib capture went
+from 136.52 to 133.57 ms in resolution and 1,224.46 to 1,224.27 ms
+overall. The full-link difference there was within the noise.
+
+### Assigning global values
+
+After resolution, layout still assigned all global values and flags in
+one file on a single worker. Reuse the local-symbol run size of 32,768
+for files with at least two runs of globals. Give each worker matching
+slices of both output arrays. Look up the global ID relative to the
+first global, and use the absolute index for section and discard checks.
+Keep lazy planning and single-worker links on their existing paths.
+
+Separate 32-pair run with the resolution change on both sides, same
+inputs and options as above, release builds without debug information.
+The short final run is covered by a link test with local symbols, a TLS
+definition and an undefined weak reference.
+
+| Functions | Bytes each | Layout before | After | Process before | After |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Global, full | 128 | 27.78 | 21.41 | 132.74 | 125.08 |
+| Global, entry only | 128 | 26.18 | 20.05 | 103.26 | 97.65 |
+| Global, full | 16 | 26.63 | 20.52 | 101.33 | 96.35 |
+| Local, full | 128 | 34.37 | 34.61 | 97.55 | 97.34 |
+
+### Joining runs of local symbols
+
+The workers already computed local values in parallel. One worker then
+copied all surviving records and optional input indices into the arena.
+In GNU mode, an object without a file symbol could require a second
+copy to prepend the file name. Count survivors per run, reserve the
+file marker with origin zero when needed and partition both output
+slices in input order. Each worker can now copy its own records and
+indices directly. A run can be empty after filtering.
+
+Separate 32-pair run with both global changes on each side, same
+machine and settings. The input has no file symbol. Times are median
+milliseconds. The 128-byte GNU case also went from 499 to 452 MiB of
+peak resident memory.
+
+| Functions | Mode | Bytes each | Layout before | After | Process before | After |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Local, full | LLD | 128 | 32.99 | 17.80 | 92.39 | 78.52 |
+| Local, full | LLD | 16 | 30.72 | 15.93 | 70.08 | 54.73 |
+| Local, full | GNU | 128 | 49.21 | 19.34 | 108.42 | 77.34 |
+| Global, full | LLD | 128 | 19.54 | 19.60 | 116.26 | 117.41 |
+
+### Writing local symbols
+
+The output writer usually takes all locals from a file in one job.
+When the symbol and string tables together are at least as large as
+the preceding file data, divide local units of 65,536 or more entries
+into runs of 32,768. Recount each run's name bytes in parallel. Keep
+the original units for input ownership and incremental symbol indices.
+An all-empty run in a mixed unit could turn section symbols into a
+nameless unit and change their string offsets, so skip that split.
+
+Separate 32-pair run with the preceding changes on both sides, a
+million local functions in LLD mode, median milliseconds. The extra
+parallel work cost 9 to 12 ms of aggregate CPU for the two smallest
+function sizes. The other sizes keep the original writer.
+
+| Bytes each | Write before | After | Process before | After |
+| ---: | ---: | ---: | ---: | ---: |
+| 16 | 17.90 | 9.42 | 55.97 | 47.25 |
+| 32 | 20.97 | 12.18 | 59.78 | 51.23 |
+| 64 | 24.03 | 24.18 | 63.94 | 63.43 |
+| 128 | 33.55 | 33.17 | 78.06 | 77.50 |
+
+Splitting every large unit also adds work while the code writer is
+busy. With a tmpfs output, 600,000 locals, 128 bytes per name and
+384 bytes per function, that variant took 76.53 ms against 74.24 ms.
+
+## What Pomar hands the linker (2026-12-26)
+
+Pomar's [Linux debug path](https://github.com/bbodi/pomarlang/blob/4eab6c255ac2e79c249c7cdc15560c24ee491575/src/main.c#L2792-L2825)
+can reuse the C driver's arguments and launch mold directly. It
+[prunes functions and balances code generation](https://github.com/bbodi/pomarlang/blob/4eab6c255ac2e79c249c7cdc15560c24ee491575/src/gen/program.c#L897-L975)
+across at most 16 native objects by default. Its
+[generator](https://github.com/bbodi/pomarlang/blob/4eab6c255ac2e79c249c7cdc15560c24ee491575/bench/gen.py#L116-L125)
+calls a sample of each module. Raising the target from 50,000 to a
+million source lines left about 2.6 MiB of generated objects in both
+cases. To vary linker work, set `POMAR_KEEP_ALL=1` or change the sampling
+step to one.
+
+On the latter 500,000-line case, one worker scanned all 16 generated
+objects. The ELF GC pipeline had divided 1,091 inputs into chunks,
+including the lazy archive members that needed no work yet. Collect the
+eager objects with their original file IDs before distributing the scan.
+This keeps archive selection concurrent and leaves the pipeline slots in
+link order. Limiting the chunk size for every input also splits up the
+idle work in the archives.
+
+Replay the captured Pomar arguments with standalone release `bald-elf`
+at `382032aa44` and with this scheduling change. Median ms through process
+exit over 32 warm pairs on Linux ext4, Ryzen 9 7950X3D, CPUs 0–7, fresh
+output, `BALD_CACHE=0 --no-incremental --no-fork --stats`. Reverse the
+order within each successive pair of trials. Check identical output
+bytes and compare program output with the mold link before timing.
+
+| Generated lines | Functions | Workers | Extract before | After | Process before | After |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 50,000 | Stock | 4 | 0.23 | 0.23 | 5.025 | 5.023 |
+| 500,000 | Call every group | 8 | 4.28 | 1.40 | 35.49 | 32.56 |
+| 500,000 | Keep all | 8 | 3.41 | 1.20 | 30.71 | 28.67 |
+| 1,000,000 | Keep all | 8 | 6.84 | 2.45 | 57.85 | 53.05 |
+
+The pipeline needs at least eight workers, section GC and enough lazy
+archive data. The million-line case traded about 3% more CPU time for
+8% less elapsed time. The ordinary four-worker link stays on its old path.
+
 ## What Blood can skip (2026-12-26)
 
 Blood's [native package path](https://github.com/anomalyco/blood/blob/a05f69e84f2c84d981db5900e23710315ae1e5cd/compiler/emit/cc.blood#L582)
