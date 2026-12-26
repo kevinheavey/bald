@@ -1482,6 +1482,11 @@ connects disabled and verbatim requests to the model. [DriverNotePrepared.fromNo
 derives readiness from a readable directory and a unique allocated note. Supply the directory, layout and filtered
 settings from Rust. Digest selection, random generation and cache effects remain open.
 
+For stream 120, [two static GNU links](../verification/DriverPositiveExample.lean) satisfy the acceptance premises together.
+The [controls](../verification/DriverPositiveExampleControls.lean) distinguish the original pair without a relocation from
+one live PC32 reference to the second file. The latter changes the byte at offset 4099 from zero to one. Prove membership
+in the production domain and the Rust driver hypotheses to use this result for Bald.
+
 [DriverRouteEvidence.drivesFor](../verification/DriverRouteEvidence.lean) joins the direct static x86-64 layout route
 with replay of checked calls. It rules out retries, PPC64 replanning and branch optimization on that path.
 The [two-object witness](../verification/DriverRouteEvidenceWitness.lean) exercises the route with model stages.
@@ -1494,6 +1499,19 @@ and [DriverOpenStatic](../verification/DriverOpenStatic.lean) opens its static E
 job success and equal startup endpoints for the actual layout. The [static table proof](../verification/StaticNoDynamicTables.lean)
 covers empty arrays without PT_DYNAMIC (124). The [trace proof](../verification/TraceCoverage.lean) covers untraced input
 without PT_GNU_SFRAME (129). Nonempty arrays, SFrame sorting and synthetic rows remain open.
+
+**Command and input order.** [ScriptOptions](../verification/LinkReferenceScriptOptions.lean) covers how GNU
+`-T` and `--script` consume operands, preserve input order and reject duplicate or missing operands (90b).
+Script dispatch and layout remain separate. For direct regular objects, [DirectInputOrder](../verification/DirectInputOrder.lean)
+preserves repeated paths through opening and ordered expansion (128). Supply the worker contract and slot coverage.
+[ParseOrigin](../verification/ParseOrigin.lean) gives the pre-load-order tags and archive path length (79).
+Archive preparation still sets load order and extraction bits.
+
+**Dropped sections and fixed patches.** [BindOrphans](../verification/BindOrphans.lean) proves the local duplicate
+diagnostic and site order given the caller's orphan list (81). Connect that list and the winner table to selection
+and propagate errors through the driver. [PatchField](../verification/PatchFieldAgreement.lean) proves agreement for
+decoded exact-width relocation writes and preserves bytes outside the writes (93). Connect the operations to Rust
+planning and validation, then cover mixed sections and wider instruction windows.
 
 A stage is finished when its statement is proved for the shipped code, apart from
 assumptions that stream 10 lists. Existing proofs cover parts of 80, 81, 86, 87 and 90:
@@ -2605,8 +2623,8 @@ indirect function with different addresses, in static Rust programs. It also fou
 - **Output with a loader.** Patterns in quotes, brackets and `extern "C++"` in version scripts, and a dynamic list together with `-Bsymbolic`. Until then no file is right for such a command.
   By LLD's rules (`--flavor ld.lld`), the order in which LLD reads the names of one library [is missing](short-dynamic.md#differences-between-linkers).
   Check the search for a placement and the clauses against more real programs.
-- **Proofs.** Prove that the detailed description implies the short one for the other kinds of output: programs with a loader and shared libraries. Next is the step from the names that the file asks for to the
-  symbols of the objects, then the exported names as a whole, copies, and what all of this means in a process.
+- **Proofs.** Prove that the detailed description implies the short one for the other kinds of output: programs with a loader and shared libraries. [Requests.names](../verification/ShortRequestNames.lean) now follows under the search and loader premises in [short-dynamic](short-dynamic.md).
+  Discharge those premises, cover the remaining exports including selection and honesty, then copies and runs.
   Then prove that it is strict: two outputs that meet it for one command load as equivalent programs, up to [what it leaves open](short-program.md#what-it-leaves-open).
   Prove [ShortCheck](../verification/ShortCheck.lean) sound as far as the tests need it.
 - **Formats.** Where the description needs a table's contents, say which bytes encode the table instead of how to parse them, and

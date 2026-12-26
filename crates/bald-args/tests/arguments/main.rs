@@ -72,6 +72,7 @@ mod program;
 mod quoted_defsym_build_id;
 mod remaining41_options;
 mod response_quoting;
+mod script_command;
 mod script_comment_bytes;
 mod script_native_paths;
 mod script_opening_definitions;
