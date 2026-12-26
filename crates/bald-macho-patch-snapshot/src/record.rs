@@ -1,11 +1,12 @@
 use crate::fingerprint::{can_omit_member_hash, content, plain, structure, supported, window_bytes};
 use crate::providers::Providers;
-use crate::{AtomRecord, FileRecord, MemberKind, MemberRecord, ObjectRecord, SectionRecord, Snapshot};
+use crate::{FileRecord, MemberKind, MemberRecord, ObjectRecord, SectionRecord, Snapshot};
 use bald_address_domains::FileOffset;
 use bald_input_fingerprint::probe_hash;
 use bald_macho_atoms::Folds;
 use bald_macho_core::MachoPlacements;
 use bald_macho_ids::AtomId;
+use bald_macho_incr_slots_state::atom_slots::AtomRecord;
 use bald_macho_input::MachoObject;
 use bald_par::ParIteratorExt;
 use rayon::prelude::*;
@@ -277,7 +278,7 @@ pub fn placed_object_record(object: &MachoObject<'_>, placed: impl Fn(usize) -> 
             content: 0,
             windows: window_bytes(&original, section),
             patchable: plain(section),
-            atoms: Vec::new(),
+            atoms: Default::default(),
         })
         .collect();
     for (atom_index, atom) in object.sections.iter().enumerate() {

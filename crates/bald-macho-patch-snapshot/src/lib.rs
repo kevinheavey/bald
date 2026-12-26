@@ -9,6 +9,7 @@
 
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_cache_codec::{Cursor, write_blob, write_u64, write_usize};
+use bald_macho_incr_slots_state::atom_slots::{Atoms, WIDTH};
 
 pub mod debug_names;
 pub mod fingerprint;
@@ -98,16 +99,7 @@ pub struct SectionRecord {
     /// Whether new contents may be copied over this section's atoms.
     pub patchable: bool,
     /// Where each live atom's bytes are in the output.
-    pub atoms: Vec<AtomRecord>,
-}
-
-#[derive(Clone, Copy)]
-pub struct AtomRecord {
-    /// Offset of the atom within its section.
-    pub start: u64,
-    pub size: u64,
-    /// File offset of the atom in the output.
-    pub output: u64,
+    pub atoms: Atoms,
 }
 
 const MAGIC: &[u8; 8] = b"BMOPATCH";
@@ -133,7 +125,11 @@ impl Snapshot {
                                     + match &member.kind {
                                         MemberKind::Unlinked { .. } => 16 + member.providers.as_slice().len() * 8,
                                         MemberKind::Linked(object) => {
-                                            16 + object.sections.iter().map(|s| 32 + s.atoms.len() * 24).sum::<usize>()
+                                            16 + object
+                                                .sections
+                                                .iter()
+                                                .map(|s| 32 + s.atoms.bytes().len())
+                                                .sum::<usize>()
                                         }
                                     }
                             })
@@ -197,11 +193,7 @@ impl Snapshot {
                                 .map(u64::to_le_bytes)
                                 .as_flattened(),
                             );
-                            for atom in &section.atoms {
-                                out.extend_from_slice(
-                                    [atom.start, atom.size, atom.output].map(u64::to_le_bytes).as_flattened(),
-                                );
-                            }
+                            out.extend_from_slice(section.atoms.bytes());
                         }
                     }
                 }
@@ -215,6 +207,16 @@ impl Snapshot {
 
     /// `None` for anything but a complete, intact snapshot of this version.
     pub fn decode(bytes: &[u8]) -> Option<Self> {
+        Self::read(bytes, None)
+    }
+
+    /// Keep the checked atom runs in this immutable file across the patch.
+    pub fn mapped(map: memmap2::Mmap) -> Option<Self> {
+        let map = std::sync::Arc::new(map);
+        Self::read(&map, Some(&map))
+    }
+
+    fn read(bytes: &[u8], map: Option<&std::sync::Arc<memmap2::Mmap>>) -> Option<Self> {
         let (bytes, sum) = bytes.split_at_checked(bytes.len().checked_sub(16)?)?;
         (twox_hash::XxHash3_128::oneshot(bytes).to_le_bytes() == sum).then_some(())?;
         let mut input = Cursor::new(bytes.strip_prefix(MAGIC.as_slice())?);
@@ -269,16 +271,8 @@ impl Snapshot {
                             let content = input.word()?;
                             let windows = input.word()?;
                             let patchable = input.word()? != 0;
-                            // Atoms are most of a snapshot: decode each section's in one pass.
-                            let count = input.count::<24>()?;
-                            let word = |bytes: &[u8]| u64::from_le_bytes(bytes.try_into().unwrap_or_default());
-                            let atoms = (input.take(count * 24)?.as_chunks::<24>().0.iter())
-                                .map(|atom| AtomRecord {
-                                    start: word(&atom[..8]),
-                                    size: word(&atom[8..16]),
-                                    output: word(&atom[16..]),
-                                })
-                                .collect();
+                            let count = input.count::<WIDTH>()?;
+                            let atoms = Atoms::read(input.take(count * WIDTH)?, map)?;
                             Some(SectionRecord { content, windows, patchable, atoms })
                         })?;
                         MemberKind::Linked(ObjectRecord { structure, sections })

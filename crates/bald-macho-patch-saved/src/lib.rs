@@ -155,7 +155,7 @@ mod tests {
             providers: Default::default(),
             kind: MemberKind::Linked(ObjectRecord {
                 structure: std::num::NonZeroU64::new(7),
-                sections: vec![SectionRecord { content: 3, windows: 4, patchable: true, atoms: Vec::new() }],
+                sections: vec![SectionRecord { content: 3, windows: 4, patchable: true, atoms: Default::default() }],
             }),
         };
         let file = |path: &str| FileRecord {

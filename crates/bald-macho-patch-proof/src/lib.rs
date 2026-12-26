@@ -342,8 +342,8 @@ fn patch_object<'input>(
             let bytes = raw_bytes(object, section);
             let windows = windows(object, section);
             let widest = windows.iter().map(|&(_, width)| width).max().unwrap_or(0);
-            for atom in &recorded.atoms {
-                copy_atom(bytes, (&windows, widest), atom, pages)?;
+            for atom in recorded.atoms.iter() {
+                copy_atom(bytes, (&windows, widest), &atom, pages)?;
             }
         }
         recorded.update(now, windows_now);
@@ -364,7 +364,7 @@ fn near(windows: &[(u64, u64)], widest: u64, (start, end): (u64, u64)) -> &[(u64
 fn copy_atom<'input>(
     bytes: &'input [u8],
     (windows, widest): (&[(u64, u64)], u64),
-    atom: &bald_macho_patch_snapshot::AtomRecord,
+    atom: &bald_macho_incr_slots_state::atom_slots::AtomRecord,
     pages: &mut Pages<'_, 'input>,
 ) -> Result<(), String> {
     let end = atom.start + atom.size;

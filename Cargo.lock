@@ -14204,6 +14204,9 @@ dependencies = [
 [[package]]
 name = "bald-macho-incr-slots-state"
 version = "3.1.0"
+dependencies = [
+ "memmap2",
+]
 
 [[package]]
 name = "bald-macho-incr-stale"
@@ -14890,6 +14893,7 @@ dependencies = [
  "bald-input-load",
  "bald-macho-debug",
  "bald-macho-dylib-interface",
+ "bald-macho-incr-slots-state",
  "bald-macho-input",
  "bald-macho-patch-pages",
  "bald-macho-patch-saved",
@@ -14927,6 +14931,7 @@ dependencies = [
  "bald-macho-debug",
  "bald-macho-dylib-interface",
  "bald-macho-ids",
+ "bald-macho-incr-slots-state",
  "bald-macho-input",
  "bald-macho-name-map",
  "bald-macho-names",
@@ -14935,6 +14940,7 @@ dependencies = [
  "bald-par",
  "bald-rayon",
  "bald-test-support-par",
+ "memmap2",
  "rustc-hash",
  "twox-hash",
 ]
@@ -14944,8 +14950,10 @@ name = "bald-macho-patch-snapshot-ahead"
 version = "4.0.0"
 dependencies = [
  "bald-input-cache-io",
+ "bald-macho-incr-slots-state",
  "bald-macho-patch-snapshot",
  "bald-par",
+ "memmap2",
  "tempfile",
 ]
 

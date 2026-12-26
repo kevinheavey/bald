@@ -17,7 +17,8 @@ fn fresh(linked: Linked, unused: &str, content: u64) -> Snapshot {
         loading: Loading::UNKNOWN,
         providers: Default::default(),
     };
-    let section = SectionRecord { content: linked.section, windows: linked.windows, patchable: true, atoms: vec![] };
+    let section =
+        SectionRecord { content: linked.section, windows: linked.windows, patchable: true, atoms: Default::default() };
     let object = ObjectRecord { structure: std::num::NonZeroU64::new(1), sections: vec![section] };
     let file = FileRecord {
         path: "x.a".into(),

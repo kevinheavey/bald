@@ -9,6 +9,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-macho-incr-slots-state.workspace = true
+memmap2.workspace = true
 bald-macho-name-map.workspace = true
 bald-address-domains.workspace = true
 bald-macho-read.workspace = true
