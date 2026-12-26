@@ -1698,6 +1698,24 @@ still establish placement correspondence, geometry and serialized header evidenc
 
 [DriverAddressPass](../verification/aeneas/DriverAddressPass.lean) connects the ordinary route, default assignment and header writer to Passed for GNU static code and data without special headers. It assumes matching command and notes, route inputs, section and order facts, successful assignment, copies between calls and independent bounds and counts. [Controls](../verification/aeneas/DriverAddressPassControls.lean) vary route, alignment, stack, TLS, notes, interpreter and RELRO. Opened output and a full driver instance remain open.
 
+[DriverDomainSymbolKinds](../verification/DriverDomainSymbolKindsSelection.lean) transfers binding and type bounds through both edits to original symbol slots, including slot zero. Excluding IFUNC additionally needs unexcused selection, regular direct bytes for every object and no appended slots. [Controls](../verification/DriverDomainSymbolKindsControls.lean) include a readable IFUNC and distinct binding and type failures.
+
+[DriverRouteReady](../verification/DriverRouteReady.lean) recovers Ready for one successful fresh GNU route. It still assumes materialization and ordering, scan guards, faithful calls, thread and hint policies, reports, replay and local selection and scan soundness. [Controls](../verification/DriverRouteReadyControls.lean) use model calls with empty output. Rust execution and writer and finish correctness remain open.
+
+[DriverStripParity](../verification/DriverStripParity.lean) isolates the optional strip flag and given history on a stable GNU domain snapshot. Source expansion, target and settings agree through intake before gathering. [Controls](../verification/DriverStripParityControls.lean) vary strip and the output name. Batch opening and final bytes remain separate.
+
+[DriverDomainTotals](../verification/DriverDomainTotals.lean) charges repeated paths per occurrence and bounds appended sections and symbols separately by 65536. Source correspondence, non-growth and table and name allowances remain explicit. [Tests](../verification/DriverDomainTotalsTests.lean) check duplicate billing, byte caps, suffix bounds and split overflow.
+
+[DriverExportFit](../verification/DriverExportFit.lean) establishes the export row through growth for a successful executable selection given reported boundary rows. [Controls](../verification/DriverExportFitControls.lean) add and remove f in static and shared selections. Rust emission and the other Fits fields remain open.
+
+[DriverDomainMissing](../verification/DriverDomainMissingDiagnostic.lean) extends the PC32 domain with bounded shared -z defs inputs. [Controls](../verification/DriverDomainMissingControls.lean) exhibit a live missing load alongside a resolved call. Refusal still needs Faithful, Threads, DrivesFor, selection and binding correspondence, live coverage and undefined-check soundness. The joint outcomes assume SystemEquivalentIfFor.
+
+[DriverLivePcWitness](../verification/DriverLivePcWitness.lean) identifies the numbered cross-file PC32 use with the slot lookup on the concrete selection grown by [], with all atoms kept, empty slots and unchanged instructions. [Controls](../verification/DriverLivePcWitnessControls.lean) reject wrong row coordinates. Production scan and general growth correspondence remain open.
+
+[DriverSlotTransport](../verification/DriverSlotTransport.lean) transports Enough through Chose with actual retention and arbitrary writer bits. It assumes numbered regular frameless GC-off direct PC32 selections and agreed candidates and retained reports. [Controls](../verification/DriverSlotTransportControls.lean) vary changes, retention and IFUNC. Scan completion and production correspondence remain open.
+
+[DriverTraceFlags](../verification/DriverTraceFlagsRetained.lean) follows section flags through collection and edits. Placement assumes an unexcused selection, regular selected bytes, a valid kept atom and an independent negative frame test. [Controls](../verification/DriverTraceFlagsControls.lean) change TLS and merge bits. Disk correspondence and layout success remain open.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)

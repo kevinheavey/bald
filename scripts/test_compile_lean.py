@@ -4,6 +4,7 @@ from contextlib import chdir, redirect_stdout
 import importlib.util
 import os
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -38,6 +39,9 @@ class CompileLean(unittest.TestCase):
 
     def run_command(self, args, check):
         self.assertTrue(check)
+        if args[0] == lean.NICE:
+            self.assertEqual(args[1], "lean")
+            args = args[1:]
         target = args[args.index("-o") + 1]
         if args[0] == "lean":
             self.assertIn("-DwarningAsError=true", args)
@@ -102,6 +106,41 @@ class CompileLean(unittest.TestCase):
         self.assertCountEqual(self.calls[-4:-2], ["Left.olean", "Right.olean"])
         self.assertEqual(self.calls[-2:], ["Leaf.olean", "Main.olean"])
         self.assertFalse(Path("modules").exists())
+
+    def test_large_descendant_gets_a_head_start(self):
+        Path("Start.lean").write_text("def a := 1")
+        Path("Large.lean").write_text("import Start\n--" + "x" * 32000)
+        Path("out").mkdir()
+        os.environ["LEAN_PATH"] = "out"
+        with patch.object(lean, "WORKERS", 1):
+            lean.build(["Large", "Main"], [], True)
+        self.assertEqual(self.calls[:2], ["Start.olean", "Large.olean"])
+        self.assertEqual(self.calls[-1], "Main.olean")
+
+    def test_background_failure_and_retry_without_nice(self):
+        Path("Main.lean").write_text("import Left\nimport Right\nimport Leaf")
+        Path("Leaf.lean").write_text("def leaf := 1")
+        Path("out").mkdir()
+        os.environ["LEAN_PATH"] = "out"
+
+        def fail_background(args, check):
+            if args[0] == "nice":
+                self.assertTrue(check)
+                self.assertEqual(args[1:3], ["lean", "-DwarningAsError=true"])
+                self.assertEqual(args[-1], "Leaf.lean")
+                raise subprocess.CalledProcessError(1, args)
+            self.run_command(args, check)
+
+        with patch.object(lean, "WORKERS", 2):
+            with patch.object(lean, "NICE", "nice"), patch.object(lean.subprocess, "run", fail_background):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    lean.build(["Main", "Leaf"], [], True)
+            self.assertIn("Base.olean", self.calls)
+            self.assertNotIn("Main.olean", self.calls)
+            self.calls.clear()
+            with patch.object(lean, "NICE", None):
+                lean.build(["Main", "Leaf"], [], True)
+            self.assertCountEqual(self.calls, ["Leaf.olean", "Left.olean", "Right.olean", "Main.olean"])
 
     def test_failed_lean_is_not_cached(self):
         with patch.object(lean, "compile_module", side_effect=RuntimeError("failed")):
