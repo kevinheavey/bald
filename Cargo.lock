@@ -18072,6 +18072,7 @@ version = "1.0.0"
 dependencies = [
  "bald-input-name",
  "bald-par",
+ "libc",
  "memmap2",
  "nix",
  "rustix",
@@ -19807,7 +19808,6 @@ dependencies = [
  "bald-input-load",
  "bald-input-name",
  "bald-output-lease",
- "bald-output-renamed",
  "bald-output-retain",
  "bald-output-side",
  "bald-par",
@@ -28188,6 +28188,7 @@ dependencies = [
  "bald-jobserver",
  "bald-lto-cache-dir",
  "bald-output-io",
+ "bald-output-renamed",
  "bald-output-retain",
  "bald-output-stage",
  "bald-par",

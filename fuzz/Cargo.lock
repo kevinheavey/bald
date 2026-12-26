@@ -4968,6 +4968,7 @@ version = "1.0.0"
 dependencies = [
  "bald-input-name",
  "bald-par",
+ "libc",
  "nix",
  "rustix",
  "windows-sys",
@@ -7127,6 +7128,7 @@ dependencies = [
  "bald-jobserver",
  "bald-lto-cache-dir",
  "bald-output-io",
+ "bald-output-renamed",
  "bald-output-retain",
  "bald-output-stage",
  "bald-par",

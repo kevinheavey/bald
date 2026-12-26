@@ -24,13 +24,14 @@ pub fn link(
     argv: &[&str],
     environment: bald_env::WorkerConfig,
     done: Option<bald_subprocess::Completion>,
+    rollback: &bald_output_renamed::Rollback,
 ) -> Result<()> {
     let storage = bald_input_storage::LinkStorage::new();
     if let Some(seed) = bald_input_storage::CompactArenaSeed::reserve(storage.clone(), 1) {
         seed.install_worker(0);
     }
     let cache_paths = report_files::explicit_cache(opts).with_kind(ErrorKind::InvalidInvocation)?;
-    let session = crate::relink::open(&storage, opts, argv);
+    let session = crate::relink::open(&storage, opts, argv).map(|session| session.with_rollback(rollback));
     let kept = bald_input_cache_state::CacheHandles::new(session.as_ref()).commit();
     let plain = bald_wasm_cache_policy::plain(opts, kept, || opts.direct_input_args(argv));
     let session = session.as_ref().filter(|_| plain.is_none());
@@ -78,6 +79,7 @@ pub fn link(
         None => fast(par, &mut timer),
     }?;
     if relinked {
+        rollback.keep_restored();
         crate::relink::release_then_retain(par, opts, argv, cache.commit(), done);
         bald_wasm_replace_relink::settle();
         return Ok(());
@@ -178,6 +180,7 @@ pub fn link(
         if unpatched {
             bald_wasm_cache_policy::note_plain(kept);
         }
+        rollback.keep_restored();
         if let Some(completion) = done {
             let _ = bald_subprocess::notify_parent(completion);
         }

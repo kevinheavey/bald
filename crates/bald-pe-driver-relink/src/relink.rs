@@ -86,15 +86,8 @@ fn attempt(
     // would take them for the new ones.
     if let Some(cache_path) = cache.cache_path() {
         let rollback = cache.read().rollback();
-        if let Some(rollback) = rollback {
-            rollback.take_back();
-        }
         let mut sides = kept_sides(request);
-        sides.retain(|(path, suffix)| {
-            bald_output_renamed::restoring(rollback, path, || {
-                bald_output_retain::restore_side(par, path, cache_path, suffix)
-            })
-        });
+        sides.retain(|(path, suffix)| bald_output_retain::restore_side(par, rollback, path, cache_path, suffix));
         if !sides.is_empty() && !cfg!(windows) {
             // Not the files the proof names, but intact copies of them.
             adopt_copies(cache.read(), request, &sides);

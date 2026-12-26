@@ -41,7 +41,7 @@ fn a_retained_copy_tracks_distant_edits_and_restores_the_last_program() {
         }
         let expected = bald_input_name::metadata_identity(&fs::metadata(&output).unwrap());
         fs::remove_file(&output).unwrap();
-        assert!(restore(par, &output, &cache, expected));
+        assert!(restore(par, None, &output, &cache, expected));
         assert_eq!(fs::read(&output).unwrap(), bytes);
     });
 }
@@ -101,7 +101,7 @@ fn repeated_deletions_can_reuse_a_program_only_when_nobody_has_it() {
                 fs::hard_link(&output, &uplift).unwrap();
             }
             fs::remove_file(&output).unwrap();
-            assert!(restore(par, &output, &cache, expected));
+            assert!(restore(par, None, &output, &cache, expected));
             let old = bytes.clone();
             bytes[time as usize] ^= 0x80;
             write(&output, &bytes, time);
