@@ -1,20 +1,47 @@
-//! Share the relocations of one huge debug section between workers.
+//! Share the relocations of a large section between workers.
 use anyhow::Result;
 use bald_elf_types::{
-    R_X86_64_32, R_X86_64_32S, R_X86_64_64, R_X86_64_DTPOFF32, R_X86_64_DTPOFF64, R_X86_64_NONE, SHF_ALLOC,
+    R_X86_64_32, R_X86_64_32S, R_X86_64_64, R_X86_64_DTPOFF32, R_X86_64_DTPOFF64, R_X86_64_NONE, R_X86_64_PC32,
+    R_X86_64_PLT32, R_X86_64_REX_GOTPCRELX, SHF_ALLOC, SHF_EXECINSTR,
 };
 use bald_input_types::ObjectFile;
 use bald_output_apply_types::{Job, RelocationLayout};
+use bald_reloc_records::Relocations;
 use bald_resolve_types::Resolution;
+use rayon::prelude::*;
 
 use crate::{Part, WHOLE, dispatch};
 
-/// A debug section of one huge object (a Rust fat-LTO crate's `.debug_info`:
-/// 12 MB, 950k relocations) is one job, written by one worker. Its words
-/// write only their own bytes, so it can be shared by offset: each share
-/// starts at a relocation at least a word past the previous one, which is a
-/// plain data word that consumes no neighbour. Relocations must be sorted.
+/// PC-relative displacements are four bytes. A REX GOT load can also
+/// rewrite its three leading instruction bytes during relaxation.
+#[inline]
+fn pc_start(row: bald_elf_abi::Rela) -> Option<u64> {
+    match row.rtype() {
+        R_X86_64_PC32 | R_X86_64_PLT32 => Some(row.r_offset),
+        R_X86_64_REX_GOTPCRELX => row.r_offset.checked_sub(3),
+        _ => None,
+    }
+}
+
+/// Check every field and the boundary with the previous run before
+/// handing out disjoint slices. Unknown widths or overlapping fields
+/// keep the original sequential order and diagnostics.
+fn code_part(relas: Relocations<'_>, len: usize, first: usize, end: usize) -> Option<Part> {
+    let mut next = if first == 0 { 0 } else { relas.at(first - 1).r_offset.checked_add(4)? };
+    let base = if first == 0 { 0 } else { usize::try_from(pc_start(relas.at(first))?).ok()? };
+    for row in relas.slice(first..end) {
+        if pc_start(row)? < next {
+            return None;
+        }
+        next = row.r_offset.checked_add(4)?;
+    }
+    (next <= len as u64).then_some(Part { base, first, end })
+}
+
+/// One huge section is a single job. Share it by offset if the
+/// relocations stay within the bytes each worker owns.
 pub(crate) fn split(
+    par: &bald_par::Par,
     job: &Job,
     len: usize,
     obj: &ObjectFile<'_>,
@@ -24,18 +51,39 @@ pub(crate) fn split(
     // ordinary objects already keep every worker busy one job each.
     const MIN: usize = 1 << 17;
     let shndx = job.section.section().index();
-    if layout.report_errors.is_some()
-        || obj.sections[shndx].sh_flags & SHF_ALLOC != 0
+    let relas = *obj.relas.get(shndx);
+    let n = relas.len();
+    let flags = obj.sections[shndx].sh_flags;
+    if n < MIN
+        || layout.report_errors.is_some()
         || !layout.deletions.is_empty()
         || layout.x86_jump_flips.contains_key(&job.section)
         || obj.lazy_relas.binary_search_by_key(&(shndx as u32), |table| table.target()).is_ok()
-        || rayon::current_num_threads() < 2
     {
         return None;
     }
-    let relas = obj.relas.get(shndx);
-    let n = relas.len();
-    if n < MIN || !(1..n).all(|i| relas.at(i - 1).r_offset <= relas.at(i).r_offset) {
+    let workers = rayon::current_num_threads();
+    if flags & SHF_ALLOC != 0 {
+        // For smaller code sections, other output jobs hide this work.
+        // Additional writers competed with the copy and the symbol table.
+        const SHARES: usize = 4;
+        if workers < SHARES || len < 64 << 20 || n < 2 * MIN || flags & SHF_EXECINSTR == 0 || layout.noinhibit_exec {
+            return None;
+        }
+        pc_start(relas.at(0))?;
+        let stride = n / SHARES;
+        return par
+            .into_iter(0..SHARES)
+            .map(|part| {
+                let first = stride * part;
+                let end = if part + 1 == SHARES { n } else { first + stride };
+                code_part(relas, len, first, end)
+            })
+            .collect();
+    }
+    // Debug sections (e.g. 950k relocations in a fat-LTO .debug_info):
+    // start each share at least a word past a plain data relocation.
+    if workers < 2 || !(1..n).all(|i| relas.at(i - 1).r_offset <= relas.at(i).r_offset) {
         return None;
     }
     let word = |rtype: u32| {
@@ -44,7 +92,7 @@ pub(crate) fn split(
             R_X86_64_NONE | R_X86_64_64 | R_X86_64_32 | R_X86_64_32S | R_X86_64_DTPOFF32 | R_X86_64_DTPOFF64
         )
     };
-    let shares = (rayon::current_num_threads() * 2).min(n >> 16);
+    let shares = (workers * 2).min(n >> 16);
     let mut parts = vec![WHOLE];
     parts[0].end = n;
     for share in 1..shares {
@@ -72,7 +120,6 @@ pub(crate) fn apply<'link>(
     src: &'link [u8],
     parts: &[Part],
 ) -> Result<bool> {
-    use rayon::prelude::*;
     let mut shares = Vec::with_capacity(parts.len());
     let mut rest = &mut *dst;
     for (index, &part) in parts.iter().enumerate() {
@@ -88,4 +135,28 @@ pub(crate) fn apply<'link>(
         discarded |= result?;
     }
     Ok(discarded)
+}
+
+#[test]
+fn displacements_and_relaxed_instructions_must_fit_their_share() {
+    let field = |r_offset, kind: u32| bald_elf_abi::Rela { r_offset, r_info: u64::from(kind), r_addend: -4 };
+    let first = field(1, R_X86_64_PLT32);
+    let got = field(8, R_X86_64_REX_GOTPCRELX);
+    let last = field(12, R_X86_64_PC32);
+    let rows = [first, got, last];
+    let part = code_part(Relocations::Full(&rows), 16, 1, 3).unwrap();
+    assert_eq!((part.base, part.first, part.end), (5, 1, 3));
+    assert!(code_part(Relocations::Full(&rows), 15, 1, 3).is_none());
+    for bad in [
+        field(7, R_X86_64_REX_GOTPCRELX),
+        field(4, R_X86_64_PC32),
+        field(1, R_X86_64_PLT32),
+        field(5, R_X86_64_64),
+        field(u64::MAX, R_X86_64_PC32),
+    ] {
+        let rows = [first, bad];
+        assert!(code_part(Relocations::Full(&rows), 16, 1, 2).is_none());
+        assert!(code_part(Relocations::Full(&rows), 16, 0, 2).is_none());
+    }
+    assert!(pc_start(field(2, R_X86_64_REX_GOTPCRELX)).is_none());
 }

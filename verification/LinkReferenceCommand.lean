@@ -1,3 +1,4 @@
+import LinkReferenceArchiveReport
 import CoreLinkCommand
 import LinkReferenceStaticLink
 import LinkReferenceReport
@@ -61,7 +62,8 @@ def Planned.write (p : Planned) (random : ByteArray) : Option String → IO Link
   | none => IO.ofExcept (p.build random)
   | some prior => match p.image with
     | .static t => t.repair prior (p.stage.run random)
-    | .system x => StaticLink.repaired prior () LinkDelta.System.repair x (p.stage.run random)
+    | .system x => StaticLink.repaired prior () LinkDelta.System.repair x fun b => do
+      p.stage.run random (← SystemLink.Meaning.checked x p.notes.named b)
 
 /-- None of these names is a file. -/
 def absent [Disk m] : List String → m Unit
@@ -118,6 +120,10 @@ def rules (output : String) (inputs : List String) : String :=
 
 /-- Publish what a link writes besides its output. A table of names goes behind the map. -/
 def Job.report (j : Job) (p : Planned) (x : LinkFinish.Outcome) (names : String := "") : IO Unit := do
+  if j.reports.archiveStats.isSome || j.reports.whyExtract.isSome then
+    match p.image with
+    | .system image => ArchiveReport.publish j image.plan.link.source
+    | .static _ => throw (IO.userError "archive reports require the system link stages")
   p.notes.print
   match j.finish.map,x.map with
   | some "-",some text => IO.print (text ++ names)

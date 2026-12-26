@@ -2,8 +2,11 @@
 """Check which crates changed-proofs.py finds behind a change of a small workspace."""
 
 import importlib.util
+import io
+import json
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -182,6 +185,119 @@ class ChangedProofs(unittest.TestCase):
             self.assertLessEqual({"bald-elf", "bald-elf-relr"}, read)
             self.assertLessEqual({f"verification/{named}", "verification/link_reference.py", "verification/LinkReferenceEquivalence.lean"}, files)
             self.assertNotIn(f"verification/{other}", files)
+
+
+
+class BatchImpact(unittest.TestCase):
+    """Run the CLI against a small checkout, with real Git diffs and separate candidate and baseline inputs."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.git("init", "-q")
+        self.git("config", "user.name", "test")
+        self.git("config", "user.email", "test@example.com")
+        self.git("config", "commit.gpgsign", "false")
+        scripts = self.root / "scripts"
+        scripts.mkdir()
+        for name in ("changed-proofs.py", "check-aeneas.sh", "check-relr-proof.sh"):
+            (scripts / name).write_bytes(SCRIPT.with_name(name).read_bytes())
+        (scripts / "aeneas-control.sh").touch()
+        (scripts / "check-relr-aeneas.sh").write_text("pin=one\n")
+        (scripts / "check-crates-aeneas.py").write_text("FORMATS = []\n")
+        (scripts / "check-proof-probes.py").write_text("def programs(): return {}\n")
+        (scripts / "crates-aeneas.toml").write_text('[low]\nroots = []\nmodules = ["Leaf"]\ncases = "Cases"\n')
+        (scripts / "crates-aeneas-mutations.tsv").touch()
+        proof = self.root / "verification"
+        control = proof / "aeneas/control"
+        control.mkdir(parents=True)
+        (control / "sample.txt").write_text("low fn free\n")
+        (control / "control.sha256").write_text("abc Control_bald_low.lean\n")
+        (proof / "link_observed_build.py").write_text("def stale(crates): return {}\n")
+        (proof / "Root.lean").write_text("import Leaf\n")
+        self.leaf = proof / "Leaf.lean"
+        self.leaf.touch()
+        self.source = self.root / "crates/bald-low/src/lib.rs"
+        self.source.parent.mkdir(parents=True)
+        (self.source.parents[1] / "Cargo.toml").write_text('[package]\nname = "bald-low"\n')
+        self.source.write_text("pub fn free() {}\n")
+        self.git("add", ".")
+        self.git("commit", "-qm", "first")
+        self.source.write_text("pub fn free(x: u32) {}\n")
+        self.git("commit", "-qam", "second")
+        self.leaf.write_text("-- changed\n")
+        self.git("add", ".")
+
+    def git(self, *args):
+        return subprocess.check_output(["git", *args], cwd=self.root, text=True).strip()
+
+    def check(self, *args, fail=False):
+        result = subprocess.run([sys.executable, "-B", "scripts/changed-proofs.py", *args],
+                                cwd=self.root, capture_output=True, text=True)
+        if fail:
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(result.stdout, "")
+        else:
+            self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout
+
+    def test_one_scan(self):
+        script = load()
+        script.ROOT = self.root
+        script.PROOFS = script.proof_dirs()
+        with (patch.object(sys, "argv", ["changed-proofs.py", "--batch", "HEAD~", "HEAD", "HEAD~"]),
+              patch.object(sys, "path", sys.path.copy()), patch.object(sys, "stdout", io.StringIO()),
+              patch.object(script, "observed", return_value=[]),
+              patch.object(script, "dependencies", wraps=script.dependencies) as depends,
+              patch.object(script, "modules", wraps=script.modules) as modules,
+              patch.object(script, "suites", wraps=script.suites) as suites,
+              patch.object(script, "Rust", wraps=script.Rust) as rust):
+            script.main()
+            for scan in (depends, modules, suites, rust):
+                scan.assert_called_once()
+
+    def test_staged(self):
+        refs = ["HEAD", "HEAD~", "HEAD"]
+        tree = self.git("write-tree")
+        expected = [self.check(ref, "/fork") for ref in refs]
+        self.assertIn("Root", expected[0])
+        self.assertNotIn("bald-low", expected[0])
+        self.assertIn("bald-low", expected[1])
+        self.source.unlink()
+        (self.root / "verification/Root.lean").write_text("")
+        (self.root / "verification/Other.lean").write_text("import Leaf\n")
+        (self.root / "scripts/crates-aeneas.toml").write_text("invalid")
+        actual = json.loads(self.check("--batch", "--staged", "--fork", "/fork", *refs))
+        self.assertEqual(actual, [dict(commit=self.git("rev-parse", ref), tree=tree, report=report)
+                                  for ref, report in zip(refs, expected)])
+        self.assertEqual(self.git("write-tree"), tree)
+        self.assertEqual(self.check("--staged", "HEAD", "/fork"), expected[0])
+
+    def test_worktree(self):
+        (self.root / "scripts/crates-aeneas-mutations.tsv").write_text("1\tlow\tedit\n")
+        (self.root / "verification/Other.lean").write_text("import Leaf\n")
+        actual = json.loads(self.check("--batch", "HEAD~", "HEAD"))
+        for row in actual:
+            self.assertIsNone(row["tree"])
+            self.assertIn("its entry", row["report"])
+            self.assertIn("Other", row["report"])
+            self.assertEqual(row["report"], self.check(row["commit"]))
+
+    def test_copied(self):
+        self.source.write_text("pub fn free() {}\n")
+        for options, changed in (([], 0), (["--staged"], 1)):
+            rows = json.loads(self.check("--batch", "--copied", *options, "HEAD", "HEAD~"))
+            self.assertIn("bald-low: free", rows[changed]["report"])
+            self.assertEqual(rows[1 - changed]["report"], "")
+
+    def test_unknown(self):
+        self.check("--batch", "HEAD", "unknown-revision", fail=True)
+        self.check("--batch", "HEAD", "HEAD^{tree}", fail=True)
+        self.git("rm", "-q", "scripts/crates-aeneas-mutations.tsv")
+        self.git("commit", "-qm", "missing metadata")
+        (self.root / "scripts/crates-aeneas-mutations.tsv").touch()
+        self.check("--batch", "HEAD~", "HEAD", fail=True)
 
 
 if __name__ == "__main__":

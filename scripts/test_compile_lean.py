@@ -46,7 +46,8 @@ class CompileLean(unittest.TestCase):
         target = args[args.index("-o") + 1]
         if args[0] == "lean":
             self.assertIn("-DwarningAsError=true", args)
-            for dep in lean.local_imports(target.stem):
+            _, imports = lean.read_source(target.stem)
+            for dep in imports:
                 self.assertTrue((target.parent / f"{dep}.olean").is_file())
             if "-c" in args:
                 args[args.index("-c") + 1].write_text(target.stem)
@@ -138,6 +139,43 @@ class CompileLean(unittest.TestCase):
         Path("Base.lean").write_text("run_cmd do pure ()")
         for _ in range(2):
             self.assertEqual(self.build(), ["Base.olean", "Left.olean", "Main", "Main.olean", "Right.olean"])
+
+    def test_discovery_is_shared_only_within_a_build(self):
+        self.build(False)
+        with patch.object(lean, "read_source", wraps=lean.read_source) as read:
+            self.assertEqual(self.build(False), [])
+            self.assertCountEqual([call.args[0] for call in read.call_args_list],
+                                  ["Base", "Left", "Right", "Main"])
+        # Same size and timestamp, different dependency.
+        path = Path("Right.lean")
+        stamp = path.stat().st_mtime_ns
+        path.write_text("import Left")
+        os.utime(path, ns=(stamp, stamp))
+        self.assertEqual(self.build(False), ["Main.olean", "Right.olean"])
+        Path("Left.lean").write_text("import Base\n-- changed")
+        self.assertEqual(self.build(False), ["Left.olean", "Main.olean", "Right.olean"])
+
+    def test_key_includes_unscheduled_imports(self):
+        # Only Main is requested. Simulate prerequisites supplied on LEAN_PATH.
+        out = Path("out")
+        out.mkdir()
+        os.environ["LEAN_PATH"] = str(out)
+        for name in ("Left", "Right"):
+            (out / f"{name}.olean").touch()
+        Path("Right.lean").write_text("def n := 0")
+        Path("Left.lean").write_bytes(b"-- comment\rimport Base")
+        lean.build(["Main"], [])
+        self.assertEqual(self.calls, ["Main.olean"])
+        self.calls.clear()
+        lean.build(["Main"], [])
+        self.assertEqual(self.calls, [])
+        Path("Base.lean").write_text("def n := 2")
+        lean.build(["Main"], [])
+        self.assertEqual(self.calls, ["Main.olean"])
+        self.calls.clear()
+        Path("Left.lean").write_bytes(b"-- comment\nimport Base")
+        lean.build(["Main"], [])
+        self.assertEqual(self.calls, ["Main.olean"])
 
     def test_uncached_and_priority(self):
         os.environ["BALD_LEAN_MODULES"] = ""

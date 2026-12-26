@@ -634,14 +634,14 @@ fn build_object_symbols_inner<
         Some((file, name))
     };
     if !lazy && split {
-        // Ranges of locals in parallel, each collecting its own records;
-        // the records then concatenate in symbol order.
+        // Collect each run independently, then concatenate in symbol order.
         let mut parts: Vec<_> = par
             .chunks_mut(&mut values[..local_capacity], SYMBOL_CHUNK)
             .zip(par.chunks_mut(&mut symbol_flags[..local_capacity], SYMBOL_CHUNK))
             .enumerate()
             .map(|(part, (values, symbol_flags))| {
                 let first = part * SYMBOL_CHUNK;
+                let len = values.len();
                 let (mut records, mut indices) = (Vec::new(), Vec::new());
                 let mut cursor = None;
                 (first..first + LOCAL_AHEAD).for_each(prefetch);
@@ -649,6 +649,14 @@ fn build_object_symbols_inner<
                     let index = first + offset;
                     prefetch(index + LOCAL_AHEAD);
                     if let Some(record) = local(index, value, merge_flag, &mut cursor) {
+                        // If the first 64 records filled up quickly, reserve
+                        // for the rest of the run. Sparse runs stay small.
+                        if records.len() == 64 && offset <= 128 {
+                            records.reserve_exact(len - offset);
+                            if origins {
+                                indices.reserve_exact(len - offset);
+                            }
+                        }
                         records.push(record);
                         if origins {
                             indices.push(index as u32);

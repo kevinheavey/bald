@@ -972,6 +972,68 @@ def divided(linkers, checker, where):
     return wrong
 
 
+def memory_scripts(checker, where):
+    """Check the actual load coordinates and padding at the good file's places."""
+    where.mkdir()
+    obj = where/"start.o"
+    run("as", "-o", obj, source=""".globl _start
+_start:
+  mov $60,%eax
+  xor %edi,%edi
+  syscall
+  .quad first, second
+.section .payload,"aw"
+first: .byte 0x42
+.section .aligned,"aw"
+.balign 8
+second: .byte 0x99
+.section .note.GNU-stack,"",@progbits
+""")
+    region = """ENTRY(_start)
+MEMORY {
+  ROM (rx) : ORIGIN = 0x400000, LENGTH = 0x2000
+  RAM (rw) : ORIGIN = 0x600000, LENGTH = 0x100
+}
+PHDRS {
+  code PT_LOAD FILEHDR PHDRS FLAGS(5);
+  data PT_LOAD FLAGS(6);
+  stack PT_GNU_STACK FLAGS(6);
+}
+SECTIONS {
+  .text ORIGIN(ROM) + SIZEOF_HEADERS : { *(.text) } >ROM :code
+  .data : { *(.payload) . += 3; FILL(0xcafe) *(.aligned) } >RAM AT>ROM :data =0x1234
+  .tail : { LONG(LOADADDR(.data)) } >RAM AT>ROM
+  ASSERT(ADDR(.data) == ORIGIN(RAM), "bad VMA")
+  ASSERT(LOADADDR(.tail) == LOADADDR(.data) + SIZEOF(.data), "bad LMA")
+}
+"""
+    explicit = region.replace(" AT>ROM", "").replace(".data : {", ".data : AT(0x500000) {").replace(
+        ".tail : {", ".tail : AT(LOADADDR(.data) + SIZEOF(.data)) {")
+    for name, text in [("region", region), ("explicit", explicit)]:
+        script, good = where/(name+".ld"), where/name
+        script.write_text(text)
+        args = ["-static", "-T", script, obj]
+        run("ld.bfd", *args, "-o", good)
+        run(checker, good, "own", "--", *args)
+        b = good.read_bytes()
+        # Second ELF64 program header, the LOAD containing .data and .tail.
+        ph = struct.unpack_from("<Q", b, 32)[0] + 56
+        pos = struct.unpack_from("<Q", b, ph+8)[0]
+        require(b[pos:pos+9] == bytes.fromhex("42 12 34 12 ca fe ca fe 99"), "unexpected GNU ld fills")
+        copies = []
+        for fault, offset in [("placement", ph+16+1), ("flags", ph+4), ("physical", ph+24),
+                              ("extent", ph+40), ("trailer", pos+3), ("alignment", pos+6), ("loadaddr", pos+9)]:
+            changed = bytearray(b)
+            changed[offset] ^= 2 if fault in ("flags", "extent") else 1
+            path = where/fault
+            path.write_bytes(changed)
+            copies.append(path)
+        p = subprocess.run([checker, "--copies", good, *copies, "--", *args], text=True, capture_output=True, timeout=60)
+        require(p.returncode == 1 and len(p.stdout.splitlines()) == len(copies) and
+                all(line.startswith(f"differs {path}:") and "script" in line for line, path in zip(p.stdout.splitlines(), copies)),
+                (name, p.stdout, p.stderr))
+
+
 def other_runs(linkers, checker, where):
     """The statement about linker scripts itself refuses these, not only the search for a run: other scripts, for which we try all small runs, and changed records."""
     where.mkdir()
@@ -1052,6 +1114,7 @@ def main():
         require(not wrong, f"rows of exported names: {wrong}")
         wrong = divided(linkers, checker, Path(root)/"divided")
         require(not wrong, f"links that the claim leaves out: {wrong}")
+        memory_scripts(checker, Path(root)/"memory")
         wrong = other_runs(linkers, checker, Path(root)/"runs")
         require(not wrong, f"runs of other scripts: {wrong}")
     require(not bad, f"{bad} problems")
