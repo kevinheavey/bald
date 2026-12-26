@@ -23,7 +23,7 @@ open Example
 
 /-- **The assumptions of `link_gathers` and `link_shares` hold together.** Both names have one stub, and it is the address of both, though the first object
 never asks for the address. -/
-theorem link_holds (flags : Slice Std.U8) : ∃ longest flags' t own c, stubs.gather both (files,names) fixed flags empty ⟨[]⟩ = ok (some longest,flags',t,own) ∧ stubs.share_marked t both own = ok c ∧
+theorem link_holds (flags : Slice Std.U8) : ∃ longest flags' t own c, stubs.gather both (files,⟨names,⟨[]⟩⟩) fixed flags empty ⟨[]⟩ = ok (some longest,flags',t,own) ∧ stubs.share_marked t both own = ok c ∧
     look t.slots f ≠ none ∧ look t.slots f = look t.slots g ∧ f ∈ c.keys ∧ g ∈ c.keys := by
   have uses_f : taker.ifunc_targets.val = [f] := by simp [taker]
   have uses_g : caller.ifunc_targets.val = [g] := by simp [caller]
@@ -35,7 +35,7 @@ theorem link_holds (flags : Slice Std.U8) : ∃ longest flags' t own c, stubs.ga
     rcases this with rfl | rfl <;> assumption
   have direct_f : direct taker = [f] := by simp [direct,taker]
   have direct_g : direct caller = [] := rfl
-  obtain ⟨longest,flags',t,own,run,h⟩ := link_gathers names files both fixed flags place (by simp [total,both,uses_f,uses_g])
+  obtain ⟨longest,flags',t,own,run,h⟩ := link_gathers ⟨names,⟨[]⟩⟩ (fun _ _ no => by simp [look] at no) files both fixed flags place (by simp [total,both,uses_f,uses_g])
     (each_ _ (by rw [uses_g]; simp only [List.mem_singleton]; rintro k rfl; exact place_g.trans (by simp [place])) (by rw [uses_f]; simp only [List.mem_singleton]; rintro k rfl; exact place_f.trans (by simp [place])))
     (each_ _ (by simp [direct_g]) (by simp [direct_f,f]))
   obtain ⟨places,sh⟩ := h.shares

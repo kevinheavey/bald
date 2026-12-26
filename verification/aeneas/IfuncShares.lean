@@ -1,4 +1,4 @@
-import IfuncPlaces
+import KnownOrigins
 /-! The IFUNCs of a whole link. Each file has a list of the names that it uses, and one of those whose address its code computes. -/
 open Aeneas Aeneas.Std Result ControlFlow bald_layout_ifunc_aliases
 set_option linter.unusedSimpArgs false
@@ -280,21 +280,11 @@ structure Gathered (place : GotTarget → Option Place) (how : stubs.Uses) (scan
   words : t.resolver_words.keys = []
   noted : Noted how (scans.flatMap direct) flags flags' [] t.canonical.keys [] own.keys
 
-/-- One round of the loop, with the fields of the resolution that it takes apart. -/
-private abbrev round (r : bald_resolve_types.Resolution (σ := σ)) (files : Slice (bald_input_types.ObjectFile (σ := σ))) (how : stubs.Uses)
+/-- One round of the loop, with the table that it takes out of the origins. -/
+private abbrev round (o : origins.Origins (σ := σ)) (files : Slice (bald_input_types.ObjectFile (σ := σ))) (how : stubs.Uses)
     (x : core.slice.iter.Iter bald_reloc_scan.ScanResult × Slice Std.U8 × IpltTable × std.collections.hash.set.HashSet GotTarget × std.collections.hash.map.HashMap Place IpltSlotId ×
       Slice bald_got_key.GotEntry × Bool) :=
-  stubs.gather_loop0.body r how files r.lld_symbol_ranks r.lazy_definitions r.lazy_default_versions
-    r.globals r.values r.file_globals r.shards.maps r.shards.keyed
-    r.start_stop_defined r.start_stop_renamed r.linker_aliases r.defsym_aliases
-    r.has_common r.mixed_tls r.undefined r.undefined_tail r.positional_history
-    r.strong_dynamic_references r.absolute_assigned r.fixed_assigned
-    r.moving_absolute_assigned r.script_symbols
-    r.dso_name_globals r.rejected_symbols r.active_script_provides
-    r.script_locals r.inherited_version_nodes r.original_script_defs
-    r.discarded_dynamic_sizes r.excluded_visibility r.gc_parents
-    r.gc_dead_globals r.undefined_assigned r.script_sections
-    r.cross_ref_sections r.debug_unwraps x.1 x.2.1 x.2.2.1 x.2.2.2.1 x.2.2.2.2.1 x.2.2.2.2.2.1 x.2.2.2.2.2.2
+  stubs.gather_loop0.body o how files o.known x.1 x.2.1 x.2.2.1 x.2.2.2.1 x.2.2.2.2.1 x.2.2.2.2.2.1 x.2.2.2.2.2.2
 
 /-- What holds after some files, with the places that have a slot. -/
 private def Upto (place : GotTarget → Option Place) (how : stubs.Uses) (flags : Slice Std.U8) (l : List bald_reloc_scan.ScanResult)
@@ -330,12 +320,12 @@ private theorem Upto.more {place how flags l} {f f' : Slice Std.U8} {t u : IpltT
     simpa using h.noted.trans notes
 
 /-- **The table of all IFUNCs of a link.** -/
-theorem link_gathers (r : bald_resolve_types.Resolution (σ := σ)) (files : Slice (bald_input_types.ObjectFile (σ := σ))) (scans : Slice bald_reloc_scan.ScanResult) (how : stubs.Uses) (flags : Slice Std.U8)
+theorem link_gathers (o : origins.Origins (σ := σ)) (hk : Known o) (files : Slice (bald_input_types.ObjectFile (σ := σ))) (scans : Slice bald_reloc_scan.ScanResult) (how : stubs.Uses) (flags : Slice Std.U8)
     (place : GotTarget → Option Place) (few : total scans.val < 2^32)
-    (knows : ∀ s ∈ scans.val, ∀ k ∈ s.ifunc_targets.val, (if how.lld then ok none else resolver_place files r k) = ok (place k))
+    (knows : ∀ s ∈ scans.val, ∀ k ∈ s.ifunc_targets.val, (if how.lld then ok none else resolver_place files o.resolution k) = ok (place k))
     (known : ∀ s ∈ scans.val, ∀ g : bald_input_types.GlobalId, GotTarget.Global g ∈ direct s → g.val < flags.val.length) :
-    ∃ longest flags' t own, stubs.gather scans (files,r) how flags ⟨⟨[]⟩,.new _,⟨[]⟩,⟨[]⟩⟩ ⟨[]⟩ = ok (some longest,flags',t,own) ∧ Gathered place how scans.val flags flags' t own := by
-  obtain ⟨r_,run,longest,flags',t,own,rfl,done_⟩ := each (round r files how) scans (Upto place how flags) (fun x => ∃ longest flags' t own, x = (some longest,flags',t,own) ∧ Gathered place how scans.val flags flags' t own) (by
+    ∃ longest flags' t own, stubs.gather scans (files,o) how flags ⟨⟨[]⟩,.new _,⟨[]⟩,⟨[]⟩⟩ ⟨[]⟩ = ok (some longest,flags',t,own) ∧ Gathered place how scans.val flags flags' t own := by
+  obtain ⟨r_,run,longest,flags',t,own,rfl,done_⟩ := each (round o files how) scans (Upto place how flags) (fun x => ∃ longest flags' t own, x = (some longest,flags',t,own) ∧ Gathered place how scans.val flags flags' t own) (by
       rintro n s rest ⟨f,t,d,places,g,b⟩ dr h
       obtain ⟨next,_,mem⟩ := LoopRounds.item scans n s rest dr
       have room : t.keys.val.length + s.ifunc_targets.val.length < 2^32 := by
@@ -351,11 +341,11 @@ theorem link_gathers (r : bald_resolve_types.Resolution (σ := σ)) (files : Sli
       -- The names that this file uses, in a table with any set.
       have gain (c : std.collections.hash.set.HashSet GotTarget) : ∃ u places', Shared place u places' ∧ Gains {t with canonical := c} u s.ifunc_targets.val ∧
           (s.ifunc_targets.val = [] ∧ u = {t with canonical := c} ∧ places' = places ∨
-            s.ifunc_targets.val ≠ [] ∧ add_targets {t with canonical := c} places (files,r) (alloc.vec.Vec.deref s.ifunc_targets) how.lld = ok (true,u,places')) := by
+            s.ifunc_targets.val ≠ [] ∧ origins.Origins.add_names o {t with canonical := c} places files (alloc.vec.Vec.deref s.ifunc_targets) how.lld = ok (true,u,places')) := by
         have own : Shared place {t with canonical := c} places := ⟨⟨h.1.stubs.own,h.1.stubs.right⟩,h.1.whole,h.1.real⟩
         by_cases e : s.ifunc_targets.val = []
         · exact ⟨_,places,own,by rw [e]; exact Gains.nothing _,.inl ⟨e,rfl,rfl⟩⟩
-        · obtain ⟨u,places',run,own',gains⟩ := shared r files (alloc.vec.Vec.deref s.ifunc_targets) how.lld place own (by simpa [alloc.vec.Vec.deref] using room)
+        · obtain ⟨u,places',run,own',gains⟩ := shared_known o hk files (alloc.vec.Vec.deref s.ifunc_targets) how.lld place own (by simpa [alloc.vec.Vec.deref] using room)
             (by simpa [alloc.vec.Vec.deref] using knows s mem)
           exact ⟨u,places',own',by simpa [alloc.vec.Vec.deref] using gains,.inr ⟨e,run⟩⟩
       cases c : s.canonical_ifuncs with

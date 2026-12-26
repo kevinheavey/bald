@@ -62,7 +62,7 @@ impl<'a, 'link> Origins<'a, 'link> {
     }
 
     /// [`add_targets`](crate::add_targets), which follows a chain only for the first name of each place.
-    pub fn add_targets(
+    pub fn add_names(
         &self,
         iplt: &mut IpltTable,
         places: &mut FxHashMap<ResolverPlace, IpltSlotId>,

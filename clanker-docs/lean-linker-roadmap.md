@@ -2359,6 +2359,7 @@ words that the loader fills ([FilledWitness](../verification/aeneas/FilledWitnes
 - Stream 86's `file_noted` says that the notes of a file hold all that its relocations ask for. It is about another translation of `Demands` than `finished`, which says what the result
   of the scan keeps. That both hold the same lists is assumed until stream 75 joins the two.
 - `classify` runs in parallel as rayon does in [ParModel](../verification/aeneas/ParModel.lean).
+- Where a script has many aliases, `Origins::new` notes for each what following it finds (`Known`).
 - `Room`: the GOT is smaller than 2^64 bytes and has fewer than 2^32 - 1 words. A file's lists take at most half of the address space.
 - The flags of the globals cover all of them (`flagged` in `merged`). `canonicalize` clears the flag of an IFUNC whose stub is its address, and a copy or
   PLT entry sets the flag for a moving address (`Settled` in `LoaderWords`).

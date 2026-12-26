@@ -80,7 +80,7 @@ theorem Gains.trans {t u v : IpltTable} {a b} (x : Gains t u a) (y : Gains u v b
   resolver := y.resolver.trans x.resolver
 
 /-- A new name in the table, with the next slot if it has none. -/
-private theorem enters {place t places} (h : Shared place t places) (k : GotTarget) (few : t.keys.val.length < 2^32-1) :
+theorem enters {place t places} (h : Shared place t places) (k : GotTarget) (few : t.keys.val.length < 2^32-1) :
     ∃ u, IpltTable.try_add t k = ok (true,u) ∧ Stubs (Same place) u ∧ Gains t u [k] ∧ (∀ j, j ≠ k → look u.slots j = look t.slots j) ∧
       (∀ (i : Nat) j, t.keys.val[i]? = some j → u.keys.val[i]? = some j) := by
   obtain ⟨u,run,good,now,new,ca,re,grow⟩ := added Same.refl h.stubs k few
@@ -105,6 +105,50 @@ private theorem enters {place t places} (h : Shared place t places) (k : GotTarg
     · exact at_
 
 omit [ForeignCalls σ]
+
+/-- A name whose place has a slot gets that slot. -/
+theorem takes {place : GotTarget → Option Place} {t : IpltTable} {places} (h : Shared place t places) (k : GotTarget) {p : Place} {s : IpltSlotId} (at_ : place k = some p) (there : look places p = some s) :
+    ∃ more, std.collections.hash.map.HashMap.insert (S := rustc_hash.FxBuildHasher) (Clause2_Hasher := rustc_hash.FxHasher) bald_got_key.GotTarget.Insts.CoreCmpEq
+        bald_got_key.GotTarget.Insts.CoreHashHash rustc_hash.FxBuildHasher.Insts.CoreHashBuildHasherFxHasher t.slots k s = ok (look t.slots k,more) ∧
+      Shared place {t with slots := more} places ∧ Gains t {t with slots := more} [k] := by
+  obtain ⟨j,key,own⟩ := h.real p s there
+  obtain ⟨more,insert,now,wide_⟩ := inserted bald_got_key.GotTarget.Insts.CoreCmpEq t.slots k s (target_eq k) (S := rustc_hash.FxBuildHasher) (H := rustc_hash.FxHasher)
+    (b := bald_got_key.GotTarget.Insts.CoreHashHash) (c := rustc_hash.FxBuildHasher.Insts.CoreHashBuildHasherFxHasher)
+  have stay : ∀ j r, look t.slots j = some r → look more j = some r := by
+    intro j r x
+    rw [now]
+    split
+    · rename_i e; subst e
+      exact there.symm.trans (h.whole j r p x at_)
+    · exact x
+  refine ⟨more,insert,⟨⟨?_,?_⟩,?_,h.real⟩,⟨?_,stay,?_,by simp,wide_,rfl,rfl⟩⟩
+  · intro i j x
+    obtain ⟨r,y,z⟩ := h.stubs.own i j x
+    exact ⟨r,stay _ _ y,z⟩
+  · intro i r x
+    simp only [now] at x
+    split at x
+    · rename_i e; subst e
+      obtain rfl := Option.some.inj x
+      exact ⟨j,key,.inr ⟨p,at_,own⟩⟩
+    · exact h.stubs.right i r x
+  · intro i r q x y
+    simp only [now] at x
+    split at x
+    · rename_i e; subst e
+      obtain rfl := Option.some.inj x
+      rw [at_] at y
+      obtain rfl := Option.some.inj y
+      exact there
+    · exact h.whole i r q x y
+  · intro i mem
+    obtain rfl := List.mem_singleton.1 mem
+    simp [now]
+  · intro i x
+    simp only [now] at x
+    split at x
+    · rename_i e; exact .inr (by simp [e])
+    · exact .inl x
 
 /-- One round of the loop, with the fields of the resolution that it takes apart. -/
 private abbrev body (r : bald_resolve_types.Resolution) (files : Slice bald_input_types.ObjectFile) (targets : Slice GotTarget) (lld : Bool)
@@ -183,44 +227,8 @@ private theorem joins (r : bald_resolve_types.Resolution) (files : Slice bald_in
         · obtain ⟨j,y,z⟩ := h.real q r x
           exact ⟨j,keep _ _ y,z⟩
     | some s =>
-      obtain ⟨j,key,own⟩ := h.real p s there
-      obtain ⟨more,insert,now,wide_⟩ := inserted bald_got_key.GotTarget.Insts.CoreCmpEq t.slots k s (target_eq k) (S := rustc_hash.FxBuildHasher) (H := rustc_hash.FxHasher)
-        (b := bald_got_key.GotTarget.Insts.CoreHashHash) (c := rustc_hash.FxBuildHasher.Insts.CoreHashBuildHasherFxHasher)
-      have stay : ∀ j r, look t.slots j = some r → look more j = some r := by
-        intro j r x
-        rw [now]
-        split
-        · rename_i e; subst e
-          exact there.symm.trans (h.whole j r p x at_)
-        · exact x
-      refine ⟨{t with slots := more},places,by simp only [insert,bind_ok,uncurry],⟨⟨?_,?_⟩,?_,h.real⟩,⟨?_,stay,?_,by simp,wide_,rfl,rfl⟩⟩
-      · intro i j x
-        obtain ⟨r,y,z⟩ := h.stubs.own i j x
-        exact ⟨r,stay _ _ y,z⟩
-      · intro i r x
-        simp only [now] at x
-        split at x
-        · rename_i e; subst e
-          obtain rfl := Option.some.inj x
-          exact ⟨j,key,.inr ⟨p,at_,own⟩⟩
-        · exact h.stubs.right i r x
-      · intro i r q x y
-        simp only [now] at x
-        split at x
-        · rename_i e; subst e
-          obtain rfl := Option.some.inj x
-          rw [at_] at y
-          obtain rfl := Option.some.inj y
-          exact there
-        · exact h.whole i r q x y
-      · intro i mem
-        obtain rfl := List.mem_singleton.1 mem
-        simp [now]
-      · intro i x
-        simp only [now] at x
-        split at x
-        · rename_i e; exact .inr (by simp [e])
-        · exact .inl x
+      obtain ⟨more,insert,own,gains⟩ := takes h k at_ there
+      exact ⟨{t with slots := more},places,by simp only [insert,bind_ok,uncurry],own,gains⟩
 
 /-- `add_targets` gives each IFUNC that a file uses a slot. Names with one resolver share it, and the slots of the files before stay. -/
 theorem shared (r : bald_resolve_types.Resolution) (files : Slice bald_input_types.ObjectFile) (targets : Slice GotTarget) (lld : Bool) (place : GotTarget → Option Place)

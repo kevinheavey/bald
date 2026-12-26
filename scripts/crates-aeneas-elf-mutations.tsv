@@ -983,6 +983,7 @@ HeaderSized	layout-bin-merge-dedup	layout-bin-merge-names:src/lib.rs	let (size, 
 GotRepeats	layout-ifunc-aliases	got-types:src/lib.rs	self.size += entry.size(self.word);	self.size += self.word;	some ([0, 8, 24], 32)	some ([0, 8, 16], 24)	GotAdds	add_exact
 GotThreads	layout-ifunc-aliases	got-types:src/local.rs	Self::ThreadOffsets(values) => values.get(global.index()),	Self::ThreadOffsets(values) => values.get(global.index() / 2),	some (some 8)	some (some 0)	GotLookup	get_exact
 GotStreamed	layout-ifunc-aliases	got-types:src/lib.rs	self.entries.push((entry, self.size));	self.entries.push((entry, self.size + 1));	some (true, [0, 8, 16], 24)	some (true, [0, 9, 17], 24)	GotStream	Holds.stream
+KnownNames	layout-ifunc-aliases	src/origins.rs	None => iplt.try_add(target),	None => true,	some [1]	some []	KnownOrigins	shared_known
 IfuncAliases	layout-ifunc-aliases	src/lib.rs	if stubs[iplt.slots[&target].index()] {	if !stubs[iplt.slots[&target].index()] {	some ([true, false], [2, 1])	some ([true, false], [3])	IfuncSlots	stubs_shared
 LinkShares	layout-ifunc-aliases	src/stubs.rs	if iplt.slots.len() == iplt.keys.len() {	if iplt.slots.len() != iplt.keys.len() {	some [1, 2]	some [2]	IfuncShares	link_shares
 LinkGathers	layout-ifunc-aliases	src/stubs.rs	if !how.lld {	if how.lld {	some ([1, 2], [1], [0, 0, 16])	some ([1, 2], [], [0, 16, 16])	IfuncShares	one_noted

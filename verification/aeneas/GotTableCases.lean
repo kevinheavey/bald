@@ -94,10 +94,16 @@ where
       empty,empty,empty,empty,false,false,empty,0#usize,empty,empty,empty,empty,empty,
       .from [⟨false,global 1,0#u8,.Evaluated,some (global 0)⟩] (by simp; scalar_tac),empty,empty,.Resolved,⟨[]⟩,none,⟨[]⟩,⟨[]⟩,none,none,empty,empty,none,none,empty⟩
 
+/-- A name without a place, where the origin of a long chain is noted: it gets a slot of its own. -/
+def KnownNames : Option (List Nat) :=
+  match (origins.Origins.add_names ⟨IfuncOrigins.resolution,⟨[(global 1,none)]⟩⟩ ⟨⟨[]⟩,.new _,⟨[]⟩,⟨[]⟩⟩ ⟨[]⟩ (.from [] (by simp)) (.from [target 1] (by simp; scalar_tac)) false).match with
+  | .ok (true,t,_) => some (t.keys.val.map number)
+  | _ => none
+
 /-- Two files in LLD mode with an IFUNC each, and only the code of the first computes the address: the names with a stub, those whose address is their stub, and
 the flags of the names. The first name is no IFUNC for others any more. -/
 def LinkGathers : Option (List Nat × List Nat × List Nat) :=
-  match (stubs.gather (.from [notes 1 true,notes 2 false] (by simp; scalar_tac)) (.from [] (by simp),IfuncOrigins.resolution) ⟨true,false,false,false⟩
+  match (stubs.gather (.from [notes 1 true,notes 2 false] (by simp; scalar_tac)) (.from [] (by simp),⟨IfuncOrigins.resolution,⟨[]⟩⟩) ⟨true,false,false,false⟩
       (.from [0#u8,16#u8,16#u8] (by simp; scalar_tac)) ⟨⟨[]⟩,.new _,⟨[]⟩,⟨[]⟩⟩ ⟨[]⟩).match with
   | .ok (some _,flags,t,_) => some (t.keys.val.map number,t.canonical.keys.map number,flags.val.map (·.val))
   | _ => none

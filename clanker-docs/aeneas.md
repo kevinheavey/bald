@@ -575,6 +575,9 @@ The suite replaced 379 Kani harnesses:
     has. The names that code calls or whose address it computes have it (`one_address`). This is for GNU mode in programs at a fixed address.
     [IfuncShares](../verification/aeneas/IfuncShares.lean) says the same for all files of a link: `gather` makes one table from what they note (`link_gathers`), and
     `share_marked` gives all names with one stub the same address (`link_shares`).
+    With many aliases in a script, `Origins` follows each chain once and notes where it leads. [KnownOrigins](../verification/aeneas/KnownOrigins.lean): `add_names` still gives
+    each IFUNC a slot as `add_targets` does (`shared_known`), if the table lists what following the aliases finds (`Known`). That `Origins::new` makes such a table is assumed;
+    a unit test compares the two for random aliases.
   - [PayloadSections](../verification/aeneas/PayloadSections.lean): `get_payload_sec` finds or adds an output section with the name and changes no size or alignment.
     This is for links without an INSERT script. `Table` says that one section got the size and alignment of a table and all others stay.
     A new section has the type and the flags (write, load, execute and thread-local) that the caller asks for. An old one gets only flags that Bald asks for.
