@@ -80,8 +80,8 @@ impl<const PREFIX: usize> Stored<PREFIX> {
     }
 
     /// Verify the payload, validate the offset table and decode the file
-    /// records in parallel. Keep the checksum at the end of the table
-    /// alongside its immutable bytes until the next records are ready.
+    /// records. Keep the checksum at the end of the table alongside its
+    /// immutable bytes until the next records are ready.
     pub fn checked<'a, T: Send>(
         &'a mut self,
         par: &bald_par::Par,
@@ -91,13 +91,22 @@ impl<const PREFIX: usize> Stored<PREFIX> {
         let (payload, _) = bytes.split_last_chunk::<8>()?;
         let (flag, rows, input) = split(payload)?;
         let kept = payload.len() - input.remaining_len();
-        // The independent decoders bound all counts by the remaining
-        // input. Do not expose their results until the checksum agrees.
-        let (prefix, (offsets, records)) = par
-            .join(|_| PrefixChecksum::checked(bytes, kept), |par| par.join(|_| Encoded::parse(rows), |_| read(input)));
-        let decoded = (flag, offsets?, records?);
-        self.prefix = Some((kept, prefix?));
-        Some(decoded)
+        // The decoders bound all counts by the remaining input. Do not
+        // expose their results until the checksum agrees. A single worker
+        // can hash and check a chunk before the next one evicts it.
+        let (prefix, offsets, records) = if rows.len() >= Encoded::CHUNK_ROWS && bald_execution::parallelism() == 1 {
+            let mut prefix = PrefixChecksum::new(&bytes[..kept - size_of_val(rows)]);
+            let offsets = Encoded::parse_chunks(rows, |part| prefix.extend(part))?;
+            (prefix.checked_suffix(&bytes[kept..])?, offsets, read(input)?)
+        } else {
+            let (prefix, (offsets, records)) = par.join(
+                |_| PrefixChecksum::checked(bytes, kept),
+                |par| par.join(|_| Encoded::parse(rows), |_| read(input)),
+            );
+            (prefix?, offsets?, records?)
+        };
+        self.prefix = Some((kept, prefix));
+        Some((flag, offsets, records))
     }
 
     /// The caller validated the entire snapshot and preserved the first

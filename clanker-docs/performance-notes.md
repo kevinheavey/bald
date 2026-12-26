@@ -26,6 +26,49 @@ to carry that information through publication of the CodeDirectory. For
 placement records and Wasm snapshots the corresponding saving comes
 from keeping the checksum state for bytes the edit leaves unchanged.
 
+### Combined edit timings
+
+Hold unrelated changes fixed at `a21257ba5e`. For the baseline, undo the
+source and manifest changes of `a83756146d`, `2eb17bcdb7`, `b01011481b`,
+`3080b4ab02`, `13d03936a7`, `25d7305f10`, `8ae449457a` and `5f220ff1e8`.
+For the other build, keep those changes and add the shared ELF symbol
+tables and Wasm offset checks below. Build each standalone linker separately
+in release mode. Alternate binaries at the same paths and reverse the
+order of the initial links for the second half.
+
+Median ms over 32 warm pairs on Linux, Ryzen 9 7950X3D, CPUs 0–7, eight
+workers, `--incremental --stats --no-fork` and refusal spacing disabled.
+Foreground ends at the linker's last reported total. Process time runs
+through exit, including deferred cache writes. Alternate a function's
+size in ELF, add a second call on Mach-O, and change a call argument from
+x to x+x on Wasm. Each successive edit undoes the preceding one.
+
+| Capture | Foreground before | After | Process before | After |
+| --- | ---: | ---: | ---: | ---: |
+| ELF Bevy dylib | 292.24 | 160.61 | 325.13 | 195.07 |
+| ELF rustc-driver | 23.37 | 21.66 | 29.61 | 27.67 |
+| ELF Zed debug | 87.60 | 87.42 | 115.54 | 115.72 |
+| ELF Mold debug | 8.67 | 8.65 | 11.31 | 11.29 |
+| Mach-O rust-analyzer debug | 27.97 | 22.16 | 73.29 | 59.90 |
+| Mach-O rust-analyzer release | 8.96 | 8.36 | 24.25 | 22.50 |
+| Mach-O ripgrep | 3.70 | 3.41 | 8.85 | 8.04 |
+| Wasm ty debug | 53.17 | 25.97 | 73.35 | 44.88 |
+| Wasm Ruff debug | 25.42 | 12.32 | 37.90 | 25.11 |
+| Wasm ty release | 15.30 | 10.43 | 18.57 | 13.42 |
+
+Median peak resident memory rose by 13 MiB on Bevy and fell by 22 MiB
+on debug rust-analyzer and 65 MiB on debug ty. The gain for a simple
+Wasm immediate edit came chiefly from overlapping work. On Ruff that
+edit took 25.55 → 20.09 ms through exit while CPU time rose from
+95.26 to 96.55 ms. Separate runs below isolate each change.
+
+With one worker over 24 pairs, Bevy took 536.51 → 420.76 ms and debug
+rust-analyzer 123.05 → 100.89 ms through exit. Single-worker Wasm timings
+on separate files varied too much for that comparison. On a ty immediate
+edit the first 12 pairs gave 96.19 → 71.71 ms. Seeding the files in the
+other order gave 76.35 → 97.00 ms. Use the same-file trials below to
+compare the Wasm readers.
+
 ## Sharing decoded ELF symbol tables across checks (2026-12-26)
 
 A one-object edit to the Bevy dylib decoded the same 807,759 dynamic
@@ -155,6 +198,29 @@ With one worker the respective process times went from 96.83 to 91.78,
 55.19 to 51.50 and 17.00 to 13.28 ms. An edit near the beginning can
 still need almost all of CODE. An immediate edit that fits in place
 already bypasses this walk.
+
+## Checking Wasm offsets with one worker (2026-12-26)
+
+With one worker, the checksum and validation each read the entire 115 MB
+debug ty offset table. For tables of at least 4,096 rows, hash consecutive
+160 KiB chunks in file order and validate each while it is still in cache.
+Check the ordering of body addresses across chunk boundaries too. A missing
+field must have the maximum address, so after validation its encoded address
+can go straight into the minimum. Keep the parallel passes below with two
+or more workers.
+
+Median ms over 48 balanced rounds on the same files, with the windowed
+CODE reader and the streaming checksum on both sides. A third arm used
+the snapshot reader from before `3080b4ab02`. Its immediate edit took
+92.76 ms on ty and 42.98 ms on Ruff through process exit. Chunking
+recovered the small loss reported in the next entry.
+
+| Debug Wasm capture and edit | Foreground before | After | Process before | After |
+| --- | ---: | ---: | ---: | ---: |
+| ty, change an immediate | 21.93 | 20.05 | 93.59 | 90.89 |
+| Ruff, change an immediate | 9.90 | 9.56 | 43.28 | 42.55 |
+| ty, change a call argument | 33.51 | 31.23 | 104.78 | 101.71 |
+| Ruff, change a call argument | 15.13 | 14.51 | 50.93 | 49.15 |
 
 ## Checking the Wasm offset table once per patch (2026-12-26)
 

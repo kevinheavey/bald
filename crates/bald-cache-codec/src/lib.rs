@@ -21,23 +21,33 @@ pub struct Checksum<const PREFIX: usize>(Vec<u8>);
 pub struct PrefixChecksum(twox_hash::XxHash3_64);
 
 impl PrefixChecksum {
-    fn new(first: &[u8]) -> Self {
+    /// Begin hashing the prefix a snapshot update will preserve.
+    pub fn new(first: &[u8]) -> Self {
+        let mut sum = Self(twox_hash::XxHash3_64::default());
+        sum.extend(first);
+        sum
+    }
+
+    /// Hash the next bytes of the unchanged prefix in file order.
+    pub fn extend(&mut self, bytes: &[u8]) {
         use core::hash::Hasher as _;
-        let mut sum = twox_hash::XxHash3_64::default();
-        sum.write(first);
-        Self(sum)
+        self.0.write(bytes);
     }
 
     /// Check the entire payload, keeping the state after its first `kept`
     /// bytes. Only the original suffix and the replacement need separate work.
     pub fn checked(bytes: &[u8], kept: usize) -> Option<Self> {
+        let (first, rest) = bytes.split_at_checked(kept)?;
+        Self::new(first).checked_suffix(rest)
+    }
+
+    /// Verify the original suffix and its trailing checksum on a copy.
+    pub fn checked_suffix(self, bytes: &[u8]) -> Option<Self> {
         use core::hash::Hasher as _;
-        let (payload, sum) = bytes.split_last_chunk::<8>()?;
-        let (first, rest) = payload.split_at_checked(kept)?;
-        let prefix = Self::new(first);
-        let mut full = prefix.0.clone();
+        let (rest, sum) = bytes.split_last_chunk::<8>()?;
+        let mut full = self.0.clone();
         full.write(rest);
-        (full.finish() == u64::from_le_bytes(*sum)).then_some(prefix)
+        (full.finish() == u64::from_le_bytes(*sum)).then_some(self)
     }
 
     /// Append the checksum of the retained prefix and this new suffix.
@@ -294,6 +304,24 @@ mod tests {
                 assert_eq!(tail.seal_after(&payload[..cut]), expected[cut..]);
             }
         }
+    }
+
+    #[test]
+    fn streamed_prefix_checks_the_same_bytes_as_one_contiguous_slice() {
+        let bytes: Vec<_> = (0..400_025).map(|i| (i * 13) as u8).collect();
+        let mut sealed = Checksum::<0>::new(&[]);
+        sealed.bytes(&bytes);
+        let mut sealed = sealed.seal();
+        let chunk_size = 160 << 10;
+        let split = 16 + 2 * chunk_size;
+        let mut prefix = PrefixChecksum::new(&sealed[..16]);
+        for chunk in sealed[16..split].chunks(chunk_size) {
+            prefix.extend(chunk);
+        }
+        let good = prefix.checked_suffix(&sealed[split..]).unwrap();
+        assert_eq!(good.seal(Checksum::new(&[])), Checksum::new(&[]).seal_after(&sealed[..split]));
+        sealed[split] ^= 1;
+        assert!(PrefixChecksum::new(&sealed[..split]).checked_suffix(&sealed[split..]).is_none());
     }
 
     #[test]

@@ -21,7 +21,7 @@ fn sample(n: usize) -> Snapshot {
 fn updating_names_and_member_hashes_matches_reencoding_the_offset_table() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("patch");
-    for n in [0, 1, 6, 12, 409, 410, 100_000] {
+    for n in [0, 1, 6, 12, 409, 410, 4096, 4097, 100_000] {
         let mut state = sample(n);
         state.save(&path).unwrap();
         #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -82,6 +82,11 @@ fn patch_view_requires_a_complete_checked_table_and_records() {
     state.offsets.swap(0, 1);
     state.customs.swap(0, 1);
     reject(&state.encode());
+    // Both chunks are sorted on their own. The last body of the first
+    // chunk is greater than the first body of the next one.
+    let mut split = sample(4097);
+    split.offsets.swap(4095, 4096);
+    reject(&split.encode());
 }
 
 #[test]
