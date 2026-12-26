@@ -4,6 +4,47 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## One large ELF symbol table (2026-12-26)
+
+[Lane's compiler measurements](https://lane.trisgram.com/measurements/)
+separate collecting declarations from generating and laying out code.
+On 24 threads, the serial collection pass took 98.8 of 230.9 ms for
+1,000,010 generated functions at `-O0`. Layout took 12.0 ms. These are
+the best in-process times on Windows, excluding the executable write.
+
+The analogous bottleneck in Bald was the first pass of ELF resolution.
+Files could run in parallel but a single large file still had one worker
+count its names, fault in storage and distribute the occurrences to 16
+shards. For an unwrapped table with at least 65,536 globals, count runs
+of 16,384 symbols concurrently. Carve each shard into disjoint destinations
+in run order. Within a run, the original symbol index still addresses the
+file's keys. This keeps first occurrence order and needs no second copy
+of the occurrence array. The serial and `--wrap` paths are unchanged.
+
+Independent ELF64 x86-64 test, one object, a million functions, 16 bytes
+of string table per name. The entry calls the last function. The full
+case alternates PC32 references to the following function and PLT32 calls
+to the preceding one. The entry-only case keeps the symbol table and
+removes those pairs. All the code is in one live section.
+
+Standalone release linker at `dfa3e0223c` and with this change. Median ms
+over 32 balanced warm pairs on Linux ext4, Ryzen 9 7950X3D, CPUs 0–7,
+eight workers. Use LLD mode, `--gc-sections -static -e _start`, fresh
+outputs, `BALD_CACHE=0 --no-incremental --no-fork --stats`. Process time
+includes exit. Both builds produced identical files.
+
+| Functions | Bytes each | Resolve before | After | Process before | After |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Global, full | 128 | 32.51 | 27.40 | 128.06 | 123.43 |
+| Global, entry only | 128 | 20.00 | 11.45 | 104.14 | 95.39 |
+| Global, full | 16 | 32.26 | 27.53 | 100.30 | 95.19 |
+| Local, full | 128 | 3.10 | 3.16 | 91.60 | 91.67 |
+
+Section GC preprocessing runs alongside this pass. Its relocation scan
+limits the saving on the full case. The large Bevy dylib capture went
+from 136.52 to 133.57 ms in resolution and 1,224.46 to 1,224.27 ms
+overall. The full-link difference there was within the noise.
+
 ## What Pomar hands the linker (2026-12-26)
 
 Pomar's [Linux debug path](https://github.com/bbodi/pomarlang/blob/4eab6c255ac2e79c249c7cdc15560c24ee491575/src/main.c#L2792-L2825)

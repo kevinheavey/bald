@@ -6,6 +6,7 @@ use bald_error::implementation::integer_context_message as int_context_message;
 use bald_input_name::NameHashKeys;
 use bald_input_storage::{ArenaAlloc, LinkStorage};
 use bald_input_types::{FileRef, GlobalId, GsymMeta};
+use bald_par::ParIteratorExt;
 use bald_parallel_write::{atomic_u32s, prefetch_ahead};
 use bald_resolve_names::number::{Numbers, Symbols, number_names};
 use bald_resolve_names::scatter::{Row, Rows, count_shards, scatter};
@@ -116,7 +117,8 @@ pub fn resolve_phase1<'link>(
         let probe = || table.and_then(|table| table.entry(hash, confirm, len)).map_or(0, |entry| entry.key());
         mark_key(keys, row, len, seen, probe)
     };
-    let collect_occurrences = |(file_idx, obj): (usize, &FileRef<'link>)| {
+    let serial = rayon::current_num_threads() == 1;
+    let collect_occurrences = |par: &bald_par::Par, (file_idx, obj): (usize, &FileRef<'link>)| {
         let keys = file_keys.get(file_idx).copied().flatten();
         storage.with_arena(|arena| {
             let fg = obj.first_global.min(obj.symbols.len());
@@ -129,9 +131,16 @@ pub fn resolve_phase1<'link>(
             // needs to reach the next shard's offset.
             if wrap_rename.is_empty() {
                 let mut rows = FileRows { metas, sketches, first: fg, key_of };
-                let offsets = shard_offsets(&count_shards(&mut rows, metas.len()));
-                let sorted = arena.slice_sparse_prefault(n);
-                let unkeyed = scatter(&mut rows, metas.len(), &offsets, sorted, slots);
+                let (sorted, offsets, unkeyed) = if !serial && n >= 4 * SYMBOL_RUN {
+                    let sorted = arena.slice_zeroed(n);
+                    let (offsets, unkeyed) = scatter_large(par, &rows, sorted, slots);
+                    (sorted, offsets, unkeyed)
+                } else {
+                    let offsets = shard_offsets(&count_shards(&mut rows, n));
+                    let sorted = arena.slice_sparse_prefault(n);
+                    let unkeyed = scatter(&mut rows, n, &offsets, sorted, slots);
+                    (sorted, offsets, unkeyed)
+                };
                 return ((&*sorted, &*arena.boxed(offsets)), (Vec::new(), unkeyed, slots));
             }
             // --wrap is the only case whose final route differs from the
@@ -161,10 +170,10 @@ pub fn resolve_phase1<'link>(
             ((&*sorted, &*arena.boxed(offsets)), (rows.wrapped, unkeyed, slots))
         })
     };
-    let per_file: Vec<_> = if rayon::current_num_threads() == 1 {
-        files.iter().enumerate().map(collect_occurrences).collect()
+    let per_file: Vec<_> = if serial {
+        files.iter().enumerate().map(|file| collect_occurrences(par, file)).collect()
     } else {
-        par.iter(files).enumerate().map(collect_occurrences).collect()
+        par.iter(files).enumerate().map_par(collect_occurrences).collect()
     };
     let (per_file, rest): (Vec<_>, Vec<FileRest<'_, 'link>>) = per_file.into_iter().unzip();
     let (mut wrapped, mut unkeyed, mut slots) =
@@ -535,6 +544,7 @@ fn encode_key(key: u32) -> u32 {
 }
 
 /// The global names of one file, while they go to their shards.
+#[derive(Clone, Copy)]
 struct FileRows<'a, 'link, K> {
     metas: &'link [GsymMeta],
     sketches: Option<&'a AtomicSketches>,
@@ -580,6 +590,61 @@ impl<K: Fn(Option<usize>, (u64, u64, usize)) -> u32> Rows<Occ> for FileRows<'_, 
         let key = (self.key_of)(Some(row), (m.h, m.c, m.len as usize));
         keyed_row(m.h, key, |keyed| Occ::original((self.first + row) as u32, m.len, m.c, keyed))
     }
+}
+
+const SYMBOL_RUN: usize = 1 << 14;
+
+/// Give each consecutive run of a large object its own part of each shard.
+/// Run order within a shard preserves symbol order even for repeated names.
+fn scatter_large<K>(
+    par: &bald_par::Par,
+    rows: &FileRows<'_, '_, K>,
+    sorted: &mut [Occ],
+    slots: &mut [u32],
+) -> ([u32; NSHARDS + 1], u16)
+where
+    K: Fn(Option<usize>, (u64, u64, usize)) -> u32 + Copy + Sync,
+{
+    let counts: Vec<_> = par
+        .chunks(rows.metas, SYMBOL_RUN)
+        .map(|metas| count_shards(&mut FileRows { metas, ..*rows }, metas.len()))
+        .collect();
+    let mut totals = [0; NSHARDS];
+    for run in &counts {
+        for (total, count) in totals.iter_mut().zip(run) {
+            *total += count;
+        }
+    }
+    let offsets = shard_offsets(&totals);
+    // Cut by shard first, then in input order within every shard.
+    let mut rest = sorted;
+    let mut shards = totals.map(|size| rest.split_off_mut(..size as usize).unwrap());
+    let targets: Vec<[_; NSHARDS]> = counts
+        .iter()
+        .map(|count| std::array::from_fn(|s| shards[s].split_off_mut(..count[s] as usize).unwrap()))
+        .collect();
+    let unkeyed = par
+        .into_iter(targets)
+        .zip_eq(par.chunks_mut(slots, SYMBOL_RUN))
+        .enumerate()
+        .map(|(index, (targets, slots))| {
+            let mut out = targets.map(|entries| entries.iter_mut());
+            // Use whole-file row numbers for both the symbol table and archive keys.
+            let mut file = *rows;
+            let mut empty = 0;
+            for (row, slot) in (index * SYMBOL_RUN..).zip(slots) {
+                let item = file.next(row);
+                *slot = item.slot;
+                if item.slot == 0 {
+                    empty |= 1 << item.shard;
+                }
+                *out[item.shard].next().unwrap() = item.entry;
+            }
+            debug_assert!(out.iter().all(|rest| rest.len() == 0));
+            empty
+        })
+        .reduce(|| 0, |a, b| a | b);
+    (offsets, unkeyed)
 }
 
 /// The same if --wrap renames some of them.
@@ -728,6 +793,41 @@ fn global_bases<T>(numbered: &[(u32, u32, T)], bases: &mut [u32]) -> Option<u32>
 #[cfg(test)]
 mod tests {
     use super::{KEYED, global_bases, occurrence_key};
+
+    #[test]
+    fn large_object_matches_serial_shard_order_and_key_slots() {
+        use super::{
+            FileRows, GsymMeta, LinkStorage, Occ, OccName, count_shards, scatter, scatter_large, shard_offsets,
+        };
+
+        // Some shards are empty. Unkeyed names occur in separate runs,
+        // including the short last run. Keys need whole-file row numbers.
+        let n = (1 << 16) + 7;
+        let metas: Vec<_> =
+            (0..n).map(|i| GsymMeta { h: (i % 7) as u64, c: (i % 251) as u64, len: 5, flags: 0 }).collect();
+        let key_of = |row: Option<usize>, _| match row.unwrap() {
+            0 | 32_768 | 65_538 => 0,
+            row => row as u32 + 1,
+        };
+        let mut rows = FileRows { metas: &metas, sketches: None, first: 23, key_of };
+        let storage = LinkStorage::new();
+        let serial = storage.slice_zeroed::<Occ>(n);
+        let mut slots = vec![0; n];
+        let offsets = shard_offsets(&count_shards(&mut rows, n));
+        let mask = scatter(&mut rows, n, &offsets, serial, &mut slots);
+        let parallel = storage.slice_zeroed::<Occ>(n);
+        let mut keys = vec![0; n];
+        let result = bald_test_support_par::par(|par| scatter_large(par, &rows, parallel, &mut keys));
+        assert_eq!(result, (offsets, mask));
+        assert_eq!(keys, slots);
+        let read = |occ: &Occ| {
+            let OccName::Original { len, confirm } = occ.name() else { panic!("unexpected wrapped name") };
+            (occ.sym, occ.keyed(), len, confirm)
+        };
+        for (a, b) in serial.iter().zip(parallel) {
+            assert_eq!(read(a), read(b));
+        }
+    }
 
     #[test]
     fn only_nonempty_names_in_the_partition_use_keys() {
