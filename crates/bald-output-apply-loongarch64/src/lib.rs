@@ -695,6 +695,9 @@ pub fn apply_section<'link>(
             R_LARCH_TLS_DESC_PC_HI20 => {
                 if desc() == TlsDescForm::Descriptor && !removed {
                     let g = slot(sym, GotEntry::TlsDesc)?.wrapping_add_signed(a);
+                    if far(layout.arch.is_32bit(), g, p, relas, i, R_LARCH_TLS_DESC64_PC_LO20) {
+                        return Err(err("is out of range"));
+                    }
                     patch32(dst, off, |w| j20(w, hi20(g, p) as u64));
                 }
             }
@@ -761,10 +764,19 @@ pub fn apply_section<'link>(
                     )?;
                     let g = layout.got_addr
                         + layout.got.tls_offset(target, GotEntry::TpOff, a, bald_got_types::tls::Addend::Reject)?;
+                    // Even an extreme-model input now uses only a pcalau12i/ld.d pair.
+                    if !layout.arch.is_32bit() && !pcala_reaches(g, p) {
+                        return Err(err("is out of range"));
+                    }
                     Le::put_at::<u32>(dst, off, j20(0x1a00_0004, hi20(g, p) as u64)); // pcalau12i $a0
                 }
                 TlsDescForm::LocalExec => {
-                    let v = sa.wrapping_sub(tp).wrapping_add(0x800) >> 12;
+                    // addi.w sign-extends the final TP offset, after the low part is added.
+                    let offset = sa.wrapping_sub(tp);
+                    if !layout.arch.is_32bit() && !fits::<32>(offset as i64) {
+                        return Err(err("is out of range"));
+                    }
+                    let v = offset.wrapping_add(0x800) >> 12;
                     Le::put_at::<u32>(dst, off, j20(0x1400_0004, v)); // lu12i.w $a0
                 }
             },
