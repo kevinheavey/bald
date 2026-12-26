@@ -9,7 +9,42 @@ enum Bytes<'a> {
     Borrowed(&'a [u8]),
 }
 #[derive(Clone, Debug)]
-pub struct Names<'a>(Bytes<'a>);
+pub struct Names<'a>(Bytes<'a>, Option<Prefixes>);
+
+/// For a sweep of the COFF table, the high bits of a name hash narrow
+/// the binary search to a short run of the sorted on-disk records.
+#[derive(Clone, Debug)]
+struct Prefixes {
+    shift: u32,
+    starts: Box<[u32]>,
+}
+
+impl Prefixes {
+    fn new(rows: &[[u8; 32]]) -> Option<Self> {
+        let count = u32::try_from(rows.len()).ok()?;
+        if count < 2048 {
+            return None;
+        }
+        // Aim for four names per bucket and bound the index at 256 KiB.
+        let buckets = (count / 4).next_power_of_two().min(1 << 16);
+        let shift = u128::BITS - buckets.ilog2();
+        let mut starts = Vec::with_capacity(buckets as usize + 1);
+        for (i, row) in rows.iter().enumerate() {
+            let prefix = (key(row) >> shift) as usize;
+            if prefix >= starts.len() {
+                starts.resize(prefix + 1, i as u32);
+            }
+        }
+        starts.resize(buckets as usize + 1, count);
+        Some(Self { shift, starts: starts.into_boxed_slice() })
+    }
+
+    fn range(&self, wanted: u128) -> std::ops::Range<usize> {
+        let at = (wanted >> self.shift) as usize;
+        self.starts[at] as usize..self.starts[at + 1] as usize
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Entry {
     pub key: u128,
@@ -48,7 +83,7 @@ impl Entry {
 }
 impl Default for Names<'_> {
     fn default() -> Self {
-        Self(Bytes::Borrowed(&[]))
+        Self(Bytes::Borrowed(&[]), None)
     }
 }
 impl Names<'static> {
@@ -70,7 +105,7 @@ impl Names<'static> {
             row[24..].copy_from_slice(&value.to_le_bytes());
             rows.push(row);
         }
-        Self(Bytes::Owned(rows.into_flattened().into_boxed_slice()))
+        Self(Bytes::Owned(rows.into_flattened().into_boxed_slice()), None)
     }
 }
 impl From<Vec<(u128, Resolved)>> for Names<'static> {
@@ -117,7 +152,7 @@ impl<'a> Names<'a> {
             }
             previous = Some(current);
         }
-        Some(Self(Bytes::Borrowed(bytes)))
+        Some(Self(Bytes::Borrowed(bytes), None))
     }
     pub fn encode(&self, out: &mut Vec<u8>) {
         write_usize(out, self.len());
@@ -138,8 +173,15 @@ impl<'a> Names<'a> {
     pub fn at(&self, index: usize) -> (u128, Resolved) {
         self.get(index).expect("PE name index in range")
     }
+    /// Index the parsed table when a patch will resolve most of its names.
+    pub fn index_prefixes(&mut self) {
+        self.1 = Prefixes::new(self.bytes().as_chunks::<32>().0);
+    }
     pub fn search(&self, wanted: u128) -> Result<usize, usize> {
-        self.bytes().as_chunks::<32>().0.binary_search_by_key(&wanted, key)
+        let rows = self.bytes().as_chunks::<32>().0;
+        let range = self.1.as_ref().map_or(0..rows.len(), |index| index.range(wanted));
+        let base = range.start;
+        rows[range].binary_search_by_key(&wanted, key).map(|i| base + i).map_err(|i| base + i)
     }
     pub fn owner(&self, index: usize) -> Option<u32> {
         let row = self.bytes().as_chunks::<32>().0.get(index)?;

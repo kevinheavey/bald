@@ -674,7 +674,11 @@ impl<'proof> State<'proof> {
         let generation = Generation(fixed.array::<16>()?);
         let overflow_users = fixed.blob()?.to_vec();
         let mut symtab_policy = fixed.blob()?.to_vec();
-        let names = bald_pe_incr_names::Names::parse(&mut fixed)?;
+        let mut names = bald_pe_incr_names::Names::parse(&mut fixed)?;
+        // GNU COFF symbol tables are refreshed even for fixed geometry.
+        if symtab_policy.first().is_some_and(|flags| flags & 9 == 9) {
+            names.index_prefixes();
+        }
         let mut roots = if fixed.flag()? {
             Some(Box::new(if bald_pe_incr_container::has_order(bytes) {
                 bald_pe_incr_roots::Roots::parse_ordered(&mut fixed)?

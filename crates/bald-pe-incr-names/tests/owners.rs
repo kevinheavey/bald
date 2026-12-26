@@ -53,3 +53,26 @@ fn oversized_owner_cannot_alias_an_untracked_definition() {
     let table = Names::record([Entry::unowned(1, Resolved::Defined { rva: 9, out: 4 })].into_iter());
     assert_eq!(table.owner(0), None);
 }
+
+#[test]
+fn prefix_index_preserves_hits_and_insertion_points_in_dense_and_empty_buckets() {
+    // A long run sharing one prefix, a gap, then many distinct prefixes.
+    let mut keys: Vec<u128> = (0..4096).map(|i| 2 * i).collect();
+    keys.extend((8192..16384u128).map(|i| i << 114));
+    keys.push(u128::MAX);
+    let original = Names::record(keys.iter().map(|&key| Entry::unowned(key, Resolved::Absolute(key as u64))));
+    let mut bytes = Vec::new();
+    original.encode(&mut bytes);
+    let mut indexed = Names::parse(&mut Cursor::new(&bytes)).unwrap();
+    indexed.index_prefixes();
+    for &key in &keys {
+        for wanted in [key.wrapping_sub(1), key, key.wrapping_add(1)] {
+            assert_eq!(indexed.search(wanted), keys.binary_search(&wanted));
+        }
+    }
+    for i in 0..65536u128 {
+        let wanted = i << 112;
+        assert_eq!(indexed.search(wanted), keys.binary_search(&wanted));
+    }
+    assert_eq!(indexed.bytes(), original.bytes());
+}
