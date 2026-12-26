@@ -98,6 +98,44 @@ fn long_reports_are_written_as_they_are_made() {
     assert_eq!(text.lines().nth(3).map(|line| line.len() - line.trim_start().len()), Some(6));
 }
 
+/// Many names are found in one pass over the symbols, a few in turn.
+#[test]
+fn many_names_are_reported_as_a_few_are() {
+    use bald_macho_ids::InputSectionId;
+    const COUNT: usize = 40;
+    let mut strings = Vec::new();
+    let mut symbols = Vec::new();
+    // Three symbols of each name, one of them in a dead section.
+    for index in 0..3 * COUNT {
+        let name = format!("_f{}\0", index % COUNT);
+        symbols.push(bald_macho_types::Nlist64 {
+            n_strx: strings.len() as u32,
+            n_type: bald_macho_types::N_SECT,
+            n_sect: 1,
+            n_desc: 0,
+            n_value: 0,
+        });
+        strings.extend_from_slice(name.as_bytes());
+    }
+    let mut object = MachoObject::empty(bald_macho_types::CPU_TYPE_ARM64);
+    (object.data, object.strtab_off, object.strtab_len) = (&strings, 0, strings.len());
+    object.sym_sect = (0..symbols.len()).map(|index| InputSectionId::from_usize_unchecked(index / COUNT)).collect();
+    object.symbols = symbols;
+    object.sections.extend((0..2).flat_map(|_| MachoObject::empty(bald_macho_types::CPU_TYPE_ARM64).sections));
+    let objects = [object];
+    let live = LiveSections::from_rows(&[vec![true, false, true]]);
+    let wanted = ["_f7", "_f3*", "_f7", "_none", "_f35", "_f1", "_f[2-5]", "_f2", "_f39", "_f1", "_f?", "_f12"];
+    let wanted = wanted.map(str::to_string);
+    let mut expected: Vec<String> = Vec::new();
+    for name in &wanted {
+        let single = report(&objects, &live, std::slice::from_ref(name));
+        let new: Vec<String> = single.lines().map(str::to_string).filter(|line| !expected.contains(line)).collect();
+        expected.extend(new);
+    }
+    let found: Vec<String> = report(&objects, &live, &wanted).lines().map(str::to_string).collect();
+    assert_eq!(found, expected);
+}
+
 /// An atom goes by its first external name, else by its first name.
 #[test]
 fn steps_name_atoms_by_their_first_external_symbol() {
