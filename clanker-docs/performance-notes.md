@@ -11118,7 +11118,8 @@ What is worth keeping in mind:
 - `scripts/bench-compare.py versions` builds two commits and compares the time and
   peak memory of full PE and MinGW links, on any Linux or macOS machine. Here
   (4 busy cores, `c54505df23` to `758d85cb9f`) one object with 300,000 external symbols
-  took 351 ms instead of 217, and 245 MB instead of 273.
+  took 351 ms instead of 217, and 245 MB instead of 273, in a link without an
+  archive (now `pe-symbols-alone`; the reason is below).
 
 **Costs that remain, as the fixes need them**:
 
@@ -11138,6 +11139,36 @@ What is worth keeping in mind:
   (`2542b146c3`).
 - Small PE links with `/debug` and Zstandard +3%, by `aa10fbbc1a`, which makes
   links of large programs 5 to 34% shorter.
+
+**PE links without an archive number their names twice.** Since `f1902eed81`
+`Loaded::parse` makes a `SymbolPlan` and the `Hashed` names of each object while the
+inputs load. Only the search of archives reads them, into the link's name table.
+Without an archive there is no such table: `Externals::new` numbers the names in one
+of its own (`3dd0ee6ed5`, `f5c188157c`), and `resolve_with_synthetics` finds them in
+a third. In the link of 300,000 symbols, 1,696 million instructions, the unused plans
+are most of the 174 million of `Loaded::parse`, and `Externals::new` takes 234.
+A small archive that nothing asks for avoids that, with the same image, PDB and map
+for the 300,000 symbols (4 cores, load 10; instructions with one thread):
+
+| lld-link `/debug` | Without an archive | With one |
+|---|---|---|
+| 300,000 symbols in one object | 1,696 M, 882 ms, 232 MB | 1,427 M, 542 ms, 206 MB |
+| 300 objects | 514 M, 184 ms, 79.5 MB | 484 M, 187 ms, 80.5 MB |
+
+Neither of two proposals is made; real links nearly always have an archive:
+
+- A: always make the link's name table, from the hashes made at load. It should gain
+  about what the table shows, for 1 MB more in ordinary links. It changes where the
+  driver decides that there is a table, and the names' IDs, so the order of the output,
+  ICF and patches need a whole comparison.
+- B: make plans and hashes only if the command has an archive or may load default
+  libraries. That saves about 27 million instructions for 300 objects with
+  `/debug:none` and, as an estimate, 130 million for the 300,000 symbols, but the
+  second numbering stays. Default libraries are known only once `.drectve` is read,
+  so some links would make their plans late and not beside loading.
+
+With an archive the 300,000 symbols still took 416 ms, and 339 with `c54505df23`
+(4 threads, noisy), mostly for loading and for collecting the PDB's symbols.
 
 ## Mold 3.1 on Mach-O (December 25, 2026)
 
