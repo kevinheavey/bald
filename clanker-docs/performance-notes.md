@@ -135,6 +135,30 @@ work. Independent verification was running on the other CPU complex.
 | Global, entry only | 128 | 14.32 | 13.95 | 105.90 | 106.16 |
 | Local, full | 128 | 3.52 | 3.52 | 87.01 | 87.89 |
 
+### Reserving space for retained locals
+
+Each 32,768-symbol run builds a vector of records and sometimes a
+parallel vector of input indices. If the run emits its 65th record with
+at most 64 discarded symbols so far, reserve space for all remaining
+inputs in one step. This avoids copying the growing vectors for dense runs.
+Runs with very few retained names keep their small allocations.
+
+Separate 40-pair run, eight workers, with all preceding changes including
+the code relocation split below on both sides. Median milliseconds and
+peak resident MiB, with verification running on the other CPU complex.
+
+| Million locals | Mode | Process before | After | CPU before | After | MiB before | After |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 16 bytes each | LLD | 57.60 | 52.92 | 201.45 | 195.53 | 239 | 233 |
+| 128 bytes each | LLD | 89.81 | 83.76 | 375.44 | 363.20 | 452 | 446 |
+| 128 bytes each | GNU | 88.84 | 84.14 | 372.98 | 364.09 | 452 | 446 |
+| 16 bytes, emit relocations | LLD | 118.13 | 112.14 | 267.08 | 261.44 | 269 | 264 |
+| 16 bytes, retain 1 in 1,024 | LLD | 23.93 | 23.83 | 62.26 | 61.55 | 118 | 118 |
+
+The sparse control used `-X` with temporary labels for the other 1,023
+names. Retaining one in four, discarding all locals and stripping the
+symbol table also gave full-link differences within noise.
+
 ## What Pomar hands the linker (2026-12-26)
 
 Pomar's [Linux debug path](https://github.com/bbodi/pomarlang/blob/4eab6c255ac2e79c249c7cdc15560c24ee491575/src/main.c#L2792-L2825)

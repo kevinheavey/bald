@@ -50,10 +50,12 @@ dead_local: .quad 42
 "#,
     );
     let object = t.object("locals.s", &source);
-    for discard in [false, true] {
+    // Emitted relocations also need the origin index of every retained
+    // local, including runs that reserved space for their remaining names.
+    for (discard, emit_relocs) in [(false, false), (true, false), (false, true)] {
         let mut serial = None;
         for threads in ["1", "4"] {
-            let output = t.path(&format!("out-{threads}-{discard}"));
+            let output = t.path(&format!("out-{threads}-{discard}-{emit_relocs}"));
             let mut command = Command::new(bald_bfd_executable());
             command
                 .args(["--no-fork", "--gc-sections", "--build-id=none", "-e", "_start"])
@@ -62,6 +64,9 @@ dead_local: .quad 42
                 .input_output(&object, &output);
             if discard {
                 command.arg("--discard-all");
+            }
+            if emit_relocs {
+                command.arg("--emit-relocs");
             }
             output_ok(&mut command, "link initialized local values");
             assert_eq!(run(&output).status.code(), Some(0), "{threads}, {discard}");
@@ -81,7 +86,10 @@ dead_local: .quad 42
                 assert!(names[file.name_offset() as usize..].starts_with(b"locals.o\0"));
             }
             if let Some(reference) = &serial {
-                assert!(reference == &bytes, "local symbol order changed with worker count, discard={discard}");
+                assert!(
+                    reference == &bytes,
+                    "local symbols changed with worker count, discard={discard}, emit_relocs={emit_relocs}"
+                );
             } else {
                 serial = Some(bytes);
             }
