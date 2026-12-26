@@ -1763,6 +1763,8 @@ still establish placement correspondence, geometry and serialized header evidenc
 
 [EmptyPatterns](../verification/aeneas/EmptyPatternsAsked.lean) establishes pattern agreement for successful GNU reads without version scripts, direct exports, list files, default versions or export sections after expansion. [The witness](../verification/aeneas/EmptyPatternsWitness.lean) uses the same translated parse and opened ELF object. Nonempty lists, script parsing, version selection and production integration remain open.
 
+The clash examples share checked source states, [SystemLinkMemoryProofs](../verification/SystemLinkMemoryProofs.lean) shares displacement and byte lemmas and [DriverPositiveExampleMeans](../verification/DriverPositiveExampleMeans.lean) shares proved lookups. The concrete meaning checks still run in the kernel. [DriverPositiveExampleNumber](../verification/DriverPositiveExampleNumber.lean) packs a candidate once and derives both block sums from the checked output digits.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)

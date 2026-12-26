@@ -21,11 +21,16 @@ private theorem usual_x86 (h : Facts x b v) (machine : x.machine = .x86) : v.Usu
   rw [View.Usual,h.machine,machine]
   rfl
 
+private theorem byte_away {a n i : Nat} {w : Nat × Nat} (lt : i < n)
+    (away : w.1+w.2 ≤ a ∨ a+n ≤ w.1) : a+i < w.1 ∨ w.1+w.2 ≤ a+i :=
+  away.elim (fun low => .inr (Nat.le_trans low (Nat.le_add_right _ _)))
+    (fun high => .inl (Nat.lt_of_lt_of_le (Nat.add_lt_add_left lt _) high))
+
 /-- Code, constants and the PLT keep the bytes of the file. -/
 theorem constant_loaded (usual : v.Usual) (h : Facts x b v) (r : v.Read b) {s : Nat × Nat} (mem : s ∈ x.constant) {p : Nat}
     (at_ : v.offset b s.1 s.2 = some p) (history : List Call) {i : Nat} (lt : i < s.2) :
     v.memory b l history (l.bias+s.1+i) = bytes b (p+i) :=
-  View.memory_loads usual r.layout history s.1 s.2 p i at_ lt fun w hw => by have := h.constant s mem w hw; omega
+  View.memory_loads usual r.layout history s.1 s.2 p i at_ lt fun w hw => byte_away lt (h.constant s mem w hw)
 
 theorem bytes_get {d : ByteArray} {i : Nat} {y : UInt8} (h : d.data[i]? = some y) : bytes d i = y.toNat := by
   obtain ⟨lt,eq⟩ := Array.getElem?_eq_some_iff.mp h
@@ -51,8 +56,9 @@ theorem section_loaded (usual : v.Usual) (h : Facts x b v) (r : v.Read b) {i j :
     (lt : j < (x.plan.atoms[i]!).data.size) (out : ¬Relocated x.machine (x.plan.atoms[i]!).data.relocs.toList j)
     {y : UInt8} (input : (x.plan.atoms[i]!).data.data.data[j]? = some y) (history : List Call) :
     v.memory b l history (l.bias+x.layout.atoms[i]!+j) = y.toNat := by
-  obtain ⟨p,at_,same⟩ := byte_exact h hi stored (by omega) out
-  rw [constant_loaded usual h r (section_constant hi stored fixed (by omega)) at_ history lt]
+  have nonempty := Nat.ne_of_gt (Nat.zero_lt_of_lt lt)
+  obtain ⟨p,at_,same⟩ := byte_exact h hi stored nonempty out
+  rw [constant_loaded usual h r (section_constant hi stored fixed nonempty) at_ history lt]
   rw [extract_get (Mapping.mapRange_sound at_).2 lt,input] at same
   exact bytes_get same
 
@@ -63,7 +69,7 @@ theorem data_loaded (usual : v.Usual) (h : Facts x b v) (r : v.Read b) {i j : Na
     (away : ∀ w ∈ v.writes b, x.layout.atoms[i]!+j < w.1 ∨ w.1+w.2 ≤ x.layout.atoms[i]!+j)
     {y : UInt8} (input : (x.plan.atoms[i]!).data.data.data[j]? = some y) (history : List Call) :
     v.memory b l history (l.bias+x.layout.atoms[i]!+j) = y.toNat := by
-  obtain ⟨p,at_,same⟩ := byte_exact h hi stored (by omega) out
+  obtain ⟨p,at_,same⟩ := byte_exact h hi stored (Nat.ne_of_gt (Nat.zero_lt_of_lt lt)) out
   rw [View.memory_loads usual r.layout history _ _ p j at_ lt away]
   rw [extract_get (Mapping.mapRange_sound at_).2 lt,input] at same
   exact bytes_get same
@@ -123,7 +129,7 @@ private theorem peek_file (usual : v.Usual) {a n p : Nat} (ok : Mapping.layoutOk
   apply List.map_congr_left
   intro i hi
   have hi := List.mem_range.mp hi
-  exact View.memory_loads usual ok history a n p i at_ hi fun w hw => by have := away w hw; omega
+  exact View.memory_loads usual ok history a n p i at_ hi fun w hw => byte_away hi (away w hw)
 
 /-- A relocated field of code or constants holds its ABI value for as long as the program
 runs. In other sections this is so unless the loader has a relocation for the field. -/
@@ -230,6 +236,29 @@ private theorem stub_byte (usual : v.Usual) (h : Facts x b v) (r : v.Read b) {n 
   apply bytes_get
   rw [← extract_get (Mapping.mapRange_sound at_).2 lt,same,code]
 
+private theorem four_value {m : File} {a d : Nat} (small : d < 2^32) (at_ : ∀ j < 4, m (a+j) = ((Plt.four d)[j]!).toNat) :
+    value (Store.read m a 4) = d := by
+  have b0 := at_ 0 (by decide)
+  have b1 := at_ 1 (by decide)
+  have b2 := at_ 2 (by decide)
+  have b3 := at_ 3 (by decide)
+  simp only [Plt.four,List.getElem!_cons_zero,List.getElem!_cons_succ] at b0 b1 b2 b3
+  simp only [Store.read,List.range,List.range.loop,List.map_cons,List.map_nil,value,b0,b1,b2,b3]
+  simp only [Nat.toUInt8,UInt8.toNat_ofNat']
+  omega
+
+private theorem gap_small (t f : Nat) : Plt.gap t f < 2^32 := by unfold Plt.gap; omega
+
+-- The stub, lazy entry and resolver all use signed PC-relative displacements.
+private theorem jump_gap {bias a t d : Nat}
+    (gap : Plt.gap t (a+1) = d)
+    (near : -(2^32 : Int) ≤ 2*((t : Int)-(a+5)) ∧ 2*((t : Int)-(a+5)) < 2^32)
+    (small : bias+t < 2^64) :
+    Compare.jumpTarget (bias+a) d = bias+t := by
+  unfold Plt.gap at gap
+  unfold Compare.jumpTarget
+  split <;> omega
+
 /-- Running a PLT entry on x86-64 leads to the address in its slot, with registers and
 memory unchanged. -/
 theorem stub_goes (h : Facts x b v) (r : v.Read b) (machine : x.machine = .x86) {n : Nat}
@@ -240,7 +269,7 @@ theorem stub_goes (h : Facts x b v) (r : v.Read b) (machine : x.machine = .x86) 
   intro memory
   have usual := usual_x86 h machine
   have size : x.machine.stubSize = 16 := by rw [machine]; rfl
-  have at_ := fun {i : Nat} (lt : i < 16) {y : UInt8} code => stub_byte (l := l) usual h r inside history (i := i) (by omega) (y := y) code
+  have at_ := fun {i : Nat} (lt : i < 16) {y : UInt8} code => stub_byte (l := l) usual h r inside history (i := i) (size.symm ▸ lt) (y := y) code
   rw [machine] at at_
   have near := (h.stubs n (List.mem_range.mpr inside)).1 machine
   simp only [CoreLink.Patch.Fit.within,decide_eq_true_eq] at near
@@ -255,19 +284,16 @@ theorem stub_goes (h : Facts x b v) (r : v.Read b) (machine : x.machine = .x86) 
     | 3, _ => exact at_ (i := 3) (by decide) rfl
   refine .through (at_ (i := 4) (by decide) rfl) (at_ (i := 5) (by decide) rfl) ?_
   have disp : value (Store.read memory (l.bias+x.stub n+4+2) 4) = d := by
-    have b0 : memory (l.bias+x.stub n+6) = d.toUInt8.toNat := at_ (i := 6) (by decide) rfl
-    have b1 : memory (l.bias+x.stub n+7) = (d/256).toUInt8.toNat := at_ (i := 7) (by decide) rfl
-    have b2 : memory (l.bias+x.stub n+8) = (d/256/256).toUInt8.toNat := at_ (i := 8) (by decide) rfl
-    have b3 : memory (l.bias+x.stub n+9) = (d/256/256/256).toUInt8.toNat := at_ (i := 9) (by decide) rfl
-    simp only [Store.read,List.range,List.range.loop,List.map_cons,List.map_nil,value]
-    simp only [show l.bias+x.stub n+4+2+0 = l.bias+x.stub n+6 by omega,show l.bias+x.stub n+4+2+1 = l.bias+x.stub n+7 by omega,
-      show l.bias+x.stub n+4+2+2 = l.bias+x.stub n+8 by omega,show l.bias+x.stub n+4+2+3 = l.bias+x.stub n+9 by omega,b0,b1,b2,b3]
-    simp only [Nat.toUInt8,UInt8.toNat_ofNat']
-    omega
+    refine four_value (show d < 2^32 from eq ▸ gap_small (x.jumpSlot n) (x.stub n+6)) fun j hj => ?_
+    rw [Nat.add_assoc (l.bias+x.stub n) 6 j]
+    match j, hj with
+    | 0, _ => exact at_ (i := 6) (by decide) rfl
+    | 1, _ => exact at_ (i := 7) (by decide) rfl
+    | 2, _ => exact at_ (i := 8) (by decide) rfl
+    | 3, _ => exact at_ (i := 9) (by decide) rfl
   rw [disp]
   have target : Compare.jumpTarget (l.bias+x.stub n+4+1) d = l.bias+x.jumpSlot n := by
-    unfold Compare.jumpTarget
-    split <;> omega
+    exact jump_gap (bias := l.bias) (a := x.stub n+5) eq (by omega) small
   rw [target]
   exact .stay _
 
@@ -296,19 +322,6 @@ inductive Enters (memory : Nat → Nat) : Nat → List Nat → Nat → List Nat 
       Enters memory (a+6) (value (Store.read memory (Compare.jumpTarget (a+1) (value (Store.read memory (a+2) 4))) 8)::st) c out →
       Enters memory a st c out
   | trans {a d c st mid out} : Enters memory a st d mid → Enters memory d mid c out → Enters memory a st c out
-
-private theorem four_value {m : File} {a d : Nat} (small : d < 2^32) (at_ : ∀ j < 4, m (a+j) = ((Plt.four d)[j]!).toNat) :
-    value (Store.read m a 4) = d := by
-  have b0 := at_ 0 (by decide)
-  have b1 := at_ 1 (by decide)
-  have b2 := at_ 2 (by decide)
-  have b3 := at_ 3 (by decide)
-  simp only [Plt.four,List.getElem!_cons_zero,List.getElem!_cons_succ] at b0 b1 b2 b3
-  simp only [Store.read,List.range,List.range.loop,List.map_cons,List.map_nil,value,b0,b1,b2,b3]
-  simp only [Nat.toUInt8,UInt8.toNat_ofNat']
-  omega
-
-private theorem gap_small (t f : Nat) : Plt.gap t f < 2^32 := by unfold Plt.gap; omega
 
 private theorem lazy_byte (usual : v.Usual) (h : Facts x b v) (r : v.Read b) (late : x.machine.eager = false) (some_ : x.plan.calls.isEmpty = false) (history : List Call)
     {i : Nat} (lt : i < x.machine.lazySize x.plan.calls.size) {y : UInt8}
@@ -340,7 +353,7 @@ theorem first_call (h : Facts x b v) (r : v.Read b) (machine : x.machine = .x86)
   simp only [CoreLink.Patch.Fit.within,decide_eq_true_eq] at one two
   have size : x.machine.lazySize x.plan.calls.size = 16*(x.plan.calls.size+1) := by rw [machine]; rfl
   have at_ := fun {i : Nat} (lt : i < 16*(x.plan.calls.size+1)) {y : UInt8} code =>
-    lazy_byte (l := l) usual h r (by rw [machine]; rfl) some_ history (i := i) (by omega) (y := y) code
+    lazy_byte (l := l) usual h r (by rw [machine]; rfl) some_ history (i := i) (size.symm ▸ lt) (y := y) code
   rw [machine] at at_ cold
   simp only [Plt.unbound] at cold
   have entry := fun {j : Nat} (small : j < 16) {y : UInt8} code =>
@@ -353,12 +366,10 @@ theorem first_call (h : Facts x b v) (r : v.Read b) (machine : x.machine = .x86)
   have dl : d < 2^32 := back ▸ gap_small _ _
   have d1l : d1 < 2^32 := first ▸ gap_small _ _
   have d2l : d2 < 2^32 := second ▸ gap_small _ _
-  unfold Plt.gap at back first second
-  have cut : ∀ j, l.bias+x.plt.start+(16*(n+1)+j) = l.bias+x.plt.start+16*(n+1)+j := by intro j; omega
-  simp only [cut] at entry
+  simp only [← Nat.add_assoc (l.bias+x.plt.start) (16*(n+1))] at entry
   have start := stub_goes (l := l) h r machine (n := n) (by omega) history small
   simp only at start
-  rw [cold,show l.bias+(x.plt.start+16*(n+1)) = l.bias+x.plt.start+16*(n+1) by omega] at start
+  rw [cold,← Nat.add_assoc l.bias x.plt.start] at start
   refine .trans (.goes start) (.trans (.goes (.land (fun i hi => ?_) (.stay _))) ?_)
   · match i, List.mem_range.mp hi with
     | 0, _ => exact entry (j := 0) (by decide) rfl
@@ -367,7 +378,7 @@ theorem first_call (h : Facts x b v) (r : v.Read b) (machine : x.machine = .x86)
     | 3, _ => exact entry (j := 3) (by decide) rfl
   have number : value (Store.read memory (l.bias+x.plt.start+16*(n+1)+4+1) 4) = n := by
     refine four_value (by omega) fun j hj => ?_
-    rw [show l.bias+x.plt.start+16*(n+1)+4+1+j = l.bias+x.plt.start+16*(n+1)+(5+j) by omega]
+    rw [Nat.add_assoc (l.bias+x.plt.start+16*(n+1)) 5 j]
     match j, hj with
     | 0, _ => exact entry (j := 5) (by decide) rfl
     | 1, _ => exact entry (j := 6) (by decide) rfl
@@ -377,7 +388,7 @@ theorem first_call (h : Facts x b v) (r : v.Read b) (machine : x.machine = .x86)
   rw [number]
   have leap : value (Store.read memory (l.bias+x.plt.start+16*(n+1)+4+5+1) 4) = d := by
     refine four_value dl fun j hj => ?_
-    rw [show l.bias+x.plt.start+16*(n+1)+4+5+1+j = l.bias+x.plt.start+16*(n+1)+(10+j) by omega]
+    rw [Nat.add_assoc (l.bias+x.plt.start+16*(n+1)) 10 j]
     match j, hj with
     | 0, _ => exact entry (j := 10) (by decide) rfl
     | 1, _ => exact entry (j := 11) (by decide) rfl
@@ -386,8 +397,8 @@ theorem first_call (h : Facts x b v) (r : v.Read b) (machine : x.machine = .x86)
   refine .trans (.goes (.jump (entry (j := 9) (by decide) rfl) (.stay _))) ?_
   rw [leap]
   have to : Compare.jumpTarget (l.bias+x.plt.start+16*(n+1)+4+5) d = l.bias+x.plt.start := by
-    unfold Compare.jumpTarget
-    split <;> omega
+    rw [Nat.add_assoc l.bias x.plt.start (16*(n+1))]
+    exact jump_gap (bias := l.bias) (a := x.plt.start+16*(n+1)+9) (t := x.plt.start) back (by omega) (by omega)
   rw [to]
   have disp : value (Store.read memory (l.bias+x.plt.start+2) 4) = d1 := by
     refine four_value d1l fun j hj => ?_
@@ -400,12 +411,11 @@ theorem first_call (h : Facts x b v) (r : v.Read b) (machine : x.machine = .x86)
   refine .word (head (j := 0) (by decide) rfl) (head (j := 1) (by decide) rfl) ?_
   rw [disp]
   have link : Compare.jumpTarget (l.bias+x.plt.start+1) d1 = l.bias+x.plt.slots+8 := by
-    unfold Compare.jumpTarget
-    split <;> omega
+    exact jump_gap (bias := l.bias) (a := x.plt.start+1) (t := x.plt.slots+8) first (by omega) (by omega)
   rw [link]
   have disp : value (Store.read memory (l.bias+x.plt.start+6+2) 4) = d2 := by
     refine four_value d2l fun j hj => ?_
-    rw [show l.bias+x.plt.start+6+2+j = l.bias+x.plt.start+(8+j) by omega]
+    rw [Nat.add_assoc (l.bias+x.plt.start) 8 j]
     match j, hj with
     | 0, _ => exact head (j := 8) (by decide) rfl
     | 1, _ => exact head (j := 9) (by decide) rfl
@@ -414,8 +424,7 @@ theorem first_call (h : Facts x b v) (r : v.Read b) (machine : x.machine = .x86)
   refine .goes (.through (head (j := 6) (by decide) rfl) (head (j := 7) (by decide) rfl) ?_)
   rw [disp]
   have loader : Compare.jumpTarget (l.bias+x.plt.start+6+1) d2 = l.bias+x.plt.slots+16 := by
-    unfold Compare.jumpTarget
-    split <;> omega
+    exact jump_gap (bias := l.bias) (a := x.plt.start+7) (t := x.plt.slots+16) second (by omega) (by omega)
   rw [loader]
   exact .stay _
 
