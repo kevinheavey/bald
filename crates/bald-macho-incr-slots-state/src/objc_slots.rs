@@ -1,5 +1,5 @@
 //! Selector metadata occupies otherwise unused synthetic-import record fields.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct ObjcSlot {
     pub stub: u64,
     pub selref: u64,

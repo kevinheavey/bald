@@ -830,7 +830,7 @@ pub fn patch(
         .ok_or("the new UUID cannot be read")?;
     bald_macho_incr_churn::update_snapshot(&mut snapshot, changes, &archives, &renamed);
     snapshot.uuid = new_uuid;
-    // The next state is built after the link: it copies every name.
+    // The next patch needs both the refreshed state and the snapshot.
     let restored = changes.cache.output_restored;
     let (retained_output, retained_cache) = (request.output.to_owned(), cache_path.to_owned());
     request.context.defer(move |par, context| {
@@ -840,6 +840,24 @@ pub fn patch(
         bald_macho_incr_next::replace_placed_records(&mut snapshot, &mini);
         let record = move |par: &bald_par::Par| {
             let next = StateView::parse(par, &state_map).map(|state| {
+                if renamed.is_empty()
+                    && slots.is_empty()
+                    && strengths.is_empty()
+                    && released.is_empty()
+                    && weak_imports.is_empty()
+                    && has_weak_exports == state.has_weak_exports
+                    && added_optional.is_empty()
+                    && let Some(bytes) = bald_macho_incr_next::refresh::placements(
+                        par,
+                        &state,
+                        &mini,
+                        &changed,
+                        new_uuid,
+                        tail.strings_used,
+                    )
+                {
+                    return bytes;
+                }
                 let mut next = bald_macho_incr_next::next_state(
                     &state,
                     &mini,
@@ -868,9 +886,8 @@ pub fn patch(
                 next.optional_dylibs.extend(added_optional);
                 next.optional_dylibs.sort_unstable();
                 next.optional_dylibs.dedup();
-                next
+                next.encode(par)
             });
-            let next = next.map(|next| next.encode(par));
             let saved =
                 next.and_then(|next| bald_output_clone::replace_mapped(&state_path, state_file, state_map, &next).ok());
             if saved.is_none() {

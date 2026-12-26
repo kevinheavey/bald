@@ -4,9 +4,8 @@ use bald_macho_incr_state::{
     AtomState, GlobalState, ImportState, IncrState, ObjectState, SectionState, StateView, key,
 };
 
-#[test]
-fn states_round_trip_and_reject_truncation() {
-    let mut state = IncrState {
+fn sample() -> IncrState {
+    IncrState {
         optional_dylibs: vec![1, 3],
         left_out_dylibs: Vec::new(),
         uuid: [3; 16],
@@ -66,7 +65,65 @@ fn states_round_trip_and_reject_truncation() {
                 end_label: false,
             }],
         }],
-    };
+    }
+}
+
+#[test]
+fn placed_records_match_reencoding_and_check_their_shape() {
+    bald_test_support_par::par(|par| {
+        let mut state = sample();
+        let bytes = state.encode(par);
+        let view = StateView::parse(par, &bytes).unwrap();
+        state.uuid = [8; 16];
+        state.strings_used = 128;
+        state.sections[0].cursor += 256;
+        state.globals[0].flags |= GlobalState::THUNK;
+        let atom = &mut state.objects[0].atoms[0];
+        atom.addr += 256;
+        atom.slot = 256;
+        atom.size = 200;
+        atom.end_label = true;
+        let expected = state.encode(par);
+        let mut globals = [(0, state.globals.remove(0))];
+        let mut objects = [(0, state.objects.remove(0).atoms)];
+        let encode = |globals: &[_], objects: &[_]| {
+            view.encode_placements(par, state.uuid, state.strings_used, &[state.sections[0].cursor], globals, objects)
+        };
+        assert_eq!(encode(&globals, &objects).unwrap(), expected);
+        globals[0].1.definer = None;
+        assert!(encode(&globals, &objects).is_none());
+        globals[0].1.definer = bald_id::NonMaxU32::new(0);
+        globals[0].1.flags ^= GlobalState::WEAK;
+        assert!(encode(&globals, &objects).is_none());
+        globals[0].1.flags ^= GlobalState::WEAK;
+        objects[0].1[0].out_sec = 1;
+        assert!(encode(&globals, &objects).is_none());
+        objects[0].1.clear();
+        assert!(encode(&globals, &objects).is_none());
+    });
+}
+
+#[test]
+fn overlapping_placement_tables_and_atom_runs_fail_even_with_valid_checksums() {
+    bald_test_support_par::par(|par| {
+        let mut state = sample();
+        state.objects.push(sample().objects.remove(0));
+        let bytes = state.encode(par);
+        let (records, _) = bald_macho_incr_state::ObjectNames::records(&bytes).unwrap();
+        for at in [48 + 5 * 16, records + 64 + 8] {
+            let mut bad = bytes.clone();
+            bad[at..at + 4].fill(0);
+            let (body, sum) = bad.split_at_mut(bytes.len() - 16);
+            let hash = |data: &[u8]| twox_hash::XxHash3_128::oneshot(data).to_le_bytes();
+            sum.copy_from_slice(&hash(&hash(body)));
+            assert!(StateView::parse(par, &bad).is_none());
+        }
+    });
+}
+
+#[test]
+fn states_round_trip_and_reject_truncation() {
+    let mut state = sample();
     state.local_symbol_slots.push(local_slots::LocalSlot { object: 0, slot: 0x1000 });
     state.local_symbol_slots.push(local_slots::LocalSlot { object: 0, slot: 0x2000 });
     state.local_symbol_slots.push(local_slots::LocalSlot { object: 0, slot: 0x2008 });

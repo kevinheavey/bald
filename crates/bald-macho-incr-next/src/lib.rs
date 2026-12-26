@@ -1,3 +1,5 @@
+pub mod refresh;
+
 use bald_id::NonMaxU32;
 use bald_macho_incr_place::place::Mini;
 use bald_macho_incr_slots::{LocalSlot, LocalSource, NewSlots};
@@ -19,10 +21,7 @@ pub fn next_state(
         changed.iter().enumerate().map(|(mini, object)| (object.index, mini)).collect();
     let renames: rustc_hash::FxHashMap<&str, &str> =
         renamed.iter().map(|(old, new)| (old.as_str(), new.as_str())).collect();
-    let mut placed: Vec<Vec<AtomState>> = vec![Vec::new(); mini.objects.len()];
-    for &(object, _, atom) in &mini.placed {
-        placed[object].push(atom);
-    }
+    let mut placed = placed_atoms(mini);
     // The recorded objects, then those the patch adds; one that is gone
     // keeps its place, holding nothing and named nothing, which no input
     // that takes its name again can be mistaken for.
@@ -31,18 +30,7 @@ pub fn next_state(
     let objects = (0..state.object_count() + added)
         .map(|index| match changed_index.get(&index) {
             Some(&mini_index) => {
-                let (refs, weak_refs, dead_refs) = mini_refs(mini, mini_index);
-                ObjectState {
-                    commons: bald_macho_incr_refs::commons::retained_shape(state, &mini.objects[mini_index]),
-                    name: changed[mini_index].name.clone(),
-                    atoms: std::mem::take(&mut placed[mini_index]),
-                    refs,
-                    selector_refs: selectors(mini, mini_index),
-                    weak_refs,
-                    dead_refs,
-                    weak_copies: mini_weak_copies(mini, mini_index),
-                    tentative: bald_macho_incr_refs::commons::declared(&mini.objects[mini_index]),
-                }
+                placed_object(state, mini, mini_index, &changed[mini_index], std::mem::take(&mut placed[mini_index]))
             }
             None if gone.contains(&index) => ObjectState {
                 commons: 0,
@@ -122,6 +110,95 @@ pub fn next_state(
             flags: global.flags,
         })
         .collect();
+    append_definitions(state, mini, changed, &mut globals);
+    if !mini.interior.is_empty() {
+        for global in &mut globals {
+            if mini.names.find(global.name.as_bytes()).is_some_and(|name| mini.interior.contains(&name)) {
+                global.flags |= GlobalState::INTERIOR;
+            }
+        }
+    }
+    // A slot keeps its name while the image defines it: one a patch stops
+    // defining holds an address the next patch must not trust, so a later
+    // definition takes a new slot.
+    let defined: rustc_hash::FxHashSet<&str> = globals.iter().map(|global| global.name.as_str()).collect();
+    let local_got = (state.local_got())
+        .filter(|(name, _)| defined.contains(name))
+        .map(|(name, slot)| (name.to_owned(), slot))
+        .chain((slots.iter()).filter_map(|slot| match slot {
+            NewSlots::Local(LocalSlot { source: LocalSource::Name(name), got, .. }) => {
+                Some((String::from_utf8_lossy(name).into_owned(), got.at))
+            }
+            NewSlots::Local(_) | NewSlots::Import(_) | NewSlots::Objc { .. } => None,
+        }))
+        .collect();
+    IncrState {
+        optional_dylibs: state.optional_dylibs().collect(),
+        left_out_dylibs: state.left_out_dylibs().map(str::to_owned).collect(),
+        has_weak_exports: state.has_weak_exports,
+        has_weak_dylib_exports: state.has_weak_dylib_exports,
+        has_weak_rust_dylib_exports: state.has_weak_rust_dylib_exports,
+        uuid,
+        strings_used,
+        object_bytes: state.object_bytes,
+        sections: (0..state.section_count()).map(|index| section_state(mini, index)).collect(),
+        globals,
+        imports: imports_after(state, mini, slots),
+        local_got,
+        local_symbol_slots: local_slots(state, slots, &gone),
+        objects,
+    }
+}
+
+fn section_state(mini: &Mini, index: usize) -> SectionState {
+    let out = &mini.out_secs[index];
+    SectionState {
+        cursor: mini.cursors[index],
+        segname: out.segname.clone(),
+        sectname: out.sectname.clone(),
+        flags: out.flags,
+        align_pow2: out.align_pow2,
+        addr: out.addr,
+        offset: u64::from(out.offset),
+        size: out.extent.allocated(),
+    }
+}
+
+fn placed_atoms(mini: &Mini) -> Vec<Vec<AtomState>> {
+    let mut placed: Vec<Vec<AtomState>> = vec![Vec::new(); mini.objects.len()];
+    for &(object, _, atom) in &mini.placed {
+        placed[object].push(atom);
+    }
+    placed
+}
+
+fn placed_object(
+    state: &StateView<'_>,
+    mini: &Mini,
+    mini_index: usize,
+    object: &bald_macho_incr_changed::Changed,
+    atoms: Vec<AtomState>,
+) -> ObjectState {
+    let (refs, weak_refs, dead_refs) = mini_refs(mini, mini_index);
+    ObjectState {
+        commons: bald_macho_incr_refs::commons::retained_shape(state, &mini.objects[mini_index]),
+        name: object.name.clone(),
+        atoms,
+        refs,
+        selector_refs: selectors(mini, mini_index),
+        weak_refs,
+        dead_refs,
+        weak_copies: mini_weak_copies(mini, mini_index),
+        tentative: bald_macho_incr_refs::commons::declared(&mini.objects[mini_index]),
+    }
+}
+
+fn append_definitions(
+    state: &StateView<'_>,
+    mini: &Mini,
+    changed: &[bald_macho_incr_changed::Changed],
+    globals: &mut Vec<GlobalState>,
+) {
     // The absolute names the changed objects define, which the globals
     // above do not hold apart from the names they refer to.
     for (object_index, object) in mini.objects.iter().enumerate() {
@@ -187,57 +264,6 @@ pub fn next_state(
             name: spelled,
             flags,
         });
-    }
-    if !mini.interior.is_empty() {
-        for global in &mut globals {
-            if mini.names.find(global.name.as_bytes()).is_some_and(|name| mini.interior.contains(&name)) {
-                global.flags |= GlobalState::INTERIOR;
-            }
-        }
-    }
-    // A slot keeps its name while the image defines it: one a patch stops
-    // defining holds an address the next patch must not trust, so a later
-    // definition takes a new slot.
-    let defined: rustc_hash::FxHashSet<&str> = globals.iter().map(|global| global.name.as_str()).collect();
-    let local_got = (state.local_got())
-        .filter(|(name, _)| defined.contains(name))
-        .map(|(name, slot)| (name.to_owned(), slot))
-        .chain((slots.iter()).filter_map(|slot| match slot {
-            NewSlots::Local(LocalSlot { source: LocalSource::Name(name), got, .. }) => {
-                Some((String::from_utf8_lossy(name).into_owned(), got.at))
-            }
-            NewSlots::Local(_) | NewSlots::Import(_) | NewSlots::Objc { .. } => None,
-        }))
-        .collect();
-    IncrState {
-        optional_dylibs: state.optional_dylibs().collect(),
-        left_out_dylibs: state.left_out_dylibs().map(str::to_owned).collect(),
-        has_weak_exports: state.has_weak_exports,
-        has_weak_dylib_exports: state.has_weak_dylib_exports,
-        has_weak_rust_dylib_exports: state.has_weak_rust_dylib_exports,
-        uuid,
-        strings_used,
-        object_bytes: state.object_bytes,
-        sections: (0..state.section_count())
-            .map(|index| {
-                let out = &mini.out_secs[index];
-                SectionState {
-                    cursor: mini.cursors[index],
-                    segname: out.segname.clone(),
-                    sectname: out.sectname.clone(),
-                    flags: out.flags,
-                    align_pow2: out.align_pow2,
-                    addr: out.addr,
-                    offset: u64::from(out.offset),
-                    size: out.extent.allocated(),
-                }
-            })
-            .collect(),
-        globals,
-        imports: imports_after(state, mini, slots),
-        local_got,
-        local_symbol_slots: local_slots(state, slots, &gone),
-        objects,
     }
 }
 

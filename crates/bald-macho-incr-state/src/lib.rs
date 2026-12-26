@@ -3,6 +3,10 @@
 //! This records atom boundaries, spare capacity, visible names and import slots.
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_id::NonMaxU32;
+use bald_macho_incr_slots_state::layout::{
+    ATOM, CHECKSUM, DEF, GLOBAL, HEADER, IMPORT, IMPORT_REF, LOCAL_GOT, OBJECT, REF, SECTION, TABLE_WIDTHS, TABLES,
+    WEAK_COPY, find, fixed16, table, u32_at, u64_at,
+};
 use bald_macho_incr_slots_state::{local_slots, objc_slots, selector_refs};
 
 /// The state of the image whose `LC_UUID` is `uuid`.
@@ -36,6 +40,7 @@ pub struct IncrState {
 }
 
 /// An output section, by index.
+#[derive(PartialEq, Eq)]
 pub struct SectionState {
     pub segname: String,
     pub sectname: String,
@@ -94,7 +99,7 @@ pub struct ImportRecord<S> {
 pub type ImportState = ImportRecord<String>;
 pub type Import<'a> = ImportRecord<&'a str>;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ImportKind {
     /// `held`: dead code that a patch kept uses it, so no patch takes it out.
     Ordinary {
@@ -170,43 +175,24 @@ pub struct AtomState {
     pub end_label: bool,
 }
 
+impl AtomState {
+    fn append(&self, bytes: &mut Vec<u8>) {
+        for value in [self.key, self.addr, self.size, self.slot] {
+            bytes.extend_from_slice(&value.to_le_bytes());
+        }
+        bytes.extend_from_slice(&self.out_sec.to_le_bytes());
+        let held = u32::from(self.pinned) | u32::from(self.shared) << 1 | u32::from(self.end_label) << 2;
+        let flags = self.section_attrs | held;
+        bytes.extend_from_slice(&flags.to_le_bytes());
+    }
+}
+
 const MAGIC: &[u8; 8] = b"BMOINCSA";
 /// A reference only dead-stripped atoms make, in an object's global refs.
 const DEAD_REF: u32 = 1 << 31;
 /// Marks a reference that is a tentative definition.
 const TENTATIVE_REF: u32 = 1 << 30;
 const REF_FLAGS: u32 = DEAD_REF | TENTATIVE_REF;
-/// The state ends in the hash of its 4 MiB chunk hashes.
-const CHECKSUM: usize = 16;
-const HEADER: usize = 8 + 16 + 24 + 16 * (TABLES + 1);
-const SECTION: usize = 72;
-const GLOBAL: usize = 40;
-const IMPORT: usize = 64;
-const LOCAL_GOT: usize = 16;
-const OBJECT: usize = 64;
-const ATOM: usize = 40;
-const REF: usize = 4;
-const DEF: usize = 4;
-const IMPORT_REF: usize = 8;
-const WEAK_COPY: usize = 4;
-const TABLES: usize = 14;
-const LOCAL_SYMBOL_SLOT: usize = local_slots::WIDTH;
-const TABLE_WIDTHS: [usize; TABLES] = [
-    SECTION,
-    GLOBAL,
-    IMPORT,
-    LOCAL_GOT,
-    OBJECT,
-    ATOM,
-    REF,
-    DEF,
-    IMPORT_REF,
-    WEAK_COPY,
-    4,
-    LOCAL_SYMBOL_SLOT,
-    8,
-    selector_refs::WIDTH,
-];
 /// A weak copy's entry: its global's index, with this bit if it is hidden.
 const HIDDEN_COPY: u32 = 1 << 31;
 
@@ -373,13 +359,7 @@ impl IncrState {
             selectors.extend_from_slice(object.selector_refs.encoded());
             objects.extend_from_slice(&object.commons.to_le_bytes());
             for atom in &object.atoms {
-                for value in [atom.key, atom.addr, atom.size, atom.slot] {
-                    atoms.extend_from_slice(&value.to_le_bytes());
-                }
-                atoms.extend_from_slice(&atom.out_sec.to_le_bytes());
-                let held = u32::from(atom.pinned) | u32::from(atom.shared) << 1 | u32::from(atom.end_label) << 2;
-                let flags = atom.section_attrs | held;
-                atoms.extend_from_slice(&flags.to_le_bytes());
+                atom.append(&mut atoms);
             }
         }
         let local_symbols = self.local_symbol_slots.encoded();
@@ -438,13 +418,6 @@ impl IncrState {
     }
 }
 
-fn fixed16(text: &str) -> [u8; 16] {
-    let mut field = [0u8; 16];
-    let bytes = &text.as_bytes()[..text.len().min(16)];
-    field[..bytes.len()].copy_from_slice(bytes);
-    field
-}
-
 const CHUNK: usize = 4 << 20;
 type Hash = [u8; CHECKSUM];
 fn hash(bytes: &[u8]) -> Hash {
@@ -456,27 +429,6 @@ fn chunks(par: &bald_par::Par, bytes: &[u8]) -> Vec<Hash> {
 }
 fn checksum(par: &bald_par::Par, bytes: &[u8]) -> Hash {
     hash(chunks(par, bytes).as_flattened())
-}
-
-fn u64_at(bytes: &[u8], at: usize) -> u64 {
-    u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap_or_default())
-}
-
-fn u32_at(bytes: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap_or_default())
-}
-
-fn find(mut high: usize, cmp: impl Fn(usize) -> std::cmp::Ordering) -> Option<usize> {
-    let mut low = 0;
-    while low < high {
-        let middle = (low + high) / 2;
-        match cmp(middle) {
-            std::cmp::Ordering::Less => low = middle + 1,
-            std::cmp::Ordering::Greater => high = middle,
-            std::cmp::Ordering::Equal => return Some(middle),
-        }
-    }
-    None
 }
 
 /// An encoded state, read in place.
@@ -495,12 +447,6 @@ pub struct StateView<'a> {
     tables: [(&'a [u8], usize); TABLES - 1],
     selectors: selector_refs::Runs<'a>,
     names: &'a str,
-}
-
-fn table(bytes: &[u8], index: usize, width: usize) -> Option<(usize, usize)> {
-    let at = usize::try_from(u64_at(bytes, 48 + index * 16)).ok()?;
-    let count = usize::try_from(u64_at(bytes, 56 + index * 16)).ok()?;
-    (at.checked_add(count.checked_mul(width)?)? <= bytes.len()).then_some((at, count))
 }
 
 /// A patch checks the UUID and any names it needs before publication.
@@ -598,14 +544,19 @@ impl<'a> StateView<'a> {
     fn tables(bytes: &'a [u8]) -> Option<Self> {
         let uuid = bytes[8..24].try_into().ok()?;
         let mut tables = [(&bytes[..0], 0); TABLES];
+        // The encoder puts tables back to back. An overlapping table
+        // could turn a placement edit into a change to an unrelated row.
+        let mut next = HEADER;
         for (index, width) in TABLE_WIDTHS.into_iter().enumerate() {
             let (at, count) = table(bytes, index, width)?;
-            tables[index] = (&bytes[at..at + count * width], count);
+            (at == next).then_some(())?;
+            next = at + count * width;
+            tables[index] = (&bytes[at..next], count);
         }
         let (at, len) = table(bytes, TABLES, 1)?;
         let names = std::str::from_utf8(&bytes[at..at + len]).ok()?;
         let [tables @ .., (selectors, _)] = tables;
-        let mut view = (at + len == bytes.len()).then_some(Self {
+        let mut view = (at == next && at + len == bytes.len()).then_some(Self {
             bytes,
             uuid,
             strings_used: u64_at(bytes, 24),
@@ -635,6 +586,53 @@ impl<'a> StateView<'a> {
         bytes
     }
 
+    /// Refresh placements when object membership, definition ownership and
+    /// references are unchanged. Only the thunk flag may change with a move.
+    pub fn encode_placements(
+        &self,
+        par: &bald_par::Par,
+        uuid: [u8; 16],
+        strings_used: u64,
+        cursors: &[u64],
+        globals: &[(usize, GlobalState)],
+        objects: &[(usize, Vec<AtomState>)],
+    ) -> Option<Vec<u8>> {
+        (cursors.len() == self.section_count()).then_some(())?;
+        let mut bytes = Vec::with_capacity(self.bytes.len() + CHECKSUM);
+        bytes.extend_from_slice(self.bytes);
+        bytes[8..24].copy_from_slice(&uuid);
+        bytes[24..32].copy_from_slice(&strings_used.to_le_bytes());
+        let offset = |row: &[u8]| row.as_ptr() as usize - self.bytes.as_ptr() as usize;
+        for (index, cursor) in cursors.iter().enumerate() {
+            let at = offset(self.record::<0>(index)) + 64;
+            bytes[at..at + 8].copy_from_slice(&cursor.to_le_bytes());
+        }
+        for &(index, ref new) in globals {
+            (index < self.global_count()).then_some(())?;
+            let old = self.global_at(index);
+            (old.name == new.name && old.definer == new.definer && (old.flags ^ new.flags) & !GlobalState::THUNK == 0)
+                .then_some(())?;
+            let at = offset(self.record::<1>(index));
+            bytes[at + 8..at + 16].copy_from_slice(&new.addr.to_le_bytes());
+            bytes[at + 20..at + 24].copy_from_slice(&u32::from(new.flags).to_le_bytes());
+        }
+        let mut run = Vec::new();
+        for &(index, ref atoms) in objects {
+            (index < self.object_count()).then_some(())?;
+            let (start, count) = self.object_run::<8>(index);
+            (count == atoms.len()).then_some(())?;
+            run.clear();
+            for atom in atoms {
+                ((atom.out_sec as usize) < self.section_count()).then_some(())?;
+                atom.append(&mut run);
+            }
+            let at = offset(self.tables[5].0) + start * ATOM;
+            bytes[at..at + run.len()].copy_from_slice(&run);
+        }
+        bytes.extend_from_slice(&checksum(par, &bytes));
+        Some(bytes)
+    }
+
     /// As `encode_with_uuid`, with each object `rename` names anew: in
     /// place, so `None` where a new name's length differs.
     pub fn encode_renamed(
@@ -662,22 +660,28 @@ impl<'a> StateView<'a> {
         let count = |table: usize| self.tables[table].1;
         let within =
             |(start, len): (usize, usize), limit: usize| start.checked_add(len).is_some_and(|end| end <= limit);
+        let mut atom_end = 0;
         (0..count(11)).all(|index| {
             let record = self.record::<11>(index);
             (u32_at(record, 0) as usize) < self.object_count()
                 && u32_at(record, 4) != 0
                 && u64_at(record, 8).checked_add(u64::from(u32_at(record, 4)) * 8).is_some()
         }) && (0..self.object_count()).all(|object| {
+            let (at, len) = self.object_run::<8>(object);
+            if at != atom_end || !within((at, len), count(5)) {
+                return false;
+            }
+            atom_end = at + len;
             let row = self.record::<4>(object);
             let start = u32_at(row, 0) as usize;
             self.names.get(start..start.saturating_add(u32_at(row, 4) as usize)).is_some()
-                && within(self.object_run::<8>(object), count(5))
                 && within(self.object_run::<16>(object), count(6))
                 && within(self.object_run::<24>(object), count(7))
                 && within(self.object_run::<32>(object), count(8))
                 && within(self.object_run::<40>(object), count(9))
                 && within(self.object_run::<48>(object), self.selectors.len())
-        }) && (0..count(5)).all(|atom| (u32_at(self.record::<5>(atom), 32) as usize) < count(0))
+        }) && atom_end == count(5)
+            && (0..count(5)).all(|atom| (u32_at(self.record::<5>(atom), 32) as usize) < count(0))
             && (0..count(6)).all(|at| ((u32_at(self.record::<6>(at), 0) & !REF_FLAGS) as usize) < count(1))
             && (0..count(7)).all(|at| (u32_at(self.record::<7>(at), 0) as usize) < count(1))
             && (0..count(8)).all(|at| {
