@@ -37,7 +37,7 @@ pub fn apply<'link>(
     layout: &RelocationLayout<'_, 'link>,
     src: &'link [u8],
 ) -> Result<()> {
-    let discarded = match parts::split(job, dst.len(), obj, layout) {
+    let discarded = match parts::split(par, job, dst.len(), obj, layout) {
         Some(parts) => parts::apply(par, job, dst, obj, resolution, layout, src, &parts)?,
         None => dispatch(job, dst, obj, resolution, layout, src, WHOLE)?,
     };

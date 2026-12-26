@@ -173,6 +173,36 @@ The pipeline needs at least eight workers, section GC and enough lazy
 archive data. The million-line case traded about 3% more CPU time for
 8% less elapsed time. The ordinary four-worker link stays on its old path.
 
+### One large code section
+
+Pomar distributes its functions across objects. As a separate experiment,
+combine the 16 generated objects from the million-line keep-all case with
+`ld.lld -r` before timing. A single worker now has over two million
+relocations to apply to one x86-64 code section.
+
+With at least four workers, split executable sections of at least 64 MiB
+and 262,144 relocations into four runs. Require ordered, disjoint PC32,
+PLT32 or REX_GOTPCRELX fields throughout. The last kind may also change
+the preceding three instruction bytes. Check the preceding field at each
+boundary before splitting the output. Fall back for other kinds, edits,
+overlap or diagnostic recovery. More workers cost extra CPU, and on a
+32 MB section even four slowed a fresh link by 3.6% in an earlier trial.
+
+Median process ms over 48 pairs, eight workers, same settings as above
+with the preceding changes on both sides. A reused output is still a full
+link. Independent verification ran on the other CPU complex.
+
+| Input | Fresh before | After | Reused before | After |
+| --- | ---: | ---: | ---: | ---: |
+| Million locals, 128 bytes each | 83.90 | 81.59 | 73.57 | 70.51 |
+| Million globals, 128 bytes each | 120.32 | 116.21 | 107.15 | 103.86 |
+| Pomar, prelinked | 74.25 | 72.32 | 72.87 | 65.64 |
+| Pomar, 16 objects | 58.82 | 59.45 | 49.74 | 49.51 |
+
+For the prelinked object, the fresh-output difference was within noise.
+Reusing the output raised aggregate CPU from 228 to 253 ms. The original
+16 objects have smaller code sections and stay on the old path.
+
 ## What Blood can skip (2026-12-26)
 
 Blood's [native package path](https://github.com/anomalyco/blood/blob/a05f69e84f2c84d981db5900e23710315ae1e5cd/compiler/emit/cc.blood#L582)
