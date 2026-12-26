@@ -1152,7 +1152,7 @@ dependencies = [
 
 [[package]]
 name = "bald-cache-codec"
-version = "5.0.0"
+version = "5.1.0"
 dependencies = [
  "bald-binary-read",
  "bald-binary-write",
@@ -2823,7 +2823,7 @@ version = "1.1.0"
 
 [[package]]
 name = "bald-input-archive"
-version = "15.0.0"
+version = "16.0.0"
 dependencies = [
  "anyhow",
  "bald-ar",
@@ -3473,7 +3473,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-parse"
-version = "6.0.0"
+version = "7.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -4155,7 +4155,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-sequence"
-version = "14.0.0"
+version = "15.0.0"
 dependencies = [
  "anyhow",
  "bald-arithmetic",
@@ -5818,7 +5818,7 @@ dependencies = [
 
 [[package]]
 name = "bald-reproduce-archive"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "bald-output-prepopulate",
  "bald-par",
@@ -6667,7 +6667,7 @@ dependencies = [
 
 [[package]]
 name = "bald-toolchain-proof"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "bald-env",
  "bald-input-cache-notes",

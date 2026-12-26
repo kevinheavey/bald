@@ -1628,7 +1628,7 @@ dependencies = [
 
 [[package]]
 name = "bald-cache-codec"
-version = "5.0.0"
+version = "5.1.0"
 dependencies = [
  "bald-binary-read",
  "bald-binary-write",
@@ -3402,7 +3402,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-incr-cet-state"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-relink-reuse",
@@ -3521,7 +3521,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-incr-loader"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-elf-types",
@@ -3728,7 +3728,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-needed-paths"
-version = "10.0.0"
+version = "11.0.0"
 dependencies = [
  "anyhow",
  "bald-args-gnu-defaults",
@@ -3790,7 +3790,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-partial-reuse"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-abi",
@@ -4908,7 +4908,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-others"
-version = "17.0.0"
+version = "18.0.0"
 dependencies = [
  "bald-ar",
  "bald-binary-read",
@@ -6769,7 +6769,7 @@ dependencies = [
 
 [[package]]
 name = "bald-icf-partition"
-version = "14.0.0"
+version = "15.0.0"
 dependencies = [
  "bald-cache-codec",
  "bald-env",
@@ -6917,7 +6917,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-archive"
-version = "15.0.0"
+version = "16.0.0"
 dependencies = [
  "anyhow",
  "bald-ar",
@@ -7436,7 +7436,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-expansion-group"
-version = "15.0.0"
+version = "16.0.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
@@ -7621,7 +7621,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-libsearch"
-version = "15.0.0"
+version = "16.0.0"
 dependencies = [
  "anyhow",
  "bald-ar",
@@ -7782,7 +7782,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-parse"
-version = "6.0.0"
+version = "7.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -9203,7 +9203,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-bin-merge-scan"
-version = "6.0.0"
+version = "7.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -11543,7 +11543,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-sequence"
-version = "14.0.0"
+version = "15.0.0"
 dependencies = [
  "anyhow",
  "bald-arithmetic",
@@ -13275,7 +13275,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-dyld"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-binary-write",
@@ -13384,7 +13384,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-dylib-stamp"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "bald-cache-codec",
  "bald-input-cache-io",
@@ -14838,7 +14838,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-partial-reuse"
-version = "14.0.0"
+version = "15.0.0"
 dependencies = [
  "bald-macho-types",
  "bald-relink-reuse",
@@ -15416,7 +15416,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-tbd-cache"
-version = "15.0.0"
+version = "16.0.0"
 dependencies = [
  "bald-atomic-write",
  "bald-binary-read",
@@ -16761,7 +16761,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-content-gate"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "bald-elf-types",
  "bald-layout-merge-types",
@@ -17008,7 +17008,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-dyn-relocs"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "anyhow",
  "bald-aarch64-memtag",
@@ -17296,7 +17296,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-gdb-pub-reuse"
-version = "14.0.0"
+version = "15.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -17318,7 +17318,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-gdb-rust"
-version = "9.0.0"
+version = "10.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -17353,7 +17353,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-gdb-units"
-version = "14.0.0"
+version = "15.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -20436,7 +20436,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-icf-refine"
-version = "10.0.0"
+version = "11.0.0"
 dependencies = [
  "bald-icf-partition",
  "bald-par",
@@ -21882,7 +21882,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-incr-symbol-policy"
-version = "8.0.0"
+version = "9.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-cache-codec",
@@ -21964,7 +21964,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-incr-weak-frontier"
-version = "9.0.0"
+version = "10.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-coff",
@@ -23350,7 +23350,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-write-plan"
-version = "9.0.0"
+version = "10.0.0"
 dependencies = [
  "anyhow",
  "bald-arithmetic",
@@ -23450,7 +23450,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-write-reloc"
-version = "8.0.0"
+version = "9.0.0"
 dependencies = [
  "anyhow",
  "bald-aarch64-encoding",
@@ -23879,7 +23879,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-relink-frontier"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-relink-reuse",
@@ -23995,7 +23995,7 @@ dependencies = [
 
 [[package]]
 name = "bald-relink-state-map"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-bumpalloc",
@@ -24691,7 +24691,7 @@ dependencies = [
 
 [[package]]
 name = "bald-reproduce-archive"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "bald-output-prepopulate",
  "bald-par",
@@ -27445,7 +27445,7 @@ dependencies = [
 
 [[package]]
 name = "bald-toolchain-proof"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "bald-env",
  "bald-input-cache-notes",
