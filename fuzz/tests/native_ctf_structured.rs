@@ -56,3 +56,10 @@ fn metadata_size_boundaries_complete_all_contracts_in_both_endians() {
         }
     }
 }
+
+#[test]
+fn typedefs_that_differ_in_a_qualifier_merge() {
+    // crash-72c80940f4d5dc4d0eaf044bfa0d3dcc31244cf3: `alias_4` is a volatile node in one unit, a const one in the other.
+    let seed = b"\x64\xf0\xffooj\xd57\x957\x92////\x92\x92\x92\x92X\xafX!";
+    assert_eq!(exercise(seed), 3);
+}

@@ -195,3 +195,36 @@ fn pointers_to_conflicted_enums_keep_complete_variants_and_functions_in_children
     let again = merge(vec![Input { name: b"again.o".to_vec(), container: output.clone() }], Limits::default()).unwrap();
     assert_eq!(again, output);
 }
+
+/// `typedef volatile struct s T;` and `typedef const struct s T;` name two types,
+/// though both end at one tag: only one can have the name in the parent.
+#[test]
+fn typedefs_of_one_tag_through_other_qualifiers_or_names_conflict() {
+    type Step = fn(TypeId) -> (&'static [u8], Kind);
+    let chains: [Step; 4] = [
+        |id| (b"", Kind::Volatile(id)),
+        |id| (b"", Kind::Const(id)),
+        |id| (b"a", Kind::Typedef(id)),
+        |id| (b"b", Kind::Typedef(id)),
+    ];
+    let make = |name: &[u8], size, chain: Step| {
+        let (between, kind) = chain(TypeId(1));
+        let types = vec![
+            ty(b"s", Kind::Struct { size, members: vec![] }),
+            ty(between, kind),
+            ty(b"T", Kind::Typedef(TypeId(2))),
+        ];
+        let objects = vec![Binding { name: name.to_vec(), ty: TypeId(3) }];
+        let dictionary = Dictionary { types, objects, ..Dictionary::default() };
+        let entries = vec![Entry { name: b".ctf".to_vec(), dictionary }];
+        Input { name: name.to_vec(), container: Container { model: 2, entries } }
+    };
+    for (i, first) in chains.into_iter().enumerate() {
+        for (j, second) in chains.into_iter().enumerate() {
+            let output = merge(vec![make(b"x", 8, first), make(b"y", 16, second)], Limits::default()).unwrap();
+            let named = |entry: &Entry| entry.dictionary.types.iter().filter(|ty| ty.name == b"T").count();
+            assert_eq!(named(&output.entries[0]), 1, "{i} {j}");
+            assert_eq!(output.entries[1..].iter().map(named).sum::<usize>(), usize::from(i != j), "{i} {j}");
+        }
+    }
+}

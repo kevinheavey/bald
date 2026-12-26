@@ -574,29 +574,30 @@ fn propagate_private(private: &mut [bool], reverse: &[Vec<usize>]) {
         }
     }
 }
+// Typedefs with the same steps to one tag, which one of them names by a forward. A chain with
+// another qualifier, or through another typedef, is another type.
 fn nominal_typedef_pair(graph: &Graph, a: usize, b: usize) -> bool {
-    if !matches!(graph.types[a].kind, Kind::Typedef(_)) || !matches!(graph.types[b].kind, Kind::Typedef(_)) {
+    let (mut a, mut b) = (&graph.types[a], &graph.types[b]);
+    if !matches!(a.kind, Kind::Typedef(_)) {
         return false;
     }
-    let terminal = |mut index: usize| {
-        let mut remaining = graph.types.len();
-        while let Kind::Typedef(id) | Kind::Const(id) | Kind::Volatile(id) | Kind::Restrict(id) =
-            graph.types[index].kind
+    for _ in 0..=graph.types.len() {
+        let (Kind::Typedef(x) | Kind::Const(x) | Kind::Volatile(x) | Kind::Restrict(x)) = a.kind else {
+            return (matches!(a.kind, Kind::Forward { .. }) || matches!(b.kind, Kind::Forward { .. }))
+                && a.tag().is_some()
+                && a.tag() == b.tag();
+        };
+        let (Kind::Typedef(y) | Kind::Const(y) | Kind::Volatile(y) | Kind::Restrict(y)) = b.kind else { return false };
+        if std::mem::discriminant(&a.kind) != std::mem::discriminant(&b.kind)
+            || a.name != b.name
+            || x.0 == 0
+            || y.0 == 0
         {
-            if id.0 == 0 || remaining == 0 {
-                return None;
-            }
-            remaining -= 1;
-            index = id.0 as usize - 1;
+            return false;
         }
-        Some(index)
-    };
-    let (Some(a), Some(b)) = (terminal(a), terminal(b)) else { return false };
-    let a = &graph.types[a];
-    let b = &graph.types[b];
-    (matches!(a.kind, Kind::Forward { .. }) || matches!(b.kind, Kind::Forward { .. }))
-        && a.tag().is_some()
-        && a.tag() == b.tag()
+        (a, b) = (&graph.types[x.0 as usize - 1], &graph.types[y.0 as usize - 1]);
+    }
+    false
 }
 #[allow(clippy::too_many_arguments)]
 fn emit(
