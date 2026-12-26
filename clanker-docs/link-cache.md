@@ -509,10 +509,20 @@ and such files too, and showed:
 note does not say what it needs. When an edit of another file calls it again, the file stays as it is, and so does its note. If the same edit takes away the last other use of
 an import that the function needs, the patch dropped the import. An ordinary program without `-ffunction-sections` then printed a wrong number, without an error. The note
 is still out of date in this case. `live_users` does not rely on it alone any more: it also asks whether the sections that name something else are kept.
+The test is `an_import_stays_for_a_function_that_is_used_again_after_its_file_was_noted`. The releases 1.0.0 and 1.1.0 linked such a program correctly.
+
 A patch also looks for what lost its last use, by comparing with the note. If that is out of date, all names of the file count, which costs a search through all inputs: 70% more
 instructions for a patch of ripgrep. So a patch marks the notes of the other files (`outdated`) only if it uses a name that none of its files used before. If a mark is missing,
 an import or function that nothing uses stays in the file until the next full link, and nothing else goes wrong.
-The test is `an_import_stays_for_a_function_that_is_used_again_after_its_file_was_noted`. The releases 1.0.0 and 1.1.0 linked such a program correctly.
+
+Medians over six patches that edit two files in turn, twice seven rounds on four cores (whole compiler driver call, `--gc-sections`):
+
+| | Before the lookup | Lookup every time | With marks |
+| --- | --- | --- | --- |
+| ripgrep, debug build | 35 and 37 ms, 148 M instructions | 46 and 53 ms, 255 M | 37 and 37 ms, 146 M |
+| LevelDB's `leveldbutil` | 20 and 20 ms, 28 to 37 M | 23 and 20 ms, 38 to 43 M | 21 and 19 ms, 28 to 37 M |
+
+The instructions are those of the linker with one thread. The first patch that uses a new name still pays for the lookup.
 
 <a id="the-wrong-call-of-110"></a>
 **The wrong call of 1.1.0.** The release 1.1.0 can call the wrong function after a relink; 1.0.0 does not in the cases tried. The cases found need all of these:
