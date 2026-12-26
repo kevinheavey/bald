@@ -925,6 +925,8 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
     } else {
         let initializers =
             !live_globals.is_empty() || objects.iter().zip(active).any(|(o, a)| *a && o.runtime_element_segments);
+        let constructor_names = std::cell::OnceCell::<HashSet<&str>>::new();
+        let names = || constructors.iter().map(|&(_, c)| objects[c.0].symbols[c.1].name).collect();
         bald_wasm_stubs::order_stubs(
             objects,
             live_code,
@@ -934,7 +936,7 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
                 // stub, as in wasm-ld.
                 let name = objects[r.0].symbols[r.1].name;
                 (initializers && called_directly().contains(&r))
-                    || constructors.iter().any(|&(_, c)| objects[c.0].symbols[c.1].name == name)
+                    || constructor_names.get_or_init(names).contains(name)
                     || exported_functions.get_or_init(|| exports.values().copied().collect()).contains(&r)
             },
             weak_functions,
