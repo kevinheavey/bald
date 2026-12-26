@@ -165,6 +165,8 @@ const EF_M68K_ARCH_MASK: u32 = 0x0381_0000;
 /// The ColdFire instruction set: 1 and 2 are ISA A, 3 is A+, 4 and 5 are B,
 /// 6 and 7 are C.
 const EF_M68K_CF_ISA_MASK: u32 = 0xf;
+const EF_M68K_CF_MAC: u32 = 0x10;
+const EF_M68K_CF_EMAC: u32 = 0x20;
 const EF_M68K_CF_MAC_MASK: u32 = 0x30;
 
 /// Merge the objects' e_flags. m68k-linux-gnu code (68020 and up) says 0,
@@ -175,9 +177,20 @@ const EF_M68K_CF_MAC_MASK: u32 = 0x30;
 /// or an EMAC, so those pairs are refused, as are different families.
 pub fn merge_eflags(flags: impl IntoIterator<Item = u32>) -> Result<u32, String> {
     let mut merged = 0u32;
+    // GNU ld copies EMAC_B (0x30) into the output but doesn't count it
+    // as either MAC or EMAC for compatibility. Once it is in the output,
+    // the merged bits can no longer tell us which unit an input required.
+    let mut mac_input = 0;
     for flag in flags {
         if flag == 0 || flag == merged {
             continue;
+        }
+        let unit = flag & EF_M68K_CF_MAC_MASK;
+        if matches!(unit, EF_M68K_CF_MAC | EF_M68K_CF_EMAC) {
+            if mac_input != 0 && mac_input & EF_M68K_CF_MAC_MASK != unit {
+                return Err(incompatible(mac_input, flag));
+            }
+            mac_input = flag;
         }
         if merged == 0 {
             merged = flag;
@@ -190,22 +203,20 @@ pub fn merge_eflags(flags: impl IntoIterator<Item = u32>) -> Result<u32, String>
                 let isa = (merged & EF_M68K_CF_ISA_MASK).max(flag & EF_M68K_CF_ISA_MASK);
                 (merged | flag) & !EF_M68K_CF_ISA_MASK | isa
             }
-            _ => {
-                return Err(format!(
-                    "m68k processor variants {merged:#x} and {flag:#x} in e_flags cannot be \
-                     linked together"
-                ));
-            }
+            _ => return Err(incompatible(merged, flag)),
         };
     }
     Ok(merged)
 }
 
+fn incompatible(a: u32, b: u32) -> String {
+    format!("m68k processor variants {a:#x} and {b:#x} in e_flags cannot be linked together")
+}
+
 fn coldfire_compatible(a: u32, b: u32) -> bool {
     let isa_b = |flags: u32| matches!(flags & EF_M68K_CF_ISA_MASK, 4 | 5);
     let beyond_a = |flags: u32| matches!(flags & EF_M68K_CF_ISA_MASK, 3 | 6 | 7);
-    let (mac_a, mac_b) = (a & EF_M68K_CF_MAC_MASK, b & EF_M68K_CF_MAC_MASK);
-    !(isa_b(a) && beyond_a(b) || isa_b(b) && beyond_a(a)) && (mac_a == 0 || mac_b == 0 || mac_a == mac_b)
+    !(isa_b(a) && beyond_a(b) || isa_b(b) && beyond_a(a))
 }
 
 #[cfg(test)]
