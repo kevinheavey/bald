@@ -2270,6 +2270,7 @@ dependencies = [
  "bald-args-elf",
  "bald-dynamic",
  "bald-elf-types",
+ "bald-input-parse",
  "bald-input-storage",
  "bald-input-types",
  "bald-layout-dyn-demand",

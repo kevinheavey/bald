@@ -129,20 +129,16 @@ pub fn common_positions(
 
 /// Forced roots alone do not make an as-needed DSO useful. A regular
 /// reference remains a use even when a forced root owns its provenance.
+/// `forced` keeps the first file that refers to each forced root.
 #[inline]
-pub fn regular_demand(
+pub fn regular_demand<'link>(
     global: &Global<'_>,
-    files: &[FileRef<'_>],
-    resolution: &bald_resolve_types::Resolution<'_>,
+    files: &[FileRef<'link>],
+    resolution: &Resolution<'link>,
+    forced: &mut Option<rustc_hash::FxHashMap<&'link [u8], usize>>,
 ) -> bool {
     global.strong_reference() != Some(bald_resolve_types::StrongReference::Forced)
-        || files.iter().enumerate().any(|(fi, o)| {
-            o.symbols[o.first_global..].iter().enumerate().any(|(si, s)| {
-                s.is_undef()
-                    && s.binding() != bald_elf_types::STB_WEAK
-                    && resolution.globals[resolution.file_globals[fi][si].index()].name() == global.name()
-            })
-        })
+        || forced.get_or_insert_with(|| forced::files(files, resolution)).contains_key(global.name())
 }
 
 /// Visibility is merged when an input arrives, not retroactively at a DSO.

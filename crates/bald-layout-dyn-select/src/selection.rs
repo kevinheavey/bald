@@ -3,6 +3,7 @@ use anyhow::Result;
 use bald_args_elf::Unresolved;
 use bald_dso_group_rescan::required;
 use bald_dso_selection_policy::order::InputOrder;
+use bald_dso_selection_policy::regular_demand;
 use bald_dynamic::{DsoRefKind, SharedObject};
 use bald_input_types::{DsoId, FileRef, GlobalId};
 use bald_layout_dyn_common::groups::{Event, InputBoundary};
@@ -151,7 +152,7 @@ fn collect_initial_demands<'link>(
                     continue;
                 }
                 schedule.events.push((position, RegularEvent::Demand(global.name(), diagnostic)));
-            } else if lld || bald_dso_selection_policy::regular_demand(global, files, resolution) {
+            } else if lld || regular_demand(global, files, resolution, &mut forced_files) {
                 state.unresolved.entry(global.name()).or_default().regular = true;
             }
         }
@@ -192,7 +193,7 @@ fn collect_initial_demands<'link>(
                 order.ranks.files.0.get(file).copied().unwrap_or(0),
                 RegularEvent::Demand(global.name(), false),
             ));
-        } else if lld || bald_dso_selection_policy::regular_demand(global, files, resolution) {
+        } else if lld || regular_demand(global, files, resolution, &mut forced_files) {
             state.unresolved.entry(global.name()).or_default().regular = true;
         }
     }
