@@ -45,8 +45,52 @@ impl<'a> Row<'a> {
 #[derive(Default)]
 pub struct Overlay<'a> {
     rows: Vec<Row<'a>>,
-    strings_len: usize,
+    strings: &'a [u8],
     long_names: Vec<(usize, &'a [u8])>,
+}
+
+/// A rebuild can move values without changing the order of the strings.
+/// Keep a matching prefix in the original image until the first difference.
+struct Strings<'a> {
+    old: &'a [u8],
+    len: usize,
+    bytes: Vec<u8>,
+}
+
+impl<'a> Strings<'a> {
+    fn new(old: &'a [u8]) -> Self {
+        let old = if old.is_empty() { &[4, 0, 0, 0] } else { old };
+        Self { old, len: 4, bytes: Vec::new() }
+    }
+
+    fn push(&mut self, name: &[u8]) {
+        let end = self.len + name.len();
+        if self.bytes.is_empty() {
+            if self.old.get(self.len..end).is_some_and(|s| std::ptr::eq(s, name) || s == name)
+                && self.old.get(end) == Some(&0)
+            {
+                self.len = end + 1;
+                return;
+            }
+            self.bytes.reserve(self.old.len());
+            self.bytes.extend_from_slice(&self.old[..self.len]);
+        }
+        self.bytes.extend_from_slice(name);
+        self.bytes.push(0);
+        self.len = end + 1;
+    }
+
+    fn finish(mut self) -> Result<std::borrow::Cow<'a, [u8]>, String> {
+        let size = u32::try_from(self.len).map_err(|_| "COFF strings exceed 4 GiB")?;
+        if self.bytes.is_empty() {
+            if self.len == self.old.len() {
+                return Ok(std::borrow::Cow::Borrowed(self.old));
+            }
+            self.bytes.extend_from_slice(&self.old[..self.len]);
+        }
+        Le::put_at::<u32>(&mut self.bytes, 0, size);
+        Ok(std::borrow::Cow::Owned(self.bytes))
+    }
 }
 
 pub enum Plan<'a> {
@@ -298,7 +342,7 @@ fn capture<'a>(
             std::str::from_utf8(text).ok().and_then(|s| s.parse().ok()).ok_or("bad long section-name offset")?;
         long_names.push((header.at, string(strings, offset).ok_or("bad long section name")?));
     }
-    Ok(Some(Overlay { rows, strings_len: len, long_names }))
+    Ok(Some(Overlay { rows, strings, long_names }))
 }
 
 /// New GNU sections acquire their linker-script bounds as well as storage.
@@ -693,18 +737,16 @@ fn rewrite(
     } else {
         overlay.rows.sort_by(compare);
     }
-    let mut strings = Vec::with_capacity(overlay.strings_len);
-    strings.extend_from_slice(&[0; 4]);
+    let mut strings = Strings::new(overlay.strings);
     for (at, name) in &overlay.long_names {
-        let text = format!("/{}", strings.len());
+        let text = format!("/{}", strings.len);
         if text.len() > 8 {
             return Err("COFF section-name offset exceeds header field".into());
         }
         let mut bytes = [0u8; 8];
         bytes[..text.len()].copy_from_slice(text.as_bytes());
         image.write(*at, &bytes)?;
-        strings.extend_from_slice(name);
-        strings.push(0);
+        strings.push(name);
     }
     let mut records = Vec::with_capacity(overlay.rows.len() * 18);
     for row in &overlay.rows {
@@ -712,10 +754,9 @@ fn rewrite(
         if row.name.len() <= 8 {
             bytes[..row.name.len()].copy_from_slice(row.name);
         } else {
-            let offset = u32::try_from(strings.len()).map_err(|_| "COFF strings exceed 4 GiB")?;
+            let offset = u32::try_from(strings.len).map_err(|_| "COFF strings exceed 4 GiB")?;
             Le::put_at::<u32>(&mut bytes, 4, offset);
-            strings.extend_from_slice(row.name);
-            strings.push(0);
+            strings.push(row.name);
         }
         Le::put_at::<u32>(&mut bytes, 8, row.value);
         Le::put_at(&mut bytes, 12, row.section);
@@ -723,8 +764,7 @@ fn rewrite(
         bytes[16] = row.class;
         records.extend_from_slice(&bytes);
     }
-    let size = u32::try_from(strings.len()).map_err(|_| "COFF strings exceed 4 GiB")?;
-    Le::put_at::<u32>(&mut strings, 0, size);
+    let strings = strings.finish()?;
     // Tables can have resized or retired .reloc since capture. Read the live
     // headers, keeping the overlay immediately after all current raw sections.
     let end = raw_end(headers, image)?;
@@ -741,7 +781,10 @@ fn rewrite(
             .ok_or("COFF overlay size overflow")?,
     );
     image.write(end, &records)?;
-    image.write(end + records.len(), &strings)?;
+    let at = end + records.len();
+    if !matches!(&strings, std::borrow::Cow::Borrowed(old) if image.matches(at, old)) {
+        image.write(at, &strings)?;
+    }
     image.write(headers.optional - 12, &pointer.to_le_bytes())?;
     image.write(headers.optional - 8, &count.to_le_bytes())?;
     Ok(())
@@ -864,4 +907,39 @@ fn current_iat(headers: &Headers, image: &Image<'_>) -> Result<(u64, u64), Strin
         bounds = Some(bounds.map_or((address, end), |(first, last)| (first.min(address), last.max(end))));
     }
     Ok(bounds.map_or((0, 0), |(first, end)| (first, end - first)))
+}
+
+#[test]
+fn borrow_only_complete_unchanged_coff_strings() {
+    fn encoded(names: &[&[u8]]) -> Vec<u8> {
+        let mut bytes = vec![0; 4];
+        for name in names {
+            bytes.extend_from_slice(name);
+            bytes.push(0);
+        }
+        let length = bytes.len() as u32;
+        Le::put_at(&mut bytes, 0, length);
+        bytes
+    }
+    let names: [&[u8]; 3] = [b".debug_str", b"first_global", b"last_global"];
+    let old = encoded(&names);
+    for input in [old.as_slice(), &[]] {
+        for next in [
+            &names[..],
+            &[&old[4..14], names[1], names[2]],
+            &names[..2],
+            &[names[0], names[2], names[1]],
+            &[names[0], b"first_glob", names[2]],
+            &[names[0], names[1], b"next_global"],
+            &[names[0], names[1], names[2], names[2]],
+        ] {
+            let mut table = Strings::new(input);
+            for name in next {
+                table.push(name);
+            }
+            let bytes = table.finish().unwrap();
+            assert_eq!(matches!(bytes, std::borrow::Cow::Borrowed(_)), next == names && !input.is_empty());
+            assert_eq!(bytes.as_ref(), encoded(next));
+        }
+    }
 }
