@@ -1718,6 +1718,8 @@ still establish placement correspondence, geometry and serialized header evidenc
 
 [SystemExampleRead](../verification/SystemExampleRead.lean) and [SystemExampleReadSecond](../verification/SystemExampleReadSecond.lean) share a section layout and check each full decoded object against its original bytes once with kernel_rfl. The stripped results follow by congrArg. These are checks on the two concrete inputs.
 
+[DriverPositiveExampleInput](../verification/DriverPositiveExampleInput.lean) checks the packed PC32 file in order with Literal.file_bytes, checks the expected decoded object using the kernel and derives a0_is from read_a. This optimization retains the same concrete object and read theorem.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
