@@ -285,7 +285,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-diagnostics"
-version = "8.1.0"
+version = "8.2.0"
 dependencies = [
  "anyhow",
  "bald-demangle",
@@ -2480,7 +2480,7 @@ dependencies = [
 
 [[package]]
 name = "bald-execution"
-version = "3.1.0"
+version = "3.2.0"
 dependencies = [
  "bald-par",
  "bald-rayon",
@@ -4263,7 +4263,7 @@ dependencies = [
 
 [[package]]
 name = "bald-llvm-lto"
-version = "15.0.0"
+version = "16.0.0"
 dependencies = [
  "anyhow",
  "bald-llvm-irsymtab",
@@ -4278,7 +4278,7 @@ dependencies = [
 
 [[package]]
 name = "bald-llvm-lto-adapter"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "anyhow",
  "bald-dynamic-library",
@@ -4320,7 +4320,7 @@ dependencies = [
 
 [[package]]
 name = "bald-llvm-lto-capi"
-version = "9.0.0"
+version = "10.0.0"
 dependencies = [
  "anyhow",
  "bald-dynamic-library",
@@ -4485,7 +4485,7 @@ dependencies = [
 
 [[package]]
 name = "bald-lto-cache-dir"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "bald-input-cache-check",
  "bald-input-cache-io",
@@ -4509,7 +4509,7 @@ dependencies = [
 
 [[package]]
 name = "bald-lto-request"
-version = "6.0.0"
+version = "6.1.0"
 dependencies = [
  "anyhow",
  "bald-error",
@@ -5415,7 +5415,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-uses"
-version = "9.0.0"
+version = "9.1.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -5598,7 +5598,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pool"
-version = "19.0.0"
+version = "19.1.0"
 dependencies = [
  "bald-args-common",
  "bald-bumpalloc",
@@ -5622,7 +5622,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pool-policy"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "bald-env",
 ]
