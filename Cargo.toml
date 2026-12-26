@@ -1162,7 +1162,7 @@ bald-pdb-incremental-linker = { path = "crates/bald-pdb-incremental-linker", ver
 bald-pdb-incremental-state = { path = "crates/bald-pdb-incremental-state", version = "12.0.0" }
 bald-pdb-incremental-fresh = { path = "crates/bald-pdb-incremental-fresh", version = "7.0.0" }
 bald-pdb-incremental-servers = { path = "crates/bald-pdb-incremental-servers", version = "10.0.0" }
-bald-pdb-index = { path = "crates/bald-pdb-index", version = "11.0.0" }
+bald-pdb-index = { path = "crates/bald-pdb-index", version = "11.1.0" }
 bald-pdb-linker = { path = "crates/bald-pdb-linker", version = "9.1.0" }
 bald-pdb-model = { path = "crates/bald-pdb-model", version = "9.2.0" }
 bald-pdb-symbol-indexes = { version = "1.0.0", path = "crates/bald-pdb-symbol-indexes" }

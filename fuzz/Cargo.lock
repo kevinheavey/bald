@@ -5156,7 +5156,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-index"
-version = "11.0.0"
+version = "11.1.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
