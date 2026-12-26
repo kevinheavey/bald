@@ -1,5 +1,5 @@
 import SelectionStage
-import LinkReferenceCommand
+import LinkReferenceDriver
 import LinkReferenceUnfold
 
 /-! Read what Bald chose from `selection_stage.py`, which takes it from Bald's reports and symbol tables, and check that it `Fits`. Then
@@ -136,7 +136,8 @@ def check (args : List String) : IO UInt32 := do
   let (files,rest) := args.span (· != "--")
   let [path] := files | throw (IO.userError "expected one report")
   let r ← IO.ofExcept (Report.read (← IO.FS.readFile path))
-  let state ← interpret (rest.drop 1)
+  let (inv,raw) := LinkReference.Invocation.checker (rest.drop 1)
+  let state ← inv.interpret raw
   let p : Selection ← LinkReference.System.program state.job.unfolded
   let (_,_,inputs) ← LinkReference.System.opened state.job.unfolded
   if let some why := LinkReference.System.beyond inputs p then

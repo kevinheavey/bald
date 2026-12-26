@@ -1,4 +1,4 @@
-"""Linux x86-64. Run with the path to a built bald binary, or omit for upstream only."""
+"""Linux x86-64. Pass Bald and optionally LinkReferenceLinker, or omit both for upstream only."""
 
 from pathlib import Path
 import re
@@ -72,3 +72,8 @@ with tempfile.TemporaryDirectory(dir=Path.cwd()) as directory:
         for head in (["-static"], ["--flavor", "ld.lld"]):
             check(["./bald", *head, "--flavor", "ld.bfd"], ["main.o", "early.a"], "must be the first option")
         check(["./bald", "@selector"], ["main.o", "early.a"], "must be the first option")
+    if len(sys.argv) > 2:
+        linker = Path(sys.argv[2]).resolve()
+        for name, lazy, llvm in (("bald", True, False), ("ld.lld", True, True), ("ld.bfd", False, False)):
+            exercise([linker, "--driver", name], lazy, llvm)
+        exercise([linker, "--driver", "bald", "--flavor", "ld.lld"], True, True)

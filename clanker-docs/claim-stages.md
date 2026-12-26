@@ -316,7 +316,11 @@ Changing only its alignment to one leaves only the older reader accepting it. Th
   the names, bindings, kinds, locations, values and sizes of nonzero symbol rows, the separate rule for row zero and the decoded groups.
 - For a nonempty file in `p.link.source.files`, [`chosen_read`](../verification/LinkReferenceSystemReader.lean) uses `¬ Excused p` to rule out `Unfit` by `Excused.damaged`.
   It gets the older read, rules out `Malformed` and proves the size and padding conditions for `ParseClaim`.
-  The caller must still establish membership, the read on those bytes and the machine. This does not transport a result across rewriting names, tidying or synthesizing objects.
+  In the same module, `selected_read` now derives the x86-64 read from `AsksSystem`, membership, nonempty bytes and `¬ Excused p`. The older read needs space for at least one section header after the ELF header. That rules out a copy shortened by `Finish.slim`.
+- `selected_input` follows `System.program` through trimming and name resolution to an object or archive member. The package note, COMMON storage and the file for `--defsym` have empty bytes.
+  Tidying on x86-64 leaves the object alone. Selection keeps the whole section array, flags, stack bit and GNU properties. It keeps each existing symbol row after `Resolved.plain` and `Finish.bound` adjust bindings, and can add rows.
+  The bytes at the read can already reflect wrapping and export removal. The theorem also identifies the disk bytes and gives a sufficient condition for equality.
+  [The static PIE example](../verification/LinkReferenceSystemReaderExamples.lean) applies the theorem to the first chosen file with an independent older read.
 - `SHT_SYMTAB_SHNDX` (18) supplies one four-byte index per symbol of the linked table. On shared success its flags are zero. `Retained.direct` and `Retained.companion_unloaded` separate a symbol's location
   from allocation. A direct reference can name the companion without loading it. A direct index requires a zero companion word. The examples also check allocated ordinary data and an allocated companion
   that only the system reader accepts and loads. On shared success this companion has no relocations and keeps bytes only when named `.rustc` (the `studied` exception).
@@ -324,8 +328,10 @@ Changing only its alignment to one leaves only the older reader accepting it. Th
   A symbol's section number is distinct from a relocation table's target section.
 - Given `ParseClaim`, its `complete` and the exclusion of `Unfit` give a successful parse. Apply `sound` and `indexed` to it with the padding and size conditions. The bridge does not discharge the assumptions above or prove the correspondence of Rust fields.
   Names still need the conversion from lists to strings and equality by hash for group signatures still needs `Distinct`.
-- Relocation provenance does not prove equality of `readRelocs` with `StaticRelocations.expand`, including CREL. The stages that use file flags, GNU properties, the stack note and sections following a group
-  still need agreement with Bald on them.
+- [`Reader.agreement`](../verification/SystemLinkReaderRows.lean) compares all rows in traversal order, including duplicates and signed addends. Ordinary RELA is read at its original offsets. For CREL the two successful reads use the same explicit-addend records, and `expand_checked` identifies every row at its rewritten offset. Only then does the comparison discard type zero.
+  [`Selected.relocations`](../verification/LinkReferenceSystemReaderRows.lean) uses the actual section directory for allocated sections and notes. Success of `StaticRelocations.expand` on these bytes and this table remains a hypothesis. No assertion here identifies untouched RELA bytes in the expanded file or accepts implicit addends in the system reader.
+- In the same module `means_reads` uses the places witnessing `Means`. For a present whole allocated code section whose size and name pass the `Case.data` guard, it identifies the original section checked by `holds`. It also extracts the processor feature promise. This does not prove Bald writes those bytes, or cover the fallback to an adapted atom.
+  File flags, properties, stack notes and sections following a group still need agreement with Bald.
 
 **`Lasting` in `Asks`** says that some file has, in a section of the program, a definition of each name that a loaded archive member defines. Without it claim 81 is false for
 `ld -static c.o lib.a`, where both files have a COMDAT group `g`, `c.o` uses `etext`, and the member of `lib.a` defines it only in its copy of the group:

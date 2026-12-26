@@ -1,16 +1,29 @@
 # The claim about a whole link
 
-[Equivalence](../verification/LinkReferenceSystemEquivalence.lean) says that a linker makes the same program as
+[EquivalenceFor](../verification/LinkReferenceSystemEquivalence.lean) says that a linker makes the same program as
 the Lean linker out of the same command, for every kind of x86-64 output: static programs with or without a C library, static
 PIEs, PIEs, programs at a fixed address and shared objects. This is a guide to reading it. It is proved for the Lean linker. Nobody has
 proved it for Bald yet: [streams 120 to 128](lean-linker-roadmap.md#stream-120-stages-for-all-kinds) work on it, one stage of Bald each.
 
-**The claim is about GNU ld's rules.** Bald follows LLD's rules unless it is called `ld.bfd` or gets `--flavor ld.bfd` first. So today the claim is about a mode that
-a user has to ask for, and not about plain `bald` or `ld.lld`. LLD mode is the next step.
+**Which rules apply?** Give `EquivalenceFor` the invocation `.driver program`, with the actual name in argv[0]. The linker takes the remaining
+arguments as given, including response files. [Invocation.select](../verification/LinkReferenceInvocation.lean) consumes a leading pair
+`--flavor NAME` or `-flavor NAME` before expanding them. The name `gnu` here selects the ELF driver of LLD.
+
+| Invocation | Archive search | Default response quoting |
+| --- | --- | --- |
+| `bald`, `bald-elf`, `ld` | lazy | GNU |
+| `ld.lld`, `bald --flavor ld.lld` | lazy | LLVM |
+| `ld.bfd`, `bald --flavor ld.bfd` | in order | GNU |
+
+For example, only the lazy search can go back to an archive for a name first used by an object after it.
+In single quotes GNU keeps a backslash where LLVM takes the next character literally.
+This models ordinary Unix ELF commands with default response parsing. Environment defaults, Windows quoting and isolated handoff are outside this model.
+The mapping from the Rust driver to these rules is tested. Proving it for Bald remains work for the driver and argument stages.
+The original `Equivalence` takes GNU arguments after driver selection (`.gnu`). Its reference is unchanged by definition (`referenceFor_gnu`).
 
 [A much shorter description](short-program.md) of what a program means in memory is being written. Once it is proved that `Means` implies it, start there.
 
-The claim (`SystemEquivalentIf`) says three things. Bald **accepts** what the Lean linker links, with a list of exceptions. It **refuses** inputs that contradict each
+The claim (`SystemEquivalentIfFor`) says three things. Bald **accepts** what the Lean linker links, with a list of exceptions. It **refuses** inputs that contradict each
 other. The files of both **agree** with the command: each is what the command asks for, at addresses of the linker's own choice (`Means` in
 [SystemLinkMeaning](../verification/SystemLinkMeaning.lean)).
 
@@ -20,8 +33,8 @@ for scripts, relocatable output and other processors. Nobody needs to read it to
 
 ## What to read, in this order
 
-1. `Equivalence`, `SystemEquivalentIf`, `Excused`, `Clashes`, `AsksSystem` and `Hands` in
-   [LinkReferenceSystemEquivalence](../verification/LinkReferenceSystemEquivalence.lean): 100 lines.
+1. `EquivalenceFor`, `SystemEquivalentIfFor`, `Excused`, `ClashesFor`, `AsksSystemFor` and `HandsFor` in
+   [LinkReferenceSystemEquivalence](../verification/LinkReferenceSystemEquivalence.lean).
 2. `System.beyond` in [LinkReferenceSystemLimits](../verification/LinkReferenceSystemLimits.lean): the links that are left out, with the reason
    for each.
 3. [SystemLinkMeaning](../verification/SystemLinkMeaning.lean), from the end. `Means` asks for places at which every
@@ -81,10 +94,16 @@ Code that nothing reaches is not checked.
 
 - The rules in unwind records for PLT code, section headers and debug information. The last two have [a checker](link-debug-check.md) of their own.
 - That a linker merges equal strings, or how much it relaxes.
-- Links with `--icf`, a placement script or another machine, and LLD mode. The system stages take them, and the comparison checks them.
+- Links with `--icf`, a placement script or another machine. The system stages take them, and the comparison checks them.
   For scripts there is [a statement of its own](#with-a-linker-script), which no stage of Bald has to meet yet.
 - What stands in `System.beyond`, five kinds of links. Real commands hardly have four of them, which [the roadmap](lean-linker-roadmap.md#stream-129-the-limits-of-the-reference)
   explains. The others are links with a version script or dynamic list that has patterns in [`extern "C++"`](link-options.md#patterns-for-c-names). Some libraries have one.
+
+**Archive boundary (Stream 119, `eacf22de2d`).** Suppose an archive has strong, weak and COMMON definitions of `f`, and other names pull in
+the weak and COMMON members. With those members in that order, GNU ld 2.44 skips the strong one, while Bald in GNU mode and the GNU reference load it.
+With the weak member first, then strong, then COMMON, only the GNU reference loads it. In the separate LLD controls all three skip the strong member.
+The tests repeat both orders inside a group. `System.beyond` reports `overtaken` in both modes, so these examples are outside `AsksSystemFor`.
+The duplicate refusal theorem concerns two strong definitions in the selected files. It does not prove the Rust archive search agrees with the reference.
 
 ## With a linker script
 
@@ -145,17 +164,23 @@ conditions of `Means`, and returns an error if one fails (`emit`). So `reference
 the tests show that the check passes. If it fails, that is a fault of the reference ("the output does not mean what the command says"), except
 for inputs that no file can mean, such as two relocations for one instruction.
 
-`refuses` has real proofs: the reference refuses two strong definitions of a name (`Request.choose_single`) and a use of a name
-that nothing defines (`Plan.Scanned`).
+`reference_system_for` proves the three parts for every invocation. For refusal, `Plan.Scanned` rules out a use that nothing defines.
+`Request.choose_single` rules out two strong definitions with GNU search. For lazy archives,
+[`Lazy.run_single`](../verification/SystemLinkLazyTwice.lean) rules them out in either pass.
+`ClashesFor.lazyTwice` tests for two definitions by permitting duplicates in the pass being inspected.
+For a retry it requires the real, strict first pass to succeed and the library filter to shorten the input.
+This keeps the first pass's choices when computing which libraries are needed.
 
 With a script, `ran` in [SystemLinkMeaningOwn](../verification/SystemLinkMeaningOwn.lean) runs the same kind of check on our own file, and `ran_follows` says that `Follows` holds if it succeeds. The linker
 does not refuse a link for it, since the statement leaves out some scripts.
 
 ## Which real links it is about
 
-[The survey](../verification/link_reference_covered.py) links with real compilers and asks about each link whether it meets the conditions of `Asks` or `AsksSystem`,
+[The survey](../verification/link_reference_covered.py) links with real compilers and asks about each link whether it meets the conditions of `Asks` or `AsksSystemFor`,
 and if not, which ones fail. [LinkReferenceCovered](../verification/LinkReferenceCovered.lean) proves that the answers about `Comparable` are those of the
 statement, apart from `Passed`. [The program](../verification/LinkReferenceCoveredMain.lean) says at the top how it decides each condition.
+
+The following counts predate the driver parameter. The survey now passes the recorded linker name to the checker.
 
 | Links, on 2026-12-25 with GNU ld 2.42 | Covered | What the others have |
 |---|--:|---|
@@ -177,11 +202,10 @@ Debian's check of the symbols of `lua5.4` passes.
 The checks run the first and the third. They fail for a link that is outside for a new reason, and if fewer than all, or than 90%, are covered. `KNOWN` in the script lists the reasons
 that we know, in the order in which removing them would help:
 
-1. **LLD's rules.** `rustc` links with LLD unless it is told otherwise, so no such link is covered. The same objects are covered with GNU ld's rules.
-2. **Patterns for C++ names** in a version script. The reference [links them](link-options.md#patterns-for-c-names), but nothing is proved about the text for a C++ name.
-3. **Options**: `--sort-section`, `--package-metadata`, `-z common-page-size`, `-z cet-report`, `-z noseparate-code`, `--copy-dt-needed-entries`, `--retain-symbols-file` and `-Ttext`.
+1. **Patterns for C++ names** in a version script. The reference [links them](link-options.md#patterns-for-c-names), but nothing is proved about the text for a C++ name.
+2. **Options**: `--sort-section`, `--package-metadata`, `-z common-page-size`, `-z cet-report`, `-z noseparate-code`, `--copy-dt-needed-entries`, `--retain-symbols-file` and `-Ttext`.
    No package above used any of them but the first.
-4. `-flto` without machine code beside it, and `--no-dynamic-linker` with a shared library, which the reference refuses.
+3. `-flto` without machine code beside it, and `--no-dynamic-linker` with a shared library, which the reference refuses.
 
 No link was outside because of its contents, that is the other conditions of `System.beyond`, or those of `Comparable`.
 
@@ -191,10 +215,15 @@ No link was outside because of its contents, that is the other conditions of `Sy
 cd verification
 python3 ../scripts/compile-lean.py --deps --exe SystemLinkMeaningMain --exe LinkReferenceLinker --exe LinkReferenceCoveredMain LinkReferenceSystemEquivalence
 "$LEAN_PATH/SystemLinkMeaningMain" FILE... -- LINKER-ARGUMENTS
+"$LEAN_PATH/LinkReferenceCoveredMain" --driver bald LINKER-ARGUMENTS
+"$LEAN_PATH/SystemLinkMeaningMain" FILE... -- --driver ld.lld LINKER-ARGUMENTS
 python3 system_link_meaning.py "$LEAN_PATH/SystemLinkMeaningMain" --bald ../target/debug/bald-elf
 python3 system_link_meaning_random.py "$LEAN_PATH/SystemLinkMeaningMain" --linker "$LEAN_PATH/LinkReferenceLinker" --bald ../target/debug/bald-elf
 python3 link_reference_covered.py "$LEAN_PATH/LinkReferenceCoveredMain" # also with --dynamic or --larger
 ```
+
+Omit `--driver NAME` for the original GNU interface. [The mode tests](../verification/system_link_modes.py)
+check the archive of `LinkArchiveFiles` and a shared object against the stages and `Means`. They change a call displacement and require the checker to notice.
 
 The checker prints `means`, `differs` with the conditions that fail, or `unknown` if it finds no places for the sections. The search for places is
 [SystemLinkCompare](system-link.md#comparing-other-linkers). It need not be trusted, since `Means` only asks whether places exist

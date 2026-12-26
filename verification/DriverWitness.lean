@@ -322,7 +322,7 @@ theorem drives : Drives calls mix Slotted reference := by
       | none => rfl
       | some b =>
         rcases meant with ⟨p,asks⟩ | clash
-        · exact absurd (selects (p := p) ⟨on,asks,by rw [made]; rfl⟩) ex
+        · exact absurd (selects (p := p) ⟨on,asks,by change (reference files args).isSome = true; rw [made]; rfl⟩) ex
         · rw [reference_clashes clash] at made; cases made
 
 /-- All assumptions of `driver_system` hold together: with these functions, for the Lean linker and every link that is `Slotted`. -/

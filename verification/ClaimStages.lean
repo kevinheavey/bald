@@ -87,10 +87,11 @@ structure Meanings (σ τ υ : Type) where
   changes : σ → Section → Nat → Bool
   /-- The addresses that the layout gives, in the words of the claim. The order of the dynamic symbols is settled with the slots. -/
   places : τ → υ → SystemLink.Meaning.Places
+  invocation : Invocation := .gnu
 
 /-- What the Lean linker has to have done for a claim to say anything. -/
 def Linked (m : Meanings σ τ υ) (files : Files) (args : List String) (p : Selection) : Prop :=
-  m.on files args ∧ AsksSystem files args p ∧ (reference files args).isSome
+  m.on files args ∧ AsksSystemFor m.invocation files args p ∧ (referenceFor m.invocation files args).isSome
 
 /-- Bald has chosen the program, with these sections more, and keeps those of `kept`. -/
 structure Chose (m : Meanings σ τ υ) (files : Files) (args : List String) (p : Selection) (extra : List Section) (kept : Section → Bool) (x : σ) : Prop where
@@ -111,7 +112,7 @@ structure ScanClaim (s : Pipeline σ τ υ) (m : Meanings σ τ υ) : Prop where
 
 /-- Contradicting inputs are refused. Two definitions of a name belong to 122, and a name without one to 123. This is about the whole link, because Bald
 refuses a use of `__tls_get_addr` that nothing defines only when it writes the section. The Lean linker refuses these inputs, so no other claim is about them. -/
-def Refuses (s : Pipeline σ τ υ) (m : Meanings σ τ υ) : Prop := ∀ files args, m.on files args → Clashes files args → s.link files args = none
+def Refuses (s : Pipeline σ τ υ) (m : Meanings σ τ υ) : Prop := ∀ files args, m.on files args → ClashesFor m.invocation files args → s.link files args = none
 
 /-- What is known when the layout is done: the start for 124, 126 and 127. -/
 structure Ready (s : Pipeline σ τ υ) (m : Meanings σ τ υ) (files : Files) (args : List String) (p : Selection) (extra : List Section)
@@ -150,7 +151,7 @@ theorem File.open_bytes {b : ByteArray} {r : Option (Nat × Nat)} {f : File} (h 
   rfl
 
 /-- The link is right if every stage is. -/
-theorem join {s : Pipeline σ τ υ} {m : Meanings σ τ υ} (h : Correct s m) : SystemEquivalentIf m.on s.link where
+theorem join {s : Pipeline σ τ υ} {m : Meanings σ τ υ} (h : Correct s m) : SystemEquivalentIfFor m.invocation m.on s.link where
   accepts files args p on asks ok := by
     have linked : Linked m files args p := ⟨on,asks,ok⟩
     rcases (h.select.complete files args p linked).symm with e | some_

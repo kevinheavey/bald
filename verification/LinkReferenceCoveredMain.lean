@@ -3,7 +3,7 @@ import LinkReferenceCovered
 
 /-! Say whether the claim about whole links covers a command, and if not, why. The arguments are those of the linker.
 
-The answers are about `Equivalence.AsksSystem`, or with `--freestanding` first, about `Equivalence.Asks` for a link that the freestanding stages can make. Its premises
+Use `--driver NAME` for raw arguments as passed to NAME. The answers are about `Equivalence.AsksSystemFor`, or with `--freestanding` first, about `Equivalence.Asks` for a link that the freestanding stages can make. Its premises
 have one value each, which the functions of the reference compute, so nothing is left to try, with one exception:
 - `plugins`, `Flat` and all of `Comparable` except `Passed` are decided with a proof (`comparable_iff`).
 - `Passed` says that a file of the command defines a name that is missing. This tries the files and members that the command has. A thin archive
@@ -46,8 +46,9 @@ private def route (j : Command.Job) (p : Planned) : String :=
   | .static (.object _) => "relocatable output"
 
 def survey (older : Bool) (args : List String) : IO (String × List String) := do
-  let words ← CoreLink.Command.expand .gnu 16 args
-  let s ← interpret args
+  let (inv,args) := if older then (Invocation.gnu,args) else Invocation.checker args
+  let words ← inv.expand args
+  let s ← inv.interpret args
   let j := s.job
   let p ← if older then j.freestanding else j.prepare
   let (src,_) ← j.read
@@ -58,9 +59,10 @@ def survey (older : Bool) (args : List String) : IO (String × List String) := d
   if system then
     let (_,_,inputs) ← System.opened j
     let chosen ← System.program j
-    return (route j p,known ++ (if j.options.flavor == some .lld then ["LLD mode"] else []) ++
+    return (route j p,known ++ (if inv.agrees args j then [] else ["wrong driver mode"]) ++
       (if SystemLink.Meaning.Covers chosen.options then [] else ["another machine or a script"]) ++
       (System.beyond inputs chosen).toList)
+  if let .driver _ := inv then return (route j p,known ++ ["outside system stages"])
   let known := known ++ if Flat src.files then [] else ["nested groups"]
   let rest ← match p.image with
     | .static (.image (.regular r mode)) => do

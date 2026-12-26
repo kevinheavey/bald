@@ -1,3 +1,4 @@
+import LinkReferenceDriver
 import ArgumentStage
 import LinkReferenceUnfold
 
@@ -53,6 +54,7 @@ private def Told.line (t : Told) (word : String) (rest : List String) : Except S
   | word, [x] =>
     let b := x == "1"
     match word with
+    | "lld" => to {s with lazy := b}
     | "new-tags" => to {s with newTags := b}
     | "now" => to {s with now := b}
     | "relro" => to {s with relro := b}
@@ -86,7 +88,8 @@ def check (args : List String) : IO UInt32 := do
   for line in (← IO.FS.readFile path).splitOn "\n" do
     if let word :: rest := line.splitOn "\t" then
       if !line.isEmpty then told ← IO.ofExcept ((told.line word rest).mapError IO.userError)
-  let state ← interpret command
+  let (inv,raw) := LinkReference.Invocation.checker command
+  let state ← inv.interpret raw
   let job := state.job.unfolded
   let (_,o,inputs) ← LinkReference.System.opened job
   let own ← match LinkReference.System.informed job o inputs with
@@ -95,7 +98,7 @@ def check (args : List String) : IO UInt32 := do
   let t := told
   let s := {t.settings with
     version := fun name => (t.hidden.contains name,t.versions.lookup name), listed := t.listed.contains}
-  let bad := (s.conditions own job.finish).filterMap (fun x => if x.2 || t.scripted && ["values","aliases"].contains x.1 then none else some x.1) ++ (names.splitOn ",").flatMap fun name =>
+  let bad := (("archive search",s.lazy == own.lazy) :: s.conditions own job.finish).filterMap (fun x => if x.2 || t.scripted && ["values","aliases"].contains x.1 then none else some x.1) ++ (names.splitOn ",").flatMap fun name =>
     (if s.version name == Settings.versionOf own name then [] else [s!"version of {name}"]) ++
       if s.listed name == SystemLink.listed own name then [] else [s!"list with {name}"]
   if bad.isEmpty then

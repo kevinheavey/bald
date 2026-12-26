@@ -84,20 +84,23 @@ theorem driven_link (files : Files) (args : List String) : (driven c).link files
                 cases LinkRoutes.Stage.rewrite c p (c.sections shape) a b <;> rfl
 
 /-- The claim speaks about this command. -/
-def Meant (files : Files) (args : List String) : Prop := (∃ p, AsksSystem files args p) ∨ Clashes files args
+def MeantFor (inv : Invocation) (files : Files) (args : List String) : Prop := (∃ p, AsksSystemFor inv files args p) ∨ ClashesFor inv files args
 
 /-- `bald` is the driver with these functions, whose threads interleave in some way. For the commands that the claim is about, it stays on
 the paths of the tables, whose exits `LinkRoutes.exits` lists. If the command asks for a program, nothing outside of the stages fails. -/
-def Drives (mix : Nat → List Stores → ByteArray) (on : Files → List String → Prop) (bald : Linker) : Prop :=
-  ∀ files args, on files args → Meant files args → ∃ r calls s, Returns table .link r calls ∧
-    Does c mix files args (start c) calls s ∧ ((∃ p, AsksSystem files args p) → .foreign ∉ calls) ∧
+def DrivesFor (inv : Invocation) (mix : Nat → List Stores → ByteArray) (on : Files → List String → Prop) (bald : Linker) : Prop :=
+  ∀ files args, on files args → MeantFor inv files args → ∃ r calls s, Returns table .link r calls ∧
+    Does c mix files args (start c) calls s ∧ ((∃ p, AsksSystemFor inv files args p) → .foreign ∉ calls) ∧
     bald files args = if r then s.out else none
 
-variable {c} {mix : Nat → List Stores → ByteArray} {bald : Linker} {on : Files → List String → Prop}
+abbrev Meant := MeantFor .gnu
+abbrev Drives := DrivesFor c .gnu
+
+variable {inv : Invocation} {c} {mix : Nat → List Stores → ByteArray} {bald : Linker} {on : Files → List String → Prop}
 
 /-- What the driver returns is what the pipeline returns. -/
-theorem drives_some (faith : ∀ files args, on files args → Meant files args → Faithful c files args) (threads : Threads mix) (runs : Drives c mix on bald)
-    {files args b} (here : on files args) (meant : Meant files args) (ok : bald files args = some b) : (driven c).link files args = some b := by
+theorem drives_some (faith : ∀ files args, on files args → MeantFor inv files args → Faithful c files args) (threads : Threads mix) (runs : DrivesFor c inv mix on bald)
+    {files args b} (here : on files args) (meant : MeantFor inv files args) (ok : bald files args = some b) : (driven c).link files args = some b := by
   obtain ⟨r,calls,s,run,does,_,out⟩ := runs files args here meant
   obtain ⟨good,_⟩ := LinkRoutes.driver (faith files args here meant) threads run does
   rw [driven_link]
@@ -108,8 +111,8 @@ theorem drives_some (faith : ∀ files args, on files args → Meant files args 
     have : some x = some b := one.symm.trans (by simpa [out] using ok)
     exact two.trans this
 
-theorem drives_asked (faith : ∀ files args, on files args → Meant files args → Faithful c files args) (threads : Threads mix) (runs : Drives c mix on bald)
-    {files args p} (here : on files args) (asks : AsksSystem files args p) : bald files args = (driven c).link files args := by
+theorem drives_asked (faith : ∀ files args, on files args → MeantFor inv files args → Faithful c files args) (threads : Threads mix) (runs : DrivesFor c inv mix on bald)
+    {files args p} (here : on files args) (asks : AsksSystemFor inv files args p) : bald files args = (driven c).link files args := by
   obtain ⟨r,calls,s,run,does,pure_,out⟩ := runs files args here (.inl ⟨p,asks⟩)
   obtain ⟨good,bad⟩ := LinkRoutes.driver (faith files args here (.inl ⟨p,asks⟩)) threads run does
   rw [out,driven_link]
@@ -121,8 +124,8 @@ theorem drives_asked (faith : ∀ files args, on files args → Meant files args
 
 /-- If the functions that the driver calls meet the claims of the stages, Bald is equivalent to the Lean linker on system links. -/
 theorem driver_system {m : Meanings (LinkRoutes.Program i.types) i.Slots (i.Sections × i.Addresses)} (ok : Correct (driven c) m)
-    (faith : ∀ files args, m.on files args → Meant files args → Faithful c files args) (threads : Threads mix) (runs : Drives c mix m.on bald) :
-    SystemEquivalentIf m.on bald where
+    (faith : ∀ files args, m.on files args → MeantFor m.invocation files args → Faithful c files args) (threads : Threads mix) (runs : DrivesFor c m.invocation mix m.on bald) :
+    SystemEquivalentIfFor m.invocation m.on bald where
   accepts files args p here asks linked := by
     rw [drives_asked faith threads runs here asks]
     exact (join ok).accepts files args p here asks linked

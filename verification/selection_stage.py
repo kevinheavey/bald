@@ -23,6 +23,9 @@ def loaded(line, folder):
     """The object that a line of the trace names, or none for an archive, a library or a script."""
     if match := re.fullmatch(r"\((.*)\)([^()]*)", line):
         return f"{match[1]}({match[2]})"
+    if match := re.fullmatch(r"(.+)\(([^()]*)\)", line):
+        if (folder/match[1]).is_file():
+            return line
     head = (folder/line).read_bytes()[:18]
     return line if head[:4] == b"\x7fELF" and head[16] == 1 else None
 
@@ -101,9 +104,9 @@ def providers(paths, wanted):
     return found
 
 
-def report(bald, folder, args):
+def report(bald, folder, args, selector=("--flavor", "ld.bfd")):
     """What Bald chooses for a command, as lines for the checker, or none if it refuses."""
-    p = subprocess.run([bald, "--flavor", "ld.bfd", *args, "--trace", "--trace", "--print-gc-sections", "-Map=map", "-o", "bald"],
+    p = subprocess.run([bald, *selector, *args, "--trace", "--trace", "--print-gc-sections", "-Map=map", "-o", "bald"],
                        cwd=folder, text=True, capture_output=True)
     if p.returncode:
         return None
@@ -111,8 +114,9 @@ def report(bald, folder, args):
     out = [("file", f) for line in p.stdout.splitlines() if not re.fullmatch(removed, line) and (f := loaded(line, folder))]
     out += [("gone", file, name) for name, file in re.findall(removed, p.stdout+p.stderr)]
     text = (folder/"map").read_text()
-    for name, at, file in re.findall(r"^ (\S+)\s+0x([0-9a-f]+)\s+0x[0-9a-f]+ (\S.*)$", text[text.index("Linker script and memory map"):], re.M):
-        out.append(("part", file, name, int(at, 16)))
+    for row in slot_stage.parts(text).splitlines():
+        file, name, at = row.split("\t")
+        out.append(("part", file, name, int(at)))
     rows = [row for row in tables((folder/"bald").read_bytes()) if row[0] != "soname"]
     # The file does not say which library has a name without a version. The loader takes the first one that it needs.
     needed = [row[1] for row in rows if row[0] == "library"]

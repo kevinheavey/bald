@@ -7,27 +7,32 @@ a link has. This one follows each section back to its file, and each relocation 
 namespace SystemLink
 open Std
 
-/-- `f` is `g` with some symbols added. -/
-structure Like (g f : ObjectFile) : Prop where
+/-- `f` is `g` with some symbols added. Scripts may discard the property note. -/
+structure Like (g f : ObjectFile) (keep : Prop := True) : Prop where
   path : f.path = g.path
   bytes : f.bytes = g.bytes
   sections : f.sections = g.sections
+  features : keep → f.features = g.features
+  markers : keep → f.markers = g.markers
+  stack : f.execStack = g.execStack
+  flags : f.flags = g.flags
   symbols : ∀ (i : Nat) s, g.symbols[i]? = some s → f.symbols[i]? = some s
 
 /-- A file that the linker makes without relocations, or one of `gs` for this machine. -/
-def Comes (m : Machine) (gs : List ObjectFile) (f : ObjectFile) : Prop :=
-  (∀ c ∈ f.sections, c.relocs = #[]) ∨ ∃ g ∈ gs, g.machine = m ∧ ∃ h, Tidy.run g = .ok h ∧ Like h f
+def Comes (m : Machine) (gs : List ObjectFile) (f : ObjectFile) (keep : Prop := True) : Prop :=
+  (f.bytes.size = 0 ∧ ∀ c ∈ f.sections, c.relocs = #[]) ∨ ∃ g ∈ gs, g.machine = m ∧ ∃ h, Tidy.run g = .ok h ∧ Like h f keep
 
 private theorem Comes.mono {gs hs : List ObjectFile} (sub : gs ⊆ hs) {m : Machine} {f : ObjectFile} (h : Comes m gs f) : Comes m hs f :=
   h.imp id fun ⟨g,mem,rest⟩ => ⟨g,sub mem,rest⟩
 
-private theorem Comes.like {m : Machine} {gs : List ObjectFile} {f g : ObjectFile} (h : Comes m gs f) (l : Like f g) : Comes m gs g := by
+private theorem Comes.like {keep : Prop} {m : Machine} {gs : List ObjectFile} {f g : ObjectFile} (h : Comes m gs f) (l : Like f g keep) : Comes m gs g keep := by
   rcases h with h | ⟨k,mem,for_,t,ran,same⟩
-  · exact .inl (l.sections ▸ h)
+  · exact .inl ⟨by rw [l.bytes,h.1],l.sections ▸ h.2⟩
   · exact .inr ⟨k,mem,for_,t,ran,l.path.trans same.path,l.bytes.trans same.bytes,l.sections.trans same.sections,
+      fun k => (l.features k).trans (same.features trivial),fun k => (l.markers k).trans (same.markers trivial),l.stack.trans same.stack,l.flags.trans same.flags,
       fun i s hs => l.symbols i s (same.symbols i s hs)⟩
 
-private theorem Like.refl (f : ObjectFile) : Like f f := ⟨rfl,rfl,rfl,fun _ _ h => h⟩
+private theorem Like.refl (f : ObjectFile) : Like f f := ⟨rfl,rfl,rfl,fun _ => rfl,fun _ => rfl,rfl,rfl,fun _ _ h => h⟩
 
 /-- The objects of an input, whether or not the link takes them. -/
 def Input.objects : Input → List ObjectFile
@@ -69,7 +74,15 @@ theorem Input.Has.listed {supplied : Outlook} {i : Input} {f : ObjectFile} {alwa
     exact List.mem_flatMap.mpr ⟨_,mem,ih eq⟩
 
 /-- Every file of the array is an object of these. -/
-def AllCome (m : Machine) (gs : List ObjectFile) (fs : Array ObjectFile) : Prop := ∀ f ∈ fs, Comes m gs f
+def AllCome (m : Machine) (gs : List ObjectFile) (fs : Array ObjectFile) (keep : Prop := True) : Prop := ∀ f ∈ fs, Comes m gs f keep
+
+theorem AllCome.under {m : Machine} {gs : List ObjectFile} {fs : Array ObjectFile} {p q : Prop}
+    (h : AllCome m gs fs p) (imp : q → p) : AllCome m gs fs q := by
+  intro f hf
+  rcases h f hf with empty | ⟨g,mem,mach,t,ran,l⟩
+  · exact .inl empty
+  · exact .inr ⟨g,mem,mach,t,ran,l.path,l.bytes,l.sections,fun k => l.features (imp k),
+      fun k => l.markers (imp k),l.stack,l.flags,l.symbols⟩
 
 /-- The files of a link are objects of its inputs, for its machine. -/
 theorem Request.Chooses.come {q : Request} {inputs : List Input} {c : Choosing} {es : List Entered} (h : q.Chooses inputs c es) :
@@ -154,11 +167,11 @@ theorem list_mapM {α β : Type} {f : α → Result β} {xs : List α} {ys : Lis
 /-! ## Later stages -/
 
 private theorem AllCome.push {m : Machine} {gs : List ObjectFile} {fs : Array ObjectFile} {f : ObjectFile} (h : AllCome m gs fs)
-    (empty : ∀ c ∈ f.sections, c.relocs = #[]) : AllCome m gs (fs.push f) := by
+    (zero : f.bytes.size = 0) (empty : ∀ c ∈ f.sections, c.relocs = #[]) : AllCome m gs (fs.push f) := by
   intro g hg
   rcases Array.mem_push.mp hg with hg | rfl
   · exact h g hg
-  · exact .inl empty
+  · exact .inl ⟨zero,empty⟩
 
 private theorem AllCome.named {m : Machine} {gs : List ObjectFile} {file : Nat} {row : InputSymbol} {fs : Array ObjectFile} (h : AllCome m gs fs) :
     AllCome m gs (fs.modify file fun f => {f with symbols := f.symbols.push row}) := by
@@ -167,7 +180,7 @@ private theorem AllCome.named {m : Machine} {gs : List ObjectFile} {file : Nat} 
   have lt := Array.size_modify ▸ lt
   rw [Array.getElem_modify]
   split
-  · refine (h _ (Array.getElem_mem lt)).like ⟨rfl,rfl,rfl,fun i s hs => ?_⟩
+  · refine (h _ (Array.getElem_mem lt)).like ⟨rfl,rfl,rfl,fun _ => rfl,fun _ => rfl,rfl,rfl,fun i s hs => ?_⟩
     have := (Array.getElem?_eq_some_iff.mp hs).1
     simp only [Array.getElem?_push]
     rw [ite_eq_right (by omega)]
@@ -187,7 +200,7 @@ theorem Resolved.assign_come {m : Machine} {gs : List ObjectFile} {r t : Resolve
     unfold housed
     split
     · exact base
-    · exact base.push (by intro c hc; cases Array.mem_singleton.mp hc; rfl)
+    · exact base.push rfl (by intro c hc; cases Array.mem_singleton.mp hc; rfl)
   exact house.named
 
 theorem fold_keeps {α β : Type} {f : β → α → Result β} {I : β → Prop} (step : ∀ b x c, I b → f b x = .ok c → I c)
@@ -217,7 +230,7 @@ theorem Linkage.make_come {m : Machine} {gs : List ObjectFile} {r : Resolved} (h
   simp only [Id.run_bind]
   split
   · exact h
-  · refine h.push ?_
+  · refine h.push rfl ?_
     refine range_loop (I := fun s : Array Contribution × Array InputSymbol × Array (Option Nat) × Array Global =>
       ∀ c ∈ s.1, c.relocs = #[]) (fun k s inv => ?_) ?_
     split
@@ -231,12 +244,12 @@ theorem Linkage.make_come {m : Machine} {gs : List ObjectFile} {r : Resolved} (h
       rfl
 
 theorem Fate.make_come {m : Machine} {gs : List ObjectFile} {o : Options} {l : Linkage} (h : AllCome m gs l.source.files) :
-    AllCome m gs (Fate.make o l).link.source.files ∧ (Fate.make o l).options.machine = o.machine ∧ (Fate.make o l).options.kind = o.kind ∧
+    AllCome m gs (Fate.make o l).link.source.files ((Fate.make o l).options.script = none) ∧ (Fate.make o l).options.machine = o.machine ∧ (Fate.make o l).options.kind = o.kind ∧
       (Fate.make o l).options.interp = o.interp ∧ (Fate.make o l).options.gc = o.gc ∧ (Fate.make o l).options.lazy = o.lazy := by
   unfold Fate.make
   split
   · simp only [Id.run_bind]
-    rename_i s _
+    rename_i s script
     generalize hr : (forIn (m := Id) [:l.source.files.size] l.source _).run = r
     have files : r.files = l.source.files := by
       rw [← hr]
@@ -246,9 +259,10 @@ theorem Fate.make_come {m : Machine} {gs : List ObjectFile} {o : Options} {l : L
     split
     · refine ⟨fun f hf => ?_,rfl,rfl,rfl,rfl,rfl⟩
       obtain ⟨g,hg,rfl⟩ := Array.mem_map.mp hf
-      exact (h g (files ▸ hg)).like ⟨rfl,rfl,rfl,fun _ _ h => h⟩
-    · exact ⟨files ▸ h,rfl,rfl,rfl,rfl,rfl⟩
-  · exact ⟨h,rfl,rfl,rfl,rfl,rfl⟩
+      have impossible : o.script = none → False := by simp [script]
+      exact (h g (files ▸ hg)).like ⟨rfl,rfl,rfl,fun k => (impossible k).elim,fun k => (impossible k).elim,rfl,rfl,fun _ _ h => h⟩
+    · exact ⟨files ▸ h.under (fun _ => trivial),rfl,rfl,rfl,rfl,rfl⟩
+  · exact ⟨h.under (fun _ => trivial),rfl,rfl,rfl,rfl,rfl⟩
 
 /-- How a section of a file reaches the plan: as it is, as storage without contents, or turned around if it is an old
 table of constructors. -/
@@ -287,7 +301,7 @@ private theorem edit_same {o : Options} (machine : o.machine = .x86) (dynamic : 
 
 theorem settleNames_come {o : Options} {inputs : List Input} {fate : Fate} {index : HashMap String Nat} (machine : o.machine = .x86)
     (ok : settleNames o inputs = .ok (fate,index)) :
-    AllCome .x86 (inputs.flatMap Input.objects) fate.link.source.files := by
+    AllCome .x86 (inputs.flatMap Input.objects) fate.link.source.files (fate.options.script = none) := by
   unfold settleNames at ok
   obtain ⟨⟨r,script⟩,chosen,ok⟩ := CoreLink.bind_ok.mp ok
   obtain ⟨r1,one,ok⟩ := CoreLink.bind_ok.mp ok
@@ -325,7 +339,7 @@ theorem prepare_options {o : Options} {inputs : List Input} {x : Image} (ok : pr
 structure Rooted (gs : List ObjectFile) (x : Image) (a : Atom) where
   file : ObjectFile
   /-- The file is an object of the inputs, unless the linker made it. -/
-  comes : Comes .x86 gs file
+  comes : Comes .x86 gs file (x.plan.options.script = none)
   numbered : x.plan.link.source.files[a.file]? = some file
   section_ : Contribution
   listed : section_ ∈ file.sections
@@ -341,7 +355,7 @@ theorem prepare_rooted {o : Options} {inputs : List Input} {x : Image} (ok : pre
     (keeps : x.plan.link.sheds x.plan.options = false) : ∀ a ∈ x.plan.atoms, Nonempty (Rooted (inputs.flatMap Input.objects) x a) := by
   obtain ⟨whole,index,fate,atoms,_,settled,trimmed,gathered,options,link,own⟩ := prepare_steps ok
   have come := settleNames_come ((prepare_options ok).1.symm.trans machine) settled
-  rw [← trimmed.files] at come
+  rw [← trimmed.files,← trimmed.options,← options] at come
   unfold gather at gathered
   obtain ⟨chosen,selected,gathered⟩ := CoreLink.bind_ok.mp gathered
   obtain ⟨adapted,ha,he⟩ := CoreLink.bind_ok.mp gathered
@@ -423,10 +437,10 @@ theorem Rooted.from_ {gs : List ObjectFile} {x : Image} {a : Atom} (h : Rooted g
       · rw [named] at p; cases p
 
 /-- An object for x86-64 reaches the plan with the sections that it had. -/
-theorem Comes.same {gs : List ObjectFile} {f : ObjectFile} (h : Comes .x86 gs f) {c : Contribution} (listed : c ∈ f.sections) {r : Reloc}
+theorem Comes.same {keep : Prop} {gs : List ObjectFile} {f : ObjectFile} (h : Comes .x86 gs f keep) {c : Contribution} (listed : c ∈ f.sections) {r : Reloc}
     (mem : r ∈ c.relocs) : ∃ g ∈ gs, g.machine = .x86 ∧ f.sections = g.sections ∧ f.bytes = g.bytes := by
   rcases h with none_ | ⟨g,hg,for_,t,tidy,like⟩
-  · rw [none_ c listed] at mem
+  · rw [none_.2 c listed] at mem
     exact (Array.not_mem_empty _ mem).elim
   · have := label_ok tidy
     simp [for_] at this

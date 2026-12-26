@@ -3,7 +3,8 @@ import LinkReferenceEquivalence
 import LinkReferenceCommandProofs
 import LinkReferenceSystemOrigin
 import LinkReferenceSystemLimits
-import SystemLinkTwiceProofs
+import SystemLinkLazyTwice
+import LinkReferenceDriver
 import SystemLinkScanProofs
 
 /-! The end-to-end claim about x86-64 links without a script: static programs with and without a C library, dynamic ones,
@@ -17,28 +18,31 @@ open CoreLink (Disk Files Snapshot)
 open Command SystemLink SystemLink.Meaning
 
 /-- A command that the claim is about, and the job that it describes: one that the stages for all kinds of output take, with options that
-both linkers know and GNU ld's rules. With --icf each linker chooses which functions share their code. -/
-inductive Hands (files : Files) (args : List String) : Job → Prop
-  | intro {words s} : (CoreLink.Command.expand .gnu 16 args : Snapshot _).run files = .ok words → plugins words →
-      (interpret args : Snapshot State).run files = .ok s → (∀ o ∈ s.job.given, o ∉ unshared) → s.job.finish.icf = none →
-      s.job.options.flavor ≠ some .lld →
-      (s.job.kind ≠ .executable ∨ (System.takes s.job : Snapshot Bool).run files = .ok true) → Hands files args s.job
+both linkers know and the rules of the invocation. With --icf each linker chooses which functions share their code. -/
+inductive HandsFor (inv : Invocation) (files : Files) (args : List String) : Job → Prop
+  | intro {words s} : (inv.expand args : Snapshot _).run files = .ok words → plugins words →
+      (inv.interpret args : Snapshot State).run files = .ok s → (∀ o ∈ s.job.given, o ∉ unshared) → s.job.finish.icf = none →
+      inv.Matches args s.job →
+      (s.job.kind ≠ .executable ∨ (System.takes s.job : Snapshot Bool).run files = .ok true) → HandsFor inv files args s.job
 
 /-- The program that a command asks for, on x86-64 and with the default layout. -/
-inductive AsksSystem (files : Files) (args : List String) : Selection → Prop
-  | intro {j src o inputs p} : Hands files args j → (System.opened j : Snapshot _).run files = .ok (src,o,inputs) →
+inductive AsksSystemFor (inv : Invocation) (files : Files) (args : List String) : Selection → Prop
+  | intro {j src o inputs p} : HandsFor inv files args j → (System.opened j : Snapshot _).run files = .ok (src,o,inputs) →
       (System.program j : Snapshot Selection).run files = .ok p → Covers p.options = true →
       System.beyond inputs p = none →
-      AsksSystem files args p
+      AsksSystemFor inv files args p
 
 /-- Inputs that contradict each other: two strong definitions of a name, or a use of a name that nothing defines. -/
-inductive Clashes (files : Files) (args : List String) : Prop
+inductive ClashesFor (inv : Invocation) (files : Files) (args : List String) : Prop
   /-- The files are the ones that a link with `--allow-multiple-definition` would choose. -/
-  | twice {j src o inputs c} : Hands files args j → (System.opened j : Snapshot _).run files = .ok (src,o,inputs) →
+  | twice {j src o inputs c} : HandsFor inv files args j → (System.opened j : Snapshot _).run files = .ok (src,o,inputs) →
       Covers o = true → o.lazy = false → o.multiple = false →
-      Request.choose {SystemLink.request o with multiple := true} (supplied o inputs) = .ok c → c.Twice → Clashes files args
-  | missing {p a r} : AsksSystem files args p → a ∈ p.atoms → r ∈ a.data.relocs → p.options.machine.marker r.code = false →
-      p.plan.lacks (p.link.key a.file r.symbol) = true → Clashes files args
+      Request.choose {SystemLink.request o with multiple := true} (supplied o inputs) = .ok c → c.Twice → ClashesFor inv files args
+  | lazyTwice {j src o inputs} : HandsFor inv files args j → (System.opened j : Snapshot _).run files = .ok (src,o,inputs) →
+      Covers o = true → o.lazy = true → o.multiple = false →
+      Lazy.Twice (SystemLink.request o) (supplied o inputs) → ClashesFor inv files args
+  | missing {p a r} : AsksSystemFor inv files args p → a ∈ p.atoms → r ∈ a.data.relocs → p.options.machine.marker r.code = false →
+      p.plan.lacks (p.link.key a.file r.symbol) = true → ClashesFor inv files args
 
 /-- The last stage adds symbols and debug information behind the program, moves the section headers and fills in the build ID. -/
 def Shows (p : Selection) (b : ByteArray) : Prop := ∃ own, LinkFinish.Extends own b ∧ Means p own
@@ -82,23 +86,39 @@ inductive Excused (p : Selection) : Prop
   /-- Two unwind records for the same code. A search table can only lead to one. GNU ld refuses that too, and LLD keeps one of them. -/
   | twice {ds} : p.options.frameHeader = true → Stages.described p (fun _ => true) = .ok ds → Stages.separate ds = false → Excused p
 
+def referenceFor (inv : Invocation) : Linker := fun files args =>
+  ((inv.link args : Snapshot ByteArray).run files).toOption
+
+theorem referenceFor_gnu : referenceFor .gnu = reference := rfl
+
 /-- Bald is equivalent to the reference on x86-64 links with the system stages, if they meet the condition `on`. -/
-structure SystemEquivalentIf (on : Files → List String → Prop) (bald : Linker) : Prop where
+structure SystemEquivalentIfFor (inv : Invocation) (on : Files → List String → Prop) (bald : Linker) : Prop where
   /-- Bald links what the reference links, with the exceptions above. -/
-  accepts : ∀ files args p, on files args → AsksSystem files args p →
-    (reference files args).isSome → (bald files args).isSome ∨ Excused p
+  accepts : ∀ files args p, on files args → AsksSystemFor inv files args p →
+    (referenceFor inv files args).isSome → (bald files args).isSome ∨ Excused p
   /-- Bald refuses inputs that contradict each other. -/
-  refuses : ∀ files args, on files args → Clashes files args → bald files args = none
+  refuses : ∀ files args, on files args → ClashesFor inv files args → bald files args = none
   /-- Both outputs are the program that the command describes. -/
-  agrees : ∀ files args p a b, on files args → AsksSystem files args p →
-    reference files args = some a → bald files args = some b → Shows p a ∧ Shows p b
+  agrees : ∀ files args p a b, on files args → AsksSystemFor inv files args p →
+    referenceFor inv files args = some a → bald files args = some b → Shows p a ∧ Shows p b
+
+/-- Specializations for the original post-selector GNU commands. -/
+abbrev Hands := HandsFor .gnu
+abbrev AsksSystem := AsksSystemFor .gnu
+abbrev Clashes := ClashesFor .gnu
+abbrev SystemEquivalentIf := SystemEquivalentIfFor .gnu
+
+/-- A driver receives its real launch name and its raw argument list. -/
+abbrev EquivalenceFor (inv : Invocation) (bald : Linker) : Prop := SystemEquivalentIfFor inv (fun _ _ => True) bald
 
 /-- **The claim**, about every x86-64 link without a script. -/
 abbrev Equivalence (bald : Linker) : Prop := SystemEquivalentIf (fun _ _ => True) bald
 
-private theorem steps (files : Files) (args : List String) :
-    (Command.link args : Snapshot ByteArray).run files =
-      ((interpret args : Snapshot State).run files >>= fun s =>
+variable {inv : Invocation}
+
+private theorem steps (inv : Invocation) (files : Files) (args : List String) :
+    (inv.link args : Snapshot ByteArray).run files =
+      ((inv.interpret args : Snapshot State).run files >>= fun s =>
         (s.job.retained : Snapshot Job).run files >>= fun j => (j.prepare : Snapshot Planned).run files >>= fun p =>
           (Disk.lift (p.build fixedBytes) : Snapshot LinkFinish.Outcome).run files >>= fun x => .ok x.file) := rfl
 
@@ -198,14 +218,14 @@ private theorem routed {j : Job} {files : Files} {p : Planned}
   all_goals exact finish ok
 
 /-- A successful run of the reference, step by step. -/
-private theorem reference_steps {files : Files} {args : List String} {j : Job} {b : ByteArray} (hands : Hands files args j)
-    (ok : reference files args = some b) :
+private theorem reference_steps {files : Files} {args : List String} {j : Job} {b : ByteArray} (hands : HandsFor inv files args j)
+    (ok : referenceFor inv files args = some b) :
     ∃ x stage notes own, (System.plan j : Snapshot _).run files = .ok (x,stage,notes) ∧
       SystemLink.Meaning.emit x notes.named = .ok own ∧ LinkFinish.Extends own b := by
   obtain ⟨_,_,read,shared,_,_,route⟩ := hands
-  have ok : (Command.link args : Snapshot ByteArray).run files = .ok b := by
-    unfold reference at ok
-    cases h : (Command.link args : Snapshot ByteArray).run files with
+  have ok : (inv.link args : Snapshot ByteArray).run files = .ok b := by
+    unfold referenceFor at ok
+    cases h : (inv.link args : Snapshot ByteArray).run files with
     | error => rw [h] at ok; cases ok
     | ok c => rw [h] at ok; cases ok; rfl
   rw [steps] at ok
@@ -222,11 +242,11 @@ private theorem reference_steps {files : Files} {args : List String} {j : Job} {
   obtain ⟨own,fresh,ran⟩ := LinkEdit.bind_read built
   exact ⟨x,stage,notes,own,plan,fresh,LinkFinish.Stage.run_extends ran⟩
 
-private theorem Hands.whole {files : Files} {args : List String} {j : Job} (h : Hands files args j) : j.finish.icf = none := by
+private theorem HandsFor.whole {files : Files} {args : List String} {j : Job} (h : HandsFor inv files args j) : j.finish.icf = none := by
   obtain ⟨_,_,_,_,whole,_,_⟩ := h; exact whole
 
-theorem reference_shows {files : Files} {args : List String} {p : Selection} {b : ByteArray} (asks : AsksSystem files args p)
-    (ok : reference files args = some b) : Shows p b := by
+theorem reference_shows {files : Files} {args : List String} {p : Selection} {b : ByteArray} (asks : AsksSystemFor inv files args p)
+    (ok : referenceFor inv files args = some b) : Shows p b := by
   obtain ⟨hands,_,selected,covers,_⟩ := asks
   obtain ⟨x,stage,notes,own,planned,made,extends_⟩ := reference_steps hands ok
   have same := plan_selects hands.whole selected planned
@@ -255,24 +275,31 @@ private theorem prepared {j : Job} {files : Files} {x : SystemLink.Image} {stage
   subst this
   exact ⟨src,o,inputs,own,opened,informed,made⟩
 
-theorem reference_clashes {files : Files} {args : List String} (clash : Clashes files args) : reference files args = none := by
-  cases out : reference files args with
+private theorem resolved_of_link {files : Files} {args : List String} {j : Job} {b : ByteArray} {src o inputs}
+    (hands : HandsFor inv files args j) (out : referenceFor inv files args = some b)
+    (opened : (System.opened j : Snapshot _).run files = .ok (src,o,inputs)) :
+    ∃ r, resolve o (supplied o inputs) = .ok r := by
+  obtain ⟨x,stage,notes,_,planned,_,_⟩ := reference_steps hands out
+  obtain ⟨_,_,_,own,again,informed,made⟩ := prepared hands.whole planned
+  cases opened.symm.trans again
+  -- Only the stack and the list for LLD depend on the inputs.
+  obtain ⟨asks,_,rfl⟩ : ∃ (asks : Bool) (more : List (String × Bool)), own = {o with execStack := asks, inputs := more} := by
+    unfold System.informed at informed
+    dsimp only at informed
+    split at informed <;> (obtain ⟨_,_,same⟩ := CoreLink.bind_ok.mp informed; cases same; exact ⟨_,_,rfl⟩)
+  unfold SystemLink.prepare settleNames at made
+  obtain ⟨_,settled,_⟩ := CoreLink.bind_ok.mp made
+  obtain ⟨_,resolved,_⟩ := CoreLink.bind_ok.mp settled
+  exact ⟨_,resolved⟩
+
+theorem reference_clashes_for {files : Files} {args : List String} (clash : ClashesFor inv files args) : referenceFor inv files args = none := by
+  cases out : referenceFor inv files args with
   | none => rfl
   | some b =>
     exfalso
     cases clash with
     | @twice j src o inputs c hands opened covers eager strict chosen twice =>
-      obtain ⟨x,stage,notes,_,planned,_,_⟩ := reference_steps hands out
-      obtain ⟨_,_,_,own,again,informed,made⟩ := prepared hands.whole planned
-      cases opened.symm.trans again
-      -- Only the stack and the list for LLD depend on the inputs.
-      obtain ⟨asks,_,rfl⟩ : ∃ (asks : Bool) (more : List (String × Bool)), own = {o with execStack := asks, inputs := more} := by
-        unfold System.informed at informed
-        dsimp only at informed
-        split at informed <;> (obtain ⟨_,_,same⟩ := CoreLink.bind_ok.mp informed; cases same; exact ⟨_,_,rfl⟩)
-      unfold SystemLink.prepare settleNames at made
-      obtain ⟨_,settled,_⟩ := CoreLink.bind_ok.mp made
-      obtain ⟨_,resolved,_⟩ := CoreLink.bind_ok.mp settled
+      obtain ⟨_,resolved⟩ := resolved_of_link hands out opened
       unfold resolve at resolved
       simp only [eager,Bool.false_eq_true,ite_false] at resolved
       unfold Resolved.run at resolved
@@ -284,6 +311,12 @@ theorem reference_clashes {files : Files} {args : List String} (clash : Clashes 
         exact Except.ok.inj (chosen.symm.trans this)
       subst same
       exact Request.choose_single once strict (Request.assigned_none _ covers.2) covers.1 twice
+    | @lazyTwice j src o inputs hands opened covers lazy_ strict twice =>
+      obtain ⟨_,resolved⟩ := resolved_of_link hands out opened
+      unfold resolve at resolved
+      rw [ite_eq_left lazy_] at resolved
+      simp only [Covers,Bool.and_eq_true,beq_iff_eq,Option.isNone_iff_eq_none] at covers
+      exact Lazy.run_single resolved strict (Request.assigned_none _ covers.2) covers.1 twice
     | @missing p a r asks mem listed real lacks =>
       obtain ⟨hands,_,selected,covers,_⟩ := asks
       obtain ⟨x,stage,notes,_,planned,_,_⟩ := reference_steps hands out
@@ -295,12 +328,18 @@ theorem reference_clashes {files : Files} {args : List String} (clash : Clashes 
       have := serves.supplied
       exact absurd (show x.plan.lacks (x.plan.link.key a.file r.symbol) = true from lacks) (by simp [this])
 
-theorem reference_system : SystemEquivalentIf (fun _ _ => True) reference where
+theorem reference_system_for (inv : Invocation) : EquivalenceFor inv (referenceFor inv) where
   accepts _ _ _ _ _ ok := .inl ok
-  refuses _ _ _ := reference_clashes
+  refuses _ _ _ := reference_clashes_for
   agrees _ _ _ _ _ _ asks left right := ⟨reference_shows asks left,reference_shows asks right⟩
+
+theorem reference_clashes {files : Files} {args : List String} (clash : Clashes files args) : reference files args = none :=
+  reference_clashes_for clash
+
+theorem reference_system : SystemEquivalentIf (fun _ _ => True) reference := reference_system_for .gnu
 
 theorem reference_equivalence : Equivalence reference := reference_system
 
+#print axioms reference_system_for
 #print axioms reference_equivalence
 end LinkReference.Equivalence
