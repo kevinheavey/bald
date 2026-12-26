@@ -4,6 +4,34 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Reusing Mach-O link-edit data (2026-12-26)
+
+The second-call edit below replaced four records in a 1,038,458-entry
+debug rust-analyzer symbol table. The other records kept their indices
+and all four replacements and the undefined symbols encoded to their old
+bytes. In that case borrow the previous 16,615,328 bytes. Skip the overlay
+write only if they are mapped at the destination and no earlier write
+touched those pages. Moving a run or changing an entry still builds a
+new table.
+
+The existing local-symbol scan visits every `N_SO`, so it can also find
+the following `N_OSO` paths. Read those from the old strings in parallel
+and apply renames in symbol order. While that runs, merge the changed
+objects' function starts into the old delta stream, sorting only the
+additions. Keep checking each old address against the freed ranges.
+
+On the same Linux host and files, alternating 36 pairs with eight workers,
+median times in ms for `patch-linkedit` and the foreground link.
+
+| arm64 capture | Link-edit before | After | Foreground before | After |
+| --- | ---: | ---: | ---: | ---: |
+| Debug rust-analyzer | 5.78 | 3.07 | 25.39 | 22.34 |
+| Release rust-analyzer | 0.839 | 0.609 | 7.27 | 7.12 |
+| ripgrep | 0.381 | 0.222 | 3.24 | 3.09 |
+
+With one worker the debug link-edit phase went from 17.06 to 12.40 ms.
+An edit that needs no new link-edit data already skips this work.
+
 ## Small edits to Mach-O unwind information (2026-12-26)
 
 The second-call edit below removed three of 308,576 entries in the

@@ -13262,6 +13262,7 @@ dependencies = [
 name = "bald-macho-dyld"
 version = "13.0.0"
 dependencies = [
+ "bald-binary-read",
  "bald-binary-write",
  "bald-macho-chain-encoding",
  "bald-macho-ids",
