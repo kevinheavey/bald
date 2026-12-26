@@ -743,7 +743,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-parse-pe"
-version = "22.0.0"
+version = "23.0.0"
 dependencies = [
  "anyhow",
  "bald-args-pe",
@@ -1283,7 +1283,7 @@ dependencies = [
 
 [[package]]
 name = "bald-arm-exidx-elide"
-version = "24.0.0"
+version = "25.0.0"
 dependencies = [
  "bald-elf-arm",
  "bald-elf-types",
@@ -2404,7 +2404,7 @@ dependencies = [
 
 [[package]]
 name = "bald-eh-frame-collect"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -2426,7 +2426,7 @@ dependencies = [
 
 [[package]]
 name = "bald-eh-frame-convert"
-version = "25.0.0"
+version = "26.0.0"
 dependencies = [
  "anyhow",
  "bald-eh-frame-rewrite",
@@ -10330,7 +10330,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-dynamic-discard"
-version = "23.0.0"
+version = "24.0.0"
 dependencies = [
  "bald-elf-types",
  "bald-layout-merge-types",
@@ -10352,7 +10352,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-emit-relocs"
-version = "22.0.0"
+version = "23.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-abi",
@@ -10533,7 +10533,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-insert-projection"
-version = "16.0.0"
+version = "17.0.0"
 dependencies = [
  "bald-elf-types",
  "bald-layout-builtin-segments",
@@ -10575,7 +10575,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-mbind"
-version = "23.0.0"
+version = "24.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-abi",
@@ -10666,7 +10666,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-partial-sections"
-version = "23.0.0"
+version = "24.0.0"
 dependencies = [
  "bald-layout-merge-types",
  "bald-layout-script-types",
@@ -10914,7 +10914,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-script-empty"
-version = "19.0.0"
+version = "20.0.0"
 dependencies = [
  "bald-elf-types",
  "bald-gnu-section-policy",
@@ -10932,7 +10932,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-script-flags"
-version = "23.0.0"
+version = "24.0.0"
 dependencies = [
  "bald-elf-types",
  "bald-gnu-section-policy",
@@ -10985,7 +10985,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-script-input-order"
-version = "22.0.0"
+version = "23.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-types",
@@ -11225,7 +11225,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-script-phdr-members"
-version = "22.0.0"
+version = "23.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-abi",
@@ -11395,7 +11395,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-script-types"
-version = "25.0.0"
+version = "26.0.0"
 dependencies = [
  "bald-eh-frame-policy",
  "bald-eh-frame-rewrite",
@@ -14223,7 +14223,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-incr-state"
-version = "15.1.0"
+version = "15.2.0"
 dependencies = [
  "bald-atomic-write",
  "bald-binary-read",
@@ -18063,7 +18063,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-retain-sparse"
-version = "9.0.1"
+version = "9.1.0"
 dependencies = [
  "bald-atomic-write",
  "bald-build-id-ledger",
@@ -18105,7 +18105,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-section-links"
-version = "9.0.0"
+version = "10.0.0"
 dependencies = [
  "anyhow",
  "bald-error",
@@ -24756,7 +24756,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-dso-commons"
-version = "18.0.0"
+version = "19.0.0"
 dependencies = [
  "anyhow",
  "bald-args-elf",
@@ -24907,7 +24907,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-extract-demand-interest"
-version = "16.0.0"
+version = "17.0.0"
 dependencies = [
  "bald-dynamic",
  "bald-input-name",
@@ -25075,7 +25075,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-extract-queue"
-version = "20.0.0"
+version = "21.0.0"
 dependencies = [
  "bald-input-types",
  "bald-resolve-extract-types",
@@ -25169,7 +25169,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-extract-shared-commons"
-version = "8.0.0"
+version = "9.0.0"
 dependencies = [
  "bald-elf-types",
  "bald-input-name",
@@ -25314,7 +25314,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-group-growing"
-version = "19.0.0"
+version = "20.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-dynamic",
@@ -25385,7 +25385,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-group-queries"
-version = "20.0.0"
+version = "21.0.0"
 dependencies = [
  "bald-elf-types",
  "bald-input-name",
@@ -25418,7 +25418,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-lazy-shard"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "bald-input-types",
  "bald-resolve-extract-types",
@@ -25493,7 +25493,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-name-keys"
-version = "20.0.0"
+version = "21.0.0"
 dependencies = [
  "bald-input-storage",
  "bald-par",

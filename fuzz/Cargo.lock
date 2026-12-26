@@ -599,7 +599,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-parse-pe"
-version = "22.0.0"
+version = "23.0.0"
 dependencies = [
  "anyhow",
  "bald-args-pe",
@@ -4068,7 +4068,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-script-empty"
-version = "19.0.0"
+version = "20.0.0"
 dependencies = [
  "bald-elf-types",
  "bald-gnu-section-policy",
@@ -4083,7 +4083,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-script-input-order"
-version = "22.0.0"
+version = "23.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-types",
@@ -4116,7 +4116,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-script-types"
-version = "25.0.0"
+version = "26.0.0"
 dependencies = [
  "bald-eh-frame-policy",
  "bald-eh-frame-rewrite",
@@ -4983,7 +4983,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-retain-sparse"
-version = "9.0.1"
+version = "9.1.0"
 dependencies = [
  "bald-atomic-write",
  "bald-build-id-ledger",
