@@ -6,6 +6,9 @@ namespace UndefinedCandidatesCases
 
 instance : Foreign Unit := by constructor <;> exact Unit
 
+private def frame : List Std.U8 :=
+  [46#u8,101#u8,104#u8,95#u8,102#u8,114#u8,97#u8,109#u8,101#u8] -- .eh_frame
+
 /-- A file whose only section has these relocations, and nothing that is discarded. -/
 instance : Calls Unit where
   function0 _ _ _ := ok .eq
@@ -47,24 +50,27 @@ instance : Calls Unit where
   function36 _ := ok (Slice.new Std.U8)
   function37 _ _ := ok (Slice.new Std.U8)
   function38 _ _ := ok ()
-  function39 _ _ := ok (Slice.new Std.U8)
-  function40 _ _ := ok (.Ok (Slice.new Std.U8))
-  function41 _ _ := ok (.Ok (.Full (Slice.from [⟨16#u64,1#u64,0#i64⟩,⟨24#u64,2#u64,0#i64⟩] (by scalar_tac))))
-  function42 _ _ _ _ := ok .Dropped
-  function43 _ := ok false
-  function44 _ := ok false
-  function45 _ _ _ _ := ok false
-  function46
+  function39 _ := ok false -- LinkStorage.lld_input_validation, GNU input
+  function40 _ _ := ok (Slice.new Std.U8) -- ObjectFile.section_name
+  function41 bytes lld := -- bald_section_class.is_eh_frame
+    ok (bytes.val == frame || (!lld && (frame ++ [46#u8]).isPrefixOf bytes.val))
+  function42 _ _ := ok (.Ok (Slice.new Std.U8))
+  function43 _ _ := ok (.Ok (.Full (Slice.from [⟨16#u64,1#u64,0#i64⟩,⟨24#u64,2#u64,0#i64⟩] (by scalar_tac))))
+  function44 _ _ _ _ := ok .Dropped
+  function45 _ := ok false
+  function46 _ := ok false
+  function47 _ _ _ _ := ok false
+  function48
     | .Full it => do let (r,it) ← core.slice.iter.IteratorSliceIter.next it; ok (r,.Full it)
     | it => ok (none,it)
-  function47
+  function49
     | .Full s => ok (.Full ⟨s,0⟩)
     | .Compact s => ok (.Compact ⟨s,0⟩)
-  function48 _ _ := ok false
-  function49 _ _ _ _ := ok ""
-  function50 _ _ _ _ _ last := ok ("",last)
-  function51 _ := ok ()
-  function52 _ _ _ _ _ _ := ok none
+  function50 _ _ := ok false
+  function51 _ _ _ _ := ok ""
+  function52 _ _ _ _ _ last := ok ("",last)
+  function53 _ := ok ()
+  function54 _ _ _ _ _ _ := ok none
 
 def global (rank : Std.U8) (strong : Std.U32) : bald_resolve_types.Global (σ := Unit) :=
   ⟨(),strong,.WeakUndef,rank,0#u8,0#u8,0#u8,.None,false,false,0#u8⟩
@@ -120,6 +126,18 @@ def object : bald_input_types.ObjectFile (σ := Unit) where
   version_codes := Slice.new _
   place_hints := Slice.new _
   decompressed := none
+
+-- Check the translated object method with its storage mode and the foreign
+-- classifier in LLD mode. Only GNU treats a dotted suffix as an unwind table.
+private def frameModes (bytes : Slice Std.U8) : Option (Bool × Bool) :=
+  match (bald_input_types.ObjectFile.is_eh_frame object bytes).match,
+      (bald_section_class.is_eh_frame (σ := Unit) bytes true).match with
+  | .ok gnu, .ok lld => some (gnu,lld)
+  | _, _ => none
+
+#guard frameModes (Slice.from frame (by unfold frame; scalar_tac)) == some (true,true)
+#guard frameModes (Slice.from (frame ++ [46#u8,120#u8]) (by unfold frame; scalar_tac)) == some (true,false)
+#guard frameModes (Slice.from (frame ++ [120#u8]) (by unfold frame; scalar_tac)) == some (false,false)
 
 /-- Symbol 1 has global 0, symbol 2 has global 1, and only the second one is a candidate. The numbers of the global, of the
 section and the offset of each use. -/
