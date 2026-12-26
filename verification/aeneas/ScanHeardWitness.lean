@@ -273,45 +273,78 @@ theorem served : LinkReference.Edited.Served (· ∈ plain) held info ⟨1,1,6,0
 
 theorem counts : LinkReference.Edited.Counts held info ⟨1,1,6,0,16,0,0,0⟩ := ⟨by decide +kernel,by decide,by decide,fun no => absurd no.1 (by decide)⟩
 
-/-- **The conditions of `file_scanned` can hold together**, for a file whose relocations are a thread-local access and its call. -/
-theorem example_scans : ∃ (x : X86 (σ := Toy)) (d : demands.Demands), scan_sections (target (σ := Toy)) x file 0#u32 ⟨0#usize,3#usize⟩ demands_ = ok (.Ok (),x,d) := by
+/-- Any slice of the three sections scans with the same class table. -/
+theorem example_ranges : ∃ x : X86 (σ := Toy), x.placements = 0#u32 ∧
+    ∀ a b : Std.Usize, a.val ≤ b.val → b.val ≤ 3 →
+      ∃ d, scan_sections (target (σ := Toy)) x file 0#u32 ⟨a,b⟩ demands_ = ok (.Ok (),x,d) ∧ d.got = demands_.got := by
   have room (n : Nat) (few : n ≤ 16) : n ≤ Std.Usize.max := by scalar_tac
   obtain ⟨t,made,_⟩ := Scan.Classes.static_class false false
-  have closed : Closed file := by
-    refine ⟨⟨rfl,rfl,?_,?_⟩,?_,?_,rfl⟩ <;> intro _ no <;> cases no
-  suffices h : ∃ d, scan_sections (target (σ := Toy)) ⟨0#u32,options,t⟩ file (0#u32 : Std.U32) ⟨0#usize,3#usize⟩ demands_ = ok (.Ok (),⟨0#u32,options,t⟩,d) ∧ d.got = demands_.got from
-    h.elim fun d run => ⟨_,d,run.1⟩
+  refine ⟨⟨0#u32,options,t⟩,rfl,?_⟩
+  intro a b ab le
+  have closed : Closed file := closed_of_flags rfl rfl rfl (fun _ no => by cases no) .nil
+  have fits : total rows b.val ≤ Std.Usize.max :=
+    Nat.le_trans (total_mono rows le) (room _ (by decide +kernel))
   refine file_scanned (σ := Toy) ⟨0#u32,options,t⟩ rfl false false made file closed rfl rfl rfl holds (good := (· ∈ plain)) (fun _ h => h)
-    (fun s ms c => ?_) 0#u32 0#usize 3#usize ⟨0#usize,3#usize⟩ rfl ⟨by decide,by decide⟩ ⟨by decide,by decide⟩ (fun i lt => ?_) demands_ (room _ (by decide +kernel)) (room _ (by decide +kernel))
+    (fun s ms c => ?_) 0#u32 a b ⟨0#usize,3#usize⟩ rfl ⟨ab,le⟩ ⟨le,by decide⟩ (fun i lt => ?_) demands_
+    (by change 0 + total rows b.val ≤ _; rwa [Nat.zero_add]) (by change 0 + total rows b.val ≤ _; rwa [Nat.zero_add])
   · have : s = ⟨0,0,0,0,0,0,0,0⟩ ∨ s = ⟨1,1,6,0,16,0,0,0⟩ ∨ s = ⟨2,4,0,16,48,0,1,24⟩ := by simpa [info] using ms
     rcases this with rfl | rfl | rfl
     · exact absurd c.filled (by decide)
     · exact served
     · exact absurd c.patched (by decide +kernel)
   · have three : i = 0#usize ∨ i = 1#usize ∨ i = 2#usize := by
-      have lt : i.val < 3 := lt
+      have lt : i.val < 3 := lt.trans_le le
       have : i.val = 0 ∨ i.val = 1 ∨ i.val = 2 := by omega
       rcases this with h | h | h
       · exact .inl (UScalar.eq_of_val_eq h)
       · exact .inr (.inl (UScalar.eq_of_val_eq h))
       · exact .inr (.inr (UScalar.eq_of_val_eq h))
     rcases three with rfl | rfl | rfl
-    · exact ⟨⟨0#u32,rfl,fun no => absurd no (by decide),fun no => absurd rfl no⟩,fun _ _ _ => .inr rfl,fun _ _ => .inr rfl⟩
-    · refine ⟨⟨4294967295#u32,rfl,fun no => absurd no (by decide),fun _ _ _ => ⟨0#usize,6#u64,?_,rfl⟩⟩,fun s at_ _ => .inl ?_,fun s at_ => .inl ?_⟩
-      · have found : PlacementTarget.output_section (4294967295#u32 : Std.U32) = ok (some 0#u32) := by
-          unfold PlacementTarget.output_section
-          simp only [PlacementTarget.MERGE,show (4294967295#u32 : Std.U32) > 2#u32 by decide,ite_true,lift,bind_ok,bald_layout_merge_types.OutputSectionId.from_u32]
-          rfl
-        have yes : massert (core.option.Option.is_some (some (0#u32 : Std.U32))) = ok () := Straight.holds _ rfl
-        unfold PlacementTarget.output_index
-        simp only [found,yes,lift,bind_ok]
-        congr 1
-        apply UScalar.eq_of_val_eq
-        rw [UScalar.cast_val_eq,show (~~~(4294967295#u32 : Std.U32)) = 0#u32 by decide]
-        exact Nat.zero_mod _
-      · cases at_; exact ⟨counts,by decide,by decide⟩
-      · cases at_; decide
-    · exact ⟨⟨0#u32,rfl,fun no => absurd no (by decide),fun no => absurd rfl no⟩,fun _ _ _ => .inr rfl,fun _ _ => .inr rfl⟩
+    · apply sent_of_route
+      · exact ⟨0#u32,rfl,.inl rfl⟩
+      · exact fun _ _ nz => absurd rfl nz
+    · apply sent_of_route
+      · exact ⟨4294967295#u32,rfl,.inr (.inr ⟨by decide,by decide +kernel⟩)⟩
+      · intro s at_ _
+        cases at_
+        exact ⟨by decide,counts.filled,by decide,by decide,by decide,counts.stays,by decide,by decide +kernel,
+          fun h => absurd h (by decide)⟩
+    · apply sent_of_route
+      · exact ⟨0#u32,rfl,.inl rfl⟩
+      · exact fun _ _ nz => absurd rfl nz
 
+/-- **The conditions of `file_scanned` can hold together**, for a file whose relocations are a thread-local access and its call. -/
+theorem example_scans : ∃ (x : X86 (σ := Toy)) (d : demands.Demands), scan_sections (target (σ := Toy)) x file 0#u32 ⟨0#usize,3#usize⟩ demands_ = ok (.Ok (),x,d) := by
+  obtain ⟨x,_,each⟩ := example_ranges
+  obtain ⟨d,run,_⟩ := each 0#usize 3#usize (by decide) (by decide)
+  exact ⟨x,d,run⟩
+
+/-- Two occurrences of the TLS object. Both actual calls must succeed,
+including the paired TLSGD and PLT32 relocations in each occurrence. -/
+theorem example_batch : ∃ (j : Job Toy) (results : List (List demands.Demands)),
+    j.cx = file ∧ j.parts = [⟨0#usize,3#usize⟩] ∧ batch (fun _ => j) 2 = some results ∧
+    List.Forall₂ (fun _ outs => j.Done outs) (List.range 2) results := by
+  obtain ⟨x,places,each⟩ := example_ranges
+  let j : Job Toy := ⟨x,file,3#usize,2,demands_⟩
+  have done : ∃ outs, j.collect = some outs ∧ j.Done outs := by
+    apply Job.collected
+    intro a b ab le
+    change ∃ d, scan_sections (target (σ := Toy)) x file x.placements ⟨a,b⟩ demands_ = ok (.Ok (),x,d) ∧ d.got = demands_.got
+    rw [places]
+    exact each a b ab le
+  obtain ⟨results,run,all⟩ := batch_done (fun _ => j) 2 (fun _ _ => done)
+  exact ⟨j,results,rfl,rfl,run,all⟩
+
+/-- Two full parts followed by a short tail. A single worker instead scans
+the same section indices in one call. -/
+theorem split_example :
+    ranges (2^23) 2 (fun i => if i < 2 then 2^22 else 1) 3#usize =
+      [⟨0#usize,1#usize⟩,⟨1#usize,2#usize⟩,⟨2#usize,3#usize⟩] ∧
+    ranges (2^23) 1 (fun _ => 2^22) 3#usize = [⟨0#usize,3#usize⟩] := by
+  constructor <;> rfl
+
+#print axioms example_ranges
+#print axioms example_batch
+#print axioms split_example
 #print axioms example_scans
 end ScanHeardWitness
