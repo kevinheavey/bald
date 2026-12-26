@@ -44,7 +44,14 @@ pub fn load<'link>(
     // their options: removing a repeated framework here shifts later needed/reexport/upward indices.
     let mut paths = Vec::with_capacity(request.common.inputs.len());
     let mut missing = Vec::new();
+    // The names after this many missing ones need no search: their errors would not be printed.
+    // Without -arch, one of them can still be the object that tells the target.
+    let limit = diagnostics.error_limit();
+    let limited = limit != 0 && options.arch.is_some() && !options.print_dylib_search;
     for input in &request.common.inputs {
+        if limited && missing.len() > limit && matches!(input.kind, InputKind::Lib(_) | InputKind::Framework(_)) {
+            continue;
+        }
         let path = match resolve_input_path(input_context, &request, &input.kind) {
             Ok(path) => path,
             Err(error) => {

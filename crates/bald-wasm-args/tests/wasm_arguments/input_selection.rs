@@ -76,3 +76,15 @@ fn wasm_selection_tracks_each_input_and_uses_the_final_output_default() {
     }
     std::fs::remove_dir_all(scratch).unwrap();
 }
+
+/// The search stops with the last error that is printed: all of these would take minutes.
+#[test]
+fn missing_libraries_past_the_error_limit_are_not_searched_for() {
+    let dirs: Vec<_> = (0..1_000).map(|at| format!("-L/nonexistent/{at}")).collect();
+    let names: Vec<_> = (0..200_000).map(|at| format!("-lgone{at}")).collect();
+    let args: Vec<_> = dirs.iter().chain(&names).map(String::as_str).chain(["--error-limit=2"]).collect();
+    let error = bald_wasm_args::parse(&args, false).err().unwrap().to_string();
+    let lines: Vec<_> = error.lines().collect();
+    assert_eq!(lines[..2], ["cannot find library gone0", "cannot find library gone1"]);
+    assert!(lines.len() == 3 && lines[2].contains("too many errors"), "{error}");
+}

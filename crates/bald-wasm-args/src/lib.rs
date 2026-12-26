@@ -650,6 +650,12 @@ fn parse_with(
                         missing.extend(opts.inputs.iter().filter_map(|(path, _)| unopened(path)));
                     }
                     missing.push(error.to_string());
+                    // This link fails, and so records nothing that it looked for.
+                    opts.library_misses.clear();
+                    let limit = opts.diagnostics.error_limit;
+                    if limit != 0 && missing.len() > limit {
+                        break;
+                    }
                     continue;
                 }
             },

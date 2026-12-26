@@ -867,6 +867,17 @@ fn every_missing_library_is_reported() {
     for name in ["library -lgone1 not found", "library -lgone2 not found", "framework Gone3 not found"] {
         assert_eq!(error.matches(name).count(), 1, "{error}");
     }
+    // The search stops with the last error that is printed: all of these would take minutes.
+    let dirs = (0..1_000).map(|at| {
+        let dir = t.path(&format!("libs/{at}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        format!("-L{}", dir.display())
+    });
+    let many: Vec<_> = dirs.chain((0..20_000).map(|at| format!("-lgone{at}"))).collect();
+    let flags: Vec<_> = many.iter().map(String::as_str).chain(["--error-limit=2"]).collect();
+    let error = error_text(&t.link_to("missing.out", &[&object], &flags).1);
+    assert!(error.contains("-lgone0 not found") && error.contains("-lgone1 not found"), "{error}");
+    assert!(!error.contains("-lgone2 not found") && error.contains("too many errors"), "{error}");
 }
 
 /// A thread-local reference to an ordinary variable names both the object
