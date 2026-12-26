@@ -104,6 +104,34 @@ struct Ppc32 {
     dynamic_weak: bool,
 }
 
+/// The GOT immediate is two bytes into the first instruction. Only relax
+/// it with the same symbol's marker on the following instruction. A GD
+/// branch relocation can precede its marker at the same offset.
+pub fn tls_pair(relas: &Relocations<'_>, index: usize) -> bool {
+    let r = relas.at(index);
+    let (producer, marker) = match r.rtype() {
+        R_PPC_GOT_TLSGD16 | R_PPC_TLSGD => (R_PPC_GOT_TLSGD16, R_PPC_TLSGD),
+        R_PPC_GOT_TPREL16 | R_PPC_TLS => (R_PPC_GOT_TPREL16, R_PPC_TLS),
+        _ => return false,
+    };
+    let first = r.rtype() == producer;
+    let at = if first { r.r_offset.wrapping_add(2) } else { r.r_offset };
+    let neighbor = |i| {
+        let other = relas.at(i);
+        let branch =
+            marker == R_PPC_TLSGD && other.r_offset == at && matches!(other.rtype(), R_PPC_REL24 | R_PPC_PLTREL24);
+        (other.rtype() != R_PPC_NONE && !branch).then_some(other)
+    };
+    let other = if first { (index + 1..relas.len()).find_map(neighbor) } else { (0..index).rev().find_map(neighbor) };
+    other.is_some_and(|other| {
+        let (high, low) = if first { (r, other) } else { (other, r) };
+        high.rtype() == producer
+            && low.rtype() == marker
+            && high.sym() == low.sym()
+            && high.r_offset.checked_add(2) == Some(low.r_offset)
+    })
+}
+
 impl RelocScan for Ppc32 {
     type Class = u32;
     type Section<'a> = ();
@@ -254,7 +282,8 @@ impl RelocScan for Ppc32 {
             // forms (`-mlongcall`, relative to r30) to the same slot.
             R_PPC_GOT16 | R_PPC_GOT16_LO | R_PPC_GOT16_HI | R_PPC_GOT16_HA | R_PPC_PLT16_LO | R_PPC_PLT16_HI
             | R_PPC_PLT16_HA | R_PPC_PLT32 => out.got_address(s),
-            R_PPC_GOT_TLSGD16 | R_PPC_GOT_TPREL16 if s.cx.common.lld && !shared && s.interposable().is_none() => {}
+            R_PPC_GOT_TLSGD16 | R_PPC_GOT_TPREL16
+                if s.cx.common.lld && !shared && s.interposable().is_none() && tls_pair(s.relas, s.index) => {}
             R_PPC_GOT_TLSGD16 | R_PPC_GOT_TLSGD16_LO | R_PPC_GOT_TLSGD16_HI | R_PPC_GOT_TLSGD16_HA => out.tls_index(s),
             R_PPC_GOT_TLSLD16 | R_PPC_GOT_TLSLD16_LO | R_PPC_GOT_TLSLD16_HI | R_PPC_GOT_TLSLD16_HA => {
                 out.got.push(GotEntry::TlsLdIndex)

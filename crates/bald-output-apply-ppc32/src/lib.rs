@@ -232,7 +232,7 @@ pub fn apply_section<'link>(
         let local_tls = layout.lld
             && !layout.shared
             && !layout.tls_loader_bound(obj, resolution, InputSymbolId::new(file, SymbolId::from_u32(rela.sym())));
-        if local_tls && matches!(rtype, R_PPC_GOT_TPREL16 | R_PPC_GOT_TLSGD16 | R_PPC_TLS | R_PPC_TLSGD) {
+        if local_tls && bald_reloc_scan_ppc32::tls_pair(relas, index) {
             let v = if weak_undef() { a as u64 } else { (s + a - tp) as u64 };
             let at = off & !3;
             // Inline PLT sequences mark each instruction, unlike the direct
@@ -256,6 +256,9 @@ pub fn apply_section<'link>(
                 }
             }
             continue;
+        }
+        if local_tls && rtype == R_PPC_TLSGD {
+            return Err(err("has no matching GOT TLSGD instruction before the call"));
         }
         if matches!(rtype, R_PPC_TLS | R_PPC_TLSGD) {
             continue;
