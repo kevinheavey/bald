@@ -1936,7 +1936,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-arrays"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "bald-elf-replace-elf",
  "bald-elf-replace-headers",
@@ -2051,7 +2051,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-headers"
-version = "19.0.0"
+version = "20.0.0"
 dependencies = [
  "bald-elf-replace-elf",
  "bald-elf-replace-image",
@@ -2207,7 +2207,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-plan"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "bald-elf-replace-arrays",
  "bald-elf-replace-copies",
@@ -2287,7 +2287,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-relr"
-version = "19.0.0"
+version = "20.0.0"
 dependencies = [
  "bald-elf-relr",
  "bald-elf-replace-elf",
@@ -2334,7 +2334,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-state"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-elf-replace-spans",
@@ -2819,7 +2819,7 @@ version = "1.1.0"
 
 [[package]]
 name = "bald-input-archive"
-version = "14.0.0"
+version = "15.0.0"
 dependencies = [
  "anyhow",
  "bald-ar",
@@ -3370,7 +3370,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-load"
-version = "16.0.0"
+version = "17.0.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
@@ -5000,7 +5000,7 @@ version = "3.0.0"
 
 [[package]]
 name = "bald-output-side"
-version = "9.2.0"
+version = "9.3.0"
 dependencies = [
  "bald-atomic-write",
  "bald-binary-read",
@@ -6400,7 +6400,7 @@ dependencies = [
 
 [[package]]
 name = "bald-section-hints"
-version = "14.0.0"
+version = "15.0.0"
 dependencies = [
  "bald-elf-abi",
  "bald-elf-types",
