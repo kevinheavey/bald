@@ -1785,6 +1785,8 @@ The clash examples share checked source states, [SystemLinkMemoryProofs](../veri
 
 ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923. The input-parse catalog translates both that call and is_eh_frame, keeping classification internal and proving return for either LLD setting.
 
+[DriverTraceOwesPair](../verification/DriverTraceOwesPair.lean) discharges the static replay’s trace obligation from the opened file and startup state. [DriverTraceOwesControl](../verification/DriverTraceOwesControl.lean) checks an unexpected SFrame row after adding a fifth header.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
