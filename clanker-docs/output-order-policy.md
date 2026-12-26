@@ -54,6 +54,12 @@ mode included; nothing here needs to grant it first (see
    whatever the thread count, scheduling or machine. Any parallel algorithm
    places its results by a key that is a pure function of the inputs, never by
    completion order.
+   A relink over an earlier output (`--incremental`, or a default link that
+   finds its cache) is the exception: a patched output behaves as a full link's
+   but has other bytes, so they depend on the edits before. Whether a link is
+   patched can also depend on measured times, once attempts have cost at least
+   some 50 ms (5 ms for refusals in short links). `--cache=0` gives the bytes
+   that depend on inputs and options alone.
 4. **Exact LLD byte layout is a non-goal.** Orders with no observable effect may
    use any deterministic rule that is cheaper to compute. Examples so far:
    - `.symtab` and `.dynsym` symbol order (subject to `.gnu.hash` constraints),

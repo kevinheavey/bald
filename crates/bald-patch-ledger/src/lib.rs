@@ -2,6 +2,12 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+/// Less lost than this, in milliseconds, pauses nothing. A link of 3 ms loses
+/// more than itself whenever a patch waits for a processor, and the bytes of
+/// a patched output are not those of a link in full: the outputs of short
+/// links would vary from run to run for no time won.
+const NOTICED: i32 = 50;
+
 /// What a Mach-O output's patch attempts have won or lost on balance,
 /// against its last link in full (`bald_elf_replace_spaced::full_link`): a patch made wins what it
 /// took less than that link, and an attempt that ends in a link in full
@@ -10,8 +16,8 @@ use std::time::Duration;
 /// where they lose on balance though they are not refused in a row:
 /// typst's re-placing patches won 10 to 60 ms each, every other one, and
 /// the refusals between them lost 100, as every link not patched lost 30
-/// to finding so. Once the balance has lost a link in full, the next 4
-/// links make no attempt, then 8, and so on to 64, each pause followed by
+/// to finding so. Once the balance has lost a link in full, and at least
+/// [`NOTICED`], the next 4 links make no attempt, then 8, and so on to 64, each pause followed by
 /// one link that does; a patch that wins on balance starts over.
 pub struct Ledger {
     path: Option<PathBuf>,
@@ -82,7 +88,7 @@ impl Ledger {
         if patched && self.balance >= 0 {
             self.paused = 0;
         }
-        if self.balance < -full {
+        if self.balance < -full.max(NOTICED) {
             self.pause = 4 << self.paused.min(4);
             self.paused = (self.paused + 1).min(8);
             self.balance = 0;
@@ -95,6 +101,20 @@ impl Ledger {
 mod tests {
     use super::Ledger;
     use std::time::Duration;
+
+    #[test]
+    fn short_links_do_not_pause_for_noise() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = dir.path().join("out.bald-cache");
+        let ledger = |full| Ledger::at(Some(&cache), Duration::from_millis(full));
+        for _ in 0..20 {
+            ledger(3).settle(Duration::from_millis(500), true);
+            assert!(ledger(3).skips().is_none());
+        }
+        // A link of 20 ms that keeps losing does.
+        (0..3).for_each(|_| ledger(20).settle(Duration::from_millis(20), false));
+        assert!(ledger(20).skips().is_some());
+    }
 
     #[test]
     fn attempts_that_lose_on_balance_pause() {
