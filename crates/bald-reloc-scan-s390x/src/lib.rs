@@ -232,13 +232,13 @@ impl<const NOCOPY: bool> RelocScan for S390x<NOCOPY> {
                 return Err(pic_error(rtype_name, s.cx.obj, rtype, s.si(), "cannot be used in a shared library"));
             }
             R_390_TLS_LE32 | R_390_TLS_LE64 => s.local_exec(rtype_name)?,
-            // A local-dynamic variable's offset in its module's block. A
-            // library may name an import, as GNU ld lets it (the offset is
-            // then in the library's own block); an executable may not.
-            R_390_TLS_LDO32 | R_390_TLS_LDO64 if !shared => {
-                s.module_tls_offset(|| rtype_name(rtype))?;
+            // A shared link may leave an import unresolved. Once another
+            // module supplies it, it cannot use this module's LD index.
+            R_390_TLS_LDO32 | R_390_TLS_LDO64 => {
+                if !shared || s.dso().is_some_and(|g| !s.cx.common.resolution.globals[g.index()].def.unprovided()) {
+                    s.module_tls_offset(|| rtype_name(rtype))?;
+                }
             }
-            R_390_TLS_LDO32 | R_390_TLS_LDO64 => {}
             other => {
                 return Err(bald_error::unsupported(format!(
                     "{}: {} is not supported for s390x",

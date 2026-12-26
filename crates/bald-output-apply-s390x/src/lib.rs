@@ -216,7 +216,11 @@ pub(crate) fn apply(dst: &mut [u8], input: ApplyInput, err: &dyn Fn(&str) -> any
         TlsForm::GeneralDynamic | TlsForm::InitialExec => gotoff(),
         TlsForm::LocalExec => Ok(sa.wrapping_sub(tp)),
     };
-    let ldm = || if input.ld_relaxed { Ok(dtp.wrapping_sub(tp)) } else { gotoff() };
+    // Relax the module literal to zero and make every LDO relative to TP.
+    // Keeping the block bias in LDM can push an otherwise signed offset
+    // past i32::MAX before the program sign-extends its LDO32 word.
+    let ldm = || if input.ld_relaxed { Ok(0) } else { gotoff() };
+    let ldo = || sa.wrapping_sub(if input.ld_relaxed { tp } else { dtp });
     match rtype {
         R_390_NONE | R_390_TLS_LOAD => return Ok(()),
         R_390_64 => put(bytes!(8), sa as u64),
@@ -314,8 +318,8 @@ pub(crate) fn apply(dst: &mut [u8], input: ApplyInput, err: &dyn Fn(&str) -> any
                 *code = NOP6;
             }
         }
-        R_390_TLS_LDO32 => put(bytes!(4), either(sa.wrapping_sub(dtp), 32)? as u64),
-        R_390_TLS_LDO64 => put(bytes!(8), sa.wrapping_sub(dtp) as u64),
+        R_390_TLS_LDO32 => put(bytes!(4), either(ldo(), 32)? as u64),
+        R_390_TLS_LDO64 => put(bytes!(8), ldo() as u64),
         _ => return Err(err("is not supported for s390x")),
     }
     Ok(())
