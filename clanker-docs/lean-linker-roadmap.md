@@ -1803,7 +1803,7 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [DriverStripClaims](../verification/DriverStripClaims.lean) checks the final bytes of the plain and stripped GNU PC32 results at the same placements. A disk with a third object exercises both commands. Only the stripped reference result equals the replay bytes.
 
-[DriverReadPages](../verification/DriverReadPages.lean) recovers ordered segments and LOAD permissions from a successful x86-64 model write and open with representable fields. [The controls](../verification/DriverReadPagesTests.lean) exercise both startup choices and a changed permission byte. The split data layout still needs its returned-byte proof.
+[DriverReadPages](../verification/DriverReadPages.lean) recovers ordered segments and LOAD permissions from a successful x86-64 model write and open with representable fields. [The controls](../verification/DriverReadPagesTests.lean) exercise both startup choices and a changed permission byte. DriverDataWritten supplies the returned bytes for the split data fixture.
 
 [DriverSharedDispatch](../verification/aeneas/DriverSharedDispatch.lean) relates the driver’s store orders to SharedWrites and identifies the settled table. [The controls](../verification/aeneas/DriverSharedDispatchExamples.lean) cover a missing return, an unowned cell, bounds and a conflict. Rust extraction, linearization and join visibility remain separate.
 
@@ -1820,6 +1820,8 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 [DriverOwesUnified](../verification/DriverOwesUnified.lean) joins the output obligations through finish for the static GNU PC32 replay with identification disabled. The equivalence covers the single stated disk and command. Clearing the field preserves unwind delivery but violates contents.
 
 [DriverScanSeeds](../verification/aeneas/DriverScanSeeds.lean) derives the ELF64 class premise and [lifts preservation](../verification/aeneas/DriverScanSeedsSections.lean) through the translated ordinary section scan for static PC32 and NONE rows. [The controls](../verification/aeneas/DriverScanSeedsControls.lean) cover interposition, IFUNC, weak flags and GOTPCREL exclusion. The fixed-address records and file observations are supplied. Outer Rust setup, EH dispatch, parallel combination and slot sufficiency remain separate.
+
+[DriverDataWritten](../verification/DriverDataWritten.lean) follows the split GNU pair through write, reference finish, open and signed PC32 readback. The reference bytes satisfy Means without a driver equivalence premise. A candidate satisfying the stated claim must return a result satisfying Shows.
 
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
