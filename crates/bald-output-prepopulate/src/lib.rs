@@ -323,7 +323,9 @@ impl LayoutPrepopulate {
             .flatten();
         #[cfg(not(target_os = "linux"))]
         let grow: Option<std::fs::File> = None;
+        #[cfg_attr(not(target_os = "linux"), expect(unused_mut, reason = "only a growing file maps extra room"))]
         let mut options = memmap2::MmapOptions::new();
+        #[cfg(target_os = "linux")]
         if grow.is_some() {
             options.len(settled_span.unwrap_or(bald_output_populate::GROWABLE_SPAN));
         }

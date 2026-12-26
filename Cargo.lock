@@ -12236,7 +12236,7 @@ dependencies = [
 
 [[package]]
 name = "bald-llvm-lto-adapter"
-version = "14.0.0"
+version = "14.1.0"
 dependencies = [
  "anyhow",
  "bald-dynamic-library",
@@ -12261,7 +12261,7 @@ dependencies = [
 
 [[package]]
 name = "bald-llvm-lto-adapter-sources"
-version = "1.0.0"
+version = "2.0.0"
 
 [[package]]
 name = "bald-llvm-lto-bridge"
@@ -12471,7 +12471,7 @@ dependencies = [
 
 [[package]]
 name = "bald-lto-build-lib"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-dynamic-library",
@@ -12485,7 +12485,7 @@ dependencies = [
 
 [[package]]
 name = "bald-lto-built"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "bald-default-cache",

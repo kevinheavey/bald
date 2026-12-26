@@ -192,13 +192,14 @@ fn link_inner<'arg: 'link, 'link>(
         return result;
     }
     // Once fast relinking declines, the full link needs its worker pool.
-    let input_estimate = input_estimate.unwrap_or_else(|| {
-        bald_elf_estimate::input_bytes_estimate_with_sizes(
+    let (input_estimate, _cache_candidate) = match input_estimate {
+        Some(estimate) => (estimate, None),
+        None => bald_elf_estimate::estimate_for_placement(
             &args.common.inputs,
             pool::allows_automatic_route(runtime.workers, args.common.threads),
             runtime.primed_sizes,
-        )
-    });
+        ),
+    };
     if input_estimate.bytes.is_none_or(|bytes| bytes >= 16 << 20) {
         bald_memory_advice::process_heap::advise();
     }
@@ -229,13 +230,16 @@ fn link_inner<'arg: 'link, 'link>(
     }
     let pool = if defer_pool {
         // A compiler can ask for a small fixed pool even on a large host.
-        // Leave the worker count alone and keep the pool on one L3 if it fits.
+        // Leave the worker count alone and keep the pool on one L3 if it
+        // fits. A known small link needs no further metadata probes.
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-        if input_estimate.small_dynamic_link
+        if (input_estimate.small_dynamic_link || _cache_candidate.is_some())
             && input_context.storage().is_one_shot()
             && let Some(workers @ 2..) = args.common.threads.or(runtime.workers.threads())
         {
-            pool::prefer_small_elf_cache_domain(workers);
+            pool::prefer_small_elf_cache_domain(workers, || {
+                _cache_candidate.is_none_or(|candidate| candidate.fits(runtime.primed_sizes))
+            });
         }
         let builder = pool::sized_elf_builder(
             runtime.workers,

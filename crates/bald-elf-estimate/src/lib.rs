@@ -70,7 +70,7 @@ impl<'a> PrimedSizes<'a> {
 
     /// Keep the sampled sizes for the full pass and for later memory policy.
     pub fn estimate(&mut self, allow_archive_rescue: bool) -> InputEstimate {
-        estimate_priced(self.inputs, allow_archive_rescue, self.pricing())
+        estimate_priced(self.inputs, allow_archive_rescue, self.pricing()).0
     }
 
     /// The worker policy can decide on serial execution after the pool
@@ -316,11 +316,14 @@ fn file_len(path: &std::path::Path) -> std::io::Result<u64> {
     std::fs::metadata(path).map(|metadata| metadata.len())
 }
 
+fn library_search(input: &Input) -> bool {
+    matches!(input.kind, InputKind::Lib(_) | InputKind::Framework(_))
+}
+
 /// Remove the nominal charge for library searches from a full
 /// estimate. A `-l` may impose search work without that much file data.
 pub fn priced_file_bytes(inputs: &[Input], total: u64) -> u64 {
-    let searches =
-        inputs.iter().filter(|input| matches!(input.kind, InputKind::Lib(_) | InputKind::Framework(_))).count();
+    let searches = inputs.iter().filter(|input| library_search(input)).count();
     total.saturating_sub((searches as u64).saturating_mul(ESTIMATE_POLICY.nominal_library_bytes()))
 }
 
@@ -421,6 +424,42 @@ pub fn input_bytes_estimate_with_sizes(
     allow_archive_rescue: bool,
     primed: Option<&PrimedSizes>,
 ) -> InputEstimate {
+    estimate_for_placement(inputs, allow_archive_rescue, primed).0
+}
+
+// A fixed-width pool can benefit from sharing a cache past the point
+// where automatic sizing would have added workers. The benefit tapered
+// off above 100 MiB of object files on the Pomar runs.
+const CACHE_DIRECT_BYTES: u64 = 128 << 20;
+
+/// The part of a dynamic link left to check for fixed-pool placement.
+pub struct CacheCandidate<'a> {
+    remaining: &'a [Input<'a>],
+    direct: u64,
+}
+
+impl CacheCandidate<'_> {
+    /// Finish the estimate only after the CPU and jobserver checks.
+    /// The files already priced for sizing are never probed again here.
+    pub fn fits(self, primed: Option<&PrimedSizes>) -> bool {
+        let mut bytes = self.direct;
+        for input in self.remaining.iter().filter(|input| !library_search(input)) {
+            bytes = bytes.saturating_add(input_size_estimate(primed, input));
+            if bytes >= CACHE_DIRECT_BYTES {
+                return false;
+            }
+        }
+        true
+    }
+}
+
+/// Keep the same sizing decision when it stops before the last input.
+/// The optional cache check excludes the nominal cost of library searches.
+pub fn estimate_for_placement<'a>(
+    inputs: &'a [Input<'a>],
+    allow_archive_rescue: bool,
+    primed: Option<&PrimedSizes>,
+) -> (InputEstimate, Option<CacheCandidate<'a>>) {
     estimate_priced(inputs, allow_archive_rescue, |index| input_size_estimate(primed, &inputs[index]))
 }
 
@@ -473,11 +512,11 @@ fn thin_member_bytes(input: &Input<'_>) -> Option<u64> {
     (matched >= THIN_SAMPLE).then_some(bytes)
 }
 
-fn estimate_priced(
-    inputs: &[Input],
+fn estimate_priced<'a>(
+    inputs: &'a [Input<'a>],
     allow_archive_rescue: bool,
     mut price_at: impl FnMut(usize) -> u64,
-) -> InputEstimate {
+) -> (InputEstimate, Option<CacheCandidate<'a>>) {
     // Estimate bytes as well as input count: a few archives may expand into
     // substantial parallel work. Stop once the policy threshold is decided
     // or the stat budget is exhausted.
@@ -491,7 +530,19 @@ fn estimate_priced(
     // references (a shared library named by path is one too; static and
     // whole-archive ones are object work) to recognize it once the real
     // file bytes are known.
-    let mut small_dynamic_link = ESTIMATE_POLICY.may_be_small_dynamic(inputs.len()) && small_dynamic_inputs(inputs);
+    let dynamic = ESTIMATE_POLICY.may_be_small_dynamic(inputs.len()) && small_dynamic_inputs(inputs);
+    let mut small_dynamic_link = dynamic;
+    // The existing tiny-link rule already covers fully priced small
+    // links. For larger candidates count every named file, including
+    // native paths, and bound a follow-up by the same metadata budget.
+    let finish = |estimate: InputEstimate, priced, raw_bytes| {
+        if !dynamic || estimate.small_dynamic_link || inputs.len() > ESTIMATE_POLICY.max_stats() {
+            return (estimate, None);
+        }
+        let (prefix, remaining) = inputs.split_at(priced);
+        let direct = priced_file_bytes(prefix, raw_bytes);
+        (estimate, (direct < CACHE_DIRECT_BYTES).then_some(CacheCandidate { remaining, direct }))
+    };
     let mut direct_file_bytes = 0u64;
     let mut total = 0u64;
     let mut head_bytes = 0u64;
@@ -521,12 +572,13 @@ fn estimate_priced(
         // Decided — the byte-large SMT class cannot be undone by any
         // remaining input, so further metadata probes cannot affect sizing.
         if POOL_POLICY.is_byte_large(total) && !small_dynamic_link {
-            return InputEstimate {
+            let estimate = InputEstimate {
                 bytes: Some(total),
                 prefer_known_len: bald_performance_policy::input::PRODUCTION.prefer_known_lengths(total, priced),
                 two_direct_files,
                 small_dynamic_link: false,
             };
+            return finish(estimate, priced, total);
         }
         if priced == ESTIMATE_POLICY.max_stats() && !small_dynamic_link {
             break;
@@ -560,12 +612,13 @@ fn estimate_priced(
     {
         total = total.saturating_add(bytes);
     }
-    InputEstimate {
+    let estimate = InputEstimate {
         bytes: Some(total),
         prefer_known_len,
         two_direct_files,
         small_dynamic_link: small_dynamic_link && priced == inputs.len(),
-    }
+    };
+    finish(estimate, priced, prefix_raw_bytes)
 }
 
 #[cfg(test)]
@@ -586,6 +639,73 @@ mod tests {
             binary: false,
             link_static: false,
             group: 0,
+        }
+    }
+
+    fn driver_inputs(files: usize, libraries: usize) -> Vec<Input<'static>> {
+        (0..files + libraries)
+            .map(|index| {
+                let mut input = missing_input("driver");
+                if index >= files {
+                    input.kind = InputKind::Lib("m".into());
+                }
+                input
+            })
+            .collect()
+    }
+
+    #[test]
+    fn cache_check_only_prices_the_remaining_direct_files() {
+        let mut inputs = driver_inputs(6, 4);
+        inputs[5].kind = InputKind::NativeFile("native".into());
+        let head = 24 << 20;
+        let left = super::CACHE_DIRECT_BYTES - head;
+        for (last, fits) in [(left - 1, true), (left, false), (u64::MAX - 1, false)] {
+            let mut visits = Vec::new();
+            let (estimate, candidate) = super::estimate_priced(&inputs, false, |i| {
+                visits.push(i);
+                head
+            });
+            assert_eq!(visits, [0]);
+            assert_eq!(estimate.bytes, Some(head));
+            assert!(!estimate.small_dynamic_link);
+            // A second price for the head or any library would exceed the limit.
+            let mut sizes = super::PrimedSizes::new(&inputs);
+            sizes.bytes = vec![head, 0, 0, 0, 0, last, head, head, head, head];
+            assert_eq!(candidate.unwrap().fits(Some(&sizes)), fits);
+        }
+    }
+
+    #[test]
+    fn cache_check_counts_named_files_but_not_library_searches_in_the_prefix() {
+        let mut inputs = driver_inputs(6, 4);
+        inputs.swap(0, 6);
+        inputs[2].kind = InputKind::NativeFile("native".into());
+        let nominal = ESTIMATE_POLICY.nominal_library_bytes();
+        let head = 4 << 20;
+        for (total, fits) in [(super::CACHE_DIRECT_BYTES - 1, true), (super::CACHE_DIRECT_BYTES, false)] {
+            let prices = [nominal, head, total - head];
+            let (estimate, candidate) = super::estimate_priced(&inputs, false, |i| prices[i]);
+            assert_eq!(estimate.bytes, Some(total + nominal));
+            assert_eq!(candidate.is_some(), fits);
+        }
+    }
+
+    #[test]
+    fn cache_candidates_respect_shape_and_metadata_budget_without_changing_sizing() {
+        let cap = ESTIMATE_POLICY.max_stats();
+        for (files, libs, eligible) in [(5, 4, false), (7, 3, false), (cap - 4, 4, true), (cap - 3, 4, false)] {
+            let inputs = driver_inputs(files, libs);
+            let (_, candidate) = super::estimate_priced(&inputs, false, |_| 24 << 20);
+            assert_eq!(candidate.is_some(), eligible);
+        }
+        let inputs = driver_inputs(6, 4);
+        for (head, tiny, eligible) in
+            [(1 << 20, true, false), (5 << 20, false, true), (super::CACHE_DIRECT_BYTES, false, false)]
+        {
+            let (estimate, candidate) = super::estimate_priced(&inputs, false, |i| if i == 0 { head } else { 0 });
+            assert_eq!(estimate.small_dynamic_link, tiny);
+            assert_eq!(candidate.is_some(), eligible);
         }
     }
 

@@ -9,6 +9,24 @@ def byte (b : ByteArray) (i : Nat) : Nat := if h : i < b.size then b[i].toNat el
 /-- The `n` bytes at `p` as a number, lowest byte first. -/
 def num (b : ByteArray) (p n : Nat) : Nat := (List.range n).foldr (fun i v => byte b (p+i) + 256*v) 0
 
+-- Loader checks read the same headers for many symbols. Fold from the high
+-- byte down without allocating a list of offsets for each field.
+private def readField (b : ByteArray) (p : Nat) : Nat → Nat → Nat
+  | 0, v => v
+  | i+1, v => readField b p i (byte b (p+i) + 256*v)
+
+private theorem readField_eq (b : ByteArray) (p n v : Nat) :
+    (List.range n).foldr (fun i w => byte b (p+i) + 256*w) v = readField b p n v := by
+  induction n generalizing v with
+  | zero => rfl
+  | succ n ih => rw [List.range_succ, List.foldr_append, readField, List.foldr_cons, List.foldr_nil, ih]
+
+private def field (b : ByteArray) (p n : Nat) := readField b p n 0
+
+@[csimp] private theorem num_field : num = field := by
+  funext b p n
+  exact readField_eq b p n 0
+
 /-- A 64-bit number with a sign. -/
 def signed (v : Nat) : Int := if v < 2^63 then v else (v : Int) - 2^64
 
