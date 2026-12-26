@@ -555,6 +555,22 @@ The instructions are those of the linker with one thread. The first patch that u
 Programs with debug information are relinked this way by default. `--no-incremental` avoids the fault, and so does `-ffunction-sections` in the cases tried. The test is
 `a_losing_definition_does_not_get_the_name_of_one_that_the_link_left_out`.
 
+[PresentDefinitions](../verification/PresentDefinitions.lean) proves the local rule for this case, for any output or target.
+In a successful `definitions_of`, take an entry of `defined` whose section has a base in `present`. At the base plus its
+symbol value (modulo 2⁶⁴), either `image_globals` has that name directly, or `jumps` for that name pairs its global address
+with this destination (`definitions_sound`). Without a jump the global must match exactly (`direct`). A missing global or a
+wrong address without that jump leaves even `claimed` unchanged (`rejected`). A matching, unclaimed name enters both maps
+(`accepted`). Thus keeping the section for another function cannot give a losing weak copy the name of a collected winner.
+
+This is a model of the symbol loop after its filters. It assumes the Rust loop visits those symbols in order, the maps
+implement lookup and insertion by byte name, and `Provided::new` copies the section and value. For sections with no base,
+any skip, claim alone or successful claim and insertion of the symbol is allowed. The final alias check can only refuse.
+The proof takes the three tables as supplied. Interpreting them as the image requires correct section bases, global and
+jump records, and no overflow for ordinary address arithmetic. It does not establish which definition a full link chose,
+distinguish copies at the same address, or prove later publication by `names`. The Rust correspondence is tested:
+`scripts/check-relr-proof.sh` compares the Lean loop with [the actual function](../crates/bald-elf-replace-plan-definitions/tests/present.rs)
+on duplicate weak definitions, prior claims, missing and mismatched entries, jumps and wrapping addition.
+
 The same test showed one more fault, without local names. The record of a full link tells a section by its index in its file. After an edit of the file, a patch still looked
 sections up there. If the index was a root in the old file, such as a note, a later patch kept an import that nothing used any more.
 
