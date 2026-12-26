@@ -928,10 +928,10 @@ bald-macho-incr-record = { path = "crates/bald-macho-incr-record", version = "3.
 bald-macho-incr-refs = { path = "crates/bald-macho-incr-refs", version = "5.0.0" }
 bald-macho-incr-sign = { path = "crates/bald-macho-incr-sign", version = "2.0.0" }
 bald-macho-incr-slots = { path = "crates/bald-macho-incr-slots", version = "2.0.0" }
-bald-macho-incr-slots-state = { path = "crates/bald-macho-incr-slots-state", version = "3.3.0" }
+bald-macho-incr-slots-state = { path = "crates/bald-macho-incr-slots-state", version = "3.4.0" }
 bald-macho-incr-stale = { path = "crates/bald-macho-incr-stale", version = "10.0.0" }
 bald-macho-incr-gone = { path = "crates/bald-macho-incr-gone", version = "8.0.0" }
-bald-macho-incr-state = { path = "crates/bald-macho-incr-state", version = "15.3.0" }
+bald-macho-incr-state = { path = "crates/bald-macho-incr-state", version = "15.4.0" }
 bald-macho-incr-weak-stubs = { path = "crates/bald-macho-incr-weak-stubs", version = "4.0.0" }
 bald-macho-incr-tables = { path = "crates/bald-macho-incr-tables", version = "2.0.0" }
 bald-macho-incr-thunks = { path = "crates/bald-macho-incr-thunks", version = "3.0.0" }
@@ -986,7 +986,7 @@ bald-macho-sans-debug = { path = "crates/bald-macho-sans-debug", version = "1.0.
 bald-macho-section-merge = { path = "crates/bald-macho-section-merge", version = "1.0.0" }
 bald-macho-section-name = { path = "crates/bald-macho-section-name", version = "1.0.0" }
 bald-macho-section-renames = { path = "crates/bald-macho-section-renames", version = "9.0.0" }
-bald-macho-sign = { path = "crates/bald-macho-sign", version = "3.2.0" }
+bald-macho-sign = { path = "crates/bald-macho-sign", version = "3.3.0" }
 bald-macho-strtab = { path = "crates/bald-macho-strtab", version = "10.0.0" }
 bald-macho-stubs = { path = "crates/bald-macho-stubs", version = "9.0.0" }
 bald-macho-symbol-errors = { path = "crates/bald-macho-symbol-errors", version = "3.0.0" }
@@ -1061,7 +1061,7 @@ bald-output-build-id = { path = "crates/bald-output-build-id", version = "3.0.0"
 bald-output-compress = { path = "crates/bald-output-compress", version = "2.0.0" }
 bald-output-bytes = { path = "crates/bald-output-bytes", version = "2.0.0" }
 bald-output-claim = { path = "crates/bald-output-claim", version = "3.0.0" }
-bald-output-clone = { path = "crates/bald-output-clone", version = "5.4.0" }
+bald-output-clone = { path = "crates/bald-output-clone", version = "5.5.0" }
 bald-output-code-fill = { path = "crates/bald-output-code-fill", version = "4.1.0" }
 bald-output-compare = { path = "crates/bald-output-compare", version = "2.0.0" }
 bald-output-compare-policy = { path = "crates/bald-output-compare-policy", version = "2.0.0" }
