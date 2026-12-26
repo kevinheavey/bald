@@ -209,10 +209,7 @@ pub fn relocate(
         // A folded code atom is placed at its representative, where
         // another object's hints also write.
         let hints = (optimize_hints && arch == Arch::Arm64).then(|| {
-            let shared: FxHashSet<AtomId> = (folds.iter())
-                .filter(|(atom, _)| objects[atom.object().index()].sections[atom.section().index()].is_code())
-                .flat_map(|(&atom, &representative)| [atom, representative])
-                .collect();
+            let shared = folds.sharing(par);
             let weak_slots: FxHashSet<u64> = (imports.local_got.iter())
                 .filter(|(name, _)| weak_defs.contains(name))
                 .map(|(_, &address)| address)

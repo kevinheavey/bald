@@ -1,5 +1,6 @@
 use anyhow::{Context, Result};
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_macho_folds::Sharing;
 use bald_macho_name_map::NameMap;
 use rustc_hash::FxHashSet;
 
@@ -443,7 +444,7 @@ pub unsafe fn apply_optimization_hints_arm64(
     view: bald_parallel_write::SharedMut<'_, u8>,
     inputs: &HintInputs<'_>,
     objects: &[MachoObject],
-    shared: &FxHashSet<AtomId>,
+    shared: &Sharing,
 ) -> usize {
     use rayon::prelude::*;
     let (applied, deferred): (Vec<usize>, Vec<Option<Deferred>>) = par
@@ -508,7 +509,7 @@ fn apply_object(
     inputs: &HintInputs,
     oi: ObjectId,
     object: &MachoObject,
-    shared: &FxHashSet<AtomId>,
+    shared: &Sharing,
 ) -> (usize, Option<Deferred>) {
     if object.optimization_hints.is_empty() || !any_within(inputs, oi, object) {
         return (0, None);
@@ -531,7 +532,7 @@ fn apply_object(
         if !section.output.is_some_and(|(field, _)| inputs.within.contains(&field)) {
             continue;
         }
-        if !shared.is_empty() && shared.contains(&AtomId::new(oi, section.section)) {
+        if shared.contains(AtomId::new(oi, section.section)) {
             deferred.push(index);
             continue;
         }

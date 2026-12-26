@@ -129,7 +129,7 @@ pub fn record(
         same.then_some(found)
     };
     let folded: FxHashSet<AtomId> =
-        (linked.folds.iter()).flat_map(|(&atom, &representative)| [atom, representative]).collect();
+        (linked.folds.iter()).flat_map(|(atom, representative)| [atom, representative]).collect();
     let member = |name: &str, member: String, data: &[u8], archive: Option<&[u8]>| -> MemberRecord {
         let mut providers = Providers::default();
         let kind = match linked_as(name, data, archive) {

@@ -106,7 +106,10 @@ pub fn find(par: &bald_par::Par, objects: &[MachoObject], object_names: &ObjectN
     // Each object's rows only read that object: the names it refers to or
     // defines, then its atoms.
     let rows: Vec<Noted> = (par.iter(objects).enumerate()).map(|(oi, object)| scan(object, oi, object_names)).collect();
-    let count = rows.iter().flat_map(|(names, _)| names).map(|(name, _)| name.index() + 1).max().unwrap_or(0);
+    let count = (par.iter(&rows))
+        .filter_map(|(names, _)| names.iter().map(|(name, _)| name.index() + 1).max())
+        .max()
+        .unwrap_or(0);
     let names: Vec<AtomicU8> = (0..count).map(|_| AtomicU8::new(0)).collect();
     let atoms = (par.into_iter(rows))
         .map(|(noted, atoms)| {

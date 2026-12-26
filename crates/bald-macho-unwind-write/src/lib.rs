@@ -157,7 +157,7 @@ pub struct UnwindInfoInputs<'a> {
     pub base: u64,
     /// Atoms placed at another's address: a losing weak copy, or an
     /// identical function. The atom they fold into brings its own record.
-    pub folds: Option<&'a FxHashMap<bald_macho_ids::AtomId, bald_macho_ids::AtomId>>,
+    pub folds: Option<&'a bald_macho_folds::Folds>,
     /// Fold runs and write compressed pages, as `bald_macho_unwind_bound::counts` sizes the
     /// section for; regular pages otherwise, which a patch can read back.
     pub compressed: bool,

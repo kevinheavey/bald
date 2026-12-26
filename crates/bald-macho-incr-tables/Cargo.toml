@@ -23,6 +23,7 @@ bald-macho-core.workspace = true
 bald-macho-dyld.workspace = true
 bald-macho-opcodes.workspace = true
 bald-macho-finish-relocate.workspace = true
+bald-macho-folds.workspace = true
 bald-macho-ids.workspace = true
 bald-macho-incr-image.workspace = true
 bald-macho-incr-thunks.workspace = true

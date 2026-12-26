@@ -852,6 +852,7 @@ bald-macho-dependency-info = { path = "crates/bald-macho-dependency-info", versi
 bald-macho-discover = { path = "crates/bald-macho-discover", version = "7.0.0" }
 bald-macho-driver = { path = "crates/bald-macho-driver", version = "1.0.0" }
 bald-macho-archive-tentative = { path = "crates/bald-macho-archive-tentative", version = "4.0.0" }
+bald-macho-folds = { path = "crates/bald-macho-folds", version = "1.0.0" }
 bald-macho-flat-imports = { path = "crates/bald-macho-flat-imports", version = "3.0.0" }
 bald-macho-output-early = { path = "crates/bald-macho-output-early", version = "2.0.0" }
 bald-macho-parent-umbrella = { path = "crates/bald-macho-parent-umbrella", version = "1.0.0" }

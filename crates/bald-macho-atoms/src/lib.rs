@@ -1,4 +1,4 @@
-use bald_macho_ids::{AtomId, InputSectionId};
+use bald_macho_ids::InputSectionId;
 use bald_macho_input::{MachoObject, MachoSection};
 use bald_macho_read::pairs::paired_relocations;
 use bald_macho_types::{
@@ -7,7 +7,6 @@ use bald_macho_types::{
     X86_64_RELOC_SIGNED, X86_64_RELOC_SIGNED_1, X86_64_RELOC_SIGNED_2, X86_64_RELOC_SIGNED_4, X86_64_RELOC_SUBTRACTOR,
 };
 use rayon::prelude::*;
-use rustc_hash::FxHashMap;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum IcfMode {
@@ -29,7 +28,7 @@ impl IcfMode {
 }
 
 /// Folded atom -> the representative whose output bytes it shares.
-pub type Folds = FxHashMap<AtomId, AtomId>;
+pub type Folds = bald_macho_folds::Folds;
 
 /// Whether a section may be cut into atoms for identical-code folding.
 ///

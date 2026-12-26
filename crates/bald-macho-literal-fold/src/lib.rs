@@ -121,8 +121,8 @@ fn fold_impl<'a>(
     let pairs: Vec<(AtomId, AtomId)> = (par.iter(&groups))
         .flat_map_iter(|&group| duplicates(group, content).map(|(key, other)| (atom(key), atom(other))))
         .collect();
-    let mut folds = Folds::with_capacity_and_hasher(pairs.len(), Default::default());
-    folds.extend(pairs);
+    let mut folds = Folds::of_objects(par, objects.iter().map(|object| object.sections.len()));
+    folds.extend_unique(par, &pairs);
     if par.iter(objects).any(|object| object.sections.iter().any(|section| section.sectname == "__cfstring")) {
         fold_cfstrings(objects, &mut folds);
     }

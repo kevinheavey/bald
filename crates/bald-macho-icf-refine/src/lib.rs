@@ -9,7 +9,7 @@ pub fn fold(par: &bald_par::Par, objects: &[MachoObject], candidates: Candidates
     let atoms = candidates.atoms();
     let prepared = candidates.prepared();
     let unwind = candidates.unwind_by_object();
-    let mut folds = Folds::default();
+    let mut folds = Folds::of_objects(par, objects.iter().map(|object| object.sections.len()));
     let has_plain = unwind.iter().any(|object| !object.plain.is_empty());
     let coarse = vec![0; atoms.len()];
     let (initial, _) = {
@@ -75,7 +75,6 @@ pub fn fold(par: &bald_par::Par, objects: &[MachoObject], candidates: Candidates
             },
         )
     };
-    folds.reserve(classes.iter().enumerate().filter(|&(i, &representative)| i != representative as usize).count());
     for (i, &representative) in classes.iter().enumerate() {
         if i != representative as usize {
             folds.insert(atoms[i], atoms[representative as usize]);
