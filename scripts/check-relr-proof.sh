@@ -587,6 +587,12 @@ link_mir=$!
     lean -DwarningAsError=true --run verification/LinkLayoutExamples.lean
 ) &
 codec=$!
+# Check the claims and returned definitions of the actual planner against the Lean loop.
+lean -DwarningAsError=true --run verification/PresentDefinitions.lean > "$out/present.lean.txt"
+cargo test --locked -p bald-elf-replace-plan-definitions --test present -- --nocapture |
+    grep '^present ' > "$out/present.rust.txt"
+diff -u "$out/present.lean.txt" "$out/present.rust.txt"
+
 text_check="$PWD/verification/RelrValidateText.lean"
 (cd "$out" && lean -DwarningAsError=true "$text_check")
 python3 verification/relr_native.py
