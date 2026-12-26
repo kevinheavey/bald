@@ -89,6 +89,21 @@ cp "$harness" "$root/opt/bald/deps/elf_shared"
 cp "$profile/bald" "$root/opt/bald/bald"
 copy_deps "$harness"
 copy_deps "$profile/bald"
+# The guest has no Rust compiler. A test compiles this one program, so give it
+# the host's build of the same source.
+probe="$(dirname "$0")/../crates/bald-test-support-dynamic/src/fixtures/loader_probe.rs"
+rustc --edition=2024 --crate-name=loader_probe "$probe" -o "$root/opt/bald/loader-probe"
+copy_deps "$root/opt/bald/loader-probe"
+cat > "$root/opt/bald/rustc" <<'RUSTC'
+#!/bin/sh
+case "$*" in
+*' --crate-name=loader_probe '*' -o '*) ;;
+*) echo "the guest has no rustc for: $*" >&2; exit 1 ;;
+esac
+for output; do :; done
+exec /usr/bin/busybox cp /opt/bald/loader-probe "$output"
+RUSTC
+chmod +x "$root/opt/bald/rustc"
 sha256sum "$harness" "$profile/bald" > "$work/binaries.sha256"
 cat > "$ramfs/init" <<'INIT'
 #!/bin/sh
@@ -109,6 +124,7 @@ export PATH=/usr/bin
 # The tests link `ld.bfd` to bald in this directory beside it, on a read-only mount.
 /usr/bin/busybox mount -t tmpfs tmpfs /opt/bald/bald-bfd-driver
 export TMPDIR=/tmp
+export RUSTC=/opt/bald/rustc
 # As .cargo/config.toml sets for cargo-run tests.
 export BALD_INTERNAL_REPLACE_SPACING=0 BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL=0
 echo BALD_KERNEL_RELEASE=$(/usr/bin/busybox uname -r)
