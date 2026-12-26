@@ -6,6 +6,7 @@
 
 mod corpus;
 mod harness;
+mod messages;
 
 use bald_test_support_base::elf_tools::available;
 use bald_test_support_drivers::write_fixture;

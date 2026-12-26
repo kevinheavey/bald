@@ -42,17 +42,28 @@ if $lean_only; then
     [[ $? == 1 ]] || fail "--lean-only requires staged changes"
 fi
 
-guards() {
-    local check
-    for check in "$@"; do
-        echo "check-before-commit: $check"
-        python3 "scripts/$check.py" || fail "$check"
-    done
+guard() {
+    echo "check-before-commit: $1"
+    python3 "scripts/$1.py" || fail "$1"
 }
 
-plans() {
-    guards check-publish-deps check-git-size check-lockfiles check-skip-messages check-test-runners check-lean-sorry
+# Keep successful unittest output quiet, but show the actual failure.
+unit_test() {
+    local output
+    if ! output=$(python3 "scripts/$1.py" 2>&1); then
+        echo "$output" >&2
+        fail "$1"
+    fi
+}
 
+catalogs() {
+    # An edit to a line that a mutation of the Lean catalogs replaces fails this.
+    echo "check-before-commit: check-crates-aeneas --check"
+    python3 scripts/check-crates-aeneas.py --check || fail "the catalogs of scripts/check-crates-aeneas.py"
+    unit_test test_crates_aeneas
+}
+
+kani_plan() {
     # Moving a function that a roadmap links to fails this.
     echo "check-before-commit: check-kani-plan"
     if ! plan=$(scripts/check-kani-plan.sh 2>&1); then
@@ -61,16 +72,8 @@ plans() {
     fi
 }
 
-catalogs() {
-    # An edit to a line that a mutation of the Lean catalogs replaces fails this.
-    echo "check-before-commit: check-crates-aeneas --check"
-    python3 scripts/check-crates-aeneas.py --check || fail "the catalogs of scripts/check-crates-aeneas.py"
-    python3 scripts/test_crates_aeneas.py 2> /dev/null || fail "scripts/test_crates_aeneas.py"
-}
-
 proofs() {
-    python3 scripts/test_changed_proofs.py 2> /dev/null || fail "scripts/test_changed_proofs.py"
-    python3 scripts/test_unshown.py 2> /dev/null || fail "scripts/test_unshown.py"
+    unit_test test_changed_proofs
 
     # Only a note: whether the generated programs changed takes a build and the Aeneas fork to see.
     for branch in proofs main; do
@@ -82,25 +85,50 @@ proofs() {
     done
 }
 
-# The source scans, workspace metadata, catalogs and proof tests read the
-# checkout independently. The tests make their edits in temporary trees.
-# Keep the groups bounded and join every child before release or cargo test.
-format_log=$(mktemp) || fail "format log"
-trap 'rm -f "$format_log"' EXIT
+# Four workers plus formatting. Start the long checks first, then let the
+# next free worker take the plan (which has its own parallelism) and share
+# out the remaining scans. The tests make their edits in temporary trees.
+worker() {
+    "$@" || fail "$*"
+    local check
+    for check in check-kani-plan check-path-attributes check-include-macros check-publish-deps \
+        check-skip-messages check-pub-use check-test-runners check-lean-sorry check-wildcard-imports check-git-size \
+        check-env-reads check-rayon-in-once check-crate-size; do
+        # mkdir is atomic even on systems with Bash 3 (no wait -n).
+        [[ -d $jobs/$check ]] && continue
+        if ! mkdir "$jobs/$check" 2>/dev/null; then
+            [[ -d $jobs/$check ]] && continue
+            fail "cannot claim $check"
+        fi
+        if [[ $check == check-kani-plan ]]; then
+            kani_plan
+        else
+            guard "$check"
+        fi
+    done
+}
+
+jobs=$(mktemp -d) || fail "check directory"
+format_log=$jobs/format
+# Drain outstanding jobs even if a signal interrupts a wait.
+trap 'wait; rm -rf "$jobs"' EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
 python3 scripts/check-format.py >"$format_log" 2>&1 &
 format=$!
-guards check-crate-size check-wildcard-imports check-path-attributes check-include-macros \
-    check-env-reads check-pub-use check-rayon-in-once &
-scans=$!
-plans &
-plan_checks=$!
-catalogs &
+worker unit_test test_unshown &
+unshown=$!
+worker guard check-lockfiles &
+metadata=$!
+worker catalogs &
 catalog_checks=$!
-proofs &
+worker proofs &
 proof_checks=$!
 
 failed=false
-for pid in "$scans" "$plan_checks" "$catalog_checks" "$proof_checks"; do
+for pid in "$unshown" "$metadata" "$catalog_checks" "$proof_checks"; do
     wait "$pid" || failed=true
 done
 echo "check-before-commit: check-format"

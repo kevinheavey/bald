@@ -13,10 +13,12 @@ fn names_with_several_classes_get_the_sections_they_had() {
     };
     for round in 0..40 {
         let (names, default) = ([4, 300, 900][round % 3], round % 2 == 0);
-        let (mut expected, mut actual, mut repeated) = (OutSecs::default(), OutSecs::default(), Repeated::default());
+        let inserted = round % 4 < 2;
+        let secs = || OutSecs { append_descriptions: inserted, ..OutSecs::default() };
+        let (mut expected, mut actual, mut repeated) = (secs(), secs(), Repeated::default());
         for step in 0..3000 {
             let name = match next(20) {
-                0 => String::from([".text", ".data", ".bss", ".init_array", ".comment"][next(5)]),
+                0 => String::from([".text", ".data", ".bss", ".init_array", ".comment", ".dynamic"][next(6)]),
                 _ => format!("sec{}", next(names)),
             };
             let (name, flags) =
@@ -56,16 +58,19 @@ fn names_with_several_classes_get_the_sections_they_had() {
 #[test]
 fn many_names_with_two_classes() {
     const NAMES: usize = 200_000;
-    let (mut out, mut repeated) = (OutSecs::default(), Repeated::default());
-    for _ in 0..2 {
-        for index in 0..NAMES {
-            let name = format!("sec{index}");
-            for (at, kind) in [SHT_PROGBITS, SHT_NOBITS].into_iter().enumerate() {
-                let input = (name.as_bytes(), SHF_ALLOC, kind);
-                let id = repeated.section(&mut out, input, true, |out| out.get_default_sec(input.0, input.1, kind));
-                assert_eq!(id.index(), 2 * index + at);
+    // With an INSERT script too.
+    for append_descriptions in [false, true] {
+        let (mut out, mut repeated) = (OutSecs { append_descriptions, ..OutSecs::default() }, Repeated::default());
+        for _ in 0..2 {
+            for index in 0..NAMES {
+                let name = format!("sec{index}");
+                for (at, kind) in [SHT_PROGBITS, SHT_NOBITS].into_iter().enumerate() {
+                    let input = (name.as_bytes(), SHF_ALLOC, kind);
+                    let id = repeated.section(&mut out, input, true, |out| out.get_default_sec(input.0, input.1, kind));
+                    assert_eq!(id.index(), 2 * index + at);
+                }
             }
         }
+        assert_eq!(out.secs.len(), 2 * NAMES);
     }
-    assert_eq!(out.secs.len(), 2 * NAMES);
 }

@@ -22,7 +22,9 @@ pub fn collect(
         serial,
         |par| {
             if unwind {
-                bald_eh_frame::collect_with_policy(par, diagnostics, files, resolution, placements, policy)
+                let eh = bald_eh_frame::collect_with_policy(par, diagnostics, files, resolution, placements, policy);
+                diagnostics.report_later();
+                eh
             } else {
                 Ok(Default::default())
             }

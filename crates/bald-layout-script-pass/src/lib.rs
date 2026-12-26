@@ -287,8 +287,9 @@ fn assign(
     let mut common_block = None;
     let mut merge_bases = Vec::new();
     let empty_retention = bald_script_empty_policy::Retention::with_provided(sc, provided);
+    let most = std::cell::LazyCell::new(|| bald_layout_script_replay::rounds::most(sc, plans));
     let mut round = 0;
-    while round < 32 || round < bald_layout_script_replay::rounds::most(sc, plans) {
+    while round < 32 || round < *most {
         round += 1;
         refresh_objsyms(&mut objsyms, placements);
         bald_layout_script_state::refresh_merged_symbols(&mut objsyms, &merge_bases);
@@ -650,8 +651,9 @@ pub fn symbols(
         .map(|i| (i, outsecs[i].size));
     let mut previous: Option<PassResult> = None;
     let mut placed = bald_layout_script_empty::snapshots(outsecs);
+    let most = std::cell::LazyCell::new(|| bald_layout_script_replay::rounds::most(inputs.sections, plans));
     let mut round = 0;
-    while round < 32 || round < bald_layout_script_replay::rounds::most(inputs.sections, plans) {
+    while round < 32 || round < *most {
         round += 1;
         if let Some((i, size)) = bss {
             let end = outsecs[i]

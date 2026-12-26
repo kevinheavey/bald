@@ -2,6 +2,8 @@
 //! names none, so an edit recompiles only the modules it reaches rather
 //! than all of them. It sits beside the relink cache, so `BALD_CACHE=0`
 //! means none, and the cache bald chose is pruned with [`POLICY`].
+pub mod checks;
+
 use std::path::{Path, PathBuf};
 
 /// LLVM's pruning syntax: a week unused, and at most a tenth of the free
@@ -21,6 +23,20 @@ pub fn beside_as(wants: bool, relink_cache: Option<&Path>, suffix: &str) -> Opti
     let directory = bald_input_cache_io::side_file(relink_cache.filter(|_| wants)?, suffix);
     std::fs::create_dir_all(&directory).ok()?;
     Some(directory)
+}
+
+/// Whether compilers can keep `size` bytes of objects in Bald's own cache at
+/// `directory`. LLVM ends the process when they cannot.
+pub fn has_room(directory: &Path, size: u64) -> bool {
+    // The disk may give a file blocks that the user's quota does not.
+    let probe = directory.join(format!("bald-probe-{}", std::process::id()));
+    let written = bald_input_cache_io::write_regular(&probe, &[1; 1 << 16]).is_ok();
+    let _ = std::fs::remove_file(&probe);
+    #[cfg(unix)]
+    let free = rustix::fs::statvfs(directory).map_or(u64::MAX, |disk| disk.f_bavail.saturating_mul(disk.f_frsize));
+    #[cfg(not(unix))]
+    let free = u64::MAX;
+    written && free > size.saturating_add(1 << 20)
 }
 
 /// Whether an option makes the backend report on, or write a file for, each

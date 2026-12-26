@@ -126,17 +126,29 @@ pub fn forward<T: Copy + Eq + std::hash::Hash>(pairs: Vec<(T, T)>) -> Vec<(T, T)
     order.into_iter().chain(rest).map(|index| pairs[index]).collect()
 }
 
-/// What each alias refers to in the end, as an alias may name another. A full
-/// link rejects cycles; this only ends on one.
+/// What each alias refers to in the end, as an alias may name another. A
+/// cycle has no end: its names stand for themselves, and what leads to it
+/// for the first of them it meets.
 pub fn targets(aliases: &[(String, String)]) -> FxHashMap<&str, &str> {
     let mut targets: FxHashMap<&str, &str> =
         aliases.iter().map(|(real, alias)| (alias.as_str(), real.as_str())).collect();
-    let count = targets.len();
     for (_, alias) in aliases {
         let mut end = alias.as_str();
-        for _ in 0..count {
-            let Some(&real) = targets.get(end) else { break };
+        // Brent's search: a name on a cycle meets the last one marked again.
+        let (mut mark, mut steps, mut limit) = (end, 0usize, 1usize);
+        while let Some(&real) = targets.get(end).filter(|&&real| real != end) {
             end = real;
+            if end == mark {
+                while let Some(real) = targets.get_mut(end).filter(|real| **real != end) {
+                    end = std::mem::replace(real, end);
+                }
+                (end, mark, steps, limit) = (alias, alias, 0, 1);
+                continue;
+            }
+            steps += 1;
+            if steps == limit {
+                (mark, steps, limit) = (end, 0, limit * 2);
+            }
         }
         // Later aliases may share the chain: point all of it at its end.
         let mut at = alias.as_str();

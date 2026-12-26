@@ -5,10 +5,10 @@ use std::borrow::Cow;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// Raw state version shared by the encoder and its optional PE32 container.
-pub const STATE_MAGIC: &[u8; 8] = b"BPEINCSY";
-pub const PSEUDO_STATE_MAGIC: &[u8; 8] = b"BPEINCPX";
-pub const ORDERED_STATE_MAGIC: &[u8; 8] = b"BPEINCOX";
-pub const ORDERED_PSEUDO_STATE_MAGIC: &[u8; 8] = b"BPEINCOU";
+pub const STATE_MAGIC: &[u8; 8] = b"BPEINCSZ";
+pub const PSEUDO_STATE_MAGIC: &[u8; 8] = b"BPEINCPY";
+pub const ORDERED_STATE_MAGIC: &[u8; 8] = b"BPEINCOY";
+pub const ORDERED_PSEUDO_STATE_MAGIC: &[u8; 8] = b"BPEINCOV";
 pub fn has_order(bytes: &[u8]) -> bool {
     matches!(bytes.get(..8), Some(magic) if magic == ORDERED_STATE_MAGIC || magic == ORDERED_PSEUDO_STATE_MAGIC)
 }

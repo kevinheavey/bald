@@ -142,3 +142,25 @@ fn library_names_follow_llvm() {
     }
     assert_eq!(bald_itanium_demangle::demangle_llvm(b"_ZZ1gvE1x_"), None);
 }
+
+/// Reading each argument used to copy the list of those before it: minutes for these.
+#[test]
+fn many_template_arguments() {
+    let named = |argument: &str, count: usize| format!("_Z1fI{}EvT_T0_", argument.repeat(count));
+    let short = bald_itanium_demangle::demangle_llvm(named("i", 3).as_bytes());
+    assert_eq!(short.as_deref(), Some("void f<int, int, int>(int, int)"));
+    // The printer gives up on lists this long.
+    assert_eq!(bald_itanium_demangle::demangle_llvm(named("PFviE", 1_000_000).as_bytes()), None);
+}
+
+/// The parameters of a generic lambda leave the template arguments around it readable.
+#[test]
+fn levels_survive_what_a_type_reads() {
+    for (symbol, expected) in [
+        ("_Z1fIicEvZ1gvEUlT_E_T0_", "void f<int, char>(g()::'lambda'(auto), char)"),
+        ("_Z1fIicEvPFvZ1gvEUlT_E_ET0_", "void f<int, char>(void (*)(g()::'lambda'(auto)), char)"),
+        ("_Z1fIicEvZ1gvEUlTyT_E_T0_", "void f<int, char>(g()::'lambda'<typename $T>($T), char)"),
+    ] {
+        assert_eq!(bald_itanium_demangle::demangle_llvm(symbol.as_bytes()).as_deref(), Some(expected), "{symbol}");
+    }
+}

@@ -278,6 +278,20 @@ mod tests {
     use bald_macho_types::{CPU_TYPE_ARM64, N_EXT, N_UNDF, Nlist64, RelocationInfo};
 
     #[test]
+    fn many_places_of_an_object_without_debug_information() {
+        // Minutes if each place looks for it among all the atoms.
+        const ATOMS: usize = 150_000;
+        let mut object = MachoObject::empty(CPU_TYPE_ARM64);
+        object.name = "a.o".into();
+        object.sections = (0..ATOMS).flat_map(|_| MachoObject::empty(CPU_TYPE_ARM64).sections).collect();
+        let objects = [object];
+        let mut places = places::Places::new(&objects, false);
+        for section in 0..ATOMS {
+            assert_eq!(places.reference(0, section, 4), "a.o:(__TEXT,__text+0x4)");
+        }
+    }
+
+    #[test]
     fn every_object_can_miss_a_name_of_its_own() {
         // Slow if each object costs a table of all names.
         const OBJECTS: usize = 30_000;

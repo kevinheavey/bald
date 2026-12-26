@@ -17,6 +17,7 @@ bald-elf-replace-eh.workspace = true
 bald-elf-types.workspace = true
 bald-gc-edges.workspace = true
 bald-binary-read.workspace = true
+bald-input-cache-check.workspace = true
 bald-input-cache-io.workspace = true
 bytemuck.workspace = true
 memmap2.workspace = true

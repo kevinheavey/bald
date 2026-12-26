@@ -49,8 +49,8 @@ pub fn run_lto<'link>(
     let wants_cache =
         request.incremental && request.options.lto_cache.is_none() && !settings.adapter.emit_llvm && !reports;
     let chosen_cache = bald_lto_cache_dir::beside(wants_cache && !index_only, input_context.cache_read().cache_path());
-    if chosen_cache.is_some() && settings.adapter.cache_policy.is_none() {
-        settings.adapter.cache_policy = Some(bald_lto_cache_dir::POLICY.to_owned());
+    if chosen_cache.is_some() {
+        settings.adapter.use_own_cache();
     }
     // Archive members load in the order references ask for them, not the order
     // they stand in, so any member may need its place in the read order.

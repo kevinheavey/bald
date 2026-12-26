@@ -1,6 +1,6 @@
 pub mod fallback;
 use bald_coff::CoffObject;
-use bald_coff_types::{IMAGE_SCN_CNT_CODE, IMAGE_SCN_MEM_EXECUTE, IMAGE_SYM_CLASS_EXTERNAL, Symbol};
+use bald_coff_types::{IMAGE_SCN_CNT_CODE, IMAGE_SCN_MEM_EXECUTE, IMAGE_SYM_CLASS_EXTERNAL};
 use bald_par::ParIteratorExt;
 use bald_pe_incr_model::{ObjectDetail, ObjectOrigin, ObjectState, OutputState, Pinned, Resolved, SectionState};
 use bald_pe_incr_record_types::Inputs;
@@ -618,39 +618,44 @@ fn chain_bits<'o>(object: &'o CoffObject<'_>, names: &FxHashSet<&[u8]>) -> impl 
     bits.into_iter()
 }
 
-/// Each object loaded on demand that exports names (`all` do, or by directive), what it
-/// defines, and the other objects that refer to that but `weak`ly, which loads none.
+/// The objects loaded on demand that export names (`all` do, or by directive), what they
+/// define, and the objects that refer to that but `weak`ly, which loads none.
 fn exporters(
     par: &bald_par::Par,
     inputs: &Inputs<'_, '_>,
     refs: &[(u64, u32)],
     all: bool,
     weak: &[(u32, u128)],
-) -> Vec<bald_pe_incr_state::state::Exporter> {
+) -> bald_pe_incr_state::state::Exporters {
     let exports = |object: &CoffObject<'_>| {
         all || object.directive_values(bald_coff_directive_option::DirectiveOption::Export).next().is_some()
     };
-    par.iter(inputs.objects)
+    let mut defined: Vec<(u64, u128, u32)> = par
+        .iter(inputs.objects)
         .enumerate()
         .filter(|(_, object)| ObjectOrigin::of(object).on_demand() && exports(object))
-        .map(|(oi, object)| {
-            let defined = |s: &Symbol| s.storage_class == IMAGE_SYM_CLASS_EXTERNAL && s.section_number > 0;
-            let (mut users, mut keys) = (Vec::new(), Vec::new());
-            for name in object.symbols.iter().filter(defined).map(|s| object.symbol_name(&s)) {
-                let (hash, key) = (fx(name), name_key(name));
-                let start = refs.partition_point(|r| r.0 < hash);
-                users.extend(
-                    (refs[start..].iter().take_while(|r| r.0 == hash).map(|r| r.1))
-                        .filter(|&user| user != u32::MAX && user as usize != oi)
-                        .filter(|&user| weak.binary_search(&(user, key)).is_err()),
-                );
-                keys.push(key);
-            }
-            users.sort_unstable();
-            users.dedup();
-            (oi as u32, keys, Some(users))
+        .flat_map_iter(|(oi, object)| {
+            (object.symbols.iter())
+                .filter(|s| s.storage_class == IMAGE_SYM_CLASS_EXTERNAL && s.section_number > 0)
+                .map(|s| object.symbol_name(&s))
+                .map(move |name| (fx(name), name_key(name), oi as u32))
         })
-        .collect()
+        .collect();
+    par.sort_unstable(&mut defined);
+    let mut exporters = bald_pe_incr_state::state::Exporters::default();
+    for name in defined.chunk_by(|a, b| (a.0, a.1) == (b.0, b.1)) {
+        let (hash, key, _) = name[0];
+        let at = exporters.names.len() as u32;
+        exporters.defines.extend(name.iter().map(|&(_, _, object)| (object, at)));
+        let start = refs.partition_point(|r| r.0 < hash);
+        exporters.users.extend(
+            (refs[start..].iter().take_while(|r| r.0 == hash).map(|r| r.1))
+                .filter(|&user| user != u32::MAX && weak.binary_search(&(user, key)).is_err()),
+        );
+        exporters.names.push((key, exporters.users.len() as u32));
+    }
+    par.sort_unstable(&mut exporters.defines);
+    exporters
 }
 
 /// Section names a merge sent to an output section of another name.

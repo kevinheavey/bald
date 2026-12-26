@@ -148,6 +148,8 @@ pub struct Diagnostics {
     /// `--warn-backrefs`, and the `--warn-backrefs-exclude` globs.
     backrefs: AtomicBool,
     backrefs_exclude: Mutex<Vec<String>>,
+    /// See [`Self::warn_later`].
+    later: Mutex<Vec<(u64, String)>>,
 }
 
 /// GNU force_make_executable lets a completed ELF link publish even after fatal warnings.
@@ -173,6 +175,7 @@ impl Default for Diagnostics {
             error_limit: AtomicUsize::new(20),
             backrefs: AtomicBool::new(false),
             backrefs_exclude: Mutex::new(Vec::new()),
+            later: Mutex::new(Vec::new()),
         }
     }
 }
@@ -182,6 +185,23 @@ impl Diagnostics {
     /// warning going through this value.
     pub fn warn(&self, what: std::fmt::Arguments<'_>) {
         self.warn_with_dependency(what, WarningDependency::Unknown);
+    }
+
+    /// A warning from parallel work: [`Self::report_later`] prints these in
+    /// the order of `position`, not in that of the threads.
+    #[cold]
+    pub fn warn_later(&self, position: u64, what: std::fmt::Arguments<'_>) {
+        let text = what.to_string();
+        self.later.with(move |later| later.push((position, text)));
+    }
+
+    /// Report what one stretch of parallel work gave to [`Self::warn_later`].
+    pub fn report_later(&self) {
+        let mut later = self.later.with(std::mem::take);
+        later.sort_by_key(|&(position, _)| position);
+        for (_, text) in later {
+            self.warn(format_args!("{text}"));
+        }
     }
 
     pub fn warn_with_dependency(&self, what: std::fmt::Arguments<'_>, dependency: WarningDependency) {

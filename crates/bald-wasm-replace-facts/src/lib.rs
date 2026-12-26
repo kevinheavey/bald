@@ -67,8 +67,17 @@ pub fn interface(object: &Object<'_>) -> Vec<u64> {
         // Sorting the interface must not erase the input and tie order.
         hash(&[b"ctor", object.name.as_bytes(), &ordinal.to_le_bytes(), &priority.to_le_bytes(), name(symbol)])
     });
-    let function =
-        |i| object.symbols.iter().find(|s| s.kind == 0 && !s.undefined() && s.index == i).map_or("", |s| s.name);
+    // A function has its first symbol's name. A few exports look for theirs.
+    let functions = || object.symbols.iter().filter(|s| s.kind == 0 && !s.undefined());
+    let names: Option<HashMap<u32, &str>> = (object.exports.len() > 8).then(|| {
+        let mut names = HashMap::new();
+        functions().for_each(|s| _ = names.entry(s.index).or_insert(s.name));
+        names
+    });
+    let function = |i| match &names {
+        Some(names) => names.get(&i).copied().unwrap_or_default(),
+        None => functions().find(|s| s.index == i).map_or("", |s| s.name),
+    };
     let exports = (object.exports.iter()).map(|(e, i)| hash(&[b"export", e.as_bytes(), function(*i).as_bytes()]));
     // WASM_SYM_EXPORTED.
     let exported = (object.symbols.iter())

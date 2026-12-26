@@ -16,6 +16,13 @@ fn entries(dir: &Path) -> usize {
     })
 }
 
+/// The objects cached under `dir`.
+fn objects_in(dir: &Path) -> Vec<std::path::PathBuf> {
+    let found = std::fs::read_dir(dir).unwrap().map(|entry| entry.unwrap().path());
+    let nested = found.map(|path| if path.is_dir() { objects_in(&path) } else { vec![path] });
+    nested.flatten().filter(|path| path.to_str().unwrap().contains("llvmcache-")).collect()
+}
+
 #[test]
 fn incremental_pe_macho_and_wasm_thinlto_links_keep_a_cache() {
     let Some(helper) = native_helper(Path::new(env!("CARGO_BIN_EXE_bald"))) else {
@@ -71,6 +78,20 @@ fn incremental_pe_macho_and_wasm_thinlto_links_keep_a_cache() {
         link(output, &["--incremental"]);
         let chosen = cache(output);
         assert!(entries(&chosen) >= 2, "{output}: both modules are cached");
+        // A damaged entry costs a recompile, and never the link.
+        let whole = std::fs::read(path(output)).unwrap();
+        for damage in [0, 100, usize::MAX] {
+            for entry in objects_in(&chosen) {
+                let mut bytes = std::fs::read(&entry).unwrap();
+                bytes.truncate(damage);
+                bytes.iter_mut().skip(200).take(8).for_each(|byte| *byte ^= 1);
+                std::fs::write(entry, bytes).unwrap();
+            }
+            // The unchanged link would not compile at all.
+            std::fs::remove_file(path(output)).unwrap();
+            link(output, &["--incremental"]);
+            assert!(std::fs::read(path(output)).unwrap() == whole, "{output}: entries damaged at {damage}");
+        }
         link(&format!("plain-{output}"), &[]);
         assert!(!cache(&format!("plain-{output}")).exists(), "only --incremental keeps one");
         std::fs::create_dir(path("named")).unwrap();

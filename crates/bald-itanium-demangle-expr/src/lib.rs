@@ -169,7 +169,25 @@ fn local_name_with<const LLVM: bool>(p: &mut Parser<'_>) -> R<Id> {
         return None;
     }
     let levels = LLVM.then(|| std::mem::take(&mut p.context.levels));
-    let name = if p.peek() == b's' {
+    let name = local_entity::<LLVM>(p);
+    if let Some(levels) = levels {
+        p.context.levels = levels;
+    }
+    let name = name?;
+    // The function's return type would read as the local entity's.
+    if !LLVM
+        && p.tree.kind(function) == Kind::TypedName
+        && let Some(ft) = p.tree.right(function)
+        && p.tree.kind(ft) == Kind::FunctionType
+    {
+        p.tree.node_mut(ft).left = None;
+    }
+    Some(p.add(Kind::LocalName, Some(function), Some(name)))
+}
+
+/// What a local name names in its function.
+fn local_entity<const LLVM: bool>(p: &mut Parser<'_>) -> R<Id> {
+    Some(if p.peek() == b's' {
         p.pos += 1;
         p.discriminator()?;
         p.tree.static_name(StaticName::Name, "string literal")
@@ -186,19 +204,7 @@ fn local_name_with<const LLVM: bool>(p: &mut Parser<'_>) -> R<Id> {
             Some(num) if !LLVM => p.tree.numbered(Numbered::DefaultArg(name), num),
             _ => name,
         }
-    };
-    if let Some(levels) = levels {
-        p.context.levels = levels;
-    }
-    // The function's return type would read as the local entity's.
-    if !LLVM
-        && p.tree.kind(function) == Kind::TypedName
-        && let Some(ft) = p.tree.right(function)
-        && p.tree.kind(ft) == Kind::FunctionType
-    {
-        p.tree.node_mut(ft).left = None;
-    }
-    Some(p.add(Kind::LocalName, Some(function), Some(name)))
+    })
 }
 
 fn special_name(p: &mut Parser<'_>) -> R<Id> {

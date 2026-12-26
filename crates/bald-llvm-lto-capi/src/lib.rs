@@ -21,8 +21,10 @@ use bald_llvm_lto_core::{
     LtoModule, Module, Owned,
 };
 use bald_llvm_lto_types::{CompileOptions, ModuleMetadata};
+use bald_lto_cache_dir::checks::{Checks, digest};
 use std::ffi::{CString, c_char, c_int, c_void};
 use std::mem::ManuallyDrop;
+use std::path::{Path, PathBuf};
 
 type LtoCodeGen = *mut c_void;
 /// Position-independent, which is the only code macOS executes.
@@ -48,13 +50,13 @@ struct ObjectBuffer {
 
 /// Compile `modules`, each with its libLTO metadata, to native objects, keeping every symbol in `preserve`.
 /// `cache_policy`, in LLVM's `parseCachePruningPolicy` syntax, prunes the
-/// ThinLTO cache.
+/// ThinLTO cache. With `own_cache` Bald chose that cache, not the command line.
 pub fn compile(
     lib: &Lib,
     modules: &[(&[u8], &ModuleMetadata)],
     preserve: &[&[u8]],
     options: CompileOptions<'_>,
-    cache_policy: Option<&str>,
+    (cache_policy, own_cache): (Option<&str>, bool),
 ) -> Result<Vec<Vec<u8>>> {
     let operation = bald_llvm_lto_core::runtime::operation();
     let handle = lib.handle();
@@ -121,7 +123,14 @@ pub fn compile(
         let mut cross = thin_undefined.clone();
         cross.extend(shared_thin);
         cross.extend(in_assembly);
-        objects.extend(compile_thin(lib, handle, thin, (&keep, &cross), options, cache_policy)?);
+        let compile =
+            |cache: Option<&Path>| compile_thin(lib, handle, thin, (&keep, &cross), options, (cache, cache_policy));
+        let cache = options.cache_dir.map(|directory| cache_path(lib, directory, options)).transpose();
+        objects.extend(if own_cache {
+            checked(&cache.unwrap_or(None), thin, compile)
+        } else {
+            compile(cache?.as_deref())
+        }?);
     }
     Ok(objects)
 }
@@ -261,13 +270,34 @@ fn compile_full(
     }
 }
 
+/// `compile` with the cache Bald chose: use no object of a damaged entry, and
+/// no cache at all where the disk has no room for it.
+fn checked(
+    cache: &Option<PathBuf>,
+    modules: &[&[u8]],
+    compile: impl Fn(Option<&Path>) -> Result<Vec<Vec<u8>>>,
+) -> Result<Vec<Vec<u8>>> {
+    let bitcode = modules.iter().map(|module| module.len() as u64).sum();
+    if let Some(cache) = cache.as_deref().filter(|cache| bald_lto_cache_dir::has_room(cache, bitcode)) {
+        let mut checks = Checks::open(cache);
+        // The second time compiles what a removed entry held.
+        for _ in 0..2 {
+            let objects = compile(Some(cache))?;
+            if checks.settle(&objects.iter().map(|object| digest(object)).collect::<Vec<_>>()) {
+                return Ok(objects);
+            }
+        }
+    }
+    compile(None)
+}
+
 fn compile_thin(
     lib: &Lib,
     handle: &DynamicLibrary,
     modules: &[&[u8]],
     (preserve, cross_references): (&[CString], &[Vec<u8>]),
     options: CompileOptions<'_>,
-    cache_policy: Option<&str>,
+    (cache, cache_policy): (Option<&Path>, Option<&str>),
 ) -> Result<Vec<Vec<u8>>> {
     if bald_execution::maximum().is_some() {
         return Err(bald_error::unsupported(
@@ -287,7 +317,7 @@ fn compile_thin(
     let identifiers: Vec<CString> = (0..modules.len())
         .map(|index| CString::new(format!("bald-module-{index}")))
         .collect::<std::result::Result<_, _>>()?;
-    let cache = options.cache_dir.map(|directory| cache_path(lib, directory, options)).transpose()?;
+    let cache = cache.map(|path| CString::new(path.as_os_str().as_encoded_bytes())).transpose()?;
     let generator = Owned::generator(lib, Generator::Thin)?;
     set_cpu::<true>(handle, generator.raw(), options)?;
     let length = |bytes: &[u8]| c_int::try_from(bytes.len()).context("ThinLTO input too large");
@@ -401,7 +431,7 @@ fn pruning(policy: &str) -> Result<Pruning> {
 /// libLTO's cache keys omit some backend options, and the resolution
 /// helper's entries must never be read back as libLTO's. Namespace the
 /// directory by this runtime and the backend arguments.
-fn cache_path(lib: &Lib, directory: &std::path::Path, options: CompileOptions<'_>) -> Result<CString> {
+fn cache_path(lib: &Lib, directory: &std::path::Path, options: CompileOptions<'_>) -> Result<PathBuf> {
     let mut key = lib.runtime().version().as_bytes().to_vec();
     for option in options.backend {
         key.push(0);
@@ -410,7 +440,7 @@ fn cache_path(lib: &Lib, directory: &std::path::Path, options: CompileOptions<'_
     let digest: String = bald_sha256::sha256(&key).iter().map(|byte| format!("{byte:02x}")).collect();
     let path = directory.join(format!("bald-liblto-{digest}"));
     std::fs::create_dir_all(&path).with_context(|| format!("creating ThinLTO cache {}", path.display()))?;
-    Ok(CString::new(path.as_os_str().as_encoded_bytes())?)
+    Ok(path)
 }
 
 /// CPU selection is per generator; it need not mutate libLTO's global options.

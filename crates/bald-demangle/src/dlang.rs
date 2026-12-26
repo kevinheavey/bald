@@ -1,15 +1,24 @@
+/// A name with more bytes of identifiers than this is left as it is. The Itanium demangler has the same limit.
+const MAX_OUTPUT: usize = 1 << 20;
+/// A name read so far, without the words that go in front of it.
+#[derive(Default)]
+struct Output {
+    text: String,
+    /// In reverse.
+    front: Vec<&'static str>,
+}
 pub(super) fn demangle(input: &[u8]) -> Option<String> {
     if input == b"_Dmain" {
         return Some("D main".into());
     }
     let mut p = Parser { input, at: 2 };
-    let mut output = String::new();
+    let mut output = Output::default();
     loop {
         while p.peek() == b'0' {
             p.at += 1;
         }
-        if !output.is_empty() {
-            output.push('.');
+        if !output.text.is_empty() || !output.front.is_empty() {
+            output.text.push('.');
         }
         p.identifier(&mut output, 0)?;
         if p.peek().is_ascii_digit() || p.symbol_ref() {
@@ -20,9 +29,11 @@ pub(super) fn demangle(input: &[u8]) -> Option<String> {
     if p.peek() == b'Z' {
         p.at += 1;
     } else {
-        output.insert_str(0, p.ty(input.len())?);
+        output.front.push(p.ty(input.len())?);
     }
-    (p.at == input.len() && !output.is_empty()).then_some(output)
+    let Output { text, front } = output;
+    let text = if front.is_empty() { text } else { front.into_iter().rev().chain([text.as_str()]).collect() };
+    (p.at == input.len() && !text.is_empty()).then_some(text)
 }
 struct Parser<'a> {
     input: &'a [u8],
@@ -66,7 +77,7 @@ impl Parser<'_> {
         let mut copy = Self { input: self.input, at: self.at };
         copy.backref().is_some_and(|at| self.input[at].is_ascii_digit())
     }
-    fn identifier(&mut self, out: &mut String, depth: usize) -> Option<()> {
+    fn identifier(&mut self, out: &mut Output, depth: usize) -> Option<()> {
         if depth >= 128 {
             return None;
         }
@@ -85,14 +96,14 @@ impl Parser<'_> {
         }
         self.print_name(out, len)
     }
-    fn lname(&mut self, out: &mut String) -> Option<()> {
+    fn lname(&mut self, out: &mut Output) -> Option<()> {
         let len = self.number()?;
         if len == 0 {
             return None;
         }
         self.print_name(out, len)
     }
-    fn print_name(&mut self, out: &mut String, len: usize) -> Option<()> {
+    fn print_name(&mut self, out: &mut Output, len: usize) -> Option<()> {
         let name = self.input.get(self.at..self.at.checked_add(len)?)?;
         let special = match (name, self.input.get(self.at + len)) {
             (b"__init", Some(b'Z')) => Some("initializer for "),
@@ -103,54 +114,57 @@ impl Parser<'_> {
             _ => None,
         };
         if let Some(prefix) = special {
-            out.pop();
-            out.insert_str(0, prefix);
+            out.text.pop();
+            out.front.push(prefix);
         } else {
-            out.push_str(std::str::from_utf8(name).ok()?);
+            // Back references can repeat one long name.
+            if out.text.len() + len > MAX_OUTPUT {
+                return None;
+            }
+            out.text.push_str(std::str::from_utf8(name).ok()?);
         }
         self.at += len;
         Some(())
     }
-    fn ty(&mut self, last: usize) -> Option<&'static str> {
-        let scalar = match self.peek() {
-            b'a' => "char ",
-            b'b' => "bool ",
-            b'c' => "creal ",
-            b'd' => "double ",
-            b'e' => "real ",
-            b'f' => "float ",
-            b'g' => "byte ",
-            b'h' => "ubyte ",
-            b'i' => "int ",
-            b'j' => "ireal ",
-            b'k' => "uint ",
-            b'l' => "long ",
-            b'm' => "ulong ",
-            b'n' => "",
-            b'o' => "ifloat ",
-            b'p' => "idouble ",
-            b'q' => "cfloat ",
-            b'r' => "cdouble ",
-            b's' => "short ",
-            b't' => "ushort ",
-            b'u' => "wchar ",
-            b'v' => "void ",
-            b'w' => "dchar ",
-            _ => return self.ty_backref(last),
-        };
-        self.at += 1;
-        Some(scalar)
-    }
-    fn ty_backref(&mut self, last: usize) -> Option<&'static str> {
-        if self.at >= last {
-            return None;
+    /// A type, or a chain of back references to one, each of which has to lead to an earlier place.
+    fn ty(&mut self, mut last: usize) -> Option<&'static str> {
+        let mut end = None;
+        loop {
+            let scalar = match self.peek() {
+                b'a' => "char ",
+                b'b' => "bool ",
+                b'c' => "creal ",
+                b'd' => "double ",
+                b'e' => "real ",
+                b'f' => "float ",
+                b'g' => "byte ",
+                b'h' => "ubyte ",
+                b'i' => "int ",
+                b'j' => "ireal ",
+                b'k' => "uint ",
+                b'l' => "long ",
+                b'm' => "ulong ",
+                b'n' => "",
+                b'o' => "ifloat ",
+                b'p' => "idouble ",
+                b'q' => "cfloat ",
+                b'r' => "cdouble ",
+                b's' => "short ",
+                b't' => "ushort ",
+                b'u' => "wchar ",
+                b'v' => "void ",
+                b'w' => "dchar ",
+                _ if self.at >= last => return None,
+                _ => {
+                    last = self.at;
+                    let target = self.backref()?;
+                    end.get_or_insert(self.at);
+                    self.at = target;
+                    continue;
+                }
+            };
+            self.at = end.unwrap_or(self.at + 1);
+            return Some(scalar);
         }
-        let origin = self.at;
-        let target = self.backref()?;
-        let end = self.at;
-        self.at = target;
-        let ty = self.ty(origin)?;
-        self.at = end;
-        Some(ty)
     }
 }

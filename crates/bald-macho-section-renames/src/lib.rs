@@ -3,6 +3,8 @@ use anyhow::Result;
 use bald_macho_core::HeaderOptions;
 use rustc_hash::FxHashMap;
 
+pub mod by_name;
+
 pub struct Routing<'a> {
     header: &'a HeaderOptions<'a>,
     sections: FxHashMap<(&'a str, &'a str), (&'a str, &'a str)>,

@@ -1,9 +1,20 @@
 use bald_codeview_types::{FIRST, Index, Map, Space};
+use bald_input_cache_check::blob_check;
 use bald_pdb_uses::uses::{FileWrites, Uses, encode};
 use std::collections::{BTreeMap, BTreeSet};
 
 fn map(indices: impl IntoIterator<Item = usize>) -> Map {
     Map::embedded(indices.into_iter().map(|i| Index { space: Space::Type, value: FIRST + i as u32 }).collect())
+}
+
+/// A table without its end, with it: a checksum of each 4096 bytes of the
+/// entries, and one of the header and those.
+fn sealed(mut table: Vec<u8>) -> Vec<u8> {
+    let checks: Vec<_> = table[32..].chunks(4096).map(blob_check).flat_map(u32::to_le_bytes).collect();
+    let check = blob_check(&[&table[..32], &checks].concat());
+    table.extend(checks);
+    table.extend(check.to_le_bytes());
+    table
 }
 
 /// A table file: `BUSEREFS`, the GUID, the entry count, then the entries.
@@ -12,7 +23,7 @@ fn file(guid: [u8; 16], entries: &[Vec<u8>]) -> Vec<u8> {
     out.extend_from_slice(&guid);
     out.extend_from_slice(&(entries.len() as u64).to_le_bytes());
     out.extend(entries.iter().flatten());
-    out
+    sealed(out)
 }
 fn type_file(guid: [u8; 16], counts: &[u16]) -> Vec<u8> {
     file(guid, &counts.iter().map(|count| count.to_le_bytes().to_vec()).collect::<Vec<_>>())
@@ -157,6 +168,8 @@ fn high_offset_and_count_bits_keep_their_little_endian_layout() {
     for (i, count) in [1u32, 0x8000_0000, u32::MAX].iter().enumerate() {
         globals[36 + i * 8..40 + i * 8].copy_from_slice(&count.to_le_bytes());
     }
+    globals.truncate(32 + 3 * 8);
+    let globals = sealed(globals);
     let mut uses = Uses::decode(&types, &globals, &[7; 16]).unwrap();
     let indices = map([1, 2]);
     assert!(uses.move_types(&indices, &indices, 3).unwrap().is_empty());
@@ -165,7 +178,8 @@ fn high_offset_and_count_bits_keep_their_little_endian_layout() {
     let [type_writes, global_writes] = uses.writes([8; 16]);
     let retagged = |mut file: Vec<u8>| {
         file[8..24].fill(8);
-        file
+        file.truncate(32 + 3 * if file.len() < 50 { 2 } else { 8 });
+        sealed(file)
     };
     assert_eq!(apply(types.clone(), &type_writes), retagged(types));
     assert_eq!(apply(globals.clone(), &global_writes), retagged(globals));

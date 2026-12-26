@@ -13,6 +13,7 @@ bald-par.workspace = true
 bald-lto-control.workspace = true
 bald-env.workspace = true
 bald-wrap-rename.workspace = true
+bald-elf-lto-own-cache.workspace = true
 bald-elf-lto-relink.workspace = true
 bald-lto-rescan.workspace = true
 bald-resolve-extract-held.workspace = true

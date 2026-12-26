@@ -79,12 +79,12 @@ struct Offer {
 
 const LAST: u32 = u32::MAX;
 
-/// The archives' symbol tables: each name's first definition, in the order
-/// of the archives and then of their tables, all of them, and the names
-/// with several.
+/// The archives' symbol tables: each name's first and last definition, in
+/// the order of the archives and then of their tables, all of them, and the
+/// names with several.
 #[derive(Default)]
 struct Tables<'b> {
-    first: HashMap<&'b [u8], u32>,
+    ends: HashMap<&'b [u8], (u32, u32)>,
     offers: Vec<Offer>,
     repeated: Vec<&'b [u8]>,
 }
@@ -94,26 +94,23 @@ impl<'b> Tables<'b> {
         let Some(entries) = entries(bytes) else { return };
         // The table's own count of names, each of which has a NUL there.
         let count = entries.size_hint().1.unwrap_or(0).min(bytes.len());
-        self.first.reserve(count);
+        self.ends.reserve(count);
         self.offers.reserve(count);
         for (name, at) in entries {
             // (Every offer takes over four bytes of mapped archives.)
             let new = self.offers.len() as u32;
-            let first = *self.first.entry(name).or_insert(new);
+            let (_, last) = self.ends.entry(name).or_insert((new, new));
+            let last = std::mem::replace(last, new);
             self.offers.push(Offer { archive, next: LAST, at });
-            if first != new {
+            if last != new {
                 self.repeated.push(name);
-                let mut last = first as usize;
-                while self.offers[last].next != LAST {
-                    last = self.offers[last].next as usize;
-                }
-                self.offers[last].next = new;
+                self.offers[last as usize].next = new;
             }
         }
     }
 
     fn defining(&self, name: &[u8]) -> impl Iterator<Item = &Offer> {
-        let first = self.first.get(name).map(|&i| &self.offers[i as usize]);
+        let first = self.ends.get(name).map(|&(first, _)| &self.offers[first as usize]);
         std::iter::successors(first, |offer| self.offers.get(offer.next as usize))
     }
 }
@@ -278,4 +275,29 @@ impl<'a> Inputs<'a> for Pulls<'a, '_> {
             None => true,
         }
     }
+}
+
+#[test]
+fn a_name_has_all_its_definitions_in_order() {
+    // An archive of only a symbol table, which lists `n` names in turn.
+    let archive = |members: u32, n: u32| {
+        let mut table = (members * n).to_be_bytes().to_vec();
+        (0..members * n).for_each(|at| table.extend((at / n).to_be_bytes()));
+        (0..members * n).for_each(|at| table.extend(format!("f{}\0", at % n).bytes()));
+        let mut bytes = bald_ar::ARCHIVE_MAGIC.to_vec();
+        bytes.extend(format!("{:<16}{:<32}{:<10}`\n", "/", 0, table.len()).bytes());
+        bytes.extend(table);
+        bytes
+    };
+    let (large, small) = (archive(100_000, 2), archive(3, 3));
+    let mut tables = Tables::default();
+    tables.add(0, &small);
+    tables.add(1, &large);
+    let offers = |name: &str| tables.defining(name.as_bytes()).map(|o| (o.archive, o.at)).collect::<Vec<_>>();
+    let all: Vec<_> = (0..3).map(|at| (0, at)).chain((0..100_000).map(|at| (1, at))).collect();
+    assert_eq!(offers("f0"), all);
+    assert_eq!(offers("f1"), all);
+    assert_eq!(offers("f2"), all[..3]);
+    assert_eq!(offers("f3"), []);
+    assert_eq!(tables.repeated.len(), 2 * 3 + 2 * 100_000);
 }

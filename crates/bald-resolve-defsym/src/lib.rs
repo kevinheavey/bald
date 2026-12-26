@@ -11,7 +11,7 @@ use bald_resolve_types::{
     Definition, Global, GlobalValues, NameIndex, RANK_STRONG, RANK_UNDEF, intern_extra, lookup_gidx, merge_visibility,
     start_stop_target,
 };
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 /// A definition borrowed from a `--just-symbols` ELF symbol table.
 #[derive(Debug, PartialEq, Eq)]
@@ -156,6 +156,9 @@ pub fn resolve_defsym_aliases<'link>(
             intern_extra(shards, globals, name_hash_keys, name);
         }
         let (mut pending, gnu_zeroable) = alias_order(aliases);
+        let assigned = std::cell::LazyCell::new(|| {
+            aliases.iter().map(|(assigned, _)| assigned.as_str()).collect::<FxHashSet<_>>()
+        });
         while !pending.is_empty() {
             let previous_len = pending.len();
             let mut unresolved = Vec::new();
@@ -174,9 +177,7 @@ pub fn resolve_defsym_aliases<'link>(
                         || matches!(definition, Definition::Dynamic { source, .. }
                     if source == bald_resolve_types::DynamicSource::UNRESOLVED))
                 {
-                    if aliases.iter().any(|(assigned, _)| assigned == target)
-                        && (!inherit_visibility || gnu_zeroable[index])
-                    {
+                    if (!inherit_visibility || gnu_zeroable[index]) && assigned.contains(target.as_str()) {
                         definition = Definition::Absolute { value: 0, size: 0, sym_type: 0, version_name: false };
                         value = bald_input_types::SymbolValue::resolved(0);
                         rank = RANK_STRONG;

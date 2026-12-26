@@ -8,7 +8,7 @@ use bald_macho_core::ImportRef;
 use bald_macho_incr_place::place::Mini;
 use bald_macho_names::NameId;
 
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 /// Entries a name gained in this patch.
 pub enum NewSlots {
@@ -90,6 +90,7 @@ pub fn allocate(
     known: &dyn Fn(&[u8]) -> bool,
 ) -> Result<Vec<NewSlots>, String> {
     let mut added = local::allocate(mini, state)?;
+    let thunks: FxHashMap<_, u64> = mini.thunks.iter().map(|thunk| (thunk.name, thunk.at)).collect();
     let (mut calls, mut loads, mut local_loads) = (Vec::new(), Vec::new(), Vec::new());
     let mut tlv_loads = Vec::new();
     let mut seen_tlv = FxHashSet::default();
@@ -125,7 +126,7 @@ pub fn allocate(
                     // A moved function's slot holds its entry thunk, its
                     // address elsewhere, so a load of it is never relaxed
                     // to the body.
-                    let relaxes = !mini.thunks.iter().any(|thunk| thunk.name == name)
+                    let relaxes = !thunks.contains_key(&name)
                         && match mini.arch {
                             bald_macho_core::Arch::X86_64 => {
                                 r_type == bald_macho_types::X86_64_RELOC_GOT_LOAD
@@ -247,8 +248,8 @@ pub fn allocate(
         mini.imports.local_got.insert(name, slot);
         // What the entry holds: the definition, or the thunk standing for it.
         // An absolute value is not slid, so its entry is not rebased.
-        let target = match mini.thunks.iter().find(|thunk| thunk.name == name) {
-            Some(thunk) => LocalTarget::ImageAddress(thunk.at),
+        let target = match thunks.get(&name) {
+            Some(&at) => LocalTarget::ImageAddress(at),
             None => {
                 let def = mini.globals[&name];
                 let target = bald_macho_reloc_target::final_addr(&mini.out_secs, &mini.placements, &mini.objects, def);

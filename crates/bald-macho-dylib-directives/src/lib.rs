@@ -156,17 +156,15 @@ pub fn apply_with_hidden(
         let whole = !document.is_some_and(|document| separate.get(document) == Some(&true));
         whole && own.contains(name) || document.is_some_and(|document| scoped[document].contains(name))
     };
-    let add_at: Vec<usize> = added.iter().map(|(index, _)| *index).collect();
-    let mut names = added.into_iter().map(|(_, name)| name);
+    // In the order of the exports, at most one for each.
+    let mut added = added.into_iter().peekable();
     let exports = std::mem::take(&mut dylib.exports);
     let mut kept = Vec::with_capacity(exports.len());
     // Each old index's position in the new list, and the new length.
     let mut map = Vec::with_capacity(exports.len() + 1);
     for (index, name) in exports.into_iter().enumerate() {
         map.push(kept.len());
-        if add_at.contains(&index) {
-            kept.extend(names.next());
-        }
+        kept.extend(added.next_if(|&(at, _)| at == index).map(|(_, name)| name));
         if !name.starts_with(b"$ld$") && !hidden_by(&name, index, |doc| &doc.exports) {
             kept.push(name);
         }
@@ -468,6 +466,24 @@ mod tests {
         apply(&mut other, macos_12);
         assert_eq!(names(&other), ["_crfn2"]);
         assert_eq!(other.install_name, "/usr/lib/libldm.dylib");
+    }
+
+    #[test]
+    fn many_added_names_take_the_places_of_their_directives() {
+        // Minutes if each export looks for itself among them.
+        const COUNT: usize = 300_000;
+        let directives: Vec<String> = (0..COUNT)
+            .map(|index| match index % 3 {
+                0 => format!("$ld$add$os13.0$_{index}"),
+                1 => format!("$ld$add$os12.0$_{index}"),
+                _ => format!("_{index}"),
+            })
+            .collect();
+        let mut dylib = stub(&directives.iter().map(String::as_str).collect::<Vec<_>>());
+        apply(&mut dylib, MACOS_13);
+        let expected: Vec<String> =
+            (0..COUNT).filter(|index| index % 3 != 1).map(|index| format!("_{index}")).collect();
+        assert_eq!(names(&dylib), expected);
     }
 
     /// ld64 matches a binary dylib's `os` condition as `<major>.<minor>`

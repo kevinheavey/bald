@@ -107,7 +107,7 @@ impl Folds {
     }
 
     fn encode(&self, generation: [u8; 16]) -> Vec<u8> {
-        let size = 48 + self.held.len() * 16 + self.folded.len() * 4 + self.names.len() * RECORD;
+        let size = 52 + self.held.len() * 16 + self.folded.len() * 4 + self.names.len() * RECORD;
         let mut bytes = Vec::with_capacity(size);
         bytes.extend_from_slice(MAGIC);
         bytes.extend_from_slice(&generation);
@@ -129,12 +129,20 @@ impl Folds {
             bytes.extend_from_slice(&named.owner.to_le_bytes());
             bytes.extend_from_slice(&[named.info, named.other, 0, 0, 0, 0, 0, 0]);
         }
+        let check = bald_input_cache_check::blob_check(&bytes);
+        bytes.extend_from_slice(&check.to_le_bytes());
         bytes
     }
 
     fn decode(par: &bald_par::Par, bytes: &[u8], generation: &[u8; 16]) -> Option<Self> {
+        let (bytes, check) = bytes.split_last_chunk::<4>()?;
         let word = |at: usize| Le::read::<u64>(bytes, at);
         if bytes.get(..8)? != MAGIC || bytes.get(8..24)? != generation {
+            return None;
+        }
+        // A fold missing from the record would let the patch write over a
+        // function another symbol still names.
+        if bald_input_cache_check::blob_check(bytes).to_le_bytes() != *check {
             return None;
         }
         let (held, folded) = (usize::try_from(word(24)?).ok()?, usize::try_from(word(32)?).ok()?);
@@ -221,6 +229,13 @@ mod tests {
         folds.write(&cache, [1; 16]);
         assert_eq!(bald_test_support_par::par(|par| Folds::read(par, &cache, &[1; 16])), Ok(Some(folds)));
         assert!(bald_test_support_par::par(|par| Folds::read(par, &cache, &[2; 16])).is_err());
+        let whole = std::fs::read(super::path(&cache)).unwrap();
+        for at in 0..whole.len() {
+            let mut damaged = whole.clone();
+            damaged[at] ^= 4;
+            std::fs::write(super::path(&cache), &damaged).unwrap();
+            assert!(bald_test_support_par::par(|par| Folds::read(par, &cache, &[1; 16])).is_err(), "byte {at}");
+        }
         Folds::default().write(&cache, [1; 16]);
         assert_eq!(bald_test_support_par::par(|par| Folds::read(par, &cache, &[1; 16])), Ok(None));
     }

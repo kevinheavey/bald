@@ -25,8 +25,8 @@ pub fn name_key(name: &[u8]) -> u128 {
     bald_pe_incr_ordered_state::symbol_key(name)
 }
 
-/// An object loaded on demand that exports names (`State::exporters`).
-pub type Exporter = bald_pe_incr_state_codec::Exporter;
+/// The objects loaded on demand that export names (`State::exporters`).
+pub type Exporters = bald_pe_incr_state_codec::Exporters;
 
 /// What a patch worked out about an object (`Memo`).
 pub type SectionKeys = Memo<Keys>;
@@ -172,12 +172,12 @@ pub struct State<'a> {
     /// and a `u32::MAX` entry for each name. A patch that changes these
     /// links in full.
     pub chain_names: Vec<(u128, u32, u8)>,
-    /// For each object loaded on demand that exports names: (object, the names it
-    /// defines, the other objects that refer to any but weakly). A patch
-    /// after which none refers to them links in full, as a full link would
-    /// no longer pull the member in, nor export what it exports. Exports
+    /// The objects loaded on demand that export names, the names they define,
+    /// and the objects that refer to those but weakly. A patch after which no
+    /// other object refers to any of one's names links in full, as a full link
+    /// would no longer pull the member in, nor export what it exports. Exports
     /// make names roots, so `referencers` lacks these.
-    pub exporters: Vec<Exporter>,
+    pub exporters: Exporters,
     /// Sorted: the COMDATs some copy of which a full link selected other
     /// than by `IMAGE_COMDAT_SELECT_ANY` (by size or contents). For every
     /// other name with copies, the first copy in input order is kept.

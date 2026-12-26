@@ -673,11 +673,11 @@ pub fn scan_pre(
         arm: opts.arm,
     };
     let noload = opts.prepare.script.filter(|script| bald_layout_script_flags::has_noload(script));
-    let mut per_file_got: Vec<ScanResult> = par_collect_ok(
+    let warnings = refused::Warnings::default();
+    let scanned = par_collect_ok(
         par,
         par.iter(files).enumerate().map_par(|par, (file_idx, obj)| {
-            let mut result =
-                scan_file(par, &scan_context, FileId::from_usize_unchecked(file_idx), obj, placements[file_idx])?;
+            let mut result = warnings.scan(par, &scan_context, file_idx, obj, placements[file_idx])?;
             if !result.absolute_sites.is_empty()
                 && (noload.is_some()
                     || obj
@@ -698,8 +698,10 @@ pub fn scan_pre(
             }
             Ok(result)
         }),
-    )
-    .map_err(|error| refused::all(par, &scan_context, placements, opts.gold, error))?;
+    );
+    warnings.report(scan_context.diagnostics);
+    let mut per_file_got: Vec<ScanResult> =
+        scanned.map_err(|error| refused::all(par, &scan_context, placements, opts.gold, error))?;
     if !lld && opts.arch == Arch::X86 {
         bald_reloc_scan_i386::tls_models::merge(par, &scan_context, placements, &mut per_file_got)?;
     } else if !lld && opts.arch.is_aarch64() && binding.shared {

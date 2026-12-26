@@ -625,12 +625,12 @@ impl<'a> Parser<'a> {
     }
     pub fn ty(&mut self) -> R<Id> {
         self.enter()?;
-        let hold = std::mem::replace(&mut self.tagging, false);
-        let params = (self.llvm && !self.context.levels.is_empty()).then(|| self.context.levels.clone());
+        // A type only adds levels: a name inside it that has its own puts these back.
+        let (hold, levels) = (std::mem::replace(&mut self.tagging, false), self.context.levels.len());
         let result = self.ty_inner();
         self.tagging = hold;
-        if let Some(params) = params {
-            self.context.levels = params;
+        if self.llvm && levels != 0 {
+            self.context.levels.truncate(levels);
         }
         self.leave(result)
     }

@@ -2,6 +2,7 @@
 pub mod generated;
 pub mod runtime;
 use anyhow::{Result, bail};
+use bald_elf_lto_own_cache::OwnCache;
 use bald_error::implementation::{io_context as io_lit, io_context_message as io_msg};
 use bald_gcc_lto_discovery::{default_lto_wrapper, default_plugin, select_llvm_plugin};
 use bald_gcc_lto_route::{GccLtoWrapper, route_gcc_lto_options, route_gcc_lto_tunables, route_gcc_relocatable_options};
@@ -32,6 +33,7 @@ pub struct PluginOptions<'a> {
 pub struct PluginSetup<'link> {
     pub plugin: Host<'link>,
     pub index: Option<bald_lto_index::Plan<'link>>,
+    own_cache: Option<OwnCache>,
     pub gcc: bool,
     pub resolution_file: Option<tempfile::NamedTempFile>,
     pub gcc_wrapper: Option<GccLtoWrapper>,
@@ -189,7 +191,18 @@ fn load_plugin<'link>(
         options.splice(0..0, ["-function-sections", "-data-sections"].map(|option| format!("{option}{split}")));
         options.push(Control::SectionPolicy.to_string());
     }
-    bald_elf_lto_relink::thinlto_cache(input_context, &mut options, gcc_wrapper.as_mut())?;
+    if filename().is_some_and(|file| file.starts_with("LLVMgold")) {
+        // --verbose links on one thread, but asks nothing of the compiler.
+        limit_jobs(&mut options, bald_execution::explicit_workers().filter(|_| !input_context.verbose()));
+    }
+    let mut own_cache = None;
+    if bald_elf_lto_relink::thinlto_cache(input_context, &mut options, gcc_wrapper.as_mut())? {
+        let bitcode = raw.iter().filter_map(|unit| match unit {
+            RawInput::Lto(unit) => Some(unit.data.len() as u64),
+            RawInput::Object(_) | RawInput::Member(_) | RawInput::Dso(_) => None,
+        });
+        own_cache = OwnCache::open(&mut options, bitcode.sum(), session.clone());
+    }
     if config.lld
         && !gcc
         && bald_lto_index::skipped::enabled(&options)
@@ -243,7 +256,15 @@ fn load_plugin<'link>(
     if config.save_temps {
         plugin.preserve_temporaries_on_drop();
     }
-    Ok(Some(PluginSetup { plugin, index, gcc, resolution_file, gcc_wrapper }))
+    Ok(Some(PluginSetup { plugin, index, own_cache, gcc, resolution_file, gcc_wrapper }))
+}
+/// As ld.lld, `--threads=N` is the default of `--thinlto-jobs=N`.
+fn limit_jobs(options: &mut Vec<String>, threads: Option<usize>) {
+    if let Some(threads) = threads
+        && !options.iter().any(|option| option.starts_with("jobs="))
+    {
+        options.push(format!("jobs={threads}"));
+    }
 }
 /// Single-task assembly can use LLVMgold's direct exit path.
 fn direct_assembly_output<'a>(
@@ -265,16 +286,16 @@ pub struct BackendShape {
     pub has_regular: bool,
 }
 pub fn finish_plugin(
-    plugin: &mut Host<'_>,
+    par: &bald_par::Par,
+    setup: &mut PluginSetup<'_>,
     resolutions: Vec<(usize, Vec<c_int>)>,
     output_kind: OutputKind,
     shape: BackendShape,
-    gcc_wrapper: Option<&mut GccLtoWrapper>,
 ) -> Result<GeneratedInputs> {
     let BackendShape { claimed_units, claimed_bytes, has_regular } = shape;
     let final_executable = output_kind.is_final_executable();
     let mut options_routed = false;
-    if let Some(wrapper) = gcc_wrapper {
+    if let Some(wrapper) = &mut setup.gcc_wrapper {
         if output_kind.is_relocatable()
             && let Some(current) = wrapper.collect_gcc_options()
             && let Some(routed) = route_gcc_relocatable_options(current, has_regular)
@@ -304,7 +325,10 @@ pub fn finish_plugin(
             .configure_ltrans_route(options_routed, final_executable, claimed_units, claimed_bytes)
             .map_err(|error| io_lit(error, "cannot configure GCC LTRANS child routing"))?;
     }
-    plugin.finish(resolutions)
+    match (setup.own_cache.take(), &setup.index) {
+        (Some(cache), Some(plan)) => cache.finish(par, &mut setup.plugin, plan, resolutions),
+        _ => setup.plugin.finish(resolutions),
+    }
 }
 /// Plugin handles retained until every generated input has been consumed.
 pub struct Plugins<'link>(pub Vec<Host<'link>>);
@@ -367,4 +391,19 @@ pub fn module_name(
     lld: bool,
 ) -> std::borrow::Cow<'_, str> {
     bald_input_archive::lto::module_name(name, archive_name_len, offset, lld)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_thread_count_limits_thinlto_unless_a_job_count_does() {
+        let jobs = |options: &[&str], threads| {
+            let mut options: Vec<_> = options.iter().map(|option| option.to_string()).collect();
+            super::limit_jobs(&mut options, threads);
+            options
+        };
+        assert_eq!(jobs(&["O2"], Some(2)), ["O2", "jobs=2"]);
+        assert_eq!(jobs(&["jobs=all", "O2"], Some(2)), ["jobs=all", "O2"]);
+        assert_eq!(jobs(&["O2"], None), ["O2"]);
+    }
 }

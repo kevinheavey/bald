@@ -164,7 +164,8 @@ impl CachePaths {
     /// Refuse a cache path that already names a file other than a Bald
     /// cache: publishing the cache would replace it (`--cache notes.txt`, or
     /// `--cache main.o` where `main.o` is not an input of this link). An
-    /// empty file holds nothing to lose.
+    /// empty file holds nothing to lose, nor does a cache that a crash left
+    /// as zeros.
     pub fn check_base(&self) -> Result<()> {
         use std::io::Read as _;
         let Ok(mut file) = std::fs::File::open(&self.base) else {
@@ -174,10 +175,46 @@ impl CachePaths {
             return Ok(());
         }
         let mut magic = [0; 8];
-        if file.read_exact(&mut magic).is_ok() && is_cache_magic(&magic) {
+        if file.read_exact(&mut magic).is_ok()
+            && (is_cache_magic(&magic) || magic == [0; 8] && self.has_records() && all_zeros(file))
+        {
             return Ok(());
         }
         Err(conflict::not_a_cache(&self.base))
+    }
+
+    /// Whether a record that Bald writes beside its cache is there. A link
+    /// that finds another file at the cache's path writes none.
+    #[cold]
+    fn has_records(&self) -> bool {
+        const RECORDS: [(&str, &[u8; 8]); 4] = [
+            (".elf-room", b"BALDROOM"),
+            (".pe-patch", b"BPEPATCH"),
+            (".macho-patch", b"BMOPATCH"),
+            (".wasm-patch", b"BWAPATCH"),
+        ];
+        RECORDS.iter().any(|(suffix, magic)| {
+            use std::io::Read as _;
+            let mut found = [0; 8];
+            let path = bald_input_cache_io::side_file(&self.base, suffix);
+            std::fs::File::open(path).and_then(|mut file| file.read_exact(&mut found)).is_ok() && found == **magic
+        })
+    }
+}
+
+/// Whether the rest of `file` holds nothing but zeros.
+#[cold]
+fn all_zeros(mut file: std::fs::File) -> bool {
+    use std::io::Read as _;
+    let mut piece = vec![0; 1 << 16];
+    loop {
+        match file.read(&mut piece) {
+            Ok(0) => return true,
+            Ok(read) if piece[..read].iter().all(|&byte| byte == 0) => {}
+            Ok(_) => return false,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(_) => return false,
+        }
     }
 }
 

@@ -13,7 +13,7 @@ fn bitcode(directory: &Path, tools: &Path, name: &str, body: &str, thin: bool) -
     .unwrap();
     let mut command = Command::new(tools.join(if thin { "opt" } else { "llvm-as" }));
     if thin {
-        command.arg("-module-summary");
+        command.args(["-module-summary", "-module-hash"]);
     }
     let output = command.arg(&source).arg("-o").arg(&object).output().unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
@@ -32,7 +32,7 @@ fn compile(
         .map(|module| Ok(Module::parse_metadata(lib, module)?.metadata()))
         .collect::<anyhow::Result<_>>()?;
     let modules: Vec<_> = modules.iter().copied().zip(&metadata).collect();
-    bald_llvm_lto_capi::compile(lib, &modules, preserve, options, cache_policy)
+    bald_llvm_lto_capi::compile(lib, &modules, preserve, options, (cache_policy, false))
 }
 
 fn options() -> CompileOptions<'static> {
@@ -289,5 +289,53 @@ fn classes_with_debug_information_survive_the_generator() {
     let (a, b) = (module("a"), module("b"));
     for _ in 0..4 {
         assert!(!compile(&lib, &[&a, &b], &[b"_a", b"_b"], options(), None).unwrap().is_empty());
+    }
+}
+
+/// Whatever befalls an entry of the cache Bald chose, the objects stay those
+/// of a compile without a cache.
+#[test]
+fn a_damaged_entry_of_the_own_cache_is_compiled_again() {
+    let directory = tempfile::tempdir().unwrap();
+    let Some((lib, tools)) = sdk() else { return };
+    let modules: Vec<_> = (0..3)
+        .map(|i| {
+            let body = format!("define i32 @f{i}(i32 %x) {{ %y = mul i32 %x, {} ret i32 %y }}", i + 3);
+            bitcode(directory.path(), &tools, &format!("m{i}"), &body, true)
+        })
+        .collect();
+    let metadata: Vec<_> =
+        modules.iter().map(|module| Module::parse_metadata(&lib, module).unwrap().metadata()).collect();
+    let modules: Vec<_> = modules.iter().map(Vec::as_slice).zip(&metadata).collect();
+    let keep: [&[u8]; 3] = [b"_f0", b"_f1", b"_f2"];
+    let cache = directory.path().join("cache");
+    let compile = |cache_dir| {
+        let options = CompileOptions { cache_dir, ..options() };
+        bald_llvm_lto_capi::compile(&lib, &modules, &keep, options, (None, true)).unwrap()
+    };
+    let expected = compile(None);
+    assert_eq!(compile(Some(&cache)), expected);
+    let namespace = std::fs::read_dir(&cache).unwrap().next().unwrap().unwrap().path();
+    let entries = || -> Vec<PathBuf> {
+        let mut entries: Vec<_> = std::fs::read_dir(&namespace)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.file_name().unwrap().to_str().unwrap().starts_with("llvmcache-"))
+            .collect();
+        entries.sort();
+        entries
+    };
+    assert_eq!(entries().len(), 3);
+    for (entry, damage) in entries().into_iter().zip([0, 100, usize::MAX]) {
+        let mut bytes = std::fs::read(&entry).unwrap();
+        let sound = bytes.clone();
+        bytes.truncate(damage);
+        if damage == usize::MAX {
+            let half = bytes.len() / 2;
+            bytes[half..].fill(0);
+        }
+        std::fs::write(&entry, bytes).unwrap();
+        assert_eq!(compile(Some(&cache)), expected);
+        assert_eq!(std::fs::read(&entry).unwrap(), sound);
     }
 }

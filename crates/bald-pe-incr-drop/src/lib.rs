@@ -9,8 +9,8 @@ use bald_coff::CoffObject;
 use bald_coff_types::IMAGE_SYM_CLASS_WEAK_EXTERNAL;
 use bald_pe_incr_model::{FIXED_RUN, ObjectOrigin, Resolved};
 use bald_pe_incr_refs::policy::refers;
-use bald_pe_incr_state::state::{PATCHED, State, name_key};
-use rustc_hash::FxHashSet;
+use bald_pe_incr_state::state::{Exporters, PATCHED, State, name_key};
+use rustc_hash::{FxHashMap, FxHashSet};
 
 /// Return imports to retire only after checking the patch can keep its archive members.
 /// Why the patch must link in full: a name only the patch's objects
@@ -100,17 +100,13 @@ pub fn dropped(
     // A member that exports what it defines: its own exports make its names
     // roots, so only its recorded users, and the objects patches laid out,
     // say whether a full link pulls it.
-    for (object, names, users) in &state.exporters {
-        let Some(users) = users else { continue };
-        if (users.iter().any(|&user| patched(user)) || names.iter().any(|&key| referred(key)))
-            && users.iter().all(|&user| gone(user))
-            && !names.iter().any(|&key| now.contains(&key) || outside(key))
-        {
-            return Err(format!(
-                "{} would no longer be pulled in, nor its exports made",
-                state.objects[*object as usize].name
-            ));
-        }
+    if let Some(object) =
+        left_out(&state.exporters, (patched, gone), referred, |key| now.contains(&key) || outside(key))
+    {
+        return Err(format!(
+            "{} would no longer be pulled in, nor its exports made",
+            state.objects[object as usize].name
+        ));
     }
     // Section GC left some definitions out: the image has no name for them,
     // but a reference from code it left out loads their members all the same.
@@ -658,4 +654,86 @@ fn unreferenced_without(
                     && !strongly_used(state, key, &|object| gone(object) || dropped.contains(&object))
         }
     }
+}
+
+/// The first of `exporters` that a patched object referred to, or an earlier
+/// patch recorded one did (`referred`), and nothing does now: its other users
+/// are all `gone`, and none of its names is `used`.
+fn left_out(
+    exporters: &Exporters,
+    (patched, gone): (impl Fn(u32) -> bool, impl Fn(u32) -> bool),
+    referred: impl Fn(u128) -> bool,
+    used: impl Fn(u128) -> bool,
+) -> Option<u32> {
+    // The names all of whose users are gone, and whether any of those was
+    // patched: many members may share names of many users.
+    let mut unused: FxHashMap<u128, bool> = FxHashMap::default();
+    let left_out = exporters.members().find(|(object, names)| {
+        for (key, users) in names.clone() {
+            if users.len() > 16 && unused.contains_key(&key) {
+                continue;
+            }
+            // Most members have another user, found at once.
+            if users.iter().any(|user| user != object && !gone(*user)) {
+                return false;
+            }
+            if users.len() > 16 && (gone(*object) || !users.contains(object)) {
+                unused.insert(key, users.iter().any(|&user| patched(user)));
+            }
+        }
+        let by_patched = |(key, users): (u128, &[u32])| {
+            unused.get(&key) != Some(&false) && users.iter().any(|user| user != object && patched(*user))
+        };
+        (names.clone().any(by_patched) || names.clone().any(|(key, _)| referred(key)))
+            && !names.clone().any(|(key, _)| used(key))
+    });
+    left_out.map(|(object, _)| object)
+}
+
+#[test]
+fn exporters_are_left_out_as_when_each_listed_all_its_users() {
+    let (mut state, mut found) = (7u64, 0);
+    let mut below = move |limit: u64| {
+        state = state.wrapping_mul(0x5851_f42d_4c95_7f2d).wrapping_add(0x1405_7b7e_f767_814f);
+        (state >> 33) % limit
+    };
+    for _ in 0..4000 {
+        // In half the cases enough users that a name's are remembered.
+        let many = if below(2) == 0 { 6 } else { 40 };
+        let mut some = |of: u32, one_in: u64| -> Vec<u32> { (0..of).filter(|_| below(one_in) == 0).collect() };
+        let stays = some(many, if many == 6 { 3 } else { 40 });
+        let patched: Vec<u32> = some(many, 3).into_iter().filter(|user| !stays.contains(user)).collect();
+        let superseded: Vec<u32> = (0..many).filter(|user| !stays.contains(user) && !patched.contains(user)).collect();
+        let (referred, used) = (some(5, 6), some(5, 6));
+        let mut exporters = Exporters::default();
+        for key in 0..5 {
+            exporters.users.extend(some(many, if many == 6 { 3 } else { 2 }));
+            exporters.names.push((key, exporters.users.len() as u32));
+        }
+        for object in 0..6 {
+            exporters.defines.extend(some(5, 2).into_iter().map(|name| (object, name)));
+        }
+        let gone = |user: u32| patched.contains(&user) || superseded.contains(&user);
+        let mut listed = exporters.members().map(|(object, names)| {
+            let users: Vec<u32> =
+                names.clone().flat_map(|(_, users)| users).copied().filter(|&u| u != object).collect();
+            (object, names.map(|(key, _)| key as u32).collect::<Vec<_>>(), users)
+        });
+        let expected = listed.find(|(_, names, users)| {
+            (users.iter().any(|user| patched.contains(user)) || names.iter().any(|name| referred.contains(name)))
+                && users.iter().all(|&user| gone(user))
+                && !names.iter().any(|name| used.contains(name))
+        });
+        let expected = expected.map(|(object, ..)| object);
+        found += usize::from(expected.is_some());
+        let has = |names: &[u32], key: u128| names.contains(&(key as u32));
+        let left_out = left_out(
+            &exporters,
+            (|user| patched.contains(&user), gone),
+            |key| has(&referred, key),
+            |key| has(&used, key),
+        );
+        assert_eq!(left_out, expected);
+    }
+    assert!((200..3800).contains(&found), "{found}");
 }

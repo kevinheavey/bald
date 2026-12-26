@@ -25,6 +25,7 @@ bald-layout-placement.workspace = true
 bald-layout-script-flags.workspace = true
 bald-layout-script-types.workspace = true
 bald-script-expr.workspace = true
+rustc-hash.workspace = true
 
 
 [lints]

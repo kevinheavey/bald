@@ -115,6 +115,7 @@ mod filter;
 mod filter_map;
 mod find;
 mod find_first_last;
+pub(crate) mod first;
 mod flat_map;
 mod flat_map_iter;
 mod flatten;
@@ -447,7 +448,7 @@ pub trait ParallelIterator: Sized + Send {
     /// stop processing the rest of the items in the iterator as soon as
     /// possible, and we will return that terminating value.  Otherwise, we will
     /// return an empty `Result::Ok(())` or `Option::Some(())`.  If there are
-    /// multiple errors in parallel, it is not specified which will be returned.
+    /// multiple errors, the first in the order of the items is returned.
     ///
     /// # Examples
     ///
@@ -1043,8 +1044,8 @@ pub trait ParallelIterator: Sized + Send {
     /// to one, we will attempt to stop processing the rest of the items in the
     /// iterator as soon as possible, and we will return that terminating value.
     /// Otherwise, we will return the final reduced `Result::Ok(T)` or
-    /// `Option::Some(T)`.  If there are multiple errors in parallel, it is not
-    /// specified which will be returned.
+    /// `Option::Some(T)`.  If there are multiple errors, the first in the
+    /// order of the items is returned.
     ///
     /// # Examples
     ///

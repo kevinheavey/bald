@@ -47,10 +47,16 @@ impl Routes {
         for destination in &self.destinations {
             bytes.extend_from_slice(&destination.to_le_bytes());
         }
+        let check = bald_input_cache_check::blob_check(&bytes);
+        bytes.extend_from_slice(&check.to_le_bytes());
         bytes
     }
 
     fn decode(bytes: &[u8], generation: &[u8; 16]) -> Option<Self> {
+        let (bytes, check) = bytes.split_last_chunk::<4>()?;
+        if bald_input_cache_check::blob_check(bytes).to_le_bytes() != *check {
+            return None;
+        }
         if bytes.get(..8)? != MAGIC || bytes.get(8..24)? != generation {
             return None;
         }
@@ -128,5 +134,12 @@ mod tests {
         assert_eq!(ValidatedBranchRoutes::for_patch(second, true).unwrap().destinations(), Some(&routes));
         assert_eq!(Routes::read_with_empty(first), Some(Routes::default()));
         assert!(ValidatedBranchRoutes::for_patch(snapshot(&cache, &[3; 16]).1, true).is_err());
+        let whole = std::fs::read(super::path(&cache)).unwrap();
+        for at in 0..whole.len() {
+            let mut damaged = whole.clone();
+            damaged[at] ^= 4;
+            std::fs::write(super::path(&cache), &damaged).unwrap();
+            assert_eq!(Routes::read_with_empty(second), None, "byte {at}");
+        }
     }
 }
