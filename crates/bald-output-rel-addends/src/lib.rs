@@ -111,9 +111,13 @@ pub fn write_rel_addends(
 #[inline(never)]
 fn check_narrow_i386(rtype: u32, width: usize, addend: i64, name: &[u8]) -> Result<()> {
     let bits = width * 8;
-    let min = -(1i64 << (bits - 1));
-    let pc = matches!(rtype, bald_elf_types::R_386_PC8 | bald_elf_types::R_386_PC16);
-    let max = (1i64 << (bits - usize::from(pc))) - 1;
+    // A code16 near jump wraps within its 64 KiB segment. LLD accepts
+    // the same bitfield range here as on the final link.
+    let (min, max) = match rtype {
+        bald_elf_types::R_386_PC16 => (-65536, 65535),
+        bald_elf_types::R_386_PC8 => (-128, 127),
+        _ => (-(1i64 << (bits - 1)), (1i64 << bits) - 1),
+    };
     if !(min..=max).contains(&addend) {
         bail!(
             "relocation {} out of range: {addend} is not in [{min}, {max}] in section {}",
@@ -178,7 +182,7 @@ mod tests {
             (R_386_8, 1, -128, 255),
             (R_386_PC8, 1, -128, 127),
             (R_386_16, 2, -32768, 65535),
-            (R_386_PC16, 2, -32768, 32767),
+            (R_386_PC16, 2, -65536, 65535),
         ] {
             for value in [min, 0, max] {
                 assert!(check_narrow_i386(rtype, width, value, b".text").is_ok());
