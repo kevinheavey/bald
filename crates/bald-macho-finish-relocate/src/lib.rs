@@ -38,7 +38,7 @@ pub struct RelocateInput<'a> {
     /// absolute value); only loads through these may be relaxed.
     pub rebased_got: &'a [u64],
     pub thunks: &'a bald_macho_thunks::BranchThunks,
-    /// What `write_unwind` writes once the image is relocated.
+    /// The section of compact unwind records, and what goes in it.
     pub unwind: Option<UnwindInput<'a>>,
 }
 
@@ -127,7 +127,8 @@ pub fn write_code<T: Send>(
 
 /// Relocate the image, `output`. With `early`, the output file and where in it
 /// the image is final but for the relocations, about half of the image is
-/// written while the rest is relocated.
+/// written while the rest is relocated. The compact unwind records, which only
+/// read the image's `__eh_frame`, are made meanwhile too.
 pub fn relocate(
     par: &bald_par::Par,
     output: &mut [u8],
@@ -152,6 +153,13 @@ pub fn relocate(
         ..
     } = input;
     let mut written = None;
+    let mut unwind = Ok(None);
+    let eh_frame = (sections.iter())
+        .find(|section| section.is_section(bald_macho_types::SectionKind::EhFrame) && !section.zerofill)
+        .filter(|_| input.unwind.is_some());
+    let frames = eh_frame
+        .map_or(0..0, |section| section.offset as usize..section.offset as usize + section.extent.allocated() as usize);
+    assert!(frames.start <= frames.end && frames.end <= output.len(), "__eh_frame placed outside the image");
 
     // Each job copies and patches only its own input section's output range,
     // so the jobs can share the image while retaining disjoint writes.
@@ -262,8 +270,12 @@ pub fn relocate(
         // on, and improves their code. Jobs are in input order: a later error
         // may stop work to its right, but must not cancel an earlier job.
         let run = |par: &bald_par::Par, within: std::ops::Range<usize>| {
+            let is_frames = within == frames;
             let failure = (par.iter(&jobs))
-                .filter(|&&(_, _, placement)| within.contains(&start_of(placement)))
+                .filter(|&&(_, _, placement)| {
+                    let start = start_of(placement);
+                    within.contains(&start) && (is_frames || !frames.contains(&start))
+                })
                 .find_map_first(relocate_job);
             if failure.is_none()
                 && let Some(rebased_slots) = &hints
@@ -282,8 +294,18 @@ pub fn relocate(
                 ((start + view.len()) / 2 / page * page).min(end_of_text(sections, input.unwind.as_ref(), view.len())?);
             (end > start).then_some((file, start..end))
         });
+        let frames_failure = if frames.is_empty() { None } else { run(par, frames.clone()) };
+        if let Some(section) = eh_frame {
+            // SAFETY: every atom in the section is done, and nothing else
+            // reads it yet.
+            pad_frames(unsafe { view.range(frames.clone()) }, section);
+        }
+        // SAFETY: no other run writes there, now that its atoms are done.
+        let frame_bytes: &[u8] = unsafe { view.range(frames.clone()) };
+        let unwind = &mut unwind;
+        let make_unwind = |par: &bald_par::Par| *unwind = unwind_info(par, eh_frame, frame_bytes, input);
         let failure = match half {
-            None => run(par, 0..usize::MAX),
+            None => par.join(|par| run(par, 0..usize::MAX), make_unwind).0,
             Some((file, half)) => {
                 let first = run(par, 0..half.end);
                 // SAFETY: every atom that starts before the end is done,
@@ -294,7 +316,7 @@ pub fn relocate(
                     |par| {
                         par.join(
                             |par| bald_macho_sign::paired_page_hashes(par, bytes),
-                            |par| run(par, half.end..usize::MAX),
+                            |par| par.join(|par| run(par, half.end..usize::MAX), make_unwind).0,
                         )
                     },
                 );
@@ -303,6 +325,7 @@ pub fn relocate(
                 [first, second].into_iter().flatten().min_by_key(|&(atom, _)| atom)
             }
         };
+        let failure = [frames_failure, failure].into_iter().flatten().min_by_key(|&(atom, _)| atom);
         // Its errors come before any other's, and a failure leaves later
         // relocations unseen.
         if failure.is_some() || thread_local.load(Relaxed) {
@@ -313,6 +336,12 @@ pub fn relocate(
         }
     }
 
+    if let Some((at, records)) = unwind? {
+        output
+            .get_mut(at..at + records.len())
+            .context("Mach-O unwind output range exceeds the image")?
+            .copy_from_slice(&records);
+    }
     if arch.is_64() {
         rewrite_tls_descriptor_offsets::<{ size_of::<[u64; 3]>() }>(output, sections, objects)?;
     } else {
@@ -484,45 +513,29 @@ fn fde_offsets(par: &bald_par::Par, bytes: &[u8], section: &OutSec) -> Vec<Fde> 
     all
 }
 
-/// Write the compact unwind records of a relocated image, whose bytes from
-/// the file offset `start` on are `output`.
-pub fn write_unwind(par: &bald_par::Par, output: &mut [u8], start: usize, input: &RelocateInput<'_>) -> Result<()> {
-    let Some(UnwindInput { section, personality_indices, base, compressed }) = input.unwind else {
-        return Ok(());
-    };
-    // An incremental image leaves slack after each object's frames: pad it
-    // so walking the section reaches the frames past it.
-    if let Some(section) = (input.sections.iter())
-        .find(|section| section.is_section(bald_macho_types::SectionKind::EhFrame) && !section.zerofill)
-        .filter(|section| section.parts.len() > 1)
-    {
+/// An incremental image leaves slack after each object's frames: pad it so
+/// walking the section reaches the frames past it.
+fn pad_frames(bytes: &mut [u8], section: &OutSec) {
+    if section.parts.len() > 1 {
         let mut starts: Vec<usize> = section.parts.iter().map(|&(_, offset)| offset as usize).collect();
         starts.sort_unstable();
         starts.dedup();
-        let offset = (section.offset as usize).saturating_sub(start);
-        if let Some(bytes) = output.get_mut(offset..offset.saturating_add(section.extent.allocated() as usize)) {
-            bald_macho_unwind::pad_contribution_gaps(bytes, &starts);
-        }
+        bald_macho_unwind::pad_contribution_gaps(bytes, &starts);
     }
-    // pc_begin is meaningful only after relocation, so read FDEs from the
-    // output __eh_frame section rather than the original objects.
-    let fde_offsets: Vec<Fde> = input
-        .sections
-        .iter()
-        .find(|section| section.is_section(bald_macho_types::SectionKind::EhFrame) && !section.zerofill)
-        .map(|section| -> Result<_> {
-            let offset = usize::try_from(section.offset)
-                .map_err(|e| int_context(e, "Mach-O __eh_frame offset exceeds usize"))?
-                .checked_sub(start)
-                .context("Mach-O __eh_frame precedes the end of the code")?;
-            let size = usize::try_from(section.extent.allocated())
-                .map_err(|e| int_context(e, "Mach-O __eh_frame size exceeds usize"))?;
-            let end = offset.checked_add(size).context("Mach-O __eh_frame range overflows usize")?;
-            let bytes = output.get(offset..end).context("Mach-O __eh_frame range exceeds the image")?;
-            Ok(fde_offsets(par, bytes, section))
-        })
-        .transpose()?
-        .unwrap_or_default();
+}
+
+/// The compact unwind records and their file offset. `frames` is the
+/// relocated `__eh_frame`: `pc_begin` means nothing before.
+fn unwind_info(
+    par: &bald_par::Par,
+    eh_frame: Option<&OutSec>,
+    frames: &[u8],
+    input: &RelocateInput<'_>,
+) -> Result<Option<(usize, Vec<u8>)>> {
+    let Some(UnwindInput { section, personality_indices, base, compressed }) = input.unwind else {
+        return Ok(None);
+    };
+    let fde_offsets = eh_frame.map_or_else(Vec::new, |section| fde_offsets(par, frames, section));
     // An incremental image keeps room after each function: up to the next
     // atom, but for the branch thunks right after some.
     let islands: FxHashSet<AtomId> = input.thunks.islands().collect();
@@ -536,10 +549,8 @@ pub fn write_unwind(par: &bald_par::Par, output: &mut [u8], start: usize, input:
         let &(_, offset) = section.parts.get(next).filter(|_| !islands.contains(&atom))?;
         section.addr.checked_add(offset)
     };
-    bald_macho_unwind_write::write_unwind_info(
+    let records = bald_macho_unwind_write::unwind_info(
         par,
-        output,
-        start,
         &bald_macho_unwind_write::UnwindInfoInputs {
             arch: input.arch.as_64().context("compact unwind requires a 64-bit target")?,
             unwind_sec: section,
@@ -556,5 +567,8 @@ pub fn write_unwind(par: &bald_par::Par, output: &mut [u8], start: usize, input:
             compressed,
             room_end: (!compressed).then_some(&room_end),
         },
-    )
+    )?;
+    let offset = usize::try_from(input.sections[section.index()].offset)
+        .map_err(|e| int_context(e, "Mach-O unwind output offset exceeds usize"))?;
+    Ok(Some((offset, records)))
 }

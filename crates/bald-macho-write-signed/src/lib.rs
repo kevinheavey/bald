@@ -25,7 +25,8 @@ pub fn open(path: &Path, transaction: &bald_output_io::OutputTransaction) -> Res
 
 /// Complete the signature and write whatever of the image `emit` did not
 /// already write early: the header pages, which hold the UUID, and the
-/// link-edit data, which ends in the signature.
+/// link-edit data, which ends in the signature. Also returns the buffers to
+/// free once the link is reported.
 #[cfg(unix)]
 pub fn write_signed(
     par: &bald_par::Par,
@@ -34,10 +35,18 @@ pub fn write_signed(
     linked: macho_layout::LinkedImage,
     digests: Option<&bald_input_cache_io::output_digest::OutputDigests>,
     patch: Option<&mut Vec<[u8; 32]>>,
-) -> Result<Option<[u8; 16]>> {
+) -> Result<(Option<[u8; 16]>, bald_macho_finish_emit::Spent)> {
     use std::os::unix::fs::{FileExt as _, PermissionsExt as _};
-    let macho_layout::LinkedImage { mut image, holes, mut linkedit, linkedit_start: base, early, signature, .. } =
-        linked;
+    let macho_layout::LinkedImage {
+        mut image,
+        holes,
+        mut linkedit,
+        linkedit_start: base,
+        early,
+        signature,
+        mut spent,
+        ..
+    } = linked;
     let file = output.file();
     // A mapped file has the image already, and its size once sealed.
     output
@@ -84,7 +93,9 @@ pub fn write_signed(
     }
     file.set_permissions(std::fs::Permissions::from_mode(bald_output_stage::output_mode(true)))
         .with_context(|| format!("cannot set permissions on {}", path.display()))?;
-    Ok(written_uuid)
+    spent.push(Box::new(image));
+    spent.push(Box::new(linkedit));
+    Ok((written_uuid, spent))
 }
 
 #[cfg(not(unix))]

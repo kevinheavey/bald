@@ -124,7 +124,11 @@ pub struct EmitOutput {
     pub signature: PendingSignature,
     /// What `emit` already wrote to the output, if it was given one.
     pub early: Option<EarlyWrite>,
+    pub spent: Spent,
 }
+/// Large buffers that nothing reads any more. The system takes about 1 ms to
+/// free 100 MB, so a caller can keep them until the link is reported.
+pub type Spent = Vec<Box<dyn std::any::Any + Send>>;
 /// `image[start..]`, and the link-edit data up to `linkedit_start`, are
 /// already in the output file, at the same offsets, and these are their
 /// code-signature page hashes.
@@ -304,7 +308,7 @@ pub fn emit(
         }
         (emitted, early)
     });
-    let Parts { linkedit, linkedit_start, linkedit_hashes, map, signature } = emitted?;
+    let Parts { linkedit, linkedit_start, linkedit_hashes, map, signature, spent } = emitted?;
     let mut early = early.transpose().context("cannot write the output image")?.map(|hashes| {
         hashed.extend(hashes);
         EarlyWrite { start: split, hashes: hashed }
@@ -312,7 +316,7 @@ pub fn emit(
     if let Some(linkedit_hashes) = linkedit_hashes {
         (early.get_or_insert(EarlyWrite { start: split, hashes: Vec::new() })).hashes.extend(linkedit_hashes);
     }
-    Ok(EmitOutput { weak_exports, image, holes, linkedit, linkedit_start, map, signature, early })
+    Ok(EmitOutput { weak_exports, image, holes, linkedit, linkedit_start, map, signature, early, spent })
 }
 /// Everything `emit` does besides the early write, on the image's first
 /// `head.len()` bytes; the image is `image_len` long. Returns the link-edit
@@ -603,7 +607,7 @@ fn emit_parts(
             linkedit_start = code_signature;
             linkedit = vec![0; file_end - code_signature];
             let part = file.part(symtab_at..code_signature);
-            scope.spawn(move || -> Result<Vec<[u8; 32]>> {
+            scope.spawn(move || -> Result<(Vec<[u8; 32]>, Spent)> {
                 let pieces = [
                     (symtab_page, &boundary[..]),
                     (
@@ -630,7 +634,8 @@ fn emit_parts(
                         symtab_page..code_signature,
                     )
                 });
-                written.context("cannot write the output's link-edit data")
+                let hashes = written.context("cannot write the output's link-edit data")?;
+                Ok((hashes, vec![Box::new(nlists), Box::new(strtab)]))
             })
         });
         let linkedit_vmaddr = data_vmaddr + data_vmsize;
@@ -722,16 +727,19 @@ fn emit_parts(
             code_signature >= image_len && code_signature + signature.size <= linkedit_start + linkedit.len(),
             "Mach-O code signature exceeds the image"
         );
+        let mut spent = Spent::new();
         let linkedit_hashes = match (first, rest) {
             (Some(first), Some(rest)) => {
                 let mut hashes = first.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))?;
-                hashes.extend(rest.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))?);
+                let (rest, tables) = rest.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))?;
+                hashes.extend(rest);
+                spent = tables;
                 Some(hashes)
             }
             _ => None,
         };
         phase("macho-commands");
-        Ok(Parts { linkedit, linkedit_start, linkedit_hashes, map, signature })
+        Ok(Parts { linkedit, linkedit_start, linkedit_hashes, map, signature, spent })
     })
 }
 /// What `emit_parts` returns: the file from `linkedit_start`, which is where
@@ -743,6 +751,7 @@ struct Parts {
     linkedit_hashes: Option<Vec<[u8; 32]>>,
     map: Option<String>,
     signature: PendingSignature,
+    spent: Spent,
 }
 struct IndirectInputs<'a> {
     /// The stub and GOT tables' slots, used and free.

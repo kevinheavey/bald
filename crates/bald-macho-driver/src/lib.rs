@@ -905,7 +905,7 @@ fn link_inner<'scope, 'link: 'scope>(
     #[cfg(unix)]
     let digests = bald_input_cache_state::output_digests(input_context.cache_read());
     #[cfg(unix)]
-    let uuid = bald_macho_write_signed::write_signed(
+    let (uuid, spent) = bald_macho_write_signed::write_signed(
         par,
         output,
         &early_output,
@@ -918,7 +918,7 @@ fn link_inner<'scope, 'link: 'scope>(
     // Closing a large file that was just written takes 4 ms on APFS. Others
     // see its contents before, and macOS runs a program that is still open.
     #[cfg(unix)]
-    input_context.defer_before_cache(move |_, _| drop((mapping, output_file)));
+    input_context.defer_before_cache(move |_, _| drop((mapping, output_file, spent)));
     #[cfg(not(unix))]
     let uuid = bald_macho_write_signed::write_signed(
         par,

@@ -1,11 +1,10 @@
 use anyhow::Result;
-use bald_macho_core::OutSec;
 use bald_macho_dylib::MachoDylib;
 use bald_macho_exports::{ExportInputs, Exports, collect as collect_exports};
 use bald_macho_finish_dyld::{DyldContext, DyldFixups, DyldImage, DyldInput, DyldMode, plan as plan_dyld};
 use bald_macho_finish_emit::{EmitConfig, EmitContext, EmitInput, EmitOutput, EmitSymbols, IndirectTables, emit};
-use bald_macho_finish_relocate::{RelocateInput, UnwindInput, relocate, write_code, write_unwind};
-use bald_macho_ids::{DylibOrdinal, OutputSectionId, PersonalityId};
+use bald_macho_finish_relocate::{RelocateInput, UnwindInput, relocate, write_code};
+use bald_macho_ids::{DylibOrdinal, PersonalityId};
 use bald_macho_layout::ImageLayout;
 use bald_macho_link_image::{addresses::section_addr, image::BuiltImage};
 use bald_macho_name_map::{NameMap, NameSet};
@@ -80,14 +79,6 @@ pub fn imported_weak_definitions(
         .then_some(name)
     }));
     imported_weak_defs
-}
-
-/// Whether the sections of unwind records end before the file offset `data`.
-fn unwind_precedes(sections: &[OutSec], unwind: Option<OutputSectionId>, data: usize) -> bool {
-    let eh_frame = |section: &OutSec| section.is_section(bald_macho_types::SectionKind::EhFrame) && !section.zerofill;
-    (sections.iter().enumerate())
-        .filter(|&(index, section)| unwind.is_some_and(|unwind| unwind.index() == index) || eh_frame(section))
-        .all(|(_, section)| section.offset as u64 + section.extent.allocated() <= data as u64)
 }
 
 pub fn finish(par: &bald_par::Par, input: FinishInput<'_>) -> Result<EmitOutput> {
@@ -219,8 +210,8 @@ pub fn finish(par: &bald_par::Par, input: FinishInput<'_>) -> Result<EmitOutput>
         });
         (|| -> Result<_> {
             // Planning the dyld blobs reads only the layout, so it runs while
-            // the image is relocated and its unwind info written; only the
-            // chained fixups wait for the relocated image.
+            // the image is relocated; only the chained fixups wait for the
+            // relocated image.
             let (written, (plan, symtab)) = par.join(
                 |par| relocate(par, &mut image.output, early, &relocation),
                 |par| {
@@ -277,23 +268,9 @@ pub fn finish(par: &bald_par::Par, input: FinishInput<'_>) -> Result<EmitOutput>
             // written.
             let changes_text = plan.as_ref().is_ok_and(|plan| plan.changes_text());
             let written = written.filter(|_| !changes_text);
-            // The unwind records and what they read precede the data, which
-            // holds the pointers.
-            let data = (layout.data_segs.first())
-                .map(|segment| segment.fileoff as usize)
-                .filter(|&data| !changes_text && unwind_precedes(&image.out_secs, synthetic.unwind, data));
             let (written, dyld) =
                 write_code(par, &mut image.output, early, written, &relocation, |par, output, start| {
-                    let Some(data) = data.filter(|data| (start..=start + output.len()).contains(data)) else {
-                        write_unwind(par, output, start, &relocation)?;
-                        return plan?.apply(par, output, start);
-                    };
-                    let (text, pointers) = output.split_at_mut(data - start);
-                    let (unwind, dyld) = par.join(
-                        |par| write_unwind(par, text, start, &relocation),
-                        |par| plan?.apply(par, pointers, data),
-                    );
-                    unwind.and(dyld)
+                    plan?.apply(par, output, start)
                 });
             let dyld = dyld?;
             phase("macho-blobs");

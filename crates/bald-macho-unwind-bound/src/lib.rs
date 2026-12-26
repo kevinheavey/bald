@@ -9,7 +9,7 @@
 //! them. Whatever cannot be read counts against the bound: an entry that
 //! cannot be placed, an encoding that cannot be known, a fold that might
 //! not happen. The result never falls below what
-//! `bald_macho_unwind_write::write_unwind_info` encodes.
+//! `bald_macho_unwind_write::unwind_info` encodes.
 
 use bald_binary_read::{read_u32_le, read_u64_le};
 use bald_macho_core::{Arch64, MachoPlacements};
@@ -86,7 +86,7 @@ impl Functions {
         Self(objects)
     }
 
-    /// Upper bounds on what `bald_macho_unwind_write::write_unwind_info`
+    /// Upper bounds on what `bald_macho_unwind_write::unwind_info`
     /// encodes with the atoms at `placements`, the same ones placed as when
     /// they were read, in an image whose entries span at most `span` bytes,
     /// with `personalities` personalities.

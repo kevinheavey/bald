@@ -168,15 +168,9 @@ pub struct UnwindInfoInputs<'a> {
     pub room_end: Option<&'a (dyn Fn(bald_macho_ids::AtomId) -> Option<u64> + Sync)>,
 }
 
-/// Build and write the `__unwind_info` section from every object's
-/// `__compact_unwind` records. `out` is the image from the file offset
-/// `start` on.
-pub fn write_unwind_info(
-    par: &bald_par::Par,
-    out: &mut [u8],
-    start: usize,
-    inputs: &UnwindInfoInputs<'_>,
-) -> Result<()> {
+/// The `__unwind_info` section from every object's `__compact_unwind`
+/// records, which must fit what its output section reserves.
+pub fn unwind_info(par: &bald_par::Par, inputs: &UnwindInfoInputs<'_>) -> Result<Vec<u8>> {
     let &UnwindInfoInputs { unwind_sec, out_secs, objects, .. } = inputs;
     let personalities = personalities(inputs)?;
     // Each object's records resolve independently; concatenating them in
@@ -196,18 +190,12 @@ pub fn write_unwind_info(
         encode(&entries, &personalities, end_off)?
     };
     let section = out_secs.get(unwind_sec.index()).context("Mach-O unwind output-section index is out of range")?;
-    let off = usize::try_from(section.offset)
-        .map_err(|e| int_context(e, "Mach-O unwind output offset exceeds usize"))?
-        .checked_sub(start)
-        .context("Mach-O unwind section precedes the image's part")?;
     let reserved = usize::try_from(section.extent.allocated())
         .map_err(|e| int_context(e, "Mach-O unwind output size exceeds usize"))?;
     if blob.len() > reserved {
         bail!("Mach-O unwind section reserved {reserved} bytes, but encoding produced {}", blob.len());
     }
-    let end = off.checked_add(blob.len()).context("Mach-O unwind output range overflows usize")?;
-    out.get_mut(off..end).context("Mach-O unwind output range exceeds the image")?.copy_from_slice(&blob);
-    Ok(())
+    Ok(blob)
 }
 
 /// Whether an entry says anything: encoding 0 without an LSDA is "no

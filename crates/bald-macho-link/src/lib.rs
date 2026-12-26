@@ -35,6 +35,8 @@ pub struct LinkedImage<'link> {
     pub linkedit_start: usize,
     /// What was already written to `MachoOpts::early_output`.
     pub early: Option<bald_macho_finish_emit::EarlyWrite>,
+    /// See `EmitOutput::spent`.
+    pub spent: bald_macho_finish_emit::Spent,
     pub map: Option<String>,
     /// `--print-symbol-order`'s text, when asked for.
     pub symbol_order: Option<Vec<u8>>,
@@ -840,6 +842,7 @@ fn link_unique<'link>(
         linkedit: emitted.linkedit,
         linkedit_start: emitted.linkedit_start,
         early: emitted.early,
+        spent: emitted.spent,
         map: emitted.map,
         symbol_order,
         unused_dylibs,
