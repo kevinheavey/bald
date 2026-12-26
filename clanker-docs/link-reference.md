@@ -580,8 +580,9 @@ What is proved about the parser is [in a table](aeneas.md#small-crates-from-one-
     `CacheAnswers` is about Bald's code: rows come from the record of a file with this path, size, modification time and stamp (inode and change time), with the hash keys of
     this link. Its steps are proved one by one, but not joined. [`lookup_exact`](../verification/aeneas/CacheAnswer.lean): `lookup` gives the tables of the entry that the
     index has for the path, and only if size, times, counts and hash agree, the names fit and the checksum of the tables does, too. A key of a file that could still change
-    gets nothing. [A cache file reads back](../verification/aeneas/CacheClaims.lean) as it was written, or is refused. Not translated is how `try_persist` gets from the
-    records of a link to the file.
+    gets nothing. [A cache file reads back](../verification/aeneas/CacheClaims.lean) as it was written, or is refused,
+    and [the file is written](../verification/aeneas/ImageWritten.lean) from the notes and records that `try_persist` gives to `Image::write`. Not translated is how
+    `try_persist` makes these from what the link recorded.
     A relink that patches an object renews the times of its entry. It compares hashes of the section headers and the string table first.
     `OneFile` is about files and can't be proved: if all of these agree, the bytes are the same. The cache also compares a hash of the symbols and section names, but not of
     the string table.
