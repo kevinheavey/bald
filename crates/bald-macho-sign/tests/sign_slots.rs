@@ -1,4 +1,4 @@
-use bald_macho_sign::pages::changed_hash_slots;
+use bald_macho_sign::pages::{changed_hash_slots, hash_runs};
 
 #[test]
 fn sparse_hash_refresh_matches_page_extent_and_change_proofs() {
@@ -28,4 +28,13 @@ fn sparse_hash_refresh_matches_page_extent_and_change_proofs() {
             }
         }
     }
+}
+
+#[test]
+fn changed_runs_skip_unvisited_and_recomputed_but_identical_slots() {
+    let hashes = [[0; 32]; 9];
+    let previous = [(0, [1; 32]), (1, [1; 32]), (2, [0; 32]), (3, [1; 32]), (7, [1; 32]), (8, [1; 32])];
+    assert_eq!(hash_runs(&hashes, &previous).collect::<Vec<_>>(), [0..2, 3..4, 7..9]);
+    assert!(hash_runs(&hashes, &[]).next().is_none());
+    assert!(hash_runs(&hashes, &[(3, [0; 32])]).next().is_none());
 }

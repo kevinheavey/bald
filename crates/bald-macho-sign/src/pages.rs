@@ -38,3 +38,20 @@ pub fn zero_ranges(hashes: &[[u8; 32]], limit: u64) -> Vec<(u64, u64)> {
     }
     ranges
 }
+
+/// Changed slots, coalescing neighbours into one write. `previous` holds
+/// the original hashes of recomputed pages in ascending slot order.
+pub fn hash_runs<'a>(
+    hashes: &'a [[u8; 32]],
+    previous: &'a [(usize, [u8; 32])],
+) -> impl Iterator<Item = std::ops::Range<usize>> + 'a {
+    let mut changed = previous.iter().filter_map(|(i, old)| (hashes[*i] != *old).then_some(*i)).peekable();
+    std::iter::from_fn(move || {
+        let start = changed.next()?;
+        let mut end = start + 1;
+        while changed.next_if_eq(&end).is_some() {
+            end += 1;
+        }
+        Some(start..end)
+    })
+}

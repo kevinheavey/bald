@@ -312,36 +312,57 @@ pub fn write_pages<'a>(
     fresh: bool,
     zeros: &[(u64, u64)],
 ) -> io::Result<Vec<std::ops::Range<usize>>> {
-    #[cfg(target_os = "macos")]
-    if fresh && zeros.iter().any(|&(_, end)| end > signed) {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "zero range exceeds signed body"));
+    write_signed_pages(
+        file,
+        source,
+        pages,
+        signed,
+        (signature, std::slice::from_ref(&(0..signature.len()))),
+        fresh,
+        zeros,
+    )
+}
+
+/// As in [write_pages], with the final signature and just the runs to
+/// write within it. Omitted bytes must already match the predecessor.
+pub fn write_signed_pages<'a>(
+    file: &File,
+    source: &File,
+    pages: impl Iterator<Item = (u64, &'a [u8])>,
+    signed: u64,
+    (signature, runs): (&'a [u8], &[std::ops::Range<usize>]),
+    fresh: bool,
+    zeros: &[(u64, u64)],
+) -> io::Result<Vec<std::ops::Range<usize>>> {
+    let len =
+        signed.checked_add(signature.len() as u64).ok_or_else(|| io::Error::other("signed image size overflow"))?;
+    if runs.iter().any(|run| signature.get(run.clone()).is_none()) {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "write exceeds signature"));
     }
+    // A final body page can straddle the signature and overwrite retained
+    // slots. Stop at the code limit before appending any signature runs.
+    let body = pages
+        .map(|(at, bytes)| (at, &bytes[..signed.saturating_sub(at).min(bytes.len() as u64) as usize]))
+        .filter(|(_, bytes)| !bytes.is_empty());
+    let writes = body.chain(runs.iter().map(|run| (signed + run.start as u64, &signature[run.clone()])));
     #[cfg(target_os = "macos")]
     {
-        let mut dirty = Vec::new();
-        // Overlay pages can straddle the signature. Its complete final
-        // bytes follow separately; truncate body pages at the code limit.
-        let writes: Vec<_> = pages
-            .map(|(at, bytes)| (at, &bytes[..bytes.len().min(signed.saturating_sub(at) as usize)]))
-            .filter(|(_, bytes)| !bytes.is_empty())
-            .chain(std::iter::once((signed, signature)))
-            .collect();
-        dirty.extend(writes.iter().map(|(at, bytes)| *at as usize..*at as usize + bytes.len()));
+        if fresh && zeros.iter().any(|&(_, end)| end > signed) {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "zero range exceeds signed body"));
+        }
+        let writes: Vec<_> = writes.collect();
+        let dirty = writes.iter().map(|(at, bytes)| *at as usize..*at as usize + bytes.len()).collect();
         if fresh {
-            rewrite_with_zeros(file, source, &writes, signed + signature.len() as u64, zeros)?;
+            rewrite_with_zeros(file, source, &writes, len, zeros)?;
         } else {
-            write(file, source, &writes, signed + signature.len() as u64)?;
+            write(file, source, &writes, len)?;
         }
         Ok(dirty)
     }
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (source, fresh, zeros);
-        bald_output_patch_write::write_ranges(
-            file,
-            pages.chain(std::iter::once((signed, signature))),
-            Some(signed + signature.len() as u64),
-        )
+        bald_output_patch_write::write_ranges(file, writes, Some(len))
     }
 }
 

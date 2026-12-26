@@ -4,6 +4,29 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Writing changed Mach-O signature slots (2026-12-26)
+
+For the second-call edit below, count bytes returned by `pwrite64` and
+`pwritev` on the staged executable only. The debug rust-analyzer patch
+changed four 4 KiB pages. It used to write an additional 1,469,210 bytes
+for the signature. When the CodeDirectory slots stay at their old offsets,
+write the 122-byte header and four 32-byte hashes, grouping neighbours as
+in [Blood](https://github.com/anomalyco/blood/blob/a05f69e84f2c84d981db5900e23710315ae1e5cd/compiler/dev_arm64/patch_io.blood).
+Clip the last body page before those writes. Keep the whole signature
+write for moved tables and fragmented edits.
+
+| arm64 capture | Bytes written before | After | Signing ms before | After |
+| --- | ---: | ---: | ---: | ---: |
+| Debug rust-analyzer | 1,485,594 | 16,634 | 0.976 | 0.868 |
+| Release rust-analyzer | 482,458 | 12,506 | 0.329 | 0.303 |
+| ripgrep | 74,106 | 8,378 | 0.068 | 0.065 |
+
+Time separately from tracing, 52 warm pairs with eight workers on the
+same Linux host and settings as below. The wall-time effect was small
+and varied across runs. Bald still hashes the entire slot array to
+derive the UUID. The plain patcher already wrote changed slots and can
+now compare just those it recomputed without copying the entire array.
+
 ## Reusing Mach-O placement checks during an edit (2026-12-26)
 
 [Blood's arm64 development linker](https://github.com/anomalyco/blood/blob/a05f69e84f2c84d981db5900e23710315ae1e5cd/compiler/dev_arm64/patch_io.blood)

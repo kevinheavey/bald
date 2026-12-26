@@ -171,15 +171,20 @@ impl<'a, 'input> Pages<'a, 'input> {
             self.overlay.page_mut(index as u64)?;
         }
         let unsigned = image.slots_at == 0;
-        let mut slots = if unsigned { Vec::new() } else { vec![0u8; image.slots.checked_mul(32)?] };
-        if !unsigned {
-            read_exact_at(self.overlay.file(), &mut slots, image.slots_at as u64).ok()?;
-        }
-        let original: &[[u8; 32]] = slots.as_chunks::<32>().0;
-        let mut hashes = if unsigned { std::mem::take(cached) } else { original.to_vec() };
-        if hashes.len() != image.code_limit.div_ceil(PAGE) {
-            return None;
-        }
+        let count = image.code_limit.div_ceil(PAGE);
+        let mut hashes = if unsigned {
+            if cached.len() != count {
+                return None;
+            }
+            std::mem::take(cached)
+        } else {
+            if image.slots != count {
+                return None;
+            }
+            let mut hashes = vec![[0u8; 32]; image.slots];
+            read_exact_at(self.overlay.file(), hashes.as_flattened_mut(), image.slots_at as u64).ok()?;
+            hashes
+        };
         let zero = [0u8; 16];
         let set_uuid = |overlay: &mut Overlay<'_, '_>, uuid: &[u8; 16]| {
             for (offset, &byte) in (image.uuid_field..).zip(uuid) {
@@ -201,7 +206,7 @@ impl<'a, 'input> Pages<'a, 'input> {
             })
         };
         let mut prepared = None;
-        let fresh = if changed.len() * PAGE >= 1 << 20 {
+        let mut previous = if changed.len() * PAGE >= 1 << 20 {
             // Match full-link signing's scoped sidecar: CLI page hashing can
             // use the global executor; embedded calls stay in their own pool.
             bald_execution::threads::scope(|scope| {
@@ -212,6 +217,7 @@ impl<'a, 'input> Pages<'a, 'input> {
                     && image.code_limit <= 32 << 20
                     && changed.iter().map(|(_, b)| b.len()).sum::<usize>() > image.code_limit / 4
                 {
+                    let original = if unsigned { &[][..] } else { hashes.as_slice() };
                     let untouched_zero = bald_macho_sign::pages::zero_ranges(original, image.code_limit as u64)
                         .into_iter()
                         .flat_map(|(from, to)| (from..to).step_by(PAGE))
@@ -239,13 +245,14 @@ impl<'a, 'input> Pages<'a, 'input> {
         } else {
             changed.iter().map(|&(index, bytes)| (index, bald_sha256::sha256(bytes))).collect()
         };
-        for &(index, hash) in &fresh {
-            hashes[index] = hash;
+        // Preserve the old hash only for slots we actually recomputed.
+        for (index, hash) in &mut previous {
+            std::mem::swap(&mut hashes[*index], hash);
         }
         let uuid = bald_macho_finish_emit::uuid_from_page_hashes(&hashes);
         set_uuid(&mut self.overlay, &uuid);
         let mut writes = Vec::new();
-        for (index, _) in fresh {
+        for &(index, _) in &previous {
             let (page, changed) = self.overlay.take(index as u64)?;
             // Only the UUID pages changed since the hashes above were taken.
             if uuid_pages.contains(&index) {
@@ -255,20 +262,10 @@ impl<'a, 'input> Pages<'a, 'input> {
                 writes.push((index * PAGE, page));
             }
         }
-        // Adjacent slots share one allocation and write. A dense edit can
-        // change thousands of hashes; their 32-byte entries are one run.
-        let mut start = 0;
-        while !unsigned && start < hashes.len() {
-            if hashes[start] == original[start] {
-                start += 1;
-                continue;
+        if !unsigned {
+            for run in bald_macho_sign::pages::hash_runs(&hashes, &previous) {
+                writes.push((image.slots_at + run.start * 32, Cow::Owned(hashes[run].as_flattened().to_vec())));
             }
-            let mut end = start + 1;
-            while end < hashes.len() && hashes[end] != original[end] {
-                end += 1;
-            }
-            writes.push((image.slots_at + start * 32, Cow::Owned(hashes[start..end].as_flattened().to_vec())));
-            start = end;
         }
         let zeros = if cfg!(target_os = "macos") {
             bald_macho_sign::pages::zero_ranges(&hashes, image.code_limit as u64)

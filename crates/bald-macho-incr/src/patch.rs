@@ -805,12 +805,12 @@ pub fn patch(
     }
     let source = &file;
     let file = replacement.as_ref().unwrap_or(source);
-    let dirty = bald_output_clone::write_pages(
+    let dirty = bald_output_clone::write_signed_pages(
         file,
         source,
         overlay.changed().map(|(index, page)| (index * bald_macho_incr_image::overlay::PAGE, page)),
         tail.code_limit,
-        &signature.bytes,
+        (&signature.bytes, &signature.runs),
         dense,
         &signature.zeros,
     )
