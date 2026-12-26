@@ -1716,6 +1716,8 @@ still establish placement correspondence, geometry and serialized header evidenc
 
 [DriverTraceFlags](../verification/DriverTraceFlagsRetained.lean) follows section flags through collection and edits. Placement assumes an unexcused selection, regular selected bytes, a valid kept atom and an independent negative frame test. [Controls](../verification/DriverTraceFlagsControls.lean) change TLS and merge bits. Disk correspondence and layout success remain open.
 
+[SystemExampleRead](../verification/SystemExampleRead.lean) and [SystemExampleReadSecond](../verification/SystemExampleReadSecond.lean) share a section layout and check each full decoded object against its original bytes once with kernel_rfl. The stripped results follow by congrArg. These are checks on the two concrete inputs.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
