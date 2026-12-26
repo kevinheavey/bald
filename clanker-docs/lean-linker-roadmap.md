@@ -1661,6 +1661,8 @@ still establish placement correspondence, geometry and serialized header evidenc
 
 [DriverAuditExcused](../verification/DriverAuditExcusedControls.lean) replays the PC32 pair through nested responses, proves unique selection with no excuse and rules out an always-refusing linker. A claim covering this invocation must return an output satisfying Shows. [Narrow edits](../verification/DriverAuditExcusedNarrow.lean) distinguish cross-file PC16 from same-section PC16 on selected rows. Byte-level reparsing is executable evidence only. General parser correctness and production equivalence remain open.
 
+[DriverCopyGaps](../verification/DriverCopyGaps.lean) derives both copy gaps around a single PC32 field from ordered stores and later disjoint writes. The section result needs replay of the actual output slice, placement, field correctness and no loader writes. [Mutations](../verification/DriverCopyGapsExamples.lean) distinguish a bad displacement from damaged adjacent bytes. Deriving the production trace, translated stores and scan remains open.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
