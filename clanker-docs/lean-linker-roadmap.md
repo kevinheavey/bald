@@ -3169,7 +3169,9 @@ The tables that Bald writes for the loader (dynamic symbols and strings, hash ta
   [SeatedRows.from_run](../verification/aeneas/SeatedRows.lean) proves the five symbol conditions from one successful `order` and `fill_runs` when
   every nonzero row is a selected global. The numbering comes from layout's map. The writer reads the sorted arrays with `Records.at`,
   the strings come from the original table and each version from its original position. Coverage and the three lists give "other symbols".
-  There are rules for fixed exports, copied variables, undefined references and imports in shared objects. [SelectedWitness](../verification/aeneas/SelectedWitness.lean)
+  The rules for exports cover fixed values, common symbols (including TLS),
+  definitions in sections, indirect functions and linker definitions. All use the same proof about version numbers. There are also rules for
+  copied variables, undefined references and imports in shared objects. [SelectedWitness](../verification/aeneas/SelectedWitness.lean)
   proves the premises about selection, layout inputs, strings and a file together for three symbols. It tests the Rust calls by evaluation.
   `SeatedRows.tables_claim` gives `TablesClaim` if the loaded file exhibits this run and the remaining fourteen checks hold there, with
   completeness and preservation of bytes outside the tables still to prove.
@@ -3183,7 +3185,7 @@ The tables that Bald writes for the loader (dynamic symbols and strings, hash ta
   LLD's order has the same symbols, each once (`RankedOrder`).
 - For a whole link: supply the hypotheses of `claimed`, `tags_right`, `records_right` and `tables_right` from one run of Bald's functions, and state `TablesClaim` for them.
   For symbols, derive `Selected` from selection (118, 119), `SymbolNames` and `WantedVersions`, and `Filed` from the payload writes.
-  Extend the join to unlisted symbols and extra copy aliases. Connect the other cases of `RowConditions` and prove the callback agreement for `RecordRows`.
+  Extend the join to unlisted symbols and extra copy aliases. Derive values of imported functions at PLT entries and prove the callback agreement for `RecordRows`.
   Then `Tells` for layout's record: `symbolic` only has to hold for libraries now, as "search order" asks nothing of programs.
 - When 129 and 119 have landed: ask for DT_RELACOUNT in `dynamic symbols` of `Means`, with a damaged file that only this condition refuses.
 

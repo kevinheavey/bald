@@ -49,7 +49,7 @@ def anySection : bald_layout_merge_types.OutputSection (σ := World) := by blank
 
 /-- One item for a slice. -/
 macro "few" "[" xs:term,* "]" : term => `(Slice.from [$xs,*] (by simp; scalar_tac))
-macro "many" "[" xs:term,* "]" : term => `(alloc.vec.Vec.from [$xs,*] (by simp; scalar_tac))
+local macro "many" "[" xs:term,* "]" : term => `(alloc.vec.Vec.from [$xs,*] (by simp; scalar_tac))
 
 def variable_ : bald_elf_abi.Sym := ⟨0#u32,17#u8,0#u8,1#u16,0#u64,8#u64⟩
 def function : bald_elf_abi.Sym := ⟨0#u32,26#u8,0#u8,1#u16,16#u64,4#u64⟩

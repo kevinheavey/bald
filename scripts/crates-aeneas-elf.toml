@@ -1147,7 +1147,7 @@ include = ["bald_layout_types::CopyAlias", "bald_layout_types::DynStringOffset",
 parallel = true
 arbitrary = true
 cases = "DynSymbolsCopyCases"
-modules = { Straight = [], LoopRounds = [], PartialLoop = [], DynSymbolsCopy = ["copied"], SymbolPlaces = ["placed"], SymbolTableRuns = ["table_filled"], WrittenSymbols = ["written"], WrittenWitness = ["ordered", "same", "reads", "sizes"], LoaderText = [], ClaimedSymbols = ["filed_stored", "name_read", "claimed"], ClaimedWitness = ["rowed", "claimed_holds"], SpelledNames = [], SeatedRows = ["names_read", "seat", "ordinary", "met", "reads_of_at", "numbered", "selected", "from_run", "tables_claim", "selected_fixed", "selected_undefined", "selected_imported", "selected_copied"], SelectedWitness = ["given", "chosen", "together", "sample_reads", "replay_right"], DynamicPayload = ["slices", "parallel", "stored", "ranged"] }
+modules = { Straight = [], LoopRounds = [], PartialLoop = [], DynSymbolsCopy = ["copied"], SymbolPlaces = ["placed"], SymbolTableRuns = ["table_filled"], WrittenSymbols = ["written"], WrittenWitness = ["ordered", "same", "reads", "sizes"], LoaderText = [], ClaimedSymbols = ["filed_stored", "name_read", "claimed"], ClaimedWitness = ["rowed", "claimed_holds"], SpelledNames = [], SeatedRows = ["names_read", "seat", "ordinary", "met", "reads_of_at", "numbered", "selected", "from_run", "tables_claim", "selected_fixed", "selected_common", "selected_thread", "selected_section", "selected_linker", "selected_undefined", "selected_imported", "selected_copied"], SelectedWitness = ["given", "chosen", "together", "sample_reads", "replay_right"], DynamicPayload = ["slices", "parallel", "stored", "ranged"] }
 
 [output-dyn-symbols.models]
 "anyhow.Error" = "Unit"

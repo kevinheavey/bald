@@ -307,18 +307,18 @@ theorem no_numbers {rows names numbers i sym text} (seat : Seat t rows names num
   rw [List.getElem?_eq_getElem (by rw [h.1]; exact lt)] at none_
   contradiction
 
-/-- A fixed global, including one with a version. -/
-theorem selected_fixed {o : Offer} (src : Source r old texts k o.name id g)
-    {v size kind b} (def_ : g.def = .Absolute v size kind b) (type_ : kind.val < 16)
-    (binding : o.binding = 1) (kind_ : o.kind = kind.val) (seen_ : o.visibility = g.visibility.val % 4)
-    (size_ : o.size = size.val) (value : o.value = v.val) (moves : o.moves = false)
-    (numbered_ : Numbered t (old.versym.val.map (·.val)) (k+1) o.tag) :
+/-- Transport the original version once for all exported definitions. -/
+theorem Source.exported {o : Offer} (src : Source r old texts k o.name id g)
+    (numbered_ : Numbered t (old.versym.val.map (·.val)) (k+1) o.tag)
+    (holds : ∀ place, Gives (Records.entry r id place) fun x => ∀ sym, x = .Ok sym →
+      ∀ {rows names numbers i}, Seat t rows names numbers i sym o.name →
+        Numbered t numbers i o.tag → t.offers o i = true) :
     AtSymbol r old texts t k o.name (fun i => t.offers o i = true) := by
   refine ⟨(List.getElem?_eq_some_iff.mp src.global).1,src.named,?_⟩
   intro a place a_ _ x ran sym eq rows names numbers i seat ver
   have same : id = a := Option.some.inj (src.global.symm.trans a_)
   subst a
-  refine RowConditions.fixed_offers r id place g src.plain src.resolved def_ type_ x ran sym eq o seat binding kind_ seen_ size_ value moves ?_
+  apply holds place x ran sym eq seat
   rw [← List.getElem?_map] at ver
   unfold Numbered at numbered_ ⊢
   split at numbered_
@@ -330,6 +330,103 @@ theorem selected_fixed {o : Offer} (src : Source r old texts k o.name id g)
     rw [at_] at ver
     rw [ite_eq_right (show numbers ≠ [] by intro h; simp [h] at ver)]
     exact ⟨n,ver,rest⟩
+
+/-- A fixed global, including one with a version. -/
+theorem selected_fixed {o : Offer} (src : Source r old texts k o.name id g)
+    {v size kind b} (def_ : g.def = .Absolute v size kind b) (type_ : kind.val < 16)
+    (binding : o.binding = 1) (kind_ : o.kind = kind.val) (seen_ : o.visibility = g.visibility.val % 4)
+    (size_ : o.size = size.val) (value : o.value = v.val) (moves : o.moves = false)
+    (numbered_ : Numbered t (old.versym.val.map (·.val)) (k+1) o.tag) :
+    AtSymbol r old texts t k o.name (fun i => t.offers o i = true) := by
+  apply src.exported numbered_
+  intro place x ran sym eq rows names numbers i seat ver
+  exact RowConditions.fixed_offers r id place g src.plain src.resolved def_ type_ x ran sym eq o seat binding kind_ seen_ size_ value moves ver
+
+open bald_output_dyn_entry.bald_resolve_types (TLS_COMMON)
+open DynamicRows (value)
+
+/-- A tentative definition in ordinary storage. -/
+theorem selected_common {o : Offer} (src : Source r old texts k o.name id g)
+    {size align} (def_ : g.def = .Common size align) (ordinary : g.tls &&& TLS_COMMON = 0#u8)
+    (real : r.common_shndx ≠ 0#u16) (moves : r.common_shndx ≠ 0xfff1#u16)
+    (binding : o.binding = 1) (kind : ∀ b, Global.common_type g r.dynamic.lld = ok b → o.kind = b.val ∧ b.val < 16)
+    (vis : o.visibility = g.visibility.val % 4) (size_ : o.size = size.val)
+    (addr : o.value = (value r id).val) (fixed : o.fixed = false)
+    (numbered_ : Numbered t (old.versym.val.map (·.val)) (k+1) o.tag) :
+    AtSymbol r old texts t k o.name (fun i => t.offers o i = true) := by
+  apply src.exported numbered_
+  intro place x ran sym eq rows names numbers i seat ver
+  exact RowConditions.common_offers r id place g src.plain src.resolved def_ ordinary real moves x ran sym eq
+    o seat binding kind vis size_ addr fixed ver
+
+/-- A tentative definition in the thread-local block. -/
+theorem selected_thread {o : Offer} (src : Source r old texts k o.name id g)
+    {size align} (def_ : g.def = .Common size align) (thread : g.tls &&& TLS_COMMON ≠ 0#u8)
+    (sections : ∀ n ∈ r.sec_shndx.val, n ≠ 0#u16) (inside : ∃ s ∈ r.layout.sections.outsecs.val, CopiedRows.Holds s (value r id))
+    (binding : o.binding = 1) (kind : o.kind = 6) (vis : o.visibility = g.visibility.val % 4) (size_ : o.size = size.val)
+    (addr : o.value = (core.num.U64.wrapping_sub (value r id) ((r.layout.synthetic.tls.map (·.vaddr)).getD 0#u64)).val)
+    (numbered_ : Numbered t (old.versym.val.map (·.val)) (k+1) o.tag) :
+    AtSymbol r old texts t k o.name (fun i => t.offers o i = true) := by
+  apply src.exported numbered_
+  intro place x ran sym eq rows names numbers i seat ver
+  exact RowConditions.thread_common_offers r id place g src.plain src.resolved def_ thread sections inside x ran sym eq
+    o seat binding kind vis size_ addr ver
+
+/-- For a definition in a section, dispatch on the type in the input symbol. Both cases
+use the same relaxation, binding and visibility, but an indirect function can name its PLT entry. -/
+theorem selected_section {o : Offer} (src : Source r old texts k o.name id g)
+    {s : bald_output_dyn_entry.bald_input_types.InputSymbolId} (def_ : g.def = .Section s)
+    {obj : bald_output_dyn_entry.bald_input_types.ObjectFile (σ := σ)}
+    (file : r.files.val[DynamicRows.number s.file]? = some obj) {source : bald_output_dyn_entry.bald_elf_abi.Sym}
+    (symbol : obj.symbols.val[DynamicRows.number s.sym]? = some source)
+    (own : bald_output_dyn_entry.bald_resolve_types.Resolution.is_defsym_alias r.resolution id = ok false)
+    (inside : source.st_shndx ≠ 0xfff1#u16) (sections : ∀ n ∈ r.sec_shndx.val, n ≠ 0#u16 ∧ n ≠ 0xfff1#u16)
+    (placed : ∀ n part places p size, bald_output_dyn_entry.bald_input_types.SymbolId.index s.sym = ok n →
+      bald_output_dyn_entry.bald_input_types.ObjectFile.sym_real_section obj n = ok (some part) →
+      r.layout.sections.placements.val[DynamicRows.number s.file]? = some places → places.val[DynamicRows.number part]? = some p →
+      bald_output_dyn_entry.bald_layout_placement.Deletions.remap_size r.layout.relocations.deletions ⟨s.file,part⟩ source.st_value source.st_size = ok size →
+      2 < DynamicRows.number p.out_sec ∧ o.size = size.val)
+    (binding : o.binding = RowConditions.binding r.layout.dynamic.gnu_unique g.rank.val (source.st_info.val/16))
+    (vis : o.visibility = g.visibility.val % 4) (fixed : o.fixed = false)
+    (direct : source.st_info &&& 15#u8 ≠ 10#u8 → o.kind = source.st_info.val % 16 ∧ o.value = (DynamicRows.home r id source).val)
+    (indirect : source.st_info &&& 15#u8 = 10#u8 →
+      (∀ e ∈ r.by_addr.val, e.2.2 ≠ 0#u16 ∧ e.2.2 ≠ 0xfff1#u16) ∧ o.loose = true ∧
+      (∀ resolver, bald_output_dyn_entry.ifunc_resolver r.layout obj s source = ok resolver →
+        o.value = resolver.val ∧ o.kind = 10 ∨ o.value = (value r id).val ∧ o.value ≠ resolver.val ∧ o.kind = 2) ∧
+      ∀ place sym, Records.entry r id place = ok (.Ok sym) → sym.st_value.val = o.value)
+    (numbered_ : Numbered t (old.versym.val.map (·.val)) (k+1) o.tag) :
+    AtSymbol r old texts t k o.name (fun i => t.offers o i = true) := by
+  apply src.exported numbered_
+  intro place x ran sym eq rows names numbers i seat ver
+  by_cases code : source.st_info &&& 15#u8 = 10#u8
+  · obtain ⟨addresses,loose,which,addr⟩ := indirect code
+    exact RowConditions.indirect_offers r id place g src.plain src.resolved def_ file symbol code own inside sections addresses
+      x ran sym eq o seat placed binding loose which (addr place sym (by rw [ran,eq])) fixed vis ver
+  · obtain ⟨kind,addr⟩ := direct code
+    exact RowConditions.defined_offers r id place g src.plain src.resolved def_ file symbol code own inside sections
+      x ran sym eq o seat placed binding kind vis addr fixed ver
+
+/-- A definition supplied by the linker, including the value chosen by a script. -/
+theorem selected_linker {o : Offer} (src : Source r old texts k o.name id g)
+    (def_ : g.def = .LinkerDefined)
+    (binding : ∀ b, Records.linker_binding r id g = ok b → o.binding = b.val ∧ b.val < 16)
+    (size : o.size = (((LinkerRows.given r id).map (·.2)).getD 0#u64).val)
+    (fields : ∀ aliases resolver script, Records.resolvers r id g = ok (aliases,resolver) → Records.script r id = ok script →
+      (∀ b, Records.linker_type r id g script resolver = ok b → o.kind = b.val ∧ b.val < 16) ∧
+      o.value = (LinkerRows.shown r id (script.map (·.1)) resolver).val ∧
+      ∀ n, Records.linker_section r id g script (resolver.getD (value r id)) (value r id) = ok n → n ≠ 0#u16 ∧
+        (o.moves = true → o.kind = 6 ∨ n ≠ 0xfff1#u16) ∧ (o.fixed = true → o.kind = 6 ∨ n = 0xfff1#u16))
+    (vis : o.visibility = g.visibility.val % 4)
+    (numbered_ : Numbered t (old.versym.val.map (·.val)) (k+1) o.tag) :
+    AtSymbol r old texts t k o.name (fun i => t.offers o i = true) := by
+  apply src.exported numbered_
+  intro place x ran sym eq rows names numbers i seat ver
+  exact RowConditions.linker_offers r id place g src.plain src.resolved def_ x ran sym eq o seat binding size fields vis ver
+
+#print axioms selected_common
+#print axioms selected_thread
+#print axioms selected_section
+#print axioms selected_linker
 
 /-- A reference that neither the objects nor a library define. -/
 theorem selected_undefined {o : Asked} (src : Source r old texts k o.name id g)
