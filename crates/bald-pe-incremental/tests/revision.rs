@@ -49,3 +49,33 @@ fn unprovable_archive_selection_declines_without_reporting_a_corrupt_snapshot() 
         assert_eq!(miss.reason, "changed.lib may now select different members");
     }
 }
+
+#[test]
+fn an_input_without_a_geometry_or_placement_proof_still_requires_a_full_link() {
+    use bald_cache_codec::{write_blob, write_usize};
+    use bald_pe_incremental::incremental::prepare;
+    use std::collections::BTreeMap;
+
+    let mut snapshot = vec![0; 88];
+    snapshot[..8].copy_from_slice(b"BPEPATCH");
+    snapshot[24..32].copy_from_slice(&u64::MAX.to_le_bytes());
+    write_usize(&mut snapshot, 0); // archives
+    write_usize(&mut snapshot, 1); // objects
+    write_blob(&mut snapshot, b"cold.obj");
+    write_usize(&mut snapshot, 0); // visible module
+    snapshot.extend_from_slice(&[0; 48]); // old digest, geometry, fingerprint
+    for _ in 0..3 {
+        write_usize(&mut snapshot, 0); // slots, debug ranges, broad record
+    }
+    write_usize(&mut snapshot, 0); // imports
+    snapshot.extend_from_slice(&[0; 16]); // GUID policy
+    let snapshot = finish_snapshot_digest(snapshot, [0; 16]);
+    let mut object = [0; 60];
+    object[..4].copy_from_slice(&[0x64, 0x86, 1, 0]);
+    object[20..25].copy_from_slice(b".text");
+    let changed = BTreeMap::from([(String::from("cold.obj"), object)]);
+    #[expect(clippy::disallowed_methods, reason = "the test starts a new patch attempt here")]
+    let miss = bald_par::Par::enter(|par| prepare(par, &snapshot, &changed, &[])).err().unwrap();
+    assert_eq!(miss.reason, "cold.obj has no patch record yet; this link records it");
+    assert_eq!(miss.changed, ["cold.obj"]);
+}

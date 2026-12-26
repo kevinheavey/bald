@@ -266,10 +266,13 @@ fn record_object(
     put(out, usize::from(object.lto_summary.is_some() && !options.gnu_symbols));
     let digest = digest.or_else(|| prepared.debug_plan.as_ref().and_then(|plan| plan.object_digests.get(oi).copied()));
     out.extend_from_slice(&digest.unwrap_or_else(|| coff_content_digest(object)));
-    out.extend_from_slice(&report_geometry(object));
+    // A changed input without slots or a broad record always misses.
+    // Keep its content digest for the GUID and its section geometry only
+    // when a map or base file can need the more specific diagnostic.
+    let reports = options.map_names.is_some() || options.base_file;
+    let geometry = if detailed || reports { report_geometry(object) } else { [0; 16] };
+    out.extend_from_slice(&geometry);
     if !detailed {
-        // Keep its GUID digest, but no contribution proof: no changed input
-        // can name this object.
         out.extend_from_slice(&[0; 16]);
         put(out, 0);
         put(out, 0);
