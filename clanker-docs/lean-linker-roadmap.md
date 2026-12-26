@@ -1667,6 +1667,10 @@ still establish placement correspondence, geometry and serialized header evidenc
 
 [DriverNoGotAlias](../verification/DriverNoGotAlias.lean) supplies slots from relative row coverage and an empty startup range on an opened file. The other six Contents fields remain premises. [Controls](../verification/DriverNoGotAliasExamples.lean) exercise the delivered PC32 case and a GOTPCREL model with writable overlap. Production replay and general GOT separation remain open.
 
+[DriverStartupWords](../verification/DriverStartupWords.lean) supplies startup table and resolver word checks from one opened nonempty Rela interval, matching edge symbols, full r_info 37 and writable coverage. [BSS tests](../verification/DriverStartupWordsTests.lean) vary bounds, type, index, size and permissions. Emission and resolver ownership remain open.
+
+[DriverVisibilityFit](../verification/DriverVisibilityFit.lean) derives the visibility row for successful static GNU x86-64 object choice without command definitions given two-bit notes and per-name report agreement. It allows script hiding. [Controls](../verification/DriverVisibilityFitControls.lean) expose a protected mismatch and weak hidden and internal constraints. Rust report extraction and other Fits rows remain open.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
