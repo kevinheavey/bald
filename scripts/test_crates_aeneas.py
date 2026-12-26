@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Check that a run of check-crates-aeneas.py never compiles against a crate that an earlier run edited."""
+"""Check that a run of check-crates-aeneas.py never compiles against a crate that an earlier run edited, and that entries
+only take a type from SharedTypes.lean if it is the one of their translation."""
 
 import importlib.util
 from pathlib import Path
@@ -71,6 +72,113 @@ class StaleCrate(unittest.TestCase):
             version = script.tomllib.loads(manifest)["package"]["version"]
             self.assertTrue(version.endswith("+edited"))
             self.assertIn((name, version), script.locked(script.mark_edited(lock, name)))
+
+
+HEAD = "module\npublic import Aeneas\n@[expose] public section\n"
+SHARED = HEAD + """
+namespace SharedTypes
+
+class Foreign (model : outParam Type) where
+  Bytes : Type
+  getBytes : Bytes → Result Std.U8
+variable {σ : Type} [Foreign σ]
+
+@[rust_type "names::Bytes"]
+abbrev names.Bytes := Foreign.Bytes
+
+@[rust_fun "names::{names::Bytes}::get"]
+def names.Bytes.get : names.Bytes → Result Std.U8 := Foreign.getBytes
+
+@[rust_type "files::Section"]
+structure files.Section where
+  size : Std.U64
+
+@[rust_type "files::File"]
+structure files.File where
+  name : names.Bytes
+  «section» : files.Section
+
+end SharedTypes
+"""
+BYTES = """/-- [names::Bytes] -/
+@[rust_type "names::Bytes"]
+axiom names.Bytes : Type
+"""
+GET = """/-- [names::{names::Bytes}::get] -/
+@[rust_fun "names::{names::Bytes}::get"]
+axiom names.Bytes.get : names.Bytes → Result Std.U8
+"""
+SECTION = """/-- [files::Section] -/
+@[rust_type "files::Section"]
+structure files.Section where
+  size : Std.U64
+"""
+FILE = """/-- [files::File] -/
+@[rust_type "files::File"]
+structure files.File where
+  name : names.Bytes
+  «section» : files.Section
+"""
+SIZE = """/-- [files::{files::File}::at] -/
+def files.File.at (self : files.File) : Result Std.U64 := do
+  ok self.section.size
+"""
+
+
+class Shared(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        (self.root / "verification/aeneas").mkdir(parents=True)
+        (self.root / "verification/aeneas/SharedTypes.lean").write_text(SHARED)
+        self.types = start(self.root).SharedTypes(self.root)
+
+    def take(self, *blocks, models=()):
+        path = self.root / "Entry.lean"
+        path.write_text(HEAD + "namespace entry\n\n" + "\n".join(blocks) + "\nend entry\n")
+        return self.types.take(path, models), path.read_text()
+
+    def test_same(self):
+        taken, text = self.take(BYTES, GET, SECTION, FILE, SIZE)
+        self.assertEqual(taken, set(self.types.declared))
+        self.assertIn("public import SharedTypes\n", text)
+        self.assertNotIn("structure", text)
+        self.assertNotIn("axiom", text)
+        self.assertIn("files.File.mk", text)
+        self.assertIn("namespace SharedTypes.files.File\nexport entry.files.File («at»)\n", text)
+        # What an entry reads: the class of the foreign types, and only its own declarations.
+        self.assertNotIn("files.File ", self.types.text({"files.Section"}))
+        self.assertIn("getBytes", self.types.text({"files.Section"}))
+        self.assertEqual(self.types.bound(), {"names.Bytes", "names.Bytes.get", "files.File"})
+
+    def test_refused(self):
+        for error, *blocks in [
+            ("files.Section differs", BYTES, SECTION.replace("size", "length"), FILE),
+            ("files.Section differs", BYTES, SECTION.replace("U64", "U32"), FILE),
+            ("files.Section differs", SECTION + "  start : Std.U64\n"),
+            ("files.File differs", BYTES, SECTION, FILE.replace("structure", "inductive")),
+            ("leaves files.Section without", BYTES, "/-- [files::Section] -/\naxiom files.Section : Type\n", FILE),
+            ("defines names.Bytes", "/-- [names::Bytes] -/\ndef names.Bytes := Unit\n"),
+            ("has the type", BYTES, GET.replace("U8", "U16")),
+            ("but not \\['files.Section'\\]", BYTES, FILE),
+        ]:
+            with self.subTest(error), self.assertRaisesRegex(ValueError, error):
+                self.take(*blocks)
+        with self.assertRaisesRegex(ValueError, "has a model of names.Bytes"):
+            self.take(BYTES, models={"names.Bytes": "Unit"})
+
+    def test_renew(self):
+        path = self.root / "Entry.lean"
+        first = "/-- [files::Kind] -/\ninductive files.Kind where\n| A : files.Kind\n"
+        path.write_text(HEAD + "namespace entry\n\n" + "\n".join([BYTES, SECTION + "  kind : files.Kind\n", first]) + "\nend entry\n")
+        self.types.renew([path], ["files.Kind"])
+        text = (self.root / "verification/aeneas/SharedTypes.lean").read_text()
+        self.assertLess(text.index("inductive files.Kind"), text.index("structure files.Section"))
+        self.assertIn("  kind : files.Kind\n\n", text)
+        self.assertIn("abbrev names.Bytes := Foreign.Bytes\n", text)
+        with self.assertRaisesRegex(ValueError, "no translation defines"):
+            self.types.renew([path], ["files.Other"])
 
 
 if __name__ == "__main__":

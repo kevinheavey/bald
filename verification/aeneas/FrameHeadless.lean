@@ -8,10 +8,10 @@ open FrameSections (Image bytes place same residual unbind lent_at fits_size no_
 open FrameShipped (Is)
 open FrameImage
 namespace FrameHeadless
-variable {ρ : Type} [_root_.bald_output_apply_types.Foreign ρ]
+variable {ρ : Type} [SharedTypes.Foreign ρ]
 variable {σ : Type} [Foreign σ] [Calls σ]
 variable {τ : Type} [_root_.bald_output_eh_record.Foreign τ] [_root_.bald_output_eh_record.Calls τ]
-local notation "Out" => _root_.bald_output_apply_types.bald_layout_merge_types.OutputSection
+local notation "Out" => SharedTypes.bald_layout_merge_types.OutputSection
 
 /-- What layout has settled. The file has room for the section. -/
 structure Room (out : Image) (layout : bald_output_apply_eh.bald_output_eh_record.EhLayout (σ := σ)) (osec : bald_layout_merge_types.OutputSection (σ := σ)) : Prop where

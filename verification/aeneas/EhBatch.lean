@@ -113,7 +113,7 @@ theorem run_of (rows : Relocations) (a b : Std.Usize) (order : a.val ≤ b.val) 
   | Compact rows =>
     obtain ⟨p,rp,vp⟩ := cut rows fits
     let g : CompactRela → bald_elf_abi.Rela := fun c => (decoded c).choose
-    have dec (c) : c.decode = ok (g c) := (decoded c).choose_spec
+    have dec (c) : bald_reloc_records.CompactRela.decode c = ok (g c) := (decoded c).choose_spec
     have start : Relocations.iter (.Compact p) = ok (.Compact ⟨p,0⟩) := by simp [Relocations.iter,core.slice.Slice.iter]
     refine ⟨.Compact p,.Compact ⟨p,0⟩,p.val.map g,?_,start,?_,?_⟩
     · simp only [Relocations.slice,Relocations.get_range,rp,bind_ok,bind_tc_ok,core.option.Option.map,core.option.Option.expect,Result.ofOption,
