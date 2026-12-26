@@ -62,7 +62,8 @@ def Planned.write (p : Planned) (random : ByteArray) : Option String → IO Link
   | none => IO.ofExcept (p.build random)
   | some prior => match p.image with
     | .static t => t.repair prior (p.stage.run random)
-    | .system x => StaticLink.repaired prior () LinkDelta.System.repair x (p.stage.run random)
+    | .system x => StaticLink.repaired prior () LinkDelta.System.repair x fun b => do
+      p.stage.run random (← SystemLink.Meaning.checked x p.notes.named b)
 
 /-- None of these names is a file. -/
 def absent [Disk m] : List String → m Unit

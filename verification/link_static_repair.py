@@ -3,19 +3,22 @@ from contextlib import chdir
 import os
 from pathlib import Path
 import shutil
+import struct
 import sys
 import tempfile
 
 from link_arch import cross_clang
 import link_arch_tools as arch
+from link_reference import named_sections
 from link_reference_phdr import SOURCE as PHDRS
+from link_reference_properties import program_rows
 from link_reference_tls import START, compile_c, tls_header
-from link_reference_tools import assemble, execute, require, run, symbols
+from link_reference_tools import assemble, check_link, execute, require, run, static_link, symbols
 from link_reference_unwind import index
 from link_repair_cli import History
 
 
-def selection(h):
+def selection(h, system=False):
     caller = assemble("start", """
         .global _start
         _start: call answer
@@ -30,11 +33,16 @@ def selection(h):
     live = ["--gc-sections", caller, weak, strong, dead]
     execute(h.edit(live), 42)
     require("dead" not in symbols(h.prior), "uncollected section")
-    h.reject([caller], "unresolved symbol")
-    h.reject([*live, strong], "duplicate definition")
+    h.reject([caller], "undefined reference" if system else "unresolved symbol")
+    h.reject([*live, strong], "multiple definition" if system else "duplicate definition")
     execute(h.edit(live, same=True), 42)
     execute(h.edit(live[1:]), 42)
     require("dead" in symbols(h.prior), "missing dead section")
+    if system:
+        # Drop both the large section and the winning definition.
+        size = h.prior.stat().st_size
+        execute(h.edit([caller, weak]), 7)
+        require("dead" not in symbols(h.prior) and h.prior.stat().st_size < size, "stale removed input")
     run("ar", "rcsT", "choices.a", strong)
     archive = Path("choices.a").read_bytes()
     inputs = [caller, "choices.a"]
@@ -48,12 +56,22 @@ def selection(h):
         h.prior.write_bytes(bad)
         execute(h.edit(inputs), 23)
     execute(h.edit(inputs, same=True), 23)
-    # Report zero stores when resizing alone removes the stale tail.
     h.prior.write_bytes(good + b"obsolete bytes")
-    execute(h.edit(inputs, same=True), 23)
+    if system:
+        # Finishing counts the changed metadata once.
+        execute(h.edit(inputs, stores=1), 23)
+        # Remove the selected member without changing the command.
+        run("ar", "dT", "choices.a", strong)
+        h.reject(inputs, "undefined reference")
+        run("ar", "rcsT", "choices.a", weak)
+        execute(h.edit(inputs), 7)
+        require(symbols(h.prior)["answer"][1] == "W", "stale archive definition")
+    else:
+        # Report zero stores when resizing alone removes the stale tail.
+        execute(h.edit(inputs, same=True), 23)
 
 
-def layout(h):
+def layout(h, system=False):
     caller = assemble("ranges", """
         .global _start
         _start: lea __start_hooks(%rip),%r8
@@ -91,7 +109,8 @@ def layout(h):
         second = assemble("b", section+f".global two\ntwo: .long {n}")
         execute(h.edit([entry, first, second]), 21+n)
         syms = symbols(h.prior)
-        require((syms["one"][0] == syms["two"][0]) == (n == 21), "stale pooled literal")
+        # System.plan keeps even equal constants separate. StaticLink pools them.
+        require((syms["one"][0] == syms["two"][0]) == (not system and n == 21), "wrong literal layout")
 
 
 def declared(h):
@@ -145,6 +164,56 @@ def frames(h):
     execute(h.edit(args, same=True), n)
 
 
+def blocks(h):
+    # LinkDelta.System.repair compares 64-byte fields. Change two bytes
+    # together within a field, then across its boundary, without moving it.
+    entry = assemble("read", """
+        .global _start
+        _start: movzbl values+62(%rip),%edi
+            movzbl values+63(%rip),%eax
+            add %eax,%edi
+            movzbl values+64(%rip),%eax
+            add %eax,%edi
+            mov $60,%eax
+            syscall
+    """)
+    for a, b, c, stores in [(1, 2, 3, None), (4, 5, 3, 1), (4, 6, 7, 2)]:
+        data = assemble("values", f"""
+            .data
+            .balign 64
+            .global values
+            values: .zero 62
+            .byte {a},{b},{c}
+        """)
+        if stores is not None:
+            # The last publication must fail comparison with the new input.
+            check_link(h.ref, h.prior, *h.options, entry, data, failure="changed contents")
+        out = h.edit([entry, data], stores=stores)
+        execute(out, a+b+c)
+        image = out.read_bytes()
+        require(struct.unpack_from("<HH", image, 16) == (2, 62) and
+                not program_rows(image, 2) and not program_rows(image, 3),
+                "expected a static x86-64 executable without PT_DYNAMIC or PT_INTERP")
+
+
+def malformed_tls(h):
+    entry = assemble("start", START)
+    use = compile_c("first", "extern __thread int x; int test(void) { return x++; }")
+    data = compile_c("init", "__thread int x = 42;")
+    args = [entry, use, data]
+    execute(h.edit(args), 42)
+    # As in link_reference_tls.reject, put TLSGD on a local-exec instruction.
+    original = Path(use).read_bytes()
+    [rela] = named_sections(original, ".rela.text")
+    pos, = struct.unpack_from("<Q", original, rela+24)
+    bad = bytearray(original)
+    struct.pack_into("<I", bad, pos+8, 19)
+    Path(use).write_bytes(bad)
+    h.reject(args, "does not mean what the command says")
+    Path(use).write_bytes(original)
+    execute(h.edit(args, same=True), 42)
+
+
 def cross(h):
     clang = os.getenv("CLANG") or shutil.which("clang-22") or cross_clang()
     for target, flags, call, mov in [
@@ -177,3 +246,13 @@ if __name__ == "__main__":
         for test in (selection, layout, declared, frames, cross):
             test(history)
         history.report("static images across three architectures")
+
+    with tempfile.TemporaryDirectory() as root, chdir(root):
+        linker, *options = static_link(ref)
+        history = History(linker, options=options)
+        selection(history, system=True)
+        layout(history, system=True)
+        frames(history)
+        blocks(history)
+        malformed_tls(history)
+        history.report("static x86-64 images through System.plan")

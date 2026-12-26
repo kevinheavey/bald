@@ -25,7 +25,7 @@ theorem no_failures {p : Selection} {w : Places} {b : ByteArray} {f : File} (o :
 theorem emits_fine {x : SystemLink.Image} {named : List Nat} {b : ByteArray} {v : SystemLink.View} (e : x.emit = .ok b)
     (r : SystemLink.View.read b x.machine x.startup = .ok v)
     (f : failures (Selection.ofPlan x.plan named) (ofLayout x (Selection.ofPlan x.plan named) v b) b = .ok []) : SystemLink.Meaning.emit x named = .ok b := by
-  unfold SystemLink.Meaning.emit
+  unfold SystemLink.Meaning.emit SystemLink.Meaning.checked
   rw [e]
   by_cases c : SystemLink.Meaning.Covers x.plan.options = true
   · simp only [c,ite_true,bind,Except.bind,r,f]; rfl

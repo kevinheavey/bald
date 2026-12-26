@@ -1,3 +1,5 @@
+import ShortLazyCommand
+import ShortLazyExamples
 import ShortCheckDynamic
 import ShortDynamicProofs
 import ShortReadProofs

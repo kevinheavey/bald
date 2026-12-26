@@ -107,6 +107,8 @@ report what is unconfirmed, and finish.
 
 ## Where the work stopped
 
+For current ELF proof integration, start with the [checked proof inventory](lean-proof-status.md). It records the audited revision, production gaps and refresh command. The priorities below are historical. Invocation selection and lazy duplicate refusal for the reference have since landed.
+
 Everything that was begun has landed or is replaced. Only `claude/stream-119-search` still holds something for later ([stream 115](#stream-115-differences-in-balds-dynamic-names)). Each stream's section says what it lacks. In this order it brings the most:
 
 1. **LLD mode in the claim.** [The claim](link-claim.md) is about GNU mode, but Bald follows LLD unless it's called `ld.bfd` or gets `--flavor ld.bfd`.
@@ -124,7 +126,6 @@ Smaller points that no stream has listed:
 
 - In LLD mode, Bald reads `.eh_frame.*` as unwind records, LLD only `.eh_frame`. The name test is in `bald-input-types` and about ten other crates.
   Not examined: whether a link comes out wrong because of it.
-- `link_static_repair.py` tests `--repair` only with the freestanding stages of the Lean linker, not with those that it uses for such links now.
 - Two measured kinds of patches take 18% and 12% more instructions than before 30520dec74 and ef71eaedf8. Which of the two causes it is not tested.
   30520dec74 also corrects the order of constructors, so it can't just be taken back.
 
@@ -957,14 +958,22 @@ fresh reference link.
 **Now:** the Lean repair is [proved equal to a fresh Lean link](link-history.md#incremental-elf-writes-in-lean)
 for any edit history. Bald's own repairs are checked on recorded histories.
 
+[Static repair tests](../verification/link_static_repair.py) run both the freestanding stages and
+`LinkReferenceLinker -static` on x86-64. Equal literals distinguish the two layouts, and edits across
+a 64-byte boundary check the system writer's store count. Repair now checks the meaning of the
+image before finishing it, as a fresh link does. Without that check a malformed TLS relocation
+could make only the repair publish a file.
+
+[History.static_agrees](../verification/IncrementalElfWhole.lean) connects successful patches and full fallbacks
+to the agreement clause of `SystemEquivalentIfFor` or a successful `Means` check. Each edit uses the published
+file and the reopened notes, layout and name record. An initial fallback needs no valid old cache.
+[Examples](../verification/IncrementalElfExample.lean) cover two one-byte patches and a fallback followed by a patch.
+
 **Next**
-- Join [streams 91 to 95](#streams-75-to-95-prove-an-elf-link) with stream
-  10's theorem, assuming each part until it lands. `RelinkAllowed.stays` is what 91 gives: apart from the inputs that
-  a patch was given, the old link and the current one read the same bytes.
-- Prove that every Rust path either supplies a [sufficient set of objects](link-certificate.md#limits-and-reproduction)
-  to repair or falls back to a full link.
-- Follow a sequence of links: the file and cache that one leaves meet the
-  assumptions of the next.
+- Connect the persisted Rust cache to those records through stream 92 and justify input identity.
+- Derive [name coverage](link-certificate.md#limits-and-reproduction) and write plans from the Rust paths.
+  Certify the full link at the chosen layout.
+- Show that the dispatcher always repairs or falls back and that a failed link preserves the old file.
 
 **Done when** a theorem says that each successful static x86-64 incremental
 link agrees with a fresh link, and any other outcome preserves the old
@@ -1455,6 +1464,8 @@ fork now translates most of what they use, including closures that hold borrows.
 
 Some streams have a second statement, about how the [driver](aeneas.md#the-elf-driver) mixes the stages: `Faithful.overlap` for
 82, and `Faithful.apart` for 87 to 89 together.
+[DriverMarks.overlap](../verification/DriverMarks.lean) proves the equality, including failures, from staged marking facts.
+Next supply its `View` and prove `Runs` for the shipped GNU static calls, including the guard, stable targets, drain closure, late roots and common sweep.
 
 A stage is finished when its statement is proved for the shipped code, apart from
 assumptions that stream 10 lists. Existing proofs cover parts of 80, 81, 86, 87 and 90:
@@ -1606,7 +1617,7 @@ therefore a judgement about projects' own flags and distributions, not a count.
 
 | Options | Who uses them | Stage it touches |
 | --- | --- | --- |
-| `--reproduce`, `--time-trace`, `--why-live`, `--why-extract`, `--print-archive-stats`, `--dependent-libraries` | Users of LLD | Reports only, except the last |
+| `--reproduce`, `--time-trace`, `--why-live`, `--dependent-libraries` | Users of LLD | Reports only, except the last |
 
 The other names are for other machines (Arm, PowerPC), for LTO with LLVM, for Android, or only Bald and LLD have them.
 
@@ -2203,6 +2214,7 @@ The most common options are done. In GNU ld's and in LLD's mode, the reference t
 - [`-Ttext`, `-Tdata`, `-Tbss` and `--section-start`](system-link.md#addresses-on-the-command-line), with and without a script,
 - [`-n` and `-N`](system-link.md#without-pages),
 - [`--error-rwx-segments` and `--error-execstack`](link-options.md#supported), which only GNU ld has,
+- [`--print-archive-stats` and `--why-extract`](link-output.md#archive-reports) for regular ELF archives on successful system links, with a single strong cause per extraction for reasons,
 - [the reports](link-output.md#reports) `-t`, `-y`, `--cref`, `--print-gc-sections` and `--print-memory-usage`,
 - [`-d`, `-dc`, `-dp`, `-Ur`, `--unique` and `--force-group-allocation`](link-output.md#relocatable-output), for `-r`, and
 - [`--copy-dt-needed-entries`, `--add-needed`, `--retain-symbols-file`, `--default-symver`, `--version-exports-section`, `--undefined-glob` and `--noinhibit-exec`](link-options.md#supported).
@@ -2545,8 +2557,8 @@ indirect function with different addresses, in static Rust programs. It also fou
 **Next**, in this order:
 - **The command.** `asked_correct` leads from the program that a command asks for to the short description, if `agrees` holds for the command. The top theorem about Bald can ask for
   `agrees` next to `Covers`, which a program can test.
-- **Static programs.** The description has [LLD's rules for archives](short-program.md#in-plain-words) as a second mode (`--flavor ld.lld`). Prove
-  that the Lean linker selects the same files, as it does in random commands. Then `--icf`.
+- **Static programs.** [LLD archive selection](short-program.md#lld-archive-selection) is proved for ordinary static inputs, including `-u` and groups.
+  Extend this to `--wrap` and `--defsym`, then `--icf`.
   Test the replacements for APX instructions, which need a newer assembler.
 - **Output with a loader.** Patterns in quotes, brackets and `extern "C++"` in version scripts, and a dynamic list together with `-Bsymbolic`. Until then no file is right for such a command.
   By LLD's rules (`--flavor ld.lld`), the order in which LLD reads the names of one library [is missing](short-dynamic.md#differences-between-linkers).
@@ -2607,7 +2619,7 @@ of the reference meet it in thousands of random links. No theorem about Bald use
 - `--defsym` for the name of a tentative definition, which the reference refuses. Compilers make none without `-fcommon`.
 - With `--as-needed`, the reference names a library that defines `n` of `--defsym x=n`. GNU ld and Bald leave it out if nothing else needs it.
 - Names that a script itself reads: the reference asks for them from the start, GNU ld where `-T` stands.
-- `Follows` for scripts with MEMORY, PHDRS, AT and fill patterns, and an example of it that the kernel checks.
+- Extend [the MEMORY, PHDRS, AT and fill checks](link-claim.md#with-a-linker-script) to more segment kinds and to padding among merged constants. [The kernel example](../verification/SystemLinkMeaningScriptExample.lean) uses a section made entirely by the script.
 - More random links with options that change the layout, and more kinds of real programs.
 - In 3,000 further random links (seeds from 100,000, 3,100,000 and 4,100,000 on), all files of Bald and of the reference are right. The checker has no
   answer for two files of GNU ld: one doesn't export `_edata`, which an `--as-needed` library that it dropped defines, too (3100386), and one has an

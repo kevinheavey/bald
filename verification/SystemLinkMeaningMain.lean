@@ -39,7 +39,7 @@ def failuresOr (p : Selection) (w : Places) (b : ByteArray) (extra : List Sectio
   let failed ← failures p w b extra
   let c : Case := ⟨p.grown extra,w,← File.open b w.startup⟩
   if let some src := p.options.script then
-    if !Plain src then return failed
+    if !Supported src then return failed
     match c.courseOf src b with
     | .error e => return failed ++ [s!"script ({e})"]
     | .ok run => return ← failuresOf p src w run b extra
@@ -106,8 +106,8 @@ def runs (x : Image) (p : Selection) (freedom : Compare.Freedom) (script path : 
     let c : Case := ⟨p.grown extra,w,← File.open b w.startup⟩
     let run ← c.courseOf first b
     let (steps,left) := c.shares src
-    let ctx : Scripted.Context := {steps, banks := [], page := c.options.pageSize, relro := c.options.relro, inputs := [], tlsAlign := 1}
-    let start := fun (final : Relr.Dynamic.Script.Later) => {Relr.Dynamic.Script.initial false [] with page := ctx.page, headers := run.headers, later := some final}
+    let ctx : Scripted.Context := {steps, banks := src.banks, page := c.options.pageSize, relro := c.options.relro, inputs := [], tlsAlign := 1}
+    let start := fun (final : Relr.Dynamic.Script.Later) => {Relr.Dynamic.Script.initial false src.banks with page := ctx.page, headers := run.headers, later := some final}
     let known := (run.rooms.flatMap fun r => r.addr::r.stop::r.dots).eraseDups
     let names := steps.filterMap fun | .output o _ => some o.name | _ => none
     let all := c.ways ctx left known names (2*steps.length+2) (start run.final) steps false

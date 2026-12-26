@@ -68,13 +68,14 @@ def roomed (x : Context) (seen : Seen) (e : Relr.Dynamic.Script.Env) (stray : Op
   let ms := (parts.flatMap fun | .members ms => ms | _ => []) ++ more
   let least := (ms.filter fun m => (c.fixed m).isSome).foldl (fun n m => max n (sub.getD m.align)) ((number o.align).getD 1)
   ([least]++(match row with | some r => [r.align] | none => [least,4,8,16].filter (least ≤ ·))).eraseDups.findSome? fun align => do
-    let addr := alignUp ((number o.address).getD e.dot) align
+    let target ← berth x e (request o ms) align
+    let addr := target.vma
     let stops := match row with | none => [addr] | some r => match next with
       | none => [addr+r.size]
       -- GNU ld can count more for a table than it writes.
       | some n => if o.name == ".sframe" && alignUp (addr+r.size) n.align != n.addr && n.addr < addr+r.size+128 then [n.addr,addr+r.size] else [addr+r.size,n.addr]
     if row.any fun r => r.size != 0 && r.addr != addr then none
-    let made : Relr.Dynamic.Script.Section := ⟨addr,addr,0,align⟩
+    let made : Relr.Dynamic.Script.Section := ⟨addr,target.lma,0,align⟩
     let start := {e with dot := addr, body := some o.name, sections := (o.name,made)::e.sections}
     stops.findSome? fun stop => do
     let ends := fun (e : Relr.Dynamic.Script.Env) => c.packedTo sub (fun a b => linkerMade.contains o.name && c.made o.name a b) (c.roomFor ms) e.dot stop more
@@ -143,7 +144,7 @@ def courseFrom (src : Scripted.Source) (b : ByteArray) (headers : Nat) : Except 
   let seen := Seen.read b
   let (steps,left) := c.shares src
   let inputs := imports c.plan src
-  let x : Context := {steps, banks := [], page := c.options.pageSize, relro := c.options.relro, inputs, tlsAlign := 1}
+  let x : Context := {steps, banks := src.banks, page := c.options.pageSize, relro := c.options.relro, inputs, tlsAlign := 1}
   let values := inputs.filterMap fun (n,v) => match v with
     | .inl v => some (n,v,none)
     | .inr (i,off) => (c.home (c.program.atoms[i]!.file,(c.data i).index) off).map fun a => (n,a,none)
@@ -151,7 +152,7 @@ def courseFrom (src : Scripted.Source) (b : ByteArray) (headers : Nat) : Except 
   let mut final : Later := ⟨seen.names.toList.map (fun (n,v) => (n,v,none)) ++ values,seen.rows.map fun r => (r.name,⟨r.addr,r.addr,r.size,r.align⟩)⟩
   let mut out : Except String Course := .error "no run"
   for _ in [0,1,2,3,4,5] do
-    let start := {Script.initial false [] with page := x.page, headers, later := some final, declared := inputs.map (·.1)}
+    let start := {Script.initial false src.banks with page := x.page, headers, later := some final, declared := inputs.map (·.1)}
     let (rooms,e) ← (c.retrace x seen left known 10000 start steps seen.rows [] : Except String (List Room × Relr.Dynamic.Script.Env))
     let next : Later := ⟨e.symbols ++ values,e.sections⟩
     if next == final then return ⟨rooms,final,headers⟩

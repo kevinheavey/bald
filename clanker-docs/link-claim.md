@@ -134,7 +134,29 @@ All conditions of `Means` hold too, except for what a script decides instead:
 
 Tentative definitions are where their description is, in any order. Constants that the linker joined are somewhere in the output section that takes them.
 
-It leaves out INSERT, MEMORY, PHDRS, AT, NOLOAD and OVERLAY (`Plain`), and doesn't check what a fill pattern puts into a gap. It also doesn't say where the linker's own tables are: they can
+Beyond the original `Plain` fragment, the same replay checks the following.
+
+- **MEMORY.** Each named region starts at its origin. An implicit address uses its aligned cursor, selected by name or the first matching attributes.
+  An explicit address must still be at or after the cursor. The entire output, including holes, fits before or at the region limit.
+  ORIGIN and LENGTH read the declarations even after the cursors have moved.
+- **Load addresses.** AT(expr) supplies the physical address. AT>region takes that region's cursor and charges it for initialized bytes.
+  The rules of [Script.Load](../verification/DynScriptLoad.lean) carry a previous load displacement or load region forward.
+  LOADADDR and forward references see the resulting addresses in the finished run. Initialized load ranges cannot overlap once a load address is requested.
+  For a region or load request the whole section must fit in a LOAD at precisely that displacement from its physical base.
+- **PHDRS.** Rows match in order and number. Every nonempty output belongs to one named PT_LOAD, inheriting a missing tag.
+  Its memory extent ends at the last member and its file extent at the last initialized member. The first member starts the segment unless
+  FILEHDR or PHDRS requests leading headers (we check the form with both mapped from offset zero). FLAGS sets the permissions, otherwise members supply them.
+  Segment AT fixes the physical base. Any separately checked section load coordinate must agree. PT_PHDR describes the mapped table and PT_GNU_STACK the stack.
+- **Fills.** A trailer sets the initial pattern and FILL changes it. Each forward movement of dot inside the section and each input alignment restarts it.
+  Hexadecimal literals keep their byte width, other expressions give four big-endian bytes. Every byte of such a gap must be in the file and match.
+  NOBITS has no file padding. A fill with ambiguous payload boundaries, such as a merged input or a gap for a linker table, can fail the check.
+
+`Supported` leaves out INSERT, NOLOAD, OVERLAY and other PHDRS kinds. The extended replay requires real fixed inputs for orphan sections and
+does not handle zero-filled TLS in a bank. PHDRS requires distinct nonempty output names.
+[The kernel example](../verification/SystemLinkMeaningScriptExample.lean) checks a complete ELF file and changes a region bound, permissions, physical address and fill byte one at a time.
+`memory_scripts` in [the functional test](../verification/system_link_meaning.py) uses GNU ld with both kinds of AT and edits its files at the original input places.
+
+The statement doesn't say where the linker's own tables are: they can
 stand elsewhere than in the description that names them, such as `*(.got)`, since the loader finds them by the dynamic table. It says nothing about where a section goes that the script doesn't name: that can be anywhere, also in front of
 the first statement. With `--orphan-handling=error` the linker has to refuse such a link, which this statement doesn't say either.
 
