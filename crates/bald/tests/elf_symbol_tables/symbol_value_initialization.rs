@@ -34,7 +34,7 @@ probes: .quad 0,dense_32768,dense_65535
 .reloc probes,R_X86_64_64,17
 "#,
     );
-    // Cross the production 2 * SPLIT_LOCALS boundary, including a null local
+    // Cross the production 2 * SYMBOL_CHUNK boundary, including a null local
     // and the section symbols; threads=1 and threads=4 exercise both loops.
     for i in 0..65_536 {
         source.push_str(&format!(".local dense_{i}\n.type dense_{i},@object\ndense_{i}: .long {i}\n"));
@@ -70,4 +70,72 @@ dead_local: .quad 42
             assert_eq!(&bytes[range], &[0; 8], "discarded local tombstone");
         }
     }
+}
+
+#[test]
+fn split_global_values_follow_the_local_prefix_and_include_the_short_tail() {
+    // Two full runs after the local prefix. The tail has both a TLS
+    // definition and an unresolved weak reference.
+    let mut t = TestDir::new();
+    let object = t.object(
+        "globals.s",
+        r#"
+.file "globals.s"
+.section .data.live,"aw",@progbits
+prefix: .quad 17
+.altmacro
+.macro global n
+.globl dense_\n
+dense_\n: .long \n
+.endm
+.set n,0
+.rept 65536
+global %n
+.set n,n+1
+.endr
+.noaltmacro
+.section .tdata,"awT",@progbits
+.balign 8
+.quad 0
+.globl tls_tail
+tls_tail: .quad 42
+.weak absent
+.text
+.globl _start
+_start:
+ mov $1,%edi
+ cmpq $17,prefix(%rip)
+ jne .Lexit
+ cmpl $32767,dense_32767(%rip)
+ jne .Lexit
+ cmpl $32768,dense_32768(%rip)
+ jne .Lexit
+ cmpl $65535,dense_65535(%rip)
+ jne .Lexit
+ mov $tls_tail@tpoff,%rax
+ cmp $-8,%rax
+ jne .Lexit
+ mov $absent,%eax
+ test %eax,%eax
+ jne .Lexit
+ xor %edi,%edi
+.Lexit:
+ mov $60,%eax
+ syscall
+.section .note.GNU-stack,"",@progbits
+"#,
+    );
+    let link = |threads| {
+        let output = t.path(&format!("globals-{threads}"));
+        let mut command = Command::new(bald_bfd_executable());
+        command
+            .args(["--no-fork", "--no-incremental", "--gc-sections", "--build-id=none", "-e", "_start"])
+            .arg(format!("--threads={threads}"))
+            .env("BALD_CACHE", "0")
+            .input_output(&object, &output);
+        output_ok(&mut command, "link initialized global values");
+        assert_eq!(run(&output).status.code(), Some(0), "threads={threads}");
+        std::fs::read(output).unwrap()
+    };
+    assert!(link(1) == link(4), "global symbol values changed with worker count");
 }

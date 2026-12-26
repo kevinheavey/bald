@@ -1,23 +1,19 @@
-use bald_got_key::GotTarget;
-
-use bald_par::{Par, ParIteratorExt};
-use rayon::prelude::*;
-use rustc_hash::FxHashSet;
-
 use bald_args_common::Temporaries;
-use bald_elf_abi::Sym;
-use bald_elf_abi::labels::assembler_local;
+use bald_elf_abi::{Sym, labels::assembler_local};
 use bald_elf_types::{SHN_ABS, STT_FILE, STT_FUNC, STT_GNU_IFUNC, STT_NOTYPE, STT_SECTION, STT_TLS, plain_binding};
+use bald_got_key::GotTarget;
 use bald_input_storage::LinkStorage;
 use bald_input_types::symbol_flags::{DISCARDED, MERGE, SMALL_ADDRESS_LIMIT, TLS, WIDE_ADDRESS};
 use bald_input_types::{FileId, FileRef, GlobalId, InputSectionId, InputSymbolId, SectionId, SymbolId, SymbolValue};
 use bald_layout_assign_state::PreparedLayout;
-use bald_layout_assign_symbols::prep::GlobalPrep;
-use bald_layout_assign_symbols::section_sym_value;
+use bald_layout_assign_symbols::{prep::GlobalPrep, section_sym_value};
 use bald_layout_local_value::{eager, ordinary_address};
 use bald_layout_placement::{DROPPED, Deletions, EH_FRAME_SEC, MERGE_SEC, Placement, symbol_section};
+use bald_par::{Par, ParIteratorExt};
 use bald_parallel_write::{prefetch_ahead, prefetch_read};
 use bald_resolve_types::Resolution;
+use rayon::prelude::*;
+use rustc_hash::FxHashSet;
 
 pub struct FileSymbols<'link> {
     pub values: &'link [SymbolValue],
@@ -26,12 +22,7 @@ pub struct FileSymbols<'link> {
     pub local_indices: &'link [u32],
 }
 
-const _: [(); std::mem::size_of::<(
-    &'static [SymbolValue],
-    &'static [u8],
-    &'static [(Sym, &'static [u8])],
-    &'static [u32],
-)>()] = [(); std::mem::size_of::<FileSymbols<'static>>()];
+const _: () = assert!(size_of::<FileSymbols<'_>>() == 4 * size_of::<&[u8]>());
 
 pub struct FileSymbolContext<'a, 'link, 'retain> {
     pub storage: &'link LinkStorage,
@@ -141,9 +132,9 @@ fn relaxing_machine(machine: u16) -> bool {
     machine == bald_elf_types::EM_RISCV || machine == bald_elf_types::EM_LOONGARCH
 }
 
-/// Locals per range when one file's are split across workers. Firefox's
+/// Symbols per run when one file's table is split across workers. Firefox's
 /// Rust library alone held a worker for 10 ms after every other file.
-const SPLIT_LOCALS: usize = 1 << 15;
+const SYMBOL_CHUNK: usize = 1 << 15;
 
 pub fn build_file_symbols<'link>(
     par: &bald_par::Par,
@@ -604,7 +595,7 @@ fn build_object_symbols_inner<
     } else {
         local_capacity
     };
-    let split = !CURSOR && local_capacity >= 2 * SPLIT_LOCALS && rayon::current_num_threads() > 1;
+    let split = !CURSOR && local_capacity >= 2 * SYMBOL_CHUNK && rayon::current_num_threads() > 1;
     let (values, symbol_flags, mut local_symbols, mut local_indices) = context.storage.with_arena(|arena| {
         let values = arena.slice_zeroed::<SymbolValue>(object.symbols.len());
         let symbol_flags = arena.slice_zeroed::<u8>(object.symbols.len());
@@ -648,11 +639,11 @@ fn build_object_symbols_inner<
         // Ranges of locals in parallel, each collecting its own records;
         // the records then concatenate in symbol order.
         let parts: Vec<Vec<(Sym, &'link [u8], u32)>> = par
-            .chunks_mut(&mut values[..local_capacity], SPLIT_LOCALS)
-            .zip(par.chunks_mut(&mut symbol_flags[..local_capacity], SPLIT_LOCALS))
+            .chunks_mut(&mut values[..local_capacity], SYMBOL_CHUNK)
+            .zip(par.chunks_mut(&mut symbol_flags[..local_capacity], SYMBOL_CHUNK))
             .enumerate()
             .map(|(part, (values, symbol_flags))| {
-                let first = part * SPLIT_LOCALS;
+                let first = part * SYMBOL_CHUNK;
                 let mut records = Vec::new();
                 let mut cursor = None;
                 (first..first + LOCAL_AHEAD).for_each(prefetch);
@@ -770,8 +761,26 @@ fn build_object_symbols_inner<
     (0..AHEAD).for_each(prefetch_global);
     if !lazy {
         let prefetch = |offset| prefetch_global(offset + AHEAD);
-        let file = (file_index, object);
-        assign_globals::<WIDE, MIXED_TLS>(context, file, local_capacity, values, symbol_flags, prefetch);
+        if file_globals.len() >= 2 * SYMBOL_CHUNK && rayon::current_num_threads() > 1 {
+            // Global IDs start at the first global. Section and discard
+            // lookups still use the symbol's absolute index in the file.
+            par.chunks_mut(&mut values[local_capacity..], SYMBOL_CHUNK)
+                .zip_eq(par.chunks_mut(&mut symbol_flags[local_capacity..], SYMBOL_CHUNK))
+                .enumerate()
+                .for_each(|(run, (values, flags))| {
+                    let base = run * SYMBOL_CHUNK;
+                    let first = local_capacity + base;
+                    let symbols = &object.symbols[first..first + values.len()];
+                    fill_globals(symbols, 0, values, flags, |offset, index, ty| {
+                        prefetch(base + offset);
+                        let id = file_globals[base + offset];
+                        file_slot::<WIDE, MIXED_TLS>(object, context, file_index, id, first + index, ty)
+                    });
+                });
+        } else {
+            let file = (file_index, object);
+            assign_globals::<WIDE, MIXED_TLS>(context, file, local_capacity, values, symbol_flags, prefetch);
+        }
     }
     // SAFETY: only the initialized prefix below local_count is exposed.
     let mut local_symbols = unsafe { local_symbols[..local_count.min(local_symbols.len())].assume_init_ref() };
@@ -837,12 +846,24 @@ fn assign_globals<const WIDE: bool, const MIXED_TLS: bool>(
     let ids: &[GlobalId] = context.resolution.file_globals[file];
     fill_globals(obj.symbols, first, values, flags, move |offset, index, ty| {
         prefetch(offset);
-        let merge = ty == STT_SECTION
-            && obj.sym_real_section(index).is_some_and(|sec| {
-                context.layout.sections.placements[file].get(sec.index()).is_some_and(|p| p.out_sec == MERGE_SEC)
-            });
-        global_slot::<WIDE, MIXED_TLS>(context, (file, obj), index, ids[offset], (ty, merge))
+        file_slot::<WIDE, MIXED_TLS>(obj, context, file, ids[offset], index, ty)
     });
+}
+
+#[inline(always)]
+fn file_slot<const WIDE: bool, const MIXED_TLS: bool>(
+    obj: FileRef<'_>,
+    context: &FileSymbolContext<'_, '_, '_>,
+    file: usize,
+    id: GlobalId,
+    index: usize,
+    ty: u8,
+) -> (SymbolValue, u8) {
+    let merge = ty == STT_SECTION
+        && obj.sym_real_section(index).is_some_and(|sec| {
+            context.layout.sections.placements[file].get(sec.index()).is_some_and(|p| p.out_sec == MERGE_SEC)
+        });
+    global_slot::<WIDE, MIXED_TLS>(context, (file, obj), index, id, (ty, merge))
 }
 
 #[inline(always)]

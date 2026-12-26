@@ -45,6 +45,27 @@ limits the saving on the full case. The large Bevy dylib capture went
 from 136.52 to 133.57 ms in resolution and 1,224.46 to 1,224.27 ms
 overall. The full-link difference there was within the noise.
 
+### Assigning global values
+
+After resolution, layout still assigned all global values and flags in
+one file on a single worker. Reuse the local-symbol run size of 32,768
+for files with at least two runs of globals. Give each worker matching
+slices of both output arrays. Look up the global ID relative to the
+first global, and use the absolute index for section and discard checks.
+Keep lazy planning and single-worker links on their existing paths.
+
+Separate 32-pair run with the resolution change on both sides, same
+inputs and options as above, release builds without debug information.
+The short final run is covered by a link test with local symbols, a TLS
+definition and an undefined weak reference.
+
+| Functions | Bytes each | Layout before | After | Process before | After |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Global, full | 128 | 27.78 | 21.41 | 132.74 | 125.08 |
+| Global, entry only | 128 | 26.18 | 20.05 | 103.26 | 97.65 |
+| Global, full | 16 | 26.63 | 20.52 | 101.33 | 96.35 |
+| Local, full | 128 | 34.37 | 34.61 | 97.55 | 97.34 |
+
 ## What Pomar hands the linker (2026-12-26)
 
 Pomar's [Linux debug path](https://github.com/bbodi/pomarlang/blob/4eab6c255ac2e79c249c7cdc15560c24ee491575/src/main.c#L2792-L2825)

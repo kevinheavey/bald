@@ -30,7 +30,7 @@ theorem routed (wide : Bool) (c : FileSymbolContext) (f : Std.Usize) (o : Object
       wide false (BuiltinFn _ _) ((fun _ => ok ()),o,c,f,row) (off,i,ty) =
         global_slot wide false c (f,o) i id (ty,false) := by
   simp [assign_globals.closure.Insts.CoreOpsFunctionFnTupleUsizeUsizeU8PairSymbolValueU8.call,
-    BuiltinFn,bald_elf_types.STT_SECTION,plain,Slice.index_usize,mapping]
+    BuiltinFn,file_slot,bald_elf_types.STT_SECTION,plain,Slice.index_usize,mapping]
 
 /-- Translate the file-map lookup and the per-file closure as well as the
 iteration. Prefetching is a read-only hint, modeled as returning unit. -/
