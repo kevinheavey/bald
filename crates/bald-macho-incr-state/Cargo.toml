@@ -15,7 +15,6 @@ bald-input-cache-io.workspace = true
 bald-atomic-write.workspace = true
 bald-macho-incr-slots-state.workspace = true
 bald-par.workspace = true
-rayon.workspace = true
 rustc-hash.workspace = true
 twox-hash = { workspace = true, features = ["xxhash3_64"] }
 

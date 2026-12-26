@@ -14205,7 +14205,10 @@ dependencies = [
 name = "bald-macho-incr-slots-state"
 version = "3.2.0"
 dependencies = [
+ "bald-par",
+ "bald-rayon",
  "memmap2",
+ "twox-hash",
 ]
 
 [[package]]
@@ -14232,7 +14235,6 @@ dependencies = [
  "bald-input-cache-io",
  "bald-macho-incr-slots-state",
  "bald-par",
- "bald-rayon",
  "bald-test-support-par",
  "rustc-hash",
  "twox-hash",

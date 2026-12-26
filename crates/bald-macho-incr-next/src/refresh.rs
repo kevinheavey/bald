@@ -1,7 +1,8 @@
 //! Keep the flat name and reference tables for a pure placement change.
 use bald_macho_incr_changed::Changed;
 use bald_macho_incr_place::place::Mini;
-use bald_macho_incr_state::{GlobalState, ObjectState, StateView};
+use bald_macho_incr_slots_state::seal::Fields;
+use bald_macho_incr_state::{AtomState, GlobalState, ObjectState, StateView};
 
 /// The caller has ruled out new slots, renames and library policy changes.
 /// Check whether only the locations recorded for atoms and definitions
@@ -14,6 +15,29 @@ pub fn placements(
     uuid: [u8; 16],
     strings_used: u64,
 ) -> Option<Vec<u8>> {
+    let rows = rows(state, mini, changed)?;
+    state.encode_placements(par, uuid, strings_used, &mini.cursors, &rows.globals, &rows.objects)
+}
+
+/// Just the field writes for [`placements`].
+pub fn fields(
+    par: &bald_par::Par,
+    state: &StateView<'_>,
+    mini: &Mini,
+    changed: &[Changed],
+    uuid: [u8; 16],
+    strings_used: u64,
+) -> Option<Fields> {
+    let rows = rows(state, mini, changed)?;
+    state.placement_fields(par, uuid, strings_used, &mini.cursors, &rows.globals, &rows.objects)
+}
+
+struct Rows {
+    globals: Vec<(usize, GlobalState)>,
+    objects: Vec<(usize, Vec<AtomState>)>,
+}
+
+fn rows(state: &StateView<'_>, mini: &Mini, changed: &[Changed]) -> Option<Rows> {
     if !mini.removed.is_empty()
         || mini.objects.len() != changed.len()
         || mini.out_secs.len() != state.section_count()
@@ -72,7 +96,7 @@ pub fn placements(
     old.sort_unstable();
     old.windows(2).all(|pair| pair[0] != pair[1]).then_some(())?;
     old.into_iter().eq(globals.iter().map(|&(index, _)| index)).then_some(())?;
-    state.encode_placements(par, uuid, strings_used, &mini.cursors, &globals, &objects)
+    Some(Rows { globals, objects })
 }
 
 // Lossy spellings can collide. An indexed update must identify one row.

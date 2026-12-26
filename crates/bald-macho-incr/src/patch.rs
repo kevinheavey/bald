@@ -844,16 +844,10 @@ pub fn patch(
                     && weak_imports.is_empty()
                     && has_weak_exports == state.has_weak_exports
                     && added_optional.is_empty()
-                    && let Some(bytes) = bald_macho_incr_next::refresh::placements(
-                        par,
-                        &state,
-                        &mini,
-                        &changed,
-                        new_uuid,
-                        tail.strings_used,
-                    )
+                    && let Some(fields) =
+                        bald_macho_incr_next::refresh::fields(par, &state, &mini, &changed, new_uuid, tail.strings_used)
                 {
-                    return bytes;
+                    return bald_output_clone::MappedUpdate::Fields(fields);
                 }
                 let mut next = bald_macho_incr_next::next_state(
                     &state,
@@ -883,10 +877,9 @@ pub fn patch(
                 next.optional_dylibs.extend(added_optional);
                 next.optional_dylibs.sort_unstable();
                 next.optional_dylibs.dedup();
-                next.encode(par)
+                bald_output_clone::MappedUpdate::Whole(next.encode(par))
             });
-            let saved =
-                next.and_then(|next| bald_output_clone::replace_mapped(&state_path, state_file, state_map, &next).ok());
+            let saved = next.and_then(|next| next.replace(&state_path, state_file, state_map).ok());
             if saved.is_none() {
                 let _ = std::fs::remove_file(&state_path);
             }

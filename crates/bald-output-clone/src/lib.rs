@@ -500,6 +500,44 @@ pub fn replace_changed(path: &Path, old: &[u8], new: &[u8]) -> io::Result<()> {
     bald_atomic_write::replace(path, new)
 }
 
+/// A complete replacement or selected fields of the same-length,
+/// checksummed cache file. Fields include the new checksum.
+pub enum MappedUpdate {
+    Whole(Vec<u8>),
+    Fields(Vec<(usize, Vec<u8>)>),
+}
+
+impl MappedUpdate {
+    /// Update a [held](hold) mapping as in [`replace_mapped`]. Check every
+    /// field before writing. Fields must be ordered and disjoint. No other
+    /// mapping may rely on this handle's lock, which may be released here.
+    pub fn replace(self, path: &Path, held: File, old: memmap2::Mmap) -> io::Result<()> {
+        let fields = match self {
+            Self::Whole(bytes) => return replace_mapped(path, held, old, &bytes),
+            Self::Fields(fields) => fields,
+        };
+        let mut end = 0;
+        for (start, bytes) in &fields {
+            if *start < end || *start > old.len() || bytes.len() > old.len() - start {
+                return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid cache update"));
+            }
+            end = start + bytes.len();
+        }
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        return changed::fields(path, held, old, &fields);
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        {
+            let mut next = old.to_vec();
+            drop(old);
+            drop(held);
+            for (at, bytes) in fields {
+                next[at..at + bytes.len()].copy_from_slice(&bytes);
+            }
+            bald_atomic_write::replace(path, &next)
+        }
+    }
+}
+
 /// [`replace_changed`] for a mapping of a [held](hold) file. Finish all
 /// comparisons under the read lock, then unmap before releasing it. Another
 /// writer can take the lock and even shorten the file as soon as we let go.

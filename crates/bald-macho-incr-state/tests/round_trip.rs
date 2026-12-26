@@ -210,3 +210,57 @@ fn states_round_trip_and_reject_truncation() {
         assert!(bald_test_support_par::par(|par| StateView::parse(par, &flipped)).is_none(), "byte {at}");
     }
 }
+
+#[test]
+fn placement_edits_seal_fields_on_and_across_chunk_boundaries() {
+    use bald_macho_incr_slots_state::seal::{CHUNK, checksum, seal};
+    bald_test_support_par::par(|par| {
+        let bytes = vec![3; 3 * CHUNK + 89];
+        for fields in [
+            Vec::new(),
+            vec![(CHUNK - 1, vec![7, 8]), (2 * CHUNK, vec![4; CHUNK])],
+            vec![(3 * CHUNK + 88, vec![10]), (15, vec![0; 3 * CHUNK])],
+            vec![(CHUNK - 16, vec![12; 16]), (CHUNK, vec![14; 12])],
+        ] {
+            let mut expected = bytes.clone();
+            for (at, field) in &fields {
+                expected[*at..*at + field.len()].copy_from_slice(field);
+            }
+            let edits = seal(par, &bytes, fields).unwrap();
+            assert!(edits.is_sorted_by_key(|&(at, _)| at));
+            let (at, sum) = edits.last().unwrap();
+            assert_eq!(*at, bytes.len());
+            assert_eq!(*sum, checksum(par, &expected));
+        }
+        for bad in
+            [vec![(usize::MAX, vec![1])], vec![(bytes.len() - 1, vec![2; 2])], vec![(4, vec![5; 2]), (3, vec![4; 2])]]
+        {
+            assert!(seal(par, &bytes, bad).is_none());
+        }
+    });
+}
+
+#[test]
+fn same_length_renames_merge_adjacent_names_and_match_a_fresh_encoding() {
+    bald_test_support_par::par(|par| {
+        let mut state = sample();
+        for name in ["unit0.o", "unit1.o", "same.o", "unit2.o"] {
+            let mut object = sample().objects.remove(0);
+            object.name = name.to_owned();
+            state.objects.push(object);
+        }
+        let bytes = state.encode(par);
+        let view = StateView::parse(par, &bytes).unwrap();
+        let rename = |name: &str| name.strip_prefix("unit").map(|suffix| format!("next{suffix}"));
+        let fields = view.rename_fields(par, [9; 16], rename).unwrap();
+        assert_eq!(fields.iter().map(|(_, bytes)| bytes.len()).collect::<Vec<_>>(), [16, 14, 7, 16]);
+        state.uuid = [9; 16];
+        for object in &mut state.objects {
+            if let Some(new) = rename(&object.name) {
+                object.name = new;
+            }
+        }
+        assert_eq!(view.encode_renamed(par, state.uuid, rename).unwrap(), state.encode(par));
+        assert!(view.rename_fields(par, [0; 16], |name| Some(format!("{name}.new"))).is_none());
+    });
+}

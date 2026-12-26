@@ -167,16 +167,12 @@ fn refresh(
         // Another writer owns the state. Leave its file alone.
         return Some(());
     }
-    // SAFETY: the shared lock protects this mapping until replace_mapped
+    // SAFETY: the shared lock protects this mapping until MappedUpdate
     // drops it. A replacement by rename leaves it intact.
     let bytes = unsafe { memmap2::Mmap::map(&file) }.ok()?;
     let state = StateView::parse(par, &bytes).filter(|state| state.uuid == old_uuid)?;
-    let next = if renamed.is_empty() {
-        state.encode_with_uuid(par, uuid)
-    } else {
-        state.encode_renamed(par, uuid, |name| renamed.get(name).cloned())?
-    };
-    bald_output_clone::replace_mapped(path, file, bytes, &next).ok()
+    let fields = state.rename_fields(par, uuid, |name| renamed.get(name).cloned())?;
+    bald_output_clone::MappedUpdate::Fields(fields).replace(path, file, bytes).ok()
 }
 
 /// A patch of a link that is not incremental, as one that rests is. An

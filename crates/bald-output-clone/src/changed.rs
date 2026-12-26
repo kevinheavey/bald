@@ -10,8 +10,8 @@ const BLOCK: usize = 16 << 10;
 pub(super) struct Update<'a> {
     old_len: usize,
     ends: [(usize, Vec<u8>); 2],
-    new: &'a [u8],
-    runs: Vec<(usize, usize)>,
+    new_len: usize,
+    runs: Vec<(usize, &'a [u8])>,
 }
 
 impl<'a> Update<'a> {
@@ -27,18 +27,22 @@ impl<'a> Update<'a> {
                 while run < common && old[run..(run + BLOCK).min(common)] != new[run..(run + BLOCK).min(common)] {
                     run = (run + BLOCK).min(common);
                 }
-                runs.push((at, run));
+                runs.push((at, &new[at..run]));
                 at = run;
             } else {
                 at = end;
             }
         }
         if common < new.len() {
-            runs.push((common, new.len()));
+            runs.push((common, &new[common..]));
         }
+        Self::new(old, new.len(), runs)
+    }
+
+    fn new(old: &[u8], new_len: usize, runs: Vec<(usize, &'a [u8])>) -> Self {
         let count = old.len().min(4096);
         let ends = [0, old.len() - count].map(|at| (at, old[at..at + count].to_vec()));
-        Self { old_len: old.len(), ends, new, runs }
+        Self { old_len: old.len(), ends, new_len, runs }
     }
 
     /// Another link may have replaced the file. Check its length, identity
@@ -66,11 +70,11 @@ impl<'a> Update<'a> {
     }
 
     fn write(&self, file: &File) -> io::Result<()> {
-        for &(from, to) in &self.runs {
-            file.write_all_at(&self.new[from..to], from as u64)?;
+        for &(from, bytes) in &self.runs {
+            file.write_all_at(bytes, from as u64)?;
         }
-        if self.new.len() != self.old_len {
-            file.set_len(self.new.len() as u64)?;
+        if self.new_len != self.old_len {
+            file.set_len(self.new_len as u64)?;
         }
         Ok(())
     }
@@ -110,4 +114,29 @@ impl<'a> Update<'a> {
         }
         Some(result)
     }
+}
+
+/// Own the field contents, so the mapped bytes can be released before we
+/// need the write lock. Keep the original open file for the rename fallback.
+pub(super) fn fields(path: &Path, held: File, old: memmap2::Mmap, fields: &[(usize, Vec<u8>)]) -> io::Result<()> {
+    let runs = fields.iter().map(|(at, bytes)| (*at, bytes.as_slice())).collect();
+    let update = Update::new(&old, old.len(), runs);
+    drop(old);
+    if held.unlock().is_ok()
+        && let Some(result) = update.replace(path)
+    {
+        return result;
+    }
+    // Another writer may have changed even the open file during the
+    // lock transition. Recheck its checksum before using its contents.
+    if !super::hold(&held) || update.matches(&held).is_none() {
+        return Err(io::Error::other("the mapped cache file changed before replacement"));
+    }
+    let mut next = vec![0; update.old_len];
+    held.read_exact_at(&mut next, 0)?;
+    drop(held);
+    for &(at, bytes) in &update.runs {
+        next[at..at + bytes.len()].copy_from_slice(bytes);
+    }
+    bald_atomic_write::replace(path, &next)
 }

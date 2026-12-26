@@ -7,7 +7,8 @@ use bald_macho_incr_slots_state::layout::{
     ATOM, CHECKSUM, DEF, GLOBAL, HEADER, IMPORT, IMPORT_REF, LOCAL_GOT, OBJECT, REF, SECTION, TABLE_WIDTHS, TABLES,
     WEAK_COPY, find, fixed16, table, u32_at, u64_at,
 };
-use bald_macho_incr_slots_state::{local_slots, objc_slots, selector_refs};
+use bald_macho_incr_slots_state::seal::{self, CHUNK, Fields, Hash, checksum, chunks, hash};
+use bald_macho_incr_slots_state::{layout, local_slots, objc_slots, selector_refs};
 
 /// The state of the image whose `LC_UUID` is `uuid`.
 pub struct IncrState {
@@ -418,19 +419,6 @@ impl IncrState {
     }
 }
 
-const CHUNK: usize = 4 << 20;
-type Hash = [u8; CHECKSUM];
-fn hash(bytes: &[u8]) -> Hash {
-    twox_hash::XxHash3_128::oneshot(bytes).to_le_bytes()
-}
-fn chunks(par: &bald_par::Par, bytes: &[u8]) -> Vec<Hash> {
-    use rayon::prelude::*;
-    par.chunks(bytes, CHUNK).map(hash).collect()
-}
-fn checksum(par: &bald_par::Par, bytes: &[u8]) -> Hash {
-    hash(chunks(par, bytes).as_flattened())
-}
-
 /// An encoded state, read in place.
 #[derive(Clone, Copy)]
 pub struct StateView<'a> {
@@ -543,20 +531,9 @@ impl<'a> StateView<'a> {
     /// The view of `bytes`, which its checksum has yet to vouch for.
     fn tables(bytes: &'a [u8]) -> Option<Self> {
         let uuid = bytes[8..24].try_into().ok()?;
-        let mut tables = [(&bytes[..0], 0); TABLES];
-        // The encoder puts tables back to back. An overlapping table
-        // could turn a placement edit into a change to an unrelated row.
-        let mut next = HEADER;
-        for (index, width) in TABLE_WIDTHS.into_iter().enumerate() {
-            let (at, count) = table(bytes, index, width)?;
-            (at == next).then_some(())?;
-            next = at + count * width;
-            tables[index] = (&bytes[at..next], count);
-        }
-        let (at, len) = table(bytes, TABLES, 1)?;
-        let names = std::str::from_utf8(&bytes[at..at + len]).ok()?;
+        let (tables, names) = layout::tables(bytes)?;
         let [tables @ .., (selectors, _)] = tables;
-        let mut view = (at == next && at + len == bytes.len()).then_some(Self {
+        let mut view = Self {
             bytes,
             uuid,
             strings_used: u64_at(bytes, 24),
@@ -570,7 +547,7 @@ impl<'a> StateView<'a> {
             tables,
             selectors: selector_refs::Runs::parse(selectors)?,
             names,
-        })?;
+        };
         let mut has_dead = false;
         let valid = view.valid(&mut has_dead);
         view.has_dead_import_refs = has_dead;
@@ -597,15 +574,33 @@ impl<'a> StateView<'a> {
         globals: &[(usize, GlobalState)],
         objects: &[(usize, Vec<AtomState>)],
     ) -> Option<Vec<u8>> {
+        let fields = self.placement_fields(par, uuid, strings_used, cursors, globals, objects)?;
+        seal::apply(self.bytes, fields)
+    }
+
+    /// The changed fields of [`Self::encode_placements`], including the seal.
+    pub fn placement_fields(
+        &self,
+        par: &bald_par::Par,
+        uuid: [u8; 16],
+        strings_used: u64,
+        cursors: &[u64],
+        globals: &[(usize, GlobalState)],
+        objects: &[(usize, Vec<AtomState>)],
+    ) -> Option<Fields> {
         (cursors.len() == self.section_count()).then_some(())?;
-        let mut bytes = Vec::with_capacity(self.bytes.len() + CHECKSUM);
-        bytes.extend_from_slice(self.bytes);
-        bytes[8..24].copy_from_slice(&uuid);
-        bytes[24..32].copy_from_slice(&strings_used.to_le_bytes());
+        let mut fields = Vec::new();
+        let mut put = |at, bytes: &[u8]| {
+            if &self.bytes[at..at + bytes.len()] != bytes {
+                fields.push((at, bytes.to_vec()));
+            }
+        };
+        put(8, &uuid);
+        put(24, &strings_used.to_le_bytes());
         let offset = |row: &[u8]| row.as_ptr() as usize - self.bytes.as_ptr() as usize;
         for (index, cursor) in cursors.iter().enumerate() {
             let at = offset(self.record::<0>(index)) + 64;
-            bytes[at..at + 8].copy_from_slice(&cursor.to_le_bytes());
+            put(at, &cursor.to_le_bytes());
         }
         for &(index, ref new) in globals {
             (index < self.global_count()).then_some(())?;
@@ -613,8 +608,8 @@ impl<'a> StateView<'a> {
             (old.name == new.name && old.definer == new.definer && (old.flags ^ new.flags) & !GlobalState::THUNK == 0)
                 .then_some(())?;
             let at = offset(self.record::<1>(index));
-            bytes[at + 8..at + 16].copy_from_slice(&new.addr.to_le_bytes());
-            bytes[at + 20..at + 24].copy_from_slice(&u32::from(new.flags).to_le_bytes());
+            put(at + 8, &new.addr.to_le_bytes());
+            put(at + 20, &u32::from(new.flags).to_le_bytes());
         }
         let mut run = Vec::new();
         for &(index, ref atoms) in objects {
@@ -627,10 +622,9 @@ impl<'a> StateView<'a> {
                 atom.append(&mut run);
             }
             let at = offset(self.tables[5].0) + start * ATOM;
-            bytes[at..at + run.len()].copy_from_slice(&run);
+            put(at, &run);
         }
-        bytes.extend_from_slice(&checksum(par, &bytes));
-        Some(bytes)
+        seal::seal(par, self.bytes, fields)
     }
 
     /// As `encode_with_uuid`, with each object `rename` names anew: in
@@ -641,17 +635,25 @@ impl<'a> StateView<'a> {
         uuid: [u8; 16],
         rename: impl Fn(&str) -> Option<String>,
     ) -> Option<Vec<u8>> {
-        let mut bytes = self.bytes.to_vec();
+        seal::apply(self.bytes, self.rename_fields(par, uuid, rename)?)
+    }
+
+    /// The changed fields of [`Self::encode_renamed`], including the seal.
+    pub fn rename_fields(
+        &self,
+        par: &bald_par::Par,
+        uuid: [u8; 16],
+        rename: impl Fn(&str) -> Option<String>,
+    ) -> Option<Fields> {
+        let mut fields = vec![(8, uuid.to_vec())];
         let names = self.names.as_ptr() as usize - self.bytes.as_ptr() as usize;
         for index in 0..self.object_count() {
             let field = self.record::<4>(index);
             let Some(new) = rename(self.name(field)) else { continue };
-            let (offset, len) = (names + u32_at(field, 0) as usize, u32_at(field, 4) as usize);
-            (new.len() == len).then(|| bytes[offset..offset + len].copy_from_slice(new.as_bytes()))?;
+            (new.len() == u32_at(field, 4) as usize).then_some(())?;
+            fields.push((names + u32_at(field, 0) as usize, new.into_bytes()));
         }
-        bytes[8..24].copy_from_slice(&uuid);
-        bytes.extend_from_slice(&checksum(par, &bytes));
-        Some(bytes)
+        seal::seal(par, self.bytes, fields)
     }
 
     /// Every object's runs lie within their tables, and every index and

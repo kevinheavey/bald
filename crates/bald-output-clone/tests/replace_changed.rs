@@ -129,3 +129,64 @@ fn writes_in_place_only_what_no_one_holds_or_shares() {
     std::os::unix::fs::symlink(&path, &link).unwrap();
     assert!(bald_output_clone::lock_unique(&link).is_none());
 }
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn field_edits_recheck_the_mapping_before_reuse_and_leave_other_readers_alone() {
+    use bald_output_clone::MappedUpdate;
+    use std::os::unix::fs::MetadataExt as _;
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("state");
+    let other = directory.path().join("other");
+    let inode = || std::fs::metadata(&path).unwrap().ino();
+    let map = || {
+        let held = std::fs::File::open(&path).unwrap();
+        assert!(bald_output_clone::hold(&held));
+        // SAFETY: this test is the only writer and always takes the lock
+        // or renames. The mapping holds its own read lock until consumed.
+        let bytes = unsafe { memmap2::Mmap::map(&held) }.unwrap();
+        (held, bytes)
+    };
+    let expected = |n| {
+        let mut bytes = vec![7; 100_000];
+        bytes[30_000..30_020].fill(n);
+        bytes[99_984..].fill(n);
+        bytes
+    };
+    let update = |n| MappedUpdate::Fields(vec![(30_000, vec![n; 20]), (99_984, vec![n; 16])]);
+    std::fs::write(&path, expected(0)).unwrap();
+    for invalid in [
+        vec![(usize::MAX, vec![1])],
+        vec![(0, vec![2]), (99_999, vec![2; 2])],
+        vec![(12, vec![3]), (11, vec![3])],
+        vec![(5, vec![4; 2]), (6, vec![4])],
+    ] {
+        let (held, bytes) = map();
+        assert!(MappedUpdate::Fields(invalid).replace(&path, held, bytes).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), expected(0));
+    }
+    let initial = inode();
+    let (held, bytes) = map();
+    update(1).replace(&path, held, bytes).unwrap();
+    assert_eq!(initial, inode());
+    assert_eq!(std::fs::read(&path).unwrap(), expected(1));
+    let reader = map();
+    let (held, bytes) = map();
+    update(2).replace(&path, held, bytes).unwrap();
+    assert_ne!(initial, inode());
+    assert_eq!(&reader.1[..], expected(1));
+    assert_eq!(std::fs::read(&path).unwrap(), expected(2));
+    std::fs::hard_link(&path, &other).unwrap();
+    let (held, bytes) = map();
+    update(3).replace(&path, held, bytes).unwrap();
+    assert_eq!(std::fs::read(&other).unwrap(), expected(2));
+    assert_eq!(std::fs::read(&path).unwrap(), expected(3));
+
+    // We still hold the mapped file across replacement of the directory
+    // entry. Applying fields directly to this unrelated file would keep 9s.
+    let (held, bytes) = map();
+    std::fs::write(&other, vec![9; 100_000]).unwrap();
+    std::fs::rename(&other, &path).unwrap();
+    update(4).replace(&path, held, bytes).unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), expected(4));
+}

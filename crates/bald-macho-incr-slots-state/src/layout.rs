@@ -67,3 +67,22 @@ pub fn find(mut high: usize, cmp: impl Fn(usize) -> std::cmp::Ordering) -> Optio
     }
     None
 }
+
+/// Table slices and name pool in the order the encoder writes them.
+pub type Tables<'a> = [(&'a [u8], usize); TABLES];
+pub fn tables(bytes: &[u8]) -> Option<(Tables<'_>, &str)> {
+    bytes.get(..HEADER)?;
+    let mut tables = [(&bytes[..0], 0); TABLES];
+    // The encoder puts tables back to back. An overlapping table
+    // could turn a placement edit into a change to an unrelated row.
+    let mut next = HEADER;
+    for (index, width) in TABLE_WIDTHS.into_iter().enumerate() {
+        let (at, count) = table(bytes, index, width)?;
+        (at == next).then_some(())?;
+        next = at + count * width;
+        tables[index] = (&bytes[at..next], count);
+    }
+    let (at, len) = table(bytes, TABLES, 1)?;
+    let names = std::str::from_utf8(&bytes[at..at + len]).ok()?;
+    (at == next && at + len == bytes.len()).then_some((tables, names))
+}
