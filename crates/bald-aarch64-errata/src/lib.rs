@@ -308,7 +308,7 @@ const fn is_multiply_accumulate(insn: u32) -> bool {
 }
 
 /// A memory operation's first and last transfer registers, whether it is a
-/// pair and whether it loads, decoded as GNU ld's `aarch64_mem_op_p`.
+/// pair and whether it loads. Prefetch hints occupy Rt but write no register.
 fn memory_operation(insn: u32) -> Option<(u32, u32, bool, bool)> {
     let bit = |n: u32| (insn >> n) & 1;
     let rt = rt(insn);
@@ -323,12 +323,19 @@ fn memory_operation(insn: u32) -> Option<(u32, u32, bool, bool)> {
     if matches!(insn & 0x3b80_0000, 0x2800_0000 | 0x2880_0000 | 0x2900_0000 | 0x2980_0000) {
         return Some((rt, rt2, true, bit(22) == 1));
     }
-    if insn & 0x3b00_0000 == 0x1800_0000
-        || matches!(insn & 0x3b20_0c00, 0x3800_0000 | 0x3800_0400 | 0x3800_0800 | 0x3800_0c00 | 0x3820_0800)
+    if insn & 0x3b00_0000 == 0x1800_0000 {
+        // Literal loads encode opc in bits 31:30 (11 is PRFM). Bits 23:22
+        // belong to the displacement, so its sign must not affect dependencies.
+        return Some((rt, rt, false, insn >> 30 != 3));
+    }
+    if matches!(insn & 0x3b20_0c00, 0x3800_0000 | 0x3800_0400 | 0x3800_0800 | 0x3800_0c00 | 0x3820_0800)
         || insn & 0x3b00_0000 == 0x3900_0000
     {
         let opc_v = ((insn >> 22) & 3) | (bit(26) << 2);
-        return Some((rt, rt, false, matches!(opc_v, 1 | 2 | 3 | 5 | 7)));
+        // Integer opc 10 is a sign-extending load except at size 11,
+        // where it encodes PRFM or PRFUM.
+        let load = matches!(opc_v, 1 | 3 | 5 | 7) || (opc_v == 2 && insn >> 30 != 3);
+        return Some((rt, rt, false, load));
     }
     if insn & 0xbfbf_0000 == 0x0c00_0000 || insn & 0xbfa0_0000 == 0x0c80_0000 {
         let last = match (insn >> 12) & 0xf {
@@ -351,8 +358,7 @@ fn memory_operation(insn: u32) -> Option<(u32, u32, bool, bool)> {
     None
 }
 
-/// A memory operation followed by a multiply-accumulate it does not feed,
-/// as GNU ld's `aarch64_erratum_sequence` decides.
+/// A memory operation followed by a multiply-accumulate it does not feed.
 fn is_835769_sequence(memory: u32, multiply: u32) -> bool {
     if !is_multiply_accumulate(multiply) {
         return false;
@@ -366,7 +372,8 @@ fn is_835769_sequence(memory: u32, multiply: u32) -> bool {
     }
     let (rn, ra, rm) = (rn(multiply), (multiply >> 10) & 0x1f, (multiply >> 16) & 0x1f);
     // A load the multiply reads (a true dependency) is safe.
-    let feeds = |register: u32| register == rn || register == rm || register == ra;
+    // A load to WZR or XZR discards the result, even if the MAC reads zero.
+    let feeds = |register: u32| register != 31 && (register == rn || register == rm || register == ra);
     !(load && (feeds(rt) || (pair && feeds(rt2))))
 }
 
