@@ -233,12 +233,10 @@ pub const PRODUCTION: RoutingPolicy = RoutingPolicy {
 };
 
 impl RoutingPolicy {
-    /// A small dynamic link with an explicit worker limit can still share
-    /// one L3. The selected domain holds at least half the allowed CPUs.
-    /// Leave room for two threads per core. Smaller hosts often have only
-    /// one domain, where probing it increased startup time.
+    /// Small dynamic links with an explicit limit can share one L3 if
+    /// enough distinct physical cores are available in that domain.
     pub fn small_elf_cache_domain(self, workers: usize, cpus: usize) -> bool {
-        (2..=8).contains(&workers) && cpus >= 24 && workers <= cpus / 4
+        (2..=8).contains(&workers) && cpus >= 16
     }
 
     /// One last-level cache helped Mold at 1 GiB. Zed and Bevy at
@@ -541,13 +539,10 @@ mod tests {
             assert!(!eligible(n, 64));
         }
         for n in 2..=8 {
-            assert!(!eligible(n, 16));
-            assert!(!eligible(n, 23));
+            assert!(!eligible(n, 15));
+            assert!(eligible(n, 16));
             assert!(eligible(n, 32));
         }
-        assert!(eligible(6, 24));
-        assert!(!eligible(7, 24));
-        assert!(!eligible(8, 31));
     }
 
     #[test]

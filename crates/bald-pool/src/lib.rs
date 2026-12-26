@@ -238,7 +238,7 @@ const CACHE_DOMAIN_MAX_INPUTS: usize = 16_384;
 pub fn prefer_small_elf_cache_domain(workers: usize, fits: impl FnOnce() -> bool) {
     let cpus = bald_pool_topology::usable_cpus().get();
     if PRODUCTION.small_elf_cache_domain(workers, cpus) && bald_env::jobserver_auth().is_none() && fits() {
-        TopologySnapshot::prefer_cache_domain();
+        TopologySnapshot::prefer_cache_domain_for_workers(workers);
     }
 }
 
