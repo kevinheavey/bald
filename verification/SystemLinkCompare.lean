@@ -6,7 +6,6 @@ import SystemLinkCompareStarts
 import SystemLinkCompareOrder
 import LinkReferenceCfa
 import LinkTlsForms
-import CoreLinkTasks
 
 /-! Compare an x86-64 file that another linker made with the plan of our own link
 of the same inputs. Placement, the PLT and the GOT can differ, and so can the
@@ -1129,8 +1128,9 @@ private def Context.place (c : Context) (sections : HashMap Nat Nat) (at_ : List
       fresh := fresh.push (i,base)
   return (sections,fresh)
 
-/-- Follow sections until there are no new ones. Each is compared once. Comparing one does not depend
-on the others, so many are compared at a time. More would keep too many references in memory. -/
+/-- Follow sections until there are no new ones. Each is compared once. Bound the number of
+references kept at a time. Finish all the comparisons in a round before taking notes, so that
+a section error still precedes an error from following a reference in the same round. -/
 private def follow (c : Context) : Nat → List (Nat × Nat) → Report c.x c.v c.b c.table → Result (Report c.x c.v c.b c.table)
   | _, [], r => .ok r
   | 0, _, _ => .error "too many references"
@@ -1138,12 +1138,12 @@ private def follow (c : Context) : Nat → List (Nat × Nat) → Report c.x c.v 
     let (sections,fresh) ← c.place r.sections (next.take 8192)
     let mut r := {r with sections}
     let mut rest := next.drop 8192
-    for part in ← CoreLink.separately (·.mapM c.meet) (CoreLink.chunks 128 fresh) do
-      for m in part do
-        r := {r with contents := r.contents.push m.contents, frames := r.frames ++ m.frames}
-        let (more,found) ← c.notes r m.steps rest
-        r := more
-        rest := found
+    -- Tasks here would share the plan and output, making reference counts atomic.
+    for m in ← fresh.mapM c.meet do
+      r := {r with contents := r.contents.push m.contents, frames := r.frames ++ m.frames}
+      let (more,found) ← c.notes r m.steps rest
+      r := more
+      rest := found
     follow c fuel rest r
 
 /-- Find an order in which the pieces fill a table from `p` to `stop`. -/
@@ -1596,7 +1596,8 @@ private def compared (x : Image) (b : ByteArray) (freedom : Freedom) (ranks : Ar
     let atoms := x.plan.atoms.zipIdx.foldl (fun m (a,i) => m.insert (a.file,a.data.index) i) {}
     -- The hash table of GNU ld says too few if the file defines no name, but relocations show the others.
     require (v.entries.all fun e => e.row*24 ≤ b.size) "a relocation for a symbol that the file does not have"
-    let many := v.entries.foldl (init := count v b) fun n e => if e.row == 0 then n else max n (e.row+1)
+    let symbols := count v b
+    let many := v.entries.foldl (init := symbols) fun n e => if e.row == 0 then n else max n (e.row+1)
     let rows := (List.range many).foldl (init := {}) fun (m : HashMap (List Nat) (List Nat)) i =>
       match v.symbol b i with
       | some s => m.insert s.name (i::m.getD s.name [])
@@ -1645,7 +1646,7 @@ private def compared (x : Image) (b : ByteArray) (freedom : Freedom) (ranks : Ar
     let left := ((left.filter (·.2 != 0)) ++ left.filter (·.2 == 0)).map (·.1)
     let taken := if left.isEmpty then #[] else (r.spans.map fun (a,n,_) => (a,n)).toArray
     let r : Report x v b table ← left.foldlM (fun s i => if s.sections.contains i then pure s else c.find fuel taken r.contents.size s i) r
-    names x v b (count v b)
+    names x v b symbols
     placed x v b r.sections r.edges.toArray !r.moved.isEmpty
     c.inOrder r
     let absent ← need (x.plan.options.relro = false → shielded v = none) "protection that the command turns off"
@@ -1661,10 +1662,11 @@ private def compared (x : Image) (b : ByteArray) (freedom : Freedom) (ranks : Ar
     c.copies
     let spots := r.contents.map fun s => (s.base,origin x s.atom)
     edges x r.edges (startup.getD (0,0)) spots
-    exported v b (count v b) spots
+    exported v b symbols spots
     metadata x b
-    let index : HashMap Nat Nat := r.contents.zipIdx.foldl (fun m (s,i) => m.insert s.atom i) {}
-    let r : Report x v b table := {r with moved := r.moved.map fun _ m => {m with index := index.getD m.atom 0}}
+    let r : Report x v b table := if r.moved.isEmpty then r else
+      let index : HashMap Nat Nat := r.contents.zipIdx.foldl (fun m (s,i) => m.insert s.atom i) {}
+      {r with moved := r.moved.map fun _ m => {m with index := index.getD m.atom 0}}
     let landed ← need (∀ m ∈ r.moved.toList, m.2.lands r.contents = true) "an old address leads elsewhere"
     let known : HashMap (Nat × Nat) Nat := r.taken.foldl (fun m (k,a) => m.insertIfNew k a) {}
     let twice := match r.taken.find? fun t => known.getD t.1 0 != t.2 with

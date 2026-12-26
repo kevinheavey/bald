@@ -2191,7 +2191,7 @@ references in 380 s. The checks of symbols, debug information and `--emit-relocs
 Most options that Lean had stopped supporting work again, and [the document](translation-validation.md#what-is-no-longer-rejected) lists the rest.
 
 **Left open**
-- Comparing in parallel takes three times the processor time of comparing in turn, as all tasks count references to the same objects.
+- [Section comparison now runs in one thread](lean-comparison-speed.md). Sharing the plan across tasks cost extra CPU. Improving wall time for batches on several cores remains open.
 - [Replays of recorded links](link-capture.md) keep all inputs in memory, so the debug builds of Firefox and Clang do not fit there.
 - zstd debug sections need a decompressor in Lean.
 
