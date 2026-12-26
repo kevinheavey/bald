@@ -4,6 +4,30 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Small edits to Mach-O unwind information (2026-12-26)
+
+The second-call edit below removed three of 308,576 entries in the
+debug rust-analyzer image's regular unwind table. Decode an entire page
+of pairs at a time after the last language-specific data area (LSDA).
+For sparse additions, work backwards through the sorted additions and
+move each intervening run within the old vector. A kept entry still
+precedes every addition with an equal key. The linear merge remains for
+more than one addition per 32 kept entries. Clear the unused space in
+the overlay directly to avoid growing a finished table just for padding.
+
+On the same Linux host, alternate both implementations on the same files
+for 36 pairs with eight workers. Median times in ms for the body phase
+that includes unwind information, and for the foreground link.
+
+| arm64 capture | Body before | After | Foreground before | After |
+| --- | ---: | ---: | ---: | ---: |
+| Debug rust-analyzer | 4.52 | 3.26 | 26.90 | 25.44 |
+| Release rust-analyzer | 1.60 | 1.41 | 7.70 | 7.32 |
+| ripgrep | 0.317 | 0.281 | 3.34 | 3.29 |
+
+With one worker the debug body phase went from 4.53 to 3.26 ms.
+An edit that already skips the unwind table gets no benefit here.
+
 ## Reading the prefix of Wasm CODE in windows (2026-12-26)
 
 For the call argument edit below, debug ty has 98,713 bodies in 53 MB of
