@@ -92,21 +92,44 @@ pub fn ie_form(shared: bool, interposable: bool, markers: bool) -> TlsForm {
 pub fn section_has_tls_markers(obj: &ObjectFile, relas: &Relocations<'_>) -> bool {
     let mut markers = false;
     for (index, rela) in relas.iter().enumerate() {
-        match rela.rtype() {
-            R_PPC64_TLSGD | R_PPC64_TLSLD => markers = true,
-            R_PPC64_GOT_TLSGD16_HI | R_PPC64_GOT_TLSLD16_HI => return false,
-            R_PPC64_REL24 | R_PPC64_REL24_NOTOC | R_PPC64_REL24_P9NOTOC | R_PPC64_PLTCALL | R_PPC64_PLTCALL_NOTOC
-                if !index.checked_sub(1).and_then(|i| relas.get(i)).is_some_and(|marker| {
-                    matches!(marker.rtype(), R_PPC64_TLSGD | R_PPC64_TLSLD)
-                        && marker_insn(marker.r_offset) == marker_insn(rela.r_offset)
-                }) && obj.symbols.get(rela.sym() as usize).is_some_and(|symbol| {
-                    let name = obj.sym_name_tail(symbol);
-                    name.starts_with(b"__tls_get_addr\0") || name.starts_with(b"__tls_get_addr@")
-                }) =>
-            {
-                return false;
+        let can_rewrite = match rela.rtype() {
+            R_PPC64_TLSGD | R_PPC64_TLSLD => {
+                markers = true;
+                continue;
             }
-            _ => {}
+            R_PPC64_GOT_TLSGD16_HI | R_PPC64_GOT_TLSLD16_HI => return false,
+            R_PPC64_REL24 | R_PPC64_REL24_NOTOC | R_PPC64_REL24_P9NOTOC | R_PPC64_PLTCALL | R_PPC64_PLTCALL_NOTOC => {
+                true
+            }
+            // An inline PLT load can feed a bare bctrl with no PLTCALL.
+            rtype if inline_plt(rtype) => true,
+            // Neither a conditional branch nor a call through a function
+            // pointer loaded from the GOT has a TLS call rewrite.
+            R_PPC64_REL14
+            | R_PPC64_REL14_BRTAKEN
+            | R_PPC64_REL14_BRNTAKEN
+            | R_PPC64_GOT16
+            | R_PPC64_GOT16_LO
+            | R_PPC64_GOT16_HI
+            | R_PPC64_GOT16_HA
+            | R_PPC64_GOT16_DS
+            | R_PPC64_GOT16_LO_DS
+            | R_PPC64_GOT_PCREL34 => false,
+            _ => continue,
+        };
+        if can_rewrite
+            && index.checked_sub(1).and_then(|i| relas.get(i)).is_some_and(|marker| {
+                matches!(marker.rtype(), R_PPC64_TLSGD | R_PPC64_TLSLD)
+                    && marker_insn(marker.r_offset) == marker_insn(rela.r_offset)
+            })
+        {
+            continue;
+        }
+        if obj.symbols.get(rela.sym() as usize).is_some_and(|symbol| {
+            let name = obj.sym_name_tail(symbol);
+            name.starts_with(b"__tls_get_addr\0") || name.starts_with(b"__tls_get_addr@")
+        }) {
+            return false;
         }
     }
     markers
