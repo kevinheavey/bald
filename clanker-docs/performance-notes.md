@@ -114,6 +114,27 @@ Splitting every large unit also adds work while the code writer is
 busy. With a tmpfs output, 600,000 locals, 128 bytes per name and
 384 bytes per function, that variant took 76.53 ms against 74.24 ms.
 
+### Building GC targets while resolving symbols
+
+GC looks up each referenced global and packs the results in set-bit
+order. A file with a million references could hold up resolution even
+after sharding the names. For at least 65,536 referenced globals,
+split the bitmap at 512-word boundaries. Count the bits in each run
+to reserve disjoint slices in the packed table. The bit iterator starts
+at zero in each slice, so add the run's first symbol index before the
+definition lookup. Empty runs consume no slots.
+
+Separate 40-pair run with the previous changes on both sides, eight
+workers, same release settings. Resolution includes the overlapping GC
+work. Independent verification was running on the other CPU complex.
+
+| Functions | Bytes each | Resolve before | After | Process before | After |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Global, full | 128 | 31.66 | 22.54 | 135.82 | 127.59 |
+| Global, full | 16 | 30.14 | 21.38 | 98.29 | 88.90 |
+| Global, entry only | 128 | 14.32 | 13.95 | 105.90 | 106.16 |
+| Local, full | 128 | 3.52 | 3.52 | 87.01 | 87.89 |
+
 ## What Pomar hands the linker (2026-12-26)
 
 Pomar's [Linux debug path](https://github.com/bbodi/pomarlang/blob/4eab6c255ac2e79c249c7cdc15560c24ee491575/src/main.c#L2792-L2825)
