@@ -1,7 +1,5 @@
 //! Bound optional huge-page advice to free high-order memory and headroom.
 
-#[cfg(target_os = "linux")]
-mod available;
 pub mod huge;
 #[cfg(target_os = "linux")]
 pub mod limit;
@@ -24,6 +22,12 @@ const HUGE: usize = 2 << 20;
 /// Set by [`keep_thp_off`].
 static THP_OFF: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// The inputs' bytes from which an ELF link on x86-64 fills huge pages: smaller
+/// metadata sets waste partly used ones (w6-nogc: 6% slower at 4 threads).
+pub const LARGE_METADATA_INPUTS: u64 = 256 << 20;
+/// Set by `advise_metadata`.
+static METADATA_ADVICE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// The process entry turned transparent huge pages off for the link
 /// (`PR_SET_THP_DISABLE`): advice below is skipped, and an inherited flag
 /// is kept. [`metadata_pages`] lifts it while the link builds its symbol
@@ -41,7 +45,8 @@ pub fn turn_thp_off() {
 }
 
 /// Pass `true` while ELF reads and resolves inputs to let the allocator
-/// use huge pages for dense metadata. Bald's own advice stays off.
+/// use huge pages for dense metadata. Bald's own advice stays off unless
+/// [`configure`] let it through.
 /// Pass `false` to restore the restriction from [`keep_thp_off`].
 /// See `clanker-docs/performance-notes.md` for the policy measurements.
 pub fn metadata_pages(on: bool) {
@@ -51,6 +56,48 @@ pub fn metadata_pages(on: bool) {
     }
     #[cfg(not(target_os = "linux"))]
     let _ = on;
+}
+
+/// Let Bald's own advice through although the entry point turned huge pages
+/// off, for a large ELF link whose metadata fits well within the free huge
+/// pages. Where the system gives huge pages only to advised memory
+/// (`madvise`), [`metadata_pages`] does nothing for the heap without it. The
+/// process flag still decides when a fault may take one; such a link keeps
+/// its window open through layout ([`metadata_resolved`]).
+///
+/// With less free the policy stays as it was: later faults would compact
+/// memory.
+#[cfg(target_os = "linux")]
+fn advise_metadata(input_bytes: u64) {
+    if let Ok(buddy) = std::fs::read_to_string("/proc/buddyinfo") {
+        let bytes = free_huge_bytes(&buddy, pages::page_size());
+        if fits_free_huge_pages(input_bytes, bytes) {
+            // This snapshot goes stale as the link runs.
+            pressure::watch(bytes);
+            METADATA_ADVICE.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
+/// Whether a link's anonymous metadata, roughly half its input size, fits in
+/// a quarter of the free huge pages.
+#[cfg(any(target_os = "linux", test))]
+fn fits_free_huge_pages(input_bytes: u64, free: usize) -> bool {
+    input_bytes / 2 <= free as u64 / 4
+}
+
+/// Whether advice would change nothing in this process.
+#[cfg(target_os = "linux")]
+fn advice_is_moot() -> bool {
+    THP_OFF.load(Ordering::Relaxed) && !METADATA_ADVICE.load(Ordering::Relaxed)
+}
+
+/// Symbols are resolved: end the window of [`metadata_pages`], unless
+/// [`configure`] keeps it open until layout is done.
+pub fn metadata_resolved() {
+    if !METADATA_ADVICE.load(Ordering::Relaxed) {
+        metadata_pages(false);
+    }
 }
 
 /// Lift the process-wide restriction while an ELF link maps and writes an
@@ -127,11 +174,15 @@ pub fn configure(input_bytes: u64) {
     let _ = input_bytes;
     #[cfg(target_os = "linux")]
     SMALL_METADATA_BUDGET.store(0, Ordering::Relaxed);
-    // With transparent huge pages off every grant below is moot (`advise`
+    // With transparent huge pages off, only a large ELF link's advice counts.
+    // For the others every grant below is moot (`advise`
     // returns at once): skip pricing them, and the pressure watch's rereads
     // of /proc/buddyinfo on allocating threads during the link.
     #[cfg(target_os = "linux")]
     if THP_OFF.load(Ordering::Relaxed) {
+        if input_bytes >= LARGE_METADATA_INPUTS {
+            advise_metadata(input_bytes);
+        }
         return;
     }
     #[cfg(target_os = "linux")]
@@ -151,7 +202,7 @@ pub fn configure(input_bytes: u64) {
             // stalled arm64 Chrome debug). When even all of it would not cover
             // the working set, give advice up: compaction stalls cost more
             // than the huge pages save.
-            if input_bytes / 2 <= bytes as u64 / 4 {
+            if fits_free_huge_pages(input_bytes, bytes) {
                 return;
             }
             let total = if (bytes as u64) < input_bytes / 2 {
@@ -162,7 +213,8 @@ pub fn configure(input_bytes: u64) {
                 // Even then, keep the half-of-free-huge cap every other
                 // fragmented link uses: advice past it compacts on fault, and
                 // with no 2 MiB block free even sub-GiB grants cost 5-9%.
-                let budget = available::memory().map_or(0, |available| small_link_budget(input_bytes, available));
+                let budget =
+                    bald_available_memory::memory().map_or(0, |available| small_link_budget(input_bytes, available));
                 let budget = budget.min(bytes / 2);
                 if page == 4096 {
                     SMALL_METADATA_BUDGET.store(budget, Ordering::Relaxed);
@@ -352,6 +404,12 @@ mod tests {
     fn counts_only_free_normal_blocks_large_enough_for_huge_pages() {
         let data = "Node 0, zone Normal 1 2 3 4 5 6 7 8 9 10 11\nNode 0, zone DMA32 0 0 0 0 0 0 0 0 0 99 99";
         assert_eq!(free_huge_bytes(data, 4096), (10 + 22) * HUGE);
+    }
+    #[test]
+    fn metadata_advice_leaves_most_free_huge_pages_alone() {
+        assert!(fits_free_huge_pages(1 << 30, 2 << 30));
+        assert!(!fits_free_huge_pages((1 << 30) + 2, 2 << 30));
+        assert!(!fits_free_huge_pages(256 << 20, 0));
     }
     #[test]
     fn budget_is_shared_and_never_overdrawn() {

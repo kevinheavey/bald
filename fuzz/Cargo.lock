@@ -1081,6 +1081,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-available-memory"
+version = "1.0.0"
+
+[[package]]
 name = "bald-balanced-order-types"
 version = "1.0.0"
 
@@ -4684,6 +4688,7 @@ dependencies = [
 name = "bald-memory-advice"
 version = "2.3.0"
 dependencies = [
+ "bald-available-memory",
  "bald-par",
  "libc",
  "nix",

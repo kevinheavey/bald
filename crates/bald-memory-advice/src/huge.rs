@@ -53,7 +53,7 @@ impl<'a> Pages<'a> {
         #[cfg(target_os = "linux")]
         {
             // Each call takes the mmap lock for writing. With THP off it changes nothing.
-            if super::THP_OFF.load(std::sync::atomic::Ordering::Relaxed) {
+            if super::advice_is_moot() {
                 return;
             }
             let granted = super::claim(budget, self.bytes);

@@ -1380,6 +1380,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-available-memory"
+version = "1.0.0"
+
+[[package]]
 name = "bald-background-drop"
 version = "3.0.0"
 dependencies = [
@@ -15650,6 +15654,7 @@ dependencies = [
 name = "bald-memory-advice"
 version = "2.3.0"
 dependencies = [
+ "bald-available-memory",
  "bald-par",
  "libc",
  "memmap2",

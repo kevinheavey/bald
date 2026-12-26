@@ -16,6 +16,7 @@ bald-par.workspace = true
 nix = { workspace = true, features = ["feature"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+bald-available-memory.workspace = true
 nix = { workspace = true, features = ["fs", "process", "resource", "time"] }
 
 [lints]

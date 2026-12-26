@@ -1,8 +1,11 @@
+//! How much memory a Linux process can still use, cgroup limits included.
+#![cfg(target_os = "linux")]
+
 use std::path::{Path, PathBuf};
 
 /// A conservative snapshot including every visible cgroup-v2 limit. Only
 /// clean file cache is reclaimable here; tmpfs and dirty pages are excluded.
-pub(super) fn memory() -> Option<u64> {
+pub fn memory() -> Option<u64> {
     let info = std::fs::read_to_string("/proc/meminfo").ok()?;
     let available = info.lines().find_map(|line| {
         let rest = line.strip_prefix("MemAvailable:")?;

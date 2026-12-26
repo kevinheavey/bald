@@ -477,8 +477,8 @@ fn run(
             if one_shot {
                 bald_memory_advice::configure(input_bytes);
                 bald_memory_advice::process_heap::advise();
-                // On x86-64, small metadata sets waste partially used huge magazines.
-                if !cfg!(all(target_os = "linux", target_arch = "x86_64")) || input_bytes >= 256 << 20 {
+                let large = input_bytes >= bald_memory_advice::LARGE_METADATA_INPUTS;
+                if large || !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
                     bald_bumpalloc::prefer_huge_pages();
                 }
             }

@@ -4150,6 +4150,38 @@ whole page while other workers can be waiting. Partly freed pages can split.
   throughout made w10-rust-dbg 27% slower. Keeping them enabled from
   startup through layout made it 3% slower. The ext4 write window below
   addresses a separate effect on shared output files.
+* **Large ELF links where huge pages are only for advised memory (EPYC
+  9454P, 96 CPUs, Linux 6.8, `enabled` = `madvise`, 2026-12-26).** The window
+  above did nothing for the bump heap here: Bald's own advice stayed off, so
+  no fault there could take a huge page. Page faults of release links had
+  risen by 22-42% between 14 and 19 December, and Firefox release's time by 17%.
+  With 256 MiB of inputs or more, whose metadata fits in a quarter of the free
+  huge pages, `advise_metadata` lets the advice through and the window stays
+  open through layout. Paired medians of the time against the parent:
+
+  | Release link | 4 threads (9 rounds) | default (20 rounds) |
+  | --- | ---: | ---: |
+  | Chrome arm64 | 0.932 [0.922, 0.953] | 0.936 [0.913, 0.955] |
+  | Chrome x86-64 | 0.952 [0.948, 0.966] | 0.932 [0.921, 0.952] |
+  | libmergedlo | 0.947 [0.929, 0.962] | |
+  | Firefox | 0.953 [0.952, 0.959] | 0.892 [0.816, 0.999] |
+  | Blender | 0.954 [0.933, 0.975] | 1.031 [0.948, 1.098] |
+  | TensorFlow | 0.965 [0.944, 1.004] | |
+  | Clang | 0.970 [0.967, 0.995] | |
+  | ClickHouse | 0.972 [0.960, 0.986] | |
+  | PyTorch | 0.976 [0.958, 1.014] | |
+  | Godot | 1.002 [0.989, 1.013] | 1.038 [0.968, 1.082] |
+
+  Debug links are level within noise. Peak anonymous memory grows by 3%
+  (Chrome) to 6% (ClickHouse). At the default width, Blender, ClickHouse and
+  TensorFlow lose in the write what the earlier phases gain: output pages are
+  prepared beside layout, and a shorter layout leaves more of them to fault in
+  the write. Six or eight preparation helpers instead of four did not change
+  that. Not kept: a threshold of 16 MiB (w6-nogc 6% slower at 4 threads) and
+  huge pages throughout (`MIMALLOC_ALLOW_THP`: Blender's write 52 to 80 ms).
+  Without free huge pages, the advice given anyway cost Firefox, PyTorch and
+  libmergedlo debug 2-4%, hence the condition. Not measured: a host whose
+  `enabled` is `always`, where only the longer window is new.
 * **PE (7b7cdacebb, Ryzen 7950X3D, 2026-12-18).** Restoring huge pages
   before worker startup cost tiny DLLs 5–7% compared with restoring them
   on the pool. Against disabling them throughout, the pool policy took
