@@ -4,6 +4,31 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Reusing Mach-O placement checks during an edit (2026-12-26)
+
+[Blood's arm64 development linker](https://github.com/anomalyco/blood/blob/a05f69e84f2c84d981db5900e23710315ae1e5cd/compiler/dev_arm64/patch_io.blood)
+tracks changed pages through code signing. The same idea works on Bald's
+placement file. Keep the parsed tables and the verified 4 MiB chunk hashes
+with the locked read-only mapping until the deferred save. Rehash every
+chunk that a field write intersects. A newly opened file still goes through
+full checksum, table and UTF-8 validation.
+
+Add a second call to a live C function in a debug rust-analyzer arm64
+capture, then undo it. Alternate separate release builds of `bald-macho`
+on Linux x86-64, a Ryzen 9 7950X3D pinned to CPUs 0–7, with
+`--incremental --no-fork`. Median warm process times in ms include the
+deferred save of the 124 MB placement file.
+
+| Workers | Pairs | Stats | Before | After |
+| ---: | ---: | --- | ---: | ---: |
+| 1 | 26 | on | 125.81 | 114.98 |
+| 4 | 20 | off | 73.65 | 66.36 |
+| 8 | 40 | on | 71.67 | 67.42 |
+
+Eight-worker wall time was noisy. Median CPU time fell from 282.62 to
+252.58 ms and foreground time was flat at 27.4 ms. This saves work after
+the image is published. UUID-only edits already reused the chunk hashes.
+
 ## Standalone linkers and XXH3 dispatch (2026-12-26)
 
 Build each linker separately with `cargo build --release -p bald-<format>`

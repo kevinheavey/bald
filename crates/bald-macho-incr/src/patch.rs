@@ -6,7 +6,7 @@ use bald_macho_incr_image::{image::OutputImage, overlay::Overlay};
 use bald_macho_incr_linkedit::linkedit::SymbolOptions;
 use bald_macho_incr_place::place::Split;
 use bald_macho_incr_slots::{LocalSlot, LocalSource, NewSlots};
-use bald_macho_incr_state::StateView;
+use bald_macho_incr_state::MappedState;
 use bald_macho_patch_snapshot::Snapshot;
 use bald_output_io::OutputTransaction;
 use std::path::Path;
@@ -102,7 +102,8 @@ pub fn patch(
     // often evicted by the build. Start both reads only on this path.
     // On macOS per-page faults took ~70 ms for a cold 10 MB state.
     bald_macho_incr_read_ahead::read_ahead_apart(&state_file, state_map.len() as u64, request.output);
-    let state = StateView::parse(par, &state_map).ok_or("the incremental state is unreadable")?;
+    let state_map = MappedState::parse(par, state_map).ok_or("the incremental state is unreadable")?;
+    let state = state_map.view();
     if uuid != state.uuid {
         return Err("the incremental state describes another image".into());
     }
@@ -836,19 +837,19 @@ pub fn patch(
         drop(replacement);
         bald_macho_incr_next::replace_placed_records(&mut snapshot, &mini);
         let record = move |par: &bald_par::Par| {
-            let next = StateView::parse(par, &state_map).map(|state| {
-                if renamed.is_empty()
-                    && slots.is_empty()
-                    && strengths.is_empty()
-                    && released.is_empty()
-                    && weak_imports.is_empty()
-                    && has_weak_exports == state.has_weak_exports
-                    && added_optional.is_empty()
-                    && let Some(fields) =
-                        bald_macho_incr_next::refresh::fields(par, &state, &mini, &changed, new_uuid, tail.strings_used)
-                {
-                    return bald_output_clone::MappedUpdate::Fields(fields);
-                }
+            let state = state_map.view();
+            let next = if renamed.is_empty()
+                && slots.is_empty()
+                && strengths.is_empty()
+                && released.is_empty()
+                && weak_imports.is_empty()
+                && has_weak_exports == state.has_weak_exports
+                && added_optional.is_empty()
+                && let Some(fields) =
+                    bald_macho_incr_next::refresh::fields(par, &state, &mini, &changed, new_uuid, tail.strings_used)
+            {
+                bald_output_clone::MappedUpdate::Fields(fields)
+            } else {
                 let mut next = bald_macho_incr_next::next_state(
                     &state,
                     &mini,
@@ -878,9 +879,8 @@ pub fn patch(
                 next.optional_dylibs.sort_unstable();
                 next.optional_dylibs.dedup();
                 bald_output_clone::MappedUpdate::Whole(next.encode(par))
-            });
-            let saved = next.and_then(|next| next.replace(&state_path, state_file, state_map).ok());
-            if saved.is_none() {
+            };
+            if next.replace(&state_path, state_file, state_map.into_inner()).is_err() {
                 let _ = std::fs::remove_file(&state_path);
             }
             if snapshot.save(&snapshot_path).is_none() {

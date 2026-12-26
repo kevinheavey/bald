@@ -20,7 +20,14 @@ pub fn checksum(par: &bald_par::Par, bytes: &[u8]) -> Hash {
 }
 
 /// Append the checksum of the updated state without materializing it.
-pub fn seal(par: &bald_par::Par, bytes: &[u8], mut fields: Fields) -> Option<Fields> {
+pub fn seal(par: &bald_par::Par, bytes: &[u8], fields: Fields) -> Option<Fields> {
+    seal_with(par, bytes, fields, &[])
+}
+
+/// Seal field edits using the chunk hashes returned by [chunks] for these
+/// exact bytes. Pass an empty slice to hash every chunk.
+pub fn seal_with(par: &bald_par::Par, bytes: &[u8], mut fields: Fields, old: &[Hash]) -> Option<Fields> {
+    (old.is_empty() || old.len() == bytes.len().div_ceil(CHUNK)).then_some(())?;
     fields.sort_unstable_by_key(|&(at, _)| at);
     let mut end = 0;
     for (at, field) in &fields {
@@ -36,17 +43,20 @@ pub fn seal(par: &bald_par::Par, bytes: &[u8], mut fields: Fields) -> Option<Fie
         previous.extend_from_slice(field);
         true
     });
-    let sums: Vec<_> =
-        par.chunks(bytes, CHUNK).enumerate().map(|(index, bytes)| with_fields(index * CHUNK, bytes, &fields)).collect();
+    let sums: Vec<_> = par
+        .chunks(bytes, CHUNK)
+        .enumerate()
+        .map(|(index, bytes)| with_fields(index * CHUNK, bytes, &fields, old.get(index)))
+        .collect();
     fields.push((bytes.len(), hash(sums.as_flattened()).to_vec()));
     Some(fields)
 }
 
-fn with_fields(start: usize, bytes: &[u8], fields: &[(usize, Vec<u8>)]) -> Hash {
+fn with_fields(start: usize, bytes: &[u8], fields: &[(usize, Vec<u8>)], old: Option<&Hash>) -> Hash {
     let end = start + bytes.len();
     let first = fields.partition_point(|(at, field)| at + field.len() <= start);
     if fields.get(first).is_none_or(|(at, _)| *at >= end) {
-        return hash(bytes);
+        return old.copied().unwrap_or_else(|| hash(bytes));
     }
     let mut part = twox_hash::XxHash3_128::default();
     let mut cursor = start;

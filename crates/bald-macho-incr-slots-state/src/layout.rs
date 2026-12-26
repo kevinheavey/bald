@@ -1,6 +1,7 @@
 //! Layout of the flat Mach-O placement state.
 use crate::{local_slots, selector_refs};
 
+pub const MAGIC: &[u8; 8] = b"BMOINCSA";
 /// The state ends in the hash of its 4 MiB chunk hashes.
 pub const CHECKSUM: usize = 16;
 pub const HEADER: usize = 8 + 16 + 24 + 16 * (TABLES + 1);
@@ -52,6 +53,42 @@ pub fn table(bytes: &[u8], index: usize, width: usize) -> Option<(usize, usize)>
     let at = usize::try_from(u64_at(bytes, 48 + index * 16)).ok()?;
     let count = usize::try_from(u64_at(bytes, 56 + index * 16)).ok()?;
     (at.checked_add(count.checked_mul(width)?)? <= bytes.len()).then_some((at, count))
+}
+
+/// Check the version and separate the body from its checksum.
+pub fn split(bytes: &[u8]) -> Option<(&[u8], &[u8])> {
+    (bytes.len() >= HEADER + CHECKSUM && &bytes[..8] == MAGIC).then(|| bytes.split_at(bytes.len() - CHECKSUM))
+}
+
+/// Locate object records and names without reading any table contents.
+pub fn object_tables(bytes: &[u8]) -> Option<((usize, usize), (usize, usize))> {
+    let (bytes, _) = split(bytes)?;
+    Some((table(bytes, 4, OBJECT)?, table(bytes, TABLES, 1)?))
+}
+
+/// Object names span just 1.2 MB at the end of rust-analyzer's 89 MB names table.
+pub fn object_names_span(bytes: &[u8]) -> Option<(usize, usize)> {
+    let ((objects, count), (names, len)) = object_tables(bytes)?;
+    let records = &bytes[objects..objects + count * OBJECT];
+    let (mut low, mut high) = (usize::MAX, 0);
+    for record in records.as_chunks::<OBJECT>().0 {
+        let start = u32_at(record, 0) as usize;
+        low = low.min(start);
+        high = high.max(start.checked_add(u32_at(record, 4) as usize)?);
+    }
+    (low < high && high <= len).then(|| (names + low, high - low))
+}
+
+pub fn object_names(bytes: &[u8]) -> Option<Vec<&str>> {
+    let ((objects, count), (names, len)) = object_tables(bytes)?;
+    let names = &bytes[names..names + len];
+    let records = &bytes[objects..objects + count * OBJECT];
+    (records.as_chunks::<OBJECT>().0.iter())
+        .map(|record| {
+            let (offset, len) = (u32_at(record, 0) as usize, u32_at(record, 4) as usize);
+            std::str::from_utf8(names.get(offset..offset.checked_add(len)?)?).ok()
+        })
+        .collect()
 }
 
 /// Search a sorted table of names without decoding unrelated rows.

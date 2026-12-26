@@ -213,9 +213,11 @@ fn states_round_trip_and_reject_truncation() {
 
 #[test]
 fn placement_edits_seal_fields_on_and_across_chunk_boundaries() {
-    use bald_macho_incr_slots_state::seal::{CHUNK, checksum, seal};
+    use bald_macho_incr_slots_state::seal::{CHUNK, checksum, chunks, seal, seal_with};
     bald_test_support_par::par(|par| {
         let bytes = vec![3; 3 * CHUNK + 89];
+        let sums = chunks(par, &bytes);
+        assert!(seal_with(par, &bytes, Vec::new(), &sums[..1]).is_none());
         for fields in [
             Vec::new(),
             vec![(CHUNK - 1, vec![7, 8]), (2 * CHUNK, vec![4; CHUNK])],
@@ -226,7 +228,8 @@ fn placement_edits_seal_fields_on_and_across_chunk_boundaries() {
             for (at, field) in &fields {
                 expected[*at..*at + field.len()].copy_from_slice(field);
             }
-            let edits = seal(par, &bytes, fields).unwrap();
+            let edits = seal(par, &bytes, fields.clone()).unwrap();
+            assert!(seal_with(par, &bytes, fields, &sums).unwrap() == edits);
             assert!(edits.is_sorted_by_key(|&(at, _)| at));
             let (at, sum) = edits.last().unwrap();
             assert_eq!(*at, bytes.len());
@@ -262,5 +265,43 @@ fn same_length_renames_merge_adjacent_names_and_match_a_fresh_encoding() {
         }
         assert_eq!(view.encode_renamed(par, state.uuid, rename).unwrap(), state.encode(par));
         assert!(view.rename_fields(par, [0; 16], |name| Some(format!("{name}.new"))).is_none());
+    });
+}
+
+#[test]
+fn mapped_refresh_reuses_only_chunks_verified_for_this_image() {
+    use bald_macho_incr_slots_state::seal::CHUNK;
+    use bald_macho_incr_state::{MappedState, ObjectNames};
+
+    let mapping = |bytes: &[u8]| {
+        let mut map = memmap2::MmapMut::map_anon(bytes.len()).unwrap();
+        map.copy_from_slice(bytes);
+        map.make_read_only().unwrap()
+    };
+    bald_test_support_par::par(|par| {
+        let mut state = sample();
+        // Keep one whole chunk between the UUID and a name spanning two chunks.
+        let (start, _) = ObjectNames::names_span(&state.encode(par)).unwrap();
+        state.local_got[0].0.push_str(&"s".repeat(3 * CHUNK - start - 2));
+        let mut bytes = state.encode(par);
+        assert_eq!(ObjectNames::names_span(&bytes), Some((3 * CHUNK - 2, 6)));
+        let map = MappedState::parse(par, mapping(&bytes)).unwrap();
+        let first = map.view();
+        assert_eq!(first.uuid, state.uuid);
+        let view = map.view();
+        state.uuid = [8; 16];
+        state.objects[0].name = "next.o".into();
+        let renamed = view.encode_renamed(par, state.uuid, |_| Some("next.o".into())).unwrap();
+        assert!(renamed == state.encode(par));
+
+        // Edits are proposals. A second one still describes the original mapping.
+        state.objects[0].name = "main.o".into();
+        state.sections[0].cursor += 16;
+        let placed = view.encode_placements(par, state.uuid, 0, &[state.sections[0].cursor], &[], &[]).unwrap();
+        assert!(placed == state.encode(par));
+        assert!(map.into_inner()[..] == bytes[..]);
+
+        bytes[CHUNK + 4] ^= 1;
+        assert!(MappedState::parse(par, mapping(&bytes)).is_none());
     });
 }

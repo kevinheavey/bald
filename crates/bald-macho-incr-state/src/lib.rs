@@ -4,8 +4,8 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_id::NonMaxU32;
 use bald_macho_incr_slots_state::layout::{
-    ATOM, CHECKSUM, DEF, GLOBAL, HEADER, IMPORT, IMPORT_REF, LOCAL_GOT, OBJECT, REF, SECTION, TABLE_WIDTHS, TABLES,
-    WEAK_COPY, find, fixed16, table, u32_at, u64_at,
+    ATOM, CHECKSUM, DEF, GLOBAL, HEADER, IMPORT, IMPORT_REF, LOCAL_GOT, MAGIC, OBJECT, REF, SECTION, TABLE_WIDTHS,
+    TABLES, WEAK_COPY, find, fixed16, u32_at, u64_at,
 };
 use bald_macho_incr_slots_state::seal::{self, CHUNK, Fields, Hash, checksum, chunks, hash};
 use bald_macho_incr_slots_state::{layout, local_slots, objc_slots, selector_refs};
@@ -188,7 +188,6 @@ impl AtomState {
     }
 }
 
-const MAGIC: &[u8; 8] = b"BMOINCSA";
 /// A reference only dead-stripped atoms make, in an object's global refs.
 const DEAD_REF: u32 = 1 << 31;
 /// Marks a reference that is a tentative definition.
@@ -419,6 +418,34 @@ impl IncrState {
     }
 }
 
+type Checked<'a> = (StateView<'a>, Vec<Hash>);
+self_cell::self_cell!(
+    struct Placement {
+        owner: memmap2::Mmap,
+        #[covariant]
+        dependent: Checked,
+    }
+);
+
+/// The view and verified chunk hashes borrow the same read-only mapping
+/// from the placement proof through the deferred update.
+pub struct MappedState(Placement);
+
+impl MappedState {
+    pub fn parse(par: &bald_par::Par, map: memmap2::Mmap) -> Option<Self> {
+        Placement::try_new(map, |map| StateView::checked(par, map).ok_or(())).ok().map(Self)
+    }
+
+    pub fn view(&self) -> StateView<'_> {
+        let (view, sums) = self.0.borrow_dependent();
+        StateView { sums, ..*view }
+    }
+
+    pub fn into_inner(self) -> memmap2::Mmap {
+        self.0.into_owner()
+    }
+}
+
 /// An encoded state, read in place.
 #[derive(Clone, Copy)]
 pub struct StateView<'a> {
@@ -432,6 +459,7 @@ pub struct StateView<'a> {
     pub has_weak_rust_dylib_exports: bool,
     has_dead_import_refs: bool,
     bytes: &'a [u8],
+    sums: &'a [Hash],
     tables: [(&'a [u8], usize); TABLES - 1],
     selectors: selector_refs::Runs<'a>,
     names: &'a str,
@@ -447,47 +475,22 @@ pub struct ObjectNames<'a> {
 impl<'a> ObjectNames<'a> {
     /// Check the header and table bounds without faulting in object names.
     pub fn uuid(bytes: &[u8]) -> Option<[u8; 16]> {
-        Self::tables(bytes)?;
+        layout::object_tables(bytes)?;
         bytes[8..24].try_into().ok()
     }
 
     /// Byte offset and length of the object records to read ahead.
     pub fn records(bytes: &[u8]) -> Option<(usize, usize)> {
-        let ((objects, count), _) = Self::tables(bytes)?;
+        let ((objects, count), _) = layout::object_tables(bytes)?;
         Some((objects, count * OBJECT))
     }
 
-    /// Object names span just 1.2 MB at the end of rust-analyzer's 89 MB names table.
     pub fn names_span(bytes: &[u8]) -> Option<(usize, usize)> {
-        let ((objects, count), (names, len)) = Self::tables(bytes)?;
-        let records = &bytes[objects..objects + count * OBJECT];
-        let (mut low, mut high) = (usize::MAX, 0);
-        for record in records.as_chunks::<OBJECT>().0 {
-            let start = u32_at(record, 0) as usize;
-            low = low.min(start);
-            high = high.max(start.checked_add(u32_at(record, 4) as usize)?);
-        }
-        (low < high && high <= len).then(|| (names + low, high - low))
-    }
-
-    fn tables(bytes: &[u8]) -> Option<((usize, usize), (usize, usize))> {
-        if bytes.len() < HEADER + CHECKSUM || &bytes[..8] != MAGIC {
-            return None;
-        }
-        let bytes = &bytes[..bytes.len() - CHECKSUM];
-        Some((table(bytes, 4, OBJECT)?, table(bytes, TABLES, 1)?))
+        layout::object_names_span(bytes)
     }
 
     pub fn read(bytes: &'a [u8]) -> Option<Self> {
-        let ((objects, count), (names, len)) = Self::tables(bytes)?;
-        let names = &bytes[names..names + len];
-        let records = &bytes[objects..objects + count * OBJECT];
-        let names = (records.as_chunks::<OBJECT>().0.iter())
-            .map(|record| {
-                let (offset, len) = (u32_at(record, 0) as usize, u32_at(record, 4) as usize);
-                std::str::from_utf8(names.get(offset..offset.checked_add(len)?)?).ok()
-            })
-            .collect::<Option<_>>()?;
+        let names = layout::object_names(bytes)?;
         Some(Self { uuid: bytes[8..24].try_into().ok()?, names })
     }
 }
@@ -505,16 +508,12 @@ impl<'a> StateView<'a> {
     pub fn parse(par: &bald_par::Par, bytes: &'a [u8]) -> Option<Self> {
         Self::checked(par, bytes).map(|(view, _)| view)
     }
-    fn checked(par: &bald_par::Par, bytes: &'a [u8]) -> Option<(Self, Vec<Hash>)> {
-        if bytes.len() < HEADER + CHECKSUM || &bytes[..8] != MAGIC {
-            return None;
-        }
-        let (bytes, checksum) = bytes.split_at(bytes.len() - CHECKSUM);
-        // Both read all of a state that can pass 100 MB: at once.
-        let (chunks, view) = par.join(|par| chunks(par, bytes), |_| Self::tables(bytes));
-        (hash(chunks.as_flattened()) == checksum).then_some((view?, chunks))
-    }
 
+    fn checked(par: &bald_par::Par, bytes: &'a [u8]) -> Option<Checked<'a>> {
+        let (bytes, checksum) = layout::split(bytes)?;
+        let (sums, view) = par.join(|par| chunks(par, bytes), |_| Self::tables(bytes));
+        (hash(sums.as_flattened()) == checksum).then_some((view?, sums))
+    }
     /// The two writes for a UUID-only edit. Validate every table and chunk
     /// as in `parse`, then recompute just the chunk holding the UUID.
     pub fn restamp(par: &bald_par::Par, bytes: &'a [u8], old: [u8; 16], uuid: [u8; 16]) -> Option<[(u64, Hash); 2]> {
@@ -535,6 +534,7 @@ impl<'a> StateView<'a> {
         let [tables @ .., (selectors, _)] = tables;
         let mut view = Self {
             bytes,
+            sums: &[],
             uuid,
             strings_used: u64_at(bytes, 24),
             object_bytes: u64_at(bytes, 32),
@@ -624,7 +624,7 @@ impl<'a> StateView<'a> {
             let at = offset(self.tables[5].0) + start * ATOM;
             put(at, &run);
         }
-        seal::seal(par, self.bytes, fields)
+        seal::seal_with(par, self.bytes, fields, self.sums)
     }
 
     /// As `encode_with_uuid`, with each object `rename` names anew: in
@@ -653,7 +653,7 @@ impl<'a> StateView<'a> {
             (new.len() == u32_at(field, 4) as usize).then_some(())?;
             fields.push((names + u32_at(field, 0) as usize, new.into_bytes()));
         }
-        seal::seal(par, self.bytes, fields)
+        seal::seal_with(par, self.bytes, fields, self.sums)
     }
 
     /// Every object's runs lie within their tables, and every index and
