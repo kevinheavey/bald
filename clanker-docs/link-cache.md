@@ -579,6 +579,7 @@ the same read-only bytes. That Bald only keeps copies like these two kinds is st
   the unused ends of the patch's segments are apart from all of them. Ranges with names can overlap: functions that moved together each
   record the rest of their old section as their room. A throwaway build that checked this found no exception in 397 re-placing links.
   A section whose place means something, such as an array of initializers, goes back to that place without a check that it is free.
+  It is an old place of the object, aligned and of its size, and no two sections get one ([InitializerPlaces](../verification/aeneas/InitializerPlaces.lean)).
   These places are assumed to be apart from each other and from all of the others (`Land.fixed`).
   Another throwaway build found all claims of 368 re-placed files apart, those of these places included, and each section that stays and each
   jump in a recorded range.
@@ -593,6 +594,8 @@ the same read-only bytes. That Bald only keeps copies like these two kinds is st
 - For `Follows`: that the patch names the right tags and values of `.dynamic` (two short lists of the callers of `tell`, to read). In
   `.symtab`, which thread-local rows go, and that `rewrite` gives `keep` the names and ranges of the objects. For `Did`, that the bytes of the
   single writes are right (`Right`): sections with their relocations, slots, stubs and jumps, and the filling where a piece was.
+- That a name belongs to the definition that won. The proofs about the planner take the result of `definitions_of` as given, and say only where
+  sections go. Which definition a name has is stream 95's part.
 
 **Tested** by [replaced_link.py](../verification/replaced_link.py), in CI with fixed seeds. It edits C and C++ programs: functions and data grow,
 shrink, come, go and move to another file. For each re-placed file it finds where the sections of the current objects are, from the symbol
