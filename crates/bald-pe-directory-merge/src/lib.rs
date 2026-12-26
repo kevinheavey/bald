@@ -167,11 +167,7 @@ fn apply_impl<const BATCH: bool>(
         prepared.out_index.get(b".text".as_slice()).copied(),
     );
     prepared.order.retain(|section| prepared.merged[section.index()].is_none());
-    if !section_layout.is_empty() {
-        prepared.order.sort_by_key(|section| {
-            section_layout.iter().position(|name| *name == prepared.outsecs[section.index()].name).unwrap_or(usize::MAX)
-        });
-    }
+    bald_pe_write_prepare::synthetics::sort_by_section_layout(&mut prepared.order, &prepared.outsecs, section_layout);
     Ok(())
 }
 

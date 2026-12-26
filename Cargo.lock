@@ -22344,6 +22344,7 @@ dependencies = [
  "bald-pe-implib",
  "bald-pe-warning",
  "memchr",
+ "rustc-hash",
 ]
 
 [[package]]
