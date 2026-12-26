@@ -236,8 +236,8 @@ What this showed on 2026-12-25:
 - `mergeable` excused links in GNU mode that Bald has linked for a long time, and `narrow` excused the values of absolute symbols.
 - `large` is wider than Bald needs: it links programs with 2 GiB of `.bss`. A closer bound would have to say in which order a linker puts large data.
 - `twice` has no effect yet, because the Lean linker refuses these links as well. LLD links them, so LLD mode needs it.
-- **Open: a name that only debug information uses and that nothing defines.** `.section .debug_foo; .quad nothing` is an error for GNU ld and Bald, in a program and in a library with `-z defs`. The Lean linker links it
-  as LLD does, also in GNU mode. So the claim is false for it. The repair belongs into the Lean linker, not into `Excused`.
+- **A name that only debug information uses and that nothing defines.** `.section .debug_foo; .quad nothing` is an error for GNU ld and Bald, in a program and in a library with `-z defs`. The Lean linker linked it
+  as LLD does, also in GNU mode, so the claim was false for it. Stream 119 repairs the Lean linker (`claude/stream-119-unloaded`, for the last joint round).
 
 ### Who owes which condition
 
@@ -783,5 +783,6 @@ These are open. A file that shows one is not a gap in the statement.
 - **Empty relocations for the PLT, in GNU ld 2.42.** A PIE of Clang's code for thread-local variables can have an R_X86_64_NONE there, and glibc doesn't start it ("unexpected PLT reloc type 0x00").
 - **A call of a missing weak function, in the comparison.** GNU ld and Bald write `call 0` for `if (m) m();` in code that is not position-independent. The search for the places of a file
   takes 0 for a PLT entry and gives up. `Means` allows the call, and 129 has the search.
+- **`--as-needed` in a group with whole archives, in the Lean linker.** For seed 5000019 of `system_link_meaning_random.py`, a PIE, GNU ld and Bald ask for other libraries than the Lean linker. Nobody has looked into it.
 - **`--exclude-libs ALL`, in the Lean linker.** A weak definition of an object wins, and an archive has others of the same name. GNU ld and Bald export the
   winner because a library knows the name. The Lean linker does not (seed 30692).
