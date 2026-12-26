@@ -120,12 +120,20 @@ Check these first:
 - The whole catalog of Aeneas proofs has not been run with the pin 189389ad97. All 341 entries were translated with it, and the four that changed were proved again.
 - Stream 130 was stopped before its last count of what a reader must review.
 
-Smaller points that no stream has listed:
+**Unwind section names.** With a second function's assembler-generated CFI renamed to `.eh_frame.extra`,
+LLD 22.1.8 relocates the section as ordinary data and indexes only the first function in `.eh_frame_hdr`.
+GNU ld 2.44 merges both into `.eh_frame` and indexes both. Bald used to index both in either mode.
+[The driver tests](../crates/bald/tests/elf/eh_frame.rs) also check that in default and explicit LLD mode
+a retained writable `.eh_frame.payload` keeps its relocation target through GC, while an unused sibling disappears.
 
-- In LLD mode, Bald reads `.eh_frame.*` as unwind records, LLD only `.eh_frame`. The name test is in `bald-input-types` and about ten other crates.
-  Not examined: whether a link comes out wrong because of it.
-- Two measured kinds of patches take 18% and 12% more instructions than before 30520dec74 and ef71eaedf8. Which of the two causes it is not tested.
-  30520dec74 also corrects the order of constructors, so it can't just be taken back.
+**Incremental ELF patch costs.** The original 18% and 12% measurements lack commands.
+[Reconstructed cases](../scripts/bench-elf-patch-definitions.py) trace the increase to
+30520dec74, which checked lost definitions on eager objects to keep constructors in order.
+For 2,000 same-size edits the first and second patches used 22.57% and 19.93% more instructions.
+For 500 growing functions they used 4.95% and 4.25% more. The change at ef71eaedf8
+moved both cases by less than 0.1%. The set difference in c20d168998 preserves the order check
+and saves 17.49% and 29.24% in the first case and 4.27% and 6.66% in the second against
+f42d93d6e3. These are median Callgrind instruction counts from three runs.
 
 ## Streams at a glance
 
@@ -1237,6 +1245,8 @@ The shared setup is done. [aeneas.md](aeneas.md#crates-against-the-reference-lin
 lists each format's catalog, how to import the reference's definitions, and the
 lemmas on byte arrays, little-endian fields and LEB128 numbers. `scripts/setup-aeneas.sh`
 [builds the fork](aeneas.md#building-the-tools-in-a-cloud-session) in a cloud session.
+On the [saved bald image](aeneas.md#saved-bald-cloud-image), use `scripts/setup-aeneas.sh --cloud`.
+It builds the pinned tools for streams 80 and 121 without an Actions artifact or a hosted Mathlib cache.
 
 **Stream 56** is finished. [Its theorems](aeneas.md#crates-against-the-reference-linkers) cover value,
 table and memory types, the merged type table, and the contents of every section that

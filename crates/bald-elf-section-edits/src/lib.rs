@@ -17,7 +17,7 @@ use bald_elf_types::{
 };
 use bald_input_storage::LinkStorage;
 use bald_input_types::{FileRef, ObjectFile};
-use bald_layout_bin_names::{is_eh_frame_section, name_irrelevant_type, output_name};
+use bald_layout_bin_names::{name_irrelevant_type, output_name};
 use bald_resolve_types::{Definition, Resolution};
 use bald_script_sections::{Place, Sections};
 
@@ -146,7 +146,7 @@ fn reference_source<'a>(
         return None;
     }
     let name = file.section_name(section);
-    if is_eh_frame_section(name)
+    if file.is_eh_frame(name)
         || name == b".gcc_except_table"
         || claims.as_mut().is_some_and(|claims| relocations_discarded_in(claims, name, section.sh_flags))
     {
@@ -494,7 +494,7 @@ fn check_local_references(obj: &ObjectFile<'_>, mask: &[bool], script: Option<&S
         }
         // `.eh_frame` drops the FDE of a discarded function, and a
         // SHF_LINK_ORDER section goes with the section it is linked to.
-        if is_eh_frame_section(obj.section_name(shdr))
+        if obj.is_eh_frame(obj.section_name(shdr))
             || (shdr.sh_flags & SHF_LINK_ORDER != 0 && mask.get(shdr.sh_link as usize).is_some_and(|&gone| gone))
         {
             continue;

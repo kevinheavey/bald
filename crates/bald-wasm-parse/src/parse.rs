@@ -662,9 +662,7 @@ fn parse_inner<'a>(name: String, bytes: &'a [u8], strip_debug: bool) -> Result<O
     // `data.drop` or `memory.init` of an active segment cannot be relinked:
     // its index has no relocation, and wasm-ld writes a module that does not
     // validate (LLD #54363). Scan code that may hold one, to reject it.
-    let data_instructions = || {
-        data_count.is_some() && o.code.iter().any(|c| c.bytes.windows(2).any(|w| w[0] == 0xfc && matches!(w[1], 8 | 9)))
-    };
+    let data_instructions = || data_count.is_some() && o.code.iter().any(|c| may_use_data(c.bytes));
     let passive = elements.iter().any(Option::is_some);
     let mut element_symbols = hashbrown::HashMap::new();
     if passive {
@@ -702,4 +700,29 @@ fn parse_inner<'a>(name: String, bytes: &'a [u8], strip_debug: bool) -> Result<O
         }
     }
     Ok(o)
+}
+
+// The original fc 08 / fc 09 trigger also checks unrelated relocations
+// in the object. Preserve it even for a match inside an immediate. Padded
+// subopcodes can occur in relocation fields, so confirm those additional
+// candidates in their own body before checking the whole object.
+fn may_use_data(body: &[u8]) -> bool {
+    let mut padded = false;
+    for at in memchr::memchr_iter(0xfc, body) {
+        match &body[at + 1..] {
+            [8 | 9, ..] => return true,
+            tail @ [0x88 | 0x89, ..] => padded |= matches!(Reader::new(tail).u32(), Ok(8 | 9)),
+            _ => {}
+        }
+    }
+    if !padded {
+        return false;
+    }
+    let mut data = false;
+    let scanned = bald_wasm_instructions::scan(body, |operand| {
+        data |= operand.kind == bald_wasm_instructions::Kind::Data;
+        Ok(())
+    });
+    // Let the full check report any decoding error in its usual order.
+    data || scanned.is_err()
 }

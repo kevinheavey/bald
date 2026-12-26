@@ -233,11 +233,7 @@ fn section_facts(obj: &ObjectFile<'_>, si: usize) -> (bool, bool, bool) {
 /// or `.sframe`, for a file whose parse did not record that.
 fn name_facts(obj: &ObjectFile<'_>, si: usize) -> (bool, bool, bool) {
     let name = obj.section_name_at(si);
-    (is_pinned(name, &obj.sections[si]), is_frame_name(name), name == b".sframe")
-}
-
-fn is_frame_name(name: &[u8]) -> bool {
-    name == b".eh_frame" || name.starts_with(b".eh_frame.")
+    (is_pinned(name, &obj.sections[si]), obj.is_eh_frame(name), name == b".sframe")
 }
 
 /// One `.eh_frame` section: its records, and the edges that do not depend on

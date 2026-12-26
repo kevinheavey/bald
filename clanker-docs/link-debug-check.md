@@ -94,10 +94,15 @@ A tool that moves code reads these, so each has to say where a field is and what
 3. The bytes at that place have to be what the record says. In a program that can be anywhere, the record of
    the dynamic linker has to agree.
 4. Records of the unwind table are found by the function's address, since linkers share its common parts.
+   A frame description whose initial location names a discarded COMDAT section through its local section
+   symbol belongs to that copy. It cannot claim the winning function's relocation. The winning description
+   still needs its own record, and a second record for the same field is an error.
 
 Some of LLD's habits are accepted from LLD only. It repeats the records of a shared part, gives those of an unused one the start of the
 table, writes a record without a target for a section that `--gc-sections` drops, and with this option keeps no records of the unwind table.
-GNU ld leaves empty records of type 0.
+GNU ld leaves empty records of type 0. With `--emit-relocs`, GNU ld 2.44 can also keep an empty
+`.note.GNU-stack` marker at the end address of the preceding allocated section. Intervening retained
+relocation tables do not advance that address. The marker must have no flags and occupy no bytes.
 
 ### Stripping while keeping records
 

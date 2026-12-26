@@ -301,9 +301,7 @@ fn sweep_frames(live: &Live, files: &[FileRef<'_>], discarded: &mut [Option<Vec<
     for (fi, object) in files.iter().enumerate() {
         for (si, header) in object.sections.iter().enumerate() {
             let name = object.section_name(header);
-            if (name == b".eh_frame" || name.starts_with(b".eh_frame."))
-                && !live.get(InputSectionId::from_usize_unchecked(fi, si))
-            {
+            if object.is_eh_frame(name) && !live.get(InputSectionId::from_usize_unchecked(fi, si)) {
                 discarded[fi].get_or_insert_with(|| vec![false; object.sections.len()])[si] = true;
             }
         }

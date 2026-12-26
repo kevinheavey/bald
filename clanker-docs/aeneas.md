@@ -4235,6 +4235,67 @@ the same [transaction traces](link-transaction.md).
 
 ## Building the tools in a cloud session
 
+### Saved bald Cloud image
+
+On the Debian trixie x86-64 image, run these commands at the root of Bald.
+Keep the tools outside the checkout. Repeat the two shell settings in each
+new shell.
+
+```sh
+scripts/setup-aeneas.sh --cloud "$HOME/aeneas"
+source /workspace/tooling/bald-env.sh
+export PATH="$HOME/aeneas/.cloud/lean/bin:$PATH" CHARON_TOOLCHAIN_IS_IN_PATH=1
+scripts/check-crates-aeneas.py "$HOME/aeneas" bumpalloc-classes
+```
+
+Run the setup command again to resume or verify a warm build. See
+`~/aeneas/setup-logs/` for apt, Charon, opam and Lake. For the ELF catalog
+entry that checks `GroupTells.tracked_loads` in `GroupLinks.lean`, run
+
+```sh
+LEAN_NUM_THREADS=3 scripts/check-crates-aeneas.py --format elf --clean-only "$HOME/aeneas" resolve-extract-pipeline
+```
+
+This passed in 37 min 29 s in both overflow modes, including
+`resolve-scan-order` and `resolve-lazy-shard`. Remove `--clean-only` to run
+the 51 ELF mutations for this entry as well. Those were not run here.
+
+The [CI action](../.github/actions/aeneas/action.yml) can use a GitHub Actions
+artifact. Cloud builds from the fork and its Charon pin, using the same locked
+Cargo build and OCaml 5.3.0. It installs the nightly in the image's Rustup home.
+It verifies the two executable versions and the patched Charon library with
+`check-aeneas-build.sh`. The saved session has no sudo, and the opam and
+Mathlib cache hosts were inaccessible. The setup uses the following sources.
+
+- Debian's signed trixie index for user-local opam and its tools. The image
+  supplies GCC, make, GMP headers, pkg-config, jq, zstd and Rustup.
+- A [subset of opam-repository](../scripts/setup-aeneas-opam.py) at a fixed
+  Git commit. For archives hosted on erratique.ch and gitlab.inria.fr,
+  the script pins upstream GitHub tags and Debian sources by SHA-256.
+  It omits installation of Menhir's generated manual, absent from Debian's
+  source archive.
+- Lean's Linux release from GitHub, checked by SHA-256 and against both
+  toolchain files. Lake builds the imported modules from the Git revisions
+  in the fork's manifest, including the Mathlib and Batteries modules imported
+  directly by Bald. Building Aeneas alone missed `Mathlib.Tactic.IntervalCases`
+  in `Straight.lean`.
+
+The tool pins are fixed. Debian bootstrap packages follow trixie updates.
+Use a fresh directory when changing the OCaml package selection. A Lean
+upgrade needs a new release checksum in [the Cloud setup](../scripts/setup-aeneas-cloud.sh).
+
+Tested on 2026-12-26 with Aeneas `189389ad97`, Charon `bea3fcc27f`,
+`nightly-2026-11-25`, Lean 4.36.0 and Mathlib `fc4f59e577`. I built the tools
+in stages in a fresh saved session, then ran the commands above against that
+directory. Allow hours for the first build. Lake alone took about 2 hours
+23 minutes alongside other builds on four cores. The warm setup took 9.3 s
+and Lake reused its 3,943 jobs. The proof took 87 s. Lean checked
+`ClassBucket.least_sufficient_bucket` in both overflow modes and rejected
+both `DRV6` and `BucketPower` in each. Opam warns that the fork's package
+metadata lacks a maintainer. This does not prevent installation.
+
+### Other Debian or Ubuntu sessions
+
 `scripts/setup.sh` installs elan and the pinned Lean, but not Aeneas, Charon or
 mathlib. Build those in the background with
 

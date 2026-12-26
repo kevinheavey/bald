@@ -140,7 +140,7 @@ def check (linker : Linker) (f : File) (p : Plan) : Check (Σ c : Context, Repor
     ⟨o.strip == .all,!(o.discard matches .all),o.discard matches .nothing,o.nameless⟩
   let kept ← if o.emitRelocs then some <$> c.retained sheet placed.at_ p.state.job.gc like o.nameless else pure none
   must (kept.isSome || !f.rows.any fun r => r.kind == 4 && !r.allocated) "retained relocations" "none were asked for"
-  c.headers placed.at_
+  c.headers placed.at_ o.emitRelocs
   must (f.kind == p.kind) "ELF header" "another type of file"
   must (p.entry.isEmpty || p.entry.any fun n => ((c.owners[n]?).bind fun (i,s) => c.moved placed.at_ i s).all (· == f.entry)) "ELF header" "another entry point"
   c.fieldsOfSymbols

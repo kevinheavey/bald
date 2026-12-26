@@ -12,6 +12,13 @@ pub mod names;
 #[derive(Clone, Copy, Default)]
 pub struct SectionClass(u8);
 
+/// GNU ld collects dotted subsections into its unwind table. LLD treats
+/// those as ordinary inputs, even when their contents are valid CFI.
+#[inline]
+pub fn is_eh_frame(name: &[u8], lld: bool) -> bool {
+    name == b".eh_frame" || (!lld && name.starts_with(b".eh_frame."))
+}
+
 impl SectionClass {
     const ALLOC: u8 = 1;
     const COPIED: u8 = 2;
@@ -140,6 +147,11 @@ impl SectionClass {
     /// Record section GC's name facts for an allocated section or note root.
     #[inline]
     pub fn with_gc_name(self, name: &[u8], shdr: &Shdr) -> Self {
+        self.with_gc_name_for(name, shdr, false)
+    }
+
+    #[inline]
+    pub fn with_gc_name_for(self, name: &[u8], shdr: &Shdr, lld: bool) -> Self {
         if !self.alloc() && self.gc_source() {
             return self;
         }
@@ -147,7 +159,7 @@ impl SectionClass {
         if is_pinned(name, shdr) {
             class |= Self::GC_PINNED;
         }
-        if name == b".eh_frame" || name.starts_with(b".eh_frame.") {
+        if is_eh_frame(name, lld) {
             class |= Self::EH_FRAME;
         }
         if name == b".sframe" {
@@ -236,7 +248,7 @@ pub fn follows_owner(shdr: &Shdr) -> bool {
 /// roots. Explicit flags and notes remain intrinsic in either case.
 pub fn keeps_pin(name: &[u8], shdr: &Shdr, lld: bool, replacing: bool) -> bool {
     if !is_pinned(name, shdr) {
-        let frame = name == b".eh_frame" || name.starts_with(b".eh_frame.");
+        let frame = is_eh_frame(name, lld);
         return !frame || (!lld && !replacing);
     }
     if replacing && !lld {

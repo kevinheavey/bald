@@ -545,3 +545,7 @@ path = "tests/pe_upstream/lld/main.rs"
 name = "compiler_corpus"
 path = "tests/compiler_corpus/main.rs"
 harness = false
+
+[[test]]
+name = "elf_name_ordinals"
+path = "tests/elf/name_ordinals.rs"

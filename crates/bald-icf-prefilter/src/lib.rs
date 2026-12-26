@@ -12,7 +12,14 @@ use std::hash::Hasher;
 mod duplicates;
 use duplicates::repeated;
 
-fn fingerprint(arch: Arch, bytes: &[u8], relas: &Relocations<'_>, widths: &[usize]) -> u64 {
+const MAX_COPY: usize = 64 * 1024;
+
+fn fingerprint(arch: Arch, bytes: &[u8], relas: &Relocations<'_>, widths: &[usize], scratch: &mut Vec<u8>) -> u64 {
+    // Hash the code in one pass when many short spans would each need a
+    // keyed hash. Limit scratch space per job. Equal candidates have the
+    // same lengths and relocation counts, so always take the same path.
+    let whole = relas.len() >= 3 && bytes.len() <= MAX_COPY;
+    scratch.clear();
     let mut hash = bald_name_table::KeyedHasher::default();
     hash.write_usize(bytes.len());
     let mut position = 0usize;
@@ -21,7 +28,9 @@ fn fingerprint(arch: Arch, bytes: &[u8], relas: &Relocations<'_>, widths: &[usiz
             return 0;
         };
         let end = offset.min(bytes.len());
-        hash.write(&bytes[position.min(end)..end]);
+        if !whole {
+            hash.write(&bytes[position.min(end)..end]);
+        }
         hash.write_u64(rela.r_offset);
         hash.write_u32(rela.rtype());
         let width = widths
@@ -31,9 +40,30 @@ fn fingerprint(arch: Arch, bytes: &[u8], relas: &Relocations<'_>, widths: &[usiz
         let Some(next) = offset.checked_add(width) else {
             return 0;
         };
-        position = position.max(next);
+        if !whole {
+            position = position.max(next);
+            continue;
+        }
+        let field = end..next.min(bytes.len());
+        // Ordinary x86-64 code already has zeroes in its rel32 fields.
+        if scratch.is_empty() {
+            if bytes[field.clone()] == [0; 4] {
+                continue;
+            }
+            scratch.extend_from_slice(bytes);
+        }
+        let dst = &mut scratch[field];
+        if dst.len() == 4 {
+            dst.copy_from_slice(&[0; 4]);
+        } else {
+            dst.fill(0);
+        }
     }
-    hash.write(&bytes[position.min(bytes.len())..]);
+    if whole && !scratch.is_empty() {
+        hash.write(scratch);
+    } else {
+        hash.write(&bytes[position.min(bytes.len())..]);
+    }
     // Zero means unpriced or too small. Coalescing zero with one can only
     // keep extra candidates, just like any other fingerprint collision.
     hash.finish().max(1)
@@ -71,7 +101,7 @@ pub fn retain(par: &bald_par::Par, files: &[FileRef<'_>], per_file: &mut [Vec<Se
     );
     let hashes: Vec<_> = par
         .iter(&sections)
-        .map(|section| {
+        .map_init(Vec::new, |scratch, section| {
             let object = files[section.file().index()];
             let Ok(bytes) = object.section_bytes(section.section().index()) else {
                 return 0;
@@ -82,7 +112,7 @@ pub fn retain(par: &bald_par::Par, files: &[FileRef<'_>], per_file: &mut [Vec<Se
             let Ok(relas) = object.relas_for(section.section().index()) else {
                 return 0;
             };
-            fingerprint(arch, bytes, relas, &widths)
+            fingerprint(arch, bytes, relas, &widths, scratch)
         })
         .collect();
     let keep = repeated(par, &hashes);
@@ -106,10 +136,10 @@ pub fn retain(par: &bald_par::Par, files: &[FileRef<'_>], per_file: &mut [Vec<Se
 
 #[cfg(test)]
 mod tests {
-    use super::{fingerprint, repeated};
+    use super::{MAX_COPY, fingerprint, repeated};
     use bald_binary_read::endian::{ByteOrder, Le};
     use bald_elf_abi::Rela;
-    use bald_elf_types::{Arch, R_AARCH64_CALL26};
+    use bald_elf_types::{Arch, R_AARCH64_CALL26, R_X86_64_PC32};
     use bald_reloc_records::Relocations;
 
     #[test]
@@ -133,13 +163,40 @@ mod tests {
                     Rela { r_offset: 4, r_info: u64::from(kind), r_addend: 9 },
                     Rela { r_offset: 2, r_info: u64::from(kind), r_addend: -1 },
                 ];
-                let relas = Relocations::Full(&records);
-                assert_eq!(
-                    fingerprint(arch, &bytes, &relas, &widths),
-                    fingerprint(arch, &bytes, &relas, &[]),
-                    "{arch:?}, {kind}"
-                );
+                for records in [&records[..], &[records[0], records[1], records[0]]] {
+                    let relas = Relocations::Full(records);
+                    assert_eq!(
+                        fingerprint(arch, &bytes, &relas, &widths, &mut Vec::new()),
+                        fingerprint(arch, &bytes, &relas, &[], &mut Vec::new()),
+                        "{arch:?}, {kind}"
+                    );
+                }
             }
+        }
+    }
+
+    #[test]
+    fn only_relocation_fields_disappear_across_the_copy_limit() {
+        let mut scratch = Vec::new();
+        for size in [64, MAX_COPY, MAX_COPY + 1] {
+            let at = |r_offset| Rela { r_offset, r_info: u64::from(R_X86_64_PC32), r_addend: 0 };
+            // Out of order, overlapping and truncated at the section end.
+            let records = [at(6), at(8), at(6), at(size as u64 - 2)];
+            let mut hash =
+                |bytes: &[u8]| fingerprint(Arch::X86_64, bytes, &Relocations::Full(&records), &[], &mut scratch);
+            let mut body = vec![0; size];
+            let plain = hash(&body);
+            body[6..12].fill(0xff);
+            body[size - 2..].fill(0x55);
+            assert_eq!(plain, hash(&body));
+            body[12] = 1;
+            assert_ne!(plain, hash(&body));
+            body.fill(0);
+            assert_eq!(plain, hash(&body));
+            let complete = Relocations::Full(&records[..3]);
+            let zero = fingerprint(Arch::X86_64, &body, &complete, &[], &mut scratch);
+            body[11] = 7;
+            assert_eq!(zero, fingerprint(Arch::X86_64, &body, &complete, &[], &mut scratch));
         }
     }
 
@@ -170,17 +227,17 @@ mod tests {
         let a = Rela { r_offset: 4, r_info: (17u64 << 32) | u64::from(R_AARCH64_CALL26), r_addend: 0 };
         let b = Rela { r_info: (29u64 << 32) | u64::from(R_AARCH64_CALL26), r_addend: 91, ..a };
         assert_eq!(
-            fingerprint(Arch::Aarch64, &left, &Relocations::Full(&[a]), &[]),
-            fingerprint(Arch::Aarch64, &right, &Relocations::Full(&[b]), &[])
+            fingerprint(Arch::Aarch64, &left, &Relocations::Full(&[a]), &[], &mut Vec::new()),
+            fingerprint(Arch::Aarch64, &right, &Relocations::Full(&[b]), &[], &mut Vec::new())
         );
         right[32] = 1;
         assert_ne!(
-            fingerprint(Arch::Aarch64, &left, &Relocations::Full(&[a]), &[]),
-            fingerprint(Arch::Aarch64, &right, &Relocations::Full(&[b]), &[])
+            fingerprint(Arch::Aarch64, &left, &Relocations::Full(&[a]), &[], &mut Vec::new()),
+            fingerprint(Arch::Aarch64, &right, &Relocations::Full(&[b]), &[], &mut Vec::new())
         );
         assert_ne!(
-            fingerprint(Arch::Aarch64, &left, &Relocations::Full(&[a]), &[]),
-            fingerprint(Arch::Aarch64, &left[..63], &Relocations::Full(&[a]), &[])
+            fingerprint(Arch::Aarch64, &left, &Relocations::Full(&[a]), &[], &mut Vec::new()),
+            fingerprint(Arch::Aarch64, &left[..63], &Relocations::Full(&[a]), &[], &mut Vec::new())
         );
     }
 }

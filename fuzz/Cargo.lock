@@ -1152,7 +1152,7 @@ dependencies = [
 
 [[package]]
 name = "bald-cache-codec"
-version = "5.0.0"
+version = "5.1.0"
 dependencies = [
  "bald-binary-read",
  "bald-binary-write",
@@ -1168,7 +1168,7 @@ dependencies = [
 
 [[package]]
 name = "bald-cache-gc-codec"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-binary-read",
  "bytemuck",
@@ -2823,7 +2823,7 @@ version = "1.1.0"
 
 [[package]]
 name = "bald-input-archive"
-version = "15.0.0"
+version = "16.0.0"
 dependencies = [
  "anyhow",
  "bald-ar",
@@ -2920,7 +2920,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-image"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-input-cache-format",
@@ -2968,7 +2968,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-manifest"
-version = "15.0.0"
+version = "16.0.0"
 dependencies = [
  "bald-cache-output-identity",
  "bald-input-cache-format",
@@ -3045,7 +3045,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-prepare"
-version = "18.0.0"
+version = "19.0.0"
 dependencies = [
  "bald-input-cache-fingerprint",
  "bald-input-cache-records",
@@ -3055,7 +3055,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-records"
-version = "16.0.0"
+version = "17.0.0"
 dependencies = [
  "bald-cache-gc-codec",
  "bald-cache-metadata-types",
@@ -3068,7 +3068,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-refresh"
-version = "18.0.0"
+version = "19.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-elf-types",
@@ -3089,7 +3089,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-state"
-version = "15.0.0"
+version = "16.0.0"
 dependencies = [
  "bald-args-diagnostics",
  "bald-cache-gc-codec",
@@ -3172,7 +3172,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-writer"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-cache-gc-codec",
  "bald-execution",
@@ -3374,7 +3374,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-load"
-version = "18.0.0"
+version = "19.0.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
@@ -3473,7 +3473,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-parse"
-version = "6.0.0"
+version = "7.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -3785,7 +3785,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-types"
-version = "30.0.0"
+version = "30.1.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -4155,7 +4155,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-sequence"
-version = "14.0.0"
+version = "15.0.0"
 dependencies = [
  "anyhow",
  "bald-arithmetic",
@@ -5698,7 +5698,7 @@ dependencies = [
 
 [[package]]
 name = "bald-relink-artifact"
-version = "15.0.0"
+version = "16.0.0"
 dependencies = [
  "anyhow",
  "bald-atomic-write",
@@ -5818,7 +5818,7 @@ dependencies = [
 
 [[package]]
 name = "bald-reproduce-archive"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "bald-output-prepopulate",
  "bald-par",
@@ -6419,7 +6419,7 @@ dependencies = [
 
 [[package]]
 name = "bald-section-class"
-version = "2.2.0"
+version = "2.3.0"
 dependencies = [
  "bald-elf-abi",
  "bald-elf-types",
@@ -6667,7 +6667,7 @@ dependencies = [
 
 [[package]]
 name = "bald-toolchain-proof"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "bald-env",
  "bald-input-cache-notes",
@@ -7837,12 +7837,14 @@ dependencies = [
  "bald-wasm-code-relocs",
  "bald-wasm-const-expr",
  "bald-wasm-input-relocs",
+ "bald-wasm-instructions",
  "bald-wasm-object",
  "bald-wasm-options",
  "bald-wasm-section-rank",
  "bald-wasm-types",
  "bald-wasm-value-types",
  "hashbrown 0.15.5",
+ "memchr",
 ]
 
 [[package]]

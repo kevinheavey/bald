@@ -2,6 +2,7 @@
 
 Lean checks every module each time, unless BALD_LEAN_MODULES names a directory. Compiled
 modules are then kept there by the content of their source and of all that it imports.
+For executable dependencies the same cache keeps generated C alongside the module.
 Only use this where something else checks the same modules without it.
 
 If BALD_LEAN_OBJECTS names a directory, the object files of the executables are kept
@@ -15,6 +16,8 @@ import hashlib
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from functools import cache
 from graphlib import TopologicalSorter
+from heapq import heappop, heappush
+from itertools import count
 import os
 from pathlib import Path
 import re
@@ -50,18 +53,21 @@ class Kept:
             self.directory.mkdir(parents=True, exist_ok=True)
             self.compiler = subprocess.check_output(["lean", "--version"]) + subprocess.check_output(["uname", "-m"])
 
-    def make(self, target, key, command):
-        kept = self.directory / f"{key}{target.suffix}"
-        if kept.exists():
-            shutil.copyfile(kept, target)
-            kept.touch()
+    def make(self, targets, key, command):
+        files = [(target, self.directory / f"{key}{target.suffix}") for target in targets]
+        if all(kept.exists() for _, kept in files):
+            for target, kept in files:
+                shutil.copyfile(kept, target)
+                os.utime(kept)
             self.found += 1
             return
         command()
-        # A reader must not see half of a file.
-        partial = self.directory / f"{target.stem}.{os.getpid()}"
-        shutil.copyfile(target, partial)
-        partial.replace(kept)
+        # Publish only complete files. A missing member of a native pair
+        # (e.g. after interruption or eviction) forces a fresh Lean pass.
+        for target, kept in files:
+            partial = self.directory / f"{target.name}.{os.getpid()}"
+            shutil.copyfile(target, partial)
+            partial.replace(kept)
         self.added += 1
 
     def finish(self):
@@ -77,8 +83,17 @@ class Kept:
 
 # Code that runs while Lean compiles a module can read files. `local_imports` does not
 # read the other forms of import.
-UNKNOWN = re.compile(rb"\belab(?:_rules)?\b|_elab\b|include_(?:str|bin)\b|\brun_(?:cmd|elab|meta)\b|#eval"
-                     rb"|^\s*(?:(?:public|private|meta)\s+)+import\b|^\s*import\s+(?:all\b|\S+[ \t]+[^\s-])", re.M)
+CODE = re.compile(rb"\belab(?:_rules)?\b|_elab\b|include_(?:str|bin)\b|\brun_(?:cmd|elab|meta)\b|#eval")
+OTHER_IMPORT = re.compile(rb"^\s*(?:(?:public|private|meta)\s+)+import\b|^\s*import\s+(?:all\b|\S+[ \t]+[^\s-])", re.M)
+
+
+def unknown(source):
+    # Most modules contain no such code. Keep the multiline anchors out
+    # of the alternation that would otherwise run at every byte.
+    return OTHER_IMPORT.search(source) or (
+        any(word in source for word in (b"elab", b"include_", b"run_", b"#eval"))
+        and CODE.search(source)
+    )
 
 
 class Modules(Kept):
@@ -93,7 +108,7 @@ class Modules(Kept):
         if name not in self.keys:
             source = Path(f"{name}.lean").read_bytes()
             others = [self.key(other) for other in sorted(local_imports(name)) if Path(f"{other}.lean").is_file()]
-            known = None not in others and not UNKNOWN.search(source)
+            known = None not in others and not unknown(source)
             self.keys[name] = hashlib.sha256(b"\0".join(
                 [self.compiler, *map(str.encode, [*OPTIONS, name, *others]), source])).hexdigest() if known else None
         return self.keys[name]
@@ -101,11 +116,15 @@ class Modules(Kept):
     def compile(self, name, out, native, key):
         def command():
             compile_module(name, out, native)
-        # The C code of a program's module is not kept.
-        if key and not native:
-            self.make(out / f"{name}.olean", key, command)
-        else:
+        if not key:
             command()
+            return
+        targets = [out / f"{name}.olean"]
+        if native:
+            # Keep -c builds separate from existing proof-only entries.
+            key = f"native-{key}"
+            targets.append(out / f"{name}.c")
+        self.make(targets, key, command)
 
 
 class Objects(Kept):
@@ -124,7 +143,7 @@ class Objects(Kept):
         if not self.directory:
             command()
             return
-        self.make(target, hashlib.sha256(b"\0".join(
+        self.make([target], hashlib.sha256(b"\0".join(
             [self.compiler, str(level).encode(), source.read_bytes()])).hexdigest(), command)
 
 
@@ -160,9 +179,14 @@ def build(modules, executables, dependencies=False, level=0):
     native = set().union(*(closure(name) for name in executables))
 
     # Give long chains a head start while filling idle slots with independent proofs.
+    users = {name: [] for name in imports}
+    for name, deps in imports.items():
+        for dep in deps:
+            users[dep].append(name)
+
     @cache
     def depth(name):
-        return 1 + max((depth(user) for user in imports if name in imports[user]), default=0)
+        return 1 + max(map(depth, users[name]), default=0)
 
     def link_executable(name):
         # Without its own main, leanc can pull in Lake's entry point and
@@ -176,6 +200,7 @@ def build(modules, executables, dependencies=False, level=0):
 
     objects, compiled = Objects(), Modules()
     ready = []
+    arrival = count()  # Preserve FIFO order among equally deep modules.
     # Other modules need only the .olean, so Clang runs when no module is ready.
     sources = []
     running = {}
@@ -183,11 +208,11 @@ def build(modules, executables, dependencies=False, level=0):
     with ThreadPoolExecutor(WORKERS) as pool:
         while graph.is_active() or sources or running:
             if graph.is_active():
-                ready.extend(graph.get_ready())
-                ready.sort(key=depth, reverse=True)
+                for name in graph.get_ready():
+                    heappush(ready, (-depth(name), next(arrival), name))
             while (ready or sources) and len(running) < WORKERS:
                 if ready:
-                    name = ready.pop(0)
+                    _, _, name = heappop(ready)
                     key = compiled.key(name) if compiled.directory else None
                     running[pool.submit(compiled.compile, name, out, name in native, key)] = name
                 else:

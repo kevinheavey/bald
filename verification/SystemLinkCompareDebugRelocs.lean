@@ -216,6 +216,11 @@ def Context.unwound (c : Context) (sheet : Sheet c) (at_ : Std.HashMap Key Nat) 
       for r in ← given (LinkEdit.frames s.data) do
         let some cie := r.cie | continue
         let some first := s.relocs.find? (·.offset == r.start+8) | continue
+        -- A local section symbol identifies the input copy described by this FDE.
+        -- Ordinary references may follow a discarded COMDAT to its winner, but
+        -- the discarded copy has no FDE there. Only the winner consumes records.
+        if let some sym := u.object.symbols[first.sym]? then
+          if sym.isLocal && sym.kind == 3 && sym.sect != 0 && c.dead.contains (i,sym.sect-1) then continue
         let (targets,_) ← c.targets sheet at_ i u first (.set 8)
         let some a := targets.findSome? (fun | .value a => some (a%2^64) | _ => none) | continue
         let some home := homes[a]? | wrong part s!"no unwind record for offset {r.start} of {c.label (i,j)}"

@@ -14,7 +14,7 @@ use bald_layout_bin_chunks::{ChunkId, FileMergeId};
 use bald_layout_bin_chunks::{Chunks, PackedClass, SecClass};
 use bald_layout_bin_names::{
     DebugOutput, OrphanNaming, SectionDisposition, classified_name, decompressed_debug_name, incremental_pad_eligible,
-    incremental_slot, is_eh_frame_section, is_gnu_property_section, is_riscv_attributes_section, scripted_orphan_name,
+    incremental_slot, is_gnu_property_section, is_riscv_attributes_section, scripted_orphan_name,
     section_disposition_in, unclaimed_name,
 };
 use bald_layout_bin_script::ContribRank;
@@ -480,7 +480,7 @@ impl<'script, 'link> Walk<'script, 'link> {
                 Decision::Property
             } else if is_riscv_attributes_section(in_name, obj.e_machine) {
                 Decision::RiscvAttrs
-            } else if is_eh_frame_section(in_name) {
+            } else if obj.is_eh_frame(in_name) {
                 Decision::EhFrame
             } else {
                 let (oname, rank) = match placed {
@@ -525,7 +525,7 @@ fn hint_agrees(
         && !bald_elf_section_contracts::discard_build_id(obj, shndx, false)
         && scripted_orphan_name(obj, name, shdr, naming) == hinted.output
         && shdr.sh_flags & (SHF_MERGE | SHF_LINK_ORDER) == 0
-        && !is_eh_frame_section(name)
+        && !obj.is_eh_frame(name)
 }
 
 /// Placement inputs shared by the preclassified and single-pass workers.

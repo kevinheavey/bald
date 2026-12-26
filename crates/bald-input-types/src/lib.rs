@@ -465,7 +465,7 @@ pub fn split_default_version(name: &[u8]) -> Option<(&[u8], &[u8])> {
 
 #[inline]
 pub fn is_eh_frame_section(name: &[u8]) -> bool {
-    name == b".eh_frame" || name.starts_with(b".eh_frame.")
+    bald_section_class::is_eh_frame(name, false)
 }
 
 /// The bytes that a file has for a section (none for SHT_NOBITS).
@@ -570,13 +570,19 @@ impl<'link> ObjectFile<'link> {
         }
     }
 
+    /// Use the same ELF driver policy as the parse-time GC classification.
+    #[inline]
+    pub fn is_eh_frame(&self, name: &[u8]) -> bool {
+        bald_section_class::is_eh_frame(name, self.storage.lld_input_validation())
+    }
+
     /// The two partial-link deletion passes handle different records in these sections.
     #[inline]
     pub fn eh_frame_sections(&self) -> impl Iterator<Item = usize> {
         self.sections
             .iter()
             .enumerate()
-            .filter_map(|(index, header)| is_eh_frame_section(self.section_name(header)).then_some(index))
+            .filter_map(|(index, header)| self.is_eh_frame(self.section_name(header)).then_some(index))
     }
 
     #[inline]

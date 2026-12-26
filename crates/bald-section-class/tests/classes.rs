@@ -16,7 +16,9 @@ fn replacing_gnu_script_retains_intrinsic_roots_only() {
         (b".ctors".as_slice(), true),
         (b".init".as_slice(), true),
         (b".eh_frame".as_slice(), false),
-        (b".eh_frame.part".as_slice(), false),
+        // LLD gives this name no pin of its own. An existing pin survives
+        // just as it would on any ordinary section.
+        (b".eh_frame.part".as_slice(), true),
         // LLD retains constructor arrays by type; this PROGBITS name alone is not a root.
         (b".fini_array".as_slice(), false),
     ] {
@@ -67,6 +69,8 @@ fn classes_record_merge_and_pinning() {
     assert_eq!(class.gc_name(), None);
     assert_eq!(class.with_gc_name(b".init", &alloc).gc_name(), Some((true, false, false)));
     assert_eq!(class.with_gc_name(b".eh_frame.x", &alloc).gc_name(), Some((false, true, false)));
+    assert_eq!(class.with_gc_name_for(b".eh_frame.x", &alloc, true).gc_name(), Some((false, false, false)));
+    assert_eq!(class.with_gc_name_for(b".eh_frame", &alloc, true).gc_name(), Some((false, true, false)));
     assert_eq!(class.with_gc_name(b".eh_frame_hdr", &alloc).gc_name(), Some((false, false, false)));
     assert_eq!(class.with_gc_name(b".sframe", &alloc).gc_name(), Some((false, false, true)));
 }

@@ -1152,8 +1152,49 @@ def stripped_records(check, where):
         check(out, ["-r", "-s", "-q", local], style, unsupported="--strip-all with -r")
 
 
+def retained_comdat(check, where):
+    """Only the first copy contributes a function and an unwind relocation."""
+    source = """.section .text.f,"axG",@progbits,f,comdat
+.weak f
+.type f,@function
+f: .cfi_startproc
+.rept {count}
+nop
+.endr
+ret
+.cfi_endproc
+.size f,.-f
+""" + STACK
+    copies = [assembled(where, f"group{n}", source.format(count=n)) for n in (1, 2)]
+    out = where/"comdat"
+    style = check.style("gnu")
+    for order in (copies, copies[::-1]):
+        args = ["-static", "-e", "f", "--emit-relocs", *order]
+        run(check.bench.linkers["gnu"], *args, "-o", str(out))
+        check(out, args, style)
+        data = out.read_bytes()
+        start, stop = span(data, ".rela.eh_frame")
+        require(stop-start == 24, "expected one retained FDE relocation")
+        check.damaged(written(data, start+8, "<I", 0), args, style, wrong="retained relocations")
+        check.damaged(flipped(data, start+16), args, style, wrong="retained relocations")
+        # The discarded copy cannot justify a second record for the winner.
+        header = section(data, ".rela.eh_frame")[-1]
+        extra = bytearray(data + data[start:stop]*2)
+        struct.pack_into("<QQ", extra, header+24, len(data), 48)
+        check.damaged(extra, args, style, wrong="retained relocations: one of no input")
+        # GNU ld 2.44 retains an empty marker where 2.42 emits none.
+        for row in rows(data):
+            if row[0] == ".note.GNU-stack" and row[3]:
+                frame = section(data, ".eh_frame")
+                require(row[3] == frame[3]+frame[5], row)
+                for offset in (8, 16):
+                    check.damaged(flipped(data, row[-1]+offset), args, style, wrong="section headers")
+                check.damaged(flipped(data, row[-1]+32), args, style, wrong=".note.GNU-stack comes from no input")
+
+
 def retained(check, where):
     """The records of `--emit-relocs`. Every byte of them has a meaning."""
+    retained_comdat(check, where)
     lld = where/"ld.lld"
     lld.symlink_to(Path(check.bench.linkers["bald"]).resolve())
     objects = [assembled(where, "first", RETAINED), assembled(where, "second", RETAINED_MORE)]

@@ -4,6 +4,44 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## What Pomar hands the linker (2026-12-26)
+
+Pomar's [Linux debug path](https://github.com/bbodi/pomarlang/blob/4eab6c255ac2e79c249c7cdc15560c24ee491575/src/main.c#L2792-L2825)
+can reuse the C driver's arguments and launch mold directly. It
+[prunes functions and balances code generation](https://github.com/bbodi/pomarlang/blob/4eab6c255ac2e79c249c7cdc15560c24ee491575/src/gen/program.c#L897-L975)
+across at most 16 native objects by default. Its
+[generator](https://github.com/bbodi/pomarlang/blob/4eab6c255ac2e79c249c7cdc15560c24ee491575/bench/gen.py#L116-L125)
+calls a sample of each module. Raising the target from 50,000 to a
+million source lines left about 2.6 MiB of generated objects in both
+cases. To vary linker work, set `POMAR_KEEP_ALL=1` or change the sampling
+step to one.
+
+On the latter 500,000-line case, one worker scanned all 16 generated
+objects. The ELF GC pipeline had divided 1,091 inputs into chunks,
+including the lazy archive members that needed no work yet. Collect the
+eager objects with their original file IDs before distributing the scan.
+This keeps archive selection concurrent and leaves the pipeline slots in
+link order. Limiting the chunk size for every input also splits up the
+idle work in the archives.
+
+Replay the captured Pomar arguments with standalone release `bald-elf`
+at `382032aa44` and with this scheduling change. Median ms through process
+exit over 32 warm pairs on Linux ext4, Ryzen 9 7950X3D, CPUs 0–7, fresh
+output, `BALD_CACHE=0 --no-incremental --no-fork --stats`. Reverse the
+order within each successive pair of trials. Check identical output
+bytes and compare program output with the mold link before timing.
+
+| Generated lines | Functions | Workers | Extract before | After | Process before | After |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 50,000 | Stock | 4 | 0.23 | 0.23 | 5.025 | 5.023 |
+| 500,000 | Call every group | 8 | 4.28 | 1.40 | 35.49 | 32.56 |
+| 500,000 | Keep all | 8 | 3.41 | 1.20 | 30.71 | 28.67 |
+| 1,000,000 | Keep all | 8 | 6.84 | 2.45 | 57.85 | 53.05 |
+
+The pipeline needs at least eight workers, section GC and enough lazy
+archive data. The million-line case traded about 3% more CPU time for
+8% less elapsed time. The ordinary four-worker link stays on its old path.
+
 ## What Blood can skip (2026-12-26)
 
 Blood's [native package path](https://github.com/anomalyco/blood/blob/a05f69e84f2c84d981db5900e23710315ae1e5cd/compiler/emit/cc.blood#L582)
@@ -31,10 +69,10 @@ from keeping the checksum state for bytes the edit leaves unchanged.
 Hold unrelated changes fixed at `a21257ba5e`. For the baseline, undo the
 source and manifest changes of `a83756146d`, `2eb17bcdb7`, `b01011481b`,
 `3080b4ab02`, `13d03936a7`, `25d7305f10`, `8ae449457a` and `5f220ff1e8`.
-For the other build, keep those changes and add the shared ELF symbol
-tables and Wasm offset checks below. Build each standalone linker separately
-in release mode. Alternate binaries at the same paths and reverse the
-order of the initial links for the second half.
+For the other build, keep those changes and add `339e6b7809`,
+`ba63c77088` and, for Wasm, the bulk-memory scan below. Build each
+standalone linker separately in release mode. Alternate binaries at the
+same paths and reverse the order of the initial links for the second half.
 
 Median ms over 32 warm pairs on Linux, Ryzen 9 7950X3D, CPUs 0–7, eight
 workers, `--incremental --stats --no-fork` and refusal spacing disabled.
@@ -52,15 +90,15 @@ x to x+x on Wasm. Each successive edit undoes the preceding one.
 | Mach-O rust-analyzer debug | 27.97 | 22.16 | 73.29 | 59.90 |
 | Mach-O rust-analyzer release | 8.96 | 8.36 | 24.25 | 22.50 |
 | Mach-O ripgrep | 3.70 | 3.41 | 8.85 | 8.04 |
-| Wasm ty debug | 53.17 | 25.97 | 73.35 | 44.88 |
-| Wasm Ruff debug | 25.42 | 12.32 | 37.90 | 25.11 |
-| Wasm ty release | 15.30 | 10.43 | 18.57 | 13.42 |
+| Wasm ty debug | 48.48 | 23.15 | 68.40 | 42.69 |
+| Wasm Ruff debug | 24.03 | 11.66 | 36.26 | 24.15 |
+| Wasm ty release | 15.16 | 10.01 | 18.36 | 12.93 |
 
 Median peak resident memory rose by 13 MiB on Bevy and fell by 22 MiB
-on debug rust-analyzer and 65 MiB on debug ty. The gain for a simple
+on debug rust-analyzer and 64 MiB on debug ty. The gain for a simple
 Wasm immediate edit came chiefly from overlapping work. On Ruff that
-edit took 25.55 → 20.09 ms through exit while CPU time rose from
-95.26 to 96.55 ms. Separate runs below isolate each change.
+edit took 23.92 → 18.94 ms through exit while median CPU time rose
+from 91.53 to 93.33 ms. Separate runs below isolate each change.
 
 With one worker over 24 pairs, Bevy took 536.51 → 420.76 ms and debug
 rust-analyzer 123.05 → 100.89 ms through exit. Single-worker Wasm timings
@@ -68,6 +106,43 @@ on separate files varied too much for that comparison. On a ty immediate
 edit the first 12 pairs gave 96.19 → 71.71 ms. Seeding the files in the
 other order gave 76.35 → 97.00 ms. Use the same-file trials below to
 compare the Wasm readers.
+
+For the ELF `rust-analyzer-2026-12` series, both builds patched 8 edits,
+re-placed objects on 40 and linked in full on 52. All 808 program checks
+agreed. Across the initial build and the 100 edits, all 101 incremental
+images matched their baseline counterparts byte for byte, as did all
+101 full links. The median paired time difference was 1%, within noise.
+
+## Scanning Wasm code for bulk-memory instructions (2026-12-26)
+
+With the earlier changes through `ba63c77088`, full Wasm links took
+0.5–1.0% longer over 64 pairs. The time was in `wasm-resolution`. The
+parser's byte-by-byte search for `fc 08` and `fc 09` took more cycles.
+The same 101 bytes of machine code lay at different addresses in the
+two binaries. Search for `fc` with `memchr` and inspect just those hits.
+
+The [subopcode can use a padded integer](https://webassembly.github.io/spec/core/binary/values.html#integers).
+The old check missed padded `memory.init` and `data.drop` on active
+segments. Both produced modules that Node rejected after the link.
+Confirm padded candidates with the instruction decoder in that function
+first. Matching bytes occur in relocation fields too, and triggering
+the whole-object check on every such hit slowed release ty by 5%.
+
+Keep the original single-byte triggers even for matches inside an
+immediate. Filtering those too saved another 7 ms on release ty but
+let a missing `ref.func` relocation pass in the same or another function.
+
+Median process time in ms over 32 pairs with `--no-incremental` and
+`BALD_CACHE=0`, same host, CPUs and worker count as above. The first
+pair of columns isolates this scan on `b69e4a8172`. The second compares
+the builds from the combined edit timings. Full links of ELF ripgrep
+and Mold and Mach-O rust-analyzer (both profiles) stayed within noise.
+
+| Wasm capture | Scan before | After | All changes before | After |
+| --- | ---: | ---: | ---: | ---: |
+| ty debug | 338.95 | 333.36 | 337.11 | 332.82 |
+| Ruff debug | 193.52 | 190.81 | 192.62 | 190.82 |
+| ty release | 109.31 | 107.19 | 109.16 | 106.64 |
 
 ## Sharing decoded ELF symbol tables across checks (2026-12-26)
 
@@ -12067,6 +12142,41 @@ Only large lists of distinct misses clearly benefit at both widths.
 In both GNU and LLD mode, introducing and removing a higher-priority
 archive at six positions across split runs gave the same bytes and
 exit status as a clean link at every step.
+
+### Hashing the code in an ELF identical code folding candidate (same host)
+
+FTLC [hashes a function body once](https://github.com/rysana-os/ftlc/blob/2233c5577e30965c7735b2ea15bb3e5c34c0a0a5/src/arch/x64/codegen.cpp#L8568-L8574)
+and [includes the operand descriptions separately](https://github.com/rysana-os/ftlc/blob/2233c5577e30965c7735b2ea15bb3e5c34c0a0a5/src/arch/x64/codegen.cpp#L121-L153).
+Bald's prefilter used to start a keyed hash for each span between
+relocations. In sections of at most 64 KiB with three or more relocations,
+mask the fields in one reusable copy and hash the bytes once. If all the
+fields are four zero bytes, hash the input directly. Both paths still
+include each offset and type. Sections eligible to fold have equal lengths
+and relocation counts. Exact comparisons still check preserved bits,
+targets and unwind records.
+
+Keep the prefilter's 64-byte minimum. Including every shorter function
+avoided about 74,000 additional target checks on Chrome x86-64, compared
+with the 9.85 million already avoided. Lowering the minimum to 32 bytes
+left folding time flat on both Chrome captures.
+
+Against bbffc6181c, release on the EPYC 9454P, four workers, cache off,
+warm inputs, fork, fresh tmpfs output and `--stats`. Eight balanced pairs.
+Both Chrome captures request `--icf=all` already. The other three rows
+add that flag. Median ms with paired time ratios and 95% intervals.
+
+| Release capture | Folding | Folding ratio | Whole link | Link ratio |
+|---|---:|---:|---:|---:|
+| Chrome x86-64 | 381.3 → 371.5 | 0.974 [0.967, 0.980] | 1972.3 → 1965.7 | 0.994 [0.986, 1.002] |
+| Chrome Arm64 | 430.1 → 412.1 | 0.966 [0.953, 0.979] | 2643.0 → 2623.2 | 0.992 [0.982, 1.002] |
+| Clang | 37.9 → 36.2 | 0.959 [0.942, 0.977] | 193.3 → 191.1 | 0.989 [0.979, 0.999] |
+| Godot | 45.3 → 44.1 | 0.969 [0.957, 0.981] | 202.3 → 200.3 | 0.989 [0.979, 1.000] |
+| Firefox | 81.4 → 78.5 | 0.963 [0.952, 0.974] | 338.4 → 336.6 | 0.995 [0.977, 1.014] |
+
+Folding improved on all five. Whole-link CPU time fell by 0.6–1.0%.
+The two Chrome wall-time intervals include no change. Images matched
+on both architectures, including explicit relocations with different
+initial field contents, targets and instruction bits across the copy limit.
 
 ## Mold 3.1 on Mach-O (December 25, 2026)
 

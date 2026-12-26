@@ -47,7 +47,7 @@ def File.header (f : File) : Check Unit := do
   must (f.kind == 2 || f.kind == 3) part "expected a program or shared library"
 
 /-- One section header by itself. -/
-private def File.row (f : File) (r : Row) : Check Unit := do
+private def File.row (f : File) (r : Row) (stackEnd : Option Nat) : Check Unit := do
   let part := "section headers"
   let name := text r.name
   must (power r.align) part s!"invalid alignment of {name}"
@@ -66,6 +66,12 @@ private def File.row (f : File) (r : Row) : Check Unit := do
       (r.link == 0 || r.flags &&& 0x80 != 0) && r.info == 0 && (if r.allocated then r.stride ≤ 64 else r.stride == if strings then 1 else 0)
     | _ => false
   must ok part s!"invalid fields of {name}"
+  -- GNU ld can keep the empty input stack marker with --emit-relocs.
+  -- Its nonzero address is the location counter, not a mapping.
+  if r.name == ascii ".note.GNU-stack" && r.addr != 0 then
+    must (stackEnd == some r.addr && r.kind == 1 && r.flags == 0 && r.size == 0 &&
+      r.link == 0 && r.info == 0 && r.align == 1 && r.stride == 0) part "invalid .note.GNU-stack marker"
+    return
   if !r.allocated then
     must (r.addr == 0 && r.flags &&& (2^64-1-(if r.kind == 4 then 0x870 else 0x830)) == 0) part s!"{name} has an address or flags of a loaded section"
     return
@@ -78,7 +84,7 @@ private def File.row (f : File) (r : Row) : Check Unit := do
     (r.flags &&& 4 == 0 || p.flags &&& 1 != 0) && (r.flags &&& 1 == 0 || p.flags &&& 2 != 0 || p.kind == 7)
   must (f.programs.any maps) part s!"no segment holds {name}"
 
-def Context.headers (c : Context) (at_ : Std.HashMap Key Nat) : Check Unit := do
+def Context.headers (c : Context) (at_ : Std.HashMap Key Nat) (emitRelocs : Bool) : Check Unit := do
   let f := c.file
   let part := "section headers"
   f.header
@@ -97,12 +103,14 @@ def Context.headers (c : Context) (at_ : Std.HashMap Key Nat) : Check Unit := do
     must ((f.rows[i]?).any (·.name == ascii name)) part s!"{name} has another name"
   must (f.rows.toList.zipIdx.all fun (r,i) => r.kind != 3 || tables.any (·.1 == i) || inputs.contains r.name) part "nothing refers to a string table"
   let mut held := 0
+  let mut stackEnd : Option Nat := none
   for r in f.rows.toList.drop 1 do
     let name := text r.name
     must (!r.name.isEmpty) part s!"a section of type {r.kind} has no name"
-    f.row r
-    -- `retained` checks these.
+    f.row r stackEnd
+    -- Retained RELA tables do not advance the location counter.
     if r.kind == 4 && !r.allocated then continue
+    stackEnd := if emitRelocs && c.linker == .gnu && r.allocated then some (r.addr+r.size) else none
     match made.find? (·.1 == name) with
     | some (_,kind) => must (r.kind == kind || inputs.contains r.name) part s!"{name} has the type {r.kind}"
     | none =>
