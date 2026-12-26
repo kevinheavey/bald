@@ -105,7 +105,7 @@ static Error pruneBaldCache(StringRef active, CachePruningPolicy policy,
 static constexpr size_t checkedTail = 16;
 static void checkedEnd(StringRef object, char (&tail)[checkedTail]) {
   memcpy(tail, "BLDTHIN1", 8);
-  support::endian::write64le(tail + 8, xxHash64(object));
+  support::endian::write64le(tail + 8, xxh3_64bits(object));
 }
 static std::unique_ptr<MemoryBuffer> readChecked(StringRef path) {
   auto file = sys::fs::openNativeFileForRead(path, sys::fs::OF_UpdateAtime);

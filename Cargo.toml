@@ -805,8 +805,8 @@ bald-llvm-irsymtab = { path = "crates/bald-llvm-irsymtab", version = "2.2.0" }
 bald-llvm-irsymtab-check = { path = "crates/bald-llvm-irsymtab-check", version = "1.0.0" }
 bald-llvm-locate = { path = "crates/bald-llvm-locate", version = "1.0.0" }
 bald-llvm-lto = { path = "crates/bald-llvm-lto", version = "16.0.0" }
-bald-llvm-lto-adapter-sources = { path = "crates/bald-llvm-lto-adapter-sources", version = "1.0.0" }
-bald-llvm-lto-adapter = { path = "crates/bald-llvm-lto-adapter", version = "14.0.0" }
+bald-llvm-lto-adapter-sources = { path = "crates/bald-llvm-lto-adapter-sources", version = "2.0.0" }
+bald-llvm-lto-adapter = { path = "crates/bald-llvm-lto-adapter", version = "14.1.0" }
 bald-llvm-lto-bridge = { path = "crates/bald-llvm-lto-bridge", version = "12.0.0" }
 bald-llvm-lto-capi = { path = "crates/bald-llvm-lto-capi", version = "10.0.0" }
 bald-llvm-lto-core = { path = "crates/bald-llvm-lto-core", version = "8.2.0" }
@@ -822,8 +822,8 @@ bald-locale-fnmatch = { path = "crates/bald-locale-fnmatch", version = "2.0.0" }
 bald-lto = { path = "crates/bald-lto", version = "5.0.0" }
 bald-lto-abi = { path = "crates/bald-lto-abi", version = "3.0.0" }
 bald-lto-assembly = { path = "crates/bald-lto-assembly", version = "5.0.0" }
-bald-lto-build-lib = { path = "crates/bald-lto-build-lib", version = "1.0.0" }
-bald-lto-built = { path = "crates/bald-lto-built", version = "1.0.0" }
+bald-lto-build-lib = { path = "crates/bald-lto-build-lib", version = "2.0.0" }
+bald-lto-built = { path = "crates/bald-lto-built", version = "1.1.0" }
 bald-lto-cache-dir = { path = "crates/bald-lto-cache-dir", version = "2.2.0" }
 bald-lto-comdat = { path = "crates/bald-lto-comdat", version = "5.0.0" }
 bald-lto-common-order = { path = "crates/bald-lto-common-order", version = "3.0.0" }
