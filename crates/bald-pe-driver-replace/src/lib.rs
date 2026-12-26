@@ -93,6 +93,13 @@ pub fn replace(
         Some(path) => {
             let unreadable = "the PDB is missing or changing";
             let (_, id) = stat_path(path).ok_or(unreadable)?;
+            if bald_pe_incr_files::pdb_outgrown(c.context.cache_read(), id.size) {
+                return Err(bald_relink_reason::Decline::new(
+                    bald_relink_reason::Kind::Capacity,
+                    "the PDB has grown to what a full link makes small again",
+                )
+                .into());
+            }
             Some((path, id, map(path, id).ok_or(unreadable)?))
         }
         None => None,

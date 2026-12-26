@@ -107,8 +107,16 @@ fn partial_public_address_map_requires_safe_fallback() {
     psi.push(0);
     let mut records = vec![];
     assert!(
-        bald_test_support_par::par(|par| replace_publics(par, &psi, &mut records, &[], Some(&|_| false), &mut false))
-            .is_err()
+        bald_test_support_par::par(|par| replace_publics(
+            par,
+            &psi,
+            &mut records,
+            &[],
+            Some(&|_| false),
+            &mut false,
+            &mut Vec::new()
+        ))
+        .is_err()
     );
     assert!(records.is_empty());
 }

@@ -377,26 +377,33 @@ pub struct Costs {
     /// then after 8, and so on to 64: a patch held up by a flushing disk
     /// would otherwise be the output's last.
     pub retry: RefusalBackoff,
+    /// The bytes of the PDB the first patch after a full link found, or 0.
+    pub pdb: u64,
 }
 
 /// The inputs of the patch this process's link tries though it was
 /// predicted to lose, or 0.
 static TRIED: AtomicU64 = AtomicU64::new(0);
 
+/// A PDB may grow by this much before a full link is to make it small
+/// again: small ones grow by many times their size in a few edits.
+const GROWTH: u64 = 8 << 20;
+
 impl Costs {
     pub fn read(cache: bald_input_cache_state::CacheRead<'_>) -> Self {
-        let bytes = cost_path(cache).and_then(|path| read_bounded::<40>(&path)).unwrap_or_default();
+        let bytes = cost_path(cache).and_then(|path| read_bounded::<48>(&path)).unwrap_or_default();
         let (words, _) = bytes.as_chunks::<8>();
-        let &[full, base, per_input, refused, skip] = words else { return Self::default() };
-        let [full, base, per_input, refused, skip] = [full, base, per_input, refused, skip].map(u64::from_le_bytes);
+        let &[full, base, per_input, refused, skip, pdb] = words else { return Self::default() };
+        let [full, base, per_input, refused, skip, pdb] =
+            [full, base, per_input, refused, skip, pdb].map(u64::from_le_bytes);
         let count = |word: u64| u32::try_from(word).unwrap_or(u32::MAX);
-        Self { full, base, per_input, retry: RefusalBackoff::decode(count(refused), count(skip)) }
+        Self { full, base, per_input, retry: RefusalBackoff::decode(count(refused), count(skip)), pdb }
     }
 
     fn save(self, cache: bald_input_cache_state::CacheRead<'_>) {
         if let Some(path) = cost_path(cache) {
             let skip = self.retry.words().1;
-            let words = [self.full, self.base, self.per_input, self.retry.word().into(), skip.into()];
+            let words = [self.full, self.base, self.per_input, self.retry.word().into(), skip.into(), self.pdb];
             let _ = save_bytes(&path, &words.map(u64::to_le_bytes).concat());
         }
     }
@@ -462,6 +469,12 @@ impl Costs {
         u64::try_from(budget).ok()
     }
 
+    /// Whether patches have made a PDB of `len` bytes so large, with records
+    /// nothing refers to any more, that a full link is to write it again.
+    fn pdb_outgrown(self, len: u64) -> bool {
+        len > self.pdb.saturating_mul(3).saturating_add(GROWTH)
+    }
+
     /// A patch of `inputs` changed inputs took `micros`; `tried` is how many
     /// inputs it was predicted to lose with, or 0. One held up counts as no
     /// more than two full links, which leaves a few such links to outweigh.
@@ -518,7 +531,18 @@ pub fn checksum(output: &std::path::Path) -> Option<[u8; 4]> {
 
 /// A full incremental link of this output took `micros`.
 pub fn note_full_link(cache: bald_input_cache_state::CacheRead<'_>, micros: u64) {
-    Costs { full: micros, ..Costs::read(cache) }.save(cache);
+    Costs { full: micros, pdb: 0, ..Costs::read(cache) }.save(cache);
+}
+
+/// Whether the PDB of `len` bytes, about to be patched, is too large for that
+/// (`Costs::pdb_outgrown`). The first patch after a full link records it.
+pub fn pdb_outgrown(cache: bald_input_cache_state::CacheRead<'_>, len: u64) -> bool {
+    let costs = Costs::read(cache);
+    if costs.pdb == 0 {
+        Costs { pdb: len, ..costs }.save(cache);
+        return false;
+    }
+    costs.pdb_outgrown(len)
 }
 
 /// This link runs in full for what its patch was predicted to cost.
@@ -608,6 +632,8 @@ mod tests {
         assert!((5..=9).contains(&made), "{made}");
         // No patch is due before one was stopped.
         assert!(!healthy.due() && healthy.retry == RefusalBackoff::default());
+        let costs = super::Costs { pdb: 1 << 20, ..healthy };
+        assert!(!costs.pdb_outgrown(11 << 20) && costs.pdb_outgrown((11 << 20) + 1));
     }
 
     #[test]

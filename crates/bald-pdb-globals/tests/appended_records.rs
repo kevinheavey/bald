@@ -15,7 +15,10 @@ fn appended_public_fields_terminator_and_padding_match_wire_bytes() {
         PublicSymbol { name: b"a", section: 0x1234, offset: 0x12345678, function: true },
         PublicSymbol { name: b"xyz", section: 0xabcd, offset: u32::MAX, function: false },
     ];
-    bald_test_support_par::par(|par| replace_publics(par, &psi, &mut global, &symbols, None, &mut false)).unwrap();
+    bald_test_support_par::par(|par| {
+        replace_publics(par, &psi, &mut global, &symbols, None, &mut false, &mut Vec::new())
+    })
+    .unwrap();
     assert_eq!(&global[..7], &[0xa5; 7]);
     assert_eq!(
         &global[7..],
@@ -42,7 +45,7 @@ fn appended_local_and_global_procedure_refs_preserve_module_and_input_offsets() 
     let mut hash = GlobalsHash::parse(&bald_test_support_par::par(|par| hash_stream(par, &[])).unwrap()).unwrap();
     let mut global = vec![0xa5; 7];
     bald_test_support_par::par(|par| {
-        replace_procedures(par, &old, 4, &new, new.len() as u32, 0x1233, &mut global, &mut hash)
+        replace_procedures(par, &old, 4, &new, new.len() as u32, 0x1233, &mut global, &mut hash, &mut Vec::new())
     })
     .unwrap();
     assert_eq!(&global[..7], &[0xa5; 7]);
@@ -63,8 +66,10 @@ fn malformed_saved_public_indices_leave_existing_records_untouched() {
     psi.extend(empty);
     let old = PublicSymbol { name: b"original", section: 1, offset: 8, function: true };
     let mut records = Vec::new();
-    let saved =
-        bald_test_support_par::par(|par| replace_publics(par, &psi, &mut records, &[old], None, &mut false)).unwrap();
+    let saved = bald_test_support_par::par(|par| {
+        replace_publics(par, &psi, &mut records, &[old], None, &mut false, &mut Vec::new())
+    })
+    .unwrap();
     let original_records = records.clone();
     let changed = PublicSymbol { name: b"replacement", section: 1, offset: 16, function: false };
     let hash_len = Le::get_at::<u32>(&saved, 0) as usize;
@@ -77,11 +82,21 @@ fn malformed_saved_public_indices_leave_existing_records_untouched() {
         for (at, value) in mutations {
             let mut bad = saved.clone();
             Le::put_at::<u32>(&mut bad, at, value);
-            let result =
-                replace_publics(par, &bad, &mut records, std::slice::from_ref(&changed), Some(&|_| false), &mut false);
+            let result = replace_publics(
+                par,
+                &bad,
+                &mut records,
+                std::slice::from_ref(&changed),
+                Some(&|_| false),
+                &mut false,
+                &mut Vec::new(),
+            );
             assert!(result.is_err(), "accepted mutation {at}={value}");
             assert_eq!(records, original_records, "mutation {at} changed records");
-            assert_eq!(saved, replace_publics(par, &saved, &mut records, &[], None, &mut false).unwrap());
+            assert_eq!(
+                saved,
+                replace_publics(par, &saved, &mut records, &[], None, &mut false, &mut Vec::new()).unwrap()
+            );
         }
     });
 }
