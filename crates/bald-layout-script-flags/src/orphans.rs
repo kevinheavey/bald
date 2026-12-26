@@ -1,10 +1,11 @@
 //! Allocation and load classes for unclaimed inputs sharing a script name.
 use bald_elf_types::{EM_PPC, EM_PPC64, EM_X86_64, SHF_ALLOC, SHT_NOBITS, SHT_NOTE, SHT_PROGBITS};
 use bald_input_types::FileRef;
-use bald_layout_merge_types::OutputSectionId;
+use bald_layout_merge_types::{OutputSection, OutputSectionId};
+use bald_layout_partial_sections::classes::Repeated;
 use bald_layout_script_types::OutSecs;
 use bald_par::Once;
-use bald_script_claim::Claim;
+use bald_script_claim::{Claim, FileClaims};
 use bald_script_sections::{Place, SecCommand, Sections};
 use rustc_hash::FxHashMap;
 
@@ -66,13 +67,12 @@ impl<'a, 'link> Classes<'a, 'link> {
             let mut held: Vec<Option<Held>> = Vec::new();
             let mut place = 0;
             for (fi, file) in self.files.iter().enumerate() {
+                let mut claims = FileClaims::new(self.script, file.origin.source(file.name));
                 for (si, input) in file.sections.iter().enumerate().skip(1) {
                     if self.discarded[fi].as_ref().is_some_and(|mask| mask[si]) {
                         continue;
                     }
-                    if let Some(Place::Into { rank, .. }) =
-                        self.script.place(file.origin.source(file.name), file.section_name(input), input.sh_flags)
-                    {
+                    if let Some(Place::Into { rank, .. }) = claims.place(file.section_name(input), input.sh_flags) {
                         if held.len() <= rank.index() {
                             held.resize(rank.index() + 1, None);
                         }
@@ -198,26 +198,41 @@ impl<'a, 'link> Classes<'a, 'link> {
         Some(outputs.get_script_sec(name, flags, kind, command))
     }
     pub fn section(&self, outputs: &mut OutSecs, name: &[u8], flags: u64, kind: u32, lld: bool) -> OutputSectionId {
+        self.section_in(outputs, &mut Repeated::unindexed(), (name, flags, kind), lld)
+    }
+    /// As [`Self::section`], with what the link has found so far.
+    pub fn section_in(
+        &self,
+        outputs: &mut OutSecs,
+        repeated: &mut Repeated,
+        (name, flags, kind): (&[u8], u64, u32),
+        lld: bool,
+    ) -> OutputSectionId {
         // GNU ld's default script, which an INSERT script only adds to, claims
         // these inputs: they are no orphans and join its statement whatever
         // their class is.
         let claimed = outputs.append_descriptions && bald_layout_default_names::named_by_default_script(name);
         if (self.script.default_precedes || claimed) && !lld {
-            return outputs.get_default_sec(name, flags, kind);
+            let usual = |outputs: &mut OutSecs| outputs.get_default_sec(name, flags, kind);
+            return repeated.section(outputs, (name, flags, kind), true, usual);
         }
         match self.host(name, input_class(flags, kind), lld) {
-            Host::Named => return outputs.get_sec_for(name, flags, kind, lld),
+            Host::Named if lld => return outputs.get_sec_for(name, flags, kind, lld),
+            Host::Named => {
+                return repeated
+                    .section(outputs, (name, flags, kind), false, |outputs| outputs.get_sec(name, flags, kind));
+            }
             Host::Command(command) => return outputs.get_script_sec(name, flags, kind, command),
             Host::Separate => {}
         }
-        if let Some(index) = outputs.secs.iter().position(|o| {
-            o.name.as_ref() == name
-                && !o.script_name_primary
+        let same = |o: &OutputSection| {
+            !o.script_name_primary
                 && o.script_index().is_none()
                 && (o.flags & SHF_ALLOC) == (flags & SHF_ALLOC)
                 && (o.sh_type == SHT_NOBITS) == (kind == SHT_NOBITS)
-        }) {
-            return OutputSectionId::from_usize_unchecked(index);
+        };
+        if let Some(index) = repeated.first(outputs, name, same) {
+            return index;
         }
         let index = outputs.add_unique(name, flags, kind);
         outputs.secs[index].script_name_primary = false;

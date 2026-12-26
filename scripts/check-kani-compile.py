@@ -67,6 +67,10 @@ def main() -> int:
     parser.add_argument("crates", nargs="*", help="check only these crates")
     args = parser.parse_args()
     crates = args.crates or crates_with_proofs()
+    # With no -p arguments Cargo would silently select the entire workspace.
+    if not crates:
+        print("kani-compile: OK (0 crates)")
+        return 0
     env = dict(os.environ, RUSTC_WORKSPACE_WRAPPER=str(build_stub(cargo_target())))
     command = ["cargo", "check", "--profile", args.profile, "--lib", "--tests", "--quiet", "--keep-going"]
     for crate in crates:

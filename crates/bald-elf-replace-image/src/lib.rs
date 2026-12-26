@@ -57,6 +57,7 @@ impl<'a> std::ops::Deref for Image<'a> {
 pub struct Image<'a> {
     parsed: ParsedImage<'a>,
     symbols: RaceOnce<Option<Vec<Symbol>>>,
+    dynamic_symbols: RaceOnce<Option<Vec<Symbol>>>,
     /// The symbols `globals` answers from, named once: a patch asks half a
     /// dozen times.
     named: RaceOnce<Option<Named<'a>>>,
@@ -211,6 +212,7 @@ impl<'a> Image<'a> {
         Ok(Self {
             parsed: ParsedImage { elf, tls, tls_calls, machine, pads, symtab, dynsym, pie, dynamic },
             symbols: RaceOnce::new(),
+            dynamic_symbols: RaceOnce::new(),
             named: RaceOnce::new(),
             tags: RaceOnce::new(),
             relocations: RaceOnce::new(),
@@ -233,6 +235,10 @@ impl<'a> Image<'a> {
     /// core. Two callers may both decode it, and one result is kept.
     pub fn symbols(&self, par: &Par) -> Option<&[Symbol]> {
         self.symbols.get_or_init(par, |par| self.elf.symbols(par, self.symtab?)).as_deref()
+    }
+    /// The original `.dynsym` shared by the import, export and relocation checks.
+    pub fn dynamic_symbols(&self, par: &Par) -> Option<&[Symbol]> {
+        self.dynamic_symbols.get_or_init(par, |par| self.elf.symbols(par, self.dynsym?)).as_deref()
     }
     /// The global definitions of `names`: each name's `.symtab` entry that
     /// was global in its object. A hidden global is local in the output, but
@@ -444,10 +450,9 @@ impl<'a> Image<'a> {
     }
 
     fn import_names_in(&self, par: &Par) -> FxHashSet<&'a [u8]> {
-        let Some(table) = self.dynsym else {
+        let Some((table, symbols)) = self.dynsym.zip(self.dynamic_symbols(par)) else {
             return FxHashSet::default();
         };
-        let symbols = self.elf.symbols(par, table).unwrap_or_default();
         (symbols.iter().skip(1))
             .filter(|symbol| symbol.shndx == u32::from(SHN_UNDEF))
             .filter_map(|symbol| self.elf.symbol_name(table, *symbol))
@@ -459,10 +464,8 @@ impl<'a> Image<'a> {
     /// relocation binds: a shared library's own references to them. A
     /// relocation at an address `gone` takes does not count.
     pub fn bound_exports(&self, par: &bald_par::Par, gone: &dyn Fn(u64) -> bool) -> Vec<&'a [u8]> {
-        let Some(table) = self.dynsym else {
-            return Vec::new();
-        };
-        self.elf.bound_exports(par, table, self.dynamic_relocations(par), gone)
+        let Some((table, symbols)) = self.dynsym.zip(self.dynamic_symbols(par)) else { return Vec::new() };
+        self.elf.bound_symbols(par, table, symbols, self.dynamic_relocations(par), gone)
     }
 
     /// A miss is conclusive only when the hash table covers the lookup.
@@ -632,9 +635,7 @@ impl<'a> Image<'a> {
     /// The names among `names` that `.dynsym` defines: the image exports them.
     pub fn exports(&self, par: &bald_par::Par, names: &FxHashSet<&[u8]>) -> FxHashSet<Vec<u8>> {
         let Some(longest) = names.iter().map(|name| name.len()).max() else { return FxHashSet::default() };
-        let Some(table) = self.dynsym else {
-            return FxHashSet::default();
-        };
+        let Some(table) = self.dynsym else { return FxHashSet::default() };
         let Some(strings) = self.elf.bytes(self.elf.sections[table].link as usize) else { return FxHashSet::default() };
         let wanted = |symbol: &Symbol| {
             if symbol.shndx == u32::from(SHN_UNDEF) {
@@ -646,11 +647,11 @@ impl<'a> Image<'a> {
             let name = string(&tail[..tail.len().min(longest + 1)], 0)?;
             names.contains(name).then(|| name.to_vec())
         };
-        let symbols = self.elf.symbols(par, table).unwrap_or_default();
+        let symbols = self.dynamic_symbols(par).unwrap_or_default();
         if symbols.len() < 1 << 16 {
             return symbols.iter().filter_map(wanted).collect();
         }
-        par.iter(&symbols).filter_map(wanted).collect()
+        par.iter(symbols).filter_map(wanted).collect()
     }
 
     /// The records of the `SHT_RELA` sections the dynamic loader reads that

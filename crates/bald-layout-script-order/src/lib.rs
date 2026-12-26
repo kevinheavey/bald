@@ -3,7 +3,7 @@ use bald_layout_insert_order as insert_order;
 pub mod inputs;
 pub mod unwind;
 use bald_elf_abi::Phdr;
-use bald_elf_types::{Arch, PF_W, PF_X, SHF_ALLOC, SHF_EXECINSTR, SHF_TLS, SHF_WRITE, SHT_PROGBITS};
+use bald_elf_types::{Arch, SHF_ALLOC, SHF_EXECINSTR, SHF_TLS, SHF_WRITE, SHT_PROGBITS};
 use bald_layout_merge_types::{LoadPermissions, OutputSection, OutputSectionId, segment_perm};
 use bald_layout_placement::{Placement, Segment};
 use bald_layout_script_state::Replayed;
@@ -155,6 +155,8 @@ pub fn order_keys(
     // Each description's anchor is its own command. No second map from
     // commands to positions in the filtered descriptions is needed.
     drop(by_command);
+    // What the search below gives for each class of orphans.
+    let mut class_anchors = FxHashMap::default();
     outsecs
         .iter()
         .enumerate()
@@ -187,66 +189,48 @@ pub fn order_keys(
                 // writable segment in three.
                 None => {
                     let perm = o.perm();
-                    // GNU ld anchors an orphan on the CANONICAL section for
-                    // its class — the one actually named `.text`, `.rodata`,
-                    // `.data`, `.bss` — and only falls back to matching
-                    // permissions when the script names no such section.
-                    // The difference shows up whenever a script has several
-                    // sections of one class: the kernel's real-mode script
-                    // has `.text`, `.text32` and `.text64`, and its
-                    // `pa_ro_end` is taken after the last of them, so an
-                    // orphan placed there instead of after `.text` ends up
-                    // outside the window the kernel maps executable.
-                    let canonical: Option<&'static [u8]> = if o.flags & SHF_ALLOC == 0 {
-                        None
-                    } else if o.flags & SHF_TLS != 0 {
-                        Some(if o.is_nobits() { b".tbss" } else { b".tdata" })
-                    } else if perm.bits() & PF_X != 0 {
-                        Some(b".text")
-                    } else if perm.bits() & PF_W != 0 {
-                        Some(if o.is_nobits() { b".bss" } else { b".data" })
-                    } else {
-                        Some(b".rodata")
-                    };
-                    if let Some(anchor) = canonical
+                    let class = (o.flags & (SHF_ALLOC | SHF_TLS), perm.bits(), o.is_nobits(), o.rank);
+                    let anchor = *class_anchors.entry(class).or_insert_with(|| {
+                        if let Some(anchor) = bald_layout_script_orphans::canonical_name(o)
                         && let Some(section) =
                             script_secs.iter().find(|section| section.name == anchor)
                         // A section with contents still never goes behind a
                         // NOBITS one: the file would have to materialise
                         // everything in between.
                         && !(!o.is_nobits() && section.nobits)
-                    {
-                        return OrderKey::new::<1>(nonalloc, section.command, u32::from(o.rank), oi);
-                    }
-                    // A section with contents never goes after a NOBITS one
-                    // of its own class: everything between them would have
-                    // to be materialised in the file.
-                    let contentful = !o.is_nobits();
-                    let mut same = script_secs
-                        .iter()
-                        .filter(|section| section.permissions == perm && !(contentful && section.nobits))
-                        .peekable();
-                    let first_of_class = same.peek().map(|section| section.command);
-                    let after = match first_of_class {
-                        Some(first) => same
-                            .filter(|section| section.rank <= u32::from(o.rank))
-                            .map(|section| section.command)
-                            .max()
-                            .unwrap_or(first - 1),
-                        None => script_secs
+                        {
+                            return section.command;
+                        }
+                        // A section with contents never goes after a NOBITS one
+                        // of its own class: everything between them would have
+                        // to be materialised in the file.
+                        let contentful = !o.is_nobits();
+                        let mut same = script_secs
                             .iter()
-                            .filter(|section| !(contentful && section.nobits))
-                            .filter(|section| section.rank <= u32::from(o.rank))
-                            .map(|section| section.command)
-                            .max()
-                            .unwrap_or(-1),
-                    };
-                    // Never in front of the script's first section: the
-                    // location counter has not reached the image yet there,
-                    // so an orphan placed before it would land at whatever
-                    // address the walk started from.
-                    let after = if script_secs.is_empty() { after } else { after.max(script_secs[0].command) };
-                    OrderKey::new::<1>(nonalloc, after, u32::from(o.rank), oi)
+                            .filter(|section| section.permissions == perm && !(contentful && section.nobits))
+                            .peekable();
+                        let first_of_class = same.peek().map(|section| section.command);
+                        let after = match first_of_class {
+                            Some(first) => same
+                                .filter(|section| section.rank <= u32::from(o.rank))
+                                .map(|section| section.command)
+                                .max()
+                                .unwrap_or(first - 1),
+                            None => script_secs
+                                .iter()
+                                .filter(|section| !(contentful && section.nobits))
+                                .filter(|section| section.rank <= u32::from(o.rank))
+                                .map(|section| section.command)
+                                .max()
+                                .unwrap_or(-1),
+                        };
+                        // Never in front of the script's first section: the
+                        // location counter has not reached the image yet there,
+                        // so an orphan placed before it would land at whatever
+                        // address the walk started from.
+                        if script_secs.is_empty() { after } else { after.max(script_secs[0].command) }
+                    });
+                    OrderKey::new::<1>(nonalloc, anchor, u32::from(o.rank), oi)
                 }
             }
         })

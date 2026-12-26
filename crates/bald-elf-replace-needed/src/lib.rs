@@ -90,7 +90,7 @@ pub fn unchanged(
     }
     let lengths: FxHashSet<u32> = went.iter().chain(&came).map(|key| key.0).collect();
     // The image's strong imports, each with the libraries that define it.
-    let symbols = image.elf.symbols(par, table).ok_or("the image's .dynsym is malformed")?;
+    let symbols = image.dynamic_symbols(par).ok_or("the image's .dynsym is malformed")?;
     let imported = |symbol: &bald_elf_replace_elf::Symbol| {
         (symbol.shndx == u32::from(SHN_UNDEF) && symbol.binding() != STB_WEAK)
             .then(|| image.elf.symbol_name(table, *symbol))

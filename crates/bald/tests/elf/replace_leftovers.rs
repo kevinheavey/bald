@@ -378,6 +378,65 @@ fn an_edit_that_drops_a_name_the_version_script_lists_fails() {
     }
 }
 
+#[test]
+fn a_protected_export_can_lose_its_visibility() {
+    let protected = "__attribute__((visibility(\"protected\"))) unsigned shown(unsigned x) { return x * 5 + 12; }";
+    let plain = "unsigned shown(unsigned x) { return (17*x + x*x)/(x|1) + x%5; }";
+    compare(
+        (&["-O1", "-fPIC"], &["-shared"]),
+        &[("f.c", protected)],
+        &[("f.c", plain), ("f.c", protected)],
+        |image, output| {
+            assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+            let symbols = told("readelf", &["--dyn-syms", "--wide"], image);
+            let row = symbols.lines().find(|line| line.ends_with(" shown")).unwrap();
+            row.contains("PROTECTED")
+        },
+    );
+}
+
+/// A listed definition can be absent from the image. Detect its loss
+/// from the original object's cache and from an earlier patch's records.
+#[test]
+fn a_collected_definition_still_satisfies_the_version_script() {
+    for after_patch in [false, true] {
+        let Some(mut t) = TestDir::x86_64() else { return };
+        let linker = bald_test_support_base::bald_as(t.dir.path(), "ld.lld");
+        t.write("script", "{ global: f; listed; local: *; };");
+        let flags = ["-O1", "-ffunction-sections", "-fno-stack-protector"];
+        let main = t.obj("main.c", "unsigned f(unsigned); int main(void) { return f(3); }", &flags);
+        let large = "unsigned f(unsigned x) { return (17*x + x*x)/(x|1) + x%5; }";
+        let small = "unsigned f(unsigned x) { return 12+5*x; }";
+        let listed = "int listed(void) { return 42; }";
+        let edited = t.obj("f.c", &format!("{large} {listed}"), &flags);
+        let link = |t: &TestDir| {
+            Command::new(&linker)
+                .current_dir(t.dir.path())
+                .args(["--incremental", "--stats", "--no-fork", "--gc-sections", "-static", "-e", "main"])
+                .args(["--no-undefined-version", "--version-script=script", "-o", "out"])
+                .args([&main, &edited])
+                .env("BALD_CACHE", t.path("cache"))
+                .env("BALD_INTERNAL_REPLACE_SPACING", "0")
+                .output()
+                .unwrap()
+        };
+        let first = link(&t);
+        assert!(first.status.success(), "{}", String::from_utf8_lossy(&first.stderr));
+        assert!(!told("nm", &[], &t.path("out")).contains(" listed"));
+        if after_patch {
+            t.obj("f.c", &format!("{small} {listed}"), &flags);
+            let patched = link(&t);
+            let log = String::from_utf8_lossy(&patched.stderr);
+            assert!(patched.status.success() && log.contains("replace-link:"), "{log}");
+        }
+        t.obj("f.c", if after_patch { large } else { small }, &flags);
+        let failed = link(&t);
+        let log = String::from_utf8_lossy(&failed.stderr);
+        assert!(!failed.status.success() && log.contains("listed goes, which the version script lists"), "{log}");
+        assert!(log.contains("symbol not defined"), "{log}");
+    }
+}
+
 /// `-z cet-report` names each input that lacks a feature, once.
 #[test]
 fn an_object_that_loses_its_features_is_reported_once() {

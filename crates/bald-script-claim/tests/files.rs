@@ -1,4 +1,4 @@
-use bald_script_claim::{Claim, FileClaims};
+use bald_script_claim::{Claim, Discards, FileClaims};
 
 const FILES: usize = 1000;
 
@@ -20,6 +20,33 @@ fn the_rules_of_other_files_are_tried_once() {
                 assert_eq!(claims.place(name.as_bytes(), 6), script.place(file, name.as_bytes(), 6), "{file} {name}");
             }
             assert!(claims.tried() < 8 * FILES, "{file}: {} rules tried", claims.tried());
+        }
+    }
+}
+
+/// Which conditional descriptions a section meets, and what a script discards,
+/// asked for one file with rules that name others.
+#[test]
+fn other_questions_about_a_file_try_the_rules_of_others_once() {
+    let rules: String = (0..FILES)
+        .map(|i| {
+            let only = ["", "ONLY_IF_RO", "ONLY_IF_RW"][i % 3];
+            format!(".o{} : {only} {{ d/{}.o(.text.x{}* .data.?) }} ", i % 50, i % 100, i % 7)
+        })
+        .collect();
+    for lld in [false, true] {
+        let script =
+            parse(&format!("{rules} /DISCARD/ : {{ d/7.o(.text.x5*) *(.text.x6*) }} .text : {{ *(.text*) }}"), lld);
+        let discards = Discards::new(&script).unwrap();
+        for file in ["d/7.o", "d/99.o", "other.o"] {
+            let (mut met, mut gone) = (FileClaims::new(&script, file.into()), FileClaims::new(&script, file.into()));
+            for section in 0..FILES {
+                let (name, flags) = (format!(".text.x{section}"), 6 + section as u64 % 2);
+                let name = name.as_bytes();
+                assert_eq!(met.constrained_matches(name, flags), script.constrained_matches(file, name, flags));
+                assert_eq!(discards.contains_in(&mut gone, name, flags), discards.contains(file, name, flags));
+            }
+            assert!(met.tried().max(gone.tried()) < 16 * FILES, "{file}: {} {}", met.tried(), gone.tried());
         }
     }
 }

@@ -74,8 +74,8 @@ handled, or Ctrl-C on Windows, removes them too, and the link's working files. T
 threads, so `WorkingFileGuard` holds these from then on, and an output that is still mapped, which Windows does not
 delete, gets a working name that a later link sweeps. No thread waits for ever: the handler ends the process itself, and
 a held thread does after 5 s. A worker whose first process is gone cleans up in the same way. After SIGKILL the unchanged old files can stay; after
-`TerminateProcess`, also ones a patch had begun to write. The next good link is full, as after any failed full link,
-and the one after it is patched.
+`TerminateProcess`, also ones a patch had begun to write. All
+formats follow this rule since 2026-12-26 (see [deleted outputs](deleted-outputs.md#when-the-link-then-fails)).
 
 ### Which volume
 

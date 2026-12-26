@@ -9,7 +9,7 @@ use bald_elf_types::{SHF_MERGE, STB_WEAK};
 use bald_input_types::{FileId, FileRef, GlobalId};
 use bald_resolve_types::{Definition, Resolution};
 use rayon::prelude::*;
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
 
 const HEADER: &str = "\
 # This is an output of the mold linker's --print-dependencies option.
@@ -33,6 +33,19 @@ enum Provider {
     Internal,
 }
 
+/// The provider and spelling are properties of a definition. A weak and a
+/// regular reference to it still need different rows.
+struct Label<'a> {
+    provider: String,
+    name: std::borrow::Cow<'a, str>,
+}
+
+struct Row<'a> {
+    section: usize,
+    label: &'a Label<'a>,
+    binding: u8,
+}
+
 pub struct DependencyInputs<'a, 'link> {
     pub files: &'a [FileRef<'link>],
     pub dsos: &'a [bald_dynamic::SharedObject<'link>],
@@ -52,7 +65,7 @@ pub fn print_dependencies(par: &bald_par::Par, inputs: DependencyInputs<'_, '_>)
     let dso_names: Vec<String> = dsos.iter().map(|dso| clean_path(&dso.name)).collect();
     let section_name = |file: usize, section: usize| {
         let object = files[file];
-        String::from_utf8_lossy(object.section_name(&object.sections[section])).into_owned()
+        String::from_utf8_lossy(object.section_name(&object.sections[section]))
     };
     let describe = |provider: &Provider| -> String {
         match *provider {
@@ -75,21 +88,21 @@ pub fn print_dependencies(par: &bald_par::Par, inputs: DependencyInputs<'_, '_>)
             *live = true;
         }
     }
-    let symbol = |name: &[u8]| diagnostics.symbol(name).into_owned();
-    // The files' lines are formatted in parallel, each into its own buffer,
-    // and written in file order: a big link prints hundreds of megabytes.
-    let file_lines = |file_index: usize| -> Result<Vec<u8>> {
+    // Demangle and describe each referenced definition just once.
+    let labels: Vec<_> = (0..resolution.globals.len()).map(|_| bald_par::Once::new()).collect();
+    let file_rows = |file_index: usize| -> Result<Vec<Row<'_>>> {
         let object = files[file_index];
         let file = FileId::from_usize_unchecked(file_index);
         let globals = &resolution.file_globals[file_index];
         let dropped = comdat_discarded.get(file_index).and_then(Option::as_ref);
-        let mut out = Vec::new();
-        let mut seen = FxHashSet::default();
+        let mut rows = Vec::new();
+        // Stamp by section so a single section with many references
+        // does not leave a large hash table to clear for every later one.
+        let mut last_section = FxHashMap::default();
         for section in 0..object.sections.len() {
             if dropped.is_some_and(|dropped| dropped.get(section).copied().unwrap_or(false)) {
                 continue;
             }
-            seen.clear();
             for relocation in object.relas_for(section)? {
                 let index = relocation.sym() as usize;
                 if relocation.rtype() == 0 || index < object.first_global {
@@ -100,7 +113,7 @@ pub fn print_dependencies(par: &bald_par::Par, inputs: DependencyInputs<'_, '_>)
                 else {
                     continue;
                 };
-                if !symbol_entry.is_undef() || !seen.insert(global) {
+                if !symbol_entry.is_undef() || last_section.insert(global, section) == Some(section) {
                     continue;
                 }
                 let Some(provider) = owners.provider(global, dsos) else {
@@ -111,25 +124,45 @@ pub fn print_dependencies(par: &bald_par::Par, inputs: DependencyInputs<'_, '_>)
                 {
                     continue;
                 }
-                writeln!(
-                    out,
-                    "{}:({})\t{}\t{}\t{}",
-                    file_names[file_index],
-                    section_name(file_index, section),
-                    describe(&provider),
-                    kind(symbol_entry.binding()),
-                    symbol(resolution.globals[global.index()].name()),
-                )?;
+                let label = labels[global.index()].get_or_init(|| Label {
+                    provider: describe(&provider),
+                    name: diagnostics.symbol(resolution.globals[global.index()].name()),
+                });
+                rows.push(Row { section, label, binding: symbol_entry.binding() });
             }
         }
-        Ok(out)
+        Ok(rows)
     };
-    let lines = par.into_iter(0..files.len()).map(file_lines).collect::<Result<Vec<_>>>()?;
-    let stdout = std::io::stdout();
-    let mut out = std::io::BufWriter::new(stdout.lock());
+    let rows = par.into_iter(0..files.len()).map(file_rows).collect::<Result<Vec<_>>>()?;
+    // The full text can run to gigabytes. Reuse a bounded number of buffers
+    // and split even a single large file across workers, in input order.
+    let chunks: Vec<_> =
+        rows.iter().enumerate().flat_map(|(file, rows)| rows.chunks(1024).map(move |part| (file, part))).collect();
+    let mut buffers = vec![Vec::new(); 256];
+    // Take the stdout lock only for writes, never across parallel work.
+    let mut out = std::io::BufWriter::new(std::io::stdout());
     out.write_all(HEADER.as_bytes())?;
-    for lines in lines {
-        out.write_all(&lines)?;
+    for batch in chunks.chunks(buffers.len()) {
+        let active = &mut buffers[..batch.len()];
+        par.iter_mut(active).zip(par.iter(batch)).for_each(|(lines, &(file, part))| {
+            lines.clear();
+            for group in part.chunk_by(|a, b| a.section == b.section) {
+                let section = section_name(file, group[0].section);
+                for row in group {
+                    lines.extend_from_slice(file_names[file].as_bytes());
+                    lines.extend_from_slice(b":(");
+                    lines.extend_from_slice(section.as_bytes());
+                    lines.extend_from_slice(b")\t");
+                    lines.extend_from_slice(row.label.provider.as_bytes());
+                    lines.extend_from_slice(&[b'\t', kind(row.binding), b'\t']);
+                    lines.extend_from_slice(row.label.name.as_bytes());
+                    lines.push(b'\n');
+                }
+            }
+        });
+        for lines in active {
+            out.write_all(lines)?;
+        }
     }
 
     for (dso_index, dso) in dsos.iter().enumerate() {
@@ -162,7 +195,7 @@ pub fn print_dependencies(par: &bald_par::Par, inputs: DependencyInputs<'_, '_>)
                 dso_names[dso_index],
                 describe(&provider),
                 if weak { 'w' } else { 'u' },
-                symbol(reference.name),
+                diagnostics.symbol(reference.name),
             )?;
         }
     }
@@ -192,8 +225,8 @@ fn clean_path(path: &str) -> String {
     }
 }
 
-fn kind(binding: u8) -> char {
-    if binding == STB_WEAK { 'w' } else { 'u' }
+fn kind(binding: u8) -> u8 {
+    if binding == STB_WEAK { b'w' } else { b'u' }
 }
 
 /// The owners resolution does not record: which file's COMMON won, and which

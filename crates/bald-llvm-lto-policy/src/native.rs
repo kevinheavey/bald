@@ -17,6 +17,18 @@ pub struct File<'a> {
     pub symbols: Vec<Symbol<'a>>,
 }
 impl File<'_> {
+    /// The names in each COMDAT group.
+    pub fn members(&self) -> Vec<(Vec<u8>, Vec<Vec<u8>>)> {
+        let mut groups: Vec<_> = self.groups.iter().map(|group| (group.name.to_vec(), vec![])).collect();
+        for symbol in &self.symbols {
+            if symbol.comdat >= 0
+                && let Some((_, members)) = groups.get_mut(symbol.comdat as usize)
+            {
+                members.push(symbol.name.to_vec());
+            }
+        }
+        groups
+    }
     /// Whether `symbol` is the one its COMDAT group is named for.
     fn leads(&self, symbol: &Symbol<'_>) -> bool {
         usize::try_from(symbol.comdat).is_ok_and(|group| self.groups[group].name == symbol.name)
@@ -64,6 +76,41 @@ pub fn used_in(files: &[File<'_>], rejected: &[(usize, Vec<u8>)]) -> Vec<Vec<u8>
     })
     .map(|(_, _, symbol)| symbol.name.to_vec())
     .collect()
+}
+
+/// Whether LLVM generates the same code for `files` resolved as `before` and
+/// as `now`. Whether a name that no file defines is visible to native objects
+/// changes nothing: LLVM asks that of prevailing definitions only.
+pub fn same_code(files: &[File<'_>], before: &[Vec<u8>], now: &[Vec<u8>]) -> bool {
+    if before.len() != now.len() || before.iter().zip(now).any(|(before, now)| before.len() != now.len()) {
+        return false;
+    }
+    let mut names = BTreeSet::new();
+    for ((file, before), now) in files.iter().zip(before).zip(now).filter(|((_, before), now)| before != now) {
+        for ((symbol, before), now) in file.symbols.iter().zip(before).zip(now) {
+            if before == now {
+                continue;
+            }
+            if before ^ now != 2 || !symbol.undefined() {
+                return false;
+            }
+            names.insert(symbol.name.as_ref());
+        }
+    }
+    let mut defined = files.iter().flat_map(|file| &file.symbols).filter(|symbol| !symbol.undefined());
+    names.is_empty() || !defined.any(|symbol| names.contains(symbol.name.as_ref()))
+}
+
+/// Mark the names a linker option redefines.
+pub fn redefine(files: &[File<'_>], names: &[&[u8]], resolutions: &mut [Vec<u8>]) {
+    let redefined: BTreeSet<_> = names.iter().copied().collect();
+    for (file, bits) in files.iter().zip(resolutions) {
+        for (symbol, bits) in file.symbols.iter().zip(bits) {
+            if redefined.contains(symbol.name.as_ref()) {
+                *bits = if symbol.flags & 16 != 0 { *bits | 8 } else { (*bits & !4) | 8 };
+            }
+        }
+    }
 }
 
 pub fn plan(

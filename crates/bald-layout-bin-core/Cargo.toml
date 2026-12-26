@@ -17,6 +17,7 @@ bald-error.workspace = true
 bald-layout-orphan-diagnostics.workspace = true
 bald-elf-section-contracts.workspace = true
 bald-layout-section-init.workspace = true
+bald-layout-partial-sections.workspace = true
 bald-layout-script-flags.workspace = true
 bald-layout-bin-chunks.workspace = true
 bald-layout-placement.workspace = true

@@ -86,15 +86,8 @@ fn attempt(
     // would take them for the new ones.
     if let Some(cache_path) = cache.cache_path() {
         let rollback = cache.read().rollback();
-        if let Some(rollback) = rollback {
-            rollback.take_back();
-        }
         let mut sides = kept_sides(request);
-        sides.retain(|(path, suffix)| {
-            bald_output_renamed::restoring(rollback, path, || {
-                bald_output_retain::restore_side(par, path, cache_path, suffix)
-            })
-        });
+        sides.retain(|(path, suffix)| bald_output_retain::restore_side(par, rollback, path, cache_path, suffix));
         if !sides.is_empty() && !cfg!(windows) {
             // Not the files the proof names, but intact copies of them.
             adopt_copies(cache.read(), request, &sides);
@@ -556,8 +549,9 @@ fn patch(
     // (`BALD_INTERNAL_REPLACE_SPACING=0`): what a link does must not follow
     // from how long another took.
     if bald_env::replace_spacing() != bald_env::ReplaceSpacing::Off
-        && bald_pe_incr_files::Costs::read(context.cache_read()).patch_loses(changed.len())
+        && bald_pe_incr_files::Costs::read(context.cache_read()).stops_patch(changed.len())
     {
+        bald_pe_incr_files::note_stopped(context.cache_read());
         return Err(bald_relink_reason::Decline::new(
             bald_relink_reason::Kind::Performance,
             format!("a full link is predicted faster than a patch of {} changed inputs", changed.len()),

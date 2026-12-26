@@ -4,6 +4,257 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## What Blood can skip (2026-12-26)
+
+Blood's [native package path](https://github.com/anomalyco/blood/blob/a05f69e84f2c84d981db5900e23710315ae1e5cd/compiler/emit/cc.blood#L582)
+hands objects to a linker. Its [x86-64 development publisher](https://github.com/anomalyco/blood/blob/a05f69e84f2c84d981db5900e23710315ae1e5cd/compiler/dev_x64/elf.blood#L1-L14)
+can lay out a self-contained executable directly. The compiler controls
+the identities and calling conventions of the units it gives the
+[JIT](https://github.com/anomalyco/blood/blob/a05f69e84f2c84d981db5900e23710315ae1e5cd/compiler/dev_x64/relocate.blood#L55-L118).
+An address taken for a function goes through a stable entry. Growing the
+body can leave that entry in place and redirect its slot.
+
+Bald already has pinned ELF entries and Mach-O thunks. A general object
+can also hold a reference into the middle of a function. Moving its body
+behind a stub needs proof about those references, so keep the existing
+eligibility checks.
+
+The [arm64 signing path](https://github.com/anomalyco/blood/blob/a05f69e84f2c84d981db5900e23710315ae1e5cd/compiler/dev_arm64/patch_io.blood#L19-L78)
+groups edits by page, compares final bytes, and writes adjacent changed
+hashes together. Bald already tracked changed pages. The extra saving was
+to carry that information through publication of the CodeDirectory. For
+placement records and Wasm snapshots the corresponding saving comes
+from keeping the checksum state for bytes the edit leaves unchanged.
+
+### Combined edit timings
+
+Hold unrelated changes fixed at `a21257ba5e`. For the baseline, undo the
+source and manifest changes of `a83756146d`, `2eb17bcdb7`, `b01011481b`,
+`3080b4ab02`, `13d03936a7`, `25d7305f10`, `8ae449457a` and `5f220ff1e8`.
+For the other build, keep those changes and add the shared ELF symbol
+tables and Wasm offset checks below. Build each standalone linker separately
+in release mode. Alternate binaries at the same paths and reverse the
+order of the initial links for the second half.
+
+Median ms over 32 warm pairs on Linux, Ryzen 9 7950X3D, CPUs 0–7, eight
+workers, `--incremental --stats --no-fork` and refusal spacing disabled.
+Foreground ends at the linker's last reported total. Process time runs
+through exit, including deferred cache writes. Alternate a function's
+size in ELF, add a second call on Mach-O, and change a call argument from
+x to x+x on Wasm. Each successive edit undoes the preceding one.
+
+| Capture | Foreground before | After | Process before | After |
+| --- | ---: | ---: | ---: | ---: |
+| ELF Bevy dylib | 292.24 | 160.61 | 325.13 | 195.07 |
+| ELF rustc-driver | 23.37 | 21.66 | 29.61 | 27.67 |
+| ELF Zed debug | 87.60 | 87.42 | 115.54 | 115.72 |
+| ELF Mold debug | 8.67 | 8.65 | 11.31 | 11.29 |
+| Mach-O rust-analyzer debug | 27.97 | 22.16 | 73.29 | 59.90 |
+| Mach-O rust-analyzer release | 8.96 | 8.36 | 24.25 | 22.50 |
+| Mach-O ripgrep | 3.70 | 3.41 | 8.85 | 8.04 |
+| Wasm ty debug | 53.17 | 25.97 | 73.35 | 44.88 |
+| Wasm Ruff debug | 25.42 | 12.32 | 37.90 | 25.11 |
+| Wasm ty release | 15.30 | 10.43 | 18.57 | 13.42 |
+
+Median peak resident memory rose by 13 MiB on Bevy and fell by 22 MiB
+on debug rust-analyzer and 65 MiB on debug ty. The gain for a simple
+Wasm immediate edit came chiefly from overlapping work. On Ruff that
+edit took 25.55 → 20.09 ms through exit while CPU time rose from
+95.26 to 96.55 ms. Separate runs below isolate each change.
+
+With one worker over 24 pairs, Bevy took 536.51 → 420.76 ms and debug
+rust-analyzer 123.05 → 100.89 ms through exit. Single-worker Wasm timings
+on separate files varied too much for that comparison. On a ty immediate
+edit the first 12 pairs gave 96.19 → 71.71 ms. Seeding the files in the
+other order gave 76.35 → 97.00 ms. Use the same-file trials below to
+compare the Wasm readers.
+
+## Sharing decoded ELF symbol tables across checks (2026-12-26)
+
+A one-object edit to the Bevy dylib decoded the same 807,759 dynamic
+symbols six times. Keep the decoded table on the immutable image alongside
+the regular symbol table. The two tables can disagree, including on whether
+a section index can be read. Cache their results separately. An edit that
+never needs one pays no decoding cost for it.
+
+Repeat the Bevy experiment below with both builds using the faster
+export checks. Alternate separate release binaries at the same
+paths, reversing which build seeds its files first in the second run.
+With eight workers over 32 pairs, Bevy's median foreground time fell
+from 164.83 to 160.27 ms and process time from 198.01 to 193.58 ms.
+Median CPU time fell from 829 to 788 ms. Keeping the decoded table live
+raised median peak resident memory from 1,465 to 1,475 MiB. With one
+worker over 24 pairs, process time went from 418.01 to 415.29 ms and
+memory from 1,424 to 1,449 MiB.
+
+In the 100 edits of `rust-analyzer-2026-12`, before and after the
+export checks below, both builds patched 8, re-placed 40 and linked 52
+from scratch. All highlight and parse outputs agreed. This executable
+does not exercise the large version script. Using only the first 16 or
+32 bytes for symbol fingerprints in a separate experiment sped up
+building some tables, but common Rust prefixes cost more in extra exact
+comparisons over the first 30 edits. Keep the whole-name fingerprint.
+
+## Checking ELF exports during re-placement (2026-12-26)
+
+The Bevy dylib's version script lists 806,601 global names. Checking
+`--no-undefined-version` for one changed object looked up the version
+owning every name. A previous patch already kept the object's defined
+names, including definitions absent from the image. Ask the script about
+those spellings directly. For objects still described by the initial
+cache, compare literal globals against the cached lengths and both name
+hashes. The separate visibility check now skips undefined symbols and
+default-visibility exports before reading their names from `.dynstr`.
+
+Alternate a live C function between 38 and 7 bytes in x86-64 captures.
+Median ms over 24 pairs on the same files, Linux on a Ryzen 9 7950X3D,
+CPUs 0–7, eight workers, `--incremental --stats --no-fork`, with
+timing-based refusal spacing disabled. Every measured edit re-placed
+one object. Process time includes teardown.
+
+| Capture | Scan before | After | Foreground before | After | Process before | After |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Bevy dylib | 203.41 | 75.69 | 295.02 | 166.41 | 333.46 | 204.52 |
+| rustc-driver | 7.95 | 6.58 | 22.12 | 20.47 | 27.63 | 26.30 |
+| Zed debug | 28.34 | 28.22 | 88.74 | 88.83 | 119.97 | 119.70 |
+| Mold debug | 1.92 | 1.90 | 8.54 | 8.52 | 11.17 | 11.15 |
+
+In a separate four-way run the Bevy scan took 203 ms before, 154 ms
+with only the visibility change, 131 ms with only the script change
+and 76 ms with both. Zed and Mold had no version script.
+
+## Reusing Mach-O link-edit data (2026-12-26)
+
+The second-call edit below replaced four records in a 1,038,458-entry
+debug rust-analyzer symbol table. The other records kept their indices
+and all four replacements and the undefined symbols encoded to their old
+bytes. In that case borrow the previous 16,615,328 bytes. Skip the overlay
+write only if they are mapped at the destination and no earlier write
+touched those pages. Moving a run or changing an entry still builds a
+new table.
+
+The existing local-symbol scan visits every `N_SO`, so it can also find
+the following `N_OSO` paths. Read those from the old strings in parallel
+and apply renames in symbol order. While that runs, merge the changed
+objects' function starts into the old delta stream, sorting only the
+additions. Keep checking each old address against the freed ranges.
+
+On the same Linux host and files, alternating 36 pairs with eight workers,
+median times in ms for `patch-linkedit` and the foreground link.
+
+| arm64 capture | Link-edit before | After | Foreground before | After |
+| --- | ---: | ---: | ---: | ---: |
+| Debug rust-analyzer | 5.78 | 3.07 | 25.39 | 22.34 |
+| Release rust-analyzer | 0.839 | 0.609 | 7.27 | 7.12 |
+| ripgrep | 0.381 | 0.222 | 3.24 | 3.09 |
+
+With one worker the debug link-edit phase went from 17.06 to 12.40 ms.
+An edit that needs no new link-edit data already skips this work.
+
+## Small edits to Mach-O unwind information (2026-12-26)
+
+The second-call edit below removed three of 308,576 entries in the
+debug rust-analyzer image's regular unwind table. Decode an entire page
+of pairs at a time after the last language-specific data area (LSDA).
+For sparse additions, work backwards through the sorted additions and
+move each intervening run within the old vector. A kept entry still
+precedes every addition with an equal key. The linear merge remains for
+more than one addition per 32 kept entries. Clear the unused space in
+the overlay directly to avoid growing a finished table just for padding.
+
+On the same Linux host, alternate both implementations on the same files
+for 36 pairs with eight workers. Median times in ms for the body phase
+that includes unwind information, and for the foreground link.
+
+| arm64 capture | Body before | After | Foreground before | After |
+| --- | ---: | ---: | ---: | ---: |
+| Debug rust-analyzer | 4.52 | 3.26 | 26.90 | 25.44 |
+| Release rust-analyzer | 1.60 | 1.41 | 7.70 | 7.32 |
+| ripgrep | 0.317 | 0.281 | 3.34 | 3.29 |
+
+With one worker the debug body phase went from 4.53 to 3.26 ms.
+An edit that already skips the unwind table gets no benefit here.
+
+## Reading the prefix of Wasm CODE in windows (2026-12-26)
+
+For the call argument edit below, debug ty has 98,713 bodies in 53 MB of
+CODE. The edit is near the end. Walk the unchanged length prefixes with
+a 128 KiB buffer, skipping over bodies that extend past it, and keep only
+the suffix to rewrite. The count, canonical lengths, edited boundaries
+and final CODE extent are still checked. Reserve space for the new file
+records from the previous snapshot's payload size less its retained bytes.
+
+Same files and method as below, eight workers, with the offset table
+improvements on both sides. Take medians over 32 pairs for process time
+and six separate pairs with GNU time for peak resident memory.
+
+| Wasm capture | Before (ms) | After (ms) | Before (MiB) | After (MiB) |
+| --- | ---: | ---: | ---: | ---: |
+| Debug ty | 47.23 | 42.42 | 251 | 186 |
+| Debug Ruff | 24.21 | 21.93 | 120 | 102 |
+| Release ty | 16.30 | 12.38 | 102 | 53 |
+
+With one worker the respective process times went from 96.83 to 91.78,
+55.19 to 51.50 and 17.00 to 13.28 ms. An edit near the beginning can
+still need almost all of CODE. An immediate edit that fits in place
+already bypasses this walk.
+
+## Checking Wasm offsets with one worker (2026-12-26)
+
+With one worker, the checksum and validation each read the entire 115 MB
+debug ty offset table. For tables of at least 4,096 rows, hash consecutive
+160 KiB chunks in file order and validate each while it is still in cache.
+Check the ordering of body addresses across chunk boundaries too. A missing
+field must have the maximum address, so after validation its encoded address
+can go straight into the minimum. Keep the parallel passes below with two
+or more workers.
+
+Median ms over 48 balanced rounds on the same files, with the windowed
+CODE reader and the streaming checksum on both sides. A third arm used
+the snapshot reader from before `3080b4ab02`. Its immediate edit took
+92.76 ms on ty and 42.98 ms on Ruff through process exit. Chunking
+recovered the small loss reported in the next entry.
+
+| Debug Wasm capture and edit | Foreground before | After | Process before | After |
+| --- | ---: | ---: | ---: | ---: |
+| ty, change an immediate | 21.93 | 20.05 | 93.59 | 90.89 |
+| Ruff, change an immediate | 9.90 | 9.56 | 43.28 | 42.55 |
+| ty, change a call argument | 33.51 | 31.23 | 104.78 | 101.71 |
+| Ruff, change a call argument | 15.13 | 14.51 | 50.93 | 49.15 |
+
+## Checking the Wasm offset table once per patch (2026-12-26)
+
+Debug ty has 2,885,545 function offset records in a 130,898,244-byte
+patch snapshot. Hash that snapshot while decoding the file records and
+checking the offset table. Walk the table backwards so the decoder and
+the checksum start at opposite ends of the mapping. Record the lowest
+field address during validation. When all fields follow CODE, a tail edit
+can now establish that none overlaps it without a second scan.
+
+Keep the streaming checksum at the end of the table with the snapshot.
+Verify the old suffix on a copy of that state. When replacing only the
+file records, resume from there instead of hashing the 115 MB table
+again. The checksum on disk stays the same as for a fresh encoding.
+
+Median warm process times in ms for 24 pairs on the Linux host and flags
+in the XXH3 entry below, with SIMD dispatch enabled on both sides. A
+temporary build selected each implementation in turn on the same files,
+balancing both directions of each edit. Separate runs of the very same
+binary on different copies varied by over 25% with one worker.
+
+| Edit | Workers | Debug ty before | After | Debug Ruff before | After |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Change a call argument from x to x+x | 8 | 68.44 | 53.96 | 32.63 | 25.93 |
+| Change an immediate | 8 | 43.78 | 36.81 | 22.37 | 18.47 |
+| Change the call argument | 1 | 119.11 | 113.31 | 57.99 | 55.00 |
+| Change an immediate | 1 | 92.56 | 93.58 | 43.06 | 43.68 |
+
+With one worker the immediate edit pays for collecting the minimum but
+needs neither the bound nor a replacement checksum. With eight workers
+the improvement is mainly in elapsed time. Eagerly populating the mapping
+slowed Ruff. Interleaving the checksum and validation in one worker in
+blocks of 4,096 records gave up much of the benefit on eight workers.
+
 ## Writing changed Mach-O signature slots (2026-12-26)
 
 For the second-call edit below, count bytes returned by `pwrite64` and
@@ -62,9 +313,9 @@ The hash and cache formats stay the same.
 
 Median warm process times in ms on a Ryzen 9 7950X3D, CPUs 0–7, eight
 workers, `--incremental --stats --no-fork`. Alternate the builds in pairs
-at the same paths after four warm-ups. Move a call within one live C
-function's slot in the Wasm captures or touch a copy of the largest
-input in each ELF capture without changing its bytes.
+at the same paths after four warm-ups. In the Wasm captures, change a
+live C function's call argument from x to x+x. In each ELF capture,
+touch a copy of the largest input without changing its bytes.
 
 | Workload | Pairs | Before | After |
 | --- | ---: | ---: | ---: |
@@ -11682,6 +11933,140 @@ Twelve C++ programs passed startup checks, including Arm64 under QEMU.
 The other nine were shared libraries checked structurally. Five debug
 links also matched at one and four workers and restored a poisoned
 output in place.
+
+### Repeated ELF library searches (same host)
+
+[FTLC's result cache](https://github.com/rysana-os/ftlc/blob/2233c5577e30965c7735b2ea15bb3e5c34c0a0a5/src/driver/cache.cpp#L262-L297)
+checks a filesystem observation once across several candidates. The
+LibreOffice release capture has 269 `-L` entries with 44 distinct
+spellings. In one four-thread trace Bald asked about a single missing
+`libz.so` path 438 times.
+
+Within one `-l` search a hit ends the search. Skip an exact repeat of
+a directory unless reporting attempts or a rejected library. This keeps
+the order of scripts, default directories and input files. Record the missing
+paths for relinking, but build no path for a name known absent from a
+listing when neither the cache nor diagnostics need it. On Unix check
+for a missing directory on its fourth probe. Like a listing, that
+observation lasts only for this search path in this link.
+
+Against a21257ba5e, release binaries on the EPYC 9454P. On LibreOffice
+release, pathname `statx` calls fell from 24,447 to 9,097. Fresh ext4
+output, fork, warm inputs, cache off, 12 balanced pairs. Four workers
+took 264.9 → 258.1 ms (paired ratio 0.977, 95% interval 0.967–0.987).
+The debug link at four workers was inconclusive (0.984, 0.965–1.003).
+With automatic workers, the first 12 debug pairs suggested a slowdown
+(1.035). An independent 28 pairs gave 0.996. Across all 40 pairs neither
+debug (1.008, 0.987–1.029) nor release (0.996, 0.976–1.016) resolved
+a change.
+
+A separate stress test searched 800 directories for 200 empty archives
+in a final directory, with an entry object. Median ms, eight balanced
+pairs, fresh tmpfs output.
+
+| First 800 directories | Four workers | Automatic |
+|---|---:|---:|
+| 40 directories repeated 20 times | 47.4 → 9.7 | 25.1 → 10.9 |
+| 800 missing directories | 490.5 → 16.1 | 432.1 → 37.3 |
+| 800 distinct empty directories | 47.7 → 44.3 | 25.4 → 25.6 |
+
+Both GNU and LLD modes retained all 24 warnings for a repeated incompatible
+library. A cached link switched libraries when the earlier directory
+appeared and switched back when it disappeared. Each image matched a clean
+link. The two LibreOffice captures, Blender, Clang and Firefox release
+and Zed debug matched the old binary at one, four and automatic workers.
+
+### ELF dependency reports (same host)
+
+FTLC [marks each definition with its block](https://github.com/rysana-os/ftlc/blob/2233c5577e30965c7735b2ea15bb3e5c34c0a0a5/src/backend/liveness.h#L25-L43)
+and [caches the users of a header](https://github.com/rysana-os/ftlc/blob/2233c5577e30965c7735b2ea15bb3e5c34c0a0a5/src/driver/include_report.cpp#L289-L309)
+when reporting includes. For `--print-dependencies`, remember the last
+section that used a global in this file. That avoids clearing a large
+set for each small section. Describe the provider and demangle the name
+once per referenced global. The binding belongs to the reference.
+Clang release prints 678,502 rows with 32,988 distinct displayed names.
+
+Keep rows until every file's relocations have been read successfully.
+Expand them in parallel into reusable buffers, at most 256 chunks of
+1,024 rows at a time, and write in input order. Keeping every file's
+formatted text at once was slightly faster on short reports but used
+an extra GiB on Zed. The bounded version lowered peak RSS from 14.8
+to 9.6 GiB there (4.96 GB report, four workers, no fork, tmpfs).
+
+Against a3fce8a754, EPYC 9454P, release, warm inputs, cache off, fork,
+fresh executable and report on ext4. Ten balanced pairs, median link ms
+and 95% interval for the paired time ratio. Ordinary links skip this code.
+
+| Release capture | Four workers | Ratio interval | Automatic | Ratio interval |
+|---|---:|---:|---:|---:|
+| Clang | 513.8 → 393.3 | 0.744–0.778 | 311.2 → 284.3 | 0.904–0.935 |
+| Godot | 425.6 → 347.1 | 0.796–0.823 | 223.4 → 213.7 | 0.929–0.981 |
+| Firefox | 759.6 → 622.3 | 0.758–0.840 | 497.1 → 467.8 | 0.918–0.963 |
+| LibreOffice | 562.3 → 494.6 | 0.865–0.894 | 336.4 → 317.5 | 0.905–0.967 |
+
+With `--no-demangle` on tmpfs, Clang and Firefox release still gained
+about 8% at four workers. Automatic was inconclusive (four pairs).
+The reports and executables matched byte for byte, including Zed and a
+case with a large section followed by 24,000 small ones.
+
+### Scanning versioned ELF archive names (same host)
+
+[FTLC's byte scanners](https://github.com/rysana-os/ftlc/blob/2233c5577e30965c7735b2ea15bb3e5c34c0a0a5/src/support/scan.h#L12-L54)
+check several delimiters per load. Here we can usually skip one search.
+No archive symbol table in the Clang, Godot or Blender release samples
+contained an `@` in its strings. Only 18 of 17,230 ClickHouse members
+with globals had one. Check the string table once, then skip the version
+test on each global if the marker is absent. A hit can belong to a local
+or unused name, so it leaves the exact test in place. So do tables of
+256 bytes or more per global, to bound the cost on sparse tables.
+
+Against 3d9e88ce76, release, EPYC 9454P, warm inputs, cache off, fork,
+fresh tmpfs output. One entry object with each capture's distinct archives
+as arguments, pulling in no members. Median link ms and 95% intervals
+for the paired ratio over 20 balanced pairs.
+
+| Release archives | One worker | Ratio interval | Four workers | Ratio interval |
+|---|---:|---:|---:|---:|
+| Clang | 60.9 → 59.5 | 0.971–0.984 | 23.9 → 23.7 | 0.972–1.017 |
+| Godot | 60.8 → 58.4 | 0.957–0.967 | 23.3 → 22.2 | 0.925–0.969 |
+| Blender | 85.1 → 83.1 | 0.971–0.980 | 31.8 → 31.4 | 0.949–1.013 |
+| ClickHouse | 304.3 → 294.1 | 0.964–0.969 | 103.6 → 101.2 | 0.964–1.005 |
+
+With the full release links over ten balanced pairs, four-worker CPU
+time in `expand` fell 1.7% on Clang, 4.6% on Godot and 3.7% on Blender.
+Only Godot showed a clear change in wall time (159.7 → 157.6 ms, ratio
+0.985, 0.974–0.996). Automatic worker counts were inconclusive for all
+three. The outputs also matched for ClickHouse and Firefox release and
+Zed debug, at one, four and automatic workers.
+
+### Checking missing libraries on an unchanged link (same host)
+
+[FTLC sorts cache dependencies by path](https://github.com/rysana-os/ftlc/blob/2233c5577e30965c7735b2ea15bb3e5c34c0a0a5/src/driver/cache.cpp#L392-L398).
+Bald already sorts and deduplicates search misses before writing them.
+Borrow runs of paths with the same parent from that list. This avoids
+two hash lookups per path and keeps the original spelling available if
+a directory entry needs an individual probe. A rename or subdirectory
+can split a run. Short runs still use direct probes. As before, an
+incomplete directory listing cannot rule a name out.
+
+Against 3d9e88ce76, release, EPYC 9454P, fork, warm inputs, tmpfs cache
+and output, `--stats`. Every timed invocation reported `null-link`.
+Median elapsed ms and 95% intervals for the ratio in 16 balanced pairs.
+
+| Search path or capture | Four workers | Ratio interval | Automatic | Ratio interval |
+|---|---:|---:|---:|---:|
+| 800 missing directories | 32.91 → 23.85 | 0.711–0.735 | 27.09 → 20.74 | 0.755–0.775 |
+| 800 empty directories | 32.98 → 23.71 | 0.709–0.727 | 25.39 → 19.53 | 0.632–0.801 |
+| 40 directories repeated 20 times | 5.99 → 5.63 | 0.896–0.979 | 6.87 → 6.49 | 0.929–1.004 |
+| Eight directories and libraries | 3.76 → 3.57 | 0.911–1.044 | 4.26 → 4.06 | 0.891–1.058 |
+| LibreOffice release | 14.31 → 14.32 | 0.988–1.016 | 13.29 → 13.19 | 0.966–1.033 |
+| LibreOffice debug | 13.64 → 13.65 | 0.975–1.022 | 13.25 → 13.35 | 0.974–1.039 |
+
+The first three rows search for 200 libraries in a final directory.
+Only large lists of distinct misses clearly benefit at both widths.
+In both GNU and LLD mode, introducing and removing a higher-priority
+archive at six positions across split runs gave the same bytes and
+exit status as a clean link at every step.
 
 ## Mold 3.1 on Mach-O (December 25, 2026)
 

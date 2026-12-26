@@ -651,6 +651,32 @@ fn lto_backend_options_change_codegen_and_separate_thin_cache_entries() {
     }
 }
 
+/// Loading the member that defines the stack probe, which only generated code
+/// calls, makes another LTO round. It may use the last round's objects, except
+/// where the member also calls what bitcode defines and LLVM made local.
+#[test]
+fn a_member_that_only_generated_code_needs_links_like_an_input() {
+    let Some(library) = library() else {
+        return;
+    };
+    let t = P::new();
+    let target = "x86_64-pc-windows-msvc";
+    let source = "void sink(char *); __attribute__((noinline)) int hidden(int x){ return x + 2; }\n\
+                  int entry(void){ char b[4200]; sink(b); return hidden(b[0]); }";
+    let entry = cc(&t, "entry", source, target, "-flto");
+    let native = cc(&t, "native", "void sink(char *p){ *p = 40; }", target, "-fno-lto");
+    let probe = "__attribute__((naked)) void __chkstk(void){ __asm__(\"ret\"); }";
+    let caller = format!("{probe}\nint hidden(int); int caller(void){{ return hidden(1); }}");
+    for (stem, source) in [("probe", probe), ("caller", caller.as_str())] {
+        let member = cc(&t, stem, source, target, "-fno-lto");
+        let members = archive(&t, stem, &[&member], false);
+        for option in [None, Some("/force:multiple"), Some("/mllvm:-stats")] {
+            run(command(&t, &library, "x64").args(option).args([&entry, &native, &members]));
+            assert_runs_42(&t.path("app.exe"));
+        }
+    }
+}
+
 /// With bitcode inputs too, `/FORCE:MULTIPLE` and
 /// `--allow-multiple-definition` keep the first of duplicate native
 /// NODUPLICATES COMDATs (every function under `-ffunction-sections`), as

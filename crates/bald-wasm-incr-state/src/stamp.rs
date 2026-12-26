@@ -19,6 +19,16 @@ impl OutputStamp {
         [size, mtime_ns, inode, device, self.ctime_ns]
     }
 
+    /// Decode the five little-endian words in a snapshot's header.
+    pub fn read(bytes: &[u8]) -> Option<Self> {
+        let mut input = bald_cache_codec::Cursor::new(bytes);
+        let mut words = [0; 5];
+        for word in &mut words {
+            *word = input.word()?;
+        }
+        input.is_done().then(|| Self::from_words(words))
+    }
+
     pub fn from_words([size, mtime_ns, inode, device, ctime_ns]: [u64; 5]) -> Self {
         Self { identity: MetadataIdentity { size, mtime_ns, inode, device }, ctime_ns }
     }

@@ -32,7 +32,7 @@ pub fn plan_with_security_timed<'a>(
     phase("pe-comdat-info");
     let mut warnings = Vec::new();
     let mut gnu_warnings = Vec::new();
-    let (mut comdat_kept, displaced) = if discovery.gnu_ld {
+    let (mut comdat_kept, mut displaced) = if discovery.gnu_ld {
         (
             bald_pe_comdat_select::select_comdats_gnu(
                 par,
@@ -148,8 +148,10 @@ pub fn plan_with_security_timed<'a>(
         &export_targets,
         discovery,
     );
-    for input in displaced {
-        discovered.placements[input.object().index()][input.section().index()].local_only = true;
+    displaced.sort_unstable();
+    for inputs in displaced.chunk_by(|a, b| a.object() == b.object()) {
+        let sections = inputs.iter().map(|input| input.section().index());
+        discovered.placements[inputs[0].object().index()].change(sections, |placement| placement.local_only = true);
     }
     phase("pe-section-discovery");
     discovered.contributions = bald_pe_section_order::order(

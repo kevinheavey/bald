@@ -109,8 +109,8 @@ pub fn check(
     }
     // Those the image leaves to the loader. (One with a version is a library's.)
     let mut left: FxHashSet<Key> = FxHashSet::default();
-    let symbols = image.elf.symbols(par, table).ok_or("the image's .dynsym is malformed")?;
-    for (index, symbol) in (0..).zip(&symbols).skip(1).filter(|(_, symbol)| weakly_undefined(symbol)) {
+    let symbols = image.dynamic_symbols(par).ok_or("the image's .dynsym is malformed")?;
+    for (index, symbol) in (0..).zip(symbols).skip(1).filter(|(_, symbol)| weakly_undefined(symbol)) {
         let key = key(image.elf.symbol_name(table, *symbol).unwrap_or_default());
         if image.import_version(index)?.is_some() {
             names.remove(&key);

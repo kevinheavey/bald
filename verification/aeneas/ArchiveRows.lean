@@ -21,7 +21,7 @@ theorem byte_read {r : Std.Array Std.U8 24#usize} {i : Std.Usize} {b} (h : Array
   exact (same h).symm
 
 omit [Calls σ] in
-theorem row_hashed {rows : bald_input_scan.rows.Rows (σ := σ)} {index r m seen} (h : bald_input_scan.rows.Rows.row rows index r = ok (.Ok (m,seen))) : Hashed rows.keys rows.strtab (nameOf r) m := by
+theorem row_hashed {rows : bald_input_scan.rows.Rows (σ := σ)} {index r m seen check} (h : bald_input_scan.rows.Rows.row rows index r check = ok (.Ok (m,seen))) : Hashed rows.keys rows.strtab (nameOf r) m := by
   unfold bald_input_scan.rows.Rows.row at h
   peel h with a0 b0
   peel h with a1 b1
@@ -84,11 +84,13 @@ theorem fill_hashed {rows : bald_input_scan.rows.Rows (σ := σ)} {records slots
     obtain ⟨yes,_⟩ | ⟨_,no⟩ := tested whole
     · exact congrArg UScalar.val yes
     · exact (failed no).elim
+  peel h with _size _div
+  peel h with _check _checked
   unfold bald_input_scan.rows.Rows.fill_loop at h
   let Good (n : Nat) (out : List GsymMeta) : Prop := out.length = records.val.length ∧
     ∀ j < n, ∃ r m, records.val[j]? = some r ∧ out[j]? = some m ∧ Hashed rows.keys rows.strtab (nameOf r) m
-  have more {n : Std.Usize} {s t : Slice GsymMeta} {a r m} (old : Good n.val s.val) (at_ : Slice.index_usize records n = ok a)
-      (made : bald_input_scan.rows.Rows.row rows n a = ok r) (is : r = .Ok m) (put : Slice.update s n m.1 = ok t) : Good (n.val+1) t.val := by
+  have more {n : Std.Usize} {s t : Slice GsymMeta} {a r m check} (old : Good n.val s.val) (at_ : Slice.index_usize records n = ok a)
+      (made : bald_input_scan.rows.Rows.row rows n a check = ok r) (is : r = .Ok m) (put : Slice.update s n m.1 = ok t) : Good (n.val+1) t.val := by
     subst is
     obtain ⟨lt,is⟩ := slot_ok put
     refine ⟨by rw [is]; simpa using old.1,fun j below => ?_⟩

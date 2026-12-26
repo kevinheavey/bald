@@ -113,8 +113,9 @@ const LARGE_LINK: usize = 96 << 20;
 fn input_bytes(opts: &Options) -> u64 {
     let size = |path: &std::path::Path| {
         use std::io::Read as _;
+        // Opening a FIFO here would take its bytes from the input's own read.
+        let size = std::fs::metadata(path).ok().filter(std::fs::Metadata::is_file)?.len();
         let mut file = std::fs::File::open(path).ok()?;
-        let size = file.metadata().ok()?.len();
         let mut magic = [0; bald_ar::THIN_MAGIC.len()];
         let thin = file.read_exact(&mut magic).is_ok() && magic == bald_ar::THIN_MAGIC;
         Some(if thin { u64::MAX } else { size })

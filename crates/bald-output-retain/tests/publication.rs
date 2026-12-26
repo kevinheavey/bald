@@ -29,7 +29,7 @@ fn retain_the_published_generation_or_decline_a_conflicting_writer() {
         }
         bald_test_support_par::par(|par| retain_sealed(par, &output, &cache, seal, &[], snapshot));
         std::fs::remove_file(&output).unwrap();
-        let kept = bald_test_support_par::par(|par| restore(par, &output, &cache, expected));
+        let kept = bald_test_support_par::par(|par| restore(par, None, &output, &cache, expected));
         match method {
             Some("read lease" | "read lease beside the seal") => assert_eq!(kept, !edit),
             Some("reflink") => assert!(kept),

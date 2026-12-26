@@ -29,17 +29,16 @@ theorem idle (p : Parse) (t : Str) (off : p.active = false) : Parse.word_bytes p
   simp only [Parse.word_bytes,off,Bool.false_eq_true,ite_false]
 
 /-- One token gives back its bytes and counts once. A NUL is refused. -/
-theorem bytes_exact (p : Parse) (t : Str) (m bs : List Std.U8) (known : m = mark ∨ m = whole) (is : Slice.val t = m ++ digits bs)
-    (h : Noted p t true) (room : p.consumed.val < Std.Usize.max) :
-    if 0#u8 ∈ bs then ∃ e, Parse.bytes p t = ok (.Err e,p) else
-      ∃ (w : alloc.vec.Vec Std.U8) (c : Std.Usize), Parse.bytes p t = ok (.Ok (some w),{ p with consumed := c }) ∧ w.val = bs ∧
+theorem decode_exact (p : Parse) (t : Str) (m bs : List Std.U8) (known : m = mark ∨ m = whole) (is : Slice.val t = m ++ digits bs)
+    (room : p.consumed.val < Std.Usize.max) :
+    if 0#u8 ∈ bs then ∃ e, Parse.decode p t = ok (.Err e,p) else
+      ∃ (w : alloc.vec.Vec Std.U8) (c : Std.Usize), Parse.decode p t = ok (.Ok w,{ p with consumed := c }) ∧ w.val = bs ∧
         c.val = p.consumed.val + 1 := by
-  obtain ⟨on,i,run,out⟩ := h
   obtain ⟨⟨a1,a2⟩,-⟩ := markers
   have cut : ∃ r : Str, Slice.val r = digits bs ∧
       (do
         let o ← core.str.Str.strip_prefix core.str.pattern.PatternStr t FILE
-        core.option.Option.or_else Parse.bytes.closure.Insts.CoreOpsFunctionFnOnceTupleOptionShared2Str o t) = ok (some r) := by
+        core.option.Option.or_else Parse.decode.closure.Insts.CoreOpsFunctionFnOnceTupleOptionShared2Str o t) = ok (some r) := by
     refine ⟨Str.dropBytes t m.length,by simp [Str.dropBytes,is],?_⟩
     rw [strip_str,bind_ok]
     rcases known with rfl | rfl
@@ -49,24 +48,23 @@ theorem bytes_exact (p : Parse) (t : Str) (m bs : List Std.U8) (known : m = mark
     · have here : whole <+: Slice.val t := by rw [is]; exact List.prefix_append ..
       have : ¬ Slice.val FILE <+: Slice.val t := fun k => (List.prefix_or_prefix_of_prefix k here).elim a1 a2
       rw [ite_eq_right this]
-      simp only [core.option.Option.or_else,Parse.bytes.closure.Insts.CoreOpsFunctionFnOnceTupleOptionShared2Str.call_once,strip_str]
+      simp only [core.option.Option.or_else,Parse.decode.closure.Insts.CoreOpsFunctionFnOnceTupleOptionShared2Str.call_once,strip_str]
       exact congrArg ok (ite_eq_left here)
   obtain ⟨r,rv,cut⟩ := cut
   obtain ⟨c,add,addw,cv⟩ := Straight.plusSize p.consumed 1#usize (by simp; omega)
-  have start : Parse.bytes p t = (do
+  have start : Parse.decode p t = (do
       let r1 ← payload_bytes r
       let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
       match cf1 with
       | core.ops.control_flow.ControlFlow.Continue val1 =>
-        ok (core.result.Result.Ok (some val1), { p with consumed := c })
+        ok (core.result.Result.Ok val1, { p with consumed := c })
       | core.ops.control_flow.ControlFlow.Break residual =>
         let r2 ← core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-            (Option (alloc.vec.Vec Std.U8)) (core.convert.FromSame String) residual
+            (alloc.vec.Vec Std.U8) (core.convert.FromSame String) residual
         ok (r2, p)) := by
-    unfold Parse.bytes
+    unfold Parse.decode
     rw [strip_str,bind_ok] at cut
-    rw [ite_eq_left on]
-    simp only [ite_true,run,bind_ok,look,out,strip_str,cut,core.option.Option.ok_or,core.result.Result.Insts.CoreOpsTry.branch,add,addw,lift]
+    simp only [bind_ok,strip_str,cut,core.option.Option.ok_or,core.result.Result.Insts.CoreOpsTry.branch,add,addw,lift]
     rfl
   have read := payload_exact r bs rv
   rw [start]
@@ -80,6 +78,26 @@ theorem bytes_exact (p : Parse) (t : Str) (m bs : List Std.U8) (known : m = mark
     rw [ite_eq_right nul] at read
     obtain ⟨w,read,wv⟩ := read
     exact ⟨w,c,by simp only [read,bind_ok,core.result.Result.Insts.CoreOpsTry.branch],wv,by simpa using cv⟩
+
+theorem bytes_exact (p : Parse) (t : Str) (m bs : List Std.U8) (known : m = mark ∨ m = whole) (is : Slice.val t = m ++ digits bs)
+    (h : Noted p t true) (room : p.consumed.val < Std.Usize.max) :
+    if 0#u8 ∈ bs then ∃ e, Parse.bytes p t = ok (.Err e,p) else
+      ∃ (w : alloc.vec.Vec Std.U8) (c : Std.Usize), Parse.bytes p t = ok (.Ok (some w),{ p with consumed := c }) ∧ w.val = bs ∧
+        c.val = p.consumed.val + 1 := by
+  obtain ⟨on,i,run,out⟩ := h
+  have read := decode_exact p t m bs known is room
+  unfold Parse.bytes
+  simp only [on,ite_true,run,bind_ok,look,out]
+  split
+  · next nul =>
+    rw [ite_eq_left nul] at read
+    obtain ⟨e,read⟩ := read
+    exact ⟨e,by simp [read,core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame]⟩
+  · next nul =>
+    rw [ite_eq_right nul] at read
+    obtain ⟨w,c,read,wv,cv⟩ := read
+    exact ⟨w,c,by simp [on,read,core.result.Result.Insts.CoreOpsTry.branch],wv,cv⟩
 
 /-- An option that claims a word reads its text and its native bytes together, wherever it starts to read. The words
 that hold the same text without being native are not `Noted`. -/

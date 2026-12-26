@@ -15,13 +15,35 @@ pub fn kept(
         return Ok(());
     };
     let mut dropped: FxHashSet<&[u8]> = FxHashSet::default();
-    let edited = || changed.iter().filter(|c| c.old.present.is_none() && c.old.was.is_none());
-    for c in edited() {
+    // A definition that lost or was collected can be absent from the
+    // image. Patches retain its spelling, the first link only its key.
+    let mut cached = FxHashSet::default();
+    for c in changed.iter().filter(|c| c.old.present.is_none() && c.old.was.is_none()) {
         dropped.extend(c.old.globals.keys().map(Vec::as_slice));
+        if let Some(record) = shelf.state.and_then(|s| s.objects.iter().find(|o| o.key == c.key)) {
+            let names = record.names.iter().map(|name| &name.name).chain(&record.spare);
+            for name in names {
+                if !dropped.contains(name.as_slice()) && script.exact_global_node(name).is_some() {
+                    dropped.insert(name);
+                }
+            }
+        } else if let Some(entry) = bald_elf_replace_old::recorded(par, shelf.loaded, &c.key) {
+            let definitions = entry
+                .meta()
+                .iter()
+                .filter(|m| m.flags & (1 << 20 | bald_input_types::GsymMeta::REPLACE_FULL_LINK) != 0);
+            cached.extend(definitions.map(|m| (m.len, m.h, m.c)));
+        }
     }
-    // The image does not have a definition that the link collected.
-    let before = crate::named::defined_before(par, shelf, edited().map(|c| c.key.as_str()));
-    dropped.extend(script.exact_globals().map(|(name, ..)| name).filter(|name| before(name)));
+    if let Some(longest) = cached.iter().map(|&(len, ..)| len as usize).max() {
+        // Only the literal global spellings matter here. Looking up
+        // which version owns each of a large dylib's exports is costly.
+        let patterns = script.nodes().iter().flat_map(|node| node.patterns(false, false));
+        let exact = patterns.filter_map(|pattern| pattern.exact_name());
+        dropped.extend(
+            exact.filter(|name| name.len() <= longest && cached.contains(&bald_input_name::name_key(shelf.keys, name))),
+        );
+    }
     for c in changed {
         for (i, symbol) in c.object.symbols.iter().enumerate() {
             if symbol.binding() != STB_LOCAL && symbol.shndx != u32::from(SHN_UNDEF) {

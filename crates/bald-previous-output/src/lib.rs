@@ -52,9 +52,10 @@ impl AuthoritativeOutput {
 /// format's links can (they give the cache session a rollback).
 pub fn previous_output(cache: CacheCommit<'_>) -> Option<PreviousOutput> {
     let output = cache.output_path()?;
-    let current = bald_input_cache_io::stat_path(output)
-        .map(|(_, identity)| identity)
-        .or_else(|| cache.read().rollback().and_then(|_| bald_output_renamed::previous_identity(output)));
+    let current = bald_input_cache_io::stat_path(output).map(|(_, identity)| identity).or_else(|| {
+        let finds = cache.read().rollback().is_some_and(bald_output_renamed::Rollback::finds_renamed);
+        finds.then(|| bald_output_renamed::previous_identity(output)).flatten()
+    });
     // A cold link disowns the cache it found: the mark it left is newer.
     if let Some(previous) = cache.read().loaded().and_then(|loaded| AuthoritativeOutput::recorded(loaded, current)) {
         return Some(previous);

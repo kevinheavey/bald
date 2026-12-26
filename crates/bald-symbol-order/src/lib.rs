@@ -1,6 +1,7 @@
 //! LLD's diagnostics for symbol-ordering names with no surviving input section.
 use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_placement::Placement;
+use bald_name_table::KeyedMap;
 use bald_par::Par;
 use bald_resolve_types::{Definition, Resolution};
 use rayon::prelude::*;
@@ -19,7 +20,7 @@ pub fn collect(
 ) -> Vec<InputSectionId> {
     // lld reads each name once, at its first line, warning about repeats
     // under --warn-symbol-ordering.
-    let mut rank: FxHashMap<&[u8], usize> = FxHashMap::with_capacity_and_hasher(symbol_order.len(), Default::default());
+    let mut rank: KeyedMap<&[u8], usize> = KeyedMap::with_capacity_and_hasher(symbol_order.len(), Default::default());
     let mut names: Vec<&[u8]> = Vec::with_capacity(symbol_order.len());
     for name in symbol_order.iter() {
         if rank.contains_key(name) {

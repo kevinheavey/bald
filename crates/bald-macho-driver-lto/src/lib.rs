@@ -110,6 +110,10 @@ pub fn run_lto<'link>(
     // The native names generated code refers to, which keep what they reach.
     let mut generated_uses = FxHashSet::<Vec<u8>>::default();
     let mut selected_before = false;
+    // An archive member that only generated code needs changes nothing LLVM is
+    // given: the next round then uses the same objects again.
+    let mut last = bald_llvm_lto_policy::last::Last::default();
+    let mut last_objects = Vec::<&'link [u8]>::new();
     loop {
         select_bitcode_archive_members(
             par,
@@ -294,11 +298,12 @@ pub fn run_lto<'link>(
                         visible: &visible,
                         interposable: &interposable,
                     },
+                    (!reports).then_some(&mut last),
                 ),
                 // Keep native definitions external for final arbitration.
                 None => {
                     let keep = visible.iter().chain(&native);
-                    compilation.compile_liblto(&keep.map(|name| name.as_bytes()).collect::<Vec<_>>())
+                    compilation.compile_liblto(&keep.map(|name| name.as_bytes()).collect::<Vec<_>>()).map(Some)
                 }
             }
             .map_err(|error| {
@@ -317,22 +322,28 @@ pub fn run_lto<'link>(
                 named.flatten().unwrap_or(error)
             })?
         };
+        // Each round's objects have their own addresses, which identify them.
+        last_objects = objects
+            .unwrap_or_else(|| last_objects.iter().map(|object| object.to_vec()).collect())
+            .into_iter()
+            .map(|object| input_context.storage().retain(object).as_slice())
+            .collect();
+        let objects = &last_objects;
         for warning in lto.take_warnings() {
             diagnostics.warn(format_args!("{warning}"));
         }
         // An index-only link may still emit a regular native object.
         if index_only {
             if let Some(path) = &request.options.object_path_lto {
-                let bytes = objects.into_iter().next().context("missing regular LTO object")?;
+                let bytes = *objects.first().context("missing regular LTO object")?;
                 let path = bald_llvm_lto_types::ObjectOrdinal(0).macho_path(path, false);
-                state.lto_objects.push((path, input_context.storage().retain(bytes).as_slice()));
+                state.lto_objects.push((path, bytes));
             }
             return Ok(());
         }
         // ld64.lld writes the final task's module for --lto-emit-llvm.
         if settings.adapter.emit_llvm {
-            let last = objects.into_iter().last().context("LTO emitted no bitcode")?;
-            state.lto_emitted = Some(input_context.storage().retain(last).as_slice());
+            state.lto_emitted = Some(*objects.last().context("LTO emitted no bitcode")?);
             return Ok(());
         }
         let multiple = objects.len() > 1;
@@ -343,8 +354,7 @@ pub fn run_lto<'link>(
             let modules = &state.bitcode;
             assembly.get_or_init(|| visibility::assembly_definitions(modules, &lto)).contains(name)
         };
-        for (i, object) in objects.into_iter().enumerate() {
-            let generated = input_context.storage().retain(object).as_slice();
+        for (i, &generated) in objects.iter().enumerate() {
             let path = request
                 .options
                 .object_path_lto

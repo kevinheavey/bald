@@ -36,6 +36,9 @@ pub fn reports_modules(option: &str) -> bool {
         "-pass-remarks",
         "-print-",
         "-debug-pass",
+        "-debug-counter",
+        "-debug-only",
+        "-opt-bisect-",
         "-stats",
         "-time-passes",
         "-info-output-file",
@@ -50,8 +53,14 @@ mod tests {
 
     #[test]
     fn options_that_report_on_modules_are_told_from_code_generation() {
-        for option in ["-pass-remarks=inline", "--time-passes", "-info-output-file=f", "dwo_dir=d", "-print-after-all"]
-        {
+        for option in [
+            "-pass-remarks=inline",
+            "--time-passes",
+            "-info-output-file=f",
+            "dwo_dir=d",
+            "-print-after-all",
+            "-opt-bisect-limit=9",
+        ] {
             assert!(reports_modules(option), "{option}");
         }
         for option in ["-inline-threshold=5", "-mattr=+avx2", "O2", "-function-sections"] {

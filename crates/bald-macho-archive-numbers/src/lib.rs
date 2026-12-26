@@ -114,10 +114,11 @@ impl<'m, 'a> Definitions<'m, 'a> {
     }
 
     fn name(&self, place: usize) -> &'m ArchiveName<'a> {
-        let mut member = self.owners[place / BLOCK] as usize;
-        while self.starts[member + 1] as usize <= place {
-            member += 1;
-        }
+        let first = self.owners[place / BLOCK] as usize;
+        let ends = &self.starts[first + 1..];
+        // Only members without definitions can put the end further away.
+        let near = ends.iter().take(BLOCK).position(|&end| end as usize > place);
+        let member = first + near.unwrap_or_else(|| ends.partition_point(|&end| end as usize <= place));
         &self.members[member][place - self.starts[member] as usize]
     }
 }
@@ -240,5 +241,40 @@ fn shards_number_names_as_one_pass_does() {
             assert_eq!(one.id(&name), many.id(&name));
             assert_eq!(one.id(&name), one.names.iter().position(|other| *other == name));
         }
+    });
+}
+
+#[test]
+fn places_beyond_members_without_definitions_have_their_names() {
+    let texts: Vec<String> = (0..2_000).map(|index| format!("_name{index}")).collect();
+    let mut names = texts.iter().map(|text| ArchiveName::new(text.as_bytes()));
+    let mut members = Vec::new();
+    for (size, empty) in [(1, 62), (1, 63), (1, 64), (1, 65), (3, 1_000), (63, 0), (1, 200), (200, 64), (1, 1), (90, 7)]
+    {
+        members.push(names.by_ref().take(size).collect::<Vec<_>>());
+        members.resize(members.len() + empty, Vec::new());
+    }
+    let members: Vec<&[_]> = members.iter().map(Vec::as_slice).collect();
+    let definitions = Definitions::new(&members).unwrap();
+    let all: Vec<_> = members.iter().copied().flatten().collect();
+    assert_eq!(definitions.count(), all.len());
+    for (place, name) in all.into_iter().enumerate() {
+        assert!(std::ptr::eq(definitions.name(place), name));
+    }
+}
+
+#[test]
+fn members_without_definitions_are_not_walked_for_every_name() {
+    // Slow if every shared name walks past them.
+    const COUNT: usize = 100_000;
+    let texts: Vec<String> = (0..20).map(|index| format!("_name{index}")).collect();
+    let shared: Vec<_> = texts.iter().map(|text| ArchiveName::new(text.as_bytes())).collect();
+    let mut members = vec![&shared[..1]];
+    members.resize(COUNT, &[]);
+    members.resize(2 * COUNT, &shared);
+    bald_test_support_par::par(|par| {
+        let numbers = Numbers::new(par, &members).unwrap();
+        assert!(numbers.names == shared);
+        assert_eq!(numbers.definers[..2], [0, COUNT]);
     });
 }

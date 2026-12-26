@@ -1,4 +1,5 @@
 use anyhow::{Context, Result, ensure};
+use rustc_hash::FxHashSet;
 
 /// lld-link's `/STUB:file`, which must be a DOS program of 64 bytes or
 /// more, as link.exe requires.
@@ -43,6 +44,7 @@ pub fn section_layout(
 ) -> Result<Vec<Vec<u8>>> {
     let text = contents.with_context(|| format!("could not open {}", path.display()))?;
     let mut names: Vec<Vec<u8>> = Vec::new();
+    let mut seen = FxHashSet::default();
     let mut offset = 0;
     for end in memchr::memchr_iter(b'\n', &text).chain(std::iter::once(text.len())) {
         let line = &text[offset..end];
@@ -57,15 +59,15 @@ pub fn section_layout(
             continue;
         }
         // An internal literal space starts a suffix; an internal tab does not.
-        let name = line[..memchr::memchr(b' ', line).unwrap_or(line.len())].to_vec();
-        if names.contains(&name) {
+        let name = &line[..memchr::memchr(b' ', line).unwrap_or(line.len())];
+        if !seen.insert(name) {
             warnings.push(
-                format!("duplicate section '{}' in section layout file, ignoring", String::from_utf8_lossy(&name))
+                format!("duplicate section '{}' in section layout file, ignoring", String::from_utf8_lossy(name))
                     .into(),
             );
             continue;
         }
-        names.push(name);
+        names.push(name.to_vec());
     }
     Ok(names)
 }

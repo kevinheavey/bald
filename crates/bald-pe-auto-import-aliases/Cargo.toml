@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+bald-name-table.workspace = true
 rustc-hash.workspace = true
 bald-par.workspace = true
 rayon.workspace = true

@@ -51,6 +51,18 @@ defines is known only from the bitcode's symbol table and the generated
 object: such a name keeps the object's `.private_extern`, and is never assumed
 to be within PC-relative reach, since it can be absolute.
 
+An archive member loaded for generated code (a stack probe such as
+`__chkstk`, `__divti3`) also starts another round in PE and Mach-O links, since
+the native definitions it brings may change what LLVM should do. Each round
+works out the resolution of every bitcode symbol again, but LLVM runs only if
+its input changed: the modules, the COMDATs kept and rejected, and the
+resolutions (`Compiler::run_after`). Otherwise the last round's objects are
+used again. Two cases still compile twice. In a PE ThinLTO link, a name that
+one generated object takes from another counts as visible in the next round, and
+LLVM may then treat a variable differently. libLTO's C API, used where no
+helper matches, prints messages that a skipped compilation would not repeat.
+Links that save intermediate files or ask LLVM for reports compile again too.
+
 See the [Mach-O and PE LTO compatibility notes](compatibility.md#llvm-lto-mach-o-and-pe)
 and the [WebAssembly LTO guide](../crates/bald-wasm/LTO.md) for backend selection.
 

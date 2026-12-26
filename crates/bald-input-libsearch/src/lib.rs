@@ -6,7 +6,9 @@
 //! enough is listed once instead. A name absent from a listing cannot be
 //! opened there, so only listed candidates are confirmed with the original
 //! probe. Listing a large system directory costs about a millisecond, so
-//! the few libraries of an ordinary link keep probing directly.
+//! the few libraries of an ordinary link keep probing directly. Missing
+//! directories answer from an empty listing. Repeated directories can
+//! reuse the misses of an earlier visit in the same search.
 //!
 //! As in GNU ld, a found library built for another target is skipped and
 //! the search goes on. Object probes read only ELF headers; library scripts
@@ -137,6 +139,10 @@ impl Target {
             return None;
         }
         let physical = context.map_or(Cow::Borrowed(path), |context| context.resolve(path));
+        // Opening a FIFO here would take its bytes from the input's own read.
+        if !physical.is_file() {
+            return None;
+        }
         let file = std::fs::File::open(physical).ok()?;
         Self::of_open_file(path, file, depth, big, context, dependencies, None)
     }
@@ -234,10 +240,58 @@ pub struct LibrarySearch<'a> {
     first: usize,
     defaults: Once<Option<Box<LibrarySearch<'static>>>>,
     target: Option<Target>,
-    listings: Vec<Once<Option<FxHashSet<OsString>>>>,
-    probes: Vec<AtomicUsize>,
+    checks: Vec<Checks>,
     /// This is another search's [`LibrarySearch::other_width`].
     widened: bool,
+}
+
+#[derive(Default)]
+struct Checks {
+    repeated: bool,
+    listing: Once<Option<FxHashSet<OsString>>>,
+    probes: AtomicUsize,
+}
+
+impl Checks {
+    fn absent(&self, context: &InputContext<'_>, dir: &Path, file: &OsStr) -> bool {
+        // An empty -L resolves relative to / or . instead. Exact names can
+        // also contain paths that a listing of this directory cannot answer.
+        let bytes = file.as_encoded_bytes();
+        if dir.as_os_str().is_empty() || matches!(bytes, b"" | b"." | b"..") || bytes.contains(&b'/') {
+            return false;
+        }
+        let missing =
+            |listing: &Option<FxHashSet<OsString>>| listing.as_ref().is_some_and(|names| !names.contains(file));
+        if let Some(listing) = self.listing.get() {
+            return missing(listing);
+        }
+        let probes = self.probes.fetch_add(1, Ordering::Relaxed);
+        if probes < LIST_AFTER_PROBES {
+            // Search paths often name optional directories that do not
+            // exist. One stat after the first few probes can settle every
+            // remaining name, without listing a large directory early.
+            #[cfg(unix)]
+            if probes == 3
+                && std::fs::metadata(context.resolve(dir)).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+            {
+                let _ = self.listing.set(Some(FxHashSet::default()));
+                return true;
+            }
+            return false;
+        }
+        missing(self.listing.get_or_init(|| {
+            let entries = std::fs::read_dir(context.resolve(dir)).ok()?;
+            // A partial listing cannot establish absence.
+            entries.map(|entry| entry.ok().map(|entry| entry.file_name())).collect()
+        }))
+    }
+}
+
+/// Facts about one -l search, including probes from the default directories.
+#[derive(Default)]
+struct Misses {
+    absent: Vec<PathBuf>,
+    incompatible: bool,
 }
 
 impl<'a> LibrarySearch<'a> {
@@ -265,19 +319,17 @@ impl<'a> LibrarySearch<'a> {
     /// Append a parser-discovered directory without invalidating earlier caches.
     pub fn push_dir(&mut self, dir: PathBuf) {
         self.dirs.to_mut().push(dir);
-        self.listings.push(Once::new());
-        self.probes.push(AtomicUsize::new(0));
+        self.checks.push(Checks::default());
     }
     fn from_dirs(dirs: Cow<'a, [PathBuf]>) -> Self {
-        Self {
-            listings: dirs.iter().map(|_| Once::new()).collect(),
-            probes: dirs.iter().map(|_| AtomicUsize::new(0)).collect(),
-            first: dirs.len(),
-            dirs,
-            target: None,
-            defaults: Once::new(),
-            widened: false,
-        }
+        // The same exact spelling has the same candidates. Avoid building
+        // a set on the short search paths of most links.
+        let mut seen = FxHashSet::default();
+        let checks = dirs
+            .iter()
+            .map(|dir| Checks { repeated: dirs.len() >= 16 && !seen.insert(dir.as_os_str()), ..Checks::default() })
+            .collect();
+        Self { checks, first: dirs.len(), dirs, target: None, defaults: Once::new(), widened: false }
     }
     fn defaults(&self, context: &InputContext<'_>) -> Option<&LibrarySearch<'static>> {
         let target = self.target;
@@ -335,29 +387,28 @@ impl<'a> LibrarySearch<'a> {
         }
     }
 
-    fn probe_compatible(
-        &self,
-        par: &bald_par::Par,
-        context: &InputContext<'_>,
-        path: PathBuf,
-        name: &str,
-    ) -> Result<PathBuf, PathBuf> {
-        self.probe_compatible_for(par, context, path, format_args!("-l{name}"))
-    }
-
     fn probe_compatible_for(
         &self,
         par: &bald_par::Par,
         context: &InputContext<'_>,
         path: PathBuf,
         searched: std::fmt::Arguments<'_>,
+        incompatible: &mut bool,
     ) -> Result<PathBuf, PathBuf> {
         let Some(target) = self.target.filter(|_| skips_incompatible(context)) else {
             return probe(context, path);
         };
-        // GNU compatibility already needs an open file. A successful open
-        // also proves existence, avoiding a separate stat for every library.
-        let mut found = match std::fs::File::open(context.resolve(&path)) {
+        let physical = context.resolve(&path);
+        // Opening a FIFO here would take its bytes from the library's own read.
+        #[cfg(unix)]
+        let opened = match std::fs::metadata(&physical) {
+            Ok(file) if std::os::unix::fs::FileTypeExt::is_fifo(&file.file_type()) => return Ok(path),
+            Ok(_) => std::fs::File::open(physical),
+            Err(error) => Err(error),
+        };
+        #[cfg(not(unix))]
+        let opened = std::fs::File::open(physical);
+        let mut found = match opened {
             Ok(mut file) => {
                 let mut head = [0; 20];
                 match file.read_exact(&mut head) {
@@ -392,6 +443,7 @@ impl<'a> LibrarySearch<'a> {
             }
         };
         if !taken {
+            *incompatible = true;
             self.skip(par, context, &path, searched, &dependencies);
             return Err(path);
         }
@@ -407,32 +459,34 @@ impl<'a> LibrarySearch<'a> {
         index: usize,
         file: &OsStr,
         name: &str,
-        absent: &mut Vec<PathBuf>,
-    ) -> Result<PathBuf, PathBuf> {
+        misses: &mut Misses,
+    ) -> Option<PathBuf> {
+        // A hit would have ended this search. The earlier visits already
+        // recorded the missing files. Keep every attempt for --verbose and
+        // every warning about an incompatible library.
+        let checks = &self.checks[index];
+        if checks.repeated && !input_context.verbose() && !misses.incompatible {
+            return None;
+        }
         let dir = &self.dirs[index];
         // An empty -L argument is the root directory for BFD and the current directory for LLD.
-        let path = if input_context.lld() {
-            bald_input_selection::elf_candidate_path(dir, file)
-        } else {
-            gnu_candidate_path(dir, file)
-        };
-        let listed = self.listings[index].get().is_some()
-            || self.probes[index].fetch_add(1, Ordering::Relaxed) >= LIST_AFTER_PROBES;
-        if listed && !file.as_encoded_bytes().contains(&b'/') {
-            let listing = self.listings[index].get_or_init(|| {
-                std::fs::read_dir(input_context.resolve(dir))
-                    .ok()
-                    .map(|entries| entries.filter_map(|entry| entry.ok().map(|entry| entry.file_name())).collect())
-            });
-            if listing.as_ref().is_some_and(|names| !names.contains(file)) {
-                if input_context.verbose() {
-                    let _ = writeln!(std::io::stderr(), "bald: attempt to open {} failed", path.display());
-                }
-                absent.push(path.clone());
-                return Err(path);
+        let path = || {
+            if input_context.lld() {
+                bald_input_selection::elf_candidate_path(dir, file)
+            } else {
+                gnu_candidate_path(dir, file)
             }
+        };
+        if checks.absent(input_context, dir, file) {
+            if input_context.verbose() {
+                let _ = writeln!(std::io::stderr(), "bald: attempt to open {} failed", path().display());
+            }
+            if input_context.cache_recorder().captures_inputs() {
+                misses.absent.push(path());
+            }
+            return None;
         }
-        self.probe_compatible(par, input_context, path, name)
+        self.probe_compatible_for(par, input_context, path(), format_args!("-l{name}"), &mut misses.incompatible).ok()
     }
 
     /// Every directory to search in order.
@@ -459,12 +513,12 @@ impl<'a> LibrarySearch<'a> {
     ) -> Result<PathBuf> {
         // Names a directory's listing proves absent are noted together
         // once the search ends.
-        let mut absent = Vec::new();
+        let mut misses = Misses::default();
         let found =
             bald_input_selection::find(self.places(context), name, static_mode, |(search, index), file: &str| {
-                search.candidate(par, context, index, OsStr::new(file), name, &mut absent).ok()
+                search.candidate(par, context, index, OsStr::new(file), name, &mut misses)
             });
-        cache::note_misses(context.cache_recorder(), &absent);
+        cache::note_misses(context.cache_recorder(), &misses.absent);
         let found = found.or_else(|| self.other_width(context)?.find(par, context, name, static_mode).ok());
         found.ok_or_else(|| missing_library(context, name, static_mode))
     }
@@ -495,12 +549,12 @@ impl<'a> LibrarySearch<'a> {
             return self.find(par, context, name, static_mode);
         }
         let display_name = name.to_string_lossy();
-        let mut absent = Vec::new();
+        let mut misses = Misses::default();
         let found =
             bald_input_selection::find_native(self.places(context), name, static_mode, |(search, index), file| {
-                search.candidate(par, context, index, file, &display_name, &mut absent).ok()
+                search.candidate(par, context, index, file, &display_name, &mut misses)
             });
-        cache::note_misses(context.cache_recorder(), &absent);
+        cache::note_misses(context.cache_recorder(), &misses.absent);
         found.ok_or_else(|| missing_library(context, &display_name, static_mode))
     }
 }
@@ -598,7 +652,7 @@ impl LibrarySearch<'_> {
         if context.lld() {
             return probe(context, path);
         }
-        self.probe_compatible_for(par, context, path, format_args!("{}", name.display()))
+        self.probe_compatible_for(par, context, path, format_args!("{}", name.display()), &mut false)
     }
 
     /// Resolve a relative script input, returning whether we reached
@@ -719,7 +773,9 @@ fn infer_format(context: &bald_input_load::InputContext<'_>, inputs: &[bald_args
                 }
             };
             let mut head = [0u8; 20];
-            std::fs::File::open(context.resolve(path)).ok()?.read_exact(&mut head).ok()?;
+            let physical = context.resolve(path);
+            // Opening a FIFO here would take its bytes from the input's own read.
+            physical.is_file().then(|| std::fs::File::open(physical).ok()).flatten()?.read_exact(&mut head).ok()?;
             if !head.starts_with(b"\x7fELF") {
                 return None;
             }
@@ -815,6 +871,65 @@ mod tests {
     }
 
     #[test]
+    fn search_misses_keep_the_first_path_and_repeat_observable_probes() {
+        let root = tempfile::tempdir().unwrap();
+        let first = root.path().join("first");
+        let last = root.path().join("last");
+        std::fs::create_dir(&first).unwrap();
+        std::fs::create_dir(&last).unwrap();
+        let missing = root.path().join("absent");
+        let mut dirs = vec![missing.clone(); 16];
+        dirs.push(first.clone());
+        dirs.push(missing);
+        dirs.push(first.clone());
+        dirs.push(last.clone());
+        std::fs::write(first.join("libfoo.so"), b"OUTPUT_FORMAT(elf32-i386)\nGROUP(x.o)").unwrap();
+        std::fs::write(last.join("libfoo.a"), b"!<arch>\n").unwrap();
+        std::fs::write(last.join("libbar.a"), b"!<arch>\n").unwrap();
+        let storage = LinkStorage::new();
+        for verbose in [false, true] {
+            let context = InputContext::new(&storage, cache::CacheRecorder::disabled(), false, verbose, None);
+            let search = LibrarySearch::new(&dirs).with_target(Some(Target([2, 1, 62, 0])));
+            let find = |name| bald_test_support_par::par(|par| search.find(par, &context, name, false)).unwrap();
+            assert_eq!(find("bar"), last.join("libbar.a"));
+            let count = || search.checks[18].probes.load(Ordering::Relaxed);
+            assert_eq!(count(), if verbose { 2 } else { 0 });
+            // A second incompatible candidate gets its warning too.
+            let before = count();
+            assert_eq!(find("foo"), last.join("libfoo.a"));
+            assert_eq!(count(), before + 2);
+            // This search starts afresh and can skip the repeat again.
+            let before = count();
+            assert_eq!(find(":libbar.a"), last.join("libbar.a"));
+            assert_eq!(count(), before + usize::from(verbose));
+            assert_eq!(search.all_dirs(&context).collect::<Vec<_>>(), dirs.iter().collect::<Vec<_>>());
+        }
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn missing_directories_give_no_answers_for_paths_or_later_links() {
+        let root = tempfile::tempdir().unwrap();
+        let dirs = [root.path().join("optional")];
+        let storage = LinkStorage::new();
+        let context = InputContext::new(&storage, cache::CacheRecorder::disabled(), false, false, None);
+        let search = LibrarySearch::new(&dirs);
+        let checks = &search.checks[0];
+        for _ in 0..8 {
+            let _ = checks.absent(&context, &dirs[0], OsStr::new("libmissing.so"));
+        }
+        assert!(checks.absent(&context, &dirs[0], OsStr::new("libnew.so")));
+        assert!(!checks.absent(&context, &dirs[0], OsStr::new("sub/libnew.so")));
+        assert!(!checks.absent(&context, &dirs[0], OsStr::new("..")));
+
+        std::fs::create_dir(&dirs[0]).unwrap();
+        let new = dirs[0].join("libnew.so");
+        std::fs::write(&new, []).unwrap();
+        let again = LibrarySearch::new(&dirs);
+        assert_eq!(bald_test_support_par::par(|par| again.find(par, &context, "new", false)).unwrap(), new);
+    }
+
+    #[test]
     fn listings_match_stat_probing() {
         let root = tempfile::tempdir().unwrap();
         let mut dirs = Vec::new();
@@ -849,7 +964,7 @@ mod tests {
                     }
                 }
             }
-            assert!(search.listings.iter().any(|listing| listing.get().is_some()));
+            assert!(search.checks.iter().any(|check| check.listing.get().is_some()));
         }
     }
 }

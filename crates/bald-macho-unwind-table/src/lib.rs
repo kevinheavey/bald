@@ -182,9 +182,17 @@ pub fn decode(section: &[u8]) -> Option<(Vec<UnwindEntry>, Vec<u32>, u32)> {
             return None;
         }
         let first = at + usize::from(read_u16_le(section, at + 4)?);
-        for entry in 0..usize::from(read_u16_le(section, at + 6)?) {
-            let func_off = read_u32_le(section, first + entry * 8)?;
-            let encoding = read_u32_le(section, first + entry * 8 + 4)?;
+        let count = usize::from(read_u16_le(section, at + 6)?);
+        let rows = section.get(first..first.checked_add(count * 8)?)?.as_chunks::<8>().0;
+        let row = |bytes: &[u8; 8]| {
+            let pair = u64::from_le_bytes(*bytes);
+            UnwindEntry { func_off: pair as u32, encoding: (pair >> 32) as u32, lsda_off: None }
+        };
+        if lsdas.peek().is_none() {
+            entries.extend(rows.iter().map(row));
+            continue;
+        }
+        for UnwindEntry { func_off, encoding, .. } in rows.iter().map(row) {
             while lsdas.next_if(|&(at, _)| at < func_off).is_some() {}
             let lsda_off = lsdas.next_if(|&(at, _)| at == func_off).map(|(_, lsda)| lsda);
             let lsda_off = lsda_off.filter(|_| encoding & bald_macho_types::UNWIND_HAS_LSDA != 0);

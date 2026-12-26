@@ -18,7 +18,7 @@ fn sparse_restorations_and_edits_preserve_the_cargo_peer() {
         let expected = bald_input_name::metadata_identity(&std::fs::metadata(&output).unwrap());
         bald_test_support_par::par(|par| bald_output_retain::retain(par, &output, &cache));
         std::fs::remove_file(&output).unwrap();
-        assert!(bald_test_support_par::par(|par| bald_output_retain::restore(par, &output, &cache, expected)));
+        assert!(bald_test_support_par::par(|par| bald_output_retain::restore(par, None, &output, &cache, expected)));
         let mut bytes = [0; 8];
         File::open(&output).unwrap().read_exact_at(&mut bytes, 123).unwrap();
         assert_eq!(&bytes, body);

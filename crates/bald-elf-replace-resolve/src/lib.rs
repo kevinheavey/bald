@@ -39,7 +39,7 @@ pub fn resolve<'a>(
     // Existing protected exports and those added by this edit.
     let mut guarded: FxHashSet<&[u8]> = (image.dynsym.into_iter())
         .flat_map(|table| {
-            image.elf.symbols(par, table).unwrap_or_default().into_iter().map(move |symbol| (table, symbol))
+            image.dynamic_symbols(par).unwrap_or_default().iter().copied().map(move |symbol| (table, symbol))
         })
         .filter(|(_, symbol)| symbol.shndx != u32::from(SHN_UNDEF) && symbol.visibility() == 3)
         .filter_map(|(table, symbol)| image.elf.symbol_name(table, symbol))
@@ -509,7 +509,7 @@ fn exported_thread_locals(
     machine: Machine,
 ) -> FxHashMap<Vec<u8>, (u32, Option<UnverifiedSlot>)> {
     let mut found = FxHashMap::default();
-    let Some(symbols) = image.dynsym.and_then(|table| Some((table, image.elf.symbols(par, table)?))) else {
+    let Some(symbols) = image.dynsym.zip(image.dynamic_symbols(par)) else {
         return found;
     };
     // Classify TLS by the edit's accesses, regardless of the previous image.

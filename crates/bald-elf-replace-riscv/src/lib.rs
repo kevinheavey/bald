@@ -155,7 +155,7 @@ pub fn exports(
     };
     // A copy of a shared library's variable is there for the direct reads.
     let copies = image.copied_names(par)?;
-    for symbol in image.elf.symbols(par, table).unwrap_or_default().into_iter().skip(1) {
+    for symbol in image.dynamic_symbols(par).unwrap_or_default().iter().copied().skip(1) {
         let name = image.elf.symbol_name(table, symbol).unwrap_or_default();
         let depends = symbol.in_section()
             && symbol.kind() != STT_SECTION

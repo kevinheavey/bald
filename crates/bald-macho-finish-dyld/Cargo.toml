@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 bald-macho-name-map.workspace = true
+bald-name-table.workspace = true
 bald-par.workspace = true
 rayon.workspace = true
 bald-macho-chain-encoding.workspace = true

@@ -138,6 +138,10 @@ impl Folds {
 
     /// Take over the folds of `other`, which count where both fold an atom.
     pub fn merge(&mut self, par: &bald_par::Par, other: Self) {
+        if self.starts.is_empty() {
+            *self = other;
+            return;
+        }
         if self.starts != other.starts {
             return self.extend(other.iter());
         }
@@ -298,6 +302,21 @@ mod tests {
                 model.insert(elsewhere, atom);
                 same(&folds, &model);
             }
+        });
+    }
+
+    #[test]
+    fn folds_without_room_take_the_table_of_the_others() {
+        // Making room for each object in turn copies all folds each time.
+        const OBJECTS: usize = 50_000;
+        let pair = |object| (AtomId::from_indices_unchecked(object, 7), AtomId::from_indices_unchecked(0, 7));
+        bald_test_support_par::par(|par| {
+            let mut others = Folds::of_objects(par, std::iter::repeat_n(8, OBJECTS));
+            others.extend((1..OBJECTS).map(pair));
+            let mut folds = Folds::default();
+            folds.merge(par, others);
+            assert_eq!(folds.len(), OBJECTS - 1);
+            assert!(folds.iter().eq((1..OBJECTS).map(pair)));
         });
     }
 }

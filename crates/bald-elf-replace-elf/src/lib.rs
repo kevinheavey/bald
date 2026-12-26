@@ -727,11 +727,23 @@ impl<'a> Elf<'a> {
         relocations: &[Rela],
         gone: &dyn Fn(u64) -> bool,
     ) -> Vec<&'a [u8]> {
+        let Some(symbols) = self.symbols(par, table) else { return Vec::new() };
+        self.bound_symbols(par, table, &symbols, relocations, gone)
+    }
+
+    /// Like [`Self::bound_exports`] with the symbols of `table` already decoded.
+    pub fn bound_symbols(
+        &self,
+        par: &Par,
+        table: usize,
+        symbols: &[Symbol],
+        relocations: &[Rela],
+        gone: &dyn Fn(u64) -> bool,
+    ) -> Vec<&'a [u8]> {
         use rayon::iter::ParallelIterator as _;
         let Some(strings) = self.sections.get(table).and_then(|section| self.bytes(section.link as usize)) else {
             return Vec::new();
         };
-        let Some(symbols) = self.symbols(par, table) else { return Vec::new() };
         // Each once, by its place in the table: the bindings are tens of
         // thousands.
         let mut seen = vec![false; symbols.len()];

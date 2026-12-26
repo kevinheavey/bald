@@ -23,6 +23,7 @@ use bald_elf_types::{
     PT_LOAD, SHF_ALLOC, SHF_TLS, SHN_UNDEF, SHT_CREL, SHT_NOBITS, SHT_RELA, SHT_SYMTAB, STB_GLOBAL, STB_LOCAL,
 };
 use bald_input_name::{name_bytes_hash, name_confirm};
+use bald_input_types::SectionId;
 use rustc_hash::FxHashSet;
 
 mod checked {
@@ -104,7 +105,7 @@ pub fn harmless(
     // the objects' other sections still use what they did (`core`'s
     // `panic_fmt` its panic handler, when a `Duration` printed no longer
     // is). A whole object left out made that handler's last use go.
-    let going = std::cell::RefCell::new(rustc_hash::FxHashMap::<String, Vec<usize>>::default());
+    let going = std::cell::RefCell::new(rustc_hash::FxHashMap::<String, FxHashSet<usize>>::default());
     let still = |key: &str, section: usize| {
         !going.borrow().get(key).is_some_and(|sections| sections.contains(&section)) && known(key, section)
     };
@@ -151,7 +152,7 @@ pub fn harmless(
             let blob = bald_input_cache_fingerprint::decode_patch_blob(entry.patch()).ok_or_else(untold)?;
             let kept = |section: usize| match &present {
                 Some(present) => present.contains_key(&section),
-                None => blob.jobs.keys().any(|job| job.index() == section),
+                None => blob.jobs.contains_key(&SectionId::from_usize_unchecked(section)),
             };
             let defined = |symbol: &&Symbol| {
                 let global = symbol.binding() != STB_LOCAL && symbol.in_section() && kept(symbol.shndx as usize);
@@ -162,7 +163,7 @@ pub fn harmless(
             };
             let place = |index: usize| match &present {
                 Some(present) => present.get(&index).copied(),
-                None => blob.jobs.iter().find(|(job, _)| job.index() == index).and_then(|(_, &(at, _))| {
+                None => blob.jobs.get(&SectionId::from_usize_unchecked(index)).and_then(|&(at, _)| {
                     // A section the link gave room but no bytes has nothing to relocate or unwind.
                     if at == u64::MAX { Some(u64::MAX) } else { loaded_at(image, at) }
                 }),
@@ -188,6 +189,16 @@ pub fn harmless(
                 continue;
             }
             found = true;
+            // `globals` reads the image's whole symbol table for a name it was not asked before, and remembers the answer.
+            // Ask it once for all the names that `wins` is about to be asked.
+            let ask = |sections: &FxHashSet<usize>, besides: &[u8]| {
+                let weak = symbols.iter().filter(|s| {
+                    !matches!(s.binding(), STB_LOCAL | STB_GLOBAL) && sections.contains(&(s.shndx as usize))
+                });
+                let names = weak.filter_map(|s| elf.symbol_name(table, *s)).filter(|&other| other != besides);
+                image.globals(par, &names.collect());
+            };
+            ask(&FxHashSet::from_iter([symbol.shndx as usize]), &name);
             // A section can have several entry points. Losing the last
             // user of one leaves the whole section live through any other.
             let section = symbol.shndx as usize;
@@ -208,11 +219,12 @@ pub fn harmless(
             else {
                 break;
             };
-            let sections = reached(par, (&elf, &symbols), start, &kept);
+            let tables = Tables::of(&elf);
+            let sections = reached(par, (&elf, &tables, &symbols), start, &kept);
             // What it reaches that something else still uses stays, with what that reaches: a full link keeps it.
             let Some(sections) = unused_of(
                 par,
-                (&elf, &symbols, table),
+                (&elf, &tables, &symbols, table),
                 (sections, &kept),
                 &|names, sections| {
                     let of = |i: usize| names.get(&i).into_iter().flatten();
@@ -226,7 +238,7 @@ pub fn harmless(
                     Ok(sections.iter().copied().filter(|&i| live(i) || of(i).any(|n| used.contains(n))).collect())
                 },
                 &|i| if known(path, i) { Ok(()) } else { Err(untold()) },
-                &wins,
+                (&|sections| ask(sections, &[]), &wins),
             )?
             else {
                 break;
@@ -236,7 +248,8 @@ pub fn harmless(
             }
             // What they use that other objects or the loader define.
             let mut uses: FxHashSet<Vec<u8>> = FxHashSet::default();
-            let named = relocations(par, &elf, &sections);
+            let going_now: FxHashSet<usize> = sections.iter().copied().collect();
+            let named = tables.all(par, &elf, &going_now);
             // Left in the image, they would be wrong for a later edit that uses them again: what they refer to can go or
             // move without them.
             if named.iter().any(|&sym| symbols.get(sym as usize).is_some_and(|symbol| symbol.binding() != STB_LOCAL)) {
@@ -250,7 +263,7 @@ pub fn harmless(
             let held = image.globals(par, &uses.iter().map(Vec::as_slice).collect());
             uses.retain(|used| bound.contains(used.as_slice()) || held.contains_key(used));
             let defines =
-                |symbol: &&Symbol| symbol.binding() != STB_LOCAL && sections.contains(&(symbol.shndx as usize));
+                |symbol: &&Symbol| symbol.binding() != STB_LOCAL && going_now.contains(&(symbol.shndx as usize));
             for symbol in symbols.iter().filter(|symbol| symbol.in_section()).filter(defines) {
                 let name = elf.symbol_name(table, *symbol).filter(|name| wins(symbol, name));
                 gone.extend(name.map(<[u8]>::to_vec));
@@ -368,7 +381,7 @@ pub fn refers(par: &bald_par::Par, shelf: &Shelf<'_, '_, '_>, users: &[(String, 
         let kept = |section: usize| match present {
             _ if shelf.folded => true,
             Some(present) => present.iter().any(|&(index, _)| index as usize == section),
-            None => blob.jobs.keys().any(|job| job.index() == section),
+            None => blob.jobs.contains_key(&SectionId::from_usize_unchecked(section)),
         };
         let elf = Elf::parse(data)?;
         let table = elf.sections.iter().position(|section| section.kind == SHT_SYMTAB)?;
@@ -381,30 +394,49 @@ pub fn refers(par: &bald_par::Par, shelf: &Shelf<'_, '_, '_>, users: &[(String, 
     users.iter().take(4 * MOST).any(|user| refers(user) == Some(true))
 }
 
-/// The symbols the relocation records of `sections` name.
-fn relocations(par: &bald_par::Par, elf: &Elf<'_>, sections: &[usize]) -> Vec<u32> {
-    let tables = (0..elf.sections.len()).filter(|&i| matches!(elf.sections[i].kind, SHT_RELA | SHT_CREL));
-    let of = tables.filter(|&i| sections.contains(&(elf.sections[i].info as usize)));
-    of.flat_map(|i| elf.relas(par, i).unwrap_or_default()).map(|rela| rela.sym).collect()
+/// Each relocation section after the section it applies to, sorted.
+struct Tables(Vec<(usize, usize)>);
+
+impl Tables {
+    fn of(elf: &Elf<'_>) -> Self {
+        let tables = (0..elf.sections.len()).filter(|&i| matches!(elf.sections[i].kind, SHT_RELA | SHT_CREL));
+        let mut tables: Vec<_> = tables.map(|i| (elf.sections[i].info as usize, i)).collect();
+        tables.sort_unstable();
+        Self(tables)
+    }
+
+    /// The symbols the relocation records of `section` name.
+    fn symbols(&self, par: &bald_par::Par, elf: &Elf<'_>, section: usize) -> Vec<u32> {
+        let of = self.0[self.0.partition_point(|&(to, _)| to < section)..].iter().take_while(|&&(to, _)| to == section);
+        of.flat_map(|&(_, i)| elf.relas(par, i).unwrap_or_default()).map(|rela| rela.sym).collect()
+    }
+
+    /// The symbols those of all `sections` name, in the object's order.
+    fn all(&self, par: &bald_par::Par, elf: &Elf<'_>, sections: &FxHashSet<usize>) -> Vec<u32> {
+        let mut of: Vec<_> = self.0.iter().filter(|(to, _)| sections.contains(to)).map(|&(_, i)| i).collect();
+        of.sort_unstable();
+        of.into_iter().flat_map(|i| elf.relas(par, i).unwrap_or_default()).map(|rela| rela.sym).collect()
+    }
 }
 
 /// The loaded sections of an object the link placed (`kept`) that are
 /// reached from `start` through what the object defines itself.
 fn reached(
     par: &bald_par::Par,
-    (elf, symbols): (&Elf<'_>, &[Symbol]),
+    (elf, tables, symbols): (&Elf<'_>, &Tables, &[Symbol]),
     start: UnreferencedSection,
     kept: &dyn Fn(usize) -> bool,
 ) -> Vec<usize> {
     let mut sections = vec![start.index()];
+    let mut seen = FxHashSet::from_iter([sections[0]]);
     let mut next = 0;
     while let Some(&section) = sections.get(next) {
         next += 1;
-        for symbol in relocations(par, elf, &[section]) {
+        for symbol in tables.symbols(par, elf, section) {
             let to =
                 symbols.get(symbol as usize).filter(|symbol| symbol.in_section()).map(|symbol| symbol.shndx as usize);
             let loaded = |&to: &usize| elf.sections.get(to).is_some_and(|section| section.flags & SHF_ALLOC != 0);
-            if let Some(to) = to.filter(loaded).filter(|&to| kept(to) && !sections.contains(&to)) {
+            if let Some(to) = to.filter(loaded).filter(|&to| kept(to) && seen.insert(to)) {
                 sections.push(to);
             }
         }
@@ -416,6 +448,10 @@ fn reached(
 type Defined = rustc_hash::FxHashMap<usize, Vec<Vec<u8>>>;
 /// Of the sections asked of, those something outside them still uses.
 type Alive<'a> = dyn Fn(&Defined, &[usize]) -> Result<Vec<usize>, String> + 'a;
+/// Looks up at once what is asked next of the names some sections define.
+type Ask<'a> = dyn Fn(&FxHashSet<usize>) + 'a;
+/// Whether the image has an object's definition of a name.
+type Wins<'a> = dyn Fn(&Symbol, &[u8]) -> bool + 'a;
 
 /// Of `sections`, what [`reached`] gives from the first, those a full link
 /// drops with it: none that `alive` tells something else still uses (by
@@ -425,60 +461,63 @@ type Alive<'a> = dyn Fn(&Defined, &[usize]) -> Result<Vec<usize>, String> + 'a;
 /// to one of them must be one the link keeps (`stays`), or no drop is told.
 fn unused_of(
     par: &bald_par::Par,
-    (elf, symbols, table): (&Elf<'_>, &[Symbol], usize),
+    (elf, tables, symbols, table): (&Elf<'_>, &Tables, &[Symbol], usize),
     (sections, kept): (Vec<usize>, &dyn Fn(usize) -> bool),
     alive: &Alive<'_>,
     stays_kept: &dyn Fn(usize) -> Result<(), String>,
-    wins: &dyn Fn(&Symbol, &[u8]) -> bool,
+    (ask, wins): (&Ask<'_>, &Wins<'_>),
 ) -> Result<Option<Vec<usize>>, String> {
     if sections.len() < 2 {
         return Ok(Some(sections));
     }
+    let among: FxHashSet<usize> = sections.iter().copied().collect();
     let target = |symbol: u32| symbols.get(symbol as usize).filter(|s| s.in_section()).map(|s| s.shndx as usize);
     let mut referred = Vec::new();
-    let tables = (0..elf.sections.len()).filter(|&i| matches!(elf.sections[i].kind, SHT_RELA | SHT_CREL));
-    for i in tables {
+    let relocations = (0..elf.sections.len()).filter(|&i| matches!(elf.sections[i].kind, SHT_RELA | SHT_CREL));
+    for i in relocations {
         let from = elf.sections[i].info as usize;
         let loaded = elf.sections.get(from).is_some_and(|section| section.flags & SHF_ALLOC != 0);
         // Unwind records go with the code they describe.
         let unwinding = elf.section_name(from) == Some(&b".eh_frame"[..]);
-        if !loaded || unwinding || !kept(from) || sections.contains(&from) {
+        if !loaded || unwinding || !kept(from) || among.contains(&from) {
             continue;
         }
         let into = elf.relas(par, i).unwrap_or_default().iter().filter_map(|rela| target(rela.sym)).collect::<Vec<_>>();
-        let into: Vec<usize> = into.into_iter().filter(|to| sections.contains(to)).collect();
+        let into: Vec<usize> = into.into_iter().filter(|to| among.contains(to)).collect();
         if !into.is_empty() {
             stays_kept(from)?;
             referred.extend(into);
         }
     }
+    ask(&among);
     let mut names = Defined::default();
     for symbol in symbols.iter().filter(|s| s.binding() != STB_LOCAL && s.in_section()) {
-        if let Some(name) = elf.symbol_name(table, *symbol).filter(|_| sections.contains(&(symbol.shndx as usize)))
+        if let Some(name) = elf.symbol_name(table, *symbol).filter(|_| among.contains(&(symbol.shndx as usize)))
             && wins(symbol, name)
         {
             names.entry(symbol.shndx as usize).or_default().push(name.to_vec());
         }
     }
     let mut stays = alive(&names, &sections[1..])?;
+    let mut staying: FxHashSet<usize> = stays.iter().copied().collect();
     for to in referred {
-        if !stays.contains(&to) {
+        if staying.insert(to) {
             stays.push(to);
         }
     }
     let mut next = 0;
     while let Some(&section) = stays.get(next) {
         next += 1;
-        for symbol in relocations(par, elf, &[section]) {
-            if let Some(to) = target(symbol).filter(|to| sections.contains(to) && !stays.contains(to)) {
+        for symbol in tables.symbols(par, elf, section) {
+            if let Some(to) = target(symbol).filter(|&to| among.contains(&to) && staying.insert(to)) {
                 stays.push(to);
             }
         }
     }
-    if stays.contains(&sections[0]) {
+    if staying.contains(&sections[0]) {
         return Ok(None);
     }
-    Ok(Some(sections.into_iter().filter(|section| !stays.contains(section)).collect()))
+    Ok(Some(sections.into_iter().filter(|section| !staying.contains(section)).collect()))
 }
 
 /// What a patch asks of an unchanged object whose section's chain on
@@ -535,7 +574,7 @@ impl Facts {
             // (What an object laid out again shares with others stays where the link put it.)
             let place = |section: usize| {
                 record.and_then(|object| object.place(section)).or_else(|| {
-                    let (_, &(offset, _)) = blob.jobs.iter().find(|(job, _)| job.index() == section)?;
+                    let &(offset, _) = blob.jobs.get(&SectionId::from_usize_unchecked(section))?;
                     loaded_at(image, offset)
                 })
             };

@@ -206,3 +206,43 @@ fn fifos_named_by_options_are_read_once() {
         }
     }
 }
+
+/// `--reproduce` read each input again for its tar, and the search for a
+/// library or a target's machine opened candidates before the link did.
+#[test]
+fn searches_and_reproductions_leave_fifos_to_the_link() {
+    skip_unless!(have_llvm_mc());
+    let temporary = tempfile::tempdir().unwrap();
+    let dir = temporary.path();
+    assemble(dir, "x86_64-linux-gnu", "start.o", ".globl _start\n_start: call f\nret\n");
+    assemble(dir, "x86_64-linux-gnu", "f.o", ".globl f\nf: ret\n");
+    assemble(dir, "x86_64-pc-windows-gnu", "start.obj", ".globl start\nstart: call f\nret\n");
+    assemble(dir, "x86_64-pc-windows-gnu", "f.obj", ".globl f\nf: ret\n");
+    let fifo = dir.join("libf.a");
+    assert!(Command::new("mkfifo").arg(&fifo).status().unwrap().success(), "mkfifo");
+    let elf = ["-m", "elf_x86_64", "start.o", "-L.", "-o", "out"];
+    let pe = ["-m", "i386pep", "-e", "start", "start.obj", "-L.", "-o", "out.exe"];
+    for (driver, object, args) in [
+        ("ld.lld", "f.o", [&elf[..], &["libf.a", "--reproduce=r.tar"]].concat()),
+        ("ld.lld", "f.o", [&elf[..], &["-lf"]].concat()),
+        ("ld.bfd", "f.o", [&elf[..], &["-lf"]].concat()),
+        ("ld.bfd", "f.o", [&["libf.a"], &elf[..]].concat()),
+        ("ld.bfd", "f.obj", [&pe[..], &["-lf"]].concat()),
+        ("ld.lld", "f.obj", [&pe[..], &["libf.a", "--reproduce=r.tar"]].concat()),
+    ] {
+        let bytes = std::fs::read(dir.join(object)).unwrap();
+        let writer = fifo.clone();
+        std::thread::spawn(move || {
+            if let Ok(mut file) = std::fs::OpenOptions::new().write(true).open(&writer) {
+                let _ = file.write_all(&bytes);
+            }
+        });
+        let out = run_with_stdin(command_in(bald_as(dir, driver), dir).args(&args), &[]);
+        assert_linked(&format!("{driver} {args:?}"), out);
+        if args.contains(&"--reproduce=r.tar") {
+            let tar = std::fs::read(dir.join("r.tar")).unwrap();
+            let object = std::fs::read(dir.join(object)).unwrap();
+            assert!(tar.windows(object.len()).any(|part| part == object), "{driver} {args:?}: the object is stored");
+        }
+    }
+}

@@ -619,19 +619,19 @@ pub fn transitions<'s>(
     if let Some(table) = image.symtab.filter(|_| !unbound.is_empty() && image.dynsym.is_some()) {
         // Nor is it a name the image already binds to zero. One it holds as
         // a local is another object's own, or a hidden definition's.
-        let symbols = image.elf.symbols(par, table).ok_or("the image symbols are unreadable")?;
+        let symbols = image.symbols(par).ok_or("the image symbols are unreadable")?;
         let elf = &image.elf;
         let has =
             |symbol: &bald_elf_replace_elf::Symbol| elf.symbol_name(table, *symbol).filter(|n| unbound.contains(n));
-        if let Some(name) = par.iter(&symbols).filter(|s| s.in_section()).filter_map(has).min() {
+        if let Some(name) = par.iter(symbols).filter(|s| s.in_section()).filter_map(has).min() {
             return Err(format!("{} is a local of the image, and a weak reference to it is new", lossy(name)));
         }
-        let named: FxHashSet<&[u8]> = par.iter(&symbols).filter_map(has).collect();
+        let named: FxHashSet<&[u8]> = par.iter(symbols).filter_map(has).collect();
         unbound.retain(|name| !named.contains(name));
         if let Some(name) = unbound.iter().filter(|name| bald_elf_reserved_symbols::may_define(name)).min() {
             return Err(format!("the link may define {}, and a weak reference to it is new", lossy(name)));
         }
-        if !unbound.is_empty() && bald_elf_replace_weak::published(par, image, table, &symbols, changed, &unbound)? {
+        if !unbound.is_empty() && bald_elf_replace_weak::published(par, image, table, symbols, changed, &unbound)? {
             let weak = |name: &[u8]| NewImport {
                 name: name.to_vec(),
                 version: None,

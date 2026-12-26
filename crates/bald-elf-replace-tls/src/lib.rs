@@ -285,7 +285,7 @@ impl Slots<'_> {
 /// module to define: at default visibility, by the table the loader finds
 /// a name in. Every access to such a variable is by its name.
 pub fn interposable(par: &bald_par::Par, image: &Image<'_>, name: &[u8]) -> bool {
-    let symbols = image.dynsym.and_then(|table| image.elf.symbols(par, table)).unwrap_or_default();
+    let symbols = image.dynamic_symbols(par).unwrap_or_default();
     let found = image.exported(name).ok().flatten().and_then(|index| symbols.get(index));
     found.is_some_and(|symbol| symbol.kind() == STT_TLS && symbol.visibility() == 0 && symbol.in_section())
 }
@@ -311,7 +311,7 @@ pub fn slots<'a>(par: &bald_par::Par, image: &Image<'a>, linked: &dyn Fn(u64) ->
         return slots;
     };
     let (module, second, thread_offset, bias) = told(machine);
-    let symbols = image.elf.symbols(par, table).unwrap_or_default();
+    let symbols = image.dynamic_symbols(par).unwrap_or_default();
     let named = |sym: u32| symbols.get(sym as usize).and_then(|symbol| image.elf.symbol_name(table, *symbol));
     let thread_local = |symbol: &&Symbol| symbol.kind() == STT_TLS;
     slots.named =

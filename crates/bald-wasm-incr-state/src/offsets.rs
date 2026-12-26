@@ -57,11 +57,20 @@ impl Reference {
 /// The snapshot stores references in order of target body. A patch that
 /// keeps all placements needs only the runs for the bodies it rewrites.
 #[derive(Clone, Copy)]
-pub struct Encoded<'a>(&'a [[u8; 40]]);
+pub struct Encoded<'a> {
+    rows: &'a [[u8; 40]],
+    first_field: u64,
+}
 
 fn reference(row: &[u8; 40]) -> Option<Reference> {
     let words = row.as_chunks::<8>().0;
     Reference::from_words(std::array::from_fn(|i| u64::from_le_bytes(words[i])))
+}
+
+// Reference::from_words requires u64::MAX for a missing field. Once the
+// row passes that check, its address can enter the minimum unconditionally.
+fn field_address(row: &[u8; 40]) -> u64 {
+    u64::from_le_bytes(row[..8].try_into().unwrap())
 }
 
 fn body(row: &[u8; 40]) -> u64 {
@@ -70,21 +79,45 @@ fn body(row: &[u8; 40]) -> u64 {
 
 impl<'a> Encoded<'a> {
     pub fn parse(rows: &'a [[u8; 40]]) -> Option<Self> {
-        let mut previous = 0;
-        for row in rows {
-            let current = reference(row)?.body;
-            if current < previous {
+        let mut next = u64::MAX;
+        let mut first_field = u64::MAX;
+        // The checksum walks forward. Start at the other end to avoid
+        // both workers faulting in the same pages of a large mapping.
+        for row in rows.iter().rev() {
+            let current = reference(row)?;
+            if current.body > next {
                 return None;
             }
-            previous = current;
+            next = current.body;
+            first_field = first_field.min(field_address(row));
         }
-        Some(Self(rows))
+        Some(Self { rows, first_field })
+    }
+
+    pub(crate) const CHUNK_ROWS: usize = 4096;
+
+    /// Hash consecutive chunks in wire order and check each while it is
+    /// still in cache. The only order check outside each chunk compares
+    /// its first body address with the previous chunk's last.
+    pub(crate) fn parse_chunks(rows: &'a [[u8; 40]], mut hash: impl FnMut(&[u8])) -> Option<Self> {
+        let mut last_body = 0;
+        let mut first_field = u64::MAX;
+        for chunk in rows.chunks(Self::CHUNK_ROWS) {
+            hash(chunk.as_flattened());
+            if body(&chunk[0]) < last_body {
+                return None;
+            }
+            let checked = Self::parse(chunk)?;
+            last_body = checked.last_body()?;
+            first_field = first_field.min(checked.first_field);
+        }
+        Some(Self { rows, first_field })
     }
 
     /// The indices also address the expanded table when a patch reflows CODE.
     pub fn targeting(self, target: u64) -> impl Iterator<Item = (usize, Reference)> + 'a {
-        let start = self.0.partition_point(|row| body(row) < target);
-        self.0[start..]
+        let start = self.rows.partition_point(|row| body(row) < target);
+        self.rows[start..]
             .iter()
             .take_while(move |row| body(row) == target)
             .enumerate()
@@ -93,25 +126,30 @@ impl<'a> Encoded<'a> {
 
     /// Last target in the checked, sorted table.
     pub fn last_body(self) -> Option<u64> {
-        self.0.last().map(body)
+        self.rows.last().map(body)
     }
 
     /// Whether no field intersects these bytes. A partial link's
     /// references have no field.
     pub fn fields_outside(self, range: std::ops::Range<u64>) -> bool {
-        self.0.iter().all(|row| {
-            let at = u64::from_le_bytes(row[..8].try_into().unwrap());
+        // In a debug build all fields can reside after CODE. The table
+        // is sorted by target body, so remember this bound during validation.
+        if self.first_field >= range.end {
+            return true;
+        }
+        self.rows.iter().all(|row| {
+            let at = field_address(row);
             let width = u64::from_le_bytes(row[32..].try_into().unwrap());
             at >= range.end || at.saturating_add(width) <= range.start
         })
     }
 
     pub fn expand(self) -> Vec<Reference> {
-        self.0.iter().map(|row| reference(row).expect("validated function offset")).collect()
+        self.rows.iter().map(|row| reference(row).expect("validated function offset")).collect()
     }
 
     pub fn wire_len(self) -> usize {
-        std::mem::size_of_val(self.0)
+        std::mem::size_of_val(self.rows)
     }
 }
 
@@ -201,7 +239,7 @@ mod tests {
         let empty = Encoded::parse(&[]).unwrap();
         assert_eq!(empty.last_body(), None);
         assert!(empty.fields_outside(0..100));
-        let rows = [[16, 10, 0, 0, 4], [u64::MAX, 10, 0, 0, 0], [64, 13, 0, 0, 8]]
+        let rows = [[64, 10, 0, 0, 8], [u64::MAX, 10, 0, 0, 0], [16, 13, 0, 0, 4]]
             .map(|words| *words.map(u64::to_le_bytes).as_flattened().first_chunk::<40>().unwrap());
         let offsets = Encoded::parse(&rows).unwrap();
         assert_eq!(offsets.last_body(), Some(13));
@@ -211,6 +249,39 @@ mod tests {
         for range in [0..17, 19..64, 20..65, 71..100] {
             assert!(!offsets.fields_outside(range));
         }
+    }
+
+    #[test]
+    fn chunked_checks_preserve_wire_order_and_check_between_chunks() {
+        let row = |at: u64, body: u64, width: u64| {
+            *[at, body, 0, 0, width].map(u64::to_le_bytes).as_flattened().first_chunk::<40>().unwrap()
+        };
+        let mut rows = vec![row(64, 10, 4); Encoded::CHUNK_ROWS + 1];
+        rows[Encoded::CHUNK_ROWS] = row(16, 10, 8);
+        let mut wire = Vec::new();
+        let checked = Encoded::parse_chunks(&rows, |part| wire.extend_from_slice(part)).unwrap();
+        assert_eq!(wire, rows.as_flattened());
+        assert_eq!(checked.first_field, 16);
+        assert_eq!(checked.last_body(), Some(10));
+        assert_eq!(checked.expand(), Encoded::parse(&rows).unwrap().expand());
+        for invalid in [row(16, 9, 8), row(16, 11, 0), row(16, 11, 3)] {
+            rows[Encoded::CHUNK_ROWS] = invalid;
+            assert!(Encoded::parse_chunks(&rows, |_| {}).is_none());
+        }
+    }
+
+    #[test]
+    fn first_field_agrees_with_decoded_addresses() {
+        let row = |at: u64, width: u64| {
+            *[at, 1, 0, 0, width].map(u64::to_le_bytes).as_flattened().first_chunk::<40>().unwrap()
+        };
+        let rows = [row(u64::MAX, 0), row(u64::MAX, 8), row(43, 4), row(22, 8), row(60, 4), row(0, 4)];
+        for end in 0..=rows.len() {
+            let encoded = Encoded::parse(&rows[..end]).unwrap();
+            let min = encoded.expand().iter().filter_map(Reference::address).min().unwrap_or(u64::MAX);
+            assert_eq!(encoded.first_field, min);
+        }
+        assert!(Encoded::parse(&[row(0, 0)]).is_none());
     }
 
     #[test]

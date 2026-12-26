@@ -21,6 +21,7 @@ bald-llvm-irsymtab.workspace = true
 bald-archive-providers.workspace = true
 bald-input-load.workspace = true
 bald-llvm-lto.workspace = true
+bald-llvm-lto-policy.workspace = true
 bald-llvm-lto-types.workspace = true
 bald-args-macho.workspace = true
 bald-args-diagnostics.workspace = true

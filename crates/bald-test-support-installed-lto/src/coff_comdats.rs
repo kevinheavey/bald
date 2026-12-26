@@ -129,9 +129,10 @@ pub fn check(bald: &Path) {
                         ..Default::default()
                     },
                     &mut select,
+                    None,
                 );
                 assert_eq!(objects.is_ok(), winner.is_some(), "case {case}: {objects:?}");
-                let objects = objects.unwrap_or_default();
+                let objects = objects.unwrap_or_default().unwrap_or_default();
                 let generated: Vec<_> = objects
                     .iter()
                     .enumerate()

@@ -11,10 +11,10 @@ use bald_icf_relocations::{field, preserved, size_value};
 use bald_icf_types::{CandidateId, FdeRef, IcfMode, Target, fde_identity_end, h};
 use bald_icf_unwind::{Cand, CandidateFrames, FdeIndex};
 use bald_input_types::{FileId, FileRef, GlobalId, InputSectionId, InputSymbolId, ObjectFile, SectionId, SymbolId};
+use bald_name_table::keyed::Keys;
 use bald_resolve_types::{Definition, Resolution};
 use rayon::prelude::*;
-use rustc_hash::{FxHashMap, FxHashSet, FxHasher};
-use std::hash::Hasher;
+use rustc_hash::{FxHashMap, FxHashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 const SHT_LLVM_ADDRSIG: u32 = 0x6fff_4c03;
@@ -664,11 +664,10 @@ fn merge_target(
 }
 
 /// Route exact ICF checks by hashing contiguous bytes in machine-word blocks.
-fn hash_bytes(seed: &mut u64, bytes: &[u8]) {
+#[inline]
+fn hash_bytes(keys: Keys, seed: &mut u64, bytes: &[u8]) {
     if !bytes.is_empty() {
-        let mut hash = FxHasher::default();
-        hash.write(bytes);
-        *seed = h(*seed, hash.finish());
+        *seed = h(*seed, keys.hash(bytes));
     }
 }
 
@@ -703,13 +702,13 @@ fn hash_stream<const PRICED: bool>(
     // Preserved instruction bits and exact relocation targets still join
     // the seed below; equality/refinement remain authoritative.
     *seed = h(*seed, if PRICED { fingerprint } else { bytes.len() as u64 });
-    let mut position = 0usize;
+    let (mut position, keys) = (0usize, Keys::get());
     targets.reserve(relas.len());
     for rela in relas {
         let offset = rela.r_offset as usize;
         let end = offset.min(bytes.len());
         if !PRICED {
-            hash_bytes(seed, &bytes[position.min(end)..end]);
+            hash_bytes(keys, seed, &bytes[position.min(end)..end]);
             position = position.max(offset + field(context.arch, rela.rtype()).0);
         }
         // x86 replaces the entire field. Mixing a zero per relocation
@@ -724,7 +723,7 @@ fn hash_stream<const PRICED: bool>(
         targets.push(relocation_target(context, file, obj, section, &rela)?);
     }
     if !PRICED {
-        hash_bytes(seed, &bytes[position.min(bytes.len())..]);
+        hash_bytes(keys, seed, &bytes[position.min(bytes.len())..]);
     }
     Some(())
 }
@@ -745,15 +744,12 @@ fn hash_cfi_record(
     let start = offset as usize;
     let end = (start + len as usize).min(bytes.len());
     let mut position = start;
+    let keys = Keys::get();
     let hash_range = |from: usize, to: usize, seed: &mut u64| {
-        let from = from.min(to);
-        if is_fde && from < start + 8 {
-            // Neither the length (which counts padding) nor the
-            // self-relative CIE pointer is part of fold identity.
-            hash_bytes(seed, &bytes[from.max(start + 8).min(to)..to]);
-        } else {
-            hash_bytes(seed, &bytes[from..to]);
-        }
+        // Neither the length (which counts padding) nor the
+        // self-relative CIE pointer of an FDE is part of fold identity.
+        let from = if is_fde { from.max(start + 8) } else { from };
+        hash_bytes(keys, seed, &bytes[from.min(to)..to]);
     };
     for rela in relas {
         let relocation_offset = rela.r_offset as usize;
@@ -902,4 +898,11 @@ pub fn build_candidate(
     let mut candidate = Cand { frames, lsda, seed, targets: targets.into_vec() };
     finish(&mut candidate, name);
     Some(candidate)
+}
+
+#[test]
+fn bytes_with_one_fx_hash_get_different_seeds() {
+    let mut seeds = [0, 1].map(|last| (0, [0xd3, 0x08, 0xa3, 0x85, 0x88, 0x6a, 0x3f, 0x24, last]));
+    seeds.iter_mut().for_each(|(seed, bytes)| hash_bytes(Keys::get(), seed, bytes));
+    assert_ne!(seeds[0].0, seeds[1].0);
 }

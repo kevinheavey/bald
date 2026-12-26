@@ -35,7 +35,7 @@ fn the_last_outputs_file_becomes_the_next_copy() {
         let _ = std::fs::remove_file(&uplifted);
         std::fs::hard_link(&output, &uplifted).unwrap();
         std::fs::remove_file(&output).unwrap();
-        assert!(bald_test_support_par::par(|par| restore(par, &output, &cache, expected)));
+        assert!(bald_test_support_par::par(|par| restore(par, None, &output, &cache, expected)));
         write((30 << 20) + u64::from(round), &[round + 1; 9000]);
         // While cargo's name is the old output's, it is not written.
         bald_test_support_par::par(|par| retain(par, &output, &cache));
@@ -46,7 +46,7 @@ fn the_last_outputs_file_becomes_the_next_copy() {
         let (was, expected) = (generation(&output), identity(&output));
         std::fs::remove_file(&uplifted).unwrap();
         std::fs::remove_file(&output).unwrap();
-        assert!(bald_test_support_par::par(|par| restore(par, &output, &cache, expected)));
+        assert!(bald_test_support_par::par(|par| restore(par, None, &output, &cache, expected)));
         write((50 << 20) + u64::from(round), &[round + 9; 100]);
         bald_test_support_par::par(|par| retain(par, &output, &cache));
         assert_eq!(std::fs::read(&kept).unwrap(), std::fs::read(&output).unwrap());

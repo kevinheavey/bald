@@ -272,8 +272,8 @@ pub struct ChangedNames<'a> {
     pub defined: FxHashSet<&'a [u8]>,
     /// None of `defined` is a common: known without a lookup of each.
     plain: bool,
-    /// Each `-alias`'s real name.
-    aliases: FxHashMap<&'a str, &'a str>,
+    /// Each `-alias`'s final target.
+    targets: FxHashMap<&'a str, &'a str>,
 }
 
 impl ChangedNames<'_> {
@@ -285,12 +285,8 @@ impl ChangedNames<'_> {
         if self.plain && self.defined.contains(name) {
             return false;
         }
-        let Ok(mut name) = std::str::from_utf8(name) else { return false };
-        // An alias may name another.
-        for _ in 0..self.aliases.len() {
-            let Some(&real) = self.aliases.get(name) else { break };
-            name = real;
-        }
+        let Ok(name) = std::str::from_utf8(name) else { return false };
+        let name = self.targets.get(name).copied().unwrap_or(name);
         state.global(name).is_some_and(|global| global.flags & GlobalState::COMMON != 0)
     }
 }
@@ -311,8 +307,7 @@ impl<'a> ChangedNames<'a> {
         let plain = !commons && aliases.is_empty();
         bald_macho_aliases::expand_names(&mut absolute, aliases);
         bald_macho_aliases::expand_names(&mut defined, aliases);
-        let aliases = aliases.iter().map(|(real, alias)| (alias.as_str(), real.as_str())).collect();
-        Self { absolute, defined, plain, aliases }
+        Self { absolute, defined, plain, targets: bald_macho_aliases::targets(aliases) }
     }
 }
 

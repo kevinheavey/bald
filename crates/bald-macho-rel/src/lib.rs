@@ -51,7 +51,7 @@ pub fn hide_unexported(
         return Ok(());
     }
     if let Some(patterns) = exported {
-        let defined: rustc_hash::FxHashSet<&[u8]> = objects
+        let defined: bald_name_table::KeyedSet<&[u8]> = objects
             .iter()
             .flat_map(|object| {
                 object

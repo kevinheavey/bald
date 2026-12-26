@@ -936,7 +936,7 @@ pub trait SymbolNames: Send + Sync {
     fn count(&self) -> usize;
     fn lookup(&self, name: &[u8]) -> Option<usize>;
     fn name(&self, id: usize) -> Option<&[u8]>;
-    /// `id`'s name's `bald_name_table::hash_slice`, where the table keeps it.
+    /// `id`'s name's `bald_name_table::hash_bytes`, where the table keeps it.
     fn hash(&self, id: usize) -> Option<u64> {
         let _ = id;
         None

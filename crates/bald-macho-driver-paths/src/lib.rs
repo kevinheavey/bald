@@ -275,7 +275,8 @@ pub fn macho_target_cputype(
     for (p, _, _, _) in paths {
         // 32 bytes: enough for a Mach-O header, and read only until the first
         // thin object answers — normally the very first input.
-        let Ok(mut f) = std::fs::File::open(p) else {
+        // Opening a FIFO here would take its bytes from the input's own read.
+        let Some(mut f) = p.is_file().then(|| std::fs::File::open(p).ok()).flatten() else {
             continue;
         };
         use std::io::Read;

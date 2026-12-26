@@ -6,6 +6,7 @@ use bald_coff as coff;
 use bald_coff_archive as coff_archive;
 use bald_coff_types::symbol_encoding::{append_strings, write_name};
 use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_WEAK_EXTERNAL};
+use bald_name_table::KeyedSet;
 use bald_pe_extract_types::{ExtractionCache, ParsedCoff};
 use rayon::prelude::*;
 use rustc_hash::FxHashSet;
@@ -19,12 +20,12 @@ type NameTest<'t> = dyn Fn(&[u8]) -> bool + 't;
 #[derive(Default)]
 pub struct Aliases {
     pub names: Vec<Vec<u8>>,
-    seen: FxHashSet<Vec<u8>>,
+    seen: KeyedSet<Vec<u8>>,
     relocator_referenced: bool,
     last: Option<Discovered>,
     /// The last full discovery's definitions, by ID and else by name. Later
     /// discoveries that only add objects defining nothing share them.
-    defined: Option<(Vec<AtomicBool>, FxHashSet<Vec<u8>>)>,
+    defined: Option<(Vec<AtomicBool>, KeyedSet<Vec<u8>>)>,
 }
 
 /// What a discovery read: objects' bytes, imports' members, name and archive counts.
@@ -36,7 +37,7 @@ struct Discovered {
 }
 
 /// The names of `imports` of each type that matters here: data, then code.
-fn import_names(imports: &[coff_archive::ShortImport]) -> [FxHashSet<&[u8]>; 2] {
+fn import_names(imports: &[coff_archive::ShortImport]) -> [KeyedSet<&[u8]>; 2] {
     // A CONST import's bare name is its slot, which needs no fixup.
     [coff_archive::IMPORT_TYPE_DATA, coff_archive::IMPORT_TYPE_CODE]
         .map(|kind| imports.iter().filter(|i| i.import_type == kind).map(|i| i.name.as_slice()).collect())
@@ -135,7 +136,7 @@ impl Aliases {
                 (named, weak, undefined)
             })
             .collect();
-        let (mut by_name, mut weak, mut undefined) = (FxHashSet::default(), Vec::new(), Vec::new());
+        let (mut by_name, mut weak, mut undefined) = (KeyedSet::default(), Vec::new(), Vec::new());
         for (names, weak_names, indices) in walked {
             by_name.extend(names);
             weak.extend(weak_names);
@@ -145,7 +146,7 @@ impl Aliases {
             |id: Option<usize>| id.and_then(|id| by_id.get(id)).is_some_and(|id| id.load(Ordering::Relaxed));
         let defined = |name: &[u8]| by_name.contains(name) || !by_id.is_empty() && defined_id(cache.names.lookup(name));
         let mappings = coff::alternate_names(objects.iter().map(Arc::as_ref))?;
-        let aliases: FxHashSet<_> = mappings.iter().map(|&(from, _)| from).chain(weak).collect();
+        let aliases: KeyedSet<_> = mappings.iter().map(|&(from, _)| from).chain(weak).collect();
         let imported = import_names(imports);
         let mut generated = Vec::new();
         let known = |name: &[u8], id: Option<usize>| match id {
@@ -233,7 +234,7 @@ impl Aliases {
         &mut self,
         (name, id, known): (&[u8], Option<usize>, bool),
         (gnu, defined, aliased): (bool, &NameTest<'_>, &NameTest<'_>),
-        [data_imports, code_imports]: &[FxHashSet<&[u8]>; 2],
+        [data_imports, code_imports]: &[KeyedSet<&[u8]>; 2],
         cache: &ExtractionCache<'_>,
         generated: &mut Vec<Alias>,
     ) {
@@ -312,7 +313,7 @@ type Pointer = (usize, Vec<u8>, Vec<u8>, Vec<usize>);
 
 /// Replace a MinGW reference pointer with its imported data's IAT slot.
 pub fn refptr_aliases(par: &bald_par::Par, objects: &mut [coff::CoffObject<'_>], names: &[Vec<u8>]) -> Vec<Alias> {
-    let imported: FxHashSet<_> = names.iter().map(Vec::as_slice).collect();
+    let imported: KeyedSet<_> = names.iter().map(Vec::as_slice).collect();
     let aliases = |object: &mut coff::CoffObject<'_>| {
         let mut pointers: Vec<Pointer> = Vec::new();
         let word = if object.header.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386 { 4 } else { 8 };

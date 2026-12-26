@@ -271,6 +271,29 @@ libs.so\ta.o:(.data)\tu\tgvar
 }
 
 #[test]
+fn print_dependencies_deduplicates_per_section_and_keeps_each_binding() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("weak.s", ".weak _Z3foov\n.data\n.quad _Z3foov, _Z3foov\n.section .other,\"a\"\n.quad _Z3foov\n");
+    t.add_source("strong.s", ".data\n.quad _Z3foov, _Z3foov\n");
+    t.add_source("def.s", ".globl _start, _Z3foov\n_start:\n_Z3foov: ret\n");
+    for (flag, name) in [("--demangle", "foo()"), ("--no-demangle", "_Z3foov")] {
+        let (_, result) = t.link(&["--print-dependencies", flag]);
+        assert_success(&result);
+        let prefix = format!("{}/", t.dir.path().display());
+        let printed = String::from_utf8(result.stdout).unwrap().replace(&prefix, "");
+        let lines: Vec<_> = printed.lines().filter(|line| !line.starts_with('#')).collect();
+        assert_eq!(
+            lines,
+            [
+                format!("weak.o:(.data)\tdef.o:(.text)\tw\t{name}"),
+                format!("weak.o:(.other)\tdef.o:(.text)\tw\t{name}"),
+                format!("strong.o:(.data)\tdef.o:(.text)\tu\t{name}"),
+            ]
+        );
+    }
+}
+
+#[test]
 fn print_dependencies_skips_comdat_losers_but_not_collected_sections() {
     let Some(mut t) = TestDir::x86_64() else { return };
     let flags = ["-O0", "-ffunction-sections"];

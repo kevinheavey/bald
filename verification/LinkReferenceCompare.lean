@@ -1,4 +1,5 @@
 import LinkReferenceUnfold
+import LinkReferenceAssertionWords
 import SystemLinkCompareThread
 import SystemLinkComparePlain
 import SystemLinkComparePart
@@ -30,7 +31,7 @@ private partial def listed : SystemLink.Input → List (String × Bool)
 /-- The files of the command in its own order. In LLD mode the plan can have only the chosen ones, in the order in which LLD loads them. -/
 private def inOrder (j : Job) (x : SystemLink.Image) : IO SystemLink.Image := do
   if !x.plan.options.lazy then return x
-  let (src,text) ← j.read
+  let (src,text) ← j.read Assertion.words
   let o ← System.settings (System.yielding j) (← System.target src) text
   let inputs := (← System.openInputs ⟨j.finish,o⟩ src.files).flatMap listed
   return {x with plan := {x.plan with options := {x.plan.options with inputs}}}
@@ -41,7 +42,7 @@ def comparison (args : List String) : IO (String → IO (SystemLink.Result (List
   let (shuffles,args) := args.partition fun a => a.startsWith "--shuffle-sections="
   let s ← interpret args
   -- The other linker can choose other sections to fold, so plan without.
-  let (x,_) ← System.plan s.job.unfolded
+  let (x,_) ← System.plan s.job.unfolded Assertion.words
   let x ← inOrder s.job.unfolded x
   let whole := beyond x
   return fun path => do

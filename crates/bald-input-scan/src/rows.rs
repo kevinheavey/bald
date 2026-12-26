@@ -34,8 +34,12 @@ impl Rows<'_, '_> {
     pub fn fill(self, records: &[[u8; 24]], slots: &mut [GsymMeta]) -> Result<Seen> {
         assert!(records.len() == slots.len(), "a row for each archive symbol");
         let mut seen = Seen { holds_at: false, plain: true };
+        // Rule out versions with a single scan of the table. Cap the work at
+        // 256 bytes per global so a few globals never pull in a huge table
+        // of local or section names. Only a referenced name counts.
+        let check_versions = self.strtab.len() / 256 >= records.len() || memchr::memchr(b'@', self.strtab).is_some();
         for index in 0..records.len() {
-            let (row, names) = self.row(index, &records[index])?;
+            let (row, names) = self.row(index, &records[index], check_versions)?;
             seen = Seen { holds_at: seen.holds_at | names.holds_at, plain: seen.plain & names.plain };
             slots[index] = row;
         }
@@ -43,7 +47,7 @@ impl Rows<'_, '_> {
     }
 
     #[inline(always)]
-    fn row(self, index: usize, record: &[u8; 24]) -> Result<(GsymMeta, Seen)> {
+    fn row(self, index: usize, record: &[u8; 24], check_versions: bool) -> Result<(GsymMeta, Seen)> {
         let st_name = u32::from_le_bytes([record[0], record[1], record[2], record[3]]);
         if st_name as usize >= self.strtab.len() {
             bail!(
@@ -56,11 +60,11 @@ impl Rows<'_, '_> {
         let st_shndx = u16::from_le_bytes([record[6], record[7]]);
         // Find the NUL and build both hashes in the summary's first walk.
         // Resolution and any later full parse consume these exact bits.
-        // The search for `@` runs while each name is in cache.
+        // A table hit may belong to a local name, so check the global itself.
         let (name, h, c) = c_str_hash2(self.keys, self.strtab, st_name);
         let kind = self.kind(st_info, st_shndx);
         let seen = Seen {
-            holds_at: memchr::memchr(b'@', name).is_some(),
+            holds_at: check_versions && memchr::memchr(b'@', name).is_some(),
             plain: st_info.wrapping_sub(STB_GLOBAL << 4) <= 2 && !matches!(kind, LazyKind::Common),
         };
         let flags = self.flags(index, st_info, st_other, st_shndx);

@@ -67,7 +67,8 @@ fn first_member(mut read: impl FnMut(u64, &mut [u8]) -> Option<()>) -> Option<(u
 
 fn file_machine(path: &std::path::Path) -> Option<Machine> {
     use std::io::{Read, Seek, SeekFrom};
-    let mut file = std::fs::File::open(path).ok()?;
+    // Opening a FIFO here would take its bytes from the input's own read.
+    let mut file = path.is_file().then(|| std::fs::File::open(path).ok()).flatten()?;
     library_machine(|at, buffer| {
         file.seek(SeekFrom::Start(at)).ok()?;
         file.read_exact(buffer).ok()

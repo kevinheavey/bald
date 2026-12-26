@@ -1,5 +1,7 @@
 #[cfg(windows)]
 use bald_output_restored::interrupt as slots;
+#[cfg(unix)]
+use bald_output_restored::mask;
 use std::path::Path;
 
 // The high bit stops new changes once a handler begins cleanup. Each active
@@ -10,55 +12,12 @@ static CHANGES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize:
 #[cfg(unix)]
 const INTERRUPTING: usize = 1 << (usize::BITS - 1);
 
-#[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
-mod mask {
-    pub type Mask = libc::c_ulong;
-    const BLOCKED: Mask =
-        (1 << (libc::SIGINT - 1)) | (1 << (libc::SIGTERM - 1)) | (1 << (libc::SIGHUP - 1)) | (1 << (libc::SIGBUS - 1));
-
-    pub fn block() -> std::io::Result<Mask> {
-        let mut previous = 0;
-        // SAFETY: these Linux ABIs use an eight-byte kernel signal set. Both
-        // pointers address initialized masks, and only this thread changes.
-        let result =
-            unsafe { libc::syscall(libc::SYS_rt_sigprocmask, libc::SIG_BLOCK, &BLOCKED, &mut previous, 8usize) };
-        if result == -1 { Err(std::io::Error::last_os_error()) } else { Ok(previous) }
-    }
-    pub fn restore(previous: &Mask) {
-        // SAFETY: restore this thread's previously saved kernel signal set.
-        unsafe {
-            libc::syscall(libc::SYS_rt_sigprocmask, libc::SIG_SETMASK, previous, std::ptr::null_mut::<Mask>(), 8usize);
-        }
-    }
-}
-
-#[cfg(all(unix, not(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))))]
-mod mask {
-    use nix::sys::signal::{SigSet, Signal};
-
-    pub type Mask = SigSet;
-
-    pub fn block() -> std::io::Result<Mask> {
-        let signals: SigSet = [Signal::SIGINT, Signal::SIGTERM, Signal::SIGHUP, Signal::SIGBUS].into_iter().collect();
-        // Reuse the initialized set for the output buffer, saving a second sigemptyset.
-        let mut previous = signals;
-        // pthread_sigmask returns positive errors. The nix 0.32 wrapper only detects -1.
-        // SAFETY: SigSet is transparent over sigset_t. The two sets are distinct,
-        // and on success pthread_sigmask writes this thread's old mask into previous.
-        let error = unsafe { libc::pthread_sigmask(libc::SIG_BLOCK, signals.as_ref(), (&raw mut previous).cast()) };
-        if error == 0 { Ok(previous) } else { Err(std::io::Error::from_raw_os_error(error)) }
-    }
-
-    pub fn restore(previous: &Mask) {
-        let _ = previous.thread_set_mask();
-    }
-}
-
 /// Keep a working-file mutation and its cleanup registration together.
 /// The guard must stay on the thread whose signal mask it changes.
 pub struct WorkingFileGuard {
+    /// `None` if this thread's signals are not blocked.
     #[cfg(unix)]
-    previous: mask::Mask,
+    previous: Option<mask::Mask>,
     #[cfg(windows)]
     _change: slots::Change,
     _thread: std::marker::PhantomData<*mut ()>,
@@ -67,17 +26,29 @@ pub struct WorkingFileGuard {
 impl WorkingFileGuard {
     pub fn new() -> std::io::Result<Self> {
         #[cfg(unix)]
-        {
-            use std::sync::atomic::Ordering;
-            let guard = Self { previous: mask::block()?, _thread: std::marker::PhantomData };
-            if CHANGES.fetch_add(1, Ordering::AcqRel) & INTERRUPTING != 0 {
-                drop(guard);
-                return Err(std::io::ErrorKind::Interrupted.into());
-            }
-            Ok(guard)
-        }
+        return Self::begin(Some(mask::block()?));
+        #[cfg(windows)]
+        Self::brief()
+    }
+
+    /// For one rename whose result is registered before it: right wherever a
+    /// handler interrupts it, so it blocks no signals and makes no system
+    /// call. A handler on this very thread then waits about a second in vain.
+    pub fn brief() -> std::io::Result<Self> {
+        #[cfg(unix)]
+        return Self::begin(None);
         #[cfg(windows)]
         Ok(Self { _change: slots::Change::begin(), _thread: std::marker::PhantomData })
+    }
+
+    #[cfg(unix)]
+    fn begin(previous: Option<mask::Mask>) -> std::io::Result<Self> {
+        let guard = Self { previous, _thread: std::marker::PhantomData };
+        if CHANGES.fetch_add(1, std::sync::atomic::Ordering::AcqRel) & INTERRUPTING != 0 {
+            drop(guard);
+            return Err(std::io::ErrorKind::Interrupted.into());
+        }
+        Ok(guard)
     }
 }
 
@@ -85,7 +56,9 @@ impl WorkingFileGuard {
 impl Drop for WorkingFileGuard {
     fn drop(&mut self) {
         CHANGES.fetch_sub(1, std::sync::atomic::Ordering::Release);
-        mask::restore(&self.previous);
+        if let Some(previous) = &self.previous {
+            mask::restore(previous);
+        }
     }
 }
 
@@ -176,7 +149,7 @@ pub static ROLLBACK: bald_par::Once<fn(Option<&std::ffi::CStr>)> = bald_par::Onc
 #[cfg(unix)]
 extern "C" fn on_interrupt(signal: libc::c_int, info: *mut libc::siginfo_t, _: *mut libc::c_void) {
     use std::sync::atomic::Ordering;
-    let before = CHANGES.fetch_or(INTERRUPTING, Ordering::AcqRel);
+    let before = CHANGES.fetch_or(INTERRUPTING, Ordering::SeqCst);
     // Other threads may fault on the same full file system; one tells of it.
     if signal == libc::SIGBUS && before & INTERRUPTING != 0 {
         wait_for_termination();
@@ -204,7 +177,7 @@ extern "C" fn on_interrupt(signal: libc::c_int, info: *mut libc::siginfo_t, _: *
 #[inline]
 pub fn wait_for_active_interrupt() {
     #[cfg(unix)]
-    if CHANGES.load(std::sync::atomic::Ordering::Acquire) & INTERRUPTING != 0 {
+    if CHANGES.load(std::sync::atomic::Ordering::SeqCst) & INTERRUPTING != 0 {
         wait_for_termination();
     }
     #[cfg(windows)]

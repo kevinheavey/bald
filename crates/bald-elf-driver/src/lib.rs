@@ -436,12 +436,13 @@ fn link_full<'arg: 'link, 'link>(
     let runtime = driver.execution.runtime;
     timer.phase("startup");
     bald_memory_advice::metadata_pages(true);
+    #[cfg(target_os = "linux")]
     if args.elf.linking.incremental
         && let Some(cache) = input_context.cache_read().cache_path()
         // A file from the user's cache directory lacks what the build's directory gives a new one.
         && !input_context.cache_read().rollback().is_some_and(|rollback| rollback.keeps_apart())
     {
-        bald_output_retain::recycle(&args.common.output, cache);
+        bald_output_retain::recycle(input_context.cache_read().rollback(), &args.common.output, cache);
     }
     configure_parse(input_context, args, input_estimate);
     let _compact_arena =

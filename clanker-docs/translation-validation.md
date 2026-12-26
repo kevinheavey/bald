@@ -82,7 +82,8 @@ Each such program still works.
 - One long process that checked hundreds of links measured memory growth. The workflow for it never ran, and it is gone.
 
 **Now unsupported (exit status 2).** [Zstd debug sections](link-debug-check.md#compressed-debug-information) with dictionary IDs or checksums, [stripped relocation records](link-debug-check.md#stripping-while-keeping-records) without independent placement evidence,
-[active x86-64 REL tables](system-link.md#comparing-other-linkers), and `ASSERT` about anything but a number in a script found by `-l`.
+[active x86-64 REL tables](system-link.md#comparing-other-linkers), and [library script assertions](link-reference.md) that need symbol or layout information.
+The comparison and meaning checkers can evaluate closed arithmetic and logical conditions, including in included files.
 
 **DTPOFF without a local-dynamic access.** The comparison and the whole-link statement now check
 both widths in x86-64 code. Without an explicit module base, the first offset to a definition in the file

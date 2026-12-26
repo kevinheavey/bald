@@ -1,22 +1,65 @@
 use hashbrown::HashTable;
-use std::hash::{Hash, Hasher};
+use std::hash::{BuildHasherDefault, Hasher};
 
-/// Raw-byte convention used by Mach-O's cached hashes.
+pub mod keyed;
+
+/// A hash of `name` that differs from process to process. Neither output nor
+/// its order may depend on it, and nothing may store it.
 #[inline]
 pub fn hash_bytes(name: &[u8]) -> u64 {
-    let mut hash = rustc_hash::FxHasher::default();
+    let mut hash = KeyedHasher::default();
     hash.write(name);
     hash.finish()
 }
 
-/// Rust slice convention used by PE: includes the slice's length prefix.
-/// These hashes must not be mixed with `hash_bytes` hashes in one index.
-#[inline]
-pub fn hash_slice(name: &[u8]) -> u64 {
-    let mut hash = rustc_hash::FxHasher::default();
-    name.hash(&mut hash);
-    hash.finish()
+/// `FxHasher`, but for byte strings: anyone can write many with one Fx hash,
+/// and so make a table a list. Theirs has a key drawn once per process.
+/// Integers hash as they do there.
+#[derive(Clone)]
+pub struct KeyedHasher(rustc_hash::FxHasher, keyed::Keys);
+
+impl Default for KeyedHasher {
+    #[inline]
+    fn default() -> Self {
+        Self(rustc_hash::FxHasher::default(), keyed::Keys::get())
+    }
 }
+
+impl Hasher for KeyedHasher {
+    #[inline]
+    fn write(&mut self, bytes: &[u8]) {
+        self.0.write_u64(self.1.hash(bytes));
+    }
+    #[inline]
+    fn write_u8(&mut self, i: u8) {
+        self.0.write_u8(i);
+    }
+    #[inline]
+    fn write_u16(&mut self, i: u16) {
+        self.0.write_u16(i);
+    }
+    #[inline]
+    fn write_u32(&mut self, i: u32) {
+        self.0.write_u32(i);
+    }
+    #[inline]
+    fn write_u64(&mut self, i: u64) {
+        self.0.write_u64(i);
+    }
+    #[inline]
+    fn write_usize(&mut self, i: usize) {
+        self.0.write_usize(i);
+    }
+    #[inline]
+    fn finish(&self) -> u64 {
+        self.0.finish()
+    }
+}
+
+/// `FxHashMap` for names. Each run iterates it in another order.
+pub type KeyedMap<K, V> = std::collections::HashMap<K, V, BuildHasherDefault<KeyedHasher>>;
+/// `FxHashSet` for names. Each run iterates it in another order.
+pub type KeyedSet<K> = std::collections::HashSet<K, BuildHasherDefault<KeyedHasher>>;
 
 /// The lengths of a few names, to rule out most other names by length
 /// before hashing them.

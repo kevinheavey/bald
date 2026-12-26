@@ -173,21 +173,18 @@ fn shuffle(value: &str, layout: &mut ElfLayoutState, lld: bool) -> Result<()> {
             .map(|n| n as u64)
             .ok_or_else(|| anyhow::anyhow!("--shuffle-sections: bad seed {text}"))
     };
-    layout.args.section_order = match value.split_once('=') {
+    let order = &mut layout.args.section_order;
+    *order = match value.split_once('=') {
         Some((glob, value)) => {
             if glob.is_empty() {
                 bail!("--shuffle-sections: expected nonempty section glob");
             }
-            let mut rules = match &layout.args.section_order {
-                SectionOrder::ShuffleMatching(rules) => rules.to_vec(),
-                SectionOrder::Input
-                | SectionOrder::Reverse
-                | SectionOrder::Shuffle(_)
-                | SectionOrder::SortByName
-                | SectionOrder::SortByAlignment => Vec::new(),
-            };
-            rules.push((glob.into(), seed(value)?));
-            SectionOrder::ShuffleMatching(rules.into())
+            let rule = (glob.into(), seed(value)?);
+            if let SectionOrder::ShuffleMatching(rules) = order {
+                std::sync::Arc::make_mut(rules).push(rule);
+                return Ok(());
+            }
+            SectionOrder::ShuffleMatching(vec![rule].into())
         }
         None if !lld => SectionOrder::Shuffle(seed(value)?),
         None => bail!("--shuffle-sections: expected <section_glob>=<seed>"),
