@@ -1817,6 +1817,8 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [DriverProductionMissingPair](../verification/DriverProductionMissingPair.lean) recovers the live missing PC32 use from the renamed input through gather. [The stage proof](../verification/DriverProductionMissingStage.lean) carries eligible errors to refusal and keeps the write-time obligation explicit for deferred cases.
 
+[DriverOwesUnified](../verification/DriverOwesUnified.lean) joins the output obligations through finish for the static GNU PC32 replay with identification disabled. The equivalence covers the single stated disk and command. Clearing the field preserves unwind delivery but violates contents.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
