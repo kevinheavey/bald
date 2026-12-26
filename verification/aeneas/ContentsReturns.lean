@@ -24,12 +24,9 @@ class QuietContents (σ : Type) [Foreign σ] [Calls σ] : Prop where
   listed : ∀ o, Returns (Overrides.deferred_sections (σ := σ) o)
   text : ∀ {T : Type} (inst : core.fmt.Display T) x, Returns (alloc.string.ToString.Blanket.to_string (σ := σ) inst x)
   workers : Returns (bald_input_decompress.sections.workers (σ := σ))
-  overlap : ∀ s, Returns (bald_input_storage.LinkStorage.overlap_debug (σ := σ) s)
-  defer_ : ∀ s, Returns (bald_input_storage.LinkStorage.defer_debug (σ := σ) s)
   retain : ∀ o s, Returns (Overrides.retain (σ := σ) o s)
 
-attribute [returns ↓] QuietContents.zlib QuietContents.zstd QuietContents.listed QuietContents.text QuietContents.workers QuietContents.overlap
-  QuietContents.defer_ QuietContents.retain
+attribute [returns ↓] QuietContents.zlib QuietContents.zstd QuietContents.listed QuietContents.text QuietContents.workers QuietContents.retain
 
 @[returns ↓] theorem keep_returns {s} : Returns (Contents.deferred s) := by
   unfold Contents.deferred

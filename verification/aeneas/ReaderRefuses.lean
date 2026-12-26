@@ -97,7 +97,7 @@ theorem mapped_each {α β : Type} {g : α → ResultOf β} : ∀ {xs : List α}
 theorem addends_unread [Quiet σ] {st d} {target : Shdr} {xs : alloc.vec.Vec Rela} {e}
     (run : decoded.addends (σ := σ) st d target 62#u16 false xs = ok (.Err e)) : Unread d target st xs.val := by
   obtain ⟨r,again,done_⟩ := addends_yields (σ := σ) (st := st) (d := d) (target := target) (xs := xs)
-    Quiet.bald_input_storage_LinkStorage_Insts_CoreOpsDerefDerefStorageOwner_deref Quiet.stream
+    (fun _ => owner_returns) Quiet.stream
   cases same (again.symm.trans run)
   exact done_
 

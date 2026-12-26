@@ -6,7 +6,7 @@ import ObjectNames
 or took them from the cache of the link before it. `cache_holds` adds the step to this link. It needs two things:
 
 * `CacheAnswers`, about Bald's code between the two links. The relink catalog proves the steps one by one: an entry is only used for the same path, size, times and
-  symbols (`belongs_exact` in CacheLookup), and a cache file reads back as it was written or is refused (CacheClaims, CacheStage, ImageFilled).
+  symbols (`lookup_exact` in CacheAnswer), and a cache file reads back as it was written or is refused (CacheClaims, CacheStage, ImageWritten).
 * `OneFile`, about files. This one can't be proved. -/
 open Aeneas Aeneas.Std Result ParseRun LinkBytes
 namespace bald_input_parse
