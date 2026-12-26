@@ -1775,6 +1775,12 @@ The clash examples share checked source states, [SystemLinkMemoryProofs](../veri
 
 [DriverContentsOwes](../verification/DriverContentsOwes.lean) rejects an unpatched write even when the file opens. [DriverFinishComplete](../verification/DriverFinishComplete.lean) checks completion for every Ready witness of the static replay with identification disabled and exhibits a reached case. [DriverDataSplitLayout](../verification/DriverDataSplitLayout.lean) checks a separate unexcused PC32 use from executable code to the second byte of writable data in another object.
 
+[DriverApartFaithReplay](../verification/DriverApartFaithReplay.lean) exercises writer separation and a conflicting store. [DriverLayoutOwes](../verification/DriverLayoutOwes.lean) checks writable LOAD bounds and rejects a collision. [DriverTablesOwes](../verification/DriverTablesOwes.lean) checks startup bounds and direct library agreement on the same static pair.
+
+[DriverMapFinishExample](../verification/DriverMapFinishExample.lean) compares the parsed finish with the original calls and retains a requested failure. [DriverNoUnwindHeaderExample](../verification/DriverNoUnwindHeaderExample.lean) traces the absent unwind header through emission and checks a changed program tag. [DriverRouteGuardsExecution](../verification/DriverRouteGuardsExecution.lean) exercises fresh guards and writer replay. [DriverUnifiedScopeMeaning](../verification/DriverUnifiedScopeMeaning.lean) separates success and two refusals, with the archive walk equation explicit for the missing use.
+
+[DriverDirectInputsControls](../verification/DriverDirectInputsControls.lean) checks repeated inputs, malformed alignment and the shared-object boundary. [DriverDiskStable](../verification/DriverDiskStableOpened.lean) follows the field through the opened LOADs under the stated disk assumptions. [DriverMarksFaith](../verification/DriverMarksFaith.lean) checks early and serial marks on the pair.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
