@@ -1,6 +1,6 @@
 [package]
 name = "bald-dso-group-rescan"
-version = "29.0.0"
+version = "30.0.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
