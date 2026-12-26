@@ -3,12 +3,17 @@
 This directory vendors Rayon 1.12.0 from crates.io under its upstream
 MIT/Apache-2.0 licenses. `Cargo.toml.orig` records the upstream manifest.
 
-One Rust source differs: a `Vec` collected from an iterator of unknown length
+Two things differ. A `Vec` collected from an iterator of unknown length
 copies its parts together on every thread once they reach 1 MiB
 (`append_all` in `src/iter/extend.rs`). Upstream copies them on the calling
 thread, which left every other one idle while it faulted in the new pages.
 `copy_parts` does it by bytes, not by element type: generic, its jobs came with
 every `collect` and made Bald 5 MB larger.
+
+Of several failures, `collect` into a `Result` and `try_reduce` (so also
+`try_for_each`) return the first in the order of the items (`src/iter/first.rs`,
+`src/result.rs`, `src/iter/try_reduce.rs`). Upstream returns the one that a
+thread stored first, so which error a link reported changed from run to run.
 
 The package description marks this private fork as unsupported for external use.
 Manifest lint settings silence unused-import and deprecation warnings from

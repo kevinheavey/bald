@@ -1,9 +1,10 @@
+use super::first::Place;
 use super::plumbing::*;
 use super::ParallelIterator;
 use super::Try;
 
 use std::ops::ControlFlow::{self, Break, Continue};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicUsize;
 
 pub(super) fn try_reduce<PI, R, ID, T>(pi: PI, identity: ID, reduce_op: R) -> T
 where
@@ -12,23 +13,15 @@ where
     ID: Fn() -> T::Output + Sync,
     T: Try + Send,
 {
-    let full = AtomicBool::new(false);
-    let consumer = TryReduceConsumer { identity: &identity, reduce_op: &reduce_op, full: &full };
+    let failed = AtomicUsize::new(usize::MAX);
+    let consumer = TryReduceConsumer { identity: &identity, reduce_op: &reduce_op, place: Place::whole(&failed) };
     pi.drive_unindexed(consumer)
 }
 
 struct TryReduceConsumer<'r, R, ID> {
     identity: &'r ID,
     reduce_op: &'r R,
-    full: &'r AtomicBool,
-}
-
-impl<'r, R, ID> Copy for TryReduceConsumer<'r, R, ID> {}
-
-impl<'r, R, ID> Clone for TryReduceConsumer<'r, R, ID> {
-    fn clone(&self) -> Self {
-        *self
-    }
+    place: Place<'r>,
 }
 
 impl<'r, R, ID, T> Consumer<T> for TryReduceConsumer<'r, R, ID>
@@ -38,19 +31,20 @@ where
     T: Try + Send,
 {
     type Folder = TryReduceFolder<'r, R, T>;
-    type Reducer = Self;
+    type Reducer = TryReducer<'r, R>;
     type Result = T;
 
-    fn split_at(self, _index: usize) -> (Self, Self, Self) {
-        (self, self, self)
+    fn split_at(self, _index: usize) -> (Self, Self, Self::Reducer) {
+        let reducer = TryReducer { reduce_op: self.reduce_op };
+        (self.split_off_left(), self, reducer)
     }
 
     fn into_folder(self) -> Self::Folder {
-        TryReduceFolder { reduce_op: self.reduce_op, control: Continue((self.identity)()), full: self.full }
+        TryReduceFolder { reduce_op: self.reduce_op, control: Continue((self.identity)()), place: self.place }
     }
 
     fn full(&self) -> bool {
-        self.full.load(Ordering::Relaxed)
+        self.place.passed()
     }
 }
 
@@ -61,15 +55,19 @@ where
     T: Try + Send,
 {
     fn split_off_left(&self) -> Self {
-        *self
+        TryReduceConsumer { place: self.place.split_off_left(), ..*self }
     }
 
     fn to_reducer(&self) -> Self::Reducer {
-        *self
+        TryReducer { reduce_op: self.reduce_op }
     }
 }
 
-impl<'r, R, ID, T> Reducer<T> for TryReduceConsumer<'r, R, ID>
+struct TryReducer<'r, R> {
+    reduce_op: &'r R,
+}
+
+impl<'r, R, T> Reducer<T> for TryReducer<'r, R>
 where
     R: Fn(T::Output, T::Output) -> T + Sync,
     T: Try,
@@ -85,7 +83,7 @@ where
 struct TryReduceFolder<'r, R, T: Try> {
     reduce_op: &'r R,
     control: ControlFlow<T::Residual, T::Output>,
-    full: &'r AtomicBool,
+    place: Place<'r>,
 }
 
 impl<'r, R, T> Folder<T> for TryReduceFolder<'r, R, T>
@@ -102,7 +100,7 @@ where
             (control @ Break(_), _) | (_, control @ Break(_)) => control,
         };
         if let Break(_) = self.control {
-            self.full.store(true, Ordering::Relaxed);
+            self.place.fail();
         }
         self
     }
@@ -117,7 +115,7 @@ where
     fn full(&self) -> bool {
         match self.control {
             Break(_) => true,
-            _ => self.full.load(Ordering::Relaxed),
+            _ => self.place.passed(),
         }
     }
 }
