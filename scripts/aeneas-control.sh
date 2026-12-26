@@ -7,7 +7,14 @@
 # Its explicit Cargo target keeps host build scripts and proc macros executable.
 control_environment() {
     export RUSTUP_TOOLCHAIN=nightly-2026-11-25
-    LD_LIBRARY_PATH="$(rustc --print sysroot)/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    control_sysroot=$(rustc --print sysroot) || return
+    local host
+    host=$(rustc --print host-tuple) || return
+    if [[ ! -d $control_sysroot/lib/rustlib/$host ]]; then
+        echo "Missing $host libraries in $control_sysroot" >&2
+        return 1
+    fi
+    LD_LIBRARY_PATH="$control_sysroot/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
     export LD_LIBRARY_PATH
     export CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0
     unset CARGO_ENCODED_RUSTFLAGS
@@ -16,7 +23,12 @@ control_environment() {
 
 frontend() (
     cd "${tree:-$root}"
-    "$charon" cargo --preset=aeneas --sysroot default --no-doc-comments "$@"
+    # With --sysroot default the pinned driver overrides -Zno-codegen for
+    # selected crates. Its Miri mode honors metadata-only builds. Supply the
+    # very same Rust sysroot explicitly so Charon never builds or picks up
+    # a different standard library. Host tools still need code generation.
+    CHARON_MIRI_SYSROOTS="$control_sysroot" \
+        "$charon" cargo --preset=aeneas --sysroot miri --no-doc-comments "$@"
 )
 
 control_program() {
