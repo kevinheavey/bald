@@ -1635,6 +1635,11 @@ joins those guards to a successful unexcused reference. Its model stages return 
 correspondence, valid orders, scan facts and actual calls before using the trace for production. Image agreement
 and failure coverage remain open.
 
+[DriverRouteLast](../verification/DriverRouteLast.lean) recovers the scan and layout fields from a successful
+static replay under the first-assignment policy and identifies them with those of any matching `Ready`.
+[The PC32 controls](../verification/DriverRouteLastControls.lean) model addresses and use empty writers.
+The Rust observations, policy, stage fidelity, threads and selection and slot soundness remain obligations.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
