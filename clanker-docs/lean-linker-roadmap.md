@@ -107,6 +107,8 @@ report what is unconfirmed, and finish.
 
 ## Where the work stopped
 
+For current ELF proof integration, start with the [checked proof inventory](lean-proof-status.md). It records the audited revision, production gaps and refresh command. The priorities below are historical. Invocation selection and lazy duplicate refusal for the reference have since landed.
+
 Everything that was begun has landed or is replaced. Only `claude/stream-119-search` still holds something for later ([stream 115](#stream-115-differences-in-balds-dynamic-names)). Each stream's section says what it lacks. In this order it brings the most:
 
 1. **LLD mode in the claim.** [The claim](link-claim.md) is about GNU mode, but Bald follows LLD unless it's called `ld.bfd` or gets `--flavor ld.bfd`.
