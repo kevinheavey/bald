@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 import zlib
 
-from link_reference_tools import check_static, compare_file, require, run, static_link, static_producers
+from link_reference_tools import check_static, compare_file, require, run, static_link, static_producers, strict
 
 
 MAIN = """
@@ -146,7 +146,8 @@ def stripping(ref, producers):
                 require({s[0] for s in table(name) if s[1] == "FUNC"} ==
                         {s[0] for s in table("other") if s[1] == "FUNC"}, (name, label))
     # A changed symbol table is not our output.
-    data = bytearray(Path("keep").read_bytes())
+    strict(ref, "right", "--discard-none", *inputs)
+    data = bytearray(Path("right").read_bytes())
     data[headers_offset(data)] ^= 1
     Path("wrong").write_bytes(data)
     run(ref, "--check", "wrong", "--discard-none", *inputs, failure="differs from the reference output")
@@ -208,7 +209,8 @@ def identity(ref, producers):
         "-ffunction-sections", "-g", "-c", "main.c")
     link(ref, "ident", "--build-id", *inputs)
     require(seen[""] not in run("readelf", "-nW", "ident"), "same ID for another program")
-    data = bytearray(Path("ident").read_bytes())
+    strict(ref, "right", "--build-id", *inputs)
+    data = bytearray(Path("right").read_bytes())
     at = data.index(b"\x04\0\0\0\x14\0\0\0\x03\0\0\0GNU\0") + 16
     data[at] ^= 1
     Path("wrong").write_bytes(data)

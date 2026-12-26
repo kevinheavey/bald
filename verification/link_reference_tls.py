@@ -9,7 +9,7 @@ import tempfile
 
 from link_reference_frame_audit import audit, without_sections
 from link_reference import assemble, at, execute, named_sections, require, run, symbol_table
-from link_reference_tools import check_failure, check_static, static_link
+from link_reference_tools import check_failure, check_static, static_link, strict
 
 
 # Walk the kernel's auxiliary vector. Copy only p_filesz to each fresh
@@ -174,12 +174,18 @@ def damage(ref, inputs, data, positions, *, check_audit=False):
 def trial(ref, bald, name, args, expected, result, *, reorder=False):
     out = Path(name)
     args = ["--eh-frame-hdr", *args]
-    run(*static_link(ref), "-o", out, *args)
-    check_static(ref, out, *args)
+    general = out.with_suffix(".general")
+    run(*static_link(ref), "-o", general, *args)
+    check_static(ref, general, *args)
+    execute(general, result)
+    # Its thread-local data shares a segment with other data.
+    inspect(general.read_bytes(), expected, reference=False)
+    audit(ref, general, args)
+    strict(ref, out, *args)
     execute(out, result)
     data = out.read_bytes()
     repeat = out.with_suffix(".repeat")
-    run(*static_link(ref), "-o", repeat, *args)
+    run(ref, "-o", repeat, *args)
     require(data == repeat.read_bytes(), "unstable TLS link")
     fields = inspect(data, expected)
     audit(ref, out, args)
@@ -290,26 +296,31 @@ def reject(ref, start, first, init):
         .globl x
         x: .skip 2147483649
     """)
-    for inputs, error in [
-        ([first, plain], "disagrees about whether x is thread-local"),
-        ([wrong, init], "inconsistent TLS"),
-        ([first, huge], "unrepresentable"),
+    # The messages of the linker and of the freestanding stages.
+    for inputs, *errors in [
+        ([first, plain], "disagrees about whether x is thread-local", "inconsistent TLS"),
+        ([wrong, init], "disagrees about whether x is thread-local", "inconsistent TLS"),
+        ([first, huge], "out of range", "unrepresentable"),
     ]:
-        run(*static_link(ref), "-o", "bad", start, *inputs, failure=error)
-        require(not Path("bad").exists(), "failed TLS link published a file")
+        for tool, error in zip((static_link(ref), (ref,)), errors):
+            run(*tool, "-o", "bad", start, *inputs, failure=error)
+            require(not Path("bad").exists(), "failed TLS link published a file")
 
     raw = Path(first).read_bytes()
     [rela] = named_sections(raw, ".rela.text")
     pos = struct.unpack_from("<Q", raw, rela+24)[0]
-    for delta, value, error in [(8, 11, "expected TLS relocation"),
-                                (8, 19, "unrecognized TLS instruction sequence"),
-                                (12, 0, "expected STT_TLS"),
-                                (0, 0xffff, "out-of-section TLS")]:
+    # The linker takes relocations without a symbol, like the other linkers.
+    for delta, value, *errors in [(8, 11, "disagrees about whether x is thread-local", "expected TLS relocation"),
+                                  (8, 19, "does not mean what the command says", "unrecognized TLS instruction sequence"),
+                                  (12, 0, None, "expected STT_TLS"),
+                                  (0, 0xffff, "outside the section", "out-of-section TLS")]:
         bad = bytearray(raw)
         struct.pack_into("<I", bad, pos+delta, value)
         Path("broken.o").write_bytes(bad)
-        run(*static_link(ref), "-o", "bad", start, "broken.o", init, failure=error)
-        require(not Path("bad").exists(), "malformed relocation published a file")
+        for tool, error in zip((static_link(ref), (ref,)), errors):
+            run(*tool, "-o", "bad", start, "broken.o", init, failure=error)
+            require(Path("bad").exists() == (error is None), "malformed relocation published a file")
+            Path("bad").unlink(missing_ok=True)
 
 
 def sparse(ref, bald):
@@ -333,6 +344,7 @@ def sparse(ref, bald):
         .size x,4
     """)
     trial(ref, bald, "sparse", [obj], {"x": (0, 2**23)}, 0)
+    # The stages for all kinds of output align every segment to the variable, so their file is large.
     require(Path("sparse").stat().st_size < 32768, "NOBITS alignment consumed file space")
 
 

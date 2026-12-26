@@ -65,7 +65,8 @@ def same_run(ref, app, status, args, files, *options, failure=None):
 
 
 def static_link(ref):
-    """The linker command for a static file. `LinkReferenceMain` then only audits."""
+    """The linker command for a static file. Its layout is that of the stages for all kinds of output if the file is for x86-64. `LinkReferenceMain --audit`
+    takes any layout, but `--check` only that of the freestanding stages, which `strict` writes."""
     return Path(ref).with_name("LinkReferenceLinker"), "-static"
 
 
@@ -320,9 +321,16 @@ def static_producers(bald):
 def check_static(reference, path, *args):
     """Check a file that `static_link` made.
 
-    LinkReferenceMain plans every link with the freestanding stages. The linker uses
-    the system stages for some, such as those with a GOT, and only the comparison has those.
+    LinkReferenceMain plans every link with the freestanding stages. The linker uses them for relocatable output, scripts and other
+    machines. For the rest, only the comparison has its plan.
     """
     p = subprocess.run([reference, "--check", path, *args], text=True, capture_output=True)
     if p.returncode:
         compare_file(reference, path, *args)
+
+
+def strict(reference, path, *args):
+    """Write a static file with the freestanding stages, and check that it has exactly their layout."""
+    Path(path).unlink(missing_ok=True)
+    run(reference, "-o", path, *args)
+    run(reference, "--check", path, *args)

@@ -1046,5 +1046,6 @@ These fail with an error, except where noted.
   then make a dynamic one. No compiler driver passes such a command as far as we know.
 - A loaded field that uses the symbol of a mergeable section for a place behind its end, on x86-64. LLD and Bald refuse `.quad .rodata.c+17` with 16 bytes, too. GNU ld 2.42 warns and uses the end.
   Code such as `mov .rodata.c+17(%rip),%eax` has the addend 13, so the other linkers see nothing wrong and link it.
+- An x86-64 program whose only thread-local variable has no contents and is aligned to 8 MiB takes 16 MiB in the file, because every segment gets that alignment. It is right. LLD's takes 8 MiB and GNU ld's 5 KiB.
 - `-O 1` in two words. GNU ld and Bald take the next word as the value of `-O`. In one word, as compiler drivers pass it, it works.
 - `.riscv.attributes` and `.ARM.attributes` are dropped without an error. Only tools such as `objdump` read them.
