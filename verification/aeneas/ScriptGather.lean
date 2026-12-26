@@ -87,6 +87,7 @@ structure Stands (base : String) (closed : Bool) (dirs : List String) (s : Scrip
   dirs : s.dirs = dirs
   root : s.sysroot = base
   shut : s.closed = closed
+  plain : s.chroot = ""
 
 theorem gathers {k : Nat} (cs : List Command) {s t : ScriptSource.State} {out : List Command} {more : List String}
     (stands : Stands base closed (start ++ more) s) (h : (gather k s cs : Snapshot _).run files = .ok (t,out)) :
@@ -119,7 +120,7 @@ theorem gathers {k : Nat} (cs : List Command) {s t : ScriptSource.State} {out : 
     cases c with
     | dir p =>
       cases one
-      exact ⟨[],_,0,by simp,⟨by simp only [stands.dirs,stands.root,stands.shut]; rw [List.append_assoc],stands.root,stands.shut⟩,rfl,.inl rfl,.dir .nil⟩
+      exact ⟨[],_,0,by simp,⟨by simp only [stands.dirs,stands.root,stands.shut]; rw [List.append_assoc],stands.root,stands.shut,stands.plain⟩,rfl,.inl rfl,.dir .nil⟩
     | «include» n =>
       dsimp only at one
       split at one
@@ -127,6 +128,7 @@ theorem gathers {k : Nat} (cs : List Command) {s t : ScriptSource.State} {out : 
         cases no
       rename_i few
       obtain ⟨q,found,one⟩ := bound_run one
+      rw [show below s.chroot q = q by rw [stands.plain,ScriptResolve.below_empty]] at one
       obtain ⟨src,text,one⟩ := bound_run one
       split at one
       swap
@@ -138,7 +140,7 @@ theorem gathers {k : Nat} (cs : List Command) {s t : ScriptSource.State} {out : 
       rename_i inner commands_
       obtain ⟨⟨m,x⟩,ran,one⟩ := bound_run one
       cases one
-      obtain ⟨mid,i,stands',size,bound,all⟩ := deep inner (s := {s with scripts := s.scripts.push q}) ⟨stands.dirs,stands.root,stands.shut⟩ ran
+      obtain ⟨mid,i,stands',size,bound,all⟩ := deep inner (s := {s with scripts := s.scripts.push q}) ⟨stands.dirs,stands.root,stands.shut,stands.plain⟩ ran
       simp only [Array.size_push] at size
       exact ⟨x,mid,1+i+0,rfl,stands',by dsimp only; omega,by dsimp only; omega,by simpa using Gathers.include (stands.dirs ▸ found) text words_ commands_ all .nil⟩
     | _ => cases one; exact ⟨[_],more,0,rfl,stands,rfl,.inl rfl,.other trivial .nil⟩) stands h

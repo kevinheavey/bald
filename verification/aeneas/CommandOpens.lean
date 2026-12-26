@@ -370,7 +370,7 @@ theorem Grown.add {s m n : ScriptSource.State} {xs ys : List Argument} (h : Grow
   exact ⟨a.trans a',by simp [show n.inputs = m.inputs from b,b'],c.trans c',d.trans d',e.trans e'⟩
 
 theorem _root_.CommandFiles.Usually.inputs {S : Searches files} {more : List String} {s : ScriptSource.State} (h : Usually S more s)
-    (xs : Array Argument) : Usually S more {s with inputs := xs} := ⟨⟨h.stands.dirs,h.stands.root,h.stands.shut⟩,h.wanted,h.few⟩
+    (xs : Array Argument) : Usually S more {s with inputs := xs} := ⟨⟨h.stands.dirs,h.stands.root,h.stands.shut,h.stands.plain⟩,h.wanted,h.few⟩
 
 theorem loads_grown {js : List Item} {is : List bald_args_common.Input} {n : Nat} (closed : Closed js is n)
     {s t : ScriptSource.State} (h : Loads files s js t) : ∃ xs : List Argument, Grown s xs t := by
@@ -445,13 +445,13 @@ theorem loads (fits : Fits files) (S : Searches files) {js : List Item} {is : Li
 /-- The files of one command. Bald searches the same directories (`S`), finds files for every
 input, and the groups that it makes from the numbers are the reference's. -/
 theorem opens (fits : Fits files) {j : Job} (S : Searches files) (start : S.start = j.searchDirs) (root : j.sysroot = S.base)
-    (shut : S.closed = !j.systemDirs) (wanted : j.wanted = .x86) {is : List bald_args_common.Input} {n : Nat}
+    (shut : S.closed = !j.systemDirs) (wanted : j.wanted = .x86) (plain : j.chroot = "") {is : List bald_args_common.Input} {n : Nat}
     (closed : Closed j.inputs is n) {src : ScriptSource.State} {script : Option String}
     (read : (j.read : Snapshot _).run files = .ok (src,script)) (flat : Equivalence.Flat src.files) :
     ∃ gs after, Chain (Opened S) [] is gs after ∧ (Joint files src.files → ∃ ts, tree (is.zip gs) = .ok ts) ∧
       ∀ ts, tree (is.zip gs) = .ok ts → List.Forall₂ (Opens files) src.files ts := by
   unfold Job.read at read
-  rw [wanted] at read
+  rw [wanted,plain] at read
   obtain ⟨⟨t,text⟩,first,rest⟩ := run_bind read
   have same : src.files = t.files := by
     dsimp only at rest
@@ -470,7 +470,7 @@ theorem opens (fits : Fits files) {j : Job} (S : Searches files) (start : S.star
     have : t.startup = none := shape.2.2.1
     simp [ScriptSource.State.files,this]
   rw [list] at flat ⊢
-  obtain ⟨gs,xs,after,_,os,shape,exists_,made⟩ := loads fits S (more := []) closed ⟨⟨by simp [start],root,shut.symm⟩,rfl,by simp⟩ steps flat
+  obtain ⟨gs,xs,after,_,os,shape,exists_,made⟩ := loads fits S (more := []) closed ⟨⟨by simp [start],root,shut.symm,rfl⟩,rfl,by simp⟩ steps flat
   have list : t.inputs.toList = xs := by rw [shape.2.1]; simp
   rw [list]
   exact ⟨gs,after,os,exists_,made⟩
@@ -491,13 +491,13 @@ theorem opened_arguments {σ : Type} [bald_args.Foreign σ] {args raw words : Li
           (Joint files src.files → ∃ ts, tree (is.zip gs) = .ok ts)) ∧
         ∀ gs after ts, Chain (Opened S) [] is gs after → tree (is.zip gs) = .ok ts →
           BaldStage.Arguments files args (BaldStageCommand.settings b' args) ts) := by
-  obtain ⟨b',last,run,same,items,places,_,root,searched,wanted,standard⟩ := BaldStageCommand.options expanded spelled texts accepted short start
+  obtain ⟨b',last,run,same,items,places,_,root,searched,wanted,standard,plain⟩ := BaldStageCommand.options expanded spelled texts accepted short start
   obtain ⟨done,rest,n,e,closed,none_,_⟩ := items
   cases none_
   rw [List.append_nil] at e
   refine ⟨b',wanted.symm.trans x86,run,places,searched,fun fits S first based shut => ?_⟩
   rw [e]
-  obtain ⟨gs,after,os,exists_,made⟩ := opens fits S first (root.trans based.symm) (by rw [shut,standard,Bool.not_not]) x86 closed read flat
+  obtain ⟨gs,after,os,exists_,made⟩ := opens fits S first (root.trans based.symm) (by rw [shut,standard,Bool.not_not]) x86 plain closed read flat
   refine ⟨⟨gs,after,os,exists_⟩,fun hs _ ts theirs ok => ⟨s,src,script,accepted,read,same,?_⟩⟩
   rw [all_unique theirs os] at ok
   exact made ts ok
