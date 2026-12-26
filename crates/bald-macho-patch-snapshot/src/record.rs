@@ -204,14 +204,14 @@ pub fn selection_digest(name: &str, data: &[u8], mut providers: Option<&mut Prov
             for (defined, data) in symbols.defined.into_iter().zip(symbols.data) {
                 // Only data overrides a common that a loaded object declares.
                 add(if data { b"D" } else { b"T" });
-                let provider = add(defined);
+                let provider = add(defined.bytes());
                 if let Some(providers) = providers.as_mut() {
                     providers.push(provider);
                 }
             }
             for undefined in symbols.undefined {
                 add(b"U");
-                add(undefined);
+                add(undefined.bytes());
             }
         }
         // Unusual layouts: every external symbol, as the full parser reads it.

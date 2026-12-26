@@ -21,8 +21,8 @@ fuzz_target!(|data: &[u8]| {
                     undefined.push(object.sym_name(symbol));
                 }
             }
-            assert_eq!(summary.defined, defined);
-            assert_eq!(summary.undefined, undefined);
+            assert!(summary.defined.iter().map(|name| name.bytes()).eq(defined));
+            assert!(summary.undefined.iter().map(|name| name.bytes()).eq(undefined));
         }
         for section in &object.sections {
             let _ = object.section_bytes(section);

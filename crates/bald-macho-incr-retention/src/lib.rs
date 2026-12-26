@@ -107,7 +107,7 @@ fn fast(
     let mut defined: FxHashMap<&[u8], (usize, u32)> = FxHashMap::default();
     for (unit, scan) in changed.iter().zip(&scans) {
         for &name in &scan.defined {
-            defined.entry(name).and_modify(|(_, count)| *count += 1).or_insert((unit.index, 1));
+            defined.entry(name.bytes()).and_modify(|(_, count)| *count += 1).or_insert((unit.index, 1));
         }
     }
     let unselected = unselected(snapshot, archives, changed)?;
@@ -156,8 +156,9 @@ fn fast(
         if imported { Edge::None } else { resolve(name, None) }
     };
     // Each changed unit's, over all of them: one unit can hold most.
-    let undefined: Vec<(usize, &[u8])> =
-        (scans.iter().enumerate()).flat_map(|(at, scan)| scan.undefined.iter().map(move |&name| (at, name))).collect();
+    let undefined: Vec<(usize, &[u8])> = (scans.iter().enumerate())
+        .flat_map(|(at, scan)| scan.undefined.iter().map(move |name| (at, name.bytes())))
+        .collect();
     let led: Vec<Edge> = par.iter(&undefined).map(|&(_, name)| by_name(name)).collect();
     let mut demands: Vec<Vec<Edge>> = vec![Vec::new(); scans.len()];
     for ((at, _), edge) in undefined.into_iter().zip(led) {

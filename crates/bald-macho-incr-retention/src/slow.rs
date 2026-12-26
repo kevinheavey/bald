@@ -162,7 +162,7 @@ impl<'a> Graph<'a> {
     fn add(&mut self, symbols: bald_macho_input::archive::ArchiveSymbols<'a>, index: Option<usize>) -> Option<()> {
         for name in symbols.defined {
             self.providers
-                .entry(name)
+                .entry(name.bytes())
                 .and_modify(|provider| {
                     *provider = match (*provider, index) {
                         (Provider::Unselected, _) | (_, None) => Provider::Unselected,
@@ -175,7 +175,7 @@ impl<'a> Graph<'a> {
             if std::mem::replace(&mut self.seen[index], true) {
                 return None;
             }
-            self.refs[index] = symbols.undefined;
+            self.refs[index] = symbols.undefined.into_iter().map(|name| name.bytes()).collect();
         }
         Some(())
     }
