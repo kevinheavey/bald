@@ -217,7 +217,7 @@ FilledSlots	input-parse	input-storage:src/lib.rs	slot.write(make(index)?);	slot.
 EarlyLocal	input-parse	input-parse-tables:src/lib.rs	(i >= self.first_global && local	(i + 1 >= self.first_global && local	[some false, some true]	[some true, some true]	ParseSymbolErrors	check_refuses
 LastMember	input-parse	input-parse-groups:src/lib.rs	as usize >= sections - 1	as usize >= sections - 2	some false	some true	GroupErrors	missing_yes
 CachedRow	input-parse	input-parse-groups:src/lib.rs	rows.get(n).copied()	rows.get(n / 2).copied()	some (some 2)	some (some 1)	GroupRead	group_same
-SlimMarker	input-parse	src/lib.rs	        && has_lto	        && !has_lto	some true	none	ParseSlim	slim_refuses
+SlimMarker	input-parse	src/lib.rs	        && has_lto	        && !has_lto	some true	some false	ParseSlim	slim_refuses
 MissingSignature	input-parse	input-parse-groups:src/lib.rs	if index >= symbols.symbols.len()	if index > symbols.symbols.len()	some false	none	ReturnsGroups	signature_returns
 MemberBits	input-parse	input-groups:src/lib.rs	sections.len().div_ceil(64)]	sections.len() / 64]	some [5]	none	ReturnsMembers	group_bytes_ok
 TableOf	input-parse	input-relocations:src/lib.rs	&self.tables[slot as usize - 1]	&self.tables[0]	[some 0, some 3, some 1]	[some 0, some 1, some 1]	ReaderSlots	reader_ok
@@ -694,7 +694,7 @@ ShardNumber	resolve-walk	src/region.rs	if occ.keyed() {	if !occ.keyed() {	[some 
 ShardSlot	resolve-walk	src/region.rs	slot.store(id.rebase(base).get()	slot.store(id.get()	[some (4, 3, false), some (5, 1, false)]	[none, none]	ShardTable	number_exact
 ShardSpan	resolve-walk	src/region.rs	offsets[shard + 1] as usize	offsets[shard] as usize	[some (0, 1), some (1, 2)]	[some (0, 0), some (1, 1)]	ShardTable	table_lawful
 ShardName	resolve-walk	src/region.rs	&obj.strtab[start..start + len]	&obj.strtab[start - 1..start + len - 1]	some [104, 105]	some [0, 104]	ShardTable	name_exact
-ShardExclude	resolve-walk	src/region.rs	EXCLUDE && self.files	!EXCLUDE && self.files	some false	none	ShardTable	table_lawful
+ShardExclude	resolve-walk	src/region.rs	EXCLUDE && self.files	!EXCLUDE && self.files	some false	none	ShardTable	excludes_exact
 FirstWrite	resolve-walk	resolve-shard-state:src/first_uses.rs	if ready.missing(id) {	if !ready.missing(id) {	some (7, 7)	none	FirstWrites	get_exact
 FirstAll	resolve-walk	resolve-shard-state:src/first_uses.rs	self.cells[..used]	self.cells[1..used]	some [7]	some []	FirstWrites	finish_exact
 RankPlace	resolve-load-order	src/lib.rs	visits[file].sweep_key(ordinal[file])	visits[file].sweep_key(ordinal[file] & 0)	some [1, 5, 3, 4, 2]	some [1, 5, 2, 4, 3]	LoadRanks	ranks_exact
@@ -820,7 +820,7 @@ SkipNear	resolve-extract-pipeline	resolve-scan-order:src/lib.rs	&& self.read_unt
 WitnessRound	resolve-extract-pipeline	resolve-extract-chosen:src/reasons.rs	let cause = causes.get(position).copied();	let cause = causes.get(member).copied();	some (some 5)	some (some 6)	ScanWitness	round_takes
 WitnessDrain	resolve-extract-pipeline	resolve-extract-chosen:src/reasons.rs	let cause = causes.get(position).copied();	let cause = causes.get(member).copied();	some (some 5)	some (some 6)	DrainWitness	drains_loads
 TurnSkipped	resolve-extract-pipeline	resolve-extract-drain:src/lib.rs	if !chosen.group_passes.allows(visit) && !script_growth {	if chosen.group_passes.allows(visit) && !script_growth {	some false	some true	ScanDrop	turn_plain
-GroupReads	resolve-extract-pipeline	resolve-group-passes:src/lib.rs	if at > visit {	if at >= visit {	some 1	some 0	GroupLoops	allows_loop_exact
+GroupReads	resolve-extract-pipeline	resolve-group-passes:src/lib.rs	self.read += 1;	self.read += 2;	some 1	some 2	GroupLoops	allows_loop_exact
 GroupReplays	resolve-extract-pipeline	resolve-group-passes:src/deferred.rs	Replayed::DefinedReference => *flags & WEAK_ONLY != 0 &&	Replayed::DefinedReference => *flags & WEAK_ONLY == 0 &&	some 0	some 1	GroupSteps	replay_exact
 ScanList	resolve-extract-pipeline	resolve-extract-symbols:src/lib.rs	for (index, &(entry, state)) in definitions.iter().enumerate() {	for (index, &(entry, _)) in definitions.iter().enumerate() { let state = Definition::Weak;	some [(5, true), (6, false)]	some [(5, false), (6, false)]	ScanListed	listed_exact
 ScanFirstly	resolve-extract-pipeline	resolve-extract-drain:src/lib.rs	(next, 0), target, position)	(next, 0), target, offset)	some [2, 1]	some [1, 0]	ScanFirst	first_exact
@@ -847,7 +847,7 @@ EntryDup	resolve-extract-pipeline	resolve-lazy-buffers:src/lib.rs	self.0.get() &
 LookShard	resolve-extract-pipeline	resolve-lazy-table:src/lib.rs	self.shards[(hash as usize) & self.shard_mask]	self.shards[(hash as usize) & (self.shard_mask >> 1)]	some (some 4)	some none	TableLookup	lookup_exact
 EagerWeak	resolve-extract-pipeline	resolve-group-growing:src/eager.rs	if weak { Event::WeakReference } else { Event::StrongReference }	if !weak { Event::WeakReference } else { Event::StrongReference }	some (true, false)	some (false, true)	EagerRows	object_exact
 EagerKeep	resolve-extract-pipeline	resolve-group-growing:src/eager.rs	    if keep(&name) {	    if !keep(&name) {	some 1	some 0	EagerRows	object_exact
-SeedWeak	resolve-extract-pipeline	resolve-extract-seed-inputs:src/lib.rs	if symbol.binding() != STB_WEAK {	if symbol.binding() == STB_WEAK {	some (1,0)	some (0,1)	SeedCollect	seeds_exact
+SeedWeak	resolve-extract-pipeline	resolve-extract-seed-inputs:src/lib.rs	if symbol.binding() != STB_WEAK {	if symbol.binding() == STB_WEAK {	some (1,0)	some (0,1)	SeedRows	scanned
 SeedAppend	resolve-extract-pipeline	resolve-extract-seed-inputs:src/lib.rs	self.queue.append(&mut part.queue);	self.names.append(&mut part.names);	some [4,8]	some [4]	SeedCollect	seeds_exact
 Pending	resolve-bind-undefined	src/bind.rs	globals[index].rank == RANK_UNDEF	globals[index].rank != RANK_UNDEF	some [0]	some [3, 1]	UndefinedNames	pending_exact
 Bindings	resolve-bind-undefined	src/bind.rs	global.def = Definition::DeferredUndef;	global.def = Definition::DiscardedCommon { size: 0 };	some [2, 0, 1]	some [2, 0, 3]	UndefinedNames	bind_exact

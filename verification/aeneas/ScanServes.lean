@@ -163,7 +163,7 @@ structure Holds (p : Selection) (s : Slots) (k : Key) (filled : Bool) (r : bald_
   ifuncs : named ≠ [] → stands p s k = true
 
 theorem reached_by {k : Key} (h : s.calls.contains k = true ∨ s.fixed.contains k = true) : reached p s k = true := by
-  unfold reached
+  unfold Slots.reached
   rcases h with h | h <;> simp [h]
 
 private theorem ifunc_named {cx : FileCx} {k : Key} {filled : Bool} {uses : List (Id × ImportKind)} {new : List GotEntry} (agree : Agree p cx r k) (home : Home cx (row r).symbol)

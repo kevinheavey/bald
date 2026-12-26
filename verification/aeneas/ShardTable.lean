@@ -194,6 +194,19 @@ theorem name_exact {names : region.Names (σ := σ)} {here : region.Here} {file 
     · have : row_.val[index.val]? = none := List.getElem?_eq_none (by omega)
       simp [alloc.vec.Vec.index_usize,this] at at_other
 
+/-- **Which files have sections that the linker leaves out.** The walk asks only if the link leaves any out, and then the features of
+the file with this number, for the linker in use. -/
+theorem excludes_exact {names : region.Names (σ := σ)} {exclude lld b : Bool} {file : Std.Usize} (run : names.excludes exclude file lld = ok b) :
+    exclude = false ∧ b = false ∨ exclude = true ∧ ∃ f, names.files.val[file.val]? = some f ∧
+      bald_section_class.features.SectionFeatures.has_excluded f.section_features lld = ok b := by
+  unfold region.Names.excludes at run
+  cases exclude with
+  | false => exact .inl ⟨rfl,(table_same (by simpa using run)).symm⟩
+  | true =>
+    simp only [ite_true] at run
+    obtain ⟨f,at_,run⟩ := bound run
+    exact .inr ⟨rfl,f,at_index at_,run⟩
+
 /-! ### The laws -/
 
 open Classical in
@@ -346,6 +359,7 @@ theorem region_exact {R : Type} {hears : Report (σ := σ) R} (names : region.Na
 
 #print axioms number_exact
 #print axioms name_exact
+#print axioms excludes_exact
 #print axioms region_exact
 #print axioms table_lawful
 end bald_resolve_walk

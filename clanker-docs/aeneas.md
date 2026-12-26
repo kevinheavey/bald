@@ -1937,7 +1937,7 @@ loops, but not `dyn` or parallel iterators.
   - `match` on the entry of a `HashMap`, with `e.into_mut()` and `e.insert(v)`.
   - Closures that index twice, such as `|x| *x = t[0][1]`, in `for_each`.
   - `break 'a Some(t[i])` out of an inner loop, where `i` belongs to the loop around it.
-  - Not yet: `from_fn`, `sort_by_key`, `fold`, `position` and `Option::get_or_insert_with` with such closures, and an inner loop which both returns
+  - Not yet: `from_fn`, `sort_by_key` and `Option::get_or_insert_with` with such closures, and an inner loop which both returns
     and gives a value to a `break 'a`.
   - A structure of which only one branch moves a field out: `if a { v.extend(w.rows) } for s in w.slots { .. }`.
   - A callback that writes to its arguments: also a named function (`each(xs, clear)`), several arguments (`impl Fn(&mut [u8], &[u8])`),
@@ -1949,6 +1949,20 @@ loops, but not `dyn` or parallel iterators.
   - Large functions with `labels = true` whose conditions have many `&&`, `||` and `?`. Aeneas didn't finish them, or reported
     "There should be no bottoms in the value".
   - Several `matches!` with byte strings in one condition, without `labels`: "Unsupported operation: &raw const .. with_metadata".
+- **Since the pin 189389ad:**
+  - Closures that read the rows of a table which the function also writes, such as `rows.iter().map(|row| row.len())` with `rows: &mut [&mut [T]]`.
+    Until then, "Unreachable" in the function: write a `for` loop. A function that gets the table must be in `include`, as one that Aeneas can't see
+    could swap rows.
+  - A closure in a variable, as in `let f = |x| ..; xs.iter_mut().for_each(f)`, if it is used once.
+  - Loops over elements with borrowed fields, as in `&mut [Hit<'_>]` with `hit.name.iter().position(..)`.
+  - Statics and constants with borrows inside, such as `[(&[u8], u32); 3]` or `&[&[u8]]`, also when a loop reads them. `for name in NAMES` by value
+    is still an error: write `&NAMES`.
+  - Functions of another crate: closures that write to what they capture, `*n += 1`, `self.words[i] |= x`, `rows[i][j].offset = x` with
+    `rows: &mut [&mut [T]]`, and moves out of a `Box`. Until then, "Could not read a borrow" or "Can't copy a mutable borrow", only when
+    another crate's entry includes the function. Of the fork's 310 test files, 23 failed when translated like a dependency. Now 5 do, among them those with
+    `vec![..]`.
+  - `fold` and `position` with a closure that writes to what it captures or to the elements.
+  - Constant tables of byte strings: Lean's time grew exponentially with their length, and 16 names took 30 seconds. Now 94 take 9.
 - **`map_or`, `is_some_and`, `is_none_or`, `unwrap_or_else`, `or_else`, `ok_or_else`, `filter` or `map_err` with a closure that changes a captured variable:** include the function,
   for example `core::option::_::map_or` or `core::result::_::map_err`. Then its own Rust body is translated instead of our model, which can't return the changed variable.
 - **`Vec::new` as a value,** as in `resize_with(n, Vec::new)`: write `|| Vec::new()`. The code is the same.
@@ -2200,6 +2214,21 @@ A test marked `known-failure` must still be rejected.
   join, the fork tries again without the calls that only keep shared borrows alive, and without the values of locals that have no value on the
   other path. Ending a shared borrow gives nothing back. Only a new assignment gives such a local a value again, so nothing reads the old one. The comparison of the
   paths still checks the result. Mutable loans, and borrows that leave the abstraction, are still rejected.
+- **Closures on the rows of a table** (`closures_on_rows.rs`; since 189389ad). A function that only writes through the borrows in its table gets the rows as
+  values. A closure that receives `&&mut [T]` now gets `&[T]` in the same way: behind a shared borrow nobody can replace the inner borrow.
+- **Constants with borrows** (`borrowed_tables.rs`; since 189389ad). A loop that reads such a constant borrows it once before the loop. Its value is
+  known before the program runs and nobody can change it, so it doesn't matter when it is borrowed. The elements of long tables are printed with `have`,
+  into which Lean turns such a `let` anyway.
+- **Optimized MIR** (`nested_writes_optimized.rs`; since 189389ad). Cargo gives us this for dependencies. It first copies the inner borrow of `rows[i][j] = x`,
+  and Charon then indexes `rows` through a shared borrow. The fork puts the place back and indexes through a mutable borrow, after the reads that belong to the same
+  assignment. In between it only allows statements that assign other locals, check something or compute the address of an element. If such statements stand
+  between an addition and its overflow check, the fork joins the two again. The function then fails a little earlier, before statements that nobody sees.
+  Where rustc passes a borrow itself in place of a reborrow, the fork puts the reborrow back.
+- **`fold` and `position`** (`fold_closures.rs`; since 189389ad) become the library's loops, with an accumulator or a counter. The counter's addition is checked. If the
+  closure only reads, Aeneas still uses the model of the method, so older proofs don't change.
+  A `fold` over `filter_map` and similar adapters stays a call if the adapter's closure calls a function that takes borrows of any lifetime
+  (`fold_higher_ranked.rs`): Charon's library shifts too many regions there (`shift_subst` in `Substitute.ml`). `--cli` found this in `warning_controls`;
+  no entry of the catalogs has such a `fold`, so run `--cli` for every pin.
 - **Undone expansions and entries of maps** (`copies_of_shared_borrows.rs`, `entries_of_borrowed_keys.rs`). At a join, the fork drops loans of shared borrows
   that nothing borrows any more. A shared borrow gives nothing back, so no value depends on such a loan. In a type with several lifetimes, only the lifetimes of the
   dropped loan have to be shared.
@@ -4218,6 +4247,8 @@ module you are editing, and the whole check once it compiles.
 - All checks call `scripts/check-aeneas-build.sh`, which also asks both tools from which
   commit they were built. A fork can be at the pin and still hold older tools: on 2026-12-25
   such a build made one correct proof fail, and entries had to be checked again.
+  It also compares the fork's patched copy of Charon's OCaml library with the pinned commit's: a plain `dune build` keeps an old copy, and
+  on the same day such a build translated `Result::Ok`, used as a function, as `Err`, which Lean accepted.
 - If a step fails, its log is in `~/aeneas/setup-logs`. A second run continues.
 - The session needs network access to GitHub, crates.io, static.rust-lang.org,
   opam.ocaml.org, releases.lean-lang.org and cache.mathlib.org.
