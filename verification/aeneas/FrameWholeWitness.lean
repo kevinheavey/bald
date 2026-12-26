@@ -58,9 +58,9 @@ theorem digit {b : ByteArray} : ∀ (n p k : Nat), k < n → Relr.Elf.bytes b (p
     rw [number_next,show p+(k+1) = p+1+k by omega,digit n (p+1) k (by omega),Nat.pow_succ',← Nat.div_div_eq_div_mul,Nat.add_mul_div_left _ _ (by decide),Nat.div_eq_of_lt small,Nat.zero_add]
 
 /-- The sections in the types of the stage that lays them out. -/
-def fr : _root_.bald_output_apply_types.bald_layout_merge_types.OutputSection :=
+def fr : SharedTypes.bald_layout_merge_types.OutputSection :=
   ⟨.from [] (by simp),2#u64,1#u32,none,8#u64,52#u64,0#u64,0x2000#u64,0x2000#u64,0x100#u64,0#u16,0#u16,0#u8,false,0#u8,0#u8⟩
-def hd : _root_.bald_output_apply_types.bald_layout_merge_types.OutputSection := { fr with size := 20#u64, addr := 0x2040#u64, offset := 0x140#u64 }
+def hd : SharedTypes.bald_layout_merge_types.OutputSection := { fr with size := 20#u64, addr := 0x2040#u64, offset := 0x140#u64 }
 
 theorem reaches : ∀ at_ c origin r, (at_,FrameImage.Piece.fde c origin r) ∈ FrameImage.spots 0 ps →
     origin ≤ at_ ∧ ∃ v, relative r.span.start (0x2000+at_+8) = .ok v := by
