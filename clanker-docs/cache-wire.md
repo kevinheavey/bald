@@ -120,19 +120,23 @@ These are assumed:
 - `fill_parts` cuts a buffer at the given places and gives each part to one call of `fill`. Nothing else touches it (`FillsParts`).
   This is about threads and holds however the work is divided. The parts come from `split_at_mut_checked`, so they are separate.
 - `String::as_str` returns, and `map` on an array gives the bytes of each hash key (`Library`).
-- The writer of the patch fills the room that it asked for (`Given`). This is open work, see below. For the GC table and the merged fragments it is
-  proved (`reach_given`, `merged_given`). The writers leave their padding alone, so they need a buffer that holds zeros. The new file does (it only gets
-  its length), and `written` proves that each place still does when its table is written.
+- The writer of the patch gives back a buffer of the same length, as any function with a `&mut [u8]` does (`KeepsLength`). If `Image::write` returns
+  `Ok`, it succeeded for every input, and `written` says that the file has what it made of zeros (`Patched`).
 - `load` calls the proved functions for each entry.
 - The memory map, the casts of `bytemuck`, what `size_of_val` returns for symbols and section lengths, and that the hash function returns.
 - Lengths and counts fit in 32 bits (`Narrow`). Otherwise `encode_at` gives nothing, and the cache is withdrawn.
+
+The writers of the GC table and the merged fragments are proved to fill the room that they asked for (`reach_given`, `merged_given`). All three leave
+their padding alone, so they need a buffer that holds zeros. The new file does (it only gets its length), and `written` proves that each place still
+does when its table is written.
 
 `try_persist` had all of this inline. Now the placement and the entries are in
 [bald-input-cache-image](../crates/bald-input-cache-image/src/lib.rs), and what writes the file is
 [bald-input-cache-writer](../crates/bald-input-cache-writer/src/lib.rs).
 
-Open is `Prepared::encode_into`, which writes the patch. It is not translated. It copies a finished blob, calls `PatchBlobPlan::encode_into`, for which
-`read_back` is proved, or takes the blob of the link before and puts this link's placement into it (`write_placement`).
+Open is what the bytes of a patch mean in one case. `Prepared::encode_into` copies a finished blob or calls `PatchBlobPlan::encode_into`, for which
+`read_back` is proved. For an unchanged archive member it takes the blob of the link before and puts this link's placement into it
+(`write_placement`), which nothing proves yet.
 
 `try_persist` itself is not translated. It gives `written` what that theorem asks for: the places of `place`, the count of the records,
 the start of the paths and the length of the notes. It also decides what is recorded. It sorts the notes. It adds a record for each archive that holds

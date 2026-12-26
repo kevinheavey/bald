@@ -301,6 +301,72 @@ theorem merged_given {self : bald_input_cache_writer.Image (σ := σ)} {i : Nat}
       rw [MergeScanBlob.put_length _ _ _ (by rw [List.length_append,MergeScanBlob.word_length,MergeScanBlob.word_length,List.length_replicate]; omega),List.length_replicate]
     rw [(MergeScanBlob.read_back (s :: ss) 8 _ (by rw [head_])).1,head_,length_]
 
+/-! ### The patch -/
+
+/-- **The writer of the patch gives back a buffer of the same length,** as any function with a `&mut [u8]` does. -/
+def KeepsLength (σ : Type) [Foreign σ] [Calls σ] : Prop := ∀ blob r geometry (t u : Slice Std.U8),
+  bald_input_cache_prepare.Prepared.encode_into (σ := σ) blob r geometry t = ok (some (),u) → u.val.length = t.val.length
+
+/-- The tables of each input, except for the patch. -/
+structure Kept (symbol : Nat) (w : Writers (Option (Row EntryPlan)) (Option (Row EntryPlan)) (Option (PartsImage.fill.closure_2 (σ := σ)))) (records : List (Record σ)) (rows : List (Row EntryPlan))
+    (bodies : List Bodies) : Prop where
+  recorded : records.length = rows.length
+  tabled : bodies.length = rows.length
+  each : ∀ (i : Nat) r row b, records[i]? = some r → rows[i]? = some row → bodies[i]? = some b →
+    Narrow r row ∧ Sized5 symbol r row b ∧ Casts r b ∧ Gives w.gI (w.gc i) row.gc_len.val b.reach ∧ Gives w.mI (w.merged i) row.mergescan_len.val b.merged
+
+/-- What the writer of the patch makes of zeros. -/
+structure Patched (w : Writers (Option (Row EntryPlan)) (Option (Row EntryPlan)) (Option (PartsImage.fill.closure_2 (σ := σ)))) (rows : List (Row EntryPlan)) (bodies bodies' : List Bodies) : Prop where
+  length : bodies'.length = bodies.length
+  each : ∀ (i : Nat) row b b', rows[i]? = some row → bodies[i]? = some b → bodies'[i]? = some b' →
+    b' = { b with patch := b'.patch } ∧ Gives w.pI (w.patch i) row.patch_len.val b'.patch ∧ b'.patch.length = row.patch_len.val
+
+/-- If every input was filled, there is such a patch for each. -/
+theorem patches_exist (same_length : KeepsLength σ) {self : bald_input_cache_writer.Image (σ := σ)} {symbol p q : Nat} {rows : List (Row EntryPlan)} {bodies : List Bodies} {d e : Bytes}
+    (kept : Kept symbol (writers self) self.records.val rows bodies) (chain : Chain (Laid symbol) p self.records.val rows q) (whole : p % 8 = 0) (room : q ≤ d.length)
+    (blank : ∀ i y, p ≤ i → i < q → d[i]? = some y → y = 0#u8) (copied : Copied (writers self) self.records.val rows d e) : ∃ bodies', Patched (writers self) rows bodies bodies' := by
+  obtain ⟨_,_,known⟩ := tables_known chain whole
+  have one : ∀ (i : Nat), ∃ x : Bytes, ∀ row, rows[i]? = some row → Gives (writers self).pI ((writers self).patch i) row.patch_len.val x ∧ x.length = row.patch_len.val := fun i => by
+    cases hw : rows[i]? with
+    | none => exact ⟨[],fun _ h => by cases h⟩
+    | some row =>
+    have lt := (List.getElem?_eq_some_iff.mp hw).1
+    obtain ⟨r,hr⟩ : ∃ r, self.records.val[i]? = some r := ⟨_,List.getElem?_eq_getElem (by rw [kept.recorded]; exact lt)⟩
+    obtain ⟨b,hb⟩ : ∃ b, bodies[i]? = some b := ⟨_,List.getElem?_eq_getElem (by rw [kept.tabled]; exact lt)⟩
+    obtain ⟨_,sized,casts,reach,merged⟩ := kept.each i _ _ _ hr hw hb
+    obtain ⟨_,lo,laid,hi⟩ := known i _ _ hr hw
+    have ends := laid_le laid
+    obtain ⟨t,t',tv,ran,_⟩ := copied.each i _ _ hr hw
+    obtain ⟨z,u,call,zeros⟩ := patch_ran _ _ _ t row.meta _ row _ _ _ _ laid sized casts reach merged (by rw [tv,part_length _ _ _ (by omega)]) (fun y mem => by
+      rw [tv] at mem
+      obtain ⟨j,l,h,at_⟩ := in_part mem
+      exact blank j y (by omega) (by omega) at_) ran
+    have ul : u.val.length = row.patch_len.val := by
+      have : u.val.length = z.val.length := by
+        simp only [writers,lifted] at call
+        split at call
+        swap; · simp at call
+        unfold PartsImage.fill.closure_2.Insts.CoreOpsFunctionFnOnceTupleMut11SliceU8OptionTuple.call_once at call
+        rename_i f _
+        obtain ⟨blob,r',image⟩ := f
+        cases blob with
+        | none => cases same call; rfl
+        | some blob => exact same_length _ _ _ _ _ call
+      rw [this,zeros,List.length_replicate]
+    refine ⟨u.val,fun row' h => ?_⟩
+    cases Option.some.inj h
+    refine ⟨fun t2 len clear => ⟨u,?_,rfl⟩,ul⟩
+    have : t2 = z := by
+      rw [Slice.eq_iff]
+      rw [zeros,← len]
+      exact List.eq_replicate_of_mem clear
+    rw [this]; exact call
+  choose x is using one
+  refine ⟨bodies.mapIdx fun i b => { b with patch := x i },by simp,fun i row b b' hw hb hb' => ?_⟩
+  rw [List.getElem?_mapIdx,hb] at hb'
+  cases Option.some.inj hb'
+  exact ⟨rfl,is i row hw⟩
+
 /-- Pass a question mark of a run that gave a value. -/
 local macro "past " h:ident " with " e:ident : tactic =>
   `(tactic| (replace $h:ident := ParseRun.bind_ok.mp $h:ident
@@ -312,7 +378,7 @@ local macro "past " h:ident " with " e:ident : tactic =>
                cases refused out
                cases same $h:ident))
 
-/-- **`Image::write` leaves the image.** The buffer holds zeros at first. `rows` are the places that `place` gave, the notes are at the end of the file, and `bodies` are the tables of each input.
+/-- **`Image::write` leaves the image.** The buffer holds zeros at first. `rows` are the places that `place` gave, the notes are at the end of the file, `bodies` are the tables of each input but its patch, and `bodies'` have what the writer of the patch makes of zeros.
 The checksums that it returns are those of the patches. -/
 theorem written {F : Type} {hash : Checksum} (is : Checks σ hash) {text : String → Bytes} (lib : Library σ text) (law : FillsParts σ) {exe : Std.U64}
     (id : bald_running_build_id.exe_identity (σ := σ) = ok exe) (known : exe.val ≠ 0) {symbol : Std.Usize} (size : core.mem.size_of (σ := σ) bald_input_facts.member.GsymMeta = ok symbol)
@@ -322,10 +388,11 @@ theorem written {F : Type} {hash : Checksum} (is : Checks σ hash) {text : Strin
     (count : self.header.entry_count.val = self.records.val.length) (first : self.paths.val = entryAt self.header.entry_count.val)
     (fn : core.ops.function.FnMut F (Record σ) (Option (Encoded EntryPlan))) {f : F} {rows : alloc.vec.Vec (Row EntryPlan)}
     (places : place (σ := σ) fn self.records self.paths f = ok (some (rows,self.header.notes_offset))) (these : self.rows = alloc.vec.Vec.deref rows) {bodies : List Bodies}
-    (given : Given symbol.val (writers self) self.records.val rows.val bodies) (run : Image.write self d = ok (.Ok checks,e)) :
-    ∃ n, NotesImage.NotesHold n (notesFor text self) ∧ CacheClaims.Image hash exe.val symbol.val align ⟨headOf self.header,self.keys.val.flatMap le64,n,
-      (self.records.val.zip (rows.val.zip bodies)).zipIdx.map fun x => inputFor x.1.1 x.1.2.1 (pathAt self.paths.val self.records.val x.2) x.1.2.2⟩ e.val ∧
-      checks.val.map (·.val) = bodies.map fun b => (hash b.patch).toNat := by
+    (kept_ : Kept symbol.val (writers self) self.records.val rows.val bodies) (same_length : KeepsLength σ)
+    (run : Image.write self d = ok (.Ok checks,e)) :
+    ∃ n bodies', NotesImage.NotesHold n (notesFor text self) ∧ Patched (writers self) rows.val bodies bodies' ∧ CacheClaims.Image hash exe.val symbol.val align ⟨headOf self.header,self.keys.val.flatMap le64,n,
+      (self.records.val.zip (rows.val.zip bodies')).zipIdx.map fun x => inputFor x.1.1 x.1.2.1 (pathAt self.paths.val self.records.val x.2) x.1.2.2⟩ e.val ∧
+      checks.val.map (·.val) = bodies'.map fun b => (hash b.patch).toNat := by
   have dv : (alloc.vec.Vec.deref rows).val = rows.val := by simp [alloc.vec.Vec.deref]
   have chain := ImagePlace.placed sizes fn places
   have um := up_le (pathsEnd self.paths.val self.records.val)
@@ -353,27 +420,36 @@ theorem written {F : Type} {hash : Checksum} (is : Checks σ hash) {text : Strin
   subst e1 e3 e4
   cases kept o2' e2
   obtain ⟨n,holds,front,same_⟩ := front_run is lib id known size small behind within top len fit h1
-  refine ⟨n,holds,?_⟩
   rw [these] at h2
   have place_ : self.header.notes_offset.val ≤ d1.val.length := by have := front.notes.2.1; change self.header.notes_offset.val + _ ≤ _ at this; omega
   -- The entries do not change the length.
   obtain ⟨_,rl,_⟩ := tables_known chain (by unfold up; omega)
   have n1 : entryAt rows.val.length = self.paths.val := by rw [first,count,rl]
-  have room : self.header.notes_offset.val ≤ d2.val.length := by
-    obtain ⟨x,run2,_,new⟩ := entries_written self.records (alloc.vec.Vec.deref rows) d1 self.paths (by rw [dv]; exact rl) (fun i r row hr hw => by
-      rw [dv] at hw
-      have := (List.getElem?_eq_some_iff.mp hw).1
-      exact (given.each i r row _ hr hw (List.getElem?_eq_getElem (by rw [given.tabled]; exact this))).1) (by rw [dv]; omega)
-      (by have := (tables_known chain (by unfold up; omega)).1; omega)
-    cases same (run2.symm.trans h2)
-    rw [new.1]; exact place_
-  have copied := tables_copied law (self := self) (p := up (pathsEnd self.paths.val self.records.val)) (by rw [these,dv]; exact chain) (by unfold up; omega) room h3
-  rw [these,dv] at copied
-  have filled := store_fills (align := align) eight whole sizes front given fn count first rfl places h2 copied fun i y lo hi at_ => by
+  have ends := (tables_known chain (by unfold up; omega)).1
+  obtain ⟨x,run2,_,new⟩ := entries_written self.records (alloc.vec.Vec.deref rows) d1 self.paths (by rw [dv]; exact rl) (fun i r row hr hw => by
+    rw [dv] at hw
+    have := (List.getElem?_eq_some_iff.mp hw).1
+    exact (kept_.each i r row _ hr hw (List.getElem?_eq_getElem (by rw [kept_.tabled]; exact this))).1) (by rw [dv]; omega) (by omega)
+  cases same (run2.symm.trans h2)
+  have room : self.header.notes_offset.val ≤ d2.val.length := by rw [new.1]; exact place_
+  have clear : ∀ i y, pathsEnd self.paths.val self.records.val ≤ i → i < self.header.notes_offset.val → d1.val[i]? = some y → y = 0#u8 := fun i y lo hi at_ => by
     have one := same_ i 1 (by omega) hi
     have get : ∀ x : Bytes, (part x i 1)[0]? = x[i]? := fun x => by simp [part,Stub.field,List.getElem?_take,List.getElem?_drop]
     rw [← get,one,get] at at_
     exact blank y (List.mem_of_getElem? at_)
+  have copied := tables_copied law (self := self) (p := up (pathsEnd self.paths.val self.records.val)) (by rw [these,dv]; exact chain) (by unfold up; omega) room h3
+  rw [these,dv] at copied
+  obtain ⟨bodies',patched⟩ := patches_exist same_length kept_ chain (by unfold up; omega) room (fun i y lo hi at_ => clear i y (by omega) hi (by
+    rw [← new.2 i (by rw [dv]; omega)]; exact at_)) copied
+  have given : Given symbol.val (writers self) self.records.val rows.val bodies' := by
+    refine ⟨kept_.recorded,by rw [patched.length]; exact kept_.tabled,fun i r row b' hr hw hb' => ?_⟩
+    obtain ⟨b,hb⟩ : ∃ b, bodies[i]? = some b := ⟨_,List.getElem?_eq_getElem (by have := (List.getElem?_eq_some_iff.mp hb').1; rw [patched.length] at this; exact this)⟩
+    obtain ⟨narrow,sized,casts,reach,merged⟩ := kept_.each i r row _ hr hw hb
+    obtain ⟨is,gives,pl⟩ := patched.each i row _ b' hw hb hb'
+    rw [is]
+    exact ⟨narrow,⟨sized.names,sized.signatures,sized.lengths,sized.reach,sized.merged,pl⟩,⟨casts.names,casts.signatures,casts.lengths⟩,reach,merged,gives⟩
+  refine ⟨n,bodies',holds,patched,?_⟩
+  have filled := store_fills (align := align) eight whole sizes front given fn count first rfl places h2 copied clear
   unfold «seal» at h4
   obtain ⟨l,order,all⟩ := seal_run _ _ d3 e rfl h4
   obtain ⟨x,all',image⟩ := sealed_image is size filled (l := l) (by
@@ -391,9 +467,9 @@ theorem written {F : Type} {hash : Checksum} (is : Checks σ hash) {text : Strin
     simp only [entryAt,entryLength]; omega
   · rw [many]
     by_cases lt : i < rows.val.length
-    · have hb : i < bodies.length := by rw [given.tabled]; exact lt
+    · have hb : i < bodies'.length := by rw [given.tabled]; exact lt
       have hr : i < self.records.val.length := by rw [rl]; exact lt
-      have sum := (image.inputs i (inputFor self.records.val[i] rows.val[i] (pathAt self.paths.val self.records.val i) bodies[i]) (by
+      have sum := (image.inputs i (inputFor self.records.val[i] rows.val[i] (pathAt self.paths.val self.records.val i) bodies'[i]) (by
         simp [List.getElem?_map,List.getElem?_zipIdx,List.getElem?_zip_eq_some,hr,lt,hb])).2.2.2.2.2.2
       simp only [List.getElem?_map,List.getElem?_range lt,List.getElem?_eq_getElem hb,Option.map_some]
       exact congrArg some sum.symm
