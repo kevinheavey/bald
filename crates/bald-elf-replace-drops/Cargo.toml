@@ -23,6 +23,7 @@ bald-input-cache-fingerprint.workspace = true
 bald-input-cache-format.workspace = true
 bald-input-fingerprint.workspace = true
 bald-input-name.workspace = true
+bald-input-types.workspace = true
 rustc-hash.workspace = true
 
 [lints]

@@ -4368,6 +4368,7 @@ dependencies = [
  "bald-input-cache-format",
  "bald-input-fingerprint",
  "bald-input-name",
+ "bald-input-types",
  "bald-par",
  "rustc-hash",
 ]
