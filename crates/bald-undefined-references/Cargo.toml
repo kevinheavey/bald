@@ -26,5 +26,11 @@ bald-elf-m68k.workspace = true
 bald-input-types.workspace = true
 rustc-hash.workspace = true
 
+[dev-dependencies]
+bald-input-parse = { path = "../bald-input-parse" }
+bald-input-storage.workspace = true
+bald-test-support-par.workspace = true
+tempfile.workspace = true
+
 [lints]
 workspace = true
