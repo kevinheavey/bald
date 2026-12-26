@@ -118,7 +118,16 @@ pub fn gd_to_ie(dst: &mut [u8], off: usize, call: Call, got_offset: i32, positiv
         Call::Direct => (off - 3, 3),
         Call::DirectNop | Call::Indirect => (off - 2, dst[off - 1] & 7),
     };
-    dst[start..start + 6].copy_from_slice(&LOAD_TP);
+    let (load, base) = if base == 0 {
+        // Loading the thread pointer would destroy the GOT base in %eax.
+        // xchg %eax,%ecx saves it in a caller-saved register. An addr16
+        // prefix shortens the absolute %gs:0 load by one byte, so both
+        // instructions fit in the usual six bytes and still load 32 bits.
+        ([0x91, 0x67, 0x65, 0xa1, 0, 0], 1)
+    } else {
+        (LOAD_TP, base)
+    };
+    dst[start..start + 6].copy_from_slice(&load);
     dst[start + 6..start + 8].copy_from_slice(&[if positive { 0x03 } else { 0x2b }, 0x80 | base]);
     Le::put_at(dst, start + 8, got_offset);
 }
