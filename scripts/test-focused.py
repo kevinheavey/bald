@@ -30,6 +30,11 @@ def dispatch(executable, marker, selections, *shared):
 def main(argv):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False,
                                      epilog="Append -- followed by shared libtest arguments.")
+    parser.add_argument("--reuse-dir", type=Path,
+                        help="private directory outside Git for native ELF tests (see focused_reuse.py)")
+    parser.add_argument("--host-id", help="immutable external build environment ID. Omit for a cold build")
+    parser.add_argument("--external-input", action="append", type=Path, default=[],
+                        help="also fingerprint this mutable external file (repeatable)")
     parser.add_argument("--no-fail-fast", action="store_true")
     parser.add_argument("tests", nargs="+", metavar="TARGET[=FILTER]")
     split = argv.index("--") if "--" in argv else len(argv)
@@ -57,6 +62,18 @@ def main(argv):
         runner = json.dumps([sys.executable, str(SCRIPT), "--dispatch"], ensure_ascii=False)
         command.extend(["--config", f'target."cfg(all())".runner={runner}',
                         "--", MARKER, json.dumps(filters), *shared])
+    if options.reuse_dir:
+        if not all(name.startswith("elf_") for name in filters):
+            parser.error("--reuse-dir supports only native elf_ targets")
+        sys.dont_write_bytecode = True
+        import focused_reuse
+
+        try:
+            sys.exit(focused_reuse.run(SCRIPT.parent.parent, options, command))
+        except (OSError, ValueError) as error:
+            parser.error(str(error))
+    if options.host_id is not None or options.external_input:
+        parser.error("--host-id and --external-input require --reuse-dir")
     os.chdir(SCRIPT.parent.parent)
     os.execvp("cargo", command)
 
