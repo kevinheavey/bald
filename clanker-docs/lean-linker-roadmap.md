@@ -1805,6 +1805,8 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [DriverReadPages](../verification/DriverReadPages.lean) recovers ordered segments and LOAD permissions from a successful x86-64 model write and open with representable fields. [The controls](../verification/DriverReadPagesTests.lean) exercise both startup choices and a changed permission byte. The split data layout still needs its returned-byte proof.
 
+[DriverSharedDispatch](../verification/aeneas/DriverSharedDispatch.lean) relates the driver’s store orders to SharedWrites and identifies the settled table. [The controls](../verification/aeneas/DriverSharedDispatchExamples.lean) cover a missing return, an unowned cell, bounds and a conflict. Rust extraction, linearization and join visibility remain separate.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
