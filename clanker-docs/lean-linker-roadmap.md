@@ -1811,6 +1811,8 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [DriverDomainByteControls](../verification/DriverDomainByteControls.lean) derives local ELF field and slice equations from a checked packed image. Name and symbol-kind variants share their base bytes and retain the end-of-file controls.
 
+[DriverDualRejectScope](../verification/DriverDualRejectScope.lean) exhibits duplicate, missing-use and successful selection results from the three raw GNU pair snapshots. It distinguishes refusal during input selection from the later undefined check.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
