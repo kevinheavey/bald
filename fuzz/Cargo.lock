@@ -2989,7 +2989,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-notes"
-version = "9.1.0"
+version = "9.2.0"
 dependencies = [
  "bald-args-diagnostics",
  "bald-binary-read",
@@ -3374,7 +3374,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-load"
-version = "17.0.0"
+version = "17.1.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
@@ -4230,7 +4230,7 @@ dependencies = [
 
 [[package]]
 name = "bald-llvm-irsymtab"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "anyhow",
  "bald-ar",
@@ -4256,7 +4256,7 @@ dependencies = [
 
 [[package]]
 name = "bald-llvm-lto"
-version = "14.0.0"
+version = "15.0.0"
 dependencies = [
  "anyhow",
  "bald-llvm-irsymtab",
@@ -4271,7 +4271,7 @@ dependencies = [
 
 [[package]]
 name = "bald-llvm-lto-adapter"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "anyhow",
  "bald-dynamic-library",
@@ -4298,7 +4298,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-llvm-lto-bridge"
-version = "11.1.0"
+version = "12.0.0"
 dependencies = [
  "anyhow",
  "bald-dynamic-library",
@@ -4329,7 +4329,7 @@ dependencies = [
 
 [[package]]
 name = "bald-llvm-lto-core"
-version = "8.1.0"
+version = "8.2.0"
 dependencies = [
  "anyhow",
  "bald-dynamic-library",
@@ -4343,7 +4343,7 @@ dependencies = [
 
 [[package]]
 name = "bald-llvm-lto-output"
-version = "6.1.0"
+version = "7.0.0"
 dependencies = [
  "anyhow",
  "bald-llvm-lto-types",
@@ -4352,7 +4352,7 @@ dependencies = [
 
 [[package]]
 name = "bald-llvm-lto-policy"
-version = "7.2.0"
+version = "8.0.0"
 dependencies = [
  "anyhow",
  "bald-lto-request",
@@ -4497,7 +4497,7 @@ dependencies = [
 
 [[package]]
 name = "bald-lto-request"
-version = "5.2.0"
+version = "6.0.0"
 dependencies = [
  "anyhow",
  "bald-error",
@@ -4733,7 +4733,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-name-table"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "bald-par",
  "hashbrown 0.15.5",
@@ -5159,7 +5159,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-index"
-version = "11.1.0"
+version = "11.2.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -5200,7 +5200,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-msf"
-version = "3.1.0"
+version = "3.2.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -5797,7 +5797,7 @@ dependencies = [
 
 [[package]]
 name = "bald-reproduce"
-version = "8.0.0"
+version = "9.0.0"
 dependencies = [
  "anyhow",
  "bald-args-macho",
@@ -5817,7 +5817,7 @@ dependencies = [
 
 [[package]]
 name = "bald-reproduce-archive"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "bald-output-prepopulate",
  "bald-par",
@@ -5963,7 +5963,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-claim"
-version = "8.0.0"
+version = "8.1.0"
 dependencies = [
  "bald-gnu-default-order",
  "bald-input-origin",
@@ -6127,7 +6127,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-overwrite"
-version = "18.0.0"
+version = "18.1.0"
 dependencies = [
  "bald-script-sections",
  "rustc-hash",
@@ -7778,7 +7778,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-options"
-version = "15.0.0"
+version = "16.0.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
