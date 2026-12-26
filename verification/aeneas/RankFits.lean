@@ -1,3 +1,4 @@
+import DynOrderInputs
 import RankNames
 import RankLink
 import RelroNames
@@ -20,8 +21,6 @@ theorem rank_linked {now : Bool} {rules : bald_layout_builtin_step.relro.RankRul
   refine Gives.next (P := fun v => v.val = Rust.rank (bytes n) flags.val ty.val) ⟨r,run,is⟩ fun v is => ?_
   rw [show Rust.rank (bytes n) flags.val ty.val = v.val from is.symm]
   exact RankLink.linked_exact native v n flags ty
-
-def tails : List Name := [str ".data.rel.ro",str ".bss.rel.ro"]
 
 /-- GNU ld's default script has these names. -/
 theorem known (n : Slice Std.U8) (h : bytes n ∈ tails) : bald_layout_builtin_order.bald_layout_default_names.named_by_default_script n = ok true := by
@@ -108,29 +107,6 @@ theorem good (n : Name) : Good (kind n) := by
         out _ (by decide),rows n _ _ (by decide) h,rows n _ _ (by decide) h]
     rw [k]; decide +kernel
 
-private theorem one (f k : Nat) : f &&& 2^k = if f.testBit k then 2^k else 0 := by
-  apply Nat.eq_of_testBit_eq; intro i
-  rw [Nat.testBit_and,Nat.testBit_two_pow]
-  by_cases e : k = i
-  · subst e; cases b : f.testBit k <;> simp
-  · cases b : f.testBit k <;> simp [e]
-
-theorem bits (f : Nat) : f &&& 1 = (if f.testBit 0 then 1 else 0) ∧ f &&& 2 = (if f.testBit 1 then 2 else 0) ∧
-    f &&& 4 = (if f.testBit 2 then 4 else 0) ∧ f &&& 1024 = (if f.testBit 10 then 1024 else 0) ∧
-    f &&& 3 = (if f.testBit 0 then 1 else 0) ||| (if f.testBit 1 then 2 else 0) ∧
-    f &&& 5 = (if f.testBit 0 then 1 else 0) ||| (if f.testBit 2 then 4 else 0) ∧
-    f &&& 268436484 = (if f.testBit 28 then 268435456 else 0) ||| ((if f.testBit 2 then 4 else 0) ||| (if f.testBit 10 then 1024 else 0)) := by
-  have a := one f 0
-  have b := one f 1
-  have c := one f 2
-  have d := one f 10
-  have e := one f 28
-  simp only [Nat.reducePow] at a b c d e
-  refine ⟨a,b,c,d,?_,?_,?_⟩
-  · rw [show 3 = 1 ||| 2 by decide,Nat.and_or_distrib_left,a,b]
-  · rw [show 5 = 1 ||| 4 by decide,Nat.and_or_distrib_left,a,c]
-  · rw [show 268436484 = 268435456 ||| (4 ||| 1024) by decide,Nat.and_or_distrib_left,Nat.and_or_distrib_left,e,c,d]
-
 theorem rank_is (n : Name) (f ty : Nat) (now : Bool) (w : f.testBit 0 = true) :
     RankLink.linked now n f (Rust.rank n f ty) =
       rank (kind n) (f.testBit 1) (f.testBit 2) (f.testBit 10) (f.testBit 28) (ty == 8) now := by
@@ -179,59 +155,9 @@ get others. -/
 def ranking (now : Bool) (s : LoadStage.Step.Section) : Nat :=
   RankLink.linked now (bytes s.name) s.flags.val (Rust.rank (bytes s.name) s.flags.val s.sh_type.val)
 
-/-- A name from such a table has the rank 35 only if a row with this rank is about it. -/
-theorem ranked_from (l : List Name) (n : Name) (d : Nat) (rs : List (Name × Bool × Nat)) (other : d ≠ 35)
-    (all_ : ∀ r ∈ rs, r.2.2 = 35 → r.2.1 = false ∧ r.1 ∈ l) (h : Rust.ranked n d rs = 35) : n ∈ l := by
-  unfold Rust.ranked at h
-  cases f : rs.find? fun (s,starts,_) => if starts then s.isPrefixOf n else n == s with
-  | none => rw [f] at h; exact absurd h other
-  | some r =>
-    rw [f] at h
-    obtain ⟨whole,mem⟩ := all_ r (List.mem_of_find?_eq_some f) h
-    have on := List.find?_some f
-    simp only [whole,Bool.false_eq_true,↓reduceIte,beq_iff_eq] at on
-    exact on ▸ mem
-
-/-- **Only three names have the rank of `.got.plt`,** and only if they are writable. -/
 theorem slot_names {now : Bool} {s : LoadStage.Step.Section} (h : ranking now s = 35) :
     s.flags.val.testBit 0 = true ∧ (bytes s.name = str ".got.plt" ∨ bytes s.name ∈ RelroNames.plts) := by
-  have r : Rust.rank (bytes s.name) s.flags.val s.sh_type.val = 35 := by
-    unfold ranking RankLink.linked at h
-    split at h
-    · omega
-    split at h
-    · omega
-    split at h <;> omega
-  have low := (bits s.flags.val).1
-  unfold Rust.rank at r
-  cases w : s.flags.val.testBit 0 with
-  | false =>
-    rw [low,w] at r
-    simp only [Bool.false_eq_true,↓reduceIte,beq_self_eq_true] at r
-    exfalso
-    split at r
-    · omega
-    split at r
-    · omega
-    split at r
-    · exact List.not_mem_nil (ranked_from [] _ _ _ (by decide) (by decide) r)
-    · exact List.not_mem_nil (ranked_from [] _ _ _ (by decide) (by decide) r)
-  | true =>
-    rw [low,w] at r
-    simp only [↓reduceIte,show ((1 : Nat) == 0) = false from rfl,Bool.false_eq_true] at r
-    refine ⟨rfl,?_⟩
-    split at r
-    · omega
-    split at r
-    · split at r <;> omega
-    split at r
-    · split at r <;> omega
-    split at r
-    · exact absurd (ranked_from [] _ _ _ (by decide) (by decide) r) List.not_mem_nil
-    split at r
-    · omega
-    · have := ranked_from (str ".got.plt" :: RelroNames.plts) _ _ _ (by decide) (by decide) r
-      exact List.mem_cons.mp this
+  exact slot_origin (now := now) (n := bytes s.name) (f := s.flags.val) (ty := s.sh_type.val) h
 
 structure Ordinary (now : Bool) (s : LoadStage.Step.Section) : Prop extends Plain now s where
   ranked : s.rank.val = ranking now s
