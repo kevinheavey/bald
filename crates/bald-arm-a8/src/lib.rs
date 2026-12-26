@@ -195,6 +195,12 @@ pub fn write(
     big: bool,
 ) -> bool {
     let insn = thumb32(&out[site..site + 4], 0, big);
+    // A call to an undefined weak symbol can look like a branch within
+    // page zero during the scan. Relocation has since turned it into
+    // NOP.W, so leave it to fall through and the reserved stub unused.
+    if insn == 0xf3af_8000 {
+        return true;
+    }
     let Some((kind, target)) = decode(insn, site_address) else {
         return false;
     };
