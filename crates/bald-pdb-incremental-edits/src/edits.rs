@@ -429,3 +429,58 @@ pub fn retire_source_lines(
 pub fn same_types(stored: &[u8], input: &[u8]) -> bool {
     if is_digest(stored) { stored == type_digest(input).as_slice() } else { stored == input }
 }
+
+/// Update retained contributions and the first contribution in the module header.
+pub fn update_contributions(
+    dbi: &mut [u8],
+    rows: std::ops::Range<usize>,
+    module: usize,
+    at: usize,
+    sizes: &[bald_pdb_model::Resize],
+    data_crcs: &[bald_pdb_model::UpdateCrc],
+) -> Result<()> {
+    use types::{u16_at, u32_at};
+    if sizes.is_empty() && data_crcs.is_empty() {
+        return Ok(());
+    }
+    ensure!(dbi.get(at..).is_some_and(|header| header.len() >= 32), "truncated DBI module");
+    ensure!(dbi.get(rows.clone()).is_some_and(|r| r.len().is_multiple_of(28)), "invalid DBI contributions");
+    for &bald_pdb_model::Resize { at: bald_pdb_model::ContributionAt { section, offset }, old, new } in sizes {
+        if old == new {
+            continue;
+        }
+        // An empty section of the module may share the offset.
+        let mut found = 0;
+        for p in rows.clone().step_by(28) {
+            if u16_at(dbi, p)? == section
+                && u32_at(dbi, p + 4)? == offset
+                && u16_at(dbi, p + 16)? as usize == module
+                && u32_at(dbi, p + 8)? == old
+            {
+                Le::put_at::<u32>(dbi, p + 8, new);
+                found += 1;
+            }
+        }
+        ensure!(found == 1, "ambiguous or changed contribution");
+        if u16_at(dbi, at + 4)? == section && u32_at(dbi, at + 8)? == offset && u32_at(dbi, at + 12)? == old {
+            Le::put_at::<u32>(dbi, at + 12, new);
+        }
+    }
+    for &bald_pdb_model::UpdateCrc { at: bald_pdb_model::ContributionAt { section, offset }, size, crc } in data_crcs {
+        let same = |dbi: &[u8], p: usize| -> Result<bool> {
+            Ok(u16_at(dbi, p)? == section && u32_at(dbi, p + 4)? == offset && u32_at(dbi, p + 8)? == size)
+        };
+        let mut found = 0;
+        for p in rows.clone().step_by(28) {
+            if same(dbi, p)? && u16_at(dbi, p + 16)? as usize == module {
+                Le::put_at::<u32>(dbi, p + 20, crc);
+                found += 1;
+            }
+        }
+        ensure!(found == 1, "ambiguous or changed contribution");
+        if same(dbi, at + 4)? {
+            Le::put_at::<u32>(dbi, at + 24, crc);
+        }
+    }
+    Ok(())
+}

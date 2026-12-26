@@ -2,11 +2,12 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_codeview_types::u32_at;
 use bald_pdb_globals::globals::{
-    GlobalsHash, patch_procedure_references, replace_global_references, replace_procedures,
+    GlobalsHash, patch_procedure_references, replace_global_references, replace_procedures, unchanged_procedures,
 };
 use bald_pdb_index::index::{
     Entry, MAX_RECORD_NAME, ProcedurePatches, hash_stream, named_record_size, procedure_patches, record_name,
 };
+use bald_pdb_index::records::Runs;
 
 fn procref(name: &str, module: u16) -> Vec<u8> {
     let size = named_record_size(name.as_bytes());
@@ -16,6 +17,32 @@ fn procref(name: &str, module: u16) -> Vec<u8> {
     Le::put_at::<u16>(&mut record, 12, module);
     record[14..14 + name.len()].copy_from_slice(name.as_bytes());
     record
+}
+
+#[test]
+fn retaining_procedures_requires_unique_matching_offsets() {
+    let mut record = procref("kept", 1);
+    Le::put_at::<u32>(&mut record, 8, 7);
+    let file = [record.clone(), record.clone()].concat();
+    let runs = Runs::new(&file, &[(0, 1), (1, record.len() + 10), (record.len() + 11, record.len() - 11)]).unwrap();
+    bald_test_support_par::par(|par| {
+        for count in 0..=2 {
+            let entries: Vec<_> =
+                (0..count).map(|i| Entry { name: b"kept", offset: (i * record.len()) as u32 }).collect();
+            let mut hash = GlobalsHash::parse(&hash_stream(par, &entries).unwrap()).unwrap();
+            for trusted in [false, true] {
+                hash.trust_ascii(trusted);
+                for (module, old, new) in [(0, 7, 7), (0, 7, 8), (0, 8, 8), (1, 7, 7)] {
+                    let mut patches = ProcedurePatches::default();
+                    patches.insert(old, (new, b"kept", 0x1110));
+                    assert_eq!(
+                        unchanged_procedures(par, &runs, &[(module, patches)], &hash),
+                        count == 1 && module == 0 && old == 7 && new == 7
+                    );
+                }
+            }
+        }
+    });
 }
 
 /// A module stream of one procedure named `name`, behind a record no

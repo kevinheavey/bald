@@ -301,6 +301,57 @@ pub fn first_occurrences(par: &bald_par::Par, candidates: &[(u64, &[u8])]) -> Ve
     first.into_iter().map(AtomicU32::into_inner).collect()
 }
 
+pub const GSI_BUCKETS: usize = 4096;
+
+/// Decode the offset lists used by both GSI and PSI.
+pub fn parse_buckets(gsi: &[u8]) -> Result<Vec<Vec<u32>>> {
+    ensure!(u32_at(gsi, 0)? == u32::MAX, "unsupported globals hash");
+    ensure!(u32_at(gsi, 4)? == 0xeffe0000u32 + 19990810, "unsupported globals hash version");
+    let size = u32_at(gsi, 8)? as usize;
+    ensure!(size.is_multiple_of(8), "partial globals hash record");
+    let bucket_size = u32_at(gsi, 12)? as usize;
+    ensure!(
+        (516..=516 + GSI_BUCKETS * 4).contains(&bucket_size) && (bucket_size - 516).is_multiple_of(4),
+        "invalid globals bucket size"
+    );
+    ensure!(gsi.len().checked_sub(16 + bucket_size) == Some(size), "globals hash size mismatch");
+    let records = gsi.get(16..16 + size).context("truncated globals hash")?;
+    let record_count = records.len() / 8;
+    let bitmap = 16 + size;
+    let mut starts = bitmap + 516;
+    let mut buckets = vec![Vec::new(); GSI_BUCKETS];
+    // Visit occupied bits instead of testing every bucket. The outer
+    // stream-size check already bounds this complete fixed bitmap.
+    let mut present = Vec::with_capacity((bucket_size - 516) / 4);
+    for (word, bytes) in gsi[bitmap..bitmap + 512].as_chunks::<4>().0.iter().enumerate() {
+        let mut bits = u32::from_le_bytes(*bytes);
+        while bits != 0 {
+            let b = word * 32 + bits.trailing_zeros() as usize;
+            let start = u32_at(gsi, starts)? as usize;
+            ensure!(start.is_multiple_of(12), "unaligned globals bucket start");
+            present.push((b, start / 12));
+            starts += 4;
+            bits &= bits - 1;
+        }
+    }
+    ensure!(u32_at(gsi, bitmap + 512)? == 0, "reserved globals bucket is occupied");
+    ensure!(starts == gsi.len(), "globals bitmap/count mismatch");
+    ensure!(present.first().map_or(records.is_empty(), |p| p.1 == 0), "unreachable globals hash records");
+    for (i, &(b, first)) in present.iter().enumerate() {
+        let last = present.get(i + 1).map_or(record_count, |next| next.1);
+        ensure!(first < last, "empty or reversed globals bucket");
+        let source = records.get(first * 8..last * 8).context("invalid globals hash bucket")?;
+        // Decode directly into the final bucket. Avoid a temporary flat
+        // offset vector and copying every offset a second time.
+        let mut offsets = Vec::with_capacity(last - first);
+        for entry in source.as_chunks::<8>().0 {
+            offsets.push(Le::get_at::<u32>(entry, 0).checked_sub(1).context("invalid globals hash entry")?);
+        }
+        buckets[b] = offsets;
+    }
+    Ok(buckets)
+}
+
 /// The global-reference list for a rebuilt module, proving that its file-scope
 /// S_UDT/S_CONSTANT records (`globals`) are exactly those its previous stream
 /// referenced in the retained global record stream `global`. A module whose
@@ -311,6 +362,16 @@ pub fn carry_global_references(
     globals: &[u8],
     global: &[u8],
 ) -> Result<Vec<u8>> {
+    carry_references(old_module, old_lines_end, globals, global.into())
+}
+
+/// As `carry_global_references` with the old records still in their MSF pages.
+pub fn carry_references(
+    old_module: &[u8],
+    old_lines_end: usize,
+    globals: &[u8],
+    records: crate::records::Records<'_>,
+) -> Result<Vec<u8>> {
     let size = u32_at(old_module, old_lines_end)? as usize;
     let list = old_module
         .get(old_lines_end + 4..)
@@ -318,9 +379,8 @@ pub fn carry_global_references(
         .context("invalid PDB module global-reference list")?;
     let mut expected = record_iter(globals);
     for offset in list.as_chunks::<4>().0 {
-        let offset = u32::from_le_bytes(*offset) as usize;
-        let len = usize::from(u16_at(global, offset)?) + 2;
-        let referenced = global.get(offset..offset + len).context("global reference outside the symbol records")?;
+        let referenced =
+            records.at(u32::from_le_bytes(*offset)).context("global reference outside the symbol records")?;
         let rebuilt = expected.next().transpose()?;
         ensure!(rebuilt == Some(referenced), "global record changed");
     }

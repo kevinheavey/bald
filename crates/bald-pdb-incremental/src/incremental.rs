@@ -16,6 +16,7 @@ use bald_pdb_incremental_edits::edits::{retire_definitions, retire_source_lines,
 use bald_pdb_incremental_state::state::{
     History, State, names, position, rebuild_graph, serialize_state, state, supersede,
 };
+use bald_pdb_index::records::{Records, Runs};
 use bald_pdb_model::PublicSymbol;
 use bald_pdb_msf::msf::Rewrite;
 use bald_pdb_uses::uses::Uses;
@@ -433,11 +434,8 @@ pub fn prepare_with_aliases(
     let module_end = 64usize.checked_add(u32_at(&dbi, 24)? as usize).context("DBI overflow")?;
     let contribution_end = module_end.checked_add(u32_at(&dbi, 28)? as usize).context("DBI overflow")?;
     let records_stream = u16_at(&dbi, 20)? as usize;
-    let mut global = reader.stream_reserving(par, records_stream, spare)?.context("missing PDB stream")?;
-    // The global records only grow, except where a procedure reference is
-    // patched in place or a repair reindexes them: otherwise `write_back`
-    // need not compare the old ones, hundreds of MiB, with the file.
-    let old_global_len = global.len();
+    let load_global = || reader.stream_reserving(par, records_stream, spare)?.context("missing PDB stream");
+    let mut global = Vec::new();
     let mut global_rewritten = reindexed.is_some();
     let globals_hash_stream = u16_at(&dbi, 12)? as usize;
     let mut globals_hash = None;
@@ -453,9 +451,9 @@ pub fn prepare_with_aliases(
         Ok(hash)
     };
     if let Some(repair) = &reindexed {
+        global = load_global()?;
         streams.extend(reindex::modules(par, &reader, &dbi, repair, &types[1], &mut global)?);
     }
-    phase("pe-patch-module-symbols");
     let mut module_streams = Vec::with_capacity(updates.len());
     // Keep the old module streams for one shared pass over global procedure references.
     let prior = (par.iter(&updates))
@@ -489,12 +487,34 @@ pub fn prepare_with_aliases(
             Err(error) => Err(error),
         });
     }
-    // Each reference is found by its name in the globals hash.
-    let good = if jobs.is_empty() {
-        Vec::new()
-    } else {
-        let hash = globals_hash.insert(read_hash()?);
-        bald_pdb_globals::globals::patch_procedure_references(par, &mut global, &jobs, hash)
+    if !jobs.is_empty() {
+        globals_hash = Some(read_hash()?);
+    }
+    // A module whose procedure references stay put can usually append
+    // directly to the old symbol pages. Otherwise gather the whole stream
+    // as before, including for aliases and repairs that need random edits.
+    let mut prefix = None;
+    if !global_rewritten
+        && aliases.is_none()
+        && jobs.len() == updates.len()
+        && bytes.len() >= 4 << 20
+        && let Some(ranges) = reader.stream_runs(records_stream)
+        && let Some(runs) = Runs::new(bytes, &ranges)
+        && globals_hash
+            .as_ref()
+            .is_none_or(|hash| bald_pdb_globals::globals::unchanged_procedures(par, &runs, &jobs, hash))
+    {
+        prefix = Some(runs);
+    } else if !global_rewritten {
+        global = load_global()?;
+    }
+    let old_global_len = Records::new(prefix.as_ref(), &global).prefix_len() + global.len();
+    phase("pe-patch-module-symbols");
+    let good = match &globals_hash {
+        Some(hash) if prefix.is_none() => {
+            bald_pdb_globals::globals::patch_procedure_references(par, &mut global, &jobs, hash)
+        }
+        _ => vec![true; jobs.len()],
     };
     for (index, (change, built)) in updates.iter_mut().enumerate() {
         let (module, at, module_stream, ref previous) = prior[index];
@@ -532,10 +552,20 @@ pub fn prepare_with_aliases(
             );
         }
         let old_module = &previous.stream;
-        let carried = crate::index::carry_global_references(old_module, old_lines_end, &built.globals, &global);
+        let carried = crate::index::carry_references(
+            old_module,
+            old_lines_end,
+            &built.globals,
+            Records::new(prefix.as_ref(), &global),
+        );
         let references = match carried {
             Ok(references) => references,
             Err(_) if change.contributions.is_some() => {
+                // No symbols have been appended yet on this path. A
+                // changed global list needs the full record index.
+                if prefix.take().is_some() {
+                    global = load_global()?;
+                }
                 phase("pe-patch-procedures");
                 if globals_hash.is_none() {
                     globals_hash = Some(read_hash()?);
@@ -564,47 +594,14 @@ pub fn prepare_with_aliases(
         built.bytes.extend_from_slice(&references);
         Le::put_at::<u32>(&mut dbi, at + 36, built.symbols_size);
         Le::put_at::<u32>(&mut dbi, at + 44, built.c13_size);
-        for &bald_pdb_model::Resize { at: bald_pdb_model::ContributionAt { section, offset }, old, new } in
-            &change.sizes
-        {
-            if old == new {
-                continue;
-            }
-            // An empty section of the module may share the offset.
-            let mut found = 0;
-            for p in (module_end + 4..contribution_end).step_by(28) {
-                if u16_at(&dbi, p)? == section
-                    && u32_at(&dbi, p + 4)? == offset
-                    && u16_at(&dbi, p + 16)? as usize == module
-                    && u32_at(&dbi, p + 8)? == old
-                {
-                    Le::put_at::<u32>(&mut dbi, p + 8, new);
-                    found += 1;
-                }
-            }
-            ensure!(found == 1, "ambiguous or changed contribution");
-            if u16_at(&dbi, at + 4)? == section && u32_at(&dbi, at + 8)? == offset && u32_at(&dbi, at + 12)? == old {
-                Le::put_at::<u32>(&mut dbi, at + 12, new);
-            }
-        }
-        for &bald_pdb_model::UpdateCrc { at: bald_pdb_model::ContributionAt { section, offset }, size, crc } in
-            &change.data_crcs
-        {
-            let same = |dbi: &[u8], p: usize| -> Result<bool> {
-                Ok(u16_at(dbi, p)? == section && u32_at(dbi, p + 4)? == offset && u32_at(dbi, p + 8)? == size)
-            };
-            let mut found = 0;
-            for p in (module_end + 4..contribution_end).step_by(28) {
-                if same(&dbi, p)? && u16_at(&dbi, p + 16)? as usize == module {
-                    Le::put_at::<u32>(&mut dbi, p + 20, crc);
-                    found += 1;
-                }
-            }
-            ensure!(found == 1, "ambiguous or changed contribution");
-            if same(&dbi, at + 4)? {
-                Le::put_at::<u32>(&mut dbi, at + 24, crc);
-            }
-        }
+        bald_pdb_incremental_edits::edits::update_contributions(
+            &mut dbi,
+            module_end + 4..contribution_end,
+            module,
+            at,
+            &change.sizes,
+            &change.data_crcs,
+        )?;
     }
     if replacing {
         // A re-placed module's sources may change (a header it now
@@ -664,9 +661,10 @@ pub fn prepare_with_aliases(
         if let Some(aliases) = aliases {
             aliases.append(&mut publics, &psi, &global)?;
         }
-        let psi = bald_pdb_globals::globals::replace_publics(
+        let psi = bald_pdb_globals::globals::replace_publics_after(
             par,
             &psi,
+            prefix.as_ref(),
             &mut global,
             &publics,
             retiring.then_some(&retired as bald_pdb_globals::globals::Retired<'_>),
@@ -675,7 +673,12 @@ pub fn prepare_with_aliases(
         streams.insert(psi_stream, psi);
         phase("pe-patch-publics");
     }
-    streams.insert(records_stream, global);
+    let append = if prefix.is_some() {
+        Some((records_stream, global))
+    } else {
+        streams.insert(records_stream, global);
+        None
+    };
     if let Some(headers) = sections
         && let Some(index) = bald_pdb_incremental_edits::sections::replace_section_map(&mut dbi, headers.headers)?
     {
@@ -735,7 +738,7 @@ pub fn prepare_with_aliases(
         streams.insert(usize::from(hash), hashes);
     }
     phase("pe-patch-type-hashes");
-    if !global_rewritten {
+    if !global_rewritten && append.is_none() {
         kept.insert(records_stream, std::iter::once(0..old_global_len).collect());
     }
     if let Some(grown) = grown {
@@ -751,7 +754,7 @@ pub fn prepare_with_aliases(
     });
     // A re-placing patch matches a full link in behaviour, not bytes, so it
     // may grow streams in place rather than repack the whole file.
-    let written = reader.write_back(par, streams, page_size, replacing, &kept)?;
+    let written = reader.write_back_with_append(par, streams, page_size, replacing, &kept, append)?;
     phase(match written.how {
         Rewrite::Pages => "pe-patch-pdb-pages",
         Rewrite::Grow => "pe-patch-pdb-grow",

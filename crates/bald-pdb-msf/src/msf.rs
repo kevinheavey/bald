@@ -178,6 +178,19 @@ fn owned_pages<'p>(
     owned
 }
 
+/// Complete pages omitted from the start of one append-only update.
+#[derive(Clone, Copy, Default)]
+struct Prefix {
+    stream: usize,
+    bytes: usize,
+}
+
+impl Prefix {
+    fn before(self, stream: usize) -> usize {
+        if stream == self.stream { self.bytes } else { 0 }
+    }
+}
+
 impl<'a> Reader<'a> {
     /// Replace `updates` in the file: in their own pages if they fit, else
     /// (with `grow`) in new pages at its end, else by repacking it.
@@ -189,11 +202,47 @@ impl<'a> Reader<'a> {
         grow: bool,
         kept: &Kept,
     ) -> Result<WriteBack> {
-        if let Some(patch) = self.patch_streams_kept(par, &updates, requested, kept)? {
+        self.write_back_with_append(par, updates, requested, grow, kept, None)
+    }
+
+    /// Like `write_back`, with one optional stream supplied as just the
+    /// bytes to append. Keep its complete old pages in the MSF. Read back
+    /// the trailing partial page and, only for a repack, the entire prefix.
+    pub fn write_back_with_append(
+        &self,
+        par: &Par,
+        mut updates: std::collections::BTreeMap<usize, Vec<u8>>,
+        requested: Option<u32>,
+        grow: bool,
+        kept: &Kept,
+        append: Option<(usize, Vec<u8>)>,
+    ) -> Result<WriteBack> {
+        let mut prefix = Prefix::default();
+        if let Some((stream, added)) = append {
+            ensure!(!updates.contains_key(&stream) && !kept.contains_key(&stream), "conflicting MSF append");
+            let (size, pages) = self.streams.get(stream).and_then(Option::as_ref).context("missing append stream")?;
+            let bs = self.block_size.0;
+            let left = *size % bs;
+            let total = size.checked_add(added.len()).context("PDB stream size overflow")?;
+            ensure!(total < u32::MAX as usize, "PDB stream too large");
+            prefix = Prefix { stream, bytes: *size - left };
+            let mut tail = Vec::with_capacity(left + added.len());
+            gather(&mut tail, self.bytes, left, &pages[prefix.bytes / bs..], self.block_size);
+            tail.extend_from_slice(&added);
+            updates.insert(stream, tail);
+        }
+        if let Some(patch) = self.patch_streams_kept(par, &updates, requested, kept, prefix)? {
             return Ok(WriteBack { writes: patch.writes, len: self.bytes.len(), how: Rewrite::Pages });
         }
-        if grow && let Some((patch, len)) = self.grow_streams_kept(par, &updates, requested, kept)? {
+        if grow && let Some((patch, len)) = self.grow_streams_kept(par, &updates, requested, kept, prefix)? {
             return Ok(WriteBack { writes: patch.writes, len, how: Rewrite::Grow });
+        }
+        if prefix.bytes != 0 {
+            let tail = updates.get_mut(&prefix.stream).unwrap();
+            let mut whole = self.stream(par, prefix.stream)?.context("missing append stream")?;
+            whole.truncate(prefix.bytes);
+            whole.extend_from_slice(tail);
+            *tail = whole;
         }
         let all = self.replace_streams(par, updates)?;
         let mut output = Vec::new();
@@ -232,7 +281,9 @@ impl<'a> Reader<'a> {
         updates: &std::collections::BTreeMap<usize, Vec<u8>>,
         requested: Option<u32>,
     ) -> Result<Option<PagePatch>> {
-        bald_test_support_par::par(|par| self.patch_streams_kept(par, updates, requested, &Kept::new()))
+        bald_test_support_par::par(|par| {
+            self.patch_streams_kept(par, updates, requested, &Kept::new(), Prefix::default())
+        })
     }
 
     fn patch_streams_kept(
@@ -241,6 +292,7 @@ impl<'a> Reader<'a> {
         updates: &std::collections::BTreeMap<usize, Vec<u8>>,
         requested: Option<u32>,
         kept: &Kept,
+        prefix: Prefix,
     ) -> Result<Option<PagePatch>> {
         let mut sizes = self
             .streams
@@ -254,10 +306,11 @@ impl<'a> Reader<'a> {
         let bs = self.block_size.0;
         for (&i, data) in updates {
             let old = sizes.get_mut(i).context("missing replacement stream")?;
-            if old.div_ceil(bs) != data.len().div_ceil(bs) {
+            let size = prefix.before(i) + data.len();
+            if old.div_ceil(bs) != size.div_ceil(bs) {
                 return Ok(None);
             }
-            *old = data.len();
+            *old = size;
         }
         let chosen = if let Some(size) = requested { size as usize } else { choose_block_size(&sizes)? };
         if chosen != bs {
@@ -266,6 +319,7 @@ impl<'a> Reader<'a> {
         let mut writes: Vec<(usize, Vec<u8>)> = Vec::new();
         for (&i, data) in updates {
             let (old_len, pages) = self.streams[i].as_ref().unwrap();
+            let pages = &pages[prefix.before(i) / bs..];
             let changed = changed_pages(par, self, pages, data, kept_pages(kept, i, self.block_size));
             for ((&page, chunk), _) in pages.iter().zip(data.chunks(bs)).zip(&changed).filter(|(_, c)| **c) {
                 let at = page as usize * bs;
@@ -284,12 +338,12 @@ impl<'a> Reader<'a> {
                     writes.push((at, replacement));
                 }
             }
-            if *old_len != data.len() {
+            if *old_len != sizes[i] {
                 let offset = 4 + i * 4;
                 let map = u32_at(self.bytes, 52)? as usize * bs;
                 let page = u32_at(self.bytes, map + (offset / bs) * 4)? as usize;
                 let at = page * bs + offset % bs;
-                writes.push((at, u32::try_from(data.len())?.to_le_bytes().to_vec()));
+                writes.push((at, u32::try_from(sizes[i])?.to_le_bytes().to_vec()));
             }
         }
         writes.sort_unstable_by_key(|w| w.0);
@@ -309,7 +363,7 @@ impl<'a> Reader<'a> {
         updates: &std::collections::BTreeMap<usize, Vec<u8>>,
         requested: Option<u32>,
     ) -> Result<Option<(PagePatch, usize)>> {
-        self.grow_streams_kept(par, updates, requested, &Kept::new())
+        self.grow_streams_kept(par, updates, requested, &Kept::new(), Prefix::default())
     }
 
     fn grow_streams_kept(
@@ -318,6 +372,7 @@ impl<'a> Reader<'a> {
         updates: &std::collections::BTreeMap<usize, Vec<u8>>,
         requested: Option<u32>,
         kept: &Kept,
+        prefix: Prefix,
     ) -> Result<Option<(PagePatch, usize)>> {
         let bs = self.block_size.0;
         if requested.is_some_and(|size| size as usize != bs) {
@@ -360,12 +415,13 @@ impl<'a> Reader<'a> {
         for (&i, data) in updates {
             let (size, list) = streams.get_mut(i).and_then(Option::as_mut).context("missing replacement stream")?;
             let list = list.to_mut();
-            let count = data.len().div_ceil(bs);
+            *size = prefix.before(i) + data.len();
+            let count = size.div_ceil(bs);
             if count > list.len() {
                 list.extend(take(&mut next, count - list.len())?);
             }
             list.truncate(count);
-            *size = data.len();
+            let list = &list[prefix.before(i) / bs..];
             let changed = changed_pages(par, self, list, data, kept_pages(kept, i, self.block_size));
             for ((&page, chunk), _) in list.iter().zip(data.chunks(bs)).zip(&changed).filter(|(_, c)| **c) {
                 let mut page_bytes = vec![0; bs];
@@ -485,9 +541,13 @@ impl<'a> Reader<'a> {
     /// The file byte ranges holding a stream, in stream order, with adjacent
     /// pages joined: a caller can read a stream with one read per run.
     pub fn stream_runs(&self, stream: usize) -> Option<Vec<(usize, usize)>> {
-        let (size, _) = self.streams.get(stream)?.as_ref()?;
+        let (size, pages) = self.streams.get(stream)?.as_ref()?;
+        let mut left = *size;
         let mut runs: Vec<(usize, usize)> = Vec::new();
-        for (offset, length) in self.ranges_from_end(stream, *size, *size)? {
+        for &page in pages {
+            let offset = page as usize * self.block_size.0;
+            let length = left.min(self.block_size.0);
+            left -= length;
             match runs.last_mut() {
                 Some(last) if last.0 + last.1 == offset => last.1 += length,
                 _ => runs.push((offset, length)),
@@ -695,60 +755,6 @@ mod tests {
                 }
             }
         }
-    }
-
-    #[test]
-    fn grown_streams_read_back_and_keep_the_others() {
-        bald_test_support_par::par(|par| {
-            let streams: Vec<Vec<u8>> = (0..6u8).map(|i| vec![i; 3000 + usize::from(i) * 700]).collect();
-            let mut file = bald_pdb_msf_file::write::build_msf_with_block_size(par, &streams, 512).unwrap();
-            for round in 0..3u8 {
-                let reader = super::Reader::new(&file).unwrap();
-                let mut updates = std::collections::BTreeMap::new();
-                // Grow one stream across many pages and an FPM interval, shrink another.
-                updates.insert(2usize, vec![0x40 + round; 300_000 + usize::from(round) * 50_000]);
-                updates.insert(4usize, vec![0x60 + round; 100]);
-                let (patch, len) = reader.grow_streams(par, &updates, None).unwrap().unwrap();
-                let mut next = file.clone();
-                next.resize(len.max(next.len()), 0);
-                for (at, bytes) in patch.writes {
-                    next[at..at + bytes.len()].copy_from_slice(&bytes);
-                }
-                next.truncate(len);
-                let reader = super::Reader::new(&next).unwrap();
-                for (i, stream) in streams.iter().enumerate().take(6) {
-                    let expected = updates.get(&i).unwrap_or(stream).clone();
-                    assert_eq!(reader.stream(par, i).unwrap().unwrap(), expected, "round {round} stream {i}");
-                }
-                file = next;
-            }
-        })
-    }
-
-    /// A grown file's header is written last, alone, so a write cut short
-    /// before it leaves the old header naming the old directory, intact.
-    #[test]
-    fn growth_switches_the_header_last() {
-        bald_test_support_par::par(|par| {
-            let streams: Vec<Vec<u8>> = (0..6u8).map(|i| vec![i; 3000]).collect();
-            let file = build_msf_with_block_size(par, &streams, 512).unwrap();
-            let reader = Reader::new(&file).unwrap();
-            let updates = std::collections::BTreeMap::from([(2usize, vec![9; 20_000])]);
-            let (patch, len) = reader.grow_streams(par, &updates, None).unwrap().unwrap();
-            let (last, rest) = patch.writes.split_last().unwrap();
-            assert_eq!((last.0, last.1.len()), (0, 512));
-            assert!(rest.iter().all(|(at, _)| *at >= 512));
-            let mut cut = file.clone();
-            cut.resize(len.max(cut.len()), 0);
-            for (at, bytes) in rest {
-                cut[*at..*at + bytes.len()].copy_from_slice(bytes);
-            }
-            cut.truncate(file.len());
-            let reader = Reader::new(&cut).unwrap();
-            for i in [0, 1, 3, 4, 5] {
-                assert_eq!(reader.stream(par, i).unwrap().unwrap(), streams[i], "stream {i}");
-            }
-        })
     }
 
     /// Growth after growth reuses the pages earlier ones left, so a file

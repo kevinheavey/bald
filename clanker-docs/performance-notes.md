@@ -4,6 +4,34 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Incremental Mach-O, PE and Wasm edits on Linux (2026-12-26)
+
+These are individual before/after experiments. Times are median milliseconds
+per warm linker process on a Ryzen 9 7950X3D, pinned to CPUs 0–7 with eight
+threads, plain release builds, incremental mode, `--stats` and `--no-fork`.
+Alternate the two versions of one input at the same path and time only the
+link. The measurements include the work that would usually run after a fork.
+
+| Change under test | Workload | Before | After |
+| --- | --- | ---: | ---: |
+| Reuse Mach-O name and reference tables (`815a69e9cf`) | Debug rust-analyzer, add a second call in a live C function | 255 | 91 |
+| Keep PE patches beside duplicate archive member names (`4611e70f5e`) | MinGW Clang, change an immediate in cc1as_main.cpp.obj | 4,379 | 206 |
+| Keep Wasm CODE in place (`8d837a5870`) | Debug ty, move a call within a live C function's slot | 749 | 47 |
+| Append PDB symbols from retained pages | MinGW Clang with PDB, change one object immediate | 443 | 330 |
+| Append PDB symbols from retained pages | MinGW LLD with PDB, change one object immediate | 164 | 134 |
+
+The duplicate-name case previously did a full link every time. Recording
+the initial patch state costs extra. An archive with ambiguous selected
+members stays pinned, so changing that archive can still require a full link.
+
+For the PDB rows, alternate both linkers for nine pairs after two warm-ups.
+Keeping the 794 MiB Clang symbol stream in its MSF pages reduced median
+peak RSS from 1,551 to 1,239 MiB over three edits. The hash still has to
+identify exactly one procedure reference at each unchanged offset. Moving
+a reference, reindexing or changing a module's list of globals can still
+require gathering the stream. When comparing PDB bytes, use the same path
+for both linker binaries too. The linker module records that path.
+
 ## Reading sparse ELF section names in archives (2026-12-21 and 2026-12-22)
 
 Large section-name tables can also hold symbol names. Scanning all

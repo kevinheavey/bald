@@ -1,8 +1,9 @@
 //! Publics replaced in a publics stream.
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_codeview_types::{u16_at, u32_at};
-use bald_pdb_globals::globals::replace_publics;
+use bald_pdb_globals::globals::{replace_publics, replace_publics_after};
 use bald_pdb_index::index::{Entry, hash_stream, name, named_record_size};
+use bald_pdb_index::records::Runs;
 use bald_pdb_model::push32;
 
 fn public(name: &str, section: u16, offset: u32) -> Vec<u8> {
@@ -58,6 +59,29 @@ fn public_edits_match_a_full_rebuild() {
         replace_publics(par, &original, &mut global, &changed, Some(&|name: &[u8]| name == b"public_9"), &mut false)
     })
     .unwrap();
+    // Both the replaced and the retired public straddle run boundaries.
+    // The address map and hash must use offsets in the combined stream.
+    let a = entries[5].1 as usize + 1;
+    let b = entries[9].1 as usize + 16;
+    let ranges = [(0, a), (a, b - a), (b, end as usize - b)];
+    let runs = Runs::new(&global[..end as usize], &ranges).unwrap();
+    for mut ascii in [true, false] {
+        let mut tail = Vec::new();
+        let patched = bald_test_support_par::par(|par| {
+            replace_publics_after(
+                par,
+                &original,
+                Some(&runs),
+                &mut tail,
+                &changed,
+                Some(&|name| name == b"public_9"),
+                &mut ascii,
+            )
+        })
+        .unwrap();
+        assert_eq!(tail, global[end as usize..]);
+        assert_eq!(patched, replaced);
+    }
     entries.retain(|(name, _)| name != "public_5" && name != "public_9");
     entries.push(("public_5".into(), end));
     let fresh = end + named_record_size(b"public_5") as u32;

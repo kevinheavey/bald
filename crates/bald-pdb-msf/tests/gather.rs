@@ -59,6 +59,10 @@ fn gathering_preserves_page_order_aliases_and_partial_tails() {
                         let ranges = reader.ranges_from_end(0, size, size).unwrap();
                         let expected: Vec<_> =
                             ranges.iter().flat_map(|&(at, len)| &file[at..at + len]).copied().collect();
+                        let runs = reader.stream_runs(0).unwrap();
+                        assert!(runs.windows(2).all(|pair| pair[0].0 + pair[0].1 != pair[1].0));
+                        let joined: Vec<_> = runs.iter().flat_map(|&(at, len)| &file[at..at + len]).copied().collect();
+                        assert_eq!(joined, expected);
                         let output = reader.stream(par, 0).unwrap().unwrap();
                         assert_eq!(output.len(), size);
                         assert_eq!(output, expected, "block={block} size={size} shape={shape} threads={threads}");
