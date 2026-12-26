@@ -7,9 +7,10 @@ It returns a `View` of what dyld finds there, or says what is wrong.
 linker wrote it.
 
 The command runs [`checkFile`](../verification/MachoLinkImageFile.lean).
-It returns one view for a thin image. For a universal file it uses
-[`Read.slices`](../verification/MachoLinkReadCommands.lean) and checks each
-image against its own bytes. `checkFile_sound` proves that every entry has
+It returns one view for a thin image. For a universal file it checks
+[the layout](../verification/MachoLinkImageFat.lean) before extracting
+any images. `Fat.Layout.slices` proves that the resulting bytes and CPU
+tags are exactly those of [`Read.slices`](../verification/MachoLinkReadCommands.lean). `checkFile_sound` proves that every entry has
 a corresponding view in table order, with matching architecture, CPU type
 and full subtype, and satisfies the same `Facts`. An empty table or an
 unsupported slice fails the whole check. `--dump` prints the accepted
@@ -34,9 +35,19 @@ export LEAN_PATH=$(mktemp -d)
 | `MachoLinkImageTrie` | The export trie |
 | `MachoLinkImageSymbols` | The symbol table and the indirect symbol table |
 | `MachoLinkImage` | `Facts` and the thin check |
+| `MachoLinkImageFat` | FAT32 and FAT64 table entries and byte ranges |
 | `MachoLinkImageFile` | Thin and universal files |
 
 ## What an accepted image means
+
+For a universal file, `checkFile_sound` gives a `Fat.Layout` with one row
+per declared entry, in order. The reader recognizes big-endian FAT32 and
+FAT64 with fewer than 43 entries. The table must be nonempty and fit in
+the file. Each nonempty slice starts at or beyond the table end, at a
+multiple of 2 raised to its recorded alignment exponent. The exponent
+is at most 15, as in LLVM, and the FAT64 reserved field must be zero.
+Offsets and sizes add as natural numbers. Every end is within the file,
+and every pair of half-open ranges is disjoint, even out of order.
 
 [`Facts`](../verification/MachoLinkImage.lean) has one clause for each
 property, with its reason. In short:
@@ -89,8 +100,6 @@ test compares it with LLVM's tools.
 - [Another check](macho-runtime.md) reads unwind records, function starts and
   the code signature. Here these are only tables with a place. Thread-local
   descriptors are only pointers.
-- The theorem covers the slices returned by the reader. It does not prove
-  alignment or disjointness of the slices in the universal container.
 - 32-bit images, `MH_PRELOAD`, encrypted images,
   `dylib_use_command` and threaded binding opcodes are errors. So are load
   commands that the reader does not know.
@@ -106,6 +115,11 @@ and exports as `llvm-readobj` and `llvm-objdump`. Then it damages images in
 one way at a time, and each has to fail with the right error. It rewrites
 some tables by hand to cover signed pointers, re-exports and resolvers,
 which the C programs do not produce.
+
+For both FAT widths, the test compares `llvm-lipo` output with the original
+thin views, then packs the images together and reverses the table order.
+Mutations include one-byte overlaps, repeated ranges in nonadjacent rows,
+truncation, maximum-width offsets and sizes, and invalid alignments.
 
 LLVM 18 reads the names in import format 3 from the wrong field, and does not
 read arm64e chains. The test checks those without it.

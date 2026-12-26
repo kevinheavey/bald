@@ -1,12 +1,10 @@
 import MachoLinkImage
-import MachoLinkReadCommands
+import MachoLinkImageFat
 
 /-! Check every image in a file. A universal file has no target architecture
 to select and no fallback from one CPU subtype to another. -/
 namespace MachoLink
 open CoreLink
-
-abbrev ImageSlice := Nat × Nat × ByteArray
 
 /-- One view per table entry, in order. Compare the full CPU fields too:
 two subtypes can have the same Arch, and the high byte carries capabilities. -/
@@ -38,14 +36,15 @@ private def checkSlices (i : Nat) (entries : List ImageSlice) :
 
 def FileFacts (b : ByteArray) (vs : List View) : Prop :=
   if Read.universal b then
-    ∃ entries, Read.slices b = .ok entries ∧ entries.isEmpty = false ∧ SliceFacts entries.toList vs
+    ∃ entries, Read.slices b = .ok entries ∧ entries.isEmpty = false ∧
+      SliceFacts entries.toList vs ∧
+      ∃ wide count rows, Fat.Layout b wide count rows ∧ entries.toList = rows.map (Fat.Row.entry b)
   else ∃ v, vs = [v] ∧ Image.read b = .ok v ∧ Facts b v
 
 def checkFile (b : ByteArray) : Result (List View) := do
   if Read.universal b then
-    let entries ← Read.slices b
-    require (!entries.isEmpty) "empty universal file"
-    return (← checkSlices 1 entries.toList).val
+    let rows ← Fat.read b
+    return (← checkSlices 1 (rows.map (Fat.Row.entry b))).val
   else return [← check b]
 
 theorem checkFile_sound {b : ByteArray} {vs : List View} (ok : checkFile b = .ok vs) :
@@ -56,9 +55,14 @@ theorem checkFile_sound {b : ByteArray} {vs : List View} (ok : checkFile b = .ok
   · rename_i h
     rw [ite_eq_left h] at ok
     simp only [bind_ok] at ok
-    obtain ⟨entries,read,_,nonempty,views,_,result⟩ := ok
+    obtain ⟨rows,read,views,_,result⟩ := ok
+    obtain ⟨wide,count,layout⟩ := Fat.read_sound read
     have eq : views.val = vs := Except.ok.inj result
-    exact ⟨entries,read,by simpa [require_ok] using nonempty,eq ▸ views.property⟩
+    refine ⟨_,layout.slices,?_,?_,wide,count,rows,layout,by simp⟩
+    · have len := congrArg List.length layout.order
+      simp only [List.length_map,List.length_range] at len
+      simp [Array.isEmpty,len,Nat.ne_of_gt layout.count_ok.1]
+    · simpa [eq] using views.property
   · rename_i h
     rw [ite_eq_right h] at ok
     obtain ⟨v,checked,eq⟩ := bind_ok.mp ok
