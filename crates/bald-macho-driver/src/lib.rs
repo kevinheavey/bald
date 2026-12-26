@@ -921,8 +921,10 @@ fn link_inner<'scope, 'link: 'scope>(
     )?;
     #[cfg(unix)]
     let mapping = early_output.unmap_later();
+    // Closing a large file that was just written takes 4 ms on APFS. Others
+    // see its contents before, and macOS runs a program that is still open.
     #[cfg(unix)]
-    input_context.defer_before_cache(move |_, _| drop(mapping));
+    input_context.defer_before_cache(move |_, _| drop((mapping, output_file)));
     #[cfg(not(unix))]
     let uuid = bald_macho_write_signed::write_signed(
         par,
