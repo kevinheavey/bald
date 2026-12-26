@@ -9,6 +9,7 @@ import LinkReferenceScriptSource
 import LinkStaticVersionProofs
 import LinkStaticProofs
 import LinkReferenceNamedLive
+import LinkMarkerBinding
 import LinkReferenceNamedValues
 import LinkCrelProofs
 import LinkPicDataProofs
