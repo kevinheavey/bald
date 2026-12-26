@@ -123,6 +123,7 @@ fn every_thinlto_relink_reports_on_each_module() {
             continue;
         }
         let link = |reports: &[&str]| {
+            let reported = !reports.is_empty();
             let _ = std::fs::remove_file(dir.join("report"));
             // `-mllvm OPTION` where the option is a word of its own.
             let reports = reports.iter().flat_map(|report| match report.strip_prefix("-mllvm=") {
@@ -133,12 +134,14 @@ fn every_thinlto_relink_reports_on_each_module() {
             command.current_dir(dir).env("BALD_CACHE", dir.join("cache")).args(["-flavor", flavor]).args(args);
             let output = command.args(["f.o", "start.o"]).args(reports).output().unwrap();
             assert!(output.status.success(), "{flavor}: {}", String::from_utf8_lossy(&output.stderr));
-            let report = std::fs::read_to_string(dir.join("report")).unwrap_or_default();
+            let report = std::fs::read_to_string(dir.join("report"));
             // One for each module the backend compiled.
-            report.matches("Pass execution timing report").count()
+            let count = report.as_deref().unwrap_or_default().matches("Pass execution timing report").count();
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert_eq!(count > 0, reported, "{flavor}: the report is {report:?}, and the link said: {stderr}");
+            count
         };
         let first = link(&reports);
-        assert!(first > 0, "{flavor}");
         assert_eq!(link(&reports), first, "{flavor}: a relink");
         assert_eq!(link(&[]), 0, "{flavor}");
         assert_eq!(link(&reports), first, "{flavor}: after a link that keeps a cache");

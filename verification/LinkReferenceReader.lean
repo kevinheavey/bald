@@ -46,7 +46,7 @@ def openInput [Disk m] (path : String) (whole : Bool) : m Content := do
 /-- Open the inputs in link order, expanding scripts and -l names. The
 script text still has to be interpreted by the placement stage. -/
 def Job.read [Disk m] (j : Job) : m (ScriptSource.State × Option String) := do
-  let (s,script) ← ScriptSource.read j.wanted j.searchDirs j.sysroot (!j.systemDirs) j.inputs
+  let (s,script) ← ScriptSource.read j.wanted j.searchDirs j.sysroot (!j.systemDirs) j.inputs j.chroot
   if let some m := j.machine then
     unless s.machine.all (· == m) do Disk.fail "script target disagrees with -m"
   return ({s with machine := s.machine <|> j.machine},script)
@@ -60,8 +60,12 @@ def writeImage (path : String) (b : ByteArray) (executable : Bool) : IO Unit := 
     IO.setAccessRights path {user := {shared with write := true}, group := shared, other := shared}
 
 /-- Replace any earlier output in one step, as compiler drivers expect.
-A running program keeps the file it was started from. -/
+A running program keeps the file it was started from. A device such as
+/dev/null is written, not replaced: root could remove it for all programs. -/
 def replaceImage (path : String) (b : ByteArray) (executable : Bool) : IO Unit := do
+  if ← System.FilePath.pathExists path then
+    if (← System.FilePath.metadata path).type == .other then
+      return ← IO.FS.withFile path .write fun f => f.write b
   let part := s!"{path}.part{← IO.Process.getPID}"
   try
     writeImage part b executable

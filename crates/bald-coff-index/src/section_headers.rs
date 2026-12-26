@@ -16,6 +16,10 @@ impl<'a> SectionHeaders<'a> {
         let copy = || bytes.chunks_exact(size).map(bytemuck::pod_read_unaligned).collect();
         Some(Self(bytemuck::try_cast_slice(bytes).map_or_else(|_| Cow::Owned(copy()), Cow::Borrowed)))
     }
+    /// Whether they are the file's own, none changed.
+    pub fn as_read(&self) -> bool {
+        matches!(self.0, Cow::Borrowed(_))
+    }
     pub fn push(&mut self, header: SectionHeader) {
         self.0.to_mut().push(header);
     }

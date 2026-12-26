@@ -1,7 +1,7 @@
 //! The stubs of all IFUNCs that the files of a link use.
+use crate::origins::Origins;
 use bald_input_types::FileRef;
 use bald_iplt_table::IpltTable;
-use bald_resolve_types::Resolution;
 use rustc_hash::FxHashMap;
 
 /// If a stub is the address of one name of an IFUNC, it is the address of all names that the files use.
@@ -39,7 +39,7 @@ pub struct Uses {
 #[inline(always)]
 pub fn gather<'a>(
     scans: &'a [bald_reloc_scan::ScanResult],
-    (files, resolution): (&[FileRef], &Resolution),
+    (files, origins): (&[FileRef], &Origins),
     how: Uses,
     global_flags: &mut [u8],
     iplt: &mut IpltTable,
@@ -79,8 +79,7 @@ pub fn gather<'a>(
                 }
             }
         }
-        if !scan.ifunc_targets.is_empty()
-            && !crate::add_targets(iplt, &mut ifunc_places, (files, resolution), &scan.ifunc_targets, how.lld)
+        if !scan.ifunc_targets.is_empty() && !origins.add(iplt, &mut ifunc_places, files, &scan.ifunc_targets, how.lld)
         {
             return None;
         }

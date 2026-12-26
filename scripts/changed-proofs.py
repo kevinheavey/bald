@@ -355,18 +355,23 @@ def copied(change):
 
 def entries(script, change, known, crates):
     """Each catalog entry: its format and name, whether it changed, the crates whose proofs it needs,
-    those that it takes items from, and its files."""
+    those that it takes items from, and its files. `shared` names what it has in common with other entries that changed."""
     for form in [None, *script.FORMATS]:
         stem = f"scripts/crates-aeneas{f'-{form}' if form else ''}"
         old = tomllib.loads(change.before(f"{stem}.toml"))
         rows = change.before(f"{stem}-mutations.tsv").splitlines()
         catalog = tomllib.loads((ROOT / f"{stem}.toml").read_text())
-        shared = catalog.pop("models", {}) != old.pop("models", {})
+        models = ["shared models"] * (catalog.pop("models", {}) != old.pop("models", {}))
+        types = [path for path in ["verification/aeneas/SharedTypes.lean"] if path in change.files]
         edited = {line.split("\t")[1] for line in {*rows} ^ {*(ROOT / f"{stem}-mutations.tsv").read_text().splitlines()}}
+        reading = set()
         for name, entry in catalog.items():
+            if types and (entry.get("shared") or reading & set(entry.get("uses", []))):
+                reading.add(name)
             paths = [*entry["roots"], *entry.get("include", []), *entry.get("types", []), *entry.get("functions", [])]
             own = {f"bald-{part}" for part in [name, *entry.get("uses", [])]}
             some = {found.replace("_", "-") for path in paths for found in re.findall(r"\bbald_\w+", path)}
+            shared = models + types * (name in reading)
             yield (form or "shared", name, name in edited or entry != old.get(name), shared, own & crates, some & crates - own,
                    closure([*entry["modules"], entry["cases"]], known))
 
@@ -414,7 +419,7 @@ def main():
         if why := ["its entry"] * own + reasons(read, files):
             first.append(f"  {form} {name}: {show(why)}")
             commands.setdefault(form, []).append(name)
-        elif why := ["shared models"] * shared + sorted({*reasons(some, set()), *shown.crates(read | some)}):
+        elif why := shared + sorted({*reasons(some, set()), *shown.crates(read | some)}):
             second.append(f"  {form} {name}: {show(why)}")
             compared.setdefault(form, []).append(name)
     more = []

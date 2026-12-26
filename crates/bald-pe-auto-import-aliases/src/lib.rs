@@ -50,7 +50,7 @@ fn import_names(imports: &[coff_archive::ShortImport]) -> [FxHashSet<&[u8]>; 2] 
 fn references<'o>(o: &'o ParsedCoff<'_>) -> impl Iterator<Item = &'o [u8]> + 'o {
     (o.symbols.iter())
         .filter(|s| s.storage_class == IMAGE_SYM_CLASS_EXTERNAL && s.section_number == 0 && s.value == 0)
-        .map(|s| o.symbol_name(s))
+        .map(|s| o.symbol_name(&s))
         .chain(o.directive_values(bald_coff_directive_option::DirectiveOption::Include))
 }
 impl Aliases {
@@ -106,7 +106,7 @@ impl Aliases {
         if let Some(added) = added.filter(|added| {
             added
                 .iter()
-                .all(|o| o.symbols.iter().all(|s| !defines(s)) && o.directive_values(alternate).next().is_none())
+                .all(|o| o.symbols.iter().all(|s| !defines(&s)) && o.directive_values(alternate).next().is_none())
         }) {
             return Ok(self.discover_added(objects, &added, imports, cache));
         }
@@ -124,16 +124,16 @@ impl Aliases {
                 let ids = tables.as_ref().map(|tables| tables[at]);
                 let (mut named, mut weak, mut undefined) = (Vec::new(), Vec::new(), Vec::new());
                 for (index, s) in o.symbols.iter().enumerate() {
-                    if defines(s) {
+                    if defines(&s) {
                         let id = ids.and_then(|ids| ids.get(index)).map(|&id| id as usize);
                         match id.and_then(|id| by_id.get(id)) {
                             Some(defined) => defined.store(true, Ordering::Relaxed),
-                            None => named.push(o.symbol_name(s)),
+                            None => named.push(o.symbol_name(&s)),
                         }
                     } else if s.storage_class == IMAGE_SYM_CLASS_EXTERNAL {
                         undefined.push(index);
                     } else if s.storage_class == IMAGE_SYM_CLASS_WEAK_EXTERNAL {
-                        weak.push(o.symbol_name(s));
+                        weak.push(o.symbol_name(&s));
                     }
                 }
                 (named, weak, undefined)
@@ -164,7 +164,7 @@ impl Aliases {
                 (indices.into_iter())
                     .map(|index| {
                         let id = ids.and_then(|ids| ids.get(index)).filter(|&&id| id != u32::MAX);
-                        (o.symbol_name(&o.symbols[index]), id.map(|&id| id as usize))
+                        (o.symbol_name(&o.symbols.at(index)), id.map(|&id| id as usize))
                     })
                     .filter(|&(name, id)| !known(name, id))
                     .collect()
@@ -216,7 +216,7 @@ impl Aliases {
             }
         }
         for o in objects.iter().filter(|_| self.defined.is_none()) {
-            for name in o.symbols.iter().filter(|s| defines(s)).map(|s| o.symbol_name(s)) {
+            for name in o.symbols.iter().filter(defines).map(|s| o.symbol_name(&s)) {
                 for (found, _) in found.iter_mut().zip(&wanted).filter(|(_, wanted)| wanted.as_slice() == name) {
                     *found = true;
                 }
@@ -332,7 +332,7 @@ pub fn refptr_aliases(par: &bald_par::Par, objects: &mut [coff::CoffObject<'_>],
             let Some(symbol) = object.symbols.get(reloc.symbol.index()) else {
                 continue;
             };
-            let target = object.symbol_name(symbol);
+            let target = object.symbol_name(&symbol);
             if !imported.contains(target) {
                 continue;
             }
@@ -349,7 +349,7 @@ pub fn refptr_aliases(par: &bald_par::Par, objects: &mut [coff::CoffObject<'_>],
                 && symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
                 && let Ok(at) =
                     pointers.binary_search_by_key(&(symbol.section_number as usize - 1), |pointer| pointer.0)
-                && object.symbol_name(symbol) == pointers[at].1
+                && object.symbol_name(&symbol) == pointers[at].1
             {
                 pointers[at].3.push(index);
             }

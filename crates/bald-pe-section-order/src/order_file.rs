@@ -15,15 +15,14 @@ fn comdat_leaders<'a>(object: &'a CoffObject<'a>) -> Vec<(usize, &'a [u8])> {
             continue;
         };
         let definition = symbol.storage_class == IMAGE_SYM_CLASS_STATIC && symbol.aux_count > 0;
-        if header.characteristics & IMAGE_SCN_LNK_COMDAT == 0
-            || definition
-            || symbol.name_len == 0
-            || !seen.insert(section)
-        {
+        if header.characteristics & IMAGE_SCN_LNK_COMDAT == 0 || definition || seen.contains(&section) {
             continue;
         }
-        let id = bald_coff_types::SymbolId::from_u32(index as u32);
-        leaders.push((section, object.symbol_name_at(id)));
+        let name = object.symbol_name_at(bald_coff_types::SymbolId::from_u32(index as u32));
+        if !name.is_empty() {
+            seen.insert(section);
+            leaders.push((section, name));
+        }
     }
     leaders
 }

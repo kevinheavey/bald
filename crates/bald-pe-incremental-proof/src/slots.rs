@@ -43,7 +43,7 @@ pub fn slots(
     prepared: &Prepared<'_>,
     image: &[u8],
     protected: Option<usize>,
-    crcs: &[(usize, u32, [usize; 2])],
+    crcs: &[bald_pdb_model::SectionCrc],
 ) -> Vec<Slot> {
     let mut slots = Vec::new();
     let mut crc_for = contribution_crcs(crcs);

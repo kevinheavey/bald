@@ -20,27 +20,24 @@ private theorem get_same {T U : Type} (one : core.ops.function.FnOnce T Unit Std
   rw [same]
   rfl
 
-/-- A name without an `@` has no other spelling. -/
-private theorem default_none (u : SharedObject (σ := σ)) (text : Slice Std.U8) (plain : 64#u8 ∉ text.val) :
-    u.default_version text = ok none := by
+/-- A name without `@@` has no other spelling. -/
+theorem default_single (u : SharedObject (σ := σ)) (text : Slice Std.U8) (single : doubled text.val = none) : u.default_version text = ok none := by
   obtain ⟨it,at_,rest,start,found,is⟩ := doubled_ok text
-  have none_ : at_ = none := by
-    have : doubled text.val = none := by
-      unfold doubled
-      rw [List.find?_eq_none]
-      intro i _
-      simp only [decide_eq_true_eq,not_and]
-      intro here
-      exact absurd (List.mem_of_getElem? here) plain
-    rw [this] at is
-    cases at_ with
-    | none => rfl
-    | some _ => cases is
-  subst none_
+  rw [single] at is
+  obtain rfl : at_ = none := Option.map_eq_none_iff.mp is
   unfold SharedObject.default_version
   refine (Straight.pass start _).trans ((Straight.pass found _).trans ?_)
-  refine (Straight.pass (show core.option.Try.branch (none : Option Std.Usize) = ok (.Break none) from rfl) _).trans ?_
-  rfl
+  exact (Straight.pass (show core.option.Try.branch (none : Option Std.Usize) = ok (.Break none) from rfl) _).trans rfl
+
+private theorem default_none (u : SharedObject (σ := σ)) (text : Slice Std.U8) (plain : 64#u8 ∉ text.val) :
+    u.default_version text = ok none := by
+  refine default_single u text ?_
+  unfold doubled
+  rw [List.find?_eq_none]
+  intro i _
+  simp only [decide_eq_true_eq,not_and]
+  intro here
+  exact absurd (List.mem_of_getElem? here) plain
 
 /-- **The first library that defines the name**, with the key that it came with. -/
 theorem first_exact {K T I : Type} (into : core.iter.traits.collect.IntoIterator T (K × SharedObject (σ := σ)) I) (dsos : T) (text : Slice Std.U8)

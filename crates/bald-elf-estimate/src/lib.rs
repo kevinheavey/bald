@@ -253,14 +253,38 @@ pub fn bound_pe_huge_pages(par: &bald_par::Par, inputs: &[Input<'_>], known: Opt
     }
 }
 
+/// Back a one-shot Mach-O link's heap with huge pages if its inputs fill
+/// enough of them, and return their [`short_link_bytes`]. On the EPYC, Clang's link fell from 966 to
+/// 792 ms on one worker and from 156 to 130 on every CPU, and one of 6 MB of
+/// objects from 18.5 to 14.6 ms on one worker but not on four. Of 2 KB, it
+/// rose from 3.6 to 5.2 ms: zeroing the pages costs more than the faults.
+pub fn macho_huge_pages(inputs: &[Input], workers: Option<usize>) -> u64 {
+    let bytes = short_link_bytes(inputs);
+    let least = if workers == Some(1) { 4 << 20 } else { 16 << 20 };
+    if cfg!(target_os = "linux") && bytes >= least {
+        bald_memory_advice::allow_thp_for_link();
+        // As for PE. `short_link_bytes` stops counting at 256 MiB, but the
+        // allocator also stops taking huge pages when few are left.
+        bald_memory_advice::configure(bytes.saturating_mul(3));
+        bald_memory_advice::process_heap::advise();
+        bald_bumpalloc::prefer_huge_pages();
+    }
+    bytes
+}
+
 /// Whether the command inputs reach [`bald_jobserver::SHORT_LINK_BYTES`]. Of
 /// many inputs this prices every nth, at most 512: 8,000 took 9 ms.
 pub fn is_large_link(inputs: &[Input]) -> bool {
+    reaches(inputs, bald_jobserver::SHORT_LINK_BYTES)
+}
+
+/// [`is_large_link`] for `bytes`.
+pub fn reaches(inputs: &[Input], bytes: u64) -> bool {
     let step = inputs.len().div_ceil(512).max(1);
     let mut total = 0u64;
     inputs.iter().step_by(step).any(|input| {
         total = total.saturating_add(price(input).saturating_mul(step as u64));
-        total >= bald_jobserver::SHORT_LINK_BYTES
+        total >= bytes
     })
 }
 
@@ -653,6 +677,18 @@ mod tests {
             std::fs::write(&path, &data[..len]).unwrap();
             let expected = (count >= 256).then(|| (1..=count as u64).rev().take(limit).sum());
             assert_eq!(super::thin_member_bytes(&input), expected);
+        }
+    }
+
+    #[test]
+    fn inputs_reach_a_size_as_their_sample_does() {
+        const NOMINAL: u64 = ESTIMATE_POLICY.nominal_library_bytes();
+        for count in [0u64, 1, 300, 1500] {
+            let inputs: Vec<_> = (0..count).map(|index| missing_input(&format!("reach-{index}"))).collect();
+            // Every third of the longest list is priced, for three.
+            let total = count * NOMINAL;
+            assert_eq!(super::reaches(&inputs, total), count != 0, "{count}");
+            assert!(!super::reaches(&inputs, total + 1), "{count}");
         }
     }
 

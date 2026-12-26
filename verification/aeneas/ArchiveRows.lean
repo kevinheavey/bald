@@ -20,6 +20,7 @@ theorem byte_read {r : Std.Array Std.U8 24#usize} {i : Std.Usize} {b} (h : Array
   rw [show r[i]? = some (r.val[i.val]) by simp] at h
   exact (same h).symm
 
+omit [Calls σ] in
 theorem row_hashed {rows : bald_input_scan.rows.Rows (σ := σ)} {index r m seen} (h : bald_input_scan.rows.Rows.row rows index r = ok (.Ok (m,seen))) : Hashed rows.keys rows.strtab (nameOf r) m := by
   unfold bald_input_scan.rows.Rows.row at h
   peel h with a0 b0
@@ -72,6 +73,7 @@ theorem row_hashed {rows : bald_input_scan.rows.Rows (σ := σ)} {index r m seen
   cases same kept
   exact ⟨name_,hash,by rw [← same cast,UScalar.cast_val_eq]; rfl⟩
 
+omit [Calls σ] in
 /-- Each slot gets the length and the hashes of the name of its record. -/
 theorem fill_hashed {rows : bald_input_scan.rows.Rows (σ := σ)} {records slots seen out} (h : bald_input_scan.rows.Rows.fill rows records slots = ok (.Ok seen,out)) :
     List.Forall₂ (fun r m => Hashed rows.keys rows.strtab (nameOf r) m) records.val out.val := by

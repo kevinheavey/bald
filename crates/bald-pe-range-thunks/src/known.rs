@@ -48,11 +48,11 @@ pub(super) fn targets(
     }
     if !wanted.is_empty() {
         for (oi, object) in objects.iter().enumerate() {
-            for symbol in &object.symbols {
+            for symbol in object.symbols.iter() {
                 if symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL {
                     continue;
                 }
-                let Some(definition) = wanted.get_mut(object.symbol_name(symbol)) else {
+                let Some(definition) = wanted.get_mut(object.symbol_name(&symbol)) else {
                     continue;
                 };
                 let candidate = if symbol.section_number > 0 {

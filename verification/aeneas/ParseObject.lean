@@ -78,11 +78,13 @@ theorem Asked.none {options : ParseOptions (σ := σ)} {hs t lookup} (h : Asked 
   cases same run
   rfl
 
+omit [Calls σ] in
 theorem usable_keyless {options : ParseOptions (σ := σ)} {t key} (run : usable_cache_key options t = ok key) (keyless : options.cache_key = none) : key = none := by
   unfold usable_cache_key at run
   rw [keyless] at run
   exact (same run).symm
 
+omit [Calls σ] in
 theorem usable_same {options : ParseOptions (σ := σ)} {t key} (run : usable_cache_key options t = ok key) : key = none ∨ key = options.cache_key := by
   unfold usable_cache_key core.option.Option.filter at run
   cases e : options.cache_key with

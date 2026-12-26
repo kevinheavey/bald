@@ -36,10 +36,16 @@ It reaches 1,534 lines of code and 497 of comments, static programs included.
 - [ShortNamedProofs](../verification/ShortNamedProofs.lean): the file asks the loader for the name and version of the library's definition (`requested_library`).
 - [ShortInsistProofs](../verification/ShortInsistProofs.lean): where the Lean linker takes a name for one that has to exist, a symbol of an object insists on it, or the command (`firm_from`).
   A name and version that the detailed description finds in a library, the short one finds, too (`given_supplied`), and a late call that only a library wants is `Idle` (`late_idle`).
-  Together these give the clause `names` for a row that the file doesn't define (`names_row`), except that no input insists on what a weak row asks for.
+  Together these give the clause `names`: `defined_found` for a row that defines the name, `names_row` for the others, and `weak_row` for what a weak row doesn't stand for. The last one
+  has premises that aren't proved yet: only references and tentative definitions of the name in the objects, and no other library with a version of the same name. glibc doesn't
+  compare libraries, but the detailed description does.
 - [ShortSeenProofs](../verification/ShortSeenProofs.lean): both give a name the same visibility, the strictest one that any object asks for (`seen_same`).
+- [ShortTextProofs](../verification/ShortTextProofs.lean): the row of an exported name with a plain name has the name, version, binding and visibility that the short description asks for
+  (`exported_text`).
+- [ShortPresentProofs](../verification/ShortPresentProofs.lean): with that, such a row says all that others have to know about the definition (`Loaded.presents`): its address, kind and size too.
+  The hash tables lead to it (`complete_row`).
 
-Still open are the rest of the clause `names`, the exported names as a whole, copies, and the step from there to `runs`.
+Still open are the premises of these theorems, exported names like `f@V`, that nothing else is exported, copies, and the step from there to `runs`.
 
 The work on the proof shows where the detailed description is too weak. It accepted these files, which glibc 2.39 can't run or runs wrongly:
 
@@ -57,10 +63,12 @@ The work on the proof shows where the detailed description is too weak. It accep
 - an address of a function that comes from an entry for calls (R_X86_64_JUMP_SLOT): glibc then skips the address that the program gives the function;
 - a name that the file asks for, if the number of its version has the mark for hidden ones: glibc ignores the mark, and the detailed description then sees no version;
 - an entry that nothing uses, if the loader can't find its name although the file insists on it: a library has the version, but not for this name; only an older, hidden version of the name
-  exists; or no file of the command has the name, and a library only needs it once it calls it.
+  exists; or no file of the command has the name, and a library only needs it once it calls it;
+- the row of an indirect function that a library binds to itself, if it has SHN_ABS: glibc then calls the resolver without the load address.
 
 The detailed description refuses all of these now. It also refused right files: one object has a weak reference to an old version `f@P1`, and another needs the default
-one of `f`. All linkers then write a weak row for `f@P1`, which it now accepts.
+one of `f`. All linkers then write a weak row for `f@P1`, which it now accepts. The same
+holds for a library that exports a constant in a section which linkers divide, as with `-fmerge-all-constants`.
 The part `faults` has files for each kind of unused entry that the clause `names` accepts, and glibc opens them.
 The short description accepted one kind that the detailed one refuses: a hidden version for a copied variable or for a function
 with an address in the program, which a library that asks without a version doesn't find.

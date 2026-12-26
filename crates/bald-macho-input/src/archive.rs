@@ -1,5 +1,6 @@
 //! Symbol-only archive analysis. Selected members still use the full parser.
 
+use crate::SymbolName;
 use anyhow::{Result, bail};
 use bald_error::ResultExt as _;
 use bald_error_core::ErrorKind;
@@ -10,10 +11,10 @@ use bald_macho_types::{
 };
 
 pub struct ArchiveSymbols<'data> {
-    pub defined: Vec<&'data [u8]>,
+    pub defined: Vec<SymbolName<'data>>,
     /// Whether each of `defined` is data, which alone overrides a common.
     pub data: Vec<bool>,
-    pub undefined: Vec<&'data [u8]>,
+    pub undefined: Vec<SymbolName<'data>>,
 }
 
 /// Borrow external names without allocating sections, relocations or local
@@ -97,7 +98,7 @@ fn scan<'data>(name: &str, data: &'data [u8]) -> Result<Option<ArchiveSymbols<'d
             &rest[..memchr::memchr(0, rest).unwrap()]
         };
         if defined {
-            result.defined.push(symbol_name);
+            result.defined.push(SymbolName::new(symbol_name));
             result.data.push(symbol.is_defined_sect() && code.get(usize::from(symbol.n_sect)) == Some(&false));
             if symbol.n_type_field() == bald_macho_types::N_INDR {
                 let target = usize::try_from(symbol.n_value)
@@ -105,10 +106,10 @@ fn scan<'data>(name: &str, data: &'data [u8]) -> Result<Option<ArchiveSymbols<'d
                     .filter(|&offset| offset != 0 && offset < strings.len())
                     .ok_or_else(|| anyhow::anyhow!("{name}: indirect symbol target is outside its string table"))?;
                 let rest = &strings[target..];
-                result.undefined.push(&rest[..memchr::memchr(0, rest).unwrap()]);
+                result.undefined.push(SymbolName::new(&rest[..memchr::memchr(0, rest).unwrap()]));
             }
         } else {
-            result.undefined.push(symbol_name);
+            result.undefined.push(SymbolName::new(symbol_name));
         }
     }
     Ok(Some(result))

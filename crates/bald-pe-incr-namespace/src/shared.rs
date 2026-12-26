@@ -17,7 +17,7 @@ pub fn scopes(objects: &[CoffObject<'_>], names: &Names<'_>) -> Option<Vec<Optio
         if !super::semantic(&object.name) {
             continue;
         }
-        for symbol in &object.symbols {
+        for symbol in object.symbols.iter() {
             if symbol.storage_class == IMAGE_SYM_CLASS_WEAK_EXTERNAL {
                 return None;
             }

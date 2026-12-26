@@ -14,14 +14,14 @@ open ScanWitness (vec mem nameRef spelt Visit Waiting Chosen unroll_loop)
 variable {g : Tracking}
 
 theorem level_of {live : List Object} {t : LazyTable} {fl : Slice Bool} (at_ : At archives t live fl) (e : EntryRef) (k : Nat) (h : archives.entry k = some e) :
-    t.slots.states.val[label e - 1]?.map (fun p => (p.regular.1.val, p.shared.1.val)) = some (SeedNeeds.strongest live k, 0) :=
+    ∃ r s, t.slots.states.val[label e - 1]?.map (fun p => (p.regular.1.val, p.shared.1.val)) = some (r, s) ∧ max r s = SeedNeeds.strongest live k :=
   (at_.bytes k { ask with entry := e } h).2
 
 theorem levels {x y : Std.U8} {live : List Object} {fl : Slice Bool} (at_ : At archives (table x y) live fl) : SeedNeeds.strongest live 1 = x.val ∧ SeedNeeds.strongest live 2 = y.val := by
-  have a := level_of at_ one 1 rfl
-  have b := level_of at_ two 2 rfl
+  obtain ⟨r, s, a, ha⟩ := level_of at_ one 1 rfl
+  obtain ⟨u, v, b, hb⟩ := level_of at_ two 2 rfl
   simp [table, vec, label, nameRef, one, two, ScanWitness.pair] at a b
-  exact ⟨a.symm, b.symm⟩
+  omega
 
 /-- The table after another member is loaded. -/
 theorem raised_to {x y x' y' : Std.U8} {live : List Object} {fl fl' : Slice Bool} {i : Nat} {o : Object} (at_ : At archives (table x y) live fl) (ho : archives.member i = some o)
@@ -33,7 +33,7 @@ theorem raised_to {x y x' y' : Std.U8} {live : List Object} {fl fl' : Slice Bool
     all_goals
       unfold SeedNeeds.Records SeedNeeds.bytes
       rw [ScanWitness.strongest_snoc, show SeedNeeds.label q = label q.entry from rfl, e]
-      refine ⟨by decide, ?_⟩
+      refine ⟨by decide, _, 0, ?_, Nat.max_eq_left (Nat.zero_le _)⟩
     · rw [a, ← h1]; simp [table, vec, label, nameRef, one, ScanWitness.pair]
     · rw [b, ← h2]; simp [table, vec, label, nameRef, two, ScanWitness.pair]
   · rw [flag, List.length_set]; exact at_.inside j p h
@@ -68,9 +68,9 @@ theorem raises : raise (table 0#u8 0#u8) (row one [two]) (table 3#u8 0#u8) ∧ r
 
 /-- An open reference wants its member. -/
 theorem wants {t : LazyTable} {live : List Object} {fl : Slice Bool} (at_ : At archives t live fl) (q : SeedNeeds.Entry) (d : Demand) (m : MemberIndex) (j : Std.Usize)
-    (entry_ : archives.entry d.ref.key = some q.entry) (ordinary : d.upgrade = false) (kind : q.upgrade_common = false) (mine : q.member = some m) (ej : j.val = number m)
+    (entry_ : archives.entry d.ref.key = some q.entry) (ordinary : d.upgrade = false) (kind : q.upgrade_common = false) (visible : q.local = false) (mine : q.member = some m) (ej : j.val = number m)
     (open_ : q.blocked = false ∧ q.after_provider = false ∧ q.expression = false) (off : fl.val[j.val]? = some false) : q.wanted t fl = ok (some j) := by
-  obtain ⟨res, run, some_, none_⟩ := DrainChoice.wanted_exact (at_.bytes _ q entry_) at_.plain ordinary kind mine fl
+  obtain ⟨res, run, some_, none_⟩ := DrainChoice.wanted_exact (at_.bytes _ q entry_) at_.plain ordinary kind (.inl visible) mine fl
     (by rw [← ej]; exact (List.getElem?_eq_some_iff.mp off).1)
   rcases some_ with rfl | ⟨i, rfl, ei⟩
   · rcases none_.mp rfl with (h | ⟨h | h, -⟩) | h

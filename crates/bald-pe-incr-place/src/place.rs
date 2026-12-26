@@ -156,8 +156,8 @@ pub fn place(
     // Debug object can hold tens of thousands.
     let leader_keys: Vec<u128> = {
         use rayon::prelude::*;
-        let key = |role: &Option<Comdat<'_>>| match role {
-            Some(Comdat::Leader { key, .. }) => bald_pe_incr_state::state::name_key(key),
+        let key = |role: &Option<Comdat>| match role {
+            Some(Comdat::Leader { key, .. }) => bald_pe_incr_state::state::name_key(key.name(object)),
             _ => 0,
         };
         if roles.len() < 1024 { roles.iter().map(key).collect() } else { par.iter(&roles).map(key).collect() }
@@ -192,9 +192,9 @@ pub fn place(
         [b"main", b"wmain", b"WinMain", b"wWinMain"]
     };
     let mut defined = [false; 4];
-    for s in &object.symbols {
+    for s in object.symbols.iter() {
         if s.storage_class == IMAGE_SYM_CLASS_EXTERNAL && s.section_number > 0 {
-            let name = object.symbol_name(s);
+            let name = object.symbol_name(&s);
             (mains.iter().zip(&mut defined)).for_each(|(m, d)| *d |= *m == name);
         }
     }
@@ -220,9 +220,9 @@ pub fn place(
     let key = bald_pe_incr_state::state::name_key;
     // Each external definition's name key, hashed once and in parallel: a
     // Debug object defines tens of thousands (0 for other symbols).
-    let symbol_keys: Vec<u128> = par
-        .iter(&object.symbols[..])
-        .map(|s| if s.storage_class == IMAGE_SYM_CLASS_EXTERNAL { key(object.symbol_name(s)) } else { 0 })
+    let symbols = object.symbols.par_iter(par);
+    let symbol_keys: Vec<u128> = symbols
+        .map(|s| if s.storage_class == IMAGE_SYM_CLASS_EXTERNAL { key(object.symbol_name(&s)) } else { 0 })
         .collect();
     // Keeping a usable public entry avoids dirtying loader-table pages for
     // an ordinary code edit. Data and incompatible entries still move.
@@ -308,7 +308,7 @@ pub fn place(
         (s.section_number == 0
             && s.storage_class == IMAGE_SYM_CLASS_EXTERNAL
             && bald_pe_incr_model::LocalImportOwner::warns(&state.local_imports, k, oi))
-        .then(|| object.symbol_name(s))
+        .then(|| object.symbol_name(&s))
     }) {
         return Err(format!(
             "{} newly refers to `{}`, a local import a full link warns of (LNK4217)",
@@ -662,7 +662,7 @@ pub fn place(
     let mut actual = vec![NO_RVA; object.symbols.len()];
     let mut features = 0;
     for (i, symbol) in object.symbols.iter().enumerate() {
-        if symbol.section_number == bald_coff_types::IMAGE_SYM_ABSOLUTE && object.symbol_name(symbol) == b"@feat.00" {
+        if symbol.section_number == bald_coff_types::IMAGE_SYM_ABSOLUTE && object.symbol_name(&symbol) == b"@feat.00" {
             features |= symbol.value;
         }
         if symbol.section_number > 0
@@ -707,7 +707,7 @@ pub fn place(
         if symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL || actual[i] == NO_RVA {
             continue;
         }
-        let name = object.symbol_name(symbol);
+        let name = object.symbol_name(&symbol);
         let name_key = symbol_keys[i];
         let si = symbol.section_number as usize - 1;
         let header = &object.sections[si];

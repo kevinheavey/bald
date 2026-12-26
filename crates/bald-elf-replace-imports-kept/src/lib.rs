@@ -53,22 +53,19 @@ type Key = (u32, u64, u64);
 /// The names the sections the image keeps of `c` referred to before the
 /// edit: what an earlier patch recorded of the sections it laid out, and
 /// for an object as the full link had it, the relocation records the cache
-/// keeps of each section the link kept. `None` where neither says.
+/// keeps of each section the link kept. `None` where neither says. Then the names that it can have used since,
+/// if its record is out of date.
 fn before(
     par: &bald_par::Par,
     shelf: &Shelf<'_, '_, '_>,
     c: &Changed<'_>,
     key: &dyn Fn(&[u8]) -> Key,
-) -> Option<FxHashSet<Key>> {
+) -> Option<[FxHashSet<Key>; 2]> {
     let record = shelf.state.and_then(|state| state.objects.iter().find(|object| object.key == c.key));
     let mut keys: FxHashSet<Key> = record.iter().flat_map(|record| &record.used).map(|name| key(name)).collect();
     if let Some(record) = record.filter(|record| record.present.is_none()) {
-        // A function that nothing used then can be in use since, if a later patch laid out another object. (Each patch
-        // moves the records of its objects to the end.)
-        if shelf.state.and_then(|state| state.objects.last()).is_some_and(|last| last.key != c.key) {
-            keys.extend(record.undefined.iter().map(|name| key(name)));
-        }
-        return Some(keys);
+        let named = record.undefined.iter().filter(|_| record.outdated).map(|name| key(name));
+        return Some([keys, named.collect()]);
     }
     let entry = bald_elf_replace_old::recorded(par, shelf.loaded, &c.key)?;
     let blob = bald_input_cache_fingerprint::decode_patch_blob(entry.patch()).filter(|blob| blob.incremental)?;
@@ -82,7 +79,7 @@ fn before(
             keys.extend(meta.map(|meta| (meta.len, meta.h, meta.c)));
         }
     }
-    Some(keys)
+    Some([keys, FxHashSet::default()])
 }
 
 /// The names of `keys`: those the changed objects still hold or the image
@@ -116,8 +113,18 @@ pub struct Settled {
     /// Each changed object's key with the names its sections a full link
     /// keeps use, and the `.symtab` entry the full link's records tell it by.
     pub used: Vec<(String, Vec<Vec<u8>>, u32)>,
+    /// Whether they use a name that they did not use before: [`outdate`].
+    pub more: bool,
     /// Unchanged objects to lay out again, and the names that go: `bald_elf_replace_drops::harmless`.
     pub relay: (Vec<String>, Vec<Vec<u8>>),
+}
+
+/// Mark the records of the objects that a patch leaves (`laid` tells the others), if those it lays out use `more` names than
+/// before. A function that nothing used when its record was made can be in use then.
+pub fn outdate(objects: &mut [Object], more: bool, laid: impl Fn(&str) -> bool) {
+    for object in objects.iter_mut().filter(|object| more && !laid(&object.key)) {
+        object.outdated = true;
+    }
 }
 
 /// Keep the same owner and live references on every matching placed record.
@@ -229,10 +236,13 @@ pub fn settle(
     let whole: Vec<&Changed<'_>> = changed.iter().filter(|c| c.old.present.is_none()).collect();
     let key = |name: &[u8]| (name.len() as u32, name_bytes_hash(name), name_confirm(shelf.keys, name));
     // The names that lost a use, where the records say what was used.
-    let was: Option<Vec<FxHashSet<Key>>> = whole.iter().map(|c| before(par, shelf, c, &key)).collect();
+    let was: Option<Vec<[FxHashSet<Key>; 2]>> = whole.iter().map(|c| before(par, shelf, c, &key)).collect();
     let still: FxHashSet<Key> = used.iter().map(|name| key(name)).collect();
+    // Whether one of the names was not in use. (A name that is missed here can only leave something unused in the image.)
+    let used_before = |key: &Key| was.iter().flatten().any(|[used, _]| used.contains(key));
+    let more = !still.iter().all(used_before);
     let went: Option<FxHashSet<Key>> =
-        was.map(|was| was.into_iter().flatten().filter(|key| !still.contains(key)).collect());
+        was.map(|was| was.into_iter().flatten().flatten().filter(|key| !still.contains(key)).collect());
     let now: FxHashSet<&[u8]> = whole.iter().flat_map(|c| undefined(&c.object)).collect();
     // A name the records do not show used may have been, in the unwind records or by an object of which nothing
     // says: it counts as one that lost a use if a changed object named it and names it no longer, or in unwind records.
@@ -294,7 +304,7 @@ pub fn settle(
     };
     let used_by = changed.iter().enumerate().map(|(k, c)| laid(k, c)).collect();
     if unsure.is_empty() && defined.is_empty() && own_defined.is_empty() {
-        return Ok(Settled { dead, lost: Vec::new(), used: used_by, relay: Default::default() });
+        return Ok(Settled { dead, lost: Vec::new(), used: used_by, more, relay: Default::default() });
     }
     let skip = whole.iter().map(|c| c.object.identity).collect();
     let keys: FxHashSet<&str> = whole.iter().map(|c| c.key.as_str()).collect();
@@ -385,6 +395,10 @@ pub fn settle(
         false
     };
     let rescued = |owner: u32, section: usize| {
+        // Whatever else is found, the decision is refused.
+        if incomplete.get() {
+            return false;
+        }
         let keyed = keyed.get_or_init(|| {
             let orders = orders.get_or_init(|| bald_elf_replace_old::orders(par, shelf.loaded));
             let mut keyed: rustc_hash::FxHashMap<u32, String> = (orders.iter())
@@ -403,26 +417,16 @@ pub fn settle(
         // The unchanged objects that name each global name, read once a walk needs them.
         let naming = || {
             naming.get_or_init(|| {
-                let mut naming = rustc_hash::FxHashMap::<Key, Vec<&str>>::default();
-                for (path, entry) in shelf.loaded.index.iter() {
-                    let Ok(path) = std::str::from_utf8(path) else { continue };
-                    if keys.contains(bald_elf_replace_old::stable(path).as_str()) {
-                        continue;
+                // (What an object names now that a patch laid out, its record says.)
+                bald_elf_replace_imports_naming::Naming::new(par, shelf, &|path| {
+                    let path = bald_elf_replace_old::stable(path);
+                    if keys.contains(path.as_str()) {
+                        return Some(Vec::new());
                     }
-                    // (What an object names now that a patch laid out, its record says.)
-                    let again = records.get(bald_elf_replace_old::stable(path).as_str());
-                    if let Some(object) = again.filter(|object| object.present.is_none()) {
-                        let defined = object.names.iter().map(|name| &name.name).chain(&object.spare);
-                        for name in object.undefined.iter().chain(defined) {
-                            naming.entry(name_key(name)).or_default().push(path);
-                        }
-                        continue;
-                    }
-                    for meta in entry.meta() {
-                        naming.entry((meta.len, meta.h, meta.c)).or_default().push(path);
-                    }
-                }
-                naming
+                    let object = records.get(path.as_str()).filter(|object| object.present.is_none())?;
+                    let defined = object.names.iter().map(|name| &name.name).chain(&object.spare);
+                    Some(object.undefined.iter().chain(defined).map(|name| name_key(name)).collect())
+                })
             })
         };
         // A weak definition counts where the walk can follow its name: to a use, or to another object.
@@ -482,6 +486,10 @@ pub fn settle(
     };
     let users = (&skip, &keys, &held as &bald_elf_replace_inputs_tables::Kept<'_>);
     let live = shelf.live_users(par, &asked, users).ok_or("the sections that still use a name are not told")?;
+    const UNTRACED: &str = "could not finish tracing the callers of a section";
+    if incomplete.get() {
+        return Err(UNTRACED.into());
+    }
     // A full link drops what defines the others, and what only that keeps.
     let unused = defined.into_iter().filter(|name| !live.contains(name) && !rooted(name)).collect();
     let removable = bald_elf_replace_unbind::Removable::new(par, image, patched);
@@ -490,7 +498,7 @@ pub fn settle(
         bald_elf_replace_drops::harmless(par, image, shelf, unused, (&bound, used), users, (&goes, &rooted))?;
     let mut relay = (again, names);
     if incomplete.get() {
-        return Err("could not finish tracing the callers of a section".into());
+        return Err(UNTRACED.into());
     }
     relay.1.extend(own_defined.into_iter().filter(|name| !live.contains(name) && !rooted(name)));
     let mut lost: Vec<Vec<u8>> = unsure.into_iter().filter(|name| !either(&|name| live.contains(name), name)).collect();
@@ -524,5 +532,5 @@ pub fn settle(
             return Err(format!("{name} loses its last use, and code that stays in the image refers to it"));
         }
     }
-    Ok(Settled { dead, lost, used: used_by, relay })
+    Ok(Settled { dead, lost, used: used_by, more, relay })
 }

@@ -3,7 +3,7 @@ import CacheFields
 /-! The 152 bytes of an entry, decoded by the shipped code. -/
 open Aeneas Aeneas.Std Result
 namespace CacheRows
-open CacheImage CacheFields bald_input_cache_format
+open CacheImage CacheFields bald_input_cache_writer bald_input_cache_writer.bald_input_cache_format
 set_option linter.unusedSimpArgs false
 
 /-- Entry `i` starts at its place, if that is a machine word. -/

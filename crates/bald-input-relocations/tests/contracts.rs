@@ -108,6 +108,37 @@ fn a_table_may_link_to_a_copy_of_the_symbol_table() {
 }
 
 #[test]
+fn many_tables_may_link_to_a_copy_of_a_large_symbol_table() {
+    const TABLES: usize = 200_000;
+    const SYMBOLS: usize = 100_000;
+    let size = SYMBOLS * size_of::<bald_elf_abi::Sym>();
+    let bytes = vec![0; 2 * size];
+    let mut sections = headers(SHT_RELA, false);
+    sections[2].sh_size = size as u64;
+    let (target, table) = (sections[1], sections[3]);
+    let mut copy = sections[2];
+    copy.sh_offset = size as u64;
+    let mut other = copy;
+    other.sh_offset -= 1;
+    other.sh_size -= 1;
+    sections.truncate(3);
+    sections.extend([copy, other]);
+    for _ in 0..TABLES {
+        let info = sections.len() as u32;
+        sections.extend([target, Shdr { sh_link: 3, sh_info: info, ..table }]);
+    }
+    let parse = |sections: &[Shdr]| {
+        bald_test_support_par::par(|par| {
+            parse(par, &LinkStorage::new(), "copy.o", &bytes, sections, (SYMBOLS, Some(2)), TABLES).is_ok()
+        })
+    };
+    assert!(parse(&sections));
+    // Another table is still compared.
+    sections.last_mut().unwrap().sh_link = 4;
+    assert!(!parse(&sections));
+}
+
+#[test]
 fn duplicate_tables_cannot_overwrite_eager_or_lazy_records() {
     for alloc in [false, true] {
         for first in [SHT_RELA, SHT_CREL] {

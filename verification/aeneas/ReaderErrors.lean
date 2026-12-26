@@ -68,7 +68,7 @@ theorem addends_kept [Quiet σ] {b d : Slice Std.U8} {c st h n xs rows m} (parse
     (raw : bald_elf_crel.CrelTable.decode c = ok (.Ok xs)) (run : decoded.addends (σ := σ) st d h 62#u16 false xs = ok (.Ok (rows,m))) : Expanded b n rows m := by
   obtain ⟨t,is,_,same_⟩ := decode_ok parsed raw
   obtain ⟨r,again,done_⟩ := addends_yields (σ := σ) (st := st) (d := d) (target := h) (xs := xs)
-    Quiet.bald_input_storage_LinkStorage_Insts_CoreOpsDerefDerefStorageOwner_deref Quiet.stream
+    (fun _ => owner_returns) Quiet.stream
   cases same (again.symm.trans run)
   obtain ⟨l,rfl,moved,top⟩ := done_
   have places := rows_placed same_ fun r mem => (bare is r mem).2
@@ -142,16 +142,16 @@ theorem loaded_yes {x : Shdr} {i m : Std.U64} (flag : bald_elf_types.SHF_ALLOC =
   simpa [Loaded] using yes
 
 omit [Calls σ] in
-theorem Tells.fine {l : Later (σ := σ)} {f f' : Found} {Why Wait} {α : Type} {x : α} {a b} (other : f'.allocated_ordered = false) :
-    Tells l f Why Wait (.Ok x,⟨a,b,l.deferred⟩,f') := ⟨nofun,fun _ h => .inl h,other⟩
+theorem Tells.fine {l : Later (σ := σ)} {f f' : Found} {Why Wait} {α : Type} {x : α} {a b c} (other : f'.allocated_ordered = false) :
+    Tells l f Why Wait (.Ok x,⟨a,b,l.deferred,c⟩,f') := ⟨nofun,fun _ h => .inl h,other⟩
 
 omit [Calls σ] in
 theorem Tells.bad {l : Later (σ := σ)} {f : Found} {Why Wait} {α : Type} {r : core.result.Result α anyhow.Error} (other : f.allocated_ordered = false)
     (why : Why) : Tells l f Why Wait (r,l,f) := ⟨fun _ _ => why,fun _ h => .inl h,other⟩
 
 omit [Calls σ] in
-theorem Tells.put {l : Later (σ := σ)} {f f' : Found} {Why} {Wait : _ → Prop} {α : Type} {x : α} {a b v z} (other : f'.allocated_ordered = false)
-    (push : alloc.vec.Vec.push l.deferred z = ok v) (wait : Wait z) : Tells l f Why Wait (.Ok x,⟨a,b,v⟩,f') := by
+theorem Tells.put {l : Later (σ := σ)} {f f' : Found} {Why} {Wait : _ → Prop} {α : Type} {x : α} {a b v c z} (other : f'.allocated_ordered = false)
+    (push : alloc.vec.Vec.push l.deferred z = ok v) (wait : Wait z) : Tells l f Why Wait (.Ok x,⟨a,b,v,c⟩,f') := by
   refine ⟨nofun,fun y mem => ?_,other⟩
   rw [push_is push,List.mem_append,List.mem_singleton] at mem
   exact mem.imp_right fun e => by subst e; exact wait
@@ -363,6 +363,10 @@ structure Told (q : Inputs (σ := σ)) (row : Slice Std.U32) (x : Shdr) (l : Lat
 theorem Told.early {q : Inputs (σ := σ)} {row x} {l : Later (σ := σ)} {f : Found} {e t s} (other : f.allocated_ordered = false)
     (why : Dropped q row x) : Told q row x l (.Err e,t,l,s,f) := ⟨fun _ _ => why,fun _ h => .inl h,other⟩
 
+/-- The accepted copy of the symbols says nothing about errors. -/
+theorem Told.copied {q : Inputs (σ := σ)} {row x} {l : Later (σ := σ)} {c r} (h : Told q row x { l with repeated := c } r) : Told q row x l r :=
+  ⟨h.err,h.later,h.other⟩
+
 theorem stored_tells {q : Inputs (σ := σ)} {m : Result (core.result.Result Relocations anyhow.Error × Later (σ := σ) × Found)} {f : Found}
     {l : Later (σ := σ)} {tables : Slice (core.mem.maybe_uninit.MaybeUninit Relocations)} {row : Slice Std.U32} {v : Std.Usize} {x}
     {t : bald_input_relocations.Table} (head : t.header = x) (here : q.sections.val[x.sh_info.val]? = some t.target_header)
@@ -460,8 +464,9 @@ theorem read_table_tells [Quiet σ] {q : Inputs (σ := σ)} (blames : Blames σ)
     rw [yes,← same equal] at this
     simp at this
   rw [image]
-  refine Every.either (fun yes => Every.step fun b1 _ => Every.either (fun _ => ?_) fun _ => ?_) fun _ => ?_
+  refine Every.either (fun yes => Every.step fun b1 _ => Every.either (fun _ => Every.step fun b2 _ => Every.either (fun _ => ?_) fun _ => ?_) fun _ => ?_) fun _ => ?_
   case refine_2 => paths; exact .early other (unlinked yes)
+  case' refine_1 => suffices Every _ (Told q row x { l with repeated := some link }) from fun r run => (this r run).copied
   all_goals
     refine Every.either (fun rel => ?_) fun notRel => Every.either (fun rela => ?_) fun notRela => ?_
     · exact stored_tells (t := ⟨x,target,y,g⟩) rfl here (implicit_table_tells other gnu (by simp [rel,bald_elf_types.SHT_REL]))

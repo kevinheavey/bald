@@ -2,6 +2,7 @@ use bald_id::NonMaxU32;
 use bald_macho_core::Def;
 use bald_macho_incr_state::{Global, GlobalState, StateView};
 use bald_macho_input::MachoObject;
+use bald_macho_name_map::{NameMap, NameSet};
 use bald_macho_names::NameId;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -12,10 +13,10 @@ pub struct WeakChoice {
     /// the copy the image holds.
     pub globals: Vec<(NameId, Def)>,
     /// The names a changed object's weak copy now defines.
-    pub chosen: FxHashSet<NameId>,
+    pub chosen: NameSet,
     /// Those whose chosen copy is hidden, so that the symbol table makes
     /// them local as the full link did.
-    pub hidden: FxHashSet<NameId>,
+    pub hidden: NameSet,
     /// The copies that lose, by (object, atom): no reference reaches them.
     pub dropped: Vec<(usize, usize)>,
 }
@@ -96,8 +97,8 @@ impl Copies {
 #[expect(clippy::too_many_arguments)]
 pub fn choose_weak<'state>(
     objects: &[MachoObject<'static>],
-    copies: FxHashMap<NameId, Vec<(usize, usize)>>,
-    strong: &FxHashMap<NameId, Def>,
+    copies: NameMap<Vec<(usize, usize)>>,
+    strong: &NameMap<Def>,
     old: &crate::ObjectMap,
     state: &StateView<'_>,
     replaced: &FxHashSet<u32>,

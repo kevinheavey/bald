@@ -3,6 +3,7 @@ use bald_macho_dyld::Export;
 use bald_macho_ids::{AtomId, InputSectionId, InputSymbolId, ObjectId};
 use bald_macho_input::MachoObject;
 use bald_macho_link_synthetics::common::Symbol as CommonSymbol;
+use bald_macho_name_map::{NameMap, NameSet};
 use bald_macho_names::{NameId, NameTable, ObjectNames};
 use bald_macho_types::{S_THREAD_LOCAL_VARIABLES, SECTION_TYPE};
 use bald_symbol_pattern::bytes::{BytePattern, PatternSet};
@@ -12,9 +13,9 @@ pub struct ExportInputs<'a, 'image> {
     pub objects: &'a [MachoObject<'a>],
     pub placements: &'a MachoPlacements,
     pub sections: &'image [OutSec],
-    pub globals: &'a FxHashMap<NameId, Def>,
+    pub globals: &'a NameMap<Def>,
     /// Weak names resolution found hidden.
-    pub hidden_weak: &'a FxHashSet<NameId>,
+    pub hidden_weak: &'a NameSet,
     pub object_names: &'a ObjectNames,
     pub common_symbols: &'a [CommonSymbol],
     pub names: &'a NameTable<'a>,
@@ -94,7 +95,8 @@ pub fn is_rust_name(name: &[u8]) -> bool {
     if !name.starts_with(b"_ZN") {
         return false;
     }
-    let end = name.windows(6).position(|part| part == b".llvm.").unwrap_or(name.len());
+    let mut dots = memchr::memchr_iter(b'.', name);
+    let end = dots.find(|&dot| name[dot..].starts_with(b".llvm.")).unwrap_or(name.len());
     let Some((_, [b'1', b'7', b'h', hash @ .., b'E'])) = name[..end].split_last_chunk::<20>() else { return false };
     hash.iter().all(|digit| matches!(digit, b'0'..=b'9' | b'a'..=b'f'))
 }
@@ -114,6 +116,7 @@ fn collect_exports<'a>(
         .enumerate()
         .flat_map_iter(|(object_index, object)| {
             (object.symbols.iter().enumerate()).filter_map(move |(symbol_index, symbol)| {
+                object.prefetch_name(symbol_index + 8);
                 if symbol.is_stab() || !symbol.is_ext() || (symbol.is_private_ext() && !symbol.is_weak_def()) {
                     return None;
                 }
@@ -332,8 +335,8 @@ fn filter_exports(exports: &mut Vec<Export<'_>>, exported: Option<&[BytePattern]
 
 pub struct WeakDefinitionInputs<'a> {
     pub objects: &'a [MachoObject<'a>],
-    pub globals: &'a FxHashMap<NameId, Def>,
-    pub hidden_weak: &'a FxHashSet<NameId>,
+    pub globals: &'a NameMap<Def>,
+    pub hidden_weak: &'a NameSet,
     pub object_names: &'a ObjectNames,
     pub names: &'a NameTable<'a>,
     pub aliases: &'a [(String, String)],
@@ -349,12 +352,12 @@ pub struct WeakDefinitionInputs<'a> {
 /// programs that may define the same names, so all of its exported weak
 /// definitions count; an executable only competes with the weak exports of
 /// the dylibs it links.
-pub fn weak_definitions(par: &bald_par::Par, input: &WeakDefinitionInputs<'_>) -> FxHashSet<NameId> {
+pub fn weak_definitions(par: &bald_par::Par, input: &WeakDefinitionInputs<'_>) -> NameSet {
     if !input.mode.has_dyld() || !input.objects.iter().any(|object| object.has_weak_definitions) {
-        return FxHashSet::default();
+        return NameSet::default();
     }
     use rayon::prelude::*;
-    let mut weak: FxHashSet<NameId> = {
+    let mut weak: NameSet = {
         par.iter(input.objects)
             .enumerate()
             .filter(|(_, object)| object.has_weak_definitions)
@@ -410,14 +413,11 @@ pub fn weak_definitions(par: &bald_par::Par, input: &WeakDefinitionInputs<'_>) -
 /// when the name still resolves to a common that `public_common` says the
 /// merge left public: a hidden definition or copy makes it local.
 /// Weak definitions are `weak_definitions`' already.
-pub fn interposable_definitions(
-    input: &WeakDefinitionInputs<'_>,
-    public_common: impl Fn(NameId) -> bool,
-) -> FxHashSet<NameId> {
+pub fn interposable_definitions(input: &WeakDefinitionInputs<'_>, public_common: impl Fn(NameId) -> bool) -> NameSet {
     if !input.mode.has_dyld() || !input.mode.is_dylib_like() {
-        return FxHashSet::default();
+        return NameSet::default();
     }
-    let mut names = FxHashSet::default();
+    let mut names = NameSet::default();
     for (object_index, object) in input.objects.iter().enumerate() {
         for (symbol_index, symbol) in object.symbols.iter().enumerate() {
             if symbol.is_stab()

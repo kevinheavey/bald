@@ -1,19 +1,47 @@
-import InputCacheFormat
+import InputCacheWriter
 
 /-! A small cache with one input, written, damaged and read. The hash is the sum of the bytes. -/
-open Aeneas Aeneas.Std Result bald_input_cache_format
+open Aeneas Aeneas.Std Result bald_input_cache_writer bald_input_cache_writer.bald_input_cache_format
 namespace CacheStageCases
 set_option linter.unusedVariables false
 
-instance : Foreign Unit := ⟨fun _ => Unit,fun _ _ => Unit,Unit⟩
+instance : Foreign Unit := by constructor <;> intros <;> exact Unit
+/-- As many values as wanted, if there are so many. -/
+def exactly {T : Type} (N : Std.Usize) (l : List T) : Result (Std.Array T N) := if h : l.length = N.val then ok (.from l h) else fail .panic
+def slice {T : Type} (l : List T) : Result (Slice T) := if h : l.length ≤ Std.Usize.max then ok (.from l h) else fail .panic
+/-- The parts one after the other, each from its start to the next one. -/
+def parts {P : Type} (I : parallel.Parts P) (n : Nat) (p : P) : Nat → Slice Std.U8 → Result (core.result.Result Unit Std.Str × Slice Std.U8)
+  | 0, d => ok (.Ok (),d)
+  | k+1, d => do
+    let i : Std.Usize := UScalar.ofNatCore ((n - (k+1)) % 2 ^ 32) (Nat.lt_of_lt_of_le (Nat.mod_lt _ (by decide)) (by cases System.Platform.numBits_eq <;> simp_all [UScalarTy.numBits]))
+    let s ← I.start p i
+    let e ← if k = 0 then ok d.val.length else do let j ← i + 1#usize; let e ← I.start p j; ok e.val
+    let t ← slice ((d.val.drop s.val).take (e - s.val))
+    let (r,t) ← I.fill p i t
+    let d ← slice (d.val.take s.val ++ t.val ++ d.val.drop e)
+    match r with
+    | .Ok _ => parts I n p k d
+    | .Err x => ok (.Err x,d)
 instance : Calls Unit where
-  function0 _ := ok 24#usize
-  function1 _ := ok 8#usize
-  function2 s := ok (UScalar.ofNatCore ((s.val.foldl (fun n b => n + b.val) 0) % 2 ^ 128) (Nat.mod_lt _ (by decide)))
-  function3 := ok
-  function4 := ok
-  function5 := ok 9#u64
-  function6 _ _ _ := fail .panic
+  function0 inst a f := do
+    let l ← a.val.mapM fun x => do let (y,_) ← inst.call_mut f x; ok y
+    exactly _ l
+  function1 _ := ok 24#usize
+  function2 _ := ok 8#usize
+  function3 _ := ok 8#usize
+  function4 f x := f x
+  function5 f x := do let y ← f x; ok (y,f)
+  function6 s := slice (s.toByteArray.data.toList.map fun b => ⟨b.toBitVec⟩)
+  function7 f x := f x
+  function8 f x := do let y ← f x; ok (y,f)
+  function9 _ := ok true
+  function10 _ _ _ := ok (Slice.new _)
+  function11 s := ok (UScalar.ofNatCore ((s.val.foldl (fun n b => n + b.val) 0) % 2 ^ 128) (Nat.mod_lt _ (by decide)))
+  function12 := ok 9#u64
+  function13 := ok
+  function14 := ok
+  function15 _ _ _ t := ok (some (),t)
+  function16 I _ d n p := parts I n.val p n.val d
 
 def got {α : Type} (r : Result α) : Option α := match r.match with | .ok x => some x | _ => none
 def bytes (n : Nat) : Slice Std.U8 := Slice.from ((List.replicate n 0#u8).take 9000) (by have := List.length_take_le 9000 (List.replicate n 0#u8); scalar_tac)
@@ -129,5 +157,137 @@ def PatchStrict := headerPatch (CacheHeader.args_hash_patch 5#u64)
 def PatchRename := headerPatch (CacheHeader.rename_args_hash_patch 5#u64)
 def PatchIdentity := headerPatch (CacheHeader.output_identity_patch ⟨3#u64,4#u64,5#u64,6#u64,7#u64,none⟩)
 def PatchTimes := headerPatch (CacheHeader.output_times_patch 5#u64 6#u64)
+
+/-! ### The places and tables of an input -/
+
+open bald_input_cache_image
+def input : bald_input_cache_records.Record (σ := Unit) :=
+  { path := toStr "ab", size := 1#u64, mtime_ns := 2#u64, stamp := 3#u32, nsyms := 4#u32, first_global := 5#u32, strtab_len := 6#u64, symtab_hash := 7#u64,
+    «meta» := Slice.new _, sig := Slice.new _, seclens := Slice.new _, gcpre := none, mergescan := alloc.vec.Vec.new _, data := Slice.new _, jobs := alloc.vec.Vec.new _,
+    «opaque» := Slice.new _, deletions := alloc.vec.Vec.new _, sym_slots := alloc.vec.Vec.new _, fde_slots := alloc.vec.Vec.new _, dynsym_slots := alloc.vec.Vec.new _ }
+def one : Slice (bald_input_cache_records.Record (σ := Unit)) := .from [input] (by simp; scalar_tac)
+/-- 1 byte of the GC table, 2 of merged fragments and 3 of the patch. -/
+def encoded : core.ops.function.FnMut Unit (bald_input_cache_records.Record (σ := Unit)) (Option (Encoded Unit)) :=
+  { FnOnceInst := ⟨fun _ _ => ok (some ⟨(),1#usize,2#usize,3#usize⟩)⟩, call_mut := fun _ _ => ok (some ⟨(),1#usize,2#usize,3#usize⟩,()) }
+def places (paths : Std.Usize) := place (σ := Unit) encoded one paths ()
+def blank (n : Nat) : Slice Std.U8 := .from ((List.replicate n 0#u8).take 9000) (by have := List.length_take_le 9000 (List.replicate n 0#u8); scalar_tac)
+def at_ (d : Slice Std.U8) (a n : Nat) : List Nat := ((d.val.drop a).take n).map (·.val)
+
+/-- Where the last table ends. -/
+def ImageOrder := got do
+  let o ← places 100#usize
+  ok (o.map (·.2.val))
+
+/-- Where the entry says that the merged fragments are, and the path. -/
+def ImageEntry := got do
+  let o ← places 8608#usize
+  match o with
+  | none => ok none
+  | some (rows,_) =>
+    let (o,d) ← write_entries (σ := Unit) (blank 8700) one rows.deref 8608#usize
+    ok (o.map fun _ => (at_ d (8456 + 120) 3,at_ d 8608 2))
+
+def fills : core.ops.function.FnOnce Nat (Slice Std.U8) (Option Unit × Slice Std.U8) :=
+  ⟨fun n t => ok (some (),.from (t.val.map fun _ => ⟨BitVec.ofNat 8 n⟩) (by simp))⟩
+/-- The encoded tables in the part of the file that starts at 8616. -/
+def ImageCopy := got do
+  let o ← places 8608#usize
+  match o.bind fun x => x.1.val.head? with
+  | none => ok none
+  | some row =>
+    let (o,d) ← fill (σ := Unit) fills fills fills (blank 48) 8616#usize input row 7 8 9
+    ok (o.map fun _ => at_ d 24 20)
+
+/-! ### Merged fragments -/
+
+open bald_input_cache_merge_scan
+def fitted {T : Type} (w : List T) : Slice T := if h : w.length ≤ Usize.max then Slice.from w h else Slice.new _
+
+/-- One fragment, two long lengths and an offset table of two words. -/
+def part (order : Nat) (hashed2 : Bool) : MergeScanSec :=
+  { shndx := (7#u32 : Std.U32), offsets := fitted [0#u8,0#u8,0#u8,0#u8,1#u8,0#u8,0#u8,0#u8], long := fitted (List.replicate 2 (Array.repeat 8#usize 3#u8)),
+    order := fitted (List.replicate order (Array.repeat 2#usize 5#u8)), frags := fitted [Array.repeat 20#usize 9#u8], hashed2 }
+
+def planOf (secs : List MergeScanSec) : Option (Option Nat) :=
+  match (MergeScanEncodePlan.new (fitted secs)).match with
+  | .ok p => some (p.map (·.encoded_len.val))
+  | _ => none
+
+def PlanLength := planOf [part 1 true]
+def PlanOrder := planOf [part 2 true]
+
+/-- Some bytes of the blob. -/
+def stored (secs : List MergeScanSec) (size : Std.Usize) (spots : List Nat) : Option (List Nat) :=
+  match (MergeScanEncodePlan.encode_into ⟨fitted secs,1#u32,8#u32,size⟩ (fitted (List.replicate size.val 0xa5#u8))).match with
+  | .ok (some _,b) => some (spots.map fun i => (b.val.getD i 0#u8).val)
+  | _ => none
+
+/-- The top byte of the width tag needs the second hash of every section. -/
+def BlobTag := stored [part 1 true,part 1 false] 128#usize [4,7]
+
+/-- The numbers of fragments and long lengths, then the first long byte and the padding. -/
+def OPT2 := stored [part 1 true] 68#usize [12,16,28,66]
+
+/-- A buffer one byte longer than the plan. -/
+def BlobLength : Option Bool :=
+  match (MergeScanEncodePlan.encode_into ⟨fitted [part 1 true],1#u32,8#u32,68#usize⟩ (fitted (List.replicate 69 0#u8))).match with
+  | .ok (r,_) => some r.isSome
+  | _ => none
+
+/-! ### The whole file -/
+
+/-- 1 byte of the GC table, one section of merged fragments and 3 bytes of the patch. -/
+def planned : core.ops.function.FnMut Unit (bald_input_cache_records.Record (σ := Unit)) (Option (Encoded EntryPlan)) :=
+  let plan : Result (Option (Encoded EntryPlan)) := do
+    let p ← MergeScanEncodePlan.new (fitted [part 1 true])
+    ok (p.map fun p => ⟨⟨none,p⟩,1#usize,p.encoded_len,3#usize⟩)
+  { FnOnceInst := ⟨fun _ _ => plan⟩, call_mut := fun _ _ => do let p ← plan; ok (p,()) }
+/-- A note of a file that may have changed while it was read. -/
+def racy : bald_input_note.Note (σ := Unit) := ⟨"a",4#u64,⟨5#u64,3#u32⟩,true,Slice.new _,true,.Missing⟩
+/-- What the image of one input with this note is written from. -/
+def image : Result (Option (bald_input_cache_writer.Image (σ := Unit))) := do
+  let o ← place (σ := Unit) planned one 8608#usize ()
+  ok (o.map fun (rows,e) =>
+    let identity : bald_cache_output_identity.CacheOutputIdentity := ⟨3#u64,4#u64,5#u64,6#u64,7#u64,none⟩
+    let header : CacheHeader := ⟨zeros _,zeros _,none,1#usize,1#u64,2#u64,none,identity,e,56#usize,0#u64,0#u32,0#u8,true,false,false⟩
+    ⟨header,.from (List.replicate (1026#usize : Std.Usize).val 0#u64) List.length_replicate,.from [racy] (by simp; scalar_tac),.from [6#u64] (by simp; scalar_tac),
+      Slice.new _,Slice.new _,one,rows.deref,.from [none] (by simp; scalar_tac),⟨true,true,0#u64,none⟩,8608#usize,1#usize⟩)
+
+/-- Sealing gives the only entry of a file its checksum. -/
+def WriterSeals := got do
+  let d ← slice (blank 8608).val
+  let (r,e) ← «seal» (σ := Unit) (edit d (8456 + 20) 1#u8) 1#usize 5#u32
+  match r with
+  | .Ok _ => ok (some (at_ e (8456 + 44) 4))
+  | .Err _ => ok none
+/-- The stamp that is kept of the note. -/
+def WriterStamp := got do
+  let (n,_) ← Image.front.closure.Insts.CoreOpsFunctionFnMutTuplePairShared4NoteShared6U64CacheNoteRecord.call_mut (σ := Unit) () (racy,6#u64)
+  ok n.time.stamp.val
+/-- Where the merged fragments are, which start with the number of their sections. -/
+def WriterTables := got do
+  let o ← image
+  match o with
+  | none => ok none
+  | some image =>
+    let (r,d) ← image.tables (blank (image.header.notes_offset.val + 56))
+    match r with
+    | .Ok _ => ok (some ((d.val.drop 8616).findIdx (·.val = 1)))
+    | .Err _ => ok none
+
+/-- An object and a member of an archive get the path "x", if they may. -/
+def RenamedMember := got do
+  let member := { input with path := toStr "a(b)" }
+  let find : core.ops.function.FnMut Unit (bald_input_cache_records.Record (σ := Unit)) (Option Str) :=
+    ⟨⟨fun _ _ => ok (some (toStr "x"))⟩,fun _ _ => ok (some (toStr "x"),())⟩
+  let l ← slice [input,member]
+  let l ← bald_input_cache_records.rename_members find l ()
+  ok (l.val.map fun r => r.path.val.map (·.val))
+
+/-- Two items of four bytes from 1 on, and where the next table starts. -/
+def GcTable := got do
+  let l ← slice ((List.range 10).map fun n => (UScalar.ofNatCore (n % 256) (Nat.mod_lt _ (by decide)) : Std.U8))
+  let (t,next) ← bald_cache_gc_codec.table l 1#usize 2#usize 4#usize
+  ok (t.map (·.val.map (·.val)),next.val)
 
 end CacheStageCases

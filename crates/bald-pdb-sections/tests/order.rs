@@ -18,6 +18,6 @@ fn empty_contributions_precede_the_sized_one_at_their_offset() {
         data_crc: 0,
     };
     let all = [entry(0, 0, 4), entry(2, 0, 0), entry(1, 4, 8), entry(1, 0, 0), entry(3, 4, 0)];
-    let (_, order) = bald_test_support_par::par(|par| contributions(par, &all, &header, 4)).unwrap();
+    let (_, order) = bald_test_support_par::par(|par| contributions(par, &all[..1], &all[1..], &header, 4)).unwrap();
     assert_eq!(order, [3, 1, 0, 4, 2]);
 }

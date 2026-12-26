@@ -8,16 +8,16 @@
 
 use anyhow::{Context, Result, bail};
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_macho_name_map::NameMap;
 use bald_parallel_write::image::ImageMut;
 use rayon::prelude::*;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use bald_macho_core::{Def, MachoPlacements, OutSec, Placement, SectionExtent};
 use bald_macho_ids::{AtomId, InputSymbolId, ObjectId, OutputSectionId, SymbolId};
 use bald_macho_input::MachoObject;
 use bald_macho_names::{NameId, ObjectNames};
-use bald_macho_read::pairs::paired_relocations;
-use bald_macho_types::ARM64_RELOC_BRANCH26;
+use bald_macho_types::{ARM64_RELOC_ADDEND, ARM64_RELOC_BRANCH26};
 
 pub const THUNK_SIZE: u64 = 12;
 
@@ -85,6 +85,8 @@ struct Slot {
 #[derive(Default)]
 pub struct BranchThunks {
     sites: FxHashMap<(AtomId, u32), Slot>,
+    /// The atoms of `sites`: few atoms have one, and most branch often.
+    atoms: FxHashSet<AtomId>,
     /// Extra bytes owned by each incremental caller, including alignment.
     pub growth: FxHashMap<AtomId, u64>,
 }
@@ -117,6 +119,17 @@ impl BranchThunks {
                 start..start + THUNK_SIZE as usize
             })
             .collect()
+    }
+
+    fn insert(&mut self, atom: AtomId, relocation: u32, slot: Slot) {
+        self.sites.insert((atom, relocation), slot);
+        self.atoms.insert(atom);
+    }
+
+    /// Whether a branch of `atom` may need a thunk: if none does, each goes
+    /// where [`route`] would send it, to its target.
+    pub fn routes(&self, atom: AtomId) -> bool {
+        self.atoms.contains(&atom)
     }
 
     pub fn is_empty(&self) -> bool {
@@ -156,7 +169,7 @@ impl BranchThunks {
         slots: &mut FxHashMap<Target, u64>,
     ) {
         let offset = *slots.entry(site.target).or_insert(next);
-        self.sites.insert((atom, site.relocation), Slot { out_sec, offset, writes: offset == next });
+        self.insert(atom, site.relocation, Slot { out_sec, offset, writes: offset == next });
     }
 }
 
@@ -183,11 +196,13 @@ fn sites<'a>(
     atom: AtomId,
 ) -> impl Iterator<Item = Site> + use<'a> {
     let section = &object.sections[atom.section().index()];
-    paired_relocations(&section.relocs, object.cputype).filter_map(move |paired| {
-        let (index, relocation, addend) = (paired.index, paired.reloc, paired.addend());
-        if relocation.r_type() != ARM64_RELOC_BRANCH26 {
-            return None;
-        }
+    let branches =
+        section.relocs.iter().enumerate().filter(|(_, relocation)| relocation.r_type() == ARM64_RELOC_BRANCH26);
+    branches.map(move |(index, relocation)| {
+        // An addend comes just before its branch.
+        let before = index.checked_sub(1).map(|before| section.relocs[before]);
+        let addend =
+            before.filter(|before| before.r_type() == ARM64_RELOC_ADDEND).map_or(0, |before| before.arm64_addend());
         let index = index as u32;
         let symbol = SymbolId::from_raw(relocation.symbolnum());
         let target = match object.symbols.get(symbol.index()) {
@@ -197,7 +212,7 @@ fn sites<'a>(
             Some(_) if relocation.is_extern() => Target::Local(atom.object(), symbol, addend),
             _ => Target::Unique(atom, index),
         };
-        Some(Site { relocation: index, offset: relocation.r_address as u64, target })
+        Site { relocation: index, offset: relocation.r_address as u64, target }
     })
 }
 
@@ -221,7 +236,7 @@ pub struct Stubs<'a> {
 pub struct Inputs<'a> {
     pub objects: &'a [MachoObject<'a>],
     pub object_names: &'a ObjectNames,
-    pub globals: &'a FxHashMap<NameId, Def>,
+    pub globals: &'a NameMap<Def>,
     pub stubs: [Stubs<'a>; 2],
 }
 
@@ -240,15 +255,16 @@ pub struct Planner {
     moved: Vec<(AtomId, Placement)>,
     rounds: usize,
     watched: Vec<(AtomId, Vec<Site>)>,
-    bases: Vec<u64>,
-    max_shift: u64,
-    watched_shift: u64,
+    /// Each section's address and largest island shift when `watched` was
+    /// taken, and its largest shift now.
+    watched_at: Vec<(u64, u64)>,
+    shifts: Vec<u64>,
 }
 
 fn destination(
     target: Target,
     inputs: &Inputs<'_>,
-    stubs: &FxHashMap<NameId, u64>,
+    stubs: &NameMap<u64>,
     sections: &[OutSec],
     placements: &MachoPlacements,
 ) -> Option<u64> {
@@ -281,8 +297,12 @@ fn destination(
 
 const MARGIN: u64 = REACH / 16;
 fn watched(place: u64, target: u64) -> bool {
+    beyond(place, target, MARGIN)
+}
+/// Whether a branch does not reach with `spare` bytes to spare.
+fn beyond(place: u64, target: u64, spare: u64) -> bool {
     let distance = i128::from(target) - i128::from(place);
-    let inner = i128::from(REACH - MARGIN);
+    let inner = i128::from(REACH - spare);
     !(-inner..inner).contains(&distance)
 }
 #[test]
@@ -340,7 +360,7 @@ impl Planner {
         if high.saturating_sub(low) < REACH {
             return Ok(false);
         }
-        let mut stubs = FxHashMap::default();
+        let mut stubs = NameMap::default();
         for group in &inputs.stubs {
             if let Some(section) = group.section {
                 let base = out_secs[section.index()].addr + group.base;
@@ -351,19 +371,18 @@ impl Planner {
         }
         let objects = inputs.objects;
         // For a fixed link, targets, stub indices and atom identities stay
-        // fixed. Every endpoint moves by at most its section base delta plus
-        // the larger of the old and new nonnegative island shifts. Rebuild
-        // before either endpoint could invalidate a discarded site's slack.
-        let movement = out_secs
-            .iter()
-            .zip(&self.bases)
-            .map(|(s, &base)| s.addr.abs_diff(base))
-            .max()
-            .unwrap_or(0)
-            .saturating_add(self.max_shift.max(self.watched_shift));
-        if self.bases.len() != out_secs.len() || movement > MARGIN / 2 || self.rounds >= 8 {
-            self.bases = out_secs.iter().map(|s| s.addr).collect();
-            self.watched_shift = self.max_shift;
+        // fixed. An endpoint moves with its section, less at most the old
+        // island shift and plus at most the new one, and a distance changes
+        // by no more than the range of those moves. Rebuild before that
+        // could use up a discarded site's slack.
+        self.shifts.resize(out_secs.len(), 0);
+        let moves = out_secs.iter().zip(&self.watched_at).zip(&self.shifts);
+        let (back, forth) = moves.fold((0, 0), |(back, forth), ((section, &(addr, before)), &now)| {
+            let delta = i128::from(section.addr) - i128::from(addr);
+            (delta.saturating_sub(before.into()).min(back), delta.saturating_add(now.into()).max(forth))
+        });
+        if self.watched_at.len() != out_secs.len() || forth - back > i128::from(MARGIN) || self.rounds >= 8 {
+            self.watched_at = out_secs.iter().map(|s| s.addr).zip(self.shifts.iter().copied()).collect();
             self.watched.clear();
             let (rounds, thunks) = (self.rounds, &self.thunks);
             for section in out_secs.iter().filter(|s| !s.zerofill) {
@@ -384,6 +403,11 @@ impl Planner {
         let mut by_section: Vec<Vec<_>> = (0..out_secs.len()).map(|_| Vec::new()).collect();
         let mut changed = false;
         let (rounds, thunks) = (self.rounds, &self.thunks);
+        // Islands push further branches out of reach. Thunks for those that
+        // hardly reach now save rounds; one goes direct if it still reaches.
+        // Later rounds spare less, or their thunks would call for more.
+        let spare = if incremental { MARGIN / 4 * 3 } else { 1 << 16 };
+        let spare = spare >> (4 * rounds).min(63);
         let checked: Vec<_> = (par.iter(&self.watched).with_min_len(256))
             .map(|&(atom, ref candidates)| {
                 let pl = placements.get(atom).context("missing watched ARM64 branch placement")?;
@@ -396,7 +420,7 @@ impl Planner {
                         }
                         let new = rounds >= 8
                             || destination(site.target, &inputs, &stubs, out_secs, placements)
-                                .is_none_or(|to| !reaches(from + site.offset, to));
+                                .is_none_or(|to| beyond(from + site.offset, to, spare));
                         added |= new;
                         new
                     })
@@ -426,7 +450,7 @@ impl Planner {
         for (atom, placement) in self.moved.drain(..) {
             placements.set(atom, Some(placement));
         }
-        self.max_shift = 0;
+        self.shifts.fill(0);
         let mut thunks = BranchThunks::default();
         for (index, mut parts) in by_section.into_iter().enumerate() {
             if parts.is_empty() {
@@ -461,14 +485,13 @@ impl Planner {
                     let at = offset + shift + site.offset;
                     // Keep a margin for the islands this one's reuse cannot see.
                     let reach = REACH - (REACH >> 3);
-                    let key = (atom, site.relocation);
                     if let Some(&slot) = latest.get(&site.target)
                         && at - slot < reach
                         && !slots.contains_key(&site.target)
                     {
                         let writes = false;
                         let offset = slot;
-                        thunks.sites.insert(key, Slot { out_sec, offset, writes });
+                        thunks.insert(atom, site.relocation, Slot { out_sec, offset, writes });
                         continue;
                     }
                     let next = island + slots.len() as u64 * THUNK_SIZE;
@@ -487,7 +510,7 @@ impl Planner {
                 shift = (shift.checked_add(inserted)).context("ARM64 branch thunks overflow")?;
                 islands.push((end, shift));
             }
-            self.max_shift = self.max_shift.max(shift);
+            self.shifts[index] = shift;
             let moved = |offset| island_shift(&islands, offset);
             // Folded atoms share their representative's placement, so every
             // placement in the section moves, not just its parts.
@@ -631,12 +654,8 @@ mod tests {
             reserved2: 0,
             parts: Vec::new(),
         };
-        let thunks = BranchThunks {
-            growth: Default::default(),
-            sites: [((atom, 0), Slot { out_sec: OutputSectionId::from_usize_unchecked(0), offset: 0, writes: true })]
-                .into_iter()
-                .collect(),
-        };
+        let mut thunks = BranchThunks::default();
+        thunks.insert(atom, 0, Slot { out_sec: OutputSectionId::from_usize_unchecked(0), offset: 0, writes: true });
         let mut output = [0; 12];
         route(&mut ImageMut::new(&mut output), &[section], &thunks, (atom, 0), at - 4, target)?;
         Ok(output)

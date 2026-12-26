@@ -18,7 +18,7 @@ pub fn collect<'a>(
     let common: FxHashSet<u32> = (objects.iter().zip(&externals.objects))
         .filter(|(object, _)| object.symbol_index().common)
         .flat_map(|(object, found)| {
-            let common = |at: u32| object.symbols[at as usize].common_size().is_some();
+            let common = |at: u32| object.symbols.at(at as usize).common_size().is_some();
             found.others.iter().filter(move |&&(at, _)| common(at)).map(|&(_, id)| id)
         })
         .collect();
@@ -26,7 +26,7 @@ pub fn collect<'a>(
         return Ok(Vec::new());
     }
     // Each object's relevant symbols, in order.
-    let relevant: Vec<Vec<&bald_coff_types::Symbol>> = (par.iter(objects).zip(&externals.objects))
+    let relevant: Vec<Vec<bald_coff_types::Symbol>> = (par.iter(objects).zip(&externals.objects))
         .map(|(object, found)| {
             let live = found.live.iter().map(|live| (live.symbol, live.id));
             let mut relevant: Vec<u32> = live
@@ -35,14 +35,14 @@ pub fn collect<'a>(
                 .map(|(at, _)| at)
                 .collect();
             relevant.sort_unstable();
-            relevant.into_iter().map(|at| &object.symbols[at as usize]).collect()
+            relevant.into_iter().map(|at| object.symbols.at(at as usize)).collect()
         })
         .collect();
     let mut chunks: Vec<(&[u8], u64, u64, bool)> = Vec::new();
     let mut active: FxHashMap<&[u8], usize> = FxHashMap::default();
     let mut strong = FxHashSet::default();
     for (oi, object) in objects.iter().enumerate() {
-        for &symbol in &relevant[oi] {
+        for symbol in &relevant[oi] {
             let name = object.symbol_name(symbol);
             if let Some(size) = symbol.common_size() {
                 let size = u64::from(size);
@@ -79,11 +79,11 @@ pub fn gnu<'a>(
     let mut commons: Vec<(&[u8], u64, u64, bool)> = Vec::new();
     let mut indices: FxHashMap<&[u8], usize> = FxHashMap::default();
     for object in objects {
-        for symbol in &object.symbols {
+        for symbol in object.symbols.iter() {
             let Some(size) = symbol.common_size() else {
                 continue;
             };
-            let name = object.symbol_name(symbol);
+            let name = object.symbol_name(&symbol);
             if defined(name) {
                 continue;
             }

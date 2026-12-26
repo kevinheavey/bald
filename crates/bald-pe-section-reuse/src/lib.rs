@@ -8,7 +8,7 @@ use rustc_hash::FxHashSet;
 pub fn key<const CONTENTS: bool>(
     par: &bald_par::Par,
     objects: &[CoffObject<'_>],
-    roles: &[Vec<Option<Comdat<'_>>>],
+    roles: &[Vec<Option<Comdat>>],
     kept: &[Vec<bool>],
     unique: Option<&[Vec<bool>]>,
     policy: &[u8],
@@ -27,7 +27,7 @@ pub fn key<const CONTENTS: bool>(
             // ICF follows weak names, through others, to a definition.
             referenced_names.extend((0..object.symbols.len()).filter_map(|index| {
                 let fallback = object.weak_fallback_index(SymbolId::from_usize_unchecked(index))?;
-                Some(object.symbol_name(object.symbols.get(fallback.index())?))
+                Some(object.symbol_name(&object.symbols.get(fallback.index())?))
             }));
             for si in 0..object.sections.len() {
                 if !kept[oi][si]
@@ -40,7 +40,7 @@ pub fn key<const CONTENTS: bool>(
                     let index = relocation.symbol.index();
                     if let Some(symbol) = object.symbols.get(index) {
                         referenced[oi][index] = true;
-                        referenced_names.insert(object.symbol_name(symbol));
+                        referenced_names.insert(object.symbol_name(&symbol));
                         if let Some(fallback) = object.weak_fallback_index(relocation.symbol)
                             && let Some(mark) = referenced[oi].get_mut(fallback.index())
                         {
@@ -75,13 +75,13 @@ pub fn key<const CONTENTS: bool>(
         key.word(object.header.characteristics as u64);
         key.word(object.symbols.len() as u64);
         for (index, symbol) in object.symbols.iter().enumerate() {
-            name_field(&mut key, object.symbol_name(symbol));
+            name_field(&mut key, object.symbol_name(&symbol));
             key.word(symbol.section_number as u64);
             key.word(u64::from(symbol.storage_class));
             // GC resolves whole sections. ICF additionally consumes the
             // referenced symbol offsets and absolute weak fallback values.
             let reads_value =
-                CONTENTS && (referenced[oi][index] || referenced_names.contains(object.symbol_name(symbol)));
+                CONTENTS && (referenced[oi][index] || referenced_names.contains(object.symbol_name(&symbol)));
             key.word(if reads_value {
                 u64::from(symbol.value)
             } else if !CONTENTS && matches!(symbol.section_number, 0 | -1) {
@@ -107,7 +107,7 @@ pub fn key<const CONTENTS: bool>(
                 Some(Comdat::Discarded) => key.word(1),
                 Some(Comdat::Leader { key: name, selection }) => {
                     key.word(2);
-                    name_field(&mut key, name);
+                    name_field(&mut key, name.name(object));
                     key.word(u64::from(selection.wire()));
                 }
                 Some(role @ (Comdat::Associative { parent } | Comdat::LocalOnlyAssociative { parent })) => {
@@ -115,10 +115,10 @@ pub fn key<const CONTENTS: bool>(
                     key.word(parent.index() as u64);
                 }
                 Some(Comdat::Unique) => key.word(4),
-                Some(Comdat::ThunkUnwind { .. }) => key.word(7),
+                Some(Comdat::ThunkUnwind) => key.word(7),
                 Some(Comdat::LocalOnly { key: name }) => {
                     key.word(5);
-                    name_field(&mut key, name);
+                    name_field(&mut key, name.name(object));
                 }
             }
             let candidate = CONTENTS

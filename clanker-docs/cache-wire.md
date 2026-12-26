@@ -113,18 +113,37 @@ The writer is proved step by step, in the order of the shipped code:
 | `fill`, once for each input | [`tables_stored`](../verification/aeneas/ImageTables.lean) | The six tables are at the places in the entry. |
 | All of these | [`store_fills`](../verification/aeneas/ImageFilled.lean) | The file is `Filled`: only the checksums of its entries are missing. |
 | `seal_at` for each entry | [`sealed_image`](../verification/aeneas/CacheWritten.lean) | The file is an `Image`. |
+| `Image::write`, which does all of this after `place` | [`written`](../verification/aeneas/ImageWritten.lean) | If it returns `Ok`, the file is the `Image` of the header, keys, notes and records it was given, and the checksums it returns are those of the patches. |
 
 These are assumed:
 
-- `parallel_map` runs `fill` once for each input, on the part of the file from its first table to its last (`Copied`).
-  The parts come from `split_at_mut_checked`, so they are separate.
+- `fill_parts` cuts a buffer at the given places and gives each part to one call of `fill`. Nothing else touches it (`FillsParts`).
+  This is about threads and holds however the work is divided. The parts come from `split_at_mut_checked`, so they are separate.
+- `String::as_str` returns, and `map` on an array gives the bytes of each hash key (`Library`).
+- The writer of the patch gives back a buffer of the same length, as any function with a `&mut [u8]` does (`KeepsLength`). If `Image::write` returns
+  `Ok`, it succeeded for every input, and `written` says that the file has what it made of zeros (`Patched`).
 - `load` calls the proved functions for each entry.
 - The memory map, the casts of `bytemuck`, what `size_of_val` returns for symbols and section lengths, and that the hash function returns.
 - Lengths and counts fit in 32 bits (`Narrow`). Otherwise `encode_at` gives nothing, and the cache is withdrawn.
 
-`try_persist` had the placement, the entries and the copy inline. They are now in
-[bald-input-cache-image](../crates/bald-input-cache-image/src/lib.rs). For 2,000 records that gives the same
-bytes with 3,594 instructions for each instead of 3,599.
+The writers of the GC table and the merged fragments are proved to fill the room that they asked for (`reach_given`, `merged_given`). All three leave
+their padding alone, so they need a buffer that holds zeros. The new file does (it only gets its length), and `written` proves that each place still
+does when its table is written.
+
+`try_persist` had all of this inline. Now the placement and the entries are in
+[bald-input-cache-image](../crates/bald-input-cache-image/src/lib.rs), and what writes the file is
+[bald-input-cache-writer](../crates/bald-input-cache-writer/src/lib.rs).
+
+Open is what the bytes of a patch mean in one case. `Prepared::encode_into` copies a finished blob or calls `PatchBlobPlan::encode_into`, for which
+`read_back` is proved. For an unchanged archive member it takes the blob of the link before and puts this link's placement into it
+(`write_placement`), which nothing proves yet.
+
+`try_persist` itself is not translated. It gives `written` what that theorem asks for: the places of `place`, the count of the records,
+the start of the paths and the length of the notes. It also decides what is recorded. It sorts the notes. It adds a record for each archive that holds
+objects, behind those of the parser. And it gives two members of one archive with the same name different paths:
+[`renamed`](../verification/aeneas/RecordNames.lean) proves that this changes nothing but the paths of members, so the record of any other input stays as the
+parser gave it. Only such inputs are looked up by the parser of a later link: members have no key. A [test](../crates/bald/tests/elf/fast_relink_safety.rs) links an archive with
+two members of one name and edits one of them.
 
 The notes are bytes in that claim. [NotesImage](../verification/aeneas/NotesImage.lean) says
 what they stand for: the files that a link read, the paths where it found nothing and

@@ -70,11 +70,22 @@ fn folded(
         // alignment: the largest (alignment, inverted index) per class, found
         // in parallel (serially, 6 ms of O3DE's 1.1 million nodes).
         let best: Vec<AtomicU64> = par.into_iter(0..nodes.len()).map(|_| AtomicU64::new(0)).collect();
-        par.iter(nodes).zip(&*classes).enumerate().for_each(|(i, (node, &class))| {
-            let alignment = u64::from(u32::try_from(alignment(node.input)).unwrap_or(u32::MAX));
+        let offer = |class: u32, i: usize| {
+            let alignment = u64::from(u32::try_from(alignment(nodes[i].input)).unwrap_or(u32::MAX));
             best[class as usize].fetch_max(alignment << 32 | u64::from(!(i as u32)), Ordering::Relaxed);
+        };
+        // A class of one, which most are, needs no look at its section. The
+        // first other member offers the one that names the class.
+        par.iter(&*classes).enumerate().filter(|&(i, &class)| class as usize != i).for_each(|(i, &class)| {
+            if best[class as usize].load(Ordering::Relaxed) == 0 {
+                offer(class, class as usize);
+            }
+            offer(class, i);
         });
-        par.iter_mut(&mut *classes).for_each(|class| *class = !(best[*class as usize].load(Ordering::Relaxed) as u32));
+        par.iter_mut(&mut *classes).for_each(|class| match best[*class as usize].load(Ordering::Relaxed) {
+            0 => {}
+            best => *class = !(best as u32),
+        });
     }
     let classes = &*classes;
     par.iter(nodes)

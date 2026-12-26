@@ -1,6 +1,7 @@
 use anyhow::{Context, Result, bail};
 use bald_binary_read::{read_u32_le, read_u64_le};
 use bald_error::implementation::integer_context as int_context;
+use bald_macho_name_map::NameMap;
 use bald_par::Par;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -8,7 +9,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use bald_macho_core::{Arch64, Def, Imports, MachoPlacements, OutSec};
 use bald_macho_ids::{InputSectionId, InputSymbolId, ObjectId, OutputSectionId, PersonalityId, SymbolId};
 use bald_macho_input::MachoObject;
-use bald_macho_names::{NameId, ObjectNames, SymbolKey};
+use bald_macho_names::{ObjectNames, SymbolKey};
 use bald_macho_reloc_target::section_out_addr;
 use bald_macho_types::{
     RelocationInfo, S_ATTR_PURE_INSTRUCTIONS, S_ATTR_SOME_INSTRUCTIONS, UNWIND_ARM64_MODE_DWARF,
@@ -76,12 +77,7 @@ impl CuResolver<'_> {
     /// A field whose extern relocation names a symbol this object leaves
     /// undefined: the image offset of the global defining it. `None` when
     /// the field is not such a reference.
-    fn global(
-        &self,
-        field_off: usize,
-        globals: &FxHashMap<NameId, Def>,
-        object_names: &ObjectNames,
-    ) -> Result<Option<u64>> {
+    fn global(&self, field_off: usize, globals: &NameMap<Def>, object_names: &ObjectNames) -> Result<Option<u64>> {
         let obj = &self.objects[self.object_index.index()];
         let Some(r) = i64::try_from(field_off).ok().and_then(|field| self.relocations.get(&field)) else {
             return Ok(None);
@@ -155,13 +151,13 @@ pub struct UnwindInfoInputs<'a> {
     pub object_names: &'a ObjectNames,
     pub personality_indices: &'a FxHashMap<SymbolKey, PersonalityId>,
     /// Each global's definition: an LSDA may live in another object.
-    pub globals: &'a FxHashMap<NameId, Def>,
+    pub globals: &'a NameMap<Def>,
     /// Each FDE, sorted by function address, with one entry per address.
     pub fde_offsets: &'a [Fde],
     pub base: u64,
     /// Atoms placed at another's address: a losing weak copy, or an
     /// identical function. The atom they fold into brings its own record.
-    pub folds: Option<&'a FxHashMap<bald_macho_ids::AtomId, bald_macho_ids::AtomId>>,
+    pub folds: Option<&'a bald_macho_folds::Folds>,
     /// Fold runs and write compressed pages, as `bald_macho_unwind_bound::counts` sizes the
     /// section for; regular pages otherwise, which a patch can read back.
     pub compressed: bool,
@@ -173,8 +169,14 @@ pub struct UnwindInfoInputs<'a> {
 }
 
 /// Build and write the `__unwind_info` section from every object's
-/// `__compact_unwind` records.
-pub fn write_unwind_info(par: &bald_par::Par, out: &mut [u8], inputs: &UnwindInfoInputs<'_>) -> Result<()> {
+/// `__compact_unwind` records. `out` is the image from the file offset
+/// `start` on.
+pub fn write_unwind_info(
+    par: &bald_par::Par,
+    out: &mut [u8],
+    start: usize,
+    inputs: &UnwindInfoInputs<'_>,
+) -> Result<()> {
     let &UnwindInfoInputs { unwind_sec, out_secs, objects, .. } = inputs;
     let personalities = personalities(inputs)?;
     // Each object's records resolve independently; concatenating them in
@@ -194,8 +196,10 @@ pub fn write_unwind_info(par: &bald_par::Par, out: &mut [u8], inputs: &UnwindInf
         encode(&entries, &personalities, end_off)?
     };
     let section = out_secs.get(unwind_sec.index()).context("Mach-O unwind output-section index is out of range")?;
-    let off =
-        usize::try_from(section.offset).map_err(|e| int_context(e, "Mach-O unwind output offset exceeds usize"))?;
+    let off = usize::try_from(section.offset)
+        .map_err(|e| int_context(e, "Mach-O unwind output offset exceeds usize"))?
+        .checked_sub(start)
+        .context("Mach-O unwind section precedes the image's part")?;
     let reserved = usize::try_from(section.extent.allocated())
         .map_err(|e| int_context(e, "Mach-O unwind output size exceeds usize"))?;
     if blob.len() > reserved {
@@ -469,6 +473,7 @@ pub fn object_entries(inputs: &UnwindInfoInputs<'_>, oi: usize) -> Result<(Vec<U
     let mut entries: Vec<UnwindEntry> = Vec::new();
     let mut end_off = 0u32;
     let mut pointer_symbol = obj.pointer_symbols();
+    let mut next_fde = 0;
     for sec in &obj.sections {
         if !sec.is_section(bald_macho_types::SectionKind::CompactUnwind) {
             continue;
@@ -556,10 +561,14 @@ pub fn object_entries(inputs: &UnwindInfoInputs<'_>, oi: usize) -> Result<(Vec<U
             if encoding & UNWIND_MODE_MASK == dwarf_mode(arch) {
                 let function_address =
                     func_off.checked_add(base).context("Mach-O compact-unwind function address overflows u64")?;
-                let found = fde_at
-                    .binary_search_by_key(&function_address, |fde| fde.address)
-                    .ok()
-                    .map(|index| fde_at[index].offset);
+                // An object's functions and their FDEs are mostly in the same
+                // order, and far apart in the search.
+                let found = match fde_at.get(next_fde) {
+                    Some(fde) if fde.address == function_address => Some(next_fde),
+                    _ => fde_at.binary_search_by_key(&function_address, |fde| fde.address).ok(),
+                };
+                next_fde = found.map_or(next_fde, |index| index + 1);
+                let found = found.map(|index| fde_at[index].offset);
                 let Some(o) = found else {
                     bail!(
                         "{}: no __eh_frame FDE for DWARF compact-unwind function at {:#x}",

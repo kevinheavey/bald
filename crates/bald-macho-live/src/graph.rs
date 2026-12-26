@@ -1,67 +1,13 @@
 use bald_macho_atom_lookup::AtomLookup;
 use bald_macho_ids::{AtomId, InputSectionId, InputSymbolId, ObjectId, SymbolId};
 use bald_macho_input::{MachoObject, MachoSection};
-use bald_macho_names::{NameId, NameTable, ObjectNames};
+use bald_macho_names::{NameId, ObjectNames};
 use bald_macho_read::pairs::paired_relocations;
 use bald_macho_types::{ARM_NORMALIZED_SCATTERED, CPU_TYPE_ARM, CPU_TYPE_X86_64, RelocationInfo};
 use bald_ragged_table::RaggedTable;
 
 use crate::unwind;
-
-/// Each external name's definition as resolution will choose it: the first
-/// strong one, else the first weak one. Every reference resolves to that
-/// one, so reaching the name keeps only it alive, not every weak copy.
-/// Local names are left out: they are reached only from their own object,
-/// which adds the atom directly, and names such as rustc's `ltmp4` labels
-/// recur in every object.
-pub struct Definitions {
-    targets: Vec<Option<(AtomId, bool)>>,
-}
-
-impl Definitions {
-    pub fn add_aliases(&mut self, aliases: &[(String, String)], names: &NameTable) {
-        // Resolve chains in either input order. Cycles and missing targets
-        // remain undefined; symbol resolution diagnoses them if live.
-        let aliases = bald_macho_aliases::known(aliases, names);
-        for _ in 0..aliases.len() {
-            let mut changed = false;
-            for (real, alias) in &aliases {
-                if let Some(target) = self.targets[real.index()]
-                    && self.targets[alias.index()] != Some(target)
-                {
-                    self.targets[alias.index()] = Some(target);
-                    changed = true;
-                }
-            }
-            if !changed {
-                break;
-            }
-        }
-    }
-
-    pub fn from_selected(targets: Vec<Option<(AtomId, bool)>>) -> Self {
-        Self { targets }
-    }
-
-    fn push(&mut self, name: NameId, atom: AtomId, weak: bool) {
-        match self.targets[name.index()] {
-            None => self.targets[name.index()] = Some((atom, weak)),
-            Some((_, true)) if !weak => self.targets[name.index()] = Some((atom, weak)),
-            Some(_) => {}
-        }
-    }
-
-    pub fn get(&self, name: NameId) -> Option<&[AtomId]> {
-        Some(match self.targets.get(name.index())? {
-            None => &[],
-            Some((atom, _)) => std::slice::from_ref(atom),
-        })
-    }
-
-    pub fn is_weak(&self, name: NameId) -> bool {
-        matches!(self.targets.get(name.index()), Some(Some((_, true))))
-    }
-}
+use bald_macho_live_definitions::Definitions;
 
 /// The definitions reachability has not asked for yet. Each name's atoms
 /// join the first dependency list that names it, from whichever thread; a
@@ -88,60 +34,11 @@ impl Taken<'_> {
 
 type Edges = RaggedTable<Vec<AtomId>>;
 
-pub fn definitions(objects: &[MachoObject], object_names: &ObjectNames, names: &NameTable) -> Definitions {
-    // Name IDs are already contiguous within the link; indexing them directly
-    // avoids hashing for every definition and every reached named relocation.
-    let mut definitions = Definitions { targets: vec![None; names.len()] };
-    for (object_index, object) in objects.iter().enumerate() {
-        for (symbol_index, symbol) in object.symbols.iter().enumerate() {
-            if symbol.is_stab()
-                || !symbol.is_ext()
-                || !symbol.is_defined_sect()
-                || object.is_lto_weak_loser(symbol_index)
-            {
-                continue;
-            }
-            let section = object.sym_sect[symbol_index];
-            if section.index() < object.sections.len() {
-                let name = object_names.get(InputSymbolId::new(
-                    ObjectId::from_usize_unchecked(object_index),
-                    SymbolId::from_usize_unchecked(symbol_index),
-                ));
-                definitions.push(
-                    name,
-                    AtomId::new(ObjectId::from_usize_unchecked(object_index), section),
-                    symbol.is_weak_def(),
-                );
-            }
-        }
-    }
-    definitions
-}
-
-pub fn add_objc_dispatcher(
-    definitions: &mut Definitions,
-    objects: &[MachoObject],
-    object_names: &ObjectNames,
-    names: &NameTable,
-) {
-    // Selector stubs synthesize a call to the dispatcher. When it is defined
-    // locally, a live selector call must retain it even with export filtering.
-    if let Some(dispatcher) = names.find(b"_objc_msgSend")
-        && let Some(target) = definitions.targets[dispatcher.index()]
-    {
-        for (oi, object) in objects.iter().enumerate() {
-            for (si, symbol) in object.symbols.iter().enumerate() {
-                if symbol.is_undef() && !symbol.is_stab() && object.sym_name(symbol).starts_with(b"_objc_msgSend$") {
-                    let name = object_names.get(InputSymbolId::from_indices_unchecked(oi, si));
-                    definitions.targets[name.index()].get_or_insert(target);
-                }
-            }
-        }
-    }
-}
-
 pub fn unwind_edges(par: &bald_par::Par, objects: &[MachoObject]) -> crate::UnwindEdges {
-    let mut edges: Edges = RaggedTable::from_fn(objects.iter().map(|object| object.sections.len()), |_, _| Vec::new());
+    use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
+    let lengths = || objects.iter().map(|object| object.sections.len());
+    let empty = par.into_iter(0..lengths().sum::<usize>()).with_min_len(1 << 14).map(|_| Vec::new()).collect();
+    let mut edges: Edges = RaggedTable::from_entries(lengths(), empty);
     let named = unwind::add_edges(par, objects, &mut edges);
     crate::UnwindEdges { local: edges, named }
 }
@@ -284,26 +181,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_name_keeps_the_definition_resolution_chooses_and_is_taken_once() {
-        let mut definitions = Definitions { targets: vec![None; 3] };
-        let mut names = NameTable::with_capacity(4);
+    fn a_name_gives_its_definition_once() {
+        let mut names = bald_macho_names::NameTable::with_capacity(4);
         let [empty, strong, weak, missing] = [b"a", b"b", b"c", b"d"].map(|s| names.intern_unchecked(s));
-        let a = AtomId::from_indices_unchecked(0, 1);
-        let b = AtomId::from_indices_unchecked(1, 0);
-        let c = AtomId::from_indices_unchecked(2, 0);
-        definitions.push(strong, a, false);
-        definitions.push(strong, b, true);
-        assert_eq!(definitions.get(strong), Some([a].as_slice()));
-        // The first weak copy, until a strong definition replaces it.
-        definitions.push(weak, b, true);
-        definitions.push(weak, a, true);
-        assert_eq!(definitions.get(weak), Some([b].as_slice()));
-        definitions.push(weak, c, false);
-        definitions.push(weak, a, true);
-        assert_eq!(definitions.get(weak), Some([c].as_slice()));
-        assert_eq!(definitions.get(empty), Some([].as_slice()));
-        assert_eq!(definitions.get(missing), None);
-
+        let [a, b, c] = [(0, 1), (1, 0), (2, 0)].map(|(o, s)| AtomId::from_indices_unchecked(o, s));
+        let definitions = Definitions::from_selected(vec![None, Some((a, false)), Some((c, true))]);
         let taken: Vec<_> = (0..3).map(|_| std::sync::atomic::AtomicBool::new(false)).collect();
         let taker = Taken { definitions: &definitions, taken: Some(&taken) };
         let mut dependencies = vec![b];

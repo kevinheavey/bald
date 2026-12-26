@@ -57,54 +57,95 @@ struct Entry {
     kind: Kind,
 }
 
-/// What the bound reads besides the objects: their placement, which atoms
-/// fold into others, and the personalities' indexes.
+/// What the records are read with besides the objects: which atoms are placed
+/// and which fold into others, and the personalities' indexes.
 pub struct Inputs<'a, 'link> {
     pub arch: Arch64,
     pub objects: &'a [MachoObject<'link>],
     pub placements: &'a MachoPlacements,
-    pub folds: &'a FxHashMap<AtomId, AtomId>,
+    pub folds: &'a bald_macho_folds::Folds,
     pub object_names: &'a ObjectNames,
     pub personality_indices: &'a FxHashMap<SymbolKey, PersonalityId>,
 }
 
-/// Upper bounds on what `bald_macho_unwind_write::write_unwind_info` encodes for `inputs`,
-/// in an image whose entries span at most `span` bytes, with
-/// `personalities` personalities.
-pub fn counts(par: &bald_par::Par, inputs: &Inputs<'_, '_>, span: u64, personalities: usize) -> Counts {
-    let subtractor = match inputs.arch {
-        Arch64::Arm64 => ARM64_RELOC_SUBTRACTOR,
-        Arch64::X86_64 => X86_64_RELOC_SUBTRACTOR,
-    };
-    let objects: Vec<Object> = par
-        .iter(inputs.objects)
-        .enumerate()
-        .map(|(index, object)| {
-            Bounder { inputs, object, object_id: ObjectId::from_usize_unchecked(index), subtractor }.object()
-        })
-        .collect();
-    let unplaced: usize = objects.iter().map(|object| object.unplaced).sum();
-    let lsdas = objects.iter().map(|object| object.lsdas).sum();
-    let unique = objects.iter().flat_map(|object| &object.entries).filter(|entry| entry.kind == Kind::Unique).count();
-    let known: FxHashSet<u32> = objects.iter().flat_map(|object| object.known.iter().copied()).collect();
-    let encodings = known.len() + unique + unplaced;
-    // Each object's code lies in one stretch of each section unless an
-    // order interleaves them: then its runs add up to a bound on the
-    // image's, an object's last entry at most one more than a neighbour's
-    // first would fold. Otherwise fold the image's entries in place order.
-    let mut stretches: Vec<(Place, Place, bool)> = objects.iter().flat_map(|object| object.stretches()).collect();
-    stretches.sort_unstable();
-    // Stretches may meet where one ends a function: the next one's start
-    // replaces that end. Two starts at one place could fold differently.
-    let apart = |a: &(Place, Place, bool), b: &(Place, Place, bool)| a.1 < b.0 || (a.1 == b.0 && a.2);
-    let runs = if stretches.windows(2).all(|pair| apart(&pair[0], &pair[1])) {
-        objects.iter().map(|object| runs(&object.entries)).sum()
-    } else {
-        let mut all: Vec<Entry> = objects.into_iter().flat_map(|object| object.entries).collect();
-        par.sort_unstable_by_key(&mut all, |entry| entry.at);
-        runs(&one_per_place(&all))
-    };
-    Counts { runs: runs + unplaced, encodings, lsdas, personalities, span }
+/// The functions that every object's unwind records and FDEs describe. Reading
+/// them is most of the work, and branch thunks move atoms several times.
+pub struct Functions(Vec<Object>);
+
+impl Functions {
+    pub fn read(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> Self {
+        let subtractor = match inputs.arch {
+            Arch64::Arm64 => ARM64_RELOC_SUBTRACTOR,
+            Arch64::X86_64 => X86_64_RELOC_SUBTRACTOR,
+        };
+        let objects = (par.iter(inputs.objects).enumerate())
+            .map(|(index, object)| {
+                Reader { inputs, object, object_id: ObjectId::from_usize_unchecked(index), subtractor }.object()
+            })
+            .collect();
+        Self(objects)
+    }
+
+    /// Upper bounds on what `bald_macho_unwind_write::write_unwind_info`
+    /// encodes with the atoms at `placements`, the same ones placed as when
+    /// they were read, in an image whose entries span at most `span` bytes,
+    /// with `personalities` personalities.
+    pub fn counts(&self, par: &bald_par::Par, placements: &MachoPlacements, span: u64, personalities: usize) -> Counts {
+        let objects = &self.0;
+        // Each object's code lies in one stretch of each section unless an
+        // order interleaves them: then its runs add up to a bound on the
+        // image's, an object's last entry at most one more than a neighbour's
+        // first would fold. Otherwise fold the image's entries in place order.
+        let alone: Vec<Alone> = (par.iter(objects).enumerate())
+            .with_min_len(16)
+            .map(|(index, object)| {
+                let mut entries = Vec::new();
+                let unplaced = object.place(ObjectId::from_usize_unchecked(index), placements, &mut entries);
+                entries.sort_unstable_by_key(|entry| entry.at);
+                one_per_place(&mut entries);
+                Alone {
+                    runs: runs(&entries),
+                    unique: entries.iter().filter(|entry| entry.kind == Kind::Unique).count(),
+                    unplaced: object.unplaced + unplaced,
+                    stretches: stretches(&entries),
+                }
+            })
+            .collect();
+        let unplaced: usize = alone.iter().map(|object| object.unplaced).sum();
+        let unique: usize = alone.iter().map(|object| object.unique).sum();
+        let lsdas = objects.iter().map(|object| object.lsdas).sum();
+        let known: FxHashSet<u32> = objects.iter().flat_map(|object| object.known.iter().copied()).collect();
+        let encodings = known.len() + unique + unplaced;
+        let mut stretches: Vec<Stretch> = alone.iter().flat_map(|object| object.stretches.iter().copied()).collect();
+        par.sort_unstable(&mut stretches);
+        // Stretches may meet where one ends a function: the next one's start
+        // replaces that end. Two starts at one place could fold differently.
+        let apart = |a: &Stretch, b: &Stretch| a.1 < b.0 || (a.1 == b.0 && a.2);
+        let runs = if stretches.windows(2).all(|pair| apart(&pair[0], &pair[1])) {
+            alone.iter().map(|object| object.runs).sum()
+        } else {
+            let mut all = Vec::new();
+            for (index, object) in objects.iter().enumerate() {
+                object.place(ObjectId::from_usize_unchecked(index), placements, &mut all);
+            }
+            par.sort_unstable_by_key(&mut all, |entry| entry.at);
+            one_per_place(&mut all);
+            runs(&all)
+        };
+        Counts { runs: runs + unplaced, encodings, lsdas, personalities, span }
+    }
+}
+
+/// The first and last place of an object's entries in a section, and whether
+/// the last ends a function.
+type Stretch = (Place, Place, bool);
+
+/// What an object's entries come to by themselves.
+struct Alone {
+    runs: usize,
+    unique: usize,
+    unplaced: usize,
+    stretches: Vec<Stretch>,
 }
 
 /// How many entries `sorted`, one per place, fold into.
@@ -126,35 +167,49 @@ fn runs(sorted: &[Entry]) -> usize {
     runs
 }
 
-/// `sorted`, one entry per place: a function's start over an end there;
-/// of differing starts, one whose encoding is not known.
-fn one_per_place(sorted: &[Entry]) -> Vec<Entry> {
-    let mut out: Vec<Entry> = Vec::with_capacity(sorted.len());
-    for &entry in sorted {
-        match out.last_mut() {
-            Some(last) if last.at == entry.at => match (last.kind, entry.kind) {
+/// Leave one entry per place in `sorted`: a function's start over an end
+/// there; of differing starts, one whose encoding is not known.
+fn one_per_place(sorted: &mut Vec<Entry>) {
+    sorted.dedup_by(|entry, last| {
+        let same = entry.at == last.at;
+        if same {
+            match (last.kind, entry.kind) {
                 (_, Kind::End) => {}
-                (Kind::End, _) => *last = entry,
+                (Kind::End, _) => *last = *entry,
                 _ if last.kind == entry.kind && last.encoding == entry.encoding => {}
                 _ => last.kind = Kind::Unique,
-            },
-            _ => out.push(entry),
+            }
+        }
+        same
+    });
+}
+
+/// `entries` are sorted, and a section's index tops a place.
+fn stretches(entries: &[Entry]) -> Vec<Stretch> {
+    let mut out: Vec<Stretch> = Vec::new();
+    for entry in entries {
+        let end = entry.kind == Kind::End;
+        match out.last_mut() {
+            Some(last) if last.0 >> 40 == entry.at >> 40 => (last.1, last.2) = (entry.at, end),
+            _ => out.push((entry.at, entry.at, end)),
         }
     }
     out
 }
 
-struct Bounder<'a, 'b, 'link> {
-    inputs: &'a Inputs<'b, 'link>,
-    object: &'a MachoObject<'link>,
-    object_id: ObjectId,
-    subtractor: u8,
+/// A function, `within` bytes into an atom.
+struct Function {
+    atom: InputSectionId,
+    kind: Kind,
+    encoding: u32,
+    within: u64,
+    length: u64,
 }
 
-/// One object's entries, one per place, and the encodings they may have.
+/// One object's functions, and the encodings their entries may have.
 #[derive(Default)]
 struct Object {
-    entries: Vec<Entry>,
+    functions: Vec<Function>,
     known: Vec<u32>,
     /// Entries that could not be placed: each its own run and encoding.
     unplaced: usize,
@@ -162,23 +217,32 @@ struct Object {
 }
 
 impl Object {
-    /// The first and last place of each section this object's entries are
-    /// in, and whether the last ends a function: its entries are sorted,
-    /// and a section's index tops a place.
-    fn stretches(&self) -> Vec<(Place, Place, bool)> {
-        let mut out: Vec<(Place, Place, bool)> = Vec::new();
-        for entry in &self.entries {
-            let end = entry.kind == Kind::End;
-            match out.last_mut() {
-                Some(last) if last.0 >> 40 == entry.at >> 40 => (last.1, last.2) = (entry.at, end),
-                _ => out.push((entry.at, entry.at, end)),
+    /// Add an entry for each function's start and end. Returns how many
+    /// could not be placed.
+    fn place(&self, id: ObjectId, placements: &MachoPlacements, entries: &mut Vec<Entry>) -> usize {
+        entries.reserve(2 * self.functions.len());
+        let before = entries.len();
+        for &Function { atom, kind, encoding, within, length } in &self.functions {
+            let start = placements
+                .get(AtomId::new(id, atom))
+                .and_then(|atom| place(atom.out_sec.index(), atom.offset.checked_add(within)?));
+            if let Some(at) = start {
+                entries.push(Entry { at, encoding, kind });
+                entries.push(Entry { at: at.saturating_add(length), encoding: 0, kind: Kind::End });
             }
         }
-        out
+        2 * self.functions.len() - (entries.len() - before)
     }
 }
 
-impl Bounder<'_, '_, '_> {
+struct Reader<'a, 'b, 'link> {
+    inputs: &'a Inputs<'b, 'link>,
+    object: &'a MachoObject<'link>,
+    object_id: ObjectId,
+    subtractor: u8,
+}
+
+impl Reader<'_, '_, '_> {
     fn object(&self) -> Object {
         let mut object = Object::default();
         for section in &self.object.sections {
@@ -187,35 +251,28 @@ impl Bounder<'_, '_, '_> {
             }
         }
         // A DWARF entry is not needed where a record's says anything.
-        let mut covered: Vec<Place> = (object.entries.iter())
-            .filter(|entry| {
-                entry.kind != Kind::End && entry.encoding & !UNWIND_PERSONALITY_MASK & !UNWIND_HAS_LSDA != 0
-            })
-            .map(|entry| entry.at)
+        let mut covered: Vec<(InputSectionId, u64)> = (object.functions.iter())
+            .filter(|function| function.encoding & !UNWIND_PERSONALITY_MASK & !UNWIND_HAS_LSDA != 0)
+            .map(|function| (function.atom, function.within))
             .collect();
-        covered.sort_unstable();
+        if !covered.is_sorted() {
+            covered.sort_unstable();
+        }
         for section in &self.object.sections {
             if section.is_section(SectionKind::EhFrame) {
                 self.frames(section, &covered, &mut object);
             }
         }
-        object.entries.sort_unstable_by_key(|entry| entry.at);
-        object.entries = one_per_place(&object.entries);
         object.known.sort_unstable();
         object.known.dedup();
         object
     }
 
-    /// Where `section`'s input address `address` is placed, `section`
-    /// being an atom of this object.
-    fn place_of(&self, section: InputSectionId, address: u64) -> Option<Place> {
+    /// How far into `section`, an atom of this object, its input address
+    /// `address` is.
+    fn within(&self, section: InputSectionId, address: u64) -> Option<u64> {
         let input = self.object.sections.get(section.index())?;
-        let within = address.checked_sub(input.addr)?;
-        if within > input.size {
-            return None;
-        }
-        let placement = self.inputs.placements.get(AtomId::new(self.object_id, section))?;
-        place(placement.out_sec.index(), placement.offset.checked_add(within)?)
+        address.checked_sub(input.addr).filter(|&within| within <= input.size)
     }
 
     /// A pointer field's target atom and input address, as the pointer
@@ -278,9 +335,11 @@ impl Bounder<'_, '_, '_> {
                 continue;
             }
             object.lsdas += usize::from(lsda[record]);
-            let (Some(start), Some(length), Some(encoding)) =
-                (target.and_then(|(atom, address)| self.place_of(atom, address)), length, read_u32_le(bytes, at + 12))
-            else {
+            let (Some((atom, within)), Some(length), Some(encoding)) = (
+                target.and_then(|(atom, address)| Some((atom, self.within(atom, address)?))),
+                length,
+                read_u32_le(bytes, at + 12),
+            ) else {
                 object.unplaced += 2;
                 continue;
             };
@@ -307,8 +366,7 @@ impl Bounder<'_, '_, '_> {
                     kind = Kind::Keep;
                 }
             }
-            object.entries.push(Entry { at: start, encoding, kind });
-            object.entries.push(Entry { at: start + u64::from(length), encoding: 0, kind: Kind::End });
+            object.functions.push(Function { atom, kind, encoding, within, length: length.into() });
             object.known.push(0);
         }
     }
@@ -333,18 +391,16 @@ impl Bounder<'_, '_, '_> {
 
     /// A DWARF-mode entry, and one at its end, for each FDE whose function
     /// no record of this object covers.
-    fn frames(&self, section: &MachoSection, covered: &[Place], object: &mut Object) {
+    fn frames(&self, section: &MachoSection, covered: &[(InputSectionId, u64)], object: &mut Object) {
         let bytes = self.object.section_bytes(section);
-        let mut pointers: FxHashMap<usize, (Option<&RelocationInfo>, Option<&RelocationInfo>)> = FxHashMap::default();
-        for r in &section.relocs {
-            let Ok(at) = usize::try_from(r.r_address) else { continue };
-            let pair = pointers.entry(at).or_default();
-            match r.r_type() {
-                t if t == self.subtractor => pair.0 = Some(r),
-                UNSIGNED => pair.1 = Some(r),
-                _ => {}
-            }
+        let mut pointers: Vec<(usize, u32)> = (section.relocs.iter().zip(0..))
+            .filter_map(|(r, index)| Some((usize::try_from(r.r_address).ok()?, index)))
+            .collect();
+        // Compilers write them last to first.
+        if !pointers.is_sorted() {
+            pointers.sort_unstable();
         }
+        let mut pointers = pointers.into_iter().peekable();
         for entry in bald_eh_frame_read::records(bytes, bald_binary_read::endian::Endian::Little) {
             let record = match entry {
                 Ok(bald_eh_frame_read::Entry::Record(record)) => record,
@@ -359,11 +415,22 @@ impl Bounder<'_, '_, '_> {
             if !record.is_fde() {
                 continue;
             }
-            match self.frame(section, bytes, record.offset() + 8, &pointers) {
-                Some(Frame::Placed(start, length)) => {
-                    if length != 0 && covered.binary_search(&start).is_err() {
-                        object.entries.push(Entry { at: start, encoding: 0, kind: Kind::Unique });
-                        object.entries.push(Entry { at: start + length, encoding: 0, kind: Kind::End });
+            // The records are visited in address order too.
+            let at = record.offset() + 8;
+            while pointers.next_if(|&(pointer, _)| pointer < at).is_some() {}
+            let mut pair = (None, None);
+            while let Some((_, index)) = pointers.next_if(|&(pointer, _)| pointer == at) {
+                let r = &section.relocs[index as usize];
+                match r.r_type() {
+                    t if t == self.subtractor => pair.0 = Some(r),
+                    UNSIGNED => pair.1 = Some(r),
+                    _ => {}
+                }
+            }
+            match pair.0.zip(pair.1).and_then(|pair| self.frame(section, bytes, at, pair)) {
+                Some(Frame::Placed(atom, within, length)) => {
+                    if length != 0 && covered.binary_search(&(atom, within)).is_err() {
+                        object.functions.push(Function { atom, kind: Kind::Unique, encoding: 0, within, length });
                         object.known.push(0);
                     }
                 }
@@ -373,15 +440,15 @@ impl Bounder<'_, '_, '_> {
         }
     }
 
-    /// The function an FDE's `pc_begin` field at `at` names, and its length.
+    /// The function that an FDE's `pc_begin` field at `at` names by a pair of
+    /// relocations, and its length.
     fn frame(
         &self,
         section: &MachoSection,
         bytes: &[u8],
         at: usize,
-        pointers: &FxHashMap<usize, (Option<&RelocationInfo>, Option<&RelocationInfo>)>,
+        (minus, plus): (&RelocationInfo, &RelocationInfo),
     ) -> Option<Frame> {
-        let &(Some(minus), Some(plus)) = pointers.get(&at)? else { return None };
         let width = plus.field_width();
         let read = |at: usize| match width {
             8 => read_u64_le(bytes, at),
@@ -411,7 +478,7 @@ impl Bounder<'_, '_, '_> {
         if self.inputs.placements.get(atom_id).is_none() {
             return Some(Frame::Dead);
         }
-        Some(Frame::Placed(self.place_of(atom, address)?, length))
+        Some(Frame::Placed(atom, self.within(atom, address)?, length))
     }
 }
 
@@ -423,7 +490,8 @@ fn fde_count(bytes: &[u8]) -> usize {
 }
 
 enum Frame {
-    Placed(Place, u64),
+    /// So far into an atom, and so long.
+    Placed(InputSectionId, u64, u64),
     /// Its function is not placed: the FDE names no code.
     Dead,
 }

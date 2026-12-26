@@ -143,6 +143,7 @@ theorem any_returns {T P : Type} {pred : core.ops.function.FnMut P T Bool} {l : 
   unfold core.slice.iter.IteratorSliceIter.any core.iter.traits.iterator.Iterator.any.default
   exact step (find_returns keeps h) fun _ _ => value
 
+omit [Calls σ] [Quiet σ] in
 theorem slim_returns {storage} {nm : Str} {t : SymbolTables} {a b} (inside : Inside t.strtab t.symbols.val) :
     Returns (reject_slim_lto (σ := σ) storage nm t a b) := by
   unfold reject_slim_lto

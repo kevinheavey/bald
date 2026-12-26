@@ -6,7 +6,7 @@ open LinkReference LinkObjects LinkPlan Relr.Elf CoreLink LinkEvaluate
 set_option maxRecDepth 100000
 set_option maxHeartbeats 0
 set_option cbv.maxSteps 100000000
-reach objects odd framed wanting unsupported general from LinkReferenceSystem in LinkReference.System
+reach objects odd unnamed framed wanting unsupported general from LinkReferenceSystem in LinkReference.System
 
 def st (r : ResultOf (ScriptSource.State × Option String)) : ScriptSource.State := match r with | .ok s => s.1 | .error _ => {}
 computed src : ScriptSource.State := st ((j1.read : Snapshot _).run files)
@@ -71,7 +71,8 @@ theorem go_suits : go (System.suits j1) files = .ok false := by
   have u1 : (Pic.usesGot caller || StaticLower.needed [caller] true) = false := by kernel_rfl
   have u2 : (Pic.usesGot member || StaticLower.needed [member] true) = false := by kernel_rfl
   have g : (j1.options.flavor == some .lld) = false := by kernel_rfl
-  have o : odd false [caller,member] = false := by kernel_rfl
+  have n : unnamed [caller,member] = false := by delta unnamed; simp only [Std.HashSet.contains_ofList]; decide +kernel
+  have o : odd false [caller,member] = false := by delta odd; simp only [n]; kernel_rfl
   have f1 : framed caller = false := by delta framed; reads_object
   have f2 : framed member = false := by delta framed; reads_object
   have w : wanting [caller,member] = false := by delta wanting; simp only [Std.HashSet.contains_ofList]; decide +kernel

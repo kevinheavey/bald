@@ -15,6 +15,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 
 from link_reference_tools import require, run
@@ -193,6 +194,59 @@ def behind(replay, linkers, build, saved):
     return pins
 
 
+def reproduced(tool, linkers, argv, build):
+    """LLD's --reproduce copies the inputs and writes a command that starts with `--chroot .`. The scripts among the copies still have absolute paths.
+    `LinkReferenceCompare` reads that command, but the recorder does not know some of its spellings, such as `--hash-style gnu`."""
+    where = build/"original"
+    where.mkdir()
+    using = "int spare(void); int far(int n) { return n+2+spare(); }"
+    [main, near, far, wrong] = compile_all("gcc", [MAIN, NEAR, using, using.replace("n+2", "n+3")], ["-O1", "-fPIE", "-ffunction-sections"], where)
+    run("gcc", "-shared", "-nostdlib", "-fPIC", "-Wl,-soname,spare.so.1", "-x", "c", "-", "-o", str(where/"spare.so"), source="int spare(void) { return 0; }")
+    shutil.copy(where/"spare.so", where/"spare.so.1")
+    run("ar", "rcs", str(where/"far.a"), far)
+    (where/"libparts.so").write_text(f"/* A script */ GROUP({near} {where}/far.a) INPUT({where}/spare.so)")
+    (where/"names.map").write_text("{ local: far; };")
+    args = argv("gcc", "-pie", main, f"-L{where}", "-lparts", f"-Wl,--version-script={where}/names.map", "-o", "again")
+    if args[0] == "-plugin":
+        args = [arg for arg in args[2:] if not arg.startswith("-plugin-opt=")]
+    subprocess.run([linkers["lld"], *args, f"--reproduce={build}/again.tar"], cwd=build, check=True, timeout=60)
+    with tarfile.open(build/"again.tar") as archive:
+        archive.extractall(build/"copies", filter="data")
+    copies = build/"copies/again"
+    words = (copies/"response.txt").read_text()
+    require(words.startswith("--chroot .\n") and str(where) not in words, words)
+    scripts = list(copies.rglob("libparts.so"))
+    require(len(scripts) == 1 and str(where).encode() in scripts[0].read_bytes(), scripts)
+    # Only the copies are right now. The originals differ, or are gone.
+    shutil.copy(wrong, far)
+    run("ar", "rcs", str(where/"far.a"), far)
+    Path(near).unlink()
+
+    def compare(output, *command, code=0, reason=""):
+        p = subprocess.run([tool.with_name("LinkReferenceCompare"), output, *command], cwd=copies, text=True, capture_output=True, timeout=60)
+        require(p.returncode == code and reason in p.stdout+p.stderr, (command, p.returncode, p.stdout, p.stderr))
+    for who, linker in linkers.items():
+        out = f"again-{who}"
+        subprocess.run([linker, "@response.txt", "-o", out], cwd=copies, check=True, timeout=60)
+        subprocess.run([copies/out], env={"LD_LIBRARY_PATH": str(where)}, check=True, timeout=20)
+        flavor = "--flavor=ld.lld"
+        compare(out, flavor, "@response.txt", reason="Compared ")
+        compare(out, flavor, "--chroot", "/nowhere", "@response.txt", reason="Compared ")
+        compare(out, flavor, "@response.txt", "--chroot", "/nowhere", code=2, reason="/nowhere/")
+        compare(out, flavor, "@response.txt", "--chroot=", code=2, reason=near)
+        compare(out, "@response.txt", code=2, reason="GNU ld has no option --chroot")
+        good = (copies/out).read_bytes()
+        bad = good.replace(b"/ld-linux-x86-64.so.2\0", b"/ld-linux-x86-64.so.3\0")
+        require(bad != good, "missing interpreter")
+        (copies/"bad").write_bytes(bad)
+        compare("bad", flavor, "@response.txt", code=1, reason="different interpreter")
+    # A file from the changed object behind the script's absolute path is wrong.
+    copied = copies/str(where).lstrip("/")/"far.a"
+    shutil.copy(where/"far.a", copied)
+    for who in linkers:
+        compare(f"again-{who}", "--flavor=ld.lld", "@response.txt", code=1)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("tool", type=Path, help="LinkReferenceCaptureMain")
@@ -248,6 +302,7 @@ def main():
         partial = replay.record(saved/"partial", tools/linkers["gnu"][0], ["-r", "start.o", "-o", "partial"], build)
 
         chained = behind(replay, {who: tools/linkers[who][0] for who in ("lld", "bald-lld", "gnu")}, build, saved)
+        reproduced(replay.tool, {who: tools/linkers[who][0] for who in ("lld", "bald-lld")}, bench.argv, build)
         output = (build/"gnu-pie").read_bytes()
         shutil.rmtree(build)
         shutil.rmtree(tools)

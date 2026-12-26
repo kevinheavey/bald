@@ -145,6 +145,7 @@ theorem same_bytes : ∀ {a b : List Std.U8}, a.length = b.length →
         simpa using this
       rw [this,same_bytes (by simpa using len) h]
 
+omit [Calls σ] in
 /-- The parser refuses GCC's intermediate code only if the object has the marker and a section with such code. -/
 theorem slim_refuses {storage} {nm : Str} {d : Slice Std.U8} {hs : Headers} {f : FileInfo}
     {scan : SectionScan} {t : SymbolTables} {allow e} (ok_ : readInfoAs 8 1 (bytes d.val) = .ok f)

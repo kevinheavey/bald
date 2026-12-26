@@ -1595,6 +1595,7 @@ private def compared (x : Image) (b : ByteArray) (freedom : Freedom) (ranks : Ar
   | .ok v =>
     let atoms := x.plan.atoms.zipIdx.foldl (fun m (a,i) => m.insert (a.file,a.data.index) i) {}
     -- The hash table of GNU ld says too few if the file defines no name, but relocations show the others.
+    require (v.entries.all fun e => e.row*24 ≤ b.size) "a relocation for a symbol that the file does not have"
     let many := v.entries.foldl (init := count v b) fun n e => if e.row == 0 then n else max n (e.row+1)
     let rows := (List.range many).foldl (init := {}) fun (m : HashMap (List Nat) (List Nat)) i =>
       match v.symbol b i with

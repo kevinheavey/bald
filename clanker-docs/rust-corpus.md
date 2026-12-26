@@ -7,7 +7,7 @@ Rust 1.100.0, whose default linker is LLD 23.1.5.
 The recorded links are published in the `rust/` directory of the
 [Gentoo linker corpus's dataset](https://huggingface.co/datasets/kheavey/gentoo-linker-corpus/tree/main/rust),
 so `corpus.py fetch` and `corpus.py test` need no compiling.
-The first revision, of 2026-12-25, has 765 units in 11.4 GB. The source packages of its base system are in
+The pinned first revision, of 2026-12-25, has 765 units in 11.4 GB. The source packages of its base system are in
 [another dataset](https://huggingface.co/datasets/kheavey/gentoo-linker-corpus-sources/tree/main/rust).
 
 Before the upload, all objects were searched for tokens, private keys and paths of the machine
@@ -16,15 +16,17 @@ from the published crates. A new revision needs the same check.
 
 ## Results
 
-The corpus pins 338 crates and 834 units (a crate in one mode), of which 765 are
-recorded. Bald at `cf93ddab` did this with them, in an empty store that `fetch` had filled:
+The corpus pins 338 crates and 834 units (a crate in one mode), all of them recorded.
+Bald at `408c05f2` did this with them:
 
 | | |
 | --- | --- |
-| Links | 10,772, all as the reference linker's |
-| Programs run | 13,649 |
-| Tests in them | 113,385, all with the same outcome in at least one of up to four runs |
+| Links | 15,004, all as the reference linker's |
+| Programs run | 18,135 |
+| Tests in them | 131,071. None differed in every one of up to ten more runs |
 | Relinks after edits | 1,606 in 25 programs, each equal to a full link |
+
+An empty store that `fetch` had filled from the first revision gave the same as the store that recorded it.
 
 The relinks take every change from one to another of a program and three edits of it. How many
 were full links depends on the checks that keep a patch from loading other archive members, or
@@ -45,7 +47,7 @@ the number of the others:
 - Members with constructors that an unchanged input surely asks for when the link comes to
   their archives keep their order (`bald-elf-replace-settled-order`).
 
-35 units were also replayed with `--icf=all`, `--emit-relocs`, `-z pack-relative-relocs`
+99 units were also replayed with `--icf=all`, `--emit-relocs`, `-z pack-relative-relocs`
 and `--compress-debug-sections=zstd` added to each link of both linkers.
 
 No link, test, unwind record, dynamic symbol or relocated address differed in a way
@@ -54,7 +56,7 @@ the network, Cargo or files that crates.io's archives leave out.
 
 The comparison itself was tested by corrupting the address field of 120 calls and
 `lea`s in one of Bald's files, one at a time: `contents.py` reported 104, and 36
-of 40 corrupted exception tables.
+of 40 corrupted exception tables. On another file it reported 89 of 120 and 24 of 40.
 
 ## Time
 
@@ -62,10 +64,11 @@ On 4 cores, with other work on the machine:
 
 | | |
 | --- | --- |
-| Compiling and recording the 765 units, once | 13 hours |
+| Compiling and recording the 834 units, once | 18 hours |
 | `fetch` of all of them from a local directory | 66 seconds |
-| First test in a store | 67 minutes |
+| First test in a store, 765 units | 67 minutes |
 | Testing a later Bald that writes the same bytes, 442 units | 4 minutes |
+| The relinks of 25 programs with a new Bald | 15 minutes |
 
 A later Bald costs least where it writes the same bytes as an earlier one, since verdicts
 are kept by the hash of a file. The Balds here were a few commits apart, and all did.
@@ -86,6 +89,10 @@ The scripts accept these:
 - GNU ld keeps more unused functions and imports, and in musl programs its
   `__do_init` misses the start of `.eh_frame` after it has merged records. That code
   does not run, since nothing defines `__register_frame_info`.
+- Tests of terminal programs are often flaky. In 25 runs of `skim`'s `tiebreak` tests, 17 failed with LLD's
+  file and 18 with Bald's, each time in other tests.
+- With `--icf=all`, LLD folds functions that have the same code but other unwind records, such as the
+  cold parts that only call `abort`, and keeps one of the records. Bald only folds those that unwind alike.
 - With `--icf=all`, `addr2line` names another one of the functions folded into one.
 
 ## Limits

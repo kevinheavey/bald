@@ -36,7 +36,7 @@ impl References<'_, '_> {
         let Self(externals, objects) = self;
         let common = |(oi, object): (usize, &bald_pe_externals::Object), id: u32| {
             object.others.iter().any(|&(symbol, other)| {
-                other == id && objects[oi].symbols[symbol as usize].section_number == IMAGE_SYM_UNDEFINED
+                other == id && objects[oi].symbols.at(symbol as usize).section_number == IMAGE_SYM_UNDEFINED
             })
         };
         externals.id(name).is_some_and(|id| {
@@ -55,23 +55,28 @@ pub fn collect<'a>(
     leading_underscore: bool,
     names: bald_coff::Names<'a>,
 ) -> Definitions<'a> {
-    let groups: Vec<Vec<IdItem<'a, ()>>> = (par.iter(objects).zip(&externals.objects).enumerate())
-        .map(|(oi, (object, found))| {
-            let first = found.live.iter().filter(|live| externals.is_first(oi, live));
-            let item = |live: &bald_pe_externals::Live| match externals.table_id(live.id) {
-                Some(_) => IdItem { name: b"", id: live.id, value: () },
-                None => IdItem { name: object.symbol_name_of(live.symbol), id: NONE, value: () },
-            };
-            first.map(item).collect()
-        })
-        .collect();
-    // With the link's name table, the names are indexed by ID.
+    // Where no name has two live definitions, each is its name's first.
+    let distinct = externals.repeated().is_empty();
+    let first = |oi: usize| {
+        let live = externals.objects[oi].live.iter();
+        live.filter(move |live| if distinct { !live.replaced } else { externals.is_first(oi, live) })
+    };
+    let all = || par.into_iter(0..externals.objects.len());
     let mut defined = match names {
-        Some(names) => NameMap::from_distinct(par, groups, names),
+        // With the link's name table, the names are indexed by ID.
+        Some(names) => {
+            let counts: Vec<usize> = all().map(|oi| first(oi).count()).collect();
+            let runs = all().map(|oi| {
+                first(oi).map(move |live| match externals.table_id(live.id) {
+                    Some(_) => IdItem { name: b"", id: live.id, value: () },
+                    None => IdItem { name: objects[oi].symbol_name_of(live.symbol), id: NONE, value: () },
+                })
+            });
+            NameMap::from_distinct_runs(par, runs, &counts, names)
+        }
         None => {
-            let groups: Vec<Vec<_>> =
-                groups.iter().map(|group| group.iter().map(|item| (item.name, ())).collect()).collect();
-            NameMap::from_groups(par, &groups, |_, _| {})
+            let named = |oi: usize| first(oi).map(|live| (objects[oi].symbol_name_of(live.symbol), ())).collect();
+            NameMap::from_groups(par, &all().map(named).collect::<Vec<_>>(), |_, _| {})
         }
     };
     let mut absolutes = FxHashSet::default();
@@ -92,12 +97,12 @@ pub fn collect<'a>(
         kinds.common |= index.common;
         kinds.weak |= !index.weaks.is_empty();
         for &(at, _) in &found.others {
-            if object.symbols[at as usize].section_number == bald_coff_types::IMAGE_SYM_ABSOLUTE {
+            if object.symbols.at(at as usize).section_number == bald_coff_types::IMAGE_SYM_ABSOLUTE {
                 absolutes.insert(object.symbol_name_of(at));
             }
         }
         for &at in index.weaks.iter().filter(|_| weak_lists) {
-            let (symbol, name) = (&object.symbols[at as usize], object.symbol_name_of(at));
+            let (symbol, name) = (&object.symbols.at(at as usize), object.symbol_name_of(at));
             if symbol.section_number > 0 {
                 let placement = placements[oi].get(symbol.section_number as usize - 1);
                 if placement.is_some_and(|placement| !placement.dropped()) {

@@ -52,7 +52,7 @@ impl StrongAliases {
             return;
         }
         for index in 0..object.symbols.len() {
-            let symbol = &object.symbols[index];
+            let symbol = &object.symbols.at(index);
             if symbol.storage_class != IMAGE_SYM_CLASS_WEAK_EXTERNAL || !self.names.contains(object.symbol_name(symbol))
             {
                 continue;
@@ -60,7 +60,7 @@ impl StrongAliases {
             let Some((target, _)) = object.weak_external(SymbolId::from_usize_unchecked(index)) else {
                 continue;
             };
-            let target = object.symbols[target.index()];
+            let target = object.symbols.at(target.index());
             if target.section_number <= 0 {
                 continue;
             }
@@ -83,7 +83,7 @@ impl GeneratedAliases<'_> {
         if !self.generated.contains(&(object.data.as_ptr() as usize))
             || !object.symbols.iter().any(|symbol| {
                 symbol.storage_class == IMAGE_SYM_CLASS_WEAK_EXTERNAL
-                    && self.definitions.names.contains(object.symbol_name(symbol))
+                    && self.definitions.names.contains(object.symbol_name(&symbol))
             })
         {
             return false;
@@ -136,8 +136,8 @@ mod tests {
         ids.insert(bytes.as_ptr() as usize);
         let plan = GeneratedAliases { generated: &ids, definitions: &definitions };
         assert!(plan.restore(&mut generated));
-        assert_eq!(native.symbols[0].storage_class, 105);
-        assert_eq!(generated.symbols[0].storage_class, 2);
+        assert_eq!(native.symbols.at(0).storage_class, 105);
+        assert_eq!(generated.symbols.at(0).storage_class, 2);
         assert!(!plan.restore(&mut generated));
     }
 
@@ -150,7 +150,11 @@ mod tests {
             aliases.note(&["f".into()], &[(b"f".to_vec(), 0x100)]);
             aliases.apply(&mut parsed);
             assert_eq!(
-                (parsed.symbols[0].storage_class, parsed.symbols[0].section_number, parsed.symbols[0].sym_type),
+                (
+                    parsed.symbols.at(0).storage_class,
+                    parsed.symbols.at(0).section_number,
+                    parsed.symbols.at(0).sym_type
+                ),
                 (2, 1, kind)
             );
             assert_eq!(parsed.data, bytes);
@@ -161,7 +165,7 @@ mod tests {
             let mut aliases = StrongAliases::default();
             aliases.note(&["f".into()], &[(b"f".to_vec(), flags)]);
             aliases.apply(&mut parsed);
-            assert_eq!(parsed.symbols[0].storage_class, 105);
+            assert_eq!(parsed.symbols.at(0).storage_class, 105);
         }
     }
 }

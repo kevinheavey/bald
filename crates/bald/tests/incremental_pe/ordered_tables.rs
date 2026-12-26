@@ -173,3 +173,109 @@ fn losing_the_last_thread_local_leaves_no_empty_section() {
         assert_eq!(image.windows(8).any(|name| name == b".tls\0\0\0\0"), !held.is_empty(), "{generation}");
     }
 }
+
+/// Windows loads no image whose sections leave pages between them. A TLS
+/// template that loses pages keeps its last one, zeroed, until a full link.
+#[test]
+fn a_shrinking_tls_template_leaves_no_gap_before_the_next_section() {
+    skip_unless!(tools());
+    for section in [".tls$", ".tls"] {
+        let t = P::new();
+        let target = "x86_64-pc-windows-msvc";
+        let entry = t.cc_target(target, "entry.s", ".text\n.globl entry\nentry: ret\n.data\n.quad entry\n");
+        for (step, size) in [9000, 100, 5000, 200, 9000].into_iter().enumerate() {
+            let source = format!(".section {section},\"dw\"\n.globl v\nv: .fill {size},1,{}\n", step + 1);
+            let edited = t.cc_target(target, "edited.s", &source);
+            let output = link_retained(&t, &[&entry, &edited], false);
+            let log = stderr(&output);
+            assert!(output.status.success(), "{section} {step}: {log}");
+            assert!(step == 0 || log.contains("patch-link"), "{section} {step}: {log}");
+            let image = std::fs::read(t.path("warm.exe")).unwrap();
+            let word = |at: usize| u32::from_le_bytes(image[at..at + 4].try_into().unwrap()) as usize;
+            let header = word(0x3c);
+            let sections = (word(header + 6) & 0xffff, header + 24 + (word(header + 20) & 0xffff));
+            let extents: Vec<_> =
+                (0..sections.0).map(|i| sections.1 + i * 40).map(|at| (word(at + 12), word(at + 8))).collect();
+            for pair in extents.windows(2) {
+                assert_eq!(
+                    (pair[0].0 + pair[0].1).next_multiple_of(0x1000),
+                    pair[1].0,
+                    "{section} {step}: {extents:x?}"
+                );
+            }
+            let template = pe_section_bytes(&t.path("warm.exe"), b".tls");
+            let expected: Vec<_> = (0..template.len()).map(|at| if at < size { step as u8 + 1 } else { 0 }).collect();
+            assert!(template.len() >= size && template == expected, "{section} {step}");
+        }
+    }
+}
+
+/// MinGW's per-function `.pdata$f` sections are no table of the inputs'
+/// order: laying another table out again leaves the exception records that
+/// earlier patches added.
+#[test]
+fn a_longer_table_keeps_the_exception_records_of_earlier_patches() {
+    skip_unless!(tools());
+    let t = P::new();
+    let target = "x86_64-w64-windows-gnu";
+    let function = |name: &str, section: &str| {
+        format!(
+            ".def {name}; .scl 2; .type 32; .endef\n.globl {name}\n{section}\n.p2align 4\n.seh_proc {name}\n{name}:\n\
+             pushq %rbx\n.seh_pushreg %rbx\n.seh_endprologue\npopq %rbx\nret\n.seh_endproc\n"
+        )
+    };
+    let own = |name: &str| function(name, &format!(".section .text${name},\"xr\",one_only,{name}"));
+    let entry = t.cc_target(
+        target,
+        "entry.s",
+        &format!("{}.section .rdata$a,\"dr\"\n.quad 1\n.section .rdata$z,\"dr\"\n.quad 2\n", own("entry")),
+    );
+    let records = |image: &str| {
+        let image = t.path(image);
+        let rows = pe_section_bytes(&image, b".pdata");
+        let size =
+            u32::from_str_radix(header_field(&image, "ExceptionTableSize").trim_start_matches("0x"), 16).unwrap();
+        rows[..size as usize].chunks(12).map(|row| u32::from_le_bytes(row[..4].try_into().unwrap())).collect::<Vec<_>>()
+    };
+    for (step, (added, entries)) in [(0, 1), (1, 1), (1, 2), (2, 2), (2, 4)].into_iter().enumerate() {
+        let functions: String = (0..added).map(|i| function(&format!("added{i}"), ".text")).collect();
+        let grown = t.cc_target(target, "grown.s", &format!("{functions}.data\n.quad 0\n"));
+        let table = ".quad 3\n".repeat(entries);
+        let edited = t.cc_target(target, "edited.s", &format!("{}.section .rdata$m,\"dr\"\n{table}", own("other")));
+        let log = stderr(&link_retained(&t, &[&entry, &grown, &edited], false));
+        assert!(step == 0 || log.contains("patch-link"), "{step}: {log}");
+        let found = records("warm.exe");
+        assert_eq!(found.len(), 2 + added, "{step}: {found:x?}");
+        assert!(found[0] != 0 && found.is_sorted_by(|a, b| a < b), "{step}: {found:x?}");
+    }
+}
+
+/// A library member's first edit works out its sections' places from the
+/// names in the image. A table entry no name shows is still not part of the
+/// COMDAT before it, whose padding would clear it.
+#[test]
+fn an_entry_without_a_name_survives_its_members_first_edit() {
+    let Some(t) = P::with_extra_tools(&["llvm-ar"]) else { return };
+    let target = "x86_64-pc-windows-msvc";
+    let entry = ".text\n.globl entry\nentry: ret\n.section .data$b,\"dw\"\n.quad member\n";
+    let entry = t.cc_target(target, "entry.s", entry);
+    for step in 0..3u32 {
+        let member = t.cc_target(
+            target,
+            "member.s",
+            &format!(
+                ".section .data$a,\"dw\"\n.p2align 3\n.quad 0x1111\n.section .data,\"dw\",one_only,shared\n.globl shared\n\
+                 shared: .long {}\n.text\n.globl member\nmember: movl ${step}, %eax\nret\n",
+                step + 5
+            ),
+        );
+        let library = t.path("member.lib");
+        let _ = std::fs::remove_file(&library);
+        assert!(Command::new("llvm-ar").arg("rcs").args([&library, &member]).status().unwrap().success());
+        let log = stderr(&link_retained(&t, &[&entry, &library], false));
+        assert!(step == 0 || log.contains("patch-link"), "{step}: {log}");
+        let data = pe_section_bytes(&t.path("warm.exe"), b".data");
+        let words: Vec<u64> = data.as_chunks().0.iter().map(|&word| u64::from_le_bytes(word)).collect();
+        assert!(words.contains(&0x1111) && words.contains(&u64::from(step + 5)), "{step}: {:x?}", &words[..8]);
+    }
+}

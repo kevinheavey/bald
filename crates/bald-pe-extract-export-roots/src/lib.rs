@@ -177,7 +177,8 @@ pub fn gnu(
     }
     let mut definitions: FxHashSet<_> = summaries.iter().flat_map(|s| s.defined.iter().copied()).collect();
     for (object, symbols) in objects.iter().zip(summaries) {
-        definitions.extend(symbols.weak_indices.iter().map(|&i| names.intern(object.symbol_name(&object.symbols[i]))));
+        definitions
+            .extend(symbols.weak_indices.iter().map(|&i| names.intern(object.symbol_name(&object.symbols.at(i)))));
     }
     let mut symbol = Vec::new();
     let mut decorated = None;

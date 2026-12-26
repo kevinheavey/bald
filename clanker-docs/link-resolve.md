@@ -153,11 +153,12 @@ The theorems say what the loop returns, not that it never panics. They assume:
   of the symbol, and that a global changes only when the loop changes it. A table that has to
   know more about a visit can choose any relation that `resolve_symbol` is proved to keep
   (`LawfulFor`, `Steady`). The
-  [real table](../crates/bald-resolve-walk/src/region.rs) uses atomics and uninitialized
-  memory, which do not translate. [ShardSlots](../verification/aeneas/control/ShardSlots.lean),
-  [ShardInit](../verification/aeneas/control/ShardInit.lean) and
-  [ShardSpelling](../verification/aeneas/control/ShardSpelling.lean) check its compiled code, and
-  [these proofs](link-reference.md) cover a model of the numbering and of the first writes.
+  [real table](../crates/bald-resolve-walk/src/region.rs) keeps them:
+  [ShardTable](../verification/aeneas/ShardTable.lean) proves that for the functions that number a
+  symbol and spell its name, and [FirstWrites](../verification/aeneas/FirstWrites.lean) for the
+  uninitialized memory of the globals. In their models, a read of memory that nothing wrote fails,
+  and a slot takes only the number that it should get. `Region` itself borrows its globals mutably and
+  does not translate. Its methods only hand their arguments on, which tests cover.
 
 A GNU unique definition counts as a strong one. In LLD mode that is wrong if the name also has a weak
 definition: LLD keeps the first of the two. The reference refuses such a link in LLD mode, and the

@@ -9,6 +9,7 @@ use bald_elf_replace_places::Scripts;
 use bald_elf_types::{SHN_UNDEF, SHT_SYMTAB, STB_LOCAL, STB_WEAK};
 use bald_input_name::name_confirm;
 use bald_input_types::GsymMeta;
+use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 const WEAK: u32 = 1 << 19;
@@ -161,13 +162,19 @@ pub fn contended<'a>(
     let placed = shelf.state.iter().flat_map(|state| &state.objects).map(|object| object.key.as_str());
     let edits = changed.iter().map(|c| c.key.as_str());
     let same: FxHashSet<(&str, &str)> = recorded.chain(placed).chain(edits).filter_map(split).collect();
-    let taken = std::cell::LazyCell::new(|| selected(par, shelf, changed).0);
+    let taken = match same.iter().any(|(_, name)| name.contains(".rcgu.")) {
+        true => selected(par, shelf, changed).0,
+        false => FxHashSet::default(),
+    };
     archives.sort_unstable();
-    // The names that the members left out define, by the hashes that the records have, with the first place of each.
-    let mut read = Vec::with_capacity(archives.len());
-    let mut unloaded: FxHashMap<u64, (&[u8], usize)> = FxHashMap::default();
-    for (at, certain, path) in archives {
-        let (_, data) = shelf.others.mapped(shelf.others.now(path));
+    let mapped: Vec<_> = (archives.into_iter())
+        .map(|(at, certain, path)| (at, certain, path, shelf.others.mapped(shelf.others.now(path)).1))
+        .collect();
+    let keys = shelf.keys;
+    // The members that an archive has left out, and the names that they define. (Read on every core: a Rust link has a
+    // thousand archives.)
+    type Left<'a> = (&'a [u8], FxHashSet<usize>, bool, usize, Vec<(u64, &'a [u8])>);
+    let left_out = |&(at, certain, path, data): &(usize, bool, &str, Option<&'a [u8]>)| -> Result<Left<'a>, String> {
         let data = data.ok_or_else(|| format!("{path} is unreadable"))?;
         let Some(symbols) = bald_ar::gnu_symbols(data) else {
             return Err(format!("{path} has no readable index"));
@@ -183,13 +190,24 @@ pub fn contended<'a>(
         }
         // The symbols of a member are next to each other.
         let mut last = (usize::MAX, false);
+        let mut defines = Vec::new();
         for (name, header) in symbols.into_iter().filter(|_| !left.is_empty()) {
             if last.0 != header {
                 last = (header, left.contains(&header));
             }
             if last.1 {
-                unloaded.entry(name_confirm(shelf.keys, name)).or_insert((name, at));
+                defines.push((name_confirm(keys, name), name));
             }
+        }
+        Ok((data, left, certain, at, defines))
+    };
+    let archives: Vec<Left<'a>> = par.iter(&mapped).map(left_out).collect::<Result<_, String>>()?;
+    // The names that the members left out define, by the hashes that the records have, with the first place of each.
+    let mut read = Vec::with_capacity(archives.len());
+    let mut unloaded: FxHashMap<u64, (&[u8], usize)> = FxHashMap::default();
+    for (data, left, certain, at, defines) in archives {
+        for (hash, name) in defines {
+            unloaded.entry(hash).or_insert((name, at));
         }
         read.push((data, left, certain));
     }
@@ -263,9 +281,14 @@ pub fn contended<'a>(
         return Ok(wanted.iter().map(|hash| (*hash, unloaded[hash].0)).collect());
     }
     let mut wanted: FxHashSet<&[u8]> = wanted.iter().filter_map(|hash| Some(unloaded.get(hash)?.0)).collect();
-    for (data, left, certain) in read {
+    // Only these names matter below.
+    let of_wanted = |&(data, ..): &(&'a [u8], FxHashSet<usize>, bool)| -> Vec<(&'a [u8], usize)> {
+        bald_ar::gnu_symbols(data).into_iter().flatten().filter(|(name, _)| wanted.contains(name)).collect()
+    };
+    let listed: Vec<_> = par.iter(&read).map(of_wanted).collect();
+    for ((_, left, certain), symbols) in read.into_iter().zip(listed) {
         let mut seen: FxHashSet<&[u8]> = FxHashSet::default();
-        for (name, header) in bald_ar::gnu_symbols(data).into_iter().flatten() {
+        for (name, header) in symbols {
             if wanted.is_empty() {
                 return Ok(Vec::new());
             }

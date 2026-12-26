@@ -14,7 +14,7 @@ use bald_pe_write_types::OutputSectionId;
 use bstr::BString;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 pub struct ImportPlan<'a> {
     pub forced_symbols: Vec<&'a [u8]>,
     pub forced_imports: FxHashSet<&'a [u8]>,
@@ -72,7 +72,7 @@ pub fn plan<'a>(
                     let Some(symbol) = object.symbols.get(index).filter(|s| s.storage_class != 0) else {
                         continue;
                     };
-                    let name = object.symbol_name(symbol);
+                    let name = object.symbol_name(&symbol);
                     if !defined.contains_key(name) {
                         select(name, &mut selection, ec);
                     }
@@ -109,7 +109,7 @@ pub fn plan<'a>(
     // namespace when checking conflicts instead of constructing every __imp_
     // spelling in an import-heavy application with only a few native globals.
     if let Some(keep_unused) = duplicate_imports {
-        if defined.len() < imports.len() {
+        if defined.is_shorter_than(imports.len()) {
             for (name, _) in defined.entries() {
                 let slot = name.strip_prefix(b"__imp_");
                 if let Some(import) = available.get(slot.unwrap_or(name))
@@ -239,42 +239,96 @@ fn select_relocation_imports(
     let shared = &*selection;
     if !ec {
         par.iter(&externals.undefined(par)).for_each(|&(id, object, symbol)| {
-            let name = objects[object].symbol_name(&objects[object].symbols[symbol]);
+            let name = objects[object].symbol_name(&objects[object].symbols.at(symbol));
             leading[id as usize].store(import_of(name, shared).is_some(), Relaxed);
         });
     }
+    let id_of = |object: &CoffObject<'_>, at: u32| {
+        let id = externals.table_ids(object).map(|ids| ids[at as usize]).filter(|&id| id != u32::MAX);
+        id.or_else(|| externals.id(object.symbol_name_of(at)))
+    };
+    // A name defined, found by its ID, needs no import.
+    let known = |object: &CoffObject<'_>, index: usize| {
+        let ids = defined.id_table().and_then(|table| object.name_ids(table));
+        let id = ids.and_then(|ids| ids.get(index)).copied().filter(|&id| id != u32::MAX);
+        id.is_some_and(|id| defined.get_at(Some(id as usize), || b"").is_some())
+    };
+    let every_undefined_is_listed = |object: &CoffObject<'_>| {
+        let index = object.symbol_index();
+        !index.common && !index.undefined_locals
+    };
+    // The symbols of such an object that live sections refer to and that
+    // lead to an import, but for those whose name an earlier object has:
+    // only a name's first use counts, and hardly any object has one. The
+    // earlier one has to use it: where it is not known what live sections
+    // refer to, as in GNU mode, or one of the object's own gets no address,
+    // the use may be in a section that is not in the image.
+    let wanted: Vec<Vec<u32>> = if gc {
+        let first: Vec<AtomicU32> =
+            par.into_iter(0..externals.count()).with_min_len(1 << 14).map(|_| AtomicU32::new(u32::MAX)).collect();
+        let wanted: Vec<Vec<(u32, Option<u32>)>> = (par.iter(objects).enumerate())
+            .map(|(object_index, object)| {
+                if !every_undefined_is_listed(object) {
+                    return Vec::new();
+                }
+                let index = object.symbol_index();
+                let referred = externals.referred.as_ref();
+                let named = |&&at: &&u32| referred.is_none_or(|referred| referred.has(object_index, at as usize));
+                let undefined = (index.undefined.iter().filter(named)).filter_map(|&at| {
+                    let id = id_of(object, at);
+                    id.is_none_or(|id| leading[id as usize].load(Relaxed)).then_some((at, id))
+                });
+                let weaks = index.weaks.iter().filter(named).map(|&at| (at, id_of(object, at)));
+                let wanted = undefined.chain(weaks).filter(|&(at, _)| {
+                    let name = || object.symbol_name_of(at);
+                    object.symbols.at(at as usize).section_number == IMAGE_SYM_UNDEFINED
+                        && !known(object, at as usize)
+                        && !defined.contains_key(name())
+                        && (ec || import_of(name(), shared).is_some())
+                });
+                let wanted: Vec<_> = wanted.collect();
+                let used = referred.is_some_and(|referred| !referred.is_loose(object_index));
+                for id in wanted.iter().filter_map(|&(_, id)| id).filter(|_| used) {
+                    first[id as usize].fetch_min(object_index as u32, Relaxed);
+                }
+                wanted
+            })
+            .collect();
+        (par.into_iter(wanted).enumerate())
+            .map(|(object_index, wanted)| {
+                let own = |id: u32| first[id as usize].load(Relaxed) >= object_index as u32;
+                wanted.into_iter().filter(|&(_, id)| id.is_none_or(own)).map(|(at, _)| at).collect()
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
     let candidates: Vec<Result<Vec<_>>> = par
         .iter(objects)
         .enumerate()
         .map(|(object_index, object)| {
+            let known = |index: usize| known(object, index);
             // Keep each name's first use; most relocations repeat an import.
-            // A name defined, found by its ID, needs none.
-            let ids = defined.id_table().and_then(|table| object.name_ids(table));
-            let known = |index: usize, name: &[u8]| {
-                let id = ids.and_then(|ids| ids.get(index)).copied().filter(|&id| id != u32::MAX);
-                id.is_some_and(|id| defined.get_at(Some(id as usize), name).is_some())
-            };
             let mut names = Vec::new();
             let mut seen = FxHashSet::default();
             let index = object.symbol_index();
-            let leads = |at: u32| {
-                let id = externals.table_ids(object).map(|ids| ids[at as usize]).filter(|&id| id != u32::MAX);
-                let id = id.or_else(|| externals.id(object.symbol_name_of(at)));
-                id.is_none_or(|id| leading[id as usize].load(Relaxed))
-            };
-            let every_undefined_is_listed = !index.common && !index.undefined_locals;
+            let every_undefined_is_listed = every_undefined_is_listed(object);
             if !gc && every_undefined_is_listed {
-                let mut undefined: Vec<u32> = index.undefined.iter().copied().filter(|&at| leads(at)).collect();
+                let mut undefined: Vec<u32> = index
+                    .undefined
+                    .iter()
+                    .copied()
+                    .filter(|&at| id_of(object, at).is_none_or(|id| leading[id as usize].load(Relaxed)))
+                    .collect();
                 undefined.extend(&index.weaks);
                 undefined.sort_unstable();
                 for at in undefined {
-                    let symbol = &object.symbols[at as usize];
+                    let symbol = &object.symbols.at(at as usize);
+                    if symbol.section_number != IMAGE_SYM_UNDEFINED || known(at as usize) {
+                        continue;
+                    }
                     let name = object.symbol_name(symbol);
-                    if symbol.section_number == IMAGE_SYM_UNDEFINED
-                        && !known(at as usize, name)
-                        && seen.insert(name)
-                        && !defined.contains_key(name)
-                    {
+                    if seen.insert(name) && !defined.contains_key(name) {
                         names.push(name);
                     }
                 }
@@ -282,12 +336,11 @@ fn select_relocation_imports(
             }
             if !gc {
                 for (index, symbol) in object.symbols.iter().enumerate() {
-                    let name = object.symbol_name(symbol);
-                    if symbol.section_number == IMAGE_SYM_UNDEFINED
-                        && !known(index, name)
-                        && seen.insert(name)
-                        && !defined.contains_key(name)
-                    {
+                    if symbol.section_number != IMAGE_SYM_UNDEFINED || known(index) {
+                        continue;
+                    }
+                    let name = object.symbol_name(&symbol);
+                    if seen.insert(name) && !defined.contains_key(name) {
                         names.push(name);
                     }
                 }
@@ -297,22 +350,15 @@ fn select_relocation_imports(
             // symbols thousands of times): look at each symbol once, and only
             // at those that can need an import, which few objects have.
             let mut left = usize::MAX;
-            let mut visited = vec![false; object.symbols.len()];
             if every_undefined_is_listed {
-                visited.fill(true);
-                left = 0;
-                let referred = externals.referred.as_ref();
-                let named = |&&at: &&u32| referred.is_none_or(|referred| referred.has(object_index, at as usize));
-                let undefined = index.undefined.iter().filter(named).filter(|&&at| leads(at));
-                for &at in undefined.chain(index.weaks.iter().filter(named)) {
-                    let at = at as usize;
-                    let symbol = &object.symbols[at];
-                    let name = object.symbol_name(symbol);
-                    if symbol.section_number == IMAGE_SYM_UNDEFINED && !known(at, name) && !defined.contains_key(name) {
-                        visited[at] = false;
-                        left += 1;
-                    }
+                left = wanted[object_index].len();
+                if left == 0 {
+                    return Ok(names);
                 }
+            }
+            let mut visited = vec![every_undefined_is_listed; object.symbols.len()];
+            if every_undefined_is_listed {
+                wanted[object_index].iter().for_each(|&at| visited[at as usize] = false);
             }
             for (section_index, _) in placements[object_index].kept() {
                 if left == 0 {
@@ -332,9 +378,9 @@ fn select_relocation_imports(
                     })?;
                     visited[relocation.symbol.index()] = true;
                     left -= 1;
-                    if symbol.section_number == IMAGE_SYM_UNDEFINED {
-                        let name = object.symbol_name(symbol);
-                        if !known(relocation.symbol.index(), name) && seen.insert(name) && !defined.contains_key(name) {
+                    if symbol.section_number == IMAGE_SYM_UNDEFINED && !known(relocation.symbol.index()) {
+                        let name = object.symbol_name(&symbol);
+                        if seen.insert(name) && !defined.contains_key(name) {
                             names.push(name);
                         }
                     }

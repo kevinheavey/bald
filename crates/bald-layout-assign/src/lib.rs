@@ -242,6 +242,9 @@ pub fn assign_addresses<'link>(
             image.control,
             target.page_size,
             target.common_page_size,
+            options.sections.relro
+                && gnu_default
+                && bald_layout_symbol_range::drops_data_skew(&layout.sections.outsecs, starts),
         ),
         empty_data_skew: image.magic == Default::default()
             && image.control.builtin_separate_code(target.arch, false) == bald_layout_control::SeparateCode::Off,

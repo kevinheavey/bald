@@ -24,7 +24,7 @@ pub enum Reuse {
 type Identity<'a> = (&'a [u8], u32, i32, u16, u8, u8);
 pub(super) fn symbol<'a>(object: &'a CoffObject<'_>, slot: usize) -> Option<Identity<'a>> {
     let s = object.symbols.get(slot)?;
-    Some((object.symbol_name(s), s.value, s.section_number, s.sym_type, s.storage_class, s.aux_count))
+    Some((object.symbol_name(&s), s.value, s.section_number, s.sym_type, s.storage_class, s.aux_count))
 }
 
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
@@ -37,7 +37,7 @@ enum Auxiliary<'a> {
 fn binding<'a>(obj: &'a CoffObject<'_>, i: usize) -> Option<(Identity<'a>, Auxiliary<'a>)> {
     use bald_coff_types::{IMAGE_SYM_CLASS_STATIC, IMAGE_SYM_CLASS_WEAK_EXTERNAL, SymbolId};
     let id = symbol(obj, i)?;
-    let record = match (obj.symbols[i].aux_count, obj.symbols[i].storage_class) {
+    let record = match (obj.symbols.at(i).aux_count, obj.symbols.at(i).storage_class) {
         (0, _) => Auxiliary::None,
         // Sizes and relocation counts are checked on the section itself.
         (1, IMAGE_SYM_CLASS_STATIC) => Auxiliary::Section(obj.first_aux_record(i)?.get(12..)?),

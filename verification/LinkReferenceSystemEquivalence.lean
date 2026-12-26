@@ -6,9 +6,8 @@ import LinkReferenceSystemLimits
 import SystemLinkTwiceProofs
 import SystemLinkScanProofs
 
-/-! The end-to-end claim about x86-64 links that take the system stages: programs with a C library, static or
-dynamic, PIEs and shared objects. It has the form of `Equivalence.EquivalentIf`, which is about freestanding static
-programs. What a correct file is stands in SystemLinkMeaning, in the same words for all kinds and all linkers.
+/-! The end-to-end claim about x86-64 links without a script: static programs with and without a C library, dynamic ones,
+PIEs and shared objects. What a correct file is stands in SystemLinkMeaning, in the same words for all kinds and all linkers.
 
 The stages up to the choice of sections define what a command asks for (`System.program`). Nothing here depends on the
 layout of the reference or on how it writes a file. The claim is proved here for the reference, which checks its own
@@ -17,13 +16,13 @@ namespace LinkReference.Equivalence
 open CoreLink (Disk Files Snapshot)
 open Command SystemLink SystemLink.Meaning
 
-/-- A command that the claim is about, and the job that it describes: one that the system stages take, with options that
+/-- A command that the claim is about, and the job that it describes: one that the stages for all kinds of output take, with options that
 both linkers know and GNU ld's rules. With --icf each linker chooses which functions share their code. -/
 inductive Hands (files : Files) (args : List String) : Job → Prop
   | intro {words s} : (CoreLink.Command.expand .gnu 16 args : Snapshot _).run files = .ok words → plugins words →
       (interpret args : Snapshot State).run files = .ok s → (∀ o ∈ s.job.given, o ∉ unshared) → s.job.finish.icf = none →
       s.job.options.flavor ≠ some .lld →
-      (s.job.kind ≠ .executable ∨ (System.suits s.job : Snapshot Bool).run files = .ok true) → Hands files args s.job
+      (s.job.kind ≠ .executable ∨ (System.takes s.job : Snapshot Bool).run files = .ok true) → Hands files args s.job
 
 /-- The program that a command asks for, on x86-64 and with the default layout. -/
 inductive AsksSystem (files : Files) (args : List String) : Selection → Prop
@@ -94,10 +93,8 @@ structure SystemEquivalentIf (on : Files → List String → Prop) (bald : Linke
   agrees : ∀ files args p a b, on files args → AsksSystem files args p →
     reference files args = some a → bald files args = some b → Shows p a ∧ Shows p b
 
-/-- The claim about every x86-64 link that takes either route. -/
-structure Equivalence (bald : Linker) : Prop where
-  freestanding : Equivalent bald
-  system : SystemEquivalentIf (fun _ _ => True) bald
+/-- **The claim**, about every x86-64 link without a script. -/
+abbrev Equivalence (bald : Linker) : Prop := SystemEquivalentIf (fun _ _ => True) bald
 
 private theorem steps (files : Files) (args : List String) :
     (Command.link args : Snapshot ByteArray).run files =
@@ -181,7 +178,7 @@ theorem plan_selects {j : Command.Job} {files : Files} {p : Selection} {x : Syst
   rw [a,b,c]
 
 private theorem routed {j : Job} {files : Files} {p : Planned}
-    (route : j.kind ≠ .executable ∨ (System.suits j : Snapshot Bool).run files = .ok true)
+    (route : j.kind ≠ .executable ∨ (System.takes j : Snapshot Bool).run files = .ok true)
     (ok : (j.prepare : Snapshot Planned).run files = .ok p) :
     ∃ x stage notes, (System.plan j : Snapshot _).run files = .ok (x,stage,notes) ∧ p = ⟨.system x,stage,notes⟩ := by
   have finish : ∀ {q : Planned}, (Job.prepare.system j : Snapshot Planned).run files = .ok q →
@@ -194,9 +191,9 @@ private theorem routed {j : Job} {files : Files} {p : Planned}
   unfold Job.prepare at ok
   split at ok
   · rename_i kind
-    have suits := route.resolve_left (· kind)
+    have takes := route.resolve_left (· kind)
     obtain ⟨yes,answered,ok⟩ := System.snap_ok.mp ok
-    cases suits.symm.trans answered
+    cases takes.symm.trans answered
     exact finish ok
   all_goals exact finish ok
 
@@ -303,7 +300,7 @@ theorem reference_system : SystemEquivalentIf (fun _ _ => True) reference where
   refuses _ _ _ := reference_clashes
   agrees _ _ _ _ _ _ asks left right := ⟨reference_shows asks left,reference_shows asks right⟩
 
-theorem reference_equivalence : Equivalence reference := ⟨reference_equivalent,reference_system⟩
+theorem reference_equivalence : Equivalence reference := reference_system
 
 #print axioms reference_equivalence
 end LinkReference.Equivalence

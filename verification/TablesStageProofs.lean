@@ -121,7 +121,7 @@ theorem exportsName_of {k : Key} {row : Nat} {o : Offer} {entered : Bool} (is : 
     (code : c.indirect k = true → c.Code k) (own : entered = true → c.indirect k = true)
     (threads : ∀ k g n off, c.place k = .inside g n off → c.link.source.files[g]!.sections[n]!.tls = true →
       mergeable c.link.source.files[g]!.sections[n]! = false)
-    (stands : entered = true ∨ c.merged k = true → c.stands k o.value 0 true = true) : c.exportsName k row = true := by
+    (stands : entered = true ∨ c.merged k = true → c.exposes k o.value = true) : c.exportsName k row = true := by
   unfold LoadedTables.offers at says
   simp only [Bool.and_eq_true,bne_iff_ne,ne_eq] at says
   obtain ⟨nonzero,says⟩ := says
@@ -176,9 +176,16 @@ theorem exportsName_of {k : Key} {row : Nat} {o : Offer} {entered : Bool} (is : 
   cases hdef : c.link.definition k
   all_goals
     simp only [shown,hdef] at name binding kind size_ moves value stands ⊢
-    refine step ?_ (step versioned (step ?_ ?_))
+    refine step ?_ (step versioned (step ?_ (known hp' (step ?_ ?_))))
     · rw [defined,name,tag]; simp
     · rw [binding,look]; simp
+    · rw [← kind] at moves
+      revert moves
+      rw [show (c.view.kind != 2) = !(c.view.kind == 2) from rfl,show (place != 65521) = !(place == 65521) from rfl]
+      generalize (c.view.kind == 2) = x
+      generalize (info % 16 == 6) = y
+      generalize (place == 65521) = z
+      cases c.place k <;> dsimp only <;> revert x y z <;> decide
     have kinds : c.indirect k = true → entered = false → info % 16 = 10 := by
       intro indirect no
       obtain ⟨g,n,off,at_,-,-⟩ := code indirect
@@ -199,17 +206,10 @@ theorem exportsName_of {k : Key} {row : Nat} {o : Offer} {entered : Bool} (is : 
       simp only [worth,threadLocal,at_,thread,home?,whole,Bool.false_eq_true,ite_false] at worth_
       simp only [at_,worth_,value,pure,Option.getD_some,beq_self_eq_true]
     rename_i plain
-    refine step (Bool.or_eq_true_iff.mpr (.inr (Bool.and_eq_true_iff.mpr ⟨size_,?_⟩))) (known hp' (step ?_ ?_))
+    refine step (Bool.or_eq_true_iff.mpr (.inr (Bool.and_eq_true_iff.mpr ⟨size_,?_⟩))) ?_
     · cases entered with
       | true => simp [kind,own rfl]
       | false => simp [kind]
-    · rw [← kind] at moves
-      revert moves
-      rw [show (c.view.kind != 2) = !(c.view.kind == 2) from rfl,show (place != 65521) = !(place == 65521) from rfl]
-      generalize (c.view.kind == 2) = x
-      generalize (info % 16 == 6) = y
-      generalize (place == 65521) = z
-      cases c.place k <;> dsimp only <;> revert x y z <;> decide
     · have plain' : entered = true ∨ c.indirect k = false := by
         cases e : entered with
         | true => exact .inl rfl
@@ -279,7 +279,7 @@ structure Exported (c : Case) (w : Wanted) (r : Rows) : Prop where
   each : ∀ k ∈ exported c.options c.link, ∃ (i : Nat) (o : Offer) (row : Nat) (entered : Bool), w.offers[i]? = some o ∧ r.offers[i]? = some row ∧ c.places.row[k]? = some row ∧
     c.offer k entered = some o ∧ (entered = true → c.indirect k = true) ∧ (c.indirect k = true → c.Code k) ∧
     -- The PLT entry runs the function, and all references to a constant lead to one copy.
-    (entered = true ∨ c.merged k = true → c.stands k o.value 0 true = true)
+    (entered = true ∨ c.merged k = true → c.exposes k o.value = true)
   threads : ∀ k g n off, c.place k = .inside g n off → c.link.source.files[g]!.sections[n]!.tls = true →
     mergeable c.link.source.files[g]!.sections[n]! = false
 

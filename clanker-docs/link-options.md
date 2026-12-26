@@ -16,7 +16,7 @@ An unknown option is an error, and so is each one under
 Inputs and search: `(` `)` `start-group` `end-group` `start-lib` `end-lib` `as-needed` `no-as-needed`
 `copy-dt-needed-entries` `add-needed` `whole-archive` `no-whole-archive` `push-state` `pop-state` `Bstatic` `Bdynamic` `dn` `dy` `call_shared`
 `non_shared` `L` `l` `library` `library-path` `rpath-link` `nostdlib` `sysroot` `m` `format` `b` `oformat` `architecture`
-`flavor`
+`flavor` `chroot`
 
 Kind of output: `o` `output` `shared` `Bshareable` `pie` `no-pie` `nopie` `pic-executable` `no-pic-executable`
 `static` `no-dynamic-linker` `dynamic-linker` `r` `relocatable` `d` `dc` `dp` `Ur` `unique` `force-group-allocation` `e` `entry` `image-base` `Ttext-segment` `eh-frame-hdr`
@@ -85,8 +85,10 @@ Details that differ from GNU ld or LLD:
 - `--retain-symbols-file` names the only symbols that `.symtab` keeps, and `-r` also keeps those that a relocation needs. Of it, `-s` and `-S`,
   the last one counts. A second one is an error, as in GNU ld. It is also an error with `--emit-relocs`, and in LLD's mode, where it hides
   names from the loader. Unlike GNU ld, neither Bald nor the reference keeps the names of source files with it.
-- `--default-symver` gives every exported name without a version the `-soname` or file name as its version. LLD lacks it. Unlike GNU ld
-  and Bald, the reference writes no symbol for a version itself, with this option or a version script.
+- `--default-symver` gives every exported name without a version the `-soname` or file name as its version. LLD lacks it.
+- With this option or a version script, each version gets an absolute symbol with its name and the value 0, as in GNU ld and Bald. Nothing uses it when a program runs,
+  but Debian's `dh_makeshlibs` compares the symbols of a library with a list and refuses one without them. There is none if the link has a symbol of that name, which GNU ld
+  and Bald refuse if an object defines it. LLD writes none.
 - `--version-exports-section=VERSION` adds VERSION to the version script, with the names and patterns that sections `.exports` of the
   selected objects list. All other names become local, and these sections are left out. Of several in one object, only the first counts,
   as in GNU ld. An empty VERSION only selects the names. `-r` ignores the option. LLD lacks it. With `--default-symver` it is an error.
@@ -191,7 +193,7 @@ Reports about the link: `print-map-discarded` `print-map-locals` `print-output-f
 
 Errors on request: `error-handling-script` `assert`
 
-Extra files, notes and copies of the inputs: `reproduce` `repro` `chroot` `remap-inputs` `remap-inputs-file`
+Extra files, notes and copies of the inputs: `reproduce` `repro` `remap-inputs` `remap-inputs-file`
 `separate-debug-file` `enable-linker-version` `out-implib` `in-implib` `cmse-implib`
 `thinlto-emit-imports-files` `thinlto-emit-index-files` `thinlto-index-only` `thinlto-object-suffix-replace`
 `thinlto-prefix-replace` `lto-emit-asm` `lto-emit-llvm`

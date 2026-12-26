@@ -6,9 +6,9 @@ use bald_coff_types::{
     CodeViewTypeSections, FileHeader, IMAGE_FILE_MACHINE_UNKNOWN, IMAGE_SCN_CNT_UNINITIALIZED_DATA,
     IMAGE_SCN_LNK_COMDAT, IMAGE_SCN_LNK_INFO, IMAGE_SCN_LNK_REMOVE, IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_SECTION,
     IMAGE_SYM_CLASS_WEAK_EXTERNAL, ObjectHeader, Reloc, RelocationTable, RelocationTableError, SYMBOL_SIZE,
-    SectionHeader, Symbol, SymbolId, SymbolRecord,
+    SectionHeader, Symbol, SymbolId,
 };
-use bald_error::{ResultExt as _, implementation::integer_context as int_context};
+use bald_error::ResultExt as _;
 use bald_error_core::ErrorKind;
 use std::collections::HashMap;
 use std::ops::Range;
@@ -34,7 +34,8 @@ pub struct CoffObject<'a> {
     pub lto_generated: bool,
     /// A directive-only view of a selected LLVM IR input: the names it defines.
     pub lto_summary: Option<Box<[&'a [u8]]>>,
-    pub symbols: Symbols,
+    pub symbols: Symbols<'a>,
+    pub ahead: bald_coff_index::ahead::Ahead,
     symbol_records: &'a [u8],
     symbol_format: SymbolFormat,
     defined_external_count: usize,
@@ -68,7 +69,10 @@ use bald_coff_index::comdats::Collector;
 use bald_coff_index::long_names::{LongNames, SectionName};
 use bald_coff_index::raw_sections::RawSectionsCache;
 use bald_coff_index::section_headers::SectionHeaders;
-use bald_coff_index::{External, Indexer, SectionFamilies, SymbolIndex, inline_name, symbols::Symbols};
+use bald_coff_index::{
+    External, Indexer, SectionFamilies, SymbolIndex, inline_name,
+    symbols::{Records, Symbols},
+};
 use bald_coff_types::sections::long_name_offset;
 impl<'a> CoffObject<'a> {
     pub fn parse(name: impl Into<String>, data: &'a [u8]) -> bald_error_core::Result<CoffObject<'a>> {
@@ -142,6 +146,7 @@ impl<'a> CoffObject<'a> {
                 directive_start: 0,
                 raw_directives,
                 name_ids: Default::default(),
+                ahead: Default::default(),
                 markers: Default::default(),
                 section_families: Default::default(),
                 non_gnu_directives: Vec::new(),
@@ -260,38 +265,21 @@ impl<'a> ParsedHeaders<'a> {
         let strings = StringTable::new(string_table_off, &data[string_table_off..string_table_end]);
         Ok(Self { name, data, header, sections, symbol_records, symbol_format, strings })
     }
-    fn decode_symbols(&mut self) -> Result<(Symbols, usize)> {
-        let Self { ref name, ref header, symbol_records, symbol_format, strings, .. } = *self;
+    fn decode_symbols(&mut self) -> Result<(Symbols<'a>, usize)> {
+        let Self { ref name, ref header, data, symbol_records, symbol_format, strings, .. } = *self;
         let nsec = self.sections.len();
         let nsym = header.number_of_symbols as usize;
-        let bigobj = symbol_format == SymbolFormat::BigObj;
-        let mut symbols = vec![Symbol::placeholder(); nsym];
+        let big = symbol_format == SymbolFormat::BigObj;
+        let start = if nsym == 0 { 0 } else { header.pointer_to_symbol_table as usize };
+        let mut records = Records::new(data, start, nsym, big).context("truncated COFF symbol")?;
         let mut defined_external_count = 0usize;
         let mut index = Indexer::default();
         let mut comdats = Collector::default();
+        // Those that declare sections, which are no longer as in the file.
+        let mut declared = Vec::new();
         let mut i = 0;
         while i < nsym {
-            let mut sym = if bigobj {
-                let r = FixedRecord::<20>::at(symbol_records, i * symbol_format as usize)
-                    .context("truncated bigobj symbol")?;
-                let mut name_raw = [0; 8];
-                name_raw.copy_from_slice(&r.bytes()[..8]);
-                Symbol {
-                    name_raw,
-                    name_len: 0,
-                    value: r.u32_le::<8>(),
-                    section_number: r.u32_le::<12>() as i32,
-                    sym_type: r.u16_le::<16>(),
-                    storage_class: r.u8::<18>(),
-                    aux_count: r.u8::<19>(),
-                }
-            } else {
-                SymbolRecord(
-                    FixedRecord::<SYMBOL_SIZE>::at(symbol_records, i * symbol_format as usize)
-                        .context("truncated COFF symbol")?,
-                )
-                .decode()
-            };
+            let mut sym = records.decode(i);
             let naux = sym.aux_count as usize;
             if sym.section_number > 0 && sym.section_number as usize > nsec {
                 bail!("{name}: symbol {i} names section {} but the object has {nsec}", sym.section_number);
@@ -304,30 +292,30 @@ impl<'a> ParsedHeaders<'a> {
                 );
             }
             if let Some(offset) = sym.long_name_offset() {
-                sym.name_len = u32::try_from(strings.name(name, offset, "symbol", i)?.len())
-                    .map_err(|e| int_context(e, "COFF symbol name exceeds u32"))?;
-            } else {
-                sym.name_len = sym.name_raw.iter().position(|&byte| byte == 0).unwrap_or(8) as u32;
+                strings.check(name, offset, "symbol", i)?;
             }
             if sym.storage_class == IMAGE_SYM_CLASS_EXTERNAL && sym.section_number > 0 {
                 defined_external_count += 1;
             }
             if sym.storage_class == IMAGE_SYM_CLASS_SECTION && sym.section_number == 0 {
                 declare_section(&mut self.sections, &mut sym, strings.bytes)?;
+                declared.push((i, sym));
             }
             index.note(i as u32, &sym);
             let record = symbol_format as usize;
             let sections = &self.sections;
             let is_comdat = |section: usize| sections[section].characteristics & IMAGE_SCN_LNK_COMDAT != 0;
             comdats.note(i as u32, &sym, is_comdat, || symbol_records.get((i + 1) * record..(i + 2) * record));
-            symbols[i] = sym;
-            // The array was initialized with empty placeholders, so auxiliary
-            // slots already line up with their raw symbol-table indices.
+            records.set_auxiliary(i + 1..next);
             i = next;
         }
-        Ok((Symbols::indexed(symbols, index.finish(), comdats.finish()), defined_external_count))
+        let mut symbols = Symbols::indexed(records, index.finish(), comdats.finish());
+        for (at, symbol) in declared {
+            symbols.change()[at] = symbol;
+        }
+        Ok((symbols, defined_external_count))
     }
-    fn finish(self, (symbols, defined_external_count): (Symbols, usize)) -> Result<CoffObject<'a>> {
+    fn finish(self, (symbols, defined_external_count): (Symbols<'a>, usize)) -> Result<CoffObject<'a>> {
         let Self { name, data, header, sections, symbol_records, symbol_format, strings } = self;
         let mut long_section_names = LongNames::default();
         let mut droppable_sections = Vec::with_capacity(sections.len());
@@ -422,6 +410,7 @@ impl<'a> ParsedHeaders<'a> {
             directive_start,
             raw_directives,
             name_ids: Default::default(),
+            ahead: Default::default(),
             markers: Default::default(),
             section_families,
             non_gnu_directives: Vec::new(),
@@ -435,7 +424,7 @@ fn is_guard_table(name: &[u8]) -> bool {
 #[cold]
 fn declare_section(sections: &mut SectionHeaders<'_>, symbol: &mut Symbol, strings: &[u8]) -> Result<()> {
     let name = symbol.long_name_offset().map_or(&symbol.name_raw[..], |offset| &strings[offset..]);
-    sections.push(SectionHeader::empty_declaration(&name[..symbol.name_len as usize], symbol.value));
+    sections.push(SectionHeader::empty_declaration(until_nul(name), symbol.value));
     symbol.section_number = i32::try_from(sections.len())?;
     symbol.value = 0;
     Ok(())
@@ -449,7 +438,7 @@ impl<'a> CoffObject<'a> {
         self.symbols.iter().any(|symbol| {
             symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
                 && (long || symbol.long_name_offset().is_none())
-                && self.symbol_name(symbol).contains(&BYTE)
+                && self.symbol_name(&symbol).contains(&BYTE)
         })
     }
     /// Whether a symbol with no section is named `etext`, `_etext`, or
@@ -458,7 +447,7 @@ impl<'a> CoffObject<'a> {
     pub fn marker_references(&self) -> bool {
         *self.markers.get_or_init(|| {
             self.symbols.iter().filter(|symbol| symbol.section_number == 0).any(|symbol| {
-                let name = self.symbol_name(symbol);
+                let name = self.symbol_name(&symbol);
                 let name = name.strip_prefix(b"_").filter(|rest| rest.starts_with(b"__")).unwrap_or(name);
                 matches!(name, b"etext" | b"_etext") || name.starts_with(b"__start_") || name.starts_with(b"__stop_")
             })
@@ -473,26 +462,23 @@ impl<'a> CoffObject<'a> {
         self.name_ids.get().filter(|(recorded, _)| *recorded == table).map(|(_, ids)| &ids[..])
     }
     /// The name of the symbol at `index`.
-    pub fn symbol_name_of(&self, index: u32) -> &[u8] {
-        self.symbol_name(&self.symbols[index as usize])
+    pub fn symbol_name_of(&self, index: u32) -> &'a [u8] {
+        self.symbol_name(&self.symbols.at(index as usize))
     }
-    pub fn symbol_name<'s>(&'s self, sym: &'s Symbol) -> &'s [u8] {
-        let raw = &sym.name_raw;
-        if let Some(off) = sym.long_name_offset() {
-            &self.data[self.string_table_off + off..self.string_table_off + off + sym.name_len as usize]
-        } else {
-            &raw[..sym.name_len as usize]
+    pub fn symbol_name(&self, sym: &Symbol) -> &'a [u8] {
+        match sym.long_name_offset() {
+            // Not of a record, but of an auxiliary one's place.
+            Some(0) => b"",
+            Some(offset) => until_nul(&self.data[self.string_table_off + offset..]),
+            None => {
+                let at = sym.at as usize;
+                until_nul(&self.data[at..at + 8])
+            }
         }
     }
-    /// Borrow names directly from validated input, surviving decoded metadata.
+    /// The name of the symbol at `index`.
     pub fn symbol_name_at(&self, index: SymbolId) -> &'a [u8] {
-        let sym = &self.symbols[index.index()];
-        let at = if let Some(off) = sym.long_name_offset() {
-            self.string_table_off + off
-        } else {
-            self.header.pointer_to_symbol_table as usize + index.index() * self.symbol_format as usize
-        };
-        &self.data[at..at + sym.name_len as usize]
+        self.symbol_name(&self.symbols.at(index.index()))
     }
     /// A weak external's auxiliary target, used when no strong definition exists.
     pub fn weak_fallback_index(&self, index: SymbolId) -> Option<SymbolId> {
@@ -535,8 +521,8 @@ impl<'a> CoffObject<'a> {
             return None;
         }
         let (target, _) = self.weak_external(SymbolId::from_usize_unchecked(index))?;
-        let target = self.symbols[target.index()];
-        let suffix = self.symbol_name(&target).strip_prefix(b".weak.")?.strip_prefix(self.symbol_name(weak))?;
+        let target = self.symbols.at(target.index());
+        let suffix = self.symbol_name(&target).strip_prefix(b".weak.")?.strip_prefix(self.symbol_name(&weak))?;
         (target.section_number > 0 && (suffix == b".default" || suffix.starts_with(b".default."))).then_some(target)
     }
     pub fn symbol_index(&self) -> &SymbolIndex {
@@ -546,8 +532,8 @@ impl<'a> CoffObject<'a> {
     pub fn externals(&self) -> &[External] {
         &self.symbol_index().externals
     }
-    pub fn named_symbols(&self) -> impl Iterator<Item = (usize, &Symbol)> + Clone {
-        self.symbol_index().named().map(|index| (index as usize, &self.symbols[index as usize]))
+    pub fn named_symbols(&self) -> impl Iterator<Item = (usize, Symbol)> + Clone {
+        self.symbol_index().named().map(|index| (index as usize, self.symbols.at(index as usize)))
     }
     pub fn has_sections(&self, family: SectionFamilies) -> bool {
         self.section_families.contains(family)
@@ -882,6 +868,11 @@ pub fn key_value<'v>(object: &CoffObject<'_>, option: &str, argument: &'v [u8]) 
     }
 }
 
+/// `bytes` up to a NUL, or all.
+fn until_nul(bytes: &[u8]) -> &[u8] {
+    &bytes[..memchr::memchr(0, bytes).unwrap_or(bytes.len())]
+}
+
 /// Only the declared table bytes, with offsets relative to its size word.
 #[derive(Clone, Copy)]
 struct StringTable<'a> {
@@ -901,6 +892,15 @@ impl<'a> StringTable<'a> {
         }
         let tail = &self.bytes[offset..];
         Ok(&tail[..memchr::memchr(0, tail).expect("validated string terminator")])
+    }
+
+    /// Whether `name` would find one, without reading it.
+    #[inline]
+    fn check(&self, object: &str, offset: usize, kind: &str, index: usize) -> Result<()> {
+        if offset < 4 || self.last_nul.is_none_or(|nul| offset > nul) {
+            self.error(object, offset, kind, index)?;
+        }
+        Ok(())
     }
 
     #[cold]

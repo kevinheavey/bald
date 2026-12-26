@@ -40,6 +40,18 @@ pub struct Record<'link> {
     pub dynsym_slots: Vec<SymbolSlot<DynamicSymbolId>>,
 }
 
+/// Give the records of archive members the paths that `path` finds for them.
+/// Every other record stays as it is.
+pub fn rename_members<'link>(
+    records: &mut [Record<'link>],
+    mut path: impl FnMut(&Record<'link>) -> Option<&'link str>,
+) {
+    for record in records {
+        let found = if record.path.ends_with(')') { path(record) } else { None };
+        record.path = found.unwrap_or(record.path);
+    }
+}
+
 /// The records registered so far, indexed by [`CacheRecordId`].
 #[derive(Default)]
 pub struct PendingRecords<'link> {

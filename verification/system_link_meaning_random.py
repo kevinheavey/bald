@@ -17,8 +17,9 @@ import subprocess
 import tempfile
 
 from link_reference_tools import require
+from system_link_meaning import parts
 
-def gnu_fault(args, row):
+def gnu_fault(args, row, script=""):
     """GNU ld 2.42 is wrong in these cases."""
     # It leaves thread offsets for the loader in a static PIE that exports the variables. No loader runs, and the startup code
     # of glibc computes them before it knows the thread block, so such a program crashes.
@@ -54,20 +55,49 @@ def gnu_fault(args, row):
     if "now" not in args and row == "differs gnu: written words":
         return True
     # A program at a fixed address exports an indirect function at its PLT entry, but reads the function's own address from its GOT.
-    if row == "differs gnu: sections" and not {"-shared", "-pie", "-static"} & set(args):
+    if row == "differs gnu: sections" and not {"-shared", "-pie"} & set(args) and ("-static" not in args or "--export-dynamic" in args):
         return True
     # Two names of one indirect function get different addresses there.
     if row == "differs gnu: exports" and not {"-shared", "-pie", "-static"} & set(args):
+        return True
+    # Bald keeps an --as-needed library for a name of `-u` on purpose, and the Lean linker, too.
+    if {"--as-needed", "-u"} <= set(args) and row == "unknown gnu: different libraries":
         return True
     # It leaves the loader a distance of 64 bits to a name of a library. glibc does not start such a program: "unexpected reloc type 0x18".
     if "-shared" not in args and re.search(r"\(\.data\.far\) has to be kept", row):
         return True
     # It forgets the relocation of a word with `__ehdr_start` in a file that moves.
-    if "pack-relative-relocs" in args and {"-shared", "-pie"} & set(args) and re.search(r"\(\.data\.limit\) has to be kept", row):
+    if "pack-relative-relocs" in args and {"-shared", "-pie"} & set(args) and (
+            re.search(r"\(\.data\.limit\) has to be kept", row) or "-T" in args and row == "differs gnu: sections"):
+        return True
+    # With --gc-sections it drops some sections of a name although a library wants the limits of all of them.
+    if "--gc-sections" in args and row == "differs gnu: section ranges":
         return True
     # It leaves an empty `.eh_frame` in a segment without contents.
     if row == "unknown gnu: unmapped .eh_frame":
         return True
+    if "-T" in args:
+        # With a script of the command, it leaves the tables for stack traces one after another, without a program header. It can leave out `.eh_frame_hdr`, and
+        # relocations of type 0, which do nothing, stay in its tables. A hidden name of the script becomes a local dynamic symbol. It asks for `__tls_get_addr`
+        # although nothing calls it any more, and exports an indirect function as an ordinary one. If the script puts something between its tables of
+        # relocations, DT_RELA and its relatives can lead to the wrong place.
+        # In a program at a fixed address, an indirect function has two addresses, as without a script.
+        if row in ("differs gnu: sections", "differs gnu: sections, startup relocations") and not {"-shared", "-pie"} & set(args):
+            return True
+        # That is so with `.rela.plt` in front.
+        places = [script.find(name) for name in (".rela.plt :", ".rela.dyn :")]
+        if (row == "differs gnu: sections" or re.search(r"^differs gnu: .*script \(section \.rela\.dyn ", row)) and 0 <= places[0] < places[1]:
+            return True
+        # If a script leaves nothing to load, its file has no program headers.
+        if row == "unknown gnu: invalid ELF header":
+            return True
+        # With --gc-sections it keeps a tentative definition that nothing uses.
+        if "--gc-sections" in args and re.search(r"script \(section \.bss at", row):
+            return True
+        kinds = {"stack traces", "unwinding", "written words", "hash tables", "dynamic symbols", "exports"}
+        if row.startswith("differs gnu: ") and kinds & set(row.removeprefix("differs gnu: ").split(", ")) or re.match(
+                "unknown gnu: (overlapping relocations|unmapped dynamic table|a relocation for a symbol that the file does not have)$", row):
+            return True
     # It keeps a PLT entry that nothing uses, whose name nothing in the link defines.
     return row.startswith("unknown gnu: nothing provides `__tls_get_addr'")
 
@@ -233,6 +263,67 @@ def varied(seed, unit, names):
     return "\n".join(out)+"\n"
 
 
+# From this seed on, a linker script places the sections.
+PLACED = 5000000
+# From this one on, it also has bytes of its own.
+STORED = 6000000
+
+
+def placed(seed, names, mode):
+    """A linker script: the order of some sections, what joins them, names and gaps between them. The linker has to place the others itself."""
+    rng = random.Random(f"{seed} script")
+    maybe = lambda text, chance=0.5: text if rng.random() < chance else ""
+    first = lambda *texts: rng.choice(texts)
+    count = iter(range(100))
+    mark = lambda chance=0.25: maybe(first(f"mark{next(count)} = .;", f"PROVIDE(mark{next(count)} = .);", f"HIDDEN(mark{next(count)} = .);", ". = ALIGN(16);", ". = . + 24;"), chance)
+    some = sorted(names)
+    # GNU ld fixes a PIE at such an address. A library can have one, too, and still move.
+    moves = "-pie" in mode or "-shared" in mode
+    base = rng.choice([0, 0, 0, 0x10000, 0x400000] if moves else [0x400000, 0x400000, 0x10000, 0x8000000])
+    head = [f".hash : {{ *(.hash) }} .gnu.hash : {{ *(.gnu.hash) }}", ".dynsym : { *(.dynsym) }", ".dynstr : { *(.dynstr) }",
+            ".rela.dyn : { *(.rela.init .rela.text .rela.data .rela.got .rela.bss .rela.dyn .rela.ifunc) }",
+            ".rela.plt : { *(.rela.plt) PROVIDE_HIDDEN(__rela_iplt_start = .); *(.rela.iplt) PROVIDE_HIDDEN(__rela_iplt_end = .); }"]
+    if rng.random() < 0.3:
+        rng.shuffle(head)
+    ends = "PROVIDE(__etext = .); PROVIDE(_etext = .); PROVIDE(etext = .);"
+    code = [maybe(".plt : { *(.plt) *(.iplt) }"), maybe(".plt.got : { *(.plt.got) }"), maybe(".plt.sec : { *(.plt.sec) }")]
+    pick = rng.choice(some)
+    code.append(f".text {maybe(': ALIGN(64)', 0.2) or ':'} {{ {mark()} {maybe(f'*(.text.{pick})')} {first('*(.text .text.*)', '*(.text*)', '*(.text) *(SORT(.text.*))', '*(.text.*) *(.text)', '*(.text)')} {mark()} }} {maybe('=0x90909090', 0.3)} {maybe(ends)}")
+    constants = [maybe(".rodata : { %s *(.rodata .rodata.*) %s }" % (mark(), mark())), maybe(".rodata.str : { *(.rodata.str*) }"),
+                 maybe(".eh_frame_hdr : { *(.eh_frame_hdr) }"), maybe(".eh_frame : { KEEP(*(.eh_frame)) }", 0.7), maybe(".sframe : { *(.sframe) }"),
+                 maybe(".gcc_except_table : { *(.gcc_except_table*) }")]
+    if rng.random() < 0.3:
+        rng.shuffle(constants)
+    thread = [".tdata : { %s *(.tdata .tdata.*) }" % maybe("PROVIDE_HIDDEN(tls_start = .);", 0.3), ".tbss : { *(.tbss .tbss.*) *(.tcommon) }"]
+    arrays = [".init_array : { %s KEEP(*(SORT_BY_INIT_PRIORITY(.init_array.*))) KEEP(*(.init_array)) %s }" % (maybe("PROVIDE_HIDDEN(__init_array_start = .);"), maybe("PROVIDE_HIDDEN(__init_array_end = .);")),
+              ".fini_array : { KEEP(*(SORT(.fini_array.*))) KEEP(*(.fini_array)) }"]
+    data = [maybe(".data.rel.ro : { *(.data.rel.ro .data.rel.ro.*) }"), ".dynamic : { *(.dynamic) }",
+            first(".got : { *(.got) *(.igot) } .got.plt : { *(.got.plt) *(.igot.plt) }", ".got : { *(.got.plt) *(.igot.plt) *(.got) *(.igot) }"),
+            f".data : {{ {mark()} {first('*(.data .data.*)', '*(.data) *(.data.*)', 'KEEP(*(.data.limit)) *(.data .data.*)', '*(.data)')} {mark()} }}"]
+    kept = maybe(first("probes : { KEEP(*(probes)) }", "hooks : { __start_hooks = .; *(hooks) __stop_hooks = .; }", ".tables : { *(probes) *(hooks) }"), 0.3)
+    end = f"{maybe('_edata = .; PROVIDE(edata = .);')} {maybe('__bss_start = .;')} .bss : {{ {mark()} *(.bss .bss.*) *(COMMON) {mark()} }} {maybe('_end = .; PROVIDE(end = .);')}"
+    drop = maybe("/DISCARD/ : { *(.comment) *(.note.GNU-stack) %s }" % maybe("*(.note.stapsdt)"), 0.4)
+    page = ". = ALIGN(CONSTANT(MAXPAGESIZE));"
+    start = front = page
+    if seed >= STORED:
+        # Bytes from the script itself, other places for the data, and constants behind it.
+        extra = random.Random(f"{seed} stored")
+        for group in (constants, data):
+            for i, line in enumerate(group):
+                if line.startswith((".rodata :", ".data :")) and extra.random() < 0.5:
+                    bytes_ = extra.choice(["BYTE(5);", "SHORT(0x1234);", "LONG(7);", "QUAD(9);", "QUAD(SIZEOF(.text));"])
+                    group[i] = line.replace("{", "{ "+bytes_, 1) if extra.random() < 0.5 else line[:-1]+bytes_+" }"
+        start = extra.choice([page, page, ". = DATA_SEGMENT_ALIGN(CONSTANT(MAXPAGESIZE), CONSTANT(COMMONPAGESIZE));", ""])
+        front = extra.choice([page, page, ""])
+        if extra.random() < 0.2:
+            data += constants
+            constants = []
+    interp = "" if "-shared" in mode or "-static" in mode else ".interp : { *(.interp) }"
+    return "\n".join(line for line in [
+        maybe("ENTRY(_start)", 0.7), "SECTIONS {", f". = {base:#x} + SIZEOF_HEADERS;", interp, *head, front, *code, page, *constants, start,
+        *thread, *arrays, *data, kept, end, drop, "}"] if line)+"\n"
+
+
 def scenario(seed, folder, indirect=False):
     """The arguments for one random link, perhaps with indirect functions."""
     rng = random.Random(seed)
@@ -277,6 +368,9 @@ def scenario(seed, folder, indirect=False):
     more = [o for o in ("--gc-sections", "--eh-frame-hdr", "--as-needed", "--export-dynamic", "-Bsymbolic", "--build-id", "--hash-style=gnu")
             if rng.random() < 0.25]
     more += rng.choice([[], ["-z", "now"], ["-z", "norelro"], ["-z", "relro"]])
+    if seed >= PLACED:
+        (folder/"layout.ld").write_text(placed(seed, names, mode))
+        more += ["-T", "layout.ld"]
     if rng.random() < 0.5:
         return [*mode, *more, *inputs]
     return [*mode, *more, *unusual(rng, names, folder, mode), *grouped(rng, inputs, folder)]
@@ -311,6 +405,72 @@ def grouped(rng, inputs, folder):
     return inputs
 
 
+def altered(text):
+    """Scripts that ask for something else: another address, order, gap, or value of a name."""
+    lines = text.splitlines()
+    out = {"address": re.sub(r"^\. = (0x[0-9a-f]+) ", lambda m: f". = {int(m[1], 16)+0x1000:#x} ", text, flags=re.M)}
+    at = {name: next((i for i, line in enumerate(lines) if line.startswith(name+" :")), None) for name in (".dynamic", ".data", ".text")}
+    if at[".dynamic"] is not None:
+        swapped = list(lines)
+        swapped[at[".dynamic"]], swapped[at[".data"]] = lines[at[".data"]], lines[at[".dynamic"]]
+        out["order"] = "\n".join(swapped)+"\n"
+    out["gap"] = text.replace(".text : {", ".text : { . = . + 64;").replace(".text : ALIGN(64) {", ".text : ALIGN(64) { . = . + 64;")
+    return out
+
+
+def filled(name, headers):
+    """Whether `readelf -S` shows a section of this name with contents."""
+    return re.search(rf"\] {re.escape(name)} +\S+ +[0-9a-f]+ [0-9a-f]+ 0*[1-9a-f]", headers)
+
+
+def damaged(folder, link):
+    """Files that do not fit `layout.ld`: links with another script, and changed copies of Bald's file."""
+    text = (folder/"layout.ld").read_text()
+    rows = [line.split("\t") for line in (folder/"bald.parts").read_text().splitlines()]
+    size = lambda name: sum(int(r[3]) for r in rows if r[1] == name)
+    others = {}
+    if size(".data") and any(r[1].startswith(".data.") and int(r[3]) for r in rows):
+        others["hole"] = text.replace("*(.data .data.*)", "*(.data) . = . + 4096; *(.data.*)")
+    sections = subprocess.run(["readelf", "-lSW", "bald"], cwd=folder, text=True, capture_output=True).stdout
+    # A section that the script does not name could also stand behind the start of the page.
+    before = text[:text.find("\n.tdata :")]
+    named = lambda text, names: any(f"\n{name} :" in text and filled(name, sections) for name in names)
+    if named(text, (".tdata", ".init_array", ".fini_array", ".dynamic", ".got", ".data")) and named(before, (".rodata", ".rodata.str", ".eh_frame", ".eh_frame_hdr", ".sframe", ".gcc_except_table")):
+        others["page"] = re.sub(r"^\. = (ALIGN\(CONSTANT\(MAXPAGESIZE\)\)|DATA_SEGMENT_ALIGN\(.*\));(?=\n\.tdata)", ". = ALIGN(16);", text, flags=re.M)
+    for what, other in others.items():
+        if other != text:
+            (folder/"other.ld").write_text(other)
+            if link(what).returncode == 0 and (folder/what).read_bytes() != (folder/"bald").read_bytes():
+                yield what
+    good = bytearray((folder/"bald").read_bytes())
+    # Every segment can be written.
+    out, first = bytearray(good), int.from_bytes(good[32:40], "little")
+    for at in range(first, first+56*int.from_bytes(good[56:58], "little"), 56):
+        if int.from_bytes(good[at:at+4], "little") == 1:
+            out[at+4] |= 2
+    pages = "ALIGN(CONSTANT(MAXPAGESIZE));\n.tdata" in text and size(".data.rel") and re.search(r"^   \d\d .* \.rodata\S* ", sections, re.M) and " .data " in sections
+    if pages and not re.search(r"^   \d\d .* (\.data|\.dynamic) .*\.rodata", sections, re.M):
+        (folder/"writable").write_bytes(out)
+        yield "writable"
+    # A segment on the page of the one before comes from another place in the file.
+    heads = [(at, *(int.from_bytes(good[at+k:at+k+8], "little") for k in (8, 16, 40))) for at in range(first, first+56*int.from_bytes(good[56:58], "little"), 56)
+             if int.from_bytes(good[at:at+4], "little") == 1]
+    for (_, _, start, size), (at, offset, place, _) in zip(heads, heads[1:]):
+        if (start+size-1)//4096 == place//4096 and offset >= 4096 or (start+size-1)//4096 == place//4096 and len(good) > offset+4096+size:
+            out = bytearray(good)
+            out[at+8:at+16] = (offset-4096 if offset >= 4096 else offset+4096).to_bytes(8, "little")
+            (folder/"offset").write_bytes(out)
+            yield "offset"
+            break
+    # Another number in front of the first section of the data.
+    row = re.search(r"\] \.data +PROGBITS +(\S+) (\S+) (\S+)", sections)
+    if row and re.search(r"^\.data : \{ (BYTE|SHORT|LONG|QUAD)", text, re.M) and "SIZEOF(" not in text:
+        out = bytearray(good)
+        out[int(row[2], 16)] ^= 1
+        (folder/"bytes").write_bytes(out)
+        yield "bytes"
+
+
 def check(job):
     seed, tools, root = job
     folder = root/str(seed)
@@ -318,7 +478,11 @@ def check(job):
     args = scenario(seed, folder, indirect=True)
     accepted, errors = [], {}
     for label, command in {"gnu": [tools["gnu"]], "bald": [tools["bald"], "--flavor", "ld.bfd"], "own": [tools["own"]]}.items():
-        p = subprocess.run([*command, *args, "-o", label], cwd=folder, text=True, capture_output=True, timeout=60)
+        # With a script, the search for sections needs the linker's map.
+        mapped = seed >= PLACED and label != "own"
+        p = subprocess.run([*command, *args, "-o", label, *(["-Map", f"{label}.map"] if mapped else [])], cwd=folder, text=True, capture_output=True, timeout=60)
+        if p.returncode == 0 and mapped:
+            (folder/f"{label}.parts").write_text(parts((folder/f"{label}.map").read_text()))
         if p.returncode == 0:
             accepted.append(label)
         else:
@@ -332,16 +496,51 @@ def check(job):
             accepted, files = ["outside"], []
         # With another entry point, nobody applies the relocations of a static program.
         if "-e" in args:
-            rows = [re.sub("^unknown (\\w+): the program does not apply its relocations", r"means \1", row) for row in rows]
+            rows = [re.sub("^(unknown (\\w+): the program does not apply its relocations|differs (\\w+): startup relocations$)", lambda m: f"means {m[2] or m[3]}", row) for row in rows]
+        # Without a script, our linker refuses a program whose relocations nothing applies. GNU ld and Bald collect the startup code if the script has no ENTRY.
+        if "-T" in args and ("differs own: startup relocations" in rows or "--gc-sections" in args and "ENTRY" not in (folder/"layout.ld").read_text()):
+            rows = [re.sub("^differs (\\w+): startup relocations$", r"means \1", row) for row in rows]
+        # `--defsym extra=n` keeps an --as-needed library that defines `n` only in our linker.
+        if "--as-needed" in args and any(a.startswith(("extra=", "moved=")) for a in args) and "own" in files:
+            libraries = {label: subprocess.run(["readelf", "-dW", label], cwd=folder, text=True, capture_output=True).stdout.count("(NEEDED)") for label in files}
+            for label in [label for label in files if libraries[label] != libraries["own"]]:
+                rows = [row for row in rows if f" {label}: " not in row and not row.endswith(f" {label}")]
+                files.remove(label)
         # Such a file is right, but the proof about the short description does not cover it.
         rows = [re.sub("^differs (\\w+): unusual .*", r"means \1", row) for row in rows]
-        if any(gnu_fault(args, row) for row in rows):
-            rows = [row for row in rows if not gnu_fault(args, row)]
+        script = (folder/"layout.ld").read_text() if "-T" in args else ""
+        # GNU ld chooses the addresses before its own tables have their last size, and some even vanish. That leaves a few bytes in front of the next section or name.
+        gap = next((m for row in rows if (m := re.match(
+            r"differs gnu: .*script \((?:section \S+ at \D*(\d+)\D*, from|\S+ is \(some (\d+)\), not \(some) (\d+)\)", row))), None)
+        shrunk = "gnu" in files and gap and any(name in (".sframe", ".eh_frame") and int(at, 16)+int(size, 16) in range(int(gap[3]), int(gap[3])+8) for name, at, size in re.findall(
+            r"\] (\S+) +\S+ +(\S+) \S+ (\S+)", subprocess.run(["readelf", "-SW", folder/"gnu"], text=True, capture_output=True).stdout))
+        gone = next((m for row in rows if (m := re.match(r"differs gnu: .*script \(section \S+ at none, from \d+\)", row))), None)
+        if "gnu" in files and (shrunk or gone or gap and 0 < abs(int(gap[1] or gap[2])-int(gap[3])) <= 64):
+            rows = [row for row in rows if not row.startswith("differs gnu: ")]
+            files.remove("gnu")
+        if any(gnu_fault(args, row, script) for row in rows):
+            rows = [row for row in rows if not gnu_fault(args, row, script)]
             files.remove("gnu")
             accepted.append("(gnu wrong)")
         problems += [row for row in rows if not row.startswith("means")] if len(rows) == len(files) else [p.stderr.strip()[:200]]
         if "bald" in errors and accepted != ["outside"]:
             problems.append(f"Bald refuses: {errors['bald']}")
+        # The same file is no run of another script.
+        if "-T" in args and "bald" in accepted and not problems and seed % 4 == 0:
+            loaded = subprocess.run(["readelf", "-lSW", "bald"], cwd=folder, text=True, capture_output=True).stdout
+            for what, text in altered((folder/"layout.ld").read_text()).items():
+                needed = {"address": [], "order": [".dynamic", ".data"], "gap": [".text"]}[what]
+                if "  LOAD  " in loaded and all(filled(name, loaded) for name in needed):
+                    (folder/"other.ld").write_text(text)
+                    p = subprocess.run([tools["checker"], "bald", "--", *[{"layout.ld": "other.ld"}.get(a, a) for a in args]], cwd=folder, text=True, capture_output=True, timeout=60)
+                    if not re.search("^(differs bald: .*script|unknown bald: )", p.stdout):
+                        problems.append(f"accepted with another {what}: {(p.stdout+p.stderr).strip()[:200]}")
+        if seed >= STORED and "bald" in accepted and not problems:
+            for name in damaged(folder, lambda out: subprocess.run([tools["bald"], "--flavor", "ld.bfd", *[{"layout.ld": "other.ld"}.get(a, a) for a in args], "-o", out, "-Map", f"{out}.map"],
+                                                                   cwd=folder, text=True, capture_output=True, timeout=60)):
+                (folder/f"{name}.parts").write_text(parts((folder/f"{name}.map").read_text()) if (folder/f"{name}.map").exists() else (folder/"bald.parts").read_text())
+                p = subprocess.run([tools["checker"], name, "--", *args], cwd=folder, text=True, capture_output=True, timeout=60)
+                accepted.append(name) if re.search(f"^(differs|unknown) {name}: ", p.stdout) else problems.append(f"accepts {name}: {(p.stdout+p.stderr).strip()[:200]}")
     elif errors["own"].endswith(": startup relocations") and not {"-shared", "-pie"} & set(args):
         pass  # Nothing calls the resolvers, neither a loader nor the program.
     elif "does not mean" in errors["own"] or "internal error" in errors["own"]:
@@ -360,14 +559,16 @@ def main():
     parser.add_argument("--verbose", action="store_true", help="also print why a linker refuses what another one links")
     args = parser.parse_args()
     tools = {"checker": args.checker.resolve(), "own": args.linker.resolve(), "bald": args.bald.resolve(), "gnu": shutil.which("ld.bfd")}
-    totals, bad = Counter(), 0
+    totals, damage, bad = Counter(), Counter(), 0
     with tempfile.TemporaryDirectory() as root, ThreadPoolExecutor(os.cpu_count()) as pool:
         for seed, command, accepted, problems, errors in pool.map(check, [(s, tools, Path(root)) for s in range(args.seed, args.seed+args.count)]):
-            totals[accepted] += 1
+            for name in accepted.split("+"):
+                damage[name] += name in ("hole", "page", "writable", "offset", "bytes")
+            totals["+".join(name for name in accepted.split("+") if name not in damage or not damage[name])] += 1
             if problems or args.verbose and errors and accepted != "none":
                 print(seed, " ".join(command), *problems, *(f"[{k}: {v}]" for k, v in errors.items()), sep="\n    ", flush=True)
             bad += bool(problems)
-    print(dict(totals))
+    print(dict(totals), "refused:", dict(+damage))
     require(not bad, f"{bad} problems")
 
 

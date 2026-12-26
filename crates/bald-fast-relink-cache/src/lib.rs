@@ -9,6 +9,7 @@ pub mod retry;
 use retry::ReplaceRetry;
 pub mod manifest;
 
+use bald_fast_relink_noted::Noted;
 use bald_fast_relink_plan::input::{Candidate, CandidateKind, FileCheck, InputManifest};
 use bald_fast_relink_plan::{
     CacheUpdatePlan, ChangedInput, FastPatchPlan, FastRelinkMiss, FastVerdict, ForeignVerdict, NullUpdatePlan,
@@ -81,20 +82,7 @@ pub fn fast_relink_declining<'arg: 'r, 'link: 'r, 'r>(
             file.and_then(|file| unsafe { memmap2::Mmap::map(&file) }.ok())
         })
     };
-    let reads = inspect::Reads {
-        digests: cache.probe_digests(),
-        limit,
-        map: false,
-        map_medium: false,
-        requires_patch_entry: true,
-        fixed_macho_inputs: None,
-        max_files: FAST_RELINK_POLICY.patch_count_limit(),
-        rebuilt_limit: None,
-        cost: None,
-        rebuilt_most: usize::MAX,
-        sizes_unchanged: false,
-        null_only: false,
-    };
+    let reads = in_place_reads(cache, limit);
     let proved = {
         prove(
             par,
@@ -157,20 +145,7 @@ pub fn null_relink<'arg>(
     current_direct_inputs: &dyn Fn() -> Vec<&'arg str>,
     changed: FastRelinkMiss,
 ) -> Result<NullUpdatePlan, FastRelinkMiss> {
-    let reads = inspect::Reads {
-        digests: cache.probe_digests(),
-        limit: FAST_RELINK_POLICY.max_rehash_bytes(),
-        map: false,
-        map_medium: false,
-        requires_patch_entry: true,
-        fixed_macho_inputs: None,
-        max_files: FAST_RELINK_POLICY.patch_count_limit(),
-        rebuilt_limit: None,
-        cost: None,
-        rebuilt_most: usize::MAX,
-        sizes_unchanged: false,
-        null_only: false,
-    };
+    let reads = in_place_reads(cache, FAST_RELINK_POLICY.max_rehash_bytes());
     prove::<std::convert::Infallible>(
         par,
         cache,
@@ -206,7 +181,39 @@ pub fn replace_relink<'arg>(
     cache: CacheRead<'_>,
     current_direct_inputs: &dyn Fn() -> Vec<&'arg str>,
 ) -> ForeignVerdict {
-    foreign_relink_within(par, cache, current_direct_inputs, replace_reads(cache))
+    let noted = noted(cache);
+    let of = inspect::Reads { noted: noted.as_ref(), ..replace_reads(cache) };
+    foreign_relink_within(par, cache, current_direct_inputs, of)
+}
+
+/// What the in-place patch reads of the changed inputs: up to `limit` bytes of them.
+fn in_place_reads(cache: CacheRead<'_>, limit: u64) -> inspect::Reads<'_> {
+    inspect::Reads {
+        digests: cache.probe_digests(),
+        limit,
+        map: false,
+        map_medium: false,
+        requires_patch_entry: true,
+        fixed_macho_inputs: None,
+        max_files: FAST_RELINK_POLICY.patch_count_limit(),
+        rebuilt_limit: None,
+        cost: None,
+        noted: None,
+        rebuilt_most: usize::MAX,
+        sizes_unchanged: false,
+        null_only: false,
+    }
+}
+
+/// What tells the re-placing patch, as it reads a build's libraries, that they changed too much.
+fn noted<'l>(cache: CacheRead<'l>) -> Option<Noted<'l>> {
+    let reads = replace_reads(cache);
+    Some(Noted::new(
+        cache.cache_path()?,
+        cache.loaded()?,
+        (reads.rebuilt_limit?, reads.cost),
+        bald_elf_replace_old::stable,
+    ))
 }
 
 fn replace_reads(cache: CacheRead<'_>) -> inspect::Reads<'_> {
@@ -249,7 +256,9 @@ pub fn foreign_relink_manifest(
 ) -> Result<(CacheUpdatePlan, Vec<ChangedInput>), FastRelinkMiss> {
     let loaded = cache.loaded().ok_or(FastRelinkMiss::CacheUnavailable)?;
     // Only the ELF re-placing patch proves a manifest of its own.
-    prove_inputs(par, cache, loaded, manifest, replace_reads(cache), false, &inspect::new_bytes())
+    let noted = noted(cache);
+    let reads = inspect::Reads { noted: noted.as_ref(), ..replace_reads(cache) };
+    prove_inputs(par, cache, loaded, manifest, reads, false, &inspect::new_bytes())
         .map(|(plan, files)| (plan.into_update(), files))
         .map_err(|refused| refused.miss)
 }
@@ -285,6 +294,7 @@ fn foreign_reads<'a, 'link: 'a>(
         max_files: FAST_RELINK_POLICY.max_foreign_patch_files(),
         rebuilt_limit: None,
         cost: None,
+        noted: None,
         rebuilt_most: usize::MAX,
         sizes_unchanged: false,
         null_only: false,

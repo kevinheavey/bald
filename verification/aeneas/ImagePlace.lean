@@ -1,10 +1,10 @@
-import InputCacheImage
+import InputCacheWriter
 import CacheBytes
 
 /-! Where a cache file keeps the tables of each input: one after the other, none on another. -/
 open Aeneas Aeneas.Std Result
 namespace ImagePlace
-open CacheImage CacheFields CacheWrites CacheBytes bald_input_cache_image
+open CacheImage CacheFields CacheWrites CacheBytes bald_input_cache_writer bald_input_cache_writer.bald_input_cache_image
 set_option linter.unusedSimpArgs false
 variable {σ : Type} [Foreign σ]
 

@@ -2,6 +2,7 @@
 //! image info and class names.
 use bald_test_support_base::bald_executable;
 use bald_test_support_host_tools::skip_unless;
+use bald_test_support_incremental::PATCHES_MACHO;
 use bald_test_support_macho::macho::{have_tools, nm_has, objdump};
 use std::process::Command;
 
@@ -62,7 +63,7 @@ fn a_selector_a_patch_adds_leaves_the_others_and_keeps_its_symbol() {
             for value in [2, 3] {
                 compile("edit", &edit(true, value));
                 let log = link();
-                assert!(log.contains("patch-link:"), "{arch}, {length}: {log}");
+                assert_eq!(log.contains("patch-link:"), PATCHES_MACHO, "{arch}, {length}: {log}");
                 let out = dir.join("out");
                 let references = objdump(&["--macho", "--section=__DATA,__objc_selrefs"], &out);
                 for name in ["first", "second"] {
@@ -120,7 +121,8 @@ fn selectors_a_patch_adds_leave_the_edited_objects_own_reference() {
                 .args(["first.o", "edit.o", "objc.tbd", "-o", "out"])
                 .env("BALD_CACHE", bald_test_support_incremental::cache(dir, false));
             let log = bald_test_support_incremental::checked(&mut command);
-            assert_eq!(log.contains("patch-link:"), !added.is_empty(), "{arch}, {added:?}: {log}");
+            let patches = PATCHES_MACHO && !added.is_empty();
+            assert_eq!(log.contains("patch-link:"), patches, "{arch}, {added:?}: {log}");
             let references = objdump(&["--macho", "--section=__DATA,__objc_selrefs"], &dir.join("out"));
             let mut found: Vec<&str> = (references.lines())
                 .filter(|line| line.contains("__TEXT:"))
@@ -238,7 +240,7 @@ fn a_patch_keeps_the_merged_image_info_and_finds_class_names() {
                 compile(edited, flags, &format!("{call} _third\n").repeat(calls));
                 let log = link();
                 let case = format!("{arch}, {first:#x}, {second:#x}, {edited}, {calls}");
-                assert_eq!(log.contains("patch-link:"), patches, "{case}: {log}");
+                assert_eq!(log.contains("patch-link:"), patches && PATCHES_MACHO, "{case}: {log}");
                 assert_eq!(info(), before, "{case}");
                 let names = objdump(&["--macho", "--section=__TEXT,__cstring"], &dir.join("out"));
                 assert!(names.contains(&format!("Class_{edited}")), "{case}: {names}");

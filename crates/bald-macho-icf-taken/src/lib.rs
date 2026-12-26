@@ -106,7 +106,10 @@ pub fn find(par: &bald_par::Par, objects: &[MachoObject], object_names: &ObjectN
     // Each object's rows only read that object: the names it refers to or
     // defines, then its atoms.
     let rows: Vec<Noted> = (par.iter(objects).enumerate()).map(|(oi, object)| scan(object, oi, object_names)).collect();
-    let count = rows.iter().flat_map(|(names, _)| names).map(|(name, _)| name.index() + 1).max().unwrap_or(0);
+    let count = (par.iter(&rows))
+        .filter_map(|(names, _)| names.iter().map(|(name, _)| name.index() + 1).max())
+        .max()
+        .unwrap_or(0);
     let names: Vec<AtomicU8> = (0..count).map(|_| AtomicU8::new(0)).collect();
     let atoms = (par.into_iter(rows))
         .map(|(noted, atoms)| {
@@ -121,8 +124,15 @@ pub fn find(par: &bald_par::Par, objects: &[MachoObject], object_names: &ObjectN
 
 fn scan(object: &MachoObject, oi: usize, object_names: &ObjectNames) -> Noted {
     let mut atoms = vec![0u8; object.sections.len()];
-    let mut symbols = vec![0u8; object.symbols.len()];
-    for section in object.sections.iter().filter(|section| !describes(section)) {
+    // Most objects refer to nothing but symbols, and parsing noted those.
+    let noted = object.references.only_to_symbols();
+    let mut symbols = if noted {
+        (0..object.symbols.len()).map(|symbol| u8::from(object.references.observed(symbol)) * REFERENCED).collect()
+    } else {
+        vec![0u8; object.symbols.len()]
+    };
+    let sections = if noted { &[] } else { object.sections.as_slice() };
+    for section in sections.iter().filter(|section| !describes(section)) {
         for r in section.relocs.iter().filter(|r| !unobserved(object, r)) {
             if r.is_extern() {
                 if let Some(bits) = symbols.get_mut(r.symbolnum() as usize) {

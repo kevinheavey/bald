@@ -27,7 +27,7 @@ theorem spread {n v m : Nat} (le : CoreLink.Layout.alignUp n 4096 ≤ v) : CoreL
 its relocations. -/
 theorem alone_of {b : ByteArray} (opened : File.open b c.places.startup = .ok c.file) (loaded : c.loaded = false) (kind : c.view.kind = 2 ∨ c.view.kind = 3)
     (pages : c.pages = true) (headers : c.headers = true) (applied : c.applied = true) (fillable : c.fillable = true) (requests : c.requests = true)
-    (low : c.low = true) (counted : c.started = true) (movable : c.movable = true) (alone : ∀ k, c.plan.libraryRow k = none) :
+    (low : c.low = true) (counted : c.started = true) (movable : c.movable = true) (alone : ∀ k, c.plan.libraryRow k = none) (plain : c.options.script = none) :
     (∀ β, Fit c β → Alone c β) ∧ c.bytes = b := by
   -- The file is read from its bytes.
   obtain ⟨read,bytes⟩ : View.read b .x86 c.places.startup = .ok c.view ∧ c.bytes = b := by
@@ -156,7 +156,7 @@ theorem alone_of {b : ByteArray} (opened : File.open b c.places.startup = .ok c.
       simp only [List.contains_cons,List.contains_nil,Bool.or_false,Bool.or_eq_true,beq_iff_eq] at this
       exact this.symm.imp id fun h => ⟨two,h⟩
   obtain ⟨codes,writes,resolves⟩ := entries
-  refine ⟨fun β fit => ⟨reads,loads,codes,writes,shared,?_,fun two => ?_,fun two => ?_,fit.1,fit.2.1,fit.2.2⟩,rfl⟩
+  refine ⟨fun β fit => ⟨reads,loads,codes,writes,shared,plain,?_,fun two => ?_,fun two => ?_,fit.1,fit.2.1,fit.2.2⟩,rfl⟩
   · intro k
     unfold Case.dynamic SystemLink.Plan.dynamic
     have none_ := alone k

@@ -68,7 +68,7 @@ impl<'a> RelocationOptions<'a> {
         &self,
         object: &'s bald_coff::CoffObject<'_>,
         input: InputSectionRef,
-        roles: &'s [Option<bald_pe_comdat::Comdat<'s>>],
+        roles: &'s [Option<bald_pe_comdat::Comdat>],
     ) -> Option<SectionProof<'a, 's>> {
         let si = input.section().index();
         Some(SectionProof {
@@ -90,8 +90,8 @@ pub struct SectionProof<'a, 's> {
     targets: &'a InteriorTargets,
     machine: u16,
     source: &'s [u8],
-    symbols: &'s [bald_coff_types::Symbol],
-    roles: &'s [Option<bald_pe_comdat::Comdat<'s>>],
+    symbols: &'s bald_coff_index::symbols::Symbols<'s>,
+    roles: &'s [Option<bald_pe_comdat::Comdat>],
     input: InputSectionRef,
     unwind: bool,
     shared: Option<bool>,
@@ -120,8 +120,8 @@ impl SectionProof<'_, '_> {
         if own && self.unwind {
             return;
         }
-        let private =
-            own && self.symbols[relocation.symbol.index()].storage_class != bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL;
+        let private = own
+            && self.symbols.at(relocation.symbol.index()).storage_class != bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL;
         if private {
             // One data dependency proves the object must not retain a shared
             // contribution. Avoid recording every relocation to the same pool.
@@ -156,7 +156,7 @@ impl SectionProof<'_, '_> {
     }
 }
 
-fn shareable(roles: &[Option<bald_pe_comdat::Comdat<'_>>], mut si: usize) -> bool {
+fn shareable(roles: &[Option<bald_pe_comdat::Comdat>], mut si: usize) -> bool {
     for _ in 0..roles.len() {
         match roles[si] {
             Some(bald_pe_comdat::Comdat::Leader { selection, .. }) => {

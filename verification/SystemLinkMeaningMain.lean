@@ -1,5 +1,6 @@
 import SystemLinkMeaningMap
 import ShortConditions
+import SystemLinkMeaningScriptFind
 import LinkReferenceCommand
 import LinkReferenceUnfold
 import LinkReferenceSystemLimits
@@ -15,10 +16,10 @@ namespace SystemLink.Meaning
 open LinkReference LinkReference.Command
 
 /-- The places in a file, and the sections that it has besides the program. The search comes first. If the file does not mean
-the program there, `FILE.parts` can have the sections of the linker's map. -/
-def locate (x : Image) (p : Selection) (freedom : Compare.Freedom) (path : String) (b : ByteArray) : IO (Result (Places × List Section)) := do
+the program there, `FILE.parts` can have the sections of the linker's map. With `mapped`, only the map counts. -/
+def locate (x : Image) (p : Selection) (freedom : Compare.Freedom) (path : String) (b : ByteArray) (mapped : Bool := false) : IO (Result (Places × List Section)) := do
   let searched : Result Places := do return found (← Compare.run (Compare.unloaded x b) b freedom) p
-  if let .ok w := searched then if let .ok [] := failures p w b then return .ok (w,[])
+  if !mapped then if let .ok w := searched then if let .ok [] := failures p w b then return .ok (w,[])
   let parts := path ++ ".parts"
   if !(← System.FilePath.pathExists parts) then return searched.map (·,[])
   let parts := Parts.read (← IO.FS.readFile parts)
@@ -32,16 +33,30 @@ def locate (x : Image) (p : Selection) (freedom : Compare.Freedom) (path : Strin
 /-- The conditions that fail. If there are none, also those under which the short description follows. -/
 def failuresOr (p : Selection) (w : Places) (b : ByteArray) (extra : List Section := []) : Result (List String) := do
   let failed ← failures p w b extra
+  let c : Case := ⟨p.grown extra,w,← File.open b w.startup⟩
+  if let some src := p.options.script then
+    if !Plain src then return failed
+    match c.courseOf src b with
+    | .error e => return failed ++ [s!"script ({e})"]
+    | .ok run => return ← failuresOf p src w run b extra
   if !failed.isEmpty then return failed
-  return (Case.unusual ⟨p.grown extra,w,← File.open b w.startup⟩).map ("unusual "++·)
+  return (Case.unusual c).map ("unusual "++·)
 
 def judge (x : Image) (p : Selection) (freedom : Compare.Freedom) (path : String) : IO (Result (List String)) := do
+  -- The search looks for constants in memory that the program can write, too. The check decides whether they may be there.
+  let wide := {p with mixed := [(0,2^64)]}
   if path == "own" then
     return do
       let b ← x.emit
       failuresOr p (ofLayout x p (← View.read b x.machine x.startup) b) b
   let b ← IO.FS.readBinFile path
-  return (← locate x p freedom path b) >>= fun (w,extra) => failuresOr p w b extra
+  let judged := fun (r : Result (Places × List Section)) => r >>= fun (w,extra) => failuresOr p w b extra
+  let first := judged (← locate x wide freedom path b)
+  -- What a script says is about all sections in the file, and a map has them.
+  if p.options.script.isSome && !(first matches .ok []) then
+    let second := judged (← locate x wide freedom path b true)
+    if second matches .ok [] then return second
+  return first
 
 /-- Copies of one file with some damage, at the places of that file, so that the statement itself has to refuse them. -/
 def judgeCopies (x : Image) (p : Selection) (freedom : Compare.Freedom) (good : String) (paths : List String) : IO (List (String × Result (List String))) := do

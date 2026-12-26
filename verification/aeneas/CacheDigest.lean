@@ -4,7 +4,7 @@ import CacheWrites
 a digest into none. -/
 open Aeneas Aeneas.Std Result
 namespace CacheDigest
-open CacheImage CacheFields CacheWrites bald_input_cache_format
+open CacheImage CacheFields CacheWrites bald_input_cache_writer bald_input_cache_writer.bald_input_cache_format
 open bald_cache_output_identity (OutputDigest)
 set_option linter.unusedSimpArgs false
 

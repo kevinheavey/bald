@@ -5,6 +5,7 @@ use bald_arithmetic::checked_align_up;
 use bald_coff::CoffObject;
 use bald_coff_types::{IMAGE_SCN_CNT_CODE, IMAGE_SCN_CNT_UNINITIALIZED_DATA};
 use bald_par::Par;
+use bald_pe_placements::Placements;
 use bald_pe_write_plan::OutSec;
 use bald_pe_write_prepare::{MergedSection, Prepared};
 use bald_pe_write_types::{CommonAlignment, OutputSectionId};
@@ -49,6 +50,7 @@ fn apply_impl<const BATCH: bool>(
     prepared.merged = vec![None; prepared.outsecs.len()];
     // Keep zero storage last, as for ordinary merges.
     rules.sort_by_key(|(from, _)| *from == b".bss");
+    let mut holders = Holders::default();
     for (from, to) in rules {
         let first = prepared.out_index.get(from).copied().or_else(|| {
             prepared.outsecs.iter().position(|section| section.name == from).map(OutputSectionId::from_usize_unchecked)
@@ -102,7 +104,7 @@ fn apply_impl<const BATCH: bool>(
             let (source_align, source_size, source_raw, source_chars) =
                 (section.align, section.size, section.has_raw, section.chars);
             let source_initialized = section.raw_size();
-            if repack_native(par, prepared, objects, source, destination, common_alignment)? {
+            if repack_native(par, prepared, objects, &mut holders, (source, destination), common_alignment)? {
                 continue;
             }
             let target = &mut prepared.outsecs[destination.index()];
@@ -127,6 +129,7 @@ fn apply_impl<const BATCH: bool>(
                     }
                     Ok(())
                 })?;
+                holders = Holders::default();
             }
             if from == b".tls" && offset != 0 {
                 prepared.merged_tls.get_or_insert(source);
@@ -139,7 +142,13 @@ fn apply_impl<const BATCH: bool>(
     // O(sources * contributions), even for contributions that never move.
     if BATCH && prepared.merged.iter().any(Option::is_some) {
         let merged = &prepared.merged;
-        par.iter_mut(&mut prepared.placements).try_for_each(|placements| -> Result<()> {
+        let sources: Vec<_> =
+            merged.iter().enumerate().filter(|(_, merged)| merged.is_some()).map(|(id, _)| id).collect();
+        let holders = holders.of(par, &prepared.placements);
+        par.iter_mut(&mut prepared.placements).zip(holders).try_for_each(|(placements, holds)| -> Result<()> {
+            if !sources.iter().any(|&source| *holds & Holders::bit(source) != 0) {
+                return Ok(());
+            }
             let mut overflows = false;
             placements.for_each_kept(|_, placement| {
                 while let Some(merged) = merged[placement.out.index()] {
@@ -166,6 +175,28 @@ fn apply_impl<const BATCH: bool>(
     Ok(())
 }
 
+/// Which output sections each object may have contributions in: a bit for
+/// each, shared by those 64 apart. Most sources of a merge, such as the import
+/// tables or TLS, have few of a large link's millions of contributions.
+#[derive(Default)]
+struct Holders(Vec<u64>);
+
+impl Holders {
+    fn bit(output: usize) -> u64 {
+        1 << (output % 64)
+    }
+
+    /// By object; read from the placements the first time.
+    fn of(&mut self, par: &Par, placements: &[Placements]) -> &mut [u64] {
+        if self.0.len() != placements.len() {
+            self.0 = (par.iter(placements))
+                .map(|places| places.kept().fold(0, |bits, (_, place)| bits | Self::bit(place.out.index())))
+                .collect();
+        }
+        &mut self.0
+    }
+}
+
 // The uniform-offset fast path is exact when the destination already meets
 // the source alignment. Only a misaligned native-only source needs repacking.
 // Traditional import plans also own reserved bytes between native chunks;
@@ -174,8 +205,8 @@ fn repack_native(
     par: &Par,
     prepared: &mut Prepared<'_>,
     objects: &[CoffObject<'_>],
-    source: OutputSectionId,
-    destination: OutputSectionId,
+    holders: &mut Holders,
+    (source, destination): (OutputSectionId, OutputSectionId),
     common_alignment: CommonAlignment,
 ) -> Result<bool> {
     let src = &prepared.outsecs[source.index()];
@@ -189,13 +220,16 @@ fn repack_native(
     {
         return Ok(false);
     }
+    let holders = holders.of(par, &prepared.placements);
+    let holds = |holds: u64| holds & Holders::bit(source.index()) != 0;
     // The first contribution at offset 0, in input order, searched in
     // parallel.
-    let first = par.iter(objects).zip(&prepared.placements).find_map_first(|(object, places)| {
-        (places.kept())
-            .find(|(_, place)| !place.folded && place.out == source && place.off == 0)
-            .map(|(si, _)| object.sections[si].characteristics)
-    });
+    let first =
+        par.iter(objects).zip(&prepared.placements).zip(&*holders).find_map_first(|((object, places), &bits)| {
+            (places.kept().take_while(|_| holds(bits)))
+                .find(|(_, place)| !place.folded && place.out == source && place.off == 0)
+                .map(|(si, _)| object.sections[si].characteristics)
+        });
     if first.is_some_and(|characteristics| bald_coff_types::align_of_characteristics(characteristics) >= src.align) {
         return Ok(false);
     }
@@ -208,19 +242,21 @@ fn repack_native(
     }
     // The source's contributions in input order, gathered in parallel
     // (serially, 70 ms of Chromium's millions of placements).
-    let mut chunks: Vec<Chunk> = (par.iter(objects).zip(&prepared.placements).enumerate())
-        .flat_map_iter(|(oi, (object, places))| {
-            (places.kept()).filter(|(_, place)| !place.folded && place.out == source).map(move |(si, place)| {
-                let header = &object.sections[si];
-                let raw = header.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA == 0;
-                Chunk {
-                    old: place.off,
-                    align: bald_coff_types::align_of_characteristics(header.characteristics),
-                    size: u64::from(header.contribution_size()),
-                    raw,
-                    input: Some((oi, si)),
-                }
-            })
+    let mut chunks: Vec<Chunk> = (par.iter(objects).zip(&prepared.placements).zip(&*holders).enumerate())
+        .flat_map_iter(|(oi, ((object, places), &bits))| {
+            (places.kept().take_while(move |_| holds(bits)))
+                .filter(|(_, place)| !place.folded && place.out == source)
+                .map(move |(si, place)| {
+                    let header = &object.sections[si];
+                    let raw = header.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA == 0;
+                    Chunk {
+                        old: place.off,
+                        align: bald_coff_types::align_of_characteristics(header.characteristics),
+                        size: u64::from(header.contribution_size()),
+                        raw,
+                        input: Some((oi, si)),
+                    }
+                })
         })
         .collect();
     if prepared.common_out == Some(source) {
@@ -276,7 +312,8 @@ fn repack_native(
         }
         cursor = cursor.checked_add(chunk.size).context("merged native chunk size overflows")?;
     }
-    par.iter_mut(&mut prepared.placements).for_each(|places| {
+    par.iter_mut(&mut prepared.placements).zip(holders).filter(|(_, bits)| holds(**bits)).for_each(|(places, bits)| {
+        *bits |= Holders::bit(destination.index());
         places.for_each_kept(|_, place| {
             if place.out == source
                 && let Some(&offset) = offsets.get(&place.off)

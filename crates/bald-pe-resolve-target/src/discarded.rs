@@ -19,7 +19,7 @@ pub(super) fn resolve(
     let Some(Comdat::Leader { key, .. } | Comdat::LocalOnly { key }) = context.comdats.get(si)? else {
         return None;
     };
-    let definition = context.definitions.get(key)?;
+    let definition = context.definitions.get(key.name(object))?;
     let (oi, sym) = definition.source()?;
     let selected = context.objects.get(oi)?;
     let winner = selected.symbols.get(sym)?;

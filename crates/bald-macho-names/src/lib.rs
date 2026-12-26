@@ -34,7 +34,7 @@ pub struct NameId(u32);
 
 impl NameId {
     #[inline]
-    const fn from_usize_unchecked(value: usize) -> Self {
+    pub const fn from_usize_unchecked(value: usize) -> Self {
         debug_assert!(value <= u32::MAX as usize);
         Self(value as u32)
     }

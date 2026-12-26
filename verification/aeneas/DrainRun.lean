@@ -72,6 +72,8 @@ structure Built (a : Archives) (t : Table) : Prop where
   /-- `dup` marks a name that two members of one archive have. -/
   twins : ∀ k e, a.entry k = some e → e.dup = ok false → ∀ i j, Gives a k i → Gives a k j → starts a i = starts a j → i = j
   order : t.order = a.base.order
+  /-- What the shared libraries define is known from the start. -/
+  shared : ∀ k e, a.entry k = some e → (SeedNeeds.Unshared a.base e ↔ SeedNeeds.Unshared t e)
   steady : ∀ k e (i : Std.Usize) p, a.entry k = some e → a.file i.val = some p → t.pick e i = a.base.pick e i
 
 /-- The ranks of the table give the places of the command. -/
@@ -434,9 +436,9 @@ def Several (a : Archives) (k : Nat) : Prop := ∃ e, a.entry k = some e ∧ Pro
 def Appends (a : Archives) (t : Table) (flags : Slice Bool) (own : Owners) (i : Std.Usize) (o : Object) (d : Demand) (qs : List Slot) : Prop :=
   match a.entry d.ref.key with
   | none => qs = []
-  | some e => ∃ F : Type, ∃ inst : core.ops.function.FnOnce F Unit Bool, ∃ hidden b,
+  | some e => ∃ F : Type, ∃ inst : core.ops.function.FnOnce F Unit Bool, ∃ hidden b, (SeedNeeds.Unshared t e ∨ inst.call_once hidden () = ok false) ∧
       bald_resolve_lazy_table.EntryRef.unmet inst e t hidden = ok b ∧
-        if b then ∃ l r, bald_resolve_extract_queue.QueueEntry.from_member t e i flags l = ok r ∧ qs = r.toList.map (⟨o,d,·⟩)
+        if b then ∃ r, bald_resolve_extract_queue.QueueEntry.from_member t e i flags false = ok r ∧ qs = r.toList.map (⟨o,d,·⟩)
         else qs = [] ∧ (ProviderPick.several e = true → ∀ m c, own d.ref.key = some (m,c) →
           (∃ n, t.pick e i = ok n ∧ a.member (number n) = some m) ∨ Back a m o)
 
@@ -476,10 +478,15 @@ structure Stands (a : Archives) (start : List Object) (place : Object → Place)
   plain : s.demand.upgrade = false
   entry : a.entry s.demand.ref.key = some s.entry.entry
   kind : s.entry.upgrade_common = false
+  /-- If the file hides the reference, no shared library defines the name. -/
+  visible : s.entry.local = false ∨ SeedNeeds.Unshared a.base s.entry.entry
   waits : s.entry.blocked = false ∧ s.entry.expression = false
   provider : ∃ m, s.entry.member = some m ∧ a.member (number m) = some (chosen a s.user s.demand)
   late : s.entry.after_provider = true → s.entry.in_group = false →
     s.user ∉ start ∧ (place (chosen a s.user s.demand)).unit < (place s.user).unit
+
+theorem Stands.seen {a : Archives} {start : List Object} {place : Object → Place} {s : Slot} (st : Stands a start place s) {t : Table} (b : Built a t) :
+    s.entry.local = false ∨ SeedNeeds.Unshared t s.entry.entry := st.visible.imp_right (b.shared _ _ st.entry).mp
 
 noncomputable def Slot.wait (a : Archives) (s : Slot) : LinkResolve.Wait := ⟨s.user,s.demand,chosen a s.user s.demand⟩
 
@@ -506,9 +513,9 @@ theorem appends_exact {t : Table} {live : List Object} {flags : Slice Bool} {own
     exact at_.missing _ e j ⟨y,hj,x,row,hit.1⟩
   | some n =>
     rw [e] at run
-    obtain ⟨F,inst,hidden,b,test,rest⟩ := run
+    obtain ⟨F,inst,hidden,b,own_,test,rest⟩ := run
     let q : Entry := ⟨n,none,⟨⟨1#u32,by scalar_tac⟩⟩,false,false,false,false,false,false,false,false⟩
-    obtain ⟨b',test',why⟩ := DrainChoice.unmet_exact inst hidden (at_.bytes _ q e) plain
+    obtain ⟨b',test',why⟩ := DrainChoice.unmet_exact inst hidden (at_.bytes _ q e) plain own_
     cases ok_same (test'.symm.trans test)
     obtain ⟨m,p,pick,place_,offer,chose,_⟩ := at_.once s once e file
     cases b with
@@ -525,9 +532,9 @@ theorem appends_exact {t : Table} {live : List Object} {flags : Slice Bool} {own
       · exact .inr (back.unit s base)
     | true =>
       rw [ite_eq_left rfl] at rest
-      obtain ⟨l,r,made,rfl⟩ := rest
+      obtain ⟨r,made,rfl⟩ := rest
       have open_ := why.mp rfl
-      obtain ⟨r',made',shape⟩ := MemberReference.queued flags l pick (at_.inside _ p place_) fun j _ => MemberReference.blocks_free (by rw [at_.order]; exact free) j i
+      obtain ⟨r',made',shape⟩ := MemberReference.queued flags false pick (at_.inside _ p place_) fun j _ => MemberReference.blocks_free (by rw [at_.order]; exact free) j i
       cases ok_same (made'.symm.trans made)
       rcases shape with ⟨on,rfl⟩ | ⟨_,q,rfl,new⟩
       · refine ⟨.loaded open_ ?_,by simp⟩
@@ -536,7 +543,7 @@ theorem appends_exact {t : Table} {live : List Object} {flags : Slice Bool} {own
       · obtain ⟨x,row,key⟩ := offer
         refine ⟨.queued open_ ⟨p,(s.members p).mpr ⟨_,place_⟩,.inl (by decide),x,row,⟨key,.inl plain⟩,.inl plain⟩,fun q' mem => ?_⟩
         cases List.mem_singleton.mp mem
-        refine ⟨.inr ⟨i,file⟩,plain,by rw [e,new.entry],new.ordinary,⟨new.waits.1,new.waits.2.2⟩,⟨m,new.member,?_⟩,fun h => ?_⟩
+        refine ⟨.inr ⟨i,file⟩,plain,by rw [e,new.entry],new.ordinary,.inl new.visible,⟨new.waits.1,new.waits.2.2⟩,⟨m,new.member,?_⟩,fun h => ?_⟩
         · rw [chose]; exact place_
         · rw [new.waits.2.1] at h; cases h
 
@@ -564,7 +571,7 @@ theorem run_exact (s : Seated a us place) (once : Once a) (base : Built a a.base
       (res = none → chosen a q.user q.demand ∈ live ∨ (q.entry.after_provider = true ∧ Served live q.demand)) ∧
       ∀ i, res = some i → ∀ o, a.member i.val = some o → o = chosen a q.user q.demand ∧ o ∉ live := by
     obtain ⟨m,hm,place_⟩ := st.provider
-    obtain ⟨res,run,shape,why⟩ := DrainChoice.wanted_exact (at_.bytes _ q.entry st.entry) at_.plain st.plain st.kind hm flags (at_.inside _ _ place_)
+    obtain ⟨res,run,shape,why⟩ := DrainChoice.wanted_exact (at_.bytes _ q.entry st.entry) at_.plain st.plain st.kind (st.seen at_.toBuilt) hm flags (at_.inside _ _ place_)
     refine ⟨res,run,fun none_ => ?_,fun i some_ o ho => ?_⟩
     · rcases why.mp none_ with (h | ⟨h | h,served⟩) | h
       · rw [st.waits.1] at h; cases h

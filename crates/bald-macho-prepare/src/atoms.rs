@@ -140,23 +140,13 @@ pub fn plan(
         |par| {
             let mut literals = split.literal_folds;
             let aliased = !opts.aliases.is_empty();
-            let mut folds = if opts.icf.folds_code() {
+            let folds = if opts.icf.folds_code() {
                 compute(par, objects_view, opts.icf, object_names, opts.flat_namespace, &literals, aliased)
             } else {
                 Folds::default()
             };
-            // Keep the larger allocation: string-heavy links already have
-            // a complete map, often with no code folds to merge into it.
-            if folds.len() < literals.len() {
-                literals.extend(folds);
-                literals
-            } else {
-                folds.reserve(literals.len());
-                for (atom, representative) in literals {
-                    folds.entry(atom).or_insert(representative);
-                }
-                folds
-            }
+            literals.merge(par, folds);
+            literals
         },
         |par| {
             let weak_folds = bald_macho_coalesce::weak_folds(par, objects_view, names, object_names);
@@ -221,7 +211,7 @@ pub fn plan(
         if opts.dead_strip
             && let Some(live) = &live
         {
-            folds.retain(|&atom, _| live.get(atom) != Some(false));
+            folds.retain(par, |atom| live.get(atom) != Some(false));
         }
     }
     // A folded function shares its representative's bytes and unwind record,
@@ -250,9 +240,10 @@ pub fn plan(
         use rayon::prelude::*;
         let objects: &[MachoObject] = objects;
         let section = |atom: AtomId| &objects[atom.object().index()].sections[atom.section().index()];
-        (par.iter(&folds))
-            .filter(|&(&atom, _)| live.as_ref().is_none_or(|live| live.get(atom) != Some(false)))
-            .filter_map(|(&atom, &representative)| {
+        (par.into_iter(0..folds.objects()))
+            .flat_map_iter(|object| folds.of_object(object))
+            .filter(|&(atom, _)| live.as_ref().is_none_or(|live| live.get(atom) != Some(false)))
+            .filter_map(|(atom, representative)| {
                 let folded = section(atom);
                 (folded.align_pow2 > 0 && stricter_alignment(section(representative), folded).is_some())
                     .then_some((representative, atom))
@@ -262,7 +253,7 @@ pub fn plan(
     // A raised representative that is itself folded would pass the raise
     // on in an order the scan cannot see: then go one by one, as before.
     if raised.iter().any(|(representative, _)| folds.contains_key(representative)) {
-        for (&atom, &representative) in &folds {
+        for (atom, representative) in folds.iter() {
             if live.as_ref().is_some_and(|live| live.get(atom) == Some(false)) {
                 continue;
             }

@@ -1,17 +1,16 @@
 use anyhow::{Result, bail};
 use bald_macho_core::{Arch, Def, Placement, is_tlvp_reloc};
 use bald_macho_ids::{InputSectionId, InputSymbolId, ObjectId, SymbolId};
-use bald_macho_names::NameId;
+use bald_macho_name_map::NameSet;
 use bald_macho_reloc::RelocContext;
 use bald_macho_types::S_THREAD_LOCAL_VARIABLES;
-use rustc_hash::FxHashSet;
 
 struct Scan {
     arch: Arch,
     tlv_imports: bool,
     /// The globals defined in a thread-local descriptor section: a handful,
     /// where `globals` holds every name of the link.
-    tlv_globals: FxHashSet<NameId>,
+    tlv_globals: NameSet,
 }
 
 /// Reject non-TLV relocations that reach a thread-local descriptor, import or
@@ -39,8 +38,21 @@ pub fn check(
         .map(|(&name, _)| name)
         .collect();
     let scan = Scan { arch, tlv_imports, tlv_globals };
+    // Few objects have a thread-local variable of their own or name one, and
+    // their symbols say so sooner than all their relocations.
+    let concerned: Vec<bool> = (par.iter(context.objects).enumerate())
+        .map(|(index, object)| {
+            object.sections.iter().any(|section| section.sect_type() == S_THREAD_LOCAL_VARIABLES)
+                || (tlv_imports || !scan.tlv_globals.is_empty())
+                    && (0..object.symbols.len()).any(|symbol| {
+                        let name = context.object_names.get(InputSymbolId::from_indices_unchecked(index, symbol));
+                        scan.tlv_globals.contains(&name) || tlv_imports && context.imports.tlv.contains_key(&name)
+                    })
+        })
+        .collect();
     match par
         .iter(jobs)
+        .filter(|(object_id, ..)| concerned[object_id.index()])
         .find_map_first(|&(object_id, section_id, _)| check_section(context, &scan, object_id, section_id).err())
     {
         Some(error) => Err(error),

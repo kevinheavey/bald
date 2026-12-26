@@ -72,7 +72,7 @@ def Stages.link (s : Stages σ) : Linker := fun files args => do
 /-! ## The claims -/
 
 /-- The reference links this. -/
-def Linked (files : Files) (args : List String) : Prop := (LinkReference.Equivalence.reference files args).isSome
+def Linked (files : Files) (args : List String) : Prop := (LinkReference.Equivalence.freestanding files args).isSome
 
 /-- The reference can read the inputs. It also checks this before it
 defines names of its own, so nothing is claimed about other inputs. -/

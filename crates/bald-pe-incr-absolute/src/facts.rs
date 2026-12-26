@@ -17,8 +17,8 @@ pub(crate) fn eligible(managed: &BTreeSet<u128>, name: &[u8]) -> bool {
 }
 pub(crate) fn bindings(object: &CoffObject<'_>, managed: &BTreeSet<u128>) -> Option<Vec<Binding>> {
     let mut rows = Vec::new();
-    for symbol in &object.symbols {
-        let name = object.symbol_name(symbol);
+    for symbol in object.symbols.iter() {
+        let name = object.symbol_name(&symbol);
         if symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
             && (symbol.section_number == IMAGE_SYM_ABSOLUTE || symbol.common_size().is_some())
             && eligible(managed, name)
@@ -76,8 +76,8 @@ pub(crate) fn definitions(
     guard: u64,
 ) -> BTreeMap<u128, Definer> {
     let mut rows = BTreeMap::<u128, Definer>::new();
-    for s in &object.symbols {
-        let name = object.symbol_name(s);
+    for s in object.symbols.iter() {
+        let name = object.symbol_name(&s);
         if s.storage_class != IMAGE_SYM_CLASS_EXTERNAL
             || !(s.section_number > 0 || s.section_number == IMAGE_SYM_ABSOLUTE || s.common_size().is_some())
             || !eligible(managed, name)

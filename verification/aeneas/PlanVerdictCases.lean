@@ -55,13 +55,16 @@ instance : Calls Unit where
   function10 _ _ _ := ok true
   function11 _ := ok false
   function12 size := ok (some (UScalar.ofNatCore ((size.val / 17 + 1) * 16 % 2^64) (Nat.mod_lt _ (by decide))))
-  function13 _ _ := ok (some 0#usize)
+  function13 _ symbol := ok (some (UScalar.cast .Usize symbol))
   function14 _ := ok 0#usize
   function15 _ _ := ok (some ⟨some 3#usize,some 5#usize⟩)
   function16 _ s := ok (if s = (0#u32 : Std.U32) then .Ignored else if s = (3#u32 : Std.U32) then .Output else .Hashed)
-  function17 _ _ := ok (some ⟨3#usize,bytes 0⟩)
+  -- Section 1 has a recorded relocation of two bytes, all zero.
+  function17 _ s := ok (some ⟨3#usize,if s = (1#u32 : Std.U32) then bytes 2 else bytes 0⟩)
   function18 _ := ok (some (record 10#u32 []))
-  function19 _ _ := ok (some (bytes 0))
+  function19 r _ := match r with
+    | .Decoded v => ok (some v.deref)
+    | _ => fail .panic
   function20 _ _ _ := ok 0#u64
   -- The new input of twelve bytes has other section headers, that of nine bytes another section, and that of eight bytes other names.
   function21 d _ _ :=
@@ -114,6 +117,26 @@ def resized (size : Std.U32) (job : Std.U64) (len : Std.Usize) (expected : Optio
 def GrownSlot : Bool := resized 20#u32 20#u64 10#usize none
 def GrownSize : Bool := resized 8#u32 8#u64 10#usize (some (8,[10,16,10]))
 def GrownBody : Bool := GrownSize
+
+/-- Where the relocation records of section 1 go in the cache, which starts at 100, and what goes there: they are now `records`. -/
+def recorded (records : List Std.U8) (h : records.length ≤ 12 := by simp) : Option (Nat × List Nat) :=
+  match (grown (record 8#u32 []) fresh (bytes 12) (0#usize,(1#u32 : Std.U32),{ section_ 10#usize with rela := some (.Decoded (vec records h)) }) (40#u64,8#u64) 100#usize
+      (.from (List.replicate 80 0#u8) (by rw [List.length_replicate]; scalar_tac))).match with
+  | .ok (some g) => match g.output.mode with
+    | .Resize _ _ _ at_ copy => some (at_.val,copy.val.map (·.val))
+    | _ => none
+  | _ => none
+def RecordsPlace : Bool := recorded [7#u8,9#u8] == some (103,[7,9])
+def RecordsCopy : Bool := RecordsPlace
+def RecordsLength : Bool := recorded [7#u8] == none
+
+/-- Symbols 1 and 2 have new sizes, one smaller and one larger. The cache has the size of symbol `k` at `k`. -/
+def sizeCommits : Option (List (Nat × Nat)) :=
+  match (secs_symsize_commits 100#usize { record 10#u32 [] with sym_sizes := vec [3#u32,3#u32,3#u32] } { fresh with sym_sizes := vec [3#u32,1#u32,5#u32] }).match with
+  | .ok (some all) => some (all.val.map fun c => (c.cache_offset.val,c.size.val))
+  | _ => none
+def SizeShrunk : Bool := sizeCommits == some [(101,1),(102,5)]
+def SizePlace : Bool := SizeShrunk
 
 /-! The step for a section of ten bytes with new contents and old relocation windows, which the output has at 40. -/
 
@@ -194,6 +217,23 @@ def TableTarget : Bool :=
       (vec [],vec []) (vec [],vec [])).match with
   | .ok (none,_) => true
   | _ => false
+
+/-- The hashes that are written for the table of a section that was written anew, with their places. The table's own are 2 and 1. -/
+def tableHashes : Option (List (Option (Nat × Nat) × Option (Nat × Nat))) :=
+  match (relocation_parts ({ placed with winhash := vec [0#u64] },moved,bytes 12) (vec [0#usize]) (.from [true] (room _ (by simp))) 100#usize true
+      (vec [],vec []) (vec [],vec [])).match with
+  | .ok (some _,_,_,_,parts) => some (parts.val.map fun m => (m.section_hash.map fun h => (h.offset.val,h.value.val),m.window_hash.map fun h => (h.offset.val,h.value.val)))
+  | _ => none
+def TableHash : Bool := tableHashes == some [(some (103,2),some (105,1))]
+def TableWindows : Bool := tableHashes == some [(some (103,2),some (105,1))]
+
+/-- What goes into the cache for relocation 1 of the records at 5 of a blob at 100, whose first and last of four words changed. -/
+def rewords : Option (List (Nat × Nat)) :=
+  match (route_checks (vec [⟨1#u32,Std.Array.make 4#usize [6#u32,7#u32,8#u32,9#u32],9#u8⟩]) 100#usize 0#u32 5#usize (vec [],vec [])).match with
+  | .ok (some _,checks,_) => some (checks.val.map fun c => (c.1.val,c.2.val))
+  | _ => none
+def RouteField : Bool := rewords == some [(137,6),(149,9)]
+def RouteMask : Bool := RouteField
 
 def field (entry : Std.U64) : Option (Option Nat) :=
   match (size_field (.from (List.replicate 48 0#u8) (by rw [List.length_replicate]; scalar_tac)) entry 0#u8 0#u64).match with

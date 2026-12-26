@@ -10,6 +10,7 @@ use bald_error::InternalErrorExt as _;
 use bald_error::implementation::integer_context as int_context;
 use bald_got_key::GotTarget;
 use bald_input_types::{FileRef, GlobalId, InputSectionId, InputSymbolId, ObjectFile};
+use bald_layout_ifunc_aliases::origins::Origins;
 use bald_layout_merge_types::OutputSection;
 use bald_layout_placement::{DROPPED, EH_FRAME_SEC, MERGE_SEC, Placement};
 use bald_layout_types::{CopyAlias, DynStringOffset, DynamicMetadata, Layout};
@@ -33,7 +34,8 @@ pub struct Records<'a, 'link> {
     pub by_addr: &'a [(u64, u64, u16)],
     pub image_end: u64,
     pub copy_addresses: &'a FxHashMap<GlobalId, (u64, u16, bool)>,
-    pub inspect_ifunc_aliases: bool,
+    /// What the aliases of IFUNCs stand for, if LLD's rules for them apply.
+    pub ifunc_origins: Option<&'a Origins<'a, 'link>>,
     pub marker_sections: &'a FxHashMap<GlobalId, Option<usize>>,
 }
 
@@ -176,10 +178,13 @@ impl Records<'_, '_> {
     // target's canonical address. An alias-only demand cannot change it.
     #[inline(always)]
     fn alias_owner(&self, gidx: GlobalId, g: &Global<'_>) -> Option<GlobalId> {
-        if !self.inspect_ifunc_aliases || !self.is_ifunc(gidx, g) {
-            return None;
+        if let Some(origins) = self.ifunc_origins
+            && self.is_ifunc(gidx, g)
+        {
+            origins.native_owner(self.files, gidx)
+        } else {
+            None
         }
-        bald_layout_ifunc_aliases::lld::native_owner(self.files, self.resolution, gidx)
     }
 
     #[inline(always)]

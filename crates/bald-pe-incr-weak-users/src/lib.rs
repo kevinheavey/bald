@@ -16,8 +16,8 @@ pub fn referenced(object: &CoffObject<'_>) -> Option<BTreeSet<u128>> {
         if symbol.storage_class == 0 {
             return None;
         }
-        if bald_pe_incr_refs::policy::refers(object, symbol) {
-            keys.insert(name_key(object.symbol_name(symbol)));
+        if bald_pe_incr_refs::policy::refers(object, &symbol) {
+            keys.insert(name_key(object.symbol_name(&symbol)));
         }
         Some(())
     };

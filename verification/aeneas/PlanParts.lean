@@ -13,6 +13,18 @@ abbrev Record := bald_input_cache_fingerprint.PatchBlobView
 abbrev Id := bald_input_types.SectionId
 abbrev Fresh := bald_input_fingerprint.SecFp
 
+omit [Foreign σ] [Calls σ] in
+/-- A sum of offsets that returned, with and without overflow checks. -/
+theorem sum {a b x : Std.Usize} {r : Result Std.Usize} (h : r = ok x) (added : r = a + b ∨ r = lift (a.wrapping_add b)) :
+    x.val = (a.val + b.val) % UScalar.size .Usize := by
+  rcases added with rfl | rfl
+  · have := UScalar.add_equiv a b
+    rw [h] at this
+    rw [← this.2.1]
+    exact (Nat.mod_eq_of_lt (by rw [UScalar.size]; exact x.hBounds)).symm
+  · obtain rfl := ok_injective h
+    exact Std.Usize.wrapping_add_val_eq a b
+
 theorem got {α β : Type} {m : Result α} {f : α → Result β} {y : β} (h : (do let x ← m; f x) = ok y) :
     ∃ x, m = ok x ∧ f x = ok y := by
   cases m with
@@ -129,8 +141,14 @@ theorem sized {v : alloc.vec.Vec Std.U32} {i : Std.Usize} {x : Std.U32} (h : all
   | none => simp [e] at h
   | some y => simp [e] at h; rw [h]
 
+/-- The bytes of a section's relocation records in the file `data`. -/
+def Table (data : Slice Std.U8) (records : Option bald_input_fingerprint.RelaRecords) (rela : Slice Std.U8) : Prop := match records with
+  | none => rela.val = []
+  | some r => bald_input_fingerprint.RelaRecords.bytes r data = ok (some rela)
+
 /-- **A section that changes in its slot.** The old size, the size in the output and the new size all have the slot `slot`. The transplants are those of
-`prepare_with_body`, for the recorded relocations, the new ones and the new bytes. -/
+`prepare_with_body`, for the recorded relocations, the new ones and the new bytes. The new relocations go where the cache has the recorded ones, which take
+as many bytes. -/
 theorem grown_sound {pb : Record} {fp : bald_input_fingerprint.Fingerprint} {data output : Slice Std.U8} {i : Std.Usize} {s : Id} {sec : Fresh}
     {out_off job : Std.U64} {blob : Std.Usize} {g : Grown} (run : grown pb fp data (i,s,sec) (out_off,job) blob output = ok (some g)) :
     ∃ (size : Std.U32) (slot : Std.U64) (old : bald_input_cache_fingerprint.PatchBlobSpan) (rela body : Slice Std.U8) (same : Bool)
@@ -143,7 +161,8 @@ theorem grown_sound {pb : Record} {fp : bald_input_fingerprint.Fingerprint} {dat
       bald_input_cache_patch_plan.bald_input_patch_relocs.prepare_with_body ⟨fp.arch,UScalar.cast .U32 i,blob,UScalar.cast .U64 size,UScalar.cast .U64 sec.body.len,slot,same,sec.alloc⟩
         old.bytes rela body = ok (some plan) ∧
       ∃ snap, g.output = ⟨some out_off,UScalar.cast .U64 size,sec.body.offset,.Resize (UScalar.cast .U64 sec.body.len) slot plan.transplants snap copy⟩ ∧
-        g.route_changes = plan.route_changes := by
+        g.route_changes = plan.route_changes ∧
+        snap.val = (blob.val + old.offset.val) % UScalar.size .Usize ∧ copy.val = rela.val ∧ rela.len = old.bytes.len ∧ Table data sec.rela rela := by
   unfold grown at run
   dsimp only at run
   obtain ⟨inc,run⟩ := if_so run
@@ -185,7 +204,8 @@ theorem grown_sound {pb : Record} {fp : bald_input_fingerprint.Fingerprint} {dat
   asked run as old eo
   step_ run as empty _a
   -- The end is the same with and without relocations.
-  have rest {rela : Slice Std.U8} {off : Result Std.Usize} (run : (do
+  have rest {rela : Slice Std.U8} {off : Result Std.Usize} (added : off = blob + old.offset ∨ off = lift (blob.wrapping_add old.offset)) (len : rela.len = old.bytes.len)
+      (table : Table data sec.rela rela) (run : (do
       let i12 ← lift (UScalar.cast .U32 i)
       let i13 ← lift (UScalar.cast .U64 sec.body.len)
       let i14 ← alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U64) pb.winhash i
@@ -213,7 +233,8 @@ theorem grown_sound {pb : Record} {fp : bald_input_fingerprint.Fingerprint} {dat
         bald_input_cache_patch_plan.bald_input_patch_relocs.prepare_with_body ⟨fp.arch,UScalar.cast .U32 i,blob,UScalar.cast .U64 size,UScalar.cast .U64 sec.body.len,slot2,same,sec.alloc⟩
           old.bytes rela body = ok (some plan) ∧
         ∃ snap, g.output = ⟨some out_off,UScalar.cast .U64 size,sec.body.offset,.Resize (UScalar.cast .U64 sec.body.len) slot2 plan.transplants snap copy⟩ ∧
-          g.route_changes = plan.route_changes := by
+          g.route_changes = plan.route_changes ∧ snap.val = (blob.val + old.offset.val) % UScalar.size .Usize ∧ copy.val = rela.val ∧ rela.len = old.bytes.len ∧
+          Table data sec.rela rela := by
     step_ run as w ew
     obtain rfl := ok_injective ew
     step_ run as w ew
@@ -224,12 +245,18 @@ theorem grown_sound {pb : Record} {fp : bald_input_fingerprint.Fingerprint} {dat
     asked run as plan ep
     step_ run as w ew
     obtain rfl := ok_injective ew
-    step_ run as snap _a
-    step_ run as copy _a
+    step_ run as snap es
+    step_ run as copy ec
     obtain rfl := Option.some.inj (ok_injective run)
+    have copied : copy.val = rela.val := by
+      obtain ⟨v,e,same⟩ := Straight.result (alloc.slice.Slice.to_vec_spec core.clone.CloneU8 rela (fun _ _ => rfl))
+      obtain rfl := ok_injective (ec.symm.trans e)
+      rw [same]; rfl
     have sum := Usize.checked_add_bv_spec sec.body.offset sec.body.len
     rw [ok_injective ea] at sum
-    exact ⟨body,_,plan,at_,copy,eb,sum.2.1,ep,snap,rfl,rfl⟩
+    exact ⟨body,_,plan,at_,copy,eb,sum.2.1,ep,snap,rfl,rfl,PlanParts.sum es added,copied,len,table⟩
+  have length {a b : Std.Usize} (h : ¬ (a != b) = true) : b = a := by simp only [bne_iff_ne,ne_eq,Decidable.not_not] at h; exact h.symm
+  have nothing {x : Slice Std.U8} (h : lift (Std.Array.to_slice (Std.Array.empty Std.U8)) = ok x) : x.val = [] := by rw [← ok_injective h]; rfl
   cases empty with
   | true =>
     rw [ite_eq_left rfl] at run
@@ -238,14 +265,16 @@ theorem grown_sound {pb : Record} {fp : bald_input_fingerprint.Fingerprint} {dat
     | none =>
       rw [h] at run; dsimp only at run
       step_ run as x ex
-      obtain ⟨_,run⟩ := otherwise run
-      obtain ⟨body,same,plan,at_,copy,e⟩ := rest run
+      obtain ⟨len,run⟩ := otherwise run
+      obtain ⟨body,same,plan,at_,copy,e⟩ := rest (by simp) (length len) (by rw [h]; exact nothing ex) run
+      rw [h] at e
       exact ⟨size,slot2,old,_,body,same,plan,at_,copy,inc,sized es,a1,a2,a3,eo,e⟩
     | some r =>
       rw [h] at run; dsimp only at run
       asked run as x ex
-      obtain ⟨_,run⟩ := otherwise run
-      obtain ⟨body,same,plan,at_,copy,e⟩ := rest run
+      obtain ⟨len,run⟩ := otherwise run
+      obtain ⟨body,same,plan,at_,copy,e⟩ := rest (by simp) (length len) (by rw [h]; exact ex) run
+      rw [h] at e
       exact ⟨size,slot2,old,_,body,same,plan,at_,copy,inc,sized es,a1,a2,a3,eo,e⟩
   | false =>
     rw [ite_eq_right (by simp)] at run
@@ -253,14 +282,16 @@ theorem grown_sound {pb : Record} {fp : bald_input_fingerprint.Fingerprint} {dat
     | none =>
       rw [h] at run; dsimp only at run
       step_ run as x ex
-      obtain ⟨_,run⟩ := otherwise run
-      obtain ⟨body,same,plan,at_,copy,e⟩ := rest run
+      obtain ⟨len,run⟩ := otherwise run
+      obtain ⟨body,same,plan,at_,copy,e⟩ := rest (by simp) (length len) (by rw [h]; exact nothing ex) run
+      rw [h] at e
       exact ⟨size,slot2,old,_,body,same,plan,at_,copy,inc,sized es,a1,a2,a3,eo,e⟩
     | some r =>
       rw [h] at run; dsimp only at run
       asked run as x ex
-      obtain ⟨_,run⟩ := otherwise run
-      obtain ⟨body,same,plan,at_,copy,e⟩ := rest run
+      obtain ⟨len,run⟩ := otherwise run
+      obtain ⟨body,same,plan,at_,copy,e⟩ := rest (by simp) (length len) (by rw [h]; exact ex) run
+      rw [h] at e
       exact ⟨size,slot2,old,_,body,same,plan,at_,copy,inc,sized es,a1,a2,a3,eo,e⟩
 
 #print axioms restored_sound

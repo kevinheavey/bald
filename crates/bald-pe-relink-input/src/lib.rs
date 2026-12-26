@@ -51,6 +51,34 @@ pub fn read(
     Ok((data, time, bald_input_fingerprint::UNKNOWN_CONTENT_HASH))
 }
 
+/// Whether `data`, the input now at `new`, differs from the one the last link
+/// read at `old`, of the size and hash `was`, only in the name of the directory
+/// rustc makes for each link. For `windows-gnu` it has dlltool write the import
+/// library of each `raw-dylib` block there, whose symbols dlltool names after
+/// the library's path (`_head_tmp_rustcAb12Cd_user32_dll_imports_lib`).
+/// Only the library's own members use these names.
+pub fn only_names_its_directory(data: &[u8], (old, new): (&str, &str), was: (u64, u64)) -> bool {
+    let (Some(old), Some(new)) = (rustc_directory(old), rustc_directory(new)) else { return false };
+    if old == new || data.len() as u64 != was.0 || was.1 == bald_input_fingerprint::UNKNOWN_CONTENT_HASH {
+        return false;
+    }
+    let mut data = data.to_vec();
+    let places: Vec<usize> = memchr::memmem::find_iter(&data, new).collect();
+    for at in places {
+        data[at..at + new.len()].copy_from_slice(old);
+    }
+    bald_input_fingerprint::probe_hash(&data) == was.1
+}
+
+/// The name, `rustcXXXXXX`, of the directory rustc made for one link, if
+/// `path` is in it.
+fn rustc_directory(path: &str) -> Option<&[u8; 11]> {
+    let (directory, _) = path.rsplit_once(['/', '\\'])?;
+    let name = directory.rsplit(['/', '\\']).next()?;
+    let random = name.strip_prefix("rustc")?;
+    random.bytes().all(|byte| byte.is_ascii_alphanumeric()).then(|| name.as_bytes().try_into().ok())?
+}
+
 fn read_whole(par: &bald_par::Par, file: &std::fs::File, size: u64) -> Option<Vec<u8>> {
     use rayon::prelude::*;
     let mut data = vec![0u8; usize::try_from(size).ok()?];

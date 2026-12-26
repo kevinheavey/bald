@@ -38,9 +38,8 @@ theorem sect {u : bald_input_types.ObjectFile (σ := σ)} {n : Std.Usize} {x : b
   rw [UScalar.cast_val_eq]
   exact Nat.mod_eq_of_lt (by simp only [UScalarTy.numBits]; omega)
 
-/-- No section has relocations. -/
-def bare (f : FileInfo) : Bool := (f.sections.toList.all fun t => !StaticRelocations.encoded t) &&
-  f.sections.toList.all fun s => (rowOffsets f s).isEmpty
+/-- No section has a table of relocations. -/
+def bare (f : FileInfo) : Bool := f.sections.toList.all fun s => (tablesFor f s).isEmpty
 
 def agree (u : Parsed σ) (b : ByteArray) (f : FileInfo) : Bool :=
   u.file.sections.val.map shdr == f.sections.toList.map row && u.file.sections.val.zipIdx.all (fun (h,i) => titled u b f i h) &&
@@ -55,7 +54,7 @@ theorem reads {u : Parsed σ} {b : ByteArray} {f : FileInfo} (read : readInfoAs 
   simp only [agree,Bool.and_eq_true,beq_iff_eq] at ok
   obtain ⟨⟨⟨⟨⟨sections,titles⟩,count⟩,symbols⟩,globals⟩,bare_⟩ := ok
   refine { read, bytes := same, sections := ?_, headers := fun i h at_ => ?_, symbols := ⟨count,fun i x s at_ there => ?_⟩, globals := fun _ i s at_ => ?_,
-           relocations := fun c g ran_ s ms _ _ => ?_ }
+           relocations := fun s ms _ _ rs rows => ?_ }
   · have pair : List.Forall₂ (fun h s => shdr h = row s) u.file.sections.val f.sections.toList := by
       rw [← List.forall₂_map_left_iff (f := shdr) (R := fun x s => x = row s),← List.forall₂_map_right_iff (f := row) (R := Eq),List.forall₂_eq_eq_eq]
       exact sections
@@ -80,16 +79,10 @@ theorem reads {u : Parsed σ} {b : ByteArray} {f : FileInfo} (read : readInfoAs 
     exact ⟨_,k,n_,run,by rw [is]; exact here⟩
   · have h := List.all_eq_true.mp globals (s,i) (zipped (by simpa using at_))
     simpa using Bool.eq_iff_iff.mp (beq_iff_eq.mp h)
-  · simp only [bare,Bool.and_eq_true] at bare_
-    have empty : (f.sections.toList.filter StaticRelocations.encoded).isEmpty = true := by
-      rw [List.isEmpty_iff,List.filter_eq_nil_iff]
-      intro t mt
-      simpa using List.all_eq_true.mp bare_.1 t mt
-    unfold StaticRelocations.expand at ran_
-    simp only [empty,ite_true] at ran_
-    cases ran_
-    rw [none_,List.isEmpty_iff.mp (List.all_eq_true.mp bare_.2 s ms)]
-    exact .nil
+  · unfold Edited.rowsFor at rows
+    rw [List.isEmpty_iff.mp (List.all_eq_true.mp bare_ s ms)] at rows
+    rw [none_]
+    exact Option.some.inj rows
 
 #print axioms reads
 end ReadsCheck

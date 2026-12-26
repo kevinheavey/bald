@@ -422,10 +422,15 @@ const _: () = assert!(size_of::<Candidate>() <= size_of::<(usize, bool)>());
 
 /// Elect a replacement only where the old owner is absent. A live
 /// incumbent still goes through the normal promotion and collision checks.
+/// So does a copy of what an object the patch leaves alone defines
+/// (`elsewhere`): it has to be what is there, whichever copy comes first.
+/// (LLVM's headers give nearly every object one, and an archive's members
+/// have no order.)
 pub fn elect<'a: 'o, 'o>(
     objects: impl Iterator<Item = &'o Object<'a>>,
     defines: &[FxHashSet<&'o [u8]>],
     owner: &mut FxHashMap<&'o [u8], ObjectIndex>,
+    elsewhere: &dyn Fn(&[u8]) -> bool,
     order: &dyn Fn(ObjectIndex) -> Option<LinkOrder>,
 ) -> Result<(), String> {
     let mut choices = FxHashMap::default();
@@ -441,6 +446,9 @@ pub fn elect<'a: 'o, 'o>(
             let here = ObjectIndex(k);
             let candidate =
                 if s.binding() == bald_elf_types::STB_WEAK { Candidate::Weak(here) } else { Candidate::Strong(here) };
+            if !choices.contains_key(name) && elsewhere(name) {
+                continue;
+            }
             let prior = choices.entry(name).or_insert(candidate);
             if prior.object() == here {
                 continue;

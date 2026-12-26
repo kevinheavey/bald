@@ -303,8 +303,14 @@ pub fn bin_finish<'link>(
         let pd: PreDedup<'link> = match prescanned {
             Some(pd) => pd,
             None => {
-                let scanned =
-                    scan_merge_sections_dispatch(par, storage, cache.read(), files, &merge_inputs, relocatable)?;
+                let scanned = scan_merge_sections_dispatch(
+                    par,
+                    storage,
+                    cache.read(),
+                    files,
+                    &merge_inputs,
+                    core_options.naming(),
+                )?;
                 record_and_dedup(par, storage, cache, files, &merge_inputs, scanned, core_options.naming())?
             }
         };
@@ -590,13 +596,8 @@ pub fn bin_finish<'link>(
         None
     } else {
         let note_type = bald_layout_bin_names::property_type(files, &property_inputs);
-        let s = outsecs.get_sec(b".note.gnu.property", SHF_ALLOC, note_type);
-        let osec = &mut outsecs.secs[s];
-        osec.sh_type = note_type;
-        let align = if opts.elf32 { 4 } else { 8 };
-        osec.set_metadata_alignment(align);
         let size = gnu_properties.iter().map(|p| p.encoded_size(opts.elf32)).sum::<u64>();
-        osec.size = 16 + size;
+        let s = bald_layout_script_types::own_sections::properties_note(&mut outsecs, note_type, opts.elf32, size);
         Some(MetadataSection::new(s, gnu_properties))
     };
     if !opts.lld
@@ -627,14 +628,7 @@ pub fn bin_finish<'link>(
         !gone
     });
     let build_id = if let Some(bid) = build_id {
-        let s = if opts.lld {
-            outsecs.get_sec(b".note.gnu.build-id", SHF_ALLOC, SHT_NOTE)
-        } else {
-            outsecs.get_payload_sec(b".note.gnu.build-id", SHF_ALLOC, SHT_NOTE)
-        };
-        let osec = &mut outsecs.secs[s];
-        osec.set_metadata_alignment(4);
-        osec.size += 16 + bid.len() as u64;
+        let s = bald_layout_script_types::own_sections::build_id_note(&mut outsecs, opts.lld, bid.len() as u64);
         Some(MetadataSection::new(s, bid.clone()))
     } else {
         None

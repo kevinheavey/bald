@@ -7,6 +7,7 @@ use bald_macho_commands::{CommandHeader, CommandInputs, CommandLinkedit, Command
 use bald_macho_core::{Arch, Def, MachoPlacements, OutSec, OutputMode};
 use bald_macho_dylib::MachoDylib;
 use bald_macho_finish_dyld::{DyldBlobs, FixupBlobs};
+use bald_macho_finish_relocate::Written;
 use bald_macho_ids::{OutputSectionId, OutputSymbolId, TlvpSlotId};
 use bald_macho_input::MachoObject;
 use bald_macho_layout::ImageLayout;
@@ -14,15 +15,16 @@ use bald_macho_link_image::image::BuiltImage;
 use bald_macho_link_synthetics::SyntheticSections;
 use bald_macho_linkedit::{LinkeditLayout, LinkeditPayload};
 use bald_macho_map::{MapInputs, render_map};
+use bald_macho_name_map::{NameMap, NameSet};
 use bald_macho_names::{NameId, NameTable, ObjectNames};
 use bald_macho_output_early::{EarlyOutput, ImageBytes};
 use bald_macho_read::uuid_field;
 use bald_macho_types::{INDIRECT_SYMBOL_LOCAL, N_EXT, N_WEAK_DEF};
-use bald_macho_write::{BuiltSymtab, build_symtab};
-use bald_macho_write_inputs::SymtabInputs;
+use bald_macho_write::{BuiltSymtab, DefinedSymbols};
+use bald_macho_write_inputs::ImportedSymbols;
 use bald_symbol_pattern::bytes::BytePattern;
 use rayon::iter::ParallelIterator;
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
 use std::path::Path;
 pub struct EmitContext<'a> {
     pub output: &'a Path,
@@ -32,8 +34,8 @@ pub struct EmitContext<'a> {
     pub placements: &'a MachoPlacements,
     pub names: &'a NameTable<'a>,
     pub object_names: &'a ObjectNames,
-    pub globals: &'a FxHashMap<NameId, Def>,
-    pub hidden_weak: &'a FxHashSet<NameId>,
+    pub globals: &'a NameMap<Def>,
+    pub hidden_weak: &'a NameSet,
 }
 #[derive(Clone, Copy)]
 pub struct EmitOptions<'a> {
@@ -66,14 +68,15 @@ pub struct EmitCommandOptions<'a> {
 pub struct EmitSymbols<'a> {
     pub dyld: DyldBlobs,
     pub export: Vec<u8>,
+    pub symtab: DefinedSymbols,
     /// MH_WEAK_DEFINES: weak exports or strong overrides of dylib weak definitions.
     pub weak_defines: bool,
     /// Weak exports also require MH_BINDS_TO_WEAK; strong overrides do not.
     pub weak_exports: bool,
     pub indirect: IndirectTables<'a>,
     /// Imports bound weakly; their undefined symbols carry N_WEAK_REF.
-    pub weak_def_imports: &'a FxHashSet<NameId>,
-    pub weak_imports: &'a FxHashSet<NameId>,
+    pub weak_def_imports: &'a NameSet,
+    pub weak_imports: &'a NameSet,
 }
 /// The indirect symbol table follows the slots selected by discovery.
 pub struct IndirectTables<'a> {
@@ -95,6 +98,14 @@ pub struct EmitInput<'a> {
     pub image: BuiltImage,
     pub layout: ImageLayout,
     pub config: EmitConfig,
+    /// The part from `end_of_headers` on that the output file has already.
+    pub written: Option<Written>,
+}
+/// Where the load commands end, in whole pages: the image from there on is
+/// final before they are.
+pub fn end_of_headers(arch: Arch, layout: &ImageLayout, image_len: usize) -> usize {
+    let page = 1usize << bald_macho_types::CS_PAGE_SIZE_LOG2;
+    (arch.header_size() as usize + layout.sizeofcmds as usize).next_multiple_of(page).min(image_len)
 }
 /// An image whose UUID and ad-hoc code signature are still zero. Both
 /// digest the signature's page hashes, so a caller can hash (and write the
@@ -216,8 +227,10 @@ pub fn signed_page_hashes(
         Some(early) => (early.remaining(image), early.hashes),
         None => (image, Vec::new()),
     };
-    let (mut hashes, tail) = par
-        .join(|par| bald_macho_sign::page_hashes(par, head), |par| bald_macho_sign::page_hashes(par, signed_linkedit));
+    let (mut hashes, tail) = par.join(
+        |par| bald_macho_sign::paired_page_hashes(par, head),
+        |par| bald_macho_sign::paired_page_hashes(par, signed_linkedit),
+    );
     hashes.extend(early_hashes);
     hashes.extend(tail);
     hashes
@@ -236,10 +249,12 @@ pub fn emit(
     let mut image = std::mem::replace(&mut input.image.output, ImageBytes::Heap(Vec::new()));
     #[cfg(unix)]
     let in_file = image.in_file();
-    let page = 1usize << bald_macho_types::CS_PAGE_SIZE_LOG2;
-    let split = (input.config.arch.header_size() as usize + input.layout.sizeofcmds as usize)
-        .next_multiple_of(page)
-        .min(image.len());
+    let split = end_of_headers(input.config.arch, &input.layout, image.len());
+    let mut hashed = Vec::new();
+    let mut rest = split;
+    if let Some(written) = input.written.take() {
+        (hashed, rest) = (written.hashes, written.range.end);
+    }
     // The header is content too; padding that is not zero is written.
     let contents = (input.image.out_secs.iter())
         .filter(|section| !section.zerofill)
@@ -256,7 +271,7 @@ pub fn emit(
             scope.spawn(move || plans.hash_output(tail, split))
         });
         let early = early_output.filter(|_| !tail.is_empty()).map(|file| {
-            let (tail, holes): (&[u8], &[_]) = (tail, &holes);
+            let (tail, holes): (&[u8], &[_]) = (&tail[rest - split..], &holes);
             scope.spawn(move || -> std::io::Result<Vec<[u8; 32]>> {
                 #[cfg(unix)]
                 {
@@ -268,11 +283,9 @@ pub fn emit(
                         par.join(
                             |_| match in_file {
                                 true => Ok(()),
-                                false => {
-                                    bald_macho_linkedit::write_around_holes(file.file(), tail, split as u64, holes)
-                                }
+                                false => bald_macho_linkedit::write_around_holes(file.file(), tail, rest as u64, holes),
                             },
-                            |par| bald_macho_sign::page_hashes(par, tail),
+                            |par| bald_macho_sign::paired_page_hashes(par, tail),
                         )
                     });
                     written.map(|()| hashes)
@@ -292,8 +305,10 @@ pub fn emit(
         (emitted, early)
     });
     let Parts { linkedit, linkedit_start, linkedit_hashes, map, signature } = emitted?;
-    let mut early =
-        early.transpose().context("cannot write the output image")?.map(|hashes| EarlyWrite { start: split, hashes });
+    let mut early = early.transpose().context("cannot write the output image")?.map(|hashes| {
+        hashed.extend(hashes);
+        EarlyWrite { start: split, hashes: hashed }
+    });
     if let Some(linkedit_hashes) = linkedit_hashes {
         (early.get_or_insert(EarlyWrite { start: split, hashes: Vec::new() })).hashes.extend(linkedit_hashes);
     }
@@ -311,12 +326,12 @@ fn emit_parts(
     phase: &mut dyn FnMut(&str),
 ) -> Result<Parts> {
     let EmitInput {
-        context: EmitContext { output, options, objects, dylibs, placements, names, object_names, globals, hidden_weak },
-        symbols: EmitSymbols { dyld, export, weak_defines, weak_exports, indirect, weak_imports, weak_def_imports },
+        context: EmitContext { output, options, objects, dylibs, placements, names, object_names, .. },
+        symbols:
+            EmitSymbols { dyld, export, symtab, weak_defines, weak_exports, indirect, weak_imports, weak_def_imports },
         image:
             BuiltImage {
                 out_secs: mut sections,
-                imports,
                 common_symbols,
                 section_order,
                 entry: entry_addr,
@@ -338,6 +353,7 @@ fn emit_parts(
                 ..
             },
         config: EmitConfig { arch, mode, page, dylib_uses },
+        written: _,
     } = input;
     let IndirectTables { synthetic, stub_names, got_names, local_got_names, tlvp_names } = indirect;
     let dylib = mode.is_dylib_like();
@@ -413,37 +429,13 @@ fn emit_parts(
                 written.context("cannot write the output's link-edit data")
             })
         });
-        let symtab = build_symtab(
-            par,
-            &SymtabInputs {
-                folded: options.symbols.folded,
-                out_secs: &sections,
-                sec_order: &section_order,
-                placements,
-                objects,
-                names,
-                object_names,
-                common_syms: &common_symbols,
-                import_syms: &import_symbols,
-                import_ordinal: &import_ordinals,
-                weak_imports,
-                weak_def_imports,
-                objc_stubs: &imports.objc_stub,
-                globals,
-                hidden_weak,
-                header_symbol: mode.header_symbol(),
-                base,
-                discard_locals: options.symbols.discard_locals,
-                debug_map: options.symbols.debug_map,
-                ast_paths: options.symbols.ast_paths,
-                exported: options.symbols.exported,
-                unexported: options.symbols.unexported,
-                aliases: options.symbols.aliases,
-                oso_prefix: options.symbols.oso_prefix,
-                local_symbols: options.commands.header.local_symbols,
-            },
-        );
-        let BuiltSymtab { nlists, strtab, import_index, nlocal, ndef } = symtab?;
+        let imported = ImportedSymbols {
+            names: &import_symbols,
+            ordinals: &import_ordinals,
+            weak: weak_imports,
+            weak_definitions: weak_def_imports,
+        };
+        let BuiltSymtab { nlists, strtab, import_index, nlocal, ndef } = symtab.with_imports(imported, names)?;
         let map = options.map.then(|| {
             render_map(
                 par,
@@ -485,36 +477,35 @@ fn emit_parts(
         // coalesce them across images): their stub, GOT and TLVP slots name
         // them in the indirect table, as ld64 and lld do, not
         // INDIRECT_SYMBOL_LOCAL.
-        let imported_tlvs: FxHashSet<NameId> = tlvp_imports.iter().map(|&(_, name)| name).collect();
+        let imported_tlvs: NameSet = tlvp_imports.iter().map(|&(_, name)| name).collect();
         let defined_tlvs = || tlvp_names.iter().copied().filter(|name| !imported_tlvs.contains(name));
-        let weak_index: FxHashMap<NameId, OutputSymbolId> =
-            if local_got_names.is_empty() && defined_tlvs().next().is_none() {
-                FxHashMap::default()
-            } else {
-                // Only local slots' names are looked up: match against those
-                // alone rather than the whole name table. A large image defines
-                // hundreds of thousands of names, so the scan runs in parallel:
-                // the link-edit writers wait on it. A TLVP slot is bound by name
-                // only for a weak definition, so a name only such a slot holds
-                // (the flag) must be one, but in a library or bundle with
-                // flat lookup, which binds every name it exports.
-                let flat = options.commands.flat_namespace && matches!(mode, OutputMode::Dylib | OutputMode::Bundle);
-                let mut local: FxHashMap<&[u8], (NameId, bool)> =
-                    defined_tlvs().map(|id| (names.get(id), (id, true))).collect();
-                local.extend(local_got_names.iter().map(|&id| (names.get(id), (id, false))));
-                par.into_iter(nlocal as usize..(nlocal + ndef) as usize)
-                    .filter(|&at| nlists[at].n_type & N_EXT != 0)
-                    .filter_map(|at| {
-                        let start = nlists[at].n_strx as usize;
-                        let length = memchr::memchr(0, strtab.get(start..)?)?;
-                        let &(name, tlv_only) = local.get(&strtab[start..start + length])?;
-                        if tlv_only && !flat && nlists[at].n_desc & N_WEAK_DEF == 0 {
-                            return None;
-                        }
-                        Some((name, OutputSymbolId::try_from_index(at)?))
-                    })
-                    .collect()
-            };
+        let weak_index: NameMap<OutputSymbolId> = if local_got_names.is_empty() && defined_tlvs().next().is_none() {
+            NameMap::default()
+        } else {
+            // Only local slots' names are looked up: match against those
+            // alone rather than the whole name table. A large image defines
+            // hundreds of thousands of names, so the scan runs in parallel:
+            // the link-edit writers wait on it. A TLVP slot is bound by name
+            // only for a weak definition, so a name only such a slot holds
+            // (the flag) must be one, but in a library or bundle with
+            // flat lookup, which binds every name it exports.
+            let flat = options.commands.flat_namespace && matches!(mode, OutputMode::Dylib | OutputMode::Bundle);
+            let mut local: FxHashMap<&[u8], (NameId, bool)> =
+                defined_tlvs().map(|id| (names.get(id), (id, true))).collect();
+            local.extend(local_got_names.iter().map(|&id| (names.get(id), (id, false))));
+            par.into_iter(nlocal as usize..(nlocal + ndef) as usize)
+                .filter(|&at| nlists[at].n_type & N_EXT != 0)
+                .filter_map(|at| {
+                    let start = nlists[at].n_strx as usize;
+                    let length = memchr::memchr(0, strtab.get(start..)?)?;
+                    let &(name, tlv_only) = local.get(&strtab[start..start + length])?;
+                    if tlv_only && !flat && nlists[at].n_desc & N_WEAK_DEF == 0 {
+                        return None;
+                    }
+                    Some((name, OutputSymbolId::try_from_index(at)?))
+                })
+                .collect()
+        };
         let mut indirect = build_indirect_symbols(IndirectInputs {
             weak_index: &weak_index,
             stub_slots,
@@ -757,9 +748,9 @@ struct IndirectInputs<'a> {
     /// The stub and GOT tables' slots, used and free.
     stub_slots: usize,
     got_slots: usize,
-    import_index: &'a FxHashMap<NameId, OutputSymbolId>,
+    import_index: &'a NameMap<OutputSymbolId>,
     /// This image's exported weak definitions, which the indirect table names.
-    weak_index: &'a FxHashMap<NameId, OutputSymbolId>,
+    weak_index: &'a NameMap<OutputSymbolId>,
     tables: IndirectTables<'a>,
     tlvp_imports: &'a [(TlvpSlotId, NameId)],
 }
@@ -768,7 +759,7 @@ fn build_indirect_symbols(input: IndirectInputs<'_>) -> Result<Vec<u32>> {
     let IndirectTables { synthetic, stub_names, got_names, local_got_names, tlvp_names } = tables;
     let mut indirect = Vec::new();
     if synthetic.stubs.is_some() {
-        let local_slots: FxHashSet<NameId> = local_got_names.iter().copied().collect();
+        let local_slots: NameSet = local_got_names.iter().copied().collect();
         for name in stub_names {
             // A stub for a weak definition of this image has no import.
             indirect.push(match import_index.get(name) {

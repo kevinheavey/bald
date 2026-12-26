@@ -165,6 +165,8 @@ struct Later<'link> {
     lazy: Vec<LazyRelocations<'link>>,
     /// Whether the symbols are checked already, and the size of the target.
     deferred: Vec<(Relocations<'link>, bool, u64)>,
+    /// The last section that [`repeats_symbol_table`] accepted. Every relocation section can link to it.
+    repeated: Option<usize>,
 }
 /// Whether a linker writes a section of this type itself, so that no relocation can apply to it.
 fn is_table(sh_type: u32) -> bool {
@@ -264,11 +266,11 @@ fn read_table<'link, const LLD: bool>(
         return Err(msg(format!("{name}: multiple relocation sections for target section {target} are not supported")));
     };
     let link = shdr.sh_link as usize;
-    if !(LLD && shdr.sh_type == SHT_RELA)
-        && symbol_table != Some(link)
-        && !repeats_symbol_table(inputs.data, sections, symbol_table, link)
-    {
-        return Err(msg(format!("{name}: relocation section does not link to the object's symbol table")));
+    if !(LLD && shdr.sh_type == SHT_RELA) && symbol_table != Some(link) && later.repeated != Some(link) {
+        if !repeats_symbol_table(inputs.data, sections, symbol_table, link) {
+            return Err(msg(format!("{name}: relocation section does not link to the object's symbol table")));
+        }
+        later.repeated = Some(link);
     }
     let table = Table { header: shdr, target, target_header, graph_source };
     // A table a transcoded image keeps in its input's form, for a
@@ -555,10 +557,10 @@ fn parse_impl<'link, const LLD: bool>(
         defer: !allocated_ordered && relocation_tables >= 1024,
     };
     let mut found = Found { stored: 0, alloc_rela_count: 0, allocated_ordered };
-    let mut later = Later { deferred_any: false, lazy: Vec::new(), deferred: Vec::new() };
+    let mut later = Later { deferred_any: false, lazy: Vec::new(), deferred: Vec::new(), repeated: None };
     let pass = read_headers::<LLD>(inputs, slots, tables, &mut found, &mut later);
     let Found { stored, alloc_rela_count, allocated_ordered } = found;
-    let Later { deferred_any, lazy, deferred } = later;
+    let Later { deferred_any, lazy, deferred, .. } = later;
     check_deferred(par, name, nsyms, &deferred)?;
     pass?;
     let lazy = keep_lazy(storage, lazy);

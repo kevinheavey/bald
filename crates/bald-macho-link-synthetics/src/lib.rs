@@ -2,7 +2,7 @@ mod created;
 use crate::common::Definition as CommonDefinition;
 use anyhow::{Context, Result};
 use bald_error::implementation::{integer_context as int_context, integer_context_message as int_context_message};
-use rustc_hash::FxHashMap;
+use bald_macho_name_map::NameMap;
 
 use bald_macho_core::{Arch, OutSec, checked_align_up};
 use bald_macho_ids::OutputSectionId;
@@ -157,7 +157,7 @@ pub struct SyntheticRequest<'a> {
     pub stub_names: &'a [NameId],
     pub got_names: &'a [NameId],
     pub local_got_names: &'a [NameId],
-    pub commons: &'a FxHashMap<NameId, CommonDefinition>,
+    pub commons: &'a NameMap<CommonDefinition>,
     pub thumb_tails: Vec<NameId>,
     /// Bytes of ARM/Thumb veneers for local branches, after `thumb_tails`.
     pub interwork_size: usize,
@@ -493,7 +493,7 @@ fn append_objc<const FLAGS: u32>(
 
 fn add_common(
     out_secs: &mut Vec<OutSec>,
-    commons: &FxHashMap<NameId, CommonDefinition>,
+    commons: &NameMap<CommonDefinition>,
     names: &NameTable,
     routing: &bald_macho_section_renames::Routing,
 ) -> Result<CommonSection> {

@@ -984,7 +984,7 @@ fn every_unusable_input_is_reported() {
         let inputs: [&Path; 4] = [&object, &short, &gone, &fat];
         let error = error_text(&t.link_to("unusable.out", &inputs, &flags).1);
         let at = |text: &str| error.find(text).unwrap_or_else(|| panic!("no {text:?} in {error}"));
-        let order = [at("/short.o: "), at("/gone.o: "), at("/short_fat.o: ")];
+        let order = [&short, &gone, &fat].map(|path| at(&format!("{}: ", path.display())));
         assert!(order.is_sorted(), "{error}");
         at("library -lnowhere not found");
         assert_eq!(error.matches(": error").count(), 4, "{error}");
@@ -995,7 +995,7 @@ fn every_unusable_input_is_reported() {
     }
     // A library is parsed once every input is read.
     let error = error_text(&t.link_to("unusable.out", &[&object, &dylib], &base).1);
-    assert!(error.contains("/short.dylib: "), "{error}");
+    assert!(error.contains(&format!("{}: ", dylib.display())), "{error}");
 }
 
 /// Objects for another platform are all named, with both platforms' names.

@@ -1,4 +1,5 @@
 import DsoComplete
+import DsoListedKeys
 
 /-! The assumptions of `claim` don't contradict each other: here is a world in which all of them hold. In it, functions outside of the translation do what
 the assumptions say, and the arena and the cells are plain values.
@@ -99,15 +100,18 @@ noncomputable def replicateOf {T : Type} (n : Std.Usize) (x : T) : Slice T := .f
 
 structure World
 
-/-- A cell holds a map or none, and nothing depends on the other types. -/
+/-- A cell holds a map or none, and an iterator over a map has the entries that are left. Nothing depends on the other types. -/
 instance : Foreign World := by
   constructor <;> first
     | exact Option (std.collections.hash.map.HashMap (Slice Std.U8) DsoSym)
     | exact fun _ => Unit
-    | exact fun _ _ => Unit
+    | exact fun K V => List (K × V)
 
 noncomputable instance : Calls World := by
   constructor <;> first
+    | exact fun {K V} (m : std.collections.hash.map.HashMap K V) => ok m.entries
+    | exact fun {K V} (l : List (K × V)) => ok (l.head?,l.tail)
+    | exact fun {K V} (l : List (K × V)) => ok (l.head?.map (·.2),l.tail)
     | exact ok false
     | exact ok none
     | exact fun T => sizeOf_ T
@@ -133,8 +137,6 @@ noncomputable instance : Calls World := by
     | exact fun _ _ _ _ => ok ⟨[]⟩
     | exact fun _ _ (v : alloc.vec.Vec _) => ok (.from v.val v.property)
     | exact fun _ _ (_ : Std.Usize) => ok ((() : Unit) : records.Records (σ := World) _)
-    | exact fun _ => ok (none,())
-    | exact fun _ => ok ()
     | (intros; exact fail .undef)
 
 /-! # Reading types from bytes -/
@@ -202,6 +204,14 @@ theorem cells : Cells World held_ where
   empty _ := rfl
   shared _ _ := rfl
   quiet := rfl
+
+/-- A walk over a map meets each entry once. -/
+theorem each_entry : EachEntry World := by
+  intro m
+  refine ⟨m.entries,m.entries,rfl,?_,.refl _⟩
+  induction m.entries with
+  | nil => exact .nil (j := []) rfl
+  | cons x xs ih => exact .cons (j := xs) rfl ih
 
 theorem allocates : Allocates World held_ where
   fresh c h := by rw [← same h]; rfl
@@ -444,7 +454,11 @@ theorem scan_calls (wide : System.Platform.numBits = 64) : ScanCalls World where
   base _ := ⟨_,rfl⟩
   copied _ _ := ⟨_,rfl⟩
   cell := ⟨_,rfl⟩
-  values _ := ⟨(),[],rfl,.nil rfl⟩
+  values m := by
+    refine ⟨m.entries,m.entries.map (·.2),rfl,?_⟩
+    induction m.entries with
+    | nil => exact .nil (t := []) rfl
+    | cons x xs ih => exact .cons (t := xs) rfl ih
 
 theorem file_calls (wide : System.Platform.numBits = 64) : FileCalls World where
   toScanCalls := scan_calls wide

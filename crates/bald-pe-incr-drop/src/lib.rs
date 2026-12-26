@@ -14,12 +14,14 @@ use rustc_hash::FxHashSet;
 /// Return imports to retire only after checking the patch can keep its archive members.
 /// Why the patch must link in full: a name only the patch's objects
 /// referred to, which they no longer refer to, is an archive member's,
-/// and some member of the image has effects beyond its code and data
-/// (any member may be the one that alone pulls such a member in).
+/// or one of the members `gave_up`, which lost a name, has no other that
+/// loads it, and some member of the image has effects beyond its code and
+/// data (any member may be the one that alone pulls such a member in).
 pub fn dropped(
     par: &bald_par::Par,
     (state, cache): (&State, bald_input_cache_state::CacheRead<'_>),
     objects: &[(usize, CoffObject<'_>)],
+    gave_up: &[usize],
     managed_import: impl Fn(u128) -> bool,
 ) -> Result<FxHashSet<u32>, String> {
     let mut retiring = FxHashSet::default();
@@ -54,12 +56,14 @@ pub fn dropped(
         let now = par
             .iter(objects)
             .map_par(|par, (index, object)| {
-                par.iter(&object.symbols[..])
+                object
+                    .symbols
+                    .par_iter(par)
                     .filter(|s| {
                         (s.section_number == 0 && s.storage_class != bald_coff_types::IMAGE_SYM_CLASS_STATIC)
                             || refers(object, s)
                     })
-                    .map(|s| (s.storage_class, name_key(object.symbol_name(s))))
+                    .map(|s| (s.storage_class, name_key(object.symbol_name(&s))))
                     .filter(|&(class, key)| class != IMAGE_SYM_CLASS_WEAK_EXTERNAL || !weak(*index as u32, key))
                     .map(|(_, key)| key)
             })
@@ -100,7 +104,16 @@ pub fn dropped(
             ));
         }
     }
-    if keys.is_empty() {
+    // Section GC left some definitions out: the image has no name for them,
+    // but a reference from code it left out loads their members all the same.
+    let superseded = |object: u32| state.superseded(object);
+    let left: Vec<u32> = state.collected.as_ref().map_or_else(Vec::new, |table| {
+        (table.referred(patched, superseded).into_iter())
+            .filter(|&key| !now.contains(&key) && !table.used(key, patched, superseded))
+            .filter_map(|key| Some(table.row(key)?.owner))
+            .collect()
+    });
+    if keys.is_empty() && gave_up.is_empty() && left.is_empty() {
         return Ok(retiring);
     }
     let member = |index: usize| {
@@ -119,7 +132,9 @@ pub fn dropped(
     // may be what loaded it, whatever else refers to the name.
     let stood_in: Vec<(u128, usize)> = (bald_pe_incr_absolute::common_names(state, cache).into_iter())
         .filter_map(|key| {
-            let Some(Resolved::Defined { rva, .. }) = state.resolve_key(key) else { return None };
+            let Some(Resolved::Defined { rva, .. }) = state.resolve_key(key) else {
+                return None;
+            };
             state.owner_of(rva).filter(|&owner| member(owner)).map(|owner| (key, owner))
         })
         .collect();
@@ -131,7 +146,7 @@ pub fn dropped(
     };
     let refers_now = |user: u32, key: u128| {
         objects.iter().filter(|(index, _)| *index == user as usize).any(|(_, object)| {
-            object.symbols.iter().any(|s| s.section_number == 0 && name_key(object.symbol_name(s)) == key)
+            object.symbols.iter().any(|s| s.section_number == 0 && name_key(object.symbol_name(&s)) == key)
         })
     };
     for &(key, owner) in &stood_in {
@@ -258,17 +273,91 @@ pub fn dropped(
             object.symbols.iter().any(|s| {
                 s.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
                     && s.section_number > 0
-                    && !refers(object, s)
-                    && !unreferenced(name_key(object.symbol_name(s)))
+                    && !refers(object, &s)
+                    && !unreferenced(name_key(object.symbol_name(&s)))
             })
         })
+    };
+    // What each patched object refers to now. Its copies of a COMDAT are left
+    // out: those load nothing.
+    let undefined = std::cell::OnceCell::new();
+    let undefined = || {
+        undefined.get_or_init(|| {
+            let of = |(index, object): &(usize, CoffObject<'_>)| -> Vec<(u128, u32)> {
+                (object.symbols.iter())
+                    .filter(|s| s.section_number == 0 && s.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL)
+                    .map(|s| (name_key(object.symbol_name(&s)), *index as u32))
+                    .collect()
+            };
+            let mut keys: Vec<_> = par.iter(objects).flat_map_iter(of).collect();
+            par.sort_unstable(&mut keys);
+            keys
+        })
+    };
+    let asked = |key: u128, without: &FxHashSet<u32>| {
+        let undefined = undefined();
+        let users = &undefined[undefined.partition_point(|user| user.0 < key)..];
+        users.iter().take_while(|user| user.0 == key).any(|user| !without.contains(&user.1))
+    };
+    // Which of the members `candidates` another object loads, by a name they
+    // have now. One pass over the names in use serves them all.
+    let loaded = |candidates: &FxHashSet<usize>| {
+        let mut loaded = FxHashSet::default();
+        if candidates.is_empty() {
+            return loaded;
+        }
+        let wanted = |owner: u32| candidates.contains(&(owner as usize));
+        if let Some(table) = &state.collected {
+            for (key, row) in table.owned(wanted) {
+                let without = FxHashSet::from_iter([row.owner]);
+                if !loaded.contains(&(row.owner as usize))
+                    && (asked(key, &without) || table.used(key, patched, superseded))
+                {
+                    loaded.insert(row.owner as usize);
+                }
+            }
+        }
+        for (index, object) in objects.iter().filter(|(index, _)| candidates.contains(index)) {
+            let without = FxHashSet::from_iter([*index as u32]);
+            let used = |s: bald_coff_types::Symbol| {
+                let key = name_key(object.symbol_name(&s));
+                asked(key, &without) || !unreferenced_without(state, key, (&patched, &gone), &without)
+            };
+            if !loaded.contains(index)
+                && (object.symbols.iter())
+                    .filter(|s| s.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL && s.section_number != 0)
+                    .any(used)
+            {
+                loaded.insert(*index);
+            }
+        }
+        // Of the other members' names, one in use has a user in the full
+        // link's record, or in an object laid out since or now.
+        let recorded = (state.used.iter().enumerate().filter(|(_, word)| **word != 0))
+            .flat_map(|(at, &word)| (0..64).filter(move |bit| word >> bit & 1 != 0).map(move |bit| at * 64 + bit))
+            .filter_map(|at| Some((state.names.get(at)?.0, state.names.owner(at))))
+            .filter(|&(key, owner)| owner.is_none_or(wanted) || state.added.contains(key))
+            .map(|(key, _)| key);
+        let since = state.referenced.iter().filter(|user| user.0 != PATCHED).chain(undefined()).map(|user| user.0);
+        for key in recorded.chain(since) {
+            let Some(Resolved::Defined { rva, .. }) = state.resolve_key(key) else { continue };
+            let open = |&at: &usize| candidates.contains(&at) && !patched(at as u32) && !loaded.contains(&at);
+            let Some(owner) = state.owner_of(rva).filter(open) else { continue };
+            let without = FxHashSet::from_iter([owner as u32]);
+            if asked(key, &without) || !unreferenced_without(state, key, (&patched, &gone), &without) {
+                loaded.insert(owner);
+            }
+        }
+        loaded
     };
     // An `__imp_X` binds to the image's own X only while something else loads
     // the member that defines X, which the state does not name. (A member
     // counts as a user of the COMDATs it holds, which does not load it.)
     if !state.local_imports.is_empty()
         && let Some(owner) = keys.iter().find_map(|&key| {
-            let Some(Resolved::Defined { rva, .. }) = state.resolve_key(key) else { return None };
+            let Some(Resolved::Defined { rva, .. }) = state.resolve_key(key) else {
+                return None;
+            };
             let owner = state.owner_of(rva).filter(|&owner| member(owner))? as u32;
             let without = std::iter::once(owner).collect();
             (!now.contains(&key)
@@ -284,7 +373,7 @@ pub fn dropped(
     }
     // Most names something else still refers to; only the rest need their
     // definer looked up.
-    let owners: Vec<usize> = keys
+    let mut owners: Vec<usize> = keys
         .into_iter()
         .filter_map(|key| {
             if !unreferenced(key) {
@@ -297,6 +386,12 @@ pub fn dropped(
             (member(owner) && !self_only(key, owner as u32) && !still_pulled(owner)).then_some(owner)
         })
         .collect();
+    let gave_up: FxHashSet<usize> = (gave_up.iter().copied().filter(|&at| patched(at as u32)))
+        .chain(left.into_iter().map(|owner| owner as usize))
+        .filter(|&at| member(at) && !state.objects[at].is_removed())
+        .collect();
+    let loaded = loaded(&gave_up);
+    owners.extend(gave_up.into_iter().filter(|owner| !loaded.contains(owner)));
     let Some(&first) = owners.first() else {
         return Ok(retiring);
     };
@@ -305,14 +400,21 @@ pub fn dropped(
         object.has_directives
             || object.ranges.iter().any(|r| r.0 & FIXED_RUN != 0)
             || object.detail.iter().flat_map(|d| &d.sections).any(|s| bald_pe_incr_model::keys::fixed_position(&s.key))
+            || objects.iter().filter(|(at, _)| *at == index).any(|(_, object)| {
+                bald_pe_incr_refs::policy::directs(object, false)
+                    || (0..object.sections.len())
+                        .any(|si| bald_pe_incr_refs::policy::fixed_position(object.section_name_at(si)))
+            })
     };
     // The members a full link may then leave out: these, and what only they
     // pulled in, as far as the full link's few-referrer record and the
     // patches since say. A name with many users, or a root, stays.
-    let closure = dropped_closure(state, owners, &now, (&patched, &gone), &member);
+    let closure = dropped_closure(state, owners, &asked, (&patched, &gone), &member);
     if let Some(members) = &closure
         && let Some(owner) = weakly_bound(state).find_map(|key| {
-            let Some(Resolved::Defined { rva, .. }) = state.resolve_key(key) else { return None };
+            let Some(Resolved::Defined { rva, .. }) = state.resolve_key(key) else {
+                return None;
+            };
             let owner = state.owner_of(rva)?;
             (members.contains(&(owner as u32)) && !kept(state, owner as u32, &now, (&patched, &gone), members))
                 .then_some(owner)
@@ -381,7 +483,7 @@ fn kept(
 fn dropped_closure(
     state: &State,
     owners: Vec<usize>,
-    now: &FxHashSet<u128>,
+    asked: &dyn Fn(u128, &FxHashSet<u32>) -> bool,
     seen: (&dyn Fn(u32) -> bool, &dyn Fn(u32) -> bool),
     member: &dyn Fn(usize) -> bool,
 ) -> Option<FxHashSet<u32>> {
@@ -398,16 +500,37 @@ fn dropped_closure(
         }
         keys.extend(state.referenced.iter().filter(|r| r.1 == object && r.0 != PATCHED).map(|r| r.0));
         for key in keys {
-            if now.contains(&key) || !unreferenced_without(state, key, seen, &dropped) {
+            if asked(key, &dropped) || !unreferenced_without(state, key, seen, &dropped) {
                 continue;
             }
-            let Some(Resolved::Defined { rva, .. }) = state.resolve_key(key) else { continue };
-            let Some(definer) = state.owner_of(rva) else { continue };
+            let Some(Resolved::Defined { rva, .. }) = state.resolve_key(key) else {
+                continue;
+            };
+            let Some(definer) = state.owner_of(rva) else {
+                continue;
+            };
             if member(definer) && dropped.insert(definer as u32) {
                 if dropped.len() > 64 {
                     return None;
                 }
                 queue.push(definer as u32);
+            }
+        }
+        let superseded = |object: u32| state.superseded(object);
+        if let Some(table) = &state.collected {
+            for key in table.referred(|of| of == object, superseded) {
+                if asked(key, &dropped) || table.used(key, |of| (seen.0)(of) || dropped.contains(&of), superseded) {
+                    continue;
+                }
+                let Some(definer) = table.row(key).map(|row| row.owner) else {
+                    continue;
+                };
+                if member(definer as usize) && dropped.insert(definer) {
+                    if dropped.len() > 64 {
+                        return None;
+                    }
+                    queue.push(definer);
+                }
             }
         }
     }

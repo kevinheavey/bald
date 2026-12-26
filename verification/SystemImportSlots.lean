@@ -14,7 +14,7 @@ def call : Std.HashSet Nat := Std.HashSet.emptyWithCapacity.insert 1
 def word : Std.HashSet (SystemLink.Slot × Nat) := Std.HashSet.emptyWithCapacity.insert (.address,3)
 def fill : Std.HashSet ((Nat × Nat) × Nat) := Std.HashSet.emptyWithCapacity.insert ((0,3),0)
 def slots : Slots := ⟨word,call,.emptyWithCapacity,fill,.emptyWithCapacity⟩
-noncomputable def all : Selection := ⟨fate.options,fate.link,grownAtoms,direct_⟩
+noncomputable def all : Selection := ⟨fate.options,fate.link,grownAtoms,direct_,[]⟩
 theorem grown_is : program.grown [] = all := by
   have a : (program.grown []).atoms = grownAtoms := grownAtoms_is
   unfold all; rw [← a]; rfl

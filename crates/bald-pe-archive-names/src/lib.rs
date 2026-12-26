@@ -54,6 +54,30 @@ impl bald_coff::SymbolNames for ArchiveNames<'_> {
     }
 }
 
+/// Names, each with its [`Hashed`].
+pub type HashedNames<'a> = (Vec<Cow<'a, [u8]>>, Vec<Hashed>);
+
+/// Some names of a batch, with their [`Hashed`] if those are known.
+type Part<'n, 'a> = (&'n [Cow<'a, [u8]>], Option<&'n [Hashed]>);
+
+/// What a name's bytes are read for to intern it: its key and its hash.
+#[derive(Clone, Copy, Debug)]
+pub struct Hashed([u64; 3]);
+
+impl Hashed {
+    pub fn new(name: &[u8]) -> Self {
+        let key: u128 = index::key(name);
+        Self([key as u64, (key >> 64) as u64, bald_name_table::hash_slice(name)])
+    }
+    pub fn key(self) -> Key {
+        self.parts().0
+    }
+    fn parts(self) -> (Key, u64) {
+        let [low, high, hash] = self.0;
+        (u128::from(high) << 64 | u128::from(low), hash)
+    }
+}
+
 impl<'a> ArchiveNames<'a> {
     pub fn symbol_count(&self) -> usize {
         self.count
@@ -189,6 +213,54 @@ impl<'a> ArchiveNames<'a> {
         self.import_names.push((id, name));
     }
 
+    /// Room in each shard for `keys`, as a batch over several threads makes:
+    /// the order that `iter` gives depends on it.
+    fn reserve(&mut self, keys: impl Iterator<Item = Key>) {
+        let mut counts = [0; SHARDS];
+        keys.for_each(|key| counts[shard(key)] += 1);
+        for (table, count) in self.shards.iter_mut().zip(counts) {
+            table.reserve(count);
+        }
+    }
+
+    /// [`Self::intern_all`] of the lists' names, one list after another, whose
+    /// [`Hashed`] are known. The lists are not joined: a large link's take
+    /// hundreds of megabytes.
+    pub fn intern_lists(&mut self, par: &bald_par::Par, lists: Vec<HashedNames<'a>>) -> Vec<usize> {
+        assert!(lists.iter().all(|(names, hashed)| hashed.len() == names.len()), "each name has its hash");
+        let count: usize = lists.iter().map(|(names, _)| names.len()).sum();
+        let fits = (self.count.checked_add(count)).is_some_and(|end| end < PENDING_ID as usize);
+        if count < PARALLEL_MIN || !fits || rayon::current_num_threads() == 1 {
+            if count >= PARALLEL_MIN && fits {
+                self.reserve(lists.iter().flat_map(|(_, hashed)| hashed).map(|hashed| hashed.key()));
+            }
+            let names = lists.into_iter().flat_map(|(names, hashed)| names.into_iter().zip(hashed));
+            return names.map(|(name, hashed)| self.intern_keyed(name, hashed.parts().0)).collect();
+        }
+        // Chunks of whole lists and of about as many names, but for long lists.
+        let chunk = count.div_ceil(rayon::current_num_threads() * 4);
+        let mut chunks: Vec<Vec<Part<'_, 'a>>> = vec![Vec::new()];
+        let mut room = chunk;
+        for (mut names, mut hashed) in lists.iter().map(|(names, hashed)| (&names[..], &hashed[..])) {
+            while !names.is_empty() {
+                let take = if names.len() <= chunk { names.len() } else { room.min(names.len()) };
+                let (first, rest) = names.split_at(take);
+                let (first_hashed, rest_hashed) = hashed.split_at(take);
+                chunks.last_mut().expect("there is one").push((first, Some(first_hashed)));
+                (names, hashed) = (rest, rest_hashed);
+                room = room.saturating_sub(take);
+                if room == 0 {
+                    chunks.push(Vec::new());
+                    room = chunk;
+                }
+            }
+        }
+        let ids = self.intern_chunks(par, &chunks);
+        drop(chunks);
+        par.into_iter(lists).for_each(drop);
+        ids
+    }
+
     /// Intern `names` in order: the result, and every ID assigned, equals
     /// interning each name serially.
     pub fn intern_all(&mut self, par: &bald_par::Par, names: Vec<Cow<'a, [u8]>>) -> Vec<usize> {
@@ -199,38 +271,47 @@ impl<'a> ArchiveNames<'a> {
         if rayon::current_num_threads() == 1 {
             // One worker: each shard reserved as below, then names in order.
             let keys: Vec<Key> = names.iter().map(|name| Self::key(name)).collect();
-            let mut counts = [0; SHARDS];
-            keys.iter().for_each(|&key| counts[shard(key)] += 1);
-            for (table, count) in self.shards.iter_mut().zip(counts) {
-                table.reserve(count);
-            }
+            self.reserve(keys.iter().copied());
             return names.into_iter().zip(keys).map(|(name, key)| self.intern_keyed(name, key)).collect();
         }
-        self.intern_all_parallel(par, names)
+        let chunk = names.len().div_ceil(rayon::current_num_threads() * 4);
+        let chunks: Vec<_> = names.chunks(chunk).map(|names| vec![(names, None)]).collect();
+        let ids = self.intern_chunks(par, &chunks);
+        drop(chunks);
+        // Many millions of names, each of which may own its bytes.
+        par.into_iter(names).for_each(drop);
+        ids
     }
 
-    /// [`Self::intern_all`] of a large batch, across threads.
-    fn intern_all_parallel(&mut self, par: &bald_par::Par, names: Vec<Cow<'a, [u8]>>) -> Vec<usize> {
-        // Route the names to shards, keeping batch order in each shard, and
-        // take their hashes by ID while their bytes are read.
-        let chunk = names.len().div_ceil(rayon::current_num_threads() * 4);
-        let (routed, hashes): (Vec<Vec<Vec<Slot>>>, Vec<Vec<u64>>) = par
-            .chunks(&names, chunk)
-            .enumerate()
-            .map(|(index, names)| {
-                let room = names.len().div_ceil(SHARDS) * 5 / 4;
+    /// [`Self::intern_all`] of a large batch, across threads: the names of
+    /// each chunk's lists, with their [`Hashed`] where those are known.
+    fn intern_chunks(&mut self, par: &bald_par::Par, chunks: &[Vec<Part<'_, 'a>>]) -> Vec<usize> {
+        // Where each chunk's names start in the batch, and the last's end.
+        let mut count = 0;
+        let mut bounds = vec![0];
+        for chunk in chunks {
+            count += chunk.iter().map(|(names, _)| names.len()).sum::<usize>();
+            bounds.push(count);
+        }
+        let range = |chunk: usize| bounds[chunk]..bounds[chunk + 1];
+        // Route the names to shards, keeping batch order in each shard.
+        let routed: Vec<Vec<Vec<Slot>>> = (par.iter(chunks).enumerate())
+            .map(|(index, lists)| {
+                let room = range(index).len().div_ceil(SHARDS) * 5 / 4;
                 let mut routes: Vec<Vec<Slot>> = (0..SHARDS).map(|_| Vec::with_capacity(room)).collect();
-                let mut hashes = Vec::with_capacity(names.len());
-                for (offset, name) in names.iter().enumerate() {
-                    let key = Self::key(name);
-                    routes[shard(key)].push(Slot::new(key, PENDING_ID | (index * chunk + offset) as u32));
-                    hashes.push(bald_name_table::hash_slice(name));
+                let mut at = bounds[index];
+                for (names, hashed) in lists {
+                    for (offset, name) in names.iter().enumerate() {
+                        let key = hashed.map_or_else(|| Self::key(name), |hashed| hashed[offset].parts().0);
+                        routes[shard(key)].push(Slot::new(key, PENDING_ID | at as u32));
+                        at += 1;
+                    }
                 }
-                (routes, hashes)
+                routes
             })
-            .unzip();
+            .collect();
         // Shards resolve names in batch order; a new one is tagged with its first batch position.
-        let first: Vec<AtomicBool> = par.into_iter(0..names.len()).map(|_| AtomicBool::new(false)).collect();
+        let first: Vec<AtomicBool> = par.into_iter(0..count).map(|_| AtomicBool::new(false)).collect();
         let resolved: Vec<Vec<(u32, u32)>> = par
             .iter_mut(&mut self.shards)
             .enumerate()
@@ -253,8 +334,8 @@ impl<'a> ArchiveNames<'a> {
         // New IDs follow first occurrences in batch order.
         let first: Vec<bool> = par.into_iter(first).map(AtomicBool::into_inner).collect();
         let mut ends = 0;
-        let starts: Vec<usize> = (par.chunks(&first, chunk))
-            .map(|chunk| chunk.iter().filter(|&&new| new).count())
+        let starts: Vec<usize> = (par.into_iter(0..chunks.len()))
+            .map(|chunk| first[range(chunk)].iter().filter(|&&new| new).count())
             .collect::<Vec<_>>()
             .into_iter()
             .map(|count| {
@@ -262,55 +343,54 @@ impl<'a> ArchiveNames<'a> {
                 self.count + ends - count
             })
             .collect();
-        let new_ids: Vec<usize> = par
-            .chunks(&first, chunk)
-            .zip(&starts)
-            .flat_map_iter(|(chunk, &next)| {
-                let mut next = next;
-                chunk.iter().map(move |&new| {
-                    next += usize::from(new);
-                    next.wrapping_sub(1)
-                })
+        let new_ids = (par.into_iter(0..chunks.len())).map(|chunk| {
+            let mut next = starts[chunk] as u32;
+            first[range(chunk)].iter().map(move |&new| {
+                next += u32::from(new);
+                next.wrapping_sub(1)
             })
-            .collect();
-        let ids: Vec<AtomicUsize> = par.into_iter(0..names.len()).map(|_| AtomicUsize::new(0)).collect();
+        });
+        let new_ids: Vec<u32> = runs::collect(new_ids, |chunk| bounds[chunk]);
+        let ids: Vec<AtomicUsize> = par.into_iter(0..count).map(|_| AtomicUsize::new(0)).collect();
         par.iter_mut(&mut self.shards).zip(resolved).for_each(|(table, resolved)| {
             for (position, id) in resolved {
-                let id = if id & PENDING_ID != 0 { new_ids[(id & !PENDING_ID) as usize] } else { id as usize };
-                ids[position as usize].store(id, Ordering::Relaxed);
+                let id = if id & PENDING_ID != 0 { new_ids[(id & !PENDING_ID) as usize] } else { id };
+                ids[position as usize].store(id as usize, Ordering::Relaxed);
             }
             // This batch's names take their final IDs in one pass in memory order, not a probe for each.
             for entry in table.iter_mut().filter(|id| **id & PENDING_ID != 0) {
-                *entry = new_ids[(*entry & !PENDING_ID) as usize] as u32;
+                *entry = new_ids[(*entry & !PENDING_ID) as usize];
             }
         });
+        // Each chunk's new names, with their places in the batch.
+        let new = |chunk: usize| {
+            let lists = chunks[chunk].iter().flat_map(|(names, hashed)| {
+                names.iter().enumerate().map(move |(at, name)| (name, hashed.map(|hashed| hashed[at])))
+            });
+            (range(chunk).zip(&first[range(chunk)])).zip(lists).filter(|((_, new), _)| **new)
+        };
         // New `__imp_` names, in ID order: first occurrences in batch order.
-        let import_names: Vec<Vec<_>> = (par.chunks(&first, chunk).zip(par.chunks(&names, chunk)).enumerate())
-            .map(|(index, (first, names))| {
-                (first.iter().zip(names).enumerate())
-                    .filter(|&(_, (&new, name))| new && name.starts_with(b"__imp_"))
-                    .map(|(offset, (_, name))| (new_ids[index * chunk + offset], name.clone()))
-                    .collect()
+        let import_names: Vec<Vec<_>> = (par.into_iter(0..chunks.len()))
+            .map(|chunk| {
+                let imports = new(chunk).filter(|(_, (name, _))| name.starts_with(b"__imp_"));
+                imports.map(|((at, _), (name, _))| (new_ids[at] as usize, name.clone())).collect()
             })
             .collect();
         self.import_names.extend(import_names.into_iter().flatten());
         // Appended in runs, each to where its first new ID puts it.
         let before = |run: usize| starts.get(run).map_or(ends, |start| start - self.count);
         let run = |run: usize| before(run + 1) - before(run);
-        let new = |at: usize| (first[at * chunk..]).iter().take(chunk).enumerate().filter(|(_, new)| **new);
         let runs = || par.into_iter(0..starts.len());
-        let new_hashes = runs().map(|at| {
-            Exactly(new(at).map(move |(i, _)| at * chunk + i).map(|i| hashes[i / chunk][i % chunk]), run(at))
-        });
-        let new_names =
-            runs().map(|at| Exactly(new(at).map(move |(i, _)| at * chunk + i).map(|i| names[i].clone()), run(at)));
+        let hash = |(_, (name, hashed)): (_, (&Cow<'a, [u8]>, Option<Hashed>))| {
+            hashed.map_or_else(|| bald_name_table::hash_slice(name), |hashed| hashed.parts().1)
+        };
+        let new_hashes = runs().map(|at| Exactly(new(at).map(hash), run(at)));
+        let new_names = runs().map(|at| Exactly(new(at).map(|(_, (name, _))| name.clone()), run(at)));
         bald_parallel_write::reserve_to(par, &mut self.hashes, self.count + ends);
         bald_parallel_write::reserve_to(par, &mut self.names, self.count + ends);
         par.extend(&mut self.hashes, runs::ordered(new_hashes, &before));
         par.extend(&mut self.names, runs::ordered(new_names, &before));
         self.count += ends;
-        // Many millions of names, each of which may own its bytes.
-        par.into_iter(names).for_each(drop);
         par.into_iter(ids).map(AtomicUsize::into_inner).collect()
     }
 }

@@ -274,6 +274,17 @@ pub fn warn_left_out(diagnostics: &Diagnostics, args: &MachoArgs, missing: &[Str
     }
 }
 
+/// Report what a link warned about, and the dylibs named to it that it did
+/// not need.
+pub fn warn_linked<'a>(diagnostics: &Diagnostics, warnings: &[String], unused: impl Iterator<Item = &'a String>) {
+    for warning in warnings {
+        diagnostics.warn(format_args!("{warning}"));
+    }
+    for name in unused {
+        diagnostics.warn(format_args!("unused dylib: {name} supplies no live symbols"));
+    }
+}
+
 /// `-image_base`/`-seg1addr`: where a dylib or bundle prefers to load,
 /// rounded up to a page as ld64 rounds it. ld64 drops it, warning, for a
 /// PIE executable and for an image dyld loads through chained fixups;

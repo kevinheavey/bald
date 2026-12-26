@@ -101,7 +101,7 @@ inductive Open_ (rules : bind.Rules) (g : Global (σ := σ)) : Definition → Pr
 /-- A visible name gets what the libraries offer, and a hidden one nothing. -/
 theorem import_exact (usual : Usual rules) {s s' : S} {at_ : Std.Usize} {index} {g g' : Global (σ := σ)} {out out'}
     (ran : bind.import inst rules s at_ index g out = ok (g',out',s')) :
-    Kept g g' ∧ (g.visibility ≠ 0#u8 → g'.def = g.def) ∧ (g.visibility = 0#u8 → ∃ o t, inst.provided s at_ g = ok (o,t) ∧
+    Kept rules g g' ∧ (g.visibility ≠ 0#u8 → g'.def = g.def) ∧ (g.visibility = 0#u8 → ∃ o t, inst.provided s at_ g = ok (o,t) ∧
       (∀ d, o = some d → g'.def = d) ∧ (o = none → Open_ rules g g'.def)) := by
   obtain ⟨o,_,ran⟩ := passed ran
   simp only [usual.relocatable,Bool.false_eq_true,ite_false] at ran
@@ -116,30 +116,30 @@ theorem import_exact (usual : Usual rules) {s s' : S} {at_ : Std.Usize} {index} 
   · simp only [visible,ite_true] at ran
     obtain ⟨⟨o,t⟩,offered,ran⟩ := passed ran
     simp only [uncurry] at ran
-    suffices h : Kept g g' ∧ (∀ d, o = some d → g'.def = d) ∧ (o = none → Open_ rules g g'.def) from
+    suffices h : Kept rules g g' ∧ (∀ d, o = some d → g'.def = d) ∧ (o = none → Open_ rules g g'.def) from
       ⟨h.1,fun no => absurd visible no,fun _ => ⟨o,t,offered,h.2⟩⟩
     cases o with
     | some d =>
-      suffices h : Kept g g' ∧ g'.def = d from ⟨h.1,(fun e is => by cases is; exact h.2),(fun none_ => by cases none_)⟩
+      suffices h : Kept rules g g' ∧ g'.def = d from ⟨h.1,(fun e is => by cases is; exact h.2),(fun none_ => by cases none_)⟩
       dsimp only at ran
       walk ran
       all_goals (cases equal ran; exact ⟨⟨⟨rfl,rfl,rfl,rfl⟩,.inl rfl⟩,rfl⟩)
     | none =>
-      suffices h : Kept g g' ∧ Open_ rules g g'.def from ⟨h.1,(fun e is => by cases is),fun _ => h.2⟩
+      suffices h : Kept rules g g' ∧ Open_ rules g g'.def from ⟨h.1,(fun e is => by cases is),fun _ => h.2⟩
       dsimp only at ran
       walk ran
       all_goals first
         | (cases equal ran; exact ⟨⟨⟨rfl,rfl,rfl,rfl⟩,.inl rfl⟩,.stays⟩)
         | (cases equal ran; exact ⟨⟨⟨rfl,rfl,rfl,rfl⟩,.inl rfl⟩,.loader (by assumption)⟩)
-        | (cases equal ran; have := cleared (by assumption); subst this; exact ⟨⟨⟨rfl,rfl,rfl,rfl⟩,.inr rfl⟩,.stays⟩)
-        | (cases equal ran; have := cleared (by assumption); subst this; exact ⟨⟨⟨rfl,rfl,rfl,rfl⟩,.inr rfl⟩,.loader (by assumption)⟩)
+        | (cases equal ran; have := cleared (by assumption); subst this; exact ⟨⟨⟨rfl,rfl,rfl,rfl⟩,.inr ⟨rfl,.inr (by assumption)⟩⟩,.stays⟩)
+        | (cases equal ran; have := cleared (by assumption); subst this; exact ⟨⟨⟨rfl,rfl,rfl,rfl⟩,.inr ⟨rfl,.inr (by assumption)⟩⟩,.loader (by assumption)⟩)
         | (cases equal ran; exact ⟨⟨⟨rfl,rfl,rfl,rfl⟩,.inl rfl⟩,.deferred (relaxed (by assumption) (by assumption))⟩)
   · simp only [visible,ite_false] at ran
-    suffices h : Kept g g' ∧ g'.def = g.def from ⟨h.1,fun _ => h.2,fun yes => absurd yes visible⟩
+    suffices h : Kept rules g g' ∧ g'.def = g.def from ⟨h.1,fun _ => h.2,fun yes => absurd yes visible⟩
     walk ran
     all_goals first
       | (cases equal ran; exact ⟨⟨⟨rfl,rfl,rfl,rfl⟩,.inl rfl⟩,rfl⟩)
-      | (cases equal ran; have := cleared (by assumption); subst this; exact ⟨⟨⟨rfl,rfl,rfl,rfl⟩,.inr rfl⟩,rfl⟩)
+      | (cases equal ran; have := cleared (by assumption); subst this; exact ⟨⟨⟨rfl,rfl,rfl,rfl⟩,.inr ⟨rfl,.inr (by assumption)⟩⟩,rfl⟩)
 
 /-- The libraries answer by name: `offers` says what they have for one, given the reference that Bald keeps for it. This holds in each
 state that they can come to from `start`, so what they are asked before does not matter. `asked` has the name at each place of the list. -/
@@ -148,7 +148,7 @@ def Answers (inst : bind.Surroundings (σ := σ) S) (start : S) (asked : Nat →
 
 /-- What a link makes of an ordinary name that no object defines. -/
 structure Linked (rules : bind.Rules) (offers : Slice Std.U8 → Std.U32 → Option Definition) (g g' : Global (σ := σ)) : Prop where
-  kept : Kept g g'
+  kept : Kept rules g g'
   hidden : g.visibility ≠ 0#u8 → g'.def = g.def
   visible : g.visibility = 0#u8 → ∃ n h, bald_resolve_types.Global.impl.name g = ok n ∧ Asked rules g h ∧
     (∀ d, offers n h.strong = some d → g'.def = d) ∧ (offers n h.strong = none → Open_ rules g g'.def)
@@ -158,10 +158,10 @@ theorem bind_linked (usual : Usual rules) {asked offers} {start : S} (answers : 
     (ran : bind.bind inst rules s at_ index g out = ok (g',out',s')) : Linked rules offers g g' := by
   obtain ⟨n,h,t,named,is,reached,ran⟩ := bind_ordinary usual ordinary ran
   obtain ⟨kept,hidden,visible⟩ := import_exact usual ran
-  have like : h.def = g.def ∧ h.visibility = g.visibility ∧ h.name = g.name ∧ Kept g h := by
-    rcases is with rfl | ⟨_,rfl⟩
+  have like : h.def = g.def ∧ h.visibility = g.visibility ∧ h.name = g.name ∧ Kept rules g h := by
+    rcases is with rfl | ⟨lld,rfl⟩
     · exact ⟨rfl,rfl,rfl,⟨⟨rfl,rfl,rfl,rfl⟩,.inl rfl⟩⟩
-    · exact ⟨rfl,rfl,rfl,⟨⟨rfl,rfl,rfl,rfl⟩,.inr rfl⟩⟩
+    · exact ⟨rfl,rfl,rfl,⟨⟨rfl,rfl,rfl,rfl⟩,.inr ⟨rfl,.inl lld⟩⟩⟩
   have named' : bald_resolve_types.Global.impl.name h = ok n := by
     simpa only [bald_resolve_types.Global.impl.name,like.2.2.1] using named
   refine ⟨like.2.2.2.trans kept,fun no => (hidden (by rwa [like.2.1])).trans like.1,fun yes => ⟨n,h,named,is,?_⟩⟩

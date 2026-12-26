@@ -94,7 +94,7 @@ fn main() {
         (fingerprint, start.elapsed().as_nanos())
     } else {
         let mut names = NameTable::default();
-        let seed: FxHashMap<_, _> = definitions
+        let seed: bald_macho_name_map::NameMap<_> = definitions
             .iter()
             .map(|(name, symbol)| (names.intern_unchecked(name), Def::Absolute { value: symbol.n_value }))
             .collect();
@@ -105,8 +105,8 @@ fn main() {
                 names.intern_unchecked(alias.as_bytes())
             })
             .collect();
-        let commons = FxHashMap::default();
-        let imports = FxHashMap::default();
+        let commons = bald_macho_name_map::NameMap::default();
+        let imports = bald_macho_name_map::NameMap::default();
         // The surrounding linker normally already interns these names. Keep
         // the table warm while resetting mutable definitions on every call.
         let mut run = || {

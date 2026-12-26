@@ -101,14 +101,14 @@ theorem asks_of_near {t : SeedNeeds.Table} {live : List Object} {fl : Slice Bool
     rw [List.append_nil]
     unfold Appends at head
     rw [show archives.entry (⟨near, ⟨2, false⟩, false⟩ : Demand).ref.key = some two from rfl] at head
-    obtain ⟨F, inst, hidden, b, _, rest⟩ := head
+    obtain ⟨F, inst, hidden, b, _, _, rest⟩ := head
     cases b with
     | false => rw [ite_eq_right (by decide)] at rest; exact .inl rest.1
     | true =>
       rw [ite_eq_left rfl] at rest
-      obtain ⟨l, r, made, rfl⟩ := rest
+      obtain ⟨r, made, rfl⟩ := rest
       have pick : t.pick two j = ok (mem 4#u32) := (at_.steady 2 two j near rfl (by rw [ej]; rfl)).trans (pick_two _ _ j)
-      obtain ⟨r', made', shape⟩ := MemberReference.queued fl l pick (at_.inside 3 last rfl) fun i _ => MemberReference.blocks_free (by rw [at_.order]; rfl) i j
+      obtain ⟨r', made', shape⟩ := MemberReference.queued fl false pick (at_.inside 3 last rfl) fun i _ => MemberReference.blocks_free (by rw [at_.order]; rfl) i j
       cases AppendRows.ok_inj (made'.symm.trans made)
       rcases shape with ⟨_, rfl⟩ | ⟨_, q, rfl, new_⟩
       · exact .inl rfl

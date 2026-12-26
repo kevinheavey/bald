@@ -1,11 +1,11 @@
-import InputCacheMergeScan
+import InputCacheWriter
 import Straight
 import LeFields
 
 /-! A merge-scan blob holds a count, a width tag and then each section's tables, padded to four bytes. The encoder
 writes exactly those fields into a buffer of the planned length and touches no other byte. -/
 open Aeneas Aeneas.Std Result ControlFlow
-open bald_input_cache_merge_scan
+open bald_input_cache_writer bald_input_cache_writer.bald_input_cache_merge_scan
 namespace MergeScanBlob
 set_option linter.unusedSimpArgs false
 set_option linter.unusedTactic false

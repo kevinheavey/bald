@@ -344,6 +344,7 @@ def collection(bench, where):
 # Initial data lies behind the code in ROM. The program copies nothing,
 # but reads the addresses that startup code would use.
 BANKS = """
+ENTRY(_start)
 MEMORY {
   ROM (rx) : ORIGIN = 0x400000, LENGTH = 1M
   RAM (rw!x) : ORIGIN = 0x800000, LENGTH = 1M
@@ -452,6 +453,20 @@ def pinned(bench, where):
         require(known(moves) == "DYN" and (kind == "static-pie" or observe(moves) == observe(here/"gnu.out")), kind)
 
 
+def thread_start(bench, where):
+    """Zero-filled thread-local storage moves the location counter to its own start, since its alignment counts, and no further."""
+    gnu = like_gnu(bench, where)
+    (where/"s.ld").write_text("SECTIONS { . = SIZEOF_HEADERS; .text : { *(.text) } . = ALIGN(4096); .tdata : { *(.tdata) } .tbss : { *(.tbss) } at = .; .data : { *(.data) } }")
+    objects = compile_all("gcc", ["_Thread_local int a __attribute__((aligned(8192))) = 3; _Thread_local char b[64] __attribute__((aligned(8192))); int x = 1;"
+                                  "extern char at[]; char *f(void) { return at; }"], ["-fPIC"], where)
+    seen = {}
+    for who in ("reference", "gnu", "bald"):
+        gnu.link(who, where/who, "gcc", "-shared", "-nostdlib", *objects, f"-Wl,-T,{where/'s.ld'}")
+        rows = {r[0]: int(r[1], 16) for r in re.findall(r"\] (\.\S+) +\S+ +([0-9a-f]{16}) ", run("readelf", "-SW", str(where/who)))}
+        seen[who] = rows[".data"]-rows[".tbss"], rows[".tbss"]-rows[".tdata"]
+    require(set(seen.values()) == {(0, 16384-8192)}, seen)
+
+
 def repairs(bench, where):
     """An edited program from its earlier file, in both archive orders."""
     script = where/"pie.ld"
@@ -509,7 +524,7 @@ def refusals(bench, where):
 
 
 def collect(options):
-    cases = {f.__name__: f for f in (shared, segments, symbols, exports, collection, banks, freestanding, pinned, repairs, refusals)}
+    cases = {f.__name__: f for f in (shared, segments, symbols, exports, collection, banks, freestanding, pinned, thread_start, repairs, refusals)}
     cases.update(defaults(options.clang))
     return cases
 

@@ -87,6 +87,10 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   `get_pc_thunk.bx` names LLD knows and for uClibc-ng's `__get_pc_thunk_bx`,
   which both its i386 `crti.o` and `crtn.o` define (LLD 23 cannot link that
   libc's shared libraries).
+- In LLD mode, Bald 1.1.0 gives some constants in `.gnu.linkonce.*` sections
+  wrong addresses, without an error. It needs at least 256 mergeable sections
+  of at most 1 MiB together, equal ones among them with different
+  `.gnu.linkonce.*` names, and no script with `SECTIONS`. GNU mode is right.
 - Split-stack prologues are never rewritten: both ELF drivers link such
   objects as they are, as GNU ld does (supply the runtime). A split function
   calling non-split code with a large frame can overflow its stack segment,
@@ -322,6 +326,20 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   dynamic symbol, JUMP_SLOT), like LLD 23. GNU ld 2.44 resolves the call to
   0, a jump to the image base. Executables are rejected by all three. See
   also the `--unresolved-symbols` entry (GNU ld PR 22126).
+- A definition that leaves with a losing COMDAT group is no definition, and
+  neither is one in a section that follows such a one (SHF_LINK_ORDER) from
+  outside the group. A use of it from a loaded section fails in both modes,
+  also a weak one, as with GNU ld and LLD. A definition in a follower still
+  counts as a second one of its name, and the linker does not define a name
+  such as `etext` itself if a follower has it.
+- Uses that only debug or unwind sections have follow the linker of the mode.
+  Example: `g` is in a COMDAT group in both files, the second file's copy also
+  defines `h`, and only `.quad h` in the first file's `.debug_info` (or a
+  function's address in its `.eh_frame`) names `h`. GNU ld 2.42 refuses the
+  link ("undefined reference to `h'"), LLD links it with zero there. Accepted
+  difference: if the reference in `.debug_info` is weak, GNU ld refuses that,
+  too, and Bald links it in both modes. A file whose own `.eh_frame` describes
+  a function that it lost links everywhere.
 - Accepted difference: a word in writable data that points at a
   copy-relocated symbol (or a canonical PLT entry) gets `R_X86_64_RELATIVE`;
   GNU ld 2.44 and LLD 18 keep it symbolic (`R_X86_64_64` against the
@@ -2017,7 +2035,9 @@ prefix and takes three bytes when replaced by a NOP.
 - GNU `--defsym` takes only `name=value` (32-bit) and `name=other`, the
   last assignment to a name winning; other expressions are refused. Either
   replaces every definition of `name`, for the defining object's own
-  references too (its debug info still describes the original).
+  references too (its debug info still describes the original), as a PE
+  script's assignment does. `--gc-sections` then collects the replaced
+  definition's section, as GNU ld does.
 - `/LLDMAP` (and GNU `-Map`) writes lld's map; `/MAP` writes link.exe's
   format (`/MAPINFO:EXPORTS`). Addresses are bald's: it keeps `.idata`,
   `.edata` and `.bss` in sections of their own.

@@ -13,7 +13,12 @@ bald-name-table.workspace = true
 bald-macho-input.workspace = true
 bald-demangle.workspace = true
 hashbrown.workspace = true
+bald-par.workspace = true
+rayon.workspace = true
 bald-macho-ids.workspace = true
+
+[dev-dependencies]
+bald-test-support-par.workspace = true
 
 [lints]
 workspace = true

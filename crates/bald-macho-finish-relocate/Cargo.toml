@@ -9,10 +9,13 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-macho-name-map.workspace = true
+bald-macho-known-addresses.workspace = true
 bald-macho-symbol-errors.workspace = true
 bald-error.workspace = true
 bald-macho-reloc-target.workspace = true
 bald-macho-loh.workspace = true
+bald-macho-sign.workspace = true
 anyhow.workspace = true
 bald-par.workspace = true
 rayon.workspace = true

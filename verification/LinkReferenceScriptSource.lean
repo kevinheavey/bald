@@ -55,6 +55,8 @@ structure State where
   wanted : SystemLink.Machine := .x86
   /-- `-nostdlib`: scripts add no directories. -/
   closed : Bool := false
+  /-- LLD's `--chroot`. -/
+  chroot : String := ""
   /-- Scripts that were read on the way to the inputs. -/
   scripts : Array String := #[]
   deriving Repr
@@ -64,6 +66,9 @@ def rooted (sysroot path : String) : String :=
   match path.dropPrefix? "=", path.dropPrefix? "$SYSROOT" with
   | some p, _ | _, some p => sysroot ++ p.toString
   | _, _ => path
+
+/-- The file that LLD reads for a path: `--chroot` stands in front of an absolute one. LLD looks for files in directories without it. -/
+def below (chroot path : String) : String := if path.startsWith "/" then chroot ++ path else path
 
 def State.files (s : State) : List Argument :=
   (s.startup.toList.map (.file · {})) ++ s.inputs.toList
@@ -177,7 +182,7 @@ def gather [Disk m] : Nat → State → List LibraryScript.Command → m (State 
     | .dir path => return ({s with dirs := s.dirs ++ if s.closed then [] else [rooted s.sysroot path]},out)
     | .include name => do
       if scriptFiles ≤ s.scripts.size then Disk.fail s!"too many scripts: {name}"
-      let path ← locate (fun _ => pure true) s.dirs name false
+      let path := below s.chroot (← locate (fun _ => pure true) s.dirs name false)
       let some tokens := libraryWords (← Disk.text path) | Disk.fail s!"unsupported syntax in script {path}"
       let some cs := LibraryScript.commands tokens.length tokens | Disk.fail s!"unsupported command in script {path}"
       let (s,more) ← gather fuel {s with scripts := s.scripts.push path} cs
@@ -189,6 +194,7 @@ search boundary, also when the script is itself part of a group. -/
 def resolve [Disk m] : Nat → State → Flags → String → m (State × List Argument)
   | 0,_,_,path => Disk.fail s!"library script depth exceeded in {path}"
   | fuel+1,init,flags,path => do
+    let path := below init.chroot path
     let some text ← libraryScript path | return (init,[.file path flags])
     let bad := fun {α : Type} (what : String) => (Disk.fail s!"{what} in library script {path}" : m α)
     if scriptFiles ≤ init.scripts.size then bad "too many files"
@@ -270,6 +276,7 @@ def expand [Disk m] : Nat → List String → State → String → Flags → m (
   | 0,_,_,_,_ => Disk.fail "script include depth exceeded"
   | fuel+1,active,init,name,flags => do
     let path ← locate (fun _ => pure true) init.dirs name false
+    let path := below init.chroot path
     let key ← Disk.canonical path
     if active.contains key then Disk.fail s!"cyclic script INCLUDE {name}"
     let some tokens := words (← Disk.text path) | Disk.fail "unsupported script"
@@ -295,9 +302,9 @@ def expand [Disk m] : Nat → List String → State → String → Flags → m (
       if ts.head? == some ";" then ts := ts.tail
     return (s,out.toList)
 
-def read [Disk m] (wanted : SystemLink.Machine) (dirs : List String) (sysroot : String) (closed : Bool) (items : List Item) :
+def read [Disk m] (wanted : SystemLink.Machine) (dirs : List String) (sysroot : String) (closed : Bool) (items : List Item) (chroot : String := "") :
     m (State × Option String) := do
-  let mut s : State := {dirs,sysroot,wanted,closed}
+  let mut s : State := {dirs,sysroot,wanted,closed,chroot}
   let mut src := #[]
   for item in items do
     match item with

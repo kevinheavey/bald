@@ -1,10 +1,12 @@
 pub mod exported;
 pub mod got;
 pub mod lld;
+pub mod origins;
 pub mod stubs;
 use bald_input_types::{FileId, FileRef, GlobalId, InputSymbolId, SectionId};
 use bald_iplt_table::{IpltSlotId, IpltTable};
 use bald_resolve_types::{Definition, Resolution};
+use origins::Origins;
 use rustc_hash::{FxHashMap, FxHashSet};
 pub fn canonicalize(
     files: &[FileRef<'_>],
@@ -205,11 +207,11 @@ pub fn share_stubs(
 #[must_use]
 pub fn sorted_places(
     iplt: &IpltTable,
-    (files, resolution): (&[FileRef<'_>], &Resolution<'_>),
+    (files, origins): (&[FileRef<'_>], &Origins<'_, '_>),
     names: &FxHashSet<bald_got_key::GotTarget>,
 ) -> Vec<(ResolverPlace, IpltSlotId)> {
     let mut places = Vec::with_capacity(names.len());
-    places.extend(names.iter().filter_map(|&name| Some((resolver_place(files, resolution, name)?, iplt.slots[&name]))));
+    places.extend(names.iter().filter_map(|&name| Some((origins.place(files, name)?, iplt.slots[&name]))));
     places.sort_unstable();
     places
 }
@@ -223,13 +225,13 @@ fn slot_at(places: &[(ResolverPlace, IpltSlotId)], place: ResolverPlace) -> Opti
 /// address of the others.
 pub fn add_unused_names(
     iplt: &mut IpltTable,
-    (files, resolution): (&[FileRef<'_>], &Resolution<'_>),
+    (files, resolution, origins): (&[FileRef<'_>], &Resolution<'_>, &Origins<'_, '_>),
     places: &[(ResolverPlace, IpltSlotId)],
     direct: &mut FxHashSet<bald_got_key::GotTarget>,
 ) {
     let mut add = |id: GlobalId| {
         let target = bald_got_key::GotTarget::global(id);
-        if let Some(place) = resolver_place(files, resolution, target)
+        if let Some(place) = origins.place(files, target)
             && let Some(slot) = slot_at(places, place)
             && !iplt.slots.contains_key(&target)
         {

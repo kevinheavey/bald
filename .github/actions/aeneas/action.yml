@@ -1,9 +1,5 @@
 name: Build the pinned Aeneas fork
 description: Read the proof runner's pin and build Charon, Aeneas and its Lean library
-inputs:
-  check-script:
-    description: Repository path of the shell script that checks the pins
-    required: true
 outputs:
   artifact:
     description: Name of the artifact that holds the built tools
@@ -13,11 +9,9 @@ runs:
   steps:
     - name: Fetch pinned Aeneas and Charon
       id: fork
-      env:
-        CHECK_SCRIPT: ${{ inputs.check-script }}
       shell: bash
       run: |
-        pin=$(sed -n 's/^pin=//p' "$CHECK_SCRIPT")
+        pin=$(sed -n 's/^pin=//p' scripts/check-relr-aeneas.sh)
         [[ "$pin" =~ ^[0-9a-f]{40}$ ]]
         git init -q "$RUNNER_TEMP/aeneas"
         cd "$RUNNER_TEMP/aeneas"

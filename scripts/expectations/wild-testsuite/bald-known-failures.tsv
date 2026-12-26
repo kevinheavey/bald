@@ -9,10 +9,9 @@ elf/x86_64/archive-activation/bsd	noise	GNU ld 2.44 refuses an archive without a
 elf/x86_64/archive-activation/lto-clang	noise	eh_frame.type: LLD reference always writes PROGBITS; GNU ld 2.44 takes its first input .eh_frame's type and puts its synthesized PLT FDE (PROGBITS) in the first input, while Bald keeps clang's SHT_X86_64_UNWIND and places the PLT FDE last; type and FDE order are not loader-visible (checked)
 elf/x86_64/archive-activation/lto-clang-thin	noise	eh_frame.type: as archive-activation/lto-clang (LLD reference writes PROGBITS; GNU ld 2.44's type comes from its first input; not loader-visible, checked)
 elf/x86_64/canonical-plt-abs32/default	noise	LLD reference; GNU ld 2.44 (and 2.42) refuse the link ("R_X86_64_32 against symbol `f' can not be used when making a PDE object", checked); Bald accepts and writes a valid canonical PLT
-elf/x86_64/cet-report/cet-report-error	noise	Wild's (LLD's) wording; Bald as ld.bfd fails the link on the missing IBT/SHSTK properties as GNU ld 2.44 does ("missing IBT and SHSTK properties", checked)
 elf/x86_64/cet-report/cet-report-invalid	noise	Wild-only wording (ExpectErrorWild); Bald refuses the value with GNU ld 2.44's own words ("invalid option for -z cet-report=: invalid", checked)
 elf/x86_64/cet-report/cet-report-none	noise	lld-only reference: LLD writes its own .comment, GNU ld 2.44 and Bald as ld.bfd do not (the diff's only key)
-elf/x86_64/cet-report/cet-report-warning	noise	Wild's (LLD's) wording; Bald warns about the missing properties as GNU ld 2.44 does (checked)
+elf/x86_64/cet-report/cet-report-warning	noise	lld-only reference: LLD writes its own .comment, GNU ld 2.44 and Bald as ld.bfd do not (the diff's only key)
 elf/x86_64/cet-report/force-ibt	noise	lld-only reference: GNU ld 2.44 prints "-z force-ibt ignored" on x86-64 and adds no IBT property; Bald as ld.bfd prints the same (checked)
 elf/x86_64/cet-report/force-ibt-mixed	noise	lld-only reference: GNU ld 2.44 prints "-z force-ibt ignored" on x86-64 and adds no IBT property; Bald as ld.bfd prints the same (checked)
 elf/x86_64/cet-with-ibt/default	noise	lld-only reference: LLD writes its own .comment, GNU ld 2.44 and Bald as ld.bfd do not (the diff's only key)

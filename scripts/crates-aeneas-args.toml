@@ -195,8 +195,12 @@ modules = { PeDll = ["dll_selected"] }
 [pe-driver-lld-options]
 roots = ["crate::file_characteristics", "crate::dll_characteristics", "crate::function_padding"]
 include = ["bald_args_pe::_", "bald_pe_write_types::_", "bald_coff::CoffObject", "bald_coff_directive_option::DirectiveKinds", "bald_coff_types::_", "bald_coff_index::_"]
+opaque = ["bald_coff_index::ahead::Ahead"]
 cases = "PeHeaderCases"
 modules = { Straight = [], PeCharacteristics = ["file_exact", "dll_exact"], PeFunctionPadding = ["padding_exact"] }
+
+[pe-driver-lld-options.models]
+"bald_coff_index.ahead.Ahead" = "Unit"
 
 [pe-driver-load]
 roots = ["crate::merge_definition", "crate::append_definition_directives"]

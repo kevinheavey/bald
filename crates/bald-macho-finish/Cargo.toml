@@ -9,11 +9,13 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-macho-name-map.workspace = true
 bald-macho-output-early.workspace = true
 bald-macho-types.workspace = true
 bald-relink-reuse.workspace = true
 bald-macho-layout.workspace = true
 bald-macho-link-image.workspace = true
+bald-macho-core.workspace = true
 bald-macho-dylib.workspace = true
 anyhow.workspace = true
 bald-par.workspace = true
@@ -27,6 +29,8 @@ bald-macho-finish-emit.workspace = true
 bald-macho-finish-relocate.workspace = true
 bald-macho-names.workspace = true
 bald-macho-thunks.workspace = true
+bald-macho-write.workspace = true
+bald-macho-write-inputs.workspace = true
 
 [lints]
 workspace = true

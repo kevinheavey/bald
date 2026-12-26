@@ -4,3 +4,4 @@ pub mod record;
 
 #[cfg(unix)]
 pub mod incremental;
+pub mod stage;

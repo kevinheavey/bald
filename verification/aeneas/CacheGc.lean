@@ -1,11 +1,10 @@
-import CacheGcCodec
 import CacheWrites
 import CacheEncode
 
 /-! The table of the live-code search inside an entry of the cache: seven lists of numbers behind their counts. -/
 open Aeneas Aeneas.Std Result
 namespace CacheGc
-open CacheImage CacheFields CacheWrites CacheEncode bald_cache_gc_codec
+open CacheImage CacheFields CacheWrites CacheEncode bald_input_cache_writer bald_input_cache_writer.bald_cache_gc_codec
 set_option linter.unusedSimpArgs false
 
 def words4 (l : List Std.U32) : Bytes := l.flatMap le32

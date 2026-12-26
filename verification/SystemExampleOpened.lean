@@ -32,7 +32,7 @@ theorem gathers : go (System.gathered j1 src o1) files = .ok inputs := by
   have m : (o1.lazy && inputs.any SystemLink.Lazy.libraries) = false := by kernel_rfl
   simp only [l,m,Bool.false_eq_true,ite_false,go_bind,open_all,ok_bind]
   unfold System.asking
-  have k : (o1.lazy || o1.script.isSome || j1.loading.asks.isEmpty || inputs.isEmpty) = true := by kernel_rfl
+  have k : (o1.lazy || j1.loading.asks.isEmpty || inputs.isEmpty) = true := by kernel_rfl
   simp only [k,ite_true,go_pure]
 theorem behinds : go (System.behind j1 src o1 inputs) files = .ok [] := by rw [go_is]; kernel_rfl
 theorem opens : go (System.opened j1) files = .ok (src,o1,inputs) := by

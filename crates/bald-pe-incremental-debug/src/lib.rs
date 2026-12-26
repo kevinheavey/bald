@@ -172,7 +172,7 @@ pub fn prove_symbols(
 ) -> Option<()> {
     let mut i = 0;
     while i < o.symbols.len() {
-        let sym = &o.symbols[i];
+        let sym = &o.symbols.at(i);
         blob(out, o.symbol_name(sym));
         for n in [
             sym.value as usize,
@@ -386,7 +386,7 @@ pub fn record(
         proof: [0; 16],
     };
     for (i, s) in o.symbols.iter().enumerate() {
-        let def = symbols.definitions.get(o.symbol_name(s));
+        let def = symbols.definitions.get(o.symbol_name(&s));
         c.defs.push(def.map(|d| (d.rva, d.out)));
         if def.is_some_and(|d| d.is_source(oi, i)) {
             c.publics.push(i);
@@ -434,12 +434,12 @@ pub fn record(
                 // COMDAT twin which the full writer deliberately does not use.
                 if !opts.lld_link
                     && opts.image.machine == IMAGE_FILE_MACHINE_I386
-                    && bald_pe_resolve_target::ignored_local(symbol, &p.placements[oi])
+                    && bald_pe_resolve_target::ignored_local(&symbol, &p.placements[oi])
                 {
                     return None;
                 }
                 let target =
-                    resolve_target(o, symbol, r.symbol, &targets, bald_pe_resolve_target::DiscardedLocal::Winner)
+                    resolve_target(o, &symbol, r.symbol, &targets, bald_pe_resolve_target::DiscardedLocal::Winner)
                         .ok()?;
                 if p.merged_tls.is_some() && bald_pe_write_reloc::section_relative(o.header.machine, r.rtype) {
                     return None;
@@ -889,7 +889,7 @@ impl Change {
             .enumerate()
             .filter_map(|(i, d)| {
                 d.filter(|(_, out)| out.index() < c.outputs.len())
-                    .map(|(rva, out)| (o.symbol_name(&o.symbols[i]), Def::synthetic(rva, out)))
+                    .map(|(rva, out)| (o.symbol_name(&o.symbols.at(i)), Def::synthetic(rva, out)))
             })
             .collect();
         let defs = bald_pe_names::names::NameMap::from_groups(par, &[defs], |_, _| {});

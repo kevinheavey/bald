@@ -1,5 +1,5 @@
 //! Hash page-sized inputs as the Mach-O signer does, plus small and long inputs.
-use bald_sha256::sha256;
+use bald_sha256::{sha256, sha256_pair};
 use std::{hint::black_box, time::Instant};
 
 fn main() {
@@ -15,8 +15,13 @@ fn main() {
     for _ in 0..iterations {
         black_box(sha256(black_box(&bytes)));
     }
+    let single = start.elapsed().as_nanos();
+    let start = Instant::now();
+    for _ in 0..iterations / 2 {
+        black_box(sha256_pair(black_box([&bytes, &bytes])));
+    }
     println!(
-        "{{\"size\":{size},\"iterations\":{iterations},\"ns\":{},\"digest\":{digest:?}}}",
+        "{{\"size\":{size},\"iterations\":{iterations},\"ns\":{single},\"pairs_ns\":{},\"digest\":{digest:?}}}",
         start.elapsed().as_nanos()
     );
 }

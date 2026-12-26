@@ -544,6 +544,9 @@ fn link_inner<'scope, 'link: 'scope>(
         if explicit_dylibs > 0 {
             diagnostics.warn(format_args!("-r ignores dynamic libraries on the command line"));
         }
+        for object in &mut objects {
+            object.read_debug_relocations()?;
+        }
         bald_macho_rel::hide_unexported(
             &mut objects,
             macho_args.exported_symbols.as_deref(),
@@ -888,14 +891,8 @@ fn link_inner<'scope, 'link: 'scope>(
         // Saving hashes and writes every retained plan: a forked link does it after returning.
         input_context.defer_before_cache(move |_, _| reuse.save());
     }
-    for warning in &linked.warnings {
-        diagnostics.warn(format_args!("{warning}"));
-    }
-    for name in &linked.unused_dylibs {
-        if explicit_install_names.contains(name) {
-            diagnostics.warn(format_args!("unused dylib: {name} supplies no live symbols"));
-        }
-    }
+    let unused = linked.unused_dylibs.iter().filter(|name| explicit_install_names.contains(*name));
+    bald_macho_driver_ld64::warn_linked(diagnostics, &linked.warnings, unused);
     if let (Some(path), Some(map)) = (map_file, linked.map.as_ref()) {
         write_artifact(par, path, &bald_input_file_name::restore(map.as_bytes()), output_transaction)
             .with_context(|| format!("cannot write map file {}", path.display()))?;
@@ -918,8 +915,10 @@ fn link_inner<'scope, 'link: 'scope>(
     )?;
     #[cfg(unix)]
     let mapping = early_output.unmap_later();
+    // Closing a large file that was just written takes 4 ms on APFS. Others
+    // see its contents before, and macOS runs a program that is still open.
     #[cfg(unix)]
-    input_context.defer_before_cache(move |_, _| drop(mapping));
+    input_context.defer_before_cache(move |_, _| drop((mapping, output_file)));
     #[cfg(not(unix))]
     let uuid = bald_macho_write_signed::write_signed(
         par,

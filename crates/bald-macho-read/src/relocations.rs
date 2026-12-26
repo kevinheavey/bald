@@ -1,11 +1,12 @@
 //! Mach-O relocation shape validation shared by input parsers.
 //! Attribute rules follow LLVM lld/MachO/Arch/{ARM64,X86_64,ARM}.cpp.
-use anyhow::Result;
+use crate::{array_bounds, read_at};
+use anyhow::{Context, Result, bail};
 use bald_error::implementation::message;
 use bald_macho_types::{
-    ARM_RELOC_HALF, ARM_RELOC_HALF_SECTDIFF, ARM_RELOC_LOCAL_SECTDIFF, ARM_RELOC_PAIR, ARM_RELOC_SECTDIFF,
-    ARM64_RELOC_ADDEND, ARM64_RELOC_SUBTRACTOR, ARM64_RELOC_UNSIGNED, CPU_TYPE_ARM, CPU_TYPE_X86_64, RelocationInfo,
-    X86_64_RELOC_SUBTRACTOR,
+    ARM_NORMALIZED_SCATTERED, ARM_RELOC_HALF, ARM_RELOC_HALF_SECTDIFF, ARM_RELOC_LOCAL_SECTDIFF, ARM_RELOC_PAIR,
+    ARM_RELOC_SECTDIFF, ARM64_RELOC_ADDEND, ARM64_RELOC_SUBTRACTOR, ARM64_RELOC_UNSIGNED, CPU_TYPE_ARM, CPU_TYPE_ARM64,
+    CPU_TYPE_X86_64, RelocationInfo, Section64, X86_64_RELOC_SUBTRACTOR,
 };
 
 /// Which architecture's relocation grammar applies.
@@ -282,4 +283,85 @@ pub fn normalize_arm(relocs: &mut [bald_macho_types::RelocationInfo], name: &str
         return Ok(Vec::new());
     }
     Ok(reloc_values)
+}
+
+/// Whether the section is debug information, whose bytes no output but a
+/// `-r` one takes: a debugger reads it from the object.
+pub fn is_dwarf(section: &Section64) -> bool {
+    section.segname == *b"__DWARF\0\0\0\0\0\0\0\0\0"
+}
+
+/// A section's relocations, and the value beside each in a 32-bit object.
+pub fn read(
+    name: &str,
+    data: &[u8],
+    section: &bald_macho_types::Section64,
+    is32: bool,
+) -> Result<(Vec<RelocationInfo>, Vec<i32>)> {
+    let (count, start) = (section.nreloc as usize, section.reloff as usize);
+    array_bounds::<8>(data, start, count, "relocations")?;
+    let mut relocs = Vec::with_capacity(count);
+    for index in 0..count {
+        relocs.push(read_at::<RelocationInfo>(data, start + index * 8, "relocation")?);
+    }
+    let values = if is32 { normalize_arm(&mut relocs, name)? } else { Vec::new() };
+    Ok((relocs, values))
+}
+
+/// Refuse a relocation of a section of `size` bytes that names none of the
+/// `nsyms` symbols or `nsects` sections or whose field is not inside it.
+pub fn validate(
+    name: &str,
+    cputype: i32,
+    relocs: &[RelocationInfo],
+    size: u64,
+    (nsyms, nsects): (u32, u32),
+) -> Result<()> {
+    let is_arm64 = cputype == CPU_TYPE_ARM64;
+    let is_arm32 = cputype == CPU_TYPE_ARM;
+    for (index, r) in relocs.iter().enumerate() {
+        validate_relocation_pair(name, cputype, relocs, index)?;
+        if is_arm32 && r.r_type() == ARM_RELOC_PAIR {
+            let follows_lead = index > 0 && is_arm_pair_lead(relocs[index - 1].r_type());
+            if !follows_lead {
+                bail!("{name}: invalid paired relocation at index {index}");
+            }
+            continue;
+        }
+        // Prove the complete field here. Relocation application can then
+        // use direct fixed-width loads and stores without repeating a
+        // bounds branch in the hot loop.
+        let Ok(field_start) = u64::try_from(r.r_address) else {
+            bail!("{name}: relocation address {:#x} outside its section", r.r_address);
+        };
+        let width = relocation_write_width(cputype, *r)
+            .with_context(|| format!("{name}: invalid relocation at {:#x}", r.r_address))?;
+        if field_start.checked_add(width).is_none_or(|field_end| field_end > size) {
+            bail!("{name}: relocation field at {:#x} exceeds its section", r.r_address);
+        }
+        // A normalized scattered entry (and every PAIR) names no symbol
+        // or section in its symbolnum: the address rides in reloc_values.
+        // It carries ARM_NORMALIZED_SCATTERED; symbol field 0 without it
+        // is R_ABS, resolved from the field content at apply time.
+        let arm_scattered = is_arm32
+            && !r.is_extern()
+            && r.symbolnum() & ARM_NORMALIZED_SCATTERED != 0
+            && matches!(r.r_type(), 0..=3 | 5..=9);
+        let arm_abs = is_arm32 && !r.is_extern() && r.symbolnum() == 0 && matches!(r.r_type(), 0..=3 | 5..=9);
+        if r.is_extern() {
+            if r.symbolnum() >= nsyms {
+                bail!("{name}: relocation symbol index {} out of range", r.symbolnum());
+            }
+        } else if is_arm64 && r.r_type() == ARM64_RELOC_ADDEND {
+            // A PSEUDO-relocation: its r_symbolnum field is a 24-bit
+            // addend for the following relocation, not a symbol or section
+            // index, so the range check below does not apply to it.
+        } else if arm_scattered || arm_abs {
+            // Resolved from its reloc_values address (scattered) or its
+            // field content (R_ABS) at apply time.
+        } else if r.symbolnum() == 0 || r.symbolnum() > nsects {
+            bail!("{name}: relocation section index {} out of range", r.symbolnum());
+        }
+    }
+    Ok(())
 }

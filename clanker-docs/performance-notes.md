@@ -4165,6 +4165,17 @@ whole page while other workers can be waiting. Partly freed pages can split.
   were 5–20% faster with huge pages disabled. None of the tested phase
   windows or size thresholds kept that gain while recovering the 5–10%
   benefit on larger links.
+* **Mach-O by size (EPYC, 96 CPUs, Linux 6.8, 2026-12-25).** A threshold
+  does work there. Clang took 88,600 faults, Mold 7,100. With huge pages from
+  16 MiB of inputs (4 MiB on one worker, `bald_elf_estimate::macho_huge_pages`):
+
+  | Inputs | 1 thread | 4 threads | default |
+  | --- | ---: | ---: | ---: |
+  | One 2 KB object, always on | 3.6 → 5.2 ms | 3.9 → 5.2 ms | 3.9 → 5.1 ms |
+  | 6 MB of objects, always on | 18.5 → 14.6 ms | 11.7 → 11.4 ms | 12.1 → 13.3 ms |
+  | 29 MB of objects | 80 → 53 ms | 40 → 34 ms | 36 → 28 ms |
+  | Clang (215 MB) | 966 → 792 ms | 294 → 260 ms | 156 → 130 ms |
+  | Bald debug | 5,839 → 4,645 ms | 1,792 → 1,431 ms | 810 → 636 ms |
 * **Immediately filled buffers (a7cae29b80, i9, 2026-12-11).** The s390x
   CMake debug link transcoded 1.3 GB of objects. Huge pages saved 9% at
   eight workers and cost 3–6% at 16–24.
@@ -7177,6 +7188,80 @@ link's time (typst 347 ms against 306, Nushell 392 and 507, Helix 186 and
 195). The others were refused later, for up to 0.6 s more (once 2.3 s, in
 `replace-scan`), and those refusals made the links after them rest that
 were patched before.
+
+### Full links after a refused patch (2026-12-25)
+
+Forced full links of an incremental output, whose symbol table grows by a
+name each time (Cargo's paths; the output is deleted before each link and
+written back to disk; medians of 10, with and without this change, and with
+`--no-incremental --cache=0`):
+
+| program | before | after | not incremental |
+|---|---:|---:|---:|
+| ruff | 87.8 ms | 85.7 ms | 85.4 ms |
+| Helix | 172.7 ms | 167.2 ms | 163.9 ms |
+| typst | 304.6 ms | 298.6 ms | 298.4 ms |
+| Nushell | 447.9 ms | 430.4 ms | 430.4 ms |
+
+- **Neither compared nor prepared.** A link over an old output of 192 MiB
+  to 2 GiB on one cache domain left its pages alone for the comparing
+  writer, which then only runs if the new file has the same size. An edit's
+  full link has another: its writers faulted every page (453,000 of Zed's,
+  107,000 now). An incremental link's kept copy is now prepared for stores
+  (`compares` in `bald-output-prepopulate`), and its pages dropped chunk by
+  chunk as in a fresh output, not at the end by two workers (28 ms on Zed).
+  One whose size stays the same prepares for nothing: 40 ms on Zed.
+- **Records after the write.** What a link records for patches ran in a row
+  beside the writers, and ended after them. The parts are independent and
+  now run side by side. The search for references into functions
+  (`interior::referenced`) read every relocation of every input, 470 ms of
+  CPU time on Zed; it skips sections that are not in the output (a patch
+  that brings one back looks at it itself) and names of the object's own.
+
+**An edit too large for a patch** was told so after every member of every
+rebuilt library had been hashed and proved: 2.4 GB on Zed, to find 200 MB
+changed. The full link notes each member's hash, so `bald-fast-relink-noted`
+adds up what changed while the libraries are read, and the rest is not read
+once that is past the limit. Such a link of Zed, 200 MB of 2.4 GB changed:
+1,007 to 847 ms, against 775 without incremental linking.
+
+Compare arms built from one commit: a baseline a day old had a hundred
+other commits between, some of which made patches slower.
+
+### The proofs of what an edit loads (2026-12-25)
+
+Checks added on 2026-12-24 and 25 let more edits be patched and refuse some
+wrong patches, but were made for small links. One edit of rust-analyzer took
+468 ms to re-place under perf, 360 of them in these, against 190 for a full
+link. With the same answers, now on every core:
+
+- `still_loaded` listed the archives, by a pass over the cache's records,
+  for every name it asked about: once now. Their symbol tables are read
+  beside each other, as `unloaded::contended`'s are.
+- `settled_order::loads` and `copies::Shifted` put every definition of the
+  link in one map on one thread: in 64 shards now, and what each input asks
+  for is looked up on every core before the walk.
+- `imports_kept` did so for who names each name, and went on tracing after
+  a trace had failed, which refuses the patch whatever else is found.
+
+**LLVM was never patched** after `elect` came to run without
+`--gc-sections` (00c6ba9113): two edited archive members with a weak copy
+of the image's own definition have no order. None is needed while an object
+the patch leaves alone has the definition; the copies must be equal to it,
+which is checked after.
+
+Paired series, one commit apart, totals of the default links (before, after,
+`--no-incremental`): LLVM `opt` 10.19, 4.66 and 8.24 s (25 commits);
+rust-analyzer 10.58, 9.44 and 11.65 (59); typst 8.73, 8.24 and 10.65 (36);
+Helix 6.25, 6.12 and 6.45 (40); Nushell 11.81, 11.31 and 10.90 (26); ruff
+1.49, 1.48 and 3.33 (40); Zed 22.12, 22.38 and 21.83 (25, two patched).
+
+**No time limit for the proofs.** Giving an attempt up once its proofs had
+taken 0.7 of the last full link's time looked free on the attempts it was
+fitted to. On 100 commits of rust-analyzer and 75 of typst it gave up six
+edits that would have been patched, for 36 to 258 ms each, and ended three
+refusals 9 to 68 ms sooner: 17.74 s against 17.33 on rust-analyzer. An edit
+that is given up late pays for both links.
 
 ## Cargo commit series on macOS: ruff (Apple M4, 10 cores, 2026-12-15)
 
@@ -10885,6 +10970,119 @@ ms to 71. Medians of interleaved rounds, before and after:
 - No gain: a module's symbol subsections in one buffer instead of an allocation
   each. Those come from memory still in the cache; the buffer grows into new.
 
+### Tenth round: without debug info (2026-12-25)
+
+Without a PDB, Mold was still ahead on Debug Clang (0.94x) and Chromium (0.83x).
+Link time followed memory traffic: 89 GB to Mold's 73 on Chromium. Medians of
+interleaved rounds with 1.5 s pauses, `/debug:none`, in ms:
+
+| | Before | After | Mold 3.1.0 |
+| --- | --- | --- | --- |
+| Godot | 242 | 230 | 281 |
+| Debug Clang | 628 | 557 | 602 |
+| Chromium | 1,630 | 1,424 | 1,442 |
+
+- **An object's symbols are read from its file each time.** Decoding 40 million
+  of them took a gigabyte of zeroed pages that later passes then read back. Only
+  what changes a symbol (LTO, import aliases) decodes an object's.
+- **Names are what costs, not lookups**: finding the end of a C++ name reads
+  several cache lines from anywhere in the inputs. That was 4 of 43 GB of misses
+  by name, in passes that had the name's ID at hand. `get_at` and `contains_at`
+  now take a closure, and a COMDAT's key is the index of its symbol or section:
+  12 bytes for a section's role, not 24.
+- **Only sections in the image have a placement**; collected ones take a bit.
+  Passes over kept sections then read one table from start to end.
+- Walks of relocations that were not needed: an import's first use is looked for
+  only in the first object that needs it (22 to 9 ms); the names whose address
+  is taken are gathered once, not twice; undefined symbols are checked among an
+  object's externals, and local ones only where the collection met a doubtful one.
+- **Folding trusts a 128-bit digest of a section's contents too**, as it does of
+  its relocations. Comparing the contents read them all again.
+- **Idle workers classify COMDATs while one thread selects members** (37 ms of
+  Chromium's link). They start once the members were read ahead: any earlier, and
+  they slow down the reading that the walk waits for.
+- Stretches with one busy CPU, 1 to 8 ms each, added up to 150 ms of 1,600. Moving
+  a list of 44,000 objects because one was pushed took 5 ms; collecting a list of
+  `Result`s of large structures 6 ms; counting a table to compare its length 4 ms;
+  a map keyed by names that a caller asked for one key 4 ms.
+- Without a PDB, links of over 2 GB of objects also load on three quarters of the
+  CPUs, and map small files instead of reading them.
+- No gain: taking a member's deferred notes without looking it up in a map.
+
+### Eleventh round: loading, names and the output (2026-12-26)
+
+Medians of interleaved rounds with 1.5 s pauses, in ms, on the build that landed:
+
+| | `/debug:none` | Mold 3.1.0 | | With a PDB | Mold 3.1.0 | |
+| --- | --- | --- | --- | --- | --- | --- |
+| Godot | 202 | 262 | 1.30x | 397 | 566 | 1.43x |
+| Debug Clang | 501 | 594 | 1.19x | 835 | 1,322 | 1.58x |
+| Chromium | 1,315 | 1,378 | 1.05x | 3,584 | 5,881 | 1.64x |
+
+Mold's times fell by up to 5% when the disk went from full to 70% full; Bald's did
+not. Chromium without a PDB now has as much memory traffic as Mold (75 GB).
+
+- **Faults of a fresh file queue for one lock.** Each page without a block takes
+  `i_data_sem` to reserve one: 27 workers spent 1.8 CPU-seconds in `osq_lock`. With
+  `fallocate` before, and `MADV_HUGEPAGE`, 459 MB take 37 ms, not 72. Mold does both.
+- **A memo behind one mutex** resolved each object's default libraries: 37 ms of
+  Chromium's link. Each worker now has its own before the shared one.
+- **Inputs are parsed as they are mapped**, with the symbol plan and the hashes of
+  names: mapping waits for `mmap_lock`, which left 20 of 28 CPUs idle.
+- The interner takes lists of names as they are, not joined: 24 MB less for each
+  million names, and 20 ms.
+- Copying 44,000 objects into a `Vec` with no room to spare moved them all again
+  when one was pushed.
+
+No gain:
+
+- Parsing members of thin archives, 84% of which Chromium takes, on idle CPUs before
+  selection asks for them. While the inputs load, both wait for `mmap_lock`; after
+  that, numbering names slows down by what selection gains.
+- Another width for loading (16 to 32) or for the rest (24 to 32): within 1%, but
+  for 16 and 32, which are 3% slower.
+- Checking thin archives for `/GL` members as they load.
+- Folding's association lists taken from the collection, not found again: 2 ms.
+
+What is left of Chromium without a PDB is spread thin: no source line causes more
+than 2% of the traffic but reading symbols and sections, and no width of the pool
+helps. Known ceilings: filling the padding of code with the copy, not before, 16 to
+20 ms (measured by leaving it out); allocating the output beside the planning, 10.
+The time that CPUs idle is a third in archive selection, which went member by member
+until the next round.
+
+### Twelfth round: selecting archive members together (2026-12-26)
+
+Medians as above:
+
+| | `/debug:none` | Mold 3.1.0 | | With a PDB | Mold 3.1.0 | |
+| --- | --- | --- | --- | --- | --- | --- |
+| Godot | 209 | 262 | 1.25x | 407 | 556 | 1.37x |
+| Debug Clang | 489 | 597 | 1.22x | 847 | 1,207 | 1.43x |
+| Chromium | 1,250 | 1,365 | 1.09x | 3,614 | 5,642 | 1.56x |
+
+lld-link takes its queue of members one by one, and Bald must load the same ones. But
+all that wait next to each other in the queue go before what they queue themselves:
+in Chromium 35,597 tasks at once, then 20,795, and so on for ten steps. Their members
+load together, and then each worker replays what they do, in queue order, to its own
+range of the names (`bald-pe-extract-level`): what happens to one name never depends
+on another. The fetches are sorted back into order. The members, their order and the
+output are those of the serial walk, which `tests/runs.rs` of the queue compares it
+with; it remains for short runs, one thread and ARM64EC.
+
+- The first version gained nothing: most of the serial time was not in the walk's
+  logic but around it. What the 30 ms (of 241 in `pe-archive-extract`) came from:
+  short imports, not read ahead, cut each run short; dependency notes copied each
+  path of a thin member, 13 ms; four tables were filled one after another, not side
+  by side; the table of names grew by copying itself.
+- **Jobs queued behind the walk go first.** Classifying COMDATs was a job for each 32
+  objects, and thieves take the oldest: the walk's own parallel work waited for all
+  of them. Now a worker goes from object to object and yields between them.
+- The link gains only 20 to 30 ms, as classification used the CPUs that idled.
+
+Definitions and contributions are now written where they stay: a list for each
+object, joined after, wrote and read 40 bytes for each of 2 million names twice (10 ms).
+
 ## Slowdowns of the audits of 23 to 25 December (4-core cloud VM, 2026-12-25)
 
 [BENCHMARKS.md](BENCHMARKS.md#before-and-after-the-audits-of-23-to-25-december-2026)
@@ -10981,3 +11179,61 @@ In that profile `__psynch_cvwait` leads with about 140 of 450 ms. It is
 worker threads falling asleep and waking for lack of work, not a cost to
 remove by itself: what is left to gain on this link is in phases that keep
 few threads busy. File reads and writes were under 10 ms.
+
+### Towards 0.77 times Mold's time (December 26, 2026)
+
+Wall time of a link on the host, lower quartile of 21 paired rounds: clang-21
+135.8 -> 123.4 ms, lld 77.3 -> 69.5 ms and a rust-analyzer debug link
+209.2 -> 188.1 ms from finding relocation targets once per link
+(`bald-macho-references`, `bald-macho-known-addresses`) and from the memory
+objects below. In a VM (31 rounds, on a busy host) the medians are then 0.15 s
+against Mold's 0.16 s for clang-21, and 0.11 s against 0.12 s for lld. The goal
+is 0.77 times Mold's time, so most of the way is left.
+
+- **macOS takes one kernel lock per memory object on a page fault.** Threads
+  that fault in one large mapping wait for each other. An object per 2 MiB
+  (`bald-vm-objects`) halves the system time of faults.
+- **APFS takes writes to one file one at a time.** Writing 109 MB takes 10 to
+  13 ms on one thread, so it has to overlap other work. The code of an image
+  of 32 MiB or more is written while the rest of it is relocated and its
+  unwind records and chained fixups are made. With hashes instead of a sort
+  to find repeated strings (`bald-repeats`), clang-21 goes from 155.5 to
+  146.1 ms and lld from 81.9 to 77.6 ms (41 rounds, on a busy machine);
+  the rust-analyzer debug link stays level within noise.
+- **The last close of a large file just written takes 4 ms on APFS**, and
+  nothing else at the end of a link does. The process that lingers after the
+  link closes it. macOS runs a file, and checks its signature, while another
+  process still has it open for writing.
+- Few serial steps are long now, but there are many of 0.5 to 1 ms. Starting
+  a parallel step in a link costs 10 to 20 µs, so each of them is worth
+  splitting. Dense tables make that possible where a hash map did not:
+  archive symbols (`bald-macho-archive-numbers`), folded atoms
+  (`bald-macho-folds`), hidden weak names. With these and the late close,
+  clang-21 goes from 112.4 to 99.5 ms, the rust-analyzer debug link from
+  181.6 to 176.2 ms, and lld stays at 64 ms (31 rounds).
+- One performance core needs 375 ms for the clang-21 link, and all ten cores do
+  pure computation about 6 times as fast as one: 63 ms at best, plus 11 ms
+  for the process and the serial start. Seven to ten threads take equally
+  long in paired rounds.
+- A process costs 3.4 ms to start, and Bald's own start another 2 to 2.5 ms.
+- Tried without gain: workers that spin or search longer before they sleep;
+  interning the string table in shards; a chunked pipeline for debug maps;
+  fat LTO; writes out of order or through a mapping; `mlock` or `WILLNEED`
+  before the first access; sharing freed blocks of 4 KiB or more between
+  threads.
+
+### Branch islands of an image with room (Linux, EPYC 9454P, December 26, 2026)
+
+An image over 128 MiB plans islands of branch thunks (`bald-macho-thunks`).
+The room that a cached link leaves after each section put 75,136 atoms of the
+Bald 1.0.0 debug build near the reach of a branch, against 28,810 without it,
+and the planner scanned every branch twice and went five rounds: 300 ms at 4
+threads. It now scans again only when the ends of a branch can have moved apart
+by its margin, and the first round also gives thunks to branches that barely
+reach. That leaves one scan and two rounds. A first link with the default cache goes from
+1376 to 1157 ms at 4 threads and from 731 to 577 ms at the default count
+(medians of 5); the image grows by 0.04%.
+
+At `--threads=1`, Bald writes on its one thread since `d391bca70f`. Before, it
+wrote on threads of its own beside it, so one-thread times from before that
+commit are 3 to 7% lower than one CPU allows.

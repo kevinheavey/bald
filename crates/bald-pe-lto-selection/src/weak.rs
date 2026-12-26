@@ -32,11 +32,11 @@ impl Selection {
                 // The target may be a function in its own right, which an
                 // `alias` attribute gave the lost name as well. Only a
                 // fallback the compiler made for the alias goes with it.
-                if !object.symbol_name(&object.symbols[target]).starts_with(b".weak.") {
+                if !object.symbol_name(&object.symbols.at(target)).starts_with(b".weak.") {
                     continue;
                 }
                 object.symbols.change()[target].storage_class = IMAGE_SYM_CLASS_STATIC;
-                let section = object.symbols[target].section_number;
+                let section = object.symbols.at(target).section_number;
                 if section > 0
                     && object.sections[section as usize - 1].characteristics & bald_coff_types::IMAGE_SCN_LNK_COMDAT
                         != 0
@@ -62,11 +62,15 @@ impl Selection {
         for object in native {
             if let Some(losers) = self.losers.get_mut(&(object.data.as_ptr() as usize)) {
                 losers.retain(|&(alias, target)| {
-                    left.get(object.symbol_name(&object.symbols[alias])) != Some(&false)
-                        || object.symbol_name(&object.symbols[target]).starts_with(b".weak.")
+                    left.get(object.symbol_name(&object.symbols.at(alias))) != Some(&false)
+                        || object.symbol_name(&object.symbols.at(target)).starts_with(b".weak.")
                 });
             }
         }
+    }
+    /// Whether [`Self::apply`] changes no object.
+    pub fn is_empty(&self) -> bool {
+        self.losers.is_empty() && self.commons.is_empty()
     }
     pub fn has_losers(&self) -> bool {
         !self.losers.is_empty()
@@ -83,7 +87,8 @@ impl Selection {
         #[derive(PartialEq)]
         enum Target<'a> {
             External(&'a [u8]),
-            Local(*const bald_coff_types::Symbol),
+            /// The object, and the symbol in it.
+            Local(usize, usize),
         }
         let mut first = FxHashMap::default();
         let mut earlier_strong = FxHashSet::default();
@@ -105,11 +110,11 @@ impl Selection {
                                 || symbol.section_number == IMAGE_SYM_ABSOLUTE
                                 || symbol.common_size().is_some())
                     })
-                    .map(|symbol| object.symbol_name(symbol))
+                    .map(|symbol| object.symbol_name(&symbol))
                     .filter(|name| names.contains(*name)),
             );
             for (index, symbol) in object.symbols.iter().enumerate() {
-                let name = object.symbol_name(symbol);
+                let name = object.symbol_name(&symbol);
                 if !names.contains(name) {
                     continue;
                 }
@@ -130,9 +135,9 @@ impl Selection {
                 {
                     let Some(&defined_at) = bindings.definition_positions.get(name) else { continue };
                     let target_name = if fallback.storage_class == IMAGE_SYM_CLASS_EXTERNAL {
-                        Target::External(object.symbol_name(fallback))
+                        Target::External(object.symbol_name(&fallback))
                     } else {
-                        Target::Local(fallback as *const _)
+                        Target::Local(native_index, target.index())
                     };
                     if let Some(previous) = first.get_mut(name) {
                         if bald_coff_types::conflicting_weak_default(previous, (target_name, search), self.msvc_weak)

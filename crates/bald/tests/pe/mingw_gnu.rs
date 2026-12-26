@@ -386,7 +386,9 @@ fn members_with_weak_definitions_do_not_end_the_archive_search() {
         ("libthree.a", &["w1.o", "w2.o", "strong.o"]),
         ("libstrong.a", &["strong.o"]),
     ] {
-        run(command_in("llvm-ar", t.dir.path()).args(["rcs", name]).args(members));
+        // LLVM's other index for COFF objects names one member for each symbol,
+        // which hides the strong definition from GNU ld too.
+        run(command_in("llvm-ar", t.dir.path()).args(["--format=gnu", "rcs", name]).args(members));
     }
     for libraries in [
         &["-lboth"][..],

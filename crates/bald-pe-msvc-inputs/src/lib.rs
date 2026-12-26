@@ -53,10 +53,10 @@ pub fn check_required(
 ) -> Result<()> {
     let mut missing: rustc_hash::FxHashSet<_> = names.iter().map(Vec::as_slice).collect();
     for object in objects {
-        for symbol in &object.symbols {
+        for symbol in object.symbols.iter() {
             if symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
                 && (symbol.section_number != 0 || symbol.value != 0)
-                && missing.remove(object.symbol_name(symbol))
+                && missing.remove(object.symbol_name(&symbol))
                 && missing.is_empty()
             {
                 return Ok(());

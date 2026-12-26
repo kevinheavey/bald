@@ -258,5 +258,125 @@ theorem shared (r : bald_resolve_types.Resolution) (files : Slice bald_input_typ
   unfold add_targets_loop
   exact run
 
+/-! `Origins` follows the chain of an alias once, so that only the first name of each place looks for its resolver. -/
+
+/-- Each origin that the table lists is what the chain of aliases leads to. -/
+def Right (o : origins.Origins) : Prop := ∀ id s, look o.known id = some s → lld.origin o.resolution id = ok s
+
+theorem origin_right {o : origins.Origins} (h : Right o) (id : bald_input_types.GlobalId) : origins.Origins.origin o id = lld.origin o.resolution id := by
+  have look_ : std.collections.hash.map.HashMap.get (core.borrow.Borrow.Blanket bald_input_types.GlobalId) bald_input_types.GlobalId.Insts.CoreCmpEq o.known id = ok (look o.known id) :=
+    std.collections.hash.map.HashMap.get.spec _ _ o.known id (fun x => x) (fun _ _ => rfl) (fun _ => rfl)
+  unfold origins.Origins.origin
+  simp only [std.collections.hash.map.HashMap.is_empty,bind_ok,look_]
+  split
+  · rfl
+  · cases x : look o.known id with
+    | none => rfl
+    | some s => exact (h id s x).symm
+
+theorem place_right {o : origins.Origins} (h : Right o) (files : Slice bald_input_types.ObjectFile) (k : GotTarget) : origins.Origins.place o files k = resolver_place files o.resolution k := by
+  cases k with
+  | Local file sym => rfl
+  | Global id =>
+    unfold origins.Origins.place
+    simp only [origin_right h]
+    conv_rhs => unfold resolver_place
+    simp only
+    congr 1
+    funext s
+    cases s <;> simp [core.option.Try.branch,resolver_place,bald_input_types.InputSymbolId.new]
+
+private abbrev follows (o : origins.Origins) (files : Slice bald_input_types.ObjectFile) (x : core.slice.iter.Iter GotTarget × IpltTable × std.collections.hash.map.HashMap Place IpltSlotId) :=
+  origins.Origins.add_loop.body o o.known files false x.1 x.2.1 x.2.2
+
+private theorem followed {o : origins.Origins} (right : Right o) (files : Slice bald_input_types.ObjectFile) (place : GotTarget → Option Place)
+    {t : IpltTable} {places} (h : Shared place t places) (k : GotTarget) (few : t.keys.val.length < 2^32-1)
+    (knows : resolver_place files o.resolution k = ok (place k))
+    {it after : core.slice.iter.Iter GotTarget} (next : core.slice.iter.IteratorSliceIter.next it = ok (some k,after)) :
+    ∃ u places', follows o files (it,t,places) = ok (.cont (after,u,places')) ∧ Shared place u places' ∧ Gains t u [k] := by
+  have here : origins.Origins.place {o with known := o.known} files k = ok (place k) := (place_right right files k).trans knows
+  unfold follows origins.Origins.add_loop.body
+  simp only [next,bind_ok,uncurry]
+  erw [here]
+  simp only [bind_ok]
+  cases at_ : place k with
+  | none =>
+    obtain ⟨u,run,good,gains,others,keep⟩ := enters h k few
+    refine ⟨u,places,by simp [run],⟨good,?_,?_⟩,gains⟩
+    · intro j s p x y
+      have : j ≠ k := by rintro rfl; rw [at_] at y; cases y
+      exact h.whole j s p (others j this ▸ x) y
+    · intro p s x
+      obtain ⟨j,y,z⟩ := h.real p s x
+      exact ⟨j,keep _ _ y,z⟩
+  | some p =>
+    have look_ : std.collections.hash.map.HashMap.get (core.borrow.Borrow.Blanket Place) (TupleVUT.Insts.CoreCmpEq bald_input_types.FileId.Insts.CoreCmpEq
+        (core.option.Option.Insts.CoreCmpEq bald_input_types.SectionId.Insts.CoreCmpEq) core.cmp.EqU64) places p = ok (look places p) :=
+      std.collections.hash.map.HashMap.get.spec _ _ places p id (fun _ _ => rfl) (place_eq p)
+    simp only [look_,bind_ok]
+    cases there : look places p with
+    | none =>
+      obtain ⟨u,places',run,own,gains⟩ := shared o.resolution files (Array.to_slice (Array.make 1#usize [k])) false place h (by simp; omega) (by simpa using knows)
+      refine ⟨u,places',?_,own,by simpa using gains⟩
+      simp only [lift,bind_ok]
+      erw [run]
+      simp
+    | some s =>
+      obtain ⟨u,places',run,own,gains⟩ := joins o.resolution files (Slice.from [k] (by simp; scalar_tac)) false place h k few (by simpa using knows) next
+      refine ⟨u,places',?_,own,gains⟩
+      unfold body add_targets_loop.body at run
+      simp only [next,bind_ok,uncurry] at run
+      erw [knows] at run
+      simp only [bind_ok,at_,Bool.false_eq_true,ite_false,std.collections.hash.map.HashMap.is_empty,std.collections.hash.map.HashMap.reserve,ite_self] at run
+      erw [look_] at run
+      obtain ⟨more,insert,_⟩ := inserted bald_got_key.GotTarget.Insts.CoreCmpEq t.slots k s (target_eq k) (S := rustc_hash.FxBuildHasher) (H := rustc_hash.FxHasher)
+        (b := bald_got_key.GotTarget.Insts.CoreHashHash) (c := rustc_hash.FxBuildHasher.Insts.CoreHashBuildHasherFxHasher)
+      simp only [bind_ok,there,insert,uncurry] at run ⊢
+      simpa using run
+
+/-- **With the origins at hand, the names get the same slots**: `Origins::add` does for a file what `shared` says of `add_targets`. -/
+theorem shared_once {o : origins.Origins} (right : Right o) (files : Slice bald_input_types.ObjectFile) (targets : Slice GotTarget) (lld : Bool) (place : GotTarget → Option Place)
+    {t : IpltTable} {places} (h : Shared place t places) (few : t.keys.val.length + targets.val.length < 2^32)
+    (knows : ∀ k ∈ targets.val, (if lld then ok none else resolver_place files o.resolution k) = ok (place k)) :
+    ∃ u places', origins.Origins.add o t places files targets lld = ok (true,u,places') ∧ Shared place u places' ∧ Gains t u targets.val := by
+  obtain ⟨v,places'',plain,own_,gains_⟩ := shared o.resolution files targets lld place h few knows
+  unfold origins.Origins.add
+  cases lld with
+  | true => exact ⟨v,places'',by simpa using plain,own_,gains_⟩
+  | false =>
+  simp only [std.collections.hash.map.HashMap.is_empty,bind_ok,Bool.false_eq_true,ite_false]
+  split
+  · exact ⟨v,places'',plain,own_,gains_⟩
+  simp only [Bool.false_eq_true,ite_false] at knows
+  let I : Nat → _ → Prop := fun n (x : core.slice.iter.Iter GotTarget × IpltTable × std.collections.hash.map.HashMap Place IpltSlotId) =>
+    x.1 = ⟨targets,n⟩ ∧ Shared place x.2.1 x.2.2 ∧ Gains t x.2.1 (targets.val.take n)
+  obtain ⟨⟨b,u,places'⟩,run,rfl,own,gains⟩ := LoopRun.run (follows o files) targets.val.length I (fun x => x.1 = true ∧ Shared place x.2.1 x.2.2 ∧ Gains t x.2.1 targets.val) (by
+      rintro n ⟨_,u,places'⟩ ⟨rfl,own,gains⟩
+      cases d : targets.val.drop n with
+      | nil =>
+        refine .inr ⟨(true,u,places'),?_,rfl,own,?_⟩
+        · simp only [follows,origins.Origins.add_loop.body,LoopRounds.noItem targets n d,bind_ok,uncurry]
+        · rwa [List.take_of_length_le (List.drop_eq_nil_iff.1 d)] at gains
+      | cons k ks =>
+        obtain ⟨next,_,mem⟩ := LoopRounds.item targets n k ks d
+        have inside : n < targets.val.length := by
+          by_contra out; rw [List.drop_eq_nil_of_le (by omega)] at d; cases d
+        have small := gains.size
+        rw [List.length_take] at small
+        obtain ⟨v,places'',run,own',more⟩ := followed right files place own k (by simp only at small ⊢; omega) (knows k mem) next
+        refine .inl ⟨_,run,inside,rfl,own',?_⟩
+        have : targets.val.take (n+1) = targets.val.take n ++ [k] := by
+          rw [List.take_add_one]
+          rw [List.drop_eq_getElem_cons inside,List.cons.injEq] at d
+          simp [List.getElem?_eq_getElem inside,d.1]
+        rw [this]
+        exact gains.trans more)
+    0 (⟨targets,0⟩,t,places) ⟨rfl,h,Gains.nothing t⟩
+  refine ⟨u,places',?_,own,gains⟩
+  simp only [alloc.vec.Vec.is_empty,std.collections.hash.map.HashMap.reserve,alloc.vec.Vec.reserve,core.slice.Slice.iter,uncurry,bind_ok,ite_self]
+  unfold origins.Origins.add_loop
+  exact run
+
 #print axioms shared
+#print axioms shared_once
 end IfuncSlots

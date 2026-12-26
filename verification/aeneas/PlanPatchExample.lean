@@ -525,12 +525,12 @@ theorem deferred {s : PlanLoop.Step} (is : Is s 2) (same : fp = { print with pat
   | Defer j => rw [p,kind_] at good; rw [Option.some.inj good.2.2]
   | Unplaced => rw [p] at good; obtain ⟨_,_,_,_,_,no⟩ := good; rw [no sized] at kind_; cases kind_
   | Kept => rw [p] at good; obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,no⟩ := good; rw [no sized] at kind_; cases kind_
-  | Grown tail routes => rw [p] at good; obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,_,no⟩ := good; rw [no sized] at kind_; cases kind_
+  | Grown tail routes => rw [p] at good; obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,_,no,_⟩ := good; rw [no sized] at kind_; cases kind_
 
 /-- One size is written. -/
 theorem one_size {patched blob} (same : fp = { print with patch_windows := fp.patch_windows })
     (h : PlanBuild.Symbols record fp input.deref output patched blob symbols) : PlanInput.sizesOf (fun _ => size) symbols = [size] := by
-  obtain ⟨s,i,sec,_,_,_,part,writes,each,si,ii,at_,_,rfl,out,_,all,len,resized⟩ := h.part
+  obtain ⟨s,i,sec,_,_,_,part,writes,each,si,ii,at_,_,_,rfl,out,_,all,len,resized⟩ := h.part
   obtain rfl : (2#u32 : Std.U32) = s := Option.some.inj si
   have i_ : i = 2#usize := UScalar.eq_of_val_eq (by rw [← ok_injective (show ok (UScalar.cast .Usize 2#u32) = ok i from ii)]; simp)
   subst i_

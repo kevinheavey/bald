@@ -7,13 +7,14 @@ namespace CommandPlain
 /-- The tags that name something: DT_AUDIT, DT_DEPAUDIT, DT_FILTER and DT_AUXILIARY. -/
 def tagKinds : List Nat := [0x6ffffefc,0x6ffffefb,0x7fffffff,0x7ffffffd]
 
-/-- Only an entry option changes the start, and only `-z max-page-size` the page. No covered option is `--noinhibit-exec`. -/
+/-- Only an entry option changes the start, and only `-z max-page-size` the page. No covered option
+is `--noinhibit-exec` or `--chroot`. -/
 def Plain (s : State) : Prop :=
   (s.job.explicitEntry = false → s.job.options.start = defaults.job.options.start) ∧
   (s.job.given.contains "-z max-page-size" = false → s.job.loading.pageSize = 4096) ∧
   (∀ t ∈ s.job.loading.tags, t.1 ∈ tagKinds) ∧
   s.job.loading.globs = [] ∧
-  s.job.loading.missing.force = false
+  s.job.loading.missing.force = false ∧ s.job.chroot = ""
 
 /-- More words change nothing here. -/
 theorem plain_given {s : State} (h : Plain s) (more : List String) : Plain (s.link fun j => {j with given := j.given ++ more}) := by
@@ -328,7 +329,7 @@ theorem plain {ws : List String} (covered : Covered ws) : ∀ {s t : State}, par
   | plugin _ ih => intro s t e h; rw [read_plugin] at e; exact ih e (note h _)
   | hint _ _ ih => intro s t e h; rw [read_hint] at e; exact ih e (note h _)
 
-theorem start_plain : Plain defaults := ⟨fun _ => rfl,fun _ => rfl,nofun,rfl,rfl⟩
+theorem start_plain : Plain defaults := ⟨fun _ => rfl,fun _ => rfl,nofun,rfl,rfl,rfl⟩
 
 /-- The kind of output after the last step. An executable for which the command names a dynamic linker uses it,
 unless the command has `-static`. A PIE without one relocates itself. -/
@@ -358,15 +359,58 @@ def loose (s : State) : Loading :=
   let l := if left s then s.job.loading.open else s.job.loading
   if hushed s then l.hushed else if l.missing.fatal && !l.missing.quiet then {l with missing := {l.missing with report := false}} else l
 
-/-- The last step settles only these parts of the job. -/
-theorem finish_job {s t : State} (e : s.finish = .ok t) :
-    (∃ more, t.job = {s.job with
-      kind := settled s, finish := finished s.job.finish, fixed := fixed s, loading := loose s, given := s.job.given ++ more}) ∧
-    (s.job.finish.relocatable = true → s.job.kind = .executable) := by
+/-- The last step after `--chroot`. -/
+def rest (finish : LinkFinish.Options) (s : State) : LinkObjects.ResultOf State := do
+  let fixed := s.leading && s.dynamicLinker && !s.lifted && s.job.kind != .shared &&
+    s.job.options.flavor != some .lld
+  let left := s.shared && s.job.kind != .shared && s.job.options.flavor != some .lld
+  let quiet := s.job.loading.missing.quiet && s.job.options.flavor != some .lld
+  let s := s.link fun j => {j with
+    finish, fixed, loading := if left then j.loading.open else j.loading
+    given := j.given ++ (if finish.nameless then [namelessRecords] else []) ++ if left || quiet then ["--unresolved-symbols"] else []}
+  let m := s.job.loading.missing
+  let s := if quiet then s.loading Loading.hushed else if m.fatal && !m.quiet then s.missing ({· with report := false}) else s
+  if s.job.finish.relocatable then
+    unless s.job.kind == .executable do invalid "-r conflicts with -shared and -pie"
+    return s
+  if s.job.kind == .pie && !s.dynamicLinker then return s.kind .staticPie
+  if s.job.kind == .executable && s.dynamicLinker && s.job.loading.interpreter.isSome then
+    return if s.job.given.contains "--static" then s else s.kind .dynamic
+  return s
+
+/-- Without `--chroot` no path changes. -/
+theorem finish_plain {s t : State} (plain : s.job.chroot = "") (e : s.finish = .ok t) :
+    ∃ o, s.job.finish.settle = .ok o ∧ rest o s = .ok t := by
+  have same : LinkReference.ScriptSource.below "" = id := funext fun p => by
+    unfold LinkReference.ScriptSource.below
+    split
+    · exact String.empty_append
+    · rfl
+  have loaded : (s.loading fun l => {l with
+      versionScript := l.versionScript.map (LinkReference.ScriptSource.below s.job.chroot)
+      lists := l.lists.map fun (path,just) => (LinkReference.ScriptSource.below s.job.chroot path,just)}) = s := by
+    rw [plain,same]
+    simp only [State.loading,State.link,Option.map_id]
+    rw [show (fun x : String × Bool => (id x.1,x.2)) = id from rfl,List.map_id]
+    rfl
   unfold State.finish at e
   split at e
   · exact (invalid_not e).elim
-  obtain ⟨o,settle,e⟩ := then_ok e
+  cases settle : s.job.finish.settle with
+  | error _ => rw [settle] at e; cases e
+  | ok o =>
+    rw [settle] at e
+    refine ⟨o,rfl,?_⟩
+    rw [← loaded]
+    exact e
+
+/-- The last step settles only these parts of the job. -/
+theorem finish_job {s t : State} (plain : s.job.chroot = "") (e : s.finish = .ok t) :
+    (∃ more, t.job = {s.job with
+      kind := settled s, finish := finished s.job.finish, fixed := fixed s, loading := loose s, given := s.job.given ++ more}) ∧
+    (s.job.finish.relocatable = true → s.job.kind = .executable) := by
+  obtain ⟨o,settle,e⟩ := finish_plain plain e
+  unfold rest at e
   have o_eq : o = finished s.job.finish := by
     unfold LinkFinish.Options.settle at settle
     split at settle

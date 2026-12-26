@@ -53,6 +53,32 @@ fn archives_in_a_directory_with_parentheses_are_told_apart() {
     }
 }
 
+/// A dylib keeps an archive after it from defining what it exports, also once
+/// an earlier archive's member was loaded for a common, in bitcode links too.
+#[test]
+fn an_overridden_common_leaves_later_names_to_their_dylib() {
+    let Some(t) = macho_tools().then(AsmLinks::new) else { return };
+    t.write(
+        "lib.tbd",
+        "--- !tapi-tbd\ntbd-version: 4\ntargets: [ x86_64-macos ]\ninstall-name: /usr/lib/libshared.dylib\n\
+         exports:\n  - targets: [ x86_64-macos ]\n    symbols: [ _shared ]\n...\n",
+    );
+    let user = t.obj_for("user", TARGET, &[], ".comm _value,8,3\n.data\n.quad _shared\n");
+    let [first, second] = ["value", "shared"].map(|name| {
+        let member = t.obj_for(name, TARGET, &[], &format!(".data\n.globl _{name}\n_{name}: .quad 123\n"));
+        let archive = format!("{name}.a");
+        t.tool("llvm-ar", &["rcs", &archive, &member]);
+        archive
+    });
+    t.write("bitcode.c", "int bitcode;\n");
+    t.tool("clang", &["-target", TARGET, "-O1", "-flto", "-c", "bitcode.c", "-o", "bitcode.o"]);
+    for objects in [&[&*user][..], &[&user, "bitcode.o"]] {
+        t.link_ok(&t.bald("bald"), &[&MACOS[..], &["-dylib"], objects, &[&first, "lib.tbd", &second]].concat());
+        let symbols = t.tool("llvm-nm", &["out"]);
+        assert!(symbols.contains("U _shared") && symbols.contains("D _value"), "{objects:?}: {symbols}");
+    }
+}
+
 #[test]
 fn commons_option_chooses_between_the_common_and_a_dylib_export() {
     let Some(t) = macho_tools().then(AsmLinks::new) else { return };

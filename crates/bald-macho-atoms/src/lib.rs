@@ -1,4 +1,4 @@
-use bald_macho_ids::{AtomId, InputSectionId};
+use bald_macho_ids::InputSectionId;
 use bald_macho_input::{MachoObject, MachoSection};
 use bald_macho_read::pairs::paired_relocations;
 use bald_macho_types::{
@@ -7,7 +7,6 @@ use bald_macho_types::{
     X86_64_RELOC_SIGNED, X86_64_RELOC_SIGNED_1, X86_64_RELOC_SIGNED_2, X86_64_RELOC_SIGNED_4, X86_64_RELOC_SUBTRACTOR,
 };
 use rayon::prelude::*;
-use rustc_hash::FxHashMap;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum IcfMode {
@@ -29,7 +28,7 @@ impl IcfMode {
 }
 
 /// Folded atom -> the representative whose output bytes it shares.
-pub type Folds = FxHashMap<AtomId, AtomId>;
+pub type Folds = bald_macho_folds::Folds;
 
 /// Whether a section may be cut into atoms for identical-code folding.
 ///
@@ -274,18 +273,14 @@ fn shared_strings(par: &bald_par::Par, objects: &[MachoObject]) -> Vec<Vec<Vec<b
                 .collect()
         })
         .collect();
-    let mut sorted: Vec<u64> = hashes.iter().flatten().flatten().copied().collect();
-    par.sort_unstable(&mut sorted);
-    let twice = |hash: u64| {
-        let at = sorted.partition_point(|&other| other < hash);
-        sorted.get(at + 1) == Some(&hash)
-    };
+    let seen = bald_repeats::Hashes::new(par, hashes.iter().flatten().map(Vec::len).sum());
+    let places: Vec<Vec<Vec<u32>>> = (par.iter(&hashes))
+        .map(|sections| (sections.iter()).map(|hashes| hashes.iter().map(|&hash| seen.add(hash)).collect()).collect())
+        .collect();
     // Every C string counts, but only a byte-aligned section keeps runs.
-    (par.iter(objects).zip(&hashes))
-        .map(|(object, sections)| {
-            (object.sections.iter().zip(sections))
-                .map(|(_, strings)| strings.iter().map(|&hash| twice(hash)).collect())
-                .collect()
+    (par.iter(&places))
+        .map(|sections| {
+            (sections.iter()).map(|places| places.iter().map(|&place| seen.repeats(place)).collect()).collect()
         })
         .collect()
 }
@@ -355,7 +350,7 @@ impl Narrow<'_> {
             true => {
                 let exported =
                     symbol.is_ext() && !symbol.is_private_ext() && !(weak && symbol.n_desc & N_WEAK_REF != 0);
-                weak || !(exported || (!symbol.is_ext() && obj.sym_name(symbol).starts_with(b"l")))
+                weak || !(exported || (!symbol.is_ext() && obj.name_start(symbol) == b'l'))
             }
         }
     }
@@ -520,11 +515,15 @@ fn split_prepared_sections(
     // ADDEND entries carry a value, not a section index.
     let arm64 = obj.cputype != CPU_TYPE_X86_64;
     let subtractor = if arm64 { bald_macho_types::ARM64_RELOC_SUBTRACTOR } else { X86_64_RELOC_SUBTRACTOR };
-    for section in &old {
+    // The sections with a relocation that names a section: splitting changes
+    // nothing in the others, which hold most code.
+    let mut names_section = vec![false; old.len()];
+    for (section, names_section) in old.iter().zip(&mut names_section) {
         for (index, &relocation) in section.relocs.iter().enumerate() {
             if relocation.is_extern() || arm64 && relocation.r_type() == bald_macho_types::ARM64_RELOC_ADDEND {
                 continue;
             }
+            *names_section = true;
             // A minuend's field holds its target's address only when the
             // subtrahend is a symbol; after a section-relative one it holds
             // the difference, which locates no piece.
@@ -578,7 +577,7 @@ fn split_prepared_sections(
     }
 
     // Repoint section-based relocations at the piece they actually mean.
-    for si in 0..old.len() {
+    for si in (0..old.len()).filter(|&si| names_section[si]) {
         // The field is in the section HOLDING the relocation, `si`, read
         // from the object's mapping: `section_bytes` would borrow the
         // section, which is mutated below, and nothing has rewritten a
@@ -750,7 +749,7 @@ fn weak_function_cuts(
         }
         // Local code labels can sit inside a function. In data, they also
         // name standalone constants after a weak definition.
-        if sec.is_code() && !sym.is_ext() && obj.sym_name(sym).starts_with(b"l") {
+        if sec.is_code() && !sym.is_ext() && obj.name_start(sym) == b'l' {
             continue;
         }
         starts[si].push((sym.n_value - sec.addr, narrow.wants(obj, sym), sym.is_ext()));

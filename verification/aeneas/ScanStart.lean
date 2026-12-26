@@ -86,8 +86,9 @@ structure Seed (a : Archives) (start reg : List Object) (causes : List ScanFirst
   ask : q.demand ∈ demands .gnu [q.user]
   hard : q.demand.ref.weak = false
   open_ : ¬Served reg q.demand
-  made : ∃ (i : Std.Usize) (f : bald_input_types.FileId) (spelt : Slice Std.U8) (e : Name), a.file i.val = some q.user ∧ a.entry q.demand.ref.key = some e ∧
-    bald_resolve_extract_queue.QueueEntry.reference_from a.base e i = ok q.entry ∧ causes[n]? = some (spelt,.File f) ∧ bald_input_types.FileId.index f = ok i
+  /-- The entry notes whether the file hides the reference (`l`). No shared library defines a name that a file hides. -/
+  made : ∃ (i : Std.Usize) (f : bald_input_types.FileId) (spelt : Slice Std.U8) (e : Name) (l : Bool) (q0 : Entry), a.file i.val = some q.user ∧ a.entry q.demand.ref.key = some e ∧
+    bald_resolve_extract_queue.QueueEntry.reference_from a.base e i = ok q0 ∧ q.entry = { q0 with «local» := l } ∧ (l = false ∨ SeedNeeds.Unshared a.base e) ∧ causes[n]? = some (spelt,.File f) ∧ bald_input_types.FileId.index f = ok i
   kept : q.entry.after_provider = true → q.entry.in_group = true
 
 variable {M R : Type} {members : core.ops.function.Fn M Std.Usize (Option Member)} {names : core.ops.function.Fn R (Slice Std.U8) (Option (Slice Std.U8))}
@@ -127,13 +128,17 @@ theorem starts (c : Command a start us reg xs place) (w : Inputs members lists m
       exact c.outside mp out ((w.seated.members p).mpr ⟨_,hy⟩) ⟨rfl,rfl⟩
   have made {n q} (s : Seed a start reg causes.val n q) : Stands a start place q ∧
       ((place (chosen a q.user q.demand)).Lt (place q.user) → q.entry.after_provider = true) ∧ (place q.user).unit ≤ (place (chosen a q.user q.demand)).unit := by
-    obtain ⟨i,f,spelt,e,file,entry,run,_⟩ := s.made
-    obtain ⟨q',run',_,st,late,up⟩ := SeedRun.reference_exact (start := start) w.seated w.base (c.plain _ (.inl s.user) _ s.ask) entry file s.out (picks s.user s.out file entry)
-      (.inr ⟨_,run,s.kept⟩)
+    obtain ⟨i,f,spelt,e,l,q0,file,entry,run,own,seen,_⟩ := s.made
+    have kept := s.kept
+    rw [own] at kept
+    obtain ⟨q',run',st,late,up⟩ := SeedRun.reference_exact (start := start) w.seated w.base (c.plain _ (.inl s.user) _ s.ask) entry file s.out (picks s.user s.out file entry)
+      (.inr ⟨_,run,kept⟩)
     cases ok_inj (run'.symm.trans run)
-    exact ⟨st,late,up s.kept⟩
+    have st := st l seen
+    rw [← own] at st
+    exact ⟨st,by rw [own]; exact late,up kept⟩
   have offers {n q} (s : Seed a start reg causes.val n q) : Provides q.demand.ref.key (chosen a q.user q.demand) := by
-    obtain ⟨i,_,_,e,file,entry,_⟩ := s.made
+    obtain ⟨i,_,_,e,_,_,file,entry,_⟩ := s.made
     obtain ⟨m,o,run,ho,has,_⟩ := w.base.pick w.seated entry file
     rw [picks s.user s.out file entry m o run ho]
     exact has
@@ -153,7 +158,7 @@ theorem starts (c : Command a start us reg xs place) (w : Inputs members lists m
     cases p with | mk p1 p2 =>
     dsimp only at *
     cases ok_inj made_
-    obtain ⟨j,f,spelt,e,file,entry,_,cause,index_⟩ := s.made
+    obtain ⟨j,f,spelt,e,_,_,file,entry,_,_,_,cause,index_⟩ := s.made
     obtain ⟨vs,hv,reads⟩ := visits
     have src := ScanFirst.source_exact (fun _ _ => ScanScript.source_plain hw) h1
     rw [show causes.deref.val[n.val]? = some (spelt,.File f) by rw [en]; simpa [alloc.vec.Vec.deref] using cause] at src

@@ -3,6 +3,7 @@
 use bald_test_support_base::elf_tools::available;
 use bald_test_support_base::{bald_as, elf_core::default_cache_dir};
 use bald_test_support_drivers::CheckedCommand;
+use bald_test_support_incremental::working_directory;
 use std::path::Path;
 use std::process::Command;
 
@@ -69,8 +70,12 @@ fn a_cached_module_does_not_lose_its_warning() {
     for ((driver, target, options, fatal, named), name_cache) in
         DRIVERS.into_iter().flat_map(|driver| [(driver, false), (driver, true)])
     {
+        // ELF links use LLVM's gold plugin, which Windows has none of.
+        if driver == "ld.lld" && cfg!(windows) {
+            continue;
+        }
         let dir = tempfile::tempdir().unwrap();
-        let dir = dir.path().canonicalize().unwrap();
+        let dir = working_directory(dir.path());
         let export = if driver == "lld-link" { "__declspec(dllexport)" } else { "" };
         let small = |value: u32| format!("{export} int quiet(void) {{ return {value}; }}");
         let large = format!(

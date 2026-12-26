@@ -173,7 +173,7 @@ theorem edges_lead {graph : GcGraphView} {s : bald_input_types.InputSectionId} {
     refine Iff.trans ?_ (or_congr head tail)
     cases goal s.file targets _ <;> simp [eq_comm]
 
-private theorem scanned_rows {obj : bald_input_types.ObjectFile (σ := σ)} {stop at_ : Nat} {x y : List (Set Nat) × Findings}
+theorem scanned_rows {obj : bald_input_types.ObjectFile (σ := σ)} {stop at_ : Nat} {x y : List (Set Nat) × Findings}
     (h : Scanned obj stop at_ x y) : (∀ k, k < x.1.length → y.1[k]? = x.1[k]?) ∧ (y.1 ++ [y.2.edges])[x.1.length]? = some x.2.edges ∧
       ∀ si : Std.Usize, at_ ≤ si.val → si.val < stop →
         ∃ (f g : Findings), Section obj si {f with edges := ∅} g ∧ (y.1 ++ [y.2.edges])[x.1.length + (si.val - at_) + 1]? = some g.edges := by

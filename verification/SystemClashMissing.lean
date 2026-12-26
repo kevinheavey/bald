@@ -71,7 +71,7 @@ noncomputable def atomsOf : ResultOf (SystemLink.Fate × List SystemLink.Atom) �
 evaluated atoms : List SystemLink.Atom := atomsOf trimmed
 theorem trims : SystemLink.trim inputs fate index = .ok (fate,atoms) := by rw [trimmed_is,← atoms_is]; rfl
 /-- The program that the command asks for. -/
-noncomputable def program : SystemLink.Meaning.Selection := ⟨fate.options,fate.link,atoms.toArray,.ofList (System.named inputs fate.link)⟩
+noncomputable def program : SystemLink.Meaning.Selection := ⟨fate.options,fate.link,atoms.toArray,.ofList (System.named inputs fate.link),[]⟩
 theorem programs : go (System.program j1) files = .ok program := by
   unfold System.program
   simp only [go_bind,opens,ok_bind,go_lift,informs]

@@ -27,7 +27,7 @@ theorem place_of (occurs : Occurs inputs on infos route sh) {a i : Nat} (lt : a 
 structure Carried (spell : bald_resolve_assign.bald_global_name.ShortBytes (σ := σ) → List Nat) (gs : List (Assign.Global (σ := σ)))
     (inputs : Inputs (σ := ρ)) (on : Nat → Contents) (base : Nat → Nat) (us : List (BaldStage.Parsed α)) (b : BaldStage.Binding α) : Prop where
   size : b.globals.length = gs.length
-  global : ∀ (i : Nat) g u, gs[i]? = some g → b.globals[i]? = some u → u.def = last g.def ∧
+  global : ∀ (i : Nat) g u, gs[i]? = some g → b.globals[i]? = some u → u.def = last g.def ∧ u.rank = g.rank ∧ u.strong = g.strong ∧
     ∃ x, bald_output_apply_types.bald_resolve_types.Global.impl.name u = ok x ∧ x.val.map (·.val) = spell g.name
   number : ∀ sh < 16, ∀ p ∈ places (on sh) inputs.files.val.length, ∀ u, us[p.1]? = some u →
     u.file.first_global.val ≤ ((on sh).at_ p.1 p.2).symbol.val ∧
@@ -38,7 +38,7 @@ structure Carried (spell : bald_resolve_assign.bald_global_name.ShortBytes (σ :
 theorem Carried.of {gs : List (Assign.Global (σ := σ))} {on : Nat → Contents} {base us} {b : BaldStage.Binding α}
     (c : Carried spell gs inputs on base us b) (small : sh < 16) {p : Place} (place : p ∈ places (on sh) inputs.files.val.length)
     {u} (file : us[p.1]? = some u) {g} (here : gs[base sh + nameAt (on sh) p]? = some g) :
-    ∃ x, b.of us p.1 ((on sh).at_ p.1 p.2).symbol.val = some x ∧ b.globals[base sh + nameAt (on sh) p]? = some x ∧ x.def = last g.def ∧
+    ∃ x, b.of us p.1 ((on sh).at_ p.1 p.2).symbol.val = some x ∧ b.globals[base sh + nameAt (on sh) p]? = some x ∧ x.def = last g.def ∧ x.rank = g.rank ∧ x.strong = g.strong ∧
       ∃ n, bald_output_apply_types.bald_resolve_types.Global.impl.name x = ok n ∧ n.val.map (·.val) = spell g.name := by
   obtain ⟨past,ids,id,row,cell,is⟩ := c.number sh small p place u file
   have inside : base sh + nameAt (on sh) p < b.globals.length := by rw [c.size]; exact (List.getElem?_eq_some_iff.mp here).1
@@ -72,7 +72,10 @@ structure Whole (spell : bald_resolve_assign.bald_global_name.ShortBytes (σ := 
       -- Bald itself defines the names of `must`.
       (LinkPlan.oracle i (key (spelling infos (on sh) p)) = none → must (spelling infos (on sh) p) → last g.def = .LinkerDefined) ∧
       -- The program can contain no definition of a name that Bald defines itself, except for GNU ld's default bounds.
-      (last g.def = .LinkerDefined → bald_resolve_assign.Three (spelling infos (on sh) p) ∨ LinkReference.Steady.Vacant i ps (spelling infos (on sh) p))) ∧
+      (last g.def = .LinkerDefined → bald_resolve_assign.Three (spelling infos (on sh) p) ∨ LinkReference.Steady.Vacant i ps (spelling infos (on sh) p)) ∧
+      -- A name that stays undefined has no rank, and in GNU mode a strong reference if a file needs it. No option makes such names weak.
+      (Missing g.def → g.rank = 0#u8 ∧ (inputs.policy.lld_duplicates = false →
+        (∃ o ∈ symbolsOf inputs (on sh) (places (on sh) inputs.files.val.length) (nameAt (on sh) p), o.wants) → g.strong ≠ 0#u32))) ∧
     -- No two globals share a name (`once`).
     ∀ (j k : Nat) (g h : Assign.Global (σ := σ)), gs[j]? = some g → gs[k]? = some h → spell g.name = spell h.name → j = k
 
@@ -103,9 +106,63 @@ theorem Whole.names {must : List Nat → Prop} {on : Nat → Contents} {d : Bald
   obtain ⟨p,place,rfl,rfl,spelled⟩ := place_of (w.occurs _ small) lt before own rfl
   obtain ⟨gs,base,carried,all,_⟩ := w.finished
   obtain ⟨g',here,called,def_,-⟩ := all _ small p place
-  obtain ⟨x,of,_,is,x',nx,bytes⟩ := carried.of small place parsed here
+  obtain ⟨x,of,_,is,_,_,x',nx,bytes⟩ := carried.of small place parsed here
   refine ⟨x,of,by rw [is,name_,← spelled]; exact def_,x',nx,?_⟩
   rw [bytes,called,spelled,name_]
+
+/-- **A used name that stays undefined has no rank, and in GNU mode a strong reference if a file needs it.** So Bald refuses the
+link if a relocation of it stays (`undefined_refused` in UndefinedRefused.lean). -/
+theorem Whole.needed {must : List Nat → Prop} {on : Nat → Contents} {d : BaldStage.Demand} {b : BaldStage.Binding α} {i : LinkResolve.Input} {ps : List LinkObjects.Part}
+    (w : Whole spell inputs on infos after route d raw held us m lost b i ps must) {file sym : Nat} {s : Symbol}
+    (use : BaldStage.SameUse d raw m file sym s) (global : s.binding ≠ 0) {g} (of : b.of us file sym = some g)
+    (missing : g.def = .WeakUndef ∨ g.def = .DeferredUndef) :
+    g.rank = 0#u8 ∧ (inputs.policy.lld_duplicates = false → s.sect = 0 → s.binding ≠ 2 → g.strong ≠ 0#u32) := by
+  obtain ⟨files,old,new,f,g₁,n,con,has,slot,got,readf,readg,inside,row⟩ := use.intro
+  obtain rfl := w.contents files con
+  have t := w.together 0 (by decide)
+  have lt : file < inputs.files.val.length := by rw [← t.length]; exact (List.getElem?_eq_some_iff.mp slot).1
+  have held_ := List.getElem?_eq_getElem lt
+  obtain ⟨u,old',new',parsed,there,read',_,one⟩ := t.file file n _ slot held_
+  obtain rfl := Option.some.inj (got.symm.trans there)
+  obtain rfl := Except.ok.inj (readg.symm.trans read')
+  obtain rfl := Except.ok.inj (readf.symm.trans (w.read file old lt has))
+  have before : (infos file).symbols[sym]? = some (infos file).symbols[sym] := Array.getElem?_eq_getElem inside
+  generalize (infos file).symbols[sym] = s0 at before
+  obtain ⟨now,info,_,_,moved⟩ := one.renews before
+  have same : bald_resolve_walk.renewed (after file) (m.symbol file) sym = s := Option.some.inj (now.symm.trans row)
+  rw [same] at info moved
+  have binds : s.binding = s0.binding := by simp only [Relr.Elf.Objects.Symbol.binding,info]
+  have own : s0.binding ≠ 0 := binds ▸ global
+  have small := w.shards s0.name
+  obtain ⟨p,place,rfl,rfl,spelled⟩ := place_of (w.occurs _ small) lt before own rfl
+  obtain ⟨gs,base,carried,all,_⟩ := w.finished
+  obtain ⟨g',here,_,_,_,_,_,rest⟩ := all _ small p place
+  obtain ⟨x,of',_,is,rank,strong,_⟩ := carried.of small place parsed here
+  obtain rfl := Option.some.inj (of'.symm.trans of)
+  obtain ⟨zero,wants⟩ := rest (by unfold Missing; rw [← is]; exact missing)
+  refine ⟨rank.trans zero,fun gnu undefined weak => ?_⟩
+  rw [strong]
+  refine wants gnu ⟨bald_resolve_walk.look inputs.files.val[p.1] (bald_resolve_walk.maskOf inputs p.1) ((on (route s0.name)).leaves p.1) p.1
+    ((on (route s0.name)).at_ p.1 p.2).symbol.val,?_,?_⟩
+  · rw [bald_resolve_walk.by_file,List.mem_flatMap]
+    refine ⟨p.1,List.mem_range.mpr lt,?_⟩
+    rw [(w.occurs _ small).visits place held_]
+    refine List.mem_map.mpr ⟨(((on (route s0.name)).at_ p.1 p.2).symbol.val,s0),?_,rfl⟩
+    exact List.mem_filter.mpr ⟨List.mk_mem_indexed_iff_getElem?.mpr (by rw [Array.getElem?_toList]; exact before),by simp [own,spelled]⟩
+  · obtain ⟨y,at_,like⟩ := bald_resolve_walk.reading one.reads one.carried before
+    unfold bald_resolve_walk.Visit.wants bald_resolve_walk.look
+    rw [at_]
+    simp only [Option.getD_some]
+    have zero : s0.sect = 0 := (moved own).2.mpr ((moved own).1.symm.trans undefined)
+    refine ⟨?_,?_⟩
+    · rcases bald_resolve_walk.placed one.carried at_ like with ⟨long,k,ext,is⟩ | ⟨_,_,_,is | ⟨is,_⟩⟩ | ⟨_,is⟩
+      · exact absurd (is.symm.trans zero) (one.long _ _ _ at_ long ext)
+      · rw [zero] at is; omega
+      · rw [zero] at is; exact absurd is (by decide)
+      · exact is.symm.trans zero
+    · have := like.info
+      rw [show y.st_info.val = s0.info from this]
+      exact fun two => weak (binds.trans two)
 
 /-- The bytes of a global's name. -/
 def Spells (u : bald_output_apply_types.bald_resolve_types.Global (σ := α)) (n : List Nat) : Prop :=
@@ -119,11 +176,11 @@ theorem Carried.spells {gs : List (Assign.Global (σ := σ))} {on : Nat → Cont
   · rintro ⟨g,at_,rfl⟩
     have inside : k < b.globals.length := by rw [c.size]; exact (List.getElem?_eq_some_iff.mp at_).1
     have there := List.getElem?_eq_getElem inside
-    exact ⟨_,there,(c.global _ _ _ at_ there).2⟩
+    exact ⟨_,there,(c.global _ _ _ at_ there).2.2.2⟩
   · rintro ⟨u,there,x,named,is⟩
     have inside : k < gs.length := by rw [← c.size]; exact (List.getElem?_eq_some_iff.mp there).1
     have at_ := List.getElem?_eq_getElem inside
-    obtain ⟨y,named',is'⟩ := (c.global _ _ _ at_ there).2
+    obtain ⟨y,named',is'⟩ := (c.global _ _ _ at_ there).2.2.2
     obtain rfl : x = y := by simpa using named.symm.trans named'
     exact ⟨_,at_,is'.symm.trans is⟩
 
@@ -154,7 +211,7 @@ theorem Whole.single {must : List Nat → Prop} {on : Nat → Contents} {d : Bal
   have get {j : Nat} {g} (at_ : b.globals[j]? = some g) : ∃ g' : Assign.Global (σ := σ), gs[j]? = some g' :=
     ⟨_,List.getElem?_eq_getElem (by rw [← carried.size]; exact (List.getElem?_eq_some_iff.mp at_).1)⟩
   have read {j : Nat} {g} {g' : Assign.Global (σ := σ)} (at_ : b.globals[j]? = some g) (from_ : gs[j]? = some g') (one : Spells g n) : spell g'.name = n := by
-    obtain ⟨_,x,nx,bytes⟩ := carried.global _ _ _ from_ at_
+    obtain ⟨_,_,_,x,nx,bytes⟩ := carried.global _ _ _ from_ at_
     obtain ⟨y,ny,eq⟩ := one
     obtain rfl : x = y := by simpa using nx.symm.trans ny
     exact bytes.symm.trans eq
@@ -186,7 +243,7 @@ theorem Carried.asked {look : bald_resolve_assign.bald_resolve_names.NameIndex (
     obtain rfl := Option.some.inj (here.symm.trans xat)
     have inside : i < b.globals.length := by rw [c.size]; exact (List.getElem?_eq_some_iff.mp here).1
     have cell := List.getElem?_eq_getElem inside
-    obtain ⟨def_,y,called,bytes⟩ := c.global _ _ _ here cell
+    obtain ⟨def_,_,_,y,called,bytes⟩ := c.global _ _ _ here cell
     exact ⟨_,List.mem_of_getElem? cell,by rw [def_,made]; rfl,y,called,(bytes.trans named).symm⟩
 
 open LinkReference.Targets (named) in
@@ -269,7 +326,7 @@ theorem Whole.undefined {must : List Nat → Prop} {on : Nat → Contents} {d : 
       obtain ⟨p,place,rfl,rfl,spelled⟩ := place_of (w.occurs _ few) lt before own rfl
       obtain ⟨gs,base,carried,all,_⟩ := w.finished
       obtain ⟨g',here,called',_,nothing⟩ := all _ few p place
-      obtain ⟨x,_,held_,is,x',nx,bytes⟩ := carried.of few place parsed here
+      obtain ⟨x,_,held_,is,_,_,x',nx,bytes⟩ := carried.of few place parsed here
       have eq : s.name = n := by
         refine LinkObjects.key_unique (fun c mc => ?_) small same
         rw [name_] at mc
@@ -319,7 +376,7 @@ theorem Whole.own {must : List Nat → Prop} {on : Nat → Contents} {d : BaldSt
     obtain ⟨p,place,rfl,rfl,spelled⟩ := place_of (w.occurs _ few) lt before owner rfl
     obtain ⟨gs,base,carried,all,_⟩ := w.finished
     obtain ⟨g',here,called',definition,_⟩ := all _ few p place
-    obtain ⟨y,_,held_,is,y',ny,bytes⟩ := carried.of few place parsed here
+    obtain ⟨y,_,held_,is,_,_,y',ny,bytes⟩ := carried.of few place parsed here
     have eq : s.name = n := by
       refine LinkObjects.key_unique (fun c mc => ?_) small same
       rw [name_] at mc
@@ -370,8 +427,8 @@ theorem Whole.vacant {must : List Nat → Prop} {on : Nat → Contents} {d : Bal
   have few := w.shards s0.name
   obtain ⟨p,place,rfl,rfl,spelled⟩ := place_of (w.occurs _ few) lt before owner rfl
   obtain ⟨gs,base,carried,all,_⟩ := w.finished
-  obtain ⟨g',here,called',-,-,-,vacant⟩ := all _ few p place
-  obtain ⟨y,_,held_,is,y',ny,bytes⟩ := carried.of few place parsed here
+  obtain ⟨g',here,called',-,-,-,vacant,-⟩ := all _ few p place
+  obtain ⟨y,_,held_,is,_,_,y',ny,bytes⟩ := carried.of few place parsed here
   have eq : s.name = n := by
     refine LinkObjects.key_unique (fun c mc => ?_) small (same'.trans same)
     rw [name_] at mc
@@ -413,7 +470,7 @@ theorem Whole.fixed {must : List Nat → Prop} {on : Nat → Contents} {d : Bald
     obtain ⟨p,place,rfl,rfl,spelled⟩ := place_of (w.occurs _ few) lt before own rfl
     obtain ⟨gs,base,carried,all,_⟩ := w.finished
     obtain ⟨g',here,called',_,_,sure,-⟩ := all _ few p place
-    obtain ⟨x,_,held_,is,x',nx,bytes⟩ := carried.of few place parsed here
+    obtain ⟨x,_,held_,is,_,_,x',nx,bytes⟩ := carried.of few place parsed here
     have eq : spelling infos (on (route s0.name)) p = n := by
       rw [spelled]
       refine LinkObjects.key_unique (fun c mc => (w.occurs _ few).bytes p.1 _ s0 lt before c mc) small ?_
@@ -597,6 +654,7 @@ theorem Whole.offers {must : List Nat → Prop} {on : Nat → Contents} {d : Bal
 #print axioms Carried.of
 #print axioms Carried.looked_up
 #print axioms Whole.names
+#print axioms Whole.needed
 #print axioms Whole.single
 #print axioms from_
 #print axioms Whole.undefined

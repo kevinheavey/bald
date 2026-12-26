@@ -217,7 +217,7 @@ fn import_helper(bytes: &[u8]) -> bool {
         .symbols
         .iter()
         .filter(|s| s.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL && s.section_number > 0)
-        .map(|s| object.symbol_name(s))
+        .map(|s| object.symbol_name(&s))
         .peekable();
     defined.peek().is_some()
         && defined.all(|name| {
@@ -306,9 +306,9 @@ fn optional_roots(
             && bald_coff::is_coff(data)
             && let Ok(object) = bald_coff::CoffObject::parse("", data)
         {
-            for symbol in &object.symbols {
+            for symbol in object.symbols.iter() {
                 if symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL && symbol.section_number != 0 {
-                    let name = object.symbol_name(symbol);
+                    let name = object.symbol_name(&symbol);
                     consider(name, is_root(name), true, &mut matched);
                 }
             }
@@ -403,7 +403,7 @@ pub fn retain_optional_definitions<'a, 'root>(
                 object.symbols.iter().filter_map(move |symbol| {
                     (symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
                         && (symbol.section_number != 0 || symbol.value != 0))
-                        .then(|| object.symbol_name(symbol))
+                        .then(|| object.symbol_name(&symbol))
                         .filter(|name| requested.contains(*name))
                 })
             })
@@ -431,8 +431,9 @@ pub fn file_probe<'i, 'arg, 'c>(
     cache: bald_input_cache_state::CacheRecorder<'c>,
 ) -> impl Fn(&std::path::Path) -> bool + use<'i, 'arg, 'c> {
     use bald_args_common::InputKind;
+    use bald_input_probe::HashedPath;
     use rayon::iter::ParallelIterator as _;
-    let present: rustc_hash::FxHashSet<&std::path::Path> = par
+    let present: rustc_hash::FxHashSet<HashedPath<'_>> = par
         .iter(inputs)
         .filter(|_| prefetch)
         .filter_map(|input| match &input.kind {
@@ -442,8 +443,9 @@ pub fn file_probe<'i, 'arg, 'c>(
             InputKind::Lib(_) | InputKind::Framework(_) => None,
         })
         .filter(|path| bald_input_probe::plain_is_file(path))
+        .map(HashedPath::new)
         .collect();
-    move |path| present.contains(path) || bald_input_probe::is_file(cache, path)
+    move |path| present.contains(&HashedPath::new(path)) || bald_input_probe::is_file(cache, path)
 }
 
 /// The error for an input that cannot be opened. Like lld-link, name every

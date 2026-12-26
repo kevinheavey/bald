@@ -164,7 +164,7 @@ fn global_symbol_metadata<'link>(
 }
 #[inline(always)]
 fn class_of(classify: &bald_input_policy::NameClassifier, name: &[u8]) -> u32 {
-    classify(name)
+    classify.0(name)
 }
 /// Classify defined globals under the version script while names are cached, avoiding later name reads.
 /// Empty without a classifier.

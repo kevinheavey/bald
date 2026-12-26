@@ -475,7 +475,7 @@ theorem allowed (h : Alone c β) (w : Whole x l c q i) (split : ∀ g ∈ loads 
     intro apart reads zeros
     obtain ⟨_,_,st⟩ := w.stored h (by rw [← w.size]; exact some_) zeros
     have fixed := (st.fixed (by rw [w.writes]; exact reads)).resolve_right fun j => apart (w.joins j)
-    unfold Case.writable at fixed
+    rw [c.writable_plain h.plain] at fixed
     rw [h.reads.access,List.any_map,List.any_eq_false] at fixed
     have := fixed g (mem_loads.mp mem).1
     simp only [Function.comp_apply,Header.segment,(mem_loads.mp mem).2,w.size] at this

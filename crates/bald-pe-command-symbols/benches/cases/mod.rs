@@ -110,7 +110,7 @@ pub fn run() {
     for (i, relocation) in object.relocs(0).enumerate() {
         let original = &names[target(i)];
         let expected = wrapped.get(original).unwrap_or(original);
-        assert_eq!(object.symbol_name(&object.symbols[relocation.symbol.index()]), expected);
+        assert_eq!(object.symbol_name(&object.symbols.at(relocation.symbol.index())), expected);
     }
     let size = output.as_ref().map_or(0, Vec::len);
     let fingerprint =

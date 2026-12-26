@@ -135,17 +135,17 @@ fn invariant_fields<const PRIVATE_VALUES: bool, const ROOTS: bool>(
         if symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
             && (symbol.section_number == IMAGE_SYM_ABSOLUTE || symbol.section_number == 0 && symbol.value != 0)
         {
-            if !keep(symbol, object.symbol_name(symbol)) {
+            if !keep(&symbol, object.symbol_name(&symbol)) {
                 continue;
             }
             bytes.push(1);
-            write_blob(&mut bytes, object.symbol_name(symbol));
+            write_blob(&mut bytes, object.symbol_name(&symbol));
             bytes.extend_from_slice(&symbol.section_number.to_le_bytes());
             bytes.extend_from_slice(&symbol.value.to_le_bytes());
             bytes.extend_from_slice(&symbol.sym_type.to_le_bytes());
         } else if symbol.storage_class == IMAGE_SYM_CLASS_WEAK_EXTERNAL {
             bytes.push(2);
-            write_blob(&mut bytes, object.symbol_name(symbol));
+            write_blob(&mut bytes, object.symbol_name(&symbol));
             if let Some(aux) = object.first_aux_record(index) {
                 // Characteristics select alias/library fallback policy. The
                 // first word is an input symbol index, proved by name below.
@@ -160,7 +160,7 @@ fn invariant_fields<const PRIVATE_VALUES: bool, const ROOTS: bool>(
                 };
                 private_weak |= fallback.storage_class != IMAGE_SYM_CLASS_EXTERNAL
                     && (fallback.section_number > 0 || fallback.section_number == IMAGE_SYM_ABSOLUTE);
-                write_blob(&mut bytes, object.symbol_name(fallback));
+                write_blob(&mut bytes, object.symbol_name(&fallback));
                 // Definition ordinals and section-relative offsets can move
                 // while placement preserves the named definition's entry.
                 bytes.extend_from_slice(&fallback.section_number.min(1).to_le_bytes());
@@ -204,10 +204,10 @@ pub fn refers(object: &bald_coff::CoffObject<'_>, symbol: &bald_coff_types::Symb
 /// Selection facts for rejected COMDATs, without their bodies or geometry.
 /// A new collision can change the winner, archive closure, or diagnostics.
 /// Comparing only rejected definitions lets independent additions still patch.
-pub fn discarded_comdats_digest<'o, 'r>(
+pub fn discarded_comdats_digest(
     par: &bald_par::Par,
-    object: &'o CoffObject<'_>,
-    roles: &[Option<bald_pe_comdat::Comdat<'r>>],
+    object: &CoffObject<'_>,
+    roles: &[Option<bald_pe_comdat::Comdat>],
     dropped: impl Fn(usize) -> bool + Sync,
     resolved: impl Fn(&[u8]) -> bool + Sync,
 ) -> u64 {
@@ -215,9 +215,9 @@ pub fn discarded_comdats_digest<'o, 'r>(
     // A Debug object discards tens of thousands of COMDATs, whose long
     // names the sorts and searches compare: work on them in parallel.
     let large = roles.len() >= 1024;
-    let leader = |(si, role): (usize, &Option<bald_pe_comdat::Comdat<'r>>)| match role {
-        Some(bald_pe_comdat::Comdat::Leader { key, selection }) if dropped(si) && resolved(key) => {
-            Some((*key, selection.wire()))
+    let leader = |(si, role): (usize, &Option<bald_pe_comdat::Comdat>)| match role {
+        Some(bald_pe_comdat::Comdat::Leader { key, selection }) if dropped(si) && resolved(key.name(object)) => {
+            Some((key.name(object), selection.wire()))
         }
         _ => None,
     };
@@ -235,16 +235,16 @@ pub fn discarded_comdats_digest<'o, 'r>(
         bytes.push(selection);
         write_blob(&mut bytes, key);
     }
-    let named = |symbol: &'o bald_coff_types::Symbol| {
+    let named = |symbol: bald_coff_types::Symbol| {
         (symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
             && symbol.section_number > 0
             && dropped(symbol.section_number as usize - 1)
-            && discarded_leader(roles, symbol.section_number as usize - 1)
+            && discarded_leader(object, roles, symbol.section_number as usize - 1)
                 .is_some_and(|key| leaders.binary_search_by_key(&key, |&(name, _)| name).is_ok()))
-        .then(|| object.symbol_name(symbol))
+        .then(|| object.symbol_name(&symbol))
     };
     let mut names: Vec<_> = if large {
-        par.iter(&object.symbols[..]).filter_map(named).collect()
+        par.into_iter(0..object.symbols.len()).filter_map(|at| named(object.symbols.at(at))).collect()
     } else {
         object.symbols.iter().filter_map(named).collect()
     };
@@ -264,7 +264,7 @@ pub fn discarded_comdats_digest<'o, 'r>(
 pub fn comdat_selection_digest(
     par: &bald_par::Par,
     object: &CoffObject<'_>,
-    roles: &[Option<bald_pe_comdat::Comdat<'_>>],
+    roles: &[Option<bald_pe_comdat::Comdat>],
     dropped: impl Fn(usize) -> bool + Sync,
     resolved: impl Fn(&[u8]) -> bool + Sync,
 ) -> u64 {
@@ -275,7 +275,7 @@ pub fn comdat_selection_digest(
 fn with_contents(
     par: &bald_par::Par,
     object: &CoffObject<'_>,
-    roles: &[Option<bald_pe_comdat::Comdat<'_>>],
+    roles: &[Option<bald_pe_comdat::Comdat>],
     (dropped, resolved): (impl Fn(usize) -> bool + Sync, impl Fn(&[u8]) -> bool + Sync),
     contents: u64,
 ) -> u64 {
@@ -294,7 +294,7 @@ fn with_contents(
 pub fn comdat_digests(
     par: &bald_par::Par,
     object: &CoffObject<'_>,
-    roles: &[Option<bald_pe_comdat::Comdat<'_>>],
+    roles: &[Option<bald_pe_comdat::Comdat>],
     dropped: impl Fn(usize) -> bool + Sync,
 ) -> (u64, u64) {
     let contents = contents_comdats_digest(par, object, roles);
@@ -303,17 +303,17 @@ pub fn comdat_digests(
 
 /// The object's COMDATs a full link selects by their contents: each one's
 /// selection, key, size and bytes; 0 if it has none.
-pub fn contents_comdats_digest<'r>(
+pub fn contents_comdats_digest(
     par: &bald_par::Par,
     object: &CoffObject<'_>,
-    roles: &[Option<bald_pe_comdat::Comdat<'r>>],
+    roles: &[Option<bald_pe_comdat::Comdat>],
 ) -> u64 {
     use rayon::prelude::*;
-    let chosen = |(si, role): (usize, &Option<bald_pe_comdat::Comdat<'r>>)| match role {
+    let chosen = |(si, role): (usize, &Option<bald_pe_comdat::Comdat>)| match role {
         Some(bald_pe_comdat::Comdat::Leader { key, selection }) if selection.content_sensitive() => {
             let header = object.sections.get(si)?;
             let contents = twox_hash::XxHash3_128::oneshot(object.section_data(header));
-            Some((*key, selection.wire(), header.size_of_raw_data, contents))
+            Some((key.name(object), selection.wire(), header.size_of_raw_data, contents))
         }
         _ => None,
     };
@@ -339,10 +339,14 @@ pub fn contents_comdats_digest<'r>(
 
 // Associated definitions follow the rejected leader, even if GC also
 // removed unrelated sections in this object.
-fn discarded_leader<'a>(roles: &[Option<bald_pe_comdat::Comdat<'a>>], mut si: usize) -> Option<&'a [u8]> {
+fn discarded_leader<'a>(
+    object: &'a CoffObject<'_>,
+    roles: &[Option<bald_pe_comdat::Comdat>],
+    mut si: usize,
+) -> Option<&'a [u8]> {
     for _ in 0..roles.len() {
         match roles[si] {
-            Some(bald_pe_comdat::Comdat::Leader { key, .. }) => return Some(key),
+            Some(bald_pe_comdat::Comdat::Leader { key, .. }) => return Some(key.name(object)),
             Some(
                 bald_pe_comdat::Comdat::Associative { parent }
                 | bald_pe_comdat::Comdat::LocalOnlyAssociative { parent },
@@ -546,7 +550,7 @@ pub fn unanchored_empty(object: &CoffObject<'_>, si: usize) -> bool {
             && !(s.storage_class == bald_coff_types::IMAGE_SYM_CLASS_STATIC
                 && s.value == 0
                 && s.aux_count != 0
-                && object.symbol_name(s) == object.section_name_at(si))
+                && object.symbol_name(&s) == object.section_name_at(si))
     }) {
         return false;
     }

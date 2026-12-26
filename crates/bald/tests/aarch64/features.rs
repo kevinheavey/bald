@@ -194,12 +194,16 @@ fn older_lld_memtag_spellings_give_the_tags_and_the_note() {
         let tags: Vec<_> = readelf_stdout(&["-dW"], &library)
             .lines()
             .filter(|line| line.contains("0x000000007000000"))
-            .map(|line| line.split_whitespace().last().unwrap().to_owned())
+            // `0x1` from GNU readelf, `Asynchronous (1)` from llvm-readelf.
+            .map(|line| {
+                let value = line.split_whitespace().last().unwrap();
+                value.trim_start_matches("0x").trim_matches(['(', ')']).to_owned()
+            })
             .collect();
         let sections = readelf_stdout(&["-SW"], &library);
         (tags.join(" "), sections.contains(".note.android.memtag"))
     };
-    assert_eq!(link("async"), ("0x1 0x1 0x0".to_owned(), true));
+    assert_eq!(link("async"), ("1 1 0".to_owned(), true));
     assert_eq!(link("none"), (String::new(), false));
 }
 

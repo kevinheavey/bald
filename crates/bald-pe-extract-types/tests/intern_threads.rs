@@ -1,5 +1,9 @@
-use bald_pe_archive_names::ArchiveNames;
+use bald_pe_archive_names::{ArchiveNames, Hashed, HashedNames};
 use std::borrow::Cow;
+
+fn hashed(names: &[Vec<u8>]) -> HashedNames<'_> {
+    names.iter().map(|name| (Cow::Borrowed(&name[..]), Hashed::new(name))).unzip()
+}
 
 /// One worker interns a batch in a single pass; several route it through
 /// the shards. Both give the same IDs, buckets (so the same iteration
@@ -13,25 +17,36 @@ fn one_worker_interns_as_the_batch_path_does() {
             _ => format!("f{}", i % 23_000).into_bytes(),
         })
         .collect();
-    let run = |threads: usize| {
+    let run = |threads: usize, lists: usize| {
         let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
         bald_test_support_par::install(&pool, |par| {
             let mut table = ArchiveNames::default();
             for i in 0..300 {
                 table.intern(format!("seed{i}").as_bytes());
             }
-            let ids = table.intern_all(par, names.iter().map(|name| Cow::Borrowed(name.as_slice())).collect());
+            let all = names.iter().map(|name| Cow::Borrowed(name.as_slice()));
+            let ids = if lists == 0 {
+                table.intern_all(par, all.collect())
+            } else {
+                // One long list, and many short or empty ones.
+                let (long, short) = names.split_at(15_000);
+                let short = (0..lists).map(|list| &short[25_000 * list / lists..25_000 * (list + 1) / lists]);
+                let lists = [long].into_iter().chain(short).map(hashed).collect();
+                table.intern_lists(par, lists)
+            };
             let order: Vec<(usize, Vec<u8>)> = table.iter().map(|(id, name)| (id, name.to_vec())).collect();
             let imports: Vec<(usize, Vec<u8>)> = table.import_names().map(|(id, name)| (id, name.to_vec())).collect();
             (ids, order, table.hashes(), imports, table.symbol_count())
         })
     };
-    let (one, four) = (run(1), run(4));
-    assert_eq!(one.0, four.0, "IDs");
-    assert_eq!(one.1, four.1, "iteration order");
-    assert_eq!(one.2, four.2, "hashes");
-    assert_eq!(one.3, four.3, "import names");
-    assert_eq!(one.4, four.4);
+    for (one, four) in [(1, 0), (4, 70), (1, 70), (4, 30_000)].map(|(threads, lists)| (run(1, 0), run(threads, lists)))
+    {
+        assert_eq!(one.0, four.0, "IDs");
+        assert_eq!(one.1, four.1, "iteration order");
+        assert_eq!(one.2, four.2, "hashes");
+        assert_eq!(one.3, four.3, "import names");
+        assert_eq!(one.4, four.4);
+    }
 }
 
 #[test]

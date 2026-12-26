@@ -355,7 +355,7 @@ structure Inputs (members : core.ops.function.Fn M Std.Usize (Option Member)) (l
   defs : ∀ (i : Std.Usize) o, a.member i.val = some o → ∀ k e (u : Std.Usize), a.entry k = some e → u.val = label e → (SegmentClaims.Defines members m i u ↔ Provides k o)
   plain : ∀ o, Lazy us o → ∀ d ∈ demands .gnu [o], d.upgrade = false
   rows : ∀ (i : Std.Usize) o, a.member i.val = some o → ∃ row, members.call m i = ok (some row) ∧ ∀ listed, listOf lists i = ok listed →
-    ∀ l : List Std.Usize, l.map (·.val) = ScanAppend.rowsOf row (listed.map (·.2)) → Reads a row.1 row.2.2 l (hard o)
+    ∀ l : List Std.Usize, l.map (·.val) = ScanAppend.rowsOf row (listed.map (·.2)) → Reads a row.1 row.2.1 row.2.2 l (hard o)
   writes : ∀ t (i : Std.Usize) o row listed es, Built a t → a.member i.val = some o → members.call m i = ok (some row) → listOf lists i = ok listed → Written t row listed es →
     (∀ p ∈ es, ∀ (u : Std.Usize) k e, p.1.key = ok u → a.entry k = some e → label e = u.val → Provides k o) ∧
     (∀ k e (u : Std.Usize), a.entry k = some e → several e = true → u.val = label e → Provides k o → ∃ p ∈ es, ScanRecord.Claims p u) ∧
@@ -529,7 +529,7 @@ theorem load_step (w : Inputs members lists m raise a us place) (seat : Placing 
   cases Option.some.inj (hn.symm.trans hn')
   rw [ho] at member_
   -- The provider is the wanted member, and is not loaded yet.
-  obtain ⟨res,run,shape,why⟩ := DrainChoice.wanted_exact (now.at_.bytes _ q.entry mine.entry) now.at_.plain mine.plain mine.kind hn s1.flags (now.at_.inside _ _ member_)
+  obtain ⟨res,run,shape,why⟩ := DrainChoice.wanted_exact (now.at_.bytes _ q.entry mine.entry) now.at_.plain mine.plain mine.kind (mine.seen now.at_.toBuilt) hn s1.flags (now.at_.inside _ _ member_)
   cases ok_inj (run.symm.trans wants)
   obtain ⟨j',ej,num⟩ := shape.resolve_left (by simp)
   cases ej
@@ -589,7 +589,7 @@ theorem load_step (w : Inputs members lists m raise a us place) (seat : Placing 
   cases Option.some.inj (ok_inj (hr.symm.trans symbols))
   have at' := w.raises _ _ _ flags' _ _ _ _ now.at_ at_j symbols (raised _ symbols) takes.flag
   obtain ⟨entries',causes1,new,e,all,adds⟩ := rows_exact names rows (own := fun _ => none) given (reads _ hl _ vals) (fun _ _ _ _ => PickNotes.unshadowed (track.2.1 ▸ now.shadow))
-    (fun _ _ _ _ _ _ _ h => by cases h) run_
+    (fun _ _ e h => (at'.shared _ e h).mp) (fun _ _ _ _ _ _ _ h => by cases h) run_
   cases e
   obtain ⟨more,then_,perm,news⟩ := ScanAsks.appended_then (start := start) (reg := reg) w.seated at' at_j flat onward (item a start reg us place pl (x,q)).due adds
   have defined_ : s'.scan.defined = seen' := (ScanWait.waits_names (σ := σ) members m x.visit x.sweep j moves).trans defd
@@ -824,7 +824,7 @@ theorem round_local (w : Inputs members lists m raise a us place) (seat : Placin
     have gone : chosen a q.user q.demand ∈ live ∨ Served live q.demand := ?_
     · exact ⟨live,l',now',⟨[],by simp,by simp⟩,.inl ⟨rfl,.first perm (gone.elim (fun g => ⟨_,g,mine.gives⟩) fun ⟨y,my,d,md,ed,_⟩ => ⟨y,my,d,md,ed⟩),_,_,turn,rfl⟩,fun result h => drop_first perm first gone h⟩
     obtain ⟨n,hn,mem⟩ := mine.provider
-    obtain ⟨res,run,_,why⟩ := DrainChoice.wanted_exact (now'.at_.bytes _ q.entry mine.entry) now'.at_.plain mine.plain mine.kind hn s'.flags (now'.at_.inside _ _ mem)
+    obtain ⟨res,run,_,why⟩ := DrainChoice.wanted_exact (now'.at_.bytes _ q.entry mine.entry) now'.at_.plain mine.plain mine.kind (mine.seen now'.at_.toBuilt) hn s'.flags (now'.at_.inside _ _ mem)
     cases ok_inj (run.symm.trans want)
     rcases why.mp rfl with (h | ⟨_,h⟩) | h
     · rw [mine.waits.1] at h; cases h
@@ -877,7 +877,7 @@ theorem round_local (w : Inputs members lists m raise a us place) (seat : Placin
       exact (w.seated.members _).mpr ⟨_,mem⟩
     have at' : At a t' (live ++ [chosen a q.user q.demand]) s'.flags := by
       obtain ⟨n,hn,mem⟩ := mine.provider
-      obtain ⟨res,run,shape,_⟩ := DrainChoice.wanted_exact (now'.at_.bytes _ q.entry mine.entry) now'.at_.plain mine.plain mine.kind hn s1.flags (now'.at_.inside _ _ mem)
+      obtain ⟨res,run,shape,_⟩ := DrainChoice.wanted_exact (now'.at_.bytes _ q.entry mine.entry) now'.at_.plain mine.plain mine.kind (mine.seen now'.at_.toBuilt) hn s1.flags (now'.at_.inside _ _ mem)
       cases ok_inj (run.symm.trans want)
       obtain ⟨j',ej,num⟩ := shape.resolve_left (by simp)
       cases ej

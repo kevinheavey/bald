@@ -784,8 +784,10 @@ theorem separate {files} (contents : Contents demand files) : Separate false fil
     traces := single (P := fun n _ _ => ¬Equivalence.Traced n) (by unfold Equivalence.Traced; decide +kernel)
     arrays := fun x h m => absurd m (single (P := fun n _ _ => ¬(LinkArrays.family n).isSome) (by decide +kernel) x h) }
 
-/-- **What stage 83 assumes of `arrange` holds for every program that the reference can select for this link.** -/
-theorem example_runs {t : Target} (sel : Selects demand t) : Nonempty (ArrangeClaims.Ran demand [first,second] [] sections match_ binding t) := ⟨ran sel⟩
+/-- **The reference can select a program for this link, and what stage 83 assumes of `arrange` holds for every one of them.** -/
+theorem example_runs : (∃ t : Target, Selects demand t) ∧
+    ∀ t, Selects demand t → Nonempty (ArrangeClaims.Ran demand [first,second] [] sections match_ binding t) :=
+  ⟨known.imp fun _ all => all.1.selects,fun _ sel => ⟨ran sel⟩⟩
 
 /-- **The assumptions of stage 83 hold together for this link**, and give its layout. -/
 theorem example_holds : ∃ t, Knows settings demand [first,second] files match_ binding (fun _ _ => true) t ∧ Scanned t ∧ ∃ seat row,

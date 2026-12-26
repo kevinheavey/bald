@@ -239,6 +239,48 @@ fn a_resized_archive_member_past_the_limit_declines_before_the_archive_is_read()
     assert!(!log.contains("replace-inputs:") && !log.contains("replace-declined:"), "{log}");
 }
 
+/// Cargo rebuilds each library that depends on the crate edited, and few of their members changed. Whether those are more
+/// than a patch places is told by what the full link noted of each as the libraries are read, before any is proved. An
+/// edit of one small member among as many rebuilt bytes is patched.
+#[test]
+#[cfg(target_os = "linux")]
+fn members_that_keep_their_size_decline_past_the_limit_and_not_by_the_size_of_their_archives() {
+    let stack = ".section .note.GNU-stack,\"\",@progbits\n";
+    for (edited, patched) in [(&["big0", "big1", "big2"][..], false), (&["small"], true)] {
+        let dir = &bald_test_support_drivers::scratch_dir();
+        let calls = "mov big0(%rip), %edi\nadd big1(%rip), %edi\nadd big2(%rip), %edi\nadd small(%rip), %edi\n";
+        let entry =
+            format!(".text\n.globl entry\nentry: .cfi_startproc\n{calls}mov $60, %eax\nsyscall\n.cfi_endproc\n");
+        x86_64_asm(dir, "entry", &format!("{entry}{stack}"));
+        // Every library is written again by a build, whatever changed in it.
+        let build = |edit: bool| {
+            for (name, bytes) in [("big0", 3 << 20), ("big1", 3 << 20), ("big2", 3 << 20), ("small", 4)] {
+                let value = 1 + u8::from(edit && edited.contains(&name));
+                // (Bytes that go from one section to another leave no patch in place.)
+                let (more, rest) = (bytes + 64 * usize::from(value), 256 - 64 * usize::from(value));
+                let data = format!(".data\n.globl {name}\n{name}: .long {value}\n.fill {more},1,{value}\n");
+                let data = format!("{data}.section .rodata\n.fill {rest},1,{value}\n");
+                x86_64_asm(dir, name, &format!("{data}{stack}"));
+                let library = format!("lib{name}.a");
+                let _ = std::fs::remove_file(dir.join(&library));
+                checked(Command::new("ar").current_dir(dir).args(["rcs", &library, &format!("{name}.o")]));
+            }
+        };
+        let inputs = ["entry.o", "libbig0.a", "libbig1.a", "libbig2.a", "libsmall.a"];
+        build(false);
+        link(dir, false, &inputs);
+        build(true);
+        let log = link(dir, false, &inputs);
+        assert_eq!(log.contains("replace-link"), patched, "{log}");
+        if !patched {
+            assert!(log.contains("re-place not tried: its changed inputs: InspectionBytePolicy"), "{log}");
+            assert!(!log.contains("replace-declined:"), "{log}");
+        }
+        let status = Command::new(dir.join("out")).status().unwrap().code();
+        assert_eq!(status, Some(4 + edited.len() as i32), "{log}");
+    }
+}
+
 /// Debug information costs a patch little for its size: an edit of objects
 /// that are mostly that is patched where one of as much data is not.
 #[test]

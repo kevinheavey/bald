@@ -33,7 +33,7 @@ static executable is refused while reading. -/
 def Job.prepare [Disk m] (j : Job) : m Planned := do
   match j.kind with
   | .executable =>
-    if ← System.suits j then return ← system
+    if ← System.takes j then return ← system
     let (target,stage,notes) ← StaticLink.prepare j
     return ⟨.static target,stage,notes⟩
   | .dynamic | .staticPie | .pie | .shared => system
@@ -41,6 +41,16 @@ where
   system := do
     let (x,stage,notes) ← System.plan j
     return ⟨.system x,stage,notes⟩
+
+/-- The same with the freestanding stages wherever they can make the output. `LinkReferenceMain` uses them for its tests, and
+the finished proofs about freestanding links are about them. -/
+def Job.freestanding [Disk m] (j : Job) : m Planned := do
+  match j.kind with
+  | .executable =>
+    if ← System.suits j then return ← prepare.system j
+    let (target,stage,notes) ← StaticLink.prepare j
+    return ⟨.static target,stage,notes⟩
+  | .dynamic | .staticPie | .pie | .shared => prepare.system j
 
 /-- The output of a plan. Only a `uuid` build ID uses the random bytes. -/
 def Planned.build (p : Planned) (random : ByteArray) : ResultOf LinkFinish.Outcome :=
@@ -82,6 +92,12 @@ def fixedBytes : ByteArray := ⟨Array.replicate 16 0⟩
 def link [Disk m] (args : List String) (random : ByteArray := fixedBytes) : m ByteArray := do
   let j ← (← interpret args).job.retained
   let p ← j.prepare
+  return (← Disk.lift (p.build random)).file
+
+/-- The same with the freestanding stages. -/
+def linkFreestanding [Disk m] (args : List String) (random : ByteArray := fixedBytes) : m ByteArray := do
+  let j ← (← interpret args).job.retained
+  let p ← j.freestanding
   return (← Disk.lift (p.build random)).file
 
 def warn (messages : List String) : IO Unit := do

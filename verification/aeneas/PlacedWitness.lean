@@ -566,7 +566,7 @@ theorem placed_at {t : Target} (knows : Knows settings demand [first,second] fil
     (every : ∀ p ∈ decoded.2.1, p ∈ t.job.parts) : Placed stages LinkShared.Run.files LinkShared.Run.args demand SharedCommand.files_ [first,second] match_ program_ [] sections addresses t (plan t) := by
   exact ⟨understood,by
     obtain ⟨b,ran_⟩ := LinkShared.Run.linked
-    unfold Linked LinkReference.Equivalence.reference
+    unfold Linked LinkReference.Equivalence.freestanding
     rw [ran_]; rfl,⟨0,rfl,rfl,rfl,rfl⟩,⟨knows,scanned,arranged knows scanned every,merged knows scanned every⟩,addressed knows scanned every⟩
 
 theorem placed : ∃ t, Placed stages LinkShared.Run.files LinkShared.Run.args demand SharedCommand.files_ [first,second] match_ program_ [] sections addresses t (plan t) := by

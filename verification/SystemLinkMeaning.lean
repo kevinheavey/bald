@@ -25,6 +25,8 @@ structure Selection where
   atoms : Array Atom
   /-- The files that the command names itself, by their place in the link. Archives supply the others. -/
   named : HashSet Nat := {}
+  /-- Memory in which a linker script puts constants beside variables, from the first address to the second. -/
+  mixed : List (Nat × Nat) := []
 
 def Selection.plan (p : Selection) : Plan := {options := p.options, link := p.link, atoms := p.atoms}
 
@@ -162,9 +164,28 @@ def has (a : Nat) (code : List Nat) : Bool :=
 /-- The address that four bytes at the end of an instruction lead to. -/
 def leads (a : Nat) : Option Nat := (c.displacement a 4).map fun d => (((a+4 : Nat) : Int)+d) % 2^64 |>.toNat
 
-/-- A segment that the program can write has some of these bytes. -/
-def writable (a n : Nat) : Bool :=
+/-- A segment that the program can write has some of these bytes. With a linker script, `mixed` doesn't count. -/
+def writable (a n : Nat) : Bool := (c.options.script.isNone || !c.program.mixed.any fun (x,y) => x ≤ a && a+n ≤ y) &&
   c.view.access.any fun (s,f,_) => s.kind == 1 && f &&& 2 != 0 && s.vaddr < a+n && a < s.vaddr+s.memsz
+
+theorem writable_plain (plain : c.options.script = none) (a n : Nat) : c.writable a n =
+  c.view.access.any fun (s,f,_) => s.kind == 1 && f &&& 2 != 0 && s.vaddr < a+n && a < s.vaddr+s.memsz := by simp [writable,plain]
+
+/-- A part of bytes that the program cannot write. -/
+theorem writable_part {c : Case} {a b n m : Nat} (calm : c.writable a n = false) (lo : a ≤ b) (hi : b+m ≤ a+n) : c.writable b m = false := by
+  unfold writable at calm ⊢
+  rw [Bool.and_eq_false_iff] at calm ⊢
+  rcases calm with mixed | calm
+  · left
+    simp only [Bool.or_eq_false_iff,Bool.not_eq_false',List.any_eq_true,Bool.and_eq_true,decide_eq_true_eq] at mixed ⊢
+    obtain ⟨script,x,mem,h⟩ := mixed
+    exact ⟨script,x,mem,by omega,by omega⟩
+  · right
+    rw [List.any_eq_false] at calm ⊢
+    intro x mem h
+    refine calm x mem ?_
+    simp only [Bool.and_eq_true,decide_eq_true_eq] at h ⊢
+    exact ⟨⟨h.1.1,by omega⟩,by omega⟩
 
 /-- Nothing changes these bytes, and they have at least this access. -/
 def constant (a n flags : Nat) : Bool := c.view.allows flags a n && !c.writable a n && c.file.still a n
@@ -1139,6 +1160,14 @@ def promised : Option Nat :=
 /-- It promises what all inputs support, or what the command forces. -/
 def featured : Bool := c.promised == some (features c.plan)
 
+/-- The value of an exported name can be this address. That is as for references, but the loader may bind the name of a constant or string to another file, and
+a row still leads to the one here. -/
+def exposes (k : Key) (a : Nat) : Bool := c.stands k a 0 true || !c.indirect k && match c.place k with
+  | .inside g n off =>
+    let d := c.link.source.files[g]!.sections[n]!
+    mergeable d && (c.equal (g,n) d off a || off == d.size && 0 < off && 0 < a && c.equal (g,n) d (off-1) (a-1))
+  | _ => false
+
 /-- What another module finds under an exported name. -/
 def exportsName (k : Key) (row : Nat) : Bool := (do
   let s ← c.view.symbol c.bytes row
@@ -1152,6 +1181,9 @@ def exportsName (k : Key) (row : Nat) : Bool := (do
   -- Index one is for definitions without a version.
   guard (tag.isSome || (c.view.tags.lookup 0x6ffffff0).all fun t => c.number (t+2*row) 2 == some 1)
   guard (info/16 == binding && other % 4 == c.plan.visibility k % 4)
+  -- The loader adds no load address to a symbol with SHN_ABS, unless it is thread-local, and to all others it does. For `--defsym g=v+8`, GNU ld uses
+  -- it although `v` moves.
+  guard (c.view.kind == 2 || info%16 == 6 || (c.place k matches .absolute _) == ((← c.view.tags.lookup 6 >>= fun t => c.number (t+24*row+6) 2) == 0xfff1))
   -- An indirect function has the address of a PLT entry, or the loader calls its resolver.
   if own && info%16 == 10 then
     let .inside g n off := c.place k | none
@@ -1160,14 +1192,11 @@ def exportsName (k : Key) (row : Nat) : Bool := (do
   let lent := (c.place k matches .layout _) && limits.contains name && c.link.source.libraries.any fun l =>
     l.symbols.any fun y => y.defined && y.name == name && y.kind == info%16 && y.size == size
   guard (lent || (size == extent || own && size == 0) && (info%16 == kind || own && info%16 == 2))
-  -- The loader adds no load address to a symbol with SHN_ABS, unless it is thread-local, and to all others it does. For `--defsym g=v+8`, GNU ld uses
-  -- it although `v` moves.
-  guard (c.view.kind == 2 || info%16 == 6 || (c.place k matches .absolute _) == ((← c.view.tags.lookup 6 >>= fun t => c.number (t+24*row+6) 2) == 0xfff1))
   match c.place k with
   | .inside g n off =>
     let d := c.link.source.files[g]!.sections[n]!
     if d.tls then return c.view.template.any fun (t : Nat × Nat × Nat × Nat) => c.home (g,n) off == some (t.1+s.value)
-    if mergeable d || own then return c.stands k s.value 0 true
+    if mergeable d || own then return c.exposes k s.value
     return c.home (g,n) off == some s.value
   | .absolute n => return s.value == n
   | .layout _ => return c.places.edge[c.label k]? == some s.value

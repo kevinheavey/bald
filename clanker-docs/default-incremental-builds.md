@@ -62,6 +62,7 @@ that keep the size of the changed code.
 | MinGW without `-g` | None | No debug information, by design |
 | Mach-O, `-g` or `-O2 -g` | Any size | |
 | Mach-O, `-O2`, `-dead_strip` | Same size | |
+| Mach-O, linked on Windows | None | A gap, see below |
 | Wasm (wasi-sdk) C++, `-g` | None | Template and inline functions, see [Wasm relinks](wasm-relink-histories.md) |
 | Emscripten, `-g`; wasip2 programs | None | Another tool rewrites the module, or it is linked under a new name each time. No room is left |
 | Wasm (wasi-sdk) C++, `-O2` | None | Clang runs `wasm-opt` on the output if it is on `PATH` |
@@ -72,6 +73,12 @@ they hold a copy of it (59 MB for 51). Patched outputs grow: 6.4 to 16.7 MB (CMa
 A command after the link can stop patches too. Copying the output (`install`, `cp`) does no harm. After `strip`,
 `touch`, a move or a deletion the next link is full. So it is after `chmod` or a new hard link to the output, and
 those builds also pay for a cache each time.
+
+On Windows a changed input of a Mach-O output means a full link. That is a gap: patches are wanted there too if they are clearly
+faster. `bald-macho-driver` has its patch route only on
+Unix (`cfg(unix)`), and a full link elsewhere records nothing to patch from (`record_patch`, `record_after_link`). The patcher itself,
+`bald-macho-incr`, compiles on Windows, but there it refuses inputs that it would read from their files
+(`borrowed_inputs_unchanged` is only on Unix), and has never run.
 
 Emscripten is in [WebAssembly toolchains](wasm-toolchains.md#debug-builds). Xcode, Buck, a Microsoft SDK and `zig cc` were not measured. `zig cc` ignores `--ld-path` with a warning.
 

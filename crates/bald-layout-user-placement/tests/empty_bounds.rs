@@ -30,3 +30,12 @@ fn gnu_empty_text_end_uses_the_original_header_cursor() {
     let cursor = Cursor { separate: SeparateCode::Code, ..Cursor::default() };
     assert_eq!(cursor.text_end(0x4000b0), 0x401000);
 }
+
+/// Behind `.eh_frame` GNU ld drops the offset in the page that ends the image.
+#[test]
+fn a_cursor_can_drop_the_skew() {
+    let cursor = Cursor { drops_skew: true, ..Cursor::default() };
+    assert_eq!(cursor.empty(0x402034, PF_R), 0x403000);
+    assert_eq!(cursor.bounds(0x402034, PF_R, 32), (0x403000, 0x403000));
+    assert_eq!(Cursor::default().empty(0x402034, PF_R), 0x403034);
+}

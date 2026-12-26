@@ -134,21 +134,21 @@ theorem first {before after : List (List (List Candidate))} {lib : SharedFile} {
 
 /-- If neither an object nor the command needs a name of an --as-needed
 library, and it initializes no tentative definition, only an earlier library can keep it, by a strong reference to a name
-that nothing else defines, and only while no library names it itself. -/
+that nothing else defines and no object wants from the same output, and only while no library names it itself. -/
 theorem indirect {lib : SharedFile} (h : History base needs c es)
     (unused : ∀ o ∈ (lib.summary supplied).offers, Open base needs es o.name →
       ¬∃ d, (d ∈ needs ∨ ∃ e ∈ es, d ∈ e.summary.demands) ∧ d.name = o.name ∧ d.strict = true) :
     c.wants (.shared lib false (lib.summary supplied)) = true ↔
       (∀ l ∈ es.filterMap Entered.library?, l.soname ≠ lib.soname ∧ lib.soname ∉ l.needed) ∧
-      ∃ o ∈ (lib.summary supplied).offers, Open base needs es o.name := by
+      ∃ o ∈ (lib.summary supplied).offers, Open base needs es o.name ∧ ¬Sheltered es o.name := by
   rw [h.wants_iff]
   simp only [Reason,Bool.false_eq_true,false_or]
   constructor
-  · rintro ⟨fresh,o,ho,open_,strict | named⟩
+  · rintro ⟨fresh,o,ho,open_,strict | named,apart⟩
     · exact absurd strict (unused o ho open_)
-    · exact ⟨fun l hl => ⟨fresh l hl,named l hl⟩,o,ho,open_⟩
-  · rintro ⟨all,o,ho,open_⟩
-    exact ⟨fun l hl => (all l hl).1,o,ho,open_,.inr fun l hl => (all l hl).2⟩
+    · exact ⟨fun l hl => ⟨fresh l hl,named l hl⟩,o,ho,open_,apart⟩
+  · rintro ⟨all,o,ho,open_,apart⟩
+    exact ⟨fun l hl => (all l hl).1,o,ho,open_,.inr fun l hl => (all l hl).2,apart⟩
 
 end Choosing
 

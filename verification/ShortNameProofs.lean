@@ -815,7 +815,7 @@ theorem Alone.closed (h : Alone c β) {a n : Nat} (ok : c.writable a n = false) 
   apply Classical.byContradiction
   intro hit
   obtain ⟨g,gm,flags,g1,g2⟩ := allows_header h.reads (h.writes e mem)
-  unfold Case.writable at ok
+  rw [c.writable_plain h.plain] at ok
   rw [h.reads.access,List.any_map,List.any_eq_false] at ok
   refine ok g (mem_loads.mp gm).1 ?_
   simp only [Function.comp_apply,Header.segment,(mem_loads.mp gm).2,flags]

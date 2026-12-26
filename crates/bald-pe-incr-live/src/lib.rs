@@ -39,8 +39,8 @@ fn undefined(symbol: &Symbol) -> bool {
 }
 
 /// An object's facts, by its place in the patch.
-struct Facts<'o> {
-    roles: Vec<Option<Comdat<'o>>>,
+struct Facts {
+    roles: Vec<Option<Comdat>>,
     children: FxHashMap<usize, Vec<usize>>,
     /// Each named symbol's key, 0 for others.
     keys: Vec<u128>,
@@ -56,7 +56,7 @@ type Definers = FxHashMap<u128, Vec<(usize, usize)>>;
 struct Walk<'w, 'o> {
     state: &'w State<'w>,
     objects: &'w [(usize, CoffObject<'o>)],
-    facts: Vec<Facts<'w>>,
+    facts: Vec<Facts>,
     definers: Definers,
     /// The weak externals of names that nothing in the patch defines.
     weak: Definers,
@@ -91,7 +91,7 @@ impl Walk<'_, '_> {
         // A copy the image has from another object: that one is meant.
         if let Some(leader) = association_owner(&self.facts[at].roles, section)
             && let Some(Comdat::Leader { key, .. }) = self.facts[at].roles[leader]
-            && held_outside(self.state, name_key(key))
+            && held_outside(self.state, name_key(key.name(object)))
         {
             return;
         }
@@ -146,13 +146,14 @@ impl Walk<'_, '_> {
             }
             let named = matches!(symbol.storage_class, IMAGE_SYM_CLASS_EXTERNAL | IMAGE_SYM_CLASS_WEAK_EXTERNAL);
             if named {
-                self.name(self.facts[at].keys[index], object.symbol_name(symbol));
+                self.name(self.facts[at].keys[index], object.symbol_name(&symbol));
             } else if let Some(section) = usize::try_from(symbol.section_number).ok().and_then(|n| n.checked_sub(1)) {
                 if section >= object.sections.len() {
                     return Err(format!("{}: a relocation names a missing section", object.name));
                 }
                 let leader = association_owner(&self.facts[at].roles, section);
                 if let Some(Comdat::Leader { key, .. }) = leader.and_then(|leader| self.facts[at].roles[leader]) {
+                    let key = key.name(object);
                     self.name(name_key(key), key);
                 }
                 self.section(at, section);
@@ -232,18 +233,18 @@ impl Walk<'_, '_> {
                 .any(|option| object.directive_values(option).next().is_some());
             for (index, symbol) in object.symbols.iter().enumerate() {
                 let key = self.facts[at].keys[index];
-                let defines = external_definition(symbol).is_some()
+                let defines = external_definition(&symbol).is_some()
                     || symbol.storage_class == IMAGE_SYM_CLASS_WEAK_EXTERNAL && self.weak.contains_key(&key);
-                if defines && (directs || exports_all || self.root(key) || FIXED.contains(&object.symbol_name(symbol)))
+                if defines && (directs || exports_all || self.root(key) || FIXED.contains(&object.symbol_name(&symbol)))
                 {
-                    self.name(key, object.symbol_name(symbol));
+                    self.name(key, object.symbol_name(&symbol));
                 }
             }
         }
     }
 }
 
-fn facts<'w>(object: &'w CoffObject<'_>) -> Result<Facts<'w>, String> {
+fn facts(object: &CoffObject<'_>) -> Result<Facts, String> {
     let roles = bald_pe_comdat::comdat_info(object).map_err(|error| error.to_string())?;
     let mut children: FxHashMap<usize, Vec<usize>> = FxHashMap::default();
     for (section, role) in roles.iter().enumerate() {
@@ -251,8 +252,8 @@ fn facts<'w>(object: &'w CoffObject<'_>) -> Result<Facts<'w>, String> {
             children.entry(parent.index()).or_default().push(section);
         }
     }
-    let key = |symbol: &Symbol| match symbol.storage_class {
-        IMAGE_SYM_CLASS_EXTERNAL | IMAGE_SYM_CLASS_WEAK_EXTERNAL => name_key(object.symbol_name(symbol)),
+    let key = |symbol: Symbol| match symbol.storage_class {
+        IMAGE_SYM_CLASS_EXTERNAL | IMAGE_SYM_CLASS_WEAK_EXTERNAL => name_key(object.symbol_name(&symbol)),
         _ => 0,
     };
     Ok(Facts {
@@ -291,7 +292,7 @@ pub fn reduce(
         let (mut definers, mut weak) = (Definers::default(), Definers::default());
         for (at, ((_, object), facts)) in objects.iter().zip(&facts).enumerate() {
             for (index, (symbol, &key)) in object.symbols.iter().zip(&facts.keys).enumerate() {
-                if let Some(section) = external_definition(symbol).filter(|&si| si < object.sections.len()) {
+                if let Some(section) = external_definition(&symbol).filter(|&si| si < object.sections.len()) {
                     definers.entry(key).or_default().push((at, section));
                 } else if symbol.storage_class == IMAGE_SYM_CLASS_WEAK_EXTERNAL {
                     weak.entry(key).or_default().push((at, index));
@@ -330,8 +331,8 @@ pub fn reduce(
             table.set(key, row);
         }
         let hidden = objects.iter().zip(&reductions).flat_map(|((index, object), (_, symbols))| {
-            (symbols.iter().map(|&at| &object.symbols[at]).filter(|symbol| undefined(symbol)))
-                .map(|symbol| (name_key(object.symbol_name(symbol)), *index as u32))
+            (symbols.iter().map(|&at| object.symbols.at(at)).filter(undefined))
+                .map(|symbol| (name_key(object.symbol_name(&symbol)), *index as u32))
         });
         table.refer(|object| state.in_patch.contains(&(object as usize)), hidden);
         table.enter(|object| state.in_patch.contains(&(object as usize)), entries);
@@ -373,7 +374,7 @@ impl Walk<'_, '_> {
             return false;
         }
         match association_owner(&facts.roles, section).and_then(|leader| facts.roles[leader]) {
-            Some(Comdat::Leader { key, .. }) => !held_outside(self.state, name_key(key)),
+            Some(Comdat::Leader { key, .. }) => !held_outside(self.state, name_key(key.name(object))),
             Some(Comdat::Unique) | None => true,
             Some(_) => false,
         }
@@ -390,7 +391,7 @@ impl Walk<'_, '_> {
             let mut symbols = Vec::new();
             for (index, symbol) in object.symbols.iter().enumerate() {
                 let key = self.facts[at].keys[index];
-                if let Some(section) = external_definition(symbol) {
+                if let Some(section) = external_definition(&symbol) {
                     if sections.binary_search(&section).is_ok() {
                         symbols.push(index);
                     }
@@ -399,7 +400,7 @@ impl Walk<'_, '_> {
                     if !self.facts[at].wanted[index] && self.weak.contains_key(&key) {
                         symbols.push(index);
                     }
-                } else if undefined(symbol) && !self.facts[at].wanted[index] {
+                } else if undefined(&symbol) && !self.facts[at].wanted[index] {
                     // Only code left out refers to it. One the image has
                     // stays, as a use a full link counts too.
                     match self.defined_live(key) {
@@ -413,7 +414,7 @@ impl Walk<'_, '_> {
                             symbols.push(index)
                         }
                         None => {
-                            let name = String::from_utf8_lossy(object.symbol_name(symbol)).into_owned();
+                            let name = String::from_utf8_lossy(object.symbol_name(&symbol)).into_owned();
                             return Err(format!("{}: unused code refers to `{name}`, not known here", object.name));
                         }
                     }

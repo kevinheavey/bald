@@ -80,34 +80,35 @@ theorem place_f : resolver_place files names f = ok (some (0#u32,some 1#u32,0#u6
 
 theorem stands : Leads names 0#u32 ⟨0#u32,0#u32⟩ := .defined (g := named) (by simp [names]) rfl
 
-theorem place_g : resolver_place files names g = ok (some (0#u32,some 1#u32,0#u64)) := by
-  have origin_ : lld.origin names 0#u32 = ok (some ⟨0#u32,0#u32⟩) := by
-    have found : lld.definition names 0#u32 = ok (.Ok ⟨0#u32,0#u32⟩) := by
-      have at_ : alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice bald_resolve_types.Global) names.globals (UScalar.cast .Usize (0#u32 : Std.U32)) = ok named := read named
-      unfold lld.definition
-      simp only [bald_input_types.GlobalId.index,bind_ok,at_]
-      rw [show bald_resolve_types.Definition.section named.def = ok (some ⟨0#u32,0#u32⟩) from rfl]
-      exact bind_ok _ _
-    unfold lld.origin lld.origin_loop
-    refine (bind_tc_ok _ _).trans (LoopRounds.last ?_)
-    simp only [lld.origin_loop.body]
-    obtain ⟨n,it,next⟩ : ∃ n it, core.ops.range.RangeInclusive.Insts.CoreIterTraitsIteratorIterator.next core.iter.range.StepUsize ⟨0#usize,names.script_symbols.len,false⟩ = ok (some n,it) := by
-      have none_ : names.script_symbols.len = 0#usize := rfl
-      rw [none_]
-      have le_ : core.iter.range.StepUsize.partialOrdInst.le 0#usize 0#usize = ok (decide ((0#usize : Std.Usize).val ≤ (0#usize : Std.Usize).val)) := rfl
-      have lt_ : core.iter.range.StepUsize.partialOrdInst.lt 0#usize 0#usize = ok (decide ((0#usize : Std.Usize).val < (0#usize : Std.Usize).val)) := rfl
-      have clone_ : core.iter.range.StepUsize.cloneInst.clone 0#usize = ok 0#usize := rfl
-      exact ⟨0#usize,_,by
-        unfold core.ops.range.RangeInclusive.Insts.CoreIterTraitsIteratorIterator.next core.ops.range.RangeInclusive.is_empty
-        simp only [le_,lt_,clone_,pure]
-        simp
-        rfl⟩
-    rw [next]
-    simp only [bind_ok,uncurry]
-    rw [show lld.definition _ _ = _ from found]
+theorem origin_g : lld.origin names 0#u32 = ok (some ⟨0#u32,0#u32⟩) := by
+  have found : lld.definition names 0#u32 = ok (.Ok ⟨0#u32,0#u32⟩) := by
+    have at_ : alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice bald_resolve_types.Global) names.globals (UScalar.cast .Usize (0#u32 : Std.U32)) = ok named := read named
+    unfold lld.definition
+    simp only [bald_input_types.GlobalId.index,bind_ok,at_]
+    rw [show bald_resolve_types.Definition.section named.def = ok (some ⟨0#u32,0#u32⟩) from rfl]
     exact bind_ok _ _
+  unfold lld.origin lld.origin_loop
+  refine (bind_tc_ok _ _).trans (LoopRounds.last ?_)
+  simp only [lld.origin_loop.body]
+  obtain ⟨n,it,next⟩ : ∃ n it, core.ops.range.RangeInclusive.Insts.CoreIterTraitsIteratorIterator.next core.iter.range.StepUsize ⟨0#usize,names.script_symbols.len,false⟩ = ok (some n,it) := by
+    have none_ : names.script_symbols.len = 0#usize := rfl
+    rw [none_]
+    have le_ : core.iter.range.StepUsize.partialOrdInst.le 0#usize 0#usize = ok (decide ((0#usize : Std.Usize).val ≤ (0#usize : Std.Usize).val)) := rfl
+    have lt_ : core.iter.range.StepUsize.partialOrdInst.lt 0#usize 0#usize = ok (decide ((0#usize : Std.Usize).val < (0#usize : Std.Usize).val)) := rfl
+    have clone_ : core.iter.range.StepUsize.cloneInst.clone 0#usize = ok 0#usize := rfl
+    exact ⟨0#usize,_,by
+      unfold core.ops.range.RangeInclusive.Insts.CoreIterTraitsIteratorIterator.next core.ops.range.RangeInclusive.is_empty
+      simp only [le_,lt_,clone_,pure]
+      simp
+      rfl⟩
+  rw [next]
+  simp only [bind_ok,uncurry]
+  rw [show lld.definition _ _ = _ from found]
+  exact bind_ok _ _
+
+theorem place_g : resolver_place files names g = ok (some (0#u32,some 1#u32,0#u64)) := by
   unfold resolver_place g
-  simp only [origin_,bind_ok]
+  simp only [origin_g,bind_ok]
   exact (bind_tc_ok _ _).trans place_
 
 /-- The place of each name in a table that has only these two. -/

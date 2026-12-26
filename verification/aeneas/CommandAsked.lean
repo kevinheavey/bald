@@ -412,7 +412,7 @@ theorem agrees (h : Carries t b) (plain : CommandPlain.Plain t) {j : Job} {more 
   have old := h.more
   have loose := loose_eq old.flavor
   obtain ⟨m,made⟩ := opened_made (by rw [job]; exact named) (by rw [job]; simp only [CommandPlain.finished,h.finish,finishing])
-    (by rw [job]; simp only [loose]; exact plain.2.2.2.1) (by rw [job]; simp only [loose]; exact plain.2.2.2.2) opened
+    (by rw [job]; simp only [loose]; exact plain.2.2.2.1) (by rw [job]; simp only [loose]; exact plain.2.2.2.2.1) opened
   obtain ⟨versions,patterns,rfl⟩ := settings_made (by rw [job]; exact old.flavor) whole.2 whole.1 made
   obtain rfl : m = .x86 := x86
   have stacked : b.link.z.execstack.isSome = true → j.stacked = true := fun is => by
@@ -625,7 +625,8 @@ theorem reads (d : Driver σ) {files : Files} {args : List String} {j : Job} (ha
   have small := CommandClaim.each_small size
   obtain ⟨rust,texts⟩ := CommandClaim.command_texts (by scalar_tac) small
   obtain ⟨t,parsed,finished⟩ := BaldStageCommand.accepted_steps expanded spelled accepted
-  obtain ⟨⟨more,job⟩,_⟩ := CommandPlain.finish_job finished
+  have plain := CommandPlain.plain (CommandSpelled.covered spelled) parsed CommandPlain.start_plain
+  obtain ⟨⟨more,job⟩,_⟩ := CommandPlain.finish_job plain.2.2.2.2.2 finished
   obtain ⟨b,run,h,closed,_⟩ := BaldStageCommand.command spelled texts parsed (CommandClaim.spelled_short spelled many size) d.start
   have items := h.inputs.items
   rw [closed,show t.lib = false from CommandInputs.outside h.inputs closed] at items
@@ -633,7 +634,7 @@ theorem reads (d : Driver σ) {files : Files} {args : List String} {j : Job} (ha
   refine ⟨_,⟨raw,rust,b,expanded,texts,run,rfl⟩,?_⟩
   rintro whole own ⟨j,src,o,inputs,⟨_,_,again,_,_,_,_⟩,opened,informed,_,x86⟩
   cases accepted.symm.trans again
-  exact agrees h (CommandPlain.plain (CommandSpelled.covered spelled) parsed CommandPlain.start_plain) whole job
+  exact agrees h plain whole job
     (CommandOpens.closed_inputs shut).1 opened informed x86
 
 /-- What `Whole` says, for the job of a command. -/

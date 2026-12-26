@@ -72,10 +72,14 @@ def label (e : Entry) : Nat := e.entry.ordinal.inner.val.val / 4
 def bytes (t : Table) (e : Entry) : Option (Nat × Nat) :=
   t.slots.states.val[label e - 1]?.map fun p => (p.regular.1.val,p.shared.1.val)
 
-/-- In a static link the byte of an entry records the strongest loaded
-definition of its name, and no shared library defines it. -/
+/-- An entry has a byte for the definitions in the output and one for those in shared libraries. The larger one records the strongest
+definition of its name in the loaded files. These include the shared libraries, as objects that define what the library exports. -/
 def Records (t : Table) (e : Entry) (live : List Object) (k : Nat) : Prop :=
-  0 < label e ∧ bytes t e = some (strongest live k,0)
+  0 < label e ∧ ∃ r s, bytes t e = some (r,s) ∧ max r s = strongest live k
+
+/-- No shared library defines the name. -/
+def Unshared (t : Table) (n : bald_resolve_lazy_table.EntryRef) : Prop :=
+  ∀ r s, t.slots.states.val[n.ordinal.inner.val.val / 4 - 1]?.map (fun p => (p.regular.1.val,p.shared.1.val)) = some (r,s) → s = 0
 
 abbrev State := bald_resolve_lazy_table.Definition
 
@@ -98,20 +102,24 @@ theorem load_exact (w : core.sync.atomic.Atomic Std.U8 (core.sync.atomic.private
     omega
   rcases cases_ with h | h | h | h <;> subst h <;> rfl
 
-theorem max_none (d : State) : core.cmp.Ord.max.trait_default
-    bald_resolve_lazy_table.Definition.Insts.CoreCmpOrd d .None = ok d := by
-  have order : ∃ c, bald_resolve_lazy_table.Definition.Insts.CoreCmpOrd.cmp .None d = ok c ∧ (c = .lt ∨ d = .None) := by
-    cases d <;> first | exact ⟨_,rfl,.inl rfl⟩ | exact ⟨_,rfl,.inr rfl⟩
-  obtain ⟨c,run,less⟩ := order
-  have below : bald_resolve_lazy_table.Definition.Insts.CoreCmpPartialOrdDefinition.partial_cmp .None d = ok (some c) :=
+theorem max_exact (m n : Nat) (hm : m ≤ 3) (hn : n ≤ 3) : core.cmp.Ord.max.trait_default
+    bald_resolve_lazy_table.Definition.Insts.CoreCmpOrd (state m) (state n) = ok (state (max m n)) := by
+  have order : ∃ c, bald_resolve_lazy_table.Definition.Insts.CoreCmpOrd.cmp (state n) (state m) = ok c ∧ (c = .lt ↔ n < m) ∧ (c = .eq ↔ n = m) := by
+    have a : m = 0 ∨ m = 1 ∨ m = 2 ∨ m = 3 := by omega
+    have b : n = 0 ∨ n = 1 ∨ n = 2 ∨ n = 3 := by omega
+    rcases a with rfl | rfl | rfl | rfl <;> rcases b with rfl | rfl | rfl | rfl <;> exact ⟨_,rfl,by decide,by decide⟩
+  obtain ⟨c,run,less,same⟩ := order
+  have below : bald_resolve_lazy_table.Definition.Insts.CoreCmpPartialOrdDefinition.partial_cmp (state n) (state m) = ok (some c) :=
     Straight.pass run _
   change core.cmp.Ord.max_body (core.cmp.PartialOrd.lt_body
-    bald_resolve_lazy_table.Definition.Insts.CoreCmpPartialOrdDefinition.partial_cmp) d .None = ok d
+    bald_resolve_lazy_table.Definition.Insts.CoreCmpPartialOrdDefinition.partial_cmp) (state m) (state n) = _
   unfold core.cmp.Ord.max_body core.cmp.PartialOrd.lt_body
   rw [below]
-  rcases less with h | h <;> subst h
-  · simp
-  · cases c <;> simp
+  by_cases h : n < m
+  · rw [less.mpr h,Nat.max_eq_left (by omega)]; simp
+  · have : c ≠ .lt := fun e => h (less.mp e)
+    rw [Nat.max_eq_right (by omega)]
+    cases c <;> simp at this ⊢
 
 theorem differs (a b : State) : core.cmp.PartialEq.ne.trait_default
     bald_resolve_lazy_table.Definition.Insts.CoreCmpPartialEqDefinition a b = ok (decide (a ≠ b)) := by
@@ -132,12 +140,13 @@ section
 variable {t : Table} {e : Entry} {live : List Object} {k : Nat}
 
 theorem state_exact (records : Records t e live k) :
-    bald_resolve_lazy_table.EntryRef.regular_state e.entry t = ok (state (strongest live k)) ∧
+    (∃ r s, bytes t e = some (r,s) ∧ max r s = strongest live k ∧ bald_resolve_lazy_table.EntryRef.regular_state e.entry t = ok (state r)) ∧
     bald_resolve_lazy_table.EntryRef.definition_state e.entry t = ok (state (strongest live k)) := by
-  obtain ⟨some_,here⟩ := records
+  obtain ⟨some_,r,s,here,most_⟩ := records
   obtain ⟨pair,at_,value⟩ := Option.map_eq_some_iff.mp here
-  have regular : pair.regular.1.val = strongest live k := congrArg Prod.fst value
-  have shared : pair.shared.1.val = 0 := congrArg Prod.snd value
+  have regular : pair.regular.1.val = r := congrArg Prod.fst value
+  have shared : pair.shared.1.val = s := congrArg Prod.snd value
+  have small := strongest_le live k
   have key_ : ∃ n, bald_resolve_lazy_buffers.NameOrdinal.key e.entry.ordinal = ok n ∧ n.val = label e := by
     obtain ⟨⟨⟨⟨x,hx⟩⟩,_⟩,_⟩ := e
     have wide : 2 < UScalarTy.Usize.numBits := by
@@ -164,23 +173,32 @@ theorem state_exact (records : Records t e live k) :
     obtain ⟨x,run,ex⟩ := Straight.result (alloc.vec.Vec.index_usize_spec t.slots.states i lt)
     rw [eq] at ex
     exact ex ▸ run
-  have one := load_exact pair.regular (by rw [regular]; exact strongest_le _ _)
-  have two := load_exact pair.shared (by rw [shared]; decide)
+  have one := load_exact pair.regular (by rw [regular]; omega)
+  have two := load_exact pair.shared (by rw [shared]; omega)
   rw [regular] at one
   rw [shared] at two
   constructor
-  · exact (Straight.pass index _).trans ((Straight.pass cell _).trans one)
+  · exact ⟨r,s,here,most_,(Straight.pass index _).trans ((Straight.pass cell _).trans one)⟩
   · exact (Straight.pass index _).trans ((Straight.pass cell _).trans ((Straight.pass one _).trans
-      ((Straight.pass two _).trans (max_none _))))
+      ((Straight.pass two _).trans ((max_exact _ _ (by omega) (by omega)).trans (by rw [most_])))))
+
+/-- Without a definition in a shared library the regular byte says all. -/
+theorem regular_exact (records : Records t e live k) (own : Unshared t e.entry) :
+    bald_resolve_lazy_table.EntryRef.regular_state e.entry t = ok (state (strongest live k)) := by
+  obtain ⟨⟨r,s,here,most_,run⟩,_⟩ := state_exact records
+  rw [own r s here,Nat.max_eq_left (Nat.zero_le _)] at most_
+  rw [run,most_]
 end
 
 /-- Bald keeps a reference of a named file if no loaded file has a
 definition that serves it. A tentative definition also waits for a strong
 one, so it is kept until there is one. -/
 theorem keeps_exact {t : Table} {e : Entry} {live : List Object} {d : Demand} (records : Records t e live d.ref.key)
-    (kind : d.upgrade = e.upgrade_common) (plain : e.local = true → e.upgrade_common = false) :
+    (kind : d.upgrade = e.upgrade_common) (plain : e.local = true → e.upgrade_common = false)
+    (own : e.local = true ∨ e.upgrade_common = true → Unshared t e.entry) :
     ∃ b, keeps_seed t e = ok b ∧ (b = true ↔ ¬Served live d) := by
-  obtain ⟨regular,both⟩ := state_exact records
+  have regular h := regular_exact records (own h)
+  have both := (state_exact records).2
   have small := strongest_le live d.ref.key
   refine ⟨decide (strongest live d.ref.key < if e.upgrade_common then 3 else 1),?_,?_⟩
   · have whole : e.local = false → bald_resolve_extract_queue.QueueEntry.definition_state e t =
@@ -188,17 +206,17 @@ theorem keeps_exact {t : Table} {e : Entry} {live : List Object} {d : Demand} (r
       intro l
       unfold bald_resolve_extract_queue.QueueEntry.definition_state
       rw [l]
-      cases e.upgrade_common
+      cases up : e.upgrade_common
       · exact both
       · refine (Straight.pass (x := t.order) rfl _).trans ((Straight.pass (x := t.order.lld) rfl _).trans ?_)
         cases t.order.lld
         · exact both
-        · exact regular
+        · exact regular (.inr up)
     change (if e.local = true then (bald_resolve_lazy_table.EntryRef.regular_state e.entry t >>= fun s => s.needs_provider false)
       else (bald_resolve_extract_queue.QueueEntry.definition_state e t >>= fun s => s.needs_provider e.upgrade_common)) = _
     by_cases l : e.local = true
     · rw [ite_eq_left l,plain l]
-      exact (Straight.pass regular _).trans (needs_exact _ small false)
+      exact (Straight.pass (regular (.inl l)) _).trans (needs_exact _ small false)
     · rw [ite_eq_right l]
       exact (Straight.pass (whole (by simpa using l)) _).trans (needs_exact _ small _)
   · rw [decide_eq_true_eq,served_iff,kind]

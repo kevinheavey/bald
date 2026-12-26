@@ -42,6 +42,8 @@ structure Found (out out' : OutSecs) (n : Slice Std.U8) (f : Std.U64) (ty : Std.
   types : ∀ (k : Nat) s t, out.secs.val[k]? = some s → out'.secs.val[k]? = some t → t.sh_type = s.sh_type ∨ k = i.val ∧ t.sh_type = bald_elf_types.SHT_PROGBITS
   grows : out'.secs.val.length ≤ out.secs.val.length + 1
   sole : ∀ j, out.secs.val.length ≤ j → j < out'.secs.val.length → j = i.val
+  /-- What a script asks of the inputs stays, and a new section has nothing of it. -/
+  asks : ∀ (k : Nat) t, out'.secs.val[k]? = some t → t.script_input_policy = 0#u8 ∨ ∃ s, out.secs.val[k]? = some s ∧ t.script_input_policy = s.script_input_policy
 
 /-- Writing one section. -/
 theorem written (v : alloc.vec.Vec OutputSection) (k : Std.Usize) {r} (run : alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice OutputSection) v k = ok r) :
@@ -67,11 +69,12 @@ theorem written (v : alloc.vec.Vec OutputSection) (k : Std.Usize) {r} (run : all
     exact (ParseRun.failed no).elim
 
 theorem Found.stay {out : OutSecs} (names : Names out) {n f ty i s} (at_ : out.secs.val[i.val]? = some s) (named : s.name = n) : Found out out n f ty i :=
-  ⟨rfl,names,⟨s,at_,named,fun out_ => absurd (List.getElem?_eq_some_iff.1 at_).1 (by omega)⟩,fun _ s x => ⟨s,x,rfl,rfl,rfl,rfl⟩,fun _ s t x y => .inl (by rw [Option.some.inj (x.symm.trans y)]),by omega,fun j a b => by omega⟩
+  ⟨rfl,names,⟨s,at_,named,fun out_ => absurd (List.getElem?_eq_some_iff.1 at_).1 (by omega)⟩,fun _ s x => ⟨s,x,rfl,rfl,rfl,rfl⟩,fun _ s t x y => .inl (by rw [Option.some.inj (x.symm.trans y)]),by omega,fun j a b => by omega,fun _ s x => .inr ⟨s,x,rfl⟩⟩
 
 /-- One section can get another type if the section with the name is an old one. -/
 theorem Found.retype {out out' : OutSecs} {n f ty i} (h : Found out out' n f ty i) (old : i.val < out.secs.val.length) {v : alloc.vec.Vec OutputSection} {j : Nat} (own : j = i.val) {s t : OutputSection} (at_ : out'.secs.val[j]? = some s)
-    (now : v.val = out'.secs.val.set j t) (alike : Alike s t) (kind : t.sh_type = bald_elf_types.SHT_PROGBITS) : Found out {out' with secs := v} n f ty i := by
+    (now : v.val = out'.secs.val.set j t) (alike : Alike s t) (kind : t.sh_type = bald_elf_types.SHT_PROGBITS)
+    (asks : t.script_input_policy = s.script_input_policy) : Found out {out' with secs := v} n f ty i := by
   have inside := (List.getElem?_eq_some_iff.1 at_).1
   have look (k : Nat) (x : OutputSection) (y : out'.secs.val[k]? = some x) : ∃ z, v.val[k]? = some z ∧ Alike x z := by
     rw [now]
@@ -89,7 +92,15 @@ theorem Found.retype {out out' : OutSecs} {n f ty i} (h : Found out out' n f ty 
       exact .inr ⟨own,by rw [← Option.some.inj b]; exact kind⟩
     · rw [now,List.getElem?_set_ne e] at b
       exact h.types k x y a b,by show v.val.length ≤ _; rw [now,List.length_set]; exact h.grows,
-    fun m a b => h.sole m a (by have b : m < v.val.length := b; rwa [now,List.length_set] at b)⟩
+    fun m a b => h.sole m a (by have b : m < v.val.length := b; rwa [now,List.length_set] at b),fun k x a => by
+    have a : v.val[k]? = _ := a
+    by_cases e : j = k
+    · subst e
+      rw [now,List.getElem?_set_self inside] at a
+      rw [← Option.some.inj a,asks]
+      exact h.asks _ s at_
+    · rw [now,List.getElem?_set_ne e] at a
+      exact h.asks k x a⟩
   · obtain ⟨x,y,z⟩ := h.names m k b
     obtain ⟨w,l,_,_,r,_⟩ := look _ _ y
     exact ⟨w,l,r.trans z⟩
@@ -122,7 +133,7 @@ theorem next (v : alloc.vec.Vec OutputSection) (room : v.val.length < 2^32) {i} 
 
 /-- A new section at the end. -/
 theorem pushed {out : OutSecs} (names : Names out) {n : Slice Std.U8} {i : OutputSectionId} (i_ : i.val = out.secs.val.length) {s : OutputSection}
-    (named : s.name = n) (size : s.size = 0#u64) (align : s.align = 1#u64) {f ty} (rights : s.flags &&& 1031#u64 = f &&& 1031#u64) (kind : s.sh_type = ty) {v : alloc.vec.Vec OutputSection} (push : alloc.vec.Vec.push out.secs s = ok v)
+    (named : s.name = n) (size : s.size = 0#u64) (align : s.align = 1#u64) {f ty} (rights : s.flags &&& 1031#u64 = f &&& 1031#u64) (kind : s.sh_type = ty) (asks : s.script_input_policy = 0#u8) {v : alloc.vec.Vec OutputSection} (push : alloc.vec.Vec.push out.secs s = ok v)
     {by_name} (bind : by_name = out.by_name ∨ by_name = (n,i) :: out.by_name) : Found out {out with secs := v, by_name := by_name} n f ty i := by
   have now : v.val = out.secs.val ++ [s] := by
     unfold alloc.vec.Vec.push at push
@@ -134,7 +145,14 @@ theorem pushed {out : OutSecs} (names : Names out) {n : Slice Std.U8} {i : Outpu
     rw [now,List.getElem?_append_left (List.getElem?_eq_some_iff.1 y).1]; exact y
   have new : v.val[i.val]? = some s := by rw [now,i_]; simp
   refine ⟨rfl,fun m k b => ?_,⟨s,new,named,fun _ => ⟨size,align,rights,kind⟩⟩,fun k x y => ⟨x,old k x y,rfl,rfl,rfl,rfl⟩,fun k x y a b => .inl (by rw [Option.some.inj ((old k x a).symm.trans b)]),by show v.val.length ≤ _; rw [now]; simp,
-    fun m a b => by have b : m < v.val.length := b; rw [now] at b; simp at b; omega⟩
+    fun m a b => by have b : m < v.val.length := b; rw [now] at b; simp at b; omega,fun k x a => by
+    have a : v.val[k]? = _ := a
+    rw [now,List.getElem?_append] at a
+    split at a
+    · exact .inr ⟨x,a,rfl⟩
+    · have m := List.mem_of_getElem? a
+      rw [List.mem_singleton] at m
+      exact .inl (m ▸ asks)⟩
   rcases bind with rfl | rfl
   · obtain ⟨x,y,z⟩ := names m k b
     exact ⟨x,old _ _ y,z⟩
@@ -146,9 +164,9 @@ theorem pushed {out : OutSecs} (names : Names out) {n : Slice Std.U8} {i : Outpu
       exact ⟨x,old _ _ y,z⟩
 
 /-- An empty section with a name. -/
-theorem empty (n : Slice Std.U8) (f : Std.U64) (t : Std.U32) : Every (bald_layout_section_init.empty_section n f t) fun s => s.name = n ∧ s.size = 0#u64 ∧ s.align = 1#u64 ∧ s.flags = f ∧ s.sh_type = t := by
+theorem empty (n : Slice Std.U8) (f : Std.U64) (t : Std.U32) : Every (bald_layout_section_init.empty_section n f t) fun s => s.name = n ∧ s.size = 0#u64 ∧ s.align = 1#u64 ∧ s.flags = f ∧ s.sh_type = t ∧ s.script_input_policy = 0#u8 := by
   unfold bald_layout_section_init.empty_section bald_layout_section_init.empty_section_owned
-  refine Every.known rfl (Every.step fun _ _ => Every.step fun _ _ => Every.value ⟨rfl,rfl,rfl,rfl,rfl⟩)
+  refine Every.known rfl (Every.step fun _ _ => Every.step fun _ _ => Every.value ⟨rfl,rfl,rfl,rfl,rfl,by unfold bald_output_section_bits.ScriptInputPolicy.NONE; rfl⟩)
 
 /-- A new section keeps these flags. -/
 private theorem masked {m : Std.U64} (h : m &&& 1031#u64 = 1031#u64) (f : Std.U64) : (f &&& m) &&& 1031#u64 = f &&& 1031#u64 := by
@@ -174,13 +192,13 @@ theorem unique {out : OutSecs} (names : Names out) (room : out.secs.val.length <
     Every (out.add_unique n f t) fun r => Found out r.2 n f t r.1 := by
   unfold OutSecs.add_unique
   refine Every.step fun i hi => Every.step fun m hm => Every.step fun g hg => Every.step fun _ h1 => Every.step fun _ h2 => Every.step fun s hs => Every.step fun h _ => Every.step fun v push => Every.value ?_
-  obtain ⟨a,b,c,d,e⟩ := empty _ _ _ s hs
+  obtain ⟨a,b,c,d,e,g⟩ := empty _ _ _ s hs
   obtain ⟨m',g',hm',hg',_,all⟩ := known_flags
   cases ParseRun.same (hm'.symm.trans hm)
   cases ParseRun.same (hg'.symm.trans hg)
   cases ParseRun.same h1
   cases ParseRun.same h2
-  exact pushed names (next _ room hi) (s := {s with inputs := h}) a b c (by show s.flags &&& _ = _; rw [d]; exact masked all f) e push (.inl rfl)
+  exact pushed names (next _ room hi) (s := {s with inputs := h}) a b c (by show s.flags &&& _ = _; rw [d]; exact masked all f) e g push (.inl rfl)
 
 /-- The section that a name is bound to, or a new one. -/
 theorem bound_or {out : OutSecs} (names : Names out) (room : out.secs.val.length < 2^32) (n : Slice Std.U8) (f : Std.U64) (t : Std.U32) :
@@ -207,11 +225,11 @@ theorem bound_or {out : OutSecs} (names : Names out) (room : out.secs.val.length
     obtain ⟨m,hm,hv⟩ := ParseRun.bind_ok.1 hv
     obtain ⟨_,h1,hv⟩ := ParseRun.bind_ok.1 hv
     obtain ⟨s,hs,push⟩ := ParseRun.bind_ok.1 hv
-    obtain ⟨x,y,z,d,e⟩ := empty _ _ _ s hs
+    obtain ⟨x,y,z,d,e,g⟩ := empty _ _ _ s hs
     obtain ⟨m',_,hm',_,all,_⟩ := known_flags
     cases ParseRun.same (hm'.symm.trans hm)
     cases ParseRun.same h1
-    exact pushed names a_ x y z (by rw [d]; exact masked all f) e push (.inr rfl)
+    exact pushed names a_ x y z (by rw [d]; exact masked all f) e g push (.inr rfl)
 
 /-- What a search finds has the property, if the test asks for it. -/
 theorem position {T P : Type} (pred : core.ops.function.FnMut P T Bool) (p : P) (Q : T → Prop) (test : ∀ x, Every (pred.call_mut p x) fun r => r.2 = p ∧ (r.1 = true → Q x))
@@ -253,7 +271,7 @@ theorem position {T P : Type} (pred : core.ops.function.FnMut P T Bool) (p : P) 
       · obtain ⟨m,plus,three⟩ := ParseRun.bind_ok.1 two
         cases ParseRun.same three
 
-private theorem slice_eq (a b : Slice Std.U8) : core.slice.cmp.PartialEqSlice.eq core.cmp.PartialEqU8 a b = ok (decide (a = b)) := by
+theorem slice_eq (a b : Slice Std.U8) : core.slice.cmp.PartialEqSlice.eq core.cmp.PartialEqU8 a b = ok (decide (a = b)) := by
   rw [core.slice.cmp.PartialEqSlice.eq_u8]
   congr 1
   rw [Bool.eq_iff_iff,beq_iff_eq,decide_eq_true_iff]
@@ -307,7 +325,7 @@ private theorem retagged {out : OutSecs} (names : Names out) (room : out.secs.va
   obtain ⟨h,same⟩ := bound_or names room _ _ _ _ added
   obtain ⟨at_,put⟩ := written r.2.secs j write
   obtain ⟨_,here,_⟩ := h.here
-  refine h.retype ?_ (indexed id) at_ (put _) ⟨rfl,rfl,rfl,rfl⟩ rfl
+  refine h.retype ?_ (indexed id) at_ (put _) ⟨rfl,rfl,rfl,rfl⟩ rfl rfl
   rw [← congrArg (·.secs.val.length) (same (by simpa using old))]
   exact (List.getElem?_eq_some_iff.1 here).1
 

@@ -45,8 +45,11 @@ theorem numbers : num (spelling one).val = 1 ∧ num (spelling two).val = 2 := b
 def asked_for : GroupNotes.Eager := (⟨4#u32, 0#u32, 0#u32⟩, ⟨spelling one, 0#u64⟩, .StrongReference)
 def eager : alloc.vec.Vec GroupNotes.Eager := vec [asked_for]
 
-/-- The tracker as Bald starts it. -/
-def tracker : GroupPasses := ⟨⟨[]⟩, eager, 0#usize, ⟨[]⟩, some ⟨0#usize, alloc.vec.Vec.new _⟩⟩
+/-- The entry point of the program, which no file defines. -/
+def start_name : GroupNotes.Key := .Owned (vec [9#u8])
+
+/-- The tracker as Bald starts it, with the name of the entry. -/
+def tracker : GroupPasses := ⟨⟨[(start_name, bald_resolve_group_growing.SEEN)]⟩, eager, 0#usize, ⟨[]⟩, some ⟨0#usize, alloc.vec.Vec.new _⟩⟩
 
 theorem eager_val : eager.val = [asked_for] := by simp [eager, vec]
 
@@ -83,6 +86,18 @@ theorem listed : GroupTells.Listed num archives [] [user] place eager [(0, user)
     · intro e he h
       cases List.mem_singleton.mp he
       rcases h with h | h | h <;> cases h
+
+theorem settled : ∀ e ∈ tracker.flags.entries, e.2 = bald_resolve_group_growing.SEEN ∧ GroupCalm.Settled units [user] (num (GroupNotes.text e.1)) := by
+  intro e he
+  cases List.mem_singleton.mp he
+  refine ⟨rfl, .inr fun y ly => ?_⟩
+  have ten : num (GroupNotes.text start_name) = 10 := by simp [GroupNotes.text, start_name, vec, num]
+  show ¬Provides (num (GroupNotes.text start_name)) y
+  rw [ten]
+  rcases (lazy_iff y).mp ly with rfl | rfl | rfl
+  · exact fun h => absurd ((provides 10).1.mp h) (by decide)
+  · exact fun h => absurd ((provides 10).2.1.mp h) (by decide)
+  · exact fun h => absurd ((provides 10).2.2.mp h) (by decide)
 
 theorem same_name_ {n m : Slice Std.U8} (h : GroupNotes.Named ScanWitness.names () n m) : m = n := by
   obtain ⟨o, call, rfl⟩ := h
@@ -126,7 +141,7 @@ theorem tracked_pair : ∃ (w u : Waiting) (s' : Kept) (z : Waiting), ScanQueue.
   obtain ⟨s', z, rounds, end_⟩ := loop_ends follows starts_ held few
   have own : (vec [ask]).val = [ask] := by simp [vec]
   obtain ⟨ys, at_, same, sorted⟩ := GroupTells.tracked_loads inputs seat command num_inj listed spelled (quiet follows starts_ held) starts_at no_provider rfl rfl rfl
-    (base := tracker) rfl rfl rfl rfl rfl rfl first_visits
+    (base := tracker) rfl rfl rfl rfl settled rfl first_visits
     (qs := [slot]) own (fun n q h => by
       rcases n with - | n
       · cases h; exact seed

@@ -2,60 +2,15 @@ pub mod winners;
 
 use bald_macho_atom_lookup::AtomLookup;
 use bald_macho_atoms::Folds;
+use winners::Chosen;
 
-use bald_macho_ids::{AtomId, InputSectionId, InputSymbolId, Naming, ObjectId, SymbolId};
+use bald_macho_ids::{AtomId, InputSectionId, InputSymbolId, Naming};
 use bald_macho_input::MachoObject;
 use bald_macho_live_state::LiveSections;
 use bald_macho_names::{NameTable, ObjectNames};
-use bald_macho_read::pairs::paired_relocations;
+use bald_macho_read::pairs::targets;
 use bald_par::{Par, ParIteratorExt};
 use rayon::iter::{IndexedParallelIterator, ParallelIterator};
-
-/// Each external name's definition as resolution will choose it, with
-/// whether it is weak: the first strong one, else the first weak one.
-fn chosen_definitions(
-    objects: &[MachoObject],
-    object_names: &ObjectNames,
-    name_count: usize,
-) -> Vec<Option<(AtomId, bool)>> {
-    chosen_symbols(objects, object_names, name_count, |atom, _, _| atom)
-}
-
-/// [`chosen_definitions`], each described by `describe`, given its atom,
-/// its object and its symbol.
-fn chosen_symbols<T: Copy>(
-    objects: &[MachoObject],
-    object_names: &ObjectNames,
-    name_count: usize,
-    describe: impl Fn(AtomId, &MachoObject, usize) -> T,
-) -> Vec<Option<(T, bool)>> {
-    let mut chosen: Vec<Option<(T, bool)>> = vec![None; name_count];
-    for (object_index, object) in objects.iter().enumerate() {
-        for (symbol_index, symbol) in object.symbols.iter().enumerate() {
-            if symbol.is_stab()
-                || !symbol.is_ext()
-                || !symbol.is_defined_sect()
-                || object.is_lto_weak_loser(symbol_index)
-            {
-                continue;
-            }
-            let name = object_names.get(InputSymbolId::new(
-                ObjectId::from_usize_unchecked(object_index),
-                SymbolId::from_usize_unchecked(symbol_index),
-            ));
-            let atom = AtomId::from_indices_unchecked(object_index, object.sym_sect[symbol_index].index());
-            let weak = symbol.is_weak_def();
-            match chosen.get(name.index()).copied().flatten() {
-                None => chosen[name.index()] = Some((describe(atom, object, symbol_index), weak)),
-                Some((_, true)) if !weak => {
-                    chosen[name.index()] = Some((describe(atom, object, symbol_index), weak));
-                }
-                Some(_) => {}
-            }
-        }
-    }
-    chosen
-}
 
 pub fn coalesce_with_aliases(
     par: &bald_par::Par,
@@ -74,18 +29,12 @@ pub fn coalesce_with_aliases(
     }) {
         return None;
     }
-    let mut definitions = chosen_definitions(objects, object_names, names.len());
+    let mut definitions = Chosen::new(par, objects, object_names, names.len());
     let aliases = bald_macho_aliases::known(aliases, names);
     for _ in 0..aliases.len() {
         let mut changed = false;
-        for (real, alias) in &aliases {
-            let Some(target) = definitions[real.index()] else {
-                continue;
-            };
-            if definitions[alias.index()] != Some(target) {
-                definitions[alias.index()] = Some(target);
-                changed = true;
-            }
+        for &(real, alias) in &aliases {
+            changed |= definitions.alias(real, alias);
         }
         if !changed {
             break;
@@ -104,7 +53,7 @@ pub fn coalesce_with_aliases(
 fn coalesced_row(
     object: &MachoObject,
     object_index: usize,
-    definitions: &[Option<(AtomId, bool)>],
+    definitions: &Chosen,
     object_names: &ObjectNames,
 ) -> Vec<bool> {
     // Marked: named only by unchosen weak copies.
@@ -120,13 +69,12 @@ fn coalesced_row(
         };
         let unchosen = symbol.is_ext() && symbol.is_weak_def() && {
             let name = object_names.get(InputSymbolId::from_indices_unchecked(object_index, index));
-            definitions
-                .get(name.index())
-                .copied()
-                .flatten()
-                .is_some_and(|(chosen, _)| chosen != AtomId::from_indices_unchecked(object_index, atom))
+            // A copy in another object is another atom.
+            definitions.get(name).is_some_and(|chosen| {
+                chosen.object().index() != object_index || object.sym_sect[chosen.symbol().index()].index() != atom
+            })
         };
-        let label = !symbol.is_ext() && object.sym_name(symbol).starts_with(b"l") && !weak_anchor(index);
+        let label = !symbol.is_ext() && object.name_start(symbol) == b'l' && !weak_anchor(index);
         if unchosen || !label {
             slot.note(unchosen);
         }
@@ -139,6 +87,16 @@ fn coalesced_row(
     // records describe the copy they sit beside, and go with it; debug
     // sections are not linked, and name every function they describe.
     let mut pending = Vec::new();
+    // The local symbols that name one of the unchosen copies.
+    let names_copy: Vec<bool> = (object.symbols.iter().zip(&object.sym_sect))
+        .map(|(symbol, atom)| symbol.is_defined_sect() && !symbol.is_ext() && live.get(atom.index()) == Some(&false))
+        .collect();
+    let references = &object.references;
+    if references.only_to_symbols()
+        && !names_copy.iter().enumerate().any(|(symbol, &copy)| copy && references.named(symbol))
+    {
+        return live;
+    }
     // Visit initial survivors without putting the ordinary all-live population
     // in a queue. Only copies newly reached by a local edge need another pass.
     let initial = live.clone();
@@ -151,15 +109,10 @@ fn coalesced_row(
         {
             continue;
         }
-        for paired in paired_relocations(&section.relocs, object.cputype) {
-            let reloc = &paired.reloc;
+        for (_, reloc) in targets(&section.relocs, object.cputype) {
             let target = if reloc.is_extern() {
-                let symbol_id = SymbolId::from_raw(reloc.symbolnum());
-                object
-                    .symbols
-                    .get(symbol_id.index())
-                    .filter(|symbol| symbol.is_defined_sect() && !symbol.is_ext())
-                    .map(|_| object.sym_sect[symbol_id.index()].index())
+                let symbol = reloc.symbolnum() as usize;
+                (names_copy.get(symbol) == Some(&true)).then(|| object.sym_sect[symbol].index())
             } else {
                 InputSectionId::from_macho_ordinal(reloc.symbolnum()).map(|id| id.index())
             };
@@ -344,7 +297,7 @@ pub fn weak_folds(par: &Par, objects: &[MachoObject], names: &NameTable, object_
                 if !symbol.is_ext()
                     && symbol.is_defined_sect()
                     && !symbol.is_stab()
-                    && !object.sym_name(symbol).starts_with(b"l")
+                    && object.name_start(symbol) != b'l'
                 {
                     let section = object.sym_sect[si].index();
                     if weak.get(section) == Some(&true) && object.sections[section].addr == symbol.n_value {
@@ -356,6 +309,14 @@ pub fn weak_folds(par: &Par, objects: &[MachoObject], names: &NameTable, object_
             let local_weak: Vec<bool> = (object.symbols.iter().zip(&object.sym_sect))
                 .map(|(s, section)| !s.is_ext() && s.is_defined_sect() && weak.get(section.index()) == Some(&true))
                 .collect();
+            if object.references.only_to_symbols() {
+                for (symbol, _) in local_weak.iter().enumerate().filter(|&(_, &local)| local) {
+                    if object.references.named(symbol) {
+                        needed[object.sym_sect[symbol].index()] = true;
+                    }
+                }
+                return needed;
+            }
             // One object can hold most of a link's relocations: scan its
             // sections in parallel, for the few weak atoms they reach.
             let atoms = AtomLookup::new(object);
@@ -366,8 +327,7 @@ pub fn weak_folds(par: &Par, objects: &[MachoObject], names: &NameTable, object_
                             || section.is_section(bald_macho_types::SectionKind::CompactUnwind))
                 })
                 .flat_map_iter(|section| {
-                    paired_relocations(&section.relocs, object.cputype).filter_map(|paired| {
-                        let relocation = &paired.reloc;
+                    targets(&section.relocs, object.cputype).filter_map(|(index, relocation)| {
                         if relocation.is_extern() {
                             let symbol = relocation.symbolnum() as usize;
                             (local_weak.get(symbol) == Some(&true)).then(|| object.sym_sect[symbol].index())
@@ -375,7 +335,7 @@ pub fn weak_folds(par: &Par, objects: &[MachoObject], names: &NameTable, object_
                             && relocation.symbolnum() & bald_macho_types::ARM_NORMALIZED_SCATTERED != 0
                         {
                             // A scattered ARM entry names its target by input address.
-                            let address = u64::from(section.reloc_value(paired.index) as u32);
+                            let address = u64::from(section.reloc_value(index) as u32);
                             atoms.section_containing(address).map(|s| s.index()).filter(|&t| weak.get(t) == Some(&true))
                         } else {
                             InputSectionId::from_macho_ordinal(relocation.symbolnum())
@@ -398,8 +358,7 @@ pub fn weak_folds(par: &Par, objects: &[MachoObject], names: &NameTable, object_
         (object.sections.get(object.sym_sect[si].index()))
             .map_or(0, |s| object.symbols[si].n_value.wrapping_sub(s.addr))
     };
-    let definitions =
-        chosen_symbols(objects, object_names, names.len(), |atom, object, symbol| (atom, within(object, symbol)));
+    let definitions = Chosen::new(par, objects, object_names, names.len());
     // Only an object with a needed atom contributes folds: each such object's
     // folds come from its own symbols, so they collect in parallel.
     let mut folds: Vec<(AtomId, AtomId, u64)> = (par.iter(objects).enumerate())
@@ -422,11 +381,13 @@ pub fn weak_folds(par: &Par, objects: &[MachoObject], names: &NameTable, object_
                 if object.is_lto_weak_loser(si) {
                     independent[atom.section().index()] = true;
                 }
-                if let Some(((chosen, offset), _)) = definitions[name.index()] {
+                if let Some(symbol_id) = definitions.get(name) {
+                    let (object, index) = (&objects[symbol_id.object().index()], symbol_id.symbol().index());
+                    let chosen = AtomId::new(symbol_id.object(), object.sym_sect[index]);
                     if chosen == atom {
                         independent[atom.section().index()] = true;
                     } else if symbol.is_weak_def() && needed[oi][atom.section().index()] {
-                        folds.push((atom, chosen, offset));
+                        folds.push((atom, chosen, within(object, index)));
                     }
                 }
             }
@@ -452,7 +413,7 @@ pub fn rehome_folds(
     let selected = |atom: AtomId| weak_folds.binary_search_by_key(&atom, |&(from, _)| from).is_err();
     let is_live = |atom: AtomId| live.is_none_or(|live| live.get(atom).unwrap_or(true)) && selected(atom);
     let mut classes: rustc_hash::FxHashMap<AtomId, Vec<AtomId>> = Default::default();
-    for (&atom, &representative) in folds.iter() {
+    for (atom, representative) in folds.iter() {
         if !is_live(representative) {
             classes.entry(representative).or_default().push(atom);
         }

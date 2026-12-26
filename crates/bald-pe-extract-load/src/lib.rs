@@ -45,6 +45,7 @@ pub fn prepare<'a>(
         arm64ec,
         archive_origins,
         types_ahead,
+        loaded,
         ..
     } = cache;
     anyhow::ensure!(paths.len() == datas.len(), "PE extraction needs one path per input");
@@ -84,12 +85,22 @@ pub fn prepare<'a>(
             // comparing megabytes of them.
             match candidate.filter(|&first| std::ptr::eq(datas[first], data) || datas[first] == data) {
                 Some(first) => (None, Some(first)),
-                None => (Some(index_archive(par, data, *rewrite_member)), None),
+                None => {
+                    let loaded = rewrite_member.is_none().then(|| loaded.archive(data)).flatten();
+                    let index = |par| {
+                        let archive = index_archive(par, data, *rewrite_member)?;
+                        let hashed = archive.0.iter().map(|(name, _)| Hashed::new(name)).collect();
+                        anyhow::Ok((archive, hashed))
+                    };
+                    (Some(loaded.map_or_else(|| index(par), Ok)), None)
+                }
             }
         })
         .unzip();
     // A repeat shares its first occurrence's index, not a copy of it.
     let mut parsed: Vec<(usize, Shared<'a>, bool)> = Vec::new();
+    // What the names of each index that is no repeat are read for.
+    let mut hashes = Vec::new();
     // Each parsed archive's position in `parsed`, and the repeat's source.
     let mut parsed_at = rustc_hash::FxHashMap::default();
     let mut repeat_of = Vec::new();
@@ -104,8 +115,9 @@ pub fn prepare<'a>(
         } else if let Some(archive) = archive {
             parsed_at.insert(i, parsed.len());
             repeat_of.push(None);
-            let (index, sorted, members) =
+            let ((index, sorted, members), hashed): (_, Vec<Hashed>) =
                 archive.with_context(|| format!("{}: cannot read archive", paths[i].display()))?;
+            hashes.push(hashed);
             parsed.push((i, (Arc::new(index), sorted, members), false));
         } else if lazy.get(i).copied().unwrap_or(false) && (coff::is_coff(d) || bald_llvm_lto::is_bitcode(d)) {
             // A `/START-LIB` object: an archive of one member, indexed by its
@@ -116,7 +128,7 @@ pub fn prepare<'a>(
             } else {
                 lto.parse(par, name, d)?
             };
-            let index = (object.symbols.iter().enumerate())
+            let index: coff_archive::SymbolIndex<'a> = (object.symbols.iter().enumerate())
                 .filter(|(_, symbol)| {
                     symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
                         && (symbol.section_number != 0 || symbol.value != 0)
@@ -126,6 +138,7 @@ pub fn prepare<'a>(
                     (object.symbol_name_at(at), 0)
                 })
                 .collect();
+            hashes.push(index.iter().map(|(name, _)| Hashed::new(name)).collect());
             cached_objects.insert(bald_pe_extract_types::MemberKey::start_lib(i).object_key(), object.clone());
             repeat_of.push(None);
             let members = coff_archive::Members::walked(
@@ -148,11 +161,10 @@ pub fn prepare<'a>(
         .filter(|(_, repeat)| repeat.is_none())
         .map(|((_, (index, ..), _), _)| index)
         .collect();
-    let batch = par
-        .iter(&first_indexes)
-        .flat_map_iter(|index| index.iter().map(|&(name, _)| std::borrow::Cow::Borrowed(name)))
+    let batch = (par.iter(&first_indexes).zip(hashes))
+        .map(|(index, hashed)| (index.iter().map(|&(name, _)| std::borrow::Cow::Borrowed(name)).collect(), hashed))
         .collect();
-    let ids = names.intern_all(par, batch);
+    let ids = names.intern_lists(par, batch);
     let starts: Vec<usize> = std::iter::once(0)
         .chain(first_indexes.iter().scan(0, |end, index| {
             *end += index.len();
@@ -257,7 +269,8 @@ pub fn prepare<'a>(
             // rustc's per-link symbols object keeps one name (and PDB module).
             let name = bald_input_file_name::of_path(&paths[i]).into_owned();
             let name = bald_input_name::stable_input_name(&name).into_owned();
-            coff::CoffObject::parse(name, datas[i])
+            loaded
+                .object(name, datas[i])
                 .map(|mut object| {
                     if let (Some(ahead), Ok(types)) = (types_ahead.as_deref(), object.codeview_types()) {
                         ahead.offer(types);
@@ -327,7 +340,8 @@ fn pair_offered_elsewhere(
 
 /// An archive's symbol index, whether a sorted second linker member follows,
 /// and its members.
-type Indexed<'a> = (coff_archive::SymbolIndex<'a>, coff_archive::Traversal, coff_archive::Members<'a>);
+use bald_pe_archive_names::Hashed;
+use bald_pe_extract_types::loaded::Indexed;
 /// [`Indexed`], its index shared with the library's repeats.
 type Shared<'a> = (Arc<coff_archive::SymbolIndex<'a>>, coff_archive::Traversal, coff_archive::Members<'a>);
 

@@ -18,7 +18,7 @@ enum PreparedWalk<'a> {
     Gnu(&'a gnu::Providers, bald_pe_extract_scan::events::Reads),
     Lld {
         symbol_count: usize,
-        eager_parsed: &'a [bald_pe_extract_queue::Parsed],
+        eager_parsed: &'a [bald_pe_extract_steps::Parsed],
         queue_defined: Vec<usize>,
         stage_two: Vec<usize>,
         lto_output: Vec<bool>,
@@ -55,7 +55,7 @@ pub enum Checkpoint<'a> {
     Gnu(Box<bald_pe_extract_resume::Snapshot<'a>>),
     Lld(LldResume<'a>),
 }
-type LldResume<'a> = Box<bald_pe_extract_member::walk::Resume<'a>>;
+type LldResume<'a> = Box<bald_pe_extract_walk::Resume<'a>>;
 pub fn extract<'a>(
     par: &bald_par::Par,
     input: Input<'_, '_, 'a>,
@@ -206,8 +206,9 @@ pub fn extract<'a>(
     let mut banned_more = false;
     // lld-link mode replays its task queue each pass: each loaded member's
     // symbols and the libraries it queues, by location.
-    let queued_by =
-        |name: &str| -> Vec<usize> { requesters.iter().filter(|(_, by)| by == name).map(|&(slot, _)| slot).collect() };
+    let mut queued: rustc_hash::FxHashMap<&str, Vec<usize>> = Default::default();
+    requesters.iter().for_each(|(slot, by)| queued.entry(by).or_default().push(*slot));
+    let queued_by = |name: &str| -> Vec<usize> { queued.get(name).cloned().unwrap_or_default() };
     let deferred_libraries: Vec<usize> = (requesters.iter())
         .filter(|(_, by)| by == "<command line>" || by == "/INFERASANLIBS")
         .map(|&(slot, _)| slot)
@@ -232,10 +233,10 @@ pub fn extract<'a>(
                     symbols: &Arc<ArchiveSymbols>,
                     intern: &mut dyn FnMut(&[u8]) -> usize,
                     (libraries, suppresses, requests_unloaded): (Vec<usize>, Vec<usize>, bool)| {
-        bald_pe_extract_queue::Parsed {
+        bald_pe_extract_steps::Parsed {
             symbols: symbols.clone(),
             libraries,
-            alternates: bald_pe_extract_queue::alternates(object, symbols, &mut *intern),
+            alternates: bald_pe_extract_steps::alternates(object, symbols, &mut *intern),
             anti_dependencies: symbols
                 .weak_indices
                 .iter()
@@ -364,7 +365,7 @@ pub fn extract<'a>(
     let mut stage = None;
     // The command line's queue entries, with the delay-load helper they were
     // made for and whether that is a late root: the same in every pass.
-    let mut eager_entries: Option<(Option<usize>, Vec<bald_pe_extract_queue::Parsed>, Option<usize>)> = None;
+    let mut eager_entries: Option<(Option<usize>, Vec<bald_pe_extract_steps::Parsed>, Option<usize>)> = None;
     let may_add_roots = !exports.gnu
         && (command_exports.as_ref().is_some_and(|roots| !roots.is_empty())
             || summaries.iter().any(|symbols| symbols.exports));
@@ -497,7 +498,7 @@ pub fn extract<'a>(
         let (walk_base, import_base) = (objects.len(), imports.len());
         let first =
             passes == 1 && !exports.gnu && !lto.has_ir() && rewrite_member.is_none() && !bald_env::pe_resume_disabled();
-        let mut held = bald_pe_extract_member::walk::WalkMut {
+        let mut held = bald_pe_extract_walk::WalkMut {
             objects: &mut objects,
             summaries: &mut summaries,
             locs: &mut object_locs,
@@ -550,6 +551,7 @@ pub fn extract<'a>(
             loads: loads.as_mut(),
             ahead: Default::default(),
         };
+        caches.ahead.wait_for(par, &held.objects[..eager_count]);
         let (_, mut live_state) = match walk {
             PreparedWalk::Gnu(gnu, reads) => {
                 let definer = |id| {
@@ -577,24 +579,35 @@ pub fn extract<'a>(
                 )
             }
             PreparedWalk::Lld { symbol_count, eager_parsed, queue_defined, stage_two, lto_output } => {
+                use bald_pe_extract_member::loader as member;
                 use bald_pe_extract_queue as queue;
                 let defaults: rustc_hash::FxHashSet<usize> = requesters.iter().map(|&(slot, _)| slot).collect();
-                let whole_imports = queue::whole_imports(&whole_names);
+                let whole_imports = bald_pe_extract_steps::whole_imports(&whole_names);
                 // A library `/wholearchive` loaded whole has nothing left to offer.
                 let offers = |slot: &usize| !defaults.contains(slot) && !archive_origins.contains_key(&paths[*slot]);
-                let mut steps: Vec<(usize, queue::Step<'_>)> = (0..eager_count)
+                let mut steps: Vec<(usize, bald_pe_extract_steps::Step<'_>)> = (0..eager_count)
                     .map(|i| {
                         (
                             if lto_output[i] { slots[i] } else { definition_slots.as_slice()[i] },
-                            queue::Step::Object(&eager_parsed[i]),
+                            bald_pe_extract_steps::Step::Object(&eager_parsed[i]),
                         )
                     })
-                    .chain(whole_imports.iter().map(|(slot, parsed)| (*slot, queue::Step::Imports(parsed))))
-                    .chain(archives.keys().filter(|slot| offers(slot)).map(|&s| (s, queue::Step::Library(s))))
+                    .chain(
+                        whole_imports
+                            .iter()
+                            .map(|(slot, parsed)| (*slot, bald_pe_extract_steps::Step::Imports(parsed))),
+                    )
+                    .chain(
+                        archives
+                            .keys()
+                            .filter(|slot| offers(slot))
+                            .map(|&s| (s, bald_pe_extract_steps::Step::Library(s))),
+                    )
                     .collect();
                 steps.sort_by_key(|&(slot, _)| slot);
                 // lld-link keeps what it loaded before code generation.
-                let loaded = retained.iter().map(|(member, parsed)| queue::Step::Loaded(*member, parsed));
+                let loaded =
+                    retained.iter().map(|(member, parsed)| bald_pe_extract_steps::Step::Loaded(*member, parsed));
                 let walk = queue::Walk {
                     symbol_count,
                     defined: queue_defined,
@@ -609,30 +622,31 @@ pub fn extract<'a>(
                 };
                 let archives = &*archives;
                 let lookups = (|slot| library_indexes.get(&slot), |slot, at: usize| archives[&slot].index[at].0);
-                let mut taken = None;
-                let load = |loc, reason: &usize, frontier: &archive_extract::Frontier<'_>| {
-                    let step = (loc, *reason, frontier);
-                    let loaded =
-                        bald_pe_extract_member::queue_load(par, &mut held, (&inputs, &mut caches), &parsed, step)?;
-                    if first
-                        && let bald_pe_extract_member::QueueLoad::LoadedObject(entry, _) = &loaded
-                        && entry.requests_unloaded
-                        && taken.is_none()
-                    {
-                        let view = held.view((walk_base, import_base), requesters.len());
-                        taken = Some(bald_pe_extract_member::walk::Loaded::new(view));
-                    }
-                    Ok(loaded)
-                };
+                let requesters = requesters.len();
+                let mut keep = member::Keep { base: (walk_base, import_base), requesters, taken: None };
                 let shadow = (bald_env::test_hooks() && (lld_from.is_some() || stage.is_some())).then(|| walk.clone());
-                let (outcome, checkpoint) = {
+                let behind = bald_pe_extract_member::behind::Behind::new(caches.names.table());
+                let (outcome, checkpoint) = par.in_place_scope(|par, scope| {
+                    let load = member::Loader {
+                        par,
+                        walk: &mut held,
+                        inputs: &inputs,
+                        caches: &mut caches,
+                        entry: &parsed,
+                        keep: first.then_some(&mut keep),
+                        behind: (scope, &behind),
+                    };
                     let stage = may_add_roots.then_some(&mut stage);
-                    queue::walk_with_optional(par, walk, &optional, lookups, load, lld_from, stage)?
-                };
+                    let walked = queue::walk_with_optional(par, walk, &optional, lookups, load, lld_from, stage);
+                    behind.resume(scope);
+                    walked
+                })?;
+                caches.ahead.finish(&mut caches.lto.thin);
                 if let (Some(walk), Some(before)) = (shadow, before.as_mut()) {
                     // The same selection and state as walking afresh, or the checkpoint missed state.
                     let mut fresh = before.walk();
                     caches.ahead = Default::default();
+                    // One member at a time, too.
                     let load = |loc, reason: &usize, frontier: &archive_extract::Frontier<'_>| {
                         let step = (loc, *reason, frontier);
                         bald_pe_extract_member::queue_load(par, &mut fresh, (&inputs, &mut caches), &parsed, step)
@@ -644,9 +658,9 @@ pub fn extract<'a>(
                 }
                 if first {
                     *resume = checkpoint
-                        .zip(taken)
+                        .zip(keep.taken)
                         .map(|(checkpoint, loaded)| {
-                            Box::new(bald_pe_extract_member::walk::Resume { checkpoint, loaded, stage: None })
+                            Box::new(bald_pe_extract_walk::Resume { checkpoint, loaded, stage: None })
                         })
                         .map_or(Checkpoint::Empty, Checkpoint::Lld);
                 }
@@ -667,6 +681,7 @@ pub fn extract<'a>(
                     eager,
                     |loc| cached_objects.get(&MemberKey::new(loc)?.object_key()),
                     names,
+                    |object, name| lto.bitcode_definition(object.data, name),
                 ) {
                     banned_more |= banned.insert(found);
                 }
@@ -816,15 +831,22 @@ pub fn extract<'a>(
     if let Some((selection, stage_one)) = selection {
         let (kept, early) = bald_pe_extract_member::selected_objects(&object_locs, &selection, stage_one);
         cache.stage_one = Some((early, Vec::new()));
-        let mut taken: Vec<Option<ParsedCoff<'a>>> = objects.into_iter().map(Some).collect();
-        objects = kept.into_iter().filter_map(|i| taken[i].take()).collect();
+        if let Some(kept) = kept {
+            let mut taken: Vec<Option<ParsedCoff<'a>>> = objects.into_iter().map(Some).collect();
+            objects = kept.into_iter().filter_map(|i| taken[i].take()).collect();
+        }
         let eager = eager_imports.len();
-        let selected: rustc_hash::FxHashSet<_> =
-            if imports.len() > eager { selection.into_iter().collect() } else { Default::default() };
+        // Few of the members are imports, so look the others up among those.
+        let mut selected: rustc_hash::FxHashSet<_> = imports[eager..].iter().map(|import| import.member).collect();
+        let kept: rustc_hash::FxHashSet<_> = if selected.is_empty() {
+            Default::default()
+        } else {
+            selection.into_iter().filter(|member| selected.remove(member)).collect()
+        };
         let mut index = 0;
         imports.retain(|import| {
             index += 1;
-            index <= eager || selected.contains(&import.member)
+            index <= eager || kept.contains(&import.member)
         });
     }
     phase("pe-archive-extract");

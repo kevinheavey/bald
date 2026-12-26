@@ -129,7 +129,7 @@ impl Default for Hints {
 /// 351 test binaries after an edit to a shared crate) the layout made the
 /// build 21% slower: its larger images, state and background writes cost
 /// more than its patches saved over the cache's plain patches and full links.
-pub fn finish(state: &mut ParseState<'_>, hints: Hints) {
+pub fn decide(state: &ParseState<'_>, hints: Hints) -> Option<bool> {
     let Hints {
         requested: _,
         allowed,
@@ -142,12 +142,12 @@ pub fn finish(state: &mut ParseState<'_>, hints: Hints) {
         patchable,
     } = hints;
     if state.elf_link.args.incremental_requested {
-        return;
+        return None;
     }
     if allowed && state.pe.lld_link {
-        return;
+        return None;
     }
-    state.elf_link.args.incremental = allowed
+    let mut on = allowed
         && !(compiler_optimized && (compiler_lto || !plain_first || !caches(state))
             || state.common.mode.relocatable()
             || state.common.args.strip_all
@@ -157,9 +157,7 @@ pub fn finish(state: &mut ParseState<'_>, hints: Hints) {
             || state.script.explicit_script
             || !state.elf_layout.args.section_start.is_empty()
             || cargo_target == CargoTarget::TestOrScript && state.macho.ld64_syntax && !state.common.mode.shared());
-    if state.elf_link.args.incremental
-        && let Some(probe) = debug_info
-    {
+    if on && let Some(probe) = debug_info {
         // Objects named in a `-filelist` (as Xcode and SwiftPM pass every
         // object) are the link's own as much as operands are.
         let listed = &state.macho.filelist_inputs;
@@ -181,8 +179,9 @@ pub fn finish(state: &mut ParseState<'_>, hints: Hints) {
             debug != Some(false)
         };
         let patchable = patchable.filter(|_| incremental && !state.macho.ld64_syntax);
-        state.elf_link.args.incremental = incremental && patchable.and_then(ask) != Some(false);
+        on = incremental && patchable.and_then(ask) != Some(false);
     }
+    Some(on)
 }
 
 /// Whether later links have a cache to use the room with. Asked only for a

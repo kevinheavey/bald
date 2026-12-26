@@ -43,7 +43,7 @@ fn symbols(object: &CoffObject<'_>, rules: &[Boundary]) -> Vec<Option<usize>> {
                 object.symbols.get(i).is_some_and(|s| {
                     s.storage_class == IMAGE_SYM_CLASS_EXTERNAL
                         && s.section_number > 0
-                        && name_key(object.symbol_name(s)) == rule.key
+                        && name_key(object.symbol_name(&s)) == rule.key
                 })
             };
             if let Some(i) = rule.symbol.map(|i| i as usize).filter(|&i| matches(i)) {
@@ -55,7 +55,7 @@ fn symbols(object: &CoffObject<'_>, rules: &[Boundary]) -> Vec<Option<usize>> {
                     .iter()
                     .enumerate()
                     .filter(|(_, s)| s.storage_class == IMAGE_SYM_CLASS_EXTERNAL && s.section_number > 0)
-                    .map(|(i, s)| (name_key(object.symbol_name(s)), i))
+                    .map(|(i, s)| (name_key(object.symbol_name(&s)), i))
                     .collect::<BTreeMap<_, _>>()
             });
             names.get(&rule.key).copied()
@@ -65,7 +65,7 @@ fn symbols(object: &CoffObject<'_>, rules: &[Boundary]) -> Vec<Option<usize>> {
 fn section_hash(
     par: &bald_par::Par,
     object: &CoffObject<'_>,
-    roles: &[Option<bald_pe_comdat::Comdat<'_>>],
+    roles: &[Option<bald_pe_comdat::Comdat>],
     si: usize,
 ) -> u128 {
     let ordinal = if keys::numbered(roles[si]) {
@@ -150,7 +150,7 @@ fn prepare_present(
                 updates.push((rule.key, true, None));
                 continue;
             };
-            let symbol = &object.symbols[symbol];
+            let symbol = &object.symbols.at(symbol);
             let si = symbol.section_number as usize - 1;
             let header = &object.sections[si];
             if !rule.owned && (header.size_of_raw_data != 0 || header.virtual_size != 0) {
@@ -265,7 +265,7 @@ fn sync_present(state: &mut State, objects: &[(usize, CoffObject<'_>)], layouts:
         let mut bases = BTreeMap::new();
         for (rule, symbol) in rules.iter().zip(found) {
             let symbol = symbol.ok_or("active private boundary has no definition")?;
-            let input = &object.symbols[symbol];
+            let input = &object.symbols.at(symbol);
             let si = input.section_number as usize - 1;
             let Some(Resolved::Defined { rva, out }) = state.resolve_key(rule.key) else {
                 return Err("private boundary has no section coordinate".into());

@@ -96,6 +96,7 @@ theorem indices_returns {storage} {nm : Str} {hs : Headers} {x n} : Returns (ext
 
 attribute [returns ↓] indices_returns
 
+omit [Calls σ] [Quiet σ] in
 theorem renumber_returns {storage} {l : Slice Sym} {a b} : Returns (bald_input_parse_tables.normalize.normalize_index (σ := σ) storage l a b) := by
   unfold bald_input_parse_tables.normalize.normalize_index
   over so _s
@@ -112,6 +113,7 @@ theorem renumber_returns {storage} {l : Slice Sym} {a b} : Returns (bald_input_p
   obtain ⟨w,eq,_⟩ := run.collect (by simp)
   exact step ⟨w,eq⟩ fun _ _ => step value fun _ _ => value
 
+omit [Calls σ] [Quiet σ] in
 theorem commons_returns {storage} {l : Slice Sym} : Returns (bald_input_parse_tables.normalize.normalize_large_commons (σ := σ) storage l) := renumber_returns
 
 attribute [returns ↓] renumber_returns commons_returns

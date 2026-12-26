@@ -74,7 +74,7 @@ def settings [Disk m] (j : Job) (machine : SystemLink.Machine) (text : Option St
   let text' := text.or (if l.starts.isEmpty && l.magic == .demand || j.finish.loadedOnly then none else some (standard base l.magic))
   let script ← match text' with
     | none => pure none
-    | some t => some <$> Disk.lift (readScript t base)
+    | some t => (fun (roots,s) => some (roots,{s with adds := s.adds || text.isNone})) <$> Disk.lift (readScript t base)
   if l.erratum843419 && machine != .aarch64 then Disk.fail "--fix-cortex-a53-843419 requires AArch64"
   if text.isNone && j.options.orphanPolicy.any (· != .place) then
     Disk.fail s!"--orphan-handling is not supported for {j.kind.describe}"
@@ -114,8 +114,9 @@ def settings [Disk m] (j : Job) (machine : SystemLink.Machine) (text : Option St
       | .pie => l.interpreter.or (if j.options.flavor == some .lld then none else some SystemLink.nominalLoader)
       | _ => none
     soname := l.soname.map SystemLink.named
+    -- Only GNU ld's own script names `_start`, to which INSERT adds. Another one without ENTRY starts at `start`, if there is such a name.
     entry := if j.explicitEntry then some (name j.options.start) else
-      (script.bind fun (roots,_) => roots.entries.getLast?).map name
+      ((script.bind fun (roots,_) => roots.entries.getLast?).map name).or (if !lld && script.any (!·.2.adds) then some "start" else none)
     needsEntry := j.explicitEntry
     init := SystemLink.named l.init, fini := SystemLink.named l.fini
     undefined := (j.options.forced ++ (script.elim [] fun (roots,_) => roots.externals)).map name
@@ -231,15 +232,25 @@ private def objects [Disk m] (path : String) : m (List ByteArray) := do
     return ((← CoreLink.Archive.load path b).toList.map (·.data)).filter SystemLink.isElf
   else return if SystemLink.isElf b then [b] else []
 
+/-- Whether a section outside memory, such as debug information, refers to a name that no file defines. -/
+private def unnamed (files : List ByteArray) : Bool :=
+  let infos := files.filterMap fun b => (Relr.Elf.Objects.readInfoAs 8 1 b).toOption.map (b,·)
+  let names := (infos.flatMap fun (_,f) => f.symbols.toList).filter fun s => s.binding != 0
+  let defined := Std.HashSet.ofList ((names.filter (·.sect != 0)).map (·.name))
+  (names.any fun s => s.binding == 1 && s.sect == 0 && !defined.contains s.name) && infos.any fun (b,f) =>
+    f.sections.any fun r => r.kind == 4 && (f.sections[r.info]?).any (·.flags &&& 2 == 0) && (List.range (r.size/24)).any fun i =>
+      (f.symbols[(StaticRelocations.row b (r.start+24*i)).symbol]?).any fun s => s.binding == 1 && s.sect == 0 && !defined.contains s.name
+
 /-- The freestanding stages know default and hidden thread-local names, and look for each definition even if only dead code uses it.
-They also keep a definition of a name that GNU ld's default script assigns. -/
+They also keep a definition of a name that GNU ld's default script assigns, and don't look for names that only unloaded sections use. -/
 private def odd (lld : Bool) (files : List ByteArray) : Bool :=
   let infos := files.filterMap fun b => (Relr.Elf.Objects.readInfoAs 8 1 b).toOption
   let names := infos.flatMap fun f => f.symbols.toList.filter fun s => s.kind == 6 && s.binding != 0
   let assigned := SystemLink.Resolved.assignedNames.map SystemLink.letters
   let defined := Std.HashSet.ofList ((names.filter (·.sect != 0)).map (·.name))
   (names.any fun s => !LinkObjects.tlsBinding s || s.sect == 0 && !defined.contains s.name) ||
-    !lld && infos.any fun f => f.symbols.any fun s => s.binding != 0 && s.sect != 0 && assigned.contains s.name
+    (!lld && infos.any fun f => f.symbols.any fun s => s.binding != 0 && s.sect != 0 && assigned.contains s.name) ||
+    !lld && unnamed files
 
 /-- Whether a file has a table for stack traces, which the freestanding stages don't join, or a note outside memory with
 references, which they don't read. -/
@@ -298,6 +309,13 @@ def target [Disk m] (src : ScriptSource.State) : m SystemLink.Machine := do
     if let some b := (← objects path).head? then
       if let some m := SystemLink.Machine.ofFile b then return m
   return .x86
+
+/-- Whether the stages for all kinds of output make this executable. They make each one for x86-64 without a script. -/
+def takes [Disk m] (j : Job) : m Bool := do
+  if !j.finish.relocatable && (j.refuse unsupported).toOption.isSome then
+    let (src,text) ← j.read
+    if text.isNone && (← target src) == .x86 then return true
+  suits j
 
 /-- The libraries of the command after --copy-dt-needed-entries. -/
 def copying (j : Job) (src : ScriptSource.State) : List String :=
@@ -447,10 +465,9 @@ def placed [Disk m] (j : Job) (n : Nat) (inner : Option Nat) : m (Nat × Option 
     | _ => return (s.files.length,none)
   | _,_ => return ((← read before).1.files.length,none)
 
-/-- GNU ld asks for `y` of `--defsym x=y` where the option stands, unless the command also asks for it from the start. LLD asks for it after all
-files. With a placement script, all of these names count from the start here. -/
+/-- GNU ld asks for `y` of `--defsym x=y` where the option stands, unless the command also asks for it from the start. LLD asks for it after all files. -/
 def asking [Disk m] (j : Job) (o : Options) (inputs : List Input) : m (List Input) := do
-  if o.lazy || o.script.isSome || j.loading.asks.isEmpty || inputs.isEmpty then return inputs
+  if o.lazy || j.loading.asks.isEmpty || inputs.isEmpty then return inputs
   let own := SystemLink.roots {o with definitions := []}
   let places ← j.loading.asks.mapM fun (name,n,inner) => return (SystemLink.Finish.wrapped j.finish false (SystemLink.named name),← placed j n inner)
   let places := places.filter (!own.contains ·.1)
@@ -512,7 +529,7 @@ def program [Disk m] (j : Job) : m SystemLink.Meaning.Selection := do
   Disk.lift do
     let (fate,index) ← SystemLink.settleNames (← informed j o inputs) inputs
     let (fate,atoms) ← SystemLink.trim inputs fate index
-    return ⟨fate.options,fate.link,atoms.toArray,.ofList (named inputs fate.link)⟩
+    return ⟨fate.options,fate.link,atoms.toArray,.ofList (named inputs fate.link),[]⟩
 
 /-- Stages 1 to 4: everything up to the finished layout. -/
 def plan [Disk m] (j : Job) : m (SystemLink.Image × LinkFinish.Stage × Command.Notes) := do

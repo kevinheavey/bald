@@ -41,3 +41,43 @@ fn an_object_gaining_the_first_dwarf_puts_it_in_the_image() {
         }
     }
 }
+
+/// `.zdebug_info` as gas compresses it: a unit whose last bytes are `mark`.
+fn compressed_unit(mark: [u8; 4]) -> String {
+    let mut unit = vec![12, 0, 0, 0, 4, 0, 0, 0, 0, 0, 8, 0];
+    unit.extend(mark);
+    let (low, high) =
+        unit.iter().fold((1, 0), |(low, high), &byte| (low + u32::from(byte), high + low + u32::from(byte)));
+    let stored = unit.len() as u8;
+    let mut bytes = b"ZLIB\0\0\0\0\0\0\0".to_vec();
+    bytes.extend([stored, 0x78, 1, 1, stored, 0, !stored, 0xff]);
+    bytes.extend(&unit);
+    bytes.extend((high << 16 | low).to_be_bytes());
+    let bytes: Vec<String> = bytes.iter().map(u8::to_string).collect();
+    format!(".section .zdebug_info,\"drD\"\n.byte {}\n", bytes.join(","))
+}
+
+/// `--gc-sections` used to drop the compressed sections of an object a patch
+/// laid out, and with them all that described it.
+#[test]
+fn an_edit_keeps_compressed_dwarf_in_the_image() {
+    let Some(t) = P::with_tools() else { return };
+    let entry = t.assemble("entry.s", TRIPLE, ".text\n.globl entry\nentry: call edited\nret\n");
+    for (code, mark) in [("ret", *b"\0one"), ("nop\nret", *b"\0two"), ("nop\nnop\nret", *b"\0six")] {
+        let source = format!(
+            ".text\n.globl edited\nedited: {code}\n.section .debug_abbrev,\"dr\"\n.byte 0\n{}",
+            compressed_unit(mark)
+        );
+        let edited = t.assemble("edited.s", TRIPLE, &source);
+        let output = command_in(bald_executable(), t.path(""))
+            .args(["-flavor", "ld.bfd", "--no-fork", "--stats", "--incremental", "--gc-sections"])
+            .args(["-m", "i386pep", "-e", "entry", "-o", "t.exe"])
+            .args([&entry, &edited])
+            .env("BALD_CACHE", t.path("cache"))
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{}", stderr(&output));
+        let image = std::fs::read(t.path("t.exe")).unwrap();
+        assert!(image.windows(4).any(|bytes| bytes == mark), "{}", stderr(&output));
+    }
+}

@@ -293,9 +293,9 @@ impl ScriptCommon<'_> {
 fn common_owners<'a>(objects: &'a [CoffObject<'a>]) -> FxHashMap<&'a [u8], (usize, usize)> {
     let mut owners: FxHashMap<&[u8], (usize, usize)> = FxHashMap::default();
     for (index, object) in objects.iter().enumerate() {
-        for symbol in &object.symbols {
+        for symbol in object.symbols.iter() {
             let Some(size) = symbol.common_size() else { continue };
-            let owner = owners.entry(object.symbol_name(symbol)).or_insert((size as usize, index));
+            let owner = owners.entry(object.symbol_name(&symbol)).or_insert((size as usize, index));
             if size as usize > owner.0 {
                 *owner = (size as usize, index);
             }

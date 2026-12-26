@@ -10,7 +10,8 @@ use std::mem::take;
 use std::sync::Arc;
 
 pub mod aliases;
-use bald_pe_archive_names::ArchiveNames;
+pub mod loaded;
+use bald_pe_archive_names::{ArchiveNames, HashedNames};
 
 pub type ParsedCoff<'a> = Arc<coff::CoffObject<'a>>;
 
@@ -240,6 +241,7 @@ impl archive_extract::SymbolIds for ArchiveSymbols {
 #[derive(Default)]
 #[non_exhaustive]
 pub struct ExtractionCache<'a> {
+    pub loaded: loaded::Loaded<'a>,
     pub archive_origins: rustc_hash::FxHashMap<std::path::PathBuf, u32>,
     pub scan_groups: rustc_hash::FxHashMap<usize, u32>,
     /// Parallel to GNU explicit exports: each DEF request's input slot.
@@ -299,6 +301,14 @@ pub struct ExtractionCache<'a> {
 }
 
 impl<'a> ExtractionCache<'a> {
+    /// Use what was parsed as it was loaded.
+    pub fn keep_loaded(&mut self, mut loaded: loaded::Loaded<'a>) {
+        self.symbols.plans = std::mem::take(&mut loaded.plans);
+        self.loaded = loaded;
+    }
+}
+
+impl<'a> ExtractionCache<'a> {
     /// Restart resolution after adding synthetic inputs or replacing codegen.
     /// Retain input policy and members committed by codegen; rebuild indexes.
     pub fn reset(&mut self) {
@@ -331,11 +341,11 @@ impl<'a> ExtractionCache<'a> {
         if !self.optional_roots.is_empty() {
             let mut pending: rustc_hash::FxHashSet<&[u8]> = self.optional_roots.iter().map(Vec::as_slice).collect();
             for object in objects.iter().filter(|object| !native(object.data)) {
-                for symbol in &object.symbols {
+                for symbol in object.symbols.iter() {
                     if symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
                         && (symbol.section_number != IMAGE_SYM_UNDEFINED || symbol.value != 0)
                     {
-                        pending.remove(object.symbol_name(symbol));
+                        pending.remove(object.symbol_name(&symbol));
                     }
                 }
                 if pending.is_empty() {
@@ -434,20 +444,29 @@ pub fn cached_archive_symbols_all<'a>(
     cache: &mut SymbolCache<'a>,
     gnu: bool,
 ) -> Vec<Arc<ArchiveSymbols>> {
-    let plans: Vec<Option<SymbolPlan<'a>>> = par
+    // Each new object's plan, its names and what they are read for apart:
+    // those go into the batch.
+    let (plans, batch): (Vec<_>, Vec<HashedNames<'a>>) = par
         .iter(objects)
         .map(|&(object, key)| {
-            (!cache.summaries.contains_key(&key) && !cache.planned.contains_key(&key))
-                .then(|| SymbolPlan::new(object, gnu))
+            if cache.summaries.contains_key(&key) || cache.planned.contains_key(&key) {
+                return (None, HashedNames::default());
+            }
+            let (mut plan, hashed) = cache.plans.take(object).unwrap_or_else(|| {
+                let plan = SymbolPlan::new(object, gnu);
+                let hashed = plan.names.iter().map(|name| bald_pe_archive_names::Hashed::new(name)).collect();
+                (plan, hashed)
+            });
+            let names = std::mem::take(&mut plan.names);
+            (Some(plan), (names, hashed))
         })
-        .collect();
-    let batch = par.iter(&plans).flatten().flat_map_iter(|plan| plan.names.iter().cloned()).collect();
-    let ids = names.intern_all(par, batch);
+        .unzip();
+    let ids = names.intern_lists(par, batch);
     let mut rest = &ids[..];
     let planned: Vec<_> = (plans.into_iter().zip(objects))
         .filter_map(|(plan, &(object, key))| {
             let plan = plan?;
-            let ids = rest.split_off(..plan.names.len()).expect("each planned name was interned");
+            let ids = rest.split_off(..plan.defined.len()).expect("each planned name was interned");
             Some((plan, ids, object, key))
         })
         .collect();
@@ -466,6 +485,7 @@ pub fn cached_archive_symbols_all<'a>(
 /// Per-object symbol summaries, plus plans made ahead of selection.
 #[derive(Default)]
 pub struct SymbolCache<'a> {
+    plans: loaded::Plans<'a>,
     summaries: rustc_hash::FxHashMap<ObjectKey, Arc<ArchiveSymbols>>,
     pub planned: rustc_hash::FxHashMap<ObjectKey, PlannedSymbols<'a>>,
 }

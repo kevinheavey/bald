@@ -51,8 +51,6 @@ jobs:
           packages: opam elan libgmp-dev m4 rsync zstd
       - uses: ./.github/actions/aeneas
         id: tools
-        with:
-          check-script: scripts/check-relr-aeneas.sh
       - name: Pack the tools
         run: |
           tar -I 'zstd -T0 -3' -cf "$RUNNER_TEMP/aeneas-tools.tar.zst" -C "$RUNNER_TEMP/aeneas" \

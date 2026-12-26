@@ -857,18 +857,20 @@ structure Usually (S : Searches files) (more : List String) (s : ScriptSource.St
   few : more.length ≤ s.scripts.size * (scriptBytes+1)
 
 theorem Usually.same {S : Searches files} {more : List String} {s t : ScriptSource.State} (h : Usually S more s) (same : Same s t) : Usually S more t :=
-  ⟨⟨same.1.trans h.stands.dirs,same.2.1.trans h.stands.root,same.2.2.2.2.2.1.trans h.stands.shut⟩,same.2.2.2.2.1.trans h.wanted,
-    h.few.trans (Nat.mul_le_mul_right _ same.2.2.2.2.2.2)⟩
+  ⟨⟨same.1.trans h.stands.dirs,same.2.1.trans h.stands.root,same.2.2.2.2.2.1.trans h.stands.shut,same.2.2.2.2.2.2.1.trans h.stands.plain⟩,same.2.2.2.2.1.trans h.wanted,
+    h.few.trans (Nat.mul_le_mul_right _ same.2.2.2.2.2.2.2)⟩
 
 /-- A file that is no script. -/
 theorem resolve_file {k : Nat} {s t : ScriptSource.State} {flags : Flags} {p : String} {xs : List Argument}
-    (h : (ScriptSource.resolve k s flags p : Snapshot _).run files = .ok (t,xs)) (binary : ∀ text, ¬ Script files p text) :
+    (h : (ScriptSource.resolve k s flags p : Snapshot _).run files = .ok (t,xs)) (plain : s.chroot = "")
+    (binary : ∀ text, ¬ Script files p text) :
     t = s ∧ xs = [.file p flags] ∧ ∃ b, files.read p = some b := by
   cases k with
   | zero => cases h
   | succ k =>
     unfold ScriptSource.resolve at h
     obtain ⟨t,script,h⟩ := run_bind h
+    rw [plain,ScriptResolve.below_empty] at script h
     cases t with
     | some t => exact (binary t script).elim
     | none => cases h; exact ⟨rfl,rfl,script_reads script⟩
@@ -1157,10 +1159,10 @@ theorem right (fits : Fits files) (S : Searches files) (k : Nat) : Right S k := 
     obtain ⟨b,read⟩ := script_reads script
     have same_text := script_text read script
     obtain ⟨short,small⟩ := fits.disk p b read
-    obtain ⟨seats,ts,cs,m,out,words_,commands_,gathered,knowns,opened⟩ := ScriptResolve.resolved h u.wanted script
-    have kept_ : Kept s m := Kept.trans (t := {s with scripts := s.scripts.push p}) ⟨rfl,rfl,rfl,rfl,rfl,rfl,by simp⟩ (ScriptResolve.gather_kept cs gathered)
+    obtain ⟨seats,ts,cs,m,out,words_,commands_,gathered,knowns,opened⟩ := ScriptResolve.resolved h u.wanted u.stands.plain script
+    have kept_ : Kept s m := Kept.trans (t := {s with scripts := s.scripts.push p}) ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,by simp⟩ (ScriptResolve.gather_kept cs gathered)
     obtain ⟨mid,n,stands,size_,few,gathers⟩ := ScriptGather.gathers (start := S.start) (more := more) cs (s := {s with scripts := s.scripts.push p})
-      ⟨u.stands.dirs,u.stands.root,u.stands.shut⟩ gathered
+      ⟨u.stands.dirs,u.stands.root,u.stands.shut,u.stands.plain⟩ gathered
     have known_ := gathers.all_known knowns
     obtain ⟨text,items,bytes,run,count_,views⟩ := ScriptGather.source_run (by rw [← same_text] at small; exact small) words_ commands_ known_
     have brief := fits.scripts p src (by rw [read,same_text]) (by rw [words_]; rfl)
@@ -1188,7 +1190,7 @@ theorem right (fits : Fits files) (S : Searches files) (k : Nat) : Right S k := 
       exact has.map _ fun more n g after ⟨q,member,o⟩ => ⟨n.1,q,rfl,member,o⟩
     · rw [Got.trees,Got.found,treesOf_eq,foundOf_eq,numbers,List.map_map]
       exact entered
-  · obtain ⟨rfl,rfl,b,read⟩ := resolve_file h fun t x => script ⟨t,x⟩
+  · obtain ⟨rfl,rfl,b,read⟩ := resolve_file h u.stands.plain fun t x => script ⟨t,x⟩
     exact ⟨Kept.refl _,_,more,u,.inl ⟨b,read,fun t x => script ⟨t,x⟩,rfl,rfl⟩,entered_file (f := ⟨p,b⟩) read rfl⟩
 
 /-- **One input.** The reference opens the files that Bald opens, also through a library script. -/

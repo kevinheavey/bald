@@ -7,6 +7,9 @@ pub struct HeldViews {
     /// New files whose pages to write back in order once the build is released.
     #[cfg(windows)]
     written: Vec<std::fs::File>,
+    /// What is left of those once published: views only the kernel reads.
+    #[cfg(windows)]
+    flushes: Vec<bald_output_windows_map::View<false>>,
 }
 
 impl HeldViews {
@@ -22,28 +25,41 @@ impl HeldViews {
         self.written.push(file);
     }
 
-    /// The outputs are published.
+    /// The outputs are in place, and the build may be told so next.
+    ///
+    /// On Windows that ends the writable views and handles first: until they
+    /// are gone, the build's next command cannot open the file and let nobody
+    /// write, as CMake's `file(INSTALL)` does. After the release is too late:
+    /// the worker process took 12 to 24 ms more to unmap a PDB of 115 MB.
+    pub fn publish(&mut self) {
+        #[cfg(windows)]
+        {
+            self.views.clear();
+            let written = std::mem::take(&mut self.written);
+            if !bald_execution::embedded() {
+                // SAFETY: the views' bytes are never read.
+                let view = |file| unsafe { bald_output_windows_map::View::<false>::of(&file) }.ok();
+                self.flushes.extend(written.into_iter().filter_map(view));
+            }
+        }
+    }
+
+    /// The link succeeded.
     ///
     /// A command-line link exits next, and its exit unmaps the views far
     /// faster than unmapping them now: dropping Chromium's 6.8 GB PDB view
-    /// took 0.45 s of its 8 s link. A link inside a host process unmaps, and
-    /// so does one on Windows, whose worker process goes on after the build
-    /// was told that the link is done: until the views are gone, the build's
-    /// next command cannot open the file and let nobody write.
-    pub fn commit(self) {
-        if cfg!(windows) || bald_execution::embedded() {
+    /// took 0.45 s of its 8 s link. A link inside a host process unmaps.
+    pub fn commit(mut self) {
+        // Views held since then, if any.
+        self.publish();
+        if bald_execution::embedded() {
             drop(self.views);
         } else {
             std::mem::forget(self.views);
         }
         #[cfg(windows)]
-        if !bald_execution::embedded() {
-            for file in self.written {
-                // SAFETY: the view's bytes are never read.
-                if let Ok(view) = unsafe { bald_output_windows_map::View::<false>::of(&file) } {
-                    crate::after_release(move || view.flush());
-                }
-            }
+        for view in self.flushes {
+            crate::after_release(move || view.flush());
         }
     }
 }

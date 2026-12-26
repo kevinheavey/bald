@@ -363,9 +363,10 @@ impl<'a> Final<'a, '_> {
             {
                 flags |= 4;
             }
-            // wasm-ld defines the indirect function table hidden.
+            // wasm-ld defines the indirect function table hidden, but for
+            // --export-table, whether or not an input names it.
             if s.kind == 5 && s.name == TABLE && flags & 0x10 == 0 {
-                flags = 4;
+                flags = if self.opts.table.exported(false) { 0 } else { 4 };
             }
             // wasm-ld makes the entry symbol visible, as it exports it,
             // unless a command wrapper takes over its exports: then the

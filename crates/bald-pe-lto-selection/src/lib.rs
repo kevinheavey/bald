@@ -6,7 +6,7 @@ use bald_coff_types::{
     IMAGE_SCN_CNT_CODE, IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_STATIC, IMAGE_SYM_CLASS_WEAK_EXTERNAL, SymbolId,
 };
 use bald_llvm_lto_bridge::Probe;
-use bald_pe_comdat::{Comdat, LeaderSelection, lto_roles};
+use bald_pe_comdat::{Comdat, Key, LeaderSelection, lto_roles};
 use bald_pe_comdat_select::select_comdats;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::collections::VecDeque;
@@ -25,6 +25,10 @@ pub struct Selection {
     pub directives: Vec<u8>,
 }
 impl Selection {
+    /// Whether it changes no object.
+    pub fn is_empty(&self) -> bool {
+        self.native.is_empty() && self.strong.is_empty() && self.weak.is_empty()
+    }
     pub fn select_weak(
         &mut self,
         native: &[&CoffObject<'_>],
@@ -71,7 +75,7 @@ impl Selection {
                 .enumerate()
                 .filter_map(|(index, symbol)| {
                     (symbol.storage_class == IMAGE_SYM_CLASS_WEAK_EXTERNAL
-                        && lost.contains(&(probe.module, object.symbol_name(symbol))))
+                        && lost.contains(&(probe.module, object.symbol_name(&symbol))))
                     .then(|| object.weak_external(SymbolId::from_usize_unchecked(index)).map(|(target, _)| target))
                     .flatten()
                 })
@@ -106,9 +110,9 @@ impl Selection {
         // no IR group to reject or preserve, and the final codegen may emit
         // a different set. Leave their native copies for final selection too.
         let ir_groups: FxHashSet<_> = probes.iter().flat_map(Probe::comdats).collect();
-        for row in &mut roles {
+        for (row, object) in roles.iter_mut().zip(&objects) {
             for role in row {
-                if matches!(role, Some(Comdat::Leader { key, .. }) if !ir_groups.contains(*key)) {
+                if matches!(role, Some(Comdat::Leader { key, .. }) if !ir_groups.contains(key.name(object))) {
                     *role = None;
                 }
             }
@@ -124,9 +128,10 @@ impl Selection {
         for &index in &inverse[..native.len()] {
             for (section, role) in roles[index].iter().enumerate() {
                 if let Some(Comdat::Leader { key, selection }) = role {
+                    let key = key.name(&objects[index]);
                     counts.entry(key).or_default().1 = true;
                     if *selection == bald_pe_comdat::LeaderMode::NO_DUPLICATES {
-                        native_strong.entry(*key).or_insert((index, section));
+                        native_strong.entry(key).or_insert((index, section));
                     }
                 }
             }
@@ -135,14 +140,15 @@ impl Selection {
             elect_selectany(
                 &mut roles,
                 &native_strong,
+                |index, key| key.name(&objects[index]),
                 probes.iter().enumerate().map(|(i, probe)| (inverse[native.len() + i], probe.module)),
                 &mut rejected,
             );
         }
-        for row in &roles {
+        for (row, object) in roles.iter().zip(&objects) {
             for role in row {
                 if let Some(Comdat::Leader { key, .. }) = role {
-                    counts.entry(key).or_default().0 += 1;
+                    counts.entry(key.name(object)).or_default().0 += 1;
                 }
             }
         }
@@ -159,7 +165,7 @@ impl Selection {
             let aliases = probes.iter().enumerate().flat_map(|(i, probe)| {
                 let (object, kept) = (&objects[inverse[native.len() + i]], &kept[inverse[native.len() + i]]);
                 (object.symbols.iter().enumerate()).filter_map(move |(index, symbol)| {
-                    let name = object.symbol_name(symbol);
+                    let name = object.symbol_name(&symbol);
                     let kept = if symbol.storage_class == IMAGE_SYM_CLASS_WEAK_EXTERNAL {
                         let (target, _) = object.weak_external(SymbolId::from_usize_unchecked(index))?;
                         let section = object.symbols.get(target.index())?.section_number;
@@ -193,6 +199,7 @@ impl Selection {
             let index = inverse[native.len() + i];
             for (role, keep) in roles[index].iter().zip(&kept[index]) {
                 if let Some(Comdat::Leader { key, .. }) = role {
+                    let key = key.name(&objects[index]);
                     if !keep {
                         rejected.push((probe.module, key.to_vec()));
                     } else if let Some(&(count, native)) = counts.get(key)
@@ -220,17 +227,19 @@ impl Selection {
 /// same without optimization, or contents, which LLVM may compute.
 fn ask_for_optimized(
     objects: &[CoffObject<'_>],
-    roles: &[Vec<Option<Comdat<'_>>>],
+    roles: &[Vec<Option<Comdat>>],
     probes: &[Probe<'_>],
     positions: &[usize],
 ) -> bool {
     // The names whose copies are compared, and whether by contents.
     let mut rules = FxHashMap::<&[u8], bool>::default();
-    for role in roles.iter().flatten() {
+    for (role, object) in
+        roles.iter().zip(objects).flat_map(|(roles, object)| roles.iter().map(move |role| (role, object)))
+    {
         if let Some(Comdat::Leader { key, selection }) = role
             && (selection.content_sensitive() || selection.rule() == LeaderSelection::AutoRtfmAny)
         {
-            *rules.entry(*key).or_default() |= selection.rule() == LeaderSelection::ExactMatch;
+            *rules.entry(key.name(object)).or_default() |= selection.rule() == LeaderSelection::ExactMatch;
         }
     }
     if rules.is_empty() {
@@ -239,7 +248,7 @@ fn ask_for_optimized(
     let mut ask = false;
     for (probe, &index) in probes.iter().zip(positions).filter(|(probe, _)| probe.is_quick()) {
         let depends = objects[index].sections.iter().zip(&roles[index]).any(|(section, role)| {
-            matches!(role, Some(Comdat::Leader { key, .. }) if rules.get(key).is_some_and(|&contents| {
+            matches!(role, Some(Comdat::Leader { key, .. }) if rules.get(key.name(&objects[index])).is_some_and(|&contents| {
                 contents || section.characteristics & IMAGE_SCN_CNT_CODE != 0
             }))
         });
@@ -257,8 +266,9 @@ fn weak_names(rejected: &[(usize, Vec<u8>)]) -> FxHashSet<(usize, &[u8])> {
 }
 
 fn elect_selectany<'a>(
-    roles: &mut [Vec<Option<Comdat<'a>>>],
+    roles: &mut [Vec<Option<Comdat>>],
     native: &FxHashMap<&'a [u8], (usize, usize)>,
+    name: impl Fn(usize, Key) -> &'a [u8],
     probes: impl Iterator<Item = (usize, usize)>,
     rejected: &mut Vec<(usize, Vec<u8>)>,
 ) {
@@ -266,6 +276,7 @@ fn elect_selectany<'a>(
         for section in 0..roles[index].len() {
             if let Some(Comdat::Leader { key, selection }) = roles[index][section]
                 && selection.is_any()
+                && let key = name(index, key)
                 && let Some(&(native_index, native_section)) = native.get(key)
             {
                 if native_index < index {
@@ -281,7 +292,7 @@ fn elect_selectany<'a>(
 
 #[cfg(test)]
 mod ordered {
-    use super::{Comdat, FxHashMap, elect_selectany, weak_names};
+    use super::{Comdat, FxHashMap, Key, elect_selectany, weak_names};
 
     #[test]
     fn weak_names_are_those_of_their_module_and_not_its_comdats() {
@@ -302,12 +313,15 @@ mod ordered {
             let native_index = usize::from(!native_first);
             let ir_index = 1 - native_index;
             let mut roles = vec![Vec::new(); 2];
-            roles[native_index] =
-                vec![Some(Comdat::Leader { key: b"s", selection: bald_pe_comdat::LeaderMode::NO_DUPLICATES })];
-            roles[ir_index] = vec![Some(Comdat::Leader { key: b"s", selection: bald_pe_comdat::LeaderMode::ANY })];
+            roles[native_index] = vec![Some(Comdat::Leader {
+                key: Key::symbol(0),
+                selection: bald_pe_comdat::LeaderMode::NO_DUPLICATES,
+            })];
+            roles[ir_index] =
+                vec![Some(Comdat::Leader { key: Key::symbol(0), selection: bald_pe_comdat::LeaderMode::ANY })];
             let native = FxHashMap::from_iter([(b"s".as_slice(), (native_index, 0))]);
             let mut rejected = Vec::new();
-            elect_selectany(&mut roles, &native, [(ir_index, 7)].into_iter(), &mut rejected);
+            elect_selectany(&mut roles, &native, |_, _| b"s", [(ir_index, 7)].into_iter(), &mut rejected);
             assert!(matches!(roles[0][0], Some(Comdat::Leader { .. })));
             assert!(matches!(roles[1][0], Some(Comdat::Discarded)));
             assert_eq!(rejected, if native_first { vec![(7, b"s".to_vec())] } else { Vec::new() });

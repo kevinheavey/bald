@@ -249,31 +249,6 @@ fn concurrent_mixed_recording_keeps_one_entry_per_key() {
 }
 
 #[test]
-fn icf_candidate_cache_rebuilds_invalid_widths_and_preserves_full_values() {
-    let tmp = tempfile::tempdir().unwrap();
-    for width in [7, 8, 9] {
-        let path = tmp.path().join(format!("word-{width}"));
-        let key = [width as u8; 16];
-        let first = session(path.clone(), Store::default());
-        first.record(key, &vec![0xff; width]);
-        first.save();
-        let second = session(path.clone(), Store::open(&path, [7; 16]).unwrap());
-        let built = std::cell::Cell::new(false);
-        assert_eq!(
-            second.cached_icf_candidate(key, || {
-                built.set(true);
-                u64::MAX
-            }),
-            u64::MAX
-        );
-        assert_eq!(built.get(), width != 8);
-        second.save();
-        let third = session(path.clone(), Store::open(&path, [7; 16]).unwrap());
-        assert_eq!(third.cached_icf_candidate(key, || panic!("rebuilt a valid word")), u64::MAX);
-    }
-}
-
-#[test]
 fn finished_keys_reset_contents_and_retain_capacity() {
     let mut reused = Key::default();
     for bytes in [b"".as_slice(), b"a\0b", &[b'x'; 4096], b"short"] {
@@ -378,7 +353,6 @@ fn plan_phases_are_declared_in_name_order() {
         P::ExportMetadata,
         P::Gc,
         P::Icf,
-        P::IcfCandidates,
         P::MachoIcfComponents,
         P::PeIcfComponents,
     ];

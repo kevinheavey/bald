@@ -67,6 +67,14 @@ impl Reservation {
         address
     }
 
+    /// Own only the first `size` bytes from now on. For a failed `mremap` or `mmap` at a fixed place in the rest: Linux
+    /// can have unmapped that before it failed, and another thread can have the addresses since. They are not this
+    /// owner's to unmap; what is still mapped there stays so.
+    #[inline]
+    pub fn disown_from(&mut self, size: usize) {
+        self.size = self.size.min(size);
+    }
+
     /// Trim one huge page of slack, leaving a huge-page-aligned arena.
     /// Consuming the owner prevents accidental double unmapping on error.
     #[inline]
@@ -97,6 +105,9 @@ impl Reservation {
 impl Drop for Reservation {
     #[inline]
     fn drop(&mut self) {
+        if self.size == 0 {
+            return;
+        }
         // SAFETY: the range still belongs solely to this owner.
         unsafe { libc::munmap((*self.address.get_mut()).cast(), self.size) };
     }

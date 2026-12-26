@@ -236,10 +236,36 @@ class _Line(ctypes.Structure):
                 ("FileName", ctypes.c_char_p), ("Address", ctypes.c_uint64)]
 
 
+class _Module(ctypes.Structure):
+    """The start of IMAGEHLP_MODULEW64. dbghelp fills as much as SizeOfStruct says, if it is the size of some version."""
+    _fields_ = [("SizeOfStruct", ctypes.c_uint32), ("BaseOfImage", ctypes.c_uint64), ("ImageSize", ctypes.c_uint32),
+                ("TimeDateStamp", ctypes.c_uint32), ("CheckSum", ctypes.c_uint32), ("NumSyms", ctypes.c_uint32), ("SymType", ctypes.c_uint32),
+                ("ModuleName", ctypes.c_uint16*32), ("ImageName", ctypes.c_uint16*256), ("LoadedImageName", ctypes.c_uint16*256),
+                ("LoadedPdbName", ctypes.c_uint16*256), ("CVSig", ctypes.c_uint32), ("CVData", ctypes.c_uint16*780),
+                ("PdbSig", ctypes.c_uint32), ("PdbSig70", ctypes.c_uint8*16), ("PdbAge", ctypes.c_uint32), ("PdbUnmatched", ctypes.c_int32),
+                ("DbgUnmatched", ctypes.c_int32), ("LineNumbers", ctypes.c_int32), ("GlobalSymbols", ctypes.c_int32),
+                ("TypeInfo", ctypes.c_int32), ("SourceIndexed", ctypes.c_int32), ("Publics", ctypes.c_int32),
+                ("MachineType", ctypes.c_uint32), ("Reserved", ctypes.c_uint32)]
+
+
+SYMBOL_TYPES = ["none", "COFF", "CodeView", "PDB", "exports", "deferred", "SYM", "DIA", "virtual"]
+
+
+def _not_loaded(help_, process, base, code):
+    """What dbghelp loaded for a module instead of its PDB, or None if it is a PDB. `code` is the error that loading it left."""
+    info = _Module(SizeOfStruct=ctypes.sizeof(_Module))
+    if not help_.SymGetModuleInfoW64(process, base, ctypes.byref(info)):
+        return f"SymGetModuleInfo {ctypes.get_last_error()}, SymLoadModuleEx left {code}"
+    kind, name = SYMBOL_TYPES[info.SymType] if info.SymType < len(SYMBOL_TYPES) else info.SymType, bytes(info.LoadedPdbName).decode("utf-16-le").split("\0")[0]
+    if kind == "PDB" and not info.PdbUnmatched:
+        return None
+    return f"dbghelp did not load the PDB: symbols {kind}, PDB {name!r}, unmatched {info.PdbUnmatched}, SymLoadModuleEx left error {code}"
+
+
 def debugger(path, pdb):
     """What dbghelp.dll, which Windows debuggers use, says of each function: its size, file and line.
 
-    None off Windows. Exports are looked up by address, as a backtrace is.
+    None off Windows, and an "error" if it did not load the PDB. Exports are looked up by address, as a backtrace is.
     """
     if sys.platform != "win32":
         return None
@@ -251,6 +277,7 @@ def debugger(path, pdb):
     help_.SymCleanup.argtypes = [handle]
     help_.SymLoadModuleExW.argtypes = [handle, handle, ctypes.c_wchar_p, ctypes.c_wchar_p, u64, u32, handle, u32]
     help_.SymLoadModuleExW.restype = u64
+    help_.SymGetModuleInfoW64.argtypes = [handle, u64, ctypes.POINTER(_Module)]
     help_.SymGetLineFromAddr64.argtypes = [handle, u64, ctypes.POINTER(u32), ctypes.POINTER(_Line)]
     help_.SymFromAddr.argtypes = [handle, u64, ctypes.POINTER(u64), handle]
     visit = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.POINTER(_Symbol), u32, handle)
@@ -261,9 +288,14 @@ def debugger(path, pdb):
     if not help_.SymInitializeW(process, str(pdb.parent), 0):
         return {"error": f"SymInitialize {ctypes.get_last_error()}"}
     try:
+        ctypes.set_last_error(0)
         base = help_.SymLoadModuleExW(process, None, str(path), None, 0x10000000, 0, None, 0)
+        code = ctypes.get_last_error()
         if not base:
-            return {"error": f"SymLoadModuleEx {ctypes.get_last_error()}"}
+            return {"error": f"SymLoadModuleEx {code}"}
+        # Without its PDB a module has no functions, whatever the reason.
+        if problem := _not_loaded(help_, process, base, code):
+            return {"error": problem}
 
         def line(address):
             row, off = _Line(SizeOfStruct=ctypes.sizeof(_Line)), u32()

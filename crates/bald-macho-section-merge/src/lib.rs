@@ -156,7 +156,7 @@ pub fn merge(
 const MANY_ATOMS: usize = 1 << 14;
 
 fn place_folded(placements: &mut MachoPlacements, folds: &Folds) {
-    for (&atom, &representative) in folds {
+    for (atom, representative) in folds.iter() {
         placements.set(atom, placements.get(representative));
     }
 }

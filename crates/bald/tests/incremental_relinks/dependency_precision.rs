@@ -340,12 +340,6 @@ fn macho_unrelated_local_geometry_keeps_calls_current() {
     }
 }
 
-fn plan_hits(log: &str, phase: &str) -> usize {
-    log.lines()
-        .filter_map(|line| line.split(&format!("incremental {phase}: reused ")).nth(1))
-        .filter_map(|line| line.split_whitespace().next()?.parse::<usize>().ok())
-        .sum()
-}
 #[test]
 fn elf_candidate_proofs_ignore_unused_symbol_metadata() {
     let temp = bald_test_support_incremental::fixture();
@@ -365,7 +359,7 @@ fn elf_candidate_proofs_ignore_unused_symbol_metadata() {
     }
 }
 #[test]
-fn native_candidate_analyses_survive_an_independent_body_edit() {
+fn native_folding_after_an_independent_body_edit_equals_a_fresh_link() {
     for macho in [false, true] {
         let temp = bald_test_support_incremental::fixture();
         let dir = temp.path();
@@ -423,11 +417,8 @@ fn native_candidate_analyses_survive_an_independent_body_edit() {
                     "edit.o",
                 ]
             };
-            let log = link(dir, &args, false);
-            // Mach-O folds afresh: proving a retained partition cost more.
-            if i > 0 && !macho {
-                assert!(plan_hits(&log, "icf-candidates") >= 2, "{triple}: {log}");
-            }
+            // Both formats fold afresh: proving a retained partition cost more.
+            link(dir, &args, false);
             fresh_equal(dir, &args);
         }
     }

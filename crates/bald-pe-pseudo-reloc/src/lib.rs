@@ -140,7 +140,7 @@ pub fn reserve<'a>(
                             || (symbol.section_number > 0
                                 && !placements[oi][symbol.section_number as usize - 1].dropped()))
                 })
-                .map(move |symbol| object.symbol_name(symbol))
+                .map(move |symbol| object.symbol_name(&symbol))
         })
         .filter(|name| lengths.get(name.len()).copied().unwrap_or(false) && wanted.contains(name))
         .collect();
@@ -168,10 +168,10 @@ pub fn reserve<'a>(
         if let Some((ids, set)) = imported_ids.as_ref().and_then(|(table, set)| Some((object.name_ids(*table)?, set)))
             && ids.len() == named.len()
         {
-            for ((named, &id), symbol) in named.iter_mut().zip(ids).zip(&object.symbols) {
+            for ((named, &id), symbol) in named.iter_mut().zip(ids).zip(object.symbols.iter()) {
                 if symbol.section_number == 0 && symbol.value == 0 {
                     let hit = if id == u32::MAX {
-                        imported.contains_key(object.symbol_name(symbol))
+                        imported.contains_key(object.symbol_name(&symbol))
                     } else {
                         set[id as usize]
                     };
@@ -203,7 +203,7 @@ pub fn reserve<'a>(
                 }
                 let named = &mut named[reloc.symbol.index()];
                 if *named == 0 {
-                    *named = 1 + u8::from(imported.contains_key(object.symbol_name(symbol)));
+                    *named = 1 + u8::from(imported.contains_key(object.symbol_name(&symbol)));
                 }
                 if *named == 2 {
                     sites.push((si, ri, reloc));
@@ -224,7 +224,7 @@ pub fn reserve<'a>(
             let section = &object.sections[si];
             let placement = prepared.placements[oi][si];
             {
-                let symbol = &object.symbols[reloc.symbol.index()];
+                let symbol = &object.symbols.at(reloc.symbol.index());
                 let import = imported[object.symbol_name(symbol)];
                 let display = bstr::BStr::new(import);
                 let i386 = matches!(

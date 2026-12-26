@@ -13,6 +13,28 @@ fn read_without_writers(path: &std::path::Path) -> Vec<u8> {
     bytes
 }
 
+/// The build is released between `publish` and `commit`: its next command must
+/// not find the worker still writing. A rollback after it removes the file.
+#[test]
+fn a_published_pdb_has_no_writer() {
+    bald_test_support_par::par(|par| {
+        for size in [5 << 20, 80 << 20] {
+            let directory = tempfile::tempdir().unwrap();
+            let output = directory.path().join("output.pdb");
+            let transaction = OutputTransaction::default();
+            write_pdb_artifact(par, &output, size, &transaction, &mut |out| {
+                out.fill(7);
+                Ok(())
+            })
+            .unwrap();
+            transaction.publish(par).unwrap();
+            assert!(read_without_writers(&output) == vec![7; size]);
+            transaction.rollback().unwrap();
+            assert!(!output.exists());
+        }
+    });
+}
+
 /// The worker of a command-line link goes on after the build was released.
 #[test]
 fn a_committed_pdb_has_no_writer() {

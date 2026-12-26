@@ -411,11 +411,11 @@ pub struct SymbolRecord<'a>(pub FixedRecord<'a, SYMBOL_SIZE>);
 
 impl SymbolRecord<'_> {
     #[inline(always)]
-    pub fn decode(self) -> Symbol {
+    pub fn decode(self, at: u32) -> Symbol {
         let bytes = self.0.bytes();
         Symbol {
             name_raw: [bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7]],
-            name_len: 0,
+            at,
             value: self.0.u32_le::<8>(),
             section_number: match self.0.u16_le::<12>() {
                 section @ 0..=0xfeff => i32::from(section),
@@ -435,7 +435,8 @@ pub struct Symbol {
     /// Either an inline 8-byte name or, after four zero bytes, a
     /// string-table offset.
     pub name_raw: [u8; 8],
-    pub name_len: u32,
+    /// Where its record is in the object, which an inline name is read from.
+    pub at: u32,
     pub value: u32,
     pub section_number: i32,
     pub sym_type: u16,
@@ -445,15 +446,7 @@ pub struct Symbol {
 
 impl Symbol {
     pub fn placeholder() -> Symbol {
-        Symbol {
-            name_raw: [0; 8],
-            name_len: 0,
-            value: 0,
-            section_number: 0,
-            sym_type: 0,
-            storage_class: 0,
-            aux_count: 0,
-        }
+        Symbol { name_raw: [0; 8], at: 0, value: 0, section_number: 0, sym_type: 0, storage_class: 0, aux_count: 0 }
     }
 
     #[inline(always)]

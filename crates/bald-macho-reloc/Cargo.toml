@@ -9,6 +9,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-macho-name-map.workspace = true
+bald-macho-known-addresses.workspace = true
 bald-parallel-write.workspace = true
 bald-macho-arm.workspace = true
 bald-macho-arm-interwork.workspace = true
