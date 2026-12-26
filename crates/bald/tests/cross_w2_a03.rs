@@ -28,6 +28,14 @@ value:      .quad 42
             offset - 1
         );
         let obj = clang_object(&t.path("odd.s"), &src, &["-target", "aarch64-linux-gnu"]);
+        // Clang 23 aligns executable sections to 4. Set only .text.odd's
+        // sh_addralign so the leading byte and mapping symbols stay intact.
+        let mut bytes = std::fs::read(&obj).unwrap();
+        let elf = bald_elf64_view::Elf64View::parse(&bytes).unwrap();
+        let odd = elf.sections().position(|sh| elf.section_name_eq(sh, b".text.odd")).unwrap();
+        let align = elf.section_table_offset() + 64 * odd + 48;
+        bytes[align..align + 8].copy_from_slice(&1u64.to_le_bytes());
+        std::fs::write(&obj, bytes).unwrap();
         for enabled in [false, true] {
             let exe = t.path("out");
             let mut args = vec!["-static", "-Ttext=0x400000", "-Tdata=0x600000", "--fix-cortex-a53-843419"];
