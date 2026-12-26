@@ -253,6 +253,7 @@ private theorem relocation_asks {p : Plan} {i a r} {ns : List Need} (at_ : p.ato
   obtain ⟨inside,ok⟩ := need_ok ok
   obtain ⟨_,_,ok⟩ := CoreLink.bind_ok.mp ok
   obtain ⟨_,ok⟩ := need_ok ok
+  obtain ⟨_,ok⟩ := need_ok ok
   refine .inr ⟨rule,_,⟨⟨a,at_,mem,rfl,by simpa using inside⟩,known,by simpa using real⟩,?_⟩
   split at ok
   · rename_i s hs

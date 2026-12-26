@@ -49,6 +49,8 @@ CASES = {
     "before": ("outside", START + ".data\n.quad .rodata.c-1\n" + CONSTANTS, []),
     # With the -4 of an instruction, this is before the section. GNU ld 2.42 says so and uses its end.
     "before-code": ("outside", ".globl _start\n_start: mov .rodata.c(%rip),%eax\nret\n" + CONSTANTS, []),
+    # The instruction reads from offset 17 of 16. Its addend is 13, so linkers do not notice. The Lean linker does.
+    "behind-code": ("", ".globl _start\n_start: mov .rodata.c+17(%rip),%eax\nret\n" + CONSTANTS, []),
     "start-code": ("", ".globl _start\n_start: mov .rodata.c+4(%rip),%eax\nret\n" + CONSTANTS, []),
     "behind-name": ("", START + ".data\n.quad g+100\n" + CONSTANTS, []),
     "before-name": ("", START + ".data\n.quad g-100\n" + CONSTANTS, []),
@@ -77,6 +79,7 @@ def main():
     require("bald" in subprocess.run([bald, "--version"], capture_output=True, text=True).stdout, "--bald is not Bald")
     require("Lean reference linker" in subprocess.run([reference, "--version"], capture_output=True, text=True).stdout, "the second argument is not the Lean linker")
     wrong = []
+    behind = {"behind": ".data", "behind-code": ".text"}
     with tempfile.TemporaryDirectory() as folder:
         folder = Path(folder)
         for name, (reason, source, options) in CASES.items():
@@ -93,8 +96,12 @@ def main():
                 wrong.append(f"{name}: Bald {'refuses' if refused else 'links'} it")
             # The Lean linker refuses two records for one code and loaded fields that point behind a mergeable section, so the claim says nothing about
             # them. It writes no file of 1 GiB here.
-            if not name.startswith("large") and (run(reference).returncode != 0) != (reason == "twice" or name == "behind"):
-                wrong.append(f"{name}: unexpected answer of the Lean linker")
+            if not name.startswith("large"):
+                p = run(reference)
+                if (p.returncode != 0) != (reason == "twice" or name in behind):
+                    wrong.append(f"{name}: unexpected answer of the Lean linker")
+                if name in behind and f"a.o: {behind[name]} refers to offset 17 of mergeable section .rodata.c, which has only 16 bytes" not in p.stderr:
+                    wrong.append(f"{name}: the Lean linker does not say why: {p.stderr}")
     require(not wrong, "\n".join(wrong))
     print(f"{sum(bool(c[0]) for c in CASES.values())} links that Bald may refuse, {sum(not c[0] for c in CASES.values())} near ones that it links")
 
