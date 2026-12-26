@@ -1623,6 +1623,12 @@ given report provenance. Lazy search and the other selection fields remain open.
 widths. No-ID jobs admit arbitrary layout projections. An enabled ID still needs directory and note bytes,
 and the parser and chosen settings must agree.
 
+[DriverAuditWriter](../verification/DriverAuditWriter.lean) equates mixed traces with existence of a joined
+log and characterizes the barrier by indexed job histories. The [five-job controls](../verification/DriverAuditWriterControls.lean)
+show how early return, duplication and misattribution can preserve final bytes while violating the barrier.
+Overlapping jobs can pass the barrier and disagree with serial output. Certify the observed Rust schedule,
+visibility and separation before applying the replay result.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
