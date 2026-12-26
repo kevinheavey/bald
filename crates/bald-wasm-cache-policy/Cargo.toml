@@ -9,8 +9,10 @@ repository.workspace = true
 description.workspace = true
 
 [dependencies]
+bald-elf-replace-counters.workspace = true
 bald-default-cache.workspace = true
 bald-env.workspace = true
+bald-input-cache-io.workspace = true
 bald-input-cache-state.workspace = true
 bald-input-cache-store.workspace = true
 bald-output-retain.workspace = true
@@ -18,6 +20,9 @@ bald-previous-output.workspace = true
 bald-special-output.workspace = true
 bald-teardown-marker.workspace = true
 bald-wasm-options.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [lints]
 workspace = true

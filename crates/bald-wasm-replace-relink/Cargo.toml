@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-wasm-cache-policy.workspace = true
 bald-ar.workspace = true
 bald-elf-replace-churn.workspace = true
 bald-fast-relink-commit.workspace = true

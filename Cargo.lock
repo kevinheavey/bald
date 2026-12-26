@@ -27984,7 +27984,9 @@ name = "bald-wasm-cache-policy"
 version = "1.0.0"
 dependencies = [
  "bald-default-cache",
+ "bald-elf-replace-counters",
  "bald-env",
+ "bald-input-cache-io",
  "bald-input-cache-state",
  "bald-input-cache-store",
  "bald-output-retain",
@@ -27992,6 +27994,7 @@ dependencies = [
  "bald-special-output",
  "bald-teardown-marker",
  "bald-wasm-options",
+ "tempfile",
 ]
 
 [[package]]
@@ -29222,6 +29225,7 @@ dependencies = [
  "bald-input-cache-state",
  "bald-input-name",
  "bald-par",
+ "bald-wasm-cache-policy",
  "bald-wasm-incr",
  "bald-wasm-incr-snapshot",
  "bald-wasm-options",

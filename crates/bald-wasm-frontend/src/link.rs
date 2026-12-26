@@ -92,6 +92,10 @@ pub fn link(
         planned_opts.lto_cache = Some(chosen);
         planned_opts.lto_adapter.cache_policy.get_or_insert_with(|| bald_lto_cache_dir::POLICY.to_owned());
     }
+    if bald_wasm_cache_policy::rests(opts, cache.commit()) {
+        // The cache is still kept, under this link's keys: it proves null links.
+        (planned_opts.incremental, planned_opts.record_patch) = (false, false);
+    }
     planned_opts.replan = bald_relink_reuse::ReuseStore::Wasm.open_proven(cache.commit().read());
     let reports = report_files.then(bald_wasm_options::ReportBatch::default);
     planned_opts.report_writer = reports.as_ref().map(|batch| batch.writer());

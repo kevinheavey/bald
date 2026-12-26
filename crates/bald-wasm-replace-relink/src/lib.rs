@@ -25,7 +25,7 @@ pub fn after_churn<'a>(
     }
     let replaced = bald_elf_replace_churn::churned_paths(par, cache.read(), previous, current())
         .and_then(|changes| relink(par, cache, opts, &changes));
-    report(opts, replaced)
+    report(cache, opts, replaced)
 }
 
 /// Re-place changed inputs an in-place patch declined, of any compiler:
@@ -37,13 +37,21 @@ pub fn after_decline(
     opts: &bald_wasm_options::Options,
     changes: &bald_fast_relink_plan::ForeignChanges,
 ) -> bool {
-    opts.incremental && report(opts, relink(par, cache, opts, changes))
+    opts.incremental && report(cache, opts, relink(par, cache, opts, changes))
 }
 
-fn report(opts: &bald_wasm_options::Options, result: Result<(), String>) -> bool {
+fn report(
+    cache: bald_input_cache_state::CacheCommit<'_>,
+    opts: &bald_wasm_options::Options,
+    result: Result<(), String>,
+) -> bool {
     match result {
-        Ok(()) => true,
+        Ok(()) => {
+            bald_wasm_cache_policy::patched(cache);
+            true
+        }
         Err(why) => {
+            bald_wasm_cache_policy::refused(cache);
             if opts.stats {
                 let _ = writeln!(std::io::stderr(), "bald: re-place declined: {why}");
             }
