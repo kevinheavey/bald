@@ -79,7 +79,7 @@ Each such program still works.
   each link alone, so it accepts any old bytes that nothing reaches.
 - One long process that checked hundreds of links measured memory growth. The workflow for it never ran, and it is gone.
 
-**Now unsupported (exit status 2).** The contents of zstd debug sections, records of `--emit-relocs` with `--strip-all`,
+**Now unsupported (exit status 2).** [Zstd debug sections](link-debug-check.md#compressed-debug-information) with dictionary IDs or checksums, records of `--emit-relocs` with `--strip-all`,
 four-byte SIZE relocations that the loader resolves, REL tables, and `ASSERT` about anything but a number in a script found by `-l`.
 
 **Rare correct files that Lean rejects.** `DTPOFF` in code without a local-dynamic access.

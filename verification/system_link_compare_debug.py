@@ -155,6 +155,65 @@ class Checker:
         return f"--linker={who if who in ('gnu', 'lld') else 'bald'}"
 
 
+def compression(check, where):
+    """Read both sides independently. The changed output is itself a valid frame."""
+    plain, packed = where/"plain", where/"packed"
+    obj, other = where/"unit.o", where/"other.o"
+    run("gcc", *BARE, "-g", "-gdwarf-4", "-c", "-x", "c", "-", "-o", obj, source=MULTI)
+    # Cross a block boundary with nonuniform literals and repeated matches.
+    extra = where/"bytes"
+    extra.write_bytes(b"".join(f"local variable {i} at offset {i%113}\n".encode() for i in range(6000)))
+    run("objcopy", "--add-section", f".debug_extra={extra}", obj)
+    args = [*PLAIN, str(obj)]
+    option = "--compress-debug-sections=zstd"
+    run("ld.bfd", *args, "-o", plain)
+    run("ld.bfd", option, *args, "-o", packed)
+    gnu = "--linker=gnu"
+    check(plain, args, gnu)
+    check(packed, [option, *args], gnu)
+    run(check.bench.linkers["lld"], option, *args, "-o", other)
+    check(other, [option, *args], "--linker=lld")
+    for style in ("zstd", "zlib", "zlib-gnu"):
+        run("objcopy", f"--compress-debug-sections={style}", obj, other)
+        check(plain, [*PLAIN, str(other)], gnu)
+        run("objcopy", f"--compress-debug-sections={style}", plain, other)
+        check(other, args, gnu)
+
+    data = packed.read_bytes()
+    start, _ = span(data, ".debug_extra")
+    frame = start+24
+    require(data[start:start+4] == struct.pack("<I", 2) and data[frame:frame+4] == bytes.fromhex("28b52ffd"), "no zstd")
+    require(section(data, ".debug_info")[2] & 0x800, "uncompressed DWARF")
+    for index in (start+8, frame, frame+4):
+        check.damaged(flipped(data, index, 8), args, gnu, wrong="debug information")
+    # GNU ld uses a single segment and a four-byte content size here.
+    # Make both lengths agree but exceed the actual expansion by one.
+    size = extra.stat().st_size
+    require(data[frame+4] == 0xa0, "expected a single segment with four-byte size")
+    larger = bytearray(data)
+    struct.pack_into("<Q", larger, start+8, size+1)
+    struct.pack_into("<I", larger, frame+5, size+1)
+    check.damaged(larger, args, gnu, wrong="wrong decompressed zstd size")
+    # The first block cannot also be the last.
+    check.damaged(flipped(data, frame+9), args, gnu, wrong="trailing zstd data")
+    for bit, message in ((1, "dictionary"), (4, "checksum")):
+        other.write_bytes(flipped(data, frame+4, bit))
+        check(other, args, gnu, unsupported=message)
+
+    raw = plain.read_bytes()
+    for name, index in ((".debug_info", span(raw, ".debug_info")[0]+4), (".debug_extra", span(raw, ".debug_extra")[1]-1)):
+        other.write_bytes(flipped(raw, index))
+        run("objcopy", option, other)
+        require(section(other.read_bytes(), name)[2] & 0x800, name)
+        check(other, args, gnu, wrong=f"changed bytes in {name}")
+
+    # Invalid input prevents forming the expected bytes.
+    run("objcopy", option, obj, other)
+    source = other.read_bytes()
+    other.write_bytes(flipped(source, span(source, ".debug_extra")[0]+24))
+    check(plain, [*PLAIN, str(other)], gnu, unsupported="zstd frame magic")
+
+
 def digests(check, where):
     """Bald's hashes, computed by another program."""
     data = bytes((17*i+(i >> 5)+19) & 255 for i in range((1 << 20)+1))
@@ -1265,7 +1324,7 @@ def main():
         bench = Bench(args.reference, str(bald))
         clang = args.clang
         parts = {
-            "digests": digests, "identities": identities, "notes": notes,
+            "compression": compression, "digests": digests, "identities": identities, "notes": notes,
             "gcc": lambda c, w: separate(c, w, "gcc"), "clang": lambda c, w: separate(c, w, clang), "tables": tables,
             "units": lambda c, w: split_units(c, w, clang), "twins": lambda c, w: twins(c, w, clang),
             "folded": lambda c, w: folded(c, w, clang),

@@ -65,7 +65,11 @@ def plan (linker : Linker) (args : List String) : IO (Check Plan) := do
   try
     let state ← LinkReference.Command.interpret args
     -- A map needs the place of every section. The other linker can fold other sections than we do.
-    let job := {state.job with finish := {state.job.finish with map := some "-", emitRelocs := false, icf := none}}
+    -- Only the writer needs to choose a codec. File.carried expands
+    -- each finished section according to its own header.
+    let job := {state.job with
+      given := state.job.given.filter (· != "--compress-debug-sections=zstd")
+      finish := {state.job.finish with map := some "-", emitRelocs := false, icf := none}}
     let p ← job.prepare
     let read : ResultOf (Linked × Array Symbol × Nat × Nat) := do
       let own ← p.image.fresh p.notes.named
@@ -91,6 +95,7 @@ def partialInputs (linker : Linker) (args : List String) : IO (Check (Option (St
       | .bald => args)
     let job := state.job
     if !job.finish.relocatable then return .ok none
+    if job.given.contains "--compress-debug-sections=zstd" then return .error (.unsupported "--compress-debug-sections with -r")
     let start := if job.explicitEntry then some job.options.start else none
     let (files,name,_) ← job.members (some (Pick.pick (job.options.flavor == some .lld) start))
     match files.mapM fun b => (LinkEdit.decode b).mapError fun e => s!"{name b}: {e}" with

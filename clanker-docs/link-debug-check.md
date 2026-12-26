@@ -46,6 +46,24 @@ place anything where the other linker did.
    both files together pass all of the other checks. The build ID is that of the file before the split.
 8. **Link map.** Each row says what is in the file, and no section or name is missing. Both the GNU and the LLD format work.
 
+## Compressed debug information
+
+For a finished program, [`LinkFinish.expand`](../verification/LinkFinishDebug.lean) reads each input and output
+section independently. It restores the original alignment and contents before placement, relocation, string
+and DWARF checks. An uncompressed section and a compressed one can agree. The checker does not require
+a particular encoding or compression ratio.
+
+- ELF `SHF_COMPRESSED` kind 1 and GNU `.zdebug_*` use [`LinkZlib`](../verification/LinkZlib.lean).
+- Kind 2 uses [`LinkZstd`](../verification/LinkZstd.lean), a Lean reader for one Zstandard frame.
+  It reads raw, run-length and compressed blocks, including Huffman literal streams, FSE sequence tables
+  and reuse across blocks. It checks the advertised frame size when present, limits copies by the window,
+  block and remaining ELF size, and requires the last block to end at the section boundary.
+  `LinkZstd.inflate_size` proves that a successful result has exactly the ELF size.
+
+A dictionary ID or content checksum is unsupported (status 2). Bad framing, invalid references and size
+mismatches in the output are wrong (status 1). An unreadable input prevents a comparison (status 2).
+The checker uses no external decompressor. The Lean linker still cannot write zstd.
+
 ## Objects from `-r`
 
 With `-r` in the command, the file is an object, and the check is another one: a later link has to find in it
@@ -120,10 +138,20 @@ choice of the other linker can be right, and these rules change:
 - Line programs, types and location lists, beyond their bytes and relocated fields. The compiler wrote those.
 - The spelling of C++ and Rust names in a map, which are compared by address.
 - Lines of a GNU ld map about its linker script, and rows for empty sections.
-- `--gdb-index`, 64-bit DWARF and compression other than zlib, which are unsupported.
+- `--gdb-index`, 64-bit DWARF and compression outside the formats above, which are unsupported.
 - The Lean linker's own files. [Its writer](link-output.md) has theorems about these parts.
 
 ## Tests
+
+Run the compression cases alone with `--only compression` in the script below. GCC, GNU ld, LLD and objcopy
+produce plain and compressed copies of the same DWARF, plus a section spanning multiple zstd blocks.
+The test changes the DWARF version or the last byte of the large section before recompression,
+damages frame headers and lengths, and compares both forms of zlib on either side.
+
+With GNU ld 2.44 and LLD 23.1.5 the checker accepted nine files, rejected seven damaged outputs
+and reported three unsupported cases (dictionary ID, checksum and broken input). The plain GNU
+program and the two zstd programs each had 48 relocated fields in seven debug sections, two string
+tables and three functions.
 
 [`system_link_compare_debug.py`](../verification/system_link_compare_debug.py) links C and C++ programs from GCC and Clang
 with GNU ld, LLD and Bald, as PIE, fixed and static programs, and accepts them all. For `-r`, it adds 60 random
