@@ -34,8 +34,70 @@ pub struct Gone<'a> {
     taken: Vec<Vec<bool>>,
     /// By section and key: the same item, or one of the same contents.
     by_key: rustc_hash::FxHashMap<(u32, u64), Vec<(usize, usize)>>,
-    /// By section, smallest slot first.
-    by_slot: rustc_hash::FxHashMap<u32, Vec<(u64, usize, usize)>>,
+    by_slot: FxHashMap<u32, FreeSlots>,
+}
+
+/// Slots by size, smallest first. A claim leaves the rest where they are, as
+/// an edit can take tens of thousands, mostly from the front.
+#[derive(Default)]
+pub struct FreeSlots {
+    /// Each slot's size, and its atom's object and index.
+    slots: Vec<(u64, usize, usize)>,
+    /// From each slot, a later one with only taken ones between, or itself.
+    next: Vec<usize>,
+    /// By a claim's size and alignment, where the last such one ended: none
+    /// before fits, as no slot becomes free again.
+    after: FxHashMap<(u64, u64, u64), usize>,
+}
+
+impl FreeSlots {
+    fn new(mut slots: Vec<(u64, usize, usize)>) -> Self {
+        slots.sort_unstable();
+        Self { slots, ..Self::default() }
+    }
+
+    /// The first slot not taken from `at` on, or their count.
+    fn free(&mut self, mut at: usize, taken: &[Vec<bool>]) -> usize {
+        while let Some(&(_, object, index)) = self.slots.get(at) {
+            if self.next[at] == at {
+                if !taken[object][index] {
+                    break;
+                }
+                self.next[at] = at + 1;
+            }
+            // Halve the way for later searches.
+            self.next[at] = self.next[self.next[at]];
+            at = self.next[at];
+        }
+        at
+    }
+
+    /// The smallest free slot that holds `size` bytes at an address that is
+    /// `offset` past a multiple of `mask + 1`, marked `taken`.
+    fn claim(
+        &mut self,
+        (size, mask, offset): (u64, u64, u64),
+        old: &[Vec<AtomState>],
+        taken: &mut [Vec<bool>],
+    ) -> Option<(usize, usize)> {
+        if self.next.is_empty() {
+            self.next = (0..=self.slots.len()).collect();
+        }
+        let slots = &self.slots;
+        let mut at =
+            *(self.after.entry((size, mask, offset))).or_insert_with(|| slots.partition_point(|slot| slot.0 < size));
+        let found = loop {
+            at = self.free(at, taken);
+            let Some(&(_, object, index)) = self.slots.get(at) else { break None };
+            if old[object][index].addr & mask == offset {
+                taken[object][index] = true;
+                break Some((object, index));
+            }
+            at += 1;
+        };
+        self.after.insert((size, mask, offset), at);
+        found
+    }
 }
 
 #[inline(always)]
@@ -49,7 +111,7 @@ impl<'a> Gone<'a> {
     /// one another object's copy was folded into are never offered.
     pub fn new(old: &'a [Vec<AtomState>], first: usize) -> Self {
         let mut by_key: rustc_hash::FxHashMap<(u32, u64), Vec<(usize, usize)>> = rustc_hash::FxHashMap::default();
-        let mut by_slot: rustc_hash::FxHashMap<u32, Vec<(u64, usize, usize)>> = rustc_hash::FxHashMap::default();
+        let mut by_slot: FxHashMap<u32, Vec<(u64, usize, usize)>> = FxHashMap::default();
         for (object, atoms) in old.iter().enumerate().skip(first) {
             for (index, atom) in atoms.iter().enumerate() {
                 let Some(key) = reusable_key(atom) else { continue };
@@ -57,7 +119,7 @@ impl<'a> Gone<'a> {
                 by_slot.entry(atom.out_sec).or_default().push((atom.slot, object, index));
             }
         }
-        by_slot.values_mut().for_each(|slots| slots.sort_unstable());
+        let by_slot = by_slot.into_iter().map(|(out, slots)| (out, FreeSlots::new(slots))).collect();
         let taken = old.iter().map(|atoms| vec![false; atoms.len()]).collect();
         Self { old, taken, by_key, by_slot }
     }
@@ -96,26 +158,29 @@ impl<'a> Gone<'a> {
         Some(found)
     }
 
-    /// The smallest free old slot in section `out` that holds `size` bytes
-    /// at an address `fits`, marked `taken`.
-    pub fn smallest(&mut self, (out, size): (u32, u64), fits: impl Fn(u64) -> bool) -> Option<(usize, usize)> {
-        Self::claim_smallest(self.by_slot.get_mut(&out)?, size, self.old, &mut self.taken, fits)
+    /// The smallest free old slot in section `out`, of the `own` object's
+    /// (by section) or else of a removed one's, that holds `size` bytes at an
+    /// address `offset` past a multiple of `mask + 1`, marked `taken`.
+    pub fn smallest(
+        &mut self,
+        own: &mut FxHashMap<u32, FreeSlots>,
+        out: u32,
+        room: (u64, u64, u64),
+    ) -> Option<(usize, usize)> {
+        [own, &mut self.by_slot]
+            .into_iter()
+            .find_map(|slots| slots.get_mut(&out)?.claim(room, self.old, &mut self.taken))
     }
 
-    #[inline(always)]
-    fn claim_smallest(
-        slots: &mut Vec<(u64, usize, usize)>,
-        size: u64,
-        old: &[Vec<AtomState>],
-        taken: &mut [Vec<bool>],
-        fits: impl Fn(u64) -> bool,
-    ) -> Option<(usize, usize)> {
-        // (Slots taken since are dropped as they are met.)
-        slots.retain(|&(_, object, index)| !taken[object][index]);
-        let first = slots.partition_point(|&(slot, _, _)| slot < size);
-        let at = (first..slots.len()).find(|&at| fits(old[slots[at].1][slots[at].2].addr))?;
-        let (_, object, index) = slots.remove(at);
-        taken[object][index] = true;
-        Some((object, index))
+    /// The slots of an object not taken yet, by section, but for those of
+    /// atoms a name others reach or a shared literal pinned.
+    pub fn own_slots(&self, object: usize) -> FxHashMap<u32, FreeSlots> {
+        let mut free: FxHashMap<u32, Vec<(u64, usize, usize)>> = FxHashMap::default();
+        for (index, atom) in self.old[object].iter().enumerate() {
+            if !self.taken[object][index] && !atom.pinned {
+                free.entry(atom.out_sec).or_default().push((atom.slot, object, index));
+            }
+        }
+        free.into_iter().map(|(out, slots)| (out, FreeSlots::new(slots))).collect()
     }
 }

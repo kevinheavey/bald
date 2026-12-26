@@ -661,18 +661,9 @@ pub fn prepare(
             },
             &mut gone,
         );
-        // The object's other old slots, by section and size: freed, they
-        // take its atoms that found no old self, but for those a name
-        // others reach or a shared literal pinned.
-        let mut free: FxHashMap<u32, Vec<(u64, usize)>> = FxHashMap::default();
-        for (index, old_atom) in old_atoms[object_index].iter().enumerate() {
-            if !gone.taken()[object_index][index] && !old_atom.pinned {
-                free.entry(old_atom.out_sec).or_default().push((old_atom.slot, index));
-            }
-        }
-        for slots in free.values_mut() {
-            slots.sort_unstable();
-        }
+        // The object's other old slots: freed, they take its atoms that
+        // found no old self.
+        let mut free = gone.own_slots(object_index);
         for (atom_index, atom) in object.sections.iter().enumerate() {
             if !live[object_index][atom_index] || skipped(atom) {
                 continue;
@@ -710,19 +701,10 @@ pub fn prepare(
                     return None;
                 }
                 let fits = |addr: u64| atom.alignment_padding(addr) == 0;
+                // Those addresses that need no padding.
+                let mask = (1u64 << atom.align_pow2) - 1;
                 gone.same((out as u32, key, size), fits)
-                    .or_else(|| {
-                        let slots = free.get_mut(&(out as u32))?;
-                        let first = slots.partition_point(|&(slot, _)| slot < size);
-                        let found = (first..slots.len()).find(|&at| {
-                            let index = slots[at].1;
-                            !gone.taken()[object_index][index] && fits(old_atoms[object_index][index].addr)
-                        })?;
-                        let (_, index) = slots.remove(found);
-                        gone.mark_taken(object_index, index);
-                        Some((object_index, index))
-                    })
-                    .or_else(|| gone.smallest((out as u32, size), fits))
+                    .or_else(|| gone.smallest(&mut free, out as u32, (size, mask, atom.alignment_padding(0))))
             });
             // A new literal shares an identical one the image holds, as the
             // full link merges them.
