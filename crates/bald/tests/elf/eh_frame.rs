@@ -617,3 +617,97 @@ fn personality_pointers_survive_section_collection() {
     let ran = Command::new(t.path("out")).arg("x").output().unwrap();
     assert_eq!(String::from_utf8_lossy(&ran.stdout), "dropped\ncaught 2\n");
 }
+
+fn link_frames(t: &TestDir, flavor: &[&str], extra: &[&str]) -> std::path::PathBuf {
+    // TestDir::link defaults to ld.bfd. Exercise the real bald argv[0] too.
+    let exe = t.path("frames");
+    Command::new(bald_test_support_base::bald_executable())
+        .args(flavor)
+        .arg("--eh-frame-hdr")
+        .args(extra)
+        .args(&t.objects)
+        .arg("-o")
+        .arg(&exe)
+        .checked_output();
+    exe
+}
+
+const START_CFI: &str = ".globl _start\n_start:\n.cfi_startproc\nret\n.cfi_endproc\n";
+const AUX_CFI: &str = ".section .text.aux,\"ax\"\n.globl aux\naux:\n.cfi_startproc\nret\n.cfi_endproc\n";
+
+/// GNU ld indexes the renamed FDE too. LLD relocates it as ordinary data.
+#[test]
+fn suffixed_frame_records_follow_the_driver() {
+    use bald_test_support_elf::elf_metadata::section_address;
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("main.s", START_CFI);
+    let obj = t.add_source("aux.s", AUX_CFI);
+    Command::new("objcopy").args(["--rename-section", ".eh_frame=.eh_frame.extra"]).arg(&obj).checked_output();
+    let (offset, size) = section(&obj, ".eh_frame.extra");
+    let mut bytes = std::fs::read(&obj).unwrap()[offset..offset + size].to_vec();
+    // The assembler's PC32 field follows the CIE, FDE length and CIE pointer.
+    let pc = u32::from_le_bytes(bytes[..4].try_into().unwrap()) as usize + 12;
+    for flavor in [&[][..], &["--flavor", "ld.lld"], &["--flavor", "ld.bfd"]] {
+        let exe = link_frames(&t, flavor, &[]);
+        let hdr = section_address(&exe, ".eh_frame_hdr");
+        let mut expected = vec![sym_addr(&exe, "_start")];
+        let aux = sym_addr(&exe, "aux");
+        if flavor.last() == Some(&"ld.bfd") {
+            assert!(!readelf_stdout(&["-SW"], &exe).contains(".eh_frame.extra"));
+            expected.push(aux);
+        } else {
+            let addr = section_address(&exe, ".eh_frame.extra");
+            let delta = (aux as i64 - (addr + pc as u64) as i64) as i32;
+            bytes[pc..pc + 4].copy_from_slice(&delta.to_le_bytes());
+            assert_eq!(section(&exe, ".eh_frame.extra").1, size);
+            assert_eq!(read_at_va(&exe, addr, size), bytes);
+        }
+        expected.sort_unstable();
+        let pcs: Vec<_> = search_table(&exe).iter().map(|&(pc, _)| hdr.wrapping_add_signed(pc.into())).collect();
+        assert_eq!(pcs, expected, "{flavor:?}");
+    }
+}
+
+/// A retained payload keeps the code it points to, and therefore its real FDE.
+/// An unreferenced sibling must be collectable even when it contains no CFI.
+#[test]
+fn suffixed_frame_data_has_ordinary_gc_edges() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("main.s", START_CFI);
+    t.add_source("aux.s", AUX_CFI);
+    t.add_source(
+        "data.s",
+        r#"
+.section .eh_frame.payload,"awR",@progbits
+.globl payload
+payload: .quad aux
+.long 0xdeadbeef
+.section .eh_frame.dead,"a",@progbits
+.long 0x4321
+"#,
+    );
+    for flavor in [&[][..], &["--flavor", "ld.lld"]] {
+        for args in [&[][..], &["--gc-sections"]] {
+            let exe = link_frames(&t, flavor, args);
+            let sections = readelf_stdout(&["-SW"], &exe);
+            assert_eq!(sections.contains(".eh_frame.dead"), args.is_empty());
+            let line = sections.lines().find(|line| line.contains(".eh_frame.payload")).unwrap();
+            assert!(line.split_whitespace().any(|s| s == "WAR"), "{line}");
+            let mut expected = sym_addr(&exe, "aux").to_le_bytes().to_vec();
+            expected.extend(0xdeadbeef_u32.to_le_bytes());
+            assert_eq!(read_at_va(&exe, sym_addr(&exe, "payload"), 12), expected);
+            assert_eq!(search_table(&exe).len(), 2);
+        }
+    }
+
+    // The partial link passes the ordinary relocation on and keeps the
+    // real frames for both live functions, so the next link can index them.
+    let partial = t.link_ok(&["-flavor", "ld.lld", "-r", "-e", "_start", "--gc-sections"]);
+    assert!(!readelf_stdout(&["-SW"], &partial).contains(".eh_frame.dead"));
+    let relocs = readelf_stdout(&["-Wr"], &partial);
+    assert!(relocs.contains(".rela.eh_frame.payload") && relocs.contains("R_X86_64_64"), "{relocs}");
+    t.objects = vec![partial];
+    let exe = link_frames(&t, &[], &[]);
+    assert_eq!(search_table(&exe).len(), 2);
+    assert_eq!(read_at_va(&exe, sym_addr(&exe, "payload"), 8), sym_addr(&exe, "aux").to_le_bytes());
+}
