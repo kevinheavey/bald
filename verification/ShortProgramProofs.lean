@@ -233,7 +233,7 @@ theorem found_once {base file : Nat} {d : SystemLink.Contribution} {from_ : Opti
 theorem stored_links {fit : Nat → Prop} {zero_ : Nat} (some_ : fit zero_) (h : ∀ β, fit β → Alone c β) {i base p o s gap : Nat} {cs : List Case.Change} (st : Stored c i base cs p)
     (file : c.program.atoms[i]!.file = o) (k : Contents x[o]! s (c.data i)) (stored : x[o]!.sections[s]!.zeros = false)
     (gaps : ∀ from_, (∀ n < (c.data i).relocs.size, anchor c o (c.data i).relocs[n]! = true →
-        ∃ acc, c.access base o (c.data i) (c.data i).relocs[n]! (c.data i).relocs[n+1]? none = some acc ∧ acc.start = from_) → ((∀ n < (c.data i).relocs.size, anchor c o (c.data i).relocs[n]! = false) → from_ = none) →
+        ∃ acc, c.access base o (c.data i) (c.data i).relocs[n]! (c.data i).relocs[n+1]? none = some acc ∧ acc.start = from_) → (∃ all, c.starts base o (c.data i) = some all ∧ from_ = all.headD none) →
       ((if (c.data i).code then from_.getD c.block.2 else c.block.1 : Nat) : Int)+gap = threadPointer (headers c.bytes) ∧ ∀ β, fit β → KnownAll x l β c base o (c.data i) from_ gap)
     (single : ∀ n, n+1 < (c.data i).relocs.size → Case.follows (c.data i) (n+1) = true → (c.data i).relocs[n+1]!.code ∉ [19,20,34,35,45]) :
     ∃ pick : Nat → Option Nat, (∀ β, fit β →
@@ -245,8 +245,8 @@ theorem stored_links {fit : Nat → Prop} {zero_ : Nat} (some_ : fit zero_) (h :
       ∀ n r, x[o]!.relocs[s]![n]? = some r → r.kind ∈ [34,35,45] → (pick n).isSome = true := by
   have changed := st.changes
   rw [file] at changed
-  obtain ⟨from_,anchors,unanchored,skipped,zero,all,made⟩ := changes_each changed
-  obtain ⟨start,known⟩ := gaps from_ anchors unanchored
+  obtain ⟨from_,anchors,origins,skipped,zero,all,made⟩ := changes_each changed
+  obtain ⟨start,known⟩ := gaps from_ anchors origins
   have start : ∀ {β}, ((if (c.data i).code then from_.getD c.block.2 else c.block.1 : Nat) : Int)+gap = threadPointer (image c β).headers := by
     intro β
     rw [image_headers]

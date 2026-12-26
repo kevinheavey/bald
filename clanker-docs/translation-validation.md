@@ -82,7 +82,16 @@ Each such program still works.
 **Now unsupported (exit status 2).** The contents of zstd debug sections, records of `--emit-relocs` with `--strip-all`,
 four-byte SIZE relocations that the loader resolves, REL tables, and `ASSERT` about anything but a number in a script found by `-l`.
 
-**Rare correct files that Lean rejects.** `DTPOFF` in code without a local-dynamic access.
+**DTPOFF without a local-dynamic access.** The comparison and the whole-link statement now check
+both widths in x86-64 code. Without an explicit module base, the first offset to a definition in the file
+chooses one base for the section. After subtracting the addend and the symbol's offset in its input section,
+a block-relative field gives an offset inside `PT_TLS`. A thread-pointer-relative field gives a negative distance.
+Every field must reach its own definition from that base. Data and shared objects keep block-relative offsets.
+[The test](../verification/system_link_dtpoff.py) runs both conventions with two thread blocks and checks
+changes to the offsets, symbol and module. The comparison does not trace how arbitrary code obtains a base
+register when there is no TLS access that supplies it.
+
+**Other former rejections.**
 Lean accepted a small example of each other kind that was once listed here: a GNU common symbol that pulls in an archive member,
 a GNU ld script without `ENTRY`, an `--emit-relocs` section that was folded, a named LLD section with mixed flags, and
 a static program that does not apply its own IFUNC relocations.

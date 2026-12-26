@@ -1,3 +1,4 @@
+import SystemLinkCompareOffset
 import SystemLinkCompareMoved
 import SystemLinkCompareStatic
 import SystemLinkCompareNear
@@ -849,6 +850,8 @@ def Context.atom (c : Context) (i base : Nat) : Result (Array (Step c) × Conten
         let found := (← c.access base a.file d r relocs[n+1]? none).module
         require (module.isNone || module == found) "different places for the thread-local block"
         module := found
+    if module.isNone && !c.shared then
+      module := standaloneBlock c.v c.b c.x.plan.link base a.file d
     let mut gone := false
     for h : n in [:relocs.size] do
       let r := relocs[n]

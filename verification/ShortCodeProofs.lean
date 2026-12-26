@@ -143,31 +143,6 @@ theorem counts_of {base file : Nat} {d : SystemLink.Contribution} (ok : c.counts
     · rename_i moves e; exact ⟨moves,e⟩
     · cases place
 
-/-- The relocations that `changes_each` asks for are those of `Case.starts`. -/
-theorem starts_from {base file : Nat} {d : SystemLink.Contribution} {all : List (Option Nat)} (starts : c.starts base file d = some all) {from_ : Option Nat}
-    (anchors : ∀ n < d.relocs.size, anchor c file d.relocs[n]! = true → ∃ acc, c.access base file d d.relocs[n]! d.relocs[n+1]? none = some acc ∧ acc.start = from_)
-    (none_ : (∀ n < d.relocs.size, anchor c file d.relocs[n]! = false) → from_ = none) : from_ = all.headD none := by
-  replace starts : ((List.range d.relocs.size).filter fun n => anchor c file d.relocs[n]!).mapM
-    (fun n => (c.access base file d d.relocs[n]! d.relocs[n+1]? none).map (·.start)) = some all := starts
-  cases l : (List.range d.relocs.size).filter fun n => anchor c file d.relocs[n]! with
-  | nil =>
-    rw [l] at starts
-    cases starts
-    refine none_ fun n lt => ?_
-    have := List.filter_eq_nil_iff.mp l n (List.mem_range.mpr lt)
-    simpa using this
-  | cons m ms =>
-    rw [l,List.mapM_cons] at starts
-    obtain ⟨a,one,starts⟩ := Option.bind_eq_some_iff.mp starts
-    obtain ⟨as,_,starts⟩ := Option.bind_eq_some_iff.mp starts
-    cases starts
-    have mem : m ∈ (List.range d.relocs.size).filter fun n => anchor c file d.relocs[n]! := by rw [l]; exact List.mem_cons_self
-    obtain ⟨lt,yes⟩ := List.mem_filter.mp mem
-    obtain ⟨acc,access,rfl⟩ := anchors m (List.mem_range.mp lt) yes
-    rw [access] at one
-    cases one
-    rfl
-
 /-! ## One section -/
 
 /-- What the reference of a relocation is, and that the section may have it. -/
@@ -222,8 +197,10 @@ theorem sound_at (src : Sources x c common) (def_ : Defined x c common) (k : Che
   obtain ⟨cs,p,st⟩ := w.stored (k.alone 0 fit_zero) some_ zeros
   obtain ⟨pick,linked,both⟩ := stored_links (l := layoutOf x c common changed) (gap := (layoutOf x c common changed).gap (from_ c i).1 (from_ c i).2) fit_zero k.alone st rfl w.contents zeros
     (by
-      intro from_ anchors none_
-      obtain rfl := starts_from starts anchors none_
+      intro from_ _ origins
+      obtain ⟨other,eq,rfl⟩ := origins
+      rw [starts] at eq
+      cases eq
       constructor
       · rw [gap_,← pointer]
         have : (if (c.data i).code then (all.headD none).getD c.block.2 else c.block.1) ≤ c.block.2 := by

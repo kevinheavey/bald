@@ -1,3 +1,4 @@
+import SystemLinkCompareOffset
 import SystemLinkAudit
 import SystemLinkCompareNear
 import LinkTlsForms
@@ -664,13 +665,22 @@ def access (base file : Nat) (d : Contribution) (r : Reloc) (next : Option Reloc
 
 def threadCode (n : Nat) : Bool := [17,18,19,20,21,22,23,34,35,44,45,50].contains n
 
-/-- The changes of all relocations of a section, or none if one is wrong. -/
-def changes (base file : Nat) (d : Contribution) : Option (List Change) := do
+/-- All explicit origins must agree. Only in their absence can standalone
+DTPOFF fields supply the section's origin. -/
+def starts (base file : Nat) (d : Contribution) : Option (List (Option Nat)) := do
   let rs := d.relocs
   let anchors := fun (r : Reloc) => r.code == 20 || [34,45].contains r.code && c.label (c.link.key file r.symbol) == moduleBase
   -- Offsets in the block can come before the code that finds the block.
   let starts ← ((List.range rs.size).filter fun n => anchors rs[n]!).mapM fun n =>
     (c.access base file d rs[n]! rs[n+1]? none).map (·.start)
+  if starts.isEmpty && !c.shared then
+    return (Compare.standaloneBlock c.view c.bytes c.link base file d).toList.map some
+  return starts
+
+/-- The changes of all relocations of a section, or none if one is wrong. -/
+def changes (base file : Nat) (d : Contribution) : Option (List Change) := do
+  let rs := d.relocs
+  let starts ← c.starts base file d
   guard (starts.all (· == starts.headD none))
   let mut out := []
   let mut gone := false
