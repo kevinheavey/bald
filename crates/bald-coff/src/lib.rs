@@ -435,18 +435,27 @@ impl<'a> CoffObject<'a> {
     /// string table and what follows it rules out every long name at once.
     pub fn external_name_contains<const BYTE: u8>(&self) -> bool {
         let long = memchr::memchr(BYTE, self.data.get(self.string_table_off..).unwrap_or_default()).is_some();
-        self.symbols.iter().any(|symbol| {
-            symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
-                && (long || symbol.long_name_offset().is_none())
-                && self.symbol_name(&symbol).contains(&BYTE)
+        self.externals().iter().any(|external| {
+            let symbol = self.symbols.at(external.index as usize);
+            (long || symbol.long_name_offset().is_none()) && self.symbol_name(&symbol).contains(&BYTE)
         })
+    }
+    /// The undefined and COMMON symbols, in no order. The index has all of
+    /// them but local ones, for which every symbol is read.
+    pub fn without_section(&self) -> impl Iterator<Item = Symbol> + '_ {
+        let index = self.symbol_index();
+        let externals = index.externals.iter().filter(|external| external.section_number == 0);
+        let named = externals.map(|external| external.index).chain(index.weaks.iter().copied());
+        let (all, named) = if index.undefined_locals { (Some(self.symbols.iter()), None) } else { (None, Some(named)) };
+        let named = named.into_iter().flatten().map(|at| self.symbols.at(at as usize));
+        all.into_iter().flatten().chain(named).filter(|symbol| symbol.section_number == 0)
     }
     /// Whether a symbol with no section is named `etext`, `_etext`, or
     /// starts `__start_`/`__stop_` (or `___start_`/`___stop_`): the GNU
     /// markers a link may define. Remembered, as symbol names never change.
     pub fn marker_references(&self) -> bool {
         *self.markers.get_or_init(|| {
-            self.symbols.iter().filter(|symbol| symbol.section_number == 0).any(|symbol| {
+            self.without_section().any(|symbol| {
                 let name = self.symbol_name(&symbol);
                 let name = name.strip_prefix(b"_").filter(|rest| rest.starts_with(b"__")).unwrap_or(name);
                 matches!(name, b"etext" | b"_etext") || name.starts_with(b"__start_") || name.starts_with(b"__stop_")

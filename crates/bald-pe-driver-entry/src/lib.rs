@@ -15,27 +15,18 @@ pub fn mangled_entry(
 ) -> Option<String> {
     let eager = cache.object_slots.iter().flat_map(|&slot| {
         let object = &cache.objects[&direct_object_key(slot)];
-        object
-            .symbols
-            .iter()
-            .filter(|symbol| {
-                (symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL && symbol.section_number > 0)
-                    || symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_WEAK_EXTERNAL
-            })
-            .map(|symbol| object.symbol_name(&symbol))
+        definitions(object).map(|index| object.symbol_name_of(index))
     });
     // The archive index answers at once; the command line's objects, read in
     // parallel, otherwise (each extraction round asks again).
     let defined_eagerly = |entry: &[u8]| {
         par.iter(&cache.object_slots).any(|&slot| {
             let object = &cache.objects[&direct_object_key(slot)];
-            object.symbols.iter().enumerate().any(|(index, symbol)| {
-                let strong = symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL && symbol.section_number != 0;
-                let weak = symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_WEAK_EXTERNAL;
-                (strong || weak)
-                    && object.symbol_name(&symbol) == entry
-                    && (strong || weak_entry_defined(object, index, cache))
-            })
+            let mut strong = object.externals().iter().filter(|external| external.section_number != 0);
+            strong.any(|external| object.symbol_name_of(external.index) == entry)
+                || object.symbol_index().weaks.iter().any(|&index| {
+                    object.symbol_name_of(index) == entry && weak_entry_defined(object, index as usize, cache)
+                })
         })
     };
     let defined = |entry: &[u8]| {
@@ -65,13 +56,9 @@ pub fn mangled_entry(
     // the same order. Each extraction round asks again; serially, over
     // DuckDB's names, that took 20 ms a round.
     let mangled = |name: &[u8]| bald_pe_write_types::find_mangle(entry, false, false, [name]).is_some();
-    let defined = |symbol: &bald_coff_types::Symbol| {
-        (symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL && symbol.section_number > 0)
-            || symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_WEAK_EXTERNAL
-    };
     let found = par.iter(&cache.object_slots).find_map_first(|&slot| {
         let object = &cache.objects[&direct_object_key(slot)];
-        object.symbols.iter().filter(defined).map(|symbol| object.symbol_name(&symbol)).find(|&name| mangled(name))
+        definitions(object).map(|index| object.symbol_name_of(index)).find(|&name| mangled(name))
     });
     let found = found.or_else(|| {
         (cache.names.par_iter(par)).find_map_first(|(id, name)| {
@@ -79,6 +66,17 @@ pub fn mangled_entry(
         })
     });
     found.map(|name| String::from_utf8_lossy(name).into_owned())
+}
+/// The external symbols that `object` defines and its weak ones, ascending.
+fn definitions(object: &bald_pe_extract_types::ParsedCoff<'_>) -> impl Iterator<Item = u32> {
+    let index = object.symbol_index();
+    let defined = index.externals.iter().filter(|external| external.section_number > 0);
+    let mut defined = defined.map(|external| external.index).peekable();
+    let mut weaks = index.weaks.iter().copied().peekable();
+    std::iter::from_fn(move || match (defined.peek(), weaks.peek()) {
+        (Some(defined_at), weak) if weak.is_none_or(|weak| defined_at < weak) => defined.next(),
+        _ => weaks.next(),
+    })
 }
 /// Only an alias that reaches a definition can suppress a mangled entry.
 #[cold]
@@ -296,12 +294,8 @@ pub fn main_definitions(
             .map(|&slot| {
                 let object = &cache.objects[&direct_object_key(slot)];
                 let mut found = [false; 4];
-                for symbol in object.symbols.iter() {
-                    if symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL && symbol.section_number > 0
-                        || symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_WEAK_EXTERNAL
-                    {
-                        mark(object.symbol_name(&symbol), &mut found);
-                    }
+                for index in definitions(object) {
+                    mark(object.symbol_name_of(index), &mut found);
                 }
                 found
             })

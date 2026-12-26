@@ -35,10 +35,6 @@ struct Discovered {
     archives: usize,
 }
 
-fn defines(symbol: &bald_coff_types::Symbol) -> bool {
-    symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL && (symbol.section_number != 0 || symbol.value != 0)
-}
-
 /// The names of `imports` of each type that matters here: data, then code.
 fn import_names(imports: &[coff_archive::ShortImport]) -> [FxHashSet<&[u8]>; 2] {
     // A CONST import's bare name is its slot, which needs no fixup.
@@ -48,9 +44,8 @@ fn import_names(imports: &[coff_archive::ShortImport]) -> [FxHashSet<&[u8]>; 2] 
 
 /// An object's undefined external names, then its `/INCLUDE` names.
 fn references<'o>(o: &'o ParsedCoff<'_>) -> impl Iterator<Item = &'o [u8]> + 'o {
-    (o.symbols.iter())
-        .filter(|s| s.storage_class == IMAGE_SYM_CLASS_EXTERNAL && s.section_number == 0 && s.value == 0)
-        .map(|s| o.symbol_name(&s))
+    (o.symbol_index().undefined.iter())
+        .map(|&index| o.symbol_name_of(index))
         .chain(o.directive_values(bald_coff_directive_option::DirectiveOption::Include))
 }
 impl Aliases {
@@ -104,9 +99,10 @@ impl Aliases {
         self.last = read;
         let alternate = bald_coff_directive_option::DirectiveOption::AlternateName;
         if let Some(added) = added.filter(|added| {
-            added
-                .iter()
-                .all(|o| o.symbols.iter().all(|s| !defines(&s)) && o.directive_values(alternate).next().is_none())
+            added.iter().all(|o| {
+                o.externals().iter().all(|external| external.is_reference())
+                    && o.directive_values(alternate).next().is_none()
+            })
         }) {
             return Ok(self.discover_added(objects, &added, imports, cache));
         }
@@ -117,25 +113,25 @@ impl Aliases {
         let tables: Option<Vec<&[u32]>> = objects.iter().map(|o| o.name_ids(table)).collect();
         let count = if tables.is_some() { cache.names.symbol_count() } else { 0 };
         let by_id: Vec<AtomicBool> = (0..count).map(|_| AtomicBool::new(false)).collect();
-        // One walk over every symbol: definitions, weak names, and the
-        // undefined ones that are candidates.
+        // One walk over the external symbols: definitions, weak names, and
+        // the undefined ones that are candidates.
         let walked: Vec<_> = (par.iter(objects).enumerate())
             .map(|(at, o)| {
                 let ids = tables.as_ref().map(|tables| tables[at]);
                 let (mut named, mut weak, mut undefined) = (Vec::new(), Vec::new(), Vec::new());
-                for (index, s) in o.symbols.iter().enumerate() {
-                    if defines(&s) {
-                        let id = ids.and_then(|ids| ids.get(index)).map(|&id| id as usize);
-                        match id.and_then(|id| by_id.get(id)) {
-                            Some(defined) => defined.store(true, Ordering::Relaxed),
-                            None => named.push(o.symbol_name(&s)),
-                        }
-                    } else if s.storage_class == IMAGE_SYM_CLASS_EXTERNAL {
+                for external in o.externals() {
+                    let index = external.index as usize;
+                    if external.is_reference() {
                         undefined.push(index);
-                    } else if s.storage_class == IMAGE_SYM_CLASS_WEAK_EXTERNAL {
-                        weak.push(o.symbol_name(&s));
+                        continue;
+                    }
+                    let id = ids.and_then(|ids| ids.get(index)).map(|&id| id as usize);
+                    match id.and_then(|id| by_id.get(id)) {
+                        Some(defined) => defined.store(true, Ordering::Relaxed),
+                        None => named.push(o.symbol_name_of(external.index)),
                     }
                 }
+                weak.extend(o.symbol_index().weaks.iter().map(|&index| o.symbol_name_of(index)));
                 (named, weak, undefined)
             })
             .collect();
@@ -216,7 +212,7 @@ impl Aliases {
             }
         }
         for o in objects.iter().filter(|_| self.defined.is_none()) {
-            for name in o.symbols.iter().filter(defines).map(|s| o.symbol_name(&s)) {
+            for name in o.externals().iter().filter(|s| !s.is_reference()).map(|s| o.symbol_name_of(s.index)) {
                 for (found, _) in found.iter_mut().zip(&wanted).filter(|(_, wanted)| wanted.as_slice() == name) {
                     *found = true;
                 }

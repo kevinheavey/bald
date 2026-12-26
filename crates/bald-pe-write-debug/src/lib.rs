@@ -118,9 +118,9 @@ fn collect_pdb_module<'a>(
     let (object_rvas, object_placements) = context.object(object, object_index, "PDB")?;
     let public_capacity = public_sources.map_or_else(|| object.defined_external_count(), <[_]>::len);
     let mut symbols = Vec::with_capacity(public_capacity);
-    let count = public_sources.map_or(object.symbols.len(), <[_]>::len);
-    for position in 0..count {
-        let symbol_index = public_sources.map_or(position, |indices| indices[position]);
+    let externals = if public_sources.is_none() { object.externals() } else { &[] };
+    let externals = externals.iter().map(|external| external.index as usize);
+    for symbol_index in public_sources.unwrap_or_default().iter().copied().chain(externals) {
         let symbol = &object.symbols.at(symbol_index);
         if symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL || symbol.section_number <= 0 {
             continue;

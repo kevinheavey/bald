@@ -175,7 +175,7 @@ bald-gc-closure = { path = "crates/bald-gc-closure", version = "1.0.0" }
 bald-got-key = { path = "crates/bald-got-key", version = "15.0.0" }
 bald-hash-groups = { version = "1.1.0", path = "crates/bald-hash-groups" }
 bald-hash-slots = { path = "crates/bald-hash-slots", version = "1.1.0" }
-bald-coff = { path = "crates/bald-coff", version = "13.0.0" }
+bald-coff = { path = "crates/bald-coff", version = "13.1.0" }
 bald-coff-archive = { path = "crates/bald-coff-archive", version = "5.1.0" }
 bald-coff-directive-option = { path = "crates/bald-coff-directive-option", version = "3.3.0" }
 bald-par-in-order = { path = "crates/bald-par-in-order", version = "1.0.0" }

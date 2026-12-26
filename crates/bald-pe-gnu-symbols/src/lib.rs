@@ -18,9 +18,8 @@ pub fn reserve(prepared: &mut Prepared<'_>, objects: &[CoffObject<'_>], opts: &P
     if !opts.gnu_symbols
         || prepared.idata_section.is_some()
         || !objects.iter().any(|object| {
-            object.symbols.iter().any(|symbol| {
-                symbol.section_number == 0 && matches!(object.symbol_name(&symbol), b"__IAT_start__" | b"__IAT_end__")
-            })
+            let mut symbols = object.without_section();
+            symbols.any(|symbol| matches!(object.symbol_name(&symbol), b"__IAT_start__" | b"__IAT_end__"))
         })
     {
         return;
@@ -254,9 +253,7 @@ fn define<'a>(
             && (opts.incremental
                 || prepared.forced_symbols.contains(&name)
                 || objects.iter().any(|object| {
-                    object.symbols.iter().any(|symbol| {
-                        symbol.section_number == 0 && symbol.value == 0 && object.symbol_name(&symbol) == name
-                    })
+                    object.without_section().any(|symbol| symbol.value == 0 && object.symbol_name(&symbol) == name)
                 }))
         {
             symbols.absolutes.insert(name, end.rva - start.rva);
