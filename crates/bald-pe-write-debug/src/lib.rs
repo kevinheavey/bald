@@ -16,7 +16,7 @@ use bald_pe_comdat::{Comdat, comdat_info};
 use bald_pe_debug_relocations::{Context as DebugRelocationContext, relocate as relocate_debug_section};
 use bald_pe_names::names::NameMap;
 use bald_pe_placements::Placements;
-use bald_pe_write_plan::{Def, NO_RVA, OutSec};
+use bald_pe_write_plan::{Def, OutSec};
 use rayon::prelude::*;
 use std::ops::Range;
 
@@ -125,25 +125,21 @@ fn collect_pdb_module<'a>(
         if symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL || symbol.section_number <= 0 {
             continue;
         }
-        let rva = object_rvas
-            .get(symbol_index)
-            .with_context(|| format!("{}: PDB symbol state is missing symbol {symbol_index}", object.name))?;
-        if rva == NO_RVA {
+        let Some((rva, placement)) = object_rvas.in_image(symbol_index, symbol, object_placements) else {
+            anyhow::ensure!(
+                symbol_index < object_rvas.len(),
+                "{}: PDB symbol state is missing symbol {symbol_index}",
+                object.name
+            );
             continue;
-        }
+        };
+        let out = placement.out;
         let name = object.symbol_name(symbol);
         if public_sources.is_none()
             && context.definitions.get(name).is_none_or(|def| !def.is_source(object_index, symbol_index))
         {
             continue;
         }
-        let input_section = symbol.section_number as usize - 1;
-        let out = object_placements
-            .get(input_section)
-            .with_context(|| {
-                format!("{}: PDB symbol names missing input section {}", object.name, symbol.section_number)
-            })?
-            .out;
         let output = context.output_sections.get(out.index()).with_context(|| {
             format!("{}: PDB symbol references missing output section {}", object.name, out.index())
         })?;
@@ -666,7 +662,7 @@ mod tests {
                 |_, _| {},
             )
         });
-        let rvas = vec![vec![100, 101, 102, NO_RVA]; 2];
+        let rvas = vec![vec![100, 101, 102, bald_pe_write_plan::NO_RVA]; 2];
         let outputs = [OutSec {
             number: std::num::NonZeroU16::new(1),
             name: b".text".to_vec(),

@@ -104,6 +104,10 @@ pub fn resolve_target(
     context: &RelocTargetContext<'_, '_>,
     discarded_local: DiscardedLocal,
 ) -> Result<RelocTarget> {
+    // Most targets are in a section of the image.
+    if let Some((rva, placement)) = context.local_rvas.in_image(idx.index(), sym, context.placements) {
+        return Ok(RelocTarget::image(rva, Some(placement.out)));
+    }
     if absent_symbol(o, sym, context.placements) {
         bail!(
             "{}: relocation against symbol `{}` in a discarded section",

@@ -345,10 +345,8 @@ fn gnu_input<'a>(inputs: &'a Inputs<'_>, oi: usize, rows: &mut Vec<Row<'a>>) {
         {
             continue;
         }
-        let rva = locals.and_then(|locals| locals.get(at)).unwrap_or(u64::MAX);
-        if rva == u64::MAX {
-            continue;
-        }
+        let place = locals.and_then(|locals| locals.in_image(at, symbol, &inputs.placements[oi]));
+        let Some((rva, placement)) = place else { continue };
         let name = object.symbol_name(symbol);
         if name.is_empty() || (class == IMAGE_SYM_CLASS_STATIC && symbol.aux_count != 0 && symbol.sym_type == 0) {
             continue;
@@ -360,7 +358,6 @@ fn gnu_input<'a>(inputs: &'a Inputs<'_>, oi: usize, rows: &mut Vec<Row<'a>>) {
         {
             continue;
         }
-        let placement = inputs.placements[oi][symbol.section_number as usize - 1];
         let out = &inputs.outsecs[placement.out.index()];
         let number = out.number();
         if number == 0 || bald_coff_types::section_family::is_dwarf(&out.name) {

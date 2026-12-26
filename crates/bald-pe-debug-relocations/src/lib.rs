@@ -133,23 +133,15 @@ pub fn relocate(
             if is_gone && let Some(gone) = &mut gone {
                 gone.push(reloc.virtual_address as usize);
             }
-            let local_rva = local_rvas.get(reloc.symbol.index()).with_context(|| {
-                format!("{}: debug symbol state is missing symbol {}", object.name, reloc.symbol.get())
-            })?;
-            let target = if local_rva != NO_RVA {
-                let input = sym
-                    .section_number
-                    .checked_sub(1)
-                    .and_then(|section| usize::try_from(section).ok())
-                    .with_context(|| format!("{}: local debug target has no section", object.name))?;
-                let out = placements
-                    .get(input)
-                    .with_context(|| {
-                        format!("{}: local debug target names missing section {}", object.name, sym.section_number)
-                    })?
-                    .out;
-                Some(RelocTarget::image(local_rva, Some(out)))
+            let target = if let Some((rva, placement)) = local_rvas.in_image(reloc.symbol.index(), &sym, placements) {
+                Some(RelocTarget::image(rva, Some(placement.out)))
             } else {
+                anyhow::ensure!(
+                    reloc.symbol.index() < local_rvas.len(),
+                    "{}: debug symbol state is missing symbol {}",
+                    object.name,
+                    reloc.symbol.get()
+                );
                 context
                     .definitions
                     .get(object.symbol_name(&sym))

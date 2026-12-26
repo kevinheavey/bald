@@ -10,7 +10,7 @@ use bald_coff::CoffObject;
 use bald_coff_index::symbols::Symbols;
 use bald_coff_types::Symbol;
 use bald_pe_placements::Placements;
-use bald_pe_write_plan::{NO_RVA, OutSec};
+use bald_pe_write_plan::{NO_RVA, OutSec, Placement};
 use rustc_hash::FxHashSet;
 
 /// Every object's symbols' addresses.
@@ -110,17 +110,43 @@ impl Locals<'_> {
     pub fn get(&self, index: usize) -> Option<u64> {
         match *self {
             Self::Listed(rvas) => rvas.get(index).copied(),
-            Self::Placed { symbols, placements, outputs, cleared } => {
+            Self::Placed { symbols, placements, .. } => {
                 let symbol = symbols.get(index)?;
                 let section = usize::try_from(symbol.section_number).ok().and_then(|number| number.checked_sub(1));
                 let Some(placement) = section.and_then(|section| placements.get(section)).filter(|p| !p.dropped())
                 else {
                     return Some(NO_RVA);
                 };
+                self.placed(index, &symbol, placement)
+            }
+        }
+    }
+    /// The address of `symbol`, the one at `index`, and its section's placement,
+    /// if the image keeps that and the symbol has an address of its own.
+    /// `placements` are its object's, and looked in once for both.
+    #[inline]
+    pub fn in_image<'p>(
+        &self,
+        index: usize,
+        symbol: &Symbol,
+        placements: &'p Placements,
+    ) -> Option<(u64, &'p Placement)> {
+        let section = usize::try_from(symbol.section_number).ok()?.checked_sub(1)?;
+        let placement = placements.get(section).filter(|placement| !placement.dropped())?;
+        let rva = self.placed(index, symbol, placement).filter(|&rva| rva != NO_RVA)?;
+        Some((rva, placement))
+    }
+    /// As [`Self::get`] for `symbol`, the one at `index`, whose section the
+    /// image keeps, at `placement`.
+    #[inline]
+    fn placed(&self, index: usize, symbol: &Symbol, placement: &Placement) -> Option<u64> {
+        match *self {
+            Self::Listed(rvas) => rvas.get(index).copied(),
+            Self::Placed { outputs, cleared, .. } => {
                 if cleared.is_some_and(|(cleared, object)| cleared.contains(&(object, index as u32))) {
                     return Some(NO_RVA);
                 }
-                Some(outputs[placement.out.index()] + placement.off + value(&symbol))
+                Some(outputs[placement.out.index()] + placement.off + value(symbol))
             }
         }
     }
@@ -136,7 +162,7 @@ pub fn value(symbol: &Symbol) -> u64 {
 mod tests {
     use super::*;
     use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_SECTION, IMAGE_SYM_CLASS_STATIC};
-    use bald_pe_write_plan::{Disposition, Placement};
+    use bald_pe_write_plan::Disposition;
     use bald_pe_write_types::OutputSectionId;
 
     #[test]
