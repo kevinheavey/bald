@@ -972,6 +972,52 @@ def divided(linkers, checker, where):
     return wrong
 
 
+def other_runs(linkers, checker, where):
+    """The statement about linker scripts itself refuses these, not only the search for a run: other scripts, for which we try all small runs, and changed records."""
+    where.mkdir()
+    head = "SECTIONS { . = 0x400000 + SIZEOF_HEADERS; .text : { *(.text .text.*) }"
+    data = " . = ALIGN(0x1000); .data : { "
+    texts = {"tentative": ".globl _start\n_start: lea pool(%rip),%rax\nlea v(%rip),%rdx\nret\n.data\nv: .quad 5\n.comm pool,16,16\n",
+             "constant": '.globl _start\n_start: lea s(%rip),%rcx\nlea v(%rip),%rdx\nret\n.data\nv: .quad 5\n.section .rodata.str1.1,"aMS",@progbits,1\ns: .string "hello"\n',
+             "record": ".globl _start\n.cfi_startproc\n_start: nop\nret\n.cfi_endproc\n"}
+    for name, text in texts.items():
+        run("as", "-", "-o", where/f"{name}.o", source=text)
+    end = " .bss : { *(.bss) *(COMMON) } _end = .;"
+    scripts = {"tentative": head+data+"*(.data) }"+end+" }", "constant": head+" .rodata : { *(.rodata.*) }"+data+"*(.data) } }"}
+    # Each script, and whether the file of the first one is also a run of it.
+    others = {"tentative": [(scripts["tentative"], True), (head+data+"*(.data) *(COMMON) } .bss : { *(.bss) } _end = .; }", True),
+                            (head+data+"*(COMMON) *(.data) } .bss : { *(.bss) } _end = .; }", False),
+                            # Only an invented empty section could make this true.
+                            (head+data+"*(.data) }"+end+' ASSERT(SIZEOF(.text) == 0, "no") }', False)],
+              "constant": [(scripts["constant"], True), (head+" .rodata : { *(.rodata) }"+data+"*(.data) *(.rodata.*) } }", False)]}
+    wrong = []
+    for label in [label for label in ("gnu", "bald") if label in linkers]:
+        for name, script in scripts.items():
+            (where/"first.ld").write_text(script)
+            run(*linkers[label], "-T", where/"first.ld", where/f"{name}.o", "-o", where/"file")
+            for other, right in others[name]:
+                (where/"other.ld").write_text(other)
+                p = subprocess.run([checker, "--runs", where/"other.ld", where/"file", "--", "-T", where/"first.ld", where/f"{name}.o"], text=True, capture_output=True)
+                found = re.match(r"(\d+) of \d+ runs accepted", p.stdout)
+                if not found or (found[1] != "0") != right:
+                    wrong.append((label, other, p.stdout+p.stderr))
+        # A script that doesn't keep the records with --gc-sections allows that they are missing, not that they are wrong.
+        records = head+" .eh_frame_hdr : { *(.eh_frame_hdr) } .eh_frame : { FRAMES } }"
+        args = ["-e", "_start", "--gc-sections", "--eh-frame-hdr", "-T", where/"first.ld", where/"record.o"]
+        (where/"first.ld").write_text(records.replace("FRAMES", "KEEP(*(.eh_frame))"))
+        run(*linkers[label], *args, "-o", where/"file")
+        (where/"first.ld").write_text(records.replace("FRAMES", "*(.eh_frame)"))
+        data_ = bytearray((where/"file").read_bytes())
+        row = re.search(r"\] \.eh_frame +\w+ +\S+ (\S+)", run("readelf", "-SW", where/"file"))
+        at = int(row[1], 16)
+        data_[at+4+int.from_bytes(data_[at:at+4], "little")+8] ^= 1
+        (where/"changed").write_bytes(data_)
+        p = subprocess.run([checker, "--copies", where/"file", where/"file", where/"changed", "--", *args], text=True, capture_output=True)
+        if p.stdout.splitlines() != [f"means {where/'file'}", f"differs {where/'changed'}: unwinding"]:
+            wrong.append((label, "records", p.stdout+p.stderr))
+    return wrong
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("checker", type=Path, help="the compiled SystemLinkMeaningMain")
@@ -1006,6 +1052,8 @@ def main():
         require(not wrong, f"rows of exported names: {wrong}")
         wrong = divided(linkers, checker, Path(root)/"divided")
         require(not wrong, f"links that the claim leaves out: {wrong}")
+        wrong = other_runs(linkers, checker, Path(root)/"runs")
+        require(not wrong, f"runs of other scripts: {wrong}")
     require(not bad, f"{bad} problems")
 
 

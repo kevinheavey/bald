@@ -110,20 +110,22 @@ All conditions of `Means` hold too, except for what a script decides instead:
 | sections | GNU ld and Bald start a new segment for variables, but not if these begin on a page with something else, and not for constants behind them. So constants can be writable behind the first variable of a segment, or in all of it if there is something else on that variable's page |
 | entry point | Without ENTRY, the program starts at `start` or the first code |
 | program headers | A program can have nothing to load |
-| unwinding | With `--gc-sections`, only if the script keeps `.eh_frame` |
+| unwinding | With `--gc-sections`, the records of the program can be missing if the script doesn't keep `.eh_frame` |
+| startup relocations | A static PIE at a fixed address still applies its relocations itself, by the dynamic table |
 
-It leaves out INSERT, MEMORY, PHDRS, AT, NOLOAD and OVERLAY (`Plain`), and fill patterns. It says nothing about where a section goes that the script doesn't name: that can be anywhere, also in front of
+Tentative definitions are where their description is, in any order. Constants that the linker joined are somewhere in the output section that takes them.
+
+It leaves out INSERT, MEMORY, PHDRS, AT, NOLOAD and OVERLAY (`Plain`), and doesn't check what a fill pattern puts into a gap. It also doesn't say where the linker's own tables are: they can
+stand elsewhere than in the description that names them, such as `*(.got)`, since the loader finds them by the dynamic table. It says nothing about where a section goes that the script doesn't name: that can be anywhere, also in front of
 the first statement. With `--orphan-handling=error` the linker has to refuse such a link, which this statement doesn't say either.
-
-**Known gaps:** the statement accepts some wrong files. No theorem about Bald uses it, and the checker's search hides the first two, since it goes by section headers. Stream 129 repairs them next.
-
-- A run can have an empty section that is not in the file, with the name of one that the script has. Then `SIZEOF` of that name is 0 for what comes behind it.
-- Nothing says where tentative definitions and joined constants are, so they can be outside of the section that the script puts them in.
-- With `--gc-sections` and a script that doesn't keep `.eh_frame`, wrong unwind records are accepted, not only missing ones.
 
 `system_link_meaning_random.py` has random scripts from seed 5,000,000 on, and from 6,000,000 on also with data statements, `DATA_SEGMENT_ALIGN` and constants behind the
 data. It checks the files of GNU ld, Bald and the Lean linker. It also checks that a script with another address, order or gap refuses Bald's file, and that the script refuses files with a
 gap inside of `.data`, with data on the page of the constants, with only writable segments, and with another number in a data statement.
+
+The search finds one run and goes by section headers, so it refuses more than the statement. `--runs` of the checker therefore tries all runs of a small script. `other_runs` in
+`system_link_meaning.py` shows with it that the statement itself refuses a file with a tentative definition or a joined constant in another section than the script says, or for which
+only an invented empty section would meet an ASSERT.
 
 ## What is assumed
 
