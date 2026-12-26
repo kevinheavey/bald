@@ -1,6 +1,6 @@
 use anyhow::{Context, Result, ensure};
 use bald_coff::CoffObject;
-use bald_pe_image_layout::symbols::Symbols;
+use bald_pe_image_layout::symbols::{Symbols, resolve_with_synthetics};
 use bald_pe_image_section_layout as layout;
 use bald_pe_write_plan::{Def, PeOptions};
 use bald_pe_write_prepare::Prepared;
@@ -96,15 +96,30 @@ pub fn layout<'a>(
         prepared.sect_align = prepared.sect_align.max(strictest.unwrap_or(0));
     }
     let mut result = layout::place_sections_at(prepared, pe_offset, reuse, &opts.section_starts, &[], opts.image.base)?;
-    if opts.script_sections.is_none() {
+    let Some(script) = &opts.script_sections else {
         return Ok(result);
-    }
+    };
+    let assignments = script.commands().iter().flat_map(Command::assignments);
+    let provides: Vec<_> = assignments.filter(|a| a.provide).map(|a| a.name.as_bytes()).collect();
     // Only script links pay for convergence. Every pass resolves symbols from
     // the previous placement, then sizes inputs and symbols with one evaluator.
     for _ in 0..prepared.outsecs.len().saturating_add(2).max(8) {
-        let mut symbols = bald_pe_image_layout::symbols::resolve(par, objects, opts, prepared)?;
         let imports = bald_pe_image_layout::symbols::import_addresses(prepared);
-        bald_pe_gnu_symbols::define_all(par, &mut symbols, objects, prepared, &imports, opts);
+        let mut provided = Vec::new();
+        let mut symbols = resolve_with_synthetics(par, objects, opts, prepared, |symbols| {
+            bald_pe_gnu_symbols::define_all(par, symbols, objects, prepared, &imports, opts);
+            provided.extend(
+                provides
+                    .iter()
+                    .filter(|&&name| !symbols.definitions.contains_key(name) && !symbols.absolutes.contains_key(name)),
+            );
+            Ok(())
+        })?;
+        // In the image, a PROVIDE comes before what a weak reference falls back to.
+        for name in provided {
+            symbols.definitions.remove(name);
+            symbols.absolutes.remove(name);
+        }
         let program = walk::run::<false>(prepared, objects, opts, (&symbols, &imports), result.headers_size)?;
         let mut changed = !program.grown.is_empty();
         for id in program.grown {

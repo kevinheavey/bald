@@ -125,6 +125,25 @@ fn commons_go_where_their_own_file_does() {
     assert!([".fast", ".bss"].iter().all(|wanted| both.iter().any(|name| name == wanted)), "{both:?}");
 }
 
+/// Layout has to see the value that a PROVIDE gives a weak reference, not the
+/// null that the reference would fall back to without it.
+#[test]
+fn a_provide_for_a_weak_reference_moves_sections() {
+    let Some(t) = P::with_tools() else { return };
+    let start = ".text\n.globl start\nstart: ret\n.data\n.quad 1\n.quad gap\n";
+    let strong = t.assemble("strong", GNU, start);
+    let weak = t.assemble("weak", GNU, &format!("{start}.weak gap\n"));
+    let [strong_exe, weak_exe] = ["strong.exe", "weak.exe"].map(|name| t.path(name));
+    for data in [".data : { . = . + gap; *(.data) }", ".data . + gap * 0x1000 : { *(.data) }"] {
+        let script = format!("SECTIONS {{ {HEAD} PROVIDE(gap = 16); {data} }}");
+        let script = write_fixture(t.path("gap.ld"), script);
+        for (input, exe) in [(&strong, &strong_exe), (&weak, &weak_exe)] {
+            run(bald("start", exe).arg("-T").args([&script, input]));
+        }
+        assert_eq!(pe_section(&weak_exe, b".data"), pe_section(&strong_exe, b".data"), "{data}");
+    }
+}
+
 #[test]
 fn just_symbols_is_refused() {
     let Some(t) = P::with_tools() else { return };
