@@ -185,6 +185,44 @@ fn edits_with_debug_information_are_patched_and_described() {
     }
 }
 
+#[test]
+fn code_edits_keep_identical_debug_contributions_until_the_description_changes() {
+    let Some(t) = P::with_extra_tools(&["clang", "llvm-dwarfdump", "llvm-nm"]) else { return };
+    for (triple, emulation, prefix) in TARGETS {
+        for (driver, version) in [("ld.lld", "-gdwarf-5"), ("ld.bfd", "-gdwarf-4")] {
+            let _ = std::fs::remove_file(t.path("cache"));
+            let _ = std::fs::remove_file(t.path("warm.exe"));
+            let program = Program { t: &t, driver, emulation, prefix };
+            let compile = |arg: &str, value: u32| {
+                let text = format!("volatile int volatile_; int edited(int {arg}) {{ return {arg} + N + volatile_; }}");
+                t.cc_flags(triple, "edited.c", &text, &["-O0", version, &format!("-DN={value}")]);
+            };
+            let debug =
+                || program.sections("warm.exe").into_iter().filter(|s| s.0.starts_with(".debug_")).collect::<Vec<_>>();
+            t.cc_flags(triple, "start.c", START, &["-O0", version]);
+            compile("x", 1);
+            program.link("warm.exe", &["--incremental"]);
+            let first = debug();
+            assert!(!first.is_empty());
+            for value in [2, 3] {
+                compile("x", value);
+                let context = format!("{triple} {driver} N={value}");
+                assert!(program.relink(&["--incremental"], &context), "{context} is a full link");
+                assert_eq!(debug(), first, "{context}");
+            }
+            // Same lengths, different debug bytes. A new description is
+            // needed, and the next code edit should reuse that one too.
+            compile("y", 3);
+            assert!(program.relink(&["--incremental"], "rename"));
+            let renamed = debug();
+            assert_ne!(renamed, first);
+            compile("y", 4);
+            assert!(program.relink(&["--incremental"], "edit after rename"));
+            assert_eq!(debug(), renamed);
+        }
+    }
+}
+
 /// What patches leave behind does not grow without limit.
 #[test]
 fn many_edits_end_in_a_full_link_that_drops_old_debug_information() {

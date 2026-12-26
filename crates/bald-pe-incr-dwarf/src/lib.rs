@@ -1,7 +1,7 @@
-//! A re-placing patch's DWARF sections: each changed object's contributions
-//! are added behind the others, relocated, and its old units, address
-//! ranges, frames and names emptied (`bald_dwarf_retire`), so a debugger
-//! sees one description of each function.
+//! A re-placing patch keeps each object's DWARF if it still describes the
+//! new image. Otherwise it appends the relocated contributions and empties
+//! the old units, address ranges, frames and names (`bald_dwarf_retire`),
+//! so a debugger sees one description of each function.
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_coff::CoffObject;
 use bald_coff_types::section_family::is_dwarf;
@@ -169,6 +169,51 @@ fn relocate(
     Ok(())
 }
 
+/// A code edit need not change its DWARF. Try the old offsets as a group,
+/// since one section can refer to another. Compare after relocation so
+/// even an unchanged input must still describe the right addresses.
+fn unchanged(
+    state: &State<'_>,
+    object: &CoffObject<'_>,
+    layout: &Layout,
+    sections: &[usize],
+    old: &[SectionState],
+    image: &Image<'_>,
+    gnu: bool,
+) -> Result<bool, String> {
+    if sections.len() != old.len() || !layout.thunks.is_empty() {
+        return Ok(false);
+    }
+    let mut starts = rustc_hash::FxHashMap::default();
+    for (&si, slot) in sections.iter().zip(old) {
+        let out = &state.outputs[slot.out as usize];
+        let header = &object.sections[si];
+        let align = bald_coff_types::align_of_characteristics(header.characteristics);
+        if out.rva == 0
+            || out.name != base(object.section_name_at(si))
+            || slot.len != u64::from(header.size_of_raw_data)
+            || slot.capacity != slot.len
+            || !slot.off.is_multiple_of(align.max(1))
+            || slot.off.checked_add(slot.len).is_none_or(|end| end > out.size)
+        {
+            return Ok(false);
+        }
+        starts.insert(si, slot.off);
+    }
+    for (&si, slot) in sections.iter().zip(old) {
+        let mut bytes = std::borrow::Cow::Borrowed(object.section_data(&object.sections[si]));
+        if object.relocs(si).len() != 0 {
+            relocate(state, object, layout, si, bytes.to_mut(), &starts, gnu)?;
+        }
+        let out = &state.outputs[slot.out as usize];
+        let at = usize::try_from(out.file_off + slot.off).map_err(|_| "a debug offset exceeds the image")?;
+        if bytes.len() as u64 != slot.len || image.read(at, bytes.len()).as_deref() != Some(bytes.as_ref()) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 /// Rewrite the image's debug sections for `objects`, laid out as `layouts`,
 /// and record their new contributions. `moved`: the patch moved something of
 /// an object it does not lay out, whose debug information names the old place.
@@ -178,7 +223,7 @@ fn relocate(
 pub fn rewrite(
     par: &bald_par::Par,
     state: &mut State<'_>,
-    Old(old): Old,
+    Old(mut old): Old,
     objects: Objects<'_, '_>,
     layouts: &mut [Layout],
     headers: &Headers,
@@ -189,7 +234,7 @@ pub fn rewrite(
     if !state.keeps_dwarf {
         return Ok(());
     }
-    let sections: Vec<Vec<usize>> =
+    let mut sections: Vec<Vec<usize>> =
         objects.iter().zip(&*layouts).map(|((_, object), layout)| kept(object, layout)).collect::<Result<_, _>>()?;
     if old.iter().all(Vec::is_empty) && sections.iter().all(Vec::is_empty) {
         return Ok(());
@@ -210,6 +255,16 @@ pub fn rewrite(
     let live = image.read(0, first + headers.sections.len() * 40).ok_or("the headers are unreadable")?.into_owned();
     let live = Headers::parse(&live).ok_or("the headers are unreadable")?;
     let tail = tail::Tail::find(&state.outputs, &live)?;
+    let gnu = gnu(headers, image);
+    for (k, (_, object)) in objects.iter().enumerate() {
+        if !old[k].is_empty() && unchanged(state, object, &layouts[k], &sections[k], &old[k], image, gnu)? {
+            layouts[k].detail.sections.append(&mut old[k]);
+            sections[k].clear();
+        }
+    }
+    if old.iter().all(Vec::is_empty) && sections.iter().all(Vec::is_empty) {
+        return Ok(());
+    }
     let output = |name: &[u8]| {
         (state.outputs.iter().position(|out| out.rva != 0 && out.name == name))
             .ok_or_else(|| format!("the image has no {} to add to", String::from_utf8_lossy(name)))
@@ -255,7 +310,6 @@ pub fn rewrite(
         bald_dwarf_retire::empty(&out.name, &mut bytes, table, width)?;
         writes.push((slot.out as usize, slot.off, bytes));
     }
-    let gnu = gnu(headers, image);
     let mut recorded: Vec<Vec<SectionState>> = Vec::with_capacity(objects.len());
     for (k, (_, object)) in objects.iter().enumerate() {
         let layout = &layouts[k];
