@@ -16,6 +16,7 @@
 //! a `GOTDATA_OP` load keeps its GOT slot.
 
 use anyhow::{Result, bail};
+use bald_args_diagnostics::{RetainedDiagnostic, WarningDependency};
 use bald_binary_read::endian::{Be, ByteOrder};
 use bald_elf_sparc64::{
     NOP, R_SPARC_5, R_SPARC_6, R_SPARC_7, R_SPARC_8, R_SPARC_10, R_SPARC_11, R_SPARC_13, R_SPARC_16, R_SPARC_22,
@@ -188,11 +189,15 @@ fn stab_section(obj: &ObjectFile<'_>, section: SectionId) -> bool {
 
 #[cold]
 #[inline(never)]
-fn warn_stab_truncated(layout: &RelocationLayout<'_, '_>, error: &anyhow::Error) {
-    let what = format_args!("{error}; truncating stab values to 32 bits");
-    match layout.report_errors {
-        Some(diagnostics) => diagnostics.warn(what),
-        None => eprintln!("bald: warning: {what}"),
+fn warn_stab_truncated(layout: &RelocationLayout<'_, '_>, job: &Job, error: &anyhow::Error) {
+    let what = format!("{error}; truncating stab values to 32 bits");
+    match (layout.report_errors, layout.survived) {
+        (Some(diagnostics), _) => diagnostics.warn(format_args!("{what}")),
+        (None, Some(survived)) => {
+            let message = RetainedDiagnostic { text: what, dependency: WarningDependency::Unknown };
+            survived.with(|jobs| jobs.push((*job, vec![message])));
+        }
+        (None, None) => eprintln!("bald: warning: {what}"),
     }
 }
 
@@ -336,7 +341,7 @@ pub fn apply_section<'link>(
                     Err(error) if unallocated && stab_section(obj, job.section.section()) => {
                         if !stab_truncated {
                             stab_truncated = true;
-                            warn_stab_truncated(layout, &error);
+                            warn_stab_truncated(layout, job, &error);
                         }
                         sa as i64
                     }

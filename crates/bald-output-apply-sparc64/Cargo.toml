@@ -17,6 +17,7 @@ bald-output-apply-routing.workspace = true
 anyhow.workspace = true
 bald-error.workspace = true
 bald-elf-types.workspace = true
+bald-args-diagnostics.workspace = true
 bald-elf-sparc64.workspace = true
 bald-input-types.workspace = true
 bald-output-apply-types.workspace = true

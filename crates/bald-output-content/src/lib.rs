@@ -210,11 +210,23 @@ type CopyError = bald_output_compare::JobErrors;
 
 pub fn write_content(par: &Par, request: ContentRequest<'_, '_>, output: &mut ImageMut<'_>) -> Result<()> {
     let CopyInputs { files, resolution, layout, .. } = request.copy.inputs;
-    let Some(diagnostics) = layout.relocation.report_errors else { return write(par, request, output) };
+    let relocation = &layout.relocation;
+    if relocation.report_errors.is_none() && relocation.arch != bald_elf_types::Arch::Sparc64 {
+        return write(par, request, output);
+    }
     let survived = Survived::default();
     let mut request: ContentRequest<'_, '_> = request;
     request.copy.inputs.layout.relocation.survived = Some(&survived);
     let result = write(par, request, output);
+    let Some(diagnostics) = relocation.report_errors else {
+        // The warnings of the target, as it prints them itself.
+        let mut jobs = survived.into_inner();
+        jobs.sort_by_key(|(job, _)| job.output.start());
+        for message in jobs.iter().flat_map(|(_, messages)| messages) {
+            eprintln!("bald: warning: {}", message.text);
+        }
+        return result;
+    };
     let reporter = Reporter { diagnostics, lld: layout.relocation.lld, demangle: true };
     report_survived(par, reporter, files, resolution, &layout.relocation, survived)?;
     result
