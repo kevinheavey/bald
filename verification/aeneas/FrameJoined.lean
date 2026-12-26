@@ -6,11 +6,11 @@ open Aeneas Aeneas.Std Result
 open BaldStage LinkReference LinkReference.Frames
 open FrameShipped (Shipped)
 namespace FrameJoined
-variable {ρ : Type} [_root_.bald_output_apply_types.Foreign ρ]
+variable {ρ : Type} [SharedTypes.Foreign ρ]
 variable {σ : Type} [bald_output_apply_eh.Foreign σ] [bald_output_apply_eh.Calls σ]
 variable {τ : Type} [_root_.bald_output_eh_record.Foreign τ] [_root_.bald_output_eh_record.Calls τ]
 variable {υ : Type} [_root_.bald_eh_frame.Foreign υ] [_root_.bald_eh_frame.Calls υ]
-local notation "Out" => _root_.bald_output_apply_types.bald_layout_merge_types.OutputSection
+local notation "Out" => SharedTypes.bald_layout_merge_types.OutputSection
 
 /-- The reference takes its records from the sections `parts` of the files `link`. -/
 theorem sources {r : Request} {x : Audit.Input} (ok : Audit.prepare r = .ok x) :
@@ -73,7 +73,7 @@ The collector succeeds, and `ship` and `passed` say how the stages use it. -/
 theorem joined {s : Stages ρ} {files : CoreLink.Files} {args : List String} {d : Demand} {raw : List ByteArray} {m : Match} {p : BaldStage.Program ρ}
     {sizes : List Nat} {o : Sections} {a : Addresses} {t : Target} {g : Plan} {xs} (placed : Placed s files args d xs raw m p sizes o a t g)
     {x : Audit.Input} (runtime : t.runtime = some x) (asked : d.index = true) (some_ : x.records ≠ [])
-    {q : _root_.bald_output_apply_types.bald_layout_placement.Segment} (named : a.index = some q) {fr hd : Out} (framed : Framed o a q fr hd)
+    {q : SharedTypes.bald_layout_placement.Segment} (named : a.index = some q) {fr hd : Out} (framed : Framed o a q fr hd)
     (loaded : fr.flags.val &&& 2 ≠ 0 ∧ hd.flags.val &&& 2 ≠ 0) (solid : ∀ r ∈ x.records, ∀ e ∈ g.entries, e.owner ≠ r.code)
     (sections_ : FrameSection.Linked υ) (outputs : FrameOutput.Linked υ)
     (nothing : _root_.bald_eh_frame.bald_eh_frame_collect.Found.Insts.CoreDefaultDefault.default (σ := υ) = ok ⟨false,false,false,false,false⟩)

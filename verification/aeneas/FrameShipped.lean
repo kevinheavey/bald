@@ -10,10 +10,10 @@ open FrameClaims (Distance needed Records)
 open FrameSections (Image bytes place)
 open FrameStored (IsFile Settled Sourced)
 namespace FrameShipped
-variable {ρ : Type} [_root_.bald_output_apply_types.Foreign ρ]
+variable {ρ : Type} [SharedTypes.Foreign ρ]
 variable {σ : Type} [bald_output_apply_eh.Foreign σ] [bald_output_apply_eh.Calls σ]
 variable {τ : Type} [_root_.bald_output_eh_record.Foreign τ] [_root_.bald_output_eh_record.Calls τ]
-local notation "Out" => _root_.bald_output_apply_types.bald_layout_merge_types.OutputSection
+local notation "Out" => SharedTypes.bald_layout_merge_types.OutputSection
 
 /-- The whole file. -/
 def Is (b : ByteArray) (l : List Std.U8) : Prop := b.size = l.length ∧ IsFile b l
@@ -123,7 +123,7 @@ theorem functions {xs} (placed : Placed s files args d xs raw m p sizes o a t g)
 
 /-- **`Writer` for one link.** -/
 theorem writer {xs} (placed : Placed s files args d xs raw m p sizes o a t g) {x : Audit.Input} (runtime : t.runtime = some x) (asked : d.index = true)
-    (some_ : x.records ≠ []) {q : _root_.bald_output_apply_types.bald_layout_placement.Segment} (named : a.index = some q) {fr hd : Out} (framed : Framed o a q fr hd)
+    (some_ : x.records ≠ []) {q : SharedTypes.bald_layout_placement.Segment} (named : a.index = some q) {fr hd : Out} (framed : Framed o a q fr hd)
     {ps : List Piece} (recs : Records x (g.layout a t) fr hd ps) (solid : ∀ r ∈ x.records, ∀ e ∈ g.entries, e.owner ≠ r.code)
     {par cache preserve inputs layout osec hdr} {c : _root_.bald_output_eh_record.FragContext (σ := τ)}
     (ship : Shipped (σ := σ) s p o a fr hd par cache preserve inputs layout osec hdr c) (sourced : Sourced layout osec c ps) : Nonempty (FrameClaims.Writer s d p o a t g) := by
@@ -243,7 +243,7 @@ structure Collected (x : Audit.Input) (l : LinkPlan.Layout) (layout : bald_outpu
 
 /-- **`Writer` for one link, from what the collector returned.** -/
 theorem collected {xs} (placed : Placed s files args d xs raw m p sizes o a t g) {x : Audit.Input} (runtime : t.runtime = some x) (asked : d.index = true)
-    (some_ : x.records ≠ []) {q : _root_.bald_output_apply_types.bald_layout_placement.Segment} (named : a.index = some q) {fr hd : Out} (framed : Framed o a q fr hd)
+    (some_ : x.records ≠ []) {q : SharedTypes.bald_layout_placement.Segment} (named : a.index = some q) {fr hd : Out} (framed : Framed o a q fr hd)
     (loaded : fr.flags.val &&& 2 ≠ 0 ∧ hd.flags.val &&& 2 ≠ 0) (solid : ∀ r ∈ x.records, ∀ e ∈ g.entries, e.owner ≠ r.code)
     {par cache preserve inputs layout osec hdr} {c : _root_.bald_output_eh_record.FragContext (σ := τ)}
     (ship : Shipped (σ := σ) s p o a fr hd par cache preserve inputs layout osec hdr c)

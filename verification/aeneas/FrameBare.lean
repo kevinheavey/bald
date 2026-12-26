@@ -6,7 +6,7 @@ open bald_output_apply_eh BaldStage LinkReference LinkReference.Frames Relr.Elf
 open FrameSections (Image bytes)
 open FrameShipped (Is Calls_)
 namespace FrameBare
-variable {ρ : Type} [_root_.bald_output_apply_types.Foreign ρ]
+variable {ρ : Type} [SharedTypes.Foreign ρ]
 variable {σ : Type} [Foreign σ] [Calls σ]
 
 /-- Layout makes no `.eh_frame`, or an empty one without an index. -/

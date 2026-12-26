@@ -134,7 +134,7 @@ them does not fit. -/
 theorem stored {par : bald_par.Par} {cache : bald_input_cache_state.CacheRecorder (σ := σ)} {preserve : Bool} {out image : Image}
     {files : Slice (bald_input_types.ObjectFile (σ := σ))} {layout : bald_output_apply_eh.bald_output_eh_record.EhLayout (σ := σ)}
     {osec hdr : bald_layout_merge_types.OutputSection (σ := σ)} {c : _root_.bald_output_eh_record.FragContext (σ := τ)} {ps : List FrameImage.Piece}
-    (link : Link par cache out files layout osec hdr c ps) (spread : Spread osec.addr.val hdr.addr.val ps) {o e : _root_.bald_output_apply_types.bald_layout_merge_types.OutputSection}
+    (link : Link par cache out files layout osec hdr c ps) (spread : Spread osec.addr.val hdr.addr.val ps) {o e : SharedTypes.bald_layout_merge_types.OutputSection}
     (isO : o.addr = osec.addr ∧ o.offset.val = place osec) (isE : e.addr = hdr.addr ∧ e.offset.val = place hdr ∧ e.size.val = 12+8*layout.eh.fde_count.val)
     (zero : ∀ i < layout.eh.size.val, (bytes out)[place osec+i]? = some 0#u8)
     (ran : write_eh_frame par cache preserve out files layout = ok (.Ok (),image)) {b : ByteArray} (file : IsFile b (bytes image)) :
