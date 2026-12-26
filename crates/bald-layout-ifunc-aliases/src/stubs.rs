@@ -79,8 +79,7 @@ pub fn gather<'a>(
                 }
             }
         }
-        if !scan.ifunc_targets.is_empty()
-            && !origins.add_targets(iplt, &mut ifunc_places, files, &scan.ifunc_targets, how.lld)
+        if !scan.ifunc_targets.is_empty() && !origins.add(iplt, &mut ifunc_places, files, &scan.ifunc_targets, how.lld)
         {
             return None;
         }

@@ -593,11 +593,12 @@ theorem options {files : Files} {args raw words : List String}
     ∃ b' last, ReadAll rust s₀ w₀ b' ∧ BaldStage.SameOptions (settings b' args) s.job ∧
       Items s.job.inputs [] false last b'.input.inputs.val ∧ List.Forall₂ Path b'.input.lib_dirs.val s.job.dirs ∧
       Path b'.common.args.output s.job.output ∧ s.job.sysroot = root b' ∧ s.job.searchDirs = searched b' s.job.dirs ∧
-      s.job.wanted = wanted b' ∧ s.job.systemDirs = !b'.common.information.no_standard_libraries := by
+      s.job.wanted = wanted b' ∧ s.job.systemDirs = !b'.common.information.no_standard_libraries ∧
+      s.job.chroot = "" := by
   obtain ⟨t,parsed,finished⟩ := accepted_steps expanded spelled accepted
   have covered := CommandSpelled.covered spelled
   have plain := CommandPlain.plain covered parsed CommandPlain.start_plain
-  obtain ⟨⟨_,same⟩,_⟩ := CommandPlain.finish_job finished
+  obtain ⟨⟨_,same⟩,_⟩ := CommandPlain.finish_job plain.2.2.2.2.2.2 finished
   obtain ⟨b',run,h,closed,_⟩ := command spelled texts parsed short start
   have items := h.inputs.items
   have shut : t.lib = false := outside h.inputs closed
@@ -606,11 +607,11 @@ theorem options {files : Files} {args raw words : List String}
     unfold Job.wanted BaldStageCommand.wanted
     rw [h.more.machine]
   refine ⟨b',_,run,?_,by rw [same]; exact items,by rw [same]; exact h.dirs,by rw [same]; exact h.output,by rw [same]; exact root_same h.more.root,?_,
-    by rw [same]; exact wanted,by rw [same]; simp [h.more.standard]⟩
+    by rw [same]; exact wanted,by rw [same]; simp [h.more.standard],by rw [same]; exact plain.2.2.2.2.2.2⟩
   rotate_left
   · rw [same]
     unfold Job.searchDirs Job.wanted searched BaldStageCommand.wanted
-    simp only [root_same h.more.root,h.more.machine,h.more.standard]
+    simp only [root_same h.more.root,h.more.machine,h.more.standard,plain.2.2.2.2.2.2,String.isEmpty_empty,Bool.and_true]
     cases b'.common.information.no_standard_libraries <;> rfl
   rw [same]
   refine ⟨?_,?_,?_,h.gc,h.header,?_⟩

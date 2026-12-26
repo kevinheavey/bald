@@ -97,7 +97,7 @@ where
 /-- Two files in LLD mode with an IFUNC each, and only the code of the first computes the address: the names with a stub, those whose address is their stub, and
 the flags of the names. The first name is no IFUNC for others any more. -/
 def LinkGathers : Option (List Nat × List Nat × List Nat) :=
-  match (stubs.gather (.from [notes 1 true,notes 2 false] (by simp; scalar_tac)) (.from [] (by simp),IfuncOrigins.resolution) ⟨true,false,false,false⟩
+  match (stubs.gather (.from [notes 1 true,notes 2 false] (by simp; scalar_tac)) (.from [] (by simp),⟨IfuncOrigins.resolution,⟨[]⟩⟩) ⟨true,false,false,false⟩
       (.from [0#u8,16#u8,16#u8] (by simp; scalar_tac)) ⟨⟨[]⟩,.new _,⟨[]⟩,⟨[]⟩⟩ ⟨[]⟩).match with
   | .ok (some _,flags,t,_) => some (t.keys.val.map number,t.canonical.keys.map number,flags.val.map (·.val))
   | _ => none
