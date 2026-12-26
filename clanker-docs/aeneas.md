@@ -1618,7 +1618,7 @@ the entry. Two entries that translate the same function now agree by `rfl`:
 - An entry takes all of the declarations that it has. If it leaves one without a definition, the script asks for it: add it to `include`.
 - Names stay as they were, also `x.field` and `x.function`. If a module imports two entries that have the same function, `x.function` is
   ambiguous and Lean says so: write the full name. The numbered fields of the entry's own `Foreign` and `Calls` move, so
-  its cases need an edit.
+  its cases need an edit. A name that starts with `_root_.` doesn't find a shared type: write `SharedTypes.…`.
 - `scripts/check-crates-aeneas.py --format elf --share bald_x.Type FORK ENTRY` writes a type to the file as this entry has it,
   and brings the others up to date. A type that Aeneas gets no definition of goes into `Foreign` and `units` by hand.
 - A change of the file concerns the entries that take one of the changed types, and those whose proofs use them.
