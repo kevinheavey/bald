@@ -193,6 +193,7 @@ TablesUnread	size-readers	src/lib.rs	spelled(table, entry)? == name	spelled(tabl
 WriterSeals	input-cache-writer	src/lib.rs	    for i in 0..count {	    for i in 1..count {	some (some [21, 0, 0, 0])	some (some [0, 0, 0, 0])	ImageWritten	written
 WriterStamp	input-cache-writer	src/lib.rs	stamp: if note.racy { 0 } else { note.time.stamp }	stamp: note.time.stamp	some 0	some 3	ImageWritten	written
 WriterTables	input-cache-writer	src/lib.rs	        self.rows[i].tables()	        self.rows[i].encoded()	some (some 32)	some (some 104)	ImageWriter	tables_copied
+RenamedMember	input-cache-writer	input-cache-records:src/lib.rs	if record.path.ends_with(')') {	if !record.path.ends_with(')') {	some [[97, 98], [120]]	some [[120], [97, 40, 98, 41]]	RecordNames	renamed
 PlaceHash	input-cache-fingerprint	src/lib.rs	self.winhash_off + (slot	self.winhash_off + word + (slot	true	false	RecordPlaces	hash_places
 PlaceSymbol	input-cache-fingerprint	src/lib.rs	self.sym_size_off + symbol.index()	self.sym_size_off + 1 + symbol.index()	true	false	RecordPlaces	symbol_place
 PlaceRecord	input-cache-fingerprint	src/lib.rs	Some(PatchBlobSpan { offset, bytes })	Some(PatchBlobSpan { offset: bytes.len(), bytes })	true	false	RecordPlaces	record_place
