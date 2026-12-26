@@ -239,10 +239,13 @@ fn stage_one_libraries(
         par.iter(early).map(|object| object.name.as_str()).filter(|name| named.contains(name)).collect();
     let objects: rustc_hash::FxHashSet<&str> = objects.into_iter().collect();
     let command_line = bald_coff_types::SyntheticObject::CommandLine.name();
+    let mut requester = rustc_hash::FxHashMap::default();
+    for (library, by) in requesters {
+        requester.entry(*library).or_insert(by.as_str());
+    }
     let mut slots: Vec<usize> = (cache.archives.keys().copied())
-        .filter(|&slot| match requesters.iter().find(|(library, _)| *library == slot) {
-            None => true,
-            Some((_, by)) => by == command_line || by == "/INFERASANLIBS" || objects.contains(by.as_str()),
+        .filter(|slot| {
+            (requester.get(slot)).is_none_or(|&by| by == command_line || by == "/INFERASANLIBS" || objects.contains(by))
         })
         .collect();
     slots.sort_unstable();
