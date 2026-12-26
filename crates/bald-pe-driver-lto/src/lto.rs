@@ -33,6 +33,11 @@ pub struct Lto<'ctx, 'link> {
     tuning: bald_llvm_lto_types::Tuning,
     worker: Option<PathBuf>,
     generated_data: rustc_hash::FxHashSet<usize>,
+    /// The last compilation, and LLVM's objects from it. An archive member that
+    /// only generated code needs changes nothing LLVM is given: the round that
+    /// loads it uses the same objects again.
+    last: bald_llvm_lto_policy::last::Last,
+    last_objects: Vec<&'link [u8]>,
     locally_imported_definitions: rustc_hash::FxHashSet<Vec<u8>>,
     visible: std::collections::BTreeSet<String>,
     optional: crate::optional::Includes,
@@ -258,6 +263,8 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
             tuning,
             worker,
             generated_data: Default::default(),
+            last: Default::default(),
+            last_objects: Vec::new(),
             locally_imported_definitions: Default::default(),
             visible: Default::default(),
             optional: Default::default(),
@@ -716,7 +723,7 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
             .iter()
             .map(|key| self.input_positions[&(self.inputs[key].summary.as_ptr() as usize)])
             .collect();
-        let mut generated = {
+        let generated = {
             let mut native = std::collections::BTreeSet::new();
             let mut native_weak = Vec::new();
             for object in objects {
@@ -760,6 +767,8 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
                     linker_redefined: !self.wrap.visible.is_empty(),
                 },
                 &mut select,
+                (!self.backend.iter().any(|option| bald_lto_cache_dir::reports_modules(option)))
+                    .then_some(&mut self.last),
             );
             // LLVM caches a module even where it reports an error (a bad
             // profile), which the next link would then miss.
@@ -773,11 +782,21 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
             return Ok(None);
         }
         if self.tuning.emit_llvm || self.tuning.emit_asm {
+            let generated = generated.unwrap_or_default();
             self.emitted = Some(bald_pe_lto_support::emit::files(&self.output, generated, self.tuning.emit_asm));
             return Ok(None);
         }
+        let context = self.context;
+        let retain = |object: Vec<u8>| context.storage().retain(object).as_slice();
+        // Tables find an object by its address, so each round's needs its own.
+        self.last_objects = generated
+            .unwrap_or_else(|| self.last_objects.iter().map(|object| object.to_vec()).collect())
+            .into_iter()
+            .map(retain)
+            .collect();
+        let mut generated = self.last_objects.clone();
         if !self.comdats.directives.is_empty() {
-            generated.push(summary_object(machine, &self.comdats.directives, &[])?);
+            generated.push(retain(summary_object(machine, &self.comdats.directives, &[])?));
         }
         // The restarted extraction takes no library member whose symbols the
         // generated objects define, and ThinLTO's drop the `/EXPORT` of an
@@ -788,28 +807,24 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
                 let view = coff::CoffObject::parse(input.name.clone(), input.empty)
                     .map_err(bald_error_core::Error::into_anyhow)?;
                 if view.directive_values(bald_coff_directive_option::DirectiveOption::Export).next().is_some() {
-                    generated.push(input.empty.to_vec());
+                    generated.push(retain(input.empty.to_vec()));
                 }
             }
         }
         if let Some(includes) = self.optional.object(machine)? {
-            generated.push(includes);
+            generated.push(retain(includes));
         }
         ensure!(generated.iter().all(|object| coff::is_coff(object)), "libLTO did not produce a supported COFF object");
         bald_pe_lto_policy::undefined_after_codegen(&undefined, &generated, (&unresolved, machine))?;
         Ok(Some(
             generated
                 .into_iter()
-                .map(|mut object| {
-                    if let Some(redirected) =
-                        bald_pe_command_symbols::redirect::redirect_definitions(&object, &self.wrap.definitions)
-                    {
-                        object = redirected;
-                    }
-                    if let Some(renamed) = bald_pe_command_symbols::rewrite(&object, &self.wrap.renames) {
-                        object = renamed;
-                    }
-                    let bytes = self.context.storage().retain(object).as_slice();
+                .map(|object| {
+                    let redirected =
+                        bald_pe_command_symbols::redirect::redirect_definitions(object, &self.wrap.definitions);
+                    let renamed =
+                        bald_pe_command_symbols::rewrite(redirected.as_deref().unwrap_or(object), &self.wrap.renames);
+                    let bytes = renamed.or(redirected).map_or(object, retain);
                     self.generated_data.insert(bytes.as_ptr() as usize);
                     bytes
                 })

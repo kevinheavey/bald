@@ -2,7 +2,7 @@ use bald_lto_request::decode::SymbolPolicy;
 // Exercise policy without LLVM so winner and visibility rules stay reviewable.
 use bald_llvm_lto_policy::{native, resolution};
 use bald_lto_request::decode::{DecodedModule, Symbols};
-use native::{File, Group, Mode, Symbol, plan};
+use native::{File, Group, Mode, Symbol, plan, same_code};
 use std::collections::BTreeMap;
 
 fn symbol(name: &'static [u8], flags: u32, size: u64, comdat: i64) -> Symbol<'static> {
@@ -238,6 +238,29 @@ fn discarded_resolution_defaults_only_when_absent() {
         let modules = module(Symbols::Named(table));
         assert_eq!(resolution::ordered(&modules, &files).unwrap(), [vec![if supplied { 3 } else { 0 }]]);
     }
+}
+
+#[test]
+fn only_the_visibility_of_undefined_names_leaves_the_code_the_same() {
+    let files = [
+        file(vec![symbol(b"defined", 0, 0, -1), symbol(b"missing", 1, 0, -1)]),
+        file(vec![symbol(b"missing", 1, 0, -1), symbol(b"defined", 1, 0, -1)]),
+    ];
+    let before = resolutions(&files, false, &[], &[], &[]).unwrap();
+    let after = |native: &[&[u8]], visible: &[&[u8]], interposable: &[&[u8]]| {
+        let now = resolutions(&files, false, native, visible, interposable).unwrap();
+        same_code(&files, &before, &now)
+    };
+    assert!(after(&[], &[], &[]));
+    assert!(after(&[b"missing", b"other"], &[], &[]));
+    assert!(after(&[], &[b"missing"], &[b"missing"]));
+    assert!(!after(&[], &[b"defined"], &[]));
+    assert!(!after(&[b"defined"], &[], &[]));
+    assert!(!after(&[], &[], &[b"defined"]));
+    // Its definition is in a group that another copy won: ask LLVM.
+    assert!(!same_code(&files, &before, &[vec![5, 0], vec![0, 6]]));
+    assert!(!same_code(&files, &before, &[vec![5, 0], vec![0]]));
+    assert!(!same_code(&files, &before, &before[..1]));
 }
 
 #[test]

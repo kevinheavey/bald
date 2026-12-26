@@ -1,6 +1,7 @@
 //! Rust drives COMDAT probes, selection, rewriting, and final compilation.
 use super::{Helper, Probe, Select, native, resolution};
 use anyhow::{Context, Result, ensure};
+use bald_llvm_lto_policy::last::{Asked, Last};
 use bald_llvm_lto_types::Module;
 use bald_lto_request::{
     self as request_data,
@@ -53,7 +54,7 @@ impl<'a> Batch<'a> {
         let objects = Batch::new(&part, single).and_then(|batch| batch.inputs(helper)).and_then(|probe| {
             let plan = probe.native_resolutions::<true>(&[], &mut log)?;
             let mut messages = Vec::new();
-            let objects = probe.finish(&plan, &mut warnings, Some(&mut messages));
+            let objects = probe.finish(&plan, &mut warnings, Some(&mut messages)).map(|(objects, _)| objects);
             if !quick {
                 log.extend(messages);
             }
@@ -135,13 +136,15 @@ impl<'a> Batch<'a> {
         helper: &'a Helper,
         mut select: Option<&'s mut Select<'s>>,
         warnings: &mut Vec<String>,
-    ) -> Result<super::Tasks> {
+        last: &mut Last,
+    ) -> Result<Option<super::Tasks>> {
         let mut compilation = self.inputs(helper)?;
         let request = self.request;
         if !request.discarded_comdats.is_empty() {
             compilation.discard(&request.discarded_comdats)?;
         }
-        let resolutions = if request.settings.flags() & request_data::NATIVE == 0 {
+        let mut comdats = (Vec::new(), Vec::new());
+        let mut resolutions = if request.settings.flags() & request_data::NATIVE == 0 {
             compilation.ordered()?
         } else {
             let inputs = &mut compilation.inputs;
@@ -184,6 +187,7 @@ impl<'a> Batch<'a> {
                     .filter_map(|(module, name, visible)| visible.then_some((module, name)))
                     .collect();
                 inputs.preserve(&kept)?;
+                comdats.0 = kept;
                 rejected.extend(chosen);
             }
             let used = native::used_in(&compilation.inputs.files, &rejected);
@@ -192,20 +196,21 @@ impl<'a> Batch<'a> {
             }
             // Rewriting may change both symbol order and membership. Resolve against
             // fresh LLVM metadata, never against the pre-selection snapshot.
+            comdats.1 = rejected;
             compilation.native_resolutions::<false>(&used, &mut std::io::stderr())?
         };
-        let mut resolutions = resolutions;
         if request.settings.flags() & request_data::LINKER_REDEFINED != 0 {
-            let redefined: BTreeSet<_> = request.lists.interposable.iter().copied().collect();
-            for (file, bits) in compilation.inputs.files.iter().zip(&mut resolutions) {
-                for (symbol, bits) in file.symbols.iter().zip(bits) {
-                    if redefined.contains(symbol.name.as_ref()) {
-                        *bits = if symbol.flags & 16 != 0 { *bits | 8 } else { (*bits & !4) | 8 };
-                    }
-                }
-            }
+            native::redefine(&compilation.inputs.files, &request.lists.interposable, &mut resolutions);
         }
-        compilation.finish(&resolutions, warnings, None)
+        let asked = Asked::new(request, self.modules.iter().map(|module| module.bytes), comdats, resolutions);
+        if let Some(said) = last.again(&asked, &compilation.inputs.files) {
+            warnings.extend_from_slice(said);
+            return Ok(None);
+        }
+        let earlier = warnings.len();
+        let (tasks, printed) = compilation.finish(&asked.resolutions, warnings, None)?;
+        last.set(asked, warnings[earlier..].to_vec(), printed);
+        Ok(Some(tasks))
     }
 }
 
@@ -228,7 +233,7 @@ impl Compilation<'_> {
         resolutions: &[Vec<u8>],
         warnings: &mut Vec<String>,
         log: Option<&mut Vec<u8>>,
-    ) -> Result<super::Tasks> {
+    ) -> Result<(super::Tasks, bool)> {
         self.inputs.compile(self.request, resolutions, warnings, log)
     }
     /// `used` names stay visible beside the request's. Warnings go to `log`.

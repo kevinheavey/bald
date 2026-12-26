@@ -4264,6 +4264,7 @@ dependencies = [
  "bald-llvm-lto-bridge",
  "bald-llvm-lto-capi",
  "bald-llvm-lto-core",
+ "bald-llvm-lto-policy",
  "bald-llvm-lto-types",
  "bald-lto-built",
 ]
@@ -4280,6 +4281,7 @@ dependencies = [
  "bald-llvm-locate",
  "bald-llvm-lto-bridge",
  "bald-llvm-lto-core",
+ "bald-llvm-lto-policy",
  "bald-llvm-lto-types",
  "bald-lto-build-lib",
  "bald-lto-built",

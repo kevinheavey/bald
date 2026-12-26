@@ -3,7 +3,7 @@ pub type Tasks = BTreeMap<bald_llvm_lto_types::TaskId, Vec<u8>>;
 mod abi;
 mod comdat;
 mod inputs;
-use bald_llvm_lto_policy::{native, resolution};
+use bald_llvm_lto_policy::{last::Last, native, resolution};
 mod orchestration;
 use anyhow::Result;
 use bald_dynamic_library::exports::{RuntimeString, callback_parts};
@@ -175,13 +175,21 @@ impl Compiler {
     }
     /// LLVM must already be configured through the same Session/libLTO runtime.
     pub fn run(&self, request: EncodedRequest<'_>) -> Result<Vec<Vec<u8>>> {
-        Ok(self.run_tasks(request, None)?.into_values().collect())
+        Ok(self.run_after(request, None, &mut Last::default())?.unwrap_or_default().into_values().collect())
     }
-    pub fn run_tasks<'a>(&self, request: EncodedRequest<'_>, select: Option<&'a mut Select<'a>>) -> Result<Tasks> {
+    /// `None` if LLVM would make what it made for `last`, of the same `Session`.
+    /// Otherwise `last` becomes this compilation.
+    pub fn run_after<'a>(
+        &self,
+        request: EncodedRequest<'_>,
+        select: Option<&'a mut Select<'a>>,
+        last: &mut Last,
+    ) -> Result<Option<Tasks>> {
         let _operation = bald_llvm_lto_core::runtime::operation();
         let decoded = bald_lto_request::decode::decode(&request.payload)?;
         let mut warnings = Vec::new();
-        let tasks = orchestration::Batch::new(&decoded, request.modules)?.compile(&self.helper, select, &mut warnings);
+        let batch = orchestration::Batch::new(&decoded, request.modules)?;
+        let tasks = batch.compile(&self.helper, select, &mut warnings, last);
         self.warnings.borrow_mut().append(&mut warnings);
         tasks
     }

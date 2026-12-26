@@ -22,6 +22,7 @@ use bald_llvm_lto_bridge::{Compiler, Select};
 use bald_llvm_lto_core::{
     LTO_SYMBOL_DEFINITION_MASK, LTO_SYMBOL_DEFINITION_UNDEFINED, LTO_SYMBOL_DEFINITION_WEAKUNDEF, Lib, Module,
 };
+use bald_llvm_lto_policy::last::Last;
 use bald_llvm_lto_types::{CompileOptions, ModuleMetadata, NativeSymbols, Resolutions};
 use native::{NativeInput, NativeLink};
 use std::cell::{Ref, RefCell};
@@ -83,7 +84,8 @@ impl Session {
         native_symbols: NativeSymbols<'_>,
         options: CompileOptions<'_>,
         select: Option<&'a mut Select<'a>>,
-    ) -> Result<Vec<Vec<u8>>> {
+        last: Option<&mut Last>,
+    ) -> Result<Option<Vec<Vec<u8>>>> {
         self.configure(options)?;
         let compiler = self.helper(helper)?;
         // Index files are written beside the inputs they are named after.
@@ -156,6 +158,7 @@ impl Session {
             },
             native_symbols,
             select,
+            last,
         )
     }
     pub fn open(path: &Path) -> Result<Self> {

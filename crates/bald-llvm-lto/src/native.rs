@@ -1,5 +1,5 @@
 use super::{
-    CompileOptions, LTO_SYMBOL_DEFINITION_MASK, LTO_SYMBOL_DEFINITION_UNDEFINED, LTO_SYMBOL_DEFINITION_WEAKUNDEF,
+    CompileOptions, LTO_SYMBOL_DEFINITION_MASK, LTO_SYMBOL_DEFINITION_UNDEFINED, LTO_SYMBOL_DEFINITION_WEAKUNDEF, Last,
     Module, ModuleMetadata, ModuleSymbolKind, NativeSymbols, Path, Result, Select, Session, adapter,
 };
 
@@ -183,18 +183,21 @@ impl<'session, 'input> NativeLink<'session, 'input> {
     }
 
     /// The COFF helper preserves native COMDAT choices until object-format linking.
+    /// `None` if the objects would be those of `last`; see `Compiler::run_after`.
     pub fn compile_selected<'a>(
         &mut self,
         helper: &Path,
         native_symbols: NativeSymbols<'_>,
         select: &'a mut Select<'a>,
-    ) -> Result<Vec<Vec<u8>>> {
+        last: Option<&mut Last>,
+    ) -> Result<Option<Vec<Vec<u8>>>> {
         self.session.compile_native::<false>(
             helper,
             (&self.modules, &self.names, &self.adapter),
             native_symbols,
             self.options,
             Some(select),
+            last,
         )
     }
     /// Compile through libLTO's own code generators, keeping `preserve` and
@@ -207,17 +210,20 @@ impl<'session, 'input> NativeLink<'session, 'input> {
         let modules = self.inputs.iter().map(metadata).collect::<Result<Vec<_>>>()?;
         bald_llvm_lto_capi::compile(&self.session.lib, &modules, preserve, self.options, policy)
     }
+    /// `None` if the objects would be those of `last`; see `Compiler::run_after`.
     pub fn compile_adapter<const PIC: bool>(
         &mut self,
         helper: &Path,
         native_symbols: NativeSymbols<'_>,
-    ) -> Result<Vec<Vec<u8>>> {
+        last: Option<&mut Last>,
+    ) -> Result<Option<Vec<Vec<u8>>>> {
         self.session.compile_native::<PIC>(
             helper,
             (&self.modules, &self.names, &self.adapter),
             native_symbols,
             self.options,
             None,
+            last,
         )
     }
 }

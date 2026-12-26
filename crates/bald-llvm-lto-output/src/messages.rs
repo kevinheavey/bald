@@ -19,6 +19,8 @@ pub struct Messages {
     pub warnings: Vec<String>,
     /// Takes what else would go to stderr.
     pub log: Option<Vec<u8>>,
+    /// Whether anything went to `log` or stderr.
+    pub said: bool,
 }
 impl Messages {
     /// Take a diagnostic by its callback kind: 3 is an error, 4 a warning.
@@ -35,6 +37,7 @@ impl Messages {
         }
     }
     fn say(&mut self, line: &str) {
+        self.said = true;
         let _ = match &mut self.log {
             Some(log) => writeln!(log, "{line}"),
             None => writeln!(std::io::stderr().lock(), "{line}"),

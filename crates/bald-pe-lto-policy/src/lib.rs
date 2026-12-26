@@ -201,7 +201,7 @@ pub struct Unresolved<'a> {
 /// code generation).
 pub fn undefined_after_codegen(
     undefined: &[(Vec<u8>, String)],
-    generated: &[Vec<u8>],
+    generated: &[&[u8]],
     (unresolved, machine): (&Unresolved<'_>, u16),
 ) -> Result<()> {
     if undefined.is_empty() {

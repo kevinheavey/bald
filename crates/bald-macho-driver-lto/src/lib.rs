@@ -294,11 +294,12 @@ pub fn run_lto<'link>(
                         visible: &visible,
                         interposable: &interposable,
                     },
+                    None,
                 ),
                 // Keep native definitions external for final arbitration.
                 None => {
                     let keep = visible.iter().chain(&native);
-                    compilation.compile_liblto(&keep.map(|name| name.as_bytes()).collect::<Vec<_>>())
+                    compilation.compile_liblto(&keep.map(|name| name.as_bytes()).collect::<Vec<_>>()).map(Some)
                 }
             }
             .map_err(|error| {
@@ -316,6 +317,7 @@ pub fn run_lto<'link>(
                 });
                 named.flatten().unwrap_or(error)
             })?
+            .unwrap_or_default()
         };
         for warning in lto.take_warnings() {
             diagnostics.warn(format_args!("{warning}"));
