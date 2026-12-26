@@ -748,6 +748,21 @@ def undefined(bench):
     renamed.symlink_to(bench.linkers["bald"])
     Path("twice.s").write_text('.globl _start\n_start: ret\n nop\n.section .note.GNU-stack,"",@progbits\n')
     run("as", "twice.s", "-o", "twice.o")
+    # A name that only a section outside memory uses counts like any other in GNU ld, but not in LLD. Stripping takes debug information away.
+    tail = '.section .note.GNU-stack,"",@progbits\n'
+    for name, section in (("debug", '.debug_foo,"",@progbits'), ("other", '.other,"",@progbits'), ("weak", '.debug_foo,"",@progbits')):
+        Path(f"{name}.s").write_text(f'.globl _start\n_start: ret\n{".weak missing" if name == "weak" else ""}\n.section {section}\n.quad missing\n'+tail)
+        run("as", f"{name}.s", "-o", f"{name}.o")
+        table = [(o, allowed, None) for o, allowed in UNDEFINED] + [("-s", False, True), ("-S", False, True), ("--gc-sections", False, None), ("--defsym=missing=1", True, None)]
+        for options, allowed, stripped in table:
+            allowed = allowed or name == "weak" or name == "debug" and stripped is not None
+            # GNU ld collects such a section, unless it is debug information. Bald still refuses the name.
+            gone = options == "--gc-sections" and name == "other"
+            for linker in (bench.linkers["reference"], bench.linkers["gnu"], *([] if gone else [renamed])):
+                p = subprocess.run([linker, *options.split(), f"{name}.o", "-o", "loose"], text=True, capture_output=True, timeout=30)
+                require((p.returncode == 0) == (allowed or gone), (linker, name, options, p.stdout+p.stderr))
+        run(bench.linkers["reference"], "--flavor=ld.lld", f"{name}.o", "-o", "loose")
+        run(bench.linkers["lld"], f"{name}.o", "-o", "loose")
     for who in (bench.linkers["reference"], bench.linkers["gnu"], renamed):
         for options, missing, twice in HUSHED:
             for allowed, files in ((missing, ["loose.o"]), (twice, ["small.o", "twice.o"])):

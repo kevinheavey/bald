@@ -231,15 +231,25 @@ private def objects [Disk m] (path : String) : m (List ByteArray) := do
     return ((← CoreLink.Archive.load path b).toList.map (·.data)).filter SystemLink.isElf
   else return if SystemLink.isElf b then [b] else []
 
+/-- Whether a section outside memory, such as debug information, refers to a name that no file defines. -/
+private def unnamed (files : List ByteArray) : Bool :=
+  let infos := files.filterMap fun b => (Relr.Elf.Objects.readInfoAs 8 1 b).toOption.map (b,·)
+  let names := (infos.flatMap fun (_,f) => f.symbols.toList).filter fun s => s.binding != 0
+  let defined := Std.HashSet.ofList ((names.filter (·.sect != 0)).map (·.name))
+  (names.any fun s => s.binding == 1 && s.sect == 0 && !defined.contains s.name) && infos.any fun (b,f) =>
+    f.sections.any fun r => r.kind == 4 && (f.sections[r.info]?).any (·.flags &&& 2 == 0) && (List.range (r.size/24)).any fun i =>
+      (f.symbols[(StaticRelocations.row b (r.start+24*i)).symbol]?).any fun s => s.binding == 1 && s.sect == 0 && !defined.contains s.name
+
 /-- The freestanding stages know default and hidden thread-local names, and look for each definition even if only dead code uses it.
-They also keep a definition of a name that GNU ld's default script assigns. -/
+They also keep a definition of a name that GNU ld's default script assigns, and don't look for names that only unloaded sections use. -/
 private def odd (lld : Bool) (files : List ByteArray) : Bool :=
   let infos := files.filterMap fun b => (Relr.Elf.Objects.readInfoAs 8 1 b).toOption
   let names := infos.flatMap fun f => f.symbols.toList.filter fun s => s.kind == 6 && s.binding != 0
   let assigned := SystemLink.Resolved.assignedNames.map SystemLink.letters
   let defined := Std.HashSet.ofList ((names.filter (·.sect != 0)).map (·.name))
   (names.any fun s => !LinkObjects.tlsBinding s || s.sect == 0 && !defined.contains s.name) ||
-    !lld && infos.any fun f => f.symbols.any fun s => s.binding != 0 && s.sect != 0 && assigned.contains s.name
+    (!lld && infos.any fun f => f.symbols.any fun s => s.binding != 0 && s.sect != 0 && assigned.contains s.name) ||
+    !lld && unnamed files
 
 /-- Whether a file has a table for stack traces, which the freestanding stages don't join, or a note outside memory with
 references, which they don't read. -/
