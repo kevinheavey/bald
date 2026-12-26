@@ -114,7 +114,7 @@ Everything that was begun has landed or is replaced. Only `claude/stream-119-sea
 1. **LLD mode in the claim.** [The claim](link-claim.md) is about GNU mode, but Bald follows LLD unless it's called `ld.bfd` or gets `--flavor ld.bfd`.
 2. **Finished proofs under the one claim.** The proofs of streams 79 to 90 about Bald end in [the intermediate form](claim-stages.md#freestanding-links) for freestanding links.
    Stage by stage, state them for `Means`. Reading objects (79) should be the easiest.
-3. **`Different`,** the last accepted assumption beyond Lean's own: name the type in the `Zeroable` instance, as planned under [stream 121](#stream-121-shared-libraries-as-inputs).
+3. **Reader agreement.** The [stream 121](#stream-121-shared-libraries-as-inputs) witnesses now distinguish equal-sized records by tag. Connect the remaining foreign reader contracts to production.
 4. **Examples** for the theorems that have none, so that nobody proves something vacuous.
 
 Check these first:
@@ -1472,6 +1472,16 @@ fork now translates most of what they use, including closures that hold borrows.
 | 89 | Headers, symbol tables and the written file | **Finished.** [The theorem](aeneas.md#headers-of-an-ordinary-elf-file) and [what it assumes](#stream-10-rust-equivalence). Its part of `Faithful.apart` is `HeaderStage.leaves`: these writers change only `headerZone` and the end of the file |
 | 90 | From arguments to the inputs and options of a link | `bald-args-parser`, `bald-args-build-elf`, then `bald-elf-driver-inputs` |
 
+[plain_complete](../verification/aeneas/ParsePlain.lean) proves keyless GNU object success or `Unfit` on a 64-bit host
+for the plain section domain without `QuietContents`. The [controls](../verification/aeneas/ParsePlainCases.lean)
+cover both compression markers, stabs, truncation and bad names. Discharge the relocation reader's `Quiet.stream`
+and `Blames` assumptions and connect the foreign contracts and parser wrapper to the caller.
+
+[CacheAnswers](../verification/aeneas/CacheAnswers.lean) traces unchanged hits for the actual usable key through
+earlier records to the three returned tables. [object_step](../verification/aeneas/CacheAnswersObject.lean) supplies
+the history step. The general `CacheJoin` claim still needs the caller's key, dispatch, index provenance and `OneFile`.
+Prove persistence and handle patched records.
+
 Some streams have a second statement, about how the [driver](aeneas.md#the-elf-driver) mixes the stages: `Faithful.overlap` for
 82, and `Faithful.apart` for 87 to 89 together.
 [DriverMarks.overlap](../verification/DriverMarks.lean) proves the equality, including failures, from staged marking facts.
@@ -2500,28 +2510,14 @@ There is one other case: the record is the definition of a version of that file,
 give itself (`Outlook.supplied`), and for any order of the list. Stream 122 joins it with `Request.Chooses.provider`.
 
 **The assumptions below don't contradict each other.** [claim_holds](../verification/aeneas/DsoModel.lean) proves the claim in a world where all of them hold: the functions outside
-of the translation do there what the assumptions say. It needs a computer with 64 bits, and that Lean's types of the records are different (`Different`). Lean cannot decide the
-latter for two structures of the same size, such as the file header and a section header.
+of the translation do there what the assumptions say. The claim uses a 64-bit host.
 
-**Planned: no more `Different`** (121, with 79 for its example and 75 for the script). The world picks the reading of `try_cast_slice` by the type alone. If each trait instance named its type, one function
-could read two structures of the same size in two ways, also if Lean took them for one type. In a small file outside of Bald this worked, with one field and a tactic:
-
-```lean
-def Tag (_ : Type) := String
-elab "type_name" : tactic => do
-  let goal ← getMainGoal
-  match (← whnfR (← goal.getType)).getAppArgs[0]!.getAppFn with
-  | .const n _ => goal.assign (toExpr n.toString)
-  | _ => throwError "no name"
-structure Zeroable (Self : Type) where
-  tag : Tag Self := by type_name
-```
-
-- Aeneas writes `Zeroable Ehdr := {}`, so the instances stay as they are and get the name. `AnyBitPattern.Blanket` hands it on to the cast. `check-crates-aeneas.py` would add the field to
-  `bytemuck.zeroable.Zeroable`. The step for `zeroed` there already changes generated structures.
-- The tactic has to refuse types with parameters and must not unfold names. The script has to fail if a type gets no name or two types get one, with a test for a wrong name.
-- `DsoModel` and `ObjectModel` then ask for the type and its name together, so that a wrong name proves nothing false.
-- `size_of` gets no instance. For it, types of different sizes are different because they have different numbers of values, which can be proved.
+[The extraction script](../scripts/check-crates-aeneas.py) adds a tag to each concrete `Zeroable` instance in the
+dynamic and object readers. It checks the printed type against the instance owner and rejects duplicate or missing
+tags. [DsoModel](../verification/aeneas/DsoModel.lean) and [ObjectModel](../verification/aeneas/ObjectModel.lean)
+check both the type and the tag from the generated `AnyBitPattern` instance. This permits distinct reads of equal-sized
+records without a type separation premise. For `size_of`, [RecordSize.unique](../verification/aeneas/RecordSize.lean)
+uses the number of values in a record to determine its byte size.
 
 **None of the theorems is empty.** [DsoWitness](../verification/aeneas/DsoWitness.lean) has a library of 392 bytes with one symbol. It is `intact` and `tidy`, the reference reads it, and in that world
 Bald's parser accepts it, both read the same (`sample_read`), and `first_definition` finds the symbol (`sample_found`). A second library of 488 bytes also has a `.gnu.hash`

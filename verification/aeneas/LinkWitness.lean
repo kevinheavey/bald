@@ -501,15 +501,15 @@ theorem Example.by_hand_holds : ∃ (a a' : around.Around (σ := World)) (gs' : 
     gs'.val[0]? = some g' ∧ g'.def = .Dynamic source (importType (record d)) d.size false ∧ source.val = 1 ∧ Of u _root_.bald_dynamic.sampleFile d 0 :=
   Example.library_holds _root_.bald_dynamic.ByHand.looks
 
-/-- The same with the library as Bald's parser reads it, if types of equal size aren't confused. -/
-theorem Example.same_library_holds (wide : System.Platform.numBits = 64) (different : _root_.bald_dynamic.Different) (par storage) :
+/-- The same with the library as Bald's parser reads it. -/
+theorem Example.same_library_holds (wide : System.Platform.numBits = 64) (par storage) :
     ∃ (u : Lib Outer) (b fallback : Slice Std.U8) (a a' : around.Around (σ := World)) (gs' : Slice (Global (σ := World))) (out' : bald_resolve_shard_state.UndefinedClassification) (g' : Global (σ := World)) (d : Found) (source : Std.U32),
       LinkBytes.bytes b.val = _root_.bald_dynamic.sample ∧
       _root_.bald_dynamic.SharedObject.parse_with_policy (σ := Outer) par storage "t" fallback b false false = ok (.Ok u) ∧
       around.Around.new default (input u) names (.from [] (by simp)) = ok a ∧
       bind.bind_all real rules a (.from [wanted] (by simp; scalar_tac)) (.from [0#usize] (by simp; scalar_tac)) nothing = ok (gs',out',a') ∧
       gs'.val[0]? = some g' ∧ g'.def = .Dynamic source (importType (record d)) d.size false ∧ source.val = 1 ∧ Of u _root_.bald_dynamic.sampleFile d 0 := by
-  obtain ⟨u,b,fallback,is,parsed,_,looks⟩ := _root_.bald_dynamic.sample_read wide different par storage
+  obtain ⟨u,b,fallback,is,parsed,_,looks⟩ := _root_.bald_dynamic.sample_read wide par storage
   obtain ⟨a,a',gs',out',g',d,source,rest⟩ := Example.library_holds looks
   exact ⟨u,b,fallback,a,a',gs',out',g',d,source,is,parsed,rest⟩
 

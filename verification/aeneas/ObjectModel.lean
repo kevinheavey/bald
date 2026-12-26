@@ -1,9 +1,10 @@
+import RecordSize
 import ObjectParses
 
 /-! The assumptions about the functions outside the object parser's translation don't contradict each other: here is a world in which all of them hold.
 
-Lean cannot decide whether two structures with fields of the same sizes are the same type. If `Shdr` were `Ehdr`, one cast would have to read bytes in
-two ways. So this world needs that the record types are different (`Different`). -/
+The cast sees a type and its Zeroable name. Only the type reaches `size_of`, where the
+number of possible values already determines the size. -/
 open Aeneas Aeneas.Std Result
 open Stub (unsigned field)
 open ParseRun (same)
@@ -14,15 +15,37 @@ set_option maxRecDepth 8192
 /-- What the assumptions say about reading a type from bytes: its size, and when bytes hold a value. -/
 structure Record where
   type : Type
+  pod : bytemuck.pod.Pod type
   size : Nat
   reads : List Std.U8 → type → Prop
 
-/-- The types that the parser reads from the file. -/
-def fileRecords : List Record := [⟨bald_elf_abi.Ehdr,64,EhdrOf⟩,⟨bald_elf_abi.Shdr,64,ShdrOf⟩,⟨bald_elf_abi.Sym,24,SymOf⟩,⟨bald_elf_abi.Rela,24,RelaOf⟩,
-  ⟨Std.U32,4,fun l x => x.val = unsigned l⟩]
+def Record.tag (e : Record) : String :=
+  (bytemuck.anybitpattern.AnyBitPattern.Blanket e.pod).zeroableZeroableInst.tag
 
-/-- No two of the types are the same, and none is a byte. -/
-def Different : Prop := (Std.U8 :: fileRecords.map (·.type)).Nodup
+def recEhdr : Record := ⟨bald_elf_abi.Ehdr,bald_elf_abi.Ehdr.Insts.BytemuckPodPod,64,EhdrOf⟩
+def recShdr : Record := ⟨bald_elf_abi.Shdr,bald_elf_abi.Shdr.Insts.BytemuckPodPod,64,ShdrOf⟩
+def recSym : Record := ⟨bald_elf_abi.Sym,bald_elf_abi.Sym.Insts.BytemuckPodPod,24,SymOf⟩
+def recRela : Record := ⟨bald_elf_abi.Rela,bald_elf_abi.Rela.Insts.BytemuckPodPod,24,RelaOf⟩
+def recU32 : Record := ⟨Std.U32,U32.Insts.BytemuckPodPod,4,fun l x => x.val = unsigned l⟩
+
+def fileRecords : List Record := [recEhdr, recShdr, recSym, recRela, recU32]
+
+/-- Check the actual blanket implementations, independently of the generator. -/
+theorem record_tags : fileRecords.map Record.tag =
+    ["bald_elf_abi.Ehdr", "bald_elf_abi.Shdr", "bald_elf_abi.Sym", "bald_elf_abi.Rela", "Std.U32"] := rfl
+
+theorem record_unique {e e' : Record} (m : e ∈ fileRecords) (m' : e' ∈ fileRecords) (tag : e'.tag = e.tag) : e' = e := by
+  have distinct : (fileRecords.map Record.tag).Nodup := by rw [record_tags]; decide
+  exact List.inj_on_of_nodup_map distinct m' m tag
+
+theorem sizes {e : Record} (m : e ∈ fileRecords) : RecordSize.Fits e.type e.size := by
+  simp only [fileRecords,List.mem_cons,List.not_mem_nil,or_false] at m
+  rcases m with rfl | rfl | rfl | rfl | rfl
+  · count_fields a,b,c,d,e,f,g,h,i,j,k,l,m,n
+  · count_fields a,b,c,d,e,f,g,h,i,j
+  · count_fields a,b,c,d,e,f
+  · count_fields a,b,c
+  · exact ⟨RecordSize.Count.index (T := Std.U32)⟩
 
 /-! # Functions with a given result -/
 
@@ -41,16 +64,20 @@ theorem pick_some {α : Type} {P : α → Prop} (h : ∃ x, P x) : Returns (pick
   unfold pick
   rw [dite_eq_left h]
 
-/-- Bytes hold these values, whichever record has the type. -/
-def Holds {T : Type} (s : List Std.U8) (t : List T) : Prop := ∀ e ∈ fileRecords, ∀ h : e.type = T, Rows e.size (fun l x => e.reads l (cast h.symm x)) s t
+def Known (T : Type) (tag : String) : Prop := ∃ e ∈ fileRecords, e.tag = tag ∧ e.type = T
+
+/-- Check both the target type and the dictionary name before interpreting its values. -/
+def Holds {T : Type} (tag : String) (s : List Std.U8) (t : List T) : Prop :=
+  (Known T tag ∨ t = []) ∧
+  ∀ e ∈ fileRecords, e.tag = tag → ∀ h : e.type = T, Rows e.size (fun l x => e.reads l (cast h.symm x)) s t
 
 /-- What a cast gives: the values that bytes hold, and words as they are. -/
-def Same {A T : Type} (s : Slice A) (t : Slice T) : Prop :=
-  (∀ h : A = Std.U8, Holds (s.val.map (cast h)) t.val) ∧ ∀ (h : A = Std.U32) (h' : T = Std.U32), t.val.map (cast h') = s.val.map (cast h)
+def Same {A T : Type} (tag : String) (s : Slice A) (t : Slice T) : Prop :=
+  (∀ h : A = Std.U8, Holds tag (s.val.map (cast h)) t.val) ∧ ∀ (h : A = Std.U32) (h' : T = Std.U32), t.val.map (cast h') = s.val.map (cast h)
 
 open Classical in
-noncomputable def triedOf {A T : Type} (s : Slice A) : Result (core.result.Result (Slice T) bytemuck.PodCastError) :=
-  if h : ∃ t : Slice T, Same s t then ok (.Ok h.choose) else ok (.Err .SizeMismatch)
+noncomputable def triedOf {A T : Type} (tag : String) (s : Slice A) : Result (core.result.Result (Slice T) bytemuck.PodCastError) :=
+  if h : Known T tag ∧ ∃ t : Slice T, Same tag s t then ok (.Ok h.2.choose) else ok (.Err .SizeMismatch)
 
 /-- The decoder of this world makes zeros. -/
 noncomputable def decodeOf (s : bald_input_decompress.Stream) : Result (core.result.Result (alloc.vec.Vec Std.U8) anyhow.Error) :=
@@ -77,8 +104,8 @@ noncomputable instance : Calls World := by
     | exact fun {T} _ => pointerOf T
     | exact fun T => cellOf T
     | exact fun s => decodeOf s
-    | exact fun _ _ s => triedOf s
-    | exact fun _ _ s => pick (Same s)
+    | exact fun _ pattern s => triedOf pattern.zeroableZeroableInst.tag s
+    | exact fun _ pattern s => pick (Same pattern.zeroableZeroableInst.tag s)
     | exact fun o _ => ok o
     | (intros; exact ok false)
     | (intros; exact ok ())
@@ -94,39 +121,34 @@ noncomputable instance : Calls World := by
 
 /-! # Reading types from bytes -/
 
-theorem record_unique (different : Different) {e e' : Record} (m : e ∈ fileRecords) (m' : e' ∈ fileRecords) (same : e'.type = e.type) : e' = e :=
-  List.inj_on_of_nodup_map (List.nodup_cons.mp different).2 m' m same
+theorem word_byte : Std.U32 ≠ Std.U8 := fun h =>
+  absurd (RecordSize.unique (sizes (e := recU32) (by simp [fileRecords]))
+    (show RecordSize.Fits Std.U8 1 from ⟨RecordSize.Count.index⟩) h) (by decide)
 
-theorem no_byte (different : Different) {e : Record} (m : e ∈ fileRecords) : e.type ≠ Std.U8 := fun is =>
-  (List.nodup_cons.mp different).1 (is ▸ List.mem_map_of_mem m)
-
-theorem word_byte (different : Different) : Std.U32 ≠ Std.U8 :=
-  no_byte different (e := ⟨Std.U32,4,fun l (x : Std.U32) => x.val = unsigned l⟩) (by simp [fileRecords])
-
-theorem sizes_exist (different : Different) (T : Type) : ∃ n : Std.Usize, ∀ e ∈ fileRecords, e.type = T → n.val = e.size := by
+theorem sizes_exist (T : Type) : ∃ n : Std.Usize, ∀ e ∈ fileRecords, e.type = T → n.val = e.size := by
   by_cases h : ∃ e ∈ fileRecords, e.type = T
   · obtain ⟨e,m,rfl⟩ := h
     have small : e.size ≤ 64 := by
       simp only [fileRecords,List.mem_cons,List.not_mem_nil,or_false] at m
       rcases m with rfl | rfl | rfl | rfl | rfl <;> decide
-    exact ⟨.ofNatCore e.size (by scalar_tac),fun e' m' same => by rw [record_unique different m m' same]; rfl⟩
+    exact ⟨.ofNatCore e.size (by scalar_tac),fun e' m' same => RecordSize.unique (sizes m) (sizes m') same.symm⟩
   · exact ⟨0#usize,fun e m is => absurd ⟨e,m,is⟩ h⟩
 
-theorem byte_holds {T : Type} {s : Slice Std.U8} {t : Slice T} (h : Same s t) : Holds s.val t.val := by
+theorem byte_holds {tag : String} {T : Type} {s : Slice Std.U8} {t : Slice T} (h : Same tag s t) : Holds tag s.val t.val := by
   have := h.1 rfl
   rwa [show s.val.map (cast rfl) = s.val from List.map_id _] at this
 
-theorem casts_law (e : Record) (m : e ∈ fileRecords) (pod : bytemuck.pod.Pod e.type) : Casts World pod e.size e.reads where
+theorem casts_law (e : Record) (m : e ∈ fileRecords) : Casts World e.pod e.size e.reads where
   size _ h := pick_ok (P := fun m : Std.Usize => ∀ e' ∈ fileRecords, e'.type = e.type → m.val = e'.size) h e m rfl
   tried s t h := by
-    change triedOf s = _ at h
+    change triedOf e.tag s = _ at h
     unfold triedOf at h
     split at h
     · rename_i found
       cases same h
-      exact byte_holds found.choose_spec e m rfl
+      exact (byte_holds found.2.choose_spec).2 e m rfl rfl
     · cases same h
-  cast _ _ h := byte_holds (pick_ok h) e m rfl
+  cast _ _ h := (byte_holds (pick_ok h)).2 e m rfl rfl
 
 theorem below (l : List Std.U8) : unsigned l < 256^l.length := by
   induction l with
@@ -149,7 +171,7 @@ theorem shapes (e : Record) (m : e ∈ fileRecords) (l : List Std.U8) (long : l.
   rcases m with rfl | rfl | rfl | rfl | rfl
   · obtain ⟨a,a_⟩ := word (ty := .U16) l 16 2 rfl
     obtain ⟨b,b_⟩ := word (ty := .U16) l 18 2 rfl
-    exact ⟨⟨Array.make 16#usize (field l 0 16) (by simp [field]; dsimp only at long; omega),a,b,0#u32,0#u64,0#u64,0#u64,0#u32,0#u16,0#u16,0#u16,0#u16,0#u16,0#u16⟩,⟨by simp,a_,b_⟩⟩
+    exact ⟨⟨Array.make 16#usize (field l 0 16) (by simp [field]; change l.length = 64 at long; omega),a,b,0#u32,0#u64,0#u64,0#u64,0#u32,0#u16,0#u16,0#u16,0#u16,0#u16,0#u16⟩,⟨by simp,a_,b_⟩⟩
   · obtain ⟨a,a_⟩ := word (ty := .U32) l 0 4 rfl
     obtain ⟨b,b_⟩ := word (ty := .U32) l 4 4 rfl
     obtain ⟨c,c_⟩ := word (ty := .U64) l 8 8 rfl
@@ -173,13 +195,15 @@ theorem shapes (e : Record) (m : e ∈ fileRecords) (l : List Std.U8) (long : l.
     exact ⟨⟨a,b,⟨c.bv⟩⟩,⟨a_,b_,c_⟩⟩
   · obtain ⟨a,a_⟩ := word (ty := .U32) l 0 4 rfl
     refine ⟨a,a_.trans ?_⟩
-    rw [field,List.drop_zero,List.take_of_length_le (by dsimp only at long; omega)]
+    rw [field,List.drop_zero,List.take_of_length_le (by change l.length = 4 at long; omega)]
 
-/-- Whole records can be read. A type that is no record can always be read, as an empty table. -/
-theorem casts_exist (different : Different) {T : Type} (s : Slice Std.U8) (whole : ∀ e ∈ fileRecords, e.type = T → e.size ∣ s.val.length) : ∃ t : Slice T, Same s t := by
-  have second {t : Slice T} : ∀ (h : Std.U8 = Std.U32) (h' : T = Std.U32), t.val.map (cast h') = s.val.map (cast h) := fun h => absurd h.symm (word_byte different)
-  by_cases known : ∃ e ∈ fileRecords, e.type = T
-  · obtain ⟨e,m,rfl⟩ := known
+/-- Whole records can be read. Quiet.cast also asks for a return value for an
+arbitrary Pod. An unrecognized pair gets an empty table as a witness, with no
+layout law. The fallible cast rejects such pairs. -/
+theorem casts_exist {T : Type} {tag : String} (s : Slice Std.U8) (whole : ∀ e ∈ fileRecords, e.type = T → e.size ∣ s.val.length) : ∃ t : Slice T, Same tag s t := by
+  have second {t : Slice T} : ∀ (h : Std.U8 = Std.U32) (h' : T = Std.U32), t.val.map (cast h') = s.val.map (cast h) := fun h => absurd h.symm word_byte
+  by_cases known : Known T tag
+  · obtain ⟨e,m,rfl,rfl⟩ := known
     have positive : 0 < e.size := by
       simp only [fileRecords,List.mem_cons,List.not_mem_nil,or_false] at m
       rcases m with rfl | rfl | rfl | rfl | rfl <;> decide
@@ -197,38 +221,48 @@ theorem casts_exist (different : Different) {T : Type} (s : Slice Std.U8) (whole
       have : k ≤ e.size*k := Nat.le_mul_of_pos_left _ positive
       omega
     refine ⟨.from (List.ofFn f) few,fun h => ?_,second⟩
-    intro e' m' same
-    obtain rfl := record_unique different m m' same
+    refine ⟨.inl ⟨e,m,rfl,rfl⟩,?_⟩
+    intro e' m' tag same
+    obtain rfl := record_unique m m' tag
     rw [Slice.from_val,show s.val.map (cast h) = s.val from List.map_id _]
     refine ⟨by rw [List.length_ofFn,k_,Nat.mul_comm],fun i x at_ => ?_⟩
     rw [List.getElem?_ofFn] at at_
     split at at_
     · rename_i h; cases at_; exact read ⟨i,h⟩
     · cases at_
-  · exact ⟨.from [] (by simp),fun _ e m is => absurd ⟨e,m,is⟩ known,second⟩
+  · refine ⟨.from [] (by simp),fun _ => ⟨.inr rfl,?_⟩,second⟩
+    intro e m tag eqType
+    exact absurd ⟨e,m,tag,eqType⟩ known
 
 /-! # Each assumption -/
 
 theorem layouts : Layouts World where
-  ehdr := casts_law ⟨_,64,EhdrOf⟩ (by simp [fileRecords]) _
-  shdr := casts_law ⟨_,64,ShdrOf⟩ (by simp [fileRecords]) _
-  sym := casts_law ⟨_,24,SymOf⟩ (by simp [fileRecords]) _
-  word := casts_law ⟨Std.U32,4,fun l (x : Std.U32) => x.val = unsigned l⟩ (by simp [fileRecords]) _
+  ehdr := casts_law recEhdr (by simp [fileRecords])
+  shdr := casts_law recShdr (by simp [fileRecords])
+  sym := casts_law recSym (by simp [fileRecords])
+  word := casts_law recU32 (by simp [fileRecords])
 
-theorem relas : Casts World bald_elf_abi.Rela.Insts.BytemuckPodPod 24 RelaOf := casts_law ⟨_,24,RelaOf⟩ (by simp [fileRecords]) _
+theorem relas : Casts World bald_elf_abi.Rela.Insts.BytemuckPodPod 24 RelaOf := casts_law recRela (by simp [fileRecords])
 
 theorem ids : Ids World := by
   intro s t h
-  have := (pick_ok (P := Same s) h).2 rfl rfl
+  have := (pick_ok (P := Same bald_input_types.SectionId.Insts.BytemuckPodPod.zeroableZeroableInst.tag s) h).2 rfl rfl
   have id_ (l : List Std.U32) : l.map (cast rfl) = l := List.map_id _
   rw [id_,id_] at this
   rw [this]
 
-theorem tried_returns {A T : Type} (s : Slice A) : Returns (triedOf (T := T) s) := by
+theorem tried_known {A T : Type} {s : Slice A} {t : Slice T} {tag : String}
+    (h : triedOf tag s = ok (.Ok t)) : Known T tag := by
+  unfold triedOf at h
+  split at h
+  · rename_i found; exact found.1
+  · cases same h
+
+theorem tried_returns {tag : String} {A T : Type} (s : Slice A) : Returns (triedOf (T := T) tag s) := by
   unfold triedOf
   split <;> exact ⟨_,rfl⟩
 
-theorem quiet (different : Different) : Quiet World where
+theorem quiet : Quiet World where
   bald_input_name_NameHashContext_keys _ := ⟨_,rfl⟩
   bald_input_parse_groups_is_aligned _ := ⟨_,rfl⟩
   bald_input_parse_tables_advise_heap _ _ _ := ⟨_,rfl⟩
@@ -251,17 +285,19 @@ theorem quiet (different : Different) : Quiet World where
     unfold decodeOf
     split <;> exact ⟨_,rfl⟩
   relocation_threads := ⟨_,rfl⟩
-  size_of T := pick_some (sizes_exist different T)
+  size_of T := pick_some (sizes_exist T)
   try_cast _ s := tried_returns s
   cast {T} _ s whole := by
-    refine pick_some (casts_exist different s fun e m is => ?_)
-    obtain ⟨n,run⟩ := pick_some (sizes_exist different T)
+    refine pick_some (casts_exist s fun e m is => ?_)
+    obtain ⟨n,run⟩ := pick_some (sizes_exist T)
     have := whole n run
     rwa [pick_ok run e m is] at this
-  cast_ids s := pick_some ⟨s,fun h => absurd h (word_byte different),fun _ _ => rfl⟩
-  cast_symbols s := pick_some ⟨.from [] (by simp),fun h => absurd h (no_byte different (e := ⟨_,24,SymOf⟩) (by simp [fileRecords])),fun h =>
-    absurd (congrArg Record.size (record_unique different (e := ⟨Std.U32,4,fun l (x : Std.U32) => x.val = unsigned l⟩) (e' := ⟨bald_elf_abi.Sym,24,SymOf⟩)
-      (by simp [fileRecords]) (by simp [fileRecords]) h)) (by decide)⟩
+  cast_ids s := pick_some ⟨s,fun h => absurd h word_byte,fun _ _ => rfl⟩
+  cast_symbols s := by
+    have sym := sizes (e := recSym) (by simp [fileRecords])
+    have byte : RecordSize.Fits Std.U8 1 := ⟨RecordSize.Count.index⟩
+    exact pick_some ⟨.from [] (by simp),fun h => absurd (RecordSize.unique sym byte h) (by decide),fun h =>
+      absurd (RecordSize.unique sym (sizes (e := recU32) (by simp [fileRecords])) h) (by decide)⟩
 
 theorem quiet_tables : QuietTables World where
   slot := by
@@ -282,13 +318,14 @@ theorem quiet_contents : QuietContents World where
   workers := ⟨_,rfl⟩
   retain _ _ := ⟨_,rfl⟩
 
-theorem blames (wide : System.Platform.numBits = 64) (different : Different) : Blames World where
+theorem blames (wide : System.Platform.numBits = 64) : Blames World where
   whole {s _} h bad := by
-    change triedOf s = _ at h
+    change triedOf recRela.tag s = _ at h
     unfold triedOf at h
-    rw [dite_eq_left (casts_exist different s fun e m is => by
-      obtain rfl := record_unique different (e := ⟨_,24,RelaOf⟩) (by simp [fileRecords]) m is
-      exact Nat.dvd_of_mod_eq_zero bad)] at h
+    have known : Known bald_elf_abi.Rela recRela.tag := ⟨recRela,by simp [fileRecords],rfl,rfl⟩
+    rw [dite_eq_left (And.intro known (casts_exist (T := bald_elf_abi.Rela) (tag := recRela.tag) s fun e m is => by
+      rw [RecordSize.unique (sizes m) (sizes (e := recRela) (by simp [fileRecords])) is]
+      exact Nat.dvd_of_mod_eq_zero bad))] at h
     cases same h
   stream {s _} h sound := by
     change decodeOf s = _ at h
