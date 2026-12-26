@@ -115,6 +115,12 @@ All conditions of `Means` hold too, except for what a script decides instead:
 It leaves out INSERT, MEMORY, PHDRS, AT, NOLOAD and OVERLAY (`Plain`), and fill patterns. It says nothing about where a section goes that the script doesn't name: that can be anywhere, also in front of
 the first statement. With `--orphan-handling=error` the linker has to refuse such a link, which this statement doesn't say either.
 
+**Known gaps:** the statement accepts some wrong files. No theorem about Bald uses it, and the checker's search hides the first two, since it goes by section headers. Stream 129 repairs them next.
+
+- A run can have an empty section that is not in the file, with the name of one that the script has. Then `SIZEOF` of that name is 0 for what comes behind it.
+- Nothing says where tentative definitions and joined constants are, so they can be outside of the section that the script puts them in.
+- With `--gc-sections` and a script that doesn't keep `.eh_frame`, wrong unwind records are accepted, not only missing ones.
+
 `system_link_meaning_random.py` has random scripts from seed 5,000,000 on, and from 6,000,000 on also with data statements, `DATA_SEGMENT_ALIGN` and constants behind the
 data. It checks the files of GNU ld, Bald and the Lean linker. It also checks that a script with another address, order or gap refuses Bald's file, and that the script refuses files with a
 gap inside of `.data`, with data on the page of the constants, with only writable segments, and with another number in a data statement.
