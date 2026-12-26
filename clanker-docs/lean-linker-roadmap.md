@@ -1728,6 +1728,16 @@ still establish placement correspondence, geometry and serialized header evidenc
 
 [DriverFieldTransfer](../verification/aeneas/DriverFieldTransferSection.lean) carries one ordinary PC32 row through the translated x86 writer to the opened field given settled input, ordinary lookup, bounded share, signed reach, publication, target and loader facts. [Controls](../verification/aeneas/DriverFieldTransferControls.lean) test share bounds, displacement and stale bytes. The reference witness models empty deletion. Later writes, production scanning and slot assignment remain open.
 
+[DriverJobPair](../verification/DriverJobPair.lean) derives the interleaving of header and section stores from complete per-job histories for a checked static schedule on a fresh mapping. [Controls](../verification/DriverJobPairControls.lean) exercise switching and surviving slices.
+
+[DriverTwicePair](../verification/DriverTwicePairBind.lean) follows the stripped GNU clash pair through strict selection and early binding failure. The two inputs supply identical definitions. Production transfer needs reader and binding soundness.
+
+[DriverBudgetPair](../verification/DriverBudgetPair.lean) derives layout bounds from the decoded pair and AsksSystemFor given name allowances and at most four extra pieces of bounded size and alignment. [Controls](../verification/DriverBudgetPairControls.lean) check the PC32 measurements and an out-of-budget case.
+
+[DriverMissingPair](../verification/DriverMissingPair.lean) changes one caller byte from f to g and proves reference refusal independently of archive traversal. [Clash evidence](../verification/DriverMissingPairSelection.lean) requires NoMembers, checked executably on these objects. [Routed refusal](../verification/DriverMissingPairDiagnostic.lean) also needs diagnostic checks, faithful calls, threads and driver correspondence.
+
+[SystemExampleNumber](../verification/SystemExampleNumber.lean) builds candidate blocks in write order and checks each against the original lookup in the kernel. [SystemExampleOwn](../verification/SystemExampleOwn.lean) reuses one directory evaluation for both projections. The full sum and per-byte checks remain in place.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
