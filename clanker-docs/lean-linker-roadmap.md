@@ -124,7 +124,6 @@ Smaller points that no stream has listed:
 
 - In LLD mode, Bald reads `.eh_frame.*` as unwind records, LLD only `.eh_frame`. The name test is in `bald-input-types` and about ten other crates.
   Not examined: whether a link comes out wrong because of it.
-- `link_static_repair.py` tests `--repair` only with the freestanding stages of the Lean linker, not with those that it uses for such links now.
 - Two measured kinds of patches take 18% and 12% more instructions than before 30520dec74 and ef71eaedf8. Which of the two causes it is not tested.
   30520dec74 also corrects the order of constructors, so it can't just be taken back.
 
@@ -956,6 +955,12 @@ fresh reference link.
 
 **Now:** the Lean repair is [proved equal to a fresh Lean link](link-history.md#incremental-elf-writes-in-lean)
 for any edit history. Bald's own repairs are checked on recorded histories.
+
+[Static repair tests](../verification/link_static_repair.py) run both the freestanding stages and
+`LinkReferenceLinker -static` on x86-64. Equal literals distinguish the two layouts, and edits across
+a 64-byte boundary check the system writer's store count. Repair now checks the meaning of the
+image before finishing it, as a fresh link does. Without that check a malformed TLS relocation
+could make only the repair publish a file.
 
 **Next**
 - Join [streams 91 to 95](#streams-75-to-95-prove-an-elf-link) with stream
