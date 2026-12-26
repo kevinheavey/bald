@@ -133,6 +133,7 @@ compile_modules() {
         DriverGnuDomainPositive DriverGnuDomainClash DriverStaticOpenFinishExample \
         DriverOwesJoinExamples \
         DriverJoinedLoadsExamples DriverMemoryImageTests \
+        DriverStaticTableJoinTests \
         DriverIdentifyCallWitness DriverNotePreparedWitness DriverPositiveExampleControls \
         LinkReferenceCommandProofs LinkReferenceLldEdgeExamples LinkReferenceInvocationExamples LinkReferenceSystemEquivalence ClaimStages DriverStages DriverFinish DriverFinishWitness JoinWitness DriverWitness DriverRouteEvidenceWitness DriverFreshExitsCases SystemExampleWitness SystemLinkMeaningScriptExample SystemImportMeans SystemImportSlots SystemExportMeans SystemExportSlots SystemClashMissing SystemClashTwice ContentsStage TablesStageProofs SystemLinkVersionBytes SystemLinkSymbolRows SystemLinkVersionChains SystemLinkHashTables SelectionStage SelectionOrder SectionNumbers UnwindStage UnwindDelivers UnwindDescribes UnwindWritten PltWritten UnwindRegistered UnwindLaid ArgumentStage ImageStageJoin ImageStageFewer ImagePacking SystemLinkMachineProofs SystemLinkMemoryProofs SystemLinkAuditAll ShortAuditAll SectionMeans RelaxMeans ThreadRelax LoaderRows
 }

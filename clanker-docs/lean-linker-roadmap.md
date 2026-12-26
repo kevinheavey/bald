@@ -1608,6 +1608,12 @@ the serving and packing premises. [DriverMemoryImage](../verification/DriverMemo
 load for zero bytes and access on a single ordinary BSS atom, including RELRO rounding and an empty startup
 range. Serialization and general placement remain open.
 
+[DriverStaticTableJoin](../verification/DriverStaticTableJoin.lean) joins constructor order and populated
+startup records on one fixed static image. It reads both halves of `r_info` and accounts for skipped NONE rows.
+The [witness](../verification/DriverStaticTableJoinTests.lean) includes init and fini arrays, one IRELATIVE and a
+writable target. The production driver must supply executable scope, header and record bytes, zero dynamic count,
+a successful open and ordered placement.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
