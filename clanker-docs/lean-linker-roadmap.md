@@ -1801,6 +1801,8 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [IncrementalElfFailure](../verification/IncrementalElfFailure.lean) projects completed publications into the history and identifies the generation used by the next successful patch. [The controls](../verification/IncrementalElfFailureExamples.lean) distinguish private rollback from visible generation loss and exercise retries and partial cache withdrawal. Crash recovery and the retained-copy protocol remain separate.
 
+[DriverStripClaims](../verification/DriverStripClaims.lean) checks the final bytes of the plain and stripped GNU PC32 results at the same placements. A disk with a third object exercises both commands. Only the stripped reference result equals the replay bytes.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
