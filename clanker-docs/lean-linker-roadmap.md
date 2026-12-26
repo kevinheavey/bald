@@ -1755,6 +1755,10 @@ still establish placement correspondence, geometry and serialized header evidenc
 
 [DriverBuildIdPair](../verification/DriverBuildIdPair.lean) derives absent build-ID metadata and unchanged finish for the static GNU arguments. [DriverLatePair](../verification/DriverLatePairReplay.lean) constructs late obligations and replays the PC32 write. [DriverSlotPair](../verification/DriverSlotPairControls.lean) checks scan soundness and GOT relaxation guards on the model, including a relocation that needs a word. The concrete controls do not establish a production driver instance.
 
+[DriverDirectLibPair](../verification/DriverDirectLibPairControls.lean) checks file and library selection from the PC32 snapshot, including damaged, missing, repeated and shared inputs. [DriverRelaDest](../verification/DriverRelaDestControls.lean) compares the last fitting four-byte placement with a one-byte overrun admitted at intake.
+
+[DriverBssPair](../verification/DriverBssPairGNU.lean) ties the BSS boundaries to decoded LOAD limits, including alignment and a zero-length tail. [The overlap control](../verification/DriverBssPairWitness.lean) shifts the next load by one byte. [DriverExitPair](../verification/DriverExitPairControls.lean) distinguishes alias repair, cache reuse, layout failure and GOT retry. [DriverStripPair](../verification/DriverStripPair.lean) compares selection and the actual finished symbol tables on both GNU jobs.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
