@@ -93,7 +93,8 @@ pub fn build(
             records.push((
                 index,
                 Sym {
-                    st_name: offset,
+                    // A nonzero offset to an empty string is not the ABI scratch marker.
+                    st_name: if name.is_empty() { 0 } else { offset },
                     st_info: (1 << 4) | 13,
                     st_other: 0,
                     st_shndx: 0,

@@ -51,7 +51,7 @@ pub fn preserve(
             let offset = u32::try_from(strings.len()).map_err(|e| integer(e, "SPARC string table exceeds u32"))?;
             strings.extend_from_slice(name);
             strings.push(0);
-            syms[index] = Sym { st_name: offset, ..*symbol };
+            syms[index] = Sym { st_name: if name.is_empty() { 0 } else { offset }, ..*symbol };
         }
     }
     Ok(())
