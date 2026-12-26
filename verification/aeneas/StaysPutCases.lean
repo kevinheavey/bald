@@ -5,6 +5,10 @@ close for two jumps. -/
 open Aeneas Aeneas.Std Result bald_elf_replace_own
 namespace StaysPutCases
 
+instance : Foreign Unit := by constructor <;> exact Unit
+/-- The priority that nothing tells is 7. -/
+instance : Calls Unit := by constructor <;> intros <;> first | exact ok 7#u64 | exact fail .undef
+
 def StayRoom : Option Bool :=
   let pin : bald_elf_replace_copies.entry.Pinned := ⟨100#u64,30#u64,false,0#u64,false,none,false⟩
   let c : bald_elf_replace_elf.Section := ⟨0#u32,1#u32,0#u64,0#u64,0#u64,32#u64,0#u32,0#u32,1#u64,0#u64⟩
@@ -46,6 +50,14 @@ def PlaceBoth : Option Bool :=
   let c : bald_elf_replace_elf.Section := ⟨0#u32,1#u32,7#u64,0#u64,0#u64,32#u64,0#u32,0#u32,1#u64,0#u64⟩
   match (placeable c (.from [] (by simp)) false false).match with
   | .ok (.Ok zeroed) => some zeroed
+  | _ => none
+
+/-- A section of 8 bytes, and the old place of 8 bytes at 96 in an array from 64 to 128. -/
+def SlotSize : Option (List (Nat × Nat)) :=
+  let c : bald_elf_replace_elf.Section := ⟨0#u32,14#u32,0#u64,0#u64,0#u64,8#u64,0#u32,0#u32,8#u64,0#u64⟩
+  match (in_turn (.from [(0#u64,96#u64,8#u64)] (by simp; scalar_tac)) (.from [(0#u64,0#usize)] (by simp; scalar_tac)) (.from [c] (by simp; scalar_tac))
+    (64#u64,128#u64) (.new _)).match with
+  | .ok (_,slots) => some (slots.val.map fun s => (s.1.val,s.2.val))
   | _ => none
 
 end StaysPutCases
