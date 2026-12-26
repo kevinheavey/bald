@@ -101,7 +101,7 @@ BuildIdSeparated	args-build-id	src/lib.rs	digit == b'-' || digit == b':'	digit =
 BuildIdXx	args-build-id	src/lib.rs	"xx" if !lld	"xx" if lld	some (16, [])	some (1, [])	BuildIdStyle	replaced
 BuildIdUnknown	args-build-id	src/lib.rs	_ if !lld =>	_ if lld =>	(some (1, []), some (4, [98, 97, 100]))	(some (4, [98, 97, 100]), some (1, []))	BuildIdStyle	replaced
 BuildIdRandom	args-build-id	src/lib.rs	"uuid" => return Ok(Selection::Random)	"uuid" => return Ok(Selection::Disabled)	some (3, [])	some (0, [])	BuildIdStyle	replaced
-BuildIdEntropy	args-build-id	src/lib.rs	getrandom::fill(&mut bytes[..]).map_err(StyleError::Entropy)?;	let _ = getrandom::fill(&mut bytes[..]);	true	false	BuildIdStyle	random
+BuildIdEntropy	args-build-id	src/lib.rs	getrandom::fill(&mut bytes[..]).map_err(StyleError::Entropy)?;	let _ = getrandom::fill(&mut bytes[..]);	true	false	BuildIdStyle	random_filled
 ColorConsumed	args-diagnostics	src/lib.rs	operand = at != last &&	operand = at == last &&	some 1	some 0	ColorChoice	color_choice
 ColorSeparator	args-diagnostics	src/lib.rs	} else if arg == "--" {	} else if arg == "---" {	some 1	some 0	ColorChoice	color_choice
 ColorUnknown	args-diagnostics	src/lib.rs	.unwrap_or(ColorMode::Auto)	.unwrap_or(ColorMode::Never)	some 2	some 0	ColorChoice	color_choice
