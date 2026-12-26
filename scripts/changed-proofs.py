@@ -3,9 +3,15 @@
 
     scripts/changed-proofs.py REV [FORK]
     scripts/changed-proofs.py --copied REV
-    scripts/changed-proofs.py --batch REV [REV ...] [--fork FORK] [--staged] [--copied]
+    scripts/changed-proofs.py --batch REV [REV ...] [--fork FORK] [--staged] [--copied] [--union]
 
 --batch emits a JSON array in request order, each with the resolved commit and its normal report.
+--union wraps that array as reports and adds the candidate tree and a union keyed by standalone
+root and suite command. Values identify full baseline commits. A suite with any required hit
+needs one run. Review possible hits and unknowns even when no required check is listed.
+Read reports for catalog checks, baseline-specific comparisons, probes and other warnings.
+With --copied the union covers only copied functions, grouped by recovery command.
+This is an impact estimate, never evidence that a check passed. Use --staged to pin the tree.
 --staged reads the index alone, including for a single REV. It ignores unstaged and untracked edits.
 
 REV is a commit on which the proofs passed, for example the `main` that you last ran them on.
@@ -525,12 +531,38 @@ class Scan:
         self.rust = None
 
 
-def report(rev, fork, scan, quotes):
+class ImpactUnion:
+    """Collect before rendering so command text and abbreviated reasons need no parsing."""
+
+    def __init__(self):
+        self.roots = {}
+        self.suites = {}
+        self.unknowns = {}
+        self.copies = {}
+
+    def suite(self, command, kind, rev):
+        hits = self.suites.setdefault(command, dict(required=[], possible=[]))
+        hits[kind].append(rev)
+
+    def result(self, reports, copied_only):
+        if copied_only:
+            checks = dict(copied=self.copies)
+        else:
+            checks = dict(roots=self.roots, suites=self.suites, unknowns=self.unknowns)
+        return dict(tree=TREE, reports=reports, union=checks)
+
+
+def report(rev, fork, scan, quotes, union=None):
     if quotes is not None:
         for command, names in copied(rev, quotes).items():
+            command = command.replace("FORK", fork)
+            if union:
+                functions = union.copies.setdefault(command, {})
+                for name in names:
+                    functions.setdefault(name, []).append(rev)
             print(f"The proofs copy the compiled code of these functions, which changed since {rev[:10]}:")
             print(*(f"  {name}" for name in names), sep="\n")
-            print(f"Bring them up to date with {command.replace('FORK', fork)}")
+            print(f"Bring them up to date with {command}")
         return
     change = Change(rev, scan.untracked)
     if scan.rust is None and any(change.names.values()):
@@ -550,24 +582,37 @@ def report(rev, fork, scan, quotes):
         elif why := shared + sorted({*reasons(some, set()), *shown.crates(read | some)}):
             second.append(f"  {form} {name}: {show(why)}")
             compared.setdefault(form, []).append(name)
-    more = []
     for command, read, files in scan.suites:
         command = command.replace("FORK", fork)
         if why := reasons(read, files):
             first.append(f"  {command}: {show(why)}")
-            more.append(command)
+            if union:
+                union.suite(command, "required", rev)
         elif why := shown.crates(read):
+            if union:
+                union.suite(command, "possible", rev)
             second.append(f"  {command}: {show(why)}")
     tools = change.files & {"scripts/check-crates-aeneas.py", "scripts/aeneas-chain.lean", "scripts/compile-lean.py",
                             "rust-toolchain.toml", "verification/lean-toolchain"}
     pin = [re.search(r"^pin=.*$", text, re.M)[0] for text in (
         before(change.rev, "scripts/check-relr-aeneas.sh"), scan.pin)]
     if everything := sorted(tools) + ["the Aeneas pin"] * (pin[0] != pin[1]):
+        if union:
+            union.unknowns.setdefault(rev, []).extend(everything)
         print(f"All proofs read {' and '.join(everything)}, which changed. The lists below leave that out.\n")
     print("Prove these again:", *first or ["  nothing"], sep="\n")
     for form, names in commands.items():
         print(f"\n  scripts/check-crates-aeneas.py --format {form} {fork} {' '.join(names)}")
-    if roots := dependents(change.files, scan.known):
+    roots = dependents(change.files, scan.known)
+    if union:
+        for root in roots:
+            union.roots.setdefault(root, []).append(rev)
+        # A deleted module or import cycle can disappear from the candidate's
+        # root walk. Never present those paths as covered by the remaining roots.
+        standalone = {path for path in change.files if re.fullmatch(r"verification/[^/]+\.lean", path)}
+        if missing := standalone - closure(roots, scan.known):
+            union.unknowns.setdefault(rev, []).extend(sorted(missing))
+    if roots:
         print("\nThese modules of verification/ import one that changed, some through others. Compile them without the catalogs:",
               f"  {' '.join(roots)}", "", f"  (cd verification && LEAN_PATH=$(mktemp -d) python3 ../scripts/compile-lean.py --deps {' '.join(roots)})", sep="\n")
     print("\nThese may also change, if an item, type or signature that they show did. Compare their translations:",
@@ -585,13 +630,21 @@ def report(rev, fork, scan, quotes):
 def run(args, revisions):
     quotes = quotations() if args.copied else None
     scan = None if args.copied else Scan()
+    union = ImpactUnion() if args.union else None
     results = []
+    reports = {}
     for rev in revisions:
+        if union and rev in reports:
+            results.append(reports[rev])
+            continue
         with redirect_stdout(io.StringIO()) as output:
-            report(rev, args.fork, scan, quotes)
-        results.append(dict(commit=rev, tree=TREE, report=output.getvalue()))
+            report(rev, args.fork, scan, quotes, union)
+        reports[rev] = dict(commit=rev, tree=TREE, report=output.getvalue())
+        results.append(reports[rev])
     # Never publish a partial batch if a later comparison failed.
-    if args.batch:
+    if union:
+        print(json.dumps(union.result(results, args.copied), sort_keys=True))
+    elif args.batch:
         print(json.dumps(results))
     else:
         print(results[0]["report"], end="")
@@ -602,10 +655,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--copied", action="store_true", help="list only the functions whose compiled code a proof copies")
     parser.add_argument("--batch", action="store_true", help="compare multiple commits in one scan")
+    parser.add_argument("--union", action="store_true", help="group batch checks by target with baseline provenance")
     parser.add_argument("--staged", action="store_true", help="compare against the staged tree only")
     parser.add_argument("--fork", metavar="FORK")
     parser.add_argument("revs", metavar="REV", nargs="+")
     args = parser.parse_args()
+    if args.union and not args.batch:
+        parser.error("--union requires --batch")
     if not args.batch and len(args.revs) > 1:
         if len(args.revs) != 2 or args.fork is not None:
             parser.error("use --batch for multiple revisions")

@@ -127,7 +127,7 @@ compile_modules() {
         DynShardMir DynShard DynShardPool DynProbe DynFastProbe DynProbeBits DynPhysicalProbe DynDsoPolicy \
         DynCheck DynAuditAll LinkHistoryPlannedGuard \
         DriverMarksCases \
-        LinkReferenceCommandProofs LinkReferenceInvocationExamples LinkReferenceSystemEquivalence ClaimStages DriverStages JoinWitness DriverWitness SystemExampleWitness SystemLinkMeaningScriptExample SystemImportMeans SystemImportSlots SystemExportMeans SystemExportSlots SystemClashMissing SystemClashTwice ContentsStage TablesStageProofs SystemLinkVersionBytes SystemLinkSymbolRows SystemLinkVersionChains SystemLinkHashTables SelectionStage SelectionOrder SectionNumbers UnwindStage UnwindDelivers UnwindDescribes UnwindWritten PltWritten UnwindRegistered UnwindLaid ArgumentStage ImageStageJoin ImageStageFewer ImagePacking SystemLinkMachineProofs SystemLinkMemoryProofs SystemLinkAuditAll ShortAuditAll SectionMeans RelaxMeans ThreadRelax LoaderRows
+        LinkReferenceCommandProofs LinkReferenceInvocationExamples LinkReferenceSystemEquivalence ClaimStages DriverStages DriverFinish DriverFinishWitness JoinWitness DriverWitness DriverRouteEvidenceWitness SystemExampleWitness SystemLinkMeaningScriptExample SystemImportMeans SystemImportSlots SystemExportMeans SystemExportSlots SystemClashMissing SystemClashTwice ContentsStage TablesStageProofs SystemLinkVersionBytes SystemLinkSymbolRows SystemLinkVersionChains SystemLinkHashTables SelectionStage SelectionOrder SectionNumbers UnwindStage UnwindDelivers UnwindDescribes UnwindWritten PltWritten UnwindRegistered UnwindLaid ArgumentStage ImageStageJoin ImageStageFewer ImagePacking SystemLinkMachineProofs SystemLinkMemoryProofs SystemLinkAuditAll ShortAuditAll SectionMeans RelaxMeans ThreadRelax LoaderRows
 }
 
 # The writer probes need this linker build anyway. Collect MIR while
@@ -591,6 +591,12 @@ link_mir=$!
     lean -DwarningAsError=true --run verification/LinkLayoutExamples.lean
 ) &
 codec=$!
+# Check the claims and returned definitions of the actual planner against the Lean loop.
+lean -DwarningAsError=true --run verification/PresentDefinitions.lean > "$out/present.lean.txt"
+cargo test --locked -p bald-elf-replace-plan-definitions --test present -- --nocapture |
+    grep '^present ' > "$out/present.rust.txt"
+diff -u "$out/present.lean.txt" "$out/present.rust.txt"
+
 text_check="$PWD/verification/RelrValidateText.lean"
 (cd "$out" && lean -DwarningAsError=true "$text_check")
 python3 verification/relr_native.py
