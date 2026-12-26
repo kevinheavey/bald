@@ -648,6 +648,15 @@ a TLS model or section, or brought the first debug information. `--stats` gives 
 full link has the loader look it up at the first call then, but the patch keeps the old slot. This shows only if nothing defines the name when
 the library is loaded: the patched library fails to load, and the other one fails only when the call is made. The tester counts these.
 
+## Open: a sweep of a very full cache
+
+At most once an hour, a link that keeps a cache reads every entry of `~/.cache/bald/links` and deletes old ones (`sweep` in
+[bald-default-cache](../crates/bald-default-cache/src/lib.rs)). With 265,000 entries, left by tests, one sweep was seen at work for two minutes, in a process that had
+already released the build. By the code, a link with `--no-fork` waits for it; nobody has measured that.
+
+Not explained: one link of two small objects with `--no-incremental --no-fork -static --build-id` took more than 180 seconds on a loaded machine with such a cache. By the code, it never
+sweeps itself. It may have waited for the disk while another process did, but that is a guess. About 253,000 repeats finished normally.
+
 ## The deleted Kani checks
 
 > **Deleted (2026-12-19):** the driver and its proof crates spliced extracted
