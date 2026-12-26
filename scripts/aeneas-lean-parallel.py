@@ -30,6 +30,21 @@ def module_key(mod: str) -> str:
     return mod.replace("/", ".")
 
 
+def imports(text: str):
+    # Translated modules can have very large bodies. Let str.find skip over
+    # them in C, then check the full line prefix only on candidate lines.
+    # Keep scanning past declarations, as the old multiline regexp did.
+    start = 0
+    while (pos := text.find("import", start)) != -1:
+        line = text.rfind("\n", 0, pos) + 1
+        if match := IMPORT_RE.match(text, line):
+            yield match[1]
+        end = text.find("\n", pos)
+        if end == -1:
+            break
+        start = end + 1
+
+
 def build_one(lean: str, flags: list[str], mod: str) -> tuple[str, int, str]:
     cmd = [lean, *flags, "-o", f"{mod}.olean", f"{mod}.lean"]
     proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
@@ -56,9 +71,16 @@ def main() -> int:
         text = Path(f"{mod}.lean").read_text(encoding="utf-8")
         # Lean pays a startup/import cost even for tiny files. Use source
         # length as a proxy for elaboration work beyond that fixed cost.
-        cost[mod] = 4096 + len(text)
+        # Aeneas control tables are mostly literal block data. In the ELF
+        # driver batch even 400 KB tables took less time than 100 KB of
+        # proofs. Discount their variable cost so they don't delay the
+        # proof chain, but still start larger tables before smaller ones.
+        size = len(text)
+        if text.startswith("-- Normal control flow extracted by Aeneas from Charon ULLBC."):
+            size //= 8
+        cost[mod] = 4096 + size
         mod_deps = set()
-        for imp in IMPORT_RE.findall(text):
+        for imp in imports(text):
             target = by_key.get(imp)
             if target is not None and target != mod:
                 mod_deps.add(target)
