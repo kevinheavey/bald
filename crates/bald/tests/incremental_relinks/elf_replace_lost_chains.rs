@@ -548,3 +548,45 @@ fn an_import_stays_for_a_function_that_is_used_again_after_its_file_was_noted() 
     let edits = [&start[..], &[("main.c", &again)], &[("u.c", &noted)], &[("main.c", &main("", "a()"))]];
     patches(&["-Wl,--gc-sections"], &["h.o", "u.o", "f.o", "main.o"], &edits, &[0, 1]);
 }
+
+/// The notes of which files a patch marks as out of date. A later patch of such a file looks up all names that it mentions,
+/// which costs a search through all inputs, so editing two files in turn must not mark any. Only a use of another name does.
+#[test]
+fn two_files_edited_in_turn_keep_their_notes() {
+    skip_unless!(available("gcc"), "skipping: gcc not available");
+    for linker in ["bfd", "lld"] {
+        let temp = scratch(&["ld.bfd", "ld.lld"]);
+        let dir = temp.path();
+        let (path, cache) = (format!("-B{}", dir.display()), dir.join("cache"));
+        let linker = format!("-fuse-ld={linker}");
+        let marked = |name: &str, text: &str| {
+            std::fs::write(dir.join(name), format!("{DECLARED}{text}")).unwrap();
+            checked(dir, "gcc", "0", &["-O1", "-fPIE", "-fno-builtin", "-ffunction-sections", "-c", name]);
+            if name == "main.c" {
+                return None;
+            }
+            let options = [&path, &linker, "-pie", "-Wl,--gc-sections,--no-fork,--incremental,--stats"];
+            let objects = ["main.o", "a.o", "b.o", "-o", "prog"];
+            let stats = checked(dir, "gcc", cache.to_str().unwrap(), &[&options[..], &objects].concat());
+            let state = std::fs::read(dir.join("cache.elf-replace")).ok()?;
+            let state = bald_elf_replace_state::State::decode(&state).unwrap();
+            assert!(stats.contains("replace-link"), "{name} with {linker}\n{stats}");
+            let marked = state.objects.iter().filter(|object| object.outdated);
+            Some(marked.map(|object| object.key.rsplit('/').next().unwrap().to_owned()).collect::<Vec<_>>())
+        };
+        // Nothing uses `f` and `g`, so that the notes leave out what they use.
+        let a = |body: &str| format!("int f(int x) {{ return tolower(x); }}\nint a(void) {{ return {body}; }}\n");
+        let b = |body: &str| format!("int g(int x) {{ return toupper(x); }}\nint b(void) {{ return {body}; }}\n");
+        marked("main.c", "int main(void) { return a() + b() + h(1); }\nint h(int x) { return x; }\n");
+        std::fs::write(dir.join("b.c"), format!("{DECLARED}{}", b("abs(1)"))).unwrap();
+        checked(dir, "gcc", "0", &["-O1", "-fPIE", "-fno-builtin", "-ffunction-sections", "-c", "b.c"]);
+        assert_eq!(marked("a.c", &a("abs(1)")), None);
+        for step in 2..5 {
+            let more = " + abs(3)".repeat(8 * step);
+            assert_eq!(marked("a.c", &a(&format!("abs(2){more}"))), Some(Vec::new()), "{step} with {linker}");
+            assert_eq!(marked("b.c", &b(&format!("abs(2){more}"))), Some(Vec::new()), "{step} with {linker}");
+        }
+        assert_eq!(marked("a.c", &a("abs(1) + h(2)")), Some(vec!["b.o".to_owned()]), "{linker}");
+        assert_eq!(marked("b.c", &b("abs(5)")), Some(Vec::new()), "{linker}");
+    }
+}

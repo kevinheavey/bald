@@ -509,6 +509,9 @@ and such files too, and showed:
 note does not say what it needs. When an edit of another file calls it again, the file stays as it is, and so does its note. If the same edit takes away the last other use of
 an import that the function needs, the patch dropped the import. An ordinary program without `-ffunction-sections` then printed a wrong number, without an error. The note
 is still out of date in this case. `live_users` does not rely on it alone any more: it also asks whether the sections that name something else are kept.
+A patch also looks for what lost its last use, by comparing with the note. If that is out of date, all names of the file count, which costs a search through all inputs: 70% more
+instructions for a patch of ripgrep. So a patch marks the notes of the other files (`outdated`) only if it uses a name that none of its files used before. If a mark is missing,
+an import or function that nothing uses stays in the file until the next full link, and nothing else goes wrong.
 The test is `an_import_stays_for_a_function_that_is_used_again_after_its_file_was_noted`. The releases 1.0.0 and 1.1.0 linked such a program correctly.
 
 <a id="the-wrong-call-of-110"></a>
