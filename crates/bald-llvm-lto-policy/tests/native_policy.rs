@@ -239,3 +239,17 @@ fn discarded_resolution_defaults_only_when_absent() {
         assert_eq!(resolution::ordered(&modules, &files).unwrap(), [vec![if supplied { 3 } else { 0 }]]);
     }
 }
+
+#[test]
+fn no_list_changes_the_resolutions_of_a_probe() {
+    let files = [File {
+        groups: vec![group(b"leader", 0)],
+        symbols: vec![symbol(b"leader", 18, 0, 0), symbol(b"weak", 18, 0, -1), symbol(b"missing", 1, 0, -1)],
+    }];
+    let all: &[&[u8]] = &[b"leader", b"weak", b"missing"];
+    let alone = resolutions(&files, true, &[], &[], &[]).unwrap();
+    for mask in 0..8 {
+        let list = |bit| if mask & bit != 0 { all } else { &[] };
+        assert_eq!(resolutions(&files, true, list(1), list(2), list(4)).unwrap(), alone);
+    }
+}

@@ -234,7 +234,8 @@ impl Compilation<'_> {
     /// `used` names stay visible beside the request's. Warnings go to `log`.
     fn native_resolutions<const PROBE: bool>(&self, used: &[Vec<u8>], log: &mut dyn Write) -> Result<Vec<Vec<u8>>> {
         let request = self.request;
-        let mut symbols = request.lists.symbols();
+        // No list changes a probe's resolutions.
+        let mut symbols = if PROBE { Default::default() } else { request.lists.symbols() };
         let visible: Vec<_>;
         if !used.is_empty() {
             visible = symbols.visible.iter().copied().chain(used.iter().map(Vec::as_slice)).collect();
@@ -291,7 +292,7 @@ fn probe_request<'a>(request: &'a Request<'a>, module: usize) -> Request<'a> {
         discarded_comdats: vec![],
         settings,
         strings,
-        lists: request.lists.for_probe(),
+        lists: Default::default(),
         modules: vec![DecodedModule { identifier: request.modules[module].identifier, symbols: Symbols::Ordered(&[]) }],
     }
 }
