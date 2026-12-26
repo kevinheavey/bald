@@ -1,3 +1,4 @@
+import DynOrderRules
 import LayoutBuiltinStep
 import Straight
 import NameTests
@@ -10,13 +11,6 @@ open Relr.Dynamic.Merge NameTests
 namespace RankLink
 -- The two builds of the crate do not need the same steps.
 set_option linter.unusedSimpArgs false
-
-def slots : List Name := [str ".igot",str ".igot.plt",str ".iplt"]
-def tables : List Name := [str ".toc",str ".got2"]
-
-/-- The rank, from the one of the name, the flags and the type. -/
-def linked (now : Bool) (n : Name) (flags r : Nat) : Nat :=
-  if flags &&& 3 = 3 ∧ (now && slots.contains n) = true then 34 else if r = 34 ∧ tables.contains n = true then 37 else if r = 37 ∧ n = str ".bss" then 40 else r
 
 private theorem slots_eq : slots = [[46,105,103,111,116],[46,105,103,111,116,46,112,108,116],[46,105,112,108,116]] := by decide
 private theorem tables_eq : tables = [[46,116,111,99],[46,103,111,116,50]] := by decide

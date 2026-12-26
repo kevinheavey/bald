@@ -1,5 +1,5 @@
 import LayoutLinkerNames
-import LinkReferenceNamed
+import LinkReferenceLldEdgeExamples
 
 /-! The values that Bald gives names such as `_end`: which edge of the image each name
 stands for, and when the reference accepts the edges. -/
@@ -66,6 +66,24 @@ structure Edges (e : ImageEdges) (j : Job) (l : Layout) (ps : List Program) : Pr
   header : (EmptyArrays.headerLoad ps).isSome → e.base.val = Boundaries.value ps .header ∧
     ∃ h, e.header = some h ∧ h.val = Boundaries.value ps .header
 
+/-- The untranslated preparation and by-name lookups must deliver the
+four computed fields. The header is independent of those searches. -/
+theorem lld_edges {j l ps image names} {head : Option Std.U64} {base text data bss last : Std.U64}
+    (placed : LldEdges.Placed j l image) (ordinary : LldEdges.Ordinary j ps image names)
+    (prepared : LldEdges.values image names = ⟨text.val,data.val,bss.val,last.val⟩)
+    (header : (EmptyArrays.headerLoad ps).isSome → base.val = Boundaries.value ps .header ∧
+      ∃ h, head = some h ∧ h.val = Boundaries.value ps .header) :
+    Edges ⟨head,base,text,data,bss,last,true⟩ j l ps := by
+  have h := LldEdges.edges placed ordinary
+  rw [prepared] at h
+  exact ⟨h.code,h.data,h.bss,h.last,header⟩
+
+open LldEdges.Examples in
+theorem lld_gap :
+    Edges ⟨some 0x200000#u64,0x200000#u64,0x201179#u64,0x20217c#u64,0x202200#u64,0x202205#u64,true⟩
+      full places loads := by
+  exact lld_edges placed ordinary rfl (fun _ => ⟨rfl,_,rfl,rfl⟩)
+
 /-- With such edges, each name serves its purpose. -/
 theorem serves {e : ImageEdges} {j l ps} (edges : Edges e j l ps) {s : Boundaries.Symbol} (mem : s ∈ Boundaries.names)
     (used : Boundaries.defined ps s = true) : Named.Serves j l ps s.kind (place e s).val := by
@@ -89,4 +107,6 @@ theorem serves {e : ImageEdges} {j l ps} (edges : Edges e j l ps) {s : Boundarie
 
 #print axioms value_exact
 #print axioms serves
+#print axioms lld_edges
+#print axioms lld_gap
 end ImageNames

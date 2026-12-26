@@ -188,6 +188,39 @@ esac
             '--src-deps)', '--src-deps) echo "$LEAN_SRC_PATH/Invisible.lean"'))
         self.compare(2)
 
+    def test_failed_header_is_not_cached_by_later_roots(self):
+        hook = 'if [ "$2" = Leaf.lean ]; then echo "$LEAN_SRC_PATH/Unexpected.lean"; fi'
+        self.lean.write_text(self.lean.read_text().replace('--src-deps)', '--src-deps)\n' + hook))
+        report = self.invoke(2, "compare-group", "--check", self.record, "Root",
+                             "--check", self.record, "Middle")
+        self.assertEqual(report.count("unsupported dependency in verification/Leaf.lean"), 2)
+        self.assertNotIn("Standalone inputs match", report)
+
+    def test_single_record_rechecks_inputs_after_parser(self):
+        hook = 'if [ "$2" = Root.lean ]; then echo changed >> Leaf.lean; fi'
+        self.lean.write_text(self.lean.read_text().replace('--src-deps)', '--src-deps)\n' + hook))
+        self.assertEqual(self.invoke(2, "record", self.pin, "Root"), "")
+
+    def test_batch_reader_checks_exit_and_preserves_exact_bytes(self):
+        git = self.lean.with_name("git")
+        git.write_text(f"""#!/bin/sh
+PATH="{os.environ['PATH']}"
+if [ "$1 $2" = "cat-file --batch" ]; then
+    echo batch >> "{git.parent}/reads"
+    git "$@"
+    exit 1
+fi
+exec git "$@"
+""")
+        git.chmod(0o755)
+        self.assertEqual(self.compare(2), "")
+        self.assertEqual((git.parent / "reads").read_text(), "batch\n")
+        git.unlink()
+        leaf = self.repo / "verification/Leaf.lean"
+        leaf.write_bytes(b"def x := 1")
+        self.git("add", ".")
+        self.assertIn("verification/Leaf.lean", self.compare(1))
+
     def test_ignored_and_indirect_inputs(self):
         self.write(".git/info/exclude", "verification/Extra.lean")
         self.write("verification/Extra.lean", "def extra := 42")

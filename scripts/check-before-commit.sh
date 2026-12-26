@@ -8,8 +8,8 @@
 #
 # --lean-only requires staged Lean sources under verification/ exclusively.
 # --quick is for publishers integrating checked branches. Both modes skip
-# release Clippy, proof probes and Kani compilation. Verify affected Lean
-# modules separately. Repeat --test NAME for bald integration tests and
+# release Clippy, proof probes and Kani compilation. See AGENTS.md for the
+# separate topic and main verification rules. Repeat --test NAME for bald integration tests and
 # -p CRATE for crate tests, both using the ci-test profile.
 set -uo pipefail
 cd "$(git rev-parse --show-toplevel)"
