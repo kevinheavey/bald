@@ -63,7 +63,7 @@ pub struct Inputs<'a, 'link> {
     pub arch: Arch64,
     pub objects: &'a [MachoObject<'link>],
     pub placements: &'a MachoPlacements,
-    pub folds: &'a FxHashMap<AtomId, AtomId>,
+    pub folds: &'a bald_macho_folds::Folds,
     pub object_names: &'a ObjectNames,
     pub personality_indices: &'a FxHashMap<SymbolKey, PersonalityId>,
 }

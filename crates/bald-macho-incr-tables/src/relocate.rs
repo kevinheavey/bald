@@ -77,7 +77,7 @@ pub fn relocate(
             }
         }
     }
-    let no_folds = FxHashMap::default();
+    let no_folds = bald_macho_folds::Folds::default();
     let no_weak = bald_macho_name_map::NameSet::default();
     // Other objects reach a thunked function at its thunk.
     let mut globals = std::borrow::Cow::Borrowed(&mini.globals);

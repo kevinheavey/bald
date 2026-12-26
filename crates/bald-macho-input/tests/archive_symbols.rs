@@ -1,7 +1,7 @@
 mod fixture;
 
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_macho_input::{archive::scan_archive_symbols, parse_bytes};
+use bald_macho_input::{SymbolName, archive::scan_archive_symbols, parse_bytes};
 use bald_macho_types::{LC_LINKER_OPTION, MH_OBJECT, N_ABS, N_EXT, N_UNDF, N_WEAK_REF, Nlist64};
 
 fn object() -> Vec<u8> {
@@ -39,11 +39,12 @@ fn summary_matches_full_parser_and_borrows_names() {
         .filter(|s| s.is_ext() && s.is_undef() && !s.is_common())
         .map(|s| parsed.sym_name(s))
         .collect();
-    assert_eq!(summary.defined, defined);
-    assert_eq!(summary.undefined, undefined);
-    assert_eq!(summary.defined, [b"_common".as_slice(), b"_absolute"]);
-    assert_eq!(summary.undefined, [b"_undefined".as_slice(), b"_weak".as_slice()]);
-    assert!(data.as_ptr_range().contains(&summary.defined[0].as_ptr()));
+    let bytes = |names: &[SymbolName<'_>]| names.iter().map(|name| name.bytes().to_vec()).collect::<Vec<_>>();
+    assert_eq!(bytes(&summary.defined), defined);
+    assert_eq!(bytes(&summary.undefined), undefined);
+    assert_eq!(bytes(&summary.defined), [b"_common".as_slice(), b"_absolute"]);
+    assert_eq!(bytes(&summary.undefined), [b"_undefined".as_slice(), b"_weak".as_slice()]);
+    assert!(data.as_ptr_range().contains(&summary.defined[0].bytes().as_ptr()));
 }
 
 #[test]

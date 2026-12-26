@@ -304,6 +304,12 @@ pub struct NameSet {
 }
 
 impl NameSet {
+    /// The names whose bits are set, 64 to a word.
+    pub fn from_words(words: Vec<u64>) -> Self {
+        let len = words.iter().map(|word| word.count_ones() as usize).sum();
+        Self { words, len }
+    }
+
     #[inline]
     pub fn len(&self) -> usize {
         self.len

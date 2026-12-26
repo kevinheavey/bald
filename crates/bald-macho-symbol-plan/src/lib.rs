@@ -66,6 +66,8 @@ pub fn resolve(par: &bald_par::Par, input: ResolveInputs<'_, '_>) -> Result<Plan
         track_resolved_imports,
         max_default_common_align,
     } = input;
+    // The tables of names below have room for these from the start.
+    let internal = [b"___dso_handle".as_slice(), header_symbol].map(|name| (name, names.intern_unchecked(name)));
     // Weak imports read only the objects' references, so they are found
     // while definitions resolve.
     let (globals, ImportFacts { weak_imports, mut resolved_imports }) = par.join(
@@ -77,7 +79,7 @@ pub fn resolve(par: &bald_par::Par, input: ResolveInputs<'_, '_>) -> Result<Plan
                 dylib_uses,
                 import_ordinal,
                 object_names,
-                track_resolved_imports.then_some(names),
+                track_resolved_imports.then_some(&*names),
             )
         },
     );
@@ -96,8 +98,7 @@ pub fn resolve(par: &bald_par::Par, input: ResolveInputs<'_, '_>) -> Result<Plan
             globals.remove(&name);
         }
     }
-    for spelling in [b"___dso_handle".as_slice(), header_symbol] {
-        let name = names.intern_unchecked(spelling);
+    for (spelling, name) in internal {
         if globals.contains_key(&name) && !weak.contains(name) {
             return Err(bald_error::resolution(format!(
                 "duplicate symbol: {} (defined in an input object and <internal>)",
@@ -106,11 +107,10 @@ pub fn resolve(par: &bald_par::Par, input: ResolveInputs<'_, '_>) -> Result<Plan
         }
         globals.insert(name, Def::Common { addr: base });
     }
-    let explicit = exported.filter(|_| weak.hidden().next().is_some()).map(PatternSet::new);
-    let hidden_weak: NameSet = (weak.hidden())
-        .filter(|&(name, private)| private || explicit.as_ref().is_none_or(|patterns| !patterns.matches(&names[name])))
-        .map(|(name, _)| name)
-        .collect();
+    let explicit = exported.filter(|_| weak.any_hidden(par)).map(PatternSet::new);
+    let hidden_weak = weak.hidden(par, |name, private| {
+        private || explicit.as_ref().is_none_or(|patterns| !patterns.matches(&names[name]))
+    });
     let mut commons = common_symbols(par, objects, &globals, object_names, max_default_common_align);
     // Resolution happens before GC. A common that later dies still
     // satisfied its original references without using a dylib export.
@@ -186,16 +186,29 @@ impl WeakNames {
         weak
     }
 
-    /// The names every copy of which is hidden: a plain global copy makes
-    /// the definition public. With each, whether some copy is private
-    /// extern, which ld64 picks over an auto-hidden one, so that no export
-    /// list can make it public.
-    fn hidden(&self) -> impl Iterator<Item = (NameId, bool)> {
-        (self.0.iter().enumerate())
-            .map(|(name, bits)| (name, bits.load(Relaxed)))
-            .filter(|(_, bits)| bits & (STRONG | WEAK | VISIBLE) == WEAK)
-            .map(|(name, bits)| (NameId::from_usize_unchecked(name), bits & PRIVATE != 0))
+    fn any_hidden(&self, par: &bald_par::Par) -> bool {
+        use rayon::prelude::*;
+        par.iter(&self.0).with_min_len(1 << 14).any(is_hidden)
     }
+
+    /// The names every copy of which is hidden, if `keep` accepts them: a
+    /// plain global copy makes the definition public. `keep` also learns
+    /// whether some copy is private extern, which ld64 picks over an
+    /// auto-hidden one, so that no export list can make it public.
+    fn hidden(&self, par: &bald_par::Par, keep: impl Fn(NameId, bool) -> bool + Sync) -> NameSet {
+        use rayon::prelude::*;
+        let words = (par.chunks(&self.0, 64).enumerate().with_min_len(1 << 8)).map(|(word, names)| {
+            names.iter().enumerate().filter(|(_, bits)| is_hidden(bits)).fold(0, |word_bits, (at, bits)| {
+                let name = NameId::from_usize_unchecked(word * 64 + at);
+                word_bits | u64::from(keep(name, bits.load(Relaxed) & PRIVATE != 0)) << at
+            })
+        });
+        NameSet::from_words(words.collect())
+    }
+}
+
+fn is_hidden(bits: &AtomicU8) -> bool {
+    bits.load(Relaxed) & (STRONG | WEAK | VISIBLE) == WEAK
 }
 
 /// The names one object defines for the image.
@@ -539,7 +552,7 @@ fn strong_definitions_replace_weak_values_in_object_order() {
     let names = inputs.finish();
     bald_test_support_par::par(|par| {
         let defs = defined_symbols(par, &objects, &names, c.index() + 1);
-        assert!(defs.weak.hidden().next().is_none());
+        assert!(!defs.weak.any_hidden(par));
         assert_eq!(defs.absolute, [b]);
         assert!(
             matches!(defs.globals[&a], Def::Section { obj, sect, value: 4 } if obj.index() == 1 && sect.index() == 0)

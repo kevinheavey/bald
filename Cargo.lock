@@ -12710,7 +12710,6 @@ dependencies = [
  "bald-par",
  "bald-rayon",
  "bald-test-support-par",
- "rustc-hash",
 ]
 
 [[package]]
@@ -12768,6 +12767,7 @@ name = "bald-macho-atoms"
 version = "11.0.0"
 dependencies = [
  "bald-binary-read",
+ "bald-macho-folds",
  "bald-macho-ids",
  "bald-macho-input",
  "bald-macho-read",
@@ -13374,6 +13374,7 @@ version = "4.0.1"
 dependencies = [
  "anyhow",
  "bald-macho-atoms",
+ "bald-macho-core",
  "bald-macho-dyld",
  "bald-macho-dylib",
  "bald-macho-exports",
@@ -13495,6 +13496,17 @@ dependencies = [
  "bald-macho-input",
  "bald-macho-types",
  "rustc-hash",
+]
+
+[[package]]
+name = "bald-macho-folds"
+version = "1.0.0"
+dependencies = [
+ "bald-macho-ids",
+ "bald-par",
+ "bald-parallel-write",
+ "bald-rayon",
+ "bald-test-support-par",
 ]
 
 [[package]]
@@ -14180,6 +14192,7 @@ dependencies = [
  "bald-macho-core",
  "bald-macho-dyld",
  "bald-macho-finish-relocate",
+ "bald-macho-folds",
  "bald-macho-ids",
  "bald-macho-incr-chain-imports",
  "bald-macho-incr-chain-pages",
@@ -14551,6 +14564,7 @@ dependencies = [
  "bald-aarch64-encoding",
  "bald-binary-read",
  "bald-macho-core",
+ "bald-macho-folds",
  "bald-macho-ids",
  "bald-macho-input",
  "bald-macho-name-map",
@@ -15410,6 +15424,7 @@ dependencies = [
  "bald-binary-read",
  "bald-eh-frame-read",
  "bald-macho-core",
+ "bald-macho-folds",
  "bald-macho-ids",
  "bald-macho-input",
  "bald-macho-names",
@@ -15469,6 +15484,7 @@ dependencies = [
  "bald-binary-read",
  "bald-error",
  "bald-macho-core",
+ "bald-macho-folds",
  "bald-macho-ids",
  "bald-macho-input",
  "bald-macho-name-map",

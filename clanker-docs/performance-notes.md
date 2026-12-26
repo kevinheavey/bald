@@ -11200,6 +11200,21 @@ is 0.77 times Mold's time, so most of the way is left.
   to find repeated strings (`bald-repeats`), clang-21 goes from 155.5 to
   146.1 ms and lld from 81.9 to 77.6 ms (41 rounds, on a busy machine);
   the rust-analyzer debug link stays level within noise.
+- **The last close of a large file just written takes 4 ms on APFS**, and
+  nothing else at the end of a link does. The process that lingers after the
+  link closes it. macOS runs a file, and checks its signature, while another
+  process still has it open for writing.
+- Few serial steps are long now, but there are many of 0.5 to 1 ms. Starting
+  a parallel step in a link costs 10 to 20 µs, so each of them is worth
+  splitting. Dense tables make that possible where a hash map did not:
+  archive symbols (`bald-macho-archive-numbers`), folded atoms
+  (`bald-macho-folds`), hidden weak names. With these and the late close,
+  clang-21 goes from 112.4 to 99.5 ms, the rust-analyzer debug link from
+  181.6 to 176.2 ms, and lld stays at 64 ms (31 rounds).
+- One performance core needs 375 ms for the clang-21 link, and all ten cores do
+  pure computation about 6 times as fast as one: 63 ms at best, plus 11 ms
+  for the process and the serial start. Seven to ten threads take equally
+  long in paired rounds.
 - A process costs 3.4 ms to start, and Bald's own start another 2 to 2.5 ms.
 - Tried without gain: workers that spin or search longer before they sleep;
   interning the string table in shards; a chunked pipeline for debug maps;

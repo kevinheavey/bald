@@ -119,7 +119,7 @@ pub fn check_archive_imports(
                 .map_err(|_| "an archive's current symbols cannot be read")?;
             let defines = |name: &[u8]| imports.iter().any(|i| i.as_bytes() == name);
             let found = match defined {
-                Some(symbols) => symbols.defined.into_iter().any(defines),
+                Some(symbols) => symbols.defined.into_iter().any(|name| defines(name.bytes())),
                 None => {
                     let object = bald_macho_input::parse_bytes(member.name.to_owned(), member.data)
                         .map_err(|_| "an archive's current symbols cannot be parsed")?;
@@ -423,7 +423,7 @@ pub fn changed_objects(
                     .ok_or("an archive's new member cannot be read")?
                     .defined
                     .iter()
-                    .map(|name| String::from_utf8_lossy(name).into_owned())
+                    .map(|name| String::from_utf8_lossy(name.bytes()).into_owned())
                     .collect();
                 // Selection may take it over the dylib the image binds to.
                 // The image's own names with a GOT or thread-local pointer
@@ -497,7 +497,7 @@ pub fn changed_objects(
                             .ok_or("an archive member the link left out cannot be read")?
                             .defined;
                         for name in defined {
-                            let name = String::from_utf8_lossy(name);
+                            let name = String::from_utf8_lossy(name.bytes());
                             if state.import(&name).is_some() {
                                 return Err(format!(
                                     "an archive member the link left out now defines {name}, which the image imports"
