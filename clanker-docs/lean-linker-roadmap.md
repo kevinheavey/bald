@@ -1823,6 +1823,8 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [DriverDataWritten](../verification/DriverDataWritten.lean) follows the split GNU pair through write, reference finish, open and signed PC32 readback. The reference bytes satisfy Means without a driver equivalence premise. A candidate satisfying the stated claim must return a result satisfying Shows.
 
+[DriverBindOrdinaryPair](../verification/DriverBindOrdinaryPair.lean) derives the ordinary strong homes and strict duplicate refusal. [DriverRawNoDynControls](../verification/DriverRawNoDynControls.lean) tests raw input isolation with a spare shared object, repeated input and malformed bytes. [DriverProductionGuards](../verification/DriverProductionGuards.lean) checks GC overlap and recording guards for the stripped case under the stated layout and reached-call equations.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
