@@ -291,6 +291,65 @@ class BatchImpact(unittest.TestCase):
             self.assertIn("bald-low: free", rows[changed]["report"])
             self.assertEqual(rows[1 - changed]["report"], "")
 
+    def test_union(self):
+        head, old = (self.git("rev-parse", ref) for ref in ("HEAD", "HEAD~"))
+        (self.root / "scripts/aeneas-control.sh").write_text("# changed\n")
+        self.git("add", ".")
+        self.leaf.unlink()
+        args = ["--batch", "--staged", "--fork", "/fork", head, old, "HEAD"]
+        data = json.loads(self.check("--union", *args))
+        self.assertEqual(data["tree"], self.git("write-tree"))
+        self.assertEqual(data["reports"], json.loads(self.check(*args)))
+        checks = data["union"]
+        self.assertEqual(checks["roots"], {"Root": [head, old]})
+        self.assertEqual(checks["unknowns"], {})
+        self.assertEqual(checks["suites"], {
+            f"scripts/check-aeneas.sh /fork --{option}": dict(required=[head, old], possible=[])
+            for option in ("control", "cli", "reference")
+        })
+        data = json.loads(self.check("--batch", "--union", head, old))
+        self.assertIsNone(data["tree"])
+        self.assertEqual(data["union"]["roots"], {})
+        self.assertEqual(data["union"]["unknowns"], {rev: ["verification/Leaf.lean"] for rev in (head, old)})
+
+    def test_union_mixed_suite(self):
+        mid = self.root / "crates/bald-mid"
+        (mid / "src").mkdir(parents=True)
+        (mid / "Cargo.toml").write_text('[package]\nname = "bald-mid"\n[dependencies]\nbald-low.workspace = true\n')
+        (mid / "src/lib.rs").write_text("pub fn caller() { bald_low::free(1); }\n")
+        (self.root / "scripts/check-mid-aeneas.sh").write_text("translate crate mid\n")
+        self.git("add", ".")
+        self.git("commit", "-qm", "suite")
+        self.source.write_text("pub fn free(x: u8) {}\n")
+        head, old = (self.git("rev-parse", ref) for ref in ("HEAD", "HEAD~"))
+        checks = json.loads(self.check("--batch", "--union", head, old))["union"]
+        self.assertEqual(checks["suites"]["scripts/check-mid-aeneas.sh ~/aeneas"],
+                         dict(required=[old], possible=[head]))
+        self.assertEqual(checks["roots"], {"Root": [old]})
+
+    def test_union_warning(self):
+        (self.root / "scripts/check-relr-aeneas.sh").write_text("pin=two\n")
+        head = self.git("rev-parse", "HEAD")
+        data = json.loads(self.check("--batch", "--union", head))
+        self.assertEqual(data["union"]["unknowns"], {head: ["the Aeneas pin"]})
+        self.assertIn("All proofs read", data["reports"][0]["report"])
+
+    def test_union_copied(self):
+        old = self.git("rev-parse", "HEAD~")
+        args = ["--batch", "--copied", "--staged", "--fork", "/fork", "HEAD", old, "HEAD~"]
+        data = json.loads(self.check("--union", *args))
+        self.assertEqual(data["reports"], json.loads(self.check(*args)))
+        command = "scripts/renumber-aeneas-proofs.py /fork, then scripts/check-aeneas.sh /fork --control"
+        self.assertEqual(data["union"], {"copied": {command: {"bald-low: free": [old]}}})
+
+    def test_union_failure(self):
+        self.check("--union", "HEAD", fail=True)
+        self.check("--union", "--batch", "HEAD", "unknown-revision", fail=True)
+        self.git("rm", "-q", "scripts/crates-aeneas-mutations.tsv")
+        self.git("commit", "-qm", "missing metadata")
+        (self.root / "scripts/crates-aeneas-mutations.tsv").touch()
+        self.check("--union", "--batch", "HEAD~", "HEAD", fail=True)
+
     def test_unknown(self):
         self.check("--batch", "HEAD", "unknown-revision", fail=True)
         self.check("--batch", "HEAD", "HEAD^{tree}", fail=True)
