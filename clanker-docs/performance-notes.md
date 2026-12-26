@@ -7312,6 +7312,15 @@ by -0.2 ms. The patch that got faster no longer lost to the full link, which
 had taught the old arm to leave edits as large alone, and three refusals
 later the new one rested through two that would have been patched.
 
+**What refuses most edits is asked first.** Whether initializers keep their
+order, and whether a member the link left out has a new name, were asked
+after the check of the archives' demand, most of an attempt's time. No patch
+of 183 had objects added, so the first answer serves later too. Paired:
+rust-analyzer 16.61 to 16.16 s (100 commits, 19.49 in full), Nushell 15.34
+to 14.96 (35, 15.19), uv level (47). Still late on 2026-12-26: "could not
+finish tracing the callers of a section" (200 ms on rust-analyzer), and
+patches of 1.1-1.9 times a full link where the plan goes a second round.
+
 ## Cargo commit series on macOS: ruff (Apple M4, 10 cores, 2026-12-15)
 
 The same series on macOS 26.1, the measured link at c83b2984a0. The arms'

@@ -305,20 +305,23 @@ pub fn transitions<'s>(
         return Err("a definition that goes may have kept out an archive member that defines its name too".into());
     };
     retain_asked(par, shelf, changed, &mut risky);
-    // A round that lays out more of the unchanged objects asks what the
-    // one before did: the names at risk are the changed objects', and an
-    // unchanged one is in the tables whether it is laid out again or not.
-    // One laid out again whole, for data that moves, is what it was.
-    let edited = changed.iter().filter(|c| c.old.present.is_none() && c.old.was.is_none());
-    bald_elf_replace_old::archive_answer::check(
-        shelf.loaded.generation,
-        &risky,
-        edited.map(|c| c.key.as_str()),
-        || match bald_elf_replace_still_loaded::all(par, shelf, changed, &risky) {
-            true => Ok(()),
-            false => shelf.check_archive_demand::<false>(par, &risky, changed, tables),
-        },
-    )?;
+    // Last, as it is most of the time and the others refuse as many edits.
+    let asks_as_before = || {
+        // A round that lays out more of the unchanged objects asks what the
+        // one before did: the names at risk are the changed objects', and an
+        // unchanged one is in the tables whether it is laid out again or not.
+        // One laid out again whole, for data that moves, is what it was.
+        let edited = changed.iter().filter(|c| c.old.present.is_none() && c.old.was.is_none());
+        bald_elf_replace_old::archive_answer::check(
+            shelf.loaded.generation,
+            &risky,
+            edited.map(|c| c.key.as_str()),
+            || match bald_elf_replace_still_loaded::all(par, shelf, changed, &risky) {
+                true => Ok(()),
+                false => shelf.check_archive_demand::<false>(par, &risky, changed, tables),
+            },
+        )
+    };
     let mut wanted = FxHashSet::default();
     for c in changed.iter().filter(|c| c.old.present.is_none()) {
         let mut uses = crate::requests(&c.object);
@@ -375,6 +378,7 @@ pub fn transitions<'s>(
         }
     }
     if wanted.is_empty() {
+        asks_as_before()?;
         return Ok(loading);
     }
     let names = &wanted;
@@ -427,6 +431,7 @@ pub fn transitions<'s>(
     if shelf.others.lazy_defines(par, &|name| wanted.contains(name))? {
         return Err("a new reference has an unloaded provider that needs command-line resolution".into());
     }
+    asks_as_before()?;
     Ok(loading)
 }
 

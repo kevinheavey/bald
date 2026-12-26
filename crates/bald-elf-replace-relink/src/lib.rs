@@ -673,7 +673,13 @@ fn place(
     let collects = attempt.gc.enabled();
     let live_only = collects && attempt.exports.is_none() && !shared;
     let patched_in = state.as_ref().map_or(&[][..], |s| &s.imports);
-    let order_kept = std::cell::Cell::new(None);
+    let answered = std::cell::Cell::new(None);
+    let in_order = |image: &bald_elf_replace_image::Image<'_>, gc: &_, changed: &[Changed<'_>]| {
+        let follows = matches!(gc, complete::gc::Collection::Archive(_));
+        let gnu_static = !follows && !attempt.lld && !image.pie && image.dynamic.is_none();
+        let (names, asked) = ((keys, &eager), (gnu_static, &answered));
+        bald_elf_replace_demand_order::unchanged(par, (loaded, &shelf), image, state.as_ref(), changed, names, asked)
+    };
     let (mut patched, bounds_unused, unimported) = 'round: loop {
         let grows = attempt.exports.as_ref().is_some_and(|policy| policy.grows);
         let mut exported = rustc_hash::FxHashSet::default();
@@ -688,6 +694,8 @@ fn place(
             &|name| attempt.exports.as_ref().is_some_and(|p| p.exports(name, true)),
             attempt.lld,
         )?;
+        // Asked first, as it refuses the most: an edit seldom has more objects laid out, and then it is answered.
+        in_order(&parsed, &gc, checked.changes())?;
         let complete::Completed { changed: all, mut unused, wanted, dead } =
             complete::complete(par, &parsed, checked, &shelf, &tables, grows, &mut gc, live_only)?;
         checked = all;
@@ -719,15 +727,7 @@ fn place(
         }
         bald_elf_replace_writable::preflight(par, changed, attempt.gc.enabled(), parsed.tls_calls)?;
         bald_elf_replace_unloaded::weakened(par, &shelf, changed)?;
-        bald_elf_replace_demand_order::unchanged(
-            par,
-            (loaded, &shelf),
-            &parsed,
-            state.as_ref(),
-            changed,
-            (keys, &eager),
-            (rebound.is_none() && !attempt.lld && !parsed.pie && parsed.dynamic.is_none(), &order_kept),
-        )?;
+        in_order(&parsed, &gc, changed)?;
         let complete::Bindings { bounds_unused, imports, unimported, exported_bounds } = complete::transitions(
             par,
             &parsed,
