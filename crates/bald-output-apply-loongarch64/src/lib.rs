@@ -108,16 +108,11 @@ fn pcala_reaches(target: u64, p: u64) -> bool {
     fits::<32>((target.wrapping_add(0x800) & !0xfff).wrapping_sub(p & !0xfff) as i64)
 }
 
-/// Does the previous high relocation begin a 64-bit sequence? Its upper relocation
-/// names the same symbol, allowing high-20 truncation. PC-relative lu32i.d follows
-/// pcalau12i by 8 bytes (psABI PC-8); an absolute upper part may precede the next sequence.
+/// PC-relative lu32i.d follows pcalau12i by 8 bytes (psABI PC-8).
 #[inline(never)]
 fn extended(relas: &Relocations<'_>, next: usize, kind: u32, sym: u32) -> bool {
     let rest = relas.get_range(next..).unwrap_or_default();
     let ours = |r: Rela| r.rtype() == kind && r.sym() == sym;
-    if kind == R_LARCH_ABS64_LO20 {
-        return rest.iter().take_while(|r| !(r.rtype() == R_LARCH_ABS_HI20 && r.sym() == sym)).any(ours);
-    }
     let at = relas.at(next - 1).r_offset + 8;
     rest.iter().take_while(|r| r.r_offset <= at).any(|r| r.r_offset == at && ours(r))
 }
@@ -213,6 +208,41 @@ pub fn apply_section<'link>(
     input: &'link [u8],
     mut merged: impl FnMut(usize, i64) -> Result<u64>,
 ) -> Result<()> {
+    // Absolute sequences can be interleaved, even for identical expressions.
+    // Follow the destination until its next high part, checking both the
+    // symbol and the addend of each instruction that supplies upper bits.
+    #[inline(never)]
+    fn absolute_extended(input: &[u8], relas: &Relocations<'_>, next: usize, reg: u32, sa: u64) -> bool {
+        let high = relas.at(next - 1);
+        // lu12i.w sign-extends bit 31. A lu52i.d alone suffices when bits
+        // 51:32 already agree with that sign extension.
+        let mut middle_matches = (sa as i32 as u64) << 12 == sa << 12;
+        for r in relas.get_range(next..).unwrap_or_default().iter() {
+            if !matches!(r.rtype(), R_LARCH_ABS_HI20 | R_LARCH_ABS64_LO20 | R_LARCH_ABS64_HI12) {
+                continue;
+            }
+            let Some(bytes) = input.get(r.r_offset as usize..).and_then(|b| b.first_chunk::<4>()) else {
+                return false;
+            };
+            let insn = u32::from_le_bytes(*bytes);
+            if rd(insn) != reg {
+                continue;
+            }
+            if r.rtype() == R_LARCH_ABS_HI20 || r.sym() != high.sym() || r.r_addend != high.r_addend {
+                return false;
+            }
+            if r.rtype() == R_LARCH_ABS64_HI12 {
+                return middle_matches && bald_elf_loongarch::rj(insn) == reg;
+            }
+            // lu32i.d sign-extends bit 51.
+            if fits::<52>(sa as i64) {
+                return true;
+            }
+            middle_matches = true;
+        }
+        false
+    }
+
     let file = job.section.file();
     let shndx = job.section.section().index();
     let debug_tombstones = bald_output_debug_relocs::Tombstones::new(obj, layout, job);
@@ -344,6 +374,10 @@ pub fn apply_section<'link>(
         }
         let (s, a) = if symbol_flags[sym] & bald_input_types::symbol_flags::DISCARDED != 0 {
             (bald_output_apply_routing::discarded::value(job, obj, layout, sym, rela.r_offset, rela.r_addend)?, 0)
+        } else if rela.rtype() == R_LARCH_GOT_PCADD_HI20 {
+            // Both halves use the high relocation's addend relative to the GOT
+            // slot. It is not an input offset for merging or relaxation.
+            (0, rela.r_addend)
         } else if symbol_flags.get(sym).is_some_and(|flags| flags & bald_input_types::symbol_flags::MERGE != 0) {
             (merged(sym, rela.r_addend)?, 0i64)
         } else {
@@ -485,7 +519,7 @@ pub fn apply_section<'link>(
             R_LARCH_ABS_HI20 => {
                 if !layout.arch.is_32bit()
                     && !fits::<32>(sa as i64)
-                    && !extended(relas, i, R_LARCH_ABS64_LO20, rela.sym())
+                    && !absolute_extended(input, relas, i, rd(read32(dst, off)), sa)
                 {
                     return Err(err("is out of range"));
                 }
@@ -649,7 +683,9 @@ pub fn apply_section<'link>(
                 } else {
                     slot(sym, GotEntry::TlsIndex)?.wrapping_add_signed(a)
                 };
-                let d = target.wrapping_sub(p) as i64;
+                let d = target.wrapping_sub(p);
+                // LA32 pcaddi adds its signed displacement modulo 2^32.
+                let d = if obj.elf32 && rtype == R_LARCH_PCREL20_S2 { d as i32 as i64 } else { d as i64 };
                 if !fits::<22>(d) || d & 3 != 0 {
                     return Err(err("is out of range"));
                 }
@@ -680,7 +716,7 @@ pub fn apply_section<'link>(
             }
             R_LARCH_32_PCREL => {
                 let d = sa.wrapping_sub(p) as i64;
-                if !fits::<32>(d) {
+                if !obj.elf32 && !fits::<32>(d) {
                     return Err(err("is out of range"));
                 }
                 Le::put_at::<u32>(dst, off, d as u32);
