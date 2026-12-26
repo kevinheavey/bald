@@ -31,10 +31,10 @@ from keeping the checksum state for bytes the edit leaves unchanged.
 Hold unrelated changes fixed at `a21257ba5e`. For the baseline, undo the
 source and manifest changes of `a83756146d`, `2eb17bcdb7`, `b01011481b`,
 `3080b4ab02`, `13d03936a7`, `25d7305f10`, `8ae449457a` and `5f220ff1e8`.
-For the other build, keep those changes and add the shared ELF symbol
-tables and Wasm offset checks below. Build each standalone linker separately
-in release mode. Alternate binaries at the same paths and reverse the
-order of the initial links for the second half.
+For the other build, keep those changes and add `339e6b7809`,
+`ba63c77088` and, for Wasm, the bulk-memory scan below. Build each
+standalone linker separately in release mode. Alternate binaries at the
+same paths and reverse the order of the initial links for the second half.
 
 Median ms over 32 warm pairs on Linux, Ryzen 9 7950X3D, CPUs 0–7, eight
 workers, `--incremental --stats --no-fork` and refusal spacing disabled.
@@ -52,15 +52,15 @@ x to x+x on Wasm. Each successive edit undoes the preceding one.
 | Mach-O rust-analyzer debug | 27.97 | 22.16 | 73.29 | 59.90 |
 | Mach-O rust-analyzer release | 8.96 | 8.36 | 24.25 | 22.50 |
 | Mach-O ripgrep | 3.70 | 3.41 | 8.85 | 8.04 |
-| Wasm ty debug | 53.17 | 25.97 | 73.35 | 44.88 |
-| Wasm Ruff debug | 25.42 | 12.32 | 37.90 | 25.11 |
-| Wasm ty release | 15.30 | 10.43 | 18.57 | 13.42 |
+| Wasm ty debug | 48.48 | 23.15 | 68.40 | 42.69 |
+| Wasm Ruff debug | 24.03 | 11.66 | 36.26 | 24.15 |
+| Wasm ty release | 15.16 | 10.01 | 18.36 | 12.93 |
 
 Median peak resident memory rose by 13 MiB on Bevy and fell by 22 MiB
-on debug rust-analyzer and 65 MiB on debug ty. The gain for a simple
+on debug rust-analyzer and 64 MiB on debug ty. The gain for a simple
 Wasm immediate edit came chiefly from overlapping work. On Ruff that
-edit took 25.55 → 20.09 ms through exit while CPU time rose from
-95.26 to 96.55 ms. Separate runs below isolate each change.
+edit took 23.92 → 18.94 ms through exit while median CPU time rose
+from 91.53 to 93.33 ms. Separate runs below isolate each change.
 
 With one worker over 24 pairs, Bevy took 536.51 → 420.76 ms and debug
 rust-analyzer 123.05 → 100.89 ms through exit. Single-worker Wasm timings
@@ -68,6 +68,43 @@ on separate files varied too much for that comparison. On a ty immediate
 edit the first 12 pairs gave 96.19 → 71.71 ms. Seeding the files in the
 other order gave 76.35 → 97.00 ms. Use the same-file trials below to
 compare the Wasm readers.
+
+For the ELF `rust-analyzer-2026-12` series, both builds patched 8 edits,
+re-placed objects on 40 and linked in full on 52. All 808 program checks
+agreed. Across the initial build and the 100 edits, all 101 incremental
+images matched their baseline counterparts byte for byte, as did all
+101 full links. The median paired time difference was 1%, within noise.
+
+## Scanning Wasm code for bulk-memory instructions (2026-12-26)
+
+With the earlier changes through `ba63c77088`, full Wasm links took
+0.5–1.0% longer over 64 pairs. The time was in `wasm-resolution`. The
+parser's byte-by-byte search for `fc 08` and `fc 09` took more cycles.
+The same 101 bytes of machine code lay at different addresses in the
+two binaries. Search for `fc` with `memchr` and inspect just those hits.
+
+The [subopcode can use a padded integer](https://webassembly.github.io/spec/core/binary/values.html#integers).
+The old check missed padded `memory.init` and `data.drop` on active
+segments. Both produced modules that Node rejected after the link.
+Confirm padded candidates with the instruction decoder in that function
+first. Matching bytes occur in relocation fields too, and triggering
+the whole-object check on every such hit slowed release ty by 5%.
+
+Keep the original single-byte triggers even for matches inside an
+immediate. Filtering those too saved another 7 ms on release ty but
+let a missing `ref.func` relocation pass in the same or another function.
+
+Median process time in ms over 32 pairs with `--no-incremental` and
+`BALD_CACHE=0`, same host, CPUs and worker count as above. The first
+pair of columns isolates this scan on `b69e4a8172`. The second compares
+the builds from the combined edit timings. Full links of ELF ripgrep
+and Mold and Mach-O rust-analyzer (both profiles) stayed within noise.
+
+| Wasm capture | Scan before | After | All changes before | After |
+| --- | ---: | ---: | ---: | ---: |
+| ty debug | 338.95 | 333.36 | 337.11 | 332.82 |
+| Ruff debug | 193.52 | 190.81 | 192.62 | 190.82 |
+| ty release | 109.31 | 107.19 | 109.16 | 106.64 |
 
 ## Sharing decoded ELF symbol tables across checks (2026-12-26)
 

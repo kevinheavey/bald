@@ -13,6 +13,7 @@ bald-input-archive.workspace = true
 bald-wasm-value-types.workspace = true
 bald-wasm-object.workspace = true
 bald-wasm-input-relocs.workspace = true
+bald-wasm-instructions.workspace = true
 bald-wasm-types.workspace = true
 bald-wasm-code-relocs.workspace = true
 bald-wasm-binary.workspace = true
@@ -20,6 +21,7 @@ bald-wasm-section-rank.workspace = true
 bald-wasm-options.workspace = true
 anyhow.workspace = true
 hashbrown.workspace = true
+memchr.workspace = true
 bald-wasm-const-expr.workspace = true
 
 [lints]

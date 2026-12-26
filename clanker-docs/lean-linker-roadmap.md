@@ -1495,6 +1495,25 @@ The [controls](../verification/DriverPositiveExampleControls.lean) distinguish t
 one live PC32 reference to the second file. The latter changes the byte at offset 4099 from zero to one. Prove membership
 in the production domain and the Rust driver hypotheses to use this result for Bald.
 
+[DriverResponseOrder](../verification/DriverResponseOrder.lean) preserves repetitions and order in one GNU response
+file of quoted paths without nested references or NUL. [DriverNoGrowth](../verification/DriverNoGrowth.lean) preserves
+file and section numbers for nonempty selected inputs with collection off. Transport to `Chose` also excludes frame candidates.
+
+[DriverJobJoin](../verification/DriverJobJoin.lean) recovers static writer order from visible stores and job returns
+under `Apart`. Production synchronization still needs evidence. [DriverGNUProperties](../verification/DriverGNUProperties.lean)
+relates the mapped property word to selected inputs and forced bits given header and byte evidence.
+[DriverStaticProtection](../verification/DriverStaticProtection.lean) covers a fixed executable without RELRO
+or an interpreter, including writable load coverage of each IRELATIVE target.
+[DriverCtorOrderTables](../verification/DriverCtorOrderTables.lean) derives constructor coverage and order
+for one pointer per contribution and an empty resolver range, given placement and ordering evidence.
+[DriverLegacyWalk](../verification/DriverLegacyWalk.lean) covers the four legacy section families from the
+ordinary base map, distinct keys and packed intervals.
+
+[DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
+extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
+Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
+include an interior hole. File reuse and separate tail overlays are outside this model.
+
 [DriverFreshExits.drivesFor](../verification/DriverFreshExitsRoutes.lean) rules out repair, selection reuse and bitcode
 for the fresh two-object GNU command, given the cache and object guards. The [cases](../verification/DriverFreshExitsCases.lean)
 exercise loaded arguments, cache hits and failing calls. Relate the guards to production storage, options and input bytes,
