@@ -178,7 +178,8 @@ pub fn decide(state: &ParseState<'_>, hints: Hints) -> Option<bool> {
         } else {
             debug != Some(false)
         };
-        let patchable = patchable.filter(|_| incremental && !state.macho.ld64_syntax);
+        // Without an object to read, there is none to ask again about either.
+        let patchable = patchable.filter(|_| incremental && debug.is_some() && !state.macho.ld64_syntax);
         on = incremental && patchable.and_then(ask) != Some(false);
     }
     Some(on)

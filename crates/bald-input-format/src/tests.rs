@@ -260,3 +260,40 @@ fn reports_unknown_unreadable_and_ambiguous_inputs_separately() {
         Detection::Unreadable(error) if error.path == missing
     ));
 }
+
+#[test]
+fn a_late_object_settles_the_format_without_reading_the_archives() {
+    let dir = tempfile::tempdir().unwrap();
+    let archive = dir.path().join("lib.a");
+    std::fs::write(&archive, b"!<arch>\n").unwrap();
+    let object = dir.path().join("crti.o");
+    let mut header = [0u8; 64];
+    header[..4].copy_from_slice(&bald_elf_types::ELF_MAGIC);
+    header[4] = 2;
+    header[5] = 1;
+    header[18..20].copy_from_slice(&bald_elf_types::EM_RISCV.to_le_bytes());
+    std::fs::write(&object, header).unwrap();
+    let args =
+        bald_test_support_par::par(|par| bald_args::parse(par, ["x.o"].into_iter())).unwrap().continue_value().unwrap();
+    let file = |path: &std::path::Path| {
+        let mut input = args.common.inputs[0].clone();
+        input.kind = InputKind::NativeFile(path.to_owned());
+        input
+    };
+    let mut inputs: Vec<_> = (0..40).map(|_| file(&archive)).collect();
+    inputs.push(file(&dir.path().join("missing.a")));
+    inputs.push(file(&dir.path().join("missing.o")));
+    inputs.push(file(&object));
+    let detect = |inputs: &[Input<'_>], open_target| {
+        let flags = super::DetectFlags { lld: true, open_target };
+        bald_test_support_par::par(|par| {
+            let (found, arch, _) = super::detect_with_remap(par, None, inputs, &[], None, flags);
+            (matches!(found, Detection::Recognized(InputFormat::Elf)), matches!(found, Detection::Unreadable(_)), arch)
+        })
+    };
+    assert_eq!(detect(&inputs, true), (true, false, Some(ElfArch::Riscv64)));
+    // With a fixed target the first unreadable input is reported.
+    assert_eq!(detect(&inputs, false), (false, true, None));
+    inputs.pop();
+    assert_eq!(detect(&inputs, true), (false, true, None));
+}

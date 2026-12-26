@@ -530,9 +530,10 @@ impl VersionScript {
     pub fn classifies_by_name(&self) -> bool {
         !self.has_cpp
     }
-    /// `classify` as a nonzero code: 1 hidden, 2 base, 3 + node.
-    pub fn class_code(&self, name: &[u8]) -> u32 {
-        Self::encode_class(self.classify(name))
+    /// `classify` as a nonzero code: 1 hidden, 2 base, 3 + node. `accelerate`
+    /// builds the shared searcher of many wildcards, for a link of many names.
+    pub fn class_code(&self, name: &[u8], accelerate: bool) -> u32 {
+        Self::encode_class(self.classify_with(name, accelerate, MatchPolicy::Default))
     }
     /// Classify only names explicitly matched by the script.
     pub fn classify_explicit(&self, name: &[u8], accelerate: bool) -> Option<ExportVersion> {

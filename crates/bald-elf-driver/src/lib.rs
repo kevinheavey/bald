@@ -520,7 +520,8 @@ fn configure_parse(input_context: &InputContext<'_>, args: &LinkArgs<'_, '_>, in
     input_context.storage().set_overlap_debug(!defer_debug && !args.elf.output_kind.is_relocatable() && overlap);
     if let Some(script) = args.elf.dynamic.version_script.as_ref().filter(|script| script.classifies_by_name()) {
         let script = script.clone();
-        input_context.storage().classify_names(Box::new(move |name| script.class_code(name)));
+        let many = input_estimate.bytes.is_none_or(|bytes| bytes >= 16 << 20);
+        input_context.storage().classify_names(Box::new(move |name| script.class_code(name, many)));
     }
     if args.elf.linking.ld_lld
         && args.elf.script.script_sections.is_none()

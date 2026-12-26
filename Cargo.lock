@@ -26482,6 +26482,7 @@ version = "3.3.0"
 dependencies = [
  "bald-chroot",
  "bald-input-selection",
+ "tempfile",
 ]
 
 [[package]]

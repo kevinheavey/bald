@@ -11260,6 +11260,30 @@ Neither of two proposals is made; real links nearly always have an archive:
 With an archive the 300,000 symbols still took 416 ms, and 339 with `c54505df23`
 (4 threads, noisy), mostly for loading and for collecting the PDB's symbols.
 
+## ELF links of thousands of archives (EPYC 9454P, December 26, 2026)
+
+Bazel links TensorFlow's library from 3,224 archives, two startup objects and
+960 `-lpthread`, `-lm` and such. That shape made work that other links of the
+corpus have none of, and all of it came before or beside reading the inputs:
+
+- The incremental probe looks for an object with debug information. It opened
+  every archive in turn to find that it was none, twice: 28 ms on one thread. It
+  now passes over `.a`, `.rlib` and `lib*.lo` by name.
+- The choice of the backend read the header of every input, since the only
+  objects come last: 6 ms. Where the backend reports unreadable inputs anyway,
+  the first few later `.o` inputs are now read first.
+- In LLD's mode a linker script asks whether it lies in the sysroot. Each of
+  the 960 resolved the links of all its parent directories, 38,000 system calls
+  in all. They now compare device and inode, as LLD does.
+- The version script has patterns of several literals (`*mlir*quant*`), which
+  were each tried on every name. A name is now searched for all literals at
+  once, and those patterns are tried only if the first literal of one occurs.
+
+Together the release link takes 0.90 [0.87, 0.93] of the time before at the
+default thread count (535 ms, 24 paired rounds) and 0.90 [0.88, 0.90] at 4
+threads (1,217 ms, 12 rounds). The other release links of the corpus did not
+change beyond their noise, and all 21 outputs are the same bytes.
+
 ## Mold 3.1 on Mach-O (December 25, 2026)
 
 Mold 3.1.0 has beta support for Apple targets. Links captured from clang-21

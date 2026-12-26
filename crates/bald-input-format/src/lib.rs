@@ -464,6 +464,15 @@ fn detect_inner<'input, const COFF_MACHINE: bool>(
             read_remapped_header(root, path, remap, index)
         } else {
             if later.is_empty() {
+                // Such a link reports an unreadable input from its backend,
+                // so a later object settles the format whatever comes before.
+                if !COFF_MACHINE
+                    && defer_unreadable
+                    && let Some((header, format)) = named_object(root, inputs, remap)
+                {
+                    metadata.record(&header.0[..header.1], format);
+                    return Detection::Recognized(format);
+                }
                 later = read_headers(root, &inputs[SERIAL_HEADERS..], pe_definitions, remap);
             }
             later[index - SERIAL_HEADERS].take().expect("every later file input has a header result")
@@ -609,6 +618,30 @@ fn header_path<'a>(input: &'a Input<'_>, definitions: &[PathBuf]) -> Option<&'a 
         InputKind::ScriptFile(_) | InputKind::Lib(_) | InputKind::Framework(_) => return None,
     };
     (!is_module_definition_input(definitions, path)).then_some(path)
+}
+
+/// The format of the first object among the first few later inputs named
+/// `.o`. Bazel's links name thousands of archives before any object, and
+/// reading each one's header took 6 ms of TensorFlow's link.
+fn named_object(
+    root: Option<&Path>,
+    inputs: &[Input<'_>],
+    remap: Option<InputRemap<'_>>,
+) -> Option<(Header, InputFormat)> {
+    if inputs.iter().any(|input| matches!(input.kind, InputKind::Framework(_))) {
+        return None;
+    }
+    let objects = inputs.iter().enumerate().skip(SERIAL_HEADERS).filter_map(|(index, input)| {
+        let path = header_path(input, &[])?;
+        path.extension().is_some_and(|extension| extension == "o").then_some((index, path))
+    });
+    objects.take(SERIAL_HEADERS).find_map(|(index, path)| {
+        let header = read_remapped_header(root, path, remap, index).ok()?;
+        match header_evidence(&header.0[..header.1]) {
+            HeaderEvidence::Recognized(format) => Some((header, format)),
+            HeaderEvidence::WasmStub | HeaderEvidence::Bitcode | HeaderEvidence::Unknown => None,
+        }
+    })
 }
 
 /// Read the remaining file headers on up to 16 threads, keeping input

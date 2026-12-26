@@ -122,6 +122,12 @@ fn a_sample_answers_for_the_first_objects_only() {
     assert_eq!(sample([crt.as_path(), release.as_path(), debug.as_path()]), Some(true));
     assert_eq!(sample([crt.as_path(), missing.as_path()]), None);
     assert_eq!(sample(std::iter::empty()), None);
+    // Files named as archives are not opened; other `.lo` files are.
+    for name in ["libx.a", "libx.rlib", "libx.lo", "x.lo"] {
+        let path = dir.path().join(name);
+        std::fs::copy(&debug, &path).unwrap();
+        assert_eq!(sample([path.as_path()]), (name == "x.lo").then_some(true), "{name}");
+    }
     // An object with debug information after the sample is not read.
     let mut paths = vec![release.as_path(); SAMPLE];
     paths.push(debug.as_path());

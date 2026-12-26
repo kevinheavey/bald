@@ -74,3 +74,39 @@ fn large_sets_and_unsupported_shapes_keep_a_safe_fallback() {
     patterns.push(Pattern::parse("*anchor_64*"));
     assert!(StarSet::new(&patterns).is_none());
 }
+
+#[test]
+fn patterns_of_several_literals_match_as_they_do_alone() {
+    let mut seed = 1u32;
+    let mut next = |below: usize| {
+        seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        (seed >> 16) as usize % below
+    };
+    let mut shared = 0;
+    for _ in 0..200 {
+        let patterns: Vec<_> = (0..9 + next(12))
+            .map(|at| {
+                let mut text = String::from("*");
+                // Enough lone literals for the shared search, then any mix.
+                for _ in 0..if at < 8 { 1 } else { 1 + next(3) } {
+                    text.extend(
+                        (0..3 + next(2)).map(|_| if at >= 8 && next(12) == 0 { '?' } else { ['a', 'b'][next(2)] }),
+                    );
+                    text.push('*');
+                }
+                // Keep the lone ones rare, so that the others decide.
+                Pattern::parse(&if at < 8 { text.replace("*a", "*ca").replace("*b", "*cb") } else { text })
+            })
+            .collect();
+        let Some(set) = StarSet::new(&patterns) else { continue };
+        shared += 1;
+        for _ in 0..200 {
+            let name: Vec<u8> = (0..next(14)).map(|_| b"aabbc"[next(5)]).collect();
+            assert_eq!(set.matches(&name), oracle(&patterns, &name), "{patterns:?} {name:?}");
+        }
+    }
+    #[cfg(target_arch = "x86_64")]
+    if std::is_x86_feature_detected!("avx2") {
+        assert!(shared > 100, "{shared}");
+    }
+}

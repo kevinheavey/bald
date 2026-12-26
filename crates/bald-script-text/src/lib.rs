@@ -192,16 +192,28 @@ fn script_is_in_sysroot(root: &Path, chroot: Option<&Path>, script: &Path, lld: 
     if lld && root.as_os_str().is_empty() {
         return false;
     }
-    let Ok(root) = bald_chroot::resolve(chroot, root).canonicalize() else {
-        return false;
-    };
+    let root = bald_chroot::resolve(chroot, root);
     let script = bald_chroot::resolve(chroot, script);
     if lld {
+        // As LLD's `sys::fs::equivalent`. Resolving every ancestor's links
+        // took 38,000 system calls for TensorFlow's 960 `-lpthread`s and such.
+        let Some(root) = directory_identity(&root) else { return false };
         script
             .ancestors()
             .take_while(|path| !path.as_os_str().is_empty())
-            .any(|path| path.canonicalize().is_ok_and(|path| path == root))
+            .any(|path| directory_identity(path).is_some_and(|path| path == root))
     } else {
-        script.canonicalize().is_ok_and(|path| path.starts_with(root))
+        root.canonicalize().is_ok_and(|root| script.canonicalize().is_ok_and(|path| path.starts_with(root)))
     }
+}
+
+#[cfg(unix)]
+fn directory_identity(path: &Path) -> Option<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    path.metadata().ok().map(|metadata| (metadata.dev(), metadata.ino()))
+}
+
+#[cfg(not(unix))]
+fn directory_identity(path: &Path) -> Option<PathBuf> {
+    path.canonicalize().ok()
 }

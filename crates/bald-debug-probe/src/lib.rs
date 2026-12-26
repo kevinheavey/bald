@@ -79,6 +79,19 @@ pub fn sample_patchable<'a>(paths: impl IntoIterator<Item = &'a Path>) -> Option
     })
 }
 
+/// Whether an operand is an archive by its name. Opening each to see so took
+/// 28 ms of TensorFlow's link, which has 3,224 archives and no object. The
+/// linker scripts with such a name (glibc's `libm.a`) name archives. Bazel
+/// names an archive that is always linked in full `libx.lo`; musl's objects
+/// also end in `.lo`, but few of them begin with `lib`.
+fn archive_name(path: &Path) -> bool {
+    path.extension().is_some_and(|extension| {
+        extension == "a"
+            || extension == "rlib"
+            || (extension == "lo" && path.file_name().is_some_and(|name| name.as_encoded_bytes().starts_with(b"lib")))
+    })
+}
+
 /// Whether `lto-wrapper` names its objects so: `ccXXXXXX.ltrans0.ltrans.o`.
 fn lto_output(path: &Path) -> bool {
     path.file_name().is_some_and(|name| {
@@ -95,6 +108,9 @@ fn any<'a>(paths: impl IntoIterator<Item = &'a Path>, question: Question) -> Opt
     for path in paths {
         if read == SAMPLE {
             break;
+        }
+        if archive_name(path) {
+            continue;
         }
         if let ControlFlow::Break(incremental) = visit(path, &mut read, 0, question) {
             return Some(incremental);
