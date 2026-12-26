@@ -11910,6 +11910,39 @@ appeared and switched back when it disappeared. Each image matched a clean
 link. The two LibreOffice captures, Blender, Clang and Firefox release
 and Zed debug matched the old binary at one, four and automatic workers.
 
+### ELF dependency reports (same host)
+
+FTLC [marks each definition with its block](https://github.com/rysana-os/ftlc/blob/2233c5577e30965c7735b2ea15bb3e5c34c0a0a5/src/backend/liveness.h#L25-L43)
+and [caches the users of a header](https://github.com/rysana-os/ftlc/blob/2233c5577e30965c7735b2ea15bb3e5c34c0a0a5/src/driver/include_report.cpp#L289-L309)
+when reporting includes. For `--print-dependencies`, remember the last
+section that used a global in this file. That avoids clearing a large
+set for each small section. Describe the provider and demangle the name
+once per referenced global. The binding belongs to the reference.
+Clang release prints 678,502 rows with 32,988 distinct displayed names.
+
+Keep rows until every file's relocations have been read successfully.
+Expand them in parallel into reusable buffers, at most 256 chunks of
+1,024 rows at a time, and write in input order. Keeping every file's
+formatted text at once was slightly faster on short reports but used
+an extra GiB on Zed. The bounded version lowered peak RSS from 14.8
+to 9.6 GiB there (4.96 GB report, four workers, no fork, tmpfs).
+
+Against a3fce8a754, EPYC 9454P, release, warm inputs, cache off, fork,
+fresh executable and report on ext4. Ten balanced pairs, median link ms
+and 95% interval for the paired time ratio. Ordinary links skip this code.
+
+| Release capture | Four workers | Ratio interval | Automatic | Ratio interval |
+|---|---:|---:|---:|---:|
+| Clang | 513.8 → 393.3 | 0.744–0.778 | 311.2 → 284.3 | 0.904–0.935 |
+| Godot | 425.6 → 347.1 | 0.796–0.823 | 223.4 → 213.7 | 0.929–0.981 |
+| Firefox | 759.6 → 622.3 | 0.758–0.840 | 497.1 → 467.8 | 0.918–0.963 |
+| LibreOffice | 562.3 → 494.6 | 0.865–0.894 | 336.4 → 317.5 | 0.905–0.967 |
+
+With `--no-demangle` on tmpfs, Clang and Firefox release still gained
+about 8% at four workers. Automatic was inconclusive (four pairs).
+The reports and executables matched byte for byte, including Zed and a
+case with a large section followed by 24,000 small ones.
+
 ## Mold 3.1 on Mach-O (December 25, 2026)
 
 Mold 3.1.0 has beta support for Apple targets. Links captured from clang-21
