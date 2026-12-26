@@ -139,7 +139,9 @@ Open for the two writers, each as the function that would prove its part of `Giv
 
 `try_persist` itself is not translated. It gives `written` what that theorem asks for: the places of `place`, the count of the records,
 the start of the paths and the length of the notes. It also decides what is recorded. It sorts the notes. It adds a record for each archive that holds
-objects, behind those of the parser. A [test](../crates/bald/tests/elf/fast_relink_safety.rs) links an archive with
+objects, behind those of the parser. And it gives two members of one archive with the same name different paths:
+[`renamed`](../verification/aeneas/RecordNames.lean) proves that this changes nothing but the paths of members, so the record of any other input stays as the
+parser gave it. Only such inputs are looked up by the parser of a later link: members have no key. A [test](../crates/bald/tests/elf/fast_relink_safety.rs) links an archive with
 two members of one name and edits one of them.
 
 The notes are bytes in that claim. [NotesImage](../verification/aeneas/NotesImage.lean) says

@@ -8,7 +8,7 @@ mod thin;
 use bald_input_cache_check::{blob_check, rewritten_blob_check};
 use bald_input_cache_format::{CacheEntryRecord, Loaded};
 use bald_input_cache_patch::{CachedPatch, PatchCandidate, PatchFile, PatchMode};
-use bald_input_cache_records::Record;
+use bald_input_cache_records::{Record, rename_members};
 use bald_input_fingerprint::probe_hash;
 use bald_input_name::NoteTime;
 use bald_input_note::Note;
@@ -83,26 +83,21 @@ fn kept(text: String) -> &'static str {
 pub fn tell_apart<'a>(notes: &[Note<'a>], records: &mut [Record<'a>]) {
     let archives: Vec<&Note<'a>> = notes.iter().filter(|note| note.data.starts_with(bald_ar::ARCHIVE_MAGIC)).collect();
     let mut listed: rustc_hash::FxHashMap<usize, Option<Vec<Member<'a>>>> = rustc_hash::FxHashMap::default();
-    for record in records.iter_mut().filter(|record| record.path.ends_with(')')) {
+    rename_members(records, |record| {
         let at = record.data.as_ptr() as usize;
         let within = |note: &&Note<'a>| {
             let start = note.data.as_ptr() as usize;
             start <= at && at < start + note.data.len()
         };
-        let Some(archive) = archives.iter().position(within) else {
-            continue;
-        };
+        let archive = archives.iter().position(within)?;
         let members = listed.entry(archive).or_insert_with(|| members(archives[archive].data));
         // (An archive's members are in the order of their bytes.)
         let members = members.as_deref().unwrap_or_default();
-        let member = members.binary_search_by_key(&at, |member| member.data.as_ptr() as usize).ok();
+        let member = &members[members.binary_search_by_key(&at, |member| member.data.as_ptr() as usize).ok()?];
+        let (library, name) = record.path.rsplit_once('(')?;
         // The first of a name keeps the path it had.
-        if let (Some(member), Some((library, name))) = (member.map(|k| &members[k]), record.path.rsplit_once('('))
-            && name.strip_suffix(')') != Some(member.name)
-        {
-            record.path = kept(format!("{library}({})", member.name));
-        }
-    }
+        (name.strip_suffix(')') != Some(member.name)).then(|| kept(format!("{library}({})", member.name)))
+    });
 }
 
 /// A regular archive's members, metadata included: (name, bytes).
