@@ -13221,6 +13221,7 @@ dependencies = [
  "bald-llvm-assembly-symbols",
  "bald-llvm-irsymtab",
  "bald-llvm-lto",
+ "bald-llvm-lto-policy",
  "bald-llvm-lto-types",
  "bald-lto-cache-dir",
  "bald-macho-driver-archive",
