@@ -7,8 +7,9 @@ from link_reference_tools import check_link, require, run
 
 
 class History:
-    def __init__(self, ref, link=None):
+    def __init__(self, ref, link=None, *, options=()):
         self.ref = ref
+        self.options = options
         # The command that writes files, if `ref` only checks them.
         self.link = link or (ref,)
         self.prior = Path("previous")
@@ -17,7 +18,8 @@ class History:
         self.changes = []
         self.nulls = 0
 
-    def edit(self, args, *, same=False, execute=False):
+    def edit(self, args, *, same=False, execute=False, stores=None):
+        args = [*self.options, *args]
         old = self.prior.read_bytes()
         repaired = Path("repaired")
         run(*self.link, "-o", self.fresh, *args)
@@ -29,6 +31,8 @@ class History:
         size = self.fresh.stat().st_size
         require(m and tuple(map(int, m.groups()[:2])) == (len(old), size), report)
         require((int(m[3]) == 0) == same, (args, report))
+        if stores is not None:
+            require(int(m[3]) == stores, (args, report, stores))
         if execute:
             run("./repaired")
         self.changes.append(size - len(old))
@@ -38,6 +42,7 @@ class History:
         return self.prior
 
     def reject(self, args, reason):
+        args = [*self.options, *args]
         before = self.prior.read_bytes()
         results = []
         for option in ([], ["--repair", self.prior]):

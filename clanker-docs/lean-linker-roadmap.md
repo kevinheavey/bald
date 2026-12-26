@@ -124,7 +124,6 @@ Smaller points that no stream has listed:
 
 - In LLD mode, Bald reads `.eh_frame.*` as unwind records, LLD only `.eh_frame`. The name test is in `bald-input-types` and about ten other crates.
   Not examined: whether a link comes out wrong because of it.
-- `link_static_repair.py` tests `--repair` only with the freestanding stages of the Lean linker, not with those that it uses for such links now.
 - Two measured kinds of patches take 18% and 12% more instructions than before 30520dec74 and ef71eaedf8. Which of the two causes it is not tested.
   30520dec74 also corrects the order of constructors, so it can't just be taken back.
 
@@ -957,6 +956,12 @@ fresh reference link.
 **Now:** the Lean repair is [proved equal to a fresh Lean link](link-history.md#incremental-elf-writes-in-lean)
 for any edit history. Bald's own repairs are checked on recorded histories.
 
+[Static repair tests](../verification/link_static_repair.py) run both the freestanding stages and
+`LinkReferenceLinker -static` on x86-64. Equal literals distinguish the two layouts, and edits across
+a 64-byte boundary check the system writer's store count. Repair now checks the meaning of the
+image before finishing it, as a fresh link does. Without that check a malformed TLS relocation
+could make only the repair publish a file.
+
 **Next**
 - Join [streams 91 to 95](#streams-75-to-95-prove-an-elf-link) with stream
   10's theorem, assuming each part until it lands. `RelinkAllowed.stays` is what 91 gives: apart from the inputs that
@@ -1081,7 +1086,7 @@ Links can be checked on Linux, where an emulator runs the simpler programs. The
 | Stream | Owns | Work | Done when |
 | --- | --- | --- | --- |
 | 26 Reader | `MachoLinkInput`, `MachoLinkRead*` | Finished: [what it reads](macho-link.md#reading-files) | |
-| 27 Image checker | `MachoLinkView`, `MachoLinkImage*` | **Finished.** [A proved check](macho-image-check.md) of load commands, segments, chained fixups, older dyld opcodes, the export trie and the symbol table | |
+| 27 Image checker | `MachoLinkView`, `MachoLinkImage*` | **Finished.** [A proved check](macho-image-check.md) of load commands, segments, chained fixups, older dyld opcodes, the export trie and the symbol table in thin files and every slice of a universal file | The slice proof leaves container alignment and disjointness open |
 | 28 Runtime checker | `MachoLinkRuntime*` | **Finished.** [A proved check](macho-runtime.md) of compact unwind, `__eh_frame`, thread-locals, function starts and the code signature. It takes dyld's pointers from 27 | A proved check accepts LLD and Bald images and rejects damaged ones, including every page hash |
 | 29 Relocations | `MachoLinkReloc*` | [Formula and encoding](macho-link-relocations.md) of each type on arm64 and x86-64, with paired records and GOT relaxation | Finished |
 | 30 Tables | `MachoLinkTables*` | **Finished.** [Writers and readers](macho-tables.md) of chained fixups, the export trie, stubs, unwind info and an ad-hoc signature. The readers also accept what LLD and Bald write, so 27 can use them | As 24 |
@@ -1394,6 +1399,10 @@ an import library. `pe_link_meaning.py` and `pe_link_pdb.py` keep the damaged fi
 **Finished.** The scripts, fuzzers and workflows use the Lean checkers, and the x86-64 crates are gone with their
 Kani and Aeneas proofs. Only [the recorder with its list of lookups](link-capture.md#the-recorder), and the LTO and PDB
 checks remain in Rust. [The record](translation-validation.md) compares time and memory and lists what is no longer rejected.
+The comparison now checks standalone x86-64 DTPOFF fields against one TLS base per section.
+Without an explicit access it does not trace arbitrary register setup. It also checks loader SIZE32 writes
+and accepts mapped, inert REL tables. Active REL remains unsupported, and the whole-link and short
+specifications still exclude DT_REL tags.
 The largest Mold workloads need more memory than a hosted runner has, and have not been run in Lean.
 
 ## Streams 75 to 95: prove an ELF link
@@ -2191,9 +2200,10 @@ references in 380 s. The checks of symbols, debug information and `--emit-relocs
 Most options that Lean had stopped supporting work again, and [the document](translation-validation.md#what-is-no-longer-rejected) lists the rest.
 
 **Left open**
-- Comparing in parallel takes three times the processor time of comparing in turn, as all tasks count references to the same objects.
-- [Replays of recorded links](link-capture.md) keep all inputs in memory, so the debug builds of Firefox and Clang do not fit there.
-- zstd debug sections need a decompressor in Lean.
+- [Section comparison now runs in one thread](lean-comparison-speed.md). Sharing the plan across tasks cost extra CPU. Improving wall time for batches on several cores remains open.
+- Measure Firefox and Clang debug captures with [on-demand replay](link-capture.md#measuring-peak-memory).
+
+[Zstd debug sections](link-debug-check.md#compressed-debug-information) now have a Lean decompressor.
 
 ## Stream 117: common options that the reference refuses
 

@@ -516,7 +516,7 @@ def field (base file : Nat) (d : Contribution) (r : Reloc) (rule : Rule) : Optio
       | _ => c.points to k 0) own
   | .size =>
     match c.view.sites[a]? with
-    | some e => when (rule.width == 8 && c.dynamic k && e.code == r.code && e.addend == r.addend && c.asks e.row k) own
+    | some e => when (rule.width == c.view.written c.bytes e && c.dynamic k && e.code == r.code && e.addend == (r.addend % 2^64).toNat && c.asks e.row k) own
     | none =>
       let size := match c.plan.libraryRow k, c.link.definition k with
         | some s, _ | _, some (_,s) => s.size
@@ -920,7 +920,7 @@ def bindable : Bool :=
 
 /-- The loader knows each kind of relocation, finds the name in its table, and has a name if the kind needs one. Startup code of glibc skips empty relocations. -/
 def answerable : Bool := c.view.entries.all fun e =>
-  [0,1,5,6,7,8,16,17,18,33,36,37].contains e.code && (e.row == 0 || e.row < c.places.count) && (![1,5,6,7,33].contains e.code || e.row != 0)
+  [0,1,5,6,7,8,16,17,18,32,33,36,37].contains e.code && (e.row == 0 || e.row < c.places.count) && (![1,5,6,7,32,33].contains e.code || e.row != 0)
 
 /-- The first DT_RELACOUNT relocations only add the load address. The loader does not look at their types. -/
 def counted : Bool := (c.view.tags.lookup 0x6ffffff9).all fun n => match c.view.tags.lookup 7, c.view.tags.lookup 8 with

@@ -13,6 +13,8 @@ the pairs in TLS descriptors, where copied variables come from and what resolver
 structure Loader extends Choice where
   /-- By address in the file. -/
   own : Nat → Nat
+  /-- Size of the definition chosen at run time, by symbol row. -/
+  extent : Nat → Nat
   /-- The code and argument of a descriptor, by row and addend. -/
   descriptor : Nat → Nat → Nat × Nat
   /-- The address of the original variable, by row. -/
@@ -43,7 +45,10 @@ def action (e : Entry) : Runtime.Action :=
   | some .descriptor => .data (Runtime.word (l.descriptor e.row e.addend).1 ++ Runtime.word (l.descriptor e.row e.addend).2)
   | some .copy => .copy (l.source e.row) (v.written b e) (v.written b e)
   | some .indirect => .data (Runtime.word (l.answer e.site (l.bias+e.addend)))
-  | none => .data (Runtime.word (l.own e.site))
+  | none => .data (
+    if v.machine == .x86 && e.code == 32 then order false (octets 4 ((l.extent e.row+e.addend) % 2^32))
+    else if v.machine == .x86 && e.code == 33 then Runtime.word (l.extent e.row+e.addend)
+    else Runtime.word (l.own e.site))
 
 def cell (e : Entry) : Cell := ⟨l.bias+e.site,v.action b l e⟩
 
@@ -86,7 +91,11 @@ theorem address_usual (usual : v.Usual) (b : ByteArray) (p : Nat) : v.machine.fo
 theorem cell_size (usual : v.Usual) (e : Entry) : (v.cell b l e).size = v.written b e := by
   unfold cell action written Cell.size
   cases v.machine.request e.code with
-  | none => simp [written_eight usual]
+  | none =>
+    simp only [written_eight usual]
+    split
+    · simp
+    · split <;> simp
   | some r => cases r <;> simp [Machine.written,slot_eight usual,written_eight usual]
 
 theorem cell_spans (usual : v.Usual) : (v.entries.map (v.cell b l) ++ v.reserved b l).map (fun c => (c.site,c.size)) =
@@ -144,6 +153,27 @@ theorem entry_loaded (usual : v.Usual) (apart : (v.writes b).Pairwise fun s t =>
     List.mem_filter.mpr ⟨List.mem_append_left _ (List.mem_map_of_mem mem),by rw [cell_size usual]; simpa using solid⟩
   have := Runtime.effect (cells_valid (l := l) usual apart) (v.mapped b l.bias) history _ hc
   rwa [cell_size usual] at this
+
+/-- SIZE32 reads the chosen definition's size and stores the low four
+bytes of Z+A, independently of later lazy bindings. -/
+theorem size32_loaded (machine : v.machine = .x86)
+    (apart : (v.writes b).Pairwise fun s t => s.1+s.2 ≤ t.1 ∨ t.1+t.2 ≤ s.1)
+    {e : Entry} (mem : e ∈ v.entries) (code : e.code = 32) (history : List Call) :
+    peek 4 (v.memory b l history) (l.bias+e.site) = (l.extent e.row+e.addend) % 2^32 := by
+  have usual : v.Usual := by rw [Usual,machine]; rfl
+  have width : v.written b e = 4 := by unfold written; rw [machine,code]; rfl
+  have action32 : v.action b l e = .data (order false (octets 4 ((l.extent e.row+e.addend) % 2^32))) := by
+    unfold action
+    rw [machine,code]
+    rfl
+  have value := entry_loaded (l := l) usual apart mem (by rw [width]; decide) history
+  rw [width,cell,action32] at value
+  let n := (l.extent e.row+e.addend) % 2^32
+  have back := read_write (v.memory b l history) ⟨l.bias+e.site,order false (octets 4 n)⟩
+  simp only [word_size] at back
+  change Store.read _ _ 4 = order false (octets 4 n) at value
+  rw [peek,value,← back]
+  exact read_word _ _ 4 n false (Nat.mod_lt _ (by decide : 0 < 2^32))
 
 /-- A byte that nothing writes keeps its value from the file. -/
 theorem untouched (usual : v.Usual) {p : Nat} (away : ∀ w ∈ v.writes b, p < w.1 ∨ w.1+w.2 ≤ p) (history : List Call) :

@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -597,16 +598,62 @@ def signed(work, path):
     return [(plain, 0, "does not jump through")]
 
 
+def universal(work):
+    """Check all views in table order, including a failure after a good slice."""
+    lipo = shutil.which("llvm-lipo") or run([CLANG, "--print-prog-name=llvm-lipo"]).strip()
+    images = [work / f"small-14.0.{arch}.lld" for arch in ARCHES]
+    views = {struct.unpack_from("<I", p.read_bytes(), 4)[0]: run([CHECKER, "--dump", p]) for p in images}
+    fat = work / "universal"
+    for flags, magic, step in [(["-fat64"], 0xcafebabf, 32), ([], 0xcafebabe, 20)]:
+        run([lipo, "-create", *flags, *images, "-output", fat])
+        data = fat.read_bytes()
+        assert struct.unpack_from(">II", data) == (magic, 2)
+        cpus = [struct.unpack_from(">I", data, pos)[0] for pos in (8, 8+step)]
+        assert set(cpus) == set(views)
+        assert run([CHECKER, "--dump", fat]) == "".join(views[cpu] for cpu in cpus)
+
+    single = work / "single"
+    run([lipo, "-extract", "arm64", fat, "-output", single])
+    assert struct.unpack_from(">II", single.read_bytes()) == (0xcafebabe, 1)
+    assert run([CHECKER, "--dump", single]) == views[0x0100000c]
+
+    # The last file is FAT32. Change only the second row or its payload.
+    jobs = []
+
+    def damage(offset, replacement, error):
+        path = work / f"universal.bad.{len(jobs)}"
+        damaged = bytearray(data)
+        damaged[offset:offset+len(replacement)] = replacement
+        path.write_bytes(damaged)
+        jobs.append((path, len(jobs), error))
+
+    damage(4, bytes(4), "empty universal file")
+    damage(28, data[8:16], "slice 2 .*architecture disagrees")
+    damage(28, struct.pack(">I", 7), "unsupported universal slice 2")
+    subtype, start, size = struct.unpack_from(">III", data, 32)
+    damage(32, struct.pack(">I", subtype ^ (1 << 31)), "slice 2 .*architecture disagrees")
+    # A readable image that fails Facts because __LINKEDIT no longer ends the slice.
+    assert start + size == len(data)
+    longer = work / "universal.long"
+    extended = bytearray(data) + bytes(16)
+    struct.pack_into(">I", extended, 40, size+16)
+    longer.write_bytes(extended)
+    jobs.append((longer, len(jobs), "slice 2 .*__LINKEDIT is not the last"))
+    return jobs
+
+
 def main():
     linkers = {name: [Path(os.environ[f"{name.upper()}_DIR"]) / "ld64.lld"] for name in ("lld", "bald")}
     with tempfile.TemporaryDirectory() as directory:
         work = Path(directory)
         objects(work)
         images = links(work, linkers)
+        universal_jobs = universal(work)
         with ThreadPoolExecutor() as pool:
             list(pool.map(compare, images))
             jobs = [job for image in images if re.match(r"(small|dylib)-(10.13|14.0)\.(arm64|x86_64)\.", image.name)
                     for job in damaged(work, image)]
+            jobs += universal_jobs
             jobs += tries(work, work / "dylib-14.0.arm64.lld") + signed(work, work / "dylib.arm64e.bald")
             jobs += [job for arch in ARCHES for job in spare(work, work / f"incremental.{arch}.bald")]
             wrong = list(filter(None, pool.map(reject, jobs)))

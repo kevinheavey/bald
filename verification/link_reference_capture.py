@@ -156,6 +156,21 @@ def manifests(replay, good, output, where):
     case("option", lambda m: m["record"]["argv"].append("--no-such-option"), 2, "--no-such-option")
     case("linker", lambda m: m.update(driver="/usr/bin/mold"), 2, "unknown linker")
 
+    # Even a file the command never asks for must pass its integrity check.
+    unused = b"unused file"
+    digest = hashlib.sha256(unused).hexdigest()
+
+    def extra(m):
+        m["files"].append({"path": "/unused", "sha256": digest})
+    capture = edit(good, where/"extra", extra)
+    blob = capture[0]/digest
+    replay.check(capture, code=3, reason=digest)
+    blob.write_bytes(unused)
+    replay.check(capture)
+    blob.write_bytes(unused[::-1])
+    replay.check(capture, code=3, reason="SHA-256 mismatch")
+    case("broken-option", lambda m: (extra(m), m["record"]["argv"].append("--no-such-option")), 3, digest)
+
     def interpreter(m):
         """The digest of a wrong output is right. The output still is not."""
         data = output.replace(b"/ld-linux-x86-64.so.2\0", b"/ld-linux-x86-64.so.3\0")

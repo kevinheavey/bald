@@ -105,7 +105,12 @@ def Context.headers (c : Context) (at_ : Std.HashMap Key Nat) : Check Unit := do
     if r.kind == 4 && !r.allocated then continue
     match made.find? (·.1 == name) with
     | some (_,kind) => must (r.kind == kind || inputs.contains r.name) part s!"{name} has the type {r.kind}"
-    | none => must (inputs.contains r.name || inputs.any (gathers r.name ·)) part s!"unknown name {name}"
+    | none =>
+      -- File.carried has already inflated and compared these bytes.
+      let own := if !r.allocated && r.kind == 1 && r.flags &&& 0x800 == 0 && hasPrefix r.name ".zdebug" then
+        (legacyName? r.name (f.data r)).getD r.name
+        else r.name
+      must (inputs.contains own || inputs.any (gathers own ·)) part s!"unknown name {name}"
     if !r.allocated then continue
     -- Other flags than the usual ones, and sizes of entries, come from the contents. Linkers give them to their own tables too.
     let extras := fun (usual : Nat) (ss : List LinkEdit.Section) =>

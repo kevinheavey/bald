@@ -370,7 +370,7 @@ structure Searchable : Prop where
 
 /-- The entries make sense: each is of a kind that the loader knows, and changes bytes of its own that can be written. -/
 structure Orders : Prop where
-  known : ∀ e ∈ entries b, [8,37].contains e.kind ∧ e.symbol = 0 ∨ [16,17,18,36].contains e.kind ∨ [1,5,6,7,33].contains e.kind ∧ e.symbol ≠ 0
+  known : ∀ e ∈ entries b, [8,37].contains e.kind ∧ e.symbol = 0 ∨ [16,17,18,36].contains e.kind ∨ [1,5,6,7,32,33].contains e.kind ∧ e.symbol ≠ 0
   /-- An entry without a name has the number of the first row, and glibc looks there if it has to find something. -/
   unnamed : ∀ e ∈ entries b, e.symbol = 0 → (nameRow b 0).bind = 0
   /-- glibc ignores the addend of these, as the specification says, and musl adds it. -/

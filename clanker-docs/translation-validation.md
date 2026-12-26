@@ -45,8 +45,10 @@ startup object changed. The largest, Chrome, had 1.5 million sections and 16 mil
 | Chrome release | 17.2 million | 1.4 million | 380 s | 10.1 GB |
 
 Each was compared again after one byte of `Scrt1.o` or `crti.o` changed, and each was rejected there. The first three also
-passed [the corpus script](../scripts/validator-corpus.md), which records the link and replays it. A replay keeps all recorded files in
-memory. Firefox debug has 6.5 GB of inputs and ran out of memory that way. Clang debug has 19 GB. The plain comparison forgets each file once
+passed [the corpus script](../scripts/validator-corpus.md), which records the link and replays it. At the time, replay kept all recorded files in
+memory. Firefox debug has 6.5 GB of inputs and ran out of memory that way. Clang debug has 19 GB.
+[Replay now reads inputs on demand](link-capture.md#measuring-peak-memory). Both debug captures still need measurements.
+The plain comparison forgets each file once
 it is read, and only reads [the loaded part](../verification/SystemLinkComparePart.lean) of the output.
 
 They also showed that the checker rejected correct files. Chrome has compact relocations, a table whose pieces have
@@ -79,8 +81,8 @@ Each such program still works.
   each link alone, so it accepts any old bytes that nothing reaches.
 - One long process that checked hundreds of links measured memory growth. The workflow for it never ran, and it is gone.
 
-**Now unsupported (exit status 2).** The contents of zstd debug sections, records of `--emit-relocs` with `--strip-all`,
-four-byte SIZE relocations that the loader resolves, REL tables, and `ASSERT` about anything but a number in a script found by `-l`.
+**Now unsupported (exit status 2).** [Zstd debug sections](link-debug-check.md#compressed-debug-information) with dictionary IDs or checksums, records of `--emit-relocs` with `--strip-all`,
+[active x86-64 REL tables](system-link.md#comparing-other-linkers), and `ASSERT` about anything but a number in a script found by `-l`.
 
 **DTPOFF without a local-dynamic access.** The comparison and the whole-link statement now check
 both widths in x86-64 code. Without an explicit module base, the first offset to a definition in the file
