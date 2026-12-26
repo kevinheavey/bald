@@ -2149,20 +2149,19 @@ name, and with `-r` marked `.exports` for removal by the next link. All are fixe
 ## Stream 118: the claim for every ELF output
 
 **Finished, apart from the answers of other streams below.** [Equivalence](link-claim.md) states the claim for every kind of x86-64 output, and it is proved for the
-reference (`reference_equivalence`). The claim of streams 79 to 90 is its first half and has not changed. The second half
-is about [the system stages](system-link.md#stages): static programs with a C library, static PIEs, PIEs, dynamic programs and shared objects.
-[The guide](link-claim.md) says what to read, what is assumed, how long both halves are and how they were tested. Nothing about Bald is proved for the second half.
+reference (`reference_equivalence`). Since 2026-12-26 it also covers freestanding static programs, so there is one claim for every x86-64 link without a script. Its links take
+[the system stages](system-link.md#stages). The claim of streams 79 to 90 was its first half. It is now [an intermediate form](claim-stages.md#freestanding-links) of the finished proofs.
+[The guide](link-claim.md) says what to read, what is assumed, how long the claims are and how they were tested. No stage of Bald is proved to meet the claim yet.
 
-[The survey](link-claim.md#which-real-links-it-is-about) asks which half covers a real link. Of 760 small links that `gcc`, `g++`, `clang`,
-`clang++` and `rustc` made on 2026-12-25, the two halves cover all. The first half takes freestanding ones of `gcc -static` and `clang -static`. The second half takes the
-others, among them all 66 with a C library.
+[The survey](link-claim.md#which-real-links-it-is-about) asks whether the claim covers a real link. Of 760 small links that `gcc`, `g++`, `clang`,
+`clang++` and `rustc` made on 2026-12-25, it covers all, among them 137 freestanding static ones and all 66 with a C library.
 
 **To agree with other streams**
 - 80, 86, 88 and 90: the more general statements in the table below, if their proofs are not too far.
 
 ### What carries over
 
-The second half starts from `Selection`: options, files, definitions and sections, without addresses. A theorem about one of Bald's functions
+The claim starts from `Selection`: options, files, definitions and sections, without addresses. A theorem about one of Bald's functions
 mostly carries over. A theorem in the words of `Demand`, `Target` or `Plan` belongs to the freestanding stages and needs a second version.
 
 | Stage | Holds for every kind | State more generally | New |
@@ -2187,7 +2186,7 @@ need a new session, which Kevin Heavey has to approve. "After" says what has to 
 
 | Stream | Claim | Start with | After |
 | --- | --- | --- | --- |
-| 120 Stages for all kinds | One statement for each stage of the second half, and a join that gives `SystemEquivalentIf` from them, like `BaldStages` and `BaldJoin`. The conditions of `Means` say what each writer owes | `Case.conditions`, `Selection`, and [the driver](aeneas.md#the-elf-driver) | Nothing. First of all |
+| 120 Stages for all kinds | One statement for each stage, and a join that gives `SystemEquivalentIf` from them, like `BaldStages` and `BaldJoin`. The conditions of `Means` say what each writer owes | `Case.conditions`, `Selection`, and [the driver](aeneas.md#the-elf-driver) | Nothing. First of all |
 | 121 Shared libraries as inputs | Bald reads the same symbols, versions and names from a library as `SharedFile.read`, and keeps the same libraries | `bald-dynamic`, `bald-dso-definitions`, `bald-dso-selection-policy`, `bald-dso-group-rescan` | 120, 79 |
 | 122 Selection | Both load the same members and choose the same definitions, with libraries, versions and visibility. The kept sections are closed under references. [Statement](claim-stages.md#selection) | `bald-resolve-dso-lookups`, `bald-resolve-dso-commons`, `bald-version-script-scope`, then the proofs of 80 to 82 | 121, 80 to 82 |
 | 123 Slots | Each relocation gets the GOT word, PLT entry, copy or dynamic relocation that `Means` asks for | `bald-reloc-scan-x86-64`, `bald-layout-dyn-got`, `bald-layout-dyn-plt`, `bald-layout-dyn-copies` | 120, 86 |
@@ -2555,26 +2554,26 @@ and the scripts that renumber proofs are gone.
 
 ## Stream 120: stages for all kinds
 
-Split the second half of [the claim](link-claim.md) into one statement for each stage of Bald, as `BaldStages` does for the first half, and
+Split [the claim](link-claim.md) into one statement for each stage of Bald, as `BaldStages` does for the older claim, and
 prove that they give `SystemEquivalentIf`. [The statements](claim-stages.md) are listed with their tests.
 
 - Write them in this order: shared libraries as inputs (121), slots (123), dynamic tables (124), layout (125), then the rest. Push each one as soon as it is
   tested on what Bald returns, so that its stream can start.
 - Start from the present text of `Case.conditions`. A statement must not ask for the choices of the reference, such as its plan of slots, since `Means` doesn't.
 - The owner of a stage should need only its own statement. Use the claims of 79 to 90 where they hold for every kind.
-- `Means` could cover freestanding links as well, so that one claim is enough. **Decided: not before the second half is proved.** It would save reading, 23,076 lines of definitions for the conditions
-  of the first half beside 9,686 for those of the second, but no proofs. It costs a theorem from `Realizes` to `Means`, the check of `Means` in the freestanding stages, and one way to choose files and
-  sections in place of two. ROM overlays, scripts and other processors would stay with the first half. [Details](claim-stages.md#freestanding-links).
+- One claim for all links, freestanding ones included. **Done** on 2026-12-26 ([details](claim-stages.md#freestanding-links)). A theorem that carries over what 79 to 90 proved in the words of the older claim is not begun.
 
 **Three examples.** [One link](claim-stages.md#one-link-from-the-command-to-the-file) of two small objects is proved from the command to the output: the claim is about it, the Lean linker links it, the file meets `Means`, and
 `driver_system` applies to it. It has no relocations, so many conditions hold there without saying much. [The second](claim-stages.md#a-link-with-a-library) calls a function of a library and has a GOT word and relocations for the loader.
 [The third](claim-stages.md#a-shared-object) is a shared object with an export, a version, a constructor, thread-local data and `--gc-sections`. [All assumptions](claim-stages.md#a-driver-that-meets-all-assumptions) of the claim
 about a driver hold together, but for made-up functions, not for Bald's.
 
-**Next**
-1. Examples that apply `driver_equivalent` (freestanding links) and `real_linked` (names in libraries), two theorems that no example applies yet.
-2. The audit and the last stage of the Lean linker for the other two links.
-3. Links in LLD mode, with the mode as a parameter of the claim. Only `Hands` leaves them out, and `Means` never reads the mode.
+**Next**, nothing of this is begun:
+1. LLD mode, with the mode as a parameter of the claim. Bald follows LLD's rules unless it is called `ld.bfd` or gets `--flavor ld.bfd`, so this is what most users run. Only `Hands` leaves these links out, and
+   `Means` never reads the mode. `Clashes.twice` is only stated for GNU ld's rules. The tests for slots, contents, unwinding, selection and options have not run in that mode.
+2. An example of a freestanding static link, and the audit and the last stage of the Lean linker for the second and the third link.
+3. `Excused.large` excuses programs from 1 GiB on, but Bald links 2 GiB of `.bss`. A closer bound has to say which data a 32-bit distance must reach.
+4. Two refusals of the Lean linker are right but call themselves internal errors: two unwind records for one function with `--eh-frame-hdr`, and a loaded field that points behind the end of a mergeable section.
 
 **Done when** each stage has a tested statement, and the join is proved from them.
 

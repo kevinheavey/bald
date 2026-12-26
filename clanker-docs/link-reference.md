@@ -124,8 +124,8 @@ in GNU mode (run as `ld` or with a leading `--flavor ld.bfd`):
   requested entry point. [Links with thread-local storage or unwind records](../verification/LinkReferenceFramePool.lean)
   also supply the TLS block and, with `--eh-frame-hdr`, one index entry for each function.
 
-This covers freestanding static programs only. [The claim about a whole link](link-claim.md) joins it with
-a second half for all other kinds of output, and says what to read and what is assumed.
+This covers freestanding static programs only. [The claim about a whole link](link-claim.md) covers these and all
+other kinds of output, in shorter words. This one stays as an intermediate form of the finished proofs.
 
 The first version asked for more, and Bald, GNU ld and LLD all broke it:
 
