@@ -89,6 +89,15 @@ pub fn rooted_ir_libraries<'link, T: ExtractionInput<'link>>(
     if roots.ld_lld || roots.forced.is_empty() && roots.expressions.is_none_or(|plan| plan.externs.is_empty()) {
         return;
     }
+    let dsos: Vec<_> = (files.iter().enumerate())
+        .filter_map(|(input, file)| match file.extraction_view() {
+            ExtractionView::Dso(dso) => Some((input, dso)),
+            ExtractionView::Object(_) | ExtractionView::Summary { .. } => None,
+        })
+        .collect();
+    if !dsos.iter().any(|(_, dso)| dso.as_needed) {
+        return;
+    }
     let mut candidates: Vec<_> = roots
         .forced
         .iter()
@@ -97,11 +106,8 @@ pub fn rooted_ir_libraries<'link, T: ExtractionInput<'link>>(
             roots.expressions.into_iter().flat_map(|plan| &plan.externs).map(|read| (&read.name, read.scan_position)),
         )
         .filter_map(|(name, read)| {
-            files
-                .iter()
-                .enumerate()
-                .find_map(|(input, file)| {
-                    let ExtractionView::Dso(dso) = file.extraction_view() else { return None };
+            dsos.iter()
+                .find_map(|&(input, dso)| {
                     dso.defs.get(name.as_bytes()).map(|symbol| (input, dso.as_needed, symbol.version.is_some()))
                 })
                 .filter(|(input, needed, versioned)| {
@@ -146,11 +152,7 @@ pub fn rooted_ir_libraries<'link, T: ExtractionInput<'link>>(
         }
     }
     candidates.retain(|(name, _)| {
-        undefined.contains(name)
-            && !files.iter().any(|file| {
-                matches!(file.extraction_view(),
-            ExtractionView::Dso(dso) if !dso.as_needed && dso.definition(name).is_some())
-            })
+        undefined.contains(name) && !dsos.iter().any(|(_, dso)| !dso.as_needed && dso.definition(name).is_some())
     });
     if candidates.is_empty() {
         return;
