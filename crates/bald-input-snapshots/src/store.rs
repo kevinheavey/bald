@@ -127,10 +127,6 @@ fn replace(path: &Path, records: &[(&Note<'_>, u64)]) -> std::io::Result<()> {
     let mut temporary = path.as_os_str().to_owned();
     temporary.push(format!(".tmp.{}.{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
     let temporary = std::path::PathBuf::from(temporary);
-    let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&temporary)?;
-    let result = write_records(&mut file, MAGIC, records).and_then(|()| std::fs::rename(&temporary, path));
-    if result.is_err() {
-        let _ = std::fs::remove_file(temporary);
-    }
-    result
+    let create = |name: &Path| std::fs::OpenOptions::new().write(true).create_new(true).open(name);
+    bald_atomic_write::replace_named(path, &temporary, create, |file| write_records(file, MAGIC, records))
 }

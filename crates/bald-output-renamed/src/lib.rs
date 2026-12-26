@@ -97,7 +97,6 @@ pub fn moving(
     seal: Option<fn(&Path) -> bool>,
 ) -> bool {
     let Some(rollback) = rollback else { return std::fs::rename(from, output).is_ok() };
-    rollback.handle_signals();
     let Ok(_change) = bald_output_stage::cleanup::WorkingFileGuard::brief() else { return false };
     let kept = seal.and_then(|seal| Kept::new(from, metadata, seal));
     let Some(made) = Made::moving(from, metadata, output, kept) else { return false };
@@ -110,18 +109,12 @@ pub fn moving(
 }
 
 impl Rollback {
-    /// Of a link that looks for its output under no other name, and handles
-    /// signals only once it has put an output back.
+    /// Of a link that looks for its output under no other name.
     pub fn simple() -> Self {
         Self { simple: true, ..Self::default() }
     }
     pub fn finds_renamed(&self) -> bool {
         !self.simple
-    }
-    fn handle_signals(&self) {
-        if self.simple {
-            bald_output_stage::cleanup::remove_working_files_on_interrupt();
-        }
     }
     pub fn keep_apart(&self, keep: bool) {
         self.apart.store(keep, Ordering::Relaxed);
@@ -137,7 +130,6 @@ impl Rollback {
     /// Run `restore`, which puts a file at `output` where there is none, and
     /// note the file: if this link fails, it goes. Interrupts wait meanwhile.
     pub fn restoring(&self, output: &Path, restore: impl FnOnce() -> bool) -> bool {
-        self.handle_signals();
         let Ok(_change) = bald_output_stage::cleanup::WorkingFileGuard::new() else { return false };
         if !restore() {
             return false;

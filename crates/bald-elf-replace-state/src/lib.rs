@@ -327,7 +327,11 @@ impl State {
             let _ = std::fs::remove_file(beside(cache));
         }
         let (bytes, revision) = self.encoded();
-        bald_input_cache_io::write_regular(&bald_input_cache_io::side_file(cache, ".elf-replace.tmp"), &bytes).ok()?;
+        let temporary = bald_input_cache_io::side_file(cache, ".elf-replace.tmp");
+        let create = bald_input_cache_io::create_regular;
+        let (mut file, name) = bald_atomic_write::Registered::create(&temporary, create).ok()?;
+        name.keep();
+        std::io::Write::write_all(&mut file, &bytes).ok()?;
         Some(Saved { revision: Some(revision) })
     }
     /// Publish a required ledger atomically or retain the last complete one.
@@ -338,10 +342,14 @@ impl State {
     fn finish_stage(cache: &std::path::Path, written: bool, keep_prior: bool) -> bool {
         let saved = beside(cache);
         let temporary = bald_input_cache_io::side_file(cache, ".elf-replace.tmp");
-        if written && std::fs::rename(&temporary, &saved).is_ok() {
+        let renamed = written && std::fs::rename(&temporary, &saved).is_ok();
+        if !renamed {
+            let _ = std::fs::remove_file(&temporary);
+        }
+        bald_output_stage::cleanup::forget(&temporary);
+        if renamed {
             return true;
         }
-        let _ = std::fs::remove_file(&temporary);
         if !keep_prior {
             let _ = std::fs::remove_file(&saved);
             let _ = calls::invalidate(cache);

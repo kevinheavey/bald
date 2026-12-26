@@ -54,8 +54,10 @@ fn replace_impl<const EXCHANGE: bool>(path: &Path, write: impl FnOnce(&mut File)
     use {bald_output_rename::rename, bald_path_exchange::exchange, std::fs::symlink_metadata};
 
     let parent = path.parent().filter(|parent| !parent.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    // Registered until the file has been renamed or removed.
+    let Temporary { file, name: _name } = Temporary::new_in(parent, 0o600)?;
     publish::<EXCHANGE, _, _, _>(
-        tempfile::NamedTempFile::new_in(parent),
+        Ok(file),
         |file| write(file.as_file_mut()),
         || symlink_metadata(path).map(|metadata| metadata.is_file()),
         |file| exchange(file.path(), path),
@@ -64,6 +66,86 @@ fn replace_impl<const EXCHANGE: bool>(path: &Path, write: impl FnOnce(&mut File)
         // mapped. tempfile's persist uses MoveFileEx on Windows, which refuses.
         |temporary| rename(temporary, path),
     )
+}
+
+/// Replace `path` with what `write` makes at `temporary`, a name of the
+/// caller's. That file is removed on failure, or if the link is interrupted.
+pub fn replace_named(
+    path: &Path,
+    temporary: &Path,
+    create: impl FnOnce(&Path) -> io::Result<File>,
+    write: impl FnOnce(&mut File) -> io::Result<()>,
+) -> io::Result<()> {
+    let (mut file, _name) = Registered::create(temporary, create)?;
+    let written = write(&mut file).and_then(|()| std::fs::rename(temporary, path));
+    if written.is_err() {
+        let _ = std::fs::remove_file(temporary);
+    }
+    written
+}
+
+/// A new file that is removed when it is dropped, or if the link is interrupted.
+pub struct Temporary {
+    // Removed before its name is forgotten: fields drop in order.
+    pub file: tempfile::NamedTempFile,
+    pub name: Registered,
+}
+
+/// The name of a [`Temporary`], which an interrupt removes until this is dropped.
+pub struct Registered(std::path::PathBuf);
+
+impl Registered {
+    fn new(path: &Path) -> Self {
+        bald_output_stage::cleanup::remember(path);
+        Self(path.to_owned())
+    }
+}
+
+impl Registered {
+    /// A file of the caller's name, registered before it is there.
+    pub fn create(path: &Path, create: impl FnOnce(&Path) -> io::Result<File>) -> io::Result<(File, Self)> {
+        let _change = bald_output_stage::cleanup::WorkingFileGuard::brief()?;
+        let name = Self::new(path);
+        Ok((create(path)?, name))
+    }
+
+    /// Leave the file to an interrupt until `bald_output_stage::cleanup::forget`.
+    pub fn keep(self) {
+        std::mem::forget(self);
+    }
+}
+
+impl Drop for Registered {
+    fn drop(&mut self) {
+        bald_output_stage::cleanup::forget(&self.0);
+    }
+}
+
+impl Temporary {
+    /// In `directory`, with `mode` less the umask on Unix.
+    pub fn new_in(directory: &Path, mode: u32) -> io::Result<Self> {
+        let _change = bald_output_stage::cleanup::WorkingFileGuard::brief()?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt as _;
+            // Registered first, so that an interrupt right after the call finds it.
+            let mut name = None;
+            let file = tempfile::Builder::new().make_in(directory, |path| {
+                name = None;
+                name = Some(Registered::new(path));
+                File::options().read(true).write(true).create_new(true).mode(mode).open(path)
+            })?;
+            let name = name.ok_or_else(|| io::Error::other("a temporary file has no name"))?;
+            Ok(Self { file, name })
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = mode;
+            let file = tempfile::NamedTempFile::new_in(directory)?;
+            let name = Registered::new(file.path());
+            Ok(Self { file, name })
+        }
+    }
 }
 
 /// On success no source path remains available to publication or cleanup.

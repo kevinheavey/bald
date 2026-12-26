@@ -83,8 +83,8 @@ pub fn side_file(cache: &std::path::Path, suffix: &str) -> std::path::PathBuf {
 /// write or rename invalidates the previous record.
 #[inline]
 pub fn write_side_record(path: &std::path::Path, record: Vec<u8>) {
-    let temporary = side_file(path, ".tmp");
-    if write_regular(&temporary, &record).is_err() || std::fs::rename(&temporary, path).is_err() {
+    let write = |file: &mut std::fs::File| std::io::Write::write_all(file, &record);
+    if bald_atomic_write::replace_named(path, &side_file(path, ".tmp"), create_regular, write).is_err() {
         let _ = std::fs::remove_file(path);
     }
 }

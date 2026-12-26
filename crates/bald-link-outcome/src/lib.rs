@@ -184,7 +184,7 @@ pub fn report_boundary_error(color: bool, default_kind: ErrorKind, error: impl I
 /// parent-completion pipe have been closed. Cleanup must remain off the
 /// caller-visible path, and there is deliberately no channel left to report it.
 pub fn remove_file_after_success(path: &std::path::Path) {
-    let _cleanup_result = std::fs::remove_file(path);
+    bald_output_stage::cleanup::discard(path);
 }
 
 /// GNU ld's `--force-exe-suffix`: once the output is closed, an output whose

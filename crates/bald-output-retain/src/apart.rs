@@ -47,13 +47,13 @@ pub fn retain(output: &File, cache: &Path, unwritten: &[(u64, u64)]) -> io::Resu
         let before = output.metadata()?;
         let directory = cache.parent().filter(|parent| !parent.as_os_str().is_empty()).unwrap_or(Path::new("."));
         // Mode 0600, and gone if this fails.
-        let copy = tempfile::NamedTempFile::new_in(directory)?;
-        bald_output_retain_sparse::copy_guarded(output, copy.as_file(), before.len(), unwritten)?;
+        let copy = bald_atomic_write::Temporary::new_in(directory, 0o600)?;
+        bald_output_retain_sparse::copy_guarded(output, copy.file.as_file(), before.len(), unwritten)?;
         let contents = |metadata: &Metadata| (metadata.len(), metadata.mtime(), metadata.mtime_nsec());
         if contents(&before) != contents(&output.metadata()?) {
             return Err(io::Error::other("the output changed while it was copied"));
         }
-        copy.persist(&kept)?;
+        copy.file.persist(&kept)?;
         Ok(())
     })();
     if copied.is_err() {

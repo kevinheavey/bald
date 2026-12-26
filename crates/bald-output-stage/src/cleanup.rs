@@ -140,6 +140,12 @@ pub fn forget(working: &Path) {
     slots::forget(working);
 }
 
+/// Delete a working file, registered until then.
+pub fn discard(working: &Path) {
+    let _ = std::fs::remove_file(working);
+    forget(working);
+}
+
 /// Optional rollback for a moved output. Register it after the rename succeeds
 /// and before dropping the [`WorkingFileGuard`]. The signal handler waits only
 /// briefly for that. The callback must be async-signal-safe.

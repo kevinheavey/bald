@@ -1075,6 +1075,7 @@ name = "bald-atomic-write"
 version = "2.4.0"
 dependencies = [
  "bald-output-rename",
+ "bald-output-stage",
  "bald-path-exchange",
  "nix",
  "tempfile",
@@ -2340,11 +2341,13 @@ dependencies = [
 name = "bald-elf-replace-state"
 version = "14.0.0"
 dependencies = [
+ "bald-atomic-write",
  "bald-binary-read",
  "bald-elf-replace-spans",
  "bald-elf-replace-state-words",
  "bald-input-cache-check",
  "bald-input-cache-io",
+ "bald-output-stage",
  "bald-par",
  "memmap2",
 ]
@@ -2941,6 +2944,7 @@ dependencies = [
 name = "bald-input-cache-io"
 version = "33.0.0"
 dependencies = [
+ "bald-atomic-write",
  "bald-cache-metadata-types",
  "bald-cache-output-identity",
  "bald-input-cache-format",
@@ -3732,6 +3736,7 @@ dependencies = [
 name = "bald-input-snapshots"
 version = "12.0.0"
 dependencies = [
+ "bald-atomic-write",
  "bald-input-cache-notes",
  "bald-input-fingerprint",
  "bald-input-generation-note",
@@ -7810,6 +7815,7 @@ name = "bald-wasm-output"
 version = "4.0.0"
 dependencies = [
  "anyhow",
+ "bald-atomic-write",
  "bald-error",
  "bald-output-bytes",
  "bald-output-stage",

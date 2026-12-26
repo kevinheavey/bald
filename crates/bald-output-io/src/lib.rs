@@ -53,6 +53,12 @@ struct DisplacedOutput {
     aside: PathBuf,
     identity: Option<bald_output_stage::FileIdentity>,
 }
+impl DisplacedOutput {
+    /// Whether the file aside is still the one that was moved there.
+    fn saved(&self) -> bool {
+        self.identity.is_some() && bald_output_stage::entry_identity(&self.aside).ok() == self.identity
+    }
+}
 
 #[derive(Default)]
 struct TransactionState {
@@ -262,10 +268,7 @@ impl OutputTransaction {
                 let Some(working) = output.location.publish() else {
                     continue;
                 };
-                let previous = bald_output_stage::publish(&working, &output.path)
-                    .map_err(|error| io_msg(error, format!("cannot publish output file {}", output.path.display())));
-                self.staging.unstage(&output.path);
-                match previous {
+                match self.staging.publish(&working, &output.path) {
                     Ok(Some(aside)) => displaced.push(DisplacedOutput {
                         original: output.path.clone(),
                         identity: bald_output_stage::entry_identity(&aside).ok(),
@@ -274,7 +277,7 @@ impl OutputTransaction {
                     Ok(None) => {}
                     Err(error) => {
                         output.location = Location::Staged { working };
-                        return Err(error);
+                        return Err(io_msg(error, format!("cannot publish output file {}", output.path.display())));
                     }
                 }
             }
@@ -330,6 +333,8 @@ impl OutputTransaction {
             retract();
         }
 
+        // These go back to their paths, so an interrupt must not delete them.
+        displaced.iter().for_each(|old| bald_output_stage::cleanup::forget(&old.aside));
         let mut failures = Vec::new();
         let mut superseded = Vec::new();
         for output in touched.into_iter().rev() {
@@ -337,8 +342,7 @@ impl OutputTransaction {
                 // A report that explains the failure is published, and the
                 // file it replaced is not put back.
                 if let Location::Staged { working } = &output.location {
-                    self.staging.unstage(&output.path);
-                    match bald_output_stage::publish(working, &output.path) {
+                    match self.staging.publish(working, &output.path) {
                         Ok(aside) => superseded.extend(aside),
                         Err(error) => failures.push(format!("cannot write {}: {error}", output.path.display())),
                     }
@@ -346,6 +350,7 @@ impl OutputTransaction {
                 displaced.retain(|old| {
                     let kept = old.original == output.path;
                     if kept {
+                        bald_output_stage::cleanup::remember(&old.aside);
                         superseded.push(old.aside.clone());
                     }
                     !kept
@@ -357,10 +362,10 @@ impl OutputTransaction {
             }
         }
         for aside in superseded {
-            let _ = std::fs::remove_file(aside);
+            bald_output_stage::cleanup::discard(&aside);
         }
         for old in displaced.into_iter().rev() {
-            if old.identity.is_none() || bald_output_stage::entry_identity(&old.aside).ok() != old.identity {
+            if !old.saved() {
                 failures.push(format!(
                     "cannot restore previous output {}: saved entry changed ({})",
                     old.original.display(),
@@ -422,15 +427,12 @@ pub struct CommittedOutputs {
 
 impl CommittedOutputs {
     /// The previous outputs renamed aside, still the saved files, for
-    /// deletion once the caller has observed success.
+    /// deletion (`bald_output_stage::cleanup::discard`) once the caller has
+    /// observed success. An interrupt deletes them too.
     pub fn take_superseded(self) -> Vec<PathBuf> {
-        self.displaced
-            .into_iter()
-            .filter(|output| {
-                output.identity.is_some() && bald_output_stage::entry_identity(&output.aside).ok() == output.identity
-            })
-            .map(|output| output.aside)
-            .collect()
+        let (saved, changed): (Vec<_>, Vec<_>) = self.displaced.into_iter().partition(DisplacedOutput::saved);
+        changed.iter().for_each(|output| bald_output_stage::cleanup::forget(&output.aside));
+        saved.into_iter().map(|output| output.aside).collect()
     }
 }
 

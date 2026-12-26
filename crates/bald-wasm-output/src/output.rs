@@ -1,10 +1,11 @@
 //! Stage large literal data in the destination filesystem before atomic publication.
 use anyhow::Result;
+use bald_atomic_write::Temporary;
 use bald_error::implementation::io_context_message as io_msg;
 use std::io::Write;
 use std::path::Path;
 
-pub struct Staged(tempfile::NamedTempFile);
+pub struct Staged(Temporary);
 
 /// Only a final module whose consumers do not need the full buffer can
 /// stream: not one that keeps room for a re-placing patch, which is laid
@@ -26,7 +27,7 @@ impl<'a> StageTarget<'a> {
         memory64: bool,
     ) -> Result<Staged> {
         let mut file = temporary_for(self.0)?;
-        let mut sparse = bald_output_bytes::SparseFileWriter::new(file.as_file_mut())?;
+        let mut sparse = bald_output_bytes::SparseFileWriter::new(file.file.as_file_mut())?;
         let mut writer = std::io::BufWriter::with_capacity(64 * 1024, &mut sparse);
         writer.write_all(prefix)?;
         crate::segments::write_data(&mut writer, segments, memory64)?;
@@ -36,9 +37,9 @@ impl<'a> StageTarget<'a> {
     }
 }
 impl Staged {
-    pub fn complete(mut self, tail: &[u8]) -> Result<tempfile::NamedTempFile> {
-        self.0.write_all(tail)?;
-        self.0.flush()?;
+    pub fn complete(mut self, tail: &[u8]) -> Result<Temporary> {
+        self.0.file.write_all(tail)?;
+        self.0.file.flush()?;
         Ok(self.0)
     }
 }
@@ -46,10 +47,11 @@ impl Staged {
 /// A temporary file for linking `output`: beside it, to rename it into
 /// place, or for a device such as `/dev/null`, whose directory need not be
 /// writable, in the system's temporary directory.
-pub fn temporary_for(output: &Path) -> Result<tempfile::NamedTempFile> {
+pub fn temporary_for(output: &Path) -> Result<Temporary> {
     let special = bald_special_output::is_special(output).then(std::env::temp_dir);
     let beside = || output.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    temporary(special.as_deref().unwrap_or_else(beside)).map_err(|error| {
+    // Created like the ELF outputs and wasm-ld's: mode 0777 less the umask.
+    Temporary::new_in(special.as_deref().unwrap_or_else(beside), 0o777).map_err(|error| {
         // tempfile appends the random name it tried, which means nothing to
         // the user and changes between links.
         let text = error.to_string();
@@ -61,25 +63,12 @@ pub fn temporary_for(output: &Path) -> Result<tempfile::NamedTempFile> {
     })
 }
 
-/// A temporary output in `parent`, created like the ELF outputs and
-/// wasm-ld's: mode 0777 less the umask, rather than tempfile's 0600.
-fn temporary(parent: &Path) -> std::io::Result<tempfile::NamedTempFile> {
-    let mut builder = tempfile::Builder::new();
-    #[cfg(unix)]
-    let builder = {
-        use std::os::unix::fs::PermissionsExt;
-        builder.permissions(std::fs::Permissions::from_mode(0o777))
-    };
-    #[cfg(not(unix))]
-    let builder = &mut builder;
-    builder.tempfile_in(parent)
-}
-
 /// Rename a finished temporary output to `path` without renaming over the
 /// previous one, which on ext4 would write the whole new file to disk inside
 /// the rename (see `bald_output_stage`); the previous output is then removed.
-pub fn publish(temporary: tempfile::NamedTempFile, path: &Path) -> Result<()> {
-    let temporary = temporary.into_temp_path();
+pub fn publish(temporary: Temporary, path: &Path) -> Result<()> {
+    let Temporary { file, name: _name } = temporary;
+    let temporary = file.into_temp_path();
     let previous = bald_output_stage::publish(&temporary, path)
         .map_err(|error| io_msg(error, format!("writing {}", path.display())))?;
     // Published: the temporary name now holds the previous output, if any.

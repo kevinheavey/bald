@@ -1,12 +1,12 @@
 //! An independent snapshot taken while rustc is still waiting for an ELF
 //! output without a content seal. A read lease lets teardown do the copy.
+use bald_atomic_write::Temporary;
 use std::fs::Metadata;
 use std::io;
 use std::path::Path;
-use tempfile::NamedTempFile;
 
 pub struct Snapshot {
-    copy: NamedTempFile,
+    copy: Temporary,
     metadata: Metadata,
     #[cfg(target_os = "linux")]
     output: std::path::PathBuf,
@@ -39,10 +39,10 @@ impl Snapshot {
             return Err(io::Error::other("published output changed before capture"));
         }
         let directory = cache.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
-        let copy = NamedTempFile::new_in(directory)?;
+        let copy = Temporary::new_in(directory, 0o600)?;
         let lease = bald_output_lease::ReadLease::acquire(&source).ok();
         if lease.is_none() {
-            bald_output_retain_sparse::reflink(&source, copy.as_file())?;
+            bald_output_retain_sparse::reflink(&source, copy.file.as_file())?;
         }
         if super::metadata_stamp(&metadata) != super::metadata_stamp(&source.metadata()?) {
             return Err(io::Error::other("output changed during capture"));
@@ -61,7 +61,7 @@ impl Snapshot {
             let (len, interrupted) =
                 (self.metadata.len(), || io::Error::other("a writer interrupted output retention"));
             // Clone if possible, else write over the previous output as `linux::copy` does.
-            let cloned = bald_output_retain_sparse::reflink(&source, self.copy.as_file()).is_ok();
+            let cloned = bald_output_retain_sparse::reflink(&source, self.copy.file.as_file()).is_ok();
             if !cloned && let Some(file) = bald_output_retain_sparse::claim_spare(&spare, &source, len) {
                 // Dropping an unfinished lease releases a waiting writer too.
                 let filled = bald_output_retain_sparse::fill_spare(&source, &file, len, unwritten);
@@ -78,7 +78,7 @@ impl Snapshot {
             }
             if !cloned {
                 bald_output_spare::drop_name(&spare, &self.output);
-                bald_output_retain_sparse::copy_guarded(&source, self.copy.as_file(), len, unwritten)?;
+                bald_output_retain_sparse::copy_guarded(&source, self.copy.file.as_file(), len, unwritten)?;
             }
             if !lease.finish() {
                 return Err(interrupted());
@@ -86,9 +86,9 @@ impl Snapshot {
         }
         #[cfg(not(target_os = "linux"))]
         let _ = unwritten;
-        self.copy.as_file().set_permissions(self.metadata.permissions())?;
-        self.copy.as_file().set_modified(self.metadata.modified()?)?;
-        let file = self.copy.persist(&kept)?;
+        self.copy.file.as_file().set_permissions(self.metadata.permissions())?;
+        self.copy.file.as_file().set_modified(self.metadata.modified()?)?;
+        let file = self.copy.file.persist(&kept)?;
         #[cfg(target_os = "linux")]
         if self.metadata.len() >= bald_output_spare::LEAST {
             bald_output_spare::name(&self.output, &spare);
