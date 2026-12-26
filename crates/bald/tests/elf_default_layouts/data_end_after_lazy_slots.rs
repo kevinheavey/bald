@@ -25,3 +25,50 @@ fn lazy_slots_lie_before_the_end_of_the_data() {
         }
     }
 }
+
+/// The writable slot table separates protected data from ordinary data even
+/// after GNU note placement. The two calls share one table in both modes.
+#[test]
+fn one_got_plt_at_the_relro_boundary() {
+    let Some(mut lib) = TestDir::x86_64() else { return };
+    lib.add_source("library.s", ".globl one,two\n.text\none: ret\ntwo: ret\n");
+    let library = lib.link_ok(&["-flavor", "ld.bfd", "-shared"]);
+    let mut t = TestDir::x86_64().unwrap();
+    t.add_source("first.s", ".globl _start\n.text\n_start: call one@plt\n.data\n.quad 7\n");
+    t.add_source(
+        "second.s",
+        ".text\ncall two@plt\n.section .data.rel.ro,\"aw\"\n.quad 9\n\
+         .section .note.order,\"a\",@note\n.balign 4\n.long 4,4,1\n.asciz \"ord\"\n.long 1\n",
+    );
+    for binding in ["lazy", "now"] {
+        let out = t.link_ok(&["-flavor", "ld.bfd", "-pie", "-z", "relro", "-z", binding, library.to_str().unwrap()]);
+        let sections = readelf_stdout(&["-SW"], &out);
+        let range = |name: &str| {
+            let mut lines = sections.lines().filter(|l| l.split_whitespace().any(|w| w == name));
+            let row = lines.next().unwrap_or_else(|| panic!("missing {name}\n{sections}"));
+            assert!(lines.next().is_none(), "duplicate {name}\n{sections}");
+            let fields: Vec<_> = row.split_whitespace().skip_while(|w| *w != name).collect();
+            let start = crate::support::hex(fields[2]);
+            (start, start + crate::support::hex(fields[4]), fields[6])
+        };
+        let (start, end, flags) = range(".got.plt");
+        assert_eq!(flags, "WA");
+        assert_eq!(end - start, 24 + 2 * 8);
+        assert_eq!(range(".plt").2, "AX");
+        assert_eq!(range(".note.order").2, "A");
+        let headers = readelf_stdout(&["-lW"], &out);
+        let relro = headers.lines().find(|l| l.trim_start().starts_with("GNU_RELRO")).unwrap();
+        let words: Vec<_> = relro.split_whitespace().collect();
+        let low = crate::support::hex(words[2]);
+        let high = low + crate::support::hex(words[5]);
+        let data = range(".data.rel.ro");
+        assert!(low <= data.0 && data.1 <= start && start < high, "{sections}\n{headers}");
+        assert!(end <= range(".data").0 && high <= range(".data").0, "{sections}\n{headers}");
+        if binding == "lazy" {
+            assert_eq!(high, start + 24);
+            assert!(high < end);
+        } else {
+            assert!(end <= high);
+        }
+    }
+}

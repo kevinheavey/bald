@@ -1467,10 +1467,18 @@ Some streams have a second statement, about how the [driver](aeneas.md#the-elf-d
 [DriverMarks.overlap](../verification/DriverMarks.lean) proves the equality, including failures, from staged marking facts.
 Next supply its `View` and prove `Runs` for the shipped GNU static calls, including the guard, stable targets, drain closure, late roots and common sweep.
 
+[DriverWriters.apart](../verification/DriverWriters.lean) derives the other field from the final layout and writer facts.
+For ordinary fixed-address static x86-64, [staticFacts](../verification/aeneas/DriverWritersStatic.lean) joins the stage
+conditions. The proof covers overwritten stores and gives serial equivalence for mixed schedules.
+Still needed are the correspondence between sections and rooms, fixed store traces from the actual calls,
+job bounds including the unloaded tail split, and an empty dynamic job. This leaves the thread model open.
+
 For stream 89, [driver_finish](../verification/DriverFinish.lean) proves `Completes.finish` for a disabled request or a
 dedicated build-ID note under `FinishInputs`. The [witness](../verification/DriverFinishWitness.lean) changes bytes
-360 through 363 and rejects changes just outside that range and in the code. Connect the reachable driver calls
-to the writer and derive the note and layout facts from the written image.
+360 through 363 and rejects changes just outside that range and in the code. [DriverIdentifyCall](../verification/DriverIdentifyCall.lean)
+connects disabled and verbatim requests to the model. [DriverNotePrepared.fromNote](../verification/DriverNotePrepared.lean)
+derives readiness from a readable directory and a unique allocated note. Supply the directory, layout and filtered
+settings from Rust. Digest selection, random generation and cache effects remain open.
 
 [DriverRouteEvidence.drivesFor](../verification/DriverRouteEvidence.lean) joins the direct static x86-64 layout route
 with replay of checked calls. It rules out retries, PPC64 replanning and branch optimization on that path.
@@ -1641,8 +1649,17 @@ Two sessions share what is left:
   layout facts that [the header proof assumes](#stream-10-rust-equivalence). `RelroPlace` proves those about the start of
   PT_GNU_RELRO, but it assumes `Ahead`: protected sections come before other writable ones. `RelroOrder` derives that from the
   key by which Bald sorts, and `RankFits` proves that each section's rank fits its protection. `OrderNotes.ahead`
-  derives `Ahead` for the order after the notes move. Open: `DefaultOrder.Inputs` from the inputs of a link.
+  derives `Ahead` for the order after the notes move. [StageOrderInputs](../verification/aeneas/StageOrderInputs.lean)
+  now derives `DefaultOrder.Inputs` and readiness from bin keys, alignment, part placement and header facts.
+  [BinRows.orderBins](../verification/aeneas/BinOrderKeys.lean) supplies key uniqueness and powers of two for GNU bins.
+  Still show that both stages use the same rows and later additions preserve the keys and powers.
+  Discharge the size, permissions, lazy slot and unwind conditions for ordinary links.
 - **85b, symbol values:** definitions and the thread-local block, so `resolve_general` first.
+  [LldEdges.edges](../verification/LinkReferenceLldEdges.lean) bounds the four non-header image symbols for ordinary x86-64
+  LLD layouts with stored RX code. [ImageNames.lld_edges](../verification/aeneas/ImageNames.lean) adds the header condition.
+  Empty descriptions can advance the cursor, and trailing alignment can leave `etext` and `_end` inside their LOADs.
+  Without `.bss`, initialized writable data can coexist with a zero `__bss_start`, violating `Named.Divides`.
+  Prove the driver's retained image, lookups, `end_at_bss` and delivery of the values under the placement and order assumptions.
 
 These parts have no proof about Rust yet:
 
