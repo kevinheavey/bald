@@ -7,7 +7,7 @@ import shutil
 import struct
 import tempfile
 
-from link_reference_tools import assemble, at, execute, require, run, static_link, symbols
+from link_reference_tools import assemble, at, compare_file, execute, require, run, static_link, strict, symbols
 
 
 START = """
@@ -159,7 +159,11 @@ def main():
                 out = f"{Path(tool).name}-{i}"
                 if tool == ref:
                     run(*static_link(ref), "-o", out, *flags, *inputs)
-                    run(tool, "--check", out, *flags, *inputs)
+                    compare_file(ref, out, "-static", *flags, *inputs)
+                    strict(ref, "strict", *flags, *inputs)
+                    execute(Path("strict"), 42)
+                    audit(ref, "strict", [*flags, *inputs])
+                    damaged(ref, "strict", [*flags, *inputs])
                 else:
                     order = inputs if i == 0 else list(reversed(inputs))
                     run(tool, "-static", "-o", out, *flags, *order)
