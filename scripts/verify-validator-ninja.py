@@ -117,7 +117,8 @@ def mutate(work, name, data):
                 and all(symbols[i]["name"].startswith("_ZTI") for _, _, i, _ in rows), "expected indirect RTTI array")
         for i, (_, _, symbol, _) in enumerate(reversed(rows)):
             struct.pack_into("<I", obj, rela["offset"] + i * 24 + 12, symbol)
-        reason = "differs"
+        # A pointer to a section says where it is. Others say it is elsewhere.
+        reason = "two addresses for"
     elif name == "switch":
         swap_rows(elf, obj)
         reason = ""
