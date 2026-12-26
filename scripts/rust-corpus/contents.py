@@ -22,7 +22,7 @@ RELATIVE, IRELATIVE = 8, 37
 UNWINDING = {"__do_init", "__do_fini"}
 
 # Raise this when a change here can change a verdict: earlier results then count as missing.
-VERSION = 9
+VERSION = 10
 
 
 class Image:
@@ -54,6 +54,13 @@ class Image:
                 names = [one["name"] for one in elf.symbols(elf.sections[s["link"]])] if s["link"] else []
                 for place, kind, symbol, addend in elf.relocations(s):
                     self.dynamic[place] = (kind, names[symbol] if symbol else "", addend or 0)
+            elif s["type"] == 19:
+                # Packed relocations: an even word is a place, and an odd one has a bit for each of the 63 words after the last.
+                for word, in struct.iter_unpack("<Q", elf.data[s["offset"]:s["offset"]+s["size"]]):
+                    places = [word] if not word & 1 else [after+8*i for i in range(63) if word >> i+1 & 1]
+                    after = word+8 if not word & 1 else after+8*63
+                    for place in places:
+                        self.dynamic[place] = (RELATIVE, "", struct.unpack("<Q", self.read(place, 8))[0])
 
     def section(self, address):
         i = bisect.bisect_right(self.starts, address)-1

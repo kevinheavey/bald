@@ -408,7 +408,7 @@ def judge(unit, linker, against, pool, work, keep):
             problems.append((out, "contents", f"{same[number]['differ']} of {same[number]['compared']}: "+"; ".join(f"{name}: {text}" for name, text in same[number]["first"])))
         if kinds or some or len(problems) > before:
             again = again or links_of(unit, against, work/"again", [int(number)])[number]["file"]
-            problems += [(out, f"facts: {kind}", text[:1500]) for kind, text in compare.difference(files[number], again) if kind in kinds]
+            problems += [(out, f"facts: {kind}", text[:1500]) for kind, text in compare.difference(files[number], again, folded) if kind in kinds]
             if keep:
                 for name, file in (("ours", files[number]), ("theirs", again)) if len(problems) > before else ():
                     (keep/f"{number}-{os.path.basename(out)}").mkdir(parents=True, exist_ok=True)
