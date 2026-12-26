@@ -197,6 +197,8 @@ structure InputSection (m : Machine) (b : ByteArray) (f : FileInfo) (s : Section
   kind : c.kind = s.kind
   data : c.alloc = true → s.kind ≠ 8 → c.data = b.extract s.start (s.start+s.size)
   relocs : ∀ r ∈ c.relocs, InTables m b f ((relocTables f).getD s.index #[]) r
+  unflagged : s.flags = 0 → s.kind ≠ 7 → c.alloc = false ∧ c.relocs = #[] ∧
+    c.data = if studied c.name s.kind && s.kind != 8 then b.extract s.start (s.start+s.size) else .empty
 
 theorem readSection_stored {m : Machine} {b : ByteArray} {f : FileInfo} {names s : Section} {c : Contribution}
     (ok : readSection m b f (relocTables f) names s = .ok c) : InputSection m b f s c := by
@@ -214,10 +216,12 @@ theorem readSection_stored {m : Machine} {b : ByteArray} {f : FileInfo} {names s
   obtain ⟨_,ok⟩ := need_ok ok
   obtain ⟨_,ok⟩ := need_ok ok
   split at ok
-  · obtain ⟨rs,rows,ok⟩ := CoreLink.bind_ok.mp ok
+  · rename_i liveOrNote
+    obtain ⟨rs,rows,ok⟩ := CoreLink.bind_ok.mp ok
     obtain ⟨_,ok⟩ := need_ok ok
     cases ok
-    refine ⟨rfl,rfl,rfl,fun alloc solid => ?_,readRelocs_rows rows⟩
+    refine ⟨rfl,rfl,rfl,fun alloc solid => ?_,readRelocs_rows rows,fun zero other => ?_⟩
+    case refine_2 => simp [zero,other] at liveOrNote
     by_cases live : (s.flags &&& 2 != 0 && s.flags &&& 0x80000000 == 0) = true
     · simp [live,solid]
     · simp only [Contribution.alloc,ite_eq_right live] at alloc
@@ -228,7 +232,7 @@ theorem readSection_stored {m : Machine} {b : ByteArray} {f : FileInfo} {names s
     obtain ⟨_,ok⟩ := need_ok ok
     cases ok
     have live : ¬ (s.flags &&& 2 != 0 && s.flags &&& 0x80000000 == 0) = true := fun l => no (by rw [l]; rfl)
-    refine ⟨rfl,rfl,rfl,fun alloc _ => ?_,by simp⟩
+    refine ⟨rfl,rfl,rfl,fun alloc _ => ?_,by simp,fun zero _ => by simp [Contribution.alloc,zero]⟩
     simp only [Contribution.alloc,ite_eq_right live] at alloc
     rw [dead] at alloc; cases alloc
 

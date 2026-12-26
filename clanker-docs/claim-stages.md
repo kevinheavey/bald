@@ -201,7 +201,8 @@ into one theorem about a `Stages`:
 - `indexed`: the length and hash of each global's name, and the section groups (`object_file_names`, `object_file_groups`), for files under 4 GiB.
 - `complete`: `object_file` accepts what the Lean linker reads and what isn't `Malformed` (`object_accepts`).
 
-[Malformed](../verification/LinkReferenceMalformed.lean) lists 21 kinds of objects that Bald may refuse although the Lean linker links them. `Excused.damaged` has them in the general claim. That Bald refuses each of them is only tested, for all but the size
+[Malformed](../verification/LinkReferenceMalformed.lean) lists 21 kinds of objects that Bald may refuse although the Lean linker links them. For a nonempty chosen object, `Excused.damaged` also covers failure of the older reader. In that case `Unfit` holds vacuously.
+Refusal of the listed faults by Bald is only tested, for all but the size
 ([link_reference_malformed.py](../verification/link_reference_malformed.py)). If it accepts one, the theorems about what it reads still hold, with two exceptions, which `Meanings.on` has to leave out: files of 4 GiB or more, and those with
 the padding bytes by which Bald knows the files that it converted.
 
@@ -219,7 +220,7 @@ allows another output: if Bald writes a file, that has to be right in these case
 
 | Case | What is excused, and why | Close to it, but not excused |
 |---|---|---|
-| `damaged` | A chosen object has one of the 21 faults of [Malformed](../verification/LinkReferenceMalformed.lean). The Lean linker ignores faults in tables that it doesn't need. | The same object as an archive member that the link doesn't take. |
+| `damaged` | A chosen nonempty object fails the older read or has one of the 21 faults of [Malformed](../verification/LinkReferenceMalformed.lean). The older reader can also fail before checking those faults. | The same object as an archive member that the link doesn't take. |
 | `narrow` | A loaded field of 8 or 16 bits refers to another section (`.word y-.`) or holds the distance to a fixed address. Linkers order sections differently, so one reaches the target and another not. | The same with 32 bits; a target in the field's own section; the value of an absolute symbol (`.word x` with `--defsym=x=5`) or of a weak one that nothing defines. |
 | `large` | The loaded sections have 1 GiB or more, counted with their alignment, and mergeable ones with that of each entry. 32-bit distances reach 2 GiB, and the rest is for what a linker adds. | A program with 1 MiB less. |
 | `mergeable` | With LLD's rules only: a mergeable section is writable, or its last string has no end. LLD refuses both, and so does Bald as LLD. | The same with GNU ld's rules; an empty section for strings. |
@@ -306,13 +307,25 @@ proofs and says nothing that the claim doesn't. The older stages have more than 
 A theorem of 79 to 90 about one of Bald's functions mostly holds for the claim as it is. One in the words of `Demand`, `Target` or `Plan` needs a second version ([table](lean-linker-roadmap.md#what-carries-over)). Streams 121 to 128 state
 theirs for all kinds of output, static programs with a C library among them, so freestanding ones add no stage to them.
 
-**What parsing needs**, the example for the others (79 and 120, by reading; nothing is proved): `ParseClaim` compares Bald's object with what `readInfoAs 8 1` reads, and `ObjectFile.read` of the claim starts from `Format.readInfo 1 62`. No proof
-about Rust changes. Missing is a theorem between Lean definitions, by 79's estimate 400 to 600 lines:
+**What parsing needs** (79). `ParseClaim` uses `readInfoAs 8 1`. The x86-64 case of `ObjectFile.read` uses `Format.readInfo {} 1 62`. Neither reader's success implies the other's.
+In [the examples](../verification/SystemLinkReaderExamples.lean) both accept a two-section object. Changing only the null section's offset to one leaves only the system reader accepting it, even through `ObjectFile.decode`.
+Changing only its alignment to one leaves only the older reader accepting it. These are differences between Lean readers, not evidence of a mislink.
 
-- Where `Format.readInfo` accepts a file for x86-64, `readInfoAs` gives the same result.
-- `readRelocs` on the file gives the rows of `StaticRelocations.expand`, also for CREL tables. This is the largest part.
-- Names are lists of numbers in one and strings in the other. Signatures of groups are only known by their hash, so equal ones need `Distinct`.
-- Flags of the file, GNU properties, the note about the stack and the sections that follow a group are not in `ParseClaim`. The stages that use them have to say that Bald reads them alike.
+- [`SystemLink.Reader.sharedInfo`](../verification/SystemLinkReader.lean) proves equality of the entire file information when both reads succeed on the same bytes, including resolved extended symbol indices.
+  For a successful x86-64 `ObjectFile.read`, `retained` gives `SystemLink.Reads` and `Short.Decoded` for that very object and the older table. This includes section contents where loaded and file-backed,
+  the names, bindings, kinds, locations, values and sizes of nonzero symbol rows, the separate rule for row zero and the decoded groups.
+- For a nonempty file in `p.link.source.files`, [`chosen_read`](../verification/LinkReferenceSystemReader.lean) uses `¬ Excused p` to rule out `Unfit` by `Excused.damaged`.
+  It gets the older read, rules out `Malformed` and proves the size and padding conditions for `ParseClaim`.
+  The caller must still establish membership, the read on those bytes and the machine. This does not transport a result across rewriting names, tidying or synthesizing objects.
+- `SHT_SYMTAB_SHNDX` (18) supplies one four-byte index per symbol of the linked table. On shared success its flags are zero. `Retained.direct` and `Retained.companion_unloaded` separate a symbol's location
+  from allocation. A direct reference can name the companion without loading it. A direct index requires a zero companion word. The examples also check allocated ordinary data and an allocated companion
+  that only the system reader accepts and loads. On shared success this companion has no relocations and keeps bytes only when named `.rustc` (the `studied` exception).
+  Bald [classifies the companion as metadata](../crates/bald-section-class/src/lib.rs).
+  A symbol's section number is distinct from a relocation table's target section.
+- Given `ParseClaim`, its `complete` and the exclusion of `Unfit` give a successful parse. Apply `sound` and `indexed` to it with the padding and size conditions. The bridge does not discharge the assumptions above or prove the correspondence of Rust fields.
+  Names still need the conversion from lists to strings and equality by hash for group signatures still needs `Distinct`.
+- Relocation provenance does not prove equality of `readRelocs` with `StaticRelocations.expand`, including CREL. The stages that use file flags, GNU properties, the stack note and sections following a group
+  still need agreement with Bald on them.
 
 **`Lasting` in `Asks`** says that some file has, in a section of the program, a definition of each name that a loaded archive member defines. Without it claim 81 is false for
 `ld -static c.o lib.a`, where both files have a COMDAT group `g`, `c.o` uses `etext`, and the member of `lib.a` defines it only in its copy of the group:
