@@ -124,25 +124,31 @@ def shard(crates, rows, index, parts):
     def size(path):
         return path.stat().st_size / 1_000_000
     # Fitted to a run of 135 crates. Edits read the modules of verification/, which CI keeps compiled.
-    proofs = {name: 550 * sum(size(SRC / f"{module}.lean") for module in crate["modules"])
-              for name, crate in crates.items()}
-    edits = {name: sum(row["crate"] == name for row in rows)
-             * (7 + 10 * sum(size(REFERENCE / f"{module}.lean") for module in references([crate])))
+    costs = {name: {module: 550 * size(SRC / f"{module}.lean") for module in crate["modules"]}
+             for name, crate in crates.items()}
+    proofs = {name: sum(modules.values()) for name, modules in costs.items()}
+    cases = {name: [] for name in crates}
+    for row in rows:
+        cases[row["crate"]].append(row)
+    edits = {name: len(cases[name])
+             * (7 + 10 * sum(size(REFERENCE / f"{module}.lean") for module in sorted(references([crate]))))
              for name, crate in crates.items()}
     # A few have slow proofs, and an entry gives the time of all.
     edits |= {name: max(crate["seconds"] - proofs[name], 0) for name, crate in crates.items() if "seconds" in crate}
     linked = {used for crate in crates.values() for used in crate["uses"]}
 
     def divide(name):
-        """The modules, edits, and seconds for each of them, of the parts that share a crate."""
-        crate, own = crates[name], [row for row in rows if row["crate"] == name]
+        """Yield the proof modules, mutations and mutation time of each piece."""
+        crate, own = crates[name], cases[name]
         count = 1 + int(edits[name] // 1000)
         if count == 1:
-            return [(crate["modules"], own, proofs[name], edits[name])]
+            yield crate["modules"], own, edits[name]
+            return
         listed = list(crate["modules"])
-        proof = {module: size(SRC / f"{module}.lean") for module in listed}
-        modules = {row["module"]: {row["module"], *dependencies(row["module"], listed)} for row in own}
-        share = {module: sum(map(proof.get, used)) / sum(proof.values()) for module, used in modules.items()}
+        proof = costs[name]
+        modules = {module: {module, *dependencies(module, listed)} for module in dict.fromkeys(
+            row["module"] for row in own)}
+        share = {module: sum(proof[m] for m in listed if m in used) / proofs[name] for module, used in modules.items()}
         # The time to translate an edit does not depend on its proofs, and is about half of it.
         work = {row["case"]: 1.5 + share[row["module"]] for row in own}
         own.sort(key=lambda row: (share[row["module"]], row["module"]))
@@ -150,43 +156,50 @@ def shard(crates, rows, index, parts):
         for row in own:
             found[int((done + work[row["case"]] / 2) * count / total)].append(row)
             done += work[row["case"]]
-        # The last part proves the whole crate, and the others only what their edits rest on.
-        used = [set().union(*(modules[row["module"]] for row in part)) for part in found[:-1]] + [set(listed)]
-        return [({module: theorems for module, theorems in crate["modules"].items() if module in names}, part,
-                 proofs[name] * sum(map(proof.get, names)) / sum(proof.values()),
-                 edits[name] * sum(work[row["case"]] for row in part) / total) for names, part in zip(used, found)]
+        # The last nonempty part proves the whole crate, the others only what their edits rest on.
+        found = [part for part in found if part]
+        for part in found:
+            needed = set().union(*(modules[row["module"]] for row in part))
+            yield (listed if part is found[-1] else [m for m in listed if m in needed],
+                   part, edits[name] * sum(work[row["case"]] for row in part) / total)
 
-    # The largest would alone take longer than a part.
-    pieces = {name: divide(name) for name in crates}
+    # Pieces can share some proof modules. A dependent always needs the full crate.
+    jobs = []
+    for name, crate in crates.items():
+        dependencies_cost = {(used, m): cost for used in crate["uses"] for m, cost in costs[used].items()}
+        for modules, mutations, seconds in divide(name):
+            required = dependencies_cost | {(name, m): costs[name][m] for m in modules}
+            jobs.append((name, required, mutations, seconds))
 
-    def rank(piece):
-        name = piece[0]
+    def rank(job):
+        name = job[0]
         uses = max((proofs[used] for used in crates[name]["uses"]), default=proofs[name] if name in linked else 0)
         return -uses, -proofs[name] - edits[name]
 
-    def split(together):
-        seconds, chosen, proved = list(parts), [set() for _ in parts], [set() for _ in parts]
+    def duration(job):
+        _, required, _, seconds = job
+        return sum(required.values()) + seconds
 
-        def needs(i, name, piece):
-            # A part also proves the crates that its own ones use.
-            return sum(pieces[name][piece][2] if used == name else proofs[used]
-                       for used in {name, *crates[name]["uses"]} - proved[i])
-        # Crates that use the same large one come first, and stay together unless the parts
-        # get very uneven. The others then even out the parts, largest first.
-        for name, piece in sorted(((name, i) for name in crates for i in range(len(pieces[name]))), key=rank):
-            i = min(range(len(parts)), key=lambda i: seconds[i] + together * needs(i, name, piece))
-            seconds[i] += needs(i, name, piece) + pieces[name][piece][3]
-            proved[i] |= {name, *crates[name]["uses"]}
-            chosen[i].add((name, piece))
-        return seconds, chosen
-    # How uneven they may get before that depends on the crates, so take the best split.
-    parts[:], chosen = min(map(split, range(1, 9)), key=lambda found: (max(found[0]), sum(found[0])))
-    mine = chosen[index - 1]
-    wanted = {name for name, _ in mine}
-    modules = {name: set().union(*(pieces[name][piece][0] for used, piece in mine if used == name)) for name in wanted}
+    def split(order, together):
+        seconds, chosen, proved = list(parts), [], [set() for _ in parts]
+        for name, required, mutations, edit_time in order:
+            needs = [sum(cost for module, cost in required.items() if module not in done) for done in proved]
+            i = min(range(len(parts)), key=lambda i: seconds[i] + together * needs[i])
+            seconds[i] += needs[i] + edit_time
+            proved[i].update(required)
+            if i == index - 1:
+                chosen.append((name, mutations))
+        return seconds, chosen, proved[index - 1]
+
+    # Group users of expensive proofs, or place the longest individual pieces first
+    # so small independent jobs can fill the gaps. Try different costs for repeated proofs.
+    orders = [sorted(jobs, key=rank), sorted(jobs, key=duration, reverse=True)]
+    candidates = (split(order, weight) for order in orders for weight in range(1, 9))
+    parts[:], chosen, proved = min(candidates, key=lambda found: (max(found[0]), sum(found[0])))
+    wanted = {name for name, _ in chosen}
     return wanted, {name: crate if name not in wanted else {**crate, "modules": {
-        module: theorems for module, theorems in crate["modules"].items() if module in modules[name]}}
-        for name, crate in crates.items()}, [row for name, piece in mine for row in pieces[name][piece][1]]
+        module: theorems for module, theorems in crate["modules"].items() if (name, module) in proved}}
+        for name, crate in crates.items()}, [row for _, mutations in chosen for row in mutations]
 
 
 def shard_number(text):
