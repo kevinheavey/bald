@@ -51,8 +51,9 @@ in-memory API outside this campaign.
   publisher may need to add this branch to its watch list.
 - Use Kevin Heavey <kevinheavey123@gmail.com> as author and committer
   for authorized campaign commits. Run `scripts/check-before-commit.sh`
-  before every commit, including integration commits. The full warning-free
-  release Clippy run applies. Keep raw logs, profiles, archives, downloaded
+  before worker commits. Publishers integrating checked work follow
+  [AGENTS.md](../AGENTS.md) and record [rollup verification](../scripts/README.md#rollup-verification).
+  Keep raw logs, profiles, archives, downloaded
   suites and build products out of Git.
 - If the root cause is in shared parsing, layout, driver or incremental
   code, first isolate the failure with a target-specific test. Send the

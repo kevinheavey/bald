@@ -1534,3 +1534,43 @@ upload it and pin its manifest.
 
 [The backend guide](../crates/bald-wasm/README.md) describes scope, and
 [WASM-BENCHMARKS.md](WASM-BENCHMARKS.md) the benchmark procedure.
+
+## Rollup verification
+
+The topic publisher pins a recent main commit and the worker tips, merges them
+in a stable worktree and runs the expensive tests there. Give each topic its
+own persistent Cargo target and Lean build directories. Keep logs and caches
+outside Git. A long build on one topic must leave other topics free to publish.
+
+Stage the combined tree including conflict resolutions. Run
+`scripts/check-integration-tree.sh` before verification. Run the checks in
+[AGENTS.md](../AGENTS.md), then pass the printed tree ID to the same script
+before committing to confirm the candidate stayed fixed. Record these fields
+in the topic merge commit body, replacing the placeholders.
+
+```text
+Validated-main: <full main commit ID included in the candidate>
+Validated-checks: <commands that passed and their exact targets>
+Validated-inputs: <tool versions, flags, dependencies, generated inputs and platform>
+Validation-gaps: <skips, missing tools, untested modes or none>
+```
+
+The commit identifies the tested tree. For an existing published batch, send
+the evidence with the exact commit and tree IDs. Do not rewrite its history.
+
+The sole main publisher integrates the first ready batch. After staging the
+merge, run `scripts/check-integration-tree.sh TESTED_COMMIT` with the pinned
+topic commit. Exit 0 means identical Git trees. Exit 1 lists changed paths,
+including both sides of renames. Exit 2 means the comparison failed. Compare
+the actual trees even when main advanced during the build.
+
+Always run `scripts/check-before-commit.sh --quick` on the combined tree,
+including after reconciliation. Run relevant focused integration tests and
+verify affected Lean modules. For expensive phases, reuse only passing results
+whose full inputs match, including transitive imports, build scripts, toolchain,
+flags, generated translations and external tools. Git cannot check ignored
+files or the environment. A changed input, unresolved gap or uncertain
+dependency requires rechecking that scope. Use `scripts/changed-proofs.py
+TESTED_COMMIT` to help identify affected proofs. Verify resolved conflicts
+and interactions between topics explicitly. If main advances, repeat the
+comparison and checks on the reconciled candidate before a normal push.
