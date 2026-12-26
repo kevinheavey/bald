@@ -327,6 +327,18 @@ pub fn apply_section<'link>(
                 let v = via_plt() as i64;
                 Be::put_at::<u32>(dst, off, field(v, 32)? as u32);
             }
+            // With -z nocopyreloc a fixed GNU executable can leave packed
+            // fields to the loader too. Copies and canonical PLT addresses
+            // have GF_BASE_REL and still need the ordinary range check.
+            R_SPARC_UA16 | R_SPARC_UA32
+                if !layout.lld
+                    && !unallocated
+                    && !layout.pie
+                    && !layout.shared
+                    && s.flags(symbol) & (GF_DYNAMIC | GF_BASE_REL) == GF_DYNAMIC =>
+            {
+                continue;
+            }
             R_SPARC_32 | R_SPARC_UA32 => {
                 let sa = sa.wrapping_sub(tls::tls_base(layout, unallocated, symbol_flags[sym]));
                 let v = match absolute_field(sa as i64, AbsoluteField::Word) {
