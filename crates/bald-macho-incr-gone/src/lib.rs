@@ -184,3 +184,44 @@ impl<'a> Gone<'a> {
         free.into_iter().map(|(out, slots)| (out, FreeSlots::new(slots))).collect()
     }
 }
+
+/// Finds the recorded atom of an object at an address.
+pub struct AtomsAt<'a, 's> {
+    state: &'a StateView<'s>,
+    objects: FxHashMap<usize, (usize, Vec<AtomRange>)>,
+}
+
+/// An atom's start, the end of its slot, and its output section.
+type AtomRange = (u64, u64, u32);
+
+impl<'a, 's> AtomsAt<'a, 's> {
+    /// So many searches of an object read its atoms in turn.
+    const FEW: usize = 8;
+
+    pub fn new(state: &'a StateView<'s>) -> Self {
+        Self { state, objects: FxHashMap::default() }
+    }
+
+    /// The first atom of `object` whose slot holds `addr`.
+    pub fn find(&mut self, object: usize, addr: u64) -> Option<AtomRange> {
+        let state = self.state;
+        let ranges = || state.atoms(object).map(|atom| (atom.addr, atom.addr.wrapping_add(atom.slot), atom.out_sec));
+        let holds = |&(start, end, _): &AtomRange| start <= addr && addr < end;
+        let (searches, sorted) = self.objects.entry(object).or_default();
+        *searches += 1;
+        if *searches == Self::FEW {
+            sorted.extend(ranges().filter(|&(start, end, _)| start < end));
+            sorted.sort_unstable();
+            sorted.dedup();
+            // Of slots that overlap the first in the record counts.
+            if sorted.windows(2).any(|pair| pair[0].1 > pair[1].0) {
+                sorted.clear();
+            }
+        }
+        if sorted.is_empty() {
+            return ranges().find(holds);
+        }
+        let after = sorted.partition_point(|&(start, ..)| start <= addr);
+        sorted[..after].last().copied().filter(holds)
+    }
+}

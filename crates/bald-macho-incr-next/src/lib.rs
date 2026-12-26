@@ -233,6 +233,7 @@ fn append_definitions(
                 })
         })
         .collect();
+    let thunks: rustc_hash::FxHashMap<_, u64> = mini.thunks.iter().map(|thunk| (thunk.name, thunk.at)).collect();
     for (&name, &def) in &mini.globals {
         let bald_macho_core::Def::Section { obj, .. } = def else {
             continue;
@@ -250,16 +251,15 @@ fn append_definitions(
             flags |= GlobalState::WEAK;
         }
         // A thunked function keeps its address, which the thunk holds.
-        let thunk = mini.thunks.iter().find(|thunk| thunk.name == name);
+        let thunk = thunks.get(&name).copied();
         flags &= !GlobalState::THUNK;
         if thunk.is_some() {
             flags |= GlobalState::THUNK;
         }
         globals.push(GlobalState {
-            addr: thunk.map_or_else(
-                || bald_macho_reloc_target::final_addr(&mini.out_secs, &mini.placements, &mini.objects, def),
-                |thunk| thunk.at,
-            ),
+            addr: thunk.unwrap_or_else(|| {
+                bald_macho_reloc_target::final_addr(&mini.out_secs, &mini.placements, &mini.objects, def)
+            }),
             definer: NonMaxU32::new(changed[obj.index()].index as u32),
             name: spelled,
             flags,

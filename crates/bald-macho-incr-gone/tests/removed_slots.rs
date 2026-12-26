@@ -1,5 +1,5 @@
-use bald_macho_incr_gone::Gone;
-use bald_macho_incr_state::AtomState;
+use bald_macho_incr_gone::{AtomsAt, Gone};
+use bald_macho_incr_state::{AtomState, IncrState, ObjectState, SectionState, StateView};
 use rustc_hash::FxHashMap;
 
 #[test]
@@ -113,4 +113,67 @@ fn many_claims_leave_the_other_slots_in_place() {
         }
         assert_eq!(gone.smallest(&mut own, 0, (8, mask, 0)), None);
     }
+}
+
+#[test]
+fn atoms_are_found_as_a_scan_finds_them() {
+    let mut random = randoms();
+    bald_test_support_par::par(|par| {
+        for round in 0..60 {
+            let state = |atoms| IncrState {
+                optional_dylibs: Vec::new(),
+                left_out_dylibs: Vec::new(),
+                uuid: [0; 16],
+                strings_used: 0,
+                object_bytes: 0,
+                has_weak_exports: false,
+                has_weak_dylib_exports: false,
+                has_weak_rust_dylib_exports: false,
+                sections: ["__a", "__b"]
+                    .map(|name| SectionState {
+                        segname: "__TEXT".into(),
+                        sectname: name.into(),
+                        flags: 0,
+                        align_pow2: 0,
+                        addr: 0,
+                        offset: 0,
+                        size: 1 << 20,
+                        cursor: 1 << 20,
+                    })
+                    .into(),
+                globals: Vec::new(),
+                imports: Vec::new(),
+                local_symbol_slots: Default::default(),
+                local_got: Vec::new(),
+                objects: vec![ObjectState {
+                    commons: 0,
+                    name: "a.o".into(),
+                    dead_refs: Vec::new(),
+                    weak_refs: Vec::new(),
+                    selector_refs: Default::default(),
+                    refs: Vec::new(),
+                    weak_copies: Vec::new(),
+                    tentative: Vec::new(),
+                    atoms,
+                }],
+            };
+            // Apart in one half of the rounds, else overlapping.
+            let mut atoms: Vec<AtomState> = (0..20)
+                .map(|at| {
+                    let addr = if round % 2 == 0 { 16 * at } else { random(300) };
+                    atom(addr, random(17), random(2) as u32)
+                })
+                .collect();
+            atoms.rotate_left(random(20) as usize);
+            atoms.push(atoms[3]);
+            let bytes = state(atoms.clone()).encode(par);
+            let view = StateView::parse(par, &bytes).unwrap();
+            let mut found = AtomsAt::new(&view);
+            for addr in 0..330 {
+                let expected = atoms.iter().find(|atom| atom.addr <= addr && addr < atom.addr + atom.slot);
+                let expected = expected.map(|atom| (atom.addr, atom.addr + atom.slot, atom.out_sec));
+                assert_eq!(found.find(0, addr), expected);
+            }
+        }
+    });
 }

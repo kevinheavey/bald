@@ -1,7 +1,7 @@
 use bald_macho_core::{Def, Imports, MachoPlacements, OutSec, Placement};
 use bald_macho_ids::{AtomId, DylibOrdinal, OutputSectionId};
 use bald_macho_incr_changed::Changed;
-use bald_macho_incr_gone::Gone;
+use bald_macho_incr_gone::{AtomsAt, Gone};
 use bald_macho_incr_live::match_atoms::{
     ClaimInputs, anchor_atoms, claim_old_selves, literal, literal_index, resolve_names, skipped,
 };
@@ -835,6 +835,7 @@ pub fn prepare(
     let mut now_placed: Option<Vec<(u64, u64)>> = None;
     let mut body_users = FxHashSet::default();
     let mut implicit = vec![None; objects.len()];
+    let mut atoms_at = AtomsAt::new(state);
     for (&name, &def) in &globals {
         let Def::Section { obj, sect, value } = def else {
             continue;
@@ -878,11 +879,10 @@ pub fn prepare(
         } else {
             // A linker-made definition has no atom to make room in, and one
             // that was data, which others read, cannot hold a branch.
-            (global.definer.into_iter())
-                .flat_map(|definer| state.atoms(definer.index()))
-                .find(|atom| atom.addr <= global.addr && global.addr < atom.addr + atom.slot)
-                .filter(|atom| runs(atom.out_sec as usize))
-                .map_or(0, |atom| atom.addr + atom.slot - global.addr)
+            (global.definer)
+                .and_then(|definer| atoms_at.find(definer.index(), global.addr))
+                .filter(|&(_, _, section)| runs(section as usize))
+                .map_or(0, |(_, end, _)| end - global.addr)
         };
         if !code || room < THUNK_SIZE {
             return fail(format!("{}, which other objects use, would move", global.name));

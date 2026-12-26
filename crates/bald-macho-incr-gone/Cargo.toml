@@ -12,5 +12,8 @@ rust-version.workspace = true
 bald-macho-incr-state.workspace = true
 rustc-hash.workspace = true
 
+[dev-dependencies]
+bald-test-support-par.workspace = true
+
 [lints]
 workspace = true

@@ -6,7 +6,7 @@ use bald_macho_incr_image::image::OutputImage;
 use bald_macho_incr_place::place::Mini;
 use bald_macho_incr_state::StateView;
 use bald_macho_incr_tables::relocate::{Fixup, Relocated};
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 /// Return old synthetic fixup locations that the new fixups replace. Source
 /// consumers have already joined the patch's dependency closure.
@@ -20,8 +20,9 @@ pub fn repair(
 ) -> Result<Vec<(u64, u64)>, String> {
     repair_headers(mini, image, relocated)?;
     let mut moved = FxHashMap::default();
+    let thunked: FxHashSet<_> = mini.thunks.iter().map(|thunk| thunk.name).collect();
     for (&name, &def) in &mini.globals {
-        if !matches!(def, Def::Section { .. }) || mini.thunks.iter().any(|thunk| thunk.name == name) {
+        if !matches!(def, Def::Section { .. }) || thunked.contains(&name) {
             continue;
         }
         let Some(old) = mini.recorded.get(name.index()).copied().flatten().map(|index| state.global_at(index as usize))
