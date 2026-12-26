@@ -250,7 +250,13 @@ fn apply_static<const BE: bool>(
 ) -> Result<()> {
     let ApplyInput { job, obj, resolution, layout, rela, rtype, sym_idx, symbol, addend, off, .. } = input;
     let site = (job.section.section().index(), rela.r_offset);
-    let base = layout.arm_static_base(rtype, symbol);
+    // An end label can point just outside its segment or into the next one.
+    // Use its defining section to select B(S), keeping S intact for S + A.
+    let anchor = resolution
+        .input_section(layout.files, job.section.file().index(), sym_idx)
+        .and_then(|id| layout.placements[id.file().index()][id.section().index()].out_sec.output_section())
+        .map_or(symbol, |section| layout.outsecs[section].addr as i64);
+    let base = layout.arm_static_base(rtype, anchor);
     let thumb = symbol & 1 != 0
         && bald_arm_symbol_state::place_policy(
             layout.files,
