@@ -29,6 +29,7 @@ Each script's `--help` (or docstring) has its options.
 | --- | --- | --- |
 | Check a library release | `uv run --script scripts/publish-crate.py CRATE` | See [below](#publishing-a-crate). |
 | Run the checks AGENTS.md requires before a commit | `scripts/check-before-commit.sh [--lean-only \| --quick] [--test TARGET] [-p CRATE]` | The default adds release Clippy, proof probes and the Kani compile check to the repository checks. Use `--lean-only` for staged Lean sources under `verification/` and `--quick` for integration. Verify affected Lean modules separately. Both test options repeat and use the `ci-test` profile. |
+| Run several focused bald integration targets | `scripts/test-focused.py elf_gc_icf_merging=gc_pipeline_small_members elf_options_output=print_gc_sections -- --nocapture` | One locked `ci-test` build per call. Use each literal target once, with an optional substring filter. Arguments after `--` go to every harness. |
 | Free disk held by superseded builds | `uv run --script scripts/clean-stale-builds.py [--delete] -- cargo test --profile ci-test --workspace --no-run` | Cargo keeps every build of a crate in `target/<profile>/build/<package>/<hash>/` and never removes old ones; a long session can leave tens of GB. Runs the given Cargo command with JSON output and reports, or with `--delete` removes, the units in its profiles that it did not use and that were not built in the last `--keep-hours` (default 24). Skips a profile while another Cargo process holds its lock. A unit another command needs is rebuilt when that command next runs. |
 | Validate a change | `scripts/test-all.sh` | Needs `cargo-nextest` (`scripts/setup.sh` installs the release CI pins). Lists tests that skip-passed (`scripts/test-skip-census.py` reads nextest's JUnit report); `BALD_SKIP_ALLOWLIST=FILE` makes a skip that no line of FILE matches an error. `--full` adds differential, fuzz, soak, self-host and corpus runs. |
 | Check ELF relinks with production defaults | `cargo test --locked -p bald --test incremental_elf -- --ignored production_defaults::` | Linux x86-64. The workspace CI linker shard runs these separately. Compiler subprocesses clear both test overrides, `BALD_CACHE` and `BALD_INCREMENTAL`. The tests check layout selection, cache reuse and output through adaptive backoff. |
@@ -133,6 +134,25 @@ reference failures stay visible but are not Bald findings. Without `--expect`,
 findings fail the run; `--report-only` surveys. Record a gate with
 `--expect FILE --update` using the same test selection and architectures you
 will check with.
+
+## Focused integration tests
+
+Keep the same checkout and Cargo target directory between edits. Batching
+saves repeated Cargo workspace checks when filters differ across targets.
+For example, to run just two named cases:
+
+```sh
+scripts/test-focused.py \
+  elf_gc_icf_merging=print_gc_sections_commons::commons_are_reported_where_each_linker_reports_them \
+  elf_options_output=textual_reports::print_gc_sections_reports_collected_commons -- --exact
+```
+
+Cargo builds all selected targets before running them in Cargo order. Use
+`--no-fail-fast` before the targets to continue after a harness fails.
+Different filters use a command-local Cargo runner for native tests. With
+a custom target runner, use separate Cargo commands instead. As with
+libtest, a filter matching zero tests succeeds. Run the usual pre-commit
+checks separately.
 
 ## Compiler execution tests
 
