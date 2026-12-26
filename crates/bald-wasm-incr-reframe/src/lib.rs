@@ -1,5 +1,6 @@
 //! Reframe retained Wasm sections and emitted relocations without resolving
 //! symbols or relocating unchanged bodies again.
+mod room;
 mod targets;
 use anyhow::{Context as _, Result, ensure};
 use bald_wasm_binary::binary::{Reader, name, section};
@@ -80,6 +81,50 @@ impl Layout {
         (delta < body.old_span).then(|| NewOffset(self.code_base + body.offset.0 + delta))
     }
 
+    /// Reposition function references in target order, looking up each
+    /// target body once. A partial link keeps its delta without a field.
+    pub fn patch_offsets(
+        &self,
+        output: &mut [u8],
+        references: &mut [bald_wasm_incr_state::offsets::Reference],
+    ) -> Result<()> {
+        let mut previous = None;
+        let mut encoded = Vec::new();
+        let mut cached = None;
+        for reference in references {
+            let old = reference.body;
+            let body = match previous {
+                Some((target, new)) if target == old => new,
+                _ => {
+                    let new = self.offset(OldOffset(old)).context("function offset target is outside CODE")?.0;
+                    previous = Some((old, new));
+                    new
+                }
+            };
+            // Nearby DWARF entries often encode the same value. Reuse
+            // it only with the same mapped addend and relocation width.
+            let [_, _, _, delta, width] = reference.words();
+            if let Some(field) = reference.patch_field() {
+                let at =
+                    self.offset(OldOffset(*field.at)).context("function offset field is outside retained sections")?.0;
+                let key = (body, delta, width);
+                if cached != Some(key) {
+                    encoded = field.value(body, self.code_base)?;
+                    cached = Some(key);
+                }
+                let index = usize::try_from(at).context("function offset place overflow")?;
+                output
+                    .get_mut(index..)
+                    .and_then(|b| b.get_mut(..encoded.len()))
+                    .context("function offset field exceeds output")?
+                    .copy_from_slice(&encoded);
+                *field.at = at;
+            }
+            reference.body = body;
+        }
+        Ok(())
+    }
+
     #[inline(always)]
     fn field(&self, at: OldField) -> Option<&Field> {
         self.fields.get(&at)
@@ -134,6 +179,24 @@ fn read_reloc(r: &mut Reader<'_>) -> Result<Reloc> {
         _ => 0,
     };
     Ok(Reloc { kind, offset, index, addend })
+}
+
+/// As [`rebuild`], reusing the old image buffer if CODE still fits in its
+/// reserved span and there are no emitted relocation tables.
+pub fn rebuild_owned(
+    mut image: Vec<u8>,
+    code: &[u8],
+    bodies: Bodies,
+    fields: Fields,
+    opts: &Options,
+    offsets: &[bald_wasm_incr_state::offsets::Reference],
+) -> Result<(Vec<u8>, Layout)> {
+    if opts.reserves_room()
+        && let Some((code_base, sections)) = room::replace(&mut image, code)?
+    {
+        return Ok((image, Layout { sections, bodies, fields, code_base }));
+    }
+    rebuild(&image, code, bodies, fields, opts, offsets)
 }
 
 /// `code` is the new CODE payload. `bodies` and `fields` describe proven
@@ -241,7 +304,11 @@ pub fn rebuild(
         tables.insert(index, payload);
     }
     layout.sections.clear();
-    let mut output = image[..8].to_vec();
+    // Rebuilding a large module usually keeps its overall size. Leave
+    // space for the new CODE even when it has no room section.
+    let growth = (header.len() + code.len()).saturating_sub(input[code_index].end - input[code_index].start);
+    let mut output = Vec::with_capacity(image.len() + growth);
+    output.extend_from_slice(&image[..8]);
     let mut code_len = 0;
     for (index, s) in input.iter().enumerate() {
         let start = output.len();

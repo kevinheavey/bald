@@ -139,9 +139,10 @@ impl Stored {
     pub fn save(self, path: &std::path::Path, output: OutputStamp, change: Change) -> Option<()> {
         match change {
             Change::Reflow(mut next) => {
+                let size = self.0.parts().1.len();
                 drop(self);
                 next.output = output;
-                next.save(path)
+                bald_atomic_write::replace(path, &next.encode_with_size(size)).ok()
             }
             Change::Records { kept, records } => self.0.records(path, header(output), kept, records),
         }
@@ -220,13 +221,16 @@ impl Snapshot {
     /// The snapshot's bytes; a checksum covers all but the output stamp,
     /// which [`follow`] rewrites in place.
     pub fn encode(&self) -> Vec<u8> {
+        self.encode_with_size(0)
+    }
+
+    fn encode_with_size(&self, size: usize) -> Vec<u8> {
         let mut out = Checksum::new(&header(self.output));
+        out.reserve(size);
         out.word(u64::from(self.code_offsets));
         out.num(self.offsets.len());
         for reference in &self.offsets {
-            for word in reference.words() {
-                out.word(word);
-            }
+            out.bytes(reference.words().map(u64::to_le_bytes).as_flattened());
         }
         self.records(&mut out);
         out.seal()

@@ -44,6 +44,12 @@ impl<const PREFIX: usize> Checksum<PREFIX> {
         Self(out)
     }
 
+    /// Preallocate the estimated remaining payload of a large snapshot.
+    #[inline]
+    pub fn reserve(&mut self, additional: usize) {
+        self.0.reserve(additional);
+    }
+
     #[inline]
     pub fn bytes(&mut self, bytes: &[u8]) {
         self.0.extend_from_slice(bytes);

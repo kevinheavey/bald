@@ -78,7 +78,10 @@ pub fn finish(
     let (_start, payload, end) = code.ok_or("missing CODE section")?;
     let mut cursor = payload;
     let count = uleb(&image[..end], &mut cursor)?;
-    let mut framed = Vec::new();
+    // A changed body can grow, but a patch normally replaces only a
+    // small part of CODE. Reserve for that growth before copying.
+    let growth: usize = bodies.values().map(|body| body.len() + 5).sum();
+    let mut framed = Vec::with_capacity(end - payload + growth);
     // A padded count stays padded, as the full link wrote it.
     match cursor - payload {
         5 => framed.extend(bald_wasm_room::padded(count as u32)),
@@ -107,26 +110,9 @@ pub fn finish(
         return Err("a recorded function is outside CODE".into());
     }
     let (mut rebuilt, layout) =
-        bald_wasm_incr_reframe::rebuild(&image, &framed, places, fields, opts, &snapshot.offsets)
+        bald_wasm_incr_reframe::rebuild_owned(image, &framed, places, fields, opts, &snapshot.offsets)
             .map_err(|e| format!("{e:#}"))?;
-    for reference in &mut snapshot.offsets {
-        let old_body = reference.body;
-        let Some(field) = reference.patch_field() else {
-            reference.body =
-                layout.offset(OldOffset(reference.body)).ok_or("partial function target is outside CODE")?.0;
-            continue;
-        };
-        let at = layout.offset(OldOffset(*field.at)).ok_or("function offset field is outside retained sections")?.0;
-        let body = layout.offset(OldOffset(old_body)).ok_or("function offset target is outside CODE")?.0;
-        let value = field.value(body, layout.code_base).map_err(|e| e.to_string())?;
-        let at_index = usize::try_from(at).map_err(|_| "function offset place overflow")?;
-        rebuilt
-            .get_mut(at_index..at_index.checked_add(value.len()).ok_or("function offset range overflow")?)
-            .ok_or("function offset field exceeds output")?
-            .copy_from_slice(&value);
-        *field.at = at;
-        reference.body = body;
-    }
+    layout.patch_offsets(&mut rebuilt, &mut snapshot.offsets).map_err(|e| format!("{e:#}"))?;
     let map = map.map(|bytes| super::map::rewrite(bytes, &layout)).transpose()?;
     let shift = |place: &mut Place| -> Result<(), String> {
         if let Place::At(at) = place {
