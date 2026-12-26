@@ -78,14 +78,15 @@ def items : List Item := [
     words := [record,record ++ ["with(self.state, closure{with_capacity})"]] },
   { called := "publish, the retractions", program := fn_extend, params := closure, watch := ["extend("]
     words := [["extend(args.0.published, self._0)"]] },
+  -- Views of written files go once all outputs are in place, before a build is told of them.
   { called := "publish, an output", program := fn_rename, params := closure, round := some "next", sets := ["_0","location"]
-    tests := ["next","eq","publish#1","map_err","map_err.ok"], watch := ["publish(","unstage(","push(","take("]
-    words := [["next = None","take(args.0.after_publish)","_0 := Ok{take}"],["next = Some","eq = true","_0 := Err{msg}"]] ++
-      each [[["next = Some","eq = false","publish(next?.location)"]],["publish#1 = *"] ::
-        each [[["publish#1 = Some","publish(publish#1?, next?.path)","unstage(self._0.staging, next?.path)"]],
+    tests := ["next","eq","publish#2","map_err","map_err.ok"], watch := ["publish(","unstage(","push(","take("]
+    words := [["next = None","publish(args.0.mappings)","take(args.0.after_publish)","_0 := Ok{take}"],["next = Some","eq = true","_0 := Err{msg}"]] ++
+      each [[["next = Some","eq = false","publish(next?.location)"]],["publish#2 = *"] ::
+        each [[["publish#2 = Some","publish(publish#2?, next?.path)","unstage(self._0.staging, next?.path)"]],
           [["map_err = Ok","map_err.ok = None"],["map_err = Ok","map_err.ok = Some",
               "push(args.0.displaced, DisplacedOutput{original: clone, aside: map_err.ok?, identity: ok})"],
-            ["map_err = Err","location := Staged{working: publish#1?}","_0 := Err{map_err.err}"]]]] },
+            ["map_err = Err","location := Staged{working: publish#2?}","_0 := Err{map_err.err}"]]]] },
   { called := "commit", program := fn_commit, params := names ["self","par"], sets := ["_0"], tests := ["publish"]
     watch := ["publish(","new(","take("]
     words := [["publish(self, par)","publish = Err","new(self)","_0 := Err{CommitFailure{error: publish.err, transaction: new}}"],
@@ -331,7 +332,7 @@ def rollbacks : List (Model LinkRollback.Event) := [
 
 /-- Tests whose outcomes are exchanged, to see that the check then fails. -/
 def faults : List (String × String) := [("run, after the link","[call_mut | install]"),("run, after the link","[map_err | Err]"),
-  ("rollback_output_reporting","rollback"),("disown_failed_commit","fast_relink_committed"),("commit","publish"),("publish, an output","publish#1"),
+  ("rollback_output_reporting","rollback"),("disown_failed_commit","fast_relink_committed"),("commit","publish"),("publish, an output","publish#2"),
   ("remove_tracked_output","ne"),("putting a file in place","exchange"),("putting a file in place","rename#4"),("commit_null","and_then"),
   ("commit_patch","and_then"),("publish a null link","restored"),("prepare_patch",Cache.ready),("seal","patched_identity"),("disown_output","zip"),
   ("write_and_publish","is_err#2"),("write_and_publish","is_none"),("drop","self.pending")]
