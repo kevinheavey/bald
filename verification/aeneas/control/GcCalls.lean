@@ -27,6 +27,11 @@ def entry (files found : String) (last : List String) : List (List String) :=
   [last,look :: last,[look,id,"mark_root(prepare_gc.live, new#1)","mark_root = false"] ++ last,
     [look,id,"mark_root(prepare_gc.live, new#1)","mark_root = true",id,"push(prepare_gc.worklist, new#2)"] ++ last]
 
+/-- The two guards for sharing one file's referenced-symbol bitmap. -/
+def manyTargets := "(unwrap_or >= (const 1usize << const 16i32))"
+def manyWorkers := "(current_num_threads > const 1usize)"
+def oneFile := "file_targets(self._4, from_usize_unchecked, index(self._0, args.1.0), self._3, self._5, self._6, with_arena)"
+
 def late := "[exported_section_roots | dynamic_reference_roots]"
 def noAlias := [("is_empty(edges)","false")]
 
@@ -69,8 +74,17 @@ def items : List Item := [
   { called := "record_targets", program := fn_leads, params := closure, watch := ["record_target("]
     words := [["record_target(self._0[index(args.0)], args.0, {index(self._1.referenced, index(args.0)), index(self._1.rank, index(args.0))}, " ++
       "self._2[index(args.0)], args.1)"]] },
-  { called := "prepare_gc, the targets of a file", program := fn_targets, params := closure, sets := ["_0"], watch := ["file_targets("]
-    words := [["file_targets(self._3, from_usize_unchecked, index(self._0, args.0.0), self._4, self._5, self._6, with_arena)","_0 := with_arena"]] },
+  { called := "prepare_gc, the targets of a file", program := fn_targets, params := closure, sets := ["_0"]
+    tests := [manyTargets,manyWorkers], watch := ["file_targets(","current_num_threads(","chunks(","filter_map(","for_each("]
+    words := [[manyTargets ++ " = false",oneFile,"_0 := with_arena"],
+      [manyTargets ++ " = true","current_num_threads()",manyWorkers ++ " = false",oneFile,"_0 := with_arena"],
+      [manyTargets ++ " = true","current_num_threads()",manyWorkers ++ " = true",
+        "chunks(index(self._0, args.1.0), bald_gc_mark::prepare_gc::{closure}::WORDS)",
+        "filter_map(enumerate, closure{with_arena})",
+        "for_each(into_iter, closure{self._3, args.1.1.symbols, self._4, from_usize_unchecked, self._5, self._6})","_0 := with_arena"]] },
+  { called := "prepare_gc, a run of references", program := fn_runTargets, params := closure, watch := ["file_targets("]
+    words := [["file_targets(self._2, self._3, args.0.1, RunDefinitions{source: self._0, first: args.0.0, symbols: len(self._1)}, " ++
+        "self._4, self._5, args.0.2)"]] },
   { called := "gc_early", program := fn_early, params := names ["par","storage","files","mid","pre","entry","policy","discarded"]
     tests := ["mark_root"], sets := ["_0"], watch := ["prepare_gc(","lookup_def(","sym_real_section(","new(","mark_root(","push("]
     words := each [[["prepare_gc(par, storage, files, pre, len(mid.0.globals), policy, {MidDefinitions{files: files, mid: mid.0}, mid.1}, discarded)",
@@ -128,7 +142,9 @@ def aside : List String := ["new","default","len","get","dense_idx","resolved","
   "sweep_link_order","referenced_link_order","into_parents"]
 
 /-- Tests whose outcomes are exchanged, to see that the check then fails. -/
-def faults : List (String × String) := [("prepare_gc","policy.0"),("gc_early","mark_root"),("gc_finish, the marking","inputs.lld"),
+def faults : List (String × String) := [("prepare_gc","policy.0"),
+  ("prepare_gc, the targets of a file",manyTargets),("prepare_gc, the targets of a file",manyWorkers),
+  ("gc_early","mark_root"),("gc_finish, the marking","inputs.lld"),
   ("collect_resolved","mark_root")]
 
 end GcCalls
