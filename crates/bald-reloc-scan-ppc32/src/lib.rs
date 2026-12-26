@@ -316,15 +316,18 @@ impl RelocScan for Ppc32 {
     }
 }
 
-/// A GD call marker and its branch relocation share an offset and are
-/// adjacent in the input. Inspect only those neighbors, never rescan a
-/// section for each branch.
+/// A GD marker and its branch share an offset. Look past intervening
+/// no-ops in either order so the branch cannot overwrite a relaxed addi.
 pub fn gd_marker(relas: &Relocations<'_>, index: usize) -> Option<Rela> {
     let offset = relas.at(index).r_offset;
-    [index.checked_sub(1), index.checked_add(1)]
-        .into_iter()
-        .flatten()
-        .filter(|&i| i < relas.len())
-        .map(|i| relas.at(i))
-        .find(|r| r.r_offset == offset && r.rtype() == R_PPC_TLSGD)
+    let neighbor = |i| {
+        let r = relas.at(i);
+        (r.r_offset != offset || r.rtype() != R_PPC_NONE).then_some(r)
+    };
+    let is_marker = |r: &Rela| r.r_offset == offset && r.rtype() == R_PPC_TLSGD;
+    (0..index)
+        .rev()
+        .find_map(neighbor)
+        .filter(is_marker)
+        .or_else(|| (index + 1..relas.len()).find_map(neighbor).filter(is_marker))
 }
