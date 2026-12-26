@@ -28,3 +28,27 @@ fn gnu_seeds_an_alias_cycle_only_when_it_precedes_its_external_user() {
         assert_eq!(globals.iter().all(|g| matches!(g.def, Definition::Absolute { value: 0, .. })), seeded);
     }
 }
+
+/// Looking each target up among all the assigned names takes minutes here.
+#[test]
+fn many_undefined_targets() {
+    let storage = LinkStorage::new();
+    let mut shards = bald_resolve_types::NameIndex::new(
+        (0..NSHARDS).map(|_| Shard::new_in(ArenaAlloc::new(&storage))).collect(),
+        None,
+    );
+    let mut aliases: Vec<_> = (0..300_000).map(|at| (format!("alias{at}"), format!("target{at}"))).collect();
+    aliases.push(("last".to_owned(), "alias7".to_owned()));
+    let mut errors = Vec::new();
+    resolve_defsym_aliases(
+        &storage,
+        storage.name_hash().keys(),
+        DefsymAliases { aliases: &aliases, relocatable: false, allocate_common: false, inherit_visibility: false },
+        &mut shards,
+        (&mut Vec::new(), &mut Default::default()),
+        &mut Vec::new(),
+        &mut errors,
+    );
+    // Only the last target is itself assigned, and so reads as zero.
+    assert_eq!(errors.len(), 300_000);
+}
