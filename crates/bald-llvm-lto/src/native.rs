@@ -205,10 +205,10 @@ impl<'session, 'input> NativeLink<'session, 'input> {
     /// resolution helper can match, such as Xcode's.
     pub fn compile_liblto(&mut self, preserve: &[&[u8]]) -> Result<Vec<Vec<u8>>> {
         self.session.configure(self.options)?;
-        let policy = self.adapter.cache_policy.as_deref();
+        let cache = (self.adapter.cache_policy.as_deref(), self.adapter.own_cache);
         let metadata = |input: &&'input NativeInput<'input>| Ok((input.bytes, input.metadata(self.session)?));
         let modules = self.inputs.iter().map(metadata).collect::<Result<Vec<_>>>()?;
-        bald_llvm_lto_capi::compile(&self.session.lib, &modules, preserve, self.options, policy)
+        bald_llvm_lto_capi::compile(&self.session.lib, &modules, preserve, self.options, cache)
     }
     /// `None` if the objects would be those of `last`; see `Compiler::run_after`.
     pub fn compile_adapter<const PIC: bool>(

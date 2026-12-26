@@ -9,7 +9,12 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-input-cache-check.workspace = true
+rustc-hash.workspace = true
 bald-input-cache-io.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true, features = ["fs"] }
 
 [dev-dependencies]
 tempfile.workspace = true

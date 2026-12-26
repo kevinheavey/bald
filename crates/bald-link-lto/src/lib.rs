@@ -786,7 +786,7 @@ pub fn run<'link: 'options, 'options>(
             std::process::exit(0);
         }
         let shape = BackendShape { claimed_units: values.len(), claimed_bytes, has_regular };
-        let output = finish_plugin(&mut setup.plugin, values, options.plugin.kind, shape, setup.gcc_wrapper.as_mut())?;
+        let output = finish_plugin(par, setup, values, options.plugin.kind, shape)?;
         for warning in output.warnings {
             options.diagnostics.warn(format_args!("{warning}"));
         }

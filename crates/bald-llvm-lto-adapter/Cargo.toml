@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-lto-cache-dir.workspace = true
 bald-env.workspace = true
 bald-dynamic-library.workspace = true
 bald-lto-profile.workspace = true

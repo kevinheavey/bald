@@ -682,6 +682,7 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
             tuning: Some(&self.tuning),
         };
         let mut adapter = bald_pe_lto_support::adapter(&self.tuning, self.comdats.force_multiple);
+        adapter.own_cache = self.own_cache;
         if self.comdats.force_multiple {
             let mut modules = FxHashMap::default();
             for (module, key) in self.selected.iter().enumerate() {

@@ -23,11 +23,11 @@ const WORKER: &str = "--bald-lto-index-worker";
 const MAGIC: &[u8] = b"bald-lto-index\0";
 
 pub struct Plan<'link> {
-    plugin: String,
-    options: Vec<String>,
-    output: String,
-    kind: OutputKind,
-    wrap: Vec<String>,
+    pub plugin: String,
+    pub options: Vec<String>,
+    pub output: String,
+    pub kind: OutputKind,
+    pub wrap: Vec<String>,
     pub only: bool,
     pub compilation: bool,
     artifact: Artifact,

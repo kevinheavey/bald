@@ -40,6 +40,9 @@ pub const CS_PROFILE_GENERATE: u32 = 8192;
 pub const WASM_THREADS: u32 = 1 << 23;
 /// Generate Wasm exception handling, unless `-mllvm -wasm-enable-eh` decides.
 pub const WASM_EXCEPTIONS: u32 = 1 << 24;
+/// Check each entry of the ThinLTO cache, and compile what it cannot serve or
+/// keep.
+pub const OWN_CACHE: u32 = 1 << 25;
 pub const STRING_COUNT: usize = 13;
 const DISCARDED_COMDATS: u32 = 4096;
 /// Single wire order for encoded text and decoded byte slices.
@@ -105,6 +108,7 @@ impl Settings {
             | REGULAR_OBJECT
             | WASM_THREADS
             | WASM_EXCEPTIONS
+            | OWN_CACHE
             | CS_PROFILE_GENERATE
             | PRESERVE_RELOCATION_MODEL
             | NATIVE_PREVAILING

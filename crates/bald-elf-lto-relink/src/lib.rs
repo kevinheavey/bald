@@ -137,21 +137,22 @@ fn plugin_kind(path: &Path) -> Option<bool> {
 /// that LLVM's cache key omits (see `bald_lto_cache_dir`): ThinLTO's for
 /// LLVM's plugin, and for GCC's (`gcc`, its `lto-wrapper` proxy) GCC 15's
 /// `-flto-incremental`. Index-only and emitting links keep their options.
+/// Whether `options` now name an LLVM cache that Bald chose.
 pub fn thinlto_cache(
     context: &InputContext<'_>,
     options: &mut Vec<String>,
     gcc: Option<&mut bald_gcc_lto_route::GccLtoWrapper>,
-) -> std::io::Result<()> {
+) -> std::io::Result<bool> {
     let cache = context.cache_read();
     if let Some(wrapper) = gcc {
-        return gcc::incremental_cache(cache, wrapper);
+        return gcc::incremental_cache(cache, wrapper).map(|()| false);
     }
     if let Some(at) = options.iter().rposition(|option| option.starts_with("cache-dir=")) {
         let named = options.remove(at); // As the plugin does, the last one.
         options.retain(|option| !option.starts_with("cache-dir="));
         let directory = named.strip_prefix("cache-dir=").unwrap_or_default();
         if directory.is_empty() {
-            return Ok(());
+            return Ok(false);
         }
         // Without its own directory such a link would read stale modules: it compiles all of them.
         if let Some(directory) = options::cache_namespace(directory.into(), options)
@@ -159,7 +160,7 @@ pub fn thinlto_cache(
         {
             options.push(format!("cache-dir={directory}"));
         }
-        return Ok(());
+        return Ok(false);
     }
     let wants = bald_input_cache_state::incremental_enabled(cache)
         && !options.iter().any(|option| {
@@ -182,13 +183,13 @@ pub fn thinlto_cache(
         .and_then(|directory| options::cache_namespace(directory, options))
         .and_then(|directory| directory.to_str().map(str::to_owned))
     else {
-        return Ok(());
+        return Ok(false);
     };
     options.push(format!("cache-dir={name}"));
     if !options.iter().any(|option| option.starts_with("cache-policy=")) {
         options.push(format!("cache-policy={}", bald_lto_cache_dir::POLICY));
     }
-    Ok(())
+    Ok(true)
 }
 
 /// The shared libraries `binary` (a plugin, or GCC's compiler) loads whose

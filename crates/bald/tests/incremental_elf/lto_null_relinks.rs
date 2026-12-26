@@ -148,6 +148,47 @@ fn an_incremental_thinlto_link_keeps_a_cache_beside_its_relink_cache() {
     );
 }
 
+/// The cache Bald chose is optional: a damaged entry costs a recompile, and
+/// never the link or a wrong program.
+#[test]
+fn a_damaged_entry_of_the_own_thinlto_cache_is_compiled_again() {
+    fn entries(dir: PathBuf) -> Vec<PathBuf> {
+        let found = std::fs::read_dir(dir).unwrap().map(|entry| entry.unwrap().path());
+        let nested = found.map(|path| if path.is_dir() { entries(path) } else { vec![path] });
+        nested.flatten().filter(|path| path.to_str().unwrap().contains("llvmcache-")).collect()
+    }
+    let t = TestDir::new();
+    let ld = t.path("ld.lld");
+    std::os::unix::fs::symlink(bald_executable(), &ld).unwrap();
+    let source = |add| format!("__attribute__((noinline)) int a(int x){{volatile int y=x;return y+{add};}}\n");
+    compile(&t, "main", "int a(int),b(int);int main(int c,char**v){return a(c)+b(c);}\n", &["-flto=thin"]);
+    let b = "__attribute__((noinline)) int b(int x){volatile int y=x;return y*5;}\n";
+    compile(&t, "b", b, &["-flto=thin", "-O1"]);
+    let link = |out: &str| {
+        command_in("clang", t.dir.path())
+            .env_remove("BALD_CACHE")
+            .arg(format!("--ld-path={}", ld.display()))
+            .args(["-flto=thin", "-Wl,--no-fork", "-Wl,--incremental", "main.o", "a.o", "b.o", "-o", out])
+            .checked_as("link fixture");
+        std::fs::read(t.path(out)).unwrap()
+    };
+    let cut = |bytes: &mut Vec<u8>| bytes.truncate(bytes.len() / 2);
+    let clear = |bytes: &mut Vec<u8>| bytes[64..72].fill(0);
+    let empty = |bytes: &mut Vec<u8>| bytes.clear();
+    for (add, damage) in [(1, &cut as &dyn Fn(&mut Vec<u8>)), (2, &clear), (3, &empty)] {
+        compile(&t, "a", &source(add), &["-flto=thin", "-O1"]);
+        link("out");
+        for entry in entries(t.cache_dir("out").join("out.bald-cache.thinlto")) {
+            let mut bytes = std::fs::read(&entry).unwrap();
+            damage(&mut bytes);
+            std::fs::write(entry, bytes).unwrap();
+        }
+        compile(&t, "a", &source(add + 10), &["-flto=thin", "-O1"]);
+        let fresh = link(&format!("fresh{add}"));
+        assert!(link("out") == fresh, "case {add}");
+    }
+}
+
 /// LLVM's cache key leaves its command line options out: a relink that adds
 /// one must compile every module again, as a fresh link does.
 #[test]

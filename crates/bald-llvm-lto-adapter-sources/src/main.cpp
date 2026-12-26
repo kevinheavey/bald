@@ -20,6 +20,7 @@
 #include "llvm/Support/CachePruning.h"
 #include "llvm/Support/Caching.h"
 #include "llvm/Support/CommandLine.h"
+#include "llvm/Support/Endian.h"
 #if LLVM_VERSION_MAJOR >= 24
 #include "llvm/Support/LibraryOptionsContext.h"
 #endif
@@ -29,6 +30,7 @@
 #include "llvm/Support/TargetSelect.h"
 #include "llvm/Support/Threading.h"
 #include "llvm/Support/raw_ostream.h"
+#include "llvm/Support/xxhash.h"
 #include <mutex>
 #include <optional>
 #include <type_traits>
@@ -94,6 +96,49 @@ static Error pruneBaldCache(StringRef active, CachePruningPolicy policy,
   if (!*started) return Error::success();
   policy.Interval = std::chrono::seconds(0);
   return pruneCacheNamespaces(root, policy, true);
+}
+
+// The cache Bald chose is optional: what is wrong with it may cost a
+// recompile, and no more. LLVM's own ends the process when an entry cannot be
+// written, and takes an entry as it finds it. Each of these entries ends with
+// a mark and the hash of the object before it.
+static constexpr size_t checkedTail = 16;
+static void checkedEnd(StringRef object, char (&tail)[checkedTail]) {
+  memcpy(tail, "BLDTHIN1", 8);
+  support::endian::write64le(tail + 8, xxHash64(object));
+}
+static std::unique_ptr<MemoryBuffer> readChecked(StringRef path) {
+  auto file = sys::fs::openNativeFileForRead(path, sys::fs::OF_UpdateAtime);
+  if (!file) {
+    consumeError(file.takeError());
+    return nullptr;
+  }
+  auto buffer = MemoryBuffer::getOpenFile(*file, path, -1, false);
+  (void)sys::fs::closeFile(*file);
+  if (!buffer) return nullptr;
+  StringRef entry = (*buffer)->getBuffer();
+  if (entry.size() <= checkedTail) return nullptr;
+  char tail[checkedTail];
+  checkedEnd(entry.drop_back(checkedTail), tail);
+  if (entry.take_back(checkedTail) != StringRef(tail, checkedTail)) return nullptr;
+  return std::move(*buffer);
+}
+static void writeChecked(StringRef directory, StringRef path, StringRef object) {
+  SmallString<256> model(directory);
+  sys::path::append(model, "Thin-%%%%%%.tmp.o");
+  auto file = sys::fs::TempFile::create(model, sys::fs::owner_read | sys::fs::owner_write);
+  if (!file) return consumeError(file.takeError());
+  char tail[checkedTail];
+  checkedEnd(object, tail);
+  bool written;
+  {
+    raw_fd_ostream out(file->FD, false);
+    out << object << StringRef(tail, checkedTail);
+    out.flush();
+    written = !out.has_error();
+    out.clear_error(); // Destroying a stream with an error ends the process.
+  }
+  consumeError(written ? file->keep(path) : file->discard());
 }
 
 #include "coff_prefix.h"
@@ -395,20 +440,50 @@ static Error run(const wire::Request &request, Inputs &inputs, void *context, Em
   auto cachePath = request.cache.str();
   auto policy = parseCachePruningPolicy(request.cache_policy.str());
   if (!policy) return policy.takeError();
+  bool ownCache = request.has(wire::OwnCache);
+  auto entryPath = [&](StringRef key) {
+    SmallString<256> path(cachePath);
+    sys::path::append(path, "llvmcache-" + key + (ownCache ? ".checked" : ""));
+    return path;
+  };
+  auto contents = [&](const MemoryBuffer &entry) {
+    return entry.getBuffer().drop_back(ownCache ? checkedTail : 0);
+  };
+  auto cachedObject = [&](unsigned task, const Twine &name, std::unique_ptr<MemoryBuffer> buffer) {
+    taskName(task, name);
+    std::lock_guard<std::mutex> lock(diagnostics);
+    if (deferObjects) {
+      completed[task].cached = std::move(buffer);
+      completed[task].emitted = true;
+    } else {
+      auto bytes = contents(*buffer);
+      emitObject(context, task, bytes.data(), bytes.size());
+    }
+  };
   FileCache cache;
-  if (!cachePath.empty()) {
-    auto c = localCache("bald ThinLTO", "bald-cache", cachePath,
-      [&](unsigned task, const Twine &name, std::unique_ptr<MemoryBuffer> buffer) {
+  if (!cachePath.empty() && ownCache) {
+    auto checked = [&](unsigned task, StringRef key, const Twine &name) -> Expected<AddStreamFn> {
+      compiling = key.str();
+      auto path = entryPath(key);
+      if (auto buffer = readChecked(path)) {
+        cachedObject(task, name, std::move(buffer));
+        return AddStreamFn();
+      }
+      return [&, path](unsigned task, const Twine &name) -> Expected<std::unique_ptr<CachedFileStream>> {
         taskName(task, name);
-        std::lock_guard<std::mutex> lock(diagnostics);
-        if (deferObjects) {
-          completed[task].cached = std::move(buffer);
-          completed[task].emitted = true;
-        } else {
-          auto bytes = buffer->getBuffer();
-          emitObject(context, task, bytes.data(), bytes.size());
-        }
-    });
+        return std::make_unique<ObjectStream>([&, path, task](SmallVector<char, 0> &&bytes) {
+          writeChecked(cachePath, path, StringRef(bytes.data(), bytes.size()));
+          object(task, std::move(bytes));
+        });
+      };
+    };
+#if LLVM_VERSION_MAJOR >= 20
+    cache = FileCache(std::move(checked), cachePath);
+#else
+    cache = std::move(checked);
+#endif
+  } else if (!cachePath.empty()) {
+    auto c = localCache("bald ThinLTO", "bald-cache", cachePath, cachedObject);
     if (!c) return c.takeError();
     auto wrapped = [&, original = std::move(*c)](unsigned task, StringRef key, const Twine &name)
         mutable -> Expected<AddStreamFn> {
@@ -431,11 +506,7 @@ static Error run(const wire::Request &request, Inputs &inputs, void *context, Em
 #endif
   }
   auto failed = generator.run(add, cache);
-  for (auto &key : warned) {
-    SmallString<128> entry(cachePath);
-    sys::path::append(entry, "llvmcache-" + key);
-    (void)sys::fs::remove(entry);
-  }
+  for (auto &key : warned) (void)sys::fs::remove(entryPath(key));
   if (failed) return failed;
   // LLVM prints what `-time-passes` measured as its process shuts it down, as
   // LLD does, and Bald's never does. Before LLVM 22 that is only the code
@@ -446,7 +517,7 @@ static Error run(const wire::Request &request, Inputs &inputs, void *context, Em
   for (unsigned task = 0; task < completed.size(); ++task) {
     auto &result = completed[task];
     if (!result.emitted) continue;
-    auto bytes = result.cached ? result.cached->getBuffer()
+    auto bytes = result.cached ? contents(*result.cached)
         : StringRef(result.bytes.data(), result.bytes.size());
     std::lock_guard<std::mutex> lock(diagnostics);
     emitObject(context, task, bytes.data(), bytes.size());
@@ -455,7 +526,10 @@ static Error run(const wire::Request &request, Inputs &inputs, void *context, Em
   // Release cache mappings before pruning, including on Windows.
   completed.clear();
   if (!cachePath.empty())
-    if (auto e = pruneBaldCache(cachePath, *policy, request.has(wire::CacheProfileNamespace))) return e;
+    if (auto e = pruneBaldCache(cachePath, *policy, request.has(wire::CacheProfileNamespace))) {
+      if (!ownCache) return e;
+      consumeError(std::move(e));
+    }
   // As with Bald's ProcessLifetime owners, a one-shot CLI can let exit reclaim
   // the completed graph. It is unreachable afterward: all streams, callbacks,
   // cache writes and diagnostics have finished. Reusable embedded callers keep

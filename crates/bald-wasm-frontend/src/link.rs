@@ -92,7 +92,7 @@ pub fn link(
         && !crate::relink::reports_modules(opts);
     if let Some(chosen) = bald_lto_cache_dir::beside(wants, cache.commit().cache_path()) {
         planned_opts.lto_cache = Some(chosen);
-        planned_opts.lto_adapter.cache_policy.get_or_insert_with(|| bald_lto_cache_dir::POLICY.to_owned());
+        planned_opts.lto_adapter.use_own_cache();
     }
     if bald_wasm_cache_policy::rests(opts, cache.commit()) {
         // The cache is still kept, under this link's keys: it proves null links.

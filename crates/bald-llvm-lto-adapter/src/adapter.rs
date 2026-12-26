@@ -108,6 +108,9 @@ pub struct Options {
     pub wasm_exceptions: bool,
     pub save_temps_stages: Option<String>,
     pub cache_policy: Option<String>,
+    /// Bald chose the ThinLTO cache, not the command line; see
+    /// `Options::use_own_cache`.
+    pub own_cache: bool,
     pub emit_indexes: bool,
     pub emit_imports: bool,
     pub index_only: bald_llvm_lto_types::index_only::IndexOnly,
@@ -126,6 +129,12 @@ pub struct Options {
     pub dwo_dir: Option<PathBuf>,
 }
 impl Options {
+    /// The link's ThinLTO cache is one Bald chose. A damaged entry, or one
+    /// that cannot be written, then costs a recompile and never the link.
+    pub fn use_own_cache(&mut self) {
+        self.own_cache = true;
+        self.cache_policy.get_or_insert_with(|| bald_lto_cache_dir::POLICY.to_owned());
+    }
     /// Optional metadata extension; older helpers can still compile ordinary IR.
     pub fn tables_helper(&self, library: &Path, runtime: &Runtime) -> Result<PathBuf> {
         let path = self.helper(library, runtime)?;
@@ -354,7 +363,8 @@ fn compile_request<'a>(
     // Saved-stage hooks must run even when a cached native object exists.
     let cache = (request.cache.filter(|_| !emits && !request.options.save_temps))
         .map(|root| crate::cache::namespace(root, compiler.cache_fingerprints()?, &request))
-        .transpose()?;
+        .transpose()
+        .or_else(|error| if request.options.own_cache { Ok(None) } else { Err(error) })?;
     let request = Request { cache: cache.as_deref(), ..request };
     let opts = request.options;
     let prefixes: Vec<_> = opts.prefix_replace.as_deref().unwrap_or("").split(';').collect();
@@ -367,6 +377,7 @@ fn compile_request<'a>(
         (request.llvm_args.iter().any(|a| a == "-disable-llvm-verifier"), request_data::DISABLE_VERIFY),
         (request.llvm_args.iter().any(|a| a == "-no-pgo-warn-mismatch"), request_data::NO_PGO_WARN_MISMATCH),
         (request.cache.is_some() && opts.profiles.is_some(), request_data::CACHE_PROFILE_NAMESPACE),
+        (request.cache.is_some() && opts.own_cache, request_data::OWN_CACHE),
         (opts.debug_pass_manager, request_data::DEBUG_PASS_MANAGER),
         (opts.index_only.enabled(), request_data::INDEX_ONLY),
         (opts.regular_object, request_data::REGULAR_OBJECT),

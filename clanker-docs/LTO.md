@@ -66,6 +66,26 @@ Links that save intermediate files or ask LLVM for reports compile again too.
 See the [Mach-O and PE LTO compatibility notes](compatibility.md#llvm-lto-mach-o-and-pe)
 and the [WebAssembly LTO guide](../crates/bald-wasm/LTO.md) for backend selection.
 
+## Bald's own ThinLTO cache
+
+An `--incremental` link that names no ThinLTO cache keeps one beside its
+relink cache. It is optional, so nothing wrong with it may cost more than a
+recompile. LLVM's own cache code takes an entry as it finds it, and ends the
+process when it cannot write one.
+
+- PE, Mach-O and WebAssembly: the helper reads and writes this cache itself.
+  An entry ends with a hash of its object; one that does not match is a miss.
+  An entry that cannot be written is left out.
+- ELF, and libLTO's C API: LLVM reads and writes the cache, so Bald keeps a
+  list of the entries' hashes, `bald-checks`, beside them. Before the link,
+  entries of another size than listed go. After it, the hashes of the objects
+  tell whether another damaged entry was used; it goes, and the modules
+  compile again. Without room on the disk for the objects, about the size of
+  the bitcode, the link uses no cache.
+
+A cache that the command line names is LLVM's, as with LLD. GCC's incremental
+cache (`-flto-incremental`) has no such check.
+
 ## ThinLTO's threads
 
 As with LLD, `--threads=N` is the default of `--thinlto-jobs=N` in every
