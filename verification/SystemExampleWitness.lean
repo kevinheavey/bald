@@ -50,14 +50,15 @@ theorem refers : reference files args = some own := by
   have kept : go stateOf.job.retained files = .ok j1 := by rw [job_]; exact kept_job
   have made : SystemLink.Meaning.emit image n.named = .ok own := by rw [named]; exact emits_means
   exact (links asked kept prepared made runs).trans rfl
+private theorem succeeds : (reference files args).isSome := by rw [refers]; rfl
 open SystemLink.Stages in
 /-- The claims of the stages speak about this link. -/
-theorem linked : Linked DriverWitness.meanings files args program := ⟨slotted,asks,by rw [refers]; rfl⟩
+theorem linked : Linked DriverWitness.meanings files args program := ⟨slotted,asks,succeeds⟩
 /-- What `join` says for this link and the pipeline of the Lean linker: it links the command or has an excuse, and the file is right. -/
 theorem joined : ((JoinWitness.own.link files args).isSome ∨ Excused program) ∧ Shows program own := by
   have all := join JoinWitness.correct
-  have same : JoinWitness.own.link files args = some own := (JoinWitness.same_file ⟨slotted,asks,by rw [refers]; rfl⟩).trans refers
-  exact ⟨all.accepts files args program slotted asks (by rw [refers]; rfl),(all.agrees files args program own own slotted asks refers same).2⟩
+  have same : JoinWitness.own.link files args = some own := (JoinWitness.same_file ⟨slotted,asks,succeeds⟩).trans refers
+  exact ⟨all.accepts files args program slotted asks succeeds,(all.agrees files args program own own slotted asks refers same).2⟩
 /-- What `driver_system` says for this link and the functions of the witness: the file is right, and it is the one above. -/
 theorem accepted : (driven DriverWitness.calls).link files args = some own ∧ Shows program own := by
   obtain ⟨correct,faith,threads,drives⟩ := DriverWitness.together
