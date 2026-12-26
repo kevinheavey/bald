@@ -898,7 +898,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-plain"
-version = "11.0.0"
+version = "11.1.0"
 dependencies = [
  "bald-args-brackets",
  "bald-args-build-id",
@@ -9109,7 +9109,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-bin-merge-names"
-version = "14.0.0"
+version = "14.1.0"
 dependencies = [
  "anyhow",
  "bald-elf-types",
@@ -9207,7 +9207,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-bin-order"
-version = "14.0.0"
+version = "14.1.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
@@ -11790,11 +11790,11 @@ dependencies = [
 
 [[package]]
 name = "bald-library-script"
-version = "3.1.0"
+version = "3.2.0"
 
 [[package]]
 name = "bald-library-target"
-version = "1.0.0"
+version = "1.1.0"
 
 [[package]]
 name = "bald-link-api"
@@ -14134,7 +14134,7 @@ version = "3.1.0"
 
 [[package]]
 name = "bald-macho-incr-stale"
-version = "9.0.0"
+version = "10.0.0"
 dependencies = [
  "bald-macho-ids",
  "bald-macho-incr-state",
@@ -15215,7 +15215,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-strtab"
-version = "9.0.0"
+version = "10.0.0"
 dependencies = [
  "anyhow",
  "bald-fill-regions",
@@ -15251,7 +15251,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-symbol-errors"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-error",
@@ -15502,7 +15502,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-why-live"
-version = "10.0.0"
+version = "11.0.0"
 dependencies = [
  "bald-macho-ids",
  "bald-macho-input",
