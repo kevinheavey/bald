@@ -15,12 +15,16 @@ type Member = (usize, u64);
 /// The `suspects` lld-link would report as duplicates (LLD #31950): the
 /// member and a command-line object (`eager`) both define the name, not
 /// both in COMDATs. link.exe, reading objects first, leaves the member out.
+/// `bitcode` tells of a definition in bitcode, whose summary does not,
+/// whether it is weak and whether it is in a COMDAT: lld-link replaces a weak
+/// one outside COMDATs.
 pub fn duplicates<'o, 'a: 'o>(
     par: &bald_par::Par,
     suspects: impl Iterator<Item = (Member, usize)>,
     (objects, summaries): (&[ParsedCoff<'a>], &[Arc<ArchiveSymbols>]),
     member: impl Fn(Member) -> Option<&'o ParsedCoff<'a>>,
     names: &ArchiveNames<'_>,
+    bitcode: impl Fn(&ParsedCoff<'a>, &[u8]) -> Option<(bool, bool)>,
 ) -> Vec<(Member, usize)> {
     let suspects: Vec<_> = suspects.collect();
     if suspects.is_empty() {
@@ -40,7 +44,11 @@ pub fn duplicates<'o, 'a: 'o>(
     }
     (suspects.into_iter())
         .filter(|&(loc, reason)| {
-            let plain = |object: &ParsedCoff<'_>| plain_definition(object, reason, names);
+            let plain = |object: &ParsedCoff<'a>| match names.name(reason).and_then(|name| bitcode(object, name)) {
+                Some((true, false)) => None,
+                Some((_, comdat)) => Some(!comdat),
+                None => plain_definition(object, reason, names),
+            };
             let Some(member) = member(loc).and_then(plain) else { return false };
             let definers = definers.get(&reason).into_iter().flatten();
             definers.filter_map(|&at| plain(&objects[at])).any(|object| object || member)
@@ -52,11 +60,11 @@ pub fn duplicates<'o, 'a: 'o>(
 /// in a COMDAT (`Some(false)`), or not at all.
 fn plain_definition(object: &ParsedCoff<'_>, id: usize, names: &ArchiveNames<'_>) -> Option<bool> {
     let mut found = None;
-    let external = |symbol: &&bald_coff_types::Symbol| {
+    let external = |symbol: &bald_coff_types::Symbol| {
         symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL && symbol.section_number != 0
     };
     for symbol in object.symbols.iter().filter(external) {
-        if names.lookup(object.symbol_name(symbol)) == Some(id) {
+        if names.lookup(object.symbol_name(&symbol)) == Some(id) {
             let section = usize::try_from(symbol.section_number - 1).ok().and_then(|at| object.sections.get(at));
             let comdat = section.is_some_and(|s| s.characteristics & bald_coff_types::IMAGE_SCN_LNK_COMDAT != 0);
             found = Some(found.unwrap_or(false) || !comdat);

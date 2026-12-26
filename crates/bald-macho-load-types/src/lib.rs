@@ -158,8 +158,8 @@ impl<'link> ArchiveMember<'link> {
     pub fn symbols(&self) -> bald_archive_providers::Symbols<ArchiveName<'_>> {
         match self {
             Self::Lazy { symbols, .. } => bald_archive_providers::Symbols {
-                defined: symbols.defined.iter().copied().map(ArchiveName::new).collect(),
-                undefined: symbols.undefined.iter().copied().map(ArchiveName::new).collect(),
+                defined: symbols.defined.iter().copied().map(ArchiveName::from).collect(),
+                undefined: symbols.undefined.iter().copied().map(ArchiveName::from).collect(),
             },
             Self::Parsed(object) => macho_archive_symbols(object),
         }
@@ -168,7 +168,7 @@ impl<'link> ArchiveMember<'link> {
     /// Definition bytes for an exporter probe, without reference summaries or hashes.
     pub fn defined_names(&self) -> impl Iterator<Item = &[u8]> + Clone {
         match self {
-            ArchiveMember::Lazy { symbols, .. } => DefinedNames::Lazy(symbols.defined.iter().copied()),
+            ArchiveMember::Lazy { symbols, .. } => DefinedNames::Lazy(symbols.defined.iter().map(|name| name.bytes())),
             ArchiveMember::Parsed(object) => DefinedNames::Parsed {
                 names: object
                     .symbols
@@ -420,9 +420,9 @@ mod archive_hash_tests {
             name: "member".into(),
             data: b"",
             symbols: macho_input::archive::ArchiveSymbols {
-                defined: names.to_vec(),
+                defined: names.map(macho_input::SymbolName::new).to_vec(),
                 data: vec![false; names.len()],
-                undefined: vec![b"unused"],
+                undefined: vec![macho_input::SymbolName::new(b"unused")],
             },
         };
         let mut names_iter = member.defined_names();

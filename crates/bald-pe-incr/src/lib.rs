@@ -274,6 +274,8 @@ fn once<'d, D: AsRef<[u8]>>(
     weak::seed_cold(&mut state, &objects, source.cache)?;
     bald_pe_incr_root_patch::private::prepare(par, &mut state, &objects)?;
     let mut cold_given_up = Vec::new();
+    // The rebuilt objects that no longer define a name they had.
+    let mut gave_up = Vec::new();
     let mut retired = rustc_hash::FxHashSet::default();
     let names = (!cold.is_empty()).then(|| cold::NameIndex::new(par, &state)).transpose()?;
     for (index, object) in &objects {
@@ -283,6 +285,7 @@ fn once<'d, D: AsRef<[u8]>>(
             let rebuilt =
                 cold::detail(par, &state, *index, object, names).map_err(|reason| Miss::proof(reason, cold.clone()))?;
             retired.extend(rebuilt.gone.iter().copied());
+            gave_up.extend((!rebuilt.gone.is_empty() || !rebuilt.given_up.is_empty()).then_some(*index));
             state.add_all(rebuilt.gone.into_iter().map(|key| (key, Resolved::Gone)).collect());
             cold_given_up.extend(rebuilt.given_up.into_iter().map(|pin| (*index, pin)));
             state.objects[*index].detail = Some(rebuilt.detail);
@@ -294,7 +297,8 @@ fn once<'d, D: AsRef<[u8]>>(
     }
     // Members a full link would add now: the changed objects' new needs, and
     // names they gave up that something else still uses.
-    let (mut given_up, mut comdats, free) = pull::given_up(par, &state, &objects);
+    let (mut given_up, mut comdats, free, owners) = pull::given_up(par, &state, &objects);
+    gave_up.extend(owners);
     let (cold_comdats, cold_plain) = pull::split_comdats(par, &mut state, &objects, cold_given_up);
     comdats.extend(cold_comdats);
     match pull::provide::stand_ins(par, &mut state, output, &objects, &comdats, pdb.is_some()) {
@@ -348,7 +352,7 @@ fn once<'d, D: AsRef<[u8]>>(
         phase("pe-replace-pull");
     }
     let managed = |key| bald_pe_incr_pseudo_live::lifecycle::managed(&state, key);
-    let retiring = bald_pe_incr_drop::dropped(par, (&state, source.cache), &objects, managed)
+    let retiring = bald_pe_incr_drop::dropped(par, (&state, source.cache), &objects, &gave_up, managed)
         .map_err(|reason| Miss::proof(reason, cold.clone()))?;
     state.vacated = pull::vacated(&state, &objects, &given_up);
     bald_pe_incr_adopt::adopt(&mut state, &objects, free);
@@ -779,7 +783,7 @@ fn finish(
     if pdb.is_some() {
         for ((_, object), layout) in objects.iter().zip(&layouts) {
             let moved = bald_pe_incr_pdb::moved_functions(object, layout);
-            tables.retired.extend(moved.map(|i| name_key(object.symbol_name(&object.symbols[i]))));
+            tables.retired.extend(moved.map(|i| name_key(object.symbol_name(&object.symbols.at(i)))));
         }
     }
     phase("pe-replace-tables");

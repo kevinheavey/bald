@@ -60,7 +60,7 @@ pub fn auto_imports(names: &[Vec<u8>], imports: &[bald_coff_archive::ShortImport
 #[cold]
 pub fn sections(
     objects: &[CoffObject<'_>],
-    roles: &[Vec<Option<Comdat<'_>>>],
+    roles: &[Vec<Option<Comdat>>],
     (selected, kept): (Option<&[Vec<bool>]>, &[Vec<bool>]),
     folds: &Folds,
 ) {
@@ -97,17 +97,17 @@ pub fn sections(
 
 /// `file:(section)`, as ld names an input section, and the symbol that names
 /// it: its COMDAT leader, or else the first external symbol it defines.
-fn label(objects: &[CoffObject<'_>], roles: &[Vec<Option<Comdat<'_>>>], section: InputSectionRef) -> String {
+fn label(objects: &[CoffObject<'_>], roles: &[Vec<Option<Comdat>>], section: InputSectionRef) -> String {
     let (index, object) = (section.section().index(), &objects[section.object().index()]);
     let header = bstr::BStr::new(object.section_name_at(index));
     let mut here = object.symbols.iter().filter(|symbol| usize::try_from(symbol.section_number) == Ok(index + 1));
     let comdat = object.sections[index].characteristics & bald_coff_types::IMAGE_SCN_LNK_COMDAT != 0;
     let symbol = match roles[section.object().index()].get(index) {
-        Some(Some(Comdat::Leader { key, .. })) => Some(*key),
+        Some(Some(Comdat::Leader { key, .. })) => Some(key.name(object)),
         // Another COMDAT's leader, perhaps local: the first symbol after the
         // section's definition.
-        _ if comdat => here.find(|symbol| symbol.aux_count == 0).map(|symbol| object.symbol_name(symbol)),
-        _ => here.find(|symbol| symbol.storage_class == 2).map(|symbol| object.symbol_name(symbol)),
+        _ if comdat => here.find(|symbol| symbol.aux_count == 0).map(|symbol| object.symbol_name(&symbol)),
+        _ => here.find(|symbol| symbol.storage_class == 2).map(|symbol| object.symbol_name(&symbol)),
     };
     match symbol {
         Some(symbol) => format!("{}:({header}) defining {}", object.name, bstr::BStr::new(symbol)),

@@ -60,7 +60,7 @@ impl<'a> Lines<'a> {
                         object.relocs(index).map(|reloc| (reloc.virtual_address, reloc.symbol.index())).collect()
                     });
                     let site = (targets.get(&u32::try_from(start).ok()?))
-                        .and_then(|&symbol| definition(object.symbols.get(symbol)?));
+                        .and_then(|&symbol| definition(&object.symbols.get(symbol)?));
                     if let Some(site) = site {
                         self.contribution(site, body);
                     }

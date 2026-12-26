@@ -11,6 +11,8 @@ pub struct Cursor {
     pub separate: SeparateCode,
     pub page: u64,
     pub common_page: u64,
+    /// GNU ld starts the empty data segment at a page, whatever precedes it.
+    pub drops_skew: bool,
 }
 impl Cursor {
     pub fn new(
@@ -19,8 +21,9 @@ impl Cursor {
         control: &bald_layout_control::LayoutControl,
         page: u64,
         common_page: u64,
+        drops_skew: bool,
     ) -> Self {
-        Self { arch, magic, separate: control.builtin_separate_code(arch, false), page, common_page }
+        Self { arch, magic, separate: control.builtin_separate_code(arch, false), page, common_page, drops_skew }
     }
 
     /// Empty data and the aligned BSS description retain separate logical
@@ -28,6 +31,7 @@ impl Cursor {
     pub fn bounds(self, address: u64, previous_flags: u32, bss_alignment: u64) -> (u64, u64) {
         let data = if self.magic == Magic::Normal
             && self.arch.is_x86_family()
+            && !self.drops_skew
             && (previous_flags == PF_R || self.separate == SeparateCode::Off && previous_flags != 0)
         {
             // A real read-only description preserves DATA_SEGMENT_ALIGN's
@@ -83,6 +87,7 @@ impl Default for Cursor {
             separate: SeparateCode::Loadable,
             page: 4096,
             common_page: 4096,
+            drops_skew: false,
         }
     }
 }

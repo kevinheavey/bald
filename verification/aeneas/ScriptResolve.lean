@@ -24,15 +24,23 @@ def Items (files : Files) (k : Nat) (flags : Flags) (script : String) : ScriptSo
       (ScriptSource.resolve k s {flags with searched := true, asNeeded := flags.asNeeded || n.needed} p : Snapshot _).run files = .ok (m,ys) ∧
       Items files k flags script m ns t zs ∧ xs = ys ++ zs
 
+/-- Without `--chroot` a script is read where it was found. Bald has that option in LLD mode alone. -/
+theorem below_empty (path : String) : below "" path = path := by
+  unfold below
+  split
+  · exact String.empty_append
+  · rfl
+
 /-- Nothing that decides on later inputs has changed, and at most more scripts were read. -/
 def Same (s t : ScriptSource.State) : Prop := t.dirs = s.dirs ∧ t.sysroot = s.sysroot ∧ t.inputs = s.inputs ∧ t.startup = s.startup ∧
-  t.wanted = s.wanted ∧ t.closed = s.closed ∧ s.scripts.size ≤ t.scripts.size
+  t.wanted = s.wanted ∧ t.closed = s.closed ∧ t.chroot = s.chroot ∧
+  s.scripts.size ≤ t.scripts.size
 
-theorem Same.refl (s : ScriptSource.State) : Same s s := ⟨rfl,rfl,rfl,rfl,rfl,rfl,Nat.le_refl _⟩
+theorem Same.refl (s : ScriptSource.State) : Same s s := ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,Nat.le_refl _⟩
 theorem Same.trans {s t u : ScriptSource.State} (a : Same s t) (b : Same t u) : Same s u := by
-  obtain ⟨a1,a2,a3,a4,a5,a6,a7⟩ := a
-  obtain ⟨b1,b2,b3,b4,b5,b6,b7⟩ := b
-  exact ⟨b1.trans a1,b2.trans a2,b3.trans a3,b4.trans a4,b5.trans a5,b6.trans a6,a7.trans b7⟩
+  obtain ⟨a1,a2,a3,a4,a5,a6,a7,a8⟩ := a
+  obtain ⟨b1,b2,b3,b4,b5,b6,b7,b8⟩ := b
+  exact ⟨b1.trans a1,b2.trans a2,b3.trans a3,b4.trans a4,b5.trans a5,b6.trans a6,b7.trans a7,a8.trans b8⟩
 
 /-- Only the search directories can have changed. -/
 def Kept (s t : ScriptSource.State) : Prop := Same {s with dirs := t.dirs} t
@@ -87,7 +95,7 @@ theorem constraint_step {files : Files} {s t : ScriptSource.State} {kind : Strin
     unfold constrain at h
     split at h
     · split at h
-      · cases h; exact ⟨rfl,rfl,rfl,rfl,rfl,rfl,by simp⟩
+      · cases h; exact ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,by simp⟩
       · cases h
     · cases h
   unfold constraint at h
@@ -134,7 +142,7 @@ theorem gather_kept {files : Files} {k : Nat} (cs : List Command) {s t : ScriptS
   dsimp only at same one
   refine Kept.trans same ?_
   cases c with
-  | dir => cases one; exact ⟨rfl,rfl,rfl,rfl,rfl,rfl,by simp⟩
+  | dir => cases one; exact ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,by simp⟩
   | «include» n =>
     dsimp only at one
     split at one
@@ -150,7 +158,7 @@ theorem gather_kept {files : Files} {k : Nat} (cs : List Command) {s t : ScriptS
     · cases one
     obtain ⟨⟨m',more'⟩,inner,one⟩ := bound_run one
     cases one
-    exact Kept.trans (t := {m with scripts := m.scripts.push p}) ⟨rfl,rfl,rfl,rfl,rfl,rfl,by simp⟩ (deep _ inner)
+    exact Kept.trans (t := {m with scripts := m.scripts.push (below m.chroot p)}) ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,by simp⟩ (deep _ inner)
   | _ => cases one; exact Kept.refl _
 
 /-- Only the search directories can change on the way to the files. -/
@@ -175,7 +183,7 @@ theorem kept {files : Files} {k : Nat} {s t : ScriptSource.State} {flags : Flags
   swap
   · cases h
   obtain ⟨⟨start,cs⟩,gathered,h⟩ := bound_run h
-  have first : Kept s start := Kept.trans (t := {s with scripts := s.scripts.push path}) ⟨rfl,rfl,rfl,rfl,rfl,rfl,by simp⟩ (gather_kept _ gathered)
+  have first : Kept s start := Kept.trans (t := {s with scripts := s.scripts.push (below s.chroot path)}) ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,by simp⟩ (gather_kept _ gathered)
   obtain ⟨⟨t',o⟩,loop,h⟩ := bound_run h
   cases h
   refine loop_keeps (fun st => Kept s st.1) ?_ _ first loop
@@ -248,14 +256,15 @@ theorem fits_x64 {files : Files} {s t : ScriptSource.State} {n : String} (key : 
 
 /-- **The reference on a library script.** It opens the files of each command, in order. -/
 theorem resolved {files : Files} {k : Nat} {s s' : ScriptSource.State} {flags : Flags} {path : String} {xs : List Argument} {src : String}
-    (h : (ScriptSource.resolve (k+1) s flags path : Snapshot _).run files = .ok (s',xs)) (native : s.wanted = .x86)
+    (h : (ScriptSource.resolve (k+1) s flags path : Snapshot _).run files = .ok (s',xs)) (native : s.wanted = .x86) (plain : s.chroot = "")
     (text : (libraryScript path : Snapshot _).run files = .ok (some src)) :
     s.scripts.size < scriptFiles ∧ ∃ ts cs m out, libraryWords src = some ts ∧ commands ts.length ts = some cs ∧
       (gather 64 {s with scripts := s.scripts.push path} cs : Snapshot _).run files = .ok (m,out) ∧ (∀ c ∈ out, known c = true) ∧
       Opened files k flags path m (lists out) s' xs := by
   unfold ScriptSource.resolve at h
   obtain ⟨t,a,h⟩ := bound_run h
-  rw [text] at a
+  have there : below s.chroot path = path := by rw [plain,below_empty]
+  rw [there,text] at a
   cases a
   dsimp only at h
   split at h
@@ -271,6 +280,7 @@ theorem resolved {files : Files} {k : Nat} {s s' : ScriptSource.State} {flags : 
   | some cs =>
   simp only [e'] at h
   obtain ⟨⟨start,out⟩,gathered,h⟩ := bound_run h
+  rw [there] at gathered
   have native : start.wanted = .x86 := (gather_kept _ gathered).2.2.2.2.1.trans native
   obtain ⟨⟨t,o⟩,loop,h⟩ := bound_run h
   cases h
@@ -312,6 +322,7 @@ theorem resolved {files : Files} {k : Nat} {s s' : ScriptSource.State} {flags : 
       | files g ns =>
         obtain ⟨⟨m',ys⟩,inner,one⟩ := bound_run one
         obtain ⟨zs,items,rfl⟩ := items_run ns inner
+        rw [there] at items
         cases one
         exact ⟨rfl,m',zs,items,by simp⟩
       | format ns =>

@@ -1,3 +1,5 @@
+use bald_test_support_base::elf_core::elf_x86_64_host;
+use bald_test_support_base::elf_tools::read_at_va;
 use bald_test_support_drivers::command_in;
 use bald_test_support_incremental::{checked, fixture, fresh_equal, link, linked_output, null_link, x86_64_object};
 
@@ -172,7 +174,19 @@ fn a_patch_that_replaces_a_function_repairs_the_readers_of_its_size() {
             let files = ["-o", "app", "_start.o", "callee.o", "other.o"];
             let cache = bald_test_support_incremental::cache(dir, false);
             let log = checked(command_in(&linker, dir).args(args).args(files).env("BALD_CACHE", cache));
-            let status = std::process::Command::new(dir.join("app")).status().unwrap().code().unwrap();
+            // The operand of the `mov` after the call that `_start` begins with, read from a copy: the next
+            // patch needs an output that no process has open.
+            let image = bald_test_support_incremental::read_output(dir.join("app")).unwrap();
+            let copy = dir.join("copy");
+            std::fs::write(&copy, &image).unwrap();
+            let entry = u64::from_le_bytes(image[24..32].try_into().unwrap());
+            let code = read_at_va(&copy, entry, 10);
+            assert_eq!((code[0], code[5]), (0xe8, 0xbf), "{driver}: {code:x?}");
+            let status = i32::from_le_bytes(code[6..].try_into().unwrap());
+            if elf_x86_64_host() {
+                let run = std::process::Command::new(dir.join("app")).status().unwrap();
+                assert_eq!(run.code(), Some(status), "{driver}");
+            }
             (log.contains("replace-link:"), status)
         };
         function("other", ".quad _start");

@@ -3,8 +3,8 @@ use bald_macho_commands::out_sec_number;
 use bald_macho_core::{Def, Imports, OutSec};
 use bald_macho_input::MachoObject;
 use bald_macho_link_synthetics::common::Symbol as CommonSymbol;
+use bald_macho_name_map::{NameMap, NameSet};
 use bald_macho_reloc_target::final_addr;
-use rustc_hash::FxHashMap;
 
 use bald_macho_discover::TlvpSlots;
 use bald_macho_ids::OutputSectionId;
@@ -40,16 +40,16 @@ pub struct AddressImports<'a, 'slots> {
     pub got_names: &'a [NameId],
     pub local_got: &'a bald_macho_link_synthetics::LocalGot,
     pub tlvp: &'slots TlvpSlots,
-    pub all: rustc_hash::FxHashSet<NameId>,
+    pub all: NameSet,
 }
 
 pub struct AddressSymbols<'a> {
     pub names: &'a NameTable<'a>,
-    pub alias_common_targets: FxHashMap<NameId, NameId>,
+    pub alias_common_targets: NameMap<NameId>,
     pub section_boundaries: &'a bald_macho_link_synthetics::boundaries::Boundaries,
     /// Each segment's name, address and size, for `segment$` bounds.
     pub segments: &'a [(&'a str, u64, u64)],
-    pub globals: &'a mut FxHashMap<NameId, Def>,
+    pub globals: &'a mut NameMap<Def>,
 }
 
 pub struct ResolvedAddresses<'slots> {

@@ -49,7 +49,7 @@ pub fn same_copy<'a>(
         let (absolute, target_rva) = if target.section_number as usize == si + 1 {
             (false, start + u64::from(target.value))
         } else if matches!(target.storage_class, IMAGE_SYM_CLASS_EXTERNAL | IMAGE_SYM_CLASS_WEAK_EXTERNAL) {
-            match state.resolve(object.symbol_name(target)) {
+            match state.resolve(object.symbol_name(&target)) {
                 Some(Resolved::Defined { rva, .. } | Resolved::Address(rva)) => (false, rva),
                 Some(Resolved::Absolute(value)) => (true, value),
                 Some(Resolved::Gone) | None => return false,
@@ -98,7 +98,7 @@ pub fn alone(object: &CoffObject<'_>, keys: &FxHashSet<u128>) -> FxHashSet<u128>
     let mut firsts = FxHashMap::default();
     for (role, bring) in roles.iter().zip(bring) {
         if let Some(bald_pe_comdat::Comdat::Leader { key: name, .. }) = role {
-            let key = name_key(name);
+            let key = name_key(name.name(object));
             if keys.contains(&key) {
                 firsts.entry(key).or_insert(!bring);
             }

@@ -26,6 +26,11 @@ pub struct Contribution {
     pub data_crc: u32,
 }
 
+/// A section's index in its object, its contribution's data CRC, and where
+/// the DBI stream keeps that, as bytes from its end (0 for none): a link
+/// records millions for its patches.
+pub type SectionCrc = (u32, u32, [u32; 2]);
+
 /// lld-link's `DataCrc` of an input section of the object `file` whose
 /// header gives `pointer_to_raw_data` and `size_of_raw_data`: LLVM's
 /// `JamCRC` from 0 (zlib's CRC-32, starting from 0 and with no final

@@ -75,6 +75,24 @@ pub fn record_file_probe(
     Ok(())
 }
 
+/// A path with its hash. Hashing one goes through its components, which takes
+/// longer than all else about a set of tens of thousands: workers make these.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct HashedPath<'p>(u64, &'p Path);
+
+impl<'p> HashedPath<'p> {
+    pub fn new(path: &'p Path) -> Self {
+        use std::hash::BuildHasher as _;
+        Self(rustc_hash::FxBuildHasher.hash_one(path), path)
+    }
+}
+
+impl std::hash::Hash for HashedPath<'_> {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        state.write_u64(self.0);
+    }
+}
+
 /// Paths compared as their [`std::fs::canonicalize`] forms compare, which
 /// opens each file on Windows (tens of microseconds apiece). Two paths can
 /// share a canonical form only when their final names agree up to case, or
@@ -95,6 +113,19 @@ impl CanonicalSet {
             keys.insert(canonical(path));
         }
         self.paths.push(path.to_path_buf());
+    }
+
+    /// Look at the paths inserted, in parallel, as the first `contains` would
+    /// one by one: each takes a system call, and a link can have thousands.
+    pub fn index(&mut self, par: &bald_par::Par) {
+        use rayon::iter::ParallelIterator as _;
+        if !self.unusual && self.keys.is_none() {
+            let names: Vec<Option<Vec<u8>>> =
+                par.iter(&self.paths[self.indexed..]).map(|path| plain_name(path)).collect();
+            self.unusual = names.contains(&None);
+            self.names.extend(names.into_iter().flatten());
+            self.indexed = self.paths.len();
+        }
     }
 
     pub fn contains(&mut self, path: &Path) -> bool {

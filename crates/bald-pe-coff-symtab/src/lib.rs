@@ -222,7 +222,12 @@ fn symbols<'a>(par: &bald_par::Par, inputs: &'a Inputs<'_>, table: &mut Table<'_
             && let Some(definition) = inputs.definitions.get(name)
             && let Some((oi, si)) = definition.source()
         {
-            place(Cow::Borrowed(name), definition.rva, Some(definition.out), inputs.objects[oi].symbols[si].sym_type);
+            place(
+                Cow::Borrowed(name),
+                definition.rva,
+                Some(definition.out),
+                inputs.objects[oi].symbols.at(si).sym_type,
+            );
         }
     }
     let synthetic: Vec<(&[u8], Def)> = inputs
@@ -308,7 +313,7 @@ fn referenced<'a>(par: &bald_par::Par, inputs: &'a Inputs<'_>) -> FxHashSet<&'a 
                     {
                         continue;
                     }
-                    let name = object.symbol_name(symbol);
+                    let name = object.symbol_name(&symbol);
                     if definition(at, name).is_none_or(|definition| definition.source().is_none())
                         || inputs.import_thunks.contains_key(name)
                     {
@@ -329,7 +334,7 @@ fn gnu_input<'a>(inputs: &'a Inputs<'_>, oi: usize, rows: &mut Vec<Row<'a>>) {
     let locals = inputs.local_rvas.object(oi, object, &inputs.placements[oi]);
     let mut index = 0;
     while index < object.symbols.len() {
-        let symbol = &object.symbols[index];
+        let symbol = &object.symbols.at(index);
         let at = index;
         index += 1 + usize::from(symbol.aux_count);
         let class = symbol.storage_class;
@@ -390,7 +395,7 @@ fn lld_input<'a>(inputs: &'a Inputs<'_>, oi: usize, claims: &Claims, rows: &mut 
     let mut index = 0;
     while index < object.symbols.len() {
         let at = index;
-        let symbol = &object.symbols[at];
+        let symbol = &object.symbols.at(at);
         index += 1 + usize::from(symbol.aux_count);
         let class = symbol.storage_class;
         if class == IMAGE_SYM_CLASS_LABEL
@@ -408,7 +413,7 @@ fn lld_input<'a>(inputs: &'a Inputs<'_>, oi: usize, claims: &Claims, rows: &mut 
         if matches!(class, IMAGE_SYM_CLASS_EXTERNAL | IMAGE_SYM_CLASS_WEAK_EXTERNAL) {
             if let Some(definition) = definition(at, name) {
                 let (kind, storage, claim) = if let Some((source, slot)) = definition.source() {
-                    let original = &inputs.objects[source].symbols[slot];
+                    let original = &inputs.objects[source].symbols.at(slot);
                     if original.section_number <= 0
                         || original.storage_class == IMAGE_SYM_CLASS_STATIC && original.aux_count != 0
                     {

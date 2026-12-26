@@ -591,6 +591,8 @@ The suite replaced 379 Kani harnesses:
     the same slot if their resolvers have one place. [IfuncOrigins](../verification/aeneas/IfuncOrigins.lean) says
     what a place is: the file, section and value of the input symbol that the name stands for through aliases of the linker. So all names of one IFUNC
     have one stub in GNU mode, and it is the address of all of them or of none (`one_function`).
+    `Origins` follows the aliases of a linker script once and for all names. With it, the names get their slots the same way (`shared_once`), if each origin
+    that it lists is the one that `lld::origin` finds. That `Origins::new` lists the right ones is not proved.
   - [IfuncSlots](../verification/aeneas/IfuncSlots.lean): after `mark_stubs` and `share_stubs`, all names with one slot have the stub as their address, or none
     has. The names that code calls or whose address it computes have it (`one_address`). This is for GNU mode in programs at a fixed address.
     [IfuncShares](../verification/aeneas/IfuncShares.lean) says the same for all files of a link: `gather` makes one table from what they note (`link_gathers`), and

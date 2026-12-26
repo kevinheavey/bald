@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-macho-name-map.workspace = true
 bald-binary-read.workspace = true
 bald-macho-types.workspace = true
 bald-macho-atoms.workspace = true
@@ -19,6 +20,7 @@ bald-macho-ids.workspace = true
 bald-macho-input.workspace = true
 bald-macho-names.workspace = true
 bald-par.workspace = true
+bald-repeats.workspace = true
 rayon.workspace = true
 
 rustc-hash.workspace = true

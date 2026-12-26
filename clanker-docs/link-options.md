@@ -16,7 +16,7 @@ An unknown option is an error, and so is each one under
 Inputs and search: `(` `)` `start-group` `end-group` `start-lib` `end-lib` `as-needed` `no-as-needed`
 `copy-dt-needed-entries` `add-needed` `whole-archive` `no-whole-archive` `push-state` `pop-state` `Bstatic` `Bdynamic` `dn` `dy` `call_shared`
 `non_shared` `L` `l` `library` `library-path` `rpath-link` `nostdlib` `sysroot` `m` `format` `b` `oformat` `architecture`
-`flavor`
+`flavor` `chroot`
 
 Kind of output: `o` `output` `shared` `Bshareable` `pie` `no-pie` `nopie` `pic-executable` `no-pic-executable`
 `static` `no-dynamic-linker` `dynamic-linker` `r` `relocatable` `d` `dc` `dp` `Ur` `unique` `force-group-allocation` `e` `entry` `image-base` `Ttext-segment` `eh-frame-hdr`
@@ -193,7 +193,7 @@ Reports about the link: `print-map-discarded` `print-map-locals` `print-output-f
 
 Errors on request: `error-handling-script` `assert`
 
-Extra files, notes and copies of the inputs: `reproduce` `repro` `chroot` `remap-inputs` `remap-inputs-file`
+Extra files, notes and copies of the inputs: `reproduce` `repro` `remap-inputs` `remap-inputs-file`
 `separate-debug-file` `enable-linker-version` `out-implib` `in-implib` `cmse-implib`
 `thinlto-emit-imports-files` `thinlto-emit-index-files` `thinlto-index-only` `thinlto-object-suffix-replace`
 `thinlto-prefix-replace` `lto-emit-asm` `lto-emit-llvm`

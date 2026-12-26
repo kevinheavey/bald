@@ -98,7 +98,7 @@ fn merge_comdat(
                 ensure!(
                     first.checksum() == selection.checksum(),
                     "COMDAT `{}` has different checksums in {} and {}",
-                    String::from_utf8_lossy(key),
+                    String::from_utf8_lossy(key.name(object)),
                     objects[previous_object].name,
                     object.name
                 );
@@ -136,7 +136,7 @@ fn merge_comdat(
     if previous.selection != candidate.selection {
         bail!(
             "conflicting COMDAT selection for `{}`: {} in {} and {} in {}",
-            String::from_utf8_lossy(key),
+            String::from_utf8_lossy(key.name(object)),
             previous.selection as u8,
             objects[previous_object].name,
             candidate.selection as u8,
@@ -146,7 +146,7 @@ fn merge_comdat(
     match candidate.selection {
         LeaderSelection::NoDuplicates => bail!(
             "duplicate COMDAT `{}` in {} and {}",
-            String::from_utf8_lossy(key),
+            String::from_utf8_lossy(key.name(object)),
             objects[previous_object].name,
             object.name
         ),
@@ -173,7 +173,7 @@ fn merge_comdat(
             {
                 bail!(
                     "COMDAT `{}` has different sizes in {} ({}) and {} ({})",
-                    String::from_utf8_lossy(key),
+                    String::from_utf8_lossy(key.name(object)),
                     objects[previous_object].name,
                     { old.size_of_raw_data },
                     object.name,
@@ -187,7 +187,7 @@ fn merge_comdat(
             {
                 bail!(
                     "COMDAT `{}` has different contents in {} and {}",
-                    String::from_utf8_lossy(key),
+                    String::from_utf8_lossy(key.name(object)),
                     objects[previous_object].name,
                     object.name
                 );
@@ -234,7 +234,7 @@ pub fn select_comdats_gnu(
 pub fn select_with_displaced<'a>(
     par: &Par,
     objects: &[CoffObject<'a>],
-    info: &mut [Vec<Option<Comdat<'a>>>],
+    info: &mut [Vec<Option<Comdat>>],
     leaders: Option<Leaders<'_>>,
     (mingw, msvc_ltcg): (bool, Option<MsvcCodegen<usize>>),
     force_multiple: Option<&mut Vec<bald_pe_warning::Warning>>,
@@ -326,12 +326,12 @@ fn select_comdats_policy(
             }
             // A leader named by its section has no symbol, but its name may
             // be that of another's.
-            let mut id_of = |section: usize, key: &[u8]| {
+            let mut id_of = |section: usize, key: bald_pe_comdat::Key| {
                 while ids.first().is_some_and(|&(at, _)| (at as usize) < section) {
                     ids.split_off_first();
                 }
                 let noted = ids.first().filter(|&&(at, id)| at as usize == section && id != u32::MAX);
-                noted.map(|&(_, id)| id as usize).or_else(|| leaders?.names.lookup(key))
+                noted.map(|&(_, id)| id as usize).or_else(|| leaders?.names.lookup(key.name(&objects[object])))
             };
             roles
                 .iter()
@@ -352,8 +352,9 @@ fn select_comdats_policy(
                             )));
                         }
                         let autortfm = rule == LeaderSelection::AutoRtfmAny;
+                        let mut name = None;
                         if let Some(any) = &any
-                            && let Some(id) = id_of(section, key)
+                            && let Some(id) = id_of(section, *key)
                         {
                             if rule == LeaderSelection::Any {
                                 any.first[id].fetch_min(any.before[object] + section as u32, Relaxed);
@@ -361,9 +362,10 @@ fn select_comdats_policy(
                                 return Ok(false);
                             }
                             any.mixed[id].store(true, Relaxed);
+                            name = Some(names::Key::Id(id as u32));
                         }
                         group.push((
-                            *key,
+                            name.unwrap_or_else(|| names::Key::Name(key.name(&objects[object]))),
                             ComdatWinner {
                                 input: InputSectionRef::from_indices_unchecked(object, section),
                                 selection: if mingw && autortfm { LeaderSelection::Any } else { rule },
@@ -383,10 +385,9 @@ fn select_comdats_policy(
             let before = group.len();
             for (section, id) in any_group {
                 if any.mixed[id as usize].load(Relaxed) {
-                    let Some(Comdat::Leader { key, .. }) = info[object][section as usize] else { unreachable!() };
                     let input = InputSectionRef::from_indices_unchecked(object, section as usize);
                     let selection = LeaderSelection::Any;
-                    group.push((key, ComdatWinner { input, selection, autortfm: false, mixed: false }));
+                    group.push((names::Key::Id(id), ComdatWinner { input, selection, autortfm: false, mixed: false }));
                 } else {
                     kept[section as usize] = any.first[id as usize].load(Relaxed) == any.before[object] + section;
                 }
@@ -412,7 +413,7 @@ fn select_comdats_policy(
     let force = force_multiple.is_some();
     let displaced_inputs = bald_par::Mutex::new(Vec::new());
     let preferences = bald_par::Mutex::new(Vec::new());
-    let mut winners = names::NameMap::from_groups(par, &groups, |previous, mut candidate| {
+    let mut winners = names::NameMap::from_keyed(par, &groups, |previous, mut candidate| {
         if gnu.is_some()
             && previous.selection != LeaderSelection::NoDuplicates
             && candidate.selection != LeaderSelection::NoDuplicates
@@ -452,6 +453,9 @@ fn select_comdats_policy(
             if previous.selection == LeaderSelection::Any && !previous.autortfm && !previous.mixed {
                 let (oi, si) = (candidate.input.object().index(), candidate.input.section().index());
                 let Some(Comdat::Leader { key, .. }) = info[oi][si] else { unreachable!() };
+                let name = key.name(&objects[oi]);
+                let id = leaders.filter(|_| any.is_some()).and_then(|leaders| leaders.names.lookup(name));
+                let key = id.map_or(names::Key::Name(name), |id| names::Key::Id(id as u32));
                 preferences.with(|preferences| preferences.push((key, candidate)));
                 previous.autortfm = true;
             }
@@ -485,8 +489,8 @@ fn select_comdats_policy(
     // Resolve the AutoRTFM tie only for groups whose candidates were all ANY.
     // An ensuing LARGEST promotion must still compare against the input-order winner.
     for (key, preferred) in preferences.into_inner() {
-        if winners.get(key).is_some_and(|winner| !winner.mixed) {
-            winners.insert(key, preferred);
+        if let Some(winner) = winners.get_mut_keyed(key).filter(|winner| !winner.mixed) {
+            *winner = preferred;
         }
     }
     if let Some(warnings) = gnu.or(force_multiple) {
@@ -528,7 +532,7 @@ fn select_comdats_policy(
     Ok(kept)
 }
 
-fn resolve_comdat_associations(object: &CoffObject<'_>, roles: &[Option<Comdat<'_>>], kept: &mut [bool]) -> Result<()> {
+fn resolve_comdat_associations(object: &CoffObject<'_>, roles: &[Option<Comdat>], kept: &mut [bool]) -> Result<()> {
     // Kept DWARF goes the way of its COMDAT, as GNU ld's linkonce does.
     for (section, keep) in kept.iter_mut().enumerate() {
         if object.is_droppable_section(section) && !object.is_kept_dwarf(section) {

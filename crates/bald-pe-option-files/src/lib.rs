@@ -26,7 +26,7 @@ pub fn implib_modules<'a>(
                 .filter(|symbol| {
                     symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL && symbol.section_number != 0
                 })
-                .map(|symbol| object.symbol_name(symbol).to_vec())
+                .map(|symbol| object.symbol_name(&symbol).to_vec())
                 .collect();
             (member.to_owned(), object.data, defined)
         })

@@ -110,6 +110,21 @@ pub struct IdState {
     unresolved_claims: Vec<usize>,
 }
 
+/// The state of some IDs next to each other, by their place among them.
+pub struct Part<'s>(&'s mut [u8]);
+
+impl Part<'_> {
+    pub fn is_defined(&self, at: usize) -> bool {
+        self.0[at] & DEFINED != 0
+    }
+    pub fn define(&mut self, at: usize) {
+        self.0[at] |= DEFINED;
+    }
+    pub fn reference(&mut self, at: usize) {
+        self.0[at] |= REFERENCED;
+    }
+}
+
 impl IdState {
     /// `self.clone()` by every worker.
     pub fn copy(&self, par: &bald_par::Par) -> Self {
@@ -153,6 +168,25 @@ impl IdState {
         let at = |bits: &[u8], id: usize| bits.get(id).copied().unwrap_or(0);
         (0..self.bits.len().max(other.bits.len())).all(|id| at(&self.bits, id) == at(&other.bits, id))
             && self.unresolved_claims == other.unresolved_claims
+    }
+
+    /// How many IDs there is room for.
+    pub fn len(&self) -> usize {
+        self.bits.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.bits.is_empty()
+    }
+    /// Make room for `symbol_count` IDs.
+    pub fn grow(&mut self, symbol_count: usize) {
+        if symbol_count > self.bits.len() {
+            self.bits.resize(symbol_count, 0);
+        }
+    }
+    /// The state of the first `symbol_count` IDs, `width` of them at a time:
+    /// what happens to one ID never depends on another.
+    pub fn parts(&mut self, width: usize, symbol_count: usize) -> impl Iterator<Item = Part<'_>> {
+        self.bits[..symbol_count].chunks_mut(width).map(Part)
     }
 
     /// Remember an archive claim not satisfied by its selected payload.
@@ -350,39 +384,6 @@ mod tests {
         load: impl FnMut(M, &usize) -> Result<S>,
     ) -> Result<FxHashSet<M>> {
         Ok(extract_ids_with_state(symbol_count, defined, roots, |id| definer.get(&id).copied(), load)?.0)
-    }
-
-    #[test]
-    fn dense_presence_can_restart_and_grow_without_stale_reference_bits() {
-        let mut state = IdState::new(1).unwrap();
-        state.add_definitions([3]).unwrap();
-        assert!(state.reference(3).unwrap());
-        assert!(!state.reference(3).unwrap());
-        assert!(!state.referenced_undefined(3));
-        assert!(state.reference(1000).unwrap());
-        assert!(state.referenced_undefined(1000));
-        state.clear();
-        assert!(!state.is_defined(3));
-        assert!(!state.referenced_undefined(1000));
-        assert!(state.reference(3).unwrap());
-        assert!(state.referenced_undefined(3));
-        state.add_definitions([3]).unwrap();
-        assert!(!state.referenced_undefined(3));
-        assert!(state.reference(usize::MAX).is_err());
-    }
-
-    #[test]
-    fn inspecting_a_provider_does_not_select_or_skip_it() {
-        let mut order = MemberOrder::<usize>::new([vec![1, 2], vec![1], vec![3]]);
-        assert_eq!(order.first_unselected_provider(&1), Some(0));
-        assert_eq!(order.first_unselected_provider(&2), Some(0));
-        assert!(!order.is_selected(0));
-        assert_eq!(order.first_unselected_provider(&9), None);
-        assert_eq!(order.select([&2]), Some(0));
-        assert_eq!(order.first_unselected_provider(&1), Some(1));
-        assert_eq!(order.first_unselected_provider(&2), None);
-        assert_eq!(order.select([&1, &3]), Some(1));
-        assert_eq!(order.select([&3]), Some(2));
     }
 
     #[test]

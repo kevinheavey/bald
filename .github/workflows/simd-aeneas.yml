@@ -60,7 +60,5 @@ jobs:
           disable-host-core-handler: 'false'
           packages: opam elan libgmp-dev m4 rsync zstd
       - uses: ./.github/actions/aeneas
-        with:
-          check-script: scripts/check-simd-aeneas.sh
       - name: Translate production kernels and check the proofs
         run: scripts/check-simd-aeneas.sh "$RUNNER_TEMP/aeneas"

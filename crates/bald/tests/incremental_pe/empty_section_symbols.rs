@@ -216,3 +216,17 @@ fn a_global_at_a_sections_end_moves_and_goes_with_its_object() {
         }
     }
 }
+
+/// A `.bss` that has only a common left keeps the names of its bounds, also
+/// where `--gc-sections` leaves out the objects' empty ones.
+#[test]
+fn a_bss_with_only_commons_keeps_its_bounds() {
+    let Some(t) = P::with_extra_tools(&["llvm-nm"]) else { return };
+    let entry = ".text\n.globl entry\nentry: ret\n.comm shared,8,3\n";
+    let held = ".text\nnop\n.bss\n.globl own\nown: .zero 8\n";
+    let edits = [("entry", entry), ("edited", held), ("edited", held), ("edited", ".text\nnop\n"), ("edited", held)];
+    let names = ["__bss_start__", "__bss_end__", "shared", "own"];
+    for inputs in [&["entry.obj", "edited.obj"][..], &["entry.obj", "edited.obj", "--gc-sections"]] {
+        assert_eq!(listed_like_fresh(&t, "ld.bfd", inputs, &edits, &names), 2, "{inputs:?}");
+    }
+}

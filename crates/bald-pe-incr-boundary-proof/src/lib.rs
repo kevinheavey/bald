@@ -29,7 +29,7 @@ pub fn owner_key(OwnerId(owner): OwnerId, OutputId(output): OutputId) -> Boundar
 pub fn shape(
     par: &bald_par::Par,
     object: &CoffObject<'_>,
-    roles: &[Option<Comdat<'_>>],
+    roles: &[Option<Comdat>],
     output: OutputId,
     alignment: u32,
     lookup: impl Fn(&[u8]) -> Option<u32>,
@@ -42,7 +42,7 @@ pub fn shape(
 pub fn shape_selected(
     par: &bald_par::Par,
     object: &CoffObject<'_>,
-    roles: &[Option<Comdat<'_>>],
+    roles: &[Option<Comdat>],
     output: OutputId,
     alignment: u32,
     lookup: impl Fn(&[u8]) -> Option<u32>,

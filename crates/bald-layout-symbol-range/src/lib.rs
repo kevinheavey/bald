@@ -77,6 +77,25 @@ pub fn small_zeros_end<'a>(
     image.all(|s| s.is_nobits()).then_some(small.addr + small.size)
 }
 
+/// Whether GNU ld's empty data segment behind `outputs` starts a page, if RELRO
+/// is on. The default x86 script names the sections of exceptions a second time
+/// behind DATA_SEGMENT_ALIGN, for writable ones. With such a section, read-only,
+/// GNU ld 2.42 drops DATA_SEGMENT_ALIGN's skew (measured, for x86-64 and i386).
+/// Zero-filled data keeps the place that the layout gave it, unless `starts`
+/// gives an address.
+pub fn drops_data_skew(outputs: &[bald_layout_merge_types::OutputSection], starts: &[(String, u64)]) -> bool {
+    use bald_elf_types::{SHF_ALLOC, SHF_TLS, SHF_WRITE};
+    const TABLES: [&[u8]; 5] = [b".eh_frame", b".sframe", b".gnu_extab", b".gcc_except_table", b".exception_ranges"];
+    let sized = || outputs.iter().filter(|s| s.size != 0);
+    let mut tables =
+        sized().filter(|s| s.flags & (SHF_ALLOC | SHF_WRITE) == SHF_ALLOC && TABLES.contains(&s.name.as_ref()));
+    let zeros = |s: &bald_layout_merge_types::OutputSection| {
+        s.is_nobits() && s.flags & (SHF_ALLOC | SHF_WRITE | SHF_TLS) == SHF_ALLOC | SHF_WRITE
+    };
+    tables.next().is_some()
+        && (starts.iter().any(|(name, _)| matches!(name.as_str(), ".data" | ".bss")) || !sized().any(zeros))
+}
+
 /// Existing numeric fallback for symbols without typed ownership.
 #[inline]
 pub fn section_of_value(by_addr: &[(u64, u64, u32)], value: u64) -> Option<u32> {
@@ -152,18 +171,20 @@ fn writable_rank(name: &[u8]) -> u32 {
     )
 }
 
-/// The `.symtab` section of a missing array's bound when the section before
-/// the array is `.tdata` or `.tbss`. GNU ld's `_bfd_nearby_section` keeps an
-/// excluded output section's symbols with the preceding section when it and
-/// the following one differ in being TLS or loaded, so the bounds belong to
-/// the TLS section, not to the address that happens to follow it (which is
-/// nowhere in a non-TLS section when `.tbss` ends the TLS image). `indices`
-/// are the output section indices, 0 for sections not written. Only for GNU's
+/// The `.symtab` section of a missing array's bound `(name, value)` when the
+/// value does not tell it. GNU ld's `_bfd_nearby_section` keeps an excluded output
+/// section's symbols with the preceding section when none follows, or when it
+/// and the following one differ in being TLS or loaded. So the bounds belong
+/// to `.tdata` or `.tbss` if one precedes, and to the last read-only section
+/// in an image without initialized data. An address in the gap ahead of the
+/// data goes with the data. As `SHN_ABS` symbols, bounds in no section would
+/// stay behind when `objcopy --change-addresses` moves the image. `indices` are
+/// the output section indices, 0 for sections not written. Only for GNU's
 /// built-in script (`gnu`).
 #[cold]
-pub fn gnu_missing_array_tls_owner(
+pub fn gnu_missing_array_owner(
     gnu: bool,
-    name: &[u8],
+    (name, value): (&[u8], u64),
     outsecs: &[bald_layout_merge_types::OutputSection],
     order: &[bald_layout_merge_types::OutputSectionId],
     indices: &[u32],
@@ -173,12 +194,23 @@ pub fn gnu_missing_array_tls_owner(
         return None;
     }
     let rank = writable_rank(array);
-    let (previous, index) = order
-        .iter()
-        .rev()
-        .map(|&id| (&outsecs[id], indices.get(id.index()).copied().unwrap_or(0)))
-        .find(|&(s, index)| s.flags & bald_elf_types::SHF_ALLOC != 0 && u32::from(s.rank) < rank && index != 0)?;
-    (previous.flags & bald_elf_types::SHF_TLS != 0).then_some(index)
+    let mut following: Option<(&bald_layout_merge_types::OutputSection, u32)> = None;
+    for &id in order.iter().rev() {
+        let (section, index) = (&outsecs[id], indices.get(id.index()).copied().unwrap_or(0));
+        if section.flags & bald_elf_types::SHF_ALLOC == 0 || index == 0 {
+            continue;
+        }
+        if u32::from(section.rank) < rank {
+            let tls = section.flags & bald_elf_types::SHF_TLS != 0;
+            return match following.filter(|(next, _)| !next.is_nobits()) {
+                _ if tls => Some(index),
+                None => (!section.is_nobits()).then_some(index),
+                Some((next, owner)) => (section.addr + section.size < value && value < next.addr).then_some(owner),
+            };
+        }
+        following = Some((section, index));
+    }
+    None
 }
 
 /// Resolve an evaluated script owner without recomputing any expressions.

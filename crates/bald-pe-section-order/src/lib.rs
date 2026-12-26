@@ -145,7 +145,7 @@ pub fn order(
     // name, which keeps the same header, members, tail order.
     let mut delay_heads: FxHashMap<Vec<u8>, Vec<u8>> = FxHashMap::default();
     // Few objects are import headers: find them in parallel.
-    let delay_descriptors: Vec<(usize, &bald_coff_types::Symbol)> = par
+    let delay_descriptors: Vec<(usize, bald_coff_types::Symbol)> = par
         .iter(objects)
         .enumerate()
         .filter(|(_, object)| object.has_sections(SectionFamilies::IDATA))
@@ -161,10 +161,10 @@ pub fn order(
         .collect();
     for (oi, descriptor) in delay_descriptors {
         let object = &objects[oi];
-        let group = object.symbol_name(descriptor).to_vec();
-        for symbol in &object.symbols {
+        let group = object.symbol_name(&descriptor).to_vec();
+        for symbol in object.symbols.iter() {
             if symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL && symbol.section_number > 0 {
-                delay_heads.insert(object.symbol_name(symbol).to_vec(), group.clone());
+                delay_heads.insert(object.symbol_name(&symbol).to_vec(), group.clone());
             }
         }
         let si = descriptor.section_number as usize - 1;
@@ -176,7 +176,7 @@ pub fn order(
                 .symbols
                 .get(relocation.symbol.index())
                 .with_context(|| format!("{}: relocation symbol is outside the symbol table", object.name))?;
-            tail_group.insert(object.symbol_name(symbol).to_vec(), group.clone());
+            tail_group.insert(object.symbol_name(&symbol).to_vec(), group.clone());
         }
         import_heads.insert(group.clone());
         import_group[oi] = Some(group);
@@ -204,7 +204,7 @@ pub fn order(
                 .find(|symbol| {
                     symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL && symbol.section_number as usize == si + 1
                 })
-                .map(|symbol| object.symbol_name(symbol).to_vec())
+                .map(|symbol| object.symbol_name(&symbol).to_vec())
             else {
                 continue;
             };
@@ -219,7 +219,7 @@ pub fn order(
                     .symbols
                     .get(relocation.symbol.index())
                     .with_context(|| format!("{}: relocation symbol is outside the symbol table", object.name))?;
-                tail_group.insert(object.symbol_name(symbol).to_vec(), group.clone());
+                tail_group.insert(object.symbol_name(&symbol).to_vec(), group.clone());
             }
         }
     }
@@ -239,7 +239,7 @@ pub fn order(
                     .symbols
                     .get(relocation.symbol.index())
                     .with_context(|| format!("{}: relocation symbol is outside the symbol table", object.name))?;
-                let name = object.symbol_name(symbol);
+                let name = object.symbol_name(&symbol);
                 if import_heads.contains(name) {
                     group = Some((name.to_vec(), 1));
                     break;
@@ -256,7 +256,7 @@ pub fn order(
                     symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
                         && if defined { symbol.section_number > 0 } else { symbol.section_number == 0 }
                 })
-                .map(|symbol| object.symbol_name(symbol))
+                .map(|symbol| object.symbol_name(&symbol))
                 .filter(|name| lengths.admits(name))
         };
         let member = names(false)

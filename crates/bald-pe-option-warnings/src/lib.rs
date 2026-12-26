@@ -55,7 +55,7 @@ pub fn collect(objects: &[CoffObject<'_>], pe: &PeArgs, ld_lld: bool, warnings: 
         if wanted.is_empty() {
             continue;
         }
-        let own: BTreeSet<&[u8]> = object.symbols.iter().map(|symbol| object.symbol_name(symbol)).collect();
+        let own: BTreeSet<&[u8]> = object.symbols.iter().map(|symbol| object.symbol_name(&symbol)).collect();
         wanted.retain(|name| !own.contains(name));
         names.extend(wanted);
     }
@@ -64,7 +64,7 @@ pub fn collect(objects: &[CoffObject<'_>], pe: &PeArgs, ld_lld: bool, warnings: 
             return;
         }
         for symbol in object.symbols.iter().filter(|symbol| symbol.section_number != 0 || symbol.value != 0) {
-            names.remove(object.symbol_name(symbol));
+            names.remove(object.symbol_name(&symbol));
         }
     }
     for name in names {
@@ -97,7 +97,7 @@ fn missing_call_graph_symbols(objects: &[CoffObject<'_>], pe: &PeArgs, warnings:
             matches!(symbol.storage_class, IMAGE_SYM_CLASS_EXTERNAL | IMAGE_SYM_CLASS_WEAK_EXTERNAL)
                 || symbol.aux_count > 0
         })
-        .map(|(object, symbol)| object.symbol_name(symbol))
+        .map(|(object, symbol)| object.symbol_name(&symbol))
         .collect();
     let missing = |name: &&[u8]| !known.contains(name);
     let names: BTreeSet<&[u8]> = (pe.call_graph_order.iter())

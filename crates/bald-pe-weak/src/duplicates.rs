@@ -16,7 +16,8 @@ pub fn definitions(
     #[derive(PartialEq)]
     enum Target<'a> {
         External(&'a [u8]),
-        Local(*const bald_coff_types::Symbol),
+        /// The object, and the symbol in it.
+        Local(usize, usize),
     }
     let is_weak =
         |symbol: &bald_coff_types::Symbol| symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_WEAK_EXTERNAL;
@@ -40,13 +41,13 @@ pub fn definitions(
             continue;
         }
         let object = &objects[oi];
-        let fallback = &object.symbols[target.index()];
+        let fallback = &object.symbols.at(target.index());
         // A weak default that is itself weak names the same global as
         // any other object's default of that name.
         let target = if fallback.storage_class == IMAGE_SYM_CLASS_EXTERNAL || is_weak(fallback) {
             Target::External(object.symbol_name(fallback))
         } else {
-            Target::Local(fallback as *const _)
+            Target::Local(oi, target.index())
         };
         if let Some(previous) = first.get_mut(name) {
             if bald_coff_types::conflicting_weak_default(previous, (target, search), msvc) {

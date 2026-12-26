@@ -456,6 +456,8 @@ def valued (name : String) : Option (State → String → ResultOf State) :=
   | "init" => some fun s x => pure (s.loading ({· with init := x}))
   | "fini" => some fun s x => pure (s.loading ({· with fini := x}))
   | "sysroot" => some fun s x => pure (s.link ({· with sysroot := if x == "/" then "" else x}))
+  | "chroot" => some fun s x =>
+    if s.job.options.flavor == some .lld then pure (s.link ({· with chroot := x})) else invalid "GNU ld has no option --chroot"
   | "library-path" => some fun s x => pure (s.link fun j => {j with dirs := j.dirs ++ [x]})
   | "library" => some fun s x => pure (s.add ("-l" ++ x))
   | "script" => some fun s x => do
@@ -674,6 +676,9 @@ def State.finish (s : State) : ResultOf State := do
   -- An entry point for indirect branches cannot return through a thunk.
   if s.job.loading.retpoline && s.job.loading.properties % 2 == 1 then invalid "-z ibt may not be used with -z retpolineplt"
   let finish ← s.job.finish.settle
+  -- The last --chroot counts for all of these files.
+  let below := ScriptSource.below s.job.chroot
+  let s := s.loading fun l => {l with versionScript := l.versionScript.map below, lists := l.lists.map fun (path,only) => (below path,only)}
   -- Then GNU ld takes no shared library, even after -Bdynamic. In LLD, -static is about the inputs after it.
   let fixed := s.leading && s.dynamicLinker && !s.lifted && s.job.kind != .shared &&
     s.job.options.flavor != some .lld

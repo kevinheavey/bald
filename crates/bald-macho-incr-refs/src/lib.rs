@@ -14,6 +14,7 @@ use bald_macho_core::{Def, MachoPlacements, OutSec};
 use bald_macho_ids::{AtomId, InputSymbolId, ObjectId, SymbolId};
 use bald_macho_incr_state::GlobalState;
 use bald_macho_input::MachoObject;
+use bald_macho_name_map::{NameMap, NameSet};
 use bald_macho_names::{NameId, ObjectNames};
 use bald_macho_patch_snapshot::record::{IncrementalSource, PatchSource};
 use bald_macho_read::pairs::{Pairing, paired_relocations};
@@ -27,12 +28,8 @@ use rustc_hash::{FxHashMap, FxHashSet};
 /// External names used with a displacement in retained atoms. A jump at a
 /// function's entry preserves its address, but not addresses relative to it.
 /// Own unwind metadata is regenerated from the moved code and is excluded.
-pub fn displaced(
-    objects: &[MachoObject<'_>],
-    names: &ObjectNames,
-    keep: impl Fn(usize, usize) -> bool,
-) -> FxHashSet<NameId> {
-    let mut result = FxHashSet::default();
+pub fn displaced(objects: &[MachoObject<'_>], names: &ObjectNames, keep: impl Fn(usize, usize) -> bool) -> NameSet {
+    let mut result = NameSet::default();
     for (oi, object) in objects.iter().enumerate() {
         let arm = object.cputype == CPU_TYPE_ARM64;
         for (si, section) in object.sections.iter().enumerate() {
@@ -162,10 +159,10 @@ pub fn consumers(
 fn global_constraints(
     objects: &[MachoObject<'_>],
     names: &ObjectNames,
-    globals: &FxHashMap<NameId, Def>,
+    globals: &NameMap<Def>,
     definer: impl Fn(NameId, &Def) -> Option<NonMaxU32>,
-) -> (FxHashSet<NameId>, FxHashSet<NameId>) {
-    let (mut outside, mut weak) = (FxHashSet::default(), FxHashSet::default());
+) -> (NameSet, NameSet) {
+    let (mut outside, mut weak) = (NameSet::default(), NameSet::default());
     for (oi, object) in objects.iter().enumerate() {
         for (si, symbol) in object.symbols.iter().enumerate() {
             let external = !symbol.is_stab() && symbol.is_ext();
@@ -195,7 +192,7 @@ fn global_constraints(
 pub fn globals(source: &PatchSource<'_>, link: &IncrementalSource<'_>) -> Vec<GlobalState> {
     // The object defining each absolute name, which its definition does
     // not carry.
-    let absolute: FxHashMap<NameId, u32> = (source.objects.iter().enumerate())
+    let absolute: NameMap<u32> = (source.objects.iter().enumerate())
         .flat_map(|(object_index, object)| {
             (object.symbols.iter().enumerate()).filter(|(_, symbol)| symbol.is_ext() && symbol.is_absolute()).map(
                 move |(symbol_index, _)| {
@@ -216,7 +213,7 @@ pub fn globals(source: &PatchSource<'_>, link: &IncrementalSource<'_>) -> Vec<Gl
     };
     let (seen_outside, weak_definitions) =
         global_constraints(&source.objects, &link.object_names, &link.globals, definer);
-    let tentative: FxHashSet<NameId> = source
+    let tentative: NameSet = source
         .objects
         .iter()
         .enumerate()
@@ -283,7 +280,7 @@ pub fn globals(source: &PatchSource<'_>, link: &IncrementalSource<'_>) -> Vec<Gl
     // dead definition's, their address is 0; a tentative one has no definer.
     if link.dead_strip {
         let absolute_names = &absolute;
-        let tentative = tentative.iter().filter(|name| !absolute_names.contains_key(name)).map(|&name| (name, None));
+        let tentative = tentative.iter().filter(|name| !absolute_names.contains_key(name)).map(|name| (name, None));
         let absolute = absolute.iter().map(|(&name, &object)| (name, NonMaxU32::new(object)));
         globals.extend(absolute.chain(tentative).filter(|(name, _)| !link.globals.contains_key(name)).map(
             |(name, definer)| GlobalState {

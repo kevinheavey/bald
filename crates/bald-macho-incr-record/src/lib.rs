@@ -25,7 +25,7 @@ pub fn record(uuid: [u8; 16], source: &PatchSource<'_>) -> Option<IncrState> {
     // An atom another object's atom was folded into must keep its bytes.
     let mut shared = vec![false; atoms];
     let mut folded = vec![false; atoms];
-    for (&atom, &representative) in &source.folds {
+    for (atom, representative) in source.folds.iter() {
         folded[flag(atom)] = true;
         if atom.object() != representative.object() {
             shared[flag(representative)] = true;
@@ -93,7 +93,7 @@ pub fn record(uuid: [u8; 16], source: &PatchSource<'_>) -> Option<IncrState> {
                 if source.folds.get(&id).is_some_and(|kept| kept.object() != id.object())
                     && by_atom[atom_index].iter().any(|&symbol| {
                         let symbol = &object.symbols[symbol];
-                        !symbol.is_ext() && !bald_macho_core::is_temporary_name(object.sym_name(symbol))
+                        !symbol.is_ext() && !object.is_temporary(symbol)
                     })
                 {
                     atoms.push(AtomState {

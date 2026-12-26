@@ -9,6 +9,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-macho-folds.workspace = true
+bald-macho-name-map.workspace = true
 bald-binary-read.workspace = true
 bald-par.workspace = true
 rayon.workspace = true

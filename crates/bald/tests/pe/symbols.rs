@@ -6,7 +6,7 @@ use bald_test_support_host_tools::skip_unless;
 use bald_test_support_lld::{Flavor, reference_lld};
 use bald_test_support_pe::pe::{
     P, PeCommand, assembler, assert_exit_in_prefix, assert_ok, bald, file_has_u64, header_field, lld_link,
-    output_with_timeout, pe_section_bytes, readobj, run, run_err, stderr, tools,
+    output_with_timeout, pe_section_bytes, readobj, reference_mingw_ld, run, run_err, stderr, tools,
 };
 use std::{
     path::{Path, PathBuf},
@@ -881,4 +881,75 @@ fn a_default_library_round_resumes_as_a_fresh_walk() {
     };
     let (resumed, walked) = (link("resumed.exe", true), link("walked.exe", false));
     assert!(resumed == walked, "resuming the walk changed the image");
+}
+
+/// Where a script assigns a name that an input defines, the input's own
+/// references to it get the assigned value too, as in GNU ld.
+#[test]
+fn a_script_assignment_reaches_the_definers_own_references() {
+    let Some(t) = P::requiring(&[], "LLVM PE tools unavailable") else { return };
+    let target = "x86_64-w64-windows-gnu";
+    let user =
+        t.cc_target(target, "user.s", ".text\n.globl entry\nentry: ret\n.section .other,\"dw\"\n.quad subject\n");
+    let definition = ".data\n.quad 1\n.globl subject\nsubject: .quad 9\n.section .own,\"dw\"\n.quad subject\n";
+    let definer = t.cc_target(target, "definer.s", definition);
+    let sections = "SECTIONS { . = __image_base__ + 0x1000; .text : { *(.text) } . = ALIGN(0x1000); \
+                    .data : { *(.data) } . = ALIGN(0x1000); .own : { *(.own) } . = ALIGN(0x1000); \
+                    .other : { *(.other) } . = ALIGN(0x1000); .reloc : { *(.reloc) } }";
+    let (script, image) = (t.path("assign.ld"), t.path("app.exe"));
+    for (assignment, value) in
+        [("subject = 0x140001010;", 0x1_4000_1010u64), ("PROVIDE(subject = 0x140001010);", 0x1_4000_2008)]
+    {
+        std::fs::write(&script, format!("{sections}\n{assignment}\n")).unwrap();
+        for linker in [reference_mingw_ld().map(Command::new), Some(bald("entry", &image))].into_iter().flatten() {
+            let mut command = linker;
+            run(command.args(["-e", "entry", "-T"]).arg(&script).arg("-o").arg(&image).args([&user, &definer]));
+            for section in [b".own".as_slice(), b".other"] {
+                assert_eq!(pe_section_bytes(&image, section)[..8], value.to_le_bytes(), "{assignment}");
+            }
+        }
+    }
+}
+
+/// A script reads COMMON variables and imports as defined: `PROVIDE` leaves
+/// them alone, `DEFINED` is true and a value is the address references get.
+#[test]
+fn a_script_sees_commons_and_imports_as_defined() {
+    let Some(t) = P::requiring(&["llvm-dlltool"], "LLVM PE tools unavailable") else { return };
+    let source = ".text\n.globl entry\nentry: ret\n.section .refs,\"dw\"\n\
+                  .quad subject, assigned, chosen, __imp_subject, pointer, sharedvar, common, slot, thunk\n\
+                  .comm sharedvar,8,3\n";
+    let object = t.cc_target("x86_64-w64-windows-gnu", "user.s", source);
+    std::fs::write(t.path("x.def"), "LIBRARY x.dll\nEXPORTS\nsubject\n").unwrap();
+    let library = t.path("x.lib");
+    run(Command::new("llvm-dlltool").args(["-m", "i386:x86-64", "-d"]).arg(t.path("x.def")).arg("-l").arg(&library));
+    let script = t.path("provide.ld");
+    let sections = "SECTIONS { . = __image_base__ + 0x1000; .text : { *(.text) } . = ALIGN(0x1000); \
+                    .data : { *(.data) *(COMMON) } . = ALIGN(0x1000); .bss : { *(.bss) } . = ALIGN(0x1000); \
+                    .refs : { *(.refs) } . = ALIGN(0x1000); .rdata : { *(.rdata*) } . = ALIGN(0x1000); \
+                    .idata : { *(SORT(.idata*)) } . = ALIGN(0x1000); .reloc : { *(.reloc) } }";
+    let assignments = "PROVIDE(subject = 0x140001000); PROVIDE(__imp_subject = 0x140001000);\n\
+                       PROVIDE(sharedvar = 0x140001000);\n\
+                       assigned = subject; chosen = DEFINED(subject) ? subject : 3;\n\
+                       pointer = __imp_subject; common = DEFINED(sharedvar) ? sharedvar : 3;\n\
+                       slot = DEFINED(__imp_subject) ? 7 : 3; thunk = subject + 1;\n";
+    std::fs::write(&script, format!("{sections}\n{assignments}")).unwrap();
+    let image = t.path("app.exe");
+    for mut command in [reference_mingw_ld().map(Command::new), Some(bald("entry", &image))].into_iter().flatten() {
+        run(command.args(["-e", "entry", "-T"]).arg(&script).arg("-o").arg(&image).args([&object, &library]));
+        let refs = pe_section_bytes(&image, b".refs");
+        let words: Vec<u64> = refs[..72].as_chunks().0.iter().map(|word| u64::from_le_bytes(*word)).collect();
+        let [subject, assigned, chosen, import, pointer, variable, common, slot, thunk] = words[..] else { panic!() };
+        assert_eq!([assigned, chosen, thunk], [subject, subject, subject + 1], "{words:x?}");
+        assert_eq!([pointer, common, slot], [import, variable, 7], "{words:x?}");
+        assert!([subject, import, variable].iter().all(|&at| at != 0x1_4000_1000), "{words:x?}");
+    }
+    // A common that the script assigns itself gets no storage to read.
+    let own = "sharedvar = DEFINED(sharedvar) ? sharedvar : 0x140001000;";
+    std::fs::write(
+        &script,
+        format!("{sections}\n{own}\nassigned = 1; chosen = 1; pointer = 1; common = 1; slot = 1; thunk = 1;"),
+    )
+    .unwrap();
+    run(bald("entry", &image).args(["-e", "entry", "-T"]).arg(&script).arg("-o").arg(&image).args([&object, &library]));
 }

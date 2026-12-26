@@ -13,7 +13,7 @@ use bald_layout_assign_symbols::prep::{GlobalPrep, missing_section};
 use bald_layout_assign_symbols::{PrefetchStage, section_sym_value};
 use bald_layout_linker_names::LinkerNames;
 use bald_layout_placement::{DROPPED, Deletions, EH_FRAME_SEC, MERGE_SEC, Placement, symbol_section};
-use bald_layout_symbol_range::{array_lookup_name, gnu_missing_array_tls_owner};
+use bald_layout_symbol_range::{array_lookup_name, gnu_missing_array_owner};
 use bald_layout_types::CopyRelocation;
 use bald_parallel_write::prefetch_read;
 use bald_resolve_defsym::check_undefined_alias_target;
@@ -304,7 +304,7 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
                 .empty_bound_section(name, value)
                 .or_else(|| {
                     let s = &self.layout.sections;
-                    gnu_missing_array_tls_owner(self.gnu_arrays, name, &s.outsecs, &s.order, &self.prep.sec_shndx)
+                    gnu_missing_array_owner(self.gnu_arrays, (name, value), &s.outsecs, &s.order, &self.prep.sec_shndx)
                 })
                 .filter(|_| !self.symbols.script_syms.contains_key(name))
                 .or_else(|| {

@@ -563,7 +563,7 @@ pub fn collect_forced_symbols<'a>(objects: &'a [CoffObject<'a>], gnu: bool) -> R
                         }
                         objects
                             .iter()
-                            .flat_map(|object| object.symbols.iter().map(move |symbol| object.symbol_name(symbol)))
+                            .flat_map(|object| object.symbols.iter().map(move |symbol| object.symbol_name(&symbol)))
                             .find(|symbol| symbol.strip_prefix(b"_") == Some(name))
                             .unwrap_or(name)
                     } else {

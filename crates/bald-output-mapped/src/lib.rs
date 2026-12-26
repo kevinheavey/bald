@@ -12,10 +12,14 @@ use std::path::Path;
 const LEAST: usize = 16 << 20;
 
 /// Size `file`, the link's own output at `path`, to `size` and map it. None
-/// if a plain write serves as well, with the file as it was, or if it cannot
-/// be mapped.
+/// if a plain write serves as well, or for a device or pipe, with the file as
+/// it was, or if it cannot be mapped.
 pub fn map(file: &std::fs::File, path: &Path, size: usize) -> std::io::Result<Option<MmapMut>> {
     if !cfg!(target_os = "linux") || size < LEAST || rayon::current_num_threads() < 2 {
+        return Ok(None);
+    }
+    // `/dev/null`, and `/dev/stdout` to a pipe, have no size to set.
+    if !file.metadata()?.is_file() {
         return Ok(None);
     }
     file.set_len(size as u64).map_err(|error| {
@@ -56,6 +60,12 @@ mod tests {
                 if let Some(mut map) = map {
                     super::copy(par, &mut map, &bytes);
                     assert!(std::fs::read(file.path()).unwrap() == bytes);
+                }
+                #[cfg(unix)]
+                {
+                    let null = std::path::Path::new("/dev/null");
+                    let file = std::fs::File::options().read(true).write(true).open(null).unwrap();
+                    assert!(super::map(&file, null, bytes.len()).unwrap().is_none());
                 }
             });
         });

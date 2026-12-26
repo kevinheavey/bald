@@ -3,7 +3,7 @@ use bald_binary_read::endian::{ByteOrder, Le};
 use bald_error::implementation::integer_context_message as int_context_message;
 use bald_incremental_slots::{IncrementalSlack, incremental_section_room};
 use bald_macho_ids::{AtomId, InputSectionId, InputSymbolId, ObjectId, OutputSectionId};
-use bald_macho_names::NameId;
+use bald_macho_name_map::{NameMap, NameSet};
 use bald_macho_types::{
     ARM_RELOC_BR24, ARM_RELOC_PB_LA_PTR, ARM_THUMB_32BIT_BRANCH, ARM_THUMB_RELOC_BR22, ARM64_RELOC_BRANCH26,
     ARM64_RELOC_GOT_LOAD_PAGE21, ARM64_RELOC_GOT_LOAD_PAGEOFF12, ARM64_RELOC_POINTER_TO_GOT,
@@ -755,22 +755,22 @@ pub fn seg_rank(seg: &str) -> u32 {
 
 #[derive(Clone, Default)]
 pub struct Imports {
-    pub stub: FxHashMap<NameId, u64>,
+    pub stub: NameMap<u64>,
     /// ARMv7 B.W destinations, shared by all Thumb tail calls to a stub.
-    pub thumb_tails: FxHashMap<NameId, u64>,
+    pub thumb_tails: NameMap<u64>,
     /// The state-switching veneer of an ARMv7 branch, by its atom and
     /// relocation index, and whether relocating that branch writes it.
     pub interwork: FxHashMap<(AtomId, u32), (u64, bool)>,
     /// A stub for a call to a weak definition of this image that dyld may
     /// coalesce with another image's copy. Its slot is a weak-bound
     /// `local_got` entry, and it exists only for such names.
-    pub weak_stub: FxHashMap<NameId, u64>,
+    pub weak_stub: NameMap<u64>,
     /// arm64 Objective-C selector stub name → synthetic stub address.
-    pub objc_stub: FxHashMap<NameId, u64>,
-    pub got: FxHashMap<NameId, u64>,
-    pub names: FxHashSet<NameId>,
+    pub objc_stub: NameMap<u64>,
+    pub got: NameMap<u64>,
+    pub names: NameSet,
     /// TLV descriptor name → its __thread_ptrs slot address.
-    pub tlv: FxHashMap<NameId, u64>,
+    pub tlv: NameMap<u64>,
     /// A GOT slot for a symbol DEFINED in this image, keyed by name.
     ///
     /// GOT slots are usually an import mechanism, but a relocation can ask for
@@ -779,7 +779,7 @@ pub struct Imports {
     /// `indirect|pcrel|sdata4` encoding requires a slot to indirect through.
     /// Such a slot holds the symbol's linked address and is rebased rather
     /// than bound.
-    pub local_got: FxHashMap<NameId, u64>,
+    pub local_got: NameMap<u64>,
     /// `local_got` and `tlv` slots of non-external symbols, by the symbol:
     /// two objects' locals may share a name, but not a slot.
     pub local_got_symbol: FxHashMap<InputSymbolId, u64>,
@@ -956,12 +956,6 @@ pub fn checked_align_up(value: u64, alignment: u64, what: &str) -> Result<u64> {
     }
     bald_arithmetic::checked_align_up_pow2(value, alignment)
         .with_context(|| format!("Mach-O {what} overflows while aligning"))
-}
-
-/// Mach-O temporary/local-assembly spellings omitted from the output nlist.
-#[inline]
-pub fn is_temporary_name(name: &[u8]) -> bool {
-    name.is_empty() || name.starts_with(b"L") || name.starts_with(b"l")
 }
 
 #[inline]

@@ -83,7 +83,7 @@ fn rows(
                 if symbol.section_number != 0 || symbol.value != 0 {
                     continue;
                 }
-                let source = name_key(object.symbol_name(symbol));
+                let source = name_key(object.symbol_name(&symbol));
                 let Some(alias) = aliases.get(source) else {
                     continue;
                 };

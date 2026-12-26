@@ -47,7 +47,7 @@ impl<'r, 'a> WeakInputs<'r, 'a> {
         self,
         par: &bald_par::Par,
         definers: &[Option<(usize, u64)>],
-        names: &mut ArchiveNames<'_>,
+        names: &mut ArchiveNames<'a>,
     ) -> Vec<usize> {
         intern_weak(par, self.objects, self.summaries, names);
         if self.summaries.iter().all(|symbols| symbols.weak_indices.is_empty()) {
@@ -91,30 +91,31 @@ impl<'r, 'a> WeakInputs<'r, 'a> {
 
 /// Give each of `summaries` its objects' weak names' IDs. Nearly all are
 /// known already, and looked up in parallel.
-pub fn intern_weak(
+pub fn intern_weak<'a>(
     par: &bald_par::Par,
-    objects: &[ParsedCoff<'_>],
+    objects: &[ParsedCoff<'a>],
     summaries: &[Arc<ArchiveSymbols>],
-    names: &mut ArchiveNames<'_>,
+    names: &mut ArchiveNames<'a>,
 ) {
     let known = &*names;
     let rest: Vec<usize> = (par.iter(objects).zip(summaries).enumerate())
         .filter(|(_, (object, symbols))| {
             let weak = symbols.weak_indices.iter();
             symbols.weak_ids.get().is_none()
-                && match weak.map(|&index| known.lookup(object.symbol_name(&object.symbols[index]))).collect() {
+                && match weak.map(|&index| known.lookup(object.symbol_name(&object.symbols.at(index)))).collect() {
                     Some(ids) => symbols.weak_ids.set(ids).is_err(),
                     None => true,
                 }
         })
         .map(|(at, _)| at)
         .collect();
-    let batch = (rest.iter()).flat_map(|&at| {
+    let batch = (par.iter(&rest)).map(|&at| {
         let object = &objects[at];
-        let name = |&index: &usize| std::borrow::Cow::Owned(object.symbol_name(&object.symbols[index]).to_vec());
-        summaries[at].weak_indices.iter().map(name)
+        let name = |&index: &usize| std::borrow::Cow::Borrowed(object.symbol_name(&object.symbols.at(index)));
+        summaries[at].weak_indices.iter().map(name).collect()
     });
-    let ids = names.intern_all(par, batch.collect());
+    let batch: Vec<Vec<std::borrow::Cow<'a, [u8]>>> = batch.collect();
+    let ids = names.intern_all(par, bald_parallel_write::par_flatten(par, batch));
     let mut ids = &ids[..];
     for symbols in rest.into_iter().map(|at| &summaries[at]) {
         let own = ids.split_off(..symbols.weak_indices.len()).expect("each name has its ID");

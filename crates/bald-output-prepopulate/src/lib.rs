@@ -48,14 +48,17 @@ impl LayoutPrepopulate {
     /// Existing regular outputs retain their bytes during background advice.
     /// Unsupported paths and filesystems retain the ordinary late-open path.
     /// A fresh output prepares no further than `limit` until `settle_at`.
+    /// `compares`: the image may be written by comparing it with an old one of its size, whose pages then wait for that.
+    /// (Not what an `--incremental` link that cannot patch makes of the copy it kept: its size is another.)
     pub fn start(
         staging: &Staging,
         path: &Path,
         (len, limit): (usize, usize),
         workers: usize,
         allow_tmpfs: bool,
+        compares: bool,
     ) -> Result<Option<Self>> {
-        Self::start_impl(staging, path, (len, limit), workers, StartMode::Reserved, allow_tmpfs)
+        Self::start_impl(staging, path, (len, limit), workers, StartMode::Reserved, allow_tmpfs, compares)
     }
 
     /// As [`Self::start`] for an image dropping its debug information.
@@ -67,8 +70,9 @@ impl LayoutPrepopulate {
         span: (usize, usize),
         workers: usize,
         allow_tmpfs: bool,
+        compares: bool,
     ) -> Result<Option<Self>> {
-        Self::start_impl(staging, path, span, workers, StartMode::Stripped, allow_tmpfs)
+        Self::start_impl(staging, path, span, workers, StartMode::Stripped, allow_tmpfs, compares)
     }
 
     /// Whether [`Self::settle_at`] should use a stripped image estimate.
@@ -84,8 +88,9 @@ impl LayoutPrepopulate {
         span: (usize, usize),
         workers: usize,
         allow_tmpfs: bool,
+        compares: bool,
     ) -> Result<Option<Self>> {
-        Self::start_impl(staging, path, span, workers, StartMode::Deferred, allow_tmpfs)
+        Self::start_impl(staging, path, span, workers, StartMode::Deferred, allow_tmpfs, compares)
     }
 
     pub fn resume(&self) {
@@ -124,7 +129,7 @@ impl LayoutPrepopulate {
         if !cfg!(target_os = "linux") || bald_execution::helpers(workers) == 0 {
             return Ok(None);
         }
-        Self::start_impl(staging, path, (len, len), workers, StartMode::Sparse, true)
+        Self::start_impl(staging, path, (len, len), workers, StartMode::Sparse, true, true)
     }
 
     fn start_impl(
@@ -134,6 +139,7 @@ impl LayoutPrepopulate {
         workers: usize,
         mode: StartMode,
         allow_tmpfs: bool,
+        compares: bool,
     ) -> Result<Option<Self>> {
         if bald_execution::embedded() || staging.prefers_fresh_sparse() {
             return Ok(None);
@@ -153,7 +159,18 @@ impl LayoutPrepopulate {
                 staging.reservation().hold_done(&working, allocated, file);
                 return Ok(None);
             }
-            return Self::prepare(staging, path, working, file, false, (len, limit), workers, mode, allow_tmpfs);
+            return Self::prepare(
+                staging,
+                path,
+                working,
+                file,
+                false,
+                (len, limit),
+                workers,
+                mode,
+                allow_tmpfs,
+                compares,
+            );
         }
         staging.clear_leftovers(path, &working);
         let (file, reused) = match std::fs::symlink_metadata(path) {
@@ -167,22 +184,22 @@ impl LayoutPrepopulate {
                     return Ok(None);
                 };
                 if !bald_output_stage::reusable_handle(&file) || !staging.may_overwrite(&file) {
-                    return Self::fresh(staging, path, working, (len, limit), workers, mode, allow_tmpfs);
+                    return Self::fresh(staging, path, working, (len, limit), workers, (mode, allow_tmpfs, compares));
                 }
                 let change = bald_output_stage::cleanup::WorkingFileGuard::new()?;
                 if std::fs::rename(path, &working).is_err() {
                     drop(change);
-                    return Self::fresh(staging, path, working, (len, limit), workers, mode, allow_tmpfs);
+                    return Self::fresh(staging, path, working, (len, limit), workers, (mode, allow_tmpfs, compares));
                 }
                 staging.stage(path, &working);
                 drop(change);
                 (file, true)
             }
             _ => {
-                return Self::fresh(staging, path, working, (len, limit), workers, mode, allow_tmpfs);
+                return Self::fresh(staging, path, working, (len, limit), workers, (mode, allow_tmpfs, compares));
             }
         };
-        Self::prepare(staging, path, working, file, reused, (len, limit), workers, mode, allow_tmpfs)
+        Self::prepare(staging, path, working, file, reused, (len, limit), workers, mode, allow_tmpfs, compares)
     }
 
     /// Prepare a fresh working file for `path`.
@@ -192,8 +209,7 @@ impl LayoutPrepopulate {
         working: PathBuf,
         span: (usize, usize),
         workers: usize,
-        mode: StartMode,
-        allow_tmpfs: bool,
+        (mode, allow_tmpfs, compares): (StartMode, bool, bool),
     ) -> Result<Option<Self>> {
         let mut options = OpenOptions::new();
         options.read(true).write(true).create_new(true);
@@ -204,7 +220,7 @@ impl LayoutPrepopulate {
             Ok(file) => {
                 staging.stage(path, &working);
                 drop(change);
-                Self::prepare(staging, path, working, file, false, span, workers, mode, allow_tmpfs)
+                Self::prepare(staging, path, working, file, false, span, workers, mode, allow_tmpfs, compares)
             }
             Err(_) => Ok(None),
         }
@@ -221,6 +237,7 @@ impl LayoutPrepopulate {
         workers: usize,
         mode: StartMode,
         allow_tmpfs: bool,
+        compares: bool,
     ) -> Result<Option<Self>> {
         #[cfg(target_os = "linux")]
         let reserve = !matches!(mode, StartMode::Sparse);
@@ -330,7 +347,7 @@ impl LayoutPrepopulate {
         // image itself so a small estimate cannot disable preparation of a
         // large, ineligible output.
         let old_size = usize::try_from(metadata.len()).unwrap_or(usize::MAX);
-        let compare = bald_output_compare_policy::enabled(old_size, reused);
+        let compare = compares && bald_output_compare_policy::enabled(old_size, reused);
         let control = std::sync::Arc::new(if matches!(mode, StartMode::Deferred) && (!reused || reused_window) {
             control.with_deferred_start()
         } else {

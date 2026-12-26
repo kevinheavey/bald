@@ -9,6 +9,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+memchr.workspace = true
+bald-macho-name-map.workspace = true
 bald-macho-aliases.workspace = true
 bald-symbol-pattern.workspace = true
 

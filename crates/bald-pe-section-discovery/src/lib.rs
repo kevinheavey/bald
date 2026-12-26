@@ -65,7 +65,7 @@ pub fn discover<'a>(
     selected: Option<&[Vec<bool>]>,
     folds: &Folds,
     export_targets: &[&[u8]],
-    DiscoveryOptions { gnu_ld, guard_cf, lld_link, mingw_names, .. }: DiscoveryOptions,
+    DiscoveryOptions { gnu_ld, guard_cf, lld_link, mingw_names, arm64ec, .. }: DiscoveryOptions,
 ) -> Discovered<'a> {
     let split = lld_link || mingw_names;
     // GNU pe.em excludes archive import trampolines if all references use
@@ -83,7 +83,7 @@ pub fn discover<'a>(
             .flat_map(|o| {
                 (0..o.sections.len()).flat_map(move |si| {
                     o.relocs(si)
-                        .filter_map(move |r| o.symbols.get(r.symbol.index()).map(|symbol| o.symbol_name(symbol)))
+                        .filter_map(move |r| o.symbols.get(r.symbol.index()).map(|symbol| o.symbol_name(&symbol)))
                 })
             })
             .chain(fallbacks)
@@ -106,16 +106,17 @@ pub fn discover<'a>(
             let mut names = Vec::new();
             let mut contributions = Vec::new();
             // Most sections of a C++ object are copies that lost: visit only the rest.
-            let lost = Placement { disposition: bald_pe_write_plan::Disposition::Discarded, ..Placement::default() };
-            let mut pl = vec![lost; o.sections.len()];
+            let mut pl = bald_pe_placements::Builder::new(o.sections.len());
             let mut delay_descriptor = false;
             let mut long_names = Vec::new();
             let import_member = !demanded.is_empty()
                 && o.sections.iter().enumerate().any(|(si, _)| o.section_name_at(si) == b".idata$5")
                 && o.origin.source(&o.name).with_native_parts(|_, member| member.is_some());
             let mut folded = folds.of_object(oi);
+            let kept = &comdat_kept[oi][..];
+            let selected = selected.map(|selected| &selected[oi][..]);
             for (si, sh) in o.sections.iter().enumerate() {
-                if !comdat_kept[oi][si] && selected.is_none() {
+                if !kept[si] && !selected.is_some_and(|selected| selected[si]) && !import_member {
                     continue;
                 }
                 let import_stub = import_member
@@ -127,7 +128,7 @@ pub fn discover<'a>(
                     && !o.symbols.iter().any(|s| {
                         s.section_number as usize == si + 1
                             && s.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
-                            && demanded.contains(o.symbol_name(s))
+                            && demanded.contains(o.symbol_name(&s))
                     });
                 // lld-link replaces the generated `.reloc`'s input chunks with
                 // the base relocations, so an input `.reloc` contribution has
@@ -135,13 +136,11 @@ pub fn discover<'a>(
                 // `.reloc` section. GNU ld's script keeps `*(.reloc)`.
                 let droppable =
                     o.is_droppable_section(si) && !o.is_kept_dwarf(si) || !gnu_ld && o.section_name_at(si) == b".reloc";
-                if droppable || import_stub || !comdat_kept[oi][si] {
+                if droppable || import_stub || !kept[si] {
                     // An unused trampoline's name still conflicts with another definition.
-                    pl[si].disposition = if !droppable && (import_stub || selected.is_some_and(|s| s[oi][si])) {
-                        bald_pe_write_plan::Disposition::Collected
-                    } else {
-                        bald_pe_write_plan::Disposition::Discarded
-                    };
+                    if !droppable && (import_stub || selected.is_some_and(|selected| selected[si])) {
+                        pl.collect(si);
+                    }
                     continue;
                 }
                 let name = o.section_name_at(si);
@@ -234,14 +233,7 @@ pub fn discover<'a>(
                 os.chars |= chars;
                 let a = sh.contribution_alignment(guard_cf);
                 os.align = os.align.max(a);
-                pl[si] = Placement {
-                    out: idx,
-                    off: 0,
-                    disposition: Default::default(),
-                    folded: false,
-                    local_only: false,
-                    script_sequence: 0,
-                };
+                pl.place(si, Placement { out: idx, ..Placement::default() });
                 let input = InputSectionRef::from_indices_unchecked(oi, si);
                 while folded.first().is_some_and(|&(removed, _)| removed < input) {
                     folded.split_off_first();
@@ -257,7 +249,7 @@ pub fn discover<'a>(
                 let mut families = Vec::new();
                 let mut descriptor = false;
                 for symbol in o.symbols.iter().filter(|symbol| symbol.section_number > 0) {
-                    let name = o.symbol_name(symbol);
+                    let name = o.symbol_name(&symbol);
                     if let Some(stem) = name.strip_prefix(b"__DELAY_IMPORT_DESCRIPTOR_") {
                         descriptor = true;
                         families.push([b"__".as_slice(), stem, b"_iname"].concat());
@@ -271,7 +263,7 @@ pub fn discover<'a>(
             } else {
                 Vec::new()
             };
-            (outsecs, names, Placements::from(pl), (contributions, long_names), delay)
+            (outsecs, names, pl.finish(), (contributions, long_names), delay)
         })
         .collect();
     // Old dlltool delay slots must stay writable. Discover their symbol
@@ -279,7 +271,7 @@ pub fn discover<'a>(
     let delayed: FxHashSet<Vec<u8>> = discovered.iter_mut().flat_map(|(_, _, _, _, names)| names.drain(..)).collect();
     if !delayed.is_empty() {
         for (object, (sections, names, _, _, _)) in objects.iter().zip(&mut discovered) {
-            if object.symbols.iter().any(|symbol| delayed.contains(object.symbol_name(symbol))) {
+            if object.symbols.iter().any(|symbol| delayed.contains(object.symbol_name(&symbol))) {
                 for (section, (name, _, _)) in sections.iter_mut().zip(names) {
                     if *name == b".idata" {
                         *name = b".didata";
@@ -351,21 +343,29 @@ pub fn discover<'a>(
         discovered.iter_mut().flat_map(|(_, _, _, (_, long_names), _)| long_names.drain(..)).collect();
     long_names.sort_unstable();
     long_names.dedup();
-    let remapped: Vec<_> = par
-        .into_iter(discovered)
-        .enumerate()
-        .map(|(at, (_, _, mut pl, (mut contributions, _), _))| {
-            let (block, sections) = (&remaps[at / BLOCK], &blocks[at / BLOCK].objects[at % BLOCK]);
-            let remap = |out: OutputSectionId| block[sections[out.index()] as usize];
-            pl.for_each_kept(|_, placement| placement.out = remap(placement.out));
-            for (_, out, _) in &mut contributions {
-                *out = remap(*out);
-            }
-            (pl, contributions)
-        })
-        .collect();
-    let (placements, contributions): (Vec<_>, Vec<_>) = remapped.into_iter().unzip();
-    let contributions = bald_parallel_write::par_flatten(par, contributions);
+    let remap = |at: usize| {
+        let (block, sections) = (&remaps[at / BLOCK], &blocks[at / BLOCK].objects[at % BLOCK]);
+        move |out: OutputSectionId| block[sections[out.index()] as usize]
+    };
+    // Placing the sections gives each its output section with its offset. Only
+    // a script and ARM64EC's order look before.
+    if gnu_ld || arm64ec {
+        par.iter_mut(&mut discovered).enumerate().for_each(|(at, (_, _, placements, ..))| {
+            let remap = remap(at);
+            placements.for_each_kept(|_, placement| placement.out = remap(placement.out));
+        });
+    }
+    let mut starts = vec![0];
+    for (.., (contributions, _), _) in &discovered {
+        starts.push(starts[starts.len() - 1] + contributions.len());
+    }
+    let (placements, contributions): (Vec<_>, Vec<_>) =
+        discovered.into_iter().map(|(_, _, placements, (contributions, _), _)| (placements, contributions)).unzip();
+    let runs = (par.into_iter(contributions).enumerate()).map(|(at, contributions)| {
+        let remap = remap(at);
+        contributions.into_iter().map(move |(input, out, key)| (input, remap(out), key))
+    });
+    let contributions = bald_parallel_write::runs::collect(runs, |at| starts[at]);
 
     Discovered { outsecs, out_index, placements, contributions, long_names }
 }

@@ -129,7 +129,7 @@ pub fn relocate(
                     object.symbols.len()
                 )
             })?;
-            let is_gone = gone.is_some() && describes_gone(sym, placements)?;
+            let is_gone = gone.is_some() && describes_gone(&sym, placements)?;
             if is_gone && let Some(gone) = &mut gone {
                 gone.push(reloc.virtual_address as usize);
             }
@@ -152,7 +152,7 @@ pub fn relocate(
             } else {
                 context
                     .definitions
-                    .get(object.symbol_name(sym))
+                    .get(object.symbol_name(&sym))
                     .map(|d| RelocTarget::image(d.rva, Some(d.out)))
                     .or_else(|| (context.fallback)(object_index, reloc))
             };
@@ -234,7 +234,7 @@ pub fn record_missing(
             }
             let target = bald_pe_resolve_target::resolve_target(
                 object,
-                object.symbols.get(index)?,
+                &object.symbols.get(index)?,
                 relocation.symbol,
                 context,
                 bald_pe_resolve_target::DiscardedLocal::Winner,

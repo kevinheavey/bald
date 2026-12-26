@@ -90,9 +90,9 @@ pub fn compute_rooted(
             .collect::<Vec<_>>();
         candidates.as_slice()
     };
-    let mut definitions = graph::definitions(objects, object_names, names);
+    let mut definitions = bald_macho_live_definitions::definitions(par, objects, object_names, names);
     definitions.add_aliases(aliases, names);
-    graph::add_objc_dispatcher(&mut definitions, objects, object_names, names);
+    bald_macho_live_definitions::add_objc_dispatcher(&mut definitions, objects, object_names, names);
     let (mut roots, commons, private_common) =
         roots::collect(par, objects, root_candidates, globals, &definitions, names, object_names);
     let taken = not_taken(names.len());
@@ -175,7 +175,7 @@ pub fn compute_selected(
 ) -> LiveSections {
     // The patch already resolved original object order and weak winners.
     // Take its table directly instead of scanning and allocating it again.
-    let definitions = graph::Definitions::from_selected(selected);
+    let definitions = bald_macho_live_definitions::Definitions::from_selected(selected);
     let (mut roots, _, _) = roots::collect(
         par,
         objects,
@@ -188,7 +188,7 @@ pub fn compute_selected(
     roots.extend(retained_roots);
     // A localized link has no atom for an unchanged external definition.
     // Such an edge still activates a live_support contribution.
-    for atom in roots::live_support(objects) {
+    for atom in roots::live_support(par, objects) {
         if objects[atom.object().index()].sections[atom.section().index()].relocs.iter().any(|r| {
             r.is_extern()
                 && objects[atom.object().index()].symbols.get(r.symbolnum() as usize).is_some()
@@ -253,6 +253,7 @@ fn drain<'scope>(
     scope: bald_par::Scope<'_, 'scope>,
     mut stack: Vec<AtomId>,
     expand: &'scope (impl Fn(AtomId, &mut Vec<AtomId>) + Sync),
+    prefetch: &'scope (impl Fn(AtomId, bool) + Sync),
 ) {
     const BATCH: usize = 64;
     let parallel = rayon::current_num_threads() > 1;
@@ -260,9 +261,16 @@ fn drain<'scope>(
     loop {
         while parallel && stack.len() >= 2 * BATCH {
             let half = stack.split_off(stack.len() / 2);
-            scope.spawn(move |_, scope| drain(scope, half, expand));
+            scope.spawn(move |_, scope| drain(scope, half, expand, prefetch));
         }
         let Some(atom) = stack.pop() else { return };
+        // Of the atoms next in turn, bring in one's section, and the
+        // relocations of one whose section was.
+        for (at, relocations) in [(4, false), (2, true)] {
+            if let Some(next) = stack.len().checked_sub(at) {
+                prefetch(stack[next], relocations);
+            }
+        }
         dependencies.clear();
         expand(atom, &mut dependencies);
         stack.extend_from_slice(&dependencies);
@@ -313,10 +321,18 @@ fn reachable(
         });
         dependencies.retain(&claim);
     };
+    let prefetch = |atom: AtomId, relocations: bool| {
+        let section = &objects[atom.object().index()].sections[atom.section().index()];
+        if !relocations {
+            bald_parallel_write::prefetch_read(section);
+        } else if let Some(first) = section.relocs.first() {
+            bald_parallel_write::prefetch_read(first);
+        }
+    };
     let mut frontier: Vec<AtomId> = roots.into_iter().filter(|root| claim(root)).collect();
     // A live_support atom lives only once it refers to something live, as
     // ld64 decides: retry the unreached ones until none joins.
-    let mut support = roots::live_support(objects);
+    let mut support = roots::live_support(par, objects);
     let probe = graph::Taken { definitions: definitions.definitions, taken: None };
     let is_marked =
         |atom: &AtomId| marks[starts[atom.object().index()] + atom.section().index()].load(Ordering::Relaxed);
@@ -350,7 +366,7 @@ fn reachable(
                 };
             }
         } else if !frontier.is_empty() {
-            par.scope(|_, scope| drain(scope, frontier, &expand));
+            par.scope(|_, scope| drain(scope, frontier, &expand, &prefetch));
         }
         support.retain(|atom| !is_marked(atom));
         let live_imports: FxHashSet<_> = if support.is_empty() || support_imports.is_empty() {
@@ -403,9 +419,10 @@ fn reachable(
         }
     }
     LiveSections {
-        sections: RaggedTable::from_fn(edges.iter().map(|row| row.len()), |object, section| {
-            marks[starts[object] + section].load(Ordering::Relaxed)
-        }),
+        sections: RaggedTable::from_entries(
+            edges.iter().map(|row| row.len()),
+            par.into_iter(marks).with_min_len(1 << 14).map(AtomicBool::into_inner).collect(),
+        ),
         names: None,
         parents: record_parents.then(|| {
             RaggedTable::from_fn(edges.iter().map(|row| row.len()), |object, section| {

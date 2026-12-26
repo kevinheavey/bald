@@ -452,3 +452,79 @@ fn collected_imp_definitions_are_not_local_imports() {
         }
     }
 }
+
+/// An `/alternatename` of `__imp_foo` to a name nothing defines supplies
+/// nothing, so the link's own `foo` still gets a local import's pointer.
+#[test]
+fn a_dead_alternate_name_leaves_a_local_import() {
+    let Some(t) = P::requiring(&[], "LLVM PE tools unavailable") else { return };
+    let target = "x86_64-pc-windows-msvc";
+    let importer = "__declspec(dllimport) int foo(void);\nint mainCRTStartup(void) { return foo(); }\n";
+    let directive = "#pragma comment(linker, \"/alternatename:__imp_foo=nope\")\n";
+    let definer = t.cc_target(target, "definer.c", "int foo(void) { return 42; }\n");
+    let plain = t.cc_target(target, "plain.c", importer);
+    let directed = t.cc_target(target, "directed.c", &format!("{directive}{importer}"));
+    let pair = "/alternatename:__imp_foo=nope";
+    let chain = ["/alternatename:__imp_foo=other", "/alternatename:other=nope"];
+    for (object, options) in [(&plain, &[pair][..]), (&plain, &chain), (&directed, &[])] {
+        for gc in ["/opt:ref", "/opt:noref"] {
+            let link = |mut command: Command, image: &Path| {
+                let output = command
+                    .args(["/nodefaultlib", "/entry:mainCRTStartup", "/subsystem:console", gc])
+                    .args(options)
+                    .path_arg("/out", image)
+                    .args([object, &definer])
+                    .output()
+                    .unwrap();
+                assert!(output.status.success(), "{options:?} {gc}: {}", stderr(&output));
+                assert!(stderr(&output).contains("LNK4217"), "{options:?} {gc}: {}", stderr(&output));
+            };
+            link(reference_lld(Flavor::LldLink), &t.path("lld.exe"));
+            let image = t.path("app.exe");
+            link(t.as_lld_link(), &image);
+            assert_runs_42(&image);
+        }
+    }
+    let output = t
+        .as_lld_link()
+        .args(["/nodefaultlib", "/entry:mainCRTStartup", "/subsystem:console", pair])
+        .path_arg("/out", &t.path("missing.exe"))
+        .arg(&plain)
+        .output()
+        .unwrap();
+    assert!(!output.status.success() && stderr(&output).contains("foo"), "{}", stderr(&output));
+}
+
+/// Of two objects that name an import, the first may do so only in a function
+/// that `--gc-sections` removes: the other's use still needs the import.
+#[test]
+fn an_import_first_named_in_a_removed_function_is_kept() {
+    let Some(t) = P::requiring(&[], "LLVM PE tools unavailable") else { return };
+    let Some(lib) = t.import_lib("kernel32", &["lstrlenA"]) else {
+        eprintln!("skipping: llvm-dlltool unavailable");
+        return;
+    };
+    let triple = "x86_64-w64-windows-gnu";
+    for (name, jump) in [("thunk", "jmp lstrlenA"), ("slot", "jmp *__imp_lstrlenA(%rip)")] {
+        let first = t.assemble(
+            &format!("{name}-first.s"),
+            triple,
+            &format!(
+                ".section .text$entry,\"xr\"\n.globl entry\nentry: jmp used\n\
+                 .section .text$unused,\"xr\"\n.globl unused\nunused: {jump}\n"
+            ),
+        );
+        let second = t.assemble(
+            &format!("{name}-second.s"),
+            triple,
+            &format!(
+                ".section .text$used,\"xr\"\n.globl used\nused: leaq text(%rip), %rcx\n{jump}\n\
+                 .section .rdata$text,\"dr\"\ntext: .asciz \"{}\"\n",
+                "x".repeat(42)
+            ),
+        );
+        let image = t.path(&format!("{name}.exe"));
+        run(bald("entry", &image).arg("--gc-sections").args([&first, &second]).arg(&lib));
+        assert_runs_42(&image);
+    }
+}

@@ -72,7 +72,7 @@ fn changed_kind<'a>(state: &State, object: &'a CoffObject<'_>) -> Option<&'a [u8
         if symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL || symbol.section_number <= 0 {
             return None;
         }
-        let name = object.symbol_name(symbol);
+        let name = object.symbol_name(&symbol);
         let key = name_key(name);
         let Some(Resolved::Defined { out, .. }) = state.resolve_key(key) else { return None };
         let (before, now) = if names.gnu() {

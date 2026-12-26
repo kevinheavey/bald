@@ -61,6 +61,16 @@ impl Ledger {
         }
     }
 
+    /// [`Self::record`] each of `paths`, which it need not copy.
+    pub fn record_all(&self, mut paths: Vec<PathBuf>) {
+        if let Some(state) = &self.0
+            && !paths.is_empty()
+            && DEFERRED.with_borrow_mut(|deferred| deferred.as_mut().map(|all| all.append(&mut paths))).is_none()
+        {
+            state.with(|state| state.paths.append(&mut paths));
+        }
+    }
+
     /// The paths recorded since `cursor` last read them, unordered and
     /// possibly repeated, and whether the reader must first forget what it
     /// read before: true when earlier entries have changed since (and for a

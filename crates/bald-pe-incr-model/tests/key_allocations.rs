@@ -37,7 +37,10 @@ fn main() {
             for shape in ["plain", "leaders", "star", "chain", "forward", "self", "cycle"] {
                 let roles: Vec<_> = (0..count)
                     .map(|i| {
-                        let leader = Some(Comdat::Leader { key: b"entry", selection: bald_pe_comdat::LeaderMode::ANY });
+                        let leader = Some(Comdat::Leader {
+                            key: bald_pe_comdat::Key::section(0),
+                            selection: bald_pe_comdat::LeaderMode::ANY,
+                        });
                         match shape {
                             "plain" => None,
                             "leaders" => leader,

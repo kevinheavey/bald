@@ -1,12 +1,13 @@
 use anyhow::{Context, Result};
 use bald_error::implementation::integer_context as int_context;
-use bald_macho_write_inputs::{SymtabInputs, View};
+use bald_macho_name_map::{NameMap, NameSet};
+use bald_macho_write_inputs::{ImportedSymbols, SymtabInputs, View};
 use bald_par::Par;
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
 
 use bald_macho_commands::out_sec_number;
 use bald_macho_ids::{DylibOrdinal, ObjectId, OutputSectionId, OutputSymbolId};
-use bald_macho_names::{NameId, NameTable};
+use bald_macho_names::NameTable;
 use bald_macho_types::{
     BIND_SPECIAL_DYLIB_MAIN_EXECUTABLE, N_ABS, N_EXT, N_PEXT, N_SECT, N_UNDF, N_WEAK_REF, Nlist64,
     REFERENCED_DYNAMICALLY,
@@ -19,12 +20,14 @@ use bald_macho_symtab_events::{Event, Name, symbol};
 pub struct BuiltSymtab {
     pub nlists: Vec<Nlist64>,
     pub strtab: Vec<u8>,
-    pub import_index: FxHashMap<NameId, OutputSymbolId>,
+    pub import_index: NameMap<OutputSymbolId>,
     pub nlocal: u32,
     pub ndef: u32,
 }
 
-pub fn build_symtab(par: &Par, input: &SymtabInputs<'_>) -> Result<BuiltSymtab> {
+/// The symbol table up to its imports, of which there will be about
+/// `imports`. It needs the image's layout, but not its contents.
+pub fn build_defined(par: &Par, input: &SymtabInputs<'_>, imports: &NameSet) -> Result<DefinedSymbols> {
     let input = &View::new(input);
     let header_name = input.header_symbol;
     // Any section will do: a header symbol without one is absolute, so it
@@ -138,7 +141,7 @@ pub fn build_symtab(par: &Par, input: &SymtabInputs<'_>) -> Result<BuiltSymtab> 
     chunks.extend(defined);
     chunks.push(claims.chunk(defined_at + count, own_defined));
     let more = (input.aliases.iter().map(|(_, name)| name.len() + 1))
-        .chain(input.import_syms.iter().map(|&name| input.names[name].len() + 1))
+        .chain(imports.iter().map(|name| input.names[name].len() + 1))
         .fold((0, 0), |(rows, bytes), len| (rows + 1, bytes + len));
     let (nlists, strtab, starts) = bald_macho_strtab::write(par, input.names, claims, chunks, more)?;
 
@@ -148,15 +151,22 @@ pub fn build_symtab(par: &Par, input: &SymtabInputs<'_>) -> Result<BuiltSymtab> 
     let defined_end =
         u32::try_from(builder.nlists.len()).map_err(|e| int_context(e, "too many defined Mach-O symbols"))?;
     let ndef = defined_end.checked_sub(nlocal).context("Mach-O defined-symbol range precedes locals")?;
-    let import_index = builder.write_imports(
-        input.import_syms,
-        input.import_ordinal,
-        input.weak_imports,
-        input.weak_def_imports,
-        input.names,
-    )?;
+    Ok(DefinedSymbols { builder, nlocal, ndef })
+}
 
-    Ok(BuiltSymtab { nlists: builder.nlists, strtab: builder.strtab, import_index, nlocal, ndef })
+/// A symbol table that lacks its imports.
+pub struct DefinedSymbols {
+    builder: SymtabBuilder,
+    nlocal: u32,
+    ndef: u32,
+}
+
+impl DefinedSymbols {
+    pub fn with_imports(mut self, imports: ImportedSymbols<'_>, names: &NameTable) -> Result<BuiltSymtab> {
+        let import_index = self.builder.write_imports(imports, names)?;
+        let SymtabBuilder { nlists, strtab } = self.builder;
+        Ok(BuiltSymtab { nlists, strtab, import_index, nlocal: self.nlocal, ndef: self.ndef })
+    }
 }
 
 /// The chunks of a stage that has no symbols.
@@ -245,15 +255,9 @@ impl SymtabBuilder {
         Ok(())
     }
 
-    fn write_imports(
-        &mut self,
-        imports: &[NameId],
-        import_ordinals: &FxHashMap<NameId, DylibOrdinal>,
-        weak_imports: &FxHashSet<NameId>,
-        weak_def_imports: &FxHashSet<NameId>,
-        names: &NameTable,
-    ) -> Result<FxHashMap<NameId, OutputSymbolId>> {
-        let mut import_index = FxHashMap::default();
+    fn write_imports(&mut self, imports: ImportedSymbols<'_>, names: &NameTable) -> Result<NameMap<OutputSymbolId>> {
+        let ImportedSymbols { names: imports, ordinals: import_ordinals, weak, weak_definitions } = imports;
+        let mut import_index = NameMap::default();
         for &name in imports {
             let bytes = &names[name];
             let n_strx = bald_macho_strtab::append(&mut self.strtab, bytes)?;
@@ -276,8 +280,8 @@ impl SymtabBuilder {
                 n_type: N_UNDF | N_EXT,
                 n_sect: 0,
                 n_desc: (ordinal << 8)
-                    | if weak_imports.contains(&name) { N_WEAK_REF } else { 0 }
-                    | if weak_def_imports.contains(&name) { 0x80 } else { 0 },
+                    | if weak.contains(&name) { N_WEAK_REF } else { 0 }
+                    | if weak_definitions.contains(&name) { 0x80 } else { 0 },
                 n_value: 0,
             });
         }
@@ -355,14 +359,16 @@ mod tests {
     #[test]
     fn import_ordinals_past_the_n_desc_byte_are_dynamic_lookup() {
         let mut names = NameTable::default();
-        let ids: Vec<NameId> = [b"_a".as_slice(), b"_b", b"_c", b"_d", b"_e"]
+        let ids: Vec<_> = [b"_a".as_slice(), b"_b", b"_c", b"_d", b"_e"]
             .into_iter()
             .map(|name| names.intern_unchecked(name))
             .collect();
-        let ordinals: FxHashMap<NameId, DylibOrdinal> =
+        let ordinals: NameMap<DylibOrdinal> =
             ids.iter().zip([1, 0xfd, 0xfe, 0xff, 0x100]).map(|(&id, raw)| (id, DylibOrdinal::from_raw(raw))).collect();
         let mut builder = SymtabBuilder { nlists: Vec::new(), strtab: vec![0] };
-        builder.write_imports(&ids, &ordinals, &FxHashSet::default(), &FxHashSet::default(), &names).unwrap();
+        let none = NameSet::default();
+        let imports = ImportedSymbols { names: &ids, ordinals: &ordinals, weak: &none, weak_definitions: &none };
+        builder.write_imports(imports, &names).unwrap();
         let descs: Vec<u16> = builder.nlists.iter().map(|n| n.n_desc).collect();
         assert_eq!(descs, [0x0100, 0xfd00, 0xfe00, 0xfe00, 0xfe00]);
     }

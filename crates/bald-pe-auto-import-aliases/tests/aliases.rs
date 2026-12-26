@@ -29,8 +29,8 @@ fn generated_aliases_preserve_exact_names_and_weak_fallback_records() {
             let weak = SymbolId::from_u32((3 * index + 1) as u32);
             let (fallback, search) = parsed.weak_external(weak).unwrap();
             assert_eq!(search, 3);
-            assert_eq!(parsed.symbol_name(&parsed.symbols[weak.index()]), source);
-            assert_eq!(parsed.symbol_name(&parsed.symbols[fallback.index()]), target);
+            assert_eq!(parsed.symbol_name(&parsed.symbols.at(weak.index())), source);
+            assert_eq!(parsed.symbol_name(&parsed.symbols.at(fallback.index())), target);
         }
     }
 }
@@ -112,7 +112,7 @@ fn reference_pointers_become_aliases_of_their_slots() {
         imported.iter().map(|name| ([b".refptr.", &name[..]].concat(), [b"__imp_", &name[..]].concat())).collect();
     assert!(aliases == expected);
     for i in 0..N {
-        let stub = &objects[0].symbols[2 * (N - 1 - i)];
+        let stub = &objects[0].symbols.at(2 * (N - 1 - i));
         assert_eq!(stub.section_number, if i % 3 == 0 { i as i32 + 1 } else { 0 });
         assert_eq!(objects[0].is_droppable_section(i), i % 3 != 0);
     }

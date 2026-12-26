@@ -77,7 +77,7 @@ pub fn collect<'a>(
         let object = &objects[oi];
         bald_pe_resolve_target::resolve_target(
             object,
-            object.symbols.get(reloc.symbol.index())?,
+            &object.symbols.get(reloc.symbol.index())?,
             reloc.symbol,
             &RelocTargetContext {
                 objects,

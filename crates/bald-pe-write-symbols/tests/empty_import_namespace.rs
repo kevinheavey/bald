@@ -1,5 +1,6 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_coff::CoffObject;
+use bald_coff_archive::ShortImport;
 use bald_pe_names::names::NameMap;
 use bald_pe_section_plan::SectionPlan;
 use bald_pe_write_plan::Placement;
@@ -45,8 +46,21 @@ fn object(security: bool, bad_relocation: bool) -> Vec<u8> {
     b
 }
 
-fn plan(bytes: &[u8], gc: bool, safe_seh: bool) -> anyhow::Result<(u64, usize, usize, usize)> {
+fn plan(bytes: &[u8], imported: bool, gc: bool, safe_seh: bool) -> anyhow::Result<(u64, usize, usize, usize)> {
     let objects = [CoffObject::parse("native.obj", bytes)?];
+    let import = ShortImport {
+        machine: 0x8664,
+        dll: "d.dll".into(),
+        name: "missing".into(),
+        import_name: "missing".into(),
+        import_type: 0,
+        name_type: 1,
+        direct_dll: false,
+        ordinal_or_hint: 0,
+        library: "provider".into(),
+        member: (0, 0),
+    };
+    let imports = if imported { vec![import] } else { Vec::new() };
     let defined = bald_test_support_par::par(|par| NameMap::from_groups(par, &[], |_, _| {}));
     let mut sections = SectionPlan {
         script_outputs: Vec::new(),
@@ -72,12 +86,13 @@ fn plan(bytes: &[u8], gc: bool, safe_seh: bool) -> anyhow::Result<(u64, usize, u
         traditional_import: None,
         warnings: vec![],
         deferred_merges: vec![],
+        guard_names: None,
     };
     bald_test_support_par::par(|par| {
         imports::plan(
             par,
             &objects,
-            (&[], (&[], false), 0x8664, safe_seh, false, None, gc, (false, false)),
+            (&imports, (&[], false), 0x8664, safe_seh, false, None, gc, (false, false)),
             &mut sections,
             &defined,
             &FxHashMap::default(),
@@ -90,7 +105,7 @@ fn plan(bytes: &[u8], gc: bool, safe_seh: bool) -> anyhow::Result<(u64, usize, u
 
 #[test]
 fn noref_native_object_and_aux_symbols_need_no_import_table() {
-    let result = plan(&object(false, false), false, false).unwrap();
+    let result = plan(&object(false, false), false, false, false).unwrap();
     assert_eq!(result, (0, 0, 0, 0));
 }
 
@@ -98,7 +113,8 @@ fn noref_native_object_and_aux_symbols_need_no_import_table() {
 fn empty_import_namespace_ignores_invalid_security_but_checks_gc_relocations() {
     // Malformed security indices do not select imports. The security planner
     // reports their warnings separately, as lld-link does.
-    assert_eq!(plan(&object(true, false), false, true).unwrap(), (0, 0, 0, 0));
-    let relocation = plan(&object(false, true), true, false).err().unwrap();
+    assert_eq!(plan(&object(true, false), false, false, true).unwrap(), (0, 0, 0, 0));
+    // The relocations are read where an import may be needed.
+    let relocation = plan(&object(false, true), true, true, false).err().unwrap();
     assert!(relocation.to_string().contains("relocation names symbol"));
 }

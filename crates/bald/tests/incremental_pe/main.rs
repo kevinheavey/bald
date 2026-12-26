@@ -38,10 +38,13 @@ mod permission_variants_and_pdb_globals;
 mod provider_index;
 mod provider_proof;
 mod pseudo_labels;
+mod raw_dylib;
 mod repartitioned_units;
 mod replaced_contribution_metadata;
 mod restored_generation_state;
 mod retired_imports;
+#[cfg(target_os = "linux")]
+mod running_images;
 mod runtime_lists;
 mod section_relative_entries;
 mod selection_order;

@@ -332,6 +332,12 @@ fn a_long_chain_of_members_is_pulled() {
     assert_eq!(pulled(&needs, &(0..count).collect::<Vec<_>>()).len(), count);
 }
 
+fn defined_names(objects: &[(usize, CoffObject<'_>)], index: usize) -> Vec<u128> {
+    let object = &objects.iter().find(|(at, _)| *at == index).unwrap().1;
+    let defined = object.symbols.iter().filter(|symbol| symbol.section_number != 0);
+    defined.map(|symbol| name_key(object.symbol_name(&symbol))).collect()
+}
+
 /// The slots of names that objects gave up, against a search of every object for each name.
 #[test]
 fn given_up_names_find_the_first_slot_at_their_address() {
@@ -373,8 +379,13 @@ fn given_up_names_find_the_first_slot_at_their_address() {
             defines.iter().enumerate().map(|(i, body)| (i, CoffObject::parse("changed.obj", body).unwrap())).collect();
         random.shuffle(&mut objects);
         // What the names resolve to is not told, so none is movable.
-        let (plain, comdats, _) = bald_test_support_par::par(|par| given_up(par, &state, &objects));
+        let (plain, comdats, _, gave_up) = bald_test_support_par::par(|par| given_up(par, &state, &objects));
         assert!(comdats.is_empty());
+        let lost = |&index: &usize| {
+            let defined: Vec<u128> = defined_names(&objects, index);
+            state.objects[index].detail.as_ref().unwrap().pinned.iter().any(|pin| !defined.contains(&pin.key))
+        };
+        assert_eq!(gave_up, objects.iter().map(|(index, _)| *index).filter(lost).collect::<Vec<_>>());
         let mut expected = Vec::new();
         for (key, pin) in &plain {
             let first = objects.iter().find_map(|(index, _)| {

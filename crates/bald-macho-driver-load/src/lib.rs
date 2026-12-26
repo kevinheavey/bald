@@ -4,6 +4,7 @@ use bald_args_diagnostics::input_errors::{self, fail_on_all};
 use bald_input_load::{InputContext, mmap_input_meta};
 use bald_input_storage::par_collect_ok;
 use bald_llvm_lto::native::NativeInput;
+use bald_macho_archive_tentative::{ROUNDS, load_overrides};
 use bald_macho_core::Arch;
 use bald_macho_driver_archive::{extract_archive_members_in, load_archive};
 use bald_macho_driver_lto::run_lto;
@@ -215,6 +216,7 @@ pub fn load<'link>(
         let positions: Vec<_> = (state.archive_members.iter().zip(preceding.iter().flatten()))
             .map(|(member, &dylibs)| (member.data().as_ptr(), dylibs))
             .collect();
+        let positions = std::cell::LazyCell::new(|| positions.into_iter().rev().collect::<FxHashMap<_, _>>());
         // The exporters are mapped beside the start of extraction, which
         // asks about them only once every member's definitions are numbered.
         let parsed = bald_par::Once::new();
@@ -234,15 +236,18 @@ pub fn load<'link>(
             let _ = first.set(parsed.get_or_init(|| dylibs).first_exporters(inputs));
             Ok(())
         };
-        // A member is not loaded for a name a dylib before its archive exports.
-        let shadowed = |member: usize, name: &[u8]| {
-            let before = preceding.as_ref().and_then(|p| p.get(member)).copied();
-            loader_names.contains(name)
-                || (first.get().and_then(|first: &FxHashMap<&[u8], usize>| first.get(name)))
-                    .is_some_and(|&dylib| before.is_some_and(|n| dylib < n))
-        };
         let order = state.input_order.as_deref();
-        let mut extract = |objects: &mut Vec<_>, members| {
+        let mut extract = |objects: &mut Vec<_>, members: Vec<ArchiveMember<'link>>| {
+            // Later calls get the members that are left.
+            let left = (preceding.as_ref().filter(|all| all.len() != members.len()))
+                .map(|_| members.iter().map(|member| positions[&member.data().as_ptr()]).collect::<Vec<_>>());
+            let before = left.as_ref().or(preceding.as_ref());
+            // A member is not loaded for a name a dylib before its archive exports.
+            let shadowed = |member: usize, name: &[u8]| {
+                loader_names.contains(name)
+                    || (first.get().and_then(|first: &FxHashMap<&[u8], usize>| first.get(name)))
+                        .is_some_and(|dylib| before.and_then(|all| all.get(member)).is_some_and(|n| dylib < n))
+            };
             extract_archive_members_in(
                 par,
                 objects,
@@ -258,7 +263,7 @@ pub fn load<'link>(
             )
         };
         let remaining = extract(objects, std::mem::take(&mut state.archive_members))?;
-        state.archive_members = bald_macho_archive_tentative::load_overrides(par, objects, remaining, &mut extract)?;
+        state.archive_members = load_overrides(par, objects, remaining, (order, ROUNDS), &mut extract)?;
         // The members just loaded may name libraries of their own. What
         // those archives or force-loaded objects add is then resolved too.
         let before =
@@ -271,7 +276,6 @@ pub fn load<'link>(
         }
         explicit_members = before.1;
         if !positions.is_empty() {
-            let positions: FxHashMap<_, _> = positions.into_iter().rev().collect();
             preceding_members = Some(
                 state.archive_members[..explicit_members]
                     .iter()

@@ -1,5 +1,6 @@
 """What can differ between two linkers' files for the same inputs and matters when they are loaded or debugged."""
 
+import ast
 from collections import Counter
 import hashlib
 import importlib.util
@@ -101,14 +102,32 @@ def references(path):
     return {symbol["name"] for symbol in history.symbols(Elf(Path(path).read_bytes())) if symbol["name"].startswith("DW.ref.")}
 
 
-def difference(ours, theirs):
+def shared(path):
+    """The names of functions that have an address in common with another one."""
+    places = {}
+    for symbol in history.symbols(Elf(Path(path).read_bytes())):
+        if symbol["type"] == 2 and symbol["shndx"]:
+            places.setdefault(symbol["value"], set()).add(symbol["name"])
+    return set().union(*(names for names in places.values() if len(names) > 1))
+
+
+def difference(ours, theirs, folded=False):
     """For each kind of fact that differs in a way that matters, what our file lacks and what it adds."""
+    # With --icf, LLD folds functions with the same code but other unwind records, and keeps one of these. Bald does not fold them.
+    several = shared(ours) | shared(theirs) if folded else ()
     # LLD also keeps the exception tables of functions that it drops, with the imports of the types that these would catch.
     types = references(theirs)-references(ours)
+    elf = Elf(Path(theirs).read_bytes())
+    library = elf.type == 3 and not elf.entry
     ours, theirs = view(ours), view(theirs)
+    if folded:
+        for facts in (ours, theirs):
+            facts["unwinding"] = Counter({row: count for row, count in facts.get("unwinding", {}).items() if ast.literal_eval(row)[0] not in several})
     # LLD keeps the personality routine that unwind records name, and all that it calls, also where no kept function has such
     # a record. In a Rust library that exports nothing this is most of the file, with its imports and thread-locals.
     unused = any("'rust_eh_personality'" in row for row in theirs.get("unwinding", ())) and not any("'rust_eh_personality'" in row for row in ours.get("unwinding", ()))
+    # Without a symbol table the routine has no name.
+    unused = unused or library and not any(facts.get(kind) for facts in (ours, theirs) for kind in ("export", "global"))
     for kind in sorted(ours.keys() | theirs.keys()):
         lacks, adds = theirs.get(kind, Counter())-ours.get(kind, Counter()), ours.get(kind, Counter())-theirs.get(kind, Counter())
         if not lacks and kind in ("global", "unwinding"):

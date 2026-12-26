@@ -36,6 +36,22 @@ pub struct Inputs<'r, 'a> {
 }
 
 impl Inputs<'_, '_> {
+    /// Whether `name`, defined as `def`, is the pointer lld-link mode makes
+    /// for an `__imp_X` of the link's own X, and not another definition:
+    /// `/ALTERNATENAME:__imp_X=Y` with a COMMON Y has no input symbol either.
+    pub fn is_local_import(&self, name: &[u8], def: &Def) -> bool {
+        if !name.starts_with(b"__imp_")
+            || def.source().is_some()
+            || self.import_thunks.get::<[u8]>(name) == Some(&def.rva)
+        {
+            return false;
+        }
+        let (weak, alternate) = (&self.prepared.coff_weak_by_source, &self.prepared.alternate_by_source);
+        let next = |name: &&[u8]| weak.get(*name).or_else(|| alternate.get(*name)).copied();
+        !(std::iter::successors(next(&name), next).take(weak.len() + alternate.len()))
+            .any(|target| self.definitions.get(target).is_some_and(|target| target.rva == def.rva))
+    }
+
     /// Unknown GNU partial-link bindings must not masquerade as the valid
     /// absolute u64::MAX in a retained patch. Gone requires fresh resolution.
     pub fn absolute(&self, name: &[u8], value: u64) -> bald_pe_incr_model::Resolved {

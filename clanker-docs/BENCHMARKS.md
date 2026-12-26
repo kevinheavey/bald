@@ -768,6 +768,46 @@ A separate 2026-12-03 check on the larger Bald 1.0.0 debug build is not in the t
 Medians of 5 runs were 1.09 s for Bald, 1.44 s for Apple `ld` and 2.61 s
 for `ld64.lld`, and every output ran.
 
+#### Mach-O links on Linux against Mold 3.1
+
+2026-12-26, AMD EPYC 9454P (48 cores, 96 threads, Linux 6.8, ext4). Bald is the
+plain release build of `f5e9a4ad6f`, and Mold is the 3.1.0 release's
+`ld64.mold`. The links are the captures above and three more, with warm inputs
+and a new output each time; medians of 15 interleaved rounds. The numbers are
+Mold's time divided by Bald's, with Bald's cache and incremental layout off
+except in the last column.
+
+| Program | Bald | Default threads | 16 | 8 | 4 | 2 | 1 | Default threads, Bald's default cache |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| clang 21 | 125 ms | 2.00 | 1.54 | 1.45 | 1.40 | 1.20 | 1.09 | 1.91 |
+| lld 21 | 87 ms | 2.13 | 1.49 | 1.41 | 1.39 | 1.21 | 1.10 | 2.02 |
+| opt 21 | 79 ms | 2.18 | 1.55 | 1.42 | 1.37 | 1.23 | 1.11 | 2.04 |
+| libLLVM.dylib 21 | 88 ms | 2.38 | 1.68 | 1.63 | 1.52 | 1.27 | 1.10 | 2.24 |
+| swift-format, release | 63 ms | 2.64 | 1.52 | 1.56 | 1.52 | 1.36 | 1.20 | 2.51 |
+| ruff, debug | 83 ms | 2.48 | 1.88 | 1.85 | 1.74 | 1.41 | 1.26 | 2.38 |
+| ruff, release | 63 ms | 2.45 | 1.63 | 1.59 | 1.58 | 1.38 | 1.20 | 2.46 |
+| typst, debug | 126 ms | 2.35 | 1.85 | 1.84 | 1.75 | 1.41 | 1.31 | 2.31 |
+| typst, release | 59 ms | 2.87 | 2.00 | 1.76 | 1.72 | 1.45 | 1.29 | 2.62 |
+| rust-analyzer, debug | 160 ms | 2.81 | 2.48 | 2.11 | 1.93 | 1.53 | 1.40 | 2.68 |
+| rust-analyzer, release | 65 ms | 2.84 | 2.11 | 2.05 | 1.91 | 1.45 | 1.33 | 2.85 |
+| ripgrep, debug | 44 ms | 2.77 | 1.40 | 1.40 | 1.43 | 1.32 | 1.24 | 2.58 |
+| ripgrep, release | 24 ms | 3.65 | 1.77 | 1.64 | 1.50 | 1.37 | 1.19 | 3.27 |
+| clang-tblgen 21 | 18 ms | 3.36 | 1.44 | 1.33 | 1.25 | 1.20 | 1.18 | 3.13 |
+| llvm-tblgen 21 | 16 ms | 4.83 | 1.49 | 1.43 | 1.42 | 1.39 | 1.20 | 4.47 |
+| Bald 1.0.0, debug | 526 ms | 2.20 | 2.16 | 1.88 | 1.54 | 1.20 | 1.18 | 2.00 |
+| Geometric mean | | 2.68 | 1.73 | 1.63 | 1.55 | 1.33 | 1.21 | 2.53 |
+
+Six small programs (OpenSSL, SQLite, Zstandard, Swift, Objective-C and C++
+threads) at default threads have a geometric mean of 3.89.
+
+- Mold is slower with its default count on this host than with 16 threads. Bald's
+  default against the best of Mold's times at any of these counts is
+  1.08 to 2.55, with a geometric mean of 1.68.
+- With one thread only three programs reach 1.3, and with two, six stay below
+  it: the LLVM links but llvm-tblgen, and the Bald debug build. The time is spread over all stages.
+- The default cache costs small links 1 to 3 ms. With 4 threads that leaves
+  clang-tblgen, llvm-tblgen and ripgrep's release build at 1.14 to 1.29.
+
 ### ELF cross-links on macOS
 
 On the M4 (2026-10-13), across static, PIE and shared synthetic x86-64 and
@@ -1161,6 +1201,24 @@ Its other links were counted again on a third of the programs and are as above.
 It includes `dc605b9f35`: by default a first Wasm link leaves no room for
 patches (-25%, and the output a third smaller), and the second one is a full
 link which does.
+
+The generated programs were counted again for `7ac82222b2`, after the third review
+on 25 December, against the same `0436a4e432` and with the same machine and options.
+The changes of ELF, Wasm and Mach-O links are within 2 points of those in the table
+above, and no edit that was patched before links in full. Cold PE and MinGW links
+of 300 objects take 14 and 17% more instructions than at `c54505df23`:
+
+| Link | Cold | First `--incremental` | Edit of a body |
+|---|---:|---:|---:|
+| PE MSVC style, 20 objects | 4.7 -> 5.0 (+4.4%) | 18.6 -> 18.4 (-1.2%) | 6.4 -> 6.5 (+2.1%) |
+| PE MSVC style, 300, `/debug` | 418.1 -> 450.3 (+7.7%) | 874.8 -> 961.2 (+9.9%) | 79.3 -> 74.5 (-6.1%) |
+| MinGW, 20 objects | 7.1 -> 8.2 (+15.4%) | 22.6 -> 25.4 (+12.4%) | 7.8 -> 7.6 (-2.3%) |
+| MinGW, 300, `-g` | 373.2 -> 412.5 (+10.5%) | 1,251 -> 1,366 (+9.3%) | 1,268 -> 94.6 (-92.5%) |
+
+That came before `f395376f90`, whose cold links count the same as now (within 0.1%).
+It was not bisected. Two commits in that range, `3dd0ee6ed5` and `f5c188157c`, may be
+the cause: they changed how PE links are planned, and report shorter times for large
+programs.
 
 What cost time, what was made faster and what stays is in
 [performance-notes.md](performance-notes.md#slowdowns-of-the-audits-of-23-to-25-december-4-core-cloud-vm-2026-12-25).

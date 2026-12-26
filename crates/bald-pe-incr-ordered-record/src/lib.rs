@@ -99,14 +99,14 @@ pub fn record(
                         targets[row.ordinal as usize] = Some((id, at));
                     }
                 }
-                for symbol in &object.symbols {
+                for symbol in object.symbols.iter() {
                     if symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
                         && symbol.section_number > 0
                         && let Some((id, at)) = targets[symbol.section_number as usize - 1]
                     {
                         capture.rows[id][at]
                             .definitions
-                            .push((bald_pe_incr_ordered_state::symbol_key(object.symbol_name(symbol)), symbol.value));
+                            .push((bald_pe_incr_ordered_state::symbol_key(object.symbol_name(&symbol)), symbol.value));
                     }
                 }
                 for section in bald_pe_incr_refs::policy::private_uses(object, |section| targets[section].is_some()) {

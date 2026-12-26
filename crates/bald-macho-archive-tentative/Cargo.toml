@@ -19,5 +19,9 @@ bald-par.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
 
+[dev-dependencies]
+bald-macho-driver-archive.workspace = true
+bald-test-support-par.workspace = true
+
 [lints]
 workspace = true

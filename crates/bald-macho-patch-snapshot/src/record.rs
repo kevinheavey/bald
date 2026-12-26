@@ -27,24 +27,24 @@ pub struct PatchSource<'link> {
 pub struct IncrementalSource<'link> {
     pub island_growth: FxHashMap<AtomId, u64>,
     pub lto_facts: bald_macho_core::LtoFacts,
-    pub weak_dylib_imports: FxHashSet<bald_macho_names::NameId>,
+    pub weak_dylib_imports: bald_macho_name_map::NameSet,
     pub has_weak_exports: bool,
     pub dead_strip: bool,
     pub optional_dylibs: Vec<u32>,
     /// The install names of the dylibs dropped as unused.
     pub left_out_dylibs: Vec<String>,
     /// What a dropped dylib exported and no kept one does.
-    pub left_out_exports: FxHashSet<bald_macho_names::NameId>,
+    pub left_out_exports: bald_macho_name_map::NameSet,
     pub has_weak_dylib_exports: bool,
     pub has_weak_rust_dylib_exports: bool,
     pub names: bald_macho_names::NameTable<'link>,
     pub object_names: bald_macho_names::ObjectNames,
-    pub globals: FxHashMap<bald_macho_names::NameId, bald_macho_core::Def>,
+    pub globals: bald_macho_name_map::NameMap<bald_macho_core::Def>,
     /// The output sections, without their atom lists.
     pub sections: Vec<bald_macho_core::OutSec>,
     pub imports: bald_macho_core::Imports,
-    pub import_ordinal: FxHashMap<bald_macho_names::NameId, bald_macho_ids::DylibOrdinal>,
-    pub weak_imports: FxHashSet<bald_macho_names::NameId>,
+    pub import_ordinal: bald_macho_name_map::NameMap<bald_macho_ids::DylibOrdinal>,
+    pub weak_imports: bald_macho_name_map::NameSet,
 }
 
 impl<'link> PatchSource<'link> {
@@ -129,7 +129,7 @@ pub fn record(
         same.then_some(found)
     };
     let folded: FxHashSet<AtomId> =
-        (linked.folds.iter()).flat_map(|(&atom, &representative)| [atom, representative]).collect();
+        (linked.folds.iter()).flat_map(|(atom, representative)| [atom, representative]).collect();
     let member = |name: &str, member: String, data: &[u8], archive: Option<&[u8]>| -> MemberRecord {
         let mut providers = Providers::default();
         let kind = match linked_as(name, data, archive) {
@@ -204,14 +204,14 @@ pub fn selection_digest(name: &str, data: &[u8], mut providers: Option<&mut Prov
             for (defined, data) in symbols.defined.into_iter().zip(symbols.data) {
                 // Only data overrides a common that a loaded object declares.
                 add(if data { b"D" } else { b"T" });
-                let provider = add(defined);
+                let provider = add(defined.bytes());
                 if let Some(providers) = providers.as_mut() {
                     providers.push(provider);
                 }
             }
             for undefined in symbols.undefined {
                 add(b"U");
-                add(undefined);
+                add(undefined.bytes());
             }
         }
         // Unusual layouts: every external symbol, as the full parser reads it.

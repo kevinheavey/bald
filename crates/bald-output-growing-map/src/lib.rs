@@ -60,6 +60,10 @@ pub struct EarlyMap {
 impl EarlyMap {
     /// Map `file`, a fresh empty output, or give it back when that fails.
     pub fn new(file: std::fs::File) -> Result<Self, std::fs::File> {
+        // A device could map without being a file to size (`/dev/zero`).
+        if !file.metadata().is_ok_and(|metadata| metadata.is_file()) {
+            return Err(file);
+        }
         let Ok(map) = memmap2::MmapOptions::new().len(SPAN).map_raw(&file) else {
             return Err(file);
         };
@@ -77,6 +81,10 @@ impl EarlyMap {
             helpers: Vec::new(),
             faulted: Arc::default(),
         })
+    }
+
+    pub fn file(&self) -> &std::fs::File {
+        &self.file
     }
 
     /// The file is at least `lower` bytes: fault in the pages up to there on

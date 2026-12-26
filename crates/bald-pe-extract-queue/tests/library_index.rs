@@ -1,5 +1,6 @@
 use bald_archive_extract::Frontier;
-use bald_pe_extract_queue::{Parsed, Stage, Step, Walk, outcome_differs, walk, walk_with_optional};
+use bald_pe_extract_queue::{Stage, Walk, outcome_differs, walk, walk_with_optional};
+use bald_pe_extract_steps::{Parsed, Step};
 use bald_pe_extract_types::{ArchiveSymbols, CachedArchive};
 use bald_pe_library_index::{LibraryIndex, library_index};
 use std::sync::Arc;

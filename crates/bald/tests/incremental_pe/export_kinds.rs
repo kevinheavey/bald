@@ -79,15 +79,18 @@ fn an_import_library_carries_an_excluded_module_as_edited() {
     for value in 1..4 {
         let source = format!(".text\n.globl carried\ncarried: movl ${value}, %eax\nret\n");
         let edited = t.assemble("edited.s", triple, &source);
-        let module = edited.to_str().unwrap();
+        // The option's list is split at colons too, as after a drive letter.
+        let module = format!("../{}", edited.file_name().unwrap().to_str().unwrap());
+        assert_eq!(edited.parent(), t.path("warm").parent());
         let libraries = ["warm", "fresh"].map(|name| {
             let directory = t.path(name);
             std::fs::create_dir_all(&directory).unwrap();
             let output = command_in(bald_executable(), &directory)
                 .args(["-flavor", "ld.bfd", "--no-fork", "--incremental", "-m", "i386pep", "-shared"])
-                .args(["-e", "entry", "--export-all-symbols", "--exclude-modules-for-implib", module])
+                .args(["-e", "entry", "--export-all-symbols", "--exclude-modules-for-implib", &module])
                 .args(["--out-implib", "app.lib", "-o", "app.dll"])
-                .args([&entry, &edited])
+                .arg(&entry)
+                .arg(&module)
                 .env("BALD_CACHE", if name == "warm" { cache.as_os_str() } else { "0".as_ref() })
                 .output()
                 .unwrap();

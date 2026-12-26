@@ -10,7 +10,8 @@
 
 use bald_macho_ids::{InputSymbolId, Naming, ObjectId, SymbolId};
 use bald_macho_input::MachoObject;
-use bald_macho_names::{NameId, ObjectNames};
+use bald_macho_name_map::NameSet;
+use bald_macho_names::ObjectNames;
 use rustc_hash::FxHashSet;
 
 /// The symbols an object's table lists, or None without a usable table. A
@@ -28,8 +29,8 @@ fn table(obj: &MachoObject) -> Option<Vec<SymbolId>> {
         .collect()
 }
 
-pub(crate) fn significant_names(objects: &[MachoObject], object_names: &ObjectNames) -> FxHashSet<NameId> {
-    let mut names = FxHashSet::default();
+pub(crate) fn significant_names(objects: &[MachoObject], object_names: &ObjectNames) -> NameSet {
+    let mut names = NameSet::default();
     for (oi, obj) in objects.iter().enumerate() {
         let oi = ObjectId::from_usize_unchecked(oi);
         let name = |id: SymbolId| object_names.get(InputSymbolId::new(oi, id));
@@ -51,7 +52,7 @@ pub(crate) fn insignificant_atoms(
     obj: &MachoObject,
     oi: ObjectId,
     object_names: &ObjectNames,
-    significant: &FxHashSet<NameId>,
+    significant: &NameSet,
 ) -> Option<Vec<bool>> {
     let listed = table(obj)?;
     let listed: FxHashSet<usize> = listed.into_iter().map(SymbolId::index).collect();

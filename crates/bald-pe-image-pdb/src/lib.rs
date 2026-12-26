@@ -79,7 +79,7 @@ pub struct PdbOutput<'a> {
     /// For an incremental link, per object, each input contribution's
     /// section, data CRC and where the PDB's DBI stream keeps that CRC
     /// (`bald_pdb_dbi::crc_positions`).
-    pub crcs: Vec<Vec<(usize, u32, [usize; 2])>>,
+    pub crcs: Vec<Vec<bald_pdb_model::SectionCrc>>,
 }
 
 /// An incremental link's module type states and use-count tables
@@ -103,6 +103,11 @@ impl PdbRecord<'_> {
             }
         }
         states
+    }
+
+    /// Free what the PDB was written from, once nothing waits for that.
+    pub fn free_streams(&mut self) {
+        self.tables.streams.take();
     }
 
     /// The use-count tables an incremental link keeps for re-placing patches.
@@ -353,18 +358,16 @@ pub fn pdb<'a>(
     let mut crcs = vec![Vec::new(); objects.len()];
     if !written.crc_positions.is_empty() {
         ensure!(written.crc_positions.len() == contributions.len(), "PDB contributions out of step");
-        let found: Vec<Vec<(usize, u32, [usize; 2])>> = par
+        let found: Vec<Vec<bald_pdb_model::SectionCrc>> = par
             .iter(&pdb_objects)
             .zip(&starts)
             .map(|(&object, &start)| {
-                let mut at = start;
-                let sections = prepared.placements[object].kept().map(|(index, _)| index);
-                (sections.filter(|&index| contributes(object, index)))
-                    .map(|index| {
-                        at += 1;
-                        (index, contributions[at - 1].data_crc, written.crc_positions[at - 1])
-                    })
-                    .collect()
+                let kept = prepared.placements[object].kept();
+                let mut crcs = Vec::with_capacity(kept.clone().count());
+                let rows = contributions[start..].iter().zip(&written.crc_positions[start..]);
+                let sections = kept.map(|(index, _)| index).filter(|&index| contributes(object, index));
+                crcs.extend(sections.zip(rows).map(|(index, (row, &at))| (index as u32, row.data_crc, at)));
+                crcs
             })
             .collect();
         for (&object, found) in pdb_objects.iter().zip(found) {
@@ -454,9 +457,9 @@ fn import_publics(
             .definitions
             .get(name)
             .and_then(|definition| definition.source())
-            .map(|(object, symbol)| (&objects[object], &objects[object].symbols[symbol]));
+            .map(|(object, symbol)| (&objects[object], objects[object].symbols.at(symbol)));
         // Strong definitions already have a module public under this spelling.
-        if source.is_some_and(|(object, symbol)| object.symbol_name(symbol) == name) {
+        if source.is_some_and(|(object, symbol)| object.symbol_name(&symbol) == name) {
             continue;
         }
         let Ok(target) = bald_pe_resolve_target::resolve_name(name, &context, || None) else {

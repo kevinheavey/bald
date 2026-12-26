@@ -33,8 +33,8 @@ fn aliases_in_ec_link<'a>(objects: &'a [CoffObject<'a>]) -> Vec<(&'a [u8], &'a [
     let mut functions: FxHashMap<Vec<u8>, &'a [u8]> = FxHashMap::default();
     let mut patchable: FxHashMap<Vec<u8>, &'a [u8]> = FxHashMap::default();
     for object in objects.iter().filter(|object| is_arm64ec(object.header.machine)) {
-        for symbol in object.symbols.iter().filter(|symbol| defined(symbol)) {
-            let name = object.symbol_name(symbol);
+        for symbol in object.symbols.iter().filter(defined) {
+            let name = object.symbol_name(&symbol);
             if let Some(function) = name.strip_suffix(HP_TARGET) {
                 patchable.entry([EXPORT_THUNK, function].concat()).or_insert(name);
             } else if bald_pe_arm64ec_names::is_mangled(name)
@@ -51,11 +51,11 @@ fn aliases_in_ec_link<'a>(objects: &'a [CoffObject<'a>]) -> Vec<(&'a [u8], &'a [
     let mut seen = rustc_hash::FxHashSet::default();
     for object in objects {
         let x64 = object.header.machine == IMAGE_FILE_MACHINE_AMD64;
-        for symbol in &object.symbols {
+        for symbol in object.symbols.iter() {
             if symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL || symbol.section_number != 0 || symbol.value != 0 {
                 continue;
             }
-            let name = object.symbol_name(symbol);
+            let name = object.symbol_name(&symbol);
             let target = if name.starts_with(EXPORT_THUNK) {
                 patchable.get(name)
             } else if x64 {

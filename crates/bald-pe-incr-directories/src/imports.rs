@@ -93,7 +93,7 @@ pub fn bind(
                 if symbol.section_number != 0 || symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL {
                     continue;
                 }
-                let name = object.symbol_name(symbol);
+                let name = object.symbol_name(&symbol);
                 if state.resolve(name).is_some() || wanted.iter().any(|(n, _)| n == name) {
                     continue;
                 }

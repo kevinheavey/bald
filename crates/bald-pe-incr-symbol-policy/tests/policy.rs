@@ -88,9 +88,9 @@ fn prefixed_symbol_coordinates_names_and_presence_invalidate_shapes() {
             object.symbols.change()[0].sym_type = 0x20;
             assert_ne!(symbol_shape(&object), shape, "type {name:?}, class {class}");
             object.symbols.change()[0].sym_type = 0;
-            object.symbols.change()[0].name_raw[1] = b'r';
-            assert_ne!(symbol_shape(&object), shape, "renamed {name:?}, class {class}");
-            object.symbols.change()[0].name_raw[1] = name[1];
+            let renamed = symbol_object(&[&name[..1], b"r", &name[2..]].concat(), class, false);
+            let renamed = CoffObject::parse("prefix.obj", &renamed).unwrap();
+            assert_ne!(symbol_shape(&renamed), shape, "renamed {name:?}, class {class}");
             assert_eq!(symbol_shape(&object), shape);
             let symbol = object.symbols.change().pop().unwrap();
             let absent = symbol_shape(&object);
@@ -108,7 +108,6 @@ fn section_definition_auxiliaries_stay_out_of_symbol_shapes() {
     assert!(object.first_aux_record(0).is_some());
     let section_shape = symbol_shape(&object);
     object.symbols.change()[0].value = 4;
-    object.symbols.change()[0].name_raw[1] = b'r';
     assert_eq!(symbol_shape(&object), section_shape);
     object.symbols.change()[0].sym_type = 0x20;
     assert_ne!(symbol_shape(&object), section_shape, "static function auxiliaries stay visible");

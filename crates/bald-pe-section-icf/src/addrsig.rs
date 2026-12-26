@@ -26,6 +26,7 @@ struct Scan<'a> {
     significant: Vec<u32>,
     aliases: Vec<(u32, u32)>,
     missing: Vec<&'a [u8]>,
+    error: Option<anyhow::Error>,
 }
 
 impl Scan<'_> {
@@ -50,7 +51,7 @@ fn scan<'a>(
     let mut missing = Vec::new();
     let mut id = |index: usize| {
         let known = ids.and_then(|ids| ids.get(index)).copied().filter(|&id| id != u32::MAX);
-        let name = || object.symbol_name(&object.symbols[index]);
+        let name = || object.symbol_name(&object.symbols.at(index));
         let known = known.or_else(|| names.and_then(|names| names.lookup(name())).map(|id| id as u32));
         known.unwrap_or_else(|| {
             missing.push(name());
@@ -59,7 +60,7 @@ fn scan<'a>(
     };
     let missing_section = || format!("{}: COFF symbol names a missing section during safe ICF", object.name);
     let mut mark = |out: &mut Scan<'a>, index: usize| {
-        let symbol = &object.symbols[index];
+        let symbol = &object.symbols.at(index);
         if symbol.section_number > 0 {
             let section = out.unique.get_mut(symbol.section_number as usize - 1);
             *section.with_context(missing_section)?.get_mut() = true;
@@ -195,11 +196,21 @@ fn keep_unique<'a>(
         |par| bald_coff_distinct_directives::alternate_names(par, objects),
         |par| {
             let scans = par.iter(objects).enumerate();
-            scans.map(|(oi, object)| scan(object, options, names, |si| matters(oi, si))).collect::<Vec<Result<_>>>()
+            let scans = scans.map(|(oi, object)| {
+                let failed = |error| Scan { error: Some(error), ..Scan::default() };
+                scan(object, options, names, |si| matters(oi, si)).unwrap_or_else(failed)
+            });
+            // Room for the command line's, below.
+            let mut all = Vec::with_capacity(objects.len() + 1);
+            scans.collect_into_vec(&mut all);
+            all
         },
     );
     let alternates = alternates?;
-    let mut scans = scans.into_iter().collect::<Result<Vec<Scan<'a>>>>()?;
+    let mut scans: Vec<Scan<'a>> = scans;
+    if let Some(error) = scans.iter_mut().find_map(|scan| scan.error.take()) {
+        return Err(error);
+    }
     // Command-line and directive names join as one more object's.
     let mut extra = Scan::default();
     let id = |extra: &mut Scan<'a>, name: &'a [u8]| {
@@ -279,7 +290,7 @@ fn keep_unique<'a>(
 pub fn constraints<'a>(
     par: &bald_par::Par,
     objects: &'a [CoffObject<'a>],
-    roles: &[Vec<Option<bald_pe_comdat::Comdat<'_>>>],
+    roles: &[Vec<Option<bald_pe_comdat::Comdat>>],
     kept: &[Vec<bool>],
     options: IcfOptions<'a>,
     names: Names<'_>,

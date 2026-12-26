@@ -78,7 +78,7 @@ pub fn attach_children(par: &bald_par::Par, nodes: &mut [Node], children: &[(u32
 pub fn children<'a>(
     par: &bald_par::Par,
     objects: &'a [CoffObject<'a>],
-    roles: &[Vec<Option<Comdat<'a>>>],
+    roles: &[Vec<Option<Comdat>>],
     kept: &[Vec<bool>],
     ids: &[Vec<CandidateId>],
     foldable: &Foldable<'_>,
@@ -141,7 +141,7 @@ pub struct References {
 pub fn resolve<'a>(
     par: &bald_par::Par,
     objects: &'a [CoffObject<'a>],
-    roles: &[Vec<Option<Comdat<'a>>>],
+    roles: &[Vec<Option<Comdat>>],
     kept: &[Vec<bool>],
     shared_definitions: Option<gc::Definitions<'a>>,
     (ids, nodes, children): (&[Vec<CandidateId>], &[Node], &[Child<'a>]),
@@ -165,7 +165,8 @@ pub fn resolve<'a>(
                 object
                     .symbols
                     .iter()
-                    .filter_map(|symbol| {
+                    .enumerate()
+                    .filter_map(|(index, symbol)| {
                         if symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL {
                             return None;
                         }
@@ -174,8 +175,7 @@ pub fn resolve<'a>(
                             // A section past the table is malformed input,
                             // which relocation resolution reports.
                             if !kept[oi].get(si).copied().unwrap_or(false)
-                                || roles[oi][si]
-                                    .is_some_and(|role| role.replaces_name_with(|| object.symbol_name(symbol)))
+                                || roles[oi][si].is_some_and(|role| role.replaces(object, index))
                                 || object.is_droppable_section(si)
                             {
                                 return None;
@@ -186,7 +186,7 @@ pub fn resolve<'a>(
                         } else {
                             return None;
                         };
-                        Some((object.symbol_name(symbol), target))
+                        Some((object.symbol_name(&symbol), target))
                     })
                     .collect()
             })
@@ -202,14 +202,15 @@ pub fn resolve<'a>(
     phase("pe-icf-definitions");
     // A command absolute replaces native bindings, and repeated values keep
     // their last definition. The COFF carrier's low word is never its identity.
-    let mut overrides_inputs = false;
-    if let Some(command) = objects.first().filter(|object| bald_coff_types::SyntheticObject::Defsym.is(&object.name)) {
+    // Collection may have forgotten the input's definition already.
+    let command = objects.first().filter(|object| bald_coff_types::SyntheticObject::Defsym.is(&object.name));
+    let overrides_inputs = command.is_some();
+    if let Some(command) = command {
         for (index, symbol) in command.symbols.iter().enumerate() {
-            let name = command.symbol_name(symbol);
+            let name = command.symbol_name(&symbol);
             let value = command_absolute_values.get(index).copied().unwrap_or(u64::from(symbol.value));
             let target = Target::Absolute(value);
             if definitions.get(name) != Some(&target) {
-                overrides_inputs |= matches!(definitions.get(name), Some(Target::Section(..) | Target::Candidate(..)));
                 definitions.insert(name, target);
             }
         }
@@ -243,7 +244,7 @@ pub fn resolve<'a>(
                     if symbol.section_number > 0 {
                         if overrides_inputs
                             && symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
-                            && let Some(target @ Target::Absolute(_)) = definitions.get(object.symbol_name(symbol))
+                            && let Some(target @ Target::Absolute(_)) = definitions.get(object.symbol_name(&symbol))
                         {
                             return *target;
                         }
@@ -265,7 +266,7 @@ pub fn resolve<'a>(
                                 roles[oi][si]
                             {
                                 if symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL
-                                    || !role.replaces_name_with(|| object.symbol_name(symbol))
+                                    || !role.replaces(object, symbol_id.index())
                                 {
                                     return section_target(ids, input, symbol.value);
                                 }
@@ -281,11 +282,12 @@ pub fn resolve<'a>(
                     {
                         return Target::Absolute(u64::from(symbol.value));
                     }
-                    let name = object.symbol_name(symbol);
                     let id = names.and_then(|ids| ids.get(symbol_id.index())).filter(|&&id| id != NONE);
-                    if let Some(&target) = definitions.get_at(id.map(|&id| id as usize), name) {
+                    if let Some(&target) = definitions.get_at(id.map(|&id| id as usize), || object.symbol_name(&symbol))
+                    {
                         return target;
                     }
+                    let name = object.symbol_name(&symbol);
                     // A weak name may have a different absolute fallback in each
                     // object, even when its external spelling is identical.
                     if let Some(fallback) =

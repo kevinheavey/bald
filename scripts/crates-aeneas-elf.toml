@@ -1620,7 +1620,7 @@ types = [
 ]
 functions = ["got.add_site"]
 cases = "GotTableCases"
-modules = { Straight = [], LoopRounds = [], FirstUses = [], SlotPlaces = [], LoopRun = [], AllPaths = [], MapLooks = [], GotLookup = ["get_exact"], GotAdds = ["add_exact"], GotRows = ["Holds.add"], GotStream = ["Holds.stream"], GotMerge = ["merged"], ParseRun = [], IfuncSlots = ["added", "marked", "stubs_shared", "one_address", "one_address_holds", "retained"], IfuncPlaces = ["shared"], IfuncShares = ["one_noted", "link_shares", "link_gathers"], ParseLoops = [], IfuncOrigins = ["definition_ok", "place_ok", "one_function"], OriginWitness = ["one_function_holds"], MergeWitness = ["merged_holds"], SharesWitness = ["link_holds"] }
+modules = { Straight = [], LoopRounds = [], FirstUses = [], SlotPlaces = [], LoopRun = [], AllPaths = [], MapLooks = [], GotLookup = ["get_exact"], GotAdds = ["add_exact"], GotRows = ["Holds.add"], GotStream = ["Holds.stream"], GotMerge = ["merged"], ParseRun = [], IfuncSlots = ["added", "marked", "stubs_shared", "one_address", "one_address_holds", "retained"], IfuncPlaces = ["shared", "shared_once"], IfuncShares = ["one_noted", "link_shares", "link_gathers"], ParseLoops = [], IfuncOrigins = ["definition_ok", "place_ok", "one_function"], OriginWitness = ["one_function_holds"], MergeWitness = ["merged_holds"], SharesWitness = ["link_holds"] }
 
 [layout-ifunc-aliases.models]
 "std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"

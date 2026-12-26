@@ -50,7 +50,7 @@ fn has_symbol<const DEFINED: bool>(name: &str, bytes: &[u8], matches: impl Fn(&[
         object.symbols.iter().any(|s| {
             s.storage_class == IMAGE_SYM_CLASS_EXTERNAL
                 && (s.section_number > 0) == DEFINED
-                && matches(object.symbol_name(s))
+                && matches(object.symbol_name(&s))
         })
     })
 }

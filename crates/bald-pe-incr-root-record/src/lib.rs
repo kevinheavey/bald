@@ -17,6 +17,8 @@ pub struct Inputs<'r, 'a> {
     pub image: &'r [u8],
     /// Whether the entry point, an export or a forced symbol names a name.
     pub rooted: &'r (dyn Fn(&[u8]) -> bool + Sync),
+    /// Whether a definition is a local import's pointer.
+    pub local_import: &'r (dyn Fn(&[u8], &bald_pe_write_plan::Def) -> bool + Sync),
 }
 use bald_pe_incr_ordered_state::symbol_key as name_key;
 use bald_pe_incr_roots::{Action, Root, Roots};
@@ -129,7 +131,7 @@ pub fn record(par: &bald_par::Par, inputs: &Inputs<'_, '_>, observed: &[(&[u8], 
     for &(name, def) in observed {
         if !direct
             && def.source().is_some_and(|(oi, si)| {
-                inputs.objects[oi].symbols[si].storage_class != bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
+                inputs.objects[oi].symbols.at(si).storage_class != bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
             })
         {
             sources.insert(name);
@@ -137,8 +139,7 @@ pub fn record(par: &bald_par::Par, inputs: &Inputs<'_, '_>, observed: &[(&[u8], 
         if let Some(candidate) = private::candidate(par, inputs, &mut keys, name, def) {
             candidates.push(candidate);
         }
-        if def.source().is_none()
-            && (inputs.import_thunks.get::<[u8]>(name) != Some(&def.rva))
+        if (inputs.local_import)(name, &def)
             && let Some(target) = name.strip_prefix(b"__imp_")
             && inputs.definitions.contains_key(target)
         {

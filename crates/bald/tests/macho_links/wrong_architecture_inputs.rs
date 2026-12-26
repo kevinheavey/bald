@@ -197,7 +197,7 @@ fn archives_for_another_architecture_are_warned_about_in_order() {
         assert!(output.status.success(), "{stderr}");
         let named: Vec<&str> = (stderr.lines())
             .filter_map(|line| line.split_once(" has architecture x86_64 which is incompatible"))
-            .map(|(before, _)| before.rsplit('/').next().unwrap())
+            .map(|(before, _)| before.rsplit(std::path::is_separator).next().unwrap())
             .collect();
         let expected: Vec<String> = (0..24).map(|index| format!("lib{index:02}.a")).collect();
         assert_eq!(named, expected, "{stderr}");

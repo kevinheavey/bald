@@ -10,6 +10,11 @@ use std::ffi::OsString;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
+/// Whether bald patches Mach-O outputs on this host: its driver has that on
+/// Unix alone. Elsewhere a changed input means a full link, whose output must
+/// pass the same checks.
+pub const PATCHES_MACHO: bool = cfg!(unix);
+
 /// Read a link's output without opening it in this process. These tests
 /// spawn processes from many threads, and a child holds a copy of every
 /// descriptor this process has open until its exec completes, tens of
@@ -300,4 +305,12 @@ pub fn macho_library(
         command.arg("--incremental");
     }
     command.args(arguments).env("BALD_CACHE", cache(dir, fresh)).output().unwrap()
+}
+
+/// `dir` as a process that runs in it names it, after which the default cache
+/// of a relative output is named: without the symbolic link in macOS's
+/// temporary path. Windows keeps the spelling it was given, and `canonicalize`
+/// would change that (`\\?\`, long names for short ones).
+pub fn working_directory(dir: &std::path::Path) -> std::path::PathBuf {
+    if cfg!(windows) { dir.to_owned() } else { dir.canonicalize().unwrap() }
 }

@@ -92,7 +92,7 @@ pub fn record(
                         && s.storage_class != bald_coff_types::IMAGE_SYM_CLASS_STATIC
                 })
                 .filter_map(|symbol| {
-                    let key = symbol_key(object.symbol_name(symbol));
+                    let key = symbol_key(object.symbol_name(&symbol));
                     if view.aliases().get(key).is_none() && view.provider_name(key).is_none() {
                         return None;
                     }

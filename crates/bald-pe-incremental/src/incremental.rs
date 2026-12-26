@@ -116,7 +116,7 @@ pub fn record(
     imports_at: &crate::symbols::ImportAddresses,
     options: &bald_pe_write_plan::PeOptions,
     states: &[Vec<u8>],
-    crcs: &[Vec<(usize, u32, [usize; 2])>],
+    crcs: &[Vec<bald_pdb_model::SectionCrc>],
     digests: &[[u8; 16]],
     image_digest: Option<[u8; 16]>,
 ) -> Vec<u8> {
@@ -258,7 +258,7 @@ fn record_object(
     detailed: bool,
     options: &bald_pe_write_plan::PeOptions,
     states: &[Vec<u8>],
-    crcs: &[(usize, u32, [usize; 2])],
+    crcs: &[bald_pdb_model::SectionCrc],
     digest: Option<[u8; 16]>,
     broad: impl FnOnce() -> Option<advanced::Context>,
 ) {

@@ -272,8 +272,8 @@ mod tests {
             let part = CoffObject::parse("module", &bytes).unwrap();
             assert_eq!(part.sections.len(), count + 1);
             assert_eq!(part.section_name_at(count), super::MAP);
-            assert_eq!(part.symbols[0].section_number, -1);
-            assert_eq!(part.symbol_name(&part.symbols[0]), b"@feat.00");
+            assert_eq!(part.symbols.at(0).section_number, -1);
+            assert_eq!(part.symbol_name(&part.symbols.at(0)), b"@feat.00");
         }
     }
 

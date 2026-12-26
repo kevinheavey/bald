@@ -32,6 +32,7 @@ fn deferred_default_merges_do_not_force_unused_branch_islands() {
         traditional_import: None,
         warnings: Vec::new(),
         deferred_merges: vec![(b".idata", b".rdata")],
+        guard_names: None,
         placements: vec![vec![Placement { out: text, ..Placement::default() }].into()],
         externals: Default::default(),
         outsecs: vec![OutSec {
@@ -105,6 +106,7 @@ fn islands_stay_in_each_callers_output_section() {
         traditional_import: None,
         warnings: Vec::new(),
         deferred_merges: Vec::new(),
+        guard_names: None,
         placements: vec![ids.iter().map(|&out| Placement { out, ..Placement::default() }).collect()],
         externals: Default::default(),
         outsecs: [b".text".as_slice(), b".far"]

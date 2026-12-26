@@ -27,35 +27,35 @@ pub fn contribution(c: &Contribution) -> [u8; 28] {
     Le::put_at::<u32>(&mut out, 20, c.data_crc);
     out
 }
-/// The DBI's section contribution substream of `all`, and its order: the
-/// index in `all` of each record it holds.
+/// The DBI's section contribution substream of `inputs` and then `linker`, and
+/// its order: the index in both of each record it holds.
 pub fn contributions(
     par: &bald_par::Par,
-    all: &[Contribution],
+    inputs: &[Contribution],
+    linker: &[Contribution],
     headers: &[u8],
     modules: usize,
 ) -> Result<(Vec<u8>, Vec<u32>)> {
-    if all.is_empty() {
+    let count = inputs.len() + linker.len();
+    let at = |i: u32| inputs.get(i as usize).unwrap_or_else(|| &linker[i as usize - inputs.len()]);
+    if count == 0 {
         return Ok((vec![], vec![]));
     }
     let mut order: Vec<u32> =
-        (0..u32::try_from(all.len()).map_err(|e| int_context(e, "too many PDB contributions"))?).collect();
+        (0..u32::try_from(count).map_err(|e| int_context(e, "too many PDB contributions"))?).collect();
     // Empty contributions precede the sized one at their offset, as in
     // lld-link: DIA's binary search steps right past an empty entry, so one
     // after the sized entry hides that entry's module from address lookup.
     par.sort_by_key(&mut order, |&i| {
-        let c = &all[i as usize];
+        let c = at(i);
         (c.section, c.offset, c.size != 0, c.module)
     });
-    let size = all
-        .len()
-        .checked_mul(28)
-        .and_then(|size| size.checked_add(4))
-        .context("PDB contribution stream size overflow")?;
+    let size =
+        count.checked_mul(28).and_then(|size| size.checked_add(4)).context("PDB contribution stream size overflow")?;
     let mut out = vec![0; size];
     Le::put_at::<u32>(&mut out, 0, 0xeffe0000 + 19970605);
     par.chunks_mut(&mut out[4..], 28).zip(&order).with_min_len(1024).try_for_each(|(slot, &i)| {
-        let c = &all[i as usize];
+        let c = at(i);
         ensure!((c.module as usize) < modules, "invalid PDB contribution module");
         ensure!(c.section != 0 && c.section as usize <= headers.len() / 40, "invalid PDB contribution section");
         let length = u32_at(headers, (c.section as usize - 1) * 40 + 8)?;
@@ -118,14 +118,17 @@ mod tests {
         Le::put_at::<u32>(&mut headers, 8, 32);
         let valid =
             Contribution { module: 0, section: 1, offset: 16, size: 16, characteristics: 0x60000020, data_crc: 0 };
-        assert_eq!(bald_test_support_par::par(|par| contributions(par, &[valid], &headers, 1)).unwrap().0.len(), 32);
+        assert_eq!(
+            bald_test_support_par::par(|par| contributions(par, &[valid], &[], &headers, 1)).unwrap().0.len(),
+            32
+        );
         for bad in [
             Contribution { module: 1, ..valid },
             Contribution { section: 0, ..valid },
             Contribution { offset: 17, ..valid },
             Contribution { size: u32::MAX, ..valid },
         ] {
-            assert!(bald_test_support_par::par(|par| contributions(par, &[bad], &headers, 1)).is_err());
+            assert!(bald_test_support_par::par(|par| contributions(par, &[], &[bad], &headers, 1)).is_err());
         }
         assert!(super::headers(b"MZ").is_err());
         let mut image = vec![0; 128];

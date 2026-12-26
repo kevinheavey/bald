@@ -57,7 +57,7 @@ pub fn prepare(
     if out.name != b".tls"
         || out.reserve.1 != 0
         || slot.off != 0
-        || slot.len != out.size
+        || headers.resized_in_place(out.size, slot.len, true) != out.size
         || u64::from(header.virtual_size) != out.size
     {
         return Ok(None);
@@ -73,6 +73,7 @@ pub fn prepare(
         return Ok(None);
     }
     slot.capacity = capacity;
+    let size = headers.resized_in_place(out.size, size, true);
     if out.size == size {
         return Ok(None);
     }

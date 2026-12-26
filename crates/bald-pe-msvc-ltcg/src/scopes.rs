@@ -173,7 +173,7 @@ pub(super) fn full_groups(obj: &CoffObject<'_>, sections: &[u8], unknown: &mut V
             ensure!(target != 0 && target <= obj.sections.len(), "invalid C2 debug owner");
             let mut index = u32_at(sections, 4 * target)? as usize;
             if index == 0
-                && let Some(original) = original(obj, symbol)
+                && let Some(original) = original(obj, &symbol)
             {
                 index = u32_at(sections, 4 * original)? as usize;
             }
@@ -185,7 +185,7 @@ pub(super) fn full_groups(obj: &CoffObject<'_>, sections: &[u8], unknown: &mut V
             ensure!(
                 index != 0 && index <= units.len(),
                 "C2 does not say which object `{}` is from (section {target}, storage class {})",
-                String::from_utf8_lossy(obj.symbol_name(symbol)),
+                String::from_utf8_lossy(obj.symbol_name(&symbol)),
                 symbol.storage_class
             );
             units[index - 1].push(section);

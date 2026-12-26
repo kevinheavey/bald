@@ -7,24 +7,24 @@ use anyhow::{Result, bail};
 use bald_macho_core::{Def, MachoOpts, OutputMode};
 use bald_macho_ids::DylibOrdinal;
 use bald_macho_input::MachoObject;
+use bald_macho_name_map::{NameMap, NameSet};
 use bald_macho_names::{NameId, NameTable};
 use bald_symbol_pattern::bytes::BytePattern;
-use rustc_hash::{FxHashMap, FxHashSet};
 
 pub(crate) struct Request<'a> {
     pub opts: &'a MachoOpts<'a>,
     pub mode: OutputMode,
     pub objects: &'a [MachoObject<'a>],
     pub names: &'a NameTable<'a>,
-    pub globals: &'a FxHashMap<NameId, Def>,
-    pub commons: &'a FxHashMap<NameId, bald_macho_link_synthetics::common::Definition>,
-    pub import_aliases: &'a FxHashMap<NameId, NameId>,
-    pub import_ordinal: &'a FxHashMap<NameId, DylibOrdinal>,
+    pub globals: &'a NameMap<Def>,
+    pub commons: &'a NameMap<bald_macho_link_synthetics::common::Definition>,
+    pub import_aliases: &'a NameMap<NameId>,
+    pub import_ordinal: &'a NameMap<DylibOrdinal>,
 }
 
 /// Add the command line's dylib names to `imports`, and return the imports
 /// the output re-exports.
-pub(crate) fn plan<'a>(request: Request<'a>, imports: &mut FxHashSet<NameId>) -> Result<Vec<(NameId, NameId)>> {
+pub(crate) fn plan<'a>(request: Request<'a>, imports: &mut NameSet) -> Result<Vec<(NameId, NameId)>> {
     let Request { opts, mode, objects, names, globals, commons, import_ordinal, import_aliases } = request;
     let reexported = opts.reexported_symbols;
     if opts.undefined.is_empty() && reexported.is_none() && opts.exported_symbols.is_none() && import_aliases.is_empty()
@@ -91,7 +91,8 @@ pub(crate) fn plan<'a>(request: Request<'a>, imports: &mut FxHashSet<NameId>) ->
             }
         }
     }
-    let mut reexports: Vec<(NameId, NameId)> = (imports.iter().copied())
+    let mut reexports: Vec<(NameId, NameId)> = imports
+        .iter()
         .filter(|id| from_dylib(id))
         .filter(|&id| {
             let name = &names[id];

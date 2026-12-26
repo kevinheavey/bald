@@ -51,31 +51,37 @@ impl Mapping {
         let len = data_off.checked_add(data.len())?;
         let reserved = usize::try_from(page_align(len as u64)).ok()?;
         let data_pages = reserved - data_off;
-        let region = bald_memory_advice::reservation::Reservation::inaccessible(reserved)?;
+        let mut region = bald_memory_advice::reservation::Reservation::inaccessible(reserved)?;
         let base = region.address().cast::<libc::c_void>();
-        let mapping = Self { region, len };
         // SAFETY: both targets lie inside the reservation this owns. With an
         // old size of zero, mremap leaves `data` mapped and maps its pages
         // again; it refuses (EINVAL) anything but a shared mapping.
-        let mapped = unsafe {
-            let view = libc::mremap(
+        let view = unsafe {
+            libc::mremap(
                 data.as_ptr() as *mut libc::c_void,
                 0,
                 data_pages,
                 libc::MREMAP_MAYMOVE | libc::MREMAP_FIXED,
                 base.byte_add(data_off),
-            );
-            let headers = libc::mmap(
+            )
+        };
+        if view == libc::MAP_FAILED {
+            region.disown_from(data_off);
+            return None;
+        }
+        // SAFETY: as above.
+        let headers = unsafe {
+            libc::mmap(
                 base,
                 data_off,
                 libc::PROT_READ | libc::PROT_WRITE,
                 libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_FIXED,
                 -1,
                 0,
-            );
-            view != libc::MAP_FAILED && headers != libc::MAP_FAILED
+            )
         };
-        if !mapped {
+        if headers == libc::MAP_FAILED {
+            region.disown_from(0);
             return None;
         }
         // SAFETY: the header pages were just mapped writable at `base`.
@@ -83,6 +89,6 @@ impl Mapping {
             std::ptr::copy_nonoverlapping(head.as_ptr(), base.cast::<u8>(), head.len());
             libc::mprotect(base, data_off, libc::PROT_READ);
         }
-        Some(mapping)
+        Some(Self { region, len })
     }
 }

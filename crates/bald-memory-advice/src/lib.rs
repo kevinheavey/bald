@@ -91,7 +91,7 @@ pub fn output_folios_if(_eligible: impl FnOnce() -> bool) -> impl Drop {
 
 /// Allow transparent huge pages and heap advice throughout Wasm and PE
 /// links. PE calls this on its worker pool to avoid slowing tiny DLLs.
-/// Mach-O keeps huge pages off for faster small links.
+/// Mach-O calls it for all but small links, which are faster without.
 pub fn allow_thp_for_link() {
     #[cfg(target_os = "linux")]
     if THP_OFF.swap(false, Ordering::Relaxed) {

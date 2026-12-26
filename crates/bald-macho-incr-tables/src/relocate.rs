@@ -3,7 +3,7 @@ use bald_macho_ids::OutputSegmentId;
 use bald_macho_incr_image::image::OutputImage;
 use bald_macho_incr_place::place::Mini;
 use bald_macho_link_util::{DataPointers, PointerInputs};
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
 
 /// A pointer dyld must fix: a rebase to `target` (an offset from the base),
 /// or a bind to an import.
@@ -77,8 +77,8 @@ pub fn relocate(
             }
         }
     }
-    let no_folds = FxHashMap::default();
-    let no_weak = FxHashSet::default();
+    let no_folds = bald_macho_folds::Folds::default();
+    let no_weak = bald_macho_name_map::NameSet::default();
     // Other objects reach a thunked function at its thunk.
     let mut globals = std::borrow::Cow::Borrowed(&mini.globals);
     for thunk in &mini.thunks {
@@ -86,8 +86,9 @@ pub fn relocate(
     }
     bald_macho_finish_relocate::relocate(
         par,
-        bald_macho_finish_relocate::RelocateInput {
-            output: &mut buffer,
+        &mut buffer,
+        None,
+        &bald_macho_finish_relocate::RelocateInput {
             sections: &mini.out_secs,
             placements: &mini.placements,
             objects: &mini.objects,

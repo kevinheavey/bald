@@ -1,4 +1,4 @@
-use bald_test_support_incremental::{compile, fixture, fresh_equal, link, relocated};
+use bald_test_support_incremental::{PATCHES_MACHO, compile, fixture, fresh_equal, link, relocated};
 use bald_test_support_macho::image::{read_at_vmaddr, symbol_table};
 
 /// The values `kind`'s site at `_field` resolves to, decoded from `image`,
@@ -120,7 +120,7 @@ fn moved_site_on(arm: bool, kind: &str, patched: bool) {
         }
         if patched {
             // The last step's prefix outgrows its section's reserve.
-            assert_eq!(log.contains("patch-link:"), matches!(step, 1 | 2), "step={step}: {log}");
+            assert_eq!(log.contains("patch-link:"), PATCHES_MACHO && matches!(step, 1 | 2), "step={step}: {log}");
             continue;
         }
         // Mach-O applies relocations directly: nothing is replayed, and every

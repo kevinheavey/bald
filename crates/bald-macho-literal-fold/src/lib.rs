@@ -121,8 +121,8 @@ fn fold_impl<'a>(
     let pairs: Vec<(AtomId, AtomId)> = (par.iter(&groups))
         .flat_map_iter(|&group| duplicates(group, content).map(|(key, other)| (atom(key), atom(other))))
         .collect();
-    let mut folds = Folds::with_capacity_and_hasher(pairs.len(), Default::default());
-    folds.extend(pairs);
+    let mut folds = Folds::of_objects(par, objects.iter().map(|object| object.sections.len()));
+    folds.extend_unique(par, &pairs);
     if par.iter(objects).any(|object| object.sections.iter().any(|section| section.sectname == "__cfstring")) {
         fold_cfstrings(objects, &mut folds);
     }
@@ -145,7 +145,7 @@ fn named_numbers(object: &MachoObject<'_>) -> Vec<usize> {
         .map(|(symbol, section)| (symbol, section.index()))
         .filter(|&(symbol, section)| {
             object.sections.get(section).is_some_and(is_number)
-                && (symbol.is_ext() || !matches!(object.sym_name(symbol).first(), Some(b'l' | b'L')))
+                && (symbol.is_ext() || !matches!(object.name_start(symbol), b'l' | b'L'))
         })
         .map(|(_, section)| section)
         .collect();

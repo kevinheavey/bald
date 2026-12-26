@@ -46,11 +46,7 @@ pub struct Lto<'ctx, 'link> {
     /// First selection order survives archive restarts after code generation.
     input_positions: FxHashMap<usize, usize>,
     thin_datas: FxHashMap<PathBuf, &'link [u8]>,
-    /// Thin members read ahead, by archive slot and member offset, each with
-    /// the dependency notes its read deferred until it is loaded.
-    thin_ahead: rustc_hash::FxHashMap<(usize, u64), ThinMember<'link>>,
-    /// Thin members selected and read, by archive slot and member offset.
-    thin_selected: rustc_hash::FxHashSet<(usize, u64)>,
+    pub thin: bald_pe_thin_ahead::ThinMembers<'link>,
     /// Members `/verbose` reported loading: each round selects them again.
     reported_loads: rustc_hash::FxHashSet<(usize, u64)>,
     /// The link's inputs, whose bitcode decides which libLTO bald picks.
@@ -90,6 +86,10 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
     pub fn directive_view(&self, data: &[u8]) -> Option<&'link [u8]> {
         self.summaries.get(&(data.as_ptr() as usize)).map(|key| self.inputs[key].empty)
     }
+    /// Whether [`Self::directive_view`] has any.
+    pub fn has_summaries(&self) -> bool {
+        !self.summaries.is_empty()
+    }
     /// The names an input defined before its code generation, which may have
     /// used them up.
     pub fn defined_names(&self, data: &[u8]) -> Result<Box<[&'link [u8]]>> {
@@ -97,9 +97,15 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
         let object =
             coff::CoffObject::parse("", self.inputs[key].summary).map_err(bald_error_core::Error::into_anyhow)?;
         let ids = (0..object.symbols.len())
-            .filter(|&at| object.symbols[at].section_number != 0 || object.symbols[at].value != 0)
+            .filter(|&at| object.symbols.at(at).section_number != 0 || object.symbols.at(at).value != 0)
             .map(bald_coff_types::SymbolId::from_usize_unchecked);
         Ok(ids.map(|id| object.symbol_name_at(id)).collect())
+    }
+    /// `bald_pe_lto_policy::definition` in the bitcode with summary `data`.
+    pub fn bitcode_definition(&self, data: &[u8], name: &[u8]) -> Option<(bool, bool)> {
+        let bitcode = &self.inputs[self.summaries.get(&(data.as_ptr() as usize))?].bitcode;
+        let metadata = bitcode.metadata(self.session.as_ref()?).ok().or_else(|| bitcode.minimized_metadata())?;
+        bald_pe_lto_policy::definition(&metadata.symbols, name)
     }
     /// NOREF retains original undefineds that resolved to selected imports,
     /// even when codegen eliminated their last caller.
@@ -120,7 +126,7 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
             .symbols
             .iter()
             .filter(|symbol| symbol.section_number == 0 && symbol.value == 0)
-            .map(|symbol| object.symbol_name(symbol))
+            .map(|symbol| object.symbol_name(&symbol))
             .filter(|&name| {
                 let mut current = name;
                 for _ in 0..=aliases.len() {
@@ -213,7 +219,7 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
         self.emitted.take()
     }
     pub fn into_thin_paths(self) -> Vec<PathBuf> {
-        self.thin_datas.into_keys().chain(self.thin_ahead.into_values().map(|(path, ..)| path)).collect()
+        self.thin_datas.into_keys().chain(self.thin.into_paths()).collect()
     }
     pub fn new(
         context: &'ctx InputContext<'link>,
@@ -265,8 +271,7 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
             selected_native: Vec::new(),
             input_positions: Default::default(),
             thin_datas: FxHashMap::default(),
-            thin_ahead: Default::default(),
-            thin_selected: Default::default(),
+            thin: Default::default(),
             reported_loads: Default::default(),
             link_inputs: Vec::new(),
             whole_bitcode: Default::default(),
@@ -296,31 +301,6 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
     /// The link's inputs, for reads made outside this state (in parallel).
     pub fn input_context(&self) -> &'ctx InputContext<'link> {
         self.context
-    }
-    /// A thin member read ahead of its turn (`Ledger::deferring`): its later
-    /// [`Self::take_thin`] returns these bytes without reading it again, and
-    /// only then notes the dependencies its read deferred, in load order.
-    pub fn adopt_thin(&mut self, member: (usize, u64), path: PathBuf, bytes: &'link [u8], deferred: Vec<PathBuf>) {
-        self.thin_ahead.entry(member).or_insert((path, bytes, deferred));
-    }
-    /// The bytes of the thin member at `member`, if it was read ahead: by its
-    /// place, as a large link takes tens of thousands of long paths here.
-    pub fn take_thin(&mut self, member: (usize, u64)) -> Option<&'link [u8]> {
-        let (_, bytes, deferred) = self.thin_ahead.get_mut(&member)?;
-        if !deferred.is_empty() {
-            let ledger = self.context.dependency_ledger();
-            std::mem::take(deferred).iter().for_each(|path| ledger.record(path));
-        }
-        Some(bytes)
-    }
-    /// `more` thin members may be selected next.
-    pub fn expect_thin(&mut self, more: usize) {
-        self.thin_selected.reserve(more);
-    }
-    /// Whether the thin member at `member` was selected and read before;
-    /// it is from now on. Its later selections need not read it again.
-    pub fn thin_selected_before(&mut self, member: (usize, u64)) -> bool {
-        !self.thin_selected.insert(member)
     }
     /// Whether `/verbose` has yet to report loading `member`; it has from now on.
     pub fn first_report(&mut self, member: (usize, u64)) -> bool {
@@ -575,14 +555,9 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
         if roots.filter.lld && !unresolved.allowed {
             let mut weak_undefined = rustc_hash::FxHashSet::default();
             for key in &self.selected {
-                weak_undefined.extend(
-                    self.inputs[key]
-                        .bitcode
-                        .metadata(self.session.as_ref().unwrap())?
-                        .symbols
-                        .iter()
-                        .filter_map(|(name, flags)| (flags & 0x700 == 0x500).then_some(name.as_slice())),
-                );
+                let symbols = &self.inputs[key].bitcode.metadata(self.session.as_ref().unwrap())?.symbols;
+                let weak = symbols.iter().filter(|(_, flags)| flags & 0x700 == 0x500);
+                weak_undefined.extend(weak.map(|(name, _)| name.as_slice()));
             }
             undefined = bald_pe_lto_policy::undefined_with_weak(
                 &objects.iter().map(Arc::as_ref).collect::<Vec<_>>(),
@@ -602,16 +577,16 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
                 object.symbols.iter().filter_map(move |symbol| {
                     (symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
                         && (symbol.section_number != 0 || symbol.value != 0))
-                        .then_some(object.symbol_name(symbol))
+                        .then_some(object.symbol_name(&symbol))
                 })
             })
             .collect();
         self.optional.activate(roots.optional, &ir_definitions, &mut self.visible)?;
         for object in objects {
-            for symbol in &object.symbols {
+            for symbol in object.symbols.iter() {
                 if symbol.section_number == 0
                     && symbol.value == 0
-                    && let import = object.symbol_name(symbol)
+                    && let import = object.symbol_name(&symbol)
                     && let Some(name) = import.strip_prefix(b"__imp_")
                 {
                     if ir_definitions.contains(import) {
@@ -634,11 +609,11 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
                 continue;
             }
             let generated = self.generated_data.contains(&address);
-            for symbol in &object.symbols {
+            for symbol in object.symbols.iter() {
                 if matches!(symbol.storage_class, IMAGE_SYM_CLASS_EXTERNAL | IMAGE_SYM_CLASS_WEAK_EXTERNAL)
                     && (!generated || symbol.section_number == 0)
                 {
-                    self.visible.insert(std::str::from_utf8(object.symbol_name(symbol))?.to_owned());
+                    self.visible.insert(std::str::from_utf8(object.symbol_name(&symbol))?.to_owned());
                 }
             }
         }
@@ -745,12 +720,12 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
                 if self.summaries.contains_key(&address) || self.generated_data.contains(&address) {
                     continue;
                 }
-                for symbol in &object.symbols {
+                for symbol in object.symbols.iter() {
                     if (symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
                         && (symbol.section_number != 0 || symbol.value != 0))
                         || symbol.storage_class == IMAGE_SYM_CLASS_WEAK_EXTERNAL
                     {
-                        let name = object.symbol_name(symbol);
+                        let name = object.symbol_name(&symbol);
                         if symbol.storage_class == IMAGE_SYM_CLASS_WEAK_EXTERNAL {
                             native_weak.push(name);
                         }
@@ -865,6 +840,3 @@ fn summary_with_options<const LLD: bool>(
     }
     summary_object(machine, linker_options, &symbols)
 }
-
-/// A thin member's path and bytes, and the dependencies its read noted.
-type ThinMember<'link> = (PathBuf, &'link [u8], Vec<PathBuf>);

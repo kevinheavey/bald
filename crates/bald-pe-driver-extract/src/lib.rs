@@ -40,11 +40,17 @@ impl<'a> Fallbacks<'a> {
 /// A link without archives numbers no names, so it has no table: looking there
 /// first would only be wasted.
 pub fn finish<'a>(
+    par: &bald_par::Par,
     cache: ExtractionCache<'a>,
     _: Fallbacks<'a>,
     objects: Vec<ParsedCoff<'a>>,
 ) -> (Option<Arc<dyn bald_coff::SymbolNames + 'a>>, Selection<'a>) {
-    let ExtractionCache { names, .. } = cache;
+    // Freed by several workers: a large link has millions of names here.
+    let ExtractionCache { names, archives, symbols, objects: cached, definers, definer_ranks, .. } = cache;
+    par.join(
+        |par| par.join(|_| drop(archives), |_| drop(cached)),
+        |par| par.join(|_| drop(symbols), |_| drop((definers, definer_ranks))),
+    );
     let names = (names.symbol_count() != 0).then(|| Arc::new(Finished { names }) as Arc<dyn bald_coff::SymbolNames>);
     (names, Selection(objects))
 }
@@ -60,6 +66,9 @@ impl<'a> Selection<'a> {
     /// Reuse each summary allocation until the LTO session can be dropped.
     /// Native inputs do not need an extra reference-count operation.
     pub fn replace_summaries(&mut self, lto: &lto::Lto<'_, 'a>, retained: Option<&RetainedImports<'_>>) -> Result<()> {
+        if !lto.has_summaries() {
+            return Ok(());
+        }
         for slot in &mut self.0 {
             let view = if let Some((selected, aliases)) = retained {
                 lto.directive_view_with_imports(slot.data, selected, aliases)?
@@ -81,10 +90,14 @@ impl<'a> Selection<'a> {
     }
 
     /// The objects, which nothing else may hold; moved out in parallel, as a
-    /// large link has tens of megabytes of them.
-    pub fn into_owned(self, par: &bald_par::Par) -> Result<Vec<bald_coff::CoffObject<'a>>> {
-        let owned = |object| Arc::into_inner(object).context("COFF input is still shared after extraction");
-        par.into_iter(self.0).map(owned).collect()
+    /// large link has tens of megabytes of them, to where there is room for
+    /// the few that the linker adds.
+    pub fn into_owned(mut self, par: &bald_par::Par) -> Result<Vec<bald_coff::CoffObject<'a>>> {
+        const SHARED: &str = "COFF input is still shared after extraction";
+        anyhow::ensure!(par.iter_mut(&mut self.0).all(|object| Arc::get_mut(object).is_some()), SHARED);
+        let mut objects = Vec::with_capacity(self.0.len() + 16);
+        par.into_iter(self.0).map(|object| Arc::into_inner(object).expect(SHARED)).collect_into_vec(&mut objects);
+        Ok(objects)
     }
 }
 
@@ -92,10 +105,13 @@ impl<'a> Selection<'a> {
 fn selection_consumes_live_objects_without_cloning_shared_inputs() {
     let data = bald_pe_driver_directives::object(0x8664, &[]).unwrap();
     let object = Arc::new(bald_coff::CoffObject::parse("input.obj", &data).unwrap());
-    let (_, shared) = finish(ExtractionCache::default(), Fallbacks::default(), vec![Arc::clone(&object)]);
+    let finish = |object| {
+        bald_test_support_par::par(|par| finish(par, ExtractionCache::default(), Fallbacks::default(), vec![object]))
+    };
+    let (_, shared) = finish(Arc::clone(&object));
     assert!(bald_test_support_par::par(|par| shared.into_owned(par)).is_err());
     let name = object.name.as_ptr();
-    let (_, selected) = finish(ExtractionCache::default(), Fallbacks::default(), vec![object]);
+    let (_, selected) = finish(object);
     let selected = bald_test_support_par::par(|par| selected.into_owned(par)).unwrap();
     assert_eq!(selected[0].name.as_ptr(), name);
 }
@@ -262,6 +278,9 @@ pub fn add_next_pe_default_libraries<'a>(
 ) -> Result<bool> {
     let mut added = false;
     let requests = bald_pe_driver_paths::LibraryRequests::of(par, objects);
+    if lld_link && !requests.is_empty() {
+        cache.index_loaded(par);
+    }
     while let Some((path, source, mode)) =
         bald_pe_driver_paths::next_pe_default_library(&requests, cache, dirs, suppress_all, lld_link, recorder)?
     {

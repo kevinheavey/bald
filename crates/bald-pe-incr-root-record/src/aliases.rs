@@ -20,7 +20,7 @@ fn direct(inputs: &Inputs<'_, '_>, name: &[u8]) -> Option<Direct> {
                 || inputs.prepared.alternate_by_source.contains_key(name))
             && def
                 .source()
-                .is_some_and(|(oi, si)| inputs.objects[oi].symbol_name(&inputs.objects[oi].symbols[si]) != name)
+                .is_some_and(|(oi, si)| inputs.objects[oi].symbol_name(&inputs.objects[oi].symbols.at(si)) != name)
         {
             return None;
         }
@@ -30,7 +30,7 @@ fn direct(inputs: &Inputs<'_, '_>, name: &[u8]) -> Option<Direct> {
             if symbol.storage_class != bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL {
                 return Some(Direct::Unknown);
             }
-            let provider = object.symbol_name(symbol);
+            let provider = object.symbol_name(&symbol);
             if !inputs.definitions.get(provider).is_some_and(|p| p.source() == def.source()) {
                 return Some(Direct::Unknown);
             }

@@ -26,7 +26,7 @@ fn skipped(object: &CoffObject<'_>, si: usize) -> bool {
 pub fn selection(
     par: &bald_par::Par,
     (object, born): (&CoffObject<'_>, bool),
-    roles: &[Option<Comdat<'_>>],
+    roles: &[Option<Comdat>],
     keys: &[Vec<u8>],
     old: &FxHashMap<&[u8], &SectionState>,
     own: &rustc_hash::FxHashSet<u128>,
@@ -41,8 +41,9 @@ pub fn selection(
         return Err(format!("{} has a section of comments", object.name).into());
     }
     // A leader's name key, from `leader_keys` when the caller hashed them.
-    let leader_key =
-        |si: usize, key: &[u8]| leader_keys.and_then(|keys| keys.get(si).copied()).unwrap_or_else(|| name_key(key));
+    let leader_key = |si: usize, key: bald_pe_comdat::Key| {
+        leader_keys.and_then(|keys| keys.get(si).copied()).unwrap_or_else(|| name_key(key.name(object)))
+    };
     // Whether the full link kept the name as an ANY COMDAT (`State::any_comdats`).
     let was_any = |key: u128| {
         state
@@ -149,7 +150,7 @@ pub fn same_copy<'i>(
             // A name the object defines elsewhere resolves where the image
             // has it: the definition stays there, or a patch leaves a jump
             // there to its new place. The image's copy refers to that address.
-            match state.resolve(object.symbol_name(target)) {
+            match state.resolve(object.symbol_name(&target)) {
                 Some(
                     bald_pe_incr_model::Resolved::Defined { rva, .. } | bald_pe_incr_model::Resolved::Address(rva),
                 ) => rva,

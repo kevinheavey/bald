@@ -131,10 +131,12 @@ theorem manifest_known {par cache inputs update files} (run : foreign_relink_man
   pass run with loaded is
   subst is
   cases ParseRun.supplied supplied
+  peel run with told noting
+  peel run with noted lent
   peel run with reads allowed
   peel run with build made
   peel run with proved proving
-  refine ⟨loaded,reads,build,read,?_⟩
+  refine ⟨loaded,{ reads with noted := noted },build,read,?_⟩
   peel run with r3 mapped
   cases proved with
   | Err refused =>
@@ -156,6 +158,8 @@ theorem relink_known {par cache direct v} (run : replace_relink par cache direct
     (∃ miss, v = .Full miss) ∨ ∃ loaded command inputs reads build plan files, Read cache direct loaded command inputs ∧
       prove_inputs par cache loaded inputs reads false build = ok (.Ok (plan,files)) ∧ Handed plan files v := by
   unfold replace_relink at run
+  peel run with told noting
+  peel run with noted lent
   peel run with reads allowed
   unfold foreign_relink_within at run
   peel run with build made
@@ -163,7 +167,7 @@ theorem relink_known {par cache direct v} (run : replace_relink par cache direct
   obtain ⟨_,miss,rfl⟩ | ⟨loaded,command,inputs,read,s,inner,⟨⟨plan,files⟩,rfl,rfl,_⟩ | ⟨refused,rfl,rfl,_⟩⟩ := proves proving
   · cases ParseRun.same run
     exact .inl ⟨_,rfl⟩
-  · exact .inr ⟨loaded,command,inputs,reads,build,plan,files,read,inner,handed run⟩
+  · exact .inr ⟨loaded,command,inputs,_,build,plan,files,read,inner,handed run⟩
   · cases ParseRun.same run
     exact .inl ⟨_,rfl⟩
 

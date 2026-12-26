@@ -200,6 +200,28 @@ pub fn validate_string_table(name: &str, table: &[u8], what: &str) -> Result<()>
     Ok(())
 }
 
+/// The arguments of an `LC_LINKER_OPTION` command: a count, then that many
+/// NUL-terminated strings, padded.
+pub fn linker_option(name: &str, command: &[u8]) -> Result<Vec<String>> {
+    let count = read_at::<u32>(command, 8, "LC_LINKER_OPTION count")? as usize;
+    if count > 64 {
+        bail!("{name}: LC_LINKER_OPTION contains too many arguments ({count})");
+    }
+    let mut rest = command.get(12..).unwrap_or_default();
+    let mut args = Vec::with_capacity(count.min(16));
+    for _ in 0..count {
+        if rest.is_empty() {
+            bail!("{name}: truncated LC_LINKER_OPTION arguments");
+        }
+        let end = rest.iter().position(|&byte| byte == 0);
+        let end = end.with_context(|| format!("{name}: unterminated LC_LINKER_OPTION argument"))?;
+        let arg = std::str::from_utf8(&rest[..end]);
+        args.push(arg.with_context(|| format!("{name}: LC_LINKER_OPTION argument is not UTF-8"))?.to_owned());
+        rest = &rest[end + 1..];
+    }
+    Ok(args)
+}
+
 pub fn is_macho(data: &[u8]) -> bool {
     matches!(bald_binary_read::read_u32_le(data, 0), Some(MH_MAGIC | MH_MAGIC_64))
 }

@@ -14,7 +14,7 @@ use rustc_hash::FxHashSet;
 /// `/INCLUDE` directive, which keeps it whatever uses it.
 pub(super) fn entry(
     object: &CoffObject<'_>,
-    roles: &[Option<Comdat<'_>>],
+    roles: &[Option<Comdat>],
     gnu_ld: bool,
     live: impl Fn(usize) -> bool,
 ) -> bool {
@@ -23,8 +23,8 @@ pub(super) fn entry(
     let named = |section: usize, suffix: &[u8]| {
         let names = names.get_or_init(|| {
             let mut names = FxHashSet::default();
-            for symbol in &object.symbols {
-                names.insert((symbol.section_number, plain(object.symbol_name(symbol))));
+            for symbol in object.symbols.iter() {
+                names.insert((symbol.section_number, plain(object.symbol_name(&symbol))));
             }
             names
         });
@@ -50,7 +50,7 @@ pub(super) fn entry(
             // it with the type information (`.rdata$r`, `.data$rs`).
             b".rdata" | b".data" => {
                 let suffix = name.suffix().bytes();
-                let own = matches!(roles[leader], Some(Comdat::Leader { key, .. }) if plain(key) == plain(suffix));
+                let own = matches!(roles[leader], Some(Comdat::Leader { key, .. }) if plain(key.name(object)) == plain(suffix));
                 !matches!(suffix, b"r" | b"rs") && !own && !named(leader, suffix)
             }
             _ => !ORDINARY.contains(&kind) && !kind.starts_with(b".debug"),
@@ -62,7 +62,7 @@ pub(super) fn entry(
             && live(section)
             && match roles[leader] {
                 Some(Comdat::Leader { key, .. }) => {
-                    !object.directive_values(DirectiveOption::Include).any(|name| name == key)
+                    !object.directive_values(DirectiveOption::Include).any(|name| name == key.name(object))
                 }
                 role => role.is_some(),
             }

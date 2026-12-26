@@ -19,13 +19,8 @@ pub struct Added {
 /// The selector names are linker synthetics. Their actual dylib dependency
 /// is _objc_msgSend, which must also enter each source object's reference ledger.
 pub fn prepare(mini: &mut Mini, state: &StateView<'_>, new: &FxHashMap<String, i64>) -> Result<(), String> {
-    let selectors: rustc_hash::FxHashSet<_> = mini
-        .imports
-        .names
-        .iter()
-        .copied()
-        .filter(|&name| mini.names.get(name).starts_with(b"_objc_msgSend$"))
-        .collect();
+    let selectors: rustc_hash::FxHashSet<_> =
+        mini.imports.names.iter().filter(|&name| mini.names.get(name).starts_with(b"_objc_msgSend$")).collect();
     if selectors.is_empty() {
         return Ok(());
     }

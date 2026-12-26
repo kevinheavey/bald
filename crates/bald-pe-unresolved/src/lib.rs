@@ -1,6 +1,7 @@
 use anyhow::Result;
 use bald_coff::CoffObject;
 use bald_coff_archive::{IMPORT_TYPE_CODE, ShortImport};
+use bald_coff_index::External;
 use bald_coff_types::{IMAGE_SYM_CLASS_STATIC, IMAGE_SYM_CLASS_WEAK_EXTERNAL, SymbolId};
 use bald_pe_image_layout::symbols::{ImportAddresses, Symbols};
 use bald_pe_local_rvas::Locals;
@@ -145,7 +146,7 @@ pub fn explain<'a>(
                                 || bald_pe_resolve_target::dropped_by_partial_link(symbol)))
                         && resolve_target(object, symbol, reloc.symbol, &context, DiscardedLocal::Winner).is_err()
                 })
-                .map(|(_, symbol)| object.symbol_name(symbol))
+                .map(|(_, symbol)| object.symbol_name(&symbol))
                 .filter(|name| !cleared.contains(name))
                 .collect()
         })
@@ -192,7 +193,7 @@ fn uses<'a>(
         .map(|(object_index, object)| {
             let named: FxHashMap<usize, usize> = (object.symbols.iter().enumerate())
                 .filter(|(_, symbol)| symbol.section_number == 0)
-                .filter_map(|(index, symbol)| Some((index, *wanted.get(object.symbol_name(symbol))?)))
+                .filter_map(|(index, symbol)| Some((index, *wanted.get(object.symbol_name(&symbol))?)))
                 .collect();
             let mut references: FxHashMap<usize, References> = FxHashMap::default();
             if named.is_empty() {
@@ -301,7 +302,7 @@ fn unresolved<'a>(
             object
                 .weak_fallback_index(SymbolId::from_u32(index))
                 .and_then(|default| object.symbols.get(default.index()))
-                .is_some_and(|default| default.storage_class == IMAGE_SYM_CLASS_STATIC && gone(object_index, default))
+                .is_some_and(|default| default.storage_class == IMAGE_SYM_CLASS_STATIC && gone(object_index, &default))
         });
         any.then(|| external.chain(weaks).map(|symbol| symbol as usize)).into_iter().flatten()
     };
@@ -327,7 +328,8 @@ fn unresolved<'a>(
                 ..symbols.name_context(prepared, imports)
             };
             let known = |symbol: usize| {
-                collected_names.contains_at(ids.map(|ids| ids[symbol]), object.symbol_name(&object.symbols[symbol]))
+                collected_names
+                    .contains_at(ids.map(|ids| ids[symbol]), || object.symbol_name(&object.symbols.at(symbol)))
             };
             // Most objects' symbols all resolve: each is looked at once then,
             // not every relocation.
@@ -336,20 +338,41 @@ fn unresolved<'a>(
                 && !mingw
                 && (every.is_empty() || !index.common && !index.undefined_locals)
             {
-                let resolves = |symbol: usize, context: &RelocTargetContext<'_, '_>| {
-                    let id = SymbolId::from_u32(symbol as u32);
-                    let symbol = &object.symbols[symbol];
-                    resolve_target(object, symbol, id, context, DiscardedLocal::Winner).is_ok()
+                let resolves =
+                    |symbol: usize, context: &RelocTargetContext<'_, '_>| self::resolves(object, symbol, context);
+                // Found among the definitions, without its name.
+                let defined = |symbol: usize| {
+                    let id = ids.map(|ids| ids[symbol]).filter(|&id| id != u32::MAX);
+                    id.is_some_and(|id| symbols.definitions.get_at(Some(id as usize), || b"").is_some())
                 };
                 let named = || {
                     let context = context(imports);
-                    referred.symbols(object_index).all(|symbol| resolves(symbol, &context))
+                    if index.undefined_locals || referred.is_loose(object_index) {
+                        return referred.symbols(object_index).all(|symbol| resolves(symbol, &context));
+                    }
+                    // Its local symbols have addresses, and so has an
+                    // external of a section it keeps. Another that the
+                    // definitions list resolves there.
+                    let resolves = |external: &External| {
+                        let symbol = external.index as usize;
+                        let section = external.section();
+                        section.is_some_and(|section| placements.get(section).is_some_and(|place| !place.dropped()))
+                            || section.is_none_or(|section| !object.is_droppable_section(section)) && defined(symbol)
+                            || resolves(symbol, &context)
+                    };
+                    let weaks = index.weaks.iter().map(|&symbol| symbol as usize);
+                    (index.externals.iter().filter(|external| referred.has(object_index, external.index as usize)))
+                        .all(resolves)
+                        && weaks
+                            .filter(|&symbol| referred.has(object_index, symbol))
+                            .all(|symbol| self::resolves(object, symbol, &context))
                 };
                 // Collected sections matter for what no object defines.
                 let gone = || {
                     let context = context(collected_imports());
                     let undefined = index.undefined.iter().chain(&index.weaks).map(|&symbol| symbol as usize);
-                    let mut undefined = undefined.filter(|&symbol| object.symbols[symbol].section_number == 0);
+                    let mut undefined =
+                        undefined.filter(|&symbol| !defined(symbol) && object.symbols.at(symbol).section_number == 0);
                     undefined.all(|symbol| known(symbol) || resolves(symbol, &context))
                 };
                 if (!live || named()) && (every.is_empty() || gone()) {
@@ -369,7 +392,7 @@ fn unresolved<'a>(
                         continue;
                     };
                     if mingw
-                        && bald_pe_resolve_target::absent_symbol(object, symbol, &prepared.placements[object_index])
+                        && bald_pe_resolve_target::absent_symbol(object, &symbol, &prepared.placements[object_index])
                     {
                         continue;
                     }
@@ -377,8 +400,8 @@ fn unresolved<'a>(
                     if placement.collected() && (symbol.section_number != 0 || known(reloc.symbol.index())) {
                         continue;
                     }
-                    if resolve_target(object, symbol, reloc.symbol, &context, DiscardedLocal::Winner).is_err() {
-                        let name = object.symbol_name(symbol);
+                    if resolve_target(object, &symbol, reloc.symbol, &context, DiscardedLocal::Winner).is_err() {
+                        let name = object.symbol_name(&symbol);
                         if placement.dropped() && reaches_collected(name, prepared, &collected_names) {
                             continue;
                         }
@@ -407,8 +430,8 @@ fn unresolved<'a>(
         let undefined: Vec<Option<(&[u8], usize)>> = (par.iter(&externals.undefined(par)))
             .map(|&(id, object_index, symbol)| {
                 let object = &objects[object_index];
-                let name = object.symbol_name(&object.symbols[symbol]);
-                let unresolved = symbols.definitions.get_at(externals.table_id(id), name).is_none()
+                let name = object.symbol_name(&object.symbols.at(symbol));
+                let unresolved = symbols.definitions.get_at(externals.table_id(id), || name).is_none()
                     && !collected_names.contains(name)
                     && resolve_name(name, &context, || None).is_err()
                     && !reaches_collected(name, prepared, &collected_names);
@@ -432,9 +455,9 @@ fn unresolved<'a>(
                 if blocked.is_empty() {
                     break;
                 }
-                for symbol in &object.symbols {
+                for symbol in object.symbols.iter() {
                     if symbol.storage_class == IMAGE_SYM_CLASS_WEAK_EXTERNAL {
-                        let name = object.symbol_name(symbol);
+                        let name = object.symbol_name(&symbol);
                         if blocked.remove(name) {
                             missing.push((name, object_index));
                         }
@@ -472,4 +495,8 @@ fn reaches_collected(original: &[u8], prepared: &Prepared<'_>, collected_names: 
         }
     }
     false
+}
+fn resolves(object: &CoffObject<'_>, symbol: usize, context: &RelocTargetContext<'_, '_>) -> bool {
+    let id = SymbolId::from_u32(symbol as u32);
+    resolve_target(object, &object.symbols.at(symbol), id, context, DiscardedLocal::Winner).is_ok()
 }

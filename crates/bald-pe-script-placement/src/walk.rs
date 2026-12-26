@@ -1,18 +1,17 @@
-use crate::{
-    Assignment,
-    environment::{Environment, Value},
-};
+use crate::Assignment;
 use anyhow::{Context, Result, ensure};
 use bald_coff::CoffObject;
 use bald_coff_types::align_of_characteristics;
-use bald_pe_image_layout::symbols::Symbols;
+use bald_pe_image_layout::symbols::{ImportAddresses, Symbols};
+use bald_pe_script_values::environment::{Environment, Value};
+use bald_pe_script_values::{Evaluated, evaluate, settle};
 use bald_pe_write_plan::PeOptions;
 use bald_pe_write_prepare::Prepared;
 use bald_pe_write_types::OutputSectionId;
-use bald_script_env::{BaseEnv, SectionRef};
+use bald_script_env::SectionRef;
 use bald_script_expr::{
     Assign,
-    eval::{SymbolSection, eval_data, eval_dot, eval_in_section},
+    eval::{eval_data, eval_dot},
 };
 use bald_script_sections::{Command, SecCommand, Sections};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -32,17 +31,21 @@ pub struct Program<'a> {
     pub data: Vec<(OutputSectionId, u64, Vec<u8>)>,
     /// Dropped sections that are no longer empty where they are now.
     pub grown: Vec<OutputSectionId>,
+    /// The named assignments of a pass from which `settle` goes on.
+    evaluated: Option<Vec<Evaluated<'a>>>,
 }
 pub fn run<'a, const STRICT: bool>(
     p: &Prepared<'_>,
     objects: &[CoffObject<'_>],
     opts: &'a PeOptions,
-    symbols: &Symbols<'_>,
+    (symbols, imports): (&Symbols<'_>, &ImportAddresses),
     headers: u64,
 ) -> Result<Program<'a>> {
     let script = opts.script_sections.as_ref().context("missing PE script")?;
     let assignments = script.commands().iter().flat_map(Command::assignments);
     let script_names: FxHashSet<_> = assignments.map(|a| a.name.as_bytes()).collect();
+    let replaced: FxHashSet<&[u8]> =
+        script.symbol_assignments().filter(|a| !a.provide).map(|a| a.name.as_bytes()).collect();
     let mut initial_defined = FxHashSet::default();
     for name in symbols.absolutes.keys() {
         if !script_names.contains(name) {
@@ -50,9 +53,15 @@ pub fn run<'a, const STRICT: bool>(
         }
     }
     for object in objects {
-        for symbol in &object.symbols {
-            if symbol.storage_class == 2 && symbol.section_number != 0 {
-                initial_defined.insert(object.symbol_name(symbol).to_vec());
+        for symbol in object.symbols.iter() {
+            if symbol.storage_class != 2 {
+                continue;
+            }
+            // A COMMON symbol has a value and no section. It gets no storage,
+            // and so no address to read, where the script assigns its name.
+            let name = object.symbol_name(&symbol);
+            if symbol.section_number != 0 || symbol.value != 0 && !replaced.contains(name) {
+                initial_defined.insert(name.to_vec());
             }
         }
     }
@@ -68,7 +77,7 @@ pub fn run<'a, const STRICT: bool>(
     let alignment_of = |oi: usize, si: usize| align_of_characteristics(objects[oi].sections[si].characteristics);
     let wanted = OnceCell::new();
     let wanted = || wanted.get_or_init(|| provided_references(script, objects));
-    let inputs = crate::statements::Inputs::new(p, objects, script);
+    let inputs = bald_pe_script_synthetic::statements::Inputs::new(p, objects, script);
     let mut values = FxHashMap::default();
     let limit = script.commands().len()
         + script.commands().iter().filter_map(Command::output).map(|o| o.body.len()).sum::<usize>()
@@ -82,7 +91,8 @@ pub fn run<'a, const STRICT: bool>(
             live[id.index()] = true;
         }
     }
-    for pass in 0..limit {
+    let (mut pass, mut advance_at, mut wait) = (0, 8, 8);
+    loop {
         let previous = values.clone();
         let mut defined = initial_defined.clone();
         let final_pass = pass == limit - 1;
@@ -100,13 +110,14 @@ pub fn run<'a, const STRICT: bool>(
             sizes: FxHashMap::default(),
             import_thunks: None,
             grown: Vec::new(),
+            evaluated: (pass == advance_at).then(Vec::new),
         };
         let mut dot = if script.default_precedes { 0 } else { opts.image.base + headers };
         let mut image_dot = opts.image.base + headers;
         let mut current = None;
         let mut synthetic_claimed = [false; 4];
         let mut cursors = FxHashMap::default();
-        for command in crate::statements::ordered(p, script) {
+        for command in bald_pe_script_synthetic::statements::ordered(p, script) {
             let (command_index, command) = match command {
                 Ok(command) => command,
                 Err(id) => {
@@ -133,6 +144,7 @@ pub fn run<'a, const STRICT: bool>(
                 headers,
                 prepared: p,
                 symbols,
+                imports,
                 values: &values,
                 script,
             };
@@ -168,7 +180,7 @@ pub fn run<'a, const STRICT: bool>(
                     // A section the image drops as empty that has an address or
                     // assigns something still moves dot there, as in GNU ld.
                     let dropped = !live[id.index()];
-                    if dropped && !crate::statements::moves_dot(output) {
+                    if dropped && !bald_pe_script_synthetic::statements::moves_dot(output) {
                         continue;
                     }
                     let section = &p.outsecs[id.index()];
@@ -225,6 +237,7 @@ pub fn run<'a, const STRICT: bool>(
                             headers,
                             prepared: p,
                             symbols,
+                            imports,
                             values: &values,
                             script,
                         };
@@ -424,6 +437,7 @@ pub fn run<'a, const STRICT: bool>(
         if values == previous {
             if STRICT && !settled {
                 settled = true;
+                pass += 1;
                 continue;
             }
             return Ok(program);
@@ -431,8 +445,33 @@ pub fn run<'a, const STRICT: bool>(
         if final_pass {
             anyhow::bail!("PE script assignments do not converge")
         }
+        if let Some(evaluated) = &program.evaluated {
+            // Most scripts settle before this. A long chain of forward
+            // references takes a pass for each of its links.
+            let env = Environment {
+                defined: &initial_defined,
+                dot,
+                current,
+                base: opts.image.base,
+                headers,
+                prepared: p,
+                symbols,
+                imports,
+                values: &previous,
+                script,
+            };
+            let advanced = settle::advance(&env, evaluated, &mut values, limit - 2 - pass, |evaluated, env| {
+                let section = evaluated.section.as_ref();
+                evaluate(evaluated.assign, env, section, &wanted, &references).ok().flatten()
+            });
+            if advanced == 0 {
+                wait *= 2;
+            }
+            pass += advanced;
+            advance_at = pass + 1 + wait;
+        }
+        pass += 1;
     }
-    unreachable!("finite PE script evaluation")
 }
 /// The names a `PROVIDE` of the script defines and an object leaves undefined.
 fn provided_references<'s>(script: &'s Sections, objects: &[CoffObject<'_>]) -> FxHashSet<&'s [u8]> {
@@ -440,7 +479,7 @@ fn provided_references<'s>(script: &'s Sections, objects: &[CoffObject<'_>]) -> 
     let provided: FxHashSet<_> = assignments.filter(|a| a.provide).map(|a| a.name.as_bytes()).collect();
     let undefined = objects.iter().flat_map(|object| {
         let symbols = object.symbols.iter().filter(|symbol| symbol.section_number == 0);
-        symbols.map(|symbol| object.symbol_name(symbol))
+        symbols.map(|symbol| object.symbol_name(&symbol))
     });
     undefined.filter_map(|name| provided.get(name).copied()).collect()
 }
@@ -463,52 +502,22 @@ fn assign<'a, 'w>(
     strict: bool,
     program: &mut Program<'a>,
 ) -> Result<Option<Value>> {
-    if a.provide
-        && (env.symbol(a.name.as_bytes()).is_some() && !env.values.contains_key(a.name.as_bytes())
-            || !(references.contains(a.name.as_bytes()) || wanted().contains(a.name.as_bytes())))
-    {
-        return Ok(None);
-    }
-    let (value, kind) = match eval_in_section(&a.expr, env, section) {
-        Ok(result) => result,
+    let value = match evaluate(a, env, section, wanted, references) {
+        Ok(value) => value,
         Err(error) if strict => return Err(error.into()),
-        Err(_) => return Ok(None),
+        Err(_) => None,
     };
-    let out = match kind {
-        SymbolSection::Absolute => None,
-        SymbolSection::Dot => env.current.or_else(|| {
-            // A top-level dot assignment can precede the first output or
-            // move into the gap before another. Retain its section provenance
-            // so PE address fields receive base relocations.
-            env.prepared
-                .order
-                .iter()
-                .copied()
-                .find(|id| {
-                    let section = &env.prepared.outsecs[id.index()];
-                    let start = env.base + section.rva;
-                    value >= start && value < start + section.size
-                })
-                .or_else(|| {
-                    env.prepared
-                        .order
-                        .iter()
-                        .copied()
-                        .find(|id| env.base + env.prepared.outsecs[id.index()].rva >= value)
-                })
-        }),
-        SymbolSection::DotIn(SectionRef::Output(id))
-        | SymbolSection::BodyDot(SectionRef::Output(id))
-        | SymbolSection::Section(SectionRef::Output(id))
-        | SymbolSection::Input(SectionRef::Output(id)) => Some(OutputSectionId::from_usize_unchecked(id as usize)),
-        SymbolSection::DotIn(SectionRef::Name(name))
-        | SymbolSection::BodyDot(SectionRef::Name(name))
-        | SymbolSection::Section(SectionRef::Name(name))
-        | SymbolSection::Input(SectionRef::Name(name)) => env.prepared.out_index.get(name.as_bytes()).copied(),
-        SymbolSection::DotIn(_) | SymbolSection::Section(_) | SymbolSection::BodyDot(_) | SymbolSection::Input(_) => {
-            None
-        }
-    };
+    if let Some(evaluated) = &mut program.evaluated {
+        let section = section.cloned();
+        evaluated.push(Evaluated {
+            assign: a,
+            dot: env.dot,
+            current: env.current,
+            section,
+            succeeded: value.is_some(),
+        });
+    }
+    let Some(Value { value, out }) = value else { return Ok(None) };
     let placed = out.and_then(|out| in_image(env, out, value));
     program.assignments.push(Assignment { name: a.name.as_bytes(), value, out: placed, provide: a.provide });
     Ok(Some(Value { value, out }))

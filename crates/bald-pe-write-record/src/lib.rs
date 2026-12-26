@@ -13,7 +13,7 @@ const STREAMED: usize = 16 << 20;
 /// The archives' record, the objects' digests and the re-placing state.
 pub type Inputs = (bald_pe_write_plan::ArchiveRecord, Option<bald_pe_incr_state::state::State<'static>>, Vec<[u8; 16]>);
 /// The PDB's patch records: per object, C13 patches, module states and contribution CRCs.
-pub type PdbRecords<'r> = (&'r [Vec<bald_pdb_model::C13Patch>], &'r [Vec<u8>], &'r [Vec<(usize, u32, [usize; 2])>]);
+pub type PdbRecords<'r> = (&'r [Vec<bald_pdb_model::C13Patch>], &'r [Vec<u8>], &'r [Vec<bald_pdb_model::SectionCrc>]);
 pub type Link<'l, 'a> =
     (&'l bald_pe_write_prepare::Prepared<'a>, &'l symbols::Symbols<'a>, &'l symbols::ImportAddresses);
 
@@ -106,7 +106,7 @@ pub fn snapshot<'a>(
     let recorded = recorded.filter(|(_, state, _)| {
         state.is_some()
             || prepared.local_weak.iter().all(|alias| {
-                objects[alias.object].symbols[alias.target.index()].section_number
+                objects[alias.object].symbols.at(alias.target.index()).section_number
                     == bald_coff_types::IMAGE_SYM_ABSOLUTE
             })
     });

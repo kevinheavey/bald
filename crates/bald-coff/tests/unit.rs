@@ -103,7 +103,7 @@ fn bigobj_keeps_wide_sections_auxiliary_records_and_borrowed_names() {
     assert!(is_coff(&bytes));
     let object = CoffObject::parse("big", &bytes).unwrap();
     assert_eq!(object.header.number_of_sections, 70000);
-    assert_eq!(object.symbols[2].section_number, 70000);
+    assert_eq!(object.symbols.at(2).section_number, 70000);
     assert_eq!(object.first_aux_record(0).unwrap().len(), 20);
     assert_eq!(object.weak_fallback_index(SymbolId::from_u32(3)), Some(SymbolId::from_u32(2)));
     assert_eq!(object.symbol_name_at(SymbolId::from_u32(2)), &long[..long.len() - 1]);
@@ -210,7 +210,7 @@ fn symbol_names_borrow_input_bytes_after_decoded_object_is_dropped() {
         (0..3)
             .map(|i| {
                 let name = object.symbol_name_at(SymbolId::from_usize_unchecked(i));
-                assert_eq!(name, object.symbol_name(&object.symbols[i]));
+                assert_eq!(name, object.symbol_name(&object.symbols.at(i)));
                 name
             })
             .collect::<Vec<_>>()

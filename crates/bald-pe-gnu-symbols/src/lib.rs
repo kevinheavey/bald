@@ -19,9 +19,7 @@ pub fn reserve(prepared: &mut Prepared<'_>, objects: &[CoffObject<'_>], opts: &P
         || prepared.idata_section.is_some()
         || !objects.iter().any(|object| {
             object.symbols.iter().any(|symbol| {
-                symbol.name_len >= 11
-                    && symbol.section_number == 0
-                    && matches!(object.symbol_name(symbol), b"__IAT_start__" | b"__IAT_end__")
+                symbol.section_number == 0 && matches!(object.symbol_name(&symbol), b"__IAT_start__" | b"__IAT_end__")
             })
         })
     {
@@ -171,9 +169,9 @@ fn define<'a>(
     }
     let mut text_refs = 0u8;
     for object in objects.iter().filter(|object| object.marker_references()) {
-        for symbol in &object.symbols {
-            if symbol.section_number == 0 && matches!(symbol.name_len, 5 | 6) {
-                text_refs |= match object.symbol_name(symbol) {
+        for symbol in object.symbols.iter() {
+            if symbol.section_number == 0 {
+                text_refs |= match object.symbol_name(&symbol) {
                     b"etext" => 1,
                     b"_etext" if prepared.i386 => 2,
                     _ => 0,
@@ -257,10 +255,7 @@ fn define<'a>(
                 || prepared.forced_symbols.contains(&name)
                 || objects.iter().any(|object| {
                     object.symbols.iter().any(|symbol| {
-                        symbol.name_len as usize == name.len()
-                            && symbol.section_number == 0
-                            && symbol.value == 0
-                            && object.symbol_name(symbol) == name
+                        symbol.section_number == 0 && symbol.value == 0 && object.symbol_name(&symbol) == name
                     })
                 }))
         {
@@ -304,11 +299,11 @@ fn define<'a>(
 
 fn start_stop<'a>(symbols: &mut Symbols<'a>, objects: &'a [CoffObject<'a>], prepared: &Prepared<'a>) {
     for object in objects.iter().filter(|object| object.marker_references()) {
-        for symbol in &object.symbols {
+        for symbol in object.symbols.iter() {
             if symbol.section_number != 0 || symbol.value != 0 {
                 continue;
             }
-            let name = object.symbol_name(symbol);
+            let name = object.symbol_name(&symbol);
             let plain = if prepared.i386 { name.strip_prefix(b"_").unwrap_or(name) } else { name };
             let (section, stop) = if let Some(s) = plain.strip_prefix(b"__start_") {
                 (s, false)

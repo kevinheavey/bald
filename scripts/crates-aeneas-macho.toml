@@ -239,7 +239,7 @@ modules = { Straight = [], OrFields = [], MachoOctets = [], MachoWriteAt = [], S
 # The text of an error is not observed.
 [macho-reloc-target]
 roots = ["crate::section_in_addr", "crate::check_literal_target", "crate::difference_ends", "crate::liveness::within_own_atom"]
-include = ["bald_macho_types::_", "bald_macho_core::Def", "bald_macho_core::OutSec", "bald_macho_core::Placement", "bald_macho_core::MachoPlacements", "bald_macho_core::_::get", "bald_macho_core::SectionExtent", "bald_macho_core::{impl core::clone::Clone for bald_macho_core::Placement}::_", "bald_macho_ids::_", "bald_macho_input::MachoObject", "bald_macho_input::MachoSection", "bald_macho_input::_::sect_type", "bald_macho_input::_::is_section", "bald_ragged_table::_", "bald_macho_names::NameId", "bald_macho_names::ObjectNames", "bald_macho_names::_::get", "bald_macho_names::{impl core::cmp::PartialEq<_> for bald_macho_names::NameId}::_", "bald_macho_names::{impl core::cmp::Eq for bald_macho_names::NameId}::_", "bald_macho_reloc_field::difference::Ends"]
+include = ["bald_macho_types::_", "bald_macho_core::Def", "bald_macho_core::OutSec", "bald_macho_core::Placement", "bald_macho_core::MachoPlacements", "bald_macho_core::_::get", "bald_macho_core::SectionExtent", "bald_macho_core::{impl core::clone::Clone for bald_macho_core::Placement}::_", "bald_macho_ids::_", "bald_macho_input::MachoObject", "bald_macho_input::MachoSection", "bald_macho_input::_::sect_type", "bald_macho_input::_::is_section", "bald_ragged_table::_", "bald_macho_name_map::NameMap", "bald_macho_name_map::_::get", "bald_macho_name_map::_::find", "bald_macho_names::NameId", "bald_macho_names::_::index", "bald_macho_names::ObjectNames", "bald_macho_names::_::get", "bald_macho_names::{impl core::cmp::PartialEq<_> for bald_macho_names::NameId}::_", "bald_macho_names::{impl core::cmp::Eq for bald_macho_names::NameId}::_", "bald_macho_reloc_field::difference::Ends"]
 cases = "MachoTargetCases"
 modules = { Straight = [], WideInts = [], MachoTargets = ["finals", "symbol_is", "own_is", "section_is", "start_is", "literal_is", "within_is", "ends_symbols"] }
 
@@ -251,6 +251,7 @@ modules = { Straight = [], WideInts = [], MachoTargets = ["finals", "symbol_is",
 "bald_macho_input.MachoObject.sym_name" = "fun o _ => ok o.data"
 "alloc.string.String.Insts.CoreFmtDebug.fmt" = "fail"
 "bald_input_copy_hash.Plans" = "Unit"
+"bald_macho_references.References" = "Unit"
 "bald_macho_section_name.SectionName" = "Str"
 "bald_macho_section_name.SectionName.Insts.CoreCmpPartialEqShared0Str.eq" = "fun a b => ok (decide (a = b))"
 "bald_macho_section_name.SectionName.Insts.CoreOpsDerefDerefStr.deref" = "ok"

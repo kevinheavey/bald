@@ -3,8 +3,9 @@
 //! The threads fill one table with each name's first position, whatever
 //! order they insert in; one pass over the symbols in input order then
 //! gives the names the IDs that interning them one by one would.
-use super::{NameId, NameTable, ObjectNames};
+use super::{NameId, NameTable, ObjectNames, Stored};
 use bald_macho_input::SymbolName;
+use rayon::prelude::*;
 use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering::Relaxed};
 
 const EMPTY: u64 = u64::MAX;
@@ -48,6 +49,9 @@ pub struct Shared<'n> {
     slot_of: Vec<AtomicU32>,
     next: AtomicUsize,
 }
+
+/// The names, each symbol's, and the symbols kept.
+pub type Finished<'n> = (NameTable<'n>, ObjectNames, Vec<(NameId, &'n [u8])>);
 
 impl<'n> Shared<'n> {
     pub fn new(symbols: Vec<SymbolName<'n>>) -> Self {
@@ -109,11 +113,7 @@ impl<'n> Shared<'n> {
     /// returned from `work`. `starts` holds each object's first symbol and then
     /// the number of symbols. The last value names the symbols at `kept`, in
     /// order.
-    pub fn finish(
-        mut self,
-        starts: Vec<usize>,
-        mut kept: Vec<usize>,
-    ) -> (NameTable<'n>, ObjectNames, Vec<(NameId, &'n [u8])>) {
+    pub fn finish(mut self, starts: Vec<usize>, mut kept: Vec<usize>) -> Finished<'n> {
         let mut table = NameTable::default();
         table.storage.names.reserve(self.symbols.len() / 2);
         table.storage.hashes.reserve(self.symbols.len() / 2);
@@ -134,6 +134,55 @@ impl<'n> Shared<'n> {
         let kept = kept.into_iter().map(|at| (names[at], self.symbols[at].bytes())).collect();
         (table, ObjectNames { starts, names }, kept)
     }
+
+    /// [`Shared::finish`] on the workers of a wide pool. Finding the names'
+    /// first positions, in order, comes before any slot changes to an ID.
+    pub fn finish_on(self, par: &bald_par::Par, starts: Vec<usize>, mut kept: Vec<usize>) -> Finished<'n> {
+        let (slots, symbols) = (&self.slots.0, &self.symbols);
+        let runs: Vec<Vec<u32>> = par
+            .chunks(&self.slot_of, CLAIM)
+            .enumerate()
+            .map(|(run, slot_of)| {
+                (run * CLAIM..)
+                    .zip(slot_of)
+                    .filter(|&(at, slot)| number(slots[slot.load(Relaxed) as usize].load(Relaxed)) == at)
+                    .map(|(at, _)| at as u32)
+                    .collect()
+            })
+            .collect();
+        let firsts = runs.concat();
+        let symbol = |at: &u32| symbols[*at as usize];
+        // With room for the libraries' names, which are interned next.
+        let room = firsts.len() + firsts.len() / 8;
+        let (mut names, mut hashes) = (Vec::with_capacity(room), Vec::with_capacity(room));
+        let ((), bytes) = par.join(
+            |par| {
+                par.iter(&firsts)
+                    .enumerate()
+                    .with_min_len(CLAIM)
+                    .map(|(id, at)| {
+                        let slot_of = self.slot_of[*at as usize].load(Relaxed) as usize;
+                        let held = slots[slot_of].load(Relaxed);
+                        slots[slot_of].store(slot(held, id), Relaxed);
+                        let symbol = symbol(at);
+                        (Stored::Borrowed(symbol.bytes()), symbol.raw_hash())
+                    })
+                    .unzip_into_vecs(&mut names, &mut hashes);
+            },
+            |par| par.iter(&firsts).with_min_len(CLAIM).map(|at| symbol(at).bytes().len()).sum(),
+        );
+        let names_of: Vec<NameId> = par
+            .iter(&self.slot_of)
+            .with_min_len(CLAIM)
+            .map(|slot| NameId::from_usize_unchecked(number(slots[slot.load(Relaxed) as usize].load(Relaxed))))
+            .collect();
+        kept.sort_unstable();
+        let kept = kept.into_iter().map(|at| (names_of[at], symbols[at].bytes())).collect();
+        let mut table = NameTable::default();
+        (table.storage.names, table.storage.hashes, table.storage.bytes) = (names, hashes, bytes);
+        table.shared = Some(self.slots);
+        (table, ObjectNames { starts, names: names_of }, kept)
+    }
 }
 
 #[cfg(test)]
@@ -147,24 +196,35 @@ mod tests {
         let texts: Vec<String> = (0..50_000usize).map(|i| format!("_n{}", i * 7919 % 20_011)).collect();
         let symbols: Vec<_> = texts.iter().map(|text| SymbolName::new(text.as_bytes())).collect();
         let starts = vec![0, 10, 10, 30_000, symbols.len()];
-        let shared = Shared::new(symbols.clone());
+        for on_pool in [false, true] {
+            number_as_serially(&symbols, &starts, on_pool);
+        }
+    }
+
+    fn number_as_serially(symbols: &[SymbolName<'_>], starts: &[usize], on_pool: bool) {
+        let starts = starts.to_vec();
+        let shared = Shared::new(symbols.to_vec());
         let is_kept = |name: &[u8]| name.ends_with(b"77");
         let kept = std::thread::scope(|scope| {
             let threads: Vec<_> = (0..4).map(|_| scope.spawn(|| shared.work(is_kept))).collect();
             threads.into_iter().flat_map(|thread| thread.join().unwrap()).collect()
         });
-        let (mut table, object_names, kept) = shared.finish(starts, kept);
+        let (mut table, object_names, kept) = if on_pool {
+            bald_test_support_par::par(|par| shared.finish_on(par, starts, kept))
+        } else {
+            shared.finish(starts, kept)
+        };
         let mut serial = NameTable::default();
         let ids: Vec<_> = symbols.iter().map(|&symbol| serial.intern_hashed_unchecked(symbol)).collect();
         assert_eq!(object_names.names, ids);
         assert_eq!((table.len(), table.name_bytes()), (serial.len(), serial.name_bytes()));
-        let expected: Vec<_> = (ids.iter().zip(&symbols))
+        let expected: Vec<_> = (ids.iter().zip(symbols))
             .filter(|(_, name)| is_kept(name.bytes()))
             .map(|(&id, name)| (id, name.bytes()))
             .collect();
         assert_eq!(kept, expected);
         // Later names continue the numbering, and old ones are found.
-        for (&id, symbol) in ids.iter().zip(&symbols) {
+        for (&id, symbol) in ids.iter().zip(symbols) {
             assert_eq!(&table[id], symbol.bytes());
             assert_eq!(table.hash(id), symbol.raw_hash());
             assert_eq!(table.find(symbol.bytes()), Some(id));

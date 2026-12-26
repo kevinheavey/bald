@@ -12,8 +12,8 @@ pub fn collected(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> Collected<'sta
     // The names of an object that the image does not have.
     let missing = |oi: usize, select: fn(&Symbol) -> bool| {
         let object = &inputs.objects[oi];
-        (object.symbols.iter().filter(move |symbol| select(symbol)))
-            .map(|symbol| (symbol, object.symbol_name(symbol)))
+        (object.symbols.iter().filter(select))
+            .map(|symbol| (symbol, object.symbol_name(&symbol)))
             .filter(|(_, name)| !inputs.definitions.contains_key(name))
             .map(|(symbol, name)| (symbol, name_key(name)))
     };
@@ -39,7 +39,7 @@ pub fn collected(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> Collected<'sta
     };
     let objects = || par.iter(inputs.objects).enumerate().map(|(oi, _)| oi);
     let rows = objects()
-        .flat_map_iter(|oi| missing(oi, defined).filter_map(move |(symbol, key)| Some((key, row(oi, symbol)?))));
+        .flat_map_iter(|oi| missing(oi, defined).filter_map(move |(symbol, key)| Some((key, row(oi, &symbol)?))));
     let references = objects().flat_map_iter(|oi| missing(oi, undefined).map(move |(_, key)| (key, oi as u32)));
     let mut table = Collected::record(rows.collect(), &references.collect::<Vec<_>>()).unwrap_or_default();
     let entries = objects().filter(|&oi| {

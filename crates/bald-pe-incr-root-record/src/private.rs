@@ -82,7 +82,7 @@ pub(super) fn candidate(
         n if n == sym.value => Boundary::OwnedEnd,
         _ => return None,
     };
-    if object.symbol_name(sym) != name {
+    if object.symbol_name(&sym) != name {
         return None;
     }
     let section_name = object.section_name_at(si);
@@ -125,7 +125,7 @@ fn unused(par: &bald_par::Par, inputs: &Inputs<'_, '_>, candidates: &[Candidate]
     }
     let unowned = candidates.iter().filter(|c| c.boundary != Boundary::OwnedEnd).map(|candidate| {
         let object = &inputs.objects[candidate.owner as usize];
-        (object.symbol_name(&object.symbols[candidate.symbol as usize]), candidate.name)
+        (object.symbol_name(&object.symbols.at(candidate.symbol as usize)), candidate.name)
     });
     let names = last_reaching(unowned, &aliases);
     let mut unused: rustc_hash::FxHashSet<u128> = names.values().copied().collect();
@@ -138,7 +138,7 @@ fn unused(par: &bald_par::Par, inputs: &Inputs<'_, '_>, candidates: &[Candidate]
         .iter(inputs.objects)
         .flat_map_iter(|object| {
             let wanted: rustc_hash::FxHashMap<usize, u128> = (object.symbols.iter().enumerate())
-                .filter_map(|(i, symbol)| names.get(object.symbol_name(symbol)).map(|&key| (i, key)))
+                .filter_map(|(i, symbol)| names.get(object.symbol_name(&symbol)).map(|&key| (i, key)))
                 .collect();
             let mut used = Vec::new();
             if !wanted.is_empty() {
@@ -214,7 +214,7 @@ fn record(
         }
         let oi = candidate.owner as usize;
         let object = &inputs.objects[oi];
-        let symbol = &object.symbols[candidate.symbol as usize];
+        let symbol = &object.symbols.at(candidate.symbol as usize);
         let si = symbol.section_number as usize - 1;
         let placement = inputs.prepared.placements[oi][si];
         let key = keys.get(par, inputs, oi, si);

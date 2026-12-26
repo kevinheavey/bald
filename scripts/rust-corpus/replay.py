@@ -247,6 +247,8 @@ def verdict(job, one):
     """What to compare of a program's run."""
     text, results = one["text"], {}
     if job["id"].startswith("test "):
+        # Tests of terminal programs leave escape sequences in front of these lines.
+        text = re.sub(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[=>78])", "", text)
         for name, result in re.findall(r"^test (.+?)(?: - should panic)? \.\.\. (?:.*?)(ok|FAILED|ignored)\b", text, re.M):
             results[name] = result
         return dict(code=one["code"], tests=results)
@@ -406,7 +408,7 @@ def judge(unit, linker, against, pool, work, keep):
             problems.append((out, "contents", f"{same[number]['differ']} of {same[number]['compared']}: "+"; ".join(f"{name}: {text}" for name, text in same[number]["first"])))
         if kinds or some or len(problems) > before:
             again = again or links_of(unit, against, work/"again", [int(number)])[number]["file"]
-            problems += [(out, f"facts: {kind}", text[:1500]) for kind, text in compare.difference(files[number], again) if kind in kinds]
+            problems += [(out, f"facts: {kind}", text[:1500]) for kind, text in compare.difference(files[number], again, folded) if kind in kinds]
             if keep:
                 for name, file in (("ours", files[number]), ("theirs", again)) if len(problems) > before else ():
                     (keep/f"{number}-{os.path.basename(out)}").mkdir(parents=True, exist_ok=True)
@@ -428,8 +430,21 @@ def judge(unit, linker, against, pool, work, keep):
                 reference_seconds=round(sum(row["seconds"] for row in theirs["links"].values()), 2), tests=dict(counts), programs=len(tests))
 
 
+def steadily(name, ours, theirs):
+    """How a program's runs differ if none of ours ends like any of theirs. A test, or an exit status, that ever ends alike with both is flaky."""
+    pairs = [(one, other) for one in ours for other in theirs]
+    texts = [text for one, other in pairs for _, text in differing({name: one}, {name: other})]
+    if len(texts) < len(pairs):
+        return None
+    if "tests" not in ours[0]:
+        return texts[0]
+    ends = [[{"exit status": one["code"], **one["tests"]} for one in pair] for pair in pairs]
+    always = [test for test in sorted({test for pair in ends for one in pair for test in one}) if all(a.get(test) != b.get(test) for a, b in ends)]
+    return f"{texts[0]}; always: {always[:10]}" if always else None
+
+
 def recheck(unit, linker, against, work, state, rows, files, tests, theirs):
-    """Run what differs three more times with both linkers' files. What still never agrees is a difference."""
+    """Run what differs three to ten more times with both linkers' files. What still never agrees is a difference."""
     wrong = dict(differing(tests, theirs["tests"]))
     if not wrong:
         return []
@@ -439,17 +454,17 @@ def recheck(unit, linker, against, work, state, rows, files, tests, theirs):
         chosen = [number for number in numbers if number in group]
         if chosen:
             other |= {number: one["file"] for number, one in links_of(unit, against, work/f"other{numbers.start}", chosen).items()}
-    seen = {name: ([], []) for name in wrong}
-    for _ in range(3):
-        for side, those in enumerate((files, other)):
-            for name, one in test_unit(unit, work, state, rows, those, only=set(wrong)).items():
-                seen[name][side].append(one)
-    result = []
-    for name, (ours, reference_) in seen.items():
-        # A test that ever ends alike with both is flaky.
-        steady = [text for one in ours for other_ in reference_ for _, text in differing({name: one}, {name: other_})]
-        if len(steady) == len(ours)*len(reference_):
-            result.append((name, "run", steady[0]))
+    seen, result = {name: ([], []) for name in wrong}, []
+    # Tests that often fail can do so three times with one linker only.
+    for rounds in (3, 7):
+        for _ in range(rounds):
+            for side, those in enumerate((files, other)):
+                for name, one in test_unit(unit, work, state, rows, those, only=set(seen)).items():
+                    seen[name][side].append(one)
+        result = [(name, "run", text) for name, runs in seen.items() if (text := steadily(name, *runs))]
+        seen = {name: seen[name] for name, _, _ in result}
+        if not seen:
+            break
     return result
 
 
