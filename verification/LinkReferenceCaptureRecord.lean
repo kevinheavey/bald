@@ -103,55 +103,25 @@ def normal (directory path : String) : String :=
   let full := if path.startsWith "/" then path else s!"{directory}/{path}"
   "/" ++ "/".intercalate ((full.splitOn "/").filter fun part => part != "" && part != ".")
 
-/-- Contents that have been checked against their digest. -/
-structure Blob where
-  digest : String
-  bytes : ByteArray
-  authentic : hex (Sha.sha256 bytes) = digest
+/-- The digest indexes the actual bytes, including on repeated reads. -/
+abbrev Blob (digest : String) := { bytes : ByteArray // hex (Sha.sha256 bytes) = digest }
 
-def Blob.check (digest : String) (bytes : ByteArray) : Result Blob :=
-  if h : hex (Sha.sha256 bytes) = digest then .ok ⟨digest,bytes,h⟩
+def Blob.check (digest : String) (bytes : ByteArray) : Result (Blob digest) :=
+  if h : hex (Sha.sha256 bytes) = digest then .ok ⟨bytes,h⟩
   else .error s!"SHA-256 mismatch: {digest}"
 
-/-- What is at each normal path, if the link looked. -/
-abbrev Table := HashMap String (Option Blob)
+/-- A missing entry is unknown. An entry with no digest records absence. -/
+abbrev Table := HashMap String (Option String)
 
-/-- Enter one result. Two lookups of a file cannot differ. -/
-private def enter (table : Table) (path : String) (found : Option Blob) : Result Table := do
-  if let some old := table[path]? then
-    require (old.map (·.digest) == found.map (·.digest)) s!"inconsistent observations of {path}"
-    return table
-  return table.insert path found
-
-def Manifest.table (m : Manifest) (blobs : HashMap String Blob) : Result Table := do
+def Manifest.table (m : Manifest) : Result Table := do
   let mut table : Table := {}
   for r in m.rows do
-    let found ← match r.digest with
-      | none => pure none
-      | some d => do
-        let some b := blobs[d]? | throw s!"missing contents of {r.path}"
-        pure (some b)
-    table ← enter table (normal m.directory r.path) found
+    let path := normal m.directory r.path
+    if let some old := table[path]? then
+      require (old == r.digest) s!"inconsistent observations of {path}"
+    table := table.insert path r.digest
   if let some seen := table[normal m.directory m.driver]? then
-    require (seen.map (·.digest) == some m.driverDigest) "inconsistent observations of the linker"
+    require (seen == some m.driverDigest) "inconsistent observations of the linker"
   return table
-
-/-- The recorded files, as the link names them. Any other name is unknown. -/
-def files (directory : String) (table : Table) : Files where
-  read path := (table[normal directory path]?).join.map (·.bytes)
-  canonical := normal directory
-  known path := (table[normal directory path]?).isSome
-
-/-- A file system on which every recorded lookup has the recorded result. -/
-def Matches (directory : String) (table : Table) (disk : Files) : Prop :=
-  ∀ path found, table[normal directory path]? = some found →
-    disk.known path = true ∧ disk.read path = found.map (·.bytes) ∧ disk.canonical path = normal directory path
-
-theorem Matches.within {directory : String} {table : Table} {disk : Files} (h : Matches directory table disk) :
-    (files directory table).Within disk := by
-  intro path known
-  obtain ⟨found,hit⟩ := Option.isSome_iff_exists.mp known
-  obtain ⟨there,read,name⟩ := h path found hit
-  exact ⟨there,by simp only [files,hit,Option.join_some,read],name⟩
 
 end LinkReference.Captured

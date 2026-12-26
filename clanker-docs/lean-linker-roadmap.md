@@ -2192,7 +2192,7 @@ Most options that Lean had stopped supporting work again, and [the document](tra
 
 **Left open**
 - Comparing in parallel takes three times the processor time of comparing in turn, as all tasks count references to the same objects.
-- [Replays of recorded links](link-capture.md) keep all inputs in memory, so the debug builds of Firefox and Clang do not fit there.
+- Measure Firefox and Clang debug captures with [on-demand replay](link-capture.md#measuring-peak-memory).
 - zstd debug sections need a decompressor in Lean.
 
 ## Stream 117: common options that the reference refuses

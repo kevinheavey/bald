@@ -35,8 +35,6 @@ private def parse : List String → Except Fault (List Request)
     return (← earlier rest) ++ [last]
   | _ => .error (.usage usage)
 
-private abbrev Try := ExceptT Fault IO
-
 private def evidence (r : Result α) : Try α := ExceptT.mk (pure (r.mapError .evidence))
 
 /-- Read a regular file. A capture has nothing else. -/
@@ -48,30 +46,36 @@ private def open_ (path : System.FilePath) : Try ByteArray := do
     catch e => return .error (toString e)
   evidence (← (read : IO _))
 
-/-- Every file of a capture, checked against its name. -/
-private def contents (directory : System.FilePath) (digests : List String) : Try (HashMap String Blob) := do
-  let mut tasks := #[]
-  for digest in digests do
-    let bytes ← open_ (directory / digest)
-    tasks := tasks.push (Task.spawn fun _ => Blob.check digest bytes)
-  let mut blobs := {}
-  for task in tasks do
-    let blob ← evidence task.get
-    blobs := blobs.insert blob.digest blob
-  return blobs
+/-- Read and hash the very buffer given to the planner, even for a repeated read.
+Only the names still owed an integrity check survive between reads. -/
+private def fetch (directory : System.FilePath) (pending : IO.Ref (HashSet String))
+    (digest : String) : Try (Blob digest) := do
+  let b ← evidence (Blob.check digest (← open_ (directory / digest)))
+  pending.modify (·.erase digest)
+  return b
 
 private def replay (r : Request) : Try Stage := do
   let directory := System.FilePath.mk r.directory
   let source ← evidence (Blob.check r.pin (← open_ (directory / "manifest.json")))
-  let some text := String.fromUTF8? source.bytes | throw (.evidence "manifest.json is not UTF-8 text")
+  let some text := String.fromUTF8? source.val | throw (.evidence "manifest.json is not UTF-8 text")
   let manifest ← evidence (Manifest.parse text)
-  let blobs ← contents directory (manifest.output::manifest.rows.filterMap (·.digest)).eraseDups
-  let table ← evidence (manifest.table blobs)
-  let some output := blobs[manifest.output]? | throw (.evidence "missing output")
-  let command ← ExceptT.mk (pure (manifest.command.mapError .unsupported))
-  let verified ← ExceptT.mk (pure (judge (files manifest.directory table) command output.bytes))
+  let table ← evidence manifest.table
+  let pending ← IO.mkRef (HashSet.ofList (manifest.rows.filterMap (·.digest)))
+  let disk : Source := ⟨manifest.directory,table,fetch directory pending⟩
+  -- Even an unsupported command must not hide missing or damaged evidence.
+  let plan : Try ((args : List String) × Prepared disk args) := do
+    let args ← ExceptT.mk (pure (manifest.command.mapError .unsupported))
+    return ⟨args,← prepare disk args⟩
+  let result ← ExceptT.mk (Except.ok <$> plan.run)
+  if let .error (.evidence e) := result then throw (.evidence e)
+  for digest in (← pending.get) do
+    if digest != manifest.output then
+      discard <| evidence (Blob.check digest (← open_ (directory / digest)))
+  let output ← evidence (Blob.check manifest.output (← open_ (directory / manifest.output)))
+  let ⟨command,prepared⟩ ← ExceptT.mk (pure result)
+  let verified ← ExceptT.mk (pure (judge prepared output.val))
   if let some (some old) := table[normal manifest.directory verified.state.job.output]? then
-    if old.digest != output.digest then throw (.evidence "inconsistent observations of the output")
+    if old != manifest.output then throw (.evidence "inconsistent observations of the output")
   return ⟨manifest,command,verified.counts⟩
 
 def run (args : List String) : IO UInt32 := do

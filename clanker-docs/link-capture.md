@@ -35,11 +35,47 @@ command and inputs. The first one that fails ends the run.
 The linker's name selects GNU or LLD behavior. Bald behaves like LLD unless it is
 called `ld.bfd` or `--flavor` comes first. The recorded linker is never run.
 
-[`Verified`](../verification/LinkReferenceCapture.lean) is the proof behind a verdict. By `Verified.anywhere`, it holds
-on every file system where the recorded lookups have the recorded results. Other files there make
-no difference. This follows from the type `CoreLink.Snapshot`: whatever it computes
-fails when it needs a file of which nothing is known. In this statement, paths are compared by
-their spelling, apart from `.` and repeated slashes, so an `INCLUDE` cycle through a symbolic link is not seen as one.
+## Reading a capture
+
+[`Demand`](../verification/LinkReferenceCaptureDisk.lean) runs the command and planner with two
+interpretations of each disk operation. Its pure specification uses `CoreLink.Snapshot`. Its IO
+implementation must prove each successful result agrees with that specification on every disk
+matching the observations. [`Verified.anywhere`](../verification/LinkReferenceCapture.lean) combines
+those proofs with the comparison. The list of observed buffers occurs only in proofs and is erased
+when compiled. A matching disk must supply the exact bytes seen, even for repeated reads.
+Paths are compared by spelling apart from `.` and repeated slashes, so an `INCLUDE` cycle through
+a symbolic link is not seen as one.
+
+The lookup table holds digests and recorded absences. A probe or canonicalization needs only
+that table. A read opens the digest under the capture directory, checks the buffer against the
+digest and gives that same buffer to the planner. A later read checks again. Before reporting
+even an unsupported command, replay checks any outstanding files and the output. Thus an unused
+damaged file still defeats a replay. The output is opened for comparison after planning.
+
+Replay can release raw input buffers as the planner finishes with them. Memory still includes the
+plan, the comparison, a whole file during a read, SHA-256 padding and the full output during
+comparison. A large individual archive or output can still be expensive. Repeated reads trade
+extra hashing and IO for space.
+
+### Measuring peak memory
+
+Run `python3 verification/link_reference_capture_rss.py DIRECTORY/LinkReferenceCaptureMain` on
+Linux. It assembles 128 distinct x86-64 objects with 4 MiB each of zero-filled `.debug_info`,
+links them with GNU `ld.bfd -s`, writes a v2 capture and removes the build directory. It uses
+`wait4` for the native checker alone. With Lean 4.36.0 and the checker build's optimization
+levels, both versions verified 128 selected inputs, 536,870,912 excluded debug bytes and a
+4,824-byte output. On this four-core cloud computer:
+
+| Replay | Peak RSS (KiB) | Elapsed (s) |
+| --- | ---: | ---: |
+| Eager, `90b0966237` | 689,572 | 39.12 |
+| On demand | 86,028 | 143.81 |
+
+These single runs overlapped other tests and compilation. The times include repeated serial
+hashing in the new reader and parallel hashing in the old one. This isolates retention of raw
+input files with little work for comparison. It does not measure Firefox, Clang or the memory
+needed for millions of relocations. In a separate six-object run, changing the first blob after
+its first read closed (Linux `IN_CLOSE_NOWRITE`) caused a SHA-256 mismatch on reread, exit 3.
 
 ## Links from `--reproduce`
 
