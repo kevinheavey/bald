@@ -185,13 +185,18 @@ fn explore<'s, 'a>(
     banned: &'s HashSet<Ref>,
 ) -> Explored<'s, 'a> {
     let mut search = Search { objects, reached: Reached::new(objects), queue: VecDeque::new(), banned };
+    let mut named: HashMap<usize, HashSet<&str>> = HashMap::new();
     for (name, &r) in exports {
         let (object, s) = (&objects[r.0], &objects[r.0].symbols[r.1]);
         if s.undefined() {
             continue;
         }
-        let named = s.kind == 0 && object.export_name(s.index) == Some(name.as_str());
-        let own = s.flags & 0x20 != 0 || named || object.exports.iter().any(|(export, _)| export == name);
+        let own = s.flags & 0x20 != 0
+            || s.kind == 0 && object.export_name(s.index) == Some(name.as_str())
+            || !object.exports.is_empty()
+                && (named.entry(r.0))
+                    .or_insert_with(|| object.exports.iter().map(|(export, _)| export.as_str()).collect())
+                    .contains(name.as_str());
         search.reach(r, 0, false, From::Root(if own { Root::Export } else { Root::Option }));
     }
     for &(_, r) in constructors.iter().filter(|(_, r)| !objects[r.0].lazy) {
