@@ -1813,6 +1813,8 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [DriverDualRejectScope](../verification/DriverDualRejectScope.lean) exhibits duplicate, missing-use and successful selection results from the three raw GNU pair snapshots. It distinguishes refusal during input selection from the later undefined check.
 
+[CacheAnswersHistory](../verification/aeneas/CacheAnswersHistory.lean) ties a hit to a specific earlier lookup with matching tables. Immutable snapshots and epoch invalidation discharge the filesystem condition. [The controls](../verification/aeneas/CacheAnswersHistoryCases.lean) reject a silent rewrite despite the same probe and offsets. Actual request coverage and index provenance remain assumptions.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
