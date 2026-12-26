@@ -154,21 +154,19 @@ end
 
 /-- Reading an object with the options that change its names leaves its sections alone, unless
 --wrap or --version-exports-section has rewritten the file first. -/
-theorem Opened.reads {f : ObjectFile} {name : String} {hide : Bool} {b : ByteArray} {fin : LinkFinish.Options} {o : SystemLink.Options}
+theorem Opened.edited {f : ObjectFile} {name : String} {hide : Bool} {b : ByteArray} {fin : LinkFinish.Options} {o : SystemLink.Options}
     (ok : SystemLink.Finish.edit fin o name hide b = .ok f) :
-    ∃ c g, (fin.wrap.isEmpty = true → fin.exports = none → hide = false → c = b) ∧ ObjectFile.read name c = .ok g ∧ f.sections = g.sections := by
+    ∃ c g, (fin.wrap.isEmpty = true → fin.exports = none → hide = false → c = b) ∧ ObjectFile.read name c = .ok g ∧ f = {SystemLink.Finish.slim fin (SystemLink.Finish.bound fin (SystemLink.Resolved.plain o g)) with withheld := hide} := by
   unfold SystemLink.Finish.edit at ok
   have last : ∀ {c}, ((fun x => {x with withheld := hide}) <$> SystemLink.Finish.slim fin <$> SystemLink.Finish.bound fin <$> SystemLink.Resolved.plain o <$> ObjectFile.read name c : CoreLink.Result ObjectFile) = .ok f →
-      ∃ g, ObjectFile.read name c = .ok g ∧ f.sections = g.sections := by
+      ∃ g, ObjectFile.read name c = .ok g ∧ f = {SystemLink.Finish.slim fin (SystemLink.Finish.bound fin (SystemLink.Resolved.plain o g)) with withheld := hide} := by
     intro c ok
     cases read : ObjectFile.read name c with
     | error => rw [read] at ok; cases ok
     | ok g =>
       rw [read] at ok
       cases Except.ok.inj ok
-      refine ⟨g,rfl,?_⟩
-      unfold SystemLink.Finish.slim SystemLink.Finish.bound SystemLink.Resolved.plain
-      split <;> split <;> split <;> rfl
+      exact ⟨g,rfl,rfl⟩
   dsimp only at ok
   split at ok
   · obtain ⟨_,none_,ok⟩ := CoreLink.bind_ok.mp ok
@@ -188,6 +186,16 @@ theorem Opened.reads {f : ObjectFile} {name : String} {hide : Bool} {b : ByteArr
     · obtain ⟨_,_,ok⟩ := CoreLink.bind_ok.mp ok
       obtain ⟨g,rest⟩ := last ok
       exact ⟨_,g,fun plain _ _ => (special (by simp [plain])).elim,rest⟩
+
+/-- Reading an object with the options that change its names leaves its sections alone, unless
+--wrap or --version-exports-section has rewritten the file first. -/
+theorem Opened.reads {f : ObjectFile} {name : String} {hide : Bool} {b : ByteArray} {fin : LinkFinish.Options} {o : SystemLink.Options}
+    (ok : SystemLink.Finish.edit fin o name hide b = .ok f) :
+    ∃ c g, (fin.wrap.isEmpty = true → fin.exports = none → hide = false → c = b) ∧ ObjectFile.read name c = .ok g ∧ f.sections = g.sections := by
+  obtain ⟨c,g,same,read,rfl⟩ := Opened.edited ok
+  refine ⟨c,g,same,read,?_⟩
+  unfold SystemLink.Finish.slim SystemLink.Finish.bound SystemLink.Resolved.plain
+  split <;> split <;> split <;> rfl
 
 /-- The object with the note about the package has no relocations. -/
 private theorem package_bare {m : SystemLink.Machine} {text : ByteArray} {f : ObjectFile} (mem : f ∈ (package m text).objects) :

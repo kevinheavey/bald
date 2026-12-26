@@ -1,4 +1,5 @@
 import SystemLinkInput
+import LinkStaticRelocations
 
 /-! The two ELF64 readers need not accept the same files. These are tests of the
 readers, not evidence of a wrong link by Bald. -/
@@ -96,4 +97,67 @@ theorem strayWord : olderReads (withTable 4 0 1) = false ∧ systemReads (withTa
 #print axioms ordinary
 #print axioms allocated
 #print axioms strayWord
+end ReaderExample
+
+namespace ReaderExample
+open Relr.Elf.Objects SystemLink
+
+/-- Replace the index companion by CREL for section 4. The stream starts
+with NONE, then names symbol 1 twice at offset zero with addend -1. -/
+def compactObject : ByteArray :=
+  let zeros := fun n => List.replicate n (0 : UInt8)
+  ⟨Array.mk ([127,69,76,70,2,1,1] ++ zeros 9 ++ [1,0,62,0,1] ++ zeros 19 ++
+    [64] ++ zeros 11 ++ [64] ++ zeros 5 ++ [64,0,5,0,1,0] ++
+    zeros 64 ++
+    (zeros 4 ++ [3] ++ zeros 19 ++ [192,1] ++ zeros 6 ++ [1] ++ zeros 31) ++
+    (zeros 4 ++ [2] ++ zeros 19 ++ [200,1] ++ zeros 6 ++ [48] ++ zeros 7 ++
+      [1,0,0,0,2,0,0,0,8] ++ zeros 7 ++ [24] ++ zeros 7) ++
+    (zeros 4 ++ [20,0,0,64] ++ zeros 16 ++ [248,1] ++ zeros 6 ++ [7] ++ zeros 7 ++
+      [2,0,0,0,4,0,0,0,1] ++ zeros 7 ++ [1] ++ zeros 7) ++
+    (zeros 4 ++ [1,0,0,0,2] ++ zeros 16 ++ [2] ++ zeros 6 ++ [8] ++ zeros 15 ++ [1] ++ zeros 15) ++
+    zeros 100 ++ [3,0,4] ++ zeros 17 ++ [28,0,7,1,1,127,0,0,42] ++ zeros 7)⟩
+
+def pair : List Reloc := List.replicate 2 ⟨0,1,1,-1,none,none⟩
+
+def seenRows (b : ByteArray) : Bool :=
+  match readInfoAs 8 1 b with
+  | .error _ => false
+  | .ok f => match f.sections[3]?, f.sections[4]? with
+    | some t, some s => (readRelocs .x86 b f #[t] s).toOption.map Array.toList == some pair
+    | _, _ => false
+
+set_option maxHeartbeats 20000000 in
+theorem compact_rows : seenRows compactObject = true := by decide +kernel
+
+#print axioms compact_rows
+end ReaderExample
+
+namespace ReaderExample
+open Relr.Elf.Objects SystemLink LinkReference.StaticRelocations
+
+/-- The other successful computation on precisely the same ELF bytes.
+Replace the membership lookup by its list theorem for kernel evaluation. -/
+def expandedSize : Except String Nat := do
+  let f ← readInfoAs 8 1 compactObject
+  let (out,_) ← expand compactObject f
+  return out.size
+
+set_option maxHeartbeats 20000000 in
+theorem expands : expandedSize.toOption = some 592 := by
+  delta expandedSize expand LinkReference.Edited.moved LinkReference.Edited.movedBy LinkReference.Edited.sectionsBy
+  simp only [Std.HashSet.contains_ofList]
+  decide +kernel
+
+/-- A RELA row before the compact table. It has a different code and
+offset so that swapping table order or the halves of r_info fails. -/
+def mixed : Option (List Reloc) :=
+  let b : ByteArray := ⟨#[8,0,0,0,0,0,0,0,2,0,0,0,1,0,0,0,4,0,0,0,0,0,0,0,28,0,7,1,1,127,0]⟩
+  let f : FileInfo := ⟨#[],2,#[default,default]⟩
+  let tables : Array Section := #[⟨1,4,0,0,24,2,4,24⟩,⟨3,crelKind,0,24,7,2,4,1⟩]
+  (readRelocs .x86 b f tables ⟨4,1,2,0,16,0,0,0⟩).toOption.map Array.toList
+
+theorem mixed_rows : mixed = some (⟨8,2,1,4,none,none⟩ :: pair) := by decide +kernel
+
+#print axioms expands
+#print axioms mixed_rows
 end ReaderExample
