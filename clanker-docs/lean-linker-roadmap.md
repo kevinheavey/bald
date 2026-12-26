@@ -1558,6 +1558,29 @@ from indexed files using [GcLinkOrder](../verification/aeneas/GcLinkOrder.lean).
 that carries the results of a permutation of numbered jobs. The [witness](../verification/aeneas/GcLinkOrderWitness.lean)
 keeps both dependents of one owner and checks omissions, reversal, numbering and wraparound.
 
+[DriverBaseIndex](../verification/DriverBaseIndex.lean) derives exact section addresses from distinct keys and
+placement rows. [DriverRepeatedPaths](../verification/DriverRepeatedPaths.lean) identifies repeated regular files
+by occurrence. [DriverNoClones](../verification/DriverNoClones.lean) rules out lost rows on the frameless static
+path without GC or COMDAT under the header retention and numbering premises. [DriverWeakUse](../verification/DriverWeakUse.lean)
+relates absent weak absolute references to a zero target and the stored addend.
+
+[DriverMappedHeaders](../verification/DriverMappedHeaders.lean) uses the first LOAD reservation and disjoint
+file ranges to locate the program headers. [DriverBssEdges](../verification/DriverBssEdges.lean) bounds the data
+and BSS symbols for fitting, ordered pieces with NOBITS last. [DriverWriterSeparation](../verification/DriverWriterSeparation.lean)
+derives writer separation for a symbol and string tail outside the loaded prefix.
+
+[DriverStartupApplied](../verification/DriverStartupApplied.lean) checks the mapped IPLT records against the
+startup bounds and symbols. [DriverWrittenWords](../verification/DriverWrittenWords.lean) relates the resolver
+rows to writable words. [DriverFileNoFrames](../verification/DriverFileNoFrames.lean) handles empty unwind
+descriptions given the frame exclusions, header bounds and requested count check.
+
+[DriverPCNumber](../verification/DriverPCNumber.lean) carries active RELA row numbers through direct ordinary selection.
+[DriverNoSlotPC](../verification/DriverNoSlotPC.lean) permits empty slots for internal non-IFUNC PC32 uses in ET_EXEC
+when instructions stay unchanged. Scan completion, displacement bounds and writing remain open.
+[DriverMissingStrong](../verification/DriverMissingStrongExamples.lean) exercises shared GNU linking with `-z defs`.
+The cross-file call binds while the rooted strong load of `v` lacks a provider. The [controls](../verification/DriverMissingStrongControls.lean)
+cover resolution, optional binding and waived diagnostics.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
