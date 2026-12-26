@@ -1,5 +1,5 @@
 import DriverGraph
-import LinkRoutesMir
+import DriverRouteEvidenceMir
 import Control_bald_elf_driver
 import Control_bald_elf_prepare
 import Control_bald_elf_archive_prepare
@@ -139,7 +139,7 @@ def laying (paths : List (Fn × String)) : List Item := open Control_bald_layout
     ⟨.opening r,fn_opening,spec [enter "}::prepare_base<" (.prepareBase r), step "::prepare_tail<" .frames],[],[]⟩,
     ⟨.round r,fn_round,spec [enter "}::prepare_base<" (.prepareBase r),
       { callee := "}::replayable_copy<", labels := [did .bin,did .references,did .scan,did .place,did .shape], avoids := some "}::prepare_base<" },
-      step "::prepare_tail<" .frames, enter "}::finish<" .assign, exit_ "}::compute_retry<" "another architecture, or --optimize-bb-jumps"],[],[]⟩,
+      step "::prepare_tail<" .frames, enter "}::finish<" .assign, DriverRouteEvidenceMir.leaveSite .retry],[],[]⟩,
     ⟨.prepareBase r,fn_prepareBase,spec [
       { callee := "}::call<", labels := [did .bin,did .place], avoids := some "bald_join::ordered<" },
       step "::scan_prepare<" .references, step "::scan_pre<" .scan,
@@ -158,11 +158,8 @@ def laying (paths : List (Fn × String)) : List Item := open Control_bald_layout
 
 /-- The two functions with a loop: the call at the start of a round, and the function that stands for a round. -/
 def loops (paths : List (Fn × String)) : List (Item × String × Fn) :=
-  readies.map (fun r => (⟨.compute r,Control_bald_layout.fn_compute,{ paths, closing := [did .settled], sites := [
-      { enter "bald_layout::compute_impl<" (.once r) with avoids := some "::extend_far_targets<" },
-      { callee := "bald_layout::compute_impl<", labels := [did .again,runs (.once .nothing)], results := res (.once .nothing), follows := some "::extend_far_targets<", avoids := some "bald_layout::plan_tocs<" },
-      { exit_ "bald_layout::compute_impl<" "several TOCs" with follows := some "bald_layout::plan_tocs<" },
-      exit_ "bald_branch_chain::optimize<" "--branch-to-branch", exit_ "preflight::discarded<" "--noinhibit-exec"] },[],[]⟩,"::extend_far_targets<",.farRound)) ++
+  readies.map (fun r => (⟨.compute r,Control_bald_layout.fn_compute,DriverRouteEvidenceMir.spec paths r,[],[]⟩,
+    DriverRouteEvidenceMir.head,.farRound)) ++
   [(⟨.settle,Control_bald_layout_settle.fn_settle,{ paths, sites := [
       { callee := "TraitClause0<*>::call_mut<", parameter := true, labels := [did .again,runs .relayout], results := res .relayout }] },[],[]⟩,"absolute::addresses",.settleRound)]
 

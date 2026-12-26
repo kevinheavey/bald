@@ -136,8 +136,8 @@ driver_routes() (
     frontend --ullbc --dest "$PWD" -- --locked --no-default-features --lib "${args[@]}"
     printf '%s\n' "${packages[@]}" |
         xargs -P "$jobs" -n 1 bash -ec 'control_program "$@"' _ "$aeneas" "$manifest"
-    cp "$v"/{LinkSchedule,LinkRoutes,LinkRoutesMir}.lean "$src"/control/Driver{Graph,Paths}.lean .
-    local -a modules=(LinkSchedule LinkRoutes LinkRoutesMir DriverGraph DriverPaths)
+    cp "$v"/{LinkSchedule,LinkRoutes,LinkRoutesMir,DriverRouteEvidenceSites}.lean "$src"/control/Driver{Graph,RouteEvidenceMir,Paths}.lean .
+    local -a modules=(LinkSchedule LinkRoutes LinkRoutesMir DriverRouteEvidenceSites DriverGraph DriverRouteEvidenceMir DriverPaths)
     for crate in "${packages[@]}"; do modules+=("Control_${crate//-/_}"); done
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
         echo "Unexpected declaration in the driver proof" >&2
