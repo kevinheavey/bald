@@ -4,6 +4,7 @@
 //! nothing reaches; but a full link without the member also lacks its
 //! exports and other directives, its static initializers and its TLS
 //! callbacks, so a patch must not keep one that has them.
+mod unreached;
 use bald_coff::CoffObject;
 use bald_coff_types::IMAGE_SYM_CLASS_WEAK_EXTERNAL;
 use bald_pe_incr_model::{FIXED_RUN, ObjectOrigin, Resolved};
@@ -44,14 +45,13 @@ pub fn dropped(
     // The full link's whole table, scanned in parallel, in order.
     use bald_par::ParIteratorExt;
     use rayon::prelude::*;
-    let (mut candidates, now): (Vec<usize>, FxHashSet<u128>) = {
+    let (mut candidates, now): (Vec<(usize, u32)>, FxHashSet<u128>) = {
         let candidates = par
             .iter(&state.referencer_objects)
             .enumerate()
             .filter(|&(_, &object)| patched(object))
             .map(|(at, &object)| (state.referencers.partition_point(|r| r.1 as usize <= at) - 1, object))
             .filter(|&(entry, object)| !weak(object, state.names.at(state.referencers[entry].0 as usize).0))
-            .map(|(entry, _)| entry)
             .collect();
         let now = par
             .iter(objects)
@@ -71,9 +71,17 @@ pub fn dropped(
             .collect();
         (candidates, now)
     };
-    candidates.dedup();
-    let mut keys: Vec<u128> =
-        candidates.iter().map(|&entry| state.names.at(state.referencers[entry].0 as usize).0).collect();
+    // By name and the object that referred to it, to see below which do no more.
+    let named = |&(entry, _): &(usize, u32)| state.names.at(state.referencers[entry].0 as usize).0;
+    let before: Vec<(u128, u32)> = match &state.collected {
+        Some(table) => (candidates.iter().map(|candidate| (named(candidate), candidate.1)))
+            .chain(state.referenced.iter().copied().filter(|r| patched(r.1) && r.0 != PATCHED && !weak(r.1, r.0)))
+            .chain(table.uses(patched, |object| state.superseded(object)))
+            .collect(),
+        None => Vec::new(),
+    };
+    candidates.dedup_by_key(|candidate| candidate.0);
+    let mut keys: Vec<u128> = candidates.iter().map(named).collect();
     keys.extend((state.referenced.iter()).filter(|r| patched(r.1) && r.0 != PATCHED && !weak(r.1, r.0)).map(|r| r.0));
     // The full link counts a name with a weak alias as a root, so the few
     // referrers above leave it out.
@@ -113,7 +121,7 @@ pub fn dropped(
             .filter_map(|key| Some(table.row(key)?.owner))
             .collect()
     });
-    if keys.is_empty() && gave_up.is_empty() && left.is_empty() {
+    if keys.is_empty() && gave_up.is_empty() && left.is_empty() && before.is_empty() {
         return Ok(retiring);
     }
     let member = |index: usize| {
@@ -391,7 +399,87 @@ pub fn dropped(
         .filter(|&at| member(at) && !state.objects[at].is_removed())
         .collect();
     let loaded = loaded(&gave_up);
-    owners.extend(gave_up.into_iter().filter(|owner| !loaded.contains(owner)));
+    owners.extend(gave_up.iter().copied().filter(|owner| !loaded.contains(owner)));
+    // What still refers to such a member may be loaded by nothing but it, or by
+    // others that only it leads to. Without section GC the patch compares the
+    // selection.
+    if let Some(table) = &state.collected {
+        let users = |key: u128| {
+            let undefined = undefined();
+            let start = state.referenced.partition_point(|r| r.0 < key);
+            let mut users: Vec<u32> = (state.referenced[start..].iter().take_while(|r| r.0 == key))
+                .filter(|r| !patched(r.1) && !weak(r.1, key))
+                .chain(undefined[undefined.partition_point(|r| r.0 < key)..].iter().take_while(|r| r.0 == key))
+                .map(|r| r.1)
+                .chain(table.users(key, patched, superseded))
+                .collect();
+            if let Ok(at) = state.names.search(key)
+                && (state.used.get(at / 64)).is_none_or(|word| word >> (at % 64) & 1 == 1)
+            {
+                match state.referencers.binary_search_by_key(&(at as u32), |r| r.0) {
+                    Ok(i) => {
+                        let end = state.referencers.get(i + 1).map_or(state.referencer_objects.len(), |r| r.1 as usize);
+                        let recorded = &state.referencer_objects[state.referencers[i].1 as usize..end];
+                        users.extend(recorded.iter().filter(|&&object| !gone(object) && !weak(object, key)));
+                    }
+                    Err(_) if is_weakly_bound(state, key) && !strongly_used(state, key, &gone) => {}
+                    Err(_) => return None,
+                }
+            }
+            Some(users)
+        };
+        let members = std::cell::OnceCell::new();
+        let is_member = |object: u32| {
+            let members: &Vec<bool> =
+                members.get_or_init(|| par.into_iter(0..state.objects.len()).map(member).collect());
+            members.get(object as usize) == Some(&true)
+        };
+        let owner_of = |key: u128| match state.resolve_key(key) {
+            Some(Resolved::Defined { rva, .. }) => state.owner_of(rva).map(|owner| owner as u32),
+            _ => table.row(key).map(|row| row.owner),
+        };
+        // The names in use of each member, sorted.
+        let defined = std::cell::OnceCell::new();
+        let names = |object: u32| {
+            let defined: &Vec<(u32, u128)> = defined.get_or_init(|| {
+                is_member(0);
+                let members = members.get().map_or(&[][..], Vec::as_slice);
+                let kept = |owner: u32| members.get(owner as usize) == Some(&true) && !patched(owner);
+                let of = |key: u128| owner_of(key).filter(|&owner| kept(owner)).map(|owner| (owner, key));
+                let used = |at: &usize| (state.used.get(at / 64)).is_none_or(|word| word >> (at % 64) & 1 == 1);
+                let mut defined: Vec<_> = par
+                    .into_iter(0..state.names.len())
+                    .filter(used)
+                    .filter_map(|at| of(state.names.at(at).0))
+                    .collect();
+                defined.extend(state.referenced.iter().filter_map(|r| of(r.0)));
+                defined.extend(undefined().iter().filter_map(|r| of(r.0)));
+                defined.extend(table.owned(kept).into_iter().map(|(key, row)| (row.owner, key)));
+                for (index, object) in objects {
+                    let own = (object.symbols.iter())
+                        .filter(|s| {
+                            s.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL && s.section_number != 0
+                        })
+                        .map(|s| (*index as u32, name_key(object.symbol_name(&s))));
+                    defined.extend(own);
+                }
+                par.sort_unstable(&mut defined);
+                defined.dedup();
+                defined
+            });
+            let start = defined.partition_point(|row| row.0 < object);
+            defined[start..].iter().take_while(|row| row.0 == object).map(|row| row.1).collect()
+        };
+        let lost = |&(key, object): &(u128, u32)| undefined().binary_search(&(key, object)).is_err();
+        // Most have a user that is no member, which needs no search.
+        let open = |key: u128| users(key).is_some_and(|users| users.into_iter().all(is_member));
+        let candidates: FxHashSet<u32> = (before.into_iter().filter(lost))
+            .filter_map(|(key, _)| owner_of(key).filter(|&owner| is_member(owner) && open(key)))
+            .chain(gave_up.into_iter().map(|owner| owner as u32))
+            .filter(|&owner| !state.objects[owner as usize].is_removed() && !owners.contains(&(owner as usize)))
+            .collect();
+        owners.extend(unreached::unreached(candidates, is_member, names, users).into_iter().map(|at| at as usize));
+    }
     let Some(&first) = owners.first() else {
         return Ok(retiring);
     };

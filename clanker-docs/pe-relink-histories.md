@@ -108,6 +108,7 @@ Each patch below was wrong, and its test failed before the fix.
 | The first edit of a library member with a COMDAT and a `$` entry that no symbol of the image names zeroed the entry | Followed | `ordered_tables` |
 | With `--gc-sections`, the only used name of an archive member moved to another member, and the image went on running the first one's initializers | Full link | `dropped_uses` |
 | With `--gc-sections`, code that nothing calls stopped referring to an archive member that had loaded another with initializers | Full link | `dropped_uses` |
+| With `--gc-sections`, the last use of archive members that refer to each other went, and the image went on running their initializers | Full link | `dropped_uses` |
 | With GNU ld's rules, `.bss` kept only commons, and the symbol table lost the names of its bounds | Followed | `empty_section_symbols` |
 
 These always link in full, so no patch of them can be wrong: `/opt:ref` without `noicf`, `/opt:icf`, `/order`,

@@ -478,3 +478,40 @@ fn a_member_that_only_collected_code_loaded_takes_its_initializers_along() {
         }
     }
 }
+
+/// `middle` and `last` refer to each other, so the names of both still have a
+/// user when `entry` stops calling `d`, but nothing loads either.
+#[test]
+fn members_that_only_refer_to_each_other_take_their_initializers_along() {
+    let Some(t) = P::with_extra_tools(&["llvm-ar"]) else { return };
+    let gnu = |name: &str, source: &str| t.cc_target("x86_64-w64-windows-gnu", name, source);
+    let init = ".section .CRT$XCU,\"dr\"\n.p2align 3\n.quad f\n";
+    let other = "call f\n";
+    for (case, (kept, effect, edited)) in
+        [("", init, false), ("", init, true), (other, init, false), ("", "", false)].into_iter().enumerate()
+    {
+        let mut log = String::new();
+        for (used, edit) in [("call d", ""), ("nop", if edited { "nop\n" } else { "" })] {
+            gnu("entry.s", &format!(".text\n.globl entry\nentry: {used}\n{kept}ret\n"));
+            gnu("middle.s", &format!(".text\n.p2align 4\n.globl d\nd: {edit}lea f(%rip),%rax\nret\n"));
+            gnu("last.s", &format!(".text\n.p2align 4\n.globl f\nf: {edit}lea d(%rip),%rax\nret\n{effect}"));
+            let _ = std::fs::remove_file(t.path("members.lib"));
+            run(Command::new("llvm-ar").current_dir(t.path("")).args([
+                "crsD",
+                "members.lib",
+                "middle.obj",
+                "last.obj",
+            ]));
+            let output = Command::new(bald_executable())
+                .current_dir(t.path(""))
+                .args(["-flavor", "ld.bfd", "--no-fork", "--stats", "--incremental", "-m", "i386pep"])
+                .args(["--gc-sections", "-e", "entry", "-o", "app.exe", "entry.obj", "members.lib"])
+                .env("BALD_CACHE", t.path(&format!("cache-{case}")))
+                .checked_output();
+            log = String::from_utf8(output.stderr).unwrap();
+        }
+        let full = kept.is_empty() && !effect.is_empty();
+        let expected = if full { "initializers or TLS callbacks would go" } else { "patch-link" };
+        assert!(log.contains(expected), "{case}: {log}");
+    }
+}

@@ -159,14 +159,33 @@ impl<'a> Collected<'a> {
     /// The names that `selects` objects referred to when they were last laid
     /// out: the full link's record says so of all but `superseded` ones.
     pub fn referred(&self, selects: impl Fn(u32) -> bool, superseded: impl Fn(u32) -> bool) -> Vec<u128> {
-        let (rows, users) = tables(&self.base).unwrap_or_default();
-        let recorded = (users.iter().map(user)).filter(|&(_, object)| selects(object) && !superseded(object));
-        let mut keys: Vec<u128> = (recorded.filter_map(|(at, _)| Some(row(rows.get(at as usize)?).0)))
-            .chain(self.users.iter().filter(|user| selects(user.1)).map(|user| user.0))
-            .collect();
+        let mut keys: Vec<u128> = self.uses(selects, superseded).into_iter().map(|(key, _)| key).collect();
         keys.sort_unstable();
         keys.dedup();
         keys
+    }
+
+    /// `referred`, with the object of each.
+    pub fn uses(&self, selects: impl Fn(u32) -> bool, superseded: impl Fn(u32) -> bool) -> Vec<(u128, u32)> {
+        let (rows, users) = tables(&self.base).unwrap_or_default();
+        let recorded = (users.iter().map(user)).filter(|&(_, object)| selects(object) && !superseded(object));
+        (recorded.filter_map(|(at, object)| Some((row(rows.get(at as usize)?).0, object))))
+            .chain(self.users.iter().copied().filter(|user| selects(user.1)))
+            .collect()
+    }
+
+    /// The objects for which `used` is true.
+    pub fn users(&self, key: u128, patched: impl Fn(u32) -> bool, superseded: impl Fn(u32) -> bool) -> Vec<u32> {
+        let (rows, users) = tables(&self.base).unwrap_or_default();
+        let start = self.users.partition_point(|user| user.0 < key);
+        let since = self.users[start..].iter().take_while(|user| user.0 == key).map(|user| user.1);
+        let mut found: Vec<u32> = since.filter(|&object| !patched(object)).collect();
+        if let Ok(at) = rows.binary_search_by_key(&key, |bytes| row(bytes).0) {
+            let start = users.partition_point(|bytes| (user(bytes).0 as usize) < at);
+            let recorded = users[start..].iter().map(user).take_while(|user| user.0 as usize == at).map(|user| user.1);
+            found.extend(recorded.filter(|&object| !patched(object) && !superseded(object)));
+        }
+        found
     }
 
     /// Note the names that only the code left out of `patched` objects uses.
