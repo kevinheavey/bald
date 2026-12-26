@@ -52,30 +52,7 @@ impl Claim for Sections {
         }
     }
     fn constrained_matches<'f>(&self, file: impl Into<Source<'f>>, section: &[u8], flags: u64) -> Option<Vec<u32>> {
-        let file = file.into();
-        let state = self.claim_state();
-        if !state.constrained || skipped(self, section) {
-            return None;
-        }
-        let mut met: Vec<u32> = Vec::new();
-        for at in index(self).candidates(section) {
-            let Some((spec, os)) = spec_at(self, at) else {
-                continue;
-            };
-            if !spec.matches(file, section, flags) {
-                continue;
-            }
-            match os {
-                Some(os) if os.only_if_write.is_some() => {
-                    let index = at.cmd_index;
-                    if met.last() != Some(&index) {
-                        met.push(index);
-                    }
-                }
-                _ => break,
-            }
-        }
-        (!met.is_empty()).then_some(met)
+        constrained_from(self, index(self), file.into(), section, flags, &mut 0)
     }
     fn common_place_for(&self, file: Option<Source<'_>>) -> Option<Place<'_>> {
         common_place(self, &common_takers(self, &|ci| self.dropped(ci)), file)
@@ -257,6 +234,12 @@ impl<'s> Discards<'s> {
     pub fn contains<'f>(&self, file: impl Into<Source<'f>>, section: &[u8], flags: u64) -> bool {
         self.names.may_match(section) && self.script.place(file, section, flags) == Some(Place::Discard)
     }
+
+    /// As [`Self::contains`] for the file of `claims`, which are this script's.
+    #[inline]
+    pub fn contains_in(&self, claims: &mut FileClaims<'_, '_>, section: &[u8], flags: u64) -> bool {
+        self.names.may_match(section) && claims.place(section, flags) == Some(Place::Discard)
+    }
 }
 
 /// What happens to a section no description named: nothing, or — under
@@ -298,16 +281,38 @@ impl<'s, 'f> FileClaims<'s, 'f> {
     /// As [`Claim::place`] for this file.
     #[inline]
     pub fn place(&mut self, section: &[u8], flags: u64) -> Option<Place<'s>> {
+        self.claim(section, flags).map(|(place, _)| place)
+    }
+
+    /// The place, and the output description that claims the section there.
+    #[inline]
+    pub fn claim(&mut self, section: &[u8], flags: u64) -> Option<(Place<'s>, Option<&'s OutputSection>)> {
         let Self { script, file, .. } = *self;
-        if !script.file_sensitive() {
-            return script.place(file, section, flags);
-        }
-        if self.own.is_none() && self.tried >= Self::FEW && self.tried >= index(script).entries() {
+        let claimed = if script.file_sensitive() {
+            let (specs, tried) = self.specs();
+            claim_from::<true>(script, specs, &file, section, flags, tried)
+        } else {
+            claim_from::<false>(script, index(script), &file, section, flags, &mut 0)
+        };
+        claimed.or_else(|| Some((unclaimed(script)?, None)))
+    }
+
+    /// As [`Claim::constrained_matches`] for this file.
+    pub fn constrained_matches(&mut self, section: &[u8], flags: u64) -> Option<Vec<u32>> {
+        let Self { script, file, .. } = *self;
+        let (specs, tried) = self.specs();
+        constrained_from(script, specs, file, section, flags, tried)
+    }
+
+    /// The specs to try for the next section, and the count of those tried.
+    fn specs(&mut self) -> (&SpecIndex, &mut usize) {
+        let Self { script, file, .. } = *self;
+        let slow = self.own.is_none() && self.tried >= Self::FEW && script.file_sensitive();
+        if slow && self.tried >= index(script).entries() {
             let names_file = |at| spec_at(script, at).is_some_and(|(spec, _)| spec.matches_file(file));
             self.own = Some(index(script).narrowed(names_file));
         }
-        let specs = self.own.as_ref().unwrap_or_else(|| index(script));
-        claim_from::<true>(script, specs, &file, section, flags, &mut self.tried).or_else(|| unclaimed(script))
+        (self.own.as_ref().unwrap_or_else(|| index(script)), &mut self.tried)
     }
 
     pub fn script(&self) -> &'s Sections {
@@ -336,7 +341,7 @@ fn claim_impl<'s, const FILE_SENSITIVE: bool>(
     section: &[u8],
     flags: u64,
 ) -> Option<Place<'s>> {
-    claim_from::<FILE_SENSITIVE>(script, index(script), file, section, flags, &mut 0)
+    claim_from::<FILE_SENSITIVE>(script, index(script), file, section, flags, &mut 0).map(|(place, _)| place)
 }
 
 fn claim_from<'s, const FILE_SENSITIVE: bool>(
@@ -346,7 +351,7 @@ fn claim_from<'s, const FILE_SENSITIVE: bool>(
     section: &[u8],
     flags: u64,
     tried: &mut usize,
-) -> Option<Place<'s>> {
+) -> Option<(Place<'s>, Option<&'s OutputSection>)> {
     if skipped(script, section) {
         return None;
     }
@@ -380,13 +385,49 @@ fn claim_from<'s, const FILE_SENSITIVE: bool>(
             if os.is_some_and(|os| os.ordering_fragment && !fragment_takes(os, spec, section, flags)) {
                 continue;
             }
-            return Some(match os {
+            let place = match os {
                 None => Place::Discard,
                 Some(os) => Place::Into { name: os.name.as_bytes(), rank: spec.rank, sort: spec.sort, keep: spec.keep },
-            });
+            };
+            return Some((place, os));
         }
     }
     None
+}
+
+/// The conditional descriptions that match before one that claims the section
+/// in any case.
+fn constrained_from(
+    script: &Sections,
+    specs: &SpecIndex,
+    file: Source<'_>,
+    section: &[u8],
+    flags: u64,
+    tried: &mut usize,
+) -> Option<Vec<u32>> {
+    if !script.claim_state().constrained || skipped(script, section) {
+        return None;
+    }
+    let mut met: Vec<u32> = Vec::new();
+    for at in specs.candidates(section) {
+        *tried += 1;
+        let Some((spec, os)) = spec_at(script, at) else {
+            continue;
+        };
+        if !spec.matches(file, section, flags) {
+            continue;
+        }
+        match os {
+            Some(os) if os.only_if_write.is_some() => {
+                let index = at.cmd_index;
+                if met.last() != Some(&index) {
+                    met.push(index);
+                }
+            }
+            _ => break,
+        }
+    }
+    (!met.is_empty()).then_some(met)
 }
 
 /// Whether an ordering fragment's output takes a section that its spec matches.
