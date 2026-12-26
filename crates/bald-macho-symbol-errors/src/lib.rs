@@ -5,7 +5,6 @@ pub mod places;
 
 use bald_macho_ids::{AtomId, InputSymbolId, ObjectId, SymbolId};
 use bald_macho_input::MachoObject;
-use bald_macho_name_map::NameMap;
 use bald_macho_names::{NameId, NameTable, ObjectNames, diagnostic_symbol};
 use bald_macho_types::{SectionKind, Segment};
 use places::Places;
@@ -164,7 +163,8 @@ fn references(inputs: &Undefined<'_>, index: usize, object: &MachoObject<'_>) ->
     // it is provided.
     let mut known: FxHashMap<u32, Option<usize>> = FxHashMap::default();
     // Two symbols of an object can share a name once aliases are followed.
-    let mut named: NameMap<usize> = NameMap::default();
+    // A `NameMap` would be as large as the link's names for every object.
+    let mut named: FxHashMap<NameId, usize> = FxHashMap::default();
     for (section_index, section) in object.sections.iter().enumerate() {
         let atom = AtomId::from_indices_unchecked(index, section_index);
         if section.is_section(SectionKind::CompactUnwind)
@@ -269,4 +269,66 @@ pub fn bitcode_duplicates<'a>(
         format!("duplicate symbol: {name}\n>>> defined in {}", files.join("\n>>> defined in "))
     });
     error(report, error_limit)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bald_macho_names::ObjectNamesBuilder;
+    use bald_macho_types::{CPU_TYPE_ARM64, N_EXT, N_UNDF, Nlist64, RelocationInfo};
+
+    #[test]
+    fn every_object_can_miss_a_name_of_its_own() {
+        // Slow if each object costs a table of all names.
+        const OBJECTS: usize = 30_000;
+        const NAMES: usize = 1 << 20;
+        let mut names = NameTable::with_capacity(NAMES);
+        let ids: Vec<NameId> = (0..NAMES).map(|name| names.intern_unchecked(format!("_f{name}").as_bytes())).collect();
+        let mut rows = ObjectNamesBuilder::with_capacity(OBJECTS, 2 * OBJECTS);
+        let missing = |object| NAMES - OBJECTS + object;
+        let objects: Vec<MachoObject<'_>> = (0..OBJECTS)
+            .map(|index| {
+                let mut object = MachoObject::empty(CPU_TYPE_ARM64);
+                let mut row = rows.start_object();
+                // Two symbols of one name, as aliases make them.
+                for symbol in 0..2 {
+                    object.symbols.push(Nlist64 {
+                        n_strx: 0,
+                        n_type: N_UNDF | N_EXT,
+                        n_sect: 0,
+                        n_desc: 0,
+                        n_value: 0,
+                    });
+                    object.sections[0].relocs.push(RelocationInfo { r_address: 0, r_info: symbol | 1 << 27 });
+                    row.push(ids[missing(index)]);
+                }
+                object
+            })
+            .collect();
+        let object_names = rows.finish();
+        let report = bald_test_support_par::par(|par| {
+            undefined(
+                par,
+                Undefined {
+                    objects: &objects,
+                    live: None,
+                    applied: &|_| true,
+                    names: &names,
+                    object_names: &object_names,
+                    provided: &|_| false,
+                    roots: &[],
+                    personalities: &[],
+                    demangle: false,
+                    error_limit: 2,
+                },
+            )
+        })
+        .unwrap();
+        assert_eq!(report.total, OBJECTS);
+        for (index, message) in report.into_messages().iter().enumerate() {
+            let lines: Vec<&str> = message.lines().collect();
+            assert_eq!(lines[0], format!("undefined symbol: _f{}", missing(index)));
+            assert_eq!(lines.len(), 3, "{message}");
+        }
+    }
 }

@@ -132,6 +132,19 @@ fn map<T: Send, R: Send>(par: Option<&Par>, items: Vec<T>, f: impl Fn(T) -> R + 
 mod tests {
     use super::*;
 
+    /// With `FxHasher`, each was compared with all before it.
+    #[test]
+    fn strings_with_one_fx_hash_do_not_make_a_list() {
+        // The second word cancels a constant of `FxHasher`'s, and with it the first.
+        let string = |i: usize| {
+            [format!("{i:08}").as_bytes(), &0xa409_3822_299f_31d0u64.to_le_bytes(), &[b'x'; 17], &[0]].concat()
+        };
+        let input: Vec<u8> = (0..300_000).flat_map(string).collect();
+        let (bytes, offsets) = merge(None, &[&input, &input]);
+        assert_eq!(bytes.len(), input.len());
+        assert!(offsets[0] == offsets[1]);
+    }
+
     #[test]
     fn a_pool_changes_neither_bytes_nor_offsets() {
         let mut inputs: Vec<Vec<u8>> = vec![Vec::new(); 9];

@@ -94,6 +94,11 @@ mod linux {
         /// Read `path` ahead unless it is cached. Returns the archive's bytes
         /// when it is a thin archive, whose members are read ahead next.
         fn advise(self: &Arc<Self>, path: &Path) -> Option<Vec<u8>> {
+            // Opening a FIFO here would release its writer, and leave the
+            // link's own open waiting for another.
+            if !path.is_file() {
+                return None;
+            }
             let file = std::fs::File::open(path).ok()?;
             // Probing reads the magic without waiting: reading it outright
             // would page in a cold file's start, and it would look cached.
@@ -204,6 +209,22 @@ mod tests {
             thin_members(&dir.path().join("lib.a"), &thin),
             [dir.path().join("objects/a_long_member_name.o"), dir.path().join("short.o")]
         );
+    }
+
+    /// A reader of the FIFO would let a writer open it.
+    #[test]
+    fn readahead_leaves_fifos_to_the_link() {
+        use std::os::unix::fs::OpenOptionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let fifo = dir.path().join("fifo");
+        nix::unistd::mkfifo(&fifo, nix::sys::stat::Mode::S_IRWXU).unwrap();
+        let readahead = super::start(vec![fifo.clone(); super::MIN_INPUTS]);
+        for _ in 0..20 {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            let writer = std::fs::OpenOptions::new().write(true).custom_flags(nix::libc::O_NONBLOCK).open(&fifo);
+            assert_eq!(writer.unwrap_err().raw_os_error(), Some(nix::libc::ENXIO));
+        }
+        drop(readahead);
     }
 
     #[test]

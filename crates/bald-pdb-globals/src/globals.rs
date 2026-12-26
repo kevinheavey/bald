@@ -3,31 +3,17 @@
 
 use anyhow::{Context, Result, ensure};
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_codeview_types::{numeric_end, u16_at, u32_at};
+use bald_codeview_types::{u16_at, u32_at};
 use bald_error::implementation::integer_context as int_context;
 use bald_pdb_index::index::{
-    GlobalRecord, MAX_RECORD_NAME, compare, global_records, name, named_record_size, record_name, scope_free_records,
+    GlobalRecord, MAX_RECORD_NAME, compare, global_records, name, record_name, scope_free_records,
 };
+use bald_pdb_index::named::{Vacated, encode_named, global_name, name_start, record_at};
 use bald_pdb_model::{PublicSymbol, hash_string_v1, push32};
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::ops::Range;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
-
-/// The name of a record in the global record stream, for its hash entry.
-fn global_name(record: &[u8]) -> Result<&[u8]> {
-    name(record, name_start(record)?)
-}
-
-/// Where a global record's name starts.
-fn name_start(record: &[u8]) -> Result<usize> {
-    match u16_at(record, 2)? {
-        0x1125 | 0x1127 | 0x110c | 0x110d | 0x1112 | 0x1113 | 0x110e => Ok(14),
-        0x1108 => Ok(8),
-        0x1107 => numeric_end(record, 8),
-        kind => anyhow::bail!("unexpected global CodeView record {kind:#x}"),
-    }
-}
 
 /// The run of `bucket`, a bucket in the order of a hash of only ASCII names
 /// (see `GlobalsHash::trust_ascii`), whose records' names equal `name` but
@@ -300,12 +286,6 @@ impl GlobalsHash {
     }
 }
 
-fn record_at(global: &[u8], offset: u32) -> Result<&[u8]> {
-    let at = offset as usize;
-    let len = usize::from(u16_at(global, at)?) + 2;
-    global.get(at..at + len).context("global hash entry outside the records")
-}
-
 /// Up to this many records are each looked for among the entries of their
 /// name, however many those are; for more, the entries are read once.
 const FEW: usize = 32;
@@ -447,10 +427,12 @@ fn procedure_writes<'a>(
 }
 
 /// When a re-placed module's procedures changed, drop its old procedure
-/// references from the globals hash, and append references to its new
-/// procedures to `global`. The retired records stay as unreachable bytes,
-/// so every other record, publics included, keeps its offset. Its changed
-/// global data records are retired and appended the same way.
+/// references from the globals hash, and write references to its new
+/// procedures to `global`: over the old ones of the same names, appended
+/// otherwise. The other retired records stay as unreachable bytes, so
+/// every other record, publics included, keeps its offset. Its changed
+/// global data records are replaced the same way. `rewritten` gets the
+/// ranges of the old records whose bytes change.
 #[expect(clippy::too_many_arguments, reason = "a module's old and new procedures, the globals, and a `Par`")]
 pub fn replace_procedures(
     par: &bald_par::Par,
@@ -461,6 +443,7 @@ pub fn replace_procedures(
     module: usize,
     global: &mut Vec<u8>,
     hash: &mut GlobalsHash,
+    rewritten: &mut Vec<Range<usize>>,
 ) -> Result<()> {
     let procedure = |kind: u16| matches!(kind, 0x110f | 0x1110);
     let a = global_records(old, old_size)?;
@@ -481,7 +464,7 @@ pub fn replace_procedures(
         .map(|(&record, [old, new])| (record, AtomicUsize::new(old - new)))
         .collect();
     let gone_names: Vec<&[u8]> = (a.iter()).filter(|r| quota.contains_key(r.record)).map(|r| r.name).collect();
-    let _ = hash.remove_all(par, &gone_names, global.as_slice().into(), |record| {
+    let mut removed = hash.remove_all(par, &gone_names, global.as_slice().into(), |record| {
         quota.get(record).is_some_and(|left| {
             let mut n = left.load(Relaxed);
             while n != 0 {
@@ -499,32 +482,21 @@ pub fn replace_procedures(
             && u16_at(record, 12).is_ok_and(|m| m == imod)
     };
     let old_names: Vec<&[u8]> = a.iter().filter(|r| procedure(r.kind)).map(|r| r.name).collect();
-    let _ = hash.remove_all(par, &old_names, global.as_slice().into(), retired);
-    let mut added = Vec::new();
+    removed.extend(hash.remove_all(par, &old_names, global.as_slice().into(), retired));
+    let mut vacated = Vacated::new(global, &removed, b.iter().map(|r| r.name));
+    let (mut added, mut record) = (Vec::new(), Vec::new());
     for r in b.iter().filter(|r| procedure(r.kind)) {
-        let size = named_record_size(r.name);
-        let offset = u32::try_from(global.len()).map_err(|e| int_context(e, "PDB symbols size overflow"))?;
-        let start = global.len();
-        global.resize(start + size, 0);
-        let record = &mut global[start..];
-        Le::put_at(record, 0, (size - 2) as u16);
-        let kind: u16 = if r.kind == 0x110f { 0x1127 } else { 0x1125 };
-        Le::put_at::<u16>(record, 2, kind);
-        Le::put_at::<u32>(record, 8, r.offset);
-        Le::put_at::<u16>(record, 12, imod);
-        let name = record_name(r.name);
-        record[14..14 + name.len()].copy_from_slice(name);
-        added.push((r.name, offset));
+        let kind = if r.kind == 0x110f { 0x1127 } else { 0x1125 };
+        encode_named(&mut record, kind, [0, r.offset], imod, r.name);
+        added.push((r.name, vacated.place(global, r.name, &record, rewritten)?));
     }
-    // The copies the module gained are appended.
+    // The copies the module gained are added.
     for r in b.iter().filter(data) {
         let Some(count) = copies.get_mut(r.record).filter(|count| count[1] > count[0]) else {
             continue;
         };
         count[1] -= 1;
-        let offset = u32::try_from(global.len()).map_err(|e| int_context(e, "PDB symbols size overflow"))?;
-        global.extend_from_slice(r.record);
-        added.push((r.name, offset));
+        added.push((r.name, vacated.place(global, r.name, r.record, rewritten)?));
     }
     hash.insert_all(par, &added, global.as_slice().into())?;
     Ok(())
@@ -676,9 +648,24 @@ impl<'a> PublicAliases<'a> {
 
 /// Which names' public symbols go.
 pub type Retired<'a> = &'a (dyn Fn(&[u8]) -> bool + Sync);
+
+/// Each public's name is tested by each distinct test once: a patch's
+/// changes usually share one, and testing it per change hashed every name as
+/// many times.
+pub fn distinct_tests<'a>(tests: impl Iterator<Item = Retired<'a>>) -> Vec<Retired<'a>> {
+    let mut distinct: Vec<Retired<'a>> = Vec::new();
+    for test in tests {
+        if !distinct.iter().any(|known| std::ptr::addr_eq(*known, test)) {
+            distinct.push(test);
+        }
+    }
+    distinct
+}
 /// The publics stream (PSI) with these names' public records replaced:
 /// any old S_PUB32 of the same name leaves its hash and address map, and a
-/// new record, appended to the symbol records, takes its place in both.
+/// new record, written over it or appended to the symbol records, takes its
+/// place in both. `rewritten` gets the ranges of the old records whose bytes
+/// change.
 /// `names_ascii`: whether every public's name is known to be ASCII (see
 /// `GlobalsHash::trust_ascii`), and after, whether it still is.
 pub fn replace_publics(
@@ -688,12 +675,15 @@ pub fn replace_publics(
     publics: &[bald_pdb_model::PublicSymbol<'_>],
     retired: Option<Retired<'_>>,
     names_ascii: &mut bool,
+    rewritten: &mut Vec<Range<usize>>,
 ) -> Result<Vec<u8>> {
-    replace_publics_after(par, psi, None, global, publics, retired, names_ascii)
+    replace_publics_after(par, psi, None, global, publics, retired, names_ascii, rewritten)
 }
 
 /// Like `replace_publics`, with the old symbol pages retained before
-/// `global` when every change to the record stream is an append.
+/// `global` when every change to the record stream is an append: the new
+/// records then take no old ones' places.
+#[expect(clippy::too_many_arguments, reason = "`replace_publics` with the retained pages")]
 pub fn replace_publics_after(
     par: &bald_par::Par,
     psi: &[u8],
@@ -702,6 +692,7 @@ pub fn replace_publics_after(
     publics: &[bald_pdb_model::PublicSymbol<'_>],
     retired: Option<Retired<'_>>,
     names_ascii: &mut bool,
+    rewritten: &mut Vec<Range<usize>>,
 ) -> Result<Vec<u8>> {
     let records = Records::new(prefix, global);
     if publics.is_empty() && retired.is_none() {
@@ -729,25 +720,19 @@ pub fn replace_publics_after(
         names.extend(found);
     }
     let is_public = |record: &[u8]| u16_at(record, 2).is_ok_and(|kind| kind == 0x110e);
-    let removed: FxHashSet<u32> = hash.remove_all(par, &names, records, is_public).into_iter().collect();
+    let removed = hash.remove_all(par, &names, records, is_public);
+    let base = u32::try_from(records.prefix_len()).context("PDB symbols size overflow")?;
+    // Records before `global` stay as they are: nothing takes their places.
+    let free: &[u32] = if prefix.is_none() { &removed } else { &[] };
+    let mut vacated = Vacated::new(global, free, publics.iter().map(|p| p.name));
+    let removed: FxHashSet<u32> = removed.into_iter().collect();
     map.retain(|offset| !removed.contains(offset));
-    let base = records.prefix_len();
-    let mut added = Vec::with_capacity(publics.len());
+    let (mut added, mut record) = (Vec::with_capacity(publics.len()), Vec::new());
     for public in publics {
-        let size = named_record_size(public.name);
-        let offset = u32::try_from(base.checked_add(global.len()).context("PDB symbols size overflow")?)
-            .map_err(|e| int_context(e, "PDB symbols size overflow"))?;
-        let start = global.len();
-        global.resize(start + size, 0);
-        let record = &mut global[start..];
-        Le::put_at(record, 0, (size - 2) as u16);
-        Le::put_at::<u16>(record, 2, 0x110eu16);
-        Le::put_at(record, 4, u32::from(if public.function { 2u8 } else { 0 }));
-        Le::put_at::<u32>(record, 8, public.offset);
-        Le::put_at::<u16>(record, 12, public.section);
-        let name = record_name(public.name);
-        record[14..14 + name.len()].copy_from_slice(name);
-        added.push((public.name, offset));
+        let flags = if public.function { 2 } else { 0 };
+        encode_named(&mut record, 0x110e, [flags, public.offset], public.section, public.name);
+        let at = vacated.place(global, public.name, &record, rewritten)?;
+        added.push((public.name, base.checked_add(at).context("PDB symbols size overflow")?));
     }
     let records = Records::new(prefix, global);
     hash.insert_all(par, &added, records)?;
@@ -796,7 +781,7 @@ pub fn replace_publics_after(
 #[cfg(test)]
 mod globals_hash_tests {
     use super::*;
-    use bald_pdb_index::index::{Entry, hash_stream};
+    use bald_pdb_index::index::{Entry, hash_stream, named_record_size};
 
     fn procref(name: &str, module: u16) -> Vec<u8> {
         let size = named_record_size(name.as_bytes());

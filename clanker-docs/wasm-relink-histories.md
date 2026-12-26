@@ -74,3 +74,12 @@ constructor, links in full. The re-place state keeps neither which copy the link
 the inputs, so a re-place cannot show that a full link would choose the same one. In a program of 13 objects that use
 `std::map`, this was the only refusal, for 29 of 31 edits. The other two were patched in place.
 The other refusals are in [compatibility.md](compatibility.md).
+
+### After refusals in a row
+
+A link that keeps room and records for a patch takes about 300 ms of CPU and 470 to 540 MB for a `-g` module of 15.6 MB,
+and one that keeps none 80 ms and 155 MB. So after three refused patches in a row, links leave
+the room and records out until the next attempt: four links pass without a patch, then 8, and so on to 64. A patch that is made
+starts the count again, and lets one refusal pass, of up to four. Of twelve series of 24 edits of small programs, with
+and without `-g` and a shared inline function, the only one that rested was the one without any patches. The others patched the same edits as before.
+Null links stay proved. `--stats` prints `incremental link resting`.

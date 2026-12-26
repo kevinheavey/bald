@@ -92,6 +92,7 @@ fn fold_impl<'a>(
         let names = (section.segname.as_str(), section.sectname.as_str());
         route(if section.sect_type() == 0x2 { literal_names(names.0, names.1, separate) } else { names })
     };
+    let keys = bald_name_table::keyed::Keys::get();
     // Each literal atom by the hash of its output namespace and bytes, in
     // parallel, in object order. Equal bytes keep their first atom.
     let keyed: Vec<(u64, u32, u32)> = (par.iter(objects).enumerate())
@@ -118,7 +119,7 @@ fn fold_impl<'a>(
                     };
                     last = Some((raw_names(section), names));
                     hasher.write_u64(names);
-                    bytes(obj, section).hash(&mut hasher);
+                    hasher.write_u64(keys.hash(bytes(obj, section)));
                     (hasher.finish(), oi as u32, si as u32)
                 })
         })

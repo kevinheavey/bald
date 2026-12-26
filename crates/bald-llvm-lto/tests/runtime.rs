@@ -2,6 +2,7 @@
 use bald_llvm_lto::Session;
 use bald_llvm_lto::native::NativeInput;
 use bald_llvm_lto_bridge::Compiler;
+use bald_llvm_lto_policy::last::Last;
 use bald_llvm_lto_types::{CompileOptions, NativeSymbols};
 use bald_test_support_lto::audit::Toolchain;
 use std::path::Path;
@@ -96,7 +97,9 @@ fn shared_runtime_sessions_are_stable_and_mismatches_fail() {
                     .compile_adapter::<false>(
                         adapter,
                         NativeSymbols { linker_redefined: false, visible: &visible, ..Default::default() },
+                        None,
                     )
+                    .unwrap()
                     .unwrap();
                 assert!(!objects.is_empty());
             }));
@@ -105,4 +108,36 @@ fn shared_runtime_sessions_are_stable_and_mismatches_fail() {
             task.join().unwrap();
         }
     });
+    let session = Session::open(&library).unwrap();
+    let source = temp.path().join("calls.c");
+    let bitcode = source.with_extension("bc");
+    std::fs::write(&source, "int far(void); int used(void){return far();} int answer(void){return used()+1;}").unwrap();
+    clang(&clang_path, &["-emit-llvm", "-O2", "-c"], &source, &bitcode);
+    let bytes = std::fs::read(bitcode).unwrap();
+    let input = NativeInput::new(&bytes);
+    let inputs = [&input];
+    let options = CompileOptions { threads: 1, cache_dir: None, backend: &[], tuning: None };
+    let mut last = Last::default();
+    // A native object brings new names. Only `used`, which bitcode defines,
+    // and `answer`, once a native object defines it too, change the code.
+    for (visible, definitions, again) in [
+        (&["answer"][..], &[][..], true),
+        (&["answer"], &[], false),
+        (&["answer", "far", "other"], &["far", "other"], false),
+        (&["answer", "used"], &["far"], true),
+        (&["answer", "used", "far"], &[], false),
+        (&["answer", "used"], &["answer"], true),
+        (&["answer"], &[], true),
+    ] {
+        let names = |names: &[&str]| names.iter().map(|&name| name.to_owned()).collect::<Vec<_>>();
+        let objects = session
+            .native_link(&inputs, options)
+            .compile_adapter::<false>(
+                &adapter,
+                NativeSymbols { visible: &names(visible), definitions: &names(definitions), ..Default::default() },
+                Some(&mut last),
+            )
+            .unwrap();
+        assert_eq!(objects.is_some(), again, "{visible:?} {definitions:?}");
+    }
 }

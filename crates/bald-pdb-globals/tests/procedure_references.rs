@@ -117,12 +117,59 @@ fn dropped_data_records_leave_other_modules_copies() {
     let new = 4u32.to_le_bytes().to_vec();
     let mut patched = global.clone();
     bald_test_support_par::par(|par| {
-        replace_procedures(par, &old, old.len() as u32, &new, 4, 0, &mut patched, &mut hash)
+        replace_procedures(par, &old, old.len() as u32, &new, 4, 0, &mut patched, &mut hash, &mut Vec::new())
     })
     .unwrap();
     assert_eq!(patched, global);
     let kept = [Entry { name: b"v", offset: 16 }];
     assert_eq!(hash.encode().unwrap(), bald_test_support_par::par(|par| hash_stream(par, &kept)).unwrap());
+}
+
+/// A module whose procedures change again and again: references to those
+/// it still has are written over the old ones, whatever their order.
+#[test]
+fn replaced_procedure_references_take_the_old_places() {
+    let modules: Vec<Vec<u8>> = (0..6)
+        .map(|edit| {
+            let mut records = module(b"static", edit % 2 == 0);
+            // One name each edit has alone, and one it has twice.
+            for name in ["b".into(), "static".into(), format!("only_{edit}")] {
+                records.extend_from_slice(&module(name.as_bytes(), edit % 3 == 0)[4..]);
+            }
+            records
+        })
+        .collect();
+    let empty = bald_test_support_par::par(|par| hash_stream(par, &[])).unwrap();
+    let (mut hash, mut global) = (GlobalsHash::parse(&empty).unwrap(), Vec::new());
+    let none = 4u32.to_le_bytes();
+    let mut old = none.to_vec();
+    for (edit, new) in modules.iter().enumerate() {
+        let mut fresh = Vec::new();
+        bald_test_support_par::par(|par| {
+            let sizes = (old.len() as u32, new.len() as u32);
+            replace_procedures(par, &old, sizes.0, new, sizes.1, 3, &mut global, &mut hash, &mut Vec::new())?;
+            let mut hash = GlobalsHash::parse(&empty)?;
+            replace_procedures(par, &none, 4, new, sizes.1, 3, &mut fresh, &mut hash, &mut Vec::new())
+        })
+        .unwrap();
+        // Only the edits' own names were added.
+        let only = named_record_size(b"only_0");
+        assert_eq!(global.len(), fresh.len() + edit * only);
+        let records = |global: &[u8]| {
+            let mut records = Vec::new();
+            let mut at = 0;
+            while at < global.len() {
+                let end = at + 2 + usize::from(u16::from_le_bytes([global[at], global[at + 1]]));
+                records.push(global[at..end].to_vec());
+                at = end;
+            }
+            records.sort_unstable();
+            records
+        };
+        let now = records(&global);
+        assert!(records(&fresh).iter().all(|record| now.contains(record)), "edit {edit}");
+        old.clone_from(new);
+    }
 }
 
 /// Overloads share a name: each reference is still found by its kind,

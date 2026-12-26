@@ -149,14 +149,7 @@ pub(super) fn plan<'a>(
         Some(crate::DelayLayout { data, writable, writable_off, text, text_off, pdata, pdata_off, xdata, xdata_off })
     };
     let mut order = output_order_with_text(&sections.outsecs, text_idx);
-    // lld-link puts listed sections first, in file order, then the unlisted ones.
-    if !opts.section_layout.is_empty() {
-        let rank = |id: &OutputSectionId| {
-            let name = &sections.outsecs[id.index()].name;
-            (opts.section_layout.iter()).position(|listed| listed == name).unwrap_or(usize::MAX)
-        };
-        order.sort_by_key(rank);
-    }
+    sort_by_section_layout(&mut order, &sections.outsecs, opts.section_layout);
     Ok(SyntheticPlan {
         moved_zeros,
         thunk_offsets,
@@ -171,6 +164,20 @@ pub(super) fn plan<'a>(
         order,
     })
 }
+
+/// lld-link puts the sections that a `/SECTIONLAYOUT` file lists first, in
+/// its order, then the unlisted ones.
+pub fn sort_by_section_layout(order: &mut [OutputSectionId], outsecs: &[OutSec], layout: &[Vec<u8>]) {
+    if layout.is_empty() {
+        return;
+    }
+    let mut ranks: FxHashMap<&[u8], usize> = FxHashMap::default();
+    for (rank, name) in layout.iter().enumerate() {
+        ranks.entry(name).or_insert(rank);
+    }
+    order.sort_by_cached_key(|id| ranks.get(outsecs[id.index()].name.as_slice()).copied().unwrap_or(usize::MAX));
+}
+
 fn reserve_import_thunks(
     sections: &mut SectionPlan<'_>,
     thunk_symbols: &[BString],
@@ -415,4 +422,19 @@ fn reserve<const CHARS: u32>(
         section.chars |= chars;
     }
     (index, offset)
+}
+
+#[test]
+fn listed_sections_come_first_and_equal_names_keep_their_order() {
+    let names = |list: &str| list.split(' ').map(|name| name.as_bytes().to_vec()).collect::<Vec<_>>();
+    let outsecs: Vec<OutSec> =
+        names(".text .a .b .a .c .rdata .b").iter().map(|name| OutSec::unplaced(name, 0, 1, 0, true)).collect();
+    let sorted = |layout: &[Vec<u8>]| {
+        let mut order: Vec<_> = (0..outsecs.len()).map(OutputSectionId::from_usize_unchecked).collect();
+        sort_by_section_layout(&mut order, &outsecs, layout);
+        order.into_iter().map(|id| id.index()).collect::<Vec<_>>()
+    };
+    assert_eq!(sorted(&[]), [0, 1, 2, 3, 4, 5, 6]);
+    // The first of a name's lines counts.
+    assert_eq!(sorted(&names(".c .b .none .a .b .c .text")), [4, 2, 6, 1, 3, 0, 5]);
 }

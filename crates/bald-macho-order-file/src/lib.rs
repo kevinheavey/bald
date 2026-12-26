@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 use bald_macho_ids::{AtomId, InputSectionId};
 use bald_macho_input::MachoObject;
+use bald_name_table::KeyedMap;
 use bald_symbol_pattern::bytes::BytePattern;
 use rustc_hash::FxHashMap;
 
@@ -80,8 +81,8 @@ pub fn order(order_file: Option<&[BytePattern]>, objects: &[MachoObject]) -> Ato
     if order.is_empty() {
         return AtomOrder { atoms: default(), pinned: 0 };
     }
-    let mut rank: FxHashMap<&[u8], usize> = FxHashMap::with_capacity_and_hasher(order.len(), Default::default());
-    let mut qualified: FxHashMap<(&[u8], &[u8]), usize> = FxHashMap::default();
+    let mut rank: KeyedMap<&[u8], usize> = KeyedMap::with_capacity_and_hasher(order.len(), Default::default());
+    let mut qualified: KeyedMap<(&[u8], &[u8]), usize> = KeyedMap::default();
     for (index, record) in order.iter().enumerate() {
         let line = record.as_bytes();
         if let Some(colon) = qualifier(line) {

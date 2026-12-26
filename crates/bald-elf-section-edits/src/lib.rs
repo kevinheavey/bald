@@ -3,7 +3,8 @@
 //! a given name out. Script COMMON discards run after resolution and GC.
 
 use anyhow::Result;
-use bald_script_claim::Claim;
+use bald_layout_script_flags::relocations_discarded_in;
+use bald_script_claim::{Claim, Discards, FileClaims};
 use rayon::prelude::*;
 pub mod ctf;
 mod excluded;
@@ -93,16 +94,12 @@ pub fn discard_common(
         return Ok(());
     }
     let check = |(fi, file): (usize, &FileRef<'_>)| -> Result<()> {
+        let mut claims = FileClaims::new(script, file.origin.source(file.name));
         for (si, section) in file.sections.iter().enumerate() {
             if section.sh_flags & SHF_ALLOC == 0 || discarded[fi].as_ref().is_some_and(|mask| mask[si]) {
                 continue;
             }
-            if bald_layout_script_flags::input_relocations_discarded(
-                script,
-                file.origin.source(file.name),
-                file.section_name(section),
-                section.sh_flags,
-            ) {
+            if relocations_discarded_in(&mut claims, file.section_name(section), section.sh_flags) {
                 continue;
             }
             for relocation in file.relas_for(si)? {
@@ -125,6 +122,11 @@ pub fn discard_common(
     par.iter(files).enumerate().find_map_first(|input| check(input).err()).map_or(Ok(()), Err)
 }
 
+/// What a script claims of the file.
+fn claims_of<'s, 'f>(script: Option<&'s Sections>, file: &ObjectFile<'f>) -> Option<FileClaims<'s, 'f>> {
+    script.map(|script| FileClaims::new(script, file.origin.source(file.name)))
+}
+
 /// Excluded definitions are restored and diagnosed for the same live
 /// referrers. Skip dead sections before looking up names or script rules.
 #[inline]
@@ -133,7 +135,7 @@ fn reference_source<'a>(
     index: usize,
     discarded: Option<&[bool]>,
     gone: &[bool],
-    script: Option<&Sections>,
+    claims: &mut Option<FileClaims<'_, '_>>,
 ) -> Option<&'a [u8]> {
     let section = &file.sections[index];
     if section.sh_flags & SHF_ALLOC == 0
@@ -146,14 +148,7 @@ fn reference_source<'a>(
     let name = file.section_name(section);
     if is_eh_frame_section(name)
         || name == b".gcc_except_table"
-        || script.is_some_and(|script| {
-            bald_layout_script_flags::input_relocations_discarded(
-                script,
-                file.origin.source(file.name),
-                name,
-                section.sh_flags,
-            )
-        })
+        || claims.as_mut().is_some_and(|claims| relocations_discarded_in(claims, name, section.sh_flags))
     {
         return None;
     }
@@ -186,7 +181,7 @@ pub fn check_script_discarded_references(
         return Ok(());
     };
     // `--orphan-handling=discard` discards as `/DISCARD/` does.
-    let discards = script.and_then(bald_script_claim::Discards::new);
+    let discards = script.and_then(Discards::new);
     let script = script.filter(|_| discards.is_some());
     let excluded = |file: &FileRef<'_>, shdr: &Shdr| {
         !relocatable
@@ -200,14 +195,15 @@ pub fn check_script_discarded_references(
         return Ok(());
     }
     let dropped = |fi: usize, si: usize| discarded[fi].as_ref().is_some_and(|mask| mask[si]);
-    let section_gone = |fi: usize, file: &FileRef<'_>, si: usize, shdr: &Shdr| {
-        !name_irrelevant_type(shdr.sh_type)
-            && (excluded(file, shdr)
-                || !dropped(fi, si)
-                    && discards.is_some_and(|discards| {
-                        discards.contains(file.origin.source(file.name), file.section_name(shdr), shdr.sh_flags)
-                    }))
-    };
+    let section_gone =
+        |fi: usize, file: &FileRef<'_>, si: usize, shdr: &Shdr, claims: &mut Option<FileClaims<'_, '_>>| {
+            !name_irrelevant_type(shdr.sh_type)
+                && (excluded(file, shdr)
+                    || !dropped(fi, si)
+                        && discards.zip(claims.as_mut()).is_some_and(|(discards, claims)| {
+                            discards.contains_in(claims, file.section_name(shdr), shdr.sh_flags)
+                        }))
+        };
     // Without script patterns, inspect winning definitions before allocating
     // masks for every section. Only these can need a report or import rewrite.
     let excluded = if relocatable {
@@ -219,10 +215,12 @@ pub fn check_script_discarded_references(
     let dropped_locals = !lld
         && !relocatable
         && files.iter().enumerate().any(|(fi, file)| {
+            let mut claims = claims_of(script, file);
             file.section_features.has_excluded(lld)
                 && (0..file.first_global).any(|si| {
-                    file.sym_real_section(si)
-                        .is_some_and(|section| section_gone(fi, file, section.index(), &file.sections[section.index()]))
+                    file.sym_real_section(si).is_some_and(|section| {
+                        section_gone(fi, file, section.index(), &file.sections[section.index()], &mut claims)
+                    })
                 })
         });
     if definitions_checked
@@ -237,9 +235,9 @@ pub fn check_script_discarded_references(
                 return false;
             }
             file.sym_real_section(id.sym.index()).is_some_and(|section| {
-                file.sections
-                    .get(section.index())
-                    .is_some_and(|shdr| section_gone(id.file.index(), file, section.index(), shdr))
+                file.sections.get(section.index()).is_some_and(|shdr| {
+                    section_gone(id.file.index(), file, section.index(), shdr, &mut claims_of(script, file))
+                })
             })
         })
     {
@@ -252,8 +250,9 @@ pub fn check_script_discarded_references(
             if file.common_storage.is_some() {
                 return Vec::new();
             }
+            let mut claims = claims_of(script, file);
             let sections = file.sections.iter().enumerate();
-            sections.map(|(si, shdr)| section_gone(fi, file, si, shdr)).collect()
+            sections.map(|(si, shdr)| section_gone(fi, file, si, shdr, &mut claims)).collect()
         })
         .collect();
     excluded::restore_referenced(files, discarded, &gone, script, resolution, excluded)?;
@@ -305,8 +304,9 @@ pub fn check_script_discarded_references(
     }
     let reports = par.iter(files).enumerate().map(|(fi, file)| -> Result<Vec<String>> {
         let mut reports = Vec::new();
+        let mut claims = claims_of(script, file);
         for si in 0..file.sections.len() {
-            let Some(name) = reference_source(file, si, discarded[fi].as_deref(), &gone[fi], script) else {
+            let Some(name) = reference_source(file, si, discarded[fi].as_deref(), &gone[fi], &mut claims) else {
                 continue;
             };
             for relocation in file.relas_for(si)? {
@@ -483,18 +483,13 @@ pub fn discard_sections(
 }
 
 fn check_local_references(obj: &ObjectFile<'_>, mask: &[bool], script: Option<&Sections>) -> Result<()> {
+    let mut claims = claims_of(script, obj);
     for (index, shdr) in obj.sections.iter().enumerate() {
         if mask[index] || shdr.sh_flags & SHF_ALLOC == 0 || name_irrelevant_type(shdr.sh_type) {
             continue;
         }
-        if script.is_some_and(|script| {
-            bald_layout_script_flags::input_relocations_discarded(
-                script,
-                obj.origin.source(obj.name),
-                obj.section_name(shdr),
-                shdr.sh_flags,
-            )
-        }) {
+        let name = obj.section_name(shdr);
+        if claims.as_mut().is_some_and(|claims| relocations_discarded_in(claims, name, shdr.sh_flags)) {
             continue;
         }
         // `.eh_frame` drops the FDE of a discarded function, and a

@@ -7,17 +7,13 @@ use bald_macho_incr_slots::{ImportSlots, NewSlots};
 use bald_macho_incr_state::StateView;
 use bald_macho_incr_symtab_stale::islands;
 use bald_macho_incr_symtab_stale::table::{self, Part, Symbols, Wanted};
-use bald_macho_types::{N_FUN, N_STAB, N_STSYM, N_TYPE, N_WEAK_DEF, N_WEAK_REF, Nlist64};
+use bald_macho_types::{N_FUN, N_GSYM, N_OSO, N_SECT, N_SO, N_STAB, N_STSYM, N_TYPE, N_WEAK_DEF, N_WEAK_REF, Nlist64};
 use bald_symbol_pattern::bytes::BytePattern;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::borrow::Cow;
 use std::fs::File;
 
-const N_SO: u8 = 0x64;
-const N_OSO: u8 = 0x66;
-const N_SECT: u8 = 0xe;
-const N_GSYM: u8 = 0x20;
 const INDIRECT_FLAGS: u32 = 0xC000_0000;
 
 /// The new fixups: a chained-fixups blob, the classic rebase and bind
@@ -165,17 +161,6 @@ pub fn rebuild(
             )
         })
         .collect();
-    // Each debug-map group's object path, read up front and in parallel:
-    // there is one per object, and each is a separate read of the file.
-    let oso = symbols.matching(par, 1.min(nlocal)..nlocal, |index, symbol| {
-        symbol.n_type == N_OSO && symbols.at(index - 1).n_type == N_SO
-    });
-    let oso_paths: FxHashMap<usize, Vec<u8>> = (par.iter(&oso))
-        .map(|&index| {
-            let path = table::string(old_table, symbols.at(index).n_strx).ok_or("a debug-map path cannot be read")?;
-            Ok((index, path.to_vec()))
-        })
-        .collect::<Result<_, String>>()?;
     let changed_names = bald_macho_incr_symtab_stale::ChangedNames::new(state, &changed_set, options.aliases);
     let stale = |symbol: &Nlist64, name: Option<&[u8]>| {
         freed.stale(symbol, &changed_names, || name.ok_or_else(|| "a name cannot be read".into()))
@@ -185,7 +170,6 @@ pub fn rebuild(
     let named = |strx: u32| absolute.find(old_table, strx).is_some();
     let named: Option<&(dyn Fn(u32) -> bool + Sync)> =
         if changed_names.absolute.is_empty() { None } else { Some(&named) };
-    let doubtful = |within: std::ops::Range<usize>| symbols.doubtful(par, within, freed.ranges(), named);
     let mut offsets: FxHashMap<Cow<'_, [u8]>, u32> = FxHashMap::default();
     let mut locals = Part::default();
     let mut dropping = false;
@@ -194,7 +178,29 @@ pub fn rebuild(
     // The common N_GSYMs of the changed objects' groups, by group path.
     let (mut owned_commons, mut group) = (Vec::new(), &[][..]);
     let mut old_groups: FxHashSet<&[u8]> = FxHashSet::default();
-    let mut visits = doubtful(0..nlocal).into_iter();
+    // The local scan visits every N_SO. Look up the following N_OSO
+    // paths in the old string table before renames change the overlay.
+    let ranges = freed.ranges();
+    let ((visits, oso_paths), function_starts) = par.join(
+        |par| {
+            let visits = symbols.doubtful(par, 0..nlocal, ranges, named);
+            let oso_paths = par
+                .iter(&visits)
+                .filter(|&&i| symbols.at(i).n_type == N_SO && i + 1 < nlocal && symbols.at(i + 1).n_type == N_OSO)
+                .map(|&i| {
+                    let path =
+                        table::string(old_table, symbols.at(i + 1).n_strx).ok_or("a debug-map path cannot be read")?;
+                    Ok((i, path, dropped.contains(path)))
+                })
+                .collect::<Result<Vec<_>, String>>();
+            (visits, oso_paths)
+        },
+        |_| function_starts(file, image, mini, ranges),
+    );
+    let oso_paths = oso_paths?;
+    let has_groups = !oso_paths.is_empty();
+    let mut oso_paths = oso_paths.into_iter().peekable();
+    let mut visits = visits.into_iter();
     let mut from = islands::keep(
         symbols,
         nlocal,
@@ -214,6 +220,8 @@ pub fn rebuild(
         }
         from = index + 1;
         let symbol = symbols.at(index);
+        // Even a dropped group visits each N_SO in order.
+        let start = oso_paths.next_if(|&(i, ..)| i == index);
         if symbol.n_type == N_SO && symbol.n_strx == 0 {
             // A group's closing N_SO, whose name is empty.
             if std::mem::take(&mut dropping) {
@@ -223,10 +231,8 @@ pub fn rebuild(
             }
             continue;
         }
-        if symbol.n_type == N_SO
-            && let Some(path) = oso_paths.get(&(index + 1))
-        {
-            dropping = dropped.contains(path);
+        if let Some((_, path, discard)) = start {
+            dropping = discard;
             group = path;
             if dropping {
                 old_groups.insert(path);
@@ -234,7 +240,10 @@ pub fn rebuild(
             // An unchanged object that was renamed keeps its group, which
             // now names it so: its N_OSO by path, and an N_SO naming the
             // object itself when its DWARF names no source.
-            if !dropping && let Some(new) = rename_path(path, &paths) {
+            if !dropping
+                && !paths.is_empty()
+                && let Some(new) = rename_path(path, &paths)
+            {
                 let next = symbols.at(index + 1);
                 write_string(overlay, u64::from(symtab.stroff) + u64::from(next.n_strx), &new)?;
                 written.insert(next.n_strx, next.n_strx + new.len() as u32);
@@ -245,8 +254,12 @@ pub fn rebuild(
                 }
             }
         }
+        if !dropping && symbol.n_type & N_STAB != 0 {
+            locals.keep(index..index + 1);
+            continue;
+        }
         let name = string(overlay, &written, symbol.n_strx);
-        if !dropping && !(symbol.n_type & N_STAB == 0 && stale(&symbol, name.as_deref())?) {
+        if !dropping && !stale(&symbol, name.as_deref())? {
             locals.keep(index..index + 1);
         } else {
             if dropping { &mut maps_hole } else { &mut locals_hole }.note(locals.len());
@@ -260,8 +273,8 @@ pub fn rebuild(
     // An object `-r` wrote brings the groups of the objects it holds, which
     // its own path does not name: kept, they would stand beside its new ones
     // and dsymutil would read the stale ones.
-    if !oso_paths.is_empty() && dropped.iter().any(|path| !old_groups.contains(&path[..])) {
-        let (defines, ranges) = (Wanted::new(changed_names.defined.iter().copied()), freed.ranges());
+    if has_groups && dropped.iter().any(|path| !old_groups.contains(&path[..])) {
+        let defines = Wanted::new(changed_names.defined.iter().copied());
         let forwarded = symbols.matching(par, 0..nlocal, |_, symbol| match symbol.n_type {
             N_GSYM if symbol.n_sect == 0 => defines.find(old_table, symbol.n_strx).is_some(),
             N_FUN | N_GSYM | N_STSYM => symbol.n_sect != 0 && ranges.contains(symbol.n_value),
@@ -276,7 +289,7 @@ pub fn rebuild(
     let mut defined = Part::default();
     let mut defined_hole = SymbolHole::default();
     let mut from = nlocal;
-    for index in doubtful(nlocal..nlocal + ndef) {
+    for index in symbols.doubtful(par, nlocal..nlocal + ndef, ranges, named) {
         let symbol = symbols.at(index);
         let name = string(overlay, &written, symbol.n_strx);
         if stale(&symbol, name.as_deref())? {
@@ -516,7 +529,7 @@ pub fn rebuild(
         });
     }
     // Only a program with a debug map is stepped through.
-    let mapped = options.debug_map && !(oso_paths.is_empty() && new_maps.is_empty());
+    let mapped = options.debug_map && (has_groups || !new_maps.is_empty());
     let jumps = mini.thunks.iter().filter(|_| mapped).map(|thunk| (mini.names.get(thunk.name), thunk.at));
     let new_islands = islands::entries(jumps, image, &mut intern)?;
     // The later place first, so that the earlier one stays valid; at one
@@ -534,11 +547,7 @@ pub fn rebuild(
     defined.insert(defined_at, new_defined);
     let new_nlocal = locals.len() as u32;
     let new_ndef = defined.len() as u32;
-    let old_functions = freed.ranges();
-    let (table, function_starts) = par.join(
-        |par| table::write(par, symbols, [&locals, &defined], &undefined),
-        |_| function_starts(file, image, mini, old_functions),
-    );
+    let table = table::write_or_borrow(par, symbols, [&locals, &defined], &undefined);
     let function_starts = function_starts?;
     // Flat weak bindings use ordinal -2, so their retained coalescing policy
     // comes from N_REF_TO_WEAK, not the chained weak-lookup ordinal -3.
@@ -752,18 +761,6 @@ fn function_starts(
     let starts_blob = linkedit_data(file, image.function_starts);
     let mut starts = Vec::new();
     use bald_macho_dyld::FunctionStart;
-    let (mut at, mut address) = (0, FunctionStart::default());
-    let mut in_old = old.ascending();
-    while at < starts_blob.len() {
-        let delta = bald_binary_read::leb128::read_uleb128(&starts_blob, &mut at).map_err(|_| "bad function starts")?;
-        if delta == 0 {
-            break;
-        }
-        address = address.next(delta);
-        if !in_old(base + address.offset()) {
-            starts.push(address);
-        }
-    }
     for (object_index, object) in mini.objects.iter().enumerate() {
         for (symbol_index, symbol) in object.symbols.iter().enumerate() {
             if symbol.is_stab() || !symbol.is_defined_sect() || object.sym_name(symbol).starts_with(b"L") {
@@ -785,7 +782,8 @@ fn function_starts(
             starts.push(FunctionStart::for_symbol(object.cputype, symbol, offset));
         }
     }
-    Ok(bald_macho_dyld::encode_function_starts(starts))
+    bald_macho_dyld::patch_function_starts(&starts_blob, base, starts, old.ascending())
+        .ok_or_else(|| "bad function starts".into())
 }
 
 /// Where a run of the changed objects' symbols was dropped from a part of

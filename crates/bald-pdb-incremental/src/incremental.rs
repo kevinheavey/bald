@@ -437,6 +437,7 @@ pub fn prepare_with_aliases(
     let load_global = || reader.stream_reserving(par, records_stream, spare)?.context("missing PDB stream");
     let mut global = Vec::new();
     let mut global_rewritten = reindexed.is_some();
+    let mut rewritten = Vec::new(); // Old records that new ones replace.
     let globals_hash_stream = u16_at(&dbi, 12)? as usize;
     let mut globals_hash = None;
     // Whether a patch changed the hash, which is then written again.
@@ -539,7 +540,8 @@ pub fn prepare_with_aliases(
                 phase("pe-patch-globals-parse");
                 let (old, new) = previous.symbols(built)?;
                 let hash = globals_hash.as_mut().unwrap();
-                replace_procedures(par, old, old.len() as u32, new, new.len() as u32, module, &mut global, hash)?;
+                let (old_size, new_size) = (old.len() as u32, new.len() as u32);
+                replace_procedures(par, old, old_size, new, new_size, module, &mut global, hash, &mut rewritten)?;
             }
             Err(error) => return Err(error),
         }
@@ -644,15 +646,7 @@ pub fn prepare_with_aliases(
         phase("pe-patch-globals-hash");
     }
     let mut publics: Vec<PublicSymbol<'_>> = changes.iter().flat_map(|c| c.publics.iter().cloned()).collect();
-    // Each public's name is tested by each distinct test once: a patch's
-    // changes usually share one, and testing it per change hashed every
-    // name as many times.
-    let mut retirers: Vec<bald_pdb_globals::globals::Retired<'_>> = Vec::new();
-    for test in changes.iter().filter_map(|c| c.retired) {
-        if !retirers.iter().any(|known| std::ptr::addr_eq(*known, test)) {
-            retirers.push(test);
-        }
-    }
+    let retirers = bald_pdb_globals::globals::distinct_tests(changes.iter().filter_map(|c| c.retired));
     let retiring = !retirers.is_empty();
     if !publics.is_empty() || aliases.is_some() || retiring {
         let retired = |name: &[u8]| retirers.iter().any(|f| f(name));
@@ -660,6 +654,12 @@ pub fn prepare_with_aliases(
         let psi = stream(psi_stream)?;
         if let Some(aliases) = aliases {
             aliases.append(&mut publics, &psi, &global)?;
+        }
+        // Many publics for such a stream take the places of the old ones.
+        let size: usize = publics.iter().map(|public| bald_pdb_index::index::named_record_size(public.name)).sum();
+        if prefix.is_some() && size > old_global_len / 64 {
+            prefix = None;
+            global = load_global()?;
         }
         let psi = bald_pdb_globals::globals::replace_publics_after(
             par,
@@ -669,6 +669,7 @@ pub fn prepare_with_aliases(
             &publics,
             retiring.then_some(&retired as bald_pdb_globals::globals::Retired<'_>),
             &mut psi_ascii,
+            &mut rewritten,
         )?;
         streams.insert(psi_stream, psi);
         phase("pe-patch-publics");
@@ -739,7 +740,7 @@ pub fn prepare_with_aliases(
     }
     phase("pe-patch-type-hashes");
     if !global_rewritten && append.is_none() {
-        kept.insert(records_stream, std::iter::once(0..old_global_len).collect());
+        kept.insert(records_stream, bald_pdb_index::named::kept(rewritten, old_global_len));
     }
     if let Some(grown) = grown {
         kept.insert(grown.stream, std::iter::once(0..grown.kept).collect());

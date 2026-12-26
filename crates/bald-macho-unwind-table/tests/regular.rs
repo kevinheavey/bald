@@ -1,6 +1,6 @@
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_macho_types::UNWIND_SECOND_LEVEL_REGULAR;
-use bald_macho_unwind_table::{UnwindEntry, encode, section_size};
+use bald_macho_types::{UNWIND_HAS_LSDA, UNWIND_SECOND_LEVEL_REGULAR};
+use bald_macho_unwind_table::{UnwindEntry, decode, encode, section_size};
 
 fn word(bytes: &[u8], at: usize) -> u32 {
     Le::get_at::<u32>(bytes, at)
@@ -66,6 +66,29 @@ fn regular_pages_and_lsda_indexes_preserve_every_wire_word() {
                     }
                 }
             }
+        }
+    }
+}
+
+#[test]
+fn decoding_switches_to_plain_rows_after_the_last_lsda() {
+    let personalities = [0x100, 0x200];
+    for last in [None, Some(0), Some(510), Some(511), Some(1021), Some(1022)] {
+        let entries = (0..1023)
+            .map(|i| {
+                let lsda_off = (last == Some(i)).then_some(u32::MAX - i);
+                let encoding = if lsda_off.is_some() { UNWIND_HAS_LSDA | i } else { i };
+                UnwindEntry { func_off: 4 * i, encoding, lsda_off }
+            })
+            .collect::<Vec<_>>();
+        let bytes = encode(&entries, &personalities, 4096).unwrap();
+        let (actual, found, end) = decode(&bytes).unwrap();
+        assert_eq!(found, personalities);
+        assert_eq!(end, 4096);
+        let fields = |row: &UnwindEntry| (row.func_off, row.encoding, row.lsda_off);
+        assert!(actual.iter().map(fields).eq(entries.iter().map(fields)));
+        for cut in [1, 7, 8, 15, 16, 17] {
+            assert!(decode(&bytes[..bytes.len() - cut]).is_none());
         }
     }
 }

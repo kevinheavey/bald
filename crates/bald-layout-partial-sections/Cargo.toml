@@ -8,9 +8,14 @@ repository.workspace = true
 description.workspace = true
 
 [dependencies]
+bald-gnu-section-policy.workspace = true
 bald-layout-script-types.workspace = true
+bald-layout-section-init.workspace = true
 bald-layout-merge-types.workspace = true
 rustc-hash.workspace = true
+
+[dev-dependencies]
+bald-elf-types.workspace = true
 
 [lints]
 workspace = true

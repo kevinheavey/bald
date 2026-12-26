@@ -1,6 +1,6 @@
 //! Whole-output ONLY_IF decisions over GNU inputs or LLD's retained set.
 use bald_input_types::FileRef;
-use bald_script_claim::{Claim, NameFilter};
+use bald_script_claim::{FileClaims, NameFilter};
 use bald_script_sections::{Command, Sections};
 use rayon::prelude::*;
 
@@ -25,6 +25,7 @@ pub fn decide(
         par.iter(files)
             .enumerate()
             .flat_map_iter(|(fi, file)| {
+                let mut claims = FileClaims::new(sections, file.origin.source(file.name));
                 file.sections.iter().enumerate().filter_map(move |(si, shdr)| {
                     if live.is_some_and(|(discarded, _)| discarded[fi].as_ref().is_some_and(|bits| bits[si])) {
                         return None;
@@ -33,8 +34,8 @@ pub fn decide(
                     if !names.may_match(name) {
                         return None;
                     }
-                    sections
-                        .constrained_matches(file.origin.source(file.name), name, shdr.sh_flags)
+                    claims
+                        .constrained_matches(name, shdr.sh_flags)
                         .map(|met| (shdr.sh_flags & bald_elf_types::SHF_WRITE != 0, met))
                 })
             })

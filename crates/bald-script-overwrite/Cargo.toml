@@ -9,5 +9,6 @@ edition.workspace = true
 rust-version.workspace = true
 [dependencies]
 bald-script-sections.workspace = true
+rustc-hash.workspace = true
 [lints]
 workspace = true

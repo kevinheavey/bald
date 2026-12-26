@@ -45,6 +45,7 @@ fn response_mode(dir: &Path, read: &[&str], argv: &[&str], elf: bool, pe: bool) 
                 coff_output: pe,
             },
             &[],
+            &[],
             |file, error| panic!("{}: {error}", file.display()),
         )
     });

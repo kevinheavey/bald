@@ -81,15 +81,15 @@ impl Inputs<'_> {
         }
         self.refresh()
     }
-    /// LLVM's warnings are added to `warnings`. `log`, if any, takes what else
-    /// it says, and the warnings of a failure, instead of stderr.
+    /// LLVM's warnings are added to `warnings`. What else it says, and a failure's
+    /// warnings, go to `log` or else stderr. Returns whether there was any of that.
     pub fn compile(
         self,
         request: &Request<'_>,
         resolutions: &[Vec<u8>],
         warnings: &mut Vec<String>,
         log: Option<&mut Vec<u8>>,
-    ) -> Result<super::Tasks> {
+    ) -> Result<(super::Tasks, bool)> {
         // All resolution lookup and validation happen in Rust before this call.
         ensure!(resolutions.len() == self.files.len(), "LTO resolution module count mismatch");
         ensure!(
@@ -135,7 +135,7 @@ impl Inputs<'_> {
         if request.settings.flags() & (bald_lto_request::INDEX_ONLY | bald_lto_request::REGULAR_OBJECT)
             == bald_lto_request::INDEX_ONLY
         {
-            return Ok(super::Tasks::new());
+            return Ok((super::Tasks::new(), output.messages.said));
         }
         if request.settings.flags() & bald_lto_request::EMIT_ASM != 0 {
             // Assembly text follows its module name and a NUL.
@@ -144,7 +144,7 @@ impl Inputs<'_> {
                 *text = [name, b"\0", text.as_slice()].concat();
             }
         }
-        Ok(output.tasks)
+        Ok((output.tasks, output.messages.said))
     }
 }
 impl Drop for Inputs<'_> {
@@ -159,20 +159,6 @@ impl Compiler {
     pub fn comdats(&self, modules: &[(&str, &[u8])]) -> Result<Vec<Vec<Comdat>>> {
         let _operation = bald_llvm_lto_core::runtime::operation();
         let inputs = self.helper.inputs(modules.iter().map(|(name, bytes)| (name.as_bytes(), *bytes)))?;
-        Ok(inputs
-            .files
-            .iter()
-            .map(|file| {
-                let mut groups: Vec<_> = file.groups.iter().map(|group| (group.name.to_vec(), vec![])).collect();
-                for symbol in &file.symbols {
-                    if symbol.comdat >= 0
-                        && let Some((_, members)) = groups.get_mut(symbol.comdat as usize)
-                    {
-                        members.push(symbol.name.to_vec());
-                    }
-                }
-                groups
-            })
-            .collect())
+        Ok(inputs.files.iter().map(native::File::members).collect())
     }
 }

@@ -1,6 +1,6 @@
 //! Rounds over the `/ALTERNATENAME` fallbacks declared so far.
 use anyhow::Result;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -68,14 +68,21 @@ impl Rounds {
                 by_name.entry(to).or_default().push(at);
             }
         }
-        let related =
-            |at: usize| [declared[at].1, declared[at].2].into_iter().flat_map(|name| &by_name[&name]).copied();
-        let mut waiting: BTreeSet<usize> =
-            last.iter().flat_map(|&set| related(set).filter(move |&at| at < set)).collect();
+        // Many fallbacks can share a target, so add a name's list only once:
+        // for the last set, those before it, and in this round, for the first
+        // set, those after it. The others set would add some of the same.
+        let both = |at: usize| [declared[at].1, declared[at].2];
+        let ends: FxHashMap<usize, usize> = last.iter().flat_map(|&set| both(set).map(|name| (name, set))).collect();
+        let mut waiting: BTreeSet<usize> = (ends.into_iter())
+            .flat_map(|(name, end)| by_name[&name].iter().copied().take_while(move |&at| at < end))
+            .collect();
+        let mut added = FxHashSet::default();
         while let Some(at) = waiting.pop_first() {
             if set(declared[at].1, declared[at].2)? {
                 self.set.push(at);
-                waiting.extend(related(at).filter(|&later| later > at));
+                for name in both(at).into_iter().filter(|&name| added.insert(name)) {
+                    waiting.extend(by_name[&name].iter().copied().filter(|&later| later > at));
+                }
             }
         }
         Ok(!self.set.is_empty())
@@ -119,6 +126,28 @@ fn quiet_rounds_set_what_full_rounds_do() {
         };
         assert_eq!(run(true), run(false));
     }
+}
+
+#[test]
+fn fallbacks_of_one_target_wait_once_each() {
+    // Each of these comes up twice: 40,000 waiting for each of 40,000 set
+    // would take gigabytes.
+    let count = 40_000;
+    let declared: Vec<Alternate> =
+        (0..count).map(|from| (format!("{from:05}").into_bytes().into(), from, count)).collect();
+    let mut rounds = Rounds::default();
+    rounds.begin(false, &declared);
+    assert!(rounds.next(|_, _| Ok(true)).unwrap());
+    rounds.quiet = true;
+    assert!(rounds.begin(true, &declared));
+    let mut asked = 0;
+    let set = |from, _| {
+        assert_eq!(from, asked);
+        asked += 1;
+        Ok(true)
+    };
+    assert!(rounds.next(set).unwrap());
+    assert_eq!(asked, count);
 }
 
 #[test]

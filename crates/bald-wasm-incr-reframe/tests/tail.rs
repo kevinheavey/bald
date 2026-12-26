@@ -96,3 +96,66 @@ fn reject_changed_references_unrecognized_sections_and_inexact_placements() {
     broken[starts[0] as usize - 2] += 1;
     assert!(!try_it(&broken, starts[1], 32, at, starts[0], true));
 }
+
+#[test]
+fn a_length_split_across_reads_can_skip_a_large_unchanged_body() {
+    struct Count<'a> {
+        file: Cursor<&'a [u8]>,
+        read: usize,
+    }
+    impl std::io::Read for Count<'_> {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            let n = self.file.read(buf)?;
+            self.read += n;
+            Ok(n)
+        }
+    }
+    impl std::io::Seek for Count<'_> {
+        fn seek(&mut self, pos: std::io::SeekFrom) -> std::io::Result<u64> {
+            self.file.seek(pos)
+        }
+    }
+
+    // One count byte, three length bytes, then a body putting the next
+    // length at the last byte of the first window.
+    let mut lengths = [(128 << 10) - 5, 2 << 20, 127, 8];
+    let (mut image, starts) = sample(&lengths);
+    lengths[2] = 128;
+    let (expected, positions) = sample(&lengths);
+    let changes = BTreeMap::from([(starts[2], body(lengths[2]))]);
+    let offsets = Encoded::parse(&[]).unwrap();
+    let mut file = Count { file: Cursor::new(&image), read: 0 };
+    let patch = plan(&mut file, image.len() as u64, &changes, offsets, |_| true).unwrap();
+    assert!(file.read < 512 << 10);
+    // Keep the following body at exactly the same address, but use a
+    // noncanonical length across that boundary in the unchanged prefix.
+    let mut broken = image.clone();
+    let at = starts[1] as usize;
+    broken[at - 4..at + 1].copy_from_slice(&bald_wasm_room::padded(lengths[1] - 1));
+    assert!(plan(&mut Cursor::new(&broken), broken.len() as u64, &changes, offsets, |_| true).is_none());
+    for (at, bytes) in &patch.writes {
+        image[*at as usize..*at as usize + bytes.len()].copy_from_slice(bytes);
+    }
+    assert!(image == expected);
+    assert_eq!(patch.moved(starts[1]), None);
+    assert_eq!(patch.moved(starts[2]), Some((positions[2], 128)));
+    assert_eq!(patch.moved(starts[3]), Some((positions[3], 8)));
+}
+
+#[test]
+fn editing_before_a_window_boundary_preserves_all_later_bytes() {
+    let offsets = Encoded::parse(&[]).unwrap();
+    let mut lengths = [128, 31, 300_000, 70_000, 7];
+    let (mut image, starts) = sample(&lengths);
+    let mut replacement = BTreeMap::new();
+    for (i, len) in [(0, 127), (1, 21), (4, 20)] {
+        lengths[i] = len;
+        replacement.insert(starts[i], body(len));
+    }
+    let mut file = Cursor::new(&image);
+    let patch = plan(&mut file, image.len() as u64, &replacement, offsets, |_| true).unwrap();
+    for (at, bytes) in patch.writes {
+        image[at as usize..at as usize + bytes.len()].copy_from_slice(&bytes);
+    }
+    assert!(image == sample(&lengths).0);
+}

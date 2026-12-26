@@ -66,7 +66,7 @@ pub fn render(
     }
     let (names, ids) = file_names(files, dsos);
     let mut table = GnuTable(by_shard(par, files, used_name, |uses| {
-        let mut table: Shard = rustc_hash::FxHashMap::default();
+        let mut table = Shard::default();
         for (index, symbol, _, name) in uses {
             let entry = table.entry(Cow::Borrowed(name)).or_default();
             let file = ids[index];
@@ -149,11 +149,10 @@ fn print_trace<'a>(files: &'a [FileRef], trace: &[String], used_name: impl Fn(&S
 const SHARDS: usize = 64;
 
 fn shard_of(name: &[u8]) -> usize {
-    use std::hash::BuildHasher;
-    (rustc_hash::FxBuildHasher.hash_one(name) >> 32) as usize % SHARDS
+    (bald_name_table::hash_bytes(name) >> 32) as usize % SHARDS
 }
 
-type Shard<'a> = rustc_hash::FxHashMap<Cow<'a, [u8]>, Uses>;
+type Shard<'a> = bald_name_table::KeyedMap<Cow<'a, [u8]>, Uses>;
 
 /// GNU ld's table, by the shard of the name.
 struct GnuTable<'a>(Vec<Shard<'a>>);
@@ -267,7 +266,7 @@ fn lld_rows<'a>(par: &bald_par::Par, files: &'a [FileRef]) -> Vec<Row<'a>> {
         |_, name| name,
         |uses| {
             let mut rows: Vec<Row> = Vec::new();
-            let mut table = rustc_hash::FxHashMap::default();
+            let mut table = bald_name_table::KeyedMap::default();
             for (index, symbol, at, name) in uses {
                 let pos = *table.entry(name).or_insert_with(|| {
                     rows.push(Row { place: (index, at), name, local: false, definer: None, others: Vec::new() });

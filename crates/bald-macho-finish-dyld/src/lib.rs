@@ -432,7 +432,7 @@ fn plan_chained(
 ) -> Result<PlannedFixups> {
     use bald_macho_chain_encoding::{Fixup, FixupKind, Import, ImportId};
     let mut imports = Vec::new();
-    let mut import_indices: FxHashMap<&[u8], ImportId> = FxHashMap::default();
+    let mut import_indices: bald_name_table::KeyedMap<&[u8], ImportId> = Default::default();
     let mut bind_fixups = Vec::with_capacity(binds.len());
     for bind in &binds {
         let import = match import_indices.entry(bind.name.as_slice()) {

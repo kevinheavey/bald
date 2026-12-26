@@ -9,7 +9,7 @@
 mod overwrite;
 
 use bald_elf_types::{
-    Arch, SHF_ALLOC, SHF_EXECINSTR, SHF_TLS, SHF_WRITE, SHT_NOBITS, SHT_NOTE, SHT_NULL, SHT_REL, SHT_RELA,
+    Arch, PF_W, PF_X, SHF_ALLOC, SHF_EXECINSTR, SHF_TLS, SHF_WRITE, SHT_NOBITS, SHT_NOTE, SHT_NULL, SHT_REL, SHT_RELA,
 };
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_script_flags::list::{Entry, List, START};
@@ -538,7 +538,7 @@ fn next_section(at: usize, dot_assignment: Option<usize>, next: Option<Statement
 }
 
 /// A point in the interleaved script and physical-section walk.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum OrphanAnchor {
     Section(OutputSectionId),
     Command(usize),
@@ -564,4 +564,29 @@ pub fn empty_overwrite_positions(
 
 fn is_rel(sh_type: Option<u32>) -> bool {
     matches!(sh_type, Some(SHT_RELA | SHT_REL))
+}
+
+/// GNU ld anchors an orphan on the CANONICAL section for
+/// its class — the one actually named `.text`, `.rodata`,
+/// `.data`, `.bss` — and only falls back to matching
+/// permissions when the script names no such section.
+/// The difference shows up whenever a script has several
+/// sections of one class: the kernel's real-mode script
+/// has `.text`, `.text32` and `.text64`, and its
+/// `pa_ro_end` is taken after the last of them, so an
+/// orphan placed there instead of after `.text` ends up
+/// outside the window the kernel maps executable.
+pub fn canonical_name(o: &OutputSection) -> Option<&'static [u8]> {
+    let perm = o.perm();
+    if o.flags & SHF_ALLOC == 0 {
+        None
+    } else if o.flags & SHF_TLS != 0 {
+        Some(if o.is_nobits() { b".tbss" } else { b".tdata" })
+    } else if perm.bits() & PF_X != 0 {
+        Some(b".text")
+    } else if perm.bits() & PF_W != 0 {
+        Some(if o.is_nobits() { b".bss" } else { b".data" })
+    } else {
+        Some(b".rodata")
+    }
 }

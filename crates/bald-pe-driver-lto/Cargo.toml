@@ -26,6 +26,7 @@ bald-pe-auto-export.workspace = true
 bald-input-probe.workspace = true
 bald-coff-types.workspace = true
 bald-llvm-lto-bridge.workspace = true
+bald-llvm-lto-policy.workspace = true
 bald-llvm-lto-types.workspace = true
 bald-llvm-lto-adapter.workspace = true
 bald-llvm-lto.workspace = true

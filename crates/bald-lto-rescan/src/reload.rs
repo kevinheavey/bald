@@ -128,6 +128,8 @@ pub fn reopen_commons<'link: 'names, 'names>(
     if upgraded.is_empty() {
         return;
     }
+    // Each name is reopened once, by the first library that can.
+    let mut bindings = Vec::new();
     for (input, physical) in inputs.pairs_mut() {
         let RawInput::Dso(dso) = input else { continue };
         let names: Vec<_> = upgraded
@@ -149,12 +151,14 @@ pub fn reopen_commons<'link: 'names, 'names>(
                 if let Some((&key, _)) = dso.defs.get_key_value(name.as_slice()) {
                     native.common_winners.insert(key, Winner::Dynamic);
                 }
-                native.common_bindings.retain(|binding| binding.name != name);
-                native
-                    .common_bindings
-                    .push(CommonBinding { name, provider: CommonProvider::Dynamic { library: dso.name.clone() } });
+                bindings.push(CommonBinding { name, provider: CommonProvider::Dynamic { library: dso.name.clone() } });
             }
         }
+    }
+    if !bindings.is_empty() {
+        let reopened: FxHashSet<&[u8]> = bindings.iter().map(|binding| binding.name.as_slice()).collect();
+        native.common_bindings.retain(|binding| !reopened.contains(binding.name.as_slice()));
+        native.common_bindings.extend(bindings);
     }
 }
 

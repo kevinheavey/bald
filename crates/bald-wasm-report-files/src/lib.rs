@@ -179,7 +179,7 @@ pub fn finish(
     par: &bald_par::Par,
     opts: &Options,
     diagnostics: &bald_args_diagnostics::Diagnostics,
-    dependencies: &[PathBuf],
+    (dependencies, piped): (&[PathBuf], &[(PathBuf, &[u8])]),
     timer: &bald_timing::Timer,
     transaction: &OutputTransaction,
     succeeded: bool,
@@ -240,6 +240,7 @@ pub fn finish(
             false,
             bald_reproduce::ResponseSyntax::Wasm,
             &[],
+            piped,
             |path, error| diagnostics.warn(format_args!("cannot reproduce {}: {error}", path.display())),
         )?;
     }

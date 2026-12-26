@@ -1152,7 +1152,7 @@ dependencies = [
 
 [[package]]
 name = "bald-cache-codec"
-version = "4.2.0"
+version = "5.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-binary-write",
@@ -4264,6 +4264,7 @@ dependencies = [
  "bald-llvm-lto-bridge",
  "bald-llvm-lto-capi",
  "bald-llvm-lto-core",
+ "bald-llvm-lto-policy",
  "bald-llvm-lto-types",
  "bald-lto-built",
 ]
@@ -4280,6 +4281,7 @@ dependencies = [
  "bald-llvm-locate",
  "bald-llvm-lto-bridge",
  "bald-llvm-lto-core",
+ "bald-llvm-lto-policy",
  "bald-llvm-lto-types",
  "bald-lto-build-lib",
  "bald-lto-built",
@@ -4733,6 +4735,7 @@ version = "1.0.0"
 name = "bald-name-table"
 version = "1.1.0"
 dependencies = [
+ "bald-par",
  "hashbrown 0.15.5",
  "rustc-hash",
 ]
@@ -5465,7 +5468,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-pdb"
-version = "19.0.0"
+version = "20.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -5548,7 +5551,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-warning"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "bald-cache-codec",
 ]
@@ -6127,6 +6130,7 @@ name = "bald-script-overwrite"
 version = "18.0.0"
 dependencies = [
  "bald-script-sections",
+ "rustc-hash",
 ]
 
 [[package]]
@@ -6948,7 +6952,9 @@ name = "bald-wasm-cache-policy"
 version = "1.0.0"
 dependencies = [
  "bald-default-cache",
+ "bald-elf-replace-counters",
  "bald-env",
+ "bald-input-cache-io",
  "bald-input-cache-state",
  "bald-input-cache-store",
  "bald-output-retain",
@@ -8127,6 +8133,7 @@ dependencies = [
  "bald-input-cache-state",
  "bald-input-name",
  "bald-par",
+ "bald-wasm-cache-policy",
  "bald-wasm-incr",
  "bald-wasm-incr-snapshot",
  "bald-wasm-options",

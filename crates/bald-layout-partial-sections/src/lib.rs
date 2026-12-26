@@ -4,13 +4,17 @@ use bald_layout_merge_types::OutputSectionId;
 use bald_layout_script_types::OutSecs;
 use rustc_hash::FxHashMap;
 
+pub mod classes;
+
 #[derive(Default)]
 pub struct Sections {
     variants: FxHashMap<(OutputSectionId, u32, u64), OutputSectionId>,
+    repeated: classes::Repeated,
 }
 impl Sections {
     pub fn section(&mut self, outputs: &mut OutSecs, name: &[u8], flags: u64, kind: u32) -> OutputSectionId {
-        let primary = outputs.get_default_sec(name, flags, kind);
+        let usual = |outputs: &mut OutSecs| outputs.get_default_sec(name, flags, kind);
+        let primary = self.repeated.section(outputs, (name, flags, kind), true, usual);
         let first = &outputs.secs[primary];
         // The ordinary name/class lookup already separates allocation and
         // exclusion. Only a private-flag mismatch needs a secondary table.

@@ -39,6 +39,7 @@ pub fn reproduce(par: &bald_par::Par, diagnostics: &Diagnostics, command: Comman
         true,
         bald_reproduce::ResponseSyntax::Linker { driver, coff_output: false },
         &[],
+        &[],
         |file, error| diagnostics.warn(format_args!("--reproduce: cannot read {}: {error}", file.display())),
     );
     if let Err(error) = written.and_then(|()| transaction.commit(par).map(drop).map_err(|failure| failure.error)) {

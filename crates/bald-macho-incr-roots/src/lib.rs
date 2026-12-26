@@ -1,30 +1,19 @@
 //! Command-line roots refer through linker-created alias chains.
 use rustc_hash::{FxHashMap, FxHashSet};
 
-type Aliases<'a> = FxHashMap<&'a str, &'a str>;
-fn target<'a>(mut name: &'a str, aliases: &Aliases<'a>) -> &'a str {
-    // A successful full link already rejected cycles. Keep this bounded even
-    // if a damaged cache somehow reaches the patch with an invalid chain.
-    for _ in 0..aliases.len() {
-        match aliases.get(name) {
-            Some(&real) => name = real,
-            None => break,
-        }
-    }
-    name
-}
 pub struct Roots<'a> {
-    aliases: Aliases<'a>,
+    /// Each alias's final target.
+    targets: FxHashMap<&'a str, &'a str>,
     required: FxHashSet<&'a str>,
 }
 impl<'a> Roots<'a> {
     pub fn new(aliases: &'a [(String, String)], names: &[&'a str]) -> Self {
-        let aliases: Aliases<'a> = aliases.iter().map(|(real, alias)| (alias.as_str(), real.as_str())).collect();
-        let required = names.iter().map(|&name| target(name, &aliases)).collect();
-        Self { aliases, required }
+        let targets = bald_macho_aliases::targets(aliases);
+        let required = names.iter().map(|&name| targets.get(name).copied().unwrap_or(name)).collect();
+        Self { targets, required }
     }
     pub fn target<'b>(&'b self, name: &'b str) -> &'b str {
-        target(name, &self.aliases)
+        self.targets.get(name).copied().unwrap_or(name)
     }
     pub fn requires(&self, name: &str) -> bool {
         self.required.contains(name)

@@ -76,9 +76,11 @@ pub(super) fn restore_referenced(
         return Ok(());
     }
     for (file, object) in files.iter().enumerate() {
+        let mut claims = super::claims_of(script, object);
         for (section, header) in object.sections.iter().enumerate() {
             if header.sh_type == SHT_NOBITS
-                || super::reference_source(object, section, discarded[file].as_deref(), &gone[file], script).is_none()
+                || super::reference_source(object, section, discarded[file].as_deref(), &gone[file], &mut claims)
+                    .is_none()
             {
                 continue;
             }

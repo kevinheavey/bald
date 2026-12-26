@@ -1,4 +1,4 @@
-use bald_name_table::hash_slice as hash;
+use bald_name_table::hash_bytes as hash;
 use hashbrown::HashTable;
 use rayon::prelude::*;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};

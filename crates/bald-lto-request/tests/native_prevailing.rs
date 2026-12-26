@@ -12,7 +12,7 @@ fn native_prevailing_policy_round_trips_with_the_native_winner_set() {
 }
 
 #[test]
-fn probe_clears_only_the_skipped_inputs() {
+fn the_four_lists_keep_their_places() {
     let wire = encode(
         &Config {
             partitions: 1,
@@ -31,9 +31,6 @@ fn probe_clears_only_the_skipped_inputs() {
     assert_eq!(lists.native, [b"native".as_slice()]);
     assert_eq!(lists.visible, [b"visible".as_slice()]);
     assert_eq!(lists.interposable, [b"interposable".as_slice()]);
-    let probe = lists.for_probe();
-    assert!(probe.skipped.is_empty());
-    assert_eq!(probe.symbols(), lists.symbols());
     let mut suffix = Vec::new();
     for name in ["skipped", "native", "visible", "interposable"] {
         suffix.extend(1u32.to_le_bytes());

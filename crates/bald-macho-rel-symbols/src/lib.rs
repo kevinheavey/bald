@@ -1,6 +1,7 @@
 pub mod commons;
 
 use anyhow::{Context, Result};
+use bald_name_table::KeyedMap;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use bald_macho_core::MachoPlacements;
@@ -31,7 +32,7 @@ struct Global {
 
 pub struct MergedGlobals<'a> {
     globals: Vec<Global>,
-    global_of: FxHashMap<&'a [u8], GlobalId>,
+    global_of: KeyedMap<&'a [u8], GlobalId>,
     demoted: Vec<InputSymbolId>,
 }
 
@@ -133,7 +134,7 @@ pub fn merge<'a>(
     max_default_align: u8,
 ) -> Result<MergedGlobals<'a>> {
     let mut globals: Vec<Global> = Vec::new();
-    let mut global_of: FxHashMap<&[u8], GlobalId> = FxHashMap::default();
+    let mut global_of: KeyedMap<&[u8], GlobalId> = KeyedMap::default();
     // Weak definitions that LOST the merge — every reference now goes to the
     // winner, so nothing names their bodies. Which atoms those bodies are is
     // decided below; most are then left out of the output entirely.
@@ -495,7 +496,12 @@ pub fn build(inputs: SymbolInputs<'_, '_>) -> Result<SymbolPlan> {
     // writes it; references keep naming it.
     let mut index = vec![0usize; globals.len()];
     if !keep_private_externs {
-        resolve_static_aliases(objects, globals, global_of, &mut merged);
+        resolve_static_aliases(&mut merged, |alias| {
+            let definition = globals[alias].def?;
+            let object = &objects[definition.object().index()];
+            let symbol = &object.symbols[definition.symbol().index()];
+            global_of.get(indr_target(object, symbol)).map(|id| id.index())
+        });
         for (g, n) in merged.iter_mut().enumerate() {
             if n.n_type & (N_EXT | N_PEXT) == N_EXT | N_PEXT
                 && matches!(n.n_type_field(), N_SECT | N_ABS)
@@ -547,38 +553,131 @@ pub fn build(inputs: SymbolInputs<'_, '_>) -> Result<SymbolPlan> {
 /// A later link finds an alias's target by its name, which a target turned
 /// static no longer offers, and an alias that itself turns static needs an
 /// address. Either becomes a second name for the target's definition. A weak
-/// target stays external, as another copy may yet replace it.
-fn resolve_static_aliases(
-    objects: &[MachoObject],
-    globals: &[Global],
-    global_of: &FxHashMap<&[u8], GlobalId>,
-    merged: &mut [Nlist64],
-) {
+/// target stays external, as another copy may yet replace it. `named` is the
+/// global that an alias names, if there is one.
+fn resolve_static_aliases(merged: &mut [Nlist64], named: impl Fn(usize) -> Option<usize>) {
     let aliases: Vec<usize> = (0..merged.len()).filter(|&g| merged[g].n_type_field() == N_INDR).collect();
-    for &alias in &aliases {
-        let mut target = Some(alias);
-        // An alias may name another; a cycle has no definition to find.
-        for _ in 0..aliases.len() {
-            target = target.and_then(|g| globals[g].def).and_then(|definition| {
-                let object = &objects[definition.object().index()];
-                let symbol = &object.symbols[definition.symbol().index()];
-                global_of.get(indr_target(object, symbol)).map(|id| id.index())
-            });
-            if target.is_none_or(|g| merged[g].n_type_field() != N_INDR) {
-                break;
+    // An alias may name another. For each one seen, the first global on its
+    // way, from itself on, that has or gets a definition; a cycle has none.
+    let mut ends: FxHashMap<usize, Option<usize>> = FxHashMap::default();
+    // Whose definition each resolved alias took.
+    let mut sources: FxHashMap<usize, usize> = FxHashMap::default();
+    let mut path = Vec::new();
+    for alias in aliases {
+        let mut next = Some(alias);
+        while let Some(g) = next
+            && merged[g].n_type_field() == N_INDR
+            && !ends.contains_key(&g)
+        {
+            ends.insert(g, None);
+            path.push(g);
+            next = named(g);
+        }
+        let mut end = next.and_then(|g| ends.get(&g).copied().unwrap_or(Some(g)));
+        for g in path.drain(..).rev() {
+            // Aliases resolve in order: one after this is still passed over.
+            let mut source = end;
+            while let Some(from) = source.filter(|&source| source > g).and_then(|source| sources.get(&source)) {
+                source = Some(*from);
+            }
+            if let Some(source) = source
+                && let target = merged[source]
+                && matches!(target.n_type_field(), N_SECT | N_ABS)
+                && target.n_desc & N_WEAK_DEF == 0
+                && (target.n_type | merged[g].n_type) & N_PEXT != 0
+            {
+                let symbol = &mut merged[g];
+                symbol.n_type = target.n_type & !N_PEXT | symbol.n_type & N_PEXT;
+                symbol.n_sect = target.n_sect;
+                symbol.n_value = target.n_value;
+                symbol.n_desc = target.n_desc | symbol.n_desc & N_NO_DEAD_STRIP;
+                sources.insert(g, source);
+                end = Some(g);
+            }
+            ends.insert(g, end);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `resolve_static_aliases`, following every alias to its end.
+    fn one_by_one(merged: &mut [Nlist64], next: &[Option<usize>]) {
+        let aliases: Vec<usize> = (0..merged.len()).filter(|&g| merged[g].n_type_field() == N_INDR).collect();
+        for &alias in &aliases {
+            let mut target = next[alias];
+            for _ in 1..aliases.len() {
+                target = target.and_then(|g| if merged[g].n_type_field() == N_INDR { next[g] } else { Some(g) });
+            }
+            let Some(target) = target.map(|g| merged[g]) else { continue };
+            if matches!(target.n_type_field(), N_SECT | N_ABS)
+                && target.n_desc & N_WEAK_DEF == 0
+                && (target.n_type | merged[alias].n_type) & N_PEXT != 0
+            {
+                let old = merged[alias];
+                merged[alias] = Nlist64 {
+                    n_type: target.n_type & !N_PEXT | old.n_type & N_PEXT,
+                    n_desc: target.n_desc | old.n_desc & N_NO_DEAD_STRIP,
+                    ..target
+                };
+                merged[alias].n_strx = old.n_strx;
             }
         }
-        let Some(target) = target.map(|g| merged[g]) else { continue };
-        if !matches!(target.n_type_field(), N_SECT | N_ABS)
-            || target.n_desc & N_WEAK_DEF != 0
-            || (target.n_type | merged[alias].n_type) & N_PEXT == 0
-        {
-            continue;
+    }
+
+    #[test]
+    fn static_aliases_are_those_of_a_plain_walk() {
+        let mut state = 1u32;
+        let mut random = |below: usize| {
+            state = state.wrapping_mul(0x41c6_4e6d).wrapping_add(0x3039);
+            (state >> 16) as usize % below
+        };
+        for round in 0..3_000usize {
+            let count = 1 + random(30);
+            // From links without private symbols to ones with many.
+            let private = [1, 2, 5, 40][round % 4];
+            let symbols: Vec<Nlist64> = (0..count)
+                .map(|value| Nlist64 {
+                    n_strx: value as u32,
+                    n_type: [N_INDR, N_INDR, N_INDR, N_INDR, N_INDR, N_SECT, N_ABS, N_UNDF][random(8)]
+                        | N_EXT
+                        | if private > 1 && random(private) == 0 { N_PEXT } else { 0 },
+                    n_sect: random(3) as u8,
+                    n_desc: [0, 0, 0, N_WEAK_DEF, N_NO_DEAD_STRIP][random(5)],
+                    n_value: value as u64,
+                })
+                .collect();
+            // Chains up or down the list, and some that go anywhere or nowhere.
+            let next: Vec<Option<usize>> = (0..count)
+                .map(|at| match random(12) {
+                    0 => None,
+                    1 | 2 => Some(random(count)),
+                    _ if round % 3 == 0 => at.checked_sub(1),
+                    _ => Some(at + 1).filter(|&at| at < count),
+                })
+                .collect();
+            let (mut plain, mut merged) = (symbols.clone(), symbols);
+            one_by_one(&mut plain, &next);
+            resolve_static_aliases(&mut merged, |alias| next[alias]);
+            let fields = |symbols: &[Nlist64]| -> Vec<_> {
+                symbols.iter().map(|s| (s.n_strx, s.n_type, s.n_sect, s.n_desc, s.n_value)).collect()
+            };
+            assert_eq!(fields(&plain), fields(&merged));
         }
-        let symbol = &mut merged[alias];
-        symbol.n_type = target.n_type & !N_PEXT | symbol.n_type & N_PEXT;
-        symbol.n_sect = target.n_sect;
-        symbol.n_value = target.n_value;
-        symbol.n_desc = target.n_desc | symbol.n_desc & N_NO_DEAD_STRIP;
+    }
+
+    #[test]
+    fn a_long_chain_is_followed_once() {
+        // Following it from every alias takes minutes.
+        const COUNT: usize = 1_000_000;
+        let alias = Nlist64 { n_strx: 0, n_type: N_INDR | N_EXT, n_sect: 0, n_desc: 0, n_value: 0 };
+        for (private, resolved) in [(0, N_INDR), (N_PEXT, N_ABS)] {
+            let mut merged = vec![alias; COUNT];
+            merged.push(Nlist64 { n_type: N_ABS | N_EXT | private, ..alias });
+            resolve_static_aliases(&mut merged, |alias| Some(alias + 1));
+            assert!(merged[..COUNT].iter().all(|symbol| symbol.n_type == resolved | N_EXT));
+        }
     }
 }

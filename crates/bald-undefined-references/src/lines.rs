@@ -3,10 +3,13 @@
 //! ld.lld (getSrcMsg) put them in undefined-symbol reports.
 use crate::symbols::Symbols;
 use bald_elf_types::{Arch, SHF_ALLOC};
-use bald_input_types::FileRef;
+use bald_input_types::{FileRef, SectionId};
 use bald_source_lines::{LineTable, SECTIONS, SectionBases, SourceLine};
-use std::cell::RefCell;
+use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::Rc;
+
+/// The first file and section that has each wanted name.
+type Definitions = rustc_hash::FxHashMap<Box<[u8]>, (usize, SectionId)>;
 
 /// Each file's rows, parsed once, and its symbols by address.
 #[derive(Default)]
@@ -15,6 +18,9 @@ pub struct LineCache {
     /// Each file's variables, read only for a reference in data.
     variables: RefCell<rustc_hash::FxHashMap<usize, Option<LineTable>>>,
     symbols: RefCell<rustc_hash::FxHashMap<usize, Rc<Symbols>>>,
+    definitions: OnceCell<Definitions>,
+    /// Searches for a definition so far.
+    searches: Cell<usize>,
     /// Read legacy `.zdebug_*` tables too, as GNU ld does (ld.lld does not).
     zdebug: bool,
 }
@@ -28,6 +34,43 @@ impl LineCache {
 
     pub(crate) fn symbols(&self, files: &[FileRef<'_>], file: usize) -> Rc<Symbols> {
         self.symbols.borrow_mut().entry(file).or_insert_with(|| Rc::new(Symbols::of(files[file]))).clone()
+    }
+
+    /// The first file and section that defines a global `name`, one of
+    /// `wanted`, which is asked for once there are many searches.
+    #[cold]
+    pub fn definition<'n, N: Iterator<Item = &'n [u8]>>(
+        &self,
+        files: &[FileRef<'_>],
+        name: &[u8],
+        wanted: impl FnOnce() -> N,
+    ) -> Option<(usize, SectionId)> {
+        /// So few searches cost less than an index.
+        const FEW: usize = 4;
+        let globals = || {
+            files.iter().enumerate().flat_map(|(file, object)| {
+                (object.first_global..object.symbols.len())
+                    .map(move |index| (object.sym_name(&object.symbols[index]), file, index))
+            })
+        };
+        let section = |file: usize, index| Some((file, files[file].sym_real_section(index)?));
+        self.searches.set(self.searches.get() + 1);
+        if self.searches.get() <= FEW {
+            return globals().filter(|&(found, ..)| found == name).find_map(|(_, file, index)| section(file, index));
+        }
+        let definitions = self.definitions.get_or_init(|| {
+            let wanted: rustc_hash::FxHashSet<&[u8]> = wanted().collect();
+            let mut definitions = Definitions::default();
+            for (name, file, index) in globals().filter(|(name, ..)| wanted.contains(name)) {
+                if !definitions.contains_key(name)
+                    && let Some(place) = section(file, index)
+                {
+                    definitions.insert(name.into(), place);
+                }
+            }
+            definitions
+        });
+        definitions.get(name).copied()
     }
 
     pub(crate) fn find(

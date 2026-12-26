@@ -137,6 +137,10 @@ impl Target {
             return None;
         }
         let physical = context.map_or(Cow::Borrowed(path), |context| context.resolve(path));
+        // Opening a FIFO here would take its bytes from the input's own read.
+        if !physical.is_file() {
+            return None;
+        }
         let file = std::fs::File::open(physical).ok()?;
         Self::of_open_file(path, file, depth, big, context, dependencies, None)
     }
@@ -355,9 +359,17 @@ impl<'a> LibrarySearch<'a> {
         let Some(target) = self.target.filter(|_| skips_incompatible(context)) else {
             return probe(context, path);
         };
-        // GNU compatibility already needs an open file. A successful open
-        // also proves existence, avoiding a separate stat for every library.
-        let mut found = match std::fs::File::open(context.resolve(&path)) {
+        let physical = context.resolve(&path);
+        // Opening a FIFO here would take its bytes from the library's own read.
+        #[cfg(unix)]
+        let opened = match std::fs::metadata(&physical) {
+            Ok(file) if std::os::unix::fs::FileTypeExt::is_fifo(&file.file_type()) => return Ok(path),
+            Ok(_) => std::fs::File::open(physical),
+            Err(error) => Err(error),
+        };
+        #[cfg(not(unix))]
+        let opened = std::fs::File::open(physical);
+        let mut found = match opened {
             Ok(mut file) => {
                 let mut head = [0; 20];
                 match file.read_exact(&mut head) {
@@ -719,7 +731,9 @@ fn infer_format(context: &bald_input_load::InputContext<'_>, inputs: &[bald_args
                 }
             };
             let mut head = [0u8; 20];
-            std::fs::File::open(context.resolve(path)).ok()?.read_exact(&mut head).ok()?;
+            let physical = context.resolve(path);
+            // Opening a FIFO here would take its bytes from the input's own read.
+            physical.is_file().then(|| std::fs::File::open(physical).ok()).flatten()?.read_exact(&mut head).ok()?;
             if !head.starts_with(b"\x7fELF") {
                 return None;
             }

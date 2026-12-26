@@ -64,6 +64,7 @@ instance : Calls Unit where
   function49 _ _ _ _ := ok ""
   function50 _ _ _ _ _ last := ok ("",last)
   function51 _ := ok ()
+  function52 _ _ _ _ _ _ := ok none
 
 def global (rank : Std.U8) (strong : Std.U32) : bald_resolve_types.Global (σ := Unit) :=
   ⟨(),strong,.WeakUndef,rank,0#u8,0#u8,0#u8,.None,false,false,0#u8⟩

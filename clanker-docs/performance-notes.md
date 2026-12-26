@@ -4,6 +4,110 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Checking ELF exports during re-placement (2026-12-26)
+
+The Bevy dylib's version script lists 806,601 global names. Checking
+`--no-undefined-version` for one changed object looked up the version
+owning every name. A previous patch already kept the object's defined
+names, including definitions absent from the image. Ask the script about
+those spellings directly. For objects still described by the initial
+cache, compare literal globals against the cached lengths and both name
+hashes. The separate visibility check now skips undefined symbols and
+default-visibility exports before reading their names from `.dynstr`.
+
+Alternate a live C function between 38 and 7 bytes in x86-64 captures.
+Median ms over 24 pairs on the same files, Linux on a Ryzen 9 7950X3D,
+CPUs 0–7, eight workers, `--incremental --stats --no-fork`, with
+timing-based refusal spacing disabled. Every measured edit re-placed
+one object. Process time includes teardown.
+
+| Capture | Scan before | After | Foreground before | After | Process before | After |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Bevy dylib | 203.41 | 75.69 | 295.02 | 166.41 | 333.46 | 204.52 |
+| rustc-driver | 7.95 | 6.58 | 22.12 | 20.47 | 27.63 | 26.30 |
+| Zed debug | 28.34 | 28.22 | 88.74 | 88.83 | 119.97 | 119.70 |
+| Mold debug | 1.92 | 1.90 | 8.54 | 8.52 | 11.17 | 11.15 |
+
+In a separate four-way run the Bevy scan took 203 ms before, 154 ms
+with only the visibility change, 131 ms with only the script change
+and 76 ms with both. Zed and Mold had no version script.
+
+## Reusing Mach-O link-edit data (2026-12-26)
+
+The second-call edit below replaced four records in a 1,038,458-entry
+debug rust-analyzer symbol table. The other records kept their indices
+and all four replacements and the undefined symbols encoded to their old
+bytes. In that case borrow the previous 16,615,328 bytes. Skip the overlay
+write only if they are mapped at the destination and no earlier write
+touched those pages. Moving a run or changing an entry still builds a
+new table.
+
+The existing local-symbol scan visits every `N_SO`, so it can also find
+the following `N_OSO` paths. Read those from the old strings in parallel
+and apply renames in symbol order. While that runs, merge the changed
+objects' function starts into the old delta stream, sorting only the
+additions. Keep checking each old address against the freed ranges.
+
+On the same Linux host and files, alternating 36 pairs with eight workers,
+median times in ms for `patch-linkedit` and the foreground link.
+
+| arm64 capture | Link-edit before | After | Foreground before | After |
+| --- | ---: | ---: | ---: | ---: |
+| Debug rust-analyzer | 5.78 | 3.07 | 25.39 | 22.34 |
+| Release rust-analyzer | 0.839 | 0.609 | 7.27 | 7.12 |
+| ripgrep | 0.381 | 0.222 | 3.24 | 3.09 |
+
+With one worker the debug link-edit phase went from 17.06 to 12.40 ms.
+An edit that needs no new link-edit data already skips this work.
+
+## Small edits to Mach-O unwind information (2026-12-26)
+
+The second-call edit below removed three of 308,576 entries in the
+debug rust-analyzer image's regular unwind table. Decode an entire page
+of pairs at a time after the last language-specific data area (LSDA).
+For sparse additions, work backwards through the sorted additions and
+move each intervening run within the old vector. A kept entry still
+precedes every addition with an equal key. The linear merge remains for
+more than one addition per 32 kept entries. Clear the unused space in
+the overlay directly to avoid growing a finished table just for padding.
+
+On the same Linux host, alternate both implementations on the same files
+for 36 pairs with eight workers. Median times in ms for the body phase
+that includes unwind information, and for the foreground link.
+
+| arm64 capture | Body before | After | Foreground before | After |
+| --- | ---: | ---: | ---: | ---: |
+| Debug rust-analyzer | 4.52 | 3.26 | 26.90 | 25.44 |
+| Release rust-analyzer | 1.60 | 1.41 | 7.70 | 7.32 |
+| ripgrep | 0.317 | 0.281 | 3.34 | 3.29 |
+
+With one worker the debug body phase went from 4.53 to 3.26 ms.
+An edit that already skips the unwind table gets no benefit here.
+
+## Reading the prefix of Wasm CODE in windows (2026-12-26)
+
+For the call argument edit below, debug ty has 98,713 bodies in 53 MB of
+CODE. The edit is near the end. Walk the unchanged length prefixes with
+a 128 KiB buffer, skipping over bodies that extend past it, and keep only
+the suffix to rewrite. The count, canonical lengths, edited boundaries
+and final CODE extent are still checked. Reserve space for the new file
+records from the previous snapshot's payload size less its retained bytes.
+
+Same files and method as below, eight workers, with the offset table
+improvements on both sides. Take medians over 32 pairs for process time
+and six separate pairs with GNU time for peak resident memory.
+
+| Wasm capture | Before (ms) | After (ms) | Before (MiB) | After (MiB) |
+| --- | ---: | ---: | ---: | ---: |
+| Debug ty | 47.23 | 42.42 | 251 | 186 |
+| Debug Ruff | 24.21 | 21.93 | 120 | 102 |
+| Release ty | 16.30 | 12.38 | 102 | 53 |
+
+With one worker the respective process times went from 96.83 to 91.78,
+55.19 to 51.50 and 17.00 to 13.28 ms. An edit near the beginning can
+still need almost all of CODE. An immediate edit that fits in place
+already bypasses this walk.
+
 ## Checking the Wasm offset table once per patch (2026-12-26)
 
 Debug ty has 2,885,545 function offset records in a 130,898,244-byte
