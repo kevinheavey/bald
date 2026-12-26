@@ -1041,5 +1041,7 @@ These fail with an error, except where noted.
 - A shared library in a program without a loader, as with `--no-dynamic-linker`. Our options count such a program as static, so it has no tables for the loader.
 - A shared library after `-static --dynamic-linker=/x -Bdynamic` without `-pie`. The Lean linker takes `-static` as asking for a static program, though GNU ld, LLD and Bald
   then make a dynamic one. No compiler driver passes such a command as far as we know.
+- A loaded field that uses the symbol of a mergeable section for a place behind its end, on x86-64. LLD and Bald refuse `.quad .rodata.c+17` with 16 bytes, too. GNU ld 2.42 warns and uses the end.
+  Code such as `mov .rodata.c+17(%rip),%eax` has the addend 13, so the other linkers see nothing wrong and link it.
 - `-O 1` in two words. GNU ld and Bald take the next word as the value of `-O`. In one word, as compiler drivers pass it, it works.
 - `.riscv.attributes` and `.ARM.attributes` are dropped without an error. Only tools such as `objdump` read them.
