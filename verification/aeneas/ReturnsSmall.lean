@@ -87,6 +87,7 @@ theorem has_version_returns {par s} : Returns (bald_input_parse_tables.has_versi
   obtain ⟨g,all⟩ := answers test
   exact ⟨_,ParLaws.any_ok () (ParLaws.gives_chunks par s n) fun x _ => all x⟩
 
+omit [Calls σ] [Quiet σ] in
 theorem ifuncs_returns {st s} : Returns (bald_input_storage.LinkStorage.note_ifunc_definitions (σ := σ) st s) := by
   unfold bald_input_storage.LinkStorage.note_ifunc_definitions
   refine step (by called) fun _ _ => either (fun _ => value) fun _ => step ⟨_,rfl⟩ fun it _ => step (any fun p x => ?_) fun r _ => ?_
@@ -95,6 +96,23 @@ theorem ifuncs_returns {st s} : Returns (bald_input_storage.LinkStorage.note_ifu
       bald_input_storage.LinkStorage.note_ifunc_definitions.closure.Insts.CoreOpsFunctionFnTupleShared2SymBool.call
     through
   · through
+
+omit [Calls σ] [Quiet σ] in
+/-- Other threads can set the flag for indirect functions while this file is parsed, so two reads of it can differ. That changes nothing here: a call with one value
+of the flag gives what a call with the other value gives. -/
+theorem noted_any {s s' : bald_input_storage.LinkStorage (σ := σ)} : s.note_ifunc_definition = s'.note_ifunc_definition := by
+  obtain ⟨_,a⟩ := note_ifunc_returns (s := s)
+  obtain ⟨_,b⟩ := note_ifunc_returns (s := s')
+  rw [a,b]
+
+omit [Calls σ] [Quiet σ] in
+theorem ifuncs_any {st s s'} : bald_input_storage.LinkStorage.note_ifunc_definitions (σ := σ) st s = bald_input_storage.LinkStorage.note_ifunc_definitions s' s := by
+  obtain ⟨_,a⟩ := ifuncs_returns (st := st) (s := s)
+  obtain ⟨_,b⟩ := ifuncs_returns (st := s') (s := s)
+  rw [a,b]
+
+#print axioms noted_any
+#print axioms ifuncs_any
 
 theorem lookup_cache_returns {c h t k} : Returns (lookup_cache (σ := σ) c h t k) := by
   unfold lookup_cache

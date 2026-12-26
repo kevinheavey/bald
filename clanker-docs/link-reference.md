@@ -618,22 +618,36 @@ What is proved about the parser is [in a table](aeneas.md#small-crates-from-one-
   table, also for objects with 8192 sections or more, which several workers classify ([ClassChunks](../verification/aeneas/ClassChunks.lean)).
   [object_returns](../verification/aeneas/ReturnsObject.lean): for a file under 4 GiB without the marks of a converted file, the parser does not panic and its loops end.
   Functions that are not translated are assumed to return too. `Quiet` lists what is needed of them, for all arguments or for a name
-  inside the table; this was checked by reading them. Every link meets these: reading flags and hash keys of the link, the byte search
+  inside the table; this was checked by reading them. The settings of the link and of the cache (`gc_names_enabled`, `is_enabled` and others) are translated since
+  2026-12-25: they are atomic flags, which a model reads as plain values. That is right for a flag that nobody writes while files are parsed. `configure_parse` in
+  bald-elf-driver sets the flags of the link before it expands an input, `materialize_partial` allows slim LTO before it parses in parallel, and
+  bald-relink-strategy narrows the cache before the link opens its inputs (read, not proved). Only the flag for indirect functions is written during the parallel part. The parser
+  reads it twice, and [nothing that it returns depends on the value](../verification/aeneas/ReturnsSmall.lean) (`noted_any`, `ifuncs_any`). Every link meets these: reading the hash keys of the link, the byte search
   for `@`, the size of the thread pool, sizes of types, casts and the address of a slice. Others are only for some links: the relink cache,
   the classifier of a version script, one decoder of compressed sections and one error message. The parallel searches in objects with over
   4 MiB of names or 65,536 relocations are proved. Slices have no address in the
   translation, so `cast` also assumes that the parser has aligned the bytes, which `aligned_copy` does. The conversion from
   ELF32, the search for PowerPC TOC relocations and the checks for files of 4 GiB are not called for these files.
   [ReturnsRelocations](../verification/aeneas/ReturnsRelocations.lean) proves it for the relocation reader. `QuietTables` has what
-  it needs besides: one setting of the link and the constructor of a slot.
+  it needs besides: the constructor of a slot.
   [ClassReturns](../verification/aeneas/ClassReturns.lean) proves it for `classify_object`. `QuietClasses` assumes it
   of the function that guesses the output section, and that Rayon has at most 65,535 threads.
   [ContentsReturns](../verification/aeneas/ContentsReturns.lean) proves it for `parse_for_link`. `QuietContents` assumes it of the decoder
-  for divided streams, the list of streams that are kept for later, the text of an error, the settings of the link and the arena. In the translation `with_context` keeps no message, so the code that
+  for divided streams, the list of streams that are kept for later, the text of an error and the arena. In the translation `with_context` keeps no message, so the code that
   writes messages is not covered. [ReturnsMembers](../verification/aeneas/ReturnsMembers.lean) proves it for the size
   estimate of section groups and the test for an object with a single function.
   [SectionSizes](../verification/aeneas/SectionSizes.lean) proves that the table of short sizes, which later steps read in place
   of the headers, has the size of each section, or 65535 for a longer one (`sizes_yields`).
+  Which of these can go was settled on 2026-12-25. These stay: the decoders for zlib and zstd, XXH3 behind `probe_hash` and `memchr` are libraries; `advise_heap` and the
+  numbers of threads come from the system; four values are set once from outside (see below); the
+  translation knows no addresses, sizes of types or casts. The cache's `lookup` could get an entry of its own. Little would be gained for the text of an error,
+  `deferred_sections`, `Overrides::retain` and how the sharded decoders divide a stream, since they rest on the others.
+  Of the values that are set once, this much is assumed:
+  * The hash keys (`NameHashContext::keys`): each call returns, with the same keys for the whole link. The first call makes them, unless a relink cache has installed its own.
+  * The classifier of a version script (`name_classifier`, `class_of`): asking for it returns, and it gives some number for each name. Which number isn't said, so nothing here
+    speaks about the codes that the parser keeps for the version script.
+  * The section hinter (`section_hinter`): it gives some number for each section. What the number means is the concern of the proofs about sections.
+  * The native names (`has_native_name`): the question returns yes or no. The answer goes into the origin of the object, about which `origin` above speaks.
   The last assumption is that a relink cache has a row for each global. A link without one does not need it (`keyless_rows`).
   These assumptions hold together: [ObjectModel](../verification/aeneas/ObjectModel.lean) proves them all for made-up versions of the functions
   that are not translated, and there `object_file` accepts [an object of 744 bytes](../verification/aeneas/ObjectWitness.lean) that GNU as wrote. Until 2026-12-25 two of

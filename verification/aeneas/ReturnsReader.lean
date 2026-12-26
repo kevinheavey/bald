@@ -19,10 +19,9 @@ def size : Relocations → Nat
 /-- The functions that the reader of relocations calls outside the translation return. A CREL table has at least a byte for each
 row, and `CrelTable::parse` checks this. -/
 class QuietTables (σ : Type) [Foreign σ] [Calls σ] : Prop where
-  gc : ∀ s, Returns (bald_input_storage.LinkStorage.gc_names_enabled (σ := σ) s)
   slot : Returns (core.sync.atomic.AtomicRawPtrMutTAlign8RawPtrMutT.Insts.CoreDefaultDefault.default (σ := σ) Unit)
 
-attribute [returns ↓] QuietTables.gc QuietTables.slot
+attribute [returns ↓] QuietTables.slot
 
 omit [Foreign σ] [Calls σ] in
 @[returns ↓] theorem crel_parses {b} : Returns (bald_elf_crel.CrelTable.parse b) := bald_elf_crel.parse_yields.returns
@@ -282,7 +281,7 @@ theorem implicit_yields [Quiet σ] {n b c d m st} {h : Shdr} (x86 : m = 62#u16) 
   | Ok v =>
     subst x86
     obtain ⟨r,run,is⟩ := addends_yields (σ := σ) (st := st) (d := d) (target := h) (xs := v)
-      Quiet.bald_input_storage_LinkStorage_Insts_CoreOpsDerefDerefStorageOwner_deref Quiet.stream
+      (fun _ => owner_returns) Quiet.stream
     refine ⟨r,run,fun w e => ?_⟩
     subst e
     obtain ⟨l,rows,moved,_⟩ := is

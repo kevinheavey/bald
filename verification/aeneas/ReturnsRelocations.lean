@@ -174,6 +174,7 @@ theorem headers_yield (layout : Casts σ bald_elf_abi.Rela.Insts.BytemuckPodPod 
     exact ⟨old.slots,old.tables,by dsimp only; omega,old.filled,by dsimp only; omega,by dsimp only; omega,by dsimp only; omega,old.other⟩
 
 omit [QuietTables σ] in
+omit [Calls σ] [Quiet σ] in
 theorem lazy_kept_returns {storage} {v : alloc.vec.Vec (lazy.LazyRelocations (σ := σ))} : Returns (keep_lazy (σ := σ) storage v) := by
   unfold keep_lazy
   refine step ⟨_,rfl⟩ fun b _ => either (fun _ => value) fun _ => ?_
