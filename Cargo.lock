@@ -14226,7 +14226,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-incr-state"
-version = "15.2.0"
+version = "15.3.0"
 dependencies = [
  "bald-atomic-write",
  "bald-binary-read",
@@ -29226,7 +29226,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-replace-state"
-version = "9.0.0"
+version = "9.1.0"
 dependencies = [
  "bald-ar",
  "bald-atomic-write",

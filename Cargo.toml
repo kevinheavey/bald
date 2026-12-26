@@ -929,7 +929,7 @@ bald-macho-incr-slots = { path = "crates/bald-macho-incr-slots", version = "2.0.
 bald-macho-incr-slots-state = { path = "crates/bald-macho-incr-slots-state", version = "3.3.0" }
 bald-macho-incr-stale = { path = "crates/bald-macho-incr-stale", version = "10.0.0" }
 bald-macho-incr-gone = { path = "crates/bald-macho-incr-gone", version = "8.0.0" }
-bald-macho-incr-state = { path = "crates/bald-macho-incr-state", version = "15.2.0" }
+bald-macho-incr-state = { path = "crates/bald-macho-incr-state", version = "15.3.0" }
 bald-macho-incr-weak-stubs = { path = "crates/bald-macho-incr-weak-stubs", version = "4.0.0" }
 bald-macho-incr-tables = { path = "crates/bald-macho-incr-tables", version = "2.0.0" }
 bald-macho-incr-thunks = { path = "crates/bald-macho-incr-thunks", version = "3.0.0" }
@@ -1750,7 +1750,7 @@ bald-wasm-import-witness = { path = "crates/bald-wasm-import-witness", version =
 bald-wasm-replace-old = { path = "crates/bald-wasm-replace-old", version = "4.0.0" }
 bald-wasm-replace-retire = { path = "crates/bald-wasm-replace-retire", version = "2.0.0" }
 bald-wasm-replace-relink = { path = "crates/bald-wasm-replace-relink", version = "1.0.0" }
-bald-wasm-replace-state = { path = "crates/bald-wasm-replace-state", version = "9.0.0" }
+bald-wasm-replace-state = { path = "crates/bald-wasm-replace-state", version = "9.1.0" }
 bald-wasm-report-files = { path = "crates/bald-wasm-report-files", version = "5.0.0" }
 bald-wasm-reports = { path = "crates/bald-wasm-reports", version = "7.0.0" }
 bald-wasm-resolution = { path = "crates/bald-wasm-resolution", version = "7.0.0" }
