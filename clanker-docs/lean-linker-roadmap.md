@@ -1581,6 +1581,17 @@ when instructions stay unchanged. Scan completion, displacement bounds and writi
 The cross-file call binds while the rooted strong load of `v` lacks a provider. The [controls](../verification/DriverMissingStrongControls.lean)
 cover resolution, optional binding and waived diagnostics.
 
+[DriverGnuDomain](../verification/DriverGnuDomain.lean) restricts raw commands and snapshot bytes independently
+of link success. It admits one to 64 direct GNU object names, optional stripping and bounded regular x86-64 inputs.
+The [PC32 pair](../verification/DriverGnuDomainPositive.lean) meets the positive premises. A [duplicate definition](../verification/DriverGnuDomainClash.lean)
+meets the domain and clash predicates on the same arguments. Establish reader validity, strict refusal in this domain
+and a production instance of the system equivalence.
+
+[DriverStaticOpenFinish](../verification/DriverStaticOpenFinish.lean) connects a ready static write to opening
+and finishing the same bytes with identification disabled. Extent, ELF fields, equal startup endpoints and
+the remaining stage obligations are premises. The [PC32 example](../verification/DriverStaticOpenFinishExample.lean)
+uses model stores.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
