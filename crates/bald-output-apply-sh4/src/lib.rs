@@ -33,8 +33,8 @@ pub struct ApplyInput {
     thread_pointer: i64,
     /// The start of the TLS block, which DTP-relative offsets count from.
     tls_base: i64,
-    /// Address of this input section, for assembler-resolved literal loads.
-    section_base: i64,
+    /// Input section address for potentially assembler-resolved instructions.
+    section_base: Option<i64>,
     /// GOT: `.got`'s address.
     got: i64,
     /// The address of the GOT slot (or tls_index pair) the type names.
@@ -117,7 +117,7 @@ fn instruction<const BE: bool>(
     s: i64,
     a: i64,
     p: i64,
-    section_base: i64,
+    section_base: Option<i64>,
     err: &dyn Fn(&str) -> anyhow::Error,
 ) -> Result<()> {
     let Some(field) = dst.get_mut(offset..offset.saturating_add(2)) else {
@@ -131,7 +131,7 @@ fn instruction<const BE: bool>(
     } else {
         // GAS already encoded same-section references; the relocation only
         // lets a relaxing linker adjust them when it removes instructions.
-        if s == section_base {
+        if Some(s) == section_base {
             return Ok(());
         }
         let shift = if rtype == R_SH_DIR8WPL { 2 } else { 1 };
@@ -166,10 +166,10 @@ mod tests {
             let mut bytes = if be { 0xbfffu16.to_be_bytes() } else { 0xbfffu16.to_le_bytes() };
             // A stale encoded displacement must be replaced, not added.
             if be {
-                instruction::<true>(&mut bytes, 0, R_SH_IND12W, 0x1000, 18, 0x1016, 0x1000, &error).unwrap();
+                instruction::<true>(&mut bytes, 0, R_SH_IND12W, 0x1000, 18, 0x1016, Some(0x1000), &error).unwrap();
                 assert_eq!(u16::from_be_bytes(bytes), 0xbffe);
             } else {
-                instruction::<false>(&mut bytes, 0, R_SH_IND12W, 0x1000, 18, 0x1016, 0x1000, &error).unwrap();
+                instruction::<false>(&mut bytes, 0, R_SH_IND12W, 0x1000, 18, 0x1016, Some(0x1000), &error).unwrap();
                 assert_eq!(u16::from_le_bytes(bytes), 0xbffe);
             }
         }
@@ -178,26 +178,26 @@ mod tests {
     #[test]
     fn literal_load_marker_retains_assembler_displacement() {
         let mut bytes = 0xd004u16.to_le_bytes();
-        instruction::<false>(&mut bytes, 0, R_SH_DIR8WPL, 0x1000, 0, 0x100a, 0x1000, &error).unwrap();
+        instruction::<false>(&mut bytes, 0, R_SH_DIR8WPL, 0x1000, 0, 0x100a, Some(0x1000), &error).unwrap();
         assert_eq!(u16::from_le_bytes(bytes), 0xd004);
-        instruction::<false>(&mut bytes, 0, R_SH_DIR8WPL, 0x1020, 0, 0x1000, 0x1000, &error).unwrap();
+        instruction::<false>(&mut bytes, 0, R_SH_DIR8WPL, 0x1020, 0, 0x1000, Some(0x1000), &error).unwrap();
         assert_eq!(u16::from_le_bytes(bytes), 0xd00b);
     }
 
     #[test]
     fn external_literal_uses_aligned_pc_base() {
         let mut bytes = 0xd000u16.to_le_bytes();
-        instruction::<false>(&mut bytes, 0, R_SH_DIR8WPL, 0x1020, 0, 0x1002, 0x1000, &error).unwrap();
+        instruction::<false>(&mut bytes, 0, R_SH_DIR8WPL, 0x1020, 0, 0x1002, Some(0x1000), &error).unwrap();
         assert_eq!(u16::from_le_bytes(bytes), 0xd007);
     }
 
     #[test]
     fn branch_rejects_overflow_and_unaligned_targets() {
         for target in [4096, -4098, 5] {
-            assert!(instruction::<false>(&mut [0, 0xa0], 0, R_SH_IND12W, target, 0, 0, 0, &error).is_err());
+            assert!(instruction::<false>(&mut [0, 0xa0], 0, R_SH_IND12W, target, 0, 0, None, &error).is_err());
         }
         for target in [-4096, 4094] {
-            assert!(instruction::<false>(&mut [0, 0xa0], 0, R_SH_IND12W, target, 0, 0, 0, &error).is_ok());
+            assert!(instruction::<false>(&mut [0, 0xa0], 0, R_SH_IND12W, target, 0, 0, None, &error).is_ok());
         }
     }
 }

@@ -1,4 +1,5 @@
 use anyhow::Result;
+use bald_elf_sh4::{R_SH_DIR8WPL, R_SH_DIR8WPN};
 use bald_output_apply_types::site::Site;
 
 use crate::{ApplyInput, apply, got_slot_kind, is_call};
@@ -10,6 +11,7 @@ pub fn apply_site<const BE: bool>(
     site: Site<'_, '_>,
     err: &dyn Fn(&str) -> anyhow::Error,
 ) -> Result<()> {
+    const STT_SECTION: u8 = 3;
     let layout = site.layout;
     let rtype = site.rela.rtype();
     let offset = site.rela.r_offset as usize;
@@ -24,7 +26,14 @@ pub fn apply_site<const BE: bool>(
             place: (site.job.addr + offset as u64) as i64,
             thread_pointer: layout.tp_addr as i64,
             tls_base: layout.tls_vaddr as i64,
-            section_base: site.job.addr as i64,
+            // A named target can land at offset zero after ld -r. Only GAS's
+            // section-symbol references already contain the full displacement.
+            section_base: match rtype {
+                R_SH_DIR8WPL | R_SH_DIR8WPN if site.obj.symbols[site.rela.sym() as usize].sym_type() != STT_SECTION => {
+                    None
+                }
+                _ => Some(site.job.addr as i64),
+            },
             got: layout.got_base as i64,
             got_slot,
         },
