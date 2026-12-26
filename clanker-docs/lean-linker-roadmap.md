@@ -2592,8 +2592,6 @@ about a driver hold together, but for made-up functions, not for Bald's.
 2. An example of a freestanding static link, and the audit and the last stage of the Lean linker for the second and the third link.
 3. `Excused.large` excuses programs from 1 GiB on, but Bald links 2 GiB of `.bss`. A closer bound has to say which data a 32-bit distance must reach.
 4. The Lean linker is right to refuse two unwind records for one function with `--eh-frame-hdr`, but calls it an internal error.
-5. The claim is false for code that reads behind the end of a mergeable section, such as `mov .rodata.c+17(%rip),%eax` with 16 bytes. Its addend is 13, so Bald links it, and so do LLD and GNU ld. But `Case.stands` looks at offset 17,
-   where no entry is, so no file meets `Means`, and `Excused.outside` only looks at the addend. It should count the 4 bytes as `Case.field` does. The case `behind-code` of `excused_links.py` then gets a reason.
 
 **Done when** each stage has a tested statement, and the join is proved from them.
 
