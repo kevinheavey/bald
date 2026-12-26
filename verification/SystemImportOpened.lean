@@ -9,12 +9,12 @@ set_option cbv.maxSteps 100000000
 noncomputable def inputs : List SystemLink.Input := [.object object,.shared shared false]
 /-- Without options that change objects, an object is what its file says. -/
 theorem unchanged {f : LinkFinish.Options} {o : SystemLink.Options} {name : String} {b : ByteArray} {x : SystemLink.ObjectFile} (wrap : f.wrap.isEmpty = true)
-    (exports_ : f.exports = none) (loaded : f.loadedOnly = false) (reads : SystemLink.ObjectFile.read name b = .ok x) (plain : SystemLink.Resolved.plain o x = x)
+    (exports_ : f.exports = none) (loaded : f.loadedOnly = false) (binds : f.wrapBinds.isEmpty = true) (reads : SystemLink.ObjectFile.read name b = .ok x) (plain : SystemLink.Resolved.plain o x = x)
     (shown : ({x with withheld := false} : SystemLink.ObjectFile) = x) : SystemLink.Finish.edit f o name false b = .ok x := by
-  unfold SystemLink.Finish.edit SystemLink.Finish.slim
-  simp only [wrap,exports_,loaded,ite_true,Option.isNone_none,Bool.false_and,Bool.false_eq_true,ite_false,pure_bind,Option.getD_none,reads,plain,shown,Functor.map,Except.map]
+  unfold SystemLink.Finish.edit SystemLink.Finish.slim SystemLink.Finish.bound
+  simp only [wrap,exports_,loaded,binds,ite_true,Option.isNone_none,Bool.false_and,Bool.false_eq_true,ite_false,pure_bind,Option.getD_none,reads,plain,shown,Functor.map,Except.map]
 theorem edits : SystemLink.Finish.edit j1.finish o1 "m.o" false caller = .ok object :=
-  unchanged (by kernel_rfl) (by kernel_rfl) (by kernel_rfl) reads_object_ (by cbv) (by cbv)
+  unchanged (by kernel_rfl) (by kernel_rfl) (by kernel_rfl) (by kernel_rfl) reads_object_ (by cbv) (by cbv)
 noncomputable def flag (i : Nat) : ScriptSource.Flags := (((ScriptSource.filesOf src.files)[i]?).map Prod.snd).getD {}
 theorem named : src.files = [.file "m.o" (flag 0),.file "l.so" (flag 1)] := by kernel_rfl
 theorem disk_object : go (Disk.read "m.o") files = .ok caller := by rw [go_is]; kernel_rfl
@@ -45,7 +45,8 @@ theorem open_all : go (System.openInputs ⟨j1.finish,o1⟩ src.files) files = .
 theorem gathers : go (System.gathered j1 src o1) files = .ok inputs := by
   unfold System.gathered
   have l : (o1.lazy && !j1.finish.wrap.isEmpty) = false := by kernel_rfl
-  simp only [l,Bool.false_eq_true,ite_false,go_bind,open_all,ok_bind]
+  have m : (o1.lazy && inputs.any SystemLink.Lazy.libraries) = false := by kernel_rfl
+  simp only [l,m,Bool.false_eq_true,ite_false,go_bind,open_all,ok_bind]
   unfold System.asking
   have k : (o1.lazy || o1.script.isSome || j1.loading.asks.isEmpty || inputs.isEmpty) = true := by kernel_rfl
   simp only [k,ite_true,go_pure]

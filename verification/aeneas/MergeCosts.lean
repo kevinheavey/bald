@@ -121,20 +121,52 @@ theorem shard_part {g : Group} {s : Std.Usize} : Gives (Group.shard g s) fun run
   rw [eq]
   exact (List.take_sublist _ _).trans (List.drop_sublist _ _)
 
+/-- The records of one shard. -/
+def shardRecs (sh : Nat) (rs : List Rec) : List Rec := rs.filter fun r => shardOfRec r = sh
+
+/-- Every record is in one shard at most. -/
+theorem shards_cost (f : Rec → Nat) (rs : List Rec) (n : Nat) : ((List.range n).map fun sh => ((shardRecs sh rs).map f).sum).sum ≤ (rs.map f).sum := by
+  have once (r : Rec) : ∀ n, ((List.range n).map fun sh => if shardOfRec r = sh then f r else 0).sum = if shardOfRec r < n then f r else 0 := by
+    intro n
+    induction n with
+    | zero => simp
+    | succ n ih =>
+      rw [List.range_succ,List.map_append,List.sum_append,ih]
+      simp only [List.map_cons,List.map_nil,List.sum_cons,List.sum_nil]
+      split <;> split <;> split <;> omega
+  have add (g h : Nat → Nat) : ∀ l : List Nat, (l.map fun x => g x + h x).sum = (l.map g).sum + (l.map h).sum := by
+    intro l
+    induction l with
+    | nil => simp
+    | cons x l ih => simp only [List.map_cons,List.sum_cons,ih]; omega
+  induction rs with
+  | nil => simp [shardRecs]
+  | cons r rs ih =>
+    have split_ (sh : Nat) : ((shardRecs sh (r :: rs)).map f).sum = (if shardOfRec r = sh then f r else 0) + ((shardRecs sh rs).map f).sum := by
+      unfold shardRecs
+      rw [List.filter_cons]
+      by_cases h : shardOfRec r = sh <;> simp [h]
+    simp only [split_,add,once,List.map_cons,List.sum_cons]
+    split <;> omega
+
 /-- A shard has a run in each group. -/
 theorem runs_of (inputs : Inputs) (sh : Std.Usize) (small : sh.val < 32) : ∀ {records : List (List Rec)} {groups : List Group}, List.Forall₂ Sorted records groups →
     ∃ runs : List (Slice Rec), List.Forall₂ (fun g run => Group.shard g sh = ok run) groups runs ∧
-      ((runs.flatMap (·.val)).map (cost inputs)).sum ≤ (records.flatten.map (cost inputs)).sum
-  | _, _, .nil => ⟨[],.nil,by simp⟩
+      ((runs.flatMap (·.val)).map (cost inputs)).sum ≤ ((shardRecs sh.val records.flatten).map (cost inputs)).sum
+  | _, _, .nil => ⟨[],.nil,by simp [shardRecs]⟩
   | _, _, .cons (l₁ := l) (b := g) one rest => by
     obtain ⟨runs,all_,le⟩ := runs_of inputs sh small rest
-    obtain ⟨run,ran,_⟩ := shard_run one sh small
+    obtain ⟨run,ran,mine⟩ := shard_run one sh small
     refine ⟨run :: runs,.cons ran all_,?_⟩
-    have a := ((shard_part run ran).map (cost inputs)).sum_le_sum fun _ _ => Nat.zero_le _
-    have b := (one.perm.map (cost inputs)).sum_eq
-    simp only [List.flatMap_cons,List.flatten_cons,List.map_append,List.sum_append]
+    have whole : shardRecs sh.val run.val = run.val := List.filter_eq_self.mpr fun x mx => by simpa using ((mine x).mp mx).2
+    have part : (run.val).Sublist (shardRecs sh.val g.records.val) := by rw [← whole]; exact (shard_part run ran).filter _
+    have a := (part.map (cost inputs)).sum_le_sum fun _ _ => Nat.zero_le _
+    have b := ((one.perm.filter fun r => shardOfRec r = sh.val).map (cost inputs)).sum_eq
+    unfold shardRecs at a le ⊢
+    simp only [List.flatMap_cons,List.flatten_cons,List.filter_append,List.map_append,List.sum_append]
     omega
 
 #print axioms Listed.costs
+#print axioms shards_cost
 #print axioms runs_of
 end bald_layout_bin_merge_dedup

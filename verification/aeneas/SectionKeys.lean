@@ -1,3 +1,4 @@
+import StatementOrder
 import LayoutBuiltinOrder
 import ParLaws
 import ScriptNames
@@ -332,16 +333,17 @@ theorem lld_key (s : OutputSection) (r : Ranked s) (ok_ : Sound s) :
       exact finish 29#u32 t' (by decide) (unwind_major s ok_ ro) _ (by simp)
   · exact finish v t top major _ rfl
 
-/-- Whether GNU ld's script names a section, and in which order it lists the sections without memory, does not matter here. -/
+/-- The table of the names in GNU ld's script is a constant. Which names it has does not matter here. -/
 structure Total (σ : Type) [Foreign σ] : Prop where
-  tie : ∀ n, ∃ t, bald_gnu_default_order.nonalloc_tie n = ok t
+  table : ∃ script, bald_gnu_default_order.STATEMENTS (σ := σ) = ok script
 
 theorem gnu_tie_total (total : Total σ) (s : OutputSection) (r : Std.U32) : ∃ t, gnu_tie s r = ok t := by
   unfold gnu_tie
   simp only [alloc_flag,alloc.boxed.AsRefBox.as_ref,bind_ok]
   rw [lift,bind_ok]
   split
-  · exact total.tie _
+  · obtain ⟨script,table⟩ := total.table
+    exact (StatementOrder.tie_exact table _).imp fun _ h => h.1
   split
   · exact abi_total false s
   repeat' first

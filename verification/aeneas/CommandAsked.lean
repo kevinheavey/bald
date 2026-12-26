@@ -433,7 +433,7 @@ theorem agrees (h : Carries t b) (plain : CommandPlain.Plain t) {j : Job} {more 
     all_goals try rfl
     all_goals
       rw [l] at given
-      obtain ⟨is,same⟩ := given
+      obtain ⟨is,_,same⟩ := given
       cases i : t.job.loading.interpreter with
       | none => rw [i] at is; simp only [asked,is]; simp
       | some x => rw [i] at is; simp only [asked,is,same x i]; simp
@@ -617,18 +617,19 @@ noncomputable def read (d : Driver σ) (files : Files) (args : List String) : Op
 theorem reads (d : Driver σ) {files : Files} {args : List String} {j : Job} (hands : Equivalence.Hands files args j)
     (sized : BaldStage.Sized files args) (handled : Handled files args) :
     ∃ s, Read d files args s ∧ (Whole j → ∀ own, Settings.Asked files args own j.finish → s.Agrees own j.finish) := by
-  obtain @⟨raw,u,expanded,_,_,accepted,_,_,_,_⟩ := hands
+  obtain @⟨raw,u,expanded,_,accepted,_,_,_,_⟩ := hands
   obtain ⟨words,spelled⟩ := handled raw expanded
-  obtain ⟨many,small⟩ := sized.command raw expanded
+  obtain ⟨many,size⟩ := sized.command raw expanded
+  have small := CommandClaim.each_small size
   obtain ⟨rust,texts⟩ := CommandClaim.command_texts (by scalar_tac) small
   obtain ⟨t,parsed,finished⟩ := BaldStageCommand.accepted_steps expanded spelled accepted
   obtain ⟨⟨more,job⟩,_⟩ := CommandPlain.finish_job finished
-  obtain ⟨b,run,h,closed,_⟩ := BaldStageCommand.command spelled texts parsed ((CommandClaim.spelled_length spelled).trans many) d.start
+  obtain ⟨b,run,h,closed,_⟩ := BaldStageCommand.command spelled texts parsed (CommandClaim.spelled_short spelled many size) d.start
   have items := h.inputs.items
   rw [closed,show t.lib = false from CommandInputs.outside h.inputs closed] at items
   obtain ⟨_,rest,n,_,shut,none_,_⟩ := items
   refine ⟨_,⟨raw,rust,b,expanded,texts,run,rfl⟩,?_⟩
-  rintro whole own ⟨j,src,o,inputs,⟨_,_,_,again,_,_,_,_⟩,opened,informed,_,x86⟩
+  rintro whole own ⟨j,src,o,inputs,⟨_,_,again,_,_,_,_⟩,opened,informed,_,x86⟩
   cases accepted.symm.trans again
   exact agrees h (CommandPlain.plain (CommandSpelled.covered spelled) parsed CommandPlain.start_plain) whole job
     (CommandOpens.closed_inputs shut).1 opened informed x86

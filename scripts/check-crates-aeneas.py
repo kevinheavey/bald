@@ -45,7 +45,7 @@ SRC = ROOT / "verification/aeneas"
 REFERENCE = ROOT / "verification"
 PROCESSES = 4
 # What parallel operations do, and lemmas about them, for entries with `parallel = true`.
-PARALLEL = ["ParModel", "ParSum", "ParLaws"]
+PARALLEL = ["ParModel", "ParSum", "ParLaws", "ParMore"]
 CHAIN = ROOT / "scripts/aeneas-chain.lean"
 FORMATS = ["pe", "macho", "wasm", "args", "elf", "relink"]
 FIELDS = ["case", "crate", "file", "before", "after", "clean", "mutant", "module", "theorem"]
@@ -465,7 +465,8 @@ def bind_parallel(path):
 
     # A call on `&mut` items returns what it leaves in them, which the
     # instances of Fn cannot say. A sequential call has no instance of Fn itself.
-    # The closures of `for_each_par` and the like take a `Par` before the item.
+    # The closures of `for_each_par` and the like take a `Par` before the item. A parameter
+    # of the instance can be a function, too, so its own type is the last.
     instance = r"^/-- Trait implementation: \[(.*)::\{impl core::ops::function::%s<\((.*,|&'\w+ bald_par::Par, .*)\), .*\n(?:.+\n)+\n"
 
     def writes(match):
@@ -473,7 +474,7 @@ def bind_parallel(path):
         # Nothing writes through a shared borrow of a `&mut` borrow.
         if re.search(r"&'\w+ mut ", re.sub(r"&'\w+ &'\w+ mut ", "", match[2])):
             return True
-        parts = re.search(r"core\.ops\.function\.Fn \S+ (.+?) := \{.*\bcall := (\S+)", " ".join(match[0].split()))
+        parts = re.search(r".*: core\.ops\.function\.Fn \S+ (.+?) := \{.*\bcall := (\S+)", " ".join(match[0].split()))
         call = parts and re.search(rf"^def\s+{re.escape(parts[2])}\s(.*?)\s:= do$", text, re.M | re.S)
         item = call and re.search(r"\(tupled_args : (.+?)\) : Result (.+)", " ".join(call[1].split()))
         return bool(item) and parts[1] == f"{item[1]} {item[2][1:].removesuffix(f' × {item[1]})')}"
@@ -499,8 +500,10 @@ def bind_parallel(path):
     text = re.sub(r"let \((\w+), _\)( ←\s+rayon\.iter\.IndexedParallelIterator\.enumerate\.default\s+\(rayon\.slice\.Iter\.Insts\.)", r"let \1\2", text)
     if re.search(r"\bfor_each(?:_par)?\.default\s+\((?:bald_par\.ParIteratorExt\.Blanket\s+\()?rayon\.vec\.IntoIter\.", text) and ".into_iter.lent " in text:
         text = re.sub(r"(?=^namespace )", "attribute [local instance] bald_par.lendsVec\n\n", text, count=1, flags=re.M)
-    model = "ParSum" if "rayon.iter.ParallelIterator.sum" in text else "ParModel"
-    path.write_text(text.replace("public import Aeneas\n", f"public import Aeneas\npublic import {model}\n", 1))
+    more = re.findall(r"^(?:def|structure) (\S+)", (SRC / "ParMore.lean").read_text(), re.M)
+    needed = {"ParSum": "rayon.iter.ParallelIterator.sum" in text, "ParMore": any(name in text for name in more)}
+    models = "".join(f"public import {model}\n" for model in [name for name in needed if needed[name]] or ["ParModel"])
+    path.write_text(text.replace("public import Aeneas\n", f"public import Aeneas\n{models}", 1))
 
 
 def locked(lock):

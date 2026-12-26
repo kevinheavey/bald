@@ -40,6 +40,9 @@ def gnu_fault(args, row):
     # A call of a wrapped name that a version script lists goes to address zero.
     if {"--wrap", "--version-script"} <= set(args) and re.match("unknown gnu: (two addresses for .*0x0$|.* has to be kept, but is not in the file$)", row):
         return True
+    # It keeps a PLT entry for `__tls_get_addr` that nothing uses. With `-z now`, the program does not start if no library has the name.
+    if any((a, b) == ("-z", "now") for a, b in zip(args, args[1:])) and row == "differs gnu: dynamic symbols":
+        return True
     # With `-u n --wrap n`, a shared object uses address zero for a missing `__wrap_n` in place of an import.
     if {"--wrap", "-u", "-shared"} <= set(args) and re.match("unknown gnu: .*reference to `__wrap_.*' differs$", row):
         return True

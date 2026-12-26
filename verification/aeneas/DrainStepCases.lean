@@ -306,7 +306,7 @@ def claims : bald_resolve_extract_chosen.Chosen (σ := Unit) where
   load_at := References.words [] (by scalar_tac)
   restart_on_conflict := false
   map_walk := ⟨none,none,(),(),0#usize,(),none,none⟩
-  group_passes := ()
+  group_passes := .Inactive
   weak_definers := ⟨[]⟩
   weak_pairs := References.words [] (by scalar_tac)
   weak_order := ⟨[]⟩
@@ -349,10 +349,29 @@ def Skipped : Option Bool :=
     ⟨⟨⟨fun _ _ => ok none⟩,fun f _ => ok (none,f)⟩,fun _ _ => ok none⟩
   match (do
     let w ← Waiting.Insts.CoreDefaultDefault.default
-    bald_resolve_extract_drain.has_turn (σ := Unit) members Providers.table claims ()
+    bald_resolve_extract_drain.has_turn (σ := Unit) members Providers.table { claims with group_passes := .Dense () } ()
       (Slice.from [{ References.entry 4#usize false false with member := some (Providers.member 2#u32) }] (by scalar_tac),Slice.from [] (by scalar_tac),
         Slice.from [true,false,false,false] (by scalar_tac)) (Slice.from [] (by scalar_tac)) ⟨w,(),none,⟨0#u32,0#u32,0#u32⟩,.Sparse ⟨[]⟩⟩ (⟨4#u32,0#u32,1#u32⟩,0#u32,0#usize)).match with
   | .ok r => some r.1
+  | _ => none
+
+/-- One symbol of a named file, a strong reference in the first pass of group 4. -/
+def first : bald_resolve_scan_order.Visit := ⟨4#u32,0#u32,1#u32⟩
+def text : Slice Std.U8 := Slice.from [120#u8] (by scalar_tac)
+def eager : bald_resolve_group_passes.GroupPasses := ⟨⟨[]⟩,alloc.vec.Vec.from [(first,⟨text,0#u64⟩,.StrongReference)] (by scalar_tac),0#usize,⟨[]⟩,none⟩
+
+/-- How many symbols of named files `GroupPasses` has read at the visit of the first. -/
+def Passed : Option Nat :=
+  letI := quiet
+  match (bald_resolve_group_passes.GroupPasses.allows (σ := Unit) eager first).match with
+  | .ok r => some r.2.read.val
+  | _ => none
+
+/-- How many passes a strong reference adds if nothing else is noted of its name, but a loaded member defines it. -/
+def Replays : Option Nat :=
+  letI := quiet
+  match (bald_resolve_group_passes.deferred.GroupPasses.replay_event (σ := Unit) eager first text .DefinedReference).match with
+  | .ok g => some g.changed.keys.length
   | _ => none
 
 /-- Whether a group defines a name later, if it is known of none. -/
@@ -457,6 +476,27 @@ def Leading : Option (Bool × Bool) :=
   | .ok r => some r
   | _ => none
 
+/-- Three members with a reference to one name each, which the second defines: how many references stay. -/
+def Dropped : Option (List Nat) :=
+  let member : core.ops.function.Fn Unit Std.Usize (Option (Slice bald_input_facts.member.LazySym × Slice bald_input_facts.member.GsymMeta ×
+      Slice (Option bald_resolve_lazy_table.EntryRef))) :=
+    let row (i : Std.Usize) := if i.val = 2 then some (Slice.from [.Def (Slice.from [] (by scalar_tac))] (by scalar_tac),Slice.from [] (by scalar_tac),
+      Slice.from [some (References.entry 16#usize false false).entry] (by scalar_tac)) else none
+    ⟨⟨⟨fun _ i => ok (row i)⟩,fun f i => ok (row i,f)⟩,fun _ i => ok (row i)⟩
+  let asks := (References.words [References.entry 16#usize false false] (by scalar_tac),References.words [] (by scalar_tac))
+  match (bald_resolve_extract_speculate.drop_defined_earlier (σ := Unit) member .alone () (References.table,claims,Slice.from [] (by scalar_tac))
+      (Slice.from [(0#usize,1#usize),(1#usize,2#usize),(2#usize,3#usize)] (by scalar_tac)) (Slice.from [asks,asks,asks] (by scalar_tac)) false).match with
+  | .ok s => some (s.val.map (·.1.val.length))
+  | _ => none
+
+/-- Two runs behind a list. -/
+def Appended : Option (List Nat) :=
+  let run (l : List Std.U8) (h : l.length ≤ Usize.max) := Slice.from l h
+  match (bald_parallel_write.append_runs (σ := Unit) core.marker.CopyU8 (core.iter.traits.iterator.IteratorSliceIter (Slice Std.U8)) .alone none
+      (References.words [7#u8] (by scalar_tac)) ⟨Slice.from [run [1#u8] (by scalar_tac),run [2#u8,3#u8] (by scalar_tac)] (by scalar_tac),0⟩).match with
+  | .ok v => some (v.val.map (·.val))
+  | _ => none
+
 end Queue
 
 abbrev PickFirst := Providers.PickFirst
@@ -499,8 +539,12 @@ abbrev EntryDup := Queue.Twice
 abbrev DrainContest := Queue.Contest
 abbrev PickLeads := Queue.Leading
 abbrev SkipNear := Queue.Near
+abbrev DropFirst := Queue.Dropped
+abbrev AppendEmpty := Queue.Appended
 abbrev WitnessRound := Queue.Cause
 abbrev WitnessDrain := Queue.Cause
 abbrev TurnSkipped := Queue.Skipped
+abbrev GroupReads := Queue.Passed
+abbrev GroupReplays := Queue.Replays
 
 end DrainStepCases

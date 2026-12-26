@@ -17,12 +17,12 @@ theorem go {α β : Type} {m : Result α} {x : α} {f : α → Result β} {r : R
     m >>= f = r := by subst e; exact (bind_ok _ _).trans k
 
 /-- An option without an effect on the lists leaves room for as many words. -/
-theorem room {b : Bald σ} {k : Nat} (r : Spare b k) {b' : Bald σ} (inputs : Room b'.input b'.stack k)
+theorem room {b : Bald σ} {k m : Nat} (r : Spare b k m) {b' : Bald σ} (inputs : Room b'.input b'.stack k)
     (dirs : b'.input.lib_dirs = b.input.lib_dirs) (forced : b'.dynamic.args.undefined = b.dynamic.args.undefined)
     (plugins : b'.link.args.plugins = b.link.args.plugins ∧ b'.link.args.plugin_opts = b.link.args.plugin_opts)
-    (names : lengths b' = lengths b) : Spare b' k :=
+    (names : (lengths b',b'.dynamic.args.exclude_libs) = (lengths b,b.dynamic.args.exclude_libs)) : Spare b' k m :=
   ⟨inputs,by rw [dirs]; exact r.dirs,by rw [forced]; exact r.forced,by rw [plugins.1,plugins.2]; exact r.plugins,
-    by rw [names]; exact r.names⟩
+    by rw [(Prod.mk.inj names).1,(Prod.mk.inj names).2]; exact r.names⟩
 
 theorem opened {u : bald_args_unresolved.UnresolvedPolicy} {l : LinkReference.Command.Loading} {on : Bool} (h : Undefined u l) :
     ∃ v, bald_args_unresolved.UnresolvedPolicy.set_allow_shlib_undefined u on = ok v ∧
@@ -110,7 +110,7 @@ theorem set_setting (o : Setting) {s : State} {b : Bald σ} (h : Carries s b) :
       Setting.set o b.input b.common b.layout b.link b.dynamic b.optimization =
         ok (input,common,layout,link,dynamic,optimization) ∧
       Carries (applied o s) ⟨input,b.stack,common,layout,link,dynamic,b.macho,optimization⟩ ∧
-      ∀ k, Spare b k → Spare (σ := σ) ⟨input,b.stack,common,layout,link,dynamic,b.macho,optimization⟩ k := by
+      ∀ {m} k, Spare b k m → Spare (σ := σ) ⟨input,b.stack,common,layout,link,dynamic,b.macho,optimization⟩ k m := by
   have old := h.more
   have finish := h.finish
   cases o with
@@ -168,7 +168,7 @@ theorem set_setting (o : Setting) {s : State} {b : Bald σ} (h : Carries s b) :
   | ReportFolds on =>
     exact ⟨_,_,_,_,_,_,rfl,settled% h (by simp only [applied,State.finishing,State.link,finish]; rfl) h.loader (kept% old),fun _ r => room r ⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩ rfl rfl ⟨rfl,rfl⟩ rfl⟩
   | NoDynamicLinker =>
-    exact ⟨_,_,_,_,_,_,go rfl rfl,settled% h h.finish ⟨h.loader.1,rfl⟩ (kept% old),fun _ r => room r ⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩ rfl rfl ⟨rfl,rfl⟩ rfl⟩
+    exact ⟨_,_,_,_,_,_,go rfl rfl,settled% h h.finish ⟨h.loader.1,h.loader.2.1,rfl⟩ (kept% old),fun _ r => room r ⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩ rfl rfl ⟨rfl,rfl⟩ rfl⟩
 
   | Group =>
     obtain ⟨u,made,same⟩ := mode_set b.link.z.unresolved (s.mark 0x4) (m := .ReportAll) nofun
@@ -214,24 +214,25 @@ theorem lld_none {b : Bald σ} {s : State} (h : Carries s b) : bald_args_output_
 
 /-- Room for the other lists after one of them has grown. -/
 macro "grown " r:ident v:term:max : tactic => `(tactic| (
-  have all := ($r).names
+  refine ⟨?_,($r).names.2⟩
+  have all := ($r).names.1
   simp only [lengths,List.mem_cons,List.not_mem_nil,or_false,forall_eq_or_imp,forall_eq] at all ⊢
   try simp only [$v:term,List.length_append,List.length_singleton]
   omega))
 
 set_option maxHeartbeats 1000000 in
 /-- Bald's `Named::set` keeps the two alike. -/
-theorem set_named (o : Named) {s t : State} {b : Bald σ} {k : Nat} (h : Carries s b) (r : Spare b (k+1)) {x : Str}
-    {w : String} (text : Text x w) (full : o = .SharedName → w ≠ "") (e : taken o s w = .ok t) :
+theorem set_named (o : Named) {s t : State} {b : Bald σ} {k m : Nat} (h : Carries s b) (r : Spare b (k+1) m) {x : Str}
+    {w : String} (text : Text x w) (e : taken o s w = .ok t) :
     ∃ common layout link dynamic,
       Named.set o x b.common b.layout b.link b.dynamic = ok (common,layout,link,dynamic) ∧
       Carries t ⟨b.input,b.stack,common,layout,link,dynamic,b.macho,b.optimization⟩ ∧
-      Spare (σ := σ) ⟨b.input,b.stack,common,layout,link,dynamic,b.macho,b.optimization⟩ k := by
+      Spare (σ := σ) ⟨b.input,b.stack,common,layout,link,dynamic,b.macho,b.optimization⟩ k m := by
   have old := h.more
   have finish := h.finish
   have made : core.convert.IntoFrom.into alloc.string.String.Insts.CoreConvertFromShared0Str x = ok w := text
   have less := r.less (Nat.le_succ k)
-  have fits : ∀ n ∈ lengths b, n < U32.max := fun n m => by have := r.names n m; omega
+  have fits : ∀ n ∈ lengths b, n < U32.max := fun n m => by have := r.names.1 n m; omega
   simp only [lengths,List.mem_cons,List.not_mem_nil,or_false,forall_eq_or_imp,forall_eq] at fits
   obtain ⟨f1,f2,f3,f4,f5,f6,f7,f8,f9,f10,_⟩ := fits
   cases o with
@@ -366,13 +367,49 @@ theorem set_named (o : Named) {s t : State} {b : Bald σ} {k : Nat} (h : Carries
     · simp only [State.finishing,State.link,finish,finishing,val,List.map_append]; rfl
     · grown r val
   | SharedName =>
-    have full := full rfl
-    have some_ : w.isEmpty = false := by simpa using full
-    simp only [taken,some_,Bool.false_eq_true,↓reduceIte] at e
-    cases e
-    refine ⟨_,_,_,_,go made rfl,carried% h h.switches ?_,⟨less.inputs,less.dirs,less.forced,less.plugins,less.names⟩⟩
-    more old
-    rfl
+    have size := (congrArg List.length text.bytes).trans (List.length_map _)
+    have empty : core.str.Str.is_empty x = ok w.isEmpty := by
+      rw [empty_ok x]
+      refine congrArg ok ?_
+      rw [Bool.eq_iff_iff,List.isEmpty_iff,String.isEmpty_iff,← String.utf8ByteSize_eq_zero_iff,← List.length_eq_zero_iff,← size]
+      simp [← String.size_toByteArray]
+    simp only [taken] at e
+    cases none_ : w.isEmpty
+    · simp only [none_,Bool.false_eq_true,↓reduceIte] at e
+      cases e
+      have same : Carries (s.loading ({· with soname := some w})) ⟨b.input,b.stack,{b.common with args := {b.common.args with
+          soname := some w}},b.layout,{b.link with reports := {b.link.reports with nameless := false}},b.dynamic,b.macho,b.optimization⟩ := by
+        refine carried% h h.switches ?_
+        more old
+        rfl
+      refine ⟨_,_,_,_,go (x := (_,_)) ?_ rfl,same,⟨less.inputs,less.dirs,less.forced,less.plugins,less.names⟩⟩
+      simp only [bald_args_tables.named.name_library,empty,none_,bind_ok,Bool.false_eq_true,↓reduceIte,made]
+    · have gnu : (s.job.options.flavor == some .lld) = false := by rw [old.flavor]; rfl
+      simp only [none_,gnu,Bool.false_eq_true,↓reduceIte] at e
+      cases e
+      have kept (reports : bald_args_exports.Reports) (same : reports = {b.link.reports with
+          nameless := reports.nameless, kept_names := reports.kept_names}) :
+          Carries s ⟨b.input,b.stack,b.common,b.layout,{b.link with reports},b.dynamic,b.macho,b.optimization⟩ := by
+        rw [same]
+        exact carried% h h.switches (kept% old)
+      cases named : b.common.args.soname with
+      | none =>
+        refine ⟨_,_,_,_,go (x := (b.common,{b.link with reports := {b.link.reports with nameless := true}})) ?_ rfl,
+          kept _ rfl,⟨less.inputs,less.dirs,less.forced,less.plugins,less.names⟩⟩
+        simp only [bald_args_tables.named.name_library,empty,none_,bind_ok,↓reduceIte,lld_none h,Bool.false_eq_true,named,
+          core.option.Option.is_none,Option.isNone_none]
+      | some old_ =>
+        cases quiet : b.common.args.no_warnings
+        · obtain ⟨v,pushed,val⟩ := push_ok b.link.reports.kept_names b.common.args.fatal_warnings
+            (by have := r.names.1 b.link.reports.kept_names.val.length (by simp [lengths]); omega)
+          refine ⟨_,_,_,_,go (x := (b.common,{b.link with reports := {b.link.reports with kept_names := v}})) ?_ rfl,
+            kept _ rfl,⟨less.inputs,less.dirs,less.forced,less.plugins,?_⟩⟩
+          · simp only [bald_args_tables.named.name_library,empty,none_,bind_ok,↓reduceIte,lld_none h,Bool.false_eq_true,named,
+              core.option.Option.is_none,Option.isNone_some,quiet,pushed]
+          · grown r val
+        · refine ⟨_,_,_,_,go (x := (b.common,b.link)) ?_ rfl,kept _ rfl,less⟩
+          simp only [bald_args_tables.named.name_library,empty,none_,bind_ok,↓reduceIte,lld_none h,Bool.false_eq_true,named,
+            core.option.Option.is_none,Option.isNone_some,quiet]
   | Dependencies =>
     cases e
     have same : Carries (s.link ({· with dependencies := some w})) ⟨b.input,b.stack,{b.common with args := {b.common.args with
@@ -415,7 +452,7 @@ theorem set_named (o : Named) {s t : State} {b : Bald σ} {k : Nat} (h : Carries
   | Traced =>
     cases e
     obtain ⟨v,pushed,val⟩ := push_ok b.link.reports.traced w
-      (by have := r.names b.link.reports.traced.val.length (by simp [lengths]); omega)
+      (by have := r.names.1 b.link.reports.traced.val.length (by simp [lengths]); omega)
     refine ⟨_,_,_,_,go made (go pushed rfl),carried% h h.switches ?_,⟨less.inputs,less.dirs,less.forced,less.plugins,?_⟩⟩
     · more old
       simp only [val,← old.traced]; rfl
@@ -441,7 +478,7 @@ theorem set_machine {w arch bare} (m : (w,arch,bare) ∈ targets) {a : Str} (t :
     (h : Carries s b) : ∃ common optimization,
       bald_args_tables.machine.set a b.common b.optimization = ok (true,common,optimization) ∧
       Carries (s.link ({· with machine := some (code arch)})) {b with common, optimization} ∧
-      ∀ k, Spare b k → Spare {b with common, optimization} k := by
+      ∀ {m} k, Spare b k m → Spare {b with common, optimization} k m := by
   have small : ∀ r ∈ targets, r.1.toByteArray.size ≤ U32.max := by
     have max : 64 ≤ U32.max := by rw [U32.max_eq]; omega
     have : ∀ r ∈ targets, r.1.toByteArray.size ≤ 64 := by simp only [targets,List.forall_mem_cons]; decide +kernel
@@ -460,7 +497,7 @@ theorem set_machine {w arch bare} (m : (w,arch,bare) ∈ targets) {a : Str} (t :
 /-- Bald's `choice::set` keeps the two alike. -/
 theorem set_choice (c : Choice) {s t : State} {b : Bald σ} (h : Carries s b) (e : chose c s = .ok t) :
     ∃ input common layout link, Choice.set c b.input b.common b.layout b.link = ok (input,common,layout,link) ∧
-      Carries t {b with input, common, layout, link} ∧ ∀ k, Spare b k → Spare {b with input, common, layout, link} k := by
+      Carries t {b with input, common, layout, link} ∧ ∀ {m} k, Spare b k m → Spare {b with input, common, layout, link} k m := by
   have old := h.more
   have finish := h.finish
   cases c with
@@ -499,8 +536,8 @@ theorem set_choice (c : Choice) {s t : State} {b : Bald σ} (h : Carries s b) (e
   | Identity x =>
     cases e
     cases x
-    · exact ⟨_,_,_,_,rfl,settled% h (by simp only [State.finishing,State.link,finish]; rfl) h.loader (kept% old),fun _ r => room r ⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩ rfl rfl ⟨rfl,rfl⟩ rfl⟩
-    · exact ⟨_,_,_,_,rfl,settled% h (by simp only [State.finishing,State.link,finish]; rfl) h.loader (kept% old),fun _ r => room r ⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩ rfl rfl ⟨rfl,rfl⟩ rfl⟩
+    all_goals
+      exact ⟨_,_,_,_,rfl,settled% h (by simp only [State.finishing,State.link,finish]; rfl) h.loader (kept% old),fun _ r => room r ⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩ rfl rfl ⟨rfl,rfl⟩ rfl⟩
   | Compression x =>
     cases x with
     | Zstd => cases e
@@ -573,7 +610,7 @@ theorem set_choice (c : Choice) {s t : State} {b : Bald σ} (h : Carries s b) (e
 /-- `step` applies a setting. -/
 theorem took_setting {a : Str} {ws : List Str} {b : Bald σ} {o} {s : State} (h : Carries s b) (n1 : pick scopes a = none)
     (n2 : pick sections a = none) (n4 : pick removals a = none) (free : Free a) (p : pick settings a = some o) :
-    ∃ b', Took a ws b ws b' ∧ Carries (applied o s) b' ∧ ∀ k, Spare b k → Spare b' k := by
+    ∃ b', Took a ws b ws b' ∧ Carries (applied o s) b' ∧ ∀ {m} k, Spare b k m → Spare b' k m := by
   obtain ⟨input,common,layout,link,dynamic,optimization,made,same,room⟩ := set_setting o h
   refine ⟨_,fun it j reads => ⟨j,reads,?_⟩,same,room⟩
   simp [bald_args_plain.step,parse_scope,n1,select_sections_eq,n2,leave_none n4,toStr_str,free.1,free.2.1,free.2.2.1,
@@ -581,11 +618,11 @@ theorem took_setting {a : Str} {ws : List Str} {b : Bald σ} {o} {s : State} (h 
 
 /-- `step` takes the name after one of these options. -/
 theorem took_named {a x : Str} {w : String} {ws : List Str} {b : Bald σ} {o} {s t : State} {k : Nat} (h : Carries s b)
-    (r : Spare b (k+1)) (n1 : pick scopes a = none) (n2 : pick sections a = none) (n4 : pick removals a = none) (free : Free a)
+    (r : Spare b (k+1) m) (n1 : pick scopes a = none) (n2 : pick sections a = none) (n4 : pick removals a = none) (free : Free a)
     (n6 : pick settings a = none) (p : pick names a = some o) (text : Text x w)
-    (full : o = .SharedName → w ≠ "") (e : taken o s w = .ok t) :
-    ∃ b', Took a (x::ws) b ws b' ∧ Carries t b' ∧ Spare b' k := by
-  obtain ⟨common,layout,link,dynamic,made,same,room⟩ := set_named o h r text full e
+    (e : taken o s w = .ok t) :
+    ∃ b', Took a (x::ws) b ws b' ∧ Carries t b' ∧ Spare b' k m := by
+  obtain ⟨common,layout,link,dynamic,made,same,room⟩ := set_named o h r text e
   refine ⟨_,fun it j reads => ?_,same,room⟩
   obtain ⟨j',step,rest⟩ := reads_next reads
   refine ⟨j',rest,?_⟩

@@ -15,7 +15,7 @@ import subprocess
 import sys
 
 from link_reference_tools import driver_arguments
-from short_program import access_of, headers, position, ptrace, run, segments_of, symbols
+from short_program import access_of, headers, position, ptrace, run, segments_of, symbols, within
 
 # The library has each kind of name that a program can use, and uses some of the program's.
 PROVIDER = """
@@ -411,6 +411,9 @@ def library_damage(path):
     versions = position(b, d.tag(0x6ffffff0))
     plain = d.names.index("plain")
     yield "a hidden version", d.change((versions+2*plain+1, b"\x80"))
+    if "farewell" in d.names and "__tls_get_addr" in d.names:
+        other = b[versions+2*d.names.index("__tls_get_addr"):][:2]
+        yield "a hidden version for a name that it asks for", d.change((versions+2*d.names.index("farewell"), bytes([other[0], other[1] | 0x80])))
     yield "another version", d.change((versions+2*plain, b[versions+2*d.names.index("constant"):][:2]))
     yield "another address for others", d.change(d.number(d.symbol(plain)+8, d.row(plain)[4]+4))
     yield "a variable for others that is too long", d.change(d.number(d.symbol(d.names.index("aligned"))+16, 8))
@@ -652,7 +655,7 @@ def rust_linker(main, directory, linkers, words):
 
 def wrong_by_gnu(words, reason):
     """GNU ld 2.42 makes files that go wrong in these cases, and the description refuses them."""
-    # It keeps a PLT entry that nothing uses for a function that nothing defines, so the program doesn't start.
+    # It keeps a PLT entry that nothing uses for a function that nothing defines. If the loader looks for it at the start, the program doesn't start.
     # Without a use of a late call, it can leave an empty entry where glibc only knows functions. That program doesn't start either.
     # An alias with an offset has SHN_ABS, so the loader doesn't add the load address.
     return "no reason to ask for __tls_get_addr" in reason or reason.startswith("[late] the late call of ") and reason.endswith(" of ") or \
@@ -684,6 +687,255 @@ def part_random(test, d):
         return "right" if all(line.startswith("correct ") for line in lines) else "a fault of GNU ld"
     with ThreadPoolExecutor(4) as pool:
         print(" ", dict(Counter(pool.map(one, range(300)))))
+
+
+def beyond_lld(linker, words, reason):
+    """Why the description refuses a file by LLD's rules that has a known fault, or that it doesn't cover."""
+    libraries = any(w.endswith(".so") for w in words)
+    if linker == "lld" and "no hash table" in reason and "--dynamic-linker" in words and not libraries:
+        return "a program of LLD without a dynamic section, which crashes in the loader"
+    wrapped = [a for w, a in zip(words, words[1:]) if w == "--wrap"]
+    if linker == "lld" and (m := re.search(r"others can't find (\w+)$", reason)) and m[1] in wrapped:
+        return "COMMON storage for f with --wrap f, which LLD doesn't export"
+    if "__wrap_" in reason and any(w.startswith("--wrap") for w in words):
+        return "a missing __wrap_ name"
+    if reason.endswith("overlapping sections"):
+        return "two equal sections that nothing refers to"
+    return None
+
+
+def part_missing(test, d, flavors):
+    """By LLD's rules, a missing weak name is zero everywhere in a program that is linked without any library. The loader looks for it if there is one, even if the output doesn't need it."""
+    (d / "maybe.s").write_text(".globl _start\n_start: call maybe@PLT\n mov maybe@GOTPCREL(%rip), %rax\n.weak maybe\n.data\n.quad maybe\n.section .note.GNU-stack\n")
+    (d / "other.s").write_text(".globl other\nother: ret\n.section .note.GNU-stack\n")
+    for name in ("maybe", "other"):
+        run("as", f"{name}.s", "-o", f"{name}.o", cwd=d)
+    run(test.directory / "lld" / "ld", "-shared", "other.o", "-soname", "libother.so", "-o", "libother.so", cwd=d)
+    for kind in ([], ["-pie"], ["-shared"]):
+        for library in ([], ["libother.so"], ["--as-needed", "libother.so"]):
+            for option in ([], ["-z", "dynamic-undefined-weak"], ["-z", "nodynamic-undefined-weak"]):
+                words = ["--dynamic-linker", "/lib64/ld-linux-x86-64.so.2", "-z", "notext", *kind, *option, "maybe.o", *library]
+                # Here LLD leaves the name to the loader. The Lean linker doesn't have this option of LLD.
+                if kind == ["-pie"] and not library and "dynamic-undefined-weak" in option:
+                    continue
+                asked = {}
+                for k in flavors:
+                    run(test.directory / k / "ld", *flavors[k], *words, "-o", f"maybe.{k}", cwd=d)
+                    asked[k] = " maybe" in run("readelf", "-rW", f"maybe.{k}", cwd=d).stdout
+                assert set(asked.values()) == {bool(kind == ["-shared"] or library) and "nodynamic-undefined-weak" not in option}, (words, asked)
+
+
+def part_named(test, d, flavors):
+    """By LLD's rules, `--defsym x=y` doesn't give x the visibility of y, and COMMON storage grows to the size of a library's variable or gives way to it. An undefined __wrap_f has the binding of f."""
+    (d / "alias.s").write_text(""".globl hidden, protected
+.hidden hidden
+.protected protected
+.data
+hidden: .quad 1
+protected: .quad 2
+.type hidden, @object
+.type protected, @object
+.size hidden, 8
+.size protected, 8
+.quad x, z
+.section .note.GNU-stack
+""")
+    (d / "tentative.s").write_text(".globl _start\n_start: mov v@GOTPCREL(%rip), %rax\n call f@PLT\n.comm v, 4, 4\n.section .note.GNU-stack\n")
+    for name in ("alias", "tentative"):
+        run("as", f"{name}.s", "-o", f"{name}.o", cwd=d)
+
+    def row(path, name):
+        return next(w[2:7] for w in map(str.split, run("readelf", "--dyn-syms", "-W", path, cwd=d).stdout.splitlines()) if len(w) == 8 and w[7] == name)
+
+    def judge(paths, words):
+        p = run(test.main, "--command", ",".join(paths), "ld.lld", *words, cwd=d, ok=False)
+        return [line.startswith("correct ") for line in p.stdout.splitlines()[1:]]
+    words = ["-shared", "alias.o", "--defsym", "x=hidden", "--defsym", "z=protected"]
+    for k in flavors:
+        run(test.directory / k / "ld", *flavors[k], *words, "-o", f"alias.{k}", cwd=d)
+        assert row(f"alias.{k}", "x")[2:4] == row(f"alias.{k}", "z")[2:4] == ["GLOBAL", "DEFAULT"], k
+    # GNU ld follows its own rule.
+    run(test.directory / "bfd" / "ld", *words, "-o", "alias.bfd", cwd=d)
+    assert judge([*(f"alias.{k}" for k in flavors), "alias.bfd"], words) == [True]*len(flavors) + [False]
+    # An undefined __wrap_n0 is weak if n0 was, whatever the reference is.
+    for name, text in (("uses", ".globl f\nf: call n0@PLT"), ("asks", ".globl f\n.weak n0\nf: call n0@PLT"), ("weak", ".weak n0\nn0: ret"), ("strong", ".globl n0\nn0: ret")):
+        (d / f"{name}.s").write_text(f"{text}\n.section .note.GNU-stack\n")
+        run("as", f"{name}.s", "-o", f"{name}.o", cwd=d)
+    for objects, bind in (("uses.o weak.o", "WEAK"), ("asks.o weak.o", "WEAK"), ("uses.o strong.o", "GLOBAL"), ("asks.o strong.o", "GLOBAL")):
+        words = ["-shared", "--wrap", "n0", *objects.split()]
+        for k in flavors:
+            run(test.directory / k / "ld", *flavors[k], *words, "-o", f"bound.{k}", cwd=d)
+            assert row(f"bound.{k}", "__wrap_n0")[2] == bind, (k, objects)
+        assert all(judge([f"bound.{k}" for k in flavors], words)), objects
+    for bind in ("globl", "weak"):
+        for section, value in (("data", ".quad 5, 6, 7, 8"), ("bss", ".skip 32")):
+            (d / "own.s").write_text(f""".{bind} v
+.{section}
+.balign 32
+v: {value}
+.type v, @object
+.size v, 32
+.text
+.globl f
+.type f, @function
+f: mov v@GOTPCREL(%rip), %rax
+ ret
+.section .note.GNU-stack
+""")
+            library = f"lib{bind}{section}.so"
+            run("as", "own.s", "-o", "own.o", cwd=d)
+            run(test.directory / "lld" / "ld", "-shared", "own.o", "-o", library, cwd=d)
+            for inputs in (["tentative.o", library], [library, "tentative.o"]):
+                words = ["--dynamic-linker", "/lib64/ld-linux-x86-64.so.2", *inputs]
+                for k in flavors:
+                    run(test.directory / k / "ld", *flavors[k], *words, "-o", f"tentative.{k}", cwd=d)
+                kept = {k: row(f"tentative.{k}", "v")[0] == "32" for k in flavors}
+                # LLD always keeps the storage, which is its bug #73693. The others take a library's variable with initial values.
+                assert kept == {k: k == "lld" or (bind, section) != ("globl", "data") for k in flavors}, (words, kept)
+                right = judge([f"tentative.{k}" for k in flavors], words)
+                assert right == [k != "lld" or (bind, section) != ("globl", "data") for k in flavors], words
+
+
+def part_renamed(test, d):
+    """Random commands with --wrap and shared libraries by LLD's rules. The Lean linker and the description select the files of Bald, with few exceptions, and
+    the files that they write are right. For a file of LLD that isn't, the reason has a name."""
+    if "lld" not in test.linkers or "lean" not in test.linkers or int(re.search(r"LLD (\d+)", run(test.directory / "lld" / "ld", "--version").stdout)[1]) < 23:
+        return
+    names = ["a", "b", "c", "__wrap_a", "__real_a", "__wrap_b", "__real_b"]
+    flavors = {k: ["--flavor", "ld.lld"] if k == "lean" else [] for k in ("lld", "bald", "lean") if k in test.linkers}
+    if "bald" in flavors:
+        script = d / "bald" / "ld"
+        script.write_text(script.read_text().replace("ld.bfd", "ld.lld"))
+
+    def known(k, text, wrapped):
+        """Why the description refuses a file, if each clause that fails has a known reason."""
+        why = set()
+        for part in re.sub(r"^wrong \w+: ", "", text).split("; "):
+            if m := re.search(r"others can't find __real_(\w+)$", part):
+                if m[1] not in wrapped:
+                    return None
+                why.add("LLD drops __real_f")
+            elif "no hash table" in part:
+                why.add("a program of LLD without a dynamic section, which crashes in the loader")
+            elif "wrong value, not" in part:
+                why.add("LLD doesn't report a missing name" if k == "lld" else "Bald keeps a file's own __real_f if only a library has f")
+            elif "two definitions of" in part:
+                why.add("no error for a second definition, since __real_f is weak")
+            elif "no reason to ask for" in part:
+                why.add("LLD asks for a name that nothing refers to")
+            else:
+                return None
+        return " and ".join(sorted(why))
+
+    def one(seed):
+        rng, folder = random.Random(seed), d / f"renamed{seed}"
+        folder.mkdir()
+        objects = [f"o{i}" for i in range(6)]
+        for o in objects:
+            out, own = [f".data\n.globl mark_{o}\nmark_{o}: .quad 1"], rng.sample(names, rng.choice([0, 1, 1, 2]))
+            out += [f"{rng.choice(['.globl', '.globl', '.weak'])} {n}\n.type {n}, @object\n.size {n}, 8\n{n}: .quad 2" for n in own]
+            for n in rng.sample(names, rng.choice([0, 1, 2, 2])):
+                out += [f".weak {n}"]*(n not in own and rng.random() < 0.3) + [f".hidden {n}"]*(rng.random() < 0.12) + [f".quad {n}"]
+            (folder / f"{o}.s").write_text("\n".join(out) + "\n.section .note.GNU-stack\n")
+        (folder / "begin.s").write_text(f".globl _start\n_start: ret\n.data\n.quad a, {rng.choice(['b', '__real_a', 'c'])}\n.section .note.GNU-stack\n")
+        for o in ("begin", *objects):
+            run("as", f"{o}.s", "-o", f"{o}.o", cwd=folder)
+        words, inside = ["begin.o"], set()
+        while objects:
+            n, kind = rng.randint(1, 3), rng.random()
+            some, objects = objects[:n], objects[n:]
+            files, name = [f"{o}.o" for o in some], f"x{len(objects)}"
+            if kind < 0.2:
+                words += files
+            elif kind < 0.55:
+                if not run(test.directory / "bfd" / "ld", "-shared", "-z", "notext", *files, "-soname", f"{name}.so", "-o", f"{name}.so", cwd=folder, ok=False).returncode:
+                    words += ["--as-needed", f"{name}.so", "--no-as-needed"] if rng.random() < 0.3 else [f"{name}.so"]
+                    inside |= set(some)
+            else:
+                run("ar", "rcs", f"{name}.a", *files, cwd=folder)
+                words.append(f"{name}.a")
+        wrapped = ["a"] + ["b"]*(rng.random() < 0.4)
+        words = [*(f"--wrap={n}" for n in wrapped), *(["-u", rng.choice([n for n in names if not n.startswith("__real_")])] if rng.random() < 0.2 else []),
+                 *rng.choice([["--dynamic-linker", "/l"], ["--dynamic-linker", "/l", "-pie"], ["-shared"]]), *words]
+        theirs = run(test.directory / "lld" / "ld", *words, "--trace", "--noinhibit-exec", "-z", "muldefs", "-o", "out", cwd=folder, ok=False).stdout
+        theirs = re.findall(r"\bo\d(?=\.o)", theirs)
+        if "bald" in flavors:
+            other = run(test.directory / "bald" / "ld", *words, "--trace", "--noinhibit-exec", "-z", "muldefs", "-o", "out", cwd=folder, ok=False).stdout
+            other = re.findall(r"\bo\d(?=\.o)", other)
+        ours = [o for o in re.findall(r"mark_(o\d)", run(test.main, "--files", "ld.lld", *words, cwd=folder).stdout) if o not in inside]
+        if not within(ours, theirs) or "bald" in flavors and sorted(ours) != sorted(other):
+            return ["another order"]
+        made = [k for k in flavors if run(test.directory / k / "ld", *flavors[k], *words, "-o", k, cwd=folder, ok=False).returncode == 0]
+        if not made:
+            return ["no link"]
+        lines = run(test.main, "--command", ",".join(made), "ld.lld", *words, cwd=folder, ok=False).stdout.splitlines()[1:]
+        assert len(lines) == len(made), (seed, words)
+        found = []
+        for k, line in zip(made, lines):
+            why = f"right for {k}" if line.startswith("correct ") else "LLD loads a member that nothing refers to" if k == "lld" and ours != theirs \
+                else k != "lean" and known(k, line, wrapped)
+            assert why, (seed, words, line)
+            found.append(why)
+        shutil.rmtree(folder)
+        return found
+    with ThreadPoolExecutor(4) as pool:
+        counts = Counter(x for found in pool.map(one, range(800)) for x in found)
+    # LLD reads the names of a library one by one, and loads a member between them. A hidden reference takes nothing from a library.
+    assert counts["another order"] <= 8 and counts["right for lean"] > 200 and counts["right for lld"] > 80, counts
+    for why, n in counts.items():
+        print(f"  {n} times: {why}")
+
+
+def part_lazy(test, d):
+    """The random links by LLD's rules, where a library takes part as soon as it is read. The files that LLD, Bald and the Lean linker make are right."""
+    import system_link_meaning_random as links
+    if "lld" not in test.linkers or int(re.search(r"LLD (\d+)", run(test.directory / "lld" / "ld", "--version").stdout)[1]) < 23:
+        return
+    flavors = {k: ["--flavor", "ld.lld"] if k == "lean" else [] for k in ("lld", "bald", "lean") if k in test.linkers}
+    if "bald" in flavors:
+        script = d / "bald" / "ld"
+        script.write_text(script.read_text().replace("ld.bfd", "ld.lld"))
+    known = Counter()
+
+    def one(seed):
+        folder = d / f"lazy{seed}"
+        folder.mkdir()
+        words = links.scenario(seed, folder)
+        made = [k for k in flavors if run(test.directory / k / "ld", *flavors[k], *words, "-o", k, cwd=folder, ok=False).returncode == 0]
+        if not made:
+            return "no link"
+        p = run(test.main, "--command", ",".join(made), "ld.lld", *words, cwd=folder, ok=False)
+        if p.returncode == 2:
+            return "an option without a meaning"
+        lines = p.stdout.splitlines()[1:]
+        assert len(lines) == len(made), (seed, p.stdout, p.stderr)
+        for k, line in zip(made, lines):
+            if not line.startswith("correct "):
+                why = beyond_lld(k, words, line.split(": ", 1)[1])
+                assert why, (seed, words, line)
+                known[why] += 1
+        # The definition and the fast checker select the same files.
+        p = run(test.main, "--files", "ld.lld", *words, cwd=folder, ok=False)
+        assert p.returncode == 0, (seed, words, p.stderr)
+        shutil.rmtree(folder)
+        return "right" if all(line.startswith("correct ") for line in lines) else "known"
+    with ThreadPoolExecutor(4) as pool:
+        print(" ", dict(Counter(pool.map(one, range(900)))))
+    for why, n in known.items():
+        print(f"  refused {n} times: {why}")
+    part_missing(test, d, flavors)
+    part_named(test, d, flavors)
+    # Compiler drivers name libgcc_s and libc twice, and the first one behind --as-needed.
+    for name, command in (("lazy-cxx", ["g++", "main.o"]), ("lazy-old", ["g++", "-no-pie", "-Wl,--as-needed", "main.o", "-lm"]), ("lazy-lib", ["g++", "-shared", "-fPIC", "shared.o"])):
+        if name == "lazy-lib":
+            (d / "shared.cc").write_text("#include <string>\nstd::string twice(const std::string &s) { return s + s; }\n")
+            run("g++", "-O1", "-fPIC", "-c", "shared.cc", cwd=d)
+        words = driver_arguments(*command, cwd=d)
+        for k in flavors:
+            path = d / f"{name}.{k}"
+            run(test.directory / k / "ld", *flavors[k], *words, "-o", path, cwd=d)
+            p = run(test.main, "--command", path, "ld.lld", *words, cwd=d, ok=False)
+            assert p.returncode == 0, (path, p.stdout, p.stderr)
 
 
 def refuse(test, made, damage, alone):
@@ -797,11 +1049,90 @@ def part_faults(test, d):
     single = [k for k in test.linkers if k in ("bfd", "bald")]
     refuse(test, links.make("unique", "gcc", "-shared", "other.o", "-Wl,-z,nounique,-z,unique", linkers=single), unique, alone)
     links.make("shared-again", "gcc", "-shared", "other.o", "-Wl,-z,unique,-z,nounique", linkers=single)
+    # Entries that nothing uses, from an object that the checked command doesn't have. glibc looks for their names all the same.
+    (d / "uses.c").write_text("int f(void), plain(int); int uses(void) { return f() + plain(0); }\n")
+    (d / "uses.map").write_text("Q1 { global: uses; local: *; };\n")
+    (d / "leftover.c").write_text("""extern int aligned __attribute__((weak)), gone __attribute__((weak)), f_old(void); __asm__(".symver f_old,f@P1");
+      __attribute__((visibility("hidden"))) void *left[] = {&aligned, &gone, f_old};\n""")
+    (d / "open.c").write_text("""#include <dlfcn.h>\n#include <stdio.h>\nint main(int n, char **v) { void *p = dlopen(v[1], RTLD_NOW); int (*f)(void) = p ? (int (*)(void))dlsym(p, "uses") : 0;
+      if (!f) puts(dlerror()); return f ? f() : 1; }\n""")
+    run("gcc", "open.c", "-o", "open", cwd=d)
+    links.compile("uses.o", "uses.c", "-fPIC")
+    links.compile("leftover.o", "leftover.c", "-fPIC")
+    strong = lambda x, i: (x.symbol(i)+4, bytes([0x10 | x.b[x.symbol(i)+4] & 15]))
+    def harmless(path):
+        x = Dynamic(path)
+        yield "optional names, and an older version of one that it insists on", x.b
+        yield "a name that only the command insists on", x.change(strong(x, x.names.index("aligned")))
+        if "Q1" in x.names:
+            yield "the name of its own version", x.change(x.number(x.entry(1, "gone")[0]+12, x.names.index("Q1"), "<I"))
+    def leftover(path):
+        x = Dynamic(path)
+        aligned = x.names.index("aligned")
+        yield "a version that the library has for other names", x.change(strong(x, aligned), (x.symbol(aligned), x.b[x.symbol(x.names.index("plain")):][:4]))
+        yield "a name that only the file insists on", x.change(strong(x, x.names.index("gone")))
+    made = links.make("leftover", "gcc", "-shared", "uses.o", "leftover.o", "-Wl,-u,aligned,--version-script=uses.map",
+                      each=lambda k: [f"-L{d / f'lib-{k}'}", "-lprovider", f"-Wl,-rpath,{d / f'lib-{k}'}"])
+    made = {k: (path, [w for w in words if w != "leftover.o"]) for k, (path, words) in made.items()}
+    for linker, (path, words) in made.items():
+        for name, b in harmless(path):
+            copy = d / f"harmless.{linker}"
+            copy.write_bytes(b)
+            p = run(test.main, "--like", f"{path},{copy}", *words, cwd=d, ok=False)
+            assert p.returncode == 0, (linker, name, p.stdout, p.stderr)
+            # f gives 2 and plain 3.
+            p = run(d / "open", copy, ok=False)
+            assert p.returncode == 5, (linker, name, p.stdout)
+            print(f"  {path.name} with {name}: runs")
+    refuse(test, made, leftover, alone)
+    # Without the function, a call would go to address zero.
+    def optional(path):
+        x = Dynamic(path)
+        yield "a name that it no longer insists on", x.change((x.symbol(x.names.index("plain"))+4, bytes([0x20])))
+    refuse(test, links.make("lenient", "gcc", "-shared", "uses.o", each=lambda k: [f"-L{d / f'lib-{k}'}", "-lprovider"]), optional, alone)
+    # glibc doesn't open those.
+    for linker, (path, _) in made.items():
+        for name, b in leftover(path):
+            (d / f"harmless.{linker}").write_bytes(b)
+            assert run(d / "open", d / f"harmless.{linker}", ok=False).returncode == 1, (linker, name)
+    # The code no longer calls __tls_get_addr, but GNU ld keeps the late call. It only does harm if the loader looks for the name at the start.
+    (d / "idle-lib.c").write_text("extern __thread int away; int bounded(int c) { return c > 5 ? away : c; }\n")
+    (d / "idle.c").write_text("""int bounded(int); __thread int away = 1, six = 6;
+      __attribute__((force_align_arg_pointer)) void _start(void) { __asm__ volatile("syscall" :: "a"(231), "D"(bounded(1) + six)); __builtin_unreachable(); }\n""")
+    links.compile("idle-lib.o", "idle-lib.c", "-fPIC")
+    links.compile("idle.o", "idle.c", "-fPIC")
+    run("gcc", "-shared", "-nostdlib", "idle-lib.o", "-Wl,-soname,libidle.so,-z,lazy", "-o", "libidle.so", cwd=d)
+    idle = ["gcc", "-no-pie", "-nostdlib", "idle.o", "./libidle.so", f"-Wl,--allow-shlib-undefined,-rpath,{d}"]
+    for path, _ in links.make("idle", *idle, "-Wl,-z,lazy").values():
+        assert run(path, ok=False, env={k: v for k, v in os.environ.items() if k != "LD_BIND_NOW"}).returncode == 7, path
+    if "bfd" in test.linkers:
+        run("gcc", f"-B{d / 'bfd'}", *idle[1:], "-Wl,-z,now", "-o", "idle-now", cwd=d)
+        p = run(test.main, "--command", "idle-now", *test.words(*idle, "-Wl,-z,now"), cwd=d, ok=False)
+        # The row must not give the function an address: libraries would take it.
+        x = Dynamic(d / "idle.bfd")
+        (d / "idle.bad").write_bytes(x.change(x.number(x.symbol(x.names.index("__tls_get_addr"))+8, x.tag(23))))
+        q = run(test.main, "--like", "idle.bfd,idle.bad", *test.words(*idle, "-Wl,-z,lazy"), cwd=d, ok=False)
+        assert "[requests.names]" in q.stdout, q.stdout
+        assert run(d / "idle-now", ok=False).returncode == 127 and "no reason to ask for __tls_get_addr" in p.stdout, p.stdout
+    # Any other late call of a missing name is wrong: one that the code uses, although a library needs the name as well, and one that no library needs.
+    (d / "lost-lib.c").write_text("int lost(void); int bounded(int c) { return c > 5 ? lost() : c; }\n")
+    (d / "lost.c").write_text("""int bounded(int), LOST(void); int six = 6;
+      __attribute__((force_align_arg_pointer)) void _start(void) { int n = bounded(1) + six; if (n > 7) n = LOST(); __asm__ volatile("syscall" :: "a"(231), "D"(n)); __builtin_unreachable(); }\n""")
+    links.compile("lost-lib.o", "lost-lib.c", "-fPIC")
+    run("gcc", "-shared", "-nostdlib", "lost-lib.o", "-Wl,-soname,liblost.so,-z,lazy", "-o", "liblost.so", cwd=d)
+    for name in ("lost", "unknown"):
+        links.compile(f"{name}.o", "lost.c", "-fno-pic", f"-DLOST={name}")
+        words = ["gcc", "-no-pie", "-nostdlib", f"{name}.o", "./liblost.so", f"-Wl,--allow-shlib-undefined,-z,lazy,-rpath,{d}"]
+        for linker in test.linkers:
+            run(words[0], f"-B{d / linker}", *words[1:], "-Wl,--unresolved-symbols=ignore-all", "-o", "lost", cwd=d)
+            p = run(test.main, "--command", "lost", *test.words(*words), cwd=d, ok=False)
+            assert not p.stdout.startswith("correct ") and "\ncorrect " not in p.stdout, (name, linker, p.stdout)
+            print(f"  a late call of {name} by {linker}: {(p.stdout or p.stderr).strip().splitlines()[-1][:160]}")
     print("refused by one clause alone:", ", ".join(sorted(alone)))
     assert alone == CLAUSES, sorted(alone ^ CLAUSES)
 
 
-PARTS = {"loader": part_loader, "options": part_options, "languages": part_languages, "faults": part_faults, "bytes": part_bytes, "random": part_random}
+PARTS = {"loader": part_loader, "options": part_options, "languages": part_languages, "faults": part_faults, "bytes": part_bytes, "random": part_random, "lazy": part_lazy, "renamed": part_renamed}
 
 
 if __name__ == "__main__":

@@ -69,7 +69,7 @@ def hashed : bald_args_elf_formats.BuildIdHash → Option LinkFinish.BuildId
 /-- The build ID that Bald writes. -/
 def identity : bald_args_build_id.Selection → Option LinkFinish.BuildId
   | .Selected (.Hash h) => hashed h
-  | .Selected (.Uuid _) => some .uuid
+  | .Selected (.Uuid _) | .Random => some .uuid
   | .Selected (.Hex b) => some (.bytes ⟨(b.val.map (·.val.toUInt8)).toArray⟩)
   | .Disabled | .IgnoredStyle | .Invalid _ => none
 
@@ -195,9 +195,9 @@ def Switches (z : bald_args_state.ZOptions) (l : LinkReference.Command.Loading) 
   z.now = l.now ∧ z.relro = l.output.relro ∧ z.flags.no_copy_reloc = !l.copies ∧
     (z.execstack = some true ↔ l.executableStack = true)
 
-/-- Whether the command names a dynamic linker, and which. After `--no-dynamic-linker`, Bald's is empty. -/
-def Loader (a : bald_args_elf.LayoutArgs (σ := σ)) (named : Bool) (l : LinkReference.Command.Loading) : Prop :=
-  a.dynamic_linker_given = l.interpreter.isSome ∧
+/-- Whether the command names a dynamic linker, whether a long option does, and which. After `--no-dynamic-linker`, Bald's is empty. -/
+def Loader (a : bald_args_elf.LayoutArgs (σ := σ)) (named lifted : Bool) (l : LinkReference.Command.Loading) : Prop :=
+  a.dynamic_linker_given = l.interpreter.isSome ∧ a.dynamic_linker_long = lifted ∧
     if named then ∀ x, l.interpreter = some x → a.dynamic_linker = x else a.dynamic_linker = ""
 
 /-- How a shared object binds its own names. -/
@@ -423,7 +423,7 @@ structure Carries (s : State) (b : Bald σ) : Prop where
   header : b.layout.args.eh_frame_hdr = s.job.frameHeader
   finish : s.job.finish = finishing b
   switches : Switches b.link.z s.job.loading
-  loader : Loader b.layout.args s.dynamicLinker s.job.loading
+  loader : Loader b.layout.args s.dynamicLinker s.lifted s.job.loading
   more : More s b
 
 /-- After an option only the settings that it can change need a proof. -/
@@ -446,18 +446,18 @@ def lengths (b : Bald σ) : List Nat :=
    b.dynamic.args.depaudit.val.length,b.dynamic.args.filter.val.length,b.dynamic.args.auxiliary.val.length,
    b.link.args.ignore_unresolved.val.length,b.dynamic.args.require_defined.val.length,
    b.layout.args.keep_unique.val.length,b.dynamic.args.wrap.val.length,b.link.args.target_options.val.length,
-   b.dynamic.exports.val.length,b.dynamic.args.exclude_libs.val.length,b.link.reports.traced.val.length]
+   b.dynamic.exports.val.length,b.link.reports.kept_names.val.length,b.link.reports.traced.val.length]
 
-/-- Room for `k` more words. -/
-structure Spare (b : Bald σ) (k : Nat) : Prop where
+/-- Room for `k` more words, and for `m` more names in lists of archives. -/
+structure Spare (b : Bald σ) (k m : Nat) : Prop where
   inputs : Room b.input b.stack k
   dirs : b.input.lib_dirs.val.length + k ≤ U32.max
   forced : b.dynamic.args.undefined.val.length + k ≤ U32.max
   plugins : b.link.args.plugins.val.length + k ≤ U32.max ∧ b.link.args.plugin_opts.val.length + k ≤ U32.max
-  names : ∀ n ∈ lengths b, n + k ≤ U32.max
+  names : (∀ n ∈ lengths b, n + k ≤ U32.max) ∧ b.dynamic.args.exclude_libs.val.length + m ≤ Usize.max
 
-theorem Spare.less {b : Bald σ} {k n : Nat} (h : Spare b k) (le : n ≤ k) : Spare b n := by
-  refine ⟨⟨?_,?_,?_,fun d gnu => ?_⟩,?_,?_,?_,fun m l => ?_⟩
+theorem Spare.less {b : Bald σ} {k n m : Nat} (h : Spare b k m) (le : n ≤ k) : Spare b n m := by
+  refine ⟨⟨?_,?_,?_,fun d gnu => ?_⟩,?_,?_,?_,fun m l => ?_,h.names.2⟩
   · have := h.inputs.inputs; omega
   · have := h.inputs.stack; omega
   · have := h.inputs.ordinal; omega
@@ -465,7 +465,10 @@ theorem Spare.less {b : Bald σ} {k n : Nat} (h : Spare b k) (le : n ≤ k) : Sp
   · have := h.dirs; omega
   · have := h.forced; omega
   · have := h.plugins; omega
-  · have := h.names m l; omega
+  · have := h.names.1 m l; omega
+
+theorem Spare.fewer {b : Bald σ} {k n m : Nat} (h : Spare b k m) (le : n ≤ m) : Spare b k n :=
+  ⟨h.inputs,h.dirs,h.forced,h.plugins,h.names.1,by have := h.names.2; omega⟩
 
 inductive Section | collect (on : Bool) | index (on : Bool) | identity (on : Bool)
 
@@ -494,10 +497,10 @@ def chosen : bald_args_spelling.link_mode.LinkMode → State → LinkObjects.Res
   | .Relocatable _, s => s.partly
 
 /-- What an option does with the word after it. -/
-inductive Want | output | entry | directory | library | forced | loader
+inductive Want | output | entry | directory | library | forced | loader | shortLoader
 
 def operands : List (String × Want) :=
-  [("-u",.forced),("--undefined",.forced),("-dynamic-linker",.loader),("--dynamic-linker",.loader),
+  [("-u",.forced),("--undefined",.forced),("-dynamic-linker",.loader),("--dynamic-linker",.loader),("-I",.shortLoader),
    ("-o",.output),("--output",.output),("-e",.entry),("--entry",.entry),
    ("-L",.directory),("--library-path",.directory),("-l",.library),("--library",.library)]
 
@@ -512,7 +515,8 @@ def wanted : Want → State → String → LinkObjects.ResultOf State
   | .forced, s, x => do
     let n ← symbol x
     return s.options fun o => {o with forced := o.forced ++ [n]}
-  | .loader, s, x => pure {s.loading ({· with interpreter := some x}) with dynamicLinker := true}
+  | .loader, s, x => pure {s.loading ({· with interpreter := some x}) with dynamicLinker := true, lifted := true}
+  | .shortLoader, s, x => pure {s.loading ({· with interpreter := some x}) with dynamicLinker := true}
 
 theorem then_ok {α β : Type} {x : LinkObjects.ResultOf α} {f : α → LinkObjects.ResultOf β} {t : β}
     (h : x >>= f = .ok t) : ∃ y, x = .ok y ∧ f y = .ok t := by

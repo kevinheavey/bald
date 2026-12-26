@@ -115,7 +115,7 @@ structure Versioned (table : List Std.U8) (dsos : Slice (bald_dynamic.SharedObje
   /-- A symbol of a library has the version that this library gives it. The numbers of the file's own versions are smaller.
   Only LLD lets the loader go on without the version, if no file has a strong reference. -/
   provided : ∀ (i : Nat) g d v, inputs.dynsyms.val[i]? = some g → Provided s g d v →
-    ∃ n, out.symbols.val[i+1]? = some n ∧ inputs.verdefs.val.length < n.val ∧ Finds table dsos.val out.needed.val n d v ∧
+    ∃ n, out.symbols.val[i+1]? = some n ∧ max 1 inputs.verdefs.val.length < n.val ∧ Finds table dsos.val out.needed.val n d v ∧
       (firm s.lld s.resolution.globals.val g = true → Strict out.needed.val n)
   /-- Every other symbol has a number of the file's own. -/
   own : ∀ (i : Nat) g, inputs.dynsyms.val[i]? = some g → (∀ d v, ¬Provided s g d v) → ¬Bare inputs out →
@@ -123,14 +123,14 @@ structure Versioned (table : List Std.U8) (dsos : Slice (bald_dynamic.SharedObje
   /-- The other names of copied variables come after the symbols. -/
   copied : ∀ (i : Nat) o, inputs.aliases.versions.val[i]? = some o → ¬Bare inputs out ∨ (heeded dsos.val inputs.lld o).isSome → ∃ n, out.symbols.val[1 + inputs.dynsyms.val.length + i]? = some n ∧
     match heeded dsos.val inputs.lld o with
-    | some (d,v) => inputs.verdefs.val.length < n.val ∧ Finds table dsos.val out.needed.val n d v ∧ Strict out.needed.val n
+    | some (d,v) => max 1 inputs.verdefs.val.length < n.val ∧ Finds table dsos.val out.needed.val n d v ∧ Strict out.needed.val n
     | none => n = 1#u16
   /-- The file needs a version only if something asks for it, or if it marks a feature of a glibc that the file needs. -/
   only_ : ∀ need ∈ out.needed.val, need.auxes.val ≠ [] ∧ ∀ r ∈ need.auxes.val, ∃ d v, Says table r v ∧
     (∃ library, dsos.val[d.val]? = some library ∧ closed library.soname.slice <+: table.drop need.soname_off.val) ∧
     (Asks dsos.val s inputs (d,v) ∨ v.val.map (·.val) ∈ marks inputs ∧ ∃ w, Asks dsos.val s inputs (d,w) ∧ Glibc id dsos.val (d,w))
-  /-- No two records have the same number, and it is none of the file's own. -/
-  single : ∀ need ∈ out.needed.val, ∀ r ∈ need.auxes.val, inputs.verdefs.val.length < r.index.val ∧ r.index.val < 2^15 ∧
+  /-- No two records have the same number, and it is neither 1 nor one of the file's own. -/
+  single : ∀ need ∈ out.needed.val, ∀ r ∈ need.auxes.val, max 1 inputs.verdefs.val.length < r.index.val ∧ r.index.val < 2^15 ∧
     ∀ need' ∈ out.needed.val, ∀ r' ∈ need'.auxes.val, r'.index = r.index → r' = r ∧
       ∃ library ∈ dsos.val, closed library.soname.slice <+: table.drop need.soname_off.val ∧ closed library.soname.slice <+: table.drop need'.soname_off.val
   /-- Each number is that of one version, and each version has one number. -/
@@ -231,7 +231,7 @@ theorem required (par : bald_par.Par) (table : alloc.vec.Vec Std.U8) (dsos : Sli
     have deref {α : Type} (v : alloc.vec.Vec α) : (alloc.vec.Vec.deref v).val = v.val := by unfold alloc.vec.Vec.deref; rw [Slice.from_val]
     have numbers := is.numbers
     simp only [deref,wanted_] at numbers
-    have base_ : inputs.verdefs.val.length < 2 + named16.val := by omega
+    have base_ : max 1 inputs.verdefs.val.length < 2 + named16.val := by omega
     have dyn : ∀ (i : Nat) g, inputs.dynsyms.val[i]? = some g → ∃ r n, provided.val[i]? = some r ∧ Right s g r ∧ symbols.val[i+1]? = some n ∧
         Rightly (2 + named16.val) l (ofProvided (firm s.lld s.resolution.globals.val g) r) n := by
       intro i g at_
@@ -244,7 +244,7 @@ theorem required (par : bald_par.Par) (table : alloc.vec.Vec Std.U8) (dsos : Sli
       exact ⟨r,n,at_r,right_,at_n,rightly⟩
     have long : provided.val.length = inputs.dynsyms.val.length := right.length_eq.symm
     have found : ∀ (i : Nat) g d v, inputs.dynsyms.val[i]? = some g → Provided s g d v →
-        ∃ n, symbols.val[i+1]? = some n ∧ inputs.verdefs.val.length < n.val ∧ Finds table'.val dsos.val needed.val n d v ∧
+        ∃ n, symbols.val[i+1]? = some n ∧ max 1 inputs.verdefs.val.length < n.val ∧ Finds table'.val dsos.val needed.val n d v ∧
           (firm s.lld s.resolution.globals.val g = true → Strict needed.val n) := by
       intro i g d v at_ here
       obtain ⟨r,n,-,right_,at_n,rightly⟩ := dyn i g at_

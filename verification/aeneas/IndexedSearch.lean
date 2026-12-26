@@ -1,6 +1,7 @@
 import IndexedNames
 import FirstLibrary
 import DsoListedKeys
+import DsoDistinct
 
 /-! The search with the index finds what the search without it finds, so nothing that Bald's binding of names needs depends on whether there is one. -/
 open Aeneas Aeneas.Std Result
@@ -195,18 +196,25 @@ theorem listed_answers {l : _root_.bald_dynamic.bald_dso_gnu_hash.Lookup} {k : K
 def listedNames (u : _root_.bald_dynamic.SharedObject (σ := σ)) : List (Slice Std.U8) :=
   (u.defs.source : Option (_root_.bald_dynamic.bald_dso_definitions.Source (σ := σ))).elim [] fun s => s.list.keys.val
 
-/-- A library whose names all differ, and which nobody has edited: Bald walks the list. -/
-theorem exact_walks {content} (cells : _root_.bald_dynamic.bald_dso_definitions.Cells σ content) {u : _root_.bald_dynamic.SharedObject (σ := σ)}
-    {s : _root_.bald_dynamic.bald_dso_definitions.Source (σ := σ)} (source : u.defs.source = some s) (unedited : u.defs.edited = false)
-    (exact_ : _root_.bald_dynamic.bald_dso_definitions.Source.impl.exact s = ok true) : Walks (σ := Real σ) listedNames u := by
-  obtain ⟨it,run,yields⟩ := _root_.bald_dynamic.bald_dso_definitions.keys_ok cells source unedited exact_
-  exact ⟨it,s.list.keys.val,run,yields,fun q => by unfold listedNames; rw [source]; rfl⟩
+/-- What the index needs of a library: it is as the parser returned it, and a walk over a `HashMap` meets each entry once. -/
+structure Indexable (content : _root_.bald_dynamic.bald_dso_definitions.cell.MapCell (σ := σ) → Option (_root_.bald_dynamic.bald_dso_definitions.Map)) (u : _root_.bald_dynamic.SharedObject (σ := σ)) : Prop where
+  parsed : ∃ s, _root_.bald_dynamic.bald_dso_definitions.Parsed content u.defs s
+  unedited : u.defs.edited = false
+  entries : _root_.bald_dynamic.bald_dso_definitions.EachEntry σ
 
-/-- What the index needs of a library: it is as the parser returned it, and a walk over its keys meets the names of its list. `exact_walks` proves the latter for
-libraries without two definitions of a name. For the others, Bald walks a `HashMap`. -/
-def Indexable (content : _root_.bald_dynamic.bald_dso_definitions.cell.MapCell (σ := σ) → Option (_root_.bald_dynamic.bald_dso_definitions.Map))
-    (u : _root_.bald_dynamic.SharedObject (σ := σ)) : Prop :=
-  Walks (σ := Real σ) listedNames u ∧ ∃ s, _root_.bald_dynamic.bald_dso_definitions.Parsed content u.defs s
+/-- **A walk over the keys of a library meets the names of its list**, whether Bald walks the list or, if a name has two definitions, a `HashMap`. -/
+theorem listed_walks {content} (cells : _root_.bald_dynamic.bald_dso_definitions.Cells σ content) {u : _root_.bald_dynamic.SharedObject (σ := σ)} (index : Indexable content u) :
+    Walks (σ := Real σ) listedNames u := by
+  obtain ⟨⟨s,parsed⟩,unedited,entries⟩ := index
+  obtain ⟨b,exact_⟩ := _root_.bald_dynamic.bald_dso_definitions.exact_gives parsed
+  have names (q : Slice Std.U8) : q ∈ s.list.keys.val ↔ q ∈ listedNames u := by unfold listedNames; rw [parsed.source]; rfl
+  cases b with
+  | true =>
+    obtain ⟨it,run,yields⟩ := _root_.bald_dynamic.bald_dso_definitions.keys_ok cells parsed.source unedited exact_
+    exact ⟨it,s.list.keys.val,run,yields,names⟩
+  | false =>
+    obtain ⟨it,ks,run,yields,same⟩ := _root_.bald_dynamic.bald_dso_definitions.map_keys cells entries parsed exact_
+    exact ⟨it,ks,run,yields,fun q => (same q).trans (names q)⟩
 
 /-- **Whether Bald builds an index or not, it finds the same library and definition for a name.** -/
 theorem index_same {content} (cells : _root_.bald_dynamic.bald_dso_definitions.Cells σ content) {par} {v : alloc.vec.Vec (_root_.bald_dynamic.SharedObject (σ := σ))}
@@ -219,8 +227,8 @@ theorem index_same {content} (cells : _root_.bald_dynamic.bald_dso_definitions.C
   · cases ParseRun.same ((small_new (σ := Real σ) par v n size).symm.trans made)
     exact ⟨rfl,rfl⟩
   replace large := large (by omega)
-  have parsed := fun u mem => (large u mem).2
-  obtain ⟨same,index⟩ := new_ok (σ := Real σ) rfl (fun u mem => (large u mem).1) made
+  have parsed := fun u mem => (large u mem).parsed
+  obtain ⟨same,index⟩ := new_ok (σ := Real σ) rfl (fun u mem => listed_walks cells (large u mem)) made
   refine ⟨same,?_⟩
   subst same
   obtain ⟨h,hash⟩ := hashes
@@ -246,6 +254,6 @@ theorem index_same {content} (cells : _root_.bald_dynamic.bald_dso_definitions.C
 
 #print axioms same_get
 #print axioms listed_answers
-#print axioms exact_walks
+#print axioms listed_walks
 #print axioms index_same
 end bald_dso_first_definition

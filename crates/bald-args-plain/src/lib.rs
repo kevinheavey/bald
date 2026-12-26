@@ -92,6 +92,14 @@ pub fn step<'arg>(
         };
         layout.args.dynamic_linker = path.into();
         layout.args.dynamic_linker_given = true;
+        layout.args.dynamic_linker_long = true;
+        return Ok(Step::Handled);
+    }
+    // GNU ld's short name of it does not lift a leading `-static`.
+    if arg == "-I" {
+        let Some(path) = argv.next() else { return Err(Refusal::Missing("-I")) };
+        layout.args.dynamic_linker = path.into();
+        layout.args.dynamic_linker_given = true;
         return Ok(Step::Handled);
     }
     if let Some(setting) = Setting::parse(arg) {

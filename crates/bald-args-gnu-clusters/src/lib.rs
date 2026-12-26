@@ -126,6 +126,13 @@ pub fn misread_long_option(arg: &str) -> Option<char> {
         "library" | "library-path" => Some('l'),
         "mri-script" => Some('m'),
         "undefined-version" => Some('u'),
+        "optimize-bb-jumps"
+        | "opt-remarks-"
+        | "opt-remarks-filename"
+        | "opt-remarks-format"
+        | "opt-remarks-hotness-threshold"
+        | "opt-remarks-passes"
+        | "opt-remarks-with-hotness" => Some('o'),
         _ => None,
     }
 }

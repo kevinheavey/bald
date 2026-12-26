@@ -76,9 +76,6 @@ pub fn collect(
         _ => arch.got_reserved(),
     };
     got.size = reserved * got.word;
-    let mut iplt = IpltTable::default();
-    let mut ifunc_places = FxHashMap::default();
-    let mut direct_ifuncs = rustc_hash::FxHashSet::default();
     let pic = scan_options.pie || shared;
     // In PIC output a PC-relative address makes the `.iplt` stub the IFUNC's
     // only address: GOT slots and data words share it (GNU ld gives them the
@@ -97,45 +94,19 @@ pub fn collect(
     let separate_direct = !pic && (!lld && scan_options.arch.is_x86_64() || descriptor_direct);
     let has_ifuncs = files.iter().any(|file| file.symbol_features.has_ifunc());
     let origins = bald_layout_ifunc_aliases::origins::Origins::new(resolution, has_ifuncs);
-    let mut largest_got: &[bald_got_key::GotEntry] = &[];
-    let mut largest_deferred = false;
-    for scan in &per_file_got {
-        if scan.got.len() > largest_got.len() {
-            largest_got = &scan.got;
-            largest_deferred = scan.deferred_global_addresses;
-        }
-        if let Some(targets) = &scan.canonical_ifuncs {
-            if gnu_canonical && iplt.canonical.is_empty() {
-                iplt.canonical.reserve(targets.len());
-            }
-            if separate_direct && direct_ifuncs.is_empty() {
-                direct_ifuncs.reserve(targets.len());
-            }
-            for &target in targets.iter() {
-                if separate_direct {
-                    direct_ifuncs.insert(target);
-                }
-                if descriptor_direct {
-                    continue;
-                }
-                if !lld {
-                    if gnu_canonical {
-                        iplt.canonical.insert(target);
-                    }
-                    continue;
-                }
-                iplt.canonical.insert(target);
-                if let bald_got_key::GotTarget::Global(global) = target {
-                    global_flags[global.index()] &= !bald_reloc_scan::GF_IFUNC;
-                }
-            }
-        }
-        if !scan.ifunc_targets.is_empty()
-            && !origins.add_targets(&mut iplt, &mut ifunc_places, files, &scan.ifunc_targets, lld)
-        {
-            return Err(bald_error::unsupported("too many IPLT slots"));
-        }
-    }
+    let how = bald_layout_ifunc_aliases::stubs::Uses { lld, gnu_canonical, separate_direct, descriptor_direct };
+    let mut iplt = IpltTable::default();
+    let mut direct_ifuncs = rustc_hash::FxHashSet::default();
+    let Some((largest_got, largest_deferred)) = bald_layout_ifunc_aliases::stubs::gather(
+        &per_file_got,
+        (files, &origins),
+        how,
+        &mut global_flags,
+        &mut iplt,
+        &mut direct_ifuncs,
+    ) else {
+        return Err(bald_error::unsupported("too many IPLT slots"));
+    };
     bald_layout_ifunc_aliases::exported::mark_words(files, &origins, &ifunc_exports, &mut iplt);
     if largest_got.len() >= 64 {
         if largest_deferred {
@@ -214,7 +185,7 @@ pub fn collect(
                     &mut canonical,
                 );
             }
-            share_marked_stubs(&iplt, &per_file_got, &mut canonical);
+            bald_layout_ifunc_aliases::stubs::share_marked(&iplt, &per_file_got, &mut canonical);
             bald_layout_ifunc_aliases::make_ordinary(&canonical, &mut global_flags);
         }
         iplt.canonical = canonical;
@@ -236,7 +207,7 @@ pub fn collect(
                 &places,
                 &mut direct_ifuncs,
             );
-            share_marked_stubs(&iplt, &per_file_got, &mut direct_ifuncs);
+            bald_layout_ifunc_aliases::stubs::share_marked(&iplt, &per_file_got, &mut direct_ifuncs);
         }
         bald_layout_ifunc_aliases::retain_direct(&mut iplt, direct_ifuncs);
     }
@@ -458,24 +429,4 @@ pub fn collect(
         notoc_plt,
         toc_base,
     })
-}
-
-/// If a stub is the address of one name of an IFUNC, it is the address of all names that the files use.
-fn share_marked_stubs(
-    iplt: &IpltTable,
-    per_file: &[bald_reloc_scan::ScanResult],
-    canonical: &mut rustc_hash::FxHashSet<bald_got_key::GotTarget>,
-) {
-    if iplt.slots.len() == iplt.keys.len() {
-        return;
-    }
-    let mut stubs = vec![false; iplt.keys.len()];
-    for scan in per_file {
-        if let Some(targets) = &scan.canonical_ifuncs {
-            bald_layout_ifunc_aliases::mark_stubs(iplt, targets, &mut stubs);
-        }
-    }
-    for scan in per_file {
-        bald_layout_ifunc_aliases::share_stubs(iplt, &scan.ifunc_targets, &stubs, canonical);
-    }
 }

@@ -88,6 +88,9 @@ def DiscardLast := seen [toStr "-x",toStr "--discard-none"] fun p =>
   (p.common.args.discard_locals,p.common.args.temporaries matches .All)
 def LoaderNamed := seen [toStr "-dynamic-linker",word] fun p =>
   (p.layout.args.dynamic_linker_given,text p.layout.args.dynamic_linker)
+/-- A short name leaves `-static` alone. -/
+def LoaderShort := seen [toStr "-I",word] fun p =>
+  (p.layout.args.dynamic_linker_long,text p.layout.args.dynamic_linker)
 def IdentityOff := seen [toStr "--build-id",toStr "--no-build-id"] (·.layout.build_id matches .Disabled)
 /-- What `-z` with this keyword makes of the first settings, with `now` on. -/
 def keyed (word : Std.Str) : Option (Bool × Bool × Bool) :=
@@ -157,7 +160,7 @@ def LineMachine := line [toStr "-m",toStr "elf_x86_64",word] inputs
 def LineCount := line [toStr "--gc-sections",word] inputs
 def LineNext := line [toStr "-o",word] fun p => number p.common.args.output
 def JoinedLong := line [toStr "--output=c"] fun p => number p.common.args.output
-def JoinedLevel := line [word,toStr "-lto-O2"] inputs
+def JoinedLibrary := line [word,toStr "-library"] inputs
 def LineLevel := line [toStr "-O1",word] fun p => (p.macho.optimize.val,inputs p)
 def LinePlugin := line [toStr "-plugin",word,word] inputs
 def LineHint := line [toStr "-plugin-opt=c",word] inputs
@@ -220,8 +223,11 @@ def MultipleHanded := (line [toStr "-z",toStr "muldefs"] id).bind fun (_,_,p) =>
     .None none).match with
   | .ok a => some a.allow_multiple_def
   | _ => none
-def ArchiveKept := line [toStr "--exclude-libs",toStr "ALL"] fun p =>
-  (p.dynamic.args.exclude_libs.val.length,p.dynamic.exports.val.length)
+def ArchiveKept := line [toStr "--exclude-libs",toStr "ALL"] (·.dynamic.args.exclude_libs.val.length)
+def ArchiveList := line [toStr "--exclude-libs",toStr "a:b,c"] (·.dynamic.args.exclude_libs.val.length)
+def SonameKept := line [toStr "-soname=c",toStr "-soname="] fun p => (p.common.args.soname.isSome,p.link.reports.kept_names.val)
+def MarkersHidden := line [toStr "-z",toStr "start-stop-visibility=hidden"] (·.link.z.flags.symbols.start_stop_visibility.map (·.val))
+def IdentityRandom := line [toStr "--build-id=uuid"] (·.layout.build_id matches .Random)
 def VersionsKept := line [toStr "--version-script",word] fun p =>
   p.dynamic.exports.val.map fun | .Versions x => text x.path | _ => []
 def NumberDefined := line [toStr "--defsym=c=6"] fun p =>

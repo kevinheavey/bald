@@ -24,9 +24,10 @@ theorem rows_inside {SHARDS n : Std.Usize} {storage : bald_input_storage.LinkSto
     (shards : ∀ id ∈ d.frag_table_sections.val, ∀ sec st, scans.sections.val[place id]? = some sec → GoodScan sec st g → ∀ f ∈ st, g f < SHARDS.val)
     (cut : ∀ id ∈ d.frag_table_sections.val, ∀ sec st, scans.sections.val[place id]? = some sec → GoodScan sec st g → ∃ strings hash2 u,
       Cut (σ := σ) (bytesIn names.merge_data.deref (place id)).val strings u hash2 st (bytesIn names.merge_data.deref (place id)).val.length ∧ (scans.hashed2 = true → hash2 = true))
+    (bytes : ∀ id ∈ d.frag_table_sections.val, (bytesIn names.merge_data.deref (place id)).val ≠ [])
     (tops : ∀ s ∈ d.shards.val, ∀ z ∈ s.sizes.val, z.val < 2^32) :
     ∀ (t : Nat) (table : Slice MergeFrag), d.frag_tables.val[t]? = some table → d.deferred.val[t]? = some false → ∃ (id : MergeInputId) (ni : MergeNameId),
-      d.frag_table_sections.val[t]? = some id ∧ names.sec_ni.val[place id]? = some ni ∧ ni.val < names.names.val.length ∧
+      d.frag_table_sections.val[t]? = some id ∧ names.sec_ni.val[place id]? = some ni ∧ ni.val < names.names.val.length ∧ table.val ≠ [] ∧
       ∀ row ∈ table.val, row.shard.val < SHARDS.val ∧ ∀ s z, d.shards.val[row.shard.val]? = some s → s.sizes.val[ni.val]? = some z → row.out_off.val < z.val := by
   intro t table ht now
   have few : SHARDS.val ≤ Std.Usize.max := by scalar_tac
@@ -45,14 +46,20 @@ theorem rows_inside {SHARDS n : Std.Usize} {storage : bald_input_storage.LinkSto
     exact ⟨by simpa only [inputsOf,read_vec] using hid,by simpa only [inputsOf,read_vec] using h1,by simpa only [inputsOf,read_vec] using hf,
       by simpa only [inputsOf,read_vec] using h3,known,by simpa only [inputsOf,read_vec] using h2⟩
   have own := shards id mem sec st h1 good
+  -- Something was cut into fragments, so there is one.
+  have full : st ≠ [] := fun none_ => by
+    obtain ⟨_,_,_,cut_,_⟩ := cut id mem sec st h1 good
+    have := cut_.total
+    rw [none_] at this
+    exact bytes id mem (List.eq_nil_of_length_eq_zero this.symm)
   -- The row of fragment `k` ends where the shard still has room.
   have close {K : Type} {stands : K → Bytes → Prop} {kept : Nat → Nat → List (Owned K)}
       (books : ∀ sh < SHARDS.val, ∃ s, d.shards.val[sh]? = some s ∧ s.sizes.val.length = names.names.val.length ∧ s.aligns.val.length = names.names.val.length ∧
         ∀ (v : Nat) (top : Std.U64), s.sizes.val[v]? = some top → Book (kept sh v) top.val) (size : table.val.length = st.length)
       (rows : ∀ (k : Nat) (f : FragStage), st[k]? = some f → ∃ row out, table.val[k]? = some row ∧ RowAt st g k f row 0 out ∧
         Rests stands (kept (g f) ni.val) align.val (fragment (bytesIn names.merge_data.deref (place id)) st k f) out) :
-      ∀ row ∈ table.val, row.shard.val < SHARDS.val ∧ ∀ s z, d.shards.val[row.shard.val]? = some s → s.sizes.val[ni.val]? = some z → row.out_off.val < z.val := by
-    intro row mr
+      table.val ≠ [] ∧ ∀ row ∈ table.val, row.shard.val < SHARDS.val ∧ ∀ s z, d.shards.val[row.shard.val]? = some s → s.sizes.val[ni.val]? = some z → row.out_off.val < z.val := by
+    refine ⟨fun none_ => full (List.eq_nil_of_length_eq_zero (by rw [← size,none_]; rfl)),fun row mr => ?_⟩
     obtain ⟨k,hk⟩ := List.mem_iff_getElem?.mp mr
     obtain ⟨f,hf⟩ : ∃ f, st[k]? = some f := ⟨_,List.getElem?_eq_getElem (by rw [← size]; exact (List.getElem?_eq_some_iff.mp hk).1)⟩
     obtain ⟨row',out,r1,r2,r3⟩ := rows k f hf

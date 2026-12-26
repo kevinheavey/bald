@@ -58,6 +58,57 @@ theorem search_returns (f : Search σ) (plain : f.index = none) (n : Slice Std.U
   have : ys = [] := List.length_eq_zero_iff.mp (by rw [numbered.1,none_]; rfl)
   rw [this]; rfl
 
+/-- The first of these libraries that defines the name, with its place and its definition, or nothing if none does. -/
+def FirstOf (libs : List (Lib σ)) (n : Slice Std.U8) : Option (Std.Usize × Found) → Prop
+  | none => ∀ u ∈ libs, _root_.bald_dynamic.SharedObject.definition (σ := σ) u n = ok none
+  | some (k,d) => ∃ u, libs[k.val]? = some u ∧ _root_.bald_dynamic.SharedObject.definition (σ := σ) u n = ok (some d) ∧ ∀ v ∈ libs.take k.val, _root_.bald_dynamic.SharedObject.definition (σ := σ) v n = ok none
+
+/-- What the search returns, by what each library defines. -/
+theorem search_first (f : Search σ) (plain : f.index = none) (n : Slice Std.U8) (hashes : ∃ h, _root_.bald_dynamic.bald_elf_hash.gnu_hash (σ := σ) n = ok h)
+    (answers : ∀ u ∈ f.dsos.val, ∃ o, _root_.bald_dynamic.SharedObject.definition (σ := σ) u n = ok o) {out} (ran : _root_.bald_dso_first_definition.FirstDefinitions.get f n = ok out) :
+    FirstOf f.dsos.val n out := by
+  classical
+  obtain ⟨h,hash⟩ := hashes
+  obtain ⟨I,inst,it,ys,ask,numbered,reads⟩ := _root_.bald_dso_first_definition.asks f n plain
+  have total (u : Lib σ) (mem : u ∈ f.dsos.val) : ∃ x ∈ ys, x.2 = u := by
+    obtain ⟨i,inside,is⟩ := List.mem_iff_getElem.mp mem
+    have low : i < ys.length := by rw [numbered.1]; exact inside
+    have := (numbered.2 i ys[i] (List.getElem?_eq_getElem low)).2
+    rw [List.getElem?_eq_getElem inside,is] at this
+    exact ⟨ys[i],List.getElem_mem low,(Option.some.inj this).symm⟩
+  let found (u : Lib σ) : Option Found := if h : ∃ o, _root_.bald_dynamic.SharedObject.definition (σ := σ) u n = ok o then h.choose else none
+  have defines (u : Lib σ) (mem : u ∈ f.dsos.val) : _root_.bald_dynamic.SharedObject.definition (σ := σ) u n = ok (found u) := by
+    have e := answers u mem
+    rw [show found u = e.choose from dite_eq_left e]
+    exact e.choose_spec
+  have within (x) (mem : x ∈ ys) : x.2 ∈ f.dsos.val := by
+    obtain ⟨i,at_⟩ := List.mem_iff_getElem?.mp mem
+    exact List.mem_of_getElem? (numbered.2 i x at_).2
+  have is := ParseRun.same (ran.symm.trans (ask.trans (_root_.bald_dynamic.first_exact (core.iter.traits.collect.IntoIterator.Blanket inst) it n rfl reads hash
+    fun x mem => defines x.2 (within x mem))))
+  cases out with
+  | none =>
+    intro u mem
+    obtain ⟨x,at_,rfl⟩ := total u mem
+    have := List.findSome?_eq_none_iff.mp is.symm x at_
+    exact (defines _ mem).trans (congrArg ok (by simpa using this))
+  | some r =>
+    obtain ⟨before,x,after,split_,own,early⟩ := List.findSome?_eq_some_iff.mp is.symm
+    obtain ⟨d,yes,rfl⟩ := Option.map_eq_some_iff.mp own
+    have place := numbered.2 before.length x (by simp [split_])
+    have number : x.1.val = before.length := by omega
+    refine ⟨x.2,number ▸ place.2,(defines _ (within x (by simp [split_]))).trans (congrArg ok yes),fun v mem => ?_⟩
+    obtain ⟨j,at_⟩ := List.mem_iff_getElem?.mp mem
+    rw [List.getElem?_take] at at_
+    split at at_
+    · rename_i less
+      have low : j < before.length := by omega
+      have own := (numbered.2 j before[j] (by rw [split_,List.getElem?_append_left low,List.getElem?_eq_getElem low])).2
+      obtain rfl := Option.some.inj (own.symm.trans at_)
+      have := early _ (List.getElem_mem low)
+      exact (defines _ (List.mem_of_getElem? at_)).trans (congrArg ok (by simpa using this))
+    · cases at_
+
 /-- The library that the search takes is the one that the reference takes. -/
 theorem search_supplied (f : Search σ) (plain : f.index = none) {files : List SharedFile} (looks : List.Forall₂ (fun u file => Looks u file) f.dsos.val files)
     {n : Slice Std.U8} (clean : 0#u8 ∉ n.val) (single : doubled n.val = none) (hashes : ∃ h, _root_.bald_dynamic.bald_elf_hash.gnu_hash (σ := σ) n = ok h)
@@ -79,15 +130,14 @@ theorem search_supplied (f : Search σ) (plain : f.index = none) {files : List S
     have number : x.1.val = k := by omega
     exact ⟨x.2,file,number ▸ place.2,number ▸ there,number ▸ before,is⟩
 
-/-- **Both linkers take an undefined name from the same library.** In a real link in GNU mode, let `g` be a visible global with an ordinary name that no
-object defines, and let `files` be the libraries as the reference reads them. If one of them supplies the name, Bald binds it to the first that does. Otherwise it stays open.
-From 2^21 questions on, one for each name and library, Bald builds an index of all names. Only this needs `Indexable`. -/
-theorem same_library {content} (cells : _root_.bald_dynamic.bald_dso_definitions.Cells σ content) {library : bald_dynamic.SharedObject (σ := τ) → Lib σ} (joined : SameSearch library) {rules : bind.Rules} (usual : Usual rules)
+/-- **Bald binds an undefined name to the first library that defines it.** In a real link in GNU mode, let `g` be a visible global with an ordinary name that no
+object defines. If no library defines the name, it stays open. From 2^21 questions on, one for each name and library, Bald builds an index of all names.
+Only this needs `Indexable`. -/
+theorem bound_library {content} (cells : _root_.bald_dynamic.bald_dso_definitions.Cells σ content) {library : bald_dynamic.SharedObject (σ := τ) → Lib σ} (joined : SameSearch library) {rules : bind.Rules} (usual : Usual rules)
     (gnu : rules.symbols.ld_lld = false) {par inputs} {names markers : Slice (Slice Std.U8)} {a a' : around.Around (σ := τ)}
     (made : around.Around.new par inputs names markers = ok a) (gnu' : inputs.symbols.ld_lld = false)
     (few : inputs.dsos.val.length + 1 < 2^32) (proper : ∀ n ∈ names.val, 0#u8 ∉ n.val)
     (large : 2^21 ≤ names.val.length * inputs.dsos.val.length → ∀ u ∈ inputs.dsos.val, _root_.bald_dso_first_definition.Indexable content (library u))
-    {files : List SharedFile} (looks : List.Forall₂ (fun u file => Looks (library u) file) inputs.dsos.val files)
     (hashes : ∀ n ∈ names.val, ∃ h, _root_.bald_dynamic.bald_elf_hash.gnu_hash (σ := σ) n = ok h)
     (answers : ∀ u ∈ inputs.dsos.val, ∀ n ∈ names.val, ∃ o, (library u).definition n = ok o)
     {undefined : Slice Std.Usize} (once : (undefined.val.map (·.val)).Nodup) {gs gs' : Slice (Global (σ := τ))} {out out'}
@@ -95,13 +145,12 @@ theorem same_library {content} (cells : _root_.bald_dynamic.bald_dso_definitions
       names.val[k]? = some n)
     (ran : bind.bind_all real rules a gs undefined out = ok (gs',out',a'))
     {i : Nat} {g g'} (was : gs.val[i]? = some g) (now : gs'.val[i]? = some g') (open_ : i ∈ undefined.val.map (·.val)) (ordinary : Ordinary g)
-    (visible : g.visibility = 0#u8) (o : Outlook) :
-    ∃ n, bald_resolve_types.Global.impl.name g = ok n ∧ (0#u8 ∉ n.val → doubled n.val = none → letters n.val ∉ o.supplied →
-      ((∀ file ∈ files, file.supplier o (letters n.val) = none) ∧ Open_ rules g g'.def) ∨
-      ∃ (k : Nat) (u : bald_dynamic.SharedObject (σ := τ)) (file : SharedFile) (d : Found) (source : Std.U32), inputs.dsos.val[k]? = some u ∧ files[k]? = some file ∧
-        (∀ file' ∈ files.take k, file'.supplier o (letters n.val) = none) ∧
-        g'.def = .Dynamic source (importType (record d)) d.size (decide (g.strong = 0#u32)) ∧ source.val = k+1 ∧
-        (Marks file d (letters n.val) ∨ ∃ s, file.supplier o (letters n.val) = some s ∧ Of (library u) file d s)) := by
+    (visible : g.visibility = 0#u8) :
+    ∃ n ∈ names.val, bald_resolve_types.Global.impl.name g = ok n ∧
+      (((∀ u ∈ inputs.dsos.val, (library u).definition n = ok none) ∧ Open_ rules g g'.def) ∨
+      ∃ (k : Nat) (u : bald_dynamic.SharedObject (σ := τ)) (d : Found) (source : Std.U32), inputs.dsos.val[k]? = some u ∧ (library u).definition n = ok (some d) ∧
+        (∀ v ∈ inputs.dsos.val.take k, (library v).definition n = ok none) ∧
+        g'.def = .Dynamic source (importType (record d)) d.size (decide (g.strong = 0#u32)) ∧ source.val = k+1) := by
   classical
   -- The search, whatever `new` returns.
   let f : Search σ := ⟨.from (inputs.dsos.val.map library) (by rw [List.length_map]; exact inputs.dsos.property),none⟩
@@ -143,26 +192,76 @@ theorem same_library {content} (cells : _root_.bald_dynamic.bald_dso_definitions
     once listed ran
   obtain ⟨n,h,named,asked,has,no⟩ := ((all.2 i g g' was now).2 open_ ordinary).visible visible
   obtain rfl : h = g := asked.resolve_right fun x => by rw [gnu] at x; cases x.1
-  refine ⟨n,named,fun clean single free => ?_⟩
   obtain ⟨p,at_⟩ := List.mem_iff_getElem?.mp open_
   have mem : n ∈ names.val := List.mem_of_getElem? (listed p i h n at_ was named)
-  have supplied := search_supplied f rfl (files := files) (by
-    rw [libs,List.forall₂_map_left_iff]; exact looks) clean single (hashes n mem) free (is_found n mem)
+  refine ⟨n,mem,named,?_⟩
+  have first := search_first f rfl n (hashes n mem) (by
+    rw [libs]
+    intro u at_
+    obtain ⟨v,there,rfl⟩ := List.mem_map.mp at_
+    exact answers v there n mem) (is_found n mem)
   cases which : found n with
   | none =>
-    rw [which] at supplied no
-    exact .inl ⟨supplied,no rfl⟩
+    rw [which] at first no
+    exact .inl ⟨fun u at_ => first _ (by rw [libs]; exact List.mem_map_of_mem at_),no rfl⟩
   | some x =>
     obtain ⟨k,d⟩ := x
-    rw [which] at supplied has
-    obtain ⟨u,file,lib,there,before,is⟩ := supplied
+    rw [which] at first has
+    obtain ⟨u,lib,own,before⟩ := first
     rw [libs,List.getElem?_map] at lib
-    obtain ⟨v,own,rfl⟩ := Option.map_eq_some_iff.mp lib
-    refine .inr ⟨k.val,v,file,d,_,own,there,before,has _ rfl,?_,is⟩
-    have inside := (List.getElem?_eq_some_iff.mp own).1
+    obtain ⟨v,there,rfl⟩ := Option.map_eq_some_iff.mp lib
+    refine .inr ⟨k.val,v,d,_,there,own,fun w at_ => before _ (by rw [libs,← List.map_take]; exact List.mem_map_of_mem at_),has _ rfl,?_⟩
+    have inside := (List.getElem?_eq_some_iff.mp there).1
     show (BitVec.ofNat 32 (k.val+1)).toNat = k.val+1
     rw [BitVec.toNat_ofNat]
     exact Nat.mod_eq_of_lt (by omega)
+
+/-- **Both linkers take an undefined name from the same library.** In a real link in GNU mode, let `g` be a visible global with an ordinary name that no
+object defines, and let `files` be the libraries as the reference reads them. If one of them supplies the name, Bald binds it to the first that does. Otherwise it stays open.
+From 2^21 questions on, one for each name and library, Bald builds an index of all names. Only this needs `Indexable`. -/
+theorem same_library {content} (cells : _root_.bald_dynamic.bald_dso_definitions.Cells σ content) {library : bald_dynamic.SharedObject (σ := τ) → Lib σ} (joined : SameSearch library) {rules : bind.Rules} (usual : Usual rules)
+    (gnu : rules.symbols.ld_lld = false) {par inputs} {names markers : Slice (Slice Std.U8)} {a a' : around.Around (σ := τ)}
+    (made : around.Around.new par inputs names markers = ok a) (gnu' : inputs.symbols.ld_lld = false)
+    (few : inputs.dsos.val.length + 1 < 2^32) (proper : ∀ n ∈ names.val, 0#u8 ∉ n.val)
+    (large : 2^21 ≤ names.val.length * inputs.dsos.val.length → ∀ u ∈ inputs.dsos.val, _root_.bald_dso_first_definition.Indexable content (library u))
+    {files : List SharedFile} (looks : List.Forall₂ (fun u file => Looks (library u) file) inputs.dsos.val files)
+    (hashes : ∀ n ∈ names.val, ∃ h, _root_.bald_dynamic.bald_elf_hash.gnu_hash (σ := σ) n = ok h)
+    (answers : ∀ u ∈ inputs.dsos.val, ∀ n ∈ names.val, ∃ o, (library u).definition n = ok o)
+    {undefined : Slice Std.Usize} (once : (undefined.val.map (·.val)).Nodup) {gs gs' : Slice (Global (σ := τ))} {out out'}
+    (listed : ∀ (k i : Nat) g n, (undefined.val.map (·.val))[k]? = some i → gs.val[i]? = some g → bald_resolve_types.Global.impl.name g = ok n →
+      names.val[k]? = some n)
+    (ran : bind.bind_all real rules a gs undefined out = ok (gs',out',a'))
+    {i : Nat} {g g'} (was : gs.val[i]? = some g) (now : gs'.val[i]? = some g') (open_ : i ∈ undefined.val.map (·.val)) (ordinary : Ordinary g)
+    (visible : g.visibility = 0#u8) (o : Outlook) :
+    ∃ n, bald_resolve_types.Global.impl.name g = ok n ∧ (0#u8 ∉ n.val → doubled n.val = none → letters n.val ∉ o.supplied →
+      ((∀ file ∈ files, file.supplier o (letters n.val) = none) ∧ Open_ rules g g'.def) ∨
+      ∃ (k : Nat) (u : bald_dynamic.SharedObject (σ := τ)) (file : SharedFile) (d : Found) (source : Std.U32), inputs.dsos.val[k]? = some u ∧ files[k]? = some file ∧
+        (∀ file' ∈ files.take k, file'.supplier o (letters n.val) = none) ∧
+        g'.def = .Dynamic source (importType (record d)) d.size (decide (g.strong = 0#u32)) ∧ source.val = k+1 ∧
+        (Marks file d (letters n.val) ∨ ∃ s, file.supplier o (letters n.val) = some s ∧ Of (library u) file d s)) := by
+  obtain ⟨n,_,named,is⟩ := bound_library cells joined usual gnu made gnu' few proper large hashes answers once listed ran was now open_ ordinary visible
+  refine ⟨n,named,fun clean single free => ?_⟩
+  -- A library without a definition doesn't supply the name.
+  have quiet (l : List (bald_dynamic.SharedObject (σ := τ))) (fs : List SharedFile) (each : List.Forall₂ (fun u file => Looks (library u) file) l fs)
+      (none_ : ∀ u ∈ l, (library u).definition n = ok none) : ∀ file ∈ fs, file.supplier o (letters n.val) = none := by
+    induction each with
+    | nil => simp
+    | cons look _ ih =>
+      refine List.forall_mem_cons.mpr ⟨?_,ih fun u mem => none_ u (List.mem_cons_of_mem _ mem)⟩
+      rcases _root_.bald_dynamic.looked_up look clean single free with ⟨_,no⟩ | ⟨d,run,_⟩
+      · exact no
+      · cases ParseRun.same ((none_ _ (by simp)).symm.trans run)
+  rcases is with ⟨none_,left⟩ | ⟨k,u,d,source,lib,own,before,is,number⟩
+  · exact .inl ⟨quiet _ _ looks none_,left⟩
+  · have low := (List.getElem?_eq_some_iff.mp lib).1
+    have low' : k < files.length := by rw [← looks.length_eq]; exact low
+    have look := (List.forall₂_iff_get.mp looks).2 k low low'
+    rw [List.get_eq_getElem,(List.getElem?_eq_some_iff.mp lib).2] at look
+    refine .inr ⟨k,u,files[k],d,source,lib,List.getElem?_eq_getElem low',quiet _ _ (List.forall₂_take k looks) before,is,number,?_⟩
+    rcases _root_.bald_dynamic.looked_up look clean single free with ⟨run,_⟩ | ⟨d',run,what⟩
+    · cases ParseRun.same (own.symm.trans run)
+    · cases ParseRun.same (own.symm.trans run)
+      exact what
 
 /-! # What the reference chooses -/
 
@@ -213,4 +312,6 @@ theorem owner_first {q : SystemLink.Request} {inputs : List SystemLink.Input} {c
 #print axioms owner_first
 #print axioms search_supplied
 #print axioms same_library
+#print axioms search_first
+#print axioms bound_library
 end bald_resolve_bind_undefined

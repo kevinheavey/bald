@@ -14,7 +14,7 @@ open bald_dso_definitions (DsoSym)
 set_option maxHeartbeats 1000000
 variable {σ : Type} [Foreign σ] [Calls σ]
 
-private theorem passed {α β : Type} {m : Result α} {f : α → Result β} {out : β} (h : (m >>= f) = ok out) : ∃ x, m = ok x ∧ f x = ok out := by
+private theorem step_of {α β : Type} {m : Result α} {f : α → Result β} {out : β} (h : (m >>= f) = ok out) : ∃ x, m = ok x ∧ f x = ok out := by
   cases m <;> simp_all
 
 open Classical in
@@ -77,7 +77,7 @@ private theorem type_ok (dsos : Slice (SharedObject (σ := σ))) (g : Global (σ
   refine (Straight.pass cast_ _).trans ((Straight.pass read _).trans ((Straight.pass (x := (⟨alloc.vec.Vec.deref dsos.val[place id].refs,0⟩ : core.slice.iter.Iter DsoRef)) rfl _).trans ?_))
   exact (Straight.pass ran _).trans rfl
 
-private theorem mapped {I P T U : Type} (it : Iterator I T) (fn : core.ops.function.FnMut P T U) (p : P) {i : I} {xs : List T}
+private theorem map_reads {I P T U : Type} (it : Iterator I T) (fn : core.ops.function.FnMut P T U) (p : P) {i : I} {xs : List T}
     (reads : IteratorStream.Reads it.next i xs) : ∀ {ys : List U}, List.Forall₂ (fun x y => fn.call_mut p x = ok (y,p)) xs ys →
       IteratorStream.Reads (IteratorMap it fn).next ⟨i,p⟩ ys := by
   induction reads with
@@ -153,7 +153,7 @@ theorem first_exact {dsos : Slice (SharedObject (σ := σ))} {retained : Slice D
       have read : Slice.index_usize dsos n = ok dsos.val[place id] := by simp [Slice.index_usize,is,here_]
       rw [looks]
       exact (Straight.pass cast_ _).trans ((Straight.pass read _).trans rfl)
-  have ran := search _ _ _ ys (mapped (IteratorSliceIter DsoId) fn dsos (IteratorStream.slice retained) each) (fun y mem => by
+  have ran := search _ _ _ ys (map_reads (IteratorSliceIter DsoId) fn dsos (IteratorStream.slice retained) each) (fun y mem => by
     clear each
     generalize retained.val = ids at all
     induction all with
@@ -320,15 +320,15 @@ theorem choose_takes {dsos : Slice (SharedObject (σ := σ))} {g : Global (σ :=
   cases found : named_in dsos has ids with
   | none =>
     rw [found] at ran what
-    obtain ⟨t,_,ran⟩ := passed ran
+    obtain ⟨t,_,ran⟩ := step_of ran
     cases ParseRun.same ran
     exact .inl ⟨by simp [bald_resolve_types.DynamicSource.UNRESOLVED],rfl,what⟩
   | some r =>
     obtain ⟨id,d⟩ := r
     rw [found] at ran what
     obtain ⟨k,u,at_,lib,yes,early⟩ := what
-    obtain ⟨s,one,ran⟩ := passed ran
-    obtain ⟨t,two,ran⟩ := passed ran
+    obtain ⟨s,one,ran⟩ := step_of ran
+    obtain ⟨t,two,ran⟩ := step_of ran
     cases ParseRun.same ran
     have low := inside id (List.mem_of_getElem? at_)
     exact .inr ⟨k,id,u,d,at_,lib,yes,source_exact one (by omega),by rw [type_exact two],early⟩
@@ -351,20 +351,16 @@ private theorem behind_ok (rest front : Slice DsoId) (i : DsoId) :
   refine (Straight.pass (x := (decide (rest.val.head? ≠ some i ∧ i ∈ front.val),((rest,front) : Slice DsoId × Slice DsoId))) ?_ _).trans rfl
   exact (Straight.pass both _).trans rfl
 
-/-- **The library of an import after `--as-needed`**, as `effective_dynamic` asks for it. The import was bound to the first library of the link that has the name.
-Now it goes to the first one that has it among those that are left, in the order in which they are loaded. Bald may leave out the first `n` of them, of which
-`skipped` in [MentionedLibraries](MentionedLibraries.lean) speaks. Unless `reordered` is set, those that are left have to be in the order of the link. -/
-theorem settles {dsos : Slice (SharedObject (σ := σ))} {g : Global (σ := σ)} {retained : Slice DsoId} {reordered : Bool} {n : Std.Usize} {text source kind size weak out}
+/-- What `settled_metadata` comes down to for an import: either it has found the library already, or it asks `selected_metadata` about all libraries that are left. -/
+private theorem reduced {dsos : Slice (SharedObject (σ := σ))} {g : Global (σ := σ)} {retained : Slice DsoId} {reordered : Bool} {n : Std.Usize} {text source kind size weak out}
     {has : SharedObject (σ := σ) → Option DsoSym} (inside : ∀ id ∈ retained.val, place id < dsos.val.length) (few : dsos.val.length < 2^32)
     (is : g.def = .Dynamic source kind size weak) (named : bald_resolve_types.Global.impl.name g = ok text) (search : Searches dsos.val text has)
     (short : n.val ≤ retained.val.length) (idle : Idle dsos text has (retained.val.take n.val) (retained.val.drop n.val))
-    (order : reordered = false → retained.val.Pairwise fun a b => place a < place b)
-    (bound : ∃ id u d, Bound source id ∧ dsos.val[place id]? = some u ∧ has u = some d ∧ (kind,size) = (importType d,d.size) ∧
-      ∀ x : DsoId, place x < place id → Lacks dsos.val has x)
-    (ran : settled_metadata dsos g (retained,reordered) n false = ok out) : Takes dsos.val has retained.val out := by
+    (ran : settled_metadata dsos g (retained,reordered) n false = ok out) :
+    Takes dsos.val has retained.val out ∨ selected_metadata dsos g retained false = ok out ∧ (reordered = false ∨ ∀ id ∈ retained.val, Lacks dsos.val has id) := by
   unfold settled_metadata at ran
   replace ran := show Std.bind _ _ = ok out from ran
-  obtain ⟨list,pick,ran⟩ := passed ran
+  obtain ⟨list,pick,ran⟩ := step_of ran
   -- Bald takes the whole list, or leaves out the first `n` libraries. Then it isn't bound to one of these, or that one is also among the others.
   have choice : list = retained ∨ list.val = retained.val.drop n.val ∧
       ((∃ id ∈ list.val, Bound source id) ∨ ∀ id ∈ retained.val.take n.val, ¬ Bound source id) := by
@@ -372,22 +368,22 @@ theorem settles {dsos : Slice (SharedObject (σ := σ))} {g : Global (σ := σ)}
     · rw [ite_eq_right (by simp [zero])] at pick
       exact .inl (ParseRun.same pick).symm
     rw [ite_eq_left (by simpa using zero)] at pick
-    obtain ⟨⟨front,rest⟩,cut,pick⟩ := passed pick
+    obtain ⟨⟨front,rest⟩,cut,pick⟩ := step_of pick
     have parts : front.val = retained.val.take n.val ∧ rest.val = retained.val.drop n.val := by
       unfold core.slice.Slice.split_at at cut
       rw [dite_eq_left (show n ≤ retained.length by simpa using short)] at cut
       cases ParseRun.same cut
       exact ⟨by rw [Slice.from_val,List.splitAt_eq],by rw [Slice.from_val,List.splitAt_eq]⟩
     simp only [is] at pick
-    obtain ⟨b,there,pick⟩ := passed pick
+    obtain ⟨b,there,pick⟩ := step_of pick
     cases b with
     | true => exact .inl (ParseRun.same pick).symm
     | false =>
       cases ParseRun.same pick
       refine .inr ⟨parts.2,?_⟩
       rw [← parts.1]
-      obtain ⟨o,own,there⟩ := passed there
-      obtain ⟨b,asks,there⟩ := passed there
+      obtain ⟨o,own,there⟩ := step_of there
+      obtain ⟨b,asks,there⟩ := step_of there
       cases b with
       | true => cases ParseRun.same there
       | false =>
@@ -424,27 +420,26 @@ theorem settles {dsos : Slice (SharedObject (σ := σ))} {g : Global (σ := σ)}
       exact run
   simp only [is] at ran
   cases reordered with
-  | false => exact settled inside few is named search (order rfl) bound (chosen ran)
+  | false => exact .inr ⟨chosen ran,.inl rfl⟩
   | true =>
-    obtain ⟨b,dynamic,ran⟩ := passed ran
+    obtain ⟨b,dynamic,ran⟩ := step_of ran
     cases ParseRun.same (show ok true = ok b from dynamic)
-    obtain ⟨i,start,ran⟩ := passed ran
+    obtain ⟨i,start,ran⟩ := step_of ran
     cases ParseRun.same (show ok _ = ok i from start)
-    obtain ⟨i,maps,ran⟩ := passed ran
+    obtain ⟨i,maps,ran⟩ := step_of ran
     cases ParseRun.same (show ok _ = ok i from maps)
-    obtain ⟨t,again,ran⟩ := passed ran
+    obtain ⟨t,again,ran⟩ := step_of ran
     cases ParseRun.same (named.symm.trans again)
-    obtain ⟨o,found,ran⟩ := passed ran
+    obtain ⟨o,found,ran⟩ := step_of ran
     cases ParseRun.same ((first_exact (fun id mem => inside id (within id mem)) search
       settled_metadata.closure_1.Insts.CoreOpsFunctionFnMutTupleShared5DsoIdPairDsoIdShared6SharedObject (fun _ => rfl)).symm.trans found)
     cases which : named_in dsos has list.val with
     | some r =>
-      refine choose_takes inside few (g := g) (text := text) (same.symm.trans ?_)
+      refine .inl (choose_takes inside few (g := g) (text := text) (same.symm.trans ?_))
       unfold choose_
       rw [which] at ran ⊢
       exact ran
     | none =>
-      -- No library that is left has the name, so the one that the import was bound to is gone.
       rw [which] at ran
       have none_ := named_place (dsos := dsos) (has := has) (ids := list.val)
       rw [which] at none_
@@ -456,16 +451,92 @@ theorem settles {dsos : Slice (SharedObject (σ := σ))} {g : Global (σ := σ)}
           rcases List.mem_append.mp mem with one | two
           · exact idle.lacks id one
           · exact none_ id (by rw [rest]; exact two)
-      refine (reselected inside few is named search (chosen ran)).2 fun id mem yes => ?_
-      obtain ⟨id',u,d,own',lib,has_,_⟩ := bound
-      have : id = id' := UScalar.eq_of_val_eq (show place id = place id' by unfold Bound at yes own'; omega)
-      subst this
-      rw [gone id mem u lib] at has_
-      cases has_
+      exact .inr ⟨chosen ran,.inr gone⟩
+
+/-- **The library of an import after `--as-needed`**, as `effective_dynamic` asks for it. The import was bound to the first library of the link that has the name.
+Now it goes to the first one that has it among those that are left, in the order in which they are loaded. Bald may leave out the first `n` of them, of which
+`skipped` in [MentionedLibraries](MentionedLibraries.lean) speaks. Unless `reordered` is set, those that are left have to be in the order of the link. -/
+theorem settles {dsos : Slice (SharedObject (σ := σ))} {g : Global (σ := σ)} {retained : Slice DsoId} {reordered : Bool} {n : Std.Usize} {text source kind size weak out}
+    {has : SharedObject (σ := σ) → Option DsoSym} (inside : ∀ id ∈ retained.val, place id < dsos.val.length) (few : dsos.val.length < 2^32)
+    (is : g.def = .Dynamic source kind size weak) (named : bald_resolve_types.Global.impl.name g = ok text) (search : Searches dsos.val text has)
+    (short : n.val ≤ retained.val.length) (idle : Idle dsos text has (retained.val.take n.val) (retained.val.drop n.val))
+    (order : reordered = false → retained.val.Pairwise fun a b => place a < place b)
+    (bound : ∃ id u d, Bound source id ∧ dsos.val[place id]? = some u ∧ has u = some d ∧ (kind,size) = (importType d,d.size) ∧
+      ∀ x : DsoId, place x < place id → Lacks dsos.val has x)
+    (ran : settled_metadata dsos g (retained,reordered) n false = ok out) : Takes dsos.val has retained.val out := by
+  rcases reduced inside few is named search short idle ran with done_ | ⟨run,same | gone⟩
+  · exact done_
+  · exact settled inside few is named search (order same) bound run
+  · -- No library that is left has the name, so the one that the import was bound to is gone.
+    refine (reselected inside few is named search run).2 fun id mem yes => ?_
+    obtain ⟨id',u,d,own',lib,has_,_⟩ := bound
+    have : id = id' := UScalar.eq_of_val_eq (show place id = place id' by unfold Bound at yes own'; omega)
+    subst this
+    rw [gone id mem u lib] at has_
+    cases has_
+
+/-- An import that no library defined when names were bound: it goes to the first library that is left and has the name, too,
+or stays open. In a shared library, such a name may already be an import from no library. -/
+theorem settles_open {dsos : Slice (SharedObject (σ := σ))} {g : Global (σ := σ)} {retained : Slice DsoId} {reordered : Bool} {n : Std.Usize} {text out}
+    {has : SharedObject (σ := σ) → Option DsoSym} (inside : ∀ id ∈ retained.val, place id < dsos.val.length) (few : dsos.val.length < 2^32)
+    (is : g.def = .WeakUndef ∨ g.def = .DeferredUndef ∨ ∃ source kind size weak, g.def = .Dynamic source kind size weak ∧ ∀ id, ¬ Bound source id) (named : bald_resolve_types.Global.impl.name g = ok text) (search : Searches dsos.val text has)
+    (short : n.val ≤ retained.val.length) (idle : Idle dsos text has (retained.val.take n.val) (retained.val.drop n.val))
+    (ran : settled_metadata dsos g (retained,reordered) n false = ok out) : Takes dsos.val has retained.val out := by
+  rw [← or_assoc] at is
+  rcases is with is | ⟨source,kind,size,weak,is,free⟩
+  swap
+  · rcases reduced inside few is named search short idle ran with done_ | ⟨run,_⟩
+    · exact done_
+    · exact (reselected inside few is named search run).2 fun id _ => free id
+  have split_ : retained.val = retained.val.take n.val ++ retained.val.drop n.val := (List.take_append_drop _ _).symm
+  unfold settled_metadata at ran
+  replace ran := show Std.bind _ _ = ok out from ran
+  obtain ⟨list,pick,ran⟩ := step_of ran
+  have choice : list = retained ∨ list.val = retained.val.drop n.val := by
+    by_cases zero : n = 0#usize
+    · rw [ite_eq_right (by simp [zero])] at pick
+      exact .inl (ParseRun.same pick).symm
+    rw [ite_eq_left (by simpa using zero)] at pick
+    obtain ⟨⟨front,rest⟩,cut,pick⟩ := step_of pick
+    have parts : rest.val = retained.val.drop n.val := by
+      unfold core.slice.Slice.split_at at cut
+      rw [dite_eq_left (show n ≤ retained.length by simpa using short)] at cut
+      cases ParseRun.same cut
+      rw [Slice.from_val,List.splitAt_eq]
+    obtain ⟨b,_,pick⟩ := step_of pick
+    cases b with
+    | true => exact .inl (ParseRun.same pick).symm
+    | false => exact .inr (by rw [← ParseRun.same pick]; exact parts)
+  have within : ∀ id ∈ list.val, id ∈ retained.val := by
+    rcases choice with rfl | rest
+    · exact fun _ h => h
+    · rw [rest]; exact fun _ h => List.mem_of_mem_drop h
+  have same : choose_ dsos g text has list.val = choose_ dsos g text has retained.val := by
+    rcases choice with rfl | rest
+    · rfl
+    · conv_rhs => rw [split_]
+      rw [rest]
+      exact (choose_same idle).symm
+  have plain : search_ dsos g list = ok out := by
+    rcases is with is | is <;> simp only [is] at ran
+    all_goals
+      have run : selected_metadata dsos g list false = ok out := by
+        cases reordered with
+        | false => exact ran
+        | true =>
+          obtain ⟨b,no,ran⟩ := step_of ran
+          cases ParseRun.same (show ok false = ok b from no)
+          exact ran
+      unfold selected_metadata at run
+      rw [is] at run
+      exact run
+  rw [search_exact (fun id mem => inside id (within id mem)) named search,same] at plain
+  exact choose_takes inside few plain
 
 #print axioms search_exact
 #print axioms choose_same
 #print axioms skipping
 #print axioms choose_takes
 #print axioms settles
+#print axioms settles_open
 end bald_dso_selection_policy

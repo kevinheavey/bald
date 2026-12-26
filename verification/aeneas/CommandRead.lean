@@ -176,11 +176,12 @@ theorem read_value {w : String} {o} (h : (w,o) ∈ operands) :
     ∃ n, ∀ (s : State) (x : String) (rest : List String), parse s (w::x::rest) = wanted o (noted s n) x >>= (parse · rest) := by
   simp only [operands,List.mem_cons,Prod.mk.injEq,List.not_mem_nil,or_false] at h
   obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ |
-    ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := h
+    ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := h
   · joined "undefined"
   · apart "undefined"
   · apart "dynamic-linker"
   · apart "dynamic-linker"
+  · joined "I"
   · joined "output"
   · apart "output"
   · joined "entry"
@@ -356,19 +357,45 @@ theorem read_machine {w : String} {arch bare} (known : (w,arch,bare) ∈ Command
   simp only [apply,all _ known]
   rfl
 
-/-- The reference ignores the levels of `-O`. In GNU mode, Bald also merges strings after `-O0`. -/
-def levels : List String := ["-O0","-O1","-O2","-O3"]
+/-- No long name starts with this letter. -/
+theorem no_level (x : String) : longName ("-O" ++ x) = none := by
+  have raw : (("-O" ++ x).drop 1).toString = "O" ++ x := String.toList_inj.mp (by simp)
+  obtain ⟨r,front⟩ : ∃ r, (cut ("O" ++ x)).1 = "O" ++ r := by
+    refine ⟨String.ofList (x.toList.takeWhile (· != '=')),?_⟩
+    apply String.toList_inj.mp
+    unfold cut
+    split <;> simp [show "O".toList = ['O'] from rfl]
+  have all : ∀ n ∈ misread ++ ["orphan-handling","out-implib"], n.toList.head? ≠ some 'O' := by decide +kernel
+  have no : ∀ n ∈ misread ++ ["orphan-handling","out-implib"], "O" ++ r ≠ n := by
+    intro n m e
+    exact all n m (by rw [← e,String.toList_append]; rfl)
+  have m1 : misread.contains ("O" ++ r) = false := by
+    simpa using fun m => no _ (List.mem_append_left _ m) rfl
+  have m2 : ["orphan-handling","out-implib"].contains ("O" ++ r) = false := by
+    simpa using ⟨no _ (by simp),no _ (by simp)⟩
+  have start : ("O" ++ r).startsWith "O" = true := by simp
+  have two : ("-O" ++ x).startsWith "--" = false := by simp [show "-O".toList = ['-','O'] from rfl,show "--".toList = ['-','-'] from rfl]
+  simp only [longName,raw,front,m1,m2,attaches,two,List.any_cons,start]
+  simp
 
-theorem read_level {w : String} (h : w ∈ levels) (s : State) (rest : List String) : parse s (w::rest) = parse s rest := by
-  simp only [levels,List.mem_cons,List.not_mem_nil,or_false] at h
-  have plain : longName w = none ∧ (!w.startsWith "-" || w == "-") = false ∧ shortNullary.lookup w = none ∧
-      w.startsWith "-O" = true ∧ w ≠ "--" := by
-    rcases h with rfl | rfl | rfl | rfl <;> decide +kernel
-  obtain ⟨l,d,c,o,ne⟩ := plain
+/-- The reference only reads the number after `-O`. In GNU mode, Bald also merges strings after `-O0`. -/
+theorem read_level {x : String} {n : Nat} (number : numeral x = .ok n) (s : State) (rest : List String) : parse s (("-O" ++ x)::rest) = parse s rest := by
+  have one : ("-O" ++ x).startsWith "-" = true := by simp [show "-O".toList = ['-','O'] from rfl,show "-".toList = ['-'] from rfl]
+  have o : ("-O" ++ x).startsWith "-O" = true := by simp
+  have second : ∀ t ∈ ["-","--"] ++ shortNullary.map (·.1), t.toList[1]? ≠ some 'O' := by decide +kernel
+  have no : ∀ t ∈ ["-","--"] ++ shortNullary.map (·.1), "-O" ++ x ≠ t := by
+    intro t m e
+    exact second t m (by rw [← e,String.toList_append]; rfl)
+  have c : shortNullary.lookup ("-O" ++ x) = none := by
+    rw [List.lookup_eq_none_iff]
+    intro r m
+    simpa using no _ (List.mem_append_right _ (List.mem_map_of_mem m))
+  have rest_ : (("-O" ++ x).drop 2).toString = x := String.toList_inj.mp (by simp [show "-O".toList = ['-','O'] from rfl])
+  have go {α β : Type} (x : α) (f : α → LinkObjects.ResultOf β) : (Except.ok x >>= f) = f x := rfl
   rw [parse]
-  · simp only [l,d,c,o]
+  · simp only [no_level,one,beq_eq_false_iff_ne.mpr (no "-" (by simp)),c,o,rest_,number,go]
     simp
-  · exact ne
+  · exact no _ (by simp)
 
 theorem read_plugin (s : State) (x : String) (rest : List String) :
     parse s ("-plugin"::x::rest) = parse (noted s "plugin") rest :=

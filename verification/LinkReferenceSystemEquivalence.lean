@@ -20,7 +20,7 @@ open Command SystemLink SystemLink.Meaning
 /-- A command that the claim is about, and the job that it describes: one that the system stages take, with options that
 both linkers know and GNU ld's rules. With --icf each linker chooses which functions share their code. -/
 inductive Hands (files : Files) (args : List String) : Job → Prop
-  | intro {words s} : (CoreLink.Command.expand .gnu 16 args : Snapshot _).run files = .ok words → levels words → plugins words →
+  | intro {words s} : (CoreLink.Command.expand .gnu 16 args : Snapshot _).run files = .ok words → plugins words →
       (interpret args : Snapshot State).run files = .ok s → (∀ o ∈ s.job.given, o ∉ unshared) → s.job.finish.icf = none →
       s.job.options.flavor ≠ some .lld →
       (s.job.kind ≠ .executable ∨ (System.suits s.job : Snapshot Bool).run files = .ok true) → Hands files args s.job
@@ -44,22 +44,38 @@ inductive Clashes (files : Files) (args : List String) : Prop
 /-- The last stage adds symbols and debug information behind the program, moves the section headers and fills in the build ID. -/
 def Shows (p : Selection) (b : ByteArray) : Prop := ∃ own, LinkFinish.Extends own b ∧ Means p own
 
+/-- A relocation of a section that is not loaded uses the symbol of a mergeable section for a place outside of it. The size counts without compression.
+An addend is the number in its 64 bits here, so one before the section is a large one. -/
+def Strays (b : ByteArray) (f : Relr.Elf.Objects.FileInfo) : Prop :=
+  ∃ r ∈ f.sections, r.relocations = true ∧ ∃ s, f.sections[r.info]? = some s ∧ s.flags &&& 2 = 0 ∧
+    ∃ rs, (r.kind = 4 ∧ rs = (List.range (r.size/24)).map (fun i => StaticRelocations.row b (r.start+24*i)) ∨ StaticRelocations.records b f r = .ok rs) ∧
+    ∃ x ∈ rs, ∃ t, f.symbols[x.symbol]? = some t ∧ t.kind = 3 ∧ ∃ m, f.sections[t.sect]? = some m ∧ m.flags &&& 0x10 ≠ 0 ∧
+    ∃ w, (if packed (filled b m (label b f m)) then LinkFinish.expand (filled b m (label b f m)) else .ok (filled b m (label b f m))) = .ok w ∧
+      w.size < x.addend
+
 /-- Bald refuses some programs that the reference links. This says which. -/
 inductive Excused (p : Selection) : Prop
   /-- The reference ignores faults in tables that it does not need. -/
   | damaged {f} : f ∈ p.link.source.files → f.bytes.size ≠ 0 → Unfit f.bytes → Excused p
-  /-- A field of less than 32 bits refers to another section. Linkers order these differently, so one can reach it and another not. -/
+  /-- A field of less than 32 bits refers to another section, or says how far a fixed address is. Linkers order sections differently, so one can reach
+  it and another not. The value of a fixed address itself depends on no layout. -/
   | narrow {a r rule} : a ∈ p.atoms → r ∈ a.data.relocs → p.options.machine.rule r.code = some rule → 0 < rule.width → rule.width < 4 →
-      rule.value ≠ .size → (∀ off, p.link.place (p.link.key a.file r.symbol) ≠ .inside a.file a.data.index off) → Excused p
+      (∀ off, p.link.place (p.link.key a.file r.symbol) ≠ .inside a.file a.data.index off) →
+      (rule.value = .address → p.link.place (p.link.key a.file r.symbol) ≠ .missing ∧ ∀ v, p.link.place (p.link.key a.file r.symbol) ≠ .absolute v) →
+      Excused p
   /-- Code and unwind records reach 2 GiB, and each merged string can need padding of its own. -/
   | large : 2^30 ≤ (p.atoms.toList.map fun a => a.data.size * (if Case.mergeable a.data then a.data.align else 1) + a.data.align).sum → Excused p
-  /-- A mergeable section that cannot be merged: a writable one, or strings of which the last has no end. -/
-  | mergeable {a} : a ∈ p.atoms → Case.mergeable a.data = true → a.data.writes = true ∨
-      a.data.flags &&& 0x20 ≠ 0 ∧ Case.stringSize a.data.data (a.data.size-1) (max a.data.stride 1) = none → Excused p
-  /-- A reference to a place outside of a mergeable section. -/
+  /-- A mergeable section that cannot be merged: a writable one, or strings of which the last has no end. Only LLD refuses these, and Bald as LLD. -/
+  | mergeable {a} : p.options.lazy = true → a ∈ p.atoms → Case.mergeable a.data = true → a.data.writes = true ∨
+      a.data.flags &&& 0x20 ≠ 0 ∧ a.data.size ≠ 0 ∧ Case.stringSize a.data.data (a.data.size-1) (max a.data.stride 1) = none → Excused p
+  /-- A place outside of a mergeable section, by the symbol of the section. GNU ld says so too, but goes on and uses the end of the section. With another
+  symbol, the entry is the one at the symbol. -/
   | outside {a r b off} : a ∈ p.atoms → r ∈ a.data.relocs → b ∈ p.atoms → Case.mergeable b.data = true →
       p.link.place (p.link.key a.file r.symbol) = .inside b.file b.data.index off →
-      (off + r.addend + 4 < 0 ∨ b.data.size < off + r.addend) → Excused p
+      p.link.source.files[a.file]!.symbols[r.symbol]!.kind = 3 →
+      (off + r.addend < 0 ∨ b.data.size < off + r.addend) → Excused p
+  /-- The same between two sections that are not loaded, such as `.debug_info` and `.debug_str`. -/
+  | stray {f b} : f ∈ p.link.source.files → Relr.Elf.Objects.readInfoAs 8 1 f.bytes = .ok b → Strays f.bytes b → Excused p
   /-- Bald counts sections, relocations, names and what it makes for them in 32 bits. -/
   | many : 2^31 ≤ p.atoms.size + (p.atoms.toList.map (·.data.relocs.size)).sum + p.link.source.globals.size → Excused p
   /-- The copies of all variables of libraries would not fit into memory. -/
@@ -189,7 +205,7 @@ private theorem reference_steps {files : Files} {args : List String} {j : Job} {
     (ok : reference files args = some b) :
     ∃ x stage notes own, (System.plan j : Snapshot _).run files = .ok (x,stage,notes) ∧
       SystemLink.Meaning.emit x notes.named = .ok own ∧ LinkFinish.Extends own b := by
-  obtain ⟨_,_,_,read,shared,_,_,route⟩ := hands
+  obtain ⟨_,_,read,shared,_,_,route⟩ := hands
   have ok : (Command.link args : Snapshot ByteArray).run files = .ok b := by
     unfold reference at ok
     cases h : (Command.link args : Snapshot ByteArray).run files with
@@ -210,7 +226,7 @@ private theorem reference_steps {files : Files} {args : List String} {j : Job} {
   exact ⟨x,stage,notes,own,plan,fresh,LinkFinish.Stage.run_extends ran⟩
 
 private theorem Hands.whole {files : Files} {args : List String} {j : Job} (h : Hands files args j) : j.finish.icf = none := by
-  obtain ⟨_,_,_,_,_,whole,_,_⟩ := h; exact whole
+  obtain ⟨_,_,_,_,whole,_,_⟩ := h; exact whole
 
 theorem reference_shows {files : Files} {args : List String} {p : Selection} {b : ByteArray} (asks : AsksSystem files args p)
     (ok : reference files args = some b) : Shows p b := by

@@ -56,7 +56,7 @@ Details that differ from GNU ld or LLD:
 - `-w` allows undefined names and several definitions of a name, as in GNU ld. The other errors that GNU ld then hides, such as an
   overflow of a relocation, are still errors here.
 - `--defsym` takes a number, a symbol, or a symbol plus or minus a number. Other
-  expressions are an error. The target has to be defined in an object.
+  expressions are an error. The target has to be defined in an object. Names have letters, digits, `_`, `.` and `$`.
 - `--version-script`, `--dynamic-list` and `--export-dynamic-symbol-list` read names
   and glob patterns. [Patterns in `extern "C++"`](#patterns-for-c-names) match the C++ spelling of a name, in GNU mode.
 - `-T` works for [every kind of output](system-link.md#placement-scripts). Outside of freestanding

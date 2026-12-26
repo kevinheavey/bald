@@ -4,7 +4,7 @@
 programs that a dynamic loader starts and to shared libraries, for x86-64. The description of the program's own sections stays the same:
 contents, access, constructors, unwinding. New are the names that another file can define.
 
-It reaches 1,501 lines of code and 484 of comments, static programs included.
+It reaches 1,534 lines of code and 497 of comments, static programs included.
 
 **It is tested, not proved.** No theorem says yet that the [detailed description](link-claim.md) implies it or that its checker is sound. What is proved so far:
 
@@ -31,8 +31,15 @@ It reaches 1,501 lines of code and 484 of comments, static programs included.
 - [ShortLibraryProofs](../verification/ShortLibraryProofs.lean): both descriptions read the same names and versions from a library of the link (`library_same`). The Lean linker goes by the section
   headers and the short description by the dynamic section, so `Directed` says that these agree.
 - [ShortMarksProofs](../verification/ShortMarksProofs.lean): the Lean linker takes a name for one that has to exist exactly if a symbol of an object, the command or a library says so.
+- [ShortOfferProofs](../verification/ShortOfferProofs.lean): a library defines the same names for a link in both descriptions, and asks for the same ones (`library_offers`, `library_asks`).
+- [ShortSupplierProofs](../verification/ShortSupplierProofs.lean): a name that no object defines comes from the same library in both, the first one that has it, and from the same symbol there (`supplied_same`).
+- [ShortNamedProofs](../verification/ShortNamedProofs.lean): the file asks the loader for the name and version of the library's definition (`requested_library`).
+- [ShortInsistProofs](../verification/ShortInsistProofs.lean): where the Lean linker takes a name for one that has to exist, a symbol of an object insists on it, or the command (`firm_from`).
+  A name and version that the detailed description finds in a library, the short one finds, too (`given_supplied`), and a late call that only a library wants is `Idle` (`late_idle`).
+  Together these give the clause `names` for a row that the file doesn't define (`names_row`), except that no input insists on what a weak row asks for.
+- [ShortSeenProofs](../verification/ShortSeenProofs.lean): both give a name the same visibility, the strictest one that any object asks for (`seen_same`).
 
-Still open are the step from these names to the symbols of the objects, the exported names as a whole, copies, and the step from there to `runs`.
+Still open are the rest of the clause `names`, the exported names as a whole, copies, and the step from there to `runs`.
 
 The work on the proof shows where the detailed description is too weak. It accepted these files, which glibc 2.39 can't run or runs wrongly:
 
@@ -47,9 +54,15 @@ The work on the proof shows where the detailed description is too weak. It accep
 - a program that moves and has no PT_PHDR: glibc takes the load address from there;
 - any address in code for an optional name that nothing defines, in a program with a loader;
 - the row of a copied variable, or of a function with an address in the program, that is local, hidden or of an unknown binding: glibc skips it, so the library uses its own;
-- an address of a function that comes from an entry for calls (R_X86_64_JUMP_SLOT): glibc then skips the address that the program gives the function.
+- an address of a function that comes from an entry for calls (R_X86_64_JUMP_SLOT): glibc then skips the address that the program gives the function;
+- a name that the file asks for, if the number of its version has the mark for hidden ones: glibc ignores the mark, and the detailed description then sees no version;
+- an entry that nothing uses, if the loader can't find its name although the file insists on it: a library has the version, but not for this name; only an older, hidden version of the name
+  exists; or no file of the command has the name, and a library only needs it once it calls it.
 
-The detailed description refuses them all now. The short one accepted one kind that the detailed one refuses: a hidden version for a copied variable or for a function
+The detailed description refuses all of these now. It also refused right files: one object has a weak reference to an old version `f@P1`, and another needs the default
+one of `f`. All linkers then write a weak row for `f@P1`, which it now accepts.
+The part `faults` has files for each kind of unused entry that the clause `names` accepts, and glibc opens them.
+The short description accepted one kind that the detailed one refuses: a hidden version for a copied variable or for a function
 with an address in the program, which a library that asks without a version doesn't find.
 [short_against_detailed.py](../verification/short_against_detailed.py) gives damaged files to both checkers and lists those that only the short description refuses.
 Some of these are no gaps: the short checker also compares sections that nothing refers to, which both texts let a linker leave out. The short text is stricter
@@ -65,7 +78,8 @@ So the description needs no rule of its own for newer libraries, `LD_PRELOAD`, a
 all processes with other files, or with the files in another order.
 
 A claim about every such process would say nothing if there were none. The clause `names` prevents that: the file can only insist on a name that a library of the
-command or the file itself has, or that a shared library leaves to the program that loads it. The checker also looks at the process of the file and the command's own
+command or the file itself has, or that a shared library leaves to the program that loads it. There is one exception (`Idle`): GNU ld can keep a late call that no code uses any more, for a name
+that only a library needs. The program runs without it unless the loader looks for all names at the start. The checker also looks at the process of the file and the command's own
 libraries, and tests that everything is found there.
 
 ## In plain words
@@ -150,6 +164,11 @@ The parts `loader`, `options`, `languages`, `faults`, `bytes` and `random` of [s
 - **Other processes:** the same holds with a preloaded file that replaces functions and variables, and for a plugin that the program loads itself.
 - **Faults:** 45 kinds of damage are refused, at the placement of the good file. For each clause about the file, at least one damaged file is refused by it alone. The test checks that.
 - **Random bytes:** a program and a library are copied with one byte changed in what the loader reads. Each copy that the description accepts runs like the original, with late and with immediate binding.
+- **LLD's rules:** `part_lazy` judges 900 random commands by LLD's rules, and C++ programs and a library from `g++`. Each file that LLD 23, Bald in LLD mode and the Lean linker make is
+  right, or the test names the reason: a fault or limit in this document. `part_missing` compares what the three do with a missing weak name: it is zero in a program that is
+  linked without any library, and otherwise the loader looks for it. The Lean linker doesn't follow LLD's `-pie -z dynamic-undefined-weak` without a library, which leaves the name to the loader (`Plan.exempt`).
+  `part_named` has the visibility of `--defsym x=y`, which only GNU ld takes from `y`, COMMON storage for a variable that a library has too, and the binding of `__wrap_f`.
+  `part_renamed` has 800 random commands with `--wrap` and libraries. All 274 files of the Lean linker are right, and so are 286 of Bald and 154 of LLD. The test names the reason for each of the others.
 - **Random links:** 300 commands for GNU ld with small objects, libraries, versions, visibility, weak and COMMON names, archives and options that change exports. GNU ld links 141 of them. The description
   accepts 97 files, has no meaning for the options of 34, and refuses 10 because of the faults of GNU ld below.
 - **Real links, by hand:** the commands of the two surveys in [link_reference_covered.py](../verification/link_reference_covered.py), in C, C++, Rust and Go. With GNU ld, the description accepts 278 of
@@ -178,8 +197,20 @@ The description refuses these files, since a program can go wrong:
 - **GNU ld 2.42, an empty entry for a late call.** Some links leave an entry of kind R_X86_64_NONE in DT_JMPREL. With late binding, glibc stops the program at its start ("unexpected PLT reloc type 0x00").
 - **GNU ld 2.42, `--defsym x=y+4`.** It exports `x` as a fixed number (SHN_ABS), so other files don't find it where the program was moved. Bald [differs on purpose](compatibility.md#dynamic-linking-and-symbols).
 - **GNU ld 2.42, `__tls_get_addr`.** It can stay in the symbol table as a name that the loader has to find, although nothing uses it any more.
-- **LLD 18, COMMON variables.** If an object has `int v;` in COMMON storage and a library has `v` with a value, LLD keeps the storage of the object. GNU ld, Bald and the Lean linker take the variable of
-  the library, and so does the description.
+- **LLD, COMMON variables.** If an object has `int v;` in COMMON storage and a library has `v` with a value, LLD keeps the storage of the object, which then starts at zero and has at least the size of the
+  library's variable. GNU ld and mold take the variable of the library, and [so does Bald](compatibility.md), also in LLD mode: LLD's way is its bug [#73693](https://github.com/llvm/llvm-project/issues/73693).
+  The description and the Lean linker do as Bald, so the description refuses LLD's file.
+
+- **LLD 23, a loader without a dynamic section.** With `--dynamic-linker` but no library, LLD names the loader and writes no dynamic section. glibc's loader crashes with such a program.
+
+With LLD's rules the description also refuses some right files:
+
+- With `--wrap f`, LLD doesn't export `__real_f`, even if a file defines it. It can also load an archive member for `f` or `__real_f` that nothing refers to in the end. Bald does neither.
+- With `--wrap f`, LLD doesn't export COMMON storage for `f`, unless a file refers to `__real_f`. It exports every other definition of `f`. The description, Bald and the Lean linker export this one too.
+- LLD reads the names of a library one by one. If the library needs a name that an archive before it has, LLD loads this member at once, before it knows what the library defines itself. So it can load more
+  members than the description, which takes the library as a whole. The Lean linker does the same as the description.
+- For LLD, a hidden reference takes nothing from a library, so a later archive can still supply the name. The description and the Lean linker don't load that member.
+- If two sections with equal contents are never referred to, the checker can't tell them apart, and finds "overlapping sections". That can happen with GNU ld's rules too.
 
 Bald had one fault of this kind, which the survey found in static Rust programs: in GNU mode, two names of one indirect function could have different addresses at a fixed address, if code called one of them. All
 names have one address now. GNU ld and LLD still give them two if code computes the addresses without the GOT, or if data holds them, so the description refuses such files. The same holds if code takes the address of one name and the file exports another, and with GNU ld if code only calls it. (LLD then keeps the resolver's answer for both, which is right.) glibc doesn't start such a program if a library asks for the other one.

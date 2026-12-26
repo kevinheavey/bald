@@ -8,6 +8,8 @@ use bald_error::InternalErrorExt as _;
 use bald_got_key::{GotEntry, GotTarget};
 use bald_input_origins as origins;
 use bald_input_types::{FileId, FileRef, GlobalId, InputSectionId, InputSymbolId, SymbolId};
+use bald_iplt_table::Igot;
+use bald_layout_merge_types::OutputSectionId;
 use bald_layout_placement::{MERGE_SEC, legacy};
 use bald_layout_types::GlobalSet;
 use bald_output_dyn_records::context::{RelocationInfo, RelocationLayout};
@@ -34,22 +36,20 @@ pub fn write_iplt(out: &mut ImageMut<'_>, layout: RelocationLayout<'_, '_>, dyna
     if rela_plt.is_nobits() {
         return Ok(());
     }
-    let word_size =
-        if layout.arch == Arch::Ppc64V1 { bald_elf_ppc64::V1_DESCRIPTOR } else { layout.arch.got_entry_size() };
     let stride = layout.arch.reloc_entry_size();
-    let igot = &layout.outsecs[ifunc_sections.igot];
+    let igot = igot(layout, ifunc_sections.igot);
     let mut offset = (rela_plt.offset
         + (dynamic.plt_symbol_count as u64 + dynamic.tlsdesc.map_or(0, |plan| plan.count)) * stride)
         .get() as usize;
     for (index, &resolver) in layout.iplt_resolvers.iter().enumerate() {
-        let relocation = Rela {
-            r_offset: igot.addr + index as u64 * word_size,
-            r_info: r_irelative(layout.arch) as u64,
-            r_addend: resolver as i64,
-        };
-        layout.put(out, &mut offset, relocation)?;
+        layout.put(out, &mut offset, igot.record(index, r_irelative(layout.arch), resolver))?;
     }
     Ok(())
+}
+
+fn igot(layout: RelocationLayout<'_, '_>, section: OutputSectionId) -> Igot {
+    let word = if layout.arch == Arch::Ppc64V1 { bald_elf_ppc64::V1_DESCRIPTOR } else { layout.arch.got_entry_size() };
+    Igot { address: layout.outsecs[section].addr, word }
 }
 
 pub fn write_dynamic<'link>(
@@ -326,7 +326,6 @@ fn write_imports_and_ifuncs(
     Ok(())
 }
 
-#[expect(clippy::wildcard_enum_match_arm)]
 fn write_ifunc_records(
     out: &mut ImageMut<'_>,
     files: &[FileRef],
@@ -339,22 +338,9 @@ fn write_ifunc_records(
     if !layout.iplt_resolvers.is_empty()
         && let Some(ifunc_sections) = layout.ifunc_sections.filter(|sections| sections.in_rela_dyn)
     {
-        let igot = &layout.outsecs[ifunc_sections.igot];
-        // An ELFv1 slot is a descriptor (`R_PPC64_JMP_IREL`).
-        let word_size = match layout.arch {
-            Arch::Ppc64V1 => bald_elf_ppc64::V1_DESCRIPTOR,
-            _ => layout.arch.got_entry_size(),
-        };
+        let igot = igot(layout, ifunc_sections.igot);
         for (index, &resolver) in layout.iplt_resolvers.iter().enumerate() {
-            layout.put(
-                out,
-                offset,
-                Rela {
-                    r_offset: igot.addr + index as u64 * word_size,
-                    r_info: r_irelative(layout.arch) as u64,
-                    r_addend: resolver as i64,
-                },
-            )?;
+            layout.put(out, offset, igot.record(index, r_irelative(layout.arch), resolver))?;
         }
     }
     if layout.arch == Arch::Ppc64V1 || layout.arch == Arch::Ppc32 && !layout.iplt.resolver_words.is_empty() {

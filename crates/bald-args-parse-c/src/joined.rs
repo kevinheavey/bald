@@ -71,6 +71,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         s if s.starts_with("-dynamic-linker=") => {
             layout.dynamic_linker = s["-dynamic-linker=".len()..].to_string();
             layout.dynamic_linker_given = true;
+            layout.dynamic_linker_long = true;
         }
         s if state.common.gold_or_mold && s.starts_with("-output=") => {
             state.common.args.output = state.input.native_argv.output(&s[8..]).map_err(anyhow::Error::msg)?;
@@ -126,7 +127,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         }
         s if s.starts_with("--undefined=") => dynamic.undefined.push(s["--undefined=".len()..].into()),
         s if s.starts_with("--exclude-libs=") => {
-            dynamic.exclude_libs.extend(s["--exclude-libs=".len()..].split([',', ':']).map(str::to_string));
+            bald_args_words::list::exclude(&s["--exclude-libs=".len()..], &mut dynamic.exclude_libs);
         }
         s if s.starts_with("--defsym=") => push_defsym(
             state.elf_dynamic,
