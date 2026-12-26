@@ -195,7 +195,40 @@ bytes and compare program output with the mold link before timing.
 
 The pipeline needs at least eight workers, section GC and enough lazy
 archive data. The million-line case traded about 3% more CPU time for
-8% less elapsed time. The ordinary four-worker link stays on its old path.
+8% less elapsed time. The ordinary four-worker link skips this pipeline.
+
+### Keeping a small compiler link on one cache
+
+Pomar asks for four linker workers on the stock case. On an idle Ryzen 9
+7950X3D, those workers can end up on different dies. The automatic route
+already tries to keep a small link on the larger L3. A smaller explicit
+thread request had skipped that placement.
+
+For one-shot Linux x86-64 ELF links that pass the small dynamic input
+estimate, try the same placement before starting the deferred pool.
+Keep the requested width. Require 2–8 workers, at least 24 usable CPUs,
+at least four usable CPUs per worker and no jobserver. The existing
+placement checks require a quiet host and a cache domain with at least
+half the allowed CPUs. Probing on a single cache cost 1–2% in trials
+with eight cores, with and without SMT.
+
+Median ms through process exit on that host with all 32 CPUs available.
+Compare release `bald-elf` at `78c4c004f1` with just this change, four
+workers, same fresh-output protocol as above without `--stats`. The C
+and C++ cases print a greeting and use the system driver's link arguments.
+
+| Input | Pairs | Elapsed before | After | CPU before | After |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Pomar stock 50,000 | 72 | 6.60 | 5.02 | 17.67 | 13.60 |
+| Pomar stock 1,000,000 | 72 | 6.63 | 5.01 | 17.82 | 13.66 |
+| C | 88 | 4.07 | 3.21 | 9.26 | 7.59 |
+| C++ | 88 | 5.05 | 3.87 | 12.09 | 9.50 |
+| C with 24 more objects | 88 | 4.29 | 3.37 | 9.90 | 7.97 |
+
+With just CPUs 0–7 available, stock 50,000 took 4.75 and 4.73 ms.
+On the full host, across 108 interleaved builds per linker, Pomar's link
+phase took 6.40 and 5.65 ms. The full compile went from 49.81 to 49.39 ms,
+within the variation between runs.
 
 ### One large code section
 

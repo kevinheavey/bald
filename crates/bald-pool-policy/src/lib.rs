@@ -233,6 +233,14 @@ pub const PRODUCTION: RoutingPolicy = RoutingPolicy {
 };
 
 impl RoutingPolicy {
+    /// A small dynamic link with an explicit worker limit can still share
+    /// one L3. The selected domain holds at least half the allowed CPUs.
+    /// Leave room for two threads per core. Smaller hosts often have only
+    /// one domain, where probing it increased startup time.
+    pub fn small_elf_cache_domain(self, workers: usize, cpus: usize) -> bool {
+        (2..=8).contains(&workers) && cpus >= 24 && workers <= cpus / 4
+    }
+
     /// One last-level cache helped Mold at 1 GiB. Zed and Bevy at
     /// 6–7 GB were faster across domains. With debug compression, the
     /// other cores already help at the size of a kernel object.
@@ -524,6 +532,22 @@ mod tests {
             assert!(!super::PRODUCTION.fits_cache_domain(Some(limit), compress));
             assert!(!super::PRODUCTION.fits_cache_domain(Some(u64::MAX), compress));
         }
+    }
+
+    #[test]
+    fn small_explicit_pools_need_spare_capacity_in_one_cache_domain() {
+        let eligible = |n, cpus| super::PRODUCTION.small_elf_cache_domain(n, cpus);
+        for n in [0, 1, 9, 16, usize::MAX] {
+            assert!(!eligible(n, 64));
+        }
+        for n in 2..=8 {
+            assert!(!eligible(n, 16));
+            assert!(!eligible(n, 23));
+            assert!(eligible(n, 32));
+        }
+        assert!(eligible(6, 24));
+        assert!(!eligible(7, 24));
+        assert!(!eligible(8, 31));
     }
 
     #[test]

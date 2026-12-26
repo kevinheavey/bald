@@ -228,6 +228,15 @@ fn link_inner<'arg: 'link, 'link>(
         );
     }
     let pool = if defer_pool {
+        // A compiler can ask for a small fixed pool even on a large host.
+        // Leave the worker count alone and keep the pool on one L3 if it fits.
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        if input_estimate.small_dynamic_link
+            && input_context.storage().is_one_shot()
+            && let Some(workers @ 2..) = args.common.threads.or(runtime.workers.threads())
+        {
+            pool::prefer_small_elf_cache_domain(workers);
+        }
         let builder = pool::sized_elf_builder(
             runtime.workers,
             args.common.threads,

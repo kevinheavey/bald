@@ -129,17 +129,9 @@ pub fn allows_automatic_route(environment: bald_env::WorkerConfig, requested: Op
     requested.is_none() && !environment.configured()
 }
 
-/// Resolve CLI precedence before normalizing full-capacity thread requests.
-/// A normalized automatic request must not revive the overridden environment.
-/// Asking for every CPU this process may run on asks for the fastest link.
-/// The automatic router picks better per-phase widths than all CPUs (SMT siblings slow the
-/// memory-bound phases), never wider than requested: such a request routes
-/// automatically. Smaller requests, which limit CPU use, are kept exactly.
-/// `BALD_THREADS` is the same request as `--threads` and is normalized the
-/// same way (it once stayed explicit at full capacity, leaving the automatic
-/// routes: `BALD_THREADS=16` and `--threads=16` linked differently).
-/// One worker always stays explicit: automatic routing cannot use fewer, and
-/// checking host capacity would add unnecessary topology and cgroup probes.
+/// Full-capacity requests allow automatic per-phase widths. Resolve `--threads`
+/// before `BALD_THREADS` so an overridden limit stays overridden. Smaller
+/// requests stay exact. One worker skips topology and cgroup probes.
 #[inline]
 pub fn resolve_request(
     environment: bald_env::WorkerConfig,
@@ -241,6 +233,14 @@ impl<'a> StartupPricing<'a> {
 /// faster on two domains, x86-64 and arm64; links of 5.5K inputs and fewer
 /// were level or 1-3% slower.
 const CACHE_DOMAIN_MAX_INPUTS: usize = 16_384;
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub fn prefer_small_elf_cache_domain(workers: usize) {
+    let cpus = bald_pool_topology::usable_cpus().get();
+    if PRODUCTION.small_elf_cache_domain(workers, cpus) && bald_env::jobserver_auth().is_none() {
+        TopologySnapshot::prefer_cache_domain();
+    }
+}
 
 /// Run a link of `input_bytes` (unknown: a small one) from `inputs` command
 /// inputs on one last-level-cache domain when it is neither large nor made of
