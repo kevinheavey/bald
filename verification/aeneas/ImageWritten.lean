@@ -1,6 +1,7 @@
 import ImageWriter
 import NotesWrite
 import CacheGc
+import MergeScanBlob
 
 /-! **What `Image::write` leaves is the image of what a link kept**: its header, keys, notes, and one entry with its tables for each input. The next link reads
 exactly this from it (`written_opens`). -/
@@ -13,13 +14,13 @@ open core.iter.traits.iterator (IteratorSliceIter)
 set_option linter.unusedSimpArgs false
 variable {σ : Type} [Foreign σ] [Calls σ]
 
-/-- **What is assumed about the standard library**: a string has a text, and `map` with `as_flattened` gives the bytes of all words. -/
+/-- **What is assumed about the standard library**: a string has a text, and `map` gives the bytes of each word. -/
 structure Library (σ : Type) [Foreign σ] [Calls σ] (text : String → Bytes) : Prop where
   text : ∀ s, ∃ t, alloc.string.String.as_str (σ := σ) s = ok t ∧ t.val = text s
   item : ∀ s t, alloc.string.String.as_str (σ := σ) s = ok t →
     P.Insts.CoreOpsFunctionFnMutTupleShared0StringShared0Str.call_mut (σ := σ) (alloc.string.String.as_str (σ := σ)) s = ok (t,alloc.string.String.as_str (σ := σ))
-  words : ∀ {N : Std.Usize} (a : Array Std.U64 N), ∃ b s, core.array.Array.map (σ := σ) (P.Insts.CoreOpsFunctionFnMutTupleU64ArrayU88 (σ := σ)) a
-    (fun i => ok (core.num.U64.to_le_bytes i)) = ok b ∧ core.slice.SliceArray.as_flattened (σ := σ) (Array.to_slice b) = ok s ∧ s.val = a.val.flatMap le64
+  words : ∀ {N : Std.Usize} (a : Array Std.U64 N), ∃ b, core.array.Array.map (σ := σ) (P.Insts.CoreOpsFunctionFnMutTupleU64ArrayU88 (σ := σ)) a
+    (fun i => ok (core.num.U64.to_le_bytes i)) = ok b ∧ b.val = a.val.map core.num.U64.to_le_bytes
 
 /-- The note that is kept of a file. One that may have changed while it was read has no stamp, and is read again. -/
 def noteFor (text : String → Bytes) (n : bald_input_note.Note (σ := σ) × Std.U64) : NotesImage.Note :=
@@ -130,11 +131,21 @@ theorem front_run {hash : Checksum} (is : Checks σ hash) {text : String → Byt
 
 /-! ### The whole file -/
 
-theorem keys_check {hash : Checksum} (is : Checks σ hash) {text} (lib : Library σ text) {N : Std.Usize} (a : Array Std.U64 N) :
+theorem keys_check {hash : Checksum} (is : Checks σ hash) {text} (lib : Library σ text) {N : Std.Usize} (a : Array Std.U64 N) (small : 8 * N.val ≤ Std.Usize.max) :
     bald_input_cache_check.key_check (σ := σ) a = ok ⟨hash (a.val.flatMap le64)⟩ := by
-  obtain ⟨b,s,h1,h2,sv⟩ := lib.words a
+  obtain ⟨b,made,bv⟩ := lib.words a
+  have flat_ : MergeScanBlob.flat (Array.to_slice b) = a.val.flatMap le64 := by
+    unfold MergeScanBlob.flat
+    rw [Array.val_to_slice,bv,List.flatMap_map]; rfl
+  have fits : ((Array.to_slice b).val.flatMap (·.val)).length ≤ Std.Usize.max := by
+    change (MergeScanBlob.flat (Array.to_slice b)).length ≤ _
+    rw [MergeScanBlob.flat_length,Array.val_to_slice,b.property]; exact small
+  have joined : core.slice.SliceArray.as_flattened (Array.to_slice b) = ok (.from _ fits) := by
+    unfold core.slice.SliceArray.as_flattened
+    exact dite_eq_left fits
   unfold bald_input_cache_check.key_check
-  simp only [h1,h2,lift,bind_ok,is s,sv]
+  simp only [made,lift,bind_ok,joined]
+  rw [is,Slice.from_val,← flat_]; rfl
 
 omit [Foreign σ] [Calls σ] in
 /-- `patch_check` reads the checksum of an entry's patch. -/
@@ -201,12 +212,12 @@ theorem kept {T : Type} {o : Option T} {x : Str} {r : core.result.Result T Str} 
 def reachOf (r : Record σ) : Bytes := match r.gcpre with | none => [] | some p => CacheGc.layout p
 
 /-- How `try_persist` plans the GC table of a record. -/
-def GcPlanned (r : Record σ) (row : Row (EntryPlan (σ := σ))) : Prop := match r.gcpre with
+def GcPlanned (r : Record σ) (row : Row EntryPlan) : Prop := match r.gcpre with
   | none => row.plan.gc = none ∧ row.gc_len.val = 0
   | some p => ∃ plan, bald_cache_gc_codec.GcPreParts.encode_plan p = ok (some plan) ∧ row.plan.gc = some plan ∧ row.gc_len = plan.encoded_len
 
 /-- **The writer of the GC table fills its room** with what `gc_read` reads back. This gives `reach` in `Given`. -/
-theorem reach_given (casts : CacheGc.Casts σ) {self : bald_input_cache_writer.Image (σ := σ)} {i : Nat} {r : Record σ} {row : Row (EntryPlan (σ := σ))}
+theorem reach_given (casts : CacheGc.Casts σ) {self : bald_input_cache_writer.Image (σ := σ)} {i : Nat} {r : Record σ} {row : Row EntryPlan}
     (hw : self.rows.val[i]? = some row) (planned : GcPlanned r row) (whole : ∀ p, r.gcpre = some p → CacheGc.Whole p ∧ (CacheGc.layout p).length ≤ Std.Usize.max) :
     Gives (writers self).gI ((writers self).gc i) row.gc_len.val (reachOf r) ∧ (reachOf r).length = row.gc_len.val := by
   have run : ∀ t, (writers self).gI.call_once ((writers self).gc i) t = PartsImage.fill.closure.Insts.CoreOpsFunctionFnOnceTupleMut7SliceU8OptionTuple.call_once row t := fun t => by
@@ -231,6 +242,65 @@ theorem reach_given (casts : CacheGc.Casts σ) {self : bald_input_cache_writer.I
     rw [run,PartsImage.fill.closure.Insts.CoreOpsFunctionFnOnceTupleMut7SliceU8OptionTuple.call_once,kept_]
     exact wrote
 
+/-! ### The merged fragments -/
+
+/-- The bytes that are kept of a record's merged sections: their number, the width of the offset tables and the sections, with zeros as padding. -/
+def mergedOf (r : Record σ) : Bytes := match r.mergescan.val with
+  | [] => []
+  | s :: ss => MergeScanBlob.paint (MergeScanBlob.put (List.replicate (MergeScanBlob.ends 8 (s :: ss)) 0#u8) 0
+      (MergeScanBlob.word (s :: ss).length ++ MergeScanBlob.word (MergeScanBlob.tag s.offsets.val.length (s :: ss)))) (MergeScanBlob.places 8 (s :: ss))
+
+/-- How `try_persist` plans the merged fragments of a record. -/
+def MergedPlanned (r : Record σ) (row : Row EntryPlan) : Prop :=
+  bald_input_cache_merge_scan.MergeScanEncodePlan.new (alloc.vec.Vec.deref r.mergescan) = ok (some row.plan.mergescan) ∧ row.mergescan_len = row.plan.mergescan.encoded_len
+
+/-- **The writer of the merged fragments fills its room.** This gives `merged` in `Given`. -/
+theorem merged_given {self : bald_input_cache_writer.Image (σ := σ)} {i : Nat} {r : Record σ} {row : Row EntryPlan}
+    (hw : self.rows.val[i]? = some row) (planned : MergedPlanned r row) (real : ∀ s ∈ r.mergescan.val, MergeScanBlob.Real s) :
+    Gives (writers self).mI ((writers self).merged i) row.mergescan_len.val (mergedOf r) ∧ (mergedOf r).length = row.mergescan_len.val := by
+  have run : ∀ t, (writers self).mI.call_once ((writers self).merged i) t = bald_input_cache_merge_scan.MergeScanEncodePlan.encode_into row.plan.mergescan t := fun t => by
+    simp only [writers,lifted,hw,PartsImage.fill.closure_1.Insts.CoreOpsFunctionFnOnceTupleMut7SliceU8OptionTuple.call_once]
+  have dv : (alloc.vec.Vec.deref r.mergescan).val = r.mergescan.val := by simp [alloc.vec.Vec.deref]
+  obtain ⟨made,size⟩ := planned
+  obtain ⟨o,made',is⟩ := MergeScanBlob.new_exact (alloc.vec.Vec.deref r.mergescan) (by rw [dv]; exact real)
+  cases same (made.symm.trans made')
+  unfold Gives mergedOf
+  rw [dv] at is
+  cases all : r.mergescan.val with
+  | nil =>
+    rw [all] at is
+    have is := Option.some.inj is
+    have zero : row.mergescan_len.val = 0 := by rw [size,is]; rfl
+    refine ⟨fun t len _ => ⟨t,?_,List.eq_nil_of_length_eq_zero (len.trans zero)⟩,zero.symm⟩
+    have none_ : (alloc.vec.Vec.deref r.mergescan).length = 0 := by rw [Slice.length,dv,all]; rfl
+    have tl : t.len = 0#usize := UScalar.eq_of_val_eq (by simpa using len.trans zero)
+    rw [run,is]
+    unfold bald_input_cache_merge_scan.MergeScanEncodePlan.encode_into core.slice.Slice.is_empty
+    simp [tl,none_]
+  | cons s ss =>
+    rw [all] at is
+    dsimp only at is
+    split at is
+    swap; · cases is
+    rename_i good
+    obtain ⟨n,w,e,is,nv,wv,ev⟩ := is
+    have is := Option.some.inj is
+    have length_ : row.mergescan_len.val = MergeScanBlob.ends 8 (s :: ss) := by rw [size,is]; exact ev
+    have gives : ∀ t : Slice Std.U8, t.val.length = row.mergescan_len.val → (∀ y ∈ t.val, y = 0#u8) → ∃ u, (writers self).mI.call_once ((writers self).merged i) t = ok (some (),u) ∧
+        u.val = MergeScanBlob.paint (MergeScanBlob.put (List.replicate (MergeScanBlob.ends 8 (s :: ss)) 0#u8) 0
+          (MergeScanBlob.word (s :: ss).length ++ MergeScanBlob.word (MergeScanBlob.tag s.offsets.val.length (s :: ss)))) (MergeScanBlob.places 8 (s :: ss)) := fun t len zeros => by
+      have tv : t.val = List.replicate (MergeScanBlob.ends 8 (s :: ss)) 0#u8 := by rw [← length_,← len]; exact List.eq_replicate_of_mem zeros
+      obtain ⟨u,wrote,uv⟩ := MergeScanBlob.encode_exact (alloc.vec.Vec.deref r.mergescan) n w e t (by rw [dv,all]; simp) (by rw [dv]; exact real)
+        (by rw [dv,all,wv]; exact good.2.2.1) (by rw [wv]; exact good.2.1) (by rw [dv,all]; exact ev) (by rw [len,length_,ev])
+      refine ⟨u,by rw [run,is]; exact wrote,?_⟩
+      rw [uv,dv,all,nv,wv,tv]
+    refine ⟨gives,?_⟩
+    have ge := MergeScanBlob.ends_ge (s :: ss) 8
+    have head_ : (MergeScanBlob.put (List.replicate (MergeScanBlob.ends 8 (s :: ss)) 0#u8) 0
+        (MergeScanBlob.word (s :: ss).length ++ MergeScanBlob.word (MergeScanBlob.tag s.offsets.val.length (s :: ss)))).length = MergeScanBlob.ends 8 (s :: ss) := by
+      rw [MergeScanBlob.put_length _ _ _ (by rw [List.length_append,MergeScanBlob.word_length,MergeScanBlob.word_length,List.length_replicate]; omega),List.length_replicate]
+    rw [(MergeScanBlob.read_back (s :: ss) 8 _ (by rw [head_])).1,head_,length_]
+
 /-- Pass a question mark of a run that gave a value. -/
 local macro "past " h:ident " with " e:ident : tactic =>
   `(tactic| (replace $h:ident := ParseRun.bind_ok.mp $h:ident
@@ -250,7 +320,7 @@ theorem written {F : Type} {hash : Checksum} (is : Checks σ hash) {text : Strin
     {d e : Slice Std.U8} {checks} (within : self.header.notes_offset.val + self.header.notes_len.val ≤ d.val.length) (top : d.val.length + 8 ≤ Std.Usize.max)
     (blank : ∀ y ∈ d.val, y = 0#u8) (len : self.header.notes_len.val = NotesWrite.total (notesFor text self)) (fit : NotesWrite.Small (notesFor text self))
     (count : self.header.entry_count.val = self.records.val.length) (first : self.paths.val = entryAt self.header.entry_count.val)
-    (fn : core.ops.function.FnMut F (Record σ) (Option (Encoded (EntryPlan (σ := σ))))) {f : F} {rows : alloc.vec.Vec (Row (EntryPlan (σ := σ)))}
+    (fn : core.ops.function.FnMut F (Record σ) (Option (Encoded EntryPlan))) {f : F} {rows : alloc.vec.Vec (Row EntryPlan)}
     (places : place (σ := σ) fn self.records self.paths f = ok (some (rows,self.header.notes_offset))) (these : self.rows = alloc.vec.Vec.deref rows) {bodies : List Bodies}
     (given : Given symbol.val (writers self) self.records.val rows.val bodies) (run : Image.write self d = ok (.Ok checks,e)) :
     ∃ n, NotesImage.NotesHold n (notesFor text self) ∧ CacheClaims.Image hash exe.val symbol.val align ⟨headOf self.header,self.keys.val.flatMap le64,n,
@@ -274,7 +344,7 @@ theorem written {F : Type} {hash : Checksum} (is : Checks σ hash) {text : Strin
   obtain ⟨w,ws,run⟩ := ParseRun.bind_ok.mp run
   cases same ws
   obtain ⟨k,ks,run⟩ := ParseRun.bind_ok.mp run
-  cases same ((keys_check is lib _).symm.trans ks)
+  cases same ((keys_check is lib _ (by scalar_tac)).symm.trans ks)
   obtain ⟨⟨r4,d4⟩,h4,run⟩ := ParseRun.bind_ok.mp run
   past run with e4
   obtain ⟨m,made,run⟩ := ParseRun.bind_ok.mp run
@@ -330,5 +400,6 @@ theorem written {F : Type} {hash : Checksum} (is : Checks σ hash) {text : Strin
     · rw [List.getElem?_eq_none (by simpa using lt),List.getElem?_eq_none (by simpa [given.tabled] using lt)]
 
 #print axioms reach_given
+#print axioms merged_given
 #print axioms written
 end ImageWritten
