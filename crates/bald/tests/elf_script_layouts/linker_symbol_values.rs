@@ -412,3 +412,60 @@ fn defined_sees_the_names_of_the_got_and_of_dynamic() {
         assert_eq!((value("got"), value("dynamic")), (1, dynamic), "{mode}");
     }
 }
+
+/// Without initialized data, GNU ld gives the bounds of the absent arrays to
+/// the last read-only section (`.eh_frame`, `.rodata` or `.text`): the Wild
+/// suite's `linker-defined-provide`. Their address, on the next page, lies in
+/// no section, and Bald wrote `SHN_ABS`, with which `objcopy` left them behind
+/// on moving the image. An ordinary `.bss` has no bytes in the file, so it
+/// does not own them either. LLD names a section of the image too.
+#[test]
+fn a34_symval_14_missing_array_bounds_belong_to_a_section_without_data() {
+    let t = &scratch_dir();
+    let reference = bald_test_support_host_tools::gnu_ld();
+    let start = ".globl _start\n.text\n_start:\n.cfi_startproc\nlea __init_array_start(%rip), %rax\n\
+                 lea __init_array_end(%rip), %rax\nlea __fini_array_end(%rip), %rax\n.cfi_endproc\n";
+    let plain = start.replace(".cfi_startproc\n", "").replace(".cfi_endproc\n", "");
+    let names = ["__init_array_start", "__init_array_end", "__fini_array_end"];
+    let rodata = ".section .rodata,\"a\"\n.quad 1\n";
+    let bss = ".bss\n.quad 0\n";
+    for (case, source) in [
+        ("text", plain.clone()),
+        ("rodata", format!("{plain}{rodata}")),
+        ("cfi", start.to_string()),
+        ("rodata-cfi", format!("{start}{rodata}")),
+        ("bss", format!("{plain}{bss}")),
+        ("rodata-bss", format!("{plain}{rodata}{bss}")),
+        ("data", format!("{plain}.data\n.quad 1\n")),
+    ] {
+        gas(t, case, &source);
+        let object = format!("{case}.o");
+        for mode in [
+            &["-static"][..],
+            &["-static", "--gc-sections"],
+            &["-static", "-z", "norelro"],
+            &["-static", "-z", "noseparate-code"],
+            &["-static", "-n"],
+            &["-pie"],
+        ] {
+            let args: Vec<&str> = mode.iter().copied().chain([object.as_str(), "-o"]).collect();
+            linked(t, "ld.bfd", &[&args[..], &["bald"]].concat());
+            Command::new(&reference).current_dir(t).args(&args).arg("gnu").checked_output();
+            for name in names {
+                let (bald, gnu) = (entry(&t.join("bald"), false, name), entry(&t.join("gnu"), false, name));
+                assert_eq!(bald.section, gnu.section, "{case} {mode:?} {name}");
+            }
+            linked(t, "ld.lld", &[&args[..], &["lld"]].concat());
+            for name in names {
+                assert_eq!(entry(&t.join("lld"), false, name).section, ".text", "{case} {mode:?} {name}");
+            }
+        }
+    }
+    gas(t, "cfi", start);
+    linked(t, "ld.bfd", &["-static", "cfi.o", "-o", "low"]);
+    Command::new("objcopy").current_dir(t).args(["--change-addresses", "0x100000", "low", "high"]).checked_output();
+    for name in names {
+        let value = |image: &str| entry(&t.join(image), false, name).value;
+        assert_eq!(value("high"), value("low") + 0x100000, "{name}");
+    }
+}

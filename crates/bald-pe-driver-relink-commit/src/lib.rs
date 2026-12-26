@@ -79,40 +79,6 @@ fn written(ok: bool) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Where cargo uplifts an output rustc links, which cargo hard-links to the
-/// output after each build: from its `deps` directory, the same name one
-/// directory up (`target/debug/deps/app.exe` to `target/debug/app.exe`);
-/// from a newer cargo's build directory, `target/debug/build/<package>/
-/// <hash>/out/my_app.exe`, the profile directory under the binary's name,
-/// which may have a hyphen where the file has an underscore
-/// (`target/debug/my-app.exe`, its PDB `target/debug/my_app.pdb`). A patch
-/// may write through those names: cargo would link them to the patched
-/// output anyway. Empty for other outputs.
-fn cargo_uplift(output: &Path) -> Vec<PathBuf> {
-    let (Some(parent), Some(name)) = (output.parent(), output.file_name()) else {
-        return Vec::new();
-    };
-    if parent.file_name().is_some_and(|dir| dir == "deps") {
-        return parent.parent().map(|profile| profile.join(name)).into_iter().collect();
-    }
-    // `out` in `<hash>` in `<package>` in `build` in the profile directory.
-    let mut up = parent.ancestors();
-    let (Some(out), Some(_hash), Some(_package), Some(build), Some(profile)) =
-        (up.next(), up.next(), up.next(), up.next(), up.next())
-    else {
-        return Vec::new();
-    };
-    if out.file_name().is_none_or(|dir| dir != "out") || build.file_name().is_none_or(|dir| dir != "build") {
-        return Vec::new();
-    }
-    let mut names = vec![profile.join(name)];
-    // Each name once: the hard-link count is checked against the matches.
-    if let Some(hyphenated) = name.to_str().map(|name| name.replace('_', "-")).filter(|n| n.as_str() != name) {
-        names.push(profile.join(hyphenated));
-    }
-    names
-}
-
 enum Manifest {
     Unchanged,
     Rebuilt(bald_input_cache_manifest::Plan),
@@ -163,7 +129,7 @@ impl<'a> Destination<'a> {
         if bald_input_cache_io::stat_file(&file) != Some(identity) {
             return Err("the output or PDB changed during the patch".into());
         }
-        let mut peers = if rustc { cargo_uplift(path) } else { Vec::new() };
+        let mut peers = if rustc { bald_default_cache::cargo_uplift(path) } else { Vec::new() };
         peers.extend(kept);
         let dest = Self { path, file, mode, peers };
         if !bald_output_io::reusable_in_place_among(path, &dest.file, mode, &dest.peers()) {

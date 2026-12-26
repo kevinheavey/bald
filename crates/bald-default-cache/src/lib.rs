@@ -66,6 +66,39 @@ fn cargo_unit(path: &Path) -> bool {
     }) && path.parent().and_then(Path::parent).and_then(Path::file_name) == Some(OsStr::new("build"))
 }
 
+/// Where cargo uplifts an output rustc links, which cargo hard-links to the
+/// output after each build: from its `deps` directory, the same name one
+/// directory up (`target/debug/deps/app.wasm` to `target/debug/app.wasm`);
+/// from a newer cargo's build directory, `target/debug/build/<package>/
+/// <hash>/out/my_app.wasm`, the profile directory under the binary's name,
+/// which may have a hyphen where the file has an underscore (`my-app.exe`, its
+/// PDB `my_app.pdb`). A patch may write through those names on Windows: cargo would link them to the patched
+/// output anyway. Empty for other outputs.
+pub fn cargo_uplift(output: &Path) -> Vec<PathBuf> {
+    let (Some(parent), Some(name)) = (output.parent(), output.file_name()) else {
+        return Vec::new();
+    };
+    if parent.file_name().is_some_and(|dir| dir == "deps") {
+        return parent.parent().map(|profile| profile.join(name)).into_iter().collect();
+    }
+    // `out` in `<hash>` in `<package>` in `build` in the profile directory.
+    let mut up = parent.ancestors();
+    let (Some(out), Some(_hash), Some(_package), Some(build), Some(profile)) =
+        (up.next(), up.next(), up.next(), up.next(), up.next())
+    else {
+        return Vec::new();
+    };
+    if out.file_name().is_none_or(|dir| dir != "out") || build.file_name().is_none_or(|dir| dir != "build") {
+        return Vec::new();
+    }
+    let mut names = vec![profile.join(name)];
+    // Each name once: the hard-link count is checked against the matches.
+    if let Some(hyphenated) = name.to_str().map(|name| name.replace('_', "-")).filter(|n| n.as_str() != name) {
+        names.push(profile.join(hyphenated));
+    }
+    names
+}
+
 /// The relink cache of `output` when nothing names one, unless a device or
 /// FIFO sits where it would go.
 ///
@@ -416,6 +449,17 @@ fn usage(directory: &Path) -> (u64, SystemTime) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cargo_uplifts_binaries_to_the_profile_directory() {
+        let uplift = |output: &str| cargo_uplift(Path::new(output));
+        assert_eq!(uplift("target/debug/deps/my_app.wasm"), [Path::new("target/debug/my_app.wasm")]);
+        assert_eq!(
+            uplift("target/debug/build/my-app/0123456789abcdef/out/my_app.wasm"),
+            [Path::new("target/debug/my_app.wasm"), Path::new("target/debug/my-app.wasm")]
+        );
+        assert!(uplift("out/app.wasm").is_empty() && uplift("a/b/c/d/out/app.wasm").is_empty());
+    }
 
     #[test]
     fn cargo_cache_survives_recreating_the_unit_output_directory() {

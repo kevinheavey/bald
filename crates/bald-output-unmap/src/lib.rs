@@ -140,7 +140,12 @@ pub fn unmap_read_only_in_background(map: Mmap) -> PendingUnmap {
 }
 
 fn unmap_in_background<T: Send + 'static>(map: T, len: fn(&T) -> usize, discard: fn(&T, usize, usize)) -> PendingUnmap {
-    if bald_execution::embedded() {
+    // A small mapping is gone before a thread for it would start. It must not
+    // outlast a link that released its build either: the next link of a small
+    // library starts soon enough to find the output still in use, and then
+    // writes a new file instead of reusing this one.
+    const SMALL: usize = 512 << 10;
+    if len(&map) <= SMALL || bald_execution::embedded() {
         drop(map);
         return PendingUnmap(None);
     }
@@ -362,6 +367,26 @@ mod tests {
         image.replace_parts(&[b"rec", b"", b"overed"], rewritten).unwrap();
         assert_eq!(std::fs::read(dir.join("out")).unwrap(), b"recovered");
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// The build may be released while an unmap is pending, and the next link
+    /// asks for this lease before it reuses the output.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_small_output_is_free_for_the_next_link_at_once() {
+        for _ in 0..100 {
+            let (file, path) = tempfile::NamedTempFile::new().unwrap().into_parts();
+            file.set_len(17656).unwrap();
+            // SAFETY: only this test has the file.
+            let mut map = unsafe { memmap2::MmapMut::map_mut(&file) }.unwrap();
+            map.fill(1);
+            drop(file);
+            let pending = discard_in_background(map);
+            // The lease counts every other opening of the file, mapped or not.
+            let next = std::fs::OpenOptions::new().read(true).write(true).open(&path).unwrap();
+            bald_output_lease::check_exclusive(&next).unwrap();
+            pending.join();
+        }
     }
 
     #[test]
