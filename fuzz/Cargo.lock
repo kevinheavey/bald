@@ -1152,7 +1152,7 @@ dependencies = [
 
 [[package]]
 name = "bald-cache-codec"
-version = "4.1.0"
+version = "4.2.0"
 dependencies = [
  "bald-binary-read",
  "bald-binary-write",

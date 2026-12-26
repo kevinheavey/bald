@@ -148,7 +148,7 @@ bald-build-runtime = { path = "crates/bald-build-runtime", version = "2.0.0" }
 bald-bumpalloc = { path = "crates/bald-bumpalloc", version = "1.1.0" }
 bald-bumpalloc-classes = { path = "crates/bald-bumpalloc-classes", version = "1.0.0" }
 bald-byte-search = { path = "crates/bald-byte-search", version = "1.0.0" }
-bald-cache-codec = { path = "crates/bald-cache-codec", version = "4.1.0" }
+bald-cache-codec = { path = "crates/bald-cache-codec", version = "4.2.0" }
 bald-cache-gc-codec = { path = "crates/bald-cache-gc-codec", version = "1.0.0" }
 bald-cache-generation = { path = "crates/bald-cache-generation", version = "1.0.0" }
 bald-cache-metadata-types = { path = "crates/bald-cache-metadata-types", version = "1.0.0" }
