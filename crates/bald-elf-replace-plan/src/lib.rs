@@ -951,7 +951,6 @@ fn lay_out<'i>(
     let verify = Vec::new();
     let moved = vec![false; sections];
     let left: FxHashSet<(usize, u64)> = FxHashSet::default();
-    // Where the names are that move with what they name.
     let movable = bald_elf_replace_plan_definitions::movable(options.unfold, pinned);
     let site = Site {
         object,
