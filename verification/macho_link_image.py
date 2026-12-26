@@ -637,10 +637,20 @@ def universal(work):
         damage(data, second+8+width, struct.pack(word, maximum), "exceeds file bounds")
         damage(data, second+8+width, struct.pack(word, len(data)-start+1), "exceeds file bounds")
         damage(data, second+8+width, bytes(width), "slice 2 is empty")
-        for exponent in (16, 0xffffffff):
-            damage(data, align, struct.pack(">I", exponent), "excessive alignment")
+        damage(data, align, struct.pack(">I", 0xffffffff), "excessive alignment")
         if step == 32:
             damage(data, second+28, struct.pack(">I", 1), "nonzero reserved field")
+
+        # Put the last image on a 64 KiB boundary. The offset meets both
+        # alignment requirements, but only exponent 15 is permitted.
+        boundary = (start + 65535) & ~65535
+        padded = bytearray(data[:start]) + bytes(boundary-start) + data[start:]
+        struct.pack_into(word, padded, second+8, boundary)
+        struct.pack_into(">I", padded, align, 15)
+        aligned = work / "aligned"
+        aligned.write_bytes(padded)
+        assert run([CHECKER, "--dump", aligned]) == "".join(views[cpu] for cpu in cpus)
+        damage(padded, align, struct.pack(">I", 16), "excessive alignment")
 
         # Repack the same images flush against the table and each other.
         # Reverse the rows so that the lower file offset comes last.

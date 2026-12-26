@@ -10,7 +10,8 @@ The command runs [`checkFile`](../verification/MachoLinkImageFile.lean).
 It returns one view for a thin image. For a universal file it checks
 [the layout](../verification/MachoLinkImageFat.lean) before extracting
 any images. `Fat.Layout.slices` proves that the resulting bytes and CPU
-tags are exactly those of [`Read.slices`](../verification/MachoLinkReadCommands.lean). `checkFile_sound` proves that every entry has
+tags are exactly those of [`Read.slices`](../verification/MachoLinkReadCommands.lean).
+`checkFile_sound` proves that every entry has
 a corresponding view in table order, with matching architecture, CPU type
 and full subtype, and satisfies the same `Facts`. An empty table or an
 unsupported slice fails the whole check. `--dump` prints the accepted
@@ -48,6 +49,9 @@ multiple of 2 raised to its recorded alignment exponent. The exponent
 is at most 15, as in LLVM, and the FAT64 reserved field must be zero.
 Offsets and sizes add as natural numbers. Every end is within the file,
 and every pair of half-open ranges is disjoint, even out of order.
+`Fat.Valid.entry_size` proves that extraction preserves the declared size.
+For any byte within that size, `Fat.Layout.byte_exact` gives its value in
+the original file and proves that only this row contains its position.
 
 [`Facts`](../verification/MachoLinkImage.lean) has one clause for each
 property, with its reason. In short:
