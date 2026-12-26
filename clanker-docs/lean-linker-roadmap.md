@@ -1831,6 +1831,8 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [DriverDiagLive](../verification/aeneas/DriverDiagLive.lean) recovers a packed candidate from the global and file rows. [The controls](../verification/aeneas/DriverDiagLiveControls.lean) exercise live and discarded PC32 uses and policy changes. A returning serial diagnosis still needs resolver consistency, input coverage, foreign calls and capacity. The existing diagnostic fixture now supplies the GNU validation and unwind-name calls for its unnamed sections. [DriverPositiveDiag](../verification/aeneas/DriverPositiveDiag.lean) checks the serial success path without candidates and keeps the empty required-list contract explicit.
 
+[DriverDirectKnowsWitness](../verification/DriverDirectKnowsWitness.lean) recovers the ordinary GNU selection report under successful regular selection and nonweak reference owners. The pair is unexcused. Removing the winner for f breaks agreement even when marks and inputs are unchanged. [DriverDecodedRange](../verification/DriverDecodedRange.lean) checks raw RELA links, symbol slots and disjoint PC32 spans across the tables for a selected section. Binding, placement and buffer capacity remain inputs.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
