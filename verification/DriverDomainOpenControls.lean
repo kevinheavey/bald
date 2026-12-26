@@ -1,3 +1,4 @@
+import DriverDomainByteControls
 import DriverDomainOpen
 import DriverGnuDomainExamples
 import DriverPositiveExampleCommand
@@ -72,7 +73,16 @@ def malformed := first.set! (248 + 64 + 48) 3
 def damaged : Files where
   read p := if p = "a.o" then some malformed else if p = "b.o" then some second else none
 
-theorem stillRegular : regular malformed = true := by decide +kernel
+-- Reuse the checked PC32 bytes outside the single changed alignment byte.
+section
+attribute [local cbv_opaque] ByteArray.set!
+attribute [local cbv_eval] ByteArray.size_set! DriverDomainByteControls.setByte
+
+theorem stillRegular : regular malformed = true := by
+  rw [malformed,← one_is]
+  decide_cbv
+
+end
 
 theorem refused :
     (System.openInputs reader (arguments [("b.o",{}),("a.o",{}),("b.o",{})]) : Snapshot _).run

@@ -17,14 +17,31 @@ theorem callerBytes : regularForShared SystemImport.caller = true ∧
   decide_cbv
 
 section
-attribute [local cbv_opaque] LinkShared.bytesOf
-attribute [local cbv_eval] SystemImport.word_size SystemImport.word_bytes
+-- Keep the modified file folded during evaluation, just as for SystemImport.mo.
+private opaque changedPack : {b : ByteArray // b =
+    LinkShared.bytesOf (SystemImport.callerWords.set 35 0x400000001)} := ⟨_,rfl⟩
+private def changed := changedPack.val
+private theorem changedEq : changed = LinkShared.bytesOf (SystemImport.callerWords.set 35 0x400000001) :=
+  changedPack.property
+
+private theorem changedSize : changed.size = 888 := by
+  rw [changedEq]
+  exact SystemImport.word_size _
+
+private theorem changedByte (p : Nat) : Relr.Elf.bytes changed p =
+    (SystemImport.callerWords.set 35 0x400000001).getD (p/8) 0 / 256^(p%8) % 256 := by
+  rw [changedEq]
+  exact SystemImport.word_bytes _ p
+
+attribute [local cbv_opaque] changed
+attribute [local cbv_eval] changedSize changedByte
 
 /-- Change only the second text r_info from REX_GOTPCRELX to the
 absolute relocation that is admitted in data. Keep symbol index 4. -/
 theorem wrongSection :
     SystemImport.callerWords[35]? = some 0x40000002a ∧
     regularForShared (LinkShared.bytesOf (SystemImport.callerWords.set 35 0x400000001)) = false := by
+  rw [← changedEq]
   decide_cbv
 
 end
