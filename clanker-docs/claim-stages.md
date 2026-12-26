@@ -241,7 +241,7 @@ What this showed on 2026-12-25:
 - `large` is wider than Bald needs: it links programs with 2 GiB of `.bss`. A closer bound would have to say in which order a linker puts large data.
 - `twice` has no effect yet, because the Lean linker refuses these links as well. LLD links them, so LLD mode needs it.
 - **A name that only debug information uses and that nothing defines.** `.section .debug_foo; .quad nothing` is an error for GNU ld and Bald, in a program and in a library with `-z defs`. The Lean linker linked it
-  as LLD does, also in GNU mode, so the claim was false for it. Stream 119 repairs the Lean linker (`claude/stream-119-unloaded`, for the last joint round).
+  as LLD does, also in GNU mode, so the claim was false for it. Since 2026-12-26 the Lean linker refuses it in GNU mode.
 
 ### Who owes which condition
 

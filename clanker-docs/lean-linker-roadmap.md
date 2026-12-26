@@ -105,6 +105,30 @@ If something can't run locally, such as a Mach-O program on a Mac, start only th
 for it and carry on while it runs. If a run is all that is left, say in your final
 report what is unconfirmed, and finish.
 
+## Where the work stopped
+
+Everything that was begun has landed or is replaced. Only `claude/stream-119-search` still holds something for later ([stream 115](#stream-115-differences-in-balds-dynamic-names)). Each stream's section says what it lacks. In this order it brings the most:
+
+1. **LLD mode in the claim.** [The claim](link-claim.md) is about GNU mode, but Bald follows LLD unless it's called `ld.bfd` or gets `--flavor ld.bfd`.
+2. **Finished proofs under the one claim.** The proofs of streams 79 to 90 about Bald end in [the intermediate form](claim-stages.md#freestanding-links) for freestanding links.
+   Stage by stage, state them for `Means`. Reading objects (79) should be the easiest.
+3. **`Different`,** the last accepted assumption beyond Lean's own: name the type in the `Zeroable` instance, as planned under [stream 121](#stream-121-shared-libraries-as-inputs).
+4. **Examples** for the theorems that have none, so that nobody proves something vacuous.
+
+Check these first:
+
+- The whole catalog of Aeneas proofs has not been run with the pin 189389ad97. All 341 entries were translated with it, and the four that changed were proved again.
+- Stream 130 was stopped before its last count of what a reader must review.
+
+Smaller points that no stream has listed:
+
+- In LLD mode, Bald reads `.eh_frame.*` as unwind records, LLD only `.eh_frame`. The name test is in `bald-input-types` and about ten other crates.
+  Not examined: whether a link comes out wrong because of it.
+- `scripts/scan-assumptions.py` was corrected on 2026-12-26 and has not been run since on the 66 links with a C library.
+- `link_static_repair.py` tests `--repair` only with the freestanding stages of the Lean linker, not with those that it uses for such links now.
+- Two measured kinds of patches take 18% and 12% more instructions than before 30520dec74 and ef71eaedf8. Which of the two causes it is not tested.
+  30520dec74 also corrects the order of constructors, so it can't just be taken back.
+
 ## Streams at a glance
 
 Numbers give the priority. The unfinished streams from 1 to 6 can run at the same time.
