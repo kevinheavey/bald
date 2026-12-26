@@ -1781,6 +1781,10 @@ The clash examples share checked source states, [SystemLinkMemoryProofs](../veri
 
 [DriverDirectInputsControls](../verification/DriverDirectInputsControls.lean) checks repeated inputs, malformed alignment and the shared-object boundary. [DriverDiskStable](../verification/DriverDiskStableOpened.lean) follows the field through the opened LOADs under the stated disk assumptions. [DriverMarksFaith](../verification/DriverMarksFaith.lean) checks early and serial marks on the pair.
 
+[DriverObjectIdBridge](../verification/aeneas/DriverObjectIdBridge.lean) bounds section IDs from the byte cutoff and 64-byte table and connects name and group rows to storage on a 64-bit host. [Controls](../verification/aeneas/DriverObjectIdBridgeControls.lean) cover sample headers, group bounds and aliasing. Successful reads and carried fields remain premises. The cast model does not establish bytemuck, shard order, origin or caching.
+
+ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923. The input-parse catalog translates both that call and is_eh_frame, keeping classification internal and proving return for either LLD setting.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
