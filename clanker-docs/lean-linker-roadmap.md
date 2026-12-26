@@ -1815,6 +1815,8 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [CacheAnswersHistory](../verification/aeneas/CacheAnswersHistory.lean) ties a hit to a specific earlier lookup with matching tables. Immutable snapshots and epoch invalidation discharge the filesystem condition. [The controls](../verification/aeneas/CacheAnswersHistoryCases.lean) reject a silent rewrite despite the same probe and offsets. Actual request coverage and index provenance remain assumptions.
 
+[DriverProductionMissingPair](../verification/DriverProductionMissingPair.lean) recovers the live missing PC32 use from the renamed input through gather. [The stage proof](../verification/DriverProductionMissingStage.lean) carries eligible errors to refusal and keeps the write-time obligation explicit for deferred cases.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
