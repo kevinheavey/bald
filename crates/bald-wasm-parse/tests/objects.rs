@@ -1,5 +1,5 @@
 use bald_input_storage::LinkStorage;
-use bald_wasm_binary::binary::{Reader, name, section, sint, uint};
+use bald_wasm_binary::binary::{Reader, blob, name, section, sint, uint};
 use bald_wasm_const_expr::global::GlobalRef;
 use bald_wasm_input_relocs::input_relocs::parse_relocations;
 use bald_wasm_object::object::{Import, Reloc, Symbol};
@@ -23,6 +23,73 @@ fn linking(subsections: &[(u8, &[u8])]) -> Vec<u8> {
 /// The `{:#}` rendering of the error parsing `bytes` must produce.
 fn parse_error(file: &str, bytes: &[u8]) -> String {
     format!("{:#}", parse::parse(file.into(), bytes).err().unwrap())
+}
+
+fn bulk_memory_object(bodies: &[&[u8]], passive: bool) -> Vec<u8> {
+    let mut bytes = HEADER.to_vec();
+    section(&mut bytes, 1, &[1, 0x60, 0, 0]);
+    let mut functions = vec![bodies.len() as u8];
+    let mut code = functions.clone();
+    let mut symbols = functions.clone();
+    for (i, body) in bodies.iter().enumerate() {
+        functions.push(0);
+        blob(&mut code, body);
+        symbols.extend_from_slice(&[0, 0, i as u8, 1, b'f' + i as u8]);
+    }
+    section(&mut bytes, 3, &functions);
+    section(&mut bytes, 5, &[1, 0, 1]);
+    section(&mut bytes, 12, &[1]);
+    section(&mut bytes, 10, &code);
+    section(&mut bytes, 11, if passive { &[1, 1, 1, 42] } else { &[1, 0, 0x41, 0, 0x0b, 1, 42] });
+    section(&mut bytes, 0, &linking(&[(8, &symbols)]));
+    bytes
+}
+
+#[test]
+fn bulk_memory_indices_require_passive_data_at_every_subopcode_width() {
+    for opcode in [8, 9] {
+        for width in 1..=5 {
+            let mut body = vec![0];
+            if opcode == 8 {
+                body.extend_from_slice(&[0x41, 0, 0x41, 0, 0x41, 0]);
+            }
+            body.push(0xfc);
+            if width == 1 {
+                body.push(opcode);
+            } else {
+                body.push(0x80 | opcode);
+                body.extend(std::iter::repeat_n(0x80, width - 2));
+                body.push(0);
+            }
+            let index = body.len();
+            body.push(0);
+            if opcode == 8 {
+                body.push(0);
+            }
+            body.push(0x0b);
+            let active = bulk_memory_object(&[&body], false);
+            assert!(parse_error("active.o", &active).contains("runtime data indices require passive data"));
+            let passive = bulk_memory_object(&[&body], true);
+            let parsed = parse::parse("passive.o".into(), &passive).unwrap();
+            assert_eq!(parsed.code_data_refs, [vec![(index, 0)]]);
+        }
+    }
+}
+
+#[test]
+fn bulk_memory_candidates_inside_immediates_preserve_the_old_relocation_checks() {
+    // i32.const followed by drop. Only the single-byte match used to
+    // trigger checking every function, including this second ref.func.
+    let canonical = &[0, 0x41, 0xfc, 9, 0x1a, 0x0b];
+    let padded = &[0, 0x41, 0xfc, 0x89, 0, 0x1a, 0x0b];
+    let missing = &[0, 0xd2, 0, 0x1a, 0x0b];
+    let bytes = bulk_memory_object(&[canonical, missing], false);
+    assert!(parse_error("missing.o", &bytes).contains("ref.func requires a function-index relocation"));
+    let bytes = bulk_memory_object(&[padded], false);
+    assert!(parse::parse("immediate.o".into(), &bytes).unwrap().code_data_refs.is_empty());
+    let real = &[0, 0xfc, 0x89, 0, 0, 0x0b];
+    let bytes = bulk_memory_object(&[padded, real], false);
+    assert!(parse_error("drop.o", &bytes).contains("runtime data indices require passive data"));
 }
 
 /// Appends a `reloc.<target>` section of R_WASM_SECTION_OFFSET_I32 entries

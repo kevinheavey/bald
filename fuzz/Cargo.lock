@@ -7837,12 +7837,14 @@ dependencies = [
  "bald-wasm-code-relocs",
  "bald-wasm-const-expr",
  "bald-wasm-input-relocs",
+ "bald-wasm-instructions",
  "bald-wasm-object",
  "bald-wasm-options",
  "bald-wasm-section-rank",
  "bald-wasm-types",
  "bald-wasm-value-types",
  "hashbrown 0.15.5",
+ "memchr",
 ]
 
 [[package]]
