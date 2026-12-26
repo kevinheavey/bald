@@ -133,6 +133,7 @@ impl<'a, 'link> ContentLayout<'a, 'link> {
             outsecs: self.relocation.outsecs,
             placements: self.relocation.placements,
             placement_candidates: self.placement_candidates,
+            icf_folded: self.relocation.icf_folded,
             merge: self.relocation.merge,
             deletions: self.relocation.deletions,
             stubs: self.stubs,

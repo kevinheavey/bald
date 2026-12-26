@@ -16607,12 +16607,13 @@ dependencies = [
 
 [[package]]
 name = "bald-output-code-fill"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "bald-address-domains",
  "bald-bucket-sort",
  "bald-elf-code-fill",
  "bald-elf-types",
+ "bald-folded-sections",
  "bald-incremental-slots",
  "bald-input-types",
  "bald-layout-merge-types",

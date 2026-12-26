@@ -17,6 +17,8 @@ pub struct CodeFillLayout<'view, 'link> {
     pub arch: Arch,
     pub lld: bool,
     pub outsecs: &'view [OutputSection],
+    /// Sections whose placements alias the copy retained by ICF.
+    pub icf_folded: &'view bald_folded_sections::FoldedSections,
     pub placements: &'view [&'link mut [Placement]],
     /// See `bald_layout_types::SectionLayout::placement_candidates`.
     pub placement_candidates: &'view [Option<&'link [u32]>],
@@ -97,6 +99,11 @@ fn write_gaps(par: &Par, output: SharedMut<'_, u8>, files: &[FileRef], layout: C
     // which is the expensive half. Files are walked in parallel and find the
     // gaps between their own contributions; only the cursor over each file's
     // per-section extent is serial.
+    // A folded section points back to its representative. Counting both
+    // makes ordered code appear out of order, sending the entire output
+    // section through a second scan and sort. ICF requires equal sizes.
+    // Keep both ranges when relaxation may have changed their lengths.
+    let skip_aliases = layout.deletions.is_empty() && !layout.icf_folded.is_empty();
     let contributions =
         |fi: usize, file: &[bald_layout_placement::Placement], each: &mut dyn FnMut(OutputSectionId, u64, u64)| {
             let listed = layout.placement_candidates.get(fi).copied().flatten();
@@ -107,6 +114,9 @@ fn write_gaps(par: &Par, output: SharedMut<'_, u8>, files: &[FileRef], layout: C
                     continue;
                 };
                 if !exec[section.index()] {
+                    continue;
+                }
+                if skip_aliases && layout.icf_folded.contains(&InputSectionId::from_usize_unchecked(fi, shndx)) {
                     continue;
                 }
                 let size = size_of(fi, shndx);

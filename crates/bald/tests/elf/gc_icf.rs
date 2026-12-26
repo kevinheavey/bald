@@ -693,6 +693,45 @@ fn icf_emits_relocations_of_the_kept_copy_only() {
 }
 
 #[test]
+fn folded_alias_leaves_exact_padding_between_the_kept_functions() {
+    use bald_test_support_host_tools::elf_image::Image;
+
+    let Some(mut t) = TestDir::x86_64() else { return };
+    // The second file points back past middle to the first contribution.
+    // Only the three kept functions occupy bytes, in either output order.
+    t.add_source(
+        "first.s",
+        ".section .text.entry,\"ax\"\n.p2align 5\n.globl _start\n_start: xor %eax,%eax\nret\n\
+         .section .text.middle,\"ax\"\n.p2align 5\n.globl middle\nmiddle: nop\nret\n",
+    );
+    t.add_source(
+        "second.s",
+        ".section .text.twin,\"ax\"\n.p2align 5\n.globl twin\ntwin: xor %eax,%eax\nret\n\
+         .section .text.last,\"ax\"\n.p2align 5\n.globl last\nlast: ret\n",
+    );
+    let order = t.write("order", "last\nmiddle\n_start\n");
+    let reverse = format!("--symbol-ordering-file={}", order.display());
+    for (extra, names) in
+        [("--threads=1", ["_start", "middle", "last"]), (reverse.as_str(), ["last", "middle", "_start"])]
+    {
+        let exe = link_lld_ok(&t, &["--icf=all", extra]);
+        let image = Image::read(&exe);
+        assert_eq!(image.symbol("_start"), image.symbol("twin"));
+        let mut expected = Vec::new();
+        for name in names {
+            expected.resize(expected.len().next_multiple_of(32), 0xcc);
+            expected.extend_from_slice(match name {
+                "_start" => &[0x31, 0xc0, 0xc3][..],
+                "middle" => &[0x90, 0xc3],
+                _ => &[0xc3],
+            });
+        }
+        assert_eq!(image.contents(image.expect(".text")), expected);
+        std::fs::remove_file(exe).unwrap();
+    }
+}
+
+#[test]
 fn icf_refinement_keeps_structural_seeds_in_recursive_classes() {
     // Two recursive partitions with the same topology but different bytes:
     // each folds internally, and neither they nor their callers merge.

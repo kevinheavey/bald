@@ -11443,6 +11443,32 @@ On a small test volume with 544 MiB free, the initial reservation
 succeeded, the extension failed with `ENOSPC` and the link reported
 the error without leaving a partial image.
 
+### Skip ICF aliases when finding code padding (same host)
+
+An ICF alias points back to its representative, so even a layout in
+input order could send all of `.text` through a second scan and sort.
+Both placements cover the same bytes. Ignore aliases in the gap walk
+when relaxation has deleted no bytes. Still check the order of the
+remaining contributions for shuffling and explicit symbol order.
+
+With temporary counters, the Chrome x86-64 link went from sorting
+1,161,936 ranges to none, arm64 from 1,147,458 to none. In separate
+four-pair development runs the write phase took about a third fewer
+page faults on both. Both Chrome outputs matched byte for byte,
+including links over a poisoned previous output.
+
+Release links with and without this change, same private 24 GiB ext4
+setup, `bench-article.py`, fresh outputs, warm inputs, cache off.
+Twelve paired rounds at automatic width, eight at four workers.
+Times are medians, ratios are paired after/before with 95% intervals.
+
+| Link | Workers | Before (ms) | After (ms) | Ratio |
+| --- | ---: | ---: | ---: | ---: |
+| chrome-release-x86_64 | auto | 531.6 | 521.1 | 0.977 [0.958, 0.997] |
+| chrome-release-arm64 | auto | 710.1 | 695.8 | 0.979 [0.961, 0.997] |
+| chrome-release-x86_64 | 4 | 1832.7 | 1802.9 | 0.989 [0.976, 1.002] |
+| chrome-release-arm64 | 4 | 2386.3 | 2344.7 | 0.985 [0.975, 0.995] |
+
 ## Mold 3.1 on Mach-O (December 25, 2026)
 
 Mold 3.1.0 has beta support for Apple targets. Links captured from clang-21

@@ -1060,7 +1060,7 @@ bald-output-compress = { path = "crates/bald-output-compress", version = "2.0.0"
 bald-output-bytes = { path = "crates/bald-output-bytes", version = "2.0.0" }
 bald-output-claim = { path = "crates/bald-output-claim", version = "3.0.0" }
 bald-output-clone = { path = "crates/bald-output-clone", version = "5.4.0" }
-bald-output-code-fill = { path = "crates/bald-output-code-fill", version = "3.0.0" }
+bald-output-code-fill = { path = "crates/bald-output-code-fill", version = "4.0.0" }
 bald-output-compare = { path = "crates/bald-output-compare", version = "2.0.0" }
 bald-output-compare-policy = { path = "crates/bald-output-compare-policy", version = "2.0.0" }
 bald-output-content = { path = "crates/bald-output-content", version = "1.0.0" }
