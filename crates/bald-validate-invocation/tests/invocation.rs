@@ -346,3 +346,41 @@ fn a_file_named_like_an_option_is_an_input() {
     let cmd = lookups(Path::new("/work"), &words, |path| Ok(path.as_os_str().as_encoded_bytes().to_vec())).unwrap();
     assert_eq!(cmd.inputs.iter().map(|i| &*i.path).collect::<Vec<_>>(), ["/work/e", "/work/undefined"].map(Path::new));
 }
+
+/// LLD's `--reproduce` writes such options as the link had them, often as two words.
+#[test]
+fn values_can_follow_an_equals_sign_or_stand_alone() {
+    let cwd = Path::new("/project");
+    for (option, value) in [
+        ("--hash-style", "gnu"),
+        ("--image-base", "0x500000"),
+        ("--keep-unique", "f"),
+        ("--export-dynamic-symbol", "f"),
+        ("--pack-dyn-relocs", "relr"),
+        ("--threads", "1"),
+    ] {
+        for words in [vec![format!("{option}={value}")], vec![option.into(), value.into()]] {
+            let mut argv = args(&["ld.lld", "a.o"]);
+            argv.extend(words.iter().map(OsString::from));
+            argv.extend(args(&["b.o", "-o", "app"]));
+            let link = lookups(cwd, &argv, |_| Ok(Vec::new())).unwrap_or_else(|error| panic!("{words:?}: {error}"));
+            assert_eq!(link.inputs.len(), 2, "{words:?}");
+        }
+        let argv = args(&["ld.lld", "a.o", option]);
+        assert!(lookups(cwd, &argv, |_| Ok(Vec::new())).is_err(), "{option} without a value");
+    }
+    for option in ["-image-base", "-export-dynamic-symbol", "-pack-dyn-relocs", "-threads"] {
+        let argv = args(&["ld.lld", "a.o", option, "1"]);
+        assert!(lookups(cwd, &argv, |_| Ok(Vec::new())).is_err(), "{option} needs two dashes");
+    }
+}
+
+/// `--reproduce` spells `-static` as `--Bstatic`.
+#[test]
+fn both_spellings_of_static_and_dynamic_set_the_state() {
+    for (words, expected) in [("-Bstatic --Bdynamic", false), ("--Bstatic", true), ("--Bdynamic -Bstatic", true)] {
+        let argv = [args(&["ld.lld"]), args(&words.split(' ').collect::<Vec<_>>()), args(&["a.o"])].concat();
+        let link = lookups(Path::new("/project"), &argv, |_| Ok(Vec::new())).unwrap();
+        assert_eq!(link.inputs[0].state.static_only, expected, "{words}");
+    }
+}

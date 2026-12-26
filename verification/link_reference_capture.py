@@ -196,7 +196,7 @@ def behind(replay, linkers, build, saved):
 
 def reproduced(tool, linkers, argv, build):
     """LLD's --reproduce copies the inputs and writes a command that starts with `--chroot .`. The scripts among the copies still have absolute paths.
-    `LinkReferenceCompare` reads that command, but the recorder does not know some of its spellings, such as `--hash-style gnu`."""
+    `LinkReferenceCompare` reads that command."""
     where = build/"original"
     where.mkdir()
     using = "int spare(void); int far(int n) { return n+2+spare(); }"

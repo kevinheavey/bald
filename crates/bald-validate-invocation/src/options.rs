@@ -39,19 +39,15 @@ const VALUES: &[&str] = &[
     "--rpath",
     "--dynamic-linker",
     "--compress-debug-sections",
+    "--hash-style",
+    "--keep-unique",
 ];
 
+/// The same for options that need both dashes: `-export-dynamic-symbol` is `-e xport-dynamic-symbol`.
+const DASHED: &[&str] = &["--image-base", "--export-dynamic-symbol", "--pack-dyn-relocs", "--threads"];
+
 /// Options whose value always follows `=`.
-const JOINED: &[&str] = &[
-    "--hash-style",
-    "--image-base",
-    "--build-id",
-    "--icf",
-    "--keep-unique",
-    "--export-dynamic-symbol",
-    "--pack-dyn-relocs",
-    "--threads",
-];
+const JOINED: &[&str] = &["--build-id", "--icf"];
 
 /// Options without a value.
 const SWITCHES: &[&str] = &[
@@ -122,8 +118,8 @@ pub(crate) fn parse(driver: Driver, words: &[String]) -> Result<Flags<'_>, Error
         };
         match arg {
             "-r" | "--relocatable" => partial = true,
-            "-static" | "--static" | "-Bstatic" => state.static_only = true,
-            "-Bdynamic" => state.static_only = false,
+            "-static" | "--static" | "-Bstatic" | "--Bstatic" => state.static_only = true,
+            "-Bdynamic" | "--Bdynamic" => state.static_only = false,
             "--whole-archive" | "--no-whole-archive" => state.whole_archive = arg == "--whole-archive",
             "--push-state" => stack.push(state),
             "--pop-state" => state = stack.pop().ok_or_else(|| Unsupported("unmatched --pop-state".into()))?,
@@ -141,6 +137,7 @@ pub(crate) fn parse(driver: Driver, words: &[String]) -> Result<Flags<'_>, Error
             _ if SWITCHES.contains(&arg) => {}
             _ if JOINED.contains(&name) && value.is_some_and(|v| !v.is_empty()) => {}
             _ if arg.starts_with('-') && VALUES.iter().any(|o| *o == name || o[1..] == *name) => drop(next()?),
+            _ if DASHED.contains(&name) => drop(next()?),
             _ if gnu && name == "--require-defined" => drop(next()?),
             // GNU ld only looks for the libraries of other libraries there, which the captures find.
             _ if matches!(name, "-rpath-link" | "--rpath-link") => drop(next()?),

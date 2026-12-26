@@ -56,8 +56,8 @@ the directory after `--chroot` in front of each absolute path that they read, as
 
 GNU ld has no such option, so it is an error in its mode.
 
-The recorder refuses some options that LLD writes as two words there, such as `--hash-style gnu`, so use `LinkReferenceCompare` for
-these links. [The test](../verification/link_reference_capture.py) does, with files that are only right below the root. So does
+The recorder reads LLD's spellings there, such as `--hash-style gnu` and `--Bstatic`. An option outside its lists is an error, and
+then `LinkReferenceCompare` still compares the output. [The test](../verification/link_reference_capture.py) does, with files that are only right below the root. So does
 [the LLVM part](../scripts/upstream-elf/llvm.py) of the upstream programs.
 
 ## The JSON record
