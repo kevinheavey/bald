@@ -934,12 +934,16 @@ def shown(linkers, checker, folder):
             row = int(re.search(rf"^ *(\d+): .* {letter}$", symbols, re.M)[1])
             sections = subprocess.run(["readelf", "-SW", good], text=True, capture_output=True, check=True).stdout
             data = bytearray(good.read_bytes())
+            # The row leads to the bytes behind the definition: another constant, or the middle of a function.
+            other, moved = folder/f"{name}-{who}-other", bytearray(data)
             at = int(re.search(r" \.dynsym +\w+ +\w+ (\w+)", sections)[1], 16)+24*row+6
             data[at:at+2] = b"\xf1\xff"
             bad.write_bytes(data)
-            p = subprocess.run([checker, "--copies", good, good, bad, "--", *(["--flavor", "ld.lld"] if who.startswith("lld") else []), *args], text=True, capture_output=True)
+            moved[at+2:at+10] = (int.from_bytes(moved[at+2:at+10], "little")+8).to_bytes(8, "little")
+            other.write_bytes(moved)
+            p = subprocess.run([checker, "--copies", good, good, bad, other, "--", *(["--flavor", "ld.lld"] if who.startswith("lld") else []), *args], text=True, capture_output=True)
             answers = p.stdout.splitlines()
-            if len(answers) != 2 or not answers[0].startswith("means") or not answers[1].endswith(": exports"):
+            if len(answers) != 3 or not answers[0].startswith("means") or not all(a.endswith(": exports") for a in answers[1:]):
                 wrong.append((who, name, p.stdout+p.stderr))
     return wrong
 
