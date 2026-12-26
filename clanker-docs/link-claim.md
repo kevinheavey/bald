@@ -1,26 +1,22 @@
 # The claim about a whole link
 
 [Equivalence](../verification/LinkReferenceSystemEquivalence.lean) says that a linker makes the same program as
-the reference out of the same command, for every kind of x86-64 output: static programs with or without a C library, static
-PIEs, PIEs, programs at a fixed address and shared objects. This is a guide to reading it. It is proved for the reference. Nobody has
-proved it for Bald yet: [streams 79 to 90](lean-linker-roadmap.md#stages-of-a-fresh-link) prove its first half, and
-[stream 118](lean-linker-roadmap.md#stream-118-the-claim-for-every-elf-output) lists the streams for the second.
+the Lean linker out of the same command, for every kind of x86-64 output: static programs with or without a C library, static
+PIEs, PIEs, programs at a fixed address and shared objects. This is a guide to reading it. It is proved for the Lean linker. Nobody has
+proved it for Bald yet: [streams 120 to 128](lean-linker-roadmap.md#stream-120-stages-for-all-kinds) work on it, one stage of Bald each.
+
+**The claim is about GNU ld's rules.** Bald follows LLD's rules unless it is called `ld.bfd` or gets `--flavor ld.bfd` first. So today the claim is about a mode that
+a user has to ask for, and not about plain `bald` or `ld.lld`. LLD mode is the next step.
 
 [A much shorter description](short-program.md) of what a program means in memory is being written. Once it is proved that `Means` implies it, start there.
 
-## Two halves
+The claim (`SystemEquivalentIf`) says three things. Bald **accepts** what the Lean linker links, with a list of exceptions. It **refuses** inputs that contradict each
+other. The files of both **agree** with the command: each is what the command asks for, at addresses of the linker's own choice (`Means` in
+[SystemLinkMeaning](../verification/SystemLinkMeaning.lean)).
 
-| Half | Links | A right file |
-| --- | --- | --- |
-| `freestanding` ([Equivalent](link-reference.md#equivalence-with-bald)) | Freestanding static programs without a GOT | `Meets`: the audit of the freestanding stages |
-| `system` (`SystemEquivalentIf`) | Those that take the [system stages](system-link.md#stages): everything else | `Means` in [SystemLinkMeaning](../verification/SystemLinkMeaning.lean), the same conditions for all kinds |
-
-Both say three things. Bald **accepts** what the reference links, with a list of exceptions. It **refuses** inputs that contradict each
-other. The files of both **agree** with the command: each is what the command asks for, at addresses of the linker's own choice.
-
-There are two halves because the reference has two sets of stages, and streams 79 to 90 already prove the first half word for word.
-Joining them would mean to write `BaldStages` again. `Means` would also fit freestanding links, so once
-the reference has only one set of stages, the first half can go.
+[Equivalent](link-reference.md#equivalence-with-bald) is an older claim, only about freestanding static programs, in other and longer words. [Streams 79 to 90](lean-linker-roadmap.md#stages-of-a-fresh-link) prove
+it for Bald, so it stays as an intermediate form of these proofs. It compares Bald with the freestanding stages of the Lean linker (`linkFreestanding`), which are now only used
+for scripts, relocatable output and other processors. Nobody needs to read it to know what is claimed.
 
 ## What to read, in this order
 
@@ -43,15 +39,15 @@ lines. On 2026-12-24:
 | Statement | Lines |
 | --- | --- |
 | `Equivalent`, the claim before stream 118 | 26,976 |
-| `Equivalence`, the claim for all kinds | 27,045 |
+| `Equivalence`, both claims together | 27,045 |
 | The reference linker, which both include | 26,308 |
-| The conditions of the first half, without the reference linker as a program (`Asks`, `Demand`, `Meets`) | 23,370 |
-| The same for the second half (`AsksSystem`, `Clashes`, `Shows`, `Excused`) | 9,911 |
+| The conditions of the older claim, without the reference linker as a program (`Asks`, `Demand`, `Meets`) | 23,370 |
+| The same for the claim (`AsksSystem`, `Clashes`, `Shows`, `Excused`) | 9,911 |
 | `Means` alone | 2,354 |
 | `Meets` alone | 6,761 |
 
-So the general half says more and takes less than half as much reading. Almost all of the rest of the reference counts for
-one word, "succeeds". The first half needs more because `Asks` names the finished plan of the reference, layout included.
+So the claim says more than the older one and takes less than half as much reading. Almost all of the rest of the reference counts for
+one word, "succeeds". The older claim needs more because `Asks` names the finished plan of the reference, layout included.
 
 ## What a file has to mean
 
@@ -99,10 +95,10 @@ Code that nothing reaches is not checked.
 
 ## Why the reference meets it
 
-In the first half, the reference meets `Realizes` by its first case, "it is the file that the reference
+In the older claim, the reference meets `Realizes` by its first case, "it is the file that the reference
 makes". That proof is one step, and it says nothing about the quality of the other case. `audited` does: a file that passes `--audit` meets the second.
 
-The second half has no such case. The reference checks its own file with `failures`, the program that decides the
+The claim has no such case. The reference checks its own file with `failures`, the program that decides the
 conditions of `Means`, and returns an error if one fails (`emit`). So `reference_shows` holds without a proof about the writer, and
 the tests show that the check passes. If it fails, that is a fault of the reference ("the output does not mean what the command says"), except
 for inputs that no file can mean, such as two relocations for one instruction.

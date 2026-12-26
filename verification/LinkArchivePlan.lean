@@ -77,19 +77,19 @@ theorem interprets : go (Command.interpret args) files = .ok stateOf := by rw [g
 theorem job_ : stateOf.job = j1 := by kernel_rfl
 theorem retains : go j1.retained files = .ok j1 := by rw [go_is,← disk_is,kept_is]; kernel_rfl
 
-theorem prepares : go (Command.Job.prepare j1) files = .ok ⟨.static (.image (.regular req .ordinary)),known.stage j1.finish,{warnings := [],report := "",named := [0],files := ["c.o","lib.a"]}⟩ := by
+theorem prepares : go (Command.Job.freestanding j1) files = .ok ⟨.static (.image (.regular req .ordinary)),known.stage j1.finish,{warnings := [],report := "",named := [0],files := ["c.o","lib.a"]}⟩ := by
   have k : j1.kind = .executable := by kernel_rfl
   have r : j1.finish.relocatable = false := by kernel_rfl
   have s : go (System.suits j1) files = .ok false := go_suits
-  unfold Command.Job.prepare StaticLink.prepare
+  unfold Command.Job.freestanding StaticLink.prepare
   simp only [k,r,go_bind,go_lift,go_pure,s,ok_bind,planned,← obj_is,← lib_is,settled_is,settles,Bool.false_eq_true,ite_false]
   kernel_rfl
 
-theorem linked : ∃ b, (Command.link args : Snapshot ByteArray).run files = .ok b := by
+theorem linked : ∃ b, (Command.linkFreestanding args : Snapshot ByteArray).run files = .ok b := by
   obtain ⟨b,out⟩ := written
   refine ⟨b,?_⟩
   rw [← go_is]
-  unfold Command.link
+  unfold Command.linkFreestanding
   simp only [go_bind,go_lift,go_pure,interprets,ok_bind,job_,retains,prepares]
   have f : Command.Planned.build ⟨.static (.image (.regular req .ordinary)),known.stage j1.finish,{warnings := [],report := "",named := [0],files := ["c.o","lib.a"]}⟩ Command.fixedBytes = .ok ⟨b,none,none⟩ := by
     unfold Command.Planned.build

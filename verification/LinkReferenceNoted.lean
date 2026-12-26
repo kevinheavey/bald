@@ -12,7 +12,7 @@ private theorem snapshot_bind {α β : Type} {x : Snapshot α} {f : α → Snaps
   LinkEdit.bind_read ok
 
 /-- What the checks say about a static request. -/
-private theorem prepared_checks {files : Files} {j : Command.Job} {p : Planned} (run : (j.prepare : Snapshot Planned).run files = .ok p)
+private theorem prepared_checks {files : Files} {j : Command.Job} {p : Planned} (run : (j.freestanding : Snapshot Planned).run files = .ok p)
     {r : Request} {mode} (image : p.image = .static (.image (.regular r mode))) :
     StaticLink.Target.noted j.finish (.image (.regular r mode)) = .ok () ∧ j.machine.all (· == 62) = true ∧
       (r.options.definitions.map (·.name.bytes)).Nodup := by
@@ -21,7 +21,7 @@ private theorem prepared_checks {files : Files} {j : Command.Job} {p : Planned} 
     obtain ⟨_,_,h⟩ := snapshot_bind h
     cases h
     cases e
-  unfold Job.prepare at run
+  unfold Job.freestanding Job.prepare.system at run
   split at run
   · obtain ⟨own,_,run⟩ := snapshot_bind run
     split at run
@@ -61,7 +61,7 @@ private theorem prepared_checks {files : Files} {j : Command.Job} {p : Planned} 
   all_goals exact (direct run image).elim
 
 /-- The last file of the request is the note, and no archive is left to search. -/
-theorem noted {files : Files} {j : Command.Job} {p : Planned} (run : (j.prepare : Snapshot Planned).run files = .ok p)
+theorem noted {files : Files} {j : Command.Job} {p : Planned} (run : (j.freestanding : Snapshot Planned).run files = .ok p)
     {r : Request} {mode} (image : p.image = .static (.image (.regular r mode))) (plain : r.options.script = none)
     {id : LinkFinish.BuildId} (asked : j.finish.buildId = some id) :
     r.archives = [] ∧ ∃ front b, r.regular = front ++ [b] ∧ LinkFinish.noteReads b id.size = true := by
@@ -80,12 +80,12 @@ theorem noted {files : Files} {j : Command.Job} {p : Planned} (run : (j.prepare 
   · cases ok
 
 /-- The last --defsym of a name counts, so each name has one value. -/
-theorem defined_once {files : Files} {j : Command.Job} {p : Planned} (run : (j.prepare : Snapshot Planned).run files = .ok p)
+theorem defined_once {files : Files} {j : Command.Job} {p : Planned} (run : (j.freestanding : Snapshot Planned).run files = .ok p)
     {r : Request} {mode} (image : p.image = .static (.image (.regular r mode))) : (r.options.definitions.map (·.name.bytes)).Nodup :=
   (prepared_checks run image).2.2
 
 /-- The claims are about x86-64. -/
-theorem native {files : Files} {j : Command.Job} {p : Planned} (run : (j.prepare : Snapshot Planned).run files = .ok p)
+theorem native {files : Files} {j : Command.Job} {p : Planned} (run : (j.freestanding : Snapshot Planned).run files = .ok p)
     {r : Request} {mode} (image : p.image = .static (.image (.regular r mode))) : j.wanted = .x86 := by
   have only := (prepared_checks run image).2.1
   unfold Job.wanted

@@ -299,6 +299,13 @@ def target [Disk m] (src : ScriptSource.State) : m SystemLink.Machine := do
       if let some m := SystemLink.Machine.ofFile b then return m
   return .x86
 
+/-- Whether the stages for all kinds of output make this executable. They make each one for x86-64 without a script. -/
+def takes [Disk m] (j : Job) : m Bool := do
+  if !j.finish.relocatable && (j.refuse unsupported).toOption.isSome then
+    let (src,text) ← j.read
+    if text.isNone && (← target src) == .x86 then return true
+  suits j
+
 /-- The libraries of the command after --copy-dt-needed-entries. -/
 def copying (j : Job) (src : ScriptSource.State) : List String :=
   if ["--copy-dt-needed-entries","--add-needed"].any j.given.contains then
