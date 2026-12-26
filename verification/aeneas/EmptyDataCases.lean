@@ -5,7 +5,7 @@ open Aeneas Aeneas.Std Result bald_layout_user_placement
 namespace EmptyDataCases
 
 private def place (x : Std.U64) (flags : Std.U32) : Option Nat :=
-  match ((⟨.X86_64,.Normal,.Loadable,4096#u64,4096#u64⟩ : empty_data.Cursor).empty x flags).match with
+  match ((⟨.X86_64,.Normal,.Loadable,4096#u64,4096#u64,false⟩ : empty_data.Cursor).empty x flags).match with
   | .ok v => some v.val
   | _ => none
 
