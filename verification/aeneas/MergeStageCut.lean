@@ -433,27 +433,96 @@ private theorem rests (k : Nat) (f : FragStage) (row : BaldStage.Row)
 /-- The link has no relocation fields, so the binding does not affect the result. -/
 def binding : Binding Unit := ⟨[],[],fun _ _ => false⟩
 
-/-- With no entries the original constant section is still present, so
-the checked placement forces a division even in that case. -/
-private theorem nonempty {t : Target} {g : BaldStage.Plan} (merged : Merged sections matching binding t g)
-    (stored : g.stored = []) (p : Part) (mp : p ∈ t.job.parts) (id : p.block.id = 3) : g.entries ≠ [] := by
-  intro empty
-  have mem : p ∈ g.parts t := by
-    apply List.mem_append_left
-    unfold BaldStage.Plan.cut
-    rw [empty,stored]
-    exact mp
+/-- Distinct spans of the input occupy the same byte of the output. -/
+def SharedByte (g : BaldStage.Plan) : Prop :=
+  ∃ a ∈ g.entries, ∃ b ∈ g.entries, a ≠ b ∧ a.owner = 3 ∧ b.owner = 3 ∧
+    a.span = ⟨0,1⟩ ∧ b.span = ⟨1,2⟩ ∧ g.place a.id = (0,0) ∧ g.place b.id = (0,0)
+
+private theorem shared {t : Target} {g : BaldStage.Plan} (seated : Seated sections matching t g)
+    (p : Part) (mp : p ∈ t.job.parts) (id : p.block.id = 3) (shape : matchesPart p = true) : SharedByte g := by
   let pl : bald_output_apply_types.bald_layout_placement.Placement := ⟨2#u32,0#u64⟩
   obtain ⟨r,ran,is⟩ := bald_output_apply_types.merge_exact pl
   rw [(is 0#u32).mpr ⟨rfl,rfl⟩] at ran
-  obtain ⟨e,me,_⟩ := merged.tabled 0 3 pl _ (by decide) rfl ran p mem id
-  rw [empty] at me
-  cases me
+  have here : HasTable sections matching p.block.id (deliveredMap table) :=
+    ⟨0,3,pl,0#u32,by decide,id,rfl,ran,rfl⟩
+  have c := cut shape
+  have mt : MergeTable sections matching p (deliveredMap table) := ⟨here,c.some_,c.tiles,c.units⟩
+  have atByte (i : Nat) (lt : i < 2) :
+      ∃ e ∈ g.entries, e.owner = 3 ∧ e.span = ⟨i,i+1⟩ ∧ g.place e.id = (0,0) := by
+    have size : p.size = 2 := by
+      simp only [matchesPart,Bool.and_eq_true,beq_iff_eq] at shape
+      exact shape.1.1.1.2
+    obtain ⟨e,me,owner,covers⟩ := seated.cover p mp ⟨_,mt⟩ i (by omega)
+    obtain ⟨_,_,fr,f,tab,mf,span,_,place⟩ := seated.seats e me
+    obtain ⟨j,x,a,_,ha,_,_,rfl⟩ := delivery.source tab.here
+    have ma := List.mem_of_getElem? ha
+    cases List.mem_singleton.mp ma
+    refine ⟨e,me,owner.trans id,?_⟩
+    rw [← span] at covers ⊢
+    change f ∈ [⟨0#u32,0#u32,1#u32,true,0#u8⟩,⟨1#u32,0#u32,1#u32,false,0#u8⟩] at mf
+    rcases List.mem_cons.mp mf with rfl | mf
+    · change (decide (0 ≤ i) && decide (i < 1)) = true at covers
+      simp at covers
+      obtain rfl : i = 0 := by omega
+      exact ⟨rfl,place⟩
+    · cases List.mem_singleton.mp mf
+      change (decide (1 ≤ i) && decide (i < 2)) = true at covers
+      simp at covers
+      obtain rfl : i = 1 := by omega
+      exact ⟨rfl,place⟩
+  obtain ⟨a,ma,oa,sa,pa⟩ := atByte 0 (by decide)
+  obtain ⟨b,mb,ob,sb,pb⟩ := atByte 1 (by decide)
+  refine ⟨a,ma,b,mb,?_,oa,ob,sa,sb,pa,pb⟩
+  rintro rfl
+  rw [sa] at sb
+  cases sb
+
+/-- The two entries cannot both be physical copies. Otherwise the
+non-overlap condition on hosts would separate their output bytes. -/
+theorem SharedByte.alias {t : Target} {g : BaldStage.Plan} (both : SharedByte g)
+    (merged : Merged sections matching binding t g) (stored : g.stored = [])
+    (p : Part) (mp : p ∈ t.job.parts) (id : p.block.id = 3) : g.aliases ≠ [] := by
+  obtain ⟨a,ma,b,mb,ne,oa,ob,sa,sb,pa,pb⟩ := both
+  let xs := g.entries.filter (·.owner == p.block.id)
+  have ha : a ∈ xs := List.mem_filter.mpr ⟨ma,beq_iff_eq.mpr (oa.trans id.symm)⟩
+  have hb : b ∈ xs := List.mem_filter.mpr ⟨mb,beq_iff_eq.mpr (ob.trans id.symm)⟩
+  have some_ : xs.isEmpty = false := List.isEmpty_eq_false_iff.mpr (List.ne_nil_of_mem ha)
+  have cut_ : g.cut t = Entities.lower t.job g.entries := by
+    unfold BaldStage.Plan.cut Frames.Audit.cut
+    rw [stored,ite_eq_right (fun h => List.ne_nil_of_mem ma (List.isEmpty_iff.mp h))]
+    rfl
+  let r := LinkPlan.oracle t.job.source.input
+  let part := fun e : Entities.Entry => e.part p (p.block.sites.map (Entities.move r g.entries))
+  have pieces : Entities.parts r g.entries p = xs.map part := by
+    unfold Entities.parts
+    exact ite_eq_right (by rw [show (g.entries.filter (·.owner == p.block.id)).isEmpty = false from some_]; decide)
+  have inside (e : Entities.Entry) (me : e ∈ xs) : part e ∈ (g.cut t).parts := by
+    rw [cut_]
+    refine List.mem_flatMap.mpr ⟨p,mp,?_⟩
+    rw [pieces]
+    exact List.mem_map_of_mem me
+  have unique : (g.cut t).parts.Pairwise fun u v => u.block.id ≠ v.block.id :=
+    (List.pairwise_append.mp (List.pairwise_map.mp (List.nodup_append.mp merged.distinct).1)).1
+  rw [cut_] at unique
+  have order := (List.pairwise_flatMap.mp unique).1 p mp
+  change (Entities.parts r g.entries p).Pairwise _ at order
+  rw [pieces,List.pairwise_map] at order
+  have diff : a.id ≠ b.id := by
+    rcases Entities.pair_cases order ha hb with eq | ab | ba
+    · exact absurd eq ne
+    · exact ab
+    · exact Ne.symm ba
+  intro none_
+  have apart := merged.hosts _ (inside a ha) _ (inside b hb) diff
+    ⟨a,ma,rfl⟩ ⟨b,mb,rfl⟩ (by simp [none_]) (by simp [none_])
+  change Clear (g.place a.id) a.span.length (g.place b.id) b.span.length at apart
+  rw [pa,pb,sa,sb] at apart
+  exact absurd (apart rfl) (by decide)
 
 /-- One ordinary link with a real divided section, two input entries and
 one shared output byte. The layout and scan are explicit witnesses. -/
 theorem ordinary_merged : ∃ t g, Selects demand t ∧ Scanned t ∧ Merged sections matching binding t g ∧
-    Seated sections matching t g ∧ g.entries ≠ [] := by
+    Seated sections matching t g ∧ g.entries ≠ [] ∧ SharedByte g ∧ g.aliases ≠ [] := by
   obtain ⟨j,resolves,sound,check⟩ := MergeStageExample.ordinary
   let t : Target := ⟨Named.unframed j,none,fun l ps => Named.Placed {} j l ps ∧
     ∀ p ∈ j.parts, p.block.unwind = true → ∀ y ∈ l, y.id ≠ p.block.id⟩
@@ -493,10 +562,14 @@ theorem ordinary_merged : ∃ t g, Selects demand t ∧ Scanned t ∧ Merged sec
         rw [align]
         exact ⟨.inl (by unfold partPermissions; rw [flags]; rfl),⟨0,rfl⟩,by decide,rests⟩)
     binding mixes [] (fun _ => (1,0))
-  exact ⟨t,g,sel,scanned,merged,seated,nonempty merged stored q mq eq⟩
+  have both := shared seated q mq eq (shape q mq eq)
+  refine ⟨t,g,sel,scanned,merged,seated,?_,both,both.alias merged stored q mq eq⟩
+  obtain ⟨a,ma,_⟩ := both
+  exact List.ne_nil_of_mem ma
 
 #print axioms delivery
 #print axioms names
 #print axioms cut
+#print axioms SharedByte.alias
 #print axioms ordinary_merged
 end bald_layout_bin_merge_finish.Constants
