@@ -214,10 +214,13 @@ def build(modules, executables, dependencies=False, level=0):
     arrival = count()  # Preserve FIFO order among equal priorities.
     # Other modules need only the .olean, so Clang runs when no module is ready.
     sources = []
+    pending_links = dict.fromkeys(executables)
+    built_objects = set()
+    object_tasks = {}
     running = {}
-    # On failure, join active compilers before the caller removes LEAN_PATH.
+    # On failure, join active compilers and linkers before the caller removes LEAN_PATH.
     with ThreadPoolExecutor(WORKERS) as pool:
-        while graph.is_active() or sources or running:
+        while graph.is_active() or sources or running or pending_links:
             if graph.is_active():
                 for name in graph.get_ready():
                     heappush(ready, (-priority(name), next(arrival), name))
@@ -229,7 +232,20 @@ def build(modules, executables, dependencies=False, level=0):
                     task = pool.submit(compiled.compile, name, out, name in native, key, background)
                     running[task] = name
                 else:
-                    running[pool.submit(objects.compile, sources.pop(0), out, level)] = None
+                    name = sources.pop(0)
+                    task = pool.submit(objects.compile, name, out, level)
+                    object_tasks[task] = name
+                    running[task] = None
+
+            # Fill spare slots during long proof chains. graph.done only guarantees
+            # the .olean, so wait for every object in the executable's closure.
+            if len(running) < WORKERS:
+                for name in list(pending_links):
+                    if closure(name) <= built_objects:
+                        running[pool.submit(link_executable, name)] = None
+                        del pending_links[name]
+                        if len(running) == WORKERS:
+                            break
             done, _ = wait(running, return_when=FIRST_COMPLETED)
             for task in done:
                 task.result()
@@ -237,12 +253,11 @@ def build(modules, executables, dependencies=False, level=0):
                     graph.done(name)
                     if name in native:
                         sources.append(name)
+                elif task in object_tasks:
+                    built_objects.add(object_tasks.pop(task))
 
     objects.finish()
     compiled.finish()
-    link_workers = min(os.cpu_count() or 4, 4)
-    with ThreadPoolExecutor(link_workers) as pool:
-        list(pool.map(link_executable, dict.fromkeys(executables)))
 
 
 if __name__ == "__main__":

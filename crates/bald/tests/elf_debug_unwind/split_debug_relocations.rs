@@ -1,7 +1,7 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
-//! One object's huge debug section is written in shares by several workers
-//! (a Rust fat-LTO crate's `.debug_info`). The shares must give the same
-//! bytes as one worker writing the section whole, in either personality,
+//! One object's huge debug or code section is written in shares by several
+//! workers. The shares must give the same bytes as one worker writing
+//! the section whole in either personality,
 //! including words against discarded functions and merged strings.
 
 use bald_test_support_base::bald_bfd_executable;
@@ -55,5 +55,47 @@ fn shared_debug_section_matches_one_writer() {
         let whole = link(&t, personality, "1", gc, "whole");
         let shared = link(&t, personality, "8", gc, "shared");
         assert!(whole == shared, "{personality} (gc {gc}): split debug relocation writes differ from one writer");
+    }
+}
+
+#[test]
+fn shared_code_keeps_the_instruction_prefix_at_each_boundary() {
+    let Some(t) = TestDir::with_tools(&["gcc"]) else { return };
+    // Four groups of 65,536 fields. Each starts with a relaxable GOT
+    // load immediately after the previous group's final displacement.
+    // One extra field follows a large gap in the last share.
+    t.write(
+        "big.s",
+        r#"
+        .text
+        .globl _start
+        _start:
+        .rept 4
+            mov f@GOTPCREL(%rip), %r10
+            call f
+            .rept 32767
+                call f
+                lea f(%rip), %r11
+            .endr
+        .endr
+        .org 67108864, 0x90
+        lea f(%rip), %r10
+        mov $60, %eax
+        mov $42, %edi
+        syscall
+        .section .text.f,"ax",@progbits
+        .globl f
+        f: ret
+        .section .note.GNU-stack,"",@progbits
+        "#,
+    );
+    command_in("gcc", t.dir.path())
+        .args(["-Wa,-mrelax-relocations=yes", "-c", "big.s", "-o", "big.o"])
+        .checked_output();
+    for (personality, gc) in [("gnu", true), ("lld", false)] {
+        let whole = link(&t, personality, "1", gc, "whole");
+        let shared = link(&t, personality, "8", gc, "shared");
+        assert!(whole == shared, "{personality}: split code relocation writes differ from one writer");
+        assert_eq!(std::process::Command::new(t.path("shared")).status().unwrap().code(), Some(42));
     }
 }

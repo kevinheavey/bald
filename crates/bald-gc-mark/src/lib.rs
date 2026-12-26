@@ -13,6 +13,7 @@ use bald_gc_unwind::roots::{Named, Roots, gnu_frame_roots, mark_roots, named_roo
 use bald_gc_unwind::{ArmedFdeGroup, ArmedFdes, Marks, append_link_order_edges, arm_fdes, marker_group};
 use bald_input_storage::LinkStorage;
 use bald_input_types::{FileId, FileRef, GlobalId, InputSectionId, ObjectFile, SectionId, SymbolId};
+use bald_par::ParIteratorExt;
 use bald_resolve_types::{Definition, GcParents, Resolution};
 use rayon::prelude::*;
 /// Mark state carried across the staged (resolve-overlapped) gc:
@@ -78,6 +79,31 @@ impl<const CONDITIONAL: bool> Definitions for FinalDefinitions<'_, '_, CONDITION
     }
 }
 
+/// A run of reference bits starts partway through the file. The packed
+/// targets are local to the run, but definition slots use absolute symbol
+/// indices. Ignore any set padding bits in the last word as for a full file.
+struct RunDefinitions<'a, D> {
+    source: &'a D,
+    first: usize,
+    symbols: usize,
+}
+
+impl<D: Definitions> Definitions for RunDefinitions<'_, D> {
+    #[inline]
+    fn slot(&self, file: FileId, symbol: usize) -> Option<usize> {
+        let index = self.first + symbol;
+        if index >= self.symbols {
+            return None;
+        }
+        self.source.slot(file, index)
+    }
+
+    #[inline]
+    fn definition(&self, slot: usize) -> &Definition {
+        self.source.definition(slot)
+    }
+}
+
 /// `keys` is the number of global slots. [`file_targets`] describes `recorded`.
 #[expect(clippy::too_many_arguments, reason = "the link's GC inputs, and the Par its parallel passes start from")]
 fn prepare_gc<'link, D: Definitions>(
@@ -99,11 +125,32 @@ fn prepare_gc<'link, D: Definitions>(
     let targets: Vec<&'link [GcTarget]> = par
         .iter(files)
         .enumerate()
-        .map(|(fi, _)| {
+        .map_par(|par, (fi, obj)| {
             let nref = *pre.rank[fi].last().unwrap_or(&0) as usize;
             let t: &'link mut [GcTarget] = storage.with_arena(|arena| arena.slice_zeroed(nref));
             let file = FileId::from_usize_unchecked(fi);
-            file_targets(files, file, pre.referenced[fi], definitions, recorded, &cache, t);
+            let words = pre.referenced[fi];
+            const WORDS: usize = 512;
+            if nref >= 1 << 16 && rayon::current_num_threads() > 1 {
+                // A large file may be the only input. Partition in set-bit
+                // order, using actual counts even for cached rank tables.
+                let mut rest = &mut *t;
+                let jobs: Vec<_> = words
+                    .chunks(WORDS)
+                    .enumerate()
+                    .filter_map(|(i, words)| {
+                        let count: usize = words.iter().map(|word| word.count_ones() as usize).sum();
+                        let slots = rest.split_off_mut(..count.min(rest.len())).unwrap();
+                        (!slots.is_empty()).then_some((i * WORDS * 64, words, slots))
+                    })
+                    .collect();
+                par.into_iter(jobs).for_each(|(first, words, slots)| {
+                    let run = RunDefinitions { source: definitions, first, symbols: obj.symbols.len() };
+                    file_targets(files, file, words, &run, recorded, &cache, slots);
+                });
+            } else {
+                file_targets(files, file, words, definitions, recorded, &cache, t);
+            }
             &*t
         })
         .collect();

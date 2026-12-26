@@ -137,7 +137,6 @@ moved both cases by less than 0.1%. The set difference in c20d168998 preserves t
 and saves 17.49% and 29.24% in the first case and 4.27% and 6.66% in the second against
 f42d93d6e3. These are median Callgrind instruction counts from three runs.
 
-
 ## Streams at a glance
 
 Numbers give the priority. The unfinished streams from 1 to 6 can run at the same time.
@@ -1752,6 +1751,10 @@ still establish placement correspondence, geometry and serialized header evidenc
 
 [DriverDomainByteControls](../verification/DriverDomainByteControls.lean) shares checked byte, size and update facts across GNU domain fixtures.
 
+[DriverFeaturePair](../verification/DriverFeaturePairExample.lean) shows that the PC32 output admits a meaning witness exactly for a zero forced feature mask. [DriverStartArrayPair](../verification/DriverStartArrayPairTests.lean) verifies constructor order and startup words for placed ELF64 arrays, including a populated example.
+
+[DriverBuildIdPair](../verification/DriverBuildIdPair.lean) derives absent build-ID metadata and unchanged finish for the static GNU arguments. [DriverLatePair](../verification/DriverLatePairReplay.lean) constructs late obligations and replays the PC32 write. [DriverSlotPair](../verification/DriverSlotPairControls.lean) checks scan soundness and GOT relaxation guards on the model, including a relocation that needs a word. The concrete controls do not establish a production driver instance.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
@@ -1931,7 +1934,7 @@ that [stream 10](#stream-10-rust-equivalence) lists for command lines. **90b** h
 
 ### Options that the reference refuses
 
-Bald accepts 115 option names for ELF in GNU mode that the reference refuses. This list proposes which of them a drop-in
+Bald accepts 113 option names for ELF in GNU mode that the reference refuses. This list proposes which of them a drop-in
 reference should support, the most useful first. [Stream 117](#stream-117-common-options-that-the-reference-refuses)
 has added the most common ones. These are not decided or started. A search for the
 long names in the specs of GCC 13 and the text of Clang 18, rustc 1.100, CMake 3.28 and libtool found only `EB`, `Ur`, `dc`,
