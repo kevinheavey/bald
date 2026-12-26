@@ -38,6 +38,19 @@ class SchedulerTests(unittest.TestCase):
               contextlib.redirect_stdout(self.stdout), contextlib.redirect_stderr(self.stderr)):
             return parallel.main()
 
+    def test_import_candidates(self):
+        source = (
+            "import First\n"
+            "  public\tmeta import Second.Child -- import Ignored\n"
+            "def important := \"import FalsePositive\"\n"
+            "-- import Comment\n"
+            "imported Invalid\n"
+            "import\n"
+            "x" + "y" * 100000 + "\n"
+            "\tmeta import Last"
+        )
+        self.assertEqual(list(parallel.imports(source)), ["First", "Second.Child", "Last"])
+
     def test_expensive_branch_and_join(self):
         order = []
 
@@ -53,6 +66,24 @@ class SchedulerTests(unittest.TestCase):
         expected = "".join(mod + "\n" for mod in sources)
         self.assertEqual(self.stdout.getvalue(), expected)
         self.assertEqual(self.log.read_text(), "previous\n" + expected)
+
+    def test_control_tables_do_not_delay_proof_chain(self):
+        order = []
+
+        def build(lean, flags, mod):
+            order.append(mod)
+            return mod, 0, ""
+
+        header = "-- Normal control flow extracted by Aeneas from Charon ULLBC.\n"
+        sources = {
+            "SmallTable": header + "x" * 20000,
+            "LargeTable": header + "x" * 40000,
+            "Start": "",
+            "Proof": "import Start\n" + "x" * 10000,
+            "Join": "import Proof\nimport LargeTable\nimport SmallTable",
+        }
+        self.assertEqual(self.run_graph(sources, build, "--jobs", "1"), 0)
+        self.assertEqual(order, ["Start", "Proof", "LargeTable", "SmallTable", "Join"])
 
     def test_cost_can_outweigh_depth_across_queues(self):
         order = []

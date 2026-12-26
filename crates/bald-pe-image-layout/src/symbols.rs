@@ -165,6 +165,11 @@ pub fn resolve_with_synthetics<'a>(
             NameMap::from_named(par, &groups)
         }
     };
+    // from_named inserts exactly the pending input definitions. Equal
+    // counts rule out any duplicate without probing the table again.
+    // Collected definitions still need their own checks below.
+    let distinct = prepared.names.is_none()
+        && definitions.len() == pending.iter().map(|events| events.inputs.len()).sum::<usize>();
     let collect_publics =
         !allow_multiple_definition && prepared.debug_plan.as_ref().is_some_and(|debug| debug.has_pdb());
     let dead = if gathered.is_some() || allow_multiple_definition {
@@ -188,8 +193,9 @@ pub fn resolve_with_synthetics<'a>(
                 let id = (input.id != NONE).then_some(input.id as usize);
                 definitions.get_at(id, || input.name).and_then(|first| first.source())
             };
-            let input = (inputs.iter().position(|input| first(input) != input.value.source()))
-                .map(|at| others.partition_point(|&(before, _)| before <= at));
+            let input =
+                if distinct { None } else { inputs.iter().position(|input| first(input) != input.value.source()) }
+                    .map(|at| others.partition_point(|&(before, _)| before <= at));
             let collected = others.iter().enumerate().position(|(at, (_, event))| match event {
                 Definition::Collected(name) => definitions.contains_key(name) || dead[name] != (index, at),
                 Definition::Absolute(..) | Definition::Section(_) | Definition::Alias(_) | Definition::Error(_) => {

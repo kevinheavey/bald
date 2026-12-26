@@ -88,6 +88,18 @@ impl<'a> Records<'a> {
 }
 
 impl<'a> Symbols<'a> {
+    /// The end of a run of records, extended past any auxiliary records
+    /// that would otherwise be separated from their symbol. Edited tables
+    /// have no auxiliary bitmap and stay in one piece.
+    pub fn run_end(&self, start: usize, size: usize) -> usize {
+        let Table::File(records) = &self.table else { return self.len() };
+        let mut end = start.saturating_add(size).min(self.len());
+        while end < self.len() && records.auxiliary[end / 64] >> (end % 64) & 1 != 0 {
+            end += 1;
+        }
+        end
+    }
+
     /// Those of `records`, which `index` and `comdats` were noted of.
     pub fn indexed(records: Records<'a>, index: SymbolIndex, comdats: Box<[ComdatDefinition]>) -> Self {
         let symbols = Self { table: Table::File(records), index: Default::default(), comdats: Some(comdats) };
@@ -182,6 +194,11 @@ mod tests {
             assert!(Records::new(&data, 8, 70, big).is_none());
             records.set_auxiliary(63..66);
             let mut symbols = Symbols::indexed(records, Default::default(), Box::default());
+            assert_eq!(symbols.run_end(0, 62), 62);
+            for end in 63..=66 {
+                assert_eq!(symbols.run_end(16, end - 16), 66);
+            }
+            assert_eq!(symbols.run_end(66, usize::MAX), 70);
             let read: Vec<Symbol> = symbols.iter().collect();
             assert_eq!(read.len(), 70);
             for (at, symbol) in read.iter().enumerate() {
@@ -196,6 +213,7 @@ mod tests {
             }
             assert!(symbols.get(70).is_none());
             symbols.change()[2].value = 5;
+            assert_eq!(symbols.run_end(0, 16), 70);
             assert_eq!((symbols.at(2).value, symbols.at(3).value), (5, read[3].value));
         }
     }
