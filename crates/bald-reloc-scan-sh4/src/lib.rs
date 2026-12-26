@@ -19,7 +19,7 @@ use bald_got_key::GotEntry;
 use bald_input_types::{FileId, ObjectFile};
 use bald_layout_placement::ScanTargets;
 use bald_reloc_records::Relocations;
-use bald_reloc_scan::{GF_UNDEFINED_WEAK, ScanInputs, ScanResult, dynamic_pc32};
+use bald_reloc_scan::{GF_DYNAMIC, GF_UNDEFINED_WEAK, ScanInputs, ScanResult, dynamic_pc32};
 use bald_reloc_scan_eh::scan_eh_frame;
 use bald_reloc_scan_loop::demands::Demands;
 use bald_reloc_scan_loop::{FileCx, Ifunc, RelocScan, Site, scan_file};
@@ -95,19 +95,21 @@ impl RelocScan for Sh4 {
             // image: an absolute symbol is out of their reach there, and a
             // preemptible one out of a shared library's GOT-relative field.
             // A word relative to the PC is left to the loader there, as in
-            // GNU ld: uClibc-ng's libc has some (mold refuses them). An
-            // executable gets a canonical PLT or a copy for an import.
+            // GNU ld: uClibc-ng's libc has some (mold refuses them). A
+            // non-PIE gets a canonical PLT or a copy for an import.
             R_SH_REL32 | R_SH_GOTOFF => {
                 // A PIE's PIC PLT requires its caller's r12. It cannot be
                 // a process-wide function address: a callback from a DSO
                 // has that DSO's GOT in r12. GNU leaves the relative word
                 // to the loader instead, including its in-place addend.
+                // GNU ld also leaves PIE data imports at the original word.
+                // A copy would fail for protected data and hide text relocations.
                 if rtype == R_SH_REL32
                     && self.pic
                     && let Some(global) = s.interposable()
                     && (shared
                         || dynamic_pc32(s.cx.common.resolution, global)
-                        || !s.cx.common.lld && s.flags() & GF_UNDEFINED_WEAK != 0)
+                        || !s.cx.common.lld && s.flags() & (GF_DYNAMIC | GF_UNDEFINED_WEAK) != 0)
                 {
                     out.loader_word(s, global);
                 } else {
