@@ -2047,6 +2047,7 @@ name = "bald-elf-replace-folds"
 version = "3.1.0"
 dependencies = [
  "bald-binary-read",
+ "bald-input-cache-check",
  "bald-input-cache-io",
  "bald-par",
  "bald-rayon",
@@ -2099,6 +2100,7 @@ version = "3.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-elf-replace-room",
+ "bald-input-cache-check",
  "bald-input-cache-io",
 ]
 
@@ -4290,6 +4292,7 @@ dependencies = [
  "bald-llvm-lto-types",
  "bald-lto-build-lib",
  "bald-lto-built",
+ "bald-lto-cache-dir",
  "bald-lto-profile",
  "bald-lto-request",
  "bald-sha256",
@@ -4328,6 +4331,7 @@ dependencies = [
  "bald-llvm-irsymtab-check",
  "bald-llvm-lto-core",
  "bald-llvm-lto-types",
+ "bald-lto-cache-dir",
  "bald-par",
  "bald-sha256",
 ]
@@ -4483,7 +4487,10 @@ dependencies = [
 name = "bald-lto-cache-dir"
 version = "2.1.0"
 dependencies = [
+ "bald-input-cache-check",
  "bald-input-cache-io",
+ "rustc-hash",
+ "rustix",
 ]
 
 [[package]]
@@ -5413,6 +5420,7 @@ dependencies = [
  "anyhow",
  "bald-binary-read",
  "bald-codeview-types",
+ "bald-input-cache-check",
  "bald-par",
  "bald-rayon",
  "rustc-hash",

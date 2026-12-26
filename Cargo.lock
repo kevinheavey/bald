@@ -3626,6 +3626,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-elf-lto-own-cache"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-lto",
+ "bald-lto-cache-dir",
+ "bald-lto-index",
+ "bald-par",
+ "bald-rayon",
+ "memmap2",
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-elf-lto-relink"
 version = "14.0.0"
 dependencies = [
@@ -4489,6 +4503,7 @@ name = "bald-elf-replace-folds"
 version = "3.1.0"
 dependencies = [
  "bald-binary-read",
+ "bald-input-cache-check",
  "bald-input-cache-io",
  "bald-par",
  "bald-rayon",
@@ -4686,6 +4701,7 @@ version = "3.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-elf-replace-room",
+ "bald-input-cache-check",
  "bald-input-cache-io",
  "tempfile",
 ]
@@ -5131,6 +5147,7 @@ dependencies = [
  "bald-elf-replace-object",
  "bald-elf-types",
  "bald-gc-edges",
+ "bald-input-cache-check",
  "bald-input-cache-io",
  "bald-par",
  "bytemuck",
@@ -5405,6 +5422,7 @@ version = "5.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-elf-replace-room",
+ "bald-input-cache-check",
  "bald-input-cache-io",
  "tempfile",
 ]
@@ -10685,6 +10703,7 @@ version = "24.1.0"
 dependencies = [
  "bald-elf-types",
  "bald-gnu-section-policy",
+ "bald-layout-default-names",
  "bald-layout-merge-types",
  "bald-layout-script-types",
  "bald-layout-section-init",
@@ -11352,6 +11371,7 @@ dependencies = [
  "bald-script-operators",
  "bald-script-parse",
  "bald-script-sections",
+ "rustc-hash",
 ]
 
 [[package]]
@@ -12001,6 +12021,7 @@ dependencies = [
  "anyhow",
  "bald-dynamic",
  "bald-dynamic-library",
+ "bald-elf-lto-own-cache",
  "bald-elf-lto-relink",
  "bald-env",
  "bald-error",
@@ -12229,6 +12250,7 @@ dependencies = [
  "bald-llvm-lto-types",
  "bald-lto-build-lib",
  "bald-lto-built",
+ "bald-lto-cache-dir",
  "bald-lto-profile",
  "bald-lto-request",
  "bald-sha256",
@@ -12269,6 +12291,7 @@ dependencies = [
  "bald-llvm-irsymtab-check",
  "bald-llvm-lto-core",
  "bald-llvm-lto-types",
+ "bald-lto-cache-dir",
  "bald-par",
  "bald-sha256",
  "tempfile",
@@ -12479,7 +12502,10 @@ dependencies = [
 name = "bald-lto-cache-dir"
 version = "2.1.0"
 dependencies = [
+ "bald-input-cache-check",
  "bald-input-cache-io",
+ "rustc-hash",
+ "rustix",
  "tempfile",
 ]
 
@@ -13880,6 +13906,7 @@ name = "bald-macho-incr-gone"
 version = "8.0.0"
 dependencies = [
  "bald-macho-incr-state",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 
@@ -15629,6 +15656,7 @@ dependencies = [
  "bald-macho-ids",
  "bald-macho-input",
  "bald-macho-live-state",
+ "bald-macho-types",
  "bald-ragged-table",
  "bald-symbol-pattern",
  "tempfile",
@@ -16427,6 +16455,7 @@ name = "bald-output-apply-sparc64"
 version = "4.0.0"
 dependencies = [
  "anyhow",
+ "bald-args-diagnostics",
  "bald-binary-read",
  "bald-elf-abi",
  "bald-elf-sparc64",
@@ -18953,6 +18982,7 @@ dependencies = [
  "bald-binary-read",
  "bald-bumpalloc",
  "bald-codeview-types",
+ "bald-input-cache-check",
  "bald-par",
  "bald-rayon",
  "bald-shared-prefix",
