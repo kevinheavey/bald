@@ -1,5 +1,7 @@
 //! Where each of an object's sections lands, and which the image keeps.
 
+pub mod spans;
+
 use bald_pe_write_plan::{Disposition, Placement};
 use bald_pe_write_types::OutputSectionId;
 

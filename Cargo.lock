@@ -20574,6 +20574,7 @@ dependencies = [
  "bald-pe-pdb",
  "bald-pe-pdb-prepared",
  "bald-pe-pdb-synthetic",
+ "bald-pe-placements",
  "bald-pe-resolve-target",
  "bald-pe-warning",
  "bald-pe-write-debug",

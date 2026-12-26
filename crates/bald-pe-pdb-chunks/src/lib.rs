@@ -78,6 +78,8 @@ struct Header {
 pub struct Image<'a> {
     bytes: &'a dyn Bytes,
     sections: Vec<Header>,
+    /// Whether each section starts no lower than the one before it.
+    ascending: bool,
     image_base: u64,
     pe32plus: bool,
     directories: Vec<(u32, u32)>,
@@ -130,7 +132,7 @@ impl<'a> Image<'a> {
             })
             .collect::<Option<Vec<_>>>()?;
         let table = bytes.bytes(pe + 24 + optional_size, count * 40)?;
-        let sections = table
+        let sections: Vec<Header> = table
             .as_chunks::<40>()
             .0
             .iter()
@@ -146,7 +148,14 @@ impl<'a> Image<'a> {
                 }
             })
             .collect();
-        Some(Image { bytes, sections, image_base: base, pe32plus, directories })
+        let ascending = sections.is_sorted_by_key(|header| header.rva);
+        Some(Image { bytes, sections, ascending, image_base: base, pe32plus, directories })
+    }
+
+    /// The sections up to the last that may hold `rva`.
+    fn up_to(&self, rva: u64) -> &[Header] {
+        let end = if self.ascending { self.sections.partition_point(|h| h.rva <= rva) } else { self.sections.len() };
+        &self.sections[..end]
     }
 
     /// The section holding `rva`: its number, the offset in it, and its
@@ -154,7 +163,7 @@ impl<'a> Image<'a> {
     /// padding reaches over the next's addresses: the later one holds them.
     pub fn place(&self, rva: u64) -> Option<(u16, u32, u32)> {
         let (index, header) =
-            self.sections.iter().enumerate().rev().find(|(_, h)| h.rva <= rva && rva < h.rva + h.span.max(1))?;
+            self.up_to(rva).iter().enumerate().rev().find(|(_, h)| h.rva <= rva && rva < h.rva + h.span.max(1))?;
         Some((u16::try_from(index + 1).ok()?, u32::try_from(rva - header.rva).ok()?, header.characteristics))
     }
 
@@ -164,7 +173,7 @@ impl<'a> Image<'a> {
     }
 
     pub fn read(&self, rva: u64, len: usize) -> Option<Cow<'_, [u8]>> {
-        let header = self.sections.iter().rev().find(|h| h.rva <= rva && rva < h.rva + h.raw_size)?;
+        let header = self.up_to(rva).iter().rev().find(|h| h.rva <= rva && rva < h.rva + h.raw_size)?;
         let offset = rva - header.rva;
         if offset + len as u64 > header.raw_size {
             return None;
@@ -485,6 +494,40 @@ pub fn groups<'a>(members: impl IntoIterator<Item = Member<'a>>) -> Vec<CoffGrou
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_address_is_in_the_last_section_that_reaches_it() {
+        let mut state = 1u32;
+        let mut random = |below: u32| {
+            state = state.wrapping_mul(0x41c6_4e6d).wrapping_add(0x3039);
+            u64::from((state >> 16) % below)
+        };
+        let bytes: &[u8] = &[7; 64];
+        for case in 0..300 {
+            let mut rva = 0;
+            let sections: Vec<Header> = (0..1 + random(12))
+                .map(|number| {
+                    rva = if case % 3 == 0 { random(50) } else { rva + random(6) };
+                    let (span, raw_size) = (random(9), random(9));
+                    Header { rva, span, raw_off: 0, raw_size, characteristics: number as u32 }
+                })
+                .collect();
+            let ascending = sections.is_sorted_by_key(|header| header.rva);
+            assert!(ascending || case % 3 == 0);
+            let image =
+                Image { bytes: &bytes, sections, ascending, image_base: 0, pe32plus: true, directories: Vec::new() };
+            for rva in 0..80 {
+                let holds = |span: u64, h: &Header| h.rva <= rva && rva < h.rva + span;
+                let place = image.sections.iter().rposition(|h| holds(h.span.max(1), h));
+                let found = image.place(rva);
+                assert_eq!(found.map(|(number, ..)| usize::from(number) - 1), place);
+                assert_eq!(found.and_then(|(number, offset, _)| image.address(number, offset)), place.map(|_| rva));
+                let read = image.sections.iter().rposition(|h| holds(h.raw_size, h));
+                let fits = read.is_some_and(|at| rva + 2 <= image.sections[at].rva + image.sections[at].raw_size);
+                assert_eq!(image.read(rva, 2).is_some(), fits);
+            }
+        }
+    }
 
     #[test]
     fn groups_span_their_members_and_idata_ones_are_writable() {

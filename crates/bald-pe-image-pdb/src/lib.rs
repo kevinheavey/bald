@@ -8,6 +8,7 @@ use bald_coff_archive::ShortImport;
 use bald_coff_types::IMAGE_SCN_CNT_UNINITIALIZED_DATA;
 use bald_error::implementation::integer_context as int_context;
 use bald_pe_pdb as pdb;
+use bald_pe_placements::spans::Spans;
 use bald_pe_write_prepare::Prepared;
 use rayon::prelude::*;
 use rustc_hash::FxHashSet;
@@ -397,12 +398,11 @@ fn import_publics(
     symbols: &Symbols<'_>,
     imports: &ImportAddresses,
 ) -> Vec<(Vec<u8>, u16, u32, bool)> {
+    let sections = || prepared.order.iter().map(|out| &prepared.outsecs[out.index()]);
+    let spans = Spans::new(sections().map(|section| (section.rva, section.rva.saturating_add(section.size))));
     let place = |rva: u64| {
-        prepared.order.iter().find_map(|out| {
-            let section = &prepared.outsecs[out.index()];
-            (section.rva <= rva && rva - section.rva < section.size)
-                .then(|| (section.number(), (rva - section.rva) as u32))
-        })
+        let section = &prepared.outsecs[prepared.order[spans.holding(rva)?].index()];
+        Some((section.number(), (rva - section.rva) as u32))
     };
     let slots = imports.slots.iter().map(|(name, &rva)| {
         let name = [b"__imp_".as_slice(), name.as_slice()].concat();
