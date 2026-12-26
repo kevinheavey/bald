@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 SCRIPT = Path(__file__).with_name("changed-proofs.py")
 CRATES = {
@@ -58,6 +59,7 @@ class ChangedProofs(unittest.TestCase):
             probe = root / "verification/probe.rs"
             probe.parent.mkdir()
             probe.write_text("fn main() {\n    let x = bald_low::free(1);\n}\n")
+            self.names = shown.names
             self.programs = dict(shown.programs({probe: {"bald-low"}}, change.files))
             return change.code, {name for name in CRATES if shown.crates({name})}
 
@@ -88,6 +90,76 @@ class ChangedProofs(unittest.TestCase):
                                  "        if self.x {\n            1\n        } else {\n            2\n        }\n    }\n}\nfn short() {}\n")
         self.assertEqual({name: len(texts) for name, texts in found.items()}, {"A": 1, "go": 1, "short": 1})
         self.assertTrue(found["go"][0].startswith("pub(crate) fn go") and found["go"][0].endswith("2 } }"))
+
+    def test_moved_sources(self):
+        """A staged move, unstaged edit and deletion, and an untracked source in the same crate."""
+        script = load()
+        with tempfile.TemporaryDirectory() as temp:
+            script.ROOT = root = Path(temp)
+            src = root / "crates/bald-low/src"
+            src.mkdir(parents=True)
+            control = root / "verification/aeneas/control"
+            control.mkdir(parents=True)
+            (control / "sample.txt").write_text("low fn moved edited removed added\n")
+            digest = control / "control.sha256"
+            digest.write_text("abc Control_bald_low.lean\n")
+            for name in ("moved", "edited", "removed"):
+                (src / f"{name}.rs").write_text(f"pub fn {name}() {{}}\n")
+            git = ["git", "-C", temp, "-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"]
+            for command in (["init", "-q"], ["add", "."], ["commit", "-q", "-m", "before"]):
+                subprocess.run([*git, *command], check=True)
+            (src / "moved.rs").rename(src / "new.rs")
+            subprocess.run([*git, "add", "."], check=True)
+            (src / "edited.rs").write_text("pub fn edited(x: u8) {}\n")
+            (src / "removed.rs").unlink()
+            (src / "added.rs").write_text("pub fn added() {}\n")
+
+            change = script.Change("HEAD")
+            self.assertEqual(change.files, {f"crates/bald-low/src/{name}.rs" for name in ("moved", "new", "edited", "removed", "added")})
+            self.assertEqual(change.names, {"bald-low": {"moved", "edited", "removed", "added"}})
+            self.assertEqual(list(script.copied("HEAD").values()), [["bald-low: added", "bald-low: edited", "bald-low: removed"]])
+            diff = script.Diff("HEAD")
+            with patch.object(subprocess, "run", side_effect=subprocess.CalledProcessError(1, "git cat-file")):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    list(diff.sources())
+            with patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, stdout=b"missing\n")):
+                with self.assertRaisesRegex(ValueError, "old source blob"):
+                    list(diff.sources())
+            digest.write_text("def Control_bald_low.lean\n")
+            self.assertEqual(script.copied("HEAD"), {})
+
+    def test_common_method(self):
+        """A common method needs the owner in the same declaration, even when the crate is imported."""
+        extra = {
+            "bald-owner": ("bald-low", "use bald_low::Pair;\npub fn uses(x: Pair, sum: u32) {}\n"),
+            "bald-unrelated": ("bald-low", "use bald_low::Pair;\npub fn uses(sum: u32) {}\n"),
+        }
+        with patch.dict(CRATES, extra):
+            for index in range(3):
+                CRATES[f"bald-{index}"] = ("", "pub fn sum() {}\n")
+            self.shown("sum(&self)", "sum(&mut self)")
+            self.assertIn("uses", self.names["bald-owner"])
+            self.assertNotIn("uses", self.names["bald-unrelated"])
+
+    def test_imports_per_scan(self):
+        """Overlapping walks share reads, but a later scan sees edits and keeps same-named files separate."""
+        script = load()
+        with tempfile.TemporaryDirectory() as temp:
+            script.ROOT = root = Path(temp)
+            proof = root / "verification"
+            script.PROOFS = [proof / "aeneas/control", proof / "aeneas", proof]
+            script.PROOFS[0].mkdir(parents=True)
+            (proof / "Root.lean").write_text("import Mid\n")
+            (proof / "Mid.lean").write_text("public import Leaf\n")
+            (proof / "Leaf.lean").touch()
+            (proof / "aeneas/Leaf.lean").touch()
+            known = script.modules()
+            with patch.object(script, "imported", wraps=script.imported) as reads:
+                self.assertEqual(script.closure(["Root"], known), {"verification/Root.lean", "verification/Mid.lean", "verification/Leaf.lean"})
+                self.assertEqual(script.dependents({"verification/Leaf.lean"}, known), ["Root"])
+                self.assertEqual(reads.call_count, 3)
+            (proof / "Mid.lean").write_text("")
+            self.assertEqual(script.dependents({"verification/Leaf.lean"}, script.modules()), ["Leaf"])
 
     def test_dependents(self):
         """The example link is in no catalog, and imports the linker through other modules."""
