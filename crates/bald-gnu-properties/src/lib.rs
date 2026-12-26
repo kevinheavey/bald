@@ -86,9 +86,11 @@ pub fn merge(
     // lacking every feature.
     let just_symbols = just_symbols::read(just_symbols, lld, aarch64, four_byte, diagnostics)?;
     let code_files = code_files + just_symbols.len();
+    let corrupt_notes = bald_par::Mutex::new(Vec::new());
     let parsed = par
         .iter(property_inputs)
-        .map(|&section| -> Result<(Vec<(u32, u32)>, metadata::Metadata)> {
+        .enumerate()
+        .map(|(position, &section)| -> Result<(Vec<(u32, u32)>, metadata::Metadata)> {
             let file = &files[section.file().index()];
             let index = section.section().index();
             let data = file.section_bytes(index)?;
@@ -98,12 +100,18 @@ pub fn merge(
                 Ok(metadata) => metadata,
                 Err(corrupt) if corrupt.fatal => bail!("{}: {corrupt}", file.name),
                 Err(corrupt) => {
-                    diagnostics.warn(format_args!("{}: {corrupt}", file.name));
+                    let message = format!("{}: {corrupt}", file.name);
+                    corrupt_notes.with(move |notes| notes.push((position, message)));
                     Default::default()
                 }
             })
         })
         .collect::<Vec<_>>();
+    let mut corrupt_notes = corrupt_notes.into_inner();
+    corrupt_notes.sort_unstable();
+    for (_, message) in corrupt_notes {
+        diagnostics.warn(format_args!("{message}"));
+    }
     // Each AArch64 object's GNU_PROPERTY_AARCH64_FEATURE_1_AND, `None` for
     // one with neither a property nor build attributes giving it. An object
     // with both has the bits of either, as in mold.

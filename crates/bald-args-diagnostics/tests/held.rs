@@ -36,3 +36,17 @@ fn held_messages_follow_the_policy_they_came_from() {
     held.warn(format_args!("unwanted"));
     assert!(held.take_retained_diagnostics().is_empty());
 }
+
+#[test]
+fn later_warnings_come_in_the_order_of_their_positions() {
+    let diagnostics = Diagnostics::default();
+    diagnostics.retain_warnings();
+    for (position, text) in [(3, "d"), (1, "b"), (2, "c"), (0, "a")] {
+        diagnostics.warn_later(position, format_args!("{text}"));
+    }
+    assert_eq!(diagnostics.warnings(), 0);
+    diagnostics.report_later();
+    diagnostics.report_later();
+    let texts: Vec<_> = diagnostics.take_retained_diagnostics().into_iter().map(|message| message.text).collect();
+    assert_eq!(texts, ["a", "b", "c", "d"]);
+}

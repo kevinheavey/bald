@@ -111,6 +111,7 @@ fn gather<'link>(
 /// of later files.
 #[cold]
 fn warn_about_hidden_records(diagnostics: &Diagnostics, files: &[FileRef<'_>], sections: &[InputSectionId]) {
+    diagnostics.report_later();
     for section in sections {
         let obj = files[section.file().index()];
         let Ok(bytes) = obj.section_bytes(section.section().index()) else { continue };
@@ -230,7 +231,11 @@ fn whole_section<'link>(
     policy: bald_eh_frame_policy::Policy,
 ) -> Result<Parsed<'link>> {
     if policy.header && !policy.implied {
-        diagnostics.warn(format_args!("error in {}(.eh_frame); no .eh_frame_hdr table will be created", obj.name));
+        let position = (section.file().index() as u64) << 32 | section.section().index() as u64;
+        diagnostics.warn_later(
+            position,
+            format_args!("error in {}(.eh_frame); no .eh_frame_hdr table will be created", obj.name),
+        );
     }
     let bytes = obj.section_bytes(section.section().index())?;
     Ok((
