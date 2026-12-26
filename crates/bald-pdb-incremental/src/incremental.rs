@@ -502,12 +502,15 @@ pub fn prepare_with_aliases(
         let old_lines_end =
             (previous.size as usize).checked_add(u32_at(&dbi, at + 44)? as usize).context("module size overflow")?;
         let patched = match &job_of[index] {
-            Ok(job) if good[*job] => Ok(()),
+            // Each successful write verified the old offset first. When
+            // none moved the old records still match, even for a module
+            // with procedure references.
+            Ok(job) if good[*job] => Ok(jobs[*job].1.iter().any(|(old, (new, ..))| old != new)),
             Ok(_) => Err(anyhow::anyhow!("missing or ambiguous procedure reference")),
             Err(error) => Err(anyhow::anyhow!("{error:#}")),
         };
         match patched {
-            Ok(()) => global_rewritten = true,
+            Ok(changed) => global_rewritten |= changed,
             Err(_) if change.contributions.is_some() => {
                 if globals_hash.is_none() {
                     globals_hash = Some(read_hash()?);
