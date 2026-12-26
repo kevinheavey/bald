@@ -1592,6 +1592,16 @@ and finishing the same bytes with identification disabled. Extent, ELF fields, e
 the remaining stage obligations are premises. The [PC32 example](../verification/DriverStaticOpenFinishExample.lean)
 uses model stores.
 
+[BindLeaves](../verification/aeneas/BindLeaves.lean) accounts for direct definitions omitted by the winner walk
+under the matching header, numbering and shard assumptions. Connect the per-shard result through `BindJoined.symbol`
+to `Whole.finished`. Derive the header and summary facts and handle edits, empty sections and dropped followers.
+
+[DriverOwesJoin](../verification/DriverOwesJoin.lean) joins five final-stage proofs on one opened file.
+[The static specialization](../verification/DriverOwesJoinStatic.lean) uses empty startup and constructor ranges,
+no frames and untraced input and output. [Two GNU examples](../verification/DriverOwesJoinExamples.lean) recover
+`Means` with model stores and layout projections, including the PC32 patch. Prove the production correspondence,
+layout and residual contents obligations and the remaining fields of `Correct`.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
