@@ -23,11 +23,19 @@ pub struct Places<'a> {
     /// Each object's rows and symbols, read on its first mention.
     rows: FxHashMap<usize, Rows>,
     starts: FxHashMap<usize, Vec<Start>>,
+    /// Each object's source file, for a place no row covers.
+    files: FxHashMap<usize, Option<String>>,
 }
 
 impl<'a> Places<'a> {
     pub fn new(objects: &'a [MachoObject<'a>], demangle: bool) -> Self {
-        Self { objects, demangle, rows: FxHashMap::default(), starts: FxHashMap::default() }
+        Self {
+            objects,
+            demangle,
+            rows: FxHashMap::default(),
+            starts: FxHashMap::default(),
+            files: FxHashMap::default(),
+        }
     }
 
     /// `offset` in an object's section, as ld64.lld names it after
@@ -78,7 +86,10 @@ impl<'a> Places<'a> {
         let row = rows.lines.partition_point(|&(start, _)| start <= address).checked_sub(1);
         let line = row.and_then(|row| rows.lines[row].1);
         line.map(|(file, line)| shown(&rows.files[file], &format!(":{line}"))).or_else(|| {
-            bald_macho_sans_debug::source_path(|name| dwarf_section(input, name)).map(|path| shown(&path, ""))
+            let file = self.files.entry(object).or_insert_with(|| {
+                bald_macho_sans_debug::source_path(|name| dwarf_section(input, name)).map(|path| shown(&path, ""))
+            });
+            file.clone()
         })
     }
 }
