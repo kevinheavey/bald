@@ -243,7 +243,12 @@ fn register(text: &str) -> (&str, Option<&str>) {
 /// Where a word lies in the snapshot. A literal with the same spelling as a
 /// native token lies elsewhere.
 fn identity(text: &str) -> (usize, usize) {
-    (text.as_ptr() as usize, text.len())
+    (end_address(text), text.len())
+}
+
+// Every registered token ends at the end of its snapshot word.
+fn end_address(text: &str) -> usize {
+    text.as_ptr().wrapping_add(text.len()) as usize
 }
 
 fn native_path(bytes: Vec<u8>) -> Result<PathBuf, String> {
@@ -256,6 +261,16 @@ fn native_path(bytes: Vec<u8>) -> Result<PathBuf, String> {
     {
         Ok(PathBuf::from(String::from_utf8(bytes).map_err(|_| "native path is not representable on this host")?))
     }
+}
+
+/// An argument selected before literal escapes are removed.
+#[derive(Clone, Copy)]
+pub struct Position<'a>(&'a str);
+
+/// In the same order as the words returned by [`Parse::prepare`]. Pass the
+/// original snapshot including its header, if present.
+pub fn positions<'a>(snapshot: &'a [&'a str]) -> impl DoubleEndedIterator<Item = Position<'a>> + ExactSizeIterator {
+    snapshot.strip_prefix(&[HEADER]).unwrap_or(snapshot).iter().copied().map(Position)
 }
 
 /// Parser-local accounting proves each transported token reached a handler
@@ -272,15 +287,19 @@ impl Parse {
             return Self::default();
         }
         arguments.remove(0);
-        let mut tokens = Vec::new();
+        let mut parse = Self { active: true, ..Self::default() };
         for text in arguments {
-            let (word, native) = register(text);
-            *text = word;
-            if let Some(token) = native {
-                tokens.push(identity(token));
-            }
+            *text = parse.prepare_word(text, end_address(text));
         }
-        Self { active: true, tokens, consumed: 0 }
+        parse
+    }
+
+    fn prepare_word<'a>(&mut self, raw: &'a str, end: usize) -> &'a str {
+        let (word, native) = register(raw);
+        if let Some(token) = native {
+            self.tokens.push((end, token.len()));
+        }
+        word
     }
 
     #[inline]
@@ -300,11 +319,15 @@ impl Parse {
         if !self.active || !self.tokens.contains(&identity(text)) {
             return Ok(None);
         }
+        Ok(Some(self.decode(text)?))
+    }
+
+    fn decode(&mut self, text: &str) -> Result<Vec<u8>, String> {
         let payload =
             text.strip_prefix(FILE).or_else(|| text.strip_prefix(OPTION_WORD)).ok_or("invalid native input token")?;
         let bytes = payload_bytes(payload)?;
         self.consumed += 1;
-        Ok(Some(bytes))
+        Ok(bytes)
     }
 
     fn word_bytes(&mut self, text: &str) -> Result<Option<Vec<u8>>, String> {
@@ -335,13 +358,30 @@ impl Parse {
         self.separate_path_value(text)
     }
 
-    /// Decode every argument after a positional separator, including literal
-    /// filenames that look like options or encoded paths.
+    /// Decode selected [`positions`] from the same snapshot as [`Self::prepare`].
+    /// Select each position at most once, even if several display the same text.
     pub fn positional_paths<'a>(
         &mut self,
-        args: impl Iterator<Item = &'a str>,
+        args: impl Iterator<Item = Position<'a>>,
     ) -> impl Iterator<Item = Result<PathBuf, String>> {
-        args.map(|text| self.output(text))
+        args.map(
+            |Position(raw)| {
+                if self.active { native_path(self.positional_bytes(raw)?) } else { Ok(PathBuf::from(raw)) }
+            },
+        )
+    }
+
+    fn positional_bytes(&mut self, raw: &str) -> Result<Vec<u8>, String> {
+        let (word, native) = register(raw);
+        let Some(token) = native else { return Ok(word.as_bytes().to_vec()) };
+        if token.len() == word.len() {
+            return self.decode(token);
+        }
+        let suffix = self.decode(token)?;
+        let (head, _) = word.split_at(word.len() - token.len());
+        let mut bytes = head.as_bytes().to_vec();
+        bytes.extend_from_slice(&suffix);
+        Ok(bytes)
     }
 
     pub fn output(&mut self, text: &str) -> Result<PathBuf, String> {

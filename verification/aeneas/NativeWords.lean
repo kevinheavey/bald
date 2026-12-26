@@ -72,7 +72,7 @@ private theorem joined_some (s : Str) (n : Nat) (h : joined (Slice.val s) = some
     exact ⟨p,t,by simp only [marked,decide_true,ite_true,cut,bind_ok,uncurry],pv,tv⟩
   · next marked => simp only [marked,decide_false,bind_ok,Bool.false_eq_true,ite_false]
 
-private theorem joined_none (s : Str) (h : joined (Slice.val s) = none) :
+theorem joined_none (s : Str) (h : joined (Slice.val s) = none) :
     joined_token s = if [45#u8,111#u8] <+: Slice.val s then embedded_file s else ok none := by
   obtain ⟨o,run,is⟩ := prefix_exact s
   rw [h] at is

@@ -161,7 +161,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [57 to 65](#streams-57-to-65-hunt-for-bugs-in-bald) | Find Bald bugs with the finished checkers | Finished |
 | [66 to 74](#streams-66-to-74-replace-the-rust-validators) | Replace the Rust validators with Lean checkers | Finished |
 | **Shared work** | | |
-| [96 to 106](#streams-96-to-106-move-kani-proofs-to-lean) | Replace the remaining Kani proofs | Now, all at once |
+| [96 to 106](#streams-96-to-106-move-kani-proofs-to-lean) | Replace the remaining Kani proofs | Finished |
 | [107](#stream-107-merging-and-ci) | Merge the proof streams and keep CI passing | Now |
 | [108](#stream-108-the-older-dynamic-linker) | Remove the profiles of the older dynamic linker, keeping its proofs | Finished |
 | [110](#stream-110-thread-local-proofs) | Port its proofs about thread-local accesses | Finished |
@@ -1776,14 +1776,14 @@ any ELF output where the code is shared, not only for freestanding static progra
 Replace each remaining Kani proof with a theorem about the shipped Rust, then delete
 the Kani proof. [The method](aeneas.md#moving-kani-properties-to-lean) and
 [many finished examples](aeneas.md#small-crates-from-one-catalog) are in `aeneas.md`.
-Counts are from 2026-12-23. Count again with
+Counts are from 2026-12-26. Count again with
 `git grep -c 'kani::proof' -- crates/bald-NAME`.
 
 | Stream | Part | Catalog | Proofs | Crates, without `bald-` |
 | --- | --- | --- | --- | --- |
 | 96 | **Finished.** Input reading, caches, memory and writes | `elf` | 0 | |
 | 97 | **Finished.** [Command-line state and shared options](aeneas.md#small-crates-from-one-catalog) | `args` | 0 | `args-build-elf`, `args-build-id`, `args-common`, `args-diagnostics`, `args-last-wins`, `args-output-mode`, `args-parser`, `args-script-command`, `args-spelling`, `args-state`, `args-values` |
-| 98 | **Finished.** [Option tables, response files and native commands](aeneas.md#option-tables-and-response-files) | `args` | 1 stays | `args-native`, `driver-options`, `native-argv`, `relink-args`, `response-bytes` |
+| 98 | **Finished.** [Option tables, response files and native commands](aeneas.md#option-tables-and-response-files) | `args` | 0 | `args-native`, `driver-options`, `native-argv`, `relink-args`, `response-bytes` |
 | 99 | **Finished.** [ELF and Mach-O option parsing](aeneas.md#small-crates-from-one-catalog) | `args` | 0 | `args-macho`, `args-parse-a`, `args-parse-b`, `args-parse-macho`, `lld-lto-options`, `macho-driver-ld64` |
 | 100 | PE option parsing | `args` | 0 | Finished |
 | 101 | **Finished.** [PE, PDB and CodeView](aeneas.md#small-crates-from-one-catalog) | `pe` | 0 | `codeview-reindex`, `pdb-msf`, `pdb-msf-write`, `pe-incr-gaps`, `pe-incr-ordered-state`, `pe-write-headers` and others |
