@@ -122,11 +122,16 @@ pub fn changed_objects<'d, D: AsRef<[u8]>>(
         }
         let archive = bald_coff_archive::Archive::parse(par, data)
             .map_err(|_| format!("{path} is no longer a readable archive"))?;
-        if let Some((_, _, index)) = state.indexes.iter().find(|(recorded, ..)| recorded == path) {
+        let recorded = state.indexes.iter().find(|(recorded, ..)| recorded == path);
+        if let Some((_, _, index)) = recorded {
             let thin = archive.members.iter().any(|(_, member)| matches!(member, bald_coff_archive::Member::Thin(_)));
             if bald_pe_incr_archive::selection::is_thin(index) != Some(thin) {
                 return Err(format!("{path} changed its archive storage kind").into());
             }
+        } else if *digest == [0; 16] {
+            // This includes archives pinned by shared member names. Their
+            // offsets identify owners only in the original file.
+            return Err(Refusal::reselects(format!("{path} may now select different members"), Vec::new()));
         }
         // Ordinary body edits preserve the complete index digest. Only an
         // index edit needs the more detailed member/order proof.
@@ -135,7 +140,7 @@ pub fn changed_objects<'d, D: AsRef<[u8]>>(
         // refused below with the unindexed archives.
         if new_digest != Some(*digest) && bald_pe_incr_archive::whole_digest(&archive) != *digest {
             let (_, new_selection) = bald_pe_incr_archive::digest_and_selection(&archive);
-            match state.indexes.iter().find(|(recorded, ..)| recorded == path) {
+            match recorded {
                 Some((_, rest, index)) => {
                     let (members, selection) =
                         new_selection.and_then(|new| index_changes(new, rest, index, selected.is_some())).ok_or_else(
@@ -181,7 +186,18 @@ pub fn changed_objects<'d, D: AsRef<[u8]>>(
             known.insert(path);
         }
         let data = match changed.get(&object.name).or_else(|| thin.and_then(|path| changed.get(path))) {
-            Some(data) => Some(data.as_ref()),
+            Some(data) => {
+                if object.is_member()
+                    && state.archives.iter().any(|(path, digest)| {
+                        *digest == [0; 16]
+                            && is_member(&object.name, path)
+                            && !state.indexes.iter().any(|(p, ..)| p == path)
+                    })
+                {
+                    return Err(format!("{} is not an independently editable member", object.name).into());
+                }
+                Some(data.as_ref())
+            }
             None => bytes.get(&object.name).copied(),
         };
         let member_of = rebuilt.iter().find(|archive| is_member(&object.name, archive));

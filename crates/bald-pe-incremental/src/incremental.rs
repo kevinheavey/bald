@@ -574,7 +574,11 @@ fn prepare_recorded<'a, D: AsRef<[u8]>>(
     let mut hidden = 0;
     for oi in 0..count {
         let name = cur.blob().and_then(|b| std::str::from_utf8(b).ok()).ok_or(CORRUPT)?;
-        seen.insert(name);
+        // Pinned members keep their display name in the in-slot record.
+        // No independently supplied input can update both.
+        if !seen.insert(name) && objects.contains_key(name) {
+            return Err(format!("{name} does not name a unique object").into());
+        }
         let omitted = cur.num().ok_or(CORRUPT)? != 0;
         let module = if omitted || hidden == oi && bald_pe_write_types::pdb_hidden_objects([name]) == 1 {
             hidden += 1;

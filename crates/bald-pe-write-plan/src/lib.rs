@@ -121,6 +121,13 @@ impl Importable {
     }
 }
 
+/// A regular archive's ambiguously named COFF members. The digest
+/// identifies a selected member only if exactly one header matches.
+pub struct SharedMembers {
+    pub path: String,
+    pub offsets: Vec<([u8; 16], u64)>,
+}
+
 /// What incremental patches record of the input archives: each one's path
 /// and selection digest, so a patch can tell whether a rebuilt archive
 /// still selects the same members; their indexes by member; and the names
@@ -131,6 +138,8 @@ pub struct ArchiveRecord {
     pub auto_imports: Vec<(u128, u128, Vec<u8>, u32)>,
     pub digests: Vec<(String, [u8; 16])>,
     pub indexes: Vec<ArchiveIndex>,
+    /// For assigning unique keys at record time. Not serialized.
+    pub shared: Vec<SharedMembers>,
     pub importable: Importable,
     /// The names the archives' symbol indexes offer.
     pub offers: bald_pe_archive_offers::Offers,

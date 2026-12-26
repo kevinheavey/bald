@@ -1,5 +1,6 @@
 //! What a PE link records for the next patch: the inputs' record and the
 //! image's re-placing state (`bald_pe_write_link`).
+pub mod members;
 use bald_coff::CoffObject;
 use bald_coff_archive::ShortImport;
 use bald_pe_image_layout::symbols;

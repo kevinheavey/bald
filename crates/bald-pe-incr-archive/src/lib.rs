@@ -139,7 +139,7 @@ pub fn whole_digest(archive: &bald_coff_archive::Archive<'_>) -> [u8; 16] {
 /// Whether `archive` still matches the digest a link recorded for it, as
 /// an archive it selected members from or one it loaded whole.
 pub fn matches(archive: &bald_coff_archive::Archive<'_>, recorded: [u8; 16]) -> bool {
-    digest(archive) == Some(recorded) || whole_digest(archive) == recorded
+    recorded != [0; 16] && (digest(archive) == Some(recorded) || whole_digest(archive) == recorded)
 }
 
 fn prove<const SELECT: bool>(archive: &bald_coff_archive::Archive<'_>) -> (Option<[u8; 16]>, Option<Selection>) {
@@ -286,6 +286,27 @@ pub fn record(
     } else {
         bald_pe_archive_offers::Offers::default()
     };
+    // Lazy extraction knows the selected member's spelling but not
+    // whether it is unique. The complete walk has already marked the
+    // shared names. Only regular, embedded objects can be pinned this way.
+    let shared = par
+        .iter(&archives)
+        .filter_map(|(path, archive)| {
+            let offsets: Vec<_> = archive
+                .members
+                .iter()
+                .zip(&archive.names)
+                .filter_map(|(&(offset, member), name)| {
+                    let bald_coff_archive::Member::Coff(body) = member else { return None };
+                    if !name.is_empty() {
+                        return None;
+                    }
+                    Some((bald_pe_write_plan::coff_bytes_digest(body)?, offset))
+                })
+                .collect();
+            (!offsets.is_empty()).then(|| bald_pe_write_plan::SharedMembers { path: path.clone(), offsets })
+        })
+        .collect();
     let (importable, auto_imports) = import_candidates(par, &archives, delay_load, auto_import);
     let ranks = (!auto_imports.is_empty() && linear).then(|| {
         let mut ranks = rustc_hash::FxHashMap::default();
@@ -312,6 +333,7 @@ pub fn record(
         .collect();
     bald_pe_write_plan::ArchiveRecord {
         auto_imports,
+        shared,
         digests,
         indexes: indexes.into_iter().flatten().collect(),
         importable,

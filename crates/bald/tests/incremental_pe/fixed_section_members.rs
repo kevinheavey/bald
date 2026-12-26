@@ -131,3 +131,49 @@ fn a_loose_objects_parentheses_do_not_make_it_an_archive_member() {
     assert!(!object("library.lib(loose.obj)").is_member());
     assert!(object("library.lib(real.obj)").is_member());
 }
+
+#[test]
+fn shared_member_names_allow_loose_edits_but_pin_the_archive() {
+    bald_test_support_host_tools::skip_unless!(has("clang") && has("llvm-ar"));
+    let t = P::new();
+    let member = |dir: &str, function: &str, value: u32| {
+        std::fs::create_dir_all(t.path(dir)).unwrap();
+        let body = format!(".text\n.globl {function}\n{function}: mov ${value}, %eax; ret\n");
+        assemble(&t, &format!("{dir}/shared"), &body, "x86_64")
+    };
+    let archive = |first, second| {
+        let one = member("one", "foo", first);
+        let two = member("two", "bar", second);
+        let _ = std::fs::remove_file(t.path("pair.lib"));
+        t.llvm_ar("pair.lib", &[&one, &two])
+    };
+    let library = archive(21, 33);
+    let relink = |value| {
+        let body = format!(".text\n.globl entry\nentry: call foo; call bar; mov ${value}, %eax; ret\n");
+        let entry = assemble(&t, "entry", &body, "x86_64");
+        let flags = ["--no-fork", "--stats", "/incremental", "/opt:noref,noicf", "/timestamp:0"];
+        let inputs = [&entry as &Path, &library];
+        let (warm, log) = link(&t, "warm", &inputs, &flags, &t.path("warm.cache"));
+        let (fresh, _) = link(&t, "fresh", &inputs, &flags, Path::new("0"));
+        assert!(std::fs::read(warm).unwrap() == std::fs::read(fresh).unwrap(), "{log}");
+        log
+    };
+    let first = relink(1);
+    let bytes = std::fs::read(t.path("warm.cache.pe-incr")).unwrap_or_else(|e| panic!("{e}: {first}"));
+    let state = bald_pe_incr_state::state::State::decode(&bytes).unwrap();
+    let names = state.objects.iter().filter(|o| o.is_member()).map(|o| &o.name).collect::<Vec<_>>();
+    assert_eq!(names.len(), 2);
+    assert_ne!(names[0], names[1]);
+    assert!(names.iter().all(|n| n.contains("pair.lib(member at ")), "{names:?}");
+    assert!(state.archives.iter().any(|(p, sum)| p.ends_with("pair.lib") && *sum == [0; 16]));
+    assert!(!state.indexes.iter().any(|(p, ..)| p.ends_with("pair.lib")));
+    let log = relink(2);
+    assert!(log.contains("patch-link:"), "{log}");
+    for (a, b) in [(22, 33), (22, 34), (21, 33)] {
+        archive(a, b);
+        let log = relink(2);
+        assert!(!log.contains("patch-link:") && !log.contains("null-link:"), "{log}");
+        let log = relink(3);
+        assert!(log.contains("patch-link:"), "{log}");
+    }
+}

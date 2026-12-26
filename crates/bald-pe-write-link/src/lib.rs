@@ -321,7 +321,12 @@ where
     let reserve = !section_overrides.has_alignment() && prepared.native_candidate(opts, objects);
     let pseudo_relocs = pseudo_reloc::reserve(par, objects, &mut prepared, opts, reserve)?;
     let candidate = reserve
-        .then(|| RecordCandidate::check(pseudo_relocs.loader(), objects.iter().map(|o| o.name.as_str())))
+        .then(|| {
+            RecordCandidate::check(
+                pseudo_relocs.loader(),
+                objects.iter().map(|o| (o.name.as_str(), o.origin.archive_name_len())),
+            )
+        })
         .flatten();
     let local_imports = match early_local {
         Some(local_imports) => local_imports,
@@ -486,12 +491,16 @@ where
     layout::number_sections(&mut prepared)?;
     // A patch that defines an executable's missing entry would leave the entry point at its fallback: record no re-placing state, so the
     // relink is in full. A DLL's entry is optional (none under /NOENTRY); a patch that defines a missing one links in full (`missing_entry`).
-    let record = candidate.is_some_and(|candidate| {
+    let record = candidate.as_ref().is_some_and(|candidate| {
         candidate.admit(entry_definition.is_some(), opts.image.dll, || {
             prepared.merged.is_empty()
                 || bald_pe_incr_ordered_merges::ordered_renames(par, &prepared, objects, opts.gnu_ld)
         })
     });
+    let distinct = move |inputs| {
+        let candidate = candidate.as_ref()?;
+        bald_pe_write_record::members::distinct(inputs, objects, &candidate.shared)
+    };
     let interiors = record.then(|| bald_pe_incr_refs::InteriorTargets::new(objects.len()));
     let data_crcs = (prepared.debug_plan.as_ref().is_some_and(|debug| debug.has_pdb()))
         .then(|| bald_pe_data_crcs::DataCrcs::new(par, objects));
@@ -858,7 +867,7 @@ where
             let pdb = (&patches[..], &states[..], &crcs[..]);
             let (incremental, state) = bald_pe_write_record::snapshot(
                 par,
-                Some(inputs),
+                distinct(inputs),
                 (objects, imports, opts),
                 (&prepared, &symbols, &import_addresses),
                 (file, protected, pseudo_state),
@@ -873,7 +882,7 @@ where
         let states = tables.as_ref().map_or_else(Vec::new, |tables| tables.states(par));
         let (incremental, state) = bald_pe_write_record::snapshot(
             par,
-            recorded,
+            recorded.and_then(distinct),
             (objects, imports, opts),
             (&prepared, &symbols, &import_addresses),
             (&file, protected, pseudo_state),
@@ -897,24 +906,43 @@ where
     })
 }
 
-/// Only a loader-free image with distinct object names can reach the
-/// post-layout checks. Lazy archive members may share the same name.
-struct RecordCandidate;
+/// A distinct name identifies a replaceable input. Repeated member
+/// names from the same archive can only be kept with that archive fixed.
+struct RecordCandidate {
+    shared: Vec<usize>,
+}
 impl RecordCandidate {
-    fn check<'a>(loader: bool, mut names: impl Iterator<Item = &'a str>) -> Option<Self> {
-        let mut seen = rustc_hash::FxHashSet::default();
-        (!loader && names.all(|name| seen.insert(name))).then_some(Self)
+    fn check<'a>(loader: bool, names: impl Iterator<Item = (&'a str, u32)>) -> Option<Self> {
+        if loader {
+            return None;
+        }
+        let mut seen = rustc_hash::FxHashMap::default();
+        let mut shared = Vec::new();
+        for (index, (name, archive)) in names.enumerate() {
+            if let Some((other, first)) = seen.insert(name, (index, archive)) {
+                if archive == 0 || first != archive {
+                    return None;
+                }
+                shared.extend([other, index]);
+            }
+        }
+        Some(Self { shared })
     }
-    fn admit(self, entry: bool, dll: bool, ordered_merges: impl FnOnce() -> bool) -> bool {
+    fn admit(&self, entry: bool, dll: bool, ordered_merges: impl FnOnce() -> bool) -> bool {
         (entry || dll) && ordered_merges()
     }
 }
 
 #[test]
 fn recording_waits_for_the_loader_names_merges_and_entry() {
-    assert!(RecordCandidate::check(true, ["main"].into_iter()).is_none());
-    assert!(RecordCandidate::check(false, ["dup", "dup"].into_iter()).is_none());
-    let candidate = || RecordCandidate::check(false, ["a", "b"].into_iter()).unwrap();
+    assert!(RecordCandidate::check(true, [("main", 0)].into_iter()).is_none());
+    assert!(RecordCandidate::check(false, [("dup", 0), ("dup", 0)].into_iter()).is_none());
+    let names = |x, y| RecordCandidate::check(false, [("a(b)", x), ("a(b)", y)].into_iter());
+    assert!(names(0, 1).is_none());
+    assert!(names(1, 0).is_none());
+    assert!(names(1, 2).is_none());
+    assert_eq!(names(1, 1).unwrap().shared, [0, 1]);
+    let candidate = || RecordCandidate::check(false, [("a", 0), ("b", 0)].into_iter()).unwrap();
     assert!(!candidate().admit(false, false, || panic!("veto already known")));
     assert!(!candidate().admit(true, false, || false));
     assert!(candidate().admit(false, true, || true));
