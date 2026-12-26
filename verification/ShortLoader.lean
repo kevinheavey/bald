@@ -171,7 +171,7 @@ exception, which the ABI leaves open: a protected function gets the address that
 def Module.target (e : Fixup) : Option Definition :=
   let r := nameRow m.file e.symbol
   if r.bind = 0 ∨ r.visibility ≠ 0 then some (m,r)
-  else find (if [1,6,33].contains e.kind then .address else if e.kind = 5 then .copy else .call) r.name r.version
+  else find (if [1,6,32,33].contains e.kind then .address else if e.kind = 5 then .copy else .call) r.name r.version
 
 /-- What an entry puts into its word. In the comments, S is the address of the definition, A the addend and B the bias. An optional name
 that no file defines has the address zero. -/
@@ -188,12 +188,13 @@ def Module.filled (e : Fixup) : Option Word :=
   | 17 => found.elim lost fun f => some (.number ((f.2.value+e.addend) % 2^64)) -- DTPOFF64: the offset of S in its block, plus A
   | 18 => found.elim lost fun f =>                                             -- TPOFF64: the offset from the thread pointer, plus A
       some (.number ((((f.2.value+e.addend : Nat) : Int)-f.1.below) % 2^64).toNat)
+  | 32 => found.elim lost fun f => some (.number ((f.2.size+e.addend) % 2^32)) -- SIZE32
   | 33 => found.elim lost fun f => some (.number ((f.2.size+e.addend) % 2^64)) -- SIZE64: the size of S, plus A
   | 37 => some (.chosen ((m.bias+e.addend) % 2^64))                            -- IRELATIVE: what the resolver at B + A returns
   | _ => none
 
 /-- How many bytes an entry fills in: those of the variable for R_X86_64_COPY (5), and two words for R_X86_64_TLSDESC (36). -/
-def Fixup.width (b : ByteArray) (e : Fixup) : Nat := if e.kind = 5 then (nameRow b e.symbol).size else if e.kind = 36 then 16 else 8
+def Fixup.width (b : ByteArray) (e : Fixup) : Nat := if e.kind = 5 then (nameRow b e.symbol).size else if e.kind = 36 then 16 else if e.kind = 32 then 4 else 8
 
 def Word.cell : Word → Nat → Cell
   | .number v, i => .byte (v / 256^i % 256)

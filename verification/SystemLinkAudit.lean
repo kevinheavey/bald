@@ -286,7 +286,7 @@ def written (e : Entry) : Nat :=
     let (_,_,_,_,_,n) := v.machine.format.readSymbol b (← v.offset b ((← v.tags.lookup 6)+size*e.row) size)
     return n).getD 0
   | some r => v.machine.written r
-  | none => v.machine.word
+  | none => if v.machine == .x86 && e.code == 32 then 4 else v.machine.word
 
 /-- Whether the loader binds all functions at once. -/
 def eager : Bool :=

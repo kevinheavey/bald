@@ -816,6 +816,101 @@ def loader(bench, check, where):
         refuse_copies(check.tool, out, good, copies, [*flavor(who), *args])
 
 
+def size_fields(bench, check, where):
+    """Two adjacent four-byte writes, an eight-byte write and a final four-byte field."""
+    lib, obj = where/"libsize.so", where/"sizes.o"
+    run("gcc", "-shared", "-fPIC", "-xc", "-", "-o", lib, source="char large[100]={1}, other[99]={1};")
+    run("as", "-o", obj, source="""
+        .globl main
+        main:
+            mov sizes(%rip), %eax
+            sub $97, %eax
+            jne done
+            cmpl $100, sizes+4(%rip)
+            jne fail
+            cmpq $101, sizes+8(%rip)
+            jne fail
+            cmpl $42, sizes+16(%rip)
+            jne fail
+            cmpl $100, sizes+24(%rip)
+            je done
+        fail: mov $1, %eax
+        done: ret
+        .data
+        .zero 16
+        sizes:
+            .long large@SIZE-3
+            .long other@SIZE+1
+            .quad large@SIZE+1
+            .reloc ., R_X86_64_SIZE32, sizes+14
+            .long 0
+            .long 0xabcdef01
+            .long large@SIZE
+        .size sizes, .-sizes
+        .section .note.GNU-stack, "", @progbits
+    """)
+    for who in ("gnu", "lld", "bald"):
+        out = where/who
+        args = bench.argv("gcc", "-no-pie", str(obj), str(lib), "-o", str(out))
+        run(bench.linkers[who], *args)
+        run(out)
+        if who != "gnu":
+            args = ["--flavor=ld.lld", *args]
+        check(out, args)
+        good = out.read_bytes()
+        table, size = sections(good)[".rela.dyn"]
+        rows = sorted((site, p, code, sym) for p in range(table, table+size, 24)
+                      for site, code, sym in [struct.unpack_from("<QII", good, p)] if code in (32, 33))
+        start, first, _, _ = rows[0]
+        require([(site-start, code) for site, _, code, _ in rows] == [(0, 32), (4, 32), (8, 33), (24, 32)], rows)
+        base, pos = address(good, ".data")
+        data = pos+start-base
+        # The loader replaces exactly these bytes. Leave the static SIZE32 and its neighbour alone.
+        changed = bytearray(good)
+        changed[data:data+16] = b'X'*16
+        changed[data+24:data+28] = b'Y'*4
+        out.write_bytes(changed)
+        run(out)
+        check(out, args)
+        out.write_bytes(good)
+        copies = []
+        for offset, fmt, value in [(first+12, "I", 0), (first+12, "I", rows[1][3]), (first+16, "q", -2),
+                                   (first+16, "q", 2**32-3), (first+8, "I", 33), (rows[2][1]+8, "I", 32),
+                                   (rows[-1][1]+8, "I", 33), (rows[-1][1], "Q", start+25),
+                                   (first, "Q", start+1), (data+16, "I", 41), (data+20, "I", 0)]:
+            copies.append(bytearray(good))
+            struct.pack_into("<"+fmt, copies[-1], offset, value)
+        refuse_copies(check.tool, out, good, copies, args)
+        if who == "gnu":
+            rel_tables(check, out, good, args, start-16)
+
+
+def rel_tables(check, out, good, args, address_):
+    """Use GNU ld's spare dynamic tags and a zero Elf64_Rel just before the sizes."""
+    table, size = sections(good)[".dynamic"]
+    end = next(p for p in range(table, table+size, 16) if not any(good[p:p+8]))
+    require(end+80 <= table+size, "need four spare dynamic tags")
+
+    def with_tags(tags):
+        b = bytearray(good)
+        for i, pair in enumerate(tags):
+            struct.pack_into("<QQ", b, end+16*i, *pair)
+        return b
+
+    tags = [(17, address_), (18, 16), (19, 16)]
+    for n in (0, 16):
+        out.write_bytes(with_tags([tags[0], (18, n), tags[2]]))
+        run(out)
+        check(out, args)
+    for extra, status in [([(0x6ffffff9, 3)], 1), (tags[:2], 1), ([tags[0], (18, 15), tags[2]], 1), (tags[:2]+[(19, 24)], 1),
+                          ([(17, 2**64-1), *tags[1:]], 1), (tags+[(17, address_)], 1),
+                          (tags+[(0x6ffffffa, 1)], 2), ([(17, address_+24), *tags[1:]], 2)]:
+        out.write_bytes(with_tags(extra))
+        result = subprocess.run([check.tool, out, *args], capture_output=True)
+        require(result.returncode == status, (extra, result))
+    out.write_bytes(good)
+
+
 def starts(bench, check, where):
     """Addresses that the command gives to sections, and a program without an entry symbol."""
     obj = where/"starts.o"
@@ -1109,6 +1204,7 @@ def main():
                 pool.submit(followers, bench, check, folder("followers")),
                 pool.submit(coincidence, bench, check, folder("coincidence")),
                 pool.submit(loader, bench, check, folder("loader")),
+                pool.submit(size_fields, bench, check, folder("sizes")),
                 pool.submit(starts, bench, check, folder("starts")),
                 pool.submit(crel, bench, check, options.clang, folder("crel")),
                 pool.submit(rust, bench, check, folder("rust"))]

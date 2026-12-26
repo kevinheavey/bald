@@ -657,13 +657,17 @@ def Context.field (c : Context) (a file : Nat) (d : Contribution) (r : Reloc) (r
     | _ => return (own,← c.word a s k 0)
   | .size =>
     if let some e := c.v.sites[a]? then
-      -- `View.written` has eight bytes for this request.
-      if rule.width != 8 then throw s!"{noRule}short size of {describe c k}, which the loader fills in"
       -- The loader can fill in the size of what it finds, so it has to look for the same name.
       let want := c.x.wantedSymbol k
-      require (c.x.plan.dynamic k && e.code == r.code && e.addend == r.addend && (c.v.symbol c.b e.row).any fun s =>
-        s.name == want.name && s.version == want.version && s.defined == (c.v.sites[s.value]?).any (·.row == e.row)) s!"size of {describe c k} differs"
+      require (c.x.plan.dynamic k && e.code == r.code && e.row != 0 && e.addend == (r.addend % 2^64).toNat &&
+        c.v.written c.b e == rule.width && c.v.allows 2 a rule.width && (c.v.symbol c.b e.row).any fun s =>
+        s.name == want.name && s.version == want.version && s.defined == (c.v.sites[s.value]?).any (·.row == e.row) &&
+        (c.v.attributes c.b e.row).any fun (info,other,size) =>
+          [1,2].contains (info/16) && other%4 == 0 &&
+          (!s.defined || size == c.x.size k && (c.v.sites[s.value]?).any (·.code == 5))) s!"size of {describe c k} differs"
       return (own,.settled)
+    require ((beside c.writes a rule.width).all fun (site,n) => site+n ≤ a || a+rule.width ≤ site)
+      "the loader changes a static size"
     require ((number c.b p rule.width : Int) == (c.x.size k+r.addend) % 2^(8*rule.width)) s!"size of {describe c k} differs"
     return (own,.settled)
   | _ => throw s!"unsupported relocation type {r.code}"
@@ -1398,8 +1402,37 @@ private def Context.found (c : Context) : Bool :=
     | .ok tables => tables.all (·.valid names exports)
     | .error _ => false
 
+/-- x86-64 uses RELA. An additional REL table cannot justify a write. Accept
+only complete, mapped tables of Elf64_Rel records that do nothing, including
+the empty table. A counted prefix would bypass the type check. -/
+private def inertRel (v : View) (b : ByteArray) : Result Unit := do
+  require ((v.tags.lookup 0x6ffffffa).getD 0 == 0) s!"{noRule}DT_RELCOUNT"
+  if let some t ← Relr.Elf.table b v.segments v.tags 17 18 19 16 then
+    for i in [:t.size/16] do
+      require (number b (t.offset+16*i+8) 8 == 0) s!"{noRule}active x86-64 DT_REL relocation"
+
+/-- A size needs ordinary symbol lookup. A counted RELA prefix and a
+lazy PLT have different dispatch rules and cannot perform that lookup. -/
+private def sizeDispatch (v : View) (b : ByteArray) : Result Unit := do
+  if !v.entries.any (fun e => e.code == 32 || e.code == 33) then return
+  let count := (v.tags.lookup 0x6ffffff9).getD 0
+  if count != 0 then
+    let some t ← Relr.Elf.table b v.segments v.tags 7 8 9 24 | throw "missing counted relocations"
+    require (count ≤ t.size/24) "too many counted relocations"
+    for i in [:count] do
+      require (number b (t.offset+24*i+8) 8 == 8) "non-relative counted relocation"
+  if !v.eager then
+    if let some a := v.tags.lookup 23 then
+      let n := (v.tags.lookup 2).getD 0
+      if n == 0 then return
+      let some p := v.offset b a n | throw "unmapped PLT relocations"
+      for i in [:n/24] do
+        require (![32,33].contains (number b (p+24*i+8) 4)) "lazy size relocation"
+
 /-- What the loader is asked to do with the file as a whole. -/
 private def Context.whole (c : Context) : Result Unit := do
+  inertRel c.v c.b
+  sizeDispatch c.v c.b
   let own := c.x.dynamic
   let names := fun (ts : List (Nat × Nat)) (tag : Nat) => (ts.filter (·.1 == tag)).map (·.2)
   let theirs := fun tag => (names c.v.tags tag).map (c.v.string c.b)

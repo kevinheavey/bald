@@ -8,9 +8,9 @@ variable {c : Case} {s : Spots}
 
 /-- One relocation of the loader is in order. -/
 structure Proper (c : Case) (s : Spots) (e : Entry) : Prop where
-  known : [1,5,6,7,8,16,17,18,33,36,37].contains e.code = true
+  known : [1,5,6,7,8,16,17,18,32,33,36,37].contains e.code = true
   /-- The kinds that need a symbol have one. -/
-  named : [1,5,6,7,33].contains e.code = true → e.row ≠ 0
+  named : [1,5,6,7,32,33].contains e.code = true → e.row ≠ 0
   listed : e.row ≠ 0 → e.row < c.places.count ∧ ∃ k, (k,e.row) ∈ s.rows ∧ c.finds k e.row = true
   /-- Loaders differ in what they do with an addend here. -/
   bare : e.code = 6 ∨ e.code = 7 ∨ e.code = 16 → e.addend = 0
@@ -100,7 +100,7 @@ theorem written (machine : c.view.machine = .x86) (rows : ∀ e ∈ c.view.entri
     · by_cases z : e.row = 0
       · simp [z]
       · simp [(p.listed z).1]
-    · cases h : [1,5,6,7,33].contains e.code
+    · cases h : [1,5,6,7,32,33].contains e.code
       · rfl
       · simp [p.named h]
 

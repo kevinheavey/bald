@@ -79,10 +79,12 @@ theorem linked_width (k : Mappable moves b) (ok : View.read b .x86 none = .ok v)
     rfl
   · by_cases two : e.code = 36
     · simp [two]; rfl
-    · rw [← request_known]
-      simp only [copy,two,ite_false]
+    · by_cases short : e.code = 32
+      · simp [short]
+      rw [← request_known]
+      simp only [copy,two,short,ite_false]
       rcases request_other copy two with none_ | ⟨q,some_,ne,eight⟩
-      · rw [none_]; rfl
+      · rw [none_]; simp [short]; rfl
       · rw [some_]; cases q <;> first | exact absurd rfl ne | exact eight
 
 /-- No two entries fill in the same byte. -/
