@@ -1382,6 +1382,8 @@ Nothing here affects a running program, so a failure must say which part of the 
 
 **Finished.** [`SystemLinkCompareDebugMain`](link-debug-check.md) checks build IDs, notes, debug information, symbols,
 separate debug files, maps and the records of `--emit-relocs` of programs from Bald, GNU ld and LLD, and the objects from `-r`.
+For [stripped final links](link-debug-check.md#stripping-while-keeping-records) from GNU ld and Bald in GNU mode,
+the checker needs independent evidence of placement before comparing retained records. LLD and Bald in LLD mode refuse the option pair.
 Each damaged file in the tests of `bald-validate-build-id` and `-debug` fails in Lean.
 
 Both comparisons also accept [links with link-time optimization](link-debug-check.md#link-time-optimization), given the
