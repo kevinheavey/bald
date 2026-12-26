@@ -8,6 +8,7 @@ use bald_coff::CoffObject;
 use bald_coff_archive::ShortImport;
 use bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL;
 use bald_error::implementation::integer_context as int_context;
+use bald_name_table::{KeyedMap, KeyedSet};
 use bald_pe_image_layout::symbols::{ImportAddresses, Symbols, import_addresses};
 use bald_pe_names::chains;
 use bald_pe_resolve_target::{RelocTargetContext, resolve_name};
@@ -16,7 +17,7 @@ use bald_pe_write_prepare::Prepared;
 use bald_pe_write_prepare::reserve_rdata;
 use bald_pe_write_types::OutputSectionId;
 use rayon::iter::ParallelIterator as _;
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
 
 /// The pointers reserved: each `__imp_X` with its offset in `out`.
 pub struct LocalImports<'a>(Option<Reservation<'a>>);
@@ -82,7 +83,7 @@ fn local_imports<'a>(
     imports: &[ShortImport],
 ) -> Vec<&'a [u8]> {
     let slots = import_addresses(prepared).slots;
-    let imported: FxHashSet<&[u8]> =
+    let imported: KeyedSet<&[u8]> =
         (imports.iter().map(|import| import.name.as_slice())).chain(slots.keys().map(|s| s.as_slice())).collect();
     let (weak, alternate) = (&prepared.coff_weak_by_source, &prepared.alternate_by_source);
     // An alias to another import, a weak external or the linker's own name.
@@ -97,7 +98,7 @@ fn local_imports<'a>(
             || fallback.is_some_and(|&name| ends.follow(name, false, step, || alternate.keys().copied()))
     };
     let kinds = || imports.iter().map(|import| (import.name.as_slice(), import.import_type));
-    let kinds: FxHashMap<&[u8], u16> = if prepared.arm64ec { kinds().collect() } else { Default::default() };
+    let kinds: KeyedMap<&[u8], u16> = if prepared.arm64ec { kinds().collect() } else { Default::default() };
     // An ARM64EC image's import defines `__imp_aux_X` too.
     let ec_import =
         |name: &[u8]| prepared.arm64ec && bald_pe_arm64ec_imports::classify(name, |n| kinds.get(n).copied()).is_some();
@@ -112,7 +113,7 @@ fn local_imports<'a>(
         Some(objects[object].symbol_name(&objects[object].symbols.at(symbol))).filter(|&name| local(name))
     };
     let undefined: Vec<&[u8]> = par.iter(&undefined).filter_map(name).collect();
-    let mut seen = FxHashSet::default();
+    let mut seen = KeyedSet::default();
     let mut candidates: Vec<&[u8]> = (prepared.forced_symbols.iter().copied().filter(|&name| local(name)))
         .chain(undefined)
         .filter(|&name| seen.insert(name))
@@ -123,7 +124,7 @@ fn local_imports<'a>(
     // Which of the candidates and their targets the inputs define.
     let targets: Vec<_> = candidates.iter().map(|&name| targets(name, prepared.arm64ec)).collect();
     // The names that the `/ALTERNATENAME`s of the candidates lead to.
-    let mut fallback: FxHashSet<&[u8]> = FxHashSet::default();
+    let mut fallback: KeyedSet<&[u8]> = KeyedSet::default();
     for name in &candidates {
         let mut next = alternate.get(name);
         while let Some(&name) = next.filter(|&&name| fallback.insert(name)) {
@@ -144,13 +145,13 @@ fn local_imports<'a>(
         let pointers = object.collected.iter().filter(|(_, id)| wanted.get(id).is_some_and(&pointer));
         object.others.iter().chain(pointers)
     });
-    let defined: FxHashSet<&[u8]> = (elsewhere.filter_map(|(_, id)| wanted.get(id)))
+    let defined: KeyedSet<&[u8]> = (elsewhere.filter_map(|(_, id)| wanted.get(id)))
         .chain(wanted.iter().filter(|&(&id, _)| externals.first(id).is_some()).map(|(_, name)| name))
         .copied()
         .collect();
     // The names lld-link's symbol table holds as undefined references; only
     // such a name can take its `/ALTERNATENAME`.
-    let referenced: FxHashSet<&[u8]> = (prepared.forced_symbols.iter().copied())
+    let referenced: KeyedSet<&[u8]> = (prepared.forced_symbols.iter().copied())
         .chain(
             (prepared.export_requests.iter())
                 .filter(|request| !request.is_forwarder())
@@ -224,7 +225,7 @@ impl<'a> LocalImports<'a> {
             return;
         };
         let rva = prepared.outsecs[out.index()].rva;
-        let names: FxHashSet<&[u8]> = slots.iter().map(|&(name, _)| name).collect();
+        let names: KeyedSet<&[u8]> = slots.iter().map(|&(name, _)| name).collect();
         let commons = std::cell::OnceCell::new();
         let warn = |warnings: &mut Vec<bald_pe_warning::Warning>, file: &str, name: &[u8]| {
             let all = targets(name, prepared.arm64ec);
@@ -255,7 +256,7 @@ impl<'a> LocalImports<'a> {
             warn(warnings, "<root>", name);
         }
         for object in objects {
-            let mut warned = FxHashSet::default();
+            let mut warned = KeyedSet::default();
             for symbol in object.symbols.iter() {
                 let name = object.symbol_name(&symbol);
                 if symbol.section_number == 0
@@ -331,8 +332,8 @@ impl<'a> LocalImports<'a> {
 
 /// Each common symbol's size and the object whose symbol the link keeps, as
 /// lld-link does: the first of the largest.
-fn common_definers<'a>(objects: &'a [CoffObject<'_>]) -> FxHashMap<&'a [u8], (u32, usize)> {
-    let mut best = FxHashMap::default();
+fn common_definers<'a>(objects: &'a [CoffObject<'_>]) -> KeyedMap<&'a [u8], (u32, usize)> {
+    let mut best = KeyedMap::default();
     for (oi, object) in objects.iter().enumerate() {
         for symbol in object.symbols.iter() {
             if symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL && symbol.section_number == 0 && symbol.value != 0 {

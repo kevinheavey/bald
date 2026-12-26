@@ -12,11 +12,11 @@ use bald_coff_types::{
     IMAGE_SCN_CNT_CODE, IMAGE_SCN_MEM_EXECUTE, IMAGE_SCN_MEM_READ, IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_STATIC,
     IMAGE_SYM_CLASS_WEAK_EXTERNAL,
 };
+use bald_name_table::{KeyedMap, KeyedSet};
 use bald_pe_image_layout::symbols::{ImportAddresses, Symbols};
 use bald_pe_write_plan::{NO_RVA, PeOptions};
 use bald_pe_write_prepare::Prepared;
 use bstr::{BString, ByteSlice};
-use rustc_hash::{FxHashMap, FxHashSet};
 use std::borrow::Cow;
 use std::fmt::Write as _;
 
@@ -63,11 +63,11 @@ pub(crate) fn write(
         }
     };
     // The first import of each name.
-    let mut imports_by_name = FxHashMap::with_capacity_and_hasher(imports.len(), Default::default());
+    let mut imports_by_name = KeyedMap::with_capacity_and_hasher(imports.len(), Default::default());
     for import in imports {
         imports_by_name.entry(import.name.as_bytes()).or_insert(import);
     }
-    let mut seen: FxHashSet<Cow<'_, [u8]>> = FxHashSet::default();
+    let mut seen: KeyedSet<Cow<'_, [u8]>> = KeyedSet::default();
     let mut publics = Vec::new();
     let mut statics = Vec::new();
     for (index, object) in objects.iter().enumerate() {
@@ -236,7 +236,7 @@ fn global(
     name: &[u8],
     (objects, prepared): (&[CoffObject<'_>], &Prepared<'_>),
     symbols: &Symbols<'_>,
-    (import_addresses, imports): (&ImportAddresses, &FxHashMap<&[u8], &ShortImport>),
+    (import_addresses, imports): (&ImportAddresses, &KeyedMap<&[u8], &ShortImport>),
     image_base: u64,
 ) -> Option<(u64, usize, Kind)> {
     // An `/ALTERNATENAME` alias is listed as what it resolved to, under its

@@ -1,6 +1,7 @@
 pub mod commons;
 
 use anyhow::{Context, Result};
+use bald_name_table::KeyedMap;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use bald_macho_core::MachoPlacements;
@@ -31,7 +32,7 @@ struct Global {
 
 pub struct MergedGlobals<'a> {
     globals: Vec<Global>,
-    global_of: FxHashMap<&'a [u8], GlobalId>,
+    global_of: KeyedMap<&'a [u8], GlobalId>,
     demoted: Vec<InputSymbolId>,
 }
 
@@ -133,7 +134,7 @@ pub fn merge<'a>(
     max_default_align: u8,
 ) -> Result<MergedGlobals<'a>> {
     let mut globals: Vec<Global> = Vec::new();
-    let mut global_of: FxHashMap<&[u8], GlobalId> = FxHashMap::default();
+    let mut global_of: KeyedMap<&[u8], GlobalId> = KeyedMap::default();
     // Weak definitions that LOST the merge — every reference now goes to the
     // winner, so nothing names their bodies. Which atoms those bodies are is
     // decided below; most are then left out of the output entirely.

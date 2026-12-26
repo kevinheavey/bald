@@ -4735,6 +4735,7 @@ version = "1.0.0"
 name = "bald-name-table"
 version = "1.1.0"
 dependencies = [
+ "bald-par",
  "hashbrown 0.15.5",
  "rustc-hash",
 ]

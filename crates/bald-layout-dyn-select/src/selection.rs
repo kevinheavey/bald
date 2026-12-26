@@ -55,7 +55,7 @@ pub fn select_needed<'link>(
     if options.order.positional && (resolution.has_common || !resolution.positional_history.is_empty()) {
         bald_layout_dyn_history::collect_history_events(par, files, dsos, resolution, options.order, &mut schedule);
         if resolution.has_common {
-            state.strong_regular_defs = Some(FxHashSet::default());
+            state.strong_regular_defs = Some(Default::default());
         }
     } else if !options.lld && !options.order.positional && resolution.has_common {
         bald_dso_selection_policy::collect_nonpositional_common(par, dsos, resolution, &mut state)

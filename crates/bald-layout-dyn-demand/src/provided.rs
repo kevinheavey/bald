@@ -3,14 +3,14 @@ use crate::DemandState;
 use bald_dso_definitions::{DsoSym, name_hash};
 use bald_dynamic::SharedObject;
 use bald_input_types::DsoId;
+use bald_name_table::KeyedSet;
 use rayon::iter::ParallelIterator;
-use rustc_hash::FxHashSet;
 
 /// The kept libraries' definitions by name, once asking each library in turn
 /// has cost more than gathering them.
 #[derive(Default)]
 pub struct Provided<'link> {
-    names: Option<FxHashSet<&'link [u8]>>,
+    names: Option<KeyedSet<&'link [u8]>>,
     asked: usize,
 }
 

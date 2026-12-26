@@ -66,3 +66,14 @@ fn kept_libraries_settle_the_demands_they_define() {
         }
     });
 }
+
+/// With `FxHasher`, each was compared with all before it.
+#[test]
+fn demands_with_one_fx_hash_do_not_make_a_list() {
+    // The second word cancels a constant of `FxHasher`'s, and with it the first.
+    let name = |i: usize| [format!("{i:08}").as_bytes(), &0xa409_3822_299f_31d0u64.to_le_bytes(), &[b'x'; 17]].concat();
+    let names: Vec<_> = (0..300_000).map(name).collect();
+    let mut state = DemandState::default();
+    names.iter().for_each(|name| state.dso_demand(name));
+    assert_eq!(state.dso_undefined_generation, names.len());
+}

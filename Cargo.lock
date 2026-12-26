@@ -2794,6 +2794,7 @@ dependencies = [
  "bald-input-file-name",
  "bald-input-storage",
  "bald-input-types",
+ "bald-name-table",
  "bald-par",
  "bald-parallel-write",
  "bald-rayon",
@@ -9849,6 +9850,7 @@ dependencies = [
  "bald-dynamic",
  "bald-input-storage",
  "bald-input-types",
+ "bald-name-table",
  "bald-par",
  "bald-rayon",
  "bald-test-support-elf-images",
@@ -13496,6 +13498,7 @@ dependencies = [
  "bald-macho-names",
  "bald-macho-opcodes",
  "bald-macho-types",
+ "bald-name-table",
  "bald-output-field",
  "bald-par",
  "bald-rayon",
@@ -14805,6 +14808,7 @@ version = "11.0.0"
 dependencies = [
  "bald-macho-ids",
  "bald-macho-input",
+ "bald-name-table",
  "bald-symbol-pattern",
  "rustc-hash",
 ]
@@ -15080,6 +15084,7 @@ dependencies = [
  "bald-macho-reloc-target",
  "bald-macho-types",
  "bald-macho-unwind",
+ "bald-name-table",
  "bald-par",
  "bald-relink-reuse",
  "bald-symbol-pattern",
@@ -15173,6 +15178,7 @@ dependencies = [
  "bald-macho-section-name",
  "bald-macho-symbol-errors",
  "bald-macho-types",
+ "bald-name-table",
  "bald-ragged-table",
  "rustc-hash",
 ]
@@ -15745,6 +15751,7 @@ dependencies = [
 name = "bald-name-table"
 version = "1.1.0"
 dependencies = [
+ "bald-par",
  "hashbrown 0.15.5",
  "rustc-hash",
 ]
@@ -19123,6 +19130,7 @@ dependencies = [
  "bald-coff-archive",
  "bald-coff-directive-option",
  "bald-coff-types",
+ "bald-name-table",
  "bald-par",
  "bald-pe-command-symbols",
  "bald-pe-extract-types",
@@ -22275,6 +22283,7 @@ dependencies = [
  "bald-demangle",
  "bald-input-file-name",
  "bald-msvc-demangle",
+ "bald-name-table",
  "bald-par",
  "bald-parallel-write",
  "bald-pe-arm64ec-imports",
@@ -23107,6 +23116,7 @@ dependencies = [
  "bald-coff-types",
  "bald-error",
  "bald-error-core",
+ "bald-name-table",
  "bald-par",
  "bald-pe-arm64ec-imports",
  "bald-pe-image-layout",
@@ -26754,6 +26764,7 @@ dependencies = [
  "bald-dynamic",
  "bald-input-types",
  "bald-layout-placement",
+ "bald-name-table",
  "bald-par",
  "bald-rayon",
  "bald-resolve-types",

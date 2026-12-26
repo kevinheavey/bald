@@ -110,18 +110,20 @@ pub fn plan<'a>(
     // spelling in an import-heavy application with only a few native globals.
     if let Some(keep_unused) = duplicate_imports {
         if defined.is_shorter_than(imports.len()) {
-            for (name, _) in defined.entries() {
+            let duplicate = |name: &&[u8]| {
                 let slot = name.strip_prefix(b"__imp_");
-                if let Some(import) = available.get(slot.unwrap_or(name))
-                    && (slot.is_some() || import.import_type != bald_coff_archive::IMPORT_TYPE_DATA)
-                    && (keep_unused || needed_seen.contains(import.name.as_slice()))
-                    && !(gnu_ld && import.direct_dll && slot.is_none())
-                {
-                    return Err(bald_error::resolution(format!(
-                        "duplicate symbol: {} is defined by an object and an import library",
-                        String::from_utf8_lossy(name)
-                    )));
-                }
+                available.get(slot.unwrap_or(name)).is_some_and(|import| {
+                    (slot.is_some() || import.import_type != bald_coff_archive::IMPORT_TYPE_DATA)
+                        && (keep_unused || needed_seen.contains(import.name.as_slice()))
+                        && !(gnu_ld && import.direct_dll && slot.is_none())
+                })
+            };
+            // The names come in no particular order.
+            if let Some(name) = defined.entries().map(|(name, _)| name).filter(duplicate).min() {
+                return Err(bald_error::resolution(format!(
+                    "duplicate symbol: {} is defined by an object and an import library",
+                    String::from_utf8_lossy(name)
+                )));
             }
         } else {
             super::symbols::check_import_duplicates(imports, defined, gnu_ld, |name| {

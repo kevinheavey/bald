@@ -12,6 +12,7 @@ rust-version.workspace = true
 bald-macho-atom-lookup.workspace = true
 bald-macho-section-name.workspace = true
 anyhow.workspace = true
+bald-name-table.workspace = true
 rustc-hash.workspace = true
 bald-macho-types.workspace = true
 bald-macho-core.workspace = true

@@ -1,4 +1,4 @@
-use bald_name_table::hash_slice as hash;
+use bald_name_table::hash_bytes as hash;
 use bald_pe_names::names::{IdItem, Key, NONE, NameMap};
 
 #[test]
@@ -21,6 +21,17 @@ fn remapping_preserves_partition_lookup_and_filters_values() {
         mapped.insert(b"synthetic", 42);
         assert_eq!(mapped.get(b"synthetic"), Some(&42));
     }
+}
+
+/// With `FxHasher`, each was compared with all before it.
+#[test]
+fn names_with_one_fx_hash_do_not_make_a_list() {
+    // The second word cancels a constant of `FxHasher`'s, and with it the first.
+    let name = |i: usize| [format!("{i:08}").as_bytes(), &0xa409_3822_299f_31d0u64.to_le_bytes(), &[b'x'; 17]].concat();
+    let names: Vec<_> = (0..300_000).map(name).collect();
+    let groups = [names.iter().enumerate().map(|(i, name)| (name.as_slice(), i)).collect()];
+    let map = bald_test_support_par::par(|par| NameMap::from_groups(par, &groups, |_, _| panic!("no name repeats")));
+    assert!(names.iter().enumerate().all(|(i, name)| map.get(name) == Some(&i)));
 }
 
 struct Table(Vec<Vec<u8>>);
