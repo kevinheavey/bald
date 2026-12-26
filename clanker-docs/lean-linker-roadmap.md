@@ -1803,6 +1803,8 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [DriverStripClaims](../verification/DriverStripClaims.lean) checks the final bytes of the plain and stripped GNU PC32 results at the same placements. A disk with a third object exercises both commands. Only the stripped reference result equals the replay bytes.
 
+[DriverReadPages](../verification/DriverReadPages.lean) recovers ordered segments and LOAD permissions from a successful x86-64 model write and open with representable fields. [The controls](../verification/DriverReadPagesTests.lean) exercise both startup choices and a changed permission byte. The split data layout still needs its returned-byte proof.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
