@@ -12068,6 +12068,41 @@ In both GNU and LLD mode, introducing and removing a higher-priority
 archive at six positions across split runs gave the same bytes and
 exit status as a clean link at every step.
 
+### Hashing the code in an ELF identical code folding candidate (same host)
+
+FTLC [hashes a function body once](https://github.com/rysana-os/ftlc/blob/2233c5577e30965c7735b2ea15bb3e5c34c0a0a5/src/arch/x64/codegen.cpp#L8568-L8574)
+and [includes the operand descriptions separately](https://github.com/rysana-os/ftlc/blob/2233c5577e30965c7735b2ea15bb3e5c34c0a0a5/src/arch/x64/codegen.cpp#L121-L153).
+Bald's prefilter used to start a keyed hash for each span between
+relocations. In sections of at most 64 KiB with three or more relocations,
+mask the fields in one reusable copy and hash the bytes once. If all the
+fields are four zero bytes, hash the input directly. Both paths still
+include each offset and type. Sections eligible to fold have equal lengths
+and relocation counts. Exact comparisons still check preserved bits,
+targets and unwind records.
+
+Keep the prefilter's 64-byte minimum. Including every shorter function
+avoided about 74,000 additional target checks on Chrome x86-64, compared
+with the 9.85 million already avoided. Lowering the minimum to 32 bytes
+left folding time flat on both Chrome captures.
+
+Against bbffc6181c, release on the EPYC 9454P, four workers, cache off,
+warm inputs, fork, fresh tmpfs output and `--stats`. Eight balanced pairs.
+Both Chrome captures request `--icf=all` already. The other three rows
+add that flag. Median ms with paired time ratios and 95% intervals.
+
+| Release capture | Folding | Folding ratio | Whole link | Link ratio |
+|---|---:|---:|---:|---:|
+| Chrome x86-64 | 381.3 → 371.5 | 0.974 [0.967, 0.980] | 1972.3 → 1965.7 | 0.994 [0.986, 1.002] |
+| Chrome Arm64 | 430.1 → 412.1 | 0.966 [0.953, 0.979] | 2643.0 → 2623.2 | 0.992 [0.982, 1.002] |
+| Clang | 37.9 → 36.2 | 0.959 [0.942, 0.977] | 193.3 → 191.1 | 0.989 [0.979, 0.999] |
+| Godot | 45.3 → 44.1 | 0.969 [0.957, 0.981] | 202.3 → 200.3 | 0.989 [0.979, 1.000] |
+| Firefox | 81.4 → 78.5 | 0.963 [0.952, 0.974] | 338.4 → 336.6 | 0.995 [0.977, 1.014] |
+
+Folding improved on all five. Whole-link CPU time fell by 0.6–1.0%.
+The two Chrome wall-time intervals include no change. Images matched
+on both architectures, including explicit relocations with different
+initial field contents, targets and instruction bits across the copy limit.
+
 ## Mold 3.1 on Mach-O (December 25, 2026)
 
 Mold 3.1.0 has beta support for Apple targets. Links captured from clang-21
