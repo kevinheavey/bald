@@ -1,3 +1,4 @@
+import DynOrderRules
 import RelroTests
 import NameTests
 
@@ -10,14 +11,6 @@ namespace RelroNames
 set_option linter.unusedSimpArgs false
 set_option linter.unusedTactic false
 
-def always : List Name := [str ".preinit_array",str ".init_array",str ".fini_array",str ".ctors",str ".dtors",str ".jcr",str ".dynamic",
-  str ".got",str ".toc",str ".data.rel.ro",str ".bss.rel.ro"]
-def plts : List Name := [str ".plt",str ".iplt"]
-def tables : List Name := [str ".toc",str ".got2"]
-def ifuncs : List Name := [str ".igot",str ".igot.plt"]
-def others : List Name := [str ".opd",str ".toc1",str ".got2"]
-def got : List Name := [str ".got.plt"]
-
 private theorem always_eq : always = [[46,112,114,101,105,110,105,116,95,97,114,114,97,121],[46,105,110,105,116,95,97,114,114,97,121],
   [46,102,105,110,105,95,97,114,114,97,121],[46,99,116,111,114,115],[46,100,116,111,114,115],[46,106,99,114],[46,100,121,110,97,109,105,99],
   [46,103,111,116],[46,116,111,99],[46,100,97,116,97,46,114,101,108,46,114,111],[46,98,115,115,46,114,101,108,46,114,111]] := by decide
@@ -25,16 +18,6 @@ private theorem plts_eq : plts = [[46,112,108,116],[46,105,112,108,116]] := by d
 private theorem tables_eq : tables = [[46,116,111,99],[46,103,111,116,50]] := by decide
 private theorem ifuncs_eq : ifuncs = [[46,105,103,111,116],[46,105,103,111,116,46,112,108,116]] := by decide
 private theorem got_eq : got = [[46,103,111,116,46,112,108,116]] := by decide
-
-/-- `relro::is_relro`. -/
-def named (n : Name) (flags : Nat) (now : Bool) : Bool :=
-  flags &&& 1024 != 0 || always.contains n || now && (got.contains n || plts.contains n && flags &&& 5 == 1)
-
-/-- `relro::in_relro_for` in GNU mode. -/
-def kept (n : Name) (flags ty rank : Nat) (now lazy : Bool) : Bool :=
-  flags &&& 1 != 0 && !(flags &&& 1024 != 0 && ty == 8) && (now || !lazy) &&
-    if named n flags now then rank == 34 || !tables.contains n
-    else ifuncs.contains n && (now || rank == 34) || others.contains n && rank == 34 || got.contains n && !lazy
 
 theorem among_gnu (n : Slice Std.U8) (ranked lazy : Bool) :
     Gives (fun b => b = (others.contains (bytes n) && ranked || got.contains (bytes n) && !lazy)) (relro.gnu_only n ranked lazy) := by
