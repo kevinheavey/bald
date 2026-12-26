@@ -50,16 +50,40 @@ impl At {
     }
 }
 
+/// The bytes of constants and of data that the objects of an edit have.
+#[derive(Clone, Copy, Default)]
+pub struct Edit {
+    pub constants: u64,
+    pub data: u64,
+}
+
+impl Edit {
+    /// What the sections of `object` add, wherever a patch places them.
+    pub fn add(&mut self, object: &bald_elf_replace_elf::Elf<'_>) {
+        use bald_elf_types::{SHF_EXECINSTR, SHF_TLS, SHF_WRITE};
+        for section in object.sections.iter().filter(|s| s.flags & (SHF_ALLOC | SHF_EXECINSTR | SHF_TLS) == SHF_ALLOC) {
+            let of = if section.flags & SHF_WRITE == 0 { &mut self.constants } else { &mut self.data };
+            *of = of.saturating_add(section.size);
+        }
+    }
+
+    /// Room for the edit and some more of its size (each takes new room): a file that is made part of a program anew by each build, as
+    /// llama.cpp's web page is, is 2.8 MB of constants in a program that would leave room for one.
+    fn room(size: u64) -> u64 {
+        size.saturating_mul(6)
+    }
+}
+
 /// A fresh state: three segments above the image, each with room for the
 /// image's own share of what they hold to grow by a quarter, and [`some`] more
-/// in a small image.
+/// in a small image, or for an `edit` that has more.
 ///
 /// `room` is where the full link left room that the loader protects after
 /// relocation (`bald_elf_replace_room`), if it did: no segment, but the end
 /// of the image's own global offset table. And the room it left after the
 /// unwind records, their table and the dynamic relocations, which then
 /// stay where they are.
-pub fn first(image: &Image<'_>, generation: [u8; 16], file_len: u64, room: Room) -> Option<State> {
+pub fn first(image: &Image<'_>, generation: [u8; 16], file_len: u64, room: Room, edit: Edit) -> Option<State> {
     let relro = if let Some(p) = room.protected
         && let Some(offset) = image.elf.offset_of(p.address)
     {
@@ -108,7 +132,7 @@ pub fn first(image: &Image<'_>, generation: [u8; 16], file_len: u64, room: Room)
     // Leave twice the moved tables' size when they exceed the constants' reserve.
     // Exception tables are constants too: most of them, in unwinding code.
     let read = section_size(image, b".rodata").checked_add(section_size(image, b".gcc_except_table"))?;
-    let reserve = (read / 4).max(some(read, MIB / 4, MIB));
+    let reserve = (read / 4).max(some(read, MIB / 4, MIB)).max(Edit::room(edit.constants));
     let sizes = bald_elf_replace_dynsym::NAMES.map(|name| section_size(image, name));
     let tables = sizes
         .into_iter()
@@ -122,7 +146,7 @@ pub fn first(image: &Image<'_>, generation: [u8; 16], file_len: u64, room: Room)
     // And what only the loader writes is most of some programs' data.
     let written = [b".data".as_slice(), b".data.rel.ro", b".bss"].map(|name| section_size(image, name));
     let written = written.into_iter().try_fold(0u64, u64::checked_add)?;
-    let data = at.take((written / 4).max(some(written, MIB / 16, MIB / 4)), page)?;
+    let data = at.take((written / 4).max(some(written, MIB / 16, MIB / 4)).max(Edit::room(edit.data)), page)?;
     Some(State {
         generation,
         output_size: file_len,

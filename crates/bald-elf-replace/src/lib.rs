@@ -203,7 +203,11 @@ pub fn patch(
         return Err("the image has no spare program headers".into());
     }
     let mut state = state
-        .or_else(|| bald_elf_replace_first::first(image, generation, data.len() as u64, options.room))
+        .or_else(|| {
+            let mut edit = bald_elf_replace_first::Edit::default();
+            changed.iter().for_each(|c| edit.add(&c.object.elf));
+            bald_elf_replace_first::first(image, generation, data.len() as u64, options.room, edit)
+        })
         .ok_or("the patch segments exceed the address space")?;
     let replaced = changed.iter().flat_map(|c| c.old.replaced()).map(|&(start, size, _)| (start, size));
     let keys: rustc_hash::FxHashSet<&str> = changed.iter().map(|c| c.key.as_str()).collect();

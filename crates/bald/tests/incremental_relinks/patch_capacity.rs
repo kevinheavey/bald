@@ -310,6 +310,31 @@ fn debug_information_counts_little_toward_the_limit() {
     }
 }
 
+/// A build can make a file part of the program anew each time: the first patch leaves room for more constants than the
+/// program would get for its size, and the edits after it are patched too.
+#[test]
+#[cfg(target_os = "linux")]
+fn the_first_patch_has_room_for_an_edit_with_more_constants_than_the_program() {
+    let dir = &bald_test_support_drivers::scratch_dir();
+    let stack = ".section .note.GNU-stack,\"\",@progbits\n";
+    let entry = "entry: .cfi_startproc\nmovzbl page+7(%rip), %edi\nmov $60, %eax\nsyscall\nud2\n.cfi_endproc\n";
+    x86_64_asm(dir, "entry", &format!(".text\n.globl entry\n{entry}{stack}"));
+    let build = |value: u8| {
+        // (Each is longer than the last, so that none is patched in place.)
+        let page =
+            format!(".section .rodata\n.globl page\npage: .fill {},1,{value}\n", (600 << 10) + 64 * u32::from(value));
+        x86_64_asm(dir, "page", &format!("{page}{stack}"));
+    };
+    x86_64_asm(dir, "page", &format!(".section .rodata\n.globl page\npage: .fill 64,1,1\n{stack}"));
+    link(dir, false, &["entry.o", "page.o"]);
+    for value in 2..7 {
+        build(value);
+        let log = link(dir, false, &["entry.o", "page.o"]);
+        assert!(log.contains("replace-link"), "{value}: {log}");
+        assert_eq!(Command::new(dir.join("out")).status().unwrap().code(), Some(value.into()), "{log}");
+    }
+}
+
 /// Each patch leaves the debug information it replaces in the file. A full
 /// link makes the file small again before that is many times the program.
 #[test]

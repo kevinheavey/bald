@@ -56,9 +56,46 @@ fn original(state: Option<&State>) -> impl Iterator<Item = (u64, u64)> {
     arrays.map(|array| (array.area.offset(), array.origin_size)).filter(|&(_, size)| size != 0)
 }
 
+/// What [`unchanged`] reads of the `changed` objects beside the link's own records, by a hash: which they are, their
+/// contents, whether each is laid out whole, and the names it had in the image.
+fn question(changed: &[Changed<'_>], gnu_static: bool) -> u64 {
+    use std::hash::{Hash as _, Hasher as _};
+    let mut hasher = rustc_hash::FxHasher::default();
+    gnu_static.hash(&mut hasher);
+    for c in changed {
+        let mut had: Vec<&[u8]> = c.old.globals.keys().map(Vec::as_slice).collect();
+        had.sort_unstable();
+        let bytes = c.object.elf.data;
+        (&c.key, c.hash, bytes.as_ptr() as usize, bytes.len(), c.old.present.is_none(), had).hash(&mut hasher);
+    }
+    hasher.finish()
+}
+
 /// Fail if a changed object asks otherwise than it did for a name that an
 /// input with a part in an ordered section defines.
+/// `answered` is one attempt's: a round of it that lays the same objects out asks what the one before did, which was
+/// most of its time in programs of a thousand libraries.
 pub fn unchanged(
+    par: &bald_par::Par,
+    (loaded, shelf): (&Loaded<'_>, &Shelf<'_, '_, '_>),
+    image: &Image<'_>,
+    state: Option<&State>,
+    changed: &[Changed<'_>],
+    (keys, eager): (&NameHashKeys, &FxHashMap<String, usize>),
+    (gnu_static, answered): (bool, &std::cell::Cell<Option<u64>>),
+) -> Result<(), String> {
+    let question = question(changed, gnu_static);
+    let prove = || proved(par, (loaded, shelf), image, state, changed, (keys, eager), gnu_static);
+    if answered.get() == Some(question) {
+        debug_assert_eq!(prove(), Ok(()));
+        return Ok(());
+    }
+    prove()?;
+    answered.set(Some(question));
+    Ok(())
+}
+
+fn proved(
     par: &bald_par::Par,
     (loaded, shelf): (&Loaded<'_>, &Shelf<'_, '_, '_>),
     image: &Image<'_>,

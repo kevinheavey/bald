@@ -1,5 +1,5 @@
 use bald_elf_replace_elf::{SECTION_SIZE, SEGMENT_SIZE, Section, Segment};
-use bald_elf_replace_first::first;
+use bald_elf_replace_first::{Edit, first};
 use bald_elf_replace_image::Image;
 use bald_elf_replace_room::Room;
 use bald_elf_types::{PF_R, PT_LOAD, SHF_ALLOC, SHT_NOBITS, SHT_PROGBITS, SHT_STRTAB};
@@ -71,7 +71,7 @@ fn first_patch_relocates_both_unwind_tables_if_either_reservation_is_occupied() 
         let bytes = image_with_neighbor(neighbor);
         let image = Image::parse(&bytes, bald_elf_replace_elf::TlsCalls::Relax).unwrap();
         let room = Room { unwind: Some(bald_elf_replace_room::Unwind { frame: 32, header: 32 }), ..Room::default() };
-        let state = first(&image, [0; 16], bytes.len() as u64, room).unwrap();
+        let state = first(&image, [0; 16], bytes.len() as u64, room, Edit::default()).unwrap();
         for (area, offset) in [(state.eh_frame, FRAME), (state.eh_frame_hdr, TABLE)] {
             if reuse {
                 assert_eq!((area.offset(), area.vaddr(), area.capacity()), (offset, BASE + offset, 32));
@@ -112,10 +112,10 @@ fn moved_frame_reuses_the_terminator_for_the_next_append() {
 fn first_declines_unrepresentable_file_and_address_reservations() {
     let bytes = image_with_neighbor(Section::default());
     let image = Image::parse(&bytes, bald_elf_replace_elf::TlsCalls::Relax).unwrap();
-    assert!(first(&image, [0; 16], u64::MAX, Room::default()).is_none());
+    assert!(first(&image, [0; 16], u64::MAX, Room::default(), Edit::default()).is_none());
     let room = Room {
         protected: Some(bald_elf_replace_room::Protected { address: BASE + 16, capacity: u64::MAX }),
         ..Room::default()
     };
-    assert!(first(&image, [0; 16], bytes.len() as u64, room).is_none());
+    assert!(first(&image, [0; 16], bytes.len() as u64, room, Edit::default()).is_none());
 }

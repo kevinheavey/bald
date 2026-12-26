@@ -59,7 +59,14 @@ pub fn check(
     let state = match state {
         Some(state) => state,
         None => {
-            initial = bald_elf_replace_first::first(image, [0; 16], image.elf.data.len() as u64, Default::default())
+            let mut edit = bald_elf_replace_first::Edit::default();
+            changes
+                .files
+                .iter()
+                .filter_map(|file| bald_elf_replace_elf::Elf::parse(file.data))
+                .for_each(|o| edit.add(&o));
+            let len = image.elf.data.len() as u64;
+            initial = bald_elf_replace_first::first(image, [0; 16], len, Default::default(), edit)
                 .ok_or("the patch segments exceed the address space")?;
             &initial
         }

@@ -673,6 +673,7 @@ fn place(
     let collects = attempt.gc.enabled();
     let live_only = collects && attempt.exports.is_none() && !shared;
     let patched_in = state.as_ref().map_or(&[][..], |s| &s.imports);
+    let order_kept = std::cell::Cell::new(None);
     let (mut patched, bounds_unused, unimported) = 'round: loop {
         let grows = attempt.exports.as_ref().is_some_and(|policy| policy.grows);
         let mut exported = rustc_hash::FxHashSet::default();
@@ -725,7 +726,7 @@ fn place(
             state.as_ref(),
             changed,
             (keys, &eager),
-            rebound.is_none() && !attempt.lld && !parsed.pie && parsed.dynamic.is_none(),
+            (rebound.is_none() && !attempt.lld && !parsed.pie && parsed.dynamic.is_none(), &order_kept),
         )?;
         let complete::Bindings { bounds_unused, imports, unimported, exported_bounds } = complete::transitions(
             par,

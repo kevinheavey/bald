@@ -8,6 +8,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 struct Given {
     /// The name that `-l` has, or the path.
     name: String,
+    /// The path as `stable` has it, told once: it is compared with every archive's.
+    key: String,
     searched: bool,
     at: usize,
     grouped: bool,
@@ -27,7 +29,13 @@ pub fn note(inputs: &[Input<'_>]) {
                 return None;
             }
         };
-        Some(Given { name, searched, at, grouped: input.group != 0 })
+        Some(Given {
+            key: if searched { String::new() } else { stable(&name) },
+            name,
+            searched,
+            at,
+            grouped: input.group != 0,
+        })
     });
     let given: Vec<_> = given.collect();
     GIVEN.with(move |told| *told = given);
@@ -98,7 +106,7 @@ impl<'a> Scripts<'a> {
         let is = |given: &&Given| match (given.searched, given.name.strip_prefix(':')) {
             (true, Some(exact)) => exact == file,
             (true, None) => Some(given.name.as_str()) == library,
-            (false, _) => stable(&given.name) == key,
+            (false, _) => given.key == key,
         };
         GIVEN.with(|given| {
             let mut places = given.iter().filter(is);

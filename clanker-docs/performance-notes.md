@@ -7269,6 +7269,49 @@ edits that would have been patched, for 36 to 258 ms each, and ended three
 refusals 9 to 68 ms sooner: 17.74 s against 17.33 on rust-analyzer. An edit
 that is given up late pays for both links.
 
+### Thirteen programs again (2026-12-26, 9c44cc3172)
+
+As the table of 95152fea41 above: real commits, default links against
+`--no-incremental --cache=0`. Every output agreed. "Served" links were not
+made in full; their median, and that of the full links at the same steps.
+
+| program | links | default | full | | Wild | served | default | full |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| LLVM `opt` | 40 | 6.10 s | 13.22 s | -54% | 19.71 s | 35 | 100 ms | 325 ms |
+| ruff | 100 | 4.08 s | 8.21 s | -50% | 11.41 s | 76 | 13 ms | 82 ms |
+| typst | 91 | 22.48 s | 27.11 s | -17% | 51.90 s | 39 | 126 ms | 298 ms |
+| rust-analyzer | 100 | 17.25 s | 19.77 s | -13% | 28.62 s | 43 | 76 ms | 197 ms |
+| ripgrep | 90 | 2.69 s | 2.86 s | -6% | 4.71 s | 60 | 27 ms | 30 ms |
+| Wild | 60 | 9.00 s | 9.58 s | -6% | 16.82 s | 8 | 60 ms | 161 ms |
+| Helix | 60 | 9.47 s | 9.66 s | -2% | 14.96 s | 15 | 108 ms | 159 ms |
+| curl | 73 | 0.78 s | 0.77 s | +1% | 0.95 s | 62 | 11 ms | 11 ms |
+| Nushell | 56 | 23.93 s | 23.69 s | +1% | 38.25 s | 5 | 128 ms | 423 ms |
+| Zed | 25 | 22.20 s | 21.59 s | +3% | 24.81 s | 2 | 323 ms | 831 ms |
+| uv | 48 | 11.58 s | 10.28 s | +13% | 12.37 s | 9 | 324 ms | 214 ms |
+| llama.cpp | 60 | 4.32 s | 3.72 s | +16% | 5.12 s | 2 | 27 ms | 61 ms |
+| CMake | 53 | 4.39 s | 3.77 s | +16% | 5.05 s | 1 | 75 ms | 70 ms |
+
+Two changes after it, paired:
+
+- **llama.cpp: 4.31 to 2.52 s, against 3.71 in full.** Its build makes a
+  file part of the program anew each time, 2.8 MB of constants. The first
+  patch sized its segments by the program alone and had room for 1.1 MB, so
+  each such edit was proved and then refused. It now leaves room for six
+  times what the edit has (`bald_elf_replace_first::Edit`).
+- **uv: 11.51 to 11.19 s, against 10.51.** Most of its patches lay the same
+  objects out in a second round, for an import or what a full link would
+  drop, and proved again that initializers keep their order: one answer
+  serves the attempt now. Patched links took 324 ms and take 269.
+
+CMake's full link takes 70 ms, as long as the one patch it had; its edits
+stay a little above or below the size limit, which looks right.
+
+rust-analyzer (57 commits) went from 9.48 to 10.12 s, by other decisions and
+not by slower ones: where both arms did the same (49 links) the median moved
+by -0.2 ms. The patch that got faster no longer lost to the full link, which
+had taught the old arm to leave edits as large alone, and three refusals
+later the new one rested through two that would have been patched.
+
 ## Cargo commit series on macOS: ruff (Apple M4, 10 cores, 2026-12-15)
 
 The same series on macOS 26.1, the measured link at c83b2984a0. The arms'
