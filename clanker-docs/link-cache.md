@@ -640,9 +640,28 @@ the same read-only bytes. That Bald only keeps copies like these two kinds is st
 - That `plan` calls `template`, if at all, before the objects, and runs its loop as `Loop` in `ObjectLaid` has it. That the patch's three segments have the permissions of their areas is read off `tables`, not proved.
 - For `Follows`: that the patch names the right tags and values of `.dynamic` (two short lists of the callers of `tell`, to read). In
   `.symtab`, which thread-local rows go, and that `rewrite` gives `keep` the names and ranges of the objects. For `Did`, that the bytes of the
-  single writes are right (`Right`): sections with their relocations, slots, stubs and jumps, and the filling where a piece was.
+  single writes are right (`Right`) for sections with relocations, slots, stubs and jumps. The limits of the filling proof are below.
 - That a name belongs to the definition that won. The proofs about the planner take the result of `definitions_of` as given, and say only where
   sections go. Which definition a name has is stream 95's part.
+
+**Filling vacated file ranges.** [FreedWrites](../verification/aeneas/FreedWrites.lean) proves `Right` for
+each fill byte that survives. A fill covers only bytes of old pieces, and a full link must put the trap byte
+in vacated code and zero in vacated data. Every new piece must be written later. Thus a later jump can
+cover part of a fill. `filled_did` leaves only the last writes of the suffix to prove right, given coverage
+and file bounds. For disjoint copies without relocations or slack, `raw_did` proves those too.
+
+[FreedLoop](../verification/aeneas/FreedLoop.lean) models [the loop over plan.freed](../crates/bald-elf-replace/src/apply.rs).
+`applied` proves `Did` for that suffix when the records are the old pieces' file extents, the sizes fit
+`usize`, the addresses map to their file offsets, and each nonempty data extent passes
+[`clears`](../crates/bald-elf-replace-own/src/lib.rs). The loop model assumes the effect of successful
+`put` calls on the file including pending rooms (compare `PutBytes.put_exact`). Extracting this loop,
+proving which records the planner gives it and establishing those premises for the image remain open.
+
+[link_freed.py](../verification/link_freed.py) grows a one-byte function and two adjacent data sections
+in an x86-64 static program. It requires a replace-link, checks the moved bytes and reads the old places
+from file-backed loads. [FreedExample](../verification/aeneas/FreedExample.lean) proves that `Did` on
+these two windows, including both neighbours of each, holds exactly for the expected bytes.
+Lean checks the observed bytes and rejects stale, shortened, extended and individually damaged windows.
 
 **Tested** by [replaced_link.py](../verification/replaced_link.py), in CI with fixed seeds. It edits C and C++ programs: functions and data grow,
 shrink, come, go and move to another file. For each re-placed file it finds where the sections of the current objects are, from the symbol

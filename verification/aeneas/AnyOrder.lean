@@ -1,5 +1,4 @@
 import Blit
-import Straight
 
 /-! Writes that meet no other one can be stored in any order. -/
 
@@ -48,6 +47,13 @@ theorem byte {α} {image : List α} {ws : List (W α)} (fits : ∀ w ∈ ws, w.1
 def Cut {α} (ws cut : List (W α)) : Prop := ∀ i,
   (∀ p ∈ cut, Covers i p → ∃ w ∈ ws, Covers i w ∧ p.2[i - p.1]? = w.2[i - w.1]?) ∧ ∀ w ∈ ws, Covers i w → ∃ p ∈ cut, Covers i p
 
+private theorem find_same {α} {xs : List α} {p q : α → Bool}
+    (agree : ∀ v ∈ xs, p v = q v) : xs.find? p = xs.find? q := by
+  induction xs with
+  | nil => simp
+  | cons v xs ih =>
+    rw [List.find?_cons,List.find?_cons,agree v (by simp),ih (fun x m => agree x (by simp [m]))]
+
 /-- **Any order.** Of the writes `ws`, those marked in `alone` meet no other. Storing these first, in any pieces and any order, and
 then the others in their order gives the bytes of all writes one after the other. -/
 theorem any_order {α} {image : List α} {ws : List (W α)} {alone : List Bool} {cut : List (W α)} (whole : alone.length = ws.length)
@@ -66,12 +72,15 @@ theorem any_order {α} {image : List α} {ws : List (W α)} {alone : List Bool} 
     · exact small w m
     · obtain ⟨v,n,rfl⟩ := List.mem_map.mp m
       exact fits _ (List.mem_map_of_mem (List.mem_filter.mp n).1)),byte fits]
-  have : Std.Symm fun v w : W α × Bool => v.2 = true ∨ w.2 = true → Apart v.1 w.1 := ⟨fun _ _ h k => (h k.symm).symm⟩
+  have pairs : z.Pairwise (fun v w => v = w ∨ (v.2 = true ∨ w.2 = true → Apart v.1 w.1)) :=
+    apart.imp fun h => .inr h
   have one : ∀ v ∈ z, ∀ w ∈ z, v.2 = true → Covers i v.1 → Covers i w.1 → v = w := by
     intro v mv w mw a cv cw
     by_cases same : v = w
     · exact same
-    · have := apart.forall mv mw same (.inl a)
+    · have both := pairs.forall_of_forall_of_flip (fun _ _ => .inl rfl)
+        (apart.imp fun h => .inr fun k => (h k.symm).symm) mv mw
+      have := both.resolve_left same (.inl a)
       unfold Covers at cv cw; unfold Apart at this; omega
   rw [List.reverse_append,List.find?_append]
   by_cases h : ∃ v ∈ z, v.2 = true ∧ Covers i v.1
@@ -109,7 +118,7 @@ theorem any_order {α} {image : List α} {ws : List (W α)} {alone : List Bool} 
       exact h ⟨w,(List.mem_filter.mp n).1,(List.mem_filter.mp n).2,c⟩
     rw [none_,Option.or_none,← List.map_reverse,← List.map_reverse,List.find?_map,List.find?_map,← List.filter_reverse,List.find?_filter]
     congr 2
-    apply List.find?_congr
+    apply find_same
     intro v m
     have := fun a c => h ⟨v,by simpa using m,a,c⟩
     cases e : v.2 <;> simp_all
