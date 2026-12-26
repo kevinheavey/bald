@@ -9,6 +9,7 @@ use bald_coff_archive::ShortImport;
 use bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL;
 use bald_error::implementation::integer_context as int_context;
 use bald_pe_image_layout::symbols::{ImportAddresses, Symbols, import_addresses};
+use bald_pe_names::chains;
 use bald_pe_resolve_target::{RelocTargetContext, resolve_name};
 use bald_pe_write_plan::{Def, IMAGE_REL_BASED_DIR64, IMAGE_REL_BASED_HIGHLOW};
 use bald_pe_write_prepare::Prepared;
@@ -84,16 +85,16 @@ fn local_imports<'a>(
     let imported: FxHashSet<&[u8]> =
         (imports.iter().map(|import| import.name.as_slice())).chain(slots.keys().map(|s| s.as_slice())).collect();
     let (weak, alternate) = (&prepared.coff_weak_by_source, &prepared.alternate_by_source);
-    // The names an `/ALTERNATENAME` of `name` leads to.
-    let fallbacks = |name: &[u8]| {
-        std::iter::successors(alternate.get(name).copied(), |name| alternate.get(*name).copied()).take(alternate.len())
-    };
     // An alias to another import, a weak external or the linker's own name.
+    let supplied = |name: &[u8]| {
+        weak.contains_key(name) || imported.contains(name) || name.starts_with(b"__imp_") || is_synthetic(name)
+    };
+    let step = |name| if supplied(name) { Err(true) } else { alternate.get(name).copied().ok_or(false) };
+    let ends = chains::Ends::default();
     let aliased = |name: &[u8]| {
+        let fallback = alternate.get(name);
         weak.contains_key(name)
-            || fallbacks(name).any(|name| {
-                weak.contains_key(name) || imported.contains(name) || name.starts_with(b"__imp_") || is_synthetic(name)
-            })
+            || fallback.is_some_and(|&name| ends.follow(name, false, step, || alternate.keys().copied()))
     };
     let kinds = || imports.iter().map(|import| (import.name.as_slice(), import.import_type));
     let kinds: FxHashMap<&[u8], u16> = if prepared.arm64ec { kinds().collect() } else { Default::default() };
@@ -121,16 +122,23 @@ fn local_imports<'a>(
     }
     // Which of the candidates and their targets the inputs define.
     let targets: Vec<_> = candidates.iter().map(|&name| targets(name, prepared.arm64ec)).collect();
+    // The names that the `/ALTERNATENAME`s of the candidates lead to.
+    let mut fallback: FxHashSet<&[u8]> = FxHashSet::default();
+    for name in &candidates {
+        let mut next = alternate.get(name);
+        while let Some(&name) = next.filter(|&&name| fallback.insert(name)) {
+            next = alternate.get(name);
+        }
+    }
     let wanted: FxHashMap<u32, &[u8]> = (candidates.iter().copied())
         .chain(targets.iter().flatten().map(|target| target.as_ref()))
-        .chain(candidates.iter().flat_map(|name| fallbacks(name)))
+        .chain(fallback.iter().copied())
         .filter_map(|name| Some((externals.id(name)?, name)))
         .collect();
     // An absolute or COMMON symbol is a definition. So is `__imp_X` that GC
     // later collects, as lld-link resolves it before /OPT:REF (rustc defines
     // its own `__imp_` pointers in NODUPLICATES COMDATs). X itself must
     // survive: the pointer needs it.
-    let fallback: FxHashSet<&[u8]> = candidates.iter().flat_map(|name| fallbacks(name)).collect();
     let pointer = |name: &&[u8]| name.starts_with(b"__imp_") || fallback.contains(name);
     let elsewhere = externals.objects.iter().flat_map(|object| {
         let pointers = object.collected.iter().filter(|(_, id)| wanted.get(id).is_some_and(&pointer));
@@ -151,6 +159,8 @@ fn local_imports<'a>(
         .chain(wanted.iter().filter(|&(&id, _)| externals.referenced(id).is_some()).map(|(_, &name)| name))
         .collect();
     let mut targets = targets.iter();
+    let mut ends = FxHashMap::default();
+    let step = |name| if defined.contains(name) { Err(true) } else { alternate.get(name).copied().ok_or(false) };
     candidates.retain(|&name| {
         let all = targets.next().map_or(&[][..], Vec::as_slice);
         let target = &name[b"__imp_".len()..];
@@ -159,7 +169,7 @@ fn local_imports<'a>(
             && !leads_to(prepared, target, name);
         !defined.contains(name)
             && (all.iter().any(|target| defined.contains(target.as_ref())) || alias || is_synthetic(target))
-            && !fallbacks(name).any(|name| defined.contains(name))
+            && !alternate.get(name).is_some_and(|&name| chains::end(&mut ends, name, false, step))
     });
     candidates
 }

@@ -22165,6 +22165,7 @@ dependencies = [
  "bald-pe-fast-reloc",
  "bald-pe-image-layout",
  "bald-pe-local-rvas",
+ "bald-pe-names",
  "bald-pe-placements",
  "bald-pe-resolve-target",
  "bald-pe-warning",
