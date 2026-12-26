@@ -1578,22 +1578,49 @@ Validation-gaps: <skips, missing tools, untested modes or none>
 The commit identifies the tested tree. For an existing published batch, send
 the evidence with the exact commit and tree IDs. Do not rewrite its history.
 
-The sole main publisher integrates the first ready batch. After staging the
-merge, run `scripts/check-integration-tree.sh TESTED_COMMIT` with the pinned
-topic commit. Exit 0 means identical Git trees. Exit 1 lists changed paths,
-including both sides of renames. Exit 2 means the comparison failed. Compare
-the actual trees even when main advanced during the build.
+### Main merge checks
 
-Always run `scripts/check-before-commit.sh --quick` on the combined tree,
-including after reconciliation. Run relevant focused integration tests and
-verify affected Lean modules. For expensive phases, reuse only passing results
-whose full inputs match, including transitive imports, build scripts, toolchain,
-flags, generated translations and external tools. Git cannot check ignored
-files or the environment. A changed input, unresolved gap or uncertain
-dependency requires rechecking that scope. Use `scripts/changed-proofs.py
-TESTED_COMMIT` to help identify affected proofs. Verify resolved conflicts
-and interactions between topics explicitly. If main advances, repeat the
-comparison and checks on the reconciled candidate before a normal push.
+The sole main publisher takes the first checked batch, giving verification
+speedups priority. Keep the full worker and topic gates above. Check their
+results against the pinned commits. Missing required checks and known
+relevant failures block publication. Apply the worker rules to new work.
+
+1. Stage the merge. Run `scripts/check-integration-tree.sh TESTED_COMMIT`
+   against the tested topic. Exit 0 means identical Git trees. Exit 1 lists
+   differences including both sides of renames. Resolve comparison errors
+   (exit 2) before proceeding.
+2. Always run `scripts/check-before-commit.sh --quick`. Run focused tests for
+   conflict resolutions and new interactions with main. Verify newly affected
+   Lean modules and their affected dependents, including changes to the Rust
+   behavior they model, generated definitions, proof imports or build settings.
+   For example, recheck a reader proof when main changes the parser it uses.
+3. Reuse passing results for unchanged inputs. For previously checked work,
+   defer broad Aeneas reruns and uncertain indirect effects to the background.
+   A version bump or a lockfile change alone need not trigger every adapter
+   before merge. A dependency change known to affect the proof still needs
+   its focused check. Count uncertain coverage as pending, never as passed.
+4. Confirm the staged tree stayed fixed. If main advances, repeat the comparison,
+   quick gate and checks affected by the new delta before a normal push.
+
+### Background verification
+
+In the main merge commit, use the validation fields above. Under
+`Validation-gaps`, list each deferred scope, why it can wait, and the job
+or verifier covering it. Keep running checks going. The scheduled
+[Rust to Lean proofs](../.github/workflows/aeneas.yml) workflow covers
+the Aeneas catalogs daily. [Workspace tests](../.github/workflows/ci-workspace.yml)
+runs four times daily and includes the Linux release checks. For a target
+outside scheduled coverage, start a focused background check and record its
+owner, pinned tree and command before merging.
+
+The main publisher tracks each pending result through completion. Check the
+run revision includes the merge and the job exercised the recorded scope.
+A skip, cancellation or missing result stays pending. Arrange a targeted
+rerun if coverage is missing. On failure, report the failing target and
+revision, pause dependent merges, and prioritize a tested fix or a targeted
+revert. Verify the repair before resuming dependent work.
+
+### Finding affected proofs
 
 For several checked branches, run
 `scripts/changed-proofs.py --batch --staged TESTED_COMMIT_1 TESTED_COMMIT_2`.
@@ -1604,4 +1631,5 @@ against the one you integrate. Run suggested commands in a matching checkout.
 Omit `--staged` to include unstaged and untracked inputs (`tree` is then
 `null`). Use `--fork PATH` to set the fork in commands, or `--copied` for
 the copied-function report. An unresolved commit, index conflict or failed
-input read fails the batch. Recheck uncertain inputs even with an empty list.
+input read fails the batch. An empty list does not prove input equality.
+Review possible effects and apply the appropriate publisher rules above.
