@@ -95,7 +95,6 @@ sys.exit(101)
         self.assertFalse(self.log.exists())
 
 
-
 class NativeReuse(unittest.TestCase):
     """Real Cargo, including build script output and a path dependency."""
 
@@ -168,6 +167,25 @@ fn probe() {
         test = self.root / "tests/elf_probe.rs"
         test.write_text(test.read_text().replace("probe {}", "probe edited {}"))
         self.assertIn("probe edited two new-changed", self.probe())
+
+    def test_redirected_inputs_and_outputs(self):
+        original = self.external
+        other = self.base / "other"
+        shutil.copy(original, other)
+        self.external = self.base / "link"
+        self.external.symlink_to(original)
+        self.env["INPUT"] = str(self.external)
+        before = self.probe()
+        self.external.unlink()
+        self.external.symlink_to(other)
+        after = self.probe()
+        self.assertNotEqual(before, after)
+
+        source = Path((self.cache / "last-success").read_text().splitlines()[1])
+        target = source / "target"
+        target.rename(self.base / "target-away")
+        target.symlink_to(self.base / "shared")
+        self.assertNotEqual(after, self.probe())
 
     def test_environment_failure_and_uncertainty(self):
         initial = self.probe()

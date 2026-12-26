@@ -45,7 +45,10 @@ def fingerprint(root, extras=()):
     for path in extras:
         if not path.is_absolute() or not path.is_file():
             raise ValueError(f"expected absolute external file: {path}")
-        visit(path.resolve(strict=True), str(path))
+        resolved = path.resolve(strict=True)
+        if resolved != path:
+            digest.update(json.dumps(["resolved", str(resolved)]).encode())
+        visit(resolved, str(path))
     return digest.hexdigest()
 
 
@@ -82,10 +85,12 @@ def locked_run(root, options, command, cache):
     previous = stamp.read_text().splitlines() if stamp.is_file() else []
     stamp.unlink(missing_ok=True)
     source = None
-    if options.host_id and options.host_id.strip() and len(previous) == 2 and previous[0] == key:
+    reusable = bool(options.host_id and options.host_id.strip())
+    if reusable and len(previous) == 2 and previous[0] == key:
         candidate = Path(previous[1])
         if (candidate.parent == cache and candidate.name.startswith("run-")
                 and not candidate.is_symlink() and candidate.is_dir()
+                and not (candidate / "target").is_symlink()
                 and identity(candidate, options, env) == key):
             source = candidate
     if source is None:
@@ -100,7 +105,7 @@ def locked_run(root, options, command, cache):
     result = subprocess.run(command, cwd=source, env=child)
     if result.returncode:
         return result.returncode
-    if options.host_id:
+    if reusable:
         if identity(source, options, env) != key or identity(root, options, env) != key:
             raise ValueError("inputs changed during focused tests")
         stamp.write_text(f"{key}\n{source}\n")
