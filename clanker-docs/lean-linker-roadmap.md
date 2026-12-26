@@ -1663,6 +1663,10 @@ still establish placement correspondence, geometry and serialized header evidenc
 
 [DriverCopyGaps](../verification/DriverCopyGaps.lean) derives both copy gaps around a single PC32 field from ordered stores and later disjoint writes. The section result needs replay of the actual output slice, placement, field correctness and no loader writes. [Mutations](../verification/DriverCopyGapsExamples.lean) distinguish a bad displacement from damaged adjacent bytes. Deriving the production trace, translated stores and scan remains open.
 
+[DriverNoChangeBytes](../verification/DriverNoChangeBytes.lean) proves holds for a kept read-only non-code, non-TLS PROGBITS contribution without relocations given static opening with an empty relocation interval, mappability, alignment, a covering stored load and exact bytes or a disjoint patch witness. [Tests](../verification/DriverNoChangeBytesTests.lean) vary bytes, permissions, extents and loader writes.
+
+[DriverNoGotAlias](../verification/DriverNoGotAlias.lean) supplies slots from relative row coverage and an empty startup range on an opened file. The other six Contents fields remain premises. [Controls](../verification/DriverNoGotAliasExamples.lean) exercise the delivered PC32 case and a GOTPCREL model with writable overlap. Production replay and general GOT separation remain open.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
