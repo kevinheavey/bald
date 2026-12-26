@@ -111,9 +111,9 @@ def collectAt (g : Graph) (start base closure implIndex : Nat) (captures : List 
   made t pc (k 16) (stem closure) (captures.zipIdx.map (fun (_,i) => Arg.move (k (17+i)) .other)) &&
   made t pc (k hint) (stem (closure+1)) [.move (k (hint+1)) .other] && implements implIndex closure
 
-def directCall (g : Graph) := collectAt g 352 621 23 1 ["_564","_512","_600","_616"]
-def generalCall (g : Graph) := collectAt g 374 649 25 2 ["_512","_600"]
-def quietCall (g : Graph) := collectAt g 398 675 27 3 ["_512"]
+def directCall (g : Graph) := collectAt g 358 629 23 1 ["_564","_512","_600","_616"]
+def generalCall (g : Graph) := collectAt g 380 657 25 2 ["_512","_600"]
+def quietCall (g : Graph) := collectAt g 404 683 27 3 ["_512"]
 
 private def pair (t : Table) :=
   Observe.writes t [(0,"_3",.use (.move "_2.0" .usize)),(0,"_4",.use (.move "_2.1" .other))]
