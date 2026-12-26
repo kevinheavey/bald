@@ -190,8 +190,11 @@ big-endian words. The compiler combines the byte swaps in each group
 into one PSHUFB. Taking the last three words from the previous group and
 the first from the current one produces a PALIGNR. Moving the upper pair
 into the low lanes for SHA256RNDS2 produces a PSHUFD. The checker looks
-for all 12 schedule windows and 16 pair moves in both the input and
-padding loops, along with the byte swaps, packed additions and SHA rounds.
+for all 12 schedule windows and 16 pair moves of each message, along with
+the byte swaps, packed additions and SHA rounds. One loop hashes the input and
+the padding. Two messages of one length, such as the pages that a Mach-O
+signature covers, are hashed together in one loop, and the checker looks at both
+`sha256_shani::<1>` and `sha256_shani::<2>`.
 
 The AES and VAES paths borrow complete 128-byte blocks and cast their
 values with bytemuck. No alignment requirement is imposed on the source
@@ -221,11 +224,14 @@ cargo bench --locked -p bald-output-digest --bench aes_lanes -- dispatch 1048576
 
 The native Linux ARM64 job runs the scalar comparisons and inspects
 the optimized benchmark executables. It checks that `u32::from_be_bytes`
-produces REV32 in both SHA loops, with packed additions, hardware rounds
-and message schedules. Keep the round loop and its two constant buffers.
-Rebuilding lanes after array addition and fully unrolling the rounds
-each cost about 20% on Neoverse N2. Moving the next addition ahead of
-the rounds also slowed down SHA-256.
+produces REV32 in the loop over the blocks, for one message and for two
+together, with packed additions, hardware rounds and message schedules. The
+rounds are written out, and nothing in the loop may be stored in memory.
+Rebuilding lanes after array addition cost about 20% on Neoverse N2. An earlier
+version looped over the rounds and kept its schedule in memory; unrolling that
+one cost 20% there too. llvm-mca gives the present loop 98 cycles for a block on
+that CPU, about what the dependent rounds alone take, and 114 for a block of
+each of two messages. On ARM it was timed on an Apple M4 only.
 
 The AES loop must load eight lanes and apply AESE, AESMC and XOR to each.
 A Rust `u128` XOR compiles to a vector EOR. When the input ends on a

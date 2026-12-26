@@ -149,16 +149,16 @@ def check_names(binary: Path) -> None:
 
 
 def check_digests(binary: Path) -> None:
-    # Four groups of four big-endian words per SHA block. The output also
-    # uses PSHUFB. Check both the main and padded loops so a vectorized
-    # tail cannot hide a regression in the main loop.
-    check_loop(binary, "bald_sha256::sha256_shani", {
-        "four vector byte swaps": (r"pshufb xmm", 4),
-        "schedule windows": (r"palignr xmm\d+,.*,0x4$", 12),
-        "second round pairs": (r"pshufd xmm\d+,.*,0xe$", 16),
-        "64 SHA rounds": (r"sha256rnds2 xmm", 32),
-        "packed additions": (r"paddd xmm", 30),
-    }, two_loops=True)
+    # Four groups of four big-endian words per SHA block. One loop hashes the
+    # whole blocks and the padding, of one message or of two together.
+    for messages in (1, 2):
+        check_loop(binary, f"bald_sha256::sha256_shani::<{messages}>", {
+            "four vector byte swaps": (r"pshufb xmm", 4 * messages),
+            "schedule windows": (r"palignr xmm\d+,.*,0x4$", 12 * messages),
+            "second round pairs": (r"pshufd xmm\d+,.*,0xe$", 16 * messages),
+            "64 SHA rounds": (r"sha256rnds2 xmm", 32 * messages),
+            "packed additions": (r"paddd xmm", 30 * messages),
+        })
     # One 128-byte block uses eight AES lanes or four pairs. LLVM can fold
     # unaligned loads into VAESENC and unroll multiple blocks together.
     check_loop(binary, "bald_output_digest::digest_chunk_aes", {
@@ -173,20 +173,21 @@ def check_digests(binary: Path) -> None:
 
 
 def check_arm_digests(sha: Path, aes: Path) -> None:
-    # The round loop is nested inside both the main and padding block loops.
-    symbol = "bald_sha256::sha256_arm"
-    check_loop(sha, symbol, {
-        "four vector byte swaps": (r"rev32 v\d+\.16b,", 4),
-        "packed additions": (r"add v\d+\.4s,", 5),
-    }, two_loops=True, arm=True)
-    # Rebuilding lanes and fully unrolling the rounds both retained the
-    # hardware instructions but slowed down the digest on Neoverse N2.
-    check_loop(sha, symbol, {
-        op: (rf"{op} ", 1) for op in ("sha256h", "sha256h2", "sha256su0", "sha256su1")
-    }, two_loops=True, arm=True, limits={
-        "no lane reconstruction": (r"fmov (?:s\d+, w|w\d+, s)|ld1 \{v\d+\.s\}\[", 0),
-        "retain a round loop": (r"sha256h ", 15),
-    })
+    # One loop hashes the whole blocks and the padding, of one message or of
+    # two together. Its rounds are written out: a loop over the groups indexes
+    # the schedule in memory.
+    for messages in (1, 2):
+        check_loop(sha, f"bald_sha256::sha256_arm::<{messages}>", {
+            "four vector byte swaps": (r"rev32 v\d+\.16b,", 4 * messages),
+            "packed additions": (r"add v\d+\.4s,", 18 * messages),
+            "64 SHA rounds": (r"sha256h ", 16 * messages),
+            "second halves of the rounds": (r"sha256h2 ", 16 * messages),
+            "first schedule steps": (r"sha256su0 ", 12 * messages),
+            "second schedule steps": (r"sha256su1 ", 12 * messages),
+        }, arm=True, limits={
+            "no lane reconstruction": (r"fmov (?:s\d+, w|w\d+, s)|ld1 \{v\d+\.s\}\[", 0),
+            "states and schedules in registers": (r"st[rp] q", 0),
+        })
     symbol = "bald_output_digest::digest_arm::digest_chunk_aes"
     check_loop(aes, symbol, {
         "paired input loads": (r"ldp q", 4),
