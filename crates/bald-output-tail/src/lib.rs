@@ -9,6 +9,43 @@ use bald_layout_types::SymChunk;
 use bald_output_digest::{DIGEST_CHUNK, DigestPartial, digest_chunk_partial};
 use bald_output_section_headers::{SectionHeaderPlan, SymbolTables, TailLayout};
 
+const LOCAL_RUN: usize = 1 << 15;
+
+/// One file normally owns a whole local-symbol unit. Large units would
+/// make one worker write every symbol and name in a monolithic object.
+/// The layout keeps the original units for symbol ownership and indices.
+fn split_locals<'link>(
+    par: &bald_par::Par,
+    chunks: &[SymChunk<'link>],
+    sizes: &[usize],
+) -> Option<(Vec<SymChunk<'link>>, Vec<usize>)> {
+    if !chunks.iter().any(|entries| entries.len() >= 2 * LOCAL_RUN) {
+        return None;
+    }
+    let mut units = Vec::with_capacity(chunks.len());
+    let mut bytes = Vec::with_capacity(chunks.len());
+    for (&entries, &size) in chunks.iter().zip(sizes) {
+        // A run made up of unnamed section symbols could change the
+        // interpretation of st_name. Keep those units intact.
+        if entries.len() < 2 * LOCAL_RUN
+            || size == entries.len()
+            || entries.chunks(LOCAL_RUN).any(|run| run.iter().all(|(_, name)| name.is_empty()))
+        {
+            units.push(entries);
+            bytes.push(size);
+            continue;
+        }
+        let lengths: Vec<usize> =
+            par.chunks(entries, LOCAL_RUN).map(|run| run.iter().map(|(_, name)| name.len() + 1).sum()).collect();
+        if lengths.iter().sum::<usize>() != size {
+            return None;
+        }
+        units.extend(entries.chunks(LOCAL_RUN));
+        bytes.extend(lengths);
+    }
+    Some((units, bytes))
+}
+
 pub struct SymbolTablePlan<'a, 'link> {
     pub local_chunks: &'a [SymChunk<'link>],
     pub global_syms: &'a [(Sym, &'link [u8])],
@@ -163,6 +200,16 @@ pub fn write_tail(
             && cfg!(target_os = "linux")
             && !bald_execution::embedded();
         let staged = background && !class32 && shndx_region.is_none();
+        // A large local table can outlast the other section writers.
+        // Recount names only when the tables outweigh the file prefix.
+        // This also bounds the repeated scans for staged string chunks.
+        let split = if tables_size >= tail_off && symbol_count > 2 * LOCAL_RUN && rayon::current_num_threads() > 1 {
+            split_locals(par, local_chunks, local_meta)
+        } else {
+            None
+        };
+        let (local_chunks, local_meta) =
+            split.as_ref().map_or((local_chunks, local_meta), |(chunks, sizes)| (&chunks[..], &sizes[..]));
         // On a reused mapping nothing is pre-zeroed: the null symbol,
         // the strtab's leading NUL, and every terminator are written
         // explicitly (free on a fresh mapping, required on reuse).

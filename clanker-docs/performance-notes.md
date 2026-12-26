@@ -88,6 +88,32 @@ peak resident memory.
 | Local, full | GNU | 128 | 49.21 | 19.34 | 108.42 | 77.34 |
 | Global, full | LLD | 128 | 19.54 | 19.60 | 116.26 | 117.41 |
 
+### Writing local symbols
+
+The output writer usually takes all locals from a file in one job.
+When the symbol and string tables together are at least as large as
+the preceding file data, divide local units of 65,536 or more entries
+into runs of 32,768. Recount each run's name bytes in parallel. Keep
+the original units for input ownership and incremental symbol indices.
+An all-empty run in a mixed unit could turn section symbols into a
+nameless unit and change their string offsets, so skip that split.
+
+Separate 32-pair run with the preceding changes on both sides, a
+million local functions in LLD mode, median milliseconds. The extra
+parallel work cost 9 to 12 ms of aggregate CPU for the two smallest
+function sizes. The other sizes keep the original writer.
+
+| Bytes each | Write before | After | Process before | After |
+| ---: | ---: | ---: | ---: | ---: |
+| 16 | 17.90 | 9.42 | 55.97 | 47.25 |
+| 32 | 20.97 | 12.18 | 59.78 | 51.23 |
+| 64 | 24.03 | 24.18 | 63.94 | 63.43 |
+| 128 | 33.55 | 33.17 | 78.06 | 77.50 |
+
+Splitting every large unit also adds work while the code writer is
+busy. With a tmpfs output, 600,000 locals, 128 bytes per name and
+384 bytes per function, that variant took 76.53 ms against 74.24 ms.
+
 ## What Pomar hands the linker (2026-12-26)
 
 Pomar's [Linux debug path](https://github.com/bbodi/pomarlang/blob/4eab6c255ac2e79c249c7cdc15560c24ee491575/src/main.c#L2792-L2825)
