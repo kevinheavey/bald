@@ -1614,6 +1614,15 @@ The [witness](../verification/DriverStaticTableJoinTests.lean) includes init and
 writable target. The production driver must supply executable scope, header and record bytes, zero dynamic count,
 a successful open and ordered placement.
 
+[DriverGrowthChoice](../verification/DriverGrowthChoice.lean) identifies the allowed extension for numbered
+candidates with GC off. Carrying kept uses into scan also needs frame exclusions and candidate agreement.
+[DriverNoLibChoice](../verification/DriverNoLibChoice.lean) characterizes the library row on direct GNU reads
+given report provenance. Lazy search and the other selection fields remain open.
+
+[DriverNoIdAtFinish](../verification/DriverNoIdAtFinish.lean) derives finish requests from parsed and selected
+widths. No-ID jobs admit arbitrary layout projections. An enabled ID still needs directory and note bytes,
+and the parser and chosen settings must agree.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
