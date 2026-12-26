@@ -176,7 +176,7 @@ const DEAD_REF: u32 = 1 << 31;
 /// Marks a reference that is a tentative definition.
 const TENTATIVE_REF: u32 = 1 << 30;
 const REF_FLAGS: u32 = DEAD_REF | TENTATIVE_REF;
-/// The XXH3-128 of everything before it ends the file.
+/// The state ends in the hash of its 4 MiB chunk hashes.
 const CHECKSUM: usize = 16;
 const HEADER: usize = 8 + 16 + 24 + 16 * (TABLES + 1);
 const SECTION: usize = 72;
@@ -451,15 +451,17 @@ fn fixed16(text: &str) -> [u8; 16] {
     field
 }
 
-/// The checksum sealing `bytes`: a hash of its 4 MiB chunks' hashes, which
-/// the chunks' threads compute at once.
-fn checksum(par: &bald_par::Par, bytes: &[u8]) -> [u8; CHECKSUM] {
+const CHUNK: usize = 4 << 20;
+type Hash = [u8; CHECKSUM];
+fn hash(bytes: &[u8]) -> Hash {
+    twox_hash::XxHash3_128::oneshot(bytes).to_le_bytes()
+}
+fn chunks(par: &bald_par::Par, bytes: &[u8]) -> Vec<Hash> {
     use rayon::prelude::*;
-    let chunks: Vec<u8> = (par.chunks(bytes, 4 << 20))
-        .map(|chunk| twox_hash::XxHash3_128::oneshot(chunk).to_le_bytes())
-        .collect::<Vec<_>>()
-        .concat();
-    twox_hash::XxHash3_128::oneshot(&chunks).to_le_bytes()
+    par.chunks(bytes, CHUNK).map(hash).collect()
+}
+fn checksum(par: &bald_par::Par, bytes: &[u8]) -> Hash {
+    hash(chunks(par, bytes).as_flattened())
 }
 
 fn u64_at(bytes: &[u8], at: usize) -> u64 {
@@ -468,6 +470,19 @@ fn u64_at(bytes: &[u8], at: usize) -> u64 {
 
 fn u32_at(bytes: &[u8], at: usize) -> u32 {
     u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap_or_default())
+}
+
+fn find(mut high: usize, cmp: impl Fn(usize) -> std::cmp::Ordering) -> Option<usize> {
+    let mut low = 0;
+    while low < high {
+        let middle = (low + high) / 2;
+        match cmp(middle) {
+            std::cmp::Ordering::Less => low = middle + 1,
+            std::cmp::Ordering::Greater => high = middle,
+            std::cmp::Ordering::Equal => return Some(middle),
+        }
+    }
+    None
 }
 
 /// An encoded state, read in place.
@@ -559,13 +574,29 @@ impl<'a> StateView<'a> {
     /// `None` unless `bytes` is a complete, intact state of this version
     /// whose every run and index lies within its tables.
     pub fn parse(par: &bald_par::Par, bytes: &'a [u8]) -> Option<Self> {
+        Self::checked(par, bytes).map(|(view, _)| view)
+    }
+    fn checked(par: &bald_par::Par, bytes: &'a [u8]) -> Option<(Self, Vec<Hash>)> {
         if bytes.len() < HEADER + CHECKSUM || &bytes[..8] != MAGIC {
             return None;
         }
         let (bytes, checksum) = bytes.split_at(bytes.len() - CHECKSUM);
         // Both read all of a state that can pass 100 MB: at once.
-        let (sealed, view) = par.join(|par| self::checksum(par, bytes) == checksum, |_| Self::tables(bytes));
-        view.filter(|_| sealed)
+        let (chunks, view) = par.join(|par| chunks(par, bytes), |_| Self::tables(bytes));
+        (hash(chunks.as_flattened()) == checksum).then_some((view?, chunks))
+    }
+
+    /// The two writes for a UUID-only edit. Validate every table and chunk
+    /// as in `parse`, then recompute just the chunk holding the UUID.
+    pub fn restamp(par: &bald_par::Par, bytes: &'a [u8], old: [u8; 16], uuid: [u8; 16]) -> Option<[(u64, Hash); 2]> {
+        let (view, mut chunks) = Self::checked(par, bytes)?;
+        (view.uuid == old).then_some(())?;
+        let mut first = twox_hash::XxHash3_128::default();
+        first.write(&view.bytes[..8]);
+        first.write(&uuid);
+        first.write(&view.bytes[24..CHUNK.min(view.bytes.len())]);
+        chunks[0] = first.finish_128().to_le_bytes();
+        Some([(8, uuid), (view.bytes.len() as u64, hash(chunks.as_flattened()))])
     }
 
     /// The view of `bytes`, which its checksum has yet to vouch for.
@@ -724,17 +755,7 @@ impl<'a> StateView<'a> {
     }
 
     pub fn global_index_bytes(&self, name: &[u8]) -> Option<usize> {
-        let (mut low, mut high) = (0, self.global_count());
-        while low < high {
-            let middle = (low + high) / 2;
-            let record = self.record::<1>(middle);
-            match self.name_bytes(record).cmp(name) {
-                std::cmp::Ordering::Less => low = middle + 1,
-                std::cmp::Ordering::Greater => high = middle,
-                std::cmp::Ordering::Equal => return Some(middle),
-            }
-        }
-        None
+        find(self.global_count(), |i| self.name_bytes(self.record::<1>(i)).cmp(name))
     }
 
     /// How many objects refer to global `index`.
@@ -835,16 +856,7 @@ impl<'a> StateView<'a> {
     }
 
     pub fn import_index(&self, name: &str) -> Option<usize> {
-        let (mut low, mut high) = (0, self.tables[2].1);
-        while low < high {
-            let middle = (low + high) / 2;
-            match self.import_at(middle).name.cmp(name) {
-                std::cmp::Ordering::Less => low = middle + 1,
-                std::cmp::Ordering::Greater => high = middle,
-                std::cmp::Ordering::Equal => return Some(middle),
-            }
-        }
-        None
+        find(self.tables[2].1, |i| self.name(self.record::<2>(i)).cmp(name))
     }
 
     pub fn import_at(&self, index: usize) -> Import<'a> {

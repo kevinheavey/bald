@@ -464,6 +464,26 @@ pub fn hold(file: &File) -> bool {
     }
 }
 
+/// Open a regular, single-link file exclusively for a checksummed update.
+/// Check the old bytes through this handle before writing. Readers must
+/// use [`hold`] and a failed lock requires replacement by rename.
+pub fn lock_unique(path: &Path) -> Option<File> {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _};
+        let flags = libc::O_NOFOLLOW | libc::O_NONBLOCK;
+        let file = File::options().read(true).write(true).custom_flags(flags).open(path).ok()?;
+        file.try_lock().ok()?;
+        let metadata = file.metadata().ok()?;
+        (metadata.is_file() && metadata.nlink() == 1).then_some(file)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        let _ = path;
+        None
+    }
+}
+
 /// Replace `path`, whose bytes are `old`, with `new`. The file must seal its
 /// bytes with a checksum, as a crash can leave a write in place half done.
 ///

@@ -4,6 +4,34 @@ use bald_macho_incr_slots_state::objc_slots::ObjcSlot;
 use bald_macho_incr_state::ImportKind;
 use bald_macho_incr_state::{GlobalState, ImportState, IncrState, ObjectState, StateView};
 
+#[test]
+fn restamping_validates_the_whole_state_and_matches_encoding_across_chunk_boundaries() {
+    let (old, new) = ([7; 16], [11; 16]);
+    bald_test_support_par::par(|par| {
+        let mut state = fixture::state(old);
+        state.objects.push(fixture::object(""));
+        let fixed = state.encode(par).len() - 16;
+        let chunk = 4 << 20;
+        for size in [fixed + 5, chunk - 1, chunk, chunk + 1, 2 * chunk + 71] {
+            state.objects[0].name = "x".repeat(size - fixed);
+            let mut bytes = state.encode(par);
+            assert_eq!(bytes.len(), size + 16);
+            let expected = StateView::parse(par, &bytes).unwrap().encode_with_uuid(par, new);
+            assert!(StateView::restamp(par, &bytes, new, old).is_none());
+            assert!(StateView::restamp(par, &bytes[..size], old, new).is_none());
+            bytes[size - 1] ^= 1;
+            assert!(StateView::restamp(par, &bytes, old, new).is_none());
+            bytes[size - 1] ^= 1;
+            let writes = StateView::restamp(par, &bytes, old, new).unwrap();
+            assert_eq!(writes.map(|(at, _)| at), [8, size as u64]);
+            for (at, field) in writes {
+                bytes[at as usize..][..field.len()].copy_from_slice(&field);
+            }
+            assert!(bytes == expected);
+        }
+    });
+}
+
 fn object(name: &str, refs: &[&str], weak: &[&str]) -> ObjectState {
     ObjectState {
         refs: refs.iter().map(|s| (*s).into()).collect(),

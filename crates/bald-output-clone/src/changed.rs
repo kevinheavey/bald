@@ -1,7 +1,7 @@
 //! Write only changed blocks of a checksummed cache file.
 use std::fs::File;
 use std::io;
-use std::os::unix::fs::{FileExt as _, MetadataExt as _, OpenOptionsExt as _};
+use std::os::unix::fs::FileExt as _;
 use std::path::Path;
 
 /// APFS copies a cloned file's blocks at this size on write.
@@ -60,12 +60,7 @@ impl<'a> Update<'a> {
     }
 
     fn lock_to_write(&self, path: &Path) -> Option<File> {
-        let flags = libc::O_NOFOLLOW | libc::O_NONBLOCK;
-        let file = File::options().read(true).write(true).custom_flags(flags).open(path).ok()?;
-        file.try_lock().ok()?;
-        if file.metadata().ok()?.nlink() != 1 {
-            return None;
-        }
+        let file = super::lock_unique(path)?;
         self.matches(&file)?;
         Some(file)
     }

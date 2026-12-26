@@ -101,6 +101,7 @@ fn writes_in_place_only_what_no_one_holds_or_shares() {
     let first = inode();
     let held = std::fs::File::open(&path).unwrap();
     assert!(bald_output_clone::hold(&held));
+    assert!(bald_output_clone::lock_unique(&path).is_none());
     replace(1, 2);
     assert_ne!(inode(), first, "a held file is replaced, not written");
     let mut bytes = image(0);
@@ -114,12 +115,17 @@ fn writes_in_place_only_what_no_one_holds_or_shares() {
     // A second name for the file must not see its bytes change.
     let other = directory.path().join("other");
     std::fs::hard_link(&path, &other).unwrap();
+    assert!(bald_output_clone::lock_unique(&path).is_none());
     replace(3, 4);
     assert_ne!(inode(), second);
     assert!(std::fs::read(&other).unwrap() == image(3));
 
     // A writer at work: what it leaves until it is done is not to be read.
-    let writer = std::fs::File::open(&path).unwrap();
-    writer.try_lock().unwrap();
+    let writer = bald_output_clone::lock_unique(&path).unwrap();
     assert!(!bald_output_clone::hold(&std::fs::File::open(&path).unwrap()));
+    assert!(bald_output_clone::lock_unique(&path).is_none());
+    drop(writer);
+    let link = directory.path().join("link");
+    std::os::unix::fs::symlink(&path, &link).unwrap();
+    assert!(bald_output_clone::lock_unique(&link).is_none());
 }

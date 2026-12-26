@@ -107,8 +107,8 @@ fn patch_with(
     Some(result)
 }
 
-/// Only the UUID, renamed objects and checksum change. Compare against
-/// the mapped state while it is still protected from writers.
+/// Only the UUID, renamed objects and checksum change. Always validate
+/// the mapped state under a lock before reusing its bytes.
 fn refresh(
     par: &bald_par::Par,
     path: &std::path::Path,
@@ -116,6 +116,19 @@ fn refresh(
     uuid: [u8; 16],
     renamed: &rustc_hash::FxHashMap<String, String>,
 ) -> Option<()> {
+    if renamed.is_empty()
+        && let Some(file) = bald_output_clone::lock_unique(path)
+    {
+        // SAFETY: this writer holds the exclusive lock through validation
+        // and both writes. Release the mapping before changing any bytes.
+        let bytes = unsafe { memmap2::Mmap::map(&file) }.ok()?;
+        let writes = StateView::restamp(par, &bytes, old_uuid, uuid)?;
+        drop(bytes);
+        for (at, field) in writes {
+            bald_input_cache_io::write_all_at(&file, &field, at).ok()?;
+        }
+        return Some(());
+    }
     let file = bald_input_cache_io::open_regular::<false>(path).ok()?;
     if !bald_output_clone::hold(&file) {
         // Another writer owns the state. Leave its file alone.
