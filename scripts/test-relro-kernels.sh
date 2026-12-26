@@ -48,7 +48,7 @@ fi
 source_dir="$work/linux-$version"
 root="$work/rootfs"
 ramfs="$work/ramfs"
-mkdir -p "$root"/{usr/bin,usr/lib,proc,sys,dev,tmp,opt/bald/deps} "$ramfs"/{bin,proc,sys,dev,newroot}
+mkdir -p "$root"/{usr/bin,usr/lib,proc,sys,dev,tmp,opt/bald/deps,opt/bald/bald-bfd-driver} "$ramfs"/{bin,proc,sys,dev,newroot}
 ln -sfn usr/bin "$root/bin"
 ln -sfn usr/lib "$root/lib"
 cp /bin/busybox "$root/usr/bin/busybox"
@@ -106,6 +106,8 @@ INIT
 cat > "$root/init" <<'INIT'
 #!/bin/sh
 export PATH=/usr/bin
+# The tests link `ld.bfd` to bald in this directory beside it, on a read-only mount.
+/usr/bin/busybox mount -t tmpfs tmpfs /opt/bald/bald-bfd-driver
 export TMPDIR=/tmp
 # As .cargo/config.toml sets for cargo-run tests.
 export BALD_INTERNAL_REPLACE_SPACING=0 BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL=0
