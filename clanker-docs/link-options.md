@@ -40,7 +40,7 @@ Checks of GNU ld: `error-execstack` `error-rwx-segments`
 
 Output in spite of errors: `noinhibit-exec` `noinhibit_exec`
 
-[Reports](link-output.md#reports): `t` `trace` `y` `trace-symbol` `cref` `print-gc-sections` `print-memory-usage`
+[Reports](link-output.md#reports): `t` `trace` `y` `trace-symbol` `cref` `print-archive-stats` `why-extract` `print-gc-sections` `print-memory-usage`
 
 As in GNU ld, `-R` and `--just-symbols` with a directory, or with a name that does not exist, are like `-rpath`. With a file
 they are an error here, because reading only the symbols of a file is not supported.
@@ -188,7 +188,7 @@ Placement, which a linker script can control: `Tldata-segment` `Trodata-segment`
 `compress-sections` `zero-to-bss` `no-ctors-in-init-array`
 
 Reports about the link: `print-map-discarded` `print-map-locals` `print-output-format` `print-sysroot` `print-symbol-order`
-`print-symbol-counts` `print-archive-stats` `print-dependencies` `why-extract` `why-live` `time-trace`
+`print-symbol-counts` `print-dependencies` `why-live` `time-trace`
 `time-trace-file` `time-trace-granularity` `help` `help-all` `help-hidden` `target-help`
 
 Errors on request: `error-handling-script` `assert`

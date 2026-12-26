@@ -1,4 +1,4 @@
-"""Compare what the linkers report about a link: -t, -y, --cref, --print-gc-sections and --print-memory-usage."""
+"""Compare the input, archive, symbol and layout reports of the ELF linkers."""
 
 import argparse
 from contextlib import chdir
@@ -69,6 +69,91 @@ def table(text):
     return rows
 
 
+def archives(modes):
+    """Compare the complete rows, including a group rescan and an unused archive."""
+    for name, code in {
+        "root": ".globl _start\n_start: call first; mov %eax,%edi; mov $60,%eax; syscall",
+        "first": ".globl first\nfirst: jmp second",
+        "second": ".globl second\nsecond: jmp last",
+        "last": ".globl last\nlast: mov $37,%eax; ret",
+        "unused": ".globl unused\nunused: ret",
+    }.items():
+        run("as", "-o", name+".o", source=code+'\n.section .note.GNU-stack, "", @progbits\n')
+    run("ar", "rcs", "z.a", "last.o", "first.o", "unused.o")
+    run("ar", "rcs", "a.a", "second.o")
+    run("ar", "rcs", "none.a", "unused.o")
+    run("ar", "rcs", "start.a", "root.o")
+    run("ar", "rcs", "empty.a")
+    run("ar", "rcsT", "thin.a", "first.o", "second.o", "last.o")
+    run("ar", "rcs", "chain.a", "first.o", "second.o", "last.o", "unused.o")
+    header = "members\textracted\tarchive\n"
+    why = "reference\textracted\tsymbol\n"
+    first = "root.o\tz.a(first.o)\tfirst\n"
+    second = "z.a(first.o)\ta.a(second.o)\tsecond\n"
+    last = "a.a(second.o)\tz.a(last.o)\tlast\n"
+    forward = ("root.o\tchain.a(first.o)\tfirst\n"
+               "chain.a(first.o)\tchain.a(second.o)\tsecond\n"
+               "chain.a(second.o)\tchain.a(last.o)\tlast\n")
+    group = ["root.o", "none.a", "--start-group", "z.a", "a.a", "--end-group"]
+    for lazy, commands in modes.items():
+        cases = [
+            (group, "1\t0\tnone.a\n3\t2\tz.a\n1\t1\ta.a\n", first + (last+second if lazy else second+last)),
+            (["root.o", "chain.a"], "4\t3\tchain.a\n", forward),
+            (["root.o", "empty.a", "chain.a", "--gc-sections"],
+             ("0\t0\tempty.a\n" if lazy else "")+"4\t3\tchain.a\n", forward),
+            (["root.o", "chain.a", "-u", "unused"], "4\t4\tchain.a\n",
+             forward+"<internal>\tchain.a(unused.o)\tunused\n"),
+            (["root.o", "first.o", "second.o", "last.o"], "", ""),
+            (["root.o", "--whole-archive", "chain.a"], "4\t4\tchain.a\n", ""),
+        ]
+        if lazy:
+            cases.append((["chain.a", "root.o"], "4\t3\tchain.a\n", "".join(reversed(forward.splitlines(True)))))
+        for inputs, counts, causes in cases:
+            for who, command in commands.items():
+                # GNU ld has neither option. LLD omits whole archives from its statistics.
+                if who == "gnu" or who == "lld" and "--whole-archive" in inputs:
+                    continue
+                args = [*command, *inputs, "-o", "app"]
+                run(*args)
+                plain = Path("app").read_bytes()
+                context = who, lazy, inputs
+                require(subprocess.run(["./app"], timeout=5).returncode == 37, context)
+                symbols = [line.split()[-1] for line in run("nm", "-ng", "app").splitlines()]
+                require(("unused" in symbols) == ("--whole-archive" in inputs or "-u" in inputs), context)
+                require(run(*args, "--print-archive-stats=-") == header+counts, context)
+                require(Path("app").read_bytes() == plain, context)
+                for path in ("counts", "causes"):
+                    Path(path).unlink(missing_ok=True)
+                run(*args, "--print-archive-stats=counts", "--why-extract=causes")
+                for path, expected in (("counts", header+counts), ("causes", why+causes)):
+                    actual = Path(path).read_bytes()
+                    require(actual == expected.encode(), (context, expected, actual))
+                # Bald in LLD mode can lay out recursive pulls in a different order with --why-extract.
+                if Path("app").read_bytes() != plain:
+                    require(who == "bald" and lazy and inputs == group, context)
+                    require(symbols == ["_start", "first", "last", "second"], symbols)
+                    reported = [line.split()[-1] for line in run("nm", "-ng", "app").splitlines()]
+                    require(reported == ["_start", "first", "second", "last"], reported)
+                require(subprocess.run(["./app"], timeout=5).returncode == 37, context)
+        ref = commands["reference"]
+        require(run(*ref, *group, "--print-archive-stats", "-") == header+cases[0][1], lazy)
+        require(run(*ref, *group, "--why-extract=-") == why+cases[0][2], lazy)
+        require(run(*ref, *group, "--why-extract", "-", "--print-archive-stats=-") ==
+                why+cases[0][2]+header+cases[0][1], lazy)
+        for who in ("bald", "reference"):
+            result = run(*commands[who], "start.a", "chain.a", "--why-extract=-", "-o", "entry")
+            root = ("--entry" if lazy else "<internal>")+"\tstart.a(root.o)\t_start\n"
+            chain = forward.replace("root.o", "start.a(root.o)")
+            expected = "".join(reversed(chain.splitlines(True)))+root if lazy else root+chain
+            require(result == why+expected, (who, lazy, result))
+        run(*ref, "root.o", "thin.a", "--why-extract=-", failure="thin archive")
+        run(*ref, "-r", "root.o", "chain.a", "--print-archive-stats=-", failure="system link stages")
+        run(*ref, *group, "--why-extract=", failure="empty report path")
+        run(*ref, *group, "--print-archive-stats", failure="missing argument")
+        run(*ref, *group, "--why-extract=./a.out", failure="already in use")
+        run(*ref, "root.o", "chain.a", "chain.a", "--print-archive-stats=-", failure="ambiguous member")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reference", type=Path)
@@ -88,6 +173,8 @@ def main():
         modes = {False: {"reference": [bench.linkers["reference"]], "gnu": [bench.linkers["gnu"]], "bald": [Path("ld.bfd").absolute()]},
                  True: {"reference": [bench.linkers["reference"], "--flavor", "ld.lld"], "lld": [bench.linkers["lld"]],
                         "bald": [Path("ld.lld").absolute()]}}
+
+        archives(modes)
 
         def each(lld, *options, fails=False):
             """The standard output and the lines of standard error of each linker in this mode, without its name."""

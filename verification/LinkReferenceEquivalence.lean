@@ -90,7 +90,7 @@ def unshared : List String :=
     "d","dc","dp","Ur",
     "unique","force-group-allocation","copy-dt-needed-entries","add-needed",
     "retain-symbols-file","default-symver","version-exports-section","undefined-glob",
-    "noinhibit-exec","noinhibit_exec"] ++ refusedByGnu).map ("--" ++ ·) ++
+    "noinhibit-exec","noinhibit_exec","print-archive-stats","why-extract"] ++ refusedByGnu).map ("--" ++ ·) ++
   -- Read-only data is then executable too, which the reference doesn't do yet.
   ["-z noseparate-code"] ++
   inertKeywordValues.map ("-z " ++ ·)

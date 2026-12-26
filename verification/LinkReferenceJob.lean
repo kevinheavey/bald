@@ -147,6 +147,8 @@ structure Loading where
 structure Reports where
   /-- How often `--trace` came. -/
   trace : Nat := 0
+  archiveStats : Option String := none
+  whyExtract : Option String := none
   /-- `--print-gc-sections`, `--cref` and `--print-memory-usage`. -/
   collected : Bool := false
   cross : Bool := false
