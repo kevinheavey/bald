@@ -7,14 +7,13 @@ use bald_elf_types::Arch;
 use bald_input_types::{FileId, FileRef, InputSectionId, SectionId};
 use bald_reloc_records::Relocations;
 use rayon::prelude::*;
-use rustc_hash::FxHasher;
 use std::hash::Hasher;
 
 mod duplicates;
 use duplicates::repeated;
 
 fn fingerprint(arch: Arch, bytes: &[u8], relas: &Relocations<'_>, widths: &[usize]) -> u64 {
-    let mut hash = FxHasher::default();
+    let mut hash = bald_name_table::KeyedHasher::default();
     hash.write_usize(bytes.len());
     let mut position = 0usize;
     for rela in relas {

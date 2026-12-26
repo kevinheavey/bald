@@ -6732,6 +6732,7 @@ dependencies = [
  "bald-icf-unwind",
  "bald-input-types",
  "bald-layout-dyn-common",
+ "bald-name-table",
  "bald-par",
  "bald-parallel-write",
  "bald-rayon",
@@ -6792,12 +6793,12 @@ dependencies = [
  "bald-elf-types",
  "bald-icf-relocations",
  "bald-input-types",
+ "bald-name-table",
  "bald-par",
  "bald-parallel-write",
  "bald-rayon",
  "bald-reloc-records",
  "bald-test-support-par",
- "rustc-hash",
 ]
 
 [[package]]
