@@ -1819,6 +1819,8 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [DriverOwesUnified](../verification/DriverOwesUnified.lean) joins the output obligations through finish for the static GNU PC32 replay with identification disabled. The equivalence covers the single stated disk and command. Clearing the field preserves unwind delivery but violates contents.
 
+[DriverScanSeeds](../verification/aeneas/DriverScanSeeds.lean) derives the ELF64 class premise and [lifts preservation](../verification/aeneas/DriverScanSeedsSections.lean) through the translated ordinary section scan for static PC32 and NONE rows. [The controls](../verification/aeneas/DriverScanSeedsControls.lean) cover interposition, IFUNC, weak flags and GOTPCREL exclusion. The fixed-address records and file observations are supplied. Outer Rust setup, EH dispatch, parallel combination and slot sufficiency remain separate.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
