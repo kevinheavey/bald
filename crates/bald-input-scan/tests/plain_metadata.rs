@@ -119,6 +119,28 @@ fn plain_certificate_is_an_independent_first_row_bit() {
 }
 
 #[test]
+fn only_global_names_set_version_flags_in_dense_and_sparse_tables() {
+    let storage = LinkStorage::new();
+    for padding in [0, 256, 4096] {
+        for (name, flags) in [
+            (b"f".as_slice(), GsymMeta::PLAIN_NATIVE_MEMBER),
+            (b"f\0other@@V", GsymMeta::PLAIN_NATIVE_MEMBER),
+            (b"f@V", GsymMeta::MEMBER_NAMES_HOLD_AT),
+            (b"f@@V", GsymMeta::MEMBER_NAMES_HOLD_AT | GsymMeta::DEFAULT_VERSION),
+        ] {
+            let mut table = name.to_vec();
+            table.push(0);
+            table.resize(table.len() + padding, b'x');
+            let bytes = object(&table, 0x12, 1, b".text", 1, 6);
+            let scan =
+                bald_test_support_par::par(|par| scan_member_retained(par, &storage, "names.o", &bytes)).unwrap();
+            let mask = GsymMeta::PLAIN_NATIVE_MEMBER | GsymMeta::MEMBER_NAMES_HOLD_AT | GsymMeta::DEFAULT_VERSION;
+            assert_eq!(scan.symbols.metadata()[0].flags & mask, flags, "{name:?} with padding {padding}");
+        }
+    }
+}
+
+#[test]
 fn only_the_first_of_multiple_global_rows_carries_the_certificate() {
     let mut bytes = object(b"f", 0x12, 1, b".text", 1, 6);
     let symtab_header = 64 + 3 * 64;

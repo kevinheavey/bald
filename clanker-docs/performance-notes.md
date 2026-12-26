@@ -12009,6 +12009,36 @@ about 8% at four workers. Automatic was inconclusive (four pairs).
 The reports and executables matched byte for byte, including Zed and a
 case with a large section followed by 24,000 small ones.
 
+### Scanning versioned ELF archive names (same host)
+
+[FTLC's byte scanners](https://github.com/rysana-os/ftlc/blob/2233c5577e30965c7735b2ea15bb3e5c34c0a0a5/src/support/scan.h#L12-L54)
+check several delimiters per load. Here we can usually skip one search.
+No archive symbol table in the Clang, Godot or Blender release samples
+contained an `@` in its strings. Only 18 of 17,230 ClickHouse members
+with globals had one. Check the string table once, then skip the version
+test on each global if the marker is absent. A hit can belong to a local
+or unused name, so it leaves the exact test in place. So do tables of
+256 bytes or more per global, to bound the cost on sparse tables.
+
+Against 3d9e88ce76, release, EPYC 9454P, warm inputs, cache off, fork,
+fresh tmpfs output. One entry object with each capture's distinct archives
+as arguments, pulling in no members. Median link ms and 95% intervals
+for the paired ratio over 20 balanced pairs.
+
+| Release archives | One worker | Ratio interval | Four workers | Ratio interval |
+|---|---:|---:|---:|---:|
+| Clang | 60.9 → 59.5 | 0.971–0.984 | 23.9 → 23.7 | 0.972–1.017 |
+| Godot | 60.8 → 58.4 | 0.957–0.967 | 23.3 → 22.2 | 0.925–0.969 |
+| Blender | 85.1 → 83.1 | 0.971–0.980 | 31.8 → 31.4 | 0.949–1.013 |
+| ClickHouse | 304.3 → 294.1 | 0.964–0.969 | 103.6 → 101.2 | 0.964–1.005 |
+
+With the full release links over ten balanced pairs, four-worker CPU
+time in `expand` fell 1.7% on Clang, 4.6% on Godot and 3.7% on Blender.
+Only Godot showed a clear change in wall time (159.7 → 157.6 ms, ratio
+0.985, 0.974–0.996). Automatic worker counts were inconclusive for all
+three. The outputs also matched for ClickHouse and Firefox release and
+Zed debug, at one, four and automatic workers.
+
 ## Mold 3.1 on Mach-O (December 25, 2026)
 
 Mold 3.1.0 has beta support for Apple targets. Links captured from clang-21
