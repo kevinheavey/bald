@@ -463,11 +463,12 @@ fn vfp_args(data: &[u8], big: bool) -> Result<Option<u64>> {
     Ok(parsed.contains_key(&TAG_ABI_VFP_ARGS).then(|| int(&parsed, TAG_ABI_VFP_ARGS)))
 }
 
-/// LLD's float ABI is the first explicitly declared VFP argument convention.
+/// LLD's float ABI is the first explicit, non-compatible VFP argument convention.
 pub fn lld_float_flags(files: &[FileRef], big: bool) -> Result<u32> {
     for file in files {
         if let Some(index) = file.attributes_section
             && let Some(value) = vfp_args(file.section_bytes(index.get() as usize)?, big).ok().flatten()
+            && value != VFP_ARGS_COMPATIBLE
         {
             return Ok(match value {
                 0 => EF_ARM_ABI_FLOAT_SOFT,
@@ -525,7 +526,7 @@ pub fn output_eflags(e_flags: u32, merged: &[u8], big: bool) -> Result<u32> {
     Ok((e_flags & !(EF_ARM_ABI_FLOAT_HARD | EF_ARM_ABI_FLOAT_SOFT)) | float)
 }
 
-fn merge_lld(out: &mut BTreeMap<u64, Value>, input: BTreeMap<u64, Value>, name: &str) -> Result<()> {
+fn merge_lld(out: &mut BTreeMap<u64, Value>, mut input: BTreeMap<u64, Value>, name: &str) -> Result<()> {
     // Tag_ABI_VFP_args defaults to the base (soft-float) convention, which
     // GCC's -mfloat-abi=soft objects leave implicit. LLD compares the tag
     // only when both sides spell it out, so it links hard-float callers to
@@ -535,9 +536,22 @@ fn merge_lld(out: &mut BTreeMap<u64, Value>, input: BTreeMap<u64, Value>, name: 
     // disagree still conflict whatever the number model, as in LLD.
     let (a, b) = (int(out, TAG_ABI_VFP_ARGS), int(&input, TAG_ABI_VFP_ARGS));
     let explicit = out.contains_key(&TAG_ABI_VFP_ARGS) && input.contains_key(&TAG_ABI_VFP_ARGS);
-    let floats = int(out, TAG_ABI_FP_NUMBER_MODEL) != 0 && int(&input, TAG_ABI_FP_NUMBER_MODEL) != 0;
+    let model = int(out, TAG_ABI_FP_NUMBER_MODEL);
+    let incoming = int(&input, TAG_ABI_FP_NUMBER_MODEL);
+    let floats = model != 0 && incoming != 0;
     if a != b && a != VFP_ARGS_COMPATIBLE && b != VFP_ARGS_COMPATIBLE && (explicit || floats) {
         return Err(bald_error::implementation::message(format!("{name} has incompatible VFP register arguments")));
+    }
+    // A compatible tag must yield even to an implicit base convention.
+    // Keep that absence meaningful when a compatible object comes later.
+    if a == VFP_ARGS_COMPATIBLE && (incoming != 0 || input.contains_key(&TAG_ABI_VFP_ARGS)) {
+        out.remove(&TAG_ABI_VFP_ARGS);
+    } else if b == VFP_ARGS_COMPATIBLE && model != 0 {
+        input.remove(&TAG_ABI_VFP_ARGS);
+    }
+    // An explicit "unused" model must not hide later FP users.
+    if incoming > model {
+        out.insert(TAG_ABI_FP_NUMBER_MODEL, Value::Int(incoming));
     }
     let was = int(out, TAG_CPU_ARCH);
     let theirs = int(&input, TAG_CPU_ARCH);
