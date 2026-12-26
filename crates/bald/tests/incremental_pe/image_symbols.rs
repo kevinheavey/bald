@@ -102,6 +102,33 @@ fn gnu_symbols_stay_for_code_edits_and_follow_a_moved_label() {
     assert!(links[3].1.contains("pe-symbols-refresh:"), "{}", links[3].1);
 }
 
+/// Rebuilding a large table must keep both owners' locals, including
+/// equal spellings at section boundaries, and all the untouched globals.
+#[test]
+fn large_gnu_symbol_tables_follow_local_and_external_offsets() {
+    use std::fmt::Write;
+    let mut fixed = ".text\n.globl fixed\nfixed: retq\n".to_string();
+    for i in (0..9000).rev() {
+        writeln!(fixed, ".globl probe_global_{i}\nprobe_global_{i}: nop").unwrap();
+    }
+    fixed.push_str("probe_local:\n");
+    let source = |at: u32| {
+        format!(
+            ".text\n.globl entry\nentry: call fixed\n.fill {at},1,0x90\nprobe_local: nop\n\
+             .globl probe_moved\nprobe_moved: .fill {},1,0x90\nretq\n",
+            12 - at
+        )
+    };
+    let [a, b] = [3, 5].map(source);
+    let Some(links) = script_bounds(&fixed, &[&a, &b, &a], "probe_") else { return };
+    assert_eq!(links[0].0.len(), 9003);
+    assert_ne!(links[0].0, links[1].0);
+    assert_eq!(links[0].0, links[2].0);
+    for (_, log) in &links[1..] {
+        assert!(log.contains("pe-symbols-refresh:") && log.contains("patch-link:"), "{log}");
+    }
+}
+
 /// GNU ld's script names the start and end of each `.CRT` table. A patch that
 /// lays out the object whose entry begins one must not take those names from
 /// the symbol table: here, the runtime's, as its end of the TLS template moves.

@@ -767,7 +767,7 @@ fn finish(
         Plan::Absent => (),
         Plan::Fixed { .. } | Plan::Rebuild(_) => phase("pe-symbols-refresh"),
     }
-    bald_pe_incr_symtab::apply(overlay, &state, headers, &objects, &layouts, &debug_bindings, &mut image)?;
+    overlay.apply(Some(par), &state, headers, &objects, &layouts, &debug_bindings, &mut image)?;
     if pdb.is_some() && state.pseudo.is_some() {
         let publics = bald_pe_incr_pseudo_live::definitions::publics(&state, &objects);
         debug_bindings.to_mut().extend(publics.values);

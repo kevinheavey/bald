@@ -39,7 +39,9 @@ fn detail(par: &bald_par::Par, object: &CoffObject<'_>) -> ObjectDetail {
     }
 }
 fn fixed(par: &bald_par::Par, old: Option<&ObjectDetail>, object: &CoffObject<'_>, layout: &Layout) -> bool {
-    super::geometry_fixed(&super::section_keys(par, object), old, object, layout)
+    let roles = bald_pe_comdat::comdat_info(object).unwrap_or_default();
+    let keys = bald_pe_incr_model::keys::section_keys(par, object, &roles);
+    bald_pe_incr_symtab_owners::geometry_fixed(&keys, old, object, &layout.detail, &layout.pdata)
 }
 fn layout(detail: ObjectDetail) -> Layout {
     Layout {

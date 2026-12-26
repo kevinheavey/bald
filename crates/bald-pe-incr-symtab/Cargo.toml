@@ -24,6 +24,7 @@ bald-pe-incr-state.workspace = true
 bald-pe-incr-symtab-owners.workspace = true
 bald-pe-incr-tables.workspace = true
 bald-pe-write-plan.workspace = true
+rayon.workspace = true
 rustc-hash.workspace = true
 
 [lints]

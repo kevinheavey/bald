@@ -21883,6 +21883,7 @@ dependencies = [
  "bald-pe-incr-symtab-owners",
  "bald-pe-incr-tables",
  "bald-pe-write-plan",
+ "bald-rayon",
  "bald-test-support-par",
  "rustc-hash",
 ]
