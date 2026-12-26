@@ -1,6 +1,6 @@
 //! Witnesses of links with many imports, and with chains too long to record.
 use bald_wasm_binary::binary::{blob, name, section, uint};
-use bald_wasm_import_witness::find;
+use bald_wasm_import_witness::{find, hold};
 use bald_wasm_replace_state::{Target, Witness};
 use std::collections::BTreeMap;
 
@@ -107,6 +107,22 @@ fn chains_too_long_to_record_have_none() {
     assert_eq!(found.len(), 100);
     assert!(found.iter().enumerate().all(|(i, w)| w.nodes.len() == i + 1));
     assert!(chain(50_000).is_none());
+}
+
+#[test]
+fn the_witnesses_through_one_long_function_hold_while_it_calls_each_import() {
+    let imports = 100_000;
+    let calls: Vec<usize> = (0..imports).collect();
+    let witnesses = witnesses(imports, std::slice::from_ref(&calls)).unwrap();
+    let replaced = ["a.o"].into_iter().collect();
+    let held = |calls: Vec<usize>| {
+        let bytes = object(imports, &[calls], 0);
+        let object = bald_wasm_parse::parse::parse("a.o".into(), &bytes).unwrap();
+        hold(&witnesses, &replaced, &[&object])
+    };
+    assert_eq!(held(calls.iter().rev().copied().collect()).unwrap(), witnesses);
+    let lost = held(calls.into_iter().filter(|&i| i != 70_000).collect());
+    assert_eq!(lost.unwrap_err(), "the edit may drop the import env.i70000");
 }
 
 #[test]

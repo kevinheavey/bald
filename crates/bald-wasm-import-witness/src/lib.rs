@@ -457,16 +457,14 @@ fn chain(objects: &[Object<'_>], reached: &Reached, end: Ref, left: &Cell<usize>
     }
 }
 
-/// Whether `object`'s symbol `si` is still the root `root` says.
-fn root_holds(root: Root, object: &Object<'_>, si: usize) -> bool {
+/// Whether `object`'s symbol `si` is still the root `root` says, where
+/// `constructor` says whether it is one.
+fn root_holds(root: Root, object: &Object<'_>, si: usize, constructor: impl FnOnce() -> bool) -> bool {
     let s = &object.symbols[si];
     match root {
         Root::Option => true,
-        Root::Export => {
-            let named = || object.export_name(s.index).is_some() || object.exports.iter().any(|&(_, f)| f == s.index);
-            s.flags & 0x20 != 0 || (s.kind == 0 && named())
-        }
-        Root::Constructor => object.constructors.iter().any(|&(_, c)| c == si),
+        Root::Export => s.flags & 0x20 != 0 || (s.kind == 0 && object.export_name(s.index).is_some()),
+        Root::Constructor => constructor(),
         Root::Retained if s.kind <= 1 && no_strip(s) => true,
         Root::Retained => s.kind == 1 && object.data.get(s.index as usize).is_some_and(|d| d.retain),
     }
@@ -490,6 +488,10 @@ pub fn hold(witnesses: &[Witness], replaced: &HashSet<&str>, inputs: &[&Object<'
         }
     }
     let units: Vec<_> = inputs.iter().map(|o| bald_input_name::stable_input_name(&o.name)).collect();
+    // Many witnesses may pass through one long function or segment: after a
+    // few, the symbols it refers to are looked up by name.
+    let mut referring: HashMap<Ref, (usize, HashMap<&str, Vec<usize>>)> = HashMap::new();
+    let mut constructors: HashMap<usize, HashSet<usize>> = HashMap::new();
     let still = |w: &Witness| -> Witness {
         let mut w = w.clone();
         w.broken.retain(|unit| !replaced.contains(unit.as_str()));
@@ -525,12 +527,35 @@ pub fn hold(witnesses: &[Witness], replaced: &HashSet<&str>, inputs: &[&Object<'
                 None => false,
             };
             let refers = |chunk: &Chunk<'_>| {
-                let mut targets = object.relocs(chunk).iter().filter_map(|r| r.symbol_index());
-                targets.any(|t| object.symbols.get(t.0 as usize).is_some_and(binds))
+                let relocs = object.relocs(chunk).iter();
+                let long = relocs.len() > 64;
+                let mut targets = relocs.filter_map(|r| r.symbol_index()).map(|t| t.0 as usize);
+                let few = !long || {
+                    let (asked, named) = referring.entry((o, si)).or_default();
+                    *asked += 1;
+                    if *asked == 16 {
+                        for t in targets.by_ref().collect::<HashSet<_>>() {
+                            if let Some(s) = object.symbols.get(t) {
+                                named.entry(s.name).or_default().push(t);
+                            }
+                        }
+                    }
+                    *asked < 16
+                };
+                if few {
+                    return targets.any(|t| object.symbols.get(t).is_some_and(binds));
+                }
+                let named = referring[&(o, si)].1.get(next.as_str());
+                named.into_iter().flatten().any(|&t| binds(&object.symbols[t]))
             };
             // A replaced member's own definition ends its chain.
             let own = matches!(&w.target, Target::Member(unit) if after.is_none() && *unit == units[o]);
-            if (i == 0 && !root_holds(w.root, object, si))
+            let constructor = || {
+                (constructors.entry(o))
+                    .or_insert_with(|| object.constructors.iter().map(|&(_, si)| si).collect())
+                    .contains(&si)
+            };
+            if (i == 0 && !root_holds(w.root, object, si, constructor))
                 || (!own && (next.is_empty() || !chunk(object, si).is_some_and(refers)))
             {
                 breaks(&mut w, i);
