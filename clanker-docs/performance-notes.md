@@ -11408,6 +11408,41 @@ Both Chrome captures matched byte for byte across builds and worker
 counts. Forcing `--icf=all` and `--icf=safe` separately also gave identical
 outputs on Clang, PyTorch, Firefox, Blender and TensorFlow release.
 
+### Leave room for ELF symbol tables after section GC (same host)
+
+Both Chrome release links reserved 512 MiB and finished preparing it
+before GC. The x86-64 image took 595 MiB, arm64 617 MiB. The workers
+writing `.strtab` took most of the remaining output faults.
+
+On Linux, when workers can prepare all of a fresh reservation from 512 MiB
+to below 2 GiB, map room for up to another quarter. Leave the initial
+disk allocation unchanged.
+Once GC prices the live bytes, let a preparing worker extend the file up
+to that estimate within the mapping. The x86-64 run requested another
+84,525,166 bytes. Smaller initial limits, deferred starts, stripped
+images, sparse files, tmpfs and reused outputs keep their previous
+policy. A failed block reservation leaves
+the old limit on faults in place. The writer retries at the final size.
+
+Release links against `4611e70f5e`, same private ext4 setup with 24 GiB,
+`bench-article.py`, fresh outputs, warm inputs, cache off. Twelve paired
+rounds at automatic width, eight at four workers.
+
+| Link | Workers | Before (ms) | After (ms) | Ratio |
+| --- | ---: | ---: | ---: | ---: |
+| chrome-release-x86_64 | auto | 560.2 | 533.1 | 0.944 [0.919, 0.970] |
+| chrome-release-arm64 | auto | 729.1 | 707.3 | 0.962 [0.945, 0.979] |
+| clickhouse-release | auto | 427.5 | 419.4 | 0.975 [0.938, 1.012] |
+| tensorflow-release | auto | 346.8 | 344.5 | 0.997 [0.984, 1.010] |
+| chrome-release-x86_64 | 4 | 1868.4 | 1837.9 | 0.983 [0.977, 0.990] |
+| chrome-release-arm64 | 4 | 2400.7 | 2383.7 | 0.990 [0.987, 0.994] |
+
+All 21 C++ captures matched the previous output byte for byte. With
+and without `--fork`, limiting the file to its exact size still worked.
+On a small test volume with 544 MiB free, the initial reservation
+succeeded, the extension failed with `ENOSPC` and the link reported
+the error without leaving a partial image.
+
 ## Mold 3.1 on Mach-O (December 25, 2026)
 
 Mold 3.1.0 has beta support for Apple targets. Links captured from clang-21

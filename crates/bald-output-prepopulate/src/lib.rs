@@ -27,6 +27,8 @@ pub struct LayoutPrepopulate {
     /// Where the output is prepared (see `bald_output_stage`).
     working: PathBuf,
     identity: bald_output_stage::FileIdentity,
+    /// Room to extend a full reservation after section GC prices the image.
+    settled_span: Option<usize>,
     needs_stripped_estimate: bool,
     streaming_supported: bool,
     reused: bool,
@@ -100,6 +102,9 @@ impl LayoutPrepopulate {
     /// Let preparation continue to `bytes`, typically the size the live
     /// input predicts, and stop there.
     pub fn settle_at(&self, bytes: usize) {
+        if let Some(span) = self.settled_span {
+            self.control.grow_to(|| bytes.min(span));
+        }
         self.control.settle_at(bytes);
     }
 
@@ -110,16 +115,21 @@ impl LayoutPrepopulate {
     /// `--incremental` room.
     pub fn data_end_hook(&self, tail: usize) -> Box<dyn Fn(u64) + Sync> {
         let control = self.control.clone();
-        Box::new(move |end| control.reach(usize::try_from(end).unwrap_or(usize::MAX).saturating_add(tail)))
+        let span = self.settled_span.unwrap_or(usize::MAX);
+        Box::new(move |end| control.reach(usize::try_from(end).unwrap_or(usize::MAX).saturating_add(tail).min(span)))
     }
 
     pub fn hold_while_fast(&self, (bytes, bytes_per_second): (usize, usize)) {
         self.control.hold_while_fast(bytes, bytes_per_second);
     }
 
-    /// Extend a growable reservation to `bytes`, a lower bound of the image.
+    /// Extend a giant reservation to `bytes`, a lower bound of the image.
     pub fn grow_to(&self, bytes: impl FnOnce() -> usize) {
-        self.control.grow_to(bytes);
+        // Smaller reservations use the live size already computed for
+        // settle_at. Avoid walking all input sections a second time.
+        if self.settled_span.is_none() {
+            self.control.grow_to(bytes);
+        }
     }
 
     /// Sparse preparation, guarded by a generous free-space check.
@@ -301,16 +311,21 @@ impl LayoutPrepopulate {
             cleanup();
             return Ok(None);
         }
-        // A giant fresh image may outgrow its first reservation: map far
-        // past it, and let GC's lower bound extend the file (`grow_to`).
+        // Reserve only the estimate on disk. Map room for the rest so a
+        // worker can extend the file while the linker computes the layout.
         #[cfg(target_os = "linux")]
-        let grow =
-            (!reused && reserve && len >= bald_output_populate::GROWABLE_MIN).then(|| file.try_clone().ok()).flatten();
+        let settled_span = settled_span(mode, !reused && reserve, len, limit);
+        #[cfg(not(target_os = "linux"))]
+        let settled_span = None;
+        #[cfg(target_os = "linux")]
+        let grow = (!reused && reserve && (len >= bald_output_populate::GROWABLE_MIN || settled_span.is_some()))
+            .then(|| file.try_clone().ok())
+            .flatten();
         #[cfg(not(target_os = "linux"))]
         let grow: Option<std::fs::File> = None;
         let mut options = memmap2::MmapOptions::new();
         if grow.is_some() {
-            options.len(bald_output_populate::GROWABLE_SPAN);
+            options.len(settled_span.unwrap_or(bald_output_populate::GROWABLE_SPAN));
         }
         // SAFETY: the link owns this output. Workers stay below the length
         // the file has been given.
@@ -382,6 +397,7 @@ impl LayoutPrepopulate {
             staging: staging.clone(),
             working,
             identity,
+            settled_span,
             needs_stripped_estimate,
             streaming_supported: streaming_supported && !reused,
             reused,
@@ -478,6 +494,20 @@ fn preparation_policy_for_type(file_system: Option<FsType>) -> (bool, bool) {
 /// Whether reserving output extents avoids eager RAM allocation and zeroing.
 pub fn prepopulate_supported_on_file_system(file: &std::fs::File) -> bool {
     preparation_policy(file).0
+}
+
+// A large reservation prepared in full may run out before the symbol and
+// string tables. Once GC prices the live sections, allow up to a quarter
+// more, the margin used for those tables. Deferred preparation can include
+// stripped images, whose estimates tend to overshoot. Giant images already
+// grow to their own lower bound.
+#[cfg(target_os = "linux")]
+fn settled_span(mode: StartMode, fresh_reserved: bool, len: usize, limit: usize) -> Option<usize> {
+    (fresh_reserved
+        && matches!(mode, StartMode::Reserved)
+        && len == limit
+        && (512 << 20..bald_output_populate::GROWABLE_MIN).contains(&len))
+    .then(|| len + len / 4)
 }
 
 // Preparing 2 GiB for a stripped 530 MB image spends over 150 ms
@@ -578,6 +608,21 @@ fn abandon(
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
+    #[test]
+    fn only_full_fresh_reservations_grow_with_the_live_estimate() {
+        let len = 512 << 20;
+        let giant = bald_output_populate::GROWABLE_MIN;
+        let mode = StartMode::Reserved;
+        assert_eq!(settled_span(mode, true, len, len), Some(640 << 20));
+        assert_eq!(settled_span(mode, true, len - 1, len - 1), None);
+        assert_eq!(settled_span(mode, true, len, len / 4), None);
+        assert_eq!(settled_span(mode, false, len, len), None);
+        assert_eq!(settled_span(mode, true, giant, giant), None);
+        for mode in [StartMode::Stripped, StartMode::Deferred, StartMode::Sparse] {
+            assert_eq!(settled_span(mode, true, len, len), None);
+        }
+    }
+
     #[test]
     fn stripped_limit_requires_a_large_fresh_reservation() {
         let len = bald_output_populate::GROWABLE_MIN;

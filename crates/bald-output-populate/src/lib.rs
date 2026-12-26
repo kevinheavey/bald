@@ -11,7 +11,7 @@ use memmap2::MmapMut;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-/// Reservations at least this large may grow past their estimate.
+/// Reservations this large can grow all the way to the image's lower bound.
 pub const GROWABLE_MIN: usize = 2 << 30;
 /// Address space mapped for a growable reservation; only the file's length
 /// is ever touched.

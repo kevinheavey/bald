@@ -101,9 +101,8 @@ impl Control {
     }
 
     /// Extend a growable mapping's file to `bytes` (reserving its blocks) so
-    /// preparation can continue there. The caller must know the image needs
-    /// at least that many bytes: pages past its final size are truncated
-    /// again, serially.
+    /// preparation can continue there. Prefer a lower bound or cap the
+    /// estimate. Pages past the final size are truncated again, serially.
     /// `bytes` is only evaluated for a growable mapping.
     pub fn grow_to(&self, bytes: impl FnOnce() -> usize) {
         if self.grow.is_some() {
@@ -131,12 +130,18 @@ impl Control {
             #[cfg(target_os = "linux")]
             {
                 use nix::fcntl::{FallocateFlags, fallocate};
-                let _ = fallocate(
+                let reserved = fallocate(
                     &*file,
                     FallocateFlags::empty(),
                     (self.base + end as u64) as libc::off_t,
                     (bytes - end) as libc::off_t,
                 );
+                if reserved.is_err() && self.reserve.load(Ordering::Acquire) != 0 {
+                    // A fresh mapping must only fault reserved pages. The
+                    // writer will retry with the image's exact size.
+                    self.requested.store(end, Ordering::Release);
+                    return;
+                }
             }
             self.end.store(bytes, Ordering::Release);
             self.notify_progress();
