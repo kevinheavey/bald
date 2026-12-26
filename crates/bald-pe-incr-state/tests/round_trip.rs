@@ -132,7 +132,11 @@ fn fixture() -> State<'static> {
         missing_entry: Some(11),
         local_imports: vec![(12, 0), (12, u32::MAX)],
         chain_names: vec![(4, 0, 1), (4, u32::MAX, 0)],
-        exporters: vec![(1, vec![4, 6], None), (0, vec![8], Some(vec![2, 3]))],
+        exporters: bald_pe_incr_state::state::Exporters {
+            names: vec![(4, 0), (6, 0), (8, 2)],
+            users: vec![2, 3],
+            defines: vec![(0, 2), (1, 0), (1, 1)],
+        },
         content_comdats: vec![5, 13],
         guid_imports_updated: false,
         guid_imports: Some(vec![
@@ -412,10 +416,10 @@ fn pseudo(owner: u32, output: u32, rva: u32, capacity: u32) -> Vec<u8> {
 fn pseudo_state_is_optional_checked_and_published_in_the_mutable_tail() {
     let mut state = fixture();
     let ordinary = state.encode();
-    assert_eq!(&ordinary[..8], b"BPEINCSY");
+    assert_eq!(&ordinary[..8], b"BPEINCSZ");
     state.pseudo = Some(pseudo(0, 0, 0x1800, 3));
     let encoded = state.encode();
-    assert_eq!(&encoded[..8], b"BPEINCPX");
+    assert_eq!(&encoded[..8], b"BPEINCPY");
     assert_eq!(&encoded[8..ordinary.len() - 2], &ordinary[8..ordinary.len() - 2]);
     // The optional GUID mode and optional binding root terminate both tails.
     assert_eq!(&encoded[encoded.len() - 2..], &ordinary[ordinary.len() - 2..]);
@@ -439,7 +443,7 @@ fn pseudo_state_is_optional_checked_and_published_in_the_mutable_tail() {
     corrupt[ordinary.len() + 20] ^= 1;
     assert!(State::decode(&corrupt).is_none());
     let mut mislabeled = encoded;
-    mislabeled[..8].copy_from_slice(b"BPEINCSY");
+    mislabeled[..8].copy_from_slice(b"BPEINCSZ");
     assert!(State::decode(&mislabeled).is_none());
     assert!(State::decode(&ordinary).unwrap().pseudo.is_none());
 }

@@ -75,7 +75,7 @@ fn state(objects: Vec<ObjectState>, archives: Vec<String>, names: Vec<(u128, Res
         missing_entry: None,
         local_imports: Vec::new(),
         chain_names: Vec::new(),
-        exporters: Vec::new(),
+        exporters: Default::default(),
         content_comdats: Vec::new(),
         guid_imports_updated: false,
         guid_imports: None,

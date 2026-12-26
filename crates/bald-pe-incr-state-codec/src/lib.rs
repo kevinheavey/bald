@@ -87,37 +87,54 @@ pub fn read_binding_root(c: &mut Cursor<'_>) -> Option<[u8; 16]> {
     }
 }
 
-/// An archive member with export directives: (object, the names it
-/// defines, the other objects that refer to any of them).
-pub type Exporter = (u32, Vec<u128>, Option<Vec<u32>>);
+/// The objects loaded on demand that export names: what each defines, and
+/// the objects that refer to that. The members of a library share inline
+/// functions, so each name has its users once, not each member.
+#[derive(Debug, Default, PartialEq)]
+pub struct Exporters {
+    /// Each name any of them defines, and where its users end in `users`.
+    pub names: Vec<(u128, u32)>,
+    pub users: Vec<u32>,
+    /// Sorted: each object with the index in `names` of a name it defines.
+    pub defines: Vec<(u32, u32)>,
+}
 
-pub fn put_exporters(out: &mut Vec<u8>, exporters: &[Exporter]) {
-    put(out, exporters.len());
-    for (object, keys, users) in exporters {
-        out.extend_from_slice(&object.to_le_bytes());
-        put(out, keys.len());
-        for key in keys {
-            out.extend_from_slice(&key.to_le_bytes());
-        }
-        put(out, users.as_ref().map_or(0, |u| u.len() + 1));
-        for user in users.iter().flatten() {
-            out.extend_from_slice(&user.to_le_bytes());
-        }
+impl Exporters {
+    /// Each object, with the names it defines and their users, among which
+    /// it is if it refers to one itself.
+    pub fn members(&self) -> impl Iterator<Item = (u32, impl Iterator<Item = (u128, &[u32])> + Clone)> {
+        let name = |&(_, at): &(u32, u32)| {
+            let start = (at as usize).checked_sub(1).map_or(0, |before| self.names[before].1);
+            let (key, end) = self.names[at as usize];
+            (key, &self.users[start as usize..end as usize])
+        };
+        self.defines.chunk_by(|a, b| a.0 == b.0).map(move |names| (names[0].0, names.iter().map(name)))
     }
 }
 
-pub fn read_exporters(c: &mut Cursor<'_>) -> Option<Vec<Exporter>> {
-    let mut exporters = Vec::new();
-    for _ in 0..c.count::<6>()? {
-        let object = u32::from_le_bytes(c.array::<4>()?);
-        let keys = (0..c.count::<16>()?).map(|_| Some(u128::from_le_bytes(c.array::<16>()?))).collect::<Option<_>>()?;
-        let users = match c.num()? {
-            0 => None,
-            n => Some((1..n).map(|_| Some(u32::from_le_bytes(c.array::<4>()?))).collect::<Option<_>>()?),
-        };
-        exporters.push((object, keys, users));
+pub fn put_exporters(out: &mut Vec<u8>, exporters: &Exporters) {
+    let Exporters { names, users, defines } = exporters;
+    put(out, names.len());
+    for (key, end) in names {
+        out.extend_from_slice(&key.to_le_bytes());
+        out.extend_from_slice(&end.to_le_bytes());
     }
-    Some(exporters)
+    put(out, users.len());
+    out.extend(users.iter().flat_map(|user| user.to_le_bytes()));
+    put(out, defines.len());
+    out.extend(defines.iter().flat_map(|(object, name)| [object.to_le_bytes(), name.to_le_bytes()]).flatten());
+}
+
+pub fn read_exporters(c: &mut Cursor<'_>) -> Option<Exporters> {
+    let names =
+        c.list::<20, _>(|c| Some((u128::from_le_bytes(c.array::<16>()?), u32::from_le_bytes(c.array::<4>()?))))?;
+    let users = c.list::<4, _>(|c| Some(u32::from_le_bytes(c.array::<4>()?)))?;
+    let defines =
+        c.list::<8, _>(|c| Some((u32::from_le_bytes(c.array::<4>()?), u32::from_le_bytes(c.array::<4>()?))))?;
+    let whole = names.is_sorted_by_key(|name| name.1)
+        && names.last().map_or(0, |name| name.1 as usize) == users.len()
+        && defines.iter().all(|&(_, name)| (name as usize) < names.len());
+    whole.then_some(Exporters { names, users, defines })
 }
 
 /// One object of a state.
@@ -160,4 +177,27 @@ pub fn put_object(out: &mut Vec<u8>, object: &ObjectState) {
         put(out, p.thunk_room as usize);
     }
     blob(out, &detail.pdb_state);
+}
+
+#[test]
+fn exporters_share_the_users_of_a_name() {
+    let exporters = Exporters {
+        names: vec![(40, 0), (30, 2), (50, 3)],
+        users: vec![1, 2, 7],
+        defines: vec![(1, 1), (2, 0), (2, 1), (2, 2)],
+    };
+    let members: Vec<_> = exporters.members().map(|(object, names)| (object, names.collect::<Vec<_>>())).collect();
+    let shared = &[1, 2][..];
+    assert_eq!(members, [(1, vec![(30, shared)]), (2, vec![(40, &[][..]), (30, shared), (50, &[7])])]);
+
+    let encode = |exporters: &Exporters| {
+        let mut bytes = Vec::new();
+        put_exporters(&mut bytes, exporters);
+        bytes
+    };
+    assert_eq!(read_exporters(&mut Cursor::new(&encode(&exporters))).as_ref(), Some(&exporters));
+    for (names, defines) in [(vec![(40, 3), (30, 2)], vec![]), (vec![(40, 2)], vec![]), (vec![(40, 3)], vec![(1, 1)])] {
+        let bytes = encode(&Exporters { names, users: vec![1, 2, 7], defines });
+        assert_eq!(read_exporters(&mut Cursor::new(&bytes)), None);
+    }
 }
