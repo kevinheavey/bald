@@ -2878,8 +2878,14 @@ The tables that Bald writes for the loader (dynamic symbols and strings, hash ta
   gives them, and for symbols of the linker and indirect functions (`RowConditions`).
   If every symbol meets its condition, then the conditions about all of them hold, also "other symbols" and "rows" (`SystemLinkSymbolRows.lists_right`, `others_right`).
   `WrittenSymbols` says which row a symbol has, and `ClaimedSymbols.claimed` gives these conditions for a file with the rows, strings and version numbers of one link, if the row of each symbol
-  meets the condition for this symbol. `SeatedRows` shows that `RowConditions` applies to these rows. Still open: for each symbol of a link, which condition it needs, from the
-  selection (118, 119), its name (`SymbolNames`) and its version (`WantedVersions`).
+  meets the condition for this symbol.
+  [SeatedRows.from_run](../verification/aeneas/SeatedRows.lean) proves the five symbol conditions from one successful `order` and `fill_runs` when
+  every nonzero row is a selected global. The numbering comes from layout's map. The writer reads the sorted arrays with `Records.at`,
+  the strings come from the original table and each version from its original position. Coverage and the three lists give "other symbols".
+  There are rules for fixed exports, copied variables, undefined references and imports in shared objects. [SelectedWitness](../verification/aeneas/SelectedWitness.lean)
+  proves the premises about selection, layout inputs, strings and a file together for three symbols. It tests the Rust calls by evaluation.
+  `SeatedRows.tables_claim` gives `TablesClaim` if the loaded file exhibits this run and the remaining fourteen checks hold there, with
+  completeness and preservation of bytes outside the tables still to prove.
 
 **Next**
 - About Bald: only a symbol that the file defines has one of the file's own versions, and packed relocations come with GLIBC_ABI_DT_RELR. `TablesClaim` asks for these.
@@ -2889,7 +2895,8 @@ The tables that Bald writes for the loader (dynamic symbols and strings, hash ta
   share bytes stay readable (`CompactNames`). In links with many, `name_in_parallel` gives the same table (`ParallelNames`).
   LLD's order has the same symbols, each once (`RankedOrder`).
 - For a whole link: supply the hypotheses of `claimed`, `tags_right`, `records_right` and `tables_right` from one run of Bald's functions, and state `TablesClaim` for them.
-  Not started. Begin with `ClaimedSymbols.claimed`: `WrittenSymbols.written` gives its rows and `SeatedRows.names_read` the names. For each symbol of the link it needs the condition of `RowConditions` that applies.
+  For symbols, derive `Selected` from selection (118, 119), `SymbolNames` and `WantedVersions`, and `Filed` from the payload writes.
+  Extend the join to unlisted symbols and extra copy aliases. Connect the other cases of `RowConditions` and prove the callback agreement for `RecordRows`.
   Then `Tells` for layout's record: `symbolic` only has to hold for libraries now, as "search order" asks nothing of programs.
 - When 129 and 119 have landed: ask for DT_RELACOUNT in `dynamic symbols` of `Means`, with a damaged file that only this condition refuses.
 
