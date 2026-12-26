@@ -11381,6 +11381,33 @@ link. Medians in milliseconds and paired new/old ratios with 95% intervals.
 | pytorch-debug | 1467.8 | 1294.2 | 0.871 [0.810, 0.936] |
 | chrome-debug-x86_64 | 2604.4 | 2034.3 | 0.782 [0.736, 0.831] |
 
+### Identical-code folding on Chrome release (same host)
+
+Hash static target identities while packing them. The initial partition can
+use the low word of each callee's structural hash as its first class. Two
+foldable callees must have the same seed. A collision still needs exact
+comparison and refinement. This avoids comparing many callers whose
+instructions match but whose destinations already differ. When bytes match
+outright, compare the relocation sites in one pass. Unequal bytes still
+need the checks for bits preserved by the target architecture.
+
+Against `fde35e9b9f`, release builds, warm inputs, cache off. At four workers,
+six paired runs with `--stats` and fresh tmpfs output took 372 → 356 ms in
+ICF on x86-64 and 428 → 397 ms on arm64. Whole links below use fresh ext4
+outputs on the same kind of private volume as above, without instrumentation.
+Six balanced pairs per cell in `bench-article.py`.
+
+| Chrome target | Workers | Before (ms) | After (ms) | Ratio |
+| --- | ---: | ---: | ---: | ---: |
+| x86_64 | 4 | 1873.0 | 1860.7 | 0.988 [0.977, 0.998] |
+| arm64 | 4 | 2446.0 | 2417.2 | 0.988 [0.977, 0.999] |
+| x86_64 | auto | 561.1 | 550.1 | 0.970 [0.942, 0.999] |
+| arm64 | auto | 741.5 | 748.0 | 1.004 [0.970, 1.039] |
+
+Both Chrome captures matched byte for byte across builds and worker
+counts. Forcing `--icf=all` and `--icf=safe` separately also gave identical
+outputs on Clang, PyTorch, Firefox, Blender and TensorFlow release.
+
 ## Mold 3.1 on Mach-O (December 25, 2026)
 
 Mold 3.1.0 has beta support for Apple targets. Links captured from clang-21

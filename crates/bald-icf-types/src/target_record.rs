@@ -185,13 +185,14 @@ impl CompactTarget {
 /// target vector. The context outlives all hash, equality and persistence work.
 pub struct TargetBuilder<'a> {
     values: Vec<CompactTarget>,
+    seed: u64,
     context: &'a TargetContext,
 }
 
 impl<'a> TargetBuilder<'a> {
     #[inline]
     pub fn with_capacity(capacity: usize, context: &'a TargetContext) -> Self {
-        Self { values: Vec::with_capacity(capacity), context }
+        Self { values: Vec::with_capacity(capacity), context, seed: 0 }
     }
     #[inline]
     pub fn reserve(&mut self, additional: usize) {
@@ -199,7 +200,14 @@ impl<'a> TargetBuilder<'a> {
     }
     #[inline]
     pub fn push(&mut self, target: Target) {
+        self.seed = h(self.seed, static_seed(target));
         self.values.push(CompactTarget::from_view(target, self.context));
+    }
+    /// Ordered hash of the static parts of the targets so far. References
+    /// to candidates contribute their offsets, leaving class IDs to refinement.
+    #[inline]
+    pub fn seed(&self) -> u64 {
+        self.seed
     }
     #[inline]
     pub fn into_vec(self) -> Vec<CompactTarget> {

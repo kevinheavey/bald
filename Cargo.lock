@@ -6810,6 +6810,7 @@ dependencies = [
  "bald-icf-unwind",
  "bald-input-types",
  "bald-par",
+ "bald-rayon",
  "bald-reloc-records",
 ]
 
@@ -6835,7 +6836,7 @@ dependencies = [
 
 [[package]]
 name = "bald-icf-types"
-version = "29.0.0"
+version = "29.1.0"
 dependencies = [
  "bald-elf-abi",
  "bald-input-types",

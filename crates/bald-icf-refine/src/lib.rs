@@ -4,6 +4,8 @@ use bald_icf_types::target_record::{CompactTarget, TargetContext};
 use bald_icf_types::{FdeRef, fde_identity_end, h};
 use bald_icf_unwind::{Cand, FdeIndex};
 use bald_input_types::{FileRef, ObjectFile, SectionId};
+use bald_reloc_records::Relocations;
+use rayon::iter::{IndexedParallelIterator, ParallelIterator};
 
 // A rejected candidate can only equal itself. Sharing one seed would
 // put all rejects on a single collision chain and compare every pair.
@@ -21,10 +23,23 @@ pub fn refine_classes(
     arch: Arch,
     target_context: &TargetContext,
 ) -> Vec<u32> {
-    // First compare actual bytes, relocation metadata and stable targets.
-    // Candidate references start in one coarse class and are split below.
-    let coarse = vec![0; candidates.len()];
-    let hash = |i: usize| initial_seed(i, candidates[i].as_ref());
+    let dependencies = |i: usize| {
+        candidates[i].iter().flat_map(|c| c.targets.iter()).filter_map(|t| t.candidate().map(|(id, _)| id.index()))
+    };
+    let with_targets =
+        |i, seed, classes: &[u32]| dependencies(i).fold(seed, |hash, target| h(hash, u64::from(classes[target])));
+    // Foldable targets necessarily have equal structural seeds. Use their
+    // low words as the first target classes, so callers of visibly different
+    // functions skip the expensive byte and unwind comparisons. Collisions
+    // merely defer a split to exact refinement, including on cycles.
+    let has_edges = (0..candidates.len()).any(|i| dependencies(i).next().is_some());
+    let seed = |i: usize| initial_seed(i, candidates[i].as_ref());
+    let coarse = if has_edges {
+        par.into_iter(0..candidates.len()).with_min_len(2048).map(|i| seed(i) as u32).collect()
+    } else {
+        Vec::new()
+    };
+    let hash = |i| if has_edges { with_targets(i, seed(i), &coarse) } else { seed(i) };
     let equal = |a: usize, b: usize| {
         a == b
             || match (&candidates[a], &candidates[b]) {
@@ -37,24 +52,18 @@ pub fn refine_classes(
     } else {
         bald_icf_partition::partition(par, candidates.len(), hash, equal)
     };
-    let dependencies = |i: usize| {
-        candidates[i].iter().flat_map(|c| c.targets.iter()).filter_map(|t| t.candidate().map(|(id, _)| id.index()))
-    };
+    drop(coarse);
     // Initial equality already verifies code, CFI/LSDA and every static
     // target exactly. Without candidate edges, none of those answers can
     // change as classes split, so refinement would repeat the same proof.
-    if !(0..candidates.len()).any(|i| dependencies(i).next().is_some()) {
+    if !has_edges {
         return initial;
     }
     bald_icf_partition::refine_classes(
         par,
         initial,
         dependencies,
-        |i, classes| {
-            candidates[i].iter().flat_map(|c| c.targets.iter()).fold(classes[i] as u64, |hash, target| {
-                target.candidate().map_or(hash, |(id, _)| h(hash, classes[id.index()] as u64))
-            })
-        },
+        |i, classes| with_targets(i, u64::from(classes[i]), classes),
         |a, b, classes| match (&candidates[a], &candidates[b]) {
             (Some(a), Some(b)) => a.targets.iter().zip(&b.targets).all(|(a, b)| {
                 match (a.candidate(), b.candidate()) {
@@ -84,9 +93,28 @@ fn streams_equal(
     else {
         return false;
     };
+    relocated_bytes_equal(arch, (left_bytes, left_relas), (right_bytes, right_relas))
+}
+
+#[inline]
+fn relocated_bytes_equal(
+    arch: Arch,
+    (left_bytes, left_relas): (&[u8], &Relocations<'_>),
+    (right_bytes, right_relas): (&[u8], &Relocations<'_>),
+) -> bool {
     if left_bytes.len() != right_bytes.len() || left_relas.len() != right_relas.len() {
         return false;
     }
+    // After grouping, most pairs already match byte for byte, including
+    // every preserved instruction bit. Check the sites in one pass. Symbol
+    // identities and addends are compared through the resolved targets.
+    if left_bytes == right_bytes {
+        return left_relas.iter().zip(right_relas).all(|(a, b)| a.r_offset == b.r_offset && a.rtype() == b.rtype());
+    }
+    if left_relas.is_empty() {
+        return false;
+    }
+    // Different input bytes can still match where relocation overwrites them.
     let mut position = 0usize;
     for (left_rela, right_rela) in left_relas.iter().zip(right_relas) {
         if left_rela.r_offset != right_rela.r_offset || left_rela.rtype() != right_rela.rtype() {
@@ -271,6 +299,33 @@ fn candidates_equal(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn equal_bytes_still_require_the_same_relocation_sites() {
+        use bald_elf_abi::Rela;
+        use bald_elf_types::{Arch, R_X86_64_32, R_X86_64_PC32};
+        use bald_reloc_records::{CompactRela, Relocations};
+
+        let bytes = [0; 8];
+        let row = Rela { r_offset: 2, r_info: u64::from(R_X86_64_PC32), r_addend: -4 };
+        let rows = [row];
+        let left = (&bytes[..], &Relocations::Full(&rows));
+        let matches = |data: &[u8], other| {
+            let compact = [CompactRela::encode(other).unwrap()];
+            super::relocated_bytes_equal(Arch::X86_64, left, (data, &Relocations::Compact(&compact)))
+        };
+        assert!(matches(&bytes, row));
+        assert!(!matches(&bytes, Rela { r_offset: 3, ..row }));
+        assert!(!matches(&bytes, Rela { r_info: u64::from(R_X86_64_32), ..row }));
+        assert!(!super::relocated_bytes_equal(Arch::X86_64, left, (&bytes, &Relocations::Full(&[]))));
+        // The PC32 field is fully overwritten. A difference just past it
+        // survives relocation and must keep the sections apart.
+        let mut changed = bytes;
+        changed[5] = 1;
+        assert!(matches(&changed, row));
+        changed[6] = 1;
+        assert!(!matches(&changed, row));
+    }
+
     #[test]
     fn rejected_candidates_do_not_share_a_collision_chain() {
         let mut seeds: Vec<_> = (0..65_536).map(|id| super::initial_seed(id, None)).collect();

@@ -712,7 +712,11 @@ fn hash_stream<const PRICED: bool>(
             hash_bytes(seed, &bytes[position.min(end)..end]);
             position = position.max(offset + field(context.arch, rela.rtype()).0);
         }
-        *seed = h(*seed, preserved(context.arch, rela.rtype(), bytes, offset));
+        // x86 replaces the entire field. Mixing a zero per relocation
+        // just repeats work already covered by the stream's structure.
+        if !context.arch.is_x86_family() {
+            *seed = h(*seed, preserved(context.arch, rela.rtype(), bytes, offset));
+        }
         if !PRICED {
             *seed = h(*seed, rela.r_offset);
             *seed = h(*seed, rela.rtype() as u64);
@@ -892,11 +896,9 @@ pub fn build_candidate(
     if let Some(lsda) = lsda {
         hash_relocation_stream(relocations, file, obj, lsda, 0, &mut seed, &mut targets)?;
     }
-    // Bucket by static relocation identities too, so many equal instruction
-    // streams calling distinct external symbols do not require pairwise scans.
-    for target in targets.iter() {
-        seed = h(seed, target.seed(relocations.target_context));
-    }
+    // The builder hashed the full target identities as it packed them.
+    // Decoding every compact record here used to require a second pass.
+    seed = h(seed, targets.seed());
     let mut candidate = Cand { frames, lsda, seed, targets: targets.into_vec() };
     finish(&mut candidate, name);
     Some(candidate)

@@ -58,8 +58,12 @@ fn all_full_identities_and_original_seed_literals_survive_storage() {
     assert!(!std::mem::needs_drop::<CompactTarget>());
     let mut builder = TargetBuilder::with_capacity(2, &context);
     builder.reserve(cases.len());
-    for &(view, _) in &cases {
+    let mut seed = 0;
+    assert_eq!(builder.seed(), seed);
+    for &(view, expected) in &cases {
         builder.push(view);
+        seed = crate::h(seed, expected);
+        assert_eq!(builder.seed(), seed);
     }
     for (record, &(view, expected)) in builder.into_vec().iter().zip(&cases) {
         assert!(record.identity(&context) == view);
