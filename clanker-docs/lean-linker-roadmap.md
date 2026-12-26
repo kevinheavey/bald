@@ -1825,6 +1825,8 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [DriverBindOrdinaryPair](../verification/DriverBindOrdinaryPair.lean) derives the ordinary strong homes and strict duplicate refusal. [DriverRawNoDynControls](../verification/DriverRawNoDynControls.lean) tests raw input isolation with a spare shared object, repeated input and malformed bytes. [DriverProductionGuards](../verification/DriverProductionGuards.lean) checks GC overlap and recording guards for the stripped case under the stated layout and reached-call equations.
 
+[DriverPositiveExampleValid](../verification/DriverPositiveExampleValid.lean) uses checked byte reads and section extracts for both examples. [The audit](../verification/DriverPositiveExampleAudit.lean) checks individual obligations in the kernel, retaining the map and field proofs.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
