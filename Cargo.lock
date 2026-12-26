@@ -19764,6 +19764,7 @@ dependencies = [
  "bald-test-support-par",
  "bald-vfs-overlay",
  "rustc-hash",
+ "tempfile",
 ]
 
 [[package]]
