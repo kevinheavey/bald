@@ -1791,6 +1791,8 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [ArrangeInputs](../verification/aeneas/ArrangeInputs.lean) identifies the delivered GNU permutation using the first live bin, no script, well-formed priority suffixes, unique copied non-array parts and delivery evidence. [ArrangeArrays](../verification/aeneas/ArrangeArrays.lean) recovers all members of one constructor family from any survivor without a first lookup or copy premise. Keep numbered suffixes. Offsets and exact size still require agreed seats and no extra bytes or alignment padding from omitted inputs or tails, including empty aligned parts. Address and header correspondence remain separate.
 
+[DriverAppliedJobs](../verification/DriverAppliedJobs.lean) derives store interleavings and fresh static replay from atomic dispatch through the return barrier. [The controls](../verification/DriverAppliedJobsExamples.lean) reject an omitted zero store even when the final bytes agree. [DriverDataPages](../verification/DriverDataPages.lean) follows the GNU split PC32 use through page ownership and LOAD permissions and checks a packed layout that loses separation.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
