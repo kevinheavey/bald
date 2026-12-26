@@ -11,6 +11,7 @@ rust-version.workspace = true
 [dependencies]
 bald-elf-replace-room.workspace = true
 bald-binary-read.workspace = true
+bald-input-cache-check.workspace = true
 bald-input-cache-io.workspace = true
 
 [dev-dependencies]

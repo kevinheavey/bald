@@ -77,10 +77,16 @@ impl Kept {
         for owner in &self.owners {
             bytes.extend_from_slice(&owner.to_le_bytes());
         }
+        let check = bald_input_cache_check::blob_check(&bytes);
+        bytes.extend_from_slice(&check.to_le_bytes());
         bytes
     }
 
     fn decode(bytes: &[u8], generation: &[u8; 16]) -> Option<Self> {
+        let (bytes, check) = bytes.split_last_chunk::<4>()?;
+        if bald_input_cache_check::blob_check(bytes).to_le_bytes() != *check {
+            return None;
+        }
         let word = |at: usize| Le::read::<u64>(bytes, at);
         if bytes.get(..8)? != MAGIC || bytes.get(8..24)? != generation {
             return None;
@@ -172,6 +178,13 @@ mod tests {
         Kept::write(Some(&kept), &cache, [1; 16]);
         assert_eq!(Kept::read(&cache, &[1; 16]), Some(kept));
         assert_eq!(Kept::read(&cache, &[2; 16]), None);
+        let whole = std::fs::read(super::path(&cache)).unwrap();
+        for at in 0..whole.len() {
+            let mut damaged = whole.clone();
+            damaged[at] ^= 4;
+            std::fs::write(super::path(&cache), &damaged).unwrap();
+            assert_eq!(Kept::read(&cache, &[1; 16]), None, "byte {at}");
+        }
         Kept::write(None, &cache, [1; 16]);
         assert_eq!(Kept::read(&cache, &[1; 16]), None);
     }

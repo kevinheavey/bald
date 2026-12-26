@@ -66,10 +66,14 @@ pub fn write(cache: &Path, generation: [u8; 16], owners: &[u32], base: &[u32], p
     // A large link has millions of sections: their words are written as
     // they are in memory, which is how a little-endian host has them.
     let temporary = bald_input_cache_io::side_file(&path, ".tmp");
+    let mut check = bald_input_cache_check::BlobCheck::default();
+    check.write(&head);
+    check.write(bytemuck::cast_slice(parents));
     let written = || {
         bald_atomic_write::replace_named(&path, &temporary, bald_input_cache_io::create_regular, |file| {
             file.write_all(&head)?;
-            file.write_all(bytemuck::cast_slice(parents))
+            file.write_all(bytemuck::cast_slice(parents))?;
+            file.write_all(&check.finish().to_le_bytes())
         })
     };
     if base.len() != owners.len() + 1 || cfg!(target_endian = "big") || written().is_err() {
@@ -95,8 +99,13 @@ impl Reach {
         // it, so the bytes mapped here stay those of the file opened.
         let map = unsafe { memmap2::Mmap::map(&file) }.ok()?;
         let files = usize::try_from(Le::read::<u64>(&map, 24)?).ok()?;
-        let sound = map.get(..8)? == MAGIC && map.get(8..24)? == generation && map.len() % 4 == 0;
-        let mut reach = (sound && map.len() >= 36usize.checked_add(files.checked_mul(8)?)?).then_some(Self {
+        let (record, check) = map.split_last_chunk::<4>()?;
+        // A chain read wrong would keep a section nothing refers to, or drop one.
+        let sound = map.get(..8)? == MAGIC
+            && map.get(8..24)? == generation
+            && map.len() % 4 == 0
+            && bald_input_cache_check::blob_check(record).to_le_bytes() == *check;
+        let mut reach = (sound && map.len() >= 40usize.checked_add(files.checked_mul(8)?)?).then_some(Self {
             map,
             files,
             by_owner: std::collections::HashMap::new(),
@@ -278,6 +287,15 @@ mod tests {
         write(&cache, [1; 16], &[1, 9, 20, u32::MAX], &[0, 2, 4, 6, 7], &parents);
         let reach = Reach::read(&cache, &[1; 16]).unwrap();
         assert!(Reach::read(&cache, &[2; 16]).is_none());
+        let whole = std::fs::read(super::path(&cache)).unwrap();
+        for at in 0..whole.len() {
+            let mut damaged = whole.clone();
+            damaged[at] ^= 4;
+            // `reach` maps the file: replace it by another one.
+            std::fs::remove_file(super::path(&cache)).unwrap();
+            std::fs::write(super::path(&cache), &damaged).unwrap();
+            assert!(Reach::read(&cache, &[1; 16]).is_none(), "byte {at}");
+        }
         let none = |_: u32| false;
         assert!(reach.holds(1, 0, &none) && !reach.holds(1, 1, &none) && !reach.holds(1, 2, &none));
         assert!(reach.holds(9, 0, &none) && reach.holds(9, 1, &none));
