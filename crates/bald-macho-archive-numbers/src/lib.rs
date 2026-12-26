@@ -5,10 +5,9 @@
 //! each name whatever the order; counting the first definitions before each
 //! one then gives the same IDs as numbering the names one by one.
 use anyhow::Result;
-use bald_archive_providers::Symbols;
 use bald_macho_load_types::ArchiveName;
 use rayon::prelude::*;
-use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
 
 /// Definitions below which one thread numbers the names as fast as many.
 const FEW: usize = 1 << 14;
@@ -88,7 +87,7 @@ impl Table {
 
 /// Every member's definitions, one after another.
 struct Definitions<'m, 'a> {
-    members: &'m [Symbols<ArchiveName<'a>>],
+    members: &'m [&'m [ArchiveName<'a>]],
     /// The place of each member's first definition, then their number.
     starts: Vec<u32>,
     /// The member of every `BLOCK`th definition.
@@ -96,12 +95,12 @@ struct Definitions<'m, 'a> {
 }
 
 impl<'m, 'a> Definitions<'m, 'a> {
-    fn new(members: &'m [Symbols<ArchiveName<'a>>]) -> Result<Self> {
+    fn new(members: &'m [&'m [ArchiveName<'a>]]) -> Result<Self> {
         let (mut starts, mut owners) = (Vec::with_capacity(members.len() + 1), Vec::new());
         let mut count = 0;
         for (index, member) in members.iter().enumerate() {
             starts.push(count as u32);
-            count += member.defined.len();
+            count += member.len();
             // A slot's index must fit a `u32` as well.
             anyhow::ensure!(count < 1 << 30, "too many symbols in archives");
             owners.resize(count.div_ceil(BLOCK), index as u32);
@@ -119,7 +118,20 @@ impl<'m, 'a> Definitions<'m, 'a> {
         while self.starts[member + 1] as usize <= place {
             member += 1;
         }
-        &self.members[member].defined[place - self.starts[member] as usize]
+        &self.members[member][place - self.starts[member] as usize]
+    }
+}
+
+/// The IDs of each member's definitions.
+pub struct Defined {
+    starts: Vec<u32>,
+    ids: Vec<AtomicU32>,
+}
+
+impl Defined {
+    pub fn of(&self, member: usize) -> impl Iterator<Item = usize> + '_ {
+        let range = self.starts[member] as usize..self.starts[member + 1] as usize;
+        self.ids[range].iter().map(|id| id.load(Relaxed) as usize)
     }
 }
 
@@ -129,78 +141,72 @@ pub struct Numbers<'a> {
     pub names: Vec<ArchiveName<'a>>,
     /// Every ID's first member defining it.
     pub definers: Vec<usize>,
-    /// The IDs of each member's definitions.
-    pub defined: Vec<Vec<usize>>,
+    pub defined: Defined,
 }
 
 impl<'a> Numbers<'a> {
-    pub fn new(par: &bald_par::Par, members: &[Symbols<ArchiveName<'a>>]) -> Result<Self> {
+    pub fn new(par: &bald_par::Par, members: &[&[ArchiveName<'a>]]) -> Result<Self> {
         let definitions = Definitions::new(members)?;
-        let table = Table::new(par, definitions.count());
-        if definitions.count() < FEW || rayon::current_num_threads() == 1 {
-            return Ok(Self::one_by_one(members, table));
+        let count = definitions.count();
+        let table = Table::new(par, count);
+        // At first the slot of each definition's name. Each entry has one
+        // writer at a time, and joining the threads publishes it.
+        let ids = par.into_iter(0..count).with_min_len(1 << 14).map(|_| AtomicU32::new(0)).collect();
+        if count < FEW || rayon::current_num_threads() == 1 {
+            return Ok(Self::one_by_one(members, table, Defined { starts: definitions.starts, ids }));
         }
-        let places = |member: usize| (definitions.starts[member] as usize..).zip(&members[member].defined);
-        let slots: Vec<Vec<u32>> = par
-            .into_iter(0..members.len())
-            .map(|member| {
-                places(member)
-                    .map(|(place, name)| table.insert(name, place, |other| definitions.name(other) == name) as u32)
-                    .collect()
-            })
-            .collect();
+        let ids: Vec<AtomicU32> = ids;
+        let places = |member: usize| (definitions.starts[member] as usize..).zip(members[member]);
+        par.into_iter(0..members.len()).for_each(|member| {
+            for (place, name) in places(member) {
+                let slot = table.insert(name, place, |other| definitions.name(other) == name);
+                ids[place].store(slot as u32, Relaxed);
+            }
+        });
         // Each member's definitions that are the first of their names.
-        let firsts: Vec<Vec<u32>> = par
-            .iter(&slots)
-            .zip(&definitions.starts)
-            .map(|(slots, &start)| {
-                let is_first = |&at: &u32| table.number_at(slots[at as usize] as usize) == (start + at) as usize;
-                (0..slots.len() as u32).filter(is_first).collect()
+        let firsts = |member: usize| {
+            places(member).filter_map(|(place, name)| {
+                let slot = ids[place].load(Relaxed) as usize;
+                (table.number_at(slot) == place).then_some((slot, name))
             })
-            .collect();
-        let mut ids = 0;
-        let bases: Vec<usize> = (firsts.iter())
-            .map(|firsts| {
-                ids += firsts.len();
-                ids - firsts.len()
-            })
-            .collect();
-        // Only now that every first definition is known, its slot may get
-        // the ID of its name.
+        };
+        let mut bases: Vec<usize> = par.into_iter(0..members.len()).map(|member| firsts(member).count()).collect();
+        let mut names = 0;
+        for base in &mut bases {
+            names += std::mem::replace(base, names);
+        }
+        // The slot of each first definition gets the ID of its name. An ID is
+        // no higher than the place of the first definition, so no later one
+        // takes it for its own place.
         let (names, definers) = par
-            .iter(&firsts)
-            .enumerate()
-            .flat_map_iter(|(member, firsts)| {
-                let (table, slots) = (&table, &slots[member]);
-                (bases[member]..).zip(firsts).map(move |(id, &at)| {
-                    let name = members[member].defined[at as usize];
-                    table.0[slots[at as usize] as usize].store(entry(name.raw_hash(), id), Relaxed);
+            .into_iter(0..members.len())
+            .flat_map_iter(|member| {
+                let table = &table;
+                (bases[member]..).zip(firsts(member)).map(move |(id, (slot, &name))| {
+                    table.0[slot].store(entry(name.raw_hash(), id), Relaxed);
                     (name, member)
                 })
             })
             .unzip();
-        let defined =
-            par.iter(&slots).map(|slots| slots.iter().map(|&slot| table.number_at(slot as usize)).collect()).collect();
-        Ok(Self { table, names, definers, defined })
+        par.iter(&ids).with_min_len(1 << 12).for_each(|id| {
+            id.store(table.number_at(id.load(Relaxed) as usize) as u32, Relaxed);
+        });
+        Ok(Self { table, names, definers, defined: Defined { starts: definitions.starts, ids } })
     }
 
-    fn one_by_one(members: &[Symbols<ArchiveName<'a>>], table: Table) -> Self {
+    fn one_by_one(members: &[&[ArchiveName<'a>]], table: Table, mut defined: Defined) -> Self {
         let (mut names, mut definers) = (Vec::<ArchiveName<'a>>::new(), Vec::new());
-        let defined = (members.iter().enumerate())
-            .map(|(index, member)| {
-                (member.defined.iter())
-                    .map(|name| {
-                        let next = names.len();
-                        let id = table.number_at(table.insert(name, next, |id| names[id] == *name));
-                        if id == next {
-                            names.push(*name);
-                            definers.push(index);
-                        }
-                        id
-                    })
-                    .collect()
-            })
-            .collect();
+        let definitions =
+            members.iter().enumerate().flat_map(|(index, member)| member.iter().map(move |name| (index, name)));
+        for ((index, name), to) in definitions.zip(&mut defined.ids) {
+            let next = names.len();
+            let id = table.number_at(table.insert(name, next, |id| names[id] == *name));
+            if id == next {
+                names.push(*name);
+                definers.push(index);
+            }
+            *to.get_mut() = id as u32;
+        }
         Self { table, names, definers, defined }
     }
 
@@ -214,19 +220,22 @@ impl<'a> Numbers<'a> {
 #[test]
 fn shards_number_names_as_one_pass_does() {
     let texts: Vec<String> = (0..9_000).map(|index| format!("_name{index}")).collect();
-    let members: Vec<_> = (0..700usize)
-        .map(|member| Symbols {
-            defined: (0..member % 60).map(|at| ArchiveName::new(texts[member * at * 31 % 8_000].as_bytes())).collect(),
-            undefined: Vec::new(),
-        })
+    let members: Vec<Vec<_>> = (0..700usize)
+        .map(|member| (0..member % 60).map(|at| ArchiveName::new(texts[member * at * 31 % 8_000].as_bytes())).collect())
         .collect();
-    let slots: usize = members.iter().map(|member| member.defined.len()).sum();
+    let members: Vec<&[_]> = members.iter().map(Vec::as_slice).collect();
+    let slots: usize = members.iter().map(|member| member.len()).sum();
     assert!(slots >= FEW);
     bald_test_support_par::par(|par| {
-        let one = Numbers::one_by_one(&members, Table::new(par, slots));
+        let starts = Definitions::new(&members).unwrap().starts;
+        let ids = (0..slots).map(|_| AtomicU32::new(0)).collect();
+        let one = Numbers::one_by_one(&members, Table::new(par, slots), Defined { starts, ids });
         let many = Numbers::new(par, &members).unwrap();
         assert!(one.names == many.names);
-        assert_eq!((one.definers.as_slice(), &one.defined), (many.definers.as_slice(), &many.defined));
+        assert_eq!(one.definers, many.definers);
+        for member in 0..members.len() {
+            assert!(one.defined.of(member).eq(many.defined.of(member)));
+        }
         for text in &texts {
             let name = ArchiveName::new(text.as_bytes());
             assert_eq!(one.id(&name), many.id(&name));

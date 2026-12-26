@@ -1,17 +1,18 @@
 pub mod lto;
 use anyhow::Result;
+use bald_archive_providers::Symbols;
 use bald_input_archive as archive;
 use bald_input_load::InputContext;
 use bald_input_storage::par_collect_ok;
+use bald_macho_driver_selection as selection;
 use bald_macho_input as macho_input;
 use bald_macho_load_types::{ArchiveMember, ArchiveName, LoadedInput};
 use bald_macho_names::diagnostic_symbol;
 use rayon::prelude::*;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 pub mod order;
 pub mod ordered;
-use bald_macho_driver_selection as selection;
 pub mod visibility;
 
 pub fn extract_archive_members<'link>(
@@ -36,6 +37,9 @@ pub struct Shadow<'a> {
     pub prepare: &'a (dyn Fn(&bald_par::Par) -> Result<()> + Sync + 'a),
     pub shadowed: &'a Shadowed<'a>,
 }
+/// Members that one task parses.
+const TOGETHER: usize = 8;
+
 type ArchiveOrder = FxHashMap<usize, (usize, usize)>;
 
 pub fn extract_archive_members_in<'link>(
@@ -80,19 +84,20 @@ pub fn extract_archive_members_in<'link>(
         Suffix(Vec<selection::Selected>),
         Interleaved(ordered::LoadOrder, Vec<usize>),
     }
+    // The members that were parsed while others were still being selected.
+    let mut parsed: Vec<bald_par::Once<Result<macho_input::MachoObject<'link>>>> = Vec::new();
     let load_order = {
         // Every name below is a view into an input mapping retained for the
         // link, so selection allocates no owned byte vector per name.
         let objects_view: &[macho_input::MachoObject<'link>] = objects;
         let number = |par: &bald_par::Par| {
-            let member_symbols: Vec<bald_archive_providers::Symbols<ArchiveName<'_>>> =
-                par.iter(&members).map(ArchiveMember::symbols).collect();
+            let member_names: Vec<_> = par.iter(&members).map(ArchiveMember::symbols).collect();
+            let definitions: Vec<_> = member_names.iter().map(|names| &*names.defined).collect();
             // Only a name some member defines can select one, so only those get
             // dense IDs, in first-definition order; a common symbol counts, as it
             // satisfies a reference just as a section definition does. Each ID's
             // definer is the first member defining it.
-            let mut numbers = bald_macho_archive_numbers::Numbers::new(par, &member_symbols)?;
-            let member_defined = std::mem::take(&mut numbers.defined);
+            let numbers = bald_macho_archive_numbers::Numbers::new(par, &definitions)?;
             // Every other reference is looked up in parallel. A name with no ID
             // could never select a member, and dropping it from the queue keeps
             // the relative order of the rest, so the selection is unchanged.
@@ -100,36 +105,29 @@ pub fn extract_archive_members_in<'link>(
             let dispatcher = id_of(&ArchiveName::new(b"_objc_msgSend"));
             // Only archives offering the dispatcher need this synthetic-demand
             // policy. Explicit selector definitions retain ordinary resolution.
-            let local_selectors: FxHashMap<ArchiveName<'_>, ()> = if dispatcher.is_some() {
+            let local_selectors: FxHashSet<&[u8]> = if dispatcher.is_some() {
                 objects_view
                     .iter()
                     .flat_map(|object| {
                         object.symbols.iter().filter_map(|symbol| {
                             let name = object.sym_name(symbol);
                             (symbol.is_ext() && symbol.is_defined_sect() && name.starts_with(b"_objc_msgSend$"))
-                                .then(|| (ArchiveName::new(name), ()))
+                                .then_some(name)
                         })
                     })
                     .collect()
             } else {
-                FxHashMap::default()
+                FxHashSet::default()
             };
             let demand_id = |name: &ArchiveName<'_>| {
                 id_of(name).or_else(|| {
-                    dispatcher
-                        .filter(|_| name.bytes().starts_with(b"_objc_msgSend$") && !local_selectors.contains_key(name))
-                })
-            };
-            let member_ids: Vec<Option<bald_archive_providers::Symbols<usize>>> = par
-                .iter(&member_symbols)
-                .zip(member_defined)
-                .map(|(symbols, defined)| {
-                    Some(bald_archive_providers::Symbols {
-                        defined,
-                        undefined: symbols.undefined.iter().filter_map(demand_id).collect(),
+                    dispatcher.filter(|_| {
+                        name.bytes().starts_with(b"_objc_msgSend$") && !local_selectors.contains(name.bytes())
                     })
                 })
-                .collect();
+            };
+            let demands: Vec<Vec<usize>> =
+                par.iter(&member_names).map(|names| names.undefined.iter().filter_map(demand_id).collect()).collect();
             let object_ids: Vec<(Vec<usize>, Vec<usize>)> = par
                 .iter(objects_view)
                 .map(|object| {
@@ -145,12 +143,12 @@ pub fn extract_archive_members_in<'link>(
             if orders.is_none() {
                 roots.extend(object_ids.iter().flat_map(|(_, undefined)| undefined.iter().copied()));
             }
-            let bald_macho_archive_numbers::Numbers { names, definers, .. } = numbers;
-            anyhow::Ok((names, definers, member_ids, object_ids, roots))
+            let bald_macho_archive_numbers::Numbers { names, definers, defined, .. } = numbers;
+            anyhow::Ok((names, definers, (defined, demands), object_ids, roots))
         };
         let (numbered, prepared) =
             par.join(number, |par| shadow.as_ref().map_or(Ok(()), |shadow| (shadow.prepare)(par)));
-        let (names, mut definers, mut member_ids, object_ids, roots) = numbered?;
+        let (names, mut definers, (defined, mut demands), object_ids, roots) = numbered?;
         prepared?;
         // A name whose first definer comes after a dylib exporting it is
         // the dylib's: no member is loaded for it.
@@ -162,7 +160,11 @@ pub fn extract_archive_members_in<'link>(
             });
         }
         let mut causes = Vec::new();
+        parsed.resize_with(members.len(), bald_par::Once::new);
         let pulled = if let Some((places, reading)) = orders {
+            let member_ids: Vec<_> = (demands.into_iter().enumerate())
+                .map(|(member, undefined)| Some(Symbols { defined: defined.of(member).collect(), undefined }))
+                .collect();
             Selection::Interleaved(
                 ordered::extract(
                     ordered::Inputs {
@@ -178,18 +180,37 @@ pub fn extract_archive_members_in<'link>(
                 places,
             )
         } else {
-            Selection::Suffix(selection::extract(
-                names.len(),
-                object_ids.iter().flat_map(|(defined, _)| defined.iter().copied()),
-                roots,
-                &definers,
-                |member, id| {
-                    causes.push((member, id));
-                    member_ids[member]
-                        .take()
-                        .ok_or_else(|| anyhow::anyhow!("archive member {} extracted twice", members[member].name()))
-                },
-            )?)
+            // Other threads parse the members as this one selects them.
+            let (view, first) = (&members, &parsed);
+            Selection::Suffix(par.in_place_scope(|_, scope| {
+                let parse = |selected: Vec<usize>| {
+                    scope.spawn(move |_, _| {
+                        for member in selected {
+                            if let ArchiveMember::Lazy { name, data, .. } = &view[member] {
+                                let object = macho_input::parse_bytes(name.clone(), data);
+                                let _ = first[member].set(object.map_err(bald_error_core::Error::into_anyhow));
+                            }
+                        }
+                    });
+                };
+                let mut waiting = Vec::new();
+                let pulled = selection::extract(
+                    names.len(),
+                    object_ids.iter().flat_map(|(defined, _)| defined.iter().copied()),
+                    roots,
+                    &definers,
+                    |member, id| {
+                        causes.push((member, id));
+                        waiting.push(member);
+                        if waiting.len() == TOGETHER {
+                            parse(std::mem::take(&mut waiting));
+                        }
+                        Ok((defined.of(member), std::mem::take(&mut demands[member])))
+                    },
+                )?;
+                parse(waiting);
+                anyhow::Ok(pulled)
+            })?)
         };
         if why_load {
             use anyhow::Context as _;
@@ -213,6 +234,7 @@ pub fn extract_archive_members_in<'link>(
     // Preserve definition-read order through parallel materialization. Original
     // file ordinals separately control section placement for interleaved inputs.
     let mut members: Vec<_> = members.into_iter().map(Some).collect();
+    let mut parsed: Vec<_> = parsed.into_iter().map(bald_par::Once::into_inner).collect();
     let mut suffix_places = Vec::new();
     let (selected, interleaved) = match load_order {
         Selection::Suffix(mut handles) => {
@@ -226,7 +248,16 @@ pub fn extract_archive_members_in<'link>(
                 handles = sorted;
                 suffix_places = places;
             }
-            let selected = handles.into_iter().map(|handle| handle.take(&mut members)).collect();
+            // An error is reported for the first member read that has one.
+            let selected = (handles.into_iter())
+                .map(|handle| match parsed[handle.member()].take() {
+                    Some(object) => {
+                        members[handle.member()] = None;
+                        object.map(ArchiveMember::Parsed)
+                    }
+                    None => Ok(handle.take(&mut members)),
+                })
+                .collect::<Result<Vec<_>>>()?;
             (selected, None)
         }
         Selection::Interleaved(order, places) => {

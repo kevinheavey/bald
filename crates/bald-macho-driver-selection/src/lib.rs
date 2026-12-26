@@ -1,7 +1,6 @@
 //! Register lazy names in input order and resolve loaded members immediately.
 use anyhow::Result;
 use bald_archive_extract::IdState;
-use bald_archive_providers::Symbols;
 use rustc_hash::FxHashSet;
 
 /// Issued once per member by the first successful insertion into `pulled`.
@@ -16,6 +15,11 @@ impl Selected {
         members[self.member].take().expect("first load owns the member")
     }
 
+    /// The member's place among those given to select from.
+    pub fn member(&self) -> usize {
+        self.member
+    }
+
     /// How many members were loaded before this one. The first weak copy of a
     /// name in this order is the one that ld64 and ld64.lld keep.
     pub fn read(&self) -> usize {
@@ -24,13 +28,14 @@ impl Selected {
 }
 
 /// The members to load, in the order in which ld64.lld places them: each after
-/// those that its references load.
-pub fn extract(
+/// those that its references load. `load` gives what a member defines and what
+/// it refers to.
+pub fn extract<D: IntoIterator<Item = usize>, U: IntoIterator<Item = usize>>(
     symbol_count: usize,
     defined: impl IntoIterator<Item = usize>,
     roots: impl IntoIterator<Item = usize>,
     definers: &[usize],
-    mut load: impl FnMut(usize, usize) -> Result<Symbols<usize>>,
+    mut load: impl FnMut(usize, usize) -> Result<(D, U)>,
 ) -> Result<Vec<Selected>> {
     let mut state = IdState::new(symbol_count)?;
     state.add_definitions(defined)?;
@@ -50,7 +55,7 @@ pub fn extract(
         let member = definers[name];
         let read = pulled.len();
         if member != usize::MAX && pulled.insert(member) {
-            let Symbols { defined, undefined } = load(member, name)?;
+            let (defined, undefined) = load(member, name)?;
             state.add_definitions(defined)?;
             stack.push((Selected { member, read }, undefined.into_iter()));
         }
@@ -93,13 +98,12 @@ pub fn extract(
 #[cfg(test)]
 mod tests {
     use super::extract;
-    use bald_archive_providers::Symbols;
 
     fn selected(definers: &[usize], roots: &[usize], members: &[(Vec<usize>, Vec<usize>)]) -> Vec<usize> {
         let mut selected = Vec::new();
         extract(definers.len(), [], roots.iter().copied(), definers, |member, _| {
             selected.push(member);
-            Ok(Symbols { defined: members[member].0.clone(), undefined: members[member].1.clone() })
+            Ok(members[member].clone())
         })
         .unwrap();
         selected
@@ -108,10 +112,7 @@ mod tests {
     #[test]
     fn immediate_recursive_loads_finish_before_the_requesting_member() {
         let members = [(vec![0], vec![]), (vec![1], vec![2]), (vec![2], vec![0])];
-        let order = extract(3, [], [1], &[0, 1, 2], |member, _| {
-            Ok(Symbols { defined: members[member].0.clone(), undefined: members[member].1.clone() })
-        })
-        .unwrap();
+        let order = extract(3, [], [1], &[0, 1, 2], |member, _| Ok(members[member].clone())).unwrap();
         // Read as 1, 2, 0, and placed as 1, 0, 2.
         assert_eq!(order.iter().map(super::Selected::read).collect::<Vec<_>>(), [0, 2, 1]);
         let mut storage = [Some(0), Some(1), Some(2)];
@@ -120,8 +121,7 @@ mod tests {
 
     #[test]
     fn overlapping_roots_issue_one_handle() {
-        let order =
-            extract(2, [], [1, 0, 1], &[0, 0], |_, _| Ok(Symbols { defined: vec![0, 1], undefined: vec![] })).unwrap();
+        let order = extract(2, [], [1, 0, 1], &[0, 0], |_, _| Ok((vec![0, 1], vec![]))).unwrap();
         let mut storage = [Some(1), Some(2)];
         let selected: Vec<_> = order.into_iter().map(|member| member.take(&mut storage)).collect();
         assert_eq!(selected, [1]);

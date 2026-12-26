@@ -2,55 +2,16 @@ use anyhow::Result;
 use bald_args_common::CommonArgs;
 use bald_args_macho::MachoArgs;
 use bald_macho_input as macho_input;
-use std::hash::{Hash, Hasher};
+use std::borrow::Cow;
 use std::path::PathBuf;
 
-/// Reuse a name's hash across the extraction table, sets and worklist while
-/// retaining byte equality, including on hash collisions.
-///
-/// ```compile_fail,E0616
-/// let mut name = bald_macho_load_types::ArchiveName::new(b"_first");
-/// name.bytes = b"_second";
-/// ```
-#[derive(Clone, Copy, Eq)]
-pub struct ArchiveName<'a> {
-    bytes: &'a [u8],
-    hash: u64,
-}
+/// A name with its hash, which selection reads for each table that it asks.
+pub type ArchiveName<'a> = macho_input::SymbolName<'a>;
 
-impl<'a> ArchiveName<'a> {
-    pub fn new(bytes: &'a [u8]) -> Self {
-        Self { bytes, hash: bald_name_table::hash_bytes(bytes) }
-    }
-
-    #[inline]
-    pub fn bytes(&self) -> &'a [u8] {
-        self.bytes
-    }
-
-    #[inline]
-    pub fn raw_hash(&self) -> u64 {
-        self.hash
-    }
-}
-
-impl<'a> From<macho_input::SymbolName<'a>> for ArchiveName<'a> {
-    #[inline]
-    fn from(symbol: macho_input::SymbolName<'a>) -> Self {
-        Self { bytes: symbol.bytes(), hash: symbol.raw_hash() }
-    }
-}
-
-impl PartialEq for ArchiveName<'_> {
-    fn eq(&self, other: &Self) -> bool {
-        self.bytes == other.bytes
-    }
-}
-
-impl Hash for ArchiveName<'_> {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        state.write_u64(self.hash);
-    }
+/// What a member defines and refers to by external names.
+pub struct MemberNames<'a> {
+    pub defined: Cow<'a, [ArchiveName<'a>]>,
+    pub undefined: Cow<'a, [ArchiveName<'a>]>,
 }
 
 /// A parsed member's external definitions and references, which lazy archive
@@ -64,9 +25,9 @@ pub fn macho_archive_symbols<'a>(
             continue;
         }
         if s.is_defined_sect() || s.is_common() || s.is_absolute() || s.n_type_field() == bald_macho_types::N_INDR {
-            symbols.defined.push(o.sym_name_hashed(s).into());
+            symbols.defined.push(o.sym_name_hashed(s));
         } else if s.is_undef() {
-            symbols.undefined.push(o.sym_name_hashed(s).into());
+            symbols.undefined.push(o.sym_name_hashed(s));
         }
     }
     if o.has_indirect_symbols {
@@ -155,13 +116,15 @@ impl<'link> ArchiveMember<'link> {
         }
     }
 
-    pub fn symbols(&self) -> bald_archive_providers::Symbols<ArchiveName<'_>> {
+    pub fn symbols(&self) -> MemberNames<'_> {
         match self {
-            Self::Lazy { symbols, .. } => bald_archive_providers::Symbols {
-                defined: symbols.defined.iter().copied().map(ArchiveName::from).collect(),
-                undefined: symbols.undefined.iter().copied().map(ArchiveName::from).collect(),
-            },
-            Self::Parsed(object) => macho_archive_symbols(object),
+            Self::Lazy { symbols, .. } => {
+                MemberNames { defined: Cow::Borrowed(&symbols.defined), undefined: Cow::Borrowed(&symbols.undefined) }
+            }
+            Self::Parsed(object) => {
+                let bald_archive_providers::Symbols { defined, undefined } = macho_archive_symbols(object);
+                MemberNames { defined: Cow::Owned(defined), undefined: Cow::Owned(undefined) }
+            }
         }
     }
 
@@ -374,45 +337,7 @@ pub fn trace_loaded_inputs(
 #[cfg(test)]
 mod archive_hash_tests {
     use super::*;
-    use bald_archive_extract as archive_extract;
 
-    #[test]
-    fn equal_names_borrow_distinct_buffers_and_share_a_key() {
-        let first = b"_name".to_vec();
-        let second = first.clone();
-        let key = ArchiveName::new(&first);
-        assert_eq!(key.bytes().as_ptr(), first.as_ptr());
-        let mut table = rustc_hash::FxHashMap::default();
-        table.insert(key, 1);
-        assert_eq!(table.get(&ArchiveName::new(&second)), Some(&1));
-        assert_eq!(size_of::<ArchiveName<'_>>(), size_of::<(&[u8], u64)>());
-    }
-
-    #[test]
-    fn colliding_names_keep_distinct_members_and_extraction_order() {
-        let names = [b"first".as_slice(), b"second", b"unused"];
-        // Deliberately force collisions; equality must still compare bytes.
-        let cached = names.map(|bytes| ArchiveName { bytes, hash: 7 });
-        let run = |keys: [ArchiveName<'_>; 3]| {
-            let mut defines = rustc_hash::FxHashMap::default();
-            for (i, key) in keys.into_iter().enumerate() {
-                defines.entry(key).or_insert(i);
-            }
-            defines.entry(keys[0]).or_insert(2);
-            let mut order = Vec::new();
-            let pulled = archive_extract::extract(Default::default(), [keys[0]], &defines, |i, reason| {
-                order.push((i, reason.bytes().to_vec()));
-                Ok(bald_archive_providers::Symbols { defined: vec![keys[i]], undefined: vec![keys[1 - i]] })
-            })
-            .unwrap();
-            assert_eq!(pulled.len(), 2);
-            assert!(!pulled.contains(&2));
-            order
-        };
-        let expected = vec![(0, b"first".to_vec()), (1, b"second".to_vec())];
-        assert_eq!(run(cached), expected);
-        assert_eq!(run(names.map(ArchiveName::new)), expected);
-    }
     #[test]
     fn lazy_definition_names_borrow_bytes_and_clone_the_current_position() {
         let names = [b"".as_slice(), b"same", b"\xff", b"same"];
