@@ -1,3 +1,4 @@
+import ParsePlainScan
 import SectionSizes
 import ReturnsMembers
 import ReturnsRelocations
@@ -193,15 +194,14 @@ theorem unmarked_wide {d : Slice Std.U8} (unmarked : Relr.Elf.bytes (bytes d.val
   rw [← one,LinkFields.number_unsigned _ _ _ (by omega),Stub.single _ _ lt,e,is]
   rfl)
 
-/-- In GNU mode the parser returns for every file that the reference reads and that has no mark of a file converted from ELF32: it does not panic and it
-ends. `Quiet`, `QuietTables`, `QuietClasses`
-and `QuietContents` assume the same of the functions outside the translation. -/
-theorem object_returns [QuietTables σ] [QuietClasses σ] [QuietContents σ] (layouts : Layouts σ) (relas_ : Casts σ bald_elf_abi.Rela.Insts.BytemuckPodPod 24 RelaOf) (ids_ : Ids σ) {par storage options} {nm : Str} {d : Slice Std.U8} {f}
+/-- The contents phase needs no foreign calls when the reference rules out all rewrite triggers. -/
+theorem object_returns_of_sections [QuietTables σ] [QuietClasses σ] (layouts : Layouts σ) (relas_ : Casts σ bald_elf_abi.Rela.Insts.BytemuckPodPod 24 RelaOf) (ids_ : Ids σ) {par storage options} {nm : Str} {d : Slice Std.U8} {f}
     (gnu : options.lld = false) (gnu_ : bald_input_storage.LinkStorage.lld_input_validation (σ := σ) storage = ok false)
     (short : d.val.length < 4294967295) (roomy : d.val.length * d.val.length ≤ Std.Usize.max)
     (full : ∀ {hs t r c}, Asked options hs t r → r.tables = some c →
       (t.symbols.val.drop t.first_global.val).length ≤ c.globals.val.length)
-    (ok_ : readInfoAs 8 1 (bytes d.val) = .ok f) (unmarked : Relr.Elf.bytes (bytes d.val) 15 ≠ 1) :
+    (ok_ : readInfoAs 8 1 (bytes d.val) = .ok f) (unmarked : Relr.Elf.bytes (bytes d.val) 15 ≠ 1)
+    (contents : QuietContents σ ∨ plainSections (bytes d.val) f = true) :
     Returns (object_file (σ := σ) par storage nm d options) := by
   obtain ⟨head,chosen,inside⟩ := header_of ok_
   have tables := LinkObjects.tables ok_
@@ -320,7 +320,12 @@ theorem object_returns [QuietTables σ] [QuietClasses σ] [QuietContents σ] (la
     case inr => dsimp only; called
     go sf _f by called
     go i1 _i by exact ParseReturns.cell (by simp [bald_elf_types.EI_WIDENED_ELF32])
-    go r _r by exact contents_returns
+    go r _r by
+      rcases contents with quiet | clear
+      · exact contents_returns
+      · rw [ParsePlain.bypass]
+        · exact value
+        · exact ParsePlain.scan_plain gnu headers tables one clear scan_
     go cf go_ by called
     obtain ⟨dec,rfl,rfl⟩ | ⟨e,rfl,rfl⟩ := branched.mp go_
     case inr => dsimp only; called
@@ -394,6 +399,18 @@ theorem object_returns [QuietTables σ] [QuietClasses σ] [QuietContents σ] (la
     go _x _y by called
     go i3 _i by exact ParseReturns.cell (by simp [bald_elf_types.EI_TRANSCODED_MSB])
     through
+
+/-- In GNU mode the parser returns for every file that the reference reads and that has no mark of a file converted from ELF32: it does not panic and it
+ends. `Quiet`, `QuietTables`, `QuietClasses`
+and `QuietContents` assume the same of the functions outside the translation. -/
+theorem object_returns [QuietTables σ] [QuietClasses σ] [QuietContents σ] (layouts : Layouts σ) (relas_ : Casts σ bald_elf_abi.Rela.Insts.BytemuckPodPod 24 RelaOf) (ids_ : Ids σ) {par storage options} {nm : Str} {d : Slice Std.U8} {f}
+    (gnu : options.lld = false) (gnu_ : bald_input_storage.LinkStorage.lld_input_validation (σ := σ) storage = ok false)
+    (short : d.val.length < 4294967295) (roomy : d.val.length * d.val.length ≤ Std.Usize.max)
+    (full : ∀ {hs t r c}, Asked options hs t r → r.tables = some c →
+      (t.symbols.val.drop t.first_global.val).length ≤ c.globals.val.length)
+    (ok_ : readInfoAs 8 1 (bytes d.val) = .ok f) (unmarked : Relr.Elf.bytes (bytes d.val) 15 ≠ 1) :
+    Returns (object_file (σ := σ) par storage nm d options) :=
+  object_returns_of_sections layouts relas_ ids_ gnu gnu_ short roomy full ok_ unmarked (.inl inferInstance)
 
 #print axioms object_returns
 end bald_input_parse
