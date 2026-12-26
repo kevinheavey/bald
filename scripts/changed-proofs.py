@@ -9,7 +9,8 @@
 --union wraps that array as reports and adds the candidate tree and a union keyed by standalone
 root and suite command. Values identify full baseline commits. A suite with any required hit
 needs one run. Review possible hits and unknowns even when no required check is listed.
-Read reports for catalog checks, baseline-specific comparisons, probes and other warnings.
+Unknowns include changed verification/aeneas/**/*.lean paths outside the required catalog
+and suite inputs for each baseline. Read reports for catalog checks, baseline-specific comparisons, probes and other warnings.
 With --copied the union covers only copied functions, grouped by recovery command.
 This is an impact estimate, never evidence that a check passed. Use --staged to pin the tree.
 --staged reads the index alone, including for a single REV. It ignores unstaged and untracked edits.
@@ -284,6 +285,7 @@ class Modules(dict):
         super().__init__()
         self.imports = {}
         self.paths = {}
+        self.standalone_users = None
 
     def imported(self, path):
         if path not in self.imports:
@@ -326,12 +328,24 @@ def closure(names, known):
 
 def dependents(files, known):
     """The modules right in `verification` that import one of these files, and that no other such module imports."""
-    users = {path: known.imported(path) for paths in known.values() for path in paths if path.parent == PROOFS[-1]}
-    reached = {path for path in users if path.relative_to(ROOT).as_posix() in files}
-    while more := {path for path, others in users.items() if path not in reached and reached & {*others}}:
-        reached |= more
-    below = {other for path in reached for other in users[path]}
-    return sorted(path.stem for path in reached - below)
+    if known.standalone_users is None:
+        users = {}
+        for paths in known.values():
+            for path in paths:
+                if path.parent == PROOFS[-1]:
+                    users.setdefault(path, set())
+                    for other in known.imported(path):
+                        users.setdefault(other, set()).add(path)
+        known.standalone_users = users
+    users = known.standalone_users
+    todo = [ROOT / path for path in files if re.fullmatch(r"verification/[^/]+\.lean", path)]
+    reached = set()
+    while todo:
+        path = todo.pop()
+        if path in users and path not in reached:
+            reached.add(path)
+            todo.extend(users[path])
+    return sorted(path.stem for path in reached if not users[path])
 
 
 def braces(word):
@@ -569,8 +583,15 @@ def report(rev, fork, scan, quotes, union=None):
         scan.rust = Rust(scan.depends)
     shown = Shown(change, scan.depends, scan.rust)
 
+    # Only direct hits select a required check. Keep the full inputs before
+    # show() abbreviates the reasons, separate from standalone root walks.
+    covered = set()
+
     def reasons(read, files):
-        return sorted(read & change.code) + sorted(files & change.files)
+        hits = files & change.files
+        if union and hits:
+            covered.update(hits)
+        return sorted(read & change.code) + sorted(hits)
 
     def show(why):
         return ", ".join(why[:4]) + (f" and {len(why) - 4} more" if len(why) > 4 else "")
@@ -612,6 +633,12 @@ def report(rev, fork, scan, quotes, union=None):
         standalone = {path for path in change.files if re.fullmatch(r"verification/[^/]+\.lean", path)}
         if missing := standalone - closure(roots, scan.known):
             union.unknowns.setdefault(rev, []).extend(sorted(missing))
+        # A suite may still mention a deleted file by its literal path.
+        missing = sorted(path for path in change.files
+                         if path.startswith("verification/aeneas/") and path.endswith(".lean")
+                         and (path not in covered or not (ROOT / path).is_file()))
+        if missing:
+            union.unknowns.setdefault(rev, []).extend(missing)
     if roots:
         print("\nThese modules of verification/ import one that changed, some through others. Compile them without the catalogs:",
               f"  {' '.join(roots)}", "", f"  (cd verification && LEAN_PATH=$(mktemp -d) python3 ../scripts/compile-lean.py --deps {' '.join(roots)})", sep="\n")
