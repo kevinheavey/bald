@@ -3,5 +3,6 @@
 output-retain stat stamp
 output-retain stamp metadata_stamp
 output-retain intact intact
-output-retain readSaved intact::{impl * for *::intact::{closure}<*}::call_once
-output-retain compare intact::{closure}::{impl * for *::{closure}<*}::call_once
+output-retain checkSeal intact::{impl * for *::intact::{closure}<*}::call_once
+output-retain readSaved sealed
+output-retain compare sealed::{impl * for *::sealed::{closure}<*}::call_once
