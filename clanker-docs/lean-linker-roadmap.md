@@ -1795,6 +1795,10 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [HistoryStores](../verification/aeneas/IncrementalElfHistoryStores.lean) carries an ordered history of patches and full fallbacks through persisted images under the stated static and fresh obligations. [The cases](../verification/aeneas/IncrementalElfHistoryStoresCases.lean) repeat a revision, recover from a damaged seal and reject stale bytes.
 
+[DriverDirectChoosePair](../verification/DriverDirectChoosePair.lean) checks the direct selection report and rejects a wrong provider. [DriverRegularKeepPair](../verification/DriverRegularKeepPair.lean) recovers the keep mask and live uses. [DriverFieldRangeControls](../verification/DriverFieldRangeControls.lean) checks signed PC32 writeback at both limits and outside the range.
+
+[DriverGuardBoundCases](../verification/DriverGuardBoundCases.lean) derives the raw inputs and cold disk guards for three snapshots. [DriverMissRefuseTracePair](../verification/DriverMissRefuseTracePair.lean) reaches the undefined check with a live missing use. [DriverPairRefuseTraceModel](../verification/DriverPairRefuseTraceModel.lean) executes duplicate binding refusal and checks permissive and ordinary successes.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
