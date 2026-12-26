@@ -12,6 +12,7 @@ use bald_macho_core::{Def, OutSec};
 use bald_macho_ids::OutputSectionId;
 use bald_macho_name_map::NameMap;
 use bald_macho_names::NameId;
+use bald_macho_section_renames::by_name::{ByName, own_names};
 use bald_macho_types::{S_REGULAR, S_THREAD_LOCAL_ZEROFILL, S_ZEROFILL};
 
 /// A referenced section bound, defined once layout has placed the section.
@@ -50,14 +51,15 @@ impl Boundaries {
         header: &bald_macho_core::HeaderOptions,
     ) -> anyhow::Result<()> {
         let routing = bald_macho_section_renames::Routing::new(header)?;
+        let mut by_name = ByName::default();
         for (name, segment, section, end) in self.deferred.drain(..) {
             // Route the requested name as `bind` does; a synthetic section
             // may still await its __DATA_CONST classification, so compare
             // classified names on both sides.
             let wanted =
                 if routing.active() { routing.input(&segment, &section) } else { routing.unrouted(&segment, &section) };
-            let index = (out_secs.iter())
-                .position(|out| routing.unrouted(&out.segname, &out.sectname) == wanted)
+            let index = by_name
+                .find(out_secs, |out| routing.unrouted(&out.segname, &out.sectname), wanted)
                 .unwrap_or_else(|| {
                     out_secs.push(crate::section(wanted.0, wanted.1, S_REGULAR, 0, 0));
                     out_secs.len() - 1
@@ -120,6 +122,7 @@ pub fn plan(
     routing: &bald_macho_section_renames::Routing<'_>,
 ) -> anyhow::Result<Boundaries> {
     let mut boundaries = Boundaries::default();
+    let mut by_name = ByName::default();
     for &(name, bytes) in candidates {
         if globals.contains_key(&name) {
             continue;
@@ -148,13 +151,13 @@ pub fn plan(
                 ("__TEXT", "__stubs" | "__unwind_info" | "__objc_stubs" | "__objc_methname")
                     | ("__DATA" | "__DATA_CONST", "__got" | "__thread_ptrs" | "__objc_selrefs")
             ))
-            && !out_secs.iter().any(|out| out.segname == segment && out.sectname == section)
+            && by_name.find(out_secs, own_names, (segment, section)).is_none()
         {
             globals.insert(name, Def::Common { addr: 0 });
             boundaries.deferred.push((name, segment.to_owned(), section.to_owned(), end));
             continue;
         }
-        let boundary = SectionBoundary::bind(name, segment, section, end, out_secs, routing);
+        let boundary = SectionBoundary::bind(name, (segment, section, end), out_secs, &mut by_name, routing);
         globals.insert(name, Def::Common { addr: 0 });
         boundaries.sections.push(boundary);
     }
@@ -192,10 +195,9 @@ impl SectionBoundary {
     #[inline(always)]
     fn bind(
         name: NameId,
-        segment: &str,
-        section: &str,
-        end: bool,
+        (segment, section, end): (&str, &str, bool),
         out_secs: &mut Vec<OutSec>,
+        by_name: &mut ByName,
         routing: &bald_macho_section_renames::Routing<'_>,
     ) -> Self {
         // Output sections already carry their routed names: `__DATA,__const`
@@ -205,18 +207,17 @@ impl SectionBoundary {
         // section beside the real one and resolve to that.
         let (segment, section) =
             if routing.active() { routing.input(segment, section) } else { routing.unrouted(segment, section) };
-        let index =
-            out_secs.iter().position(|out| out.segname == segment && out.sectname == section).unwrap_or_else(|| {
-                let kind = match section {
-                    "__common" | "__bss" => S_ZEROFILL,
-                    "__thread_bss" => S_THREAD_LOCAL_ZEROFILL,
-                    _ => S_REGULAR,
-                };
-                let mut output = output_section(segment, section, kind, 0, 0);
-                output.zerofill = matches!(kind, S_ZEROFILL | S_THREAD_LOCAL_ZEROFILL);
-                out_secs.push(output);
-                out_secs.len() - 1
-            });
+        let index = by_name.find(out_secs, own_names, (segment, section)).unwrap_or_else(|| {
+            let kind = match section {
+                "__common" | "__bss" => S_ZEROFILL,
+                "__thread_bss" => S_THREAD_LOCAL_ZEROFILL,
+                _ => S_REGULAR,
+            };
+            let mut output = output_section(segment, section, kind, 0, 0);
+            output.zerofill = matches!(kind, S_ZEROFILL | S_THREAD_LOCAL_ZEROFILL);
+            out_secs.push(output);
+            out_secs.len() - 1
+        });
         Self { name, section: OutputSectionId::from_usize_unchecked(index), end }
     }
 
