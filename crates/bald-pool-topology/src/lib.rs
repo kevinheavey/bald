@@ -211,31 +211,34 @@ impl TopologySnapshot {
         None
     }
 
-    /// Run the whole link on one last-level-cache domain (see [`bald_cache_domain::largest`]) while the host
-    /// is otherwise idle: on a Ryzen 9 7950X3D, its 96 MB-cache CCD with SMT linked rustc's driver 7% faster,
-    /// mid-sized Rust and C++ links 7-12%, small ones 3-13%. A busy host keeps both dies for the links running
-    /// beside this one; an earlier link's teardown does not make it busy (`bald_exiting`). A host too busy for
-    /// all allowed CPUs is too busy for any domain: check that before reading the cache topology (three sysfs
-    /// files per domain, ~10 us each). Call before creating workers, which inherit the calling thread's mask.
+    /// Place workers before spawning them. Sharing the 96 MiB L3 on an
+    /// idle 7950X3D sped up rustc's driver by 7% and smaller links by 3–13%.
     pub fn prefer_cache_domain() {
         #[cfg(target_os = "linux")]
+        Self::prefer_cache_domain_for_workers(0);
+    }
+
+    /// A fixed pool must fit on distinct cores. Zero lets placement precede sizing.
+    #[cfg(target_os = "linux")]
+    pub fn prefer_cache_domain_for_workers(workers: usize) {
         if !bald_execution::embedded()
-            && performance_cpu_mask().is_none()
             && let Some(current) = CpuMask::current()
+            && (workers == 0 || bald_cache_domain::spans_caches(mask_cpus().filter(|&cpu| current.contains(cpu))))
+            && (workers <= current.count() / 4 || logical_per_core(&current) == NonZeroUsize::MIN)
+            && performance_cpu_mask().is_none()
             && let leaving = bald_exiting::tearing_down().unwrap_or(0)
             && bald_cache_domain::quiet(current.count() / 4 + leaving)
             && let Some(domain) = largest_cache(&current)
+            // With fewer than two CPUs per worker, verify the chosen domain’s sibling lists.
+            && (workers <= domain.count() / 2
+                || distinct_core_mask(&domain, workers, thread_siblings).is_some_and(|cores| cores.count() == workers))
             && bald_cache_domain::quiet(domain.count() / 4 + leaving)
         {
             domain.set_all_threads();
         }
     }
 
-    /// Narrow every thread to the placement the output write prefers, if
-    /// [`Self::prefer_distinct_physical_cores_for_output`] deferred one.
-    /// Otherwise an output of [`SINGLE_CACHE_OUTPUT`] bytes or more is written
-    /// on one last-level-cache domain (see [`bald_cache_domain::largest`]).
-    /// Threads created afterwards inherit it from their creator.
+    /// Apply any deferred mask, or share one L3 for outputs of at least [`SINGLE_CACHE_OUTPUT`] bytes.
     pub fn enter_output_placement(output_bytes: u64) {
         #[cfg(target_os = "linux")]
         if bald_execution::embedded() {
@@ -534,13 +537,10 @@ pub fn parse_cpu_list(input: &str) -> Option<CpuMask> {
     (count != 0).then_some(mask)
 }
 
-/// Output size from which the write runs on one last-level-cache domain.
-/// Every first store to a page of a fresh ext4 output takes the file's
-/// page-cache and buffer locks; spinning on them from two CCDs of a Ryzen 9
-/// 7950X3D bounced each lock between dies. Writing on the 96 MB-cache CCD
-/// (with SMT) took mold's debug link from 221 to 175 ms (-22%), 4.7 MB
-/// outputs 10%, Zed's debug link 1.2%; Bevy's dylib and rustc's driver were
-/// unchanged, and below about 1 MB re-pinning cost more than it saved.
+/// The first stores to a fresh ext4 file contend on page-cache and buffer
+/// locks. Writing on one 7950X3D die cut mold debug from 221 to 175 ms,
+/// 4.7 MB outputs by 10% and Zed debug by 1.2%. Bevy and rustc were
+/// unchanged. Below about 1 MB, moving the threads cost more than it saved.
 pub const SINGLE_CACHE_OUTPUT: u64 = 4 << 20;
 
 /// [`bald_cache_domain::largest`] of `current`, as a mask.

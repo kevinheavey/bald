@@ -1823,7 +1823,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-estimate"
-version = "9.1.0"
+version = "9.2.0"
 dependencies = [
  "bald-ar",
  "bald-args-common",
@@ -5598,7 +5598,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pool"
-version = "19.1.0"
+version = "20.0.0"
 dependencies = [
  "bald-args-common",
  "bald-bumpalloc",

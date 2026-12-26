@@ -18,9 +18,14 @@ def main : IO Unit := do
     (fun b => b 0)
     [(11, "::put_at", true), (10, "_0 = copy _4", false)]
     { entry := 6, iteration := true } [7]
-  require fn_intact [(0, "const false"), (2, "::stamp"), (3, "::is_some_and")]
+  require fn_intact [(0, "const false"), (2, "::metadata"), (3, "::is_ok_and")]
   decisions "stamp check enabled" fn_intact 1 (fun b => [(0, bit (b 0))])
-    (fun b => !b 0) [(1, "const true", false), (3, "::is_some_and", true)] {} [0]
-  require fn_readSaved [(0, "::stamp_path"), (2, "::read_regular"), (3, "::is_ok_and")]
-  require fn_compare [(0, "::eq"), (0, "Global, 40usize")]
+    (fun b => !b 0) [(1, "const true", false), (3, "::is_ok_and", true)] {} [0]
+  require fn_checkSeal [(0, "::sealed")]
+  require fn_readSaved [(0, "::is_file")]
+  sequences "only read stamps for regular files" fn_readSaved 1 (fun b => [(1, bit (b 0))])
+    (fun b => if b 0 then ["path", "read", "compare"] else ["reject"])
+    [(2, "::stamp_path", "path"), (4, "::read_regular", "read"),
+     (5, "::is_ok_and", "compare"), (12, "const false", "reject")] {} [1]
+  require fn_compare [(0, "::metadata_stamp"), (1, "::eq"), (1, "Global, 40usize")]
   IO.println "Checked Linux cache stamp lookup, iteration and byte comparison."

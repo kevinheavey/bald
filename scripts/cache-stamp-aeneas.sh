@@ -32,5 +32,5 @@ mod bald_input_cache_io {
     pub fn read_regular<'a>(p: &Result<&'a [u8], ()>) -> Result<&'a [u8], ()> { *p }
 }
 RS
-sed -n '/^fn stamp(/,/^}$/p; /^fn intact(/,/^}$/p' "$root/crates/bald-output-retain/src/lib.rs" |
+sed -n '/^fn stamp(/,/^}$/p; /^fn intact(/,/^}$/p; /^fn sealed(/,/^}$/p' "$root/crates/bald-output-retain/src/lib.rs" |
     sed 's/std::fs::metadata(/metadata(/g;s/std::fs::Metadata/bald_input_name::Metadata/g'

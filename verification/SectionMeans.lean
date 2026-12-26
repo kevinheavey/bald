@@ -9,6 +9,13 @@ variable {c : Case} {base file : Nat} {d : Contribution}
 /-- Such a relocation sets the start from which offsets in the block count. -/
 def anchors (c : Case) (file : Nat) (r : Reloc) : Bool := r.code == 20 || [34,45].contains r.code && c.label (c.link.key file r.symbol) == Case.moduleBase
 
+/-- In an executable without explicit anchors, use the origin inferred from
+the section's standalone DTPOFF relocations, just as in `Case.starts`. -/
+def origin (c : Case) (base file : Nat) (d : Contribution) (start : Option Nat) : Option Nat :=
+  if ((List.range d.relocs.size).filter fun n => anchors c file d.relocs[n]!).isEmpty && !c.shared then
+    Compare.standaloneBlock c.view c.bytes c.link base file d
+  else start
+
 /-- The relocation is right, and the bytes that it can change are `change`. `start` is where offsets in the block count from, `joins` says whether the next relocation belongs to
 this one, and `keeps` for which names descriptors are still there. -/
 def Good (c : Case) (base file : Nat) (d : Contribution) (start : Option Nat) (keeps : Key → Bool) (r : Reloc) (next : Option Reloc) (joins : Bool) (change : Case.Change) : Prop :=
@@ -61,46 +68,58 @@ theorem collected {κ : Type} {joins : Nat → Bool} {what : Nat → Case.Change
 theorem walk {start : Option Nat} {keeps : Key → Bool} {joins : Nat → Bool} {what : Nat → Case.Change} (starts : ∀ n < d.relocs.size, anchors c file d.relocs[n]! = true →
       ∃ t, c.access base file d d.relocs[n]! d.relocs[n+1]? none = some t ∧ t.start = start)
     (alone : (∀ n < d.relocs.size, anchors c file d.relocs[n]! = false) → start = none)
-    (good : ∀ n < d.relocs.size, taken joins n = false → Good c base file d start keeps d.relocs[n]! d.relocs[n+1]? (joins n) (what n))
+    (good : ∀ n < d.relocs.size, taken joins n = false → Good c base file d (origin c base file d start) keeps d.relocs[n]! d.relocs[n+1]? (joins n) (what n))
     (once : ∀ n, taken joins n = true → joins n = false) :
     c.changes base file d = some (list joins what 0 d.relocs.size) := by
-  unfold Case.changes
-  extract_lets rs marks
+  let rs := d.relocs
+  let indices := (List.range rs.size).filter fun n => anchors c file rs[n]!
   have size : rs.size = d.relocs.size := rfl
-  have found : ((List.range rs.size).filter fun n => marks rs[n]!).mapM (fun n => (c.access base file d rs[n]! rs[n+1]? none).map (·.start)) =
-      some (((List.range rs.size).filter fun n => marks rs[n]!).map fun _ => start) := by
+  have found : indices.mapM (fun n => (c.access base file d rs[n]! rs[n+1]? none).map (·.start)) =
+      some (indices.map fun _ => start) := by
     refine mapM_same _ fun n mem => ?_
     obtain ⟨lt,mark⟩ := List.mem_filter.mp mem
     obtain ⟨t,is,same⟩ := starts n (List.mem_range.mp lt) mark
     rw [is,Option.map_some,same]
-  have first : (((List.range rs.size).filter fun n => marks rs[n]!).map fun _ => start).headD none = start := by
-    cases h : (List.range rs.size).filter fun n => marks rs[n]! with
-    | cons => rfl
+  have ready : ∃ values, c.starts base file d = some values ∧
+      values.headD none = origin c base file d start ∧ (values.all (· == values.headD none)) = true := by
+    unfold Case.starts
+    dsimp only
+    unfold indices rs anchors at found
+    rw [found]
+    unfold origin anchors
+    cases h : indices with
     | nil =>
-      refine (alone fun n lt => ?_).symm
-      have := List.filter_eq_nil_iff.mp h n (List.mem_range.mpr lt)
-      exact Bool.eq_false_iff.mpr this
-  have same : ((((List.range rs.size).filter fun n => marks rs[n]!).map fun _ => start).all (· == start)) = true := by simp
-  rw [found]
-  simp only [Option.bind_eq_bind,Option.bind_some,first,same,guard,ite_true,Option.pure_def]
+      have empty := alone fun n lt => Bool.eq_false_iff.mpr (List.filter_eq_nil_iff.mp h n (List.mem_range.mpr lt))
+      unfold indices rs anchors at h
+      rw [h,empty]
+      cases c.shared <;> cases Compare.standaloneBlock c.view c.bytes c.link base file d <;> simp
+    | cons n ns =>
+      unfold indices rs anchors at h
+      rw [h]
+      simp
+  obtain ⟨values,listed,first,same⟩ := ready
+  unfold Case.changes
+  rw [listed]
+  simp only [Option.bind_eq_bind,Option.bind_some,same,guard,ite_true,Option.pure_def]
+  rw [first]
   rw [Std.Legacy.Range.forIn_eq_forIn_range']
   have range : [:rs.size].size = d.relocs.size := by simp [Std.Legacy.Range.size,size]
   rw [range]
   refine collected (joins := joins) (what := what) (fun k : HashMap Key Bool => ∀ x, k.getD x (keeps x) = keeps x) _ _ (fun _ => HashMap.getD_empty) fun n lt out k all => ?_
   cases skip : taken joins n
-  case true => exact ⟨k,all,by simp [once n skip]; rfl⟩
+  case true => exact ⟨k,all,by simp [once n skip]⟩
   have good := good n lt skip
   unfold Good at good
-  have quiet : (X86.marker rs[n]!.code && rs[n]!.code != 35) = false := by unfold X86.marker; cases h : rs[n]!.code == 35 <;> simp [bne,h]
+  have quiet : (X86.marker d.relocs[n]!.code && d.relocs[n]!.code != 35) = false := by unfold X86.marker; cases h : d.relocs[n]!.code == 35 <;> simp [bne,h]
   simp only [Bool.false_eq_true,ite_false,quiet]
   cases thread : Case.threadCode rs[n]!.code
   · rw [show Case.threadCode d.relocs[n]!.code = false from thread] at good
     obtain ⟨apart,rule,known,right⟩ := good
     refine ⟨k,all,?_⟩
-    simp only [Bool.false_eq_true,ite_false,rs,known,right,Option.bind_some,apart]
+    simp only [Bool.false_eq_true,ite_false,known,right,Option.bind_some,apart]
   · rw [show Case.threadCode d.relocs[n]!.code = true from thread] at good
     obtain ⟨t,right,ok,change,apart,kind⟩ := good
-    simp only [ite_true,rs,right,ok,change,apart,Option.bind_some]
+    simp only [ite_true,right,ok,change,apart,Option.bind_some]
     rcases kind with kind | kind <;> simp only [kind]
     · exact ⟨k,all,rfl⟩
     · refine ⟨k.insert (c.link.key file d.relocs[n]!.symbol) (keeps (c.link.key file d.relocs[n]!.symbol)),fun x => ?_,?_⟩
@@ -206,7 +225,7 @@ theorem holds {i p : Nat} {start : Option Nat} {keeps : Key → Bool} {joins : N
     (starts : ∀ n < (c.data i).relocs.size, anchors c c.program.atoms[i]!.file (c.data i).relocs[n]! = true →
       ∃ t, c.access base c.program.atoms[i]!.file (c.data i) (c.data i).relocs[n]! (c.data i).relocs[n+1]? none = some t ∧ t.start = start)
     (alone : (∀ n < (c.data i).relocs.size, anchors c c.program.atoms[i]!.file (c.data i).relocs[n]! = false) → start = none)
-    (good : ∀ n < (c.data i).relocs.size, taken joins n = false → Good c base c.program.atoms[i]!.file (c.data i) start keeps (c.data i).relocs[n]! (c.data i).relocs[n+1]? (joins n) (what n))
+    (good : ∀ n < (c.data i).relocs.size, taken joins n = false → Good c base c.program.atoms[i]!.file (c.data i) (origin c base c.program.atoms[i]!.file (c.data i) start) keeps (c.data i).relocs[n]! (c.data i).relocs[n+1]? (joins n) (what n))
     (once : ∀ n, taken joins n = true → joins n = false)
     (same : ∀ q < (c.data i).size, Covered (list joins what 0 (c.data i).relocs.size) q ∨ Relr.Elf.bytes c.bytes (p+q) = Relr.Elf.bytes (c.data i).data q)
     (loader : ∀ w ∈ c.view.writes c.bytes, w.1+w.2 ≤ base ∨ base+(c.data i).size ≤ w.1 ∨

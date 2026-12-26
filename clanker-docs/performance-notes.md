@@ -310,6 +310,37 @@ either version over 192 pairs. With CPUs 0–15, a physical core per CPU
 across both dies, the 25k case took 7.52 and 7.72 ms. That mask misses
 the 24-CPU placement cutoff.
 
+### Sixteen CPUs can span two caches
+
+On the same host, CPUs 0–15 are sixteen physical cores across two
+dies. CPUs 0–7,16–23 are eight cores with SMT on one die. A fixed
+pool of eight workers can share an L3 on either mask. Only the first
+needs a placement.
+
+Allow the same small dynamic links to try placement from 16 usable
+CPUs. Check the first CPU's shared list before reading the rest of the
+cache topology. If the pool needs more than a quarter of the allowed
+CPUs, skip the full probe when the first core already shows SMT in the
+mask. Where the chosen domain has fewer than two CPUs per worker,
+verify that there are enough distinct cores from the sibling lists.
+This keeps an eight-worker link on both dies when only four cores
+and their siblings are available per die.
+
+Median ms over 96 pairs on CPUs 0–15, same settings as above. Both
+versions include the mixed-input change.
+
+| Pomar input | Workers | Elapsed before | After | CPU before | After |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Stock 50k | 4 | 6.92 | 5.05 | 18.24 | 13.74 |
+| Language server | 4 | 7.94 | 5.85 | 21.80 | 16.72 |
+| All groups 25k | 8 | 7.76 | 5.51 | 36.34 | 25.25 |
+| All groups 100k | 8 | 10.03 | 8.93 | 48.80 | 43.48 |
+
+Across 108 builds per linker, the language server took 20.94 and
+19.93 ms. On CPUs 0–7,16–23 the extra check took the standalone link
+from 5.53 to 5.60 ms. The full build took 19.27 and 19.37 ms, within
+run-to-run variation. With CPUs 0–7, the link took 5.55 ms either way.
+
 ### One large code section
 
 Pomar distributes its functions across objects. As a separate experiment,

@@ -27,6 +27,21 @@ pub fn largest(current: &[usize], mut l3: impl FnMut(usize) -> Option<(Vec<usize
     (domains > 1 && 2 * domain.len() >= current.len()).then_some(domain)
 }
 
+fn shared_cpus(cpu: usize) -> Option<Vec<usize>> {
+    cpu_list(&cpu_file(cpu, "cache/index3/shared_cpu_list")?)
+}
+
+/// Check one shared CPU list before probing any more topology or load files.
+pub fn spans_caches(current: impl Iterator<Item = usize>) -> bool {
+    spans(current, shared_cpus)
+}
+
+fn spans(mut current: impl Iterator<Item = usize>, shared: impl FnOnce(usize) -> Option<Vec<usize>>) -> bool {
+    let Some(first) = current.next() else { return false };
+    let Some(domain) = shared(first) else { return false };
+    domain.contains(&first) && current.any(|cpu| !domain.contains(&cpu))
+}
+
 /// `cpu`'s level-3 cache domain and its size in KiB, from sysfs.
 pub fn l3(cpu: usize) -> Option<(Vec<usize>, u64)> {
     let read = |file: &str| cpu_file(cpu, &format!("cache/index3/{file}"));
@@ -34,7 +49,7 @@ pub fn l3(cpu: usize) -> Option<(Vec<usize>, u64)> {
         return None;
     }
     let kib = read("size")?.trim().strip_suffix('K')?.parse().ok()?;
-    Some((cpu_list(&read("shared_cpu_list")?)?, kib))
+    Some((shared_cpus(cpu)?, kib))
 }
 
 /// `file` under `/sys/devices/system/cpu/cpu{cpu}/`, read once per process:
@@ -76,7 +91,20 @@ pub fn cpu_list(text: &str) -> Option<Vec<usize>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{cpu_list, largest};
+    use super::{cpu_list, largest, spans};
+
+    #[test]
+    fn one_cache_probe_rules_out_a_subset_or_missing_topology() {
+        let domain = |cpu| {
+            assert_eq!(cpu, 3);
+            cpu_list("0-7,16-23")
+        };
+        assert!(!spans([].into_iter(), |_| unreachable!()));
+        assert!(!spans([3, 5, 16, 23].into_iter(), domain));
+        assert!(spans([3, 5, 15, 23].into_iter(), domain));
+        assert!(!spans([3, 9].into_iter(), |_| None));
+        assert!(!spans([3, 9].into_iter(), |_| cpu_list("0-2")));
+    }
 
     #[test]
     fn output_writes_on_the_largest_cache_domain_holding_half_the_cpus() {

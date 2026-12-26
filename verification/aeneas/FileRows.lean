@@ -192,7 +192,9 @@ theorem writes_some {v : View} {b : ByteArray} (machine : v.machine = .x86) {e :
   unfold View.written
   rw [machine]
   cases h : Machine.x86.request e.code with
-  | none => exact (by decide : 0 < Machine.word .x86)
+  | none =>
+    change 0 < (if Machine.x86 == .x86 && e.code == 32 then 4 else Machine.word .x86)
+    split <;> decide
   | some r =>
     have wide : 0 < Machine.written .x86 r := by cases r <;> decide
     cases r <;> try exact wide
