@@ -16,6 +16,7 @@ use bald_par::Par;
 use bald_parallel_write::UninitVec;
 use rayon::prelude::*;
 use std::num::{NonZeroU32, NonZeroU64};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Copy one complete section, sharing large transfers between workers.
 /// A partial link can leave hundreds of MiB in a single relocation table.
@@ -122,17 +123,21 @@ pub fn build_jobs<'link, const RECORD: bool>(
     layout: JobLayout<'_, 'link>,
     in_place_cursors: bool,
 ) -> Result<(Vec<Job>, Vec<JobSpan>)> {
-    build_jobs_in::<RECORD>(par, storage, cache_session, files, layout, in_place_cursors)
+    build_jobs_with_coverage::<RECORD>(par, storage, cache_session, files, layout, in_place_cursors)
+        .map(|(jobs, spans, _)| (jobs, spans))
 }
 
-fn build_jobs_in<'link, const RECORD: bool>(
+/// As [`build_jobs`], also reporting whether the table accounts for
+/// nonempty inputs in ordinary file-backed code sections. The gap writer
+/// checks the output section types and excludes relaxation separately.
+pub fn build_jobs_with_coverage<'link, const RECORD: bool>(
     par: &Par,
     storage: &'link LinkStorage,
     cache_session: cache::CacheRecorder<'_>,
     files: &[FileRef<'link>],
     layout: JobLayout<'_, 'link>,
     in_place_cursors: bool,
-) -> Result<(Vec<Job>, Vec<JobSpan>)> {
+) -> Result<(Vec<Job>, Vec<JobSpan>, bool)> {
     let nsec = layout.outsecs.len();
     let starts_len = check_job_tables(files, layout)?;
     let record = RECORD && cache_session.is_enabled();
@@ -140,8 +145,10 @@ fn build_jobs_in<'link, const RECORD: bool>(
     // hundreds of gigabytes while almost every entry is zero.
     if nsec > 256 && starts_len > 1 << 20 {
         let validated = validate_job_inputs(par, files, layout)?;
-        return Ok(build_sparse_jobs(par, cache_session, files, layout, validated, record));
+        let (jobs, spans) = build_sparse_jobs(par, cache_session, files, layout, validated, record);
+        return Ok((jobs, spans, false));
     }
+    let missing_code = AtomicBool::new(layout.only.is_some());
     // Stage 1: per-file job lists (section order) + per-output-section counts.
     // Stage 1 also proves each job's ranges (`check_job`) on this same walk
     // instead of a separate pass over every section header.
@@ -169,14 +176,24 @@ fn build_jobs_in<'link, const RECORD: bool>(
             if record && shdr.sh_size == 0 {
                 file_jobs.push(SectionCopyRecord::unwritten(shndx));
             }
-            if shdr.sh_type == SHT_NOBITS
-                    || shdr.sh_size == 0
-                    // --icf: a folded placement aliases its representative's
-                    // range; the representative's job writes the bytes.
-                    || (!layout.icf_folded.is_empty()
-                        && layout
-                            .icf_folded
-                            .contains(&InputSectionId::from_usize_unchecked(file_idx, shndx)))
+            if shdr.sh_type == SHT_NOBITS {
+                // A NOBITS input can share a PROGBITS output with code.
+                // It occupies bytes without a copy job. Never pad over it.
+                if shdr.sh_size > 0
+                    && layout
+                        .outsecs
+                        .get(output_section.index())
+                        .is_some_and(|s| !s.is_nobits() && s.flags & bald_elf_types::SHF_EXECINSTR != 0)
+                {
+                    missing_code.store(true, Ordering::Relaxed);
+                }
+                continue;
+            }
+            // A folded placement aliases its representative's range.
+            // The representative's job writes the bytes.
+            if shdr.sh_size == 0
+                || (!layout.icf_folded.is_empty()
+                    && layout.icf_folded.contains(&InputSectionId::from_usize_unchecked(file_idx, shndx)))
             {
                 continue;
             }
@@ -309,7 +326,7 @@ fn build_jobs_in<'link, const RECORD: bool>(
     // SAFETY: the section/file prefix sums partition every slot below
     // `total_jobs`, and each staged job advances exactly one cursor.
     let jobs = unsafe { jobs.assume_init() };
-    Ok((jobs, spans))
+    Ok((jobs, spans, !missing_code.into_inner()))
 }
 
 /// Keep one record per real contribution when a dense prefix matrix is wasteful.

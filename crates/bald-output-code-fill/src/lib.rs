@@ -36,17 +36,73 @@ pub struct CodeFillLayout<'view, 'link> {
     pub script_writes: &'view [bald_layout_script_types::ScriptWrite],
 }
 
+impl CodeFillLayout<'_, '_> {
+    /// May ordered copy jobs own the gaps in their executable sections?
+    /// The caller also checks coverage of executable inputs. Keep the
+    /// general walk where a gap could split, a fill pattern could change
+    /// or a tail could need padding without a job to own it.
+    pub fn can_pad_with_jobs(&self, spans: impl Iterator<Item = OutputSectionId>) -> bool {
+        if self.image.incremental.uses_slots() || !self.deletions.is_empty() || stub_spans(self.stubs).next().is_some()
+        {
+            return false;
+        }
+        let code = |i: OutputSectionId| self.outsecs[i].flags & SHF_EXECINSTR != 0;
+        if self.linker_contents.iter().any(|&(i, _, _)| code(i))
+            || self.script_writes.iter().any(|write| code(write.out_sec))
+        {
+            return false;
+        }
+        simple_sections(self.outsecs, spans)
+    }
+}
+
+fn simple_sections(outsecs: &[OutputSection], spans: impl Iterator<Item = OutputSectionId>) -> bool {
+    let mut copied = vec![false; outsecs.len()];
+    for span in spans {
+        let Some(section) = outsecs.get(span.index()) else { return false };
+        if section.is_nobits() {
+            return false;
+        }
+        copied[span.index()] = true;
+    }
+    let mut ranges = Vec::new();
+    for (i, section) in outsecs.iter().enumerate() {
+        if section.is_nobits() || section.size == 0 {
+            continue;
+        }
+        // Empty inputs can still leave an entire section to pad. A section
+        // made solely by the linker has no such inputs and no copy job.
+        // JobGap can represent up to u32::MAX bytes on either side.
+        if section.flags & SHF_EXECINSTR != 0
+            && (section.inputs.merged()
+                || section.ignores_input_contents()
+                || section.flags & bald_elf_types::SHF_COMPRESSED != 0
+                || section.size > u64::from(u32::MAX)
+                || section.inputs.any() && !copied[i])
+        {
+            return false;
+        }
+        let Some(end) = section.offset.checked_add(section.size) else { return false };
+        ranges.push((section.offset, end));
+    }
+    // A script can nest one section in another. Let the usual gap walk
+    // exclude those bytes from their host.
+    ranges.sort_unstable();
+    ranges.windows(2).all(|pair| pair[0].1 <= pair[1].0)
+}
+
 /// Fill the padding between an executable section's contributions with
-/// no-ops, and under `--filler` the gaps between sections with its byte. A
-/// reused output already has the first: its copy jobs rewrite that padding.
+/// no-ops, and under `--filler` the gaps between sections with its byte.
+/// Reused outputs and some ordered writes fill code gaps while copying.
+/// Relaxed x86 tails still need their correction after a reused copy.
 pub fn write_code_fill(
     par: &Par,
     out: &mut ImageMut<'_>,
     files: &[FileRef],
     layout: CodeFillLayout<'_, '_>,
-    reused: bool,
+    copy_pads: bool,
 ) {
-    write_gaps(par, prepare(out, &layout), files, layout, reused);
+    write_gaps(par, prepare(out, &layout), files, layout, copy_pads);
 }
 
 /// On a fresh output, copy alongside executable gap writes. Neither branch gets
@@ -82,9 +138,15 @@ fn prepare<'a>(out: &'a mut ImageMut<'_>, layout: &CodeFillLayout<'_, '_>) -> Sh
     out.shared()
 }
 
-fn write_gaps(par: &Par, output: SharedMut<'_, u8>, files: &[FileRef], layout: CodeFillLayout<'_, '_>, reused: bool) {
+fn write_gaps(
+    par: &Par,
+    output: SharedMut<'_, u8>,
+    files: &[FileRef],
+    layout: CodeFillLayout<'_, '_>,
+    copy_pads: bool,
+) {
     let relaxed_x86 = layout.lld && layout.arch.is_x86_family() && !layout.deletions.is_empty();
-    if reused && !relaxed_x86 {
+    if copy_pads && !relaxed_x86 {
         return;
     }
     let exec: Vec<bool> =
@@ -578,6 +640,33 @@ mod tests {
             offset += size + 512;
         }
         outsecs
+    }
+
+    #[test]
+    fn only_ordinary_code_with_a_copy_job_can_own_its_padding() {
+        let text = OutputSectionId::from_usize_unchecked(0);
+        let mut outsecs = sections(&[37, 29, 17]);
+        outsecs[0].flags = bald_elf_types::SHF_EXECINSTR;
+        outsecs[0].inputs.add_ordinary();
+        // A synthetic PLT with no inputs needs no copy or padding.
+        outsecs[2].flags = bald_elf_types::SHF_EXECINSTR;
+        let eligible = |sections: &[OutputSection]| super::simple_sections(sections, [text].into_iter());
+        assert!(eligible(&outsecs));
+        assert!(!super::simple_sections(&outsecs, std::iter::empty()));
+        let rejects = |change: fn(&mut [OutputSection])| {
+            let mut sections = outsecs.clone();
+            change(&mut sections);
+            assert!(!eligible(&sections));
+        };
+        rejects(|s| s[0].inputs.add_merged());
+        rejects(|s| s[0].inputs.set_cleared(true));
+        rejects(|s| s[0].flags |= bald_elf_types::SHF_COMPRESSED);
+        rejects(|s| s[1].offset = s[0].offset + 3);
+        rejects(|s| s[2].inputs.add_ordinary());
+        outsecs[0].size = u64::from(u32::MAX);
+        assert!(eligible(&outsecs[..1]));
+        outsecs[0].size += 1;
+        assert!(!eligible(&outsecs[..1]));
     }
 
     #[test]

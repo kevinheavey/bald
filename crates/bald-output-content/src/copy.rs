@@ -8,7 +8,7 @@ use bald_input_cache_types::{SectionCopyRecord, SectionDeletion};
 use bald_input_types::{FileRef, InputSectionId, SectionId};
 use bald_layout_merge_types::{MergeWrite, MergeWriteGroup, OutputSection};
 use bald_output_apply_types::prefetch_job_source;
-use bald_output_apply_types::{Job, JobGap, JobSpan};
+use bald_output_apply_types::{Job, JobGap, JobSpan, OutputRange};
 use bald_output_bytes::copy_bytes;
 use bald_output_compare::Context;
 use bald_output_content_gate::{ChunkGate, EarlyDigest};
@@ -19,7 +19,7 @@ use bald_parallel_write::SharedMut;
 use rayon::prelude::*;
 enum CopyMode<'link> {
     Ordinary,
-    Reused(JobGap, Option<(Arch, bool)>),
+    Padded(JobGap, Option<(Arch, bool)>),
     Supplied(&'link [u8]),
 }
 struct JobWriter<'a, 'link> {
@@ -34,7 +34,7 @@ impl<'link> JobWriter<'_, 'link> {
     /// The job length must equal the section's byte length minus its deletions.
     /// Its output and gap ranges must be in bounds and disjoint from other jobs.
     /// A supplied source must be this job's unrelaxed section bytes.
-    /// A reused output's gaps are cleared, or given `code_fill`'s padding in
+    /// Gaps are cleared, or given `code_fill`'s padding in
     /// executable sections.
     unsafe fn run(&self, par: &Par, job: &Job, mode: CopyMode<'link>) {
         let object = self.context.files[job.section.file().index()];
@@ -43,7 +43,7 @@ impl<'link> JobWriter<'_, 'link> {
         // section anyway, not in a preflight pass over every cold header.
         let bytes = match mode {
             CopyMode::Supplied(source) => Ok(source),
-            CopyMode::Ordinary | CopyMode::Reused(..) => object.section_bytes(section_index),
+            CopyMode::Ordinary | CopyMode::Padded(..) => object.section_bytes(section_index),
         };
         let source = match bytes.and_then(|source| {
             let copied = (source.len() as u64).checked_sub(self.context.layout.deletions.total(job.section));
@@ -62,14 +62,14 @@ impl<'link> JobWriter<'_, 'link> {
             }
         };
         let range = match mode {
-            CopyMode::Reused(gap, _) => gap.padded_range(job.output),
+            CopyMode::Padded(gap, _) => gap.padded_range(job.output),
             CopyMode::Ordinary | CopyMode::Supplied(_) => job.output.start()..job.output.end(),
         };
         let start = range.start;
-        // SAFETY: the worker owns this job and, for reused outputs, its
+        // SAFETY: the worker owns this job and, in padded mode, its
         // validated gaps. The range is in bounds and disjoint from other jobs.
         let bytes = unsafe { self.output.range(range) };
-        let destination = if let CopyMode::Reused(gap, code) = mode {
+        let destination = if let CopyMode::Padded(gap, code) = mode {
             let fill = |range: &mut [u8], at: usize| match code {
                 Some((arch, traps)) => bald_elf_code_fill::code_fill_for(arch, traps, range, at as u64),
                 None => range.fill(0),
@@ -154,9 +154,51 @@ impl MergeWriter<'_> {
         });
     }
 }
+/// A run of jobs in one output section. The gate counts precisely the
+/// bytes this run owns, including any code padding at its boundaries.
+struct Piece {
+    span: usize,
+    jobs: std::ops::Range<usize>,
+    bytes: (usize, usize),
+    code: Option<(Arch, bool)>,
+}
+
+impl Piece {
+    #[inline]
+    fn gap(&self, index: usize, output: OutputRange, previous: usize) -> JobGap {
+        // Each eligible section fits u32, so both gaps fit.
+        let mut gap = JobGap::new((output.start() - previous) as u32);
+        if index + 1 == self.jobs.end {
+            gap.set_trailing((self.bytes.1 - output.end()) as u32);
+        }
+        gap
+    }
+}
+
+#[test]
+fn padded_jobs_partition_the_exact_bytes_registered_for_each_piece() {
+    let code = Some((Arch::X86_64, true));
+    let pieces =
+        [Piece { span: 0, jobs: 0..2, bytes: (8, 24), code }, Piece { span: 0, jobs: 2..4, bytes: (24, 96), code }];
+    let jobs = [(10, 4), (14, 10), (64, 5), (72, 12)];
+    let mut ranges = Vec::new();
+    for piece in pieces {
+        let mut previous = piece.bytes.0;
+        for index in piece.jobs.clone() {
+            let (start, len) = jobs[index];
+            let output = OutputRange::within(start, len, 96).unwrap();
+            let gap = piece.gap(index, output, previous);
+            ranges.push(gap.padded_range(output));
+            previous = output.end();
+        }
+    }
+    assert_eq!(ranges, [8..14, 14..24, 24..69, 69..96]);
+}
+
 struct OrderedCopy<'a, 'writer, 'link> {
     jobs: &'a [Job],
     spans: &'a [JobSpan],
+    pad: bool,
     writer: &'writer JobWriter<'a, 'link>,
     merge: MergeWriter<'a>,
     gate: Option<&'a ChunkGate<'a>>,
@@ -165,12 +207,17 @@ impl OrderedCopy<'_, '_, '_> {
     fn run(self, par: &Par, chunk_bytes: usize, overlap_merge: bool) {
         let max_piece_jobs =
             bald_output_policy::output::PRODUCTION.ordered_piece_jobs(bald_pool_topology::linux_hybrid_host());
-        let mut pieces = Vec::<(usize, usize, usize)>::new();
+        let mut pieces = Vec::new();
         let mut span_piece_counts = Vec::with_capacity(self.spans.len());
         for (span_index, span) in self.spans.iter().enumerate() {
             let range = span.range();
             let mut first = range.start;
             let end = range.end;
+            let section = &self.merge.outsecs[span.output_section];
+            let layout = &self.writer.context.layout;
+            let code = (self.pad && section.flags & SHF_EXECINSTR != 0)
+                .then(|| (layout.arch, bald_elf_code_fill::traps(layout.lld, &section.name)));
+            let mut previous = self.writer.validated.offset(section.offset);
             let mut count = 0usize;
             while first < end {
                 let base = self.jobs[first].output.start();
@@ -182,27 +229,47 @@ impl OrderedCopy<'_, '_, '_> {
                 // Validation proved that the jobs' ends ascend.
                 let fits = |job: &Job| job.output.end() - base <= chunk_bytes;
                 let next = first + 1 + self.jobs[first + 1..limit].partition_point(fits);
-                pieces.push((span_index, first, next));
+                let mut bytes = (base, self.jobs[next - 1].output.end());
+                if code.is_some() {
+                    // Assign a gap to the job after it, even across a
+                    // piece boundary. Only the last piece owns the tail.
+                    bytes.0 = previous;
+                    if next == end {
+                        bytes.1 = self.writer.validated.offset(section.offset + section.size);
+                    }
+                    previous = bytes.1;
+                }
+                pieces.push(Piece { span: span_index, jobs: first..next, bytes, code });
                 count += 1;
                 first = next;
             }
             span_piece_counts.push(count);
         }
         if let Some(gate) = self.gate {
-            gate.register(pieces.iter().map(|&(_, start, end)| self.piece_bytes(start, end)));
+            gate.register(pieces.iter().map(|piece| piece.bytes));
         }
         let pieces_left: Vec<std::sync::atomic::AtomicUsize> =
             span_piece_counts.into_iter().map(std::sync::atomic::AtomicUsize::new).collect();
         let run = |par: &Par| {
-            par.iter(&pieces).for_each_par(|par, &(span_index, start, end)| {
-                for (index, job) in self.jobs.iter().enumerate().take(end).skip(start) {
+            par.iter(&pieces).for_each_par(|par, piece| {
+                let mut at = piece.bytes.0;
+                for index in piece.jobs.clone() {
                     prefetch_job_source::<true>(self.writer.context.files, self.jobs, index);
-                    // SAFETY: run's preflight validated all retained jobs;
-                    // these chunks partition their non-overlapping ranges.
-                    unsafe { self.writer.run(par, job, CopyMode::Ordinary) };
+                    let job = &self.jobs[index];
+                    let mode = if piece.code.is_some() {
+                        let gap = piece.gap(index, job.output, at);
+                        at = job.output.end();
+                        CopyMode::Padded(gap, piece.code)
+                    } else {
+                        CopyMode::Ordinary
+                    };
+                    // SAFETY: preflight checked ordered, disjoint jobs in
+                    // their sections. Only simple, non-overlapping sections
+                    // use padded pieces, which partition the section above.
+                    unsafe { self.writer.run(par, job, mode) };
                 }
                 if let Some((digest, chunks)) = self.merge.early_digest {
-                    self.digest_piece((digest, chunks), span_index, (start, end), &pieces_left);
+                    self.digest_piece((digest, chunks), piece, &pieces_left);
                 }
             });
         };
@@ -212,21 +279,18 @@ impl OrderedCopy<'_, '_, '_> {
             run(par);
         }
     }
-    fn piece_bytes(&self, start: usize, end: usize) -> (usize, usize) {
-        (self.jobs[start].output.start(), self.jobs[end - 1].output.end())
-    }
     fn digest_piece(
         &self,
         (digest, chunks): (EarlyDigest<'_>, &EarlyChunks),
-        span_index: usize,
-        (start, end): (usize, usize),
+        piece: &Piece,
         pieces_left: &[std::sync::atomic::AtomicUsize],
     ) {
+        let span_index = piece.span;
         let output_section = &self.merge.outsecs[self.spans[span_index].output_section.index()];
         // The gate exists with the early digest; it hashes each chunk once
         // the chunk's last writer is done.
         if let Some(gate) = self.gate {
-            gate.piece_done(self.piece_bytes(start, end));
+            gate.piece_done(piece.bytes);
         }
         if output_section.flags & SHF_ALLOC != 0
             || pieces_left[span_index].fetch_sub(1, std::sync::atomic::Ordering::AcqRel) != 1
@@ -266,6 +330,7 @@ pub(super) fn run<'a>(
     gate: Option<&'a ChunkGate<'a>>,
     copy_error: &CopyError,
     output: SharedMut<'_, u8>,
+    pad: bool,
 ) -> Result<CopyRun> {
     let output_len = output.len();
     let validated = ValidatedOutput::new(output_len, request.inputs.layout.image.file_data_end)?;
@@ -351,14 +416,14 @@ pub(super) fn run<'a>(
                 let gap = request.plan.job_gaps[range.start + index];
                 // SAFETY: validate_jobs and validate_reused_gaps proved the
                 // source lengths and the disjoint output/gap ranges above.
-                unsafe { writer.run(par, job, CopyMode::Reused(gap, code)) };
+                unsafe { writer.run(par, job, CopyMode::Padded(gap, code)) };
                 if let Some(gate) = gate {
                     gate.piece_done(piece(job, gap));
                 }
             });
         });
     } else if let Some(chunk_bytes) = request.plan.ordered_chunk_bytes {
-        OrderedCopy { jobs: request.plan.jobs, spans: request.plan.spans, writer: &writer, merge, gate }.run(
+        OrderedCopy { pad, jobs: request.plan.jobs, spans: request.plan.spans, writer: &writer, merge, gate }.run(
             par,
             chunk_bytes,
             overlap_merge,
@@ -557,7 +622,7 @@ fn run_compared(
             (request.plan.jobs, request.plan.spans, request.plan.job_gaps),
             output,
             writer.error,
-            |par, job, (gap, code)| writer.run(par, job, CopyMode::Reused(gap, code)),
+            |par, job, (gap, code)| writer.run(par, job, CopyMode::Padded(gap, code)),
         );
     }
 }

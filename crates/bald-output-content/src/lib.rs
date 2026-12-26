@@ -190,6 +190,8 @@ fn early_chunks(copy: &CopyRequest<'_, '_>) -> Option<digest::EarlyChunks> {
 pub struct CopyPlan<'a> {
     pub jobs: &'a [Job],
     pub spans: &'a [JobSpan],
+    /// Input coverage reported by [`bald_output_build::build_jobs_with_coverage`].
+    pub covers_code: bool,
     pub job_gaps: &'a [JobGap],
     pub ordered_chunk_bytes: Option<usize>,
 }
@@ -225,6 +227,10 @@ fn write(par: &Par, request: ContentRequest<'_, '_>, output: &mut ImageMut<'_>) 
     // Copy jobs refill reused gaps too. Relaxed fall-through padding must
     // run after those stores, rather than racing their default trap fill.
     let fill = copy.inputs.layout.code_fill();
+    let pad_ordered = !copy.mode.reused
+        && copy.plan.covers_code
+        && copy.plan.ordered_chunk_bytes.is_some()
+        && fill.can_pad_with_jobs(copy.plan.spans.iter().map(|s| s.output_section));
     let defer_fill = copy.mode.reused && fill.lld && fill.arch.is_x86_family() && !fill.deletions.is_empty();
     let chunks = if defer_fill { None } else { early_chunks(&copy) };
     // An ordered copy, or a reused output's copy, whose jobs also clear the
@@ -232,11 +238,12 @@ fn write(par: &Par, request: ContentRequest<'_, '_>, output: &mut ImageMut<'_>) 
     let gated = copy.plan.ordered_chunk_bytes.is_some() || (copy.mode.reused && !copy.mode.compare_reused);
     let gated_digest = copy.early_digest.zip(chunks.as_ref()).filter(|_| gated);
     let files = copy.inputs.files;
-    let copy_run = if gated_digest.is_some() || copy.mode.reused {
-        // Gated chunks need their padding before the copy starts. Reused
-        // outputs have no parallel gap work: the copy fills its own gaps.
+    let copy_pads = copy.mode.reused || pad_ordered;
+    let copy_run = if gated_digest.is_some() || copy_pads {
+        // For gated chunks any padding outside the copy must finish
+        // before registration. A padded copy registers its gaps too.
         if !defer_fill {
-            bald_output_code_fill::write_code_fill(par, output, files, fill, copy.mode.reused);
+            bald_output_code_fill::write_code_fill(par, output, files, fill, copy_pads);
         }
         let view = output.shared();
         let gate = gated_digest.map(|(digest, chunks)| {
@@ -244,10 +251,10 @@ fn write(par: &Par, request: ContentRequest<'_, '_>, output: &mut ImageMut<'_>) 
             gate.fill_done(par);
             gate
         });
-        copy::run(par, &copy, chunks.as_ref(), gate.as_ref(), &copy_error, view)?
+        copy::run(par, &copy, chunks.as_ref(), gate.as_ref(), &copy_error, view, pad_ordered)?
     } else {
         bald_output_code_fill::copy_with_code_fill(par, output, files, fill, |par, view| {
-            copy::run(par, &copy, chunks.as_ref(), None, &copy_error, view)
+            copy::run(par, &copy, chunks.as_ref(), None, &copy_error, view, false)
         })?
     };
     // No parallel copy or fill is still running. Borrow the full output now,

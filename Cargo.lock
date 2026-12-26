@@ -16527,7 +16527,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-build"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "anyhow",
  "bald-address-domains",
@@ -16607,7 +16607,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-code-fill"
-version = "4.0.0"
+version = "4.1.0"
 dependencies = [
  "bald-address-domains",
  "bald-bucket-sort",
@@ -16695,7 +16695,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-content"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
@@ -17645,7 +17645,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-prepare"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "anyhow",
  "bald-address-domains",

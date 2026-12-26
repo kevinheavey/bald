@@ -111,6 +111,7 @@ struct ParallelWriteInputs<'a, 'link> {
 struct ContentWritePlan<'a> {
     jobs: &'a [Job],
     spans: &'a [JobSpan],
+    covers_code: bool,
     job_gaps: &'a [JobGap],
     debug_blobs: &'a [DebugBlob],
 }
@@ -290,6 +291,7 @@ fn write_parallel(par: &bald_par::Par, request: ParallelWriteRequest<'_, '_>) ->
                     plan: bald_output_content::CopyPlan {
                         jobs: content_plan.jobs,
                         spans: content_plan.spans,
+                        covers_code: content_plan.covers_code,
                         job_gaps: content_plan.job_gaps,
                         ordered_chunk_bytes: mode.streaming.map(|route| route.ordered_chunk_bytes),
                     },
@@ -642,7 +644,7 @@ fn write_inner(
     };
     let SymbolMetadata { n_locals, local_bytes: local_meta, global_chunk: gchunk, global_bytes: global_meta } =
         metadata;
-    let OpenPlan { output, jobs, spans, job_gaps, upfront, upfront_code } = open_plan?;
+    let OpenPlan { output, jobs, spans, covers_code, job_gaps, upfront, upfront_code } = open_plan?;
     let bald_output_prepare::OpenedOutput { file, reused, prepared_map } = output?;
     // Sizes are known from the layout-gathered symbols; the tables themselves
     // are assembled directly into the output mapping below. The per-chunk
@@ -833,7 +835,7 @@ fn write_inner(
                     image_edits,
                     apply_dynamic_relocs,
                 },
-                content: ContentWritePlan { jobs: &jobs, spans: &spans, job_gaps: &job_gaps, debug_blobs },
+                content: ContentWritePlan { jobs: &jobs, spans: &spans, covers_code, job_gaps: &job_gaps, debug_blobs },
                 tail: TailWritePlan {
                     symbols: bald_output_tail::SymbolTablePlan {
                         local_chunks: &layout.symbols.symtab.local_chunks,

@@ -11469,6 +11469,57 @@ Times are medians, ratios are paired after/before with 95% intervals.
 | chrome-release-x86_64 | 4 | 1832.7 | 1802.9 | 0.989 [0.976, 1.002] |
 | chrome-release-arm64 | 4 | 2386.3 | 2344.7 | 0.985 [0.975, 0.995] |
 
+### Fill ELF code padding while copying ordered jobs (same host)
+
+Fresh streaming links already have ordered jobs grouped by output
+section. Reading placements and input section headers again to find
+padding cost a second walk, a gap list, and stores to many pages
+another core would soon write.
+
+Each piece of the ordered copy now takes the gap before its first job.
+The last piece also takes the section tail. Register exactly that
+interval with the build ID gate and release it after the stores.
+The gate must include even a gap that spans several digest chunks.
+
+This requires full coverage of ordinary code inputs. Flag NOBITS
+inputs in file-backed code during the existing scan. Keep the general
+fill for these and for sparse job tables, deleted bytes, incremental
+slots, stubs, nested sections, mixed code and linker contents, script
+data in code, and sections needing padding with no job to own it.
+The arm64 Chrome link, for example, has 28,199 stubs.
+
+Release before and after the change at `90b0966237`, fresh files on
+the private 24 GiB ext4 volume. Warm inputs, cache off, twelve paired
+rounds at automatic width and eight at four workers. Medians in ms,
+paired after/before ratios with 95% intervals. C++ links use
+`bench-article.py`, Rust links use `bench-scorecard-dev.py`.
+
+| Link | Workers | Before (ms) | After (ms) | Ratio |
+| --- | ---: | ---: | ---: | ---: |
+| chrome-release-x86_64 | auto | 639.2 | 644.9 | 0.998 [0.975, 1.022] |
+| clickhouse-release | auto | 412.8 | 406.5 | 0.976 [0.957, 0.994] |
+| tensorflow-release | auto | 372.1 | 370.3 | 0.995 [0.980, 1.009] |
+| zed-debug | auto | 462.9 | 459.1 | 0.997 [0.968, 1.027] |
+| bevy-dylib | auto | 800.9 | 791.5 | 0.994 [0.969, 1.018] |
+| chrome-release-x86_64 | 4 | 2064.6 | 2060.1 | 0.995 [0.988, 1.002] |
+| clickhouse-release | 4 | 1297.9 | 1286.2 | 0.989 [0.977, 1.001] |
+| tensorflow-release | 4 | 942.8 | 926.4 | 0.978 [0.962, 0.994] |
+| zed-debug | 4 | 1500.5 | 1483.8 | 0.991 [0.973, 1.010] |
+
+At automatic width the interval excludes parity for ClickHouse. At
+four workers it does so for TensorFlow. In separate eight-pair release
+runs with `--stats` at automatic width, the Chrome x86-64 write phase
+took 6.6% less CPU time and 21.7% fewer faults. TensorFlow's write
+phase took 11.2% less CPU time and 11.8% fewer faults. Zed's write
+phase took 11.8% less CPU time and 13.4% fewer faults. These phase
+results include measurement overhead.
+
+All 21 C++ captures matched the previous binary's output exactly.
+So did 60 generated links with large alignment gaps, including
+NOBITS alongside code, linker script data and shuffling, on x86-64,
+i386, arm64 and RISC-V. Relinks over a poisoned file restored all
+six tested images on the original inode.
+
 ## Mold 3.1 on Mach-O (December 25, 2026)
 
 Mold 3.1.0 has beta support for Apple targets. Links captured from clang-21

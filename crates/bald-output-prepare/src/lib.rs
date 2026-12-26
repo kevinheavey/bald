@@ -17,7 +17,7 @@ use std::path::Path;
 use bald_input_storage::LinkStorage;
 use bald_input_types::FileRef;
 use bald_output_apply_types::{Job, JobGap, JobSpan};
-use bald_output_build::{JobLayout, build_jobs};
+use bald_output_build::{JobLayout, build_jobs_with_coverage};
 use bald_output_io::{OutputTransaction, open_output};
 use bald_output_populate_write::{Plan, PopulatingMap};
 use bald_output_prepopulate::LayoutPrepopulate;
@@ -61,6 +61,8 @@ pub struct OpenPlan {
     pub output: Result<OpenedOutput>,
     pub jobs: Vec<Job>,
     pub spans: Vec<JobSpan>,
+    /// Input coverage reported by [`build_jobs_with_coverage`].
+    pub covers_code: bool,
     pub job_gaps: Vec<JobGap>,
     pub upfront: Vec<(u64, u64)>,
     /// Reused-output padding in executable sections that no job's own gap
@@ -101,10 +103,11 @@ pub fn open_and_plan(par: &bald_par::Par, request: OpenPlanRequest<'_, '_>) -> R
         Err(error) => Err(error),
     };
     let reused = output.as_ref().is_ok_and(|output| output.reused);
-    let (mut jobs, spans) = if reused || streaming.is_some() {
-        { build_jobs::<true>(par, storage, cache, files, job_layout, streaming.is_some_and(|route| !route.giant)) }?
+    let (mut jobs, spans, covers_code) = if reused || streaming.is_some() {
+        let in_place = streaming.is_some_and(|route| !route.giant);
+        build_jobs_with_coverage::<true>(par, storage, cache, files, job_layout, in_place)?
     } else {
-        (Vec::new(), Vec::new())
+        (Vec::new(), Vec::new(), false)
     };
     // Filled in parallel: one thread wrote ruff's 1.5 MB of them first.
     let mut job_gaps: Vec<JobGap> =
@@ -291,7 +294,7 @@ pub fn open_and_plan(par: &bald_par::Par, request: OpenPlanRequest<'_, '_>) -> R
         upfront = subtract_covered(upfront, covered);
         upfront_code.sort_unstable();
     }
-    Ok(OpenPlan { output, jobs, spans, job_gaps, upfront, upfront_code })
+    Ok(OpenPlan { output, jobs, spans, covers_code, job_gaps, upfront, upfront_code })
 }
 
 /// A planned chunk: its section's index, the ranges it clears up front and
