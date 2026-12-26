@@ -95,9 +95,9 @@ cases = "VeneerOwnerCases"
 modules = { Straight = [], VeneerOwner = ["isolated_alone", "unique_count", "local_target"] }
 
 [pool-policy]
-roots = ["crate::PRODUCTION", "crate::RoutingPolicy::automatic_route", "crate::LatePostRoute::applies", "crate::RoutingPolicy::cap_default_workers", "crate::RoutingPolicy::single_workers", "crate::RoutingPolicy::expanded_refinement", "crate::RoutingPolicy::explicit_wide_route"]
+roots = ["crate::PRODUCTION", "crate::RoutingPolicy::automatic_route", "crate::LatePostRoute::applies", "crate::RoutingPolicy::cap_default_workers", "crate::RoutingPolicy::single_workers", "crate::RoutingPolicy::expanded_refinement", "crate::RoutingPolicy::explicit_wide_route", "crate::RoutingPolicy::small_elf_cache_domain"]
 cases = "PoolRouteCases"
-modules = { Straight = [], PoolRoutes = ["automatic", "single", "refinement", "explicit"] }
+modules = { Straight = [], PoolRoutes = ["automatic", "single", "refinement", "explicit", "placement"] }
 
 [icf-partition]
 roots = ["crate::representative"]

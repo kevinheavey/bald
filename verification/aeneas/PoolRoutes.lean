@@ -429,8 +429,26 @@ theorem explicit (w : Workload) (cap : Std.Usize) :
       | exact stage shipped.widths.narrow _ (by omega) wide (by decide) (by decide) (by omega) le_rfl
       | exact stage shipped.widths.smt_ceiling _ (by omega) wide (by decide) (by decide) (by omega) le_rfl
 
+/-- Each admitted worker has room for two logical CPUs in any domain containing
+at least half the allowed CPUs. Multiplication in the specification is unbounded. -/
+theorem placement (policy : RoutingPolicy) (workers cpus : Std.Usize) :
+    RoutingPolicy.small_elf_cache_domain policy workers cpus =
+      ok (decide (2 ≤ workers.val ∧ workers.val ≤ 8 ∧ 24 ≤ cpus.val ∧ 4 * workers.val ≤ cpus.val)) := by
+  obtain ⟨limit,divide,value⟩ := UScalar.div_spec cpus (y := 4#usize) (by decide)
+  simp [RoutingPolicy.small_elf_cache_domain, core.ops.range.RangeInclusive.new,
+    core.ops.range.RangeInclusive.contains, core.cmp.impls.PartialOrdUsize.le, divide]
+  have value' : limit.val = cpus.val / 4 := value
+  split
+  · have h : ¬2 ≤ workers.val := by omega
+    simp [h]
+  · have h : 2 ≤ workers.val := by omega
+    simp [h, value', Nat.le_div_iff_mul_le (by decide : 0 < 4), Nat.mul_comm]
+    split <;> simp_all
+    split <;> simp_all
+
 #print axioms automatic
 #print axioms single
 #print axioms refinement
 #print axioms explicit
+#print axioms placement
 end PoolRoutes

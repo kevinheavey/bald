@@ -49,6 +49,7 @@ PoolLate	pool-policy	src/lib.rs	expanded_units >= self.min_expanded_units	expand
 PoolBudget	pool-policy	src/lib.rs	(workers > current_workers).then_some(workers)	(workers > current_workers).then_some(workers + 1)	some (some 4)	some (some 5)	PoolRoutes	refinement
 PoolExplicit	pool-policy	src/lib.rs	if requested_workers <= transition_floor {	if requested_workers < transition_floor {	some false	some true	PoolRoutes	explicit
 PoolPair	pool-policy	src/lib.rs	return 2.min(full);	return 2;	some 1	some 2	PoolRoutes	single
+PoolPlacement	pool-policy	src/lib.rs	workers <= cpus / 4	workers < cpus / 4	some true	some false	PoolRoutes	placement
 MEM9	icf-partition	src/lib.rs	next[i] = *head;	next[i] = u32::MAX;	some ([0, 1, 2, 0], 3)	some ([0, 1, 2, 3], 4)	IcfClasses	partitioned
 IcfCount	icf-partition	src/lib.rs	*count += 1;	*count += 2;	some ([0, 1, 2, 0], 3)	some ([0, 1, 2, 0], 6)	IcfClasses	partitioned
 RangeMaximum	range-index	src/lib.rs	left.max(right).max(	left.min(right).max(	some [7]	some []	RangeTree	build_tree

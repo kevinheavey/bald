@@ -31,4 +31,6 @@ def PoolPair := run fun p => do
   let workers ← RoutingPolicy.single_workers p ⟨⟨2#usize,some 1#u64⟩,true,false⟩ 1#usize
   ok workers.val
 
+def PoolPlacement := run fun p => RoutingPolicy.small_elf_cache_domain p 8#usize 32#usize
+
 end PoolRouteCases
