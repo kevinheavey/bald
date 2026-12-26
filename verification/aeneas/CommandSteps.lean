@@ -24,6 +24,7 @@ structure View (σ : Type) [Foreign σ] where
   header : Bool
   magic : bald_args_elf.Magic
   order : alloc.vec.Vec bald_layout_control.OrderToken
+  sorting : bald_args_elf.SectionOrder
   given : Bool
   linker : String
   hash : bald_args_elf.HashStyle
@@ -59,6 +60,7 @@ def view (s : bald_args_state.ParseState (σ := σ)) : View σ where
   header := s.elf_layout.args.eh_frame_hdr
   magic := s.elf_layout.args.magic
   order := s.elf_layout.args.control.section_order
+  sorting := s.elf_layout.args.section_order
   given := s.elf_layout.args.dynamic_linker_given
   linker := s.elf_layout.args.dynamic_linker
   hash := s.elf_layout.args.hash_style
