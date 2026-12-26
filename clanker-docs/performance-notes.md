@@ -4,6 +4,54 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## What Blood can skip (2026-12-26)
+
+Blood's [native package path](https://github.com/anomalyco/blood/blob/a05f69e84f2c84d981db5900e23710315ae1e5cd/compiler/emit/cc.blood#L582)
+hands objects to a linker. Its [x86-64 development publisher](https://github.com/anomalyco/blood/blob/a05f69e84f2c84d981db5900e23710315ae1e5cd/compiler/dev_x64/elf.blood#L1-L14)
+can lay out a self-contained executable directly. The compiler controls
+the identities and calling conventions of the units it gives the
+[JIT](https://github.com/anomalyco/blood/blob/a05f69e84f2c84d981db5900e23710315ae1e5cd/compiler/dev_x64/relocate.blood#L55-L118).
+An address taken for a function goes through a stable entry. Growing the
+body can leave that entry in place and redirect its slot.
+
+Bald already has pinned ELF entries and Mach-O thunks. A general object
+can also hold a reference into the middle of a function. Moving its body
+behind a stub needs proof about those references, so keep the existing
+eligibility checks.
+
+The [arm64 signing path](https://github.com/anomalyco/blood/blob/a05f69e84f2c84d981db5900e23710315ae1e5cd/compiler/dev_arm64/patch_io.blood#L19-L78)
+groups edits by page, compares final bytes, and writes adjacent changed
+hashes together. Bald already tracked changed pages. The extra saving was
+to carry that information through publication of the CodeDirectory. For
+placement records and Wasm snapshots the corresponding saving comes
+from keeping the checksum state for bytes the edit leaves unchanged.
+
+## Sharing decoded ELF symbol tables across checks (2026-12-26)
+
+A one-object edit to the Bevy dylib decoded the same 807,759 dynamic
+symbols six times. Keep the decoded table on the immutable image alongside
+the regular symbol table. The two tables can disagree, including on whether
+a section index can be read. Cache their results separately. An edit that
+never needs one pays no decoding cost for it.
+
+Repeat the Bevy experiment below with both builds using the faster
+export checks. Alternate separate release binaries at the same
+paths, reversing which build seeds its files first in the second run.
+With eight workers over 32 pairs, Bevy's median foreground time fell
+from 164.83 to 160.27 ms and process time from 198.01 to 193.58 ms.
+Median CPU time fell from 829 to 788 ms. Keeping the decoded table live
+raised median peak resident memory from 1,465 to 1,475 MiB. With one
+worker over 24 pairs, process time went from 418.01 to 415.29 ms and
+memory from 1,424 to 1,449 MiB.
+
+In the 100 edits of `rust-analyzer-2026-12`, before and after the
+export checks below, both builds patched 8, re-placed 40 and linked 52
+from scratch. All highlight and parse outputs agreed. This executable
+does not exercise the large version script. Using only the first 16 or
+32 bytes for symbol fingerprints in a separate experiment sped up
+building some tables, but common Rust prefixes cost more in extra exact
+comparisons over the first 30 edits. Keep the whole-name fingerprint.
+
 ## Checking ELF exports during re-placement (2026-12-26)
 
 The Bevy dylib's version script lists 806,601 global names. Checking
@@ -199,9 +247,9 @@ The hash and cache formats stay the same.
 
 Median warm process times in ms on a Ryzen 9 7950X3D, CPUs 0–7, eight
 workers, `--incremental --stats --no-fork`. Alternate the builds in pairs
-at the same paths after four warm-ups. Move a call within one live C
-function's slot in the Wasm captures or touch a copy of the largest
-input in each ELF capture without changing its bytes.
+at the same paths after four warm-ups. In the Wasm captures, change a
+live C function's call argument from x to x+x. In each ELF capture,
+touch a copy of the largest input without changing its bytes.
 
 | Workload | Pairs | Before | After |
 | --- | ---: | ---: | ---: |

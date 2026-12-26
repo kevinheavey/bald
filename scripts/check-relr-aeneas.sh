@@ -417,8 +417,14 @@ RS
 
     # Elf::symbols visits the complete entries in index order. Extract its
     # count and read closure, including the extended section index lookup.
-    grep -Fq 'let symbols = image.elf.symbols(par, table).ok_or(' "$dynsym"
-    grep -Fq 'let symbols = image.dynsym.and_then(|table| image.elf.symbols(par, table)).unwrap_or_default();' "$src"
+    # Both callers must read that same table from this image, including
+    # when decoding it fails. The cache starts empty on each parse.
+    grep -Fq 'dynamic_symbols: RaceOnce::new(),' "$img"
+    sed -n '/^    pub fn dynamic_symbols(/,/^    }$/p' "$img" |
+        grep -Fq 'self.dynamic_symbols.get_or_init(par, |par| self.elf.symbols(par, self.dynsym?)).as_deref()'
+    grep -Fq 'let Some(table) = image.dynsym else {' "$dynsym"
+    grep -Fq 'let symbols = image.dynamic_symbols(par).ok_or(' "$dynsym"
+    grep -Fq 'let symbols = image.dynamic_symbols(par).unwrap_or_default();' "$src"
     for binding in 'let table = self.bytes(index)?;' 'let mut symbols = Vec::with_capacity(count);' \
         'for i in 0..count {' 'symbols.push(read(i)?);' 'return Some(symbols);' \
         'let symbols: Vec<Symbol> = par.into_iter(0..count).map(or_note).collect();' \

@@ -362,7 +362,7 @@ impl Visibility {
         // defines the name default, a full link may export it default: the
         // loader sees which.
         if let Some(table) = image.dynsym.filter(|_| !self.gone.is_empty() || !self.plain.is_empty()) {
-            for symbol in image.elf.symbols(par, table).ok_or("the image's .dynsym is malformed")? {
+            for &symbol in image.dynamic_symbols(par).ok_or("the image's .dynsym is malformed")? {
                 // Most exports have default visibility. Skip them before
                 // reading their names from a potentially large .dynstr.
                 if symbol.visibility() == 0 || symbol.shndx == 0 {

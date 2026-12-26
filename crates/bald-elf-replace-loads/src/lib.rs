@@ -57,9 +57,9 @@ pub fn stands<'a>(
     let dsos = match memo.dsos.get() {
         Some(dsos) => dsos,
         None => {
-            let exported = image.dynsym.and_then(|table| Some((table, image.elf.symbols(par, table)?)));
+            let exported = image.dynsym.zip(image.dynamic_symbols(par));
             let names = exported.into_iter().flat_map(|(table, symbols)| {
-                symbols.into_iter().filter_map(move |s| Some(image.elf.symbol_name(table, s)?.to_vec()))
+                symbols.iter().filter_map(move |&s| Some(image.elf.symbol_name(table, s)?.to_vec()))
             });
             let names: FxHashSet<Vec<u8>> = names.chain([name.to_vec()]).collect();
             let _ = memo.dsos.set(shelf.others.dsos(par, &names)?);
