@@ -220,14 +220,14 @@ theorem settings_made {files : Files} {j : Job} {m : SystemLink.Machine} {o : Sy
 
 /-- Without -T, no script says where sections go. -/
 theorem read_none {files : Files} {js : List ScriptSource.Item} (inputs : ∀ j ∈ js, ∃ a, j = .input a) {wanted : SystemLink.Machine}
-    {dirs : List String} {root : String} {closed : Bool} {t : ScriptSource.State} {script : Option String}
-    (h : (ScriptSource.read wanted dirs root closed js : Snapshot _).run files = .ok (t,script)) : script = none := by
+    {dirs : List String} {root : String} {closed : Bool} {chroot : String} {t : ScriptSource.State} {script : Option String}
+    (h : (ScriptSource.read wanted dirs root closed js chroot : Snapshot _).run files = .ok (t,script)) : script = none := by
   unfold ScriptSource.read at h
   obtain ⟨⟨s,src⟩,loop,last⟩ := System.snap_ok.mp h
   cases last
   clear h
   have : src = #[] := by
-    generalize ({dirs,sysroot := root,wanted,closed} : ScriptSource.State) = start at loop
+    generalize ({dirs,sysroot := root,wanted,closed,chroot} : ScriptSource.State) = start at loop
     obtain ⟨acc,empty⟩ : ∃ acc : _root_.Array String, acc = #[] := ⟨_,rfl⟩
     rw [← empty] at loop ⊢
     induction js generalizing start acc with

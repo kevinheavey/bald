@@ -80,13 +80,21 @@ theorem kept_of {n : String} {f} (known : valued n = some f) (in_ : left n = fal
   simp only [in_,Bool.or_false,Bool.or_eq_true,beq_iff_eq,no,or_false] at row
   exact row.imp List.contains_iff_mem.mp List.contains_iff_mem.mp
 
-theorem apart_of {n x : String} {f} (known : valued n = some f) {v u : State} (ok : f v x = .ok u) (m : n ∈ apart) : n = "plugin-opt" := by
+theorem apart_of {n x : String} {f} (known : valued n = some f) {v u : State} (ok : f v x = .ok u) (gnu : v.job.options.flavor ≠ some .lld)
+    (m : n ∈ apart) : n = "plugin-opt" := by
   simp only [apart,List.mem_cons,List.not_mem_nil,or_false] at m
-  rcases m with rfl | rfl | rfl
+  rcases m with rfl | rfl | rfl | rfl
   · rfl
-  all_goals
-    cases known
+  · cases known
     exact (invalid_not ok).elim
+  · cases known
+    exact (invalid_not ok).elim
+  · cases known
+    dsimp only at ok
+    split at ok
+    · rename_i lld
+      exact (gnu (by simpa using lld)).elim
+    · exact (invalid_not ok).elim
 
 /-- An option for GCC's plugin. -/
 theorem of_hint {arg : String} {rest ws : List String} (gcc : plugins (arg::rest)) (front : arg.startsWith "-plugin-opt" = true ∨ arg.startsWith "--plugin-opt" = true)
@@ -116,7 +124,7 @@ theorem of_joined {s u : State} {arg raw n x : String} {f} {rest ws : List Strin
   have raw_ := of_cut parts
   rcases kept_of known in_ with m | m
   swap
-  · obtain rfl := apart_of known ran m
+  · obtain rfl := apart_of known ran (by rw [same]; exact gnu) m
     refine of_hint gcc ?_ more
     rcases text with rfl | ⟨_,rfl⟩
     · exact .inr (by rw [raw_,String.startsWith_string_iff]; simp only [String.toList_append]; exact ⟨_,rfl⟩)
@@ -145,7 +153,7 @@ theorem of_separate {s u : State} {arg raw n x : String} {f} {rest ws : List Str
   obtain rfl := whole_cut parts
   rcases kept_of known in_ with m | m
   swap
-  · obtain rfl := apart_of known ran m
+  · obtain rfl := apart_of known ran (by rw [same]; exact gnu) m
     have none_ := gcc arg (by simp)
     rcases text with rfl | ⟨_,rfl⟩
     · rcases none_ (.inr (by decide +kernel)) with bad | bad <;> exact absurd bad (by decide +kernel)
@@ -358,27 +366,23 @@ theorem handled {files : Files} {args : List String} {s : State}
     CommandClaim.Handled files args := by
   intro raw expanded
   obtain ⟨t,read,ended⟩ := parsed expanded accepted
-  obtain ⟨⟨more,job⟩,_⟩ := CommandPlain.finish_job ended
-  have loose : (CommandPlain.loose t).definitions = t.job.loading.definitions := by
-    unfold CommandPlain.loose
-    repeat' (first | rfl | split | dsimp only)
+  obtain ⟨⟨more,more_⟩,same⟩ := CommandPlain.finish_kept ended
   have plain : Plain t := by
-    rw [job] at given definitions zstd
-    refine ⟨fun o m => given o (List.mem_append_left _ m),fun d m => definitions d ?_,fun m => zstd (List.mem_append_left _ m)⟩
-    show d ∈ (CommandPlain.loose t).definitions
-    rw [loose]; exact m
+    rw [more_] at given zstd
+    rw [same] at definitions
+    exact ⟨fun o m => given o (List.mem_append_left _ m),definitions,fun m => zstd (List.mem_append_left _ m)⟩
   obtain ⟨hints,small⟩ := gcc raw expanded
   exact complete read plain (by decide) hints small
 
 /-- What the static stages refuse. -/
-theorem static_plain {files : Files} {j : Job} {p : Planned} (run : (j.prepare : Snapshot Planned).run files = .ok p) {t}
+theorem static_plain {files : Files} {j : Job} {p : Planned} (run : (j.freestanding : Snapshot Planned).run files = .ok p) {t}
     (image : p.image = .static (.image t)) : (∀ d ∈ j.loading.definitions, d.target = none) ∧ ∀ o ∈ j.given, o ∉ loaderSettings := by
   have direct : ∀ {q : Planned}, (System.plan j >>= fun (x,stage,notes) => pure ⟨.system x,stage,notes⟩ : Snapshot Planned).run files = .ok q →
       q.image ≠ .static (.image t) := fun h e => by
     obtain ⟨_,_,h⟩ := System.snap_ok.mp h
     cases h
     cases e
-  unfold Job.prepare at run
+  unfold Job.freestanding at run
   split at run
   · obtain ⟨own,_,run⟩ := System.snap_ok.mp run
     split at run

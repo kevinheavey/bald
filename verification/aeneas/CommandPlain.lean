@@ -378,6 +378,21 @@ def rest (finish : LinkFinish.Options) (s : State) : LinkObjects.ResultOf State 
     return if s.job.given.contains "--static" then s else s.kind .dynamic
   return s
 
+/-- `--chroot` counts for the version script and the lists of names. -/
+def placed (s : State) : State := s.loading fun l => {l with
+  versionScript := l.versionScript.map (LinkReference.ScriptSource.below s.job.chroot)
+  lists := l.lists.map fun (path,just) => (LinkReference.ScriptSource.below s.job.chroot path,just)}
+
+theorem finish_placed {s t : State} (e : s.finish = .ok t) : ∃ o, s.job.finish.settle = .ok o ∧ rest o (placed s) = .ok t := by
+  unfold State.finish at e
+  split at e
+  · exact (invalid_not e).elim
+  cases settle : s.job.finish.settle with
+  | error _ => rw [settle] at e; cases e
+  | ok o =>
+    rw [settle] at e
+    exact ⟨o,rfl,e⟩
+
 /-- Without `--chroot` no path changes. -/
 theorem finish_plain {s t : State} (plain : s.job.chroot = "") (e : s.finish = .ok t) :
     ∃ o, s.job.finish.settle = .ok o ∧ rest o s = .ok t := by
@@ -386,30 +401,20 @@ theorem finish_plain {s t : State} (plain : s.job.chroot = "") (e : s.finish = .
     split
     · exact String.empty_append
     · rfl
-  have loaded : (s.loading fun l => {l with
-      versionScript := l.versionScript.map (LinkReference.ScriptSource.below s.job.chroot)
-      lists := l.lists.map fun (path,just) => (LinkReference.ScriptSource.below s.job.chroot path,just)}) = s := by
+  have loaded : placed s = s := by
+    unfold placed
     rw [plain,same]
     simp only [State.loading,State.link,Option.map_id]
     rw [show (fun x : String × Bool => (id x.1,x.2)) = id from rfl,List.map_id]
     rfl
-  unfold State.finish at e
-  split at e
-  · exact (invalid_not e).elim
-  cases settle : s.job.finish.settle with
-  | error _ => rw [settle] at e; cases e
-  | ok o =>
-    rw [settle] at e
-    refine ⟨o,rfl,?_⟩
-    rw [← loaded]
-    exact e
+  obtain ⟨o,settle,e⟩ := finish_placed e
+  rw [loaded] at e
+  exact ⟨o,settle,e⟩
 
-/-- The last step settles only these parts of the job. -/
-theorem finish_job {s t : State} (plain : s.job.chroot = "") (e : s.finish = .ok t) :
+theorem rest_job {s t : State} {o : LinkFinish.Options} (settle : s.job.finish.settle = .ok o) (e : rest o s = .ok t) :
     (∃ more, t.job = {s.job with
       kind := settled s, finish := finished s.job.finish, fixed := fixed s, loading := loose s, given := s.job.given ++ more}) ∧
     (s.job.finish.relocatable = true → s.job.kind = .executable) := by
-  obtain ⟨o,settle,e⟩ := finish_plain plain e
   unfold rest at e
   have o_eq : o = finished s.job.finish := by
     unfold LinkFinish.Options.settle at settle
@@ -470,6 +475,25 @@ theorem finish_job {s t : State} (plain : s.job.chroot = "") (e : s.finish = .ok
     first
       | exact (invalid_not e).elim
       | (cases e; exact ⟨⟨_,rfl⟩,by simp⟩)
+
+/-- The last step settles only these parts of the job. -/
+theorem finish_job {s t : State} (plain : s.job.chroot = "") (e : s.finish = .ok t) :
+    (∃ more, t.job = {s.job with
+      kind := settled s, finish := finished s.job.finish, fixed := fixed s, loading := loose s, given := s.job.given ++ more}) ∧
+    (s.job.finish.relocatable = true → s.job.kind = .executable) := by
+  obtain ⟨_,settle,e⟩ := finish_plain plain e
+  exact rest_job settle e
+
+/-- What the last step keeps, with `--chroot` too. -/
+theorem finish_kept {s t : State} (e : s.finish = .ok t) :
+    (∃ more, t.job.given = s.job.given ++ more) ∧ t.job.loading.definitions = s.job.loading.definitions := by
+  obtain ⟨_,settle,e⟩ := finish_placed e
+  obtain ⟨⟨more,job⟩,_⟩ := rest_job (s := placed s) settle e
+  refine ⟨⟨more,by rw [job]; rfl⟩,?_⟩
+  rw [job]
+  show (loose (placed s)).definitions = (placed s).job.loading.definitions
+  unfold loose
+  repeat' (first | rfl | split | dsimp only)
 
 #print axioms plain
 #print axioms finish_job

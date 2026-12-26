@@ -129,7 +129,7 @@ def valuing : List String :=
   ["gpsize","max-cache-size","hash-size","flto-partition","demangle","output","repair","entry","undefined","require-defined",
    "defsym","unresolved-symbols","ignore-unresolved-symbol","filter","auxiliary","audit","depaudit","image-base",
    "Ttext-segment","Tbss","Tdata","Ttext","section-start","Tldata-segment","Trodata-segment","architecture","format",
-   "oformat","init","fini","sysroot","library-path","library","script","orphan-handling","flavor","archive-mode","z","m",
+   "oformat","init","fini","sysroot","chroot","library-path","library","script","orphan-handling","flavor","archive-mode","z","m",
    "dynamic-linker","I","rpath-link","soname","sort-section","just-symbols","rpath","version-script","dynamic-list",
    "export-dynamic-symbol-list","export-dynamic-symbol","hash-style","pack-dyn-relocs","build-id","package-metadata",
    "sort-common","compress-debug-sections","wrap","exclude-libs","Map","icf","keep-unique","retain-symbols-file",
