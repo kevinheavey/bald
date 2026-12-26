@@ -630,7 +630,7 @@ functions = ["add_property"]
 uses = ["output-apply-types", "output-section-headers", "output-program-headers", "layout-segments", "layout-builtin-step"]
 cases = "NoteCases"
 seconds = 100
-modules = { Straight = [], FileParts = [], NoteBytes = ["written"], HeaderRead = ["read_table", "read_header", "magic"], HeaderStage = ["table", "leaves", "headed"], HeaderImage = ["readable", "identified"], HeaderPlan = ["gives"], HeaderNote = ["noted"], HeaderClaims = ["claim"], LayoutRows = ["relro", "rowed"], LayoutImages = ["wide", "good"] }
+modules = { Straight = [], FileParts = [], NoteBytes = ["written"], HeaderRead = ["read_table", "read_header", "magic"], HeaderStage = ["table", "leaves", "headed"], HeaderImage = ["readable", "identified"], HeaderPlan = ["gives"], HeaderNote = ["noted"], HeaderClaims = ["claim"], DriverWritersStatic = ["headerStores", "staticFacts"], LayoutRows = ["relro", "rowed"], LayoutImages = ["wide", "good"] }
 
 [output-header-layout]
 roots = ["crate::of"]
