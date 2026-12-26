@@ -361,7 +361,7 @@ def loose (s : State) : Loading :=
 
 /-- The last step after `--chroot`. -/
 def rest (finish : LinkFinish.Options) (s : State) : LinkObjects.ResultOf State := do
-  let fixed := s.leading && s.dynamicLinker && s.job.loading.interpreter.isNone && s.job.kind != .shared &&
+  let fixed := s.leading && s.dynamicLinker && !s.lifted && s.job.kind != .shared &&
     s.job.options.flavor != some .lld
   let left := s.shared && s.job.kind != .shared && s.job.options.flavor != some .lld
   let quiet := s.job.loading.missing.quiet && s.job.options.flavor != some .lld
