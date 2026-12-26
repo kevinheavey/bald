@@ -51,6 +51,10 @@ CASES = {
     "before-code": ("outside", ".globl _start\n_start: mov .rodata.c(%rip),%eax\nret\n" + CONSTANTS, []),
     # The instruction reads from offset 17 of 16. Its addend is 13, so linkers do not notice. The Lean linker does.
     "behind-code": ("", ".globl _start\n_start: mov .rodata.c+17(%rip),%eax\nret\n" + CONSTANTS, []),
+    # The last byte and the end itself are not behind the section.
+    "last": ("", START + ".data\n.quad .rodata.c+15\n" + CONSTANTS, []),
+    "last-code": ("", ".globl _start\n_start: mov .rodata.c+15(%rip),%eax\nret\n" + CONSTANTS, []),
+    "end-code": ("", ".globl _start\n_start: mov .rodata.c+16(%rip),%eax\nret\n" + CONSTANTS, []),
     "start-code": ("", ".globl _start\n_start: mov .rodata.c+4(%rip),%eax\nret\n" + CONSTANTS, []),
     "behind-name": ("", START + ".data\n.quad g+100\n" + CONSTANTS, []),
     "before-name": ("", START + ".data\n.quad g-100\n" + CONSTANTS, []),
