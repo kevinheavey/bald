@@ -11315,6 +11315,36 @@ is 0.77 times Mold's time, so most of the way is left.
   before the first access; sharing freed blocks of 4 KiB or more between
   threads.
 
+### Where the rest of the time goes (Apple M4, December 26, 2026)
+
+With a shared table for partitioning by hash, unwind records made during
+relocation, and large buffers freed after the link has reported, clang-21 took
+0.84-0.86 of Mold 3.1.0's time and lld 0.86-0.87 (61 rounds in a VM, both
+forking). Sessions differ by about 4%. The aim of 0.77 is not met.
+
+- Outside a VM the same changes took 1% off clang-21 (97.9 to 96.7 ms) and
+  3.5% off lld (61.5 to 59.4 ms).
+- Compare with Mold only in the default mode, which forks: `--no-fork` adds the
+  time to free the inputs and buffers (`munmap` of 80 MB: 0.55-1.5 ms).
+- Sampling with `samply` at ten threads misses most samples. Use it only with
+  `--threads=1`.
+- CPU counts per phase include Rayon's searching for work. Recording each
+  worker's `start_looking` and `work_found` gives the true idle time: about 195
+  core-ms of the wide pool's 850 on clang-21. Leave out the worker that waits
+  in `install` for that pool, which otherwise looks idle throughout.
+- About 9 ms of that link had nearly every worker idle: the second half of the
+  code is written after relocation ends, by the one thread that APFS lets write
+  to a file (about 10 GB/s), and 1 ms makes the unwind blob.
+- 86% of the archive members of these links are selected, so avoiding the rest
+  gains nothing.
+
+Tried without a gain, on the local branch `macho-stream-write`: relocating the
+code in 512 KiB parts, in order, while a thread of its own writes each part that
+is final. The images were the same, but clang-21 took 1.000 and lld 0.986 of
+the time before (30 rounds). Relocation still ended with 3.5 ms in which one
+thread ran. What it waited for was not found: when each part ends and when
+each write starts would show it.
+
 ### Branch islands of an image with room (Linux, EPYC 9454P, December 26, 2026)
 
 An image over 128 MiB plans islands of branch thunks (`bald-macho-thunks`).

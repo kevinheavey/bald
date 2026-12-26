@@ -12823,10 +12823,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-macho-atom-pieces"
+version = "1.0.0"
+
+[[package]]
 name = "bald-macho-atoms"
 version = "13.0.0"
 dependencies = [
  "bald-binary-read",
+ "bald-macho-atom-pieces",
  "bald-macho-folds",
  "bald-macho-ids",
  "bald-macho-input",

@@ -843,6 +843,7 @@ bald-lto-symbols = { path = "crates/bald-lto-symbols", version = "3.0.0" }
 bald-lto-wrap = { path = "crates/bald-lto-wrap", version = "3.0.0" }
 bald-macho-aliases = { path = "crates/bald-macho-aliases", version = "7.0.0" }
 bald-macho-atom-lookup = { path = "crates/bald-macho-atom-lookup", version = "3.0.0" }
+bald-macho-atom-pieces = { path = "crates/bald-macho-atom-pieces", version = "1.0.0" }
 bald-macho-atoms = { path = "crates/bald-macho-atoms", version = "13.0.0" }
 bald-macho-chain-encoding = { path = "crates/bald-macho-chain-encoding", version = "3.1.0" }
 bald-macho-chained = { path = "crates/bald-macho-chained", version = "3.0.0" }
