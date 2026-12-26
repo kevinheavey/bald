@@ -122,7 +122,7 @@ fn is_discarded(discarded: &[Option<Vec<bool>>], file: usize, section: usize) ->
 
 fn is_eh_frame(object: &FileRef<'_>, section: usize) -> bool {
     let name = object.section_name(&object.sections[section]);
-    name == b".eh_frame" || name.starts_with(b".eh_frame.")
+    object.is_eh_frame(name)
 }
 
 /// Whether this is an unwind table whose records all belong to discarded code.

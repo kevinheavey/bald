@@ -169,9 +169,8 @@ fn drift_eligible(sh_type: u32, sh_flags: u64, tail: &[u8], machine: u16) -> boo
     )
         || sh_type >= 0x6000_0000 // OS/processor metadata: profiles, address significance, attributes
         || sh_flags & (SHF_MERGE | SHF_COMPRESSED) != 0
-        // The layout merges both the unsuffixed name and .eh_frame.*.
-        // Suffixed records have no linear copy job, so they must remain
-        // opaque rather than refreshing their hash without rewriting them.
+        // GNU merges .eh_frame.* as well. This mode-independent check must
+        // stay conservative for inputs that may have no linear copy job.
         || tail.starts_with(b".eh_frame\0") || tail.starts_with(b".eh_frame.")
         // These bytes are diagnostics, not an output contribution. Replaying
         // yesterday's warnings after a payload edit loses the current message.
