@@ -1,6 +1,8 @@
-use super::{restore, retain};
+#![cfg(target_os = "linux")]
+
 use bald_cache_output_identity::CacheOutputIdentity;
 use bald_input_cache_io::output_digest::take;
+use bald_output_retain::apart::{restore, retain};
 use bald_test_support_par::par;
 use std::fs::File;
 use std::os::unix::fs::{FileExt as _, MetadataExt as _, PermissionsExt as _};
@@ -37,7 +39,7 @@ impl Kept {
         self.directory.path().join("cache/out.bald-cache")
     }
     fn copy(&self) -> PathBuf {
-        crate::path_beside(&self.cache())
+        bald_output_retain::path_beside(&self.cache())
     }
     fn restore(&self) -> bool {
         par(|par| restore(par, &self.output(), &self.cache(), self.recorded, None)).is_some()

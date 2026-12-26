@@ -165,6 +165,20 @@ fn keep<const LINKS: bool>(
     unwritten: &[(u64, u64)],
     lease: Option<Lease>,
 ) {
+    keep_after::<LINKS>(par, output, kept, seal, unwritten, lease, false);
+}
+
+fn keep_after<const LINKS: bool>(
+    par: &bald_par::Par,
+    output: &Path,
+    kept: &Path,
+    seal: Option<CacheOutputIdentity>,
+    unwritten: &[(u64, u64)],
+    lease: Option<Lease>,
+    restored: bool,
+) {
+    #[cfg(not(target_os = "linux"))]
+    let _ = restored;
     // A null link leaves the output, or the copy restored from `kept`, as
     // it was; only Windows' hard link is free to remake.
     let previous = (!cfg!(windows) && intact(kept)).then(|| bald_input_cache_io::stat_path(kept)).flatten();
@@ -181,9 +195,12 @@ fn keep<const LINKS: bool>(
         let refreshed = seal.is_none()
             && unwritten.is_empty()
             && lease.is_none()
-            && previous.is_some_and(|(old, _)| {
-                bald_output_retain_sparse::refresh::copy(par, output, kept, &old, LINKS).is_some()
-            });
+            && match previous {
+                Some((old, _)) => bald_output_retain_sparse::refresh::copy(par, output, kept, &old, LINKS),
+                None if restored => bald_output_retain_sparse::refresh::restored(par, output, kept, LINKS),
+                None => None,
+            }
+            .is_some();
         #[cfg(not(target_os = "linux"))]
         let refreshed = false;
         let copied = refreshed || {
@@ -211,14 +228,50 @@ fn intact(kept: &Path) -> bool {
 /// Keep a copy of `output` beside `cache`, replacing any older one. Where
 /// a copy would cost a full write, there is none.
 pub fn retain(par: &bald_par::Par, output: &Path, cache: &Path) {
-    keep::<false>(par, output, &path_beside(cache), None, &[], None);
+    retain_relinked::<false>(par, output, cache, false);
 }
 
 /// [`retain`] for an output a build tool hard-links as soon as the link is
 /// done (cargo's uplift): the copy accepts a source whose ctime alone moved.
 /// Size, mtime, inode and device must stay; there is no seal to check bytes.
 pub fn retain_through_links(par: &bald_par::Par, output: &Path, cache: &Path) {
-    keep::<true>(par, output, &path_beside(cache), None, &[], None);
+    retain_relinked::<true>(par, output, cache, false);
+}
+
+/// A restored output consumed the retained file. On Linux, keep a name
+/// for this program so it can become the next independent copy once
+/// the build has deleted it and no reader or other name remains.
+/// `LINKS` accepts a source whose ctime moved as in [`retain_through_links`].
+pub fn retain_relinked<const LINKS: bool>(par: &bald_par::Par, output: &Path, cache: &Path, restored: bool) {
+    keep_after::<LINKS>(par, output, &path_beside(cache), None, &[], None, restored);
+}
+
+/// Whether the only other name of this output is its spare.
+pub fn only_spare(output: &Path, cache: &Path, metadata: &std::fs::Metadata) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        metadata.nlink() == 2 && bald_output_spare::names(&bald_output_spare::beside(&path_beside(cache)), output)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (output, cache, metadata);
+        false
+    }
+}
+
+/// Before an in-place patch, drop only the extra name we made for this file.
+/// The regular hard-link check still applies to every other name.
+pub fn release_spare(output: &Path, cache: &Path) {
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        if std::fs::symlink_metadata(output).is_ok_and(|m| m.is_file() && m.nlink() > 1) {
+            bald_output_spare::release(output, cache);
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = (output, cache);
 }
 
 /// [`digest::retain_recorded`] as a forked link's teardown does it, with the

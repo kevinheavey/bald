@@ -18,31 +18,76 @@ pub fn copy(par: &bald_par::Par, output: &Path, kept: &Path, old: &std::fs::Meta
     if old.nlink() != 1 || old.len() < LEAST {
         return None;
     }
+    refresh(par, output, kept, Some(old), links)
+}
+
+/// As [`copy`] after the last retained file was moved back to the output.
+/// Reuse the previous program only if the build has dropped every name
+/// for it except the spare, and an exclusive lease proves nobody holds it.
+pub fn restored(par: &bald_par::Par, output: &Path, kept: &Path, links: bool) -> Option<()> {
+    refresh(par, output, kept, None, links)
+}
+
+fn refresh(
+    par: &bald_par::Par,
+    output: &Path,
+    kept: &Path,
+    old: Option<&std::fs::Metadata>,
+    links: bool,
+) -> Option<()> {
     let source = File::open(output).ok()?;
     let before = source.metadata().ok()?;
     // Let the sparse backend handle programs with large holes.
-    if !before.is_file() || before.len() != old.len() || before.blocks() < before.len() / 1024 {
+    if !before.is_file()
+        || before.len() < LEAST
+        || before.blocks() < before.len() / 1024
+        || old.is_some_and(|old| before.len() != old.len())
+    {
         return None;
     }
     let staging =
         tempfile::Builder::new().permissions(std::fs::Permissions::from_mode(0o700)).tempdir_in(kept.parent()?).ok()?;
     let path = staging.path().join("clone");
     let clone = File::create_new(&path).ok()?;
+    let mut next_spare = None;
     let (destination, path) = if crate::reflink(&source, &clone).is_ok() {
         (clone, path)
     } else {
-        // Nothing may restore a half-written output. Move the old copy
-        // out of reach, then check that it is still our file alone.
-        // Target a new name. Replacing a temp file here forced ext4 to
-        // flush the entire previous copy before the first edit.
-        let path = staging.path().join("previous");
-        std::fs::rename(kept, &path).ok()?;
-        let file = bald_output_spare::claim(&path, &source, std::time::Duration::ZERO)?;
-        if bald_input_name::metadata_identity(&file.metadata().ok()?) != bald_input_name::metadata_identity(old) {
-            return None;
+        let spare;
+        let (from, previous) = if let Some(old) = old {
+            (kept, Some(old))
+        } else {
+            let from = next_spare.insert(bald_output_spare::beside(kept));
+            // A large program's cargo uplift may go away just after release.
+            // A smaller one is cheap enough to copy without waiting.
+            spare = if before.len() >= bald_output_spare::LEAST {
+                crate::claim_spare(from, &source, before.len())
+            } else {
+                bald_output_spare::claim(from, &source, std::time::Duration::ZERO)
+            }
+            .and_then(|file| file.metadata().ok())
+            .filter(|m| m.len() == before.len());
+            (from.as_path(), spare.as_ref())
+        };
+        if let Some(previous) = previous {
+            // Nothing may restore or open a half-written output. Move the
+            // old file out of reach, then check it is still our file alone.
+            // Replacing a temp file here forced ext4 to flush the entire
+            // previous copy before the first edit. Use a fresh name.
+            let path = staging.path().join("previous");
+            std::fs::rename(from, &path).ok()?;
+            let file = bald_output_spare::claim(&path, &source, std::time::Duration::ZERO)?;
+            if bald_input_name::metadata_identity(&file.metadata().ok()?)
+                != bald_input_name::metadata_identity(previous)
+            {
+                return None;
+            }
+            update(par, &source, &file, before.len()).ok()?;
+            (file, path)
+        } else {
+            crate::copy_guarded(&source, &clone, before.len(), &[]).ok()?;
+            (clone, path)
         }
-        update(par, &source, &file, before.len()).ok()?;
-        (file, path)
     };
     if !crate::verifies(par, &before, &source.metadata().ok()?, &destination, None, links, None) {
         return None;
@@ -50,7 +95,11 @@ pub fn copy(par: &bald_par::Par, output: &Path, kept: &Path, old: &std::fs::Meta
     destination.set_permissions(before.permissions()).ok()?;
     destination.set_modified(before.modified().ok()?).ok()?;
     drop(destination);
-    std::fs::rename(path, kept).ok()
+    std::fs::rename(path, kept).ok()?;
+    if let Some(spare) = next_spare {
+        bald_output_spare::name(output, &spare);
+    }
+    Some(())
 }
 
 fn update(par: &bald_par::Par, source: &File, copy: &File, len: u64) -> io::Result<()> {

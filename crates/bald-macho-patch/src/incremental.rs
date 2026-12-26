@@ -123,11 +123,12 @@ fn patch_with(
     if result.is_ok() {
         let (output, cache) = (request.output.to_owned(), cache.to_owned());
         let state_path = bald_macho_incr_state::path_beside(&cache);
+        let restored = changes.cache.output_restored;
         request.context.defer(move |par, context| {
             bald_output_clone::cleanup::with_retention(
                 par,
                 context.mac_cleanup_executor(),
-                |par| bald_output_retain::retain(par, &output, &cache),
+                |par| bald_output_retain::retain_relinked::<false>(par, &output, &cache, restored),
                 |par| {
                     if refresh(par, &state_path, old_uuid, uuid, &renamed).is_none() {
                         let _ = std::fs::remove_file(&state_path);

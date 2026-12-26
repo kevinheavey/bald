@@ -194,6 +194,38 @@ fn in_slot_edits_only_restamp_the_snapshot() {
 }
 
 #[test]
+#[cfg(target_os = "linux")]
+fn restoring_a_large_rust_output_keeps_the_next_patch_proof_in_step() {
+    let Some(mut t) = Relink::with_clang(&["--incremental", "--no-fork"]) else { return };
+    // Rust unit names enable retention. A dense image can use a spare on
+    // a filesystem without reflinks.
+    let code = "app.bbbbbbbbbbbbbbbbbbbbbbbbb.zzzzzzz.rcgu.c";
+    let body = "extern volatile unsigned char data[];\n\
+        __attribute__((export_name(\"run\"))) int run(int i) { return data[i] + VALUE; }";
+    t.add(
+        "app.aaaaaaaaaaaaaaaaaaaaaaaaa.zzzzzzz.rcgu.c",
+        "volatile unsigned char data[5242881] = {4, [5242880]=9};",
+        &["-O1"],
+    );
+    t.add(code, body, &["-O1", "-DVALUE=3"]);
+    relink(&t, &[], Verdict::Full);
+    for (value, delete) in [(5, true), (7, true), (9, true), (11, false), (13, true), (15, false)] {
+        if delete {
+            std::fs::remove_file(t.path("out.wasm")).unwrap();
+        }
+        // Force a full link after restoration. A null link must still
+        // update its patch snapshot using the cache's recorded ctime.
+        if value == 9 {
+            std::fs::remove_file(t.path("out.wasm.cache.wasm-patch")).unwrap();
+            let _ = std::fs::remove_file(t.path("out.wasm.cache.wasm-replace"));
+        }
+        t.compile(code, body, &["-O1", &format!("-DVALUE={value}")]);
+        relink(&t, &[], if value == 9 { Verdict::Full } else { Verdict::Patch });
+        relink(&t, &[], Verdict::Null);
+    }
+}
+
+#[test]
 fn edited_outputs_relink_and_deleted_maps_are_restored() {
     let Some(t) = two_objects(&[]) else { return };
     relink(&t, &[], Verdict::Full);

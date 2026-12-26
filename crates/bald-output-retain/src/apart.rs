@@ -148,6 +148,3 @@ impl Drop for Unnamed {
         }
     }
 }
-
-#[cfg(test)]
-mod tests;

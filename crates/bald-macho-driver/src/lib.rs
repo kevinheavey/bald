@@ -259,7 +259,10 @@ fn link_inner<'scope, 'link: 'scope>(
                 // of an incremental output follows it.
                 if incremental && let Some(cache) = input_context.cache_read().cache_path() {
                     let (output, cache) = (output.to_owned(), cache.to_owned());
-                    input_context.defer(move |par, _| bald_output_retain::retain(par, &output, &cache));
+                    let restored = plan.output_restored;
+                    input_context.defer(move |par, _| {
+                        bald_output_retain::retain_relinked::<false>(par, &output, &cache, restored)
+                    });
                 }
                 if let Some((map, retained)) = map_file.zip(retained_map) {
                     let files = (output, map);

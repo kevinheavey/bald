@@ -44,7 +44,12 @@ pub fn retain(par: &bald_par::Par, opts: &Options, argv: &[&str], cache: CacheCo
     if let Some(cache_path) = cache.cache_path()
         && bald_output_retain::driven_by_rustc(direct_inputs(opts, argv).into_iter())
     {
-        bald_output_retain::retain_through_links(par, &opts.module.output, cache_path);
+        // A full link records its snapshot after retention, but takes
+        // its cache timestamp before. Only name a spare after a relink,
+        // when both records already hold the same pre-link ctime.
+        let restored = bald_input_cache_state::fast_relink_committed(cache.read())
+            && bald_output_retain::restored(cache.read(), &opts.module.output);
+        bald_output_retain::retain_relinked::<true>(par, &opts.module.output, cache_path, restored);
     }
 }
 

@@ -21,11 +21,15 @@ pub fn kept_sides(request: &LinkRequest<'_, '_>) -> Vec<(PathBuf, &'static str)>
 /// links, for nothing; elsewhere they are copies, so only an output that a
 /// link has found deleted gets them (`bald_output_deleted::keeps_copy`).
 pub fn retain_outputs(par: &bald_par::Par, output: &Path, sides: &[(PathBuf, &str)], cache: &Path) {
+    retain(par, output, sides, cache, false);
+}
+
+fn retain(par: &bald_par::Par, output: &Path, sides: &[(PathBuf, &str)], cache: &Path, restored: bool) {
     if !cfg!(windows) && !bald_output_deleted::keeps_copy(cache) {
         return;
     }
     // Cargo hard-links the output as soon as the link is done.
-    bald_output_retain::retain_through_links(par, output, cache);
+    bald_output_retain::retain_relinked::<true>(par, output, cache, restored);
     for (path, suffix) in sides {
         bald_output_retain::retain_side(par, path, cache, suffix);
     }
@@ -40,7 +44,8 @@ pub fn retain_relinked(par: &bald_par::Par, context: &InputContext<'_>, request:
         return retain_outputs(par, request.output(), &sides, cache);
     }
     let (output, cache) = (request.output().to_path_buf(), cache.to_path_buf());
-    context.defer(move |par, _| retain_outputs(par, &output, &sides, &cache));
+    let restored = bald_output_retain::restored(context.cache_read(), &output);
+    context.defer(move |par, _| retain(par, &output, &sides, &cache, restored));
 }
 
 /// Everything a patch writes, prepared before any of it is.
@@ -128,6 +133,11 @@ impl<'a> Destination<'a> {
             .map_err(|e| format!("cannot open the {label}: {e}"))?;
         if bald_input_cache_io::stat_file(&file) != Some(identity) {
             return Err("the output or PDB changed during the patch".into());
+        }
+        if matches!(mode, OutputMode::Executable)
+            && let Some(cache) = cache
+        {
+            bald_output_retain::release_spare(path, cache);
         }
         let mut peers = if rustc { bald_default_cache::cargo_uplift(path) } else { Vec::new() };
         peers.extend(kept);

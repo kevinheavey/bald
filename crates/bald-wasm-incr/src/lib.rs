@@ -37,21 +37,25 @@ pub fn patch<T>(
     let snapshot_path = path_beside(cache_path);
     let bytes = Stored::read(&snapshot_path).ok_or("no patch snapshot")?;
     let mut snapshot = bytes.view().ok_or("no patch snapshot")?;
-    shared_output(&opts.module.output)?;
+    shared_output(&opts.module.output, cache_path)?;
     let mut file = std::fs::OpenOptions::new()
         .read(true)
         .write(true)
         .open(&opts.module.output)
         .map_err(|_| String::from("the output cannot be opened"))?;
-    let identity = bald_output_stat::stat_output_file(&file)
-        .map(|stat| OutputStamp::new(stat.identity, stat.change_ns))
-        .ok_or_else(|| String::from("the output cannot be read"))?;
+    let stat = bald_output_stat::stat_output_file(&file).ok_or("the output cannot be read")?;
+    let identity = OutputStamp::new(stat.identity, stat.change_ns);
     // rustc deletes its output before each link; the proof put the kept copy
     // back, the cached output's bytes as a new file.
     let restored = bald_output_retain::restored(cache.read(), &opts.module.output)
         && (identity.identity.size, identity.identity.mtime_ns)
             == (snapshot.output.identity.size, snapshot.output.identity.mtime_ns);
-    if identity != snapshot.output && !restored {
+    let named_spare = || {
+        let [size, mtime, inode, device, ctime] = snapshot.output.words();
+        cfg!(target_os = "linux")
+            && bald_input_cache_io::spare_note::moved_by_spare(cache_path, [inode, device, size, mtime, ctime], &stat)
+    };
+    if identity != snapshot.output && !restored && !named_spare() {
         return Err("the patch snapshot describes another output".into());
     }
     let mut writes = Writes::new();
@@ -156,6 +160,9 @@ pub fn write_staged(
     writes: &[(u64, Vec<u8>)],
     size: u64,
 ) -> Result<(), String> {
+    if let Some(cache) = cache.cache_path() {
+        bald_output_retain::release_spare(path, cache);
+    }
     let transaction = bald_output_io::OutputTransaction::default();
     // On Windows the kept copy is a hard link of the output, and so is
     // cargo's uplift of an output that rustc deleted and the copy restored.
@@ -464,15 +471,18 @@ pub fn follow_null(
 
 /// A patch writes the output in place, where a full link replaces it. Where
 /// the file is also reachable some other way — a symlink to it, or other
-/// hard links — writing in place would change those too, so the link runs
-/// in full.
-fn shared_output(output: &std::path::Path) -> Result<(), String> {
+/// hard links — writing in place would change those too. Only the spare
+/// is removed before staging checks that the output has a single name.
+fn shared_output(output: &std::path::Path, cache: &std::path::Path) -> Result<(), String> {
+    #[cfg(not(unix))]
+    let _ = cache;
     let metadata = std::fs::symlink_metadata(output).map_err(|_| String::from("the output cannot be read"))?;
     if metadata.file_type().is_symlink() {
         return Err("the output is a symlink".into());
     }
     #[cfg(unix)]
-    if std::os::unix::fs::MetadataExt::nlink(&metadata) > 1 {
+    if std::os::unix::fs::MetadataExt::nlink(&metadata) > 1 && !bald_output_retain::only_spare(output, cache, &metadata)
+    {
         return Err("the output has other hard links".into());
     }
     Ok(())
@@ -482,6 +492,24 @@ fn shared_output(output: &std::path::Path) -> Result<(), String> {
 mod tests {
     use super::*;
     use bald_input_name::MetadataIdentity;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_spare_does_not_hide_another_link_to_the_program() {
+        let dir = tempfile::tempdir().unwrap();
+        let (output, cache) = (dir.path().join("app"), dir.path().join("cache"));
+        let spare = dir.path().join("cache.output.spare");
+        let user = dir.path().join("copy");
+        std::fs::write(&output, b"old").unwrap();
+        std::fs::hard_link(&output, &spare).unwrap();
+        shared_output(&output, &cache).unwrap();
+        std::fs::hard_link(&output, &user).unwrap();
+        assert!(shared_output(&output, &cache).is_err());
+        bald_output_retain::release_spare(&output, &cache);
+        assert!(!spare.exists());
+        assert!(shared_output(&output, &cache).is_err());
+        assert_eq!(std::fs::read(user).unwrap(), b"old");
+    }
 
     fn output(name: &str) -> (std::path::PathBuf, MetadataIdentity) {
         let path = std::env::temp_dir().join(format!("bald-wasm-patch-{name}-{}", std::process::id()));

@@ -831,6 +831,7 @@ pub fn patch(
     bald_macho_incr_churn::update_snapshot(&mut snapshot, changes, &archives, &renamed);
     snapshot.uuid = new_uuid;
     // The next state is built after the link: it copies every name.
+    let restored = changes.cache.output_restored;
     let (retained_output, retained_cache) = (request.output.to_owned(), cache_path.to_owned());
     request.context.defer(move |par, context| {
         // APFS pushes a written file's dirty pages as it closes (8 ms for
@@ -883,7 +884,7 @@ pub fn patch(
         bald_output_clone::cleanup::with_retention(
             par,
             context.mac_cleanup_executor(),
-            |par| bald_output_retain::retain(par, &retained_output, &retained_cache),
+            |par| bald_output_retain::retain_relinked::<false>(par, &retained_output, &retained_cache, restored),
             record,
         );
     });
