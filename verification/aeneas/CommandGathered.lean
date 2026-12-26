@@ -104,7 +104,7 @@ theorem joint {files : Files} {xs : List Argument} (h : (StaticLink.gathered xs 
 
 /-- A link that the reference prepares as a static image has read all inputs. -/
 theorem prepared {files : Files} {j : Job} {p : Planned} {src : ScriptSource.State} {script : Option String}
-    (read : (j.read : Snapshot _).run files = .ok (src,script)) (h : (j.prepare : Snapshot Planned).run files = .ok p) {t}
+    (read : (j.read : Snapshot _).run files = .ok (src,script)) (h : (j.freestanding : Snapshot Planned).run files = .ok p) {t}
     (static : p.image = .static (.image t)) : Joint files src.files := by
   have system : ∀ q : Planned, (Job.prepare.system j : Snapshot Planned).run files = .ok q → q.image ≠ .static (.image t) := by
     intro q h
@@ -112,7 +112,7 @@ theorem prepared {files : Files} {j : Job} {p : Planned} {src : ScriptSource.Sta
     obtain ⟨⟨x,stage,notes⟩,_,h⟩ := run_bind h
     cases h
     simp
-  unfold Job.prepare at h
+  unfold Job.freestanding at h
   split at h
   · obtain ⟨s,_,h⟩ := run_bind h
     split at h

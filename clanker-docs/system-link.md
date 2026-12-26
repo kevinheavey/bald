@@ -729,12 +729,11 @@ replacements. `LinkTlsLowerProofs` runs the TLS forms on a small machine model.
 
 ## Static executables
 
-`System.suits` in [LinkReferenceSystem](../verification/LinkReferenceSystem.lean)
-sends a static link here if one of its inputs, or a member of an archive, defines
-an indirect function or has general unwind records or weak TLS references.
-So does a [placement script](#placement-scripts) that the
-[other static stages](link-reference.md#from-inputs-to-output) cannot read.
-An option that only they know keeps the link there.
+`System.takes` in [LinkReferenceSystem](../verification/LinkReferenceSystem.lean)
+sends each static x86-64 link here, unless it has a [placement script](#placement-scripts), relocatable output or an option that only the
+[other static stages](link-reference.md#from-inputs-to-output) know. For other processors and scripts, `System.suits` decides: a link comes here if one of
+its inputs, or a member of an archive, defines an indirect function or has general unwind records or weak TLS references, or if the
+other stages cannot read the script. `LinkReferenceMain` uses the other stages for all links that they know.
 
 A static executable is linked like a static PIE, at a fixed address and with
 three differences:

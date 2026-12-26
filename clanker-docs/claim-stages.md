@@ -296,19 +296,22 @@ a table that a reader can't search, and the claim is false for the link.
 
 ## Freestanding links
 
-`Means` could also cover the first half of the claim, static programs without a C library. The checker already plans such a command with the system stages, and it accepts what linkers make: on
-2026-12-24, 638 random static programs, each linked by GNU ld, Bald and the Lean linker. The only files about which it says nothing ("unknown") are empty programs, whose entry point is missing so that
-`--gc-sections` leaves nothing. That is a limit of the search for places. So `Means` is not too strict here.
+[The claim](link-claim.md) covers static programs without a C library like all others. The Lean linker makes every x86-64 output without a script with the same stages (`System.takes`), and these check the file against `Means`.
+Until 2026-12-25 it had other stages for freestanding programs, and the claim had a half of its own for them. In the survey of real links, the 760 small ones are all covered by the one claim, among them 137 freestanding static ones.
 
-What one claim would save is reading: the conditions of the first half take 23,076 lines of definitions, and those of the second half 9,686 ([sizes](link-claim.md#what-to-read-in-this-order)). It would
-not save proofs, since the finished ones of 79 to 90 are about the first half. In the way are:
+The older claim (`Equivalent`) stays, because streams 79 to 90 prove it for Bald. It is about `linkFreestanding`, the Lean linker with the older stages, which `LinkReferenceMain` also uses for its tests. It is an intermediate form of these
+proofs and says nothing that the claim doesn't. The older stages have more than the claim needs: ROM overlays, scripts and other processors.
 
-- **Two choices of files and sections.** `System.program` and the freestanding stages have rules of their own (`odd` in LinkReferenceSystem): the freestanding ones look for a definition even if
-  only dead code needs it, and keep definitions of names that GNU ld's script assigns. For `Means`, `Asks` would have to describe the command by `System.program`.
-- **The Lean linker's own file.** For system links, `emit` checks its file against `Means` and the proof uses that. The freestanding stages write files without this check, so `reference_shows` needs
-  the check there too, or a proof.
-- **More than ordinary programs.** The first half has ROM overlays, scripts and other processors in the same stages. `Means` is for x86-64 without a script.
-- **Proofs that exist.** 79 to 90 prove their claims in the words of the first half (`Demand`, `Realizes`). They would stay as they are, and a theorem from `Realizes` to `Means` would join them.
+A theorem of 79 to 90 about one of Bald's functions mostly holds for the claim as it is. One in the words of `Demand`, `Target` or `Plan` needs a second version ([table](lean-linker-roadmap.md#what-carries-over)). Streams 121 to 128 state
+theirs for all kinds of output, static programs with a C library among them, so freestanding ones add no stage to them.
+
+**What parsing needs**, the example for the others (79 and 120, by reading; nothing is proved): `ParseClaim` compares Bald's object with what `readInfoAs 8 1` reads, and `ObjectFile.read` of the claim starts from `Format.readInfo 1 62`. No proof
+about Rust changes. Missing is a theorem between Lean definitions, by 79's estimate 400 to 600 lines:
+
+- Where `Format.readInfo` accepts a file for x86-64, `readInfoAs` gives the same result.
+- `readRelocs` on the file gives the rows of `StaticRelocations.expand`, also for CREL tables. This is the largest part.
+- Names are lists of numbers in one and strings in the other. Signatures of groups are only known by their hash, so equal ones need `Distinct`.
+- Flags of the file, GNU properties, the note about the stack and the sections that follow a group are not in `ParseClaim`. The stages that use them have to say that Bald reads them alike.
 
 **`Lasting` in `Asks`** says that some file has, in a section of the program, a definition of each name that a loaded archive member defines. Without it claim 81 is false for
 `ld -static c.o lib.a`, where both files have a COMDAT group `g`, `c.o` uses `etext`, and the member of `lib.a` defines it only in its copy of the group:
@@ -326,7 +329,7 @@ lea etext(%rip),%rdi                           .globl member
 ```
 
 GNU ld, LLD and Bald agree: they load the member for `etext`, drop its copy of the group, define `etext` as the end of the code and keep `member`. The claim gives the reference Bald's own
-names, so it has `etext` from the start and never loads the member. The Lean linker refuses the link ("linker-defined symbols changed archive selection"), so the claim about a whole link loses
+names, so it has `etext` from the start and never loads the member. The older stages of the Lean linker refuse the link ("linker-defined symbols changed archive selection"), so the claim about a whole link loses
 nothing here. The survey of real links covers as many as without the condition.
 
 ## Shared libraries as inputs
