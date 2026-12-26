@@ -555,11 +555,16 @@ def workspace(package, root):
 
 
 def write_graph(lean, folder, path, names, out):
-    """Write what the theorems of these compiled modules assume and use. `folder` also has the compiled aeneas-chain.lean."""
+    """Write what the theorems of these compiled modules assume and use. `folder` also has the compiled aeneas-chain.lean.
+    Return the name of a module that defines what another one of them defines, if there is one."""
     quoted = " ".join(f'"{name}!"' for name in names)
     (folder / "Graph.lean").write_text("".join(f"import {name}\n" for name in ["AeneasChain", *names])
                                        + f'#check_files {quoted} #unused #graph "{out}"\n')
-    subprocess.run([lean, "Graph.lean"], cwd=folder, env=os.environ | {"LEAN_PATH": path}, check=True)
+    done = subprocess.run([lean, "Graph.lean"], cwd=folder, env=os.environ | {"LEAN_PATH": path}, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    if clash := re.search(r"import (\S+) failed, environment already contains", done.stdout):
+        return clash[1]
+    if done.returncode:
+        raise ValueError(f"Lean failed on the modules in {folder}\n{done.stdout}")
 
 
 class Shared:
@@ -1197,7 +1202,8 @@ def main():
         if args.graph and not any(job.exception() for job in jobs):
             # The modules that several entries share.
             names = [path.stem for path in sorted(shared.modules.glob("*.olean")) if path.stem != "AeneasChain"]
-            write_graph(found["lean"], shared.modules, f"{shared.modules}:{reference}:{found['libs']}", names, args.graph / "shared-modules.tsv")
+            if clash := write_graph(found["lean"], shared.modules, f"{shared.modules}:{reference}:{found['libs']}", names, args.graph / "shared-modules.tsv"):
+                raise ValueError(f"{clash} defines the same as another shared module")
         for error in filter(None, (job.exception() for job in jobs)):
             if not isinstance(error, ValueError):
                 raise error

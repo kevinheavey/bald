@@ -27,6 +27,8 @@ CLAIMS = [ROOT / "clanker-docs" / name for name in ("claim-stages.md", "link-cla
 FORMATS = ["shared", "elf", "relink", "pe", "args", "macho", "wasm"]
 # These prove something only if a function returns.
 PARTIAL = {"Every", "Gives", "Passed"}
+# Stream 130 takes the theorems whose commits name no stream.
+UNNAMED = "130"
 
 
 class Graph:
@@ -127,7 +129,7 @@ def streams(keys, texts, paths):
     found = {}
     for key in keys:
         module = key.split(":")[0]
-        found[key] = first.get((module, key.split(".")[-1].split(":")[-1])) or max(most[module], key=most[module].get, default="?")
+        found[key] = first.get((module, key.split(".")[-1].split(":")[-1])) or max(most[module], key=most[module].get, default=UNNAMED)
     return found
 
 
@@ -180,7 +182,19 @@ def count(folder, fork):
     (modules / "AeneasChain.lean").write_text((ROOT / "scripts/aeneas-chain.lean").read_text())
     subprocess.run(["lean", "-o", "AeneasChain.olean", "-i", "AeneasChain.ilean", "AeneasChain.lean"], cwd=modules, env=env, check=True)
     (folder / "main").mkdir()
-    check.write_graph("lean", modules, str(modules), compiled, folder / "main/modules.tsv")
+    imports = {name: {*re.findall(r"^import (\S+)", (PROOFS / f"{name}.lean").read_text(), re.M)} for name in compiled}
+    left, groups = {*compiled}, 0
+    while left:
+        # Two modules can define the same name, if none imports both. The later one waits for another group, with those that import it.
+        group = {*left}
+        while clash := check.write_graph("lean", modules, str(modules), sorted(group), folder / f"main/modules-{groups}.tsv"):
+            above = {clash}
+            while more := {name for name in group - above if imports[name] & above}:
+                above |= more
+            if above >= group:
+                raise ValueError(f"{clash} cannot be imported")
+            group -= above
+        left, groups = left - group, groups + 1
 
 
 def main():
