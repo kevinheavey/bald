@@ -22,10 +22,10 @@ theorem gnu : storage.lld_input_validation = ok false := by
   rfl
 
 /-- Bald accepts the object in the world of `ObjectModel`. -/
-theorem sample_accepted (wide : System.Platform.numBits = 64) (different : Different) (par) :
+theorem sample_accepted (wide : System.Platform.numBits = 64) (par) :
     ∃ (d : Slice Std.U8) (o : _), d.val = sample ∧ object_file (σ := World) par storage (toStr "t.o") d
       { lld := false, cache := none, lto := .Probe, cache_key := none, prehashed_globals := none } = ok (.Ok o) := by
-  have := quiet different
+  have := quiet
   have := quiet_tables
   have := quiet_classes
   have := quiet_contents
@@ -34,7 +34,7 @@ theorem sample_accepted (wide : System.Platform.numBits = 64) (different : Diffe
   have val : (Slice.from sample (by omega)).val = sample := Slice.from_val _ _
   obtain ⟨o,run⟩ := object_accepts (σ := World) layouts relas ids (par := par) (storage := storage) (nm := toStr "t.o") (d := .from sample (by omega)) (f := sampleInfo)
     (options := { lld := false, cache := none, lto := .Probe, cache_key := none, prehashed_globals := none }) rfl gnu
-    (by rw [val,size]; omega) (fun asked there => keyless_rows rfl asked there) (blames wide different) (by rw [val]; exact sample_info) (by rw [val]; exact sample_sound)
+    (by rw [val,size]; omega) (fun asked there => keyless_rows rfl asked there) (blames wide) (by rw [val]; exact sample_info) (by rw [val]; exact sample_sound)
   exact ⟨_,o,val,run⟩
 
 #print axioms sample_accepted
