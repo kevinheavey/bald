@@ -202,6 +202,8 @@ cases = "MachoPagesCases"
 modules = { StubBytes = [], MachoPageChains = ["shifted_exact", "chains_exact"], MachoPageRecord = ["grown_exact"], MachoPageDirectory = ["directory_exact", "first_after_exact", "put_directory_exact"], MachoPageGrow = ["zeros_exact", "replaced_exact", "grow_exact"], MachoPageKept = ["pages_kept"] }
 
 [macho-patch-saved]
+# An edit preserves the complete atom run, whether owned or mapped (Atoms::bytes).
+models = { "bald_macho_incr_slots_state.atom_slots.Atoms" = "List Std.U8" }
 include = ["bald_macho_patch_snapshot::_"]
 roots = ["crate::saved", "crate::undo"]
 cases = "MachoSavedCases"
