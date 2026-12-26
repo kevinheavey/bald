@@ -89,7 +89,7 @@ def ran (x : Image) (named : List Nat) (b : ByteArray) : Result Bool := do
   let p := Selection.ofPlan x.plan named
   let w := ofLayout x p (← View.read b x.machine x.startup) b
   let .ok run := Case.courseOf ⟨p,w,← File.open b w.startup⟩ src b | return false
-  return x.machine == .x86 && Plain src && (← failuresOf p src w run b).isEmpty
+  return x.machine == .x86 && Supported src && (← failuresOf p src w run b).isEmpty
 
 theorem ran_follows {x : Image} {named : List Nat} {b : ByteArray} {src : Scripted.Source} (script : x.plan.options.script = some src) (ok : ran x named b = .ok true) :
     Follows (Selection.ofPlan x.plan named) src b := by

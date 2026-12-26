@@ -6,7 +6,7 @@ the top with a location counter, as the manual of GNU ld describes it. `Room` ha
 large the linker's own tables and joined constants are, and where a section goes that the script doesn't name. An expression can read a name, an address or a
 size that comes later. It then gets the one of the finished file.
 
-Left out are INSERT, MEMORY, PHDRS, load addresses (AT), NOLOAD and OVERLAY (`Plain`). What a fill pattern puts into a gap is not checked. -/
+See `Supported` for the fragment. The obligations below read physical addresses and padding from the file itself. -/
 namespace SystemLink.Meaning
 open Relr.Dynamic Scripted
 open Relr.Dynamic.Script (Tree Later)
@@ -30,6 +30,11 @@ structure Course where
   rooms : List Room
   final : Later
   headers : Nat
+
+/-- The original fragment, before region and load constraints. -/
+def Plain (src : Scripted.Source) : Bool := !src.adds && src.banks.isEmpty && src.headers.isNone && src.statements.all fun
+  | .output o => o.load.isNone && o.bank.isNone && o.loadBank.isNone && o.storage == .ordinary
+  | _ => true
 
 namespace Case
 variable (c : Case)
@@ -133,6 +138,43 @@ def inside (x : Context) (sub : Option Nat) (joined : Nat) (e : Relr.Dynamic.Scr
     return ({e with dot := dots.headD 0},dots.drop 1)
   | _ => some (e,dots)
 
+/-- Restart the pattern at each hole. Only file-backed holes have bytes. -/
+def painted (pattern : Array Nat) (a b : Nat) : Bool :=
+  pattern.isEmpty || a == b || (c.near a (b-a)).any fun pos =>
+    Id.run do
+      for i in [:b-a] do
+        if Relr.Elf.bytes c.bytes (pos+i) != Script.Fill.byte pattern i then return false
+      return true
+
+/-- With a fill in force we must distinguish padding from payload. Refuse
+ambiguous gaps (merged inputs, COMMON or space for a linker table). -/
+def padded (pattern : Array Nat) (a b : Nat) (ms : List Member) : Bool :=
+  pattern.isEmpty || (ms.foldlM (init := a) fun dot (m : Member) => do
+    if m.size == 0 && (c.fixed m).isNone then return dot
+    let addr ← c.fixed m
+    guard (c.painted pattern dot addr)
+    return addr+m.size).any (· == b)
+
+/-- Region selection uses the union of input flags. A data statement
+gives an otherwise empty section file contents. -/
+def request (o : Scripted.Output) (ms : List Member) : Script.Command :=
+  {name := o.name, address := o.address, bank := o.bank, load := o.load, loadBank := o.loadBank
+   flags := if ms.isEmpty then 3 else ms.foldl (fun f m => f ||| m.flags) 0
+   nobits := ms.all (·.zero) && !o.items.any (· matches .bytes ..)}
+
+/-- The same cursor and load coordinate for replay and for witness search. -/
+def berth (x : Context) (e : Script.Env) (cmd : Script.Command) (al : Nat) : Option Script.Load.Target := do
+  let addr ← match cmd.address with
+    | some t => (value x e 1 t).map fun v => alignUp v.1 al
+    | none => if e.banks.isEmpty then some (alignUp e.dot al) else Script.suggested e cmd al
+  Script.Load.start e cmd addr al
+
+/-- A section with a load coordinate must be in one LOAD at that
+physical displacement. Initialized bytes must actually be in the file. -/
+def loadedAt (t : Script.Load.Target) (n : Nat) (zero : Bool) : Bool :=
+  c.view.physical.any fun (s,p) => s.kind == 1 && s.vaddr ≤ t.vma &&
+    t.vma+n ≤ s.vaddr+(if zero then s.memsz else s.filesz) && p+t.vma == t.lma+s.vaddr
+
 /-- Run the statement for an output section. It starts at the next address with the alignment that its contents ask for. What the linker writes
 itself can ask for more, and thread-local storage starts with the largest alignment of all of it. -/
 def output (x : Context) (e : Relr.Dynamic.Script.Env) (r : Room) (o : Scripted.Output) (parts : List Scripted.Part) : Option Relr.Dynamic.Script.Env := do
@@ -143,14 +185,36 @@ def output (x : Context) (e : Relr.Dynamic.Script.Env) (r : Room) (o : Scripted.
   let more := linkerMade.contains o.name || o.items.any (c.opened · r.addr r.stop) || ms.any fun m => m.tls || (c.fixed m).isNone
   let most := (c.program.atoms.toList.filter (·.data.tls)).foldl (fun n a => max n a.data.align) 4096
   guard (r.align == least || more && least < r.align && r.align ≤ most && 2^r.align.log2 == r.align)
-  guard (r.addr == alignUp ((← number o.address).getD e.dot) r.align)
-  let made := fun (stop : Nat) => (o.name,(⟨r.addr,r.addr,stop-r.addr,r.align⟩ : Relr.Dynamic.Script.Section))::e.sections
-  let (w,_) ← ((o.items.zip parts).foldlM (init := ({e with dot := r.addr, body := some o.name, sections := made r.addr},r.dots)) fun (w,d) p => c.inside x sub (c.roomFor ms) w d p)
+  let cmd := request o ms
+  let target ← berth x e cmd r.align
+  guard (r.addr == target.vma)
+  let made := fun (stop : Nat) => (o.name,(⟨r.addr,target.lma,stop-r.addr,r.align⟩ : Script.Section))::e.sections
+  let start := {e with dot := r.addr, body := some o.name, sections := made r.addr}
+  let (w,_,pattern) ← (o.items.zip parts).foldlM (init := (start,r.dots,(#[] : Array Nat))) fun (w,d,pattern) p => do
+    let (next,ds) ← c.inside x sub (c.roomFor ms) w d p
+    match p.2 with
+    | .item (.fill t) =>
+      let style ← Script.Fill.pattern w t
+      return (next,ds,if cmd.nobits then #[] else style)
+    | .item (.assign _) => guard (c.painted pattern w.dot next.dot)
+    | .members inputs => guard (c.padded pattern w.dot next.dot inputs)
+    | _ => pure ()
+    return (next,ds,pattern)
+  guard (c.padded pattern w.dot r.stop r.more)
   guard (c.packedTo sub (fun a b => linkerMade.contains o.name && c.made o.name a b) (c.roomFor ms) w.dot r.stop r.more && c.inputOrder false r.more &&
     r.more.all (c.within w.dot r.stop) && c.joinedIn r.addr r.stop ms)
   -- An empty section doesn't move what comes behind it. Thread-local storage without memory only moves it to its own start.
   let dot := if r.stop == r.addr then e.dot else if ms.any (·.tls) && ms.all (·.zero) then r.addr else r.stop
-  return {w with body := none, dot, sections := made r.stop}
+  let w := {w with body := none, dot, sections := made r.stop}
+  if r.addr == r.stop then return w
+  if ms.any (·.tls) && cmd.nobits then
+    guard (x.banks.isEmpty && target.request.isNone)
+    return w
+  let size := r.stop-r.addr
+  let banks ← Script.Load.charge target size cmd.nobits (← Script.spend e cmd r.addr r.stop)
+  let loads ← Script.Load.store e.loads target size cmd.nobits
+  if target.request.isSome || !x.banks.isEmpty then guard (c.loadedAt target size cmd.nobits)
+  return {w with banks, loads}
 
 /-- Run one statement. -/
 def statement (x : Context) (e : Relr.Dynamic.Script.Env) (r : Room) : Step → Option Relr.Dynamic.Script.Env
@@ -192,17 +256,78 @@ def course (x : Context) (left : List Member) : Relr.Dynamic.Script.Env → List
 /-- The size of the file's headers. -/
 def headersEnd : Nat := Relr.Elf.number c.bytes 32 8 + 56*Relr.Elf.number c.bytes 56 2
 
+/-- One nonempty output, with inherited PHDRS membership. -/
+structure Occupant where
+  tag : String
+  name : String
+  room : Room
+  flags : Nat
+  zero : Bool
+
+/-- Every nonempty output must belong to exactly one declared LOAD.
+An omitted tag inherits the previous one. -/
+def occupants (hs : List Header) (previous : List String) : List Step → List Room → Option (List Occupant)
+  | [], [] => some []
+  | steps, r::rs => do
+    if r.stray.isNone then
+      match steps with
+      | (.assign _)::ss | (.check ..)::ss => return ← occupants hs previous ss rs
+      | _ => pure ()
+    let (o,ms,rest) ← match r.stray, steps with
+      | some name, _ => some (({name} : Scripted.Output),r.more,steps)
+      | none, (step@(.output o _))::ss => some (o,step.members ++ r.more,ss)
+      | _, _ => none
+    let tags := if o.segments.isEmpty then previous else o.segments
+    let tail ← occupants hs tags rest rs
+    if r.addr == r.stop then return tail
+    let [tag] := tags | none
+    guard (hs.any fun h => h.name == tag && h.kind == 1)
+    let cmd := request o ms
+    return ⟨tag,o.name,r,4 + (if cmd.flags.testBit 0 then 2 else 0) + (if cmd.flags.testBit 2 then 1 else 0),cmd.nobits⟩ :: tail
+  | _, [] => none
+
+/-- Check the actual rows in declaration order. LOAD spans exactly its
+members, plus a leading header area when requested. A zero-only tail
+extends memory but not the file. -/
+def declared (hs : List Header) (steps : List Step) (w : Course) : Bool :=
+  (occupants hs [] steps w.rooms).any fun all =>
+  (all.map (·.name)).eraseDups.length == all.length &&
+  hs.length == c.view.access.length &&
+    (hs.zip (c.view.access.zip c.view.physical)).all fun (h,(s,f,_),_,p) =>
+      h.kind == s.kind && h.flags.all (· == f) && h.load.all (· == p) &&
+      match h.kind with
+      | 1 =>
+        let rows := all.filter (·.tag == h.name)
+        let lead := h.file || h.table
+        let first := (rows.map (·.room.addr)).min?
+        let endOf := fun (xs : List Occupant) => (xs.map (·.room.stop)).max?.getD (s.vaddr + if lead then c.headersEnd else 0)
+        (if lead then s.offset == 0 && c.headersEnd ≤ s.filesz && first.all (s.vaddr+c.headersEnd ≤ ·)
+         else first == some s.vaddr && (s.filesz == 0 || c.headersEnd ≤ s.offset)) &&
+        (h.load.isSome || rows.all fun r => (w.final.sections.lookup r.name).any fun sec =>
+          sec.addr == r.room.addr && p+sec.addr == s.vaddr+sec.load) &&
+        s.vaddr+s.memsz == endOf rows && s.vaddr+s.filesz == endOf (rows.filter (!·.zero)) &&
+        f == h.flags.getD (rows.foldl (fun g r => g ||| r.flags) 4)
+      | 6 => s.offset == 64 && s.filesz+64 == c.headersEnd && f == h.flags.getD 4 &&
+        c.view.physical.any fun (l,a) => l.kind == 1 && l.offset == 0 && l.vaddr+64 == s.vaddr && a+64 == p
+      | 0x6474e551 => s.filesz == 0 && s.memsz == c.options.stack && s.offset == 0 && s.vaddr == 0 && p == 0 &&
+        f == h.flags.getD (if c.options.execStack then 7 else 6)
+      | _ => false
+
 /-- The file is a run of the script, and no input section is lost. -/
 def obeys (src : Scripted.Source) (w : Course) : Bool :=
   let (steps,left) := c.shares src
   let inputs := imports c.plan src
-  let x : Context := {steps, banks := [], page := c.options.pageSize, relro := c.options.relro, inputs, tlsAlign := 1}
-  let start := {Script.initial false [] with page := x.page, headers := w.headers, later := some w.final, declared := inputs.map (·.1)}
+  let x : Context := {steps, banks := src.banks, page := c.options.pageSize, relro := c.options.relro, inputs, tlsAlign := 1}
+  let start := {Script.initial false src.banks with page := x.page, headers := w.headers, later := some w.final, declared := inputs.map (·.1)}
   let values := inputs.filterMap fun (n,v) => match v with
     | .inl v => some (n,v,none)
     | .inr (i,off) => (c.home (c.program.atoms[i]!.file,(c.data i).index) off).map fun a => (n,a,none)
   -- LLD can reserve space for one more program header than it writes.
   (w.headers == c.headersEnd || c.options.lazy && w.headers == c.headersEnd+56) &&
+  src.headers.all (fun hs => c.declared hs steps w) &&
+  -- Invented orphan sections must not consume region or segment space.
+  (Plain src ||
+    w.rooms.all fun r => r.stray.isNone || (!r.more.isEmpty && r.addr == r.stop) || r.more.any fun m => m.size != 0 && (c.fixed m).isSome) &&
   left.all (fun m => m.size == 0 || (c.fixed m).isNone || w.rooms.any (·.more.contains m)) &&
   (c.course x left start steps w.rooms).any fun e => w.final == ⟨e.symbols ++ values,e.sections⟩
 
@@ -252,35 +377,43 @@ def conditionsWith (src : Scripted.Source) (w : Course) : List (String × Bool) 
     | _, _, _ => false
   let entry := c.shared || ((c.link.source.index[c.options.entry.getD "_start"]?).any fun k => c.place k != .missing) ||
     (w.final.sections.lookup ".text").all fun s => s.size == 0 || c.view.start == s.addr
-  c.conditions.map (fun (n,v) => (n,match n with
-    | "names of the linker" => bare.edges
-    | "protection" => bare.guarded
-    | "section ranges" => bare.ranges
+  -- Boolean string comparisons let the kernel evaluate the dispatch without dependent string matches.
+  c.conditions.map (fun (n,v) => (n,
+    if n == "names of the linker" then (bare.edges) else
+    if n == "protection" then (bare.guarded) else
+    if n == "section ranges" then (bare.ranges) else
     -- With a script, a program can also have nothing to load.
-    | "program headers" => v || c.view.access.all (·.1.kind != 1)
-    | "pages" => c.adjoined
-    | "constructors" => arrays_
-    | "entry point" => v && entry
+    if n == "program headers" then (v || c.view.access.all (·.1.kind != 1)) else
+    if n == "pages" then (c.adjoined) else
+    if n == "constructors" then (arrays_) else
+    if n == "entry point" then (v && entry) else
     -- With --gc-sections, GNU ld can drop unwind records that the script doesn't keep.
-    | "unwinding" => v || c.options.gc && !(tableOf src c.link.source.files []).keeps 0 ".eh_frame" && c.recordless
+    if n == "unwinding" then (v || c.options.gc && !(tableOf src c.link.source.files []).keeps 0 ".eh_frame" && c.recordless) else
     -- A static PIE at a fixed address still applies its relocations itself. It finds them by the dynamic table.
-    | "startup relocations" => v || c.options.kind == .pie && c.view.kind == 2 && (c.view.tags.lookup 7).isSome && c.places.startup.all fun (a,b) => a == b
-    | _ => v)) ++ [("script",obeys)]
+    if n == "startup relocations" then (v || c.options.kind == .pie && c.view.kind == 2 && (c.view.tags.lookup 7).isSome && c.places.startup.all fun (a,b) => a == b) else
+    v)) ++ [("script",obeys)]
 
 end Case
 
-/-- These parts of a script have no meaning here yet. -/
-def Plain (src : Scripted.Source) : Bool := !src.adds && src.banks.isEmpty && src.headers.isNone && src.statements.all fun
-  | .output o => o.load.isNone && o.bank.isNone && o.loadBank.isNone && o.storage == .ordinary
-  | _ => true
+/-- INSERT, nonordinary storage and additional segment kinds need
+separate rules. Segment AT is checked against the row itself. -/
+def Supported (src : Scripted.Source) : Bool :=
+  !src.adds && src.banks.all (fun m => m.cur == m.bank.origin) &&
+  (src.banks.map (·.name)).eraseDups.length == src.banks.length &&
+  src.headers.all (fun hs => (hs.map (·.name)).eraseDups.length == hs.length &&
+    hs.all fun h => h.kind == 1 || ([6,0x6474e551].contains h.kind && !h.file && !h.table && h.load.isNone)) &&
+  src.statements.all fun
+    | .output o => o.storage == .ordinary
+    | .insert .. | .moved => false
+    | _ => true
 
 /-- The file is the program, and a run of the script. As with `Means`, it can have sections of the inputs that the program does not need. -/
-def Follows (p : Selection) (src : Scripted.Source) (b : ByteArray) : Prop := Plain src = true ∧ ∃ (extra : List Section) (w : Places) (f : File) (run : Course),
+def Follows (p : Selection) (src : Scripted.Source) (b : ByteArray) : Prop := Supported src = true ∧ ∃ (extra : List Section) (w : Places) (f : File) (run : Course),
   p.allows extra = true ∧ File.open b w.startup = .ok f ∧ ∀ c ∈ Case.conditionsWith ⟨p.grown extra,w,f⟩ src run, c.2 = true
 
 /-- The conditions that fail for this run at these places. -/
 def failuresOf (p : Selection) (src : Scripted.Source) (w : Places) (run : Course) (b : ByteArray) (extra : List Section := []) : Result (List String) := do
-  require (Plain src) "a script with statements that have no meaning here"
+  require (Supported src) "a script with statements that have no meaning here"
   let f ← File.open b w.startup
   require (p.allows extra) "sections that do not belong to the program"
   return ((Case.conditionsWith ⟨p.grown extra,w,f⟩ src run).filter (!·.2)).map (·.1)
@@ -289,7 +422,7 @@ def failuresOf (p : Selection) (src : Scripted.Source) (w : Places) (run : Cours
 theorem follows_of_failures {p : Selection} {src : Scripted.Source} {w : Places} {run : Course} {b : ByteArray} {extra : List Section}
     (ok : failuresOf p src w run b extra = .ok []) : Follows p src b := by
   unfold failuresOf at ok
-  cases plain : Plain src with
+  cases plain : Supported src with
   | false => simp [plain,require,bind,Except.bind] at ok
   | true =>
     cases h : File.open b w.startup with

@@ -2607,7 +2607,7 @@ of the reference meet it in thousands of random links. No theorem about Bald use
 - `--defsym` for the name of a tentative definition, which the reference refuses. Compilers make none without `-fcommon`.
 - With `--as-needed`, the reference names a library that defines `n` of `--defsym x=n`. GNU ld and Bald leave it out if nothing else needs it.
 - Names that a script itself reads: the reference asks for them from the start, GNU ld where `-T` stands.
-- `Follows` for scripts with MEMORY, PHDRS, AT and fill patterns, and an example of it that the kernel checks.
+- Extend [the MEMORY, PHDRS, AT and fill checks](link-claim.md#with-a-linker-script) to more segment kinds and to padding among merged constants. [The kernel example](../verification/SystemLinkMeaningScriptExample.lean) uses a section made entirely by the script.
 - More random links with options that change the layout, and more kinds of real programs.
 - In 3,000 further random links (seeds from 100,000, 3,100,000 and 4,100,000 on), all files of Bald and of the reference are right. The checker has no
   answer for two files of GNU ld: one doesn't export `_edata`, which an `--as-needed` library that it dropped defines, too (3100386), and one has an
