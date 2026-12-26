@@ -105,8 +105,10 @@ fn patterns_of_several_literals_match_as_they_do_alone() {
             assert_eq!(set.matches(&name), oracle(&patterns, &name), "{patterns:?} {name:?}");
         }
     }
+    // The shared search needs AVX2.
     #[cfg(target_arch = "x86_64")]
-    if std::is_x86_feature_detected!("avx2") {
-        assert!(shared > 100, "{shared}");
-    }
+    let searched = std::is_x86_feature_detected!("avx2");
+    #[cfg(not(target_arch = "x86_64"))]
+    let searched = false;
+    assert!(!searched || shared > 100, "{shared}");
 }
