@@ -64,7 +64,7 @@ pub fn why_live(
                 // Descriptive unwind records have no reachability edges.
                 continue;
             }
-            if name == b".eh_frame" || name.starts_with(b".eh_frame.") {
+            if obj.is_eh_frame(name) {
                 let mut scratch = Vec::new();
                 let relas = obj.relas_for(si)?.in_offset_order(&mut scratch);
                 let mut cursor = 0;

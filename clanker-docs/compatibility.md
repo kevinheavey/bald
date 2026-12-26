@@ -187,6 +187,13 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   `.tbss`). ld.lld 23 leaves the block where the first section falls, so the
   thread-pointer offsets it writes miss the variables and the program
   crashes.
+- LLD mode handles only `.eh_frame` as unwind records. Dotted names such as
+  `.eh_frame.extra` keep ordinary relocation and GC rules. GNU mode still
+  collects them into the unwind table. With `-r -e _start --gc-sections`,
+  ld.lld 22.1.8 even drops the exact `.eh_frame` of a live `_start` made
+  with `.cfi_startproc`. A final link with ld.lld then has no FDE for it.
+  Bald keeps that record so the next link can index it. See
+  [the partial link test](../crates/bald/tests/elf/eh_frame.rs).
 - `-r` in LLD mode extends the last record of an input `.eh_frame` over the
   alignment padding before the next input, as GNU mode (and GNU ld) do.
   ld.lld (18 to 23) leaves the zero fill, which reads as a terminator when

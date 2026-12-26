@@ -302,7 +302,7 @@ fn classify_range(
             return Err(msg(format!("{name}: SHF_LINK_ORDER section has invalid sh_link {}", { shdr.sh_link })));
         }
         if inputs.gc_names && class.gc_candidate(shdr) {
-            *class = class.with_gc_name(measured(), shdr);
+            *class = class.with_gc_name_for(measured(), shdr, inputs.lld);
         }
         if class.copied() {
             summary.copied_bytes = summary.copied_bytes.saturating_add(shdr.sh_size);

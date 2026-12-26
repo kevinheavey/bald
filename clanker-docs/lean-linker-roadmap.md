@@ -120,10 +120,14 @@ Check these first:
 - The whole catalog of Aeneas proofs has not been run with the pin 189389ad97. All 341 entries were translated with it, and the four that changed were proved again.
 - Stream 130 was stopped before its last count of what a reader must review.
 
+**Unwind section names.** With a second function's assembler-generated CFI renamed to `.eh_frame.extra`,
+LLD 22.1.8 relocates the section as ordinary data and indexes only the first function in `.eh_frame_hdr`.
+GNU ld 2.44 merges both into `.eh_frame` and indexes both. Bald used to index both in either mode.
+[The driver tests](../crates/bald/tests/elf/eh_frame.rs) also check that in default and explicit LLD mode
+a retained writable `.eh_frame.payload` keeps its relocation target through GC, while an unused sibling disappears.
+
 Smaller points that no stream has listed:
 
-- In LLD mode, Bald reads `.eh_frame.*` as unwind records, LLD only `.eh_frame`. The name test is in `bald-input-types` and about ten other crates.
-  Not examined: whether a link comes out wrong because of it.
 - `link_static_repair.py` tests `--repair` only with the freestanding stages of the Lean linker, not with those that it uses for such links now.
 - Two measured kinds of patches take 18% and 12% more instructions than before 30520dec74 and ef71eaedf8. Which of the two causes it is not tested.
   30520dec74 also corrects the order of constructors, so it can't just be taken back.

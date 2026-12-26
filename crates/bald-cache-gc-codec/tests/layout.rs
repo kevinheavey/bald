@@ -4,6 +4,7 @@ use bald_cache_gc_codec::GcPreParts;
 #[test]
 fn gc_precompute_layout_requires_representable_structure() {
     let empty_offsets = GcPreParts {
+        lld: false,
         edges: &[],
         offsets: &[],
         referenced: &[],
@@ -28,6 +29,7 @@ fn gc_precompute_layout_requires_representable_structure() {
 #[test]
 fn earlier_graphs_without_note_edges_are_recomputed_instead_of_reused() {
     let plan = GcPreParts {
+        lld: false,
         edges: &[1],
         offsets: &[0, 1],
         referenced: &[],
@@ -51,6 +53,7 @@ fn earlier_graphs_without_note_edges_are_recomputed_instead_of_reused() {
 #[test]
 fn only_the_current_revision_can_replay_the_unwind_graph() {
     let parts = GcPreParts {
+        lld: false,
         edges: &[],
         offsets: &[0],
         referenced: &[],
@@ -63,6 +66,11 @@ fn only_the_current_revision_can_replay_the_unwind_graph() {
     let mut bytes = vec![0; plan.encoded_len()];
     plan.encode_into(&mut bytes).unwrap();
     assert!(GcPreParts::decode(&bytes, 0, 0).is_some());
+    assert!(GcPreParts::decode_for(&bytes, 0, 0, true).is_none());
+    let lld = GcPreParts { lld: true, ..parts }.encode_plan().unwrap();
+    lld.encode_into(&mut bytes).unwrap();
+    assert!(GcPreParts::decode_for(&bytes, 0, 0, true).is_some());
+    assert!(GcPreParts::decode(&bytes, 0, 0).is_none());
     for revision in [0u32, 1, 2, 3, 4, 5, 6, 8, u32::MAX] {
         Le::put_at::<u32>(&mut bytes, 20, revision);
         assert!(GcPreParts::decode(&bytes, 0, 0).is_none());
@@ -72,6 +80,7 @@ fn only_the_current_revision_can_replay_the_unwind_graph() {
 #[test]
 fn direct_personalities_and_conditional_dependencies_survive_cached_gc_precompute() {
     let parts = GcPreParts {
+        lld: false,
         edges: &[],
         offsets: &[0],
         referenced: &[],
