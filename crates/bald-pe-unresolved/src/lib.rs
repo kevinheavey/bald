@@ -3,6 +3,7 @@ use bald_coff::CoffObject;
 use bald_coff_archive::{IMPORT_TYPE_CODE, ShortImport};
 use bald_coff_index::External;
 use bald_coff_types::{IMAGE_SYM_CLASS_STATIC, IMAGE_SYM_CLASS_WEAK_EXTERNAL, SymbolId};
+use bald_name_table::{KeyedMap, KeyedSet};
 use bald_pe_image_layout::symbols::{ImportAddresses, Symbols};
 use bald_pe_local_rvas::Locals;
 use bald_pe_locations::{Locations, References, Site};
@@ -12,7 +13,7 @@ use bald_pe_resolve_target::{DiscardedLocal, RelocTargetContext, resolve_name, r
 use bald_pe_write_prepare::Prepared;
 use bstr::BString;
 use rayon::prelude::*;
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
 
 /// Own option-root spellings separately from the mutable output-section plan.
 /// Only /FORCE needs to retain these additional absolute-zero definitions.
@@ -84,7 +85,7 @@ pub fn report<'a>(
         // These undefined references originate in options, so an object's
         // relocation or symbol table need not mention them at all.
         let context = symbols.name_context(prepared, imports);
-        let missing: FxHashSet<_> =
+        let missing: KeyedSet<_> =
             roots.iter().map(|s| s.as_slice()).filter(|name| resolve_name(name, &context, || None).is_err()).collect();
         let mut missing: Vec<_> = missing.into_iter().collect();
         missing.sort_unstable();
@@ -151,7 +152,7 @@ pub fn explain<'a>(
                 .collect()
         })
         .collect();
-    let mut seen = FxHashSet::default();
+    let mut seen = KeyedSet::default();
     let missing: Vec<_> = (found.into_iter().enumerate())
         .flat_map(|(object, names)| names.into_iter().map(move |name| (name, object)))
         .filter(|&(name, _)| seen.insert(name))
@@ -186,7 +187,7 @@ fn uses<'a>(
     missing: &[(&'a [u8], usize)],
     gnu: bool,
 ) -> Vec<References> {
-    let wanted: FxHashMap<&[u8], usize> = missing.iter().enumerate().map(|(at, &(name, _))| (name, at)).collect();
+    let wanted: KeyedMap<&[u8], usize> = missing.iter().enumerate().map(|(at, &(name, _))| (name, at)).collect();
     let found: Vec<FxHashMap<usize, References>> = par
         .iter(objects)
         .enumerate()
@@ -253,7 +254,7 @@ fn unresolved<'a>(
     (imports, library_imports): (&ImportAddresses, &[ShortImport]),
     (live, collected, mingw): (bool, bool, bool),
 ) -> Vec<(&'a [u8], usize)> {
-    let mut seen = FxHashSet::default();
+    let mut seen = KeyedSet::default();
     let mut missing = Vec::new();
     // A collected COMDAT's import references selected no import entry, but
     // resolve as the live ones would: through every import an import library
@@ -442,7 +443,7 @@ fn unresolved<'a>(
         if !prepared.blocked_anti_aliases.is_empty() {
             // The weak record itself is a reference in lld-link. A strong
             // definition still breaks the chain if /OPT:REF collected it.
-            let mut blocked: FxHashSet<_> = (prepared.blocked_anti_aliases.iter())
+            let mut blocked: KeyedSet<_> = (prepared.blocked_anti_aliases.iter())
                 .filter_map(|&(name, target)| {
                     (!seen.contains(name)
                         && !collected_names.contains(target)

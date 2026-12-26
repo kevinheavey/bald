@@ -316,14 +316,41 @@ impl DefaultLibraryCache {
 }
 
 /// The directives of a round's objects that ask for a default library or
-/// suppress one, by object, for [`next_pe_default_library`] to go through
-/// for each library it finds.
-pub struct LibraryRequests<'o>(Vec<(&'o str, u16, Vec<Directive<'o>>)>);
+/// suppress one, by object, for [`next_pe_default_library`] to go through.
+pub struct LibraryRequests<'o> {
+    objects: Vec<(&'o str, u16, Vec<Directive<'o>>)>,
+    /// Whether any is an `/INFERASANLIBS`: what that adds depends on the
+    /// libraries loaded so far, so each walk starts again.
+    infers: bool,
+    walk: Walk<'o>,
+}
+
+/// How far [`next_pe_default_library`] is. A request passed loads nothing
+/// later either: the libraries loaded, suppressed and visited only grow.
+#[derive(Default)]
+struct Walk<'o> {
+    /// The object and the directive of it to go on with.
+    next: (usize, usize),
+    visited: FxHashSet<Vec<u8>>,
+    suppressed: FxHashSet<Vec<u8>>,
+    command_line: Vec<&'o [u8]>,
+    /// How many of `command_line` were tried, and their names.
+    tried: usize,
+    tried_names: FxHashSet<Vec<u8>>,
+}
 type Directive<'o> = (DirectiveOption, Option<&'o [u8]>);
+
+impl<'o> From<Vec<(&'o str, u16, Vec<Directive<'o>>)>> for LibraryRequests<'o> {
+    fn from(objects: Vec<(&'o str, u16, Vec<Directive<'o>>)>) -> Self {
+        let mut directives = objects.iter().flat_map(|(_, _, directives)| directives);
+        let infers = directives.any(|&(option, _)| option == DirectiveOption::InferAsanLibs);
+        Self { objects, infers, walk: Walk::default() }
+    }
+}
 
 impl<'o> LibraryRequests<'o> {
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.objects.is_empty()
     }
     pub fn of(par: &Par, objects: &'o [ParsedCoff<'_>]) -> Self {
         use DirectiveOption::{DefaultLib, DisallowLib, InferAsanLibs, NoDefaultLib};
@@ -344,14 +371,14 @@ impl<'o> LibraryRequests<'o> {
                 None => requests.push((name, machine, vec![directive])),
             }
         }
-        Self(requests)
+        Self::from(requests)
     }
 }
 
 /// Select the next library in directive order. A suppression only applies
 /// to later requests for that library, including ASan inference.
 pub fn next_pe_default_library(
-    requests: &LibraryRequests<'_>,
+    requests: &mut LibraryRequests<'_>,
     cache: &mut DefaultLibraryCache,
     dirs: &[PathBuf],
     suppress_all: bool,
@@ -362,22 +389,27 @@ pub fn next_pe_default_library(
     if !lld_link {
         return Ok(None);
     }
-    cache.missing.clear();
-    let mut visited_names: FxHashSet<Vec<u8>> = Default::default();
-    let mut suppressed: FxHashSet<Vec<u8>> = Default::default();
+    let LibraryRequests { objects, infers, walk } = requests;
+    if *infers {
+        *walk = Walk::default();
+    }
+    if walk.next == (0, 0) {
+        cache.missing.clear();
+    }
     // lld-link reads the command line's `/DEFAULTLIB`s only after the inputs
     // and the libraries their directives name, so a library an object asks
     // for defines a name first. Once it has read them, all of them precede a
     // library a later directive names.
-    let mut command_line: Vec<&[u8]> = Vec::new();
     let mut from_objects = None;
     let mut asan = bald_pe_asan_libs::Inference::default();
     let mut checked_asan = None;
     use DirectiveOption::{DefaultLib, DisallowLib, NoDefaultLib};
     let mut recent: [&[u8]; 4] = [&[]; 4]; // Names `select` already took or refused.
-    'objects: for (object, machine, object_directives) in &requests.0 {
+    'objects: while let Some((object, machine, object_directives)) = objects.get(walk.next.0) {
         let deferred = *object == COMMAND_LINE;
-        for &(option, value) in object_directives {
+        while let Some(&(option, value)) = object_directives.get(walk.next.1) {
+            let at = walk.next;
+            walk.next.1 += 1;
             asan.observe(option, value, deferred, *machine);
             if option == NoDefaultLib || option == DisallowLib {
                 let Some(name) = value else {
@@ -400,7 +432,7 @@ pub fn next_pe_default_library(
                 } else {
                     library.spelling.clone()
                 };
-                suppressed.insert(spelling);
+                walk.suppressed.insert(spelling);
                 continue;
             }
             if option != DefaultLib {
@@ -410,15 +442,15 @@ pub fn next_pe_default_library(
                 continue;
             };
             if deferred {
-                command_line.push(name);
+                walk.command_line.push(name);
                 continue;
             }
             if !name.is_empty() && recent.contains(&name) {
                 continue;
             }
-            let request = Request { name, source: object, suppress_all, suppressed: &suppressed };
-            if let Some(found) = request.select(cache, &mut visited_names, dirs, recorder)? {
-                from_objects = Some(found);
+            let request = Request { name, source: object, suppress_all, suppressed: &walk.suppressed };
+            if let Some(found) = request.select(cache, &mut walk.visited, dirs, recorder)? {
+                from_objects = Some((found, at, name));
                 break 'objects;
             }
             recent.rotate_right(1);
@@ -430,28 +462,41 @@ pub fn next_pe_default_library(
             checked_asan = Some(asan);
             if !asan.has_default_requests(
                 &cache.loaded_names,
-                requests.0.iter().flat_map(|(_, _, directives)| directives).copied(),
+                objects.iter().flat_map(|(_, _, directives)| directives).copied(),
             ) && let Some(found) =
-                asan::infer(&asan, cache, &mut visited_names, (dirs, recorder), (suppress_all, &suppressed))?
+                asan::infer(&asan, cache, &mut walk.visited, (dirs, recorder), (suppress_all, &walk.suppressed))?
             {
                 return Ok(Some(found));
             }
         }
+        walk.next = (walk.next.0 + 1, 0);
     }
     if from_objects.is_none() || cache.command_line_read {
-        for name in command_line {
-            let request = Request { name, source: COMMAND_LINE, suppress_all, suppressed: &suppressed };
-            if let Some(found) = request.select(cache, &mut visited_names, dirs, recorder)? {
+        while let Some(&name) = walk.command_line.get(walk.tried) {
+            walk.tried += 1;
+            if walk.visited.contains(&name.to_ascii_lowercase()) {
+                continue;
+            }
+            let request = Request { name, source: COMMAND_LINE, suppress_all, suppressed: &walk.suppressed };
+            if let Some(found) = request.select(cache, &mut walk.tried_names, dirs, recorder)? {
                 cache.command_line_read = true;
+                // The object's request comes up again.
+                if let Some((_, at, name)) = from_objects {
+                    walk.visited.remove(&name.to_ascii_lowercase());
+                    walk.next = at;
+                }
                 return Ok(Some((found.0, found.1, LibraryMode::Lazy)));
             }
         }
     }
     if from_objects.is_some() {
-        return Ok(from_objects.map(|(path, source)| (path, source, LibraryMode::Lazy)));
+        return Ok(from_objects.map(|((path, source), ..)| (path, source, LibraryMode::Lazy)));
     }
     // All ordinary default-library requests have been processed.
-    asan::infer(&asan, cache, &mut visited_names, (dirs, recorder), (suppress_all, &suppressed))
+    if *infers {
+        walk.visited.extend(walk.tried_names.drain());
+    }
+    asan::infer(&asan, cache, &mut walk.visited, (dirs, recorder), (suppress_all, &walk.suppressed))
 }
 
 /// The name the driver gives the object holding command-line directives.
@@ -509,4 +554,104 @@ impl Request<'_> {
         }
         Ok(Some((library.path, self.source.to_owned())))
     }
+}
+
+#[test]
+fn one_walk_finds_the_libraries_that_walks_from_the_start_do() {
+    use DirectiveOption::{DefaultLib, DisallowLib, InferAsanLibs, NoDefaultLib};
+    let dir = tempfile::tempdir().unwrap();
+    for library in ["a.lib", "b.lib", "c.lib", "d.lib", "libcmt.lib", "clang_rt.asan_dynamic-x86_64.lib"] {
+        std::fs::write(dir.path().join(library), library).unwrap();
+    }
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(dir.path().join("a.lib"), dir.path().join("alias.lib")).unwrap();
+    let names = [
+        "a",
+        "a.lib",
+        "A",
+        "b",
+        "B.LIB",
+        "c",
+        "d",
+        "D",
+        "gone",
+        "GONE",
+        "missing.lib",
+        "alias",
+        "supplied",
+        "libcmt",
+        "",
+    ];
+    let mut state = 1u32;
+    let mut random = |below: usize| {
+        state = state.wrapping_mul(0x41c6_4e6d).wrapping_add(0x3039);
+        (state >> 16) as usize % below
+    };
+    let mut most = 0;
+    for case in 0..2000 {
+        // Each round's objects, with the command line's anywhere in them.
+        let rounds: Vec<Vec<_>> = (0..1 + random(3))
+            .map(|_| {
+                let command_line = random(4);
+                let directives = |random: &mut dyn FnMut(usize) -> usize| {
+                    let name = names[random(names.len() - usize::from(case % 4 != 0))].as_bytes();
+                    match random(12) {
+                        0 => (NoDefaultLib, Some(name)),
+                        1 => (DisallowLib, Some(name)),
+                        2 if case % 5 == 0 => (InferAsanLibs, None),
+                        _ => (DefaultLib, Some(name)),
+                    }
+                };
+                (0..4)
+                    .map(|at| {
+                        let object = if at == command_line { COMMAND_LINE } else { ["x.obj", "y.obj"][random(2)] };
+                        (object, 0x8664, (0..random(7)).map(|_| directives(&mut random)).collect::<Vec<_>>())
+                    })
+                    .collect()
+            })
+            .collect();
+        let suppress_all = random(20) == 0;
+        let run = |afresh: bool| {
+            let (mut cache, mut log) = (DefaultLibraryCache::default(), Vec::new());
+            cache.mark_loaded(Path::new("supplied.lib"), false);
+            for objects in &rounds {
+                let mut requests = LibraryRequests::from(objects.clone());
+                let mut added = 0;
+                loop {
+                    let dirs = [dir.path().to_path_buf()];
+                    let recorder = CacheRecorder::disabled();
+                    match next_pe_default_library(&mut requests, &mut cache, &dirs, suppress_all, true, recorder) {
+                        Ok(Some((path, source, mode))) => {
+                            if mode == LibraryMode::Promote {
+                                cache.asan_archives.promote(&path);
+                            } else {
+                                cache.inferred.insert(path.clone());
+                                cache.note_loaded(&path, mode == LibraryMode::Whole);
+                            }
+                            log.push(format!("{} {source} {}", path.display(), mode == LibraryMode::Lazy));
+                            added += 1;
+                        }
+                        Ok(None) => break,
+                        Err(error) => {
+                            log.push(error.to_string());
+                            return log;
+                        }
+                    }
+                    if afresh {
+                        requests = LibraryRequests::from(objects.clone());
+                    }
+                }
+                // Libraries not found matter only where a round adds none.
+                if added == 0 {
+                    log.append(&mut cache.missing);
+                }
+                log.push(added.to_string());
+            }
+            log
+        };
+        let log = run(false);
+        assert_eq!(log, run(true), "{rounds:?}");
+        most = most.max(log.len());
+    }
+    assert!(most > 6);
 }

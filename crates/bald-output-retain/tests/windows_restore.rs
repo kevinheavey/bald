@@ -12,7 +12,7 @@ fn a_replaced_retained_output_cannot_be_restored_by_size_and_mtime() {
     let (metadata, identity) = stat_path(&output).unwrap();
     bald_test_support_par::par(|par| retain(par, &output, &cache));
     std::fs::remove_file(&output).unwrap();
-    assert!(bald_test_support_par::par(|par| restore(par, &output, &cache, identity)));
+    assert!(bald_test_support_par::par(|par| restore(par, None, &output, &cache, identity)));
     assert_eq!(stat_path(&output).unwrap().1, identity);
     // Keep the real file alive while replacing the retained pathname, just
     // as a cache-copying tool can do while preserving size and timestamps.
@@ -25,7 +25,7 @@ fn a_replaced_retained_output_cannot_be_restored_by_size_and_mtime() {
     assert_eq!(replacement.size, identity.size);
     assert_eq!(replacement.mtime_ns, identity.mtime_ns);
     assert_ne!(replacement.inode, identity.inode);
-    assert!(!bald_test_support_par::par(|par| restore(par, &output, &cache, identity)));
+    assert!(!bald_test_support_par::par(|par| restore(par, None, &output, &cache, identity)));
     assert!(!output.exists());
 }
 

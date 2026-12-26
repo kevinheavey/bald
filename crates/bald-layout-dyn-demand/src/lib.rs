@@ -2,7 +2,8 @@
 pub mod provided;
 pub mod ranks;
 use bald_input_types::{DsoId, GlobalId};
-use rustc_hash::{FxHashMap, FxHashSet};
+use bald_name_table::{KeyedMap, KeyedSet};
+use rustc_hash::FxHashSet;
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
@@ -30,11 +31,11 @@ pub struct DemandState<'link> {
     pub kept: Vec<DsoId>,
     pub direct_identities: Option<FxHashSet<DsoId>>,
     pub available_dsos: FxHashSet<DsoId>,
-    pub unresolved: FxHashMap<&'link [u8], Demand>,
-    pub strong_regular_defs: Option<FxHashSet<&'link [u8]>>,
-    pub available_regular_defs: FxHashSet<&'link [u8]>,
+    pub unresolved: KeyedMap<&'link [u8], Demand>,
+    pub strong_regular_defs: Option<KeyedSet<&'link [u8]>>,
+    pub available_regular_defs: KeyedSet<&'link [u8]>,
     /// GNU LTO COMMON imports retain the provider selected by positional replay.
-    pub common_providers: FxHashMap<&'link [u8], DsoId>,
+    pub common_providers: KeyedMap<&'link [u8], DsoId>,
     pub archive_order: Option<Vec<DsoId>>,
     pub provided: provided::Provided<'link>,
     /// The `name@@V` demands, listed once a kept library needs them.

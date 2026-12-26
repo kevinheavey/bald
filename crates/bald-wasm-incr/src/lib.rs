@@ -35,8 +35,9 @@ pub fn patch<T>(
 ) -> Result<T, bald_relink_reason::Decline> {
     let cache_path = cache.cache_path().ok_or_else(|| String::from("no relink cache"))?;
     let snapshot_path = path_beside(cache_path);
-    let bytes = Stored::read(&snapshot_path).ok_or("no patch snapshot")?;
-    let mut snapshot = bytes.view().ok_or("no patch snapshot")?;
+    let mut bytes = Stored::read(&snapshot_path).ok_or("no patch snapshot")?;
+    let payload_size = bytes.payload_size();
+    let mut snapshot = bytes.view_for_patch(par).ok_or("no patch snapshot")?;
     shared_output(&opts.module.output, cache_path)?;
     let mut file = std::fs::OpenOptions::new()
         .read(true)
@@ -108,7 +109,10 @@ pub fn patch<T>(
         }
         writes.extend(tail.writes);
         snapshot.rename(renamed);
-        (reflow::Reflow { size: identity.identity.size, map: None }, Some(snapshot.changed_files()))
+        (
+            reflow::Reflow { size: identity.identity.size, map: None },
+            Some(snapshot.changed_files_with_size(payload_size)),
+        )
     } else if reframe || !deltas.is_empty() {
         let mut snapshot = snapshot.expand();
         for (i, delta) in deltas {
@@ -127,7 +131,7 @@ pub fn patch<T>(
         }
         let next = (member_changed || !renamed.is_empty() || !fields.is_empty()).then(|| {
             snapshot.rename(renamed);
-            snapshot.changed_files()
+            snapshot.changed_files_with_size(payload_size)
         });
         (reflow::Reflow { size: identity.identity.size, map: None }, next)
     };

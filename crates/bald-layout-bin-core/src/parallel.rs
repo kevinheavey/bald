@@ -13,6 +13,7 @@ use bald_layout_bin_serial::Misfit;
 use bald_layout_bin_serial::runs::{Last, Recent, Run, gnu_section, lld_section, place_class, store_run};
 use bald_layout_bin_types::BinCore;
 use bald_layout_merge_types::OutputSectionId;
+use bald_layout_partial_sections::classes::Repeated;
 use bald_layout_placement::{Deletions, Placement};
 use bald_layout_script_types::OutSecs;
 use rayon::prelude::*;
@@ -97,6 +98,7 @@ pub(super) fn bin<'link>(
     let mut fold_chunks = |scripted: bool| -> Result<()> {
         let mut hinted = bald_layout_bin_hinted::HintedSections::new();
         let mut recent = Recent::new();
+        let mut repeated = Repeated::default();
         for (fi, fb) in file_bins.iter().enumerate() {
             let chunks = fb.chunks.as_slice();
             let places = storage.with_arena(|arena| arena.slice_zeroed::<(OutputSectionId, u64)>(chunks.len()));
@@ -106,7 +108,9 @@ pub(super) fn bin<'link>(
                     if opts.mode.lld() {
                         lld_section((&mut hinted, &mut recent), &mut outsecs, name, c.first_flags, sh_type)
                     } else {
-                        gnu_section(&mut recent, &mut outsecs, name, c.first_flags, sh_type)
+                        let usual =
+                            |outsecs: &mut OutSecs| gnu_section(&mut recent, outsecs, name, c.first_flags, sh_type);
+                        repeated.section(&mut outsecs, (name, c.first_flags, sh_type), true, usual)
                     }
                 } else if let Some(command) = c.rank.spec().and_then(|spec| bindings.command(spec, name)) {
                     outsecs.get_script_sec(name, c.first_flags, sh_type, command)
@@ -117,7 +121,12 @@ pub(super) fn bin<'link>(
                     last.id
                 } else {
                     let classes = orphan_classes.as_ref().expect("a linker script has classes of orphans");
-                    let id = classes.section(&mut outsecs, name, c.first_flags, sh_type, opts.mode.lld());
+                    let id = classes.section_in(
+                        &mut outsecs,
+                        &mut repeated,
+                        (name, c.first_flags, sh_type),
+                        opts.mode.lld(),
+                    );
                     recent.set(name, Last { id, flags: c.first_flags, sh_type });
                     id
                 };

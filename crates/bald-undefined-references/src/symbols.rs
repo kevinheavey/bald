@@ -2,7 +2,9 @@
 //! once, for reports that look up thousands of places in it.
 use bald_elf_types::{EM_AARCH64, EM_ARM, EM_RISCV, STB_LOCAL, STT_FILE, STT_FUNC, STT_NOTYPE, STT_SECTION};
 use bald_input_types::ObjectFile;
-use std::cell::Cell;
+use std::cell::{Cell, OnceCell};
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
 
 /// A symbol's section, first byte and index, in that order.
 type Start = (usize, u64, usize);
@@ -16,6 +18,10 @@ struct Function {
     typed: bool,
 }
 
+/// From this section and offset on up to the next such place, the first
+/// symbol in table order whose bytes hold it.
+type Holder = (usize, u64, Option<usize>);
+
 const STV_HIDDEN: u8 = 2;
 
 /// Whether an untyped symbol only marks where code (`$x.0`) or data (`$d`)
@@ -28,12 +34,15 @@ fn mapping(machine: u16, name: &[u8]) -> bool {
         || machine == EM_RISCV && (name.starts_with(b"$x") || name.starts_with(b".L"))
 }
 
+#[derive(Default)]
 pub(crate) struct Symbols {
     /// The first STT_FILE symbol.
     pub(crate) source: Option<usize>,
     /// Sized symbols, each with its end and the furthest end up to here in
     /// its section.
     sized: Vec<(Start, u64, u64)>,
+    /// Made for the first long search of `sized`.
+    holders: OnceCell<Vec<Holder>>,
     /// Named functions and untyped symbols.
     functions: Vec<Function>,
     /// The functions among them. Labels in one can be many.
@@ -44,8 +53,7 @@ pub(crate) struct Symbols {
 
 impl Symbols {
     pub(crate) fn of(object: &ObjectFile<'_>) -> Self {
-        let mut found =
-            Self { source: None, sized: Vec::new(), functions: Vec::new(), typed: Vec::new(), last: Cell::new(None) };
+        let mut found = Self::default();
         for (index, sym) in object.symbols.iter().enumerate() {
             let kind = sym.sym_type();
             if kind == STT_FILE && found.source.is_none() {
@@ -85,11 +93,43 @@ impl Symbols {
     /// The first symbol in table order whose bytes hold `offset`.
     pub(crate) fn enclosing(&self, section: usize, offset: u64) -> Option<usize> {
         let before = self.sized.partition_point(|&((at, value, _), ..)| (at, value) <= (section, offset));
+        /// One symbol around many others would have each search visit them.
+        const MANY: usize = 64;
+        let reaching = |&&((at, ..), _, reach): &&(Start, u64, u64)| at == section && reach > offset;
+        if before > MANY && reaching(&&self.sized[before - MANY]) {
+            let holders = self.holders.get_or_init(|| self.holders());
+            let after = holders.partition_point(|&(at, from, _)| (at, from) <= (section, offset));
+            return holders[..after].last().filter(|&&(at, ..)| at == section)?.2;
+        }
         (self.sized[..before].iter().rev())
-            .take_while(|&&((at, ..), _, reach)| at == section && reach > offset)
+            .take_while(reaching)
             .filter(|&&(_, end, _)| end > offset)
             .map(|&((.., index), ..)| index)
             .min()
+    }
+
+    fn holders(&self) -> Vec<Holder> {
+        let mut holders = Vec::new();
+        for symbols in self.sized.chunk_by(|a, b| a.0.0 == b.0.0) {
+            let section = symbols[0].0.0;
+            // Those that start up to `from` and may hold it, by table index.
+            let mut open = BinaryHeap::new();
+            let mut symbols = symbols.iter().peekable();
+            let mut next = symbols.peek().map(|&&((_, value, _), ..)| value);
+            while let Some(from) = next {
+                while let Some(&((.., index), end, _)) = symbols.next_if(|&&((_, value, _), ..)| value <= from) {
+                    open.push(Reverse((index, end)));
+                }
+                while open.peek().is_some_and(|&Reverse((_, end))| end <= from) {
+                    open.pop();
+                }
+                holders.push((section, from, open.peek().map(|&Reverse((index, _))| index)));
+                let start = symbols.peek().map(|&&((_, value, _), ..)| value);
+                let end = open.peek().map(|&Reverse((_, end))| end);
+                next = start.into_iter().chain(end).min();
+            }
+        }
+        holders
     }
 
     /// The function whose bytes hold `offset`, the first in table order of
@@ -147,11 +187,6 @@ impl Symbols {
 #[cfg(test)]
 mod tests {
     use super::{Function, Symbols};
-    use std::cell::Cell;
-
-    fn empty() -> Symbols {
-        Symbols { source: None, sized: Vec::new(), functions: Vec::new(), typed: Vec::new(), last: Cell::new(None) }
-    }
 
     #[test]
     fn enclosing_agrees_with_a_scan_of_the_table() {
@@ -160,16 +195,18 @@ mod tests {
             seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
             (seed >> 33) % below
         };
-        for _ in 0..200 {
+        for round in 0..300 {
+            // The last rounds have enough symbols for the index.
+            let (count, longest) = if round < 200 { (12, 9) } else { (400, 30) };
             let table: Vec<(usize, u64, u64)> =
-                (0..next(12)).map(|_| (next(3) as usize, next(20), 1 + next(9))).collect();
-            let mut symbols = empty();
+                (0..next(count)).map(|_| (next(3) as usize, next(20), 1 + next(longest))).collect();
+            let mut symbols = Symbols::default();
             for (index, &(section, value, size)) in table.iter().enumerate() {
                 symbols.sized.push(((section, value, index), value + size, 0));
             }
             symbols.finish();
             for section in 0..4 {
-                for offset in 0..32 {
+                for offset in 0..52 {
                     let held = |&(at, value, size): &(usize, u64, u64)| {
                         at == section && value <= offset && offset < value + size
                     };
@@ -238,7 +275,7 @@ mod tests {
         for _ in 0..2000 {
             let table: Vec<(usize, u64, u64, bool)> =
                 (0..next(12)).map(|_| (next(2) as usize, next(20), next(9), next(2) == 0)).collect();
-            let mut symbols = empty();
+            let mut symbols = Symbols::default();
             for (index, &(section, value, size, typed)) in table.iter().enumerate() {
                 symbols.functions.push(Function { start: (section, value, index), end: value + size.max(1), typed });
             }
@@ -252,21 +289,24 @@ mod tests {
     }
 
     #[test]
-    fn a_function_is_found_behind_many_labels() {
-        const LABELS: usize = 400_000;
+    fn a_symbol_is_found_behind_many_inside_it() {
+        const INSIDE: usize = 400_000;
         let function = |value: usize, typed: bool, size: u64| Function {
             start: (0, value as u64, value),
             end: value as u64 + size,
             typed,
         };
-        let mut symbols = empty();
-        symbols.functions.push(function(0, true, LABELS as u64));
-        symbols.functions.extend((1..LABELS).map(|value| function(value, false, 1)));
+        let mut symbols = Symbols::default();
+        symbols.functions.push(function(0, true, INSIDE as u64));
+        symbols.functions.extend((1..INSIDE).map(|value| function(value, false, 1)));
+        symbols.sized = symbols.functions.iter().map(|symbol| (symbol.start, symbol.end, 0)).collect();
         symbols.finish();
-        // Each search walked over all labels in between, which took a minute.
+        // Each search walked over all symbols in between, which took a minute.
         let start = std::time::Instant::now();
-        assert!((0..LABELS as u64).all(|offset| symbols.function(0, offset) == Some(0)));
+        assert!((0..INSIDE as u64).all(|offset| symbols.function(0, offset) == Some(0)));
+        assert!((0..INSIDE as u64).all(|offset| symbols.enclosing(0, offset) == Some(0)));
         assert!(start.elapsed().as_secs() < 10, "{:?}", start.elapsed());
-        assert_eq!(symbols.function(0, LABELS as u64), None);
+        assert_eq!(symbols.function(0, INSIDE as u64), None);
+        assert_eq!(symbols.enclosing(0, INSIDE as u64), None);
     }
 }

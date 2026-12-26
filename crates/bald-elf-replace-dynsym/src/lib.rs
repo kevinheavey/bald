@@ -149,7 +149,7 @@ pub fn rewrite(
         return Ok(None);
     };
     let section = image.elf.sections[table];
-    let symbols = image.elf.symbols(par, table).ok_or("the image's .dynsym is malformed")?;
+    let symbols = image.dynamic_symbols(par).ok_or("the image's .dynsym is malformed")?;
     let names_at = usize::try_from(section.link).map_err(|_| "bad .dynsym")?;
     let names = image.elf.bytes(names_at).ok_or("the image's .dynstr is malformed")?;
     let defined: FxHashMap<&[u8], Symbol> = exports.defined.iter().map(|(name, s)| (name.as_slice(), *s)).collect();
@@ -323,7 +323,7 @@ pub fn rewrite(
     let sizes =
         [dynsym.len() as u64, strings, table_bytes.len() as u64, 2 * versions.len() as u64, required.len() as u64];
     let areas = arena::reserve(state, sizes)?;
-    bald_elf_replace_unbind::relocations(image, table, (&symbols, &index, &gone), writes)?;
+    bald_elf_replace_unbind::relocations(image, table, (symbols, &index, &gone), writes)?;
     // The names the image has are in the file: they move once.
     let strings_at = areas[1];
     if state.dynamic[1].used() == 0 {

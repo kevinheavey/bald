@@ -1,6 +1,7 @@
 use anyhow::{Context, Result, ensure};
 use bald_llvm_lto_bridge::{Compiler, Select};
 use bald_llvm_lto_core::runtime::Runtime;
+use bald_llvm_lto_policy::last::Last;
 use bald_llvm_lto_types::{Module, NativeSymbols};
 use bald_lto_request as request_data;
 use std::io::Write as _;
@@ -319,18 +320,21 @@ pub fn compile(compiler: &Compiler, request: Request<'_>) -> Result<Vec<Vec<u8>>
 }
 
 pub fn compile_tasks(compiler: &Compiler, request: Request<'_>) -> Result<bald_llvm_lto_bridge::Tasks> {
-    compile_request(compiler, request, None, None)
+    Ok(compile_request(compiler, request, None, None, None)?.unwrap_or_default())
 }
 
 /// Native drivers supply required external symbols and runtime binding rules.
 /// The Rust bridge resolves IR duplicates and orchestrates native COMDAT probes.
+/// `None` if the objects would be those of `last`; see `Compiler::run_after`.
 pub fn compile_native<'a>(
     compiler: &Compiler,
     request: Request<'_>,
     native_symbols: NativeSymbols<'_>,
     select: Option<&'a mut Select<'a>>,
-) -> Result<Vec<Vec<u8>>> {
-    Ok(compile_request(compiler, request, Some(native_symbols), select)?.into_values().collect())
+    last: Option<&mut Last>,
+) -> Result<Option<Vec<Vec<u8>>>> {
+    let tasks = compile_request(compiler, request, Some(native_symbols), select, last)?;
+    Ok(tasks.map(|tasks| tasks.into_values().collect()))
 }
 
 fn compile_request<'a>(
@@ -338,7 +342,8 @@ fn compile_request<'a>(
     request: Request<'_>,
     native: Option<NativeSymbols<'_>>,
     select: Option<&'a mut Select<'a>>,
-) -> Result<bald_llvm_lto_bridge::Tasks> {
+    last: Option<&mut Last>,
+) -> Result<Option<bald_llvm_lto_bridge::Tasks>> {
     // The cache holds objects, which these modes do not produce.
     let emits = request.options.emit_llvm || request.options.emit_asm || request.options.index_only.enabled();
     if request.options.index_only.enabled()
@@ -421,8 +426,9 @@ fn compile_request<'a>(
         }
         Ok(identifier)
     })?;
-    let objects = compiler.run_tasks(encoded, select)?;
-    ensure!(opts.index_only.enabled() || !objects.is_empty(), "LLVM helper produced no objects");
+    let objects = compiler.run_after(encoded, select, last.unwrap_or(&mut Last::default()))?;
+    let none = objects.as_ref().is_some_and(bald_llvm_lto_bridge::Tasks::is_empty);
+    ensure!(opts.index_only.enabled() || !none, "LLVM helper produced no objects");
     Ok(objects)
 }
 

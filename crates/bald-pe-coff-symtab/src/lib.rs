@@ -14,7 +14,7 @@ use bald_coff_types::{
 };
 use bald_pe_coff_symtab_table::{Claim, Claims, Row, Table};
 use bald_pe_names::names::NameMap;
-use bald_pe_placements::Placements;
+use bald_pe_placements::{Placements, spans::Spans};
 use bald_pe_write_plan::{Def, OutSec};
 use bald_pe_write_types::{OutputSectionId, RangeThunk, RelocationSite};
 use bstr::BString;
@@ -67,13 +67,20 @@ pub struct Inputs<'a> {
 
 const OBJECTS_PER_PART: usize = 16;
 
-/// The output section holding `rva` and its number, if any.
-fn section_at(inputs: &Inputs<'_>, rva: u64) -> Option<(u64, i16)> {
-    inputs.order.iter().find_map(|&id| {
-        let out = &inputs.outsecs[id.index()];
-        (out.rva <= rva && rva < out.rva + out.size.max(1))
-            .then(|| (out.rva, inputs.outsecs[id.index()].number() as i16))
-    })
+/// The output sections in the image's order, to find the one at an address.
+struct Sections<'a>(&'a Inputs<'a>, Spans);
+
+impl<'a> Sections<'a> {
+    fn new(inputs: &'a Inputs<'_>) -> Self {
+        let outsecs = inputs.order.iter().map(|id| &inputs.outsecs[id.index()]);
+        Self(inputs, Spans::new(outsecs.map(|out| (out.rva, out.rva + out.size.max(1)))))
+    }
+
+    /// Where the output section holding `rva` starts, and its number.
+    fn at(&self, rva: u64) -> Option<(u64, i16)> {
+        let out = &self.0.outsecs[self.0.order[self.1.holding(rva)?].index()];
+        Some((out.rva, out.number() as i16))
+    }
 }
 
 /// Append the symbol and string tables to `file` and point the COFF header
@@ -175,6 +182,7 @@ impl LinkerValue {
 /// linker's: its own definitions, absolute values and import entries.
 fn symbols<'a>(par: &bald_par::Par, inputs: &'a Inputs<'_>, table: &mut Table<'_>) {
     const FUNCTION: u16 = 0x20;
+    let sections = &Sections::new(inputs);
     let mut aliases = FxHashSet::default();
     let claims =
         inputs.referenced_only.then(|| Claims::new(par, inputs.objects.iter().map(|object| object.symbols.len())));
@@ -183,8 +191,8 @@ fn symbols<'a>(par: &bald_par::Par, inputs: &'a Inputs<'_>, table: &mut Table<'_
             let mut rows = Vec::new();
             for oi in (part * OBJECTS_PER_PART..).take(objects.len()) {
                 match &claims {
-                    Some(claims) => lld_input(inputs, oi, claims, &mut rows),
-                    None => gnu_input(inputs, oi, &mut rows),
+                    Some(claims) => lld_input(sections, oi, claims, &mut rows),
+                    None => gnu_input(sections, oi, &mut rows),
                 }
             }
             rows
@@ -204,7 +212,9 @@ fn symbols<'a>(par: &bald_par::Par, inputs: &'a Inputs<'_>, table: &mut Table<'_
     // The rest in name order, for a reproducible table: (name, value,
     // section number, type).
     let referenced = inputs.referenced_only.then(|| referenced(par, inputs));
-    if aliases.is_empty() && inputs.alias_publics.is_empty() && paired_imports(par, inputs, table, referenced.as_ref())
+    if aliases.is_empty()
+        && inputs.alias_publics.is_empty()
+        && paired_imports(par, sections, table, referenced.as_ref())
     {
         return;
     }
@@ -213,7 +223,7 @@ fn symbols<'a>(par: &bald_par::Par, inputs: &'a Inputs<'_>, table: &mut Table<'_
         let in_out = out
             .map(|id| (inputs.outsecs[id.index()].rva, inputs.outsecs[id.index()].number() as i16))
             .filter(|&(base, number)| number != 0 && rva >= base);
-        if let Some((base, number)) = in_out.or_else(|| section_at(inputs, rva)) {
+        if let Some((base, number)) = in_out.or_else(|| sections.at(rva)) {
             linker.push((name, rva - base, number, kind));
         }
     };
@@ -328,7 +338,8 @@ fn referenced<'a>(par: &bald_par::Par, inputs: &'a Inputs<'_>) -> FxHashSet<&'a 
 }
 
 /// GNU ld's rows for one input: its named definitions that are in the image.
-fn gnu_input<'a>(inputs: &'a Inputs<'_>, oi: usize, rows: &mut Vec<Row<'a>>) {
+fn gnu_input<'a>(sections: &Sections<'a>, oi: usize, rows: &mut Vec<Row<'a>>) {
+    let inputs = sections.0;
     let object = &inputs.objects[oi];
     let definition = inputs.definitions.of_object(object);
     let locals = inputs.local_rvas.object(oi, object, &inputs.placements[oi]);
@@ -366,7 +377,7 @@ fn gnu_input<'a>(inputs: &'a Inputs<'_>, oi: usize, rows: &mut Vec<Row<'a>>) {
         let class = if class == IMAGE_SYM_CLASS_LABEL { IMAGE_SYM_CLASS_STATIC } else { class };
         let (base, number) = if rva >= out.rva {
             (out.rva, number as i16)
-        } else if let Some(section) = section_at(inputs, rva) {
+        } else if let Some(section) = sections.at(rva) {
             section
         } else {
             continue;
@@ -379,7 +390,8 @@ fn gnu_input<'a>(inputs: &'a Inputs<'_>, oi: usize, rows: &mut Vec<Row<'a>>) {
 /// LLD lists each resolved public at its first input occurrence. Native
 /// definitions use their source slot for linear deduplication; aliases and
 /// synthetic symbols use names because several aliases can share a source.
-fn lld_input<'a>(inputs: &'a Inputs<'_>, oi: usize, claims: &Claims, rows: &mut Vec<Row<'a>>) {
+fn lld_input<'a>(sections: &Sections<'a>, oi: usize, claims: &Claims, rows: &mut Vec<Row<'a>>) {
+    let inputs = sections.0;
     let object = &inputs.objects[oi];
     if object.name.starts_with("<auto-import") {
         return;
@@ -433,7 +445,7 @@ fn lld_input<'a>(inputs: &'a Inputs<'_>, oi: usize, claims: &Claims, rows: &mut 
                 let base = inputs.outsecs[id].rva;
                 let section = (definition.rva >= base && inputs.outsecs[id].number() != 0)
                     .then_some((base, inputs.outsecs[id].number() as i16))
-                    .or_else(|| section_at(inputs, definition.rva));
+                    .or_else(|| sections.at(definition.rva));
                 if let Some((base, number)) = section {
                     push(name, definition.rva - base, number, kind, storage, claim);
                 }
@@ -449,7 +461,7 @@ fn lld_input<'a>(inputs: &'a Inputs<'_>, oi: usize, claims: &Claims, rows: &mut 
                         name.strip_prefix(b".refptr.").and_then(|n| inputs.import_slots.get(n)).map(|&r| (r, 0))
                     });
                 if let Some((rva, kind)) = address
-                    && let Some((base, number)) = section_at(inputs, rva)
+                    && let Some((base, number)) = sections.at(rva)
                 {
                     push(name, rva - base, number, kind, IMAGE_SYM_CLASS_EXTERNAL, Claim::Name);
                 }
@@ -475,10 +487,11 @@ fn lld_input<'a>(inputs: &'a Inputs<'_>, oi: usize, claims: &Claims, rows: &mut 
 // Complete eligibility checks precede every output-table write.
 fn paired_imports(
     par: &bald_par::Par,
-    inputs: &Inputs<'_>,
+    sections: &Sections<'_>,
     table: &mut Table<'_>,
     referenced: Option<&FxHashSet<&[u8]>>,
 ) -> bool {
+    let inputs = sections.0;
     if inputs.import_thunks.is_empty()
         || inputs.import_slots.len() != inputs.import_thunks.len()
         || table.retain.is_some()
@@ -576,7 +589,7 @@ fn paired_imports(
         let number = inputs.outsecs[definition.out.index()].number() as i16;
         let (base, number) = if number != 0 {
             (inputs.outsecs[definition.out.index()].rva, number)
-        } else if let Some(found) = section_at(inputs, definition.rva) {
+        } else if let Some(found) = sections.at(definition.rva) {
             found
         } else {
             continue;
@@ -826,7 +839,12 @@ mod tests {
             let references = FxHashSet::default();
             assert_eq!(
                 bald_test_support_par::par(|par| {
-                    paired_imports(par, &inputs, &mut probe, inputs.referenced_only.then_some(&references))
+                    paired_imports(
+                        par,
+                        &Sections::new(&inputs),
+                        &mut probe,
+                        inputs.referenced_only.then_some(&references),
+                    )
                 }),
                 matches!(case, 0 | 7 | 8 | 11),
                 "case {case}"

@@ -161,13 +161,11 @@ fn dropped(context: &Context<'_, '_>, global: &Global<'_>) -> Option<String> {
     if global.lost_copy == LostCopy::None {
         return None;
     }
-    context.files.iter().find_map(|object| {
-        let section = (object.first_global..object.symbols.len())
-            .filter(|&index| object.sym_name(&object.symbols[index]) == global.name())
-            .find_map(|index| object.sym_real_section(index))?;
-        let section = String::from_utf8_lossy(object.section_name(&object.sections[section.index()]));
-        Some(format!("defined in discarded section `{section}' of {}", object.name))
-    })
+    let wanted = || context.globals.iter().filter(|global| global.lost_copy != LostCopy::None).map(Global::name);
+    let (file, section) = context.lines.definition(context.files, global.name(), wanted)?;
+    let object = context.files[file];
+    let section = String::from_utf8_lossy(object.section_name(&object.sections[section.index()]));
+    Some(format!("defined in discarded section `{section}' of {}", object.name))
 }
 
 /// Whether an object defines `name` in a section that no output gets.

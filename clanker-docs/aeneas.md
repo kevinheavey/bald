@@ -3096,13 +3096,27 @@ option tables themselves, and its theorems replaced several harnesses of
   a token. A command line keeps its words in order, with one header where its reader looks,
   and a response file with such a name opens the bytes after its `@`.
   The theorems assume that `str::from_utf8` finds the `-o` of a word as text.
+- [NativePositions](../verification/aeneas/NativePositions.lean) replaces
+  `bald-native-argv::positional_paths_account_for_exactly_the_native_arguments`.
+  `account` composes the extracted `Parse::prepare_word` and
+  `Parse::positional_bytes` steps in two passes over a snapshot after its header.
+  For any selection of positions in order, each at most once, the paths are the
+  selected bytes and `Parse::finish` succeeds iff the selection includes every
+  native position. This covers ordinary and quoted text and whole or joined
+  native words with NUL-free payloads. `original` instantiates the four old words
+  for arbitrary selections. `twins` gives the quoted and unquoted words the
+  same display text and even the same address. The two mutations grant a
+  literal native authority or count each registration twice.
 
-One Kani proof stays:
-`bald-native-argv::positional_paths_account_for_exactly_the_native_arguments`. The
-parser tells a native token from literal text with the same spelling by where it lies in the
-command line, so `Parse::prepare` notes addresses. A Lean string has a value and no address,
-and Aeneas rejects that loop, which writes borrowed words back into a vector. The theorems
-take what was noted as an assumption (`NativeReads.Noted`).
+  `Parse::positional_paths` now takes positions from
+  `bald_native_argv::positions(&snapshot)` on the original slice, including
+  its header, instead of strings from the prepared vector. The WebAssembly
+  reader takes the corresponding tail and advances the two views together.
+  No extra vector is allocated. Borrowed option handlers still use
+  `NativeReads.Noted`. Their key is the end address and length since a
+  registered suffix always ends where its word ends. The positional proof
+  needs no property of those addresses. Rust still handles header removal,
+  iteration, writing the borrowed views back and wrapping bytes in a host path.
 - [NatvisNotes](../verification/aeneas/NatvisNotes.lean): a Natvis file goes without a
   dependency note exactly if its contents went into the relink key.
 
@@ -4220,6 +4234,67 @@ the Aeneas program and six in rustc MIR. Both readers still recover
 the same [transaction traces](link-transaction.md).
 
 ## Building the tools in a cloud session
+
+### Saved bald Cloud image
+
+On the Debian trixie x86-64 image, run these commands at the root of Bald.
+Keep the tools outside the checkout. Repeat the two shell settings in each
+new shell.
+
+```sh
+scripts/setup-aeneas.sh --cloud "$HOME/aeneas"
+source /workspace/tooling/bald-env.sh
+export PATH="$HOME/aeneas/.cloud/lean/bin:$PATH" CHARON_TOOLCHAIN_IS_IN_PATH=1
+scripts/check-crates-aeneas.py "$HOME/aeneas" bumpalloc-classes
+```
+
+Run the setup command again to resume or verify a warm build. See
+`~/aeneas/setup-logs/` for apt, Charon, opam and Lake. For the ELF catalog
+entry that checks `GroupTells.tracked_loads` in `GroupLinks.lean`, run
+
+```sh
+LEAN_NUM_THREADS=3 scripts/check-crates-aeneas.py --format elf --clean-only "$HOME/aeneas" resolve-extract-pipeline
+```
+
+This passed in 37 min 29 s in both overflow modes, including
+`resolve-scan-order` and `resolve-lazy-shard`. Remove `--clean-only` to run
+the 51 ELF mutations for this entry as well. Those were not run here.
+
+The [CI action](../.github/actions/aeneas/action.yml) can use a GitHub Actions
+artifact. Cloud builds from the fork and its Charon pin, using the same locked
+Cargo build and OCaml 5.3.0. It installs the nightly in the image's Rustup home.
+It verifies the two executable versions and the patched Charon library with
+`check-aeneas-build.sh`. The saved session has no sudo, and the opam and
+Mathlib cache hosts were inaccessible. The setup uses the following sources.
+
+- Debian's signed trixie index for user-local opam and its tools. The image
+  supplies GCC, make, GMP headers, pkg-config, jq, zstd and Rustup.
+- A [subset of opam-repository](../scripts/setup-aeneas-opam.py) at a fixed
+  Git commit. For archives hosted on erratique.ch and gitlab.inria.fr,
+  the script pins upstream GitHub tags and Debian sources by SHA-256.
+  It omits installation of Menhir's generated manual, absent from Debian's
+  source archive.
+- Lean's Linux release from GitHub, checked by SHA-256 and against both
+  toolchain files. Lake builds the imported modules from the Git revisions
+  in the fork's manifest, including the Mathlib and Batteries modules imported
+  directly by Bald. Building Aeneas alone missed `Mathlib.Tactic.IntervalCases`
+  in `Straight.lean`.
+
+The tool pins are fixed. Debian bootstrap packages follow trixie updates.
+Use a fresh directory when changing the OCaml package selection. A Lean
+upgrade needs a new release checksum in [the Cloud setup](../scripts/setup-aeneas-cloud.sh).
+
+Tested on 2026-12-26 with Aeneas `189389ad97`, Charon `bea3fcc27f`,
+`nightly-2026-11-25`, Lean 4.36.0 and Mathlib `fc4f59e577`. I built the tools
+in stages in a fresh saved session, then ran the commands above against that
+directory. Allow hours for the first build. Lake alone took about 2 hours
+23 minutes alongside other builds on four cores. The warm setup took 9.3 s
+and Lake reused its 3,943 jobs. The proof took 87 s. Lean checked
+`ClassBucket.least_sufficient_bucket` in both overflow modes and rejected
+both `DRV6` and `BucketPower` in each. Opam warns that the fork's package
+metadata lacks a maintainer. This does not prevent installation.
+
+### Other Debian or Ubuntu sessions
 
 `scripts/setup.sh` installs elan and the pinned Lean, but not Aeneas, Charon or
 mathlib. Build those in the background with

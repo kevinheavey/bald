@@ -162,7 +162,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [57 to 65](#streams-57-to-65-hunt-for-bugs-in-bald) | Find Bald bugs with the finished checkers | Finished |
 | [66 to 74](#streams-66-to-74-replace-the-rust-validators) | Replace the Rust validators with Lean checkers | Finished |
 | **Shared work** | | |
-| [96 to 106](#streams-96-to-106-move-kani-proofs-to-lean) | Replace the remaining Kani proofs | Now, all at once |
+| [96 to 106](#streams-96-to-106-move-kani-proofs-to-lean) | Replace the remaining Kani proofs | Finished |
 | [107](#stream-107-merging-and-ci) | Merge the proof streams and keep CI passing | Now |
 | [108](#stream-108-the-older-dynamic-linker) | Remove the profiles of the older dynamic linker, keeping its proofs | Finished |
 | [110](#stream-110-thread-local-proofs) | Port its proofs about thread-local accesses | Finished |
@@ -1241,6 +1241,8 @@ The shared setup is done. [aeneas.md](aeneas.md#crates-against-the-reference-lin
 lists each format's catalog, how to import the reference's definitions, and the
 lemmas on byte arrays, little-endian fields and LEB128 numbers. `scripts/setup-aeneas.sh`
 [builds the fork](aeneas.md#building-the-tools-in-a-cloud-session) in a cloud session.
+On the [saved bald image](aeneas.md#saved-bald-cloud-image), use `scripts/setup-aeneas.sh --cloud`.
+It builds the pinned tools for streams 80 and 121 without an Actions artifact or a hosted Mathlib cache.
 
 **Stream 56** is finished. [Its theorems](aeneas.md#crates-against-the-reference-linkers) cover value,
 table and memory types, the merged type table, and the contents of every section that
@@ -1484,6 +1486,14 @@ settings from Rust. Digest selection, random generation and cache effects remain
 with replay of checked calls. It rules out retries, PPC64 replanning and branch optimization on that path.
 The [two-object witness](../verification/DriverRouteEvidenceWitness.lean) exercises the route with model stages.
 Supply the Rust guards and data, a consistent observed schedule, and coverage and failure facts for the remaining sites.
+
+[DriverThreadsReplay](../verification/DriverThreadsReplay.lean) realizes every mixed trace with a writer index per store
+(stream 77). Relate production job order, zero initialization and visibility after join to the same schedule.
+For streams 89 and 125, [DriverExtent](../verification/DriverExtent.lean) recovers the extent from a successful write
+and [DriverOpenStatic](../verification/DriverOpenStatic.lean) opens its static ELF bytes. Supply bounds, final header fields,
+job success and equal startup endpoints for the actual layout. The [static table proof](../verification/StaticNoDynamicTables.lean)
+covers empty arrays without PT_DYNAMIC (124). The [trace proof](../verification/TraceCoverage.lean) covers untraced input
+without PT_GNU_SFRAME (129). Nonempty arrays, SFrame sorting and synthetic rows remain open.
 
 A stage is finished when its statement is proved for the shipped code, apart from
 assumptions that stream 10 lists. Existing proofs cover parts of 80, 81, 86, 87 and 90:
@@ -1819,14 +1829,14 @@ Prove the Rust correspondence and justify the image tables, `Facts::of` and name
 Replace each remaining Kani proof with a theorem about the shipped Rust, then delete
 the Kani proof. [The method](aeneas.md#moving-kani-properties-to-lean) and
 [many finished examples](aeneas.md#small-crates-from-one-catalog) are in `aeneas.md`.
-Counts are from 2026-12-23. Count again with
+Counts are from 2026-12-26. Count again with
 `git grep -c 'kani::proof' -- crates/bald-NAME`.
 
 | Stream | Part | Catalog | Proofs | Crates, without `bald-` |
 | --- | --- | --- | --- | --- |
 | 96 | **Finished.** Input reading, caches, memory and writes | `elf` | 0 | |
 | 97 | **Finished.** [Command-line state and shared options](aeneas.md#small-crates-from-one-catalog) | `args` | 0 | `args-build-elf`, `args-build-id`, `args-common`, `args-diagnostics`, `args-last-wins`, `args-output-mode`, `args-parser`, `args-script-command`, `args-spelling`, `args-state`, `args-values` |
-| 98 | **Finished.** [Option tables, response files and native commands](aeneas.md#option-tables-and-response-files) | `args` | 1 stays | `args-native`, `driver-options`, `native-argv`, `relink-args`, `response-bytes` |
+| 98 | **Finished.** [Option tables, response files and native commands](aeneas.md#option-tables-and-response-files) | `args` | 0 | `args-native`, `driver-options`, `native-argv`, `relink-args`, `response-bytes` |
 | 99 | **Finished.** [ELF and Mach-O option parsing](aeneas.md#small-crates-from-one-catalog) | `args` | 0 | `args-macho`, `args-parse-a`, `args-parse-b`, `args-parse-macho`, `lld-lto-options`, `macho-driver-ld64` |
 | 100 | PE option parsing | `args` | 0 | Finished |
 | 101 | **Finished.** [PE, PDB and CodeView](aeneas.md#small-crates-from-one-catalog) | `pe` | 0 | `codeview-reindex`, `pdb-msf`, `pdb-msf-write`, `pe-incr-gaps`, `pe-incr-ordered-state`, `pe-write-headers` and others |

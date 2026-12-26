@@ -67,7 +67,7 @@ pub struct Hashed([u64; 3]);
 impl Hashed {
     pub fn new(name: &[u8]) -> Self {
         let key: u128 = index::key(name);
-        Self([key as u64, (key >> 64) as u64, bald_name_table::hash_slice(name)])
+        Self([key as u64, (key >> 64) as u64, bald_name_table::hash_bytes(name)])
     }
     pub fn key(self) -> Key {
         self.parts().0
@@ -82,11 +82,11 @@ impl<'a> ArchiveNames<'a> {
     pub fn symbol_count(&self) -> usize {
         self.count
     }
-    /// Each ID's name hash (`bald_name_table::hash_slice`), by ID.
+    /// Each ID's name hash (`bald_name_table::hash_bytes`), by ID.
     pub fn hashes(&self) -> Vec<u64> {
         self.hashes.clone()
     }
-    /// `id`'s name hash (`bald_name_table::hash_slice`).
+    /// `id`'s name hash (`bald_name_table::hash_bytes`).
     pub fn hash_of(&self, id: usize) -> Option<u64> {
         self.hashes.get(id).copied()
     }
@@ -198,7 +198,7 @@ impl<'a> ArchiveNames<'a> {
         let id = self.count;
         let stored = u32::try_from(id).ok().filter(|&id| id < PENDING_ID).expect("fewer than 2^31 symbol names");
         self.count += 1;
-        self.hashes.push(bald_name_table::hash_slice(&name));
+        self.hashes.push(bald_name_table::hash_bytes(&name));
         if name.starts_with(b"__imp_") {
             self.record_import_name(id, name.clone());
         }
@@ -382,7 +382,7 @@ impl<'a> ArchiveNames<'a> {
         let run = |run: usize| before(run + 1) - before(run);
         let runs = || par.into_iter(0..starts.len());
         let hash = |(_, (name, hashed)): (_, (&Cow<'a, [u8]>, Option<Hashed>))| {
-            hashed.map_or_else(|| bald_name_table::hash_slice(name), |hashed| hashed.parts().1)
+            hashed.map_or_else(|| bald_name_table::hash_bytes(name), |hashed| hashed.parts().1)
         };
         let new_hashes = runs().map(|at| Exactly(new(at).map(hash), run(at)));
         let new_names = runs().map(|at| Exactly(new(at).map(|(_, (name, _))| name.clone()), run(at)));

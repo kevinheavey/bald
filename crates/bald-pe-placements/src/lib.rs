@@ -1,5 +1,7 @@
 //! Where each of an object's sections lands, and which the image keeps.
 
+pub mod spans;
+
 use bald_pe_write_plan::{Disposition, Placement};
 use bald_pe_write_types::OutputSectionId;
 
@@ -48,6 +50,21 @@ impl Slots {
         let &(own, before) = self.blocks.get(section / 64)?;
         let bit = 1u64 << (section % 64);
         (own & bit != 0).then(|| before as usize + (own & (bit - 1)).count_ones() as usize)
+    }
+
+    /// How many sections before `section` have one.
+    fn before(&self, section: usize) -> usize {
+        let (own, before) = self.blocks[section / 64];
+        before as usize + (own & ((1 << (section % 64)) - 1)).count_ones() as usize
+    }
+
+    /// Count those before each block again.
+    fn count(&mut self) {
+        let mut count = 0;
+        for (own, before) in &mut self.blocks {
+            *before = count;
+            count += own.count_ones();
+        }
     }
 
     /// Give a section a placement: its position among those stored.
@@ -102,11 +119,7 @@ impl Builder {
 
     pub fn finish(self) -> Placements {
         let mut placements = self.0;
-        let mut count = 0;
-        for (own, before) in &mut placements.slots.blocks {
-            *before = count;
-            count += own.count_ones();
-        }
+        placements.slots.count();
         placements
     }
 }
@@ -178,6 +191,28 @@ impl Placements {
     /// sections that the image leaves out.
     pub fn each_mut(&mut self) -> std::slice::IterMut<'_, Placement> {
         self.stored.iter_mut()
+    }
+    /// Change the placements of `sections`, which ascend. This makes room for
+    /// all of them at once, where indexing would for each.
+    pub fn change(&mut self, sections: impl Iterator<Item = usize> + Clone, mut change: impl FnMut(&mut Placement)) {
+        let missing: Vec<usize> = sections.clone().filter(|&section| self.slots.get(section).is_none()).collect();
+        if !missing.is_empty() {
+            let mut stored = Vec::with_capacity(self.stored.len() + missing.len());
+            let mut from = 0;
+            for &section in &missing {
+                let to = self.slots.before(section);
+                stored.extend_from_slice(&self.stored[from..to]);
+                stored.push(self[section]);
+                from = to;
+            }
+            stored.extend_from_slice(&self.stored[from..]);
+            self.stored = stored;
+            for section in missing {
+                self.slots.blocks[section / 64].0 |= 1 << (section % 64);
+            }
+            self.slots.count();
+        }
+        sections.for_each(|section| change(&mut self[section]));
     }
     /// Whether /OPT:REF collected any of the object's sections.
     pub fn any_collected(&self) -> bool {
@@ -279,6 +314,44 @@ mod tests {
         placements[66].off = 9;
         assert!((0..200).filter(|&at| at != 63 && at != 66).all(|at| placements[at] == placement(at)));
         assert_eq!((placements[63].off, placements[66].off), (7, 9));
+    }
+
+    #[test]
+    fn sections_changed_together_are_as_if_changed_one_by_one() {
+        let mut state = 1u32;
+        let mut random = |below: usize| {
+            state = state.wrapping_mul(0x41c6_4e6d).wrapping_add(0x3039);
+            (state >> 16) as usize % below
+        };
+        for case in 0..200 {
+            let sections = 1 + random(300);
+            let place = |at: usize| match random(3) {
+                0 => super::LOST,
+                1 => super::COLLECTED,
+                _ => Placement { disposition: Disposition::Retained, off: at as u64, ..Placement::default() },
+            };
+            let mut together: Placements = (0..sections).map(place).collect();
+            let mut single = together.clone();
+            let changed: Vec<usize> = (0..sections).filter(|_| random(1 + case % 9) == 0).collect();
+            together.change(changed.iter().copied(), |placement| placement.local_only = true);
+            for section in changed {
+                single[section].local_only = true;
+            }
+            assert_eq!(together.slots.blocks, single.slots.blocks);
+            assert!(together.stored == single.stored && together.iter().eq(&single));
+        }
+    }
+
+    #[test]
+    fn many_lost_sections_change_in_one_pass() {
+        let count = 1 << 21;
+        let mut builder = super::Builder::new(count);
+        for section in (0..count).step_by(2) {
+            builder.place(section, Placement::default());
+        }
+        let mut placements = builder.finish();
+        placements.change((0..count).skip(1).step_by(2), |placement| placement.local_only = true);
+        assert!(placements.iter().enumerate().all(|(section, place)| place.local_only == (section % 2 == 1)));
     }
 
     #[test]

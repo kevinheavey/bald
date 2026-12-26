@@ -13,6 +13,6 @@ fn a_large_dense_output_is_kept_whole_and_restores() {
     assert_eq!(std::fs::read(path_beside(&cache)).unwrap(), bytes);
     let expected = bald_input_name::metadata_identity(&std::fs::metadata(&output).unwrap());
     std::fs::remove_file(&output).unwrap();
-    assert!(bald_test_support_par::par(|par| restore(par, &output, &cache, expected)));
+    assert!(bald_test_support_par::par(|par| restore(par, None, &output, &cache, expected)));
     assert_eq!(std::fs::read(&output).unwrap(), bytes);
 }

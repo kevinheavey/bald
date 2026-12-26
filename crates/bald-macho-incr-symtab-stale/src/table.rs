@@ -5,12 +5,12 @@
 //! by one.
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_macho_incr_ranges::Ranges;
-use bald_macho_types::{N_EXT, N_PEXT, N_STAB, Nlist64};
+use bald_macho_types::{N_EXT, N_PEXT, N_SO, N_STAB, Nlist64};
 use rayon::prelude::*;
 use rustc_hash::FxHashSet;
+use std::borrow::Cow;
 use std::ops::Range;
 
-const N_SO: u8 = 0x64;
 /// Entries a thread takes at once.
 const CHUNK: usize = 16 << 10;
 
@@ -76,8 +76,7 @@ impl<'a> Symbols<'a> {
             if symbol.n_type & N_STAB != 0 {
                 return symbol.n_type == N_SO;
             }
-            old.contains(symbol.n_value)
-                || symbol.n_value != 0 && old.contains(symbol.n_value - 1)
+            old.contains_or_end(symbol.n_value)
                 || symbol.n_type & (N_EXT | N_PEXT) != 0 && named.is_some_and(|named| named(symbol.n_strx))
         })
     }
@@ -223,6 +222,45 @@ impl Part {
     }
 }
 
+/// If every retained run still has its original indices, only compare
+/// the rebuilt entries. A tiny edit can leave the entire table intact.
+pub fn write_or_borrow<'a>(
+    par: &bald_par::Par,
+    old: Symbols<'a>,
+    parts: [&Part; 2],
+    undefined: &[Nlist64],
+) -> Cow<'a, [u8]> {
+    if unchanged(old, parts, undefined) {
+        return Cow::Borrowed(old.0.as_flattened());
+    }
+    Cow::Owned(write(par, old, parts, undefined))
+}
+
+fn unchanged(old: Symbols<'_>, parts: [&Part; 2], undefined: &[Nlist64]) -> bool {
+    if parts[0].len + parts[1].len + undefined.len() != old.len() {
+        return false;
+    }
+    let same = |at: usize, symbols: &[Nlist64]| {
+        symbols.iter().enumerate().all(|(i, symbol)| {
+            let mut row = [0; 16];
+            encode(&mut row, symbol);
+            row == old.0[at + i]
+        })
+    };
+    let mut at = 0;
+    for run in parts.into_iter().flat_map(|part| &part.runs) {
+        let matches = match run {
+            Run::Old(range) => range.start == at,
+            Run::New(symbols) => same(at, symbols),
+        };
+        if !matches {
+            return false;
+        }
+        at += run.len();
+    }
+    same(at, undefined)
+}
+
 /// The new table's bytes: `parts`, then `undefined`.
 pub fn write(par: &bald_par::Par, old: Symbols<'_>, parts: [&Part; 2], undefined: &[Nlist64]) -> Vec<u8> {
     let total = parts.iter().map(|part| part.len).sum::<usize>() + undefined.len();
@@ -327,10 +365,67 @@ mod tests {
             assert!(part.added().all(|(at, symbol)| plain[at] == symbol.n_value));
             assert_eq!(part.added().count(), plain.iter().filter(|&&value| value >= 100).count());
             assert!(part.kept().all(|(at, range)| range.enumerate().all(|(n, index)| plain[at + n] == index as u64)));
-            let written = bald_test_support_par::par(|par| write(par, old, [&part, &Part::default()], &[symbol(9)]));
+            let written =
+                bald_test_support_par::par(|par| write_or_borrow(par, old, [&part, &Part::default()], &[symbol(9)]));
             let written: Vec<u64> = Symbols::new(&written).iter().map(|symbol| symbol.n_value).collect();
             assert_eq!(written, [plain.as_slice(), &[9]].concat());
         }
+    }
+
+    #[test]
+    fn only_reuse_runs_in_place_and_exact_replacements() {
+        let raw = table(8);
+        let old = Symbols::new(&raw);
+        let mut locals = Part::default();
+        locals.keep(0..2);
+        locals.keep(3..5);
+        locals.insert(2, vec![symbol(2)]);
+        let mut definitions = Part::default();
+        definitions.keep(5..7);
+        let check = |defs: &Part, undefined: &[Nlist64], borrow| {
+            bald_test_support_par::par(|par| {
+                let parts = [&locals, defs];
+                let result = write_or_borrow(par, old, parts, undefined);
+                assert_eq!(matches!(result, Cow::Borrowed(_)), borrow);
+                assert_eq!(result, write(par, old, parts, undefined));
+            });
+        };
+        check(&definitions, &[symbol(7)], true);
+        check(&definitions, &[], false);
+        check(&definitions, &[symbol(7), symbol(8)], false);
+        check(&definitions, &[symbol(8)], false);
+        let mut swapped = Part::default();
+        swapped.keep(6..7);
+        swapped.keep(5..6);
+        check(&swapped, &[symbol(7)], false);
+        let s = symbol(5);
+        for different in [
+            Nlist64 { n_strx: 0, ..s },
+            Nlist64 { n_type: 0, ..s },
+            Nlist64 { n_sect: 0, ..s },
+            Nlist64 { n_desc: 0, ..s },
+            Nlist64 { n_value: 0, ..s },
+        ] {
+            let mut changed = Part::default();
+            changed.insert(0, vec![different]);
+            changed.keep(6..7);
+            check(&changed, &[symbol(7)], false);
+        }
+    }
+
+    #[test]
+    fn doubtful_keeps_debug_boundaries_and_labels_after_changed_ranges() {
+        use bald_macho_types::{N_FUN, N_OSO};
+        let mut raw = table(9);
+        for (index, kind) in [(0, N_SO), (1, N_OSO), (3, N_FUN), (6, N_EXT), (7, N_PEXT), (8, N_SO)] {
+            raw[index * 16 + 4] = kind;
+        }
+        let old = Symbols::new(&raw);
+        let changed = Ranges::new(&[(2, 4)]);
+        bald_test_support_par::par(|par| {
+            assert_eq!(old.doubtful(par, 0..9, &changed, None), [0, 2, 4, 8]);
+            assert_eq!(old.doubtful(par, 0..9, &changed, Some(&|s| s >= 7)), [0, 2, 4, 6, 7, 8]);
+        });
     }
 
     #[test]

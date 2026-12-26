@@ -18,6 +18,7 @@ pub mod snapshot;
 
 use bald_cache_output_identity::CacheOutputIdentity;
 use bald_input_cache_state::{CacheRead, mark_output_restored, output_restored};
+use bald_output_renamed::Rollback;
 use std::path::{Path, PathBuf};
 
 const HAS_CLONE_BACKEND: bool = cfg!(any(target_vendor = "apple", windows, target_os = "linux"));
@@ -214,10 +215,7 @@ fn keep_after<const LINKS: bool>(
             bald_output_rename::discard(kept);
             clone_sealed(par, output, kept, seal, unwritten, LINKS, lease)
         };
-        if copied
-            && !cfg!(windows)
-            && stamp(kept).is_none_or(|bytes| bald_input_cache_io::write_regular(&stamp_at, &bytes).is_err())
-        {
+        if copied && !cfg!(windows) && !note_stamp(kept) {
             let _ = std::fs::remove_file(kept);
         }
     });
@@ -226,10 +224,18 @@ fn keep_after<const LINKS: bool>(
 /// Whether `kept` is still the copy `keep` made. On Windows the copy is a
 /// hard link of the output, which the cache's own checks prove.
 fn intact(kept: &Path) -> bool {
-    cfg!(windows) || {
-        stamp(kept)
-            .is_some_and(|now| bald_input_cache_io::read_regular(&stamp_path(kept)).is_ok_and(|then| then == now))
-    }
+    cfg!(windows) || std::fs::metadata(kept).is_ok_and(|metadata| sealed(kept, &metadata))
+}
+
+/// Whether `kept`, which `metadata` describes, has the stamp noted for it.
+fn sealed(kept: &Path, metadata: &std::fs::Metadata) -> bool {
+    metadata.is_file()
+        && bald_input_cache_io::read_regular(&stamp_path(kept)).is_ok_and(|then| then == metadata_stamp(metadata))
+}
+
+/// Note the stamp of the file at `kept`.
+fn note_stamp(kept: &Path) -> bool {
+    stamp(kept).is_some_and(|bytes| bald_input_cache_io::write_regular(&stamp_path(kept), &bytes).is_ok())
 }
 
 /// Keep a copy of `output` beside `cache`, replacing any older one. Where
@@ -329,12 +335,25 @@ pub fn published(cache: bald_input_cache_state::CacheCommit<'_>, releasing: bool
 /// output the cache describes. Windows retains a hard link, so its file
 /// identity must still be the recorded output's; clonefile copies on Apple
 /// platforms instead have their own sealed stamp.
-pub fn restore(par: &bald_par::Par, output: &Path, cache: &Path, expected: bald_input_name::MetadataIdentity) -> bool {
+pub fn restore(
+    par: &bald_par::Par,
+    rollback: Option<&Rollback>,
+    output: &Path,
+    cache: &Path,
+    expected: bald_input_name::MetadataIdentity,
+) -> bool {
+    std::fs::symlink_metadata(output).is_err() && restore_missing(par, rollback, output, cache, expected)
+}
+
+fn restore_missing(
+    par: &bald_par::Par,
+    rollback: Option<&Rollback>,
+    output: &Path,
+    cache: &Path,
+    expected: bald_input_name::MetadataIdentity,
+) -> bool {
     // Without a clone backend, none of the restoration probes can succeed.
     if !HAS_CLONE_BACKEND {
-        return false;
-    }
-    if std::fs::symlink_metadata(output).is_ok() {
         return false;
     }
     let kept = path_beside(cache);
@@ -345,8 +364,8 @@ pub fn restore(par: &bald_par::Par, output: &Path, cache: &Path, expected: bald_
         && identity.size == expected.size
         && identity.mtime_ns == expected.mtime_ns
         && (!cfg!(windows) || identity == expected)
-        && intact(&kept)
-        && put_back(par, &kept, output)
+        && (cfg!(windows) || sealed(&kept, &metadata))
+        && put_back(par, rollback, (&kept, &metadata), output)
 }
 
 /// Record a verified restore so subsequent proofs can reuse it.
@@ -367,10 +386,14 @@ pub fn restore_in_link(par: &bald_par::Par, link: CacheRead<'_>, output: &Path) 
         }
         return restored;
     }
-    let restored = bald_output_renamed::restoring(link.rollback(), output, || {
-        restore(par, output, cache, recorded.identity())
-            || link.rollback().is_some_and(|slot| bald_output_renamed::checked(par, slot, output, recorded, digests))
-    });
+    if std::fs::symlink_metadata(output).is_ok() {
+        return false;
+    }
+    let renamed = |rollback: &&Rollback| rollback.finds_renamed() && bald_output_renamed::previous(output).is_some();
+    let restored = restore_missing(par, link.rollback(), output, cache, recorded.identity())
+        || link.rollback().filter(renamed).is_some_and(|rollback| {
+            rollback.restoring(output, || bald_output_renamed::checked(par, rollback, output, recorded, digests))
+        });
     if restored {
         mark_output_restored(link);
     }
@@ -388,16 +411,29 @@ pub fn restored(link: CacheRead<'_>, output: &Path) -> bool {
 /// whole output on the caller's path; the output then has one link, so a
 /// full link may still rewrite it in place, and the deferred retain makes
 /// the next copy.
+///
+/// If the link fails, `rollback` takes the output away again, or back.
 #[cfg(target_os = "linux")]
-fn put_back(par: &bald_par::Par, kept: &Path, output: &Path) -> bool {
-    bald_retained_build_id::forget(kept);
-    let _ = std::fs::remove_file(stamp_path(kept));
-    std::fs::rename(kept, output).is_ok() || clone(par, kept, output)
+fn put_back(
+    par: &bald_par::Par,
+    rollback: Option<&Rollback>,
+    kept: (&Path, &std::fs::Metadata),
+    output: &Path,
+) -> bool {
+    bald_retained_build_id::forget(kept.0);
+    let _ = std::fs::remove_file(stamp_path(kept.0));
+    bald_output_renamed::moving(rollback, kept, output, Some(note_stamp))
+        || bald_output_renamed::restoring(rollback, output, || clone(par, kept.0, output))
 }
 
 #[cfg(not(target_os = "linux"))]
-fn put_back(par: &bald_par::Par, kept: &Path, output: &Path) -> bool {
-    clone(par, kept, output)
+fn put_back(
+    par: &bald_par::Par,
+    rollback: Option<&Rollback>,
+    (kept, _): (&Path, &std::fs::Metadata),
+    output: &Path,
+) -> bool {
+    bald_output_renamed::restoring(rollback, output, || clone(par, kept, output))
 }
 
 /// Put the kept copy at `output`, which is gone, for a full link to write
@@ -405,16 +441,18 @@ fn put_back(par: &bald_par::Par, kept: &Path, output: &Path) -> bool {
 /// are yet to be made. rustc deletes its output before every link, and a
 /// link no relink serves (another command line, another linker) then wrote
 /// a 3 GB image in 1.4 s that it writes over a kept one in 0.9.
-pub fn recycle(output: &Path, cache: &Path) -> bool {
-    let kept = path_beside(cache);
-    let regular = |path: &Path| std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_file());
-    if !cfg!(target_os = "linux") || std::fs::symlink_metadata(output).is_ok() || !regular(&kept) {
+#[cfg(target_os = "linux")]
+pub fn recycle(rollback: Option<&Rollback>, output: &Path, cache: &Path) -> bool {
+    if std::fs::symlink_metadata(output).is_ok() {
         return false;
     }
-    #[cfg(target_os = "linux")]
+    let kept = path_beside(cache);
+    let Some(metadata) = std::fs::symlink_metadata(&kept).ok().filter(std::fs::Metadata::is_file) else {
+        return false;
+    };
     bald_retained_build_id::forget(&kept);
     let _ = std::fs::remove_file(stamp_path(&kept));
-    std::fs::rename(&kept, output).is_ok()
+    bald_output_renamed::moving(rollback, (&kept, &metadata), output, None)
 }
 
 /// Drop the kept copy, when the cache it belongs to is no longer good.
@@ -436,7 +474,17 @@ pub fn retain_side(par: &bald_par::Par, output: &Path, cache: &Path, suffix: &st
 
 /// Put a side output's kept copy back at `output` if it is gone. The caller
 /// proves the result is the side output it recorded before using it.
-pub fn restore_side(par: &bald_par::Par, output: &Path, cache: &Path, suffix: &str) -> bool {
+pub fn restore_side(
+    par: &bald_par::Par,
+    rollback: Option<&Rollback>,
+    output: &Path,
+    cache: &Path,
+    suffix: &str,
+) -> bool {
     let kept = bald_input_cache_io::side_file(cache, suffix);
-    HAS_CLONE_BACKEND && std::fs::symlink_metadata(output).is_err() && intact(&kept) && put_back(par, &kept, output)
+    HAS_CLONE_BACKEND
+        && std::fs::symlink_metadata(output).is_err()
+        && std::fs::metadata(&kept).is_ok_and(|metadata| {
+            (cfg!(windows) || sealed(&kept, &metadata)) && put_back(par, rollback, (&kept, &metadata), output)
+        })
 }

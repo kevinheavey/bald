@@ -277,12 +277,12 @@ pub fn add_next_pe_default_libraries<'a>(
     read: impl Fn(&Path) -> Result<&'a [u8]>,
 ) -> Result<bool> {
     let mut added = false;
-    let requests = bald_pe_driver_paths::LibraryRequests::of(par, objects);
+    let mut requests = bald_pe_driver_paths::LibraryRequests::of(par, objects);
     if lld_link && !requests.is_empty() {
         cache.index_loaded(par);
     }
     while let Some((path, source, mode)) =
-        bald_pe_driver_paths::next_pe_default_library(&requests, cache, dirs, suppress_all, lld_link, recorder)?
+        bald_pe_driver_paths::next_pe_default_library(&mut requests, cache, dirs, suppress_all, lld_link, recorder)?
     {
         let data = if mode == bald_pe_driver_paths::LibraryMode::Promote
             && let Some(slot) = par.iter(&**paths).position_first(|input| *input == path)

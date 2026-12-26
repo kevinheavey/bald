@@ -38,8 +38,16 @@ fn main() {
     bald_test_support_par::install(&pool, |par| {
         let run = || {
             let mut records = Vec::new();
-            let index =
-                replace_publics(par, black_box(&psi), &mut records, black_box(&publics), None, &mut false).unwrap();
+            let index = replace_publics(
+                par,
+                black_box(&psi),
+                &mut records,
+                black_box(&publics),
+                None,
+                &mut false,
+                &mut Vec::new(),
+            )
+            .unwrap();
             (records, index)
         };
         let (records, index) = run();

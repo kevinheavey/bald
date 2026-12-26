@@ -126,6 +126,29 @@ pub fn forward<T: Copy + Eq + std::hash::Hash>(pairs: Vec<(T, T)>) -> Vec<(T, T)
     order.into_iter().chain(rest).map(|index| pairs[index]).collect()
 }
 
+/// What each alias refers to in the end, as an alias may name another. A full
+/// link rejects cycles; this only ends on one.
+pub fn targets(aliases: &[(String, String)]) -> FxHashMap<&str, &str> {
+    let mut targets: FxHashMap<&str, &str> =
+        aliases.iter().map(|(real, alias)| (alias.as_str(), real.as_str())).collect();
+    let count = targets.len();
+    for (_, alias) in aliases {
+        let mut end = alias.as_str();
+        for _ in 0..count {
+            let Some(&real) = targets.get(end) else { break };
+            end = real;
+        }
+        // Later aliases may share the chain: point all of it at its end.
+        let mut at = alias.as_str();
+        while at != end
+            && let Some(real) = targets.get_mut(at)
+        {
+            at = std::mem::replace(real, end);
+        }
+    }
+    targets
+}
+
 pub mod resolve;
 
 pub mod strength;

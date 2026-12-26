@@ -362,7 +362,9 @@ fn same_shape_comdat_probes_keep_the_original_bitcode() {
             probes[0].preserve_comdat(b"sample");
             Ok((1..6).map(|module| (module, b"sample".to_vec())).collect())
         }),
+        None,
     )
+    .unwrap()
     .unwrap();
     assert_eq!(seen, [0, 1, 2, 3, 4, 5]);
     assert!(objects.iter().any(|object| object.windows(8).any(|window| window == markers[0].as_bytes())));

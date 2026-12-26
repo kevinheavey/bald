@@ -151,7 +151,7 @@ fn publish_table(
     image: &OutputImage,
     overlay: &mut Overlay<'_, '_>,
     section: &bald_macho_core::OutSec,
-    mut blob: Vec<u8>,
+    blob: Vec<u8>,
 ) -> Result<(), String> {
     if blob.len() > section.extent.allocated() as usize {
         return Err("__unwind_info has no room left".into());
@@ -161,8 +161,9 @@ fn publish_table(
     // that size unless the table outgrew it, as a reader stops at the
     // advertised size and would miss the entries past it.
     let size = blob.len() as u64;
-    blob.resize(section.extent.allocated() as usize, 0);
-    overlay.write_apart(par, u64::from(section.offset), &blob).ok_or("__unwind_info lies outside the file")?;
+    let at = u64::from(section.offset);
+    overlay.write_apart(par, at, &blob).ok_or("__unwind_info lies outside the file")?;
+    overlay.zero(at + size, section.extent.allocated() - size).ok_or("__unwind_info lies outside the file")?;
     let header = section_header(image, &section.segname, &section.sectname).ok_or("missing __unwind_info header")?;
     let advertised = overlay.peek(header + 40, 8).and_then(|bytes| read_u64_le(&bytes, 0));
     let advertised = advertised.ok_or("the __unwind_info header cannot be read")?;

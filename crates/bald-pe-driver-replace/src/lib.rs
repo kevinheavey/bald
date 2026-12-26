@@ -93,6 +93,13 @@ pub fn replace(
         Some(path) => {
             let unreadable = "the PDB is missing or changing";
             let (_, id) = stat_path(path).ok_or(unreadable)?;
+            if bald_pe_incr_files::pdb_outgrown(c.context.cache_read(), id.size) {
+                return Err(bald_relink_reason::Decline::new(
+                    bald_relink_reason::Kind::Capacity,
+                    "the PDB has grown to what a full link makes small again",
+                )
+                .into());
+            }
             Some((path, id, map(path, id).ok_or(unreadable)?))
         }
         None => None,
@@ -187,7 +194,7 @@ pub fn replace(
         source.proved = proved.clone();
         source.chunks = chunks.clone();
         // Not where links are compared (`BALD_INTERNAL_REPLACE_SPACING=0`),
-        // as for `Costs::patch_loses`.
+        // as for `Costs::stops_patch`.
         if bald_env::replace_spacing() != bald_env::ReplaceSpacing::Off {
             let inputs = (c.request.common.inputs.iter())
                 .filter_map(|input| std::fs::metadata(input.kind.file_path()?).ok())
@@ -199,12 +206,17 @@ pub fn replace(
             timer.phase(name)
         })
     }
-    .map_err(|miss| bald_pe_incremental::incremental::Miss {
-        kind: miss.kind,
-        cause: miss.cause,
-        replace_cause: bald_relink_reason::Cause::Other,
-        reason: format!("re-placing: {}", miss.reason),
-        changed: miss.cold,
+    .map_err(|miss| {
+        if miss.kind == bald_relink_reason::Kind::Performance {
+            bald_pe_incr_files::note_stopped(c.context.cache_read());
+        }
+        bald_pe_incremental::incremental::Miss {
+            kind: miss.kind,
+            cause: miss.cause,
+            replace_cause: bald_relink_reason::Cause::Other,
+            reason: format!("re-placing: {}", miss.reason),
+            changed: miss.cold,
+        }
     })?;
     let prefix = packed
         .as_ref()

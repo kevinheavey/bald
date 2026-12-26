@@ -243,6 +243,51 @@ fn common_reopens_an_earlier_library_only_after_an_ordinary_ir_weak_definition()
 }
 
 #[test]
+fn reopened_commons_replace_the_bindings_of_their_names_only() {
+    let storage = LinkStorage::new();
+    let image = library_image();
+    let names: [&[u8]; 5] = [b"a", b"b", b"c", b"d", b"kept"];
+    // `b` is in both libraries, and the first of them has it.
+    let libraries = [("one.so", &[b"b" as &[u8], b"d"][..]), ("two.so", &[b"a", b"b", b"c"])].map(|(name, defined)| {
+        let mut dso = parse_library(&storage, name, &image, true);
+        let symbol = dso.defs.map_mut().remove(b"target".as_slice()).unwrap();
+        for &name in defined {
+            dso.defs.map_mut().insert(name, symbol);
+        }
+        RawInput::Dso(Box::new(dso))
+    });
+    let mut inputs = retained_inputs(libraries, [0, 1]);
+    let of = |kind: u8, position: usize| {
+        let mut file = claimed(kind, position);
+        let symbol = |name: &&[u8]| PluginSym { name: name.to_vec(), kind, visibility: 0, size: 0, has_comdat: false };
+        file.symbols = names.iter().map(symbol).collect();
+        file
+    };
+    let mut native = NativeSymbols::default();
+    for name in [&b"kept"[..], b"c", b"b", b"unrelated", b"c"] {
+        let provider = CommonProvider::Common;
+        native.common_bindings.push(bald_lto_abi::CommonBinding { name: name.to_vec(), provider });
+    }
+    bald_test_support_par::par(|par| {
+        reopen_commons(par, &mut inputs, &[of(LDPK_WEAKDEF, 2), of(LDPK_COMMON, 3)], &mut native)
+    });
+    let bindings = native.common_bindings.iter().map(|binding| {
+        let library = match &binding.provider {
+            CommonProvider::Dynamic { library } => library.as_str(),
+            CommonProvider::Common | CommonProvider::IrWeak | CommonProvider::NativeWeak { .. } => "",
+        };
+        (binding.name.as_slice(), library.to_owned())
+    });
+    let mut bindings: Vec<_> = bindings.collect();
+    assert_eq!(bindings[..2], [(&b"kept"[..], String::new()), (b"unrelated", String::new())]);
+    // The names of one library come in no order.
+    bindings[2..4].sort();
+    bindings[4..].sort();
+    let expected = [("b", "one.so"), ("d", "one.so"), ("a", "two.so"), ("c", "two.so")];
+    assert_eq!(bindings[2..], expected.map(|(name, library)| (name.as_bytes(), library.to_owned())));
+}
+
+#[test]
 fn needed_dependency_releases_provisional_ir_retention() {
     let storage = LinkStorage::new();
     let image = library_image();

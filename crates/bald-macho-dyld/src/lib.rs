@@ -499,8 +499,6 @@ impl FunctionStart {
 /// bald_macho_dyld::encode_function_starts(vec![0x460u64]);
 /// ```
 pub fn encode_function_starts(mut addrs: Vec<FunctionStart>) -> Vec<u8> {
-    // A patch passes the image's sorted starts and then its new ones: the
-    // stable sort merges such runs in linear time.
     addrs.sort();
     addrs.dedup();
     if addrs.is_empty() {
@@ -514,16 +512,62 @@ pub fn encode_function_starts(mut addrs: Vec<FunctionStart>) -> Vec<u8> {
         uleb(&mut out, a - prev);
         prev = a;
     }
-    out.push(0);
-    while out.len() % 8 != 0 {
+    terminate_starts(out)
+}
+
+/// Merge additions into the ascending starts of the previous image.
+/// `removed` visits old absolute addresses in order. Only the additions
+/// need to be sorted or held as expanded addresses.
+pub fn patch_function_starts(
+    old: &[u8],
+    base: u64,
+    mut added: Vec<FunctionStart>,
+    mut removed: impl FnMut(u64) -> bool,
+) -> Option<Vec<u8>> {
+    added.sort_unstable();
+    let mut added = added.into_iter().peekable();
+    let mut out = Vec::with_capacity(old.len());
+    let mut previous = 0;
+    let mut emit = |address| {
+        if address != previous || out.is_empty() {
+            uleb(&mut out, address - previous);
+            previous = address;
+        }
+    };
+    let (mut at, mut address) = (0, 0u64);
+    while at < old.len() {
+        let delta = bald_binary_read::leb128::read_uleb128(old, &mut at).ok()?;
+        if delta == 0 {
+            break;
+        }
+        address = address.checked_add(delta)?;
+        if removed(base.checked_add(address)?) {
+            continue;
+        }
+        while let Some(next) = added.next_if(|next| next.0 <= address) {
+            emit(next.0);
+        }
+        emit(address);
+    }
+    for next in added {
+        emit(next.0);
+    }
+    Some(terminate_starts(out))
+}
+
+fn terminate_starts(mut out: Vec<u8>) -> Vec<u8> {
+    if !out.is_empty() {
         out.push(0);
+        while !out.len().is_multiple_of(8) {
+            out.push(0);
+        }
     }
     out
 }
 
 #[cfg(test)]
 mod function_starts_tests {
-    use super::{FunctionStart, encode_function_starts};
+    use super::{FunctionStart, encode_function_starts, patch_function_starts};
 
     #[test]
     fn thumb_starts_survive_a_patch() {
@@ -533,6 +577,51 @@ mod function_starts_tests {
         let other = FunctionStart::for_symbol(CPU_TYPE_ARM64, &symbol, 0x100);
         let previous = FunctionStart::default().next(0x101);
         assert_eq!(decode(&encode_function_starts(vec![other, previous, thumb])), [0x100, 0x101]);
+        let old = encode_function_starts(vec![previous]);
+        let patched = patch_function_starts(&old, 0x1000, vec![other, thumb], |_| false).unwrap();
+        assert_eq!(decode(&patched), [0x100, 0x101]);
+    }
+
+    #[test]
+    fn patch_matches_reencoding_the_survivors_and_additions() {
+        let base = 1u64 << 32;
+        let old = [1, 128, 256, 16_639, 33_023, 1 << 40];
+        let bytes = encode_function_starts(old.map(FunctionStart).to_vec());
+        for mask in 0..1 << old.len() {
+            let keep = |i| mask & (1usize << i) == 0;
+            for added in [&[][..], &[256, 1, 127, 256, 1 << 41, 16_384, 2, 1 << 40][..]] {
+                let added: Vec<_> = added.iter().copied().map(FunctionStart).collect();
+                let mut expected = added.clone();
+                let mut i = 0;
+                let patched = patch_function_starts(&bytes, base, added, |address| {
+                    assert_eq!(address, base + old[i]);
+                    i += 1;
+                    !keep(i - 1)
+                });
+                assert_eq!(i, old.len());
+                for (i, start) in old.into_iter().enumerate() {
+                    if keep(i) {
+                        expected.push(FunctionStart(start));
+                    }
+                }
+                assert_eq!(patched, Some(encode_function_starts(expected)));
+            }
+        }
+    }
+
+    #[test]
+    fn patch_honors_the_terminator_and_checks_deltas() {
+        let patch = |bytes: &[u8], base| patch_function_starts(bytes, base, Vec::new(), |_| false);
+        assert_eq!(patch(&[0x81, 0, 0, 4], 0), Some(encode_function_starts(vec![FunctionStart(1)])));
+        assert_eq!(patch(&[0x80], 0), None);
+        assert_eq!(patch(&[0x80; 10], 0), None);
+        let mut last = encode_function_starts(vec![FunctionStart(u64::MAX)]);
+        assert_eq!(patch(&last, 0).unwrap(), last);
+        assert_eq!(patch(&last, 1), None);
+        last[10] = 1;
+        assert_eq!(patch(&last, 0), None);
+        let added = vec![FunctionStart(3), FunctionStart(2)];
+        assert_eq!(patch_function_starts(&[], 0, added.clone(), |_| true), Some(encode_function_starts(added)));
     }
 
     fn decode(b: &[u8]) -> Vec<u64> {

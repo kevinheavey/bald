@@ -30,10 +30,18 @@ pub fn events(
     };
     let output_command = |output: &OutputSection| output.script_index();
     let overwrite_orphan = |ci: usize| matches!(&commands[ci], Command::Output(o) if o.overwrite_orphan);
-    let present_orphans: Vec<usize> = order
-        .iter()
-        .filter_map(|section| output_command(&outsecs[*section]).filter(|&ci| overwrite_orphan(ci)))
-        .collect();
+    // The commands whose events come at the place of their orphan instead.
+    let mut placed_elsewhere = vec![false; commands.len()];
+    for section in order {
+        if let Some(command) = output_command(&outsecs[*section]).filter(|&command| overwrite_orphan(command)) {
+            placed_elsewhere[command] = true;
+        }
+    }
+    let mut empty_after = FxHashMap::<_, Vec<usize>>::default();
+    for &(command, after) in &empty {
+        placed_elsewhere[command] = true;
+        empty_after.entry(after).or_default().push(command);
+    }
     let mut late_orphans = Vec::new();
     let mut groups: Vec<Range<usize>> = if sections.insert().is_some() {
         sections.insert_groups().map(|(_, range)| range).collect()
@@ -101,7 +109,7 @@ pub fn events(
     let mut run_to = |events: &mut Vec<Event>, cursors: &mut [usize], group: usize, end: usize| {
         while cursors[group] < end.min(groups[group].end) {
             let command = cursors[group];
-            if present_orphans.contains(&command) || empty.iter().any(|&(ci, _)| ci == command) {
+            if placed_elsewhere[command] {
                 cursors[group] += 1;
                 continue;
             }
@@ -171,14 +179,15 @@ pub fn events(
     }
     events.extend(late_orphans);
     let mut result = Vec::with_capacity(events.len() + empty.len());
-    result.extend(empty.iter().filter(|(_, after)| after.is_none()).map(|&(ci, _)| Event::Command(ci)));
+    let empty_at = |after| empty_after.get(&after).into_iter().flatten().copied().map(Event::Command);
+    result.extend(empty_at(None));
     for event in events {
         let anchor = match &event {
             Event::Section { output, .. } => OrphanAnchor::Section(*output),
             Event::Command(ci) => OrphanAnchor::Command(*ci),
         };
         result.push(event);
-        result.extend(empty.iter().filter(|(_, after)| *after == Some(anchor)).map(|&(ci, _)| Event::Command(ci)));
+        result.extend(empty_at(Some(anchor)));
     }
     // Without a replacing SECTIONS block, LLD prepends the complete orphan
     // layout (including INSERT outputs) to its top-level assignment program.

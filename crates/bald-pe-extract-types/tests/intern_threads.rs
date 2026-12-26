@@ -79,7 +79,7 @@ fn hashes_follow_ids_through_serial_and_batch_interning() {
         names.intern_all(par, batch.iter().map(|name| std::borrow::Cow::Borrowed(name.as_slice())).collect())
     });
     for (id, name) in names.iter() {
-        assert_eq!(names.hash_of(id), Some(bald_name_table::hash_slice(name)), "{id}");
+        assert_eq!(names.hash_of(id), Some(bald_name_table::hash_bytes(name)), "{id}");
     }
     assert_eq!(names.hash_of(names.symbol_count()), None);
 }

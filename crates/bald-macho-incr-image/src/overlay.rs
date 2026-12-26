@@ -233,6 +233,14 @@ impl<'f, 'i, const LINKEDIT: bool> Overlay<'f, 'i, LINKEDIT> {
         let Some(mapped) = self.mapped.clone().filter(|_| end <= self.limit && first + 64 < last) else {
             return self.write(at, bytes);
         };
+        // A retained table can already be exactly this range of the
+        // predecessor. A page changed earlier in the patch must still
+        // receive the write.
+        if mapped.get(at as usize..end as usize).is_some_and(|here| std::ptr::eq(here, bytes))
+            && self.untouched(at, bytes.len())
+        {
+            return Some(());
+        }
         let page = |index: u64| {
             let from = (index * PAGE - at) as usize;
             &bytes[from..from + PAGE as usize]
@@ -442,6 +450,30 @@ mod tests {
         assert!(
             bald_test_support_par::par(|par| short.write_apart(par, PAGE, &vec![0; 100 * PAGE as usize])).is_none()
         );
+    }
+
+    #[test]
+    fn a_borrowed_table_must_cover_the_same_unmodified_pages() {
+        let mut file = tempfile::tempfile().unwrap();
+        let bytes: Vec<u8> = (0..100 * PAGE).map(|at| (at / PAGE) as u8).collect();
+        file.write_all(&bytes).unwrap();
+        // SAFETY: this test owns the file and only writes the overlay from here on.
+        let map = unsafe { memmap2::Mmap::map(&file) }.unwrap();
+        let mut overlay = Overlay::with_map::<false>(&file, 100 * PAGE, Some(map));
+        let mapped = overlay.map().unwrap();
+        let table = &mapped[9..80 * PAGE as usize + 11];
+        bald_test_support_par::par(|par| {
+            overlay.write_apart(par, 9, table).unwrap();
+            assert_eq!(overlay.loaded().count(), 0);
+            for at in [9, 20 * PAGE, 80 * PAGE + 10] {
+                overlay.write(at, b"x").unwrap();
+            }
+            overlay.write_apart(par, 9, table).unwrap();
+            assert_eq!(overlay.peek(9, table.len()).unwrap(), table);
+            assert_eq!(overlay.changed().count(), 0);
+            overlay.write_apart(par, PAGE + 9, table).unwrap();
+            assert_eq!(overlay.peek(PAGE + 9, table.len()).unwrap(), table);
+        });
     }
 
     #[test]

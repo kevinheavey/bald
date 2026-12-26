@@ -681,7 +681,7 @@ pub fn extract<'a>(
                     eager,
                     |loc| cached_objects.get(&MemberKey::new(loc)?.object_key()),
                     names,
-                    |object, name| lto.bitcode_definition(object.data, name),
+                    |object, tell| lto.bitcode_definitions(object.data, tell),
                 ) {
                     banned_more |= banned.insert(found);
                 }

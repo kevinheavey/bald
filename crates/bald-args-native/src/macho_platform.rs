@@ -33,7 +33,8 @@ pub fn infer(state: &mut ParseState<'_>) -> anyhow::Result<()> {
 }
 
 fn object_version(path: &Path) -> Option<(u32, u32, u32)> {
-    let mut file = std::fs::File::open(path).ok()?;
+    // Opening a FIFO here would take its bytes from the input's own read.
+    let mut file = path.is_file().then(|| std::fs::File::open(path).ok()).flatten()?;
     let mut data = vec![0; 32];
     file.read_exact(&mut data).ok()?;
     let little = [[0xcf, 0xfa, 0xed, 0xfe], [0xce, 0xfa, 0xed, 0xfe]].iter().any(|magic| data.starts_with(magic));

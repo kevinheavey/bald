@@ -48,6 +48,12 @@ impl Ranges {
         index > 0 && address < self.0[index - 1].1
     }
 
+    /// Also include a label immediately after a range's last byte.
+    pub fn contains_or_end(&self, address: u64) -> bool {
+        let index = self.0.partition_point(|&(from, _)| from <= address);
+        index > 0 && address <= self.0[index - 1].1
+    }
+
     /// `contains`, for addresses asked in ascending order: one pass.
     pub fn ascending(&self) -> impl FnMut(u64) -> bool + '_ {
         let mut index = 0;
@@ -81,6 +87,21 @@ mod tests {
         let mut ascending = ranges.ascending();
         for address in [0, 5, 9, 10, 10, 19, 29, 30, 39, 40, 41, 55, 60, 99] {
             assert_eq!(ascending(address), ranges.contains(address), "{address}");
+        }
+    }
+
+    #[test]
+    fn including_the_end_matches_looking_up_the_preceding_byte_too() {
+        let last = u64::MAX;
+        for ranges in [Ranges::new(&[]), Ranges::new(&[(0, 1), (10, 20), (5, 5), (15, 23), (23, 24), (last - 2, last)])]
+        {
+            for at in (0..=25).chain(last - 3..=last) {
+                assert_eq!(
+                    ranges.contains_or_end(at),
+                    ranges.contains(at) || at != 0 && ranges.contains(at - 1),
+                    "{at}"
+                );
+            }
         }
     }
 

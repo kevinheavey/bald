@@ -320,7 +320,26 @@ pub fn complete_added(
 /// `kept`, sorted, and `added`, in the order a stable sort of the two
 /// would leave them: a kept entry before an added one of the same key.
 fn merge(par: &Par, kept: Vec<UnwindEntry>, mut added: Vec<UnwindEntry>) -> Vec<UnwindEntry> {
+    if added.is_empty() {
+        return kept;
+    }
     sort_entries(par, &mut added);
+    // A small patch often changes a handful of entries in a table of
+    // hundreds of thousands. Make room from the end, moving each run
+    // once. Equal keys from kept precede the new ones, even on ties.
+    if added.len() <= kept.len() / 32 {
+        let mut kept = kept;
+        let mut end = kept.len();
+        kept.resize(end + added.len(), added[0]);
+        for (i, entry) in added.into_iter().enumerate().rev() {
+            let key = entry_key(&entry);
+            let at = kept[..end].partition_point(|old| entry_key(old) <= key);
+            kept.copy_within(at..end, at + i + 1);
+            kept[at + i] = entry;
+            end = at;
+        }
+        return kept;
+    }
     let mut entries = Vec::with_capacity(kept.len() + added.len());
     let mut added = added.into_iter().peekable();
     merge_prefix(kept, &mut added, |entry| entries.push(entry));
@@ -588,7 +607,7 @@ pub fn object_entries(inputs: &UnwindInfoInputs<'_>, oi: usize) -> Result<(Vec<U
 
 #[cfg(test)]
 mod ordering_tests {
-    use super::{dwarf_offset_hint, finish, is_empty, merge, sort_entries};
+    use super::{dwarf_offset_hint, entry_key, finish, is_empty, merge, sort_entries};
     use bald_macho_unwind_table::UnwindEntry;
     use bald_test_support_par::par;
 
@@ -627,6 +646,30 @@ mod ordering_tests {
                 };
                 assert_eq!(values(actual), values(expected));
             }
+        }
+    }
+
+    #[test]
+    fn sparse_insertions_preserve_stable_order_across_the_merge_threshold() {
+        let entry = |func_off, encoding| UnwindEntry { func_off, encoding, lsda_off: None };
+        let kept = (1..=4096).map(|i| entry(i * 4, if i % 3 == 0 { 0 } else { i })).collect::<Vec<_>>();
+        for n in [0, 1, 2, 9, 127, 128, 129] {
+            let added = (0..n)
+                .map(|i| match i % 7 {
+                    0 => entry(0, i),
+                    1 => entry(u32::MAX, i),
+                    2 => entry(4, i + 100),
+                    3 => entry(12, 0),
+                    4 => entry(12, i + 100),
+                    _ => entry(16_384 - i * 117, i),
+                })
+                .collect::<Vec<_>>();
+            let mut expected = kept.clone();
+            expected.extend_from_slice(&added);
+            expected.sort_by_key(entry_key);
+            let actual = par(|par| merge(par, kept.clone(), added));
+            let fields = |row: &UnwindEntry| (row.func_off, row.encoding, row.lsda_off);
+            assert!(actual.iter().map(fields).eq(expected.iter().map(fields)), "added {n}");
         }
     }
 

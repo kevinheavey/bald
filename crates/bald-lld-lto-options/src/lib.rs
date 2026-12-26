@@ -216,6 +216,11 @@ pub fn check_native_prefix(options: &[String]) -> Result<()> {
 /// its options, whether or not the link has IR.
 pub fn check_block_list(options: &[String]) -> Result<()> {
     for value in options.iter().filter_map(|option| option.strip_prefix("-basic-block-sections=")) {
+        // Opening a FIFO here would take its bytes from the compiler's read.
+        #[cfg(unix)]
+        if std::fs::metadata(value).is_ok_and(|file| std::os::unix::fs::FileTypeExt::is_fifo(&file.file_type())) {
+            continue;
+        }
         if !matches!(value, "" | "all" | "labels" | "none") {
             std::fs::File::open(value)
                 .map_err(|error| anyhow::anyhow!("--lto-basic-block-sections: cannot open {value}: {error}"))?;

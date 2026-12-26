@@ -1,6 +1,6 @@
 [package]
 name = "bald-dso-selection-policy"
-version = "35.0.0"
+version = "36.0.0"
 include.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -24,6 +24,7 @@ rustc-hash.workspace = true
 bald-par.workspace = true
 
 [dev-dependencies]
+bald-input-parse = { path = "../bald-input-parse" }
 bald-test-support-par.workspace = true
 bald-input-storage = { path = "../bald-input-storage" }
 bald-test-support-elf-images = { path = "../bald-test-support-elf-images" }

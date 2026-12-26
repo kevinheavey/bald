@@ -146,9 +146,9 @@ impl Resolver for Search<'_, '_> {
                 Arc::new(CoffObject::parse("selected LTCG inputs", &requests)?),
             ];
             let mut pending = Vec::new();
-            let requests = LibraryRequests::of(self.par, &objects);
+            let mut requests = LibraryRequests::of(self.par, &objects);
             while let Some((path, _, mode)) =
-                next_pe_default_library(&requests, cache, self.dirs, false, true, self.context.cache_recorder())?
+                next_pe_default_library(&mut requests, cache, self.dirs, false, true, self.context.cache_recorder())?
             {
                 cache.mark_inferred(&path);
                 pending.push((path, mode != LibraryMode::Lazy));

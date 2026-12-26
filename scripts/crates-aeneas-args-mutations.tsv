@@ -33,6 +33,8 @@ ReadOnce	native-argv	src/lib.rs	self.consumed += 1;	self.consumed += 2;	some ([4
 NulPath	native-argv	src/lib.rs	bytes.contains(&0)	bytes.contains(&1)	none	some ([255, 0], 1)	NativeHex	payload_exact
 ReferenceName	native-argv	src/response.rs	hex.strip_prefix("40")	hex.strip_prefix("")	some [255]	some [64, 255]	NativeLine	reference_exact
 HeaderPlace	native-argv	src/lib.rs	"-run" | "--run" => 1	"-run" | "--run" => 0	some [4, 27, 1, 30]	some [27, 4, 1, 30]	NativeLine	line_exact
+SkipTwin	native-argv	src/lib.rs	let Some(token) = native else { return Ok(word.as_bytes().to_vec()) };	let Some(token) = native.or_else(|| is_token(word).then_some(word)) else { return Ok(word.as_bytes().to_vec()) };	some ([45, 45], 0, false)	some ([45, 255], 1, true)	NativePositions	read_exact
+ReadTwin	native-argv	src/lib.rs	self.tokens.push((end, token.len()));	self.tokens.push((end, token.len())); self.tokens.push((end, token.len()));	some ([45, 255], 1, true)	some ([45, 255], 1, false)	NativePositions	prepare_exact
 EntryNative	args-pe	src/entry.rs	Self::NamedAfterOmission if native_msvc	Self::NamedAfterOmission if !native_msvc	(some (true, true), some (false, true))	(some (false, true), some (true, true))	PeEntry	entry_exact
 EntryMissing	args-pe	src/entry.rs	Self::MissingName { .. } => Self::MissingName { omitted: true },	Self::MissingName { .. } => Self::MissingName { omitted: false },	some (true, false)	some (false, false)	PeEntry	entry_exact
 EmulationTable	args-pe	src/lib.rs	"--enable-extra-pep-debug" => true,	"--enable-extra-pep-debug" => false,	(some (some 24), some none)	(some none, some (some 24))	PeEmulation	known_exact

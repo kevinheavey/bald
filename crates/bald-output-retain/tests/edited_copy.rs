@@ -12,7 +12,7 @@ fn an_edit_that_restores_the_mtime_is_not_intact() {
         bald_test_support_par::par(|par| retain_side(par, &output, &cache, ".kept"));
         fs::remove_file(&output).unwrap();
     };
-    let restore = || bald_test_support_par::par(|par| restore_side(par, &output, &cache, ".kept"));
+    let restore = || bald_test_support_par::par(|par| restore_side(par, None, &output, &cache, ".kept"));
     keep();
     assert!(restore());
     keep();

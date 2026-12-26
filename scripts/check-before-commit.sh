@@ -1,31 +1,30 @@
 #!/usr/bin/env bash
-# Run the checks AGENTS.md requires before every commit, and optionally some
-# tests, stopping at the first failure:
+# Run repository checks, then release checks by default, then optional tests.
 #
-#   scripts/check-before-commit.sh                         # the checks, clippy and the types of the proof tests
+#   scripts/check-before-commit.sh
 #   scripts/check-before-commit.sh --test elf_options_output -p bald-args
-#   scripts/check-before-commit.sh --quick                 # the checks alone
+#   scripts/check-before-commit.sh --lean-only
+#   scripts/check-before-commit.sh --quick
 #
-# --test NAME runs `cargo test --profile ci-test -p bald --test NAME` (an
-# end-to-end target under crates/bald/tests/); -p CRATE runs that crate's
-# tests. Both repeat. Clippy fails on any warning, as AGENTS.md requires.
-#
-# Run it again after rebasing onto a newer main: two changes that each pass
-# can together put a crate over its size limit. --quick leaves out clippy
-# and the Kani proofs, for a rebase over changes that do not touch what the full
-# run covered.
+# --lean-only requires staged Lean sources under verification/ exclusively.
+# --quick is for publishers integrating checked branches. Both modes skip
+# release Clippy, proof probes and Kani compilation. Verify affected Lean
+# modules separately. Repeat --test NAME for bald integration tests and
+# -p CRATE for crate tests, both using the ci-test profile.
 set -uo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
 tests=()
 packages=()
 quick=false
+lean_only=false
 while (($#)); do
     case "$1" in
     --test) tests+=("$2"); shift 2 ;;
     -p) packages+=(-p "$2"); shift 2 ;;
+    --lean-only) quick=true; lean_only=true; shift ;;
     --quick) quick=true; shift ;;
-    -h | --help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help) sed -n '2,/^set /{ /^#/p; }' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "check-before-commit: unknown argument $1 (see --help)" >&2; exit 2 ;;
     esac
 done
@@ -36,6 +35,14 @@ fail() {
     echo "check-before-commit: FAILED: $*" >&2
     exit 1
 }
+
+if $lean_only; then
+    # Treat renames as deletion plus addition so both paths must qualify.
+    git diff --cached --quiet --no-renames HEAD -- . ':(exclude,glob)verification/**/*.lean' ||
+        fail "--lean-only requires every staged path to be a Lean source under verification/"
+    git diff --cached --quiet HEAD -- .
+    [[ $? == 1 ]] || fail "--lean-only requires staged changes"
+fi
 
 # Formatting takes about as long as the other checks together: run it beside them.
 format_log=$(mktemp)
@@ -80,19 +87,7 @@ wait "$format" || {
 }
 
 if ! $quick; then
-    echo "check-before-commit: cargo clippy --release --workspace --all-targets"
-    clippy=$(cargo clippy --release --workspace --all-targets 2>&1)
-    status=$?
-    if ((status != 0)) || grep -qE '^(warning|error)' <<<"$clippy"; then
-        grep -E '^(warning|error)' -A8 <<<"$clippy" | head -80 >&2
-        fail "clippy"
-    fi
-    # Clippy does not see the programs of the proof tests. This reads what it left.
-    echo "check-before-commit: check-proof-probes"
-    python3 scripts/check-proof-probes.py || fail "check-proof-probes"
-    # Nor does it see cfg(kani).
-    echo "check-before-commit: check-kani-compile"
-    python3 scripts/check-kani-compile.py || fail "check-kani-compile"
+    scripts/check-release.sh || fail "release checks"
 fi
 
 for test in ${tests[@]+"${tests[@]}"}; do

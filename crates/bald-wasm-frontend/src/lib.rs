@@ -59,7 +59,9 @@ pub fn run_impl(
     let automatic = process && opts.threads.is_none() && !workers.configured();
     let sizes = (None, None, opts.inputs.len());
     let slots = automatic.then(|| bald_jobserver::JobSlots::join_build(sizes)).flatten();
-    let result = link::link(par, &opts, &diagnostics, args, workers, done);
+    let rollback = bald_output_renamed::Rollback::simple();
+    let result = link::link(par, &opts, &diagnostics, args, workers, done, &rollback);
+    let result = rollback.end(result, &opts.module.output);
     bald_jobserver::JobSlots::release(slots, false);
     if let Some(trace) = &opts.input_trace {
         trace.flush();

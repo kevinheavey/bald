@@ -24,7 +24,8 @@ impl<'a> Module<'a> {
     /// recognize an existing mapping of this exact file generation. For
     /// small arena reads, compare the bytes without disturbing the offset.
     pub fn direct(path: &Path, bytes: &'a [u8], mapped: impl FnOnce(&Metadata) -> Option<&'a [u8]>) -> Self {
-        let file = File::open(path).ok().filter(|file| {
+        // Opening a FIFO that the link has read would wait for another writer.
+        let file = path.is_file().then(|| File::open(path).ok()).flatten().filter(|file| {
             let Ok(meta) = file.metadata() else { return false };
             meta.is_file()
                 && meta.len() == bytes.len() as u64

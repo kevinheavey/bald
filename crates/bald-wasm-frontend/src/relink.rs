@@ -216,6 +216,7 @@ pub fn try_fast(
             match bald_wasm_incr::patch(par, context, cache, opts, &changes, bytes, prepare_map) {
                 Ok(transaction) => {
                     if commit(transaction) {
+                        bald_wasm_cache_policy::patched(cache);
                         if let Some((map, loaded)) = opts.map.as_ref().zip(cache.read().loaded()) {
                             let generation = bald_input_cache_format::Generation(loaded.generation);
                             let output = &opts.module.output;

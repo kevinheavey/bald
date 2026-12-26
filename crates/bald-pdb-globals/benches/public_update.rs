@@ -60,7 +60,7 @@ fn main() {
     bald_test_support_par::par(|par| {
         let run = || {
             let mut records = global.clone();
-            let output = replace_publics(par, &psi, &mut records, &changed, None, &mut false).unwrap();
+            let output = replace_publics(par, &psi, &mut records, &changed, None, &mut false, &mut Vec::new()).unwrap();
             (output, records)
         };
         let (output, records) = run();

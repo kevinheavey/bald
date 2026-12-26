@@ -11,15 +11,33 @@ pub enum Source {
     File { path: PathBuf, size: usize },
 }
 
+/// Whether a file gives its bytes to one reader only.
+pub fn is_fifo(metadata: &std::fs::Metadata) -> bool {
+    #[cfg(unix)]
+    let fifo = std::os::unix::fs::FileTypeExt::is_fifo(&metadata.file_type());
+    #[cfg(not(unix))]
+    let fifo = {
+        let _ = metadata;
+        false
+    };
+    fifo
+}
+
 impl Source {
     /// A regular file is opened now, to find out whether it can be, and read
-    /// later. The size of anything else says nothing: read it now.
+    /// later. The size of anything else says nothing: read it now. A FIFO
+    /// that the link has read would wait for another writer.
     pub fn open(path: PathBuf) -> io::Result<Self> {
         const SMALL: u64 = 16 << 10;
-        let file = File::open(&path)?;
-        let metadata = file.metadata()?;
+        let metadata = std::fs::metadata(&path)?;
+        if is_fifo(&metadata) {
+            return Err(io::Error::other("a FIFO can be read only once"));
+        }
         match usize::try_from(metadata.len()) {
-            Ok(size) if metadata.is_file() && metadata.len() >= SMALL => Ok(Self::File { path, size }),
+            Ok(size) if metadata.is_file() && metadata.len() >= SMALL => {
+                File::open(&path)?;
+                Ok(Self::File { path, size })
+            }
             _ => std::fs::read(&path).map(Self::Bytes),
         }
     }

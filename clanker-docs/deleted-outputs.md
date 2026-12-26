@@ -88,6 +88,23 @@ A script that kills, races, damages and breaks links at random, and compares eac
 what the program does, its symbols and its mode, found no wrong output in about 10,000 steps. Without the digest check the
 tests fail.
 
+## When the link then fails
+
+Since 2026-12-26 one rule holds for every format, and for Cargo's copies as well as these: a link that fails or is
+interrupted leaves no output that it put back, as the build would take it for a new one. The linker it stands for does
+not matter. `ld.lld`, `lld-link` and `wasm-ld` leave an old output that was *there* when the link began, and so does Bald;
+what the build had deleted goes. That covers side outputs (a PE link's PDB and import library), a copy put back only for
+its pages (`recycle`), and the copy of a renamed `<name>.tmp`. What `--noinhibit-exec` writes in spite of errors stays,
+as it is the new link's.
+
+- The files are noted in the link's `Rollback` (`bald-output-renamed`), which removes one only while it is still the file
+  that was put back, by inode and birth time. A signal handler does the same (`bald-output-restored`).
+- Cargo's copy on Linux is moved to the output, not copied. A failed link moves it back if nothing was written to it,
+  and then GNU ld's mode keeps the cache too, so the next good link is patched. A full link that had begun to write
+  when it failed, as most Mach-O links have, has used the copy up: the next is full.
+- After an interrupt the copy is gone too, as a handler cannot prove it unchanged.
+- This costs a good link nothing: the file is noted before it is moved, from what the check of the copy had read.
+
 ## Disk space and privacy
 
 Copies count towards the 10 GiB that all caches share, and the oldest entries go first. A copy is as large as the output.

@@ -1,6 +1,7 @@
+use bald_args_elf::SectionOrder;
 use bald_input_types::InputSectionId;
-use bald_layout_bin_ordering::{reorder_inputs, reorder_matching};
-use bald_layout_script_types::ScriptItem;
+use bald_layout_bin_ordering::{reorder_inputs, reorder_matching, shuffle_before_ordering};
+use bald_layout_script_types::{OutSecs, ScriptItem, ScriptOrderGroup, ScriptSecPlan};
 
 #[test]
 fn ordering_changes_only_selected_inputs_in_a_script_group() {
@@ -41,4 +42,50 @@ fn ordering_changes_only_selected_inputs_in_a_script_group() {
             }
         }
     }
+}
+
+/// Each rule was read again for each output section, though one input cannot move.
+#[test]
+fn lone_inputs_meet_no_shuffle_rule() {
+    const COUNT: u32 = 50_000;
+    let mut outputs = OutSecs::default();
+    let mut plans: Vec<_> = (0..COUNT)
+        .map(|index| ScriptSecPlan {
+            input_policy: 0,
+            memory_eligible: false,
+            zero_contents: false,
+            address_sensitive: false,
+            out_sec: outputs.get_sec(format!("s{index}").as_bytes(), 2, 1),
+            subalign: None,
+            items: vec![
+                ScriptItem::Align(4),
+                ScriptItem::Input {
+                    section: InputSectionId::from_u32(0, index),
+                    align: 1,
+                    advance: 1,
+                    sh_type: 1,
+                    merge: false,
+                    scripted: true,
+                },
+            ],
+            order_groups: vec![ScriptOrderGroup::Unsorted(0..2)],
+        })
+        .collect();
+    let rules = (0..COUNT).map(|index| (format!("s{index}").into(), u64::from(index))).collect::<Vec<_>>();
+    let order = SectionOrder::ShuffleMatching(rules.into());
+    // Without files a look at any name would panic.
+    let modes = (true, false, true, false);
+    let reordered = bald_test_support_par::par(|par| {
+        shuffle_before_ordering(
+            par,
+            &Default::default(),
+            &[],
+            modes,
+            &order,
+            &Default::default(),
+            (&mut outputs, &mut [], &mut plans),
+        )
+    });
+    assert!(reordered.unwrap());
+    assert!(plans.iter().all(|plan| matches!(plan.items[..], [ScriptItem::Align(4), ScriptItem::Input { .. }])));
 }

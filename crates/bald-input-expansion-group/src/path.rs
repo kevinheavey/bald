@@ -49,7 +49,12 @@ pub fn trailing_object_floor(
         InputKind::ScriptFile(_) | InputKind::Lib(_) | InputKind::Framework(_) => return None,
     };
     let mapped = context.remap_path_at(path, position);
-    let mut file = std::fs::File::open(context.resolve(&mapped)).ok()?;
+    let physical = context.resolve(&mapped);
+    // Opening a FIFO here would take its bytes from the input's own read.
+    if !physical.is_file() {
+        return None;
+    }
+    let mut file = std::fs::File::open(physical).ok()?;
     let mut header = [0; 20];
     std::io::Read::read_exact(&mut file, &mut header).ok()?;
     let kind = match header[5] {

@@ -471,7 +471,10 @@ fn parse_with(
                 }
                 "--" => {
                     if native.active() {
-                        for path in native.positional_paths(args.by_ref()) {
+                        // Advance both views together, including on a decoding error.
+                        let tail = bald_native_argv::positions(original_args).rev().take(args.len()).rev();
+                        let positions = args.by_ref().zip(tail).map(|(_, position)| position);
+                        for path in native.positional_paths(positions) {
                             inputs.push((Named::Path(path.map_err(message)?), mode));
                         }
                     } else {

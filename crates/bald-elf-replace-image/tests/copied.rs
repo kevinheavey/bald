@@ -88,6 +88,41 @@ fn names() -> FxHashSet<&'static [u8]> {
 }
 
 #[test]
+fn dynamic_queries_share_one_decode_separate_from_the_regular_table() {
+    let mut bytes = fixture();
+    let elf = Elf::parse(&bytes).unwrap();
+    let at = elf.sections[elf.find(b".dynsym").unwrap()].offset as usize + SYMBOL_SIZE;
+    for size in [4u64, 7] {
+        Le::put_at(&mut bytes, at + 16, size);
+        let image = Image::parse(&bytes, bald_elf_replace_elf::TlsCalls::Relax).unwrap();
+        bald_test_support_par::par(|par| {
+            let symbols = image.dynamic_symbols(par).unwrap();
+            assert_eq!(symbols[1].size, size);
+            assert_eq!(image.symbols(par).unwrap()[1].size, 8);
+            assert_eq!(image.bound_exports(par, &|_| false), [b"datum".as_slice()]);
+            assert!(image.bound_exports(par, &|at| at == 0x4008).is_empty());
+            assert!(image.exports(par, &names()).contains(b"datum".as_slice()));
+            assert!(std::ptr::eq(symbols, image.dynamic_symbols(par).unwrap()));
+        });
+    }
+}
+
+#[test]
+fn unreadable_dynamic_index_does_not_hide_the_regular_symbols() {
+    let mut bytes = fixture();
+    let elf = Elf::parse(&bytes).unwrap();
+    let at = elf.sections[elf.find(b".dynsym").unwrap()].offset as usize + SYMBOL_SIZE;
+    Le::put_at(&mut bytes, at + 6, bald_elf_types::SHN_XINDEX);
+    let image = Image::parse(&bytes, bald_elf_replace_elf::TlsCalls::Relax).unwrap();
+    bald_test_support_par::par(|par| {
+        assert!(image.exports(par, &names()).is_empty());
+        assert!(image.bound_exports(par, &|_| false).is_empty());
+        assert_eq!(image.symbols(par).unwrap()[1].value, 0x4008);
+        assert!(image.dynamic_symbols(par).is_none());
+    });
+}
+
+#[test]
 fn copied_data_is_a_definition_with_an_imported_version() {
     let bytes = fixture();
     let image = Image::parse(&bytes, bald_elf_replace_elf::TlsCalls::Relax).unwrap();

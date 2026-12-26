@@ -200,6 +200,8 @@ pub struct CommandLine<'a> {
     pub program: Option<&'a std::ffi::OsStr>,
     pub frontend: Option<InputFormat>,
     pub argv: &'a [&'a str],
+    /// What the inputs held that only the link could read: those from pipes.
+    pub piped: &'a [(std::path::PathBuf, &'a [u8])],
 }
 
 /// The failed image has already been rolled back. Only errors reached
@@ -337,6 +339,7 @@ fn write_reproduction(
             elf,
             bald_reproduce::ResponseSyntax::Linker { driver: args.driver.grammar(), coff_output: args.pe.lld_link },
             &binary_inputs,
+            command.piped,
             |file, error| {
                 diagnostics.warn(format_args!("--reproduce: cannot read {}: {error}", file.display()));
             },

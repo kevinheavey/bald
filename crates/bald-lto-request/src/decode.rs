@@ -37,16 +37,6 @@ impl Lists<'_> {
     pub fn symbols(&self) -> SymbolPolicy<'_> {
         SymbolPolicy { native: &self.native, visible: &self.visible, interposable: &self.interposable }
     }
-
-    /// Probe all symbol policies, without publishing any skipped inputs.
-    pub fn for_probe(&self) -> Self {
-        Self {
-            skipped: Vec::new(),
-            native: self.native.clone(),
-            visible: self.visible.clone(),
-            interposable: self.interposable.clone(),
-        }
-    }
 }
 struct Cursor<'a>(&'a [u8]);
 impl<'a> Cursor<'a> {

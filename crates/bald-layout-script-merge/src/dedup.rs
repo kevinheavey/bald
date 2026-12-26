@@ -6,7 +6,6 @@
 use bald_input_types::InputSectionId;
 use hashbrown::HashTable;
 use rayon::prelude::{IndexedParallelIterator, ParallelIterator};
-use std::hash::Hasher as _;
 
 /// Bytes per segment: big enough that a segment's bookkeeping is noise.
 const SEGMENT: usize = 1 << 20;
@@ -226,9 +225,7 @@ fn hash_segment(
     let mut at = segment.start;
     while at < segment.end {
         let len = if strings { string_end(data, at, entsize as usize) - at } else { entsize as usize };
-        let mut hasher = rustc_hash::FxHasher::default();
-        hasher.write(&data[at..at + len]);
-        let hash = hasher.finish().wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        let hash = bald_name_table::hash_bytes(&data[at..at + len]).wrapping_mul(0x9E37_79B9_7F4A_7C15);
         let id = copies.len() as u32;
         let mut leader = id;
         if !recent.is_empty() {
@@ -321,6 +318,18 @@ mod tests {
             }
             assert_eq!(seen, expected.len());
         }
+    }
+
+    /// With `FxHasher`, each was compared with all before it.
+    #[test]
+    fn strings_with_one_fx_hash_do_not_make_a_list() {
+        // The second word cancels a constant of `FxHasher`'s, and with it the first.
+        let string = |i: usize| {
+            [format!("{i:08}").as_bytes(), &0xa409_3822_299f_31d0u64.to_le_bytes(), &[b'x'; 17], &[0]].concat()
+        };
+        let input: Vec<u8> = (0..300_000).flat_map(string).collect();
+        let found = bald_test_support_par::par(|par| super::find(par, &[&input, &input], 1, 1, true));
+        assert_eq!(found.entries.len(), 300_000);
     }
 
     #[test]

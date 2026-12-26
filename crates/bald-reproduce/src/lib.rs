@@ -177,6 +177,7 @@ pub fn write(
     elf: bool,
     syntax: ResponseSyntax,
     binary_inputs: &[(&str, PathBuf)],
+    piped: &[(PathBuf, &[u8])],
     mut warn_unreadable: impl FnMut(&Path, &std::io::Error),
 ) -> Result<()> {
     let pe = matches!(syntax, ResponseSyntax::Linker { coff_output: true, .. });
@@ -208,9 +209,14 @@ pub fn write(
         if arg == "-filelist"
             && let Some(spec) = values.first()
         {
-            let entries = bald_args_macho::read_filelist(spec).with_context(|| format!("-filelist {spec}"))?;
             let list =
                 if Path::new(spec).is_file() { *spec } else { spec.rsplit_once(',').map_or(*spec, |(path, _)| path) };
+            // One that only the link could read is reported below, with the other files.
+            let entries = if std::fs::metadata(list).is_ok_and(|list| bald_reproduce_archive::is_fifo(&list)) {
+                Vec::new()
+            } else {
+                bald_args_macho::read_filelist(spec).with_context(|| format!("-filelist {spec}"))?
+            };
             files.push(list.into());
             filelists.insert(*spec, entries);
         }
@@ -494,8 +500,12 @@ pub fn write(
     }
     // The inputs of a big link are gigabytes: read each into its place in
     // the archive rather than through memory.
-    let sources: Vec<std::io::Result<Source>> =
-        par.iter(&files).map(|file| Source::open(bald_chroot::resolve(chroot, file).into())).collect();
+    let piped: rustc_hash::FxHashMap<&Path, &[u8]> = piped.iter().map(|(path, bytes)| (&**path, *bytes)).collect();
+    let source = |file: &PathBuf| match piped.get(file.as_path()) {
+        Some(bytes) => Ok(Source::Bytes(bytes.to_vec())),
+        None => Source::open(bald_chroot::resolve(chroot, file).into()),
+    };
+    let sources: Vec<std::io::Result<Source>> = par.iter(&files).map(source).collect();
     let mut archive = Archive::default();
     for (file, source) in files.iter().zip(sources) {
         let source = match source {

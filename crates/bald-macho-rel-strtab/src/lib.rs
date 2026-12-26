@@ -2,7 +2,7 @@
 //! written once, NUL-terminated, after the empty string at offset zero.
 use anyhow::{Context, Result};
 use bald_error::implementation::integer_context as int_context;
-use bald_name_table::{NameEntry, find, hash_slice};
+use bald_name_table::{NameEntry, find, hash_bytes};
 use hashbrown::HashTable;
 
 /// Interning for the output string table.
@@ -47,7 +47,7 @@ impl Strtab {
         if self.map.len() == 1 && self.bytes[1..self.bytes.len() - 1] == *name {
             return Ok(1);
         }
-        self.intern_hashed(name, hash_slice(name))
+        self.intern_hashed(name, hash_bytes(name))
     }
     /// The table as built: byte zero, then each name and its NUL.
     #[inline]
