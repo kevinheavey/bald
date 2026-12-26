@@ -1200,7 +1200,7 @@ dependencies = [
 
 [[package]]
 name = "bald-cache-path-policy"
-version = "29.0.0"
+version = "30.0.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
@@ -1717,7 +1717,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-elf-archive-patch"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "bald-ar",
  "bald-elf-archive-units",
@@ -2026,7 +2026,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-elf"
-version = "32.0.0"
+version = "32.1.0"
 dependencies = [
  "bald-binary-read",
  "bald-elf-abi",
@@ -2066,7 +2066,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-image"
-version = "18.0.0"
+version = "18.1.0"
 dependencies = [
  "bald-binary-read",
  "bald-elf-replace-arch",
@@ -2968,7 +2968,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-manifest"
-version = "14.0.0"
+version = "15.0.0"
 dependencies = [
  "bald-cache-output-identity",
  "bald-input-cache-format",
@@ -3089,7 +3089,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-state"
-version = "14.0.0"
+version = "15.0.0"
 dependencies = [
  "bald-args-diagnostics",
  "bald-cache-gc-codec",
@@ -3120,7 +3120,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-store"
-version = "10.0.0"
+version = "11.0.0"
 dependencies = [
  "bald-atomic-write",
  "bald-cache-gc-codec",
@@ -3374,7 +3374,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-load"
-version = "17.1.0"
+version = "18.0.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
@@ -4523,7 +4523,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-dependency-info"
-version = "21.0.0"
+version = "22.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
@@ -4781,7 +4781,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-clone"
-version = "5.5.0"
+version = "6.0.0"
 dependencies = [
  "bald-atomic-write",
  "bald-memory-advice",
@@ -4817,7 +4817,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-io"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "anyhow",
  "bald-error",
@@ -4909,7 +4909,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-prepopulate"
-version = "11.0.0"
+version = "12.0.0"
 dependencies = [
  "anyhow",
  "bald-error",
@@ -4938,7 +4938,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-renamed"
-version = "23.1.0"
+version = "24.0.0"
 dependencies = [
  "bald-cache-output-identity",
  "bald-input-cache-io",
@@ -4964,7 +4964,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-restored"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-input-name",
  "bald-par",
@@ -5048,7 +5048,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-stage"
-version = "4.2.0"
+version = "5.0.0"
 dependencies = [
  "bald-execution",
  "bald-input-name",
@@ -5646,7 +5646,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-previous-output"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "bald-input-cache-format",
  "bald-input-cache-io",
@@ -5698,7 +5698,7 @@ dependencies = [
 
 [[package]]
 name = "bald-relink-artifact"
-version = "14.0.0"
+version = "15.0.0"
 dependencies = [
  "anyhow",
  "bald-atomic-write",
@@ -5742,7 +5742,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-relink-reuse"
-version = "14.0.0"
+version = "15.0.0"
 dependencies = [
  "bald-input-cache-state",
  "bald-input-name",
@@ -5798,7 +5798,7 @@ dependencies = [
 
 [[package]]
 name = "bald-reproduce"
-version = "9.0.0"
+version = "10.0.0"
 dependencies = [
  "anyhow",
  "bald-args-macho",
@@ -6647,7 +6647,7 @@ dependencies = [
 
 [[package]]
 name = "bald-timing"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "anyhow",
  "bald-arena-counter",
