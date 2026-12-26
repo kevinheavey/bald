@@ -1063,7 +1063,7 @@ bald-output-clone = { path = "crates/bald-output-clone", version = "5.4.0" }
 bald-output-code-fill = { path = "crates/bald-output-code-fill", version = "4.1.0" }
 bald-output-compare = { path = "crates/bald-output-compare", version = "2.0.0" }
 bald-output-compare-policy = { path = "crates/bald-output-compare-policy", version = "2.0.0" }
-bald-output-content = { path = "crates/bald-output-content", version = "2.0.0" }
+bald-output-content = { path = "crates/bald-output-content", version = "1.0.0" }
 bald-output-content-gate = { path = "crates/bald-output-content-gate", version = "7.0.0" }
 bald-output-content-tables = { path = "crates/bald-output-content-tables", version = "12.0.0" }
 bald-output-content-validate = { path = "crates/bald-output-content-validate", version = "9.0.0" }
