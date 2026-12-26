@@ -193,6 +193,31 @@ fn in_slot_edits_only_restamp_the_snapshot() {
     }
 }
 
+/// Moving a call inside a slot changes its recorded field position. A
+/// later patch uses that new position, even after moving it back again.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn moving_an_in_slot_call_only_updates_its_record() {
+    use std::os::unix::fs::MetadataExt;
+    let Some(t) = two_objects(&["--incremental", "--no-fork"]) else { return };
+    let map = format!("--Map={}", t.path("out.map").display());
+    relink(&t, &[&map], Verdict::Full);
+    let path = t.path("out.wasm.cache.wasm-patch");
+    let snapshot = std::fs::File::open(&path).unwrap();
+    let before = std::fs::read(&path).unwrap();
+    for argument in ["x * 3", "x"] {
+        let source = VALUE_C.replace("helper(x)", &format!("helper({argument})"));
+        for value in [42, 43] {
+            t.compile("value.c", &source, &["-O1", &format!("-DVALUE={value}")]);
+            relink(&t, &[&map], Verdict::Patch);
+            assert_eq!(snapshot.metadata().unwrap().ino(), path.metadata().unwrap().ino());
+            let current = std::fs::read(&path).unwrap();
+            assert_eq!(current[48..] == before[48..], argument == "x");
+            assert_eq!(std::fs::read(t.path("out.map")).unwrap(), std::fs::read(t.path("scratch/map.txt")).unwrap());
+        }
+    }
+}
+
 #[test]
 #[cfg(target_os = "linux")]
 fn restoring_a_large_rust_output_keeps_the_next_patch_proof_in_step() {

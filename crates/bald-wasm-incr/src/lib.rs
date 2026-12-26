@@ -84,7 +84,6 @@ pub fn patch<T>(
         }
     }
     let renamed = changes.cache.rename.as_ref().map_or(&[][..], |rename| &rename.renamed[..]);
-    // Only reflow, new member hashes and renamed inputs change the records.
     // A patch of a loose object often changes just the output stamp.
     let old_output = snapshot.output;
     let Patch { reframe, deltas, member_changed, members, mut output, .. } = patch;
@@ -105,7 +104,7 @@ pub fn patch<T>(
                 writes.push((at, body));
             }
         }
-        let next = (member_changed || !renamed.is_empty()).then(|| {
+        let next = (member_changed || !renamed.is_empty() || !fields.is_empty()).then(|| {
             snapshot.rename(renamed);
             snapshot.changed_files()
         });
@@ -377,7 +376,10 @@ fn patch_code(
             .map_err(|e| e.to_string())?;
         let at = output.checked_add(u64::from(*old)).ok_or("relocation offset overflow")?;
         if *old != current {
-            patch.reframe = true;
+            // Only relocation tables and function-offset bindings record
+            // this field's position outside the body's own snapshot row.
+            // Keep the mapping in case a later body changes its span.
+            patch.reframe |= patch.opts.emit_relocs || patch.opts.relocatable() || matches!(relocation.kind, 8 | 22);
             patch.fields.insert(OldField(at), Field { body: OldBody(output), offset: BodyOffset(u64::from(current)) });
             *old = current;
         }
