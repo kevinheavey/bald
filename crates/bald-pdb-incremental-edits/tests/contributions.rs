@@ -1,6 +1,7 @@
-use super::replace_contributions;
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_pdb_incremental_edits::edits::replace_contributions;
 use bald_pdb_model::Contribution;
+use bald_pdb_sections::sections::contribution;
 use rustc_hash::FxHashSet;
 
 /// A re-placed module's contributions replace its old ones, and kept
@@ -58,7 +59,14 @@ fn reference(old: &[[u8; 28]], modules: &[(usize, &[Contribution])], (section, l
         }
     }
     all.extend(added);
-    all.sort_by_key(super::contribution_key);
+    all.sort_by_key(|row| {
+        (
+            Le::get_at::<u16>(row, 0),
+            Le::get_at::<u32>(row, 4),
+            Le::get_at::<u32>(row, 8) != 0,
+            Le::get_at::<u16>(row, 16),
+        )
+    });
     all.concat()
 }
 
@@ -105,4 +113,66 @@ fn parallel_contribution_merge_matches_the_serial_one() {
         assert_eq!(&dbi[68..dbi.len() - 4], expected.as_slice(), "{count} sorted={sorted}");
         assert!(dbi.ends_with(b"tail"));
     }
+}
+
+const MODULE_END: usize = 96;
+
+fn entry(module: u16, offset: u32, size: u32) -> Contribution {
+    Contribution { module, section: 2, offset, size, characteristics: 0x40, data_crc: 17 }
+}
+
+fn dbi(rows: &[Contribution]) -> Vec<u8> {
+    let mut bytes = vec![0x34; MODULE_END + 4];
+    Le::put_at(&mut bytes, 28, (4 + rows.len() * 28) as u32);
+    for row in rows {
+        bytes.extend_from_slice(&contribution(row));
+    }
+    bytes.extend_from_slice(b"trailing streams");
+    bytes
+}
+
+// Compare the complete DBI, including the version, size and trailing streams,
+// with a fresh stable sort of the kept and replacement rows.
+fn check(old: &[Contribution], new: &[Contribution], shifted: &[(u32, u32)], same_slots: bool) {
+    let mut actual = dbi(old);
+    let at = actual.as_ptr();
+    let old_bytes: Vec<_> = old.iter().map(contribution).collect();
+    let sorted = reference(&old_bytes, &[(3, new)], (2, shifted));
+    let mut expected = dbi(&[]);
+    Le::put_at(&mut expected, 28, (4 + sorted.len()) as u32);
+    expected.splice(MODULE_END + 4..MODULE_END + 4, sorted);
+    let end = MODULE_END + 4 + 28 * old.len();
+    bald_test_support_par::par(|par| {
+        replace_contributions(par, &mut actual, MODULE_END, end, &[(3, new)], &[(2, shifted)]).unwrap();
+    });
+    if same_slots {
+        assert_eq!(at, actual.as_ptr());
+    }
+    assert!(actual == expected);
+}
+
+#[test]
+fn unchanged_sort_keys_preserve_repeated_and_empty_slots_in_place() {
+    let old = [entry(3, 10, 0), entry(3, 10, 1), entry(3, 10, 2), entry(4, 10, 1), entry(3, 15, 4)];
+    let mut new = [entry(3, 15, 7), entry(3, 10, 8), entry(3, 10, 0), entry(3, 10, 9)];
+    new[1].data_crc = 42;
+    new[2].characteristics = 0x77;
+    check(&old, &new, &[], true);
+    check(&old, &new[..3], &[], false);
+    check(&old, &new, &[(10, 32)], false);
+    new[0].offset = 1;
+    check(&old, &new, &[], false);
+}
+
+#[test]
+fn a_disordered_boundary_needs_a_full_merge_even_when_replaced_slots_match() {
+    let mut old: Vec<_> = (0..33_000).map(|i| entry(7, i, 1)).collect();
+    let mut new = Vec::new();
+    for i in [3, 19_999, 32_999] {
+        old[i] = entry(3, i as u32, 1);
+        new.push(entry(3, i as u32, 3));
+    }
+    check(&old, &new, &[], true);
+    old.swap(16_383, 16_384);
+    check(&old, &new, &[], false);
 }

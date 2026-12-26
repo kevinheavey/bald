@@ -25,6 +25,20 @@ pub fn replace_contributions(
     let old = dbi.get(module_end + 4..contribution_end).context("truncated DBI contributions")?;
     ensure!(old.len().is_multiple_of(28), "unsupported DBI contribution version");
     let key = contribution_key;
+    let mut added: Vec<[u8; 28]> =
+        modules.iter().flat_map(|(_, list)| list.iter().map(bald_pdb_sections::sections::contribution)).collect();
+    if moved.iter().all(|(_, entries)| entries.is_empty()) {
+        added.sort_by_key(key);
+        if let Some(slots) = matching_slots(par, old.as_chunks::<28>().0, &replaced, &added) {
+            let size = u32::try_from(old.len() + 4).map_err(|e| int_context(e, "DBI contributions overflow"))?;
+            let rows = dbi[module_end + 4..contribution_end].as_chunks_mut::<28>().0;
+            for (at, row) in slots.into_iter().flatten().zip(added) {
+                rows[at] = row;
+            }
+            Le::put_at::<u32>(dbi, 28, size);
+            return Ok(());
+        }
+    }
     // A kept entry at its new offset, if it moved.
     let shifted = |e: &[u8; 28]| -> Option<[u8; 28]> {
         let section = u16::from_le_bytes([e[0], e[1]]);
@@ -55,8 +69,6 @@ pub fn replace_contributions(
             (kept, moved)
         })
         .collect();
-    let mut added: Vec<[u8; 28]> =
-        modules.iter().flat_map(|(_, list)| list.iter().map(bald_pdb_sections::sections::contribution)).collect();
     added.extend(parts.iter().flat_map(|(_, moved)| moved.iter().copied()));
     added.sort_by_key(key);
     let kept_len: usize = parts.iter().map(|(kept, _)| kept.len()).sum();
@@ -100,6 +112,42 @@ pub fn replace_contributions(
     let size = u32::try_from(size + 4).map_err(|e| int_context(e, "DBI contributions overflow"))?;
     Le::put_at::<u32>(dbi, 28, size);
     Ok(())
+}
+
+/// When an edit only changes sizes, flags or CRCs within existing slots,
+/// the sorted merge can leave the other contributions in place. The sort
+/// key includes the module, so equal keys never straddle a kept and a
+/// replaced row. Match every replaced slot, including repeated keys.
+fn matching_slots(
+    par: &bald_par::Par,
+    old: &[[u8; 28]],
+    replaced: &FxHashSet<usize>,
+    added: &[[u8; 28]],
+) -> Option<Vec<Vec<usize>>> {
+    use rayon::prelude::*;
+    const PART: usize = 1 << 14;
+    let slots: Vec<Vec<usize>> = par
+        .chunks(old, PART)
+        .enumerate()
+        .map(|(i, part)| {
+            // Include the predecessor to check order between chunks too.
+            let start = i * PART;
+            if !old[start.saturating_sub(1)..start + part.len()].is_sorted_by_key(contribution_key) {
+                return None;
+            }
+            Some(
+                part.iter()
+                    .enumerate()
+                    .filter_map(|(j, row)| {
+                        let owner = usize::from(u16::from_le_bytes([row[16], row[17]]));
+                        replaced.contains(&owner).then_some(start + j)
+                    })
+                    .collect(),
+            )
+        })
+        .collect::<Option<_>>()?;
+    let same = slots.iter().flatten().map(|&at| contribution_key(&old[at])).eq(added.iter().map(contribution_key));
+    same.then_some(slots)
 }
 
 /// A DBI section contribution's sort key: section, offset, whether it is
@@ -381,6 +429,3 @@ pub fn retire_source_lines(
 pub fn same_types(stored: &[u8], input: &[u8]) -> bool {
     if is_digest(stored) { stored == type_digest(input).as_slice() } else { stored == input }
 }
-
-#[cfg(test)]
-mod tests;
