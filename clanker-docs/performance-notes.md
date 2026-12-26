@@ -11621,6 +11621,68 @@ NOBITS alongside code, linker script data and shuffling, on x86-64,
 i386, arm64 and RISC-V. Relinks over a poisoned file restored all
 six tested images on the original inode.
 
+### Finding merged debug strings from relocation addends (same host)
+
+[FTLC's ELF writer](https://github.com/rysana-os/ftlc/blob/7e83658721a3a8f8b9e15603f3093cfc84bf8e0a/src/os/linux/elf.cpp#L129-L180)
+keeps the pooled address at the original string index. An ELF section
+symbol and addend give Bald a byte offset, sometimes inside a string.
+The index gives a starting fragment for every 64 bytes of input. In
+four-worker traces of `FragStarts` lookups the target was there or
+within the next three entries in 98.8% of 155.6 million Clang debug
+lookups and 97.1% of 22 million Godot debug lookups. The counters
+collected complete groups of 200,000 per thread.
+
+Compare those three starts independently. Since the starts are ordered,
+the number at or below the requested offset is exactly how many entries
+we can skip. Keep the existing walk for the rest, including the end
+label after a reused last fragment. The tables and the cache stay the
+same size.
+
+Development comparison against `2466735bca`, release builds, warm inputs,
+fresh files on a private preallocated 32 GiB ext4 volume, fork on, cache
+off. Twelve balanced pairs per cell with `bench-article.py` for the C++
+captures and `bench-scorecard-dev.py` for Mold, Zed and Bevy. Medians
+in milliseconds and geometric mean of paired after/before ratios with
+95% intervals.
+
+| Link | Workers | Before (ms) | After (ms) | Ratio |
+| --- | ---: | ---: | ---: | ---: |
+| godot-debug | 4 | 1240.8 | 1185.5 | 0.945 [0.910, 0.982] |
+| clang-debug | 4 | 4451.4 | 4297.8 | 0.969 [0.950, 0.989] |
+| clickhouse-debug | 4 | 4367.1 | 4359.0 | 1.003 [0.996, 1.009] |
+| pytorch-debug | 4 | 2646.4 | 2577.0 | 0.981 [0.964, 0.998] |
+| firefox-debug | 4 | 2229.1 | 2249.6 | 1.003 [0.988, 1.018] |
+| mold-debug | 4 | 385.9 | 383.1 | 1.003 [0.983, 1.023] |
+| zed-debug | 4 | 1468.5 | 1468.9 | 1.007 [0.996, 1.018] |
+| bevy-dylib | 4 | 2035.8 | 2003.1 | 0.986 [0.981, 0.992] |
+| godot-debug | auto | 398.6 | 397.6 | 0.988 [0.968, 1.008] |
+| clang-debug | auto | 1355.2 | 1361.2 | 1.009 [0.985, 1.033] |
+| clickhouse-debug | auto | 1977.7 | 1939.4 | 0.990 [0.974, 1.007] |
+| pytorch-debug | auto | 1304.7 | 1270.0 | 0.982 [0.954, 1.012] |
+| firefox-debug | auto | 831.8 | 830.0 | 0.993 [0.960, 1.028] |
+| mold-debug | auto | 227.0 | 233.0 | 1.015 [0.977, 1.054] |
+| zed-debug | auto | 453.1 | 455.6 | 1.000 [0.980, 1.019] |
+| bevy-dylib | auto | 787.4 | 795.1 | 0.998 [0.983, 1.014] |
+| clang-release | auto | 92.1 | 89.3 | 0.971 [0.948, 0.995] |
+| godot-release | auto | 81.7 | 80.4 | 0.974 [0.930, 1.019] |
+| pytorch-release | auto | 118.7 | 114.3 | 0.963 [0.906, 1.023] |
+
+At four workers Clang and Godot debug cleared the 1% margin. At
+automatic width none of the intervals cleared it in either direction.
+
+In one four-worker `perf stat` run per build on tmpfs, user-mode branch
+misses for the whole link fell from 367.0 to 299.3 million for Clang
+debug and from 82.2 to 67.3 million for Godot debug. Instructions rose
+by 0.9% and 0.3%, respectively. ClickHouse debug had a smaller drop
+in misses (169.2 to 159.5 million). In its trace 91% of requests were
+for the fragment after the previous one, compared with 1% in Clang.
+
+All 21 C++ captures and 18 scorecard outputs matched byte for byte.
+Twelve C++ programs passed startup checks, including Arm64 under QEMU.
+The other nine were shared libraries checked structurally. Five debug
+links also matched at one and four workers and restored a poisoned
+output in place.
+
 ## Mold 3.1 on Mach-O (December 25, 2026)
 
 Mold 3.1.0 has beta support for Apple targets. Links captured from clang-21

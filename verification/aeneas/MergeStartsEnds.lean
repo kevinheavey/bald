@@ -322,6 +322,51 @@ theorem ordered_starts_ends {shards n : Std.Usize} (storage : bald_input_storage
     simp only [run,wraps,bind_ok]
     exact Ends.ret trivial
 
+/-- The three comparisons can advance no further than the third start inspected. -/
+private theorem first_candidate_returns {table : FragStarts} (ready : Prepared table.radix) (off : Std.U64) :
+    Returns (FragStarts.first_candidate table off) := by
+  refine Returns.of (p := fun _ => True) ?_
+  unfold FragStarts.first_candidate
+  have shifted : Returns (off >>> bald_merge_radix.FRAG_BUCKET_SHIFT) := by rw [shift_]; exact ⟨_,Straight.shrBy off 6#u32 (by decide)⟩
+  simp only [lift,bind_ok]
+  try refine Ends.step (m := (_ >>> _ : Result _)) (mid := fun _ => True) ⟨_,shifted.choose_spec,trivial⟩ fun _ _ => ?_
+  refine (start_returns ready _).step fun first _ => ?_
+  cases first with
+  | none => simp only [core.option.Try.branch,core.option.FromResidual.from_residual,bind_ok]; exact ⟨_,rfl,trivial⟩
+  | some first =>
+  simp only [core.option.Try.branch,bind_ok,core.slice.Slice.get,core.slice.index.SliceIndexRangeFromUsizeSlice.get]
+  split
+  case isFalse => simp only [core.option.FromResidual.from_residual,bind_ok]; exact ⟨_,rfl,trivial⟩
+  simp only [core.option.Try.branch,bind_ok,lift]
+  generalize same : table.starts.drop first = rest
+  split
+  · exact Ends.ret trivial
+  rename_i long
+  have room : 4 < rest.val.length := by scalar_tac
+  have space : first.val + 4 ≤ Std.Usize.max := by
+    rw [← same] at room
+    simp [Slice.drop] at room
+    have := table.starts.property
+    omega
+  let bit (f : FragStart) := core.convert.num.FromUsizeBool.from (core.convert.num.FromU64U32.from f.in_off ≤ off)
+  have small (f : FragStart) : (bit f).val ≤ 1 := by
+    unfold bit
+    cases decide (core.convert.num.FromU64U32.from f.in_off ≤ off) <;> decide
+  refine (read_slice (by scalar_tac)).step fun a _ => ?_
+  refine (read_slice (by scalar_tac)).step fun b _ => ?_
+  obtain ⟨ab,add,wrap,sum⟩ := Straight.plusSize (bit a) (bit b) (by have := small a; have := small b; omega)
+  simp only [bit] at add wrap
+  simp only [add,wrap,bind_ok]
+  refine (read_slice (by scalar_tac)).step fun c _ => ?_
+  have := small a
+  have := small b
+  have := small c
+  obtain ⟨skip,add',wrap',sum'⟩ := Straight.plusSize ab (bit c) (by omega)
+  obtain ⟨_,last,last',_⟩ := Straight.plusSize first skip (by omega)
+  simp only [bit] at add' wrap'
+  simp only [add',wrap',last,last',bind_ok]
+  exact Ends.ret trivial
+
 /-- A lookup returns, for any offset. What it answers is in `map_offset_sound`. -/
 theorem map_offset_ends {table : FragStarts} {st : List FragStage} {put : Put} (ready : Prepared table.radix)
     (rows : StartRows table.starts.val st put) (off : Std.U64) :
@@ -329,10 +374,7 @@ theorem map_offset_ends {table : FragStarts} {st : List FragStage} {put : Put} (
   refine Returns.ends ?_ (map_offset_sound rows off)
   refine Returns.of (p := fun _ => True) ?_
   unfold FragStarts.map_offset
-  have shifted : Returns (off >>> bald_merge_radix.FRAG_BUCKET_SHIFT) := by rw [shift_]; exact ⟨_,Straight.shrBy off 6#u32 (by decide)⟩
-  simp only [lift,bind_ok]
-  try refine Ends.step (m := (_ >>> _ : Result _)) (mid := fun _ => True) ⟨_,shifted.choose_spec,trivial⟩ fun _ _ => ?_
-  refine (start_returns ready _).step fun first _ => ?_
+  refine (first_candidate_returns ready off).step fun first _ => ?_
   cases first with
   | none => simp only [core.option.Try.branch,core.option.FromResidual.from_residual,bind_ok]; exact ⟨_,rfl,trivial⟩
   | some first =>

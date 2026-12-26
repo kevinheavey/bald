@@ -53,8 +53,6 @@ private theorem next_two {A B : Type} {z : core.iter.adapters.zip.Zip (core.slic
 theorem map_offset_sound {table : FragStarts} {st : List FragStage} {put : Put} (rows : StartRows table.starts.val st put) (off : Std.U64) :
     Gives (FragStarts.map_offset table off) fun r => ∀ dest, r = some dest → Lands st put off.val dest.val := by
   unfold FragStarts.map_offset
-  simp only [lift,bind_ok]
-  try refine Gives.step (m := (_ >>> _ : Result _)) fun _ _ => ?_
   refine Gives.step fun first _ => ?_
   cases first with
   | none => simp only [core.option.Try.branch,core.option.FromResidual.from_residual,bind_ok]; exact Gives.ret fun _ eq => by cases eq

@@ -201,8 +201,6 @@ theorem table_placed {frags : Slice bald_layout_merge_types.MergeFrag} {bucket :
 theorem starts_placed {t : bald_merge_starts.FragStarts} {off v : Std.U64}
     (ran : bald_merge_starts.FragStarts.map_offset t off = ok (some v)) : Started t.starts.val off.val v.val := by
   unfold bald_merge_starts.FragStarts.map_offset at ran
-  obtain ⟨_, _, ran⟩ := bound ran
-  obtain ⟨_, _, ran⟩ := bound ran
   obtain ⟨o, _, ran⟩ := bound ran
   cases o with
   | none => simp [core.option.Try.branch, core.option.FromResidual.from_residual] at ran

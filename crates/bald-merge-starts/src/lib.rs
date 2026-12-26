@@ -52,11 +52,27 @@ impl<'link> FragStarts<'link> {
         Self { starts, radix: radix.finish(storage) }
     }
 
+    // On large debug links the target is usually one to three starts
+    // beyond the radix entry. Count the starts we can skip with independent
+    // comparisons. Leave the end label and longer runs to the ordinary walk.
+    #[inline(always)]
+    fn first_candidate(&self, in_off: u64) -> Option<usize> {
+        let first = self.radix.start((in_off >> FRAG_BUCKET_SHIFT) as usize)?;
+        let rest = self.starts.get(first..)?;
+        if rest.len() <= 4 {
+            return Some(first);
+        }
+        let skip = usize::from(u64::from(rest[1].in_off) <= in_off)
+            + usize::from(u64::from(rest[2].in_off) <= in_off)
+            + usize::from(u64::from(rest[3].in_off) <= in_off);
+        Some(first + skip)
+    }
+
     /// The output offset of input offset `in_off`, which may be the end of
     /// the last fragment but no later.
     #[inline(always)]
     pub fn map_offset(&self, in_off: u64) -> Option<u64> {
-        let first = self.radix.start((in_off >> FRAG_BUCKET_SHIFT) as usize)?;
+        let first = self.first_candidate(in_off)?;
         let rest = self.starts.get(first..)?;
         for (fragment, next) in rest.iter().zip(rest.get(1..)?) {
             if u64::from(next.in_off) > in_off {
@@ -118,6 +134,31 @@ mod tests {
                 for past in [at + 1, at + 64, at + (1 << 20), u64::MAX] {
                     assert_eq!(map.map_offset(past), None);
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn dense_windows_and_their_tails_map_every_byte() {
+        let storage = LinkStorage::new();
+        // Include starts on both sides of a bucket boundary, a bucket with
+        // many short strings, and a final string reused earlier in the output.
+        let lengths = [63, 1, 2, 3, 5, 1, 4, 1, 1, 1, 1, 1, 2, 1, 3, 129, 1, 2, 3, 4];
+        for compact in [false, true] {
+            for count in 0..=lengths.len() {
+                let fragments = lengths[..count].iter().enumerate().map(|(i, &len)| (len, 2048 - 256 * (i as u32 % 8)));
+                let map = FragStarts::build(&storage, compact, count, fragments.clone());
+                let mut at = 0;
+                let mut end = None;
+                for (len, out) in fragments {
+                    for inner in 0..len {
+                        assert_eq!(map.map_offset(at), Some(u64::from(out + inner)), "count {count}, offset {at}");
+                        at += 1;
+                    }
+                    end = Some(u64::from(out + len));
+                }
+                assert_eq!(map.map_offset(at), end);
+                assert_eq!(map.map_offset(at + 1), None);
             }
         }
     }
