@@ -331,13 +331,7 @@ pub fn retain_reachable<'a>(
             let import = name.strip_prefix(b"__imp_").unwrap_or(name);
             definitions.names.contains_key(name) || weak.contains_key(name) || imports.contains_key(import)
         };
-        let next = |name: &&[u8]| alternate.get(*name).copied();
-        let resolves = |name| std::iter::successors(next(&name), next).take(alternate.len()).any(known);
-        let pointers = alternate.keys().copied().filter(|name| name.starts_with(b"__imp_"));
-        let dead: Vec<&[u8]> = pointers.filter(|name| !resolves(*name)).collect();
-        for name in dead {
-            alternate.remove(name);
-        }
+        drop_dead_pointers(&mut alternate, known);
     }
     let table = options.names;
     let symbol_ids = objects.iter().map(|o| table.and_then(|table| o.name_ids(table.table()))).collect();
@@ -479,6 +473,21 @@ pub fn retain_reachable<'a>(
     Ok(definitions)
 }
 
+/// Leave out the fallbacks of `__imp_` names that lead to no `known` name.
+fn drop_dead_pointers<'a>(alternate: &mut FxHashMap<&'a [u8], &'a [u8]>, known: impl Fn(&[u8]) -> bool) {
+    // The names passed, and whether each leads to one that is known.
+    let mut ends = FxHashMap::default();
+    let step = |name| if known(name) { Err(true) } else { alternate.get(name).copied().ok_or(false) };
+    let pointers = alternate.iter().filter(|(name, _)| name.starts_with(b"__imp_"));
+    let dead: Vec<&[u8]> = pointers
+        .filter(|&(_, &target)| !bald_pe_names::chains::end(&mut ends, target, false, step))
+        .map(|(&name, _)| name)
+        .collect();
+    for name in dead {
+        alternate.remove(name);
+    }
+}
+
 pub(crate) struct Bindings<'a, 'imports> {
     definitions: Definitions<'a>,
     weak: FxHashMap<&'a [u8], &'a [u8]>,
@@ -532,6 +541,44 @@ mod tests {
 
     fn item(name: &[u8], value: Definition) -> IdItem<'_, Definition> {
         IdItem { name, id: NONE, value }
+    }
+
+    #[test]
+    fn dead_pointers_are_those_that_a_walk_from_each_finds_dead() {
+        let mut state = 1u32;
+        let mut random = |below: usize| {
+            state = state.wrapping_mul(0x41c6_4e6d).wrapping_add(0x3039);
+            (state >> 16) as usize % below
+        };
+        for case in 0..500 {
+            let count = 2 + random(30);
+            let names: Vec<Vec<u8>> = (0..count)
+                .map(|at| format!("{}{at}", if random(3) == 0 { "x" } else { "__imp_" }).into_bytes())
+                .collect();
+            let is_known: Vec<bool> = (0..count).map(|_| random(1 + case % 12) == 1).collect();
+            let known = |name: &[u8]| names.iter().position(|other| other == name).is_some_and(|at| is_known[at]);
+            let alternate: FxHashMap<&[u8], &[u8]> =
+                (0..count).map(|_| (&names[random(count)][..], &names[random(count)][..])).collect();
+            let mut each = alternate.clone();
+            let next = |name: &&[u8]| alternate.get(*name).copied();
+            each.retain(|name, _| {
+                let mut walk = std::iter::successors(next(name), next).take(alternate.len());
+                !name.starts_with(b"__imp_") || walk.any(known)
+            });
+            let mut once = alternate.clone();
+            drop_dead_pointers(&mut once, known);
+            assert_eq!(once, each);
+        }
+    }
+
+    #[test]
+    fn a_long_chain_of_pointers_is_followed_once() {
+        let names: Vec<Vec<u8>> = (0..200_000).map(|at| format!("__imp_{at}").into_bytes()).collect();
+        let mut chain: FxHashMap<&[u8], &[u8]> = names.windows(2).map(|pair| (&pair[0][..], &pair[1][..])).collect();
+        drop_dead_pointers(&mut chain, |name| name == names[150_000]);
+        assert_eq!(chain.len(), 150_000);
+        drop_dead_pointers(&mut chain, |_| false);
+        assert!(chain.is_empty());
     }
 
     #[test]
