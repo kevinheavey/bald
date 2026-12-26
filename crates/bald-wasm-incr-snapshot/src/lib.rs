@@ -134,6 +134,13 @@ impl Stored {
         Snapshot::parts(head, body)
     }
 
+    /// Check the offset table and file records alongside the checksum.
+    pub fn view_for_patch(&mut self, par: &bald_par::Par) -> Option<Snapshot<Encoded<'_>>> {
+        let output = OutputStamp::read(self.0.parts().0.strip_prefix(MAGIC.as_slice())?)?;
+        let (code_offsets, offsets, (customs, files)) = self.0.checked(par, Snapshot::read_records)?;
+        Some(Snapshot { output, code_offsets, offsets, customs, files })
+    }
+
     /// Keep a validated prefix when only file records changed. Reflow
     /// provides a completely new layout, including the offset table.
     pub fn save(self, path: &std::path::Path, output: OutputStamp, change: Change) -> Option<()> {
@@ -249,16 +256,12 @@ impl Snapshot {
     }
 
     fn parts<'a>(head: &[u8; STAMPED], body: &'a [u8]) -> Option<Snapshot<Encoded<'a>>> {
-        let mut input = Cursor::new(head.strip_prefix(MAGIC.as_slice())?);
-        let mut words = [0u64; 5];
-        for word in &mut words {
-            *word = input.word()?;
-        }
-        let output = OutputStamp::from_words(words);
-        let mut input = Cursor::new(bald_cache_codec::Checksum::<0>::unseal(body)?);
-        let code_offsets = input.flag()?;
-        let count = input.count::<40>()?;
-        let offsets = Encoded::parse(input.take(count * 40)?.as_chunks::<40>().0)?;
+        let output = OutputStamp::read(head.strip_prefix(MAGIC.as_slice())?)?;
+        let (code_offsets, offsets, (customs, files)) = bald_wasm_incr_state::store::decode(body, Self::read_records)?;
+        Some(Snapshot { output, code_offsets, offsets, customs, files })
+    }
+
+    fn read_records(mut input: Cursor<'_>) -> Option<(Vec<u64>, Vec<FileRecord>)> {
         let customs = input.list::<8, _>(Cursor::word)?;
         if !customs.windows(2).all(|w| w[0] < w[1]) {
             return None;
@@ -296,7 +299,7 @@ impl Snapshot {
             })?;
             Some(FileRecord { path, kind, members })
         })?;
-        input.is_done().then_some(Snapshot { output, code_offsets, offsets, customs, files })
+        input.is_done().then_some((customs, files))
     }
 
     /// Replace the snapshot at `path` atomically.

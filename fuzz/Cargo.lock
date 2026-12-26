@@ -4778,7 +4778,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-clone"
-version = "5.4.0"
+version = "5.5.0"
 dependencies = [
  "bald-atomic-write",
  "bald-memory-advice",
@@ -7511,6 +7511,7 @@ dependencies = [
  "bald-input-cache-io",
  "bald-input-fingerprint",
  "bald-output-stat",
+ "bald-par",
  "bald-wasm-compress",
  "bald-wasm-incr-fingerprint",
  "bald-wasm-incr-state",
@@ -7536,6 +7537,7 @@ dependencies = [
  "bald-input-fingerprint",
  "bald-input-name",
  "bald-output-clone",
+ "bald-par",
  "bald-wasm-compress",
  "bald-wasm-object",
  "bald-wasm-segments",

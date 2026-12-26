@@ -4,6 +4,39 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Checking the Wasm offset table once per patch (2026-12-26)
+
+Debug ty has 2,885,545 function offset records in a 130,898,244-byte
+patch snapshot. Hash that snapshot while decoding the file records and
+checking the offset table. Walk the table backwards so the decoder and
+the checksum start at opposite ends of the mapping. Record the lowest
+field address during validation. When all fields follow CODE, a tail edit
+can now establish that none overlaps it without a second scan.
+
+Keep the streaming checksum at the end of the table with the snapshot.
+Verify the old suffix on a copy of that state. When replacing only the
+file records, resume from there instead of hashing the 115 MB table
+again. The checksum on disk stays the same as for a fresh encoding.
+
+Median warm process times in ms for 24 pairs on the Linux host and flags
+in the XXH3 entry below, with SIMD dispatch enabled on both sides. A
+temporary build selected each implementation in turn on the same files,
+balancing both directions of each edit. Separate runs of the very same
+binary on different copies varied by over 25% with one worker.
+
+| Edit | Workers | Debug ty before | After | Debug Ruff before | After |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Change a call argument from x to x+x | 8 | 68.44 | 53.96 | 32.63 | 25.93 |
+| Change an immediate | 8 | 43.78 | 36.81 | 22.37 | 18.47 |
+| Change the call argument | 1 | 119.11 | 113.31 | 57.99 | 55.00 |
+| Change an immediate | 1 | 92.56 | 93.58 | 43.06 | 43.68 |
+
+With one worker the immediate edit pays for collecting the minimum but
+needs neither the bound nor a replacement checksum. With eight workers
+the improvement is mainly in elapsed time. Eagerly populating the mapping
+slowed Ruff. Interleaving the checksum and validation in one worker in
+blocks of 4,096 records gave up much of the benefit on eight workers.
+
 ## Writing changed Mach-O signature slots (2026-12-26)
 
 For the second-call edit below, count bytes returned by `pwrite64` and

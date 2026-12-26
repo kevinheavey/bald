@@ -29,8 +29,8 @@ fn updating_names_and_member_hashes_matches_reencoding_the_offset_table() {
         for (i, name) in ["new.a", "longer-name.a", "c.a", "d.a"].into_iter().enumerate() {
             let next = OutputStamp::from_words([i as u64 + 2; 5]);
             let rename = [(state.files[0].path.clone(), name.to_owned())];
-            let stored = Stored::read(&path).unwrap();
-            let mut view = stored.view().unwrap();
+            let mut stored = Stored::read(&path).unwrap();
+            let mut view = bald_test_support_par::par(|par| stored.view_for_patch(par)).unwrap();
             let content = 21 + i as u64;
             view.rename(&rename);
             view.files[0].members[0].content = content;
@@ -48,6 +48,39 @@ fn updating_names_and_member_hashes_matches_reencoding_the_offset_table() {
             assert!(std::fs::read(&path).unwrap() == state.encode());
         }
     }
+}
+
+#[test]
+fn patch_view_requires_a_complete_checked_table_and_records() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("patch");
+    let reject = |bytes: &[u8]| {
+        std::fs::write(&path, bytes).unwrap();
+        if let Some(mut stored) = Stored::read(&path) {
+            assert!(stored.view().is_none());
+            assert!(bald_test_support_par::par(|par| stored.view_for_patch(par)).is_none());
+        }
+    };
+    let mut state = sample(3);
+    let mut bytes = state.encode();
+    // Magic, count, offset, member content and checksum. The output
+    // stamp following the magic is deliberately outside the checksum.
+    for at in [0, 56, 64, bytes.len() - 54, bytes.len() - 1] {
+        bytes[at] ^= 0x80;
+        reject(&bytes);
+        bytes[at] ^= 0x80;
+    }
+    for end in [0, 47, 48, 55, 63, 64, 103, 104, bytes.len() - 1] {
+        reject(&bytes[..end]);
+    }
+    bytes[56..64].fill(0xff);
+    reject(&bytes);
+    // Both decoders must also reject malformed data with a valid checksum.
+    state.offsets.swap(0, 1);
+    reject(&state.encode());
+    state.offsets.swap(0, 1);
+    state.customs.swap(0, 1);
+    reject(&state.encode());
 }
 
 #[test]

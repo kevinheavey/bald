@@ -35,8 +35,8 @@ pub fn patch<T>(
 ) -> Result<T, bald_relink_reason::Decline> {
     let cache_path = cache.cache_path().ok_or_else(|| String::from("no relink cache"))?;
     let snapshot_path = path_beside(cache_path);
-    let bytes = Stored::read(&snapshot_path).ok_or("no patch snapshot")?;
-    let mut snapshot = bytes.view().ok_or("no patch snapshot")?;
+    let mut bytes = Stored::read(&snapshot_path).ok_or("no patch snapshot")?;
+    let mut snapshot = bytes.view_for_patch(par).ok_or("no patch snapshot")?;
     shared_output(&opts.module.output, cache_path)?;
     let mut file = std::fs::OpenOptions::new()
         .read(true)
