@@ -4,9 +4,11 @@
 //! the old ones, whose symbols a patch must still find).
 //!
 //! Kept beside the relink cache as `<cache>.wasm-replace`, apart from the
-//! patch snapshot, which a rename rewrites. A link that only moves the
-//! output notes so in `<cache>.wasm-replace-moved`, tied to the state by its
-//! checksum, rather than rewrite the state.
+//! patch snapshot. A null link or in-place patch records the new output
+//! stamp and any changed member hashes in `<cache>.wasm-replace-moved`,
+//! tied to the state by its checksum.
+
+mod moved;
 
 use bald_cache_codec::{Cursor, write_u64 as word, write_usize};
 
@@ -371,11 +373,8 @@ impl State {
 
     pub fn load(cache: &std::path::Path) -> Option<Self> {
         let bytes = bald_input_cache_io::read_regular(&Self::path(cache)).ok()?;
-        let mut state = Self::decode(&bytes)?;
-        if let Some(output) = bytes.last_chunk::<8>().and_then(|&sum| moved(cache, sum)) {
-            state.output = output;
-        }
-        Some(state)
+        let state = Self::decode(&bytes)?;
+        moved::Note::read(cache, *bytes.last_chunk()?, state.output)?.apply(state)
     }
 
     /// Replace the state beside `cache` atomically, or remove it.
@@ -387,24 +386,8 @@ impl State {
     }
 }
 
-/// Where a link that only moved the output notes the output the state
-/// beside `cache` now describes, rather than rewrite the whole (large)
-/// state: the state's checksum, then the output's size and modification
-/// time. A note whose checksum is not the state's is stale.
 fn moved_path(cache: &std::path::Path) -> std::path::PathBuf {
     bald_input_cache_io::side_file(cache, ".wasm-replace-moved")
-}
-
-const MOVED: &[u8; 8] = b"BWAMOVE1";
-
-/// The output the note beside `cache` names for the state whose checksum
-/// is `sum`, if the note is that state's.
-fn moved(cache: &std::path::Path, sum: [u8; 8]) -> Option<(u64, u64)> {
-    let note = bald_input_cache_io::read_regular(&moved_path(cache)).ok()?;
-    let mut input = Cursor::new(Checksum::unseal(&note)?.strip_prefix(MOVED.as_slice())?);
-    (input.word()? == u64::from_le_bytes(sum)).then_some(())?;
-    let output = (input.word()?, input.word()?);
-    input.is_done().then_some(output)
 }
 
 /// The output the state beside `cache` was recorded with, and its
@@ -430,19 +413,22 @@ fn ends(cache: &std::path::Path) -> Option<((u64, u64), [u8; 8])> {
 /// not link in full first. Only a note beside the state is written; a
 /// state whose checksum does not match is checked in full when loaded.
 pub fn follow(cache: &std::path::Path, before: (u64, u64), output: &std::path::Path) {
-    let Some((recorded, sum)) = ends(cache) else { return };
-    if moved(cache, sum).unwrap_or(recorded) != before {
-        return;
-    }
-    let noted = bald_input_cache_io::stat_path(output).and_then(|(_, identity)| {
-        let mut note = Checksum::new(&[]);
-        note.bytes(MOVED);
-        note.word(u64::from_le_bytes(sum));
-        note.word(identity.size);
-        note.word(identity.mtime_ns);
-        bald_atomic_write::replace(&moved_path(cache), &note.seal()).ok()
-    });
-    if noted.is_none() {
+    follow_members(cache, before, output, Vec::new());
+}
+
+/// As [`follow`], given each changed linked member's original snapshot
+/// name and its content hashes before and after the patch. Both snapshot
+/// and placement state retain the name from the full link, even when a
+/// rebuild moves the member to a different archive offset.
+pub fn follow_members(
+    cache: &std::path::Path,
+    before: (u64, u64),
+    output: &std::path::Path,
+    changes: Vec<(String, u64, u64)>,
+) {
+    let Some((original, sum)) = ends(cache) else { return };
+    let Some(note) = moved::Note::read(cache, sum, original) else { return };
+    if note.output == before && note.save(cache, sum, original, output, changes).is_none() {
         let _ = std::fs::remove_file(State::path(cache));
     }
 }
@@ -484,6 +470,7 @@ pub fn archive_members(bytes: &[u8]) -> Option<Vec<(usize, &str, &[u8])>> {
 /// `archives` (path, bytes). A re-place knows an archive's members by
 /// their bytes, which the patch changed: the state takes their hashes, or
 /// a member patched and then rebuilt as it was would seem unchanged.
+/// Use [`follow_members`] when the patch has the linked members' hashes.
 pub fn follow_patch(cache: &std::path::Path, before: (u64, u64), output: &std::path::Path, archives: &[(&str, &[u8])]) {
     if archives.is_empty() {
         return follow(cache, before, output);

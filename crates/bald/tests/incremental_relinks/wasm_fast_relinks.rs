@@ -4130,9 +4130,18 @@ fn rlib_members_patched_and_rebuilt_as_they_were_are_re_placed() {
         return;
     }
     t.inputs = vec![a, rlib.to_string_lossy().into_owned()];
-    // The rlib's member patched in place, the unit re-placed, the member back.
-    let steps = [(None, None, Verdict::Full), (None, Some(b2), Verdict::Patch), (Some(a2), None, Verdict::Replace)];
-    for (step, (a, b, want)) in steps.into_iter().chain([(None, Some(b1), Verdict::Replace)]).enumerate() {
+    // Keep the new member hash across both a null link and a loose
+    // object patch, then re-place the unit and put the old member back.
+    let a3 = a1.replace("+ 1;", "+ 3;");
+    let steps = [
+        (None, None, Verdict::Full),
+        (None, Some(b2), Verdict::Patch),
+        (None, None, Verdict::Null),
+        (Some(a3.as_str()), None, Verdict::Patch),
+        (Some(a2), None, Verdict::Replace),
+        (None, Some(b1), Verdict::Replace),
+    ];
+    for (step, (a, b, want)) in steps.into_iter().enumerate() {
         if let Some(a) = a {
             t.compile("a.rcgu.c", a, &["-O1"]);
         }

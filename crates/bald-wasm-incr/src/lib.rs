@@ -11,8 +11,7 @@ use bald_input_cache_state::CacheCommit;
 use bald_input_load::InputContext;
 use bald_wasm_incr_fingerprint::{code_relocations, content, definitions, padded, slot, structure_for, windows};
 use bald_wasm_incr_snapshot::{
-    Change, ChunkRecord, CodeRecord, FileKind, FileRecord, MemberKind, MemberRecord, ObjectRecord, Place, Stored,
-    path_beside,
+    Change, ChunkRecord, CodeRecord, FileKind, FileRecord, MemberKind, ObjectRecord, Place, Stored, path_beside,
 };
 use bald_wasm_object::object::{Chunk, Object, Reloc};
 use bald_wasm_options::Options;
@@ -72,6 +71,7 @@ pub fn patch<T>(
         deltas: Vec::new(),
         reframe: false,
         member_changed: false,
+        members: Vec::new(),
     };
     for changed in &changes.files {
         let mut found = false;
@@ -87,7 +87,7 @@ pub fn patch<T>(
     // Only reflow, new member hashes and renamed inputs change the records.
     // A patch of a loose object often changes just the output stamp.
     let old_output = snapshot.output;
-    let Patch { reframe, deltas, member_changed, mut output, .. } = patch;
+    let Patch { reframe, deltas, member_changed, members, mut output, .. } = patch;
     let before = bald_input_cache_io::stat_path(&opts.module.output).map(|(_, id)| (id.size, id.mtime_ns));
     let (reframed, next) = if reframe || !deltas.is_empty() {
         let mut snapshot = snapshot.expand();
@@ -128,11 +128,7 @@ pub fn patch<T>(
     let dirty: Vec<_> = (writes.iter()).map(|(at, bytes)| *at as usize..*at as usize + bytes.len()).collect();
     bald_fast_relink_commit::commit_foreign(par, cache, changes, &dirty);
     if let Some(before) = before {
-        let archives: Vec<(&str, &[u8])> = (changes.files.iter())
-            .filter(|f| f.data.starts_with(bald_ar::ARCHIVE_MAGIC))
-            .map(|f| (f.path.as_str(), f.data))
-            .collect();
-        bald_wasm_replace_state::follow_patch(cache_path, before, &opts.module.output, &archives);
+        bald_wasm_replace_state::follow_members(cache_path, before, &opts.module.output, members);
     }
     // The snapshot names the output as the commit left it.
     match (bald_output_stat::stat_output(&opts.module.output), next) {
@@ -204,6 +200,7 @@ struct Patch<'a, 'file> {
     deltas: Vec<(usize, i64)>,
     reframe: bool,
     member_changed: bool,
+    members: Vec<(String, u64, u64)>,
 }
 
 fn patch_file(
@@ -219,7 +216,7 @@ fn patch_file(
             let [member] = record.members.as_mut_slice() else {
                 return Err("a changed object has no record".into());
             };
-            patch_member(patch, member, &changed.path, changed.data)
+            patch_member(patch, &mut member.kind, &changed.path, changed.data)
         }
         FileKind::Archive => {
             if !changed.data.starts_with(bald_ar::ARCHIVE_MAGIC) {
@@ -247,7 +244,19 @@ fn patch_file(
                 if patch.opts.map.is_some() && member_name(name, member.name) != member_name(name, &recorded.name) {
                     return Err("a changed archive's members were renamed, and the map names them".into());
                 }
-                patch_member(patch, recorded, member.name, member.data)?;
+                let now = bald_input_fingerprint::probe_hash(member.data);
+                if now != 0 && now == recorded.content {
+                    continue;
+                }
+                patch_member(patch, &mut recorded.kind, member.name, member.data)?;
+                if recorded.content != now {
+                    patch.member_changed = true;
+                    if matches!(recorded.kind, MemberKind::Linked(_)) {
+                        let unit = bald_input_name::stable_input_name(&recorded.name);
+                        patch.members.push((unit.into_owned(), recorded.content, now));
+                    }
+                    recorded.content = now;
+                }
             }
             Ok(())
         }
@@ -265,13 +274,8 @@ fn member_name<'n>(archive: &str, unique: &'n str) -> &'n str {
         .map_or(unique, |(_, member)| member)
 }
 
-fn patch_member(patch: &mut Patch<'_, '_>, record: &mut MemberRecord, name: &str, data: &[u8]) -> Result<(), String> {
-    // A loose object records no hash: the cache named it as changed.
-    let now = if record.content == 0 { 0 } else { bald_input_fingerprint::probe_hash(data) };
-    if now != 0 && now == record.content {
-        return Ok(());
-    }
-    match &mut record.kind {
+fn patch_member(patch: &mut Patch<'_, '_>, kind: &mut MemberKind, name: &str, data: &[u8]) -> Result<(), String> {
+    match kind {
         MemberKind::Unlinked { definitions: recorded } => {
             if definitions(name, data) != *recorded || *recorded == u64::MAX {
                 return Err("an input the link left out now defines other symbols".into());
@@ -283,8 +287,6 @@ fn patch_member(patch: &mut Patch<'_, '_>, record: &mut MemberRecord, name: &str
             patch_object(patch, object, &parsed)?;
         }
     }
-    patch.member_changed |= record.content != now;
-    record.content = now;
     Ok(())
 }
 
