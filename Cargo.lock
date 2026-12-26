@@ -21294,7 +21294,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-incr-ordered-state"
-version = "7.1.0"
+version = "8.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-bumpalloc",
