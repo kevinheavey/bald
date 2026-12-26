@@ -659,16 +659,16 @@ fn general_dynamic(
     match (role, form) {
         (Gd::High, TlsForm::GeneralDynamic) => patch(dst, off, 0x3f_ffff, bits::<10>(slot(GotEntry::TlsIndex)?, 31)),
         (Gd::High, TlsForm::InitialExec) => patch(dst, off, 0x3f_ffff, bits::<10>(slot(GotEntry::TpOff)?, 31)),
-        (Gd::High, TlsForm::LocalExec) => patch(dst, off, 0x3f_ffff, bits::<10>(!tpoff, 31)),
+        // An end label can coincide with TP. Complementing zero would
+        // encode -2^32 on V9 because sethi clears the upper 32 bits.
+        (Gd::High, TlsForm::LocalExec) => patch(dst, off, 0x3f_ffff, hix22(tpoff)),
         (Gd::Low, TlsForm::GeneralDynamic) => patch(dst, off, 0x3ff, bits::<0>(slot(GotEntry::TlsIndex)?, 9)),
         // add %rs1, %rs2, %rd  ->  or %rs1, slot, %rd
         (Gd::Low, TlsForm::InitialExec) => {
             Be::put_at::<u32>(dst, off, 0x8010_2000 | rs1(insn) | rd(insn) | bits::<0>(slot(GotEntry::TpOff)?, 9))
         }
         // add %rs1, %rs2, %rd  ->  xor %rs1, %lox(offset), %rd
-        (Gd::Low, TlsForm::LocalExec) => {
-            Be::put_at::<u32>(dst, off, 0x8018_2000 | rs1(insn) | rd(insn) | lox10_tp(tpoff))
-        }
+        (Gd::Low, TlsForm::LocalExec) => Be::put_at::<u32>(dst, off, 0x8018_2000 | rs1(insn) | rd(insn) | lox10(tpoff)),
         (Gd::Add, TlsForm::GeneralDynamic) => {}
         // add %rs1, %rs2, %rd  ->  ldx [%rs1 + %rs2], %rd
         (Gd::Add, TlsForm::InitialExec) => Be::put_at::<u32>(dst, off, 0xc058_0000 | rs1(insn) | rs2(insn) | rd(insn)),
