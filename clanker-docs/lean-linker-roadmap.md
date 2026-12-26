@@ -1673,6 +1673,8 @@ still establish placement correspondence, geometry and serialized header evidenc
 
 [DriverReplayTail](../verification/DriverReplayTail.lean) recovers static table slices in visible bytes after a joined replay and relates them to driven.write for matching calls. It assumes checked layout and placement, extent, header lengths, nonempty symbol and string payloads and fresh mapping. [Controls](../verification/DriverReplayTailControls.lean) exercise interleaving, a changed string byte and truncation. Production trace provenance, serialization and identify remain open.
 
+[DriverLayoutBundle](../verification/DriverLayoutBundle.lean) derives Layout and recovers the same header table on one opened image. It needs Fits, merge stability, Laid, name and legacy coverage, strong entry binding and stores, empty startup and matching bounded ordinary LOADs. [Reversed .ctors bases](../verification/DriverLayoutBundleControls.lean) break walked while apart still holds. Production calls must supply the evidence.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
