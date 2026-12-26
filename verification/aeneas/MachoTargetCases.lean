@@ -17,7 +17,8 @@ def file (called : String) (s : bald_macho_input.MachoSection) : bald_macho_inpu
     flags := 0#u32, layout_order := 0#u32, platform := 1#u8, minimum_os := 0#u32, has_weak_definitions := true, lto_generated := false
     lto_mtime := 0#u32, lto_weak_losers := none, sections := vec 1#usize (Array.make 1#usize [s])
     symbols := vec 1#usize (Array.make 1#usize [⟨0#u32,0x0f#u8,1#u8,0x80#u16,0x104#u64⟩])
-    has_indirect_symbols := false, sym_name_lens := none_, sym_name_hashes := none_, linker_options := none_, optimization_hints := none_
+    has_indirect_symbols := false, sym_name_lens := .from [] (by simp), sym_name_starts := .from [] (by simp), sym_name_hashes := .from [] (by simp)
+    linker_options := none_, optimization_hints := none_
     data_in_code := (0#u32,0#u32), sym_sect := vec 1#usize (Array.make 1#usize [0#u32]), strtab_off := 0#usize, strtab_len := 0#usize
     references := () }
 
