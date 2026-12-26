@@ -24,6 +24,7 @@ translations, native executables, caches, external packages or custom flags.
 """
 import argparse
 import ast
+from concurrent.futures import ThreadPoolExecutor
 from graphlib import TopologicalSorter
 import hashlib
 import json
@@ -90,7 +91,8 @@ def checked_bytes(path):
 class Candidate:
     """Share validated reads for one tree, never a record's closure or verdict."""
 
-    def __init__(self, tree):
+    def __init__(self, tree, reader):
+        self.reader = reader
         self.tree = tree
         self.blobs = {}
         self.shadows = set()
@@ -104,14 +106,26 @@ class Candidate:
         self.tools, self.library, self.prefix, self.installed = runtime(pin.strip())
         self.helper = digest(Path(__file__).read_bytes())
 
+    def read_blob(self, tree, path):
+        # Trees are full Git IDs and paths are fixed scripts or validated module names.
+        self.reader.stdin.write(f"{tree}:{path}\n".encode())
+        self.reader.stdin.flush()
+        header = self.reader.stdout.readline().split()
+        require(len(header) == 3 and header[1] == b"blob", f"missing blob: {path}")
+        require(header[2].isdigit(), "invalid Git response")
+        size = int(header[2])
+        data = self.reader.stdout.read(size)
+        require(len(data) == size and self.reader.stdout.read(1) == b"\n", "incomplete Git response")
+        return data
+
     def blob(self, tree, path):
         if (tree, path) not in self.blobs:
-            self.blobs[tree, path] = digest(output("git", "cat-file", "blob", f"{tree}:{path}"))
+            self.blobs[tree, path] = digest(self.read_blob(tree, path))
         return self.blobs[tree, path]
 
     def read(self, path):
         data = checked_bytes(path)
-        require(data == output("git", "cat-file", "blob", f"{self.tree}:{path}"),
+        require(data == self.read_blob(self.tree, path),
                 f"input differs from index: {path}")
         self.files[path] = self.blobs[self.tree, path] = digest(data)
         return data.decode()
@@ -121,18 +135,28 @@ class Candidate:
                 "expected standalone module names")
         files = {path: self.files[path] for path in SCRIPTS}
         graph = {}
+        fresh = {}
         pending = list(roots)
         while pending:
             name = pending.pop()
             if name in graph:
                 continue
             path = f"verification/{name}.lean"
-            if name not in self.modules:
-                self.modules[name] = imports(self.read(path), path, self.library, self.shadows)
+            if name in self.modules:
+                graph[name] = self.modules[name]
+            else:
+                local, standard = imports(self.read(path), path, self.shadows)
+                graph[name] = local
+                fresh[name] = (path, local, standard)
             files[path] = self.files[path]
-            graph[name] = self.modules[name]
             pending.extend(graph[name])
         TopologicalSorter(graph).prepare()
+        # The Lean parser checks are independent. Only cache a closure after
+        # every check succeeds, even when the next group shares its imports.
+        if fresh:
+            with ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 1)) as pool:
+                list(pool.map(lambda args: check_header(self.library, *args), fresh.values()))
+            self.modules.update(graph)
         return {"files": files, "roots": roots, "flags": ["--deps", *OPTIONS],
                 "helper": self.helper, **self.tools}
 
@@ -184,7 +208,7 @@ def runtime(pin):
     }, (prefix / "src/lean").resolve(), prefix, installed
 
 
-def imports(source, path, library, shadows):
+def imports(source, path, shadows):
     # Restrict the syntax to compile-lean's grammar. Check its actual scan
     # against Lean's header parser too (comments, line breaks, escaped names).
     error = f"unsupported dependency in {path}"
@@ -211,14 +235,18 @@ def imports(source, path, library, shadows):
 
     require(set(re.findall(r"^\s*import\s+(\w+)", source, re.M)) - {"Init", "Lean", "Std"} == local,
             error)
+    return sorted(local), standard
+
+
+def check_header(library, path, local, standard):
     directory = Path("verification").resolve()
     deps = subprocess.check_output(
         ["lean", "--src-deps", Path(path).name], cwd=directory,
         env=dict(os.environ, LEAN_SRC_PATH=str(directory)), stderr=subprocess.DEVNULL)
     expected = {directory / f"{name}.lean" for name in local}
     expected.update(library / (name.replace(".", "/") + ".lean") for name in standard)
-    require({Path(line).resolve() for line in deps.decode().splitlines()} == expected, error)
-    return sorted(local)
+    require({Path(line).resolve() for line in deps.decode().splitlines()} == expected,
+            f"unsupported dependency in {path}")
 
 
 def compare(record, current, blob):
@@ -248,8 +276,8 @@ READ_ERRORS = (OSError, ValueError, SyntaxError, subprocess.SubprocessError, Typ
 READ_MESSAGE = "Cannot read inputs. Check Git state, evidence and installed tools."
 
 
-def compare_group(checks):
-    candidate = Candidate(staged())
+def compare_group(checks, reader):
+    candidate = Candidate(staged(), reader)
     evidence = {}
     status = 0
     # Publish matches only after the entire snapshot has been checked again.
@@ -271,8 +299,7 @@ def compare_group(checks):
     for path, data in evidence.items():
         require(path.read_bytes() == data, "evidence moved")
     candidate.recheck()
-    print(*report, sep="\n")
-    return status
+    return status, "\n".join(report)
 
 
 def main():
@@ -285,24 +312,30 @@ def main():
     group = actions.add_parser("compare-group", allow_abbrev=False)
     group.add_argument("--check", action="append", nargs="+", required=True, metavar="FILE_OR_MODULE")
     args = parser.parse_args()
+    with subprocess.Popen(["git", "cat-file", "--batch"], stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as reader:
+        status, report = run(args, reader)
+    require(reader.returncode == 0, "Git batch read failed")
+    print(report)
+    return status
+
+
+def run(args, reader):
     if args.action == "compare-group":
-        return compare_group(args.check)
+        return compare_group(args.check, reader)
     tree = staged()
     if args.action == "record":
         require(pinned(args.commit_or_file) == tree and git("rev-parse", "HEAD") == args.commit_or_file,
                 "checkout must match the pinned commit")
-    candidate = Candidate(tree)
+    candidate = Candidate(tree, reader)
     current = candidate.inputs(args.modules)
-    require(tree == staged(), "candidate moved")
+    candidate.recheck()
     if args.action == "record":
         record = {"commit": args.commit_or_file, "tree": tree, "inputs": current}
         record["sha256"] = digest(encode(record))
-        print(json.dumps(record, indent=2, sort_keys=True))
-        return 0
-    print("Candidate tree", tree)
+        return 0, json.dumps(record, indent=2, sort_keys=True)
     status, message = compare(json.loads(Path(args.commit_or_file).read_bytes()), current, candidate.blob)
-    print(message)
-    return status
+    return status, f"Candidate tree {tree}\n{message}"
 
 
 if __name__ == "__main__":
