@@ -564,6 +564,9 @@ def valued (name : String) : Option (State → String → ResultOf State) :=
   | "unique" => some fun s x =>
     if s.job.options.flavor == some .lld then invalid "in LLD, --unique takes no pattern"
     else pure (s.finishing fun o => {o with apart := o.apart ++ [x]})
+  | "print-archive-stats" | "why-extract" => some fun s x => do
+    if x.isEmpty then invalid s!"empty report path for --{name}"
+    return s.reports fun r => if name == "why-extract" then {r with whyExtract := some x} else {r with archiveStats := some x}
   | "dependency-file" => some fun s x => pure (s.link ({· with dependencies := some x}))
   | _ => none
 

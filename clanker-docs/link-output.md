@@ -128,6 +128,36 @@ freestanding static programs are laid out by the stages of a [system link](syste
 Left out are the names that only the linker supplies, such as `_DYNAMIC`, the mention by `-u` and the index of an archive in LLD's `-y`, and the effect of
 `--gc-sections` on LLD's `--cref`. An unused region has `0 B` in both modes, where LLD writes `0 GB`. LLD's `--print-gc-sections=FILE` is an error.
 
+### Archive reports
+
+On a successful [system link](system-link.md), `--print-archive-stats=FILE` and
+`--why-extract=FILE` accept a separate argument too. Use `-` for standard output.
+When both go there, reasons precede counts. These are Bald reports in both
+driver modes. GNU ld itself has neither option.
+
+[The reporter](../verification/LinkReferenceArchiveReport.lean) reads the selected
+objects of the finished plan. It never chooses a member. Statistics list regular
+ELF archives in input order, including groups and archives with no extractions.
+The total excludes the archive index. The extracted count includes every selected
+member, even with section collection or `--whole-archive`. LLD itself omits whole
+archives. Bald's GNU mode omits empty archives.
+
+Each reason names the earlier object with a strong undefined symbol, the lazy
+member that answers it and the symbol. Whole archives have no reasons. In GNU
+mode rows follow load order. In LLD mode a member already available when its
+referrer loads finishes first. The [tests](../verification/system_link_reports.py)
+compare exact rows and executable behavior with Bald and, where applicable, LLD.
+The reference emits identical bytes with and without the reports. In the group
+test, Bald in LLD mode places the recursive callee before its caller ordinarily
+and after it with `--why-extract`. The same functions run in both files.
+
+The command refuses these reports for freestanding stages (including `-r`),
+thin or mixed archives, `--start-lib` and ambiguous member paths such as repeated
+archives. Reasons cover ordinary strong requests, including the entry and `-u`.
+They require a single outstanding cause per lazy member. Shared inputs, wrapping,
+`--undefined-glob` and `--defsym` are unsupported for reasons. The reports are
+outside the whole-program equivalence claim.
+
 ## Relocations in the output
 
 `-q` or `--emit-relocs` adds a `.rela` section for each output section with

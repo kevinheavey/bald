@@ -784,6 +784,41 @@ theorem Items.unasked : ∀ {g : Group} {items : List SystemLink.Input}, Items g
     have rest := more.unasked
     cases a <;> simpa [SystemLink.Input.asked] using rest
 
+theorem Like.files {c : Choosing} (like : Like x es) (done : c.History base needs es) :
+    c.files.size = x.size ∧ ∀ i < x.size, Labelled x[i]! c.files[i]! := by
+  have all : ∀ {es : List Entered} {x : Inputs}, Like x es → (es.filterMap Entered.object?).length = x.size ∧
+      ∀ i < x.size, ∃ f, ((es.filterMap Entered.object?).map (·.2.1))[i]? = some f ∧ Labelled x[i]! f := fun {es x} h => by
+    have only : ∀ e ∈ es, (Entered.object? e).isSome = true := fun e he => by
+      obtain ⟨i,lt,rfl⟩ := List.getElem_of_mem he
+      obtain ⟨f,l,at_,_⟩ := h.each i (by have := h.size; omega)
+      rw [List.getElem?_eq_getElem lt] at at_
+      rw [Option.some.inj at_]; rfl
+    have whole : (es.filterMap Entered.object?).map some = es.map Entered.object? := by
+      clear h
+      induction es with
+      | nil => rfl
+      | cons e es ih =>
+        have := only e List.mem_cons_self
+        obtain ⟨v,hv⟩ := Option.isSome_iff_exists.mp this
+        rw [List.filterMap_cons_some hv,List.map_cons,List.map_cons,hv,ih fun e he => only e (List.mem_cons_of_mem _ he)]
+    refine ⟨by have := congrArg List.length whole; simpa [h.size] using this,fun i lt => ?_⟩
+    obtain ⟨f,l,at_,same,_⟩ := h.each i lt
+    refine ⟨f,?_,same⟩
+    have here := congrArg (·[i]?) whole
+    simp only [List.getElem?_map,at_,Option.map_some] at here
+    obtain ⟨v,hv,eq⟩ := Option.map_eq_some_iff.mp here
+    rw [List.getElem?_map,hv]
+    cases Option.some.inj (show some v = some (f,f,l) from eq)
+    rfl
+  obtain ⟨len,each⟩ := all like
+  rw [← List.length_map (f := (·.2.1)),← done.files] at len
+  refine ⟨by simpa using len,fun i lt => ?_⟩
+  obtain ⟨f,at_,same⟩ := each i lt
+  rw [← done.files,Array.getElem?_toList] at at_
+  have here : c.files[i]! = f := by rw [getElem!_def,at_]
+  rw [here]
+  exact same
+
 /-- **The files of a command.** For inputs that say the same, without a placement script, a successful search of the Lean linker in
 GNU ld's order gives the files of `select`, in the same order. -/
 theorem reference_selects {r : SystemLink.Request} (plain : r.assigned = []) {asked : List Name} (names : ∀ n : String, letters n ∈ asked ↔ n ∈ r.wanted)
@@ -825,39 +860,7 @@ theorem reference_selects {r : SystemLink.Request} (plain : r.assigned = []) {as
     simp only [List.length_nil] at one
     omega
   obtain ⟨es,like,done,numbered⟩ := select_stands (x := #[]) q all ⟨[],⟨rfl,fun i lt => absurd lt (Nat.not_lt_zero i)⟩,past,first past⟩ ran
-  have files : c.files.size = (select #[] asked gs).size ∧ ∀ i < (select #[] asked gs).size, Labelled (select #[] asked gs)[i]! c.files[i]! := by
-    have all : ∀ {es : List Entered} {x : Inputs}, Like x es → (es.filterMap Entered.object?).length = x.size ∧
-        ∀ i < x.size, ∃ f, ((es.filterMap Entered.object?).map (·.2.1))[i]? = some f ∧ Labelled x[i]! f := fun {es x} h => by
-      have only : ∀ e ∈ es, (Entered.object? e).isSome = true := fun e he => by
-        obtain ⟨i,lt,rfl⟩ := List.getElem_of_mem he
-        obtain ⟨f,l,at_,_⟩ := h.each i (by have := h.size; omega)
-        rw [List.getElem?_eq_getElem lt] at at_
-        rw [Option.some.inj at_]; rfl
-      have whole : (es.filterMap Entered.object?).map some = es.map Entered.object? := by
-        clear h
-        induction es with
-        | nil => rfl
-        | cons e es ih =>
-          have := only e List.mem_cons_self
-          obtain ⟨v,hv⟩ := Option.isSome_iff_exists.mp this
-          rw [List.filterMap_cons_some hv,List.map_cons,List.map_cons,hv,ih fun e he => only e (List.mem_cons_of_mem _ he)]
-      refine ⟨by have := congrArg List.length whole; simpa [h.size] using this,fun i lt => ?_⟩
-      obtain ⟨f,l,at_,same,_⟩ := h.each i lt
-      refine ⟨f,?_,same⟩
-      have here := congrArg (·[i]?) whole
-      simp only [List.getElem?_map,at_,Option.map_some] at here
-      obtain ⟨v,hv,eq⟩ := Option.map_eq_some_iff.mp here
-      rw [List.getElem?_map,hv]
-      cases Option.some.inj (show some v = some (f,f,l) from eq)
-      rfl
-    obtain ⟨len,each⟩ := all like
-    rw [← List.length_map (f := (·.2.1)),← done.files] at len
-    refine ⟨by simpa using len,fun i lt => ?_⟩
-    obtain ⟨f,at_,same⟩ := each i lt
-    rw [← done.files,Array.getElem?_toList] at at_
-    have here : c.files[i]! = f := by rw [getElem!_def,at_]
-    rw [here]
-    exact same
+  have files := like.files done
   have numbered' : Numbered c.arrange := by
     intro i f at_
     unfold Choosing.arrange at at_

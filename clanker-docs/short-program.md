@@ -163,6 +163,36 @@ sections with SHF_EXCLUDE, which linkers drop. The Lean linker acts as if such a
 
 These theorems say that the Lean linker and the description agree. A mistake that both make would stay unnoticed, so the tests against GNU ld still matter.
 
+### LLD archive selection
+
+[Short.Ahead.command_files](../verification/ShortLazyCommand.lean) proves that when the Lean linker's lazy
+`SystemLink.resolve` succeeds, `Command.inputs` returns exactly its array of file bytes, in order, including repetitions.
+[reference_selects](../verification/ShortLazyProofs.lean) also preserves any label attached to the input pairs,
+so even two members with identical bytes can be distinguished. The result concerns selection, before layout or the file check.
+
+The following premises remain.
+
+- The short parser succeeds in LLD mode for a program without `--wrap` or `--defsym`. The reference uses lazy search,
+  assigns no names, and has the same entry and early names (`-u`). Its roots are the entry followed by those early names.
+- There are no shared inputs in the flattened search. Before selection, the flattened candidates correspond in order
+  (`Pools`), with equal bytes, the same always-load flags and [SameObject](../verification/ShortSelectProofs.lean).
+  This includes the x86-64 symbol, section, relocation and COMDAT correspondence and exclusions above.
+  The command parsers' agreement on these inputs is still a premise.
+- Each short object passes `Plain`. Its bytes do not identify a shared object, and for each name with a strong undefined
+  reference its first nonlocal undefined row is strong. The short rule reads that first row. A weak row before a strong
+  one for the same name in one object can hide the demand.
+
+[The input proof](../verification/ShortLazyInputs.lean) derives the index names and the ordered list of strong demands from the rows.
+The search proof relates the first retained offer and each taken bit to the short list of members. Each nested fetch consumes
+the budget of a previously untaken member. [Repeating early names](../verification/ShortLazyEarly.lean) after the entry cannot
+load anything else. Only a shared library could be filtered out by the [two-pass driver](link-claim.md), so there is no retry here.
+
+[The examples](../verification/ShortLazyExamples.lean) instantiate the theorem on a cycle, skip an unused member and check
+a duplicate introduced by a backward reference. `short_program.py --part select` compares strict static links with LLD and
+the Lean linker, including first offers, recursive loading, weak references, groups, early and late roots, duplicate and
+undefined names. Selection alone need not reject a bad program. The reference rejects duplicates as in `Lazy.run_single`.
+The claim still excludes `System.overtaken` in both modes. This result says nothing about Bald's implementation.
+
 ### The output file
 
 [Short.links](../verification/ShortLinkProofs.lean) proves for programs without a loader, at a fixed address or as static PIEs: if a file meets the

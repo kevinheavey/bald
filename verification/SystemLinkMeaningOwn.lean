@@ -59,18 +59,21 @@ def ofLayout (x : Image) (p : Selection) (v : View) (b : ByteArray) : Places :=
 /-- The commands that the statement is about. -/
 def Covers (o : Options) : Bool := o.machine == .x86 && o.script.isNone
 
-/-- Write our own link. If the statement is about it, the file has to meet it. -/
-def emit (x : Image) (named : List Nat) : Result ByteArray := do
-  let b ← x.emit
+/-- Check the unfinished image from either writer at the places of this plan. -/
+def checked (x : Image) (named : List Nat) (b : ByteArray) : Result ByteArray := do
   if Covers x.plan.options then
     let p := Selection.ofPlan x.plan named
     let bad ← failures p (ofLayout x p (← View.read b x.machine x.startup) b) b
     require bad.isEmpty s!"internal error: the output does not mean what the command says: {", ".intercalate bad}"
   return b
 
+/-- Write our own link. If the statement is about it, the file has to meet it. -/
+def emit (x : Image) (named : List Nat) : Result ByteArray := do
+  checked x named (← x.emit)
+
 theorem emit_means {x : Image} {named : List Nat} {b : ByteArray} (covered : Covers x.plan.options = true) (ok : emit x named = .ok b) :
     x.emit = .ok b ∧ Means (Selection.ofPlan x.plan named) b := by
-  unfold emit at ok
+  unfold emit checked at ok
   simp only [covered,ite_true] at ok
   obtain ⟨c,made,ok⟩ := bind_ok.mp ok
   obtain ⟨v,_,ok⟩ := bind_ok.mp ok
@@ -89,7 +92,7 @@ def ran (x : Image) (named : List Nat) (b : ByteArray) : Result Bool := do
   let p := Selection.ofPlan x.plan named
   let w := ofLayout x p (← View.read b x.machine x.startup) b
   let .ok run := Case.courseOf ⟨p,w,← File.open b w.startup⟩ src b | return false
-  return x.machine == .x86 && Plain src && (← failuresOf p src w run b).isEmpty
+  return x.machine == .x86 && Supported src && (← failuresOf p src w run b).isEmpty
 
 theorem ran_follows {x : Image} {named : List Nat} {b : ByteArray} {src : Scripted.Source} (script : x.plan.options.script = some src) (ok : ran x named b = .ok true) :
     Follows (Selection.ofPlan x.plan named) src b := by
@@ -106,7 +109,7 @@ theorem ran_follows {x : Image} {named : List Nat} {b : ByteArray} {src : Script
   · cases ok
 
 theorem emit_same {x : Image} {named : List Nat} {b : ByteArray} (ok : emit x named = .ok b) : x.emit = .ok b := by
-  unfold emit at ok
+  unfold emit checked at ok
   obtain ⟨c,made,ok⟩ := bind_ok.mp ok
   split at ok
   · obtain ⟨_,_,ok⟩ := bind_ok.mp ok
