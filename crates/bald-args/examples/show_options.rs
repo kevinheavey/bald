@@ -156,7 +156,7 @@ fn main() {
     match layout.section_order {
         SectionOrder::SortByName => say("order", &["name"]),
         SectionOrder::SortByAlignment => say("order", &["alignment"]),
-        _ => {}
+        SectionOrder::Input | SectionOrder::Reverse | SectionOrder::Shuffle(_) | SectionOrder::ShuffleMatching(_) => {}
     }
     for name in names.split(',') {
         if let Some(script) = &dynamic.version_script {
