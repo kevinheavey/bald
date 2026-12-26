@@ -429,8 +429,56 @@ fn plan_section(
             R_LARCH_CALL30 | R_LARCH_CALL36 => {
                 let jirl =
                     bytes.get(off as usize + 4..off as usize + 8).map(|b| u32::from_le_bytes(b.try_into().unwrap()));
-                if jirl.is_some_and(|j| rd(j) <= 1) && dist(cx).is_some_and(|(d, m)| reaches(d, m, -(1 << 27), 1 << 27))
-                {
+                let in_range = |d, m| reaches(d, m, -(1 << 27), 1 << 27);
+                let can_shorten = || {
+                    if rtype == R_LARCH_CALL30 || addend == 0 {
+                        return dist(cx).is_some_and(|(d, m)| in_range(d, m));
+                    }
+                    // Measure drift at S. As deletions bring S and P closer,
+                    // S+A-P moves towards A, possibly away from zero.
+                    let Some(s) = cx.address(sym) else { return false };
+                    let Some((distance, margin)) = measure(s, Some(sym)) else { return false };
+                    let d = distance.wrapping_add(addend);
+                    if !in_range(d, margin) {
+                        return false;
+                    }
+                    if in_range(addend, 0) {
+                        return true;
+                    }
+
+                    // A large addend can still fit if enough code separates S
+                    // and P. Within this input we know how much has been removed
+                    // so far and where the next deletion can start.
+                    if !cx.defining_symbol(sym).is_some_and(|(file, index)| {
+                        file == cx.file.index()
+                            && cx.obj.sym_real_section(index).is_some_and(|sec| sec.index() == shndx)
+                    }) || inputs.outsecs[osec].script_input_policy.subaligned()
+                    {
+                        return false;
+                    }
+                    if s <= p {
+                        return in_range(d.saturating_add(before.min(p - s) as i64), 0);
+                    }
+                    // Skip CALL36 and its RELAX marker. Shortening the call
+                    // removes four bytes before the next relocation.
+                    let mut gap = s - p;
+                    if let Some(next) = relas.get(i + 2).filter(|r| r.r_offset < s - base) {
+                        gap = next.r_offset.saturating_sub(off);
+                        // Plain ALIGN must keep enough padding to reach the
+                        // next boundary even after shortening this call.
+                        if next.rtype() == R_LARCH_ALIGN
+                            && next.sym() == 0
+                            && let Ok(pad) = u64::try_from(next.r_addend)
+                            && pad <= s - base - next.r_offset
+                            && (pad + 4).is_power_of_two()
+                        {
+                            let start = (p + gap).wrapping_sub(before + 4);
+                            gap += start.wrapping_neg() & (pad + 3);
+                        }
+                    }
+                    in_range(addend.saturating_add(gap.saturating_sub(4) as i64), 0)
+                };
+                if jirl.is_some_and(|j| rd(j) <= 1) && can_shorten() {
                     remove(4, &mut deleted);
                 }
             }
