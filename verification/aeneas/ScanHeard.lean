@@ -300,4 +300,233 @@ theorem file_scanned (x : X86) (first_ : x.options.initial_exec = none) (symbols
 
 #print axioms heard_of_handled
 #print axioms file_scanned
+
+/-- The possible results of definition_flags for a static link, with no
+preemption, loader lookup of weak names, or indirect functions. In particular
+a weak undefined name still has a flag, and a section may be absolute. -/
+def StaticFlag (g : bald_resolve_types.Global) (f : Std.U8) : Prop :=
+  match g.def with
+  | .Section _ => f = 2#u8 ∨ f = 6#u8
+  | .Common .. => f = 6#u8
+  | .Absolute .. => f = 0#u8 ∨ f = 2#u8 ∨ f = 4#u8
+  | .LinkerDefined => f = 0#u8 ∨ f = 2#u8 ∨ f = 6#u8
+  | .WeakUndef => f = 32#u8
+  | .DeferredUndef | .DiscardedCommon .. => f = 0#u8
+  | .Dynamic .. => False
+
+omit [Calls σ] in
+/-- Resolution supplies the file's IDs. One pass over its globals supplies
+both the bounds on flag reads and the two bit tests in the scan. -/
+theorem closed_of_flags {cx : FileCx} (program : cx.shared = false) (wide : cx.obj.elf32 = false)
+    (direct : cx.common.gnu_hidden_calls = false)
+    (ids : ∀ id ∈ cx.globals.val, ∃ g, cx.common.resolution.globals.val[id.val]? = some g)
+    (flags : List.Forall₂ StaticFlag cx.common.resolution.globals.val cx.global_flags.val) : Closed cx := by
+  have named : ∀ id ∈ cx.globals.val, id.val < cx.common.resolution.globals.val.length := by
+    intro id mem
+    obtain ⟨_,at_⟩ := ids id mem
+    exact (List.getElem?_eq_some_iff.mp at_).1
+  have both (f : Std.U8) (mem : f ∈ cx.global_flags.val) : f.val % 2 = 0 ∧ f &&& 8#u8 = 0#u8 := by
+    obtain ⟨n,at_⟩ := List.mem_iff_getElem?.mp mem
+    obtain ⟨lt,rfl⟩ := List.getElem?_eq_some_iff.mp at_
+    obtain ⟨len,each⟩ := List.forall₂_iff_get.mp flags
+    have h := each n (by omega) lt
+    simp only [List.get_eq_getElem,StaticFlag] at h
+    split at h
+    all_goals
+      first
+      | contradiction
+      | rw [h]; decide
+      | rcases h with h | h <;> rw [h] <;> decide
+      | rcases h with h | h | h <;> rw [h] <;> decide
+  exact ⟨⟨program,wide,fun id mem => by rw [← (List.forall₂_iff_get.mp flags).1]; exact named id mem,named⟩,
+    fun f mem => (both f mem).1,fun f mem => (both f mem).2,direct⟩
+
+/-- A target obtained from the placement table, excluding the separate
+unwind pass. Normal targets encode the complement of an output number. -/
+def Routed (cx : FileCx) (places : ScanTargets) (i : Std.Usize) : Prop :=
+  ∃ p : Std.U32, ScanTargets.get places i = ok (some p) ∧
+    (p = 0#u32 ∨ p = 2#u32 ∨ (p > 2#u32 ∧ (~~~p).val < cx.common.section_flags.val.length))
+
+/-- A nonempty list of relocations on a loaded input belongs to ordinary
+stored content. No restriction on the kind of sections with no such rows. -/
+def StoredRows (b : ByteArray) (f : Relr.Elf.Objects.FileInfo) (many : Nat → Nat) (i : Nat) : Prop :=
+  ∀ s, f.sections[i]? = some s → many i ≠ 0 →
+    s.flags &&& 2 ≠ 0 ∧ s.size ≠ 0 ∧ s.kind ≠ 0 ∧ s.kind ≠ 8 ∧ s.flags &&& 0x800 = 0 ∧
+    s.flags &&& 0x80000000 = 0 ∧ LinkReference.Edited.lasting s = true ∧
+    LinkReference.Edited.unwinds b f s = false ∧
+    (s.kind = 7 → s.flags = 2 → (LinkReference.Edited.called b f s).any LinkReference.Edited.madeNote = false)
+
+theorem sent_of_route {x : X86} {cx : FileCx} {places : ScanTargets} {i : Std.Usize}
+    {b : ByteArray} {f : Relr.Elf.Objects.FileInfo} {many : Nat → Nat}
+    (route : Routed cx places i) (rows : StoredRows b f many i.val) :
+    Sent x cx places many b f i := by
+  obtain ⟨p,get,kind⟩ := route
+  refine ⟨⟨p,get,?_,?_⟩,?_,?_⟩
+  · intro one
+    rw [one] at kind
+    rcases kind with h | h | h
+    · exact absurd h (by decide)
+    · exact absurd h (by decide)
+    · exact absurd h.1 (by decide)
+  · intro drop _ merge
+    obtain ⟨large,lt⟩ := (kind.resolve_left drop).resolve_left merge
+    have found : PlacementTarget.output_section p = ok (some (~~~p)) := by
+      unfold PlacementTarget.output_section
+      simp only [PlacementTarget.MERGE,large,ite_true,lift,bind_ok,bald_layout_merge_types.OutputSectionId.from_u32]
+    have yes : massert (core.option.Option.is_some (some (~~~p))) = ok () := Straight.holds _ rfl
+    have cast : (UScalar.cast .Usize (~~~p) : Std.Usize).val = (~~~p).val := by
+      rw [UScalar.cast_val_eq]
+      exact Nat.mod_eq_of_lt (by have : (~~~p).val < 2^32 := (~~~p).hBounds; scalar_tac)
+    refine ⟨UScalar.cast .Usize (~~~p),_,?_,List.getElem?_eq_getElem (by rw [cast]; exact lt)⟩
+    unfold PlacementTarget.output_index
+    simp only [*,lift,bind_ok]
+  · intro s at_ _
+    by_cases zero : many i.val = 0
+    · exact .inr zero
+    obtain ⟨alloc,filled,nonzero,full,raw,keep,lasting,plain,note⟩ := rows s at_ zero
+    refine .inl ⟨⟨?_,filled,keep,fun h => ?_⟩,nonzero,raw⟩
+    · simp [LinkReference.Edited.patched,alloc,full,lasting,plain]
+    · have := note h.1 h.2.1
+      simp [this] at h
+  · intro s at_
+    by_cases zero : many i.val = 0
+    · exact .inr zero
+    exact .inl (rows s at_ zero).2.1
+
+#print axioms closed_of_flags
+#print axioms sent_of_route
+
+/-! The range arithmetic of bald-reloc-scan-split. The caller supplies the
+section weights (zero for dropped and merged sections). Only comparisons
+with 2 and 8 MiB matter, so saturation at the u64 limit is immaterial. -/
+abbrev Interval := core.ops.range.Range Std.Usize
+
+/-- Adjacent ranges with no gaps, in collection order. -/
+inductive Covers (stop : Std.Usize) : Std.Usize → List Interval → Prop
+  | nil : Covers stop stop []
+  | cons {a b : Std.Usize} {rs} : a.val ≤ b.val → Covers stop b rs → Covers stop a (⟨a,b⟩ :: rs)
+
+def divide (weight : Nat → Nat) (stop : Std.Usize) (start : Std.Usize) (bytes : Nat) : Nat → List Interval
+  | 0 => [⟨start,stop⟩]
+  | n+1 =>
+    let next := stop.val - n
+    let total := bytes + weight (next - 1)
+    if total ≥ 2^21 ∧ 0 < n then
+      let cut := Std.Usize.ofNatCore next (by unfold next; scalar_tac)
+      ⟨start,cut⟩ :: divide weight stop cut 0 n
+    else divide weight stop start total n
+
+theorem divide_covers (weight : Nat → Nat) (stop start : Std.Usize) (bytes n : Nat)
+    (le : start.val + n ≤ stop.val) : Covers stop start (divide weight stop start bytes n) := by
+  induction n generalizing start bytes with
+  | zero => exact .cons (by omega) .nil
+  | succ n ih =>
+    rw [divide]
+    dsimp only
+    split
+    · refine .cons ?_ (ih _ _ ?_) <;> simp <;> omega
+    · exact ih _ _ (by omega)
+
+def ranges (size workers : Nat) (weight : Nat → Nat) (stop : Std.Usize) : List Interval :=
+  if size < 2^23 ∨ workers = 1 ∨ ((List.range stop.val).map weight).sum < 2^23 then
+    [⟨0#usize,stop⟩]
+  else divide weight stop 0#usize 0 stop.val
+
+theorem ranges_cover (size workers : Nat) (weight : Nat → Nat) (stop : Std.Usize) :
+    Covers stop 0#usize (ranges size workers weight stop) := by
+  unfold ranges
+  split
+  · exact .cons (Nat.zero_le _) .nil
+  · exact divide_covers _ _ _ _ _ (by simp)
+
+theorem Covers.bounds {stop a : Std.Usize} {rs} (h : Covers stop a rs) :
+    a.val ≤ stop.val ∧ ∀ r ∈ rs, r.start.val ≤ r.end.val ∧ r.end.val ≤ stop.val := by
+  induction h with
+  | nil => exact ⟨Nat.le_refl _,by simp⟩
+  | cons le _ ih =>
+    refine ⟨Nat.le_trans le ih.1,fun r mem => ?_⟩
+    rcases List.mem_cons.mp mem with rfl | mem
+    · exact ⟨le,ih.1⟩
+    · exact ih.2 r mem
+
+/-- Each job starts with a fresh accumulator. Retain the actual demands,
+so a failed outer Result or a Rust error cannot count as success. -/
+structure Job (σ : Type) [Foreign σ] where
+  x : X86 (σ := σ)
+  cx : FileCx (σ := σ)
+  stop : Std.Usize
+  workers : Nat
+  fresh : demands.Demands
+
+/-- Price the same inputs that scan_section visits. The fallback outside
+the placement table is unused under Routed. -/
+def Job.weight (j : Job σ) (n : Nat) : Nat :=
+  if h : n < j.stop.val then
+    let i := Std.Usize.ofNatCore n (by scalar_tac)
+    match (ScanTargets.get j.x.placements i).match, j.cx.obj.sections.val[n]? with
+    | .ok (some p), some header => if p = 0#u32 ∨ p = 2#u32 then 0 else header.sh_size.val
+    | _, _ => 0
+  else 0
+
+def Job.parts (j : Job σ) := ranges j.cx.obj.data.val.length j.workers j.weight j.stop
+
+def Job.run (j : Job σ) (r : Interval) : Option demands.Demands :=
+  match (scan_sections (target (σ := σ)) j.x j.cx j.x.placements r j.fresh).match with
+  | .ok (.Ok (),_,out) => some out
+  | _ => none
+
+def Job.collect (j : Job σ) := j.parts.mapM j.run
+
+theorem map_success {α β : Type} {xs : List α} {run : α → Option β} {good : α → β → Prop}
+    (each : ∀ x ∈ xs, ∃ y, run x = some y ∧ good x y) :
+    ∃ ys, xs.mapM run = some ys ∧ List.Forall₂ good xs ys := by
+  induction xs with
+  | nil => exact ⟨[],rfl,.nil⟩
+  | cons x xs ih =>
+    obtain ⟨y,first,hy⟩ := each x (by simp)
+    obtain ⟨ys,rest,hs⟩ := ih (fun z mem => each z (by simp [mem]))
+    exact ⟨y::ys,by simp [List.mapM_cons,first,rest],.cons hy hs⟩
+
+/-- Record the native result of every part in order, including unchanged GOT requests. -/
+def Job.Done (j : Job σ) (outs : List demands.Demands) : Prop :=
+  List.Forall₂ (fun r out => scan_sections (target (σ := σ)) j.x j.cx j.x.placements r j.fresh =
+    ok (.Ok (),j.x,out) ∧ out.got = j.fresh.got) j.parts outs
+
+theorem Job.collected (j : Job σ)
+    (each : ∀ a b : Std.Usize, a.val ≤ b.val → b.val ≤ j.stop.val →
+      ∃ out, scan_sections (target (σ := σ)) j.x j.cx j.x.placements ⟨a,b⟩ j.fresh =
+        ok (.Ok (),j.x,out) ∧ out.got = j.fresh.got) :
+    ∃ outs, j.collect = some outs ∧ j.Done outs := by
+  unfold Job.collect Job.Done
+  apply map_success
+  rintro ⟨a,b⟩ mem
+  have bounds := (ranges_cover j.cx.obj.data.val.length j.workers j.weight j.stop).bounds.2 _ mem
+  obtain ⟨out,run,got⟩ := each a b bounds.1 bounds.2
+  exact ⟨out,by unfold Job.run; rw [run]; rfl,run,got⟩
+
+#print axioms divide_covers
+#print axioms ranges_cover
+#print axioms Job.collected
+
+/-- A file or a range receives a new Demands, never the accumulated
+demands of earlier files. A bound for the whole file therefore suffices. -/
+theorem prefix_room (many : Nat → Nat) {n m cap : Nat} (le : n ≤ m)
+    (fits : ((List.range m).map many).sum ≤ cap) : ((List.range n).map many).sum ≤ cap := by
+  induction le with
+  | refl => exact fits
+  | step _ ih =>
+    simp only [List.range_succ,List.map_append,List.sum_append] at fits
+    exact ih (by omega)
+
+/-- Jobs are indexed by file position, even for duplicate objects. -/
+def batch (jobs : Nat → Job σ) (count : Nat) :=
+  (List.range count).mapM fun k => (jobs k).collect
+
+theorem batch_done (jobs : Nat → Job σ) (count : Nat)
+    (each : ∀ k < count, ∃ outs, (jobs k).collect = some outs ∧ (jobs k).Done outs) :
+    ∃ results, batch jobs count = some results ∧
+      List.Forall₂ (fun k outs => (jobs k).Done outs) (List.range count) results :=
+  map_success (fun k mem => each k (List.mem_range.mp mem))
+
+#print axioms batch_done
 end Scan.Static

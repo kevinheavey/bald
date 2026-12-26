@@ -1720,6 +1720,12 @@ still establish placement correspondence, geometry and serialized header evidenc
 
 [DriverPositiveExampleInput](../verification/DriverPositiveExampleInput.lean) checks the packed PC32 file in order with Literal.file_bytes, checks the expected decoded object using the kernel and derives a0_is from read_a. This optimization retains the same concrete object and read theorem.
 
+[ScanLinked](../verification/aeneas/ScanLinked.lean) lifts static placement and binding facts through ordered file and section scans. [ScanHeardWitness](../verification/aeneas/ScanHeardWitness.lean) checks repeated TLSGD and PLT32 pairs and a short split tail. The table corollary derives row coverage from stage 79 and CodeTables for loaded nonempty ordinary PROGBITS targets. Driver agreement, Setup, placement and capacity remain open. Unwind, IFUNC, dynamic slots and refusals are separate.
+
+[DriverScanDirect](../verification/aeneas/DriverScanDirect.lean) matches ordered active RELA rows, retaining duplicates and skipping NONE. A static class table and disabled hidden calls yield a one-row PC32 step with unchanged demands. It needs reader contracts, unedited loaded input, global flags, ordinary in-image binding and successful reference scan. [Controls](../verification/aeneas/DriverScanDirectControls.lean) vary interposition, bytes, field length and symbols. Scan preparation, sufficient slots and writes remain open.
+
+[DriverBindingOffers](../verification/aeneas/DriverBindingOffersHome.lean) supplies the definitions row from Whole, direct unedited inputs, global provenance, slot and label agreement, GNU naming, both decodes and unique surviving strong regular candidates. [Controls](../verification/aeneas/DriverBindingOffersCases.lean) vary spelling, provider and owner and test weak, absent and repeated rows. Production runs, archives, weak and missing resolution, duplicate refusal and other Fits fields remain open.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
