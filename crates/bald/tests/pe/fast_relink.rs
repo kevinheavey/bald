@@ -588,58 +588,40 @@ fn a_failed_link_leaves_no_output_that_cargo_deleted() {
 
 /// Nor does one whose first process is ended, as a cancelled build does: the
 /// worker (`bald_subprocess::early_exit`) stops too, and takes back what it put
-/// there.
+/// there. Of a link that was publishing, some new outputs can stay.
 #[cfg(windows)]
 #[test]
 fn a_cancelled_link_leaves_no_output_that_cargo_deleted() {
     use std::io::Read as _;
-    let Some(t) = P::with_tools() else { return };
-    keep_cache_beside(&t);
-    fs::create_dir_all(t.path("rustcAbC123")).unwrap();
-    let dll = RustDll { t, gnu: true };
-    // --incremental, which this command has, asks for a worker.
-    let start = |body: &str| {
-        let mut link = dll.command(body).arg("--fork").stderr(std::process::Stdio::piped()).spawn().unwrap();
-        let end = link.stderr.take().unwrap();
-        (link, end, std::time::Instant::now())
-    };
-    // Until the worker has ended, or has released its caller.
-    let wait = |mut end: std::process::ChildStderr| end.read_to_end(&mut Vec::new()).unwrap();
-    let (mut time, mut finished) = (std::time::Duration::ZERO, None);
+    // Wine keeps a process for ever that is ended before its first instruction.
+    let wine = Path::new(r"C:\windows\system32\winecfg.exe").exists();
+    bald_test_support_host_tools::skip_unless!(!wine, "skipping: Wine can hang");
+    let mut time = std::time::Duration::ZERO;
     for step in 0..=12 {
-        // A first link with a new cache: the next one can always be patched.
-        for entry in fs::read_dir(dll.t.dir.path()).unwrap().map(|entry| entry.unwrap().path()) {
-            if entry.is_dir() && entry.to_string_lossy().ends_with(".bald-cache.d") {
-                // A worker that has released its caller can still write there.
-                let began = std::time::Instant::now();
-                while let Err(error) = fs::remove_dir_all(&entry) {
-                    assert!(began.elapsed().as_secs() < 30, "{error}");
-                    std::thread::sleep(std::time::Duration::from_millis(20));
-                }
-            }
-        }
-        dll.delete(&dll.left().iter().map(|(name, _)| *name).collect::<Vec<_>>());
+        // The link after the first one with a new cache is patched.
+        let Some(t) = P::with_tools() else { return };
+        keep_cache_beside(&t);
+        fs::create_dir_all(t.path("rustcAbC123")).unwrap();
+        let dll = RustDll { t, gnu: true };
         dll.good("return helper()+7;");
+        let old = dll.left().swap_remove(0);
         dll.delete(dll.outputs());
-        let (mut link, end, began) = start("return helper()+6;");
-        if step == 0 {
-            wait(end);
-            assert!(link.wait().unwrap().success());
-            time = began.elapsed();
-            finished = dll.left().into_iter().next();
-        } else {
-            // Not before the program runs: Wine then leaves it there for ever.
+        // --incremental, which this command has, asks for a worker.
+        let mut link = dll.command("return helper()+6;");
+        let mut link = link.arg("--fork").stderr(std::process::Stdio::piped()).spawn().unwrap();
+        let (mut end, began) = (link.stderr.take().unwrap(), std::time::Instant::now());
+        if step != 0 {
             std::thread::sleep((time * (step + 8) / 20).saturating_sub(began.elapsed()));
             let _ = link.kill();
-            link.wait().unwrap();
-            wait(end);
         }
-        let left = dll.left();
-        assert!(
-            step != 0 && left.is_empty() || left.len() == dll.outputs().len() && left.first() == finished.as_ref(),
-            "ended at {step} + 8 of 20 parts of {time:?}: {:?}",
-            left.iter().map(|(name, _)| name).collect::<Vec<_>>()
-        );
+        // Until the worker has ended, or has released its caller.
+        end.read_to_end(&mut Vec::new()).unwrap();
+        let status = link.wait().unwrap();
+        if step == 0 {
+            assert!(status.success() && dll.left().len() == dll.outputs().len());
+            time = began.elapsed();
+        }
+        assert!(!dll.left().contains(&old), "ended at {step} + 8 of 20 parts of {time:?}");
     }
 }
 
