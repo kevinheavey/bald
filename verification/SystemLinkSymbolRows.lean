@@ -353,3 +353,172 @@ theorem stored_exists (rows : List Row) (some_ : rows ≠ []) (few : rows.length
 #print axioms copies_right
 #print axioms asks_right
 end SystemLink.SymbolRows
+
+namespace SystemLink.SymbolRows
+open Stages
+
+/-- The five conclusions of the symbol writer, in the form given by ClaimedSymbols.claimed. -/
+def SymbolsRight (w : Wanted) (q : Rows) (t : LoadedTables) : Prop :=
+  ∀ part ∈ ["exports","copied variables","requests","other symbols","rows"], (part,true) ∈ w.parts q t
+
+/-- The remaining conditions, grouped by the proofs about hashes, versions and tags. -/
+structure Rest (w : Wanted) (q : Rows) (t : LoadedTables) : Prop where
+  hashes : ("hash tables",true) ∈ w.parts q t
+  needs : ("needed versions",true) ∈ w.parts q t
+  defines : ("defined versions",true) ∈ w.parts q t
+  strings : ("strings",true) ∈ w.parts q t
+  tags : ∀ part ∈ ["needed libraries","own name","search paths","other names","binding time","search order","flags","places of other tables","known tags"],
+    (part,true) ∈ w.parts q t
+  records : ("records of versions",true) ∈ w.parts q t
+
+private theorem unique_value {l : List (String × Bool)} {name : String} {b : Bool}
+    (once : (l.map Prod.fst).Nodup) (mem : (name,b) ∈ l) (right : (name,true) ∈ l) : b = true := by
+  induction l with
+  | nil => contradiction
+  | cons x xs ih =>
+    rw [List.map_cons,List.nodup_cons] at once
+    rcases List.mem_cons.mp mem with eq | tailmem
+    · subst x
+      rcases List.mem_cons.mp right with eq | h
+      · exact congrArg Prod.snd eq.symm
+      · exact absurd (List.mem_map_of_mem (f := Prod.fst) h) once.1
+    · rcases List.mem_cons.mp right with eq | h
+      · subst x
+        exact absurd (List.mem_map_of_mem (f := Prod.fst) tailmem) once.1
+      · exact ih once.2 tailmem h
+
+/-- Membership of a successful check suffices because each name occurs only once. -/
+theorem says {w : Wanted} {q : Rows} {t : LoadedTables} (symbols : SymbolsRight w q t) (rest : Rest w q t) : w.Says q t := by
+  let names := ["exports","copied variables","requests","other symbols","rows"] ++
+    ["hash tables","needed versions","defined versions","strings"] ++
+    ["needed libraries","own name","search paths","other names","binding time","search order","flags","places of other tables","known tags"] ++
+    ["records of versions"]
+  have keys : (w.parts q t).map Prod.fst = names := rfl
+  have once : ((w.parts q t).map Prod.fst).Nodup := by rw [keys]; decide
+  rintro ⟨name,b⟩ mem
+  have inside : name ∈ names := by rw [← keys]; exact List.mem_map_of_mem (f := Prod.fst) mem
+  have right : (name,true) ∈ w.parts q t := by
+    simp only [names,List.mem_append] at inside
+    rcases inside with ((h | h) | h) | h
+    · exact symbols name h
+    · simp only [List.mem_cons,List.not_mem_nil,or_false] at h
+      rcases h with rfl | rfl | rfl | rfl
+      exact rest.hashes
+      exact rest.needs
+      exact rest.defines
+      exact rest.strings
+    · exact rest.tags name h
+    · rw [List.mem_singleton.mp h]
+      exact rest.records
+  exact unique_value once mem right
+
+/-- Recover the section test from any one of the three checks on a row. -/
+theorem classified {t : LoadedTables} {i : Nat} {s : View.Symbol} (read : t.symbol i = some s) :
+    (∀ o, t.offers o i = true → s.defined = true) ∧
+    (∀ o, t.copies o i = true → s.defined = true) ∧
+    (∀ o, t.asks o i = true → s.defined = false) := by
+  refine ⟨?_,?_,?_⟩
+  · intro o ok
+    unfold LoadedTables.offers at ok
+    rw [read] at ok
+    split at ok <;> simp at ok <;> grind
+  · intro o ok
+    unfold LoadedTables.copies at ok
+    rw [read] at ok
+    split at ok <;> simp at ok <;> grind
+  · intro o ok
+    unfold LoadedTables.asks at ok
+    rw [read] at ok
+    split at ok <;> simp at ok <;> grind
+
+#print axioms classified
+#print axioms says
+end SystemLink.SymbolRows
+
+namespace SystemLink.SymbolRows
+open Stages
+
+/-- A selection in pre-sort order. The same index may be used by more than one request. -/
+structure SelectionRows where
+  exports : List (Nat × Offer)
+  copies : List (Nat × Copied)
+  requests : List (Nat × Asked)
+
+namespace SelectionRows
+variable (p : SelectionRows)
+
+def keys := p.exports.map Prod.fst ++ p.copies.map Prod.fst ++ p.requests.map Prod.fst
+
+def matchesWanted (w : Wanted) : Prop :=
+  w.offers = p.exports.map Prod.snd ∧ w.copies = p.copies.map Prod.snd ∧ w.requests = p.requests.map Prod.snd
+
+def rows (row : Nat → Nat) (count : Nat) : Rows :=
+  ⟨(p.exports.map Prod.fst).map row,(p.copies.map Prod.fst).map row,(p.requests.map Prod.fst).map row,count+1⟩
+
+/-- What the individual row proofs supply, with no hypotheses about unlisted rows. -/
+structure Checked (t : LoadedTables) (row : Nat → Nat) : Prop where
+  exports : ∀ k o, (k,o) ∈ p.exports → t.offers o (row k) = true
+  copies : ∀ k o, (k,o) ∈ p.copies → t.copies o (row k) = true
+  requests : ∀ k o, (k,o) ∈ p.requests → t.asks o (row k) = true
+
+theorem pair {α : Type} {xs : List (Nat × α)} {j k : Nat} {o : α}
+    (obj : (xs.map Prod.snd)[j]? = some o) (idx : (xs.map Prod.fst)[j]? = some k) : (k,o) ∈ xs := by
+  rw [List.getElem?_map] at obj idx
+  obtain ⟨⟨a,b⟩,at_,eq⟩ := Option.map_eq_some_iff.mp obj
+  rw [at_,Option.map_some,Option.some.injEq] at idx
+  rw [← idx,← eq]
+  exact List.mem_of_getElem? at_
+
+/-- If selection covers the symbols, the section numbers force the two side conditions of
+`ClaimedSymbols.claimed`. An unrequested row must be defined, and an unexported, uncopied row undefined. -/
+theorem accounted {t : LoadedTables} {row : Nat → Nat} (ok : p.Checked t row)
+    {k : Nat} (member : k ∈ p.keys) {s : View.Symbol} (read : t.symbol (row k) = some s) :
+    (s.defined = true → k ∈ p.exports.map Prod.fst ++ p.copies.map Prod.fst) ∧
+    (s.defined = false → k ∈ p.requests.map Prod.fst) := by
+  obtain ⟨off,copy,ask⟩ := classified read
+  rcases List.mem_append.mp member with listed | requested
+  · refine ⟨fun _ => listed,fun no => ?_⟩
+    rcases List.mem_append.mp listed with h | h
+    · obtain ⟨⟨a,o⟩,mem,rfl⟩ := List.mem_map.mp h
+      exact absurd ((off o (ok.exports a o mem)).symm.trans no) (by decide)
+    · obtain ⟨⟨a,o⟩,mem,rfl⟩ := List.mem_map.mp h
+      exact absurd ((copy o (ok.copies a o mem)).symm.trans no) (by decide)
+  · refine ⟨fun yes => ?_,fun _ => requested⟩
+    obtain ⟨⟨a,o⟩,mem,rfl⟩ := List.mem_map.mp requested
+    exact absurd (yes.symm.trans (ask o (ok.requests a o mem))) (by decide)
+
+#print axioms accounted
+end SelectionRows
+end SystemLink.SymbolRows
+
+namespace SystemLink.SymbolRows
+open Stages
+
+/-- All three roles can occur in one file, with the export and request exchanged by layout.
+The names are read at three distinct offsets in the same string table. -/
+theorem mixed_file : ∃ (t : LoadedTables) (a b c : List Nat),
+    (SelectionRows.mk [(0,⟨a,none,1,0,1,8,false,4096,false,true⟩)]
+      [(1,⟨b,none,false,1,4,8192⟩)] [(2,⟨c,none,false,0,false⟩)]).Checked t (fun k => 3-k) := by
+  let rows : List Row := [⟨0,0,0,0,0,0⟩,⟨28,18,0,0,0,0⟩,⟨52,17,0,1,8192,4⟩,⟨76,17,0,0xfff1,4096,8⟩]
+  obtain ⟨t,file,named,own,versions⟩ := stored_exists rows (by decide) (by decide)
+  obtain ⟨a,ha⟩ := Option.isSome_iff_exists.mp (named 76)
+  obtain ⟨b,hb⟩ := Option.isSome_iff_exists.mp (named 52)
+  obtain ⟨c,hc⟩ := Option.isSome_iff_exists.mp (named 28)
+  refine ⟨t,a,b,c,?_,?_,?_⟩
+  · intro k o mem
+    obtain ⟨rfl,rfl⟩ := Prod.mk.inj (List.mem_singleton.mp mem)
+    exact offers_right file (i := 3) (r := ⟨76,17,0,0xfff1,4096,8⟩) rfl (by unfold Row.Small; decide) (by simp) (by decide)
+      ha (by simp) rfl rfl (.inl rfl) rfl (by decide) (by simp) (fun _ => .inr rfl) (by simp [Numbered,own,versions])
+  · intro k o mem
+    obtain ⟨rfl,rfl⟩ := Prod.mk.inj (List.mem_singleton.mp mem)
+    have at_ : rows[2]? = some ⟨52,17,0,1,8192,4⟩ := rfl
+    exact copies_right file at_ (by unfold Row.Small; decide) (by simp) (by decide) hb rfl rfl rfl (by decide)
+      (by simp [versions]) (by simp [tag,own]) (fun _ => .inl rfl)
+      (visible_right file at_ (by unfold Row.Small; decide) (by simp) (named 52) (by decide) (by decide) (by decide) (by simp))
+  · intro k o mem
+    obtain ⟨rfl,rfl⟩ := Prod.mk.inj (List.mem_singleton.mp mem)
+    exact asks_right file (i := 1) (r := ⟨28,18,0,0,0,0⟩) rfl (by unfold Row.Small; decide) (by simp) (by decide)
+      hc (by simp) rfl rfl (by simp [versions]) (.inl rfl) rfl (.inl rfl)
+
+#print axioms mixed_file
+end SystemLink.SymbolRows
