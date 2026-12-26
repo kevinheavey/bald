@@ -1,12 +1,7 @@
-//! What a WebAssembly link records so that a later link can patch its
-//! output.
-//!
-//! After a full link, a snapshot beside the relink cache holds, for every
-//! input file and archive member, a hash of everything but its function
-//! bodies and data payloads, and for each body and payload where the link
-//! put it in the output. A later link whose objects differ only in those
-//! bytes, outside the relocated fields, copies the new bytes into place
-//! (`crates/bald-wasm/README.md`, "Relinks").
+//! The Wasm patch snapshot records where the link placed each function body
+//! and data payload. It hashes the rest of each input file or archive member
+//! so later links can identify edits confined to replaceable bytes.
+//! See "Relinks" in `crates/bald-wasm/README.md`.
 
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_cache_codec::Cursor;
@@ -129,6 +124,11 @@ impl Stored {
         bald_wasm_incr_state::store::Stored::read(path).map(Self)
     }
 
+    /// Allocation estimate for the next encoding, including the checksum.
+    pub fn payload_size(&self) -> usize {
+        self.0.parts().1.len()
+    }
+
     pub fn view(&self) -> Option<Snapshot<Encoded<'_>>> {
         let (head, body) = self.0.parts();
         Snapshot::parts(head, body)
@@ -146,7 +146,7 @@ impl Stored {
     pub fn save(self, path: &std::path::Path, output: OutputStamp, change: Change) -> Option<()> {
         match change {
             Change::Reflow(mut next) => {
-                let size = self.0.parts().1.len();
+                let size = self.payload_size();
                 drop(self);
                 next.output = output;
                 bald_atomic_write::replace(path, &next.encode_with_size(size)).ok()
@@ -311,9 +311,16 @@ impl Snapshot {
 impl Snapshot<Encoded<'_>> {
     /// Preserve the flag, count and every validated offset in wire form.
     pub fn changed_files(self) -> Change {
+        self.changed_files_with_size(0)
+    }
+
+    /// The records usually have their old size. Renamed paths may grow.
+    pub fn changed_files_with_size(self, payload_size: usize) -> Change {
+        let kept = 16 + self.offsets.wire_len();
         let mut records = bald_cache_codec::Checksum::<0>::new(&[]);
+        records.reserve(payload_size.saturating_sub(kept));
         self.records(&mut records);
-        Change::Records { kept: 16 + self.offsets.wire_len(), records }
+        Change::Records { kept, records }
     }
 
     pub fn expand(self) -> Snapshot {
@@ -334,7 +341,7 @@ pub fn follow(path: &std::path::Path, before: OutputStamp, after: OutputStamp, r
         let stored = Stored::read(path)?;
         let mut snapshot = stored.view().filter(|snapshot| snapshot.output == before)?;
         snapshot.rename(renamed);
-        let change = snapshot.changed_files();
+        let change = snapshot.changed_files_with_size(stored.payload_size());
         stored.save(path, after, change)
     })();
     if followed.is_none() {
@@ -364,11 +371,6 @@ fn read_code(input: &mut Cursor<'_>) -> Option<Vec<CodeRecord>> {
     for _ in 0..count {
         let head = input.take(40)?;
         let word = |at: usize| Le::get_at::<u64>(head, at);
-        let place = match word(8) {
-            DEAD => Place::Dead,
-            FIXED => Place::Fixed,
-            at => Place::At(at),
-        };
         let count = usize::try_from(word(32)).ok()?;
         let bytes = input.take(count.checked_mul(8)?)?;
         let offsets = bytes
@@ -377,21 +379,18 @@ fn read_code(input: &mut Cursor<'_>) -> Option<Vec<CodeRecord>> {
             .iter()
             .map(|bytes| u32::try_from(u64::from_le_bytes(*bytes)).ok())
             .collect::<Option<Vec<_>>>()?;
-        result.push(CodeRecord {
-            chunk: ChunkRecord { content: word(0), place },
-            span: word(16),
-            relocations: word(24),
-            offsets,
-        });
+        result.push(CodeRecord { chunk: chunk(word(0), word(8)), span: word(16), relocations: word(24), offsets });
     }
     Some(result)
 }
 fn read_chunk(input: &mut Cursor<'_>) -> Option<ChunkRecord> {
-    let content = input.word()?;
-    let place = match input.word()? {
+    Some(chunk(input.word()?, input.word()?))
+}
+fn chunk(content: u64, at: u64) -> ChunkRecord {
+    let place = match at {
         DEAD => Place::Dead,
         FIXED => Place::Fixed,
         offset => Place::At(offset),
     };
-    Some(ChunkRecord { content, place })
+    ChunkRecord { content, place }
 }

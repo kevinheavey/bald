@@ -85,6 +85,56 @@ fn locate(file: &mut (impl Read + Seek), size: usize, known: impl Fn(&[u8]) -> b
     Some((code?, limit?))
 }
 
+/// Check the count and every length prefix leading up to the edit.
+/// Unchanged bodies need no bytes beyond those that shared a read with
+/// a length. Read the rest of CODE once the first body is located.
+fn suffix(file: &mut (impl Read + Seek), code: Section, first: usize) -> Option<(usize, u32, Vec<u8>)> {
+    let size = code.end - code.payload;
+    let mut data = vec![0; size.min(128 << 10)];
+    let mut base = code.payload;
+    file.seek(SeekFrom::Start(base as u64)).ok()?;
+    file.read_exact(&mut data).ok()?;
+    let mut at = 0;
+    let count = u32::try_from(uleb(&data, &mut at).ok()?).ok()?;
+    if count as usize > size - at || (at != uint_len(count) && data[..at] != bald_wasm_room::padded(count)) {
+        return None;
+    }
+    for skipped in 0..count {
+        // A length occupies at most five bytes. Refill at its start if
+        // it could cross the window, or the previous body ran past it.
+        if data.len().saturating_sub(at) < 5 && base + data.len() < code.end {
+            base += at;
+            data.truncate(code.end - base);
+            file.seek(SeekFrom::Start(base as u64)).ok()?;
+            file.read_exact(&mut data).ok()?;
+            at = 0;
+        }
+        let prefix = at;
+        let len = uleb(&data, &mut at).ok()?;
+        if base + at == first {
+            let start = base + prefix;
+            let remaining = count - skipped;
+            if remaining as usize > code.end - start {
+                return None;
+            }
+            let ready = data.len() - prefix;
+            data.copy_within(prefix.., 0);
+            data.resize(code.end - start, 0);
+            file.read_exact(&mut data[ready..]).ok()?;
+            return Some((start, remaining, data));
+        }
+        if at - prefix != uint_len(u32::try_from(len).ok()?) {
+            return None;
+        }
+        at = at.checked_add(len)?;
+        // The next length must start strictly before the edited body.
+        if at >= first - base {
+            return None;
+        }
+    }
+    None
+}
+
 /// Only for a final incremental link with no map, emitted relocation
 /// tables, fixed offsets or changed mapped addends. Check all old body
 /// boundaries before accepting the changes, including in the kept prefix.
@@ -105,47 +155,27 @@ pub fn plan(
     {
         return None;
     }
-    let mut data = vec![0; code.end - code.payload];
-    file.seek(SeekFrom::Start(code.payload as u64)).ok()?;
-    file.read_exact(&mut data).ok()?;
+    let (start, count, data) = suffix(file, code, first as usize)?;
     let mut at = 0;
-    let count = u32::try_from(uleb(&data, &mut at).ok()?).ok()?;
-    if count as usize > data.len() - at || (at != uint_len(count) && data[..at] != bald_wasm_room::padded(count)) {
-        return None;
-    }
-    let mut moved = Vec::new();
+    let mut moved = Vec::with_capacity(count as usize);
     let mut edits = bodies.iter().peekable();
-    let mut start = None;
-    let mut tail = Vec::new();
-    for i in 0..count {
-        let prefix = at;
+    let mut tail = Vec::with_capacity(data.len());
+    for _ in 0..count {
         let len = uleb(&data, &mut at).ok()?;
-        let old = (code.payload + at) as u64;
+        let old = (start + at) as u64;
         let bytes = data.get(at..at.checked_add(len)?)?;
         at += len;
-        if old < first {
-            if at - len - prefix != uint_len(u32::try_from(len).ok()?) {
-                return None;
-            }
-            continue;
-        }
-        let base = *start.get_or_insert_with(|| {
-            tail.reserve(data.len() - prefix);
-            moved.reserve((count - i) as usize);
-            code.payload + prefix
-        });
         let body = match edits.next_if(|&(&position, _)| position == old) {
             Some((_, body)) => body.as_slice(),
             None => bytes,
         };
         uint(&mut tail, u32::try_from(body.len()).ok()?);
-        moved.push((old, base.checked_add(tail.len())? as u64, body.len() as u64));
+        moved.push((old, start.checked_add(tail.len())? as u64, body.len() as u64));
         tail.extend_from_slice(body);
     }
     if at != data.len() || edits.next().is_some() {
         return None;
     }
-    let start = start?;
     let end = start.checked_add(tail.len())?;
     if limit.checked_sub(end)? != FRAMING + bald_wasm_room::code_room(end - code.start) {
         return None;

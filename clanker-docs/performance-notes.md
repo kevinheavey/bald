@@ -4,6 +4,30 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Reading the prefix of Wasm CODE in windows (2026-12-26)
+
+For the call argument edit below, debug ty has 98,713 bodies in 53 MB of
+CODE. The edit is near the end. Walk the unchanged length prefixes with
+a 128 KiB buffer, skipping over bodies that extend past it, and keep only
+the suffix to rewrite. The count, canonical lengths, edited boundaries
+and final CODE extent are still checked. Reserve space for the new file
+records from the previous snapshot's payload size less its retained bytes.
+
+Same files and method as below, eight workers, with the offset table
+improvements on both sides. Take medians over 32 pairs for process time
+and six separate pairs with GNU time for peak resident memory.
+
+| Wasm capture | Before (ms) | After (ms) | Before (MiB) | After (MiB) |
+| --- | ---: | ---: | ---: | ---: |
+| Debug ty | 47.23 | 42.42 | 251 | 186 |
+| Debug Ruff | 24.21 | 21.93 | 120 | 102 |
+| Release ty | 16.30 | 12.38 | 102 | 53 |
+
+With one worker the respective process times went from 96.83 to 91.78,
+55.19 to 51.50 and 17.00 to 13.28 ms. An edit near the beginning can
+still need almost all of CODE. An immediate edit that fits in place
+already bypasses this walk.
+
 ## Checking the Wasm offset table once per patch (2026-12-26)
 
 Debug ty has 2,885,545 function offset records in a 130,898,244-byte

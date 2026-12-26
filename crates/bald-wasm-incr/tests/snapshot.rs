@@ -30,11 +30,12 @@ fn updating_names_and_member_hashes_matches_reencoding_the_offset_table() {
             let next = OutputStamp::from_words([i as u64 + 2; 5]);
             let rename = [(state.files[0].path.clone(), name.to_owned())];
             let mut stored = Stored::read(&path).unwrap();
+            let size = stored.payload_size();
             let mut view = bald_test_support_par::par(|par| stored.view_for_patch(par)).unwrap();
             let content = 21 + i as u64;
             view.rename(&rename);
             view.files[0].members[0].content = content;
-            let update = view.changed_files();
+            let update = if i == 0 { view.changed_files() } else { view.changed_files_with_size(size) };
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             let previous = inode();
             stored.save(&path, next, update).unwrap();
