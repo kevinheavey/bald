@@ -1657,6 +1657,8 @@ still establish placement correspondence, geometry and serialized header evidenc
 
 [DriverRetainRoots](../verification/DriverRetainRoots.lean) follows implicit non-frame roots and resolved -u targets through kept pieces to base addresses. The static join still assumes Fits, Laid, matching merge stability and six other layout checks. [Examples](../verification/DriverRetainRootsExamples.lean) remove each root and erase each required base.
 
+[DriverDiagnosticRoom](../verification/aeneas/DriverDiagnosticRoom.lean) bounds serial GNU live diagnostic sites from decoded relocation counts and checks undefined prefix coverage against ranks. The 64-bit refusal corollary needs bounded file, global and per-file counts, faithful reads, a returning run and a live strong unresolved use under refusal policy. [Controls](../verification/aeneas/DriverDiagnosticRoomControls.lean) test stale, repeated and missing indices, truncated reads and weak uses. Upstream resolution, retries and the full driver clash implication remain open.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
