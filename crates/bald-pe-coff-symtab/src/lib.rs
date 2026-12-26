@@ -21,6 +21,7 @@ use bstr::BString;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::borrow::Cow;
+use std::ops::Range;
 
 type LinkerSymbol<'a> = (Cow<'a, [u8]>, u64, i16, u16);
 
@@ -186,18 +187,52 @@ fn symbols<'a>(par: &bald_par::Par, inputs: &'a Inputs<'_>, table: &mut Table<'_
     let mut aliases = FxHashSet::default();
     let claims =
         inputs.referenced_only.then(|| Claims::new(par, inputs.objects.iter().map(|object| object.symbols.len())));
-    let parts = (par.chunks(inputs.objects, OBJECTS_PER_PART).enumerate())
-        .map(|(part, objects)| {
-            let mut rows = Vec::new();
-            for oi in (part * OBJECTS_PER_PART..).take(objects.len()) {
-                match &claims {
-                    Some(claims) => lld_input(sections, oi, claims, &mut rows),
-                    None => gnu_input(sections, oi, &mut rows),
-                }
+    let gather = |oi, run, rows: &mut Vec<Row<'a>>| match &claims {
+        Some(claims) => lld_input(sections, oi, run, claims, rows),
+        None => gnu_input(sections, oi, run, rows),
+    };
+    // A single compiler object may contain the entire program. Share
+    // both the symbol lookups and Table's ordered write of the rows.
+    let parts = if inputs.objects.len() <= OBJECTS_PER_PART
+        && inputs.objects.iter().any(|o| o.symbols.len() >= 1 << 16)
+        && rayon::current_num_threads() > 1
+    {
+        let mut jobs = Vec::new();
+        for (oi, object) in inputs.objects.iter().enumerate() {
+            let mut first = 0;
+            while first < object.symbols.len() {
+                let end = object.symbols.run_end(first, 1 << 14);
+                jobs.push((oi, first..end));
+                first = end;
             }
-            rows
-        })
-        .collect();
+        }
+        par.into_iter(jobs)
+            .map(|(oi, run)| {
+                let mut rows = Vec::new();
+                // Reserve once for dense runs. Many inputs lose nearly
+                // all their records to collection or symbol filtering.
+                let middle = inputs.objects[oi].symbols.run_end(run.start, 128).min(run.end);
+                gather(oi, run.start..middle, &mut rows);
+                if middle < run.end {
+                    if rows.len() * 2 >= middle - run.start {
+                        rows.reserve_exact(run.end - middle);
+                    }
+                    gather(oi, middle..run.end, &mut rows);
+                }
+                rows
+            })
+            .collect()
+    } else {
+        (par.chunks(inputs.objects, OBJECTS_PER_PART).enumerate())
+            .map(|(part, objects)| {
+                let mut rows = Vec::new();
+                for oi in (part * OBJECTS_PER_PART..).take(objects.len()) {
+                    gather(oi, 0..inputs.objects[oi].symbols.len(), &mut rows);
+                }
+                rows
+            })
+            .collect()
+    };
     table.extend(par, parts, claims.as_ref(), &mut aliases);
     // These labels have one spelling and several addresses, unlike named
     // definitions below. Keep them outside name dedup and reference filters.
@@ -338,13 +373,13 @@ fn referenced<'a>(par: &bald_par::Par, inputs: &'a Inputs<'_>) -> FxHashSet<&'a 
 }
 
 /// GNU ld's rows for one input: its named definitions that are in the image.
-fn gnu_input<'a>(sections: &Sections<'a>, oi: usize, rows: &mut Vec<Row<'a>>) {
+fn gnu_input<'a>(sections: &Sections<'a>, oi: usize, run: Range<usize>, rows: &mut Vec<Row<'a>>) {
     let inputs = sections.0;
     let object = &inputs.objects[oi];
     let definition = inputs.definitions.of_object(object);
     let locals = inputs.local_rvas.object(oi, object, &inputs.placements[oi]);
-    let mut index = 0;
-    while index < object.symbols.len() {
+    let mut index = run.start;
+    while index < run.end {
         let symbol = &object.symbols.at(index);
         let at = index;
         index += 1 + usize::from(symbol.aux_count);
@@ -390,7 +425,7 @@ fn gnu_input<'a>(sections: &Sections<'a>, oi: usize, rows: &mut Vec<Row<'a>>) {
 /// LLD lists each resolved public at its first input occurrence. Native
 /// definitions use their source slot for linear deduplication; aliases and
 /// synthetic symbols use names because several aliases can share a source.
-fn lld_input<'a>(sections: &Sections<'a>, oi: usize, claims: &Claims, rows: &mut Vec<Row<'a>>) {
+fn lld_input<'a>(sections: &Sections<'a>, oi: usize, run: Range<usize>, claims: &Claims, rows: &mut Vec<Row<'a>>) {
     let inputs = sections.0;
     let object = &inputs.objects[oi];
     if object.name.starts_with("<auto-import") {
@@ -401,8 +436,8 @@ fn lld_input<'a>(sections: &Sections<'a>, oi: usize, claims: &Claims, rows: &mut
     let mut push = |name, value, section, kind, class, claim| {
         rows.push(Row { name, value, section, kind, class, claim });
     };
-    let mut index = 0;
-    while index < object.symbols.len() {
+    let mut index = run.start;
+    while index < run.end {
         let at = index;
         let symbol = &object.symbols.at(at);
         index += 1 + usize::from(symbol.aux_count);

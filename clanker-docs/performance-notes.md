@@ -4,6 +4,49 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## PE links with one large compiler object (2026-12-26)
+
+Lane's Windows [compile timings](https://lane.trisgram.com/measurements/)
+led to a separate test of Bald's PE linker. One large COFF file can
+leave two expensive passes on a single worker.
+
+- In the path without preassigned name IDs, the table initially holds
+  one entry for each distinct pending input definition. If its size
+  equals the number inserted, there are no duplicates. Skip looking
+  up every definition again. Still check collected definitions and
+  process other events in order.
+- COFF symbol emission normally groups 16 objects per job. With at most
+  16 objects, at least one table of 65,536 or more records and multiple
+  workers, divide the work into runs of 16,384 slots. Extend each run
+  over any auxiliary records of its last symbol. The existing ordered
+  join preserves claims, diagnostics and string offsets. Edited tables
+  lack an auxiliary bitmap and stay whole.
+- Reserving for every slot up front increased peak RSS by 26% on a
+  million local symbols with `-x`. Reserve for the rest only if at least
+  half the first 128 slots (through any auxiliary records) produce rows.
+
+Fresh x86-64 PE links on Linux, Ryzen 9 7950X3D, eight physical cores
+on one die, 32 interleaved pairs, warm inputs, `--no-fork`, `--stats`,
+`--no-incremental`, `BALD_CACHE=0`, GC and ICF off. Clang 18 at `-O0`
+for the MSVC target compiled 100,000 C functions and an entry point.
+The independent million-function objects have one text section with a
+relative jump in every other function. Median milliseconds through exit:
+
+| Input | Mode | Elapsed | CPU |
+| --- | --- | ---: | ---: |
+| Clang | LINK | 19.62 → 17.81 | 43.09 → 41.67 |
+| Clang | LINK /debug:dwarf | 27.74 → 21.37 | 53.94 → 55.59 |
+| Clang | GNU | 26.40 → 20.91 | 54.32 → 56.41 |
+| 128-byte globals | LINK | 218.65 → 183.45 | 601.30 → 570.34 |
+| 128-byte globals | GNU | 322.45 → 211.31 | 786.35 → 788.74 |
+| 16-byte locals | GNU | 76.23 → 58.76 | 148.74 → 177.27 |
+| 16-byte locals | GNU -x | 46.77 → 44.78 | 56.47 → 60.12 |
+
+Default LINK mode omits the symbol table and benefits from the first
+change alone. On short locals the extra workers traded CPU time for
+latency. Executables were byte-identical across the two builds. These
+are single-object tests without a PDB, independent of Lane's compiler.
+
 ## One large ELF symbol table (2026-12-26)
 
 [Lane's compiler measurements](https://lane.trisgram.com/measurements/)

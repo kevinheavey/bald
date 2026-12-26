@@ -64,6 +64,36 @@ fn common_symbols_are_allocated_not_undefined() {
 }
 
 #[test]
+fn one_large_object_preserves_coff_symbol_order_across_workers() {
+    use std::fmt::Write as _;
+
+    let Some(t) = P::with_tools() else { return };
+    let mut source = String::from(".text\n.globl entry\nentry: ret\n");
+    for i in 0..65_537 {
+        writeln!(source, ".globl exported_{i}\nexported_{i}:").unwrap();
+    }
+    let object = t.assemble("large", "x86_64-pc-windows-msvc", &source);
+    let output = t.path("large.exe");
+    for dwarf in [false, true] {
+        let link = |workers| {
+            let mut command = if dwarf {
+                let mut cmd = msvc(&t, "entry", &output);
+                cmd.arg("/debug:dwarf");
+                cmd
+            } else {
+                bald("entry", &output)
+            };
+            command.env("BALD_CACHE", "0").arg("--no-incremental");
+            run(command.arg(format!("--threads={workers}")).arg(&object));
+            std::fs::read(&output).unwrap()
+        };
+        let serial = link(1);
+        assert!(serial.windows(14).any(|s| s == b"exported_65536"));
+        assert!(serial == link(4), "COFF output changed with the worker count (dwarf={dwarf})");
+    }
+}
+
+#[test]
 fn duplicate_external_definitions_are_rejected_unless_allowed() {
     let Some(t) = P::with_tools() else { return };
     let first = t.cc("first.c", "int clash(void){return 1;}\n");
