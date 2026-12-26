@@ -1726,6 +1726,8 @@ still establish placement correspondence, geometry and serialized header evidenc
 
 [DriverBindingOffers](../verification/aeneas/DriverBindingOffersHome.lean) supplies the definitions row from Whole, direct unedited inputs, global provenance, slot and label agreement, GNU naming, both decodes and unique surviving strong regular candidates. [Controls](../verification/aeneas/DriverBindingOffersCases.lean) vary spelling, provider and owner and test weak, absent and repeated rows. Production runs, archives, weak and missing resolution, duplicate refusal and other Fits fields remain open.
 
+[DriverFieldTransfer](../verification/aeneas/DriverFieldTransferSection.lean) carries one ordinary PC32 row through the translated x86 writer to the opened field given settled input, ordinary lookup, bounded share, signed reach, publication, target and loader facts. [Controls](../verification/aeneas/DriverFieldTransferControls.lean) test share bounds, displacement and stale bytes. The reference witness models empty deletion. Later writes, production scanning and slot assignment remain open.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
