@@ -2,21 +2,15 @@
 //! bindings stay fixed; only file offsets move. No input is relinked here.
 use bald_relink_reason::{Decline, Kind};
 use bald_wasm_binary::binary::uint;
+use bald_wasm_incr_reframe::tail::uleb;
 use bald_wasm_incr_snapshot::{MemberKind, Place, Snapshot};
 use std::collections::BTreeMap;
 use std::io::{Read as _, Seek as _, SeekFrom};
 
-fn uleb(bytes: &[u8], at: &mut usize) -> Result<usize, String> {
-    let mut value = 0u64;
-    for shift in (0..35).step_by(7) {
-        let byte = *bytes.get(*at).ok_or("truncated Wasm framing")?;
-        *at += 1;
-        value |= u64::from(byte & 0x7f) << shift;
-        if byte & 0x80 == 0 {
-            return usize::try_from(value).map_err(|_| "Wasm size overflow".into());
-        }
-    }
-    Err("invalid Wasm framing".into())
+pub(super) fn known(name: &[u8], customs: &[u64]) -> bool {
+    matches!(name, b"name" | b"producers" | b"target_features" | b"build_id")
+        || name == bald_wasm_room::NAME.as_bytes()
+        || customs.binary_search(&bald_input_fingerprint::probe_hash(name)).is_ok()
 }
 
 pub struct Reflow {
@@ -63,11 +57,7 @@ pub fn finish(
             // These sections contain code/file positions. Unknown custom
             // sections are opaque too: their absence of addresses is unproven.
             // Room for a re-placing patch (`bald_wasm_room`) holds only zeros.
-            if !matches!(name, b"name" | b"producers" | b"target_features" | b"build_id")
-                && name != bald_wasm_room::NAME.as_bytes()
-                && !(opts.emit_relocs || opts.relocatable())
-                && snapshot.customs.binary_search(&bald_input_fingerprint::probe_hash(name)).is_err()
-            {
+            if !(opts.emit_relocs || opts.relocatable() || known(name, &snapshot.customs)) {
                 return Err(Decline::new(Kind::Capability, "CODE resizing needs rewritten custom-section addresses"));
             }
         } else if id == 10 && code.replace((start, at, end)).is_some() {

@@ -91,6 +91,21 @@ impl<'a> Encoded<'a> {
             .map(move |(i, row)| (start + i, reference(row).expect("validated function offset")))
     }
 
+    /// Last target in the checked, sorted table.
+    pub fn last_body(self) -> Option<u64> {
+        self.0.last().map(body)
+    }
+
+    /// Whether no field intersects these bytes. A partial link's
+    /// references have no field.
+    pub fn fields_outside(self, range: std::ops::Range<u64>) -> bool {
+        self.0.iter().all(|row| {
+            let at = u64::from_le_bytes(row[..8].try_into().unwrap());
+            let width = u64::from_le_bytes(row[32..].try_into().unwrap());
+            at >= range.end || at.saturating_add(width) <= range.start
+        })
+    }
+
     pub fn expand(self) -> Vec<Reference> {
         self.0.iter().map(|row| reference(row).expect("validated function offset")).collect()
     }
@@ -179,7 +194,25 @@ pub fn binder_partial<'ctx, 'data>(
 
 #[cfg(test)]
 mod tests {
-    use super::Reference;
+    use super::{Encoded, Reference};
+
+    #[test]
+    fn encoded_fields_include_their_full_width_and_allow_delta_only_rows() {
+        let empty = Encoded::parse(&[]).unwrap();
+        assert_eq!(empty.last_body(), None);
+        assert!(empty.fields_outside(0..100));
+        let rows = [[16, 10, 0, 0, 4], [u64::MAX, 10, 0, 0, 0], [64, 13, 0, 0, 8]]
+            .map(|words| *words.map(u64::to_le_bytes).as_flattened().first_chunk::<40>().unwrap());
+        let offsets = Encoded::parse(&rows).unwrap();
+        assert_eq!(offsets.last_body(), Some(13));
+        for range in [0..16, 20..64, 72..u64::MAX] {
+            assert!(offsets.fields_outside(range));
+        }
+        for range in [0..17, 19..64, 20..65, 71..100] {
+            assert!(!offsets.fields_outside(range));
+        }
+    }
+
     #[test]
     fn only_fields_emit_and_delta_only_has_a_canonical_encoding() {
         assert_eq!(size_of::<Reference>(), size_of::<(u64, u64, i64, i64, i64, u8)>());

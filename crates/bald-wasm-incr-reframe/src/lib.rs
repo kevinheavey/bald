@@ -1,6 +1,7 @@
 //! Reframe retained Wasm sections and emitted relocations without resolving
 //! symbols or relocating unchanged bodies again.
 mod room;
+pub mod tail;
 mod targets;
 use anyhow::{Context as _, Result, ensure};
 use bald_wasm_binary::binary::{Reader, name, section};

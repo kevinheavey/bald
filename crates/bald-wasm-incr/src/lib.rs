@@ -88,7 +88,28 @@ pub fn patch<T>(
     let old_output = snapshot.output;
     let Patch { reframe, deltas, member_changed, members, mut output, .. } = patch;
     let before = bald_input_cache_io::stat_path(&opts.module.output).map(|(_, id)| (id.size, id.mtime_ns));
-    let (reframed, next) = if reframe || !deltas.is_empty() {
+    let tail = if reframe && opts.reserves_room() && map.is_none() && !snapshot.code_offsets && deltas.is_empty() {
+        bald_wasm_incr_reframe::tail::plan(&mut &file, identity.identity.size, &bodies, snapshot.offsets, |name| {
+            reflow::known(name, &snapshot.customs)
+        })
+    } else {
+        None
+    };
+    let (reframed, next) = if let Some(tail) = tail {
+        for member in snapshot.files.iter_mut().flat_map(|f| &mut f.members) {
+            let MemberKind::Linked(object) = &mut member.kind else { continue };
+            for code in &mut object.code {
+                if let Place::At(at) = &mut code.chunk.place
+                    && let Some(next) = tail.moved(*at)
+                {
+                    (*at, code.span) = next;
+                }
+            }
+        }
+        writes.extend(tail.writes);
+        snapshot.rename(renamed);
+        (reflow::Reflow { size: identity.identity.size, map: None }, Some(snapshot.changed_files()))
+    } else if reframe || !deltas.is_empty() {
         let mut snapshot = snapshot.expand();
         for (i, delta) in deltas {
             snapshot.offsets[i].delta = delta;
