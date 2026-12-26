@@ -217,7 +217,7 @@ FilledSlots	input-parse	input-storage:src/lib.rs	slot.write(make(index)?);	slot.
 EarlyLocal	input-parse	input-parse-tables:src/lib.rs	(i >= self.first_global && local	(i + 1 >= self.first_global && local	[some false, some true]	[some true, some true]	ParseSymbolErrors	check_refuses
 LastMember	input-parse	input-parse-groups:src/lib.rs	as usize >= sections - 1	as usize >= sections - 2	some false	some true	GroupErrors	missing_yes
 CachedRow	input-parse	input-parse-groups:src/lib.rs	rows.get(n).copied()	rows.get(n / 2).copied()	some (some 2)	some (some 1)	GroupRead	group_same
-SlimMarker	input-parse	src/lib.rs	        && has_lto	        && !has_lto	some true	none	ParseSlim	slim_refuses
+SlimMarker	input-parse	src/lib.rs	        && has_lto	        && !has_lto	some true	some false	ParseSlim	slim_refuses
 MissingSignature	input-parse	input-parse-groups:src/lib.rs	if index >= symbols.symbols.len()	if index > symbols.symbols.len()	some false	none	ReturnsGroups	signature_returns
 MemberBits	input-parse	input-groups:src/lib.rs	sections.len().div_ceil(64)]	sections.len() / 64]	some [5]	none	ReturnsMembers	group_bytes_ok
 TableOf	input-parse	input-relocations:src/lib.rs	&self.tables[slot as usize - 1]	&self.tables[0]	[some 0, some 3, some 1]	[some 0, some 1, some 1]	ReaderSlots	reader_ok
