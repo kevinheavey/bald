@@ -38,7 +38,8 @@ def item(source, signature):
     if source.count("\n" + signature) != 1:
         raise ValueError(f"missing or ambiguous Rust item {signature}")
     start = source.index("\n" + signature) + 1
-    return source[start:source.index("\n}", start) + 2] + "\n"
+    end = "\n" + signature[:len(signature) - len(signature.lstrip())] + "}"
+    return source[start:source.index(end, start) + len(end)] + "\n"
 
 
 def section(source, start, end):
@@ -59,7 +60,11 @@ def project(edit=None):
     # Keep the original cutover and all three map queries. The two
     # adapters give Charon concrete roots for the private search and
     # its caller without also extracting the rest of the linker.
-    offsets = section(read("reframe"), "use std::collections::BTreeMap;", "struct Input<'a>")
+    # Other Layout methods, such as patch_offsets, call the linker.
+    reframe = read("reframe")
+    offsets = section(reframe, "use std::collections::BTreeMap;", "impl Layout {")
+    offsets += "impl Layout {\n" + item(reframe, "    pub fn offset(") + "\n"
+    offsets += section(reframe, "    #[inline(always)]\n    fn field(", "struct Input<'a>")
     offsets += """pub fn offset(m: &Layout, at: OldOffset) -> Option<NewOffset> { m.offset(at) }
 pub fn select(sections: &[Section], at: OldOffset) -> Option<&Section> { large_section(sections,at) }
 """

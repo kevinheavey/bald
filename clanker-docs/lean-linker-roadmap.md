@@ -1232,6 +1232,8 @@ The shared setup is done. [aeneas.md](aeneas.md#crates-against-the-reference-lin
 lists each format's catalog, how to import the reference's definitions, and the
 lemmas on byte arrays, little-endian fields and LEB128 numbers. `scripts/setup-aeneas.sh`
 [builds the fork](aeneas.md#building-the-tools-in-a-cloud-session) in a cloud session.
+On the [saved bald image](aeneas.md#saved-bald-cloud-image), use `scripts/setup-aeneas.sh --cloud`.
+It builds the pinned tools for streams 80 and 121 without an Actions artifact or a hosted Mathlib cache.
 
 **Stream 56** is finished. [Its theorems](aeneas.md#crates-against-the-reference-linkers) cover value,
 table and memory types, the merged type table, and the contents of every section that

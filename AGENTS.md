@@ -1,6 +1,12 @@
 Keep raw logs, profiles, archives and other bulk output out of Git, and do not split archives to fit.
 
-Before committing, run `scripts/check-crate-size.py`, `scripts/check-wildcard-imports.py`, `scripts/check-path-attributes.py`, `scripts/check-include-macros.py`, `scripts/check-env-reads.py`, `scripts/check-pub-use.py`, `scripts/check-rayon-in-once.py`, `scripts/check-publish-deps.py`, `scripts/check-git-size.py`, `scripts/check-lockfiles.py`, `scripts/check-format.py`, `scripts/check-kani-plan.sh`, `scripts/check-kani-compile.py` and `cargo clippy --release --workspace --all-targets` (it must finish without warnings; it also compiles every test target). `scripts/check-before-commit.sh` runs all of them.
+Before committing, use the following checks, including after rebasing or resolving conflicts. These rules supersede older handoff instructions.
+
+- Workers run `scripts/check-before-commit.sh` and tests for the change. The full run includes warning-free release Clippy for all workspace targets, proof probes and the Kani compile check.
+- Workers changing only Lean sources under `verification/` may stage the changes and run `scripts/check-before-commit.sh --lean-only` plus verification of the affected Lean modules. Mixed changes require the full run.
+- Topic and main publishers integrating checked branches run `scripts/check-before-commit.sh --quick` on the combined tree plus relevant focused tests and affected Lean verification. Run the worker checks for new work of your own.
+
+All modes keep the repository and formatting checks. Scheduled Linux workspace CI repeats the release checks on integrated changes.
 
 New workspace members need `[lints] workspace = true`.
 
