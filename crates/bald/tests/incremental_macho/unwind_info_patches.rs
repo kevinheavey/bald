@@ -1,4 +1,3 @@
-#![cfg(unix)]
 use bald_test_support_macho::image::{section, symbol_table};
 use bald_test_support_macho::macho::{Md, assert_success, have_tools, objdump};
 use std::path::Path;

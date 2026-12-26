@@ -1,7 +1,8 @@
-#![cfg(unix)]
+#![cfg(any(unix, windows))]
 use bald_fast_relink_plan::{ChangedInput, ForeignChanges};
 use bald_input_fingerprint::UNKNOWN_CONTENT_HASH;
 use bald_input_load::InputContext;
+use bald_macho_incr_image::image::read_exact_at;
 use bald_macho_input::MachoObject;
 use bald_macho_patch_pages::{EarlyBody, OutputImage, Pages, Prepared, Signed};
 use bald_macho_patch_saved::{Edit, Saved};
@@ -12,7 +13,6 @@ use bald_macho_patch_snapshot::loading::Loading;
 use bald_macho_patch_snapshot::record::{member_name, selection_digest};
 use bald_macho_patch_snapshot::{DebugName, FileRecord, MemberRecord, ObjectRecord, Snapshot, path_beside};
 use rayon::prelude::*;
-use std::os::unix::fs::FileExt as _;
 use std::path::Path;
 
 /// Old and new names.
@@ -404,9 +404,9 @@ pub fn debug_map_names(output: &Path, renamed: &[(String, String)]) -> bool {
         let file = std::fs::File::open(output).ok()?;
         let (symoff, nsyms, stroff, strsize) = OutputImage::read(&file)?.symtab;
         let mut symbols = vec![0u8; nsyms.checked_mul(16)?];
-        file.read_exact_at(&mut symbols, symoff as u64).ok()?;
+        read_exact_at(&file, &mut symbols, symoff as u64).ok()?;
         let mut strings = vec![0u8; strsize];
-        file.read_exact_at(&mut strings, stroff as u64).ok()?;
+        read_exact_at(&file, &mut strings, stroff as u64).ok()?;
         let mut resolver = bald_macho_debug::OsoPathResolver::default();
         let old: rustc_hash::FxHashSet<Vec<u8>> = (renamed.iter())
             .flat_map(|(old, _)| {
@@ -475,7 +475,7 @@ fn rename_debug_map(
     // patches of this image's successors read only names a rename may change.
     if index.image != image.uuid {
         let mut symbols = vec![0u8; nsyms * 16];
-        file.read_exact_at(&mut symbols, symoff as u64)
+        read_exact_at(file, &mut symbols, symoff as u64)
             .map_err(|_| String::from("the output's symbol table cannot be read"))?;
         index.names =
             bald_macho_patch_snapshot::debug_names::find(&symbols, stroff, end, |at, end| name_at(pages, at, end))

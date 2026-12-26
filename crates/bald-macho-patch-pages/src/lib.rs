@@ -1,11 +1,11 @@
 //! The signed output image a Mach-O patch rewrites in place: its header
 //! fields, the pages the patch touches, and re-signing them with the UUID a
 //! full link would derive.
-#![cfg(unix)]
+#![cfg(any(unix, windows))]
+use bald_macho_incr_image::image::read_exact_at;
 use bald_macho_incr_image::overlay::Overlay;
 use std::borrow::Cow;
 use std::fs::File;
-use std::os::unix::fs::FileExt as _;
 
 const PAGE: usize = 1 << bald_macho_types::CS_PAGE_SIZE_LOG2;
 
@@ -57,13 +57,13 @@ impl OutputImage {
         const LC_UUID: usize = 0x1b;
         const LC_CODE_SIGNATURE: usize = 0x1d;
         let mut head = vec![0; 32];
-        file.read_exact_at(&mut head, 0).ok()?;
+        read_exact_at(file, &mut head, 0).ok()?;
         if u32_le(&head, 0)? != bald_macho_types::MH_MAGIC_64 as usize {
             return None;
         }
         let commands_size = u32_le(&head, 20)?;
         head.resize(32 + commands_size, 0);
-        file.read_exact_at(&mut head[32..], 32).ok()?;
+        read_exact_at(file, &mut head[32..], 32).ok()?;
         let (mut uuid_field, mut symtab, mut signature) = (None, None, None);
         let header: bald_macho_types::MachHeader64 = bald_binary_read::pod(&head, 0)?;
         for (at, command, _) in bald_macho_read::command_iter(&head, &header).ok()? {
@@ -96,13 +96,13 @@ impl OutputImage {
         };
         // One SuperBlob holding one CodeDirectory, as bald signs.
         let mut blob = [0u8; 20];
-        file.read_exact_at(&mut blob, code_limit as u64).ok()?;
+        read_exact_at(file, &mut blob, code_limit as u64).ok()?;
         if u32_be::<0>(&blob)? != 0xfade_0cc0 || u32_be::<12>(&blob)? != 0 {
             return None;
         }
         let directory = code_limit + u32_be::<16>(&blob)?;
         let mut header = [0u8; 40];
-        file.read_exact_at(&mut header, directory as u64).ok()?;
+        read_exact_at(file, &mut header, directory as u64).ok()?;
         let sha256_pages = header[36] == 32 && header[37] == 2 && header[39] as usize == PAGE.trailing_zeros() as usize;
         if u32_be::<0>(&header)? != 0xfade_0c02
             || u32_be::<24>(&header)? != 0
@@ -173,7 +173,7 @@ impl<'a, 'input> Pages<'a, 'input> {
         let unsigned = image.slots_at == 0;
         let mut slots = if unsigned { Vec::new() } else { vec![0u8; image.slots.checked_mul(32)?] };
         if !unsigned {
-            self.overlay.file().read_exact_at(&mut slots, image.slots_at as u64).ok()?;
+            read_exact_at(self.overlay.file(), &mut slots, image.slots_at as u64).ok()?;
         }
         let original: &[[u8; 32]] = slots.as_chunks::<32>().0;
         let mut hashes = if unsigned { std::mem::take(cached) } else { original.to_vec() };

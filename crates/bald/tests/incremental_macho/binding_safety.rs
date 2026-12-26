@@ -1,4 +1,3 @@
-#![cfg(unix)]
 use bald_test_support_base::bald_executable;
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_host_tools::skip_unless;

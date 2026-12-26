@@ -84,7 +84,7 @@ pub(crate) fn commit(
             let replacement = if dense {
                 bald_output_io::fresh_signed_patch(request.output, request.transaction).map(Some)
             } else {
-                crate::stage::stage(request.output, &file, (request.transaction, None), request.cache.cache_path())
+                crate::stage::stage(request.output, &file, (request.transaction, None), request.cache)
             }
             .map_err(|error| format!("the output cannot be staged: {error}"))?;
             (replacement, None)

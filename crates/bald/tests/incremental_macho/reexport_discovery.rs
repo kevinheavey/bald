@@ -1,5 +1,4 @@
 // Mach-O patch links are recorded on Unix only (bald_macho_driver: record_patch).
-#![cfg(unix)]
 
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_incremental::{checked, compile_asm, fixture, link};

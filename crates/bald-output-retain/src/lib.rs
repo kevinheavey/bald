@@ -188,6 +188,13 @@ fn keep_after<const LINKS: bool>(
     {
         return;
     }
+    // A patch leaves the hard link in place. Remade, it would move the change
+    // time again, and the note below holds one move.
+    let file = |path: &Path| bald_input_cache_io::stat_path(path).map(|(_, id)| (id.device, id.inode));
+    if cfg!(windows) && file(kept).is_some_and(|id| file(output) == Some(id)) {
+        bald_output_rename::remove_aside(kept);
+        return;
+    }
     let stamp_at = stamp_path(kept);
     bald_input_cache_io::spare_note::noting_kept(output, kept, || {
         let _ = std::fs::remove_file(&stamp_at);
@@ -204,7 +211,7 @@ fn keep_after<const LINKS: bool>(
         #[cfg(not(target_os = "linux"))]
         let refreshed = false;
         let copied = refreshed || {
-            discard(kept);
+            bald_output_rename::discard(kept);
             clone_sealed(par, output, kept, seal, unwritten, LINKS, lease)
         };
         if copied
@@ -416,25 +423,7 @@ pub fn forget(cache: &Path) {
     #[cfg(target_os = "linux")]
     bald_retained_build_id::forget(&kept);
     let _ = std::fs::remove_file(stamp_path(&kept));
-    discard(&kept);
-}
-
-/// Remove a kept copy, or move it aside. Windows refuses to delete the last
-/// name of a program that runs, which the copy is once Cargo has deleted the
-/// others, but lets it be renamed; left there, it would stand in the way of
-/// the next copy. The file aside goes once a later link can delete it.
-fn discard(kept: &Path) {
-    #[cfg(windows)]
-    {
-        let mut aside = kept.as_os_str().to_owned();
-        aside.push(".old");
-        let _ = std::fs::remove_file(&aside);
-        if std::fs::remove_file(kept).is_err() {
-            let _ = std::fs::rename(kept, &aside);
-        }
-    }
-    #[cfg(not(windows))]
-    let _ = std::fs::remove_file(kept);
+    bald_output_rename::discard(&kept);
 }
 
 /// Keep a copy of a side output, such as a PDB, beside `cache` under `suffix`.

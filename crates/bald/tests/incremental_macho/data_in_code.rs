@@ -1,5 +1,4 @@
 // Mach-O patch links are recorded on Unix only (bald_macho_driver: record_patch).
-#![cfg(unix)]
 use bald_test_support_incremental::{cache, checked, linked_output, scratch_output};
 use std::path::Path;
 fn link(dir: &Path, arm: bool, fresh: bool) -> String {

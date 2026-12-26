@@ -168,5 +168,5 @@ fn read_head(output: &Path) -> Option<Vec<u8>> {
     Some(head)
 }
 
-#[cfg(all(test, unix))]
+#[cfg(all(test, any(unix, windows)))]
 mod tests;

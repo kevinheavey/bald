@@ -316,7 +316,7 @@ impl OutputImage {
 pub fn read_ahead(_file: &std::fs::File, _ranges: &[(u64, u64)]) {}
 
 #[cfg(unix)]
-pub(crate) fn read_exact_at(file: &File, bytes: &mut [u8], at: u64) -> std::io::Result<()> {
+pub fn read_exact_at(file: &File, bytes: &mut [u8], at: u64) -> std::io::Result<()> {
     use std::os::unix::fs::FileExt as _;
     file.read_exact_at(bytes, at)
 }

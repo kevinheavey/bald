@@ -80,7 +80,6 @@ fn replaced_units_may_drop_a_demand_an_archive_member_still_makes() {
         std::fs::remove_file(&last).unwrap();
         let extra = (step % 2 == 1).then_some(&extra);
         let log = link(&next, extra, false);
-        let patches = patches && bald_test_support_incremental::PATCHES_MACHO;
         assert_eq!(log.contains("patch-link:"), patches, "{step}: {log}");
         link(&next, extra, true);
         assert_eq!(defines(&t, "out"), defines(&t, "fresh/out"), "{step}: {log}");

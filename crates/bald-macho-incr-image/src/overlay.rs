@@ -290,6 +290,15 @@ impl<'f, 'i, const LINKEDIT: bool> Overlay<'f, 'i, LINKEDIT> {
         self.mapped.clone()
     }
 
+    /// Let go of the old file's map, once nothing is left to read, and of the
+    /// pages that hold what it does. Windows does not shorten a mapped file, as
+    /// a patch does after it wrote the last page whole.
+    pub fn unmap(&mut self) {
+        let pages = std::mem::take(&mut self.pages);
+        self.pages = pages.into_iter().filter(|(index, page)| self.is_changed(*index, page)).collect();
+        self.mapped = None;
+    }
+
     /// Whether the patch has loaded no page of the `len` bytes at `at`,
     /// which the old file's map then holds as the patch leaves them.
     pub fn untouched(&self, at: u64, len: usize) -> bool {

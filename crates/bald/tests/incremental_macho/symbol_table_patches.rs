@@ -1,4 +1,3 @@
-#![cfg(unix)]
 use bald_test_support_macho::image::{Symbol, symbol_table};
 use bald_test_support_macho::macho::{Md, have_tools};
 

@@ -1,5 +1,3 @@
-#![cfg(unix)]
-
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_drivers::{CheckedCommand, command_in};
 use bald_test_support_incremental::{cache, checked, compile_asm, fixture, link};

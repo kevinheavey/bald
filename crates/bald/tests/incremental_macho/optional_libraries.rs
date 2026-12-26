@@ -1,4 +1,3 @@
-#![cfg(unix)]
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_macho::macho::{Md, Sdk, objdump};
 

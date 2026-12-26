@@ -1,5 +1,3 @@
-#![cfg(unix)]
-
 use bald_test_support_drivers::command_in;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_macho::image::section;

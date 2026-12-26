@@ -53,7 +53,7 @@ impl<'s> Names<'_, 's> {
                 range.filter(|&(at, len)| at.checked_add(len).is_some_and(|end| end <= bytes.len()))
             {
                 let mut buffer = vec![0u8; len];
-                let _ = std::os::unix::fs::FileExt::read_exact_at(file, &mut buffer, at as u64);
+                let _ = bald_macho_incr_image::image::read_exact_at(file, &mut buffer, at as u64);
             }
         };
         read(ObjectNames::records(bytes));

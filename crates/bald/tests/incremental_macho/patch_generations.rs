@@ -1,11 +1,9 @@
-#![cfg(unix)]
 use bald_test_support_drivers::command_in;
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_incremental::checked;
 use bald_test_support_macho::image::{read_at_vmaddr, symbol_table};
 use bald_test_support_macho::macho::have_arm64_clang;
 use std::path::Path;
-use std::process::Command;
 
 fn compile(dir: &Path, output: &Path, source: &str) {
     std::fs::write(dir.join("source.s"), source).unwrap();
@@ -68,6 +66,8 @@ fn a_stale_archive_snapshot_cannot_skip_a_reverted_member() {
         assert_eq!(instruction(&dir.join("out"), "_value"), 0x5280_0000 | (n << 5));
     }
 }
+// A path with a drive letter has no place under a root.
+#[cfg(unix)]
 #[test]
 fn revived_objects_and_archive_members_are_read_through_chroot() {
     skip_unless!(have_arm64_clang(), "skipping: no arm64 Mach-O clang");
@@ -86,9 +86,9 @@ fn revived_objects_and_archive_members_are_read_through_chroot() {
         let input = if archived {
             // Whole-archive loading records the stripped definer for later revival.
             let archive = dir.join("helper.a");
-            checked(Command::new("llvm-ar").args(["rcs"]).arg(&archive).arg(&host));
+            checked(std::process::Command::new("llvm-ar").args(["rcs"]).arg(&archive).arg(&host));
             let rooted_archive = root.join(archive.strip_prefix("/").unwrap());
-            checked(Command::new("llvm-ar").args(["rcs"]).arg(&rooted_archive).arg(&rooted));
+            checked(std::process::Command::new("llvm-ar").args(["rcs"]).arg(&rooted_archive).arg(&rooted));
             archive
         } else {
             host

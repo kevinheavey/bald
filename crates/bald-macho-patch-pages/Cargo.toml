@@ -8,7 +8,7 @@ version = "2.0.0"
 edition.workspace = true
 rust-version.workspace = true
 
-[target.'cfg(unix)'.dependencies]
+[target.'cfg(any(unix, windows))'.dependencies]
 bald-par.workspace = true
 bald-binary-read.workspace = true
 bald-execution.workspace = true
@@ -24,7 +24,7 @@ rayon.workspace = true
 [dev-dependencies]
 bald-test-support-par.workspace = true
 
-[target.'cfg(unix)'.dev-dependencies]
+[target.'cfg(any(unix, windows))'.dev-dependencies]
 tempfile.workspace = true
 
 [lints]

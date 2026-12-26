@@ -1,4 +1,3 @@
-#![cfg(unix)]
 use bald_test_support_base::bald_executable;
 use bald_test_support_macho::lld_pairs::{Image, LldPairs};
 use bald_test_support_macho::macho::have_tools;

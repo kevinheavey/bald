@@ -95,3 +95,32 @@ pub fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
     #[cfg(not(windows))]
     std::fs::rename(from, to)
 }
+
+/// Where [`discard`] puts a copy that it cannot delete.
+#[cfg(windows)]
+fn aside(kept: &Path) -> PathBuf {
+    let mut aside = kept.as_os_str().to_owned();
+    aside.push(".old");
+    PathBuf::from(aside)
+}
+
+/// Delete the file that an earlier [`discard`] moved aside, if it can be by now.
+pub fn remove_aside(kept: &Path) {
+    #[cfg(windows)]
+    let _ = std::fs::remove_file(aside(kept));
+    #[cfg(not(windows))]
+    let _ = kept;
+}
+
+/// Remove a kept copy of an output, or move it aside. Windows refuses to delete
+/// the last name of a program that runs, which the copy is once Cargo has deleted
+/// the others, but lets it be renamed; left there, it would stand in the way of
+/// the next copy. The file aside goes once a later link can delete it.
+pub fn discard(kept: &Path) {
+    remove_aside(kept);
+    let _removed = std::fs::remove_file(kept);
+    #[cfg(windows)]
+    if _removed.is_err() {
+        let _ = std::fs::rename(kept, aside(kept));
+    }
+}

@@ -54,11 +54,11 @@ fn retaining_notes_the_change_time_its_hard_link_moves() {
     let after = stat_output(&output).unwrap();
     assert_ne!(after.change_ns, before.change_ns, "the retained hard link moved the change time");
     assert!(moved_by_spare(&cache, recorded, &after));
-    // Retaining again remakes the link: the note follows the latest record.
-    let recorded = record(&after);
+    // The copy already names the file: retained again, it moves nothing.
     tick();
     bald_test_support_par::par(|par| retain(par, &output, &cache));
     let again = stat_output(&output).unwrap();
+    assert_eq!(record(&again), record(&after));
     assert!(moved_by_spare(&cache, recorded, &again));
     // A rewrite of the same size that restores the last-write time.
     let modified = again.metadata.modified().unwrap();

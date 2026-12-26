@@ -10,7 +10,7 @@ use bald_macho_patch_snapshot::fingerprint::structure;
 use bald_macho_patch_snapshot::record::PatchSource;
 use bald_macho_patch_snapshot::{MemberKind, Snapshot, path_beside};
 use bald_macho_types::{CPU_TYPE_ARM64, LC_UUID, MH_EXECUTE, MH_MAGIC_64, MH_OBJECT};
-use std::os::unix::fs::FileExt as _;
+use std::io::Write as _;
 
 #[test]
 fn stable_snapshots_keep_linked_bytes_when_the_original_path_is_rewritten() {
@@ -59,8 +59,8 @@ fn stable_snapshots_keep_linked_bytes_when_the_original_path_is_rewritten() {
         record_after_link(&context, vec![input.clone()], vec![Some(0)], source, output, Some(uuid));
         let mut replacement = original.clone();
         Le::put_at(&mut replacement, 24, 1u32);
-        let file = std::fs::File::options().write(true).open(&input).unwrap();
-        file.write_all_at(&replacement, 0).unwrap();
+        let mut file = std::fs::File::options().write(true).open(&input).unwrap();
+        file.write_all(&replacement).unwrap();
         file.set_modified(metadata.modified().unwrap() + std::time::Duration::from_secs(1)).unwrap();
         bald_test_support_par::par(|par| context.run_before_cache(par));
         let path = path_beside(&cache);

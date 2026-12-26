@@ -1,5 +1,4 @@
 // Mach-O patch links are recorded on Unix only (bald_macho_driver: record_patch).
-#![cfg(unix)]
 //! A static executable has no loader: no fixups, no dynamic symbol table
 //! and no data-in-code table. A patch keeps it so, and its pointers hold
 //! their targets' addresses as a full link writes them.

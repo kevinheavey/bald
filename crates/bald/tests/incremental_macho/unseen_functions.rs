@@ -1,7 +1,6 @@
 //! Relinks of `-dead_strip` executables that lose the last use of a function
 //! with a Rust name. An executable does not export those, so no other image
 //! can tell whether it holds one that nothing calls.
-#![cfg(unix)]
 
 use bald_test_support_macho::image::symbol_table;
 use bald_test_support_macho::macho::{Sdk, objdump};

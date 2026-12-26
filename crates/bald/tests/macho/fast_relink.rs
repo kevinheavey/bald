@@ -1,7 +1,5 @@
 //! Scratch links use the same file name as the relink: the ad-hoc signature
 //! names the file.
-// Mach-O patches are Unix-only (bald-macho-patch-proof).
-#![cfg(unix)]
 
 use bald_binary_read::endian::{ByteOrder, Le};
 #[cfg(unix)]
@@ -3365,6 +3363,7 @@ struct Moved {
     p: Project,
     main: PathBuf,
     f1: PathBuf,
+    #[cfg(unix)]
     f2: PathBuf,
     other: PathBuf,
 }
@@ -3374,9 +3373,17 @@ impl Moved {
         let p = Project::new()?;
         let main = p.object("main.c", CALL_F);
         let f1 = p.object("f1.c", "int f(int x) { return x + 1; }\n");
+        #[cfg(unix)]
         let f2 = p.object("f2.c", "int f(int x) { return x + 2; }\n");
         let other = p.object("g.c", "int g(int x) { return x; }\n");
-        Some(Self { p, main, f1, f2, other })
+        Some(Self {
+            p,
+            main,
+            f1,
+            #[cfg(unix)]
+            f2,
+            other,
+        })
     }
 }
 
@@ -3384,6 +3391,8 @@ fn os(path: &Path) -> std::ffi::OsString {
     path.as_os_str().to_owned()
 }
 
+/// A path with a drive letter has no copy in an SDK.
+#[cfg(unix)]
 #[test]
 fn an_sdk_copy_of_a_search_directory_appearing_does_not_null_link() {
     let Some(Moved { p, main, f1, f2, .. }) = Moved::new() else { return };
@@ -3404,6 +3413,7 @@ fn an_sdk_copy_of_a_search_directory_appearing_does_not_null_link() {
     assert!(!cached_agrees(&p, &args, &[&main]).contains("null-link"));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_retargeted_framework_version_does_not_null_link() {
     let Some(Moved { p, main, f1, .. }) = Moved::new() else { return };
@@ -3426,6 +3436,8 @@ fn a_retargeted_framework_version_does_not_null_link() {
     assert!(!cached_agrees(&p, &args, &[&main]).contains("null-link"));
 }
 
+/// `-dylib_file` splits its value at the first colon, which a drive letter has.
+#[cfg(unix)]
 #[test]
 fn a_dylib_file_replacement_appearing_does_not_null_link() {
     let Some(Moved { p, main, f1, f2, other, .. }) = Moved::new() else { return };
@@ -3445,6 +3457,7 @@ fn a_dylib_file_replacement_appearing_does_not_null_link() {
     assert!(!cached_agrees(&p, &args, &[&main, &lib_a]).contains("null-link"));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_moved_loader_path_source_does_not_null_link() {
     let Some(Moved { p, main, f1, f2, other, .. }) = Moved::new() else { return };

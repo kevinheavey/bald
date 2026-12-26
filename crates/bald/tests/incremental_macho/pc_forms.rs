@@ -1,5 +1,4 @@
 //! PC-derived values must follow physical bodies when growth needs a new slot.
-#![cfg(unix)]
 
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_base::bald_executable;

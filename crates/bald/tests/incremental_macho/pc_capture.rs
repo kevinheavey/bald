@@ -1,5 +1,4 @@
 //! A local call/pop computes the physical function address without a relocation.
-#![cfg(unix)]
 
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_base::bald_executable;

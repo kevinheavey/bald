@@ -174,8 +174,6 @@ fn arm64_small_selector_stub_loads_the_selector_and_branches_to_dispatcher() {
     }
 }
 
-// Mach-O patches are Unix-only.
-#[cfg(unix)]
 #[test]
 fn retained_weak_exports_keep_both_weak_header_flags_without_references() {
     bald_test_support_host_tools::skip_unless!(have_tools(), "skipping: Mach-O toolchain unavailable");

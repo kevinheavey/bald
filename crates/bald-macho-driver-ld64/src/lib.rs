@@ -464,6 +464,12 @@ pub fn validate_clients(args: &MachoArgs, install: &str, dylibs: &[bald_macho_dy
     Ok(())
 }
 
+/// Give a patched output its execute bits again, where files have them.
+#[cfg(not(unix))]
+pub fn ensure_executable(_path: &Path) -> Result<()> {
+    Ok(())
+}
+
 #[cfg(unix)]
 pub fn ensure_executable(path: &Path) -> Result<()> {
     use std::os::unix::fs::PermissionsExt;

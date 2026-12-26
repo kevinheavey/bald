@@ -1,4 +1,3 @@
-#![cfg(unix)]
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_macho::image::{read_at_vmaddr, symbol_table};
 use bald_test_support_macho::macho::{Md, have_tools, llvm_tool};

@@ -1,5 +1,3 @@
-#![cfg(unix)]
-
 use bald_test_support_drivers::command_in;
 use bald_test_support_incremental::{checked, compile_asm, fixture, read_output};
 use std::path::Path;

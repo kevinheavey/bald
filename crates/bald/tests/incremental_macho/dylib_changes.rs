@@ -1,5 +1,4 @@
 //! Relinks of a program after a dylib it links changed.
-#![cfg(unix)]
 
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_macho::image::symbol_table;

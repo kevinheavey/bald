@@ -1,4 +1,3 @@
-#![cfg(unix)]
 use bald_test_support_macho::macho::Md;
 
 /// A same-size edit to a small object takes the plain-byte patch, as one

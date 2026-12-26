@@ -93,9 +93,7 @@ fn custom_section_reports_its_content_size(entry: impl Fn(u64) -> String) {
             );
             let (cached, log) = link(false);
             let (fresh, _) = link(true);
-            // Mach-O patches are Unix-only (bald-macho-patch-proof); elsewhere the
-            // edit links in full, and the sizes still match.
-            if entries > 1 && cfg!(unix) {
+            if entries > 1 {
                 assert!(log.contains("patch-link:"), "arm={arm}: {log}");
             }
             let size = |image| bald_test_support_macho::image::section_size(image, "__regs");

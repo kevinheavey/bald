@@ -62,7 +62,6 @@ that keep the size of the changed code.
 | MinGW without `-g` | None | No debug information, by design |
 | Mach-O, `-g` or `-O2 -g` | Any size | |
 | Mach-O, `-O2`, `-dead_strip` | Same size | |
-| Mach-O, linked on Windows | None | A gap, see below |
 | Wasm (wasi-sdk) C++, `-g` | None | Template and inline functions, see [Wasm relinks](wasm-relink-histories.md) |
 | Emscripten, `-g`; wasip2 programs | None | Another tool rewrites the module, or it is linked under a new name each time. No room is left |
 | Wasm (wasi-sdk) C++, `-O2` | None | Clang runs `wasm-opt` on the output if it is on `PATH` |
@@ -74,11 +73,22 @@ A command after the link can stop patches too. Copying the output (`install`, `c
 `touch`, a move or a deletion the next link is full. So it is after `chmod` or a new hard link to the output, and
 those builds also pay for a cache each time.
 
-On Windows a changed input of a Mach-O output means a full link. That is a gap: patches are wanted there too if they are clearly
-faster. `bald-macho-driver` has its patch route only on
-Unix (`cfg(unix)`), and a full link elsewhere records nothing to patch from (`record_patch`, `record_after_link`). The patcher itself,
-`bald-macho-incr`, compiles on Windows, but there it refuses inputs that it would read from their files
-(`borrowed_inputs_unchanged` is only on Unix), and has never run.
+Mach-O outputs are patched on Windows too, in the same way. The copy kept beside the cache is a hard link of the output
+there, and links take no claim on it, so a patch looks once more whether the output changed after it moved it aside.
+
+Measured on GitHub's `windows-2025` and `windows-11-arm` runners on 2026-12-26: a dylib of 300 objects with 18,000 functions and
+debug maps, 12.9 MB, patched and full links in turn, medians of 13 rounds. All edits were patched. Signed and unsigned
+outputs, and `--incremental` and the default cache, took the same time within 3 ms on x64.
+
+| Link | x64, patched | x64, full | ARM64, patched | ARM64, full |
+| --- | --- | --- | --- | --- |
+| Nothing changed | 22-23 ms | 63-65 ms | 34-36 ms | 70-71 ms |
+| A constant changed | 26 ms | 65-67 ms | 38-39 ms | 71 ms |
+| Code added | 36-39 ms | 67-68 ms | 48-49 ms | 70-72 ms |
+| Changed, and the output deleted | 34 ms | 66-70 ms | 46 ms | 71-73 ms |
+
+A first link takes no longer than one without a cache. As for PE, a deleted output is linked in full where
+the cache is on another volume (`native-relinks.md`).
 
 Emscripten is in [WebAssembly toolchains](wasm-toolchains.md#debug-builds). Xcode, Buck, a Microsoft SDK and `zig cc` were not measured. `zig cc` ignores `--ld-path` with a warning.
 

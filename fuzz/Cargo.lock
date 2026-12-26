@@ -4970,6 +4970,7 @@ dependencies = [
  "bald-input-load",
  "bald-input-name",
  "bald-output-lease",
+ "bald-output-rename",
  "bald-output-renamed",
  "bald-output-retain-sparse",
  "bald-output-spare",

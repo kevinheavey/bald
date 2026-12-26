@@ -1,5 +1,4 @@
 //! Relinks that drop the last use of an import.
-#![cfg(unix)]
 
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_macho::image::{chained_imports, symbol_table};

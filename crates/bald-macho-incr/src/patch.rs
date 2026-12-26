@@ -47,7 +47,6 @@ pub fn patch(
     let state_path = bald_macho_incr_state::path_beside(cache_path);
     let snapshot_path = bald_macho_patch_snapshot::path_beside(cache_path);
     // The driver tries no such patch of a link that writes a map.
-    #[cfg(unix)]
     let plain = bald_macho_patch::patch::PatchRequest {
         context: request.context,
         cache: request.cache,
@@ -61,9 +60,6 @@ pub fn patch(
             // Some derived layouts retain only the ordinary snapshot. It
             // proves unchanged shapes and relocation windows before copying
             // body bytes; structural edits still decline and fully relink.
-            #[cfg(not(unix))]
-            return Err("no incremental state".into());
-            #[cfg(unix)]
             return bald_macho_patch::patch::patch(par, &plain, changes).map_err(bald_relink_reason::Decline::proof);
         }
         Err(_) => return Err("no incremental state".into()),
@@ -76,9 +72,7 @@ pub fn patch(
     let state_map = unsafe { memmap2::Mmap::map(&state_file) }.map_err(|_| "no incremental state")?;
     // The plain-byte proof reads and checks the snapshot itself, and hands
     // it on if it declines without changing it.
-    #[cfg_attr(not(unix), expect(unused_mut))]
     let mut declined: Option<Box<Snapshot>> = None;
-    #[cfg(unix)]
     if changes.churn.is_none()
         && let Some(result) =
             bald_macho_patch::incremental::patch_mapped(par, &plain, changes, (&state_file, &state_map), &mut declined)
@@ -698,15 +692,14 @@ pub fn patch(
     phase("patch-body");
     let (trie_at, trie_len) = bald_macho_incr_linkedit::linkedit::export_trie(&image);
     // Borrowed from the image's map: an unchanged trie is only looked up.
-    let (map, read);
-    let trie: &[u8] = match overlay.map() {
-        Some(mapped) if (trie_at as usize).checked_add(trie_len).is_some_and(|end| end <= mapped.len()) => {
-            map = mapped;
+    let (map, read) = (overlay.map(), std::cell::OnceCell::new());
+    let trie: &[u8] = match &map {
+        Some(map) if (trie_at as usize).checked_add(trie_len).is_some_and(|end| end <= map.len()) => {
             &map[trie_at as usize..trie_at as usize + trie_len]
         }
         _ => {
-            read = OutputImage::read_at(&file, trie_at, trie_len).ok_or("the export trie cannot be read")?;
-            &read
+            let bytes = OutputImage::read_at(&file, trie_at, trie_len).ok_or("the export trie cannot be read")?;
+            read.get_or_init(|| bytes)
         }
     };
     let weak_names = || bald_macho_incr_imports::weak_exports(par, dylibs, state.left_out_dylibs());
@@ -729,6 +722,7 @@ pub fn patch(
     .filter(|_| !image.static_image); // A static image exports nothing.
     let trie_bytes = exports.as_ref().map(|exports| exports.trie.as_slice());
     crate::coalescing::check(request, &image, &state, &mini, trie_bytes.unwrap_or(trie), trie)?;
+    drop(map);
     phase("patch-exports");
     let has_weak_exports = if let Some(exports) = &exports {
         let (weak, strong) = (exports.weak, &exports.overrides);
@@ -789,6 +783,9 @@ pub fn patch(
     let signature = bald_macho_incr_sign::sign(par, &file, &image, &mut overlay, &tail, &mut snapshot.unsigned_hashes)?;
     phase("patch-sign");
 
+    if cfg!(windows) {
+        overlay.unmap();
+    }
     // Every change is proven: write it.
     let dense = cfg!(target_os = "macos")
         && tail.code_limit > 2 << 20
@@ -797,9 +794,14 @@ pub fn patch(
         drop(prepared);
         bald_output_io::fresh_signed_patch(request.output, request.transaction).map(Some)
     } else {
-        bald_macho_patch::stage::stage(request.output, &file, (request.transaction, prepared), Some(cache_path))
+        bald_macho_patch::stage::stage(request.output, &file, (request.transaction, prepared), request.cache)
     }
     .map_err(|error| format!("the output cannot be staged: {error}"))?;
+    // Windows' links take no claim on the output (`bald_output_claim`). Staged,
+    // it is out of their reach; one may have patched it since it was read.
+    if cfg!(windows) && !bald_input_cache_state::holds_loaded_output(request.context.cache_read(), &file) {
+        return Err("the output changed since the relink proof".into());
+    }
     let source = &file;
     let file = replacement.as_ref().unwrap_or(source);
     let dirty = bald_output_clone::write_pages(
@@ -812,11 +814,6 @@ pub fn patch(
         &signature.zeros,
     )
     .map_err(|error| format!("cannot write the signed patch: {error}"))?;
-    #[cfg(not(unix))]
-    if !relocated.borrowed.is_empty() {
-        return Err("a borrowed patch input cannot be proved unchanged here".into());
-    }
-    #[cfg(unix)]
     if !relocated.borrowed.is_empty() && !bald_macho_patch::patch::borrowed_inputs_unchanged(request.context, changes) {
         return Err("a borrowed patch input changed before publication".into());
     }

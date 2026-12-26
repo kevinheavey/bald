@@ -42,6 +42,7 @@ mod unloaded_input_selection;
 mod unplaced_input_safety;
 mod unseen_functions;
 mod unwind_info_patches;
+mod windows_release;
 
 fn dylib_command(arm: bool, install: &str) -> std::process::Command {
     let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_bald"));
@@ -95,7 +96,6 @@ fn link_edit(t: &bald_test_support_macho::macho::Md, command: &mut std::process:
     String::from_utf8_lossy(&output.stderr).into_owned()
 }
 
-#[cfg(unix)]
 fn stage_input(
     t: &bald_test_support_macho::macho::Md,
     object: std::path::PathBuf,

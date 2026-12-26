@@ -1,5 +1,3 @@
-#![cfg(unix)]
-
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_host_tools::skip_unless;
 use bald_test_support_macho::image::section;

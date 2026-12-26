@@ -1,7 +1,6 @@
 //! A patch addresses what a changed object loads the way a full link does:
 //! a definition here directly, a weak thread variable through the cell dyld
 //! coalesces.
-#![cfg(unix)]
 use bald_test_support_drivers::CheckedCommand;
 use bald_test_support_macho::image::{macho_sections, read_at_vmaddr, symbol_table};
 use bald_test_support_macho::macho::{Md, Sdk, can_execute_macho, have_tools, run};

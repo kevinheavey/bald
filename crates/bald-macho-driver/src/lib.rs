@@ -9,7 +9,7 @@ use bald_input_load::InputContext;
 use bald_macho_atoms::IcfMode;
 use bald_macho_core::{Arch, HeaderOptions, MachoOpts, OutputKind};
 use bald_macho_driver_dylibs::{DylibRequest, parse as parse_dylibs};
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 use bald_macho_driver_ld64::ensure_executable;
 use bald_macho_driver_load::load;
 use bald_macho_link as macho_layout;
@@ -192,20 +192,20 @@ fn link_inner<'scope, 'link: 'scope>(
         && (macho_args.why_live.is_empty() || !macho_args.dead_strip)
     {
         // An attempt counts from here (`Record::refused_as`).
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         if incremental {
             let _ = bald_elf_replace_spaced::begin();
         }
         // Read before this link's record of its arguments replaces it.
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         let previous = incremental.then(|| bald_macho_incr_churn::exchange(input_context.cache_read()));
         let verdict = cached_foreign_relink(par, input_context.cache_read(), inputs, !incremental);
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         let verdict = bald_macho_incr_churn::churned(par, input_context.cache_read(), previous, verdict, inputs, stats);
         // A renamed input the debug map names needs its new path there, as
         // rustc renames its objects every build: a patch with no changed
         // bytes rewrites the debug map.
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         let verdict = match verdict {
             ForeignVerdict::Null(plan)
                 if plan
@@ -272,7 +272,7 @@ fn link_inner<'scope, 'link: 'scope>(
                 settle(true);
                 return Ok(());
             }
-            #[cfg(unix)]
+            #[cfg(any(unix, windows))]
             ForeignVerdict::Changed(changes) if !macho_args.app_extension_safe => {
                 bald_relink_artifact::map::before_patch(input_context.cache_read());
                 let hidden_archives = if incremental && !macho_args.hidden_inputs.is_empty() {
@@ -428,7 +428,7 @@ fn link_inner<'scope, 'link: 'scope>(
             }
             _ => {}
         }
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         bald_macho_incr_read_ahead::cancel();
         settle(false);
     }
@@ -735,7 +735,7 @@ fn link_inner<'scope, 'link: 'scope>(
         #[cfg(not(unix))]
         early_output: None,
         retain_link: input_context.storage().is_one_shot(),
-        record_patch: cfg!(unix) && !side_outputs && input_context.cache_read().is_enabled(),
+        record_patch: cfg!(any(unix, windows)) && !side_outputs && input_context.cache_read().is_enabled(),
         kind,
         entry,
         install_name: soname.or(macho_args.final_output.as_deref()).or_else(|| output_name.to_str()),
@@ -959,7 +959,7 @@ fn header_identity_respects_bundle_precedence() {
 }
 
 /// The plain in-place patch, which keeps an incremental image's state in step.
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 fn plain(
     par: &bald_par::Par,
     context: &bald_input_load::InputContext<'_>,
@@ -976,7 +976,7 @@ fn plain(
 /// Why a patch could not report what a full link would: a patch replays the
 /// cached link's warnings, so it declines when a changed input may add one
 /// (a newer deployment target) or a cached one names it and may no longer hold.
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 fn diagnostics_change(
     changes: &bald_fast_relink_plan::ForeignChanges,
     args: &bald_args_macho::MachoArgs,

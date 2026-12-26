@@ -46,12 +46,16 @@ bald-macho-input = { path = "../bald-macho-input" }
 
 tempfile.workspace = true
 
-[target.'cfg(unix)'.dependencies]
+[target.'cfg(any(unix, windows))'.dependencies]
+bald-macho-incr-image.workspace = true
 bald-input-cache-store.workspace = true
 bald-fast-relink-commit.workspace = true
 bald-macho-patch-proof.workspace = true
 bald-macho-patch-pages.workspace = true
 bald-fast-relink-plan.workspace = true
 
-[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+[target.'cfg(all(any(unix, windows), not(target_os = "macos")))'.dependencies]
 bald-output-patch-write.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+bald-default-cache.workspace = true
