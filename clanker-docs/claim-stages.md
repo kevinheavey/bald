@@ -644,16 +644,20 @@ settled layout shows. So `measure` and `write` get what Bald adds as an argument
   `plt_witness` in [FramePltWitness](../verification/aeneas/FramePltWitness.lean), the hypotheses of `owns` about the layout hold together for a program with both sections.
 - [FrameAdded](../verification/aeneas/FrameAdded.lean): `attach_one` changes nothing, or adds one plan at the end of the records and moves the end mark behind it (`attached`). It
   gives the plan the header of an input only if that has the bytes of `standard` and no relocations (`Picked`). By `booked` in
-  [FrameBooked](../verification/aeneas/FrameBooked.lean), the plans of several calls lie one behind the other, as `Plt.stack` asks. Not proved: that the bytes and relocations
-  that Bald reads there are those of the claim's input (`Plt.reuse`), and that each plan reaches its section once the layout has settled (`FramePlt.sited` needs the hints of the last round).
+  [FrameBooked](../verification/aeneas/FrameBooked.lean), the plans of several calls lie one behind the other, as `Plt.stack` asks. By `plt` in
+  [FrameReused](../verification/aeneas/FrameReused.lean), this gives all of `FrameRights.Plt`: the header is the usual one in the claim's input, too, if Bald reads the same bytes and
+  relocations there (`Sees`). Still assumed: that the layout carries the collector's fragments (`Carries`), that no record is rewritten for other addresses, and that each plan reaches
+  its section once the layout has settled (`FramePlt.sited` needs the hints of the last round).
 - [FrameComes](../verification/aeneas/FrameComes.lean): the walk through the input sections (`FrameAny.section_exact`) and the collector (`any_link`) give `Comes` for each record,
   with the header that its pointer names, and leave out the descriptions of no code. `Section` lists what this needs of an input section.
 - [FrameAll](../verification/aeneas/FrameAll.lean) puts all sections together (`lists`): the claim holds for all functions that `described` lists, if Bald keeps them (`Keeps`). By
   [UnwindDescribes](../verification/UnwindDescribes.lean) and `FrameKept.kept`, each of them has its record in the collector's result. Still assumed: that no two of the functions share
   an address, and what `Placed` and `Mapped` say about the layout.
   By `witness` in [FrameRightsWitness](../verification/aeneas/FrameRightsWitness.lean), all of this holds together for a link of one object with one function, and so do `Placed` and
-  `Mapped` for its finished file. There is no witness yet for a run of `write_eh_frame` (`FrameBody.Given`). The claim is about the whole input sections, with the records of dropped
-  functions (`Selection.grown`), so both linkers read the same bytes.
+  `Mapped` for its finished file. In [FrameWholeWitness](../verification/aeneas/FrameWholeWitness.lean), `write_eh_frame` makes that file from one whose two sections are still empty
+  (`writes_`), and `lists` gives the claim for it (`whole_link`), so all its assumptions can hold together. That link is static, with a search table and without a PLT.
+  Its startup file could register the records from their start on (`Starts`). To show this, a caller needs the size and place of each record, so `lists` returns them.
+  The claim is about the whole input sections, with the records of dropped functions (`Selection.grown`), so both linkers read the same bytes.
 - [PltWritten](../verification/PltWritten.lean): code that jumps through a word, perhaps behind `endbr64`, is an entry of the PLT for the claim (`entry_exact`), and a word
   that the loader fills at the first call is ready if it leads to code that names its relocation and goes to the start of the PLT (`lazily_exact`). These are the forms that Bald
   writes to `.plt`, `.plt.sec` and `.iplt` on x86-64 (`PltWriter.called_exact`, `PltWriter.waits` and `IpltJump.entered`).

@@ -270,7 +270,7 @@ open FrameStored (IsFile)
 open bald_output_apply_eh (write_eh_frame)
 open SystemLink.Stages (Described Listing Starts Disjoint spans Span)
 /-- `x` is what the claim calls the fragment `g`, which the collector has as `y`. -/
-def Called (cs : Case) (base : Nat) (o : Origin) (fde : Bool) (g : Got) (x : Piece) : Prop :=
+def Called (cs : Case) (base : Nat) (o : Origin) (fde : Bool) (g : Got) (x : Piece) : Prop := x.size = g.len.val ∧
   if fde then ∃ (size symbol : Nat), x.row = some ⟨(((symbol : Int)+o.code.addend) % 2^64).toNat,size,base+g.out_off.val⟩ ∧
     SystemLink.Frames.extent (cs.data o.input).data 0x1b (o.record.start+8) = .ok size ∧
     cs.stands (cs.link.key cs.program.atoms[o.input]!.file o.code.symbol) symbol o.code.addend (cs.plan.kind (cs.link.key cs.program.atoms[o.input]!.file o.code.symbol) != 3) = true
@@ -312,7 +312,7 @@ theorem usual {cs : Case} {c : FragContext (σ := τ)} {base i : Nat} {f : Frag}
 of its own uses one of the inputs that has the usual bytes and no relocations. -/
 structure Plt (cs : Case) (layout : bald_output_apply_eh.bald_output_eh_record.EhLayout (σ := ρ)) (osec : bald_output_apply_eh.bald_layout_merge_types.OutputSection (σ := ρ))
     (eh : _root_.bald_eh_frame_collect.bald_layout_script_types.EhFrames (σ := σ)) (out : List (Item K × Nat)) (origin : Item K → Origin) (ps : List FramePlans.Plan) : Prop where
-  linked : FramePlt.Linked ρ
+  linked : ps ≠ [] → FramePlt.Linked ρ
   chain : FramePlans.Chain layout.eh.generated ps
   stack : FramePlt.Stack (eh.size.val-4) ps.reverse
   attached : ∀ p ∈ ps, FramePlt.Attached layout.eh osec layout.outsecs p
@@ -336,7 +336,7 @@ theorem rights_lists {par : bald_par.Par} {cache : bald_output_apply_eh.bald_inp
     (mapped : FrameFilled.Mapped cs (osec.addr.val+layout.eh.base.val) (place osec+layout.eh.base.val) layout.eh.size.val hdr.addr.val (place hdr) layout.eh.fde_count.val) :
     ∃ xs ys : List Piece, xs.length = out.length ∧ (∀ (n : Nat) y m g x, out[n]? = some (y,m) → eh.frags.val[n]? = some g → xs[n]? = some x →
         Called cs (osec.addr.val+layout.eh.base.val) (origin y) (isFde y.record) g x) ∧ List.Forall₂ (FramePlt.Spans layout.eh osec layout.outsecs) ps.reverse (spans ys) ∧
-      ∀ (_ : Disjoint (spans (xs ++ ys))) (_ : ∀ x ∈ spans (xs ++ ys), x.code < 2^63) {l : Listing} {ds : List Described} (_ : l.length = ds.length)
+      SystemLink.Frames.total (xs ++ ys)+4 = layout.eh.size.val ∧ ∀ (_ : Disjoint (spans (xs ++ ys))) (_ : ∀ x ∈ spans (xs ++ ys), x.code < 2^63) {l : Listing} {ds : List Described} (_ : l.length = ds.length)
       (_ : ∀ x ∈ ds.zip l, ∃ (n : Nat) (y : Item K) (m : Nat) (g : Got), out[n]? = some (y,m) ∧ eh.frags.val[n]? = some g ∧ isFde y.record = true ∧
         x.2 = osec.addr.val+layout.eh.base.val+g.out_off.val ∧ Kept cs x.1 (origin y))
       (_ : cs.options.static = true → ∀ x ∈ cs.present, SystemLink.Frames.named (cs.data x.1) = true →
@@ -380,12 +380,29 @@ theorem rights_lists {par : bald_par.Par} {cache : bald_output_apply_eh.bald_inp
     unfold Known.shape at is
     rw [e] at is
     exact usual header (by rw [r]; exact none_) (by rw [r]; exact size) (by rw [i,r]; exact same) is
-  refine ⟨(eh.frags.val.map frag).map fun f => (info f).piece (osec.addr.val+layout.eh.base.val) f,ys,by simp [len],fun n y m g x hy hg hx => ?_,spans_,fun disjoint small l ds list kept starts => ?_⟩
+  have records := List.rel_append (Known.records (p := place osec+layout.eh.base.val) (all := eh.frags.val.map frag ++ rs.map FramePlt.Rec.frag) collect
+    (by rw [carried]; exact fun f m => List.mem_append_left _ m) (by rw [carried]; exact agree) (by rw [carried]; exact right)) ownRecords
+  rw [carried] at records
+  have codes := FrameFilled.rows_of records
+  have all_sum : ((eh.frags.val.map frag ++ rs.map FramePlt.Rec.frag).map (·.len.val)).sum = ((eh.frags.val.map frag).map (·.len.val)).sum+FramePlt.total_ ps := by
+    rw [List.map_append,List.sum_append,FramePlt.strip_sum strip,long_]
+  have each : ∀ {fs : List Frag} {zs : List Piece}, List.Forall₂ (fun f (z : Piece) => z.size = f.len.val) fs zs → SystemLink.Frames.total zs = (fs.map (·.len.val)).sum := by
+    intro fs zs h
+    induction h with
+    | nil => rfl
+    | cons a _ ih => simp only [SystemLink.Frames.total,List.map_cons,List.sum_cons] at ih ⊢; rw [a,ih]
+  have whole := each (records.imp fun _ _ h => h.size)
+  have lens : ∀ f ∈ eh.frags.val.map frag, ((info f).piece (osec.addr.val+layout.eh.base.val) f).size = f.len.val := by
+    have := (Known.records (p := place osec+layout.eh.base.val) (all := eh.frags.val.map frag ++ rs.map FramePlt.Rec.frag) collect
+      (by rw [carried]; exact fun f m => List.mem_append_left _ m) (by rw [carried]; exact agree) (by rw [carried]; exact right)).imp fun _ _ h => h.size
+    rw [carried,List.forall₂_map_right_iff,List.forall₂_same] at this
+    exact this
+  refine ⟨(eh.frags.val.map frag).map fun f => (info f).piece (osec.addr.val+layout.eh.base.val) f,ys,by simp [len],fun n y m g x hy hg hx => ?_,spans_,by rw [whole,all_sum]; omega,fun disjoint small l ds list kept starts => ?_⟩
   · rw [List.getElem?_map,List.getElem?_map,hg] at hx
     simp only [Option.map_some,Option.some.injEq] at hx
     subst hx
     have := tells n y m g hy hg
-    unfold Called
+    refine ⟨lens _ (List.mem_map_of_mem (List.mem_of_getElem? hg)),?_⟩
     split at this
     · rename_i yes
       obtain ⟨z,t⟩ := this
@@ -397,12 +414,6 @@ theorem rights_lists {par : bald_par.Par} {cache : bald_output_apply_eh.bald_inp
     · rename_i no
       rw [ite_eq_right no]
       simp only [Known.piece,this.1,Option.map_none]
-  have records := List.rel_append (Known.records (p := place osec+layout.eh.base.val) (all := eh.frags.val.map frag ++ rs.map FramePlt.Rec.frag) collect
-    (by rw [carried]; exact fun f m => List.mem_append_left _ m) (by rw [carried]; exact agree) (by rw [carried]; exact right)) ownRecords
-  rw [carried] at records
-  have codes := FrameFilled.rows_of records
-  have all_sum : ((eh.frags.val.map frag ++ rs.map FramePlt.Rec.frag).map (·.len.val)).sum = ((eh.frags.val.map frag).map (·.len.val)).sum+FramePlt.total_ ps := by
-    rw [List.map_append,List.sum_append,FramePlt.strip_sum strip,long_]
   refine FrameTaken.taken_lists given stored fixed collect (by rw [carried]; exact right) (by rw [carried]; exact agree) (by rw [carried]; exact FramePlt.own_same owned apart)
     (by rw [carried]; exact ownRecords) ?_ short ⟨by omega,low.2,?_⟩ ran file mapped
     (by rw [carried]; exact lined_join lined (by have a := FramePlt.strip_lined strip; rw [length,Nat.add_sub_cancel] at a; rw [Nat.zero_add]; exact a)) (by rw [carried,all_sum]; omega) (by rw [carried]) disjoint list ?_ starts
