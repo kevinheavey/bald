@@ -41,7 +41,8 @@ adler2 = "2.0.1"
 ruzstd = "0.8.3"
 tempfile = "3.27.0"
 crc32fast = "1.5.0"
-twox-hash = { version = "2.1.2", default-features = false, features = ["xxhash3_128"] }
+# The std feature enables runtime SIMD dispatch for large XXH3 inputs.
+twox-hash = { version = "2.1.2", default-features = false, features = ["xxhash3_128", "std"] }
 # First-party crates: one path and version each, shared by every member.
 bald-aarch64-auth-relr = { path = "crates/bald-aarch64-auth-relr", version = "16.0.0" }
 bald-aarch64-encoding = { path = "crates/bald-aarch64-encoding", version = "2.0.0" }

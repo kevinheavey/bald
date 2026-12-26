@@ -4,6 +4,31 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Standalone linkers and XXH3 dispatch (2026-12-26)
+
+Build each linker separately with `cargo build --release -p bald-<format>`
+on Linux x86-64. The combined binary and PE already enabled the `std`
+feature of `twox-hash` through other dependencies. Selecting it explicitly
+lets the standalone linkers use runtime SIMD dispatch on large inputs too.
+The hash and cache formats stay the same.
+
+Median warm process times in ms on a Ryzen 9 7950X3D, CPUs 0–7, eight
+workers, `--incremental --stats --no-fork`. Alternate the builds in pairs
+at the same paths after four warm-ups. Move a call within one live C
+function's slot in the Wasm captures or touch a copy of the largest
+input in each ELF capture without changing its bytes.
+
+| Workload | Pairs | Before | After |
+| --- | ---: | ---: | ---: |
+| Wasm debug ty | 32 | 77.23 | 70.18 |
+| Wasm debug Ruff | 32 | 38.02 | 34.29 |
+| Wasm release ty | 32 | 19.13 | 18.46 |
+| ELF debug Mold | 52 | 4.93 | 4.11 |
+| ELF ripgrep | 52 | 2.91 | 2.85 |
+
+Tiny ELF immediate edits were within 1%. Cold Mold and Mach-O rust-analyzer
+links showed no consistent wall-time gain.
+
 ## Incremental Mach-O, PE and Wasm edits on Linux (2026-12-26)
 
 These are individual before/after experiments. Times are median milliseconds
