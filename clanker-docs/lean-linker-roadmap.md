@@ -1793,6 +1793,8 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [DriverAppliedJobs](../verification/DriverAppliedJobs.lean) derives store interleavings and fresh static replay from atomic dispatch through the return barrier. [The controls](../verification/DriverAppliedJobsExamples.lean) reject an omitted zero store even when the final bytes agree. [DriverDataPages](../verification/DriverDataPages.lean) follows the GNU split PC32 use through page ownership and LOAD permissions and checks a packed layout that loses separation.
 
+[HistoryStores](../verification/aeneas/IncrementalElfHistoryStores.lean) carries an ordered history of patches and full fallbacks through persisted images under the stated static and fresh obligations. [The cases](../verification/aeneas/IncrementalElfHistoryStoresCases.lean) repeat a revision, recover from a damaged seal and reject stale bytes.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
