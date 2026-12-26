@@ -23,6 +23,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import time
 
 
@@ -36,8 +37,15 @@ OPTIMIZED = {"CoreLinkSha"}
 OPTIONS = ["-DwarningAsError=true"]
 
 
-def compile_module(name, out, native):
+# Lean uses multiple threads itself. Let a longer path get CPU first when
+# several compilers contend, without leaving spare cores idle.
+NICE = shutil.which("nice") if sys.platform == "linux" else None
+
+
+def compile_module(name, out, native, background):
     args = ["lean", *OPTIONS, "-o", out / f"{name}.olean"]
+    if background and NICE:
+        args.insert(0, NICE)
     if native:
         args.extend(["-c", out / f"{name}.c"])
     subprocess.run([*args, f"{name}.lean"], check=True)
@@ -113,9 +121,9 @@ class Modules(Kept):
                 [self.compiler, *map(str.encode, [*OPTIONS, name, *others]), source])).hexdigest() if known else None
         return self.keys[name]
 
-    def compile(self, name, out, native, key):
+    def compile(self, name, out, native, key, background):
         def command():
-            compile_module(name, out, native)
+            compile_module(name, out, native, background)
         if not key:
             command()
             return
@@ -185,8 +193,11 @@ def build(modules, executables, dependencies=False, level=0):
             users[dep].append(name)
 
     @cache
-    def depth(name):
-        return 1 + max(map(depth, users[name]), default=0)
+    def priority(name):
+        # Count one unit per Lean startup plus one per 8 KiB of source.
+        # Depth alone can strand a large proof on a short branch at the end.
+        cost = 1 + Path(f"{name}.lean").stat().st_size // 8192
+        return cost + max(map(priority, users[name]), default=0)
 
     def link_executable(name):
         # Without its own main, leanc can pull in Lake's entry point and
@@ -200,7 +211,7 @@ def build(modules, executables, dependencies=False, level=0):
 
     objects, compiled = Objects(), Modules()
     ready = []
-    arrival = count()  # Preserve FIFO order among equally deep modules.
+    arrival = count()  # Preserve FIFO order among equal priorities.
     # Other modules need only the .olean, so Clang runs when no module is ready.
     sources = []
     running = {}
@@ -209,12 +220,14 @@ def build(modules, executables, dependencies=False, level=0):
         while graph.is_active() or sources or running:
             if graph.is_active():
                 for name in graph.get_ready():
-                    heappush(ready, (-depth(name), next(arrival), name))
+                    heappush(ready, (-priority(name), next(arrival), name))
             while (ready or sources) and len(running) < WORKERS:
                 if ready:
                     _, _, name = heappop(ready)
                     key = compiled.key(name) if compiled.directory else None
-                    running[pool.submit(compiled.compile, name, out, name in native, key)] = name
+                    background = any(n and priority(n) > priority(name) for n in running.values())
+                    task = pool.submit(compiled.compile, name, out, name in native, key, background)
+                    running[task] = name
                 else:
                     running[pool.submit(objects.compile, sources.pop(0), out, level)] = None
             done, _ = wait(running, return_when=FIRST_COMPLETED)
