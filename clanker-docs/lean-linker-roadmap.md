@@ -2545,8 +2545,8 @@ indirect function with different addresses, in static Rust programs. It also fou
 **Next**, in this order:
 - **The command.** `asked_correct` leads from the program that a command asks for to the short description, if `agrees` holds for the command. The top theorem about Bald can ask for
   `agrees` next to `Covers`, which a program can test.
-- **Static programs.** The description has [LLD's rules for archives](short-program.md#in-plain-words) as a second mode (`--flavor ld.lld`). Prove
-  that the Lean linker selects the same files, as it does in random commands. Then `--icf`.
+- **Static programs.** [LLD archive selection](short-program.md#lld-archive-selection) is proved for ordinary static inputs, including `-u` and groups.
+  Extend this to `--wrap` and `--defsym`, then `--icf`.
   Test the replacements for APX instructions, which need a newer assembler.
 - **Output with a loader.** Patterns in quotes, brackets and `extern "C++"` in version scripts, and a dynamic list together with `-Bsymbolic`. Until then no file is right for such a command.
   By LLD's rules (`--flavor ld.lld`), the order in which LLD reads the names of one library [is missing](short-dynamic.md#differences-between-linkers).

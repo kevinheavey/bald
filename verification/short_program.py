@@ -679,8 +679,54 @@ def chosen(test, d, *words):
     return [name for _, name in sorted(marks)]
 
 
+def lazy_cases(test, d):
+    """Compare actual static links, without permitting duplicates or unresolved names."""
+    files = {
+        "root": ".globl _start\n_start: .quad a, b, a\n.weak optional\n.quad optional",
+        "first": ".globl a\na: .quad c",
+        "other": ".globl a\na: .quad 0",
+        "second": ".globl b\nb: .quad 0",
+        "nested": ".globl c\nc: .quad a",
+        "weak": ".globl optional\noptional: .quad 0",
+        "late": ".globl _start\n_start: .quad b",
+        "clash": ".globl a, b\na: b: .quad 0",
+    }
+    for name, body in files.items():
+        (d / f"{name}.s").write_text(f".data\n.globl mark_{name}\nmark_{name}: .quad 1\n{body}\n")
+    run("gcc", "-c", *(f"{name}.s" for name in files), cwd=d)
+    run("ar", "rcs", "back.a", "second.o", "nested.o", "first.o", "other.o", "weak.o", cwd=d)
+    run("ar", "rcs", "entry.a", "late.o", cwd=d)
+    run("ar", "rcs", "conflict.a", "first.o", "nested.o", "clash.o", cwd=d)
+
+    def check(words, expected, error=None):
+        args = ["-static", *words]
+        short = run(test.main, "--files", "ld", "--flavor", "ld.lld", *args, cwd=d)
+        assert re.findall(r"mark_(\w+)", short.stdout) == expected, (words, short.stdout)
+        for linker in ("lean", "lld"):
+            flags = ["--flavor", "ld.lld"] if linker == "lean" else ["--trace"]
+            p = run(test.directory / linker / "ld", *flags, *args, "-o", "result", cwd=d, ok=False)
+            if error:
+                assert p.returncode != 0 and error[linker] in p.stderr, (words, linker, p.stderr)
+                continue
+            assert p.returncode == 0, (words, linker, p.stderr)
+            marks = re.findall(r"^([0-9a-f]+) \w mark_(\w+)$", run("nm", "result", cwd=d).stdout, re.M)
+            assert [name for _, name in sorted(marks)] == expected, (words, linker, marks)
+            if linker == "lld":
+                assert re.findall(r"(\w+)\.o\b", p.stdout) == expected, (words, p.stdout)
+
+    check(["--start-group", "back.a", "--end-group", "root.o"], ["root", "first", "nested", "second"])
+    check(["root.o", "back.a"], ["root", "second", "first", "nested"])
+    check(["back.a", "entry.a"], ["late", "second"])
+    check(["-u", "b", "back.a", "entry.a"], ["second", "late"])
+    check(["conflict.a", "root.o"], ["root", "first", "nested", "clash"],
+          {"lean": "multiple definition", "lld": "duplicate symbol"})
+    check(["root.o"], ["root"], {"lean": "undefined reference", "lld": "undefined symbol"})
+
+
 def part_select(test, d):
     """Random commands load the same files in the same order as GNU ld, whose trace names them."""
+    if "lean" in test.linkers and "lld" in test.linkers:
+        lazy_cases(test, d)
     rng, compared, members, early, alike = random.Random(5), 0, 0, 0, 0
     names = [f"n{i}" for i in range(9)]
     # LLD 18 looks for the names of --defsym at another time than LLD 23, which Bald follows.

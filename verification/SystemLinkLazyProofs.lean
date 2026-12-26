@@ -10,13 +10,13 @@ open Std
 open SystemLink.Choosing
 open CoreLink (Offer Demand Summary bind_ok)
 
-private theorem mentions_le (x : Candidate) : (mentions x).length ≤ x.summary.demands.size := by
+theorem mentions_le (x : Candidate) : (mentions x).length ≤ x.summary.demands.size := by
   unfold mentions
   rw [List.length_map,← Array.length_toList]
   exact List.length_filter_le _ _
 
 /-- The demands of members that are not in the link. -/
-private def owed (taken : Nat → Bool) : Nat → List Candidate → Nat
+def owed (taken : Nat → Bool) : Nat → List Candidate → Nat
   | _, [] => 0
   | i, x::xs => (if taken i then 0 else x.summary.demands.size) + owed taken (i+1) xs
 
@@ -28,7 +28,7 @@ private theorem owed_le (taken : Nat → Bool) (i : Nat) (xs : List Candidate) :
     simp only [owed,List.map_cons,List.sum_cons]
     split <;> omega
 
-private theorem owed_append (taken : Nat → Bool) (i : Nat) (xs : List Candidate) (x : Candidate) :
+theorem owed_append (taken : Nat → Bool) (i : Nat) (xs : List Candidate) (x : Candidate) :
     owed taken i (xs++[x]) = owed taken i xs + if taken (i+xs.length) then 0 else x.summary.demands.size := by
   induction xs generalizing i with
   | nil => simp [owed]
@@ -44,7 +44,7 @@ private theorem owed_same {t u : Nat → Bool} {i : Nat} {xs : List Candidate} (
     have := ih (i := i+1) fun j h => same j (by omega)
     simp only [owed,same i (Nat.le_refl _),this]
 
-private theorem owed_take {t u : Nat → Bool} {i k : Nat} {xs : List Candidate} {x : Candidate} (at_ : xs[k]? = some x) (free : t (i+k) = false)
+theorem owed_take {t u : Nat → Bool} {i k : Nat} {xs : List Candidate} {x : Candidate} (at_ : xs[k]? = some x) (free : t (i+k) = false)
     (now : ∀ j, u j = (t j || j == i+k)) : owed u i xs + x.summary.demands.size = owed t i xs := by
   induction xs generalizing i k with
   | nil => simp at at_
@@ -78,7 +78,7 @@ theorem listed_offers {x : Candidate} {n : String} (h : n ∈ x.listed) : ∃ o 
 def First (members : Array Candidate) (n : String) (i : Nat) : Prop :=
   (∃ x, members[i]? = some x ∧ n ∈ x.listed) ∧ ∀ j < i, ∀ x, members[j]? = some x → n ∉ x.listed
 
-private theorem offers_fold (os : List String) (m : HashMap String Nat) (k : Nat) (n : String) :
+theorem offers_fold (os : List String) (m : HashMap String Nat) (k : Nat) (n : String) :
     (os.foldl (fun m o => m.insertIfNew o k) m)[n]? = if n ∈ m then m[n]? else if n ∈ os then some k else none := by
   induction os generalizing m with
   | nil =>
