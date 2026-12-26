@@ -1,0 +1,123 @@
+"""Exercise compile-lean's scheduler and caches without a Lean installation."""
+
+from contextlib import chdir, redirect_stdout
+import importlib.util
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+
+spec = importlib.util.spec_from_file_location("compile_lean", Path(__file__).with_name("compile-lean.py"))
+lean = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(lean)
+
+
+class CompileLean(unittest.TestCase):
+    def setUp(self):
+        root = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(chdir(root))
+        self.enterContext(redirect_stdout(None))
+        self.enterContext(patch.dict(os.environ, BALD_LEAN_MODULES="modules", BALD_LEAN_OBJECTS="objects"))
+        self.enterContext(patch.object(lean.subprocess, "check_output", self.output))
+        self.enterContext(patch.object(lean.subprocess, "run", self.run_command))
+        self.version = b"lean"
+        self.symbols = "0000 T main"
+        self.calls = []
+        self.builds = 0
+        Path("Base.lean").write_text("def n := 1")
+        Path("Left.lean").write_text("import Base")
+        Path("Right.lean").write_text("import Base")
+        Path("Main.lean").write_text("import Left\nimport Right")
+
+    def output(self, args, **kwargs):
+        if args[0] == "nm":
+            return self.symbols
+        return self.version if args[0] == "lean" else b"arch"
+
+    def run_command(self, args, check):
+        self.assertTrue(check)
+        target = args[args.index("-o") + 1]
+        if args[0] == "lean":
+            self.assertIn("-DwarningAsError=true", args)
+            for dep in lean.local_imports(target.stem):
+                self.assertTrue((target.parent / f"{dep}.olean").is_file())
+            if "-c" in args:
+                args[args.index("-c") + 1].write_text(target.stem)
+        elif "-c" in args:
+            self.assertEqual(args[args.index("-c") + 1].read_text(), target.stem)
+        else:
+            self.assertEqual([p.stem for p in args[3:]], ["Base", "Left", "Main", "Right"])
+            self.assertTrue(all(p.is_file() for p in args[3:]))
+        self.calls.append(target.name)
+        target.write_text(target.stem)
+
+    def build(self, native=True, level=0):
+        self.calls.clear()
+        self.builds += 1
+        out = Path(str(self.builds))
+        out.mkdir()
+        os.environ["LEAN_PATH"] = str(out)
+        lean.build(["Main", "Base"], ["Main", "Main"] if native else [], True, level)
+        self.assertEqual(len(list(out.glob("*.olean"))), 4)
+        return sorted(self.calls)
+
+    def test_native_pair_and_partial_eviction(self):
+        proofs = ["Base.olean", "Left.olean", "Main.olean", "Right.olean"]
+        self.assertEqual(self.build(False), proofs)
+        self.assertEqual(self.build(), sorted(proofs + [p.replace(".olean", ".o") for p in proofs] + ["Main"]))
+        self.assertEqual(self.build(), ["Main"])
+        self.assertEqual(self.build(False), [])
+        for suffix in ("c", "olean"):
+            victim = next(Path("modules").glob(f"native-*.{suffix}"))
+            name = victim.read_text()
+            victim.unlink()
+            self.assertEqual(self.build(), sorted(["Main", name + ".olean"]))
+        self.assertEqual(self.build(level=2), ["Base.o", "Left.o", "Main", "Main.o", "Right.o"])
+        self.symbols = "0000 T other"
+        with self.assertRaisesRegex(ValueError, "main function"):
+            self.build()
+
+    def test_invalidation(self):
+        cold = self.build()
+        Path("Left.lean").write_text("import Base\n-- edit")
+        self.assertEqual(self.build(), ["Left.olean", "Main", "Main.olean"])
+        self.version = b"new compiler"
+        self.assertEqual(self.build(), cold)
+        Path("Base.lean").write_text("run_cmd do pure ()")
+        for _ in range(2):
+            self.assertEqual(self.build(), ["Base.olean", "Left.olean", "Main", "Main.olean", "Right.olean"])
+
+    def test_uncached_and_priority(self):
+        os.environ["BALD_LEAN_MODULES"] = ""
+        self.build()
+        Path("Leaf.lean").write_text("def leaf := 1")
+        Path("out").mkdir()
+        os.environ["LEAN_PATH"] = "out"
+        with patch.object(lean, "WORKERS", 1):
+            # Leaf arrives before Base, but the diamond has a longer path.
+            lean.build(["Main", "Base", "Leaf"], [], True)
+        self.assertEqual(self.calls[-5], "Base.olean")
+        self.assertCountEqual(self.calls[-4:-2], ["Left.olean", "Right.olean"])
+        self.assertEqual(self.calls[-2:], ["Leaf.olean", "Main.olean"])
+        self.assertFalse(Path("modules").exists())
+
+    def test_failed_lean_is_not_cached(self):
+        with patch.object(lean, "compile_module", side_effect=RuntimeError("failed")):
+            with self.assertRaisesRegex(RuntimeError, "failed"):
+                self.build()
+        self.assertEqual(list(Path("modules").iterdir()), [])
+        self.assertIn("Base.olean", self.build())
+
+    def test_untracked_inputs(self):
+        for code in (b"elab", b"elab_rules", b"term_elab", b"include_str", b"include_bin",
+                     b"run_cmd", b"run_elab", b"run_meta", b"#eval", b"public import X",
+                     b"private meta import X", b"import all X", b"import X Y"):
+            with self.subTest(code=code):
+                self.assertTrue(lean.unknown(b"\n  " + code))
+        self.assertFalse(lean.unknown(b"import X -- comment\ndef elaborate := 1"))
+
+
+if __name__ == "__main__":
+    unittest.main()

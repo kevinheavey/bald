@@ -4,6 +4,7 @@
 import argparse
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from graphlib import CycleError, TopologicalSorter
+from heapq import heappop, heappush
 from pathlib import Path
 import re
 import subprocess
@@ -46,11 +47,16 @@ def main() -> int:
         return 1
 
     by_key = {module_key(m): m for m in modules}
+    position = {m: i for i, m in enumerate(modules)}
+    cost = {}
     deps: dict[str, set[str]] = {}
     dependents: dict[str, list[str]] = {m: [] for m in modules}
 
     for mod in modules:
         text = Path(f"{mod}.lean").read_text(encoding="utf-8")
+        # Lean pays a startup/import cost even for tiny files. Use source
+        # length as a proxy for elaboration work beyond that fixed cost.
+        cost[mod] = 4096 + len(text)
         mod_deps = set()
         for imp in IMPORT_RE.findall(text):
             target = by_key.get(imp)
@@ -60,47 +66,62 @@ def main() -> int:
         for dep in mod_deps:
             dependents[dep].append(mod)
 
-    # Traverse the reverse graph so every user has a depth before its imports.
-    # Start the longest chains first and fill idle slots with independent work.
-    depth: dict[str, int] = {}
+    # Traverse the reverse graph so every user has a cost before its imports.
+    # Start the most expensive paths first and fill idle slots with independent work.
+    critical: dict[str, int] = {}
     try:
         for mod in TopologicalSorter(dependents).static_order():
-            depth[mod] = 1 + max((depth[user] for user in dependents[mod]), default=0)
+            critical[mod] = cost[mod] + max((critical[user] for user in dependents[mod]), default=0)
     except CycleError as error:
         sys.stderr.write(f"aeneas-lean-parallel: dependency cycle among {error.args[1]}\n")
         return 1
 
     graph = TopologicalSorter(deps)
     graph.prepare()
-    ready = []
+    # Separate heaps let ordinary work bypass any number of blocked heavy jobs.
+    light_ready = []
+    heavy_ready = []
+    heavy_busy = False
     outputs: dict[str, str] = {}
-    failed = False
+    failures = {}
 
     with ThreadPoolExecutor(max_workers=jobs) as pool:
         in_flight = {}
         while graph.is_active():
-            ready.extend(graph.get_ready())
-            ready.sort(key=depth.__getitem__, reverse=True)
-            while len(in_flight) < jobs and not failed:
-                busy = not heavy.isdisjoint(in_flight.values())
-                mod = next((m for m in ready if not (busy and m in heavy)), None)
-                if mod is None:
+            for mod in graph.get_ready():
+                queue = heavy_ready if mod in heavy else light_ready
+                heappush(queue, (-critical[mod], position[mod], mod))
+            while len(in_flight) < jobs and not failures:
+                if heavy_ready and not heavy_busy and (not light_ready or heavy_ready[0] < light_ready[0]):
+                    _, _, mod = heappop(heavy_ready)
+                    heavy_busy = True
+                elif light_ready:
+                    _, _, mod = heappop(light_ready)
+                else:
                     break
-                ready.remove(mod)
                 fut = pool.submit(build_one, args.lean, args.flag, mod)
                 in_flight[fut] = mod
             if not in_flight:
                 break
             done, _ = wait(in_flight, return_when=FIRST_COMPLETED)
             for fut in done:
-                in_flight.pop(fut)
-                mod, rc, out = fut.result()
+                mod = in_flight.pop(fut)
+                if mod in heavy:
+                    heavy_busy = False
+                try:
+                    _, rc, out = fut.result()
+                except OSError as error:
+                    failures[mod] = f"cannot run lean for {mod}.lean: {error}\n"
+                    continue
                 outputs[mod] = out
                 if rc != 0:
-                    failed = True
-                    sys.stderr.write(f"lean failed for {mod}.lean (exit {rc}):\n{out}")
+                    failures[mod] = f"lean failed for {mod}.lean (exit {rc}):\n{out}"
                 else:
                     graph.done(mod)
+
+    for mod in modules:
+        if mod in failures:
+            sys.stderr.write(failures[mod])
 
     log_file = open(args.log, "a", encoding="utf-8") if args.log else None
     try:
@@ -115,7 +136,7 @@ def main() -> int:
         if log_file is not None:
             log_file.close()
 
-    return 1 if failed else 0
+    return 1 if failures else 0
 
 
 if __name__ == "__main__":

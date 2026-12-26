@@ -29,9 +29,7 @@ while (($#)); do
     esac
 done
 
-format=
 fail() {
-    [[ -z "$format" ]] || kill "$format" 2>/dev/null
     echo "check-before-commit: FAILED: $*" >&2
     exit 1
 }
@@ -44,47 +42,75 @@ if $lean_only; then
     [[ $? == 1 ]] || fail "--lean-only requires staged changes"
 fi
 
-# Formatting takes about as long as the other checks together: run it beside them.
-format_log=$(mktemp)
+guards() {
+    local check
+    for check in "$@"; do
+        echo "check-before-commit: $check"
+        python3 "scripts/$check.py" || fail "$check"
+    done
+}
+
+plans() {
+    guards check-publish-deps check-git-size check-lockfiles check-skip-messages check-test-runners check-lean-sorry
+
+    # Moving a function that a roadmap links to fails this.
+    echo "check-before-commit: check-kani-plan"
+    if ! plan=$(scripts/check-kani-plan.sh 2>&1); then
+        grep -E ' line [0-9]+ |^[\w.-]+\.md:|Error|^FAIL|FAILED' <<<"$plan" >&2 || echo "$plan" >&2
+        fail "check-kani-plan"
+    fi
+}
+
+catalogs() {
+    # An edit to a line that a mutation of the Lean catalogs replaces fails this.
+    echo "check-before-commit: check-crates-aeneas --check"
+    python3 scripts/check-crates-aeneas.py --check || fail "the catalogs of scripts/check-crates-aeneas.py"
+    python3 scripts/test_crates_aeneas.py 2> /dev/null || fail "scripts/test_crates_aeneas.py"
+}
+
+proofs() {
+    python3 scripts/test_changed_proofs.py 2> /dev/null || fail "scripts/test_changed_proofs.py"
+    python3 scripts/test_unshown.py 2> /dev/null || fail "scripts/test_unshown.py"
+
+    # Only a note: whether the generated programs changed takes a build and the Aeneas fork to see.
+    for branch in proofs main; do
+        if base=$(git merge-base HEAD "origin/$branch" 2>/dev/null); then
+            echo "check-before-commit: changed-proofs --copied (since origin/$branch)"
+            python3 scripts/changed-proofs.py --copied "$base" || fail "changed-proofs"
+            break
+        fi
+    done
+}
+
+# The source scans, workspace metadata, catalogs and proof tests read the
+# checkout independently. The tests make their edits in temporary trees.
+# Keep the groups bounded and join every child before release or cargo test.
+format_log=$(mktemp) || fail "format log"
 trap 'rm -f "$format_log"' EXIT
 python3 scripts/check-format.py >"$format_log" 2>&1 &
 format=$!
+guards check-crate-size check-wildcard-imports check-path-attributes check-include-macros \
+    check-env-reads check-pub-use check-rayon-in-once &
+scans=$!
+plans &
+plan_checks=$!
+catalogs &
+catalog_checks=$!
+proofs &
+proof_checks=$!
 
-for check in check-crate-size check-wildcard-imports check-path-attributes check-include-macros \
-    check-env-reads check-pub-use check-rayon-in-once check-publish-deps check-git-size \
-    check-lockfiles check-skip-messages check-test-runners check-lean-sorry; do
-    echo "check-before-commit: $check"
-    python3 "scripts/$check.py" || fail "$check"
+failed=false
+for pid in "$scans" "$plan_checks" "$catalog_checks" "$proof_checks"; do
+    wait "$pid" || failed=true
 done
-
-# Moving a function that a roadmap links to fails this.
-echo "check-before-commit: check-kani-plan"
-if ! plan=$(scripts/check-kani-plan.sh 2>&1); then
-    grep -E ' line [0-9]+ |^[\w.-]+\.md:|Error|^FAIL|FAILED' <<<"$plan" >&2 || echo "$plan" >&2
-    fail "check-kani-plan"
-fi
-
-# An edit to a line that a mutation of the Lean catalogs replaces fails this.
-echo "check-before-commit: check-crates-aeneas --check"
-python3 scripts/check-crates-aeneas.py --check || fail "the catalogs of scripts/check-crates-aeneas.py"
-python3 scripts/test_crates_aeneas.py 2> /dev/null || fail "scripts/test_crates_aeneas.py"
-python3 scripts/test_changed_proofs.py 2> /dev/null || fail "scripts/test_changed_proofs.py"
-python3 scripts/test_unshown.py 2> /dev/null || fail "scripts/test_unshown.py"
-
-# Only a note: whether the generated programs changed takes a build and the Aeneas fork to see.
-for branch in proofs main; do
-    if base=$(git merge-base HEAD "origin/$branch" 2>/dev/null); then
-        echo "check-before-commit: changed-proofs --copied (since origin/$branch)"
-        python3 scripts/changed-proofs.py --copied "$base" || fail "changed-proofs"
-        break
-    fi
-done
-
 echo "check-before-commit: check-format"
-wait "$format" || {
+if ! wait "$format"; then
     cat "$format_log" >&2
     fail "check-format"
-}
+fi
+if $failed; then
+    exit 1
+fi
 
 if ! $quick; then
     scripts/check-release.sh || fail "release checks"
