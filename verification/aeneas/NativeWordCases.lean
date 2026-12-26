@@ -71,4 +71,22 @@ def NulPath := claimed [255#u8,0#u8]
 def ReferenceName := opened [64#u8,255#u8]
 def HeaderPlace := header [[45#u8,114#u8,117#u8,110#u8],[97#u8],[255#u8]]
 
+/-- Register a quoted decoy and a native word with the same spelling. Even
+their end addresses coincide in this evaluation. -/
+def selection (literal : Bool) : Option (List Nat × Nat × Bool) :=
+  let a := view "--bald-internal-literal-file=--bald-internal-native-file=2dff"
+  let b := view "--bald-internal-native-file=2dff"
+  let start : Parse := { active := true, tokens := alloc.vec.Vec.new _, consumed := 0#usize }
+  match (do
+    let (_,p) ← Parse.prepare_word start a 0#usize
+    let (_,q) ← Parse.prepare_word p b 0#usize
+    let (v,r) ← Parse.positional_bytes q (if literal then a else b)
+    let done ← Parse.finish r
+    ok (v,r.consumed,done)).match with
+  | .ok (.Ok v,c,done) => some ((nats v.val).take 2,c.val,match done with | .Ok _ => true | _ => false)
+  | _ => none
+
+def SkipTwin := selection true
+def ReadTwin := selection false
+
 end NativeWordCases

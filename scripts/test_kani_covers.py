@@ -76,8 +76,9 @@ class RequiredCovers(unittest.TestCase):
     def test_batching_does_not_drop_package_specific_flags(self):
         # Run eligible packages individually to catch overrides bypassed
         # when the runner handles a multi-package group.
-        selected = kani.crates_with_proofs()
-        with patch.object(sys, "argv", ["kani.py", "--parallel", *selected]), \
+        selected = kani.crates_with_proofs() or ["pkg1", "pkg2"]
+        with patch.object(kani, "crates_with_proofs", return_value=selected), \
+                patch.object(sys, "argv", ["kani.py", "--parallel", *selected]), \
                 patch.object(kani, "SHARED_RUN", set()), \
                 patch.object(kani, "installed_version", return_value=kani.KANI_VERSION), \
                 patch.object(kani, "verify", return_value=0) as verify_one, redirect_stdout(StringIO()):

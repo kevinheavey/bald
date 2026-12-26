@@ -1,6 +1,6 @@
 #![cfg(unix)]
 
-use bald_native_argv::{HEADER, Parse};
+use bald_native_argv::{HEADER, Parse, positions};
 use std::os::unix::ffi::OsStrExt;
 
 const LITERAL: &str = "--bald-internal-literal-file=--bald-internal-native-file=2dff";
@@ -14,11 +14,12 @@ fn check_masks(words: [&str; 4], expected: [&[u8]; 4], native_positions: u8) {
     for mask in 0u8..16 {
         let mut argv = vec![HEADER];
         argv.extend(storage.iter().map(String::as_str));
+        let snapshot = argv.clone();
         let mut native = Parse::prepare(&mut argv);
         assert_eq!(argv.len(), 4);
-        for (i, &token) in argv.iter().enumerate() {
+        for (i, position) in positions(&snapshot).enumerate() {
             if mask & (1 << i) != 0 {
-                let mut paths = native.positional_paths(std::iter::once(token));
+                let mut paths = native.positional_paths(std::iter::once(position));
                 let path = paths.next().unwrap().unwrap();
                 assert_eq!(path.as_os_str().as_bytes(), expected[i], "mask {mask:04b}, position {i}");
                 assert!(paths.next().is_none());

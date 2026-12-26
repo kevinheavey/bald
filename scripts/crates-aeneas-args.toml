@@ -126,13 +126,13 @@ cases = "VersionHandoffCases"
 modules = { Straight = [], OwnedText = [], OutputConflicts = ["conflicts_exact", "message_exact"], VersionHandoff = ["reject_exact", "settle_exact", "asks_version_exact"] }
 
 [native-argv]
-roots = ["crate::classify_option", "crate::register", "crate::transport_words", "crate::Parse::bytes", "crate::Parse::word_bytes", "crate::Parse::finish", "crate::response::native_reference"]
+roots = ["crate::classify_option", "crate::register", "crate::transport_words", "crate::Parse::prepare_word", "crate::Parse::positional_bytes", "crate::Parse::bytes", "crate::Parse::word_bytes", "crate::Parse::finish", "crate::response::native_reference"]
 include = ["bald_env::isolated::HEADER"]
 types = ["std.path.PathBuf"]
 functions = ["text_length", "identity", "native_path"]
 opaque = ["crate::text_length", "crate::identity", "crate::native_path"]
 cases = "NativeWordCases"
-modules = { Straight = [], OwnedText = [], IteratorStream = [], NativeOptions = ["classified"], NativeHex = ["payload_exact"], NativeMarks = ["embedded_exact"], NativePrefix = ["prefix_exact", "kept"], NativeWords = ["text_returns", "native_exact", "token_found"], NativeReads = ["bytes_exact", "word_exact", "finish_exact"], NativeLine = ["token_native", "line_exact", "reference_exact"] }
+modules = { Straight = [], OwnedText = [], IteratorStream = [], NativeOptions = ["classified"], NativeHex = ["payload_exact"], NativeMarks = ["embedded_exact"], NativePrefix = ["prefix_exact", "kept"], NativeWords = ["text_returns", "native_exact", "token_found"], NativeReads = ["bytes_exact", "word_exact", "finish_exact"], NativePositions = ["prepare_exact", "read_exact", "account", "twins", "original"], NativeLine = ["token_native", "line_exact", "reference_exact"] }
 
 [args-pe]
 roots = ["crate::entry::Request::coff_name", "crate::entry::Request::omit", "crate::entry::Request::mingw_name", "crate::entry::Request::resolve", "crate::entry::Selection::omitted", "crate::entry::Selection::validate_name", "crate::EmulationOptions::check_or_record", "crate::EmulationOptions::invalid_for", "crate::HeaderArgs::choice", "crate::coff_name"]
