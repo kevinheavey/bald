@@ -104,7 +104,7 @@ def resolving (paths : List (Fn × String)) : List Item := open Control_bald_elf
     { callee := "bald_join::join<", labels := [both (.resolve m) (.classify r)], results := [(".0",.inr (.resolve m)),(".1",.inr (.classify r))] },
     { enter "}::call_mut<" .bind with count := 2 },
     step "bald_gc_mark::gc_finish<" .finishMarks, step "::collect_after_resolve<" .collect,
-    { callee := "::metadata_pages", labels := [.fact "mark" "off",did .keepAll], avoids := some "bald_script_gc_roots::roots<" },
+    { callee := "bald_memory_advice::metadata_resolved", labels := [.fact "mark" "off",did .keepAll], avoids := some "bald_script_gc_roots::roots<" },
     step "::diagnose_live_undefined<" .undefined], arms := [("ResolveArm::GcOverlapped",.fact "mark" "early"),("ResolveArm::GcAfterResolve",.fact "mark" "after"),
       ("ResolveArm::WithoutGc",.fact "mark" "off"),("GcMarking::Early",.fact "mark" "early"),("GcMarking::AfterResolve",.fact "mark" "after")] },
     [("mark",markName m)],[]⟩) ++
