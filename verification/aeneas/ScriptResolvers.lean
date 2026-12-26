@@ -136,7 +136,7 @@ theorem script_is (r : Records (σ := σ)) (gidx : GlobalId) (g : Global) (x86 :
     exact none_ fun h => def_ h.1
 
 /-- Without LLD's aliases, `resolvers` gives no alias, and the script's resolver as above. -/
-theorem resolvers_is (r : Records (σ := σ)) (gidx : GlobalId) (g : Global) (x86 : r.layout.target.arch = .X86_64) (gnu : r.inspect_ifunc_aliases = false) :
+theorem resolvers_is (r : Records (σ := σ)) (gidx : GlobalId) (g : Global) (x86 : r.layout.target.arch = .X86_64) (gnu : r.ifunc_origins = none) :
     Gives (Records.resolvers r gidx g) fun both => both.1 = none ∧ Script r gidx g both.2 := by
   unfold Records.resolvers Records.alias_owner
   simp only [gnu,Bool.false_eq_true,ite_false,bind_ok,bind_tc_ok,core.option.Option.map]

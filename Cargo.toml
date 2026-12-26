@@ -455,7 +455,7 @@ bald-elf-types = { path = "crates/bald-elf-types", version = "3.1.0" }
 bald-elf-x86-64 = { path = "crates/bald-elf-x86-64", version = "1.0.0" }
 bald-elf64-uncopied = { path = "crates/bald-elf64-uncopied", version = "2.0.0" }
 bald-elf64-view = { path = "crates/bald-elf64-view", version = "5.1.0" }
-bald-default-cache = { path = "crates/bald-default-cache", version = "3.0.0" }
+bald-default-cache = { path = "crates/bald-default-cache", version = "3.1.0" }
 bald-env = { path = "crates/bald-env", version = "2.14.0" }
 bald-error = { path = "crates/bald-error", version = "1.3.0" }
 bald-error-core = { path = "crates/bald-error-core", version = "1.0.0" }
@@ -666,8 +666,8 @@ bald-layout-bin-types = { path = "crates/bald-layout-bin-types", version = "2.0.
 bald-layout-build-options = { path = "crates/bald-layout-build-options", version = "1.0.0" }
 bald-layout-builtin-order = { path = "crates/bald-layout-builtin-order", version = "14.0.0" }
 bald-layout-builtin-reuse = { path = "crates/bald-layout-builtin-reuse", version = "12.0.0" }
-bald-layout-builtin-segments = { path = "crates/bald-layout-builtin-segments", version = "21.0.0" }
-bald-layout-builtin-step = { path = "crates/bald-layout-builtin-step", version = "28.0.0" }
+bald-layout-builtin-segments = { path = "crates/bald-layout-builtin-segments", version = "22.0.0" }
+bald-layout-builtin-step = { path = "crates/bald-layout-builtin-step", version = "29.0.0" }
 bald-layout-common-storage = { path = "crates/bald-layout-common-storage", version = "29.0.0" }
 bald-layout-control = { path = "crates/bald-layout-control", version = "7.1.0" }
 bald-layout-debug-unwrap = { path = "crates/bald-layout-debug-unwrap", version = "5.0.0" }
@@ -774,7 +774,7 @@ bald-layout-shared-pages = { path = "crates/bald-layout-shared-pages", version =
 bald-layout-types = { path = "crates/bald-layout-types", version = "25.0.0" }
 bald-layout-unloaded = { path = "crates/bald-layout-unloaded", version = "15.1.0" }
 bald-layout-unwind = { path = "crates/bald-layout-unwind", version = "22.0.0" }
-bald-layout-user-placement = { path = "crates/bald-layout-user-placement", version = "32.0.0" }
+bald-layout-user-placement = { path = "crates/bald-layout-user-placement", version = "33.0.0" }
 bald-layout-veneer = { path = "crates/bald-layout-veneer", version = "2.0.0" }
 bald-layout-veneer-view = { path = "crates/bald-layout-veneer-view", version = "2.0.0" }
 bald-layout-version-checks = { path = "crates/bald-layout-version-checks", version = "23.0.0" }
@@ -1089,7 +1089,7 @@ bald-output-gdb-symbols = { path = "crates/bald-output-gdb-symbols", version = "
 bald-output-gdb-units = { path = "crates/bald-output-gdb-units", version = "13.0.0" }
 bald-output-header-layout = { path = "crates/bald-output-header-layout", version = "1.0.0" }
 bald-output-image-edits = { path = "crates/bald-output-image-edits", version = "1.0.0" }
-bald-output-growing-map = { path = "crates/bald-output-growing-map", version = "1.0.0" }
+bald-output-growing-map = { path = "crates/bald-output-growing-map", version = "1.1.0" }
 bald-output-early-map = { path = "crates/bald-output-early-map", version = "7.1.0" }
 bald-output-io = { path = "crates/bald-output-io", version = "7.0.0" }
 bald-output-io-files = { path = "crates/bald-output-io-files", version = "1.0.1" }

@@ -9,6 +9,7 @@ use bald_error::InternalErrorExt as _;
 use bald_input_cache_state as cache;
 use bald_input_cache_types::SymbolSlot;
 use bald_input_types::{DynamicSymbolId, FileRef, InputSymbolId};
+use bald_layout_ifunc_aliases::origins::Origins;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_types::{CopyAlias, DynInfo, Layout};
 use bald_output_dyn_entry::{Records, alias_symbol, marker_sections, section_at, validate_name_offset};
@@ -82,10 +83,11 @@ pub fn write_symbols<'link>(
     {
         return Err(bald_error::internal("internal error: dynamic-symbol alias index is out of order"));
     }
-    let inspect_ifunc_aliases = dynamic.lld
+    let ifunc_origins = (dynamic.lld
         && pic
         && !iplt.slots.is_empty()
-        && (!resolution.defsym_aliases.is_empty() || !resolution.script_symbols.is_empty());
+        && (!resolution.defsym_aliases.is_empty() || !resolution.script_symbols.is_empty()))
+    .then(|| Origins::new(resolution, true));
     let marker_sections = marker_sections(resolution, outsecs);
     let records = Records {
         files,
@@ -98,7 +100,7 @@ pub fn write_symbols<'link>(
         by_addr: &by_addr,
         image_end,
         copy_addresses: &copy_addresses,
-        inspect_ifunc_aliases,
+        ifunc_origins: ifunc_origins.as_ref(),
         marker_sections: &marker_sections,
     };
     // Fill runs of the table in parallel. The hashed exports are ordered by

@@ -494,3 +494,37 @@ fn a_dead_alternate_name_leaves_a_local_import() {
         .unwrap();
     assert!(!output.status.success() && stderr(&output).contains("foo"), "{}", stderr(&output));
 }
+
+/// Of two objects that name an import, the first may do so only in a function
+/// that `--gc-sections` removes: the other's use still needs the import.
+#[test]
+fn an_import_first_named_in_a_removed_function_is_kept() {
+    let Some(t) = P::requiring(&[], "LLVM PE tools unavailable") else { return };
+    let Some(lib) = t.import_lib("kernel32", &["lstrlenA"]) else {
+        eprintln!("skipping: llvm-dlltool unavailable");
+        return;
+    };
+    let triple = "x86_64-w64-windows-gnu";
+    for (name, jump) in [("thunk", "jmp lstrlenA"), ("slot", "jmp *__imp_lstrlenA(%rip)")] {
+        let first = t.assemble(
+            &format!("{name}-first.s"),
+            triple,
+            &format!(
+                ".section .text$entry,\"xr\"\n.globl entry\nentry: jmp used\n\
+                 .section .text$unused,\"xr\"\n.globl unused\nunused: {jump}\n"
+            ),
+        );
+        let second = t.assemble(
+            &format!("{name}-second.s"),
+            triple,
+            &format!(
+                ".section .text$used,\"xr\"\n.globl used\nused: leaq text(%rip), %rcx\n{jump}\n\
+                 .section .rdata$text,\"dr\"\ntext: .asciz \"{}\"\n",
+                "x".repeat(42)
+            ),
+        );
+        let image = t.path(&format!("{name}.exe"));
+        run(bald("entry", &image).arg("--gc-sections").args([&first, &second]).arg(&lib));
+        assert_runs_42(&image);
+    }
+}

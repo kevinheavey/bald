@@ -47,7 +47,7 @@ the number of the others:
 - Members with constructors that an unchanged input surely asks for when the link comes to
   their archives keep their order (`bald-elf-replace-settled-order`).
 
-35 units were also replayed with `--icf=all`, `--emit-relocs`, `-z pack-relative-relocs`
+99 units were also replayed with `--icf=all`, `--emit-relocs`, `-z pack-relative-relocs`
 and `--compress-debug-sections=zstd` added to each link of both linkers.
 
 No link, test, unwind record, dynamic symbol or relocated address differed in a way
@@ -91,6 +91,8 @@ The scripts accept these:
   does not run, since nothing defines `__register_frame_info`.
 - Tests of terminal programs are often flaky. In 25 runs of `skim`'s `tiebreak` tests, 17 failed with LLD's
   file and 18 with Bald's, each time in other tests.
+- With `--icf=all`, LLD folds functions that have the same code but other unwind records, such as the
+  cold parts that only call `abort`, and keeps one of the records. Bald only folds those that unwind alike.
 - With `--icf=all`, `addr2line` names another one of the functions folded into one.
 
 ## Limits

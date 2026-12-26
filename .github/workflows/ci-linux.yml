@@ -50,6 +50,7 @@ jobs:
             gcc-s390x-linux-gnu gcc-sparc64-linux-gnu gcc-m68k-linux-gnu gcc-sh4-linux-gnu
             libc6-dev-armhf-cross libc6-dev-s390x-cross libc6-dev-sparc64-cross
             libc6-dev-m68k-cross libc6-dev-sh4-cross
+            g++-14-loongarch64-linux-gnu libc6-dev-i386 lib32stdc++-13-dev
             qemu-user-static
       - name: Install uv
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
@@ -82,10 +83,12 @@ jobs:
             aarch64-linux-gnu-g++ riscv64-linux-gnu-g++ \
             qemu-aarch64-static qemu-riscv64-static \
             arm-linux-gnueabihf-gcc s390x-linux-gnu-gcc sparc64-linux-gnu-gcc \
-            m68k-linux-gnu-gcc sh4-linux-gnu-gcc
+            m68k-linux-gnu-gcc sh4-linux-gnu-gcc loongarch64-linux-gnu-gcc-14
           do
             command -v "$tool"
           done
+          # gcc-multilib conflicts with the cross compilers; its libraries do not.
+          echo 'int main(void) { return 0; }' | gcc -m32 -x c - -o "$RUNNER_TEMP/m32"
       - name: Shared ARM64 encoding contracts
         env:
           BALD_REQUIRE_LLVM_MC: "1"
@@ -161,7 +164,9 @@ jobs:
       - uses: ./.github/actions/pinned-ubuntu
         with:
           i386: 'true'
-          packages: sccache clang llvm llvm-dev mingw-w64 wine wine32:i386 wine64
+          packages: >-
+            sccache clang llvm llvm-dev mingw-w64 wine wine32:i386 wine64
+            binutils-aarch64-linux-gnu qemu-user-static
       - name: Install uv
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
@@ -177,7 +182,8 @@ jobs:
           "$(uv run --managed-python --script scripts/reference_lld.py lld-link)" --version
           for tool in \
             clang llvm-mc llvm-readobj llvm-objdump llvm-nm llvm-dlltool \
-            x86_64-w64-mingw32-dlltool wine
+            x86_64-w64-mingw32-dlltool wine \
+            aarch64-linux-gnu-as aarch64-linux-gnu-ld aarch64-linux-gnu-objcopy qemu-aarch64-static
           do
             command -v "$tool"
           done

@@ -104,8 +104,9 @@ pub(super) fn check(binaries: &Binaries) {
         let version = ok(binaries.linker("bald").args(["--flavor", flavor, "--version"]));
         assert!(version.contains("LLD") && !version.contains("compatible with GNU linkers"), "{version}");
         let error = fail(binaries.linker("bald").args(["-flavor", flavor, ALWAYS, "--obviously-invalid"]));
-        assert!(error.contains("\x1b[1;31merror[") && !error.contains("\x1b[1;31merror:"), "{error}");
-        assert_eq!(error.matches("error[").count(), 1, "{error}");
+        // As LLD prints it: build tools look for `error:`, without a category.
+        assert_eq!(error.matches("\x1b[1;31merror:").count(), 1, "{error}");
+        assert!(!error.contains("error["), "{error}");
         for request in ["--help", "--help-all"] {
             let help = ok(binaries.linker("bald").args(["--flavor", flavor, request]));
             assert!(help.contains(option) && !help.contains("elf64-x86-64"), "{help}");
