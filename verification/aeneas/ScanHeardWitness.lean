@@ -273,18 +273,73 @@ theorem served : LinkReference.Edited.Served (· ∈ plain) held info ⟨1,1,6,0
 
 theorem counts : LinkReference.Edited.Counts held info ⟨1,1,6,0,16,0,0,0⟩ := ⟨by decide +kernel,by decide,by decide,fun no => absurd no.1 (by decide)⟩
 
+/-- A section definition for the TLS variable and the deferred resolver.
+The two symbols in the code have distinct nonlocal IDs. -/
+def resolved (d : bald_resolve_types.Definition) : bald_resolve_types.Global (σ := Toy) := by
+  constructor
+  case «def» => exact d
+  all_goals nothing
+
+def globals : Slice bald_input_types.GlobalId := some_ [0#u32,1#u32]
+def flags : Slice Std.U8 := some_ [6#u8,0#u8]
+
+def populated : FileCx (σ := Toy) := { file with
+  obj := { object with first_global := 1#usize }
+  globals := globals
+  global_flags := flags
+  common := { common with
+    global_flags := flags
+    resolution := { names with
+      file_globals := alloc.vec.Vec.from [globals,some_ [0#u32]] (by simp; scalar_tac)
+      globals := alloc.vec.Vec.from [resolved (.Section ⟨1#u32,1#u32⟩),resolved .DeferredUndef] (by simp; scalar_tac) } } }
+
+theorem pair_ids :
+    FileCx.global populated 1#usize = ok (some 0#u32) ∧
+    FileCx.global populated 2#usize = ok (some 1#u32) := by
+  have get (i : Std.Usize) (le : 1 ≤ i.val) :
+      FileCx.global populated i = ok globals.val[i.val-1]? := by
+    unfold FileCx.global
+    rw [show populated.obj.first_global = 1#usize from rfl]
+    simp only [lift,bind_ok,bind_tc_ok]
+    have h := Usize.checked_sub_bv_spec i 1#usize
+    cases e : Usize.checked_sub i 1#usize with
+    | none => rw [e] at h; scalar_tac
+    | some v =>
+      rw [e] at h
+      have eq : v.val = i.val - 1 := by scalar_tac
+      have read : core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice bald_input_types.GlobalId)
+          populated.globals v = ok globals.val[v.val]? := rfl
+      simp only [core.option.Try.branch,read,bind_ok,bind_tc_ok,eq,core.option.Option.copied]
+  exact ⟨get 1#usize (by decide),get 2#usize (by decide)⟩
+
+theorem populated_closed : Closed populated := by
+  refine closed_of_flags rfl rfl rfl ?_ (.cons (.inr rfl) (.cons rfl .nil))
+  intro id mem
+  change id ∈ [0#u32,1#u32] at mem
+  simp only [List.mem_cons,List.not_mem_nil,or_false] at mem
+  rcases mem with rfl | rfl <;> exact ⟨_,rfl⟩
+
+theorem populated_held {x : X86 (σ := Toy)} : Held x populated rows text held info := by
+  have h := holds (x := x)
+  refine ⟨fun i lt => ?_,h.symbols⟩
+  obtain ⟨a,b,header_,at_,index,fl,size,room,small,more⟩ := h.sections i lt
+  refine ⟨a,b,header_,at_,index,fl,size,room,small,fun load => ?_⟩
+  obtain ⟨read,section_,shows_,same⟩ := more load
+  exact ⟨read,section_,shows_,same⟩
+
 /-- Any slice of the three sections scans with the same class table. -/
-theorem example_ranges : ∃ x : X86 (σ := Toy), x.placements = 0#u32 ∧
+theorem ranges_with (cx : FileCx (σ := Toy)) (closed : Closed cx)
+    (pic : cx.common.pic = false) (still : cx.has_ifuncs = false) (once : cx.common.all_errors = false)
+    (outputs : cx.common.section_flags.val.length = 1) (held_ : ∀ {x : X86 (σ := Toy)}, Held x cx rows text held info) : ∃ x : X86 (σ := Toy), x.placements = 0#u32 ∧
     ∀ a b : Std.Usize, a.val ≤ b.val → b.val ≤ 3 →
-      ∃ d, scan_sections (target (σ := Toy)) x file 0#u32 ⟨a,b⟩ demands_ = ok (.Ok (),x,d) ∧ d.got = demands_.got := by
+      ∃ d, scan_sections (target (σ := Toy)) x cx 0#u32 ⟨a,b⟩ demands_ = ok (.Ok (),x,d) ∧ d.got = demands_.got := by
   have room (n : Nat) (few : n ≤ 16) : n ≤ Std.Usize.max := by scalar_tac
   obtain ⟨t,made,_⟩ := Scan.Classes.static_class false false
   refine ⟨⟨0#u32,options,t⟩,rfl,?_⟩
   intro a b ab le
-  have closed : Closed file := closed_of_flags rfl rfl rfl (fun _ no => by cases no) .nil
   have fits : total rows b.val ≤ Std.Usize.max :=
     Nat.le_trans (total_mono rows le) (room _ (by decide +kernel))
-  refine file_scanned (σ := Toy) ⟨0#u32,options,t⟩ rfl false false made file closed rfl rfl rfl holds (good := (· ∈ plain)) (fun _ h => h)
+  refine file_scanned (σ := Toy) ⟨0#u32,options,t⟩ rfl false false made cx closed pic still once held_ (good := (· ∈ plain)) (fun _ h => h)
     (fun s ms c => ?_) 0#u32 a b ⟨0#usize,3#usize⟩ rfl ⟨ab,le⟩ ⟨le,by decide⟩ (fun i lt => ?_) demands_
     (by change 0 + total rows b.val ≤ _; rwa [Nat.zero_add]) (by change 0 + total rows b.val ≤ _; rwa [Nat.zero_add])
   · have : s = ⟨0,0,0,0,0,0,0,0⟩ ∨ s = ⟨1,1,6,0,16,0,0,0⟩ ∨ s = ⟨2,4,0,16,48,0,1,24⟩ := by simpa [info] using ms
@@ -304,7 +359,7 @@ theorem example_ranges : ∃ x : X86 (σ := Toy), x.placements = 0#u32 ∧
       · exact ⟨0#u32,rfl,.inl rfl⟩
       · exact fun _ _ nz => absurd rfl nz
     · apply sent_of_route
-      · exact ⟨4294967295#u32,rfl,.inr (.inr ⟨by decide,by decide +kernel⟩)⟩
+      · exact ⟨4294967295#u32,rfl,.inr (.inr ⟨by decide,by rw [outputs]; decide⟩)⟩
       · intro s at_ _
         cases at_
         exact ⟨by decide,counts.filled,by decide,by decide,by decide,counts.stays,by decide,by decide +kernel,
@@ -312,6 +367,11 @@ theorem example_ranges : ∃ x : X86 (σ := Toy), x.placements = 0#u32 ∧
     · apply sent_of_route
       · exact ⟨0#u32,rfl,.inl rfl⟩
       · exact fun _ _ nz => absurd rfl nz
+
+theorem example_ranges : ∃ x : X86 (σ := Toy), x.placements = 0#u32 ∧
+    ∀ a b : Std.Usize, a.val ≤ b.val → b.val ≤ 3 →
+      ∃ d, scan_sections (target (σ := Toy)) x file 0#u32 ⟨a,b⟩ demands_ = ok (.Ok (),x,d) ∧ d.got = demands_.got :=
+  ranges_with file (closed_of_flags rfl rfl rfl (fun _ no => by cases no) .nil) rfl rfl rfl rfl holds
 
 /-- **The conditions of `file_scanned` can hold together**, for a file whose relocations are a thread-local access and its call. -/
 theorem example_scans : ∃ (x : X86 (σ := Toy)) (d : demands.Demands), scan_sections (target (σ := Toy)) x file 0#u32 ⟨0#usize,3#usize⟩ demands_ = ok (.Ok (),x,d) := by
@@ -334,6 +394,25 @@ theorem example_batch : ∃ (j : Job Toy) (results : List (List demands.Demands)
     exact each a b ab le
   obtain ⟨results,run,all⟩ := batch_done (fun _ => j) 2 (fun _ _ => done)
   exact ⟨j,results,rfl,rfl,run,all⟩
+
+/-- The two real global IDs of the relocation pair are in range, with a
+nonzero static flag for the TLS variable. -/
+theorem populated_scan : ∃ (j : Job Toy) (outs : List demands.Demands), j.cx = populated ∧ j.weight 1 = 16 ∧
+    j.collect = some outs ∧ j.Done outs ∧ outs.length = 1 := by
+  obtain ⟨x,places,each⟩ := ranges_with populated populated_closed rfl rfl rfl rfl populated_held
+  let j : Job Toy := ⟨x,populated,3#usize,2,demands_⟩
+  have done : ∃ outs, j.collect = some outs ∧ j.Done outs := by
+    apply Job.collected
+    intro a b ab le
+    change ∃ d, scan_sections (target (σ := Toy)) x populated x.placements ⟨a,b⟩ demands_ = ok (.Ok (),x,d) ∧ d.got = demands_.got
+    rw [places]
+    exact each a b ab le
+  obtain ⟨outs,run,all⟩ := done
+  exact ⟨j,outs,rfl,rfl,run,all,all.length_eq.symm⟩
+
+#print axioms pair_ids
+#print axioms populated_closed
+#print axioms populated_scan
 
 /-- Two full parts followed by a short tail. A single worker instead scans
 the same section indices in one call. -/

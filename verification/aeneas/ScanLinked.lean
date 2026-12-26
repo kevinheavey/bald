@@ -16,6 +16,16 @@ structure Scannable.Object (u : Parsed σ) (b : ByteArray) (f : Relr.Elf.Objects
   few : ∀ i < f.sections.size, (u.rows i).length < 2^32
   room : b.size + 32 ≤ Std.Usize.max ∧ f.sections.size ≤ 2^32
 
+omit [Calls σ] in
+private theorem parsed_read {raw : List ByteArray} {us : List (Parsed σ)} {k : Nat}
+    {u : Parsed σ} {old : ByteArray} {f : Relr.Elf.Objects.FileInfo}
+    (reads : SameReading us raw) (parsed : us[k]? = some u) (holds : Holds raw k old f) : BaldStage.Reads u old f := by
+  obtain ⟨lt,rfl⟩ := List.getElem?_eq_some_iff.mp parsed
+  obtain ⟨lt',eq⟩ := List.getElem?_eq_some_iff.mp holds.1
+  have read := (List.forall₂_iff_get.mp reads).2 k lt lt'
+  simp only [List.get_eq_getElem,eq] at read
+  exact read f holds.2
+
 /-- **Bald's scan of a file ends without an error and asks for no GOT slot**, if the reference reads the link with this file.
 For a static link at fixed addresses without IFUNCs. What is assumed about the file's sections is `Sent`. -/
 theorem linked_scanned {settings : Settings} {d : Demand} {raw : List ByteArray} {us : List (Parsed σ)} {m : Match} {b : Binding σ} {opt : LinkObjects.LinkOptions}
@@ -30,13 +40,7 @@ theorem linked_scanned {settings : Settings} {d : Demand} {raw : List ByteArray}
     (out : demands.Demands) (space : out.absolute.val.length + ((List.range last.val).map (loads u f)).sum ≤ Std.Usize.max)
     (space' : noted out + ((List.range last.val).map (loads u f)).sum ≤ Std.Usize.max) :
     ∃ d, scan_sections (target (σ := σ)) x cx places ⟨first,last⟩ out = ok (.Ok (),x,d) ∧ d.got = out.got := by
-  have read : BaldStage.Reads u old f := by
-    have both := List.forall₂_iff_get.mp h.reads
-    obtain ⟨lt,rfl⟩ := List.getElem?_eq_some_iff.mp parsed
-    obtain ⟨lt',eq⟩ := List.getElem?_eq_some_iff.mp holds.1
-    have := both.2 file lt lt'
-    simp only [List.get_eq_getElem,eq] at this
-    exact this f holds.2
+  have read := parsed_read h.reads parsed holds
   obtain ⟨rows,text,held,many⟩ := held_of read object.beside object.raw object.extended object.few object.room.1 x cx is
   have sum : total rows last.val = ((List.range last.val).map (loads u f)).sum := by unfold total; simp only [many]
   refine file_scanned x first_ symbols absolute table cx closed pic still once held (good := BaldStage.Plain) (fun n h => ?_) (h.scannable file old f holds) places first last all
@@ -96,7 +100,7 @@ end
 /-- The inputs to scan_file on the fixed-address path. The scan targets
 cover the file. Nonempty loaded relocation tables are on stored content.
 The global flags are in resolution order. -/
-structure Scheduled (b : Binding σ) (k : Nat) (j : Job σ) (u : Parsed σ) (old : ByteArray) (f : Relr.Elf.Objects.FileInfo) : Prop where
+structure Setup (b : Binding σ) (k : Nat) (j : Job σ) (u : Parsed σ) (old : ByteArray) (f : Relr.Elf.Objects.FileInfo) : Prop where
   object : Scannable.Object u old f
   obj : j.cx.obj = u.file
   wide : u.file.elf32 = false
@@ -114,9 +118,13 @@ structure Scheduled (b : Binding σ) (k : Nat) (j : Job σ) (u : Parsed σ) (old
   indices : ScanTargets.indices j.x.placements = ok ⟨0#usize,j.stop⟩
   size : j.stop.val = f.sections.size
   route : ∀ i : Std.Usize, i.val < j.stop.val → Routed j.cx j.x.placements i
-  rows : ∀ n < f.sections.size, StoredRows old f (loads u f) n
   empty : j.fresh.absolute.val.length = 0 ∧ noted j.fresh = 0
   space : ((List.range f.sections.size).map (loads u f)).sum ≤ Std.Usize.max
+
+/-- Inputs together with the classification of loaded sections with rows. -/
+structure Scheduled (b : Binding σ) (k : Nat) (j : Job σ) (u : Parsed σ) (old : ByteArray) (f : Relr.Elf.Objects.FileInfo) : Prop
+    extends Setup b k j u old f where
+  rows : ∀ n < f.sections.size, StoredRows old f (loads u f) n
 
 theorem scheduled_file {us : List (Parsed σ)} {raw : List ByteArray} {settings : Settings} {d : Demand}
     {m : Match} {binding : Binding σ} {opt : LinkObjects.LinkOptions} {i ps}
@@ -174,4 +182,70 @@ theorem scans_of_schedule {s : Stages σ}
 #print axioms scheduled_file
 #print axioms scheduled_all
 #print axioms scans_of_schedule
+
+/-- A common static input format. Relocation tables for loaded sections
+target plain nonempty PROGBITS, in particular neither unwind data nor
+excluded content. Sections without a table need not be PROGBITS. -/
+def CodeTables (old : ByteArray) (f : Relr.Elf.Objects.FileInfo) : Prop :=
+  ∀ s ∈ f.sections.toList, s.flags &&& 2 ≠ 0 →
+    s.flags &&& 0x800 = 0 ∧ ∀ t ∈ f.sections.toList, t.relocations = true → t.info = s.index →
+      s.index ≠ 0 ∧ s.kind = 1 ∧ s.size ≠ 0 ∧ s.flags &&& 0x80000000 = 0 ∧
+      LinkReference.Edited.unwinds old f s = false
+
+omit [Calls σ] in
+/-- Without a table the parsed row list of a loaded section must be
+empty by stage 79. This derives Scheduled.rows without inspecting any
+of the scan's decisions or assuming a classification of parsed rows. -/
+theorem stored_of_tables {u : Parsed σ} {old : ByteArray} {f : Relr.Elf.Objects.FileInfo}
+    (read : BaldStage.Reads u old f) (tables : CodeTables old f) :
+    ∀ n < f.sections.size, StoredRows old f (loads u f) n := by
+  intro n _ s at_ nonempty
+  have index := (LinkReference.Edited.read_shape read.read).1 _ _ at_
+  have mem : s ∈ f.sections.toList := by
+    rw [← Array.getElem?_toList] at at_
+    exact List.mem_of_getElem? at_
+  have loaded : s.flags &&& 2 ≠ 0 := by
+    intro zero
+    exact nonempty (by simp [loads,at_,zero])
+  obtain ⟨raw,target⟩ := tables s mem loaded
+  cases eq : LinkObjects.tablesFor f s with
+  | nil =>
+    have no : LinkReference.Edited.rowsFor old f s = some [] := by
+      unfold LinkReference.Edited.rowsFor
+      rw [eq]
+      rfl
+    have empty := read.relocations s mem loaded raw [] no
+    rw [index,List.map_eq_nil_iff] at empty
+    exact absurd (by simp [loads,at_,empty]) nonempty
+  | cons t ts =>
+    have inList : t ∈ LinkObjects.tablesFor f s := by rw [eq]; simp
+    obtain ⟨mt,aim⟩ := List.mem_filter.mp inList
+    rw [Bool.and_eq_true] at aim
+    obtain ⟨info,rel⟩ := aim
+    obtain ⟨named,kind,filled,keep,plain⟩ := target t mt rel (beq_iff_eq.mp info)
+    refine ⟨loaded,filled,by omega,by omega,raw,keep,?_,plain,fun h => absurd h (by omega)⟩
+    simp [LinkReference.Edited.lasting,named,kind,Relr.Elf.Objects.Section.relocations,LinkEdit.hint,Relr.Elf.Objects.crelKind]
+
+#print axioms stored_of_tables
+
+/-- The driver can give the shape of the ELF tables instead of a fact about
+each parsed list. Stage 79 supplies that fact for every file in the run. -/
+theorem scans_of_tables {s : Stages σ}
+    (jobs : BaldStage.Program σ → Nat → Job σ)
+    (finish : BaldStage.Program σ → List (List demands.Demands) → Nat)
+    (driver : ∀ p, s.scan p = (batch (jobs p) p.files.length).map (finish p))
+    (inputs : ∀ files args d xs raw m p, Understood s files args d xs raw m p →
+      p.settings.finish.wrap.isEmpty = true ∧
+      ∀ k u, p.files[k]? = some u → ∀ old f, Holds raw k old f →
+        Setup p.binding k (jobs p k) u old f ∧ CodeTables old f) : Scans s := by
+  apply scans_of_schedule jobs finish driver
+  intro files args d xs raw m p h
+  obtain ⟨plain,each⟩ := inputs files args d xs raw m p h
+  refine ⟨plain,?_⟩
+  intro k u parsed old f holds
+  obtain ⟨setup,tables⟩ := each k u parsed old f holds
+  refine ⟨setup,stored_of_tables ?_ tables⟩
+  exact parsed_read h.read parsed holds
+
+#print axioms scans_of_tables
 end Scan.Reads
