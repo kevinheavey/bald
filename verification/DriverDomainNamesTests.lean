@@ -31,13 +31,25 @@ private def decoded (b : ByteArray) (i : Nat) : Option (String × Bool × Bool) 
 
 open DriverDomainByteControls
 attribute [local cbv_opaque] image
-attribute [local cbv_eval] imageSize imageByte SparseFile.get_byte
+attribute [local cbv_eval] imageSize imageByte imageNumber imageExtract SparseFile.get_byte
 
 computed textBytes : Nat := packBytes (object 17)
-computed unwindBytes : Nat := packBytes (object 23)
-computed traceBytes : Nat := packBytes (object 33)
-computed nullBytes : Nat := packBytes (object 17 23)
-computed longerBytes : Nat := packBytes (object 41)
+
+-- Only the section name offsets differ from the base fixture.
+noncomputable abbrev unwindBytes := textBytes + ((23 - 17) <<< (8*128))
+noncomputable abbrev traceBytes := textBytes + ((33 - 17) <<< (8*128))
+noncomputable abbrev nullBytes := textBytes + (23 <<< (8*64))
+noncomputable abbrev longerBytes := textBytes + ((41 - 17) <<< (8*128))
+
+private theorem unwindPacked : Packed (object 23) 393 unwindBytes := by unfold Packed; kernel_rfl
+private theorem tracePacked : Packed (object 33) 393 traceBytes := by unfold Packed; kernel_rfl
+private theorem nullPacked : Packed (object 17 23) 393 nullBytes := by unfold Packed; kernel_rfl
+private theorem longerPacked : Packed (object 41) 393 longerBytes := by unfold Packed; kernel_rfl
+
+theorem unwindBytes_is : packBytes (object 23) = unwindBytes := unwindPacked.pack
+theorem traceBytes_is : packBytes (object 33) = traceBytes := tracePacked.pack
+theorem nullBytes_is : packBytes (object 17 23) = nullBytes := nullPacked.pack
+theorem longerBytes_is : packBytes (object 41) = longerBytes := longerPacked.pack
 
 theorem positive : regular (object 17) = true ∧
     decoded (object 17) 1 = some (".text",false,false) := by
@@ -46,22 +58,22 @@ theorem positive : regular (object 17) = true ∧
 
 theorem unwind : regular (object 23) = false ∧
     decoded (object 23) 1 = some (".eh_frame",true,false) := by
-  rw [checkedImage (b := object 23) 393 unwindBytes (by kernel_rfl)]
+  rw [unwindPacked.eq]
   decide_cbv
 
 theorem trace : regular (object 33) = false ∧
     decoded (object 33) 1 = some (".sframe",false,true) := by
-  rw [checkedImage (b := object 33) 393 traceBytes (by kernel_rfl)]
+  rw [tracePacked.eq]
   decide_cbv
 
 /-- The null row really can fool a name-only test. -/
 theorem nullRow : regular (object 17 23) = true ∧
     decoded (object 17 23) 0 = some (".eh_frame",true,false) := by
-  rw [checkedImage (b := object 17 23) 393 nullBytes (by kernel_rfl)]
+  rw [nullPacked.eq]
   decide_cbv
 
 theorem longer : regular (object 41) = false := by
-  rw [checkedImage (b := object 41) 393 longerBytes (by kernel_rfl)]
+  rw [longerPacked.eq]
   decide_cbv
 
 #print axioms longer
