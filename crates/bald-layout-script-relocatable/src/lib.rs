@@ -158,8 +158,9 @@ pub fn assign(
     let mut snapshot = FxHashMap::default();
     let mut common_block = None;
     let mut counters = Vec::new();
+    let most = std::cell::OnceCell::new();
     let mut round = 0;
-    while round < 32 || round < bald_layout_script_replay::rounds::most(sc, &bin.script_plans) {
+    while round < 32 || round < *most.get_or_init(|| bald_layout_script_replay::rounds::most(sc, &bin.script_plans)) {
         round += 1;
         bald_layout_script_state::refresh_objsyms(&mut object_symbols, &bin.placements);
         bald_layout_script_state::refresh_common_symbols(&mut object_symbols, common_block);
