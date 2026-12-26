@@ -238,6 +238,15 @@ def WriterTables := got do
     | .Ok _ => ok (some ((d.val.drop 8616).findIdx (·.val = 8)))
     | .Err _ => ok none
 
+/-- An object and a member of an archive get the path "x", if they may. -/
+def RenamedMember := got do
+  let member := { input with path := toStr "a(b)" }
+  let find : core.ops.function.FnMut Unit (bald_input_cache_records.Record (σ := Unit)) (Option Str) :=
+    ⟨⟨fun _ _ => ok (some (toStr "x"))⟩,fun _ _ => ok (some (toStr "x"),())⟩
+  let l ← slice [input,member]
+  let l ← bald_input_cache_records.rename_members find l ()
+  ok (l.val.map fun r => r.path.val.map (·.val))
+
 /-- Two items of four bytes from 1 on, and where the next table starts. -/
 def GcTable := got do
   let l ← slice ((List.range 10).map fun n => (UScalar.ofNatCore (n % 256) (Nat.mod_lt _ (by decide)) : Std.U8))
