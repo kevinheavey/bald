@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+from threading import Event
 import unittest
 from unittest.mock import patch
 
@@ -82,6 +83,51 @@ class CompileLean(unittest.TestCase):
         self.symbols = "0000 T other"
         with self.assertRaisesRegex(ValueError, "main function"):
             self.build()
+
+    def test_overlap_waits_for_transitive_objects(self):
+        # One worker stays inside Base.o until the independent link finishes.
+        # The other can compile Main.o, but must not link it yet.
+        Path("Other.lean").write_text("def main := 0")
+        out = Path("out")
+        out.mkdir()
+        os.environ["LEAN_PATH"] = str(out)
+        linked = Event()
+        finished = Event()
+
+        def run(args, check):
+            target = args[args.index("-o") + 1]
+            if target == out / "Base.o":
+                self.assertTrue(linked.wait(10))
+                self.run_command(args, check)
+                finished.set()
+            elif target == out / "Other":
+                self.assertTrue(check)
+                self.assertEqual(args, ["leanc", "-o", target, out / "Other.o"])
+                self.assertTrue((out / "Other.o").is_file())
+                self.calls.append("Other")
+                linked.set()
+            else:
+                if target == out / "Main":
+                    self.assertTrue(finished.is_set())
+                self.run_command(args, check)
+
+        self.symbols = "0000 T _main"
+        with patch.object(lean, "WORKERS", 2), patch.object(lean.subprocess, "run", run):
+            lean.build([], ["Main", "Other", "Main", "Other"], True)
+        self.assertEqual(self.calls.count("Other"), 1)
+        self.assertEqual(self.calls.count("Main"), 1)
+
+    def test_native_failures_propagate(self):
+        def run(args, check):
+            if args[args.index("-o") + 1].name == failure:
+                raise subprocess.CalledProcessError(1, args)
+            self.run_command(args, check)
+
+        with patch.object(lean.subprocess, "run", run):
+            for failure in ("Base.o", "Main"):
+                with self.subTest(failure=failure), self.assertRaises(subprocess.CalledProcessError):
+                    self.build()
+                self.assertNotIn("Main", self.calls)
 
     def test_invalidation(self):
         cold = self.build()
