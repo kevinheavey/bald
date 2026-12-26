@@ -2,7 +2,7 @@
 //! high instructions, so gp relaxation can rebase every low part that reads
 //! a relaxed `auipc`.
 use bald_elf_abi::{Rela, Sym};
-use bald_elf_types::{R_RISCV_GOT_HI20, R_RISCV_PCREL_LO12_I, R_RISCV_PCREL_LO12_S};
+use bald_elf_types::{R_RISCV_GOT_HI20, R_RISCV_PCREL_LO12_I, R_RISCV_PCREL_LO12_S, R_RISCV_RELAX};
 use bald_layout_placement::RebaseKind;
 use bald_ragged_table::dense::DenseRange;
 use bald_reloc_records::Relocations;
@@ -11,6 +11,9 @@ use rustc_hash::FxHashMap;
 use std::collections::hash_map::Entry;
 /// `gp` as the base a relaxed PC-relative low part reads from.
 const GP_REG: RebaseKind = RebaseKind::RiscvGp;
+fn marked(relas: &Relocations<'_>, i: usize, offset: u64) -> bool {
+    relas.get(i + 1).is_some_and(|next| next.rtype() == R_RISCV_RELAX && next.r_offset == offset)
+}
 fn pcrel_low_label(rela: &Rela, (symbols, extended): (&[Sym], &[u32]), shndx: usize) -> Option<u64> {
     if !matches!(rela.rtype(), R_RISCV_PCREL_LO12_I | R_RISCV_PCREL_LO12_S) {
         return None;
@@ -141,12 +144,21 @@ impl PcRelPairs {
         // Preserve the planner's conservative policy for adjacent high parts.
         // Remove their labels directly without a second index or a scan of holes.
         // Apply pairs by input offset even when other deletions collapse labels.
-        for rela in relas {
-            if is_pcrel_hi20(rela.rtype()) {
-                let label = rela.r_offset.wrapping_sub(4);
-                index.lows.remove(label);
-                index.extras.remove(&label);
-            }
+        // A single unmarked low keeps the entire group, even if other
+        // lows at the same label carry R_RISCV_RELAX.
+        for (i, rela) in relas.iter().enumerate() {
+            let label = if is_pcrel_hi20(rela.rtype()) {
+                rela.r_offset.wrapping_sub(4)
+            } else if matches!(rela.rtype(), R_RISCV_PCREL_LO12_I | R_RISCV_PCREL_LO12_S)
+                && !marked(relas, i, rela.r_offset)
+                && let Some(label) = pcrel_low_label(&rela, symbols, shndx)
+            {
+                label
+            } else {
+                continue;
+            };
+            index.lows.remove(label);
+            index.extras.remove(&label);
         }
         index
     }
@@ -157,8 +169,8 @@ impl PcRelPairs {
         self.lows.get(offset).into_iter().chain(self.extras.remove(&offset).into_iter().flatten())
     }
 }
-/// Rebase every low part of the high part at `offset`, unless one's own
-/// addend takes it where `reaches` says gp does not.
+/// Rebase every low part of the high part at `offset`, unless one lacks
+/// a relaxation marker or its addend puts it beyond gp's reach.
 // One or two pairs do not repay heap allocations for a hash index.
 pub fn collect_pcrel_rebases(
     relas: &Relocations<'_>,
@@ -172,8 +184,11 @@ pub fn collect_pcrel_rebases(
     let start = rebase.len();
     if relas.len() <= 8 {
         if !relas.iter().any(|rela| rela.r_offset == offset + 4 && is_pcrel_hi20(rela.rtype())) {
-            for rela in relas.iter().filter(|rela| pcrel_low_label(rela, symbols, shndx) == Some(offset)) {
-                if rela.r_addend != 0 && !reaches(rela.r_addend) {
+            for (i, rela) in relas.iter().enumerate() {
+                if pcrel_low_label(&rela, symbols, shndx) != Some(offset) {
+                    continue;
+                }
+                if !marked(relas, i, rela.r_offset) || (rela.r_addend != 0 && !reaches(rela.r_addend)) {
                     rebase.truncate(start);
                     return false;
                 }
@@ -206,6 +221,17 @@ mod tests {
         Rela { r_offset, r_info: (u64::from(symbol) << 32) | u64::from(kind), r_addend: 0 }
     }
 
+    fn marked_lows(relas: &[Rela]) -> Vec<Rela> {
+        let mut rows = Vec::new();
+        for &r in relas {
+            rows.push(r);
+            if matches!(r.rtype(), R_RISCV_PCREL_LO12_I | R_RISCV_PCREL_LO12_S) {
+                rows.push(rela(r.r_offset, R_RISCV_RELAX, 0));
+            }
+        }
+        rows
+    }
+
     #[test]
     fn pcrel_index_preserves_aliases_multiple_lows_and_section_boundaries() {
         let symbols = [symbol(3, 8), symbol(3, 8), symbol(4, 8), symbol(3, 40)];
@@ -223,7 +249,7 @@ mod tests {
         ];
         for _ in 0..relas.len() {
             relas.rotate_left(1);
-            let mut pairs = PcRelPairs::new(&Relocations::Full(&relas), (&symbols, &[]), 3);
+            let mut pairs = PcRelPairs::new(&Relocations::Full(&marked_lows(&relas)), (&symbols, &[]), 3);
             let mut lows: Vec<_> = pairs.take_lows(8).collect();
             lows.sort_unstable();
             assert_eq!(lows, [24, 28]);
@@ -255,7 +281,7 @@ mod tests {
             relas.push(rela(labels[1].wrapping_add(4), R_RISCV_GOT_HI20, 0));
             for _ in 0..relas.len() {
                 relas.rotate_left(1);
-                let mut pairs = PcRelPairs::new(&Relocations::Full(&relas), (&symbols, &[]), 3);
+                let mut pairs = PcRelPairs::new(&Relocations::Full(&marked_lows(&relas)), (&symbols, &[]), 3);
                 if labels == [8, 24, 40, 56] {
                     assert!(matches!(&pairs.lows, LabelIndex::Dense(_)));
                 }
@@ -311,7 +337,9 @@ mod tests {
                 let mut relas = vec![
                     rela(8, R_RISCV_PCREL_HI20, 0),
                     rela(16, R_RISCV_PCREL_LO12_I, 0),
+                    rela(16, R_RISCV_RELAX, 0),
                     rela(20, R_RISCV_PCREL_LO12_S, 1),
+                    rela(20, R_RISCV_RELAX, 0),
                     rela(24, R_RISCV_PCREL_LO12_I, 2),
                     rela(28, R_RISCV_PCREL_LO12_I, 99),
                 ];
@@ -349,12 +377,12 @@ mod tests {
     #[test]
     fn a_low_addend_out_of_reach_keeps_the_whole_pair() {
         let symbols = [symbol(3, 8)];
-        for length in [3, 9] {
-            let mut relas = vec![
+        for length in [5, 9] {
+            let mut relas = marked_lows(&[
                 rela(8, R_RISCV_PCREL_HI20, 0),
                 rela(16, R_RISCV_PCREL_LO12_I, 0),
                 Rela { r_addend: 4, ..rela(20, R_RISCV_PCREL_LO12_I, 0) },
-            ];
+            ]);
             relas.resize_with(length, || rela(40, R_RISCV_RELAX, 0));
             for reach in [4, 3] {
                 let mut rebases = Vec::new();
@@ -379,6 +407,7 @@ mod tests {
         let highs = (0..PARTS).map(|_| rela(0, R_RISCV_PCREL_HI20, 0));
         let relas: Vec<_> =
             highs.chain((0..PARTS).map(|low| rela(8 + 4 * u64::from(low), R_RISCV_PCREL_LO12_I, 0))).collect();
+        let relas = marked_lows(&relas);
         let (mut cache, mut rebases) = (None, Vec::new());
         for _ in 0..PARTS {
             let relas = Relocations::Full(&relas);
