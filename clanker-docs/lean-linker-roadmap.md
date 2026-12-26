@@ -1696,6 +1696,8 @@ still establish placement correspondence, geometry and serialized header evidenc
 
 [DriverStaticLate](../verification/DriverStaticLate.lean) joins tables, contents and unwind on one opened static ET_EXEC with no interpreter or dynamic symbols, empty startup relocations, placed ordered or empty arrays and quiet inputs. Callers supply Layout and Contents and the trace and header facts. [Controls](../verification/DriverStaticLateTests.lean) distinguish enabled lookup with zero mapped rows from a stray row.
 
+[DriverAddressPass](../verification/aeneas/DriverAddressPass.lean) connects the ordinary route, default assignment and header writer to Passed for GNU static code and data without special headers. It assumes matching command and notes, route inputs, section and order facts, successful assignment, copies between calls and independent bounds and counts. [Controls](../verification/aeneas/DriverAddressPassControls.lean) vary route, alignment, stack, TLS, notes, interpreter and RELRO. Opened output and a full driver instance remain open.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
