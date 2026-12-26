@@ -1718,7 +1718,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-elf-archive-patch"
-version = "14.0.0"
+version = "15.0.0"
 dependencies = [
  "bald-ar",
  "bald-elf-archive-units",
@@ -4160,7 +4160,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-sequence"
-version = "15.0.0"
+version = "16.0.0"
 dependencies = [
  "anyhow",
  "bald-arithmetic",
@@ -5651,7 +5651,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-previous-output"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "bald-input-cache-format",
  "bald-input-cache-io",
@@ -5747,7 +5747,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-relink-reuse"
-version = "15.0.0"
+version = "16.0.0"
 dependencies = [
  "bald-input-cache-state",
  "bald-input-name",
@@ -6672,7 +6672,7 @@ dependencies = [
 
 [[package]]
 name = "bald-toolchain-proof"
-version = "14.0.0"
+version = "15.0.0"
 dependencies = [
  "bald-env",
  "bald-input-cache-notes",

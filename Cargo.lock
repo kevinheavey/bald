@@ -2041,7 +2041,7 @@ dependencies = [
 
 [[package]]
 name = "bald-debug-compress"
-version = "15.0.0"
+version = "16.0.0"
 dependencies = [
  "adler2",
  "bald-binary-read",
@@ -2603,7 +2603,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-archive-patch"
-version = "14.0.0"
+version = "15.0.0"
 dependencies = [
  "bald-ar",
  "bald-elf-archive-units",
@@ -11550,7 +11550,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-sequence"
-version = "15.0.0"
+version = "16.0.0"
 dependencies = [
  "anyhow",
  "bald-arithmetic",
@@ -12955,7 +12955,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-core"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "anyhow",
  "bald-args-macho",
@@ -13168,7 +13168,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-driver-ld64"
-version = "9.0.0"
+version = "10.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
@@ -13283,7 +13283,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-dyld"
-version = "14.0.0"
+version = "15.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-binary-write",
@@ -13350,7 +13350,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-dylib-plan"
-version = "8.0.0"
+version = "9.0.0"
 dependencies = [
  "bald-macho-core",
  "bald-macho-dylib",
@@ -13885,7 +13885,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-incr-image"
-version = "9.0.0"
+version = "10.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-macho-core",
@@ -14846,7 +14846,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-partial-reuse"
-version = "15.0.0"
+version = "16.0.0"
 dependencies = [
  "bald-macho-types",
  "bald-relink-reuse",
@@ -15424,7 +15424,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-tbd-cache"
-version = "16.0.0"
+version = "17.0.0"
 dependencies = [
  "bald-atomic-write",
  "bald-binary-read",
@@ -15474,7 +15474,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-thunks"
-version = "8.0.0"
+version = "9.0.0"
 dependencies = [
  "anyhow",
  "bald-aarch64-encoding",
@@ -15494,7 +15494,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-tls-check"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-macho-core",
@@ -15542,7 +15542,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-unwind-bound"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-eh-frame-read",
@@ -17304,7 +17304,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-gdb-pub-reuse"
-version = "15.0.0"
+version = "16.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -17361,7 +17361,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-gdb-units"
-version = "15.0.0"
+version = "16.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -22265,7 +22265,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-lto-support"
-version = "15.0.0"
+version = "16.0.0"
 dependencies = [
  "anyhow",
  "bald-input-load",
@@ -22681,7 +22681,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-resources"
-version = "17.0.0"
+version = "18.0.0"
 dependencies = [
  "anyhow",
  "bald-args-pe",
@@ -23358,7 +23358,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-write-plan"
-version = "10.0.0"
+version = "11.0.0"
 dependencies = [
  "anyhow",
  "bald-arithmetic",
@@ -23772,7 +23772,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-previous-output"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "bald-input-cache-format",
  "bald-input-cache-io",
@@ -23897,7 +23897,7 @@ dependencies = [
 
 [[package]]
 name = "bald-relink-lazy-capture"
-version = "15.0.0"
+version = "16.0.0"
 dependencies = [
  "bald-elf-types",
  "bald-elf64-view",
@@ -23986,7 +23986,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-relink-reuse"
-version = "15.0.0"
+version = "16.0.0"
 dependencies = [
  "bald-env",
  "bald-input-cache-state",
@@ -27453,7 +27453,7 @@ dependencies = [
 
 [[package]]
 name = "bald-toolchain-proof"
-version = "14.0.0"
+version = "15.0.0"
 dependencies = [
  "bald-env",
  "bald-input-cache-notes",
