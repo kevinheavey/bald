@@ -49,12 +49,21 @@ fn race_reader(publish: fn(&Path, &[u8]) -> io::Result<()>) {
     std::thread::scope(|scope| {
         let reader = scope.spawn(|| {
             start();
+            let mut complete = 0;
             for _ in 0..1000 {
-                let bytes = std::fs::read(&path).unwrap();
+                let bytes = match std::fs::read(&path) {
+                    // Windows refuses to open a file that is being replaced (a
+                    // pending deletion is reported as access denied). A relink
+                    // then has no cache: that costs time and reads no torn image.
+                    Err(error) if cfg!(windows) && error.kind() == io::ErrorKind::PermissionDenied => continue,
+                    result => result.unwrap(),
+                };
+                complete += 1;
                 assert_eq!(bytes.len(), 8192);
                 assert!(matches!(bytes[0], 3 | 7));
                 assert!(bytes.iter().all(|&byte| byte == bytes[0]));
             }
+            assert!(complete > 0, "no image could be read");
         });
         start();
         for generation in 0..100 {
