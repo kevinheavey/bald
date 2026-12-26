@@ -97,12 +97,28 @@ move code. GNU ld drops these labels unless it is told to keep them. -/
 def settle (o : LinkFinish.Options) (x : Image) : LinkFinish.Options :=
   if o.discard == .merged && (x.machine == .riscv || x.machine == .loongarch) then {o with discard := .temporaries} else o
 
+/-- GNU ld also reports a name that only unloaded sections use, such as debug information. LLD puts zero there. A discarded copy of a group doesn't
+count. With section collection, GNU ld only keeps debug information among the sections that have relocations. -/
+def answered (o : LinkFinish.Options) (x : Image) (l : LinkFinish.Linked) : Result Unit := do
+  if x.plan.options.lazy then return
+  let missing := Std.HashSet.ofList <| x.plan.link.source.globals.toList.zipIdx.filterMap fun (g,k) => if x.plan.lacks k then some (raw g.name) else none
+  if missing.isEmpty then return
+  let dead := LinkFinish.duplicates l.units
+  for (u,i) in l.units.toList.zipIdx do
+    for (s,j) in u.object.sections.toList.zipIdx do
+      if LinkFinish.carried (o.strip != .nothing) s && !dead.contains (i,j) && (!x.plan.options.gc || LinkFinish.isDebug s.name) then
+        for r in s.relocs do
+          if let some y := u.object.symbols[r.sym]? then
+            require (y.isLocal || y.sect != 0 || !missing.contains y.name) s!"{u.name}: undefined reference to `{spell y.name}'"
+
 def stage (o : LinkFinish.Options) (x : Image) : LinkFinish.Stage where
   options := settle o x
   linked y := do
     supported x o
     let (l,symbols) ← LinkFinish.recorded y (records x) (storage x) (imports x) o.discard
-    return (sorted x l,conceal x symbols)
+    let l := sorted x l
+    answered o x l
+    return (l,conceal x symbols)
   idle := false
 
 /-! ## Before the link -/
