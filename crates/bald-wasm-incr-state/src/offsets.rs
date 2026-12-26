@@ -54,6 +54,48 @@ impl Reference {
     }
 }
 
+/// The snapshot stores references in order of target body. A patch that
+/// keeps all placements needs only the runs for the bodies it rewrites.
+#[derive(Clone, Copy)]
+pub struct Encoded<'a>(&'a [[u8; 40]]);
+
+fn reference(row: &[u8; 40]) -> Option<Reference> {
+    let words = row.as_chunks::<8>().0;
+    Reference::from_words(std::array::from_fn(|i| u64::from_le_bytes(words[i])))
+}
+
+fn body(row: &[u8; 40]) -> u64 {
+    u64::from_le_bytes(row[8..16].try_into().unwrap())
+}
+
+impl<'a> Encoded<'a> {
+    pub fn parse(rows: &'a [[u8; 40]]) -> Option<Self> {
+        let mut previous = 0;
+        for row in rows {
+            let current = reference(row)?.body;
+            if current < previous {
+                return None;
+            }
+            previous = current;
+        }
+        Some(Self(rows))
+    }
+
+    /// The indices also address the expanded table when a patch reflows CODE.
+    pub fn targeting(self, target: u64) -> impl Iterator<Item = (usize, Reference)> + 'a {
+        let start = self.0.partition_point(|row| body(row) < target);
+        self.0[start..]
+            .iter()
+            .take_while(move |row| body(row) == target)
+            .enumerate()
+            .map(move |(i, row)| (start + i, reference(row).expect("validated function offset")))
+    }
+
+    pub fn expand(self) -> Vec<Reference> {
+        self.0.iter().map(|row| reference(row).expect("validated function offset")).collect()
+    }
+}
+
 pub struct PatchField<'a> {
     pub at: &'a mut u64,
     width: Width,

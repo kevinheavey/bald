@@ -13,16 +13,17 @@ use bald_cache_codec::Cursor;
 
 pub mod record;
 
+use bald_wasm_incr_state::offsets::{Encoded, Reference};
 use bald_wasm_incr_state::stamp::OutputStamp;
 
 /// Everything a patch needs to know about the link that wrote the output.
-pub struct Snapshot {
+pub struct Snapshot<Offsets = Vec<Reference>> {
     /// The output as this snapshot left it: a patch refuses any other.
     pub output: OutputStamp,
     /// Live code/data fields contain offsets into CODE and must follow resizing.
     pub code_offsets: bool,
     pub customs: Vec<u64>,
-    pub offsets: Vec<bald_wasm_incr_state::offsets::Reference>,
+    pub offsets: Offsets,
     pub files: Vec<FileRecord>,
 }
 
@@ -120,6 +121,46 @@ fn header(output: OutputStamp) -> [u8; STAMPED] {
     bytes
 }
 
+/// A patch borrows the offset table from the sealed portion. Only the
+/// short prefix is mutable, so always read it separately.
+pub struct Stored {
+    head: [u8; STAMPED],
+    body: Body,
+}
+
+enum Body {
+    Mapped(memmap2::Mmap),
+    Read(Vec<u8>),
+}
+
+impl Stored {
+    pub fn read(path: &std::path::Path) -> Option<Self> {
+        use std::io::Read as _;
+        let mut file = bald_input_cache_io::open_regular::<false>(path).ok()?;
+        let mut head = [0; STAMPED];
+        file.read_exact(&mut head).ok()?;
+        // SAFETY: follow writes only within the prefix, excluded here.
+        // A new body replaces the file by rename, leaving the mapping intact.
+        let body = match unsafe { memmap2::MmapOptions::new().offset(STAMPED as u64).map(&file) } {
+            Ok(map) => Body::Mapped(map),
+            Err(_) => {
+                let mut bytes = Vec::new();
+                file.read_to_end(&mut bytes).ok()?;
+                Body::Read(bytes)
+            }
+        };
+        Some(Self { head, body })
+    }
+
+    pub fn view(&self) -> Option<Snapshot<Encoded<'_>>> {
+        let body = match &self.body {
+            Body::Mapped(map) => &map[..],
+            Body::Read(bytes) => bytes,
+        };
+        Snapshot::parts(&self.head, body)
+    }
+}
+
 impl Snapshot {
     /// Give the records of renamed inputs (cached path, current path) their
     /// current paths, all at once: renames may swap names.
@@ -194,21 +235,27 @@ impl Snapshot {
 
     /// `None` for anything but a complete snapshot of this version.
     pub fn decode(bytes: &[u8]) -> Option<Self> {
-        let bytes = Checksum::unseal(bytes)?;
-        let mut input = Cursor::new(bytes.strip_prefix(MAGIC.as_slice())?);
+        Some(Self::view(bytes)?.expand())
+    }
+
+    /// As `decode`, keeping the potentially large debug offset table in
+    /// its wire representation until a patch needs to update it.
+    pub fn view(bytes: &[u8]) -> Option<Snapshot<Encoded<'_>>> {
+        let (head, body) = bytes.split_first_chunk::<STAMPED>()?;
+        Self::parts(head, body)
+    }
+
+    fn parts<'a>(head: &[u8; STAMPED], body: &'a [u8]) -> Option<Snapshot<Encoded<'a>>> {
+        let mut input = Cursor::new(head.strip_prefix(MAGIC.as_slice())?);
         let mut words = [0u64; 5];
         for word in &mut words {
             *word = input.word()?;
         }
         let output = OutputStamp::from_words(words);
+        let mut input = Cursor::new(bald_cache_codec::Checksum::<0>::unseal(body)?);
         let code_offsets = input.flag()?;
-        let offsets = input.list::<40, _>(|input| {
-            let row = input.take(40)?;
-            bald_wasm_incr_state::offsets::Reference::from_words(std::array::from_fn(|i| Le::get_at::<u64>(row, 8 * i)))
-        })?;
-        if !offsets.windows(2).all(|w| w[0].body <= w[1].body) {
-            return None;
-        }
+        let count = input.count::<40>()?;
+        let offsets = Encoded::parse(input.take(count * 40)?.as_chunks::<40>().0)?;
         let customs = input.list::<8, _>(Cursor::word)?;
         if !customs.windows(2).all(|w| w[0] < w[1]) {
             return None;
@@ -246,12 +293,19 @@ impl Snapshot {
             })?;
             Some(FileRecord { path, kind, members })
         })?;
-        input.is_done().then_some(Self { output, code_offsets, offsets, customs, files })
+        input.is_done().then_some(Snapshot { output, code_offsets, offsets, customs, files })
     }
 
     /// Replace the snapshot at `path` atomically.
     pub fn save(&self, path: &std::path::Path) -> Option<()> {
         bald_atomic_write::replace(path, &self.encode()).ok()
+    }
+}
+
+impl Snapshot<Encoded<'_>> {
+    pub fn expand(self) -> Snapshot {
+        let Self { output, code_offsets, offsets, customs, files } = self;
+        Snapshot { output, code_offsets, offsets: offsets.expand(), customs, files }
     }
 }
 

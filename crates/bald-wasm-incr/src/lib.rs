@@ -10,7 +10,7 @@ use bald_input_cache_state::CacheCommit;
 use bald_input_load::InputContext;
 use bald_wasm_incr_fingerprint::{code_relocations, content, definitions, padded, slot, structure_for, windows};
 use bald_wasm_incr_snapshot::{
-    ChunkRecord, CodeRecord, FileKind, FileRecord, MemberKind, MemberRecord, ObjectRecord, Place, Snapshot, path_beside,
+    ChunkRecord, CodeRecord, FileKind, FileRecord, MemberKind, MemberRecord, ObjectRecord, Place, Stored, path_beside,
 };
 use bald_wasm_object::object::{Chunk, Object, Reloc};
 use bald_wasm_options::Options;
@@ -34,10 +34,8 @@ pub fn patch<T>(
 ) -> Result<T, bald_relink_reason::Decline> {
     let cache_path = cache.cache_path().ok_or_else(|| String::from("no relink cache"))?;
     let snapshot_path = path_beside(cache_path);
-    let mut snapshot = bald_input_cache_io::read_regular(&snapshot_path)
-        .ok()
-        .and_then(|bytes| Snapshot::decode(&bytes))
-        .ok_or_else(|| String::from("no patch snapshot"))?;
+    let bytes = Stored::read(&snapshot_path).ok_or("no patch snapshot")?;
+    let mut snapshot = bytes.view().ok_or("no patch snapshot")?;
     shared_output(&opts.module.output)?;
     let mut file = std::fs::OpenOptions::new()
         .read(true)
@@ -65,7 +63,8 @@ pub fn patch<T>(
         writes: &mut writes,
         bodies: &mut bodies,
         fields: &mut fields,
-        offsets: &mut snapshot.offsets,
+        offsets: snapshot.offsets,
+        deltas: Vec::new(),
         reframe: false,
         member_changed: false,
     };
@@ -82,14 +81,22 @@ pub fn patch<T>(
     let renamed = changes.cache.rename.as_ref().map_or(&[][..], |rename| &rename.renamed[..]);
     // Only reflow, new member hashes and renamed inputs change the records.
     // A patch of a loose object often changes just the output stamp.
-    let restamp = !patch.reframe && !patch.member_changed && renamed.is_empty();
+    let old_output = snapshot.output;
+    let Patch { reframe, deltas, member_changed, .. } = patch;
     let before = bald_input_cache_io::stat_path(&opts.module.output).map(|(_, id)| (id.size, id.mtime_ns));
-    let reframed = if patch.reframe {
-        reflow::finish(&mut file, &mut snapshot, bodies, &mut writes, fields, opts, map)?
+    let (reframed, next) = if reframe || !deltas.is_empty() {
+        let mut snapshot = snapshot.expand();
+        for (i, delta) in deltas {
+            snapshot.offsets[i].delta = delta;
+        }
+        let frame = reflow::finish(&mut file, &mut snapshot, bodies, &mut writes, fields, opts, map)?;
+        (frame, Some(snapshot))
     } else {
         writes.extend(bodies);
-        reflow::Reflow { size: identity.identity.size, map: None }
+        let next = (member_changed || !renamed.is_empty()).then(|| snapshot.expand());
+        (reflow::Reflow { size: identity.identity.size, map: None }, next)
     };
+    drop(bytes);
     let output_size = reframed.size;
     if writes.iter().any(|(at, bytes)| at.saturating_add(bytes.len() as u64) > output_size) {
         return Err("a patch lies outside the output".into());
@@ -111,19 +118,19 @@ pub fn patch<T>(
         bald_wasm_replace_state::follow_patch(cache_path, before, &opts.module.output, &archives);
     }
     // The snapshot names the output as the commit left it.
-    match bald_output_stat::stat_output(&opts.module.output) {
-        Some(stat) if restamp => {
+    match (bald_output_stat::stat_output(&opts.module.output), next) {
+        (Some(stat), None) => {
             let after = OutputStamp::new(stat.identity, stat.change_ns);
-            bald_wasm_incr_snapshot::follow(&snapshot_path, snapshot.output, after, &[]);
+            bald_wasm_incr_snapshot::follow(&snapshot_path, old_output, after, &[]);
         }
-        Some(stat) => {
+        (Some(stat), Some(mut snapshot)) => {
             snapshot.rename(renamed);
             snapshot.output = OutputStamp::new(stat.identity, stat.change_ns);
             if snapshot.save(&snapshot_path).is_none() {
                 let _ = std::fs::remove_file(&snapshot_path);
             }
         }
-        None => {
+        (None, _) => {
             let _ = std::fs::remove_file(&snapshot_path);
         }
     }
@@ -174,7 +181,8 @@ struct Patch<'a> {
     writes: &'a mut Writes,
     bodies: &'a mut std::collections::BTreeMap<u64, Vec<u8>>,
     fields: &'a mut bald_wasm_incr_reframe::Fields,
-    offsets: &'a mut Vec<bald_wasm_incr_state::offsets::Reference>,
+    offsets: bald_wasm_incr_state::offsets::Encoded<'a>,
+    deltas: Vec<(usize, i64)>,
     reframe: bool,
     member_changed: bool,
 }
@@ -329,12 +337,10 @@ fn patch_code(
     // Only rewritten bodies can change a span, field position or mapped
     // addend. Check them here instead of searching every body in the image.
     patch.reframe |= span != recorded.span;
-    let start = patch.offsets.partition_point(|r| r.body < output);
-    let end = patch.offsets.partition_point(|r| r.body <= output);
-    for reference in &mut patch.offsets[start..end] {
+    for (i, reference) in patch.offsets.targeting(output) {
         // A padded body moves no bytes, so another delta is a debug range's
         // end, which covers the slot (`bald_wasm_incr_fingerprint::debug_offset`).
-        reference.delta = if reference.addend < 0 {
+        let delta = if reference.addend < 0 {
             reference.addend
         } else if padded && reference.delta != reference.addend {
             i64::try_from(span).map_err(|_| "a span is too large")?
@@ -342,7 +348,9 @@ fn patch_code(
             i64::try_from(location.address(reference.addend).map_err(|e| e.to_string())?)
                 .map_err(|_| "function addend overflow")?
         };
-        patch.reframe |= reference.delta != reference.previous_delta;
+        if delta != reference.delta {
+            patch.deltas.push((i, delta));
+        }
     }
     let moved: Vec<_> = object.relocs(chunk).iter().collect();
     if code_relocations(object, index, chunk) != recorded.relocations || moved.len() != recorded.offsets.len() {

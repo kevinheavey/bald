@@ -66,6 +66,11 @@ fn snapshots_round_trip_and_reject_truncation() {
     };
     assert!(Snapshot::decode(&resealed(&|b| b[48] = 2)).is_none());
     assert!(!Snapshot::decode(&resealed(&|b| b[48] = 0)).unwrap().code_offsets);
+    // Validate even an offset that no edited body will visit. Width zero
+    // must use the sentinel address, and other widths must be I32 or I64.
+    for width in [0, 3, 9] {
+        assert!(Snapshot::view(&resealed(&|b| b[64 + 32] = width)).is_none());
+    }
     // A changed bit past the stamp is caught; the stamp is checked elsewhere.
     for at in 48..bytes.len() {
         let mut flipped = bytes.clone();
@@ -75,4 +80,30 @@ fn snapshots_round_trip_and_reject_truncation() {
     for cut in 0..bytes.len() {
         assert!(Snapshot::decode(&bytes[..cut]).is_none());
     }
+}
+
+#[test]
+fn only_target_offsets_expand_while_patching() {
+    use bald_wasm_incr_state::offsets::Reference;
+    let mut snapshot = Snapshot {
+        output: OutputStamp::from_words([1, 2, 3, 4, 5]),
+        code_offsets: false,
+        customs: vec![],
+        offsets: vec![
+            Reference::from_words([1, 3, 4, 8, 4]).unwrap(),
+            Reference::from_words([9, 5, u64::MAX, 10, 8]).unwrap(),
+            Reference::from_words([u64::MAX, 5, 1, 3, 0]).unwrap(),
+            Reference::from_words([21, 8, 2, 2, 4]).unwrap(),
+        ],
+        files: Vec::new(),
+    };
+    let bytes = snapshot.encode();
+    let view = Snapshot::view(&bytes).unwrap();
+    for body in 0..10 {
+        let expected = snapshot.offsets.iter().cloned().enumerate().filter(|(_, row)| row.body == body);
+        assert!(view.offsets.targeting(body).eq(expected));
+    }
+    assert_eq!(view.expand().offsets, snapshot.offsets);
+    snapshot.offsets.swap(0, 3);
+    assert!(Snapshot::view(&snapshot.encode()).is_none());
 }
