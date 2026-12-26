@@ -8,6 +8,7 @@ splits the same targets over the processors, in a fraction of the time.
 import collections
 import concurrent.futures
 import json
+import math
 import os
 import pathlib
 import subprocess
@@ -38,18 +39,39 @@ def check(job):
     return manifest, subprocess.run(command, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 
 
+def batches(files, workers):
+    """Spread neighboring roots (especially module-heavy integration tests) across processes."""
+    files = sorted(files)
+    # Use one invocation per worker when possible. Bound argument bytes too,
+    # since Cargo gives us absolute paths and checkout paths vary in length.
+    count = min(workers, math.ceil(len(files) / 200))
+    count = max(count, math.ceil(len(files) / 1000))
+    for index in range(count):
+        batch = []
+        size = 0
+        for path in files[index::count]:
+            length = len(os.fsencode(path)) + 1
+            if batch and size + length > 96 * 1024:
+                yield batch
+                batch = []
+                size = 0
+            batch.append(path)
+            size += length
+        yield batch
+
+
 def main():
-    workers = os.cpu_count() or 1
-    jobs = []
-    for manifest in MANIFESTS:
-        for edition, files in targets(manifest).items():
-            files = sorted(files)
-            jobs += [(manifest, edition, files[at : at + 200]) for at in range(0, len(files), 200)]
+    # Leave room for the other checks running alongside rustfmt on integration batches.
+    workers = min(4, getattr(os, "process_cpu_count", os.cpu_count)() or 1)
     unformatted = []
     with concurrent.futures.ThreadPoolExecutor(workers) as pool:
+        jobs = []
+        for manifest, editions in zip(MANIFESTS, pool.map(targets, MANIFESTS)):
+            for edition, files in editions.items():
+                jobs.extend((manifest, edition, batch) for batch in batches(files, workers))
         for manifest, result in pool.map(check, jobs):
             if result.returncode:
-                sys.stderr.write(result.stdout)
+                sys.stderr.write(result.stdout or f"format: rustfmt status {result.returncode} for {manifest}\n")
                 if manifest not in unformatted:
                     unformatted.append(manifest)
     for manifest in unformatted:
