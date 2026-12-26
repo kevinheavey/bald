@@ -110,7 +110,7 @@ pub fn find(par: &bald_par::Par, objects: &[MachoObject], object_names: &ObjectN
         .filter_map(|(names, _)| names.iter().map(|(name, _)| name.index() + 1).max())
         .max()
         .unwrap_or(0);
-    let names: Vec<AtomicU8> = (0..count).map(|_| AtomicU8::new(0)).collect();
+    let names = bytemuck::allocation::zeroed_vec::<AtomicU8>(count);
     let atoms = (par.into_iter(rows))
         .map(|(noted, atoms)| {
             for (name, bits) in noted {

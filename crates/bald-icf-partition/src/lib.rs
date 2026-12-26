@@ -3,7 +3,7 @@ mod peel;
 pub mod retained;
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
 /// Refinement only splits existing classes.
 /// Input classes must name the earliest node in each exact initial partition;
@@ -441,27 +441,13 @@ pub fn partition(
     equal: impl Fn(usize, usize) -> bool + Sync,
 ) -> (Vec<u32>, usize) {
     assert!(u32::try_from(n).is_ok(), "partition node count exceeds u32");
-    if n < 16384 || rayon::current_num_threads() == 1 {
+    // A place in the table fits the class it becomes.
+    if !(16384..=1 << 31).contains(&n) || rayon::current_num_threads() == 1 {
         return partition_serial(par, n, hash, equal);
     }
-    let batches = hash_shards(par, n, &hash);
-    // Each hash's first node. Equality is left to a pass over all the nodes:
-    // within the shards, one large class kept one worker comparing alone.
-    // Relaxed stores cost the same as plain ones; the join publishes them.
-    let classes = bytemuck::allocation::zeroed_vec::<AtomicU32>(n);
-    let hashes: usize = par
-        .into_iter(0..SHARDS)
-        .map(|shard| {
-            let mut firsts: FxHashMap<u64, u32> = FxHashMap::default();
-            for &(hash, node) in batches.iter().flat_map(|batch| &batch[shard]) {
-                let first = *firsts.entry(hash).or_insert(node);
-                classes[node as usize].store(first, Ordering::Relaxed);
-            }
-            firsts.len()
-        })
-        .sum();
-    drop(batches);
-    let mut classes: Vec<u32> = classes.into_iter().map(AtomicU32::into_inner).collect();
+    // Each hash's first node. Equality is left to a pass over all the nodes,
+    // so that no thread compares a large class alone.
+    let mut classes = first_of_each_hash(par, n, &hash);
     // The few that only share the hash of its first node, in node order.
     let others: Vec<usize> = par
         .iter(&classes)
@@ -469,7 +455,7 @@ pub fn partition(
         .with_min_len(64)
         .filter_map(|(node, &first)| (node != first as usize && !equal(node, first as usize)).then_some(node))
         .collect();
-    let (found, count) = partition_serial(
+    let (found, _) = partition_serial(
         par,
         others.len(),
         |at| u64::from(classes[others[at]]),
@@ -478,7 +464,50 @@ pub fn partition(
     for (&node, first) in others.iter().zip(found) {
         classes[node] = others[first as usize] as u32;
     }
-    (classes, hashes + count)
+    let count =
+        par.iter(&classes).enumerate().with_min_len(4096).filter(|&(node, &first)| node == first as usize).count();
+    (classes, count)
+}
+
+/// Each node's first node with the same hash, or with one that a table which
+/// keeps 31 bits of each hash cannot tell from it.
+///
+/// Nodes share the table, and none is moved: sorting them, or handing them
+/// out to maps by their hash, writes each several times.
+fn first_of_each_hash(par: &bald_par::Par, n: usize, hash: &(impl Fn(usize) -> u64 + Sync)) -> Vec<u32> {
+    // A place holds part of a hash, never zero, above the first node with it.
+    let places = bytemuck::allocation::zeroed_vec::<AtomicU64>((n + n / 2).next_power_of_two());
+    let mask = places.len() - 1;
+    let add = |node: usize| {
+        // Callers' hashes may be weak in any one part.
+        let wide = u128::from(hash(node) ^ 0x51_7c_c1_b7_27_22_0a_95) * 0x9e37_79b9_7f4a_7c15;
+        let mixed = wide as u64 ^ (wide >> 64) as u64;
+        let new = (mixed | 1 << 32) & !0xffff_ffff | node as u64;
+        let mut at = mixed as usize & mask;
+        loop {
+            let place = &places[at];
+            let mut found = place.load(Ordering::Relaxed);
+            if found == 0 {
+                match place.compare_exchange(0, new, Ordering::Relaxed, Ordering::Relaxed) {
+                    Ok(_) => return at as u32,
+                    Err(other) => found = other,
+                }
+            }
+            if found >> 32 == new >> 32 {
+                // Load first: a large class would otherwise contend here.
+                if new < found {
+                    place.fetch_min(new, Ordering::Relaxed);
+                }
+                return at as u32;
+            }
+            at = (at + 1) & mask;
+        }
+    };
+    let mut classes: Vec<u32> = par.into_iter(0..n).with_min_len(256).map(add).collect();
+    par.iter_mut(&mut classes).with_min_len(4096).for_each(|class| {
+        *class = places[*class as usize].load(Ordering::Relaxed) as u32;
+    });
+    classes
 }
 
 fn partition_serial(
@@ -525,7 +554,7 @@ fn representative(
 }
 
 #[test]
-fn sharded_partition_preserves_exact_classes_under_hash_collisions() {
+fn parallel_partition_preserves_exact_classes_under_hash_collisions() {
     let n = 20000;
     let hash = |_: usize| 7;
     let equal = |a: usize, b: usize| a % 127 == b % 127;
@@ -534,6 +563,24 @@ fn sharded_partition_preserves_exact_classes_under_hash_collisions() {
     let actual = bald_test_support_par::install(&pool, |par| partition(par, n, hash, equal));
     assert_eq!(actual, expected);
     assert_eq!(actual.1, 127);
+}
+
+#[test]
+fn parallel_partition_agrees_with_the_serial_one() {
+    let n = 50_000;
+    let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
+    // Hashes that differ only in their high or low bits, and some that
+    // unequal nodes share.
+    for shift in [0, 20, 44] {
+        for (kinds, shared) in [(n, 1), (30_000, 1), (30_000, 3), (17, 1)] {
+            let kind = |node: usize| node * 7919 % kinds;
+            let hash = |node: usize| ((kind(node) / shared) as u64) << shift;
+            let equal = |a: usize, b: usize| kind(a) == kind(b);
+            let expected = bald_test_support_par::par(|par| partition_serial(par, n, hash, equal));
+            let actual = bald_test_support_par::install(&pool, |par| partition(par, n, hash, equal));
+            assert_eq!(actual, expected);
+        }
+    }
 }
 
 #[test]

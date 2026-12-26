@@ -249,16 +249,17 @@ pub fn extract_archive_members_in<'link>(
                 suffix_places = places;
             }
             // An error is reported for the first member read that has one.
-            let selected = (handles.into_iter())
-                .map(|handle| match parsed[handle.member()].take() {
+            objects.reserve(handles.len());
+            for handle in handles {
+                objects.push(match parsed[handle.member()].take() {
                     Some(object) => {
                         members[handle.member()] = None;
-                        object.map(ArchiveMember::Parsed)
+                        object?
                     }
-                    None => Ok(handle.take(&mut members)),
-                })
-                .collect::<Result<Vec<_>>>()?;
-            (selected, None)
+                    None => handle.take(&mut members).materialize()?,
+                });
+            }
+            (Vec::new(), None)
         }
         Selection::Interleaved(order, places) => {
             let (selected, nodes) = order.take(&mut members);
@@ -279,13 +280,6 @@ pub fn extract_archive_members_in<'link>(
             object
         }));
         return Ok(remaining);
-    }
-    if selected.iter().all(|member| matches!(member, ArchiveMember::Parsed(_))) {
-        for member in selected {
-            objects.push(member.materialize()?);
-        }
-    } else {
-        objects.extend(par_collect_ok(par, par.into_iter(selected).map(ArchiveMember::materialize))?);
     }
     for (object, place) in objects[eager..].iter_mut().zip(suffix_places) {
         object.layout_order = place;

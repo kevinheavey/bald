@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bytemuck = { workspace = true, features = ["extern_crate_alloc", "zeroable_atomics"] }
 bald-macho-ids.workspace = true
 bald-macho-input.workspace = true
 bald-macho-names.workspace = true

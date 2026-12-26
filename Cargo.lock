@@ -12769,6 +12769,7 @@ dependencies = [
  "bald-par",
  "bald-rayon",
  "bald-test-support-par",
+ "bytemuck",
 ]
 
 [[package]]
@@ -13617,6 +13618,7 @@ dependencies = [
  "bald-macho-names",
  "bald-macho-types",
  "bald-par",
+ "bald-parallel-write",
  "bald-rayon",
  "bald-repeats",
  "rustc-hash",
@@ -13632,6 +13634,7 @@ dependencies = [
  "bald-macho-icf-types",
  "bald-macho-input",
  "bald-par",
+ "bald-rayon",
 ]
 
 [[package]]
@@ -13644,6 +13647,7 @@ dependencies = [
  "bald-macho-types",
  "bald-par",
  "bald-rayon",
+ "bytemuck",
 ]
 
 [[package]]
@@ -14539,6 +14543,7 @@ name = "bald-macho-literal-fold"
 version = "7.0.0"
 dependencies = [
  "bald-binary-read",
+ "bald-icf-partition",
  "bald-macho-atoms",
  "bald-macho-ids",
  "bald-macho-input",

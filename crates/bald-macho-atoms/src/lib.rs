@@ -102,6 +102,25 @@ fn find_piece(pieces: &[(u64, u64, usize)], offset: u64) -> Option<&(u64, u64, u
     (offset >= piece.0 && offset < piece.1).then_some(piece)
 }
 
+/// As [`find_piece`], trying the piece `near`, which the last search found, and
+/// the one after it first: what is looked up often comes in address order.
+#[inline]
+fn find_piece_near<'a>(
+    pieces: &'a [(u64, u64, usize)],
+    offset: u64,
+    near: &mut usize,
+) -> Option<&'a (u64, u64, usize)> {
+    for at in [*near, *near + 1] {
+        if let Some(piece) = pieces.get(at).filter(|piece| offset >= piece.0 && offset < piece.1) {
+            *near = at;
+            return Some(piece);
+        }
+    }
+    let at = pieces.partition_point(|&(start, _, _)| start <= offset).checked_sub(1)?;
+    *near = at;
+    pieces.get(at).filter(|piece| offset < piece.1)
+}
+
 /// A relocation run carries either no side data or one value per entry.
 struct RelocationRun<'a> {
     entries: &'a [RelocationInfo],
@@ -550,6 +569,10 @@ fn split_prepared_sections(
         return;
     }
     for c in cuts.iter_mut() {
+        if c.is_sorted_by(|a, b| a < b) && c.first() != Some(&0) {
+            c.insert(0, 0);
+            continue;
+        }
         c.push(0);
         c.sort_unstable();
         c.dedup();
@@ -576,6 +599,8 @@ fn split_prepared_sections(
         }
     }
 
+    // Per old section, the piece that the last search found.
+    let mut near = vec![0; old.len()];
     // Repoint section-based relocations at the piece they actually mean.
     for si in (0..old.len()).filter(|&si| names_section[si]) {
         // The field is in the section HOLDING the relocation, `si`, read
@@ -644,8 +669,9 @@ fn split_prepared_sections(
                     }
                 }
             };
-            let &(start, _, idx) =
-                find_piece(&pieces[ts], target).or_else(|| pieces[ts].last()).unwrap_or(&pieces[ts][0]);
+            let &(start, _, idx) = find_piece_near(&pieces[ts], target, &mut near[ts])
+                .or_else(|| pieces[ts].last())
+                .unwrap_or(&pieces[ts][0]);
             edits.push((i, idx as u32 + 1));
             // The addend was measured from the whole section's base; the
             // relocation now names a piece that starts later.
@@ -714,7 +740,7 @@ fn split_prepared_sections(
         // the first piece still carries.
         let base = new_secs[ps[0].2].addr - ps[0].0;
         let off = sym.n_value.saturating_sub(base);
-        let idx = find_piece(ps, off).or_else(|| ps.last()).map(|&(_, _, i)| i).unwrap_or(0);
+        let idx = find_piece_near(ps, off, &mut near[si]).or_else(|| ps.last()).map(|&(_, _, i)| i).unwrap_or(0);
         obj.sym_sect[syi] = InputSectionId::from_usize_unchecked(idx);
     }
     obj.sections = new_secs;
@@ -758,7 +784,9 @@ fn weak_function_cuts(
         if !symbols.iter().any(|&(_, weak, _)| weak) {
             continue;
         }
-        symbols.sort_unstable();
+        // Local and external symbols are each often in order already, which
+        // only a stable sort makes use of.
+        symbols.sort();
         // Local aliases do not override the weakness of the external owner.
         symbols.dedup_by(|next, kept| {
             let same = next.0 == kept.0;
@@ -843,6 +871,18 @@ mod tests {
                 let actual: Vec<_> =
                     sec.relocs.iter().enumerate().map(|(i, r)| (r.r_address, r.r_info, sec.reloc_value(i))).collect();
                 assert_eq!(actual, expected);
+            }
+        }
+    }
+
+    #[test]
+    fn a_search_from_the_last_piece_finds_what_a_full_one_does() {
+        let pieces = [(0, 8, 2), (8, 8, 5), (8, 16, 0), (20, 24, 1), (24, 90, 3)];
+        for from in 0..=pieces.len() {
+            for offset in 0..100 {
+                let mut near = from;
+                assert_eq!(super::find_piece_near(&pieces, offset, &mut near), find_piece(&pieces, offset));
+                assert_eq!(super::find_piece_near(&pieces, offset, &mut near), find_piece(&pieces, offset));
             }
         }
     }

@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-icf-partition.workspace = true
 bald-macho-section-name.workspace = true
 bald-binary-read.workspace = true
 bald-macho-section-renames.workspace = true

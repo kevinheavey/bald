@@ -86,18 +86,21 @@ fn fold_impl<'a>(
 ) -> Folds {
     use rayon::prelude::*;
     use std::hash::{Hash as _, Hasher as _};
+    // What a section's namespace depends on, quicker to compare.
+    let raw_names = |section: &MachoSection| (section.segname, section.sectname, section.sect_type());
     let namespace = move |section: &'a MachoSection| {
         let names = (section.segname.as_str(), section.sectname.as_str());
         route(if section.sect_type() == 0x2 { literal_names(names.0, names.1, separate) } else { names })
     };
     // Each literal atom by the hash of its output namespace and bytes, in
-    // parallel. Sorted by hash then position, each group of equal bytes
-    // keeps its first atom, which a serial pass in object order would.
-    let mut keyed: Vec<(u64, u32, u32)> = (par.iter(objects).enumerate())
+    // parallel, in object order. Equal bytes keep their first atom.
+    let keyed: Vec<(u64, u32, u32)> = (par.iter(objects).enumerate())
         .flat_map_iter(|(oi, obj)| {
             let all = candidates.is_none().then_some(0..obj.sections.len() as u32).into_iter().flatten();
             let some = candidates.and_then(|candidates| candidates.get(oi)).into_iter().flatten().copied();
             let named = if numbers { named_numbers(obj) } else { Vec::new() };
+            // The atoms of an input section are adjacent and share its names.
+            let mut last = None;
             (all.chain(some).map(|si| (si as usize, &obj.sections[si as usize])))
                 .filter(move |&(si, section)| {
                     section.sect_type() == 0x2 && section.size != 0
@@ -105,30 +108,48 @@ fn fold_impl<'a>(
                 })
                 .map(move |(si, section)| {
                     let mut hasher = rustc_hash::FxHasher::default();
-                    namespace(section).hash(&mut hasher);
+                    let names = match last {
+                        Some((of, names)) if of == raw_names(section) => names,
+                        _ => {
+                            let mut hasher = rustc_hash::FxHasher::default();
+                            namespace(section).hash(&mut hasher);
+                            hasher.finish()
+                        }
+                    };
+                    last = Some((raw_names(section), names));
+                    hasher.write_u64(names);
                     bytes(obj, section).hash(&mut hasher);
                     (hasher.finish(), oi as u32, si as u32)
                 })
         })
         .collect();
-    par.sort_unstable(&mut keyed);
-    let atom = |(_, oi, si): (u64, u32, u32)| AtomId::from_indices_unchecked(oi as usize, si as usize);
-    let content = |(_, oi, si): (u64, u32, u32)| {
-        let obj = &objects[oi as usize];
-        let section = &obj.sections[si as usize];
-        (namespace(section), bytes(obj, section))
+    let atom = |index: usize| {
+        let (_, oi, si) = keyed[index];
+        AtomId::from_indices_unchecked(oi as usize, si as usize)
     };
-    let groups: Vec<&[(u64, u32, u32)]> = keyed.chunk_by(|a, b| a.0 == b.0).filter(|group| group.len() > 1).collect();
-    let pairs: Vec<(AtomId, AtomId)> = (par.iter(&groups))
-        .flat_map_iter(|&group| duplicates(group, content).map(|(key, other)| (atom(key), atom(other))))
+    let located = |index: usize| {
+        let (_, oi, si) = keyed[index];
+        let obj = &objects[oi as usize];
+        (obj, &obj.sections[si as usize])
+    };
+    let equal = |a: usize, b: usize| {
+        let ((a_object, a), (b_object, b)) = (located(a), located(b));
+        bytes(a_object, a) == bytes(b_object, b) && (raw_names(a) == raw_names(b) || namespace(a) == namespace(b))
+    };
+    let (first, _) = bald_icf_partition::partition(par, keyed.len(), |index| keyed[index].0, equal);
+    let pairs: Vec<(AtomId, AtomId)> = (par.iter(&first).enumerate())
+        .filter(|&(index, &first)| index != first as usize)
+        .map(|(index, &first)| (atom(index), atom(first as usize)))
         .collect();
     let mut folds = Folds::of_objects(par, objects.iter().map(|object| object.sections.len()));
     folds.extend_unique(par, &pairs);
     // Comparing two names of fixed width is one step.
     const CFSTRING: SectionName = SectionName::literal("__cfstring");
-    if par.iter(objects).any(|object| object.sections.iter().any(|section| section.sectname == CFSTRING)) {
-        fold_cfstrings(objects, &mut folds);
-    }
+    let with_strings: Vec<usize> = (par.iter(objects).enumerate())
+        .filter(|(_, object)| object.sections.iter().any(|section| section.sectname == CFSTRING))
+        .map(|(oi, _)| oi)
+        .collect();
+    fold_cfstrings(objects, &with_strings, &mut folds);
     folds
 }
 
@@ -156,32 +177,6 @@ fn named_numbers(object: &MachoObject<'_>) -> Vec<usize> {
     named
 }
 
-// Most hash groups have just one distinct literal. Stream the folds directly
-// and allocate extra representatives only on a real hash collision.
-fn duplicates<T: Copy, K: PartialEq>(group: &[T], content: impl Fn(T) -> K) -> impl Iterator<Item = (T, T)> {
-    let first = group[0];
-    let value = content(first);
-    let mut others = Vec::new();
-    group[1..].iter().filter_map(move |&key| {
-        let current = content(key);
-        if current == value {
-            return Some((key, first));
-        }
-        if let Some(&(_, other)) = others.iter().find(|(seen, _)| *seen == current) {
-            return Some((key, other));
-        }
-        others.push((current, key));
-        None
-    })
-}
-
-#[test]
-fn hash_collisions_keep_the_first_atom_per_namespace_and_string() {
-    let literals = [("a", "x"), ("b", "x"), ("a", "y"), ("a", "x"), ("a", "y"), ("b", "x")];
-    let pairs = duplicates(&[0, 1, 2, 3, 4, 5], |i| literals[i]);
-    assert_eq!(pairs.collect::<Vec<_>>(), [(3, 0), (4, 2), (5, 1)]);
-}
-
 fn bytes<'a>(object: &'a MachoObject<'_>, section: &MachoSection) -> &'a [u8] {
     &object.data[section.offset as usize..section.offset as usize + section.size as usize]
 }
@@ -194,9 +189,12 @@ enum Target<'a> {
 
 /// Constant CFString descriptors are unique by class, flags, contents and
 /// length. Canonical C-string targets have already folded before this pass.
-fn fold_cfstrings(objects: &[MachoObject<'_>], folds: &mut Folds) {
+///
+/// `with_strings` are the objects that have any, in order.
+fn fold_cfstrings(objects: &[MachoObject<'_>], with_strings: &[usize], folds: &mut Folds) {
     let mut seen = FxHashMap::default();
-    for (oi, object) in objects.iter().enumerate() {
+    for &oi in with_strings {
+        let object = &objects[oi];
         for (si, section) in
             object.sections.iter().enumerate().filter(|(_, s)| s.sectname == "__cfstring" && s.size == 32)
         {

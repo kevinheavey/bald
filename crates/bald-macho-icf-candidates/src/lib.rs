@@ -337,9 +337,10 @@ pub fn build(
     if total < 2 {
         return None;
     }
-    let atoms: Vec<AtomId> = (per_object.iter().enumerate())
-        .flat_map(|(oi, sections)| sections.iter().map(move |&si| AtomId::from_indices_unchecked(oi, si)))
+    let atoms: Vec<Vec<AtomId>> = (par.iter(&per_object).enumerate())
+        .map(|(oi, sections)| sections.iter().map(|&si| AtomId::from_indices_unchecked(oi, si)).collect())
         .collect();
+    let atoms = bald_parallel_write::par_flatten_with_capacity(par, atoms, total);
     let ids: Vec<Vec<u32>> = (par.iter(&per_object).enumerate())
         .map(|(oi, sections)| {
             let mut ids = vec![u32::MAX; objects[oi].sections.len()];

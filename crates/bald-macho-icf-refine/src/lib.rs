@@ -75,11 +75,12 @@ pub fn fold(par: &bald_par::Par, objects: &[MachoObject], candidates: Candidates
             },
         )
     };
-    for (i, &representative) in classes.iter().enumerate() {
-        if i != representative as usize {
-            folds.insert(atoms[i], atoms[representative as usize]);
-        }
-    }
+    use rayon::prelude::*;
+    let pairs: Vec<_> = (par.iter(&classes).enumerate())
+        .filter(|&(i, &representative)| i != representative as usize)
+        .map(|(i, &representative)| (atoms[i], atoms[representative as usize]))
+        .collect();
+    folds.extend_unique(par, &pairs);
     // Hundreds of thousands of small vectors take one thread long to free.
     par.spawn(move |_| drop(candidates));
     folds

@@ -151,11 +151,10 @@ impl<'a> Numbers<'a> {
         let table = Table::new(par, count);
         // At first the slot of each definition's name. Each entry has one
         // writer at a time, and joining the threads publishes it.
-        let ids = par.into_iter(0..count).with_min_len(1 << 14).map(|_| AtomicU32::new(0)).collect();
+        let ids = bytemuck::allocation::zeroed_vec::<AtomicU32>(count);
         if count < FEW || rayon::current_num_threads() == 1 {
             return Ok(Self::one_by_one(members, table, Defined { starts: definitions.starts, ids }));
         }
-        let ids: Vec<AtomicU32> = ids;
         let places = |member: usize| (definitions.starts[member] as usize..).zip(members[member]);
         par.into_iter(0..members.len()).for_each(|member| {
             for (place, name) in places(member) {
