@@ -22,6 +22,7 @@ use bald_layout_placement::{Deletions, Placement};
 use bald_layout_types::LinkWarning;
 use bald_merge_eligibility::is_mergeable;
 use bald_parallel_write::{prefetch_ahead, prefetch_read};
+use bald_script_claim::FileClaims;
 use bald_script_sections::Place;
 use rayon::prelude::*;
 /// Metadata omitted from final output without consulting section names.
@@ -79,7 +80,7 @@ fn invalid_link_order(obj: &ObjectFile<'_>, index: usize) -> anyhow::Error {
 /// Where a script sends a section; ld's `/DISCARD/` takes its link-order sections too.
 #[inline(always)]
 pub fn script_placement<'a, const COMMON: bool>(
-    claims: &mut Option<bald_script_claim::FileClaims<'a, '_>>,
+    claims: &mut Option<FileClaims<'a, '_>>,
     obj: &ObjectFile<'_>,
     index: usize,
     name: &[u8],
@@ -429,7 +430,7 @@ impl<'script, 'link> Walk<'script, 'link> {
         self,
         obj: &ObjectFile<'link>,
         shndx: usize,
-        claims: &mut Option<bald_script_claim::FileClaims<'script, '_>>,
+        claims: &mut Option<FileClaims<'script, '_>>,
         stack_exec: &mut bool,
         script_names: &mut rustc_hash::FxHashMap<&'script [u8], &'link [u8]>,
         warning_secs: &mut Vec<(SectionId, LinkWarning<'link>)>,
@@ -585,6 +586,7 @@ pub fn pack_file<'link>(
     // not section-count buffers, which spread a file's pages out.
     let (mut merge, mut special) = (Vec::new(), Vec::new());
     let mut chunk_lookup = ChunkLookup::new(naming.lld, script.is_none());
+    let mut claims = None;
     let ahead_on = prefetch_ahead();
     for (position, (shndx, p)) in active.iter().enumerate() {
         // A dropped section's header is never read: fetch only kept ones.
@@ -620,8 +622,12 @@ pub fn pack_file<'link>(
                 let (name, rank) = if ni == PLACE_OVERFLOW {
                     let raw = obj.section_name(&obj.sections[shndx]);
                     let in_name = decompressed_debug_name(storage, obj, shndx, raw).unwrap_or(raw);
-                    match script.and_then(|sc| {
-                        bald_layout_bin_names::script_place::<true>(sc, obj, in_name, obj.sections[shndx].sh_flags)
+                    let flags = obj.sections[shndx].sh_flags;
+                    match script.and_then(|sc| match obj.common_storage {
+                        Some(_) => bald_layout_bin_names::script_place::<true>(sc, obj, in_name, flags),
+                        None => claims
+                            .get_or_insert_with(|| FileClaims::new(sc, obj.origin.source(obj.name)))
+                            .place(in_name, flags),
                     }) {
                         Some(bald_script_sections::Place::Into { name, rank, .. }) => {
                             (storage.with_arena(|arena| arena.aligned_copy(name)), ContribRank::named(rank)?)

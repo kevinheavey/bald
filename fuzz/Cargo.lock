@@ -6127,6 +6127,7 @@ name = "bald-script-overwrite"
 version = "18.0.0"
 dependencies = [
  "bald-script-sections",
+ "rustc-hash",
 ]
 
 [[package]]

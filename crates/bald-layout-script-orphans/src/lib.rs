@@ -538,7 +538,7 @@ fn next_section(at: usize, dot_assignment: Option<usize>, next: Option<Statement
 }
 
 /// A point in the interleaved script and physical-section walk.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum OrphanAnchor {
     Section(OutputSectionId),
     Command(usize),
