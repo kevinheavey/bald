@@ -1761,6 +1761,8 @@ still establish placement correspondence, geometry and serialized header evidenc
 
 [DriverFramesPair](../verification/DriverFramesPairExample.lean) follows regular PC32 inputs through permitted growth to absence of unwind records on the opened static image. [Controls](../verification/DriverFramesPairControls.lean) distinguish an exact frame name and a suffix. The result still requires the image and header evidence.
 
+[EmptyPatterns](../verification/aeneas/EmptyPatternsAsked.lean) establishes pattern agreement for successful GNU reads without version scripts, direct exports, list files, default versions or export sections after expansion. [The witness](../verification/aeneas/EmptyPatternsWitness.lean) uses the same translated parse and opened ELF object. Nonempty lists, script parsing, version selection and production integration remain open.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
