@@ -2,7 +2,7 @@
 
 use bald_input_file_name::absent;
 use rayon::prelude::*;
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashSet;
 use std::borrow::Cow;
 
 /// Misses of one directory from which it is listed once instead, as the
@@ -10,8 +10,8 @@ use std::borrow::Cow;
 /// sought in 800 directories leave 160,000.
 const LIST_FROM: usize = 64;
 
-/// The misses of one directory, by name: all plain ones.
-type Group<'a> = (&'a str, Vec<&'a str>);
+/// A directory and a run of plain paths directly inside it.
+type Group<'a> = (&'a str, &'a [Cow<'a, str>]);
 
 /// Whether no path of `misses` exists, checked on the pool if there is one.
 pub fn hold(par: Option<&bald_par::Par>, misses: &[Cow<'_, str>]) -> bool {
@@ -27,49 +27,66 @@ pub fn hold(par: Option<&bald_par::Par>, misses: &[Cow<'_, str>]) -> bool {
 
 /// The misses worth a listing by directory, and the others.
 fn group<'a>(misses: &'a [Cow<'_, str>]) -> (Vec<Group<'a>>, Vec<&'a str>) {
-    // An escaped name is not the one a listing has.
-    let split = |path: &'a str| {
-        let plain = |name| cfg!(unix) && !path.contains('\0') && !matches!(name, "" | "." | "..");
-        path.rsplit_once('/').filter(|&(directory, name)| !directory.is_empty() && plain(name))
-    };
-    let mut listed: FxHashMap<&str, Vec<&str>> = FxHashMap::default();
-    for (directory, name) in misses.iter().filter_map(|path| split(path)) {
-        listed.entry(directory).or_default().push(name);
+    // A listing cannot answer for an escaped name, dot or dot-dot.
+    fn parent(path: &str) -> Option<&str> {
+        let (directory, name) = path.rsplit_once('/')?;
+        let plain = cfg!(unix) && !path.contains('\0') && !matches!(name, "" | "." | "..");
+        (plain && !directory.is_empty()).then_some(directory)
     }
-    listed.retain(|_, names| names.len() >= LIST_FROM);
-    let single = misses.iter().map(|path| &**path);
-    let single = single.filter(|path| split(path).is_none_or(|(directory, _)| !listed.contains_key(directory)));
-    let single = single.collect();
-    (listed.into_iter().collect(), single)
+
+    // The writer sorts misses by path. Borrow each run instead of hashing
+    // every directory twice. Renames and subdirectories can split a run;
+    // a short run just gets the same direct probes as a short list.
+    let mut listed = Vec::new();
+    let mut single = Vec::new();
+    let mut rest = misses;
+    while let Some((path, tail)) = rest.split_first() {
+        let Some(directory) = parent(path) else {
+            single.push(path.as_ref());
+            rest = tail;
+            continue;
+        };
+        let count = 1 + tail.iter().take_while(|path| parent(path) == Some(directory)).count();
+        let (run, after) = rest.split_at(count);
+        if count >= LIST_FROM {
+            listed.push((directory, run));
+        } else {
+            single.extend(run.iter().map(|path| path.as_ref()));
+        }
+        rest = after;
+    }
+    (listed, single)
 }
 
-/// Whether the directory has none of `names`. A name it may list is asked
-/// for itself, as a dangling link is listed; so are all if it has no listing.
-fn none_listed((directory, names): &Group<'_>) -> bool {
-    let missing = |name: &str| absent(&format!("{directory}/{name}"));
+/// Ask about a listed name too, since its entry may be a dangling symlink.
+/// A missing directory settles the entire run. An incomplete listing
+/// settles nothing.
+fn none_listed(&(directory, paths): &Group<'_>) -> bool {
+    let check = || paths.iter().all(|path| absent(path));
     let entries = match std::fs::read_dir(directory) {
         Ok(entries) => entries,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return true,
-        Err(_) => return names.iter().all(|name| missing(name)),
+        Err(_) => return check(),
     };
     let Ok(present) = entries.map(|entry| entry.map(|entry| entry.file_name())).collect::<Result<Vec<_>, _>>() else {
-        return names.iter().all(|name| missing(name));
+        return check();
     };
-    maybe_present(&present, names).into_iter().all(missing)
+    let may = maybe_present(&present);
+    paths.iter().all(|path| !may(&path[directory.len() + 1..]) || absent(path))
 }
 
-/// Those of `names` a directory listing `present` may have. By default a
-/// macOS volume finds `libFoo.a` when asked for `libfoo.a`: ASCII case is
-/// ignored. Outside ASCII it folds and composes names by its own tables, so
-/// any such name leaves them all to be asked for.
-fn maybe_present<'a>(present: &[std::ffi::OsString], names: &[&'a str]) -> Vec<&'a str> {
+/// By default a macOS volume finds `libFoo.a` when asked for `libfoo.a`.
+/// Outside ASCII it folds and composes names by its own tables, so any
+/// such name leaves them all to be asked for.
+fn maybe_present(present: &[std::ffi::OsString]) -> impl Fn(&str) -> bool {
     let folded: Option<FxHashSet<String>> = (present.iter())
         .map(|name| name.to_str().filter(|name| name.is_ascii()).map(str::to_ascii_lowercase))
         .collect();
-    let may = |name: &str| {
-        folded.as_ref().is_none_or(|folded| !name.is_ascii() || folded.contains(&name.to_ascii_lowercase()))
-    };
-    names.iter().copied().filter(|name| may(name)).collect()
+    move |name| {
+        folded
+            .as_ref()
+            .is_none_or(|names| !name.is_ascii() || !names.is_empty() && names.contains(&name.to_ascii_lowercase()))
+    }
 }
 
 #[cfg(test)]
@@ -79,13 +96,47 @@ mod tests {
     #[test]
     fn a_name_the_volume_may_fold_to_a_listed_one_is_asked_for() {
         let maybe = |present: &[&str], names: &[&'static str]| {
-            maybe_present(&present.iter().map(std::ffi::OsString::from).collect::<Vec<_>>(), names)
+            let entries = present.iter().map(std::ffi::OsString::from).collect::<Vec<_>>();
+            let may = maybe_present(&entries);
+            names.iter().copied().filter(|name| may(name)).collect::<Vec<_>>()
         };
         assert_eq!(maybe(&["libfoo.a", "other"], &["libFoo.a", "libbar.a"]), ["libFoo.a"]);
         assert_eq!(maybe(&["libfoo.a"], &["lib\u{e9}.a", "libbar.a"]), ["lib\u{e9}.a"]);
         // The Kelvin sign folds to an ASCII `k`.
         assert_eq!(maybe(&["lib\u{212a}.a"], &["libk.a"]), ["libk.a"]);
         assert!(maybe(&[], &["libk.a"]).is_empty());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_subdirectory_can_split_the_sorted_paths_of_its_parent() {
+        let root = tempfile::tempdir().unwrap();
+        let base = root.path().to_str().unwrap();
+        std::fs::create_dir(root.path().join("b")).unwrap();
+        let mut misses = Vec::new();
+        for (prefix, count) in [("a", LIST_FROM - 1), ("b/lib", LIST_FROM), ("c", LIST_FROM + 1)] {
+            misses.extend((0..count).map(|i| Cow::Owned(format!("{base}/{prefix}{i:03}"))));
+        }
+        let check = |paths: &[Cow<'_, str>]| {
+            let expected = paths.iter().all(|path| absent(path));
+            assert_eq!(hold(None, paths), expected);
+            bald_test_support_par::par(|par| assert_eq!(hold(Some(par), paths), expected));
+        };
+        let (listed, single) = group(&misses);
+        assert_eq!(single.len(), LIST_FROM - 1);
+        assert_eq!(listed.iter().map(|(_, run)| run.len()).collect::<Vec<_>>(), [LIST_FROM, LIST_FROM + 1]);
+        check(&misses);
+        for index in [0, LIST_FROM - 2, LIST_FROM - 1, 2 * LIST_FROM - 2, 2 * LIST_FROM - 1, misses.len() - 1] {
+            let path: &str = &misses[index];
+            std::fs::write(path, "").unwrap();
+            check(&misses);
+            std::fs::remove_file(path).unwrap();
+        }
+        // Remapping roots can also bring unrelated runs next to each other.
+        misses.reverse();
+        check(&misses);
+        std::fs::write(root.path().join("b/lib003"), "").unwrap();
+        check(&misses);
     }
 
     #[test]

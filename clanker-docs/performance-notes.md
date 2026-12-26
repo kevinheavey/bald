@@ -12039,6 +12039,35 @@ Only Godot showed a clear change in wall time (159.7 → 157.6 ms, ratio
 three. The outputs also matched for ClickHouse and Firefox release and
 Zed debug, at one, four and automatic workers.
 
+### Checking missing libraries on an unchanged link (same host)
+
+[FTLC sorts cache dependencies by path](https://github.com/rysana-os/ftlc/blob/2233c5577e30965c7735b2ea15bb3e5c34c0a0a5/src/driver/cache.cpp#L392-L398).
+Bald already sorts and deduplicates search misses before writing them.
+Borrow runs of paths with the same parent from that list. This avoids
+two hash lookups per path and keeps the original spelling available if
+a directory entry needs an individual probe. A rename or subdirectory
+can split a run. Short runs still use direct probes. As before, an
+incomplete directory listing cannot rule a name out.
+
+Against 3d9e88ce76, release, EPYC 9454P, fork, warm inputs, tmpfs cache
+and output, `--stats`. Every timed invocation reported `null-link`.
+Median elapsed ms and 95% intervals for the ratio in 16 balanced pairs.
+
+| Search path or capture | Four workers | Ratio interval | Automatic | Ratio interval |
+|---|---:|---:|---:|---:|
+| 800 missing directories | 32.91 → 23.85 | 0.711–0.735 | 27.09 → 20.74 | 0.755–0.775 |
+| 800 empty directories | 32.98 → 23.71 | 0.709–0.727 | 25.39 → 19.53 | 0.632–0.801 |
+| 40 directories repeated 20 times | 5.99 → 5.63 | 0.896–0.979 | 6.87 → 6.49 | 0.929–1.004 |
+| Eight directories and libraries | 3.76 → 3.57 | 0.911–1.044 | 4.26 → 4.06 | 0.891–1.058 |
+| LibreOffice release | 14.31 → 14.32 | 0.988–1.016 | 13.29 → 13.19 | 0.966–1.033 |
+| LibreOffice debug | 13.64 → 13.65 | 0.975–1.022 | 13.25 → 13.35 | 0.974–1.039 |
+
+The first three rows search for 200 libraries in a final directory.
+Only large lists of distinct misses clearly benefit at both widths.
+In both GNU and LLD mode, introducing and removing a higher-priority
+archive at six positions across split runs gave the same bytes and
+exit status as a clean link at every step.
+
 ## Mold 3.1 on Mach-O (December 25, 2026)
 
 Mold 3.1.0 has beta support for Apple targets. Links captured from clang-21
