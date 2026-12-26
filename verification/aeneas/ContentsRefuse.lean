@@ -17,16 +17,14 @@ open bald_input_decompress.sections (Overrides Rewriter Contents)
 variable {σ : Type} [Foreign σ] [Calls σ]
 
 /-- The reference expands the stream to as many bytes as the header says. -/
-def Expands (s : Stream) : Prop := ∃ out, LinkZlib.inflate (bytes s.bytes.val) s.size.val = .ok out
+def Expands (tag : Nat) (payload : ByteArray) (size : Nat) : Prop :=
+  (tag = 1 ∧ ∃ out, LinkZlib.inflate payload size = .ok out) ∨
+  (tag = 2 ∧ ∃ out, LinkZstd.inflate payload size = .ok out)
 
-theorem size_ok {s : Stream} (gnu : s.lld = false) (zlib : s.ch_type.val = 1) (good : Expands s) :
-    Every (Stream.check_size s) fun r => ∃ v, r = .Ok v := by
-  obtain ⟨out,good⟩ := good
-  have bound := LinkZlib.inflate_bound good
+private theorem zlib_size_ok {s : Stream} {out} (expanded : LinkZlib.inflate (bytes s.bytes.val) s.size.val = .ok out) :
+    Every (bald_input_decompress.check_zlib_size s.size s.bytes) fun r => ∃ v, r = .Ok v := by
+  have bound := LinkZlib.inflate_bound expanded
   rw [bytes_size] at bound
-  unfold Stream.check_size
-  refine .either (fun no => by rw [gnu] at no; cases no) fun _ => .either (fun _ => ?_) fun no =>
-    absurd ((UScalar.eq_equiv s.ch_type bald_elf_types.ELFCOMPRESS_ZLIB).mpr (by rw [zlib]; simp [bald_elf_types.ELFCOMPRESS_ZLIB])) no
   unfold bald_input_decompress.check_zlib_size
   refine .step fun i1 wide => .step fun i2 most => .step fun i3 more => .either (fun high => ?_) fun _ => .value ⟨_,rfl⟩
   exfalso
@@ -44,6 +42,21 @@ theorem size_ok {s : Stream} (gnu : s.lld = false) (zlib : s.ch_type.val = 1) (g
   simp at high this
   omega
 
+theorem size_ok {s : Stream} (gnu : s.lld = false) (small : s.size.val ≤ 2^32)
+    (good : Expands s.ch_type.val (bytes s.bytes.val) s.size.val) :
+    Every (Stream.check_size s) fun r => ∃ v, r = .Ok v := by
+  unfold Stream.check_size
+  refine .either (fun no => by rw [gnu] at no; cases no) fun _ => .either (fun zlib => ?_) fun _ => ?_
+  · obtain ⟨_,out,expanded⟩ | ⟨two,_⟩ := good
+    · exact zlib_size_ok (s := s) expanded
+    · rw [zlib] at two
+      simp [bald_elf_types.ELFCOMPRESS_ZLIB] at two
+  · unfold bald_input_decompress.check_size
+    refine .step fun _ _ => .step fun limit top => .either (fun high => ?_) fun _ => .value ⟨_,rfl⟩
+    have eq : limit = 4294967296#u64 := (same top).symm
+    rw [eq] at high
+    exact absurd (show 2^32 < s.size.val from high) (Nat.not_lt.mpr small)
+
 theorem branch_fine {α ε : Type} {r : core.result.Result α ε} (h : ∃ v, r = .Ok v) :
     Every (core.result.Result.Insts.CoreOpsTry.branch r) fun cf => ∃ v, cf = .Continue v := by
   obtain ⟨v,rfl⟩ := h
@@ -52,9 +65,8 @@ theorem branch_fine {α ε : Type} {r : core.result.Result α ε} (h : ∃ v, r 
 /-- What is known of the stream of a section that the reference can expand. -/
 structure Sound (s : Stream) : Prop where
   gnu : s.lld = false
-  zlib : s.ch_type.val = 1
   small : s.size.val ≤ 2^32
-  good : Expands s
+  good : Expands s.ch_type.val (bytes s.bytes.val) s.size.val
 
 /-- The decoder fails only for a stream that the reference cannot expand to at most 4 GiB. -/
 def Decodes (σ : Type) [Foreign σ] [Calls σ] : Prop :=
@@ -79,7 +91,7 @@ theorem restore_ok (decodes : Decodes σ) {r : Rewriter (σ := σ)} {par raw x t
   cases same go
   dsimp only
   refine .step fun pending _ => ?_
-  have held := size_ok sound.gnu sound.zlib sound.good
+  have held := size_ok sound.gnu sound.small sound.good
   have decoded : Every (Stream.decode_eager (σ := σ) s par) fun o => ∃ v, o = .Ok v := by
     intro o run
     cases o with
@@ -168,14 +180,24 @@ theorem flagged_streamed {b : ByteArray} {s : Relr.Elf.Objects.Section} {nm'} {r
   rw [ite_eq_left (by simpa [same_flags] using flag)] at run
   obtain ⟨_,long,run⟩ := bind_read run
   dsimp only at run
-  obtain ⟨_,one,run⟩ := bind_read run
-  obtain ⟨out,expands,run⟩ := bind_read run
-  injection run with is
-  subst is
-  replace long := passed long
-  replace one := passed one
   have header : ({} : Relr.Elf.Format).compression = 24 := rfl
-  simp only [plain_format,header,Nat.reduceMul,Nat.reduceSub,decide_eq_true_eq,beq_iff_eq,← data,extract_drop,bytes_size,ge_iff_le] at long one expands small align
+  replace long := passed long
+  simp only [plain_format,header,Nat.reduceMul,Nat.reduceSub,decide_eq_true_eq,← data,extract_drop,bytes_size,ge_iff_le] at long run
+  have restored : Expands (number (bytes raw.val) 0 4) (bytes (raw.val.drop 24)) (number (bytes raw.val) 8 8) ∧
+      number (bytes raw.val) 8 8 ≤ 2^32 ∧ max 1 (number (bytes raw.val) 16 8) = 2^n := by
+    generalize number (bytes raw.val) 0 4 = tag at run ⊢
+    split at run
+    · obtain ⟨out,expands,run⟩ := bind_read run
+      injection run with is
+      subst is
+      exact ⟨.inl ⟨rfl,out,expands⟩,small,align⟩
+    · obtain ⟨out,expands,run⟩ := bind_read run
+      injection run with is
+      subst is
+      exact ⟨.inr ⟨rfl,out,expands⟩,small,align⟩
+    · cases run
+  obtain ⟨expanded,bound,alignment⟩ := restored
+  have supported := expanded.imp And.left And.left
   have kind' : x.sh_type.val ≠ 8 := by
     intro e
     rw [kind] at e
@@ -189,8 +211,8 @@ theorem flagged_streamed {b : ByteArray} {s : Relr.Elf.Objects.Section} {nm'} {r
     · exact .inl zero
     · exact .inr ⟨n,few,by omega⟩
   refine fun r run => ?_
-  obtain ⟨w,a,is,mode,zlib,size,rest⟩ := flagged_ok kind' (by rw [flags]; exact flag) long one round run
-  exact ⟨w,a,is,⟨mode,zlib,by rw [size]; exact small,out,by rw [size,rest]; exact expands⟩,size⟩
+  obtain ⟨w,a,is,mode,tag,size,rest⟩ := flagged_ok kind' (by rw [flags]; exact flag) long supported round run
+  exact ⟨w,a,is,⟨mode,by rw [size]; exact bound,by rw [size,rest,tag]; exact expanded⟩,size⟩
 
 theorem flagged_sound {b : ByteArray} {s : Relr.Elf.Objects.Section} {nm'} {raw : Slice Std.U8} {x : Shdr} {legacy lld}
     (gnu : lld = false) (kind : x.sh_type.val = s.kind) (flags : x.sh_flags.val = s.flags) (flag : s.flags &&& 0x800 ≠ 0)
@@ -218,6 +240,7 @@ theorem legacy_sound {b : ByteArray} {s : Relr.Elf.Objects.Section} {nm'} {raw :
     have := List.prefix_iff_eq_take.mp mark
     exact this.symm
   rw [ite_eq_right (by simp [same_flags,flag])] at run
+  unfold LinkFinish.legacyName? at run
   rw [ite_eq_left (by
     rw [Bool.and_eq_true,Bool.and_eq_true,same_name]
     refine ⟨⟨named,by simpa using long⟩,?_⟩
@@ -240,7 +263,7 @@ theorem legacy_sound {b : ByteArray} {s : Relr.Elf.Objects.Section} {nm'} {raw :
     simp at long
   refine fun r run => ?_
   obtain ⟨w,a,is,mode,zlib,size,rest⟩ := legacy_ok kind' (by rw [flags]; exact flag) long four (aligned n few (by rw [← same_align]; exact align)) run
-  exact ⟨w,a,is,mode,zlib,by rw [size]; exact small,out,by rw [size,rest]; exact expands⟩
+  exact ⟨w,a,is,mode,by rw [size]; exact small,.inl ⟨zlib,out,by rw [size,rest]; exact expands⟩⟩
 
 theorem starts_ok {l p : Slice Std.U8} {b} (h : core.slice.Slice.starts_with core.cmp.PartialEqU8 l p = ok b) (yes : b = true) : p.val <+: l.val := by
   subst yes

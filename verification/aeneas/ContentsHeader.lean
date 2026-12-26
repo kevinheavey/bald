@@ -56,14 +56,14 @@ theorem round_low {a : Nat} (h : Round a) : a ≤ 2147483648 := by
   · exact Nat.pow_le_pow_right (n := 2) (j := 31) (by decide) (by omega)
 
 /-- What the header tells about the stream. -/
-structure Streamed (raw : Slice Std.U8) (skip size : Nat) (lld : Bool) (s : Stream) : Prop where
+structure Streamed (raw : Slice Std.U8) (skip size tag : Nat) (lld : Bool) (s : Stream) : Prop where
   mode : s.lld = lld
-  zlib : s.ch_type.val = 1
+  compression : s.ch_type.val = tag
   size : s.size.val = size
   rest : s.bytes.val = raw.val.drop skip
 
-/-- The end of `compressed_stream` accepts a zlib stream with a sound alignment. -/
-local macro "accept " h:ident round:ident zlib:term : tactic => `(tactic| (
+/-- The end of `compressed_stream` accepts a zlib or zstd stream with a sound alignment. -/
+local macro "accept " h:ident round:ident supported:term : tactic => `(tactic| (
   peel $h with i3 top
   replace $h := (tested $h).resolve_left fun ⟨high,_⟩ => by
     have low := round_low $round
@@ -71,7 +71,7 @@ local macro "accept " h:ident round:ident zlib:term : tactic => `(tactic| (
     simp [core.num.U32.MAX,U32.rMax] at high
     omega
   obtain ⟨_,$h⟩ := $h
-  have one := (UScalar.eq_equiv _ 1#u32).mpr $zlib
+  have tag := Or.imp (UScalar.eq_equiv _ 1#u32).mpr (UScalar.eq_equiv _ 2#u32).mpr $supported
   obtain ⟨some_,$h⟩ | ⟨_,$h⟩ := tested $h
   · peel $h with b power
     replace $h := (tested $h).resolve_right fun ⟨no,_⟩ => no (by
@@ -82,13 +82,9 @@ local macro "accept " h:ident round:ident zlib:term : tactic => `(tactic| (
         exact ⟨n,is⟩)
     obtain ⟨_,$h⟩ := $h
     peel $h with b1 known
-    rw [one] at known
-    cases same known
-    exact (same $h).symm
+    rcases tag with one | two <;> [rw [one] at known; rw [two] at known] <;> cases same known <;> exact (same $h).symm
   · peel $h with b1 known
-    rw [one] at known
-    cases same known
-    exact (same $h).symm))
+    rcases tag with one | two <;> [rw [one] at known; rw [two] at known] <;> cases same known <;> exact (same $h).symm))
 
 theorem from_ok {raw s : Slice Std.U8} {n : Std.Usize}
     (h : core.slice.index.Slice.index (core.slice.index.SliceIndexRangeFromUsizeSlice Std.U8) raw { start := n } = ok s) :
@@ -101,9 +97,9 @@ theorem from_ok {raw s : Slice Std.U8} {n : Std.Usize}
 set_option linter.unusedTactic false in
 set_option linter.unreachableTactic false in
 theorem flagged_ok {raw : Slice Std.U8} {x : Shdr} {legacy lld r} (kind : x.sh_type.val ≠ 8) (flag : x.sh_flags.val &&& 0x800 ≠ 0)
-    (long : 24 ≤ raw.val.length) (zlib : number (bytes raw.val) 0 4 = 1) (round : Round (number (bytes raw.val) 16 8))
+    (long : 24 ≤ raw.val.length) (supported : number (bytes raw.val) 0 4 = 1 ∨ number (bytes raw.val) 0 4 = 2) (round : Round (number (bytes raw.val) 16 8))
     (h : compressed_stream raw x legacy false lld = ok r) :
-    ∃ s a, r = .Ok (s,a) ∧ Streamed raw 24 (number (bytes raw.val) 8 8) lld s := by
+    ∃ s a, r = .Ok (s,a) ∧ Streamed raw 24 (number (bytes raw.val) 8 8) (number (bytes raw.val) 0 4) lld s := by
   unfold compressed_stream at h
   replace h := (tested h).resolve_left fun ⟨no,_⟩ => kind (by rw [no]; simp [bald_elf_types.SHT_NOBITS])
   obtain ⟨_,h⟩ := h
@@ -142,10 +138,11 @@ theorem flagged_ok {raw : Slice Std.U8} {x : Shdr} {legacy lld r} (kind : x.sh_t
     peel h with size size_
     peel h with align align_
     peel h with s from_
-    have zlib' : t.val = 1 := by rw [u32_ok at_ t_]; simpa using zlib
+    have tag : t.val = number (bytes raw.val) 0 4 := by rw [u32_ok at_ t_]; simp
+    have valid : t.val = 1 ∨ t.val = 2 := by rw [tag]; exact supported
     have round' : Round align.val := by rw [u64_ok at_ align_]; simpa using round
-    refine ⟨⟨t,size,s,lld⟩,align,?_,rfl,zlib',by rw [u64_ok at_ size_]; simp,from_ok from_⟩
-    accept h round' zlib'
+    refine ⟨⟨t,size,s,lld⟩,align,?_,rfl,tag,by rw [u64_ok at_ size_]; simp,from_ok from_⟩
+    accept h round' valid
 
 /-- The older form starts with these four bytes. -/
 def zlibMark : List Std.U8 := [90#u8,76#u8,73#u8,66#u8]
@@ -155,7 +152,7 @@ set_option linter.unreachableTactic false in
 theorem legacy_ok {raw : Slice Std.U8} {x : Shdr} {lld r} (kind : x.sh_type.val ≠ 8) (flag : x.sh_flags.val &&& 0x800 = 0)
     (long : 12 ≤ raw.val.length) (mark : raw.val.take 4 = zlibMark) (round : Round x.sh_addralign.val)
     (h : compressed_stream raw x true false lld = ok r) :
-    ∃ s a, r = .Ok (s,a) ∧ Streamed raw 12 (LinkFinish.bigEndian (bytes raw.val) 4 8) lld s := by
+    ∃ s a, r = .Ok (s,a) ∧ Streamed raw 12 (LinkFinish.bigEndian (bytes raw.val) 4 8) 1 lld s := by
   unfold compressed_stream at h
   replace h := (tested h).resolve_left fun ⟨no,_⟩ => kind (by rw [no]; simp [bald_elf_types.SHT_NOBITS])
   obtain ⟨_,h⟩ := h
@@ -210,7 +207,8 @@ theorem legacy_ok {raw : Slice Std.U8} {x : Shdr} {lld r} (kind : x.sh_type.val 
     peel h with s from_
     have zlib' : bald_elf_types.ELFCOMPRESS_ZLIB.val = 1 := by simp [bald_elf_types.ELFCOMPRESS_ZLIB]
     refine ⟨⟨bald_elf_types.ELFCOMPRESS_ZLIB,size,s,lld⟩,x.sh_addralign,?_,rfl,zlib',by rw [big_ok at_ size_]; simp,from_ok from_⟩
-    accept h round zlib'
+    have valid : bald_elf_types.ELFCOMPRESS_ZLIB.val = 1 ∨ bald_elf_types.ELFCOMPRESS_ZLIB.val = 2 := .inl zlib'
+    accept h round valid
 
 #print axioms flagged_ok
 #print axioms legacy_ok
