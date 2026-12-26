@@ -27,6 +27,10 @@ def link_target(args, work, stage, target, dependency, digest):
     layout = "--incremental" if incremental else "--no-incremental"
     flags = f"-B../shim/ -fuse-ld=bfd -Wl,--no-fork,{layout},--stats"
     expected = "replace-link" if incremental and stage != "cold" else "startup"
+    # The first link of a program keeps no cache. The second records the
+    # interface of libz, which another edit of its code leaves alone.
+    if target != LIB and stage == "restore":
+        expected = "null-link"
     run = subprocess.run(["make", "-j2", target, f"LDFLAGS={flags}"], env=env, cwd=work,
                          capture_output=True, text=True, timeout=120)
     routes = re.findall(r"^bald:\s+(startup|null-link|patch-link|replace-link):", run.stderr, re.M)

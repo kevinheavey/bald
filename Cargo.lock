@@ -901,7 +901,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-plain"
-version = "11.0.0"
+version = "11.1.0"
 dependencies = [
  "bald-args-brackets",
  "bald-args-build-id",
@@ -9113,7 +9113,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-bin-merge-names"
-version = "14.0.0"
+version = "14.1.0"
 dependencies = [
  "anyhow",
  "bald-elf-types",
@@ -9211,7 +9211,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-bin-order"
-version = "14.0.0"
+version = "14.1.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
@@ -11799,11 +11799,11 @@ dependencies = [
 
 [[package]]
 name = "bald-library-script"
-version = "3.1.0"
+version = "3.2.0"
 
 [[package]]
 name = "bald-library-target"
-version = "1.0.0"
+version = "1.1.0"
 
 [[package]]
 name = "bald-link-api"
@@ -12763,7 +12763,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-atom-lookup"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "bald-macho-ids",
  "bald-macho-input",
@@ -12774,7 +12774,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-atoms"
-version = "11.0.0"
+version = "12.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-macho-folds",
@@ -13279,7 +13279,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-dylib-retain"
-version = "8.0.0"
+version = "9.0.0"
 dependencies = [
  "bald-macho-dylib",
  "bald-macho-input",
@@ -13318,7 +13318,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-eh-prune"
-version = "11.0.0"
+version = "12.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -13500,7 +13500,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-flat-imports"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "bald-macho-fat",
  "bald-macho-input",
@@ -13585,7 +13585,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-icf-taken"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "bald-macho-ids",
  "bald-macho-input",
@@ -13597,7 +13597,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-icf-types"
-version = "10.0.0"
+version = "11.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-macho-ids",
@@ -13754,7 +13754,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-incr-data"
-version = "10.0.0"
+version = "11.0.0"
 dependencies = [
  "bald-macho-input",
  "bald-macho-types",
@@ -14143,7 +14143,7 @@ version = "3.1.0"
 
 [[package]]
 name = "bald-macho-incr-stale"
-version = "9.0.0"
+version = "10.0.0"
 dependencies = [
  "bald-macho-ids",
  "bald-macho-incr-state",
@@ -14253,7 +14253,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-incremental-fits"
-version = "10.0.0"
+version = "11.0.0"
 dependencies = [
  "bald-incremental-slots",
  "bald-macho-input",
@@ -14289,7 +14289,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-input"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -14538,7 +14538,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-live-state"
-version = "11.0.0"
+version = "12.0.0"
 dependencies = [
  "bald-macho-ids",
  "bald-macho-input",
@@ -14668,7 +14668,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-name-map"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-macho-names",
  "bald-par",
@@ -14678,7 +14678,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-names"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "bald-demangle",
  "bald-macho-ids",
@@ -14692,7 +14692,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-names-ahead"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "bald-execution",
  "bald-macho-ids",
@@ -14714,7 +14714,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-order-file"
-version = "10.0.0"
+version = "11.0.0"
 dependencies = [
  "bald-macho-ids",
  "bald-macho-input",
@@ -14926,7 +14926,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-profile-chain"
-version = "10.0.0"
+version = "11.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-macho-ids",
@@ -15224,7 +15224,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-strtab"
-version = "9.0.0"
+version = "10.0.0"
 dependencies = [
  "anyhow",
  "bald-fill-regions",
@@ -15260,7 +15260,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-symbol-errors"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-error",
@@ -15303,7 +15303,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-symtab-events"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "bald-macho-names",
  "bald-macho-types",
@@ -15447,7 +15447,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-unwind-graph"
-version = "11.0.0"
+version = "12.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-eh-frame-read",
@@ -15511,7 +15511,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-why-live"
-version = "10.0.0"
+version = "11.0.0"
 dependencies = [
  "bald-macho-ids",
  "bald-macho-input",

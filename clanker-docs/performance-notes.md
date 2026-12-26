@@ -11115,6 +11115,10 @@ What is worth keeping in mind:
 - The generated programs of `bench-compare.py` have no `<iostream>`. Only the
   capture of Mold showed that such programs were no longer patched.
 - A main that moves this fast gained two new slowdowns while it was measured.
+- `scripts/bench-compare.py versions` builds two commits and compares the time and
+  peak memory of full PE and MinGW links, on any Linux or macOS machine. Here
+  (4 busy cores, `c54505df23` to `758d85cb9f`) one object with 300,000 external symbols
+  took 351 ms instead of 217, and 245 MB instead of 273.
 
 **Costs that remain, as the fixes need them**:
 

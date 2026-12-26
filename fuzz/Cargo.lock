@@ -755,7 +755,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-plain"
-version = "11.0.0"
+version = "11.1.0"
 dependencies = [
  "bald-args-brackets",
  "bald-args-build-id",
@@ -4157,7 +4157,7 @@ dependencies = [
 
 [[package]]
 name = "bald-library-script"
-version = "3.1.0"
+version = "3.2.0"
 
 [[package]]
 name = "bald-lld-lto-options"
@@ -4544,7 +4544,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-input"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "anyhow",
  "bald-error",
