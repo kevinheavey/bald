@@ -12,8 +12,12 @@ def files : CoreLink.Files where
 def args : List String := ["-shared","-z","defs","-z","noexecstack","-o","out","m.o"]
 computed parsed : ResultOf Command.State := (Command.interpret args : Snapshot _).run files
 computed j1 : Command.Job := SystemImport.jobOf parsed
-computed src : ScriptSource.State := SystemImport.st ((j1.read : Snapshot _).run files)
+-- Reuse the search directories from the import example. Check the entire read
+-- once, without recomputing it for each field of the source state.
+noncomputable abbrev src : ScriptSource.State := { dirs := SystemImport.src.dirs, inputs := #[.file "m.o" {}] }
 theorem sources : go j1.read files = .ok (src,none) := by rw [go_is]; kernel_rfl
+theorem src_is : SystemImport.st ((j1.read : Snapshot _).run files) = src := by
+  rw [← go_is, sources]; rfl
 theorem target : go (System.target src) files = .ok .x86 := by rw [go_is]; kernel_rfl
 computed o1 : SystemLink.Options := SystemImport.opt ((System.settings (System.yielding j1) .x86 none : Snapshot _).run files)
 theorem setting : go (System.settings (System.yielding j1) .x86 none) files = .ok o1 := by rw [go_is]; kernel_rfl
@@ -21,7 +25,10 @@ noncomputable def inputs : List SystemLink.Input := [.object SystemImport.object
 noncomputable def flag : ScriptSource.Flags := (((ScriptSource.filesOf src.files)[0]?).map Prod.snd).getD {}
 theorem named : src.files = [.file "m.o" flag] := by kernel_rfl
 theorem disk : go (Disk.read "m.o") files = .ok SystemImport.caller := by rw [go_is]; kernel_rfl
-theorem plain_ : go (Command.compiled "m.o" SystemImport.caller) files = .ok () := by rw [go_is,← SystemImport.mo_is]; cbv
+theorem plain_ : go (Command.compiled "m.o" SystemImport.caller) files = .ok () := by
+  refine Eq.trans ?_ SystemImport.compiled_object
+  unfold Command.compiled
+  split <;> rw [go_is, go_is] <;> rfl
 theorem edits : SystemLink.Finish.edit j1.finish o1 "m.o" false SystemImport.caller = .ok SystemImport.object :=
   SystemImport.unchanged (by kernel_rfl) (by kernel_rfl) (by kernel_rfl) (by kernel_rfl) SystemImport.reads_object_ (by cbv) (by cbv)
 theorem opens_file : go (System.openInput ⟨j1.finish,o1⟩ (.file "m.o" flag)) files = .ok (.object SystemImport.object) := by
@@ -111,7 +118,7 @@ theorem plugged : plugins words := by
   have := List.all_eq_true.mp no w hw
   rcases o with o | o <;> simp [o] at this
 noncomputable def stateOf : Command.State := match parsed with | .ok s => s | .error _ => {job := {inputs := [],output := ""}}
-theorem interprets : (Command.interpret args : Snapshot _).run files = .ok stateOf := by kernel_rfl
+theorem interprets : (Command.interpret args : Snapshot _).run files = .ok stateOf := by rw [parsed_is]; rfl
 theorem job_ : stateOf.job = j1 := by kernel_rfl
 theorem given : ∀ o ∈ stateOf.job.given, o ∉ unshared := by
   have none_ : stateOf.job.given.all (fun o => !unshared.contains o) = true := by decide +kernel

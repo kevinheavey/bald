@@ -22,7 +22,25 @@ elab "plain_reader " x:ident : command => liftTermElabM do
     let t ← mkForallFVars #[n,b] (← mkEq e (mkAppN (mkConst name) #[n,b]))
     addDecl (.thmDecl {name := name.appendAfter "_is",levelParams := [],type := t,value := p})
 plain_reader plain
-computed a0 : SystemLink.ObjectFile := obj (plain "a.o" first)
+
+-- Both files have the same section layout. Give the kernel the small decoded
+-- value to check in one pass. Computing each field separately repeats the read.
+def readerSections (datum : UInt8) (bss symtab strtab : Nat) : Array SystemLink.Contribution := #[
+  ⟨0,"",0,0,1,0,0,0,.empty,#[]⟩,
+  ⟨1,".text",1,6,1,1,0,0,⟨#[0xc3]⟩,#[]⟩,
+  ⟨2,".data",1,3,1,1,0,0,⟨#[datum]⟩,#[]⟩,
+  ⟨3,".bss",8,3,1,bss,0,0,.empty,#[]⟩,
+  ⟨4,".symtab",2,0,8,symtab,24,5,.empty,#[]⟩,
+  ⟨5,".strtab",3,0,1,strtab,0,0,.empty,#[]⟩]
+
+abbrev a0 : SystemLink.ObjectFile :=
+  ⟨"a.o",.x86,0,readerSections 5 1 72 43,
+    #[⟨"",0,0,0,.undefined,0,0,0⟩,⟨"_start",1,0,0,.inside 1,0,0,0⟩,⟨"c",1,1,0,.common,8,8,0⟩],
+    [],[],0,[],false,.empty,#[],false⟩
+
+private theorem plain_a : plain "a.o" first = .ok {a0 with bytes := first} := by kernel_rfl
+theorem a0_is : obj (plain "a.o" first) = a0 := congrArg obj plain_a
 noncomputable def a : SystemLink.ObjectFile := {a0 with bytes := one}
-theorem read_a : SystemLink.ObjectFile.read "a.o" first = .ok a := (plain_is "a.o" first).trans (by unfold a; rw [one_is]; kernel_rfl)
+theorem read_a : SystemLink.ObjectFile.read "a.o" first = .ok a :=
+  (plain_is "a.o" first).trans (by unfold a; rw [one_is]; exact plain_a)
 end SystemExample
