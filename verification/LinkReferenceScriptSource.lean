@@ -169,38 +169,42 @@ def scriptPath [Disk m] (s : State) (script name : String) (quoted static : Bool
 def libraryWords (text : String) : Option (List LibraryScript.Token) :=
   LibraryScript.tokens text.utf8ByteSize 0 text.toUTF8.data.toList
 
+/-- The reference and the translated reader share the literal grammar. Validators may
+also reduce checked constant conditions before decoding the same commands. -/
+abbrev LibraryLexer := String → Option (List LibraryScript.Token)
+
 /-- The most scripts of a link. A few files could name each other many times. -/
 def scriptFiles : Nat := 1000
 
 /-- Read the commands of a library script and of the files that it includes. GNU ld reads all of them before it opens
 the files that they name. The directory of SEARCH_DIR counts from there on, also for the next INCLUDE. With `-nostdlib` it
 does not count. GNU ld does not look for an INCLUDE next to the script. -/
-def gather [Disk m] : Nat → State → List LibraryScript.Command → m (State × List LibraryScript.Command)
-  | 0,_,_ => Disk.fail "script include depth exceeded"
-  | fuel+1,s,cs => cs.foldlM (init := (s,[])) fun (s,out) c =>
+def gather [Disk m] : Nat → State → List LibraryScript.Command → optParam LibraryLexer libraryWords → m (State × List LibraryScript.Command)
+  | 0,_,_,_ => Disk.fail "script include depth exceeded"
+  | fuel+1,s,cs,lex => cs.foldlM (init := (s,[])) fun (s,out) c =>
     match c with
     | .dir path => return ({s with dirs := s.dirs ++ if s.closed then [] else [rooted s.sysroot path]},out)
     | .include name => do
       if scriptFiles ≤ s.scripts.size then Disk.fail s!"too many scripts: {name}"
       let path := below s.chroot (← locate (fun _ => pure true) s.dirs name false)
-      let some tokens := libraryWords (← Disk.text path) | Disk.fail s!"unsupported syntax in script {path}"
+      let some tokens := lex (← Disk.text path) | Disk.fail s!"unsupported syntax in script {path}"
       let some cs := LibraryScript.commands tokens.length tokens | Disk.fail s!"unsupported command in script {path}"
-      let (s,more) ← gather fuel {s with scripts := s.scripts.push path} cs
+      let (s,more) ← gather fuel {s with scripts := s.scripts.push path} cs lex
       return (s,out ++ more)
     | c => return (s,out ++ [c])
 
 /-- Replace a library script by the inputs it names. GROUP keeps its own
 search boundary, also when the script is itself part of a group. -/
-def resolve [Disk m] : Nat → State → Flags → String → m (State × List Argument)
-  | 0,_,_,path => Disk.fail s!"library script depth exceeded in {path}"
-  | fuel+1,init,flags,path => do
+def resolve [Disk m] : Nat → State → Flags → String → optParam LibraryLexer libraryWords → m (State × List Argument)
+  | 0,_,_,path,_ => Disk.fail s!"library script depth exceeded in {path}"
+  | fuel+1,init,flags,path,lex => do
     let path := below init.chroot path
     let some text ← libraryScript path | return (init,[.file path flags])
     let bad := fun {α : Type} (what : String) => (Disk.fail s!"{what} in library script {path}" : m α)
     if scriptFiles ≤ init.scripts.size then bad "too many files"
-    let some tokens := libraryWords text | bad "unsupported syntax"
+    let some tokens := lex text | bad "unsupported syntax"
     let some commands := LibraryScript.commands tokens.length tokens | bad "unsupported command"
-    let (start,commands) ← gather 64 {init with scripts := init.scripts.push path} commands
+    let (start,commands) ← gather 64 {init with scripts := init.scripts.push path} commands lex
     let mut s := start
     let mut out := #[]
     for command in commands do
@@ -209,7 +213,7 @@ def resolve [Disk m] : Nat → State → Flags → String → m (State × List A
         let mut inner := #[]
         for name in names do
           let flags := {flags with searched := true, asNeeded := flags.asNeeded || name.needed}
-          let (next,xs) ← resolve fuel s flags (← scriptPath s path name.text name.quoted flags.static)
+          let (next,xs) ← resolve fuel s flags (← scriptPath s path name.text name.quoted flags.static) lex
           s := next
           inner := inner ++ xs.toArray
         out := if group && !flags.whole then out.push (.group inner.toList) else out ++ inner
@@ -230,25 +234,25 @@ def resolve [Disk m] : Nat → State → Flags → String → m (State × List A
 def scriptDepth : Nat := 64
 
 mutual
-def State.expand [Disk m] (s : State) (fromScript : Bool) : Argument → m (State × List Argument)
-  | .file name flags => do
-    resolve scriptDepth s (searched name flags) (← inputPath s name flags.static fromScript)
-  | .group items => do
-    let (s,xs) ← s.expandAll fromScript items
+def State.expand [Disk m] (s : State) (fromScript : Bool) : Argument → optParam LibraryLexer libraryWords → m (State × List Argument)
+  | .file name flags,lex => do
+    resolve scriptDepth s (searched name flags) (← inputPath s name flags.static fromScript) lex
+  | .group items,lex => do
+    let (s,xs) ← s.expandAll fromScript items lex
     return (s,[.group xs])
-  | .lib items => do
-    let (s,xs) ← s.expandAll fromScript items
+  | .lib items,lex => do
+    let (s,xs) ← s.expandAll fromScript items lex
     return (s,[.lib xs])
-def State.expandAll [Disk m] (s : State) (fromScript : Bool) : List Argument → m (State × List Argument)
-  | [] => return (s,[])
-  | x :: xs => do
-    let (s,ys) ← s.expand fromScript x
-    let (s,zs) ← s.expandAll fromScript xs
+def State.expandAll [Disk m] (s : State) (fromScript : Bool) : List Argument → optParam LibraryLexer libraryWords → m (State × List Argument)
+  | [],_ => return (s,[])
+  | x :: xs,lex => do
+    let (s,ys) ← s.expand fromScript x lex
+    let (s,zs) ← s.expandAll fromScript xs lex
     return (s,ys ++ zs)
 end
 
-def State.add [Disk m] (s : State) (a : Argument) (fromScript : Bool) : m State := do
-  let (s,xs) ← s.expand fromScript a
+def State.add [Disk m] (s : State) (a : Argument) (fromScript : Bool) (lex : LibraryLexer := libraryWords) : m State := do
+  let (s,xs) ← s.expand fromScript a lex
   return {s with inputs := s.inputs ++ xs.toArray}
 
 def applyDirective [Disk m] (s : State) (flags : Flags) (t : String) (args : Script.Words) : m State := do
@@ -302,13 +306,14 @@ def expand [Disk m] : Nat → List String → State → String → Flags → m (
       if ts.head? == some ";" then ts := ts.tail
     return (s,out.toList)
 
-def read [Disk m] (wanted : SystemLink.Machine) (dirs : List String) (sysroot : String) (closed : Bool) (items : List Item) (chroot : String := "") :
+def read [Disk m] (wanted : SystemLink.Machine) (dirs : List String) (sysroot : String) (closed : Bool) (items : List Item) (chroot : String := "")
+    (lex : LibraryLexer := libraryWords) :
     m (State × Option String) := do
   let mut s : State := {dirs,sysroot,wanted,closed,chroot}
   let mut src := #[]
   for item in items do
     match item with
-    | .input input => s ← s.add input false
+    | .input input => s ← s.add input false lex
     | .script path flags =>
       let (state,ts) ← expand 64 [] s path flags
       s := state

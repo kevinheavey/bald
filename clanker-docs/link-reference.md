@@ -966,7 +966,23 @@ machine. Like GNU ld, it first reads the whole script with the files that it inc
 `SEARCH_DIR` come after all others, count for later inputs too, and are ignored with `-nostdlib`. GNU ld reads the words of these scripts with rules of their own, so
 [the grammar](../verification/LinkReferenceLibraryScript.lean) takes only
 those that mean the same everywhere. Its `GROUP` becomes a nested group if the script is in one.
-Any other command is an error.
+The literal reader checks decimal `ASSERT` conditions. Any other command is an error.
+
+For a library script such as one found through `-l`, the ELF validators
+`LinkReferenceCompare` and `SystemLinkMeaningMain` also check
+[constant assertions](../verification/LinkReferenceAssertionWords.lean), including in
+`INCLUDE` files. The reference linker and the translated library reader keep their original grammar.
+The validators first try that grammar unchanged. For an expression they accept decimal
+and `0x` integers, parentheses, `+ - * / %`, comparisons, `&&` and `||`.
+Both operands must have values, even for logical operators. Every intermediate
+must be in `[0, 2^63)`. A zero result fails with the script's message.
+Names, layout queries, ambiguous leading zeros, division by zero, comments within
+expressions and conditions longer than 512 bytes are outside this extension.
+
+[`command_machine`](../verification/LinkReferenceAssertionProofs.lean) relates the
+decoded assertion to the parsed tokens and GNU-mode 64-bit operations, preserving the
+message and following commands. [The controls](../verification/library_assertions.py)
+compare GNU ld and Bald and check damaged outputs too.
 
 [The proofs](../verification/LinkReferenceMixedProofs.lean) show that
 mandatory inputs stay in order and that the live rows and unused archive
