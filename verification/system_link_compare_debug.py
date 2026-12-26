@@ -1024,6 +1024,69 @@ near: .quad more,near+8,b+2
 """+STACK
 
 
+STRIPPED = """.text
+.globl _start,one,alias,unused
+_start: mov one(%rip),%eax
+ ret
+unused: nop
+.data
+one:
+alias: .quad one,alias,.data+3,.text+1
+.section .debug_addr,"",@progbits
+.quad _start
+"""
+
+
+def stripped_records(check, where):
+    """GNU-style links keep just the names needed by records. LLD refuses the pair."""
+    linkers = check.bench.linkers
+    obj = assembled(where, "names", STRIPPED)
+    local = assembled(where, "local", ".text\n.globl _start\n_start: ret\n.data\n.quad .text+1\n")
+    more = assembled(where, "more", ".data\n.quad .text\n.text\nnop\n")
+    out = where/"app"
+    lld = where/"ld.lld"
+    lld.symlink_to(Path(linkers["bald"]).resolve())
+    for linker in (linkers["lld"], str(lld)):
+        run(linker, "--emit-relocs", "--strip-all", obj, "-o", str(out), failure="--strip-all and --emit-relocs")
+    for who in ("gnu", "bald"):
+        style = check.style(who)
+        cmd = [linkers[who], *(["--no-incremental", "--no-fork"] if who == "bald" else []), "-o", str(out)]
+        for mode in (["-static"], ["-pie", "--no-dynamic-linker"]):
+            args = [*mode, "--emit-relocs", "--strip-all", obj]
+            run(*cmd, *args)
+            data = out.read_bytes()
+            rank = numbered(data)
+            require(set(rank) == {"one", "alias"}, (who, mode, rank))
+            require("Matched 5 retained relocations" in check(out, args, style), (who, mode))
+            start, end = span(data, ".rela.data")
+            first = next(p for p in range(start, end, 24) if struct.unpack_from("<I", data, p+12)[0] == rank["one"])
+            copies = [(i, flipped(data, first+i), "retained relocations") for i in (0, 7, 8, 11, 12, 15, 16, 23)]
+            copies.append(("same address", written(data, first+12, "<I", rank["alias"]), "retained relocations"))
+            copies.append(("duplicate", data[:start]+data[start+24:start+48]+data[start+24:], "retained relocations"))
+            copies.append(("missing", written(data, first+8, "<I", 0), "retained relocations"))
+            copies.append(("field", flipped(data, span(data, ".text")[0]+2), ""))
+            if "-pie" in mode:
+                copies.append(("dynamic addend", flipped(data, span(data, ".rela.dyn")[0]+16), "retained relocations"))
+            missed = check.missed(out, copies, args, style)
+            require(not missed, (who, mode, missed))
+        args = ["-static", "-s", "-q", local]
+        run(*cmd, *args)
+        data = out.read_bytes()
+        require(not numbered(data), who)
+        check(out, args, style)
+        record = span(data, ".rela.data")[0]
+        check.damaged(flipped(data, record+16), args, style, wrong="retained relocations")
+        run(*cmd, "-static", "-q", local)
+        check(out, args, style, wrong="symbol table")
+        # A record cannot locate its own contribution in a concatenation.
+        run(*cmd, *args, more)
+        check(out, [*args, more], style, unsupported="no independent")
+        run(*cmd, "-static", "-s", local)
+        check(out, args, style, unsupported="without a symbol table")
+        run(*cmd, "-r", local)
+        check(out, ["-r", "-s", "-q", local], style, unsupported="--strip-all with -r")
+
+
 def retained(check, where):
     """The records of `--emit-relocs`. Every byte of them has a meaning."""
     lld = where/"ld.lld"
@@ -1074,7 +1137,10 @@ def retained(check, where):
         run(linkers[who], *own, *[a for a in argv if a != "--emit-relocs" and not a.startswith("--flavor")], "-o", str(plain))
         check(plain, argv, check.style(who), wrong=kept)
         check(out, [a for a in argv if a != "--emit-relocs"], check.style(who), wrong=kept)
-        check(out, [*argv, "--strip-all"], check.style(who), unsupported="--emit-relocs")
+        if "lld" in who:
+            check(out, [*argv, "--strip-all"], check.style(who), unsupported="--emit-relocs")
+        else:
+            check(out, [*argv, "--strip-all"], check.style(who), wrong="debug information")
         # Nothing here is folded, which the option allows.
         check(out, [*argv, "--icf=all"], check.style(who))
 
@@ -1265,7 +1331,7 @@ def main():
         bench = Bench(args.reference, str(bald))
         clang = args.clang
         parts = {
-            "digests": digests, "identities": identities, "notes": notes,
+            "stripped-records": stripped_records, "digests": digests, "identities": identities, "notes": notes,
             "gcc": lambda c, w: separate(c, w, "gcc"), "clang": lambda c, w: separate(c, w, clang), "tables": tables,
             "units": lambda c, w: split_units(c, w, clang), "twins": lambda c, w: twins(c, w, clang),
             "folded": lambda c, w: folded(c, w, clang),

@@ -79,7 +79,23 @@ A tool that moves code reads these, so each has to say where a field is and what
 
 Some of LLD's habits are accepted from LLD only. It repeats the records of a shared part, gives those of an unused one the start of the
 table, writes a record without a target for a section that `--gc-sections` drops, and with this option keeps no records of the unwind table.
-GNU ld leaves empty records of type 0. `--emit-relocs` with `--strip-all` is unsupported.
+GNU ld leaves empty records of type 0.
+
+### Stripping while keeping records
+
+For a final link with `--emit-relocs --strip-all` (`-q -s`), GNU ld and Bald as `ld.bfd` can keep a reduced
+static symbol table. Section symbols must give the addresses of their sections. Every other name must pass
+the usual definition checks and be used by a matched record. Unreferenced input names can disappear.
+A record for a global still needs that name, even when two names have the same address. Debug sections
+are stripped. LLD 23 and Bald as `ld.lld` refuse the option pair, so the checker reports LLD mode as unsupported.
+
+Before comparing records, the checker needs places for all nonempty, live, ordinary input sections and
+for the definitions targeted by their relocations. Surviving symbols and direct references can give
+these places. A unique allocated output section of the same name, type and size can also give a whole
+section's address. The same checks of contents, disjointness and references apply. With no symbol table,
+an unplaced contribution in a combined section, or a target without an independently placed definition,
+the result is unsupported. The records cannot supply the missing evidence. Once the places are known,
+missing, repeated or changed records are wrong. The separate check of `-r` still refuses `--strip-all`.
 
 The Lean linker itself writes no records for the unwind table, and the checker reports that as wrong.
 

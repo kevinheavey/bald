@@ -66,6 +66,10 @@ def plan (linker : Linker) (args : List String) : IO (Check Plan) := do
     let state ← LinkReference.Command.interpret args
     -- A map needs the place of every section. The other linker can fold other sections than we do.
     let job := {state.job with finish := {state.job.finish with map := some "-", emitRelocs := false, icf := none}}
+    -- Only the comparison can read a reduced table. Our planning link writes no records.
+    let job := if state.job.finish.nameless then
+        {job with given := job.given.erase LinkReference.Command.namelessRecords}
+      else job
     let p ← job.prepare
     let read : ResultOf (Linked × Array Symbol × Nat × Nat) := do
       let own ← p.image.fresh p.notes.named
@@ -115,16 +119,21 @@ def check (linker : Linker) (f : File) (p : Plan) : Check (Σ c : Context, Repor
   let o := p.state.job.finish
   must (number f.bytes 18 2 == 62) "file" "expected x86-64"
   let symbols ← f.symbols
+  let like := linker == .lld || p.state.job.options.flavor == some .lld
+  if o.nameless then
+    if like then unsupported "--emit-relocs with --strip-all in LLD mode"
+    if symbols.isEmpty then unsupported "--emit-relocs without a symbol table"
   let c := Context.make f p.units symbols linker o.icf.isSome
   -- Bald as LLD puts archive members in an order of its own.
   let c := if linker == .bald && p.state.job.options.flavor == some .lld then Context.make f (c.sorted c.named) symbols linker c.folds else c
   let sheet ← Sheet.make c (o.strip != .nothing) (← f.carried)
-  let placed ← c.place (← c.described sheet c.named)
+  let evidence ← c.described sheet c.named
+  let placed ← c.place (if o.nameless then c.wholeSections evidence else evidence)
+  if o.nameless then c.independent placed.at_
   let compared ← c.fields sheet placed.at_
   let symbols ← c.table placed.at_ p.symbols
-    ⟨o.strip == .all,!(o.discard matches .all),o.discard matches .nothing⟩
-  let like := linker == .lld || p.state.job.options.flavor == some .lld
-  let kept ← if o.emitRelocs then some <$> c.retained sheet placed.at_ p.state.job.gc like else pure none
+    ⟨o.strip == .all,!(o.discard matches .all),o.discard matches .nothing,o.nameless⟩
+  let kept ← if o.emitRelocs then some <$> c.retained sheet placed.at_ p.state.job.gc like o.nameless else pure none
   must (kept.isSome || !f.rows.any fun r => r.kind == 4 && !r.allocated) "retained relocations" "none were asked for"
   c.headers placed.at_
   must (f.kind == p.kind) "ELF header" "another type of file"
