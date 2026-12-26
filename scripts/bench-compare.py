@@ -81,6 +81,7 @@ import re
 import shutil
 import signal
 import statistics
+import struct
 import subprocess
 import sys
 import tempfile
@@ -588,10 +589,16 @@ builds commits c54505df23 and main, generates the workloads with Clang, links
 each with both in turn and prints one table: median and best time, and peak
 memory. Needs git, cargo and clang (any with the x86-64 target, Apple's too).
 
-    pe-objects      300 objects with CodeView, linked with /debug
-    mingw-objects   300 objects with DWARF
-    pe-large        23 objects of 8 MB, almost all of it type records
-    pe-symbols      one object with 300,000 external symbols
+    pe-objects        300 objects with CodeView, linked with /debug
+    mingw-objects     300 objects with DWARF
+    pe-large          23 objects of 8 MB, almost all of it type records
+    pe-symbols        one object with 300,000 external symbols
+    pe-symbols-alone  the same object in a link without an archive
+
+All but the last also link an archive, as real links do, and take its only
+member. With an archive Bald makes one table of all names and uses it to the
+end. Without one it numbers the names later, while it lays out the sections:
+the last workload shows what that costs. Few real links are like it.
 
 `--size` scales the numbers of objects and symbols.
 
@@ -617,7 +624,11 @@ zero. Other work on the machine can still cause that: look at the load.
 
 
 BUILD_GB = 8  # room for the target directory; with ci-test it took 2
-VERSION_WORKLOADS = ('pe-objects', 'mingw-objects', 'pe-large', 'pe-symbols')
+VERSION_WORKLOADS = ('pe-objects', 'mingw-objects', 'pe-large', 'pe-symbols', 'pe-symbols-alone')
+# What the archives' member defines, and assembly that refers to it.
+MEMBER = 'int in_the_archive(void) { return 1; }\n'
+MEMBER_SYMBOL = 'in_the_archive'
+MEMBER_REFERENCE = f'.data\n.quad {MEMBER_SYMBOL}\n'
 
 
 def many_types(unit: int, types: int) -> str:
@@ -644,6 +655,26 @@ def many_symbols(symbols: int) -> str:
     return '\n'.join(lines) + '\n'
 
 
+def archive(member: bytes, symbol: str, microsoft: bool) -> bytes:
+    """An archive of one object that defines `symbol`, with its index.
+
+    Apple's Clang comes without `llvm-ar`. GNU and Microsoft archives start
+    with the same index; Microsoft's have a second one, sorted by name.
+    """
+    def entry(name: str, data: bytes) -> bytes:
+        return f'{name:16}{0:<12}{0:<6}{0:<6}{644:<8}{len(data):<10}`\n'.encode() + data + b'\n' * (len(data) % 2)
+
+    name = symbol.encode() + b'\0'
+
+    def indexes(offset: int) -> bytes:
+        first = entry('/', struct.pack('>II', 1, offset) + name)
+        # The members' offsets, then the number of the member of each symbol.
+        return first + (entry('/', struct.pack('<IIIH', 1, offset, 1, 1) + name) if microsoft else b'')
+
+    magic = b'!<arch>\n'
+    return magic + indexes(len(magic) + len(indexes(0))) + entry('member.o/', member)
+
+
 def version_workloads(root: Path, clang: str, size: float, only: list[str] | None) -> list[Path]:
     """Generate the workloads of `versions`, and return their directories."""
     pe, mingw = TARGETS['pe-msvc'], TARGETS['mingw']
@@ -651,25 +682,37 @@ def version_workloads(root: Path, clang: str, size: float, only: list[str] | Non
     programs = [source(unit, objects, functions, None) for unit in range(objects)]
     cxx = ['-x', 'c++', '-std=c++17', '-O1', '-ffreestanding', '-fno-rtti', '-ffunction-sections', '-fdata-sections']
     link_pe = [*pe['link'], '/debug', '/out:{output}']
+    symbols = many_symbols(max(1, round(300_000 * size)))
     plans = {
         'pe-objects': (pe, link_pe, [*cxx, *pe['flags'], '-g'], programs),
         'mingw-objects': (mingw, [*mingw['link'], '-o', '{output}'], [*cxx, '-g'], programs),
         'pe-large': (pe, link_pe, ['-x', 'c', '-g', '-gcodeview'],
                      [many_types(unit, 20_000) for unit in range(max(1, round(23 * size)))]),
-        'pe-symbols': (pe, link_pe, ['-x', 'assembler'], [many_symbols(max(1, round(300_000 * size)))]),
+        'pe-symbols': (pe, link_pe, ['-x', 'assembler'], [symbols]),
+        'pe-symbols-alone': (pe, link_pe, ['-x', 'assembler'], [symbols]),
     }
-    chosen, jobs = [], []
+    chosen, jobs, archives = [], [], []
     for name, (target, link_arguments, flags, texts) in plans.items():
         if only and name not in only:
             continue
         workload = root / name
         (workload / 'inputs').mkdir(parents=True)
         inputs = [f'inputs/unit{unit}.o' for unit in range(len(texts))]
-        record = {'program': target['program'], 'output': target['output'], 'arguments': [*link_arguments, *inputs]}
+        arguments = [*link_arguments, *inputs]
+        compiler = [clang, f'--target={target["triple"]}']
+        if name != 'pe-symbols-alone':
+            library = 'inputs/library.lib' if target is pe else 'inputs/liblibrary.a'
+            arguments.append(library)
+            member = workload / 'member.o'
+            jobs.append(([*compiler, '-x', 'c', '-c', '-', '-o', str(member)], MEMBER))
+            archives.append((member, workload / library, target is pe))
+            reference = MEMBER_REFERENCE if 'assembler' in flags else f'__asm__({json.dumps(MEMBER_REFERENCE)});\n'
+            texts = [texts[0] + reference, *texts[1:]]
+        record = {'program': target['program'], 'output': target['output'], 'arguments': arguments}
         (workload / 'workload.json').write_text(json.dumps(record))
         chosen.append(workload)
         for text, path in zip(texts, inputs):
-            jobs.append(([clang, f'--target={target["triple"]}', *flags, '-c', '-', '-o', str(workload / path)], text))
+            jobs.append(([*compiler, *flags, '-c', '-', '-o', str(workload / path)], text))
 
     def compile_job(job):
         done = subprocess.run(job[0], input=job[1], text=True, capture_output=True)
@@ -678,6 +721,9 @@ def version_workloads(root: Path, clang: str, size: float, only: list[str] | Non
 
     with ThreadPoolExecutor(os.cpu_count()) as pool:
         list(pool.map(compile_job, jobs))
+    for member, path, microsoft in archives:
+        path.write_bytes(archive(member.read_bytes(), MEMBER_SYMBOL, microsoft))
+        member.unlink()
     return chosen
 
 
@@ -801,13 +847,13 @@ def print_versions(names: dict, rows: list, args, load: float):
     def cell(old: float, new: float, mark: str = '') -> str:
         return f'{old:8.1f} -> {new:8.1f} {100 * (new / old - 1):+6.1f}%{mark or " "}'
 
-    print(f'\n{"full link":14} {"median ms":>29} {"best ms":>29} {"peak memory, MB":>29}  outputs')
+    print(f'\n{"full link":16} {"median ms":>29} {"best ms":>29} {"peak memory, MB":>29}  outputs')
     for name, samples in rows:
         (old_ms, new_ms), (old_mb, new_mb) = ([[s[key] for s in samples[arm]] for arm in ('old', 'new')]
                                               for key in ('ms', 'mb'))
         _, low, high = bench_stats.paired_ratio(old_ms, new_ms)
         same = {tuple(s['hashes']) for arm in samples.values() for s in arm}
-        print(f'{name:14} {cell(statistics.median(old_ms), statistics.median(new_ms), "*" if low > 1 or high < 1 else "")}'
+        print(f'{name:16} {cell(statistics.median(old_ms), statistics.median(new_ms), "*" if low > 1 or high < 1 else "")}'
               f' {cell(min(old_ms), min(new_ms))} {cell(statistics.median(old_mb), statistics.median(new_mb))}'
               f'  {"same" if len(same) == 1 else "differ"}')
     print('\n* the 95% interval of the change leaves out zero')
