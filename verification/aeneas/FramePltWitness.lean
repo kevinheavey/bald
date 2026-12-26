@@ -10,7 +10,7 @@ namespace FramePltWitness
 inductive Model
 -- Which foreign types there are, and whether they have parameters, depends on the rest of the workspace.
 set_option linter.unusedTactic false in
-instance : Foreign Model := by
+local instance : Foreign Model := by
   constructor
   all_goals intros
   all_goals exact Unit
@@ -41,7 +41,7 @@ def describe_ (p : FramePlans.Plan) (cie : Option Std.U64) (e : _root_.bald_outp
     ok (.Ok (),q)
   | core.result.Result.Err _ => fail .panic
 
-instance : Calls Model := by
+local instance : Calls Model := by
   constructor
   all_goals first
     | exact place_

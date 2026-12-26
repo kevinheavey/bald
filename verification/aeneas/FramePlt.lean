@@ -477,7 +477,7 @@ def Spans (eh : bald_layout_script_types.EhFrames (σ := σ)) (osec : bald_layou
   ∃ code, Site eh osec sections p code ∧ s = ⟨code.val,p.span.val,osec.addr.val+eh.base.val+p.offset.val+p.fde.val⟩
 
 /-- The records of all plans. -/
-theorem stacked (linked : Linked σ) {cs : Case} : ∀ {qs : List FramePlans.Plan} {n : Nat}, Stack n qs → (∀ p ∈ qs, Attached eh osec sections p) → n+total_ qs < 2^64 →
+theorem stacked {cs : Case} : ∀ {qs : List FramePlans.Plan} {n : Nat}, (qs ≠ [] → Linked σ) → Stack n qs → (∀ p ∈ qs, Attached eh osec sections p) → n+total_ qs < 2^64 →
     (∀ k m, n ≤ k → k+m ≤ n+total_ qs → cs.constant (osec.addr.val+eh.base.val+k) m 4 = true) →
     ∃ (rs : List Rec) (ys : List Piece), Strip n rs ∧ (all_ rs).length = total_ qs ∧ List.Forall₂ (Spans eh osec sections) qs (SystemLink.Stages.spans ys) ∧
       List.Forall₂ (fun p row => ∃ r, Places eh osec sections p r ∧ r.row = row) qs (rs.flatMap Rec.rows) ∧
@@ -485,13 +485,14 @@ theorem stacked (linked : Linked σ) {cs : Case} : ∀ {qs : List FramePlans.Pla
         ((r.bytes.val.take p.len.val).drop (x.frag.out_off.val-p.offset.val)).take x.frag.len.val = x.bytes) ∧
       ∀ {S : Frag → List Std.U8 → Prop} {new : Frag → Rows} {frags : List Frag}, (∀ r ∈ rs, r.frag ∈ frags ∧ (∀ o, S r.frag o → o = r.bytes) ∧ new r.frag = r.rows) →
         (∀ p ∈ qs, p.fde.val = 0 → Reuses p S frags) → List.Forall₂ (Record cs (osec.addr.val+eh.base.val) (place osec+eh.base.val) S new frags) (rs.map Rec.frag) ys
-  | [], _, _, _, _, _ => ⟨[],[],trivial,rfl,.nil,.nil,by simp,fun _ _ => .nil⟩
-  | p :: qs, n, ⟨x,rest⟩, attached, room, fixed => by
+  | [], _, _, _, _, _, _ => ⟨[],[],trivial,rfl,.nil,.nil,by simp,fun _ _ => .nil⟩
+  | p :: qs, n, linked, ⟨x,rest⟩, attached, room, fixed => by
+    have linked := linked (List.cons_ne_nil _ _)
     have split : total_ (p :: qs) = p.len.val+total_ qs := rfl
     obtain ⟨⟨own,e,len,back,ready⟩,code,site⟩ := attached p List.mem_cons_self
     obtain ⟨r,away,size,places,_,content,span,leads,row1,row2⟩ := goes linked ready site
     obtain ⟨as_,ys,strip,all_as,rows1,spans1,records1⟩ := plt_records ready site r.row span leads row1 row2 (by omega) (cs := cs) fun k m a b => fixed k m (by omega) (by omega)
-    obtain ⟨bs,zs,strip',total',spans2,rows2,from2,records2⟩ := stacked linked rest (fun q m => attached q (List.mem_cons_of_mem _ m)) (by omega) (cs := cs)
+    obtain ⟨bs,zs,strip',total',spans2,rows2,from2,records2⟩ := stacked (fun _ => linked) rest (fun q m => attached q (List.mem_cons_of_mem _ m)) (by omega) (cs := cs)
       fun k m a b => fixed k m (by omega) (by omega)
     have few : r.bytes.val.take p.len.val = all_ as_ := content.trans all_as.symm
     have long_ : (all_ as_).length = p.len.val := by
@@ -514,7 +515,7 @@ theorem stacked (linked : Linked σ) {cs : Case} : ∀ {qs : List FramePlans.Pla
       rw [ready.start,none_]; rfl
 
 /-- **Bald's own records for all sections with entries**, as `FrameBody.Own` asks for them. `n` is where the records of the inputs end. -/
-theorem owns {layout : _root_.bald_output_apply_eh.bald_output_eh_record.EhLayout (σ := σ)} (linked : Linked σ) {ps : List FramePlans.Plan} (chain : Chain layout.eh.generated ps) {n : Nat}
+theorem owns {layout : _root_.bald_output_apply_eh.bald_output_eh_record.EhLayout (σ := σ)} {ps : List FramePlans.Plan} (linked : ps ≠ [] → Linked σ) (chain : Chain layout.eh.generated ps) {n : Nat}
     (stack : Stack n ps.reverse) (attached : ∀ p ∈ ps, Attached layout.eh osec layout.outsecs p) (size : n+total_ ps ≤ layout.eh.size.val) {frags : List Frag}
     (ends : ∀ f ∈ frags, f.out_off.val+f.len.val ≤ n) {cs : Case} (fixed : ∀ k m, k+m ≤ layout.eh.size.val → cs.constant (osec.addr.val+layout.eh.base.val+k) m 4 = true) :
     ∃ (rs : List Rec) (ys : List Piece), Strip n rs ∧ (all_ rs).length = total_ ps ∧ (rs.flatMap Rec.rows).length = ps.length ∧
@@ -523,7 +524,7 @@ theorem owns {layout : _root_.bald_output_apply_eh.bald_output_eh_record.EhLayou
         (∀ p ∈ ps, p.fde.val = 0 → Reuses p S frags) → List.Forall₂ (Record cs (osec.addr.val+layout.eh.base.val) (place osec+layout.eh.base.val) S new frags) (rs.map Rec.frag) ys := by
   have same_ : total_ ps.reverse = total_ ps := by unfold total_; rw [List.map_reverse,List.sum_reverse]
   have top : layout.eh.size.val < 2^64 := layout.eh.size.bv.isLt
-  obtain ⟨rs,ys,strip,long_,spans_,rows,from_,records_⟩ := stacked linked stack (fun p m => attached p (List.mem_reverse.mp m)) (by omega) (cs := cs) fun k m _ b => fixed k m (by omega)
+  obtain ⟨rs,ys,strip,long_,spans_,rows,from_,records_⟩ := stacked (fun some_ => linked fun none_ => some_ (by rw [none_]; rfl)) stack (fun p m => attached p (List.mem_reverse.mp m)) (by omega) (cs := cs) fun k m _ b => fixed k m (by omega)
   have cut := strip_cut strip
   refine ⟨rs,ys,strip,long_.trans same_,by rw [← rows.length_eq,List.length_reverse],spans_,⟨?_,?_,?_⟩,fun each reuse => records_ each fun p m => reuse p (List.mem_reverse.mp m)⟩
   · intro f m g mg
@@ -538,7 +539,7 @@ theorem owns {layout : _root_.bald_output_apply_eh.bald_output_eh_record.EhLayou
     have apart := List.pairwise_reverse.mp (stack_apart stack)
     have known : ∀ p ∈ ps, ∃ r, Places layout.eh osec layout.outsecs p r ∧ r.at.val = place osec+layout.eh.base.val+p.offset.val := fun p m => by
       obtain ⟨⟨own,e,len,back,ready⟩,code,site⟩ := attached p m
-      obtain ⟨r,_,_,places,at_,_⟩ := goes linked ready site
+      obtain ⟨r,_,_,places,at_,_⟩ := goes (linked (List.ne_nil_of_mem m)) ready site
       exact ⟨r,places,at_⟩
     obtain ⟨rows',_,each,others⟩ := wrote_all apart known wrote
     refine ⟨FramePlans.wrote_length wrote,?_,fun g mg => ?_,fun i out => others i fun p m inside => ?_⟩

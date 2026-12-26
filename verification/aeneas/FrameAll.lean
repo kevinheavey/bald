@@ -58,7 +58,9 @@ theorem lists {par : bald_par.Par} {cache : bald_output_apply_eh.bald_input_cach
     ∃ (xs ys : List Piece) (l : Listing), xs.length = out.length ∧ l.length = ds.length ∧
       (∀ (n : Nat) y m g x, out[n]? = some (y,m) → eh.frags.val[n]? = some g → xs[n]? = some x →
         FrameRights.Called cs (osec.addr.val+layout.eh.base.val) (FrameComes.origin cs at_ y) (isFde y.record) g x) ∧ List.Forall₂ (FramePlt.Spans layout.eh osec layout.outsecs) ps.reverse (spans ys) ∧
-      (Disjoint (spans (xs ++ ys)) → (∀ x ∈ spans (xs ++ ys), x.code < 2^63) →
+      SystemLink.Frames.total (xs ++ ys)+4 = layout.eh.size.val ∧
+      (∀ x ∈ ds.zip l, ∃ (n : Nat) (y : Item CieKey) (m : Nat) (g : FrameDrawn.Got), out[n]? = some (y,m) ∧ eh.frags.val[n]? = some g ∧ isFde y.record = true ∧
+        x.2 = osec.addr.val+layout.eh.base.val+g.out_off.val ∧ FrameRights.Kept cs x.1 (FrameComes.origin cs at_ y)) ∧ (Disjoint (spans (xs ++ ys)) → (∀ x ∈ spans (xs ++ ys), x.code < 2^63) →
         (cs.options.static = true → ∀ x ∈ cs.present, SystemLink.Frames.named (cs.data x.1) = true →
           Starts cs (osec.addr.val+layout.eh.base.val) (place osec+layout.eh.base.val) (xs ++ ys) (ds.zip l) x.1 x.2) → l.Lists cs ds) := by
   have comes : ∀ e ∈ out, FrameRights.Comes cs c (FrameSaid.Says cs (FrameSaid.Named src)) e.1 (FrameComes.origin cs at_ e.1) := fun e m => by
@@ -87,8 +89,8 @@ theorem lists {par : bald_par.Par} {cache : bald_output_apply_eh.bald_input_cach
       rcases List.mem_cons.mp m with rfl | m
       · exact here
       · exact all x m
-  obtain ⟨xs,ys,size,called,spans_,rest⟩ := FrameRights.rights_lists given stored fixed collect result.made result.linked some_ plt sizes placed (FrameSaid.twins inputs.one) comes short low ran file mapped
-  exact ⟨xs,ys,l,size,long_,called,spans_,fun disjoint small starts => rest disjoint small long_ all starts⟩
+  obtain ⟨xs,ys,size,called,spans_,total,rest⟩ := FrameRights.rights_lists given stored fixed collect result.made result.linked some_ plt sizes placed (FrameSaid.twins inputs.one) comes short low ran file mapped
+  exact ⟨xs,ys,l,size,long_,called,spans_,total,all,fun disjoint small starts => rest disjoint small long_ all starts⟩
 
 #print axioms lists
 end FrameAll
