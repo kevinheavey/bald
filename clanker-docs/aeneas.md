@@ -1636,6 +1636,32 @@ much. These tests replaced five harnesses:
 - [section-hints](../crates/bald-section-hints/tests/stable_id.rs): a cached output name keeps
   its number, and no other slice is taken for a cached name.
 
+### Types that several entries share
+
+Each entry has a translation of its own, so the same Rust type is another type in Lean for each of them. A theorem that takes
+an `ObjectFile` from one entry to another could not even be stated without a bridge between the two copies. With `shared = true`, an
+entry takes the types that [SharedTypes](../verification/aeneas/SharedTypes.lean) declares from there. The functions stay in
+the entry. Two entries that translate the same function now agree by `rfl`:
+[ScanReads](../verification/aeneas/ScanReads.lean) uses a theorem about `stored` from the stages of a link for the scan
+(`same_stored`), and shows that the scan reads the symbols, names and sections of the object that the stages pass on as the Lean linker does
+(`symbols_read`, which is the part of `Held` in [ScanHeard](../verification/aeneas/ScanHeard.lean) about symbols, and `bytes_read`).
+
+- On every run, the script compares each shared declaration with the one that Aeneas wrote for the entry, and fails if they
+  differ. It can't be told to skip that. The proofs are still about what Aeneas made of this Rust.
+- `Foreign` in that file has the types that Aeneas gets no definition of. They stay arbitrary. An entry with a model or a
+  definition of one of them can't use the file, since the type would mean two things. These would have to change first:
+  `gc-closure`, `elf-stack-policy` and `gc-start-stop` define the three types of `bald-section-class`, and `input-parse` defines these and three
+  more. `layout-ifunc-aliases`, `layout-dyn`, `layout-dyn-imports`, `reloc`, `layout-bin-merge-dedup` and
+  `layout-bin-merge-finish` have models.
+- An entry takes all of the declarations that it has. If it leaves one without a definition, the script asks for it: add it to `include`.
+- Names stay as they were, also `x.field` and `x.function`. If a module imports two entries that have the same function, `x.function` is
+  ambiguous and Lean says so: write the full name. The numbered fields of the entry's own `Foreign` and `Calls` move, so
+  its cases need an edit. A name that starts with `_root_.` doesn't find a shared type: write `SharedTypes.…`.
+- `scripts/check-crates-aeneas.py --format elf --share bald_x.Type FORK ENTRY` writes a type to the file as this entry has it,
+  and brings the others up to date. A type that Aeneas gets no definition of goes into `Foreign` and `units` by hand.
+- A change of the file concerns the entries that take one of the changed types, and those whose proofs use them.
+  `changed-proofs.py` lists all that could be, and `--compare` finds them.
+
 ### Parallel code
 
 Aeneas cannot give Rayon a useful translation: its traits are recursive in a way that Lean
@@ -2108,6 +2134,10 @@ A test marked `known-failure` must still be rejected.
   The closure runs once for each item, in the same order, and not after the search ends. For `retain`, the vector is emptied first and gets the
   items back one by one; the closure can't look at the vector while it is borrowed, so it can't see this. The two helper functions `take_all` and
   `take_first` are defined in Lean, not assumed. A panic ends the function either way: Aeneas doesn't model what an unwinding `retain` leaves behind.
+- **Loops over elements with borrowed fields** (`iterators_over_borrowed_fields.rs`, `iter_mut_escaped_field.rs`; since 38885ad3). If two paths don't
+  join, the fork tries again without the calls that only keep shared borrows alive, and without the values of locals that have no value on the
+  other path. Ending a shared borrow gives nothing back. Only a new assignment gives such a local a value again, so nothing reads the old one. The comparison of the
+  paths still checks the result. Mutable loans, and borrows that leave the abstraction, are still rejected.
 - **Undone expansions and entries of maps** (`copies_of_shared_borrows.rs`, `entries_of_borrowed_keys.rs`). At a join, the fork drops loans of shared borrows
   that nothing borrows any more. A shared borrow gives nothing back, so no value depends on such a loan. In a type with several lifetimes, only the lifetimes of the
   dropped loan have to be shared.

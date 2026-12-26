@@ -174,8 +174,8 @@ theorem rewrites {par : bald_par.Par} {preserve : Bool} {files : Slice bald_outp
     simp only [ok.injEq,Prod.mk.injEq,true_and] at this
     rw [this]
 
-variable {ρ : Type} [_root_.bald_output_apply_types.Foreign ρ]
-local notation "Out" => _root_.bald_output_apply_types.bald_layout_merge_types.OutputSection
+variable {ρ : Type} [SharedTypes.Foreign ρ]
+local notation "Out" => SharedTypes.bald_layout_merge_types.OutputSection
 
 theorem calls {s : Stages ρ} {p : BaldStage.Program ρ} {o : Sections} {a : Addresses} {par : bald_par.Par} {preserve : Bool} {files : Slice bald_output_apply_eh.bald_input_types.ObjectFile}
     (runs : s.rewrite p o a = rewrite par preserve files) (fits : a.finish ≤ Std.Usize.max) : FrameShipped.Calls_ (σ := Modeled) s p o a par () preserve files layout := by
