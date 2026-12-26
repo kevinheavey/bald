@@ -118,7 +118,6 @@ Everything that was begun has landed or is replaced. Only `claude/stream-119-sea
 Check these first:
 
 - The whole catalog of Aeneas proofs has not been run with the pin 189389ad97. All 341 entries were translated with it, and the four that changed were proved again.
-- The mutant `ShardExclude` of `resolve-walk` was not rejected. 85bab7596c should repair that, but nobody has confirmed it.
 - Stream 130 was stopped before its last count of what a reader must review.
 
 Smaller points that no stream has listed:
