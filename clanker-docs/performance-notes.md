@@ -11314,6 +11314,28 @@ default thread count (535 ms, 24 paired rounds) and 0.90 [0.88, 0.90] at 4
 threads (1,217 ms, 12 rounds). The other release links of the corpus did not
 change beyond their noise, and all 21 outputs are the same bytes.
 
+### Version scripts on shared libraries with section GC (same host)
+
+Parsing matched the version script against every input definition, including
+duplicate COMDATs. GC then classified the resolved globals to find the exported
+roots. It already saves these decisions by global index for layout. Skip the
+per-object classifications on this route and go straight to the global table.
+Names that GC did not classify and rewritten spellings still use the script.
+Keep the parse-time work on other routes, where it saves reading cold names
+during layout. A wildcard list without prefixes also skips the prefix tree.
+
+Development comparison with `eb3bf5b36a`, plain releases, fresh tmpfs outputs,
+fork mode, warm inputs, cache off, six balanced pairs per cell in
+`bench-article.py`. The disk was below the free-space threshold for ext4
+timings. Ratios are paired geometric means of new time over old with 95%
+intervals. Each output matched byte for byte.
+
+| Release link | 4 workers | Automatic |
+| --- | ---: | ---: |
+| TensorFlow | 0.926 [0.901, 0.952] | 0.979 [0.933, 1.027] |
+| Firefox | 0.968 [0.931, 1.006] | 0.943 [0.900, 0.988] |
+| Chrome x86-64 (executable) | 0.994 [0.991, 0.997] | 0.977 [0.943, 1.012] |
+
 ## Mold 3.1 on Mach-O (December 25, 2026)
 
 Mold 3.1.0 has beta support for Apple targets. Links captured from clang-21

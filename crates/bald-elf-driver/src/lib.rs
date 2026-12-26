@@ -518,7 +518,12 @@ fn configure_parse(input_context: &InputContext<'_>, args: &LinkArgs<'_, '_>, in
     // enough independent work to cover part of the longest stream.
     let overlap = args.elf.optimization.emit_relocs || args.elf.layout.compress_debug != Default::default();
     input_context.storage().set_overlap_debug(!defer_debug && !args.elf.output_kind.is_relocatable() && overlap);
-    if let Some(script) = args.elf.dynamic.version_script.as_ref().filter(|script| script.classifies_by_name()) {
+    // Shared-library GC classifies export roots once per resolved global and
+    // remembers the result for layout. Avoid matching every input definition
+    // as well, including all the copies that lose COMDAT selection.
+    if !(args.elf.layout.gc_sections && args.elf.output_kind.is_shared())
+        && let Some(script) = args.elf.dynamic.version_script.as_ref().filter(|script| script.classifies_by_name())
+    {
         let script = script.clone();
         let many = input_estimate.bytes.is_none_or(|bytes| bytes >= 16 << 20);
         input_context.storage().classify_names(Box::new(move |name| script.class_code(name, many)));

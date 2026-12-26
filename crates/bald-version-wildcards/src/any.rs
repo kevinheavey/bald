@@ -65,7 +65,7 @@ impl AnyPattern {
 
     /// Whether a `prefix*` or `*suffix` matches.
     pub(crate) fn matches_affix(&self, name: &[u8]) -> bool {
-        self.prefixes.matches(name) || self.matches_suffix(name)
+        (!self.prefixes.0.is_empty() && self.prefixes.matches(name)) || self.matches_suffix(name)
     }
 
     /// The patterns of other shapes.

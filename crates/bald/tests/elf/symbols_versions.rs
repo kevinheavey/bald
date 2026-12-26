@@ -293,6 +293,31 @@ fn version_script_filters_and_versions_exports() {
 }
 
 #[test]
+fn shared_gc_keeps_versioned_exports_and_localizes_their_dependencies() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "exports.s",
+        ".section .text.entry,\"ax\"\n.globl api_entry\napi_entry: jmp helper@PLT\n\
+         .section .text.helper,\"ax\"\n.globl helper\nhelper: ret\n\
+         .section .text.dead,\"ax\"\n.globl unused\nunused: ret\n\
+         .section .note.GNU-stack,\"\",@progbits\n",
+    );
+    let script = t.write("exports.map", "LIB_1 { global: *api*entry*; local: *; };\n");
+    let script = format!("--version-script={}", script.display());
+    for flavor in ["ld.bfd", "ld.lld"] {
+        for gc in ["--gc-sections", "--no-gc-sections"] {
+            let library = t.link_ok(&["-flavor", flavor, "-shared", gc, &script]);
+            let exports = readelf_stdout(&["--dyn-syms", "-W"], &library);
+            assert!(exports.contains("api_entry@@LIB_1"), "{exports}");
+            assert!(!exports.contains("helper") && !exports.contains("unused"), "{exports}");
+            let symbols = readelf_stdout(&["-sW"], &library);
+            assert!(symbols.lines().any(|line| line.ends_with(" helper") && line.contains("LOCAL")), "{symbols}");
+            assert_eq!(symbols.contains(" unused"), gc == "--no-gc-sections", "{symbols}");
+        }
+    }
+}
+
+#[test]
 fn version_script_extern_cpp_matches_demangled_exports() {
     skip_unless!(elf_x86_64_host() && glibc_static_available(), "skipping: x86-64 C++ toolchain unavailable");
     let t = TestDir::new();

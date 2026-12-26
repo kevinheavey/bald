@@ -35,5 +35,8 @@ pub fn class(
     index: usize,
     name: &[u8],
 ) -> Option<Option<ExportVersion>> {
-    parsed(files, resolution, index, name).filter(|_| current).and_then(VersionScript::decode_class)
+    if !current {
+        return None;
+    }
+    parsed(files, resolution, index, name).and_then(VersionScript::decode_class)
 }
