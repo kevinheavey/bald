@@ -75,20 +75,30 @@ pub fn apply_site(dst: &mut [u8], site: Site<'_, '_>, err: &dyn Fn(&str) -> anyh
     };
     let definition = global.map(|global| resolution.globals[global.index()].def);
     let undef_weak = global.is_some_and(|g| resolution.globals[g.index()].is_unbound_weak(resolution.values.get(g)));
+    // LARL takes an address, so the unchecked displacement allowed for an
+    // unbound weak call cannot be used even if this instruction stays PC-relative.
+    let weak_larl = undef_weak
+        && matches!(rtype, bald_elf_s390x::R_390_PC32DBL | R_390_PLT32DBL)
+        && offset
+            .checked_sub(2)
+            .and_then(|start| dst.get(start..offset))
+            .is_some_and(|op| op[0] == 0xc0 && op[1] & 15 == 0);
+    // A PIE moves at load time in either personality. Keep LLD's handling
+    // of calls and of fixed images.
+    let rewrite_weak = !layout.lld || (layout.pie && weak_larl);
     // Keep the weak address's addend when replacing PC-relative instructions
     // with load-bias-independent constants, including locally bound DSO uses.
-    if !layout.lld
+    if rewrite_weak
         && undef_weak
         && symbol == 0
         && rtype == bald_elf_s390x::R_390_PC32DBL
         && (!layout.shared || !interposable)
     {
         // Keep the canonical zero-address load in the original direct path.
-        if addend == 2
+        if weak_larl
+            && addend == 2
             && let Some(start) = offset.checked_sub(2)
             && let Some(insn) = dst.get_mut(start..start + 6)
-            && insn[0] == 0xc0
-            && insn[1] & 15 == 0
         {
             insn.copy_from_slice(&[0xe3, insn[1] & 0xf0, 0, 0, 0, 0x71]);
             return Ok(());
@@ -122,9 +132,9 @@ pub fn apply_site(dst: &mut [u8], site: Site<'_, '_>, err: &dyn Fn(&str) -> anyh
         };
         if let Some(address) = address {
             s = address as i64;
-        } else if undef_weak && s == 0 && rtype == R_390_PLT32DBL && !layout.lld && (!layout.shared || !interposable) {
+        } else if undef_weak && s == 0 && rtype == R_390_PLT32DBL && rewrite_weak && (!layout.shared || !interposable) {
             // `larl %r1, f@PLT` takes a function's address: without a PLT
-            // entry it must be zero whatever the distance or load bias.
+            // entry the symbol is zero whatever the distance or load bias.
             if crate::rewrite_undefined_weak(dst, offset, addend, layout.pie || layout.shared, err)? {
                 return Ok(());
             }
@@ -187,7 +197,7 @@ pub fn apply_site(dst: &mut [u8], site: Site<'_, '_>, err: &dyn Fn(&str) -> anyh
             tls,
             ld_relaxed,
             pc_relative_const,
-            undef_weak,
+            undef_weak: undef_weak && !weak_larl,
             lld: layout.lld,
         },
         err,
