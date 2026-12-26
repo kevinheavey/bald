@@ -109,7 +109,34 @@ pub fn section_has_tls_markers(obj: &ObjectFile, relas: &Relocations<'_>) -> boo
             _ => {}
         }
     }
-    markers
+    if !markers {
+        return false;
+    }
+
+    // A bare bctrl has no relocation, and its resolver pointer may come
+    // from another section. Require each completed argument setup to have
+    // its own call marker. The HA half and inline PLT preparation aren't
+    // separate arguments or calls.
+    let mut pending = None;
+    for (index, rela) in relas.iter().enumerate() {
+        let marker = match rela.rtype() {
+            R_PPC64_GOT_TLSGD16 | R_PPC64_GOT_TLSGD16_LO | R_PPC64_GOT_TLSGD_PCREL34 => R_PPC64_TLSGD,
+            R_PPC64_GOT_TLSLD16 | R_PPC64_GOT_TLSLD16_LO | R_PPC64_GOT_TLSLD_PCREL34 => R_PPC64_TLSLD,
+            R_PPC64_TLSGD | R_PPC64_TLSLD => {
+                if matches!(marker_site(relas, index), MarkerSite::Call { .. })
+                    && pending.take() != Some((rela.rtype(), rela.sym()))
+                {
+                    return false;
+                }
+                continue;
+            }
+            _ => continue,
+        };
+        if pending.replace((marker, rela.sym())).is_some() {
+            return false;
+        }
+    }
+    pending.is_none()
 }
 
 /// IE-to-LE changes both the GOT load and its marked use of r13. Keep
