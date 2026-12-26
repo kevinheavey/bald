@@ -72,6 +72,7 @@ theorem fresh_ok {par storage keys t heads m} (h : fresh_metadata (σ := σ) par
       · cases same h; exact all
   · cases same h; exact all
 
+omit [Calls σ] in
 theorem metas_ok {par storage keys t lookup heads scanned m}
     (h : global_symbol_metadata (σ := σ) par storage keys t lookup heads scanned = ok m) : Metas keys t lookup scanned m := by
   unfold global_symbol_metadata at h

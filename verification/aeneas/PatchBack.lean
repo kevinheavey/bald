@@ -106,12 +106,13 @@ private theorem proofs_bit : ∀ i o p : Bool, ∀ v : Std.U8, v.val = bit i + 2
 variable [Calls σ]
 
 /-- The tables and the window proofs come apart where the writer put them together. -/
-theorem taken_apart {i : Input σ} {h : PatchBlobHeader} (head : Heads i h) {d : Slice Std.U8} (holds : Holds i h d.val)
+theorem taken_apart {i : Input σ} {h : PatchBlobHeader} (head : Heads i h) {d : Slice Std.U8} (first : ∃ b, b.length = 112 ∧ Stores b h ∧ At d.val 0 b)
+    (last : At d.val (proofsAt i) i.fingerprint.window_proofs.val) (length : d.val.length = proofsAt i + i.fingerprint.window_proofs.val.length)
     (whole : whole_proofs (σ := σ) (alloc.vec.Vec.deref i.fingerprint.window_proofs) (alloc.vec.Vec.len i.fingerprint.secs) = ok true) :
     ∃ b w, split_payload (σ := σ) d h.section_count = ok (some (b,w)) ∧ b.val = d.val.take (proofsAt i) ∧
       (if i.fingerprint.window_proofs.val = [] then w.entries.val = [] else
         ∃ z, WindowProofs.split (σ := σ) (alloc.vec.Vec.deref i.fingerprint.window_proofs) h.section_count = ok (some (z,w)) ∧ z.val = []) := by
-  obtain ⟨m,ml,ms,here⟩ := holds.head
+  obtain ⟨m,ml,ms,here⟩ := first
   obtain ⟨o,mode⟩ := ms.mode
   have long := here.2; rw [ml] at long
   have dv : (alloc.vec.Vec.deref i.fingerprint.window_proofs).val = i.fingerprint.window_proofs.val := by simp [alloc.vec.Vec.deref]
@@ -135,7 +136,7 @@ theorem taken_apart {i : Input σ} {h : PatchBlobHeader} (head : Heads i h) {d :
     have at_ : d[24#usize]? = some v := at24
     simp only [core.slice.Slice.get,core.slice.index.Usize.get,at_]
   have mask : core.ops.bit.BitAndSharedU8.bitand v 4#u8 = ok (v &&& 4#u8) := rfl
-  have a_ := holds.proofs; have l_ := holds.length
+  have a_ := last; have l_ := length
   rw [head.proofs] at bit_
   by_cases none_ : i.fingerprint.window_proofs.val = []
   · have bit_ : (v &&& 4#u8 != 0#u8) = false := by rw [bit_]; simp [none_]
@@ -198,7 +199,7 @@ theorem read_back {i : Input σ} {p : PatchBlobPlan (σ := σ)} (made : PatchBlo
   have other : p.header.arch ≠ .Riscv64 := fun e => by
     have := head.arch; rw [e] at this
     exact native (ok_injective this).symm
-  obtain ⟨b,w,split_,bv,proofs⟩ := taken_apart head holds plan.proofs
+  obtain ⟨b,w,split_,bv,proofs⟩ := taken_apart head holds.head holds.proofs holds.length plan.proofs
   obtain ⟨g0,g1,g2,g3,g4,g5,g6,g7,g8,g9,g10,g11⟩ := in_order i
   have small := (agree plan other).small; have total := (agree plan other).length
   have l_ := holds.length

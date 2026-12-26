@@ -94,6 +94,7 @@ bald-args-pe-lld = { path = "crates/bald-args-pe-lld", version = "19.0.0" }
 bald-args-pe-mingw = { path = "crates/bald-args-pe-mingw", version = "49.0.0" }
 bald-args-pe-options = { path = "crates/bald-args-pe-options", version = "30.0.0" }
 bald-args-pe-values = { path = "crates/bald-args-pe-values", version = "27.0.0" }
+bald-args-finish = { path = "crates/bald-args-finish", version = "1.0.0" }
 bald-args-plain = { path = "crates/bald-args-plain", version = "11.1.0" }
 bald-args-exports = { path = "crates/bald-args-exports", version = "5.0.0" }
 bald-args-tables = { path = "crates/bald-args-tables", version = "11.0.0" }
@@ -393,6 +394,7 @@ bald-elf-replace-refused = { path = "crates/bald-elf-replace-refused", version =
 bald-elf-replace-replan = { path = "crates/bald-elf-replace-replan", version = "11.0.0" }
 bald-elf-replace-relay = { path = "crates/bald-elf-replace-relay", version = "1.0.0" }
 bald-elf-replace-relink = { path = "crates/bald-elf-replace-relink", version = "1.0.0" }
+bald-elf-replace-placed = { path = "crates/bald-elf-replace-placed", version = "1.0.0" }
 bald-elf-replace-rela = { path = "crates/bald-elf-replace-rela", version = "1.0.0" }
 bald-elf-replace-reloc = { path = "crates/bald-elf-replace-reloc", version = "5.0.0" }
 bald-elf-replace-reloc-aarch64 = { path = "crates/bald-elf-replace-reloc-aarch64", version = "5.0.0" }
@@ -561,6 +563,7 @@ bald-input-cache-refresh = { path = "crates/bald-input-cache-refresh", version =
 bald-input-cache-state = { path = "crates/bald-input-cache-state", version = "13.0.0" }
 bald-input-cache-store = { path = "crates/bald-input-cache-store", version = "10.0.0" }
 bald-input-cache-types = { path = "crates/bald-input-cache-types", version = "20.0.0" }
+bald-input-cache-writer = { path = "crates/bald-input-cache-writer", version = "1.0.0" }
 bald-input-copy-hash = { path = "crates/bald-input-copy-hash", version = "3.0.0" }
 bald-input-decompress = { path = "crates/bald-input-decompress", version = "13.0.0" }
 bald-input-decompress-shards = { path = "crates/bald-input-decompress-shards", version = "1.0.0" }

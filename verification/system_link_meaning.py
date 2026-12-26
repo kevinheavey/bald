@@ -916,6 +916,108 @@ def spared(checker, folder):
         not ask(folder/"whole", "--", "--gc-sections", *args).startswith("means")
 
 
+def shown(linkers, checker, folder):
+    """Rows of exported names. A constant in a section that linkers divide is right, although the loader may bind its name to another file. The row of an
+    indirect function must not say that its address stays when the file moves."""
+    folder.mkdir()
+    note = '.section .note.GNU-stack,"",@progbits\n'
+    constant = '.globl k,get\n.type k,@object\n.type get,@function\n.size k,8\nget: mov k@GOTPCREL(%rip),%rax\nret\n.section .rodata.cst8,"aM",@progbits,8\n.balign 8\nk: .quad 5\n.quad 6\n'
+    choice = ".globl f\n.type f,@gnu_indirect_function\nf: lea own(%rip),%rax\nret\nown: ret\n"
+    wrong = []
+    for name, letter, text, options in (("constant", "k", constant, []), ("choice", "f", choice, ["-Bsymbolic"])):
+        run("as", "-o", folder/f"{name}.o", source=text+note)
+        args = ["-shared", *options, folder/f"{name}.o"]
+        for who, linker in linkers.items():
+            good, bad = folder/f"{name}-{who}", folder/f"{name}-{who}-bad"
+            run(*linker, *args, "-o", good)
+            symbols = subprocess.run(["readelf", "--dyn-syms", "-W", good], text=True, capture_output=True, check=True).stdout
+            row = int(re.search(rf"^ *(\d+): .* {letter}$", symbols, re.M)[1])
+            sections = subprocess.run(["readelf", "-SW", good], text=True, capture_output=True, check=True).stdout
+            data = bytearray(good.read_bytes())
+            # The row leads to the bytes behind the definition: another constant, or the middle of a function.
+            other, moved = folder/f"{name}-{who}-other", bytearray(data)
+            at = int(re.search(r" \.dynsym +\w+ +\w+ (\w+)", sections)[1], 16)+24*row+6
+            data[at:at+2] = b"\xf1\xff"
+            bad.write_bytes(data)
+            moved[at+2:at+10] = (int.from_bytes(moved[at+2:at+10], "little")+8).to_bytes(8, "little")
+            other.write_bytes(moved)
+            p = subprocess.run([checker, "--copies", good, good, bad, other, "--", *(["--flavor", "ld.lld"] if who.startswith("lld") else []), *args], text=True, capture_output=True)
+            answers = p.stdout.splitlines()
+            if len(answers) != 3 or not answers[0].startswith("means") or not all(a.endswith(": exports") for a in answers[1:]):
+                wrong.append((who, name, p.stdout+p.stderr))
+    return wrong
+
+
+def divided(linkers, checker, where):
+    """The claim leaves out a program at a fixed address that has an optional name in a word of its data and also in the GOT."""
+    where.mkdir()
+    start = ".globl _start\n.weak maybe\n_start: {}\nlea word(%rip),%rdx\nret\n.data\nword: .quad {}\n"
+    both = "mov maybe@GOTPCREL(%rip),%rax"
+    for name, code in {"both": start.format(both, "maybe"), "word": start.format("nop", "maybe"), "table": start.format(both, 5), "library": ".globl maybe\n.type maybe,@function\nmaybe: ret\n",
+                       "other": ".globl other\nother: ret\n"}.items():
+        subprocess.run(["as", "-", "-o", where/f"{name}.o"], input=code, text=True, check=True)
+    for name in ("library", "other"):
+        subprocess.run([*linkers["gnu"], "-shared", f"{name}.o", "-soname", f"{name}.so", "-o", f"{name}.so"], cwd=where, check=True)
+    load = ["--dynamic-linker", "/lib64/ld-linux-x86-64.so.2"]
+    links = {"both": ([*load, "both.o", "other.so"], 3), "a word alone": ([*load, "word.o", "other.so"], 0), "the GOT alone": ([*load, "table.o", "other.so"], 0),
+             "it moves": (["-pie", *load, "both.o", "other.so"], 0), "a library has it": ([*load, "both.o", "library.so"], 0)}
+    wrong = []
+    for name, (args, status) in links.items():
+        files = [label for label in ("gnu", "bald") if label in linkers]
+        for label in files:
+            subprocess.run([*linkers[label], *args, "-o", label], cwd=where, check=True)
+        p = subprocess.run([checker, *files, "own", "--", *args], cwd=where, text=True, capture_output=True)
+        if p.returncode != status or status and "an optional name in data and in the GOT" not in p.stdout:
+            wrong.append((name, p.returncode, p.stdout))
+    return wrong
+
+
+def other_runs(linkers, checker, where):
+    """The statement about linker scripts itself refuses these, not only the search for a run: other scripts, for which we try all small runs, and changed records."""
+    where.mkdir()
+    head = "SECTIONS { . = 0x400000 + SIZEOF_HEADERS; .text : { *(.text .text.*) }"
+    data = " . = ALIGN(0x1000); .data : { "
+    texts = {"tentative": ".globl _start\n_start: lea pool(%rip),%rax\nlea v(%rip),%rdx\nret\n.data\nv: .quad 5\n.comm pool,16,16\n",
+             "constant": '.globl _start\n_start: lea s(%rip),%rcx\nlea v(%rip),%rdx\nret\n.data\nv: .quad 5\n.section .rodata.str1.1,"aMS",@progbits,1\ns: .string "hello"\n',
+             "record": ".globl _start\n.cfi_startproc\n_start: nop\nret\n.cfi_endproc\n"}
+    for name, text in texts.items():
+        run("as", "-", "-o", where/f"{name}.o", source=text)
+    end = " .bss : { *(.bss) *(COMMON) } _end = .;"
+    scripts = {"tentative": head+data+"*(.data) }"+end+" }", "constant": head+" .rodata : { *(.rodata.*) }"+data+"*(.data) } }"}
+    # Each script, and whether the file of the first one is also a run of it.
+    others = {"tentative": [(scripts["tentative"], True), (head+data+"*(.data) *(COMMON) } .bss : { *(.bss) } _end = .; }", True),
+                            (head+data+"*(COMMON) *(.data) } .bss : { *(.bss) } _end = .; }", False),
+                            # Only an invented empty section could make this true.
+                            (head+data+"*(.data) }"+end+' ASSERT(SIZEOF(.text) == 0, "no") }', False)],
+              "constant": [(scripts["constant"], True), (head+" .rodata : { *(.rodata) }"+data+"*(.data) *(.rodata.*) } }", False)]}
+    wrong = []
+    for label in [label for label in ("gnu", "bald") if label in linkers]:
+        for name, script in scripts.items():
+            (where/"first.ld").write_text(script)
+            run(*linkers[label], "-T", where/"first.ld", where/f"{name}.o", "-o", where/"file")
+            for other, right in others[name]:
+                (where/"other.ld").write_text(other)
+                p = subprocess.run([checker, "--runs", where/"other.ld", where/"file", "--", "-T", where/"first.ld", where/f"{name}.o"], text=True, capture_output=True)
+                found = re.match(r"(\d+) of \d+ runs accepted", p.stdout)
+                if not found or (found[1] != "0") != right:
+                    wrong.append((label, other, p.stdout+p.stderr))
+        # A script that doesn't keep the records with --gc-sections allows that they are missing, not that they are wrong.
+        records = head+" .eh_frame_hdr : { *(.eh_frame_hdr) } .eh_frame : { FRAMES } }"
+        args = ["-e", "_start", "--gc-sections", "--eh-frame-hdr", "-T", where/"first.ld", where/"record.o"]
+        (where/"first.ld").write_text(records.replace("FRAMES", "KEEP(*(.eh_frame))"))
+        run(*linkers[label], *args, "-o", where/"file")
+        (where/"first.ld").write_text(records.replace("FRAMES", "*(.eh_frame)"))
+        data_ = bytearray((where/"file").read_bytes())
+        row = re.search(r"\] \.eh_frame +\w+ +\S+ (\S+)", run("readelf", "-SW", where/"file"))
+        at = int(row[1], 16)
+        data_[at+4+int.from_bytes(data_[at:at+4], "little")+8] ^= 1
+        (where/"changed").write_bytes(data_)
+        p = subprocess.run([checker, "--copies", where/"file", where/"file", where/"changed", "--", *args], text=True, capture_output=True)
+        if p.stdout.splitlines() != [f"means {where/'file'}", f"differs {where/'changed'}: unwinding"]:
+            wrong.append((label, "records", p.stdout+p.stderr))
+    return wrong
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("checker", type=Path, help="the compiled SystemLinkMeaningMain")
@@ -946,6 +1048,12 @@ def main():
         require(not wrong, f"requests that a loader refuses: {wrong}")
         wrong = limits(linkers, checker, Path(root)/"limits")
         require(not wrong, f"limits of the image: {wrong}")
+        wrong = shown(linkers, checker, Path(root)/"shown")
+        require(not wrong, f"rows of exported names: {wrong}")
+        wrong = divided(linkers, checker, Path(root)/"divided")
+        require(not wrong, f"links that the claim leaves out: {wrong}")
+        wrong = other_runs(linkers, checker, Path(root)/"runs")
+        require(not wrong, f"runs of other scripts: {wrong}")
     require(not bad, f"{bad} problems")
 
 

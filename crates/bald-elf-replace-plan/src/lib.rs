@@ -898,6 +898,11 @@ fn place_all<F: FnOnce() -> bald_elf_replace_spans::Own>(
     }
     Ok(())
 }
+/// The object's old places without a name.
+#[inline]
+fn unnamed(elf: &bald_elf_replace_elf::Elf<'_>, old: &Old) -> bald_elf_replace_spans::Own {
+    bald_elf_replace_own::places(elf, old.replaced(), old.globals.values().map(|pin| pin.address))
+}
 #[allow(clippy::too_many_arguments)]
 fn lay_out<'i>(
     par: &bald_par::Par,
@@ -913,7 +918,7 @@ fn lay_out<'i>(
         &Image<'i>,
         &bald_elf_replace_elf::Elf<'i>,
         &Options<'_>,
-        &dyn Fn(u64, u64) -> bool,
+        &impl Fn(u64, u64) -> bool,
     ),
 ) -> Result<Laid, String> {
     let sections = object.elf.sections.len();
@@ -932,14 +937,12 @@ fn lay_out<'i>(
         plan.retemplate |= bald_elf_replace_tls::same_template(object, &live, owned, image, old.tls_shape).is_err();
     }
     // Pinned sections that still fit need no inventory of unnamed places.
-    let mut own = std::cell::LazyCell::new(|| {
-        bald_elf_replace_own::places(&image.elf, old.replaced(), old.globals.values().map(|pin| pin.address))
-    });
-    // An initializer section that is laid out is one the link has: each
-    // goes where the object's had its place among the others'.
-    let kinds = [bald_elf_types::SHT_INIT_ARRAY, bald_elf_types::SHT_FINI_ARRAY, bald_elf_types::SHT_PREINIT_ARRAY];
-    let arrays: Vec<(u64, usize)> =
-        kinds.iter().flat_map(|&kind| slots(image, object, old, kind, (&|i| live[i], options.several))).collect();
+    let whole = &image.elf;
+    let mut own = std::cell::LazyCell::new(|| unnamed(whole, old));
+    // An initializer section that is laid out is one the link has: each goes where the object's had its place.
+    let kept: Kept<'_> = (&|i| live[i], options.several);
+    let ranges = (old.replaced(), image.priorities.as_deref());
+    let arrays = bald_elf_replace_own::initializers(whole, object, ranges, kept);
     let address = vec![None; sections];
     let owns = bald_elf_replace_spans::holding(old.ranges.iter().map(|&(at, size, _)| (at, size)));
     // The sections stay in the object's old ranges, or in those of the objects laid out with it.
@@ -948,8 +951,7 @@ fn lay_out<'i>(
     let verify = Vec::new();
     let moved = vec![false; sections];
     let left: FxHashSet<(usize, u64)> = FxHashSet::default();
-    // Where the names are that move with what they name.
-    let movable: FxHashSet<u64> = options.unfold.iter().filter_map(|name| Some(pinned.get(name)?.address)).collect();
+    let movable = bald_elf_replace_plan_definitions::movable(options.unfold, pinned);
     let site = Site {
         object,
         old,
@@ -971,9 +973,8 @@ fn lay_out<'i>(
     if let Some(present) = &old.present {
         bald_elf_replace_plan_definitions::keep_jumps(present, &defined, &address, &image.pinned, &mut plan.thunks);
     }
-    let sections = &object.elf.sections;
     let names = bald_elf_replace_plan_definitions::names(
-        sections,
+        &object.elf.sections,
         pinned,
         (&pinned_in, defined),
         (&address, &moved, &left, &verify),

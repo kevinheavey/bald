@@ -3,8 +3,7 @@ import ObjectParses
 /-! The assumptions about the functions outside the object parser's translation don't contradict each other: here is a world in which all of them hold.
 
 Lean cannot decide whether two structures with fields of the same sizes are the same type. If `Shdr` were `Ehdr`, one cast would have to read bytes in
-two ways. So this world needs that the record types are different (`Different`). Aeneas does not define the address of a pointer, so the world also
-needs a pointer to a section header that has one (`Addressed`). -/
+two ways. So this world needs that the record types are different (`Different`). -/
 open Aeneas Aeneas.Std Result
 open Stub (unsigned field)
 open ParseRun (same)
@@ -24,9 +23,6 @@ def fileRecords : List Record := [⟨bald_elf_abi.Ehdr,64,EhdrOf⟩,⟨bald_elf_
 
 /-- No two of the types are the same, and none is a byte. -/
 def Different : Prop := (Std.U8 :: fileRecords.map (·.type)).Nodup
-
-/-- Some pointer to a section header has an address. -/
-def Addressed : Prop := ∃ (p : ConstRawPtr bald_elf_abi.Shdr) (a : Std.Usize), RawPtr.expose_addr p = ok a
 
 /-! # Functions with a given result -/
 
@@ -65,6 +61,10 @@ open Classical in
 noncomputable def cellOf (T : Type) : Result (core.sync.atomic.Atomic (MutRawPtr T) (core.sync.atomic.private.Align8 (MutRawPtr T))) :=
   if h : Nonempty T then ok (⟨h.some⟩,id) else fail .undef
 
+open Classical in
+/-- A pointer to some value, if the type has one. -/
+noncomputable def pointerOf (T : Type) : Result (ConstRawPtr T) := if h : Nonempty T then ok ⟨h.some⟩ else fail .undef
+
 /-! # The world -/
 
 structure World
@@ -74,7 +74,7 @@ instance : Foreign World := by constructor <;> exact Unit
 noncomputable instance : Calls World := by
   constructor <;> first
     | exact fun T => pick fun m : Std.Usize => ∀ e ∈ fileRecords, e.type = T → m.val = e.size
-    | exact fun _ => pick fun p => ∃ a, RawPtr.expose_addr p = ok a
+    | exact fun {T} _ => pointerOf T
     | exact fun T => cellOf T
     | exact fun s => decodeOf s
     | exact fun _ _ s => triedOf s
@@ -228,18 +228,12 @@ theorem tried_returns {A T : Type} (s : Slice A) : Returns (triedOf (T := T) s) 
   unfold triedOf
   split <;> exact ⟨_,rfl⟩
 
-theorem quiet (different : Different) (addressed : Addressed) : Quiet World where
-  bald_arena_core_StorageOwner_name_hash _ := ⟨_,rfl⟩
-  bald_input_cache_state_CacheRecorder_is_enabled _ := ⟨_,rfl⟩
+theorem quiet (different : Different) : Quiet World where
   bald_input_name_NameHashContext_keys _ := ⟨_,rfl⟩
   bald_input_parse_groups_is_aligned _ := ⟨_,rfl⟩
   bald_input_parse_tables_advise_heap _ _ _ := ⟨_,rfl⟩
   byte_search _ _ := ⟨_,rfl⟩
-  bald_input_storage_LinkStorage_Insts_CoreOpsDerefDerefStorageOwner_deref _ := ⟨_,rfl⟩
   bald_input_parse_tables_SymbolRules_error _ _ _ _ _ := ⟨_,rfl⟩
-  bald_input_storage_LinkStorage_relocatable_lto_allowed _ := ⟨_,rfl⟩
-  has_ifunc _ := ⟨_,rfl⟩
-  note_ifunc _ := ⟨_,rfl⟩
   bald_input_storage_native_names_LinkStorage_has_native_name _ _ := ⟨_,rfl⟩
   probe_hash _ := ⟨_,rfl⟩
   lookup _ _ _ _ _ _ _ _ := ⟨_,rfl⟩
@@ -247,10 +241,11 @@ theorem quiet (different : Different) (addressed : Addressed) : Quiet World wher
   classifier _ := ⟨_,rfl⟩
   class_of _ _ := ⟨_,rfl⟩
   address _ := by
-    obtain ⟨p,run⟩ := pick_some addressed
-    obtain ⟨a,here⟩ := pick_ok run
-    exact ⟨p,a,run,here⟩
-  bald_input_cache_state_incremental_enabled _ := ⟨_,rfl⟩
+    have some_ : Nonempty bald_elf_abi.Shdr := ⟨⟨0#u32,0#u32,0#u64,0#u64,0#u64,0#u64,0#u32,0#u32,0#u64,0#u64⟩⟩
+    refine ⟨⟨some_.some⟩,1#usize,?_,rfl⟩
+    change pointerOf bald_elf_abi.Shdr = _
+    unfold pointerOf
+    rw [dite_eq_left some_]
   stream s := by
     change Returns (decodeOf s)
     unfold decodeOf
@@ -269,7 +264,6 @@ theorem quiet (different : Different) (addressed : Addressed) : Quiet World wher
       (by simp [fileRecords]) (by simp [fileRecords]) h)) (by decide)⟩
 
 theorem quiet_tables : QuietTables World where
-  gc _ := ⟨_,rfl⟩
   slot := by
     change Returns (cellOf Unit)
     unfold cellOf
@@ -286,8 +280,6 @@ theorem quiet_contents : QuietContents World where
   listed _ := ⟨_,rfl⟩
   text _ _ := ⟨_,rfl⟩
   workers := ⟨_,rfl⟩
-  overlap _ := ⟨_,rfl⟩
-  defer_ _ := ⟨_,rfl⟩
   retain _ _ := ⟨_,rfl⟩
 
 theorem blames (wide : System.Platform.numBits = 64) (different : Different) : Blames World where

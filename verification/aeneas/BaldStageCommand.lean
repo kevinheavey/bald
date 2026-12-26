@@ -113,8 +113,8 @@ theorem starts {s : bald_args_state.ParseState (σ := σ)} {w} (first : First s 
   obtain ⟨i,i0,i1,i2,i3,i4,i5,i6,i7,i8,i9⟩ := CommandStart.input
   obtain ⟨c,c0,c1,c2,c3,c4,c5,c6,c7,c8,c9,c10,c11,c12,c13,c14,c15,c16,c17,c18,c19⟩ := CommandStart.common
   obtain ⟨_,names⟩ := d.names
-  obtain ⟨l,l0,l1,l2,l3,l4,l5,l6,l60,l7,l8,l11,l12,l13,l14,l9,l10⟩ := CommandStart.layout names
-  obtain ⟨z,z0,z1,z2,z3,z4,z5,z6,z7,z8,z9,z10,z11,z12,z13,z14,z15,z16,z17,z18,z19,z20,z21,z22,z23,z24,z25,z26,z27,z28,z29,z30,z31,z32,z33,z34,z35,z36,z37,z38,z39,z40⟩ := CommandStart.link
+  obtain ⟨l,l0,l1,l2,l3,l4,l5,l6,l60,l7,l8,l11,l12,l13,l14,l9,l15,l10⟩ := CommandStart.layout names
+  obtain ⟨z,z0,z1,z2,z3,z4,z5,z6,z7,z8,z9,z10,z11,z12,z13,z14,z15,z16,z17,z18,z19,z20,z21,z22,z23,z24,z25,z26,z27,z28,z29,z30,z31,z32,z33,z34,z35,z36,z37,z38,z39,z40,z41⟩ := CommandStart.link
   obtain ⟨y,y0,y1,y2,y3,y4,y5,y6,y7,y8,y9,y10,y11,y12,y13,y14,y15,y16,y17⟩ := CommandStart.dynamic (σ := σ)
   obtain ⟨p,p0,p1,p2,p3,p4⟩ := CommandStart.optimization
   obtain ⟨m,m0,m1⟩ := CommandStart.macho
@@ -126,7 +126,7 @@ theorem starts {s : bald_args_state.ParseState (σ := σ)} {w} (first : First s 
   obtain rfl : p = (parts s).optimization := by simpa using p0.symm.trans d.optimization
   obtain rfl : m = (parts s).macho := by simpa using m0.symm.trans d.macho
   have output : Text (str "a.out") "a.out" := CommandRead.text_str (by rw [U32.max_eq]; decide +kernel)
-  dsimp only [parts] at i2 i3 i4 i5 i7 c4 c5 c6 c7 c8 c9 c13 c14 l5 l7 l8 l10 l11 y5 y6 y7 y8 y9 y10 y11 y12 y13 z7 z8 z19 z27 z28 z29 p1
+  dsimp only [parts] at i2 i3 i4 i5 i7 c4 c5 c6 c7 c8 c9 c13 c14 l5 l7 l8 l10 l11 y5 y6 y7 y8 y9 y10 y11 y12 y13 z7 z8 z19 z27 z28 z29 z41 p1
   have more : More defaults (ready s w) := by
     constructor
     · rfl
@@ -156,6 +156,7 @@ theorem starts {s : bald_args_state.ParseState (σ := σ)} {w} (first : First s 
     · rw [l9]; rfl
     · rw [z1]; rfl
     · rw [z20]; rfl
+    · rw [l15]; rfl
     · rw [c11]; rfl
     · rw [c12]; rfl
     · rw [c15]; rfl
@@ -187,7 +188,7 @@ theorem starts {s : bald_args_state.ParseState (σ := σ)} {w} (first : First s 
     · exact ⟨fun _ => l12,l13,z30,z31.trans c17.symm,fun on => Bool.noConfusion (y15.symm.trans on),y16,y17⟩
   refine ⟨⟨⟨q.native,?_,i6,?_,?_,?_,?_,⟨0#u32,?_,rfl⟩,?_⟩,⟨m1.1,m1.2,?_⟩,⟨_,rfl,.executable false⟩,
     ⟨_,output,?_⟩,?_,?_,?_,l1,l2,?_,⟨z3,z4,z5,by simp; rfl⟩,⟨l6,l60,nofun⟩,more⟩,⟨?_,?_,?_,?_⟩,?_,?_,
-      by simpa [z7,z8] using short,by simpa [lengths,c9,y5,y6,y7,y8,y9,z19,y10,l8,y11,z27,y12,z40,z39] using short,by simpa [y13] using few⟩
+      by simpa [z7,z8] using short,by simpa [lengths,c9,y5,y6,y7,y8,y9,z19,y10,l8,y11,z27,y12,z40,z39,z41] using short,by simpa [y13] using few⟩
   · simp [i2,i3,i4,i5]; rfl
   · rw [d.stack]; exact .nil
   · rfl
@@ -598,7 +599,7 @@ theorem options {files : Files} {args raw words : List String}
   obtain ⟨t,parsed,finished⟩ := accepted_steps expanded spelled accepted
   have covered := CommandSpelled.covered spelled
   have plain := CommandPlain.plain covered parsed CommandPlain.start_plain
-  obtain ⟨⟨_,same⟩,_⟩ := CommandPlain.finish_job plain.2.2.2.2.2.2 finished
+  obtain ⟨⟨_,same⟩,_⟩ := CommandPlain.finish_job plain.2.2.2.2.2 finished
   obtain ⟨b',run,h,closed,_⟩ := command spelled texts parsed short start
   have items := h.inputs.items
   have shut : t.lib = false := outside h.inputs closed
@@ -607,11 +608,11 @@ theorem options {files : Files} {args raw words : List String}
     unfold Job.wanted BaldStageCommand.wanted
     rw [h.more.machine]
   refine ⟨b',_,run,?_,by rw [same]; exact items,by rw [same]; exact h.dirs,by rw [same]; exact h.output,by rw [same]; exact root_same h.more.root,?_,
-    by rw [same]; exact wanted,by rw [same]; simp [h.more.standard],by rw [same]; exact plain.2.2.2.2.2.2⟩
+    by rw [same]; exact wanted,by rw [same]; simp [h.more.standard],by rw [same]; exact plain.2.2.2.2.2⟩
   rotate_left
   · rw [same]
     unfold Job.searchDirs Job.wanted searched BaldStageCommand.wanted
-    simp only [root_same h.more.root,h.more.machine,h.more.standard,plain.2.2.2.2.2.2,String.isEmpty_empty,Bool.and_true]
+    simp only [root_same h.more.root,h.more.machine,h.more.standard,plain.2.2.2.2.2,show ("" : String).isEmpty = true from rfl,Bool.and_true]
     cases b'.common.information.no_standard_libraries <;> rfl
   rw [same]
   refine ⟨?_,?_,?_,h.gc,h.header,?_⟩

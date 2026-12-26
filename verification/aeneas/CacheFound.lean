@@ -5,7 +5,7 @@ import CacheRows
 /-! An entry as a link reads it: skipped if its checksum does not fit, and otherwise with the regions that it names. -/
 open Aeneas Aeneas.Std Result
 namespace CacheFound
-open CacheImage CacheClaims CacheFields CacheChecks CacheRows bald_input_cache_format
+open CacheImage CacheClaims CacheFields CacheChecks CacheRows bald_input_cache_writer bald_input_cache_writer.bald_input_cache_format
 set_option linter.unusedSimpArgs false
 variable {σ : Type} [Foreign σ] [Calls σ]
 

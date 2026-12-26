@@ -1,26 +1,22 @@
 # The claim about a whole link
 
 [Equivalence](../verification/LinkReferenceSystemEquivalence.lean) says that a linker makes the same program as
-the reference out of the same command, for every kind of x86-64 output: static programs with or without a C library, static
-PIEs, PIEs, programs at a fixed address and shared objects. This is a guide to reading it. It is proved for the reference. Nobody has
-proved it for Bald yet: [streams 79 to 90](lean-linker-roadmap.md#stages-of-a-fresh-link) prove its first half, and
-[stream 118](lean-linker-roadmap.md#stream-118-the-claim-for-every-elf-output) lists the streams for the second.
+the Lean linker out of the same command, for every kind of x86-64 output: static programs with or without a C library, static
+PIEs, PIEs, programs at a fixed address and shared objects. This is a guide to reading it. It is proved for the Lean linker. Nobody has
+proved it for Bald yet: [streams 120 to 128](lean-linker-roadmap.md#stream-120-stages-for-all-kinds) work on it, one stage of Bald each.
+
+**The claim is about GNU ld's rules.** Bald follows LLD's rules unless it is called `ld.bfd` or gets `--flavor ld.bfd` first. So today the claim is about a mode that
+a user has to ask for, and not about plain `bald` or `ld.lld`. LLD mode is the next step.
 
 [A much shorter description](short-program.md) of what a program means in memory is being written. Once it is proved that `Means` implies it, start there.
 
-## Two halves
+The claim (`SystemEquivalentIf`) says three things. Bald **accepts** what the Lean linker links, with a list of exceptions. It **refuses** inputs that contradict each
+other. The files of both **agree** with the command: each is what the command asks for, at addresses of the linker's own choice (`Means` in
+[SystemLinkMeaning](../verification/SystemLinkMeaning.lean)).
 
-| Half | Links | A right file |
-| --- | --- | --- |
-| `freestanding` ([Equivalent](link-reference.md#equivalence-with-bald)) | Freestanding static programs without a GOT | `Meets`: the audit of the freestanding stages |
-| `system` (`SystemEquivalentIf`) | Those that take the [system stages](system-link.md#stages): everything else | `Means` in [SystemLinkMeaning](../verification/SystemLinkMeaning.lean), the same conditions for all kinds |
-
-Both say three things. Bald **accepts** what the reference links, with a list of exceptions. It **refuses** inputs that contradict each
-other. The files of both **agree** with the command: each is what the command asks for, at addresses of the linker's own choice.
-
-There are two halves because the reference has two sets of stages, and streams 79 to 90 already prove the first half word for word.
-Joining them would mean to write `BaldStages` again. `Means` would also fit freestanding links, so once
-the reference has only one set of stages, the first half can go.
+[Equivalent](link-reference.md#equivalence-with-bald) is an older claim, only about freestanding static programs, in other and longer words. [Streams 79 to 90](lean-linker-roadmap.md#stages-of-a-fresh-link) prove
+it for Bald, so it stays as an intermediate form of these proofs. It compares Bald with the freestanding stages of the Lean linker (`linkFreestanding`), which are now only used
+for scripts, relocatable output and other processors. Nobody needs to read it to know what is claimed.
 
 ## What to read, in this order
 
@@ -43,15 +39,15 @@ lines. On 2026-12-24:
 | Statement | Lines |
 | --- | --- |
 | `Equivalent`, the claim before stream 118 | 26,976 |
-| `Equivalence`, the claim for all kinds | 27,045 |
+| `Equivalence`, both claims together | 27,045 |
 | The reference linker, which both include | 26,308 |
-| The conditions of the first half, without the reference linker as a program (`Asks`, `Demand`, `Meets`) | 23,370 |
-| The same for the second half (`AsksSystem`, `Clashes`, `Shows`, `Excused`) | 9,911 |
+| The conditions of the older claim, without the reference linker as a program (`Asks`, `Demand`, `Meets`) | 23,370 |
+| The same for the claim (`AsksSystem`, `Clashes`, `Shows`, `Excused`) | 9,911 |
 | `Means` alone | 2,354 |
 | `Meets` alone | 6,761 |
 
-So the general half says more and takes less than half as much reading. Almost all of the rest of the reference counts for
-one word, "succeeds". The first half needs more because `Asks` names the finished plan of the reference, layout included.
+So the claim says more than the older one and takes less than half as much reading. Almost all of the rest of the reference counts for
+one word, "succeeds". The older claim needs more because `Asks` names the finished plan of the reference, layout included.
 
 ## What a file has to mean
 
@@ -86,8 +82,50 @@ Code that nothing reaches is not checked.
 - The rules in unwind records for PLT code, section headers and debug information. The last two have [a checker](link-debug-check.md) of their own.
 - That a linker merges equal strings, or how much it relaxes.
 - Links with `--icf`, a placement script or another machine, and LLD mode. The system stages take them, and the comparison checks them.
-- What stands in `System.beyond`, five kinds of links. Real commands hardly have the first four, which [the roadmap](lean-linker-roadmap.md#stream-129-the-limits-of-the-reference)
-  explains. The fifth are links with a version script or dynamic list that has patterns in [`extern "C++"`](link-options.md#patterns-for-c-names). Some libraries have one.
+  For scripts there is [a statement of its own](#with-a-linker-script), which no stage of Bald has to meet yet.
+- What stands in `System.beyond`, five kinds of links. Real commands hardly have four of them, which [the roadmap](lean-linker-roadmap.md#stream-129-the-limits-of-the-reference)
+  explains. The others are links with a version script or dynamic list that has patterns in [`extern "C++"`](link-options.md#patterns-for-c-names). Some libraries have one.
+
+## With a linker script
+
+`Follows` in [SystemLinkMeaningScript](../verification/SystemLinkMeaningScript.lean) says what a link with `-T` has to do in GNU mode. The file is a run of the script: we go through the
+statements with a location counter, as the manual of GNU ld describes it. `Course` has what the script leaves open: how large the linker's own tables and joined constants are, and where a
+section goes that the script doesn't name. Then
+
+- each output section starts at the address that the counter or the script gives, with the alignment of its contents, and the input sections that a description takes follow each other without gaps, in the
+  order of the inputs as far as the command decides it, or sorted if the script asks for that. There can be a gap where the file has a table of the linker, or as long as the constants
+  that the linker joined;
+- each name that the program or the loader reads has the value of its expression, where names, sections and sizes have the values of the finished file;
+- the data begins on another page than what comes before `DATA_SEGMENT_ALIGN`;
+- each ASSERT holds, the file has the bytes of each data statement, and no input section is lost.
+
+All conditions of `Means` hold too, except for what a script decides instead:
+
+| Condition | With a script |
+|---|---|
+| names of the linker, section ranges | Only for names that the script doesn't assign, such as `_DYNAMIC`. A script can put `_end` anywhere |
+| protection | What the program writes stays writable. Without `DATA_SEGMENT_RELRO_END`, GNU ld and Bald make no `PT_GNU_RELRO`, even with `-z relro` |
+| pages | Two segments can share a page if it is the same one of the file and the second has all rights of the first, as with code right behind the headers |
+| constructors | The loader finds all of them. The script decides the order |
+| sections | GNU ld and Bald start a new segment for variables, but not if these begin on a page with something else, and not for constants behind them. So constants can be writable behind the first variable of a segment, or in all of it if there is something else on that variable's page |
+| entry point | Without ENTRY, the program starts at `start` or the first code |
+| program headers | A program can have nothing to load |
+| unwinding | With `--gc-sections`, the records of the program can be missing if the script doesn't keep `.eh_frame` |
+| startup relocations | A static PIE at a fixed address still applies its relocations itself, by the dynamic table |
+
+Tentative definitions are where their description is, in any order. Constants that the linker joined are somewhere in the output section that takes them.
+
+It leaves out INSERT, MEMORY, PHDRS, AT, NOLOAD and OVERLAY (`Plain`), and doesn't check what a fill pattern puts into a gap. It also doesn't say where the linker's own tables are: they can
+stand elsewhere than in the description that names them, such as `*(.got)`, since the loader finds them by the dynamic table. It says nothing about where a section goes that the script doesn't name: that can be anywhere, also in front of
+the first statement. With `--orphan-handling=error` the linker has to refuse such a link, which this statement doesn't say either.
+
+`system_link_meaning_random.py` has random scripts from seed 5,000,000 on, and from 6,000,000 on also with data statements, `DATA_SEGMENT_ALIGN` and constants behind the
+data. It checks the files of GNU ld, Bald and the Lean linker. It also checks that a script with another address, order or gap refuses Bald's file, and that the script refuses files with a
+gap inside of `.data`, with data on the page of the constants, with only writable segments, and with another number in a data statement.
+
+The search finds one run and goes by section headers, so it refuses more than the statement. `--runs` of the checker therefore tries all runs of a small script. `other_runs` in
+`system_link_meaning.py` shows with it that the statement itself refuses a file with a tentative definition or a joined constant in another section than the script says, or for which
+only an invented empty section would meet an ASSERT.
 
 ## What is assumed
 
@@ -99,16 +137,19 @@ Code that nothing reaches is not checked.
 
 ## Why the reference meets it
 
-In the first half, the reference meets `Realizes` by its first case, "it is the file that the reference
+In the older claim, the reference meets `Realizes` by its first case, "it is the file that the reference
 makes". That proof is one step, and it says nothing about the quality of the other case. `audited` does: a file that passes `--audit` meets the second.
 
-The second half has no such case. The reference checks its own file with `failures`, the program that decides the
+The claim has no such case. The reference checks its own file with `failures`, the program that decides the
 conditions of `Means`, and returns an error if one fails (`emit`). So `reference_shows` holds without a proof about the writer, and
 the tests show that the check passes. If it fails, that is a fault of the reference ("the output does not mean what the command says"), except
 for inputs that no file can mean, such as two relocations for one instruction.
 
 `refuses` has real proofs: the reference refuses two strong definitions of a name (`Request.choose_single`) and a use of a name
 that nothing defines (`Plan.Scanned`).
+
+With a script, `ran` in [SystemLinkMeaningOwn](../verification/SystemLinkMeaningOwn.lean) runs the same kind of check on our own file, and `ran_follows` says that `Follows` holds if it succeeds. The linker
+does not refuse a link for it, since the statement leaves out some scripts.
 
 ## Which real links it is about
 
@@ -121,11 +162,17 @@ statement, apart from `Passed`. [The program](../verification/LinkReferenceCover
 | `gcc`, `clang` and `rustc`, small, all kinds of output, also with archives at the end | 760 of 760 | |
 | `--larger`: programs that use much of the libraries of C, C++, Rust and Go | 127 of 127 | |
 | `--dynamic`: programs and shared libraries with the options of six distributions, CMake, Meson, libtool and Cargo, and one option at a time | 674 of 720 | 23 C++ names in a version script, 4 LLD's rules, 19 an option or a combination that the claim leaves out |
-| x86-64 products of 31 packages of Ubuntu 24.04, built from source by hand | 1,146 of 1,178 | 24 `--sort-section` (busybox), 4 C++ names in a version script (lua5.4), 4 `-r` (busybox) |
-| Their configure checks | 2,356 of 2,356 | |
+| x86-64 products of 36 packages of Ubuntu 24.04, built from source by hand | 1,850 of 1,882 | 24 `--sort-section` (busybox), 4 C++ names in a version script (lua5.4), 4 `-r` (busybox) |
+| Their configure checks | 5,211 of 5,211 | |
 
-28 of the packages were built as a whole, and `coreutils`, `fmtlib` and `python3.12` in part. Only three of them used LTO, as Ubuntu does. The largest packages, such as `perl`, `git` and
-`binutils`, are missing. Another 189 links are for i386, which the claim isn't about.
+The packages were built with a stand-in for the linker that asked about each link and then ran GNU ld:
+- **As a whole, with LTO as Ubuntu has it:** `bzip2`, `busybox`, `coreutils`, `expat`, `file`, `fmtlib`, `hello`, `lua5.4`, `sqlite3`, `xz-utils`, `zlib`.
+- **As a whole, without LTO:** `bash`, `capnproto`, `curl`, `git`, `gmp`, `googletest`, `htop`, `jq`, `less`, `leveldb`, `libjsoncpp`, `libpng1.6`, `libxml2`, `ncurses`,
+  `ninja-build`, `openssl`, `pcre2`, `perl`, `re2`, `readline`, `snappy`, `tinyxml2`, `tmux`.
+- **In part, without LTO:** `binutils` and `python3.12`, which took too long.
+
+Another 215 links are for 32-bit programs, which the claim isn't about. `busybox` and `lua5.4` were also built with the Lean linker in the place of GNU ld, without LTO. `busybox` runs, and
+Debian's check of the symbols of `lua5.4` passes.
 
 The checks run the first and the third. They fail for a link that is outside for a new reason, and if fewer than all, or than 90%, are covered. `KNOWN` in the script lists the reasons
 that we know, in the order in which removing them would help:

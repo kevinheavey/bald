@@ -250,14 +250,12 @@ theorem calls_resolver {c : Case} {a site g n off : Nat} {seen : Bool} {e : Entr
 
 /-- A part of bytes that nothing changes. -/
 theorem constant_part {c : Case} {a n flags k m : Nat} (all : c.constant a n flags = true) (_ : 0 < m) (fits : k+m ≤ n) : c.constant (a+k) m flags = true := by
-  unfold Case.constant Case.writable File.still at all ⊢
-  simp only [Bool.and_eq_true,Bool.not_eq_true',List.any_eq_false,List.all_eq_true,View.allows,List.any_eq_true,Bool.or_eq_true,decide_eq_true_eq,not_and] at all ⊢
+  unfold Case.constant File.still at all ⊢
+  simp only [Bool.and_eq_true,Bool.not_eq_true',List.any_eq_true,List.all_eq_true,View.allows,Bool.or_eq_true,decide_eq_true_eq] at all ⊢
   obtain ⟨⟨⟨x,mem,h⟩,no⟩,quiet⟩ := all
-  refine ⟨⟨⟨x,mem,⟨⟨h.1.1,by omega⟩,by omega⟩⟩,fun x mem h below => ?_⟩,fun w mem => ?_⟩
-  · have := no x mem ⟨h.1,by omega⟩
-    omega
-  · have := quiet w mem
-    omega
+  refine ⟨⟨⟨x,mem,⟨⟨h.1.1,by omega⟩,by omega⟩⟩,Case.writable_part no (by omega) (by omega)⟩,fun w mem => ?_⟩
+  have := quiet w mem
+  omega
 
 /-- Where a part of stored bytes is. -/
 theorem near_part {c : Case} {a n p k m : Nat} (all : c.near a n = some p) (some_ : 0 < m) (fits : k+m ≤ n) : c.near (a+k) m = some (p+k) :=

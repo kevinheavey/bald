@@ -252,6 +252,19 @@ def folding(bench):
             require(all(at[a] != at[b] for a, b in NEVER+ALWAYS), at)
 
 
+def device(bench):
+    """An output that is a device stays one. The name is a symbolic link, so that a wrong linker replaces only that."""
+    where = Path("device")
+    where.mkdir()
+    (where/"main.c").write_text("int main(void) { return 0; }\n")
+    run("gcc", "-c", where/"main.c", "-o", where/"main.o")
+    for who in ("reference", "gnu", "lld", "bald"):
+        out = where/who
+        out.symlink_to("/dev/null")
+        bench.link(who, out, "gcc", where/"main.o")
+        require(out.is_symlink() and out.is_char_device(), who)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reference", type=Path)
@@ -261,7 +274,7 @@ def main():
     bench = Bench(args.reference.resolve(strict=True), args.bald.resolve(strict=True))
     with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
         with ThreadPoolExecutor(4) as pool:
-            jobs = [pool.submit(debugging, bench, args.clang), *(pool.submit(f, bench) for f in (metadata, own_note, symbols, folding))]
+            jobs = [pool.submit(debugging, bench, args.clang), *(pool.submit(f, bench) for f in (metadata, own_note, symbols, folding, device))]
             for job in jobs:
                 job.result()
     print("Lean system links passed the debugger, symbol, build ID, map, --wrap, -r, --emit-relocs and --icf tests")

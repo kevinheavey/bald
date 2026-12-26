@@ -125,7 +125,7 @@ compile_modules() {
         DynVariantTls DynVariantImage DynVariantPlt \
         DynShardMir DynShard DynShardPool DynProbe DynFastProbe DynProbeBits DynPhysicalProbe DynDsoPolicy \
         DynCheck DynAuditAll LinkHistoryPlannedGuard \
-        LinkReferenceCommandProofs LinkReferenceSystemEquivalence ClaimStages DriverStages JoinWitness SystemExampleLinked SystemExampleSlots SystemImportMeans SystemImportSlots SystemClashMissing SystemClashTwice ContentsStage TablesStageProofs SystemLinkVersionBytes SystemLinkSymbolRows SystemLinkVersionChains SystemLinkHashTables SelectionStage SelectionOrder SectionNumbers UnwindStage UnwindDelivers UnwindDescribes UnwindWritten PltWritten UnwindRegistered UnwindLaid ArgumentStage ImageStageJoin ImageStageFewer ImagePacking SystemLinkMachineProofs SystemLinkMemoryProofs SystemLinkAuditAll ShortAuditAll SectionMeans RelaxMeans ThreadRelax LoaderRows
+        LinkReferenceCommandProofs LinkReferenceSystemEquivalence ClaimStages DriverStages JoinWitness DriverWitness SystemExampleWitness SystemImportMeans SystemImportSlots SystemExportMeans SystemExportSlots SystemClashMissing SystemClashTwice ContentsStage TablesStageProofs SystemLinkVersionBytes SystemLinkSymbolRows SystemLinkVersionChains SystemLinkHashTables SelectionStage SelectionOrder SectionNumbers UnwindStage UnwindDelivers UnwindDescribes UnwindWritten PltWritten UnwindRegistered UnwindLaid ArgumentStage ImageStageJoin ImageStageFewer ImagePacking SystemLinkMachineProofs SystemLinkMemoryProofs SystemLinkAuditAll ShortAuditAll SectionMeans RelaxMeans ThreadRelax LoaderRows
 }
 
 # The writer probes need this linker build anyway. Collect MIR while
@@ -220,6 +220,8 @@ check_dynamic_programs() {
     python3 verification/system_link_meaning_random.py "$out/SystemLinkMeaningMain" --linker "$out/LinkReferenceLinker" --bald "$linker"
     python3 verification/system_link_meaning_random.py "$out/SystemLinkMeaningMain" --linker "$out/LinkReferenceLinker" --bald "$linker" --seed 3000000
     python3 verification/system_link_meaning_random.py "$out/SystemLinkMeaningMain" --linker "$out/LinkReferenceLinker" --bald "$linker" --seed 4000200
+    python3 verification/system_link_meaning_random.py "$out/SystemLinkMeaningMain" --linker "$out/LinkReferenceLinker" --bald "$linker" --seed 5000000
+    python3 verification/system_link_meaning_random.py "$out/SystemLinkMeaningMain" --linker "$out/LinkReferenceLinker" --bald "$linker" --seed 6000000
     python3 verification/tables_stage.py "$out/TablesStageMain" --bald "$linker"
     python3 verification/system_link_threads.py "$out/LinkReferenceLinker" --bald "$linker"
     python3 verification/system_link_compare_moved.py "$out/LinkReferenceLinker" --bald "$linker"

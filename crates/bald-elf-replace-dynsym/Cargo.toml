@@ -13,6 +13,7 @@ bald-par.workspace = true
 bald-elf-hash.workspace = true
 bald-elf-replace-elf.workspace = true
 bald-elf-replace-image.workspace = true
+bald-elf-replace-image-dynamic.workspace = true
 bald-elf-replace-unbind.workspace = true
 bald-elf-replace-spans.workspace = true
 bald-elf-replace-state.workspace = true

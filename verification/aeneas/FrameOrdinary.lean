@@ -39,11 +39,11 @@ theorem gave {reg arc : List ByteArray} {opt mode i ps xs} (static : Targets.Sta
   · simp only [Cfi.terminator,Bool.and_eq_true,List.isEmpty_iff,beq_iff_eq,decide_eq_true_eq] at last
     exact ⟨[],.inr ⟨⟨b,f,s,by rw [first]; exact file,from_.read,by rw [second]; exact row,last.1.1.1.2,last.1.1.2,by simp [rowOffsets,last.1.2,offsetsOf],last.2⟩,rfl⟩⟩
 
-variable {ρ : Type} [_root_.bald_output_apply_types.Foreign ρ]
+variable {ρ : Type} [SharedTypes.Foreign ρ]
 variable {σ : Type} [bald_output_apply_eh.Foreign σ] [bald_output_apply_eh.Calls σ]
 variable {τ : Type} [_root_.bald_output_eh_record.Foreign τ] [_root_.bald_output_eh_record.Calls τ]
 variable {υ : Type} [_root_.bald_eh_frame.Foreign υ] [_root_.bald_eh_frame.Calls υ]
-local notation "Out" => _root_.bald_output_apply_types.bald_layout_merge_types.OutputSection
+local notation "Out" => SharedTypes.bald_layout_merge_types.OutputSection
 
 /-- The sections `parts` of the files `link` have unwind records, and the reference takes them. -/
 def Taken (d : Demand) (link : List ByteArray) (parts : List LinkObjects.Part) : Prop :=

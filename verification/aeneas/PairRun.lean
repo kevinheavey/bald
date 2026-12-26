@@ -287,7 +287,7 @@ theorem queues {t : SeedNeeds.Table} {fl : Slice Bool} (at_ : At archives t [use
 
 theorem unmet_two {t : SeedNeeds.Table} {fl : Slice Bool} (at_ : At archives t [user, near] fl) {F : Type} (inst : core.ops.function.FnOnce F Unit Bool) (hidden : F) :
     EntryRef.unmet inst two t hidden = ok true := by
-  obtain ⟨b, run, why⟩ := DrainChoice.unmet_exact inst hidden (d := ⟨near, ⟨2, false⟩, false⟩) (at_.bytes 2 next rfl) rfl
+  obtain ⟨b, run, why⟩ := DrainChoice.unmet_exact inst hidden (d := ⟨near, ⟨2, false⟩, false⟩) (at_.bytes 2 next rfl) rfl (.inl ((at_.shared 2 two rfl).mp unshared))
   have : b = true := why.mpr (by decide +kernel)
   rw [← this]; exact run
 

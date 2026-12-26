@@ -748,6 +748,21 @@ def undefined(bench):
     renamed.symlink_to(bench.linkers["bald"])
     Path("twice.s").write_text('.globl _start\n_start: ret\n nop\n.section .note.GNU-stack,"",@progbits\n')
     run("as", "twice.s", "-o", "twice.o")
+    # A name that only a section outside memory uses counts like any other in GNU ld, but not in LLD. Stripping takes debug information away.
+    tail = '.section .note.GNU-stack,"",@progbits\n'
+    for name, section in (("debug", '.debug_foo,"",@progbits'), ("other", '.other,"",@progbits'), ("weak", '.debug_foo,"",@progbits')):
+        Path(f"{name}.s").write_text(f'.globl _start\n_start: ret\n{".weak missing" if name == "weak" else ""}\n.section {section}\n.quad missing\n'+tail)
+        run("as", f"{name}.s", "-o", f"{name}.o")
+        table = [(o, allowed, None) for o, allowed in UNDEFINED] + [("-s", False, True), ("-S", False, True), ("--gc-sections", False, None), ("--defsym=missing=1", True, None)]
+        for options, allowed, stripped in table:
+            allowed = allowed or name == "weak" or name == "debug" and stripped is not None
+            # GNU ld collects such a section, unless it is debug information. Bald still refuses the name.
+            gone = options == "--gc-sections" and name == "other"
+            for linker in (bench.linkers["reference"], bench.linkers["gnu"], *([] if gone else [renamed])):
+                p = subprocess.run([linker, *options.split(), f"{name}.o", "-o", "loose"], text=True, capture_output=True, timeout=30)
+                require((p.returncode == 0) == (allowed or gone), (linker, name, options, p.stdout+p.stderr))
+        run(bench.linkers["reference"], "--flavor=ld.lld", f"{name}.o", "-o", "loose")
+        run(bench.linkers["lld"], f"{name}.o", "-o", "loose")
     for who in (bench.linkers["reference"], bench.linkers["gnu"], renamed):
         for options, missing, twice in HUSHED:
             for allowed, files in ((missing, ["loose.o"]), (twice, ["small.o", "twice.o"])):
@@ -767,6 +782,11 @@ VERSIONED = [
     ("V1 { one; }; V2 { global: two; local: *; } V1;", "one@@V1 two@@V2"), ("{ global: t*; local: *; };", "two@@FILE three@@FILE"),
     ("{ local: one; };", "two@@FILE three@@FILE"),
 ]
+
+
+def own_symbols(path):
+    """The absolute symbols with the names of versions. Debian's tools expect one for each version."""
+    return {n.split("@")[0] for n in re.findall(r" 0{16} +0 OBJECT +GLOBAL DEFAULT +ABS (\S+)$", run("readelf", "-W", "--dyn-syms", path), re.M)}
 
 
 def versioned(bench):
@@ -789,7 +809,14 @@ def versioned(bench):
                 require(got == set(expect.replace("FILE", name).split()), (who, script, soname, got))
                 nodes = re.findall(r"Flags: (\w+) +Index: (\d+) .*Name: (\S+)", run("readelf", "-VW", where/"out.so"))
                 require(nodes[:2] == [("BASE", "1", name), ("none", "2", name)], (who, script, nodes))
+                require(own_symbols(where/"out.so") == {n for _, i, n in nodes if i != "1"}, (who, script, soname))
     run(bench.linkers["reference"], "--flavor", "ld.lld", "-shared", where/"in.o", "--default-symver", "-o", where/"bad", failure="LLD has no")
+    (where/"map").write_text("V1 { one; }; V2 { two; } V1;")
+    for linker, expect in ((bench.linkers["reference"], {"V1", "V2"}), (renamed, {"V1", "V2"}), (bench.linkers["gnu"], {"V1", "V2"}), (bench.linkers["lld"], set())):
+        run(linker, "-shared", where/"in.o", f"--version-script={where/'map'}", "-o", where/"out.so")
+        require(own_symbols(where/"out.so") == expect, (linker, expect))
+    run(bench.linkers["reference"], "--flavor", "ld.lld", "-shared", where/"in.o", f"--version-script={where/'map'}", "-o", where/"out.so")
+    require(not own_symbols(where/"out.so"), "LLD writes no symbol for a version")
     run(bench.linkers["lld"], "-shared", where/"in.o", "--default-symver", "-o", where/"bad", failure="default-symver")
 
 
@@ -966,8 +993,9 @@ def foreign(bench):
         for who, linker in linkers:
             run(linker, *kind, where/"in.o", *libraries, "-o", where/"out")
             table = run("readelf", "-W", "--dyn-syms", where/"out")
-            found[who] = {row for row in re.findall(r"^ *\d+: \w+ +\d+ (\w+ +\w+ +\w+) +(\w+) (\S+)", table, re.M) if row[1] not in ("UND", "ABS")}
-            found[who] = {(kind, name) for kind, _, name in found[who]}
+            found[who] = {row for row in re.findall(r"^ *\d+: \w+ +\d+ (\w+ +\w+ +\w+) +(\w+) (\S+)", table, re.M) if row[1] != "UND"}
+            # readelf prints the version of an absolute symbol for some files and not for others.
+            found[who] = {(kind, name.split("@")[0] if section == "ABS" else name) for kind, section, name in found[who]}
         require(found["gnu"] == found["reference"] == found["bald"] and found["gnu"], (script, *(found["gnu"] ^ found[who] for who in ("reference", "bald"))))
     require(len(names) > 40, names)
     (where/"map").write_text('V1 { extern "C++" { "gone(int)"; "plain(int)"; }; };')

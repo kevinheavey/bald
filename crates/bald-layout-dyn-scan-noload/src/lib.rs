@@ -43,28 +43,10 @@ pub fn filter_sites(
         let mut retain = !last.unwrap().1;
         if !retain && pack_relative_relocs {
             let relocation = &object.relas_for(section)?.at(site.relocation().index());
-            let resolver = if arch.is_arm() && relocation.r_addend == 0 && !ifunc_exports.is_empty() {
-                let target = InputSymbolId::new(file, SymbolId::from_u32(relocation.sym()));
-                let origin = if target.sym.index() < object.first_global {
-                    let sym = &object.symbols[target.sym.index()];
-                    (sym.sym_type() == bald_elf_types::STT_GNU_IFUNC && !sym.is_undef()).then_some(target)
-                } else {
-                    let id = resolution.file_globals[file.index()][target.sym.index() - object.first_global];
-                    let local = bald_reloc_scan::GF_IFUNC | bald_reloc_scan::GF_BASE_REL;
-                    if flags[id.index()] & (local | bald_reloc_scan::GF_INTERPOSABLE) != local {
-                        None
-                    } else {
-                        resolution.globals[id.index()].def.section()
-                    }
-                };
-                let identity = |origin: InputSymbolId| {
-                    let obj = files[origin.file.index()];
-                    (origin.file, obj.sym_real_section(origin.sym.index()), obj.symbols[origin.sym.index()].st_value)
-                };
-                origin.is_some_and(|origin| ifunc_exports.iter().any(|&export| identity(export) == identity(origin)))
-            } else {
-                false
-            };
+            let resolver = arch.is_arm()
+                && relocation.r_addend == 0
+                && !ifunc_exports.is_empty()
+                && names_resolver(files, resolution, (flags, ifunc_exports), file, relocation.sym());
             retain = !resolver
                 && bald_reloc::base_relative_site(
                     object,
@@ -82,4 +64,34 @@ pub fn filter_sites(
     }
     result.absolute_sites.truncate(written);
     Ok(())
+}
+
+/// Whether symbol `sym` of `file` is an IFUNC of this image whose resolver has a name in `ifunc_exports`.
+#[inline]
+fn names_resolver(
+    files: &[FileRef],
+    resolution: &Resolution,
+    (flags, ifunc_exports): (&[u8], &[InputSymbolId]),
+    file: FileId,
+    sym: u32,
+) -> bool {
+    let object = files[file.index()];
+    let target = InputSymbolId::new(file, SymbolId::from_u32(sym));
+    let origin = if target.sym.index() < object.first_global {
+        let sym = &object.symbols[target.sym.index()];
+        (sym.sym_type() == bald_elf_types::STT_GNU_IFUNC && !sym.is_undef()).then_some(target)
+    } else {
+        let id = resolution.file_globals[file.index()][target.sym.index() - object.first_global];
+        let local = bald_reloc_scan::GF_IFUNC | bald_reloc_scan::GF_BASE_REL;
+        if flags[id.index()] & (local | bald_reloc_scan::GF_INTERPOSABLE) != local {
+            None
+        } else {
+            resolution.globals[id.index()].def.section()
+        }
+    };
+    let identity = |origin: InputSymbolId| {
+        let obj = files[origin.file.index()];
+        (origin.file, obj.sym_real_section(origin.sym.index()), obj.symbols[origin.sym.index()].st_value)
+    };
+    origin.is_some_and(|origin| ifunc_exports.iter().any(|&export| identity(export) == identity(origin)))
 }

@@ -82,6 +82,8 @@ structure Source where
   banks : List Region.Memory := []
   headers : Option (List Header) := none
   statements : List Statement := []
+  /-- The script is one of the linker, perhaps with additions by INSERT. -/
+  adds : Bool := false
   deriving Inhabited
 
 private def want (x : Option α) (what : String) : Result α :=
@@ -309,7 +311,7 @@ def read (text : String) : Result Source := do
       if let .output o := s then
         for n in o.segments do
           require (n == "NONE" || rows.any (·.name == n)) s!"linker script: section {o.name} names unknown segment {n}"
-  return ⟨banks.entries,rows,ss.map fun
+  return {banks := banks.entries, headers := rows, statements := ss.map fun
     | .assign a => .assign {a with value := banks.expression a.value}
     | .check t m => .check (banks.expression t) m
     | .output o => .output {o with
@@ -321,7 +323,7 @@ def read (text : String) : Result Source := do
           | .fill t => .fill (banks.expression t)
           | .bytes n t => .bytes n (banks.expression t)
           | .select s => .select s}
-    | s => s⟩
+    | s => s}
 
 /-- Every assignment, with whether it lies in an output section. -/
 def Source.assignments (s : Source) : List (Assign × Bool) :=

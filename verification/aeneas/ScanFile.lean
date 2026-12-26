@@ -34,7 +34,7 @@ theorem total_mono (rows : Nat → Relocations) {m n : Nat} (h : m ≤ n) : tota
 def Within (n : Nat) (a b : demands.Demands) : Prop :=
   b.got = a.got ∧ b.absolute.val.length ≤ a.absolute.val.length + n ∧ noted b ≤ noted a + n
 
-/-- What the scan reads about a section: its place, header, relocations and bytes.
+/-- What the scan reads about a section: its place and header, and of a loaded one the relocations and bytes.
 The parser of `.eh_frame` (place 1) asks for no slot. -/
 structure Placed (x : X86) (cx : FileCx) (places : ScanTargets) (rows : Relocations) (text : X86Section) (i : Std.Usize)
     (place : PlacementTarget) (head : bald_elf_abi.Shdr) : Prop where
@@ -43,8 +43,8 @@ structure Placed (x : X86) (cx : FileCx) (places : ScanTargets) (rows : Relocati
   frames : place = 1#u32 → ∀ a, ∃ b, bald_reloc_scan_eh_x86_64.scan cx i a x.placements = ok (.Ok (),b) ∧ Within (count rows) a b
   output : place ≠ 0#u32 → place ≠ 1#u32 → place ≠ 2#u32 → ∃ index flags,
     PlacementTarget.output_index place = ok index ∧ cx.common.section_flags.val[index.val]? = some flags
-  relocations : bald_input_types.ObjectFile.relas_for cx.obj i = ok (.Ok rows)
-  bytes : X86.Insts.Bald_reloc_scan_loopRelocScanU8.section x cx i rows = ok (.Ok text)
+  relocations : head.sh_flags &&& 2#u64 ≠ 0#u64 → bald_input_types.ObjectFile.relas_for cx.obj i = ok (.Ok rows)
+  bytes : head.sh_flags &&& 2#u64 ≠ 0#u64 → X86.Insts.Bald_reloc_scan_loopRelocScanU8.section x cx i rows = ok (.Ok text)
 
 theorem section_scan (x : X86) (first_ : x.options.initial_exec = none) (symbols absolute : Bool)
     (table : bald_reloc_scan_x86_64_classes.build_rclass false false symbols false absolute = ok x.classes)
@@ -110,7 +110,7 @@ theorem section_scan (x : X86) (first_ : x.options.initial_exec = none) (symbols
     · simp [kept none_]
   refine ⟨b,?_,within⟩
   simp only [dropped,merged,frames,decide_false,Bool.false_eq_true,ite_false,ite_true,ri,out,own,flag,lift,bind_ok,bind_tc_ok,quiet_debug,some_,
-    at_.relocations,at_.bytes,core.result.Result.Insts.CoreOpsTry.branch,plain,run,uncurry,anyhow.__private.not,
+    at_.relocations alloc_,at_.bytes alloc_,core.result.Result.Insts.CoreOpsTry.branch,plain,run,uncurry,anyhow.__private.not,
     Bool.Insts.Anyhow__privateNotBool.not,copied,Bool.not_true]
 
 /-- In a static link at fixed addresses, Bald scans a file whose loaded

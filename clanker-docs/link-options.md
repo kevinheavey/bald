@@ -85,8 +85,10 @@ Details that differ from GNU ld or LLD:
 - `--retain-symbols-file` names the only symbols that `.symtab` keeps, and `-r` also keeps those that a relocation needs. Of it, `-s` and `-S`,
   the last one counts. A second one is an error, as in GNU ld. It is also an error with `--emit-relocs`, and in LLD's mode, where it hides
   names from the loader. Unlike GNU ld, neither Bald nor the reference keeps the names of source files with it.
-- `--default-symver` gives every exported name without a version the `-soname` or file name as its version. LLD lacks it. Unlike GNU ld
-  and Bald, the reference writes no symbol for a version itself, with this option or a version script.
+- `--default-symver` gives every exported name without a version the `-soname` or file name as its version. LLD lacks it.
+- With this option or a version script, each version gets an absolute symbol with its name and the value 0, as in GNU ld and Bald. Nothing uses it when a program runs,
+  but Debian's `dh_makeshlibs` compares the symbols of a library with a list and refuses one without them. There is none if the link has a symbol of that name, which GNU ld
+  and Bald refuse if an object defines it. LLD writes none.
 - `--version-exports-section=VERSION` adds VERSION to the version script, with the names and patterns that sections `.exports` of the
   selected objects list. All other names become local, and these sections are left out. Of several in one object, only the first counts,
   as in GNU ld. An empty VERSION only selects the names. `-r` ignores the option. LLD lacks it. With `--default-symver` it is an error.

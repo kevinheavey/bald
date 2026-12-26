@@ -169,17 +169,28 @@ theorem calm_of (w : Inputs members lists m raise a us place) (seat : Placing a 
     obtain ⟨j,hj⟩ := (e.member y).mp ly
     exact ⟨y,(at_.flag _ _ hj).mp ((now.at_.flag _ _ hj).mpr my),py⟩
 
+/-- The notes before the scan: the names in `rs` have a strong reference from the command line. -/
+def rooted (rs : List Nat) : Notes := ⟨fun k => if k ∈ rs then { seen := true } else {}, fun _ _ => False⟩
+
+/-- A name from the command line has a definition in a named file, or no member has it. So it loads nothing. -/
+def Settled (us : List (List Shelf)) (reg : List Object) (k : Nat) : Prop := Gone reg k ∨ ∀ y, Lazy us y → ¬Provides k y
+
 omit [Calls σ] in
-/-- Before the first turn nothing is noted, and every open reference of a named file waits. -/
+/-- Before the first turn only the names of the command line are noted, and every open reference of a named file waits. -/
 theorem Noted.begins (e : Laid a us place pl start reg)
     {K : Passes (σ := σ) → Notes → Option Visit → Prop} {g : Passes (σ := σ)} {l : List (Spot × Slot)}
     (seeds : LinkResolve.Seeds (wide a start reg us place) (l.map (item a start reg us place pl)))
-    (none_ : K g ⟨fun _ => {},fun _ _ => False⟩ none) :
-    Noted K a us place pl start reg g reg l ⟨fun _ => {},fun _ _ => False⟩ none ⟨0,0,0,0⟩ := by
+    {rs : List Nat} (settled : ∀ k ∈ rs, Settled us reg k) (none_ : K g (rooted rs) none) :
+    Noted K a us place pl start reg g reg l (rooted rs) none ⟨0,0,0,0⟩ := by
   have low (d : Due) : ¬d.Lt ⟨0,0,0,0⟩ := by unfold LinkResolve.Due.Lt; dsimp only; omega
   have hard_ {p : Object} {d : Demand} (hd : d ∈ hard p) : d ∈ LinkResolve.demands .gnu [p] ∧ d.ref.weak = false := by
     obtain ⟨h1,h2⟩ := List.mem_filter.mp hd; exact ⟨h1,by simpa using h2⟩
-  refine ⟨none_,⟨⟨fun _ h => (by cases h),fun _ h => (by cases h.1),fun y ⟨f,mf,_,_,r⟩ yes => ?_⟩,fun _ h => h,fun _ h => .inl h,fun p mp r => ⟨low _,fun d hd open_ some_ up => ?_⟩,fun _ _ => low _,fun f mf mu no => ?_⟩,fun _ h => (by cases h)⟩
+  refine ⟨none_,⟨⟨fun k h => (by simp only [rooted] at h; split at h <;> cases h),fun k h open_ some_ => ?_,fun y ⟨f,mf,_,_,r⟩ yes => ?_⟩,fun _ h => h,fun _ h => .inl h,fun p mp r => ⟨low _,fun d hd open_ some_ up => ?_⟩,fun _ _ => low _,fun f mf mu no => ?_⟩,fun _ h => (by cases h)⟩
+  · by_cases mk : k ∈ rs
+    · obtain ⟨_,⟨y,ly,py,_⟩,_⟩ := some_
+      exact ((settled k mk).elim open_ fun no => no y ly py).elim
+    · simp only [Flag.Asked,rooted,ite_eq_right mk] at h
+      cases h.1
   · obtain ⟨p,mp,d,h1,h2,open_,⟨z,lz,off⟩,_,rfl⟩ := seeds.only _ mf
     have hd : d ∈ hard p := List.mem_filter.mpr ⟨h1,by simpa using h2⟩
     have flat := e.whole.plain p (.inl mp) d hd
@@ -197,13 +208,13 @@ theorem Noted.begins (e : Laid a us place pl start reg)
     exact ⟨hd,rfl,b1,b2,up.resolve_left no⟩
 
 /-- **Bald's scan loads the members that the reference linker loads, in the same order**, as `scan_loads` says, for every `GroupPasses` that notes
-what `Tracks` says, and nothing before the scan. -/
+what `Tracks` says, and before the scan only names of the command line that load nothing. -/
 theorem group_loads (w : Inputs members lists m raise a us place) (seat : Placing a start reg us place pl) (command : ∀ ys, (∀ y ∈ ys, Lazy us y) → Command a start us reg ys place)
     {K : Passes (σ := σ) → Notes → Option Visit → Prop} (tracks : Tracks members names m rename a us place start reg K)
     {V : Table → State (σ := σ) → Prop} (quiet : Quiet members names lists m rename definitions raise a us place V) {t t' : Table} {flags : Slice Bool}
     (at_ : At a t reg flags) {chosen0 : Chosen (σ := σ)} {scan0 scan1 : bald_resolve_extract_drain.Scan (σ := σ)} {queue : alloc.vec.Vec Entry} {causes : AppendRows.Causes} {qs : List Slot} {head zero : Std.Usize}
     (none_ : ∀ n, ClaimStep.got chosen0 n = none) (clean : chosen0.walked.keys = []) (hg : chosen0.group_shadows.entries = []) (hw : ScanScript.Plain chosen0.map_walk)
-    (notes : K chosen0.group_passes ⟨fun _ => {},fun _ _ => False⟩ none)
+    {rs : List Nat} (settled : ∀ k ∈ rs, Settled us reg k) (notes : K chosen0.group_passes (rooted rs) none)
     (visits : ∃ vs, chosen0.visits = ok (some vs) ∧ ∀ (i : Std.Usize) v p, a.file i.val = some p → vs.val[i.val]? = some v → To a.base.order v i.val ∧ v.pass.val = 0)
     (slots : queue.val = qs.map Slot.entry) (each : ∀ n q, qs[n]? = some q → ScanStart.Seed a start reg causes.val n q)
     (cover : ∀ p ∈ reg, ∀ d ∈ LinkResolve.demands .gnu [p], d.ref.weak = false → ¬Served reg d → a.entry d.ref.key ≠ none →
@@ -217,7 +228,7 @@ theorem group_loads (w : Inputs members lists m raise a us place) (seat : Placin
     ∃ ys, At a t' (reg ++ ys) s'.flags ∧ (∀ o, o ∈ linked ↔ o ∈ reg ++ ys) ∧ open Classical in linked.filter (· ∉ reg) = ys := by
   have e := laid w seat command
   obtain ⟨l,now,seeds⟩ := ScanStart.starts (command [] (by simp)) w seat at_ none_ clean hg hw visits slots each cover empty fresh (quiet.size before) first_ last_ visit
-  have n := Noted.begins e seeds notes
+  have n := Noted.begins e seeds settled notes
   obtain ⟨ys,done_,lazy_,replay⟩ := rounds_exact w seat (calm_of w seat command tracks quiet) run end_ now ⟨before,_,_,_,_,_,now,n⟩
   have right := (command ys lazy_).ordered w.seated w.base lazy_
   exact ⟨ys,done_,replay.exact right seeds reference⟩

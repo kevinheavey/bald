@@ -1,4 +1,5 @@
 import SystemLinkMeaning
+import SystemLinkMeaningScriptFind
 import SystemLink
 
 /-! Our own link at its places. A link that has this check at its end can only make files that mean what the command
@@ -8,7 +9,7 @@ open Std Relr.Elf
 open CoreLink (bind_ok)
 
 /-- The program behind a plan of our own link, without the layout. -/
-def Selection.ofPlan (p : Plan) (named : List Nat) : Selection := ⟨p.options,p.link,p.atoms,.ofList named⟩
+def Selection.ofPlan (p : Plan) (named : List Nat) : Selection := ⟨p.options,p.link,p.atoms,.ofList named,[]⟩
 
 /-- The dynamic symbol of each exported name, by its name and version. -/
 def exportRows (p : Selection) (v : View) (b : ByteArray) (count : Nat) : HashMap Key Nat :=
@@ -81,6 +82,28 @@ theorem emit_means {x : Image} {named : List Nat} {b : ByteArray} (covered : Cov
   split at none_
   · rename_i empty; rw [List.isEmpty_iff.mp empty]
   · cases none_
+
+/-- Whether our own file is a run of the script of the command. -/
+def ran (x : Image) (named : List Nat) (b : ByteArray) : Result Bool := do
+  let some src := x.plan.options.script | return false
+  let p := Selection.ofPlan x.plan named
+  let w := ofLayout x p (← View.read b x.machine x.startup) b
+  let .ok run := Case.courseOf ⟨p,w,← File.open b w.startup⟩ src b | return false
+  return x.machine == .x86 && Plain src && (← failuresOf p src w run b).isEmpty
+
+theorem ran_follows {x : Image} {named : List Nat} {b : ByteArray} {src : Scripted.Source} (script : x.plan.options.script = some src) (ok : ran x named b = .ok true) :
+    Follows (Selection.ofPlan x.plan named) src b := by
+  unfold ran at ok
+  rw [script] at ok
+  dsimp only at ok
+  obtain ⟨v,_,ok⟩ := bind_ok.mp ok
+  obtain ⟨f,_,ok⟩ := bind_ok.mp ok
+  split at ok
+  · rename_i run _
+    obtain ⟨bad,found,ok⟩ := bind_ok.mp ok
+    simp only [pure,Except.pure,Except.ok.injEq,Bool.and_eq_true] at ok
+    exact follows_of_failures (found.trans (by rw [List.isEmpty_iff.mp ok.2]))
+  · cases ok
 
 theorem emit_same {x : Image} {named : List Nat} {b : ByteArray} (ok : emit x named = .ok b) : x.emit = .ok b := by
   unfold emit at ok

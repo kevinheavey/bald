@@ -114,7 +114,7 @@ fn seen(state: &ParseState<'_>, diagnostics: &Diagnostics) -> String {
     let hints = (
         (reports.warn_common, reports.warn_execstack, reports.warn_execstack_explicit, reports.error_execstack),
         (reports.warn_rwx_segments, reports.warn_rwx_explicit, reports.error_rwx_segments, reports.cref),
-        (format!("{:?}", link.args.sort_common), &layout.args.package_metadata),
+        (format!("{:?} {:?}", link.args.sort_common, layout.args.section_order), &layout.args.package_metadata),
         (reports.gdb_index, reports.debug_names, reports.no_warn_search_mismatch, state.script.linker_version),
         (
             link.args.dependent_libraries,
@@ -255,9 +255,9 @@ fn both_routes_read_every_keyword_and_target_alike() {
 
 #[test]
 fn both_routes_read_every_choice_alike() {
-    let options = "sort-common icf hash-style orphan-handling unresolved-symbols build-id compress-debug-sections pack-dyn-relocs \
+    let options = "sort-common sort-section icf hash-style orphan-handling unresolved-symbols build-id compress-debug-sections pack-dyn-relocs \
         image-base Ttext-segment Ttext Tdata Tbss architecture gpsize hash-size max-cache-size flto-partition demangle";
-    let values = "ascending descending none safe all sysv gnu both place warn error discard ignore-all report-all ignore-in-object-files \
+    let values = "ascending descending name alignment none safe all sysv gnu both place warn error discard ignore-all report-all ignore-in-object-files \
         ignore-in-shared-libs sha1 tree md5 fast sha256 0x12 0x12-aB:3f 0x-12: 0x1-234 0x123 0x- 0xgg 0X12 zlib zlib-gabi zlib-gnu zstd relr android android+relr \
         None GNU Place ZLIB 0x400000 0X10 4096 0 00 +1 -1 ff 0x 0xg 10000000000000000 ffffffffffffffff unknown";
     for option in options.split(' ') {

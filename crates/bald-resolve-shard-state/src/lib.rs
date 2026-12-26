@@ -1,4 +1,5 @@
 //! Typed state at the ELF resolution and shard boundaries.
+pub mod first_uses;
 pub mod tls;
 pub mod undefined;
 use bald_input_name::NameHashKeys;
@@ -98,6 +99,12 @@ impl UnrebasedPositionalHistory {
 
 pub const SHARD_SHIFT: u32 = 28;
 pub const LOCAL_MASK: u32 = (1 << SHARD_SHIFT) - 1;
+
+/// Whether every name of a shard has a number in `LOCAL_MASK`.
+pub fn numbers_fit(keyed: u32, unkeyed: u32) -> bool {
+    let most = LOCAL_MASK + 1;
+    keyed <= most && unkeyed <= most - keyed
+}
 
 /// Index of a global within one resolution shard, before the shard tables
 /// are concatenated into the final global table.

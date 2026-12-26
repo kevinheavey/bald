@@ -3,12 +3,12 @@ import LinkReferenceCovered
 
 /-! Say whether the claim about whole links covers a command, and if not, why. The arguments are those of the linker.
 
-The answers are about `Equivalence.Asks`, or about `Equivalence.AsksSystem` for a link that takes the system stages. Its premises
+The answers are about `Equivalence.AsksSystem`, or with `--freestanding` first, about `Equivalence.Asks` for a link that the freestanding stages can make. Its premises
 have one value each, which the functions of the reference compute, so nothing is left to try, with one exception:
 - `plugins`, `Flat` and all of `Comparable` except `Passed` are decided with a proof (`comparable_iff`).
 - `Passed` says that a file of the command defines a name that is missing. This tries the files and members that the command has. A thin archive
   can have any contents in the statement, so one that is there counts as a reason if a name is missing at all.
-- `Covers`, `System.beyond`, `unshared` and `suits` are the definitions themselves.
+- `Covers`, `System.beyond`, `unshared` and `takes` are the definitions themselves.
 What a premise is about comes from the same calls as in the statement, but that this program makes all of them isn't proved. -/
 namespace LinkReference.Equivalence
 open LinkObjects Command CoreLink
@@ -45,11 +45,11 @@ private def route (j : Command.Job) (p : Planned) : String :=
   | .static (.fixed _) => "freestanding stages with startup files"
   | .static (.object _) => "relocatable output"
 
-def survey (args : List String) : IO (String × List String) := do
+def survey (older : Bool) (args : List String) : IO (String × List String) := do
   let words ← CoreLink.Command.expand .gnu 16 args
   let s ← interpret args
   let j := s.job
-  let p ← j.prepare
+  let p ← if older then j.freestanding else j.prepare
   let (src,_) ← j.read
   let system := p.image matches .system _
   let bad := j.given.filter fun o => unshared.contains o
@@ -74,8 +74,11 @@ def survey (args : List String) : IO (String × List String) := do
 end LinkReference.Equivalence
 
 def main (args : List String) : IO UInt32 := do
+  let (older,args) := match args with
+    | "--freestanding"::rest => (true,rest)
+    | _ => (false,args)
   try
-    let (route,reasons) ← LinkReference.Equivalence.survey args
+    let (route,reasons) ← LinkReference.Equivalence.survey older args
     IO.println s!"{if reasons.isEmpty then "covered" else "outside"}\t{route}\t{", ".intercalate reasons}"
     return 0
   catch e =>

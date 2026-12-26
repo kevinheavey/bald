@@ -18,6 +18,15 @@ pub fn mangled(style: &str) -> Option<bool> {
     }
 }
 
+/// The value of `--sort-section`: whether names decide the order, or else alignments.
+pub fn by_name(key: &str) -> Option<bool> {
+    match key {
+        "name" => Some(true),
+        "alignment" => Some(false),
+        _ => None,
+    }
+}
+
 /// The value of `--sort-common`: whether the largest alignment comes first.
 pub fn descending(direction: &str) -> Option<bool> {
     match direction {

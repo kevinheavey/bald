@@ -54,8 +54,11 @@ theorem set_here {α : Type} {l : List α} {i : Nat} {x : α} (y : α) (h : l[i]
 theorem set_there {α : Type} (l : List α) {i j : Nat} (y : α) (h : j ≠ i) : (l.set i y)[j]? = l[j]? := by
   simp [List.getElem?_set,h.symm]
 
+/-- The arrays and the results for earlier objects are the same. -/
+def Keeps (after before : Plan (σ := σ)) : Prop := after.arrays = before.arrays ∧ after.objects = before.objects
+
 theorem given_known (par : bald_par.Par) (i : Std.Usize) (site : Site (σ := σ)) (d : Placed) (plan : Plan (σ := σ)) :
-    Gives (given par i site d plan) fun r => ∀ b, r.1 = .Ok b → r.2.2.arrays = plan.arrays ∧ Else i.val d r.2.1 ∧
+    Gives (given par i site d plan) fun r => ∀ b, r.1 = .Ok b → Keeps r.2.2 plan ∧ Else i.val d r.2.1 ∧
       match b with
       | true => Known site (fun _ _ => False) r.2.1 i.val
       | false => r.2.1 = d ∧ d.live.val[i.val]? = some true := by
@@ -67,7 +70,7 @@ theorem given_known (par : bald_par.Par) (i : Std.Usize) (site : Site (σ := σ)
     obtain ⟨here,set⟩ := PartialLoop.got_mut _ h
     obtain ⟨here1,set1⟩ := PartialLoop.got_mut _ h1
     rintro b ⟨rfl⟩
-    refine ⟨rfl,⟨fun j ne => ?_,fun j ne => ?_,fun _ h => h⟩,fun c _ live => ?_⟩
+    refine ⟨⟨rfl,rfl⟩,⟨fun j ne => ?_,fun j ne => ?_,fun _ h => h⟩,fun c _ live => ?_⟩
     · simp only [set1]; exact set_there _ _ ne
     · simp only [set]; exact set_there _ _ ne
     · simp only [set1] at live here1; rw [set_here _ here1] at live; cases live
@@ -80,7 +83,7 @@ theorem given_known (par : bald_par.Par) (i : Std.Usize) (site : Site (σ := σ)
     obtain ⟨here1,set1⟩ := PartialLoop.got_mut _ h1
     have push := PartialLoop.pushed _ push
     rintro b ⟨rfl⟩
-    refine ⟨rfl,⟨fun j ne => ?_,fun j ne => ?_,fun n h => by simp only [push]; exact List.mem_append_left _ h⟩,fun c _ live => ?_⟩
+    refine ⟨⟨rfl,rfl⟩,⟨fun j ne => ?_,fun j ne => ?_,fun n h => by simp only [push]; exact List.mem_append_left _ h⟩,fun c _ live => ?_⟩
     · simp only [set1]; exact set_there _ _ ne
     · simp only [set]; exact set_there _ _ ne
     · exact ⟨at_,by simp only [set]; exact set_here _ here,.inl ⟨i,by simp [push],rfl⟩⟩
@@ -91,7 +94,7 @@ theorem given_known (par : bald_par.Par) (i : Std.Usize) (site : Site (σ := σ)
   | false =>
     refine Gives.ret ?_
     rintro b ⟨rfl⟩
-    exact ⟨rfl,.refl _ _,fun c _ live => by rw [here] at live; cases live⟩
+    exact ⟨⟨rfl,rfl⟩,.refl _ _,fun c _ live => by rw [here] at live; cases live⟩
   | true =>
   refine Gives.step fun b1 _ => ?_
   cases b1 with
@@ -99,7 +102,7 @@ theorem given_known (par : bald_par.Par) (i : Std.Usize) (site : Site (σ := σ)
     refine Gives.step fun ⟨x,back⟩ h => Gives.ret ?_
     obtain ⟨here1,set⟩ := PartialLoop.got_mut _ h
     rintro b ⟨rfl⟩
-    refine ⟨rfl,⟨fun j ne => ?_,fun _ _ => rfl,fun _ h => h⟩,fun c _ live => ?_⟩
+    refine ⟨⟨rfl,rfl⟩,⟨fun j ne => ?_,fun _ _ => rfl,fun _ h => h⟩,fun c _ live => ?_⟩
     · simp only [set]; exact set_there _ _ ne
     · simp only [set] at live; rw [set_here _ here1] at live; cases live
   | false =>
@@ -116,13 +119,13 @@ theorem given_known (par : bald_par.Par) (i : Std.Usize) (site : Site (σ := σ)
     · refine Gives.step fun placed _ => Gives.step fun i3 _ => Gives.step fun ⟨x,back⟩ h => Gives.ret ?_
       obtain ⟨here1,set⟩ := PartialLoop.got_mut _ h
       rintro b ⟨rfl⟩
-      refine ⟨rfl,⟨fun _ _ => rfl,fun j ne => ?_,fun _ h => h⟩,fun c' is _ => ?_⟩
+      refine ⟨⟨rfl,rfl⟩,⟨fun _ _ => rfl,fun j ne => ?_,fun _ h => h⟩,fun c' is _ => ?_⟩
       · simp only [set]; exact set_there _ _ ne
       · obtain rfl : c = c' := by rw [section_] at is; simpa using is
         exact ⟨i3,by simp only [set]; exact set_here _ here1,.inr (.inl (by simpa [ThreadLocal] using tls))⟩
   · refine Gives.ret ?_
     rintro b ⟨rfl⟩
-    exact ⟨rfl,.refl _ _,rfl,here⟩
+    exact ⟨⟨rfl,rfl⟩,.refl _ _,rfl,here⟩
 
 /-- The place `a` means something to section `i`: the array it is in was laid out again and gives it that place, it is unchanged and
 was there, or it is one of an array's entries, in turn. -/
@@ -343,38 +346,38 @@ def Jumps (thunk : Std.U64) (pins : List (Std.U64 × Pin)) (l : List (Std.U64 ×
 theorem leave_known {held : H} {land : Land} (R : Rests once inst held land) (par : bald_par.Par) (i : Std.Usize) (at_ : Std.U64) (shared : Bool)
     (c : Sec) (site : Site (σ := σ)) (d : Placed) (plan : Plan (σ := σ)) {t : Taken σ} {l} (has : R.has t l)
     (pins : alloc.vec.Vec (Std.U64 × Pin)) (are : site.pinned_in.val[i.val]? = some pins) (jump : 0 < site.thunk.val) :
-    Gives (leave par (i,at_,shared) c site d plan t) fun r => Same d r.1 ∧ r.2.1.arrays = plan.arrays ∧
+    Gives (leave par (i,at_,shared) c site d plan t) fun r => Same d r.1 ∧ Keeps r.2.1 plan ∧
       ∃ js, (shared = true → js = []) ∧ Jumps site.thunk pins.val l js ∧ R.has r.2.2 (l ++ js.map fun j => (j.1,site.thunk)) := by
   have none_ : ∃ js, (shared = true → js = []) ∧ Jumps site.thunk pins.val l js ∧ R.has t (l ++ js.map fun j => (j.1,site.thunk)) :=
     ⟨[],fun _ => rfl,⟨by simp,.nil⟩,by simpa using has⟩
   unfold leave
   cases shared with
-  | true => exact Gives.step fun _ _ => Gives.ret ⟨⟨rfl,rfl,rfl⟩,rfl,none_⟩
+  | true => exact Gives.step fun _ _ => Gives.ret ⟨⟨rfl,rfl,rfl⟩,⟨rfl,rfl⟩,none_⟩
   | false =>
   refine Gives.step fun b _ => ?_
   cases b with
-  | true => exact Gives.step fun _ _ => Gives.ret ⟨⟨rfl,rfl,rfl⟩,rfl,none_⟩
+  | true => exact Gives.step fun _ _ => Gives.ret ⟨⟨rfl,rfl,rfl⟩,⟨rfl,rfl⟩,none_⟩
   | false =>
   refine Gives.step fun i1 _ => Gives.step fun i2 _ => ?_
   show Gives (if i2 = 0#u64 then _ else if site.options.interior = true then _ else _) _
   split
-  · exact Gives.step fun _ _ => Gives.step fun _ _ => Gives.step fun _ ran => Gives.ret ⟨noted _ _ _ _ ran,rfl,none_⟩
+  · exact Gives.step fun _ _ => Gives.step fun _ _ => Gives.step fun _ ran => Gives.ret ⟨noted _ _ _ _ ran,⟨rfl,rfl⟩,none_⟩
   split
-  · exact Gives.step fun _ _ => Gives.step fun _ _ => Gives.step fun _ ran => Gives.ret ⟨noted _ _ _ _ ran,rfl,none_⟩
+  · exact Gives.step fun _ _ => Gives.step fun _ _ => Gives.step fun _ ran => Gives.ret ⟨noted _ _ _ _ ran,⟨rfl,rfl⟩,none_⟩
   show Gives (if core.option.Option.is_some site.old.gc_live = true then _ else _) _
   split
-  · exact Gives.step fun _ _ => Gives.step fun _ _ => Gives.step fun _ ran => Gives.ret ⟨noted _ _ _ _ ran,rfl,none_⟩
+  · exact Gives.step fun _ _ => Gives.step fun _ _ => Gives.step fun _ ran => Gives.ret ⟨noted _ _ _ _ ran,⟨rfl,rfl⟩,none_⟩
   refine Gives.step fun pins' got => ?_
   obtain rfl : pins = pins' := by simpa [are] using got_slice _ got
   refine Gives.step fun ⟨js,goes⟩ ran => Gives.step fun it start => Gives.step fun ⟨plan',t'⟩ all => Gives.step fun _ _ =>
     Gives.step fun d' last => ?_
   obtain rfl := ParseRun.same start
   obtain ⟨each,apart⟩ := R.jumps has _ _ _ _ _ jump _ ran
-  have done_ : plan'.arrays = plan.arrays ∧ R.has t' (l ++ js.val.map fun j => (j.1,site.thunk)) := by
-    refine (?_ : Gives (leave_loop3 _ site.thunk plan t) fun r => r.1.arrays = plan.arrays ∧ R.has r.2 (l ++ js.val.map fun j => (j.1,site.thunk))) _ all
+  have done_ : Keeps plan' plan ∧ R.has t' (l ++ js.val.map fun j => (j.1,site.thunk)) := by
+    refine (?_ : Gives (leave_loop3 _ site.thunk plan t) fun r => Keeps r.1 plan ∧ R.has r.2 (l ++ js.val.map fun j => (j.1,site.thunk))) _ all
     unfold leave_loop3
     refine YieldLoop.ordered (core.iter.traits.iterator.Iterator.Yields.ofVec js) (fun i s => (i,s.1,s.2))
-      (fun before s => s.1.arrays = plan.arrays ∧ R.has s.2 (l ++ before.map fun j => (j.1,site.thunk))) (a := (plan,t)) ?_ ?_ ⟨rfl,by simpa using has⟩
+      (fun before s => Keeps s.1 plan ∧ R.has s.2 (l ++ before.map fun j => (j.1,site.thunk))) (a := (plan,t)) ?_ ?_ ⟨⟨rfl,rfl⟩,by simpa using has⟩
     · rintro i j ⟨a,b⟩ ⟨p,t⟩ before rest step _ ⟨same,has⟩
       refine Gives.step fun r got => ?_
       obtain rfl := ParseRun.same (step.symm.trans got)
@@ -481,6 +484,8 @@ structure Now {held : H} {land : Land} (R : Rests once inst held land) (site : S
   unused : s.unused = ends areas
   valid : Valid areas
   arrays : alloc.vec.Vec.deref plan.arrays = arrays
+  /-- The object's number is that of the next result. -/
+  count : plan.objects.val.length = site.k.val
 
 omit [Calls σ] in
 theorem Known.same {site : Site (σ := σ)} {p q : Sec → Std.U64 → Prop} {d e : Placed} {i : Nat} (h : Known site p d i) (live : e.live = d.live)
@@ -512,7 +517,7 @@ theorem place_known {held : H} {land : Land} (R : Rests once inst held land) (pa
   | Ok v =>
   obtain rfl := ParseRun.same b
   obtain ⟨arrays1,else1,first⟩ := first _ rfl
-  have now1 : Now once inst R site arrays l s areas plan1 taken own := ⟨now.core,now.has,now.free,now.unused,now.valid,by rw [arrays1]; exact now.arrays⟩
+  have now1 : Now once inst R site arrays l s areas plan1 taken own := ⟨now.core,now.has,now.free,now.unused,now.valid,by rw [arrays1.1]; exact now.arrays,by rw [arrays1.2]; exact now.count⟩
   cases v with
   | true => exact Gives.ret fun _ => ⟨l,s,now1,by omega,fun _ h => h,else1,first.same rfl rfl rfl fun _ _ h => h.elim⟩
   | false =>
@@ -544,7 +549,7 @@ theorem place_known {held : H} {land : Land} (R : Rests once inst held land) (pa
         fun _ _ _ => ⟨a,by rw [addr]; exact set_here _ here,.inl ⟨i,mem,rfl⟩⟩⟩
     refine Gives.ret fun _ => ⟨l ++ [(a,c.size)],{ s with claimed := span a c.size :: s.claimed, next := i.val + 1 },?_,Nat.le_refl _,
       fun _ h => List.mem_cons_of_mem _ h,else_ live2 addr (by simp only at verify2; rw [verify2]; exact fun _ h => h),known_ here addr (by simp) (.inr (by rw [← now1.arrays]; exact goes))⟩
-    refine ⟨⟨.claim now.core.lays (.fixed s _ i.val ?_ order),now.core.object,fun u hu => ?_⟩,R.push now.has _ _ push,now.free,now.unused,now.valid,now1.arrays⟩
+    refine ⟨⟨.claim now.core.lays (.fixed s _ i.val ?_ order),now.core.object,fun u hu => ?_⟩,R.push now.has _ _ push,now.free,now.unused,now.valid,now1.arrays,now1.count⟩
     · rw [now.core.object]; exact fits.fixed i c a section_ (by rw [← now1.arrays]; exact goes)
     · rcases List.mem_cons.mp hu with rfl | hu
       · exact .inl ⟨(a,c.size),by simp,rfl⟩
@@ -576,7 +581,7 @@ theorem place_known {held : H} {land : Land} (R : Rests once inst held land) (pa
     rcases why with ⟨mem,rfl⟩ | ⟨has3,dvd,⟨p,hp,low,high⟩,all,clear⟩
     · exact ⟨l,s,now1,by omega,fun _ h => h,else_ live3 addr verify3,fun _ _ _ => ⟨a,by rw [addr]; exact set_here _ here,.inl ⟨i,mem,rfl⟩⟩⟩
     · obtain ⟨r,hr,within⟩ := fits.named _ _ are p hp a c.size all low high
-      exact ⟨_,_,⟨now.core.stays hr within clear,has3,now.free,now.unused,now.valid,now1.arrays⟩,by simp only; omega,
+      exact ⟨_,_,⟨now.core.stays hr within clear,has3,now.free,now.unused,now.valid,now1.arrays,now1.count⟩,by simp only; omega,
         fun _ h => List.mem_cons_of_mem _ h,else_ live3 addr verify3,known_ here addr (by simp) (.inl dvd)⟩
   | false =>
   obtain ⟨rfl,rfl⟩ := third
@@ -616,7 +621,7 @@ theorem place_known {held : H} {land : Land} (R : Rests once inst held land) (pa
     | true => obtain rfl := quiet rfl; exact ⟨t.claimed,by simpa using core4,fun _ h => h⟩
     | false => exact Core.jumps (fun p hp => fits.room _ _ are p hp (alone rfl p hp)) js core4 jumps
   have addr : d5.address.val = d3.address.val.set i.val (some a) := by rw [address5]; exact set _
-  refine ⟨_,_,⟨core5,has5,put_ _ _ free4,?_,(back_ area1).2 valid4,by rw [arrays5]; exact now1.arrays⟩,by simp only [next]; omega,
+  refine ⟨_,_,⟨core5,has5,put_ _ _ free4,?_,(back_ area1).2 valid4,by rw [arrays5.1]; exact now1.arrays,by rw [arrays5.2]; exact now1.count⟩,by simp only [next]; omega,
     fun u hu => more u (by rw [claimed]; exact List.mem_cons_of_mem _ hu),
     else_ live5 addr (by rw [verify5]; exact fun _ h => h),known_ here addr (more _ (by rw [claimed]; simp)) (.inl dvd)⟩
   exact unused4.trans (back_ area1).1.symm

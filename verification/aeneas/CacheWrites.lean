@@ -3,7 +3,7 @@ import CacheFields
 /-! What the shipped code stores in a cache, one field at a time. Each store replaces one part and leaves the others. -/
 open Aeneas Aeneas.Std Result
 namespace CacheWrites
-open CacheImage CacheFields bald_input_cache_format
+open CacheImage CacheFields bald_input_cache_writer bald_input_cache_writer.bald_input_cache_format
 set_option linter.unusedSimpArgs false
 
 def le32 (v : Std.U32) : Bytes := (core.num.U32.to_le_bytes v).val

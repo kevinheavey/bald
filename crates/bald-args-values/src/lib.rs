@@ -137,10 +137,6 @@ pub fn handle_z_with_warning(kw: &str, z: &mut ZOptions, lld: bool, mut ignored:
                 }
             })
         }
-        // glibc would rewrite the marked entries into indirect branches.
-        "mark-plt" if z.flags.cet.retpoline_plt => {
-            return Err(literal("-z mark-plt may not be used with -z retpolineplt"));
-        }
         "mark-plt" => z.mark_plt = true,
         "nomark-plt" => z.mark_plt = false,
         "defs" => z.unresolved.set_defs(),
@@ -178,24 +174,11 @@ pub fn handle_z_with_warning(kw: &str, z: &mut ZOptions, lld: bool, mut ignored:
         "common" | "nocommon" => z.flags.common_type = Some(kw == "common"),
         "unique-symbol" | "nounique-symbol" => z.flags.unique_locals = kw == "unique-symbol",
         "ibt" | "force-ibt" => {
-            // lld refuses a forced IBT mark over a PLT without landing pads.
-            if z.flags.cet.retpoline_plt {
-                return Err(msg(format!("-z {kw} may not be used with -z retpolineplt")));
-            }
             z.flags.cet.ibt = true;
             z.flags.cet.ibt_plt = true;
             z.flags.cet.force_ibt |= kw == "force-ibt";
         }
-        "retpolineplt" => {
-            if z.flags.cet.ibt {
-                let ibt = if z.flags.cet.force_ibt { "force-ibt" } else { "ibt" };
-                return Err(msg(format!("-z {ibt} may not be used with -z retpolineplt")));
-            }
-            if z.mark_plt {
-                return Err(literal("-z mark-plt may not be used with -z retpolineplt"));
-            }
-            z.flags.cet.retpoline_plt = true;
-        }
+        "retpolineplt" => z.flags.cet.retpoline_plt = true,
         "shstk" => z.flags.cet.shstk = true,
         "ibtplt" => z.flags.cet.ibt_plt = true,
         "cet-report=none" => z.flags.cet.report = bald_args_elf::CetReport::None,

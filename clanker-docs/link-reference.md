@@ -124,8 +124,8 @@ in GNU mode (run as `ld` or with a leading `--flavor ld.bfd`):
   requested entry point. [Links with thread-local storage or unwind records](../verification/LinkReferenceFramePool.lean)
   also supply the TLS block and, with `--eh-frame-hdr`, one index entry for each function.
 
-This covers freestanding static programs only. [The claim about a whole link](link-claim.md) joins it with
-a second half for all other kinds of output, and says what to read and what is assumed.
+This covers freestanding static programs only. [The claim about a whole link](link-claim.md) covers these and all
+other kinds of output, in shorter words. This one stays as an intermediate form of the finished proofs.
 
 The first version asked for more, and Bald, GNU ld and LLD all broke it:
 
@@ -255,7 +255,7 @@ mixes the stages. [The driver](aeneas.md#the-elf-driver) gives the same result o
 | 89 | `HeaderClaim` | `Headed`: the headers describe the layout, and the last stage only `Extends` it |
 | 90 | `ArgumentsClaim` | `Arguments`: the same files and options |
 
-[Part of 90](aeneas.md#command-lines-of-an-ordinary-elf-link) is proved: `CommandClaim.claim` is the claim for commands with common options, and for a driver
+[Part of 90](aeneas.md#command-lines-of-an-ordinary-elf-link) is proved: `CommandComplete.arguments_claim` is the claim for the parser, and for a driver
 whose search for libraries and reader of scripts keep `CommandClaim.Driver`, which nobody has proved about Bald's.
 89 [is proved](aeneas.md#headers-of-an-ordinary-elf-file) from facts about the layout.
 Of 79, [object_file_relocations](../verification/aeneas/ReaderFile.lean) proves `Reads` for Bald's parser,
@@ -430,6 +430,8 @@ These functions of Bald have a theorem, for any input:
 | `scan_section` | [section_exact](../verification/aeneas/ScanSection.lean) | The whole scan of a section adds what the parts above say, from the section's own table and data, and nothing else. `.eh_frame` gets its relocations in the order of their offsets. Each global that an edge names is noted as referenced, so it has a slot. The lookups of table and data and the sort are assumptions, in `Under`. Which personalities LLD mode keeps is left open |
 | `scan_sections` | [sections_exact](../verification/aeneas/FileScan.lean) | The scan of a file's sections gives each section a row with its edges and adds the rest to tables of the file, for a sink that keeps what it is told (`Files`) |
 | `rank_and_renumber_inner` and the drain, for a file | [edges_lead, ordinary_row](../verification/aeneas/GraphEdges.lean) | The drain follows exactly the edges that the scan noted, if `prepare_gc` hands on the tables. Those of an ordinary section are the edges of its relocations |
+| `file_pre`, for a file that it scans | [prepared](../verification/aeneas/PreparedScan.lean) | The scan into empty tables, the last offset and the renumbering give the edges that `edges_lead` needs. By reading: what `file_pre` does between these calls (`Made`), and that a file's tables from the cache are those that an earlier link made this way |
+| `file_targets`, for the table of a file | [table_exact](../verification/aeneas/TargetRows.lean), [GcTargeted.goes](../verification/aeneas/GcTargets.lean) | The slot of a symbol that an edge refers to has the section where the binding of names says that the symbol leads. By reading: how the driver finds the global of a symbol and its definition (`Finds`, `SameSections`), and that the shared cache only returns what a lookup of the same global stored (`Honest`) |
 | `scan_chunk` | [chunk_exact](../verification/aeneas/ChunkTables.lean), [sections_sim](../verification/aeneas/SinkSimulation.lean) | The chunk of a parallel scan holds what `sections_exact` says of its sections. Two sinks that stay related under every call stay related under the scan |
 | `Writers` | [file_exact](../verification/aeneas/WriterTables.lean) | A serial scan that starts with empty tables fills them with what `sections_exact` says |
 | `replay` | [replay_exact](../verification/aeneas/ReplayTables.lean), [parallel_exact](../verification/aeneas/ReplayScan.lean) | `replay` appends what a chunk holds to the tables. So chunks of ranges that follow each other leave the same tables as a serial scan of all sections |
@@ -492,8 +494,9 @@ program is one, if claim 82 holds and GC sweeps only globals of dropped sections
 * What the driver does between these functions. [GcDrives.sound](../verification/aeneas/GcDriven.lean) proves claim 82 for the links that `Aside`
   doesn't leave out, if the driver does what `GcDriven` lists. This is one list for a whole link: which files, tables, groups and roots the
   functions get, and that the marks are the least set that `marking_exact` describes. [driven](../verification/aeneas/GcDrivenWitness.lean) proves
-  the whole list for one object of 696 bytes with three loaded sections, so its parts fit together. That example has no marker, group, unwind record or
-  kept metadata, and doesn't show that the reference links the object.
+  the whole list for one object of 696 bytes with three loaded sections, so its parts fit together. The Lean linker reads this object, and Bald's tables agree with it
+  (`Linking`), so `GcDriven.marking` (`marked`) and `Graphed.uses` (`follows`) apply to it. The example has no marker, group, unwind record or kept
+  metadata, and no command: that a command links the object isn't proved. So `live_sound`, `GcDrives.marks` and `GcDrives.sound` have no example yet.
   `GcDriven` leaves out some odd links: those where a marker selects a section with `SHF_EXCLUDE`, where a loaded section
   with `SHF_LINK_ORDER` describes one that isn't loaded (the reference refuses this only for a section with contents), or where a symbol
   has `SHN_XINDEX` and 0 as its extended number. The theorems that `GcDriven.marking` joins:
@@ -503,7 +506,9 @@ program is one, if claim 82 holds and GC sweeps only globals of dropped sections
     class with `SectionClass::of` and then the name, as `classify_range` does), and a symbol leads
     where [the binding of names](link-resolve.md#connection-to-bald-and-limits) says. For the last one, [Twins.found and
     Twins.leads](../verification/aeneas/GcObject.lean) show it if both translations hold the same parsed files (`Twin`) and if the table of targets
-    has the section of each global's definition (`Goes`, from `targets_exact`). The rings are done, if each file has the one that `group_ring`
+    has the section of each global's definition (`GoesTo`, from
+    [GcTargeted.goes](../verification/aeneas/GcTargets.lean)). The edges come from the calls of `file_pre` ([Made and
+    prepared](../verification/aeneas/PreparedScan.lean)); the example runs the scan and `file_targets`. The rings are done, if each file has the one that `group_ring`
     gives and the parsed groups are those of the file: [Ringed.rings and Ringed.sibling](../verification/aeneas/GcRings.lean).
   * `Waits`: [waits_exact](../verification/aeneas/GcRings.lean) gives it if the list of groups holds those of the unwind records, then the
     one that `link_order_group` gives for each file, then the one of the markers. [Referrers.referred](../verification/aeneas/GcMarkers.lean)
@@ -512,8 +517,10 @@ program is one, if claim 82 holds and GC sweeps only globals of dropped sections
     `may_select` skips only files without such a section. [numbered_answers and Started.called](../verification/aeneas/GcCalled.lean) give the
     numbers of names and symbols from what `defined_markers` returns. They assume that the driver sorts this list, that a global has the name of
     its symbols, and that the link defines `__start_x` if nothing else does and there is a section `x` (`Started`).
-  * The roots of a program: the scan lists each pinned section and `Pins::is_root` asks what its theorem assumes (`Pinned`), and a name of the
-    command leads to the section of the global that the files' symbols of this name are bound to (`Worded`). No unwind record adds a root.
+  * The roots of a program: `Pins::is_root` asks what its theorem assumes (`Pinned`; that the scan lists each section that `is_pinned` accepts,
+    and no other, is proved by [scanned_pins and Classed.pinned](../verification/aeneas/GcPins.lean)). `Resolution::lookup_idx` finds for a name
+    of the command the global that the files' symbols of this name are bound to, and a defined global is the one of the symbol that defines it. From this,
+    `GcDriven.marking` derives where the name leads and what a marker of this name selects (`Worded`). No unwind record adds a root.
   * That the driver hands the masks of `sweep_file` to `drop_followers`. From these two, [Masked.dead](../verification/aeneas/GcSwept.lean) gives
     what the sweep drops of the loaded sections: what has no mark, what lost its group, and what describes one of these (`Dead`).
   * No relocation changes a table of relocations, symbols or names (`Fixed`). [Linking.fixed](../verification/aeneas/LiveExtra.lean) proves it, since the
@@ -558,7 +565,7 @@ What is proved about the parser is [in a table](aeneas.md#small-crates-from-one-
   programs read, in GNU mode. For a loaded section, `relas_for` returns the rows of the one table that names it, in the
   order of the file. [ReaderSlots](../verification/aeneas/ReaderSlots.lean) follows the reader over the headers: no second table takes a slot,
   and only tables of sections that are not loaded are left for later. [ReaderRows](../verification/aeneas/ReaderRows.lean) compares the
-  rows, and [ExpandKeeps](../verification/aeneas/ExpandKeeps.lean) shows that the reference changes no other section when it expands CREL.
+  rows with those of the file's own tables. The reference expands CREL only in its edited copy of the file.
   The CREL decoders are part of the parser's translation. [CrelTables](../verification/aeneas/CrelTables.lean): the parser keeps the
   records that the reference decodes, and their largest symbol, as [compact](../verification/aeneas/CrelCompact.lean) or
   [full](../verification/aeneas/CrelRows.lean) rows. [CrelAddends](../verification/aeneas/CrelAddends.lean): if a table has no addends, it
@@ -573,8 +580,9 @@ What is proved about the parser is [in a table](aeneas.md#small-crates-from-one-
     `CacheAnswers` is about Bald's code: rows come from the record of a file with this path, size, modification time and stamp (inode and change time), with the hash keys of
     this link. Its steps are proved one by one, but not joined. [`lookup_exact`](../verification/aeneas/CacheAnswer.lean): `lookup` gives the tables of the entry that the
     index has for the path, and only if size, times, counts and hash agree, the names fit and the checksum of the tables does, too. A key of a file that could still change
-    gets nothing. [A cache file reads back](../verification/aeneas/CacheClaims.lean) as it was written, or is refused. Not translated is how `try_persist` gets from the
-    records of a link to the file.
+    gets nothing. [A cache file reads back](../verification/aeneas/CacheClaims.lean) as it was written, or is refused,
+    and [the file is written](../verification/aeneas/ImageWritten.lean) from the notes and records that `try_persist` gives to `Image::write`. Not translated is how
+    `try_persist` makes these from what the link recorded.
     A relink that patches an object renews the times of its entry. It compares hashes of the section headers and the string table first.
     `OneFile` is about files and can't be proved: if all of these agree, the bytes are the same. The cache also compares a hash of the symbols and section names, but not of
     the string table.
@@ -610,22 +618,36 @@ What is proved about the parser is [in a table](aeneas.md#small-crates-from-one-
   table, also for objects with 8192 sections or more, which several workers classify ([ClassChunks](../verification/aeneas/ClassChunks.lean)).
   [object_returns](../verification/aeneas/ReturnsObject.lean): for a file under 4 GiB without the marks of a converted file, the parser does not panic and its loops end.
   Functions that are not translated are assumed to return too. `Quiet` lists what is needed of them, for all arguments or for a name
-  inside the table; this was checked by reading them. Every link meets these: reading flags and hash keys of the link, the byte search
+  inside the table; this was checked by reading them. The settings of the link and of the cache (`gc_names_enabled`, `is_enabled` and others) are translated since
+  2026-12-25: they are atomic flags, which a model reads as plain values. That is right for a flag that nobody writes while files are parsed. `configure_parse` in
+  bald-elf-driver sets the flags of the link before it expands an input, `materialize_partial` allows slim LTO before it parses in parallel, and
+  bald-relink-strategy narrows the cache before the link opens its inputs (read, not proved). Only the flag for indirect functions is written during the parallel part. The parser
+  reads it twice, and [nothing that it returns depends on the value](../verification/aeneas/ReturnsSmall.lean) (`noted_any`, `ifuncs_any`). Every link meets these: reading the hash keys of the link, the byte search
   for `@`, the size of the thread pool, sizes of types, casts and the address of a slice. Others are only for some links: the relink cache,
   the classifier of a version script, one decoder of compressed sections and one error message. The parallel searches in objects with over
   4 MiB of names or 65,536 relocations are proved. Slices have no address in the
   translation, so `cast` also assumes that the parser has aligned the bytes, which `aligned_copy` does. The conversion from
   ELF32, the search for PowerPC TOC relocations and the checks for files of 4 GiB are not called for these files.
   [ReturnsRelocations](../verification/aeneas/ReturnsRelocations.lean) proves it for the relocation reader. `QuietTables` has what
-  it needs besides: one setting of the link and the constructor of a slot.
+  it needs besides: the constructor of a slot.
   [ClassReturns](../verification/aeneas/ClassReturns.lean) proves it for `classify_object`. `QuietClasses` assumes it
   of the function that guesses the output section, and that Rayon has at most 65,535 threads.
   [ContentsReturns](../verification/aeneas/ContentsReturns.lean) proves it for `parse_for_link`. `QuietContents` assumes it of the decoder
-  for divided streams, the list of streams that are kept for later, the text of an error, the settings of the link and the arena. In the translation `with_context` keeps no message, so the code that
+  for divided streams, the list of streams that are kept for later, the text of an error and the arena. In the translation `with_context` keeps no message, so the code that
   writes messages is not covered. [ReturnsMembers](../verification/aeneas/ReturnsMembers.lean) proves it for the size
   estimate of section groups and the test for an object with a single function.
   [SectionSizes](../verification/aeneas/SectionSizes.lean) proves that the table of short sizes, which later steps read in place
   of the headers, has the size of each section, or 65535 for a longer one (`sizes_yields`).
+  Which of these can go was settled on 2026-12-25. These stay: the decoders for zlib and zstd, XXH3 behind `probe_hash` and `memchr` are libraries; `advise_heap` and the
+  numbers of threads come from the system; four values are set once from outside (see below); the
+  translation knows no addresses, sizes of types or casts. The cache's `lookup` could get an entry of its own. Little would be gained for the text of an error,
+  `deferred_sections`, `Overrides::retain` and how the sharded decoders divide a stream, since they rest on the others.
+  Of the values that are set once, this much is assumed:
+  * The hash keys (`NameHashContext::keys`): each call returns, with the same keys for the whole link. The first call makes them, unless a relink cache has installed its own.
+  * The classifier of a version script (`name_classifier`, `class_of`): asking for it returns, and it gives some number for each name. Which number isn't said, so nothing here
+    speaks about the codes that the parser keeps for the version script.
+  * The section hinter (`section_hinter`): it gives some number for each section. What the number means is the concern of the proofs about sections.
+  * The native names (`has_native_name`): the question returns yes or no. The answer goes into the origin of the object, about which `origin` above speaks.
   The last assumption is that a relink cache has a row for each global. A link without one does not need it (`keyless_rows`).
   These assumptions hold together: [ObjectModel](../verification/aeneas/ObjectModel.lean) proves them all for made-up versions of the functions
   that are not translated, and there `object_file` accepts [an object of 744 bytes](../verification/aeneas/ObjectWitness.lean) that GNU as wrote. Until 2026-12-25 two of
@@ -3850,9 +3872,9 @@ placements from the entry and relocation graph alone.
    allows workers to finish in any order. Two workers may both read
    zero and store one, or a worker may skip a byte already marked.
    Every completion order admits an execution and yields exactly the
-   set of accepted cells. [Compiler checks](../verification/aeneas/control/Occurrences.lean)
-   track initialization, lookup arguments, the relaxed load and
-   conditional store, and the key returned on each branch. The proof
+   set of accepted cells. [mark_exact](../verification/aeneas/SeenKeys.lean)
+   proves for the shipped function which key a name gets, and that its
+   byte is one afterwards. The proof
    assumes the workers finish before packing starts and models their
    observed actions without formalizing the Rust memory model.
 
@@ -4155,32 +4177,21 @@ placements from the entry and relocation graph alone.
    checks each file's mask before iterating its slice and supplies the
    same ordered comparisons to the allocation used by both writers.
 
-   The [compiled worker](../verification/aeneas/control/ShardWorker.lean)
-   carries the keyed count between ranges. Optional prefetches can
-   read later files' boundaries and occurrences before the mask test.
-   The check follows every prefetch path to the current file's mask
-   and checks both slice bounds, the keyed skip, the hash table call,
-   the local number store and the final per-shard limit. Reversed
-   branches and changes to those operands must fail the check.
+   [fit_exact](../verification/aeneas/SeenKeys.lean) proves the limit of
+   names in a shard. Tests cover that the worker carries the keyed count
+   between ranges and gives map entries and file IDs the same base.
 
-   The [table of a shard](../verification/aeneas/control/ShardSlots.lean)
-   gives map entries and file IDs the same shard base. The check
-   follows both range offsets and the optional lookahead. Only the
-   keyed branch reads a pointer at the suffix index. The other branch
-   loads the occurrence's local number. Both rebase and write through
-   the same file handle and index. The
+   [number_exact](../verification/aeneas/ShardTable.lean) proves which slot
+   a symbol has, that only a keyed name reads it, which number the name
+   gets and that the slot holds the global number afterwards. The
    [loop](../verification/aeneas/ShardWalk.lean) that visits every
    file and symbol is proved from the translated Rust.
 
-   In [resolve_symbol](../verification/aeneas/control/ShardBinding.lean),
-   Rust pairs the **absolute symbol index** with the compact file
-   number. The checker distinguishes this from the suffix index used
-   for publication. It checks the duplicate policy, extraction-order
-   test and closure arguments, and the separate COMMON size, alignment
-   and type. It follows the section cache write when the slot exists
-   and the selected source matches, and what a selection displaces.
+   In `resolve_symbol`, Rust pairs the **absolute symbol index** with the
+   compact file number, not with the suffix index used for publication.
    [SymbolStep](../verification/aeneas/SymbolStep.lean) proves what the
-   function does to a global in both modes.
+   function does to a global in both modes. Tests cover what it notes
+   besides: the section that was selected and what a selection displaces.
 
    [Counting one shard](../verification/aeneas/LinkKeyCensus.lean)
    in the permutation of distinct spellings gives the actual sum of
@@ -4241,9 +4252,9 @@ placements from the entry and relocation graph alone.
    records that distinction for every row in order. Given coverage of
    all local IDs and consistent payloads for repeated IDs, the [final
    prefix](../verification/aeneas/LinkReadyFinish.lean) is the whole
-   region, in local ID order. The [compiled caller](../verification/aeneas/control/ShardInit.lean)
-   checks the region bounds, constructor, write, mark, later borrow
-   and length supplied to the unsafe prefix conversion.
+   region, in local ID order. [FirstWrites](../verification/aeneas/FirstWrites.lean)
+   proves the same of the shipped functions that write, mark, borrow
+   and hand out the globals.
 
    For an original occurrence, the [name reconstruction](../verification/aeneas/LinkReadyOriginal.lean)
    uses the stored length and absolute symbol number after publication.
@@ -4253,12 +4264,9 @@ placements from the entry and relocation graph alone.
    are safe. The empty case takes no slice of the string table. Reading
    the initialized global returns exactly the bytes of the selected
    input row even when the local number has replaced the confirmation hash.
-   The [compiled closure](../verification/aeneas/control/ShardSpelling.lean)
-   checks the empty constant and the separate side-table lookup for
-   wrapped names. For an original nonempty name, both ends of the
-   checked slice use the same `st_name`. The end adds the recorded length.
-   The check follows the returned slice and its metadata through both
-   reborrows. Only original names enter the reconstruction proof.
+   [name_exact](../verification/aeneas/ShardTable.lean) proves the same of
+   the shipped function, also for empty names and for the side table of
+   wrapped names. Only original names enter the reconstruction proof.
 
    [Initialization from selected files](../verification/aeneas/LinkReadyImage.lean)
    discharges the coverage and consistency conditions of the region

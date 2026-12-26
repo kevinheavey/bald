@@ -65,12 +65,16 @@ def Knows (w : String) : Word → Prop
   | .feature f => switches.lookup w = none ∧ marks.lookup w = none ∧ features.lookup w = some f
   | .page _ | .stack _ => False
   | .lone on => switches.lookup w = none ∧ marks.lookup w = some (alone on)
+  | .ignored _ => w = "copyreloc" ∨ w = "force-ibt"
+
+/-- The words that Bald ignores. -/
+def passed : List String := ["nognustack","copyreloc","force-ibt"]
 
 /-- The bits of `bald-elf-types`. -/
 local macro "value" : term => `(by simp [bald_elf_types.DF_1_GLOBAL,bald_elf_types.DF_1_LOADFLTR,
   bald_elf_types.DF_1_INITFIRST,bald_elf_types.DF_1_INTERPOSE,bald_elf_types.DF_1_NODEFLIB,bald_elf_types.DF_1_NODUMP])
 
-theorem knows : ∀ r ∈ keywords, r.1 ≠ "nognustack" ∧ Knows r.1 r.2 := by
+theorem knows : ∀ r ∈ keywords, (r.2.skipped || !passed.contains r.1) = true ∧ Knows r.1 r.2 := by
   simp only [keywords,List.forall_mem_cons,Knows]
   refine ⟨⟨by decide,rfl⟩,⟨by decide,rfl⟩,⟨by decide,rfl⟩,⟨by decide,rfl⟩,⟨by decide,rfl⟩,⟨by decide,rfl⟩,
     ⟨by decide,rfl⟩,⟨by decide,rfl⟩,⟨by decide,rfl⟩,⟨by decide,rfl⟩,⟨by decide,rfl⟩,⟨by decide,rfl⟩,
@@ -82,7 +86,7 @@ theorem knows : ∀ r ∈ keywords, r.1 ≠ "nognustack" ∧ Knows r.1 r.2 := by
     ⟨by decide,rfl,_,rfl,value⟩,⟨by decide,rfl,rfl,rfl⟩,⟨by decide,rfl,rfl,rfl⟩,⟨by decide,rfl,rfl,rfl⟩,
     ⟨by decide,rfl,rfl,rfl⟩,⟨by decide,rfl,rfl,rfl⟩,⟨by decide,rfl,rfl,rfl⟩,⟨by decide,rfl,rfl,rfl⟩,
     ⟨by decide,rfl,rfl,rfl⟩,⟨by decide,rfl,rfl,rfl⟩,⟨by decide,rfl,rfl,rfl⟩,⟨by decide,rfl,rfl,rfl⟩,
-    ⟨by decide,rfl,rfl,rfl⟩,⟨by decide,rfl,rfl⟩,⟨by decide,rfl,rfl⟩,nofun⟩
+    ⟨by decide,rfl,rfl,rfl⟩,⟨by decide,rfl,rfl⟩,⟨by decide,rfl,rfl⟩,⟨by decide,rfl,rfl,rfl⟩,⟨rfl,.inl trivial⟩,⟨rfl,.inr trivial⟩,nofun⟩
 
 /-- `Switch::set` never fails, and leaves the packing of relocations to its own option. -/
 theorem set_ok (s : Switch) (z : bald_args_state.ZOptions) (on : Bool) : ∃ z', Switch.set s z on = ok z' ∧
@@ -118,14 +122,14 @@ theorem open_bits : (x ||| bald_elf_types.DF_1_NOOPEN).val =
 end flags
 
 /-- What `bald_args_z_words::set` does with a word, given what its tables say. -/
-theorem set_steps {w : String} {a : Str} (t : Text a w) (other : w ≠ "nognustack") (link : bald_args_state.ElfLinkState) :
+theorem set_steps {w : String} {a : Str} (t : Text a w) (other : passed.contains w = false) (link : bald_args_state.ElfLinkState) :
     bald_args_z_words.known a link =
       match (switches.lookup w).join with
       | some (s,on) => do let z ← Switch.set s link.z on; ok (true,{link with z})
       | none => match marks.lookup w with
         | some m => ok (true,{link with z := {link.z with flags := m link.z.flags}})
         | none => match features.lookup w with
-          | some f => Feature.set f link
+          | some f => do let link ← Feature.set f link; ok (true,link)
           | none => if a = str "defs" then do
               let u ← bald_args_unresolved.UnresolvedPolicy.set_defs link.z.unresolved
               ok (true,{link with z := {link.z with unresolved := u}})
@@ -141,12 +145,18 @@ theorem set_steps {w : String} {a : Str} (t : Text a w) (other : w ≠ "nognusta
   have p1 := pick_text short_marks.1 t
   have p2 := pick_text short_marks.2.1 t
   have p3 := pick_text short_marks.2.2 t
-  have small : "nognustack".toByteArray.size ≤ U32.max := by rw [U32.max_eq]; decide +kernel
-  have no : a ≠ str "nognustack" := by
-    rintro rfl
-    have : ok w = ok "nognustack" := t.symm.trans (text_str small)
-    exact other (by simpa using this)
-  simp only [bald_args_z_words.known,core.str.traits.PartialEqStr.eq,toStr_str,bind_ok,no,decide_false,
+  have no : ∀ n ∈ passed, a ≠ str n := by
+    rintro n m rfl
+    have small : n.toByteArray.size ≤ U32.max := by
+      have : ∀ n ∈ passed, n.toByteArray.size ≤ 64 := by decide +kernel
+      exact (this n m).trans (by rw [U32.max_eq]; omega)
+    have : ok w = ok n := t.symm.trans (text_str small)
+    obtain rfl : w = n := by simpa using this
+    simp [m] at other
+  have no0 := no "nognustack" (by simp [passed])
+  have no1 := no "copyreloc" (by simp [passed])
+  have no2 := no "force-ibt" (by simp [passed])
+  simp only [bald_args_z_words.known,core.str.traits.PartialEqStr.eq,toStr_str,bind_ok,no0,no1,no2,decide_false,
     Bool.false_eq_true,↓reduceIte,parse_switch,p2,flag_eq,p1,parse_feature,p3,decide_eq_true_eq]
   cases (switches.lookup w).join with
   | some r => rfl
@@ -157,11 +167,12 @@ theorem set_steps {w : String} {a : Str} (t : Text a w) (other : w ≠ "nognusta
 
 set_option maxHeartbeats 1000000 in
 /-- Bald takes a covered keyword that no target owns, and both programs then hold the same settings. -/
-theorem set_plain {w k} (m : (w,k) ∈ keywords) (plain : ∀ f, k ≠ .feature f) {a : Str} (t : Text a w) {s : State} {b : Bald σ}
+theorem set_plain {w k} (m : (w,k) ∈ keywords) (plain : ∀ f, k ≠ .feature f) (seen : k.skipped = false) {a : Str} (t : Text a w) {s : State} {b : Bald σ}
     (h : Carries s b) (here : ∀ on, k = .switch .ExecutableStack on → s.job.stacked = true) :
     ∃ z, bald_args_z_words.known a b.link = ok (true,{b.link with z}) ∧
       Carries (told k s) {b with link := {b.link with z}} := by
   obtain ⟨other,knows⟩ := knows _ m
+  simp only [seen,Bool.false_or,Bool.not_eq_true'] at other
   have found := set_steps t other b.link
   have old := h.more
   clear m
@@ -289,6 +300,7 @@ theorem set_plain {w k} (m : (w,k) ∈ keywords) (plain : ∀ f, k ≠ .feature 
       refine carried% h ⟨now,relro,copies,stack⟩ ?_
       more old
       rcases bit with e | e <;> simp only [alone,e] <;> rfl
+  | ignored _ => simp [Word.skipped] at seen
   | mark n =>
     obtain ⟨k1,c,k2,rfl⟩ := knows
     apply Exists.intro; constructor
@@ -328,29 +340,30 @@ def effect : Feature → bald_args_state.ZOptions → bald_args_state.ZOptions
   | .Separate kind, z => {z with separate_code := some kind}
   | .ReportRelative, z => {z with flags := {z.flags with report_relative := true}}
   | .PlainPlt, z => {z with mark_plt := false}
+  | .Retpoline, z => {z with flags := {z.flags with cet := {z.flags.cet with retpoline_plt := true}}}
   | .KeepEndbr, z => {z with flags := {z.flags with cet := {z.flags.cet with rewrite_endbr := false}}}
   | .RepeatedLocals, z => {z with flags := {z.flags with unique_locals := false}}
   | .Unsealed, z => {z with flags := {z.flags with memory_seal := some false}}
   | .LocalProtected, z => z
   | .HiddenMarkers, z => {z with flags := {z.flags with symbols := {z.flags.symbols with start_stop_visibility := some 2#u8}}}
 
-theorem set_effect (f : Feature) (link : bald_args_state.ElfLinkState) (plain : link.z.flags.cet.retpoline_plt = false)
+theorem set_effect (f : Feature) (link : bald_args_state.ElfLinkState)
     (room : link.args.target_options.val.length < U32.max) : ∃ v, Feature.set f link =
-      ok (true,{link with args := {link.args with target_options := v}, z := effect f link.z}) ∧
+      ok {link with args := {link.args with target_options := v}, z := effect f link.z} ∧
       v.val.length ≤ link.args.target_options.val.length + 1 := by
   have named : ∀ n, Feature.target f = ok (some n) → ∃ v, Feature.set f link =
-      ok (true,{link with args := {link.args with target_options := v}, z := effect f link.z}) ∧
+      ok {link with args := {link.args with target_options := v}, z := effect f link.z} ∧
       v.val.length ≤ link.args.target_options.val.length + 1 := by
     intro n is
     obtain ⟨u,v,made,pushed,le⟩ := asked link.args.target_options n room
     refine ⟨v,?_,le⟩
-    cases f <;> simp only [Feature.set,is,bind_ok,made,pushed,plain,Bool.false_eq_true,↓reduceIte,effect]
+    cases f <;> simp only [Feature.set,is,bind_ok,made,pushed,effect]
   have bare : Feature.target f = ok none → ∃ v, Feature.set f link =
-      ok (true,{link with args := {link.args with target_options := v}, z := effect f link.z}) ∧
+      ok {link with args := {link.args with target_options := v}, z := effect f link.z} ∧
       v.val.length ≤ link.args.target_options.val.length + 1 := by
     intro is
     refine ⟨link.args.target_options,?_,Nat.le_succ _⟩
-    cases f <;> simp only [Feature.set,is,bind_ok,plain,Bool.false_eq_true,↓reduceIte,effect]
+    cases f <;> simp only [Feature.set,is,bind_ok,effect]
   cases f <;> first | exact named _ rfl | exact bare rfl
 
 /-- The bits for `-z ibt` and `-z shstk`. -/
@@ -371,6 +384,10 @@ theorem feature_carries (f : Feature) {s : State} {b : Bald σ} (h : Carries s b
     have := old.properties
     simp only [told,State.loading,State.link,effect,this,bits.1,↓reduceIte]
     rfl
+  case Retpoline =>
+    refine carried% h ⟨now,relro,copies,stack⟩ ?_
+    more old
+    rfl
   case ShadowStack =>
     refine carried% h ⟨now,relro,copies,stack⟩ ?_
     more old
@@ -383,7 +400,7 @@ end features
 /-- A word with a number is in none of the tables. -/
 theorem sized {w x : String} (h : w = "max-page-size" ∨ w = "stack-size") :
     switches.lookup (w ++ "=" ++ x) = none ∧ marks.lookup (w ++ "=" ++ x) = none ∧ features.lookup (w ++ "=" ++ x) = none ∧
-      ∀ y ∈ ["nognustack","defs","undefs","muldefs"], w ++ "=" ++ x ≠ y := by
+      ∀ y ∈ passed ++ ["defs","undefs","muldefs"], w ++ "=" ++ x ≠ y := by
   have cutting : cut (w ++ "=" ++ x) = (w,some x) := cut_joined x (by rcases h with rfl|rfl <;> decide +kernel)
   have no {β} {l : List (String × β)} (all : l.all (fun r => (cut r.1).1 ≠ "max-page-size" ∧ (cut r.1).1 ≠ "stack-size") = true) : l.lookup (w ++ "=" ++ x) = none := by
     rw [List.lookup_eq_none_iff]
@@ -394,7 +411,7 @@ theorem sized {w x : String} (h : w = "max-page-size" ∨ w = "stack-size") :
     rw [← e,cutting] at this
     rcases h with rfl | rfl <;> simp at this
   refine ⟨no (by decide +kernel),no (by decide +kernel),no (by decide +kernel),fun y m e => ?_⟩
-  have := List.all_eq_true.mp (show ["nognustack","defs","undefs","muldefs"].all (fun r => (cut r).2.isNone) = true by decide +kernel) y m
+  have := List.all_eq_true.mp (show (passed ++ ["defs","undefs","muldefs"]).all (fun r => (cut r).2.isNone) = true by decide +kernel) y m
   rw [← e,cutting] at this
   cases this
 
@@ -402,14 +419,14 @@ theorem set_sized {w x : String} (h : w = "max-page-size" ∨ w = "stack-size") 
     {link : bald_args_state.ElfLinkState} {z} (made : bald_args_z_words.size a link.z = ok (true,z)) :
     bald_args_z_words.known a link = ok (true,{link with z}) := by
   obtain ⟨k1,k2,k3,no⟩ := sized (x := x) h
-  have apart {y : String} (m : y ∈ ["nognustack","defs","undefs","muldefs"]) : a ≠ str y := by
+  have apart {y : String} (m : y ∈ passed ++ ["defs","undefs","muldefs"]) : a ≠ str y := by
     rintro rfl
     have small : y.toByteArray.size ≤ U32.max := by
-      have : ∀ y ∈ ["nognustack","defs","undefs","muldefs"], y.toByteArray.size ≤ 64 := by decide +kernel
+      have : ∀ y ∈ passed ++ ["defs","undefs","muldefs"], y.toByteArray.size ≤ 64 := by decide +kernel
       exact (this y m).trans (by rw [U32.max_eq]; omega)
     have same : ok (w ++ "=" ++ x) = ok y := t.symm.trans (text_str small)
     exact no y m (by simpa using same)
-  rw [set_steps t (no _ (by simp)),k1,k2,k3]
+  rw [set_steps t (by simpa using fun m => no _ (List.mem_append_left _ m) rfl),k1,k2,k3]
   simp only [Option.join_none,apart (y := "defs") (by simp),apart (y := "undefs") (by simp),apart (y := "muldefs") (by simp),
     ↓reduceIte,made,bind_ok]
   rfl
@@ -458,6 +475,20 @@ theorem known_keyword {w k} (m : Keyword w k) {a : Str} (t : Text a w) {s : Stat
     ∃ link, bald_args_z_words.known a b.link = ok (true,link) ∧ Carries (told k s) {b with link} ∧ Spare {b with link} j free := by
   have less := r.less (Nat.le_succ j)
   have old := h.more
+  have feature {f : Feature} {w : String} {a : Str} (t : Text a w) (other : passed.contains w = false) (k1 : (switches.lookup w) = none)
+      (k2 : marks.lookup w = none) (k3 : features.lookup w = some f) : ∃ link, bald_args_z_words.known a b.link = ok (true,link) ∧
+      Carries (told (.feature f) s) {b with link} ∧ Spare {b with link} j free := by
+    have room : b.link.args.target_options.val.length + (j+1) ≤ U32.max := r.names.1 _ (by simp [lengths])
+    obtain ⟨v,made,le⟩ := set_effect f b.link (by omega)
+    refine ⟨_,?_,feature_carries f h v,⟨less.inputs,less.dirs,less.forced,less.plugins,?_⟩⟩
+    · rw [set_steps t other,k1,k2,k3]
+      simp only [Option.join_none,made,bind_ok]
+    · refine ⟨fun n is => ?_,less.names.2⟩
+      simp only [lengths,List.mem_cons,List.not_mem_nil,or_false] at is
+      have all := less.names.1
+      simp only [lengths,List.forall_mem_cons] at all
+      rcases is with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl
+      all_goals omega
   cases m with
   | page read low top even =>
     obtain ⟨v,is,made⟩ := set_page read even t b.link
@@ -471,24 +502,51 @@ theorem known_keyword {w k} (m : Keyword w k) {a : Str} (t : Text a w) {s : Stat
     refine carried% h h.switches ?_
     more old
     exact is.symm
+  | hidden => exact feature (f := .HiddenMarkers) t (by decide +kernel) rfl rfl rfl
   | listed m =>
+  cases skip : k.skipped with
+  | true =>
+    cases k <;> cases skip
+    rename_i forced
+    have knows : w = "copyreloc" ∨ w = "force-ibt" := (knows _ m).2
+    have room : b.link.ignored_z.val.length + (j+1) ≤ U32.max := r.names.1 _ (by simp [lengths])
+    obtain ⟨v,pushed,is⟩ := CommandInputs.push_ok b.link.ignored_z w (by omega)
+    refine ⟨{b.link with ignored_z := v},?_,?_,⟨less.inputs,less.dirs,less.forced,less.plugins,?_⟩⟩
+    · have max : 64 ≤ U32.max := by rw [U32.max_eq]; omega
+      have small : w.toByteArray.size ≤ U32.max := by
+        refine le_trans ?_ max
+        rcases knows with rfl | rfl <;> decide +kernel
+      have other : str w ≠ str "nognustack" ∧ (str w = str "copyreloc" ∨ str w = str "force-ibt") := by
+        rcases knows with rfl | rfl
+        · exact ⟨by rw [str_lit (by decide +kernel),str_lit (by decide +kernel)]; decide +kernel,.inl rfl⟩
+        · exact ⟨by rw [str_lit (by decide +kernel),str_lit (by decide +kernel)]; decide +kernel,.inr rfl⟩
+      have made : core.convert.IntoFrom.into alloc.string.String.Insts.CoreConvertFromShared0Str (str w) = ok w := text_str small
+      rw [t.eq (text_str small)]
+      simp only [bald_args_z_words.known,core.str.traits.PartialEqStr.eq,toStr_str,bind_ok,other.1,decide_false,Bool.false_eq_true,↓reduceIte]
+      rcases other.2 with e | e
+      · simp only [← e,decide_true,↓reduceIte,bind_ok,made,pushed]
+      · by_cases e' : str w = str "copyreloc"
+        · simp only [← e',decide_true,↓reduceIte,bind_ok,made,pushed]
+        · simp only [← e,e',decide_true,decide_false,Bool.false_eq_true,↓reduceIte,bind_ok,made,pushed]
+    · have gnu : (s.job.options.flavor == some .lld) = false := by rw [old.flavor]; rfl
+      simp only [told,gnu,Bool.and_false,Bool.false_eq_true,↓reduceIte]
+      exact carried% h h.switches (kept% old)
+    · refine ⟨fun n is' => ?_,less.names.2⟩
+      simp only [lengths,List.mem_cons,List.not_mem_nil,or_false] at is'
+      have all := less.names.1
+      simp only [lengths,List.forall_mem_cons] at all
+      have size := congrArg List.length is
+      rw [List.length_append,List.length_singleton] at size
+      rcases is' with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl
+      all_goals omega
+  | false =>
   by_cases plain : ∀ f, k ≠ .feature f
-  · obtain ⟨z,made,same⟩ := set_plain m plain t h here
+  · obtain ⟨z,made,same⟩ := set_plain m plain skip t h here
     exact ⟨_,made,same,⟨less.inputs,less.dirs,less.forced,less.plugins,less.names⟩⟩
   · simp only [ne_eq,not_forall,not_not] at plain
     obtain ⟨f,rfl⟩ := plain
     obtain ⟨other,k1,k2,k3⟩ := knows _ m
-    have room : b.link.args.target_options.val.length + (j+1) ≤ U32.max := r.names.1 _ (by simp [lengths])
-    obtain ⟨v,made,le⟩ := set_effect f b.link h.more.retpoline (by omega)
-    refine ⟨_,?_,feature_carries f h v,⟨less.inputs,less.dirs,less.forced,less.plugins,?_⟩⟩
-    · rw [set_steps t other,k1,k2,k3]
-      exact made
-    · refine ⟨fun n is => ?_,less.names.2⟩
-      simp only [lengths,List.mem_cons,List.not_mem_nil,or_false] at is
-      have all := less.names.1
-      simp only [lengths,List.forall_mem_cons] at all
-      rcases is with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl
-      all_goals omega
+    exact feature t (by simpa [Word.skipped] using other) k1 k2 k3
 
 /-- Bald takes a covered keyword, and both programs then hold the same settings. The words about text relocations also
 drop what an earlier `--warn-textrel` asked. -/

@@ -138,7 +138,7 @@ theorem object_file_relocations (layouts : Layouts σ) (relas_ : Casts σ bald_e
   obtain ⟨hs,scan,t,o,⟨p,relocs,isRelas,isLazy⟩,_⟩ := object_run layouts gnu run ok_
   have tables := LinkObjects.tables ok_
   have head := (header_of ok_).1
-  refine ⟨object_file_reads layouts gnu run same_ ok_,fun c g expanded s mem loaded plain => ?_⟩
+  refine ⟨object_file_reads layouts gnu run same_ ok_,fun s mem loaded plain rs is_ => ?_⟩
   have len : a.sections.val.length = f.sections.size := by
     rw [← o.repaired.length_eq]; exact (rows_agree o.headers tables).1
   have few : a.sections.val.length < 2^32 := by rw [len]; exact tables.2.1
@@ -146,7 +146,10 @@ theorem object_file_relocations (layouts : Layouts σ) (relas_ : Casts σ bald_e
     have := o.seen.rows none_ j x (List.getElem?_eq_some_iff.mp here).1 here
     unfold IsTable at is
     omega) relocs
-  have own := own_section ok_ expanded mem loaded
+  have own : f.sections[s.index]? = some s := by
+    obtain ⟨k,here⟩ := List.mem_iff_getElem?.mp mem
+    rw [Array.getElem?_toList] at here
+    rw [(tables.2.2.1 _ _ here).2.1]; exact here
   have heads : ∀ (i : Nat) x, a.sections.val[i]? = some x → ∃ s, f.sections[i]? = some s ∧ s.index = i ∧ Head x s := by
     intro i y here
     obtain ⟨x,s,repaired,get,index,row⟩ := section_read o tables here
@@ -164,15 +167,15 @@ theorem object_file_relocations (layouts : Layouts σ) (relas_ : Casts σ bald_e
   obtain ⟨_,_,_,_,_,_,_,_,_,_⟩ := q
   dsimp only at data sections_ machine
   subst data sections_
-  obtain ⟨l,is_,each⟩ := relocations_match relas_ (fun x at_ two => unmarked.1 (by
+  obtain ⟨l,known,eq⟩ := relocations_match relas_ (fun x at_ two => unmarked.1 (by
       obtain ⟨lt,e⟩ := List.getElem?_eq_some_iff.mp at_
       rw [byte_at lt,e,two]
       rfl)) (fun x at_ one => unmarked.2 (by
       obtain ⟨lt,e⟩ := List.getElem?_eq_some_iff.mp at_
       rw [byte_at lt,e,one]
-      rfl)) (machine_ok machine (by have := head.size; rw [bytes_size] at this; omega) head.machine) all heads len ok_ expanded mem loaded plain is found_
-  rw [← is,listed l is_]
-  exact List.forall₂_map_left_iff.mpr each
+      rfl)) (machine_ok machine (by have := head.size; rw [bytes_size] at this; omega) head.machine) all heads len ok_ mem loaded plain is found_ is_
+  rw [← is,listed l known,← eq,List.map_map]
+  rfl
 
 #print axioms object_file_relocations
 

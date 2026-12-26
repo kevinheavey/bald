@@ -105,7 +105,7 @@ theorem frame_windows_sound {relas : Slice (Std.U64 × Std.U64)} {at_ len : Std.
           have holds : Holds at_ len row ⟨rel,stop⟩ := by
             refine ⟨?_,by scalar_tac,?_,by scalar_tac⟩
             · rw [← cast_]; have := rel_.1; have := rel_.2.1; dsimp only; omega
-            · rw [← cast_]; exact PlanStep.sum es (by simp)
+            · rw [← cast_]; exact PlanParts.sum es (by simp)
           have more := PartialLoop.pushed _ ep
           refine ⟨reads.1.trans slice,by rw [more]; exact List.mem_append_left _ sound.pointer,fun w h => ?_,fun q h yes => ?_⟩
           · rw [more] at h
@@ -245,7 +245,7 @@ theorem frame_parts_sound {pb : Record} {i : Std.Usize} {sec : Fresh} {records :
         have wide (x : Std.U32) : (UScalar.cast .Usize x).val = x.val := by simp
         refine on (PartialLoop.pushed _ ep) ⟨same,same',?_⟩
         rw [placed]
-        exact ⟨_,_,ws,rfl,rfl,PlanStep.hashes_sound old eh,rfl,by simp,by rw [← wide new.in_off]; exact PlanStep.sum er (by simp),rfl,
+        exact ⟨_,_,ws,rfl,rfl,PlanStep.hashes_sound old eh,rfl,by simp,by rw [← wide new.in_off]; exact PlanParts.sum er (by simp),rfl,
           _,_,wide _,wide _,frame_windows_sound ew⟩
 
 /-- The width of the field that a relocation of an unwind record writes. -/
@@ -359,7 +359,8 @@ structure Unwound (pb : Record) (fp : bald_input_fingerprint.Fingerprint) (data 
   slack : pb.incremental = true
   parts : ∃ s i eh sec fields hash_ windows_ relas records last, pb.eh_shndx = some s ∧ bald_input_types.SectionId.index s = ok i ∧ fp.eh = some eh ∧
     eh.struct_hash = pb.eh_struct_hash ∧ eh.fdes.val.length = pb.fdes.val.length ∧
-    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Fresh) fp.secs i = ok sec ∧ PlanStep.Hashed pb i hash_ windows_ ∧
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Fresh) fp.secs i = ok sec ∧
+    bald_input_cache_fingerprint.PatchBlobView.hash_field_offsets pb s = ok (some fields) ∧ PlanStep.Hashed pb i hash_ windows_ ∧
     (∃ found rest, table fp i = ok (found,rest) ∧ ∀ j, found = some j → ∃ t, alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Fresh) fp.secs j = ok t ∧
       alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U64) pb.sechash j = ok t.sechash) ∧
     Fields fp data sec relas ∧ made = List.flatten records ++ [last] ∧ last.output = none ∧ PlanStep.Renews fields sec blob hash_ windows_ last ∧
@@ -416,7 +417,7 @@ theorem unwind_parts_sound {pb : Record} {fp : bald_input_fingerprint.Fingerprin
     obtain ⟨records,sum,len,each⟩ := frame_parts_sound was made
     rw [is] at len each
     refine ⟨records.flatten ++ [⟨none,h1,h2⟩],by rw [PartialLoop.pushed _ last,sum,List.append_assoc],es,slack,
-      s,i,eh,sec,fields,hash_,windows_,relas,records,_,place,ei,eh_,shape,count,e_,was,⟨found,rest,et,same⟩,written,rfl,rfl,hashes_sound was eh2,by omega,each⟩
+      s,i,eh,sec,fields,hash_,windows_,relas,records,_,place,ei,eh_,shape,count,e_,ef,was,⟨found,rest,et,same⟩,written,rfl,rfl,hashes_sound was eh2,by omega,each⟩
   have deref {T : Type} (v : alloc.vec.Vec T) : v.deref.val = v.val := Slice.from_val _ _
   have first : ∀ j, found = some j → ∃ t, alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Fresh) fp.secs j = ok t ∧
       alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U64) pb.sechash j = ok t.sechash := by

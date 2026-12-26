@@ -77,23 +77,75 @@ theorem needs_from {x : Inputs} {ch : Choosing} (same : SameObjects x ch) {n : S
   unfold Symbol.settled
   split <;> exact ⟨found.1,global,found.2⟩
 
-/-- **The Lean linker insists on a name only if an object does, or an option of the command.** No option lets it leave out names that are missing. -/
+/-- The objects only refer to the name, or have tentative definitions of it. -/
+def OnlyRefers (x : Inputs) (n : Name) : Prop := ∀ o ∈ plainObjects x, ∀ s ∈ o.symbols, s.name = n → s.bind ≠ 0 → s.place = 0 ∨ s.common = true
+
+/-- And back: a symbol that insists in the short description does so in the Lean linker, if it is no definition. -/
+theorem insists_from {x : Inputs} {ch : Choosing} (same : SameObjects x ch) {n : String} (only : OnlyRefers x (letters n)) (needs : Needs x (letters n)) :
+    ∃ f i, Mentioned ch n f i ∧ Insists ch n f i := by
+  obtain ⟨_,mo',_,ms',name,global,firm⟩ := needs
+  obtain ⟨o,mo,rfl⟩ := Array.mem_map.mp mo'
+  obtain ⟨s,ms,rfl⟩ := Array.mem_map.mp ms'
+  clear mo' ms'
+  have kept : (s.settled x).name = s.name ∧ (s.settled x).bind = s.bind := by unfold Symbol.settled; split <;> exact ⟨rfl,rfl⟩
+  rw [kept.1] at name
+  rw [kept.2] at global firm
+  have only := only o mo s ms name global
+  obtain ⟨f,lt,rfl⟩ := Array.mem_iff_getElem.mp mo
+  obtain ⟨i,li,rfl⟩ := Array.mem_iff_getElem.mp ms
+  have o := same.same f lt
+  rw [getElem!_pos (plainObjects x) f lt] at o
+  have row := Array.getElem?_eq_getElem li
+  have ne : i ≠ 0 := by rintro rfl; exact global (o.first _ row).1
+  have lf : i < ch.files[f]!.symbols.size := by rw [o.count]; exact li
+  obtain ⟨called,bind,_,_,place⟩ := o.symbols i _ row ne
+  have plain := plain_names (o.plain i lf)
+  have called : ch.files[f]!.symbols[i]!.name = n := SystemLink.letters_injective (called.trans name)
+  refine ⟨f,i,⟨same.listed f (same.size ▸ lt),⟨by omega,lf⟩,by rw [bind]; exact global⟩,?_⟩
+  unfold Insists
+  dsimp only
+  rw [plain.1,plain.2,called,bind]
+  rcases place with ⟨un,_⟩ | ⟨common,_⟩ | ⟨_,some_,no,_⟩ | ⟨_,some_,no,_⟩
+  · exact .inl ⟨un,firm,rfl⟩
+  · exact .inr ⟨common,rfl⟩
+  · rcases only with z | z
+    · exact absurd z some_
+    · rw [no] at z; cases z
+  · rcases only with z | z
+    · exact absurd z some_
+    · rw [no] at z; cases z
+
+/-- **The Lean linker insists on a name exactly if an object does, or an option of the command.** No option lets it leave out names that are missing. The second part is about
+names that no object defines. -/
 theorem firm_from {o : Options} {inputs : List SystemLink.Input} {fate : SystemLink.Fate} {index : Std.HashMap String Nat} (ok : SystemLink.settleNames o inputs = .ok (fate,index))
     (strict : o.tolerant = false ∧ o.ignored = []) : ∃ files ch es, SystemLink.Searched o inputs files ∧ (SystemLink.request o).Chooses files ch es ∧
       ∀ {x : Inputs}, SameObjects x ch → (∀ o ∈ plainObjects x, ∀ s ∈ o.symbols, s.common = true → s.bind ≠ 2) →
-        ∀ (k : Nat) (g : SystemLink.Global), fate.link.source.globals[k]? = some g → g.firm = true → g.name ∈ (SystemLink.request o).wanted ∨ Needs x (letters g.name) := by
-  obtain ⟨files,ch,es,log,searched,chosen,_,marks,all⟩ := SystemLink.settleNames_exact ok
-  refine ⟨files,ch,es,searched,chosen,fun same storage k g at_ firm => ?_⟩
-  have settled := all k g at_
-  unfold SystemLink.Global.firm at firm
-  rcases Bool.or_eq_true_iff.mp firm with strong | excused
-  · obtain ⟨m,mem,name,strong⟩ := settled.strong strong
-    rcases strong_note.mp ⟨m,(marks m fun e => by rw [e] at strong; cases strong).mp mem,name,strong⟩ with root | ⟨f,i,there,insists⟩
-    · exact .inl root
-    · exact .inr (needs_from same (ordered_file chosen.history there.file) there storage insists)
-  · rcases settled.excused excused with no | no
+        (∀ (k : Nat) (g : SystemLink.Global), fate.link.source.globals[k]? = some g → g.firm = true → g.name ∈ (SystemLink.request o).wanted ∨ Needs x (letters g.name)) ∧
+        ∀ n : String, n ∉ o.definitions.map (·.name) → OnlyRefers x (letters n) → n ∈ (SystemLink.request o).wanted ∨ Needs x (letters n) →
+          ∃ k g, fate.link.source.index[n]? = some k ∧ fate.link.source.globals[k]? = some g ∧ g.name = n ∧ g.firm = true := by
+  obtain ⟨files,ch,es,log,searched,chosen,_,⟨marks,exact_,seen⟩,all⟩ := SystemLink.settleNames_exact ok
+  refine ⟨files,ch,es,searched,chosen,fun same storage => ⟨fun k g at_ firm => ?_,fun n free only needs => ?_⟩⟩
+  · have settled := all k g at_
+    unfold SystemLink.Global.firm at firm
+    rcases Bool.or_eq_true_iff.mp firm with strong | excused
+    · obtain ⟨m,mem,name,strong⟩ := settled.strong strong
+      rcases strong_note.mp ⟨m,(marks m fun e => by rw [e] at strong; cases strong).mp mem,name,strong⟩ with root | ⟨f,i,there,insists⟩
+      · exact .inl root
+      · exact .inr (needs_from same (ordered_file chosen.history there.file) there storage insists)
+    · rcases settled.excused excused with no | no
+      · rw [strict.1] at no; cases no
+      · rw [strict.2] at no; cases no
+  · obtain ⟨m,mem,name,strong⟩ := (strong_note (c := ch)).mpr (needs.imp id (insists_from same only))
+    have mem := (marks m fun e => by rw [e] at strong; cases strong).mpr mem
+    obtain ⟨k,at_⟩ := Option.isSome_iff_exists.mp (name ▸ seen m mem)
+    obtain ⟨g,row,called⟩ := exact_ n k at_
+    refine ⟨k,g,at_,row,called,?_⟩
+    unfold SystemLink.Global.firm
+    rcases (all k g row).needed ⟨m,mem,name.trans called.symm,strong⟩ with yes | (no | no) | no
+    · rw [yes]; rfl
     · rw [strict.1] at no; cases no
     · rw [strict.2] at no; cases no
+    · exact absurd (called ▸ no) free
 
 /-- The same symbols in a library, for both descriptions. -/
 structure SharedAlike (o : Object) (lib : SystemLink.SharedFile) : Prop where
@@ -253,5 +305,70 @@ theorem Loaded.names_row (h : Loaded c moves) (ok : c.requests = true) (versions
             rw [at_u]
             simp only [Option.map_some,Option.elim]
             rw [← same]
+
+/-- The finished link leads a name that no object defines to the library that the search chose. -/
+def LedTo (c : Case) (ch : Choosing) (n : String) (k : Nat) : Prop := match ch.owner n with
+  | (.shared l j,_) => c.place k = .shared l j
+  | _ => c.version k = none
+
+/-- **A weak row doesn't stand for a name on which an input insists.** `firm` is the second half of `firm_from`. The name `n` has no version of its own, no object or
+option defines it, and `library` says that the row's version is that of the library which has the name. glibc doesn't compare the libraries. -/
+theorem Loaded.weak_row (h : Loaded c moves) (versions_ : c.versioned = true) (close : Close c.bytes) (once : ((versions c.bytes).map (·.number)).Nodup)
+    (low : ∀ e ∈ c.view.versions, 2 ≤ e.1 ∧ e.1 < 2^15) {i : Nat} (inside : i < c.places.count) (open_ : (nameRow c.bytes i).place = 0) {s : SystemLink.View.Symbol}
+    (at_ : c.view.symbol c.bytes i = some s) {n : String} (weak : ¬Firm c s.version n) {x : Inputs} {r : Request}
+    (firm : ∃ k g, c.link.source.index[n]? = some k ∧ c.link.source.globals[k]? = some g ∧ g.name = n ∧ g.firm = true)
+    {q : SystemLink.Request} {inputs : List SystemLink.Input} {ch : Choosing} {es : List Entered} (chosen : q.Chooses inputs ch es) (script : n ∉ q.assigned)
+    (objects_ : ∀ a b lost, Entered.object a b lost ∈ es → ∀ o ∈ (a.summary lost).offers, o.name ≠ n)
+    (same : Agree (Answers n q.supplied) (libraries x) (es.filterMap Entered.library?)) (free : n ∉ q.supplied.supplied)
+    (leads : ∀ k, c.link.source.index[n]? = some k → LedTo c ch n k) (libs : c.link.source.libraries = ch.libraries)
+    (library : ∀ l j lib, ch.owner n = (.shared l j,false) → ch.libraries[l]? = some lib → ∀ v ∈ s.version, v.1 = letters lib.soname)
+    (plain : splitName (letters n) = (letters n,none)) (own : ownDefinition x (letters n) = none) :
+    asked x r [] (letters n) ≠ some ((nameRow c.bytes i).name,(nameRow c.bytes i).version) := by
+  intro asks
+  apply weak
+  obtain ⟨k,g,index,row,_,firm⟩ := firm
+  refine ⟨k,index,by rw [getElem!_def,row]; exact firm,?_⟩
+  have version := h.requested_version versions_ close once low inside open_ at_
+  have leads := leads k index
+  unfold asked at asks
+  rw [plain,own] at asks
+  dsimp only at asks
+  split at asks
+  · cases asks
+  rw [ite_eq_right (by simp)] at asks
+  split at asks
+  · cases asks
+  simp only [Option.some.injEq,Prod.mk.injEq] at asks
+  have asks := asks.2.trans version
+  unfold LedTo at leads
+  rcases supplied_same chosen script objects_ same free with ⟨none_,own_⟩ | ⟨o,lib,t,l,j,_,from_,at_l,own_,symbol⟩
+  · rw [none_] at asks
+    rw [own_] at leads
+    rw [leads]
+    cases v : s.version with
+    | none => rfl
+    | some w => rw [v] at asks; cases asks
+  · rw [from_] at asks
+    rw [own_] at leads
+    dsimp only at asks leads
+    have there : c.link.source.libraries[l]! = lib := by rw [libs,getElem!_def,at_l]
+    unfold Case.version
+    rw [leads]
+    dsimp only
+    rw [there]
+    have versions_ := symbol.version
+    rw [asks] at versions_
+    have library := library l j lib own_ at_l
+    cases v : s.version with
+    | none =>
+      rw [v] at versions_
+      cases u : lib.symbols[j]!.version with
+      | none => rfl
+      | some _ => rw [u] at versions_; cases versions_
+    | some w =>
+      rw [v] at versions_
+      obtain ⟨u,at_u,text⟩ := Option.map_eq_some_iff.mp versions_
+      rw [at_u,Option.map_some,← library w v]
+      exact congrArg some (Prod.ext rfl text)
 
 end Short

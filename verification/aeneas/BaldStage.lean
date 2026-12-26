@@ -1,6 +1,7 @@
 import OutputApplyTypes
 import LinkReferenceEquivalence
 import LinkReferenceMoved
+import LinkPreparedRows
 
 /-! The data that passes between the stages of a static x86-64 link by
 Bald, and what the reference has in the same place. The elements are the
@@ -127,10 +128,8 @@ structure SameSymbol (u : bald_input_types.ObjectFile (σ := σ)) (i : Nat) (x :
   value : x.st_value.val = s.value
   size : x.st_size.val = s.size
 
-/-- The RELA record at this place in the file. -/
-def SameRow (b : ByteArray) (r : bald_elf_abi.Rela) (p : Nat) : Prop :=
-  r.r_offset.val = number b p 8 ∧ r.r_info.val = number b (p+8) 8 ∧
-    r.r_addend.bv.toNat = number b (p+16) 8
+/-- The record as the reference decodes it. -/
+def record (r : bald_elf_abi.Rela) : LinkCrel.Record := ⟨r.r_offset.val,r.r_info.val / 2^32,r.r_info.val % 2^32,r.r_addend.bv.toNat⟩
 
 /-- Bald and the reference read the same sections, symbols and names. -/
 structure ReadsTables (u : Parsed σ) (b : ByteArray) (f : Relr.Elf.Objects.FileInfo) : Prop where
@@ -154,10 +153,9 @@ structure ReadsTables (u : Parsed σ) (b : ByteArray) (f : Relr.Elf.Objects.File
 
 /-- Bald and the reference read the same object. -/
 structure Reads (u : Parsed σ) (b : ByteArray) (f : Relr.Elf.Objects.FileInfo) : Prop extends ReadsTables u b f where
-  /-- The rows of loaded sections. The reference first expands CREL tables into
-  RELA records at the end of the file. -/
-  relocations : ∀ c g, StaticRelocations.expand b f = .ok (c,g) → ∀ s ∈ g.sections.toList,
-    s.flags &&& 2 ≠ 0 → s.flags &&& 0x800 = 0 → List.Forall₂ (SameRow c) (u.rows s.index) (rowOffsets g s)
+  /-- The rows of loaded sections, from tables in any of the three forms. The reference refuses a compressed section with rows. -/
+  relocations : ∀ s ∈ f.sections.toList, s.flags &&& 2 ≠ 0 → s.flags &&& 0x800 = 0 →
+    ∀ rs, Edited.rowsFor b f s = some rs → (u.rows s.index).map record = rs
 
 /-- How Bald looks a name up. The keys of the hash are random for each link,
 and the route picks one of 16 shards. -/

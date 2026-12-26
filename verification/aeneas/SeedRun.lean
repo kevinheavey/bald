@@ -20,13 +20,14 @@ private theorem bound {A B : Type} {x : Result A} {f : A → Result B} {y : B} (
 
 private theorem ok_same {α : Type} {x y : α} (h : (ok x : Result α) = ok y) : x = y := by simpa using h
 
-/-- What a file's strong reference puts into the list. It notes whether the file comes after the provider, and whether the scan comes back to it. -/
+/-- What a file's strong reference puts into the list. It notes whether the file comes after the provider, and whether the scan comes back to it.
+Bald then notes whether the file hides the reference. -/
 theorem reference_exact {a : Archives} {us : List (List Shelf)} {place : Object → Place} (s : Seated a us place) (b : Built a a.base)
     {start : List Object} {p : Object} {d : Demand} (plain : d.upgrade = false) {e : DrainRun.Name} {i : Std.Usize}
     (entry : a.entry d.ref.key = some e) (here : a.file i.val = some p) (out : p ∉ start)
     (alone : ∀ m o, a.base.pick e i = ok m → a.member (number m) = some o → chosen a p d = o)
     (clear : a.base.order.skip_backward = false ∨ ∃ q, bald_resolve_extract_queue.QueueEntry.reference_from a.base e i = ok q ∧ (q.after_provider = true → q.in_group = true)) :
-    ∃ q, bald_resolve_extract_queue.QueueEntry.reference_from a.base e i = ok q ∧ q.local = false ∧ Stands a start place ⟨p,d,q⟩ ∧
+    ∃ q, bald_resolve_extract_queue.QueueEntry.reference_from a.base e i = ok q ∧ (∀ l, l = false ∨ SeedNeeds.Unshared a.base e → Stands a start place ⟨p,d,{ q with «local» := l }⟩) ∧
       ((place (chosen a p d)).Lt (place p) → q.after_provider = true) ∧ ((q.after_provider = true → q.in_group = true) → (place p).unit ≤ (place (chosen a p d)).unit) := by
   obtain ⟨m,o,pick,place_,_,_⟩ := b.pick s entry here
   have chose := alone m o pick place_
@@ -69,7 +70,7 @@ theorem reference_exact {a : Archives} {us : List (List Shelf)} {place : Object 
     have := kept (decide_eq_true after)
     cases this
   let base : Entry := ⟨e,some m,m,false,false,false,false,false,false,false,false⟩
-  refine ⟨{base with after_provider := decide (i > j), in_group := g},?_,rfl,⟨.inr ⟨i,here⟩,plain,entry,rfl,⟨rfl,rfl⟩,⟨m,rfl,?_⟩,?_⟩,?_,?_⟩
+  refine ⟨{base with after_provider := decide (i > j), in_group := g},?_,fun l seen => ⟨.inr ⟨i,here⟩,plain,entry,rfl,seen,⟨rfl,rfl⟩,⟨m,rfl,?_⟩,?_⟩,?_,?_⟩
   · unfold bald_resolve_extract_queue.QueueEntry.reference_from
     refine (Straight.pass pick _).trans ((Straight.pass index _).trans ((Straight.pass group _).trans ?_))
     refine (Straight.pass (x := a.base.order) rfl _).trans ((Straight.pass open_ _).trans ?_)
@@ -109,7 +110,7 @@ theorem kept_exact {a : Archives} {t : Table} {start reg : List Object} {place :
   | nil => simp
   | @keep q qs ks run _ ih | @skip q qs ks run _ ih =>
     have st := seeds q (by simp)
-    obtain ⟨b,run',why⟩ := SeedNeeds.keeps_exact (at_.bytes _ q.entry st.entry) (st.plain.trans st.kind.symm) fun _ => st.kind
+    obtain ⟨b,run',why⟩ := SeedNeeds.keeps_exact (at_.bytes _ q.entry st.entry) (st.plain.trans st.kind.symm) (fun _ => st.kind) (fun h => (st.seen at_.toBuilt).resolve_left (by simpa [st.kind] using h))
     rw [run] at run'
     simp only [ok.injEq] at run'
     subst run'

@@ -154,6 +154,8 @@ private theorem ordinary_keeps {c : Context (σ := σ)} {u : Undefined (σ := σ
     peel ran with s1 e5
     peel ran with text e6
     peel ran with text1 e7
+    peel ran with text2 e7'
+    peel ran with text3 e7''
     cases act : u.action with
     | Fail =>
       simp only [act] at ran
@@ -283,8 +285,8 @@ private theorem hidden_run {it xs} (h : (core.iter.traits.iterator.IteratorVecIn
     rw [pushed push] at this
     simp at this ⊢; omega
 
-private theorem references_run {c : Context (σ := σ)} {limit lc all} {it} {xs : List Pending} (h : (core.iter.traits.iterator.IteratorVecIntoIter Pending).Yields it xs) :
-    ∀ {errors out : Errors} {w r last w' r'}, messages.references_loop c it lc limit errors w r last all = ok (out,w',r') →
+private theorem references_run {c : Context (σ := σ)} {limit lc b all} {it} {xs : List Pending} (h : (core.iter.traits.iterator.IteratorVecIntoIter Pending).Yields it xs) :
+    ∀ {errors out : Errors} {w r last w' r'}, messages.references_loop c it lc b limit errors w r last all = ok (out,w',r') →
       errors.val.length ≤ out.val.length ∧ ((∃ p ∈ xs, p.2.2.2 = 0#u8) → out.val ≠ []) := by
   induction h with
   | nil stop =>
@@ -319,6 +321,16 @@ private theorem references_run {c : Context (σ := σ)} {limit lc all} {it} {xs 
           peel round with nm d
           peel round with s2 e
           peel round with tx f
+          peel round with tx' f'
+          have here : tx'.2.1 = rest := by
+            split at f'
+            · peel f' with g1 q1
+              peel f' with o1 q2
+              peel f' with t2 q3
+              cases same f'; rfl
+            · cases same f'; rfl
+          obtain ⟨l2,it2,text1⟩ := tx'
+          obtain rfl : it2 = rest := here
           split at round
           · peel round with re b'
             peel round with v push
@@ -337,6 +349,16 @@ private theorem references_run {c : Context (σ := σ)} {limit lc all} {it} {xs 
         peel round with nm d
         peel round with s2 e
         peel round with tx f
+        peel round with tx' f'
+        have here : tx'.2.1 = rest := by
+          split at f'
+          · peel f' with g1 q1
+            peel f' with o1 q2
+            peel f' with t2 q3
+            cases same f'; rfl
+          · cases same f'; rfl
+        obtain ⟨l2,it2,text1⟩ := tx'
+        obtain rfl : it2 = rest := here
         split at round
         · peel round with re b'
           peel round with v push

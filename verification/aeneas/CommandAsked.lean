@@ -88,6 +88,7 @@ def asked (b : Bald σ) : Settings where
   ignored := b.link.args.ignore_unresolved.val.map CoreLink.named
   wraps := b.dynamic.args.wrap.val
   excluded := b.dynamic.args.exclude_libs.val
+  order := sorted b.layout.args.section_order
 
 /-! ## Lists -/
 
@@ -219,14 +220,14 @@ theorem settings_made {files : Files} {j : Job} {m : SystemLink.Machine} {o : Sy
 
 /-- Without -T, no script says where sections go. -/
 theorem read_none {files : Files} {js : List ScriptSource.Item} (inputs : ∀ j ∈ js, ∃ a, j = .input a) {wanted : SystemLink.Machine}
-    {dirs : List String} {root : String} {closed : Bool} {t : ScriptSource.State} {script : Option String}
-    (h : (ScriptSource.read wanted dirs root closed js : Snapshot _).run files = .ok (t,script)) : script = none := by
+    {dirs : List String} {root : String} {closed : Bool} {chroot : String} {t : ScriptSource.State} {script : Option String}
+    (h : (ScriptSource.read wanted dirs root closed js chroot : Snapshot _).run files = .ok (t,script)) : script = none := by
   unfold ScriptSource.read at h
   obtain ⟨⟨s,src⟩,loop,last⟩ := System.snap_ok.mp h
   cases last
   clear h
   have : src = #[] := by
-    generalize ({dirs,sysroot := root,wanted,closed} : ScriptSource.State) = start at loop
+    generalize ({dirs,sysroot := root,wanted,closed,chroot} : ScriptSource.State) = start at loop
     obtain ⟨acc,empty⟩ : ∃ acc : _root_.Array String, acc = #[] := ⟨_,rfl⟩
     rw [← empty] at loop ⊢
     induction js generalizing start acc with
@@ -411,7 +412,7 @@ theorem agrees (h : Carries t b) (plain : CommandPlain.Plain t) {j : Job} {more 
   have old := h.more
   have loose := loose_eq old.flavor
   obtain ⟨m,made⟩ := opened_made (by rw [job]; exact named) (by rw [job]; simp only [CommandPlain.finished,h.finish,finishing])
-    (by rw [job]; simp only [loose]; exact plain.2.2.2.2.1) (by rw [job]; simp only [loose]; exact plain.2.2.2.2.2.1) opened
+    (by rw [job]; simp only [loose]; exact plain.2.2.2.1) (by rw [job]; simp only [loose]; exact plain.2.2.2.2.1) opened
   obtain ⟨versions,patterns,rfl⟩ := settings_made (by rw [job]; exact old.flavor) whole.2 whole.1 made
   obtain rfl : m = .x86 := x86
   have stacked : b.link.z.execstack.isSome = true → j.stacked = true := fun is => by
@@ -423,7 +424,7 @@ theorem agrees (h : Carries t b) (plain : CommandPlain.Plain t) {j : Job} {more 
   clear opened informed made
   unfold Settings.Agrees Settings.conditions
   simp only [List.forall_mem_cons,loose]
-  refine ⟨?kind,?loader,?soname,?entry,?init,?fini,?undefined,?required,?paths,?tags',?now,?relro,?packed,?gnuHash,?sysvHash,?header,?identity,?gc,?exports,?visible,?binding,?data,?strict,?objects,?libraries,?stack,?page,?flags,?origin,?tags,?size,?features,?base,?copies,?weak,?calls,?multiple,?unique,?lone,?values,?aliases,?ignored,?wraps,?excluded,nofun⟩
+  refine ⟨?kind,?loader,?soname,?entry,?init,?fini,?undefined,?required,?paths,?tags',?now,?relro,?packed,?gnuHash,?sysvHash,?header,?identity,?gc,?exports,?visible,?binding,?data,?strict,?objects,?libraries,?stack,?page,?flags,?origin,?tags,?size,?features,?base,?copies,?weak,?calls,?multiple,?unique,?lone,?values,?aliases,?ignored,?wraps,?excluded,?order,nofun⟩
   case kind =>
     rcases kinds h with ⟨_,a,_,k⟩ | ⟨_,a,_,⟨k,_⟩ | k⟩ | ⟨_,a,_,k | ⟨k,_⟩⟩ <;> rw [a,k] <;> rfl
   case loader =>
@@ -543,7 +544,7 @@ theorem agrees (h : Carries t b) (plain : CommandPlain.Plain t) {j : Job} {more 
   case base => simp only [asked,old.base,beq_self_eq_true]
   case copies => simp only [asked,h.switches.2.2.1,Bool.not_not,beq_self_eq_true]
   case weak => simp only [asked,old.weak,beq_self_eq_true]
-  case calls => simp only [asked,old.retpoline,plain.2.2.2.1,beq_self_eq_true]
+  case calls => simp only [asked,old.retpoline,beq_self_eq_true]
   case multiple =>
     simp only [asked,old.multiple,old.quiet]
     cases b.common.args.no_warnings <;> cases t.job.loading.multiple <;> rfl
@@ -588,6 +589,7 @@ theorem agrees (h : Carries t b) (plain : CommandPlain.Plain t) {j : Job} {more 
       · rename_i no; exact absurd x.isValidUTF8 no
     rw [this,List.map_id]
     exact alike_refl _
+  case order => simp only [asked,old.sections,beq_self_eq_true]
   case excluded => simp only [asked,CommandPlain.finished,h.finish,finishing]; exact alike_refl _
 
 end same
@@ -619,12 +621,12 @@ theorem reads (d : Driver σ) {files : Files} {args : List String} {j : Job} (ha
     ∃ s, Read d files args s ∧ (Whole j → ∀ own, Settings.Asked files args own j.finish → s.Agrees own j.finish) := by
   obtain @⟨raw,u,expanded,_,accepted,_,_,_,_⟩ := hands
   obtain ⟨words,spelled⟩ := handled raw expanded
-  obtain ⟨many,size⟩ := sized.command raw expanded
+  obtain ⟨many,size,_⟩ := sized.command raw expanded
   have small := CommandClaim.each_small size
   obtain ⟨rust,texts⟩ := CommandClaim.command_texts (by scalar_tac) small
   obtain ⟨t,parsed,finished⟩ := BaldStageCommand.accepted_steps expanded spelled accepted
   have plain := CommandPlain.plain (CommandSpelled.covered spelled) parsed CommandPlain.start_plain
-  obtain ⟨⟨more,job⟩,_⟩ := CommandPlain.finish_job plain.2.2.2.2.2.2 finished
+  obtain ⟨⟨more,job⟩,_⟩ := CommandPlain.finish_job plain.2.2.2.2.2 finished
   obtain ⟨b,run,h,closed,_⟩ := BaldStageCommand.command spelled texts parsed (CommandClaim.spelled_short spelled many size) d.start
   have items := h.inputs.items
   rw [closed,show t.lib = false from CommandInputs.outside h.inputs closed] at items
@@ -650,17 +652,18 @@ theorem options_claim (d : Driver σ) {files : Files} {args : List String} {own 
   rw [dite_eq_left some_]
   exact congrArg some (some_.choose_spec.unique run)
 
-/-- What is left of the claim is `Handled` for every command that it is about. -/
-theorem options_whole (d : Driver σ) (all : ∀ files args j, Equivalence.Hands files args j → Handled files args) :
-    Settings.Claim (read d) fun files args => BaldStage.Sized files args ∧ Paged files args where
+/-- The claim, if `Handled` holds for every command that it is about and that meets `also`. `CommandComplete.settings_claim` proves this. -/
+theorem options_whole (d : Driver σ) {also : Files → List String → Prop}
+    (all : ∀ files args j, BaldStage.Sized files args → also files args → Equivalence.Hands files args j → Handled files args) :
+    Settings.Claim (read d) fun files args => BaldStage.Sized files args ∧ Paged files args ∧ also files args where
   sound files args own f s sized asks run := by
     obtain ⟨_,_,_,_,hands,_⟩ := id asks
-    obtain ⟨u,here,good⟩ := options_claim d asks sized.1 sized.2 (all _ _ _ hands)
+    obtain ⟨u,here,good⟩ := options_claim d asks sized.1 sized.2.1 (all _ _ _ sized.1 sized.2.2 hands)
     cases here.symm.trans run
     exact good
   complete files args p asks sized := by
     obtain ⟨hands,_,_,_,_⟩ := asks
-    obtain ⟨s,run,_⟩ := reads d hands sized.1 (all _ _ _ hands)
+    obtain ⟨s,run,_⟩ := reads d hands sized.1 (all _ _ _ sized.1 sized.2.2 hands)
     unfold read
     rw [dite_eq_left ⟨s,run⟩]
     rfl

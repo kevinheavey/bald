@@ -91,12 +91,13 @@ theorem Facts.public_local (h : Facts x b v) (private_ : ∀ k, x.tables.rowOf[k
 
 /-! ## The reader of the search theorems -/
 
-/-- The version records and version numbers that the file should have. -/
+/-- The version records and version numbers that the file should have. The symbol with the name of a version is no use of it: the version
+stays weak without another one. -/
 def Image.versions (x : Image) : LinkReference.Dynamic.Versions where
   imports := []
   exports := x.tables.rows.toList.map fun r => match r.version,r.tag with
     | some (l,n),_ => some ⟨letters n,false,some (letters x.plan.link.source.libraries[l]!.soname)⟩
-    | none,some (n,hidden) => if n.isEmpty then none else some ⟨letters n,hidden,none⟩
+    | none,some (n,hidden) => if n.isEmpty || r.source == .version then none else some ⟨letters n,hidden,none⟩
     | none,none => none
   nodes := x.plan.options.versions.nodes
   globals := if x.tables.versions.isEmpty then [] else

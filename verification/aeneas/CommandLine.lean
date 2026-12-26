@@ -97,7 +97,7 @@ theorem moved_carries {s t : State} {b : Bald σ} (h : Carries s b)
   · rw [job,linker,lifts]; exact h.loader
   · constructor <;> try rw [job]
     exacts [old.flavor,old.exports,old.tags,old.binds,old.unique,old.strict,old.undefined,old.multiple,old.commons,old.packs,old.marks,old.origin,old.relax,old.machine,old.root,old.paths,old.init,old.fini,old.audit,old.depaudit,old.filter,old.auxiliary,old.overlooked,old.required,
-      old.hash,old.packed,old.orphans,old.soname,old.dependencies,old.standard,old.nearby,old.report,
+      old.hash,old.packed,old.orphans,old.sections,old.soname,old.dependencies,old.standard,old.nearby,old.report,
       old.properties,old.retpoline,old.page,old.stack,old.base,old.quiet,old.fatal,old.shown,old.listed,old.lists,old.versions,old.definitions,old.assigned,old.data,old.leading.trans first.symm,came.trans old.left,old.weak,old.visible,old.stacked,old.lone,old.reports,old.traced,old.starts,old.settled]
 
 theorem section_only {w : String} {o} (h : (w,o) ∈ sections) :

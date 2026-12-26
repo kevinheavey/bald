@@ -8,12 +8,12 @@ namespace CommandPlain
 def tagKinds : List Nat := [0x6ffffefc,0x6ffffefb,0x7fffffff,0x7ffffffd]
 
 /-- Only an entry option changes the start, and only `-z max-page-size` the page. No covered option
-changes the calls through the PLT, and none is `--noinhibit-exec` or `--chroot`. -/
+is `--noinhibit-exec` or `--chroot`. -/
 def Plain (s : State) : Prop :=
   (s.job.explicitEntry = false → s.job.options.start = defaults.job.options.start) ∧
   (s.job.given.contains "-z max-page-size" = false → s.job.loading.pageSize = 4096) ∧
   (∀ t ∈ s.job.loading.tags, t.1 ∈ tagKinds) ∧
-  s.job.loading.retpoline = false ∧ s.job.loading.globs = [] ∧
+  s.job.loading.globs = [] ∧
   s.job.loading.missing.force = false ∧ s.job.chroot = ""
 
 /-- More words change nothing here. -/
@@ -37,7 +37,7 @@ theorem plain_setting {o} {s : State} (h : Plain s) : Plain (applied o s) := by
 
 theorem plain_choice {c} {s t : State} (h : Plain s) (e : chose c s = .ok t) : Plain t := by
   unfold Plain at h
-  rcases c with _ | _ | _ | (_ | _ | _ | _ | _) | _ | (_ | _ | _) | _ | _ | _ | _ | _ | (_ | _ | _) | _ <;> cases e <;>
+  rcases c with _ | _ | _ | (_ | _ | _ | _ | _) | _ | (_ | _ | _) | _ | _ | _ | _ | _ | (_ | _ | _) | (_ | _ | _ | _ | _ | _) | _ <;> cases e <;>
     simp only [Plain,State.loading,State.link,State.undefined,State.missing,State.output',State.options,State.finishing] <;>
     exact h
 
@@ -223,7 +223,7 @@ theorem plain {ws : List String} (covered : Covered ws) : ∀ {s t : State}, par
     | page size => exact ⟨h.1,fun none_ => absurd ((given ⟨size,rfl⟩).symm.trans none_) (by simp),h.2.2⟩
     | switch o _ => cases o <;> exact h
     | feature f => cases f <;> exact h
-    | lone _ => simp only [told]; split <;> exact h
+    | lone _ | ignored _ => simp only [told]; split <;> exact h
     | _ => exact h
   | machine look _ ih =>
     intro s t e h
@@ -329,7 +329,7 @@ theorem plain {ws : List String} (covered : Covered ws) : ∀ {s t : State}, par
   | plugin _ ih => intro s t e h; rw [read_plugin] at e; exact ih e (note h _)
   | hint _ _ ih => intro s t e h; rw [read_hint] at e; exact ih e (note h _)
 
-theorem start_plain : Plain defaults := ⟨fun _ => rfl,fun _ => rfl,nofun,rfl,rfl,rfl,rfl⟩
+theorem start_plain : Plain defaults := ⟨fun _ => rfl,fun _ => rfl,nofun,rfl,rfl,rfl⟩
 
 /-- The kind of output after the last step. An executable for which the command names a dynamic linker uses it,
 unless the command has `-static`. A PIE without one relocates itself. -/
@@ -378,6 +378,21 @@ def rest (finish : LinkFinish.Options) (s : State) : LinkObjects.ResultOf State 
     return if s.job.given.contains "--static" then s else s.kind .dynamic
   return s
 
+/-- `--chroot` counts for the version script and the lists of names. -/
+def placed (s : State) : State := s.loading fun l => {l with
+  versionScript := l.versionScript.map (LinkReference.ScriptSource.below s.job.chroot)
+  lists := l.lists.map fun (path,just) => (LinkReference.ScriptSource.below s.job.chroot path,just)}
+
+theorem finish_placed {s t : State} (e : s.finish = .ok t) : ∃ o, s.job.finish.settle = .ok o ∧ rest o (placed s) = .ok t := by
+  unfold State.finish at e
+  split at e
+  · exact (invalid_not e).elim
+  cases settle : s.job.finish.settle with
+  | error _ => rw [settle] at e; cases e
+  | ok o =>
+    rw [settle] at e
+    exact ⟨o,rfl,e⟩
+
 /-- Without `--chroot` no path changes. -/
 theorem finish_plain {s t : State} (plain : s.job.chroot = "") (e : s.finish = .ok t) :
     ∃ o, s.job.finish.settle = .ok o ∧ rest o s = .ok t := by
@@ -386,28 +401,20 @@ theorem finish_plain {s t : State} (plain : s.job.chroot = "") (e : s.finish = .
     split
     · exact String.empty_append
     · rfl
-  have loaded : (s.loading fun l => {l with
-      versionScript := l.versionScript.map (LinkReference.ScriptSource.below s.job.chroot)
-      lists := l.lists.map fun (path,just) => (LinkReference.ScriptSource.below s.job.chroot path,just)}) = s := by
+  have loaded : placed s = s := by
+    unfold placed
     rw [plain,same]
     simp only [State.loading,State.link,Option.map_id]
     rw [show (fun x : String × Bool => (id x.1,x.2)) = id from rfl,List.map_id]
     rfl
-  unfold State.finish at e
-  cases settle : s.job.finish.settle with
-  | error _ => rw [settle] at e; cases e
-  | ok o =>
-    rw [settle] at e
-    refine ⟨o,rfl,?_⟩
-    rw [← loaded]
-    exact e
+  obtain ⟨o,settle,e⟩ := finish_placed e
+  rw [loaded] at e
+  exact ⟨o,settle,e⟩
 
-/-- The last step settles only these parts of the job. -/
-theorem finish_job {s t : State} (plain : s.job.chroot = "") (e : s.finish = .ok t) :
+theorem rest_job {s t : State} {o : LinkFinish.Options} (settle : s.job.finish.settle = .ok o) (e : rest o s = .ok t) :
     (∃ more, t.job = {s.job with
       kind := settled s, finish := finished s.job.finish, fixed := fixed s, loading := loose s, given := s.job.given ++ more}) ∧
     (s.job.finish.relocatable = true → s.job.kind = .executable) := by
-  obtain ⟨o,settle,e⟩ := finish_plain plain e
   unfold rest at e
   have o_eq : o = finished s.job.finish := by
     unfold LinkFinish.Options.settle at settle
@@ -468,6 +475,25 @@ theorem finish_job {s t : State} (plain : s.job.chroot = "") (e : s.finish = .ok
     first
       | exact (invalid_not e).elim
       | (cases e; exact ⟨⟨_,rfl⟩,by simp⟩)
+
+/-- The last step settles only these parts of the job. -/
+theorem finish_job {s t : State} (plain : s.job.chroot = "") (e : s.finish = .ok t) :
+    (∃ more, t.job = {s.job with
+      kind := settled s, finish := finished s.job.finish, fixed := fixed s, loading := loose s, given := s.job.given ++ more}) ∧
+    (s.job.finish.relocatable = true → s.job.kind = .executable) := by
+  obtain ⟨_,settle,e⟩ := finish_plain plain e
+  exact rest_job settle e
+
+/-- What the last step keeps, with `--chroot` too. -/
+theorem finish_kept {s t : State} (e : s.finish = .ok t) :
+    (∃ more, t.job.given = s.job.given ++ more) ∧ t.job.loading.definitions = s.job.loading.definitions := by
+  obtain ⟨_,settle,e⟩ := finish_placed e
+  obtain ⟨⟨more,job⟩,_⟩ := rest_job (s := placed s) settle e
+  refine ⟨⟨more,by rw [job]; rfl⟩,?_⟩
+  rw [job]
+  show (loose (placed s)).definitions = (placed s).job.loading.definitions
+  unfold loose
+  repeat' (first | rfl | split | dsimp only)
 
 #print axioms plain
 #print axioms finish_job

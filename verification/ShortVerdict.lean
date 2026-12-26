@@ -48,7 +48,7 @@ def verdict (files : Name → Option ByteArray) (words : List String) (b : ByteA
   require (gs.all fun g => g.all fun p => p.all fun m => num m.1.bytes 16 2 != 3) "a library"
   let y ← SystemLink.prepare o (← inputs gs)
   -- Archive members have a fixed order here, too, as if the command named them. Nobody has to know then which files are members.
-  let p : Selection := ⟨y.plan.options,y.plan.link,y.plan.atoms,.ofList (List.range y.plan.link.source.files.size)⟩
+  let p : Selection := ⟨y.plan.options,y.plan.link,y.plan.atoms,.ofList (List.range y.plan.link.source.files.size),[]⟩
   let w := found (← (SystemLink.Compare.run (SystemLink.Compare.unloaded y b) b {}).mapError ("no places found: " ++ ·)) p
   let f ← File.open b w.startup
   let k : Case := ⟨p.grown [],w,f⟩

@@ -437,7 +437,8 @@ theorem fresh_claims (c : cursor.Cursor) (n a : Std.U64) (valid : c.next ≤ c.e
   simp only at next low dvd
   refine ⟨Nat.dvd_of_mod_eq_zero (by simpa [Mir.Request.a,Nat.max_comm] using dvd),?_,within,low,by simp only; omega⟩
   rw [next,stop]
-  exact .fresh s _ before after ⟨c.next.val,c.end.val⟩ is ⟨low,by simp only; omega⟩ (Nat.le_add_right _ _)
+  exact .fresh s _ before after ⟨c.next.val,c.end.val⟩ _ is ⟨low,by simp only; omega⟩ ⟨by simp only; omega,Nat.le_refl _⟩
+    (.inr (Nat.le_refl _))
 
 #print axioms given
 #print axioms taken

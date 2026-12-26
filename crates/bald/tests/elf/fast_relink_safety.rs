@@ -253,6 +253,54 @@ fn archives_returning_to_earlier_contents_relink() {
     }
 }
 
+/// Two members of one name, date and size: each keeps its own symbols when
+/// they trade places, or when the code of one changes.
+#[test]
+fn members_of_one_name_keep_apart() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let mut member = |value: u8, own: &str| {
+        let source = format!(
+            ".weak pick\n.globl {own}\n.section .text.pick,\"ax\"\npick: movl ${value}, %eax\n ret\n\
+             .section .text.{own},\"ax\"\n{own}: movl ${}, %eax\n ret\n",
+            16 * value
+        );
+        std::fs::read(t.object("util.s", &source)).unwrap()
+    };
+    let (a, b, changed) = (member(1, "own_a"), member(2, "own_b"), member(3, "own_b"));
+    assert!(a.len() == b.len() && b.len() == changed.len());
+    t.objects.clear();
+    t.add_source(
+        "start.s",
+        ".globl _start\n_start: call pick\n movl %eax, %edi\n call own_a\n addl %eax, %edi\n call own_b\n \
+         addl %eax, %edi\n movl $60, %eax\n syscall\n",
+    );
+    let archive = t.path("libutil.a");
+    t.objects.push(archive.clone());
+    let files = [t.path("1"), t.path("2")].map(|folder| {
+        std::fs::create_dir(&folder).unwrap();
+        folder.join("util.o")
+    });
+    for incremental in [false, true] {
+        let args = ["--no-fork", "--stats", if incremental { "--incremental" } else { "--no-incremental" }];
+        for (first, second, exit) in
+            [(&a, &b, 49), (&b, &a, 50), (&a, &b, 49), (&a, &changed, 65), (&changed, &a, 67), (&b, &a, 50)]
+        {
+            std::fs::write(&files[0], first).unwrap();
+            std::fs::write(&files[1], second).unwrap();
+            let _ = std::fs::remove_file(&archive);
+            Command::new("ar").arg("qcD").arg(&archive).args(&files).checked_output();
+            std::thread::sleep(std::time::Duration::from_millis(40));
+            let (exe, out) = t.link(&args);
+            assert!(out.status.success(), "{out:?}");
+            assert_eq!(run(&exe).status.code(), Some(exit), "{out:?}");
+            assert!(
+                std::fs::read(&exe).unwrap() == link_image(&t, "fresh", &args[2..], UNCACHED),
+                "{exit}: stale output"
+            );
+        }
+    }
+}
+
 #[test]
 fn symbol_list_file_edits_relink() {
     skip_unless!(x86_64_host());

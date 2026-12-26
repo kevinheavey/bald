@@ -17,6 +17,11 @@ Without an error, it then prints a line `unused C:theorem FILE FIRST LAST` for e
 theorem of these files that the named one uses neither directly nor through
 another one, with the lines of its declaration. With `#unused`, a file may also
 use only declarations of the files that it imports.
+
+`#returns "Gen" #models "f"` after that is about the translations `Gen` with models of foreign functions. A model can say that
+its function always fails, for one that no proved call reaches. If one reaches it after all, then a theorem about the caller
+that assumes that it returns says nothing. This prints `never FILE:THEOREM FUNCTION MODEL` for each theorem of the files whose
+statement mentions a function that fails on every path because of a model, and `partly` for one that can reach such a model.
 -/
 
 open Lean Elab Command
@@ -58,7 +63,367 @@ def forget (env : Environment) : Environment :=
   let env := Meta.sparseCasesOnCacheExt.setState (log := .unlogged) env {}
   Meta.auxLemmasExt.setState env {}
 
-syntax (name := checkFiles) "#check_files " str+ (" #unused " str*)? : command
+section Returns
+open Meta
+
+/-- The translations, the models by name, and for each constant that was looked at the model for which it always fails.
+A function that always panics by itself has the anonymous name. -/
+structure Known where
+  translated : NameSet
+  models : NameSet
+  seen : NameMap (Option Name) := {}
+
+abbrev M := StateT Known MetaM
+
+/-- The field of an instance that a method call names. -/
+def field? (e : Expr) : MetaM (Option Expr) := do
+  let e := e.headBeta
+  let get (struct : Expr) (i : Nat) (rest : Array Expr) : MetaM (Option Expr) := do
+    let s ← whnf struct
+    let .const c _ := s.getAppFn | return none
+    let some (.ctorInfo info) := (← getEnv).find? c | return none
+    let some value := s.getAppArgs[info.numParams + i]? | return none
+    return some (value.beta rest)
+  match e.getAppFn with
+  | .proj _ i s => get s i e.getAppArgs
+  | .const c _ =>
+    let some info ← getProjectionFnInfo? c | return none
+    let args := e.getAppArgs
+    let some s := args[info.numParams]? | return none
+    get s info.i (args.extract (info.numParams + 1) args.size)
+  | _ => return none
+
+/-- The first model among the reasons, if there is one for each branch. -/
+def every (found : Array (Option Name)) : Option Name :=
+  if found.isEmpty || found.any (·.isNone) then none else
+    some ((found.filterMap id |>.find? (!·.isAnonymous)).getD .anonymous)
+
+mutual
+/-- Why this computation never returns a value. -/
+partial def fails (e : Expr) : M (Option Name) := do
+  let e := e.consumeMData.headBeta
+  match e with
+  | .lam .. => lambdaTelescope e fun _ b => fails b
+  | .letE _ _ v b _ => fails (b.instantiate1 v)
+  | _ =>
+  let args := e.getAppArgs
+  let at_ (i : Nat) : M (Option Name) := match args[i]? with
+    | some a => fails a
+    | none => return none
+  if let .const c _ := e.getAppFn then
+    match c with
+    | `Aeneas.Std.Result.fail | `Aeneas.Std.Result.div => return some .anonymous
+    | `Bind.bind => return (← at_ 4) <|> (← at_ 5)
+    | `Aeneas.Std.bind => return (← at_ 2) <|> (← at_ 3)
+    | `Aeneas.Std.uncurry => return ← at_ 3
+    | `Aeneas.Std.loop => return ← at_ 2
+    | `ite | `dite => return every #[← at_ 3,← at_ 4]
+    | _ => pure ()
+    if let some m ← matchMatcherApp? e (alsoCasesOn := true) then
+      return every (← m.alts.mapM fails)
+  if let some value ← field? e then return ← fails value
+  if let .const c _ := e.getAppFn then if (← get).translated.contains c then return ← never c
+  return none
+
+/-- The same for a function of a translation. -/
+partial def never (c : Name) : M (Option Name) := do
+  if let some known := (← get).seen.find? c then return known
+  modify fun s => { s with seen := s.seen.insert c none }
+  let some info := (← getEnv).find? c | return none
+  let some value := info.value? | return none
+  let value ← if value.getUsedConstants.any (`Lean.Order).isPrefixOf then
+      match ← getUnfoldEqnFor? c (nonRec := true) with
+      | some eqn => pure <| (← forallTelescope (← getConstInfo eqn).type fun xs t => do
+          let some (_,_,r) := t.eq? | return value
+          mkLambdaFVars xs r)
+      | none => pure value
+    else pure value
+  let mut why ← try fails value catch _ => pure none
+  if why.isSome && (← get).models.contains c then why := some c
+  modify fun s => { s with seen := s.seen.insert c why }
+  return why
+end
+
+/-- The constants of `home` that a statement rests on, through the definitions of the proofs. -/
+partial def mentions (env : Environment) (translated : NameSet) (home : NameSet) (type : Expr) : NameSet := Id.run do
+  let mut seen : NameSet := {}
+  let mut todo := type.getUsedConstants
+  while !todo.isEmpty do
+    let n := todo.back!
+    todo := todo.pop
+    if seen.contains n || !(translated.contains n || home.contains n) then continue
+    seen := seen.insert n
+    if translated.contains n then continue
+    match env.find? n with
+    | some (.inductInfo i) =>
+      todo := todo ++ i.type.getUsedConstants
+      for c in i.ctors do if let some info := env.find? c then todo := todo ++ info.type.getUsedConstants
+    | some (.defnInfo d) => todo := todo ++ d.type.getUsedConstants ++ d.value.getUsedConstants
+    | _ => pure ()
+  return seen
+
+/-- The models with which one of these functions can fail, on some path. This also follows the instances and closures that it hands on. -/
+partial def reached (env : Environment) (translated stop : NameSet) (from_ : Name) : NameSet := Id.run do
+  let mut seen : NameSet := {}
+  let mut found : NameSet := {}
+  let mut todo := #[from_]
+  while !todo.isEmpty do
+    let n := todo.back!
+    todo := todo.pop
+    if seen.contains n || !translated.contains n then continue
+    seen := seen.insert n
+    if stop.contains n then found := found.insert n else
+      if let some value := (env.find? n).bind (·.value?) then todo := todo ++ value.getUsedConstants
+  return found
+
+/-- Print the theorems of `proofs` that mention a function of `translated` which never returns because of one of these models. -/
+def reportReturns (translated : Array Name) (proofs : Array (Name × Name)) (items : Array String) : MetaM Unit := do
+  let env ← getEnv
+  let items := NameSet.ofArray (items.map String.toName)
+  -- The first part of a name is the namespace of the translated crate.
+  let models := translated.filter fun n => items.contains (n.components.drop 1 |>.foldl (· ++ ·) .anonymous)
+  let isTranslated := NameSet.ofArray translated
+  let mut known : Known := { translated := isTranslated, models := NameSet.ofArray models }
+  let mut bad : NameMap Name := {}
+  for n in translated do
+    if n.isInternalDetail || !(env.find? n matches some (.defnInfo _)) then continue
+    let (why, next) ← (never n).run known
+    known := next
+    if let some m := why then unless m.isAnonymous do bad := bad.insert n m
+  -- Nothing calls a hash function: the models of hash maps are lists.
+  let stop := NameSet.ofArray <| models.filter fun m => bad.contains m && !(m.toString.splitOn "Hash").length > 1 && !(m.toString.splitOn "Fmt").length > 1
+  let home := NameSet.ofArray (proofs.map (·.1))
+  for (n, file) in proofs do
+    let some (.thmInfo t) := env.find? n | continue
+    if n.isInternalDetail then continue
+    for f in mentions env isTranslated home t.type do
+      if let some m := bad.find? f then IO.println s!"never {file}:{privateToUserName n} {f} {m}"
+      else for m in reached env isTranslated stop f do IO.println s!"partly {file}:{privateToUserName n} {f} {m}"
+
+def libraries : List Name := [`Init,`Std,`Lean,`Mathlib,`Batteries,`Aeneas,`Aesop,`Qq]
+
+/-- What the size of a pointer decides. -/
+def platforms : List Name := [`System.Platform.numBits,`Aeneas.Std.Usize.max,`Aeneas.Std.Usize.numBits,`Aeneas.Std.UScalar.max]
+
+/-- Hypotheses that an example may keep, since Lean can neither prove nor refute them. A theorem that assumes nothing else counts as
+one without hypotheses. Each needs a reason here:
+- `Different` says that some types are not the same one, such as `Ehdr` and `Shdr`. They are declared separately, but Lean allows that two types with
+  equally many values are equal. The example needs it because its made-up `cast` reads bytes in a way that depends on the type.
+  Stream 121 replaces it after the next pin of Aeneas. -/
+def accepted : List Name := [`bald_dynamic.Different,`bald_input_parse.Sample.Different]
+
+/-- Whether values of this type carry proofs: then there may be none. -/
+def carries (env : Environment) (n : Name) : MetaM Bool := do
+  let some (.inductInfo i) := env.find? n | return false
+  let [c] := i.ctors | return false
+  forallTelescope (← getConstInfo c).type fun xs _ => xs.anyM fun x => do isProp (← inferType x)
+
+/-- Why a hypothesis is more than a run that returns, a range or a comparison of numbers: a word for each such part. -/
+partial def reasons (ours : Name → Bool) (type : Expr) : MetaM (Array String) := do
+  let type := type.consumeMData.headBeta
+  if type.isForall then return #["quantifier"]
+  let .const c _ := type.getAppFn | return #["other"]
+  let args := type.getAppArgs
+  let numbers := [`Nat,`Int,`Aeneas.Std.UScalar,`Aeneas.Std.IScalar,`Aeneas.Std.Usize]
+  let number (e : Expr) : MetaM Bool := do
+    let t ← whnfR (← inferType e)
+    return numbers.any (t.getAppFn.isConstOf ·)
+  match c, args with
+  | `And, #[a,b] => return (← reasons ours a) ++ (← reasons ours b)
+  | `Eq, #[_,a,b] =>
+    if a.isAppOf `Aeneas.Std.Result.ok || b.isAppOf `Aeneas.Std.Result.ok then return #[]
+    if ← number a then return #[]
+    return #["equation"]
+  | `Ne, #[_,a,_] => if ← number a then return #[] else return #["equation"]
+  | `Not, #[a] => reasons ours a
+  | `LT.lt, #[_,_,a,_] | `LE.le, #[_,_,a,_] | `GT.gt, #[_,_,a,_] | `GE.ge, #[_,_,a,_] =>
+    if ← number a then return #[] else return #["order"]
+  | `Exists, _ => return #["quantifier"]
+  | _, _ => return #[(if ours c then "own:" else "library:") ++ (privateToUserName c).toString]
+
+/-- Whether this says something only under a condition, also inside our own definitions and structures: `∀ x, P x → Q x`.
+A theorem that proves it may use another one under that condition only, which does not show that anything meets it. -/
+partial def conditional (ours : Name → Bool) (e : Expr) (depth : Nat := 8) : MetaM Bool := do
+  let depth + 1 := depth | return true
+  forallTelescope e fun xs e => do
+    for x in xs do
+      if (← x.fvarId!.getBinderInfo) != .instImplicit && (← isProp (← inferType x)) then return true
+    let e := e.consumeMData.headBeta
+    let .const c us := e.getAppFn | return false
+    let args := e.getAppArgs
+    if [`And,`Or,`Iff].contains c then return ← args.anyM (conditional ours · depth)
+    if c == `Exists then return ← lambdaTelescope args[1]! fun _ b => conditional ours b depth
+    unless ours c do return false
+    match (← getEnv).find? c with
+    | some (.defnInfo _) => match ← delta? e with
+      | some e => conditional ours e depth
+      | none => return false
+    | some (.inductInfo i) => i.ctors.anyM fun c => do
+      let type ← instantiateForall ((← getConstInfo c).instantiateTypeLevelParams us) (args.extract 0 i.numParams)
+      forallTelescope type fun xs _ => xs.anyM fun x => do
+        let type ← inferType x
+        return i.ctors.length > 1 || ((← isProp type) && (← conditional ours type depth))
+    | _ => return false
+
+/-- What a theorem assumes: `closed` without a hypothesis, `inner` if what it proves has a condition inside, and otherwise `open` with the reasons why its hypotheses could contradict
+each other. `shared` says that two of them are about one value. A value of a type of ours that carries proofs is a hypothesis too. -/
+def assumptions (ours : Name → Bool) (type : Expr) : MetaM (String × Array String × String) :=
+  forallTelescope type fun xs result => do
+    let env ← getEnv
+    let mut found := #[]
+    let mut count := 0
+    let mut about : Array Expr := #[]
+    let mut shared := false
+    for x in xs do
+      let type ← inferType x
+      let head := type.getForallBody.getAppFn.constName?.getD .anonymous
+      if ← isProp type then
+        -- Assuming that the platform has 64 bits is no hypothesis: nothing proves or refutes it.
+        if !type.hasFVar && type.getUsedConstants.any (platforms.contains ·) then continue
+        if type.isConst && accepted.contains type.constName! then continue
+        if (← x.fvarId!.getBinderInfo) == .instImplicit && !ours head then continue
+        count := count + 1
+        found := found ++ (← reasons ours type)
+        for y in xs do
+          if type.containsFVar y.fvarId! then
+            let t ← inferType y
+            if t.isForall || t.isSort || (← isProp t) || (← y.fvarId!.getBinderInfo) == .instImplicit then continue
+            if about.contains y then shared := true else about := about.push y
+      else if ours head then
+        if ← carries env head then
+          count := count + 1
+          found := found.push s!"data:{privateToUserName head}"
+    if shared then found := found.push "shared"
+    let inner ← if count == 0 then conditional ours result else pure false
+    let result := (result.getAppFn.constName?.map privateToUserName).getD .anonymous
+    return (if count == 0 then if inner then "inner" else "closed" else "open",found.toList.eraseDups.toArray,result.toString)
+
+/-- How many arguments of a theorem supply its hypotheses: all up to the last proposition. -/
+def supplied (c : Name) : MetaM Nat := do
+  let some info := (← getEnv).find? c | return 0
+  forallTelescope info.type fun xs _ => do
+    let mut last := 0
+    for h : i in [0:xs.size] do if ← isProp (← inferType xs[i]) then last := i + 1
+    return last
+
+/-- How many hypotheses each constant needs, those to look for, whether an expression has one of these, the expressions seen below which
+last variable, and the constants found. -/
+structure Applied where
+  needs : NameMap Nat := {}
+  wanted : NameSet := {}
+  has : Std.HashMap Expr Bool := {}
+  seen : Std.HashSet (Option FVarId × Expr) := {}
+  names : NameSet := {}
+
+abbrev AppliedM := StateRefT Applied MetaM
+
+partial def Applied.mentions (e : Expr) : AppliedM Bool := do
+  match e with
+  | .const c _ => return (← get).wanted.contains c
+  | .app .. | .lam .. | .forallE .. | .letE .. | .mdata .. | .proj .. =>
+    if let some known := (← get).has[e]? then return known
+    let found ← match e with
+      | .app f a => mentions f <||> mentions a
+      | .lam _ t b _ | .forallE _ t b _ => mentions t <||> mentions b
+      | .letE _ t v b _ => mentions t <||> mentions v <||> mentions b
+      | .mdata _ b | .proj _ _ b => mentions b
+      | _ => pure false
+    modify fun s => { s with has := s.has.insert e found }
+    return found
+  | _ => return false
+
+/-- Find the constants to which a proof hands all hypotheses, none of which rests on something that the proof itself assumes, as `h` in
+`fun h => ...`. `vars` are the variables around `e`, each with whether it is such an assumption. The theorem's own hypotheses are not, and
+neither is what the proof takes apart, as in `obtain ⟨x,h⟩ := there`, or has shown, as with `have`, unless that rests on an assumption. -/
+partial def applied (vars : Array (Expr × Bool)) (e : Expr) : AppliedM Unit := do
+  unless ← Applied.mentions e do return
+  let place := (if e.hasLooseBVars then vars.back?.map (·.1.fvarId!) else none,e)
+  if (← get).seen.contains place then return
+  modify fun s => { s with seen := s.seen.insert place }
+  let rests (e : Expr) : Bool := e.hasLooseBVars && (List.range vars.size).any fun i => vars[vars.size-1-i]!.2 && e.hasLooseBVar i
+  let take (c : Name) (args : Array Expr) : AppliedM Unit := do
+    let s ← get
+    if s.wanted.contains c && !s.names.contains c && (s.needs.find? c).getD 0 ≤ args.size && !args.any rests then
+      modify fun s => { s with names := s.names.insert c }
+  -- Go below binders. Something supplies the first `values.length`, and all of them if `taken` says whether that rests on an assumption.
+  let rec under (vars : Array (Expr × Bool)) (e : Expr) (values : List Bool) (taken : Option Bool) : AppliedM Unit := do
+    match e with
+    | .lam x t b i =>
+      let t := t.instantiateRev (vars.map (·.1))
+      withLocalDecl x i t fun y => do
+        let rest ← match values.head? <|> taken with
+          | some rest => pure rest
+          | none => if i == .instImplicit then pure false else isProp t
+        under (vars.push (y,rest)) b values.tail taken
+    | .mdata _ e => under vars e values taken
+    | _ => applied vars e
+  match e with
+  | .lam .. => under vars e [] none
+  | .letE x t v b _ =>
+    applied vars v
+    let all := vars.map (·.1)
+    withLetDecl x (t.instantiateRev all) (v.instantiateRev all) fun y => applied (vars.push (y,rests v)) b
+  | .mdata _ e | .proj _ _ e => applied vars e
+  | .const c _ => take c #[]
+  | .app .. =>
+    let args := e.getAppArgs
+    let f := e.getAppFn
+    if f.isLambda then
+      args.forM (applied vars)
+      return ← under vars f (args.toList.map rests) none
+    let mut single : Option Nat := none
+    if let .const c _ := f then
+      take c args
+      if let some m ← getMatcherInfo? c then
+        if m.numAlts == 1 then single := some m.getFirstAltPos
+      else if c.isStr && ["casesOn","rec","recOn"].contains c.getString! then
+        if let some (.inductInfo i) := (← getEnv).find? c.getPrefix then
+          if i.ctors.length == 1 && !i.isRec then
+            single := some (i.numParams + 1 + (if c.getString! == "rec" then 0 else i.numIndices + 1))
+      else if c == `Exists.elim then single := some 4
+    else applied vars f
+    for h : k in [0:args.size] do
+      if single == some k then under vars args[k] [] (some ((args.eraseIdx! k).any rests)) else applied vars args[k]
+  | _ => return
+
+/-- The constants among `used` that need no hypotheses, or that this theorem or definition hands all of them. -/
+def appliedBy (info : ConstantInfo) (used : Array Name) (needs : NameMap Nat) : MetaM (Array Name × NameMap Nat) := do
+  let mut needs := needs
+  for c in used do unless needs.contains c do needs := needs.insert c (← supplied c)
+  let wanted := used.filter fun c => (needs.find? c).getD 0 > 0
+  let some value := info.value? (allowOpaque := true) | return (used,needs)
+  let ((),found) ← (forallBoundedTelescope info.type info.type.getNumHeadForalls fun xs _ => do
+    applied #[] (value.beta xs) : AppliedM Unit).run { needs, wanted := NameSet.ofArray wanted }
+  return (used.filter fun c => (needs.find? c).getD 0 == 0 || found.names.contains c,needs)
+
+/-- One line for each theorem and definition of the proofs, for the graph of what rests on what: its name and file, `closed` or `open`
+for a theorem and `def` otherwise, the constants of the proofs that its proof or value uses, what it assumes and the predicate that it proves. -/
+def writeGraph (home : NameMap Name) (own : Array (Name × Name)) (path : String) : MetaM Unit := do
+  let env ← getEnv
+  let mut lines := #[]
+  let mut needs : NameMap Nat := {}
+  -- The modules of this repository have simple names, unlike nearly all of the libraries.
+  let source? (m : Name) : Option Name := home.find? m <|> do
+    let module := env.header.moduleNames[(← env.getModuleIdxFor? m)]!
+    if module.isAtomic && !libraries.contains module then some module else none
+  for (n, file) in own do
+    let some info := env.find? n | continue
+    let (kind,why,result) ← match info with
+      | .thmInfo t => assumptions (fun m => (source? m).isSome) t.type
+      | .defnInfo _ | .opaqueInfo _ => pure ("def",#[],"")
+      | _ => continue
+    let value := ((info.value? (allowOpaque := true)).map (·.getUsedConstants)).getD #[]
+    let used := value.filter fun m => m != n && (source? m).isSome
+    let (direct,known) ← appliedBy info used needs
+    needs := known
+    lines := lines.push <| "\t".intercalate [(privateToUserName n).toString,file.toString,kind,
+      " ".intercalate (used.toList.map fun m => s!"{(source? m).getD .anonymous}:{privateToUserName m}"),
+      " ".intercalate why.toList,result," ".intercalate (direct.toList.map fun m => s!"{(source? m).getD .anonymous}:{privateToUserName m}")]
+  IO.FS.writeFile path ("\n".intercalate lines.toList ++ "\n")
+
+end Returns
+
+syntax (name := checkFiles) "#check_files " str+ (" #unused " str*)? (" #returns " str+ " #models " str+)? (" #graph " str)? : command
 
 @[command_elab checkFiles]
 def elabCheckFiles : CommandElab := fun stx => do
@@ -115,5 +480,14 @@ def elabCheckFiles : CommandElab := fun stx => do
       | throwError "expected one theorem {spec}"
     for (m, first, last) in ← unusedBy env home own root do
       IO.println s!"unused {spec} {m} {first} {last}"
+  unless stx[3].isNone do
+    let generated := NameSet.ofArray ((strings stx[3][1]).map String.toName)
+    let mut translated := own.filterMap fun (n, file) => if generated.contains file then some n else none
+    for name in generated do
+      if let some i := env.getModuleIdx? name then translated := translated ++ env.header.moduleData[i]!.constNames
+    let proofs := own.filter fun (_, file) => !generated.contains file
+    liftTermElabM <| reportReturns translated proofs (strings stx[3][3])
+  if let some path := stx[4][1].isStrLit? then
+    liftTermElabM <| withTheReader Core.Context ({· with maxHeartbeats := 0}) <| writeGraph home own path
 
 end

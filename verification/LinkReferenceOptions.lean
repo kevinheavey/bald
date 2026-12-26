@@ -673,6 +673,8 @@ def Loading.hushed (l : Loading) : Loading := {l with multiple := true, missing 
 /-- Settle the output kind once every option has been read. A PIE
 without an interpreter has to relocate itself. -/
 def State.finish (s : State) : ResultOf State := do
+  -- An entry point for indirect branches cannot return through a thunk.
+  if s.job.loading.retpoline && s.job.loading.properties % 2 == 1 then invalid "-z ibt may not be used with -z retpolineplt"
   let finish ← s.job.finish.settle
   -- The last --chroot counts for all of these files.
   let below := ScriptSource.below s.job.chroot

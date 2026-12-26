@@ -10,7 +10,7 @@ from link_arch import cross_clang
 import link_arch_tools as arch
 from link_reference_phdr import SOURCE as PHDRS
 from link_reference_tls import START, compile_c, tls_header
-from link_reference_tools import assemble, execute, require, run, static_link, symbols
+from link_reference_tools import assemble, execute, require, run, symbols
 from link_reference_unwind import index
 from link_repair_cli import History
 
@@ -173,7 +173,7 @@ def cross(h):
 if __name__ == "__main__":
     ref = Path(sys.argv[1]).resolve(strict=True)
     with tempfile.TemporaryDirectory() as root, chdir(root):
-        history = History(ref, link=static_link(ref))
+        history = History(ref)
         for test in (selection, layout, declared, frames, cross):
             test(history)
         history.report("static images across three architectures")

@@ -239,7 +239,7 @@ include = ["bald_args_elf::_"]
 types = ["getrandom.error.Error"]
 functions = ["getrandom.fill"]
 cases = "BuildIdCases"
-modules = { Straight = [], BuildIdHex = ["gnu_hex", "lld_hex"], BuildIdStyle = ["replaced", "random", "resolved"] }
+modules = { Straight = [], BuildIdHex = ["gnu_hex", "lld_hex"], BuildIdStyle = ["replaced", "random_filled", "resolved"] }
 
 [args-diagnostics]
 roots = ["crate::terminal::ansi_name", "crate::color_mode_with_operands", "crate::ColorMode::parse", "crate::ColorMode::resolved", "crate::input_errors::finish", "crate::input_errors::finish_errors", "crate::input_errors::finish_rejected"]
