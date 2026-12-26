@@ -93,7 +93,7 @@ theorem replaced (before : Selection) (request : Request) (lld : Bool) :
       cases lld <;> split_ifs <;> refine ⟨_,by simp only [bind_ok,bind_tc_ok]; rfl,?_⟩ <;> simp_all [view]
 
 /-- A random ID is what the system filled in, or its error. -/
-theorem random (r : core.result.Result Unit getrandom.error.Error) (bytes : Slice Std.U8)
+theorem random_filled (r : core.result.Result Unit getrandom.error.Error) (bytes : Slice Std.U8)
     (filled : getrandom.fill (Array.to_slice (Array.repeat 16#usize 0#u8)) = ok (r,bytes)) :
     Selection.resolve (σ := σ) .Random = ok (match r with
       | .Ok _ => .Ok (some (.Uuid (Array.from_slice (Array.repeat 16#usize 0#u8) bytes)))
@@ -115,6 +115,6 @@ theorem resolved (s : Selection) (other : s ≠ .Random) : s.resolve = ok (match
   cases s <;> first | rfl | exact absurd rfl other
 
 #print axioms replaced
-#print axioms random
+#print axioms random_filled
 #print axioms resolved
 end bald_args_build_id
