@@ -1,5 +1,6 @@
 //! Output sections of one name in links where many names have several classes.
 use bald_gnu_section_policy::array_type;
+use bald_layout_default_names::named_by_default_script;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_script_types::OutSecs;
 use bald_layout_section_init::{compatible, default_statement, same_class};
@@ -73,14 +74,17 @@ impl Repeated {
         (name, flags, sh_type): (&[u8], u64, u32),
         default: bool,
     ) -> Option<OutputSectionId> {
-        if outputs.append_descriptions || outputs.secs.len() < Self::MANY {
+        // An INSERT script's sections are all as `default`, and may stand beside
+        // those of the default script.
+        let inserted = outputs.append_descriptions;
+        if outputs.secs.len() < Self::MANY || inserted && named_by_default_script(name) {
             return None;
         }
         let first = &outputs.secs[*outputs.by_name.get(name)?];
         let sh_type = array_type(name, sh_type);
         if first.script_index().is_some()
             || compatible(first.flags, first.sh_type, flags, sh_type)
-            || default && default_statement(name)
+            || (default || inserted) && default_statement(name)
         {
             return None;
         }
