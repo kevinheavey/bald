@@ -161,28 +161,6 @@ impl Folds {
             .sum();
     }
 
-    /// The atoms that share their bytes: the folded ones and those that
-    /// stand for them.
-    pub fn sharing(&self, par: &bald_par::Par) -> Sharing<'_> {
-        if self.is_empty() {
-            return Sharing { starts: &[], atoms: Vec::new() };
-        }
-        let atoms: Vec<AtomicU64> =
-            par.iter(&self.folded).with_min_len(RUN / 64).map(|word| AtomicU64::new(word.load(Relaxed))).collect();
-        par.into_iter(0..self.objects()).for_each(|object| {
-            for (_, representative) in self.of_object(object) {
-                if let Some(place) = place(&self.starts, representative) {
-                    let bit = 1 << (place % 64);
-                    // Many atoms fold into the same few.
-                    if atoms[place / 64].load(Relaxed) & bit == 0 {
-                        atoms[place / 64].fetch_or(bit, Relaxed);
-                    }
-                }
-            }
-        });
-        Sharing { starts: &self.starts, atoms }
-    }
-
     /// The number of objects with room for atoms.
     pub fn objects(&self) -> usize {
         self.starts.len().saturating_sub(1)
@@ -212,19 +190,6 @@ impl Folds {
     /// Every folded atom, in order, and its representative.
     pub fn iter(&self) -> impl Iterator<Item = (AtomId, AtomId)> + '_ {
         (0..self.objects()).flat_map(|object| self.of_object(object))
-    }
-}
-
-/// See [`Folds::sharing`].
-pub struct Sharing<'a> {
-    starts: &'a [u32],
-    atoms: Vec<AtomicU64>,
-}
-
-impl Sharing<'_> {
-    #[inline]
-    pub fn contains(&self, atom: AtomId) -> bool {
-        place(self.starts, atom).is_some_and(|place| self.atoms[place / 64].load(Relaxed) >> (place % 64) & 1 != 0)
     }
 }
 
@@ -299,13 +264,6 @@ mod tests {
                 same(&folds, &BTreeMap::new());
                 folds.extend_unique(par, &pairs);
                 same(&folds, &model);
-                let sharing = folds.sharing(par);
-                for (object, atoms) in ATOMS.into_iter().enumerate() {
-                    for atom in (0..atoms).map(|at| AtomId::from_indices_unchecked(object, at)) {
-                        let shares = model.contains_key(&atom) || model.values().any(|&to| to == atom);
-                        assert_eq!(sharing.contains(atom), shares);
-                    }
-                }
                 // Without room at first.
                 same(&pairs.iter().copied().collect(), &model);
                 let mut grown = Folds::default();

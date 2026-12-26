@@ -1,6 +1,6 @@
 use anyhow::{Context, Result};
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_macho_folds::Sharing;
+use bald_macho_folds::Folds;
 use bald_macho_name_map::NameMap;
 use rustc_hash::FxHashSet;
 
@@ -424,14 +424,12 @@ struct GotTail {
 }
 
 /// Apply every object's safe ARM64 linker optimization hints, after
-/// ordinary relocations, with the result of applying them one object after
-/// another. A hint rewrites instructions of one code atom, reading only
-/// those and the finished GOT, so a hint whose atom shares no output bytes
-/// can apply beside other objects' hints. A folded code atom is placed at
-/// its representative, where other objects' hints also write: hints in a
-/// `shared` atom (a folded atom or a representative) apply afterwards, in
-/// input order. Only GOT loads through `rebased_slots`, the slots holding
-/// an image address dyld merely slides, are relaxed.
+/// ordinary relocations. A hint rewrites instructions of one code atom,
+/// reading only those and the finished GOT. A folded atom is placed at its
+/// representative, whose own hints say the same of the same code: the folded
+/// one's are left out, so that no two objects' hints share bytes. Only GOT
+/// loads through `rebased_slots`, the slots holding an image address dyld
+/// merely slides, are relaxed.
 ///
 /// Only hints in atoms that the output holds from an offset in
 /// `inputs.within` on
@@ -444,35 +442,19 @@ pub unsafe fn apply_optimization_hints_arm64(
     view: bald_parallel_write::SharedMut<'_, u8>,
     inputs: &HintInputs<'_>,
     objects: &[MachoObject],
-    shared: &Sharing,
+    folds: &Folds,
 ) -> usize {
     use rayon::prelude::*;
-    let (applied, deferred): (Vec<usize>, Vec<Option<Deferred>>) = par
-        .iter(objects)
+    par.iter(objects)
         .enumerate()
         .map(|(oi, object)| {
-            // SAFETY: each object's hints here access only instructions
-            // inside its own placed code atoms that share no bytes, and
-            // GOT slots, which no hint writes.
+            // SAFETY: each object's hints access only instructions inside
+            // its own placed code atoms that share no bytes, and GOT
+            // slots, which no hint writes.
             let mut out = unsafe { ImageMut::from_shared(view) };
-            apply_object(&mut out, inputs, ObjectId::from_usize_unchecked(oi), object, shared)
+            apply_object(&mut out, inputs, ObjectId::from_usize_unchecked(oi), object, folds)
         })
-        .unzip();
-    let mut applied = applied.into_iter().sum();
-    // SAFETY: as above, now with no other hint being applied.
-    let out = &mut unsafe { ImageMut::from_shared(view) };
-    for (oi, deferred) in deferred.into_iter().enumerate() {
-        let Some(Deferred { code, hints }) = deferred else { continue };
-        let (oi, object) = (ObjectId::from_usize_unchecked(oi), &objects[oi]);
-        let mut last = None;
-        for index in hints {
-            let hint = &object.optimization_hints[index];
-            if let Some(section) = placed(&mut last, inputs, &code, oi, hint.args[0]) {
-                applied += usize::from(apply_hint(out, inputs, (hint.kind, hint.args), &section));
-            }
-        }
-    }
-    applied
+        .sum()
 }
 
 /// What every hint reads besides its own instructions.
@@ -482,12 +464,6 @@ pub struct HintInputs<'a> {
     pub rebased_slots: &'a FxHashSet<u64>,
     /// Where in the output the atoms whose hints apply start.
     pub within: std::ops::Range<u64>,
-}
-
-/// An object's hints in shared atoms, by index, in the order to apply them.
-struct Deferred {
-    code: Vec<(u64, u64, usize)>,
-    hints: Vec<usize>,
 }
 
 /// Whether the output holds some code of `object` in `inputs.within`.
@@ -502,20 +478,19 @@ fn any_within(inputs: &HintInputs, oi: ObjectId, object: &MachoObject) -> bool {
     })
 }
 
-/// Apply an object's hints in atoms no other atom shares bytes with, and
-/// return how many changed code and the rest, which `shared` atoms hold.
+/// Apply an object's hints but those in folded atoms, and return how many
+/// changed code.
 fn apply_object(
     out: &mut ImageMut<'_>,
     inputs: &HintInputs,
     oi: ObjectId,
     object: &MachoObject,
-    shared: &Sharing,
-) -> (usize, Option<Deferred>) {
+    folds: &Folds,
+) -> usize {
     if object.optimization_hints.is_empty() || !any_within(inputs, oi, object) {
-        return (0, None);
+        return 0;
     }
     let mut applied = 0usize;
-    let mut deferred = Vec::new();
     let code = code_ranges(object);
     let hints = &object.optimization_hints;
     // Redundant-page hints depend on their first ADRP surviving the other
@@ -532,13 +507,12 @@ fn apply_object(
         if !section.output.is_some_and(|(field, _)| inputs.within.contains(&field)) {
             continue;
         }
-        if shared.contains(AtomId::new(oi, section.section)) {
-            deferred.push(index);
+        if folds.contains_key(&AtomId::new(oi, section.section)) {
             continue;
         }
         applied += usize::from(apply_hint(out, inputs, (hint.kind, hint.args), &section));
     }
-    (applied, (!deferred.is_empty()).then_some(Deferred { code, hints: deferred }))
+    applied
 }
 
 /// Apply one hint, whose instructions must all be in `section`, in order;

@@ -2,6 +2,7 @@ use bald_binary_read::endian::{ByteOrder, Le};
 use bald_macho_atoms::{Folds, number_size};
 use bald_macho_ids::AtomId;
 use bald_macho_input::{MachoObject, MachoSection};
+use bald_macho_section_name::SectionName;
 use rustc_hash::FxHashMap;
 use std::collections::hash_map::Entry;
 
@@ -123,7 +124,9 @@ fn fold_impl<'a>(
         .collect();
     let mut folds = Folds::of_objects(par, objects.iter().map(|object| object.sections.len()));
     folds.extend_unique(par, &pairs);
-    if par.iter(objects).any(|object| object.sections.iter().any(|section| section.sectname == "__cfstring")) {
+    // Comparing two names of fixed width is one step.
+    const CFSTRING: SectionName = SectionName::literal("__cfstring");
+    if par.iter(objects).any(|object| object.sections.iter().any(|section| section.sectname == CFSTRING)) {
         fold_cfstrings(objects, &mut folds);
     }
     folds

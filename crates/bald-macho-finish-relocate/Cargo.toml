@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-macho-linkedit.workspace = true
 bald-macho-name-map.workspace = true
 bald-macho-known-addresses.workspace = true
 bald-macho-symbol-errors.workspace = true

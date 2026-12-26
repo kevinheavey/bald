@@ -14,7 +14,7 @@ fn selected_weak_body_cannot_fold_back_to_its_losing_copy() {
         // ICF chose the physically earlier losing copy; symbol resolution
         // chose the later strong body. Weak redirects must not create a cycle.
         let mut folds = Folds::from_iter([(winner, loser)]);
-        super::rehome_folds(&mut folds, live.as_ref(), &[(loser, winner)]);
+        bald_test_support_par::par(|par| super::rehome_folds(par, &mut folds, live.as_ref(), &[(loser, winner)]));
         assert!(!folds.contains_key(&winner));
         assert_eq!(folds.get(&loser), Some(&winner));
     }

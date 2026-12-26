@@ -406,6 +406,7 @@ pub fn weak_folds(par: &Par, objects: &[MachoObject], names: &NameTable, object_
 /// stripped atom) needs a live member to stand in for it, or every live
 /// member would be left without an address.
 pub fn rehome_folds(
+    par: &bald_par::Par,
     folds: &mut Folds,
     live: Option<&bald_macho_live_state::LiveSections>,
     weak_folds: &[(AtomId, AtomId)],
@@ -413,10 +414,12 @@ pub fn rehome_folds(
     let selected = |atom: AtomId| weak_folds.binary_search_by_key(&atom, |&(from, _)| from).is_err();
     let is_live = |atom: AtomId| live.is_none_or(|live| live.get(atom).unwrap_or(true)) && selected(atom);
     let mut classes: rustc_hash::FxHashMap<AtomId, Vec<AtomId>> = Default::default();
-    for (atom, representative) in folds.iter() {
-        if !is_live(representative) {
-            classes.entry(representative).or_default().push(atom);
-        }
+    let homeless: Vec<_> = (par.into_iter(0..folds.objects()))
+        .flat_map_iter(|object| folds.of_object(object))
+        .filter(|&(_, representative)| !is_live(representative))
+        .collect();
+    for (atom, representative) in homeless {
+        classes.entry(representative).or_default().push(atom);
     }
     for (representative, mut members) in classes {
         members.sort_unstable();

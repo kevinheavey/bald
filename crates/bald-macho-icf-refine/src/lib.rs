@@ -80,5 +80,7 @@ pub fn fold(par: &bald_par::Par, objects: &[MachoObject], candidates: Candidates
             folds.insert(atoms[i], atoms[representative as usize]);
         }
     }
+    // Hundreds of thousands of small vectors take one thread long to free.
+    par.spawn(move |_| drop(candidates));
     folds
 }

@@ -321,8 +321,11 @@ fn defined_symbols(
             (entries, absolute)
         })
         .unzip();
+    // The linker adds two names of its own.
+    let count: usize = entries.iter().map(Vec::len).sum();
+    let entries = bald_parallel_write::par_flatten_with_capacity(par, entries, count + 2);
     Definitions {
-        globals: NameMap::from_distinct(par, name_count, entries.concat()),
+        globals: NameMap::from_distinct(par, name_count, entries),
         weak: WeakNames(kinds),
         absolute: absolute.concat(),
         repeated: repeated.into_inner().then_some(per_object),

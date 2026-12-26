@@ -62,11 +62,12 @@ fn write_at(_: &std::fs::File, _: &[u8], _: u64) -> std::io::Result<()> {
 /// Images from which writing takes long enough to start it early.
 const LARGE: usize = 32 << 20;
 
-/// Where the whole pages of a large image's code end, if nothing but the load
-/// commands precedes it: relocations and optimization hints alone change what
-/// lies before. An image where a pointer lies there too is the caller's to
-/// tell apart.
-fn end_of_code(sections: &[OutSec], unwind: Option<&UnwindInput<'_>>, len: usize) -> Option<usize> {
+/// Where the whole pages end that relocations and optimization hints alone
+/// change in a large image: its code, if nothing but the load commands
+/// precedes it, and the sections after it, up to the first of unwind records
+/// or outside the code's segment. An image where a pointer lies there too is
+/// the caller's to tell apart.
+fn end_of_text(sections: &[OutSec], unwind: Option<&UnwindInput<'_>>, len: usize) -> Option<usize> {
     let text = sections.iter().find(|section| section.is_pure_text())?;
     let end = text.offset as usize + text.extent.allocated() as usize;
     let page = 1usize << bald_macho_types::CS_PAGE_SIZE_LOG2;
@@ -74,11 +75,28 @@ fn end_of_code(sections: &[OutSec], unwind: Option<&UnwindInput<'_>>, len: usize
         .iter()
         .any(|section| !section.zerofill && section.offset < text.offset && section.extent.allocated() != 0);
     let unwind_after = unwind.is_none_or(|unwind| sections[unwind.section.index()].offset as usize >= end);
+    let end = (sections.iter().enumerate())
+        .filter(|(_, section)| !section.zerofill && section.offset as usize >= end)
+        .filter(|&(index, section)| {
+            section.segname != text.segname
+                || section.is_section(bald_macho_types::SectionKind::EhFrame)
+                || unwind.is_some_and(|unwind| unwind.section.index() == index)
+        })
+        .map(|(_, section)| section.offset as usize)
+        .min()
+        .unwrap_or(end);
+    // Wide padding stays a hole in the file.
+    let contents = (sections.iter())
+        .filter(|section| !section.zerofill)
+        .map(|section| (u64::from(section.offset), section.extent.allocated()))
+        .chain([(0, u64::from(text.offset))]);
+    let hole = bald_macho_linkedit::padding_holes(contents.collect(), len as u64).first().map(|hole| hole.start);
+    let end = hole.map_or(end, |hole| end.min(hole as usize));
     (len >= LARGE && alone && unwind_after).then_some(end / page * page)
 }
 
-/// Write the rest of the code of an image that `relocate` wrote a part of,
-/// while `finish` runs on what follows the code and its offset. Without
+/// Write the rest of what `relocate` made final and wrote a part of, while
+/// `finish` runs on what follows and its offset. Without
 /// `written`, `finish` gets the whole image.
 pub fn write_code<T: Send>(
     par: &bald_par::Par,
@@ -88,7 +106,7 @@ pub fn write_code<T: Send>(
     input: &RelocateInput<'_>,
     finish: impl FnOnce(&bald_par::Par, &mut [u8], usize) -> T + Send,
 ) -> (Option<Written>, T) {
-    let end = end_of_code(input.sections, input.unwind.as_ref(), output.len());
+    let end = end_of_text(input.sections, input.unwind.as_ref(), output.len());
     let (Some((file, _)), Some(mut written), Some(end)) = (early, written, end) else {
         return (None, finish(par, output, 0));
     };
@@ -206,17 +224,12 @@ pub fn relocate(
         if known.is_none() {
             tls::check(par, &context, &jobs, arch)?;
         }
-        // A folded code atom is placed at its representative, where
-        // another object's hints also write.
         let hints = (optimize_hints && arch == Arch::Arm64).then(|| {
-            let shared = folds.sharing(par);
             let weak_slots: FxHashSet<u64> = (imports.local_got.iter())
                 .filter(|(name, _)| weak_defs.contains(name))
                 .map(|(_, &address)| address)
                 .collect();
-            let rebased_slots: FxHashSet<u64> =
-                (rebased_got.iter().copied()).filter(|address| !weak_slots.contains(address)).collect();
-            (shared, rebased_slots)
+            (rebased_got.iter().copied()).filter(|address| !weak_slots.contains(address)).collect::<FxHashSet<u64>>()
         });
         let start_of =
             |placement: Placement| sections[placement.out_sec.index()].offset as usize + placement.offset as usize;
@@ -253,20 +266,20 @@ pub fn relocate(
                 .filter(|&&(_, _, placement)| within.contains(&start_of(placement)))
                 .find_map_first(relocate_job);
             if failure.is_none()
-                && let Some((shared, rebased_slots)) = &hints
+                && let Some(rebased_slots) = &hints
             {
                 let within = within.start as u64..within.end as u64;
                 let inputs = HintInputs { out_secs: sections, placements, rebased_slots, within };
                 // SAFETY: these atoms are relocated, no other run has them,
                 // and the GOT is not relocated.
-                unsafe { apply_optimization_hints_arm64(par, view, &inputs, objects, shared) };
+                unsafe { apply_optimization_hints_arm64(par, view, &inputs, objects, folds) };
             }
             failure
         };
         let half = early.filter(|_| thunks.is_empty()).and_then(|(file, start)| {
             let page = 1usize << bald_macho_types::CS_PAGE_SIZE_LOG2;
             let end =
-                ((start + view.len()) / 2 / page * page).min(end_of_code(sections, input.unwind.as_ref(), view.len())?);
+                ((start + view.len()) / 2 / page * page).min(end_of_text(sections, input.unwind.as_ref(), view.len())?);
             (end > start).then_some((file, start..end))
         });
         let failure = match half {

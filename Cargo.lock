@@ -12843,6 +12843,7 @@ dependencies = [
  "bald-macho-types",
  "bald-par",
  "bald-rayon",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 
@@ -13481,6 +13482,7 @@ dependencies = [
  "bald-macho-ids",
  "bald-macho-input",
  "bald-macho-known-addresses",
+ "bald-macho-linkedit",
  "bald-macho-loh",
  "bald-macho-name-map",
  "bald-macho-names",
@@ -14491,6 +14493,7 @@ dependencies = [
  "bald-macho-atoms",
  "bald-macho-ids",
  "bald-macho-input",
+ "bald-macho-section-name",
  "bald-macho-section-renames",
  "bald-par",
  "bald-rayon",
@@ -15295,6 +15298,7 @@ dependencies = [
  "bald-macho-symbol-errors",
  "bald-macho-types",
  "bald-par",
+ "bald-parallel-write",
  "bald-rayon",
  "bald-symbol-pattern",
  "bald-test-support-par",

@@ -204,7 +204,7 @@ pub fn plan(
     }
     let folds_code = opts.icf.folds_code() && !folds.is_empty();
     if live.is_some() || !weak_folds.is_empty() {
-        bald_macho_coalesce::rehome_folds(&mut folds, live.as_ref(), &weak_folds);
+        bald_macho_coalesce::rehome_folds(par, &mut folds, live.as_ref(), &weak_folds);
         // ICF only shares storage for live atoms. A dead function must not
         // acquire its live representative's placement and exported names.
         // Weak-copy redirects are added below and retain their own policy.

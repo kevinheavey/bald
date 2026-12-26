@@ -35,14 +35,16 @@ fn check_foreign_references(
     tables: &[Vec<usize>],
 ) -> Result<()> {
     use rayon::prelude::*;
-    let mut globals = rustc_hash::FxHashSet::default();
-    for (object, tables) in objects.iter().zip(tables).filter(|(_, tables)| !tables.is_empty()) {
-        for (symbol, section) in object.symbols.iter().zip(&object.sym_sect) {
-            if symbol.is_ext() && symbol.is_defined_sect() && tables.contains(&section.index()) {
-                globals.insert(object.sym_name(symbol));
-            }
-        }
-    }
+    let globals: rustc_hash::FxHashSet<&[u8]> = (par.iter(objects).zip(tables))
+        .filter(|(_, tables)| !tables.is_empty())
+        .flat_map_iter(|(object, tables)| {
+            (object.symbols.iter().zip(&object.sym_sect))
+                .filter(|(symbol, section)| {
+                    symbol.is_ext() && symbol.is_defined_sect() && tables.contains(&section.index())
+                })
+                .map(|(symbol, _)| object.sym_name(symbol))
+        })
+        .collect();
     if globals.is_empty() {
         return Ok(());
     }
