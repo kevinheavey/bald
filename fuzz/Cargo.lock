@@ -2080,7 +2080,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-image-dynamic"
-version = "23.1.0"
+version = "24.0.0"
 dependencies = [
  "bald-elf-replace-elf",
  "bald-elf-types",
@@ -2195,7 +2195,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-own"
-version = "25.1.0"
+version = "26.0.0"
 dependencies = [
  "bald-elf-replace-copies",
  "bald-elf-replace-elf",
@@ -2233,7 +2233,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-plan-definitions"
-version = "11.1.0"
+version = "12.0.0"
 dependencies = [
  "bald-elf-replace-copies",
  "bald-elf-replace-elf",
@@ -2354,7 +2354,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-tls"
-version = "18.1.0"
+version = "19.0.0"
 dependencies = [
  "bald-elf-replace-arch",
  "bald-elf-replace-elf",

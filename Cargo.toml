@@ -328,7 +328,7 @@ bald-elf-replace-churn = { path = "crates/bald-elf-replace-churn", version = "1.
 bald-elf-replace-complete = { path = "crates/bald-elf-replace-complete", version = "1.0.0" }
 bald-elf-replace-demand-order = { path = "crates/bald-elf-replace-demand-order", version = "1.0.0" }
 bald-elf-replace-scans = { path = "crates/bald-elf-replace-scans", version = "1.0.0" }
-bald-elf-replace-image-dynamic = { path = "crates/bald-elf-replace-image-dynamic", version = "23.1.0" }
+bald-elf-replace-image-dynamic = { path = "crates/bald-elf-replace-image-dynamic", version = "24.0.0" }
 bald-elf-replace-imports-kept = { path = "crates/bald-elf-replace-imports-kept", version = "1.0.0" }
 bald-elf-replace-imports-naming = { path = "crates/bald-elf-replace-imports-naming", version = "1.0.0" }
 bald-elf-replace-inputs-tables = { path = "crates/bald-elf-replace-inputs-tables", version = "2.0.0" }
@@ -355,7 +355,7 @@ bald-elf-replace-index = { path = "crates/bald-elf-replace-index", version = "4.
 bald-elf-replace-inputs = { path = "crates/bald-elf-replace-inputs", version = "2.0.0" }
 bald-elf-replace-kept = { path = "crates/bald-elf-replace-kept", version = "3.0.0" }
 bald-elf-replace-places = { path = "crates/bald-elf-replace-places", version = "1.0.0" }
-bald-elf-replace-plan-definitions = { path = "crates/bald-elf-replace-plan-definitions", version = "11.1.0" }
+bald-elf-replace-plan-definitions = { path = "crates/bald-elf-replace-plan-definitions", version = "12.0.0" }
 bald-elf-replace-population = { path = "crates/bald-elf-replace-population", version = "1.0.0" }
 bald-elf-replace-resolve-kept = { path = "crates/bald-elf-replace-resolve-kept", version = "9.0.0" }
 bald-elf-replace-routes = { path = "crates/bald-elf-replace-routes", version = "5.0.0" }
@@ -379,7 +379,7 @@ bald-elf-replace-notes = { path = "crates/bald-elf-replace-notes", version = "24
 bald-elf-replace-object = { path = "crates/bald-elf-replace-object", version = "30.0.0" }
 bald-elf-replace-old = { path = "crates/bald-elf-replace-old", version = "8.0.0" }
 bald-elf-replace-others = { path = "crates/bald-elf-replace-others", version = "17.0.0" }
-bald-elf-replace-own = { path = "crates/bald-elf-replace-own", version = "25.1.0" }
+bald-elf-replace-own = { path = "crates/bald-elf-replace-own", version = "26.0.0" }
 bald-elf-replace-same-copies = { path = "crates/bald-elf-replace-same-copies", version = "2.0.0" }
 bald-elf-replace-state-words = { path = "crates/bald-elf-replace-state-words", version = "1.0.0" }
 bald-elf-replace-still-loaded = { path = "crates/bald-elf-replace-still-loaded", version = "1.0.0" }
@@ -425,7 +425,7 @@ bald-elf-replace-state = { path = "crates/bald-elf-replace-state", version = "14
 bald-elf-replace-symtab = { path = "crates/bald-elf-replace-symtab", version = "10.0.0" }
 bald-elf-replace-symtab-rows = { path = "crates/bald-elf-replace-symtab-rows", version = "1.0.0" }
 bald-elf-replace-tables = { path = "crates/bald-elf-replace-tables", version = "5.0.0" }
-bald-elf-replace-tls = { path = "crates/bald-elf-replace-tls", version = "18.1.0" }
+bald-elf-replace-tls = { path = "crates/bald-elf-replace-tls", version = "19.0.0" }
 bald-elf-replace-transfer = { path = "crates/bald-elf-replace-transfer", version = "8.0.0" }
 bald-elf-replace-unloaded = { path = "crates/bald-elf-replace-unloaded", version = "1.0.0" }
 bald-elf-replace-unprovided = { path = "crates/bald-elf-replace-unprovided", version = "1.0.0" }
