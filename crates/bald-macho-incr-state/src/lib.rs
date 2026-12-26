@@ -238,9 +238,19 @@ impl IncrState {
             }
         }
         let mut globals_sorted: Vec<&GlobalState> = self.globals.iter().collect();
-        globals_sorted.sort_unstable_by(|left, right| left.name.cmp(&right.name));
+        // A patch retains a long sorted run followed by the new definitions.
+        // The stable sort can merge that run without sorting it again.
+        let by_name = |left: &&GlobalState, right: &&GlobalState| left.name.cmp(&right.name);
+        globals_sorted.sort_by(by_name);
         let index_of: rustc_hash::FxHashMap<&str, u32> =
             (globals_sorted.iter().enumerate()).map(|(index, global)| (global.name.as_str(), index as u32)).collect();
+        if index_of.len() != globals_sorted.len() {
+            // Preserve the original tie order for colliding spellings. The
+            // index still names the last row of each equal run.
+            globals_sorted.clear();
+            globals_sorted.extend(&self.globals);
+            globals_sorted.sort_unstable_by(by_name);
+        }
         // How many objects refer to each global, and which each defines.
         let mut users = vec![0u32; globals_sorted.len()];
         let mut live_users = vec![0u32; globals_sorted.len()];
@@ -250,16 +260,46 @@ impl IncrState {
         // serialize their copies once, retaining just the per-object counts.
         let mut copies = vec![(0u32, 0u32); globals_sorted.len()];
         let mut weak_copies = Vec::new();
-        let mut held_counts = Vec::with_capacity(self.objects.len());
+        let mut imports_sorted: Vec<&ImportState> = self.imports.iter().collect();
+        imports_sorted.sort_unstable_by(|left, right| left.name.cmp(&right.name));
+        // Selector dependencies use numeric stub addresses, so their pseudo
+        // names never enter an object's ordinary import-reference table.
+        let mut import_of = rustc_hash::FxHashMap::with_capacity_and_hasher(imports_sorted.len(), Default::default());
+        for (index, import) in
+            imports_sorted.iter().enumerate().filter(|(_, i)| matches!(i.kind, ImportKind::Ordinary { .. }))
+        {
+            import_of.insert(import.name.as_str(), index as u32);
+        }
+        let mut import_users = vec![objc_slots::Users::default(); imports_sorted.len()];
+        // A reference may name both a global and an import. Record the
+        // indices while counting users, so even long Rust names need just
+        // one lookup in each table. Runs stay in the original input order.
+        let mut refs = Vec::new();
+        let mut import_refs = Vec::new();
+        let mut has_weak_import_refs = false;
+        let mut ranges = Vec::with_capacity(self.objects.len());
+        let mut starts = [0; 3];
         for object in &self.objects {
             for name in &object.refs {
+                let dead = object.dead_refs.binary_search(name).is_ok();
                 if let Some(&index) = index_of.get(name.as_str()) {
                     users[index as usize] += 1;
-                    live_users[index as usize] += u32::from(object.dead_refs.binary_search(name).is_err());
+                    live_users[index as usize] += u32::from(!dead);
+                    let common = if object.tentative.binary_search(name).is_ok() { TENTATIVE_REF } else { 0 };
+                    let flags = common | if dead { DEAD_REF } else { 0 };
+                    refs.extend_from_slice(&(index | flags).to_le_bytes());
+                }
+                if let Some(&index) = import_of.get(name.as_str()) {
+                    let weak = object.weak_refs.binary_search(name).is_ok();
+                    let counts = &mut import_users[index as usize];
+                    counts.live += u32::from(!dead);
+                    counts.strong += u32::from(!weak);
+                    has_weak_import_refs |= weak;
+                    let row = u64::from(index) | (u64::from(weak) << 32) | (u64::from(dead) << 33);
+                    import_refs.extend_from_slice(&row.to_le_bytes());
                 }
             }
             tentative.extend(object.tentative.iter().filter_map(|name| index_of.get(name.as_str())));
-            let start = weak_copies.len() / WEAK_COPY;
             for entry in (object.weak_copies.iter()).filter_map(|(name, hidden)| {
                 let index = *index_of.get(name.as_str())?;
                 let count = &mut copies[index as usize];
@@ -269,7 +309,9 @@ impl IncrState {
             }) {
                 weak_copies.extend_from_slice(&entry.to_le_bytes());
             }
-            held_counts.push(weak_copies.len() / WEAK_COPY - start);
+            let ends = [refs.len() / REF, import_refs.len() / IMPORT_REF, weak_copies.len() / WEAK_COPY];
+            ranges.push([0, 1, 2].map(|i| [starts[i] as u32, (ends[i] - starts[i]) as u32].map(u32::to_le_bytes)));
+            starts = ends;
         }
         let mut globals = Vec::with_capacity(self.globals.len() * GLOBAL);
         let mut has_lto_definitions = false;
@@ -286,26 +328,6 @@ impl IncrState {
             globals.extend_from_slice(&live_users[index].to_le_bytes());
             if let Some(list) = (global.definer).and_then(|object| defines.get_mut(object.index())) {
                 list.push(index as u32);
-            }
-        }
-        let mut imports_sorted: Vec<&ImportState> = self.imports.iter().collect();
-        imports_sorted.sort_unstable_by(|left, right| left.name.cmp(&right.name));
-        // Selector dependencies use numeric stub addresses, so their pseudo
-        // names never enter an object's ordinary import-reference table.
-        let mut import_of = rustc_hash::FxHashMap::with_capacity_and_hasher(imports_sorted.len(), Default::default());
-        for (index, import) in
-            imports_sorted.iter().enumerate().filter(|(_, i)| matches!(i.kind, ImportKind::Ordinary { .. }))
-        {
-            import_of.insert(import.name.as_str(), index as u32);
-        }
-        let mut import_users = vec![objc_slots::Users::default(); imports_sorted.len()];
-        for object in &self.objects {
-            for name in &object.refs {
-                if let Some(&index) = import_of.get(name.as_str()) {
-                    let counts = &mut import_users[index as usize];
-                    counts.live += u32::from(object.dead_refs.binary_search(name).is_err());
-                    counts.strong += u32::from(object.weak_refs.binary_search(name).is_err());
-                }
             }
         }
         let mut imports = Vec::with_capacity(self.imports.len() * IMPORT);
@@ -333,47 +355,19 @@ impl IncrState {
         let mut selectors = Vec::new();
         let mut objects = Vec::with_capacity(self.objects.len() * OBJECT);
         let mut atoms = Vec::new();
-        let mut refs = Vec::new();
         let mut defs = Vec::new();
-        let mut import_refs = Vec::new();
-        let mut has_weak_import_refs = false;
-        let mut copy_at = 0usize;
-        for ((object, defined), &copy_count) in self.objects.iter().zip(&defines).zip(&held_counts) {
+        for ((object, defined), [global, import, weak]) in self.objects.iter().zip(&defines).zip(&ranges) {
             objects.extend_from_slice(&name(&object.name));
             objects.extend_from_slice(&((atoms.len() / ATOM) as u32).to_le_bytes());
             objects.extend_from_slice(&(object.atoms.len() as u32).to_le_bytes());
-            let start = refs.len() / REF;
-            objects.extend_from_slice(&(start as u32).to_le_bytes());
-            for name in &object.refs {
-                let Some(&index) = index_of.get(name.as_str()) else { continue };
-                let dead = if object.dead_refs.binary_search(name).is_ok() { DEAD_REF } else { 0 };
-                let common = if object.tentative.binary_search(name).is_ok() { TENTATIVE_REF } else { 0 };
-                refs.extend_from_slice(&(index | dead | common).to_le_bytes());
-            }
-            objects.extend_from_slice(&((refs.len() / REF - start) as u32).to_le_bytes());
+            objects.extend_from_slice(global.as_flattened());
             objects.extend_from_slice(&((defs.len() / DEF) as u32).to_le_bytes());
             objects.extend_from_slice(&(defined.len() as u32).to_le_bytes());
             for index in defined {
                 defs.extend_from_slice(&index.to_le_bytes());
             }
-            let start = import_refs.len() / IMPORT_REF;
-            objects.extend_from_slice(&(start as u32).to_le_bytes());
-            for index in (object.refs.iter()).filter_map(|name| {
-                let index = *import_of.get(name.as_str())?;
-                let weak = object.weak_refs.binary_search(name).is_ok();
-                has_weak_import_refs |= weak;
-                Some(
-                    u64::from(index)
-                        | (u64::from(weak) << 32)
-                        | (u64::from(object.dead_refs.binary_search(name).is_ok()) << 33),
-                )
-            }) {
-                import_refs.extend_from_slice(&index.to_le_bytes());
-            }
-            objects.extend_from_slice(&((import_refs.len() / IMPORT_REF - start) as u32).to_le_bytes());
-            objects.extend_from_slice(&(copy_at as u32).to_le_bytes());
-            objects.extend_from_slice(&(copy_count as u32).to_le_bytes());
-            copy_at += copy_count;
+            objects.extend_from_slice(import.as_flattened());
+            objects.extend_from_slice(weak.as_flattened());
             objects.extend_from_slice(&((selectors.len() / selector_refs::WIDTH) as u32).to_le_bytes());
             objects.extend_from_slice(&(object.selector_refs.len() as u32).to_le_bytes());
             selectors.extend_from_slice(object.selector_refs.encoded());

@@ -140,6 +140,51 @@ fn reference_runs_keep_legacy_bytes_order_duplicates_and_weak_flags() {
 }
 
 #[test]
+fn colliding_spellings_keep_the_original_definition_order_and_last_reference() {
+    let globals =
+        (0..100).map(|addr| GlobalState { name: format!("_g{}", addr % 7), addr, definer: None, flags: 0 }).collect();
+    let state = IncrState { globals, objects: vec![object("user.o", &["_g1"], &[])], ..fixture::state([2; 16]) };
+    let mut before: Vec<_> = state.globals.iter().collect();
+    before.sort_unstable_by(|left, right| left.name.cmp(&right.name));
+    let encoded = bald_test_support_par::par(|par| state.encode(par));
+    let view = bald_test_support_par::par(|par| StateView::parse(par, &encoded)).unwrap();
+    for (index, definition) in before.iter().enumerate() {
+        assert_eq!(view.global_at(index).addr, definition.addr);
+    }
+    let last = before.iter().rposition(|definition| definition.name == "_g1").unwrap();
+    assert_eq!(view.refs(0).collect::<Vec<_>>(), [last]);
+}
+
+#[test]
+fn a_reference_to_both_a_global_and_an_import_keeps_both_sets_of_flags() {
+    let long = "_rust".repeat(80);
+    let mut both = object("both.o", &["_both", &long], &["_both"]);
+    both.dead_refs.push("_both".into());
+    both.tentative.push("_both".into());
+    both.weak_copies.push(("_both".into(), true));
+    let state = IncrState {
+        globals: [long.clone(), "_both".into()]
+            .into_iter()
+            .map(|name| GlobalState { name, addr: 9, definer: None, flags: 0 })
+            .collect(),
+        imports: vec![import("_both")],
+        objects: vec![both, object("empty.o", &[], &[]), object("live.o", &["_both"], &[])],
+        ..fixture::state([2; 16])
+    };
+    let encoded = bald_test_support_par::par(|par| state.encode(par));
+    let view = bald_test_support_par::par(|par| StateView::parse(par, &encoded)).unwrap();
+    let index = view.global_index("_both").unwrap();
+    assert_eq!(view.live_refs(0).collect::<Vec<_>>(), [view.global_index(&long).unwrap()]);
+    assert_eq!(view.dead_refs(0).collect::<Vec<_>>(), [index]);
+    assert_eq!(view.tentative(0).collect::<Vec<_>>(), [index]);
+    assert_eq!(view.weak_copies(0).collect::<Vec<_>>(), [(index, true)]);
+    assert_eq!(view.import_declarations(0).collect::<Vec<_>>(), [(0, true, false)]);
+    assert_eq!(view.import_declarations(2).collect::<Vec<_>>(), [(0, false, true)]);
+    assert_eq!((view.users(index), view.live_users(index)), (2, 1));
+    assert_eq!((view.import_users(0), view.strong_import_users(0)), (1, 1));
+}
+
+#[test]
 fn dead_declarations_keep_strength_without_counting_as_live_users() {
     let mut dead = object("dead.o", &["_hook"], &[]);
     dead.dead_refs.push("_hook".into());
