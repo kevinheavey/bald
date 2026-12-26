@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-macho-aliases.workspace = true
 rustc-hash.workspace = true
 
 [lints]

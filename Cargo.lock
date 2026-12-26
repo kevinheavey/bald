@@ -14179,6 +14179,7 @@ dependencies = [
 name = "bald-macho-incr-roots"
 version = "1.0.0"
 dependencies = [
+ "bald-macho-aliases",
  "rustc-hash",
 ]
 
