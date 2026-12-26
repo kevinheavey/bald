@@ -1,4 +1,4 @@
-use bald_macho_input::parse_bytes;
+use bald_macho_input::{MachoObject, parse_bytes};
 use bald_macho_rel::build_reusing;
 use bald_test_support_lld::{Flavor, reference_lld};
 use std::{fs, process::Command};
@@ -10,6 +10,14 @@ fn has_dsymutil() -> bool {
         eprintln!("skipping: dsymutil unavailable");
     }
     found
+}
+
+/// An input as a `-r` link reads it: other links leave out the relocations of
+/// debug information.
+fn input<'a>(name: &str, bytes: &'a [u8]) -> MachoObject<'a> {
+    let mut object = parse_bytes(name.into(), bytes).unwrap();
+    object.read_debug_relocations().unwrap();
+    object
 }
 
 fn compile(dir: &std::path::Path, name: &str, source: &str, assembly: bool, dwarf: u8) -> Vec<u8> {
@@ -54,11 +62,7 @@ fn check(dwarf: u8, mixed: bool) {
         true,
         dwarf,
     );
-    let mut objects = [
-        parse_bytes("a.o".into(), &a).unwrap(),
-        parse_bytes("b.o".into(), &b).unwrap(),
-        parse_bytes("code.o".into(), &code).unwrap(),
-    ];
+    let mut objects = [input("a.o", &a), input("b.o", &b), input("code.o", &code)];
     if mixed {
         for object in &mut objects {
             for section in &mut object.sections {
@@ -116,7 +120,7 @@ fn check(dwarf: u8, mixed: bool) {
     let dump = Command::new("llvm-dwarfdump").arg("--debug-info").arg(&partial).output().unwrap();
     let dump = String::from_utf8_lossy(&dump.stdout);
     assert!(dump.contains("one") && dump.contains("two"));
-    let mut again = [parse_bytes("partial.o".into(), &bytes).unwrap()];
+    let mut again = [input("partial.o", &bytes)];
     let bytes = bald_test_support_par::par(|par| {
         build_reusing(par, &mut again, (1, 0x000d0000, 0x000d0000), (false, 0), false, false, (false, 15), None, None)
     })
@@ -188,9 +192,8 @@ fn hidden_inline_static_has_one_storage_and_debug_location_after_repeated_partia
         })
         .unwrap()
     };
-    let first = build(&mut [parse_bytes("one.o".into(), &inputs[0]).unwrap()]);
-    let combined =
-        build(&mut [parse_bytes("first.o".into(), &first).unwrap(), parse_bytes("two.o".into(), &inputs[1]).unwrap()]);
+    let first = build(&mut [input("one.o", &inputs[0])]);
+    let combined = build(&mut [input("first.o", &first), input("two.o", &inputs[1])]);
     let object = parse_bytes("combined.o".into(), &combined).unwrap();
     let variable: Vec<_> = object
         .symbols
