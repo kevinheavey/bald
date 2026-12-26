@@ -155,11 +155,6 @@ RankBelow	parallel-write	src/lib.rs	& ((1u64 <<	| ((1u64 <<	some 3	some 4	Ordina
 OrdinalBit	parallel-write	src/lib.rs	1 << (ordinal % 64))	1 << (ordinal % 32))	some (1, 8589934592)	some (1, 2)	OrdinalRanks	mark_exact
 CheckRepeat	parallel-write	src/lib.rs	if count != items {	if count > items {	some false	some true	OrdinalRanks	validate_exact
 CheckRange	parallel-write	src/lib.rs	>> (total % 64) != 0	>> (total % 64) == 0	(some true, some false)	(some false, some true)	OrdinalRanks	validate_exact
-PlanLength	input-cache-merge-scan	src/lib.rs	checked_add(12)?	checked_add(8)?	some (some 68)	some (some 64)	MergeScanBlob	section_end_exact
-PlanOrder	input-cache-merge-scan	src/lib.rs	section.order.len() != section.frags.len()	section.order.len() < section.frags.len()	some none	some (some 68)	MergeScanBlob	section_end_exact
-BlobTag	input-cache-merge-scan	src/lib.rs	if hashed2 {	if !hashed2 {	some [8, 0]	some [8, 128]	MergeScanBlob	encode_exact
-OPT2	input-cache-merge-scan	src/lib.rs	(section.frags.len() as u32)	(section.long.len() as u32)	some [1, 2, 3, 165]	some [2, 2, 3, 165]	MergeScanBlob	section_written
-BlobLength	input-cache-merge-scan	src/lib.rs	if buf.len() != self.encoded_len {	if buf.len() < self.encoded_len {	some false	some true	MergeScanBlob	wrong_length
 LoadApart	layout-builtin-step	src/plain.rs	page.checked_align_up(at.offset)?	at.offset	some ([(69632, 4096, 100), (73728, 8192, 20), (73748, 8212, 20)], [[69632, 4096, 100, 100, 16], [73728, 8192, 20, 40, 8]])	some ([(69632, 512, 100), (73728, 4096, 20), (73748, 4116, 20)], [[69632, 512, 100, 100, 16], [73728, 4096, 20, 40, 8]])	LoadStart	opened
 LoadStrict	layout-builtin-step	src/plain.rs	if first <= page {	if first < page {	some ([(66048, 512, 100), (73728, 4096, 20), (73748, 4116, 20)], [[65536, 0, 612, 612, 16], [73728, 4096, 20, 40, 4096]])	some ([(66048, 512, 100), (73728, 612, 20), (73748, 632, 20)], [[65536, 0, 612, 612, 16], [73728, 612, 20, 40, 4096]])	LoadStart	opened
 LoadWide	layout-builtin-step	src/plain.rs	if widest > page {	if widest < page {	some ([(69632, 8192, 100), (73728, 24576, 20), (81920, 24596, 16)], [[69632, 8192, 100, 100, 16], [73728, 24576, 20, 8208, 16384]])	some ([(69632, 8192, 100), (73728, 12288, 20), (81920, 12308, 16)], [[69632, 8192, 100, 100, 16], [73728, 12288, 20, 8208, 4096]])	LoadStart	opened

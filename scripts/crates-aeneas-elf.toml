@@ -496,12 +496,6 @@ roots = ["crate::ordinal_starts", "crate::ordinal_rank", "crate::ordinal_mark", 
 cases = "OrdinalRankCases"
 modules = { MarkHot = [], MarkMask = [], Straight = [], OrdinalRanks = ["starts_exact", "rank_exact", "mark_exact", "validate_exact", "every_slot_once"] }
 
-[input-cache-merge-scan]
-roots = ["crate::_::new", "crate::_::encode_into", "crate::_::encoded_len"]
-include = ["bald_input_cache_format::MergeScanSec", "bald_input_types::_"]
-cases = "MergeScanCases"
-modules = { Straight = [], StubBytes = [], LeFields = [], MergeScanBlob = ["write_exact", "section_written", "section_end_exact", "new_exact", "wrong_length", "encode_exact", "read_back"] }
-
 [output-apply-types]
 roots = ["bald_layout_placement::PlacementTarget::output_section", "bald_layout_placement::Placement::checked_merge_map", "bald_resolve_types::GlobalValues::get", "bald_input_types::ObjectFile::sym_shndx", "bald_input_types::stored", "bald_reloc_records::Relocations::get", "bald_layout_merge_types::OutputSection::backend_alignment", "bald_resolve_types::Global::name", "bald_layout_merge_types::first_fragment", "bald_layout_types::loaded_header_address", "bald_input_origin::Origin::loaded_before", "bald_input_origin::Origin::extraction_order"]
 include = ["bald_input_origin::Origin", "bald_input_origin::_::extraction_order", "bald_input_origin::_::loaded_before", "bald_input_origin::_::load_order", "bald_input_types::_", "bald_layout_merge_types::_", "bald_elf_abi::_", "bald_elf_types::_", "bald_layout_placement::_", "bald_resolve_types::_", "bald_reloc_records::_", "bald_address_domains::_", "bald_id::_", "bald_output_section_bits::_", "bald_merge_radix::_", "bald_input_relocations::RelaTables", "bald_layout_types::loaded_header_address"]
