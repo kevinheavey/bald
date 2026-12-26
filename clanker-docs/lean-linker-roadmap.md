@@ -1787,6 +1787,10 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [DriverTraceOwesPair](../verification/DriverTraceOwesPair.lean) discharges the static replay’s trace obligation from the opened file and startup state. [DriverTraceOwesControl](../verification/DriverTraceOwesControl.lean) checks an unexpected SFrame row after adding a fifth header.
 
+[RowOrigin](../verification/aeneas/RowOrigin.lean) follows named bindings through both decodes. Surviving IDs still denote the same physical sections. COMMON and unwind records cannot supply them. [RowNames](../verification/aeneas/RowNames.lean) covers C names except LARGE_COMMON and numbered arrays including legacy spellings.
+
+[ArrangeInputs](../verification/aeneas/ArrangeInputs.lean) identifies the delivered GNU permutation using the first live bin, no script, well-formed priority suffixes, unique copied non-array parts and delivery evidence. [ArrangeArrays](../verification/aeneas/ArrangeArrays.lean) recovers all members of one constructor family from any survivor without a first lookup or copy premise. Keep numbered suffixes. Offsets and exact size still require agreed seats and no extra bytes or alignment padding from omitted inputs or tails, including empty aligned parts. Address and header correspondence remain separate.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
