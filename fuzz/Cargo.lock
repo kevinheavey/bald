@@ -4778,7 +4778,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-clone"
-version = "5.2.0"
+version = "5.3.0"
 dependencies = [
  "bald-atomic-write",
  "bald-memory-advice",
