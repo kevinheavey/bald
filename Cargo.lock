@@ -15358,12 +15358,12 @@ dependencies = [
  "bald-macho-ids",
  "bald-macho-input",
  "bald-macho-live-state",
- "bald-macho-name-map",
  "bald-macho-names",
  "bald-macho-sans-debug",
  "bald-macho-types",
  "bald-par",
  "bald-rayon",
+ "bald-test-support-par",
  "gimli",
  "rustc-hash",
 ]
