@@ -1628,7 +1628,7 @@ dependencies = [
 
 [[package]]
 name = "bald-cache-codec"
-version = "4.2.0"
+version = "5.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-binary-write",
@@ -19164,7 +19164,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-coff-symtab-table"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-par",
@@ -19190,7 +19190,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-comdat-select"
-version = "17.0.0"
+version = "18.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -20366,7 +20366,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-guid"
-version = "8.0.0"
+version = "9.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-cache-codec",
@@ -20874,7 +20874,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-incr-collected"
-version = "1.2.0"
+version = "2.0.0"
 dependencies = [
  "bald-cache-codec",
 ]
@@ -21028,7 +21028,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-incr-export-state"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "bald-cache-codec",
  "bald-coff",
@@ -21296,7 +21296,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-incr-ordered-state"
-version = "8.0.0"
+version = "9.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-bumpalloc",
@@ -21675,7 +21675,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-incr-roots"
-version = "6.0.0"
+version = "7.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-cache-codec",
@@ -21842,7 +21842,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-incr-suffix-order"
-version = "9.0.0"
+version = "10.0.0"
 dependencies = [
  "bald-cache-codec",
  "bald-coff-types",
@@ -21904,7 +21904,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-incr-synthetic"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "bald-cache-codec",
  "bald-pe-guard-proof",
@@ -22192,7 +22192,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-lto-policy"
-version = "16.0.0"
+version = "17.0.0"
 dependencies = [
  "anyhow",
  "bald-coff",
@@ -22322,7 +22322,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-option-files"
-version = "27.0.0"
+version = "28.0.0"
 dependencies = [
  "anyhow",
  "bald-coff",
@@ -22335,7 +22335,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-option-warnings"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "bald-args-pe",
  "bald-coff",
@@ -22356,7 +22356,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-pdb"
-version = "19.0.0"
+version = "20.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -22639,7 +22639,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-resources"
-version = "15.0.0"
+version = "16.0.0"
 dependencies = [
  "anyhow",
  "bald-args-pe",
@@ -23115,14 +23115,14 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-warning"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "bald-cache-codec",
 ]
 
 [[package]]
 name = "bald-pe-weak"
-version = "16.0.0"
+version = "17.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
