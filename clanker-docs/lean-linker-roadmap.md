@@ -124,7 +124,6 @@ Smaller points that no stream has listed:
 
 - In LLD mode, Bald reads `.eh_frame.*` as unwind records, LLD only `.eh_frame`. The name test is in `bald-input-types` and about ten other crates.
   Not examined: whether a link comes out wrong because of it.
-- `scripts/scan-assumptions.py` was corrected on 2026-12-26 and has not been run since on the 66 links with a C library.
 - `link_static_repair.py` tests `--repair` only with the freestanding stages of the Lean linker, not with those that it uses for such links now.
 - Two measured kinds of patches take 18% and 12% more instructions than before 30520dec74 and ef71eaedf8. Which of the two causes it is not tested.
   30520dec74 also corrects the order of constructors, so it can't just be taken back.
@@ -451,12 +450,42 @@ if no name is contested, and [LinkResolveReplay](../verification/LinkResolveRepl
 
   All its assumptions hold together for the second example ([tracked_pair](../verification/aeneas/TrackedPair.lean)), whose files are in one group.
   Its visits are all in a first pass, so it shows nothing about a group that is read again.
-- How many links of the survey meet all assumptions of `scan_loads` is not known. Tests that covered some of them, on 25 December 2026 in GNU mode,
-  found these failures among the 66 links with a C library, which are those that run `settle_in_scan_order`:
-  - In the six Rust links without a static C library, a group defines a name after its first provider (`group_shadows`). It is
-    empty in their first run of the scan and not in the last, which decides.
-  - `skip_backward` is set in the eight links that write a shared library. `scan_loads` no longer asks that it isn't: a reference that Bald
-    queues does not lead back, so it is never `blocked`. `members_exact` still asks it.
+- **GNU survey on 26 December 2026.** `python3 scripts/scan-assumptions.py --all` on 7e5a8c8cfe with the scanner changes here,
+  Debian 13, GCC 14.2, Clang 22.1.8 and rustc 1.99 for the survey. The instrumented build used Cargo's release profile
+  with optimization and LTO off. All 760 commands reached the GNU wrapper. The 214 freestanding links and the 480
+  freestanding links with archives had no scan. All 66 with libc ran the scan with `Mode::All`. The last scan of each
+  skipped no pass for a still unloaded target. No replay was skipped.
+
+  | Links with libc | Links | Loaded members | Passed the checks |
+  | --- | ---: | --- | ---: |
+  | GCC and Clang, C, dynamic executables and shared objects | 28 | No | 28 |
+  | G++ and Clang++, shared objects | 2 | No | 2 |
+  | Clang++, dynamic executables | 3 | No | 3 |
+  | G++, dynamic executables | 3 | No | 0 |
+  | Static and static PIE, C, C++ and Rust | 24 | Yes | 24 |
+  | Rust, dynamic executables and shared objects | 6 | Yes | 0 |
+
+  The checks passed for **57 of 66**. All 66 agreed on the members with the scan's final live flags and on both members and
+  order with a Python replay of `LinkResolve.look` and `remainder .gnu` from the dumped names, archive boundaries and ranks.
+  For instance GCC's static hello loaded 431 members and G++'s static throw loaded 653. The eight shared outputs can set
+  `skip_backward` because the scan checks the queued references themselves. The separate `members_exact` still restricts it.
+
+  - The checker had treated a library's `StrongDefinition` tracker event as a 3 in the table. GNU [seeding](../crates/bald-resolve-extract-seed-inputs/src/lib.rs)
+    uses `Weak` (1) for an unconditional library before the archive. `Exports.gives` requires that it provides the name,
+    so the survey models exports as weak definitions for extraction. This accounts for four Clang++ links. The hidden-reference
+    check now requires a zero shared byte even with a regular definition, for strong rows of **all** members and for local seeds.
+  - In all nine failures `At` fails at both ends. Conditional definitions can go to [shadows](../crates/bald-resolve-extract-seeds/src/activation.rs)
+    instead of the shared byte. In the default G++ link, `libgcc_s.so.1` is needed but 143 names including `__multi3` have
+    both bytes zero. No choice of positive definition strength fixes that.
+  - All six Rust links without static libc also have nonempty `group_shadows`, violate `Command.early` and have missing
+    entries in strong reference rows. In default Rust, member 284 offers `__udivti3` before library 371, and 43 unresolved
+    rows name exports of that library. [Member resolution](../crates/bald-resolve-extract-members/src/lib.rs) drops entries
+    hidden by shadows. The scan still loaded the same 15 members in order. Extending the proof to these links needs an account
+    of how conditional definitions become visible and suppress references.
+
+  This is evidence about the last completed scan. It assumes the dumped rows and ranks, the identification of retained libraries
+  by SONAME and DT_NEEDED, and ordinary unrenamed names without COMMON. It does not establish `Command.placed`, intermediate
+  table states or atomic reads, the translation, or agreement with an independent GNU ld run. `tracked_loads` remains conditional.
 - `scan_loads` needs no assumption that a name is uncontested: `Replay` says what `admits` and `after_provider` check, and
   [its proof](../verification/LinkResolveReplay.lean) shows that this is enough.
   The queue gives each reference its turn when the scan

@@ -1,18 +1,21 @@
 #!/usr/bin/env python3
-"""Count the survey's links that meet the assumptions of `tracked_loads`.
+"""Check observable assumptions of `tracked_loads` on the GNU survey.
 
 The theorem in verification/aeneas/GroupLinks.lean says that Bald's archive scan
 loads the members of the reference linker. This compiles Bald in a copy of the
 commit with code that writes down the table, the queue, the symbols and the
-tracker before the scan, and each load, and tests every assumption on them, for
+tracker before the scan, and each load. It checks the last completed scan for
 the links of verification/link_reference_covered.py in GNU mode. These tests are written by hand from the Lean text: they are evidence, not a proof.
-Not tested: that the ranks are those of the command (`Command.placed`), and that
-the bytes of the table are never read torn.
+Replay uses the same rows and ranks. It does not verify parsing, Command.placed,
+intermediate atomic states, or the translation. Inactive runs use the scan_loads
+route instead of tracked_loads, which requires Mode::All.
 """
 
 import argparse
+import ast
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
+from itertools import groupby
 import os
 from pathlib import Path
 import shutil
@@ -22,7 +25,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "verification"))
-from link_reference_covered import commands, FREE, HOSTED  # noqa: E402
+from link_reference_covered import commands, FREE, HOSTED, make_archives  # noqa: E402
 
 CRATES = {name: f"crates/bald-resolve-{name}/src/lib.rs" for name in (
     "extract-drain", "extract-chosen", "lazy-table", "scan-order", "map-walk")}
@@ -31,7 +34,15 @@ FIRST = "    wait_for_first_visits(lazy, chosen, queue, causes, live, &mut scan,
 NOTED = "        note_extracted(lazy, chosen, members, rename, &mut scan, visit, extracted);\n"
 SKIP = "    if !chosen.group_passes.allows(visit) && !script_growth {\n"
 END = "    pass_over(lazy, chosen, &mut scan.passed, u128::MAX);\n    Ok(())\n"
-START = r"""    let mut out = String::new();
+TURN = "    while let Some(turn) = scan.pending.pop() {\n"
+BOUNDS = r"""        if turn.0.group_pass().1 == u32::MAX || turn.1 == u32::MAX {
+            out.push_str("overflow\n");
+        }
+"""
+START = r"""    if let Ok(path) = std::env::var("SCAN_ASSUMPTIONS") {
+        std::fs::write(path + ".skips", "")?;
+    }
+    let mut out = String::new();
     {
         use bald_input_facts::member::LazySym;
         use std::fmt::Write;
@@ -91,15 +102,19 @@ LOADED = r"""        {
 SKIPPED = r"""        if !live[queue[position].target()]
             && let Ok(path) = std::env::var("SCAN_ASSUMPTIONS")
         {
-            std::fs::write(path + ".skips", "").unwrap();
+            std::fs::write(path + ".skips", "yes").unwrap();
         }
 """
 TELL = r"""    if let Ok(path) = std::env::var("SCAN_ASSUMPTIONS") {
         for input in 0..lazy.order().inputs() {
+            if live[input] {
+                out.push_str(&format!("selected\t{input}\n"));
+            }
             for entry in members(input).into_iter().flat_map(|(_, _, resolved)| resolved.iter().flatten()) {
                 out.push_str(&lazy.dump_entry(*entry).replacen("entry", "after", 1));
             }
         }
+        out.push_str(&format!("size\t{}\n", queue.len()));
         let files = std::mem::take(&mut chosen.dumped);
         std::fs::write(path, files + &out)?;
     }
@@ -235,6 +250,7 @@ impl ScanOrder {
 """
 CHOSEN_END = "        chosen\n    }\n    /// The regular input at `file` defines `entry`'s name strongly, including\n"
 EDITS = [
+    (CRATES["extract-drain"], TURN, TURN + BOUNDS),
     (CRATES["extract-drain"], FIRST, START + FIRST),
     (CRATES["extract-drain"], NOTED, NOTED + LOADED),
     (CRATES["extract-drain"], SKIP, SKIP + SKIPPED),
@@ -272,8 +288,11 @@ def build(tree, target):
 
 def value(text):
     """What Rust's Debug wrote, as Python."""
-    text = text.replace("Some(", "(").replace("None", "None")
-    return eval(text, {"__builtins__": {}, "Visit": 0}, {})
+    if text == "None":
+        return None
+    if text.startswith("Some(") and text[5:-1].isdigit():
+        return int(text[5:-1])
+    return ast.literal_eval(text.replace("Some(", "("))
 
 
 def visit(text):
@@ -286,7 +305,7 @@ class Scan:
 
     def __init__(self, text, needed):
         self.files, self.libraries, self.left, self.members, self.rows = [], [], [], {}, defaultdict(list)
-        self.hidden = []
+        self.hidden, self.selected = [], set()
         self.lists, self.live, self.entries, self.after, self.queue, self.loads, self.eager = {}, {}, {}, {}, [], [], []
         for line in text.splitlines():
             kind, *rest = line.split("\t")
@@ -300,8 +319,8 @@ class Scan:
                 self.left.append(int(rest[0]))
             elif kind == "row":
                 self.rows[int(rest[0])].append((rest[1], rest[2], value(rest[3]), value(rest[4]), rest[5] == "true"))
-                if rest[6:] == ["true"]:
-                    self.hidden.append((int(rest[0]), rest[2]))
+                if rest[1] == "U" and rest[6:] == ["true"]:
+                    self.hidden.append(value(rest[3]))
             elif kind == "order":
                 self.rank, self.start = value(rest[0]), value(rest[1])
                 self.read_until, self.lld, self.skip_backward = (flag == "1" for flag in rest[2:])
@@ -328,6 +347,12 @@ class Scan:
                 (self.entries if kind == "entry" else self.after)[int(key)] = row
             elif kind == "queue":
                 self.queue.append((int(rest[0]), value(rest[1]), value(rest[2]), value(rest[3])))
+            elif kind == "selected":
+                self.selected.add(int(rest[0]))
+            elif kind == "overflow":
+                self.chosen.append("turn bounds")
+            elif kind == "size":
+                self.size = int(rest[0])
             elif kind == "load":
                 self.loads.append((int(rest[0]), visit(rest[1])))
 
@@ -336,8 +361,47 @@ LEVEL = {"W": 1, "C": 2, "T": 3}
 EVENT = {"U": "StrongReference", "w": "WeakReference", "C": "Common", "W": "WeakDefinition", "T": "StrongDefinition"}
 
 
+def replay(s, named):
+    """Replay LinkResolve.look on the dumped rows, without using picks, queue or load flags.
+
+    For ordinary (non-COMMON) names a member answers any outstanding strong
+    reference. Finish the sweep before wrapping around (remainder .gnu).
+    """
+    definitions, wanted, loaded = set(), set(), set()
+    order = []
+
+    def read(i):
+        loaded.add(i)
+        for kind, name, *_ in s.rows[i]:
+            if kind in LEVEL:
+                definitions.add(name)
+                wanted.discard(name)
+            elif kind == "U" and name not in definitions:
+                wanted.add(name)
+
+    for _, unit in groupby(sorted([*named, *s.members]), key=s.rank.__getitem__):
+        shelves = [list(rows) for _, rows in groupby(unit, key=s.start.__getitem__)]
+        before = -1
+        while before != len(loaded):
+            before = len(loaded)
+            for shelf in shelves:
+                again = True
+                while again:
+                    again = False
+                    for i in shelf:
+                        if i in loaded:
+                            continue
+                        if i not in s.members:
+                            read(i)
+                        elif any(kind in LEVEL and name in wanted for kind, name, *_ in s.rows[i]):
+                            read(i)
+                            order.append(i)
+                            again = True
+    return order
+
+
 def failures(s):
-    """The assumptions of `tracked_loads` that this scan does not meet."""
+    """Failed checks on a dump, including the independent selection comparison."""
     bad = list(s.chosen)
 
     def test(holds, name):
@@ -360,6 +424,7 @@ def failures(s):
             if kind in LEVEL and i not in gives[name]:
                 gives[name].append(i)
     test(len(set(entry.values())) == len(entry), "distinct")
+    test(set(entry.values()) == s.entries.keys() and all(key > 0 for key in s.entries), "entry labels")
     test(all(name in entry for name in gives if gives[name]), "missing")
     test(all(key is not None or name not in entry for i in lazy for kind, name, key, _, _ in s.rows[i] if kind != "w"), "rows")
     for i in named:
@@ -398,7 +463,11 @@ def failures(s):
         level = defaultdict(int)
         for i in loaded:
             for kind, name, *_ in s.rows[i]:
-                level[name] = max(level[name], LEVEL.get(kind, 0))
+                # GNU seed inputs use Definition::Weak for shared definitions.
+                # Eager events still say StrongDefinition. Exports.gives only
+                # requires Provides, so model the library with weak definitions.
+                strength = LEVEL["W"] if i in s.libraries and kind == "T" else LEVEL.get(kind, 0)
+                level[name] = max(level[name], strength)
         test(all(max(row[2]) == level[name_of[key]] for key, row in rows.items()), what)
     states(named, s.entries, "bytes at the start")
     states([*named, *(i for i, _ in s.loads)], s.after, "bytes at the end")
@@ -411,13 +480,19 @@ def failures(s):
         test({tuple(pair) for pair in definitions} == many, "listed definitions")
     # The start of the scan.
     test(s.visits == [(s.rank[i], 0, s.start[i]) for i in range(n)], "visits")
-    objects = {name for i in named if i not in s.libraries for kind, name, *_ in s.rows[i] if kind in LEVEL}
-    exports = {name for i in s.libraries for kind, name, *_ in s.rows[i] if kind in LEVEL}
+    # Reads quantifies over every member, even one that was never loaded.
+    # Unshared requires zero in the shared byte regardless of the regular byte.
+    def unshared(key):
+        return key in s.entries and s.entries[key][2][1] == 0
+
+    test(all(unshared(key) for key in s.hidden if key is not None), "hidden reference")
+    test(s.entries.keys() == s.after.keys() and all((row[2][1] == 0) == (s.after[k][2][1] == 0)
+                                                   for k, row in s.entries.items()), "shared state")
     asked = set()
     refs = {i: {name: (key, pick) for kind, name, key, pick, _ in s.rows[i] if kind == "U"} for i in [*named, *lazy]}
     for key, member, file, (upgrade, after, group, blocked, expression, early, late, local) in s.queue:
         name = name_of.get(key)
-        test(not local or name not in exports - objects, "hidden reference")
+        test(not local or unshared(key), "hidden reference")
         test(not upgrade and not blocked and not expression and not early and not late, "kind of a queued reference")
         test(file in named and name in refs.get(file, {}) and name not in own, "seed")
         if file in named and name in refs[file]:
@@ -438,10 +513,15 @@ def failures(s):
             later = [j for j in gives[name] if j > i and s.start[j] == s.start[i]]
             if name not in live and gives[name] and not later:
                 test(s.rank[i] <= s.rank[pick], "reference that leads back")
-    test(len(s.queue) < 2**32, "size")
-    loaded = {i for i, _ in s.loads}
-    objects |= {name for i in loaded for kind, name, *_ in s.rows[i] if kind in LEVEL}
-    test(not any(i in loaded and name in exports - objects for i, name in s.hidden), "hidden reference")
+    test(len(s.queue) <= s.size <= 2**32, "size")
+    loads = [i for i, _ in s.loads]
+    test(len(loads) == len(set(loads)) and set(loads) == s.selected.intersection(lazy), "selected members")
+    if not any(kind == "C" or renamed for rows in s.rows.values() for kind, _, _, _, renamed in rows):
+        expected = replay(s, named)
+        test(set(loads) == set(expected), "replay members")
+        test(loads == expected, "replay order")
+    else:
+        bad.append("replay skipped")
     # The tracker.
     if s.tracker[0] == "All":
         test(s.tracker[2:] == ["0", "0", "true"], "fresh tracker")
@@ -466,19 +546,20 @@ def run(root, full, home):
            "RUSTUP_HOME": os.environ.get("RUSTUP_HOME", str(user / ".rustup")),
            "CARGO_HOME": os.environ.get("CARGO_HOME", str(user / ".cargo"))}
     done = subprocess.run(full, cwd=root, capture_output=True, text=True, env=env)
+    if not done.returncode and not said.with_name("said.called").exists():
+        raise RuntimeError(f"compiler bypassed the GNU wrapper: {full}")
     text = said.read_text() if said.exists() else None
-    skips = said.with_name("said.skips").exists()
-    dynamic = subprocess.run(["readelf", "-dW", home / "out"], capture_output=True).stdout
-    needed = {line.split(b"[")[1].split(b"]")[0] for line in dynamic.splitlines() if b"(NEEDED)" in line}
-    shutil.rmtree(home)
-    if text is None:
+    if done.returncode or text is None:
         return done, None, None
+    dynamic = subprocess.run(["readelf", "-dW", home / "out"], capture_output=True, check=True).stdout
+    needed = {line.split(b"[")[1].split(b"]")[0] for line in dynamic.splitlines() if b"(NEEDED)" in line}
     scan = Scan(text, needed)
-    return done, scan, failures(scan), skips
+    return done, scan, failures(scan), bool(said.with_name("said.skips").read_text())
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--all", action="store_true", help="also show each compiler command and its result")
     parser.add_argument("--bald", type=Path, help="a Bald that this script compiled before")
     parser.add_argument("--target-dir", type=Path, help="where Cargo builds (default: a temporary directory)")
     args = parser.parse_args()
@@ -494,8 +575,9 @@ def main():
                 subprocess.run(["git", "worktree", "remove", "--force", tree], cwd=ROOT, check=True)
         for file, text in {**HOSTED, **FREE}.items():
             (root / file).write_text(text)
+        make_archives(root)
         (root / "tools").mkdir()
-        (root / "tools/ld").write_text(f'#!/bin/sh\nexec {bald.resolve()} --flavor ld.bfd "$@"\n')
+        (root / "tools/ld").write_text(f'#!/bin/sh\n: > "$SCAN_ASSUMPTIONS.called" || exit 1\nexec "{bald.resolve()}" --flavor ld.bfd "$@"\n')
         (root / "tools/ld").chmod(0o755)
 
         def link(job):
@@ -503,14 +585,18 @@ def main():
             tools, home = f"-B{root / 'tools'}", root / f"link{number}"
             done, scan, *found = run(root, [*command[:-1], f"-Clink-arg={tools}" if command[0] == "rustc" else tools, "-o",
                                             home / "out", command[-1]], home)
+            shutil.rmtree(home)
             if done.returncode:
                 raise SystemExit(f"{' '.join(map(str, command))}\n{done.stderr}")
-            if not scan:
-                return kind, "no scan"
-            bad, skips = found
-            text = ", ".join(bad) or "all hold"
-            return kind, f"{'loads members' if scan.loads else 'loads none'}{', skips a pass' if skips else ''}: {text}"
-        with ThreadPoolExecutor(max_workers=os.cpu_count()) as pool:
+            result = "no scan"
+            if scan:
+                bad, skips = found
+                text = ", ".join(bad) or "checks passed"
+                result = f"{scan.tracker[0]}, {'loads members' if scan.loads else 'loads none'}{', skips a pass' if skips else ''}: {text}"
+            if args.all:
+                print(f"{number} {kind} {' '.join(command)}: {result}", flush=True)
+            return kind, result
+        with ThreadPoolExecutor(max_workers=min(os.cpu_count() or 1, 4)) as pool:
             rows = Counter(pool.map(link, enumerate(commands())))
     for (kind, text), count in rows.most_common():
         print(f"{count:4} {kind}: {text}")
