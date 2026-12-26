@@ -573,7 +573,7 @@ fn patch(
             }
             *weak_warnings.get_or_init(|| {
                 let prove = || {
-                    let bytes = bald_pe_incr_files::read_state(context.cache_read())?;
+                    let bytes = bald_pe_incr_files::read_state(par, context.cache_read())?;
                     let state = bald_pe_incr_state::state::State::decode(&bytes)?;
                     bald_pe_incr_weak_state::warnings::unchanged(
                         par,
@@ -588,7 +588,7 @@ fn patch(
         },
     )?;
     let snapshot_path = patch_path(context.cache_read()).ok_or(CACHE)?;
-    let (encoded, recorded) = bald_pe_incr_files::load(context.cache_read());
+    let (encoded, recorded) = bald_pe_incr_files::load(par, context.cache_read());
     timer.phase("pe-relink-load");
     if encoded.is_none() && recorded.is_none() {
         return Err(bald_relink_reason::Decline::new(

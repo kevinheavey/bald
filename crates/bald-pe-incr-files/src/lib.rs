@@ -125,9 +125,35 @@ pub fn state_check_path(cache: bald_input_cache_state::CacheRead<'_>) -> Option<
     named_path(cache, ".pe-incr-check")
 }
 
+/// Read a changed input or a patch state of a size bounded by the caller.
+/// A state can be hundreds of MiB and its tail is rewritten in place.
+/// Read it into private memory, sharing the page faults across workers.
+pub fn read_whole(par: &bald_par::Par, file: &std::fs::File, size: u64) -> Option<Vec<u8>> {
+    use rayon::prelude::*;
+    let mut data = vec![0u8; usize::try_from(size).ok()?];
+    if size < 2 << 20 {
+        bald_parallel_reads::read_exact_at(file, &mut data, 0).ok()?;
+        return Some(data);
+    }
+    let reads = bald_parallel_reads::ParallelReads::new(file);
+    par.chunks_mut(&mut data, 1 << 20)
+        .enumerate()
+        .try_for_each(|(k, chunk)| reads.read_exact_at(chunk, (k << 20) as u64))
+        .ok()?;
+    Some(data)
+}
+
 /// The re-placing state, if its checksum says it is what a link wrote.
-pub fn read_state(cache: bald_input_cache_state::CacheRead<'_>) -> Option<Vec<u8>> {
-    let bytes = read_bounded::<STATE_LIMIT>(&state_path(cache)?)?;
+pub fn read_state(par: &bald_par::Par, cache: bald_input_cache_state::CacheRead<'_>) -> Option<Vec<u8>> {
+    let file = bald_input_cache_io::open_regular::<false>(&state_path(cache)?).ok()?;
+    let size = file.metadata().ok()?.len();
+    if size > STATE_LIMIT as u64 {
+        return None;
+    }
+    let bytes = read_whole(par, &file, size)?;
+    if file.metadata().ok()?.len() != size {
+        return None;
+    }
     let check = read_bounded::<4>(&state_check_path(cache)?)?;
     (check == bald_input_cache_check::blob_check(&bytes).to_le_bytes()).then_some(bytes)
 }
@@ -255,11 +281,11 @@ pub fn save_patch(context: &InputContext<'_>, bytes: &[u8]) {
 
 /// Prefer the ordinary snapshot; packed PE32 snapshots preload their state so
 /// a patch reads its publication only once.
-pub fn load(cache: bald_input_cache_state::CacheRead<'_>) -> (Option<Vec<u8>>, Option<Vec<u8>>) {
+pub fn load(par: &bald_par::Par, cache: bald_input_cache_state::CacheRead<'_>) -> (Option<Vec<u8>>, Option<Vec<u8>>) {
     if let Some(snapshot) = patch_path(cache).and_then(|p| read_bounded::<SNAPSHOT_LIMIT>(&p)) {
         return (Some(snapshot), None);
     }
-    let state = read_state(cache);
+    let state = read_state(par, cache);
     let snapshot =
         state.as_deref().and_then(bald_pe_incr_container::View::parse).and_then(|p| p.snapshot().map(<[u8]>::to_vec));
     (snapshot, state)
@@ -426,6 +452,23 @@ pub fn note_patch(cache: bald_input_cache_state::CacheRead<'_>, inputs: usize, m
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    #[expect(clippy::disallowed_methods, reason = "test entry point for parallel reads")]
+    fn whole_reads_cover_the_last_partial_chunk_and_reject_a_short_file() {
+        use std::io::Write;
+        // Distinguish the chunks as well as positions within a chunk.
+        let bytes: Vec<_> = (0..(3 << 20) + 71).map(|i| (i ^ (i >> 20)) as u8).collect();
+        let mut file = tempfile::tempfile().unwrap();
+        file.write_all(&bytes).unwrap();
+        bald_par::Par::enter(|par| {
+            for size in [bytes.len(), 2 << 20, 4079] {
+                file.set_len(size as u64).unwrap();
+                assert!(super::read_whole(par, &file, size as u64).as_deref() == Some(&bytes[..size]));
+                assert!(super::read_whole(par, &file, size as u64 + 1).is_none());
+            }
+        });
+    }
+
     #[test]
     fn patches_of_many_inputs_lose_to_a_full_link() {
         let costs = super::Costs { full: 800_000, base: 250_000, per_input: 40_000 };

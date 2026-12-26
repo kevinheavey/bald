@@ -34,7 +34,7 @@ pub fn replace(
         return Err("re-placing applies neither /DISCARD-SECTION nor --wrap".into());
     }
     let Some((state_path, state)) = state_path(c.context.cache_read()).and_then(|path| {
-        preloaded.or_else(|| bald_pe_incr_files::read_state(c.context.cache_read())).map(|state| (path, state))
+        preloaded.or_else(|| bald_pe_incr_files::read_state(par, c.context.cache_read())).map(|state| (path, state))
     }) else {
         return Err("the re-placing state is missing".into());
     };

@@ -21008,11 +21008,15 @@ dependencies = [
  "bald-input-cache-state",
  "bald-input-load",
  "bald-output-side",
+ "bald-par",
+ "bald-parallel-reads",
  "bald-pe-incr-container",
  "bald-pe-relink-artifact",
  "bald-pe-relink-warnings",
  "bald-pe-write-plan",
+ "bald-rayon",
  "rustc-hash",
+ "tempfile",
 ]
 
 [[package]]
@@ -22522,10 +22526,8 @@ dependencies = [
  "bald-input-fingerprint",
  "bald-input-name",
  "bald-par",
- "bald-parallel-reads",
  "bald-pe-incr-files",
  "bald-pe-resources",
- "bald-rayon",
  "memchr",
  "memmap2",
 ]

@@ -43,7 +43,7 @@ pub fn read(
         // checked; the patch only reads it.
         InputBytes::Mapped(unsafe { memmap2::Mmap::map(&file) }.map_err(|_| format!("cannot map {path}"))?)
     } else {
-        let data = read_whole(par, &file, id.size)
+        let data = bald_pe_incr_files::read_whole(par, &file, id.size)
             .filter(|_| bald_input_cache_io::stat_file(&file) == Some(id))
             .ok_or_else(changed)?;
         InputBytes::Owned(data)
@@ -77,17 +77,6 @@ fn rustc_directory(path: &str) -> Option<&[u8; 11]> {
     let name = directory.rsplit(['/', '\\']).next()?;
     let random = name.strip_prefix("rustc")?;
     random.bytes().all(|byte| byte.is_ascii_alphanumeric()).then(|| name.as_bytes().try_into().ok())?
-}
-
-fn read_whole(par: &bald_par::Par, file: &std::fs::File, size: u64) -> Option<Vec<u8>> {
-    use rayon::prelude::*;
-    let mut data = vec![0u8; usize::try_from(size).ok()?];
-    let reads = bald_parallel_reads::ParallelReads::new(file);
-    par.chunks_mut(&mut data, 1 << 20)
-        .enumerate()
-        .try_for_each(|(k, chunk)| reads.read_exact_at(chunk, (k << 20) as u64))
-        .ok()?;
-    Some(data)
 }
 
 /// A changed `.res` input: the resources object built again from the full

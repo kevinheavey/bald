@@ -9,6 +9,9 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
+bald-parallel-reads.workspace = true
+rayon.workspace = true
 bald-input-cache-check.workspace = true
 bald-input-cache-io.workspace = true
 bald-pe-incr-container.workspace = true
@@ -19,6 +22,9 @@ bald-pe-relink-artifact.workspace = true
 bald-pe-relink-warnings.workspace = true
 bald-pe-write-plan.workspace = true
 rustc-hash.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [lints]
 workspace = true
