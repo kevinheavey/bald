@@ -504,6 +504,8 @@ pub fn replace_changed(path: &Path, old: &[u8], new: &[u8]) -> io::Result<()> {
 /// checksummed cache file. Fields include the new checksum.
 pub enum MappedUpdate {
     Whole(Vec<u8>),
+    /// An initial field at byte zero may hold a stamp outside the checksum.
+    /// Publish that field last when writing in place.
     Fields(Vec<(usize, Vec<u8>)>),
 }
 

@@ -121,47 +121,39 @@ fn header(output: OutputStamp) -> [u8; STAMPED] {
     bytes
 }
 
-/// A patch borrows the offset table from the sealed portion. Only the
-/// short prefix is mutable, so always read it separately.
-pub struct Stored {
-    head: [u8; STAMPED],
-    body: Body,
-}
-
-enum Body {
-    Mapped(memmap2::Mmap),
-    Read(Vec<u8>),
-}
+/// A patch borrows the offset table until CODE moves.
+pub struct Stored(bald_wasm_incr_state::store::Stored<STAMPED>);
 
 impl Stored {
     pub fn read(path: &std::path::Path) -> Option<Self> {
-        use std::io::Read as _;
-        let mut file = bald_input_cache_io::open_regular::<false>(path).ok()?;
-        let mut head = [0; STAMPED];
-        file.read_exact(&mut head).ok()?;
-        // SAFETY: follow writes only within the prefix, excluded here.
-        // A new body replaces the file by rename, leaving the mapping intact.
-        let body = match unsafe { memmap2::MmapOptions::new().offset(STAMPED as u64).map(&file) } {
-            Ok(map) => Body::Mapped(map),
-            Err(_) => {
-                let mut bytes = Vec::new();
-                file.read_to_end(&mut bytes).ok()?;
-                Body::Read(bytes)
-            }
-        };
-        Some(Self { head, body })
+        bald_wasm_incr_state::store::Stored::read(path).map(Self)
     }
 
     pub fn view(&self) -> Option<Snapshot<Encoded<'_>>> {
-        let body = match &self.body {
-            Body::Mapped(map) => &map[..],
-            Body::Read(bytes) => bytes,
-        };
-        Snapshot::parts(&self.head, body)
+        let (head, body) = self.0.parts();
+        Snapshot::parts(head, body)
+    }
+
+    /// Keep a validated prefix when only file records changed. Reflow
+    /// provides a completely new layout, including the offset table.
+    pub fn save(self, path: &std::path::Path, output: OutputStamp, change: Change) -> Option<()> {
+        match change {
+            Change::Reflow(mut next) => {
+                drop(self);
+                next.output = output;
+                next.save(path)
+            }
+            Change::Records { kept, records } => self.0.records(path, header(output), kept, records),
+        }
     }
 }
 
-impl Snapshot {
+pub enum Change {
+    Reflow(Snapshot),
+    Records { kept: usize, records: bald_cache_codec::Checksum<0> },
+}
+
+impl<T> Snapshot<T> {
     /// Give the records of renamed inputs (cached path, current path) their
     /// current paths, all at once: renames may swap names.
     pub fn rename(&mut self, renamed: &[(String, String)]) {
@@ -175,17 +167,8 @@ impl Snapshot {
             }
         }
     }
-    /// The snapshot's bytes; a checksum covers all but the output stamp,
-    /// which [`follow`] rewrites in place.
-    pub fn encode(&self) -> Vec<u8> {
-        let mut out = Checksum::new(&header(self.output));
-        out.word(u64::from(self.code_offsets));
-        out.num(self.offsets.len());
-        for reference in &self.offsets {
-            for word in reference.words() {
-                out.word(word);
-            }
-        }
+
+    fn records<const P: usize>(&self, out: &mut bald_cache_codec::Checksum<P>) {
         out.num(self.customs.len());
         for key in &self.customs {
             out.word(*key);
@@ -214,7 +197,7 @@ impl Snapshot {
                         }
                         out.num(object.code.len());
                         for code in &object.code {
-                            write_chunk(&mut out, code.chunk);
+                            write_chunk(out, code.chunk);
                             out.word(code.span);
                             out.word(code.relocations);
                             out.num(code.offsets.len());
@@ -224,12 +207,28 @@ impl Snapshot {
                         }
                         out.num(object.data.len());
                         for &chunk in &object.data {
-                            write_chunk(&mut out, chunk);
+                            write_chunk(out, chunk);
                         }
                     }
                 }
             }
         }
+    }
+}
+
+impl Snapshot {
+    /// The snapshot's bytes; a checksum covers all but the output stamp,
+    /// which [`follow`] rewrites in place.
+    pub fn encode(&self) -> Vec<u8> {
+        let mut out = Checksum::new(&header(self.output));
+        out.word(u64::from(self.code_offsets));
+        out.num(self.offsets.len());
+        for reference in &self.offsets {
+            for word in reference.words() {
+                out.word(word);
+            }
+        }
+        self.records(&mut out);
         out.seal()
     }
 
@@ -303,6 +302,13 @@ impl Snapshot {
 }
 
 impl Snapshot<Encoded<'_>> {
+    /// Preserve the flag, count and every validated offset in wire form.
+    pub fn changed_files(self) -> Change {
+        let mut records = bald_cache_codec::Checksum::<0>::new(&[]);
+        self.records(&mut records);
+        Change::Records { kept: 16 + self.offsets.wire_len(), records }
+    }
+
     pub fn expand(self) -> Snapshot {
         let Self { output, code_offsets, offsets, customs, files } = self;
         Snapshot { output, code_offsets, offsets: offsets.expand(), customs, files }
@@ -314,30 +320,15 @@ impl Snapshot<Encoded<'_>> {
 /// timestamp: only the identity field changes, so only it is rewritten.
 /// The snapshot is removed when it described some other output.
 pub fn follow(path: &std::path::Path, before: OutputStamp, after: OutputStamp, renamed: &[(String, String)]) {
-    use std::io::{Read as _, Seek as _, Write as _};
-    if !renamed.is_empty() {
-        // The records name the inputs too: rewrite them all.
-        let followed = (bald_input_cache_io::read_regular(path).ok().and_then(|bytes| Snapshot::decode(&bytes)))
-            .filter(|snapshot| snapshot.output == before)
-            .and_then(|mut snapshot| {
-                snapshot.rename(renamed);
-                snapshot.output = after;
-                snapshot.save(path)
-            });
-        if followed.is_none() {
-            let _ = std::fs::remove_file(path);
+    let followed = (|| {
+        if renamed.is_empty() {
+            return bald_wasm_incr_state::store::Stored::restamp(path, header(before), header(after));
         }
-        return;
-    }
-    let followed = (|| -> Option<()> {
-        let mut file = bald_input_cache_io::open_regular::<true>(path).ok()?;
-        let mut head = [0u8; STAMPED];
-        file.read_exact(&mut head).ok()?;
-        if head != header(before) {
-            return None;
-        }
-        file.seek(std::io::SeekFrom::Start(MAGIC.len() as u64)).ok()?;
-        file.write_all(&header(after)[MAGIC.len()..]).ok()
+        let stored = Stored::read(path)?;
+        let mut snapshot = stored.view().filter(|snapshot| snapshot.output == before)?;
+        snapshot.rename(renamed);
+        let change = snapshot.changed_files();
+        stored.save(path, after, change)
     })();
     if followed.is_none() {
         let _ = std::fs::remove_file(path);
@@ -349,7 +340,7 @@ pub fn path_beside(cache: &std::path::Path) -> std::path::PathBuf {
     bald_input_cache_io::side_file(cache, ".wasm-patch")
 }
 
-fn write_chunk(out: &mut Checksum, chunk: ChunkRecord) {
+fn write_chunk<const P: usize>(out: &mut bald_cache_codec::Checksum<P>, chunk: ChunkRecord) {
     out.word(chunk.content);
     out.word(match chunk.place {
         Place::Dead => DEAD,

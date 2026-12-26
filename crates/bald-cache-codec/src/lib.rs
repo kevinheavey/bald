@@ -17,6 +17,19 @@ use core::num::NonZeroUsize;
 /// prefix, which is excluded from the checksum on both write and read.
 pub struct Checksum<const PREFIX: usize>(Vec<u8>);
 
+impl Checksum<0> {
+    /// Seal this suffix as if `first` had been written before it. The
+    /// caller keeps that part of the payload in its original storage.
+    pub fn seal_after(mut self, first: &[u8]) -> Vec<u8> {
+        use core::hash::Hasher as _;
+        let mut sum = twox_hash::XxHash3_64::default();
+        sum.write(first);
+        sum.write(&self.0);
+        self.word(sum.finish());
+        self.0
+    }
+}
+
 impl<const PREFIX: usize> Checksum<PREFIX> {
     /// The entire prefix is required even when the payload is empty.
     ///
@@ -233,6 +246,21 @@ mod tests {
         assert_eq!(Stamped::unseal(&bytes), Some(&bytes[..5]));
         bytes[4] = 1;
         assert!(Stamped::unseal(&bytes).is_none());
+    }
+
+    #[test]
+    fn sealing_a_suffix_matches_sealing_the_contiguous_payload() {
+        let payload: Vec<u8> = (0..4097).map(|i| (i * 13) as u8).collect();
+        for size in [0, 3, 16, 17, 128, 240, 241, 1024, 4097] {
+            let mut all = Checksum::new(&[]);
+            all.bytes(&payload[..size]);
+            let expected = all.seal();
+            for cut in [0, size / 3, size / 2, size.saturating_sub(1), size] {
+                let mut tail = Checksum::new(&[]);
+                tail.bytes(&payload[cut..size]);
+                assert_eq!(tail.seal_after(&payload[..cut]), expected[cut..]);
+            }
+        }
     }
 
     #[test]

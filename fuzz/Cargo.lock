@@ -7513,14 +7513,19 @@ name = "bald-wasm-incr-state"
 version = "5.0.0"
 dependencies = [
  "anyhow",
+ "bald-atomic-write",
+ "bald-cache-codec",
  "bald-error",
  "bald-execution",
+ "bald-input-cache-io",
  "bald-input-fingerprint",
  "bald-input-name",
+ "bald-output-clone",
  "bald-wasm-compress",
  "bald-wasm-object",
  "bald-wasm-segments",
  "hashbrown 0.15.5",
+ "memmap2",
 ]
 
 [[package]]

@@ -116,11 +116,31 @@ impl<'a> Update<'a> {
     }
 }
 
-/// Own the field contents, so the mapped bytes can be released before we
-/// need the write lock. Keep the original open file for the rename fallback.
+fn field_runs(fields: &[(usize, Vec<u8>)]) -> Vec<(usize, &[u8])> {
+    let mut runs: Vec<_> = fields.iter().map(|(at, bytes)| (*at, bytes.as_slice())).collect();
+    // Wasm excludes the output stamp from its checksum. A link stopped
+    // after publishing this field must never leave the old, still correctly
+    // checksummed member hashes under the new output's identity.
+    if matches!(runs.first(), Some((0, _))) {
+        runs.rotate_left(1);
+    }
+    runs
+}
+
+#[test]
+fn publish_the_identity_only_after_the_payload_and_its_checksum() {
+    let fields = [(0, vec![1]), (64, vec![2]), (96, vec![3])];
+    let order = |fields: &[_]| field_runs(fields).into_iter().map(|(at, _)| at).collect::<Vec<_>>();
+    assert_eq!(order(&fields), [64, 96, 0]);
+    assert_eq!(order(&fields[1..]), [64, 96]);
+    assert_eq!(order(&fields[..1]), [0]);
+    assert!(order(&[]).is_empty());
+}
+
+/// The caller owns the field contents, so the mapped bytes can be released
+/// before we need the write lock. Keep the open file for the rename fallback.
 pub(super) fn fields(path: &Path, held: File, old: memmap2::Mmap, fields: &[(usize, Vec<u8>)]) -> io::Result<()> {
-    let runs = fields.iter().map(|(at, bytes)| (*at, bytes.as_slice())).collect();
-    let update = Update::new(&old, old.len(), runs);
+    let update = Update::new(&old, old.len(), field_runs(fields));
     drop(old);
     if held.unlock().is_ok()
         && let Some(result) = update.replace(path)

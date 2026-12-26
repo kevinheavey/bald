@@ -11,7 +11,8 @@ use bald_input_cache_state::CacheCommit;
 use bald_input_load::InputContext;
 use bald_wasm_incr_fingerprint::{code_relocations, content, definitions, padded, slot, structure_for, windows};
 use bald_wasm_incr_snapshot::{
-    ChunkRecord, CodeRecord, FileKind, FileRecord, MemberKind, MemberRecord, ObjectRecord, Place, Stored, path_beside,
+    Change, ChunkRecord, CodeRecord, FileKind, FileRecord, MemberKind, MemberRecord, ObjectRecord, Place, Stored,
+    path_beside,
 };
 use bald_wasm_object::object::{Chunk, Object, Reloc};
 use bald_wasm_options::Options;
@@ -94,7 +95,8 @@ pub fn patch<T>(
             snapshot.offsets[i].delta = delta;
         }
         let frame = reflow::finish(&mut file, &mut snapshot, bodies, &mut writes, fields, opts, map)?;
-        (frame, Some(snapshot))
+        snapshot.rename(renamed);
+        (frame, Some(Change::Reflow(snapshot)))
     } else {
         // The bodies are distinct and in output order. Only compare after
         // ruling out reflow, which must check every recorded placement.
@@ -103,10 +105,15 @@ pub fn patch<T>(
                 writes.push((at, body));
             }
         }
-        let next = (member_changed || !renamed.is_empty()).then(|| snapshot.expand());
+        let next = (member_changed || !renamed.is_empty()).then(|| {
+            snapshot.rename(renamed);
+            snapshot.changed_files()
+        });
         (reflow::Reflow { size: identity.identity.size, map: None }, next)
     };
-    drop(bytes);
+    // Drop the read lock now on the common stamp-only path. Updating
+    // records needs the validated table until the new stamp is known.
+    let next = next.map(|change| (bytes, change));
     let output_size = reframed.size;
     if writes.iter().any(|(at, bytes)| at.saturating_add(bytes.len() as u64) > output_size) {
         return Err("a patch lies outside the output".into());
@@ -133,14 +140,14 @@ pub fn patch<T>(
             let after = OutputStamp::new(stat.identity, stat.change_ns);
             bald_wasm_incr_snapshot::follow(&snapshot_path, old_output, after, &[]);
         }
-        (Some(stat), Some(mut snapshot)) => {
-            snapshot.rename(renamed);
-            snapshot.output = OutputStamp::new(stat.identity, stat.change_ns);
-            if snapshot.save(&snapshot_path).is_none() {
+        (Some(stat), Some((bytes, change))) => {
+            let after = OutputStamp::new(stat.identity, stat.change_ns);
+            if bytes.save(&snapshot_path, after, change).is_none() {
                 let _ = std::fs::remove_file(&snapshot_path);
             }
         }
-        (None, _) => {
+        (None, next) => {
+            drop(next);
             let _ = std::fs::remove_file(&snapshot_path);
         }
     }

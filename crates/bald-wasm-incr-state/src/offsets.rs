@@ -94,6 +94,10 @@ impl<'a> Encoded<'a> {
     pub fn expand(self) -> Vec<Reference> {
         self.0.iter().map(|row| reference(row).expect("validated function offset")).collect()
     }
+
+    pub fn wire_len(self) -> usize {
+        std::mem::size_of_val(self.0)
+    }
 }
 
 pub struct PatchField<'a> {

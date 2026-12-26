@@ -9,6 +9,11 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-atomic-write.workspace = true
+bald-cache-codec.workspace = true
+bald-input-cache-io.workspace = true
+bald-output-clone.workspace = true
+memmap2.workspace = true
 bald-error.workspace = true
 bald-execution.workspace = true
 hashbrown.workspace = true
