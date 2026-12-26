@@ -31,19 +31,17 @@ instance : Calls Unit where
   function3 _ := ok 8#usize
   function4 f x := f x
   function5 f x := do let y ← f x; ok (y,f)
-  function6 s := slice (s.val.flatMap fun a => a.val)
-  function7 s := slice (s.toByteArray.data.toList.map fun b => ⟨b.toBitVec⟩)
-  function8 f x := f x
-  function9 f x := do let y ← f x; ok (y,f)
-  function10 _ := ok true
-  function11 _ _ _ := ok (Slice.new _)
-  function12 s := ok (UScalar.ofNatCore ((s.val.foldl (fun n b => n + b.val) 0) % 2 ^ 128) (Nat.mod_lt _ (by decide)))
-  function13 := ok 9#u64
+  function6 s := slice (s.toByteArray.data.toList.map fun b => ⟨b.toBitVec⟩)
+  function7 f x := f x
+  function8 f x := do let y ← f x; ok (y,f)
+  function9 _ := ok true
+  function10 _ _ _ := ok (Slice.new _)
+  function11 s := ok (UScalar.ofNatCore ((s.val.foldl (fun n b => n + b.val) 0) % 2 ^ 128) (Nat.mod_lt _ (by decide)))
+  function12 := ok 9#u64
+  function13 := ok
   function14 := ok
-  function15 := ok
-  function16 _ t := ok (some (),.from (t.val.map fun _ => 8#u8) (by simp))
-  function17 _ _ _ t := ok (some (),t)
-  function18 I _ d n p := parts I n.val p n.val d
+  function15 _ _ _ t := ok (some (),t)
+  function16 I _ d n p := parts I n.val p n.val d
 
 def got {α : Type} (r : Result α) : Option α := match r.match with | .ok x => some x | _ => none
 def bytes (n : Nat) : Slice Std.U8 := Slice.from ((List.replicate n 0#u8).take 9000) (by have := List.length_take_le 9000 (List.replicate n 0#u8); scalar_tac)
@@ -200,11 +198,50 @@ def ImageCopy := got do
     let (o,d) ← fill (σ := Unit) fills fills fills (blank 48) 8616#usize input row 7 8 9
     ok (o.map fun _ => at_ d 24 20)
 
+/-! ### Merged fragments -/
+
+open bald_input_cache_merge_scan
+def fitted {T : Type} (w : List T) : Slice T := if h : w.length ≤ Usize.max then Slice.from w h else Slice.new _
+
+/-- One fragment, two long lengths and an offset table of two words. -/
+def part (order : Nat) (hashed2 : Bool) : MergeScanSec :=
+  { shndx := (7#u32 : Std.U32), offsets := fitted [0#u8,0#u8,0#u8,0#u8,1#u8,0#u8,0#u8,0#u8], long := fitted (List.replicate 2 (Array.repeat 8#usize 3#u8)),
+    order := fitted (List.replicate order (Array.repeat 2#usize 5#u8)), frags := fitted [Array.repeat 20#usize 9#u8], hashed2 }
+
+def planOf (secs : List MergeScanSec) : Option (Option Nat) :=
+  match (MergeScanEncodePlan.new (fitted secs)).match with
+  | .ok p => some (p.map (·.encoded_len.val))
+  | _ => none
+
+def PlanLength := planOf [part 1 true]
+def PlanOrder := planOf [part 2 true]
+
+/-- Some bytes of the blob. -/
+def stored (secs : List MergeScanSec) (size : Std.Usize) (spots : List Nat) : Option (List Nat) :=
+  match (MergeScanEncodePlan.encode_into ⟨fitted secs,1#u32,8#u32,size⟩ (fitted (List.replicate size.val 0xa5#u8))).match with
+  | .ok (some _,b) => some (spots.map fun i => (b.val.getD i 0#u8).val)
+  | _ => none
+
+/-- The top byte of the width tag needs the second hash of every section. -/
+def BlobTag := stored [part 1 true,part 1 false] 128#usize [4,7]
+
+/-- The numbers of fragments and long lengths, then the first long byte and the padding. -/
+def OPT2 := stored [part 1 true] 68#usize [12,16,28,66]
+
+/-- A buffer one byte longer than the plan. -/
+def BlobLength : Option Bool :=
+  match (MergeScanEncodePlan.encode_into ⟨fitted [part 1 true],1#u32,8#u32,68#usize⟩ (fitted (List.replicate 69 0#u8))).match with
+  | .ok (r,_) => some r.isSome
+  | _ => none
+
 /-! ### The whole file -/
 
-/-- Its places are those of the case above: 1 byte of the GC table, 2 of merged fragments and 3 of the patch. -/
-def planned : core.ops.function.FnMut Unit (bald_input_cache_records.Record (σ := Unit)) (Option (Encoded (EntryPlan (σ := Unit)))) :=
-  { FnOnceInst := ⟨fun _ _ => ok (some ⟨⟨none,()⟩,1#usize,2#usize,3#usize⟩)⟩, call_mut := fun _ _ => ok (some ⟨⟨none,()⟩,1#usize,2#usize,3#usize⟩,()) }
+/-- 1 byte of the GC table, one section of merged fragments and 3 bytes of the patch. -/
+def planned : core.ops.function.FnMut Unit (bald_input_cache_records.Record (σ := Unit)) (Option (Encoded EntryPlan)) :=
+  let plan : Result (Option (Encoded EntryPlan)) := do
+    let p ← MergeScanEncodePlan.new (fitted [part 1 true])
+    ok (p.map fun p => ⟨⟨none,p⟩,1#usize,p.encoded_len,3#usize⟩)
+  { FnOnceInst := ⟨fun _ _ => plan⟩, call_mut := fun _ _ => do let p ← plan; ok (p,()) }
 /-- A note of a file that may have changed while it was read. -/
 def racy : bald_input_note.Note (σ := Unit) := ⟨"a",4#u64,⟨5#u64,3#u32⟩,true,Slice.new _,true,.Missing⟩
 /-- What the image of one input with this note is written from. -/
@@ -227,7 +264,7 @@ def WriterSeals := got do
 def WriterStamp := got do
   let (n,_) ← Image.front.closure.Insts.CoreOpsFunctionFnMutTuplePairShared4NoteShared6U64CacheNoteRecord.call_mut (σ := Unit) () (racy,6#u64)
   ok n.time.stamp.val
-/-- Where the merged fragments are. -/
+/-- Where the merged fragments are, which start with the number of their sections. -/
 def WriterTables := got do
   let o ← image
   match o with
@@ -235,7 +272,7 @@ def WriterTables := got do
   | some image =>
     let (r,d) ← image.tables (blank (image.header.notes_offset.val + 56))
     match r with
-    | .Ok _ => ok (some ((d.val.drop 8616).findIdx (·.val = 8)))
+    | .Ok _ => ok (some ((d.val.drop 8616).findIdx (·.val = 1)))
     | .Err _ => ok none
 
 /-- An object and a member of an archive get the path "x", if they may. -/

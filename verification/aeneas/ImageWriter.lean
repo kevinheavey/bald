@@ -52,7 +52,7 @@ def lifted {F : Type} (fn : core.ops.function.FnOnce F (Slice Std.U8) (Option Un
   ⟨fun o t => match o with | some f => fn.call_once f t | none => fail .panic⟩
 
 /-- The writers of the tables of each input, as the image has them. -/
-def writers (self : bald_input_cache_writer.Image (σ := σ)) : Writers (Option (Row (EntryPlan (σ := σ)))) (Option (Row (EntryPlan (σ := σ))))
+def writers (self : bald_input_cache_writer.Image (σ := σ)) : Writers (Option (Row EntryPlan)) (Option (Row EntryPlan))
     (Option (PartsImage.fill.closure_2 (σ := σ))) where
   gI := lifted PartsImage.fill.closure.Insts.CoreOpsFunctionFnOnceTupleMut7SliceU8OptionTuple
   mI := lifted PartsImage.fill.closure_1.Insts.CoreOpsFunctionFnOnceTupleMut7SliceU8OptionTuple
