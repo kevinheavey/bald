@@ -2,7 +2,41 @@ mod fixture;
 
 use bald_macho_incr_slots_state::objc_slots::ObjcSlot;
 use bald_macho_incr_state::ImportKind;
-use bald_macho_incr_state::{GlobalState, ImportState, IncrState, ObjectState, StateView};
+use bald_macho_incr_state::{GlobalState, ImportState, IncrState, ObjectNames, ObjectState, StateView};
+
+#[test]
+fn reading_only_the_uuid_checks_table_extents_and_refresh_checks_individual_names() {
+    let uuid = [7; 16];
+    bald_test_support_par::par(|par| {
+        let mut state = fixture::state(uuid);
+        state.objects.push(fixture::object("é.o"));
+        let bytes = state.encode(par);
+        assert_eq!(ObjectNames::uuid(&bytes), Some(uuid));
+        assert_eq!(ObjectNames::read(&bytes).unwrap().names, ["é.o"]);
+        let (names, len) = ObjectNames::names_span(&bytes).unwrap();
+        assert_eq!(&bytes[names..names + len], "é.o".as_bytes());
+        for at in [0, 48 + 4 * 16, 56 + 4 * 16, 48 + 14 * 16, 56 + 14 * 16] {
+            let mut bad = bytes.clone();
+            bad[at..at + 8].fill(0xff);
+            assert!(ObjectNames::uuid(&bad).is_none());
+            assert!(ObjectNames::read(&bad).is_none());
+        }
+        let (at, _) = ObjectNames::records(&bytes).unwrap();
+        for len in [1u32, u32::MAX] {
+            let mut bad = bytes.clone();
+            bad[at + 4..at + 8].copy_from_slice(&len.to_le_bytes());
+            // Make the state pass its checksum. A name split inside a code
+            // point or reaching past the pool must still prevent reuse.
+            let (body, sum) = bad.split_at_mut(bytes.len() - 16);
+            let hash = |data: &[u8]| twox_hash::XxHash3_128::oneshot(data).to_le_bytes();
+            sum.copy_from_slice(&hash(&hash(body)));
+            assert_eq!(ObjectNames::uuid(&bad), Some(uuid));
+            assert!(ObjectNames::read(&bad).is_none());
+            assert!(StateView::parse(par, &bad).is_none());
+            assert!(StateView::restamp(par, &bad, uuid, [9; 16]).is_none());
+        }
+    });
+}
 
 #[test]
 fn restamping_validates_the_whole_state_and_matches_encoding_across_chunk_boundaries() {

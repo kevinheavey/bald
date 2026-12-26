@@ -503,56 +503,57 @@ pub struct StateView<'a> {
     names: &'a str,
 }
 
-/// The image UUID and object names a state records, read alone: without
-/// the checksum or the rest, which a plain-byte patch neither reads nor
-/// keeps but for a checked copy it renames after the link.
+fn table(bytes: &[u8], index: usize, width: usize) -> Option<(usize, usize)> {
+    let at = usize::try_from(u64_at(bytes, 48 + index * 16)).ok()?;
+    let count = usize::try_from(u64_at(bytes, 56 + index * 16)).ok()?;
+    (at.checked_add(count.checked_mul(width)?)? <= bytes.len()).then_some((at, count))
+}
+
+/// A patch checks the UUID and any names it needs before publication.
+/// The deferred refresh validates the entire state before keeping it.
 pub struct ObjectNames<'a> {
     pub uuid: [u8; 16],
     pub names: Vec<&'a str>,
 }
 
 impl<'a> ObjectNames<'a> {
-    /// The object records [`ObjectNames::read`] reads, as (offset,
-    /// length), from the header alone; then [`ObjectNames::names_span`].
-    /// A build pushes them out of memory between links, and read a page at
-    /// a time they took rust-analyzer's patch 16-27 ms (about a hundred
-    /// faults); asked for together, the system reads them at once.
-    pub fn records(bytes: &[u8]) -> Option<(usize, usize)> {
-        let ((objects, count), _) = Self::tables(bytes)?;
-        Some((objects, count.checked_mul(OBJECT)?))
+    /// Check the header and table bounds without faulting in object names.
+    pub fn uuid(bytes: &[u8]) -> Option<[u8; 16]> {
+        Self::tables(bytes)?;
+        bytes[8..24].try_into().ok()
     }
 
-    /// The span of the names table that holds the objects' names, read
-    /// from their records (rust-analyzer's: 1.2 of its 89 MB, at the end).
+    /// Byte offset and length of the object records to read ahead.
+    pub fn records(bytes: &[u8]) -> Option<(usize, usize)> {
+        let ((objects, count), _) = Self::tables(bytes)?;
+        Some((objects, count * OBJECT))
+    }
+
+    /// Object names span just 1.2 MB at the end of rust-analyzer's 89 MB names table.
     pub fn names_span(bytes: &[u8]) -> Option<(usize, usize)> {
-        let ((objects, count), (names, _)) = Self::tables(bytes)?;
-        let records = bytes.get(objects..objects.checked_add(count.checked_mul(OBJECT)?)?)?;
-        let spans = records.as_chunks::<OBJECT>().0.iter().map(|record| {
-            let offset = u32_at(record, 0) as usize;
-            (offset, offset + u32_at(record, 4) as usize)
-        });
-        let (low, high) = spans.fold((usize::MAX, 0), |(low, high), (start, end)| (low.min(start), high.max(end)));
-        (low < high).then(|| (names + low, high - low))
+        let ((objects, count), (names, len)) = Self::tables(bytes)?;
+        let records = &bytes[objects..objects + count * OBJECT];
+        let (mut low, mut high) = (usize::MAX, 0);
+        for record in records.as_chunks::<OBJECT>().0 {
+            let start = u32_at(record, 0) as usize;
+            low = low.min(start);
+            high = high.max(start.checked_add(u32_at(record, 4) as usize)?);
+        }
+        (low < high && high <= len).then(|| (names + low, high - low))
     }
 
     fn tables(bytes: &[u8]) -> Option<((usize, usize), (usize, usize))> {
         if bytes.len() < HEADER + CHECKSUM || &bytes[..8] != MAGIC {
             return None;
         }
-        let table = |index: usize| -> Option<(usize, usize)> {
-            Some((
-                usize::try_from(u64_at(bytes, 48 + index * 16)).ok()?,
-                usize::try_from(u64_at(bytes, 56 + index * 16)).ok()?,
-            ))
-        };
-        Some((table(4)?, table(TABLES)?))
+        let bytes = &bytes[..bytes.len() - CHECKSUM];
+        Some((table(bytes, 4, OBJECT)?, table(bytes, TABLES, 1)?))
     }
 
     pub fn read(bytes: &'a [u8]) -> Option<Self> {
         let ((objects, count), (names, len)) = Self::tables(bytes)?;
-        let bytes = &bytes[..bytes.len() - CHECKSUM];
-        let names = bytes.get(names..names.checked_add(len)?)?;
-        let records = bytes.get(objects..objects.checked_add(count.checked_mul(OBJECT)?)?)?;
+        let names = &bytes[names..names + len];
+        let records = &bytes[objects..objects + count * OBJECT];
         let names = (records.as_chunks::<OBJECT>().0.iter())
             .map(|record| {
                 let (offset, len) = (u32_at(record, 0) as usize, u32_at(record, 4) as usize);
@@ -604,14 +605,11 @@ impl<'a> StateView<'a> {
         let uuid = bytes[8..24].try_into().ok()?;
         let mut tables = [(&bytes[..0], 0); TABLES];
         for (index, width) in TABLE_WIDTHS.into_iter().enumerate() {
-            let at = usize::try_from(u64_at(bytes, 48 + index * 16)).ok()?;
-            let count = usize::try_from(u64_at(bytes, 56 + index * 16)).ok()?;
-            let end = at.checked_add(count.checked_mul(width)?)?;
-            tables[index] = (bytes.get(at..end)?, count);
+            let (at, count) = table(bytes, index, width)?;
+            tables[index] = (&bytes[at..at + count * width], count);
         }
-        let at = usize::try_from(u64_at(bytes, 48 + TABLES * 16)).ok()?;
-        let len = usize::try_from(u64_at(bytes, 56 + TABLES * 16)).ok()?;
-        let names = std::str::from_utf8(bytes.get(at..at.checked_add(len)?)?).ok()?;
+        let (at, len) = table(bytes, TABLES, 1)?;
+        let names = std::str::from_utf8(&bytes[at..at + len]).ok()?;
         let [tables @ .., (selectors, _)] = tables;
         let mut view = (at + len == bytes.len()).then_some(Self {
             bytes,
@@ -676,7 +674,10 @@ impl<'a> StateView<'a> {
                 && u32_at(record, 4) != 0
                 && u64_at(record, 8).checked_add(u64::from(u32_at(record, 4)) * 8).is_some()
         }) && (0..self.object_count()).all(|object| {
-            within(self.object_run::<8>(object), count(5))
+            let row = self.record::<4>(object);
+            let start = u32_at(row, 0) as usize;
+            self.names.get(start..start.saturating_add(u32_at(row, 4) as usize)).is_some()
+                && within(self.object_run::<8>(object), count(5))
                 && within(self.object_run::<16>(object), count(6))
                 && within(self.object_run::<24>(object), count(7))
                 && within(self.object_run::<32>(object), count(8))

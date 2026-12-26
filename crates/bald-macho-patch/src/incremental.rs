@@ -16,11 +16,50 @@ pub fn patch(
     patch_with(par, request, changes, Names::Read(state), declined, &mut None)
 }
 
-/// The state's object names, or its bytes, read once the proof holds: the
-/// whole file is checksummed, which took typst's resting links 16 ms.
+/// As [`patch`], reading object names only if the proof needs to rename them.
+/// The caller holds a read lock on the mapped state until this returns.
+pub fn patch_mapped(
+    par: &bald_par::Par,
+    request: &PatchRequest<'_, '_, '_>,
+    changes: &ForeignChanges,
+    (file, bytes): (&std::fs::File, &[u8]),
+    declined: &mut Option<Box<bald_macho_patch_snapshot::Snapshot>>,
+) -> Option<Result<(), String>> {
+    patch_with(par, request, changes, Names::Mapped(file, bytes), declined, &mut None)
+}
+
 enum Names<'a, 's> {
     Read(&'a ObjectNames<'s>),
-    Mapped(&'s [u8]),
+    Mapped(&'a std::fs::File, &'s [u8]),
+}
+
+impl<'s> Names<'_, 's> {
+    fn uuid(&self) -> Option<[u8; 16]> {
+        match self {
+            Self::Read(state) => Some(state.uuid),
+            Self::Mapped(_, bytes) => ObjectNames::uuid(bytes),
+        }
+    }
+
+    fn objects(&self) -> Option<std::borrow::Cow<'_, [&'s str]>> {
+        let (file, bytes) = match self {
+            Self::Read(state) => return Some(std::borrow::Cow::Borrowed(&state.names)),
+            Self::Mapped(file, bytes) => (*file, *bytes),
+        };
+        // A build can evict both runs. Reading them in bulk beat per-page
+        // faults with madvise on macOS (5-6 ms against 9.5 ms).
+        let read = |range: Option<(usize, usize)>| {
+            if let Some((at, len)) =
+                range.filter(|&(at, len)| at.checked_add(len).is_some_and(|end| end <= bytes.len()))
+            {
+                let mut buffer = vec![0u8; len];
+                let _ = std::os::unix::fs::FileExt::read_exact_at(file, &mut buffer, at as u64);
+            }
+        };
+        read(ObjectNames::records(bytes));
+        read(ObjectNames::names_span(bytes));
+        Some(std::borrow::Cow::Owned(ObjectNames::read(bytes)?.names))
+    }
 }
 
 /// [`patch`], noting in `proved` whether the proof held, or why not.
@@ -49,19 +88,12 @@ fn patch_with(
         }
     };
     *proved = Some(Ok(()));
-    let read;
-    let state = match names {
-        Names::Read(state) => state,
-        Names::Mapped(bytes) => {
-            read = ObjectNames::read(bytes)?;
-            &read
-        }
-    };
+    let old_uuid = names.uuid()?;
     // Atom coordinates in the state stay identical only when the ordinary
     // proof preserved the complete input and output structure. Objects
     // keep their names but for renames, which keep their lengths: rustc's
     // codegen units, renamed each session, and their archives.
-    if plan.patch().snapshot.uuid != state.uuid {
+    if plan.patch().snapshot.uuid != old_uuid {
         return None;
     }
     let (paths, members) = &plan.patch().renamed;
@@ -80,13 +112,13 @@ fn patch_with(
     let renamed: rustc_hash::FxHashMap<String, String> = if paths.is_empty() && members.is_empty() {
         Default::default()
     } else {
-        state.names.iter().filter_map(|&name| rename(name).map(|new| (name.to_owned(), new))).collect()
+        names.objects()?.iter().filter_map(|&name| rename(name).map(|new| (name.to_owned(), new))).collect()
     };
     // The state is renamed in place, after the link: it is large.
     if renamed.iter().any(|(old, new)| old.len() != new.len()) {
         return None;
     }
-    let (old_uuid, uuid) = (state.uuid, plan.patch().uuid);
+    let uuid = plan.patch().uuid;
     let result = commit(par, request, changes, plan);
     if result.is_ok() {
         let (output, cache) = (request.output.to_owned(), cache.to_owned());
@@ -162,14 +194,14 @@ pub fn keeping_state(
     // a new one over it, which leaves this mapping intact, or written in
     // place only once no one holds it, as `file` does until this returns.
     let map = file.as_ref().and_then(|file| unsafe { memmap2::Mmap::map(file) }.ok());
-    let Some(bytes) = map.as_deref() else {
+    let Some((file, bytes)) = file.as_ref().zip(map.as_deref()) else {
         return crate::patch::patch(par, request, changes);
     };
     // A proof that declined declines again: only a state that describes
     // another image, or renames that change a name's length, leave it to
     // the plain patch. Proving twice took typst's resting links 13 ms.
     let mut proved = None;
-    match patch_with(par, request, changes, Names::Mapped(bytes), &mut None, &mut proved) {
+    match patch_with(par, request, changes, Names::Mapped(file, bytes), &mut None, &mut proved) {
         Some(result) => result,
         None => match proved {
             Some(Err(reason)) => Err(reason),

@@ -74,24 +74,18 @@ pub fn patch(
     // SAFETY: a read-only view of a state file that is replaced by renaming a new one over it, which leaves this
     // mapping intact, or written in place only once no one holds it, as `state_file` does while open.
     let state_map = unsafe { memmap2::Mmap::map(&state_file) }.map_err(|_| "no incremental state")?;
-    // A plain-byte patch reads only object names here, and renames them in
-    // a checked copy after the link; the general placer checks it first.
+    // The plain-byte proof reads and checks the snapshot itself, and hands
+    // it on if it declines without changing it.
+    #[cfg_attr(not(unix), expect(unused_mut))]
+    let mut declined: Option<Box<Snapshot>> = None;
     #[cfg(unix)]
+    if changes.churn.is_none()
+        && let Some(result) =
+            bald_macho_patch::incremental::patch_mapped(par, &plain, changes, (&state_file, &state_map), &mut declined)
     {
-        use bald_macho_incr_state::ObjectNames;
-        // Read, not advised: `madvise` faulted them in one at a time (9.5 against 5-6 ms, evicted).
-        let read = |range: Option<(usize, usize)>| {
-            if let Some((at, len)) =
-                range.filter(|&(at, len)| at.checked_add(len).is_some_and(|end| end <= state_map.len()))
-            {
-                let mut buffer = vec![0u8; len];
-                let _ = std::os::unix::fs::FileExt::read_exact_at(&state_file, &mut buffer, at as u64);
-            }
-        };
-        read(ObjectNames::records(&state_map));
-        read(ObjectNames::names_span(&state_map));
+        phase("patch-plain");
+        return result.map_err(Into::into);
     }
-    let state = bald_macho_incr_state::ObjectNames::read(&state_map).ok_or("the incremental state is unreadable")?;
     let file = std::fs::OpenOptions::new()
         .read(true)
         .write(!cfg!(target_os = "macos"))
@@ -110,28 +104,14 @@ pub fn patch(
     }
     let image = OutputImage::read(&file).ok_or("the output is not an incremental image bald wrote")?;
     let uuid = &image.head[image.uuid_field..image.uuid_field + 16];
+    // The general placer reads the whole state and the output's tables,
+    // often evicted by the build. Start both reads only on this path.
+    // On macOS per-page faults took ~70 ms for a cold 10 MB state.
+    bald_macho_incr_read_ahead::read_ahead_apart(&state_file, state_map.len() as u64, request.output);
+    let state = StateView::parse(par, &state_map).ok_or("the incremental state is unreadable")?;
     if uuid != state.uuid {
         return Err("the incremental state describes another image".into());
     }
-    // The plain-byte proof reads and checks the snapshot itself, and hands
-    // it on if it declines without changing it.
-    #[cfg_attr(not(unix), expect(unused_mut))]
-    let mut declined: Option<Box<Snapshot>> = None;
-    #[cfg(unix)]
-    if changes.churn.is_none()
-        && let Some(result) = bald_macho_patch::incremental::patch(par, &plain, changes, &state, &mut declined)
-    {
-        phase("patch-plain");
-        return result.map_err(Into::into);
-    }
-    // The general placer reads the state whole (its checksum covers every byte), which is often out of the page
-    // cache by the next edit: faulting it in a page at a time took a 10 MB state ~70 ms on macOS. A plain patch
-    // reads only the names: rust-analyzer's state is 120 MB, and reading it ahead took the plain patch from 17
-    // to 70 ms. So with the output's tables, which a patched output's clone has out of the cache. An advisory
-    // read the checksum's threads then fault behind beat `madvise`, which reads alone before it returns (82
-    // against 100 ms of rust-analyzer's patch-load, cold), given from another thread.
-    bald_macho_incr_read_ahead::read_ahead_apart(&state_file, state_map.len() as u64, request.output);
-    let state = StateView::parse(par, &state_map).ok_or("the incremental state is unreadable")?;
     let mut snapshot = match declined {
         Some(snapshot) => *snapshot,
         None => bald_macho_patch_snapshot_ahead::read(&snapshot_path).ok_or("no patch snapshot")?,
