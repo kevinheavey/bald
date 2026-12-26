@@ -11820,6 +11820,48 @@ The other nine were shared libraries checked structurally. Five debug
 links also matched at one and four workers and restored a poisoned
 output in place.
 
+### Repeated ELF library searches (same host)
+
+[FTLC's result cache](https://github.com/rysana-os/ftlc/blob/2233c5577e30965c7735b2ea15bb3e5c34c0a0a5/src/driver/cache.cpp#L262-L297)
+checks a filesystem observation once across several candidates. The
+LibreOffice release capture has 269 `-L` entries with 44 distinct
+spellings. In one four-thread trace Bald asked about a single missing
+`libz.so` path 438 times.
+
+Within one `-l` search a hit ends the search. Skip an exact repeat of
+a directory unless reporting attempts or a rejected library. This keeps
+the order of scripts, default directories and input files. Record the missing
+paths for relinking, but build no path for a name known absent from a
+listing when neither the cache nor diagnostics need it. On Unix check
+for a missing directory on its fourth probe. Like a listing, that
+observation lasts only for this search path in this link.
+
+Against a21257ba5e, release binaries on the EPYC 9454P. On LibreOffice
+release, pathname `statx` calls fell from 24,447 to 9,097. Fresh ext4
+output, fork, warm inputs, cache off, 12 balanced pairs. Four workers
+took 264.9 → 258.1 ms (paired ratio 0.977, 95% interval 0.967–0.987).
+The debug link at four workers was inconclusive (0.984, 0.965–1.003).
+With automatic workers, the first 12 debug pairs suggested a slowdown
+(1.035). An independent 28 pairs gave 0.996. Across all 40 pairs neither
+debug (1.008, 0.987–1.029) nor release (0.996, 0.976–1.016) resolved
+a change.
+
+A separate stress test searched 800 directories for 200 empty archives
+in a final directory, with an entry object. Median ms, eight balanced
+pairs, fresh tmpfs output.
+
+| First 800 directories | Four workers | Automatic |
+|---|---:|---:|
+| 40 directories repeated 20 times | 47.4 → 9.7 | 25.1 → 10.9 |
+| 800 missing directories | 490.5 → 16.1 | 432.1 → 37.3 |
+| 800 distinct empty directories | 47.7 → 44.3 | 25.4 → 25.6 |
+
+Both GNU and LLD modes retained all 24 warnings for a repeated incompatible
+library. A cached link switched libraries when the earlier directory
+appeared and switched back when it disappeared. Each image matched a clean
+link. The two LibreOffice captures, Blender, Clang and Firefox release
+and Zed debug matched the old binary at one, four and automatic workers.
+
 ## Mold 3.1 on Mach-O (December 25, 2026)
 
 Mold 3.1.0 has beta support for Apple targets. Links captured from clang-21
