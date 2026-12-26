@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import time
 import unittest
 
 GATE = Path(__file__).resolve().with_name("check-before-commit.sh")
@@ -20,8 +21,19 @@ case ${0##*/} in
     *) command="scripts/${0##*/}" ;;
 esac
 echo "$command" >>calls
-if [[ "$command" == "$REJECT" ]]; then
-    echo "FAILED $command" >&2
+if [[ "$command" == "$BLOCK" ]]; then
+    for ((i=0; i<500; i++)); do
+        [[ -e ready ]] && break
+        sleep 0.01
+    done
+    [[ -e ready ]] || exit 18
+    echo finished >>calls
+fi
+if [[ "$command" == "$UNBLOCK" ]]; then
+    touch ready
+fi
+if [[ "$command" == "$REJECT" || "$command" == "$SECOND" ]]; then
+    echo "FAILED diagnostic from $command" >&2
     exit 17
 fi
 """
@@ -46,11 +58,19 @@ class Gate(unittest.TestCase):
     def git(self, *args):
         return subprocess.check_output(["git", *args], cwd=self.root, text=True).strip()
 
-    def gate(self, *args, reject="", status=0):
+    def gate(self, *args, reject="", second="", block="", unblock="", status=0):
         calls = self.root / "calls"
         calls.write_text("")
-        env = dict(os.environ, PATH=f"{self.root}:{os.environ['PATH']}", REJECT=reject)
-        result = subprocess.run([GATE, *args], cwd=self.root, env=env, capture_output=True, text=True)
+        logs = self.root / "logs"
+        logs.mkdir(exist_ok=True)
+        env = dict(os.environ, PATH=f"{self.root}:{os.environ['PATH']}", TMPDIR=str(logs),
+                   REJECT=reject, SECOND=second, BLOCK=block, UNBLOCK=unblock)
+        result = subprocess.run([GATE, *args], cwd=self.root, env=env, capture_output=True,
+                                text=True, timeout=15)
+        self.assertEqual(list(logs.iterdir()), [])
+        for command in (reject, second):
+            if command:
+                self.assertIn(f"diagnostic from {command}", result.stderr)
         self.assertEqual(result.returncode, status, result.stdout + result.stderr)
         if status:
             self.assertIn("FAILED", result.stderr)
@@ -71,6 +91,46 @@ class Gate(unittest.TestCase):
         self.assertCountEqual(self.gate("--lean-only"), QUICK + [self.copied])
         self.git("add", "scripts")
         self.assertEqual(self.gate("--lean-only", status=1), [])
+
+    def test_plan_overlaps_metadata(self):
+        # Holding up Cargo metadata must not prevent the plan from starting.
+        calls = self.gate("--quick", block="scripts/check-lockfiles.py", unblock="scripts/check-kani-plan.sh")
+        self.assertCountEqual(calls, QUICK + [self.copied, "finished"])
+
+    def test_independent_proof_tests_overlap(self):
+        calls = self.gate("--quick", block="scripts/test_changed_proofs.py", unblock="scripts/test_unshown.py")
+        self.assertCountEqual(calls, QUICK + [self.copied, "finished"])
+
+    def test_multiple_failures_drain_other_checks(self):
+        calls = self.gate("--test", "sample", reject="scripts/check-format.py",
+                          second="scripts/test_changed_proofs.py", status=1,
+                          block="scripts/check-lockfiles.py", unblock="scripts/check-kani-plan.sh")
+        self.assertIn("finished", calls)
+        self.assertNotIn("scripts/check-release.sh", calls)
+        self.assertFalse(any(call.startswith("cargo ") for call in calls))
+
+    def test_interrupt_drains_format_and_removes_log(self):
+        logs = self.root / "logs"
+        logs.mkdir()
+        env = dict(os.environ, PATH=f"{self.root}:{os.environ['PATH']}", TMPDIR=str(logs),
+                   BLOCK="scripts/check-format.py")
+        calls = self.root / "calls"
+        with subprocess.Popen([GATE], cwd=self.root, env=env, stdout=subprocess.DEVNULL) as gate:
+            try:
+                for _ in range(500):
+                    if calls.exists() and "scripts/check-format.py" in calls.read_text():
+                        break
+                    time.sleep(0.01)
+                else:
+                    self.fail("format did not start")
+                gate.terminate()
+                (self.root / "ready").touch()
+                self.assertEqual(gate.wait(timeout=10), 143)
+            finally:
+                (self.root / "ready").touch()
+        self.assertIn("finished", calls.read_text().splitlines())
+        self.assertNotIn("scripts/check-release.sh", calls.read_text())
+        self.assertEqual(list(logs.iterdir()), [])
 
     def test_every_guard_blocks_release_and_tests(self):
         for command in QUICK + [self.copied]:
