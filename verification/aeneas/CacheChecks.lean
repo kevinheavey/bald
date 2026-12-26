@@ -4,7 +4,7 @@ import CacheFields
 return for any bytes. -/
 open Aeneas Aeneas.Std Result
 namespace CacheChecks
-open CacheImage CacheFields bald_input_cache_format
+open CacheImage CacheFields bald_input_cache_writer bald_input_cache_writer.bald_input_cache_format
 set_option linter.unusedSimpArgs false
 variable {σ : Type} [Foreign σ] [Calls σ]
 

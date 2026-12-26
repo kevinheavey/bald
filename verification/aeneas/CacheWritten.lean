@@ -4,7 +4,7 @@ import CacheSeal
 shipped code seals each entry, and the file is one that reads back. -/
 open Aeneas Aeneas.Std Result
 namespace CacheWritten
-open CacheImage CacheClaims CacheFields CacheChecks CacheRows CacheSeal bald_input_cache_format
+open CacheImage CacheClaims CacheFields CacheChecks CacheRows CacheSeal bald_input_cache_writer bald_input_cache_writer.bald_input_cache_format
 set_option linter.unusedSimpArgs false
 variable {σ : Type} [Foreign σ] [Calls σ]
 

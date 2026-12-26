@@ -11,7 +11,7 @@ Not covered: `load` opens and maps the file, installs the keys of the name hash,
 (`valid_notes`), and collects the entries by path. `RepeatedPaths` is about the last. -/
 open Aeneas Aeneas.Std Result
 namespace CacheStage
-open CacheImage CacheClaims CacheFields CacheChecks CacheRows CacheHead CacheFound bald_input_cache_format
+open CacheImage CacheClaims CacheFields CacheChecks CacheRows CacheHead CacheFound bald_input_cache_writer bald_input_cache_writer.bald_input_cache_format
 set_option linter.unusedSimpArgs false
 variable {σ : Type} [Foreign σ] [Calls σ]
 
