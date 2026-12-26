@@ -12,6 +12,7 @@ rust-version.workspace = true
 bald-par.workspace = true
 anyhow.workspace = true
 bald-binary-read.workspace = true
+bald-input-cache-check.workspace = true
 bald-codeview-types.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
