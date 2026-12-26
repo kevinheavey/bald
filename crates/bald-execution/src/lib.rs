@@ -298,6 +298,11 @@ pub fn set_explicit_workers(workers: Option<usize>) {
     EXPLICIT_WORKERS.store(workers.unwrap_or(0), Ordering::Relaxed);
 }
 
+/// The worker count a user asked for, for a compiler Bald runs to keep to.
+pub fn explicit_workers() -> Option<usize> {
+    Some(EXPLICIT_WORKERS.load(Ordering::Relaxed)).filter(|&count| count != 0)
+}
+
 /// Make threads ahead of a one-shot link's pool. While pricing
 /// inputs the caller can work alongside all available helpers.
 pub fn start_reservoir(requested: usize) {

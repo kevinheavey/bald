@@ -66,6 +66,12 @@ Links that save intermediate files or ask LLVM for reports compile again too.
 See the [Mach-O and PE LTO compatibility notes](compatibility.md#llvm-lto-mach-o-and-pe)
 and the [WebAssembly LTO guide](../crates/bald-wasm/LTO.md) for backend selection.
 
+## ThinLTO's threads
+
+As with LLD, `--threads=N` is the default of `--thinlto-jobs=N` in every
+format. For ELF Bald passes it to LLVMgold as `jobs=N`, also when it comes
+from `BALD_THREADS`.
+
 ## Warnings of cached ThinLTO modules
 
 A module that LLVM's ThinLTO cache answers for is not compiled, so it does not

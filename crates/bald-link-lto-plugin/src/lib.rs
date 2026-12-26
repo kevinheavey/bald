@@ -189,6 +189,10 @@ fn load_plugin<'link>(
         options.splice(0..0, ["-function-sections", "-data-sections"].map(|option| format!("{option}{split}")));
         options.push(Control::SectionPolicy.to_string());
     }
+    if filename().is_some_and(|file| file.starts_with("LLVMgold")) {
+        // --verbose links on one thread, but asks nothing of the compiler.
+        limit_jobs(&mut options, bald_execution::explicit_workers().filter(|_| !input_context.verbose()));
+    }
     bald_elf_lto_relink::thinlto_cache(input_context, &mut options, gcc_wrapper.as_mut())?;
     if config.lld
         && !gcc
@@ -244,6 +248,14 @@ fn load_plugin<'link>(
         plugin.preserve_temporaries_on_drop();
     }
     Ok(Some(PluginSetup { plugin, index, gcc, resolution_file, gcc_wrapper }))
+}
+/// As ld.lld, `--threads=N` is the default of `--thinlto-jobs=N`.
+fn limit_jobs(options: &mut Vec<String>, threads: Option<usize>) {
+    if let Some(threads) = threads
+        && !options.iter().any(|option| option.starts_with("jobs="))
+    {
+        options.push(format!("jobs={threads}"));
+    }
 }
 /// Single-task assembly can use LLVMgold's direct exit path.
 fn direct_assembly_output<'a>(
@@ -367,4 +379,19 @@ pub fn module_name(
     lld: bool,
 ) -> std::borrow::Cow<'_, str> {
     bald_input_archive::lto::module_name(name, archive_name_len, offset, lld)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_thread_count_limits_thinlto_unless_a_job_count_does() {
+        let jobs = |options: &[&str], threads| {
+            let mut options: Vec<_> = options.iter().map(|option| option.to_string()).collect();
+            super::limit_jobs(&mut options, threads);
+            options
+        };
+        assert_eq!(jobs(&["O2"], Some(2)), ["O2", "jobs=2"]);
+        assert_eq!(jobs(&["jobs=all", "O2"], Some(2)), ["jobs=all", "O2"]);
+        assert_eq!(jobs(&["O2"], None), ["O2"]);
+    }
 }
