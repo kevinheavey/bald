@@ -1532,6 +1532,32 @@ characterizes resolver ownership for IFUNC-free inputs by absence of mapped star
 [DriverNoRoutinesStage](../verification/DriverNoRoutinesStage.lean) removes the direct startup routine obligation
 when the selected atoms and opened static directory exclude both routines. The other contents obligations remain.
 
+[DriverNamedRanges](../verification/DriverNamedRanges.lean) derives named section endpoints from packed rooms,
+direct input order, grouping and the aligned cursor. [DriverInputBounds](../verification/DriverInputBounds.lean)
+bounds layout counts by selected section tables, with allowances for NOBITS and extras. The driver must supply
+the packing, key and map evidence.
+
+[DriverNoInterpreter](../verification/DriverNoInterpreter.lean) derives static launch facts for a successfully opened
+ET_EXEC with no PT_INTERP. The [loader proof](../verification/DriverNoInterpreterLoader.lean) keeps the empty-tag case.
+[DriverNoBuildId](../verification/DriverNoBuildId.lean) relates disabled, discarded and NOBITS notes to an absent
+request and unchanged bytes. [DriverNoLibraries](../verification/DriverNoLibraries.lean) proves the no-library
+claim for direct regular x86-64 objects under the stated path and request restrictions.
+
+[DriverDuplicateRegular](../verification/DriverDuplicateRegular.lean) exhibits strict reference refusal for distinct
+regular definitions of `f`. Transferring refusal to the production driver still requires reader and binding soundness.
+
+[DriverWriterReplays](../verification/DriverWriterReplays.lean) connects a joined writer log on one fresh
+prefix to the bytes visible at identification. Queue acceptance, synchronization and the OS mapping are premises.
+[DriverLastHint](../verification/DriverLastHint.lean) derives first-round settlement under the retry and address
+contracts for the small static case. [DriverStrongHome](../verification/DriverStrongHome.lean) derives homes from
+unique strong winners and row and path correspondence. [DriverLoadPages](../verification/DriverLoadPages.lean)
+uses ordered LOAD correspondence, ordinary starts and a bounded placement budget for page separation.
+
+[GcLinkOrderDriver](../verification/aeneas/GcLinkOrderDriver.lean) derives the link-order groups of stream 82
+from indexed files using [GcLinkOrder](../verification/aeneas/GcLinkOrder.lean). The iterator still owes a schedule
+that carries the results of a permutation of numbered jobs. The [witness](../verification/aeneas/GcLinkOrderWitness.lean)
+keeps both dependents of one owner and checks omissions, reversal, numbering and wraparound.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
