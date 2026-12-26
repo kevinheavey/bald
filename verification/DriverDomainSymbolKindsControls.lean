@@ -26,13 +26,25 @@ set_option maxHeartbeats 8000000
 set_option maxRecDepth 100000
 open DriverDomainByteControls
 attribute [local cbv_opaque] image
-attribute [local cbv_eval] imageSize imageByte SparseFile.get_byte
+attribute [local cbv_eval] imageSize imageByte imageNumber SparseFile.get_byte
 
 computed weakBytes : Nat := packBytes (sample 0 0x24)
-computed ifuncBytes : Nat := packBytes (sample 0 0x2a)
-computed bindingBytes : Nat := packBytes (sample 0 0x34)
-computed kindBytes : Nat := packBytes (sample 0 0x25)
-computed nullBytes : Nat := packBytes (sample 10 0x24)
+
+-- Only the symbol info bytes differ from the base fixture.
+noncomputable abbrev ifuncBytes := weakBytes + ((0x2a - 0x24) <<< (8*348))
+noncomputable abbrev bindingBytes := weakBytes + ((0x34 - 0x24) <<< (8*348))
+noncomputable abbrev kindBytes := weakBytes + ((0x25 - 0x24) <<< (8*348))
+noncomputable abbrev nullBytes := weakBytes + (10 <<< (8*324))
+
+private theorem ifuncPacked : Packed (sample 0 0x2a) 394 ifuncBytes := by unfold Packed; kernel_rfl
+private theorem bindingPacked : Packed (sample 0 0x34) 394 bindingBytes := by unfold Packed; kernel_rfl
+private theorem kindPacked : Packed (sample 0 0x25) 394 kindBytes := by unfold Packed; kernel_rfl
+private theorem nullPacked : Packed (sample 10 0x24) 394 nullBytes := by unfold Packed; kernel_rfl
+
+theorem ifuncBytes_is : packBytes (sample 0 0x2a) = ifuncBytes := ifuncPacked.pack
+theorem bindingBytes_is : packBytes (sample 0 0x34) = bindingBytes := bindingPacked.pack
+theorem kindBytes_is : packBytes (sample 0 0x25) = kindBytes := kindPacked.pack
+theorem nullBytes_is : packBytes (sample 10 0x24) = nullBytes := nullPacked.pack
 
 theorem boundary : regular (sample 0 0x24) = true ∧
     observed (sample 0 0x24) = some [(0,0),(2,4)] := by
@@ -42,14 +54,12 @@ theorem boundary : regular (sample 0 0x24) = true ∧
 /-- The reader still sees the IFUNC. Its name and section are unchanged. -/
 theorem ifunc : regular (sample 0 0x2a) = false ∧
     observed (sample 0 0x2a) = some [(0,0),(2,10)] := by
-  rw [checkedImage (b := sample 0 0x2a) 394 ifuncBytes (by kernel_rfl)]
+  rw [ifuncPacked.eq]
   decide_cbv
 
 theorem independent : regular (sample 0 0x34) = false ∧ regular (sample 0 0x25) = false ∧
     regular (sample 10 0x24) = false := by
-  rw [checkedImage (b := sample 0 0x34) 394 bindingBytes (by kernel_rfl),
-      checkedImage (b := sample 0 0x25) 394 kindBytes (by kernel_rfl),
-      checkedImage (b := sample 10 0x24) 394 nullBytes (by kernel_rfl)]
+  rw [bindingPacked.eq,kindPacked.eq,nullPacked.eq]
   decide_cbv
 
 #print axioms boundary

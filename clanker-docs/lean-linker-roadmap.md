@@ -1809,6 +1809,8 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [DriverRouteMixMeaning](../verification/DriverRouteMixMeaning.lean) checks both guarded GNU routes on a cache miss under every legal writer interleaving for the fixed pair. The returned files differ in size but both satisfy Shows and keep the PC32 word.
 
+[DriverDomainByteControls](../verification/DriverDomainByteControls.lean) derives local ELF field and slice equations from a checked packed image. Name and symbol-kind variants share their base bytes and retain the end-of-file controls.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
