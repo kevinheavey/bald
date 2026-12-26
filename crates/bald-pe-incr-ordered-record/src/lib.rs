@@ -4,7 +4,7 @@ use bald_coff_types::align_of_characteristics;
 use bald_par::ParIteratorExt;
 use bald_pe_comdat::Comdat;
 use bald_pe_incr_model::FIXED_RUN;
-use bald_pe_incr_model::keys::{section_key, section_keys};
+use bald_pe_incr_model::keys::{section_key, selected_keys};
 use bald_pe_incr_ordered_state::{
     ActiveGroups, NonEmptyGroups, OrderedGroup, Owner, OwnerBlock, PendingRow, Proof, tracked_group,
 };
@@ -118,18 +118,31 @@ pub fn record(
                         rows[id][at].definitions.push((key, 0));
                     }
                 }
+                let comdats = &prepared.comdats[oi];
+                let tracked: Vec<_> = (0..object.sections.len())
+                    .filter_map(|si| Some((si, tracked_group(object.section_name_at(si), registries)?)))
+                    .collect();
+                // Single-key lookups count earlier siblings. If many
+                // associative rows need keys, gather them together, along
+                // with exactly their ancestors.
+                let many = tracked
+                    .iter()
+                    .filter(|&&(si, _)| {
+                        matches!(comdats[si], Some(Comdat::Associative { .. } | Comdat::LocalOnlyAssociative { .. }))
+                    })
+                    .nth(SINGLE)
+                    .is_some();
+                let mut keys = many.then(|| selected_keys(par, object, comdats, tracked.iter().map(|&(si, _)| si)));
                 let mut ordinals = std::collections::BTreeMap::<&[u8], usize>::new();
-                // Each associative section's key is worked out alone while few
-                // are asked for: that counts the ones like it before it.
-                let mut associative = 0;
-                let mut keys = None;
                 let mut bytes: [Vec<u8>; 2] = std::array::from_fn(|_| Vec::new());
-                for (si, header) in object.sections.iter().enumerate() {
+                for (si, id) in tracked {
+                    let header = &object.sections[si];
                     let name = object.section_name_at(si);
-                    if let Some(id) = tracked_group(name, registries) {
-                        groups.insert(id);
-                        bald_cache_codec::write_blob(&mut bytes[id.index()], name);
-                        let comdats = &prepared.comdats[oi];
+                    groups.insert(id);
+                    bald_cache_codec::write_blob(&mut bytes[id.index()], name);
+                    let key = if let Some(keys) = &mut keys {
+                        std::mem::take(&mut keys[si])
+                    } else {
                         let ordinal = if bald_pe_incr_model::keys::numbered(comdats[si]) {
                             let next = ordinals.entry(name).or_default();
                             let value = *next;
@@ -138,22 +151,14 @@ pub fn record(
                         } else {
                             0
                         };
-                        associative += usize::from(matches!(
-                            comdats[si],
-                            Some(Comdat::Associative { .. } | Comdat::LocalOnlyAssociative { .. })
-                        ));
-                        let key = if associative <= SINGLE {
-                            section_key(par, object, comdats, si, ordinal)
-                        } else {
-                            std::mem::take(&mut keys.get_or_insert_with(|| section_keys(par, object, comdats))[si])
-                        };
-                        bald_cache_codec::write_blob(&mut bytes[id.index()], &key);
-                        if let Some((id, at)) = targets[si] {
-                            rows[id][at].key = key;
-                        }
-                        for value in [header.size_of_raw_data, header.virtual_size, header.characteristics] {
-                            bytes[id.index()].extend_from_slice(&value.to_le_bytes());
-                        }
+                        section_key(par, object, comdats, si, ordinal)
+                    };
+                    bald_cache_codec::write_blob(&mut bytes[id.index()], &key);
+                    if let Some((id, at)) = targets[si] {
+                        rows[id][at].key = key;
+                    }
+                    for value in [header.size_of_raw_data, header.virtual_size, header.characteristics] {
+                        bytes[id.index()].extend_from_slice(&value.to_le_bytes());
                     }
                 }
                 let shapes = bytes.map(|bytes| {

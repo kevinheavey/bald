@@ -2,7 +2,7 @@ use bald_binary_read::endian::{ByteOrder, Le};
 use bald_coff::CoffObject;
 use bald_coff_types::{IMAGE_COMDAT_SELECT_ANY, IMAGE_COMDAT_SELECT_NODUPLICATES};
 use bald_pe_comdat::{Comdat, Key};
-use bald_pe_incr_model::keys::{first_by_key, numbered, section_key, section_keys};
+use bald_pe_incr_model::keys::{first_by_key, numbered, section_key, section_keys, selected_keys};
 use bald_pe_write_types::InputSectionId;
 
 #[test]
@@ -83,6 +83,10 @@ fn associative_siblings_with_equal_names_have_distinct_identities() {
     let keys = bald_test_support_par::par(|par| section_keys(par, &object, &roles));
     assert_ne!(keys[1], keys[2]);
     assert_ne!(keys[2], keys[3]);
+    let subset = bald_test_support_par::par(|par| selected_keys(par, &object, &roles, [3, 3]));
+    assert_eq!(subset[0], keys[0]);
+    assert!(subset[1].is_empty() && subset[2].is_empty());
+    assert_eq!(subset[3], keys[3]);
     for (index, key) in keys.iter().enumerate() {
         assert_eq!(&bald_test_support_par::par(|par| section_key(par, &object, &roles, index, 0)), key);
     }

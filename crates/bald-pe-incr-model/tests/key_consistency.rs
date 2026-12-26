@@ -1,7 +1,7 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_coff::CoffObject;
 use bald_pe_comdat::Comdat;
-use bald_pe_incr_model::keys::{numbered, section_key, section_keys};
+use bald_pe_incr_model::keys::{numbered, section_key, section_keys, selected_keys};
 use bald_pe_write_types::InputSectionId;
 
 #[test]
@@ -40,6 +40,11 @@ fn single_keys_match_complete_keys_for_arbitrary_forward_and_cyclic_associations
                 .collect();
             let keys = bald_test_support_par::par(|par| section_keys(par, &object, &roles));
             assert_eq!(keys.len(), count);
+            let selected = (0..count).filter(|i| (seed >> (i % 64)) & 1 == 1);
+            let subset = bald_test_support_par::par(|par| selected_keys(par, &object, &roles, selected.clone()));
+            for index in selected {
+                assert_eq!(subset[index], keys[index], "selected section {index}");
+            }
             for (index, key) in keys.iter().enumerate() {
                 let name = object.section_name_at(index);
                 let ordinal = (0..index).filter(|&p| object.section_name_at(p) == name && numbered(roles[p])).count();

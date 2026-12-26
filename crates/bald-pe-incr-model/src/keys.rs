@@ -103,6 +103,37 @@ fn compact(key: &mut Vec<u8>, name: &[u8]) {
 
 /// A section's stable name/ordinal or COMDAT/associative identity.
 pub fn section_keys(par: &Par, object: &CoffObject<'_>, comdats: &[Option<Comdat>]) -> Vec<Vec<u8>> {
+    key_table(par, object, comdats, |_| true)
+}
+
+/// Keys for a subset of sections and the parents their identities depend
+/// on. Other rows stay empty. A long association chain is followed only
+/// once, even when many children share it.
+pub fn selected_keys(
+    par: &Par,
+    object: &CoffObject<'_>,
+    comdats: &[Option<Comdat>],
+    sections: impl IntoIterator<Item = usize>,
+) -> Vec<Vec<u8>> {
+    let mut needed = vec![false; object.sections.len()];
+    for mut si in sections {
+        while !needed[si] {
+            needed[si] = true;
+            match comdats.get(si).copied().flatten() {
+                Some(Comdat::Associative { parent } | Comdat::LocalOnlyAssociative { parent }) => si = parent.index(),
+                _ => break,
+            }
+        }
+    }
+    key_table(par, object, comdats, |si| needed[si])
+}
+
+fn key_table(
+    par: &Par,
+    object: &CoffObject<'_>,
+    comdats: &[Option<Comdat>],
+    needed: impl Fn(usize) -> bool + Sync,
+) -> Vec<Vec<u8>> {
     let mut ordinals: FxHashMap<&[u8], usize> = FxHashMap::default();
     let mut siblings = FxHashMap::default();
     let mut associative = false;
@@ -112,7 +143,10 @@ pub fn section_keys(par: &Par, object: &CoffObject<'_>, comdats: &[Option<Comdat
             let next = match role {
                 Some(Comdat::Associative { parent } | Comdat::LocalOnlyAssociative { parent }) => {
                     associative = true;
-                    Some(siblings.entry((object.section_name_at(si), parent.index())).or_insert(0))
+                    // A kept sibling needs the count of earlier siblings,
+                    // including those omitted from the requested subset.
+                    needed(parent.index())
+                        .then(|| siblings.entry((object.section_name_at(si), parent.index())).or_insert(0))
                 }
                 _ if numbered(role) => Some(ordinals.entry(object.section_name_at(si)).or_default()),
                 _ => None,
@@ -127,7 +161,12 @@ pub fn section_keys(par: &Par, object: &CoffObject<'_>, comdats: &[Option<Comdat
     // Tens of thousands of sections in a large object: their keys are built
     // and hashed in parallel.
     use rayon::prelude::*;
-    let key = |(si, &ordinal): (usize, &usize)| base_key(object, comdats.get(si).copied().flatten(), si, ordinal);
+    let key = |(si, &ordinal): (usize, &usize)| {
+        if !needed(si) {
+            return Vec::new();
+        }
+        base_key(object, comdats.get(si).copied().flatten(), si, ordinal)
+    };
     let mut keys: Vec<_> = if numbers.len() < 1024 {
         numbers.iter().enumerate().map(key).collect()
     } else {
@@ -165,12 +204,18 @@ pub fn section_keys(par: &Par, object: &CoffObject<'_>, comdats: &[Option<Comdat
         // Keep this helper bounded for a malformed graph as well.
         if status[current] == 1 && pending.last().copied() != Some(current) {
             for &index in &pending {
-                append_number(&mut keys[index], b"\0cycle#", index);
+                if needed(index) {
+                    append_number(&mut keys[index], b"\0cycle#", index);
+                }
                 status[index] = 2;
             }
         }
         while let Some(index) = pending.pop() {
             if status[index] == 2 {
+                continue;
+            }
+            if !needed(index) {
+                status[index] = 2;
                 continue;
             }
             if let Some(Some(Comdat::Associative { parent } | Comdat::LocalOnlyAssociative { parent })) =
