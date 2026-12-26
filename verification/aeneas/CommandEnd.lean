@@ -78,6 +78,7 @@ theorem finished {s t : bald_args_state.ParseState (σ := σ)} {b : Bald σ} {ou
       header := (congrArg View.header same).trans r.kept.header
       magic := (congrArg View.magic same).trans r.kept.magic
       order := (congrArg View.order same).trans r.kept.order
+      sections := (congrArg View.sorting same).trans r.kept.sections
       given := (congrArg View.given same).trans r.kept.given
       linker := (congrArg View.linker same).trans r.kept.linker
       hash := (congrArg View.hash same).trans r.kept.hash
