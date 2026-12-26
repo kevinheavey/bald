@@ -1799,6 +1799,8 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [DriverGuardBoundCases](../verification/DriverGuardBoundCases.lean) derives the raw inputs and cold disk guards for three snapshots. [DriverMissRefuseTracePair](../verification/DriverMissRefuseTracePair.lean) reaches the undefined check with a live missing use. [DriverPairRefuseTraceModel](../verification/DriverPairRefuseTraceModel.lean) executes duplicate binding refusal and checks permissive and ordinary successes.
 
+[IncrementalElfFailure](../verification/IncrementalElfFailure.lean) projects completed publications into the history and identifies the generation used by the next successful patch. [The controls](../verification/IncrementalElfFailureExamples.lean) distinguish private rollback from visible generation loss and exercise retries and partial cache withdrawal. Crash recovery and the retained-copy protocol remain separate.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
