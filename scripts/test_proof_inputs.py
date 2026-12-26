@@ -68,6 +68,76 @@ esac
     def compare(self, status, module="Root", **extra):
         return self.invoke(status, "compare", self.record, module, **extra)
 
+    def test_group_shares_scans_but_keeps_independent_closures(self):
+        self.lean.write_text(self.lean.read_text().replace(
+            'case $1 in', 'echo "$@" >> "$prefix/calls"\ncase $1 in'))
+        self.record.write_text(self.invoke(0, "record", self.pin, "Root"))
+        other = self.record.with_name("other.json")
+        other.write_text(self.invoke(0, "record", self.pin, "Middle", "Leaf"))
+        calls = self.record.with_name("calls")
+        calls.write_text("")
+        checks = ("compare-group", "--check", self.record, "Root", "--check", other, "Middle", "Leaf")
+        self.assertEqual(self.invoke(0, *checks).count("Standalone inputs match"), 2)
+        self.assertCountEqual(calls.read_text().splitlines(), [
+            "--version", "--print-prefix", "--src-deps Root.lean",
+            "--src-deps Middle.lean", "--src-deps Leaf.lean"])
+        self.write("verification/Root.lean", "import Leaf")
+        self.git("add", ".")
+        report = self.invoke(1, *checks)
+        self.assertIn("verification/Middle.lean", report)
+        self.assertEqual(report.count("Standalone inputs match"), 1)
+        self.write("verification/Leaf.lean", "def x := 2")
+        self.git("add", ".")
+        self.assertEqual(self.invoke(1, *checks).count("verification/Leaf.lean"), 2)
+
+    def test_group_pinned_blobs_are_scoped_to_the_tree(self):
+        self.write("verification/Leaf.lean", "def x := 2")
+        self.git("add", ".")
+        self.git("-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "next")
+        next_pin = self.git("rev-parse", "HEAD")
+        other = self.record.with_name("next.json")
+        other.write_text(self.invoke(0, "record", next_pin, "Root"))
+        report = self.invoke(1, "compare-group", "--check", self.record, "Root", "--check", other, "Root")
+        self.assertIn(self.pin, report)
+        self.assertIn(next_pin, report)
+        self.assertEqual(report.count("Standalone inputs match"), 1)
+        self.assertIn("verification/Leaf.lean", report)
+
+    def test_group_errors_do_not_hide_other_results(self):
+        bad = self.record.with_name("bad.json")
+        bad.write_text("{")
+        report = self.invoke(2, "compare-group", "--check", self.record, "Middle",
+                             "--check", bad, "Root", "--check", self.record, "Root")
+        self.assertIn("roots", report)
+        self.assertIn("Cannot read inputs", report)
+        self.assertEqual(report.count("Standalone inputs match"), 1)
+        self.invoke(2, "compare-group")
+        self.invoke(2, "compare-group", "--check", self.record)
+        self.invoke(2, "compare-group", "--check", self.record, "Root", LEAN_PATH="second-secret")
+
+    def test_group_rejects_movement_before_publishing_matches(self):
+        library = self.lean.parents[1] / "lib/lean/libleanshared.so"
+        library.parent.mkdir(parents=True)
+        library.write_text("original")
+        for command in ('echo changed >> "$prefix/lib/lean/libleanshared.so"',
+                        'echo changed >> Leaf.lean', 'echo changed >> "$prefix/batch.json"',
+                        'echo changed > Other.lean && git add Other.lean'):
+            with self.subTest(command=command):
+                script = self.lean.read_text()
+                hook = f'if [ "$2" = Root.lean ] && [ -f "$prefix/move" ]; then {command}; fi'
+                self.lean.write_text(script.replace('--src-deps)', '--src-deps)\n' + hook))
+                leaf = self.record.with_name("leaf.json")
+                leaf.write_text(self.invoke(0, "record", self.pin, "Leaf"))
+                self.record.write_text(self.invoke(0, "record", self.pin, "Root"))
+                trigger = self.record.with_name("move")
+                trigger.touch()
+                report = self.invoke(2, "compare-group", "--check", leaf, "Leaf",
+                                     "--check", self.record, "Root")
+                self.assertNotIn("Standalone inputs match", report)
+                trigger.unlink()
+                self.lean.write_text(script)
+                self.git("restore", "verification/Leaf.lean")
+
     def test_staged_closure(self):
         self.assertEqual(self.record.read_text(), self.invoke(0, "record", self.pin, "Root"))
         self.write("verification/Other.lean", "irrelevant")
