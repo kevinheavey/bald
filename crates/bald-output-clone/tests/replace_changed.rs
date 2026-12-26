@@ -42,9 +42,45 @@ fn a_file_that_is_not_old_is_written_whole() {
     assert_eq!(std::fs::read(&path).unwrap(), [2u8; 50_000]);
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn mapped_updates_release_the_reader_and_recheck_the_file() {
+    use std::os::unix::fs::MetadataExt as _;
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("state");
+    let inode = || std::fs::metadata(&path).unwrap().ino();
+    let map = || {
+        let held = std::fs::File::open(&path).unwrap();
+        assert!(bald_output_clone::hold(&held));
+        // SAFETY: this test owns the only writers. The mapping is held
+        // until replace_mapped consumes it, even across a rename.
+        let bytes = unsafe { memmap2::Mmap::map(&held) }.unwrap();
+        (held, bytes)
+    };
+    let mut next = vec![1; 100_000];
+    std::fs::write(&path, &next).unwrap();
+    let first = inode();
+    let (held, bytes) = map();
+    next.truncate(70_000);
+    next[0] = 2;
+    bald_output_clone::replace_mapped(&path, held, bytes, &next).unwrap();
+    assert_eq!(inode(), first);
+    assert_eq!(std::fs::read(&path).unwrap(), next);
+
+    // The path now holds a different file of the same length. A partial
+    // write to it would leave the middle full of unrelated bytes.
+    let (held, bytes) = map();
+    let other = directory.path().join("other");
+    std::fs::write(&other, vec![3; next.len()]).unwrap();
+    std::fs::rename(other, &path).unwrap();
+    next[0] = 4;
+    bald_output_clone::replace_mapped(&path, held, bytes, &next).unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), next);
+}
+
 /// Who holds the file keeps the bytes it read; the next replacement, with no
 /// one holding it, keeps the inode, whose pages the system has in memory.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn writes_in_place_only_what_no_one_holds_or_shares() {
     use std::os::unix::fs::{FileExt as _, MetadataExt as _};

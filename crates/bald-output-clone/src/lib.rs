@@ -450,130 +450,53 @@ pub fn rewrite_with_zeros(
     file.set_len(len)
 }
 
-/// Hold `file` against [`replace_changed`] writing it in place, for as long
-/// as it is open: what maps a file so replaced must, before it reads any of
-/// it. False while a writer has it, whose bytes are then in no fixed state.
-/// Elsewhere than macOS nothing is written in place. A file system without
-/// locks has none for the writer either.
+/// Hold `file` against in-place replacement until it is closed. Every
+/// reader that maps the file must take the lock before mapping it.
+/// A file system without locks has none for the writer either.
 pub fn hold(file: &File) -> bool {
-    !cfg!(target_os = "macos") || !matches!(file.try_lock_shared(), Err(std::fs::TryLockError::WouldBlock))
+    if !cfg!(any(target_os = "linux", target_os = "macos")) {
+        return true;
+    }
+    match file.try_lock_shared() {
+        Ok(()) => true,
+        Err(std::fs::TryLockError::WouldBlock) => false,
+        Err(std::fs::TryLockError::Error(error)) => error.kind() == io::ErrorKind::Unsupported,
+    }
 }
 
 /// Replace `path`, whose bytes are `old`, with `new`. The file must seal its
 /// bytes with a checksum, as a crash can leave a write in place half done.
 ///
-/// On macOS only the blocks that differ are written: in place, or if anyone
-/// [`hold`]s the file, to a clone renamed over it. A cache file rewritten
-/// after every link (a UUID and a checksum changed) then costs a few blocks,
-/// not its whole length. The clone is a new inode, none of whose pages are
-/// in memory, so the next link read all 119 MB of rust-analyzer's state from
-/// disk; written in place, what did not change stays in the page cache.
-/// Elsewhere, or when neither can be done, the whole of `new` is written.
+/// On Linux and macOS write only differing blocks under an exclusive
+/// lock. If a reader holds the old file, replace it by rename (on macOS
+/// using a clone where possible). Keeping the inode also keeps hot pages
+/// of the incremental state in memory for the next link.
 pub fn replace_changed(path: &Path, old: &[u8], new: &[u8]) -> io::Result<()> {
-    #[cfg(target_os = "macos")]
-    if let Some(result) = changed::replace(path, old, new) {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    if let Some(result) = changed::Update::between(old, new).replace(path) {
         return result;
     }
     let _ = old;
     bald_atomic_write::replace(path, new)
 }
 
-#[cfg(target_os = "macos")]
-mod changed {
-    use std::fs::File;
-    use std::io;
-    use std::os::unix::fs::FileExt as _;
-    use std::path::Path;
-
-    /// Blocks compared and written whole: APFS copies a cloned file's
-    /// blocks at this size on write.
-    const BLOCK: usize = 16 << 10;
-
-    /// None when the file is not `old`, or can be neither locked nor cloned;
-    /// the caller writes it whole.
-    pub(super) fn replace(path: &Path, old: &[u8], new: &[u8]) -> Option<io::Result<()>> {
-        if let Some(file) = lock_to_write(path, old) {
-            return Some(write_changed(&file, old, new));
-        }
-        let source = File::open(path).ok()?;
-        // Another writer may be cutting short the very file `old` maps.
-        if !super::hold(&source) {
-            return None;
-        }
-        if source.metadata().ok()?.len() != old.len() as u64 {
-            return None;
-        }
-        let mut name = path.as_os_str().to_owned();
-        name.push(format!(".{}.{}.clone", std::process::id(), unique()));
-        let temporary = std::path::PathBuf::from(name);
-        if !super::clone_to(&source, &temporary).ok()? {
-            return None;
-        }
-        let result = (File::options().write(true).open(&temporary))
-            .and_then(|file| write_changed(&file, old, new))
-            .and_then(|()| std::fs::rename(&temporary, path));
-        if result.is_err() {
-            let _ = std::fs::remove_file(&temporary);
-        }
-        Some(result)
+/// [`replace_changed`] for a mapping of a [held](hold) file. Finish all
+/// comparisons under the read lock, then unmap before releasing it. Another
+/// writer can take the lock and even shorten the file as soon as we let go.
+pub fn replace_mapped(path: &Path, held: File, old: memmap2::Mmap, new: &[u8]) -> io::Result<()> {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    let update = changed::Update::between(&old, new);
+    drop(old);
+    drop(held);
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    if let Some(result) = update.replace(path) {
+        return result;
     }
-
-    /// The file at `path`, locked against everyone who holds it, if it is
-    /// still `old` and has no other name whose bytes would change too.
-    fn lock_to_write(path: &Path, old: &[u8]) -> Option<File> {
-        use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _};
-        let flags = libc::O_NOFOLLOW | libc::O_NONBLOCK;
-        let file = File::options().read(true).write(true).custom_flags(flags).open(path).ok()?;
-        file.try_lock().ok()?;
-        let metadata = file.metadata().ok()?;
-        if !metadata.is_file() || metadata.nlink() != 1 || metadata.len() != old.len() as u64 {
-            return None;
-        }
-        // Another link may have renamed its own file here: a cache file's
-        // first and last bytes, its identity and its checksum, tell.
-        let count = old.len().min(4096);
-        let mut end = vec![0; count];
-        for at in [0, old.len() - count] {
-            file.read_exact_at(&mut end, at as u64).ok()?;
-            if end != old[at..at + count] {
-                return None;
-            }
-        }
-        Some(file)
-    }
-
-    /// Write what of `new` differs from `old`, which `file` holds and may
-    /// be mapped from: every comparison comes before the first write.
-    fn write_changed(file: &File, old: &[u8], new: &[u8]) -> io::Result<()> {
-        let mut runs = Vec::new();
-        let common = old.len().min(new.len());
-        let mut at = 0;
-        while at < common {
-            let end = (at + BLOCK).min(common);
-            if old[at..end] != new[at..end] {
-                // Runs of differing blocks go in one write.
-                let mut run = end;
-                while run < common && old[run..(run + BLOCK).min(common)] != new[run..(run + BLOCK).min(common)] {
-                    run = (run + BLOCK).min(common);
-                }
-                runs.push((at, run));
-                at = run;
-            } else {
-                at = end;
-            }
-        }
-        runs.push((common, new.len()));
-        for (from, to) in runs {
-            file.write_all_at(&new[from..to], from as u64)?;
-        }
-        file.set_len(new.len() as u64)
-    }
-
-    fn unique() -> u64 {
-        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    }
+    bald_atomic_write::replace(path, new)
 }
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod changed;
 
 #[cfg(test)]
 mod adoption {

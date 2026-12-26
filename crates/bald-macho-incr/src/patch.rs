@@ -890,10 +890,8 @@ pub fn patch(
                 next
             });
             let next = next.map(|next| next.encode(par));
-            // Nothing reads the mapped state again but the comparison below: let it be written in place.
-            drop(state_file);
-            // Most of the state is as it was: write only what changed.
-            let saved = next.and_then(|next| bald_output_clone::replace_changed(&state_path, &state_map, &next).ok());
+            let saved =
+                next.and_then(|next| bald_output_clone::replace_mapped(&state_path, state_file, state_map, &next).ok());
             if saved.is_none() {
                 let _ = std::fs::remove_file(&state_path);
             }

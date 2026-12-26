@@ -77,8 +77,11 @@ fn patch_with(
         });
         moved.or_else(|| (member != name).then(|| member.to_owned()))
     };
-    let renamed: rustc_hash::FxHashMap<String, String> =
-        (state.names.iter()).filter_map(|&name| Some((name.to_owned(), rename(name)?))).collect();
+    let renamed: rustc_hash::FxHashMap<String, String> = if paths.is_empty() && members.is_empty() {
+        Default::default()
+    } else {
+        state.names.iter().filter_map(|&name| rename(name).map(|new| (name.to_owned(), new))).collect()
+    };
     // The state is renamed in place, after the link: it is large.
     if renamed.iter().any(|(old, new)| old.len() != new.len()) {
         return None;
@@ -94,15 +97,7 @@ fn patch_with(
                 context.mac_cleanup_executor(),
                 |par| bald_output_retain::retain(par, &output, &cache),
                 |par| {
-                    // Only the UUID, renamed names and the checksum change:
-                    // write those blocks of a clone of the state.
-                    let written = bald_input_cache_io::read_regular(&state_path).ok().is_some_and(|bytes| {
-                        let next = StateView::parse(par, &bytes)
-                            .filter(|state| state.uuid == old_uuid)
-                            .and_then(|state| state.encode_renamed(par, uuid, |name| renamed.get(name).cloned()));
-                        next.is_some_and(|next| bald_output_clone::replace_changed(&state_path, &bytes, &next).is_ok())
-                    });
-                    if !written {
+                    if refresh(par, &state_path, old_uuid, uuid, &renamed).is_none() {
                         let _ = std::fs::remove_file(&state_path);
                     }
                 },
@@ -110,6 +105,32 @@ fn patch_with(
         });
     }
     Some(result)
+}
+
+/// Only the UUID, renamed objects and checksum change. Compare against
+/// the mapped state while it is still protected from writers.
+fn refresh(
+    par: &bald_par::Par,
+    path: &std::path::Path,
+    old_uuid: [u8; 16],
+    uuid: [u8; 16],
+    renamed: &rustc_hash::FxHashMap<String, String>,
+) -> Option<()> {
+    let file = bald_input_cache_io::open_regular::<false>(path).ok()?;
+    if !bald_output_clone::hold(&file) {
+        // Another writer owns the state. Leave its file alone.
+        return Some(());
+    }
+    // SAFETY: the shared lock protects this mapping until replace_mapped
+    // drops it. A replacement by rename leaves it intact.
+    let bytes = unsafe { memmap2::Mmap::map(&file) }.ok()?;
+    let state = StateView::parse(par, &bytes).filter(|state| state.uuid == old_uuid)?;
+    let next = if renamed.is_empty() {
+        state.encode_with_uuid(par, uuid)
+    } else {
+        state.encode_renamed(par, uuid, |name| renamed.get(name).cloned())?
+    };
+    bald_output_clone::replace_mapped(path, file, bytes, &next).ok()
 }
 
 /// A patch of a link that is not incremental, as one that rests is. An
