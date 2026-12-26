@@ -6,6 +6,15 @@ It returns a `View` of what dyld finds there, or says what is wrong.
 `check_sound` proves that an accepted image satisfies `Facts`, whichever
 linker wrote it.
 
+The command runs [`checkFile`](../verification/MachoLinkImageFile.lean).
+It returns one view for a thin image. For a universal file it uses
+[`Read.slices`](../verification/MachoLinkReadCommands.lean) and checks each
+image against its own bytes. `checkFile_sound` proves that every entry has
+a corresponding view in table order, with matching architecture, CPU type
+and full subtype, and satisfies the same `Facts`. An empty table or an
+unsupported slice fails the whole check. `--dump` prints the accepted
+views in order, each starting with an `image` row.
+
 ```sh
 scripts/check-lean-formats.py --format macho  # every Mach-O module and test
 
@@ -24,7 +33,8 @@ export LEAN_PATH=$(mktemp -d)
 | `MachoLinkImageOpcode` | Rebase and binding opcodes, for older systems |
 | `MachoLinkImageTrie` | The export trie |
 | `MachoLinkImageSymbols` | The symbol table and the indirect symbol table |
-| `MachoLinkImage` | `Facts` and the check |
+| `MachoLinkImage` | `Facts` and the thin check |
+| `MachoLinkImageFile` | Thin and universal files |
 
 ## What an accepted image means
 
@@ -79,7 +89,9 @@ test compares it with LLVM's tools.
 - [Another check](macho-runtime.md) reads unwind records, function starts and
   the code signature. Here these are only tables with a place. Thread-local
   descriptors are only pointers.
-- Universal files, 32-bit images, `MH_PRELOAD`, encrypted images,
+- The theorem covers the slices returned by the reader. It does not prove
+  alignment or disjointness of the slices in the universal container.
+- 32-bit images, `MH_PRELOAD`, encrypted images,
   `dylib_use_command` and threaded binding opcodes are errors. So are load
   commands that the reader does not know.
 - The check rejects programs without an unmapped first page, which macOS does

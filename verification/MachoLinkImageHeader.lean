@@ -203,14 +203,19 @@ private def Draft.add (b : ByteArray) (d : Draft) (c : Command) : Result Draft :
     require (code ∈ silent) s!"unknown load command {code} at {p}"
     return d
 
+/-- Processors supported by the image checker, including x86_64h. -/
+def imageArch (cpu subtype : Nat) : Option Arch :=
+  match cpu, subtype % 2^24 with
+  | 0x01000007, 3 | 0x01000007, 8 => some .x64
+  | 0x0100000c, 0 | 0x0100000c, 1 => some .arm64
+  | 0x0100000c, 2 => some .arm64e
+  | _, _ => none
+
 def header (b : ByteArray) : Result Draft := do
   require ((← field b 0 4) = 0xfeedfacf) "not a 64-bit little-endian Mach-O file"
-  let subtype := (← field b 8 4) % 2^24
-  let arch ← match ← field b 4 4, subtype with
-    | 0x01000007, 3 | 0x01000007, 8 => pure Arch.x64
-    | 0x0100000c, 0 | 0x0100000c, 1 => pure .arm64
-    | 0x0100000c, 2 => pure .arm64e
-    | cpu, sub => throw s!"unknown processor {cpu} {sub}"
+  let subtype ← field b 8 4
+  let cpu ← field b 4 4
+  let some arch := imageArch cpu subtype | throw s!"unknown processor {cpu} {subtype % 2^24}"
   require ((← field b 28 4) = 0) "a reserved field is not zero"
   let kind ← field b 12 4
   require (kind ∈ [2,6,8]) s!"file type {kind} is not an executable, dylib or bundle"
