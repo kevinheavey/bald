@@ -169,7 +169,8 @@ fn directory_owner(row: &[u8; 72]) -> Option<Owner> {
 
 #[derive(Clone, Debug)]
 enum Bytes<'a> {
-    Shared(Arc<[u8]>),
+    // Keep the encoder's allocation when sharing a large proof.
+    Shared(Arc<Vec<u8>>),
     Borrowed(&'a [u8]),
 }
 #[derive(Clone, Debug)]
@@ -192,48 +193,81 @@ impl<'a> OrderedOwners<'a> {
     }
 }
 
+/// A single owner's contribution to one group, ready to concatenate.
+/// The collecting worker can release the rows and their strings here.
+pub struct OwnerBlock {
+    owner: u32,
+    group: OrderedGroup,
+    bytes: Vec<u8>,
+}
+impl OwnerBlock {
+    pub fn record<'a>(id: OrderedGroup, owner: u32, rows: impl ExactSizeIterator<Item = &'a Row> + Clone) -> Self {
+        assert!(rows.len() != 0 && rows.clone().all(|row| row.owner == owner && group(&row.name) == Some(id)));
+        let mut bytes = vec![0; 16];
+        let data = encode_rows(rows, &mut bytes);
+        let digest = hash(&bytes[data..]);
+        bytes[..16].copy_from_slice(&digest);
+        Self { owner, group: id, bytes }
+    }
+}
+
 impl Proof<'static> {
-    pub fn record(groups: [&[Row]; 2], OrderedOwners(owners): OrderedOwners<'_>) -> Self {
-        if groups.iter().all(|rows| rows.is_empty()) && owners.is_empty() {
-            return Self::default();
-        }
-        let mut encoded: [Vec<u8>; 2] = std::array::from_fn(|_| Vec::new());
-        let mut offsets: [std::collections::BTreeMap<u32, (u64, u64)>; 2] = std::array::from_fn(|_| Default::default());
+    pub fn record(groups: [&[Row]; 2], owners: OrderedOwners<'_>) -> Self {
+        let mut blocks = Vec::new();
         for id in OrderedGroup::ALL {
             let mut by_owner = std::collections::BTreeMap::<u32, Vec<&Row>>::new();
             for row in groups[id.index()] {
-                assert_eq!(group(&row.name), Some(id));
                 by_owner.entry(row.owner).or_default().push(row);
             }
             for (owner, rows) in by_owner {
-                let start = encoded[id.index()].len() as u64;
-                encoded[id.index()].extend_from_slice(&[0; 16]);
-                let data = encode_rows(rows.iter().copied(), &mut encoded[id.index()]);
-                let digest = hash(&encoded[id.index()][data..]);
-                encoded[id.index()][start as usize..start as usize + 16].copy_from_slice(&digest);
-                offsets[id.index()].insert(owner, (start, encoded[id.index()].len() as u64 - start));
+                blocks.push(OwnerBlock::record(id, owner, rows.iter().copied()));
             }
         }
-        let mut directory = Vec::with_capacity(owners.len() * 72);
+        Self::from_blocks(blocks, owners)
+    }
+
+    /// Assemble the same directory and data as `record` after workers
+    /// independently encoded the nonempty blocks in any order.
+    pub fn from_blocks(mut blocks: Vec<OwnerBlock>, OrderedOwners(owners): OrderedOwners<'_>) -> Self {
+        if blocks.is_empty() && owners.is_empty() {
+            return Self::default();
+        }
+        blocks.sort_unstable_by_key(|b| (b.group.index(), b.owner));
+        let mut offsets: [std::collections::BTreeMap<u32, (u64, u64)>; 2] = std::array::from_fn(|_| Default::default());
+        let mut sizes = [0usize; 2];
+        for block in &blocks {
+            let index = block.group.index();
+            let span = (sizes[index] as u64, block.bytes.len() as u64);
+            assert!(offsets[index].insert(block.owner, span).is_none());
+            sizes[index] += block.bytes.len();
+        }
+        let directory = owners.len() * 72;
+        let mut bytes = Vec::with_capacity(16 + directory + 48 + sizes.iter().sum::<usize>());
+        bytes.extend_from_slice(MAGIC);
+        write_usize(&mut bytes, directory);
         for owner in owners {
-            directory.extend_from_slice(&owner.id.to_le_bytes());
-            directory.extend_from_slice(&[owner.groups.0.mask(), 0, 0, 0]);
+            bytes.extend_from_slice(&owner.id.to_le_bytes());
+            bytes.extend_from_slice(&[owner.groups.0.mask(), 0, 0, 0]);
             for shape in owner.shapes {
-                directory.extend_from_slice(&shape);
+                bytes.extend_from_slice(&shape);
             }
             for entries in &offsets {
                 let (at, len) = entries.get(&owner.id).copied().unwrap_or_default();
-                directory.extend_from_slice(&at.to_le_bytes());
-                directory.extend_from_slice(&len.to_le_bytes());
+                bytes.extend_from_slice(&at.to_le_bytes());
+                bytes.extend_from_slice(&len.to_le_bytes());
             }
         }
-        let mut bytes = MAGIC.to_vec();
-        write_blob(&mut bytes, &directory);
-        for data in encoded {
-            bytes.extend_from_slice(&hash(&data));
-            write_blob(&mut bytes, &data);
+        for id in OrderedGroup::ALL {
+            let start = bytes.len();
+            bytes.extend_from_slice(&[0; 16]);
+            write_usize(&mut bytes, sizes[id.index()]);
+            for block in blocks.iter().filter(|b| b.group == id) {
+                bytes.extend_from_slice(&block.bytes);
+            }
+            let digest = hash(&bytes[start + 24..]);
+            bytes[start..start + 16].copy_from_slice(&digest);
         }
-        Self(Bytes::Shared(bytes.into()))
+        Self(Bytes::Shared(Arc::new(bytes)))
     }
 }
 impl<'a> Proof<'a> {

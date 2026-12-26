@@ -5,7 +5,9 @@ use bald_par::ParIteratorExt;
 use bald_pe_comdat::Comdat;
 use bald_pe_incr_model::FIXED_RUN;
 use bald_pe_incr_model::keys::{section_key, section_keys};
-use bald_pe_incr_ordered_state::{ActiveGroups, NonEmptyGroups, Owner, PendingRow, Proof, Row, tracked_group};
+use bald_pe_incr_ordered_state::{
+    ActiveGroups, NonEmptyGroups, OrderedGroup, Owner, OwnerBlock, PendingRow, Proof, tracked_group,
+};
 use bald_pe_incr_refs::policy::fixed_position;
 use bald_pe_write_prepare::Prepared;
 use rayon::prelude::*;
@@ -15,9 +17,9 @@ use rayon::prelude::*;
 type Run = (u32, u64, u64, u32, bool);
 pub type Runs = Vec<Vec<(u32, u64, u64)>>;
 #[derive(Default)]
-struct Capture<D> {
+struct Capture {
     runs: Vec<Run>,
-    rows: [Vec<Row<D>>; 2],
+    blocks: Vec<OwnerBlock>,
     owners: Vec<Owner<NonEmptyGroups>>,
 }
 /// How many of an object's associative keys are found one at a time, each by a
@@ -45,6 +47,7 @@ pub fn record(
         .iter(objects)
         .enumerate()
         .fold_par(Capture::default, |par, mut capture, (oi, object)| {
+            let mut rows: [Vec<PendingRow>; 2] = std::array::from_fn(|_| Vec::new());
             let placements = &prepared.placements[oi];
             let mut present = ActiveGroups::default();
             for (si, placement) in placements.iter().enumerate() {
@@ -67,7 +70,7 @@ pub fn record(
                     && let Some(id) = tracked_group(name, registries)
                 {
                     present.insert(id);
-                    capture.rows[id.index()].push(Row {
+                    rows[id.index()].push(PendingRow {
                         owner: oi as u32,
                         ordinal: si as u32,
                         output: placement.out.index() as u32,
@@ -94,8 +97,8 @@ pub fn record(
                 // offsets, code bytes and unrelated sections, so ordinary body
                 // edits preserve these proofs.
                 let mut targets = vec![None; object.sections.len()];
-                for (id, rows) in capture.rows.iter().enumerate() {
-                    for (at, row) in rows.iter().enumerate().rev().take_while(|(_, r)| r.owner == oi as u32) {
+                for (id, rows) in rows.iter().enumerate() {
+                    for (at, row) in rows.iter().enumerate() {
                         targets[row.ordinal as usize] = Some((id, at));
                     }
                 }
@@ -104,7 +107,7 @@ pub fn record(
                         && symbol.section_number > 0
                         && let Some((id, at)) = targets[symbol.section_number as usize - 1]
                     {
-                        capture.rows[id][at]
+                        rows[id][at]
                             .definitions
                             .push((bald_pe_incr_ordered_state::symbol_key(object.symbol_name(&symbol)), symbol.value));
                     }
@@ -112,7 +115,7 @@ pub fn record(
                 for section in bald_pe_incr_refs::policy::private_uses(object, |section| targets[section].is_some()) {
                     if let Some((id, at)) = targets[section] {
                         let key = bald_pe_incr_ordered_state::private_use_key(oi as u32);
-                        capture.rows[id][at].definitions.push((key, 0));
+                        rows[id][at].definitions.push((key, 0));
                     }
                 }
                 let mut ordinals = std::collections::BTreeMap::<&[u8], usize>::new();
@@ -146,7 +149,7 @@ pub fn record(
                         };
                         bald_cache_codec::write_blob(&mut bytes[id.index()], &key);
                         if let Some((id, at)) = targets[si] {
-                            capture.rows[id][at].key = key;
+                            rows[id][at].key = key;
                         }
                         for value in [header.size_of_raw_data, header.virtual_size, header.characteristics] {
                             bytes[id.index()].extend_from_slice(&value.to_le_bytes());
@@ -156,22 +159,20 @@ pub fn record(
                 let shapes = bytes.map(|bytes| {
                     if bytes.is_empty() { [0; 16] } else { twox_hash::XxHash3_128::oneshot(&bytes).to_le_bytes() }
                 });
+                for (id, rows) in OrderedGroup::ALL.into_iter().zip(rows) {
+                    if !rows.is_empty() {
+                        let rows: Vec<_> = rows.into_iter().map(PendingRow::finish).collect();
+                        capture.blocks.push(OwnerBlock::record(id, oi as u32, rows.iter()));
+                    }
+                }
                 capture.owners.push(Owner { id: oi as u32, groups, shapes });
             }
             capture
         })
-        // Finish definitions on their collecting workers, before combining rows.
-        .map(|capture| Capture {
-            runs: capture.runs,
-            rows: capture.rows.map(|group| group.into_iter().map(PendingRow::finish).collect()),
-            owners: capture.owners,
-        })
         .reduce(Capture::default, |mut a, mut b| {
             a.runs.append(&mut b.runs);
             a.owners.append(&mut b.owners);
-            for (a, b) in a.rows.iter_mut().zip(&mut b.rows) {
-                a.append(b);
-            }
+            a.blocks.append(&mut b.blocks);
             a
         });
     par.sort_unstable_by_key(&mut captured.runs, |row| (row.0, row.1));
@@ -195,8 +196,8 @@ pub fn record(
     }
     (
         runs,
-        Proof::record(
-            [&captured.rows[0], &captured.rows[1]],
+        Proof::from_blocks(
+            captured.blocks,
             bald_pe_incr_ordered_state::OrderedOwners::checked(&captured.owners)
                 .expect("one sorted record per COFF input"),
         ),

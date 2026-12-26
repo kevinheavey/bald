@@ -1,7 +1,7 @@
 use bald_cache_codec::Cursor;
 use bald_pe_incr_ordered_state::ActiveGroups;
 use bald_pe_incr_ordered_state::OwnerUpdate;
-use bald_pe_incr_ordered_state::{Groups, Owner, Proof, Row};
+use bald_pe_incr_ordered_state::{Groups, OrderedGroup, OrderedOwners, Owner, OwnerBlock, Proof, Row};
 
 #[test]
 fn variable_owner_blocks_and_appended_updates_round_trip() {
@@ -33,10 +33,19 @@ fn variable_owner_blocks_and_appended_updates_round_trip() {
                 }
             }
         }
-        let proof = Proof::record(
-            [&rows[0], &rows[1]],
-            bald_pe_incr_ordered_state::OrderedOwners::checked(&owners.map(|o| o.base().unwrap())).unwrap(),
-        );
+        let base = owners.map(|o| o.base().unwrap());
+        let proof = Proof::record([&rows[0], &rows[1]], OrderedOwners::checked(&base).unwrap());
+        let mut blocks = Vec::new();
+        for owner in owners.iter().rev() {
+            for id in OrderedGroup::ALL {
+                let owned: Vec<_> = rows[id.index()].iter().filter(|row| row.owner == owner.id).collect();
+                if !owned.is_empty() {
+                    blocks.push(OwnerBlock::record(id, owner.id, owned.iter().copied()));
+                }
+            }
+        }
+        let assembled = Proof::from_blocks(blocks, OrderedOwners::checked(&base).unwrap());
+        assert_eq!(assembled.bytes(), proof.bytes());
         let recorded = Proof::borrowed(proof.bytes()).unwrap();
         for (id, rows) in rows.iter().enumerate() {
             let mut by_owner = rows.clone();
