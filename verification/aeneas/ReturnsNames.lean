@@ -203,6 +203,7 @@ theorem fresh_returns {par storage keys} {t : SymbolTables} {heads} (inside : In
     unfold Slice.index_mut_usize
     exact step (slot_there there) fun _ _ => value
 
+omit [Calls σ] [Quiet σ] in
 theorem metadata_returns {par storage keys} {t : SymbolTables} {lookup heads ready} (inside : Inside t.strtab t.symbols.val)
     (first : t.first_global.val ≤ t.symbols.val.length)
     (alone : ∀ hs lengths row, heads = some (hs,lengths) → t.first_global.val < t.symbols.val.length →

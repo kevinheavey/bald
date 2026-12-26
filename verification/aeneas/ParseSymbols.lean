@@ -24,6 +24,7 @@ theorem mapped_all {T U F : Type} {fn : core.ops.function.FnMut F T U} {f : F} {
     refine .cons ?_ ih
     simp [core.iter.adapters.map.Map.next,step,call]
 
+omit [Calls σ] in
 theorem common_ok {storage} {l m : Slice Sym} (h : bald_input_parse_tables.normalize.normalize_large_commons (σ := σ) storage l = ok m) :
     m.val = l.val.map common := by
   unfold bald_input_parse_tables.normalize.normalize_large_commons bald_input_parse_tables.normalize.normalize_index at h
@@ -311,6 +312,7 @@ private theorem plain {l : List Sym} (h : ∀ (j : Nat) x, j < l.length → l[j]
   simp only [id,common]
   rw [ite_eq_right (h j _ lt (List.getElem?_eq_getElem lt))]
 
+omit [Calls σ] in
 /-- The step after the walk replaces the large COMMON symbols. -/
 theorem replaced {storage} {l m : Slice Sym} {f : SymbolFacts} {sf} (seen : Marked l.val l.val.length f)
     (h : (if f.large_common = true then do
