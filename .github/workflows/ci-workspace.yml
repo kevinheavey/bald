@@ -213,7 +213,15 @@ jobs:
       - name: Configure Ubuntu linker builds
         if: runner.os == 'Linux' && matrix.suite == 'linker'
         # These small crates compile faster as one codegen unit each. Cargo still builds crates in parallel.
-        run: echo 'CARGO_PROFILE_CI_TEST_CODEGEN_UNITS=1' >> "$GITHUB_ENV"
+        run: |
+          echo 'CARGO_PROFILE_CI_TEST_CODEGEN_UNITS=1' >> "$GITHUB_ENV"
+          # sccache 0.7.7 hashes CARGO_* variables, including how Cargo
+          # selects the wrapper. Use the same setting as ci-linux.yml.
+          echo 'CARGO_BUILD_RUSTC_WRAPPER=/usr/bin/sccache' >> "$GITHUB_ENV"
+          # actions/cache versions include the path. Match ci-linux.yml as
+          # well as its snapshot-specific key so either run can warm the other.
+          echo 'SCCACHE_SUBDIR=linux-compat-sccache' >> "$GITHUB_ENV"
+          echo "LINKER_CACHE_PREFIX=linux-compat-sccache-v2-$BALD_UBUNTU_SNAPSHOT" >> "$GITHUB_ENV"
       - name: Configure macOS test builds
         id: macos-build
         if: runner.os == 'macOS'
@@ -331,10 +339,10 @@ jobs:
         uses: actions/cache/restore@v5
         with:
           path: ${{ runner.temp }}/${{ env.SCCACHE_SUBDIR }}
-          key: bald-${{ matrix.suite }}-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-${{ github.sha }}
+          key: ${{ env.LINKER_CACHE_PREFIX || format('bald-{0}-sccache-v1-{1}', matrix.suite, runner.os) }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-${{ github.sha }}
           restore-keys: |
-            bald-${{ matrix.suite }}-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-
-            ${{ matrix.suite == 'linker' && format('bald-linker-sccache-v1-{0}-{1}-', runner.os, runner.arch) || '' }}
+            ${{ env.LINKER_CACHE_PREFIX || format('bald-{0}-sccache-v1-{1}', matrix.suite, runner.os) }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-
+            ${{ runner.os == 'macOS' && matrix.suite == 'linker' && format('bald-linker-sccache-v1-{0}-{1}-', runner.os, runner.arch) || '' }}
       - name: Start compiler cache
         id: start-cache
         run: |
@@ -363,7 +371,7 @@ jobs:
         id: linker-tests
         if: matrix.suite == 'linker'
         run: |
-          export RUSTC_WRAPPER=sccache
+          if [[ "$RUNNER_OS" == macOS ]]; then export RUSTC_WRAPPER=sccache; fi
           # The bald package contains the test harnesses and a thin driver. Its linker libraries
           # keep their own optimization levels.
           args=(-p bald --config 'profile.ci-test.package.bald.opt-level=0'
@@ -378,8 +386,6 @@ jobs:
           bash scripts/ci/run-workspace-tests.sh "${args[@]}"
       - name: ELF relinks with production defaults
         if: runner.os == 'Linux' && matrix.suite == 'linker' && matrix.shard == '4'
-        env:
-          RUSTC_WRAPPER: sccache
         # Reuse shard 4's incremental_elf build. Each test clears Cargo's policy
         # overrides on the compiler driver that launches bald.
         run: |
@@ -442,8 +448,8 @@ jobs:
         shell: bash
     timeout-minutes: 30
     env:
-      CARGO_INCREMENTAL: '0'
-      # Match Ubuntu linker builds so portability reuses bald-linker-sccache-v1 entries.
+      # The workflow already disables ci-test incremental builds. An extra
+      # CARGO_INCREMENTAL here would give every Rust compile a different key.
       CARGO_PROFILE_CI_TEST_OPT_LEVEL: '1'
       CARGO_PROFILE_CI_TEST_DEBUG: '0'
       CARGO_PROFILE_CI_TEST_CODEGEN_UNITS: '1'
@@ -458,17 +464,17 @@ jobs:
         id: compiler-cache
         uses: actions/cache/restore@v5
         with:
-          path: ${{ runner.temp }}/bald-portability-sccache
+          path: ${{ runner.temp }}/linux-compat-sccache
           key: bald-portability-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-${{ github.sha }}
           restore-keys: |
             bald-portability-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-
-            bald-linker-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-
+            linux-compat-sccache-v2-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-
       - name: Start compiler cache
         id: start-cache
         run: |
-          export SCCACHE_DIR="$RUNNER_TEMP/bald-portability-sccache"
+          export SCCACHE_DIR="$RUNNER_TEMP/linux-compat-sccache"
           echo "SCCACHE_DIR=$SCCACHE_DIR" >> "$GITHUB_ENV"
-          echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
+          echo "CARGO_BUILD_RUSTC_WRAPPER=/usr/bin/sccache" >> "$GITHUB_ENV"
           sccache --start-server
       - name: Linux portability regressions
         run: |
@@ -490,5 +496,5 @@ jobs:
         if: ${{ !cancelled() && steps.compiler-cache.outcome == 'success' && steps.compiler-cache.outputs.cache-hit != 'true' && steps.compiler-stats.outputs.refresh == 'true' }}
         uses: actions/cache/save@v5
         with:
-          path: ${{ runner.temp }}/bald-portability-sccache
+          path: ${{ runner.temp }}/linux-compat-sccache
           key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
