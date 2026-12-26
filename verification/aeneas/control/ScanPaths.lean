@@ -174,20 +174,20 @@ def deferredSite (t : Table) := writes t [
   (15,"_24",.call "alloc::vec::{alloc::vec::Vec<T>}::push" [.move "_25" .other,.move "_28" .other])]
 
 def nonallocInputs (t : Table) := writes t [
-  (414,"_747",.use (.copy "_7.prepare.gc_sections" .bool)),
-  (427,"_771",.use (.copy "_764" .bool)),
-  (428,"_773",.other "&_754"),
-  (428,"_772",.call "alloc::vec::{alloc::vec::Vec<T>}::is_empty" [.move "_773" .other]),
-  (431,"_782",.other "&_754"),
-  (432,"_784",.use (.copy "_56" .bool)),
-  (432,"_783",.not (.move "_784" .bool)),
-  (432,"_774",.call "bald_layout_dyn_inputs::nonalloc::referenced"
-    [.move "_775" .other,.move "_776" .other,.move "_777" .other,.move "_778" .other,
-     .move "_779" .other,.move "_783" .bool]),
-  (433,"_786",.other "&two-phase-mut _677"),
-  (433,"_787",.use (.move "_774" .other)),
-  (433,"_785",.call "alloc::vec::{impl core::iter::traits::collect::Extend<T> for alloc::vec::Vec<T>}::extend"
-    [.move "_786" .other,.move "_787" .other])]
+  (412,"_676",.use (.copy "_7.prepare.gc_sections" .bool)),
+  (425,"_700",.use (.copy "_693" .bool)),
+  (426,"_702",.other "&_683"),
+  (426,"_701",.call "alloc::vec::{alloc::vec::Vec<T>}::is_empty" [.move "_702" .other]),
+  (429,"_711",.other "&_683"),
+  (430,"_713",.use (.copy "_56" .bool)),
+  (430,"_712",.not (.move "_713" .bool)),
+  (430,"_703",.call "bald_layout_dyn_inputs::nonalloc::referenced"
+    [.move "_704" .other,.move "_705" .other,.move "_706" .other,.move "_707" .other,
+     .move "_708" .other,.move "_712" .bool]),
+  (431,"_715",.other "&two-phase-mut _606"),
+  (431,"_716",.use (.move "_703" .other)),
+  (431,"_714",.call "alloc::vec::{impl core::iter::traits::collect::Extend<T> for alloc::vec::Vec<T>}::extend"
+    [.move "_715" .other,.move "_716" .other])]
 
 def sections : IO Unit := do
   require fn_dropped [(0,"::DROPPED")]
@@ -265,14 +265,14 @@ def sections : IO Unit := do
     (85,"_117",.call "bald_undefined_references::{bald_undefined_references::Locations}::push"
       [.move "_118" .other,.move "_119" .other,.int .usize 0]),
     (35,"_153",.construct "bald_resolve_types::Definition" (some 0) [])]
-  require fn_gather [(426,"::any"),(428,"::is_empty")]
+  require fn_gather [(424,"::any"),(426,"::is_empty")]
   sequences "non-allocated imports" fn_gather 3
-    (fun b => [(414,bit (b 0)),(427,bit (b 1)),(429,bit (b 2))])
+    (fun b => [(412,bit (b 0)),(425,bit (b 1)),(427,bit (b 2))])
     (fun b => if b 0 && b 1 && !b 2 then ["find","extend"] else [])
-    [(432,"::nonalloc::referenced","find"),(433,"::extend","extend")]
-    {entry := 414,stop := [447]} [414,427,429]
+    [(430,"::nonalloc::referenced","find"),(431,"::extend","extend")]
+    {entry := 412,stop := [445]} [412,425,427]
   rejectChanges data_fn_gather nonallocInputs [
-    (414,"_747",.use (.bool true)),(432,"_783",.use (.move "_784" .bool))]
+    (412,"_676",.use (.bool true)),(430,"_712",.use (.move "_713" .bool))]
 
 def collect : IO Unit := do
   -- Only links with an IFUNC take the loop that asks what one needs, and the target's hook runs after that.
@@ -362,26 +362,26 @@ def synthetic : IO Unit := do
     (fun b => if Scan.Mir.special (b 0) (b 1) (b 2) (b 3) then [true] else [])
     [(23,"::call_mut",true)] {entry := 14,stop := [10,23]} [17,19,20,22]
   require fn_inDyn [(0,".in_rela_dyn")]
-  require fn_ifunc [(0,"::is_empty"),(3,"::filter"),(36,"::{promoted_const#3}"),
-    (39,"::{promoted_const#2}"),(41,"::is_empty"),(53,"::address_entry"),
-    (56,"::ifunc_got_resolver"),(60,"::is_some_and")]
+  require fn_ifunc [(0,"::is_empty"),(3,"::filter"),(33,"::{promoted_const#3}"),
+    (36,"::{promoted_const#2}"),(38,"::is_empty"),(50,"::address_entry"),
+    (53,"::ifunc_got_resolver"),(57,"::is_some_and")]
   require fn_imported [(0,"::contains")]
   sequences "IFUNC descriptors" fn_ifunc 2
     (fun b => [(1,bit (b 0)),(4,arm (b 1) "Some" "*")])
     (fun b => if Scan.Mir.descriptors (b 0) (b 1) then [true] else [])
-    [(5,".igot",true)] {stop := [5,36]} [1,4]
+    [(5,".igot",true)] {stop := [5,33]} [1,4]
   sequences "extra GOT" fn_ifunc 3
-    (fun b => [(37,bit (b 0)),(40,bit (b 1)),(42,bit (b 2))])
+    (fun b => [(34,bit (b 0)),(37,bit (b 1)),(39,bit (b 2))])
     (fun b => if Scan.Mir.extra (b 0) (b 1) (b 2) then [true] else [])
-    [(45,"::eq",true)] {entry := 36,stop := [45,115]} [37,40,42]
+    [(42,"::eq",true)] {entry := 33,stop := [42,112]} [34,37,39]
   decisions "import exclusion" fn_ifunc 2
-    (fun b => [(58,arm (b 0) "Global" "*"),(61,bit (b 1))]) (fun b => b 0 && b 1)
-    [(62,"const true",true),(64,"const false",false)] {entry := 58,stop := [65]} [58,61]
+    (fun b => [(55,arm (b 0) "Global" "*"),(58,bit (b 1))]) (fun b => b 0 && b 1)
+    [(59,"const true",true),(61,"const false",false)] {entry := 55,stop := [62]} [55,58]
   sequences "IFUNC resolver" fn_ifunc 6
-    (fun b => [(54,arm (b 0) "Some" "*"),(55,arm (b 1) "0i64" "*"),(57,bit (b 2)),
-      (58,arm (b 3) "Global" "*"),(61,bit (b 4 && b 5)),(65,bit (b 3 && b 4 && b 5))])
+    (fun b => [(51,arm (b 0) "Some" "*"),(52,arm (b 1) "0i64" "*"),(54,bit (b 2)),
+      (55,arm (b 3) "Global" "*"),(58,bit (b 4 && b 5)),(62,bit (b 3 && b 4 && b 5))])
     (fun b => if Scan.Mir.gotResolver (b 0) (b 1) (b 2) (b 3) (b 4) (b 5) then [true] else [])
-    [(66,"::get",true)] {entry := 53,stop := [66,108,109,110]} [54,55,57,65]
+    [(63,"::get",true)] {entry := 50,stop := [63,105,106,107]} [51,52,54,62]
 
 end ScanPaths
 

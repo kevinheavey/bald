@@ -23,7 +23,7 @@ theorem named : src.files = [.file "m.o" flag,.file "m.o" flag] := by kernel_rfl
 theorem disk : go (Disk.read "m.o") files = .ok SystemImport.caller := by rw [go_is]; kernel_rfl
 theorem plain_ : go (Command.compiled "m.o" SystemImport.caller) files = .ok () := by rw [go_is,← SystemImport.mo_is]; cbv
 theorem edits : SystemLink.Finish.edit j1.finish o1 "m.o" false SystemImport.caller = .ok SystemImport.object :=
-  SystemImport.unchanged (by kernel_rfl) (by kernel_rfl) (by kernel_rfl) SystemImport.reads_object_ (by cbv) (by cbv)
+  SystemImport.unchanged (by kernel_rfl) (by kernel_rfl) (by kernel_rfl) (by kernel_rfl) SystemImport.reads_object_ (by cbv) (by cbv)
 theorem opens_file : go (System.openInput ⟨j1.finish,o1⟩ (.file "m.o" flag)) files = .ok (.object SystemImport.object) := by
   unfold System.openInput System.Reader.object
   simp only [go_bind,disk,ok_bind,plain_,SystemImport.elf_object,SystemImport.kind_object,go_lift,edits,go_pure,ite_true,Bool.false_eq_true,ite_false]
@@ -34,6 +34,9 @@ theorem gathers : go (System.gathered j1 src o1) files = .ok inputs := by
   simp only [l,Bool.false_eq_true,ite_false,go_bind,named]
   unfold System.openInputs System.openInputs System.openInputs
   simp only [go_bind,opens_file,ok_bind,go_pure]
+  have m : (o1.lazy && inputs.any SystemLink.Lazy.libraries) = false := by kernel_rfl
+  change go (if (o1.lazy && inputs.any SystemLink.Lazy.libraries) = true then _ else _) files = _
+  simp only [m,Bool.false_eq_true,ite_false]
   unfold System.asking
   change go (if (o1.lazy || o1.script.isSome || j1.loading.asks.isEmpty || inputs.isEmpty) = true then _ else _) files = _
   simp only [k,ite_true,go_pure]; rfl
@@ -58,9 +61,6 @@ noncomputable def choiceOf : ResultOf SystemLink.Choosing → SystemLink.Choosin
 evaluated choice : SystemLink.Choosing := choiceOf chosen
 abbrev words : List String := args
 theorem words_ : (Command.expand .gnu 16 args : Snapshot _).run files = .ok words := by kernel_rfl
-theorem leveled : levels words := by
-  have no : words.all (fun w => !w.startsWith "-O") = true := by decide_cbv
-  exact fun w hw o => absurd o (by have := List.all_eq_true.mp no w hw; simpa using this)
 theorem plugged : plugins words := by
   have no : words.all (fun w => !(w.startsWith "-plugin-opt" || w.startsWith "--plugin-opt")) = true := by decide_cbv
   intro w hw o
@@ -75,7 +75,7 @@ theorem given : ∀ o ∈ stateOf.job.given, o ∉ unshared := by
   have := List.all_eq_true.mp none_ o mem
   simp [no] at this
 theorem hands : Hands files args j1 := by
-  have h : Hands files args stateOf.job := .intro words_ leveled plugged interprets given (by kernel_rfl) (by rw [show stateOf.job.options.flavor = some .gnu from by kernel_rfl]; decide)
+  have h : Hands files args stateOf.job := .intro words_ plugged interprets given (by kernel_rfl) (by rw [show stateOf.job.options.flavor = some .gnu from by kernel_rfl]; decide)
     (.inl (by rw [show stateOf.job.kind = .shared from by kernel_rfl]; decide))
   rwa [job_] at h
 theorem c_ : SystemLink.Request.choose {SystemLink.request o1 with multiple := true} (SystemLink.supplied o1 inputs) = .ok choice := by rw [chosen_is,← choice_is]; rfl

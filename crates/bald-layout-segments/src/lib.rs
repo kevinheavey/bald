@@ -1,6 +1,5 @@
 pub mod headers;
 use anyhow::Result;
-use bald_address_domains::{FileOffset, Lma};
 use bald_arithmetic::align_up_pow2 as align_up;
 use bald_elf_types::{Arch, PF_R, PF_W, PF_X, SHF_ALLOC, SHF_EXECINSTR, SHF_TLS, SHF_WRITE, SHT_NOBITS};
 use bald_layout_builtin_segments::empty_rodata_start_ignored;
@@ -564,74 +563,18 @@ pub fn drop_empty_sections(
             }
         }
     };
-    order.retain(|&s| outsecs[s].size != 0 || named.get(s.index()).copied().unwrap_or(false) || kept(s));
+    bald_layout_segment_numbers::drop_empty(outsecs, order, |s| {
+        named.get(s.index()).copied().unwrap_or(false) || kept(s)
+    });
 }
 
-/// Also wraps an empty 32-bit section that landed exactly at the end of the
-/// address space (an orphan after a reset vector at 0xfffffff0) to 0, as
-/// lld writes it; GNU ld drops it, which `drop_empty_sections` does later.
-pub fn validate_section_addresses(
-    outsecs: &mut [OutputSection],
+/// Check that no sections share addresses. `raw` is for GNU's binary images.
+pub fn check_overlaps(
+    outsecs: &[OutputSection],
     order: &[OutputSectionId],
-    check_sections: bool,
-    arch: Arch,
     (lld, gold, raw): (bool, bool, bool),
     script: Option<&bald_script_sections::Sections>,
 ) -> Result<()> {
-    for section in outsecs.iter_mut() {
-        let allocated = section.flags & SHF_ALLOC != 0;
-        if arch.is_32bit()
-            && allocated
-            && let Some(script) = script
-        {
-            // Only sign-extended 32-bit addresses fit in ELF32 (GNU ld PR 25784).
-            let representable = |address: u64| matches!(address >> 32, 0 | 0xffff_ffff);
-            anyhow::ensure!(
-                section.size == 0 || representable(section.addr) && representable(section.lma.get()),
-                "section {} address {:#x} exceeds the ELF32 address space",
-                String::from_utf8_lossy(&section.name),
-                if representable(section.addr) { section.lma.get() } else { section.addr }
-            );
-            section.lma = Lma::new(section.lma.get() & u64::from(u32::MAX));
-            if !script.lld {
-                section.addr &= u64::from(u32::MAX);
-            }
-        }
-        if arch.is_32bit() && allocated && section.size == 0 {
-            if section.addr == 1 << 32 {
-                section.addr = 0;
-            }
-            // Empty orphans can align past the last load byte. They have no
-            // physical extent; retain the target-width load-address spelling.
-            section.lma = Lma::new(section.lma.get() & u64::from(u32::MAX));
-        }
-        let end = section.addr.checked_add(section.size);
-        // GNU lets a section's last byte be the top of the address space.
-        let last = if lld { section.size } else { section.size.saturating_sub(1) };
-        anyhow::ensure!(
-            !allocated
-                || section.addr.checked_add(last).is_some()
-                    && section.lma.checked_add(section.size.saturating_sub(1)).is_some(),
-            "section {} address range overflows u64",
-            String::from_utf8_lossy(&section.name)
-        );
-        if arch.is_32bit() {
-            anyhow::ensure!(
-                section.size <= u64::from(u32::MAX)
-                    && section.offset <= FileOffset::new(u64::from(u32::MAX))
-                    && (!allocated
-                        || section.addr <= u64::from(u32::MAX)
-                            && section.lma <= Lma::new(u64::from(u32::MAX))
-                            && end.is_some_and(|end| end <= 1 << 32)
-                            && section.lma + section.size <= Lma::new(1 << 32)),
-                "section {} exceeds the ELF32 address space",
-                String::from_utf8_lossy(&section.name)
-            );
-        }
-    }
-    if !check_sections {
-        return Ok(());
-    }
     let mut placed: Vec<OutputSectionId> = order
         .iter()
         .copied()

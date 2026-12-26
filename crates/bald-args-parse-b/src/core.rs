@@ -81,10 +81,6 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             }
             linking.no_define_common = true;
         }
-        "-I" => {
-            layout.dynamic_linker = next("-I")?.to_string();
-            layout.dynamic_linker_given = true;
-        }
         s if s.starts_with("-I") && s.len() > 2 => {
             layout.dynamic_linker = s[2..].to_string();
             layout.dynamic_linker_given = true;
@@ -139,7 +135,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         s if s.starts_with("--pack-dyn-relocs=") => pack_dyn_relocs(&mut state, &s["--pack-dyn-relocs=".len()..])?,
         "--exclude-libs" => {
             let v = next(arg)?;
-            dynamic.exclude_libs.extend(v.split([',', ':']).map(str::to_string));
+            bald_args_words::list::exclude(v, &mut dynamic.exclude_libs);
         }
         "--incremental" => state.elf_link.set_incremental(true),
         "--no-incremental" => state.elf_link.set_incremental(false),

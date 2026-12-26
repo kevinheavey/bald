@@ -321,9 +321,11 @@ theorem seat : Placing archives [] [user] units place spot where
 
 abbrev Row := ServeStep.Member
 abbrev Symbol := bald_input_facts.member.LazySym
+/-- How the two names are spelled. -/
+def spelling (e : EntryRef) : Slice Std.U8 := Slice.from [if label e = 1 then 0#u8 else 1#u8] (by simp only [List.length_cons, List.length_nil]; scalar_tac)
 /-- A definition, and for input 1 a reference behind it. -/
 def row (e : EntryRef) (asks : List EntryRef) (h : asks.length < 2 := by decide) : Row :=
-  (Slice.from (.StrongDef spelt :: asks.map fun _ => .StrongUndef spelt) (by simp only [List.length_cons, List.length_map]; scalar_tac), Slice.from [] (by scalar_tac),
+  (Slice.from (.StrongDef (spelling e) :: asks.map fun a => .StrongUndef (spelling a)) (by simp only [List.length_cons, List.length_map]; scalar_tac), Slice.from [] (by scalar_tac),
     Slice.from (some e :: asks.map some) (by simp only [List.length_cons, List.length_map]; scalar_tac))
 def rowOf (i : Std.Usize) : Option Row :=
   if i.val = 1 then some (row one [two]) else if i.val = 2 then some (row one []) else if i.val = 3 then some (row two []) else none
@@ -370,7 +372,7 @@ theorem once_ {k : Nat} {e : Name} (h : archives.entry k = some e) : e.dup = ok 
 theorem written (t : LazyTable) (e : EntryRef) (asks : List EntryRef) (h : asks.length < 2) (known : e = one ∨ e = two) {es}
     (w : ScanReplay.Written t (row e asks h) none es) : es = if several e then [(e, Definition.Real)] else [] := by
   obtain ⟨ls, all, rfl⟩ := w
-  have own : ScanRecord.rowNames t (.StrongDef spelt, some e) = ok (if several e then [(e, Definition.Real)] else []) := by
+  have own : ScanRecord.rowNames t (.StrongDef (spelling e), some e) = ok (if several e then [(e, Definition.Real)] else []) := by
     have want : ScanRecord.wants e Definition.Real = ok (if several e then [(e, Definition.Real)] else []) := by
       unfold ScanRecord.wants
       rcases known with rfl | rfl
@@ -382,18 +384,18 @@ theorem written (t : LazyTable) (e : EntryRef) (asks : List EntryRef) (h : asks.
     refine (Straight.pass (x := some Definition.Real) rfl _).trans ?_
     refine (Straight.pass want _).trans ?_
     exact (Straight.pass (x := none) rfl _).trans rfl
-  have ask (e : EntryRef) : ScanRecord.rowNames t (.StrongUndef spelt, some e) = ok [] := by
+  have ask (e : EntryRef) : ScanRecord.rowNames t (.StrongUndef (spelling e), some e) = ok [] := by
     unfold ScanRecord.rowNames
     exact (Straight.pass (x := none) rfl _).trans rfl
   rcases asks with - | ⟨a, - | ⟨b, bs⟩⟩
-  · have zip : (row e [] h).1.val.zip (row e [] h).2.2.val = [(.StrongDef spelt, some e)] := by simp [row]
+  · have zip : (row e [] h).1.val.zip (row e [] h).2.2.val = [(.StrongDef (spelling e), some e)] := by simp [row]
     rw [zip] at all
     cases all with
     | cons h1 rest =>
       cases rest
       cases AppendRows.ok_inj (own.symm.trans h1)
       simp
-  · have zip : (row e [a] h).1.val.zip (row e [a] h).2.2.val = [(.StrongDef spelt, some e), (.StrongUndef spelt, some a)] := by simp [row]
+  · have zip : (row e [a] h).1.val.zip (row e [a] h).2.2.val = [(.StrongDef (spelling e), some e), (.StrongUndef (spelling a), some a)] := by simp [row]
     rw [zip] at all
     cases all with
     | cons h1 rest =>
@@ -415,7 +417,7 @@ theorem reads_row (e : EntryRef) (asks : List EntryRef) (h : asks.length < 2) (d
       · simp at rows
       · have : r = 0#usize := UScalar.eq_of_val_eq (by simpa using rows)
         subst this
-        exact .skip (x := .StrongDef spelt) (o := some e) (by simp [Slice.index_usize, row]) trivial (by simp [Slice.index_usize, row]) .nil
+        exact .skip (x := .StrongDef (spelling e)) (o := some e) (by simp [Slice.index_usize, row]) trivial (by simp [Slice.index_usize, row]) .nil
       · simp at rows
     · simp at same
   · have : ScanAppend.rowsOf (row e [a] h) none = [0, 1] := by simp [ScanAppend.rowsOf, row, List.range, List.range.loop]
@@ -430,8 +432,8 @@ theorem reads_row (e : EntryRef) (asks : List EntryRef) (h : asks.length < 2) (d
         have e0 : r = 0#usize := UScalar.eq_of_val_eq rows.1
         have e1 : r' = 1#usize := UScalar.eq_of_val_eq rows.2
         subst e0; subst e1
-        exact .skip (x := .StrongDef spelt) (o := some e) (by simp [Slice.index_usize, row]) trivial (by simp [Slice.index_usize, row])
-          (.ask (spelt := spelt) (by simp [Slice.index_usize, row]) (by rw [mine]; simp [Slice.index_usize, row]) .nil)
+        exact .skip (x := .StrongDef (spelling e)) (o := some e) (by simp [Slice.index_usize, row]) trivial (by simp [Slice.index_usize, row])
+          (.ask (spelt := spelling a) (by simp [Slice.index_usize, row]) (by rw [mine]; simp [Slice.index_usize, row]) .nil)
       · simp at rows
     · simp at same
   · simp at h
@@ -445,14 +447,14 @@ theorem defines (i u : Std.Usize) (e : EntryRef) (asks : List EntryRef) (h : ask
     rcases n with - | n
     · have : e' = e := by simpa [row] using h3.symm
       rw [← this]; exact h4
-    · have : x = .StrongUndef spelt := by
+    · obtain ⟨a, this⟩ : ∃ a, x = .StrongUndef (spelling a) := by
         simp only [row, Slice.from_val, List.getElem?_cons_succ, List.getElem?_map] at h1
         cases g : asks[n]? with
         | none => rw [g] at h1; cases h1
-        | some _ => rw [g] at h1; exact (Option.some.inj h1).symm
+        | some a => rw [g] at h1; exact ⟨a, (Option.some.inj h1).symm⟩
       subst this; cases def_
   · intro k
-    exact ⟨_, there, 0, .StrongDef spelt, e, by simp [row], trivial, by simp [row], k⟩
+    exact ⟨_, there, 0, .StrongDef (spelling e), e, by simp [row], trivial, by simp [row], k⟩
 
 /-- Each member with its row and the one name that it defines. -/
 theorem member_row {i : Std.Usize} {o : Object} (ho : archives.member i.val = some o) : ∃ e asks h k, members.call () i = ok (some (row e asks h)) ∧

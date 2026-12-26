@@ -3,7 +3,7 @@ use anyhow::Result;
 use bald_args_diagnostics::ResolveErrorKind;
 use bald_args_elf::{UndefAction, Unresolved};
 use bald_input_storage::LinkStorage;
-use bald_input_types::FileRef;
+use bald_input_types::{FileId, FileRef};
 use bald_resolve_assign::order::{Plan, settle};
 use bald_resolve_defsym::explicit::{self, Installer};
 use bald_resolve_shard_state::{JustSymbols, MergedResolution, ShardLists, UndefinedClassification};
@@ -203,6 +203,17 @@ pub fn resolve_finish<'link>(
             &mut globals,
             wrap,
             lto_ir.map_or(&[], |ir| ir.strong_wrapped_definitions.as_slice()),
+            |global| {
+                (files.iter().zip(&file_globals))
+                    .position(|(file, slots)| {
+                        (file.symbols[file.first_global.min(file.symbols.len())..].iter().zip(slots.iter())).any(
+                            |(symbol, slot)| {
+                                *slot == global && symbol.is_common() && symbol.binding() != bald_elf_types::STB_WEAK
+                            },
+                        )
+                    })
+                    .map(FileId::from_usize_unchecked)
+            },
         );
     }
     let real_roots = symbols

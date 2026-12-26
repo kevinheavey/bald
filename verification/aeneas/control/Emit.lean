@@ -69,8 +69,8 @@ def main : IO Unit := do
   require fn_put [(8,"::index_mut"), (9,"::bytes_of"), (10,"::copy_from_slice")]
   rejectChanges data_fn_copyRel (fun t => matchesRow {copy := t} (.copy 11 7))
     [(0,"_10",call "glob_dat" "_11")]
-  rejectChanges data_fn_iplt (fun t => matchesRow {iplt := t} (.iplt 11 7 15)) [(32,"_69",zero)]
-  rejectChanges data_fn_ifunc (fun t => matchesRow {ifunc := t} (.indirect 11 7 15)) [(77,"_119",zero)]
+  rejectChanges data_fn_iplt (fun t => stubLoops t data_fn_ifunc data_fn_igot) [(27,"_62",.use (.int .u64 0)), (26,"_59",.use (.int .usize 0))]
+  rejectChanges data_fn_ifunc (fun t => matchesRow {ifunc := t} (.indirect 11 7 15)) [(74,"_108",zero)]
   rejectChanges data_fn_dynamic (fun t => matchesRow {dynamic := t} (.relative 11 7))
     [(183,"_277",call "relative" "_278")]
   rejectChanges data_fn_jump (fun t => slot {jump := t} 11 3 19 == some [11,(3 <<< 32) ||| 7,19])
@@ -85,4 +85,4 @@ def main : IO Unit := do
     [(46,"_21",.binary (.add .panic) (.copy "(*_4)" .usize) (.int .usize 12))]
   rejectChanges data_fn_writeRel (fun t => Strides.recordWidth32 t data_fn_narrow == some 12)
     [(4,"_35",.binary (.add .panic) (.copy "_34" .usize) (.int .usize 8))]
-  IO.println "Checked 7 RELA constructors, the widths of records and 10 mutations."
+  IO.println "Checked 6 RELA constructors, the widths of records and 11 mutations."

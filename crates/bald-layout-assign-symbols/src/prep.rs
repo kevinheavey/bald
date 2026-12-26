@@ -431,7 +431,9 @@ pub fn prepare_globals(request: GlobalPrepRequest<'_, '_>) -> GlobalPrep {
     // The proofs cover this route (verification/aeneas/EdgeStage.lean).
     if !lld && script.is_none() && arch == Arch::X86_64 && !bss_placed && ldata_segment.is_none() {
         let general = (exec_end, file_backed_end, bss_start, image_end);
-        (exec_end, file_backed_end, bss_start, image_end) = edges::proved(general, &image, bss, relro_range);
+        let proved = edges::proved(general, &image, bss, relro_range);
+        debug_assert_eq!(proved, general);
+        (exec_end, file_backed_end, bss_start, image_end) = proved;
     }
     let owner = |section: Option<&&OutputSection>| {
         section.and_then(|section| {

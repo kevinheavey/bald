@@ -89,6 +89,10 @@ structure Object where
   relocs : Array (List Reloc)
   /-- The names of the COMDAT groups with the numbers of their sections. -/
   groups : List (List Nat × List Nat)
+  /-- The command follows LLD's rules for names. -/
+  lld : Bool := false
+  /-- Of a library: names for which COMMON storage of the program stays, although the library has a variable. -/
+  keeps : List (List Nat) := []
   deriving Inhabited
 
 def readSection (b : ByteArray) (names i : Nat) : Section :=
@@ -183,7 +187,7 @@ def readGroups (b : ByteArray) (sections : Array Section) (symbols : Array Symbo
 def readObject (b : ByteArray) (member : Bool) : Object :=
   let sections := readSections b
   let symbols := readSymbols b sections
-  ⟨b,member,sections,symbols,(Array.range sections.size).map (readRelocs b sections),readGroups b sections symbols⟩
+  ⟨b,member,sections,symbols,(Array.range sections.size).map (readRelocs b sections),readGroups b sections symbols,false,[]⟩
 
 /-- Byte `i` of section `s`, as the program has it. -/
 def Object.byteAt (o : Object) (s i : Nat) : Nat :=

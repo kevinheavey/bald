@@ -89,10 +89,6 @@ def unshared : List String :=
   ["-z noseparate-code"] ++
   inertKeywordValues.map ("-z " ++ ·)
 
-/-- The reference ignores every word that starts with -O. -/
-def levels (words : List String) : Prop :=
-  ∀ w ∈ words, w.startsWith "-O" → (w.drop 2).toString.toNat?.isSome
-
 /-- GCC passes options for its own LTO plugin. They start with a dash or name a file, and no linker looks at them without
 such an object. Bald checks the ones that LLVM's plugin has, such as `jobs=2`, and the reference does not. -/
 def plugins (words : List String) : Prop := ∀ w ∈ words, w.startsWith "-plugin-opt" ∨ w.startsWith "--plugin-opt" →
@@ -109,6 +105,21 @@ def Assigned (n : List Nat) : Prop := n ∈ ["_edata","__bss_start","_end"].map 
 /-- No selected input defines a name that the default script assigns. -/
 def Unassigned (i : LinkResolve.Input) : Prop :=
   ∀ o ∈ LinkResolve.select i, ∀ t ∈ o.defs, ∀ n, Assigned n → t.key ≠ key n
+
+/-- The program can contain this definition: its section is a part of the program and no follower (SHF_LINK_ORDER) of another one,
+or it has none, as an absolute symbol and a COMMON one. -/
+def Stays (i : LinkResolve.Input) (ps : List Part) (e : LinkResolve.Defn) : Prop :=
+  e.sectionId ∉ LinkResolve.discarded i ∧ (∀ p ∈ ps, p.block.id = e.sectionId → p.block.linkOrder = none) ∧
+    (e.sectionId = 0 ∨ 2^32 ≤ e.sectionId % LinkIndex.stride ∨ ∃ p ∈ ps, p.block.id = e.sectionId)
+
+instance (i ps e) : Decidable (Stays i ps e) := by unfold Stays; infer_instance
+
+/-- For each name that a selected archive member defines, some file has a definition that the program can contain. Otherwise a linker can
+define the name itself. GNU ld and Bald have loaded the member by then, and the reference would not load it for a name that it has already.
+This is wider than necessary: only names that a linker can define itself matter. So it also leaves out a link in which a member's losing
+copy of a COMDAT group has an extra weak `helper` that the winner lacks, though no linker makes a `helper`. -/
+def Lasting (i : LinkResolve.Input) (ps : List Part) : Prop :=
+  ∀ o ∈ LinkResolve.select i, o ∈ i.archive → ∀ t ∈ o.defs, ∃ a ∈ LinkResolve.select i, a.fileSlot ≠ none ∧ ∃ e ∈ a.defs, e.key = t.key ∧ Stays i ps e
 
 /-- An allocated input section. -/
 structure Contribution where
@@ -216,7 +227,7 @@ def Demand.reading (d : Demand) : ReadMode :=
 def Comparable (files : Files) (inputs : List ScriptSource.Argument) (r : Request) (mode : ReadMode) (ms : List ByteArray) (i : LinkResolve.Input)
     (ps : List Part) : Prop :=
   (∀ o ∈ LinkResolve.select i, ∀ x ∈ o.refs, x.key ≠ etext) ∧ Separate r.gc (r.regular ++ ms) i ∧ Unread i ps ∧
-    Unpooled r.options i ps ∧ ¬Passed files inputs r.options mode i ∧ ¬Overtaken i ∧ Unassigned i
+    Unpooled r.options i ps ∧ ¬Passed files inputs r.options mode i ∧ ¬Overtaken i ∧ Unassigned i ∧ Lasting i ps
 
 /-- What the command asks for, when it is a static x86-64 link with the
 default layout and options that both linkers know. The planning stages of
@@ -228,7 +239,7 @@ request, and the members of the archives that are left in it. With --icf each li
 so the claim leaves it out. -/
 inductive Asks (files : Files) (args : List String) : Demand → Prop
   | intro {words s src script p r mode} : (CoreLink.Command.expand .gnu 16 args : Snapshot _).run files = .ok words →
-      levels words → plugins words → (interpret args : Snapshot State).run files = .ok s →
+      plugins words → (interpret args : Snapshot State).run files = .ok s →
       (∀ o ∈ s.job.given, o ∉ unshared) → s.job.finish.icf = none →
       (s.job.read : Snapshot _).run files = .ok (src,script) → Flat src.files →
       (s.job.prepare : Snapshot Planned).run files = .ok p →
@@ -394,7 +405,7 @@ theorem retained_same (files : Files) {j : Command.Job} (absent : "--retain-symb
 theorem reference_link {files args d b} (asks : Asks files args d)
     (ok : reference files args = some b) :
     ∃ own, LinkDelta.Frontend.fresh (.regular d.request d.mode) = .ok own ∧ LinkFinish.Extends own b := by
-  obtain @⟨words,s,_,_,p,r,mode,_,_,_,read,shared,_,_,_,planned,static,_,_⟩ := asks
+  obtain @⟨words,s,_,_,p,r,mode,_,_,read,shared,_,_,_,planned,static,_,_⟩ := asks
   have same := retained_same files fun mem => shared _ mem (by decide +kernel)
   have built : ∃ x, p.build fixedBytes = .ok x ∧ x.file = b := by
     unfold reference at ok

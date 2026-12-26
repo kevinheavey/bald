@@ -191,7 +191,7 @@ theorem ifunc_sections {outsecs : bald_layout_script_types.OutSecs} (mode : outs
   refine Every.step fun r5 _ => Every.either (fun _ => Every.step fun _ _ => Every.value ⟨by simp,?_⟩) fun _ => Every.value ⟨by simp,?_⟩ <;> rintro _ ⟨⟩ <;> exact third
 
 section
-variable [ForeignCalls σ]
+variable [Calls σ]
 
 /-- `.got` gets the size and the alignment that the table of the GOT asks for, and no other section changes. Without words there is a
 section only if somebody asks for it. -/

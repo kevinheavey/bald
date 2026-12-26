@@ -10,7 +10,7 @@ use bald_args_state::{
 };
 use bald_args_tables::request::{Request, valued};
 use bald_args_tables::{choice, machine};
-use bald_args_words::double::double;
+use bald_args_words::{double::double, number::number};
 use std::path::PathBuf;
 
 /// Split an option from a value in the same word. The option gets the
@@ -74,6 +74,11 @@ fn attached(name: &str) -> bool {
             | "-u"
             | "-y"
             | "-P"
+            | "-I"
+            | "-o"
+            | "-h"
+            | "-f"
+            | "-A"
     )
 }
 
@@ -90,15 +95,14 @@ impl<'arg> Iterator for Value<'arg> {
     }
 }
 
-/// The levels of `-O` that keep the default, to merge equal constants.
+/// The level after `-O`. Only 0 changes the default, to merge equal constants.
 fn level(arg: &str) -> Option<u8> {
-    match arg {
-        "-O0" => Some(0),
-        "-O1" => Some(1),
-        "-O2" => Some(2),
-        "-O3" => Some(3),
-        _ => None,
-    }
+    Some(match number(arg.strip_prefix("-O")?)? {
+        0 => 0,
+        1 => 1,
+        2 => 2,
+        _ => 3,
+    })
 }
 
 /// Read one word, and the next if it is a value. The result is how many were
@@ -123,7 +127,10 @@ fn word<'arg>(
     if let Some(long) = double(arg) {
         return listed(long, next, input, stack, common, layout, link, dynamic, macho, optimization);
     }
-    let Some((option, value)) = halves(arg) else { return 0 };
+    let Some((option, value)) = halves(arg) else {
+        // Only files can follow the end of the options.
+        return if arg == "--" && next.is_none() { 1 } else { 0 };
+    };
     if glued(option, value, input, stack, common, layout, link, dynamic, macho, optimization) { 1 } else { 0 }
 }
 
@@ -153,8 +160,12 @@ fn glued<'arg>(
     if !common.mode.lld() && valued(option, value, input, dynamic) {
         return true;
     }
-    if !attached(option) || empty_soname(option, Some(value)) {
-        return false;
+    if !attached(option) {
+        let plugin = option == "-plugin" && !common.mode.lld();
+        if plugin {
+            link.set_plugin(value.into(), false);
+        }
+        return plugin;
     }
     let value = Value { value: Some(value) };
     let (handled, _) = plain(option, value, input, stack, common, layout, link, dynamic, macho, optimization);
@@ -221,9 +232,6 @@ fn listed<'arg>(
     if asked > 0 {
         return asked;
     }
-    if empty_soname(arg, next) {
-        return 0;
-    }
     let (handled, left) =
         plain(arg, Value { value: next }, input, stack, common, layout, link, dynamic, macho, optimization);
     if !handled {
@@ -280,12 +288,6 @@ fn ask(
         Some(value) if valued(arg, value, input, dynamic) => 2,
         _ => 0,
     }
-}
-
-/// GNU ld warns about it, which needs the other handlers.
-fn empty_soname(option: &str, value: Option<&str>) -> bool {
-    let Some(value) = value else { return false };
-    value.is_empty() && matches!(option, "-soname" | "--soname" | "-h")
 }
 
 /// Whether `step` knows the option, and the words after it that are left.

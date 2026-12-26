@@ -66,7 +66,7 @@ theorem comparable {inputs i ps a ms} (h : archiveGroup 2 [] .reference = .ok ms
   obtain rfl : decoded.2.1 = ps := congrArg (·.2.1) e
   clear e d
   have sel : LinkResolve.select decoded.1 = chosen := chosen_is
-  refine ⟨?_,separate,?_,?_,?_,?_,?_⟩
+  refine ⟨?_,separate,?_,?_,?_,?_,?_,?_⟩
   · rw [sel]; decide +kernel
   · have none_ : ∀ q ∈ decoded.2.1, q.block.unwind = false := by decide +kernel
     exact fun p _ _ x _ t _ q hq u => absurd (none_ q hq) (by rw [u]; decide)
@@ -84,11 +84,11 @@ theorem comparable {inputs i ps a ms} (h : archiveGroup 2 [] .reference = .ok ms
   · unfold Unassigned Assigned
     rw [sel]
     decide +kernel
+  · unfold Lasting
+    rw [sel]
+    decide +kernel
 
 theorem words_ : (Command.expand .gnu 16 args : Snapshot _).run files = .ok ["-static","-o","out","a.o","b.o"] := by kernel_rfl
-theorem leveled : levels ["-static","-o","out","a.o","b.o"] := by
-  have no : ∀ w ∈ ["-static","-o","out","a.o","b.o"], w.startsWith "-O" = false := by simp only [List.forall_mem_cons]; refine ⟨?_,?_,?_,?_,?_,fun _ h => nomatch h⟩ <;> cbv
-  exact fun w hw o => absurd o (by rw [no w hw]; decide)
 theorem plugged : plugins ["-static","-o","out","a.o","b.o"] := by
   have one : ∀ w ∈ ["-static","-o","out","a.o","b.o"], w.startsWith "-plugin-opt" = false := by simp only [List.forall_mem_cons]; refine ⟨?_,?_,?_,?_,?_,fun _ h => nomatch h⟩ <;> cbv
   have two : ∀ w ∈ ["-static","-o","out","a.o","b.o"], w.startsWith "--plugin-opt" = false := by simp only [List.forall_mem_cons]; refine ⟨?_,?_,?_,?_,?_,fun _ h => nomatch h⟩ <;> cbv
@@ -110,7 +110,7 @@ theorem asks : Asks files args demand := by
     rw [i]; intro ys h; simp at h
   have d : demand = ⟨.ordinary,req,stateOf.job.frameHeader,[0,1]⟩ := by rw [f,req_is]; rfl
   rw [d]
-  refine Asks.intro words_ leveled plugged (run interprets) given (by kernel_rfl) (job_ ▸ run go_sources) flat (job_ ▸ run prepares) rfl (by kernel_rfl) (by kernel_rfl) ?_
+  refine Asks.intro words_ plugged (run interprets) given (by kernel_rfl) (job_ ▸ run go_sources) flat (job_ ▸ run prepares) rfl (by kernel_rfl) (by kernel_rfl) ?_
   exact fun ms i ps a h d => comparable h d
 
 #print axioms asks

@@ -5,6 +5,9 @@ mod terminal;
 use bald_par::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, AtomicUsize, Ordering};
 
+pub const KEPT_SONAME: &str = "SONAME must not be empty string; keeping previous one";
+pub const IGNORED_SONAME: &str = "SONAME must not be empty string; ignored";
+
 /// Resolve the last diagnostic color setting before the positional separator.
 pub fn requested_color(args: &[&str]) -> bool {
     color_from(args.iter().copied().take_while(|arg| *arg != "--"))
@@ -406,6 +409,18 @@ impl Diagnostics {
 
     pub fn begin_fatal_warnings(&self) {
         self.fatal_warning_baseline.store(self.warnings(), Ordering::Relaxed);
+    }
+
+    /// Warn for each empty `-soname` after another name. The flags say whether warnings were fatal by then. Return whether any was.
+    pub fn keep_names(&self, fatal: &[bool]) -> bool {
+        let first = fatal.iter().position(|&fatal| fatal);
+        for index in 0..fatal.len() {
+            if first == Some(index) {
+                self.begin_fatal_warnings();
+            }
+            self.warn(format_args!("{KEPT_SONAME}"));
+        }
+        first.is_some()
     }
 
     pub fn fatal_warnings(&self) -> u64 {

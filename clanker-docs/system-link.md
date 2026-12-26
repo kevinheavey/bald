@@ -976,9 +976,10 @@ QEMU runs programs of all machines but x32, which needs a kernel. Debian's knows
   `--flavor ld.lld` accepts it.
 - An archive member that initializes a tentative definition is loaded, as in GNU ld.
   With `--flavor ld.lld` the tentative definition stays.
+- `--defsym x=y` gives `x` the visibility of `y`, as in GNU ld. With `--flavor ld.lld` only the objects decide how visible `x` is.
 - `--defsym x=y` asks for `y` where the option stands, unless a file before it mentions `y`, as in GNU ld and Bald. So archives before it don't give a
   member for `y`. With a placement script, `y` counts from the start. In a
-  group, the first round asks for `y` at the option's place, as in GNU ld. Bald counts it as if it stood in front of the group.
+  group, the first round asks for `y` at the option's place, as in GNU ld and Bald.
 - `--as-needed` keeps a library when it defines a name that is strongly
   referenced at that point, or initializes a tentative definition, as in GNU ld.
 - If nothing defines `__tls_get_addr`, a program does without it. Its accesses to thread-local variables take the forms for
@@ -1008,7 +1009,8 @@ QEMU runs programs of all machines but x32, which needs a kernel. Debian's knows
   An archive offers its members when it is read, and a strong reference before
   or after it takes one at once. A library stays if any object needs it. A test
   compares all orders of an object, two archives and a library with both linkers.
-  With `--wrap`, the files are chosen by their old names, as in LLD ([the rule](short-program.md#in-plain-words)). Then their references get the new names.
+  A library takes part when it is read, also behind `--as-needed`: a member that only its references load stays, even if the library is left out in the end.
+  With `--wrap`, the files are chosen by their old names, as in LLD ([the rule](short-program.md#in-plain-words)). Then the references in objects get the new names. A reference to `__wrap_f` is weak if `f` was, and the visibility of the reference stays with `f`.
 - A thin archive can list members of a regular archive. GNU ld and Bald
   read these too, but LLD does not.
 - `--repair PREVIOUS` updates an earlier file and prints the number of
@@ -1037,4 +1039,8 @@ These fail with an error, except where noted.
   `R_386_TLS_LE_32`, which only old compilers use, and `SPECIAL` in scripts.
 - A PIE for SH-4, as the C library's own startup file has absolute addresses in its code.
 - The [options out of scope](link-options.md#out-of-scope).
+- A shared library in a program without a loader, as with `--no-dynamic-linker`. Our options count such a program as static, so it has no tables for the loader.
+- A shared library after `-static --dynamic-linker=/x -Bdynamic` without `-pie`. The Lean linker takes `-static` as asking for a static program, though GNU ld, LLD and Bald
+  then make a dynamic one. No compiler driver passes such a command as far as we know.
+- `-O 1` in two words. GNU ld and Bald take the next word as the value of `-O`. In one word, as compiler drivers pass it, it works.
 - `.riscv.attributes` and `.ARM.attributes` are dropped without an error. Only tools such as `objdump` read them.

@@ -513,6 +513,7 @@ dependencies = [
  "bald-args-tables",
  "bald-args-targets",
  "bald-args-values",
+ "bald-args-words",
  "bald-args-z-words",
  "bald-driver-options",
  "bald-elf-types",
@@ -545,6 +546,7 @@ dependencies = [
  "bald-args-tables",
  "bald-args-threads",
  "bald-args-values",
+ "bald-args-words",
  "bald-balanced-order-types",
  "bald-call-graph-types",
  "bald-error",
@@ -583,6 +585,7 @@ dependencies = [
  "bald-args-pe-values",
  "bald-args-state",
  "bald-args-values",
+ "bald-args-words",
 ]
 
 [[package]]
@@ -3775,6 +3778,7 @@ dependencies = [
 name = "bald-iplt-table"
 version = "14.0.0"
 dependencies = [
+ "bald-elf-abi",
  "bald-got-key",
  "bald-id",
  "rustc-hash",

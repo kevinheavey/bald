@@ -32,12 +32,6 @@ theorem given_carries {s : State} {b : Bald σ} (h : Carries s b) (more : List S
 theorem noted_carries {s : State} {b : Bald σ} (h : Carries s b) (n : String) : Carries (noted s n) b :=
   given_carries h _
 
-def full (o : bald_args_tables.named.Named) (x : String) : Bool := !(o matches .SharedName) || x ≠ ""
-
-theorem full_name {o x} (h : full o x = true) : o = .SharedName → x ≠ "" := by
-  rintro rfl
-  simpa [full] using h
-
 /-- Lines of files, options from the tables, and the words that those take. -/
 inductive Covered : List String → Prop
   | nil : Covered []
@@ -50,21 +44,19 @@ inductive Covered : List String → Prop
   | keyword {w k ws} : Keyword w k → Covered ws → Covered ("-z"::w::ws)
   | machine {w target ws} : targets.lookup w = some target → Covered ws → Covered ("-m"::w::ws)
   | setting {w o ws} : settings.lookup w = some o → Covered ws → Covered (w::ws)
-  /-- An empty -soname takes the other handlers, which warn about it. -/
-  | named {w o x ws} : names.lookup w = some o → full o x = true → Covered ws → Covered (w::x::ws)
+  | named {w o x ws} : names.lookup w = some o → Covered ws → Covered (w::x::ws)
   /-- `Spelled` also covers the value in a word of its own. -/
   | choice {w x c ws} : choice w x = some c → Covered ws → Covered ((w ++ "=" ++ x)::ws)
   /-- The address in a word of its own is in `Spelled` too. -/
   | base {w x n ws} : w ∈ bases → hexadecimal x = .ok n → Covered ws → Covered ((w ++ "=" ++ x)::ws)
   | request {w o ws} : requests.lookup w = some o → Covered ws → Covered (w::ws)
-  /-- The other handlers split a list of archives. -/
   | asked {w x ws} : w ∈ askers → CommandRequests.fine w x → Covered ws → Covered (w::x::ws)
   /-- The text of a note that describes the package. -/
   | package {x ws} : Covered ws → Covered (("--package-metadata" ++ "=" ++ x)::ws)
   /-- `-R`, of a directory. The parser reads the symbols of a file elsewhere. -/
   | runpath {x ws} : Covered ws → Covered ("--just-symbols"::x::ws)
   | identity {x id ws} : LinkFinish.hexBytes x = .ok id → Covered ws → Covered (("--build-id" ++ "=" ++ ("0x" ++ x))::ws)
-  | level {w ws} : w ∈ levels → Covered ws → Covered (w::ws)
+  | level {x n ws} : numeral x = .ok n → Covered ws → Covered (("-O" ++ x)::ws)
   /-- GCC names its plugin in every link. -/
   | plugin {x ws} : Covered ws → Covered ("-plugin"::x::ws)
   /-- LLD reads `jobs=` as a number of threads. -/
@@ -72,25 +64,25 @@ inductive Covered : List String → Prop
 
 /-- `change` keeps all but the inputs. -/
 theorem changed_rest {o} {s t : State} (e : changed o s = .ok t) :
-    ∃ xs, t.job = {s.job with inputs := xs} ∧ t.dynamicLinker = s.dynamicLinker ∧ t.leading = s.leading ∧ t.shared = s.shared := by
+    ∃ xs, t.job = {s.job with inputs := xs} ∧ t.dynamicLinker = s.dynamicLinker ∧ t.leading = s.leading ∧ t.shared = s.shared ∧ t.lifted = s.lifted := by
   have add (s : State) (a) : (s.addInput a).job = {s.job with inputs := (added s.job.inputs s.groups a).1} ∧
-      (s.addInput a).dynamicLinker = s.dynamicLinker ∧ (s.addInput a).leading = s.leading ∧ (s.addInput a).shared = s.shared := by
-    rw [addInput_eq]; exact ⟨rfl,rfl,rfl,rfl⟩
+      (s.addInput a).dynamicLinker = s.dynamicLinker ∧ (s.addInput a).leading = s.leading ∧ (s.addInput a).shared = s.shared ∧ (s.addInput a).lifted = s.lifted := by
+    rw [addInput_eq]; exact ⟨rfl,rfl,rfl,rfl,rfl⟩
   obtain _ | _ | b | b | _ | _ | _ | _ := o
   all_goals
     simp only [changed] at e
     repeat' split at e
     all_goals first
       | exact (invalid_not e).elim
-      | (cases e; exact ⟨_,rfl,rfl,rfl,rfl⟩)
+      | (cases e; exact ⟨_,rfl,rfl,rfl,rfl,rfl⟩)
       | (cases e; exact ⟨_,add _ _⟩)
 
 /-- An option that only changes the inputs keeps the rest alike. -/
 theorem moved_carries {s t : State} {b : Bald σ} (h : Carries s b)
-    (moved : ∃ xs, t.job = {s.job with inputs := xs} ∧ t.dynamicLinker = s.dynamicLinker ∧ t.leading = s.leading ∧ t.shared = s.shared) {i stack}
+    (moved : ∃ xs, t.job = {s.job with inputs := xs} ∧ t.dynamicLinker = s.dynamicLinker ∧ t.leading = s.leading ∧ t.shared = s.shared ∧ t.lifted = s.lifted) {i stack}
     (inputs : Inputs t i stack) (dirs : i.lib_dirs = b.input.lib_dirs) :
     Carries t {b with input := i, stack := stack} := by
-  obtain ⟨xs,job,linker,first,came⟩ := moved
+  obtain ⟨xs,job,linker,first,came,lifts⟩ := moved
   have old := h.more
   refine ⟨inputs,h.elf,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_⟩
   · rw [job]; exact h.kind
@@ -102,7 +94,7 @@ theorem moved_carries {s t : State} {b : Bald σ} (h : Carries s b)
   · rw [job]; exact h.header
   · rw [job]; exact h.finish
   · rw [job]; exact h.switches
-  · rw [job,linker]; exact h.loader
+  · rw [job,linker,lifts]; exact h.loader
   · constructor <;> try rw [job]
     exacts [old.flavor,old.exports,old.tags,old.binds,old.unique,old.strict,old.undefined,old.multiple,old.commons,old.packs,old.marks,old.origin,old.relax,old.machine,old.root,old.paths,old.init,old.fini,old.audit,old.depaudit,old.filter,old.auxiliary,old.overlooked,old.required,
       old.hash,old.packed,old.orphans,old.soname,old.dependencies,old.standard,old.nearby,old.report,
@@ -136,7 +128,7 @@ theorem value_only {w : String} {o} (h : (w,o) ∈ operands) :
       modes.lookup w = none ∧ settings.lookup w = none ∧ names.lookup w = none := by
   simp only [operands,List.mem_cons,Prod.mk.injEq,List.not_mem_nil,or_false] at h
   obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩
-    | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := h
+    | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := h
   all_goals exact ⟨rfl,rfl,rfl,rfl,rfl,rfl⟩
 
 theorem setting_only {w : String} {o} (h : (w,o) ∈ settings) :

@@ -298,6 +298,10 @@ versions were wrong, and the same cases can come up in the proofs:
 * GNU ld's default script assigns `_end`, `_edata` and `__bss_start` even if an input defines them, and so does Bald
   in GNU mode. LLD keeps the input's definition. The system stages follow the linkers, and take the freestanding
   links in which an input defines one of them. `Asks` leaves such links out (`Unassigned`).
+* An archive member can define a name only in a section that the program does not get, for example in a COMDAT group that lost. If
+  it is one of the linker's own names, GNU ld, LLD and Bald have loaded the member by then, define the name themselves and accept the link. The reference
+  never loads the member if it has the name already, so it refuses the link. `Asks` leaves such links out
+  (`Lasting`, [example](claim-stages.md#freestanding-links)).
 * The last of several `--defsym` for one name counts in both linkers and in Bald. So it does in the reference
   (`StaticLink.lasting`), and `Asks.once` says that a static request has one value for each name.
 * Bald defines `.startof.X` and `.sizeof.X` itself, as GNU ld does. `Broken.Reserved` did not allow these names.
@@ -744,7 +748,7 @@ linkers that keep lazy definitions for later backward references.
   for libraries. The reference does not use the system library path.
 * Each `--defsym=NAME=VALUE` defines an absolute symbol. Values are unsigned
   ELF64 integers in decimal (no leading zeros) or hexadecimal with a `0x`
-  prefix. Duplicate strong definitions fail.
+  prefix, without spaces. A name that would need quotes is an error, as in GNU ld. Duplicate strong definitions fail.
 * `--whole-archive` loads every member of subsequent archives at
   that point in the object list. `--no-whole-archive` restores lazy
   extraction. Both switches keep their effect across group boundaries.

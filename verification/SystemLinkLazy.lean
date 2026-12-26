@@ -130,39 +130,87 @@ def ask (fuel : Nat) (s : State) (name : String) (weak : Bool) : Result State :=
   let table ← s.chosen.table.need [⟨name,0,!weak,!weak⟩]
   pull fuel {s with chosen := {s.chosen with table}} [name]
 
+/-- The first library that defines the name or refers to it, even with a weak reference. -/
+def State.mentioned (s : State) (name : String) : Option SharedSymbol :=
+  s.chosen.libraries.findSome? fun l => l.symbols.find? fun x => (if x.defined then x.name else x.wanted) == name
+
 /-- A file or an archive member has the name. -/
-def State.knows (s : State) (name : String) : Bool := (s.chosen.table.find? name).isSome || s.offers.contains name
+def State.knows (s : State) (name : String) : Bool :=
+  (s.chosen.table.find? name).isSome || s.offers.contains name || (s.mentioned name).isSome
 
-/-- The definition of the name is weak, or there is none and all references are weak. -/
-def State.weak (s : State) (name : String) : Bool := (s.chosen.table.find? name).any fun g =>
-  match g.chosen with
-  | some d => d.claim == .regular true || (d.claim matches .shared ..) && !g.pulls
-  | none => !g.pulls
+/-- Which names have a strong reference, for archives that are read later, and which of them an object or the command refers to. The strong reference
+of a library gives way to a weak one of an object. -/
+abbrev Waits := HashMap String (Bool × Bool)
 
-/-- What `--wrap name` looks for: `__wrap_name`, and `name` itself if anything has the name `__real_name`. Those are weak like `name`. At last
-LLD asks for `__real_name`, although no reference keeps this name. If nothing knows the name, the option does nothing. `used` are the other names. -/
-def wrap (fuel : Nat) : State × List String → String → Result (State × List String) := fun (s,used) name => do
-  if !s.knows name then return (s,used)
-  let s ← ask fuel s ("__wrap_" ++ name) (s.weak name)
-  let s ← if s.knows ("__real_" ++ name) then ask fuel s name (s.weak name) else pure s
-  return (← ask fuel s ("__real_" ++ name) false,used ++ [name])
+def Waits.refer (w : Waits) (object : Bool) (s : CoreLink.Summary Claim) : Waits :=
+  s.demands.foldl (init := w) fun w d => w.insert d.name <| match w[d.name]? with
+    | none => (d.pulls,object)
+    | some (strong,own) => if !object then (strong,own) else (own && strong || d.pulls,true)
 
-/-- The objects that LLD loads for a link with `--wrap`, by their places among all objects of the inputs, and the names that it wraps. -/
-def wrapped (q : Request) (wraps : List String) (inputs : List Input) : Result (List Nat × List String) := do
+/-- Add the files that came in since there were `before` of them. -/
+def Waits.follow (q : Request) (w : Waits) (before : Nat) (s : State) : Waits :=
+  (s.chosen.order.extract before s.chosen.order.size).foldl (init := w) fun w f => match f with
+    | .object i => w.refer true (s.chosen.files[i]!.summary {})
+    | .shared i => w.refer false (s.chosen.libraries[i]!.summary q.supplied)
+    | .script => w
+
+/-- The definition of the name in an object is weak, or there is none and the references of objects are weak. If they have none, the first library
+with the name decides. -/
+def State.weak (s : State) (w : Waits) (name : String) : Bool :=
+  let claim : Option Claim := ((s.chosen.table.find? name).bind (·.chosen)).map (·.claim)
+  match claim with
+  | some (.regular weak) => weak
+  | some (.common ..) | some .assigned => false
+  | _ => match w[name]? with
+    | some (strong,true) => !strong
+    | _ => (s.mentioned name).any (·.binding == 2)
+
+/-- What `--wrap name` looks for: `__wrap_name`, and `name` itself if a loaded object refers to `__real_name`. Those are weak like `name`.
+LLD also loads members that nothing refers to in the end, for `name` and `__real_name`. Bald doesn't, and neither does this linker. If nothing knows the name, the option does nothing. `used` are the other names,
+and whether `__wrap_name` is strong if nothing defines it. -/
+def wrap (q : Request) (fuel : Nat) : State × Waits × List (String × Bool) → String → Result (State × Waits × List (String × Bool)) := fun (s,w,used) name => do
+  if !s.knows name then return (s,w,used)
+  let before := s.chosen.order.size
+  let strong := !s.weak w name
+  let s ← ask fuel s ("__wrap_" ++ name) !strong
+  let w := w.follow q before s
+  let before := s.chosen.order.size
+  let s ← if (w["__real_" ++ name]?).any (·.2) then ask fuel s name (s.weak w name) else pure s
+  return (s,w.follow q before s,used ++ [(name,strong)])
+
+/-- Read the next file. A member of an archive is loaded at once for a name that waits. -/
+def arrive (q : Request) (fuel : Nat) : State × Waits → Candidate → Result (State × Waits) := fun (s,w) x => do
+  let enters := match x with
+    | .object _ always _ => always || x.listed.any fun name => ((s.chosen.table.find? name).bind (·.chosen)).isNone && (w[name]?).any (·.1)
+    | .shared .. => s.chosen.wants x
+  if !enters then
+    if x matches .shared .. then return (s,w)
+    let n := s.members.size
+    return ({s with members := s.members.push x, offers := x.listed.foldl (init := s.offers) fun m name => m.insertIfNew name n},w)
+  let before := s.chosen.order.size
+  let s ← pull fuel (← s.load x) (mentions x)
+  return (s,w.follow q before s)
+
+/-- The objects that LLD loads for a link with `--wrap` or with libraries, by their places among all objects of the inputs, and the names that it wraps, with
+the binding of the new ones. A reference in an object can also have the new name from the start. -/
+def wrapped (q : Request) (wraps : List String) (inputs : List Input) : Result (List Nat × List (String × Bool)) := do
   let q := {q with multiple := true}
   let tagged := (inputs.flatMap flatten).foldl (init := ((#[] : Array Candidate),0)) fun (out,n) x =>
     (x.pools q.supplied).flatten.foldl (init := (out,n)) fun (out,n) c => match c with
       | .object f always s => (out.push (.object {f with path := toString n} always s),n+1)
-      | c => (out.push c,n)
+      -- Each library takes part here, also one that is left out in the end.
+      | .shared lib _ s => (out.push (.shared lib true s),n)
   let files := tagged.1.toList
   let fuel := 1 + q.wanted.length + 3*wraps.length + (files.map fun x => x.summary.demands.size).sum
   let chosen ← q.begin_
   let table ← chosen.table.need q.firstNeeds
-  let s ← files.foldlM (add fuel) {chosen := {chosen with table}}
+  let (s,w) ← files.foldlM (arrive q fuel) ({chosen := {chosen with table}},HashMap.ofList (q.early.map (·,(true,true))))
   let table ← s.chosen.table.need (q.wanted.map fun name => ⟨name,0,true,true⟩)
+  let before := s.chosen.order.size
   let s ← pull fuel {s with chosen := {s.chosen with table}} q.wanted
-  let (s,used) ← wraps.eraseDups.foldlM (wrap fuel) (s,[])
-  return (s.chosen.files.toList.filterMap (·.path.toNat?),used)
+  let w := q.wanted.foldl (·.insert · (true,true)) (w.follow q before s)
+  let (s,w,used) ← wraps.eraseDups.foldlM (wrap q fuel) (s,w,[])
+  return (s.chosen.files.toList.filterMap (·.path.toNat?),used.map fun (n,strong) => (n,strong || w["__wrap_" ++ n]? == some (true,true)))
 
 /-- All objects of the inputs in order, each as an input that is always linked. An object that the command names itself stays one, and a member of an
 archive becomes an archive with one member. -/
@@ -170,6 +218,35 @@ def single : Input → List Input
   | .object f => [.object f]
   | .archive members _ => members.toList.map fun f => .archive #[f] true
   | _ => []
+
+/-! ## Tentative storage
+
+LLD keeps it even if a library has a variable of the name with initial values, so the program and the library start with different values
+(LLD #73693). Bald takes the variable of the library then, and so does this linker. -/
+
+/-- Names whose tentative storage gives way to the first library that has them: a variable with initial values that is large enough. The storage
+stays if a weak definition stands before it, if a file asks for any visibility, or if the version script spells the name out or hides it. -/
+def displaced (v : LinkReference.Dynamic.VersionScript) (files : List ObjectFile) (libs : List SharedFile) : List String :=
+  let commons := files.flatMap fun f => (f.symbols.toList.filter fun s => s.binding != 0 && s.location == .common).map (·.name)
+  commons.eraseDups.filter fun n =>
+    let mine := files.flatMap fun f => f.symbols.toList.filter fun s => s.binding != 0 &&
+      (if s.location == .undefined then [referenceName s.name] else definedNames s.name).contains n
+    let ruled := v.rules.any (·.pattern == .literal (letters n)) || (v.select (letters n) none).any (·.hidden)
+    !ruled && mine.all (·.visibility == 0) && !(mine.find? (·.location != .undefined)).any (·.binding == 2) &&
+      (libs.findSome? fun l => l.symbols.find? fun s => s.defined && !s.hidden && s.name == n).any fun s =>
+        s.meets false == .replaces && mine.all fun m => m.location != .common || m.size ≤ s.size
+
+/-- Mark the variables of libraries that take the place of tentative storage. Only the first library with a name counts. -/
+def marked (v : LinkReference.Dynamic.VersionScript) (inputs : List Input) : List Input :=
+  let libs := inputs.filterMap fun | .shared l _ => some l | _ => none
+  let files := inputs.flatMap fun | .object f => [f] | .archive members _ => members.toList | _ => []
+  let names := displaced v files libs
+  if names.isEmpty then inputs else inputs.map fun
+    | .shared l asNeeded => .shared {l with symbols := l.symbols.map fun s => {s with takes := !s.hidden && names.contains s.name}} asNeeded
+    | x => x
+
+/-- There is a library. -/
+def libraries (x : Input) : Bool := (flatten x).any (· matches .shared ..)
 
 /-- The chosen objects in LLD's order, and the libraries. -/
 def picked (chosen : List Nat) (inputs : List Input) : List Input :=

@@ -67,8 +67,7 @@ theorem hypotheses : ∃ own f, Settings.Asked disk command own f ∧ BaldStage.
   case h_2 => cases opened
   rename_i own informed
   have hands : Equivalence.Hands disk command s.job := by
-    refine .intro expands ?_ ?_ read ?_ ?_ ?_ (.inl ?_)
-    · unfold Equivalence.levels; decide +kernel
+    refine .intro expands ?_ read ?_ ?_ ?_ (.inl ?_)
     · unfold Equivalence.plugins; decide +kernel
     · intro o m shared
       have := List.all_eq_true.mp given o m
@@ -97,11 +96,10 @@ theorem hypotheses : ∃ own f, Settings.Asked disk command own f ∧ BaldStage.
     · cases found
   · intro words e
     cases expands.symm.trans e
-    exact ⟨by simp only [command]; scalar_tac,fun w m => by
-      have : w.utf8ByteSize ≤ 16 := by revert w; decide +kernel
-      scalar_tac⟩
+    have all : (command.map fun w => 2 + w.utf8ByteSize).sum ≤ 2^16 := by decide +kernel
+    exact ⟨by simp only [command]; scalar_tac,all.trans (by scalar_tac)⟩
   · intro j other
-    obtain ⟨_,_,_,again,_,_,_,_⟩ := other
+    obtain ⟨_,_,again,_,_,_,_⟩ := other
     cases read.symm.trans again
     exact ⟨eq_of_beq magic,List.isEmpty_iff.mp starts⟩
   · intro raw e

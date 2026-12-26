@@ -46,22 +46,27 @@ def cut (raw : String) : String × Option String :=
 def hexadecimal (s : String) : ResultOf Nat :=
   numeral (if s.startsWith "0x" || s.startsWith "0X" then s else "0x" ++ s)
 
-/-- `SYMBOL=NUMBER`, `SYMBOL=SYMBOL` or `SYMBOL=SYMBOL+NUMBER`. -/
+/-- A name that an expression can have without quotes. `.` is an address. -/
+def plainName (s : String) : Bool :=
+  !s.isEmpty && s.toList.all (fun c => c.isAlphanum || "_.$".toList.contains c) && !s.front.isDigit && s != "."
+
+/-- `SYMBOL=NUMBER`, `SYMBOL=SYMBOL` or `SYMBOL=SYMBOL+NUMBER`. A number has no spaces around it. -/
 def definition (raw : String) : ResultOf Definition := do
   let bad := fun {α : Type} => (invalid s!"expected NAME=VALUE, found {raw}" : ResultOf α)
   let (name,some value) := cut raw | bad
   let _ ← symbol name
+  unless plainName name do bad
   if let .ok n := numeral value then return ⟨name,none,n⟩
+  let text := value
   let value := value.trimAscii.toString
   if value.isEmpty then bad
-  if value.front.isDigit then return ⟨name,none,← numeral value⟩
+  if value.front.isDigit then return ⟨name,none,← numeral text⟩
   let part := fun (sep : String) (sign : Int) => match value.splitOn sep with
     | [target,n] => (numeral n.trimAscii.toString).toOption.map fun n =>
       Definition.mk name (some target.trimAscii.toString) (sign*n)
     | _ => none
   let d := ((part "+" 1).or (part "-" (-1))).getD ⟨name,some value,0⟩
-  let plain := fun (c : Char) => c.isAlphanum || "_.$".toList.contains c
-  unless d.target.any (fun t => !t.isEmpty && t.toList.all plain && !t.front.isDigit && t != ".") do bad
+  unless d.target.any plainName do bad
   return d
 
 structure State where
@@ -77,6 +82,8 @@ structure State where
   dynamicLinker : Bool := true
   /-- -static came before the first input. -/
   leading : Bool := false
+  /-- `--dynamic-linker` was there. Unlike `-I`, it allows shared libraries after a leading -static. -/
+  lifted : Bool := false
   /-- -shared came. In GNU ld, its rules about undefined names stay if the command then asks for another kind of output. -/
   shared : Bool := false
   /-- The names after -R. For a file, GNU ld reads its symbols, which is not supported.
@@ -435,8 +442,16 @@ def valued (name : String) : Option (State → String → ResultOf State) :=
     return if own then s else s.loading fun l => {l with starts := (section_,start)::l.starts}
   -- The scripts after -T would otherwise take these.
   | "Tldata-segment" | "Trodata-segment" => some fun _ _ => invalid s!"-{name} is not supported"
-  | "architecture" | "format" | "oformat" => some fun s x => do
+  | "architecture" => some fun s x => do
     unless ["elf64-x86-64","i386:x86-64","elf","default"].contains x do invalid s!"unsupported --{name}={x}"
+    return s
+  | "format" => some fun s x => do
+    let own := if s.job.options.flavor == some .lld then "elf" else "elf64-x86-64"
+    unless x == own || x == "default" do invalid s!"unsupported --{name}={x}"
+    return s
+  | "oformat" => some fun s x => do
+    let other := if s.job.options.flavor == some .lld then "elf" else "default"
+    unless x == "elf64-x86-64" || x == other do invalid s!"unsupported --{name}={x}"
     return s
   | "init" => some fun s x => pure (s.loading ({· with init := x}))
   | "fini" => some fun s x => pure (s.loading ({· with fini := x}))
@@ -472,7 +487,8 @@ def valued (name : String) : Option (State → String → ResultOf State) :=
     let some machine := emulations.lookup x | invalid s!"unsupported emulation {x}"
     return s.link ({· with machine := some machine})
   | "dynamic-linker" => some fun s x =>
-    pure {s.loading ({· with interpreter := some x}) with dynamicLinker := true}
+    pure {s.loading ({· with interpreter := some x}) with dynamicLinker := true, lifted := true}
+  | "I" => some fun s x => pure {s.loading ({· with interpreter := some x}) with dynamicLinker := true}
   | "rpath-link" => some fun s x => pure (s.loading fun l => {l with nearby := l.nearby ++ [x]})
   | "soname" => some fun s x =>
     -- GNU ld warns about an empty name and keeps the previous one.
@@ -553,7 +569,7 @@ def valued (name : String) : Option (State → String → ResultOf State) :=
 
 def short : List (Char × String) :=
   [('o',"output"),('e',"entry"),('u',"undefined"),('T',"script"),('L',"library-path"),
-   ('l',"library"),('z',"z"),('m',"m"),('h',"soname"),('I',"dynamic-linker"),('R',"just-symbols"),
+   ('l',"library"),('z',"z"),('m',"m"),('h',"soname"),('I',"I"),('R',"just-symbols"),
    ('f',"auxiliary"),('F',"filter"),('P',"depaudit"),('A',"architecture"),('b',"format"),('G',"gpsize"),('y',"trace-symbol")]
 
 def shortNullary : List (String × String) :=
@@ -562,16 +578,20 @@ def shortNullary : List (String × String) :=
    ("-r","relocatable"),("-t","trace"),("-n","nmagic"),("-N","omagic"),("-i","relocatable"),("-q","emit-relocs"),("-M","print-map"),
    ("-d","d"),("-w","w"),("-v","v"),("-V","V"),("-g","g")]
 
-/-- Names that need two dashes. With one, GNU ld reads -f ormat, -A rchitecture and -m ap-whole-files. -/
-def twoDashes := ["format","architecture","map-whole-files"]
+/-- Names that need two dashes. With one, GNU ld reads -f ormat, -A rchitecture, -m ap-whole-files and -m ax-cache-size. -/
+def twoDashes := ["format","architecture","map-whole-files","max-cache-size"]
 
 /-- GNU ld would read these as -e xport-dynamic-symbol, -u ndefined-version and -n -o magic, which nobody means.
-Bald refuses them, and so do we. -/
-def misread := ["export-dynamic-symbol","export-dynamic-symbol-list","undefined-version","undefined-glob","no-omagic"]
+Bald refuses them, and so do we, like the names of other linkers and ports that start with a short option's letter. -/
+def misread := ["export-dynamic-symbol","export-dynamic-symbol-list","undefined-version","undefined-glob","no-omagic","incremental",
+  "library","library-path","large-address-aware","emit-stub-syms","enable-extra-pe-debug","execute-only","use-android-relr-tags","use-blx",
+  "optimize-bb-jumps","opt-remarks-","opt-remarks-filename","opt-remarks-format","opt-remarks-hotness-threshold","opt-remarks-passes",
+  "opt-remarks-with-hotness","help-all","help-hidden","filler","fix-arm1176","fix-cortex-a8","fix-stm32l4xx-629360","fix-v4bx",
+  "fix-v4bx-interworking","forceinteg","base_file","basic-block-sections","be32","be8","branch-to-branch","bss-plt"]
 
 /-- After one dash, GNU ld reads the first letter of this name as a short option with an attached argument. -/
 def attaches (name : String) : Bool :=
-  name.length < 2 || ["o","l"].any (name.startsWith ·) && name != "orphan-handling" || twoDashes.contains name
+  name.length < 2 || ["o","l","O"].any (name.startsWith ·) && !["orphan-handling","out-implib"].contains name || twoDashes.contains name
 
 /-- A long name can follow one dash, unless its first letter attaches the rest. -/
 def longName (arg : String) : Option String :=
@@ -580,9 +600,9 @@ def longName (arg : String) : Option String :=
   else
     let raw := (arg.drop 1).toString
     let name := (cut raw).1
-    if attaches name then none
     -- No option has a name with a dash in front.
-    else if misread.contains name then some arg
+    if misread.contains name then some arg
+    else if attaches name then none
     else if (nullary name).isSome || (valued name).isSome then some raw else none
 
 /-- GNU ld's long names that start with a letter which also is a short option with an argument. -/
@@ -593,12 +613,12 @@ def abbreviated : List String :=
    "error-rwx-segments","error-unresolved-symbols","exclude-libs","export-dynamic","export-dynamic-symbol",
    "export-dynamic-symbol-list","fatal-warnings","filter","fini","fix-cortex-a53-835769",
    "fix-cortex-a53-843419","flto","flto-partition","force-exe-suffix","force-group-allocation","format",
-   "fuse-ld","hash-size","hash-style","help","map-whole-files","max-cache-size","mri-script","undefined",
+   "fuse-ld","hash-size","hash-style","help","map-whole-files","max-cache-size","mri-script","orphan-handling","out-implib","undefined",
    "undefined-version","unique","unresolved-symbols"]
 
 /-- GNU ld takes `-eh` for `--eh-frame-hdr`, not for the entry `h`. A shorter form of several names is an error. -/
 def abbreviates (arg : String) : Bool :=
-  (arg.toList[1]?).any ("euhmTfb".toList.contains ·) && abbreviated.any (·.startsWith (cut (arg.drop 1).toString).1)
+  (arg.toList[1]?).any ("euhmTfbo".toList.contains ·) && abbreviated.any (·.startsWith (cut (arg.drop 1).toString).1)
 
 def apply (s : State) (name : String) (f : State → ResultOf State) : ResultOf State := do
   f (s.link fun j => {j with given := j.given ++ ["--" ++ name]})
@@ -608,7 +628,7 @@ def parse (s : State) : List String → ResultOf State
     if !s.groups.isEmpty then invalid "--start-group without --end-group"
     return s
   | "--" :: rest => do
-    if !s.groups.isEmpty then invalid "-- inside a group"
+    if !s.groups.isEmpty then invalid "--start-group without --end-group"
     -- GNU ld ignores them, and lld has no such option.
     if !rest.isEmpty then invalid s!"words after --: {rest}"
     return s
@@ -630,7 +650,9 @@ def parse (s : State) : List String → ResultOf State
       let some f := nullary name | invalid s!"unknown option {arg}"
       return ← parse (← apply s name f) rest
     -- Optimization levels only trade link time for file size.
-    if arg.startsWith "-O" then return ← parse s rest
+    if arg.startsWith "-O" then
+      let _ ← numeral (arg.drop 2).toString
+      return ← parse s rest
     let some name := (arg.toList[1]?).bind (short.lookup ·) | invalid s!"unknown option {arg}"
     let some f := valued name | invalid s!"unknown option {arg}"
     if arg.length > 2 && abbreviates arg then invalid s!"{arg} can stand for a longer option"
@@ -656,7 +678,7 @@ def State.finish (s : State) : ResultOf State := do
   let below := ScriptSource.below s.job.chroot
   let s := s.loading fun l => {l with versionScript := l.versionScript.map below, lists := l.lists.map fun (path,only) => (below path,only)}
   -- Then GNU ld takes no shared library, even after -Bdynamic. In LLD, -static is about the inputs after it.
-  let fixed := s.leading && s.dynamicLinker && s.job.loading.interpreter.isNone && s.job.kind != .shared &&
+  let fixed := s.leading && s.dynamicLinker && !s.lifted && s.job.kind != .shared &&
     s.job.options.flavor != some .lld
   let left := s.shared && s.job.kind != .shared && s.job.options.flavor != some .lld
   let quiet := s.job.loading.missing.quiet && s.job.options.flavor != some .lld

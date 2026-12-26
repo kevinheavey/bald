@@ -287,17 +287,29 @@ fn bstatic_refuses_a_named_shared_library() {
         let dynamic = success(Command::new(readelf()).arg("-dW").arg(root.join("out")));
         assert!(dynamic.contains("libfoo.so"), "{input:?}: {dynamic}");
         // Ahead of every input it makes the whole link static, as in GNU ld.
-        let output = bald_ld()
-            .args(["--no-fork", "-o"])
-            .arg(root.join("out"))
-            .arg("-static")
-            .arg(&main)
-            .arg("-Bdynamic")
-            .arg(input)
-            .env("BALD_CACHE", "0")
-            .output()
-            .unwrap();
-        assert!(!output.status.success(), "{input:?}");
+        // Only a long option about the interpreter lifts that.
+        for (options, allowed) in [
+            (&["-static"][..], false),
+            (&["-static", "-I", "/x"], false),
+            (&["-I/x", "-static"], false),
+            (&["-static", "--no-dynamic-linker", "-I", "/x"], false),
+            (&["-static", "-I", "/x", "--no-dynamic-linker"], true),
+            (&["-static", "-dynamic-linker", "/x", "-I", "/y"], true),
+            (&["-static", "-I", "/x", "--dynamic-linker=/y"], true),
+            (&["-static", "-dynamic-linker=/x"], true),
+        ] {
+            let output = bald_ld()
+                .args(["--no-fork", "-o"])
+                .arg(root.join("out"))
+                .args(options)
+                .arg(&main)
+                .arg("-Bdynamic")
+                .arg(input)
+                .env("BALD_CACHE", "0")
+                .output()
+                .unwrap();
+            assert_eq!(output.status.success(), allowed, "{options:?} {input:?}");
+        }
     }
 }
 

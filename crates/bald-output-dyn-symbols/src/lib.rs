@@ -103,36 +103,14 @@ pub fn write_symbols<'link>(
         ifunc_origins: ifunc_origins.as_ref(),
         marker_sections: &marker_sections,
     };
-    // Fill runs of the table in parallel. The hashed exports are ordered by
-    // .gnu.hash bucket, so consecutive entries reach unrelated globals and
-    // input symbols: one thread walking half a million of them was a chain
-    // of cache misses longer than the rest of the dynamic-section writers.
-    const RUN: usize = 4096;
     // .dynsym: null entry, then imports. Canonical-PLT functions are UNDEF
     // with st_value = their PLT entry; COPY symbols are defined at the copy.
     let mut dynsyms: Vec<Sym> = vec![bytemuck::Zeroable::zeroed(); total];
-    let runs: Vec<Vec<(InputSymbolId, DynamicSymbolId)>> = par
-        .chunks_mut(&mut dynsyms[1..ordinary], RUN)
-        .enumerate()
-        .map(|(run, chunk)| -> Result<_> {
-            let mut slots = Vec::new();
-            fill_rows(
-                chunk,
-                1 + run * RUN,
-                aliases,
-                |alias| alias_symbol(alias, dynamic, &copy_addresses),
-                |global, index| {
-                    let symbol = dynamic.dynsyms[global];
-                    let sym = records.entry(symbol, dynamic.dynsym_name_offs[global])?;
-                    if recording && let Some(defined) = records.owner(symbol) {
-                        slots.push((defined, DynamicSymbolId::from_usize_unchecked(index)));
-                    }
-                    Ok(sym)
-                },
-            )?;
-            Ok(slots)
-        })
-        .collect::<Result<_>>()?;
+    let mut runs: Vec<Result<Vec<(InputSymbolId, DynamicSymbolId)>>> = Vec::new();
+    runs.resize_with((ordinary - 1).div_ceil(RUN), || Ok(Vec::new()));
+    let maker = RecordRows { records: &records, recording };
+    fill_runs(par, &mut dynsyms[1..ordinary], aliases, &maker, &mut runs);
+    let runs = runs.into_iter().collect::<Result<Vec<_>>>()?;
     for &(index, symbol) in &dynamic.sparc_registers {
         dynsyms[index.index()] = symbol;
     }
@@ -180,16 +158,81 @@ pub fn write_symbols<'link>(
     Ok(dynsyms)
 }
 
+/// Fill runs of the table in parallel. The hashed exports are ordered by .gnu.hash bucket, so consecutive entries reach
+/// unrelated globals and input symbols: one thread walking half a million of them was a chain of cache misses longer than
+/// the rest of the dynamic-section writers.
+const RUN: usize = 4096;
+
+/// Makes the rows of the symbol table.
+trait MakeRows<S> {
+    fn of_alias(&self, alias: &CopyAlias) -> Result<Sym>;
+
+    /// The ordinary symbol at this position, for the row `index`.
+    fn ordinary(&self, position: usize, index: usize, slots: &mut Vec<S>) -> Result<Sym>;
+}
+
+struct RecordRows<'a, 'link> {
+    records: &'a Records<'a, 'link>,
+    /// Incremental recording: every entry that a regular object defines gets a slot.
+    recording: bool,
+}
+
+impl MakeRows<(InputSymbolId, DynamicSymbolId)> for RecordRows<'_, '_> {
+    #[inline(always)]
+    fn of_alias(&self, alias: &CopyAlias) -> Result<Sym> {
+        alias_symbol(alias, self.records.dynamic, self.records.copy_addresses)
+    }
+
+    #[inline(always)]
+    fn ordinary(
+        &self,
+        position: usize,
+        index: usize,
+        slots: &mut Vec<(InputSymbolId, DynamicSymbolId)>,
+    ) -> Result<Sym> {
+        let sym = self.records.at(position)?;
+        if self.recording
+            && let Some(defined) = self.records.owner(self.records.dynamic.dynsyms[position])
+        {
+            slots.push((defined, DynamicSymbolId::from_usize_unchecked(index)));
+        }
+        Ok(sym)
+    }
+}
+
+/// Fill the rows from 1 on. Each run has a place in `runs` for its slots or its error.
+#[inline(always)]
+fn fill_runs<S: Send>(
+    par: &Par,
+    rows: &mut [Sym],
+    aliases: &[CopyAlias],
+    maker: &(impl MakeRows<S> + Sync),
+    runs: &mut [Result<Vec<S>>],
+) {
+    par.chunks_mut(rows, RUN)
+        .zip(par.iter_mut(runs))
+        .enumerate()
+        .for_each(|(run, (rows, slots))| *slots = fill_run(rows, 1 + run * RUN, aliases, maker));
+}
+
+/// Fill one run and return the slots of its symbols.
+#[inline(always)]
+fn fill_run<S>(rows: &mut [Sym], start: usize, aliases: &[CopyAlias], maker: &impl MakeRows<S>) -> Result<Vec<S>> {
+    let mut slots = Vec::new();
+    fill_rows(rows, start, aliases, maker, &mut slots)?;
+    Ok(slots)
+}
+
 /// Fill consecutive rows of the symbol table, the first with index `start`. The aliases ascend by index and take
-/// their own rows. The other rows are the ordinary symbols in order, which `ordinary` makes from their position and row.
+/// their own rows. The other rows are the ordinary symbols in order, which `maker` makes from their position and row.
 #[inline(always)]
 #[expect(clippy::needless_range_loop, reason = "the Lean proof reads the loop by index")]
-fn fill_rows(
+fn fill_rows<S>(
     rows: &mut [Sym],
     start: usize,
     aliases: &[CopyAlias],
-    of_alias: impl Fn(&CopyAlias) -> Result<Sym>,
-    mut ordinary: impl FnMut(usize, usize) -> Result<Sym>,
+    maker: &impl MakeRows<S>,
+    slots: &mut Vec<S>,
 ) -> Result<()> {
     let mut alias = aliases.partition_point(|alias| alias.index.index() < start);
     let mut global = start - 1 - alias;
@@ -197,10 +240,10 @@ fn fill_rows(
         let index = start + position;
         rows[position] = if alias < aliases.len() && aliases[alias].index.index() == index {
             alias += 1;
-            of_alias(&aliases[alias - 1])?
+            maker.of_alias(&aliases[alias - 1])?
         } else {
             global += 1;
-            ordinary(global - 1, index)?
+            maker.ordinary(global - 1, index, slots)?
         };
     }
     Ok(())

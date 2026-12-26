@@ -12,6 +12,7 @@ rust-version.workspace = true
 bald-input-file-name.workspace = true
 bald-native-argv.workspace = true
 bald-args-tables.workspace = true
+bald-args-words.workspace = true
 bald-args-z-words.workspace = true
 bald-args-targets.workspace = true
 bald-lto-control.workspace = true

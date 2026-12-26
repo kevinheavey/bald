@@ -333,4 +333,13 @@ def BatchesEnd : Option Nat := got (do
   | .Ok (some tables) => ok tables.val.length
   | _ => fail .undef)
 
+/-- Whether the grouped route takes a link with five fragments. -/
+def GroupsNamed : Option Bool := got (do
+  let grouped ← bald_layout_bin_merge_grouped.Grouped.new (.from [] (by simp)) 0#usize
+  let names : bald_layout_bin_merge_names.MergeNames := {
+    sec_align := vec [], merge_data := vec [], names := vec [], name_meta := vec [], name_align := vec [], representative_frags_by_name := vec [5#usize],
+    name_alloc := vec [], representative_bytes := 0#u64, sec_ni := vec [] }
+  let r ← dedup_grouped .alone () grouped names (vec [])
+  ok r.isSome)
+
 end MergeTableCases

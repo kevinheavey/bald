@@ -41,9 +41,6 @@ theorem within : System.beyond inputs program = none := by
   rw [p,q,r]; rfl
 abbrev words : List String := args
 theorem words_ : (Command.expand .gnu 16 args : Snapshot _).run files = .ok words := by kernel_rfl
-theorem leveled : levels words := by
-  have no : words.all (fun w => !w.startsWith "-O") = true := by decide_cbv
-  exact fun w hw o => absurd o (by have := List.all_eq_true.mp no w hw; simpa using this)
 theorem plugged : plugins words := by
   have no : words.all (fun w => !(w.startsWith "-plugin-opt" || w.startsWith "--plugin-opt")) = true := by decide_cbv
   intro w hw o
@@ -56,7 +53,7 @@ theorem given : ∀ o ∈ stateOf.job.given, o ∉ unshared := by
   have g : stateOf.job.given = ["--static","--pie","--no-dynamic-linker","--z","-z noexecstack","--output"] := by kernel_rfl
   rw [g]; decide +kernel
 theorem hands : Hands files args j1 := by
-  have h : Hands files args stateOf.job := .intro words_ leveled plugged interprets given (by kernel_rfl) (by rw [show stateOf.job.options.flavor = some .gnu from by kernel_rfl]; decide)
+  have h : Hands files args stateOf.job := .intro words_ plugged interprets given (by kernel_rfl) (by rw [show stateOf.job.options.flavor = some .gnu from by kernel_rfl]; decide)
     (.inl (by rw [show stateOf.job.kind = .staticPie from by kernel_rfl]; decide))
   rwa [job_] at h
 /-- The claim about links with the system stages is about this command. -/

@@ -131,12 +131,12 @@ private theorem at_three {α : Type} {P : Nat → α → Prop} {a b c : α} (h0 
 theorem ready : Ready 2#usize .alone handed context places := by
   obtain ⟨i0,r0,v0⟩ := index_input 1#u32 (by decide) (by decide)
   obtain ⟨i1,r1,v1⟩ := index_input 2#u32 (by decide) (by decide)
-  refine ⟨rfl,.ret (fun _ no => (by cases no)),fun _ _ => ⟨_,rfl⟩,⟨_,rfl⟩,fun _ _ => ⟨_,rfl⟩,fun _ _ _ _ _ => ⟨_,rfl⟩,by simp [handed,context,list_vec],?_,by simp [handed,context,list_vec],?_,?_,?_,?_⟩
+  refine ⟨rfl,.ret (fun _ no => (by cases no)),fun _ _ => ⟨_,rfl⟩,⟨_,rfl⟩,fun _ _ => ⟨_,rfl⟩,fun _ _ _ _ _ => ⟨_,rfl⟩,⟨by simp [handed,context,list_vec],?_,by simp [handed,context,list_vec],?_,?_⟩,?_,?_⟩
   · simp only [handed,list_vec]; decide
   · simp only [handed,list_vec]
     exact at_three ⟨i0,0#u32,r0,rfl,by rw [v0]; rfl⟩ ⟨i1,1#u32,r1,rfl,by rw [v1]; rfl⟩ ⟨i0,0#u32,r0,rfl,by rw [v0]; rfl⟩
   · simp only [handed,context,list_vec]
-    intro i lt
+    intro _ i lt
     match i with
     | 0 => exact ⟨0#u32,_,rfl,rfl,by simp [list_slice]⟩
     | 1 => exact ⟨1#u32,_,rfl,rfl,by simp [list_slice]⟩

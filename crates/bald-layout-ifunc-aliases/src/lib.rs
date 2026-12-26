@@ -2,6 +2,7 @@ pub mod exported;
 pub mod got;
 pub mod lld;
 pub mod origins;
+pub mod stubs;
 use bald_input_types::{FileId, FileRef, GlobalId, InputSymbolId, SectionId};
 use bald_iplt_table::{IpltSlotId, IpltTable};
 use bald_resolve_types::{Definition, Resolution};

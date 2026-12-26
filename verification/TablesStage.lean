@@ -176,7 +176,7 @@ def harmless (versions : List (List Nat)) (others : HashSet (List Nat)) (i : Nat
   let name := ofLetters s.name
   limits.contains name || (name.startsWith "__start_" || name.startsWith "__stop_") &&
       (t.attributes i).any (fun (info,_,_) => info % 16 == 0) ||
-    versions.contains s.name && t.section_ i == some 0xfff1 || others.contains s.name
+    versions.contains s.name && t.section_ i == some 0xfff1 && s.tag == some (s.name,false) && s.value == 0 && (t.attributes i).any (·.1 == 17) || others.contains s.name
 
 /-- Whether the hash tables lead to exactly the names with a definition or an address here. A function of a library can have its address in this file. -/
 def finds (count : Nat) : Bool :=
@@ -244,7 +244,7 @@ def Wanted.parts (w : Wanted) (r : Rows) (t : LoadedTables) : List (String × Bo
    ("search paths",t.strings 15 == (w.paths.toList.filter (!·.2)).map (some ·.1) && t.strings 29 == (w.paths.toList.filter (·.2)).map (some ·.1)),
    ("other names",w.texts.all fun (n,s) => (t.strings n).contains (some s)),
    ("binding time",t.view.eager == w.now),
-   ("search order",((t.tag 16).isSome || t.flags &&& 2 != 0) == w.symbolic),
+   ("search order",!w.shared || ((t.tag 16).isSome || t.flags &&& 2 != 0) == w.symbolic),
    -- Nothing can unload or reopen a program.
    ("flags",bit t.flags 1 == w.origin && (((if w.shared then [0x8,0x40] else []) ++ [0x2,0x4,0x10,0x20,0x80,0x100,0x400,0x800,0x1000000]).all fun k =>
       bit t.more k == bit w.flags1 k) && (w.shared || (t.more &&& 0x08000000 != 0) == w.pie)),
@@ -253,8 +253,9 @@ def Wanted.parts (w : Wanted) (r : Rows) (t : LoadedTables) : List (String × Bo
    -- The number of each name has a record, and only a name that the file defines can have one of the file's own versions. glibc refuses packed relocations if the file doesn't ask for the version of glibc that knows them.
    ("records of versions",t.linked 0x6ffffffe 0x6fffffff 12 2 8 12 && t.linked 0x6ffffffc 0x6ffffffd 16 6 12 4 &&
       (t.tag 0x6ffffff0).all (fun a => (List.range r.count).all fun row =>
-        (t.number (a+2*row) 2).any fun v => v % 0x8000 ≤ 1 || (t.view.versions.lookup (v % 0x8000)).isSome ||
-          (t.view.own.lookup (v % 0x8000)).isSome && (t.symbol row).any (·.defined)) &&
+        (t.number (a+2*row) 2).any fun v =>
+          let defined := (t.symbol row).any (·.defined)
+          v % 0x8000 ≤ 1 || (t.view.versions.lookup (v % 0x8000)).isSome && (v < 0x8000 || defined) || (t.view.own.lookup (v % 0x8000)).isSome && defined) &&
       ((t.tag 36).isNone || !(t.strings 1).contains (some (letters "libc.so.6")) ||
         t.view.versions.any fun (_,library,v) => library == letters "libc.so.6" && v == letters "GLIBC_ABI_DT_RELR") &&
       -- Symbol 0 is the empty one, which has to be local.

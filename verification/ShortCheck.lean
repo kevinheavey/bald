@@ -96,35 +96,40 @@ def Picked.settle (p : Picked) (g : Group) : Picked := Id.run do
   return p
 
 /-- The same as `selectAhead`, with tables. -/
-def pickAhead (asked late wrapped : List Name) (files : Array Candidate) : Inputs × List Name := Id.run do
+def pickAhead (asked late wrapped : List Name) (files : Array Candidate) : Inputs × List (Name × Bool) := Id.run do
   let mut p : Picked := {needs := HashMap.ofList (asked.map (·,()))}
   let mut offers : HashMap Name Nat := {}
   let mut taken : HashMap Nat Unit := {}
-  let mut used : List Name := []
+  let mut used : List (Name × Bool) := []
   let wraps := wrapped.eraseDups.toArray
-  let named := HashMap.ofList (late.map (·,()))
-  for i in [:files.size+1+3*wraps.size] do
+  -- As in `awaited`: whether a name without a definition has a strong reference, and whether an object or the command has one at all.
+  let mut waits : HashMap Name (Bool × Bool) := HashMap.ofList (asked.map (·,(true,true)))
+  let refer := fun (waits : HashMap Name (Bool × Bool)) (o : Object) =>
+    let object := num o.bytes 16 2 != 3
+    o.symbols.foldl (init := waits) fun t s => if s.bind == 0 || s.place != 0 then t else
+      t.insert s.name (match t[s.name]? with
+        | none => (s.bind != 2,object)
+        | some (strong,own) => if !object then (strong,own) else if own then (strong || s.bind != 2,true) else (s.bind != 2,true))
+  for i in [:files.size+1+2*wraps.size] do
     let mut todo := late
     if i < files.size then
       let m := files[i]!
-      if m.2 || m.1.symbols.any fun s => s.bind != 0 && s.place != 0 && p.has.getD s.name 0 == 0 && p.needs.contains s.name then
+      if m.2 || m.1.symbols.any fun s => s.bind != 0 && s.place != 0 && p.has.getD s.name 0 == 0 && (waits[s.name]?).any (·.1) then
         p := p.add m.1
+        waits := refer waits m.1
         todo := m.1.needs
       else
         for s in m.1.symbols do if s.bind != 0 && s.place != 0 then offers := offers.insertIfNew s.name i
         continue
     else if i > files.size then
-      -- Three steps for each name, as in `fetchWrapped`.
-      let (k,step) := ((i-files.size-1)/3,(i-files.size-1)%3)
+      -- Two steps for each name, as in `fetchWrapped`.
+      let (k,first) := ((i-files.size-1)/2,(i-files.size-1)%2 == 0)
       let f := wraps[k]!
-      let real := ascii "__real_" ++ f
-      let has := fun (n : Name) => p.known.contains n || offers.contains n
-      if step == 0 then if has f then used := used ++ [f] else continue
-      else if used.getLast? != some f then continue
-      let strongest := p.has.getD f 0
-      let weak := if strongest != 0 then strongest == 1 else !p.needs.contains f && !named.contains f && p.weak.contains f
-      if step == 0 && weak || step == 1 && (weak || !has real) then continue
-      todo := [if step == 0 then ascii "__wrap_" ++ f else if step == 1 then f else real]
+      let weak := isWeak (asked ++ late) p.x f
+      if first then if p.known.contains f || offers.contains f then used := used ++ [(f,weak)] else continue
+      else if (used.getLast?.map (·.1)) != some f then continue
+      if weak || !first && !(waits[ascii "__real_" ++ f]?).any (·.2) then continue
+      todo := [if first then ascii "__wrap_" ++ f else f]
     while true do
       let n :: ns := todo | break
       todo := ns
@@ -133,6 +138,7 @@ def pickAhead (asked late wrapped : List Name) (files : Array Candidate) : Input
       if taken.contains j then continue
       taken := taken.insert j ()
       p := p.add files[j]!.1
+      waits := refer waits files[j]!.1
       todo := files[j]!.1.needs ++ ns
   return (p.x,used)
 
@@ -148,9 +154,10 @@ def inputs (files : Name → Option ByteArray) (words : List String) (opened : O
     if r.lld = some true then
       let mixed := (r.defined.flatMap fun d => d.1 :: d.2.1.toList).any fun n =>
         r.wrapped.any fun f => [f,ascii "__wrap_" ++ f,ascii "__real_" ++ f].contains n
-      if mixed || all.any fun m => num m.1.bytes 16 2 == 3 then none else
-      let (x,used) := pickAhead r.asked (r.entry :: r.defined.filterMap (·.2.1)) r.wrapped all.toArray
-      some (aliased (r.own ++ if used.isEmpty then x else x.map (redirect used)),r)
+      if mixed then none else
+      let late := (if r.shared && r.entry == ascii "_start" then [] else [r.entry]) ++ r.defined.filterMap (·.2.1)
+      let (x,used) := pickAhead r.asked late r.wrapped (onceEach (all.map fun m => (if isLibrary m.1 then opened m.1 else m.1,m.2))).toArray
+      some ((aliased (r.own ++ if used.isEmpty then x else x.map (redirect used))).map fun o => {o with lld := true},r)
     else
     let items := c.items.map (·.map (·.map fun m => (opened (r.wrap m.1),m.2)))
     let start : Picked := {needs := HashMap.ofList (r.names.map (·,()))}
