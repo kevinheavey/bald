@@ -273,6 +273,43 @@ On the full host, across 108 interleaved builds per linker, Pomar's link
 phase took 6.40 and 5.65 ms. The full compile went from 49.81 to 49.39 ms,
 within the variation between runs.
 
+### Placing the pool before loading mixed inputs
+
+Pomar's [language server](https://github.com/bbodi/pomarlang/blob/4eab6c255ac2e79c249c7cdc15560c24ee491575/tools/lsp/lsp.pmr)
+requests four workers. Its debug build generated 937,104 bytes in 12
+objects. Nine cached C objects, runtime and startup code brought the
+direct inputs to 5,201,224 bytes, above the 4 MiB small-link cutoff.
+Some larger links already moved workers to one cache for output. Doing
+this before pool creation helps the earlier passes too.
+
+Keep the same CPU and jobserver checks. For the same mix of direct
+inputs and dynamic libraries, allow early placement with at most 64
+inputs and less than 128 MiB of direct file estimates. Library search
+charges still count for sizing. Keep the unpriced tail when sizing
+stops early and check only its direct files for placement. This took no
+extra probes on the language server and two on the 100k case. There
+was no clear gain from extending the limit to cover keep-all 1M.
+
+Same full host and fresh outputs as above. Both builds include the
+first placement change. The all-groups cases request eight workers.
+
+| Input | Pairs | Elapsed before | After | CPU before | After |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Pomar language server | 72 | 7.64 | 5.80 | 21.33 | 16.60 |
+| Pomar stock 50k | 72 | 4.90 | 4.84 | 13.46 | 13.38 |
+| All groups 25k | 72 | 7.35 | 5.44 | 35.35 | 25.85 |
+| All groups 100k | 72 | 9.86 | 8.71 | 50.16 | 45.61 |
+| All groups 500k | 72 | 32.37 | 30.92 | 166.16 | 161.35 |
+| SQLite 3.54.1, GCC -O2 -g, four workers | 64 | 9.65 | 8.52 | 20.63 | 18.34 |
+| Rust word counter, debug, four workers | 64 | 9.91 | 8.66 | 26.57 | 22.80 |
+
+Across 108 warm language-server builds per linker, the median link
+phase took 7.20 and 6.10 ms. The whole build took 20.98 and 19.84 ms.
+With just CPUs 0–7 available, the standalone link took 5.54 ms with
+either version over 192 pairs. With CPUs 0–15, a physical core per CPU
+across both dies, the 25k case took 7.52 and 7.72 ms. That mask misses
+the 24-CPU placement cutoff.
+
 ### One large code section
 
 Pomar distributes its functions across objects. As a separate experiment,
