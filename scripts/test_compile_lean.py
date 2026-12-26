@@ -1,14 +1,15 @@
 """Exercise compile-lean's scheduler and caches without a Lean installation."""
 
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import chdir, redirect_stdout
 import importlib.util
 import os
 from pathlib import Path
 import subprocess
 import tempfile
-from threading import Event
+from threading import Barrier, Event
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 
 spec = importlib.util.spec_from_file_location("compile_lean", Path(__file__).with_name("compile-lean.py"))
@@ -84,6 +85,83 @@ class CompileLean(unittest.TestCase):
         self.symbols = "0000 T other"
         with self.assertRaisesRegex(ValueError, "main function"):
             self.build()
+
+    def test_restore_survives_concurrent_eviction(self):
+        cache = lean.Modules()
+        targets = [Path("Base.olean"), Path("Base.c")]
+        files = [Path("modules") / f"key{p.suffix}" for p in targets]
+        for path in files:
+            path.write_bytes(path.suffix.encode())
+            os.utime(path, (1, 1))
+        copy = lean.shutil.copyfile
+
+        def evict_after_copy(source, output):
+            copy(source, output)
+            if output == targets[-1]:
+                lean.Modules().finish()
+                self.assertFalse(any(p.exists() for p in files))
+
+        with patch.object(lean.shutil, "copyfile", evict_after_copy):
+            cache.make(targets, "key", lambda: self.fail("already copied both files"))
+        self.assertEqual([p.read_bytes() for p in targets], [b".olean", b".c"])
+        self.assertEqual(cache.found, 1)
+
+    def test_incomplete_pair_leaves_no_output_on_failure(self):
+        cache = lean.Modules()
+        targets = [Path("Base.olean"), Path("Base.c")]
+        Path("modules/key.olean").write_bytes(b"orphan")
+        other = Path("modules/key.c")
+        other.write_bytes(b"evicted")
+        copy = lean.shutil.copyfile
+
+        def evict_between_copies(source, output):
+            if source == other.resolve():
+                other.unlink()
+            copy(source, output)
+
+        with patch.object(lean.shutil, "copyfile", evict_between_copies):
+            with self.assertRaisesRegex(RuntimeError, "failed"):
+                cache.make(targets, "key", Mock(side_effect=RuntimeError("failed")))
+        self.assertFalse(any(p.exists() for p in targets))
+        self.assertEqual((cache.found, cache.added), (0, 0))
+
+    def test_missing_output_directory_is_not_a_miss(self):
+        cache = lean.Modules()
+        Path("modules/key.olean").write_bytes(b"cached")
+        with self.assertRaises(FileNotFoundError):
+            cache.make([Path("missing/Base.olean")], "key", lambda: self.fail("cache hit"))
+
+    def test_concurrent_cleanup(self):
+        caches = [lean.Modules(), lean.Modules()]
+        old = Path("modules/old.olean")
+        old.touch()
+        os.utime(old, (1, 1))
+        recent = Path("modules/recent.c")
+        recent.touch()
+        ready = Barrier(2, timeout=5)
+        unlink = os.unlink
+
+        def remove(path):
+            ready.wait()
+            unlink(path)
+
+        with patch.object(os, "unlink", remove), ThreadPoolExecutor(2) as pool:
+            list(pool.map(lean.Modules.finish, caches))
+        self.assertEqual(list(Path("modules").iterdir()), [recent])
+
+    def test_restored_outputs_are_independent(self):
+        self.build()
+        expected = {p.name: p.read_bytes() for p in Path("1").iterdir()}
+        for directory in ("modules", "objects"):
+            for path in Path(directory).iterdir():
+                os.utime(path, (1, 1))
+        self.assertEqual(self.build(), ["Main"])
+        for path in Path("2").iterdir():
+            path.write_bytes(b"changed")
+        self.assertEqual(self.build(), ["Main"])
+        self.assertEqual({p.name: p.read_bytes() for p in Path("3").iterdir()}, expected)
+        for directory in ("modules", "objects"):
+            self.assertEqual(Path(directory + ".added").read_text(), "4\n")
 
     def test_overlap_waits_for_transitive_objects(self):
         # One worker stays inside Base.o until the independent link finishes.

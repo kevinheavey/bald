@@ -63,10 +63,24 @@ class Kept:
 
     def make(self, targets, key, command):
         files = [(target, self.directory / f"{key}{target.suffix}") for target in targets]
-        if all(kept.exists() for _, kept in files):
-            for target, kept in files:
+        # Another build can evict a file between a presence check and
+        # the copy. Try the copy directly and discard an incomplete pair.
+        for i, (target, kept) in enumerate(files):
+            try:
                 shutil.copyfile(kept, target)
-                os.utime(kept)
+            except FileNotFoundError as error:
+                if error.filename != str(kept):
+                    raise
+                for restored, _ in files[:i]:
+                    restored.unlink()
+                break
+        else:
+            for _, kept in files:
+                try:
+                    os.utime(kept)
+                except FileNotFoundError:
+                    # Evicted after the copy. The output is still usable.
+                    pass
             self.found += 1
             return
         command()
@@ -80,9 +94,15 @@ class Kept:
 
     def finish(self):
         if self.directory:
-            for path in self.directory.iterdir():
-                if path.stat().st_mtime < time.time() - 3 * 24 * 3600:
-                    path.unlink()
+            cutoff = time.time() - 3 * 24 * 3600
+            with os.scandir(self.directory) as entries:
+                for entry in entries:
+                    try:
+                        if entry.stat().st_mtime < cutoff:
+                            os.unlink(entry.path)
+                    except FileNotFoundError:
+                        # Another build published a temporary file or evicted it.
+                        continue
             if self.added:
                 with self.directory.with_suffix(".added").open("a") as file:
                     print(self.added, file=file)
