@@ -1629,6 +1629,12 @@ show how early return, duplication and misattribution can preserve final bytes w
 Overlapping jobs can pass the barrier and disagree with serial output. Certify the observed Rust schedule,
 visibility and separation before applying the replay result.
 
+[DriverRouteFreshExecution](../verification/DriverRouteFreshExecution.lean) excludes the modeled foreign exits
+for a parsed GNU job, direct load orders and materialized objects. [The PC32 trace](../verification/DriverRouteFreshCases.lean)
+joins those guards to a successful unexcused reference. Its model stages return empty bytes. Establish Rust guard
+correspondence, valid orders, scan facts and actual calls before using the trace for production. Image agreement
+and failure coverage remain open.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
