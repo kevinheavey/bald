@@ -3,7 +3,7 @@
 
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_coff::CoffObject;
-use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_LABEL, IMAGE_SYM_CLASS_STATIC};
+use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_STATIC};
 use bald_pe_incr_image::image::Image;
 use bald_pe_incr_model::Resolved;
 use bald_pe_incr_place::place::Layout;
@@ -67,16 +67,29 @@ pub fn prepare<'a>(
     if at == 0 && flags & 1 == 0 {
         return Ok(Plan::Absent);
     }
-    let fixed = flags & 8 == 0
-        && (flags & 1 == 0
-            || !guard
-                && objects.iter().zip(layouts).all(|((i, object), layout)| {
-                    let old = &state.objects[*i];
-                    state.symbol_shapes.get(*i) == Some(&bald_pe_incr_symbol_policy::symbol_shape(object)) && {
-                        let keys = state.section_keys.get(*i, object.data, || section_keys(par, object));
-                        geometry_fixed(&keys, old.detail.as_ref(), object, layout)
-                    }
-                }));
+    let gnu = flags & 8 != 0;
+    let fixed = if flags & 1 == 0 {
+        !gnu
+    } else {
+        !guard
+            && (!gnu || gnu_fixed(state, headers, image))
+            && objects.iter().zip(layouts).all(|((i, object), layout)| {
+                let old = &state.objects[*i];
+                if gnu
+                    && (!layout.thunks.is_empty()
+                        || old
+                            .detail
+                            .as_ref()
+                            .is_none_or(|d| d.pinned != layout.detail.pinned || d.sections != layout.detail.sections))
+                {
+                    return false;
+                }
+                state.symbol_shapes.get(*i) == Some(&bald_pe_incr_symbol_policy::symbol_shape(object)) && {
+                    let keys = state.section_keys.get(*i, object.data, || section_keys(par, object));
+                    geometry_fixed(&keys, old.detail.as_ref(), object, layout)
+                }
+            })
+    };
     if fixed && at != 0 {
         let count = u32_at(image, headers.optional - 8).ok_or("unreadable COFF symbol count")? as usize;
         let strings = at
@@ -105,45 +118,24 @@ fn geometry_fixed(
     object: &CoffObject<'_>,
     layout: &Layout,
 ) -> bool {
-    let Some(old) = old else {
-        return false;
-    };
-    let mut old_slot = bald_pe_incr_model::keys::first_by_key(&old.sections, |s| &s.key);
-    let mut new_slot = bald_pe_incr_model::keys::first_by_key(&layout.detail.sections, |s| &s.key);
-    let mut previous = usize::MAX;
-    object
-        .symbols
-        .iter()
-        .filter(|s| {
-            s.section_number > 0
-                && matches!(s.storage_class, IMAGE_SYM_CLASS_EXTERNAL | IMAGE_SYM_CLASS_STATIC | IMAGE_SYM_CLASS_LABEL)
-        })
-        .all(|s| {
-            let name = object.symbol_name(&s);
-            if name.is_empty() || (s.storage_class == IMAGE_SYM_CLASS_STATIC && s.aux_count != 0 && s.sym_type == 0) {
-                return true;
-            }
-            let si = s.section_number as usize - 1;
-            // A successful section proof also covers its following symbols.
-            if previous == si {
-                return true;
-            }
-            previous = si;
-            let Some(key) = keys.get(si) else {
-                return false;
-            };
-            if layout.pdata.binary_search(&si).is_ok() {
-                return false;
-            }
-            let a = old_slot(key).map(|i| &old.sections[i]);
-            let b = new_slot(key).map(|i| &layout.detail.sections[i]);
-            match (a, b) {
-                (Some(a), Some(b)) => a.out == b.out && a.off == b.off,
-                (None, None) => true,
-                _ => false,
-            }
-        })
+    bald_pe_incr_symtab_owners::geometry_fixed(keys, old, object, &layout.detail, &layout.pdata)
 }
+
+/// GNU script symbols can move without any change in the input symbol
+/// tables. Require unchanged section numbers and extents, bindings (including
+/// generated bounds), and the complete set of placed slots and pins.
+fn gnu_fixed(state: &State, headers: &Headers, image: &[u8]) -> bool {
+    if !state.moved.is_empty() || !state.added.unchanged(&state.names, |i| state.in_patch.contains(&(i as usize))) {
+        return false;
+    }
+    let Some(previous) = Headers::parse(image) else { return false };
+    let shape = |s: &bald_pe_incr_tables::headers::SectionHeader| (s.name, s.rva, s.virtual_size);
+    let mut sizes = FxHashMap::default();
+    previous.sections.iter().map(shape).eq(headers.sections.iter().map(shape))
+        && previous.sections.iter().all(|s| sizes.insert(u64::from(s.rva), u64::from(s.virtual_size)).is_none())
+        && state.outputs.iter().filter(|o| o.rva != 0).all(|o| sizes.get(&o.rva) == Some(&o.size))
+}
+
 fn raw_end(headers: &Headers, image: &Image<'_>) -> Result<usize, String> {
     let count = image.read(headers.optional - 18, 2).ok_or("unreadable section count")?;
     let count = u16::from_le_bytes(count[..].try_into().unwrap()) as usize;
@@ -171,7 +163,7 @@ pub fn apply(
         Plan::Fixed { at, bytes } if imported.is_empty() => {
             let end = raw_end(headers, image)?;
             let len = end.checked_add(bytes.len()).ok_or("COFF overlay size overflow")?;
-            if at != end || image.len() != len || image.read(end, bytes.len()).as_deref() != Some(bytes) {
+            if at != end || image.len() != len || !image.matches(end, bytes) {
                 image.resize(len);
                 image.write(end, bytes)?;
                 image.write(

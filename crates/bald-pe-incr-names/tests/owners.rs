@@ -3,6 +3,35 @@ use bald_pe_incr_model::Resolved;
 use bald_pe_incr_names::{DefinitionOwner, Entry, Names};
 
 #[test]
+fn repeated_bindings_keep_their_provider_and_value() {
+    use bald_pe_incr_names::dynamic::{Added, Binding};
+    let target = Resolved::Defined { rva: 0x3008, out: 2 };
+    let names = Names::record(
+        [Entry::definition(5, 0x3008, 2, DefinitionOwner::new(1).unwrap()), Entry::unowned(7, target)].into_iter(),
+    );
+    let row = Binding::new::<false>(5, target);
+    let mut first = Added::default();
+    first.insert(row);
+    assert!(first.unchanged(&names, |i| i == 1));
+    assert!(!first.unchanged(&names, |i| i != 1));
+    let mut retired = Added::from_sorted(vec![Binding::new::<false>(5, Resolved::Gone)]);
+    retired.insert(row);
+    assert!(!retired.unchanged(&names, |_| true));
+    let mut added = Added::from_sorted(vec![row]);
+    assert!(added.unchanged(&names, |_| true));
+    added.insert(row);
+    assert!(added.unchanged(&names, |_| true));
+    added.insert(Binding::new::<true>(5, target));
+    assert!(!added.unchanged(&names, |_| true));
+    added.insert(Binding::new::<false>(5, Resolved::Gone));
+    assert!(!added.unchanged(&names, |_| true));
+    added.insert(row);
+    assert!(added.unchanged(&names, |_| true));
+    added.insert(Binding::new::<false>(7, target));
+    assert!(!added.unchanged(&names, |_| true));
+}
+
+#[test]
 fn borrowed_lookup_preserves_values_and_owner_tags_at_boundaries() {
     let entries = [
         Entry::definition(0, 0, u32::MAX, DefinitionOwner::new(0).unwrap()),

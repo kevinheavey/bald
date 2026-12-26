@@ -80,6 +80,28 @@ fn script_bounds(fixed: &str, sources: &[&str], prefix: &str) -> Option<Vec<(Vec
     Some(sources.iter().map(step).collect())
 }
 
+/// A change of instructions alone can keep the table. Moving a local name
+/// within the same contribution needs a new row even if its size is fixed.
+#[test]
+fn gnu_symbols_stay_for_code_edits_and_follow_a_moved_label() {
+    let fixed = ".text\n.globl fixed\nfixed: retq\n";
+    let source = |value: u32, at: u32| {
+        format!(
+            ".text\n.globl entry\nentry: call fixed\nmovl ${value}, %eax\n\
+             .fill {at},1,0x90\nmarker: .fill {},1,0x90\nretq\n",
+            12 - at
+        )
+    };
+    let edits = [source(1, 3), source(2, 3), source(3, 3), source(3, 5)];
+    let Some(links) = script_bounds(fixed, &edits.each_ref().map(String::as_str), "marker") else { return };
+    assert_eq!(links[0].0.len(), 1);
+    assert_eq!(links[0].0, links[2].0);
+    assert!(links[1].1.contains("pe-symbols-fixed:"), "{}", links[1].1);
+    assert!(links[2].1.contains("pe-symbols-fixed:"), "{}", links[2].1);
+    assert_ne!(links[2].0, links[3].0);
+    assert!(links[3].1.contains("pe-symbols-refresh:"), "{}", links[3].1);
+}
+
 /// GNU ld's script names the start and end of each `.CRT` table. A patch that
 /// lays out the object whose entry begins one must not take those names from
 /// the symbol table: here, the runtime's, as its end of the TLS template moves.
@@ -104,6 +126,7 @@ fn the_name_of_the_end_of_the_tls_template_moves_with_it() {
     let fixed = ".text\n.globl entry\nentry: retq\n";
     let Some(links) = script_bounds(fixed, &[&small, &large, &small], "___tls_") else { return };
     assert!(links[1].1.contains("patch-link"), "{}", links[1].1);
+    assert!(links[1].1.contains("pe-symbols-refresh:"), "{}", links[1].1);
     // One that an unchanged object refers to cannot move alone.
     let fixed = format!("{fixed}.data\n.quad ___tls_end__\n");
     let links = script_bounds(&fixed, &[&small, &large, &small], "___tls_").unwrap();

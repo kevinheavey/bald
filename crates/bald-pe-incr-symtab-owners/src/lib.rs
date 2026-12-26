@@ -174,3 +174,52 @@ pub fn locate_definition(headers: &Headers, state: &State, rva: u64, out: u32) -
     let (number, _) = headers.section_at(output.rva)?;
     Some((u32::try_from(rva.checked_sub(output.rva)?).ok()?, i16::try_from(number + 1).ok()?))
 }
+
+/// Prove each symbol-bearing section of an edited object kept its old
+/// slot and output. A symbol in sorted exception records needs a rebuild.
+pub fn geometry_fixed(
+    keys: &[Vec<u8>],
+    old: Option<&bald_pe_incr_model::ObjectDetail>,
+    object: &CoffObject<'_>,
+    detail: &bald_pe_incr_model::ObjectDetail,
+    pdata: &[usize],
+) -> bool {
+    let Some(old) = old else {
+        return false;
+    };
+    let mut old_slot = bald_pe_incr_model::keys::first_by_key(&old.sections, |s| &s.key);
+    let mut new_slot = bald_pe_incr_model::keys::first_by_key(&detail.sections, |s| &s.key);
+    let mut previous = usize::MAX;
+    object
+        .symbols
+        .iter()
+        .filter(|s| {
+            s.section_number > 0
+                && matches!(s.storage_class, IMAGE_SYM_CLASS_EXTERNAL | IMAGE_SYM_CLASS_STATIC | IMAGE_SYM_CLASS_LABEL)
+        })
+        .all(|s| {
+            let name = object.symbol_name(&s);
+            if name.is_empty() || (s.storage_class == IMAGE_SYM_CLASS_STATIC && s.aux_count != 0 && s.sym_type == 0) {
+                return true;
+            }
+            let si = s.section_number as usize - 1;
+            // A successful section proof also covers its following symbols.
+            if previous == si {
+                return true;
+            }
+            previous = si;
+            let Some(key) = keys.get(si) else {
+                return false;
+            };
+            if pdata.binary_search(&si).is_ok() {
+                return false;
+            }
+            let a = old_slot(key).map(|i| &old.sections[i]);
+            let b = new_slot(key).map(|i| &detail.sections[i]);
+            match (a, b) {
+                (Some(a), Some(b)) => a.out == b.out && a.off == b.off,
+                (None, None) => true,
+                _ => false,
+            }
+        })
+}

@@ -711,7 +711,7 @@ fn finish(
     let exports = bald_pe_incr_export_patch::rewrite(par, &mut state, headers, &mut image)?;
     let headers = exports.as_ref().and_then(|e| e.headers.as_ref()).unwrap_or(headers);
     phase("pe-replace-roots");
-    let moved_labels = state.guard.is_some() || pseudo.is_some();
+    let moved_labels = state.guard.is_some() || pseudo.is_some() || moved.any();
     let overlay = bald_pe_incr_symtab::prepare(par, &state, headers, &objects, &layouts, image.base(), moved_labels)?;
     let numbers = bald_pe_incr_pdb::section_numbers(&state, headers);
     phase("pe-replace-place");

@@ -141,6 +141,19 @@ impl Added {
         self.recent.insert(binding.key, binding);
     }
 
+    /// An unreferenced definition is recorded anew even if it stays put.
+    /// Accept an exact repeat of the last patch's binding, or, on the
+    /// first edit, the same direct definition from a proved object.
+    pub fn unchanged(&self, cold: &super::Names<'_>, proved: impl Fn(u32) -> bool) -> bool {
+        self.recent.values().all(|row| {
+            if let Ok(at) = self.base.binary_search_by_key(&row.key, |old| old.key) {
+                return self.base[at] == *row;
+            }
+            cold.search(row.key)
+                .is_ok_and(|at| cold.owner(at).is_some_and(&proved) && Binding::direct(cold.at(at)) == *row)
+        })
+    }
+
     /// All, sorted by key.
     pub fn to_vec(&self) -> Vec<Binding> {
         let mut out = Vec::with_capacity(self.base.len() + self.recent.len());

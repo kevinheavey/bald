@@ -142,6 +142,21 @@ impl<'a> Image<'a> {
         Some(Cow::Owned(out))
     }
 
+    /// A table retained at its old position is backed by the same slice.
+    /// Only patched pages can differ, even if an adjacent write shares
+    /// the first or last page with the table.
+    pub fn matches(&self, at: usize, bytes: &[u8]) -> bool {
+        let Some(end) = at.checked_add(bytes.len()).filter(|&end| end <= self.len) else { return false };
+        if !self.base.get(at..end).is_some_and(|old| std::ptr::eq(old, bytes)) {
+            return self.read(at, bytes.len()).as_deref() == Some(bytes);
+        }
+        self.pages.range(at / PAGE..end.div_ceil(PAGE)).all(|(&index, page)| {
+            let start = index * PAGE;
+            let (lo, hi) = (at.max(start), end.min(start + PAGE));
+            page[lo - start..hi - start] == bytes[lo - at..hi - at]
+        })
+    }
+
     /// The little-endian word at `at`, as patched so far.
     pub fn read_u32(&self, at: usize) -> Option<u32> {
         Some(u32::from_le_bytes(self.read(at, 4)?[..].try_into().unwrap()))
@@ -343,6 +358,27 @@ mod tests {
         expected[4090..4100].fill(0xaa);
         expected[10_000..10_003].fill(0xbb);
         assert_eq!(out, expected);
+    }
+
+    #[test]
+    fn a_retained_table_only_compares_the_bytes_it_covers() {
+        let base = vec![17; 20_000];
+        let mut image = Image::new(&base);
+        let table = &base[13..18_000];
+        image.fill(0, 13, 1).unwrap();
+        image.fill(18_000, 1, 2).unwrap();
+        assert!(image.matches(13, table));
+        for at in [13, 4095, 8192, 17_999] {
+            image.fill(at, 1, 3).unwrap();
+            assert!(!image.matches(13, table));
+            image.fill(at, 1, 17).unwrap();
+            assert!(image.matches(13, table));
+        }
+        assert!(image.matches(0, &[1; 13]));
+        assert!(!image.matches(0, &[17; 13]));
+        assert!(!image.matches(usize::MAX, table));
+        image.resize(17_999);
+        assert!(!image.matches(13, table));
     }
 
     #[test]
