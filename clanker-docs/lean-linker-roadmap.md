@@ -1653,6 +1653,10 @@ fixed static image with ordinary 4 KiB placement and empty startup. [DriverPlace
 derives separation from covered piece occurrences, local bounds and disjoint solid rooms. The driver must
 still establish placement correspondence, geometry and serialized header evidence.
 
+[ReaderFlagsObject](../verification/aeneas/ReaderFlagsObject.lean) relates the stack note and all 32 e_flags bits on the same x86-64 input given successful GNU object and system reads, a nonzero name table index, Layouts and FlagCast at offset 48. Ordinary matching notes require consistent executable bits. [Controls](../verification/ReaderFlagsExamples.lean) cover missing, suffixed, filtered and conflicting duplicates. Compose with object_file_reads, supply layout and reader facts and address nonordinary notes and final defaults.
+
+[DriverRetainRoots](../verification/DriverRetainRoots.lean) follows implicit non-frame roots and resolved -u targets through kept pieces to base addresses. The static join still assumes Fits, Laid, matching merge stability and six other layout checks. [Examples](../verification/DriverRetainRootsExamples.lean) remove each root and erase each required base.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
