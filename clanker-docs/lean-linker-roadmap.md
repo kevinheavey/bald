@@ -1759,6 +1759,8 @@ still establish placement correspondence, geometry and serialized header evidenc
 
 [DriverBssPair](../verification/DriverBssPairGNU.lean) ties the BSS boundaries to decoded LOAD limits, including alignment and a zero-length tail. [The overlap control](../verification/DriverBssPairWitness.lean) shifts the next load by one byte. [DriverExitPair](../verification/DriverExitPairControls.lean) distinguishes alias repair, cache reuse, layout failure and GOT retry. [DriverStripPair](../verification/DriverStripPair.lean) compares selection and the actual finished symbol tables on both GNU jobs.
 
+[DriverFramesPair](../verification/DriverFramesPairExample.lean) follows regular PC32 inputs through permitted growth to absence of unwind records on the opened static image. [Controls](../verification/DriverFramesPairControls.lean) distinguish an exact frame name and a suffix. The result still requires the image and header evidence.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
