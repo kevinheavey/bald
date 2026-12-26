@@ -278,12 +278,15 @@ impl<'s, 'a, 'link> Section<'s, 'a, 'link> {
 /// the same sequence only when relaxing, so they tell. (GNU ld and LLD
 /// delete the `add.d` anyway, and the program crashes.) An `ld -r` can put
 /// both kinds of code in one section, hence the nearest parts either side.
+/// If the sequence spans sections, a preceding access or a following high
+/// part can belong to an entirely different input. Require evidence from
+/// the same TLS expression on at least one side, in instruction order.
 #[derive(Default)]
 struct TlsLeParts {
     /// The first relocation not yet passed.
     next: usize,
-    /// Whether the last such part passed is relaxable.
-    before: Option<bool>,
+    /// Index of the last high or low part passed.
+    before: Option<usize>,
 }
 
 impl TlsLeParts {
@@ -293,15 +296,23 @@ impl TlsLeParts {
         let after = loop {
             let Some(r) = relas.get(self.next) else { break None };
             if matches!(r.rtype(), R_LARCH_TLS_LE_HI20_R | R_LARCH_TLS_LE_LO12_R) {
-                let part = Some(relaxable(relas, self.next));
                 if self.next > i {
-                    break part;
+                    break Some(self.next);
                 }
-                self.before = part;
+                self.before = Some(self.next);
             }
             self.next += 1;
         };
-        matches!((self.before, after), (Some(true), Some(true) | None) | (None, Some(true)))
+        let marked = |j| relaxable(relas, j);
+        let add = relas.at(i);
+        let companion = |j, kind| {
+            let part = relas.at(j);
+            part.rtype() == kind && part.sym() == add.sym() && part.r_addend == add.r_addend
+        };
+        self.before.is_none_or(marked)
+            && after.is_none_or(marked)
+            && (self.before.is_some_and(|j| companion(j, R_LARCH_TLS_LE_HI20_R))
+                || after.is_some_and(|j| companion(j, R_LARCH_TLS_LE_LO12_R)))
     }
 }
 
