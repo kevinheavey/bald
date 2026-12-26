@@ -89,9 +89,7 @@ theorem check (p : Path) :
   rcases p with ⟨stat, saved⟩
   cases stat with
   | Err e =>
-    simp [cache_stamp.intact, cache_stamp.stamp, metadata, core.result.Result.ok,
-      core.option.Option.filter, core.option.Try.branch, core.option.FromResidual.from_residual,
-      core.option.Option.is_some_and, LinkCacheWire.intact, value]
+    simp [cache_stamp.intact, metadata, core.result.Result.is_ok_and, LinkCacheWire.intact, value]
   | Ok m =>
     have existsStamp : ∃ b, metadata_stamp m = ok b ∧ b.val.map UScalar.val =
         LinkCacheWire.stamp (project m) := by
@@ -99,14 +97,12 @@ theorem check (p : Path) :
       cases he : metadata_stamp m <;> simp_all
     obtain ⟨a, run, spec⟩ := existsStamp
     cases h : m.regular <;> cases saved <;>
-      simp [cache_stamp.intact, cache_stamp.stamp, metadata, core.result.Result.ok,
-        core.option.Option.filter, P.Insts.CoreOpsFunctionFnOnceTupleShared0MetadataBool.call_once,
-        bald_input_name.Metadata.is_file, h, run, core.option.Try.branch,
-        core.option.FromResidual.from_residual, core.option.Option.is_some_and, core.result.Result.is_ok_and,
-        intact.closure.Insts.CoreOpsFunctionFnOnceTupleArrayU840Bool.call_once, stamp_path,
+      simp [cache_stamp.intact, metadata, core.result.Result.is_ok_and,
+        intact.closure.Insts.CoreOpsFunctionFnOnceTupleMetadataBool.call_once,
+        cache_stamp.sealed, bald_input_name.Metadata.is_file, h, stamp_path,
         bald_input_cache_io.read_regular,
-        intact.closure.closure.Insts.CoreOpsFunctionFnOnceTupleShared4SliceU8Bool.call_once,
-        same, spec, LinkCacheWire.intact, value]
+        sealed.closure.Insts.CoreOpsFunctionFnOnceTupleShared3SliceU8Bool.call_once,
+        run, same, spec, LinkCacheWire.intact, value]
 
 #print axioms bytes
 #print axioms check
