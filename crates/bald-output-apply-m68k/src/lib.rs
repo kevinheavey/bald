@@ -75,6 +75,9 @@ pub(crate) fn apply(dst: &mut [u8], input: ApplyInput, err: &dyn Fn(&str) -> any
             Some(slot) => slot as i64 + a - p,
             None => got + a - p,
         },
+        // GNU ld discards the GOT16O/GOT32O addend before checking reach:
+        // %a5 addresses the slot itself, even after a partial link.
+        Op::GotOff if width == 2 || width == 4 => slot()? - got,
         Op::GotOff | Op::TlsGd | Op::TlsLdm | Op::TlsIe => slot()? + a - got,
         Op::PltOff => s + a - got,
         Op::TlsLdo => s + a - dtp,
