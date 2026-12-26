@@ -6,7 +6,7 @@ the top with a location counter, as the manual of GNU ld describes it. `Room` ha
 large the linker's own tables and joined constants are, and where a section goes that the script doesn't name. An expression can read a name, an address or a
 size that comes later. It then gets the one of the finished file.
 
-Left out are MEMORY, PHDRS, load addresses (AT) and fill patterns (`Plain`). -/
+Left out are INSERT, MEMORY, PHDRS, load addresses (AT), NOLOAD and OVERLAY (`Plain`). What a fill pattern puts into a gap is not checked. -/
 namespace SystemLink.Meaning
 open Relr.Dynamic Scripted
 open Relr.Dynamic.Script (Tree Later)
@@ -96,6 +96,21 @@ def made (name : String) (a b : Nat) : Bool :=
 /-- A name that the program or the loader reads has the value of the script. -/
 def agrees (name : String) (v : Nat) : Bool := (c.places.edge[name]?).all (· == v)
 
+/-- A tentative definition is between these addresses. The linker orders them as it likes, so `packed` passes over them. -/
+def within (a b : Nat) (m : Member) : Bool := match m.piece with
+  | .atom i => m.name != "COMMON" || (c.places.base[(c.program.atoms[i]!.file,(c.data i).index)]?).all fun s => a ≤ s && s+m.size ≤ b
+  | _ => true
+
+/-- The constants of these sections that the linker joined are between these addresses. A section in one piece has no `spot`. -/
+def joinedIn (a b : Nat) (ms : List Member) : Bool :=
+  let those := ms.filterMap fun m => match m.piece with | .atom i => if mergeable (c.data i) then some (i,(c.program.atoms[i]!.file,(c.data i).index)) else none | _ => none
+  those.isEmpty ||
+    let known := Std.HashSet.ofList (those.map (·.2))
+    let spots := c.places.spot.toList.filter fun ((s,_),_) => known.contains s
+    let apart := Std.HashSet.ofList (spots.map (·.1.1))
+    spots.all (fun (_,at_) => a ≤ at_ && at_ < b) &&
+      those.all fun (i,s) => (c.places.base[s]?).all fun at_ => a ≤ at_ && (if apart.contains s then at_ else at_+(c.data i).size) ≤ b
+
 /-- The linker's own contents that a description takes can be between these addresses. -/
 def opened (s : Item) (a b : Nat) : Bool := match s with
   | .select s => linkerMade.any fun n => s.patterns.any (Script.Pattern.test n) && c.made n a b
@@ -114,7 +129,7 @@ def inside (x : Context) (sub : Option Nat) (joined : Nat) (e : Relr.Dynamic.Scr
     guard ((c.number e.dot n).any (· == v.1 % 2^(8*n)))
     return ({e with dot := e.dot+n},dots)
   | (s,.members ms) => do
-    guard (c.packedTo sub (c.opened s) joined e.dot (← dots.head?) ms && c.inputOrder (s matches .select {keys := _::_, ..}) ms)
+    guard (c.packedTo sub (c.opened s) joined e.dot (← dots.head?) ms && c.inputOrder (s matches .select {keys := _::_, ..}) ms && ms.all (c.within e.dot (dots.headD 0)))
     return ({e with dot := dots.headD 0},dots.drop 1)
   | _ => some (e,dots)
 
@@ -131,7 +146,8 @@ def output (x : Context) (e : Relr.Dynamic.Script.Env) (r : Room) (o : Scripted.
   guard (r.addr == alignUp ((← number o.address).getD e.dot) r.align)
   let made := fun (stop : Nat) => (o.name,(⟨r.addr,r.addr,stop-r.addr,r.align⟩ : Relr.Dynamic.Script.Section))::e.sections
   let (w,_) ← ((o.items.zip parts).foldlM (init := ({e with dot := r.addr, body := some o.name, sections := made r.addr},r.dots)) fun (w,d) p => c.inside x sub (c.roomFor ms) w d p)
-  guard (c.packedTo sub (fun a b => linkerMade.contains o.name && c.made o.name a b) (c.roomFor ms) w.dot r.stop r.more && c.inputOrder false r.more)
+  guard (c.packedTo sub (fun a b => linkerMade.contains o.name && c.made o.name a b) (c.roomFor ms) w.dot r.stop r.more && c.inputOrder false r.more &&
+    r.more.all (c.within w.dot r.stop) && c.joinedIn r.addr r.stop ms)
   -- An empty section doesn't move what comes behind it. Thread-local storage without memory only moves it to its own start.
   let dot := if r.stop == r.addr then e.dot else if ms.any (·.tls) && ms.all (·.zero) then r.addr else r.stop
   return {w with body := none, dot, sections := made r.stop}
@@ -150,16 +166,27 @@ def statement (x : Context) (e : Relr.Dynamic.Script.Env) (r : Room) : Step → 
   | .check t _ => do guard (← Scripted.holds x e 1 t); return e
   | .output o parts => c.output x e r o parts
 
-/-- Run the script. A section that it doesn't name can stand between two statements, with all input sections of that name. -/
+/-- The section for an input section that no description takes, if the script doesn't have it. -/
+def ownName (m : Member) : String := if m.name == "COMMON" then ".bss" else m.name
+
+/-- Place a section that the script doesn't name. GNU ld can write several of one name. Expressions mean the first. -/
+def aside (x : Context) (e : Relr.Dynamic.Script.Env) (r : Room) (name : String) : Option Relr.Dynamic.Script.Env :=
+  (c.output x e r {name := name} []).map fun w => if (e.sections.lookup name).isSome then {w with sections := e.sections} else w
+
+/-- Run the script. A section that it doesn't name can stand between two statements, with all input sections of that name. If the script names the section, they are
+at the end of that one. -/
 def course (x : Context) (left : List Member) : Relr.Dynamic.Script.Env → List Step → List Room → Option Relr.Dynamic.Script.Env
   | e, [], [] => some e
   | e, steps, r::rooms => match r.stray with
     | some name => do
-      guard (r.more == left.filter fun m => (if m.name == "COMMON" then ".bss" else m.name) == name)
-      course x left (← c.output x e r {name := name} []) steps rooms
+      guard (x.steps.all fun | .output o _ => o.name != name | _ => true)
+      guard (r.more == left.filter (ownName · == name))
+      course x left (← c.aside x e r name) steps rooms
     | none => match steps with
       | [] => none
-      | s::steps => do course x left (← c.statement x e r s) steps rooms
+      | s::steps => do
+        guard (r.more == match s with | .output o _ => left.filter (mergesInto o <| ownName ·) | _ => [])
+        course x left (← c.statement x e r s) steps rooms
   | _, _::_, [] => none
 
 /-- The size of the file's headers. -/
@@ -186,6 +213,11 @@ def adjoined : Bool :=
   ((loads.zip (loads.drop 1)).all fun ((s,f,_),(t,g,_)) => alignUp (s.vaddr+s.memsz) 4096 ≤ t.vaddr/4096*4096 ||
     s.vaddr+s.memsz ≤ t.vaddr && s.vaddr+t.offset == t.vaddr+s.offset && s.filesz == s.memsz && g &&& f == f) &&
   [2,7,0x6474e552].all fun kind => (c.view.segments.filter (·.kind == kind)).length ≤ 1
+
+/-- No record for unwinding is about the program, and the others are about the code that the table says. -/
+def recordless : Bool := c.present.all (fun (i,_) => !Frames.named (c.data i)) && match c.view.unwind c.bytes with
+  | none => c.view.segments.all (·.kind != 0x6474e550)
+  | some (_,rows) => rows.all fun (code,at_) => c.subject at_ == some code && c.present.all fun (i,base) => code < base || base+(c.data i).size ≤ code
 
 /-- Where output sections start that have only space, which a script asked for. The linker makes them writable. -/
 def spaces : List Step → List Room → List Nat
@@ -229,10 +261,10 @@ def conditionsWith (src : Scripted.Source) (w : Course) : List (String × Bool) 
     | "pages" => c.adjoined
     | "constructors" => arrays_
     | "entry point" => v && entry
-    -- With --gc-sections, GNU ld only leaves unwind records in the file that the script keeps.
-    | "unwinding" => v || c.options.gc && !(tableOf src c.link.source.files []).keeps 0 ".eh_frame"
-    -- A static PIE at a fixed address still applies its relocations itself.
-    | "startup relocations" => v || c.options.kind == .pie && c.view.kind == 2
+    -- With --gc-sections, GNU ld can drop unwind records that the script doesn't keep.
+    | "unwinding" => v || c.options.gc && !(tableOf src c.link.source.files []).keeps 0 ".eh_frame" && c.recordless
+    -- A static PIE at a fixed address still applies its relocations itself. It finds them by the dynamic table.
+    | "startup relocations" => v || c.options.kind == .pie && c.view.kind == 2 && (c.view.tags.lookup 7).isSome && c.places.startup.all fun (a,b) => a == b
     | _ => v)) ++ [("script",obeys)]
 
 end Case
@@ -243,11 +275,12 @@ def Plain (src : Scripted.Source) : Bool := !src.adds && src.banks.isEmpty && sr
   | _ => true
 
 /-- The file is the program, and a run of the script. As with `Means`, it can have sections of the inputs that the program does not need. -/
-def Follows (p : Selection) (src : Scripted.Source) (b : ByteArray) : Prop := ∃ (extra : List Section) (w : Places) (f : File) (run : Course),
+def Follows (p : Selection) (src : Scripted.Source) (b : ByteArray) : Prop := Plain src = true ∧ ∃ (extra : List Section) (w : Places) (f : File) (run : Course),
   p.allows extra = true ∧ File.open b w.startup = .ok f ∧ ∀ c ∈ Case.conditionsWith ⟨p.grown extra,w,f⟩ src run, c.2 = true
 
 /-- The conditions that fail for this run at these places. -/
 def failuresOf (p : Selection) (src : Scripted.Source) (w : Places) (run : Course) (b : ByteArray) (extra : List Section := []) : Result (List String) := do
+  require (Plain src) "a script with statements that have no meaning here"
   let f ← File.open b w.startup
   require (p.allows extra) "sections that do not belong to the program"
   return ((Case.conditionsWith ⟨p.grown extra,w,f⟩ src run).filter (!·.2)).map (·.1)
@@ -256,14 +289,16 @@ def failuresOf (p : Selection) (src : Scripted.Source) (w : Places) (run : Cours
 theorem follows_of_failures {p : Selection} {src : Scripted.Source} {w : Places} {run : Course} {b : ByteArray} {extra : List Section}
     (ok : failuresOf p src w run b extra = .ok []) : Follows p src b := by
   unfold failuresOf at ok
-  cases h : File.open b w.startup with
-  | error => rw [h] at ok; cases ok
-  | ok f =>
-    rw [h] at ok
-    cases allowed : p.allows extra with
-    | false => simp [allowed,require,bind,Except.bind] at ok
-    | true =>
-      simp only [allowed,require,bind,Except.bind,pure,Except.pure,ite_true,Except.ok.injEq,List.map_eq_nil_iff,List.filter_eq_nil_iff] at ok
-      exact ⟨extra,w,f,run,allowed,h,fun c hc => by simpa using ok c hc⟩
+  cases plain : Plain src with
+  | false => simp [plain,require,bind,Except.bind] at ok
+  | true =>
+    cases h : File.open b w.startup with
+    | error => simp [plain,h,require,bind,Except.bind] at ok
+    | ok f =>
+      cases allowed : p.allows extra with
+      | false => simp [plain,h,allowed,require,bind,Except.bind] at ok
+      | true =>
+        simp only [plain,h,allowed,require,bind,Except.bind,pure,Except.pure,ite_true,Except.ok.injEq,List.map_eq_nil_iff,List.filter_eq_nil_iff] at ok
+        exact ⟨plain,extra,w,f,run,allowed,h,fun c hc => by simpa using ok c hc⟩
 
 end SystemLink.Meaning

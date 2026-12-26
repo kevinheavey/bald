@@ -9,11 +9,15 @@ import LinkReferenceSystemLimits
 linker. `own` stands for our own link. `FILE.parts` beside a file can have its linker's map, with a line for each input section: the file, the name, the
 address and the size. The exit status is 0 if all files are right, and 3 if the claim is not about the command.
 
+`--runs SCRIPT` before one file tries all runs of another script, where the addresses are some that the file has anyway, also with an empty section between two
+statements that has the name of one of the script. It shows what the statement itself refuses, since the search finds only one run. This is for small files.
+
 `--copies` before a good file and damaged copies checks the copies at the places of the good one.
 `--flips SEED COUNT` before one file changes single bits of its loaded part and headers. For each change it asks the
 statement, at the places of the good file, and the comparison. It prints the changes on which they disagree. -/
 namespace SystemLink.Meaning
 open LinkReference LinkReference.Command
+open Scripted (mergesInto)
 
 /-- The places in a file, and the sections that it has besides the program. The search comes first. If the file does not mean
 the program there, `FILE.parts` can have the sections of the linker's map. With `mapped`, only the map counts. -/
@@ -62,7 +66,65 @@ def judge (x : Image) (p : Selection) (freedom : Compare.Freedom) (path : String
 def judgeCopies (x : Image) (p : Selection) (freedom : Compare.Freedom) (good : String) (paths : List String) : IO (List (String × Result (List String))) := do
   match ← locate x p freedom good (← IO.FS.readBinFile good) with
   | .error e => return paths.map (·,.error e)
-  | .ok (w,extra) => paths.mapM fun (path : String) => return (path,failures p w (← IO.FS.readBinFile path) extra)
+  | .ok (w,extra) => paths.mapM fun (path : String) => do
+    let b ← IO.FS.readBinFile path
+    return (path,if p.options.script.isSome then failuresOr p w b extra else failures p w b extra)
+
+/-- All lists of rooms with these addresses that the statements accept one by one. -/
+def Case.ways (c : Case) (x : Scripted.Context) (left : List Scripted.Member) (known : List Nat) (names : List String) :
+    Nat → Relr.Dynamic.Script.Env → List Scripted.Step → Bool → List (List Room)
+  | 0, _, _, _ => []
+  | _+1, _, [], _ => [[]]
+  | fuel+1, e, s::steps, strayed =>
+    let go := fun (r : Room) => match c.statement x e r s with
+      | some e => (c.ways x left known names fuel e steps strayed).map (r::·)
+      | none => []
+    let here := match s with
+      | .output o parts =>
+        let more := left.filter (mergesInto o <| ownName ·)
+        let count := (parts.filter (· matches .members _)).length
+        let dots := (List.range count).foldl (init := [[]]) fun all _ => all.flatMap fun ds => (known.filter fun d => (ds.getLast?).all (· ≤ d)).map (ds ++ [·])
+        known.flatMap fun addr => (known.filter (addr ≤ ·)).flatMap fun stop =>
+          let dots := dots.filter (·.all fun d => addr ≤ d && d ≤ stop)
+          [1,2,4,8,16,32].flatMap fun align => dots.flatMap fun dots => go {addr, align, dots, more, stop}
+      | _ => go {}
+    here ++ if strayed then [] else names.flatMap fun name =>
+      let r : Room := {stray := some name, addr := e.dot, stop := e.dot}
+      match c.aside x e r name with
+        | some e => (c.ways x left known names fuel e (s::steps) true).map (r::·)
+        | none => []
+
+/-- The runs of this script among these that the statement accepts for the file. -/
+def runs (x : Image) (p : Selection) (freedom : Compare.Freedom) (script path : String) : IO (Result (Nat × Nat)) := do
+  let b ← IO.FS.readBinFile path
+  let text ← IO.FS.readFile script
+  let located ← locate x p freedom path b
+  return do
+    let src ← Scripted.read text
+    let some first := p.options.script | throw "no script"
+    let (w,extra) ← located
+    let c : Case := ⟨p.grown extra,w,← File.open b w.startup⟩
+    let run ← c.courseOf first b
+    let (steps,left) := c.shares src
+    let ctx : Scripted.Context := {steps, banks := [], page := c.options.pageSize, relro := c.options.relro, inputs := [], tlsAlign := 1}
+    let start := fun (final : Relr.Dynamic.Script.Later) => {Relr.Dynamic.Script.initial false [] with page := ctx.page, headers := run.headers, later := some final}
+    let known := (run.rooms.flatMap fun r => r.addr::r.stop::r.dots).eraseDups
+    let names := steps.filterMap fun | .output o _ => some o.name | _ => none
+    let all := c.ways ctx left known names (2*steps.length+2) (start run.final) steps false
+    let good ← all.filterM fun rooms => do
+      -- The sections and names at the end of the run, which expressions can read before.
+      let mut (final,e) := (run.final,start run.final)
+      for _ in [0,1,2] do
+        e := start final
+        for (r,s) in paired rooms steps do
+          e := ((match s with | some s => c.statement ctx e r s | none => c.aside ctx e r (r.stray.getD ""))).getD e
+        final := ⟨e.symbols,e.sections⟩
+      return (← failuresOf p src w ⟨rooms,final,run.headers⟩ b extra).isEmpty
+    return (all.length,good.length)
+where
+  paired : List Room → List Scripted.Step → List (Room × Option Scripted.Step)
+    | r::rooms, steps => if r.stray.isSome then (r,none)::paired rooms steps else (r,steps.head?)::paired rooms steps.tail
+    | [], _ => []
 
 /-- A linear congruential generator is random enough here. -/
 def next (seed : Nat) : Nat := (seed*6364136223846793005+1442695040888963407) % 2^64
@@ -106,6 +168,10 @@ def main (args : List String) : IO UInt32 := do
     let p := Selection.ofPlan x.plan notes.named
     let freedom := ⟨s.job.folding,false⟩
     if let ["--flips",seed,count,path] := files then return ← flips x p freedom seed.toNat! count.toNat! path
+    if let ["--runs",script,path] := files then
+      match ← runs x p freedom script path with
+      | .ok (all,good) => IO.println s!"{good} of {all} runs accepted"; return 0
+      | .error e => IO.println s!"unknown {path}: {e}"; return 1
     -- The claim leaves such a link out.
     let (_,_,inputs) ← LinkReference.System.opened s.job
     if let some why := LinkReference.System.beyond inputs p then

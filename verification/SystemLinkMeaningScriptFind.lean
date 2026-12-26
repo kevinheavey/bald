@@ -94,7 +94,7 @@ def retrace (x : Context) (seen : Seen) (left : List Member) (known : List Strin
     let place : Row → Except String (List Room × Relr.Dynamic.Script.Env) := fun (r : Row) => do
       let more := left.filter fun m => (if m.name == "COMMON" then ".bss" else m.name) == r.name
       let some room := c.roomed x seen e (some r.name) {name := r.name} [] more (some r) rows[1]? | Except.error s!"section {r.name} at {r.addr}, not named, from {e.dot}"
-      let some e := c.output x e room {name := r.name} [] | Except.error "internal"
+      let some e := c.aside x e room r.name | Except.error "internal"
       retrace x seen left known fuel e steps rows.tail (rooms ++ [room])
     match steps with
     | [] => match rows with
