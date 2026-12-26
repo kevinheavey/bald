@@ -1509,6 +1509,19 @@ for one pointer per contribution and an empty resolver range, given placement an
 [DriverLegacyWalk](../verification/DriverLegacyWalk.lean) covers the four legacy section families from the
 ordinary base map, distinct keys and packed intervals.
 
+[DriverLldProfileHands](../verification/DriverLldProfileHands.lean) derives the LLD job for the direct regular
+static command, including bare Bald and explicit flavor selection. [DriverEntrySymbol](../verification/DriverEntrySymbol.lean)
+traces a strong regular `_start` through placement and header writes to the opened entry field. Derive the winner and layout.
+[DriverLoadAlign](../verification/DriverLoadAlign.lean) proves the load step for matching serialized rows and a serving
+fixed layout with no TLS or a bounded TLS template.
+
+[DriverBssMemory](../verification/DriverBssMemory.lean) handles a non-TLS NOBITS piece in the zero tail of one load
+with empty startup relocations. [DriverStaticNamed](../verification/DriverStaticNamed.lean) derives the named field
+after header-preserving stores with equal startup endpoints. [DriverNoResolvers](../verification/DriverNoResolvers.lean)
+characterizes resolver ownership for IFUNC-free inputs by absence of mapped startup IRELATIVE requests.
+[DriverNoRoutinesStage](../verification/DriverNoRoutinesStage.lean) removes the direct startup routine obligation
+when the selected atoms and opened static directory exclude both routines. The other contents obligations remain.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
