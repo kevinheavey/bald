@@ -334,7 +334,7 @@ fn find_in_directories<'a>(
     if directories.len() < 64 {
         return directories.into_iter().find_map(check);
     }
-    par.into_iter(directories).find_map_any(check)
+    par.into_iter(directories).find_map_first(check)
 }
 
 #[cfg(test)]
