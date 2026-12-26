@@ -1370,7 +1370,7 @@ dependencies = [
 
 [[package]]
 name = "bald-atomic-write"
-version = "2.4.0"
+version = "2.5.0"
 dependencies = [
  "bald-output-rename",
  "bald-output-stage",
@@ -3522,7 +3522,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-incr-loader"
-version = "14.0.0"
+version = "15.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-elf-types",
@@ -3791,7 +3791,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-partial-reuse"
-version = "14.0.0"
+version = "15.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-abi",
@@ -6774,7 +6774,7 @@ dependencies = [
 
 [[package]]
 name = "bald-icf-partition"
-version = "15.0.0"
+version = "16.0.0"
 dependencies = [
  "bald-cache-codec",
  "bald-env",
@@ -18223,7 +18223,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-stage"
-version = "5.0.0"
+version = "5.1.0"
 dependencies = [
  "bald-execution",
  "bald-input-name",
@@ -19085,7 +19085,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-arm64ec-order"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "bald-coff",
  "bald-coff-types",
@@ -19097,7 +19097,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-arm64ec-thunks"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-coff",
@@ -22508,7 +22508,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-placements"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "bald-pe-write-plan",
  "bald-pe-write-types",
@@ -22881,7 +22881,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-section-offsets"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "bald-arithmetic",
  "bald-par",
@@ -23239,7 +23239,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-write-headers"
-version = "8.0.0"
+version = "9.0.0"
 dependencies = [
  "bald-arithmetic",
  "bald-binary-read",

@@ -1072,7 +1072,7 @@ dependencies = [
 
 [[package]]
 name = "bald-atomic-write"
-version = "2.4.0"
+version = "2.5.0"
 dependencies = [
  "bald-output-rename",
  "bald-output-stage",
@@ -5053,7 +5053,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-stage"
-version = "5.0.0"
+version = "5.1.0"
 dependencies = [
  "bald-execution",
  "bald-input-name",

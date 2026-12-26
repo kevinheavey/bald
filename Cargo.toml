@@ -134,7 +134,7 @@ bald-arm-exidx-walk = { path = "crates/bald-arm-exidx-walk", version = "3.0.0" }
 bald-arm-mapping = { path = "crates/bald-arm-mapping", version = "13.0.0" }
 bald-arm-purecode = { path = "crates/bald-arm-purecode", version = "35.0.0" }
 bald-arm-symbol-state = { path = "crates/bald-arm-symbol-state", version = "26.0.0" }
-bald-atomic-write = { path = "crates/bald-atomic-write", version = "2.4.0" }
+bald-atomic-write = { path = "crates/bald-atomic-write", version = "2.5.0" }
 bald-balanced-order = { path = "crates/bald-balanced-order", version = "3.0.0" }
 bald-balanced-order-types = { path = "crates/bald-balanced-order-types", version = "1.0.0" }
 bald-balanced-partition = { path = "crates/bald-balanced-partition", version = "2.0.0" }
@@ -200,7 +200,7 @@ bald-pe-pdb-rows = { path = "crates/bald-pe-pdb-rows", version = "4.0.0" }
 bald-previous-output = { path = "crates/bald-previous-output", version = "5.0.0" }
 bald-wasm-cache-policy = { path = "crates/bald-wasm-cache-policy", version = "1.0.0" }
 bald-zeroed = { path = "crates/bald-zeroed", version = "1.0.0" }
-bald-pe-placements = { path = "crates/bald-pe-placements", version = "2.0.0" }
+bald-pe-placements = { path = "crates/bald-pe-placements", version = "3.0.0" }
 bald-pe-archive-names = { path = "crates/bald-pe-archive-names", version = "5.1.0" }
 bald-coff-index = { path = "crates/bald-coff-index", version = "5.0.0" }
 bald-coff-directive-sources = { path = "crates/bald-coff-directive-sources", version = "1.0.0" }
@@ -296,7 +296,7 @@ bald-elf-incr-endbr-scalar = { path = "crates/bald-elf-incr-endbr-scalar", versi
 bald-elf-incr-errata = { path = "crates/bald-elf-incr-errata", version = "4.0.0" }
 bald-elf-incr-errata-state = { path = "crates/bald-elf-incr-errata-state", version = "1.1.0" }
 bald-elf-incr-geometry = { path = "crates/bald-elf-incr-geometry", version = "14.0.0" }
-bald-elf-incr-loader = { path = "crates/bald-elf-incr-loader", version = "14.0.0" }
+bald-elf-incr-loader = { path = "crates/bald-elf-incr-loader", version = "15.0.0" }
 bald-elf-incr-route = { path = "crates/bald-elf-incr-route", version = "3.0.0" }
 bald-elf-eflags = { path = "crates/bald-elf-eflags", version = "1.0.0" }
 bald-elf-link-options = { path = "crates/bald-elf-link-options", version = "2.0.0" }
@@ -310,7 +310,7 @@ bald-elf-needed = { path = "crates/bald-elf-needed", version = "12.0.0" }
 bald-elf-needed-paths = { path = "crates/bald-elf-needed-paths", version = "11.0.0" }
 bald-elf-partial-align = { path = "crates/bald-elf-partial-align", version = "1.0.0" }
 bald-elf-partial-policy = { path = "crates/bald-elf-partial-policy", version = "1.0.0" }
-bald-elf-partial-reuse = { path = "crates/bald-elf-partial-reuse", version = "14.0.0" }
+bald-elf-partial-reuse = { path = "crates/bald-elf-partial-reuse", version = "15.0.0" }
 bald-elf-post = { path = "crates/bald-elf-post", version = "2.0.0" }
 bald-elf-ppc32 = { path = "crates/bald-elf-ppc32", version = "2.1.0" }
 bald-elf-ppc64 = { path = "crates/bald-elf-ppc64", version = "5.1.0" }
@@ -534,7 +534,7 @@ bald-icf = { path = "crates/bald-icf", version = "2.0.0" }
 bald-icf-candidates = { path = "crates/bald-icf-candidates", version = "2.0.0" }
 bald-icf-initial = { path = "crates/bald-icf-initial", version = "3.0.0" }
 bald-icf-merge-targets = { path = "crates/bald-icf-merge-targets", version = "2.0.0" }
-bald-icf-partition = { path = "crates/bald-icf-partition", version = "15.0.0" }
+bald-icf-partition = { path = "crates/bald-icf-partition", version = "16.0.0" }
 bald-icf-prefilter = { path = "crates/bald-icf-prefilter", version = "28.0.0" }
 bald-icf-refine = { path = "crates/bald-icf-refine", version = "8.0.0" }
 bald-icf-relocations = { path = "crates/bald-icf-relocations", version = "3.0.0" }
@@ -1139,7 +1139,7 @@ bald-output-section-bits = { path = "crates/bald-output-section-bits", version =
 bald-output-side = { path = "crates/bald-output-side", version = "9.3.0" }
 bald-output-spare = { path = "crates/bald-output-spare", version = "10.0.0" }
 bald-output-split-map = { path = "crates/bald-output-split-map", version = "16.0.0" }
-bald-output-stage = { path = "crates/bald-output-stage", version = "5.0.0" }
+bald-output-stage = { path = "crates/bald-output-stage", version = "5.1.0" }
 bald-output-stat = { path = "crates/bald-output-stat", version = "16.0.0" }
 bald-output-deleted = { path = "crates/bald-output-deleted", version = "1.0.0" }
 bald-output-superseded = { path = "crates/bald-output-superseded", version = "1.0.2" }
@@ -1303,14 +1303,14 @@ bald-pe-incr-record = { path = "crates/bald-pe-incr-record", version = "1.0.0" }
 bald-pe-incr-record-types = { path = "crates/bald-pe-incr-record-types", version = "2.0.0" }
 bald-pe-incr-referenced = { path = "crates/bald-pe-incr-referenced", version = "2.0.0" }
 bald-pe-archive-offers = { path = "crates/bald-pe-archive-offers", version = "1.0.0" }
-bald-pe-arm64ec-order = { path = "crates/bald-pe-arm64ec-order", version = "2.0.0" }
+bald-pe-arm64ec-order = { path = "crates/bald-pe-arm64ec-order", version = "3.0.0" }
 bald-pe-arm64ec = { path = "crates/bald-pe-arm64ec", version = "1.0.0" }
 bald-pe-arm64ec-names = { path = "crates/bald-pe-arm64ec-names", version = "1.0.0" }
 bald-pe-arm64ec-imports = { path = "crates/bald-pe-arm64ec-imports", version = "15.0.0" }
 bald-pe-arm64ec-import-layout = { path = "crates/bald-pe-arm64ec-import-layout", version = "1.0.0" }
 bald-pe-arm64ec-archive = { path = "crates/bald-pe-arm64ec-archive", version = "1.0.0" }
 bald-pe-arm64ec-aliases = { path = "crates/bald-pe-arm64ec-aliases", version = "7.0.0" }
-bald-pe-arm64ec-thunks = { path = "crates/bald-pe-arm64ec-thunks", version = "2.0.0" }
+bald-pe-arm64ec-thunks = { path = "crates/bald-pe-arm64ec-thunks", version = "3.0.0" }
 bald-pe-incr-refs = { path = "crates/bald-pe-incr-refs", version = "4.0.0" }
 bald-pe-incr-reserve = { path = "crates/bald-pe-incr-reserve", version = "3.0.0" }
 bald-pe-incr-root-patch = { path = "crates/bald-pe-incr-root-patch", version = "1.0.0" }
@@ -1381,7 +1381,7 @@ bald-pe-script-values = { path = "crates/bald-pe-script-values", version = "1.0.
 bald-pe-section-discovery = { path = "crates/bald-pe-section-discovery", version = "5.0.0" }
 bald-pe-section-gc = { path = "crates/bald-pe-section-gc", version = "5.0.0" }
 bald-pe-section-icf = { path = "crates/bald-pe-section-icf", version = "4.0.0" }
-bald-pe-section-offsets = { path = "crates/bald-pe-section-offsets", version = "2.0.0" }
+bald-pe-section-offsets = { path = "crates/bald-pe-section-offsets", version = "3.0.0" }
 bald-pe-section-order = { path = "crates/bald-pe-section-order", version = "6.0.0" }
 bald-pe-section-placement = { path = "crates/bald-pe-section-placement", version = "5.0.0" }
 bald-pe-section-plan = { path = "crates/bald-pe-section-plan", version = "8.0.0" }
@@ -1396,7 +1396,7 @@ bald-pe-warning = { path = "crates/bald-pe-warning", version = "6.0.0" }
 bald-pe-weak = { path = "crates/bald-pe-weak", version = "17.0.0" }
 bald-pe-write-debug = { path = "crates/bald-pe-write-debug", version = "5.0.0" }
 bald-pe-write-exports = { path = "crates/bald-pe-write-exports", version = "7.0.0" }
-bald-pe-write-headers = { path = "crates/bald-pe-write-headers", version = "8.0.0" }
+bald-pe-write-headers = { path = "crates/bald-pe-write-headers", version = "9.0.0" }
 bald-pe-write-image = { path = "crates/bald-pe-write-image", version = "2.0.0" }
 bald-pe-write-link = { path = "crates/bald-pe-write-link", version = "1.0.0" }
 bald-pe-write-native-imports = { path = "crates/bald-pe-write-native-imports", version = "3.0.0" }
