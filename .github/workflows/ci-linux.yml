@@ -161,7 +161,9 @@ jobs:
       - uses: ./.github/actions/pinned-ubuntu
         with:
           i386: 'true'
-          packages: sccache clang llvm llvm-dev mingw-w64 wine wine32:i386 wine64
+          packages: >-
+            sccache clang llvm llvm-dev mingw-w64 wine wine32:i386 wine64
+            binutils-aarch64-linux-gnu qemu-user-static
       - name: Install uv
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
@@ -177,7 +179,8 @@ jobs:
           "$(uv run --managed-python --script scripts/reference_lld.py lld-link)" --version
           for tool in \
             clang llvm-mc llvm-readobj llvm-objdump llvm-nm llvm-dlltool \
-            x86_64-w64-mingw32-dlltool wine
+            x86_64-w64-mingw32-dlltool wine \
+            aarch64-linux-gnu-as aarch64-linux-gnu-ld aarch64-linux-gnu-objcopy qemu-aarch64-static
           do
             command -v "$tool"
           done
