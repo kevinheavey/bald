@@ -126,11 +126,18 @@ GNU ld 2.44 merges both into `.eh_frame` and indexes both. Bald used to index bo
 [The driver tests](../crates/bald/tests/elf/eh_frame.rs) also check that in default and explicit LLD mode
 a retained writable `.eh_frame.payload` keeps its relocation target through GC, while an unused sibling disappears.
 
+**Incremental ELF patch costs.** The original 18% and 12% measurements lack commands.
+[Reconstructed cases](../scripts/bench-elf-patch-definitions.py) trace the increase to
+30520dec74, which checked lost definitions on eager objects to keep constructors in order.
+For 2,000 same-size edits the first and second patches used 22.57% and 19.93% more instructions.
+For 500 growing functions they used 4.95% and 4.25% more. The change at ef71eaedf8
+moved both cases by less than 0.1%. The set difference in c20d168998 preserves the order check
+and saves 17.49% and 29.24% in the first case and 4.27% and 6.66% in the second against
+f42d93d6e3. These are median Callgrind instruction counts from three runs.
+
 Smaller points that no stream has listed:
 
 - `link_static_repair.py` tests `--repair` only with the freestanding stages of the Lean linker, not with those that it uses for such links now.
-- Two measured kinds of patches take 18% and 12% more instructions than before 30520dec74 and ef71eaedf8. Which of the two causes it is not tested.
-  30520dec74 also corrects the order of constructors, so it can't just be taken back.
 
 ## Streams at a glance
 

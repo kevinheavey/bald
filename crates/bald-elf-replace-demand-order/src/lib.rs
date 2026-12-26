@@ -140,13 +140,19 @@ fn proved(
         let recorded = entries.get(&c.key).filter(|_| placed.is_none());
         let had = recorded.iter().flat_map(|entry| entry.meta()).filter(|m| m.flags & defined & !(1 << 19) != 0);
         let spare = placed.iter().flat_map(|object| &object.spare).map(|name| key(name));
-        let had: FxHashSet<Key> = had.map(|m| (m.len, m.h, m.c)).chain(spare).collect();
-        dropped.extend(edited.defines.iter().filter(|name| !had.contains(name) && !edited.defined.contains(name)));
+        let mut had: FxHashSet<Key> =
+            had.map(|m| (m.len, m.h, m.c)).chain(spare).chain(edited.defined.iter().copied()).collect();
+        let gained = edited.defines.iter().filter(|name| !had.contains(name));
+        dropped.extend(gained.clone());
         if !eager.contains_key(&c.key) {
-            redefined
-                .extend(edited.defines.iter().filter(|name| !had.contains(name) && !edited.defined.contains(name)));
+            redefined.extend(gained);
         }
-        redefined.extend(had.iter().chain(&edited.defined).filter(|name| !edited.defines.contains(name)));
+        // Test all gains before removing anything: a repeated definition must still see the old name.
+        // What remains was lost, even for an eager object that used to answer a constructor's request.
+        for name in &edited.defines {
+            had.remove(name);
+        }
+        redefined.extend(had);
         current.insert(c.key.as_str(), edited);
         let was: Vec<Key> = match (placed, entries.get(&c.key)) {
             (Some(object), _) => bald_elf_replace_demand::strong_requests(object).map(&key).collect(),
