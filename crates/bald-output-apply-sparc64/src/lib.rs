@@ -485,11 +485,11 @@ pub fn apply_section<'link>(
                     && bald_output_apply_routing::ifunc_address_slot(obj, resolution, layout, id)?.is_some();
                 let mut form = gotdata_form(s.interposable(symbol) || resolver, s.absolute(symbol));
                 let base = if form == GotData::GotRelative { got } else { 0 };
-                // The `%hix`/`%lox` pair reaches [-2^32, 2^32). A value
-                // beyond keeps its GOT load, as GNU ld keeps it; the
-                // decision is the symbol's, so the three relocations of
-                // one sequence agree.
-                if form != GotData::Slot && !fits_signed(sa.wrapping_sub_signed(a).wrapping_sub(base) as i64, 33) {
+                // The three GOTDATA_OP relocations name the same expression.
+                // Its addend can bring a distant symbol back into the signed
+                // 33-bit reach of %hix/%lox. A fallback slot holds only S.
+                let displacement = sa.wrapping_sub(base);
+                if form != GotData::Slot && !fits_signed(displacement as i64, 33) {
                     if a != 0 {
                         return Err(err("is out of range"));
                     }
@@ -497,9 +497,7 @@ pub fn apply_section<'link>(
                 }
                 let value = match form {
                     GotData::Slot => s.address_slot(symbol)?.wrapping_sub(got),
-                    GotData::Absolute | GotData::GotRelative => {
-                        check(sa.wrapping_sub(base) as i64, fits_signed(sa.wrapping_sub(base) as i64, 33))? as u64
-                    }
+                    GotData::Absolute | GotData::GotRelative => displacement,
                 };
                 match (rtype, form) {
                     (R_SPARC_GOTDATA_OP_HIX22, GotData::Slot) => patch(dst, off, 0x3f_ffff, bits::<10>(value, 31)),
