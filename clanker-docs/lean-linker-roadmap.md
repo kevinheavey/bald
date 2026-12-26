@@ -1640,6 +1640,19 @@ static replay under the first-assignment policy and identifies them with those o
 [The PC32 controls](../verification/DriverRouteLastControls.lean) model addresses and use empty writers.
 The Rust observations, policy, stage fidelity, threads and selection and slot soundness remain obligations.
 
+[DriverAuditRefusal](../verification/DriverAuditRefusal.lean) relates consistent strong owners to the absence
+of duplicate offers. In the [one-byte control](../verification/DriverAuditRefusalControl.lean), weakening one
+definition keeps both files and lets the strong text symbol win. Both inputs satisfy the raw domain. This
+checks reference selection and the refusal premise. Production binding and lazy retries remain open.
+In the weak control, GNU ld 2.44 and the tested Bald 1.1.0 GNU-mode build both put `f` in `.text` at
+`0x401001`. Their symbol rows differ. GNU ld reports OBJECT of size 1 and Bald reports NOTYPE of size 0.
+Check the output metadata policy separately from the choice of owner.
+
+[DriverHeaderLoads](../verification/DriverHeaderLoads.lean) joins page, alignment and header checks for one
+fixed static image with ordinary 4 KiB placement and empty startup. [DriverPlacedApart](../verification/DriverPlacedApart.lean)
+derives separation from covered piece occurrences, local bounds and disjoint solid rooms. The driver must
+still establish placement correspondence, geometry and serialized header evidence.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
