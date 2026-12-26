@@ -595,7 +595,13 @@ pub fn apply_section<'link, const BE: bool>(
                 Order::<BE>::put32(&mut dst[off..], v as u32);
             }
             R_RISCV_64 => {
-                let v = sa(rela.sym(), rela.r_addend)?.wrapping_sub(tls_base(rela.sym()));
+                let mut v = sa(rela.sym(), rela.r_addend)?.wrapping_sub(tls_base(rela.sym()));
+                let id = InputSymbolId::new(job.section.file(), SymbolId::from_u32(rela.sym()));
+                let cx = (layout.global_flags, Some(layout.iplt));
+                let low = !rv64 && !BE && pic && !layout.lld && !unallocated;
+                if low && bald_reloc::base_relative_site(obj, resolution, cx, id, layout.arch, (rtype, rela.r_addend)) {
+                    v &= 0xffff_ffff; // GNU RV32 RELATIVE only updates the low word.
+                }
                 Order::<BE>::put64(&mut dst[off..], v as u64);
             }
             // DTPREL uses the module's DTV bias; retain discarded tombstones.
