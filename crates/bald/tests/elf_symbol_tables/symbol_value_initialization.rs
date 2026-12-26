@@ -1,6 +1,7 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
-use bald_elf64_view::Elf64View;
+use bald_elf_types::STT_FILE;
+use bald_elf64_view::{Elf64View, SymbolTable};
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok, run};
 use bald_test_support_drivers::CheckedCommand;
@@ -49,8 +50,9 @@ dead_local: .quad 42
 "#,
     );
     let object = t.object("locals.s", &source);
-    for threads in ["1", "4"] {
-        for discard in [false, true] {
+    for discard in [false, true] {
+        let mut serial = None;
+        for threads in ["1", "4"] {
             let output = t.path(&format!("out-{threads}-{discard}"));
             let mut command = Command::new(bald_bfd_executable());
             command
@@ -68,6 +70,21 @@ dead_local: .quad 42
             let debug = view.sections().find(|&section| view.section_name(section) == Some(b".debug_info")).unwrap();
             let range = debug.file_range(bytes.len()).unwrap();
             assert_eq!(&bytes[range], &[0; 8], "discarded local tombstone");
+            if !discard {
+                // No input FILE. GNU mode must put the object name before
+                // the first retained run, even with a filtered final run.
+                let section = |name: &[u8]| view.sections().find(|&s| view.section_name_eq(s, name)).unwrap();
+                let table = SymbolTable::parse(&bytes, section(b".symtab")).unwrap();
+                let file = table.symbols().nth(1).unwrap();
+                assert_eq!(file.info() & 15, STT_FILE);
+                let names = &bytes[section(b".strtab").file_range(bytes.len()).unwrap()];
+                assert!(names[file.name_offset() as usize..].starts_with(b"locals.o\0"));
+            }
+            if let Some(reference) = &serial {
+                assert!(reference == &bytes, "local symbol order changed with worker count, discard={discard}");
+            } else {
+                serial = Some(bytes);
+            }
         }
     }
 }

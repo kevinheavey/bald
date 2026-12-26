@@ -66,6 +66,28 @@ definition and an undefined weak reference.
 | Global, full | 16 | 26.63 | 20.52 | 101.33 | 96.35 |
 | Local, full | 128 | 34.37 | 34.61 | 97.55 | 97.34 |
 
+### Joining runs of local symbols
+
+The workers already computed local values in parallel. One worker then
+copied all surviving records and optional input indices into the arena.
+In GNU mode, an object without a file symbol could require a second
+copy to prepend the file name. Count survivors per run, reserve the
+file marker with origin zero when needed and partition both output
+slices in input order. Each worker can now copy its own records and
+indices directly. A run can be empty after filtering.
+
+Separate 32-pair run with both global changes on each side, same
+machine and settings. The input has no file symbol. Times are median
+milliseconds. The 128-byte GNU case also went from 499 to 452 MiB of
+peak resident memory.
+
+| Functions | Mode | Bytes each | Layout before | After | Process before | After |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Local, full | LLD | 128 | 32.99 | 17.80 | 92.39 | 78.52 |
+| Local, full | LLD | 16 | 30.72 | 15.93 | 70.08 | 54.73 |
+| Local, full | GNU | 128 | 49.21 | 19.34 | 108.42 | 77.34 |
+| Global, full | LLD | 128 | 19.54 | 19.60 | 116.26 | 117.41 |
+
 ## What Pomar hands the linker (2026-12-26)
 
 Pomar's [Linux debug path](https://github.com/bbodi/pomarlang/blob/4eab6c255ac2e79c249c7cdc15560c24ee491575/src/main.c#L2792-L2825)
