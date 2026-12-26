@@ -222,7 +222,7 @@ theorem begins : ∃ s : bald_args_state.ParseState (σ := Unit), bald_args_stat
     bald_args_pe.PeArgs.Insts.CoreDefaultDefault.default,bald_args_pe.entry.Request.Insts.CoreDefaultDefault.default,
     bald_args_state.pe_sizes.SizeErrors.Insts.CoreDefaultDefault.default,bald_args_last_wins.Deferred.Insts.CoreDefaultDefault.default,
     core.default.DefaultBool.default,core.option.Option.Insts.CoreDefaultDefault.default,alloc.vec.Vec.Insts.CoreDefaultDefault.default,
-    Foreign.function0,Foreign.function1,Foreign.function2]
+    Foreign.function1,Foreign.function2,Foreign.function3]
 
 /-- **All assumptions about the driver hold together.** -/
 theorem driver_possible : Nonempty (CommandClaim.Driver Unit) := by

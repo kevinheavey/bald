@@ -121,8 +121,8 @@ structure Fits (n x : String) : Prop where
   chosen : (choices.lookup ("--" ++ n)).isSome = true → (choice ("--" ++ n) x).isSome = true ∨
     n = "build-id" ∧ ∃ y id, x = "0x" ++ y ∧ LinkFinish.hexBytes y = .ok id
 
-/-- The names without a covered value: they need no case, because the reference refuses them, or the claim has a condition about them. -/
-def apart : List String := ["plugin-opt","Tldata-segment","Trodata-segment"]
+/-- The names without a covered value: they need no case, because the reference refuses them (`--chroot` for GNU ld), or the claim has a condition about them. -/
+def apart : List String := ["plugin-opt","Tldata-segment","Trodata-segment","chroot"]
 
 /-- A word of the tables that takes the value of `n` from the next word. -/
 def takes (n w : String) : Bool := free w || w == "--" ++ n && (askers.contains w || separate.contains w || bases.contains w) ||
