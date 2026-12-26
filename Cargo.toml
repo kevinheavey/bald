@@ -148,7 +148,7 @@ bald-build-runtime = { path = "crates/bald-build-runtime", version = "2.0.0" }
 bald-bumpalloc = { path = "crates/bald-bumpalloc", version = "1.1.0" }
 bald-bumpalloc-classes = { path = "crates/bald-bumpalloc-classes", version = "1.0.0" }
 bald-byte-search = { path = "crates/bald-byte-search", version = "1.0.0" }
-bald-cache-codec = { path = "crates/bald-cache-codec", version = "4.0.0" }
+bald-cache-codec = { path = "crates/bald-cache-codec", version = "4.1.0" }
 bald-cache-gc-codec = { path = "crates/bald-cache-gc-codec", version = "1.0.0" }
 bald-cache-generation = { path = "crates/bald-cache-generation", version = "1.0.0" }
 bald-cache-metadata-types = { path = "crates/bald-cache-metadata-types", version = "1.0.0" }
@@ -926,7 +926,7 @@ bald-macho-incr-record = { path = "crates/bald-macho-incr-record", version = "3.
 bald-macho-incr-refs = { path = "crates/bald-macho-incr-refs", version = "5.0.0" }
 bald-macho-incr-sign = { path = "crates/bald-macho-incr-sign", version = "2.0.0" }
 bald-macho-incr-slots = { path = "crates/bald-macho-incr-slots", version = "2.0.0" }
-bald-macho-incr-slots-state = { path = "crates/bald-macho-incr-slots-state", version = "3.2.0" }
+bald-macho-incr-slots-state = { path = "crates/bald-macho-incr-slots-state", version = "3.3.0" }
 bald-macho-incr-stale = { path = "crates/bald-macho-incr-stale", version = "10.0.0" }
 bald-macho-incr-gone = { path = "crates/bald-macho-incr-gone", version = "8.0.0" }
 bald-macho-incr-state = { path = "crates/bald-macho-incr-state", version = "15.2.0" }
@@ -1059,7 +1059,7 @@ bald-output-build-id = { path = "crates/bald-output-build-id", version = "3.0.0"
 bald-output-compress = { path = "crates/bald-output-compress", version = "2.0.0" }
 bald-output-bytes = { path = "crates/bald-output-bytes", version = "2.0.0" }
 bald-output-claim = { path = "crates/bald-output-claim", version = "3.0.0" }
-bald-output-clone = { path = "crates/bald-output-clone", version = "5.3.0" }
+bald-output-clone = { path = "crates/bald-output-clone", version = "5.4.0" }
 bald-output-code-fill = { path = "crates/bald-output-code-fill", version = "3.0.0" }
 bald-output-compare = { path = "crates/bald-output-compare", version = "2.0.0" }
 bald-output-compare-policy = { path = "crates/bald-output-compare-policy", version = "2.0.0" }
@@ -1128,7 +1128,7 @@ bald-output-rel-symbols = { path = "crates/bald-output-rel-symbols", version = "
 bald-output-rel-tables = { path = "crates/bald-output-rel-tables", version = "1.0.0" }
 bald-output-reloc-order = { path = "crates/bald-output-reloc-order", version = "5.1.0" }
 bald-output-reservation = { path = "crates/bald-output-reservation", version = "4.0.0" }
-bald-output-rename = { path = "crates/bald-output-rename", version = "1.2.0" }
+bald-output-rename = { path = "crates/bald-output-rename", version = "1.3.0" }
 bald-output-renamed = { path = "crates/bald-output-renamed", version = "23.1.0" }
 bald-output-restored = { path = "crates/bald-output-restored", version = "1.0.0" }
 bald-output-retain = { path = "crates/bald-output-retain", version = "10.1.0" }
