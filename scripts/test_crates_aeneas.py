@@ -20,6 +20,67 @@ def start(root):
     return script
 
 
+class Sharding(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.script = start(Path(temp.name))
+        self.script.SRC = self.script.REFERENCE = self.script.ROOT
+        self.crates, self.rows = {}, []
+
+    def add(self, name, seconds, modules, uses=()):
+        self.crates[name] = {"seconds": seconds, "modules": dict.fromkeys(modules, []), "uses": uses}
+        for module in modules:
+            (self.script.SRC / f"{module}.lean").write_text(" " * 1000)
+            self.rows.append({"case": module, "crate": name, "module": module})
+
+    def schedule(self, initial):
+        results, seen = [], []
+        for index in range(1, len(initial) + 1):
+            parts = initial.copy()
+            result = self.script.shard(self.crates, self.rows, index, parts)
+            self.assertEqual(result, self.script.shard(self.crates, self.rows, index, initial.copy()))
+            if results:
+                self.assertEqual(parts, loads)
+            loads = parts
+            wanted, crates, rows = result
+            self.assertEqual(wanted, {row["crate"] for row in rows})
+            for row in rows:
+                self.assertIn(row["module"], crates[row["crate"]]["modules"])
+            seen.extend(rows)
+            results.append(result)
+        self.assertCountEqual(seen, self.rows)
+        return loads, results
+
+    def test_long_independent_crate(self):
+        self.add("base", 200, ["Base"])
+        self.add("user", 200, ["User"], ["base"])
+        self.add("large", 500, ["Large"])
+        # The first shard already spent 100 seconds on an earlier catalog.
+        loads, _ = self.schedule([100, 0])
+        for load in loads:
+            self.assertAlmostEqual(load, 500)
+
+    def test_split_proofs(self):
+        self.add("split", 1600, ["First", "Second", "Unused"])
+        self.rows.pop()
+        (self.script.SRC / "Second.lean").write_text("import First".ljust(1000))
+        loads, results = self.schedule([0, 0, 0])
+        self.assertEqual(sum(bool(wanted) for wanted, _, _ in results), 2)
+        for _, crates, rows in results:
+            if rows:
+                modules = list(crates["split"]["modules"])
+                self.assertEqual(modules, ["First"] if rows[0]["case"] == "First" else ["First", "Second", "Unused"])
+        self.assertAlmostEqual(sum(loads), 1600 + 0.55)
+        self.add("user", 100, ["User"], ["split"])
+        loads, results = self.schedule([0, 0])
+        for wanted, crates, _ in results:
+            if "user" in wanted:
+                self.assertEqual(crates["split"], self.crates["split"])
+        loads, _ = self.schedule([0])
+        self.assertAlmostEqual(loads[0], 1700)
+
+
 class StaleCrate(unittest.TestCase):
     def test_edited_dependency(self):
         with tempfile.TemporaryDirectory() as temp:
