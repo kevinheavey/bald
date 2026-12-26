@@ -81,13 +81,22 @@ pub fn i386_rel_addend_width(rtype: u32) -> Option<usize> {
     })
 }
 
-/// Whether the instruction whose displacement an `R_386_GOT32(X)` field at
-/// `r_offset` fills addresses through a base register (`foo@GOT(%ebx)`):
-/// the field is then the slot's offset from `_GLOBAL_OFFSET_TABLE_`, and
-/// otherwise — ModRM mod 00 with r/m 101, as lld reads it — the slot's
-/// absolute address.
+/// A based GOT32(X) displacement is relative to the GOT. A base-free
+/// displacement is the slot's absolute address. With a SIB byte, base 101
+/// means %ebp in mode 10 but no base in mode 00, regardless of the scale.
 pub fn got32_has_base(section: &[u8], r_offset: u64) -> bool {
     let Some(at) = (r_offset as usize).checked_sub(1) else { return true };
+    // Check the opcode too because GOT32 can also mark an immediate.
+    if at >= 2
+        && section.get(at).is_some_and(|sib| sib & 7 == 5)
+        && matches!(section[at - 2], 0x03 | 0x0b | 0x13 | 0x1b | 0x23 | 0x2b | 0x33 | 0x3b | 0x85 | 0x8b | 0x8d | 0xff)
+    {
+        match section[at - 1] & 0xc7 {
+            0x84 => return true,
+            0x04 => return false,
+            _ => {}
+        }
+    }
     section.get(at).is_none_or(|modrm| modrm & 0xc7 != 0x05)
 }
 
