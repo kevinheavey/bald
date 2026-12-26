@@ -101,11 +101,15 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
             .map(bald_coff_types::SymbolId::from_usize_unchecked);
         Ok(ids.map(|id| object.symbol_name_at(id)).collect())
     }
-    /// `bald_pe_lto_policy::definition` in the bitcode with summary `data`.
-    pub fn bitcode_definition(&self, data: &[u8], name: &[u8]) -> Option<(bool, bool)> {
-        let bitcode = &self.inputs[self.summaries.get(&(data.as_ptr() as usize))?].bitcode;
-        let metadata = bitcode.metadata(self.session.as_ref()?).ok().or_else(|| bitcode.minimized_metadata())?;
-        bald_pe_lto_policy::definition(&metadata.symbols, name)
+    /// Tell the names in the bitcode with summary `data`, in order, each with
+    /// its `bald_pe_lto_policy::definition`.
+    pub fn bitcode_definitions(&self, data: &[u8], mut tell: impl FnMut(&[u8], Option<(bool, bool)>)) {
+        let Some(key) = self.summaries.get(&(data.as_ptr() as usize)) else { return };
+        let (bitcode, Some(session)) = (&self.inputs[key].bitcode, &self.session) else { return };
+        let Some(metadata) = bitcode.metadata(session).ok().or_else(|| bitcode.minimized_metadata()) else { return };
+        for (name, attributes) in &metadata.symbols {
+            tell(name, bald_pe_lto_policy::definition(*attributes));
+        }
     }
     /// NOREF retains original undefineds that resolved to selected imports,
     /// even when codegen eliminated their last caller.

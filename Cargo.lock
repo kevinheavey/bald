@@ -20086,12 +20086,15 @@ dependencies = [
 name = "bald-pe-extract-requests"
 version = "6.0.0"
 dependencies = [
+ "bald-binary-read",
+ "bald-coff",
  "bald-coff-directive-option",
  "bald-coff-types",
  "bald-par",
  "bald-pe-archive-names",
  "bald-pe-extract-types",
  "bald-rayon",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 

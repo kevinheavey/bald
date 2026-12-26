@@ -60,10 +60,9 @@ impl Selection {
         Ok(())
     }
 }
-/// If libLTO's `symbols` have a definition of `name`: whether it is weak, and
-/// whether it is in a COMDAT.
-pub fn definition(symbols: &[(Vec<u8>, u32)], name: &[u8]) -> Option<(bool, bool)> {
-    let (_, attributes) = symbols.iter().find(|(symbol, _)| symbol == name)?;
+/// If a symbol with libLTO's `attributes` is a definition: whether it is
+/// weak, and whether it is in a COMDAT.
+pub fn definition(attributes: u32) -> Option<(bool, bool)> {
     // LTO_SYMBOL_DEFINITION_REGULAR, _TENTATIVE and _WEAK, and LTO_SYMBOL_COMDAT.
     let kind = attributes & 0x700;
     matches!(kind, 0x100 | 0x200 | 0x300).then_some((kind == 0x300, attributes & 0x4000 != 0))
