@@ -9033,6 +9033,7 @@ dependencies = [
  "bald-layout-bin-types",
  "bald-layout-merge-types",
  "bald-layout-orphan-diagnostics",
+ "bald-layout-partial-sections",
  "bald-layout-placement",
  "bald-layout-script-flags",
  "bald-layout-script-types",
@@ -10669,8 +10670,11 @@ dependencies = [
 name = "bald-layout-partial-sections"
 version = "24.0.0"
 dependencies = [
+ "bald-elf-types",
+ "bald-gnu-section-policy",
  "bald-layout-merge-types",
  "bald-layout-script-types",
+ "bald-layout-section-init",
  "rustc-hash",
 ]
 
@@ -10943,6 +10947,7 @@ dependencies = [
  "bald-input-types",
  "bald-layout-default-names",
  "bald-layout-merge-types",
+ "bald-layout-partial-sections",
  "bald-layout-script-types",
  "bald-output-section-bits",
  "bald-par",
