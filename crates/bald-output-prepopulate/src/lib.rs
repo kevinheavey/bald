@@ -234,7 +234,7 @@ impl LayoutPrepopulate {
         file: std::fs::File,
         reused: bool,
         (len, limit): (usize, usize),
-        workers: usize,
+        requested: usize,
         mode: StartMode,
         allow_tmpfs: bool,
         compares: bool,
@@ -318,21 +318,25 @@ impl LayoutPrepopulate {
             cleanup();
             return Ok(None);
         };
-        // Every page, reused or fresh, enters and dirties under the file's one
-        // page-cache lock; more than four workers only spin on it.
-        let cap = 4;
+        // Every page enters and dirties under the file's one page-cache
+        // lock. Across cache domains more than four workers spin on it.
         // Wide requests are sized for fresh outputs; one worker prepares a
         // reused output under 1 GiB more completely than several, which
         // spin on that lock (typst's 1 GB image relinked over itself
         // 326 -> 313 ms; rust-analyzer's 634 MB incremental image spun
         // 157 CPU-ms with four).
-        let workers = if reused && len < 1 << 30 && workers > 1 { 1 } else { workers.clamp(1, cap) };
+        let workers = if reused && len < 1 << 30 { 1 } else { requested.clamp(1, 4) };
         #[cfg(target_os = "linux")]
         let workers = if streaming_supported { workers } else { workers.min(if len >= 2 << 30 { 4 } else { 2 }) };
         // Preparation overlaps foreground expansion and layout. Avoid
         // oversubscribing the measured eight-core host with page-fault work.
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-        let workers = compact_preparation_workers(workers, len, reused);
+        let workers = match compact_preparation_workers(workers, len, reused) {
+            // The preparation thread admits the extra workers only when
+            // it can keep all of them on cores sharing one L3 cache.
+            4 if !reused && reserve => requested.min(6),
+            workers => workers,
+        };
         // A reused output's length is already the previous image's.
         let (limit, needs_stripped_estimate) = initial_limit(mode, reused, len, limit, limit_stripped);
         let control = match grow {

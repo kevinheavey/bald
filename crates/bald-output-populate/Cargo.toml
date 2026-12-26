@@ -29,3 +29,7 @@ loom = "0.7.3"
 [target.'cfg(target_os = "linux")'.dependencies]
 bald-output-policy.workspace = true
 nix = { workspace = true, features = ["fs"] }
+
+[target.'cfg(all(target_os = "linux", target_arch = "x86_64"))'.dependencies]
+bald-cache-domain.workspace = true
+nix = { workspace = true, features = ["sched"] }

@@ -1,6 +1,8 @@
 pub mod control;
 #[cfg(loom)]
 mod loom_sync;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod placement;
 pub mod preparation;
 
 use bald_output_populate_write::page_size;
@@ -90,10 +92,14 @@ pub fn start(file: std::fs::File, map: MmapMut, control: Arc<Control>, workers: 
     let page_size = page_size();
     let started = std::time::Instant::now();
     let deferred = control.deferred_start.load(Ordering::Relaxed);
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    let group = !reused && workers >= 3 && !bald_execution::embedded();
     let refused = control.clone();
     let prepare = move |(file, mut map): (std::fs::File, MmapMut)| {
         #[cfg(target_os = "linux")]
-        if let reserve @ 1.. = control.reserve.load(Ordering::Acquire) {
+        let reserve = control.reserve.load(Ordering::Acquire);
+        #[cfg(target_os = "linux")]
+        if reserve != 0 {
             use nix::fcntl::{FallocateFlags, fallocate};
             if fallocate(&file, FallocateFlags::empty(), 0, reserve as libc::off_t).is_err() {
                 control.failed.store(true, Ordering::Release);
@@ -121,6 +127,8 @@ pub fn start(file: std::fs::File, map: MmapMut, control: Arc<Control>, workers: 
         // Fresh mappings are written through disjoint raw page pointers.
         let address = map.as_mut_ptr() as usize;
         let reused_map = reused.then_some(&map);
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        let workers = if group && reserve != 0 { placement::workers(workers) } else { workers };
         let next = AtomicUsize::new(0);
         std::thread::scope(|scope| {
             for index in 0..workers {

@@ -11336,6 +11336,51 @@ intervals. Each output matched byte for byte.
 | Firefox | 0.968 [0.931, 1.006] | 0.943 [0.900, 0.988] |
 | Chrome x86-64 (executable) | 0.994 [0.991, 0.997] | 0.977 [0.943, 1.012] |
 
+### Keep fresh output faults on one L3 cache (same host)
+
+Workers adding and dirtying pages in the same file contend on its page-cache
+lock. On the 48-core EPYC with eight L3 caches, keeping four preparation
+threads behind the same L3 already helped. Six, one per core, did better.
+Extra SMT siblings added CPU time with little change to throughput. This
+only changes the placement of the dedicated preparation thread and the
+workers it starts. Follow the scheduler's choice of L3 and intersect it
+with the inherited CPU mask.
+
+On Linux x86-64, try this for fresh reservations with at least three
+helpers, at least 24 allowed CPUs, less than half in this cache and enough
+distinct cores there. Keep the four-worker ceiling if placement fails.
+Requests, helper budgets and jobserver leases still apply. Sparse, tmpfs,
+reused and embedded links retain their previous policy.
+
+Development comparison with `33813c4e46`, release builds, automatic workers,
+warm inputs, fresh outputs, cache off. The host filesystem was nearly full,
+so the output filesystem was a private 32 GiB ext4 on a preallocated file
+with direct loop I/O. Six balanced pairs per release link (`bench-article.py`)
+and scorecard link (`bench-scorecard-dev.py`), four per large C++ debug
+link. Medians in milliseconds and paired new/old ratios with 95% intervals.
+
+| Link | Before | After | Ratio |
+| --- | ---: | ---: | ---: |
+| clang-release | 115.3 | 95.0 | 0.823 [0.769, 0.881] |
+| pytorch-release | 155.2 | 122.6 | 0.784 [0.747, 0.824] |
+| clickhouse-release | 562.4 | 419.7 | 0.754 [0.722, 0.787] |
+| blender-release | 159.2 | 149.0 | 0.961 [0.918, 1.006] |
+| firefox-release | 182.4 | 181.8 | 0.978 [0.894, 1.070] |
+| godot-release | 90.2 | 83.7 | 0.925 [0.877, 0.976] |
+| libmergedlo.so-release | 148.3 | 143.6 | 0.967 [0.934, 1.001] |
+| tensorflow-release | 410.7 | 393.8 | 0.956 [0.930, 0.984] |
+| chrome-release-x86_64 | 702.7 | 696.8 | 0.999 [0.977, 1.022] |
+| chrome-release-arm64 | 922.3 | 891.9 | 0.967 [0.932, 1.003] |
+| rustc-driver | 107.0 | 96.3 | 0.971 [0.816, 1.154] |
+| zed-debug | 617.0 | 471.0 | 0.765 [0.716, 0.816] |
+| bevy-dylib | 1016.3 | 782.5 | 0.769 [0.738, 0.800] |
+| mold-debug | 257.1 | 231.9 | 0.898 [0.836, 0.964] |
+| w8-gc | 68.9 | 70.1 | 0.987 [0.859, 1.135] |
+| w10-rust-dbg | 62.1 | 57.9 | 0.935 [0.799, 1.095] |
+| clang-debug | 1762.0 | 1339.8 | 0.778 [0.723, 0.836] |
+| pytorch-debug | 1467.8 | 1294.2 | 0.871 [0.810, 0.936] |
+| chrome-debug-x86_64 | 2604.4 | 2034.3 | 0.782 [0.736, 0.831] |
+
 ## Mold 3.1 on Mach-O (December 25, 2026)
 
 Mold 3.1.0 has beta support for Apple targets. Links captured from clang-21

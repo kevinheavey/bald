@@ -17618,6 +17618,7 @@ dependencies = [
 name = "bald-output-populate"
 version = "5.0.0"
 dependencies = [
+ "bald-cache-domain",
  "bald-execution",
  "bald-output-policy",
  "bald-output-populate-write",

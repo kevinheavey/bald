@@ -1485,7 +1485,7 @@ They do not contribute to the Kani count.
   visible CPUs and a four-CPU quota. It cannot reach the 12-worker
   threshold. Release timings on the representative corpus across larger
   hosts remain open. The policy is unchanged.
-- **ALT6**. [Two waiting workers](../crates/bald-output-populate/src/lib.rs#L302)
+- **ALT6**. [Two waiting workers](../crates/bald-output-populate/src/lib.rs#L267)
   exercise a single stop or release signal before or after waiting,
   at both start and progress gates. A further 100 races exercise
   notification during entry to the wait. Waking only one blocked
