@@ -386,7 +386,7 @@ The suite replaced 379 Kani harnesses:
   [CacheAnswer](../verification/aeneas/CacheAnswer.lean): what `lookup` gives comes from the entry for this path, and only if that entry isn't refused.
   [CacheGc](../verification/aeneas/CacheGc.lean): the GC table is read only as its bytes say.
   [PatchBack](../verification/aeneas/PatchBack.lean): what a later patch needs to know of an object reads back.
-  [ImageFilled](../verification/aeneas/ImageFilled.lean): the store puts every table where the entry of its input says.
+  [ImageWritten](../verification/aeneas/ImageWritten.lean): the file that a link writes is the image of the header, keys, notes and records that it was given.
 - [ExactRead](../verification/aeneas/ExactRead.lean): a cache candidate is used only if
   exactly the expected bytes were read, for any number of short reads and interruptions
   (Kani checked three). It takes from rustix that a read appends the bytes it counts.
