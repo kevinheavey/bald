@@ -491,28 +491,36 @@ fn rewrite(
     let retain = &metadata.retain;
     let selected = |name: &[u8]| policy & 1 != 0 && (policy & 4 == 0 || retain.contains(name));
     let changed: FxHashMap<_, _> = objects.iter().zip(layouts).map(|((i, _), layout)| (*i, layout)).collect();
-    let replaced: FxHashSet<_> = objects
-        .iter()
-        .zip(layouts)
-        .flat_map(|((_, object), layout)| {
-            object
-                .symbols
-                .iter()
-                .enumerate()
-                .filter(|(i, s)| {
-                    s.section_number > 0
-                        && s.storage_class == IMAGE_SYM_CLASS_EXTERNAL
-                        && layout.actual[*i] != bald_pe_write_plan::NO_RVA
-                })
-                .map(|(_, s)| name_key(object.symbol_name(&s)))
-        })
-        .collect();
-    let keep = |row: &mut Row| {
+    // Only names the patch could add below need duplicate detection.
+    // True marks definitions for which the old source row must also go.
+    let reference = |s: &bald_coff_types::Symbol| {
+        s.section_number <= 0
+            && matches!(s.storage_class, IMAGE_SYM_CLASS_EXTERNAL | bald_coff_types::IMAGE_SYM_CLASS_WEAK_EXTERNAL)
+    };
+    let mut wanted = FxHashMap::<u128, bool>::default();
+    for ((_, object), layout) in objects.iter().zip(layouts) {
+        for (i, s) in object.symbols.iter().enumerate() {
+            let definition = s.section_number > 0 && s.storage_class == IMAGE_SYM_CLASS_EXTERNAL;
+            if definition || policy & 16 != 0 && reference(&s) {
+                *wanted.entry(name_key(object.symbol_name(&s))).or_default() |=
+                    definition && layout.actual[i] != bald_pe_write_plan::NO_RVA;
+            }
+        }
+    }
+    for (name, _, _) in imported {
+        wanted.entry(name_key(name)).or_default();
+    }
+    if policy & 8 != 0 {
+        for (_, start, end) in bounds() {
+            for name in [start, end] {
+                wanted.entry(name_key(name)).or_default();
+            }
+        }
+    }
+    let keep = |row: &mut Row, key, replaced| {
         // The object that now defines a replaced or moved name lists it anew.
         let external = row.class == IMAGE_SYM_CLASS_EXTERNAL;
-        let key = name_key(row.name);
-        if row.source && (row.owner.is_none() && replaced.contains(&key) || external && state.moved.contains_key(&key))
-        {
+        if row.source && (row.owner.is_none() && replaced || external && state.moved.contains_key(&key)) {
             return false;
         }
         let rva = headers.sections.get((row.section as usize).wrapping_sub(1));
@@ -559,16 +567,28 @@ fn rewrite(
             None => !state.added.get(key).is_some_and(|entry| entry.resolved() == Resolved::Gone),
         }
     };
-    if let Some(par) = par.filter(|_| overlay.rows.len() >= PARALLEL_SYMBOLS) {
-        // Classify and relocate independently, then compact in table order.
-        let kept: Vec<_> = par.iter_mut(&mut overlay.rows).map(keep).collect();
-        let mut kept = kept.into_iter();
-        overlay.rows.retain(|_| kept.next().unwrap());
-    } else {
-        overlay.rows.retain_mut(keep);
-    }
-    let mut listed = FxHashSet::with_capacity_and_hasher(overlay.rows.len(), Default::default());
-    listed.extend(overlay.rows.iter().filter(|r| r.class == IMAGE_SYM_CLASS_EXTERNAL && !r.label).map(|r| r.name));
+    let decide = |row: &mut Row| {
+        let key = name_key(row.name);
+        let candidate = wanted.get(&key).copied();
+        let check = candidate.is_some() && row.class == IMAGE_SYM_CLASS_EXTERNAL && !row.label;
+        (keep(row, key, candidate.unwrap_or(false)), check)
+    };
+    // Classify and relocate independently, then compact in table order.
+    // A key match only narrows the search. Compare complete spellings.
+    let mut decisions = par
+        .filter(|_| overlay.rows.len() >= PARALLEL_SYMBOLS)
+        .map(|par| par.iter_mut(&mut overlay.rows).map(decide).collect::<Vec<_>>().into_iter());
+    let mut listed = FxHashSet::default();
+    overlay.rows.retain_mut(|row| {
+        let (keep, check) = match &mut decisions {
+            Some(d) => d.next().unwrap(),
+            None => decide(row),
+        };
+        if keep && check {
+            listed.insert(row.name);
+        }
+        keep
+    });
     for ((owner, object), layout) in objects.iter().zip(layouts) {
         let mut at = 0;
         while at < object.symbols.len() {
@@ -647,13 +667,7 @@ fn rewrite(
     // it need not allocate a new directory entry to change the symbol table.
     if policy & 16 != 0 {
         for (_, object) in objects {
-            for s in object.symbols.iter().filter(|s| {
-                s.section_number <= 0
-                    && matches!(
-                        s.storage_class,
-                        IMAGE_SYM_CLASS_EXTERNAL | bald_coff_types::IMAGE_SYM_CLASS_WEAK_EXTERNAL
-                    )
-            }) {
+            for s in object.symbols.iter().filter(reference) {
                 let name = object.symbol_name(&s);
                 if !selected(name) || listed.contains(name) || bald_pe_incr_symbol_policy::unlisted(name) {
                     continue;
