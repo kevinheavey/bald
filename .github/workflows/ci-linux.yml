@@ -24,6 +24,12 @@ jobs:
     env: &compat_test_profile
       CARGO_PROFILE_CI_TEST_OPT_LEVEL: '1'
       CARGO_PROFILE_CI_TEST_DEBUG: '0'
+      # Match the pinned Ubuntu workspace linker shards. Cargo still builds
+      # crates in parallel, with one codegen unit for each small crate.
+      CARGO_PROFILE_CI_TEST_CODEGEN_UNITS: '1'
+      SCCACHE_CACHE_SIZE: 1200M
+      # Keep the old 16-unit archives out of the shared linker cache.
+      SCCACHE_FAMILY: linux-compat-sccache-v2
     # Separate from the multilib job: Ubuntu's cross-GCC and multilib packages
     # conflict.
     runs-on: ubuntu-24.04
@@ -66,9 +72,9 @@ jobs:
         uses: actions/cache/restore@v5
         with:
           path: ${{ runner.temp }}/linux-compat-sccache
-          key: linux-compat-sccache-v1-${{ env.BALD_UBUNTU_SNAPSHOT || 'host' }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-${{ github.sha }}
+          key: ${{ env.SCCACHE_FAMILY || 'linux-compat-sccache-v1' }}-${{ env.BALD_UBUNTU_SNAPSHOT || 'host' }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-${{ github.sha }}
           restore-keys: |
-            linux-compat-sccache-v1-${{ env.BALD_UBUNTU_SNAPSHOT || 'host' }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-
+            ${{ env.SCCACHE_FAMILY || 'linux-compat-sccache-v1' }}-${{ env.BALD_UBUNTU_SNAPSHOT || 'host' }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-
       - &start_compiler_cache
         name: Start compiler cache
         run: |
@@ -139,7 +145,8 @@ jobs:
             echo "reuse-cache=true" >> "$GITHUB_OUTPUT"
           fi
           sccache --stop-server
-      # One writer for the pinned container and one for the native LLVM runner.
+      # Only linux-cross writes here for the pinned jobs. If workspace shard 1
+      # races it on the same commit, the first save wins. The host key is separate.
       - &save_compiler_cache
         name: Save compatibility compiler cache
         if: steps.compiler-cache.outputs.cache-hit != 'true' && steps.compiler-stats.outputs.reuse-cache != 'true'
