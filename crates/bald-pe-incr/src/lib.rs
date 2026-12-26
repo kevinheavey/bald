@@ -357,6 +357,7 @@ fn once<'d, D: AsRef<[u8]>>(
     state.vacated = pull::vacated(&state, &objects, &given_up);
     bald_pe_incr_adopt::adopt(&mut state, &objects, free);
     let definers = bald_pe_incr_adopt::definers(&objects, &given_up);
+    let held = bald_pe_incr_adopt::held(&state.objects, &definers);
     for (key, pin) in given_up {
         let Some(&index) = definers.get(&key) else {
             // Native archive extraction ran first. Generated aliases whose
@@ -373,7 +374,7 @@ fn once<'d, D: AsRef<[u8]>>(
             ));
         };
         if let Some(detail) = &mut state.objects[index].detail
-            && !detail.pinned.iter().any(|p| p.key == key)
+            && !held.contains(&key)
         {
             detail.pinned.push(pin.clone());
             state.moved.insert(key, pin);
