@@ -18,12 +18,23 @@ def both : Slice bald_reloc_scan.ScanResult := .from [caller,taker] (by simp; sc
 /-- A program at a fixed address in GNU mode on x86-64. -/
 def fixed : stubs.Uses := ⟨false,false,true,false⟩
 
+/-- The names, and that the chain of `g` leads to the symbol of `f`. -/
+def led : origins.Origins (σ := World) := ⟨names,⟨[(0#u32,some ⟨0#u32,0#u32⟩)]⟩⟩
+
+theorem led_right : Right led := by
+  intro id s x
+  by_cases e : id = 0#u32
+  · subst e
+    obtain rfl : some ⟨0#u32,0#u32⟩ = s := by simpa [led,look] using x
+    exact origin_g
+  · simp [led,look,e] at x
+
 end Example
 open Example
 
 /-- **The assumptions of `link_gathers` and `link_shares` hold together.** Both names have one stub, and it is the address of both, though the first object
 never asks for the address. -/
-theorem link_holds (flags : Slice Std.U8) : ∃ longest flags' t own c, stubs.gather both (files,names) fixed flags empty ⟨[]⟩ = ok (some longest,flags',t,own) ∧ stubs.share_marked t both own = ok c ∧
+theorem link_holds (flags : Slice Std.U8) : ∃ longest flags' t own c, stubs.gather both (files,led) fixed flags empty ⟨[]⟩ = ok (some longest,flags',t,own) ∧ stubs.share_marked t both own = ok c ∧
     look t.slots f ≠ none ∧ look t.slots f = look t.slots g ∧ f ∈ c.keys ∧ g ∈ c.keys := by
   have uses_f : taker.ifunc_targets.val = [f] := by simp [taker]
   have uses_g : caller.ifunc_targets.val = [g] := by simp [caller]
@@ -35,7 +46,7 @@ theorem link_holds (flags : Slice Std.U8) : ∃ longest flags' t own c, stubs.ga
     rcases this with rfl | rfl <;> assumption
   have direct_f : direct taker = [f] := by simp [direct,taker]
   have direct_g : direct caller = [] := rfl
-  obtain ⟨longest,flags',t,own,run,h⟩ := link_gathers names files both fixed flags place (by simp [total,both,uses_f,uses_g])
+  obtain ⟨longest,flags',t,own,run,h⟩ := link_gathers led led_right files both fixed flags place (by simp [total,both,uses_f,uses_g])
     (each_ _ (by rw [uses_g]; simp only [List.mem_singleton]; rintro k rfl; exact place_g.trans (by simp [place])) (by rw [uses_f]; simp only [List.mem_singleton]; rintro k rfl; exact place_f.trans (by simp [place])))
     (each_ _ (by simp [direct_g]) (by simp [direct_f,f]))
   obtain ⟨places,sh⟩ := h.shares
