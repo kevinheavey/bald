@@ -130,7 +130,6 @@ MODES = {
 # Why a link can be outside of the claim or get an error from the reference, in the order of how much there is to gain in real commands.
 # Remove a line when the claim takes such links.
 KNOWN = {
-    "LLD mode": "the claim is about GNU ld's rules",
     "unshared ": "an option that the claim leaves out",
     "patterns for C++ names": 'extern "C++" in a version script: nothing is proved about the text for a C++ name',
     "another machine or a script": "an address for a section, which counts as a script",
@@ -344,8 +343,8 @@ def main():
             subprocess.run(["ar", flags, name, *(f"{source}-in-{name}.o" for source in sources)], cwd=root, check=True)
         tools = root/"tools"
         tools.mkdir()
-        for name, linker, flavor in (("ld", "ld.bfd", ""), ("ld.bfd", "ld.bfd", ""), ("ld.lld", "ld.lld", "--flavor ld.lld")):
-            (tools/name).write_text(f"#!/bin/sh\nanswer=$('{args.survey.resolve()}' {flavor} \"$@\" | tr '\\n' ' ')\n{shutil.which(linker)} \"$@\"\nstatus=$?\n"
+        for name, linker in (("ld", "ld.bfd"), ("ld.bfd", "ld.bfd"), ("ld.lld", "ld.lld")):
+            (tools/name).write_text(f"#!/bin/sh\nanswer=$('{args.survey.resolve()}' --driver {linker} \"$@\" | tr '\\n' ' ')\n{shutil.which(linker)} \"$@\"\nstatus=$?\n"
                                     "printf '%s\\t%s\\n' \"$answer\" $status >> \"$SURVEY_LOG\"\nexit $status\n")
             (tools/name).chmod(0o755)
         (tools/"cc").write_text(f"#!/bin/sh\nexec gcc -B{tools} \"$@\"\n")

@@ -1,6 +1,6 @@
 import SlotStage
 import SystemLinkMeaningFind
-import LinkReferenceCommand
+import LinkReferenceDriver
 import LinkReferenceUnfold
 
 /-! Read the slots of finished files, without following their code, and check that they are `Enough` for the command. Then leave
@@ -90,7 +90,8 @@ private def judge (x : SystemLink.Image) (p : Selection) (b : ByteArray) (map : 
 
 def check (args : List String) : IO UInt32 := do
   let (files,rest) := args.span (· != "--")
-  let state ← interpret (rest.drop 1)
+  let (inv,raw) := LinkReference.Invocation.checker (rest.drop 1)
+  let state ← inv.interpret raw
   let (x,_,notes) ← LinkReference.System.plan state.job.unfolded
   let p := Selection.ofPlan x.plan notes.named
   let mut bad := 0

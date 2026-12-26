@@ -2636,12 +2636,16 @@ prove that they give `SystemEquivalentIf`. [The statements](claim-stages.md) are
 [The third](claim-stages.md#a-shared-object) is a shared object with an export, a version, a constructor, thread-local data and `--gc-sections`. [All assumptions](claim-stages.md#a-driver-that-meets-all-assumptions) of the claim
 about a driver hold together, but for made-up functions, not for Bald's.
 
-**Next**, nothing of this is begun:
-1. LLD mode, with the mode as a parameter of the claim. Bald follows LLD's rules unless it is called `ld.bfd` or gets `--flavor ld.bfd`, so this is what most users run. Only `Hands` leaves these links out, and
-   `Means` never reads the mode. `Clashes.twice` is only stated for GNU ld's rules. The tests for slots, contents, unwinding, selection and options have not run in that mode.
-2. An example of a freestanding static link, and the audit and the last stage of the Lean linker for the second and the third link.
-3. `Excused.large` excuses programs from 1 GiB on, but Bald links 2 GiB of `.bss`. A closer bound has to say which data a 32-bit distance must reach.
-4. The Lean linker is right to refuse two unwind records for one function with `--eh-frame-hdr`, but calls it an internal error.
+**LLD mode.** [The claim](link-claim.md) now takes the invocation through `HandsFor`, `AsksSystemFor`, `ClashesFor`, the reference,
+`join` and `driver_system`. The GNU specialization and `Means` stay in place. `Lazy.run_single` proves refusal for duplicates on either pass of lazy selection.
+[The tests](../verification/system_link_modes.py) run options, selection, slots, contents, unwinding and the file check in both modes.
+The strong, weak and COMMON archive cases of Stream 119 remain outside the claim under `System.overtaken` in both modes.
+The proof for the reference and the conditional stage theorems leave the implementation proofs for Bald open.
+
+**Next**
+1. An example of a freestanding static link, and the audit and the last stage of the Lean linker for the second and the third link.
+2. `Excused.large` excuses programs from 1 GiB on, but Bald links 2 GiB of `.bss`. A closer bound has to say which data a 32-bit distance must reach.
+3. The Lean linker is right to refuse two unwind records for one function with `--eh-frame-hdr`, but calls it an internal error.
 
 **Done when** each stage has a tested statement, and the join is proved from them.
 

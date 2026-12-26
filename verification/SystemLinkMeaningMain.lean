@@ -1,7 +1,7 @@
 import SystemLinkMeaningMap
 import ShortConditions
 import SystemLinkMeaningScriptFind
-import LinkReferenceCommand
+import LinkReferenceDriver
 import LinkReferenceUnfold
 import LinkReferenceSystemLimits
 
@@ -163,7 +163,8 @@ open SystemLink.Meaning LinkReference.Command in
 def main (args : List String) : IO UInt32 := do
   try
     let (files,rest) := args.span (· != "--")
-    let s ← interpret (rest.drop 1)
+    let (inv,raw) := LinkReference.Invocation.checker (rest.drop 1)
+    let s ← inv.interpret raw
     let (x,_,notes) ← LinkReference.System.plan s.job.unfolded
     let p := Selection.ofPlan x.plan notes.named
     let freedom := ⟨s.job.folding,false⟩

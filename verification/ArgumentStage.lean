@@ -12,6 +12,7 @@ open Std
 Names have one character for each byte, as `CoreLink.named` makes them. `loader`, `paths`, `tags`, `wraps` and `excluded` are the text of the command. -/
 structure Settings where
   kind : Output := .exec
+  lazy : Bool := false
   /-- The interpreter, if the command names one. -/
   loader : Option String := none
   soname : Option String := none
@@ -133,13 +134,13 @@ structure Patterns : Prop where
 
 /-- The Lean linker makes the options `own` and the settings for reading inputs `f` of this command. The program is for x86-64: other machines
 have other pages, and without `-m` only the inputs say which machine it is. -/
-def Asked (files : CoreLink.Files) (args : List String) (own : Options) (f : LinkFinish.Options) : Prop :=
-  ∃ j src o inputs, LinkReference.Equivalence.Hands files args j ∧ (LinkReference.System.opened j : CoreLink.Snapshot _).run files = .ok (src,o,inputs) ∧
+def AskedFor (inv : LinkReference.Invocation) (files : CoreLink.Files) (args : List String) (own : Options) (f : LinkFinish.Options) : Prop :=
+  ∃ j src o inputs, LinkReference.Equivalence.HandsFor inv files args j ∧ (LinkReference.System.opened j : CoreLink.Snapshot _).run files = .ok (src,o,inputs) ∧
     LinkReference.System.informed j o inputs = .ok own ∧ j.finish = f ∧ own.machine = .x86
 
 /-- The claim for system links is about commands that `Asked` describes. In particular, `Covers` says that their program is for x86-64. -/
-theorem asked_of_asks {files : CoreLink.Files} {args : List String} {p : Meaning.Selection} (asks : LinkReference.Equivalence.AsksSystem files args p) :
-    ∃ own f, Asked files args own f := by
+theorem asked_of_asks {inv : LinkReference.Invocation} {files : CoreLink.Files} {args : List String} {p : Meaning.Selection} (asks : LinkReference.Equivalence.AsksSystemFor inv files args p) :
+    ∃ own f, AskedFor inv files args own f := by
   obtain ⟨hands,opened,selected,covers,_⟩ := asks
   unfold LinkReference.System.program at selected
   obtain ⟨⟨_,_,_⟩,again,selected⟩ := LinkReference.System.snap_ok.mp selected
@@ -154,14 +155,24 @@ theorem asked_of_asks {files : CoreLink.Files} {args : List String} {p : Meaning
   rw [← covers.1,trimmed.options]
   exact (settled_options settled).1.symm
 
+/-- The original argument proof starts in GNU mode. A driver must also report the actual archive policy. -/
+def AgreesFor (inv : LinkReference.Invocation) (settings : Settings) (own : Options) (finish : LinkFinish.Options) : Prop :=
+  match inv with
+  | .gnu => settings.Agrees own finish
+  | .driver _ => settings.lazy = own.lazy ∧ settings.Agrees own finish
+
 /-- What stream 128 proves about the parser. `Sized` says that the command fits into the memory of Bald's lists. -/
-structure Claim (read : CoreLink.Files → List String → Option Settings) (Sized : CoreLink.Files → List String → Prop) : Prop where
-  sound : ∀ files args own f s, Sized files args → Asked files args own f → read files args = some s → s.Agrees own f
-  complete : ∀ files args p, LinkReference.Equivalence.AsksSystem files args p → Sized files args → (read files args).isSome
+structure ClaimFor (inv : LinkReference.Invocation) (read : CoreLink.Files → List String → Option Settings) (Sized : CoreLink.Files → List String → Prop) : Prop where
+  sound : ∀ files args own f s, Sized files args → AskedFor inv files args own f → read files args = some s → AgreesFor inv s own f
+  complete : ∀ files args p, LinkReference.Equivalence.AsksSystemFor inv files args p → Sized files args → (read files args).isSome
 
 /-- The same about version scripts and lists, whose reader and patterns are a job of their own. -/
-structure PatternClaim (read : CoreLink.Files → List String → Option Settings) : Prop where
-  sound : ∀ files args own f s, Asked files args own f → read files args = some s → s.Patterns own
+structure PatternClaimFor (inv : LinkReference.Invocation) (read : CoreLink.Files → List String → Option Settings) : Prop where
+  sound : ∀ files args own f s, AskedFor inv files args own f → read files args = some s → s.Patterns own
+
+abbrev Asked := AskedFor .gnu
+abbrev Claim := ClaimFor .gnu
+abbrev PatternClaim := PatternClaimFor .gnu
 
 end Settings
 end SystemLink.Stages

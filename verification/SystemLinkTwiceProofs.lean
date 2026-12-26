@@ -117,7 +117,7 @@ private theorem add_more {m : Bool} {t u : Table Claim} {s : Summary Claim} (ok 
 /-- The same choice with the option. -/
 def Choosing.allowing (c : Choosing) : Choosing := {c with multiple := true}
 
-private theorem load_more {c d : Choosing} {x : Candidate} (ok : c.load x = .ok d) : c.allowing.load x = .ok d.allowing := by
+theorem Choosing.load_allowing {c d : Choosing} {x : Candidate} (ok : c.load x = .ok d) : c.allowing.load x = .ok d.allowing := by
   cases x with
   | object file always summary =>
     simp only [Choosing.load,Choosing.release_exact,Choosing.split_exact,bind_ok,pure,Except.pure,Except.ok.injEq] at ok ⊢
@@ -134,7 +134,7 @@ private theorem arrange_allowing (c : Choosing) : c.arrange.allowing = c.allowin
 private theorem same_search {c d : Choosing} {pools rest : List (List Candidate)} :
     (Choosing.search.round c pools = .ok (d,rest) → Choosing.search.round c.allowing pools = .ok (d.allowing,rest)) ∧
       (Choosing.search.settle c pools = .ok (d,rest) → Choosing.search.settle c.allowing pools = .ok (d.allowing,rest)) :=
-  settle_map (φ := Choosing.allowing) (fun s m => by cases m <;> rfl) fun _ _ _ => load_more
+  settle_map (φ := Choosing.allowing) (fun s m => by cases m <;> rfl) fun _ _ _ => Choosing.load_allowing
 
 private theorem asks_allowing {q : Request} {name : String} {c d : Choosing} (h : q.Asks c name d) :
     ({q with multiple := true} : Request).Asks c.allowing name d.allowing := by
@@ -163,16 +163,20 @@ private theorem walk_allowing {q : Request} {inputs : List Input} {c d : Choosin
     | plain names => exact .plain names
     | group names first => exact .group names (round_allowing first)
 
+theorem Request.begin_allowing {q : Request} {c : Choosing} (ok : q.begin_ = .ok c) :
+    ({q with multiple := true} : Request).begin_ = .ok c.allowing := by
+  unfold begin_ at ok ⊢
+  obtain ⟨t,added,ok⟩ := bind_ok.mp ok
+  cases ok
+  exact bind_ok.mpr ⟨t,add_more added,rfl⟩
+
 /-- If the link has a selection without the option, it has the same one with it. -/
 theorem Request.choose_allowing {q : Request} {inputs : List Input} {c : Choosing} (ok : q.choose inputs = .ok c) :
     ({q with multiple := true} : Request).choose inputs = .ok c.allowing := by
   unfold choose at ok ⊢
   obtain ⟨b,start,ok⟩ := bind_ok.mp ok
   obtain ⟨t,asked,ok⟩ := bind_ok.mp ok
-  unfold begin_ at start
-  obtain ⟨u,added,start⟩ := bind_ok.mp start
-  cases start
-  refine bind_ok.mpr ⟨_,bind_ok.mpr ⟨u,add_more added,rfl⟩,bind_ok.mpr ⟨t,asked,?_⟩⟩
+  refine bind_ok.mpr ⟨_,begin_allowing start,bind_ok.mpr ⟨t,asked,?_⟩⟩
   obtain ⟨d,ran,ok⟩ := bind_ok.mp ok
   obtain ⟨v,all,eq⟩ := bind_ok.mp ok
   cases eq
@@ -242,11 +246,11 @@ private theorem one_only {α : Type} {xs : List α} {x y : α} (one : xs.length 
   obtain ⟨z,rfl⟩ := List.length_eq_one_iff.mp one
   rw [List.mem_singleton.mp hx,List.mem_singleton.mp hy]
 
-/-- A selection without the option has one strong definition of each name. -/
-theorem Request.choose_single {q : Request} {inputs : List Input} {c : Choosing} (ok : q.choose inputs = .ok c)
+/-- The uniqueness argument needs the history of the selected files, independently of the archive search. -/
+theorem Request.Chooses.single {q : Request} {inputs : List Input} {c : Choosing} {es : List Entered}
+    (h : q.Chooses inputs c es)
     (strict : q.multiple = false) (plain : q.assigned = []) (machine : q.machine = .x86) : ¬c.Twice := by
   rintro ⟨n,f,g,i,j,a,b,s,t,apart,af,sf,bg,tg,oi,oj⟩
-  obtain ⟨es,h,_⟩ := q.choose_chooses ok
   obtain ⟨x,hx⟩ := entry_of h af sf
   obtain ⟨y,hy⟩ := entry_of h bg tg
   obtain ⟨p,r,hp,hr,ne⟩ : ∃ p r, (p+1,(⟨n,i,.regular false⟩ : Offer Claim)) ∈ definitions q.base es n ∧
@@ -267,6 +271,12 @@ theorem Request.choose_single {q : Request} {inputs : List Input} {c : Choosing}
   rcases ne with ne | ne
   · exact ne (by omega)
   · exact ne same.2.2.1
+
+/-- A selection without the option has one strong definition of each name. -/
+theorem Request.choose_single {q : Request} {inputs : List Input} {c : Choosing} (ok : q.choose inputs = .ok c)
+    (strict : q.multiple = false) (plain : q.assigned = []) (machine : q.machine = .x86) : ¬c.Twice := by
+  obtain ⟨_,h,_⟩ := q.choose_chooses ok
+  exact h.single strict plain machine
 
 #print axioms Request.choose_single
 #print axioms Request.choose_allowing

@@ -12,7 +12,11 @@ fn main() {
     let words: Vec<String> = std::env::args().skip(1).collect();
     let Some((names, command)) = words.split_first() else { return };
     let diagnostics = bald_args_diagnostics::Diagnostics::default();
-    let program = Some(std::ffi::OsStr::new("ld.bfd"));
+    let (program, command) = match command {
+        [flag, name, rest @ ..] if flag == "--driver" => (name.as_str(), rest),
+        _ => ("ld.bfd", command),
+    };
+    let program = Some(std::ffi::OsStr::new(program));
     let parsed = bald_test_support_par::par(|par| {
         bald_args::parse_with_diagnostics_and_program(par, &diagnostics, command.iter().map(String::as_str), program)
     });
@@ -106,6 +110,7 @@ fn main() {
     let checks_libraries =
         unresolved.checks_shlib_undefined(kind, linking.allow_shlib_undefined, linking.report_shlib_undefined);
     for (word, value) in [
+        ("lld", linking.ld_lld),
         ("new-tags", !dynamic.legacy_rpath),
         ("now", layout.now),
         ("relro", layout.relro),

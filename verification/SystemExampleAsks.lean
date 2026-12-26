@@ -55,7 +55,7 @@ theorem given : ∀ o ∈ stateOf.job.given, o ∉ unshared := by
   have := List.all_eq_true.mp none_ o mem
   simp [no] at this
 theorem hands : Hands files args j1 := by
-  have h : Hands files args stateOf.job := .intro words_ plugged interprets given (by kernel_rfl) (by rw [show stateOf.job.options.flavor = some .gnu from by kernel_rfl]; decide)
+  have h : Hands files args stateOf.job := .intro words_ plugged interprets given (by kernel_rfl) (by change stateOf.job.options.flavor ≠ some .lld; rw [show stateOf.job.options.flavor = some .gnu from by kernel_rfl]; decide)
     (.inl (by rw [show stateOf.job.kind = .staticPie from by kernel_rfl]; decide))
   rwa [job_] at h
 /-- The claim about links with the system stages is about this command. -/

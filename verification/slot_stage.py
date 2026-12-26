@@ -45,8 +45,7 @@ def commands(root, only, count, seed):
 
 def parts(text):
     """File, name and address of each input section in a linker's map."""
-    rows = re.findall(r"^ (\S+)\s+0x([0-9a-f]+)\s+0x[0-9a-f]+ (\S.*)$", text[text.index("Linker script and memory map"):], re.M)
-    return "".join(f"{file}\t{name}\t{int(at, 16)}\n" for name, at, file in rows)
+    return "".join(row.rsplit("\t", 1)[0]+"\n" for row in system_link_meaning.parts(text).splitlines())
 
 
 def judge(job):

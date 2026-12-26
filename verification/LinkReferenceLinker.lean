@@ -1,4 +1,4 @@
-import LinkReferenceCommand
+import LinkReferenceDriver
 
 /-! The linker command. It takes the arguments a compiler driver
 passes to GNU ld and never checks images made by other linkers. See
@@ -9,7 +9,8 @@ def run (args : List String) : IO Unit := do
   if args.contains "--version" || args.contains "-v" then
     IO.println "Lean reference linker (compatible with GNU ld)"
     if args.contains "--version" || args.length == 1 then return ()
-  let s ← interpret args
+  let (inv,raw) := Invocation.checker args
+  let s ← inv.interpret raw
   let m := s.job.loading.missing
   if m.fatal && !m.quiet && !s.job.forced then
     if let some w := s.warnings.head? then throw (IO.userError w)
