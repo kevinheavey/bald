@@ -21457,6 +21457,7 @@ dependencies = [
  "bald-pe-incr-pseudo-state",
  "bald-pe-write-plan",
  "bald-pe-write-prepare",
+ "bald-rayon",
 ]
 
 [[package]]

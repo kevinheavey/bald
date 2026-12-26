@@ -79,18 +79,22 @@ pub fn record(
         );
         let _ = bald_pe_incr_common::record(session, opts.incremental_generation.0, prepared);
     }
-    let mut real = std::collections::BTreeSet::new();
-    let scopes = objects
-        .iter()
+    // A symbol's contribution to its object's import scope depends
+    // only on that object, its placements and the sealed alias table.
+    use rayon::prelude::*;
+    let count = u32::try_from(objects.len()).ok()?;
+    let scopes: Vec<_> = par
+        .iter(objects)
         .enumerate()
         .map(|(owner, object)| {
+            let mut real = Vec::new();
+            if bald_coff_types::SyntheticObject::AutoImport.is(&object.name) {
+                return (Vec::new(), real);
+            }
             let names = object
                 .symbols
                 .iter()
-                .filter(|s| {
-                    !bald_coff_types::SyntheticObject::AutoImport.is(&object.name)
-                        && s.storage_class != bald_coff_types::IMAGE_SYM_CLASS_STATIC
-                })
+                .filter(|s| s.storage_class != bald_coff_types::IMAGE_SYM_CLASS_STATIC)
                 .filter_map(|symbol| {
                     let key = symbol_key(object.symbol_name(&symbol));
                     if view.aliases().get(key).is_none() && view.provider_name(key).is_none() {
@@ -106,15 +110,24 @@ pub fn record(
                                     .and_then(|p| p.get(symbol.section_number as usize - 1))
                                     .is_some_and(|p| !p.dropped())))
                     {
-                        real.insert(key);
+                        real.push(key);
                     }
                     Some(key)
                 })
                 .collect();
-            Some((u32::try_from(owner).ok()?, names))
+            (names, real)
         })
-        .collect::<Option<std::collections::BTreeMap<_, _>>>()?;
-    let bytes = view.rebind_scopes(&bald_pe_incr_pseudo_scopes::record(u32::try_from(objects.len()).ok()?, scopes)?)?;
+        .collect();
+    let mut real = std::collections::BTreeSet::new();
+    let scopes = scopes
+        .into_iter()
+        .enumerate()
+        .filter_map(|(owner, (names, definitions))| {
+            real.extend(definitions);
+            (!names.is_empty()).then_some((owner as u32, names))
+        })
+        .collect();
+    let bytes = view.rebind_scopes(&bald_pe_incr_pseudo_scopes::record(count, scopes)?)?;
     let view = bald_pe_incr_pseudo_state::View::parse(&bytes)?;
     // Dormant declarations can already follow a real COMMON/ABS provider.
     // Preserve that generated ownership when no real source overrides them;
