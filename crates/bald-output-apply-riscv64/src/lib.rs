@@ -678,7 +678,7 @@ pub fn apply_section<'link, const BE: bool>(
                 let t = pcrel_target(rela.sym(), rela.r_addend)?;
                 let insn = if lui_instead(rela.sym(), rela.r_addend, t, p) {
                     // auipc rd -> lui rd
-                    set_hi20((read32(dst, off) & !0x7f) | 0x37, t)
+                    set_hi20((read32(dst, off) & !0x7f) | 0x37, hi20(t)?)
                 } else {
                     set_hi20(read32(dst, off), hi20(t.wrapping_sub(p))?)
                 };
@@ -705,12 +705,8 @@ pub fn apply_section<'link, const BE: bool>(
             // pair collapsed to a single `jal rd, target` — rd taken from the
             // original jalr, target within ±1 MB by construction.
             R_RISCV_CALL | R_RISCV_CALL_PLT => {
-                let v = relative_branch(
-                    rela.sym(),
-                    rela.r_addend,
-                    call_target(rela.sym(), rela.r_addend)?.wrapping_add(rela.r_addend),
-                    p,
-                )?;
+                let target = call_target(rela.sym(), rela.r_addend)?;
+                let v = relative_branch(rela.sym(), rela.r_addend, target.wrapping_add(rela.r_addend), p)?;
                 // AUIPC/JALR spans the full XLEN address space; short branches
                 // above must instead retain their full displacement for range checks.
                 let v = if rv64 { v } else { i64::from(v as i32) };
@@ -731,16 +727,23 @@ pub fn apply_section<'link, const BE: bool>(
                     }
                     let rd = (read32(input, rela.r_offset as usize + 4) >> 7) & 0x1f;
                     Le::put_at::<u32>(dst, off, set_jal(0x6f | (rd << 7), v)); // jal rd, target
-                } else if v.wrapping_add(p) == 0
-                    && i32::try_from(v.wrapping_add(0x800)).is_err()
+                } else if !layout.lld
+                    && target == 0
                     && undefined_weak(rela.sym())
+                    && (pic || i32::try_from(v.wrapping_add(0x800)).is_err())
                 {
-                    // A call to an undefined weak function out of the
-                    // auipc's reach: GNU ld's `jalr rd, 0(zero)`, which
-                    // reaches 0 from anywhere.
-                    Le::put_at::<u32>(dst, off, set_hi20(read32(dst, off), 0));
-                    let jalr = set_lo12_i(read32(dst, off + 4), 0);
-                    Le::put_at::<u32>(dst, off + 4, set_rs1(jalr, 0));
+                    // An unbound weak does not move with the image. Use GNU ld's
+                    // jalr through zero, or LUI for addends needing high bits.
+                    let a = hi20(rela.r_addend)?;
+                    let high = read32(dst, off);
+                    let low = set_lo12_i(read32(dst, off + 4), a);
+                    if (-2048..2048).contains(&a) {
+                        Le::put_at::<u32>(dst, off, set_hi20(high, 0));
+                        Le::put_at::<u32>(dst, off + 4, set_rs1(low, 0));
+                    } else {
+                        Le::put_at::<u32>(dst, off, set_hi20((high & !0x7f) | 0x37, a));
+                        Le::put_at::<u32>(dst, off + 4, low);
+                    }
                 } else {
                     let v = hi20(v)?;
                     Le::put_at::<u32>(dst, off, set_hi20(read32(dst, off), v));
