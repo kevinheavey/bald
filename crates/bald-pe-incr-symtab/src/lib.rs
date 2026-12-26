@@ -17,12 +17,11 @@ use rustc_hash::{FxHashMap, FxHashSet};
 fn u32_at(bytes: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_le_bytes(bytes.get(at..at.checked_add(4)?)?.try_into().ok()?))
 }
-fn string(bytes: &[u8], at: usize) -> Option<Vec<u8>> {
-    let rest = bytes.get(at..)?;
-    Some(rest.get(..rest.iter().position(|&b| b == 0)?)?.to_vec())
+fn string(bytes: &[u8], at: usize) -> Option<&[u8]> {
+    Some(std::ffi::CStr::from_bytes_until_nul(bytes.get(at..)?).ok()?.to_bytes())
 }
-struct Row {
-    name: Vec<u8>,
+struct Row<'a> {
+    name: &'a [u8],
     value: u32,
     section: i16,
     kind: u16,
@@ -33,22 +32,23 @@ struct Row {
     label: bool,
 }
 
-impl Row {
+impl<'a> Row<'a> {
     /// An external name that no object the patch read defines.
-    fn linker(name: Vec<u8>, value: u32, section: i16, kind: u16) -> Self {
+    fn linker(name: &'a [u8], value: u32, section: i16, kind: u16) -> Self {
         Self { name, value, section, kind, class: IMAGE_SYM_CLASS_EXTERNAL, owner: None, source: false, label: false }
     }
 }
-pub struct Overlay {
-    rows: Vec<Row>,
-    strings: Vec<u8>,
-    long_names: Vec<(usize, Vec<u8>)>,
+#[derive(Default)]
+pub struct Overlay<'a> {
+    rows: Vec<Row<'a>>,
+    strings_len: usize,
+    long_names: Vec<(usize, &'a [u8])>,
 }
 
 pub enum Plan<'a> {
     Absent,
     Fixed { at: usize, bytes: &'a [u8] },
-    Rebuild(Option<Overlay>),
+    Rebuild(Option<Overlay<'a>>),
 }
 
 /// Avoid reading unrelated symbols when the edited objects preserve their
@@ -187,27 +187,22 @@ pub fn apply(
 }
 
 /// A zero-count overlay still owns the long section-name strings.
-fn capture(
+fn capture<'a>(
     state: &State,
     headers: &Headers,
     objects: &[(usize, CoffObject<'_>)],
-    image: &[u8],
-) -> Result<Option<Overlay>, String> {
+    image: &'a [u8],
+) -> Result<Option<Overlay<'a>>, String> {
     let at = u32_at(image, headers.optional - 12).ok_or("unreadable COFF symbol pointer")? as usize;
     if at == 0 {
-        return Ok((!state.symtab_policy.is_empty()).then(|| Overlay {
-            rows: Vec::new(),
-            strings: vec![0; 4],
-            long_names: Vec::new(),
-        }));
+        return Ok((!state.symtab_policy.is_empty()).then(Overlay::default));
     }
     let count = u32_at(image, headers.optional - 8).ok_or("unreadable COFF symbol count")? as usize;
     let records_end = count.checked_mul(18).and_then(|n| at.checked_add(n)).ok_or("COFF symbol count overflows")?;
     let len = u32_at(image, records_end).filter(|&n| n >= 4).ok_or("unreadable COFF string table")? as usize;
     let strings = image
         .get(records_end..records_end.checked_add(len).ok_or("COFF strings overflow")?)
-        .ok_or("COFF strings outside image")?
-        .to_vec();
+        .ok_or("COFF strings outside image")?;
     let metadata = bald_pe_incr_symbol_policy::decode(&state.symtab_policy)?;
     let linker_keys = &metadata.linker;
     let owners = old_owners(state);
@@ -226,13 +221,13 @@ fn capture(
             return Err("COFF overlay has unsupported auxiliary records".into());
         }
         let name = if row[..4] == [0; 4] {
-            string(&strings, u32_at(row, 4).ok_or("bad COFF name")? as usize).ok_or("bad COFF string offset")?
+            string(strings, u32_at(row, 4).ok_or("bad COFF name")? as usize).ok_or("bad COFF string offset")?
         } else {
-            row[..8].split(|&b| b == 0).next().unwrap().to_vec()
+            row[..8].split(|&b| b == 0).next().unwrap()
         };
         let value = u32_at(row, 8).unwrap();
         let section = Le::get_at::<i16>(row, 12);
-        let key = name_key(&name);
+        let key = name_key(name);
         let source = row[16] == IMAGE_SYM_CLASS_STATIC
             || matches!(state.resolve_key(key), Some(Resolved::Defined { .. })) && !linker_keys.contains(&key)
             || pins.contains_key(&key);
@@ -250,23 +245,22 @@ fn capture(
                 edge.or_else(|| {
                     let covering = old_owner(&owners, rva);
                     let own = covering.filter(|&at| {
-                        let mut lacks =
-                            |o| !starting.entry(at).or_insert_with(|| starting_locals(o)).contains(&name[..]);
+                        let mut lacks = |o| !starting.entry(at).or_insert_with(|| starting_locals(o)).contains(name);
                         !objects.iter().any(|(i, o)| *i == at && starts(&owners, at, rva) && lacks(o))
                     });
                     own.or_else(|| labels.take_empty(key)).or(covering)
                 })
             }
-        } else if section == -1 && !metadata.absolute.contains(&name_key(&name)) {
-            let owner = labels.take_absolute(name_key(&bald_pe_incr_symbol_policy::absolute_label(&name, value)));
+        } else if section == -1 && !metadata.absolute.contains(&key) {
+            let owner = labels.take_absolute(name_key(&bald_pe_incr_symbol_policy::absolute_label(name, value)));
             label = owner.is_some();
             owner
         } else {
             None
         };
         // A jump is in the place its function had, which is no contribution now.
-        if row[16] == IMAGE_SYM_CLASS_STATIC && owner.is_none() && !bald_pe_incr_dwarf::names_jump(&name) {
-            return Err(format!("COFF local symbol `{}` has no contribution owner", String::from_utf8_lossy(&name)));
+        if row[16] == IMAGE_SYM_CLASS_STATIC && owner.is_none() && !bald_pe_incr_dwarf::names_jump(name) {
+            return Err(format!("COFF local symbol `{}` has no contribution owner", String::from_utf8_lossy(name)));
         }
         rows.push(Row { label, source, name, value, section, kind: Le::get_at::<u16>(row, 14), class: row[16], owner });
     }
@@ -278,9 +272,9 @@ fn capture(
         let text = header.name[1..].split(|&b| b == 0).next().unwrap();
         let offset =
             std::str::from_utf8(text).ok().and_then(|s| s.parse().ok()).ok_or("bad long section-name offset")?;
-        long_names.push((header.at, string(&strings, offset).ok_or("bad long section name")?));
+        long_names.push((header.at, string(strings, offset).ok_or("bad long section name")?));
     }
-    Ok(Some(Overlay { rows, strings: vec![0; 4], long_names }))
+    Ok(Some(Overlay { rows, strings_len: len, long_names }))
 }
 
 /// New GNU sections acquire their linker-script bounds as well as storage.
@@ -413,7 +407,7 @@ fn bounds() -> [(&'static [u8], &'static [u8], &'static [u8]); 3] {
 /// Preserve unaffected rows and long-name offsets. Replaced owners provide
 /// their selected source symbols anew; linker rows follow current resolution.
 fn rewrite(
-    overlay: Option<Overlay>,
+    overlay: Option<Overlay<'_>>,
     state: &State,
     headers: &Headers,
     objects: &[(usize, CoffObject<'_>)],
@@ -421,9 +415,7 @@ fn rewrite(
     imported: &[(Vec<u8>, u64, u32)],
     image: &mut Image<'_>,
 ) -> Result<(), String> {
-    let Some(mut overlay) = overlay else {
-        return Ok(());
-    };
+    let Some(mut overlay) = overlay else { return Ok(()) };
     let metadata = bald_pe_incr_symbol_policy::decode(&state.symtab_policy)?;
     let policy = metadata.flags;
     let retain = &metadata.retain;
@@ -449,13 +441,13 @@ fn rewrite(
         // The object that now defines a replaced or moved name lists it anew.
         let external = row.class == IMAGE_SYM_CLASS_EXTERNAL;
         let anew = |key| row.owner.is_none() && replaced.contains(&key) || external && state.moved.contains_key(&key);
-        if row.source && anew(name_key(&row.name)) {
+        if row.source && anew(name_key(row.name)) {
             return false;
         }
         let rva = headers.sections.get((row.section as usize).wrapping_sub(1));
         let rva = rva.map(|s| u64::from(s.rva) + u64::from(row.value));
         // Its jumps get their names again below.
-        if !external && bald_pe_incr_dwarf::names_jump(&row.name) {
+        if !external && bald_pe_incr_dwarf::names_jump(row.name) {
             return !changed.values().any(|layout| layout.detail.pinned.iter().any(|pin| Some(pin.rva) == rva));
         }
         let Some(layout) = row.owner.and_then(|i| changed.get(&i)) else {
@@ -465,7 +457,7 @@ fn rewrite(
             return false;
         }
         // Shared COMDAT storage retained for untouched users remains live.
-        rva.is_some_and(|rva| !layout.held(rva, || external.then(|| state.resolve(&row.name))))
+        rva.is_some_and(|rva| !layout.held(rva, || external.then(|| state.resolve(row.name))))
     });
     overlay.rows.retain_mut(|row| {
         if row.class != IMAGE_SYM_CLASS_EXTERNAL || row.owner.is_some() {
@@ -473,12 +465,12 @@ fn rewrite(
         }
         if !row.source
             && policy & 16 != 0
-            && !metadata.absolute.contains(&name_key(&row.name))
-            && !referred(state, objects, &row.name)
+            && !metadata.absolute.contains(&name_key(row.name))
+            && !referred(state, objects, row.name)
         {
             return false;
         }
-        match state.resolve(&row.name) {
+        match state.resolve(row.name) {
             Some(Resolved::Gone) => false,
             Some(Resolved::Absolute(value)) => {
                 row.value = value as u32;
@@ -503,12 +495,11 @@ fn rewrite(
                     false
                 }
             }
-            None => !state.added.get(name_key(&row.name)).is_some_and(|entry| entry.resolved() == Resolved::Gone),
+            None => !state.added.get(name_key(row.name)).is_some_and(|entry| entry.resolved() == Resolved::Gone),
         }
     });
-    let mut listed: FxHashSet<_> = (overlay.rows.iter().filter(|r| r.class == IMAGE_SYM_CLASS_EXTERNAL && !r.label))
-        .map(|r| r.name.clone())
-        .collect();
+    let mut listed = FxHashSet::with_capacity_and_hasher(overlay.rows.len(), Default::default());
+    listed.extend(overlay.rows.iter().filter(|r| r.class == IMAGE_SYM_CLASS_EXTERNAL && !r.label).map(|r| r.name));
     for ((owner, object), layout) in objects.iter().zip(layouts) {
         let mut at = 0;
         while at < object.symbols.len() {
@@ -522,7 +513,7 @@ fn rewrite(
                 && selected(object.symbol_name(s))
             {
                 overlay.rows.push(Row {
-                    name: object.symbol_name(s).to_vec(),
+                    name: object.symbol_name(s),
                     value: s.value,
                     section: -1,
                     kind: s.sym_type,
@@ -562,19 +553,26 @@ fn rewrite(
             }) {
                 continue;
             }
-            let row = Row::linker(name.to_vec(), value, section, s.sym_type);
+            let row = Row::linker(name, value, section, s.sym_type);
             overlay.rows.push(Row { class, owner: Some(*owner), source: true, ..row });
             if class == IMAGE_SYM_CLASS_EXTERNAL {
-                listed.insert(name.to_vec());
+                listed.insert(name);
             }
         }
     }
-    for ((owner, object), layout) in objects.iter().zip(layouts).filter(|_| policy & 1 != 0) {
-        for (name, rva) in bald_pe_incr_dwarf::named_jumps(state, object, layout) {
-            let Some((value, section)) = locate(headers, state, rva) else { continue };
-            let (class, owner) = (bald_coff_types::IMAGE_SYM_CLASS_STATIC, Some(*owner));
-            overlay.rows.push(Row { class, owner, source: true, ..Row::linker(name, value, section, 0x20) });
-        }
+    // Only the generated jump names need storage of their own.
+    let jumps: Vec<_> = objects
+        .iter()
+        .zip(layouts)
+        .filter(|_| policy & 1 != 0)
+        .flat_map(|((i, object), layout)| {
+            bald_pe_incr_dwarf::named_jumps(state, object, layout).into_iter().map(move |(name, rva)| (*i, name, rva))
+        })
+        .collect();
+    for (i, name, rva) in &jumps {
+        let Some((value, section)) = locate(headers, state, *rva) else { continue };
+        let (class, owner) = (IMAGE_SYM_CLASS_STATIC, Some(*i));
+        overlay.rows.push(Row { class, owner, source: true, ..Row::linker(name, value, section, 0x20) });
     }
     // A direct-import/IAT alias transition can expose an already bound name;
     // it need not allocate a new directory entry to change the symbol table.
@@ -625,21 +623,21 @@ fn rewrite(
                 } else {
                     0
                 };
-                overlay.rows.push(Row::linker(name.to_vec(), value, section, kind));
-                listed.insert(name.to_vec());
+                overlay.rows.push(Row::linker(name, value, section, kind));
+                listed.insert(name);
             }
         }
     }
     for (name, rva, _) in imported {
-        if !selected(name) || listed.contains(name) || policy & 16 != 0 && !referred(state, objects, name) {
+        if !selected(name) || listed.contains(name.as_slice()) || policy & 16 != 0 && !referred(state, objects, name) {
             continue;
         }
         if let Some((value, section)) = locate(headers, state, *rva) {
             let thunk = (state.importable.names.binary_search_by_key(&name_key(name), |entry| entry.0))
                 .is_ok_and(|at| state.importable.entry(at).is_thunk())
                 && matches!(state.resolve(name), Some(Resolved::Address(_)));
-            overlay.rows.push(Row::linker(name.clone(), value, section, if thunk { 0x20 } else { 0 }));
-            listed.insert(name.clone());
+            overlay.rows.push(Row::linker(name, value, section, if thunk { 0x20 } else { 0 }));
+            listed.insert(name.as_slice());
         }
     }
     if policy & 8 != 0 {
@@ -651,8 +649,8 @@ fn rewrite(
                 if let Some(Resolved::Defined { rva, out }) = state.resolve(name)
                     && let Some((value, section)) = locate_definition(headers, state, rva, out)
                 {
-                    overlay.rows.push(Row::linker(name.to_vec(), value, section, 0));
-                    listed.insert(name.to_vec());
+                    overlay.rows.push(Row::linker(name, value, section, 0));
+                    listed.insert(name);
                 }
             }
         }
@@ -661,29 +659,31 @@ fn rewrite(
         a.owner
             .unwrap_or(usize::MAX)
             .cmp(&b.owner.unwrap_or(usize::MAX))
-            .then_with(|| if a.owner.is_none() { a.name.cmp(&b.name) } else { std::cmp::Ordering::Equal })
+            .then_with(|| if a.owner.is_none() { a.name.cmp(b.name) } else { std::cmp::Ordering::Equal })
     });
+    let mut strings = Vec::with_capacity(overlay.strings_len);
+    strings.extend_from_slice(&[0; 4]);
     for (at, name) in &overlay.long_names {
-        let text = format!("/{}", overlay.strings.len());
+        let text = format!("/{}", strings.len());
         if text.len() > 8 {
             return Err("COFF section-name offset exceeds header field".into());
         }
         let mut bytes = [0u8; 8];
         bytes[..text.len()].copy_from_slice(text.as_bytes());
         image.write(*at, &bytes)?;
-        overlay.strings.extend_from_slice(name);
-        overlay.strings.push(0);
+        strings.extend_from_slice(name);
+        strings.push(0);
     }
     let mut records = Vec::with_capacity(overlay.rows.len() * 18);
     for row in &overlay.rows {
         let mut bytes = [0u8; 18];
         if row.name.len() <= 8 {
-            bytes[..row.name.len()].copy_from_slice(&row.name);
+            bytes[..row.name.len()].copy_from_slice(row.name);
         } else {
-            let offset = u32::try_from(overlay.strings.len()).map_err(|_| "COFF strings exceed 4 GiB")?;
+            let offset = u32::try_from(strings.len()).map_err(|_| "COFF strings exceed 4 GiB")?;
             Le::put_at::<u32>(&mut bytes, 4, offset);
-            overlay.strings.extend_from_slice(&row.name);
-            overlay.strings.push(0);
+            strings.extend_from_slice(row.name);
+            strings.push(0);
         }
         Le::put_at::<u32>(&mut bytes, 8, row.value);
         Le::put_at(&mut bytes, 12, row.section);
@@ -691,8 +691,8 @@ fn rewrite(
         bytes[16] = row.class;
         records.extend_from_slice(&bytes);
     }
-    let size = u32::try_from(overlay.strings.len()).map_err(|_| "COFF strings exceed 4 GiB")?;
-    Le::put_at::<u32>(&mut overlay.strings, 0, size);
+    let size = u32::try_from(strings.len()).map_err(|_| "COFF strings exceed 4 GiB")?;
+    Le::put_at::<u32>(&mut strings, 0, size);
     // Tables can have resized or retired .reloc since capture. Read the live
     // headers, keeping the overlay immediately after all current raw sections.
     let end = raw_end(headers, image)?;
@@ -705,11 +705,11 @@ fn rewrite(
     let count = u32::try_from(overlay.rows.len()).map_err(|_| "too many COFF symbols")?;
     image.resize(
         end.checked_add(records.len())
-            .and_then(|n| n.checked_add(overlay.strings.len()))
+            .and_then(|n| n.checked_add(strings.len()))
             .ok_or("COFF overlay size overflow")?,
     );
     image.write(end, &records)?;
-    image.write(end + records.len(), &overlay.strings)?;
+    image.write(end + records.len(), &strings)?;
     image.write(headers.optional - 12, &pointer.to_le_bytes())?;
     image.write(headers.optional - 8, &count.to_le_bytes())?;
     Ok(())

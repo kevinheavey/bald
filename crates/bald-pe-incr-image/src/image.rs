@@ -155,7 +155,15 @@ impl<'a> Image<'a> {
             let within = pos % PAGE;
             let take = (PAGE - within).min(end - pos);
             let from = pos - at;
-            self.page(pos / PAGE)[within..within + take].copy_from_slice(&bytes[from..from + take]);
+            let part = &bytes[from..from + take];
+            // Rebuilt tables can match the old file for many pages. Leave
+            // those mapped. An earlier write may still need undoing.
+            if bytes.len() < PAGE
+                || self.base.get(pos..pos + take) != Some(part)
+                || self.pages.contains_key(&(pos / PAGE))
+            {
+                self.page(pos / PAGE)[within..within + take].copy_from_slice(part);
+            }
             pos += take;
         }
         Ok(())
@@ -294,6 +302,21 @@ pub fn merged(mut ranges: Vec<(u64, u64)>) -> Vec<(u64, u64)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rebuilt_table_only_copies_changed_or_previously_written_pages() {
+        let base = vec![3; 5 * PAGE];
+        let mut image = Image::new(&base);
+        image.write(PAGE - 2, &[7; 4]).unwrap();
+        let mut table = base[PAGE - 1..5 * PAGE - 1].to_vec();
+        table[2 * PAGE + 3] = 9;
+        image.write(PAGE - 1, &table).unwrap();
+        assert_eq!(image.read(PAGE - 1, table.len()).unwrap().as_ref(), table);
+        assert_eq!(image.read(PAGE - 2, 1).unwrap().as_ref(), &[7]);
+        assert_eq!(image.pages.keys().copied().collect::<Vec<_>>(), [0, 1, 3]);
+        image.discard_unchanged_pages();
+        assert_eq!(image.pages.keys().copied().collect::<Vec<_>>(), [0, 3]);
+    }
 
     #[test]
     fn overlay_reads_writes_and_resizes() {
