@@ -167,15 +167,30 @@ fn keep<const LINKS: bool>(
 ) {
     // A null link leaves the output, or the copy restored from `kept`, as
     // it was; only Windows' hard link is free to remake.
-    let identity = |path: &Path| bald_input_cache_io::stat_path(path).map(|(_, id)| (id.size, id.mtime_ns));
-    if !cfg!(windows) && intact(kept) && identity(kept).is_some_and(|id| identity(output) == Some(id)) {
+    let previous = (!cfg!(windows) && intact(kept)).then(|| bald_input_cache_io::stat_path(kept)).flatten();
+    if let Some((_, old)) = &previous
+        && let Some((_, new)) = bald_input_cache_io::stat_path(output)
+        && (old.size, old.mtime_ns) == (new.size, new.mtime_ns)
+    {
         return;
     }
     let stamp_at = stamp_path(kept);
     bald_input_cache_io::spare_note::noting_kept(output, kept, || {
         let _ = std::fs::remove_file(&stamp_at);
-        discard(kept);
-        if clone_sealed(par, output, kept, seal, unwritten, LINKS, lease)
+        #[cfg(target_os = "linux")]
+        let refreshed = seal.is_none()
+            && unwritten.is_empty()
+            && lease.is_none()
+            && previous.is_some_and(|(old, _)| {
+                bald_output_retain_sparse::refresh::copy(par, output, kept, &old, LINKS).is_some()
+            });
+        #[cfg(not(target_os = "linux"))]
+        let refreshed = false;
+        let copied = refreshed || {
+            discard(kept);
+            clone_sealed(par, output, kept, seal, unwritten, LINKS, lease)
+        };
+        if copied
             && !cfg!(windows)
             && stamp(kept).is_none_or(|bytes| bald_input_cache_io::write_regular(&stamp_at, &bytes).is_err())
         {

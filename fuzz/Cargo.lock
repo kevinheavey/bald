@@ -4994,9 +4994,11 @@ dependencies = [
  "bald-output-policy",
  "bald-output-spare",
  "bald-par",
+ "bald-rayon",
  "libc",
  "nix",
  "rustix",
+ "tempfile",
 ]
 
 [[package]]

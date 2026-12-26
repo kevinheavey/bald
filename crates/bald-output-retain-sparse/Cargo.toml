@@ -9,6 +9,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
+rayon.workspace = true
+tempfile.workspace = true
 bald-output-policy.workspace = true
 rustix = { workspace = true, features = ["fs"] }
 bald-atomic-write.workspace = true
@@ -24,7 +26,6 @@ nix = { workspace = true, features = ["fs", "zerocopy"] }
 
 [dev-dependencies]
 bald-test-support-par.workspace = true
-tempfile.workspace = true
 
 [lints]
 workspace = true

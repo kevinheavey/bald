@@ -6,6 +6,8 @@ use std::fs::{File, Metadata};
 use std::io::{self, Seek as _};
 use std::path::Path;
 
+pub mod refresh;
+
 const SPARSE_ABOVE: u64 = 16 << 20;
 
 /// Copy `from` to `to`; `expected` is the seal its link published for it.

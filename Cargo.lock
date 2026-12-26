@@ -18074,6 +18074,7 @@ dependencies = [
  "bald-output-policy",
  "bald-output-spare",
  "bald-par",
+ "bald-rayon",
  "bald-test-support-par",
  "libc",
  "nix",
