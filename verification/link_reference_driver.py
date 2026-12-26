@@ -341,7 +341,7 @@ def machines(ref, bald):
                 done = subprocess.run([ref, *options, "--dependency-file=reads"], capture_output=True, text=True)
                 if name == "thin second of two":
                     # The search accepts this archive. The reference then refuses its member for another machine.
-                    require("expected x86 ELF" in done.stderr, (request, folders, done.stderr))
+                    require("unsupported ELF machine" in done.stderr, (request, folders, done.stderr))
                     continue
                 files = Path("reads").read_text().replace("\\\n", " ").splitlines()[0].split() if done.returncode == 0 else []
                 ours = {Path(file).absolute() for file in files if "libx" in file or "member" in file}

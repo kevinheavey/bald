@@ -91,8 +91,9 @@ def main():
             refused = run(bald).returncode != 0
             if refused != bool(reason) and reason not in ("large", "narrow"):
                 wrong.append(f"{name}: Bald {'refuses' if refused else 'links'} it")
-            # The Lean linker refuses two records for one code, too, so the claim says nothing about them. It writes no file of 1 GiB here.
-            if not name.startswith("large") and (run(reference).returncode != 0) != (reason == "twice"):
+            # The Lean linker refuses two records for one code and loaded fields that point behind a mergeable section, so the claim says nothing about
+            # them. It writes no file of 1 GiB here.
+            if not name.startswith("large") and (run(reference).returncode != 0) != (reason == "twice" or name == "behind"):
                 wrong.append(f"{name}: unexpected answer of the Lean linker")
     require(not wrong, "\n".join(wrong))
     print(f"{sum(bool(c[0]) for c in CASES.values())} links that Bald may refuse, {sum(not c[0] for c in CASES.values())} near ones that it links")
