@@ -66,6 +66,45 @@ Links that save intermediate files or ask LLVM for reports compile again too.
 See the [Mach-O and PE LTO compatibility notes](compatibility.md#llvm-lto-mach-o-and-pe)
 and the [WebAssembly LTO guide](../crates/bald-wasm/LTO.md) for backend selection.
 
+## Cross-compiling Bald with LTO
+
+The adapter runs inside Bald. For example, to build a linker that runs on
+AArch64 Linux and emits WebAssembly, use an AArch64 shared LLVM SDK with
+the WebAssembly backend. The build machine must be able to run both tools
+below. The target machine needs the matching LLVM runtime.
+
+```sh
+export LLVM_CONFIG_aarch64_unknown_linux_gnu=/opt/cross/bin/aarch64-llvm-config
+export CXX_aarch64_unknown_linux_gnu=/opt/cross/bin/aarch64-linux-gnu-clang++
+export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc
+cargo build --locked -p bald-wasm --target aarch64-unknown-linux-gnu
+```
+
+The paths above are examples. Install the Rust target and configure the
+usual C toolchain for any native dependencies. For a cross-build, Bald
+checks `LLVM_CONFIG_<target>` and `CXX_<target>` first (replace hyphens with
+underscores), then `LLVM_CONFIG` and `CXX` respectively. Both tools must be
+explicit. Each value names one executable.
+
+* Use a host-runnable `llvm-config` or wrapper that reports the target SDK's
+  version, ABI (`--host-target`), headers, libraries and flags. Paths must
+  resolve on the build machine, including any sysroot prefix.
+* Use a C++17 cross compiler or wrapper configured to compile **and link**
+  for that target. For Clang, a wrapper can supply `--target`, `--sysroot`
+  and the appropriate linker.
+
+Cargo checks the file format, architecture, byte order and required exports
+of the target libLTO and helper without executing them. A native build also
+runs the helper's intrinsic lookup test and compares the loaded runtimes.
+On the target, Bald checks the helper version, request ABI and LLVM runtime
+identity when opening the helper.
+
+Bald embeds the helper and omits the cross SDK's libLTO path and the
+automatic SDK rpath. Ensure the target loader can resolve libLLVM, and put
+the matching Clang on the target's `PATH` or pass `--lto-library=PATH`.
+For the `bald-lto-built` tests under a Cargo target runner, set
+`BALD_TEST_LTO_LIBRARY` to the target's libLTO path.
+
 ## Warnings of cached ThinLTO modules
 
 A module that LLVM's ThinLTO cache answers for is not compiled, so it does not

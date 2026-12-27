@@ -30,7 +30,8 @@ Compilers need no Bald-specific LTO flags.
    recorded helper SHA-256. A broken installed backend fails rather than
    falling back to another SDK.
 2. Without a package or an explicit runtime override, the installed libLTO
-   selected during `cargo build` is used. If it is no longer installed,
+   selected during a native `cargo build` is used. For a
+   [cross-build](../../clanker-docs/LTO.md#cross-compiling-bald-with-lto) or a missing build SDK,
    libLTO is found beside Clang on `PATH` (`../lib/libLTO.so`, `../lib/libLTO.dylib`, `LTO.dll` or
    MSYS2's `libLTO.dll`).
 3. LLVM reads bitcode only from its own release or an older one. When the

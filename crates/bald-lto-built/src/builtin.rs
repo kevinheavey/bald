@@ -11,7 +11,7 @@ pub fn library_path() -> PathBuf {
     PathBuf::from(LIBRARY)
 }
 
-/// The LLVM major of the build SDK's libLTO; `None` for a cross build.
+/// The LLVM major of the build SDK's libLTO; `None` when LTO is disabled.
 pub fn library_major() -> Option<u32> {
     VERSION.split('.').next()?.parse().ok()
 }
@@ -32,7 +32,6 @@ pub fn library() -> Option<PathBuf> {
 /// Materialize the helper only for a compatible runtime. LLVM's caller also
 /// verifies that both libraries share the exact same loaded LLVM instance.
 pub fn helper(version: &str) -> Result<Option<PathBuf>> {
-    // A cross build embeds no helper.
     if HELPER.is_empty() || version != format!("LLVM version {VERSION}") {
         return Ok(None);
     }
@@ -141,7 +140,10 @@ mod tests {
         let modified = std::fs::metadata(path).unwrap().modified().unwrap();
         assert_eq!(&materialize(directory.path()).unwrap(), path);
         assert_eq!(std::fs::metadata(path).unwrap().modified().unwrap(), modified);
-        let lto = DynamicLibrary::open(&library().unwrap()).unwrap();
+        let runtime = library()
+            .or_else(|| std::env::var_os("BALD_TEST_LTO_LIBRARY").map(std::path::PathBuf::from))
+            .expect("set BALD_TEST_LTO_LIBRARY to the target libLTO when testing a cross build");
+        let lto = DynamicLibrary::open(&runtime)?;
         let compiled = DynamicLibrary::open(path).unwrap();
         type Identity = unsafe extern "C" fn() -> *const c_char;
         let lto_version = bald_dynamic_library::symbol!(&lto, "lto_get_version", Identity);

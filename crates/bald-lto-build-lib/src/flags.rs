@@ -6,7 +6,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub(crate) fn compiler(program: &OsStr) -> Result<Vec<OsString>> {
+pub(crate) fn compiler(program: &OsStr, cross: bool) -> Result<Vec<OsString>> {
     let program = program.to_owned();
     let query = |args: &[&str]| sdk::query(&program, args);
     let host = query(&["--host-target"])?;
@@ -45,7 +45,10 @@ pub(crate) fn compiler(program: &OsStr) -> Result<Vec<OsString>> {
     // ELF/Mach-O helpers can locate their shared LLVM without PATH. The
     // Windows loader uses the selected SDK's bin directory instead.
     if !windows {
-        flags.extend(["-Xlinker".into(), "-rpath".into(), "-Xlinker".into(), query(&["--libdir"])?.into()]);
+        // The staging SDK's libdir is not a runtime path on the target.
+        if !cross {
+            flags.extend(["-Xlinker".into(), "-rpath".into(), "-Xlinker".into(), query(&["--libdir"])?.into()]);
+        }
         if host.contains("apple") {
             flags.push("-Wl,-headerpad_max_install_names".into());
         }

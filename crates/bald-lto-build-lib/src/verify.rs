@@ -41,24 +41,26 @@ fn symbol(library: &DynamicLibrary, name: &CStr) -> Result<*mut c_void> {
     Ok(address)
 }
 
+pub(crate) const REQUIRED: &[&CStr] = &[
+    c"bald_lto_runtime_identity",
+    c"bald_lto_run_configured",
+    c"bald_lto_inputs_create",
+    c"bald_lto_inputs_destroy",
+    c"bald_lto_inputs_inspect",
+    c"bald_lto_inputs_discard",
+    c"bald_lto_skip_index",
+    c"bald_wasm_metadata_producer",
+    c"bald_wasm_runtime_libcalls",
+    c"bald_wasm_bitcode_symbols",
+];
+
 pub fn check(path: &Path, expected: &str, _sdk_bin: &Path) -> Result<()> {
     #[cfg(windows)]
     let _search = SearchDirectory::add(_sdk_bin)?;
     let library = DynamicLibrary::open(path)?;
     let actual = RuntimeString::HelperVersion.read(&library)?.to_str().context("helper version is not UTF-8")?;
     ensure!(actual == expected, "LLVM helper version {actual} does not match SDK {expected}");
-    for name in [
-        c"bald_lto_runtime_identity",
-        c"bald_lto_run_configured",
-        c"bald_lto_inputs_create",
-        c"bald_lto_inputs_destroy",
-        c"bald_lto_inputs_inspect",
-        c"bald_lto_inputs_discard",
-        c"bald_lto_skip_index",
-        c"bald_wasm_metadata_producer",
-        c"bald_wasm_runtime_libcalls",
-        c"bald_wasm_bitcode_symbols",
-    ] {
+    for &name in REQUIRED {
         symbol(&library, name)?;
     }
     type Lookup = unsafe extern "C" fn(*const c_char, usize) -> u32;

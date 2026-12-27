@@ -178,7 +178,7 @@ fn rejects_conflicting_options_and_reports_missing_tools() {
 }
 
 #[test]
-fn cargo_reports_missing_sdk_with_installation_instructions() {
+fn cargo_sdk_selection_and_diagnostics() {
     let directory = TempDir::new().unwrap();
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Cargo.toml");
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
@@ -186,6 +186,7 @@ fn cargo_reports_missing_sdk_with_installation_instructions() {
         .args([
             "check",
             "--quiet",
+            "--message-format=json",
             "--locked",
             "--offline",
             "-p",
@@ -220,6 +221,70 @@ fn cargo_reports_missing_sdk_with_installation_instructions() {
     for redundant in ["C++17", "CXX to its C++ compiler", "scripts/setup-windows.ps1"] {
         assert!(!error.contains(redundant), "{error}");
     }
+    // Reuse the script Cargo just built, without requiring a second Rust
+    // target or an LLVM installation to exercise the cross-build branch.
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    cross_build(&output.stdout, directory.path());
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn cross_build(messages: &[u8], out: &Path) {
+    let script = String::from_utf8_lossy(messages)
+        .lines()
+        .find_map(|line| {
+            let item: serde_json::Value = serde_json::from_str(line).ok()?;
+            let source = Path::new(item["target"]["src_path"].as_str()?);
+            source.ends_with("bald-lto-built/build.rs").then(|| PathBuf::from(item["filenames"][0].as_str().unwrap()))
+        })
+        .unwrap();
+    let sdk = Sdk::new();
+    let bin = sdk.config.parent().unwrap();
+    let library = bin.parent().unwrap().join("lib/libLTO.so");
+    let mut command = Command::new(script);
+    command
+        .env("OUT_DIR", out)
+        .env("HOST", "x86_64-unknown-linux-gnu")
+        .env("TARGET", "aarch64-unknown-linux-gnu")
+        .env("CARGO_CFG_TARGET_OS", "linux")
+        .env("CARGO_CFG_TARGET_ARCH", "aarch64")
+        .env("CARGO_CFG_TARGET_ENDIAN", "little")
+        .env("LLVM_CONFIG", "wrong-config")
+        .env("CXX", "wrong-cxx")
+        .env("LLVM_CONFIG_aarch64_unknown_linux_gnu", &sdk.config)
+        .env("CXX_aarch64_unknown_linux_gnu", bin.join("clang++"))
+        .env("BALD_MOCK_HOST", "aarch64-unknown-linux-gnu")
+        .env("BALD_MOCK_HELPER", &sdk.helper)
+        .env("BALD_MOCK_ARGS", &sdk.log);
+    let reject = |command: &mut Command, what: &str| {
+        let output = command.output().unwrap();
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success() && error.contains(what) && error.contains("X86_64"), "{error}");
+    };
+    // Change only ELF e_machine. The fixtures must never be loaded.
+    let mut foreign = std::fs::read(&sdk.helper).unwrap();
+    std::fs::write(&library, &foreign).unwrap();
+    reject(&mut command, "target libLTO");
+    foreign[18..20].copy_from_slice(&183_u16.to_le_bytes()); // EM_AARCH64
+    std::fs::write(&library, &foreign).unwrap();
+    reject(&mut command, "target helper");
+    std::fs::write(&sdk.helper, &foreign).unwrap();
+    let directives = success(command.output().unwrap());
+    assert!(directives.contains("cargo:rerun-if-env-changed=LLVM_CONFIG_aarch64_unknown_linux_gnu"));
+    assert!(directives.contains("cargo:rerun-if-env-changed=CXX_aarch64_unknown_linux_gnu"));
+    let installed = out.join("libbald-lto-23.so");
+    assert_eq!(std::fs::read(&installed).unwrap(), foreign);
+    let source = std::fs::read_to_string(out.join("built.rs")).unwrap();
+    assert!(source.contains(r#"const LIBRARY: &str = "";"#), "{source}");
+    assert!(!std::fs::read_to_string(&sdk.log).unwrap().contains("-rpath"));
+
+    sdk.library(Some("missing_symbol"));
+    let mut broken = std::fs::read(&sdk.helper).unwrap();
+    broken[18..20].copy_from_slice(&183_u16.to_le_bytes());
+    std::fs::write(&sdk.helper, broken).unwrap();
+    let output = command.output().unwrap();
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success() && error.contains("bald_wasm_runtime_libcalls"), "{error}");
+    assert_eq!(std::fs::read(&installed).unwrap(), foreign);
 }
 
 /// `cargo check -p bald-lto-built` with only Rust, a C toolchain for build

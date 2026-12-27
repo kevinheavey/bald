@@ -3,6 +3,8 @@
 pub mod allocator;
 pub mod build;
 pub mod bundle;
+#[cfg(feature = "cross")]
+pub mod cross;
 mod flags;
 pub mod options;
 pub mod sdk;

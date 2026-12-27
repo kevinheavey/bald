@@ -15,5 +15,8 @@ bald-lto-build-lib.workspace = true
 [dev-dependencies]
 tempfile.workspace = true
 
+[target.'cfg(all(target_os = "linux", target_arch = "x86_64"))'.dev-dependencies]
+serde_json = "1"
+
 [lints]
 workspace = true

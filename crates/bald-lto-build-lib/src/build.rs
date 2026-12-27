@@ -30,6 +30,23 @@ impl Sdk<'_> {
 }
 
 pub fn helper(options: &Options, verify: impl FnOnce(&Path, &str, &Path) -> Result<()>) -> Result<Built> {
+    helper_for(options, None, verify)
+}
+
+/// Cross compilers are explicitly selected by the caller and already
+/// configured for the target, including any sysroot and linker arguments.
+pub fn helper_for(
+    options: &Options,
+    cross_os: Option<&str>,
+    verify: impl FnOnce(&Path, &str, &Path) -> Result<()>,
+) -> Result<Built> {
+    let os = cross_os.unwrap_or(std::env::consts::OS);
+    let (prefix, suffix) = match cross_os {
+        None => (std::env::consts::DLL_PREFIX, std::env::consts::DLL_SUFFIX),
+        Some("windows") => ("", ".dll"),
+        Some("macos") => ("lib", ".dylib"),
+        Some(_) => ("lib", ".so"),
+    };
     let sdk = Sdk(options);
     let version = sdk.config(&["--version"])?;
     let major: u32 =
@@ -38,16 +55,12 @@ pub fn helper(options: &Options, verify: impl FnOnce(&Path, &str, &Path) -> Resu
         sdk.config(&["--shared-mode", "lto", "all-targets"])? == "shared",
         "the helper must share the LLVM runtime with libLTO; use a shared LLVM SDK"
     );
-    let name = format!("{}bald-lto-{major}{}", std::env::consts::DLL_PREFIX, std::env::consts::DLL_SUFFIX);
+    let name = format!("{prefix}bald-lto-{major}{suffix}");
     let output = match &options.install_dir {
         Some(dir) => dir.join(&name),
-        None => options.output.clone().unwrap_or_else(|| {
-            PathBuf::from(format!(
-                "target/ci-test/{}bald-lto{}",
-                std::env::consts::DLL_PREFIX,
-                std::env::consts::DLL_SUFFIX
-            ))
-        }),
+        None => {
+            options.output.clone().unwrap_or_else(|| PathBuf::from(format!("target/ci-test/{prefix}bald-lto{suffix}")))
+        }
     };
     let output = std::path::absolute(output)?;
     let parent = output.parent().context("helper output has no parent directory")?;
@@ -71,14 +84,14 @@ pub fn helper(options: &Options, verify: impl FnOnce(&Path, &str, &Path) -> Resu
         }
     };
     // llvm-config mixes compile and link flags, so each step takes them all.
-    let flags = crate::flags::compiler(&options.llvm_config)?;
+    let flags = crate::flags::compiler(&options.llvm_config, cross_os.is_some())?;
     let compiler = compiler.as_os_str();
     // Inputs precede the flags: a linker searches llvm-config's libraries
     // (static ones on Alpine) only for symbols that earlier inputs need.
     let base = |inputs: &[std::ffi::OsString]| {
         let mut command = Command::new(compiler);
         command.args(inputs).args(&flags).args(["-std=c++17", "-O2", "-Wno-unused-command-line-argument"]);
-        if !cfg!(windows) {
+        if os != "windows" {
             command.arg("-fPIC");
         }
         command
@@ -97,7 +110,7 @@ pub fn helper(options: &Options, verify: impl FnOnce(&Path, &str, &Path) -> Resu
     })?;
     let inputs: Vec<std::ffi::OsString> = objects.iter().map(|object| crate::flags::path(object).into()).collect();
     let mut command = base(&inputs);
-    if cfg!(target_os = "macos") {
+    if os == "macos" {
         command.arg("-dynamiclib").arg(format!("-Wl,-install_name,@rpath/{name}"));
     } else {
         command.arg("-shared");
