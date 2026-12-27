@@ -27,9 +27,10 @@ fn unmarked_resolver_calls_keep_the_tls_index_and_toc_restore() {
     bald_ok(&lib, &["-shared"], &[&provider]);
     // The second call has no TLS marker. Even with an earlier marked call
     // the resolver needs a two-word tls_index, never an IE offset in r3.
-    for call in
-        ["bcl 20,31,__tls_get_addr\nnop", "std 2,24(1)\nld 12,__tls_get_addr@got(2)\nmtctr 12\nbctrl\nld 2,24(1)"]
-    {
+    for call in [
+        "bcl 20,31,__tls_get_addr\nnop",
+        "std 2,24(1)\n.reloc ., R_PPC64_GOT16_DS, __tls_get_addr\nld 12,0(2)\nmtctr 12\nbctrl\nld 2,24(1)",
+    ] {
         let obj = clang_object(
             &t.path("mixed.s"),
             &format!(
