@@ -46,6 +46,9 @@ checkout() {
 
 charon_tools() {
     retry rustup toolchain install "$toolchain" --no-self-update --profile minimal --component rustc-dev,llvm-tools,rust-src
+    # Cloud builds a fixed checkout. Skip rustc incremental state for edits;
+    # Cargo still checks freshness and reuses unchanged builds on reruns.
+    if $cloud; then export CARGO_INCREMENTAL=0; fi
     # As in CI: an optimized extractor that keeps its assertions.
     CARGO_PROFILE_DEV_OPT_LEVEL=2 CARGO_PROFILE_DEV_DEBUG=0 RUSTUP_TOOLCHAIN=$toolchain \
         cargo build --locked --manifest-path charon/charon/Cargo.toml \
