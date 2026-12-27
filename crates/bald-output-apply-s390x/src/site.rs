@@ -138,6 +138,9 @@ pub fn apply_site(dst: &mut [u8], site: Site<'_, '_>, err: &dyn Fn(&str) -> anyh
     // local must also not be absolute (a PIC image would move it) or an
     // IFUNC (whose slot holds the resolved function).
     let pc_relative_const = rtype == R_390_GOTENT
+        // Despite its name, this field carries the generic --relax setting.
+        && layout.x86_relax
+        && obj.sections[job.section.section().index()].sh_flags & bald_elf_types::SHF_EXECINSTR != 0
         && !interposable
         && match definition {
             Some(Definition::Section(_) | Definition::Common { .. }) => {
