@@ -1113,3 +1113,5 @@ SectionEditsGNU	elf-section-edits	section-class:src/features.rs	self.0 & u16::fr
 QuietNames	elf-lto-diagnostics	src/lib.rs	if names.is_empty()	if !names.is_empty()	[true, false]	[false, true]	DriverQuietLtoCheck	emptyNames
 ReservedSelf	elf-reserved-symbols	src/dynamic.rs	target != dynamic	target == dynamic	true	false	DriverReservedState	self_not_null
 ReservedMachine	elf-reserved-symbols	elf-types:src/lib.rs	pub const EM_X86_64: u16 = 62;	pub const EM_X86_64: u16 = 63;	62	63	DriverReservedState	first_x86
+PostEditGnu	args-types	args-pe-gnu:src/lib.rs	Self::Native | Self::Ld | Self::Mingw | Self::Elf { bfd_semantics: false }	Self::Gnu | Self::Ld | Self::Mingw | Self::Elf { bfd_semantics: false }	some false	some true	DriverPostEditInputs	gnu_projection
+PostEditKind	args-types	args-elf:src/lib.rs	matches!(self, Self::Relocatable)	matches!(self, Self::Executable)	some false	some true	DriverPostEditInputs	final_projection
