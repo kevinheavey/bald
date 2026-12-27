@@ -1865,6 +1865,8 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [DriverProductionFeatures](../verification/aeneas/DriverProductionFeatures.lean) follows symbol features into the ordinary-file premise. [DriverProductionFlags](../verification/aeneas/DriverProductionFlags.lean) checks static GNU locality, and [DriverProductionSlots](../verification/aeneas/DriverProductionSlots.lean) transports PC32 demands through finish and GOT merge. The proofs assume compatible scan columns, collection order and the caller projections.
 
+[DriverResolvedStrong](../verification/aeneas/DriverResolvedStrong.lean) recovers direct strong providers from reached shard walks. [DriverProductionEligibility](../verification/aeneas/DriverProductionEligibility.lean) checks the closed ordinary binding premise, including unused declarations. [DriverProductionDuplicate](../verification/aeneas/DriverProductionDuplicate.lean) traces strict collisions to a conditional bind refusal. [DriverProductionRefusal](../verification/aeneas/DriverProductionRefusal.lean) connects the serial PC32 diagnosis to the reached guard. These require corresponding stage calls, table projections and ordered collection.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
