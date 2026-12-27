@@ -104,3 +104,20 @@ fn generations_distinguish_calls_and_restore_nested_scopes() {
     drop(next);
     assert_eq!(bald_execution::generation(), None);
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn the_creation_mask_is_scoped_to_the_embedded_call() {
+    let Some(mask) = bald_execution::linux_umask() else { return };
+    assert!(mask <= 0o777);
+    assert_eq!(bald_execution::mask(), None);
+    {
+        let _scope = Scope::enter(None).unwrap();
+        assert_eq!(bald_execution::mask(), Some(mask));
+        install(|_| {
+            assert_eq!(bald_execution::mask(), Some(mask));
+        })
+        .unwrap();
+    }
+    assert_eq!(bald_execution::mask(), None);
+}
