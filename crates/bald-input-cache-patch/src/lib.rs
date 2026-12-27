@@ -172,7 +172,7 @@ impl PatchFile {
     }
 
     /// Preserve file selectors and section ids for every changed archive member.
-    fn drifts(&self, matches: impl Fn(&str, &[u8], u64) -> bool) -> bool {
+    pub fn drifts(&self, matches: impl Fn(&str, &[u8], u64) -> bool) -> bool {
         match self.member_drifts.as_deref() {
             Some(members) => members.iter().any(|member| {
                 self.data.get(member.data.clone()).is_none_or(|data| {

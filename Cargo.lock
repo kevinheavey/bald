@@ -3979,6 +3979,7 @@ dependencies = [
  "bald-args-common",
  "bald-args-diagnostics",
  "bald-args-elf",
+ "bald-balanced-partition",
  "bald-chroot",
  "bald-elf-abi",
  "bald-elf-ctf",
@@ -14505,6 +14506,7 @@ version = "3.0.1"
 dependencies = [
  "anyhow",
  "bald-args-macho",
+ "bald-balanced-partition",
  "bald-error",
  "bald-macho-aliases",
  "bald-macho-arm-interwork",

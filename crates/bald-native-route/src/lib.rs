@@ -130,3 +130,35 @@ pub fn lto_process_hint(parsed: &Args<'_>, target: Option<InputFormat>, bitcode_
             path.extension().is_some_and(|extension| extension == "bc")
         })
 }
+
+/// A PGO link updates a persistent .pgd and names it in the instrumented
+/// program. Do not stage the image or reuse the incremental object cache.
+pub fn msvc_profile(parsed: &Args<'_>, target: Option<InputFormat>, argv: &[&str]) -> Result<(), String> {
+    if target != Some(InputFormat::Coff) {
+        return Err("MSVC PGO requires a PE link".into());
+    }
+    let link = parsed.pe.msvc_ltcg.as_deref().ok_or("missing Microsoft LINK path")?;
+    let mut command = std::process::Command::new(link);
+    command.env_remove("LINK").env_remove("_LINK_");
+    // The driver has already expanded response files. Preserve spelling,
+    // argument order and the original working directory for LINK.
+    let args = match argv {
+        ["--flavor" | "-flavor", _, rest @ ..] => rest,
+        [first, rest @ ..] if first.starts_with("--flavor=") => rest,
+        _ => argv,
+    };
+    for arg in args {
+        if arg.starts_with("--msvc-ltcg=") {
+            continue;
+        }
+        if arg.starts_with("--") {
+            return Err(format!("cannot forward {arg} to Microsoft LINK for profile-guided LTCG"));
+        }
+        command.arg(arg);
+    }
+    let status = command.status().map_err(|error| format!("running {}: {error}", link.display()))?;
+    if !status.success() {
+        return Err(format!("profile-guided MSVC link failed ({status})"));
+    }
+    Ok(())
+}

@@ -73,6 +73,11 @@ impl BalancedOrder {
             || matches!(self.compression, Compression::Function | Compression::Both)
     }
 
+    /// Content changes can affect the partition even at fixed section sizes.
+    pub fn uses_content(&self) -> bool {
+        self.startup_compression || self.compression != Compression::None || !self.sections.is_empty()
+    }
+
     pub fn enabled(&self) -> bool {
         self.startup || self.compression != Compression::None || !self.sections.is_empty()
     }

@@ -250,6 +250,9 @@ pub(crate) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         "--warn-dylib-install-name" => macho.warn_dylib_install_name = true,
         "--no-warn-dylib-install-name" => macho.warn_dylib_install_name = false,
         "--print-dylib-search" => macho.print_dylib_search = true,
+        "--tail-merge-strings" | "--no-tail-merge-strings" if joined.is_none() => {
+            macho.tail_merge_strings = name == "--tail-merge-strings";
+        }
         "--deduplicate-strings" => macho.deduplicate_strings = Some(true),
         "--no-deduplicate-strings" => macho.deduplicate_strings = Some(false),
         // How many threads preload inputs: Bald reads them in parallel and

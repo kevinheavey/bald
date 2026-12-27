@@ -463,3 +463,49 @@ fn compression_section_conflicts_and_invalid_priorities_fail_early() {
     let error = String::from_utf8_lossy(&result.stderr);
     assert!(!result.status.success() && error.contains("incompatible with --call-graph-ordering-file"), "{error}");
 }
+
+#[test]
+fn startup_only_patches_fixed_size_code_and_reloads_the_profile() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("fixed.s", ".section .text.a,\"ax\"\n.globl a\na: ret\n.section .text.b,\"ax\"\n.globl b\nb: ret\n.text\n.globl _start\n_start: mov $17,%edi\nmov $60,%eax\nsyscall\n");
+    let trace = |order| format!(":ir\n:temporal_prof_traces\n1\n1\n1\n{order}\n\na\n0\n1\n1\n\nb\n0\n1\n1\n");
+    let profile = t.write("trace", trace("b, a"));
+    let options = ["--no-fork", "--stats", "--bp-startup-sort=function", "--irpgo-profile", profile.to_str().unwrap()];
+    let exe = t.link_ok(&options);
+    assert!(sym_addr(&exe, "b") < sym_addr(&exe, "a"));
+    assert_verdict(&t.link(&options).1, Verdict::Null);
+    let object = t.path("fixed.o");
+    let mut bytes = std::fs::read(&object).unwrap();
+    let offset = bytes.windows(5).position(|s| s == [0xbf, 17, 0, 0, 0]).unwrap();
+    bytes[offset + 1] = 42;
+    std::fs::write(&object, bytes).unwrap();
+    touch_future(&object);
+    assert_verdict(&t.link(&options).1, Verdict::Patch);
+    assert_eq!(run(&exe).status.code(), Some(42));
+    let fresh = t.path("fresh");
+    t.link_ok(&[options[2], options[3], options[4], "-o", fresh.to_str().unwrap()]);
+    assert_eq!(std::fs::read(&exe).unwrap(), std::fs::read(fresh).unwrap());
+    std::fs::write(&profile, trace("a, b")).unwrap();
+    touch_future(&profile);
+    assert_verdict(&t.link(&options).1, Verdict::Full);
+    assert!(sym_addr(&exe, "a") < sym_addr(&exe, "b"));
+}
+
+#[test]
+fn data_compression_can_patch_code_without_repartitioning() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("edit.s", ".text\n.globl _start\n_start: mov $17,%edi\nmov $60,%eax\nsyscall\n.section .rodata.sample,\"a\"\n.globl datum\ndatum: .long 100\n");
+    for option in ["--bp-compression-sort=data", "--bp-compression-sort-section=.rodata.*"] {
+        let opts = ["--no-fork", "--stats", option];
+        let exe = t.link_ok(&opts);
+        let object = t.path("edit.o");
+        let mut bytes = std::fs::read(&object).unwrap();
+        let offset = bytes.windows(5).position(|s| s == [0xbf, 17, 0, 0, 0] || s == [0xbf, 42, 0, 0, 0]).unwrap();
+        bytes[offset + 1] ^= 17 ^ 42;
+        let status = i32::from(bytes[offset + 1]);
+        std::fs::write(&object, bytes).unwrap();
+        touch_future(&object);
+        assert_verdict(&t.link(&opts).1, Verdict::Patch);
+        assert_eq!(run(&exe).status.code(), Some(status));
+    }
+}

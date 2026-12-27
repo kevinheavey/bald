@@ -41,6 +41,7 @@ fn snapshots_hash_derived_and_folded_bytes_and_retain_incremental_member_digests
                 let mut placements = MachoPlacements::new([2]);
                 placements.set(id, Some(Placement { out_sec: OutputSectionId::from_u32(0), offset: 0 }));
                 let mut source = PatchSource {
+                    order_inputs: Vec::new(),
                     objects: vec![object],
                     placements,
                     folds: Default::default(),

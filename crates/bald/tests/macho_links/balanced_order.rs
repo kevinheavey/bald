@@ -158,3 +158,91 @@ fn compression_groups_resolve_globs_before_ordering_by_layout_priority() {
         assert_eq!(names.lines().filter(|name| name.starts_with('_')).collect::<Vec<_>>(), expected);
     }
 }
+
+#[test]
+fn startup_relinks_patch_code_and_repartition_on_trace_change() {
+    use bald_test_support_base::bald_executable;
+    use bald_test_support_verdict::Verdict;
+    use std::ffi::OsStr;
+    let Some(t) = DylibLinks::with_tools() else { return };
+    let profile = t.path("trace");
+    for arch in ARCHES {
+        let source =
+            |n| format!(".text\n.globl _hot_a, _hot_b\n_hot_a: .long {n}\n_hot_b: .long 2\n.subsections_via_symbols\n");
+        let obj = t.cc_named(arch, "startup", &source(1));
+        let output = t.path("test.dylib");
+        let link = |expected| {
+            let args = [
+                "--stats",
+                "--incremental",
+                "-arch",
+                arch,
+                "-platform_version",
+                "macos",
+                "11",
+                "11",
+                "-dylib",
+                "-no_deduplicate",
+                "--bp-startup-sort=function",
+                "--irpgo-profile",
+            ];
+            let mut args = args.iter().map(OsStr::new).collect::<Vec<_>>();
+            args.extend([profile.as_os_str(), obj.as_os_str(), OsStr::new("-o"), output.as_os_str()]);
+            let result = t.run(&bald_executable(), &args, true);
+            let log = String::from_utf8_lossy(&result.stderr);
+            assert!(result.status.success(), "{log}");
+            assert_eq!(Verdict::reported(&log), expected, "{arch}: {log}");
+            Image::read(&output)
+        };
+        fs::write(&profile, trace("hot_b", "hot_a")).unwrap();
+        let before = link(Verdict::Full);
+        assert!(before.value("_hot_b") < before.value("_hot_a"));
+        link(Verdict::Null);
+        t.cc_named(arch, "startup", &source(3));
+        let after = link(Verdict::Patch);
+        assert_eq!(after.u32(after.value("_hot_a")), 3);
+        assert_eq!(after.symbols(), before.symbols());
+        fs::write(&profile, trace("hot_a", "hot_b")).unwrap();
+        let reordered = link(Verdict::Full);
+        assert!(reordered.value("_hot_a") < reordered.value("_hot_b"));
+    }
+}
+
+#[test]
+fn compression_relinks_guard_only_the_selected_sections() {
+    use bald_test_support_base::bald_executable;
+    use bald_test_support_verdict::Verdict;
+    use std::ffi::OsStr;
+    let Some(t) = DylibLinks::with_tools() else { return };
+    let path = t.path("sorted.dylib");
+    for option in ["--bp-compression-sort=data", "--bp-compression-sort-section=__DATA*"] {
+        let link = |code, data, expected| {
+            let obj = t.cc_named("arm64","sample",&format!(".text\n.globl _fun\n_fun: .long {code}\n.data\n.globl _datum\n_datum: .long {data}\n.subsections_via_symbols\n"));
+            let args = [
+                "--stats",
+                "--incremental",
+                "-arch",
+                "arm64",
+                "-dylib",
+                "-no_deduplicate",
+                "-platform_version",
+                "macos",
+                "11",
+                "11",
+                option,
+            ];
+            let mut args = args.iter().map(OsStr::new).collect::<Vec<_>>();
+            args.extend([obj.as_os_str(), OsStr::new("-o"), path.as_os_str()]);
+            let result = t.run(&bald_executable(), &args, true);
+            let log = String::from_utf8_lossy(&result.stderr);
+            assert!(result.status.success(), "{log}");
+            assert_eq!(Verdict::reported(&log), expected, "{option}: {log}");
+            let image = Image::read(&path);
+            assert_eq!(image.u32(image.value("_fun")), code);
+            assert_eq!(image.u32(image.value("_datum")), data);
+        };
+        link(1, 2, Verdict::Full);
+        link(3, 2, Verdict::Patch);
+        link(3, 4, Verdict::Full);
+    }
+}

@@ -82,6 +82,7 @@ mod stub_reexport_reachability;
 mod support;
 mod symbol_list_name_bytes;
 mod syslibroots_obsolete_options_and_clients;
+mod tail_merge;
 mod tbd_and_dylib_loading;
 mod tbd_previous_and_hide_directives;
 mod text_stubs_and_load_commands;

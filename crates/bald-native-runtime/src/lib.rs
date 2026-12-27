@@ -29,10 +29,8 @@ pub fn link(
     if let (Some(frontend), Some(requested)) = (target, invocation.target())
         && frontend != requested
     {
-        return Err(CliFailure::new(bald_error::message(
-            ErrorKind::InvalidInvocation,
-            "isolated linker does not support the requested output format",
-        )));
+        let message = "isolated linker does not support the requested output format";
+        return Err(CliFailure::new(bald_error::message(ErrorKind::InvalidInvocation, message)));
     }
     let target = target.or(invocation.target());
     let _scope = if invocation.is_one_shot() {
@@ -116,6 +114,11 @@ fn run(
         }
     };
     let target = frontend.or_else(|| route::driver_target(&parsed, named_gnu_driver));
+    if parsed.pe.msvc_profile {
+        return route::msvc_profile(&parsed, target, argv)
+            .map(|()| Completion::default())
+            .map_err(|error| CliFailure::categorized(ErrorKind::InvalidInvocation, anyhow::anyhow!(error)));
+    }
     let input_remap = parsed.elf.optimization.input_remap();
     let (detection, elf) =
         route::detect_with_hints(par, &parsed, &parsed.common.inputs, input_remap.as_deref(), target.is_none());
@@ -130,10 +133,8 @@ fn run(
     }
     if target.is_none() && matches!(detection, Detection::Recognized(InputFormat::Wasm)) {
         return backend.wasm(par, argv, invocation, false).unwrap_or_else(|| {
-            Err(CliFailure::categorized(
-                ErrorKind::InvalidInvocation,
-                anyhow::anyhow!("use bald-wasm to link WebAssembly inputs"),
-            ))
+            let error = anyhow::anyhow!("use bald-wasm to link WebAssembly inputs");
+            Err(CliFailure::categorized(ErrorKind::InvalidInvocation, error))
         });
     }
     bald_driver_reports::check_stdout(&parsed)?;
@@ -197,10 +198,8 @@ fn run(
     if let Some(input) =
         existing_output.as_ref().and_then(|output| bald_cache_path_policy::input_named_as_output(&parsed, output))
     {
-        return Err(CliFailure::categorized(
-            ErrorKind::InvalidInvocation,
-            bald_special_output::OutputFile::error(&input),
-        ));
+        let error = bald_special_output::OutputFile::error(&input);
+        return Err(CliFailure::categorized(ErrorKind::InvalidInvocation, error));
     }
     // GNU ld writes through an output's symbolic link to no file (ld.lld and
     // lld-link replace it); a link to a regular file all of them replace.

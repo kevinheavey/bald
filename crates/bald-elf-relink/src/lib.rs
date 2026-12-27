@@ -232,9 +232,7 @@ fn prove<'arg: 'r, 'link: 'r, 'r>(
     retry: &mut Option<bald_fast_relink_cache::retry::ReplaceRetry<'link, 'r>>,
     replaced: &unmoved::Replaced<'_>,
 ) -> FastVerdict {
-    let verdict = if args.elf.optimization.balanced_order.enabled() {
-        cached_null_relink(par, cache, &args.common.inputs, FastRelinkMiss::OrderingInputsChanged).into()
-    } else if args.elf.dynamic.version_exports_section.is_some() {
+    let verdict = if args.elf.dynamic.version_exports_section.is_some() {
         // Discarded .exports bytes determine visibility and version metadata.
         // Reject both byte patches and re-placement when their input changes.
         cached_null_relink(par, cache, &args.common.inputs, FastRelinkMiss::InputProofFailed).into()
@@ -277,9 +275,23 @@ fn declined(args: &LinkArgs<'_, '_>, plan: &FastPatchPlan) -> Option<FastRelinkM
     if unpatched_tables(elf, output) {
         return Some(FastRelinkMiss::PatchProofFailed);
     }
-    // Content and section sizes are inputs to balanced ordering. A patch
-    // preserves yesterday's layout, whereas unchanged inputs can still reuse it.
-    if elf.optimization.balanced_order.enabled() {
+    // Startup partitions use the profile, symbol identities and section
+    // sizes. Only the fixed-layout proof can preserve that order.
+    let order = &elf.optimization.balanced_order;
+    if order.enabled()
+        && (output.resizes()
+            || output.files.iter().any(|file| {
+                file.symbol_sizes_changed
+                    || file.member_drifts.is_some()
+                    || order.uses_content()
+                        && file.drifts(|_, name, flags| {
+                            let code = flags & bald_elf_types::SHF_EXECINSTR != 0;
+                            bald_balanced_partition::sections::content_input(order, code, || {
+                                order.group(name).is_some()
+                            })
+                        })
+            }))
+    {
         return Some(FastRelinkMiss::OrderingInputsChanged);
     }
     if rethreads(elf, output) {

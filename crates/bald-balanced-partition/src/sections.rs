@@ -17,6 +17,14 @@ struct Node<Id> {
     twin: Option<usize>,
 }
 
+/// A section whose bytes may determine its partition. A startup profile
+/// can move code out of a compression group, so check both possibilities.
+pub fn content_input(options: &BalancedOrder, code: bool, named_group: impl FnOnce() -> bool) -> bool {
+    (code && (options.startup_compression || matches!(options.compression, Compression::Function | Compression::Both)))
+        || (!code && matches!(options.compression, Compression::Data | Compression::Both))
+        || (!options.sections.is_empty() && named_group())
+}
+
 fn root(name: &[u8]) -> &[u8] {
     let name = name.strip_suffix(b".Tgm").unwrap_or(name);
     let name = name.windows(6).rposition(|s| s == b".llvm.").map_or(name, |p| &name[..p]);

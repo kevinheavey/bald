@@ -819,8 +819,22 @@ fn link_unique<'link>(
     } else {
         (None, Some(object_names))
     };
-    let patch = section_offsets
-        .map(|offsets| PatchSource::take(&mut objects, &mut placements, &mut folds, offsets, incremental));
+    let patch = section_offsets.map(|offsets| {
+        let mut source = PatchSource::take(&mut objects, &mut placements, &mut folds, offsets, incremental);
+        let order = &opts.args.balanced_order;
+        if order.uses_content() {
+            for (file, object) in source.objects.iter().enumerate() {
+                for (index, section) in object.sections.iter().enumerate() {
+                    if bald_balanced_partition::sections::content_input(order, section.is_code(), || {
+                        order.group(format!("{}{}", section.segname, section.sectname).as_bytes()).is_some()
+                    }) {
+                        source.order_inputs.push(bald_macho_ids::AtomId::from_indices_unchecked(file, index));
+                    }
+                }
+            }
+        }
+        source
+    });
     if opts.retain_link {
         let _retained = ProcessLifetime::new((
             objects,

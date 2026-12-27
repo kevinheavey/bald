@@ -18,6 +18,8 @@ pub struct PatchSource<'link> {
     pub objects: Vec<MachoObject<'link>>,
     pub placements: MachoPlacements,
     pub folds: Folds,
+    /// A change to these bytes can reorder other atoms.
+    pub order_inputs: Vec<AtomId>,
     /// Each output section's file offset, by output section index.
     pub section_offsets: Vec<u64>,
     pub unsigned_hashes: Vec<[u8; 32]>,
@@ -62,6 +64,7 @@ impl<'link> PatchSource<'link> {
             objects: std::mem::take(objects),
             placements: std::mem::replace(placements, MachoPlacements::new([])),
             folds: std::mem::take(folds),
+            order_inputs: Vec::new(),
             section_offsets,
             incremental,
             unsigned_hashes: Vec::new(),
@@ -129,12 +132,13 @@ pub fn record(
             || !archive.as_ptr_range().contains(&object.as_ptr()) && object == data;
         same.then_some(found)
     };
-    let folded: FxHashSet<AtomId> =
+    let mut protected: FxHashSet<AtomId> =
         (linked.folds.iter()).flat_map(|(atom, representative)| [atom, representative]).collect();
+    protected.extend(std::mem::take(&mut linked.order_inputs));
     let member = |name: &str, member: String, data: &[u8], archive: Option<&[u8]>| -> MemberRecord {
         let mut providers = Providers::default();
         let kind = match linked_as(name, data, archive) {
-            Some(Some(index)) => MemberKind::Linked(object_record(index, linked, &folded)),
+            Some(Some(index)) => MemberKind::Linked(object_record(index, linked, &protected)),
             // One input name cannot identify multiple output contributions.
             // Unchanged copies can still null-link; an edit must replan all.
             Some(None) => MemberKind::Linked(ObjectRecord { structure: None, sections: Vec::new() }),
@@ -238,12 +242,12 @@ pub fn selection_digest(name: &str, data: &[u8], mut providers: Option<&mut Prov
     (hash != u64::MAX).then_some(hash)
 }
 
-fn object_record(index: usize, linked: &PatchSource<'_>, folded: &FxHashSet<AtomId>) -> ObjectRecord {
+fn object_record(index: usize, linked: &PatchSource<'_>, protected: &FxHashSet<AtomId>) -> ObjectRecord {
     placed_object_record(&linked.objects[index], |atom_index| {
         let id = AtomId::from_indices_unchecked(index, atom_index);
         let Some(placement) = linked.placements.get(id) else { return AtomPlacement::Unplaced };
         let output = linked.section_offsets.get(placement.out_sec.index()).map(|&base| base + placement.offset);
-        AtomPlacement::at(output, || folded.contains(&id))
+        AtomPlacement::at(output, || protected.contains(&id))
     })
 }
 

@@ -469,9 +469,8 @@ accepts bigobj input and can generate bigobj debug objects per module.
 
 ### Direct backend limits
 
-- MSVC profile-guided generation and optimization are unsupported.
-  Bald diagnoses legacy `/LTCG:PGINSTRUMENT`, `/LTCG:PGOPTIMIZE` and
-  `/LTCG:PGUPDATE` requests and their short forms.
+- The direct C2 backend cannot manage Microsoft's profile database.
+  Use the explicit [LINK profile workflow](#profile-guided-ltcg) for PGO.
 - The compiler ABI is undocumented. A crash inside C2 can terminate the
   Windows CLI. Embedded and Wine links isolate C2 in a worker.
   There is no automatic fallback to LINK.
@@ -521,6 +520,32 @@ temporary image and any temporary PDB are discarded.
 Only an explicit `--msvc-ltcg=<absolute path>` selects Microsoft LINK.
 The option disables Bald's relink cache and uses fresh LINK state on every
 invocation. A link with only ordinary inputs skips LINK.
+
+### Profile-guided LTCG
+
+With `--msvc-ltcg=<absolute path>`, a profile request gives Microsoft
+LINK control of the **entire final link**, including the PE image, PDB
+and profile database. Run both links from the same developer shell
+and directory. For example, in PowerShell with an MSVC developer environment:
+
+```powershell
+cl /nologo /GL /O2 /c main.c
+$link = (Get-Command link.exe).Source
+$flags = @('--flavor','lld-link',"--msvc-ltcg=$link",'/LTCG','/PGD:app.pgd','/OUT:app.exe','main.obj')
+bald-pe @flags /GENPROFILE
+.\app.exe
+bald-pe @flags /USEPROFILE
+```
+
+Run representative workloads on the instrumented image to create
+`.pgc` files. `/FASTGENPROFILE` is also available. Bald passes the expanded
+MSVC arguments in order, including profile suboptions and the legacy
+`/LTCG:PGINSTRUMENT`, `/LTCG:PGOPTIMIZE` and `/LTCG:PGUPDATE` modes and
+their short forms. Their availability depends on the selected toolset.
+Use native LINK paths and options. Bald rejects additional double-dash
+options and `/LTCG:INCREMENTAL`. Profile links bypass the relink cache.
+Without an explicit Microsoft LINK backend, a PGO request reports an
+error. Ordinary `/LTCG` continues to use Bald for image layout.
 
 ### Libraries and debug information
 
