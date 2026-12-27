@@ -237,7 +237,7 @@ bald-dso-selection-policy = { path = "crates/bald-dso-selection-policy", version
 bald-dso-tables = { path = "crates/bald-dso-tables", version = "1.0.0" }
 bald-dwarf-read = { path = "crates/bald-dwarf-read", version = "3.0.0" }
 bald-dwarf-retire = { path = "crates/bald-dwarf-retire", version = "1.1.0" }
-bald-dynamic = { path = "crates/bald-dynamic", version = "12.0.0" }
+bald-dynamic = { path = "crates/bald-dynamic", version = "12.1.0" }
 bald-dynamic-library = { path = "crates/bald-dynamic-library", version = "4.0.0" }
 bald-eh-dynamic = { path = "crates/bald-eh-dynamic", version = "2.0.0" }
 bald-eh-frame = { path = "crates/bald-eh-frame", version = "23.0.0" }
@@ -1529,7 +1529,7 @@ bald-resolve-shards = { path = "crates/bald-resolve-shards", version = "12.0.0" 
 bald-resolve-symver = { path = "crates/bald-resolve-symver", version = "26.0.0" }
 bald-resolve-symver-order = { path = "crates/bald-resolve-symver-order", version = "1.0.0" }
 bald-resolve-tls = { path = "crates/bald-resolve-tls", version = "23.0.0" }
-bald-resolve-types = { path = "crates/bald-resolve-types", version = "27.0.0" }
+bald-resolve-types = { path = "crates/bald-resolve-types", version = "27.1.0" }
 bald-resolve-walk = { path = "crates/bald-resolve-walk", version = "2.0.0" }
 bald-resolve-wrap-metadata = { path = "crates/bald-resolve-wrap-metadata", version = "23.0.0" }
 bald-resolve-wrappers = { path = "crates/bald-resolve-wrappers", version = "25.0.0" }
@@ -1655,7 +1655,7 @@ bald-version-script-exact = { path = "crates/bald-version-script-exact", version
 bald-version-script-lex = { path = "crates/bald-version-script-lex", version = "5.2.0" }
 bald-cache-domain = { path = "crates/bald-cache-domain", version = "1.2.0" }
 bald-resolve-occ = { path = "crates/bald-resolve-occ", version = "27.0.0" }
-bald-resolve-names = { path = "crates/bald-resolve-names", version = "12.0.0" }
+bald-resolve-names = { path = "crates/bald-resolve-names", version = "12.1.0" }
 bald-incremental-slots = { path = "crates/bald-incremental-slots", version = "2.1.0" }
 bald-riscv-eflags = { path = "crates/bald-riscv-eflags", version = "3.0.0" }
 bald-resolve-name-keys = { path = "crates/bald-resolve-name-keys", version = "21.0.0" }
