@@ -714,7 +714,7 @@ fn in_runs<T: Send>(par: &Par, count: usize, scan: impl Fn(std::ops::Range<usize
 /// The parts of all symbols, in order, or the first error. This is the first error of a serial scan.
 fn joined<'link>(parts: Vec<Result<DynsymPart<'link>>>) -> Result<DynsymPart<'link>> {
     let mut parts = parts.into_iter();
-    let Some(first) = parts.next() else { return Ok(DynsymPart::new(0)) };
+    let Some(first) = parts.next() else { return Ok(DynsymPart::new(KeyListBuilder::with_capacity(0))) };
     let mut whole = first?;
     for part in parts {
         whole.append(part?);
@@ -735,8 +735,11 @@ impl<'link> ReadSymbol<'link> for Dynsyms<'_, 'link> {
 }
 
 /// What the symbols in `range` contribute.
-fn scan<'link>(range: std::ops::Range<usize>, symbols: &impl ReadSymbol<'link>) -> Result<DynsymPart<'link>> {
-    let mut part = DynsymPart::new(range.len());
+fn scan<'link>(range: std::ops::Range<usize>, symbols: &Dynsyms<'_, 'link>) -> Result<DynsymPart<'link>> {
+    let versioned = symbols.library.versym.is_some() && !symbols.library.versions.is_empty();
+    let total = symbols.syms.len().saturating_sub(1);
+    let keys = KeyListBuilder::for_run(range.len(), total, symbols.strtab.len(), versioned);
+    let mut part = DynsymPart::new(keys);
     scan_into(range, symbols, &mut part)?;
     Ok(part)
 }
@@ -859,7 +862,7 @@ struct DynsymPart<'link> {
     tls: bool,
 }
 
-impl DynsymPart<'_> {
+impl<'link> DynsymPart<'link> {
     /// Add the part of the symbols behind these.
     fn append(&mut self, later: Self) {
         self.keys.append(later.keys);
@@ -872,9 +875,9 @@ impl DynsymPart<'_> {
         self.tls |= later.tls;
     }
 
-    fn new(symbols: usize) -> Self {
+    fn new(keys: KeyListBuilder<'link>) -> Self {
         DynsymPart {
-            keys: KeyListBuilder::with_capacity(symbols),
+            keys,
             refs: Vec::new(),
             strong_undefs: Vec::new(),
             verneed_names: None,

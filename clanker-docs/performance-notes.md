@@ -4,6 +4,69 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Storage for library names (2026-12-27)
+
+A single scan of a shared library already has the plain names and
+their symbol numbers in the right order. Append the versioned spellings
+and their owners to these two arrays. When splitting a scan, reserve
+only the plain prefix in each run and keep the existing parallel join.
+It places every plain name before any versioned one.
+
+Skip reserving space for versioned names when there is no version table
+or no version definition. Otherwise divide the size of `.dynstr` by the
+number of non-null dynamic symbol slots. Allow 16 bytes for a version
+and round up to 64, 128 or 256 bytes per symbol for the first allocation,
+with at most 256 MiB per run. This is a capacity hint. Longer names
+and versions still grow the buffer. The estimate never determines which
+key or symbol to keep.
+
+- Across the local Linux LLVM 17, 18, 20, 22 and 23 libraries, all 70
+  runs of up to 4,096 symbols exceeded the old 64-byte budget. None
+  exceeded 128. LLVM 23 needed 70.4 to 85.1 bytes per slot, counting
+  only the spellings actually appended.
+- With the Rat caller of `LLVMGetVersion`, adjacent dynamic symbol names
+  in LLVM 23 were over 4 KiB apart 98.6% of the time. Prefetching one
+  or two cache lines 12 or 32 names ahead gave little benefit. A fixed
+  96 bytes helped LLVM but overshot after growing. On a library of
+  40,960 versioned names 244 bytes long, it cost 16% elapsed. Keeping
+  the usual doubling steps cut elapsed time by 22% on that input.
+
+Direct links on the 7950X3D, eight physical cores sharing L3, release
+`bald-elf`, cold process, warm inputs, fresh ext4 output and cache off.
+These are medians in ms for just the storage change in 144 interleaved
+rounds, with no executable version script.
+
+| Input | Mode | Auto before | Auto after | One worker before | One worker after |
+|---|---|---:|---:|---:|---:|
+| Rat with LLVM 23 | LLD | 6.94 | 5.89 | 11.77 | 11.21 |
+| Rat with LLVM 17 | LLD | 6.35 | 5.52 | 11.17 | 9.94 |
+| 500,000 plain exports | LLD | 11.45 | 11.31 | 20.82 | 18.23 |
+| C greeting | LLD | 3.00 | 3.02 | 3.53 | 3.51 |
+| Rat with LLVM 23 | GNU | 20.87 | 19.96 | 28.90 | 28.46 |
+| Rat with LLVM 17 | GNU | 18.93 | 18.20 | 26.65 | 25.75 |
+| 500,000 plain exports | GNU | 13.32 | 13.32 | 22.28 | 19.68 |
+| C greeting | GNU | 4.62 | 4.66 | 5.12 | 5.10 |
+
+LLD mode with LLVM 23 also cut CPU time from 26.28 to 25.14 ms and
+peak RSS from 44.25 to 42.75 MiB. On one worker the 500,000 plain
+exports used 54.25 instead of 63.25 MiB. The small C link cost an
+extra 0.02 to 0.04 ms with automatic workers. The LLD SQLite shell
+link also cost 0.02 ms more. Using separate loops for names and
+owners did not recover that cost. Reusing the arrays for plain names
+alone improved the export test but took longer for versioned libraries
+on one worker.
+In a separate 24-pair check on five large C++ applications, all ten
+elapsed intervals included zero. An apparent 2% CPU increase on Firefox
+disappeared in a repeat with other cores idle. Across 48 more rounds,
+GNU elapsed rose 0.4% and the LLD interval included zero.
+
+For each of 37 name and version length combinations, I ran 64 pairs
+in LLD mode with automatic workers and 64 with one worker. Of the 74
+elapsed intervals, 67 were below zero and seven overlapped zero.
+Both builds agreed on all 296 execution checks in the two modes and
+worker settings, plus 56,000 generated commands covering archive groups,
+symbol versions, aliases, weak symbols and TLS.
+
 ## Versioned library definitions and executable exports (2026-12-27)
 
 With an output version script, LLD mode used to check every missed

@@ -152,13 +152,28 @@ pub struct KeyListBuilder<'link> {
 
 impl<'link> KeyListBuilder<'link> {
     pub fn with_capacity(symbols: usize) -> Self {
+        Self::for_run(symbols, symbols, 0, true)
+    }
+
+    /// One run of a table with `total` symbols after the null symbol.
+    /// Only a whole table needs room to append the versioned keys in place.
+    pub fn for_run(symbols: usize, total: usize, strtab: usize, versioned: bool) -> Self {
+        let versions = if versioned { symbols } else { 0 };
+        let entries = if symbols == total { symbols + versions } else { symbols };
+        // The string table approximates name length. Leave 16 bytes for
+        // the version and round to the same steps as Vec growth.
+        let mean = strtab / total.max(1);
+        let width = match mean {
+            0..48 => 64,
+            48..112 => 128,
+            _ => 256,
+        };
         KeyListBuilder {
-            keys: Vec::with_capacity(2 * symbols),
-            symbols: Vec::with_capacity(2 * symbols),
-            versioned: Vec::with_capacity(symbols),
-            // Room for typical C++ names and version tags; only what is
-            // written is touched.
-            bytes: Vec::with_capacity(64 * symbols),
+            keys: Vec::with_capacity(entries),
+            symbols: Vec::with_capacity(entries),
+            versioned: Vec::with_capacity(versions),
+            // Bound the initial reservation on serial scans of very large libraries.
+            bytes: Vec::with_capacity(versions.min(1 << 20) * width),
             later: Vec::new(),
         }
     }
@@ -199,7 +214,7 @@ impl<'link> KeyListBuilder<'link> {
             lists.push((run.keys, run.symbols, run.versioned));
             bytes.push(storage.retain(run.bytes));
         }
-        let (keys, symbols) = join_runs(par, &lists, |run, start, len| &bytes[run][start..start + len]);
+        let (keys, symbols) = join_runs(par, lists, |run, start, len| &bytes[run][start..start + len]);
         KeyList { keys, symbols, plain }
     }
 }
@@ -208,15 +223,25 @@ impl<'link> KeyListBuilder<'link> {
 /// `spell` gives the versioned key of a run that has this start and length.
 fn join_runs<K: Copy + Send + Sync>(
     par: &Par,
-    runs: &[Run<K>],
+    mut runs: Vec<Run<K>>,
     spell: impl Fn(usize, usize, usize) -> K + Sync,
 ) -> (Vec<K>, Vec<u32>) {
+    // A single run already has the entire prefix and room for the suffix.
+    if runs.len() == 1 {
+        let (mut keys, mut symbols, versioned) = runs.pop().unwrap();
+        assert_eq!(keys.len(), symbols.len());
+        for (start, len, owner) in versioned {
+            keys.push(spell(0, start, len));
+            symbols.push(owner);
+        }
+        return (keys, symbols);
+    }
     let (mut keys, mut symbols) = (Vec::new(), Vec::new());
     // One region for each run's base keys, then one for each run's versioned keys.
     let base = runs.iter().map(|run| (run.0.len(), run.0.len()));
     let versioned = runs.iter().map(|run| (run.2.len(), run.2.len()));
     bald_fill_regions::append_pair(par, (&mut keys, &mut symbols), base.chain(versioned), |index, keys, symbols| {
-        (copy_keys(runs, &spell, index, keys), copy_symbols(runs, index, symbols))
+        (copy_keys(&runs, &spell, index, keys), copy_symbols(&runs, index, symbols))
     });
     (keys, symbols)
 }
@@ -762,8 +787,8 @@ fn joined_runs_follow_each_other() {
     let spell = |run: usize, start: usize, len: usize| 1000 * (run + 1) + 10 * start + len;
     let some = [run(&[1, 2, 3], &[(4, 5, 6)]), run(&[], &[]), run(&[], &[(7, 8, 9), (1, 2, 3)]), run(&[9], &[])];
     bald_test_support_par::par(|par| {
-        for runs in [&some[..0], &some[1..2], &some[..1], &some[2..], &some] {
-            let (keys, symbols) = join_runs(par, runs, spell);
+        for runs in [&some[..0], &some[1..2], &some[..1], &some[2..3], &some[3..], &some[2..], &some] {
+            let (keys, symbols) = join_runs(par, runs.to_vec(), spell);
             let mut wanted: Vec<usize> = runs.iter().flat_map(|run| run.0.iter().copied()).collect();
             let mut owners: Vec<u32> = runs.iter().flat_map(|run| run.1.iter().copied()).collect();
             for (index, run) in runs.iter().enumerate() {
@@ -774,7 +799,7 @@ fn joined_runs_follow_each_other() {
         }
         for symbols in [vec![], vec![1, 2]] {
             let uneven = [(vec![1], symbols, vec![])];
-            let joined = std::panic::AssertUnwindSafe(|| join_runs(par, &uneven, spell));
+            let joined = std::panic::AssertUnwindSafe(|| join_runs(par, uneven.into(), spell));
             assert!(std::panic::catch_unwind(joined).is_err(), "a run needs a symbol for each key");
         }
     });

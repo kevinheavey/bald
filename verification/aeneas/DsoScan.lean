@@ -23,13 +23,13 @@ def Kept (d : Dynsyms (σ := σ)) (part : DynsymPart) : Prop := part.verneed_nam
 /-- The symbols of a range. -/
 def spanned (r : core.ops.range.Range Std.Usize) : List Nat := List.range' r.start.val (r.end.val - r.start.val)
 
-theorem new_ok {n : Std.Usize} {part : DynsymPart} (h : DynsymPart.new n = ok part) :
+theorem new_ok {n total bytes : Std.Usize} {versioned : Bool} {keys : KeyListBuilder} {part : DynsymPart}
+    (made : KeyListBuilder.for_run n total bytes versioned = ok keys) (h : DynsymPart.new keys = ok part) :
     part.keys.Sound ∧ part.keys.names = [] ∧ part.keys.written = [] ∧ part.keys.later.val = [] ∧
       named_refs part.refs = [] ∧ part.verneed_names = none := by
   unfold DynsymPart.new at h
-  peel h with k made
   cases same h
-  unfold KeyListBuilder.with_capacity at made
+  unfold KeyListBuilder.for_run at made
   repeat (replace made := bind_ok.mp made; obtain ⟨_,_,made⟩ := made)
   cases same made
   exact ⟨⟨rfl,fun _ h => by cases h⟩,rfl,rfl,rfl,rfl,rfl⟩
@@ -143,18 +143,21 @@ theorem scan_into_ok (host : Host σ) (joins : Joins σ) (concats : Concats σ) 
 /-- What one run of symbols gives. -/
 theorem scan_ok (host : Host σ) (joins : Joins σ) (concats : Concats σ) {d : Dynsyms (σ := σ)} {l : Lookup} (tables : Matches d l) (syms : l.syms = d.syms)
     (small : d.syms.val.length < 2^32) {range : core.ops.range.Range Std.Usize} (inside : range.end.val ≤ d.syms.val.length)
-    {part : DynsymPart} (run : scan Dynsyms.Insts.Bald_dynamicReadSymbol range d = ok (.Ok part)) :
+    {part : DynsymPart} (run : scan range d = ok (.Ok part)) :
     Collected d l (spanned range) part := by
   unfold scan at run
   simp only [again] at run
+  peel run with versioned _versions
+  peel run with total _count
   peel run with n size
+  peel run with keys alloc
   peel run with empty_ made
   peel run with r into
   obtain ⟨r,p⟩ := r
   peel run with cf branch
   obtain ⟨_,rfl,rfl⟩ | ⟨e,rfl,rfl⟩ := branched.mp branch
   · cases same run
-    obtain ⟨a,b,c,e,f,g⟩ := new_ok made
+    obtain ⟨a,b,c,e,f,g⟩ := new_ok alloc made
     obtain ⟨a',b',c',e',f'⟩ := scan_into_ok host joins concats tables syms small inside a into
     have runs : p.keys.runs = [p.keys.alone] := by
       unfold KeyListBuilder.runs; rw [b',e]
@@ -190,9 +193,11 @@ theorem joined_ok {d : Dynsyms (σ := σ)} {l : Lookup} {parts : alloc.vec.Vec (
   peel run with r next
   obtain ⟨o,rest⟩ := r
   rcases popped next with ⟨rfl,is⟩ | ⟨x,rfl,is⟩
-  · peel run with p made
+  · peel run with keys alloc
+    unfold KeyListBuilder.with_capacity at alloc
+    peel run with p made
     cases same run
-    obtain ⟨a,b,c,e,f,_⟩ := new_ok made
+    obtain ⟨a,b,c,e,f,_⟩ := new_ok alloc made
     change parts.val = [] at is
     rw [is] at each
     cases each
