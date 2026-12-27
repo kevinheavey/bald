@@ -120,20 +120,24 @@ pub fn fold_versions<'link>(
     // Intern only demanded DSO aliases, which can be absent from regular inputs.
     let mut dso_versions: FxHashSet<&[u8]> = FxHashSet::default();
     if !defaults.is_empty() {
-        dso_versions.extend(
-            dsos.iter()
-                .flat_map(|dso| &dso.refs)
-                .filter(|reference| reference.versioned)
-                .map(|reference| reference.name),
-        );
-        dso_versions.extend(
-            needed
-                .iter()
-                .flat_map(|dso| &dso.refs)
-                .filter(|reference| reference.versioned)
-                .map(|reference| reference.name),
-        );
+        let refs = dsos.iter().chain(needed).flat_map(|dso| &dso.refs);
+        dso_versions.extend(refs.filter(|r| r.versioned).map(|r| r.name));
     }
+    // With named version nodes, LLD combines a library definition foo@V
+    // with an explicit foo@@V, even if the script names only another node.
+    // Keep exporting defaults requested by libraries in both personalities.
+    let definitions = (lld_duplicates
+        && !shared
+        && !defaults.is_empty()
+        && version_script.is_some_and(VersionScript::has_named_version))
+    .then(|| {
+        let names = defaults.iter().map(|&(_, name, at, ..)| (&name[..at], &name[at + 2..]));
+        bald_resolve_dso_lookups::VersionDefinitions::new(par, dsos, names)
+    });
+    let demanded = |alias: &[u8]| {
+        !dso_versions.is_empty() && dso_versions.contains(alias)
+            || definitions.as_ref().is_some_and(|definitions| definitions.contains(alias))
+    };
     let mut aliases = Aliases::default();
     // A name has one default version: GNU ld refuses foo@@V1 beside foo@@V2.
     let mut default_of: FxHashMap<&[u8], (&[u8], u8)> = FxHashMap::default();
@@ -160,6 +164,7 @@ pub fn fold_versions<'link>(
         | Definition::DiscardedCommon { .. } => None,
     };
     if !lld_duplicates {
+        default_of.reserve(defaults.len());
         defaults.sort_by_key(|entry| (std::cmp::Reverse(entry.5), order(entry.3)));
     }
     if lld_duplicates && defaults.len() > 1 {
@@ -175,9 +180,9 @@ pub fn fold_versions<'link>(
                 }
             }
         }
-        defaults
-            .sort_by_key(|entry| occurrences.get(&entry.0).copied().map(Precedence::File).or_else(|| order(entry.3)));
+        defaults.sort_by_cached_key(|e| occurrences.get(&e.0).copied().map(Precedence::File).or_else(|| order(e.3)));
         let mut latest: FxHashMap<&[u8], usize> = FxHashMap::default();
+        latest.reserve(defaults.len());
         let mut merged: Vec<Versioned<'link>> = Vec::with_capacity(defaults.len());
         for mut entry in defaults {
             if let Some(&index) = latest.get(&entry.1[..entry.2]) {
@@ -218,6 +223,7 @@ pub fn fold_versions<'link>(
             }
         }
     }
+    let mut versioned = Vec::new();
     // Keep the default spelling for dynamic metadata while satisfying plain and explicit references.
     for (canonical, name, at, mut def, mut value, mut rank) in defaults {
         let plain = lookup_gidx(shards, name_hash_keys, &name[..at]);
@@ -251,8 +257,9 @@ pub fn fold_versions<'link>(
         {
             globals[index.index()].visibility = STV_HIDDEN;
         }
+        // LLD already folded the defaults to one per base name.
         let prior_default = default_of.get(&name[..at]).copied();
-        if !split && prior_default.is_none_or(|(_, prior_rank)| rank > prior_rank) {
+        if !lld_duplicates && !split && prior_default.is_none_or(|(_, prior_rank)| rank > prior_rank) {
             default_of.insert(&name[..at], (name, rank));
         }
         if !split
@@ -272,7 +279,7 @@ pub fn fold_versions<'link>(
                 lld_duplicates,
             );
         }
-        let mut versioned = name.to_vec();
+        name.clone_into(&mut versioned);
         versioned.remove(at);
         let explicit = lookup_gidx(shards, name_hash_keys, &versioned);
         let earlier_weak_winner = prior_default
@@ -298,7 +305,7 @@ pub fn fold_versions<'link>(
             if plain.is_none() {
                 intern_alias(shards, name_hash_keys, &name[..at], canonical);
             }
-            if explicit.is_none() && !dso_versions.is_empty() && dso_versions.contains(versioned.as_slice()) {
+            if explicit.is_none() && demanded(&versioned) {
                 intern_alias(shards, name_hash_keys, &versioned, canonical);
             }
             for index in [plain, explicit].into_iter().flatten() {
@@ -385,7 +392,7 @@ pub fn fold_versions<'link>(
             let found = if alias.len() == at { plain } else { explicit };
             // No object names plain foo, but a shared library may: let foo
             // find foo@@V, as in GNU ld and lld.
-            if found.is_none() && (alias.len() == at || !dso_versions.is_empty() && dso_versions.contains(alias)) {
+            if found.is_none() && (alias.len() == at || demanded(alias)) {
                 intern_alias(shards, name_hash_keys, alias, canonical);
             }
             if let Some(index) = found {

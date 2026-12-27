@@ -1,12 +1,11 @@
-use super::collect;
+use super::{VersionDefinitions, collect};
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_dynamic::{DsoRef, DsoRefKind, SharedObject, export_candidate_names};
 use bald_input_storage::LinkStorage;
 use bald_input_types::GlobalId;
 use bald_par::Mutex;
 
-fn image() -> Vec<u8> {
-    let strings = b"\0first\0second\0";
+fn image(strings: &[u8; 14]) -> Vec<u8> {
     let symbols = (256 + strings.len()).next_multiple_of(8);
     let mut data = vec![0; symbols + 72];
     data[..7].copy_from_slice(b"\x7fELF\x02\x01\x01");
@@ -44,9 +43,40 @@ fn reference(name: &'static [u8], kind: DsoRefKind) -> DsoRef<'static> {
 }
 
 #[test]
+fn default_versions_match_exact_definitions_across_index_and_scan_paths() {
+    let storage = LinkStorage::new();
+    let bytes = image(b"\0foo@V\0foo@VX\0");
+    let dsos: Vec<_> = bald_test_support_par::par(|par| {
+        (0..300)
+            .map(|_| {
+                let mut dso = SharedObject::parse(par, &storage, "lib.so".into(), "lib.so", &bytes, false).unwrap();
+                dso.refs.push(reference(b"bar@V", DsoRefKind::Strong));
+                dso
+            })
+            .collect()
+    });
+    for workers in [1, 4] {
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap();
+        bald_test_support_par::install(&pool, |par| {
+            // Direct probes, more library keys than requests, and more
+            // requests than keys. Both lists can contain duplicates.
+            let names: &[(&[u8], &[u8])] = &[(b"foo", b"V"), (b"bar", b"V"), (b"foo", b"X"), (b"foo", b"VX")];
+            for (libraries, requests) in [(1, 4), (300, 4), (1, 600)] {
+                let defaults = (0..requests).map(|i| names[i % names.len()]);
+                let defs = VersionDefinitions::new(par, &dsos[..libraries], defaults);
+                assert!(defs.contains(b"foo@V"));
+                assert!(defs.contains(b"foo@VX"));
+                assert!(!defs.contains(b"foo@X"));
+                assert!(!defs.contains(b"bar@V"));
+            }
+        });
+    }
+}
+
+#[test]
 fn one_and_two_workers_keep_definition_reference_and_needed_slots() {
     let storage = LinkStorage::new();
-    let bytes = image();
+    let bytes = image(b"\0first\0second\0");
     let mut dsos: Vec<_> = ["first.so", "second.so", "needed.so"]
         .into_iter()
         .map(|name| {

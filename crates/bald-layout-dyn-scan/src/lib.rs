@@ -1,5 +1,4 @@
 mod ifunc_binding;
-mod library_names;
 mod refused;
 use anyhow::Result;
 use bald_elf_types::{Arch, EM_ARM, EM_PPC, EM_SPARCV9, SHT_NOBITS, STT_OBJECT};
@@ -479,11 +478,7 @@ pub fn scan_prepare(
         let found: Vec<Option<GlobalId>> = if !resolution.dso_name_globals.is_empty() {
             resolution.dso_name_globals.clone()
         } else {
-            let lookup = resolution.batch_lookup();
-            let script = version_script.filter(|_| lld_exports);
-            bald_dynamic::map_export_names(par, (dsos, &needed.libraries), |name| {
-                lookup(name).or_else(|| library_names::lookup_declared_version(resolution, name, script?, dsos))
-            })
+            bald_dynamic::map_export_names(par, (dsos, &needed.libraries), resolution.batch_lookup())
         };
         for gidx in found.iter().copied().flatten() {
             consider(gidx);

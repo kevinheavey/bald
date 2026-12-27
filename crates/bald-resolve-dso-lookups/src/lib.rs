@@ -1,9 +1,56 @@
-//! Keep DSO nomination slots in definition/reference order without a temporary
-//! name table when one worker performs all the lookups.
+//! Look up library export candidates in definition and reference order.
+//! Check which default versions of an executable a library can nominate.
 use bald_dynamic::{DsoRefKind, SharedObject};
 use bald_input_types::GlobalId;
 use rayon::prelude::*;
+use rustc_hash::FxHashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
+
+/// Look up `foo@V` library definitions for executable `foo@@V` symbols.
+/// Probe the indexes directly for a few requests, even for large libraries.
+/// For many requests, bound the number of probes by scanning the keys once.
+pub struct VersionDefinitions<'a, 'link> {
+    dsos: &'a [SharedObject<'link>],
+    matches: Option<FxHashSet<&'link [u8]>>,
+}
+
+impl<'a, 'link> VersionDefinitions<'a, 'link> {
+    pub fn new(
+        par: &bald_par::Par,
+        dsos: &'a [SharedObject<'link>],
+        defaults: impl ExactSizeIterator<Item = (&'link [u8], &'link [u8])>,
+    ) -> Self {
+        let probes = defaults.len().saturating_mul(dsos.len());
+        if probes <= 512 {
+            return Self { dsos, matches: None };
+        }
+        let keys = dsos.iter().map(|dso| dso.defs.len()).sum::<usize>();
+        let matches = (probes > keys / 4).then(|| {
+            // For a large key list, store only requested versions. An
+            // unversioned definition cannot answer the single-@ lookup.
+            let wanted = (keys > defaults.len()).then(|| defaults.collect::<FxHashSet<_>>());
+            par.iter(dsos)
+                .flat_map_iter(|dso| dso.defs.keys().copied())
+                .filter(|&key| match &wanted {
+                    None => key.contains(&b'@'),
+                    Some(wanted) => key
+                        .iter()
+                        .position(|&b| b == b'@')
+                        .is_some_and(|at| wanted.contains(&(&key[..at], &key[at + 1..]))),
+                })
+                .collect()
+        });
+        Self { dsos, matches }
+    }
+
+    /// Ask only about the single-@ spelling of a default supplied to `new`.
+    pub fn contains(&self, alias: &[u8]) -> bool {
+        match &self.matches {
+            Some(versions) => versions.contains(alias),
+            None => self.dsos.iter().any(|dso| dso.defs.contains_key(alias)),
+        }
+    }
+}
 
 pub fn collect(
     par: &bald_par::Par,
