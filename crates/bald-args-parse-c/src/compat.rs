@@ -1,9 +1,9 @@
 use super::{Result, bail};
 pub(super) fn handle(arg: &str) -> Result<bool> {
     match arg {
-        "--vs-diagnostics" | "--split-stack-adjust-size" | "--xosegment" => Ok(true),
+        "--vs-diagnostics" => Ok(true),
         // Bald's existing default.
-        "--no-xosegment" | "--s390-pgste" => Ok(true),
+        "--s390-pgste" => Ok(true),
         // GNU m68k's GOT schemes: `target` is `single` on m68k-linux, the
         // one GOT bald builds.
         "--got=single" | "--got=target" => Ok(true),
@@ -44,9 +44,6 @@ fn powerpc_option(arg: &str) -> Result<bool> {
         | "--no-plt-thread-safe"
         | "--stub-group-multi"
         | "--no-stub-group-multi"
-        | "--toc-sort"
-        | "--no-toc-sort"
-        | "--no-multi-toc"
         | "--tls-optimize"
         | "--no-tls-optimize"
         | "--tls-get-addr-optimize"

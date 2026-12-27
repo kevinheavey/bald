@@ -27,6 +27,19 @@ fn single_dash_elf_options_reach_the_same_handlers() {
     }
 }
 
+#[test]
+fn xosegment_is_ignored_by_gnu_and_last_wins_for_lld() {
+    for (first, last, enabled) in [("--no-xosegment", "--xosegment", true), ("--xosegment", "--no-xosegment", false)] {
+        for (driver, expected) in [("ld.bfd", false), ("ld.lld", enabled)] {
+            let ControlFlow::Continue(args) = crate::support::driver(driver, [first, last, "a.o"]).unwrap() else {
+                panic!("unexpected print request")
+            };
+            assert_eq!(args.elf.layout.xosegment, expected, "{driver} {last}");
+            assert_eq!(args.elf.layout.control.xosegment, expected, "{driver} {last}");
+        }
+    }
+}
+
 /// ld.lld keeps the size in an int: LLD 23 refuses 2147483648 and
 /// 4294967295 as negative, takes 4294967296 as 0, and needs a 64-bit number.
 #[test]
