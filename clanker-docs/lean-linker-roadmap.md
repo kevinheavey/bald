@@ -1945,6 +1945,8 @@ The GNU PC32 proofs cover [serial items](../verification/aeneas/DriverPcItems.le
 
 [DriverClassifiedFeeds](../verification/aeneas/DriverClassifiedFeeds.lean) supplies the fourteen per-header decisions for the two PC32 objects. [DriverPcDispatched.dispatched](../verification/aeneas/DriverPcDispatched.lean) follows the borrowed rows through the serial placement path to the merge step. The six ordinary placements include both empty BSS inputs.
 
+[DriverPostPolicy.direct](../verification/aeneas/DriverPostPolicyBridge.lean) checks the normal GNU nonrelocatable policy return, the no-exports route and the lazy-field updates. Parser projections, earlier CTF success and the resolution result remain inputs.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
