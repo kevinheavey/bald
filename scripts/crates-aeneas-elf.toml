@@ -2568,3 +2568,12 @@ opaque = ["crate::validate_gc_roots", "crate::format::validate"]
 arbitrary = true
 cases = "DriverPostPolicyCases"
 modules = { DriverPostPolicy = ["nonrelocatable", "validateFinal", "defaults"] }
+
+[elf-finish-resolution]
+models = { "anyhow.Error" = "arbitrary" }
+roots = ["bald_layout_bin_classify::classify_all"]
+include = ["bald_layout_bin_classify::classify_all", "bald_layout_bin_classify::Walk", "bald_layout_bin_classify::PreClass", "bald_performance_policy::merge::_", "bald_input_types::ObjectFile", "bald_elf_abi::Shdr"]
+parallel = true
+arbitrary = true
+cases = "DriverEarlyClassifyCases"
+modules = { Straight = [], DriverEarlyClassify = ["force_iff", "early", "skip_iff", "bypass", "forcedSection"], DriverEarlyClassifyImpl = ["production", "population", "totals", "classify_exact", "implements_skip", "early_return"], DriverEarlyClassifyControls = ["realize", "boundary"], DriverEarlyClassifyRoutes = ["ordinaryBatch", "ordinaryReads", "classifyCall", "duplicatePrefix", "missingPrefix", "directCall", "duplicate", "missing"], DriverEarlyClassifyConnect = ["installed", "ordinary_return", "ordinary_witness"] }
