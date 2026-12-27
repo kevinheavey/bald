@@ -44,7 +44,8 @@ theorem shape (ranges : Slice Std.Usize) (shards : Std.Usize) :
       (by rw [len]; simp; omega))
     rw [ite_eq_left gt,ite_eq_left big]
     dsimp only
-    rw [sub,bind_ok,core.num.Usize.is_power_of_two,
+    simp only [Keys.bothIndex sub,bind_ok]
+    rw [core.num.Usize.is_power_of_two,
       UScalar.is_power_of_two,eq,len]
     rfl
   · have le : ¬Slice.len ranges > shards := by
