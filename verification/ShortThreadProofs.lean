@@ -95,7 +95,7 @@ theorem pointer_access (h : Alone c β) (s : ThreadAgrees x l β c base file d r
   have here := h.raised read still
   refine ⟨rfl,rfl,?_⟩
   unfold Kept Means
-  simp only [code,formula]
+  rw [code]
   rcases means with gone | same
   · exact .inl gone
   · exact .inr (holds_wrap (number_small image_small here) here (by rw [program_behind]; omega))
@@ -113,7 +113,7 @@ theorem direct_access (h : Alone c β) (s : ThreadAgrees x l β c base file d r 
   have here := h.raised read (h.still good.1.2)
   refine ⟨rfl,rfl,?_⟩
   unfold Kept Means
-  simp only [code,formula]
+  rw [code]
   rcases s.owned good.2 with gone | ⟨same,pointer⟩
   · exact .inl gone
   · refine .inr (holds_signed (number_small image_small here) here (.inr (.inr rfl)) ?_)
@@ -285,7 +285,7 @@ theorem swapped_offset (h : Alone c β) (s : ThreadAgrees x l β c base file d r
     simp only [Change.ofForm,imm,Option.map_some,Option.mem_def,Option.some.injEq] at hg
     subst hg
     unfold Means
-    simp only [formula,Change.ofForm]
+    dsimp only [Change.ofForm]
     rcases s.owned ok with gone | ⟨same,pointer⟩
     · exact .inl gone
     · have read := (lift_number (β := β) ..).trans read
@@ -844,7 +844,7 @@ theorem descriptor_access (h : Alone c β) (s : ThreadAgrees x l β c base file 
       simp only [Change.ofForm,imm,Option.map_some,Option.mem_def,Option.some.injEq] at hg
       subst hg
       unfold Means
-      simp only [formula,Change.ofForm]
+      dsimp only [Change.ofForm]
       have read := (lift_number (β := β) ..).trans read
       refine .inr (holds_signed (number_small image_small read) read (.inr (.inr rfl)) ?_)
       have ⟨this,some_⟩ := only _ rfl
