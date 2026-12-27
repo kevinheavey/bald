@@ -3,16 +3,14 @@ import LoopRounds
 import Straight
 import LiteralText
 
-/-! Unix launch names in the production driver selector. The path and
-UTF-8 conversion calls are external. Neither the spelling nor the
-driver classification is supplied by their contract. -/
+/-! Unix launch names in the production driver selector. UnixName records the
+two library results proved on concrete program names by the controls. -/
 namespace DriverDriverSelect
 open Aeneas Aeneas.Std Result bald_args_types
 open bald_args_spelling bald_args_spelling.program
 set_option maxRecDepth 8192
 set_option maxHeartbeats 4000000
 
-variable {σ : Type} [Foreign σ] [Calls σ]
 
 def bfd := toStr "ld.bfd"
 

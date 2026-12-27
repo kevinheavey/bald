@@ -6,7 +6,6 @@ enums are separate Lean types from those of the args-pe-gnu extraction
 used by DriverProductionCommand.selector. Project by Rust constructor. -/
 namespace DriverDriverSelect
 open Aeneas Aeneas.Std Result
-open bald_args_types (Foreign Calls)
 open bald_args_types.bald_driver_options (Driver ProgramDriver)
 open bald_args_types.bald_args_pe_gnu (ParserDriver Emulation emulation)
 open bald_args_types.bald_args_spelling (names_ld_bfd)
@@ -29,7 +28,7 @@ def projectEmulation : Emulation → bald_args_pe_gnu.Emulation
 
 /-- Exact reached inputs for DriverProductionCommand.selector and its
 flags call, including the original argv at emulation and scan. -/
-theorem selector_inputs {σ : Type} [Foreign σ] [Calls σ] (os : UnixName bfd)
+theorem selector_inputs {σ : Type} [bald_args_types.Foreign σ] (os : UnixName bfd)
     (argv : Slice Str) (defaultPe : Bool) (env : Option Str)
     (ordinary : emulation .Gnu (some bfd.val) argv defaultPe env = ok .Other) :
     ∃ origin em driver named macho,

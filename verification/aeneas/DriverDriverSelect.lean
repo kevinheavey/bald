@@ -4,7 +4,7 @@ namespace DriverDriverSelect
 open Aeneas Aeneas.Std Result bald_args_types
 open bald_args_types.bald_args_spelling bald_args_types.bald_driver_options
 open bald_args_types.bald_args_pe_gnu
-variable {σ : Type} [Foreign σ] [Calls σ]
+variable {σ : Type} [bald_args_types.Foreign σ]
 set_option maxRecDepth 8192
 set_option maxHeartbeats 3000000
 
@@ -52,7 +52,7 @@ theorem routing (program : Option std.ffi.os_str.OsStr) (argv : Slice Str)
       let macho ← ProgramDriver.Insts.CoreCmpPartialEqProgramDriver.eq origin .Macho
       ParserDriver.of driver em named macho) := by rfl
 
-theorem selected (os : UnixName bfd) (argv : Slice Str) (defaultPe : Bool) (env : Option Str)
+theorem selected_bfd (os : UnixName bfd) (argv : Slice Str) (defaultPe : Bool) (env : Option Str)
     (ordinary : emulation .Gnu (some bfd.val) argv defaultPe env = ok .Other) :
     ParserDriver.select (some bfd.val) argv defaultPe env =
       ParserDriver.of .Gnu .Other true false ∧
@@ -69,5 +69,6 @@ theorem selected (os : UnixName bfd) (argv : Slice Str) (defaultPe : Bool) (env 
 #print axioms scan_gnu
 #print axioms not_macho
 #print axioms routing
-#print axioms selected
+alias selected := selected_bfd
+#print axioms selected_bfd
 end DriverDriverSelect
