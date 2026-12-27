@@ -1953,6 +1953,8 @@ The GNU PC32 proofs cover [serial items](../verification/aeneas/DriverPcItems.le
 
 [DriverRefusal.refuses](../verification/DriverRefusal.lean) covers missing references and both duplicate cases under the selected-shard and diagnostic correspondence assumptions. [DriverRefusal.Direct](../verification/DriverRefusalDirect.lean) supplies the direct model and two-object witnesses. Its inputs still require read, offer and row agreement.
 
+[DriverPcLast.onMarked](../verification/aeneas/DriverPcLast.lean) joins the PC32 metadata exit to the returned bin and layout. The witness retains both tables and all six placements. Stable and nightly observations are related by source role under the normal-call assumptions.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
