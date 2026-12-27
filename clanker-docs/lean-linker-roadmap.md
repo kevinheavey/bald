@@ -1833,6 +1833,10 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [DriverDirectKnowsWitness](../verification/DriverDirectKnowsWitness.lean) recovers the ordinary GNU selection report under successful regular selection and nonweak reference owners. The pair is unexcused. Removing the winner for f breaks agreement even when marks and inputs are unchanged. [DriverDecodedRange](../verification/DriverDecodedRange.lean) checks raw RELA links, symbol slots and disjoint PC32 spans across the tables for a selected section. Binding, placement and buffer capacity remain inputs.
 
+[DriverRoutePages](../verification/aeneas/DriverRoutePages.lean) counts permission runs for nonempty allocated PROGBITS with flags 2 or 6. [The handover](../verification/aeneas/DriverRoutePagesPass.lean) tracks an optional separate header LOAD and the writer bounds after successful placement. The proof assumes the stated alignment, reservation, header and site conditions. It does not establish assignment success or the opened output.
+
+[DriverReadIdentity](../verification/aeneas/DriverReadIdentity.lean) recovers indexed shard order from the translated GNU object reader and the recorded group bounds. [The cases](../verification/aeneas/DriverReadIdentityControls.lean) check empty and interleaved shards. Successful standalone reads, field copying and storage lookup remain explicit premises.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
