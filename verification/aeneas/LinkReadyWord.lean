@@ -54,7 +54,8 @@ theorem mark (len : z.words.val.length = span n) (lt : id.val < n)
     exact alloc.vec.Vec.set_val_eq ..
   refine ⟨⟨bits,count⟩,?_,?_,value,?_⟩
   · simp only [InitializedGlobals.impl.mark,pos,bind_ok,alloc.vec.Vec.index_mut_slice_index,
-      alloc.vec.Vec.index_mut_usize,lift,advance]
+      alloc.vec.Vec.index_mut_usize,Keys.bothInc advance]
+    simp only [lift,bind_ok]
     change (do let (v,back) ← z.words.index_mut_usize w
                ok (InitializedGlobals.mk (back (v ||| Keys.flag (id.val%64))) count)) = _
     rw [alloc.vec.Vec.index_mut_usize,call,bind_tc_ok,bind_tc_ok]
