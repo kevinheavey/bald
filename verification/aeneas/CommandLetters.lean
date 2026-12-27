@@ -52,7 +52,7 @@ theorem long_text {arg raw n : String} {v} (h : longName arg = some raw) (parts 
   unfold longName at h
   split at h
   · rename_i two
-    cases h
+    rw [← Option.some.inj h]
     exact .inl (twice_text two)
   split at h
   · cases h
@@ -61,7 +61,7 @@ theorem long_text {arg raw n : String} {v} (h : longName arg = some raw) (parts 
   dsimp only at h
   have text := dashed_text dash.1
   split at h
-  · cases h
+  · rw [← Option.some.inj h] at parts
     have := cut_dash (arg.drop 1).toString
     rw [← text,parts] at this
     dsimp only at this
@@ -70,19 +70,42 @@ theorem long_text {arg raw n : String} {v} (h : longName arg = some raw) (parts 
   split at h
   · cases h
   rename_i a b
-  split at h <;> cases h
-  rw [parts] at a b
-  exact .inr ⟨by simp only [split,Bool.or_eq_false_iff]; exact ⟨by simpa using a,by simpa using b⟩,text⟩
+  split at h
+  · rw [Option.some.inj h] at a b text
+    rw [parts] at a b
+    exact .inr ⟨by simp only [split,Bool.or_eq_false_iff]; exact ⟨by simpa using a,by simpa using b⟩,text⟩
+  · cases h
 
 /-! ## A letter with its value -/
 
+/-- For one-byte characters, taking the first k characters also takes
+exactly the first k bytes. -/
+private theorem take_bytes (cs : List Char) (ascii : ∀ c ∈ cs, c.utf8Size = 1) (k : Nat) :
+    (String.ofList (cs.take k)).toByteArray.data.toList =
+      (String.ofList cs).toByteArray.data.toList.take k := by
+  induction cs generalizing k with
+  | nil => simp
+  | cons c cs ih =>
+    cases k with
+    | zero => simp
+    | succ k =>
+      have one : (String.singleton c).toByteArray.data.toList.length = 1 := by
+        rw [Array.length_toList,ByteArray.size_data,String.size_toByteArray,String.utf8ByteSize_singleton]
+        exact ascii c (by simp)
+      have step := List.take_length_add_append (l₁ := (String.singleton c).toByteArray.data.toList)
+        (l₂ := (String.ofList cs).toByteArray.data.toList) k
+      rw [one,Nat.add_comm] at step
+      rw [List.take_succ_cons,String.ofList_cons,String.ofList_cons,String.toByteArray_append,
+        String.toByteArray_append,ByteArray.toList_data_append,ByteArray.toList_data_append,step,
+        ih (fun a h => ascii a (List.mem_cons_of_mem _ h))]
+
 theorem ascii_prefix : ∀ c ∈ completions, ∀ k ≤ c.toByteArray.data.toList.length,
     (String.ofList (c.toList.take k)).toByteArray.data.toList = c.toByteArray.data.toList.take k := by
-  have all : completions.all (fun c => (List.range (c.toByteArray.data.toList.length+1)).all fun k =>
-      (String.ofList (c.toList.take k)).toByteArray.data.toList == c.toByteArray.data.toList.take k) = true := by decide +kernel
-  intro c m k le
-  have := List.all_eq_true.mp (List.all_eq_true.mp all c m) k (List.mem_range.mpr (by omega))
-  exact beq_iff_eq.mp this
+  have check : completions.all (fun w => w.toList.all (fun c => c.utf8Size == 1)) = true := by
+    decide +kernel
+  intro w m k _
+  have ascii := List.all_eq_true.mp (List.all_eq_true.mp check w m)
+  simpa only [String.ofList_toList] using take_bytes w.toList (fun c h => beq_iff_eq.mp (ascii c h)) k
 
 theorem starts_text {p c : String} (m : c ∈ completions) (h : starts p c = true) : c.startsWith p = true := by
   unfold starts at h
@@ -104,7 +127,11 @@ theorem foreign_seen : ∀ w ∈ foreign, let n := (w.drop 1).toString
       (n.toList.head?).any ("euhmTfbo".toList.contains ·) = true ∧ abbreviated.any (·.startsWith n) = true := by decide +kernel
 theorem completions_seen : ∀ w ∈ completions, w = "-" ++ (w.drop 1).toString ∧ abbreviated.contains (w.drop 1).toString = true ∧
     ((w.drop 1).toString.toList.head?).any ("euhmTfbo".toList.contains ·) = true := by decide +kernel
-theorem foreign_dash : ∀ w ∈ foreign, w = "-" ++ (w.drop 1).toString := by decide +kernel
+
+theorem foreign_dash : ∀ w ∈ foreign, w = "-" ++ (w.drop 1).toString := by
+  have check : foreign.all (·.startsWith "-") = true := by decide +kernel
+  exact fun w mem => dashed_text (List.all_eq_true.mp check w mem)
+
 theorem library_seen : ∀ w ∈ ["-library","-library-path","-large-address-aware"], w = "-" ++ (w.drop 1).toString ∧ misread.contains (w.drop 1).toString = true := by
   decide +kernel
 
