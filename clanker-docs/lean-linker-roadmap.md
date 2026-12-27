@@ -1873,6 +1873,8 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [MaterializeExtract](../verification/aeneas/MaterializeExtract.lean) checks the actual direct-object arm and no-LTO loop. It preserves the whole input object and origin in order, including duplicate occurrences, and produces no IR indices. The extracted LTO helper stays external. [The controls](../verification/aeneas/MaterializeExtractCases.lean) cover the direct path. Parallel scheduling and the connection to live caller selection remain open.
 
+[DriverReadJoin](../verification/aeneas/DriverReadJoin.lean) derives ordered GNU reads from the reference interpretation and carries the same parsed files through origin stamping, indexed RELA lookup and live traversal. [The snapshots](../verification/aeneas/DriverReadJoinSnapshots.lean) cover success, missing and duplicate cases. The caller still supplies the ordinary input restrictions, validation, storage and matching live mask.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
