@@ -2487,3 +2487,11 @@ modules = { Straight = [], FirstPass = ["identity_reads", "enter_reads", "origin
 "core.sync.atomic.AtomicU64Align8U64.new" = "fun v => ok (v, id)"
 "core.sync.atomic.AtomicU64Align8U64.store" = "fun _ _ _ => ok ()"
 "ShardSymbols.prefetch" = "fun _ _ => ok ()"
+
+# File predicate and live types for the ULLBC paths in DriverSectionEditsState.
+[elf-section-edits]
+roots = ["bald_section_class::features::SectionFeatures::has_excluded", "bald_input_types::ObjectFile", "bald_resolve_types::Resolution"]
+include = ["bald_resolve_types::Resolution", "bald_resolve_types::Global", "bald_input_types::ObjectFile", "bald_section_class::features::SectionFeatures", "bald_section_class::features::_::has_excluded", "bald_section_class::features::GNU", "bald_section_class::features::LLD"]
+arbitrary = true
+cases = "DriverSectionEditsStateCases"
+modules = { DriverSectionEditsStateFeatures = ["gnu_bit", "clear_iff"] }
