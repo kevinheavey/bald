@@ -17,16 +17,19 @@ rustc -vV | grep -Fx "host: $host"
 cargo test --locked --target "$target" -p bald-lto-built --features lto
 cargo build --locked --target "$target" -p bald-wasm --bin bald-wasm
 
-runner=()
+# Bash 3.2 on macOS treats an empty array as unbound under set -u.
+linker=("target/$target/debug/bald-wasm")
 if [[ $platform == unknown-linux-gnu ]]; then
-    runner=("$CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUNNER")
+    linker=("$CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUNNER" "${linker[@]}")
 fi
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+# Even an early shell exit with status zero must fail the job.
+complete=false
+trap 'rm -rf "$work"; if [[ $complete != true ]]; then exit 1; fi' EXIT
 for mode in full thin; do
     echo 'int sum(int a, int b) { return a + b; }' |
         "$clang" --target=wasm32 -x c -flto="$mode" -c -o "$work/$mode.o" -
-    "${runner[@]}" "target/$target/debug/bald-wasm" --verbose --no-entry --export=sum --threads=1 \
+    "${linker[@]}" --verbose --no-entry --export=sum --threads=1 \
         --lto-library="$BALD_TEST_LTO_LIBRARY" "$work/$mode.o" -o "$work/$mode.wasm"
     node -e '
         const bytes = require("node:fs").readFileSync(process.argv[1]);
@@ -35,3 +38,4 @@ for mode in full thin; do
         console.log(process.argv[1], "passed");
     ' "$work/$mode.wasm"
 done
+complete=true
