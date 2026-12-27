@@ -294,6 +294,15 @@ impl LazyTable {
         }
         self.probe(hash, name_confirm(keys, name), name.len()).map(EntryRef::new)
     }
+    /// A name longer than this cannot match an entry. Only scan the
+    /// shards (including version aliases) for a much larger batch of
+    /// lookups. The cost of iterating a hash table follows its capacity.
+    pub fn batch_name_limit(&self, lookups: usize) -> usize {
+        if lookups < 8192 || self.shards.iter().map(|shard| shard.capacity()).sum::<usize>() > lookups / 16 {
+            return usize::MAX;
+        }
+        self.shards.iter().flat_map(|shard| shard.iter()).map(|entry| entry.name_len as usize).max().unwrap_or(0)
+    }
     pub fn skip_backward(&mut self) {
         self.order.skip_backward();
     }
@@ -798,6 +807,25 @@ mod tests {
         }
     }
     #[test]
+    fn library_names_as_long_as_the_longest_archive_entry_still_match() {
+        let context = bald_input_name::NameHashContext::default();
+        let keys = context.keys();
+        let long = [b'z'; 129];
+        let syms = [LazySym::StrongDef(b"x"), LazySym::Def(&long)];
+        let meta = metadata(keys, &syms);
+        let files = [Input { syms: &syms, meta: &meta, name: "lib.a(m)", rank: 0 }];
+        let rows = [(&meta[..], meta.len())];
+        let table = bald_test_support_par::par(|par| {
+            build_table::<_, true, false>(par, keys, &files, &rows, meta.len(), 4, ScanOrder::new(&files), None)
+        });
+        assert_eq!(table.batch_name_limit(8191), usize::MAX);
+        let limit = table.batch_name_limit(8192);
+        assert_eq!(limit, long.len());
+        assert!(table.entry_by_name(keys, &long).is_some());
+        assert!(table.entry_by_name(keys, &[b'z'; 130]).is_none());
+    }
+
+    #[test]
     fn probe_checks_shard_and_length_even_with_one_bloom_bit() {
         use bald_resolve_names::KeyProbe;
         let keys = bald_input_name::NameHashContext::default();
@@ -853,6 +881,9 @@ mod tests {
                 .iter()
                 .flat_map(|n| [n.clone(), n.replace("@@", "@"), n.split('@').next().unwrap().to_owned()])
                 .collect();
+            // Reading all the shards would cost too much for the shorter batch.
+            assert_eq!(table.batch_name_limit(8192), usize::MAX);
+            assert_eq!(table.batch_name_limit(1 << 20), aliases.iter().map(String::len).max().unwrap());
             let mut keys_seen = std::collections::HashSet::new();
             let ids: Vec<_> = aliases
                 .iter()

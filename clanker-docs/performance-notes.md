@@ -4,6 +4,46 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Ruling out long shared definitions before archive lookup (2026-12-27)
+
+A small archive and a large shared library can cost more to resolve
+together than their overlap suggests. On the Rat object calling LLVM 23
+in LLD mode, Bald looked for 116,486 names among 669 lazy entries.
+None matched. The longest archive key was 36 bytes, including aliases.
+Checking that bound leaves 17,678 names to hash. Tracking every length
+would have ruled out just one more name.
+
+For a batch of at least 8,192 keys, find the longest name in the
+finished archive table if its capacity is at most 1/16 of the batch.
+That bounds the cost of walking sparsely populated shards. The ordinary
+lookup already requires equal lengths. The bound never discards a hit
+and preserves the order of the remaining keys. It adds no field to
+archive entries and the small cases skip the scan.
+
+On the same host as the embedded tests below, these are medians in ms
+over 384 paired uncached calls, restarting after 16 pairs and alternating
+which process starts first. Each link writes a fresh output.
+
+| Rat calling LLVM 23 | CPUs 0–7 | CPUs 0–31 |
+|---|---:|---:|
+| One worker | 5.241 → 5.011 | 5.340 → 5.133 |
+| Automatic | 2.842 → 2.780 | 3.806 → 3.745 |
+
+With the two-worker ceiling the direction changed between runs on
+both CPU sets. A repeat with 1,536 pairs saved 2.3% on CPUs 0–7 and
+lost 3.0% on CPUs 0–31. Two byte-identical builds differed by 0.9%
+and 1.9% respectively. For the standalone LLD driver on CPUs 0–7 with
+one worker the same input went from 10.858 to 10.615 ms over 120 pairs,
+with 2.3% less CPU time. The five LLVM versions (17, 18, 20, 22 and 23)
+saved 1.4–2.9% elapsed in that setup. Automatic standalone timing and
+GNU mode were less conclusive.
+
+A separate check varied the number of definitions around the threshold,
+the longest matching name, version aliases, archive order and
+`--as-needed`. Across both driver modes and one and four workers, all
+720 successful links matched in bytes and execution. Another 288 invalid
+inputs gave the same first diagnostic.
+
 ## Reading the host's file creation mask (2026-12-27)
 
 A running compiler can change its mask between calls, even if the

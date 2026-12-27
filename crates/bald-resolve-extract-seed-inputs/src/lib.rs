@@ -548,10 +548,13 @@ pub fn collect_dso_definitions<'link, 'table>(
     // symbol, the rest only raise states).
     let symbols = dso.defs.key_count();
     if symbols > 0 {
+        let limit = lazy.batch_name_limit(symbols);
         let probe = |range: std::ops::Range<usize>| {
             let mut hits = Vec::new();
             dso.defs.for_each_key(range, |key, index| {
-                if let Some(target) = lazy.entry_by_name(name_hash_keys, key) {
+                if key.len() <= limit
+                    && let Some(target) = lazy.entry_by_name(name_hash_keys, key)
+                {
                     hits.push((target, key, index));
                 }
             });
