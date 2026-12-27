@@ -279,20 +279,42 @@ theorem lit_eq {w n : String} (small : w.toByteArray.size ≤ 64) (small' : n.to
 def alone (w : String) : Bool := w.toByteArray.size ≤ 64 && early (lit w) &&
   !(separate ++ bases ++ askers ++ requests.map (·.1)).contains w
 
+private theorem misses_lit {w : String} (small : w.toByteArray.size ≤ 64) {l : List String}
+    (far : w ∉ l) (part : ∀ n ∈ l, n.toByteArray.size ≤ 64) : l.any (lit w = lit ·) = false := by
+  simp only [List.any_eq_false,decide_eq_true_eq]
+  intro n m e
+  exact far ((lit_eq small (part n m)).mp e ▸ m)
+
+private theorem quiet_of {w : String} (small : w.toByteArray.size ≤ 64) (far : w ∉ separate ++ bases) :
+    quiet (lit w) = true := by
+  simp only [List.mem_append,not_or] at far
+  rw [quiet,misses_lit small far.1 (by decide +kernel),misses_lit small far.2 (by decide +kernel)]
+  rfl
+
+private theorem request_facts : ∀ r ∈ requests, early (lit r.1) = true ∧ quiet (lit r.1) = true := by
+  have h : ∀ r ∈ requests, early (lit r.1) = true ∧ r.1 ∉ separate ++ bases := by decide +kernel
+  exact fun r m => ⟨(h r m).1,quiet_of (short_requests r m) (h r m).2⟩
+
+private theorem asker_facts : ∀ w ∈ askers, early (lit w) = true ∧ quiet (lit w) = true ∧ w.toByteArray.size ≤ 64 ∧
+    (!requests.any (lit w = lit ·.1)) = true := by
+  have h : ∀ w ∈ askers, early (lit w) = true ∧ w.toByteArray.size ≤ 64 ∧ w ∉ separate ++ bases ∧
+      w ∉ requests.map (·.1) := by decide +kernel
+  intro w m
+  obtain ⟨first,small,far,free⟩ := h w m
+  refine ⟨first,quiet_of small far,small,?_⟩
+  have no := misses_lit small free (by simpa using short_requests)
+  simpa [List.any_map,Function.comp_def] using no
+
 theorem whole_of {w : String} (h : alone w = true) : reaches (lit w) = true := by
   simp only [alone,Bool.and_eq_true,decide_eq_true_eq,Bool.not_eq_true',List.contains_eq_mem,
     decide_eq_false_iff_not,List.mem_append,not_or] at h
   obtain ⟨⟨small,first⟩,⟨⟨n1,n2⟩,n3⟩,n4⟩ := h
   have short : ∀ n ∈ separate ++ bases ++ askers ++ requests.map (·.1), n.toByteArray.size ≤ 64 := by decide +kernel
-  have no {l : List String} (far : w ∉ l) (part : ∀ n ∈ l, n.toByteArray.size ≤ 64) : l.any (lit w = lit ·) = false := by
-    simp only [List.any_eq_false,decide_eq_true_eq]
-    intro n m e
-    exact far ((lit_eq small (part n m)).mp e ▸ m)
   simp only [List.forall_mem_append] at short
   obtain ⟨⟨⟨s1,s2⟩,s3⟩,s4⟩ := short
-  have r := no n4 s4
+  have r := misses_lit small n4 s4
   rw [List.any_map] at r
-  simp only [reaches,quiet,calm,first,no n1 s1,no n2 s2,no n3 s3]
+  simp only [reaches,quiet,calm,first,misses_lit small n1 s1,misses_lit small n2 s2,misses_lit small n3 s3]
   simpa [Function.comp_def] using r
 
 theorem whole_words : (∀ r ∈ scopes, reaches (lit r.1) = true) ∧ (∀ r ∈ sections, reaches (lit r.1) = true) ∧
@@ -1019,9 +1041,15 @@ theorem word_glued {a : Str} {next : Option Str} {b b' : Bald σ} (free : readin
     stepping a next b = ok (packed 1#usize b') := (word_split free single h).trans (after_ok g rfl)
 
 theorem plain_names : (∀ n ∈ tableWords, n.toList.contains '=' = false) ∧ ∀ r ∈ doubles, r.1.toList.contains '=' = false := by
-  constructor
-  · exact fun n m => by simpa using List.all_eq_true.mp (show tableWords.all (fun n => !n.toList.contains '=') = true by decide +kernel) n m
-  · decide +kernel
+  have plain {w : String} (h : (!w.toByteArray.data.toList.contains 61) = true) : w.toList.contains '=' = false := by
+    simp only [Bool.not_eq_true',List.contains_eq_mem,decide_eq_false_iff_not] at *
+    intro e
+    apply h
+    rw [← String.ofList_toList (s := w),CommandArchives.encoded_text,List.mem_flatMap]
+    exact ⟨'=',e,by decide +kernel⟩
+  have a : tableWords.all (fun n => !n.toByteArray.data.toList.contains 61) = true := by decide +kernel
+  have b : doubles.all (fun r => !r.1.toByteArray.data.toList.contains 61) = true := by decide +kernel
+  exact ⟨fun _ m => plain (List.all_eq_true.mp a _ m),fun _ m => plain (List.all_eq_true.mp b _ m)⟩
 
 theorem equal_free (w x : String) : (w ++ "=" ++ x) ∉ tableWords ∧ (w ++ "=" ++ x) ∉ doubles.map (·.1) := by
   have has : (w ++ "=" ++ x).toList.contains '=' = true := by simp
@@ -1032,8 +1060,7 @@ theorem equal_free (w x : String) : (w ++ "=" ++ x) ∉ tableWords ∧ (w ++ "="
 
 /-- Bald's table has these rows. -/
 theorem in_table {d w : String} (row : dashes.lookup d = some w) : doubles.lookup d = some w := by
-  have all : ∀ r ∈ dashes, doubles.lookup r.1 = some r.2 := by decide +kernel
-  exact all _ (lookup_mem row)
+  exact List.IsPrefix.lookup_eq_some (List.prefix_append ..) row
 
 theorem short_doubles : ∀ r ∈ doubles, r.1.toByteArray.size ≤ U32.max := by
   have : ∀ r ∈ doubles, r.1.toByteArray.size ≤ 64 := by decide +kernel
@@ -1204,10 +1231,29 @@ theorem glue_target {a : Str} {w : String} {target} (row : targets.lookup w = so
   rw [split,letter_]
   simp only [after_,Option.map_some,named_double (w := "-m") (by decide +kernel),own]
 
+-- Only compare names in the same bucket. A second dash separates most
+-- alternative spellings from the long names they stand for.
+private def secondDash (w : String) : Bool := w.toByteArray.data.toList[1]? == some 45
+
+private theorem separated {xs ys : List String}
+    (one : (xs.filter (!secondDash ·)).all (fun x => !(ys.filter (!secondDash ·)).contains x) = true)
+    (two : (xs.filter secondDash).all (fun x => !(ys.filter secondDash).contains x) = true) :
+    ∀ x ∈ xs, x ∉ ys := by
+  have no {l r : List String} (h : l.all (fun x => !r.contains x) = true) {x} (m : x ∈ l) (n : x ∈ r) : False := by
+    have := List.all_eq_true.mp h x m
+    simp [n] at this
+  intro x m n
+  cases e : secondDash x
+  · exact no one (List.mem_filter.mpr ⟨m,by simp [e]⟩) (List.mem_filter.mpr ⟨n,by simp [e]⟩)
+  · exact no two (List.mem_filter.mpr ⟨m,e⟩) (List.mem_filter.mpr ⟨n,e⟩)
+
 set_option maxHeartbeats 1000000 in
 theorem double_facts : (∀ r ∈ doubles, early (lit r.1) = true) ∧ (∀ r ∈ doubles, r.1.toByteArray.size ≤ 64 ∧ r.2.toByteArray.size ≤ 64) ∧
     (∀ r ∈ doubles, doubles.lookup r.2 = none) ∧ (∀ r ∈ doubles, r.1 ∉ tableWords) ∧ (∀ r ∈ doubles, split (lit r.2) = none) ∧ ∀ r ∈ doubles, lit r.2 ≠ lit "--" := by
-  refine ⟨?_,?_,?_,?_,?_,?_⟩ <;> decide +kernel
+  have disjoint : ∀ w ∈ doubles.map (·.1), w ∉ tableWords := separated (by decide +kernel) (by decide +kernel)
+  have once_ : ∀ w ∈ doubles.map (·.2), w ∉ doubles.map (·.1) := separated (by decide +kernel) (by decide +kernel)
+  refine ⟨?_,?_,fun _ m => lookup_none (once_ _ (List.mem_map_of_mem m)),
+    fun _ m => disjoint _ (List.mem_map_of_mem m),?_,?_⟩ <;> decide +kernel
 
 theorem word_double {d w : String} (row : doubles.lookup d = some w) {next : Option Str} {b : Bald σ} {s : State} (c : Carries s b)
     {b1 : Bald σ} {n : Std.Usize} (one : stepping (lit w) next b = ok (packed n b1)) :
@@ -1305,6 +1351,24 @@ theorem option_word {α : Type} {rows : List (String × α)} (small : ∀ r ∈ 
   rw [known (small _ m) t]
   exact all _ m
 
+private theorem attached_facts {w : String} (row : w ∈ CommandTables.attached) :
+    (lit w ≠ lit "-m" ∧ lit w ≠ lit "-z") ∧ (!choices.any (lit w = lit ·.1) && !bases.any (lit w = lit ·)) = true ∧
+    (!askers.any (lit w = lit ·)) = true ∧ (CommandTables.attached.any fun n => lit w = lit n) = true := by
+  have all : ∀ n ∈ CommandTables.attached, n.toByteArray.size ≤ 64 ∧ n ≠ "-m" ∧ n ≠ "-z" ∧
+      n ∉ choices.map (·.1) ∧ n ∉ bases ∧ n ∉ askers := by decide +kernel
+  obtain ⟨small,m,z,free,base,ask⟩ := all w row
+  have miss := misses_lit small free (by
+    simp only [List.forall_mem_map]
+    exact fun r h => (short_choices r h).1)
+  rw [List.any_map] at miss
+  refine ⟨⟨mt (lit_eq small (by decide +kernel)).mp m,mt (lit_eq small (by decide +kernel)).mp z⟩,?_,?_,?_⟩
+  · simp only [Function.comp_def] at miss
+    rw [miss,misses_lit small base (by decide +kernel)]
+    rfl
+  · rw [misses_lit small ask (by decide +kernel)]
+    rfl
+  · exact List.any_eq_true.mpr ⟨w,row,by simp⟩
+
 /-- Facts about each long name that can have its value after `=`. -/
 theorem glue_facts :
     (∀ w ∈ ["--undefined","--output","--entry","--library-path","--library","--dynamic-linker","-dynamic-linker"], pairing w = true ∧
@@ -1321,7 +1385,16 @@ theorem glue_facts :
     ∀ w ∈ joining, pairing w = true ∧ (w.toByteArray.size ≤ 64 ∧ (tabled w).toByteArray.size ≤ 64) ∧ tabled w = w ∧ (lit w ≠ lit "-m" ∧ lit w ≠ lit "-z") ∧
       (!choices.any (lit w = lit ·.1) && !bases.any (lit w = lit ·)) = true ∧ (!askers.any (lit w = lit ·)) = true ∧
       (CommandTables.attached.any fun n => lit w = lit n) = true := by
-  refine ⟨?_,?_,?_,?_,?_,?_⟩ <;> decide +kernel
+  have joined : ∀ w ∈ joining, pairing w = true ∧ (w.toByteArray.size ≤ 64 ∧ (tabled w).toByteArray.size ≤ 64) ∧ tabled w = w ∧
+      (lit w ≠ lit "-m" ∧ lit w ≠ lit "-z") ∧ (!choices.any (lit w = lit ·.1) && !bases.any (lit w = lit ·)) = true ∧
+      (!askers.any (lit w = lit ·)) = true ∧ (CommandTables.attached.any fun n => lit w = lit n) = true := by
+    have h : ∀ w ∈ joining, pairing w = true ∧ w.toByteArray.size ≤ 64 ∧ tabled w = w := by decide +kernel
+    intro w m
+    obtain ⟨pair,small,same⟩ := h w m
+    exact ⟨pair,⟨small,by rw [same]; exact small⟩,same,attached_facts (List.mem_append_left _ m)⟩
+  have sub : ∀ w ∈ ["--undefined","--output","--entry","--library-path","--library","--dynamic-linker","-dynamic-linker"],
+      w ∈ joining := by decide +kernel
+  refine ⟨fun w m => joined w (sub w m),?_,?_,?_,?_,joined⟩ <;> decide +kernel
 
 theorem pair_facts : ∀ r ∈ dashes, aliases.lookup r.1 = none → pairs r.2 = true → pairing r.1 = true ∧
     (r.1.toByteArray.size ≤ 64 ∧ (tabled r.1).toByteArray.size ≤ 64) ∧ pairing r.2 = true ∧
@@ -1616,11 +1689,10 @@ theorem runs {raw words : List String} (spelled : Spelled raw words) : ∀ {args
     obtain rfl := CommandRequests.demanded_ok want
     obtain ⟨input,common,layout,link,dynamic,optimization,made,same,room⟩ := CommandRequests.set_request _ (noted_carries h n) (r.less (Nat.le_add_right _ 0))
     obtain ⟨b',run,rest⟩ := ih texts e same room
-    have facts : ∀ r ∈ requests, early (lit r.1) = true ∧ quiet (lit r.1) = true := by decide +kernel
     have max : 64 ≤ U32.max := by rw [U32.max_eq]; omega
     have picked := (pick_text (fun r m => (short_requests r m).trans max) text).trans look
     obtain rfl := known (short_requests _ (lookup_mem look)) text
-    obtain ⟨first,q⟩ := facts _ (lookup_mem look)
+    obtain ⟨first,q⟩ := request_facts _ (lookup_mem look)
     refine ⟨b',reads_one (word_ask first q ?_ (by simp)) run,rest⟩
     simp [ask,lld_none h,parse_request,picked,made]
   | @asked w x _ ws named fine _ ih =>
@@ -1631,9 +1703,7 @@ theorem runs {raw words : List String} (spelled : Spelled raw words) : ∀ {args
     obtain ⟨dynamic,made,same,room⟩ := CommandRequests.set_asked named value fine (free := weigh ws) (noted_carries h n)
       ((r.less (Nat.le_succ _)).fewer (by weighs)) want
     obtain ⟨b',run,rest⟩ := ih texts e same room
-    have facts : ∀ w ∈ askers, early (lit w) = true ∧ quiet (lit w) = true ∧ w.toByteArray.size ≤ 64 ∧
-        (!requests.any (lit w = lit ·.1)) = true := by decide +kernel
-    obtain ⟨first,q,small,plain⟩ := facts w named
+    obtain ⟨first,q,small,plain⟩ := asker_facts w named
     have none_ : pick requests (lit w) = none := by
       rw [← Option.not_isSome_iff_eq_none,pick_lit short_requests]
       simpa using plain
@@ -1736,9 +1806,7 @@ theorem runs {raw words : List String} (spelled : Spelled raw words) : ∀ {args
     rw [(own_ w named).2] at cutting
     obtain ⟨c,took,same,spare⟩ := own look value h r want
     obtain ⟨b',run,rest⟩ := ih texts e same spare
-    have facts : ∀ w ∈ letters, (lit w ≠ lit "-m" ∧ lit w ≠ lit "-z") ∧ (!choices.any (lit w = lit ·.1) && !bases.any (lit w = lit ·)) = true ∧
-        (!askers.any (lit w = lit ·)) = true ∧ (CommandTables.attached.any fun n => lit w = lit n) = true := by decide +kernel
-    obtain ⟨k1,k2,k3,k4⟩ := facts w named
+    obtain ⟨k1,k2,k3,k4⟩ := attached_facts (w := w) (List.mem_append_right joining named)
     exact ⟨b',reads_glued (word_glued (free _) single cutting (glued_plain h k1 k2 k3 k4 took)) run,rest⟩
   | @tight w o x _ _ named look some_ free _ _ _ ih =>
     rintro _ s t b most (_ | ⟨text,texts⟩) e h r fits
@@ -1751,10 +1819,8 @@ theorem runs {raw words : List String} (spelled : Spelled raw words) : ∀ {args
     obtain ⟨c,took,same,spare⟩ := ownName (ws := []) look (text_lit (z7 _ (lookup_mem look))) value h
       (r.less (Nat.le_succ _)) want
     obtain ⟨b',run,rest⟩ := ih texts e same spare
-    have facts : ∀ w ∈ ["-y","-P","-F","-h","-f","-A"], let w := (aliases.lookup w).getD w
-        (lit w ≠ lit "-m" ∧ lit w ≠ lit "-z") ∧ (!choices.any (lit w = lit ·.1) && !bases.any (lit w = lit ·)) = true ∧
-        (!askers.any (lit w = lit ·)) = true ∧ (CommandTables.attached.any fun n => lit w = lit n) = true := by decide +kernel
-    obtain ⟨k1,k2,k3,k4⟩ := facts w named
+    have attached_ : ∀ w ∈ ["-y","-P","-F","-h","-f","-A"], (aliases.lookup w).getD w ∈ CommandTables.attached := by decide +kernel
+    obtain ⟨k1,k2,k3,k4⟩ := attached_facts (attached_ w named)
     exact ⟨b',reads_glued (word_glued (free _) single cutting (glued_plain h k1 k2 k3 k4 took)) run,rest⟩
   | @key w _ _ _ row some_ free _ _ _ ih =>
     rintro _ s t b most (_ | ⟨text,texts⟩) e h r fits
