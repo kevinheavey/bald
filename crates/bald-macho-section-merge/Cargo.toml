@@ -9,6 +9,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-balanced-partition.workspace = true
+bald-balanced-order-types.workspace = true
 anyhow.workspace = true
 bald-incremental-slots.workspace = true
 bald-macho-atoms.workspace = true

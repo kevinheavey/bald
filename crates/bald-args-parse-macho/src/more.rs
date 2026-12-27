@@ -56,7 +56,23 @@ pub(crate) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         }
     };
     let macho = &mut *state.macho;
-    if macho.ld64_syntax && macho.balanced_order.take(name, joined, || value(name))? {
+    let orders = &mut state.common.orders;
+    if (macho.ld64_syntax
+        || matches!(
+            name,
+            "--irpgo-profile-sort"
+                | "--compression-sort"
+                | "--compression-sort-startup-functions"
+                | "--no-compression-sort-startup-functions"
+        ))
+        && bald_args_macho::option_policy::take_balanced(
+            &mut orders.balanced,
+            &mut orders.temporal_profile,
+            name,
+            joined,
+            || value(name),
+        )?
+    {
         return Ok(true);
     }
     match name {

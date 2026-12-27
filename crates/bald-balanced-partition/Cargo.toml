@@ -9,6 +9,9 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-balanced-order-types.workspace = true
+anyhow.workspace = true
+rustc-hash.workspace = true
 bald-libm.workspace = true
 bald-par.workspace = true
 rayon.workspace = true

@@ -9,6 +9,10 @@
 //!
 //! All sums run in a fixed order and all counts are integers, so the result
 //! does not depend on the number of workers.
+mod features;
+mod numbering;
+pub mod sections;
+
 use bald_par::Par;
 use rayon::prelude::*;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};

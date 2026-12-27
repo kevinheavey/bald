@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 
 [dependencies]
+bald-balanced-order-types.workspace = true
 bald-par.workspace = true
 bald-macho-types.workspace = true
 anyhow.workspace = true

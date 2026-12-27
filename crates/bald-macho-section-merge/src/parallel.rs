@@ -274,7 +274,8 @@ fn many_threads_place_atoms_as_one_does() {
                 bald_test_support_par::par(|par| {
                     let ordinary = (&folds, &offsets[..]);
                     let room = (incremental, &[("__TEXT", "__TEXT")][..]);
-                    let one = super::merge(par, (None, false, false), &objects, ordinary, Some(&live), room, &header);
+                    let one =
+                        super::merge(par, super::Ordering::default(), &objects, ordinary, Some(&live), room, &header);
                     let one = one.unwrap();
                     let many = merge(par, &objects, ordinary, Some(&live), room, (false, &routing)).unwrap();
                     assert_eq!(one.output.len(), many.output.len());

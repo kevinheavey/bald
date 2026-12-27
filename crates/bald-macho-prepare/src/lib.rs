@@ -56,8 +56,11 @@ pub fn prepare<'link>(
     phase: &mut dyn FnMut(&str),
 ) -> Result<Prepared<'link>> {
     let args = opts.args;
-    let profiled = opts.header.call_graph_profile_sort && bald_macho_profile_chain::present(&objects);
-    let splits_atoms = opts.icf.folds_code() || opts.dead_strip || opts.order_file.is_some() || profiled;
+    let balanced = &args.balanced_order;
+    let profiled =
+        !balanced.enabled() && opts.header.call_graph_profile_sort && bald_macho_profile_chain::present(&objects);
+    let ordered = opts.order_file.is_some() || profiled || balanced.enabled();
+    let splits_atoms = opts.icf.folds_code() || opts.dead_strip || ordered;
     let total_sections = objects.iter().try_fold(0usize, |total, object| {
         u32::try_from(object.sections.len()).map_err(|e| int_context(e, "Mach-O object section count exceeds u32"))?;
         let section_bound = if splits_atoms {
@@ -111,7 +114,7 @@ pub fn prepare<'link>(
         undefined: opts.undefined,
         exported: opts.exported_symbols,
         unexported: opts.unexported_symbols,
-        ordered: opts.order_file.is_some() || profiled,
+        ordered,
         incremental: opts.header.incremental,
         deduplicate_strings: opts.header.deduplicate_strings,
         separate_cstring_literals: opts.header.separate_cstring_literals,
@@ -196,7 +199,12 @@ pub fn prepare<'link>(
         |par| {
             sections::merge(
                 par,
-                (opts.order_file, profiled, opts.print_symbol_order && opts.header.call_graph_profile_sort),
+                sections::Ordering {
+                    order_file: opts.order_file,
+                    profiled,
+                    print_order: opts.print_symbol_order && (opts.header.call_graph_profile_sort || balanced.enabled()),
+                    balanced: balanced.enabled().then_some(balanced),
+                },
                 &objects,
                 (&folds, &offsets),
                 live.as_ref(),

@@ -7,6 +7,9 @@ on:
   pull_request:
     paths:
       - '.github/workflows/macho-pgo.yml'
+      - 'crates/bald-balanced-*/**'
+      - 'crates/bald-temporal-profile/**'
+      - 'crates/bald-macho-section-merge/**'
       - 'crates/bald-macho-driver-lto/**'
       - 'crates/bald-macho-lto-settings/**'
       - 'crates/bald-lto-profile/**'
@@ -55,4 +58,39 @@ jobs:
             "./$mode-opt"
             "${use[@]}" --lto-emit-llvm -o "$mode-opt.bc"
             llvm-dis "$mode-opt.bc" -o - | grep -F '!"function_entry_count", i64 1}'
+          done
+      - name: Train and run arm64 executables with both startup orders
+        run: |
+          set -euo pipefail
+          bald="$PWD/target/debug/bald-macho"
+          cd "$RUNNER_TEMP"
+          cat > order.c <<'EOF'
+          static volatile int state;
+          __attribute__((noinline, used)) void hot_a(void) { state = state * 10 + 1; }
+          __attribute__((noinline, used)) void hot_b(void) { state = state * 10 + 2; }
+          int main(int argc, char **argv) {
+            if (argc == 1) { hot_a(); hot_b(); return state != 12; }
+            hot_b(); hot_a(); return state != 21;
+          }
+          EOF
+          cc=(clang -mmacosx-version-min=13 -O2)
+          "${cc[@]}" -fprofile-generate -mllvm -pgo-temporal-instrumentation order.c -o collect
+          LLVM_PROFILE_FILE=ab.profraw ./collect
+          LLVM_PROFILE_FILE=ba.profraw ./collect reverse
+          for order in ab ba; do
+            llvm-profdata merge "$order.profraw" -o "$order.profdata"
+          done
+          for mode in full thin; do
+            "${cc[@]}" -flto="$mode" -c order.c -o order.bc
+            for profile in {ab,ba}.{profraw,profdata}; do
+              "$bald" -arch arm64 -platform_version macos 13 13 -syslibroot "$(xcrun --show-sdk-path)" \
+                --lto-library="$(llvm-config --libdir)/libLTO.dylib" order.bc -lSystem \
+                --bp-startup-sort=function --irpgo-profile="$profile" \
+                --bp-compression-sort-section=__TEXT__text -o ordered
+              ./ordered
+              ./ordered reverse
+              actual=$(llvm-nm -n ordered | awk '$3 ~ /^_hot_[ab]$/ { printf "%s", substr($3, 6) }')
+              echo "$mode $profile placed hot functions in order $actual"
+              test "$actual" = "${profile%%.*}"
+            done
           done

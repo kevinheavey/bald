@@ -169,18 +169,21 @@ fn link_inner<'scope, 'link: 'scope>(
             bald_patch_ledger::Ledger::of(Some(cache)).settle(tried.elapsed(), patched);
         }
     };
-    // Null-link proofs cover the image, not LTO side files or full-link diagnostics.
+    // Both fast paths skip reports and cannot repartition unchanged
+    // atoms when another atom changes.
+    let full_link = macho_args.balanced_order.enabled()
+        || lto.save_temps
+        || lto.debug_pass_manager
+        || macho_args.object_path_lto.is_some()
+        || macho_args.dependency_info.is_some()
+        || macho_args.warn_unused_dylibs
+        || macho_args.warn_duplicate_libraries;
     if paused.is_none()
+        && !full_link
         && bald_env::macho_zero_ar_date()
-        && macho_args.object_path_lto.is_none()
         && !index_only
         && !emit_llvm
-        && !lto.save_temps
-        && !lto.debug_pass_manager
-        && macho_args.dependency_info.is_none()
         && print_symbol_order.is_none()
-        && !macho_args.warn_unused_dylibs
-        && !macho_args.warn_duplicate_libraries
         && !macho_args.print_dylib_search
         && !macho_args.strict_auto_link
         && !macho_args.warn_dylib_install_name
@@ -701,16 +704,7 @@ fn link_inner<'scope, 'link: 'scope>(
     };
     #[cfg(unix)]
     let early_output = bald_macho_output_early::EarlyOutput::new(&output_file);
-    // A later link may patch this output only if the link writes nothing
-    // a patch would leave stale, and folds no code by content.
-    let side_outputs = lto.save_temps
-        || lto.debug_pass_manager
-        || macho_args.object_path_lto.is_some()
-        || macho_args.dependency_info.is_some()
-        || macho_args.warn_unused_dylibs
-        || macho_args.warn_duplicate_libraries
-        || macho_args.oso_prefix.is_some()
-        || !macho_args.why_live.is_empty() && dead_strip;
+    let side_outputs = full_link || macho_args.oso_prefix.is_some() || !macho_args.why_live.is_empty() && dead_strip;
     let order_file = bald_macho_driver_ld64::order_file(macho_args, target_cputype);
     // -sub_library finds a dylib by its file's name.
     if order_file.as_deref().is_some_and(bald_macho_order_file::names_inputs) || !macho_args.sub_reexports.is_empty() {

@@ -25,6 +25,9 @@ pub struct State<'state, 'arg> {
 pub fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut I, mut state: State<'_, '_>) -> Result<bool> {
     let common = &mut *state.common;
     if bald_args_macho_switches::take(arg, argv, state.macho, &mut common.icf, &mut common.deferred_print)? {
+        if matches!(arg, "--call-graph-profile-sort" | "--no-call-graph-profile-sort") {
+            common.orders.explicit_call_graph = !state.macho.no_call_graph_profile_sort;
+        }
         return Ok(true);
     }
     let mut next = |flag: &str| bald_args_values::required_value(argv, flag);

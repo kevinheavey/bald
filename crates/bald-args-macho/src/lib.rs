@@ -110,8 +110,8 @@ pub struct MachoArgs {
     pub filelist_inputs: Vec<std::ops::Range<usize>>,
     pub dead_strip: bool,
     pub no_call_graph_profile_sort: bool,
-    /// Balanced-partitioning ordering requests, refused if one is left.
-    pub balanced_order: option_policy::BalancedOrder,
+    /// Temporal startup and compression ordering for Mach-O atoms.
+    pub balanced_order: bald_balanced_order_types::BalancedOrder,
     /// Refused options with a negation, refused if the last asks for them.
     pub negatable_refusals: option_policy::NegatableRefusals,
     pub warn_unused_dylibs: bool,

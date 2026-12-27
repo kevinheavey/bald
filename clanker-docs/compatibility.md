@@ -634,6 +634,16 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
 
 ### Identical code folding and ordering
 
+- Repeat `--bp-compression-sort-section=GLOB[=LAYOUT[=MATCH]]` to group
+  ELF input sections independently for compression. For example,
+  `--bp-compression-sort-section=.rodata.strings.*` matches input names
+  before the linker combines them into `.rodata`. The lowest explicit match
+  priority wins, with ties going to the last flag. Groups follow startup
+  code in increasing layout priority (default zero), then glob order.
+  `--bp-compression-sort` applies to remaining code or data. Linker script
+  boundaries and fixed sections such as `.init` still constrain placement.
+  Combining a section pattern with `--call-graph-ordering-file` is an error.
+
 - ICF keeps 32-bit ARM functions apart when their `.ARM.exidx` entries differ
   or name an `.ARM.extab` record, as it does for `.eh_frame` and LSDAs
   elsewhere. LLD 23 compares only the code, so an exception through the
@@ -1688,13 +1698,28 @@ prefix and takes three bytes when replaced by a NOP.
     stays, as with ld64 and ld64.lld. LTO merges bitcode members by their place in the
     archive and keeps the first copy in that order, as ld64 does. ld64.lld keeps the
     first one read there too.
-- Balanced-partitioning ordering is not implemented: `--bp-compression-sort`
-  other than `none`, `--bp-startup-sort=function`,
-  `--bp-compression-sort-startup-functions` and their deprecated
-  `--compression-sort*`/`--irpgo-profile-sort` spellings are refused if the
-  last of each still asks for it. `--irpgo-profile` alone and
-  `--verbose-bp-section-orderer` are accepted, as they change nothing.
-  Likewise `-objc_category_merging`, `-objc_relative_method_lists` and
+- To place functions used at startup together, pass
+  `--bp-startup-sort=function --irpgo-profile=PATH` with an LLVM temporal
+  profile. Bald accepts text, raw and indexed profiles. A profile without
+  temporal traces produces an error. The linker reads only the last path
+  and only if startup ordering is enabled.
+- `--bp-compression-sort=function|data|both` groups similar code and regular
+  data by content. Add `--bp-compression-sort-startup-functions` to include
+  compression in the startup ordering. `--irpgo-profile-sort=PATH` and
+  `--compression-sort*` are aliases. The last setting wins, including
+  `=none` and the `--no-` forms.
+- Repeat `--bp-compression-sort-section=GLOB[=LAYOUT[=MATCH]]` to group
+  atoms by segment and section name together, for example `__TEXT__text`.
+  The lowest explicit match priority wins, with the last flag breaking
+  ties. Groups follow startup code in increasing layout priority (default
+  zero), then glob order. Code and data settings apply to unmatched atoms.
+- An explicit `-order_file` takes priority. Balanced partitioning replaces
+  default call-graph sorting for the remaining atoms. Requesting both
+  explicitly is an error. `--print-symbol-order`
+  lists the symbols it placed and `--verbose-bp-section-orderer` reports
+  section counts. Incremental links recompute the order because a changed
+  input can affect the placement of unchanged functions.
+- `-objc_category_merging`, `-objc_relative_method_lists` and
   `--tail-merge-strings` are refused only if a later `-no_`/`--no-` form
   does not undo them.
 - The last `-sectalign` for a section wins, as in ld64.lld, but never lowers

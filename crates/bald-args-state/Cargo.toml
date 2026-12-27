@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-balanced-order-types.workspace = true
 bald-args-spelling.workspace = true
 bald-args-threads.workspace = true
 bald-args-last-wins.workspace = true
