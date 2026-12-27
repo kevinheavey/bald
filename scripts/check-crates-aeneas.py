@@ -30,13 +30,15 @@ the one of the commit REV. changed-proofs.py lists the crates for which that is 
 
 import argparse
 from collections import Counter
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import FIRST_EXCEPTION, Future, ThreadPoolExecutor, wait
+from contextlib import contextmanager
 import csv
 import os
 from pathlib import Path
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -111,10 +113,26 @@ def catalog(form):
     return crates, rows
 
 
-def compile_references(crates, out):
-    if modules := references(crates):
-        subprocess.run([sys.executable, ROOT / "scripts/compile-lean.py", "--deps", *modules], cwd=REFERENCE,
-                       env={**os.environ, "LEAN_PATH": str(out)}, check=True)
+@contextmanager
+def compile_references(crates, out, shared=None):
+    modules = references(crates)
+    if not modules:
+        yield
+        return
+    cmd = [sys.executable, ROOT / "scripts/compile-lean.py", "--deps", *modules]
+    with subprocess.Popen(cmd, cwd=REFERENCE, env={**os.environ, "LEAN_PATH": str(out)}) as build:
+        try:
+            if shared:
+                shared.start(build, modules)
+            yield
+            if build.wait():
+                raise subprocess.CalledProcessError(build.returncode, cmd)
+        finally:
+            # Interrupt the scheduler, which drains its active Lean children on exit.
+            # Popen.__exit__ alone can return early on KeyboardInterrupt.
+            if build.poll() is None:
+                build.send_signal(signal.SIGINT)
+                build.wait()
 
 
 def shard(crates, rows, index, parts):
@@ -775,12 +793,31 @@ class Shared:
         self.lock, self.verdicts, self.crates = threading.Lock(), {}, crates
         # Jobs wait for each other, so this limits the processes and not the threads.
         self.slots = threading.Semaphore(PROCESSES)
+        self.build, self.references = None, set()
         self.generated, self.known = {generated_name(name) for name in crates}, {}
         self.listed = {module for crate in crates.values() for module in crate["modules"]}
         # Crates whose translation and proofs are also compiled one by one, for others to import.
         self.compiled = {used for crate in crates.values() for used in crate["uses"]}
         self.modules = out / "modules"
         self.modules.mkdir(exist_ok=True)
+
+    def start(self, build, modules):
+        # compile-lean already runs up to four Lean processes. Allow only one
+        # extraction, translation or independent Lean process alongside them.
+        for _ in range(PROCESSES - 1):
+            self.slots.acquire()
+        self.references = set(modules)
+        self.build = build
+
+    def join(self):
+        # Never hold a process slot or the verdict lock while waiting for imports.
+        if build := self.build:
+            if build.wait():
+                raise subprocess.CalledProcessError(build.returncode, build.args)
+            with self.lock:
+                if self.build:
+                    self.build = None
+                    self.slots.release(PROCESSES - 1)
 
     def reads_code(self, module):
         return reads_code(module, self.generated, self.known)
@@ -837,6 +874,8 @@ class Mode:
 
     def execute(self, cwd, *cmd, **env):
         with self.shared.slots:
+            if (build := self.shared.build) and build.poll() is not None:
+                self.shared.join()
             return subprocess.run([str(part) for part in cmd], cwd=cwd, env={**self.env, **env}, text=True,
                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 
@@ -947,6 +986,8 @@ class Mode:
 
     def prove(self, cwd, crate, modules):
         def check(cwd, module):
+            if self.shared.build and self.shared.references.intersection(imports(SRC / f"{module}.lean")):
+                self.shared.join()
             self.copy(cwd, module)
             return self.lean(cwd, crate, module)
 
@@ -1066,12 +1107,25 @@ class Mode:
         generated = generated_name(name)
         self.observe(cwd, crate, "".join(f"#guard {row['case']} == {row['clean']}\n" for row in rows))
         own = [module for module in crate["modules"] if self.shared.reads_code(module)]
+        compiled = name in self.shared.compiled
+        # A standalone translation imports the prelude, not the proofs. Keep the
+        # very same verdict and diagnostics, and leave combined checks intact.
+        early = compiled and not edited and self.shared.build is not None
+        prefix = ""
+        if early:
+            if self.shared.references.intersection(imports(cwd / f"{generated}.lean")):
+                self.shared.join()
+            code, prefix = self.apart(cwd, crate, [generated])
+            if code:
+                raise ValueError(f"the proofs of {name} failed\n{prefix}")
+        if self.shared.build:
+            self.shared.verdict("AeneasChain", self.compile_chain)[0].result()
         report = self.prove(cwd, crate, [module for module in crate["modules"] if module not in own])
+        self.shared.join()
         for module in own:
             self.copy(cwd, module)
         unused = {f"{row['module']}:{row['theorem']}": {} for row in rows if edited}
         files = [generated, "Observe?", *own]
-        compiled = name in self.shared.compiled
         if compiled and not edited:
             # Only the proofs of other crates need this one here, so one check that leaves its modules will do.
             code, found = 0, ""
@@ -1085,7 +1139,8 @@ class Mode:
         alone = code and next(iter(errors), f"no error, but Lean ended with {code}")
         if code or compiled:
             # The proofs of another crate import these modules, or the user keeps them.
-            code, separate = self.apart(cwd, crate, files)
+            code, separate = self.apart(cwd, crate, files[1:] if early else files)
+            separate = prefix + separate
             if alone or not edited:
                 found = separate
             if not code and (alone or not edited):
@@ -1340,7 +1395,8 @@ def main():
     if args.references:
         crates = [crate for form in [None, *FORMATS] for crate in catalog(form)[0].values()]
         with tempfile.TemporaryDirectory() as temp:
-            compile_references(crates, Path(temp))
+            with compile_references(crates, Path(temp)):
+                pass
         return
     formats = list(dict.fromkeys(args.format or (["shared", *FORMATS] if args.check else ["shared"])))
     catalogs = [catalog(None if name == "shared" else name) for name in formats]
@@ -1399,24 +1455,31 @@ def main():
         # The reference's definitions do not depend on a translation.
         reference = out / "reference"
         reference.mkdir()
-        compile_references(selected.values(), reference)
         shared = Shared(out, crates)
         if args.keep:
             shared.compiled = set(crates)
         first = PARALLEL * any(crate.get("parallel") for crate in selected.values())
-        if first := first + [TYPES] * any(crate.get("shared") for crate in selected.values()):
-            Mode(True, found, out / "parallel", reference, shared, home).prove(out, {"uses": []}, first)
+        first += [TYPES] * any(crate.get("shared") for crate in selected.values())
 
         def check(checks, workers):
             mode, proofs, edits = Mode(checks, found, out, reference, shared, home), [], []
-            if checks:
-                # These do not wait for a translation.
-                proofs += [workers.submit(mode.prove, out, crate, [
+
+            def independent():
+                return [workers.submit(mode.prove, out, crate, [
                     module for module in crate["modules"] if not shared.reads_code(module)]) for crate in selected.values()]
+
+            # A large catalog can fill the pool with proofs waiting for references.
+            # Queue a translation first while they build.
+            defer = checks and shared.build is not None
+            if checks and not defer:
+                proofs += independent()
             for name, crate in selected.items():
                 cases = [row for row in rows if row["crate"] == name]
                 edited = not args.clean_only and name in wanted
                 proofs.append(mode.baseline(name, crate, cases, edited, workers))
+                if defer:
+                    proofs += independent()
+                    defer = False
                 if edited:
                     # After an edit in a dependency, Cargo leaves the edited one compiled.
                     edits += [mode.mutate(name, crate, row, workers) for row in sorted(cases, key=lambda row: ":" in row["file"])]
@@ -1424,12 +1487,31 @@ def main():
                 for job in proofs + edits:
                     if job.done():
                         job.result()
-            for job in proofs:
-                job.result()
+            if shared.build:
+                finish(proofs + edits)
+            else:
+                for job in proofs:
+                    job.result()
             for job in edits:
                 job.result().result()
+
+        def finish(jobs):
+            # An earlier job could be blocked on imports when a later one fails.
+            done, _ = wait(jobs, return_when=FIRST_EXCEPTION)
+            for job in done:
+                job.result()
+
         with ThreadPoolExecutor(max_workers=32) as workers, ThreadPoolExecutor(max_workers=2) as pool:
-            jobs = [pool.submit(check, checks, workers) for checks in ((True,) if args.graph else (True, False))]
+            try:
+                with compile_references(selected.values(), reference, shared):
+                    if first:
+                        Mode(True, found, out / "parallel", reference, shared, home).prove(out, {"uses": []}, first)
+                    jobs = [pool.submit(check, checks, workers) for checks in ((True,) if args.graph else (True, False))]
+                    if shared.build:
+                        finish(jobs)
+            except ValueError as error:
+                print(error, file=sys.stderr)
+                return True
         if args.graph and not any(job.exception() for job in jobs):
             # The modules that several entries share.
             names = [path.stem for path in sorted(shared.modules.glob("*.olean")) if path.stem != "AeneasChain"]
