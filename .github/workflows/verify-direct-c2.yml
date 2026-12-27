@@ -1,85 +1,324 @@
-name: Direct C2 profile validation
+name: Verify MSVC profile parser against Lean
 on:
   push:
     branches: [ci-direct-c2-profile]
 permissions:
   contents: read
+  actions: read
 jobs:
-  compiler:
-    runs-on: windows-2025
-    timeout-minutes: 25
+  integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: '295de79b190ed574e04d92e70857061322ade357'
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9
+        with:
+          enable-cache: false
+      - name: Stage the COFF profile model and verify the tree
+        run: |
+          cat > verification/aeneas/CliValidateCoff.lean <<'EOF'
+          import CliSchema
+          import CliSlotRefines
+          import CliByteBoundary
+          
+          /-! The two extra COFF vocabularies have different precedence. CLR,
+          WINMD and profile options bypass the option table. The two IFC names are considered
+          only after the table declines. Split at the first colon and compare
+          only ASCII letters without case. -/
+          open Aeneas Aeneas.Std Result CliText CliNumeric
+          open CliSlot (Key foldCase eqFold introduced introducer)
+          namespace CliWidths.Check
+          open bald_driver_option_bounds (link_exe_option)
+          
+          attribute [local implicit_reducible] Str
+          set_option maxHeartbeats 1800000
+          set_option maxRecDepth 4096
+          
+          def fields (xs : Key) : Key × Key := (partition 58#u8 xs).getD (xs, [])
+          
+          private theorem splitFields (w : Str) :
+              ∃ p, core.str.Str.split_once core.str.pattern.PatternChar w ':' = ok p ∧
+                fields (bytes w) = ((p.getD (w, toStr "")).map bytes bytes) := by
+            obtain ⟨p, read, parts⟩ := CliText.split w ':' 58#u8 (by decide +kernel)
+            refine ⟨p, read, ?_⟩
+            rw [fields, ← parts]
+            cases p with
+            | none =>
+              have empty : bytes (toStr "") = [] := by decide +kernel
+              simp [empty]
+            | some v => rfl
+          
+          def foldedEq (xs : Key) (key : Str) := decide (foldCase xs = foldCase (bytes key))
+          
+          def linkExeOption (parts : Key × Key) :=
+            let (key,value) := parts
+            foldedEq key (toStr "clrthreadattribute") || foldedEq key (toStr "clrimagetype") ||
+              foldedEq key (toStr "clrsupportlasterror") || foldedEq key (toStr "clrunmanagedcodecheck") ||
+              foldedEq key (toStr "noassembly") || foldedEq key (toStr "assemblyresource") ||
+              foldedEq key (toStr "assemblylinkresource") || foldedEq key (toStr "assemblymodule") ||
+              foldedEq key (toStr "keyfile") || foldedEq key (toStr "keycontainer") ||
+              foldedEq key (toStr "genprofile") || foldedEq key (toStr "fastgenprofile") ||
+              foldedEq key (toStr "useprofile") || foldedEq key (toStr "pgd") ||
+              foldedEq key (toStr "winmd") && foldedEq value (toStr "no")
+          
+          def compatibility : Key → Bool
+            | [] => false
+            | b :: rest => decide (b.val < 128) && linkExeOption (fields rest)
+          
+          private theorem pick (p : Prop) [Decidable p] (b : Bool) : (if p then ok true else ok b : Result Bool) = ok (decide p || b) := by
+            by_cases h : p <;> simp [h]
+          
+          private theorem both (p : Prop) [Decidable p] (b : Bool) : (if p then ok b else ok false : Result Bool) = ok (decide p && b) := by
+            by_cases h : p <;> simp [h]
+          
+          theorem link (w : Str) (h : AsciiEdges w) :
+              link_exe_option w = ok (compatibility (bytes w)) := by
+            match hw : Slice.val w with
+            | [] => simp [link_exe_option, core.str.Str.as_bytes, compatibility, bytes, hw]
+            | a :: xs =>
+              simp [link_exe_option, core.str.Str.as_bytes, Slice.index_usize, bytes, hw,
+                compatibility, UScalar.le_equiv]
+              by_cases ascii : a.val < 128
+              · have cut := h 0 a (by simp [hw]) ascii
+                have small : a.val ≤ 127 := by omega
+                obtain ⟨p, read, parts⟩ := splitFields (Slice.drop w 1#usize)
+                simp only [bytes, Slice.getElem!_val_drop, hw, show (1#usize).val = 1 by rfl, List.drop_succ_cons,
+                  List.drop_zero] at parts
+                simp [core.str.Str.split_at, cut, ascii, small, read, parts]
+                rcases p with _ | ⟨n, x⟩ <;>
+                  simp only [core.option.Option.unwrap_or, lift, bind_ok, eqFold, linkExeOption,
+                    Option.getD, Prod.map, foldedEq, uncurry, both, pick, decide_eq_true_eq, Bool.or_assoc]
+              · have big : ¬ a.val ≤ 127 := by omega
+                simp [ascii, big]
+          
+          deriving instance DecidableEq for Driver
+          
+          theorem eqDriver (a b : Driver) :
+              Driver.Insts.CoreCmpPartialEqDriver.eq a b = ok (decide (a = b)) := by
+            cases a <;> cases b <;> simp [Driver.Insts.CoreCmpPartialEqDriver.eq, Discriminant.read_discriminant,
+              Driver.read_discriminant]
+          
+          theorem neDriver (a b : Driver) :
+              core.cmp.PartialEq.ne.trait_default Driver.Insts.CoreCmpPartialEqDriver a b =
+                ok (decide (a ≠ b)) := by
+            simp [core.cmp.PartialEq.ne.trait_default, core.cmp.PartialEq.ne.default, eqDriver]
+          
+          def plain : Option Matched := some ⟨false⟩
+          
+          def ifc (xs : Key) :=
+            let key := (fields xs).1
+            foldedEq key (toStr "ifcmap") || foldedEq key (toStr "ifcdebugrecords")
+          
+          private instance (xs : Key) : Decidable (introduced xs) := by unfold introduced; infer_instance
+          
+          def fallback (d : Driver) (xs : Key) : Option Matched :=
+            if d = .Coff ∧ introduced xs ∧ ifc xs.tail then plain else none
+          
+          theorem lastChance (d : Driver) (w : Str) :
+              validate.closure.Insts.CoreOpsFunctionFnOnceTupleOptionMatched.call_once (d,w) () =
+                ok (fallback d (bytes w)) := by
+            obtain ⟨yes,no⟩ := introducer w
+            by_cases de : d = .Coff
+            · subst d
+              by_cases intro : introduced (bytes w)
+              · obtain ⟨v, read, spec⟩ := yes intro
+                obtain ⟨p, parts, pair⟩ := splitFields v
+                simp [validate.closure.Insts.CoreOpsFunctionFnOnceTupleOptionMatched.call_once,
+                  neDriver, read, core.option.Try.branch, fallback, intro, ← spec, ifc, pair, parts]
+                rcases p with _ | ⟨n, x⟩ <;>
+                  simp [core.option.Option.unwrap_or, foldedEq, eqFold, plain, Aeneas.Std.lift, uncurry] <;>
+                  split_ifs <;> simp_all
+              · simp [validate.closure.Insts.CoreOpsFunctionFnOnceTupleOptionMatched.call_once,
+                  neDriver, fallback, intro, no intro, core.option.Try.branch, core.option.FromResidual.from_residual]
+            · simp [validate.closure.Insts.CoreOpsFunctionFnOnceTupleOptionMatched.call_once,
+                neDriver, fallback, de]
+          
+          end CliWidths.Check
+          EOF
+          git add verification/aeneas/CliValidateCoff.lean
+          test "$(git write-tree)" = d5251eaf5ca6e15b47869ace81651d24c4b2e382
+      - run: |
+          rustc --version
+          cargo fmt --version
+          scripts/check-integration-tree.sh
+          scripts/check-before-commit.sh --lean-only
+          scripts/check-before-commit.sh --quick
+  lean:
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [cli]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    container:
+      image: ubuntu:24.04@sha256:561618e2c15bf2397621dd04f96926663a3b5616c189cf7e38db7e82f5c538ea
+      options: --init -v /tmp:/tmp --ulimit core=0
+    defaults:
+      run:
+        shell: bash
     env:
-      CARGO_BUILD_BUILD_DIR: D:/b
-      CARGO_INCREMENTAL: '0'
-      CARGO_PROFILE_DEV_DEBUG: '0'
+      CHARON_TOOLCHAIN_IS_IN_PATH: '1'
+      OPAMJOBS: 3
+      LEAN_NUM_THREADS: 3
     steps:
       - uses: actions/checkout@v7
         with:
           ref: '295de79b190ed574e04d92e70857061322ade357'
           persist-credentials: false
-      - uses: ./.github/actions/pinned-windows
-      - name: Check which profile options the selected compiler toolset exposes
-        shell: python
+      - uses: ./.github/actions/pinned-ubuntu
+        with:
+          rust-toolchain: 'false'
+          disable-host-core-handler: 'false'
+          packages: opam elan libgmp-dev m4 rsync zstd clang llvm-dev
+      - uses: ./.github/actions/aeneas
+      - name: Stage the COFF profile model and verify the tree
         run: |
-          import re, shutil
-          from pathlib import Path
-          tools = Path(shutil.which('cl.exe')).parent
-          for file in ['link.exe', 'c2.dll', 'cl.exe']:
-              data = (tools / file).read_bytes()
-              for width in [1, 2]:
-                  words = re.findall(rb'[\x20-\x7e]{3,120}' if width==1 else rb'(?:[\x20-\x7e]\0){3,120}', data)
-                  flags = set()
-                  for raw in words:
-                      s = raw[::width].decode()
-                      if re.match(r'(?i)^[-/]?(?:ipdb|tsiobj|iobj|pg[iaodu]|pogo|genprofile|fastgenprofile|useprofile|ltcg:pg|profile[:=])',s) and len(s)<60:
-                          flags.add(s)
-                  print(file,width,sorted(flags)[:70])
-      - name: Exercise training through Bald's compiler interface
-        shell: python
+          cat > verification/aeneas/CliValidateCoff.lean <<'EOF'
+          import CliSchema
+          import CliSlotRefines
+          import CliByteBoundary
+          
+          /-! The two extra COFF vocabularies have different precedence. CLR,
+          WINMD and profile options bypass the option table. The two IFC names are considered
+          only after the table declines. Split at the first colon and compare
+          only ASCII letters without case. -/
+          open Aeneas Aeneas.Std Result CliText CliNumeric
+          open CliSlot (Key foldCase eqFold introduced introducer)
+          namespace CliWidths.Check
+          open bald_driver_option_bounds (link_exe_option)
+          
+          attribute [local implicit_reducible] Str
+          set_option maxHeartbeats 1800000
+          set_option maxRecDepth 4096
+          
+          def fields (xs : Key) : Key × Key := (partition 58#u8 xs).getD (xs, [])
+          
+          private theorem splitFields (w : Str) :
+              ∃ p, core.str.Str.split_once core.str.pattern.PatternChar w ':' = ok p ∧
+                fields (bytes w) = ((p.getD (w, toStr "")).map bytes bytes) := by
+            obtain ⟨p, read, parts⟩ := CliText.split w ':' 58#u8 (by decide +kernel)
+            refine ⟨p, read, ?_⟩
+            rw [fields, ← parts]
+            cases p with
+            | none =>
+              have empty : bytes (toStr "") = [] := by decide +kernel
+              simp [empty]
+            | some v => rfl
+          
+          def foldedEq (xs : Key) (key : Str) := decide (foldCase xs = foldCase (bytes key))
+          
+          def linkExeOption (parts : Key × Key) :=
+            let (key,value) := parts
+            foldedEq key (toStr "clrthreadattribute") || foldedEq key (toStr "clrimagetype") ||
+              foldedEq key (toStr "clrsupportlasterror") || foldedEq key (toStr "clrunmanagedcodecheck") ||
+              foldedEq key (toStr "noassembly") || foldedEq key (toStr "assemblyresource") ||
+              foldedEq key (toStr "assemblylinkresource") || foldedEq key (toStr "assemblymodule") ||
+              foldedEq key (toStr "keyfile") || foldedEq key (toStr "keycontainer") ||
+              foldedEq key (toStr "genprofile") || foldedEq key (toStr "fastgenprofile") ||
+              foldedEq key (toStr "useprofile") || foldedEq key (toStr "pgd") ||
+              foldedEq key (toStr "winmd") && foldedEq value (toStr "no")
+          
+          def compatibility : Key → Bool
+            | [] => false
+            | b :: rest => decide (b.val < 128) && linkExeOption (fields rest)
+          
+          private theorem pick (p : Prop) [Decidable p] (b : Bool) : (if p then ok true else ok b : Result Bool) = ok (decide p || b) := by
+            by_cases h : p <;> simp [h]
+          
+          private theorem both (p : Prop) [Decidable p] (b : Bool) : (if p then ok b else ok false : Result Bool) = ok (decide p && b) := by
+            by_cases h : p <;> simp [h]
+          
+          theorem link (w : Str) (h : AsciiEdges w) :
+              link_exe_option w = ok (compatibility (bytes w)) := by
+            match hw : Slice.val w with
+            | [] => simp [link_exe_option, core.str.Str.as_bytes, compatibility, bytes, hw]
+            | a :: xs =>
+              simp [link_exe_option, core.str.Str.as_bytes, Slice.index_usize, bytes, hw,
+                compatibility, UScalar.le_equiv]
+              by_cases ascii : a.val < 128
+              · have cut := h 0 a (by simp [hw]) ascii
+                have small : a.val ≤ 127 := by omega
+                obtain ⟨p, read, parts⟩ := splitFields (Slice.drop w 1#usize)
+                simp only [bytes, Slice.getElem!_val_drop, hw, show (1#usize).val = 1 by rfl, List.drop_succ_cons,
+                  List.drop_zero] at parts
+                simp [core.str.Str.split_at, cut, ascii, small, read, parts]
+                rcases p with _ | ⟨n, x⟩ <;>
+                  simp only [core.option.Option.unwrap_or, lift, bind_ok, eqFold, linkExeOption,
+                    Option.getD, Prod.map, foldedEq, uncurry, both, pick, decide_eq_true_eq, Bool.or_assoc]
+              · have big : ¬ a.val ≤ 127 := by omega
+                simp [ascii, big]
+          
+          deriving instance DecidableEq for Driver
+          
+          theorem eqDriver (a b : Driver) :
+              Driver.Insts.CoreCmpPartialEqDriver.eq a b = ok (decide (a = b)) := by
+            cases a <;> cases b <;> simp [Driver.Insts.CoreCmpPartialEqDriver.eq, Discriminant.read_discriminant,
+              Driver.read_discriminant]
+          
+          theorem neDriver (a b : Driver) :
+              core.cmp.PartialEq.ne.trait_default Driver.Insts.CoreCmpPartialEqDriver a b =
+                ok (decide (a ≠ b)) := by
+            simp [core.cmp.PartialEq.ne.trait_default, core.cmp.PartialEq.ne.default, eqDriver]
+          
+          def plain : Option Matched := some ⟨false⟩
+          
+          def ifc (xs : Key) :=
+            let key := (fields xs).1
+            foldedEq key (toStr "ifcmap") || foldedEq key (toStr "ifcdebugrecords")
+          
+          private instance (xs : Key) : Decidable (introduced xs) := by unfold introduced; infer_instance
+          
+          def fallback (d : Driver) (xs : Key) : Option Matched :=
+            if d = .Coff ∧ introduced xs ∧ ifc xs.tail then plain else none
+          
+          theorem lastChance (d : Driver) (w : Str) :
+              validate.closure.Insts.CoreOpsFunctionFnOnceTupleOptionMatched.call_once (d,w) () =
+                ok (fallback d (bytes w)) := by
+            obtain ⟨yes,no⟩ := introducer w
+            by_cases de : d = .Coff
+            · subst d
+              by_cases intro : introduced (bytes w)
+              · obtain ⟨v, read, spec⟩ := yes intro
+                obtain ⟨p, parts, pair⟩ := splitFields v
+                simp [validate.closure.Insts.CoreOpsFunctionFnOnceTupleOptionMatched.call_once,
+                  neDriver, read, core.option.Try.branch, fallback, intro, ← spec, ifc, pair, parts]
+                rcases p with _ | ⟨n, x⟩ <;>
+                  simp [core.option.Option.unwrap_or, foldedEq, eqFold, plain, Aeneas.Std.lift, uncurry] <;>
+                  split_ifs <;> simp_all
+              · simp [validate.closure.Insts.CoreOpsFunctionFnOnceTupleOptionMatched.call_once,
+                  neDriver, fallback, intro, no intro, core.option.Try.branch, core.option.FromResidual.from_residual]
+            · simp [validate.closure.Insts.CoreOpsFunctionFnOnceTupleOptionMatched.call_once,
+                neDriver, fallback, de]
+          
+          end CliWidths.Check
+          EOF
+          git add verification/aeneas/CliValidateCoff.lean
+          test "$(git write-tree)" = d5251eaf5ca6e15b47869ace81651d24c4b2e382
+      - name: Compare ELF CLI decisions with Lean
+        if: matrix.suite == 'cli'
+        env:
+          RUSTUP_TOOLCHAIN: nightly-2026-11-25
+          CARGO_PROFILE_DEV_DEBUG: '0'
         run: |
-          import os, re, shutil, subprocess as sp, tempfile
-          from pathlib import Path
-          code = Path('crates/bald-c2/src/windows/mod.rs')
-          text = code.read_text()
-          insert = 'let argv: Vec<_> = options.iter()'
-          assert text.count(insert)==1
-          text=text.replace(insert, '''if let Ok(extra) = std::env::var("PROBE_C2_ARGS") {
-              for s in extra.split('|') { options.push(wide(s)?); }
-          }
-          '''+insert)
-          text=text.replace('let args = [arg.as_ptr(), throwing.as_ptr()];','''let mut args = vec![arg.as_ptr()];
-              if graph.throwing_new { args.push(throwing.as_ptr()); }
-              let extra = std::env::var("PROBE_GEN_ARGS").unwrap_or_default();
-              let more:Vec<_> = extra.split('|').filter(|s|!s.is_empty()).map(|s|wide(s).unwrap()).collect();
-              args.extend(more.iter().map(|s|s.as_ptr()));''').replace("1+u32::from(graph.throwing_new)=>u32","args.len() as u32=>u32")
-          text=text.replace('    phase("pe-c2-coff");','    std::fs::write("probe.obj", &object)?; phase("pe-c2-coff");')
-          code.write_text(text)
-          tool=Path(shutil.which('cl.exe')).parent
-          print('PGO libraries',[(str(p.name),[f.name for f in p.glob("*ogo*")]+[f.name for f in p.glob("*pgo*")]) for p in map(Path,os.environ["LIB"].split(";"))])
-          pgodb=tool/'pgodb140.dll'
-          exp=sp.check_output(['dumpbin','/exports',pgodb],text=True)
-          print('Database interface', [l.split()[-1] for l in exp.splitlines() if l.strip() and l.split()[0].isdigit() and len(l.split())>=4][:115])
-          sp.run(['cargo','build','--locked','-p','bald-pe','--no-default-features','-q'],check=True)
-          bald=Path('target/debug/bald-pe.exe').resolve()
-          os.chdir(tempfile.mkdtemp())
-          Path('train.c').write_text('__declspec(noinline) int fn(int n) {return n==1?0:1;} int main(int argc,char**argv){return fn(argc);}')
-          sp.run(['cl','/nologo','/GL','/O2','/c','train.c'],check=True)
-          sp.run(['link','/nologo','/ltcg','/genprofile','/pgd:gold.pgd','/ltcgout:gold.iobj','/out:gold.exe','train.obj'])
-          print('Control',[(p.name,p.stat().st_size) for p in Path().iterdir()])
-          for lib in ['pgort.lib','pgort140.lib','pogoinit.obj','pogoinitstatic.obj']:
-              for path in map(Path,os.environ['LIB'].split(';')):
-                  if (path/lib).exists():
-                      s=sp.check_output(['dumpbin','/symbols',path/lib],text=True,errors='replace')
-                      print(lib,[l.split('|')[-1].strip() for l in s.splitlines() if 'External' in l and '|' in l][:40])
-          opts=['','-pgi','-pgi{}','-pgi:{}','-pgi|{}','-pgi={}','-pgi|-PogoSafeMode','-pgi|-PgoPdbOff','-pgi|-PogoDiagnose']
-          for phase in ['PROBE_GEN_ARGS','PROBE_C2_ARGS']:
-              for i,flags in enumerate(opts):
-                  d=Path(phase+str(i)); d.mkdir()
-                  env=os.environ.copy()
-                  if flags: env[phase]=flags.format((d/'train.pgd').absolute())
-                  r=sp.run([bald,'--flavor','lld-link','/LTCG','/LTCGOUT:train.iobj','/out:train.exe','../train.obj'],cwd=d,env=env,stdout=sp.PIPE,stderr=sp.STDOUT,timeout=45)
-                  print(phase,flags,r.returncode,r.stdout[-500:])
-                  if (d/'probe.obj').exists():
-                      data=(d/'probe.obj').read_bytes()
-                      print('object',len(data),re.findall(rb'[a-zA-Z0-9_@.$]*[pP][gGoO][a-zA-Z0-9_@.$]*',data)[:15])
-                  print('files',[(f.name,f.stat().st_size) for f in d.iterdir()])
+          python3 verification/cli_replay.py
+      - name: Exercise both Aeneas backends on control-flow tests
+        if: matrix.suite == 'control'
+        env:
+          RUSTUP_TOOLCHAIN: nightly-2026-11-25
+        run: |
+          cd "$RUNNER_TEMP/aeneas"
+          export PATH="$PWD/charon/bin:$PATH"
+          export LD_LIBRARY_PATH="$(rustc --print sysroot)/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          tests/lean_control/check.sh
+      - name: Test the renumbering of control proofs
+        if: matrix.suite == 'control'
+        run: python3 scripts/test_renumber_control.py
+      - name: Check Bald against fresh Aeneas translations
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: scripts/check-aeneas.sh "$RUNNER_TEMP/aeneas" "--$SUITE"
+
