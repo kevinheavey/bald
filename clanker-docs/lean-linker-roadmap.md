@@ -1929,6 +1929,18 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [DriverAppliedWord.production](../verification/aeneas/DriverAppliedWord.lean) carries the placed ordinary GNU PC32 global through the resolver row and four stores. Readback assumes a compatible job trace. The proof takes the placement, assignment and resolver projections as inputs.
 
+[DriverDriveMember.intake](../verification/aeneas/DriverDriveMember.lean) supplies the direct member step from `append_member` and the first fresh x86-64 object header. The setup, implicit arguments, quote condition and loaded inputs remain separate obligations.
+
+[DriverBindTables](../verification/aeneas/DriverBindTables.lean) links stamped objects to initial COMDAT masks and live reference rows. [DriverNumberedOrigins.batch_twice](../verification/aeneas/DriverNumberedOrigins.lean) locates two surviving offers under keyless serial numbering. [DriverDiagnoseJoin.driver](../verification/aeneas/DriverDiagnoseJoin.lean) carries the reached resolution through the live required-symbol diagnostic. The proofs retain the row correspondence, scheduling and projection assumptions of their individual stages.
+
+[DriverNoInterpreter](../verification/aeneas/DriverNoInterpreter.lean) checks the interpreter name index for the GNU PC32 pair. [DriverNoIPLT.guard](../verification/aeneas/DriverNoIPLT.lean) follows empty IFUNC tables and [DriverNoDynamicInfo](../verification/aeneas/DriverNoDynamicInfo.lean) traces the dynamic metadata condition. These discharge separate writer guards under their scanner, layout and transfer premises.
+
+[DriverPostApply](../verification/aeneas/DriverPostApply.lean) traces the quiet post-resolution return. [DriverPostEdit](../verification/aeneas/DriverPostEdit.lean) follows the GNU no-edit path through the options move with GC disabled and replay absent. Rank scheduling and later scan admission remain open.
+
+The ELF `input-parse` catalog now checks [DriverObjectIdBridge](../verification/aeneas/DriverObjectIdBridge.lean), its row and ordinary-object lemmas, and its controls in dependency order.
+
+[DriverDriveSetup.fresh](../verification/aeneas/DriverDriveSetup.lean) supplies setup for fresh regular GNU output under the stated file and worker assumptions. [DriverLivePopulation](../verification/aeneas/DriverLivePopulation.lean) connects direct selection and quiet reporting to the eager IDs. Parser and worker correspondence remain inputs.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
