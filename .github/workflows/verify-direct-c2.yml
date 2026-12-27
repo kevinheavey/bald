@@ -5,23 +5,76 @@ on:
 permissions:
   contents: read
 jobs:
-  integration:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 35
+  compiler:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    env:
+      CARGO_BUILD_BUILD_DIR: D:/b
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
     steps:
       - uses: actions/checkout@v7
         with:
           ref: '4467f98d67543f62153d75a3566193ed412b52a9'
-          fetch-depth: 2
           persist-credentials: false
-      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9
-        with:
-          enable-cache: false
-      - run: |
-          test "$(git rev-parse HEAD^1)" = db60c5ede3867836672798bf39888ca990d22456
-          test "$(git rev-parse HEAD^2)" = 5758602bf06391a867f0e44eaa8e810bee69e17e
-          git update-ref refs/remotes/origin/main HEAD^1
-          scripts/check-integration-tree.sh
-          rustc --version
-          cargo fmt --version
-          scripts/check-before-commit.sh --quick
+      - uses: ./.github/actions/pinned-windows
+      - name: Check which profile options the selected compiler toolset exposes
+        shell: python
+        run: |
+          import re, shutil
+          from pathlib import Path
+          tools = Path(shutil.which('cl.exe')).parent
+          for file in ['link.exe', 'c2.dll', 'cl.exe']:
+              data = (tools / file).read_bytes()
+              for width in [1, 2]:
+                  words = re.findall(rb'[\x20-\x7e]{3,120}' if width==1 else rb'(?:[\x20-\x7e]\0){3,120}', data)
+                  flags = set()
+                  for raw in words:
+                      s = raw[::width].decode()
+                      if re.match(r'(?i)^[-/]?(?:ipdb|tsiobj|iobj|pg[iaodu]|pogo|genprofile|fastgenprofile|useprofile|ltcg:pg|profile[:=])',s) and len(s)<60:
+                          flags.add(s)
+                  print(file,width,sorted(flags)[:70])
+      - name: Exercise training through Bald's compiler interface
+        shell: python
+        run: |
+          import os, shutil, subprocess as sp, tempfile
+          from pathlib import Path
+          code = Path('crates/bald-c2/src/windows/mod.rs')
+          text = code.read_text()
+          insert = 'let argv: Vec<_> = options.iter()'
+          assert text.count(insert)==1
+          text=text.replace(insert, '''if let Ok(extra) = std::env::var("PROBE_C2_ARGS") {
+              for s in extra.split('|') { options.push(wide(s)?); }
+          }
+          '''+insert)
+          text=text.replace('let args = [arg.as_ptr(), throwing.as_ptr()];','''let mut args = vec![arg.as_ptr()];
+              if graph.throwing_new { args.push(throwing.as_ptr()); }
+              let extra = std::env::var("PROBE_GEN_ARGS").unwrap_or_default();
+              let more:Vec<_> = extra.split('|').filter(|s|!s.is_empty()).map(|s|wide(s).unwrap()).collect();
+              args.extend(more.iter().map(|s|s.as_ptr()));''').replace("1+u32::from(graph.throwing_new)=>u32","args.len() as u32=>u32")
+          text=text.replace('    let object = coff::write(', '    let object = coff::write(').replace('    phase("pe-c2-coff");','    std::fs::write("probe.obj", &object)?; phase("pe-c2-coff");')
+          code.write_text(text)
+          tool=Path(shutil.which('cl.exe')).parent
+          print('PGO libraries',[(str(p.name),[f.name for f in p.glob("*ogo*")]+[f.name for f in p.glob("*pgo*")]) for p in map(Path,os.environ["LIB"].split(";"))])
+          pgodb=tool/'pgodb140.dll'
+          exp=sp.check_output(['dumpbin','/exports',pgodb],text=True)
+          print('Database interface', [l.split()[-1] for l in exp.splitlines() if l.strip() and l.split()[0].isdigit() and len(l.split())>=4][:115])
+          sp.run(['cargo','build','--locked','-p','bald-pe','--no-default-features','-q'],check=True)
+          bald=Path('target/debug/bald-pe.exe').resolve()
+          os.chdir(tempfile.mkdtemp())
+          Path('train.c').write_text('__declspec(noinline) int fn(int n) {return n==1?0:1;} int main(int argc,char**argv){return fn(argc);}')
+          sp.run(['cl','/nologo','/GL','/O2','/c','train.c'],check=True)
+          sp.run(['link','/nologo','/ltcg','/genprofile','/pgd:gold.pgd','/ltcgout:gold.iobj','/out:gold.exe','train.obj'])
+          print('Control',[(p.name,p.stat().st_size) for p in Path().iterdir()])
+          opts=['','-pgi','-pgi{}','-pgi:{}','-pgi|{}','-pgi={}','-pgi|-PogoSafeMode','-pgi|-PgoPdbOff','-pgi|-PogoDiagnose']
+          for phase in ['PROBE_GEN_ARGS','PROBE_C2_ARGS']:
+              for i,flags in enumerate(opts):
+                  d=Path(phase+str(i)); d.mkdir()
+                  env=os.environ.copy()
+                  if flags: env[phase]=flags.format((d/'train.pgd').absolute())
+                  r=sp.run([bald,'--flavor','lld-link','/LTCG','/LTCGOUT:train.iobj','/out:train.exe','../train.obj'],cwd=d,env=env,stdout=sp.PIPE,stderr=sp.STDOUT,timeout=45)
+                  print(phase,flags,r.returncode,r.stdout[-500:])
+                  if (d/'probe.obj').exists():
+                      data=(d/'probe.obj').read_bytes()
+                      print('object',len(data),re.findall(rb'[a-zA-Z0-9_@.$]*[pP][gGoO][a-zA-Z0-9_@.$]*',data)[:15])
+                  print('files',[(f.name,f.stat().st_size) for f in d.iterdir()])
