@@ -1913,6 +1913,8 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [DriverBinderQuiet](../verification/aeneas/DriverBinderQuiet.lean) follows the two quiet GNU binder returns. [DriverBinderInstall](../verification/aeneas/DriverBinderInstall.lean) discharges the install writeback for an absent script. [DriverQuietRequired](../verification/aeneas/DriverQuietRequiredDiag.lean) supplies the translated empty required-symbol policy for serial diagnosis. These are separate results for the reached calls. They do not establish the full caller execution.
 
+[DriverEagerSelected](../verification/aeneas/DriverEagerSelectedCaller.lean) supplies the live selector equation for the reached direct GNU population call, preserving occurrence order and the split between forced and extraction-only roots. The report writer is still a separate obligation. [DriverProductionApplyValue](../verification/aeneas/DriverProductionApplyValue.lean) derives the same nonzero address for the placed plan and the x86 applier from a regular direct global. It requires the binding, placement and file-slot projections, an unswept symbol and room for the additions.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
