@@ -171,3 +171,4 @@ DriverSelectSuffix	args-types	args-spelling:src/program.rs	suffix.eq_ignore_asci
 DriverSelectGrammar	args-types	driver-options:src/lib.rs	Self::Gnu => Driver::Gnu,	Self::Gnu => Driver::Native,	true	false	DriverDriverSelect	grammar_gnu
 DriverSelectRoute	args-types	args-pe-gnu:src/lib.rs	Self::of(driver, emulation, bfd, origin == ProgramDriver::Macho)	Self::of(driver, emulation, !bfd, origin == ProgramDriver::Macho)	true	false	DriverDriverSelect	routing
 BfdEmulationDefault	args-types	args-pe-gnu:src/lib.rs	let default = if default_pe && !configured.is_pe()	let default = if !default_pe && !configured.is_pe()	some false	some true	DriverDriverEmulationScan	ordinary
+IgnoredOutput	args-parser	args-pe-gnu:src/switch.rs	"--stats" | "-stats"	"--stats" | "-o"	some false	some true	DriverParseFront	notIgnored
