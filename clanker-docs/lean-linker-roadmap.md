@@ -1889,6 +1889,10 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [DriverClashesBridge](../verification/aeneas/DriverClashesBridgeJoint.lean) connects the GNU symbol walk and duplicate reporter when they see matching inputs. The joint sample checks the duplicate diagnostic and both file positions. [DriverDiagClosed](../verification/aeneas/DriverDiagClosed.lean) derives empty candidates and serial diagnostic success from the reached GNU job and strong providers, with separate bounds and reader contracts. Slot assignment and the subsequent scan remain open.
 
+[DriverLoadedObjects](../verification/aeneas/DriverLoadedObjectsIntake.lean) joins the direct eager selector to both translated materializers, preserving occurrence indices through the IR overwrite. It requires consistent flags, the ordinary report contracts and the supplied run and expansion equations. [DriverFinishBridge](../verification/aeneas/DriverFinishBridgeBind.lean) fills the strict GNU bind continuation from projected shard errors given the payload permutation and preflight trace. [DriverDrainBridge](../verification/aeneas/DriverDrainBridge.lean) derives ordered publication from reached shard walks under strict settings. The walk arguments and reporter projection are still premises.
+
+[DriverProductionDeferred](../verification/aeneas/DriverProductionDeferred.lean) follows a deferred TLS resolver through global slots to PC32 refusal in the x86 section writer. [LinkSlotSingle](../verification/aeneas/LinkSlotSingle.lean) derives wrapping suffix counts from the successful checked counts for both small-file shapes.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)

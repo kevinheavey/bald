@@ -22,6 +22,16 @@ variable {c : FileSymbolContext} {g : Global} {id : GlobalId} {v : Std.U64}
   {obj : ObjectFile} {last : Sym} {file cap : Std.Usize} {hasFile : Bool}
   {row : Slice GlobalId}
 
+/-- A successful suffix count gives the same bit pattern in the
+checked and wrapping translations of single_global. -/
+private theorem counts {n k r : Std.Usize} (sub : n - k = ok r) :
+    n - k = ok r ∧ lift (Std.Usize.wrapping_sub n k) = ok r := by
+  have diff := UScalar.sub_equiv n k
+  rw [sub] at diff
+  have wrap : Std.Usize.wrapping_sub n k = r :=
+    (UScalar.eq_equiv_bv_eq _ _).mpr diff.2.2.symm
+  exact ⟨sub, by rw [wrap]; rfl⟩
+
 private theorem suffix {n k : Std.Usize} (eq : n.val = k.val + 1) :
     n - k = ok 1#usize := by
   obtain ⟨x,run,val,_⟩ := LinkRepair.Extracted.returns (UScalar.sub_spec (x := n) (y := k) (by scalar_tac))
@@ -58,7 +68,7 @@ theorem other_count (c : FileSymbolContext) (file : Std.Usize)
     obtain ⟨n,sub,val,_⟩ := LinkRepair.Extracted.returns
       (UScalar.sub_spec (x := Slice.len obj.symbols) (y := 1#usize) (by simpa using safe))
     have ne : n ≠ 1#usize := by simp at other; scalar_tac
-    simp [single_global,Slice.index_usize,zero,Sym.impl.is_undef,sub,ne]
+    simp [single_global,Slice.index_usize,zero,Sym.impl.is_undef,counts sub,ne]
   by_cases two : cap = 2#usize
   · subst cap
     have a : 0 < obj.symbols.val.length := by scalar_tac
@@ -69,7 +79,7 @@ theorem other_count (c : FileSymbolContext) (file : Std.Usize)
       (UScalar.sub_spec (x := Slice.len obj.symbols) (y := 2#usize) (by simpa using safe))
     have ne : n ≠ 1#usize := by simp at other; scalar_tac
     simp [single_global,Slice.index_usize,zero,next,Sym.impl.is_undef,Sym.impl.sym_type,
-      Sym.impl.is_abs,sub,ne]
+      Sym.impl.is_abs,counts sub,ne]
     split <;> try simp
     split <;> simp
   simp [single_global,one,two]
@@ -88,10 +98,10 @@ theorem single (shape : SmallFile obj last hasFile cap) (mapping : SingleId c fi
     cases shape <;> simp_all
   cases shape
   case' bare rows null =>
-    simp [single_global,Sym.impl.is_undef,SHN_UNDEF,null,sub,Slice.index_usize,rows]
+    simp [single_global,Sym.impl.is_undef,SHN_UNDEF,null,counts sub,Slice.index_usize,rows]
   case' named rows null info abs =>
     simp [single_global,Sym.impl.is_undef,SHN_UNDEF,null,Sym.impl.is_abs,SHN_ABS,
-      Sym.impl.sym_type,bald_elf_types.STT_FILE,abs,info,sub,Slice.index_usize,rows]
+      Sym.impl.sym_type,bald_elf_types.STT_FILE,abs,info,counts sub,Slice.index_usize,rows]
   all_goals
     simp [Sym.impl.sym_type,alloc.vec.Vec.index_usize,mapping.map,mapping.first,
       symbol,addr,GlobalId.impl.index,get,value live.resolved,core.option.Option.is_some_and,
