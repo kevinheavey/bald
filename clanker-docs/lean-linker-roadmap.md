@@ -1915,6 +1915,8 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [DriverEagerSelected](../verification/aeneas/DriverEagerSelectedCaller.lean) supplies the live selector equation for the reached direct GNU population call, preserving occurrence order and the split between forced and extraction-only roots. The report writer is still a separate obligation. [DriverProductionApplyValue](../verification/aeneas/DriverProductionApplyValue.lean) derives the same nonzero address for the placed plan and the x86 applier from a regular direct global. It requires the binding, placement and file-slot projections, an unswept symbol and room for the additions.
 
+[DriverImageEditsBridge](../verification/aeneas/DriverImageEditsBridge.lean) checks the disabled x86 image-edit path before digesting and the unchanged bytes on its normal return. [DriverReservedState](../verification/aeneas/DriverReservedStateBind.lean) follows the first x86-64 machine field into the reserved-symbol return and the GNU marker bypass, preserving both resolution tables. These proofs cover the selected normal control paths and assume the surrounding calls are reached.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
