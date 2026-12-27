@@ -1,3 +1,4 @@
+native-runtime capture bald_native_runtime::run
 native-runtime runtime run::{impl * for *::{closure*}*}::call_once @let pe = input_format == InputFormat::Coff
 link-outcome complete bald_link_outcome::complete_link
 link-outcome rollback bald_link_outcome::rollback_output_reporting
@@ -10,9 +11,20 @@ output-io undo bald_output_io::{bald_output_io::OutputTransaction}::rollback
 output-io phases bald_output_io::{bald_output_io::OutputTransaction}::roll_back
 output-io remove bald_output_io::remove_tracked_output
 output-io regular remove_tracked_output::{impl * for *::{closure*}*}::call_once @|metadata| metadata.is_file()
+output-io saved bald_output_io::{bald_output_io::DisplacedOutput}::saved
+output-io release bald_output_io::{bald_output_io::CommittedOutputs}::take_superseded
+output-io forgetOld roll_back::{impl * for *::{closure*}*}::call_mut @cleanup::forget(&old.aside)
+output-io keep roll_back::{impl * for *::{closure*}*}::call_mut @let kept = old.original
+output-io forgetChanged take_superseded::{impl * for *::{closure*}*}::call_mut @cleanup::forget(&output.aside)
+output-io aside take_superseded::{impl * for *::{closure*}*}::call_mut @output| output.aside
 output-stage swap bald_output_stage::publish
 output-stage vanished publish::{impl * for *::{closure*}*}::call @error.kind() ==
 output-stage restore bald_output_stage::restore_absent
+output-stage staged *::publish @let previous = crate::publish
+output-stage unstage *::unstage
+output-stage unstageWith unstage::{impl * for *::{closure*}*}::call_once @staged.retain
+output-stage unstageOne unstage::{closure*}::{impl * for *::{closure*}*}::call_mut @let other = final_path
+output-stage discard bald_output_stage::cleanup::discard
 fast-relink-commit nullCommit bald_fast_relink_commit::commit_null
 fast-relink-commit openNull commit_null::{impl * for *::{closure*}*}::call_once @tx.prepare_null(plan)
 fast-relink-commit patch bald_fast_relink_commit::commit_patch
