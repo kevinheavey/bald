@@ -297,8 +297,7 @@ theorem Usual.code (h : Alone c β) {r p n : Nat} (u : Usual c r p n) : (image c
   have last : (image c β).memory.number (r+4-num c.bytes (p+4) 4+(13+letters)+num c.bytes (p+4-num c.bytes (p+4) 4+13+letters) 1) 1 =
       some (num c.bytes (p+4-num c.bytes (p+4) 4+13+letters+num c.bytes (p+4-num c.bytes (p+4) 4+13+letters) 1) 1) := by
     rw [Nat.add_assoc,byte_ _ (by omega)]
-    congr 2
-    omega
+    rw [← Nat.add_assoc,← Nat.add_assoc]
   rw [last]
   simp only [Option.bind_some]
   have ended : ((image c β).memory.names (r+8) n 0).bind (fun a => ((image c β).memory.number (r+8+n) n).bind fun b => some (a,b)) = some (codeAt c.bytes r p n) := by
@@ -329,8 +328,8 @@ theorem Usual.subject {r p n code : Nat} (u : Usual c r p n) (ok : c.subject r =
   obtain ⟨m,read,_,_,h,near,enc,e1,q,there,e2⟩ := ok
   cases near_number u.near (d := 4) (by omega) (by omega) read
   have := near_part (d := 0) near' (show 0+4 ≤ size by omega) (by omega)
+  simp only [Nat.add_zero] at this
   cases this.symm.trans near
-  rw [Nat.add_zero] at e1
   rw [enc'] at e1
   cases e1
   cases (near_part u.near (d := 8) (m := 8) (by omega) (by omega)).symm.trans there
@@ -405,7 +404,7 @@ theorem table_spec (h : Alone c β) {a : Nat} {rows : Array SystemLink.Unwind.Ro
   split at ok
   · cases ok
   rename_i good
-  cases ok
+  obtain ⟨_,rfl⟩ := Prod.mk.inj (Option.some.inj ok)
   have kind := List.find?_some found
   have mem := List.mem_of_find?_eq_some found
   rw [h.reads.segments,List.mem_map] at mem
@@ -418,7 +417,8 @@ theorem table_spec (h : Alone c β) {a : Nat} {rows : Array SystemLink.Unwind.Ro
     simp only [Array.size_map,Array.size_range,machine_read]
     omega
   · rw [getElem!_pos _ i lt]
-    simp only [Array.getElem_map,Array.getElem_range,machine_read]
+    rw [Array.getElem_map,Array.getElem_range]
+    simp only [machine_read]
     rfl
 
 theorem ascending {rows : Array SystemLink.Unwind.Row} (up : ((List.range (rows.size-1)).all fun i => decide (rows[i]!.1 < rows[i+1]!.1)) = true) :
@@ -466,9 +466,10 @@ theorem table_indexed (h : Alone c β) {rows : Array SystemLink.Unwind.Row} {g :
     have two := number_part h near still (d := 16+8*i) (m := 4) (by omega) (by omega)
     dsimp only
     rw [← Nat.add_assoc,← Nat.add_assoc] at one two
-    refine ⟨_,one,_,two,_,by rw [← e]; exact f,?_,?_⟩
-    · exact congrArg Prod.fst row
-    · rw [← e]; exact congrArg Prod.snd row
+    have first := congrArg Prod.fst row
+    have second := congrArg Prod.snd row
+    rw [← e]
+    exact ⟨_,one,_,two,_,f,first,second⟩
 
 /-- A search of the table finds the record of a function, and the next row starts behind it. -/
 theorem table_alone {rows : Array SystemLink.Unwind.Row} (up : ((List.range (rows.size-1)).all fun i => decide (rows[i]!.1 < rows[i+1]!.1)) = true)
