@@ -91,11 +91,24 @@ def catalogs():
     return script
 
 
+def source_items(text):
+    """Expose define_relocations! rows as the constants quoted by the proof scripts."""
+    text = COMMENT.sub("", text)
+    if "define_relocations!" not in text:
+        return text
+
+    def constants(block):
+        return re.sub(r"^ *(pub(?:\([^)]*\))? +)?(\w+)\s*=\s*([^,\n]+),? *$",
+                      r"\1const \2: u32 = \3;", block[1], flags=re.M)
+
+    return re.sub(r"\bdefine_relocations!\s*\{([^{}]*)\}", constants, text)
+
+
 def declarations(text):
     """What code elsewhere can see of a source file: the texts of the declarations of each name.
     A method has the name `Type::method`."""
     found, owner = {}, ""
-    for match in DECLARED.finditer(COMMENT.sub("", text)):
+    for match in DECLARED.finditer(source_items(text)):
         text = " ".join(next(filter(None, map(match.group, ["block", "text", "value", "impl", "use"]))).split())
         names = [match["type"] or match["fn"] or match["const"]]
         if match["impl"]:
@@ -443,7 +456,7 @@ def functions(text):
     found = {}
     for match in re.finditer(r"^( *)(?:pub(?:\([^)]*\))? )?(?:(?:const|async|unsafe|extern \"\w+\") )*fn (\w+)[^{;]*"
                              r"(?:\{.*\}$|\{(?:.*\n)*?\1\})|^ *(?:pub(?:\([^)]*\))? )?(?:const|static) (\w+):[^;]*;",
-                             COMMENT.sub("", text), re.M):
+                             source_items(text), re.M):
         found.setdefault(match[2] or match[3], []).append(" ".join(match[0].split()))
     return found
 

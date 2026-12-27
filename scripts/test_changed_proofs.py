@@ -66,6 +66,25 @@ class ChangedProofs(unittest.TestCase):
             self.programs = dict(shown.programs({probe: {"bald-low"}}, change.files))
             return change.code, {name for name in CRATES if shown.crates({name})}
 
+    def test_relocation_constants(self):
+        script = load()
+        before = """bald_indexed_names::define_relocations! {
+    pub fn relocation_name;
+    pub R_FIRST = 42,
+    R_PRIVATE = other::BASE,
+    // pub R_COMMENT = 1,
+}
+enum Other {
+    R_OTHER = 3,
+}
+"""
+        after = before.replace("42", "43")
+        self.assertEqual(script.functions(before), {"R_FIRST": ["pub const R_FIRST: u32 = 42;"],
+                                                    "R_PRIVATE": ["const R_PRIVATE: u32 = other::BASE;"]})
+        self.assertNotEqual(script.functions(before)["R_FIRST"], script.functions(after)["R_FIRST"])
+        self.assertNotIn("R_PRIVATE", script.declarations(before))
+        self.assertNotEqual(script.declarations(before)["R_FIRST"], script.declarations(after)["R_FIRST"])
+
     def test_comment(self):
         self.assertEqual(self.shown("A pair", "Two numbers"), (set(), set()))
 
