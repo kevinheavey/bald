@@ -519,7 +519,7 @@ bald-gc-unwind = { path = "crates/bald-gc-unwind", version = "5.0.0" }
 bald-gc-why-live = { path = "crates/bald-gc-why-live", version = "24.0.0" }
 bald-gcc-lto-discovery = { path = "crates/bald-gcc-lto-discovery", version = "4.0.0" }
 bald-gcc-lto-policy = { path = "crates/bald-gcc-lto-policy", version = "1.0.0" }
-bald-gcc-lto-route = { path = "crates/bald-gcc-lto-route", version = "3.0.0" }
+bald-gcc-lto-route = { path = "crates/bald-gcc-lto-route", version = "3.1.0" }
 bald-gcc-options = { path = "crates/bald-gcc-options", version = "2.0.0" }
 bald-global-name = { path = "crates/bald-global-name", version = "3.0.0" }
 bald-gnu-default-order = { path = "crates/bald-gnu-default-order", version = "1.1.0" }
