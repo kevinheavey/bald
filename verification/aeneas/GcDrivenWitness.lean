@@ -160,9 +160,10 @@ private instance : bald_gc_closure.Calls Unit where
   function4 _ := ok true
   function5 _ _ := fail .undef
   function6 _ _ := fail .undef
-  function7 s _ := ok s
-  function8 _ _ := ok none
-  function9 _ _ _ := ok ()
+  function7 _ := ok false -- LinkStorage.lld_input_validation
+  function8 s _ := ok s
+  function9 _ _ := ok none
+  function10 _ _ _ := ok ()
 
 private def bound : Binding Unit where
   globals := [⟨(),0#u32,.Section ⟨0#u32,2#u32⟩,0#u8,0#u8,0#u8,0#u8,.None,false,false,default⟩]

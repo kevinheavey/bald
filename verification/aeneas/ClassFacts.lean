@@ -204,6 +204,11 @@ structure Known (c : Std.U8) (pinned : Bool) (n : List Std.U8) (c' : Std.U8) : P
   frame : has c' 6 = (has c 6 || framed n)
   trace : has c' 7 = (has c 7 || straced n)
 
+private theorem frame_name (n : Slice Std.U8) : is_eh_frame n false = ok (framed n.val) := by
+  simp only [is_eh_frame,same,lift,bind_ok,Bool.false_eq_true,ite_false,starts]
+  have either (a b : Bool) : (if a then ok true else ok b) = ok (a || b) := by cases a <;> rfl
+  exact either _ _
+
 open PartialLoop in
 theorem named_exact (c : SectionClass) (n : Slice Std.U8) (h : bald_elf_abi.Shdr) : Gives (SectionClass.with_gc_name c n h) fun c' =>
     if !has c 0 && !has c 4 && has c 5 then c' = c else ∃ p, is_pinned n h = ok p ∧ Known c p n.val c' := by
@@ -211,11 +216,8 @@ theorem named_exact (c : SectionClass) (n : Slice Std.U8) (h : bald_elf_abi.Shdr
       let class1 ← lift (c ||| SectionClass.GC_NAMED)
       let b1 ← is_pinned n h
       let class1 ← if b1 then ok (class1 ||| SectionClass.GC_PINNED) else ok class1
-      let b2 ← core.array.equality.SliceArray.eq core.cmp.PartialEqU8 n (Array.make 9#usize [46#u8,101#u8,104#u8,95#u8,102#u8,114#u8,97#u8,109#u8,101#u8])
-      let class2 ← if b2 then ok (class1 ||| SectionClass.EH_FRAME) else do
-        let s ← lift (Array.to_slice (Array.make 10#usize [46#u8,101#u8,104#u8,95#u8,102#u8,114#u8,97#u8,109#u8,101#u8,46#u8]))
-        let b3 ← core.slice.Slice.starts_with core.cmp.PartialEqU8 n s
-        if b3 then ok (class1 ||| SectionClass.EH_FRAME) else ok class1
+      let b2 ← is_eh_frame n false
+      let class2 ← if b2 then ok (class1 ||| SectionClass.EH_FRAME) else ok class1
       let b3 ← core.array.equality.SliceArray.eq core.cmp.PartialEqU8 n (Array.make 7#usize [46#u8,115#u8,102#u8,114#u8,97#u8,109#u8,101#u8])
       if b3 then do
         let class3 ← lift (class2 ||| SectionClass.SFRAME)
@@ -225,22 +227,10 @@ theorem named_exact (c : SectionClass) (n : Slice Std.U8) (h : bald_elf_abi.Shdr
     refine .step fun p pinned => .step fun c1 e1 => .step fun b2 e2 => .step fun c2 e3 => .step fun b3 e4 => ?_
     have f1 := chosen e1
     have f2 : ∀ k, has c2 k = (has c1 k || (decide (k = 6) && framed n.val)) := by
-      rw [same] at e2
+      rw [frame_name] at e2
       intro k
-      split at e3
-      · rename_i yes
-        have : framed n.val = true := by rw [framed,Bool.or_eq_true]; exact .inl (by rw [← ok_injective e2] at yes; exact yes)
-        rw [← ok_injective e3,or_has,frame_flag,this,Bool.and_true]
-      · rename_i no
-        rw [starts,bind_ok] at e3
-        have eq : framed n.val = ([46#u8,101#u8,104#u8,95#u8,102#u8,114#u8,97#u8,109#u8,101#u8,46#u8] : List Std.U8).isPrefixOf n.val := by
-          have : decide (n.val = [46#u8,101#u8,104#u8,95#u8,102#u8,114#u8,97#u8,109#u8,101#u8]) = false := by
-            rw [← ok_injective e2] at no
-            exact Bool.eq_false_iff.mpr no
-          rw [framed,this,Bool.false_or]
-        rw [chosen e3,eq,or_has,frame_flag]
-        change (if List.isPrefixOf [46#u8,101#u8,104#u8,95#u8,102#u8,114#u8,97#u8,109#u8,101#u8,46#u8] n.val = true then _ else _) = _
-        cases List.isPrefixOf [46#u8,101#u8,104#u8,95#u8,102#u8,114#u8,97#u8,109#u8,101#u8,46#u8] n.val <;> simp
+      rw [chosen e3,or_has,frame_flag,← ok_injective e2]
+      cases framed n.val <;> simp
     have f4 : b3 = straced n.val := by
       rw [same] at e4
       exact (ok_injective e4).symm
@@ -252,7 +242,7 @@ theorem named_exact (c : SectionClass) (n : Slice Std.U8) (h : bald_elf_abi.Shdr
     intro z ran
     have all := all z ran
     refine ⟨p,pinned,?_,?_,?_,?_,?_⟩ <;> rw [all] <;> simp
-  unfold SectionClass.with_gc_name
+  unfold SectionClass.with_gc_name SectionClass.with_gc_name_for
   simp only [alloc_is,source_is,bind_ok]
   cases has c 0
   · simp only [Bool.false_eq_true,ite_false,Bool.false_or,Bool.not_false,Bool.true_and]
