@@ -1837,6 +1837,8 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [DriverReadIdentity](../verification/aeneas/DriverReadIdentity.lean) recovers indexed shard order from the translated GNU object reader and the recorded group bounds. [The cases](../verification/aeneas/DriverReadIdentityControls.lean) check empty and interleaved shards. Successful standalone reads, field copying and storage lookup remain explicit premises.
 
+[DriverProductionOutcome](../verification/aeneas/DriverProductionOutcome.lean) relates the selected writer bytes to completion and the runtime commit on the ordinary local static GNU path. The control programs cover one staged regular file with no optional side effects, a fresh destination, no race and standard rename semantics. The diagnostic count and rename result are external facts.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
