@@ -22,7 +22,11 @@ theorem resolved (b o : Std.U64) (small : b.val + o.val < bound) :
     ∃ y, CommonPack.value b o = ok y ∧ y.val = b.val + o.val := by
   obtain ⟨y,run,val⟩ := LinkRepair.Extracted.returns (UScalar.add_spec (x := b) (y := o)
     (by unfold bound at small; scalar_tac))
-  exact ⟨y,by simp [CommonPack.value,run,SymbolValue.impl.resolved],val⟩
+  have sum := UScalar.add_equiv b o
+  rw [run] at sum
+  have both : b + o = ok y ∧ lift (Std.U64.wrapping_add b o) = ok y :=
+    ⟨run,congrArg ok ((UScalar.eq_equiv_bv_eq _ _).mpr sum.2.2.symm)⟩
+  exact ⟨y,by simp [CommonPack.value,both,SymbolValue.impl.resolved],val⟩
 
 private theorem installed (it : core.slice.iter.Iter Offset) (os : List Offset)
     (trace : IteratorStream.Reads core.slice.iter.IteratorSliceIter.next it os)
