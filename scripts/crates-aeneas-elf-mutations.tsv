@@ -1116,3 +1116,4 @@ ReservedMachine	elf-reserved-symbols	elf-types:src/lib.rs	pub const EM_X86_64: u
 PostEditGnu	args-types	args-pe-gnu:src/lib.rs	Self::Native | Self::Ld | Self::Mingw | Self::Elf { bfd_semantics: false }	Self::Gnu | Self::Ld | Self::Mingw | Self::Elf { bfd_semantics: false }	some false	some true	DriverPostEditInputs	gnu_projection
 PostEditKind	args-types	args-elf:src/lib.rs	matches!(self, Self::Relocatable)	matches!(self, Self::Executable)	some false	some true	DriverPostEditInputs	final_projection
 PostPolicyExec	elf-partial-policy	src/lib.rs	if args.elf.output_kind.is_relocatable() {	if !args.elf.output_kind.is_relocatable() {	true	false	DriverPostPolicy	validateFinal
+PostMaterialEmpty	symbol-insertion-names	src/deferred.rs	if self.parts.is_empty() && self.deferred.is_empty() {	if self.parts.is_empty() && !self.deferred.is_empty() {	true	false	DriverPostMaterial	unchanged

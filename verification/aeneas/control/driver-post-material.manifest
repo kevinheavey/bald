@@ -1,0 +1,12 @@
+elf-finish +finish bald_elf_finish::finish_link_expanded
+elf-partial-policy +validate bald_elf_partial_policy::validate
+elf-partial-policy +exports bald_elf_partial_policy::version_exports
+args-elf +reloc *::is_relocatable
+script-page-types +pages bald_script_page_types::resolve
+elf-provide-facts +adjust bald_elf_provide_facts::adjusted
+elf-prepare +prepare bald_elf_prepare::prepare_link_expanded
+elf-prepare +secure bald_elf_prepare::secure_gateway_veneers
+elf-prepare +resume bald_elf_prepare::resume_output_preparation
+link-lto-plugin +objectsDefault Objects<*>}::default
+input-load +storage InputContext<*>}::storage
+symbol-insertion-names +material Insertions<*>}::materialize_for_link
