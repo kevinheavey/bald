@@ -4,6 +4,43 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Versioned library definitions and executable exports (2026-12-27)
+
+With an output version script, LLD mode used to check every missed
+library name for a version, look up the node, then sometimes search the
+libraries again. An earlier export scan for GC or ICF skipped these
+checks. In one program the choice of GC decided which function ran.
+
+- Establish the required aliases while folding explicit defaults, before
+  any of the export scans. With no explicit defaults there is no extra
+  search. A library's reference to a version still asks for the default
+  in both modes. See [compatibility](compatibility.md) for the distinction
+  between a library referencing a version and defining it.
+- Probe library indexes directly for up to 512 potential probes or up to
+  a quarter as many probes as definition keys. Above that, scan the keys
+  once. When the keys outnumber the defaults, retain just matches for
+  requested spellings. Always probing more than doubled the time with
+  32,768 defaults and 32 small libraries.
+- The stable LLD sort used to look up each symbol's last position on
+  every comparison. Cache the sort keys and keep the result of folding
+  the defaults to one per base name. Only GNU mode still needs a second
+  map of earlier defaults. Reuse the buffer for the single-@ spelling.
+
+Each link used a script assigning a version to `_start`. The callers
+have no explicit default versions. These are LLD-mode medians in ms
+before and after the change, with 144 pairs on eight physical cores.
+
+| Input with version script | Automatic workers | One worker |
+|---|---:|---:|
+| Rat with LLVM 23 | 7.11 → 6.92 | 13.16 → 11.82 |
+| GCC with LLVM 23 | 7.08 → 6.87 | 13.04 → 11.75 |
+| 500,000 library exports | 11.61 → 11.24 | 23.09 → 20.61 |
+
+With 32,768 explicit defaults and 32 libraries of 8,192 definitions
+each, 54 pairs took 24.85 → 22.27 ms with overlapping names, and
+19.70 → 15.86 ms with disjoint names. Without the cached ordering and
+single map the overlapping case had regressed in an earlier run.
+
 ## Library export lookups in input order (2026-12-27)
 
 [BAML's intermediate linker](https://github.com/BoundaryML/baml/blob/09b3b03da55d30227b454817a710fb39b5e09331/baml_language/crates/baml_mir_linker/src/relocate.rs#L126-L254)

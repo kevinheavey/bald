@@ -1,5 +1,6 @@
-//! LLD 23 exports two kinds of names in a way that makes a program use another
-//! definition than it does with GNU ld. Bald keeps GNU ld's result in both modes.
+//! Dynamic exports that affect the definition a running program uses.
+//! Bald keeps GNU ld's result in both modes for library references to
+//! default versions and for aliases of copies.
 
 use bald_test_support_base::elf_core::elf_x86_64_host;
 use bald_test_support_base::elf_tools::readelf_stdout;
@@ -58,6 +59,43 @@ fn a_default_version_answers_a_library_that_asks_for_that_version() {
                 .concat();
         let expected = (77, true);
         assert_eq!(results(&t, &link, "answer"), [expected, lld, expected, expected], "{spelling} {provider:?}");
+    }
+}
+
+/// LLD combines a library definition of answer@V with the executable's
+/// explicit answer@@V when there are named nodes. Assigning V to plain
+/// answer with a script does not make it an explicit default.
+#[test]
+fn an_explicit_default_interposes_on_a_library_version_before_gc_and_icf() {
+    skip_unless!(elf_x86_64_host() && have(&["gcc"]));
+    let t = GccLinks::new();
+    t.write("v.map", "V { global: answer; };\n");
+    t.write("other.map", "OTHER { global: main; };\n");
+    t.write("anonymous.map", "{ global: answer; };\n");
+    t.write(
+        "lib.c",
+        r#"
+        int only(void);
+        __asm__(".symver only,answer@V");
+        int own(void) { return 42; }
+        __asm__(".symver own,answer@V,remove");
+        int ask(void) { return only(); }
+        "#,
+    );
+    t.run("gcc", &["-shared", "-fPIC", "lib.c", "-Wl,--version-script=v.map", "-o", "lib.so"]);
+    let main = t.obj("main", "int ask(void); int main(void) { return ask(); }", &[]);
+    let plain = t.obj("plain", "int answer(void) { return 77; }", &[]);
+    let default = t.obj("default", r#"int own(void) { return 77; } __asm__(".symver own,answer@@V,remove");"#, &[]);
+    let folder = t.linker_dir("bald-lld", "ld.lld", None);
+    for (object, script, expected) in
+        [(&plain, "v.map", 42), (&default, "v.map", 77), (&default, "other.map", 77), (&default, "anonymous.map", 42)]
+    {
+        for mode in ["--threads=1", "--gc-sections", "--icf=safe"] {
+            let flags = format!("-Wl,--version-script={script},{mode}");
+            t.link(&folder, "lld", &[&main, object, "./lib.so", &flags], "out");
+            let status = Command::new(t.path("out")).current_dir(t.path("")).status().unwrap();
+            assert_eq!(status.code(), Some(expected), "{object} {flags}");
+        }
     }
 }
 

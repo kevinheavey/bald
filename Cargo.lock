@@ -25781,6 +25781,7 @@ dependencies = [
  "bald-input-types",
  "bald-par",
  "bald-rayon",
+ "bald-resolve-dso-lookups",
  "bald-resolve-symver-order",
  "bald-resolve-types",
  "bald-version-script",

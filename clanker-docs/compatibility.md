@@ -467,6 +467,11 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   the library uses another definition of `foo@V`, or the program does not
   start if there is none.
   (`elf_dynamic_links/lld_exports_that_change_programs.rs`.)
+- A library that **defines** only `foo@V` can also bring an executable's
+  explicit `foo@@V` into `.dynsym`. In LLD mode this takes a named version
+  node, even one with another name. A script assigning `V` to plain `foo`
+  does not suffice. Garbage collection and identical-code folding use
+  the same rule as the final export list.
 - In both modes `-u _end` (or another image bound, such as `etext`) defines
   the name, and `-E` then exports it. With `-E` alone GNU mode exports `_end`,
   `_edata` and `__bss_start`, as GNU ld does; LLD mode exports none.
