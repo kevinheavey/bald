@@ -1099,3 +1099,5 @@ SiteExcluded	layout-dyn-inputs	reloc-recovery:src/excluded.rs	.out_sec == DROPPE
 SiteLocals	layout-dyn-inputs	src/eligibility.rs	placements[target.index()].out_sec != DROPPED	placements[target.index()].out_sec == DROPPED	some [1, 2, 3, 4]	some [0, 2, 3, 4]	LocalTargets	local_targets
 SiteThreads	layout-dyn-inputs	reloc-recovery:src/tls.rs	object.symbols[symbol].sym_type() == 	object.symbols[symbol].sym_type() != 	some [0, 2, 4]	some [1, 2, 4]	ThreadTargets	thread_targets
 SiteSilent	layout-dyn-inputs	layout-dyn-scan-noload:src/lib.rs	header.sh_type == SHT_NOBITS	header.sh_type != SHT_NOBITS	some [1]	some [0, 2]	SilentSites	silent_sites
+EarlyClassifySkip	elf-finish-resolution	layout-bin-classify:src/lib.rs	if !force && !bald_performance_policy	if force && !bald_performance_policy	true	false	DriverEarlyClassifyImpl	classify_exact
+EarlyClassifyCutoff	elf-finish-resolution	performance-policy:src/merge.rs	sections >= self.parallel_bin_min_sections	sections > self.parallel_bin_min_sections	some true	some false	DriverEarlyClassifyImpl	production
