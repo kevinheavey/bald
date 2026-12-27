@@ -129,24 +129,61 @@ def metadata(bench):
     bench.link("reference", Path("bad"), "gcc", *objects, *ctors, "-lm", "-Wl,-q", failure=".ctors")
 
 
+def check_ids(data, sections, notes, joined, case):
+    """Check every SHA-1 note and return the position of the linker's among them."""
+    header = struct.pack("<III4s", 4, 20, 3, b"GNU")
+    home = ".notes" if joined else ".note.gnu.build-id"
+    loaded = []
+    note_row = re.compile(r"\s*\[ *\d+\]\s+(\S+)\s+NOTE\s+[0-9a-f]+\s+([0-9a-f]+)\s+([0-9a-f]+)"
+                          r"\s+00\s+([A-Za-z]*)\s+0\s+0\s+\d+\s*")
+    for line in sections.splitlines():
+        if not re.search(r"\sNOTE\s", line):
+            continue
+        row = note_row.fullmatch(line)
+        require(row, (case, line))
+        start, size = int(row[2], 16), int(row[3], 16)
+        require(start+size <= len(data), (case, line))
+        if "A" not in row[4]:
+            continue
+        require(row[4] == "A", (case, line))
+        loaded.append((row[1], data[start:start+size]))
+
+    sizes = [len(d) for n, d in loaded if n == home]
+    require(len(sizes) == 1 if joined else sizes == [36], (case, loaded))
+    found = [(n, d[m.end():m.end()+20]) for n, d in loaded for m in re.finditer(header, d)]
+    remaining = found.copy()
+    for section, fill in notes:
+        expected = (home if joined else section, bytes([fill])*20)
+        require(expected in remaining, (case, loaded))
+        remaining.remove(expected)
+    # The remaining ID must be complete, nonzero and not a copy of an input.
+    require(len(remaining) == 1 and remaining[0][0] == home, (case, loaded))
+    value = remaining[0][1]
+    require(len(value) == 20 and any(value) and sum(v == value for _, v in found) == 1, (case, loaded))
+    return found.index(remaining[0])
+
+
 def own_note(bench):
     """The build ID goes into the linker's own note, whatever notes the inputs have."""
     where = Path("notes")
     where.mkdir()
     reserved = ".note.bald.build-id"
     note = lambda name, fill=0x5a: f'.section {name},"a",@note\n.balign 4\n.long 4,20,3\n.asciz "GNU"\n.fill 20,1,{fill}\n'
-    contents = lambda fill: struct.pack("<III4s", 4, 20, 3, b"GNU")+bytes([fill])*20
     cases = {"reserved": [(reserved, 0x5a)], "longer": [(reserved+"..", 0x5a), (reserved, 0x5b)], "blank": [(reserved, 0)],
              "other": [(".note.other", 0x5a)]}
-    # One output section for every note. Only LLD cannot read GNU ld's own script.
+    # Discard the empty PROGBITS stack marker before the wildcard can take it
+    # from crt1.o. As the first match it makes GNU ld give .notes that type.
+    # Only LLD cannot read GNU ld's own script.
     script = run("ld.bfd", "-static", "--verbose").split("="*50)[1].strip("=\n")
-    script, count = re.subn(r"(?m)^ *\.note\.gnu\.build-id.*$", "  .notes : { *(.note.*) }", script)
+    joined_notes = "  /DISCARD/ : { *(.note.GNU-stack) }\n  .notes : { *(.note.*) }"
+    script, count = re.subn(r"(?m)^ *\.note\.gnu\.build-id.*$", joined_notes, script)
     require(count == 1, "the script of GNU ld has no build ID")
     (where/"joined.ld").write_text(script)
     (where/"start.s").write_text(".globl _start\n_start: mov $60, %eax\n mov $7, %edi\n syscall\n")
     main = compile_all("gcc", ["int main(void) { return 7; }"], [], where)
     run("gcc", "-c", where/"start.s", "-o", where/"start.o")
     joined = [*KINDS["static"], f"-Wl,-T,{where/'joined.ld'}"]
+    reserved_positions = {}
     for name, notes in cases.items():
         source = where/f"{name}.s"
         source.write_text("".join(note(*n) for n in notes))
@@ -160,20 +197,13 @@ def own_note(bench):
                 else:
                     bench.link(who, out, "gcc", *flags, *main, where/f"{name}.o", "-Wl,--build-id=sha1")
                 require(observe(out.resolve())[0] == 7, (who, name, kind))
-                data = out.read_bytes()
-                rows = re.findall(r"\] (\S+)\s+NOTE\s+\w+ (\w+) (\w+) \w+ +A ", run("readelf", "-SW", out))
-                loaded = [(n, data[int(a, 16):int(a, 16)+int(s, 16)]) for n, a, s in rows]
-                found = sum(len(re.findall(rb"\x04\0\0\0\x14\0\0\0\x03\0\0\0GNU\0", d)) for _, d in loaded)
-                require(found == len(notes)+1, (who, name, kind, loaded))
-                for section, fill in notes:
-                    home = ".notes" if kind == "joined" else section
-                    require(any(n == home and contents(fill) in d for n, d in loaded), (who, name, kind, loaded))
-                if kind != "joined":
-                    require([len(d) for n, d in loaded if n == ".note.gnu.build-id"] == [36], (who, name, kind, loaded))
-                    require(not any(contents(0) in d for n, d in loaded if n == ".note.gnu.build-id"), (who, name, kind))
-                else:
-                    blank = sum(d.count(contents(0)) for _, d in loaded)
-                    require(blank == (name == "blank"), (who, name, kind, loaded))
+                position = check_ids(out.read_bytes(), run("readelf", "-SW", out), notes, kind == "joined", (who, name, kind))
+                if kind == "joined":
+                    # Changing just the fill to zero must not move the stamp onto the input.
+                    if name == "reserved":
+                        reserved_positions[who] = position
+                    elif name == "blank":
+                        require(position == reserved_positions[who], (who, name, kind, position))
 
 
 def symbols(bench):
