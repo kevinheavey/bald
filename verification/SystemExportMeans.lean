@@ -19,6 +19,9 @@ theorem ok_listed : case.listed = true := by
     change places.base.size = 4
     unfold places; simp [Std.HashMap.size_insert,Std.HashMap.mem_insert]]
   decide_cbv
+-- Each section already satisfies the writable check before the joined-section fallback.
+-- Leave output names and their comparison folded just for this check.
+attribute [local cbv_opaque] SystemLink.outputName instDecidableEqString in
 theorem ok_sections : case.sections = true := by decide_cbv
 theorem ok_apart : case.apart = true := by decide_cbv
 theorem ok_required : case.required = true := by decide_cbv
