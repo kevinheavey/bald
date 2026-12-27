@@ -21,6 +21,13 @@ theorem decode (bits : Std.Usize) : bits >>> 2#i32 = ok (saved bits) := by
   rw [UScalar.shiftRight,ite_eq_left small]
   rfl
 
+private theorem decodeBoth (bits : Std.Usize) :
+    bits >>> 2#i32 = ok (saved bits) ∧
+    Std.Usize.wrapping_shr bits (IScalar.hcast .U32 2#i32) = saved bits := by
+  refine ⟨decode bits,(UScalar.eq_equiv_bv_eq _ _).mpr ?_⟩
+  change bits.bv.ushiftRight (2 % UScalarTy.Usize.numBits) = bits.bv.ushiftRight 2
+  rcases System.Platform.numBits_eq with h | h <;> simp [h]
+
 abbrev Retained := Option (Slice Std.Usize)
 abbrev Probe := Unit → Result Std.Usize
 
@@ -107,7 +114,7 @@ theorem choice (ks : Retained) (row len : Std.Usize) (seen : Slice T) (probe : P
     cases read : xs.val[row.val]? with
     | none => simp [Slice.index_usize,read,candidate]
     | some bits =>
-      simp only [Slice.index_usize,Slice.getElem?_Usize_eq,read,bind_ok,decode,saved_value,candidate]
+      simp only [Slice.index_usize,Slice.getElem?_Usize_eq,read,bind_ok,decodeBoth,saved_value,candidate]
       split <;> simp [finish] <;> rfl
 
 end LinkReference.Keys

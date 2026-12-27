@@ -57,7 +57,8 @@ private theorem advance (valid : ∀ g ∈ gs.val, BinaryWord g)
     rw [base_val fit,base_val fit,value,population,step _ _ inside]
   have lt : i < Slice.len gs := by simpa using inside
   rw [number_keys_loop.body,ite_eq_left lt,read,bind_ok,packed,bind_ok,
-    changed bases i _ (by omega),bind_ok,changed bits i _ (by omega),bind_ok,lift,bind_ok,sum,bind_ok,inc,bind_ok]
+    changed bases i _ (by omega),bind_ok,changed bits i _ (by omega),bind_ok,lift,bind_ok]
+  simp only [bothLiftAdd sum,bothInc inc,bind_ok]
 
 private theorem loop_numbers (valid : ∀ g ∈ gs.val, BinaryWord g)
     (fit : seed + pop (cells gs.val) < 2^32)

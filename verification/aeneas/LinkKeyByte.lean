@@ -62,7 +62,10 @@ private theorem multiply (w : Std.U64) :
 
 theorem compressed {chunk : Chunk} (valid : Binary chunk) :
     KeyBitmap.pack_byte chunk = ok ⟨packed (marks chunk)⟩ := by
-  rw [KeyBitmap.pack_byte,lift,bind_ok,lift,bind_ok,multiply,read_chunk valid,byte_eq _ (mark_count chunk)]
+  rw [KeyBitmap.pack_byte,lift,bind_ok,lift,bind_ok]
+  -- The shift is by 56 in both translations, since 56 % 64 = 56.
+  change core.num.U64.wrapping_mul (core.num.U64.from_le_bytes chunk) 0x0102040810204080#u64 >>> 56#i32 = _
+  rw [multiply,read_chunk valid,byte_eq _ (mark_count chunk)]
 
 theorem bit_of_packed (bs : List Bool) (i : Nat) (small : i < 64) :
     (packed bs).getLsbD i = bs.getD i false := by

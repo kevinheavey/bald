@@ -49,8 +49,8 @@ private theorem loop_shift (fit : base.val + seed + pop (cells gs.val) < 2^32)
       have idx : i < Slice.len bases := by simpa using inside
       have read : Slice.index_usize bases i = ok (baseAt seed gs i.val) := by
         simp [Slice.index_usize,unread i.val le_rfl (by omega)]
-      rw [rebase_keys_loop.body,ite_eq_left idx,read,bind_ok,shifted fit,bind_ok,
-        changed bases i _ inside,bind_ok,inc,bind_ok]
+      rw [rebase_keys_loop.body,ite_eq_left idx,read,bind_ok]
+      simp only [bothLiftAdd (shifted fit i.val),changed bases i _ inside,bothInc inc,bind_ok]
     obtain ⟨b,tail,bc⟩ := ih j (by omega) (bases.set i (baseAt (base.val + seed) gs i.val))
       (by simpa using len) (by
         intro k ge lt

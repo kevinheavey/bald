@@ -65,8 +65,10 @@ theorem push (ns : Slice (Counts α)) (bs : Bases) (total : Std.U32)
       rw [checked_add,checked,ite_eq_left fit]
     have second : (narrow (total.val + a.val)).checked_add b = checked (total.val + (a.val + b.val)) := by
       rw [checked_add,narrow_val fit,add_assoc]
+    have step : i + 1#usize = ok j ∧ Std.Usize.wrapping_add i 1#usize = j :=
+      ⟨inc,Result.ok_injective (bothInc inc).2⟩
     cases h : checked (total.val + (a.val + b.val)) <;>
-      simp [width,write,lift,first,core.option.Try.branch,second,h,inc,core.option.FromResidual.from_residual]
+      simp [width,write,lift,first,core.option.Try.branch,second,h,step,core.option.FromResidual.from_residual]
   · have first : total.checked_add a = none := by rw [checked_add,checked,ite_eq_right fit]
     have big : checked (total.val + (a.val + b.val)) = none := by
       rw [checked,ite_eq_right (by omega)]
