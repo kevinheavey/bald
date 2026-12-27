@@ -8,13 +8,12 @@ open Relr.Elf
 
 /-- ELF64 x86-64 ET_REL with the null section, a one-byte section name table and no symbols. -/
 def input (offset alignment : UInt8) : ByteArray :=
-  ⟨(Array.range 193).map fun i => match i with
-    | 0 => 127 | 1 => 69 | 2 => 76 | 3 => 70
-    | 4 => 2 | 5 | 6 | 16 | 20 | 62 | 160 => 1
-    | 18 => 62 | 40 | 52 | 58 => 64
-    | 60 => 2 | 132 => 3 | 152 => 192
-    | 88 => offset | 112 => alignment
-    | _ => 0⟩
+  -- Emit the header and two section rows in order so kernel checks avoid a match at every byte.
+  let zeros := fun n => List.replicate n (0 : UInt8)
+  ⟨Array.mk ([127,69,76,70,2,1,1] ++ zeros 9 ++ [1,0,62,0,1] ++ zeros 19 ++
+    [64] ++ zeros 11 ++ [64] ++ zeros 5 ++ [64,0,2,0,1,0] ++
+    zeros 24 ++ [offset] ++ zeros 23 ++ [alignment] ++ zeros 19 ++
+    [3] ++ zeros 19 ++ [192] ++ zeros 7 ++ [1] ++ zeros 32)⟩
 
 def systemReads (b : ByteArray) : Bool := (Format.readInfo {} 1 62 b).isOk
 def olderReads (b : ByteArray) : Bool := (Objects.readInfoAs 8 1 b).isOk
