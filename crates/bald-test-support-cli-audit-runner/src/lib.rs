@@ -228,6 +228,5 @@ pub fn write(path: &Path, data: &[u8]) {
 
 /// A file's SHA-256, as lowercase hex.
 pub fn sha256_file(path: &Path) -> std::io::Result<String> {
-    let digest = bald_sha256::sha256(&std::fs::read(path)?);
-    Ok(digest.iter().map(|byte| format!("{byte:02x}")).collect())
+    Ok(bald_sha256::sha256_hex(&std::fs::read(path)?))
 }

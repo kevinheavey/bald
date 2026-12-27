@@ -29,7 +29,7 @@ pub fn namespace(root: &Path, fingerprints: [[u8; 32]; 2], options: CodegenOptio
         key.extend_from_slice(&(arg.len() as u64).to_le_bytes());
         key.extend_from_slice(arg.as_bytes());
     }
-    let digest: String = bald_sha256::sha256(&key).iter().map(|b| format!("{b:02x}")).collect();
+    let digest = bald_sha256::sha256_hex(&key);
     let path = root.join(format!("bald-{digest}"));
     std::fs::create_dir_all(&path).with_context(|| format!("creating ThinLTO cache {}", path.display()))?;
     Ok(path)

@@ -74,7 +74,7 @@ impl Backend {
         );
         // Verify consistency with the packaged helper, not its origin.
         let bytes = std::fs::read(&self.helper)?;
-        let actual: String = bald_sha256::sha256(&bytes).iter().map(|byte| format!("{byte:02x}")).collect();
+        let actual = bald_sha256::sha256_hex(&bytes);
         ensure!(actual == self.helper_sha256, "backend adapter SHA256 mismatch: {}", self.helper.display());
         Compiler::open(&self.helper, runtime)?;
         Ok(())

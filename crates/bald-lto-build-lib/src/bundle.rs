@@ -12,10 +12,6 @@ use bald_dynamic_library::{
 use serde_json::{Value, json};
 use std::{io::Write, path::Path};
 
-pub(crate) fn digest(bytes: &[u8]) -> String {
-    bald_sha256::sha256(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
 pub struct CrossRuntime<'a> {
     pub os: &'a str,
     pub hash: String,
@@ -52,10 +48,10 @@ pub fn install(
         let library = DynamicLibrary::open(&lto)?;
         let version = RuntimeString::LtoVersion.read(&library)?;
         let image = library::image_path(version.as_ptr().cast())?;
-        (digest(&std::fs::read(&image)?), version.to_str()?.to_owned())
+        (bald_sha256::sha256_hex(&std::fs::read(&image)?), version.to_str()?.to_owned())
     };
     let bytes = std::fs::read(&built.path)?;
-    let helper_hash = digest(&bytes);
+    let helper_hash = bald_sha256::sha256_hex(&bytes);
     let relative = format!("{runtime_hash}/{helper_hash}/{name}");
     let destination = root.join(&relative);
     std::fs::create_dir_all(destination.parent().unwrap())?;

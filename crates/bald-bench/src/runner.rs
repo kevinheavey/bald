@@ -23,7 +23,7 @@ fn hash(path: &Path) -> Result<String> {
     let mut bytes = Vec::new();
     file.read_to_end(&mut bytes)?;
     ensure!(before == identity(fs::metadata(path)?), "file changed while hashing: {}", path.display());
-    Ok(bald_sha256::sha256(&bytes).iter().map(|b| format!("{b:02x}")).collect())
+    Ok(bald_sha256::sha256_hex(&bytes))
 }
 
 fn copy(source: &Path, destination: &Path, expected: &str) -> Result<Value> {

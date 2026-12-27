@@ -35,7 +35,7 @@ pub fn helper(version: &str) -> Result<Option<PathBuf>> {
     if HELPER.is_empty() || version != format!("LLVM version {VERSION}") {
         return Ok(None);
     }
-    let hash: String = bald_sha256::sha256(HELPER).iter().map(|b| format!("{b:02x}")).collect();
+    let hash = bald_sha256::sha256_hex(HELPER);
     let directory = private_directory()?.join(hash);
     create_private(&directory)?;
     materialize(&directory).map(Some)

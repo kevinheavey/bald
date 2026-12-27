@@ -8,10 +8,6 @@ pub fn manifest() -> Result<PathBuf> {
     Ok(bin.join("../lib/bald/lto-helpers/helpers.json"))
 }
 
-fn digest(bytes: &[u8]) -> String {
-    bald_sha256::sha256(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
 pub fn sources_sha256() -> &'static str {
     include_str!(concat!(env!("OUT_DIR"), "/sources.sha256"))
 }
@@ -28,7 +24,7 @@ pub fn find(manifest: &Path, version: &str, runtime_image: &Path) -> Result<Opti
     if !entries.iter().any(|entry| entry["llvm_version"] == version && entry["sources_sha256"] == sources_sha256()) {
         return Ok(None);
     }
-    let hash = digest(&std::fs::read(runtime_image)?);
+    let hash = bald_sha256::sha256_hex(&std::fs::read(runtime_image)?);
     let Some(entry) = entries.iter().find(|entry| {
         entry["llvm_version"] == version
             && entry["runtime_sha256"] == hash
@@ -44,8 +40,9 @@ pub fn find(manifest: &Path, version: &str, runtime_image: &Path) -> Result<Opti
     let path = manifest.parent().context("missing helper catalog directory")?.join(helper);
     let expected = entry["helper_sha256"].as_str().context("missing bundled helper SHA256")?;
     ensure!(
-        digest(&std::fs::read(&path).with_context(|| format!("reading bundled helper {}", path.display()))?)
-            == expected,
+        bald_sha256::sha256_hex(
+            &std::fs::read(&path).with_context(|| format!("reading bundled helper {}", path.display()))?
+        ) == expected,
         "bundled helper SHA256 mismatch: {}",
         path.display()
     );

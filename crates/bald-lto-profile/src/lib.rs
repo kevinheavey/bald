@@ -44,7 +44,7 @@ pub fn namespace(root: &Path, profile: &Profiles) -> Result<PathBuf> {
             Ok(bald_sha256::sha256(&bytes))
         })?,
     };
-    let digest: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+    let digest = bald_sha256::hex(&digest);
     Ok(root.join(format!("bald-profile-{digest}")))
 }
 

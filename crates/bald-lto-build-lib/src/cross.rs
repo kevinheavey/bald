@@ -59,7 +59,7 @@ impl Target {
         let bytes = std::fs::read(path).with_context(|| format!("reading target libLLVM {}", path.display()))?;
         self.check(&bytes, &[c"LLVMContextCreate"])
             .with_context(|| format!("checking target libLLVM {}", path.display()))?;
-        Ok(crate::bundle::digest(&bytes))
+        Ok(bald_sha256::sha256_hex(&bytes))
     }
 
     pub fn helper(&self, path: &Path) -> Result<()> {
