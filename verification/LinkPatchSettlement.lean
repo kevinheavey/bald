@@ -77,10 +77,10 @@ def late :=
 
 theorem attempted (error : Bool) :
     fastRecovery late (recovery error) =
-      [[.validate,.reports,.dependency,.dependencyError,.failure,
-        .complete,.err,.refused] ++ recovery error ++
-       [.check,.fast,.withdraw,.loaded,.openCache,.ok,
-         .renameKey,.strictKey,.writeBoth,.collect,.failure]] :=
+      [([.validate,.reports,.dependency,.dependencyError,.failure,
+        .complete,.err,.refused] : Trace) ++ recovery error ++
+       ([.check,.fast,.withdraw,.loaded,.openCache,.ok,
+         .renameKey,.strictKey,.writeBoth,.collect,.failure] : Trace)] :=
   late_fast_recovery _ (dependency true).2.2 _ (by cases error <;> decide)
 
 open LinkPartial
