@@ -41,7 +41,9 @@ private theorem symEq (r : bald_elf_abi.Rela) : bald_elf_abi.Rela.impl.sym r = o
     rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
     rfl
   have hi : r.r_info.val < 2^64 := r.r_info.bv.isLt
-  have shift : (r.r_info >>> 32#i32 : Result Std.U64) = ok x := rfl
+  -- The shift count is strictly below the ELF64 word width in both translations.
+  have shift : (r.r_info >>> 32#i32 : Result Std.U64) = ok x ∧
+      lift (Std.U64.wrapping_shr r.r_info (IScalar.hcast .U32 32#i32)) = ok x := ⟨rfl,rfl⟩
   simp [bald_elf_abi.Rela.impl.sym, shift, narrow32 x (by omega), eq, core.result.Result.expect]
 
 private theorem typeEq (r : bald_elf_abi.Rela) : bald_elf_abi.Rela.impl.rtype r = ok (scalar (r.r_info.val % 2^32)) := by
