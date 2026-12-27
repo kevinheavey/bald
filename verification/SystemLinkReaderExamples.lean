@@ -70,20 +70,28 @@ private theorem lookup_eq (m : Std.HashMap Nat (Array Objects.Section)) (i : Nat
 
 set_option maxHeartbeats 12000000
 
+-- Rewrite the function before applying it. Checking the rewrite on a
+-- concrete object would make the kernel decode it a second time.
 theorem companion : olderReads (withTable 3 0 0) = true ∧ observes (withTable 3 0 0) 3 false [] = true := by
-  delta observes SystemLink.ObjectFile.decode SystemLink.readSection
-  simp only [lookup_eq]
+  conv =>
+    enter [2, 1, 0]
+    delta observes SystemLink.ObjectFile.decode SystemLink.readSection
+    simp only [lookup_eq]
   decide +kernel
 
 theorem ordinary : olderReads (withTable 4 0 0) = true ∧ observes (withTable 4 0 0) 4 true [42] = true := by
-  delta observes SystemLink.ObjectFile.decode SystemLink.readSection
-  simp only [lookup_eq]
+  conv =>
+    enter [2, 1, 0]
+    delta observes SystemLink.ObjectFile.decode SystemLink.readSection
+    simp only [lookup_eq]
   decide +kernel
 
 theorem allocated : olderReads (withTable 3 2 0) = false ∧
     observes (withTable 3 2 0) 3 true (List.replicate 8 0) = true := by
-  delta observes SystemLink.ObjectFile.decode SystemLink.readSection
-  simp only [lookup_eq]
+  conv =>
+    enter [2, 1, 0]
+    delta observes SystemLink.ObjectFile.decode SystemLink.readSection
+    simp only [lookup_eq]
   decide +kernel
 
 theorem strayWord : olderReads (withTable 4 0 1) = false ∧ systemReads (withTable 4 0 1) = false := by
@@ -134,17 +142,23 @@ end ReaderExample
 namespace ReaderExample
 open Relr.Elf.Objects SystemLink LinkReference.StaticRelocations
 
+private def sizeAfterExpansion (b : ByteArray) : Except String Nat := do
+  let f ← readInfoAs 8 1 b
+  let (out,_) ← expand b f
+  return out.size
+
 /-- The other successful computation on precisely the same ELF bytes.
 Replace the membership lookup by its list theorem for kernel evaluation. -/
-def expandedSize : Except String Nat := do
-  let f ← readInfoAs 8 1 compactObject
-  let (out,_) ← expand compactObject f
-  return out.size
+def expandedSize : Except String Nat := sizeAfterExpansion compactObject
 
 set_option maxHeartbeats 20000000 in
 theorem expands : expandedSize.toOption = some 592 := by
-  delta expandedSize expand LinkReference.Edited.moved LinkReference.Edited.movedBy LinkReference.Edited.sectionsBy
-  simp only [Std.HashSet.contains_ofList]
+  unfold expandedSize
+  conv =>
+    enter [1, 1, 0]
+    delta sizeAfterExpansion expand LinkReference.Edited.moved
+      LinkReference.Edited.movedBy LinkReference.Edited.sectionsBy
+    simp only [Std.HashSet.contains_ofList]
   decide +kernel
 
 /-- A RELA row before the compact table. It has a different code and
