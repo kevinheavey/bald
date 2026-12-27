@@ -55,9 +55,34 @@ def seed (t : Table) := writes t (byte 0 "(*_1).state" "_5" "_6" "_4" ++ [
 private def raiseState (x y : String) :=
   Rhs.call "bald_resolve_lazy_table::raise_definition_state" [.move x .other,.move y .other]
 
-def selected (t : Table) := writes t [
-  (17,"_42",.use (.constant "const SHARED")),(19,"_43",.use (.bool true)),(20,"_43",.use (.bool false)),
-  (22,"_47",.use (.copy "_31" .other)),(24,"_51",.use (.copy "_31" .other))]
+-- The checked index + 8 has a temporary _26. Wrapping writes _24
+-- directly. Freeze the numbering from the original, even for edits.
+private def ahead := Rhs.binary (.add .wrap) (.move "_25" .usize) (.int .usize 8)
+
+private def wrapping :=
+  at? Control_bald_resolve_extract_symbols.data_fn_raise 8 "_24" == some ahead
+
+private def slot (n : Nat) := "_" ++ toString (if wrapping then n - 1 else n)
+
+private def prefetch : List Definition :=
+  if wrapping then [(8,"_24",ahead)] else [
+    (8,"_26",.binary (.add .panic) (.copy "_25" .usize) (.int .usize 8)),
+    (8,"_24",.use (.move "_26" .usize))]
+
+private def publish (name : String) (entry lazyArg state : Nat) :=
+  Rhs.call ("bald_resolve_lazy_table::{bald_resolve_lazy_table::EntryRef<'table>}::" ++ name)
+    [.move (slot entry) .other,.move (slot lazyArg) .other,.move (slot state) .other]
+
+def selected (t : Table) := writes t (prefetch ++ [
+  (8,"_25",.use (.copy "_19" .usize)),
+  (8,"_22",.call "core::slice::{[T]}::get" [.move "_23" .other,.move "_24" .usize]),
+  (16,slot 31,.use (.copy ("(" ++ slot 32 ++ " as variant core::option::Option::Some)._0") .other)),
+  (17,slot 42,.use (.constant "const SHARED")),
+  (19,slot 43,.use (.bool true)),(20,slot 43,.use (.bool false)),
+  (22,slot 47,.use (.copy (slot 31) .other)),
+  (22,slot 44,publish "raise_definition_shared" 45 46 47),
+  (24,slot 51,.use (.copy (slot 31) .other)),
+  (24,slot 48,publish "raise_definition" 49 50 51)])
 
 theorem typed :
     writes data_fn_load [(0,"_3",.other "&(*_1)"),(0,"_4",relaxed),
@@ -98,6 +123,12 @@ def worker : IO Unit := do
   unless sharedMode mode && !sharedMode (mode.set! 0 (some { b with ops })) do
     throw (IO.userError "shared mode missing or insensitive to changing the const argument")
   let p := Control_bald_resolve_extract_symbols.fn_raise
+  let exit := fun (pc : Nat) => p[pc]?.join.map (·.exit)
+  unless exit 17 == some (.switch (.value ("move " ++ slot 42)) [("true",18),("false",24)] none) &&
+      exit 18 == some (.switch (.variant (slot 31))
+        [("bald_resolve_lazy_table::Definition::Real",19)] (some 20)) &&
+      exit 21 == some (.switch (.value ("move " ++ slot 43)) [("true",24),("false",22)] none) do
+    throw (IO.userError "wrong publication switch operands or successors")
   decisions "maximum definition" p 1 (fun b => [(18,arm (b 0) "Real" "*")]) (· 0)
     [(19,"const true",true),(20,"const false",false)] {entry := 18,stop := [21]} [18]
   decisions "worker publication" p 2
@@ -129,7 +160,9 @@ def publication : IO Unit := do
   rejectChanges Control_bald_resolve_extract_seed_inputs.data_fn_seed seed [
     (0,"_2",write "store" "_3" "_4" "_7")]
   rejectChanges Control_bald_resolve_extract_symbols.data_fn_raise selected [
-    (19,"_43",.use (.bool false)),(20,"_43",.use (.bool true))]
+    (8,"_24",.use (.copy "_25" .usize)),
+    (19,slot 43,.use (.bool false)),(20,slot 43,.use (.bool true)),
+    (22,slot 47,.use (.copy (slot 41) .other)),(24,slot 51,.use (.copy (slot 41) .other))]
 
 end ArchivePublication
 
