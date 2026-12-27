@@ -86,7 +86,13 @@ theorem strongRef (g : Global) : ∃ ref, g.strong_ref = ok ref := by
     simp [StrongReference.FILE_BASE] at a b c ⊢
     omega
   obtain ⟨d,eq,_⟩ := LinkRepair.Extracted.returns (UScalar.sub_spec bound)
-  simp [eq,FileId.from_u32]
+  -- The file arm excludes all three tags, so the wrapping subtraction
+  -- in the unchecked translation returns the same file index.
+  have sub := UScalar.sub_equiv g.strong StrongReference.FILE_BASE
+  rw [eq] at sub
+  have wrapped : lift (Std.U32.wrapping_sub g.strong StrongReference.FILE_BASE) = ok d :=
+    congrArg ok ((UScalar.eq_equiv_bv_eq _ _).mpr sub.2.2.symm)
+  simp [And.intro eq wrapped, FileId.from_u32]
 
 open LinkBinding.Extracted in
 theorem step_refines (p : Inputs) (b : Binding) (d : Defn) :
