@@ -4,6 +4,8 @@
 //! writes that import library, so the DLL links exactly like one.
 
 use anyhow::{Context, Result, bail};
+use bald_binary_read::read_u16_le as u16_at;
+use bald_binary_read::read_u32_le as u32_at;
 use bald_pe_write_types::ExportSymbol;
 use bstr::{BStr, BString, ByteSlice};
 
@@ -20,14 +22,6 @@ pub struct DllImports {
     pub archive: Vec<u8>,
     /// The names it exports, in name-table order.
     pub exports: Vec<BString>,
-}
-
-fn u16_at(data: &[u8], at: usize) -> Option<u16> {
-    Some(u16::from_le_bytes(data.get(at..at.checked_add(2)?)?.try_into().ok()?))
-}
-
-fn u32_at(data: &[u8], at: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(data.get(at..at.checked_add(4)?)?.try_into().ok()?))
 }
 
 /// Where a PE image's COFF file header is: past `MZ` and at `e_lfanew`,

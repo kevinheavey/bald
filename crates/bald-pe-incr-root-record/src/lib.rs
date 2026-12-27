@@ -20,13 +20,11 @@ pub struct Inputs<'r, 'a> {
     /// Whether a definition is a local import's pointer.
     pub local_import: &'r (dyn Fn(&[u8], &bald_pe_write_plan::Def) -> bool + Sync),
 }
+use bald_binary_read::read_u32_le as number;
 use bald_pe_incr_ordered_state::symbol_key as name_key;
 use bald_pe_incr_roots::{Action, Root, Roots};
 use bald_pe_incr_tables::headers::Headers;
 
-fn number(bytes: &[u8], at: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(bytes.get(at..at.checked_add(4)?)?.try_into().ok()?))
-}
 fn export_slot(image: &[u8], headers: &Headers, ordinal: u16) -> Option<u32> {
     let (directory, size) = headers.directory::<0>(image)?;
     if directory == 0 || size < 40 {

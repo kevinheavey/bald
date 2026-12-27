@@ -13630,6 +13630,7 @@ dependencies = [
 name = "bald-macho-flat-imports"
 version = "4.0.0"
 dependencies = [
+ "bald-binary-read",
  "bald-macho-fat",
  "bald-macho-input",
  "bald-macho-types",
@@ -14881,6 +14882,7 @@ dependencies = [
 name = "bald-macho-parent-umbrella"
 version = "1.0.0"
 dependencies = [
+ "bald-binary-read",
  "bald-macho-fat",
  "bald-macho-types",
  "serde_json",
@@ -21740,6 +21742,7 @@ dependencies = [
 name = "bald-pe-incr-root-record"
 version = "1.0.0"
 dependencies = [
+ "bald-binary-read",
  "bald-coff",
  "bald-coff-types",
  "bald-par",

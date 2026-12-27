@@ -7,6 +7,7 @@
 //! their bitcode definitions. `-dead_strip` may still remove them, but the
 //! stripping that an LTO link does unasked may not.
 
+use bald_binary_read::read_u32_le as word;
 use bald_macho_input::MachoObject;
 use bald_macho_types::{LC_DYSYMTAB, LC_SYMTAB, MH_MAGIC, MH_MAGIC_64, MH_TWOLEVEL, N_NO_DEAD_STRIP};
 use rustc_hash::FxHashSet;
@@ -42,10 +43,6 @@ pub fn undefined_names<'a>(name: &str, data: &'a [u8], cputype: i32) -> Vec<&'a 
         data
     };
     read(data).unwrap_or_default()
-}
-
-fn word(data: &[u8], at: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(data.get(at..at.checked_add(4)?)?.try_into().ok()?))
 }
 
 fn read(data: &[u8]) -> Option<Vec<&[u8]>> {
