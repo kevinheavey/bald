@@ -18,6 +18,169 @@ def asked (one two : String) : List String :=
   let bit := "[const true | const false] = "
   ["check = " ++ one,s!"{bit}{one == "PrecreatedPostPool"}","check = " ++ two,s!"{bit}{two == "BootstrapPool"}"]
 
+private def estimate := "[estimate_for_placement.0 | driver.execution.input_estimate?]"
+private def runFull := "closure{driver, configuration, timer, " ++ estimate ++ ", compact_wide_arena}"
+private def installed := s!"install([map | None]?, {runFull})"
+private def direct := s!"call_mut({runFull}, \{par})"
+private def inScope := s!"scope(par, closure\{{runFull}})"
+
+private def innerWords (single : List (List String)) : List (List String) :=
+  each [[["[recent_fast_relink | const false] = true"],["[recent_fast_relink | const false] = false"]],
+    [["link_full_two_stage(par, driver, configuration, timer, driver.execution.input_estimate?, two_stage_plan#1?, " ++
+      "[PrecreatedPostPool | BootstrapPool])"]]] ++
+  each [[["fast_relink(par, driver, view, timer, None{})"]],
+    [["fast_relink = Some","_0 := fast_relink?"],["fast_relink = *","two_stage_plan#2 = Some",
+      "link_full_two_stage(par, driver, configuration, timer, " ++ estimate ++ ", two_stage_plan#2?, AlreadyCompleted{})"]] ++
+    single.map (["fast_relink = *","two_stage_plan#2 = *"] ++ ·)]
+
+private def inner : Item :=
+  { called := "link_inner", program := fn_inner, params := names ["par","driver","configuration","timer"], sets := ["_0"]
+    tests := ["[recent_fast_relink | const false]","fast_relink","two_stage_plan#2"]
+    watch := ["link_full_two_stage(","fast_relink(","install(","call_mut(","scope("]
+    words := innerWords [[installed],[direct],[inScope]] }
+
+/-- The option switch is structural. Both successors are present even for a known constructor.
+Check the constructor written on each incoming path separately from the outgoing test. -/
+private def launch : List (List String) :=
+  each [[["map_or_else([map | None], current_num_threads, ThreadPool.current_num_threads)",
+    s!"compact_wide_arena(len(view.common.inputs), {estimate}, map_or_else)"]],
+    [["[map | None] = Some",installed],
+     ["[map | None] = *","current_thread_index()","is_some(current_thread_index#2)","is_some#7 = true",direct],
+     ["[map | None] = *","current_thread_index()","is_some(current_thread_index#2)","is_some#7 = false",inScope]]]
+
+private def retain := "map([Some | None], closure{driver.input_context})"
+
+private def build (name invocation : String) : List (List String) :=
+  each [[[invocation,s!"branch({name})"]],
+    [[s!"{name} = Break",s!"from_residual({name}.break)"]] ++
+    launch.map ([s!"{name} = Continue",s!"executor := Some\{{name}?}",retain] ++ ·)]
+
+/-- Only the last of the five non-RISC-V paths reuses the current worker. -/
+private def ordinary : List (List String) :=
+  let sized := ["is_one_shot#2 = false","get_num_threads(skip_empty_stealers)"]
+  let worker := sized ++ ["get_num_threads#4 == const 1usize = true","current_thread_index()",
+    "is_some(current_thread_index#1)"]
+  let lanes := worker ++ ["is_some#6 = true","current_num_threads()"]
+  each [[["is_one_shot#2 = true"], sized ++ ["get_num_threads#4 == const 1usize = false"],
+    worker ++ ["is_some#6 = false"], lanes ++ ["current_num_threads == const 1usize = false"]],
+    build "build_for_link" s!"build_for_link(skip_empty_stealers, is_one_shot#2, {estimate}.bytes)"] ++
+  each [[lanes ++ ["current_num_threads == const 1usize = true","executor := None{}",retain]],launch]
+
+private def poolWords : List (List String) :=
+  let builder := "[sized_elf_builder | widen_for_reused_output]"
+  let short := "[short_direct_search | const false]"
+  let rv := "driver.execution.runtime.riscv64"
+  let seed := each [[[rv ++ " = true","storage(driver.input_context)","get_num_threads(skip_empty_stealers)",
+    s!"riscv_arena_seed(storage#3, view.common.inputs, {estimate}, get_num_threads#2)",
+    "get_num_threads(skip_empty_stealers)",s!"direct_startup_wait({short}, get_num_threads#3)"]],
+    build "build_seeded" "build_seeded(skip_empty_stealers, riscv_arena_seed, is_one_shot#2, direct_startup_wait)"]
+  each [[["driver.execution.defer_pool = false","pool := None{}"]],launch] ++
+  each [[["driver.execution.defer_pool = true",
+      "sized_elf_builder(driver.execution.runtime.workers, view.common.threads, view.common.inputs, " ++
+        s!"{estimate}.bytes, {estimate}.two_direct_files, {estimate}.small_dynamic_link)"]],
+    [["view.elf.linking.incremental = true"],["view.elf.linking.incremental = false",
+      "widen_for_reused_output(sized_elf_builder, driver.execution.runtime.workers, view.common.threads, " ++
+        "{len(view.common.inputs), " ++ estimate ++ ".bytes}, view.common.output)"]],
+    [[rv ++ " = false"],[rv ++ " = true",s!"get_num_threads({builder})",
+      s!"short_direct_search({estimate}.two_direct_files, {estimate}.bytes, get_num_threads#1)"]],
+    [[s!"short_idle_search({builder}, {short})",s!"skip_empty_stealers(short_idle_search, {rv})",
+      "storage(driver.input_context)","is_one_shot(storage#2)"]],
+    seed ++ ordinary.map ((rv ++ " = false") :: ·)]
+
+private def pool : Item :=
+  { inner with
+    called := "link_inner with pool failures", words := innerWords poolWords
+    tests := inner.tests ++ ["driver.execution.defer_pool","view.elf.linking.incremental",
+      "driver.execution.runtime.riscv64","is_one_shot#2","get_num_threads#4 == const 1usize","is_some#6",
+      "current_num_threads == const 1usize","build_seeded","build_for_link","[map | None]","is_some#7"]
+    watch := inner.watch ++ ["sized_elf_builder(","widen_for_reused_output(","get_num_threads(","short_direct_search(",
+      "short_idle_search(","skip_empty_stealers(","is_one_shot(storage#2)","riscv_arena_seed(","direct_startup_wait(",
+      "build_seeded(","build_for_link(","branch(","from_residual(","current_thread_index(","current_num_threads(",
+      "is_some(current_thread_index","map(","compact_wide_arena("] }
+
+open Aeneas.Control
+
+/-- Identify both destinations by their consumers, without relying on local numbers.
+The callbacks of map_or_else are function constants with fresh lifetime arguments. -/
+private def poolEvents (i : Item) (executor selected : String) (b : Block) : List String :=
+  b.ops.flatMap fun op =>
+    let normal := i.events { b with ops := [op] }
+    match op with
+    | .assign q v =>
+      if q == executor then ["executor := " ++ i.value v]
+      else if q == selected then ["pool := " ++ i.value v] else normal
+    | .call q v =>
+      let name := callName v
+      if name == "storage" && i.value q != "storage#1" then [shown i.program i.params v]
+      else if name == "map_or_else" then
+        match (parse v).2 with
+        | [arg,"const rayon_core::current_num_threads",method] =>
+          if (method.splitOn "<'").head? == some "const rayon_core::thread_pool::{rayon_core::thread_pool::ThreadPool}::current_num_threads" then
+            [s!"map_or_else({i.value arg}, current_num_threads, ThreadPool.current_num_threads)"]
+          else ["wrong pool worker count"]
+        | _ => ["wrong worker count callbacks"]
+      else if name == "map" && q != selected then ["wrong pool destination"]
+      else if ["from_residual","install","call_mut","scope","link_full_two_stage"].contains name && q != "_0" then
+        ["lost return value"]
+      else normal
+    | _ => normal
+
+/-- Unlike the normal call view, include both early returns through the residual. -/
+private def poolView (i : Item) : Except String (View String) := do
+  let some executor := i.findFlag "map" 0 | throw "missing executor"
+  let some selected := i.findFlag "map_or_else" 0 | throw "missing selected pool"
+  let events := i.program.map fun b => (b.map (poolEvents i executor selected)).getD []
+  let edges := i.program.map fun b => (b.map fun b => b.exit.edges.map fun (c,_) =>
+    let es := match b.exit with
+      | .switch t _ _ =>
+        let what := i.value (match t with | .value x | .variant x => x)
+        if i.tests.contains what then [what ++ " = " ++ Observe.label c] else []
+      | _ => []
+    (c,some es)).getD []
+  return i.view 0 none events edges
+
+/-- Connect the closure types at the call sites with the separately extracted bodies.
+The closure numbers themselves need not be stable. -/
+private def callbacks : IO Unit := do
+  for (name,body,caller) in [("map",fn_innerRetain,fn_inner),("install",fn_innerRun,fn_inner),
+      ("call_mut",fn_innerRun,fn_inner),("scope",fn_innerScope,fn_inner),("call_mut",fn_innerRun,fn_innerScope)] do
+    let [(path,_)] := Control_bald_elf_driver.programs.filter (·.2 == body)
+      | throw (IO.userError s!"no unique callback for {name}")
+    let [_,ty] := path.splitOn " for bald_elf_driver::link_inner::"
+      | throw (IO.userError s!"unexpected callback path {path}")
+    let closureName := "bald_elf_driver::link_inner::" ++ (ty.splitOn "<").headD "" ++ "<"
+    let sites := (blocks caller).flatMap fun (_,b) => b.ops.filterMap fun
+      | .call _ v => if callName v == name then some v else none
+      | _ => none
+    let [site] := sites | throw (IO.userError s!"no unique call of {name}")
+    unless has site closureName do throw (IO.userError s!"wrong callback for {name}")
+  for (body,name) in [(fn_innerRetain,"retain_executor"),(fn_innerRun,"link_full"),(fn_innerScope,"call_mut")] do
+    unless (writes body "_0").map (fun (call,v) => call && callName v == name) == [true] do
+      throw (IO.userError s!"lost return from {name}")
+
+private def checkPool : IO Unit := do
+  callbacks
+  let .ok view := poolView pool | throw (IO.userError "missing executor or selected pool")
+  let some actual := traces pool.program view 20000 | throw (IO.userError "pool graph did not close")
+  unless Observe.same actual pool.words do
+    throw (IO.userError s!"pool paths differ: {actual.find? (!pool.words.contains ·)} vs {pool.words.find? (!actual.contains ·)}")
+  -- Swapping targets preserves the observations at each block and the labels on its edges.
+  let reject (what : String) (p : Program) (v : View String) : IO Unit := do
+    let some changed := traces p v 20000 | throw (IO.userError s!"unclosed mutation: {what}")
+    if Observe.same changed pool.words then throw (IO.userError s!"unnoticed pool mutation: {what}")
+  for test in ["is_one_shot#2","get_num_threads#4 == const 1usize","is_some#6","current_num_threads == const 1usize",
+      "build_seeded","build_for_link","[map | None]","is_some#7"] do
+    reject test (← pool.swapped test).program view
+  -- Exchange two calls while retaining the original control edges.
+  let some a := pool.find "riscv_arena_seed" | throw (IO.userError "missing seed")
+  let some b := pool.find "direct_startup_wait" | throw (IO.userError "missing wait")
+  let some x := pool.program[a]?.join | throw (IO.userError "missing seed block")
+  let some y := pool.program[b]?.join | throw (IO.userError "missing wait block")
+  let wrong := (pool.program.set! a (some {x with ops := y.ops})).set! b (some {y with ops := x.ops})
+  let .ok changed := poolView {pool with program := wrong} | throw (IO.userError "missing mutated operands")
+  reject "seed after wait" wrong changed
+  IO.println s!"link_inner: {pool.words.length} control paths including builder failures, 9 mutations rejected"
+
 def items : List Item := [
   -- An output that cannot get another time gets a full link. A patch is published before the cache records it, and taken back if it failed.
   { called := "complete_fast_relink_mode", program := fn_mode, sets := ["_0"], tests := ["verdict","commit_null"]
@@ -71,20 +234,9 @@ def items : List Item := [
   { called := "fast_relink, the check", program := fn_cached, params := closure, watch := ["cached("]
     words := [["cached(args.0, self._0, self._1)"]] },
   -- The check comes first, or a link in two stages gets told to make it. After it, that link is told not to.
-  { called := "link_inner", program := fn_inner, params := names ["par","driver","configuration","timer"], sets := ["_0"]
-    tests := ["[recent_fast_relink | const false]","fast_relink","two_stage_plan#2"], watch := ["link_full_two_stage(","fast_relink(","install(","call_mut(","scope("]
-    words :=
-      let estimate := "[estimate_for_placement.0 | driver.execution.input_estimate?]"
-      let run := "closure{driver, configuration, timer, " ++ estimate ++ ", compact_wide_arena}"
-      each [[["[recent_fast_relink | const false] = true"],["[recent_fast_relink | const false] = false"]],
-        [["link_full_two_stage(par, driver, configuration, timer, driver.execution.input_estimate?, two_stage_plan#1?, " ++
-          "[PrecreatedPostPool | BootstrapPool])"]]] ++
-      each [[["fast_relink(par, driver, view, timer, None{})"]],
-        [["fast_relink = Some","_0 := fast_relink?"],["fast_relink = *","two_stage_plan#2 = Some",
-            "link_full_two_stage(par, driver, configuration, timer, " ++ estimate ++ ", two_stage_plan#2?, AlreadyCompleted{})"],
-          ["fast_relink = *","two_stage_plan#2 = *",s!"install([Some | None]?, {run})"],
-          ["fast_relink = *","two_stage_plan#2 = *",s!"call_mut({run}, \{par})"],
-          ["fast_relink = *","two_stage_plan#2 = *",s!"scope(par, closure\{{run}})"]]] },
+  inner,
+  { called := "link_inner, retain the pool", program := fn_innerRetain, params := closure, watch := ["retain_executor("]
+    words := [["retain_executor(self._0, args.0)"]] },
   { called := "link_inner, the link", program := fn_innerRun, params := closure, watch := ["link_full("]
     words := [["link_full(args.0, self._0, self._1, self._2, self._3, self._4)"]] },
   { called := "link_inner, the scope", program := fn_innerScope, params := closure, watch := ["call_mut("]
@@ -176,9 +328,10 @@ def models : List (Model Event) := [
     ("_0 := Ok",[.success])],Mir.post),
   ("link","",[("link_inner(",[.inner]),("with_kind(",[.classify]),("_0 := with_kind",[.propagate])],Mir.outer),
   ("fast_relink","",[("install(",[.cached]),("call(",[.cached]),("complete(",[.complete])],Mir.fast),
-  ("link_inner","",[("[recent_fast_relink | const false] = true",[.precreated,.twoStage]),
+  ("link_inner with pool failures","",[("[recent_fast_relink | const false] = true",[.precreated,.twoStage]),
     ("[recent_fast_relink | const false] = false",[.bootstrap,.twoStage]),("fast_relink(",[.fast]),("fast_relink = Some",[.some]),
-    ("fast_relink = *",[.none]),("two_stage_plan#2 = Some",[.completed]),("two_stage_plan#2 = *",[.singleStage]),
+    ("fast_relink = *",[.none]),("two_stage_plan#2 = Some",[.completed]),("from_residual(",[.failure]),
+    ("install(",[.singleStage]),("call_mut(",[.singleStage]),("scope(",[.singleStage]),
     ("_0 := fast_relink",[.propagate])],Mir.inner)] ++
   (let stages : List (String × List Event) := [("fast_relink(",[.fast]),("fast_relink#1 = Some",[.some]),("fast_relink#1 = *",[.none]),
     ("fast_relink#2 = Some",[.some]),("fast_relink#2 = *",[.none]),("install([",[.expand]),("install(retain",[.expanded]),("expand_inputs(",[.expand]),
@@ -217,7 +370,9 @@ def aside : List String := ["deref","call","reuse_in_place_only_when_unused","tr
 end DispatchCalls
 
 def main : IO Unit := do
-  CallPaths.modelled DispatchCalls.items DispatchCalls.models fun called t => called != "complete_fast_relink_mode" && t.getLast? == some .failure
+  DispatchCalls.checkPool
+  CallPaths.modelled (DispatchCalls.pool :: DispatchCalls.items) DispatchCalls.models fun called t =>
+    called != "complete_fast_relink_mode" && called != "link_inner with pool failures" && t.getLast? == some .failure
   CallPaths.modelled DispatchCalls.items DispatchCalls.beside fun _ t => t.getLast? == some .overrideError
   CallPaths.run "the choice of the kind of link" DispatchCalls.items DispatchCalls.faults
     ["bald_elf_driver","bald_fast_relink","bald_elf_relink","bald_elf_replace","bald_output_patch","bald_output_io","bald_input_cache_commit"] DispatchCalls.aside
