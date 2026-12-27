@@ -10,7 +10,7 @@ private def definitions (f : ObjectFile) : List (String × Nat) := f.symbols.toL
   if s.binding == 0 || s.location == .undefined then [] else
     (definedNames s.name).map (·,if s.location == .common then 1 else if s.binding == 2 then 0 else 2)
 
-private partial def members : Input → List ObjectFile
+private def members : Input → List ObjectFile
   | .archive fs _ => fs.toList
   | .group xs => xs.flatMap members
   | _ => []
