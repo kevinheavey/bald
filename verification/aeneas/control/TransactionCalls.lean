@@ -21,9 +21,29 @@ open CallPaths
 namespace Link
 open Control_bald_native_runtime Control_bald_link_outcome
 
+/-- Locate the captures of the worker and color parameters in the particular
+closure invoked by run. Its other captures can change independently. -/
+def captured : Option (String × String) := do
+  let (path,_) ← Control_bald_native_runtime.programs.find? (fun (_,p) => p == fn_runtime)
+  let args := (blocks fn_capture).flatMap fun (_,b) => b.ops.filterMap fun
+    | .call _ v => if v.startsWith (path ++ "<") then (parse v).2.head? else none
+    | _ => none
+  let [arg] := args | none
+  let [(false,value)] := writes fn_capture (bare arg) | none
+  let (kind,fields) ← parts value
+  guard (kind == "closure" && has path (" for " ++ (value.splitOn " { ").headD "" ++ "<"))
+  let field (param : String) : Option String := do
+    let [(f,_)] := fields.filter (fun (_,v) => bare v == param) | none
+    return "self." ++ f
+  return (← field "_1", ← field "_4")
+
+def commit := "commit(transaction#1, " ++ (captured.map Prod.fst).getD "" ++ ")"
+def reporting (transaction : String) :=
+  "rollback_output_reporting(" ++ (captured.map Prod.snd).getD "" ++ ", " ++ transaction ++ ")"
+
 /-- What a failed link does: it takes back its files, and withdraws what a patch may have told the cache. -/
 def withdrawn (transaction error : String) : List String :=
-  [s!"rollback_output_reporting(self._35, {transaction})","disown_failed_commit",s!"_0 := Err\{{error}}"]
+  [reporting transaction,"disown_failed_commit",s!"_0 := Err\{{error}}"]
 
 def items : List Item := [
   -- Only outputs that the transaction has committed reach the cache (`finish`).
@@ -35,11 +55,11 @@ def items : List Item := [
     words :=
       let refused := "[map_err | Err] = Err" :: withdrawn "[map_err | Err].err.1" "into#1"
       each [[["[call_mut | install] = Ok"]],[[],["record_cached_dependencies"]],[["complete_link"]],
-        [["complete_link = Ok","commit(transaction#1, self._28)","[map_err | Err] = Ok","finish","_0 := Ok{default#4}"],
-          ["complete_link = Ok","commit(transaction#1, self._28)"] ++ refused,"complete_link = Err" :: refused]] ++
+        [["complete_link = Ok",commit,"[map_err | Err] = Ok","finish","_0 := Ok{default#4}"],
+          ["complete_link = Ok",commit] ++ refused,"complete_link = Err" :: refused]] ++
       -- A failed link writes its reports in a transaction of their own.
       each [[["[call_mut | install] = Err"]],[withdrawn "transaction#1" "into#3",withdrawn "transaction#1" "into#2",
-        ["rollback_output_reporting(self._35, transaction#1)","disown_failed_commit","rollback_output_reporting(self._35, transaction#2)",
+        [reporting "transaction#1","disown_failed_commit",reporting "transaction#2",
           "_0 := Err{into#3}"]]] },
   { called := "complete_link", program := fn_complete, sets := ["_0"], tests := ["warnings_block_output"]
     params := names ["par","cache","diagnostics","transaction","args","output","command","dependencies","samples","done","redirect","elf_input"]
@@ -64,7 +84,54 @@ open Control_bald_output_io Control_bald_output_stage
 def check := "call(self.artifact_check?, {par, next#1?, const true})"
 def record := ["call_once(next#2?.0, {par})","push(with_capacity, next#2?.1)"]
 
+open Aeneas.Control
+
+/-- Expose the drop of the guard result to the same path checker as calls.
+This checks the lifetime of the result, not that taking the guard succeeded. -/
+def guardDrops (p : Program) : Program := p.map fun b => b.map fun b =>
+  { b with ops := b.ops.map fun
+    | .drop text =>
+      if has text "bald_output_stage::cleanup::WorkingFileGuard," then
+        .assign "endGuard" (((text.splitOn "] ").getLast?.getD "").splitOn " -> " |>.headD "")
+      else .drop text
+    | op => op }
+
+/-- The wrapper returns the very result of the swap. Only a saved predecessor
+is registered. The guard is requested before changing registrations. -/
+def staged : Item :=
+  { called := "Staging.publish", program := guardDrops fn_staged, params := names ["self","working","path"]
+    sets := ["_0","endGuard"]
+    tests := ["publish","publish.ok"], watch := ["publish(","brief(","unstage(","remember("]
+    words := each [[["publish(working, path)","brief()","unstage(self, path)"]],
+      [["publish = *"],["publish = Ok","publish.ok = *"],["publish = Ok","publish.ok = Some","remember(publish.ok?)"]],
+      [["_0 := publish","endGuard := brief"]]] }
+
+/-- The equality call returns directly in the known case. Check its destination below. -/
+def saved : Item :=
+  { called := "DisplacedOutput.saved", program := fn_saved, params := names ["self"], sets := ["_0"]
+    tests := ["is_some"], watch := ["is_some(","entry_identity(","ok(","eq("]
+    words := [["is_some(self.identity)","is_some = false","_0 := const false"],
+      ["is_some(self.identity)","is_some = true","entry_identity(self.aside)","ok(entry_identity)","eq(ok, self.identity)"]] }
+
 def items : List Item := [
+  staged, saved,
+  { called := "unstage", program := fn_unstage, params := names ["self","path"], watch := ["with("]
+    words := [["with(self._0.staged, closure{path})"]] },
+  { called := "unstage, the list", program := fn_unstageWith, params := closure, watch := ["retain("]
+    words := [["retain(args.0, closure{self._0})"]] },
+  { called := "unstage, a working name", program := fn_unstageOne, params := closure, sets := ["_0"]
+    tests := ["ne"], watch := ["ne(","forget("]
+    words := each [[["ne(args.0.0, self._0)"]],[["ne = true"],["ne = false","forget(args.0.1)"]],[["_0 := ne"]]] },
+  { called := "discard a working name", program := Control_bald_output_stage.fn_discard, params := names ["working"]
+    watch := ["remove_file(","forget("], words := [["remove_file(working)","forget(working)"]] },
+  { called := "take_superseded", program := fn_release, params := names ["self"]
+    watch := ["into_iter(","partition()","iter(","for_each(","map(","collect("]
+    words := [["into_iter(self.displaced)","partition","iter(partition.1)","for_each(iter, closure{})",
+      "into_iter(partition.0)","map(into_iter#2, closure{})","collect(map)"]] },
+  { called := "take_superseded, changed", program := fn_forgetChanged, params := closure
+    watch := ["forget("], words := [["forget(args.0.aside)"]] },
+  { called := "take_superseded, saved", program := fn_aside, params := closure
+    sets := ["_0"], words := [["_0 := args.0.aside"]] },
   { called := "publish", program := Control_bald_output_io.fn_publish, params := names ["self","par"], sets := ["_0"]
     tests := ["None{}","is_empty(with#3?)"], watch := ["with(self.state, closure{self})","with(self.state, closure{with_capacity})"]
     words := ["None{} = Some","_0 := Err{None{}?}"] :: each [[[],["None{} = *"]],[["with(self.state, closure{self})"]],
@@ -80,13 +147,16 @@ def items : List Item := [
     words := [["extend(args.0.published, self._0)"]] },
   -- Views of written files go once all outputs are in place, before a build is told of them.
   { called := "publish, an output", program := fn_rename, params := closure, round := some "next", sets := ["_0","location"]
-    tests := ["next","eq","publish#2","map_err","map_err.ok"], watch := ["publish(","unstage(","push(","take("]
+    tests := ["next","eq","publish#2","publish#3","publish#3.ok"]
+    watch := ["publish(","push(","take(","clone(","entry_identity(","ok(","io_context_message("]
     words := [["next = None","publish(args.0.mappings)","take(args.0.after_publish)","_0 := Ok{take}"],["next = Some","eq = true","_0 := Err{msg}"]] ++
       each [[["next = Some","eq = false","publish(next?.location)"]],["publish#2 = *"] ::
-        each [[["publish#2 = Some","publish(publish#2?, next?.path)","unstage(self._0.staging, next?.path)"]],
-          [["map_err = Ok","map_err.ok = None"],["map_err = Ok","map_err.ok = Some",
-              "push(args.0.displaced, DisplacedOutput{original: clone, aside: map_err.ok?, identity: ok})"],
-            ["map_err = Err","location := Staged{working: publish#2?}","_0 := Err{map_err.err}"]]]] },
+        each [[["publish#2 = Some","publish(self._0.staging, publish#2?, next?.path)"]],
+          [["publish#3 = Ok","publish#3.ok = None"],["publish#3 = Ok","publish#3.ok = Some",
+              "clone(next?.path)","entry_identity(publish#3.ok?)","ok(entry_identity)",
+              "push(args.0.displaced, DisplacedOutput{original: clone, aside: publish#3.ok?, identity: ok})"],
+            ["publish#3 = Err","location := Staged{working: publish#2?}","io_context_message(publish#3.err, must_use#2)",
+              "_0 := Err{io_context_message}"]]]] },
   { called := "commit", program := fn_commit, params := names ["self","par"], sets := ["_0"], tests := ["publish"]
     watch := ["publish(","new(","take("]
     words := [["publish(self, par)","publish = Err","new(self)","_0 := Err{CommitFailure{error: publish.err, transaction: new}}"],
@@ -94,8 +164,14 @@ def items : List Item := [
         "_0 := Ok{CommittedOutputs{displaced: take#1.displaced, take#3}}"]] },
   { called := "rollback", program := fn_undo, params := names ["self"], watch := ["roll_back("], words := [["roll_back(self)"]] },
   -- The last record goes first, then the new files, then the old ones come back.
-  { called := "roll_back", program := fn_phases, params := names ["self"], sets := ["_0"], watch := ["take(","rev("]
-    words := each [[["take(get_mut)","rev(into_iter#1)","rev(into_iter#3)","rev(into_iter#6)"]],[["_0 := Ok{{}}"],["_0 := Err{msg}"]]] },
+  { called := "roll_back", program := fn_phases, params := names ["self"], sets := ["_0"], tests := ["is_empty(new#1)"]
+    watch := ["take(","drop(","into_iter(","rev(","iter(","for_each(","is_empty("]
+    words := each [[["take(get_mut)","drop(take.mappings)","into_iter(take.published)","rev(into_iter#1)","into_iter(rev#1)",
+      "iter(take.displaced)","for_each(iter, closure{})","into_iter(take.touched)","rev(into_iter#3)","into_iter(rev#2)",
+      "into_iter(new#2)","into_iter(take.displaced)","rev(into_iter#6)","into_iter(rev#3)","is_empty(new#1)"]],
+      [["is_empty(new#1) = true","_0 := Ok{{}}"],["is_empty(new#1) = false","_0 := Err{msg}"]]] },
+  { called := "roll_back, protect displaced files", program := fn_forgetOld, params := closure
+    watch := ["forget("], words := [["forget(args.0.aside)"]] },
   { called := "roll_back, a record", program := fn_phases, params := names ["self"], round := some "call_once", upto := some "new"
     watch := ["call_once("], words := [["call_once(next#1?, {})"]] },
   { called := "roll_back, an output", program := fn_phases, params := names ["self"], round := some "eq", upto := some "into_iter(new#2"
@@ -103,17 +179,28 @@ def items : List Item := [
     words :=
       -- A report of what went wrong stays, even if the link did not finish it.
       let kept := "retain(take.displaced, closure{next#2?.path, new#2})"
-      let staged := ["eq = true","next#2?.location = Staged","publish(next#2?.location.staged.working, next#2?.path)"]
+      let staged := ["eq = true","next#2?.location = Staged","publish(self.staging, next#2?.location.staged.working, next#2?.path)"]
       [["eq = true","next#2?.location = *",kept],staged ++ ["publish = Ok","extend(new#2, publish.ok)",kept],
         staged ++ ["publish = Err","push(new#1, must_use#5)",kept],
         ["eq = false","remove_tracked_output(self.staging, next#2?)","remove_tracked_output = *"],
         ["eq = false","remove_tracked_output(self.staging, next#2?)","remove_tracked_output = Err","push(new#1, to_string)"]] },
-  { called := "roll_back, an old output", program := fn_phases, params := names ["self"], round := some "is_none", upto := some "is_empty(new#1"
-    tests := ["is_none","ne","is_ok","restore_absent"], watch := ["ne(","symlink_metadata(","restore_absent(","push("]
-    words := ["is_none = true","push(new#1, must_use#2)"] :: each [[["is_none = false","ne(ok, next#4?.identity)"]],
-      ["ne = true","push(new#1, must_use#2)"] :: each [[["ne = false","symlink_metadata(next#4?.original)"]],
-        [["is_ok = true","push(new#1, must_use#3)"],["is_ok = false","restore_absent(next#4?.aside, next#4?.original)","restore_absent = *"],
-          ["is_ok = false","restore_absent(next#4?.aside, next#4?.original)","restore_absent = Err","push(new#1, must_use#4)"]]]] },
+  -- Kept reports bypass restoration. Their superseded names go to discard
+  -- without saved(), so this path needs private backup names. The identity
+  -- guard below protects restoration, not deletion of a replaced report backup.
+  { called := "roll_back, keep a report", program := fn_keep, params := closure, sets := ["_0"]
+    watch := ["eq(","remember(","clone(","push("], tests := ["eq"]
+    words := each [[["eq(args.0.original, self._0)"]],[["eq = false"],
+      ["eq = true","remember(args.0.aside)","clone(args.0.aside)","push(self._1, clone)"]],[["_0 := !eq"]]] },
+  { called := "roll_back, superseded", program := fn_phases, params := names ["self"]
+    round := some "next(into_iter#5", upto := some "into_iter(take.displaced", tests := ["next#3"], watch := ["discard("]
+    words := [["next#3 = None"],["next#3 = Some","discard(next#3?)"]] },
+  { called := "roll_back, an old output", program := fn_phases, params := names ["self"]
+    round := some "saved", upto := some "is_empty(new#1"
+    tests := ["saved","is_ok","restore_absent"], watch := ["saved(","symlink_metadata(","is_ok(","restore_absent(","push("]
+    words := ["saved(next#4?)","saved = false","push(new#1, must_use#4)"] ::
+      each [[["saved(next#4?)","saved = true","symlink_metadata(next#4?.original)","is_ok(symlink_metadata)"]],
+        [["is_ok = true","push(new#1, must_use#2)"],["is_ok = false","restore_absent(next#4?.aside, next#4?.original)","restore_absent = *"],
+          ["is_ok = false","restore_absent(next#4?.aside, next#4?.original)","restore_absent = Err","push(new#1, must_use#3)"]]] },
   { called := "remove_tracked_output", program := fn_remove, params := names ["staging","output"], sets := ["_0"]
     tests := ["output.location","entry_identity","eq","ne","is_ok_and"]
     watch := ["unstage(","remove_if_same_file(","entry_identity(","eq(","ne(","is_ok_and(","remove_file("]
@@ -147,6 +234,88 @@ def items : List Item := [
     words := [["eq = false"],["eq = true","symlink_metadata(self._0)"]] },
   { called := "restore_absent", program := fn_restore, params := names ["saved","destination"], watch := ["hard_link(","remove_file("]
     words := [["hard_link(saved, destination)","remove_file(saved)"]] }]
+
+/-- Link the name-only views to the selected callees. In particular the
+three calls named publish in the file loop have different receivers. -/
+def calls (p : Program) (name : String) : List String := (blocks p).flatMap fun (_,b) => b.ops.filterMap fun
+  | .call _ v => if callName v == name then some v else none
+  | _ => none
+
+def returnsCall (p : Program) (name : String) : IO Unit := do
+  let [(true,v)] := (writes p "_0").filter Prod.fst | throw (IO.userError s!"expected one call returning {name}")
+  unless callName v == name do throw (IO.userError s!"expected the result of {name}")
+
+def bindings : IO Unit := do
+  let methodName := "bald_output_stage::staging::{bald_output_stage::staging::Staging}::"
+  let predicate := "bald_output_io::{bald_output_io::DisplacedOutput}::saved<"
+  for (p,params,site) in [(fn_rename,closure,"publish(self._0.staging, publish#2?, next?.path)"),
+      (fn_phases,names ["self"],"publish(self.staging, next#2?.location.staged.working, next#2?.path)")] do
+    let receivers := ((calls p "publish").filter (·.startsWith (methodName ++ "publish<"))).map (shown p params)
+    unless receivers == [site] && (calls p "unstage").isEmpty do
+      throw (IO.userError s!"expected {site} with unstage in the callee")
+  unless (calls fn_staged "publish").all (·.startsWith "bald_output_stage::publish<") &&
+      (calls fn_staged "unstage").all (·.startsWith (methodName ++ "unstage<")) &&
+      (calls fn_phases "saved").all (·.startsWith predicate) do
+    throw (IO.userError "publication or saved-entry check calls a different function")
+  let [partition] := calls fn_release "partition" | throw (IO.userError "expected the saved/changed partition")
+  unless ((parse partition).2.getLast?.getD "").startsWith ("const " ++ predicate) do
+    throw (IO.userError "take_superseded must partition by DisplacedOutput::saved")
+  returnsCall fn_saved "eq"
+  returnsCall fn_release "collect"
+
+/-- Join each call with the callee paths that can return the observed result.
+The stage returns the original Result. The saved check returns false if the
+identity is missing, otherwise it returns the Option equality directly. -/
+def expand (i : Item) : Item :=
+  if i.called == "publish, an output" then
+    { i with words := i.words.flatMap fun w =>
+        let site := "publish(self._0.staging, publish#2?, next?.path)"
+        if !w.contains site then [w] else
+        staged.words.filterMap fun body =>
+          if body.contains "publish = Ok" == w.contains "publish#3 = Ok" &&
+              body.contains "publish.ok = Some" == w.contains "publish#3.ok = Some" then
+            some (w.flatMap fun e => if e == site then body else [e])
+          else none }
+  else if i.called == "roll_back, an old output" then
+    { i with words := i.words.flatMap fun w =>
+        saved.words.filterMap fun body =>
+          if body.contains "_0 := const false" then
+            if w.contains "saved = false" then some (body ++ w.drop 2) else none
+          else some (body ++ w) }
+  else i
+
+/-- Inject a missing call or exchange two calls, leaving the control edges
+and operands of the original operations intact. -/
+def rejectChange (called a : String) (b : Option String := none) : IO Unit := do
+  let some i := items.find? (·.called == called) | throw (IO.userError called)
+  let find (name : String) := (blocks i.program).findSome? fun (_,block) => block.ops.find? fun
+    | .call _ v => callName v == name
+    | _ => false
+  let some first := find a | throw (IO.userError a)
+  let second := b.bind find
+  unless b.isSome == second.isSome do throw (IO.userError "missing second call")
+  let program := i.program.map fun block => block.map fun block =>
+    { block with ops := block.ops.filterMap fun op =>
+        if op == first then second else if second == some op then some first else some op }
+  if let .ok _ := ({ i with program } : Item).check then
+    throw (IO.userError s!"{called} missed a change to {a} {b}")
+
+def changes : IO Unit := do
+  rejectChange "Staging.publish" "brief"
+  rejectChange "Staging.publish" "unstage"
+  rejectChange "Staging.publish" "publish" (some "unstage")
+  rejectChange "Staging.publish" "remember"
+  rejectChange "unstage, a working name" "forget"
+  rejectChange "discard a working name" "remove_file" (some "forget")
+  rejectChange "DisplacedOutput.saved" "entry_identity"
+  rejectChange "publish, an output" "entry_identity"
+  rejectChange "roll_back" "drop"
+  rejectChange "roll_back, protect displaced files" "forget"
+  rejectChange "roll_back, keep a report" "remember"
+  rejectChange "roll_back, superseded" "discard"
+  rejectChange "roll_back, an old output" "restore_absent"
+  rejectChange "take_superseded, changed" "forget"
+
 end Output
 
 namespace Cache
@@ -277,7 +446,7 @@ def items := Link.items ++ Output.items ++ Cache.items ++ Again.items
 def models : List (Model LinkTransaction.Event) := [
   ("run, after the link","",[("[call_mut | install] = Ok",[.linked]),("[call_mut | install] = Err",[.backendError]),
     ("record_cached",[.dependencies]),("complete_link = Ok",[.ok]),("complete_link = Err",[.err]),("complete_link",[.complete]),("commit(",[.commit]),
-    ("[map_err | Err] = Ok",[.accepted]),("[map_err | Err] = Err",[.refused]),("rollback_output_reporting(self._35, transaction#2",[]),
+    ("[map_err | Err] = Ok",[.accepted]),("[map_err | Err] = Err",[.refused]),(Link.reporting "transaction#2",[]),
     ("rollback_output",[.rollback]),("disown",[.abandon]),("finish",[.finish]),("_0 := Ok",[.success]),("_0 := Err",[.failure])],LinkTransaction.Mir.runtime),
   ("complete_link","",[("validate",[.validate]),("write_side",[.reports]),("write_dependency",[.dependency,.dependencyOk]),
     ("publish(",[.publish,.ok]),("notify",[.notify]),("_0 := Ok",[.success]),("_0 := Err",[.failure])],LinkTransaction.Mir.complete),
@@ -288,8 +457,8 @@ def models : List (Model LinkTransaction.Event) := [
     ("_0 := Ok",[.success]),("_0 := Err",[.failure])],LinkTransaction.Mir.commit),
   ("publish","",[("with(self.state, closure{self})",[.install,.ok]),("with(self.state, closure{with_c",[.saveRetractions]),("_0 := Ok",[.success]),
     ("_0 := Err",[.failure])],LinkTransaction.Mir.publish),
-  ("publish, an output","",[("next = Some",[.item]),("next = None",[.done]),("take(",[.takeRecords]),("publish(publish",[.swap]),
-    ("unstage(",[.unstage]),("map_err = Ok",[.ok]),("map_err = Err",[.err]),("map_err.ok = Some",[.displaced]),("map_err.ok = None",[.absent]),
+  ("publish, an output","",[("next = Some",[.item]),("next = None",[.done]),("take(",[.takeRecords]),("publish(working",[.swap]),
+    ("unstage(",[.unstage]),("publish#3 = Ok",[.ok]),("publish#3 = Err",[.err]),("publish#3.ok = Some",[.displaced]),("publish#3.ok = None",[.absent]),
     ("push(",[.save]),("location",[.restage]),("_0 := Ok",[.success]),("_0 := Err",[.failure])],LinkTransaction.Mir.rename),
   ("publish, a record","call_once(next#2?.0, {par}) push(with_capacity, next#2?.1)",[("call_once(",[.record]),("push(",[.queueRetraction])],LinkTransaction.Mir.record),
   ("roll_back, a record","",[("call_once(",[.retract])],LinkTransaction.Mir.retract),
@@ -300,7 +469,7 @@ def models : List (Model LinkTransaction.Event) := [
     ("remove_file(",[.removeOutput])],LinkTransaction.Mir.remove),
   ("roll_back, an output","eq = false",[("remove_tracked_output(",[.remove]),("remove_tracked_output = *",[.ok]),
     ("remove_tracked_output = Err",[.err]),("push(",[.report])],LinkTransaction.Mir.rollbackItem),
-  ("roll_back, an old output","",[("is_none = true",[.unknown]),("is_none = false",[.known]),("ne = true",[.other]),("ne = false",[.same]),
+  ("roll_back, an old output","",[("is_some = false",[.unknown]),("is_some = true",[.known]),("saved = false",[.other]),("saved = true",[.same]),
     ("is_ok = true",[.occupied]),("is_ok = false",[.statFailed]),("restore_absent(",[.restore])],LinkTransaction.Mir.restore),
   ("commit_null","",[("open(",[.openCache]),("and_then(",[.prepareIfOpen]),("touch",[.touch,.ok]),("and_then = Some",[.ready]),
     ("and_then = *",[.failed]),("publish(",[.publish]),("mark_null",[.mark]),("_0 := Ok",[.success])],LinkTransaction.Mir.nullCommit),
@@ -333,6 +502,10 @@ def rollbacks : List (Model LinkRollback.Event) := [
 /-- Tests whose outcomes are exchanged, to see that the check then fails. -/
 def faults : List (String × String) := [("run, after the link","[call_mut | install]"),("run, after the link","[map_err | Err]"),
   ("rollback_output_reporting","rollback"),("disown_failed_commit","fast_relink_committed"),("commit","publish"),("publish, an output","publish#2"),
+  ("publish, an output","publish#3"),("publish, an output","publish#3.ok"),("Staging.publish","publish"),
+  ("Staging.publish","publish.ok"),("unstage, a working name","ne"),("DisplacedOutput.saved","is_some"),
+  ("roll_back","is_empty(new#1)"),("roll_back, an output","publish"),("roll_back, keep a report","eq"),
+  ("roll_back, an old output","saved"),("roll_back, an old output","is_ok"),("roll_back, an old output","restore_absent"),
   ("remove_tracked_output","ne"),("putting a file in place","exchange"),("putting a file in place","rename#4"),("commit_null","and_then"),
   ("commit_patch","and_then"),("publish a null link","restored"),("prepare_patch",Cache.ready),("seal","patched_identity"),("disown_output","zip"),
   ("write_and_publish","is_err#2"),("write_and_publish","is_none"),("drop","self.pending")]
@@ -342,10 +515,13 @@ end TransactionCalls
 open TransactionCalls in
 def main : IO Unit := do
   let failed (t : List LinkTransaction.Event) : Bool := [some .failure,some .earlyError,some .err].contains t.getLast?
-  CallPaths.modelled items models fun called t => called == "run, after the link" && t == [.earlyError] ||
-    called != "run, after the link" && called != "commit" && failed t
+  if Link.captured.isNone then throw (IO.userError "could not trace par and color into the run closure")
+  Output.bindings
+  CallPaths.modelled (items.map Output.expand) models fun called t => called == "run, after the link" && t == [.earlyError] ||
+    called != "run, after the link" && called != "commit" && called != "publish, an output" && failed t
   CallPaths.modelled items rollbacks fun _ t => [[.failed,.err,.install],[.failed,.err,.exchange],[.failed,.err,.link]].contains (t.reverse.take 3)
   for (s,parallel,written) in Again.all do
     unless (Again.outcome s parallel written).flatMap (·.2) == LinkMapped.mir s parallel written do
       throw (IO.userError "LinkMapped expects other events of write_and_publish")
+  Output.changes
   CallPaths.run "publication and rollback" items faults [] []
