@@ -46,8 +46,11 @@ theorem fast {c : GlobalResolveContext} {g : Global} {id : InputSymbolId}
     table,core.slice.Slice.get,cell,PlacementTarget.impl.output_section,PlacementTarget.impl.MERGE,
     live,OutputSectionId.impl.from_u32,InputSectionId.impl.from_usize_unchecked,
     FileId.impl.from_usize_unchecked,SectionId.impl.from_usize_unchecked,InputSectionId.impl.new,
-    fits,secFits,PlacementTarget.impl.output_index,core.option.Option.is_some,placed,elf64,
-    SymbolValue.impl.resolved,output,sec,binding,infoEq,Global.impl.visibility,fl,
-    bald_elf_types.STT_TLS,noTls,spelling,lift,address]
+    PlacementTarget.impl.output_index,placed,elf64,
+    SymbolValue.impl.resolved,output,sec,binding,infoEq,Global.impl.visibility,
+    bald_elf_types.STT_TLS,noTls,lift]
+  -- Only the checked translation has the index assertions and a fallible shift.
+  clear * - fits secFits fl spelling
+  simp [*,address]
 
 end LinkReference.GlobalValue
