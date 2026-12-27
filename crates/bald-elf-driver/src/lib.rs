@@ -268,6 +268,7 @@ fn link_inner<'arg: 'link, 'link>(
             );
         let skip_empty = runtime.riscv64;
         let builder = builder.short_idle_search(short_search).skip_empty_stealers(skip_empty);
+        let one_shot = input_context.storage().is_one_shot();
         let executor = if runtime.riscv64 {
             let seed = bald_input_arena_seed::riscv_arena_seed(
                 input_context.storage(),
@@ -276,11 +277,18 @@ fn link_inner<'arg: 'link, 'link>(
                 builder.get_num_threads(),
             );
             let startup_wait = pool::direct_startup_wait(short_search, builder.get_num_threads());
-            pool::build_seeded(builder, seed, input_context.storage().is_one_shot(), startup_wait)?
+            Some(pool::build_seeded(builder, seed, one_shot, startup_wait)?)
+        } else if !one_shot
+            && builder.get_num_threads() == 1
+            && rayon::current_thread_index().is_some()
+            && rayon::current_num_threads() == 1
+        {
+            // The embedded entry pool already provides this link's one private worker.
+            None
         } else {
-            pool::build_for_link(builder, input_context.storage().is_one_shot(), input_estimate.bytes)?
+            Some(pool::build_for_link(builder, one_shot, input_estimate.bytes)?)
         };
-        Some(input_context.retain_executor(executor))
+        executor.map(|pool| input_context.retain_executor(pool))
     } else {
         None
     };

@@ -736,7 +736,7 @@ fn run(
                 primed_sizes: pricing.primed(),
             },
             layout_tuning,
-            defer_pool: defer_pool && (one_shot || !tiny),
+            defer_pool,
             input_estimate,
             automatic_route,
         };

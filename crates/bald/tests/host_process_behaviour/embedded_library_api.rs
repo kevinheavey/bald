@@ -403,12 +403,17 @@ fn small_static_links_can_alternate_with_explicit_widths_in_one_host() {
     args.splice(0..0, ["-static".to_owned(), "--gc-sections".to_owned(), "--no-incremental".to_owned()]);
     let mut explicit = args.clone();
     explicit.push("--threads=2".to_owned());
+    let mut serial = args.clone();
+    serial.push("--threads=1".to_owned());
+    let capped = LinkOptions::default().with_max_threads(NonZeroUsize::new(1).unwrap());
     let link = bald_elf_lib::link::<Vec<String>, String>;
     run(link, &explicit, &options).unwrap();
     let expected = std::fs::read(&output).unwrap();
-    for request in [&args, &explicit, &args] {
+    for (request, limits) in
+        [(&args, &options), (&explicit, &capped), (&serial, &options), (&explicit, &options), (&args, &options)]
+    {
         std::fs::remove_file(&output).unwrap();
-        run(link, request, &options).unwrap();
+        run(link, request, limits).unwrap();
         assert_eq!(std::fs::read(&output).unwrap(), expected);
     }
 }
