@@ -131,7 +131,7 @@ noncomputable def concatOf {T V : Type} (borrow : core.borrow.Borrow V (Slice T)
 
 /-- What `join_runs` makes of the runs. -/
 def Joined {K T : Type} (f : core.ops.function.Fn T (Std.Usize × Std.Usize × Std.Usize) K)
-    (runs : Slice (alloc.vec.Vec K × alloc.vec.Vec Std.U32 × alloc.vec.Vec (Std.Usize × Std.Usize × Std.U32))) (spell : T)
+    (runs : alloc.vec.Vec (alloc.vec.Vec K × alloc.vec.Vec Std.U32 × alloc.vec.Vec (Std.Usize × Std.Usize × Std.U32))) (spell : T)
     (out : alloc.vec.Vec K × alloc.vec.Vec Std.U32) : Prop :=
   out.2.val = runs.val.flatMap (·.2.1.val) ++ runs.val.flatMap (·.2.2.val.map (·.2.2)) ∧
     ∃ spelled : List (List K), out.1.val = runs.val.flatMap (·.1.val) ++ spelled.flatten ∧ spelled.length = runs.val.length ∧
@@ -425,7 +425,7 @@ theorem assumed (wide : System.Platform.numBits = 64) (d : List Std.U8) : Assume
 /-! # What returns -/
 
 theorem runs_joined {K T : Type} (copy : core.marker.Copy K) (f : core.ops.function.Fn T (Std.Usize × Std.Usize × Std.Usize) K) (par)
-    (runs : Slice (alloc.vec.Vec K × alloc.vec.Vec Std.U32 × alloc.vec.Vec (Std.Usize × Std.Usize × Std.U32))) (spell : T)
+    (runs : alloc.vec.Vec (alloc.vec.Vec K × alloc.vec.Vec Std.U32 × alloc.vec.Vec (Std.Usize × Std.Usize × Std.U32))) (spell : T)
     (each : ∀ (r : Std.Usize) (h : r.val < runs.val.length), ∀ v ∈ runs.val[r.val].2.2.val, ∃ k, f.call spell (r,v.1,v.2.1) = ok k)
     (few : (runs.val.map (·.1.val.length)).sum + (runs.val.map (·.2.2.val.length)).sum ≤ Std.Usize.max)
     (few' : (runs.val.map (·.2.1.val.length)).sum + (runs.val.map (·.2.2.val.length)).sum ≤ Std.Usize.max) :

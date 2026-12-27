@@ -181,7 +181,7 @@ length of the link, and `join_runs` copies the parts of all runs into two arrays
 structure Joins (σ : Type) [Foreign σ] [Calls σ] : Prop where
   keep : ∀ {T : Type} (o : bald_arena_core.StorageOwner (σ := σ)) (x : T), bald_arena_core.StorageOwner.retain o x = ok x
   join : ∀ {K T : Type} {copy : core.marker.Copy K} {f : core.ops.function.Fn T (Std.Usize × Std.Usize × Std.Usize) K} {par}
-    {runs : Slice (alloc.vec.Vec K × alloc.vec.Vec Std.U32 × alloc.vec.Vec (Std.Usize × Std.Usize × Std.U32))} {spell : T} {out},
+    {runs : alloc.vec.Vec (alloc.vec.Vec K × alloc.vec.Vec Std.U32 × alloc.vec.Vec (Std.Usize × Std.Usize × Std.U32))} {spell : T} {out},
     join_runs (σ := σ) copy f par runs spell = ok out →
     out.2.val = runs.val.flatMap (·.2.1.val) ++ runs.val.flatMap (·.2.2.val.map (·.2.2)) ∧
     ∃ spelled : List (List K), out.1.val = runs.val.flatMap (·.1.val) ++ spelled.flatten ∧ spelled.length = runs.val.length ∧
@@ -339,7 +339,7 @@ theorem finish_ok (joins : Joins σ) {b : KeyListBuilder} {par storage} {l : Key
   peel run with out joined
   cases same run
   obtain ⟨isSymbols,spelled,isKeys,count,spells⟩ := joins.join joined
-  have isLists : (alloc.vec.Vec.deref lists).val = b.runs.map KeyListBuilder.parts := by rw [deref_val,isLists,isRuns]
+  have isLists : lists.val = b.runs.map KeyListBuilder.parts := by rw [isLists,isRuns]
   rw [isRuns] at isBytes
   rw [isLists] at isSymbols isKeys count
   have size : spelled.length = b.runs.length := by rw [count,List.length_map]

@@ -1,7 +1,7 @@
 use bald_dso_definitions::{Definitions, KeyListBuilder, name_hash};
 use bald_dso_gnu_hash::{GnuHash, Lookup};
 use bald_elf_abi::Sym;
-use bald_elf_types::{EM_X86_64, SHN_ABS, STB_GLOBAL};
+use bald_elf_types::{EM_X86_64, SHN_ABS, STB_GLOBAL, VERSYM_HIDDEN};
 use bald_input_storage::LinkStorage;
 
 #[test]
@@ -46,4 +46,49 @@ fn hashed_and_plain_keys_agree_before_and_after_an_edit() {
         assert!(!defs.contains_key(b"live"));
         assert!(!defs.contains_key_hashed(b"live", name_hash(b"live")));
     }
+}
+
+#[test]
+fn growing_version_storage_preserves_names_and_owners_in_one_or_more_runs() {
+    let names = b"\0alpha\0beta\0gamma\0";
+    let null = Sym { st_name: 0, st_info: 0, st_other: 0, st_shndx: 0, st_value: 0, st_size: 0 };
+    let def = |st_name| Sym { st_name, st_info: STB_GLOBAL << 4, st_shndx: SHN_ABS, ..null };
+    let symbols = [null, def(1), def(7), def(12)];
+    let indices = [0, 2, 3 | VERSYM_HIDDEN, 1];
+    // The second version exceeds even the largest reservation for this table.
+    let long = [b'Y'; 1024];
+    let versions = [None, None, Some(b"X".as_slice()), Some(long.as_slice())];
+    let beta = [b"beta@".as_slice(), &long].concat();
+    let want = [(b"alpha".as_slice(), 1), (b"gamma", 3), (b"alpha@X", 1), (beta.as_slice(), 2)];
+    #[repr(align(4))]
+    struct Table([u8; 36]);
+    let mut table = Table([0; 36]);
+    let words = [1, 1, 1, 5, u32::MAX, 1, name_hash(b"alpha") & !1, name_hash(b"beta") & !1, name_hash(b"gamma") | 1];
+    for (dest, word) in table.0.as_chunks_mut::<4>().0.iter_mut().zip(words) {
+        dest.copy_from_slice(&word.to_le_bytes());
+    }
+    let hash = GnuHash::parse(&table.0, symbols.len(), true).unwrap();
+    let lookup = Lookup::new(&symbols, names, Some(&indices), &versions, 1, EM_X86_64, Some(hash));
+    bald_test_support_par::par(|par| {
+        for width in [47, 48, 111, 112] {
+            for split in [false, true] {
+                let run = |n| KeyListBuilder::for_run(n, 3, 3 * width, true);
+                let mut keys = run(if split { 1 } else { 3 });
+                keys.push(b"alpha", 1, false, versions[2]);
+                let mut rest = run(2);
+                let tail = if split { &mut rest } else { &mut keys };
+                tail.push(b"beta", 2, true, versions[3]);
+                tail.push(b"gamma", 3, false, None);
+                if split {
+                    keys.append(rest);
+                }
+                let storage = LinkStorage::new();
+                let defs = Definitions::lazy(par, &storage, lookup, &[], &[], true, keys);
+                assert_eq!(defs.key_count(), want.len());
+                for (i, &pair) in want.iter().enumerate() {
+                    assert_eq!(defs.key_at(i), Some(pair));
+                }
+            }
+        }
+    });
 }

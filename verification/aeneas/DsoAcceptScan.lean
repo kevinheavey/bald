@@ -20,7 +20,7 @@ structure ScanCalls (σ : Type) [Foreign σ] [Calls σ] : Prop extends SymbolCal
   /-- The runs of names can be joined, if each versioned name can be spelt and each run has a symbol for each key. A library below 4 GiB has at most
   this many names, two for each symbol. -/
   joins : ∀ {T : Type} (f : core.ops.function.Fn T (Std.Usize × Std.Usize × Std.Usize) (Slice Std.U8)) par
-    (runs : Slice (alloc.vec.Vec (Slice Std.U8) × alloc.vec.Vec Std.U32 × alloc.vec.Vec (Std.Usize × Std.Usize × Std.U32))) spell,
+    (runs : alloc.vec.Vec (alloc.vec.Vec (Slice Std.U8) × alloc.vec.Vec Std.U32 × alloc.vec.Vec (Std.Usize × Std.Usize × Std.U32))) spell,
     (∀ (r : Std.Usize) (h : r.val < runs.val.length), ∀ v ∈ runs.val[r.val].2.2.val, ∃ k, f.call spell (r,v.1,v.2.1) = ok k) →
     (∀ r ∈ runs.val, r.2.1.val.length = r.1.val.length) →
     (runs.val.map (·.1.val.length)).sum + (runs.val.map (·.2.2.val.length)).sum ≤ 2^29 →
@@ -36,12 +36,36 @@ structure ScanCalls (σ : Type) [Foreign σ] [Calls σ] : Prop extends SymbolCal
 
 set_option linter.unusedTactic false in
 set_option linter.unreachableTactic false in
-theorem new_gives {n : Std.Usize} (few : n.val ≤ 2^28) (wide : 2^63 ≤ Std.Usize.max) : ∃ p, DynsymPart.new n = ok p ∧ p.Within 0 ∧ p.verneed_names = none := by
-  obtain ⟨a,m1,m1',_⟩ := Straight.timesSize 2#usize n (by show 2 * _ ≤ _; omega)
-  obtain ⟨b,m2,m2',_⟩ := Straight.timesSize 64#usize n (by show 64 * _ ≤ _; omega)
-  unfold DynsymPart.new KeyListBuilder.with_capacity
-  simp only [m1,m1',m2,m2',lift,Std.bind_ok]
-  exact ⟨_,rfl,⟨by simp [alloc.vec.Vec.with_capacity],by simp [alloc.vec.Vec.with_capacity],by simp [alloc.vec.Vec.with_capacity],
+theorem new_gives {n : Std.Usize} (total bytes : Std.Usize) (versioned : Bool) (few : n.val ≤ 2^28) (wide : 2^63 ≤ Std.Usize.max) :
+    ∃ k p, KeyListBuilder.for_run n total bytes versioned = ok k ∧ DynsymPart.new k = ok p ∧ p.Within 0 ∧ p.verneed_names = none := by
+  let versions := if versioned then n else 0#usize
+  have picked : (if versioned then ok n else ok 0#usize) = ok versions := by cases versioned <;> rfl
+  have bound : versions.val ≤ 2^28 := by unfold versions; split <;> first | exact few | simp
+  obtain ⟨both,add,add',_⟩ := Straight.plusSize n versions (by omega)
+  have entries : (if n = total then ok both else ok n) = ok (if n = total then both else n) := by split <;> rfl
+  obtain ⟨mean,div,_⟩ := UScalar.div_spec bytes (y := core.cmp.impls.OrdUsize.max total 1#usize) (by
+    unfold core.cmp.impls.OrdUsize.max
+    split <;> scalar_tac)
+  have large : 20 < UScalarTy.Usize.numBits := by
+    change 20 < System.Platform.numBits
+    rcases System.Platform.numBits_eq with h|h <;> omega
+  let limit := Std.Usize.wrapping_shl 1#usize (IScalar.hcast .U32 20#i32)
+  have shift : 1#usize <<< 20#i32 = ok limit := by
+    rw [Straight.shl 1#usize 20#i32 ⟨by decide, large⟩]
+    refine congrArg ok ((UScalar.eq_equiv_bv_eq _ _).mpr (congrArg (1#usize : Std.Usize).bv.shiftLeft ?_))
+    exact (Nat.mod_eq_of_lt large).symm
+  let count := core.cmp.impls.OrdUsize.min versions limit
+  have small : count.val ≤ 2^28 := by
+    unfold count core.cmp.impls.OrdUsize.min
+    split <;> scalar_tac
+  obtain ⟨_,a,a',_⟩ := Straight.timesSize count 64#usize (by show _ * 64 ≤ _; omega)
+  obtain ⟨_,b,b',_⟩ := Straight.timesSize count 128#usize (by show _ * 128 ≤ _; omega)
+  obtain ⟨_,c,c',_⟩ := Straight.timesSize count 256#usize (by show _ * 256 ≤ _; omega)
+  unfold count limit at a a' b b' c c'
+  unfold DynsymPart.new KeyListBuilder.for_run
+  simp only [picked,add,add',entries,lift,Std.bind_ok,div,shift]
+  split_ifs <;> simp only [Std.bind_ok,lift,limit,a,a',b,b',c,c']
+  all_goals exact ⟨_,_,rfl,rfl,⟨by simp [alloc.vec.Vec.with_capacity],by simp [alloc.vec.Vec.with_capacity],by simp [alloc.vec.Vec.with_capacity],
     by simp [alloc.vec.Vec.with_capacity],by simp,by simp,by simp⟩,rfl⟩
 
 /-- The scan of a run of symbols, if each can be read. -/
@@ -49,7 +73,7 @@ theorem scan_accepts (host : Host σ) (joins : Joins σ) (calls : ScanCalls σ) 
     (needs : ∃ names, parse_verneed (σ := σ) d.library.data d.library.sections = ok names) (short : d.strtab.val.length < 2^32)
     (wide : 2^63 ≤ Std.Usize.max) {range : core.ops.range.Range Std.Usize} (inside : range.end.val ≤ d.syms.val.length) (few : d.syms.val.length < 2^28)
     (read : ∀ i (h : i < d.syms.val.length), 1 ≤ i → Readable d i d.syms.val[i]) (start : range.start.val < range.end.val → 1 ≤ range.start.val) :
-    ∃ part, scan Dynsyms.Insts.Bald_dynamicReadSymbol range d = ok (.Ok part) ∧ part.Within (range.end.val - range.start.val) := by
+    ∃ part, scan range d = ok (.Ok part) ∧ part.Within (range.end.val - range.start.val) := by
   have looped := loop_gives (body := fun (x : core.ops.range.Range Std.Usize × DynsymPart) => scan_into_loop.body Dynsyms.Insts.Bald_dynamicReadSymbol d x.1 x.2)
     (fun x => x.1.end = range.end ∧ range.start.val ≤ x.1.start.val ∧ (x.1.start.val ≤ range.end.val ∨ x.1.start.val = range.start.val) ∧
       x.2.Within (x.1.start.val - range.start.val) ∧ Kept d x.2)
@@ -77,11 +101,16 @@ theorem scan_accepts (host : Host σ) (joins : Joins σ) (calls : ScanCalls σ) 
         exact ⟨_,rfl,rfl,within.more (by omega)⟩)
   obtain ⟨n,size,n_⟩ := calls.length range
   have n_ : n.val ≤ 2^28 := by omega
-  obtain ⟨p,made,within,none_⟩ := new_gives n_ wide
+  obtain ⟨v,flags⟩ : ∃ v : Bool, (if core.option.Option.is_some d.library.versym then do
+      let b ← core.slice.Slice.is_empty d.library.versions
+      ok (¬ b)
+    else ok false) = ok v := by split <;> simp [core.slice.Slice.is_empty, Classical.em]
+  obtain ⟨k,p,built,made,within,none_⟩ := new_gives (core.num.Usize.saturating_sub (Slice.len d.syms) 1#usize)
+    (Slice.len d.strtab) v n_ wide
   obtain ⟨⟨r,p'⟩,run,rfl,within'⟩ := looped (range,p) ⟨rfl,Nat.le_refl _,.inr rfl,by simpa using within,.inl none_⟩
   refine ⟨p',?_,within'⟩
   unfold scan scan_into scan_into_loop
-  simp only [again,size,Std.bind_ok,made,run,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
+  simp only [again,flags,lift,size,Std.bind_ok,built,made,run,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
 
 theorem extend_gives {α : Type} (v w : alloc.vec.Vec α) (room : v.val.length + w.val.length ≤ Std.Usize.max) :
     ∃ u, alloc.vec.Vec.extend (core.iter.traits.collect.IntoIteratorVec α) v w = ok u ∧ u.val = v.val ++ w.val := by
@@ -155,8 +184,8 @@ theorem joined_accepts {parts : alloc.vec.Vec (core.result.Result DynsymPart any
   unfold joined
   simp only [again,start,Std.bind_ok]
   rcases cases_ with ⟨rfl,_⟩ | ⟨x,rfl,is⟩
-  · obtain ⟨p,made,within,_⟩ := new_gives (n := 0#usize) (by simp) wide
-    simp only [next,Std.bind_ok,uncurry,made]
+  · obtain ⟨k,p,built,made,within,_⟩ := new_gives (n := 0#usize) 0#usize 0#usize true (by simp) wide
+    simp only [next,Std.bind_ok,uncurry,KeyListBuilder.with_capacity,built,made]
     exact ⟨_,rfl,within.joined.more (by omega) (by omega)⟩
   rw [is] at each
   cases each with | @cons _ n _ sizes here others => ?_
@@ -341,11 +370,11 @@ theorem finish_gives (joins : Joins σ) (calls : ScanCalls σ) {b : KeyListBuild
       yields 0#usize small).imp fun _ h => h.1
   obtain ⟨⟨lists,bytes⟩,copied⟩ := finish_loop_gives joins calls runs storage (by rw [runs_]; omega) wide
   obtain ⟨lists_,bytes_⟩ := finish_loop_ok joins copied
-  have lists_ : (alloc.vec.Vec.deref lists).val = b.runs.map KeyListBuilder.parts := by rw [deref_val,lists_,runs_]
+  have lists_ : lists.val = b.runs.map KeyListBuilder.parts := by rw [lists_,runs_]
   rw [runs_] at bytes_
   have sizeB : bytes.val.length = b.runs.length := by simpa using congrArg List.length bytes_
   obtain ⟨⟨k,s⟩,joined_⟩ := calls.joins
-    KeyListBuilder.finish.closure_1.Insts.CoreOpsFunctionFnTupleUsizeUsizeUsizeShared1SliceU8 par (alloc.vec.Vec.deref lists) bytes
+    KeyListBuilder.finish.closure_1.Insts.CoreOpsFunctionFnTupleUsizeUsizeUsizeShared1SliceU8 par lists bytes
     (by
       rw [lists_]
       intro r h v mem

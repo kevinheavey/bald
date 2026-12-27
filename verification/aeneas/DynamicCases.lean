@@ -116,7 +116,8 @@ def header : bald_elf_abi.Ehdr := ⟨Array.repeat 16#usize 0#u8,0#u16,0#u16,0#u3
 
 /-- What symbol 0 asks for in a library without needed versions: the length of the name, and whether it is weak. -/
 def ask (info : Std.U8) (index : Std.U16) : Option (Option (Nat × Bool)) := seen (do
-  let part ← DynsymPart.new 1#usize
+  let keys ← KeyListBuilder.with_capacity 1#usize
+  let part ← DynsymPart.new keys
   let library : Library (σ := Unit) :=
     ⟨toStr "a",text,header,
       .from [] (by simp),.from [] (by simp),(),some (Array.make 1#usize [index]).to_slice,.from [] (by simp),false⟩
@@ -182,7 +183,8 @@ def library (versym : Option (Slice Std.U16)) : Library (σ := Unit) :=
 
 /-- Whether it reads a definition of the version `global`. -/
 def PlainVersion := (value do
-  let part ← DynsymPart.new 1#usize
+  let keys ← KeyListBuilder.with_capacity 1#usize
+  let part ← DynsymPart.new keys
   let read : Dynsyms (σ := Unit) := ⟨library (some (Array.make 1#usize [1#u16]).to_slice),lookup.syms,lookup.strtab,0#usize⟩
   read.symbol 0#usize (sym 1#u32 16#u8 1#u16) part).map fun r => match r.1 with | .Ok _ => true | .Err _ => false
 
