@@ -1963,6 +1963,8 @@ The GNU PC32 proofs cover [serial items](../verification/aeneas/DriverPcItems.le
 
 [DriverWriterAbsent](../verification/aeneas/DriverWriterAbsent.lean) connects the three absent guards to the short writer path for the GNU PC32 pair. [DriverIntakeJoin](../verification/aeneas/DriverIntakeJoin.lean) joins the member, implicit-input and refusal paths at the same call.
 
+[DriverCommonBridgeDiagnosis](../verification/aeneas/DriverCommonBridgeDiagnosis.lean) traces the PC pair’s COMMON bit through diagnosis and restoration. [DriverProviderPair](../verification/aeneas/DriverProviderPair.lean) identifies the strong provider at the PC32 use under the reader and walk contracts. [DriverPostDispatch](../verification/aeneas/DriverPostDispatch.lean) connects serial dispatch to the edit path when replay is absent.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
