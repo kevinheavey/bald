@@ -1841,6 +1841,12 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [DriverReachedRouteModel](../verification/DriverReachedRouteModel.lean) checks ordinary x86 settlement and replay for success, duplicate and missing definitions in the three-snapshot model. [DriverPlacedReachSplit](../verification/DriverPlacedReachSplit.lean) derives signed PC32 reach from placed extents for the prepared writable split and tests both endpoints and overflow. [DriverRawEligibilityOutcomes](../verification/DriverRawEligibilityOutcomes.lean) covers stripped operands and the three outcomes under the two conversion-byte exclusions and disk bounds.
 
+[DriverResolvedHome](../verification/aeneas/DriverResolvedHome.lean) follows selected indices through shard and settle tables to nonlocal ELF rows for direct inputs. It assumes the successful operations and table laws. The match to the GNU reference and regular surviving owners remains open.
+
+[DriverProductionPublish](../verification/aeneas/DriverProductionPublish.lean) connects static jobs to the settled file. [The PC32 witness](../verification/aeneas/DriverProductionPublishLive.lean) obtains the four-byte word 1 from the returned slice over a copied zero. Job traces, later write exclusion, placement, memory and join guarantees, and reader correspondence remain premises.
+
+[DriverPassKeepControls](../verification/aeneas/DriverPassKeepControls.lean) checks no-GC retention and empty COMDAT masks for ordinary direct inputs, including negative controls for repeated groups and invalid members. [DriverProductionRootBald](../verification/aeneas/DriverProductionRootBald.lean) relates indexed eager reads to parsed files and preserves symbol lookup under origin stamping. The parser and later calls remain parameters.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
