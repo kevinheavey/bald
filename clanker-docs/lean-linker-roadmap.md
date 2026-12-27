@@ -1853,6 +1853,12 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [DriverDrainExtract](../verification/aeneas/DriverDrainExtract.lean) checks preservation of strict shard errors at the collection boundary. [DriverMergeErrorExtract](../verification/aeneas/DriverMergeErrorExtract.lean) checks the ordered merge and strict refusal. Both use focused MIR projections and require a correspondence for the concrete shard and caller. [DriverSettleExtract](../verification/aeneas/DriverSettleExtract.lean) checks the oversized output branch and map arguments under explicit metadata and replacement contracts. These projections cover normal returns.
 
+[IncrementalElfCoverage](../verification/aeneas/IncrementalElfCoverage.lean) traces moved file occurrences and archive owners through the ordered replacement passes. [The cases](../verification/aeneas/IncrementalElfCoverageCases.lean) cover duplicate paths and owner changes. The callback, aligned masks and ordered execution remain assumptions.
+
+[IncrementalElfNames](../verification/aeneas/IncrementalElfNames.lean) proves clear and found for ordinary strong definitions, including promotion across files. [IncrementalElfLeadsCases](../verification/aeneas/IncrementalElfLeadsCases.lean) follows repeated direct PC32 calls through rewritten fields and forwarding jumps. The proofs assume scan and reference inventory correspondence, placement, disjoint fixups and installed thunk bytes. Physical publication remains open.
+
+[IncrementalElfRetained](../verification/aeneas/IncrementalElfRetained.lean) and [its example](../verification/aeneas/IncrementalElfRetainedExample.lean) supply roots, own, names, spare and there for direct strong work-list owners without GC. The table projections, scans, binding, callbacks and settled-to-laid bit comparison remain assumptions. Composition of all Checked fields for one concrete linker run remains open.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
