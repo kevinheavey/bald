@@ -2577,3 +2577,37 @@ parallel = true
 arbitrary = true
 cases = "DriverEarlyClassifyCases"
 modules = { Straight = [], DriverEarlyClassify = ["force_iff", "early", "skip_iff", "bypass", "forcedSection"], DriverEarlyClassifyImpl = ["production", "population", "totals", "classify_exact", "implements_skip", "early_return"], DriverEarlyClassifyControls = ["realize", "boundary"], DriverEarlyClassifyRoutes = ["ordinaryBatch", "ordinaryReads", "classifyCall", "duplicatePrefix", "missingPrefix", "directCall", "duplicate", "missing"], DriverEarlyClassifyConnect = ["installed", "ordinary_return", "ordinary_witness"] }
+
+# Read-only shard view. The hashbrown iterator lists the occupied entries.
+# A bucket may visit any sequence of these, including collisions.
+[resolve-lazy-table]
+arbitrary = true
+roots = ["crate::LazyTable::batch_name_limit", "crate::LazyTable::entry_by_name"]
+include = ["crate::LazyTable::probe", "crate::LazyTable::may_contain", "crate::LazyTable::bloom_slot", "crate::EntryRef::new", "bald_resolve_lazy_shard::_::matches", "bald_resolve_lazy_shard::LazyEntry", "bald_resolve_types::same_name", "bald_resolve_lazy_buffers::NameOrdinal"]
+cases = "DriverLazyLimitCases"
+modules = { Straight = [], IteratorIndex = [], PartialLoop = [], YieldLoop = [], DriverLazyLimit = ["widened", "maximum", "scanned", "counted", "overflow", "cutoff", "large", "policy", "dominates"], DriverLazyLimitLookup = ["compare_row", "row", "stored", "retained", "longer"], DriverLazyLimitRead = ["slot", "filter_read", "probe_read", "rejected"], DriverLazyLimitWitness = ["sharp"] }
+
+[resolve-lazy-table.models]
+"hashbrown_1.table.HashTable" = "Std.Usize × (Σ xs : List T, Std.U64 → List { x : T // x ∈ xs })"
+"hashbrown_1.table.HashTable.capacity" = "fun t => ok t.1"
+"hashbrown_1.table.Iter" = "List T"
+"hashbrown_1.table.HashTable.iter" = "fun t => ok t.2.1"
+"hashbrown_1.table.Iter.Insts.CoreIterTraitsIteratorIteratorSharedAT.next" = "fun xs => ok (xs.head?, xs.tail)"
+"hashbrown_1.table.HashTable.find" = """
+fun table hash same => find ((table.2.2 hash).map Subtype.val) same
+where
+  find : List T → T2 → Result (Option T)
+  | [], _ => ok none
+  | x :: rest, same => do
+    let (hit, same) ← coreopsfunctionFnMutT2TupleShared0TBoolInst.call_mut same x
+    if hit then ok (some x) else find rest same"""
+"core.iter.traits.iterator.Iterator.max.default" = """
+fun it => core.iter.traits.iterator.Iterator.fold.default IteratorInst
+    ({ FnOnceInst := { call_once := fun _ p => step p.1 p.2 }, call_mut := fun s p => do let a ← step p.1 p.2; ok (a, s) } :
+      core.ops.function.FnMut Unit (Option Clause0_Item × Clause0_Item) (Option Clause0_Item)) it none ()
+where
+  step (best : Option Clause0_Item) (x : Clause0_Item) : Result (Option Clause0_Item) := match best with
+  | none => ok (some x)
+  | some b => do
+    let o ← cmpOrdInst.cmp b x
+    ok (some (if o = .gt then b else x))"""
