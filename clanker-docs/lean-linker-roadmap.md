@@ -1811,7 +1811,7 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [DriverStripClaims](../verification/DriverStripClaims.lean) checks the final bytes of the plain and stripped GNU PC32 results at the same placements. A disk with a third object exercises both commands. Only the stripped reference result equals the replay bytes.
 
-[DriverReadPages](../verification/DriverReadPages.lean) recovers ordered segments and LOAD permissions from a successful x86-64 model write and open with representable fields. [The controls](../verification/DriverReadPagesTests.lean) exercise both startup choices and a changed permission byte. The split data layout still needs its returned-byte proof.
+[DriverReadPages](../verification/DriverReadPages.lean) recovers ordered segments and LOAD permissions from a successful x86-64 model write and open with representable fields. [The controls](../verification/DriverReadPagesTests.lean) exercise both startup choices and a changed permission byte. DriverDataWritten supplies the returned bytes for the split data fixture.
 
 [DriverSharedDispatch](../verification/aeneas/DriverSharedDispatch.lean) relates the driver’s store orders to SharedWrites and identifies the settled table. [The controls](../verification/aeneas/DriverSharedDispatchExamples.lean) cover a missing return, an unowned cell, bounds and a conflict. Rust extraction, linearization and join visibility remain separate.
 
@@ -1826,6 +1826,16 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 [DriverProductionMissingPair](../verification/DriverProductionMissingPair.lean) recovers the live missing PC32 use from the renamed input through gather. [The stage proof](../verification/DriverProductionMissingStage.lean) carries eligible errors to refusal and keeps the write-time obligation explicit for deferred cases.
 
 [DriverOwesUnified](../verification/DriverOwesUnified.lean) joins the output obligations through finish for the static GNU PC32 replay with identification disabled. The equivalence covers the single stated disk and command. Clearing the field preserves unwind delivery but violates contents.
+
+[DriverScanSeeds](../verification/aeneas/DriverScanSeeds.lean) derives the ELF64 class premise and [lifts preservation](../verification/aeneas/DriverScanSeedsSections.lean) through the translated ordinary section scan for static PC32 and NONE rows. [The controls](../verification/aeneas/DriverScanSeedsControls.lean) cover interposition, IFUNC, weak flags and GOTPCREL exclusion. The fixed-address records and file observations are supplied. Outer Rust setup, EH dispatch, parallel combination and slot sufficiency remain separate.
+
+[DriverDataWritten](../verification/DriverDataWritten.lean) follows the split GNU pair through write, reference finish, open and signed PC32 readback. The reference bytes satisfy Means without a driver equivalence premise. A candidate satisfying the stated claim must return a result satisfying Shows.
+
+[DriverBindOrdinaryPair](../verification/DriverBindOrdinaryPair.lean) derives the ordinary strong homes and strict duplicate refusal. [DriverRawNoDynControls](../verification/DriverRawNoDynControls.lean) tests raw input isolation with a spare shared object, repeated input and malformed bytes. [DriverProductionGuards](../verification/DriverProductionGuards.lean) checks GC overlap and recording guards for the stripped case under the stated layout and reached-call equations.
+
+[DriverPositiveExampleValid](../verification/DriverPositiveExampleValid.lean) uses checked byte reads and section extracts for both examples. [The audit](../verification/DriverPositiveExampleAudit.lean) checks individual obligations in the kernel, retaining the map and field proofs.
+
+[DriverScopeDisk](../verification/DriverScopeDisk.lean) transports pair opening and reference behavior using the two disk observations. [The claim](../verification/DriverScopeDiskClaim.lean) isolates the remaining output and refusal obligations for the stated scope. [DriverPairEquality](../verification/DriverPairEquality.lean) recovers the loaded PC32 target from Shows and characterizes which mapped bytes a finish must preserve.
 
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
