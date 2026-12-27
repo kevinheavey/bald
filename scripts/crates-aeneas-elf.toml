@@ -2552,3 +2552,10 @@ include = ["bald_elf_types::_", "bald_elf_abi::_", "bald_input_types::_", "bald_
 arbitrary = true
 cases = "DriverReservedStateCases"
 modules = { DriverReservedState = ["first_x86", "arm_machine", "self_not_null"] }
+
+[args-types]
+roots = ["bald_args_elf::OutputKind::is_relocatable", "bald_args_pe_gnu::ParserDriver::lld_semantics"]
+include = ["bald_args_elf::_::is_relocatable", "bald_args_pe_gnu::_::lld_semantics"]
+uses = ["resolve-shard-state"]
+cases = "DriverPostEditCases"
+modules = { DriverPostEditInputs = ["gnu_projection", "final_projection", "common_projection"] }

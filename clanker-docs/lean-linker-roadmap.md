@@ -1927,6 +1927,8 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [DriverNoInterpreter](../verification/aeneas/DriverNoInterpreter.lean) checks the interpreter name index for the GNU PC32 pair. [DriverNoIPLT.guard](../verification/aeneas/DriverNoIPLT.lean) follows empty IFUNC tables and [DriverNoDynamicInfo](../verification/aeneas/DriverNoDynamicInfo.lean) traces the dynamic metadata condition. These discharge separate writer guards under their scanner, layout and transfer premises.
 
+[DriverPostApply](../verification/aeneas/DriverPostApply.lean) traces the quiet post-resolution return. [DriverPostEdit](../verification/aeneas/DriverPostEdit.lean) follows the GNU no-edit path through the options move with GC disabled and replay absent. Rank scheduling and later scan admission remain open.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
