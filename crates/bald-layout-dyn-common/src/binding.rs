@@ -145,6 +145,12 @@ impl<'a> BindingPolicy<'a> {
                     || HAS_PLT && !files.first().is_some_and(|file| file.e_machine == bald_elf_types::EM_ARM)
                     || files.first().is_some_and(|file| {
                         file.e_machine == bald_elf_types::EM_S390
+                            // Plain -Bsymbolic-functions leaves AArch64 IFUNC pointers
+                            // interposable even when no call needs a PLT entry.
+                            || file.e_machine == bald_elf_types::EM_AARCH64
+                                && self.bsymbolic == Bsymbolic::Functions
+                                && self.dynamic_data
+                                && self.dynamic_list.is_none()
                             || file.e_machine == bald_elf_types::EM_LOONGARCH && !explicit_list
                     }))
             {
