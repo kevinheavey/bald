@@ -22,61 +22,6 @@ jobs:
           test "$(git rev-parse HEAD^2)" = 5758602bf06391a867f0e44eaa8e810bee69e17e
           git update-ref refs/remotes/origin/main HEAD^1
           scripts/check-integration-tree.sh
+          rustc --version
+          cargo fmt --version
           scripts/check-before-commit.sh --quick
-  compiler:
-    runs-on: windows-2025
-    timeout-minutes: 25
-    env:
-      CARGO_BUILD_BUILD_DIR: D:/b
-      CARGO_INCREMENTAL: '0'
-      CARGO_PROFILE_DEV_DEBUG: '0'
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: '4467f98d67543f62153d75a3566193ed412b52a9'
-          persist-credentials: false
-      - uses: ./.github/actions/pinned-windows
-      - name: Check which profile options the selected compiler toolset exposes
-        shell: python
-        run: |
-          import re, shutil
-          from pathlib import Path
-          tools = Path(shutil.which('cl.exe')).parent
-          for file in ['link.exe', 'c2.dll', 'cl.exe']:
-              data = (tools / file).read_bytes()
-              for width in [1, 2]:
-                  words = re.findall(rb'[\x20-\x7e]{3,120}' if width==1 else rb'(?:[\x20-\x7e]\0){3,120}', data)
-                  flags = set()
-                  for raw in words:
-                      s = raw[::width].decode()
-                      if re.match(r'(?i)^[-/]?(?:pg[iaodu]|pogo|genprofile|fastgenprofile|useprofile|ltcg:pg|profile[:=])',s) and len(s)<60:
-                          flags.add(s)
-                  print(file,width,sorted(flags)[:70])
-      - name: Exercise training through Bald's compiler interface
-        shell: python
-        run: |
-          import os, shutil, subprocess as sp, tempfile
-          from pathlib import Path
-          code = Path('crates/bald-c2/src/windows/mod.rs')
-          text = code.read_text()
-          insert = 'let argv: Vec<_> = options.iter()'
-          assert text.count(insert)==1
-          text=text.replace(insert, '''if let Ok(extra) = std::env::var("PROBE_C2_ARGS") {
-              for s in extra.split('|') { options.push(wide(s)?); }
-          }
-          '''+insert)
-          code.write_text(text)
-          sp.run(['cargo','build','--locked','-p','bald-pe','--no-default-features','-q'],check=True)
-          bald=Path('target/debug/bald-pe.exe').resolve()
-          os.chdir(tempfile.mkdtemp())
-          Path('train.c').write_text('__declspec(noinline) int fn(int n) {return n==1?0:1;} int main(int argc,char**argv){return fn(argc);}')
-          sp.run(['cl','/nologo','/GL','/O2','/c','train.c'],check=True)
-          for i,flags in enumerate(['','-pgi','-pgi|-pgd{}','-pgi|-pgd:{}','-genprofile|-pgd{}','-pginstrument|-pgd{}','-pogo|-pgi|-pgd{}']):
-              d=Path(str(i)); d.mkdir()
-              env=os.environ.copy()
-              if flags: env['PROBE_C2_ARGS']=flags.format((d/'train.pgd').absolute())
-              r=sp.run([bald,'--flavor','lld-link','/LTCG','/LTCGOUT:train.iobj','/out:train.exe','../train.obj'],cwd=d,env=env,stdout=sp.PIPE,stderr=sp.STDOUT,timeout=60)
-              print(flags,r.returncode,r.stdout[-700:])
-              if not r.returncode:
-                  print('runtime',sp.run([str((d/'train.exe').resolve())],cwd=d,timeout=20).returncode)
-              print([(f.name,f.stat().st_size) for f in d.iterdir()])
