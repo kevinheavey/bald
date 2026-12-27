@@ -706,8 +706,8 @@ fn classify_executable(candidate: ImportCandidate<'_>, policy: &ImportPolicy<'_>
     let writable = !candidate.flags.direct()
         && (arch.is_x86_family() || symbolic_writable_words(arch) && candidate.flags.abs_ref());
     if copied {
-        let empty = candidate.size == 0 && policy.lld;
-        if empty { Err(empty_copy(candidate.name)) } else { Ok(Slot::Copy) }
+        // Only the completed slot tells us whether a same-address alias supplies the size.
+        Ok(Slot::Copy)
     } else if descriptors {
         // ELFv1 function pointers are descriptors, not call stubs. Other
         // PowerPC writable pointer words remain loader-bound; read-only
@@ -761,12 +761,6 @@ fn direct_untyped(name: &[u8]) -> String {
     )
 }
 
-#[cold]
-fn empty_copy(name: &[u8]) -> anyhow::Error {
-    let name = String::from_utf8_lossy(name);
-    anyhow::anyhow!("cannot copy-relocate zero-sized object {name} from a shared library")
-}
-
 /// Does an executable's reference take an import's address, so that only a
 /// canonical PLT entry can stand for a function? An absolute one does, and
 /// on x86-64 a PC-relative one that is not a call (`lea f(%rip)`): lld
@@ -801,7 +795,7 @@ fn recover_direct(policy: ImportPolicy<'_>, flags: RefFlags, message: String) ->
 
 /// `error` about the import `global`, saying where the inputs refer to it.
 #[cold]
-fn referenced(
+pub fn referenced(
     files: &[FileRef<'_>],
     resolution: &Resolution<'_>,
     global: GlobalId,

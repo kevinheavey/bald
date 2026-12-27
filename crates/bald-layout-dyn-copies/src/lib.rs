@@ -35,6 +35,19 @@ pub fn displaced_commons(copies: &[CopyRelocation], resolution: &Resolution) -> 
     (copies.iter()).map(|copy| copy.global).filter(|global| commons.contains(global)).collect()
 }
 
+/// Keep the name's ID so the caller can report its reference sites.
+#[derive(Debug)]
+pub struct EmptyCopy {
+    pub global: GlobalId,
+    name: String,
+}
+
+impl std::fmt::Display for EmptyCopy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "cannot copy-relocate zero-sized object {} from a shared library", self.name)
+    }
+}
+
 /// Give each copied library address one slot in `.bss`, as large as the
 /// largest object the library defines there: names of different sizes may
 /// share an address (an array and its first element), and the slot holds
@@ -71,14 +84,19 @@ pub fn allocate(
     let (mut slots, slot_of_copy) = assign(copies, &sources)?;
     share_with_aliases(aliases, &slot_of_copy, &mut slots);
 
-    let addresses = make_rooms(&slots, aliases, outsecs, scripted_bss);
-    if !lld && slots.iter().any(|slot| slot.size == 0) {
+    if let Some(empty) = slots.iter().find(|slot| slot.size == 0) {
+        if lld {
+            let global = copies[empty.lead].global;
+            let name = String::from_utf8_lossy(resolution.globals[global.index()].name()).into_owned();
+            return Err(anyhow::Error::msg(EmptyCopy { global, name }));
+        }
         for (copy, &slot) in std::iter::zip(&*copies, &slot_of_copy) {
             if slots[slot].size == 0 {
                 warn_empty(copy.global, dsos, resolution, effective, diagnostics);
             }
         }
     }
+    let addresses = make_rooms(&slots, aliases, outsecs, scripted_bss);
     finish(copies, (&slots, &slot_of_copy, &addresses), &resolution.globals, lld);
     Ok(())
 }

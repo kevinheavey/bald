@@ -301,7 +301,14 @@ pub fn build_dyn_info(par: &bald_par::Par, request: DynInfoRequest<'_>) -> Resul
             outsecs,
             &effective_dynamic,
             (options.lld, options.diagnostics),
-        )?;
+        )
+        .map_err(|error| {
+            if let Some(empty) = error.downcast_ref::<bald_layout_dyn_copies::EmptyCopy>() {
+                bald_layout_dyn_imports::referenced(files, resolution, empty.global, error)
+            } else {
+                error
+            }
+        })?;
         let sparc_registers = if options.arch == bald_elf_types::Arch::Sparc64 {
             let symbols = bald_layout_dyn_registers::Symbols {
                 dynsyms: &symbols.dynsyms,
