@@ -197,6 +197,22 @@ impl<'link> NameIndex<'link> {
         Self { maps, keyed }
     }
 
+    /// Avoid hashing lengths absent from a small name index. Take the
+    /// lengths from the index itself, including aliases. A key probe can
+    /// find additional names, so always use the full lookup in that case.
+    /// Lengths 64 bytes apart share a bit and still need the exact check.
+    pub fn filter_lengths<'a, T: 'a>(
+        &'a self,
+        lookup: impl Fn(&[u8]) -> Option<T> + 'a,
+    ) -> impl Fn(&[u8]) -> Option<T> + 'a {
+        let mask = if self.keyed.is_none() && self.maps.iter().map(Shard::len).sum::<usize>() <= 1024 {
+            self.maps.iter().flat_map(|map| map.iter()).fold(0u64, |mask, key| mask | 1u64.wrapping_shl(key.name_len))
+        } else {
+            u64::MAX
+        };
+        move |name| if mask & 1u64.wrapping_shl(name.len() as u32) != 0 { lookup(name) } else { None }
+    }
+
     /// The global of the name whose route hash, confirm hash and length
     /// these are; `shard` is the route's shard.
     #[inline]

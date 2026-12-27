@@ -3,7 +3,9 @@
 //! parallel; under a `OnceLock`, a worker waiting for its share was handed
 //! another walk of the same library, which waited on the lock that worker
 //! held, and the link hung at 0% CPU (linking against libstdc++).
-use bald_dynamic::SharedObject;
+use bald_dynamic::{
+    DsoRef, DsoRefKind, SharedObject, export_candidate_names, export_candidates_where, map_export_names,
+};
 use bald_input_storage::LinkStorage;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -36,6 +38,51 @@ fn large_exact_libraries() -> Vec<PathBuf> {
     // still splits across workers.
     found.sort();
     found.into_iter().take(1).map(|(_, path)| path).collect()
+}
+
+#[test]
+fn parallel_export_ranges_preserve_the_order_of_every_nomination() {
+    let Some(path) = large_exact_libraries().pop() else {
+        eprintln!("skipping: no exact host library with more than 8192 definitions");
+        return;
+    };
+    let storage = LinkStorage::new();
+    let bytes = std::fs::read(path).unwrap();
+    let read = |name| {
+        let mut dso = bald_test_support_par::par(|par| {
+            SharedObject::parse_with_policy(par, &storage, name, b"", &bytes, false, true)
+        })
+        .unwrap();
+        let reference =
+            |name, kind| DsoRef { name, kind, variant_cc: false, sym_type: 0, versioned: false, symbol_index: 0 };
+        dso.refs = vec![
+            reference(b"last", DsoRefKind::Strong),
+            reference(b"skip", DsoRefKind::Needed),
+            reference(b"last", DsoRefKind::Weak),
+        ];
+        dso
+    };
+    let direct = [read("first.so".into()), read("second.so".into())];
+    let mut needed = [read("needed.so".into())];
+    for edited in [false, true] {
+        if edited {
+            let key = needed[0].defs.key_slice().unwrap()[0];
+            needed[0].defs.map_mut().remove(key).unwrap();
+        }
+        let names = export_candidate_names(&direct, &needed);
+        assert_eq!(&names[direct[0].defs.len()..][..2], &[b"last", b"last"]);
+        let keep = |name: &[u8]| name.len().is_multiple_of(3) || name == b"last";
+        let expected: Vec<_> = names.iter().copied().map(|name| keep(name).then_some(name)).collect();
+        let filtered: Vec<_> = expected.iter().copied().flatten().collect();
+        for workers in [1, 4] {
+            let pool = rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap();
+            bald_test_support_par::install(&pool, |par| {
+                let results = map_export_names(par, (&direct, &needed), |name| keep(name).then_some(name));
+                assert_eq!(results, expected);
+                assert_eq!(export_candidates_where(par, (&direct, &needed), keep), filtered);
+            });
+        }
+    }
 }
 
 #[test]

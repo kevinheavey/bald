@@ -234,6 +234,61 @@ fn gnu_warns_when_a_needed_library_version_may_conflict() {
     );
 }
 
+/// A library with a large definition list nominates a default version, an
+/// alias and section bounds. Its references follow all the definition keys.
+#[test]
+fn large_library_exports_survive_gc_and_folding_in_input_order() {
+    use std::fmt::Write as _;
+    let Some(dir) = scratch("large-exports") else { return };
+    x86_64_assemble(
+        &dir,
+        "main",
+        ".globl _start,foo\n.text\n_start: call callme\nfoo: ret\n.section marks,\"awR\"\n.byte 0\n",
+    );
+    let mut source = String::from(
+        ".globl callme,internal\n.text\ncallme: ret\ninternal: ret\n.symver internal,foo@@LIBRARY_VERSION\n\
+         .data\n.quad __start_marks, __stop_marks, _end, alias\n",
+    );
+    for i in 0..8192 {
+        writeln!(source, ".globl extra{i}\nextra{i}: .byte 1").unwrap();
+    }
+    x86_64_assemble(&dir, "lib", &source);
+    std::fs::write(dir.join("versions"), "LIBRARY_VERSION { global: foo; };\n").unwrap();
+    linked(&dir, "ld", &["-shared", "--hash-style=gnu", "--version-script=versions", "lib.o", "-o", "lib.so"]);
+    for flavor in ["ld", "ld.lld"] {
+        for mode in ["--no-gc-sections", "--gc-sections", "--icf=safe"] {
+            if flavor == "ld" && mode == "--icf=safe" {
+                continue;
+            }
+            let exports = |threads| {
+                linked(
+                    &dir,
+                    flavor,
+                    &[
+                        threads,
+                        "main.o",
+                        "./lib.so",
+                        "--version-script=versions",
+                        "--defsym=alias=foo",
+                        mode,
+                        "-o",
+                        "out",
+                    ],
+                );
+                readelf(&dir.join("out"), &["--dyn-syms"])
+            };
+            let table = exports("--threads=1");
+            assert_eq!(exports("--threads=4"), table, "{flavor} {mode}");
+            for name in ["foo@@LIBRARY_VERSION", "__start_marks", "__stop_marks", "alias", "_end"] {
+                assert!(
+                    table.lines().any(|line| line.split_whitespace().next_back() == Some(name)),
+                    "{flavor} {mode}: {table}"
+                );
+            }
+        }
+    }
+}
+
 /// LLD 23 names a shared library's versioned undefined reference by its
 /// version (`fb@V1`, `SharedFile::parse`), a symbol apart from the
 /// executable's `fb` that a version script puts in `V1`: with the providing

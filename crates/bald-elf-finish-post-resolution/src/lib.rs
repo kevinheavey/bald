@@ -5,7 +5,6 @@ use bald_elf_reports::write_symbol_counts;
 use bald_input_types::{FileRef, InputSectionId, SectionFold};
 use bald_resolve_types as resolve;
 use bald_timing::Timer;
-use rayon::prelude::*;
 use std::io::Write as _;
 use std::path::Path;
 #[derive(Clone, Copy)]
@@ -162,10 +161,7 @@ fn compute_icf(
         && resolution.dso_name_globals.is_empty()
         && !dsos.is_empty()
     {
-        resolution.dso_name_globals = par
-            .iter(&bald_dynamic::export_candidate_names(dsos, needed))
-            .map(|name| resolution.lookup_idx(name))
-            .collect();
+        resolution.dso_name_globals = bald_dynamic::map_export_names(par, (dsos, needed), resolution.batch_lookup());
     }
     let keep_unique = options
         .keep_unique
