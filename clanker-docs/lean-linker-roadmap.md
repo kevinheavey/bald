@@ -1967,6 +1967,8 @@ The GNU PC32 proofs cover [serial items](../verification/aeneas/DriverPcItems.le
 
 [DriverEarlyClassify](../verification/aeneas/DriverEarlyClassify.lean) proves the early return for the two direct refusal traces. [DriverScanJoin](../verification/aeneas/DriverScanJoin.lean) connects the placed GNU files to the parsed caller and PC32 flags.
 
+[DriverColdIntake](../verification/aeneas/DriverColdIntake.lean) connects a cold setup with live intake for the GNU pair with `-s`. [DriverPcToPlaced](../verification/aeneas/DriverPcToPlaced.lean) carries the returned bin through ordinary assignment to the placed word and checks the two strip requests.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
