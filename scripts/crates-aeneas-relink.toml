@@ -140,7 +140,7 @@ roots = ["crate::_::keep"]
 include = ["bald_elf_types::_", "bald_elf_replace_elf::_", "bald_elf_replace_copies::entry::Pinned"]
 arbitrary = true
 cases = "RowsThatStayCases"
-modules = { Straight = [], IteratorStream = [], ScanOn = [], ParseRun = [], PartialLoop = [], RowsThatStay = ["keep_exact"] }
+modules = { Straight = [], IteratorStream = [], ScanOn = [], ParseRun = [], PartialLoop = [], RowsThatStay = ["keep_exact"], MovedSymbolRowsKeep = ["excludes", "kept_follows"], MovedSymbolRowsKeepCases = ["concrete"] }
 
 [elf-replace-symtab-rows.models]
 "std.collections.hash.set.HashSet.is_empty" = "fun s => ok s.keys.isEmpty"
@@ -164,7 +164,7 @@ modules = { Straight = [], CopyOwners = ["owner_exact", "publish_exact"] }
 [elf-replace-elf]
 roots = ["crate::Writes::copy", "crate::copies::within", "crate::copies::needs_original", "crate::copies::Copies::plan", "crate::copies::Copies::store", "crate::alone", "crate::pieces"]
 cases = "CopyPlanCases"
-modules = { Straight = [], PartialLoop = [], IteratorIndex = [], YieldLoop = [], Blit = [], CopyPlan = ["within_exact", "needs_exact", "copied", "queued"], AnyOrder = ["any_order"], RightWrites = ["did"], AloneWrites = ["alone_exact"], StoredWrites = ["stored_exact"] }
+modules = { Straight = [], PartialLoop = [], IteratorIndex = [], YieldLoop = [], Blit = [], CopyPlan = ["within_exact", "needs_exact", "copied", "queued"], AnyOrder = ["any_order"], RightWrites = ["did"], FreedWrites = ["right", "covered", "filled_did", "raw_did"], FreedLoop = ["run_exact", "applied"], FreedExample = ["filled", "exact_windows", "reused"], AloneWrites = ["alone_exact"], StoredWrites = ["stored_exact"] }
 
 [elf-replace-first]
 roots = ["crate::checked_room", "crate::_::past", "crate::_::take"]

@@ -126,9 +126,41 @@ compile_modules() {
         DynVariantTls DynVariantImage DynVariantPlt \
         DynShardMir DynShard DynShardPool DynProbe DynFastProbe DynProbeBits DynPhysicalProbe DynDsoPolicy \
         DynCheck DynAuditAll LinkHistoryPlannedGuard \
+        DirectInputOrderTests PatchFieldControls \
         DriverExtentExamples DriverThreadsExamples DriverOpenStatic DriverOpenStaticWitness StaticNoDynamicTests TraceCoverageWitness \
-        DriverMarksCases DriverWritersStages DriverWritersExamples DriverIdentifyCallWitness DriverNotePreparedWitness \
-        LinkReferenceCommandProofs LinkReferenceLldEdgeExamples LinkReferenceInvocationExamples LinkReferenceSystemEquivalence ClaimStages DriverStages DriverFinish DriverFinishWitness JoinWitness DriverWitness DriverRouteEvidenceWitness SystemExampleWitness SystemLinkMeaningScriptExample SystemImportMeans SystemImportSlots SystemExportMeans SystemExportSlots SystemClashMissing SystemClashTwice ContentsStage TablesStageProofs SystemLinkVersionBytes SystemLinkSymbolRows SystemLinkVersionChains SystemLinkHashTables SelectionStage SelectionOrder SectionNumbers UnwindStage UnwindDelivers UnwindDescribes UnwindWritten PltWritten UnwindRegistered UnwindLaid ArgumentStage ImageStageJoin ImageStageFewer ImagePacking SystemLinkMachineProofs SystemLinkMemoryProofs SystemLinkAuditAll ShortAuditAll SectionMeans RelaxMeans ThreadRelax LoaderRows
+        DriverMarksCases DriverWritersStages DriverWritersExamples DriverFreshZerosExamples DriverResponseOrderExamples DriverJobJoinExamples DriverNoGrowthExamples DriverGNUPropertiesWitness DriverStaticProtectionTests DriverCtorOrderTests DriverLegacyWalkTests \
+        DriverNoRoutinesTests DriverBssMemoryExamples DriverStaticNamedTests DriverNoResolversTests DriverEntrySymbolExamples DriverLldProfileExamples DriverLoadAlignWitness DriverNamedRangesExample DriverInputBoundsExamples DriverNoInterpreterLoader DriverNoInterpreterTests DriverNoBuildIdExamples DriverNoLibrariesTests DriverDuplicateRegular DriverWriterReplaysExamples DriverLastHintExamples DriverLoadPagesExamples DriverStrongHomeExamples \
+        DriverBaseIndexExamples DriverBssEdgesExamples DriverFileNoFramesTests DriverMappedHeadersTests DriverRepeatedPathsExamples DriverStartupAppliedTests DriverWriterSeparationExamples DriverWrittenWordsTests DriverNoClonesExamples DriverWeakUseExamples DriverMissingStrongControls DriverNoSlotPCExamples DriverPCNumberExamples \
+        DriverGnuDomainPositive DriverGnuDomainClash DriverStaticOpenFinishExample \
+        DriverOwesJoinExamples \
+        DriverJoinedLoadsExamples DriverMemoryImageTests \
+        DriverStaticTableJoinTests \
+        DriverGrowthChoiceExample DriverGrowthChoiceControls DriverNoLibChoiceTests DriverNoIdAtFinishReady DriverNoIdAtFinishExamples \
+        DriverAuditWriterControls \
+        DriverRouteFreshCases \
+        DriverRouteLastControls \
+        DriverAuditRefusalControl DriverHeaderLoadsTests DriverPlacedApartTests \
+        ReaderFlagsExamples \
+        DriverRetainRootsExamples \
+        DriverAuditExcusedControls \
+        DriverCopyGapsExamples \
+        DriverNoChangeBytesTests DriverNoGotAliasExamples \
+        DriverStartupWordsTests DriverVisibilityFitControls \
+        DriverReplayTailControls \
+        DriverLayoutBundleControls \
+        DriverDomainOpenControls DriverDomainNamesTests DriverBssBoundaryTests DriverDomainRelaControls DriverFinishTraceExample DriverStaticLateTests \
+        DriverDomainSymbolKindsControls DriverRouteReadyControls DriverStripParityControls DriverDomainTotalsTests DriverExportFitControls DriverDomainMissingControls DriverLivePcWitnessControls DriverSlotTransportControls DriverTraceFlagsControls \
+        DriverJobPairControls DriverTwicePairModel DriverBudgetPairControls DriverMissingPairDiagnostic \
+        DriverAliasPairExample DriverEntryPairExamples DriverEntryPairOutput DriverExcusePair \
+        DriverExcusePairControls DriverLoadPairExamples DriverLivePair DriverProtectPair \
+        DriverProtectPairControls DriverCopyPairExamples DriverHomePairSelection DriverOpenPairControls \
+        DriverInterpPairControls DriverNoGrowPairRoute DriverSignedDispControls DriverTracePairControls \
+        DriverFeaturePairExample DriverStartArrayPairTests DriverStartArrayPairPositive DriverBuildIdPairExample DriverLatePairReplay DriverSlotPairControls \
+        DriverDirectLibPairControls DriverRelaDestControls DriverBssPairGNU DriverBssPairWitness DriverExitPairControls DriverStripPair \
+        DriverFramesPairExample DriverFramesPairControls \
+        EmptyPatternsCases \
+        DriverIdentifyCallWitness DriverNotePreparedWitness DriverPositiveExampleControls \
+        LinkReferenceCommandProofs LinkReferenceLldEdgeExamples LinkReferenceInvocationExamples LinkReferenceSystemEquivalence ClaimStages DriverStages DriverFinish DriverFinishWitness JoinWitness DriverWitness DriverRouteEvidenceWitness DriverFreshExitsCases SystemExampleWitness SystemLinkMeaningScriptExample SystemImportMeans SystemImportSlots SystemExportMeans SystemExportSlots SystemClashMissing SystemClashTwice ContentsStage TablesStageProofs SystemLinkVersionBytes SystemLinkSymbolRows SystemLinkVersionChains SystemLinkHashTables SelectionStage SelectionOrder SectionNumbers UnwindStage UnwindDelivers UnwindDescribes UnwindWritten PltWritten UnwindRegistered UnwindLaid ArgumentStage ImageStageJoin ImageStageFewer ImagePacking SystemLinkMachineProofs SystemLinkMemoryProofs SystemLinkAuditAll ShortAuditAll SectionMeans RelaxMeans ThreadRelax LoaderRows
 }
 
 # The writer probes need this linker build anyway. Collect MIR while
@@ -654,6 +686,7 @@ check_static_images() (
     python3 verification/patched_link.py --linker "$linker"
     python3 verification/patched_record.py --linker "$linker"
     python3 verification/replaced_link.py --linker "$linker" --jobs 2
+    python3 verification/link_freed.py --linker "$linker"
     python3 verification/link_transaction.py --linker "$linker"
     python3 verification/link_thin_history.py "$out/LinkReferenceMain" --linker "$linker"
     python3 verification/link_demand.py --linker "$linker"

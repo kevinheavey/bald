@@ -598,6 +598,44 @@ def bind_models(path, models, own=()):
     path.write_text(text.replace("\nnamespace ", "\nset_option linter.style.nameCheck false\n\nnamespace ", 1))
 
 
+def bind_cast_tags(path):
+    """Name the concrete Zeroable dictionaries used by the two ELF readers.
+
+    Use the printed type without unfolding it. Check it independently against
+    the owner of the instance. In particular, never accept a supplied tag or
+    drop arguments from a type application. Lean checks the resulting tags
+    again at the uses of the actual AnyBitPattern dictionaries in both worlds.
+    """
+    text = path.read_text()
+    trait = r"bytemuck\.zeroable\.Zeroable"
+    text, count = re.subn(rf"^(structure {trait} \(Self : Type(?: _)?\) where)\n\n",
+                          r"\1\n  tag : String\n\n", text, flags=re.M)
+    if count != 1:
+        raise ValueError(f"expected one empty Zeroable trait in {path.name}")
+    names, owners = set(), set()
+
+    def tag(match):
+        owner, name = match.groups()
+        expected = f"Std.{owner}" if re.fullmatch(r"[UI](?:8|16|32|64|128|size)", owner) else owner
+        if name != expected:
+            raise ValueError(f"wrong Zeroable type {name} for {owner}")
+        if name in names:
+            raise ValueError(f"duplicate Zeroable tag {name}")
+        names.add(name)
+        owners.add(owner)
+        return match[0].split("{")[0] + '{\n  tag := "' + name + '"\n}'
+
+    instance = r"([\w.]+)\.Insts\.BytemuckZeroableZeroable"
+    text = re.sub(rf"^(?:def|impl_def)\s+{instance}\s*:\s*{trait}\s+([\w.]+)\s*:=\s*\{{\s*\}}$",
+                  tag, text, flags=re.M)
+    # Every reference needs a definition. Also reject unrecognized definitions
+    # even when the extractor changed the spelling of the instance name.
+    declarations = re.findall(rf"^(?:def|impl_def)\s+\S+\s*:\s*{trait}\b", text, re.M)
+    if not names or len(declarations) != len(names) or set(re.findall(instance, text)) != owners:
+        raise ValueError(f"missing or unsupported Zeroable instance in {path.name}")
+    path.write_text(text)
+
+
 def bind_zeroed(path, types):
     """Give structures that Rust can allocate zeroed their value of zeros, for models of the allocation."""
     text = path.read_text()
@@ -875,6 +913,8 @@ class Mode:
         if crate.get("parallel"):
             bind_parallel(cwd / f"{module}.lean")
         bind_image(cwd / f"{module}.lean")
+        if name in {"dynamic", "input-parse"}:
+            bind_cast_tags(path)
         if crate.get("zeroed"):
             bind_zeroed(cwd / f"{module}.lean", crate["zeroed"])
         types, functions, outer = crate.get("types", []), crate.get("functions", []), set()
