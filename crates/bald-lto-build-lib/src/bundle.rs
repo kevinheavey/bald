@@ -12,15 +12,26 @@ use bald_dynamic_library::{
 use serde_json::{Value, json};
 use std::{io::Write, path::Path};
 
-fn digest(bytes: &[u8]) -> String {
+pub(crate) fn digest(bytes: &[u8]) -> String {
     bald_sha256::sha256(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-pub fn install(options: &Options, root: &Path, check: impl FnOnce(&Path, &str, &Path) -> Result<()>) -> Result<Built> {
+pub struct CrossRuntime<'a> {
+    pub os: &'a str,
+    pub hash: String,
+}
+
+pub fn install(
+    options: &Options,
+    root: &Path,
+    cross: Option<CrossRuntime<'_>>,
+    check: impl FnOnce(&Path, &str, &Path) -> Result<()>,
+) -> Result<Built> {
     std::fs::create_dir_all(root)?;
     let root = root.canonicalize()?;
     let temporary = tempfile::tempdir_in(&root)?;
-    let name = format!("{}bald-lto{}", std::env::consts::DLL_PREFIX, std::env::consts::DLL_SUFFIX);
+    let os = cross.as_ref().map(|target| target.os);
+    let name = build::helper_name(os, None);
     let output = temporary.path().join(&name);
     let options = Options {
         llvm_config: options.llvm_config.clone(),
@@ -31,14 +42,18 @@ pub fn install(options: &Options, root: &Path, check: impl FnOnce(&Path, &str, &
         sources: options.sources.clone(),
         quiet: options.quiet,
     };
-    let built = build::helper(&options, check)?;
-    let lto = sdk::library(&options.llvm_config)?;
-    verify::pair(&built.path, &lto)?;
-    let library = DynamicLibrary::open(&lto)?;
-    let version = RuntimeString::LtoVersion.read(&library)?;
-    let image = library::image_path(version.as_ptr().cast())?;
-    let runtime_hash = digest(&std::fs::read(&image)?);
-    let llvm_version = version.to_str()?;
+    let built = build::helper_for(&options, os, check)?;
+    let (runtime_hash, llvm_version) = if let Some(target) = cross {
+        // The target loader checks this exact runtime and version on use.
+        (target.hash, format!("LLVM version {}", built.version))
+    } else {
+        let lto = sdk::library(&options.llvm_config)?;
+        verify::pair(&built.path, &lto)?;
+        let library = DynamicLibrary::open(&lto)?;
+        let version = RuntimeString::LtoVersion.read(&library)?;
+        let image = library::image_path(version.as_ptr().cast())?;
+        (digest(&std::fs::read(&image)?), version.to_str()?.to_owned())
+    };
     let bytes = std::fs::read(&built.path)?;
     let helper_hash = digest(&bytes);
     let relative = format!("{runtime_hash}/{helper_hash}/{name}");

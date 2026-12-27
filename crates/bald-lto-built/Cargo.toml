@@ -10,7 +10,7 @@ rust-version.workspace = true
 
 [features]
 default = []
-lto = []
+lto = ["bald-lto-build-lib/cross"]
 
 [dependencies]
 bald-env.workspace = true

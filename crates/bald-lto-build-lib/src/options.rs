@@ -17,13 +17,15 @@ pub struct Options {
 
 pub enum Action {
     Help,
-    Build(Options),
+    Build { options: Options, target: Option<String>, runtime_image: Option<PathBuf> },
 }
 
 impl Options {
     pub fn parse(args: Vec<OsString>) -> Result<Action> {
+        let mut target = None;
+        let mut runtime_image = None;
         let mut options = Self {
-            llvm_config: "llvm-config".into(),
+            llvm_config: OsString::new(),
             cxx: None,
             output: None,
             install_dir: None,
@@ -40,12 +42,26 @@ impl Options {
             let (name, inline) =
                 text.split_once('=').map_or((text, None), |(name, value)| (name, Some(OsString::from(value))));
             ensure!(
-                matches!(name, "--llvm-config" | "--cxx" | "--output" | "--install-dir" | "--bundle-dir"),
+                matches!(
+                    name,
+                    "--target"
+                        | "--runtime-image"
+                        | "--llvm-config"
+                        | "--cxx"
+                        | "--output"
+                        | "--install-dir"
+                        | "--bundle-dir"
+                ),
                 "unknown option {name}"
             );
             let value = inline.or_else(|| args.next()).with_context(|| format!("{name} requires a value"))?;
             ensure!(!value.is_empty(), "{name} requires a value");
             match name {
+                "--target" => {
+                    ensure!(target.is_none(), "--target given more than once");
+                    target = Some(value.into_string().map_err(|_| anyhow::anyhow!("--target must be UTF-8"))?);
+                }
+                "--runtime-image" => runtime_image = Some(value.into()),
                 "--llvm-config" => options.llvm_config = value,
                 "--cxx" => options.cxx = Some(value),
                 "--output" => options.output = Some(value.into()),
@@ -62,6 +78,13 @@ impl Options {
                 <= 1,
             "--output, --install-dir and --bundle-dir are mutually exclusive"
         );
-        Ok(Action::Build(options))
+        ensure!(
+            runtime_image.is_none() || (target.is_some() && options.bundle_dir.is_some()),
+            "--runtime-image requires --target and --bundle-dir"
+        );
+        if target.is_none() && options.llvm_config.is_empty() {
+            options.llvm_config = "llvm-config".into();
+        }
+        Ok(Action::Build { options, target, runtime_image })
     }
 }

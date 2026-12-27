@@ -92,7 +92,7 @@ fn find_for(
     // Probe even a missing SDK through the driver's recorder so installing or
     // removing it cannot leave an incremental link using stale discovery.
     let path = bald_lto_built::builtin::library_path();
-    if is_file(&path) {
+    if !path.as_os_str().is_empty() && is_file(&path) {
         let major = bald_lto_built::builtin::library_major();
         if selection.accepts(&path, major) {
             return Ok(Some(Library { path, clang: None }));

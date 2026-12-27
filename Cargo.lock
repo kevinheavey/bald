@@ -12466,6 +12466,8 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-lto-build-lib",
+ "serde_json",
+ "target-lexicon",
  "tempfile",
 ]
 
@@ -12477,6 +12479,7 @@ dependencies = [
  "bald-dynamic-library",
  "bald-llvm-lto-adapter-sources",
  "bald-sha256",
+ "object",
  "serde_json",
  "shlex",
  "tempfile",
@@ -30397,6 +30400,12 @@ dependencies = [
  "quote",
  "unicode-ident",
 ]
+
+[[package]]
+name = "target-lexicon"
+version = "0.13.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8c447be3a2abfa84b2d91680c56600bd6b2873866de27b36ec911be705e291da"
 
 [[package]]
 name = "tempfile"

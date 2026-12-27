@@ -24,7 +24,7 @@ fn main() {
             "--bindir" => bin.display().to_string(),
             "--libdir" => root.join("lib").display().to_string(),
             "--includedir" => root.join("include").display().to_string(),
-            "--libnames" => "LLVM-23.dll".to_owned(),
+            "--libnames" => std::env::var("BALD_MOCK_LIBNAME").unwrap_or_else(|_| "LLVM-23.dll".to_owned()),
             "--system-libs" => "".to_owned(),
             "--cxxflags" => format!(
                 "-I\"{}\" -L\"{}\" -lLLVM-23",
