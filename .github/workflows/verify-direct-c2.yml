@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: '4467f98d67543f62153d75a3566193ed412b52a9'
+          ref: '295de79b190ed574e04d92e70857061322ade357'
           persist-credentials: false
       - uses: ./.github/actions/pinned-windows
       - name: Check which profile options the selected compiler toolset exposes
@@ -37,7 +37,7 @@ jobs:
       - name: Exercise training through Bald's compiler interface
         shell: python
         run: |
-          import os, shutil, subprocess as sp, tempfile
+          import os, re, shutil, subprocess as sp, tempfile
           from pathlib import Path
           code = Path('crates/bald-c2/src/windows/mod.rs')
           text = code.read_text()
@@ -52,7 +52,7 @@ jobs:
               let extra = std::env::var("PROBE_GEN_ARGS").unwrap_or_default();
               let more:Vec<_> = extra.split('|').filter(|s|!s.is_empty()).map(|s|wide(s).unwrap()).collect();
               args.extend(more.iter().map(|s|s.as_ptr()));''').replace("1+u32::from(graph.throwing_new)=>u32","args.len() as u32=>u32")
-          text=text.replace('    let object = coff::write(', '    let object = coff::write(').replace('    phase("pe-c2-coff");','    std::fs::write("probe.obj", &object)?; phase("pe-c2-coff");')
+          text=text.replace('    phase("pe-c2-coff");','    std::fs::write("probe.obj", &object)?; phase("pe-c2-coff");')
           code.write_text(text)
           tool=Path(shutil.which('cl.exe')).parent
           print('PGO libraries',[(str(p.name),[f.name for f in p.glob("*ogo*")]+[f.name for f in p.glob("*pgo*")]) for p in map(Path,os.environ["LIB"].split(";"))])
@@ -66,6 +66,11 @@ jobs:
           sp.run(['cl','/nologo','/GL','/O2','/c','train.c'],check=True)
           sp.run(['link','/nologo','/ltcg','/genprofile','/pgd:gold.pgd','/ltcgout:gold.iobj','/out:gold.exe','train.obj'])
           print('Control',[(p.name,p.stat().st_size) for p in Path().iterdir()])
+          for lib in ['pgort.lib','pgort140.lib','pogoinit.obj','pogoinitstatic.obj']:
+              for path in map(Path,os.environ['LIB'].split(';')):
+                  if (path/lib).exists():
+                      s=sp.check_output(['dumpbin','/symbols',path/lib],text=True,errors='replace')
+                      print(lib,[l.split('|')[-1].strip() for l in s.splitlines() if 'External' in l and '|' in l][:40])
           opts=['','-pgi','-pgi{}','-pgi:{}','-pgi|{}','-pgi={}','-pgi|-PogoSafeMode','-pgi|-PgoPdbOff','-pgi|-PogoDiagnose']
           for phase in ['PROBE_GEN_ARGS','PROBE_C2_ARGS']:
               for i,flags in enumerate(opts):
