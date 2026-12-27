@@ -1,3 +1,5 @@
+import DriverDomainByteControls
+import EvaluateMatch
 import DriverFramesPair
 import DriverPositiveExampleInput
 
@@ -41,14 +43,30 @@ private def observe (b : ByteArray) : Option (String × Bool × Nat × List Nat 
   return (data.name,Live.candidate p.link.source 0 3,reloc.code,
     q.atoms.toList.map (·.data.index),(described q (fun _ => true)).toOption.map List.length)
 
+open DriverDomainByteControls
+attribute [local cbv_opaque] image
+attribute [local cbv_eval] imageSize imageByte imageNumber imageExtract SparseFile.get_byte
+
+-- Candidate little-endian digits. Adjust sh_name, sh_offset and sh_size,
+-- then append the original string table and the new zero-terminated name.
+-- checkedImage compares every byte against renameData before either read.
+private abbrev packedCaller (name : String) : Nat :=
+  let table := (PC.oneNumber >>> (8*192)) % (1 <<< (8*49))
+  PC.oneNumber + ((49-38) <<< (8*440)) + ((760-192) <<< (8*720)) +
+    ((name.utf8ByteSize+1) <<< (8*728)) + (table <<< (8*760)) +
+    (packBytes name.toUTF8 <<< (8*809))
+
 theorem suffix :
     DriverGnuDomain.regular (renameData ".eh_frame.extra") = false ∧
     observe (renameData ".eh_frame.extra") = some (".eh_frame.extra",true,2,[1],some 0) := by
+  have bytes := checkedImage (b := renameData ".eh_frame.extra") 825
+    (packedCaller ".eh_frame.extra") (by kernel_rfl)
   have read : ObjectFile.read "a.o" (renameData ".eh_frame.extra") =
       .ok (renamed ".eh_frame.extra") := by
-    rw [SystemExample.plain_is]
-    kernel_rfl
-  refine ⟨by kernel_rfl,?_⟩
+    unfold renamed
+    rw [SystemExample.plain_is, bytes]
+    cbv
+  refine ⟨by rw [bytes]; decide_cbv,?_⟩
   unfold observe
   rw [read]
   decide_cbv
@@ -58,11 +76,14 @@ name as absent would silently turn this failure into an empty list. -/
 theorem exactName :
     DriverGnuDomain.regular (renameData ".eh_frame") = false ∧
     observe (renameData ".eh_frame") = some (".eh_frame",true,2,[1,3],none) := by
+  have bytes := checkedImage (b := renameData ".eh_frame") 819
+    (packedCaller ".eh_frame") (by kernel_rfl)
   have read : ObjectFile.read "a.o" (renameData ".eh_frame") =
       .ok (renamed ".eh_frame") := by
-    rw [SystemExample.plain_is]
-    kernel_rfl
-  refine ⟨by kernel_rfl,?_⟩
+    unfold renamed
+    rw [SystemExample.plain_is, bytes]
+    cbv
+  refine ⟨by rw [bytes]; decide_cbv,?_⟩
   unfold observe
   rw [read]
   decide_cbv
