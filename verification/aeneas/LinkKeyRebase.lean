@@ -63,7 +63,7 @@ theorem add {x y id : Std.U32} (eq : x.val + y.val = id.val) : x + y = ok id := 
 theorem rebased {base n id : Std.U32} (eq : base.val + n.val = id.val) :
     rebase n base = ok id := by
   simp [rebase,ShardGlobalId.impl.from_u32,ShardGlobalId.impl.rebase,
-    GlobalId.impl.from_u32,GlobalId.impl.get,add eq]
+    GlobalId.impl.from_u32,GlobalId.impl.get,bothLiftAdd (add eq)]
 
 theorem agreement {t : Table} {o : Occurrence} {id : Std.U32} (number : Numbered t o id) :
     publish t o = ok id ∧ lookup t o = ok (some id) := by
@@ -73,10 +73,11 @@ theorem agreement {t : Table} {o : Occurrence} {id : Std.U32} (number : Numbered
     obtain ⟨n,sub,hn,_⟩ := returned (UScalar.sub_spec (x := id) (y := base) le)
     have sum : base.val + n.val = id.val := by rw [hn]; exact Nat.add_sub_of_le le
     refine ⟨?_,get⟩
-    simp only [publish,tagged,bind_ok,bald_resolve_walk.region.keyed_local,mark,lift,untagged k small,hit,sub,rebased sum]
+    simp only [publish,tagged,bind_ok,bald_resolve_walk.region.keyed_local,
+      mark,lift,untagged k small,hit,bothSub sub,rebased sum]
   · change base.val + e.global_index.val = id.val at number
     have other := add ((Nat.add_comm ..).trans number)
-    simp [publish,rebased number,lookup,ShardEntry.impl.rebase,other,ShardEntry.impl.global_index]
+    simp [publish,rebased number,lookup,ShardEntry.impl.rebase,bothLiftAdd other,ShardEntry.impl.global_index]
 
 theorem same_number {t : Table} {a b i j k : Std.U32}
     (ha : Numbered t ⟨a,.keyed k⟩ i) (hb : Numbered t ⟨b,.keyed k⟩ j) :

@@ -22,10 +22,12 @@ def tag (n : Std.U32) (hasKey : Bool) : Std.U32 :=
 
 variable {n : Std.U32}
 
+-- The debug assertion is present only in the checked translation.
+attribute [local simp] wrapped massert in
 theorem make (small : n.val < 2^31) (k : Bool) :
     OccNameLength.impl.new n k = ok (tag n k) := by
   have le : n.val ≤ sentinel.val := by change n.val ≤ 2^31 - 1; omega
-  cases k <;> simp [OccNameLength.impl.new,wrapped,le,keyed,massert,tag,lift]
+  cases k <;> simp [OccNameLength.impl.new,keyed,tag,lift, *]
 
 theorem clear (small : n.val < 2^31) (k : Bool) :
     tag n k &&& (~~~ 0x80000000#u32) = n := by

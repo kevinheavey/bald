@@ -60,8 +60,10 @@ private theorem next {g : Group} (valid : BinaryWord g) {i : Std.Usize} (lt : i.
   refine ⟨j,?_,by simpa using hj⟩
   have read : Std.Array.index_usize g i = ok g.val[i.val] := by
     simp [Std.Array.index_usize,lt]
-  rw [pack_word_loop.body,ite_eq_left (show i < 8#usize from lt),read,bind_ok,bytes,bind_ok,mul,
-    bind_ok,shift,bind_ok,lift,bind_ok,add,bind_ok,List.take_succ_eq_append_getElem inside]
+  rw [pack_word_loop.body,ite_eq_left (show i < 8#usize from lt),read,bind_ok,bytes,bind_ok,
+    List.take_succ_eq_append_getElem inside]
+  simp only [bothMul mul,bothShl shift,bothInc add,bind_ok]
+  rw [lift,bind_ok]
   simp only [List.flatMap_append,List.flatMap_cons,List.flatMap_nil,List.append_nil,← append_bits]
   rfl
 

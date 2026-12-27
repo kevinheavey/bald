@@ -36,8 +36,8 @@ theorem position (id : Std.U32) :
       Nat.mod_lt _ (by decide))]
     rfl
   refine ⟨w,?_,by rw [q,Keys.wide]; rfl⟩
-  rw [InitializedGlobals.impl.position,ShardGlobalId.impl.index,bind_ok,div,bind_ok,rem,bind_ok,
-    shift,bind_ok]
+  rw [InitializedGlobals.impl.position,ShardGlobalId.impl.index,bind_ok,div,bind_ok,rem,bind_ok]
+  simp only [Keys.bothShl shift,bind_ok]
 
 theorem inside {i n : Nat} (lt : i < n) : i/64 < span n := by
   unfold span
