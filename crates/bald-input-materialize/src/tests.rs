@@ -148,3 +148,69 @@ fn malformed_members_report_first_selected_error_in_both_collection_modes() {
         });
     }
 }
+
+#[test]
+fn direct_objects_keep_identity_origin_and_order() {
+    let storage = LinkStorage::new();
+    let bytes = lto_opts_object(false);
+    bald_test_support_par::par(|par| {
+        let a = parse_object(par, &storage, "lib.a(a.o)", &bytes).unwrap();
+        a.origin = a.origin.with_archive_name_len(5).with_rank(7).try_with_load_order(11, true).unwrap();
+        let b = parse_object(par, &storage, "b.o", &bytes).unwrap();
+        for lld in [false, true] {
+            let raw = vec![RawInput::Object(a), RawInput::Object(b), RawInput::Object(a)];
+            let (loaded, indices) = materialize_partial(par, &storage, raw, lld, true).unwrap();
+            assert!(indices.is_none());
+            let [LoadedFile::Eager(first), LoadedFile::Eager(second), LoadedFile::Eager(last)] = loaded.as_slice()
+            else {
+                panic!("expected three eager files")
+            };
+            assert!(std::ptr::eq(*first, a) && std::ptr::eq(*second, b) && std::ptr::eq(*last, a));
+            assert_eq!(first.origin.archive_name_len(), 5);
+            assert_eq!(first.origin.rank(), 7);
+            assert_eq!(first.origin.extraction_order(), 11);
+        }
+    });
+}
+
+#[test]
+fn unclaimed_lto_preserves_indices_origin_and_lazy_bitcode_policy() {
+    let storage = LinkStorage::new();
+    let bytes = lto_opts_object(false);
+    let fat = bald_input_types::LtoUnit {
+        grouped: true.into(),
+        name: "lib.a(fat.o)",
+        archive_name_len: 5,
+        archive_offset: None,
+        rank: 9,
+        read_until: 9,
+        data: &bytes,
+        syms: None,
+        meta: &[],
+        lazy: false,
+        has_object_only: false,
+    };
+    let lazy = bald_input_types::LtoUnit {
+        name: "lib.a(raw.bc)",
+        data: b"BC\xc0\xde",
+        lazy: true,
+        grouped: true.into(),
+        ..fat
+    };
+    bald_test_support_par::par(|par| {
+        let obj = parse_object(par, &storage, "a.o", &bytes).unwrap();
+        let raw = vec![RawInput::Lto(&fat), RawInput::Object(obj), RawInput::Lto(&lazy)];
+        let (loaded, indices) = materialize_partial(par, &storage, raw, false, true).unwrap();
+        assert_eq!(*indices.unwrap(), [0, 2]);
+        let [LoadedFile::Eager(parsed), LoadedFile::Eager(direct), LoadedFile::Lazy(member)] = loaded.as_slice() else {
+            panic!("expected fat object, direct object and lazy bitcode")
+        };
+        assert_eq!(parsed.origin.rank(), 9);
+        assert_eq!(parsed.origin.archive_name_len(), 5);
+        assert!(std::ptr::eq(*direct, obj));
+        assert_eq!(member.name, lazy.name);
+        assert_eq!(member.rank, 9);
+        let error = materialize_one(par, &storage, RawInput::Lto(&lazy), true).err().unwrap();
+        assert!(error.to_string().contains("lib.a(raw.bc): LLVM bitcode (LTO) archive member"));
+    });
+}

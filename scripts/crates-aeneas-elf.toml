@@ -2487,3 +2487,13 @@ modules = { Straight = [], FirstPass = ["identity_reads", "enter_reads", "origin
 "core.sync.atomic.AtomicU64Align8U64.new" = "fun v => ok (v, id)"
 "core.sync.atomic.AtomicU64Align8U64.store" = "fun _ _ _ => ok ()"
 "ShardSymbols.prefetch" = "fun _ _ => ok ()"
+
+[input-materialize]
+roots = ["crate::materialize_one", "crate::materialize_partial"]
+include = ["bald_input_types::_", "bald_input_origin::Origin", "bald_elf_abi::_", "bald_elf_types::_", "bald_id::_", "bald_input_relocations::RelaTables", "bald_reloc_records::_", "bald_par::ParIteratorExt::map_par"]
+opaque = ["bald_input_relocations::lazy::LazyRelocations", "bald_input_types::LtoUnit", "bald_input_types::MemberUnit", "crate::materialize_lto"]
+parallel = true
+shared = true
+arbitrary = true
+cases = "MaterializeExtractCases"
+modules = { MaterializeExtract = ["direct_object", "direct_origin", "no_lto", "direct_objects"] }
