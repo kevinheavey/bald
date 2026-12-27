@@ -1875,6 +1875,10 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [DriverReadJoin](../verification/aeneas/DriverReadJoin.lean) derives ordered GNU reads from the reference interpretation and carries the same parsed files through origin stamping, indexed RELA lookup and live traversal. [The snapshots](../verification/aeneas/DriverReadJoinSnapshots.lean) cover success, missing and duplicate cases. The caller still supplies the ordinary input restrictions, validation, storage and matching live mask.
 
+[IncrementalElfJoined](../verification/aeneas/IncrementalElfJoined.lean) connects the strict detector, promotion scan, no-GC inventory and ordinary direct PC32 buffers for one command. [The live example](../verification/aeneas/IncrementalElfJoinedCases.lean) checks two retained calls through a forwarding jump. [IncrementalElfApply](../verification/aeneas/IncrementalElfApply.lean) derives ordered put traces from the freed-room and plain-section MIR paths, including early errors. The byte plan, external state, inventory and writer contracts remain conditional. These results do not prove persistent OS writes.
+
+[DriverProductionRetry](../verification/aeneas/DriverProductionRetry.lean) derives first-round termination for an ordinary scriptless static GNU PC32 route under the scan, GOT and absent RELR conditions. The joined result uses low allocated sections and no unwind header. The caller projections and returned address remain assumptions.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
