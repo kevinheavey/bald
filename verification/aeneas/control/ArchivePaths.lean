@@ -77,11 +77,30 @@ def order : IO Unit := do
   decisions "map sweep" fn_sweep 1 (fun b => [(2,bit (b 0))]) (· 0)
     [(3," < ",true),(5,"const 0u32",false)] {entry := 2} [2]
 
-def selects (t : Table) := writes t [
-  (36,"_71",.use (.copy "(_33 as variant core::option::Option::Some)._0" .usize)),
-  (36,"_72",.not (.constant "const LLD")), (36,"_73",.use (.copy "_72" .bool)),
-  (37,"_79",.use (.copy "_71" .usize)),
-  (41,"_80",.use (.copy "_71" .usize)), (41,"(*_8)[copy _80]",.use (.bool true))]
+-- In serial_step, position + 16 uses _24 only in the checked build.
+-- The wrapping add writes _22 directly. Mutations keep the original profile.
+private def ahead := Rhs.binary (.add .wrap) (.move "_23" .usize) (.int .usize 16)
+
+private def wrapping := at? data_fn_serial 2 "_22" == some ahead
+
+private def slot (n : Nat) := "_" ++ toString (if wrapping then n - 1 else n)
+
+private def prefetch : List Definition :=
+  if wrapping then [(2,"_22",ahead)] else [
+    (2,"_24",.binary (.add .panic) (.copy "_23" .usize) (.int .usize 16)),
+    (2,"_22",.use (.move "_24" .usize))]
+
+private def live := "(*_8)[copy " ++ slot 80 ++ "]"
+
+def selects (t : Table) := writes t (prefetch ++ [
+  (2,"_23",.use (.copy "_9" .usize)),
+  (2,"_18",.call "core::slice::{[T]}::get" [.move "_19" .other,.move "_22" .usize]),
+  (36,slot 71,.use (.copy ("(" ++ slot 33 ++ " as variant core::option::Option::Some)._0") .usize)),
+  (36,slot 72,.not (.constant "const LLD")), (36,slot 73,.use (.copy (slot 72) .bool)),
+  (37,slot 79,.use (.copy (slot 71) .usize)),
+  (37,slot 74,.call "bald_resolve_extract_chosen::{bald_resolve_extract_chosen::Chosen<'tracking>}::admits"
+    [.move (slot 75) .other,.move (slot 76) .other,.move (slot 77) .other,.move (slot 79) .usize]),
+  (41,slot 80,.use (.copy (slot 71) .usize)), (41,live,.use (.bool true))])
 
 /-- A queue entry offers its member, and an upgrade keeps only a member that is not extracted. -/
 def offers (t : Table) := writes t [
@@ -102,6 +121,12 @@ def serial : IO Unit := do
   require fn_serial [(8,".upgrade_common"),(10,"::upgrades_commons"),(16,"::strong_before"),
     (19,"::definition_state"),(20,"::ne"),(22,".member"),(28,".member"),
     (28,"::map<"),(29,"::filter<"),(33,"::wanted"),(37,"::admits")]
+  let exit := fun (pc : Nat) => fn_serial[pc]?.join.map (·.exit)
+  unless exit 35 == some (.switch (.variant (slot 33))
+        [("core::option::Option::Some",36)] (some 135)) &&
+      exit 36 == some (.switch (.value ("move " ++ slot 73)) [("true",37),("false",41)] none) &&
+      exit 38 == some (.switch (.value ("move " ++ slot 74)) [("true",39),("false",40)] none) do
+    throw (IO.userError "wrong serial selection switch operands or successors")
   -- An upgrade filters its member, a plain reference asks `wanted`.
   sequences "commit archive member" fn_serial 9
     (fun b => [(8,bit (b 0)),(11,bit (b 1)),(17,bit (b 2)),(21,bit (!b 3)),
@@ -115,7 +140,8 @@ def serial : IO Unit := do
     (fun b => !b 0 && b 1 && !b 2)
     [(2,"::None",false),(7,"::None",false),(8,"::Some",true),(10,"::from_residual",false)] {} [1,4,6]
   rejectChanges data_fn_serial selects [
-    (41,"(*_8)[copy _80]",.use (.bool false)),(41,"_80",.use (.copy "_72" .usize))]
+    (2,"_22",.use (.copy "_23" .usize)),(37,slot 79,.use (.copy (slot 72) .usize)),
+    (41,live,.use (.bool false)),(41,slot 80,.use (.copy (slot 72) .usize))]
   rejectChanges data_fn_wanted offers [(6,"_14",.use (.bool false))]
   rejectChanges data_fn_serial2Once keeps [(0,"_0",.use (.move "_5" .bool))]
 
