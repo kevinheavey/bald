@@ -74,9 +74,13 @@ theorem fits : (observed pair base).Fits program := by
     have h := DriverHomePair.passes c rfl
     exact congrArg Prod.snd (Option.some.inj h)
   have lost : c.lost program = [] := (exactPair.retention base).1
+  have files : c.files = DriverHomePair.report.files := congrArg Array.toList DriverHomePair.pairUnits
+  have same : c.sameFiles program = true := by
+    rw [Chosen.sameFiles,files]
+    exact DriverHomePair.fits _ (List.Mem.head _)
   have all : (c.conditions program).all Prod.snd = true := by
-    rw [Chosen.conditions,defs,exports,lost]
-    cbv
+    rw [Chosen.conditions,defs,exports,lost,same]
+    rfl
   exact List.all_eq_true.mp all
 
 noncomputable def meaning : Meanings Run _root_.Unit (_root_.Unit × _root_.Unit) where
