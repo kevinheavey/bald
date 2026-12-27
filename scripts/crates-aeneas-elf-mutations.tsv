@@ -1118,3 +1118,5 @@ PostEditKind	args-types	args-elf:src/lib.rs	matches!(self, Self::Relocatable)	ma
 PostPolicyExec	elf-partial-policy	src/lib.rs	if args.elf.output_kind.is_relocatable() {	if !args.elf.output_kind.is_relocatable() {	true	false	DriverPostPolicy	validateFinal
 EarlyClassifySkip	elf-finish-resolution	layout-bin-classify:src/lib.rs	if !force && !bald_performance_policy	if force && !bald_performance_policy	true	false	DriverEarlyClassifyImpl	classify_exact
 EarlyClassifyCutoff	elf-finish-resolution	performance-policy:src/merge.rs	sections >= self.parallel_bin_min_sections	sections > self.parallel_bin_min_sections	some true	some false	DriverEarlyClassifyImpl	production
+GlobalsPrefix	layout-types	layout-records:src/lib.rs	local_count <= records.len()	local_count < records.len()	true	false	DriverGlobalsView	construct
+GlobalsCount	layout-types	layout-records:src/lib.rs	self.local_count	self.local_count + 1	some 1	some 2	DriverGlobalsView	globals
