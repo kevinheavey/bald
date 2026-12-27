@@ -291,3 +291,25 @@ types = ["anyhow.Error", "bald_args_common.IgnoredArgs", "bald_args_common.Commo
 functions = ["bald_args_values.parse_dylib_version", "bald_args_values.missing_operand"]
 cases = "MachoRequestsCases"
 modules = { CliByteBoundary = [], DylibVersions = ["taken", "latest", "recognized"], MachoRequests = ["independent", "help_exact"] }
+
+# DriverSelect. The only split pattern is a character. Keep the remaining
+# text and pattern literals, using Aeneas's UTF-8 literal search at next.
+[args-types]
+roots = ["bald_args_pe_gnu::ParserDriver::select"]
+include = ["bald_args_pe_gnu::_::select", "bald_args_pe_gnu::_::of", "bald_args_pe_gnu::_::is_pe", "bald_args_pe_gnu::_::eq", "bald_driver_options::_::for_program", "bald_driver_options::_::grammar", "bald_driver_options::scan::selected_driver", "bald_driver_options::_::eq", "bald_args_spelling::program::flavor", "bald_args_spelling::program::name", "bald_args_spelling::names_ld_bfd"]
+arbitrary = true
+uses = ["args-pe-gnu"]
+cases = "DriverDriverSelectCases"
+modules = { Straight = [], LoopRounds = [], DriverDriverSelectName = ["name_bfd", "flavor_bfd", "flavor_lld"], DriverDriverSelect = ["origin_bfd", "flag_bfd", "grammar_gnu", "non_pe", "scan_gnu", "not_macho", "routing", "selected"], DriverDriverSelectControls = ["changed_launch", "pe_launch", "inhabited_launch"], DriverDriverSelectAdapter = ["selector_inputs"] }
+
+[args-types.models]
+"core.str.iter.Split" = "Option Str × List (List Std.U8)"
+"core.str.Str.split" = "fun s p => ok (some s, patternPatternInst.literals p)"
+"core.str.iter.Split.Insts.CoreIterTraitsIteratorIteratorSharedAStr.next" = """fun (rest, ps) => match rest with
+  | none => ok (none, none, ps)
+  | some s =>
+    match core.str.pattern.locate ps s.val with
+    | none => ok (some s, none, ps)
+    | some (_, 0) => fail .undef
+    | some (i, w+1) => ok (some (Str.takeBytes s i), some (Str.dropBytes s (i+w+1)), ps)"""
+"P.Insts.CoreOpsFunctionFnOnceTupleShared0OsStrBool.call_once" = "fun f s => f s"

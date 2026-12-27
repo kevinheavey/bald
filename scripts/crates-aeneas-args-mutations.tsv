@@ -167,3 +167,6 @@ HeaderOmitted	args-parse-b	args-z-loader:src/lib.rs	"nognustack" => flags.nognus
 NegativeSize	args-parse-b	args-z-loader:src/lib.rs	size <= i64::MAX as u64	size <= i64::MAX as u64 + 1	none	some true	LoaderFlags	size_exact
 FilterIgnored	args-parse-b	args-values:src/lib.rs	| "loadfltr"	| "loadfilter"	some true	some false	LoaderFlags	ignored
 InputsDecide	args-parse-b	args-z-loader:src/lib.rs	z.flags.execstack_if_needed && z.execstack == Some(false)	z.flags.execstack_if_needed && z.execstack == Some(true)	some none	some (some false)	LoaderFlags	stack_choice
+DriverSelectSuffix	args-types	args-spelling:src/program.rs	suffix.eq_ignore_ascii_case(".exe")	suffix.eq_ignore_ascii_case(".bfd")	true	false	DriverDriverSelectName	name_bfd
+DriverSelectGrammar	args-types	driver-options:src/lib.rs	Self::Gnu => Driver::Gnu,	Self::Gnu => Driver::Native,	true	false	DriverDriverSelect	grammar_gnu
+DriverSelectRoute	args-types	args-pe-gnu:src/lib.rs	Self::of(driver, emulation, bfd, origin == ProgramDriver::Macho)	Self::of(driver, emulation, !bfd, origin == ProgramDriver::Macho)	true	false	DriverDriverSelect	routing
