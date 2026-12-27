@@ -582,7 +582,9 @@ def link(job):
             continue
         subprocess.run([driver, "-w", *fitted(driver, flags), "-c", source], cwd=folder, check=True)
         objects.append(str(folder/source.rsplit(".", 1)[0])+".o")
-    args = driver_arguments(driver, *objects, *extra, "-o", "out")
+    # Removing PT_GNU_RELRO must violate the command even when only the linker
+    # enables RELRO by default. Leave any explicit fixture override last.
+    args = driver_arguments(driver, *objects, "-Wl,-z,relro", *extra, "-o", "out")
     at = args.index("-o")
     del args[at:at+2]
     out = []
