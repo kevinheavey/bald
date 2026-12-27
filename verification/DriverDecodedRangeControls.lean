@@ -14,11 +14,15 @@ set_option maxRecDepth 100000
 set_option maxHeartbeats 12000000
 set_option cbv.maxSteps 100000000
 
-attribute [local cbv_opaque] ByteArray.set!
-attribute [local cbv_eval] ByteArray.size_set! DriverDomainByteControls.setByte
-
 theorem accepted : check first 1 = true ∧ addend first 168 = -4 := by
   decide +kernel
+
+section
+-- Decode all three directories with the checked byte reads. Leave only the
+-- surviving row checks for kernel reduction on the original fixture.
+attribute [local cbv_opaque] ByteArray.set! checkRows
+attribute [local cbv_eval] ByteArray.size_set! DriverDomainByteControls.setByte
+attribute [local cbv_eval ←] Short.num_eq
 
 /-- The symbol table has three slots. A one-past symbol, a link to
 .strtab and a field crossing the text end pass regular independently. -/
@@ -26,13 +30,12 @@ theorem rejected :
     (regular (first.set! 180 3) = true ∧ check (first.set! 180 3) 1 = false) ∧
     (regular (first.set! 416 6) = true ∧ check (first.set! 416 6) 1 = false) ∧
     (regular (first.set! 168 5) = true ∧ check (first.set! 168 5) 1 = false) := by
-  refine ⟨⟨?_,?_⟩,⟨?_,?_⟩,⟨?_,?_⟩⟩
-  · rw [← one_is]; decide_cbv
-  · decide +kernel
-  · rw [← one_is]; decide_cbv
-  · decide +kernel
-  · rw [← one_is]; decide_cbv
-  · decide +kernel
+  rw [← one_is]
+  cbv
+  rw [one_is]
+  decide +kernel
+
+end
 
 /-- Two raw RELA records. The first writes
 [4,8), the second starts at zero or one. Exercise both signed extremes. -/
