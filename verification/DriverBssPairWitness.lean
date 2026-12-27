@@ -67,8 +67,28 @@ def ro : Short.Header := ⟨1,4,0,0x400000,232,232,4096⟩
 def rw (n : Nat) : Short.Header := ⟨1,6,232,0x4010e8,n,16,4096⟩
 def stack : Short.Header := ⟨0x6474e551,6,0,0,0,0,16⟩
 
-private theorem goodRows : Short.headers bytes = [ro,rw 8,stack] := by kernel_rfl
-private theorem badRows : Short.headers changed = [ro,rw 9,stack] := by kernel_rfl
+private def succeeds (b : ByteArray) : Bool :=
+  match File.open b (some (0,0)) with | .ok _ => true | .error _ => false
+
+private abbrev Readable (b : ByteArray) : Prop :=
+  succeeds b = true ∧
+    (Short.num b 0 6 = 0x0102464c457f ∧ Short.num b 16 2 = 2 ∧
+      Short.num b 18 2 = 62 ∧ Short.num b 54 2 = 56) ∧
+    (Short.num b 32 8 = 64 ∧ Short.num b 56 2 = 3) ∧
+    241 ≤ b.size
+
+/- Check both views together so the kernel can reuse the writer reduction. -/
+private theorem observations :
+    (Short.headers bytes, Short.headers changed,
+      decide (Readable bytes ∧ Readable changed ∧ Short.byte changed 240 = 0)) =
+    ([ro,rw 8,stack], [ro,rw 9,stack], true) := by kernel_rfl
+
+private theorem goodRows : Short.headers bytes = [ro,rw 8,stack] :=
+  congrArg Prod.fst observations
+private theorem badRows : Short.headers changed = [ro,rw 9,stack] :=
+  congrArg (·.2.1) observations
+private theorem facts : Readable bytes ∧ Readable changed ∧ Short.byte changed 240 = 0 :=
+  of_decide_eq_true (congrArg (·.2.2) observations)
 
 private theorem check {b : ByteArray} {n : Nat}
     (rows : Short.headers b = [ro,rw n,stack]) (width : n = 8 ∨ n = 9)
@@ -98,9 +118,6 @@ private theorem check {b : ByteArray} {n : Nat}
     rw [loads,ph.1,ph.2]
     exact ⟨ro,by simp,by decide⟩
 
-private def succeeds (b : ByteArray) : Bool :=
-  match File.open b (some (0,0)) with | .ok _ => true | .error _ => false
-
 private theorem opens {b : ByteArray} (ok : succeeds b = true) :
     ∃ f, File.open b x.startup = .ok f := by
   rw [shape.startup]
@@ -114,8 +131,9 @@ theorem witness : ∃ f, File.open bytes x.startup = .ok f ∧
     c.edges = true ∧ c.places.edge["__bss_start"]? = some 0x4010f0 ∧
     c.places.edge["_end"]? = some 0x4010f8 ∧
     DriverBssMemory.Tail bytes (rw 8) 0x4010f0 8 ∧ Memory bytes c 0x4010f0 0x4010f8 := by
-  obtain ⟨f,ok⟩ := opens (b := bytes) (by decide +kernel)
-  obtain ⟨p,l⟩ := check goodRows (.inl rfl) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+  obtain ⟨read,elf,ph,len⟩ := facts.1
+  obtain ⟨f,ok⟩ := opens read
+  obtain ⟨p,l⟩ := check goodRows (.inl rfl) elf ph len
   have allowed : Permitted bytes x.plan.options.relro z.addr z.size := by
     unfold Permitted
     rw [goodRows]
@@ -125,10 +143,11 @@ theorem witness : ∃ f, File.open bytes x.startup = .ok f ∧
 theorem overlap : Short.Loads false changed ∧ Short.byte changed 240 = 0 ∧
     ∃ f, File.open changed x.startup = .ok f ∧
       (placed x changed f).edges = true ∧ (placed x changed f).sections = false := by
-  obtain ⟨f,ok⟩ := opens (b := changed) (by decide +kernel)
-  obtain ⟨p,l⟩ := check badRows (.inr rfl) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+  obtain ⟨⟨read,elf,ph,len⟩,zero⟩ := facts.2
+  obtain ⟨f,ok⟩ := opens read
+  obtain ⟨p,l⟩ := check badRows (.inr rfl) elf ph len
   obtain ⟨edges,iff⟩ := sharp shape p ok
-  exact ⟨l,by decide +kernel,f,ok,edges,Bool.eq_false_iff.mpr fun h =>
+  exact ⟨l,zero,f,ok,edges,Bool.eq_false_iff.mpr fun h =>
     (by decide +kernel : (rw 9).offset + (rw 9).stored ≠ x.layout.fileEnd) (iff.mp h)⟩
 
 #print axioms layout_is

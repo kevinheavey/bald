@@ -70,8 +70,10 @@ theorem witness : File.open (image 37 0) good.places.startup = .ok good.file ∧
     | ok => rfl
   have opened : File.open (image 37 0) good.places.startup = .ok good.file :=
     eq (result 37 0) (by decide +kernel)
-  refine ⟨opened,by decide +kernel,DriverCtorOrder.Tests.initSlots.parts_eq,?_,by decide +kernel,
-    delivers rfl opened (by decide +kernel) (by decide +kernel) ?_ rfl (arrays _) (by decide +kernel)⟩
+  have view : good.view.entries = [⟨0x401000,37,0,0x400150⟩] ∧ good.fillable = true ∧
+      good.view.segments.filter (·.kind == 2) = [] := by decide +kernel
+  refine ⟨opened,view.1,DriverCtorOrder.Tests.initSlots.parts_eq,?_,view.2.1,
+    delivers rfl opened view.2.2 (by decide +kernel) ?_ rfl (arrays _) (by decide +kernel)⟩
   · simp only [Case.applied,good,sample,places,Std.HashMap.getElem?_insert]
     decide +kernel
   · intro i hi

@@ -19,12 +19,31 @@ theorem rules_tidy : ∀ m ∈ Machine.all, ∀ code ∈ List.range 640,
 
 /-- A field gives back the addend of a branch that was stored in it. -/
 theorem swap_twice (v : Int) : swapSigns (swapSigns v) = v := by
-  have bit (w : Int) (n : Nat) : w/2^n%2 = 0 ∨ w/2^n%2 = 1 := by omega
+  let new (i : Nat) := (1 + v / 2^i % 2 + v / 2^24 % 2) % 2
   obtain ⟨w,def_⟩ : ∃ w, w = swapSigns v := ⟨_,rfl⟩
   rw [← def_]
   simp only [swapSigns] at def_ ⊢
-  rcases bit v 22 with a | a <;> rcases bit v 23 with b | b <;> rcases bit v 24 with c | c <;> rw [a,b,c] at def_ <;>
-    rcases bit w 22 with d | d <;> rcases bit w 23 with e | e <;> rcases bit w 24 with f | f <;> rw [d,e,f] <;> omega
+  -- Read the two changed bits together, keeping the higher bits intact.
+  have bits : w / 2^22 = v / 2^24 * 4 + new 23 * 2 + new 22 := by
+    rw [def_, Int.add_mul_ediv_right _ _ (by decide), show (2:Int)^23 = 2 * 2^22 by decide,
+      ← Int.mul_assoc, Int.add_mul_ediv_right _ _ (by decide)]
+    unfold new
+    omega
+  have read (x a b : Int) (ha : 0 ≤ a ∧ a < 2) (hb : 0 ≤ b ∧ b < 2)
+      (h : w / 2^22 = x * 4 + a * 2 + b) :
+      w / 2^22 % 2 = b ∧ w / 2^23 % 2 = a ∧ w / 2^24 = x := by
+    clear def_ bits
+    refine ⟨?_,?_,?_⟩ <;> omega
+  have bound (i : Nat) : 0 ≤ new i ∧ new i < 2 := by
+    unfold new
+    constructor <;> omega
+  obtain ⟨lo, mid, hi⟩ := read _ _ _ (bound 23) (bound 22) bits
+  have restore (i : Nat) : (1 + new i + v / 2^24 % 2) % 2 = v / 2^i % 2 := by
+    unfold new
+    omega
+  rw [lo, mid, hi, restore, restore]
+  unfold new
+  omega
 
 /-- A part reads back as the bits that were stored in it. -/
 theorem Part.read_store (p : Part) (word : Nat) (v : Int) :

@@ -17,10 +17,12 @@ def policy (f : Features) := f.lld → f.mbind = []
 theorem counted (f : Features) (n : Nat) (ok : policy f) :
     (ordered f n).length = count f n := by
   cases h : f.lld
-  · simp [ordered,beforeTls,afterTls,initial,opt,count,h]
-    omega
-  · simp [ordered,beforeTls,afterTls,initial,opt,count,h,ok h]
-    omega
+  · simp only [ordered,beforeTls,afterTls,initial,opt,count,h,Bool.false_eq_true,
+      ite_false,List.length_append,List.length_replicate]
+    ac_rfl
+  · simp only [ordered,beforeTls,afterTls,initial,opt,count,h,ite_true,ok h,
+      List.length_append,List.length_replicate,List.length_nil,Nat.zero_add]
+    ac_rfl
 
 theorem spare (f : Features) (n : Nat) (ok : policy f) :
     (ordered f n).drop (count f n - f.spare) = List.replicate f.spare 0 := by

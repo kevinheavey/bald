@@ -61,7 +61,7 @@ theorem home : Chosen.home program target = .inside ("b.o",0) 1 0 ∧
   rw [lookup.2.2.2.1] at h
   have place : program.link.place target = .inside 1 1 0 := by kernel_rfl
   have addr : Chosen.homeIn program (Chosen.units program) target = .inside ("b.o",0) 1 0 :=
-    by cbv
+    by rw [Chosen.homeIn,place,pairUnits]; rfl
   exact ⟨addr,h.trans (congrArg some addr),DriverNoResolvers.inside ordinary.2 place⟩
 
 /-- A report can carry arbitrary other names. The live relocation detects
@@ -78,15 +78,19 @@ noncomputable def report : Chosen where
   kept := {(("a.o",0),1),(("a.o",0),3),(("a.o",0),4),
     (("b.o",0),1),(("b.o",0),2),(("b.o",0),3)}
 
-theorem live : report.keeps program (0,1) = true := by cbv
+theorem live : report.keeps program (0,1) = true := by
+  rw [Chosen.keeps,pairUnits]
+  cbv
 
 /-- All six comparisons hold at once for this witness. -/
 theorem fits : report.Fits program := by
   have static : program.options.static = true := by kernel_rfl
   have exports : report.misexported program = [] := by
     simp [Chosen.misexported,exported,static,show report.exports = {} from rfl]
+  have defs : (report.moved program).isEmpty = true :=
+    congrArg Prod.snd (Option.some.inj (passes report rfl))
   have all : (report.conditions program).all Prod.snd = true := by
-    rw [Chosen.conditions,exports]
+    rw [Chosen.conditions,defs,exports]
     cbv
   exact List.all_eq_true.mp all
 
@@ -107,10 +111,13 @@ theorem remote :
   · exact absurd same (by decide +kernel)
   · rfl
 
+private theorem keeps_homes (p : Selection) (s : Section) (homes) :
+    {c with homes}.keeps p s = c.keeps p s := rfl
+
 theorem wrongFile :
     target ∈ {report with homes := report.homes.insert "f" (.inside ("a.o",0) 1 0)}.moved program := by
   refine (moved_iff _ ?_).mpr ?_
-  · exact live
+  · rw [keeps_homes,live]
   simp
 
 #print axioms fits
