@@ -2462,7 +2462,7 @@ opaque = ["bald_input_types::_::section_name", "bald_input_types::_::relas_for",
 cases = "UndefinedCandidatesCases"
 arbitrary = true
 parallel = true
-modules = { Straight = [], LoopRounds = [], UndefinedCandidates = ["needed", "undefined_only", "candidates_exact", "strong_found"], FoundReferences = ["uses_found"], JoinedUses = ["join_exact", "used_found"], CollectedUses = ["collect_exact", "use_collected"], UndefinedVerdict = ["live_refused", "hidden_refused", "unused_passes"], UndefinedRefused = ["pend_exact", "conclude_keeps", "undefined_refused"] }
+modules = { Straight = [], LoopRounds = [], UndefinedCandidates = ["needed", "undefined_only", "candidates_exact", "strong_found"], FoundReferences = ["uses_found"], JoinedUses = ["join_exact", "used_found"], CollectedUses = ["collect_exact", "use_collected"], UndefinedVerdict = ["live_refused", "hidden_refused", "unused_passes"], UndefinedRefused = ["pend_exact", "conclude_keeps", "undefined_refused"], DriverDiagnosticRoomTables = ["covered", "totalBound"], DriverDiagnosticRoom = ["fileBound", "readBound", "room", "listed", "serialRefused"], UndefinedCandidatesCases = [], DriverDiagnosticRoomControls = ["truncated", "twoFiles"] }
 
 [undefined-diagnose.models]
 "std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"
