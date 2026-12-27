@@ -25,8 +25,15 @@ theorem member : Domain files args :=
 open SystemExample (jobOf st opt)
 computed parsed : ResultOf Command.State := (inv.interpret args : Snapshot _).run files
 computed j1 : Command.Job := jobOf parsed
-computed src : ScriptSource.State := st ((j1.read : Snapshot _).run files)
+-- Check both occurrences in one read, without rerunning it for each state field.
+noncomputable abbrev src : ScriptSource.State :=
+  { dirs := ["/usr/local/lib/x86_64-linux-gnu", "/lib/x86_64-linux-gnu", "/usr/lib/x86_64-linux-gnu",
+      "/usr/lib/x86_64-linux-gnu64", "/usr/local/lib64", "/lib64", "/usr/lib64", "/usr/local/lib",
+      "/lib", "/usr/lib", "/usr/x86_64-linux-gnu/lib64", "/usr/x86_64-linux-gnu/lib"]
+    inputs := #[.file "b.o" {static := true}, .file "b.o" {static := true}] }
 theorem sources : go j1.read files = .ok (src,none) := by rw [go_is]; kernel_rfl
+theorem src_is : st ((j1.read : Snapshot _).run files) = src := by
+  rw [← go_is,sources]; rfl
 theorem target : go (System.target src) files = .ok .x86 := by rw [go_is]; kernel_rfl
 computed o1 : SystemLink.Options := opt ((System.settings (System.yielding j1) .x86 none : Snapshot _).run files)
 theorem setting : go (System.settings (System.yielding j1) .x86 none) files = .ok o1 := by rw [go_is]; kernel_rfl
@@ -54,11 +61,15 @@ noncomputable def inputs : List SystemLink.Input := [.object b,.object b]
 noncomputable def reader : System.Reader := ⟨j1.finish,o1⟩
 
 theorem edit_b : SystemLink.Finish.edit j1.finish o1 "b.o" false second = .ok b := by
+  -- Abstract the bytes so that change cannot evaluate the decoder before the rewrite.
+  suffices ∀ bytes, SystemLink.ObjectFile.read "b.o" bytes = .ok b →
+      SystemLink.Finish.edit j1.finish o1 "b.o" false bytes = .ok b from this second read_b
+  intro bytes read
   unfold SystemLink.Finish.edit
   rw [show j1.finish.wrap.isEmpty = true from by kernel_rfl,show j1.finish.exports = none from by kernel_rfl]
   simp only [ite_true,Option.isNone_none]
-  change (_ <$> _ <$> _ <$> _ <$> SystemLink.ObjectFile.read "b.o" second) = _
-  rw [read_b]; kernel_rfl
+  change (_ <$> _ <$> _ <$> _ <$> SystemLink.ObjectFile.read "b.o" bytes) = _
+  rw [read]; kernel_rfl
 noncomputable def flag (i : Nat) : ScriptSource.Flags := (((ScriptSource.filesOf src.files)[i]?).map Prod.snd).getD {}
 
 theorem named : src.files = arguments [("b.o",flag 0),("b.o",flag 1)] := by kernel_rfl
