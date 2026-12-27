@@ -1101,3 +1101,5 @@ SiteThreads	layout-dyn-inputs	reloc-recovery:src/tls.rs	object.symbols[symbol].s
 SiteSilent	layout-dyn-inputs	layout-dyn-scan-noload:src/lib.rs	header.sh_type == SHT_NOBITS	header.sh_type != SHT_NOBITS	some [1]	some [0, 2]	SilentSites	silent_sites
 DirectEager	input-materialize	src/lib.rs	RawInput::Object(obj) => Ok(LoadedFile::Eager(obj)),	RawInput::Object(_) => unreachable!(),	some [5, 7, 11]	none	MaterializeExtract	direct_object
 DirectBatch	input-materialize	src/lib.rs	for u in raw {	for u in Vec::new() {	some 1	some 0	MaterializeExtract	direct_objects
+EagerLoadOrder	resolve-extract-types	src/lib.rs	load_order: None,	load_order: Some(Vec::new()),	some false	some true	DriverEagerSelection	selection_exact
+EagerObjectMask	resolve-extract-types	src/lib.rs	!member(file.extraction_view())	member(file.extraction_view())	[true, false, true]	[false, true, false]	DriverEagerSelection	mask_exact
