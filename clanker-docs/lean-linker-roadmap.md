@@ -1929,6 +1929,8 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [DriverPostApply](../verification/aeneas/DriverPostApply.lean) traces the quiet post-resolution return. [DriverPostEdit](../verification/aeneas/DriverPostEdit.lean) follows the GNU no-edit path through the options move with GC disabled and replay absent. Rank scheduling and later scan admission remain open.
 
+The ELF `input-parse` catalog now checks [DriverObjectIdBridge](../verification/aeneas/DriverObjectIdBridge.lean), its row and ordinary-object lemmas, and its controls in dependency order.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
