@@ -2559,3 +2559,12 @@ include = ["bald_args_elf::_::is_relocatable", "bald_args_pe_gnu::_::lld_semanti
 uses = ["resolve-shard-state"]
 cases = "DriverPostEditCases"
 modules = { DriverPostEditInputs = ["gnu_projection", "final_projection", "common_projection"] }
+
+[elf-partial-policy]
+roots = ["crate::validate", "bald_args_elf::_::resolve", "{impl core::default::Default for bald_args_elf::DynamicArgs}::default"]
+include = ["bald_args_elf::LinkArgs", "bald_args_elf::ElfArgs", "bald_args_elf::OutputKind", "bald_args_elf::_::is_relocatable", "bald_args_elf::_::resolve", "bald_args_elf::DynamicArgs", "bald_args_elf::Bsymbolic", "bald_args_elf::_::default", "bald_resolve_types::Resolution"]
+# Both calls are confined to the relocatable branch. Quantify over their implementations.
+opaque = ["crate::validate_gc_roots", "crate::format::validate"]
+arbitrary = true
+cases = "DriverPostPolicyCases"
+modules = { DriverPostPolicy = ["nonrelocatable", "validateFinal", "defaults"] }

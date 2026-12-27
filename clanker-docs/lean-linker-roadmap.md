@@ -1947,6 +1947,14 @@ The GNU PC32 proofs cover [serial items](../verification/aeneas/DriverPcItems.le
 
 [DriverRefusalRows.reached](../verification/aeneas/DriverRefusalRowsGNU.lean) follows the renamed GNU caller from successful object reads to its RELA row. [DriverRefusalWeak.gnuPair](../verification/aeneas/DriverRefusalWeak.lean) tracks the missing spelling through the shard walk and settled diagnostic tables. Each keeps its own program and stage correspondence premises.
 
+[DriverPcCombinedHandoff](../verification/aeneas/DriverPcCombinedHandoff.lean) connects serial placement to the merge and COMMON return at `bb393`. [DriverPcMetadataJoin.through](../verification/aeneas/DriverPcMetadataJoin.lean) carries those placements through the metadata step to `bb607`. Both retain the normal-path and caller assumptions of the component proofs.
+
+[DriverPcFinalBin.finish](../verification/aeneas/DriverPcFinalBin.lean) follows the GNU `bin_finish` tail from the metadata edge through `Ok(Bin)`. Its PC32 witness projects the returned vector into placement under the stated prefix and normal-path assumptions.
+
+[DriverClassifiedFeeds](../verification/aeneas/DriverClassifiedFeeds.lean) supplies the fourteen per-header decisions for the two PC32 objects. [DriverPcDispatched.dispatched](../verification/aeneas/DriverPcDispatched.lean) follows the borrowed rows through the serial placement path to the merge step. The six ordinary placements include both empty BSS inputs.
+
+[DriverPostPolicy.direct](../verification/aeneas/DriverPostPolicyBridge.lean) checks the normal GNU nonrelocatable policy return, the no-exports route and the lazy-field updates. Parser projections, earlier CTF success and the resolution result remain inputs.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
