@@ -579,7 +579,7 @@ bald-input-facts = { path = "crates/bald-input-facts", version = "11.0.0" }
 bald-input-file-name = { path = "crates/bald-input-file-name", version = "2.1.0" }
 bald-input-fingerprint = { path = "crates/bald-input-fingerprint", version = "26.0.0" }
 bald-input-fingerprint-branches = { path = "crates/bald-input-fingerprint-branches", version = "6.0.0" }
-bald-input-format = { path = "crates/bald-input-format", version = "5.0.0" }
+bald-input-format = { path = "crates/bald-input-format", version = "5.1.0" }
 bald-input-groups = { path = "crates/bald-input-groups", version = "28.0.0" }
 bald-input-io = { path = "crates/bald-input-io", version = "3.1.0" }
 bald-input-libsearch = { path = "crates/bald-input-libsearch", version = "17.0.0" }
@@ -1024,7 +1024,7 @@ bald-name-table = { path = "crates/bald-name-table", version = "2.0.0" }
 bald-native-argv = { path = "crates/bald-native-argv", version = "3.0.0" }
 bald-native-dispatch = { path = "crates/bald-native-dispatch", version = "1.0.0" }
 bald-native-process = { path = "crates/bald-native-process", version = "3.0.0" }
-bald-native-route = { path = "crates/bald-native-route", version = "17.0.0" }
+bald-native-route = { path = "crates/bald-native-route", version = "17.1.0" }
 bald-native-runtime = { path = "crates/bald-native-runtime", version = "1.0.0" }
 bald-native-types = { path = "crates/bald-native-types", version = "7.0.0" }
 bald-npm-build = { path = "crates/bald-npm-build", version = "0.1.0" }

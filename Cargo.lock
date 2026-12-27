@@ -7558,7 +7558,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-format"
-version = "5.0.0"
+version = "5.1.0"
 dependencies = [
  "bald-ar",
  "bald-args",
@@ -15855,7 +15855,7 @@ dependencies = [
 
 [[package]]
 name = "bald-native-route"
-version = "17.0.0"
+version = "17.1.0"
 dependencies = [
  "bald-args-common",
  "bald-args-types",
