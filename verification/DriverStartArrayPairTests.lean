@@ -52,8 +52,10 @@ attribute [local cbv_opaque] good ofLayout bytes
 
 private theorem initOrder : ordered c "init_array" = [1,0] := by decide_cbv
 
--- Evaluate Layout.make once for the three constructor blocks.
-private theorem blocks :
+-- Share Layout.make across the constructor blocks and the startup interval.
+private theorem layoutFacts :
+    (x.startup = some (0x400158,0x400170) ∧
+      x.layout.addr ".rela.plt" = 0x400158 ∧ x.layout.stop ".rela.plt" = 0x400170) ∧
     x.layout.atoms = #[0x400080,0x400078,0x400088,0x400090] ∧
     x.layout.addr ".init_array" = 0x400078 ∧
     x.layout.size ".init_array" = 8*(inputs c "init_array").length ∧
@@ -62,13 +64,13 @@ private theorem blocks :
     x.layout.addr ".fini_array" = 0x400088 ∧
     x.layout.size ".fini_array" = 8*(inputs c "fini_array").length := by decide_cbv
 
-private theorem offsets : x.layout.atoms = #[0x400080,0x400078,0x400088,0x400090] := blocks.1
+private theorem offsets : x.layout.atoms = #[0x400080,0x400078,0x400088,0x400090] := layoutFacts.2.1
 
-private theorem initAddr : x.layout.addr ".init_array" = 0x400078 := blocks.2.1
+private theorem initAddr : x.layout.addr ".init_array" = 0x400078 := layoutFacts.2.2.1
 
 private theorem initBlock : Block x c "init_array" := by
   refine ⟨by decide +kernel,by decide +kernel,?_,?_,by decide +kernel,by decide +kernel,?_⟩
-  · exact blocks.2.2.1
+  · exact layoutFacts.2.2.2.1
   · change x.layout.addr ".init_array" % 8 = 0
     rw [initAddr]
   · rw [initOrder,offsets]
@@ -76,20 +78,22 @@ private theorem initBlock : Block x c "init_array" := by
     rw [addr]
     decide +kernel
 
+private theorem free : x.layout.defined = {} := by kernel_rfl
+
 private theorem initLayout : Layout c "init_array" 0x400078 := by
   have h := initBlock.layout (p := program) (v := good.view) (b := bytes) rfl rfl distinct
-    (by kernel_rfl) (.inr (.inl rfl))
+    free (.inr (.inl rfl))
   rw [show x.layout.addr ("." ++ "init_array") = 0x400078 from initAddr] at h
   exact h
 
 private theorem arraysPlaced : DriverCtorOrder.Arrays c := by
-  obtain ⟨_,_,_,preAddr,preSize,finiAddr,finiSize⟩ := blocks
+  obtain ⟨_,_,_,preAddr,preSize,finiAddr,finiSize⟩ := layoutFacts.2
   have pre : Block x c "preinit_array" := by
     refine ⟨by decide +kernel,by decide +kernel,?_,?_,by decide +kernel,by decide +kernel,?_⟩
     · exact preSize
     · change x.layout.addr ".preinit_array" % 8 = 0
       rw [preAddr]
-    · rw [show ordered c "preinit_array" = [] by decide_cbv]
+    · rw [show ordered c "preinit_array" = [] by decide +kernel]
       simp
   have fini : Block x c "fini_array" := by
     refine ⟨by decide +kernel,by decide +kernel,?_,?_,by decide +kernel,by decide +kernel,?_⟩
@@ -100,9 +104,9 @@ private theorem arraysPlaced : DriverCtorOrder.Arrays c := by
       rw [offsets,addr,show ordered c "fini_array" = [2,3] by decide_cbv]
       decide +kernel
   exact ⟨(pre.layout (p := program) (v := good.view) (b := bytes) rfl rfl distinct
-    (by kernel_rfl) (.inl rfl)).covered,initLayout.covered,
+    free (.inl rfl)).covered,initLayout.covered,
     (fini.layout (p := program) (v := good.view) (b := bytes) rfl rfl distinct
-      (by kernel_rfl) (.inr (.inr rfl))).covered⟩
+      free (.inr (.inr rfl))).covered⟩
 
 private theorem second : 1 < (Short.loads bytes).length := by decide +kernel
 
@@ -114,24 +118,32 @@ private theorem rows : DriverStartupWords.Rows bytes 0x400158 0x400170 := by
   change i < 1 at lt
   have : i = 0 := by omega
   subst i
-  exact ⟨by decide +kernel,_,List.getElem_mem second,by decide +kernel,
-    by decide +kernel,by decide +kernel⟩
+  have row :
+      let h := (Short.loads bytes)[1]'second
+      Short.num bytes 352 8 = 37 ∧ h.flags &&& 2 = 2 ∧
+        h.address ≤ Short.num bytes 344 8 ∧ Short.num bytes 344 8 + 8 ≤ h.address + h.size := by
+    decide +kernel
+  exact ⟨row.1,_,List.getElem_mem second,row.2⟩
 
 private theorem read : File.open bytes c.places.startup = .ok c.file := by
   change File.open bytes x.startup = _
-  rw [show x.startup = some (0x400158,0x400170) by decide_cbv]
+  rw [layoutFacts.1.1]
   exact DriverStaticTableJoin.Tests.witness.1
+
+-- Share the kernel reduction of File.open across header and offset checks.
+private theorem fileFacts :
+    c.view.kind = 2 ∧ c.view.interp = none ∧
+    c.near 0x400080 8 = some 128 ∧ c.near 0x400078 8 = some 120 := by decide +kernel
 
 theorem populated : File.open bytes c.places.startup = .ok c.file ∧ Pair c ∧
     c.view.entries = [⟨0x401000,37,0,0x400150⟩] ∧
     c.parts (fun d => outputName d.name == ".init_array") = some [(1,0x400078),(0,0x400080)] := by
   refine ⟨read,?_,DriverStaticTableJoin.Tests.witness.2.1,?_⟩
-  · refine fromImage (x := x) (p := program) (v := good.view) rfl rfl rfl (by kernel_rfl)
-      read (by decide +kernel) (by decide +kernel) (.inr arraysPlaced) ?_
+  · refine fromImage (x := x) (p := program) (v := good.view) rfl rfl rfl free
+      read fileFacts.1 fileFacts.2.1 (.inr arraysPlaced) ?_
     intro _
     refine ⟨by decide +kernel,by decide +kernel,?_⟩
-    rw [show x.layout.addr ".rela.plt" = 0x400158 by decide_cbv,
-      show x.layout.stop ".rela.plt" = 0x400170 by decide_cbv]
+    rw [layoutFacts.1.2.1,layoutFacts.1.2.2]
     exact rows
   · have h := initLayout.placed.parts_eq
     rw [initOrder] at h
@@ -159,9 +171,9 @@ theorem contents :
     rw [show c.bytes = bytes from LinkReference.Equivalence.File.open_bytes read]
     rcases mem with rfl | rfl
     · cases hit.symm.trans (pos 1 (by decide))
-      exact ⟨128,by decide +kernel,by decide +kernel,by decide +kernel⟩
+      exact ⟨128,fileFacts.2.2.1,by decide +kernel,by decide +kernel⟩
     · cases hit.symm.trans (pos 0 (by decide))
-      exact ⟨120,by decide +kernel,by decide +kernel,by decide +kernel⟩
+      exact ⟨120,fileFacts.2.2.2,by decide +kernel,by decide +kernel⟩
   exact ⟨h,by rw [h,initOrder]; decide +kernel⟩
 
 private def inspect (b : ByteArray) (swap := false) : Option (List (Option Nat) × Bool × Bool) := do
