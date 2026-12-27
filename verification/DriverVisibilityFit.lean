@@ -77,7 +77,10 @@ private theorem threshold (ns : List Note) (v t : Nat) :
   | cons n ns ih =>
     simp only [List.foldl_cons,ih,List.mem_cons,or_and_right,exists_or,exists_eq_left]
     simp only [strict,beq_iff_eq]
-    grind
+    rw [← or_assoc]
+    apply or_congr_left
+    repeat' split
+    all_goals omega
 
 private theorem sameNotes {xs ys : List Note}
     (same : ∀ n : Note, n ≠ {name := n.name} → (n ∈ xs ↔ n ∈ ys)) (name : String) :
@@ -147,7 +150,7 @@ theorem choice {inputs : List Input} (machine : o.machine = .x86) (gnu : o.lazy 
   obtain ⟨h,hh,eq,owner⟩ := kept.globals atKey
   have orig : h.owner = .regular f i := by
     rw [own] at owner
-    grind
+    grind only
   have same : g = h := by rw [eq,own,← orig]
   subst g
   have vis := (rows k h hh).visible
