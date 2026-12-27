@@ -152,6 +152,10 @@ fn current_llvm_policies_preserve_values_and_operand_consumption() {
                 assert_eq!(operands.next(), Some("sentinel"));
             }
         }
+        assert_eq!(
+            state.macho.lld_lto.iter().flat_map(|(_, options)| options).collect::<Vec<_>>(),
+            ["cs-profile-generate", "-no-pgo-warn-mismatch", "cs-profile-path=profile", "cs-profile-path=profile"]
+        );
         // The slop option accepts only its joined spelling.
         {
             let flag = "--slop_scale";

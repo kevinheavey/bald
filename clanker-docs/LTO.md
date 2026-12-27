@@ -66,6 +66,29 @@ Links that save intermediate files or ask LLVM for reports compile again too.
 See the [Mach-O and PE LTO compatibility notes](compatibility.md#llvm-lto-mach-o-and-pe)
 and the [WebAssembly LTO guide](../crates/bald-wasm/LTO.md) for backend selection.
 
+## Profile-guided Mach-O links
+
+Full LTO and ThinLTO can instrument a program and apply a context-sensitive
+profile after inlining. Both steps require a matching LLVM helper. Links
+that select only native objects ignore the profile options.
+
+1. Link the bitcode with `--cs-profile-generate` and Clang's profiling
+   runtime (`libclang_rt.profile_osx.a`). Clang can supply both when you
+   use `-fcs-profile-generate`. In this mode `--cs-profile-path=PATH` names
+   an output for the runtime. Bald does not read it.
+2. Run the instrumented executable on a representative workload. For
+   example, use `LLVM_PROFILE_FILE=run.profraw ./program` to choose the
+   output explicitly. Merge counters with
+   `llvm-profdata merge run.profraw -o run.profdata`.
+3. Link the bitcode again with `--cs-profile-path=run.profdata` alone.
+   LLVM reports control-flow mismatches by default. The last of
+   `--no-pgo-warn-mismatch` and `--pgo-warn-mismatch` controls this warning.
+
+The generic Bald driver also accepts `--lto-cs-profile-generate` and
+`--lto-cs-profile-file=PATH` for Mach-O links. Use `--lto-sample-profile=PATH`
+with that driver for LLVM sample profiles. Bald records profile inputs as
+link dependencies and includes their contents in the ThinLTO cache key.
+
 ## Bald's own ThinLTO cache
 
 An `--incremental` link that names no ThinLTO cache keeps one beside its

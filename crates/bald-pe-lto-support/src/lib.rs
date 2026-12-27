@@ -29,11 +29,9 @@ pub fn profiles(
     let Some(profile) = tuning.profiles.as_mut() else {
         return Ok(());
     };
-    for path in profile.sample.iter_mut().chain(profile.cs_profile.iter_mut().filter(|_| !profile.generate_cs)) {
-        *path = context.resolve(&context.remap_path(path)).into_owned();
-    }
-    profile.fingerprint = Some(bald_lto_profile::fingerprint(profile, |path| {
-        Ok(bald_sha256::sha256(bald_input_load::mmap_input(par, context, path)?))
-    })?);
-    Ok(())
+    bald_lto_profile::prepare(
+        profile,
+        |path| context.resolve(&context.remap_path(path)).into_owned(),
+        |path| bald_input_load::mmap_input(par, context, path),
+    )
 }

@@ -4,6 +4,20 @@ use bald_error::implementation::io_context_message;
 use bald_llvm_lto_types::Profiles;
 use std::path::{Path, PathBuf};
 
+/// Resolve and record only profile inputs. CS generation names a runtime output
+/// whose spelling affects the generated code but whose contents do not.
+pub fn prepare<'a>(
+    profile: &mut Profiles,
+    resolve: impl Fn(&Path) -> PathBuf,
+    mut read: impl FnMut(&Path) -> Result<&'a [u8]>,
+) -> Result<()> {
+    for path in profile.sample.iter_mut().chain(profile.cs_profile.iter_mut().filter(|_| !profile.generate_cs)) {
+        *path = resolve(path);
+    }
+    profile.fingerprint = Some(fingerprint(profile, |path| Ok(bald_sha256::sha256(read(path)?)))?);
+    Ok(())
+}
+
 pub fn fingerprint(profile: &Profiles, mut digest: impl FnMut(&Path) -> Result<[u8; 32]>) -> Result<[u8; 32]> {
     let mut key = vec![u8::from(profile.generate_cs)];
     for (path, input) in [(profile.sample.as_deref(), true), (profile.cs_profile.as_deref(), !profile.generate_cs)] {

@@ -18,3 +18,29 @@ fn profile_contents_and_generation_mode_change_the_codegen_cache() {
     assert!(namespace(root.path(), &generation).is_ok());
     assert_ne!(namespace(root.path(), &cs).unwrap(), namespace(root.path(), &generation).unwrap());
 }
+
+#[test]
+fn prepared_profiles_track_changed_inputs_but_leave_runtime_outputs_alone() {
+    let root = tempfile::tempdir().unwrap();
+    let prepare = |bytes: &'static [u8]| {
+        let mut profile = Profiles {
+            sample: Some("sample".into()),
+            generate_cs: true,
+            cs_profile: Some("run.profraw".into()),
+            ..Default::default()
+        };
+        bald_lto_profile::prepare(
+            &mut profile,
+            |p| root.path().join(p),
+            |p| {
+                assert_eq!(p, root.path().join("sample"));
+                Ok(bytes)
+            },
+        )
+        .unwrap();
+        assert_eq!(profile.cs_profile.as_deref(), Some(std::path::Path::new("run.profraw")));
+        namespace(root.path(), &profile).unwrap()
+    };
+    assert_eq!(prepare(b"one"), prepare(b"one"));
+    assert_ne!(prepare(b"one"), prepare(b"two"));
+}

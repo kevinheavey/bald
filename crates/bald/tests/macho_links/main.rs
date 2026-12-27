@@ -49,6 +49,7 @@ mod local_symbol_identity;
 mod lto_dead_native_code;
 mod lto_fuzzing;
 mod lto_local_weak_copy;
+mod lto_profiles;
 mod lto_symbol_kinds;
 mod missing_alias_target_warning;
 mod missing_search_directory_warning;
