@@ -30,7 +30,12 @@ fn section(image: &Path, section: &str) -> Vec<u8> {
 fn aarch64_plt32_out_of_range_goes_through_a_thunk_as_in_lld() {
     skip_unless!(available("llvm-mc") && available("llvm-objcopy"), "skipping: llvm-mc or llvm-objcopy unavailable");
     let dir = tempfile::tempdir().unwrap();
-    let obj = assemble(dir.path(), "aarch64", "plt32", ".globl _start\n.text\n_start:\n.word t@PLT - .\n");
+    let obj = assemble(
+        dir.path(),
+        "aarch64",
+        "plt32",
+        ".globl _start, t\n.text\n_start:\n.reloc .,R_AARCH64_PLT32,t\n.word 0\n",
+    );
     let out = dir.path().join("plt32");
     let result =
         link(dir.path(), "ld.lld", &["-Ttext=0x100000000", "--defsym", "t=0x180000000", "-e", "_start"], &obj, &out);
