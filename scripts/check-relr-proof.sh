@@ -159,6 +159,18 @@ compile_modules() {
         DriverDirectLibPairControls DriverRelaDestControls DriverBssPairGNU DriverBssPairWitness DriverExitPairControls DriverStripPair \
         DriverFramesPairExample DriverFramesPairControls \
         EmptyPatternsCases \
+        DriverPairDirectory DriverPairHeadersControls DriverPairHeadersReplay DriverScanSelectRows DriverTwiceBindStages DriverUseHome DriverNoExcuseAccept DriverPairAddresses DriverWriteJoinPair DriverOpenSelect DriverPairFinishStrip DriverPatchReadPair DriverPairClashDomainRoute DriverContentsOwes DriverDataSplitLayout DriverFinishComplete \
+        DriverApartFaithReplay DriverLayoutOwes DriverMapFinishExample DriverNoUnwindHeaderExample DriverRouteGuardsExecution DriverTablesOwes DriverUnifiedScopeBinding DriverUnifiedScopeMeaning DriverDirectInputsControls DriverDiskStableControls DriverMarksFaith \
+        DriverTraceOwesControl \
+        DriverAppliedJobsExamples DriverDataPages \
+        DriverDirectChoosePair DriverFieldRangeControls DriverGuardBoundCases DriverMissRefuseTracePair DriverPairRefuseTraceModel DriverRegularKeepPair \
+        IncrementalElfFailureExamples \
+        DriverStripClaims \
+        DriverReadPagesPair DriverReadPagesTests \
+        DriverRouteMixMeaning \
+        DriverDualRejectScope \
+        DriverProductionMissingPair \
+        DriverOwesUnified \
         DriverIdentifyCallWitness DriverNotePreparedWitness DriverPositiveExampleControls \
         LinkReferenceCommandProofs LinkReferenceLldEdgeExamples LinkReferenceInvocationExamples LinkReferenceSystemEquivalence ClaimStages DriverStages DriverFinish DriverFinishWitness JoinWitness DriverWitness DriverRouteEvidenceWitness DriverFreshExitsCases SystemExampleWitness SystemLinkMeaningScriptExample SystemImportMeans SystemImportSlots SystemExportMeans SystemExportSlots SystemClashMissing SystemClashTwice ContentsStage TablesStageProofs SystemLinkVersionBytes SystemLinkSymbolRows SystemLinkVersionChains SystemLinkHashTables SelectionStage SelectionOrder SectionNumbers UnwindStage UnwindDelivers UnwindDescribes UnwindWritten PltWritten UnwindRegistered UnwindLaid ArgumentStage ImageStageJoin ImageStageFewer ImagePacking SystemLinkMachineProofs SystemLinkMemoryProofs SystemLinkAuditAll ShortAuditAll SectionMeans RelaxMeans ThreadRelax LoaderRows
 }

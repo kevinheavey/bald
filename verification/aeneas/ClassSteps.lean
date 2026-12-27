@@ -131,7 +131,15 @@ theorem prefix_any_returns {it a} : Returns (core.slice.iter.IteratorSliceIter.a
 
 attribute [returns ↓] contains_returns' prefix_any_returns
 
-theorem with_name_returns {c a x} : Returns (SectionClass.with_gc_name c a x) := by unfold SectionClass.with_gc_name; through
+theorem frame_name_returns {a lld} : Returns (bald_section_class.is_eh_frame a lld) := by
+  unfold bald_section_class.is_eh_frame
+  through
+
+attribute [returns ↓] frame_name_returns
+
+theorem with_name_returns {c a x lld} : Returns (SectionClass.with_gc_name_for c a x lld) := by
+  unfold SectionClass.with_gc_name_for
+  through
 theorem candidate_returns {c x} : Returns (SectionClass.gc_candidate c x) := by unfold SectionClass.gc_candidate; through
 theorem unknown_returns {k f l} : Returns (bald_section_class.unknown_input_type k f l) := by unfold bald_section_class.unknown_input_type; through
 theorem plain_returns {h} : Returns (bald_section_hints.is_plain h) := by unfold bald_section_hints.is_plain; through

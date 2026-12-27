@@ -1773,6 +1773,60 @@ still establish placement correspondence, geometry and serialized header evidenc
 
 The clash examples share checked source states, [SystemLinkMemoryProofs](../verification/SystemLinkMemoryProofs.lean) shares displacement and byte lemmas and [DriverPositiveExampleMeans](../verification/DriverPositiveExampleMeans.lean) shares proved lookups. The concrete meaning checks still run in the kernel. [DriverPositiveExampleNumber](../verification/DriverPositiveExampleNumber.lean) packs a candidate once and derives both block sums from the checked output digits.
 
+[DriverPairDirectory](../verification/DriverPairDirectory.lean) checks allocated coverage of the returned ELF. [DriverPairHeaders](../verification/DriverPairHeadersReplay.lean) recovers layout headers from the opened LOADs and interpreter absence. [DriverPairAddresses](../verification/DriverPairAddresses.lean) follows numbered placements through both ends of the PC32 displacement and checks removing the target file.
+
+[DriverScanSelect](../verification/DriverScanSelectRows.lean) joins the scan and selection model for the direct pair. [DriverUseHome](../verification/DriverUseHome.lean) follows its live record to the bound section and offset. [DriverTwiceBind](../verification/DriverTwiceBindStages.lean) checks strict duplicate refusal through ordered offers. [DriverNoExcuseAccept](../verification/DriverNoExcuseAccept.lean) requires success on snapshots extending the pair under the stated claim and stage contracts, exhibits a reference witness and rules out an always-refusing implementation.
+
+[DriverOpenSelect](../verification/DriverOpenSelect.lean) recovers the route and identities from the opened pair. [DriverPairClashDomainRoute](../verification/DriverPairClashDomainRoute.lean) exhibits a run through binding to undefined-symbol refusal after renaming the use. The domain-wide driver result still assumes the object equation.
+
+[DriverWriteJoinPair](../verification/DriverWriteJoinPair.lean) checks interleaved writes through the final field. [DriverPatchReadPair](../verification/DriverPatchReadPair.lean) reads that signed field back, restores and reapplies the patch, and checks a sign-changing edit. [DriverPairFinishStrip](../verification/DriverPairFinishStrip.lean) follows entry bytes across finish and strip modes.
+
+[DriverContentsOwes](../verification/DriverContentsOwes.lean) rejects an unpatched write even when the file opens. [DriverFinishComplete](../verification/DriverFinishComplete.lean) checks completion for every Ready witness of the static replay with identification disabled and exhibits a reached case. [DriverDataSplitLayout](../verification/DriverDataSplitLayout.lean) checks a separate unexcused PC32 use from executable code to the second byte of writable data in another object.
+
+[DriverApartFaithReplay](../verification/DriverApartFaithReplay.lean) exercises writer separation and a conflicting store. [DriverLayoutOwes](../verification/DriverLayoutOwes.lean) checks writable LOAD bounds and rejects a collision. [DriverTablesOwes](../verification/DriverTablesOwes.lean) checks startup bounds and direct library agreement on the same static pair.
+
+[DriverMapFinishExample](../verification/DriverMapFinishExample.lean) compares the parsed finish with the original calls and retains a requested failure. [DriverNoUnwindHeaderExample](../verification/DriverNoUnwindHeaderExample.lean) traces the absent unwind header through emission and checks a changed program tag. [DriverRouteGuardsExecution](../verification/DriverRouteGuardsExecution.lean) exercises fresh guards and writer replay. [DriverUnifiedScopeMeaning](../verification/DriverUnifiedScopeMeaning.lean) separates success and two refusals, with the archive walk equation explicit for the missing use.
+
+[DriverDirectInputsControls](../verification/DriverDirectInputsControls.lean) checks repeated inputs, malformed alignment and the shared-object boundary. [DriverDiskStable](../verification/DriverDiskStableOpened.lean) follows the field through the opened LOADs under the stated disk assumptions. [DriverMarksFaith](../verification/DriverMarksFaith.lean) checks early and serial marks on the pair.
+
+[DriverObjectIdBridge](../verification/aeneas/DriverObjectIdBridge.lean) bounds section IDs from the byte cutoff and 64-byte table and connects name and group rows to storage on a 64-bit host. [Controls](../verification/aeneas/DriverObjectIdBridgeControls.lean) cover sample headers, group bounds and aliasing. Successful reads and carried fields remain premises. The cast model does not establish bytemuck, shard order, origin or caching.
+
+ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923. The input-parse catalog translates both that call and is_eh_frame, keeping classification internal and proving return for either LLD setting.
+
+[DriverTraceOwesPair](../verification/DriverTraceOwesPair.lean) discharges the static replay’s trace obligation from the opened file and startup state. [DriverTraceOwesControl](../verification/DriverTraceOwesControl.lean) checks an unexpected SFrame row after adding a fifth header.
+
+[RowOrigin](../verification/aeneas/RowOrigin.lean) follows named bindings through both decodes. Surviving IDs still denote the same physical sections. COMMON and unwind records cannot supply them. [RowNames](../verification/aeneas/RowNames.lean) covers C names except LARGE_COMMON and numbered arrays including legacy spellings.
+
+[ArrangeInputs](../verification/aeneas/ArrangeInputs.lean) identifies the delivered GNU permutation using the first live bin, no script, well-formed priority suffixes, unique copied non-array parts and delivery evidence. [ArrangeArrays](../verification/aeneas/ArrangeArrays.lean) recovers all members of one constructor family from any survivor without a first lookup or copy premise. Keep numbered suffixes. Offsets and exact size still require agreed seats and no extra bytes or alignment padding from omitted inputs or tails, including empty aligned parts. Address and header correspondence remain separate.
+
+[DriverAppliedJobs](../verification/DriverAppliedJobs.lean) derives store interleavings and fresh static replay from atomic dispatch through the return barrier. [The controls](../verification/DriverAppliedJobsExamples.lean) reject an omitted zero store even when the final bytes agree. [DriverDataPages](../verification/DriverDataPages.lean) follows the GNU split PC32 use through page ownership and LOAD permissions and checks a packed layout that loses separation.
+
+[HistoryStores](../verification/aeneas/IncrementalElfHistoryStores.lean) carries an ordered history of patches and full fallbacks through persisted images under the stated static and fresh obligations. [The cases](../verification/aeneas/IncrementalElfHistoryStoresCases.lean) repeat a revision, recover from a damaged seal and reject stale bytes.
+
+[DriverDirectChoosePair](../verification/DriverDirectChoosePair.lean) checks the direct selection report and rejects a wrong provider. [DriverRegularKeepPair](../verification/DriverRegularKeepPair.lean) recovers the keep mask and live uses. [DriverFieldRangeControls](../verification/DriverFieldRangeControls.lean) checks signed PC32 writeback at both limits and outside the range.
+
+[DriverGuardBoundCases](../verification/DriverGuardBoundCases.lean) derives the raw inputs and cold disk guards for three snapshots. [DriverMissRefuseTracePair](../verification/DriverMissRefuseTracePair.lean) reaches the undefined check with a live missing use. [DriverPairRefuseTraceModel](../verification/DriverPairRefuseTraceModel.lean) executes duplicate binding refusal and checks permissive and ordinary successes.
+
+[IncrementalElfFailure](../verification/IncrementalElfFailure.lean) projects completed publications into the history and identifies the generation used by the next successful patch. [The controls](../verification/IncrementalElfFailureExamples.lean) distinguish private rollback from visible generation loss and exercise retries and partial cache withdrawal. Crash recovery and the retained-copy protocol remain separate.
+
+[DriverStripClaims](../verification/DriverStripClaims.lean) checks the final bytes of the plain and stripped GNU PC32 results at the same placements. A disk with a third object exercises both commands. Only the stripped reference result equals the replay bytes.
+
+[DriverReadPages](../verification/DriverReadPages.lean) recovers ordered segments and LOAD permissions from a successful x86-64 model write and open with representable fields. [The controls](../verification/DriverReadPagesTests.lean) exercise both startup choices and a changed permission byte. The split data layout still needs its returned-byte proof.
+
+[DriverSharedDispatch](../verification/aeneas/DriverSharedDispatch.lean) relates the driver’s store orders to SharedWrites and identifies the settled table. [The controls](../verification/aeneas/DriverSharedDispatchExamples.lean) cover a missing return, an unowned cell, bounds and a conflict. Rust extraction, linearization and join visibility remain separate.
+
+[DriverRouteMixMeaning](../verification/DriverRouteMixMeaning.lean) checks both guarded GNU routes on a cache miss under every legal writer interleaving for the fixed pair. The returned files differ in size but both satisfy Shows and keep the PC32 word.
+
+[DriverDomainByteControls](../verification/DriverDomainByteControls.lean) derives local ELF field and slice equations from a checked packed image. Name and symbol-kind variants share their base bytes and retain the end-of-file controls.
+
+[DriverDualRejectScope](../verification/DriverDualRejectScope.lean) exhibits duplicate, missing-use and successful selection results from the three raw GNU pair snapshots. It distinguishes refusal during input selection from the later undefined check.
+
+[CacheAnswersHistory](../verification/aeneas/CacheAnswersHistory.lean) ties a hit to a specific earlier lookup with matching tables. Immutable snapshots and epoch invalidation discharge the filesystem condition. [The controls](../verification/aeneas/CacheAnswersHistoryCases.lean) reject a silent rewrite despite the same probe and offsets. Actual request coverage and index provenance remain assumptions.
+
+[DriverProductionMissingPair](../verification/DriverProductionMissingPair.lean) recovers the live missing PC32 use from the renamed input through gather. [The stage proof](../verification/DriverProductionMissingStage.lean) carries eligible errors to refusal and keeps the write-time obligation explicit for deferred cases.
+
+[DriverOwesUnified](../verification/DriverOwesUnified.lean) joins the output obligations through finish for the static GNU PC32 replay with identification disabled. The equivalence covers the single stated disk and command. Clearing the field preserves unwind delivery but violates contents.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
@@ -3148,8 +3202,16 @@ The tables that Bald writes for the loader (dynamic symbols and strings, hash ta
   gives them, and for symbols of the linker and indirect functions (`RowConditions`).
   If every symbol meets its condition, then the conditions about all of them hold, also "other symbols" and "rows" (`SystemLinkSymbolRows.lists_right`, `others_right`).
   `WrittenSymbols` says which row a symbol has, and `ClaimedSymbols.claimed` gives these conditions for a file with the rows, strings and version numbers of one link, if the row of each symbol
-  meets the condition for this symbol. `SeatedRows` shows that `RowConditions` applies to these rows. Still open: for each symbol of a link, which condition it needs, from the
-  selection (118, 119), its name (`SymbolNames`) and its version (`WantedVersions`).
+  meets the condition for this symbol.
+  [SeatedRows.from_run](../verification/aeneas/SeatedRows.lean) proves the five symbol conditions from one successful `order` and `fill_runs` when
+  every nonzero row is a selected global. The numbering comes from layout's map. The writer reads the sorted arrays with `Records.at`,
+  the strings come from the original table and each version from its original position. Coverage and the three lists give "other symbols".
+  The rules for exports cover fixed values, common symbols (including TLS),
+  definitions in sections, indirect functions and linker definitions. All use the same proof about version numbers. There are also rules for
+  copied variables, undefined references and imports in shared objects. [SelectedWitness](../verification/aeneas/SelectedWitness.lean)
+  proves the premises about selection, layout inputs, strings and a file together for three symbols. It tests the Rust calls by evaluation.
+  `SeatedRows.tables_claim` gives `TablesClaim` if the loaded file exhibits this run and the remaining fourteen checks hold there, with
+  completeness and preservation of bytes outside the tables still to prove.
 
 **Next**
 - About Bald: only a symbol that the file defines has one of the file's own versions, and packed relocations come with GLIBC_ABI_DT_RELR. `TablesClaim` asks for these.
@@ -3159,7 +3221,8 @@ The tables that Bald writes for the loader (dynamic symbols and strings, hash ta
   share bytes stay readable (`CompactNames`). In links with many, `name_in_parallel` gives the same table (`ParallelNames`).
   LLD's order has the same symbols, each once (`RankedOrder`).
 - For a whole link: supply the hypotheses of `claimed`, `tags_right`, `records_right` and `tables_right` from one run of Bald's functions, and state `TablesClaim` for them.
-  Not started. Begin with `ClaimedSymbols.claimed`: `WrittenSymbols.written` gives its rows and `SeatedRows.names_read` the names. For each symbol of the link it needs the condition of `RowConditions` that applies.
+  For symbols, derive `Selected` from selection (118, 119), `SymbolNames` and `WantedVersions`, and `Filed` from the payload writes.
+  Extend the join to unlisted symbols and extra copy aliases. Derive values of imported functions at PLT entries and prove the callback agreement for `RecordRows`.
   Then `Tells` for layout's record: `symbolic` only has to hold for libraries now, as "search order" asks nothing of programs.
 - When 129 and 119 have landed: ask for DT_RELACOUNT in `dynamic symbols` of `Means`, with a damaged file that only this condition refuses.
 
