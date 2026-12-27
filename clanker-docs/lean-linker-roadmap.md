@@ -1911,6 +1911,8 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [DriverResolutionState](../verification/aeneas/DriverResolutionState.lean) traces the projected calls from GNU resolve_finish to serial diagnosis. [DriverAliasState](../verification/aeneas/DriverAliasStateProof.lean) preserves resolution across the discarded alias traversal. [DriverSectionEditsState](../verification/aeneas/DriverSectionEditsState.lean) checks the section edit fast returns on live state. [DriverQuietLto](../verification/aeneas/DriverQuietLto.lean) supplies the empty-name LTO check on the fresh direct path. These results use normal control and typed writes with explicit contracts for the remaining calls.
 
+[DriverBinderQuiet](../verification/aeneas/DriverBinderQuiet.lean) follows the two quiet GNU binder returns. [DriverBinderInstall](../verification/aeneas/DriverBinderInstall.lean) discharges the install writeback for an absent script. [DriverQuietRequired](../verification/aeneas/DriverQuietRequiredDiag.lean) supplies the translated empty required-symbol policy for serial diagnosis. These are separate results for the reached calls. They do not establish the full caller execution.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
