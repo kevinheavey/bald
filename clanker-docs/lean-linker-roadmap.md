@@ -1917,6 +1917,8 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [DriverImageEditsBridge](../verification/aeneas/DriverImageEditsBridge.lean) checks the disabled x86 image-edit path before digesting and the unchanged bytes on its normal return. [DriverReservedState](../verification/aeneas/DriverReservedStateBind.lean) follows the first x86-64 machine field into the reserved-symbol return and the GNU marker bypass, preserving both resolution tables. These proofs cover the selected normal control paths and assume the surrounding calls are reached.
 
+[DriverBinderResult.ordinary](../verification/aeneas/DriverBinderResult.lean) follows the successful GNU `WithoutGc` binder return through bounds, provides and installation. The shard proof connects the COMMON flag to the walk and gather. The normal trace still requires the successful constructor inputs, per-row provenance and the cross-extraction projections.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
