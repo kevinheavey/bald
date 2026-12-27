@@ -590,7 +590,19 @@ def Pair.notes (c : Pair) (linker : Linker) (flavor : Option Flavor) : Check Uni
       | _ => none
     must ((c.target x.out).order == want) "section headers" s!"{text s.name} follows another section"
 
-def headers (f : File) (inputs : Array Object) : Check Unit := do
+/-- GNU ld 2.44's default -r script places the stack marker at the
+location counter after the read-only sections. A RELA table for the
+preceding section occupies a header slot but does not advance it. -/
+private def stackAddress (rows : Array Row) (i : Nat) (r : Row) : Bool := Id.run do
+  if r.name != ascii ".note.GNU-stack" || r.kind != 1 || r.size != 0 ||
+      (r.flags != 0 && r.flags != 4) || r.link != 0 || r.info != 0 || r.align != 1 || r.stride != 0 then
+    return false
+  let some prev := rows[i-1]? | return false
+  let attached := prev.kind == 4 && prev.flags == 0x40 && prev.info == i-2 && prev.size > 0
+  let some base := rows[if attached then i-2 else i-1]? | return false
+  return base.kind == 1 && base.allocated && base.flags &&& 1 == 0 && r.addr == base.addr + base.size
+
+def headers (f : File) (inputs : Array Object) (linker : Linker) : Check Unit := do
   let b := f.bytes
   let part := "ELF header"
   must (number b 6 1 == 1 && [0,3].contains (number b 7 1) && number b 8 8 == 0 && number b 20 4 == 1 && number b 52 2 == 64) part "invalid field"
@@ -605,7 +617,8 @@ def headers (f : File) (inputs : Array Object) : Check Unit := do
   for (r,i) in f.rows.toList.zipIdx.drop 1 do
     let name := text r.name
     let linked := fun (kind : Nat) => (f.rows[r.link]?).any (·.kind == kind)
-    must (r.addr == 0 && r.align &&& (r.align-1) == 0) part s!"{name} has an address or an invalid alignment"
+    let address := r.addr == 0 || linker == .gnu && stackAddress f.rows i r
+    must (address && r.align &&& (r.align-1) == 0) part s!"{name} has an address or an invalid alignment"
     let ok := match r.kind with
       | 2 => r.name == ascii ".symtab" && linked 3 && r.stride == 24 && r.flags == 0 && r.info == locals && r.align == 8
       | 3 => r.link == 0 && r.info == 0 && r.flags &&& (2^64-1-0x30) == 0 && r.size > 0 && f.bytes.get! r.start == 0 &&
@@ -672,7 +685,7 @@ def check (f : File) (linker : Linker) (flavor : Option Flavor) (o : Options) (n
   must (f.kind == 1) "ELF header" "expected an object"
   let raw ← reading "file" (LinkEdit.decode f.bytes)
   let out ← reading "debug information" (prepare .nothing raw)
-  headers f os
+  headers f os linker
   let (spots,merged) ← places os out free
   let c : Pair := ⟨os,out,spots,copies before chosen out⟩
   let frames := out.sections.toList.zipIdx.foldl (init := ({} : Std.HashSet Nat)) fun m (s,k) => if isFrame s then m.insert k else m
