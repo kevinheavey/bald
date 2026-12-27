@@ -11,12 +11,24 @@ namespace LinkReference.Fresh
 set_option maxRecDepth 8192
 set_option maxHeartbeats 4000000
 
+/-- A bounded field end has the same value in either translation. -/
+private theorem fieldEnd (i w : Std.Usize) (fits : i.val + w.val ≤ Std.Usize.max) :
+    ∃ j, (i + w = ok j ∧ lift (Std.Usize.wrapping_add i w) = ok j) ∧
+      j.val = i.val + w.val := by
+  obtain ⟨j,add,val⟩ := returns (UScalar.add_spec (x := i) (y := w)
+    (by rw [UScalar.max_USize_eq]; exact fits))
+  have sum := UScalar.add_equiv i w
+  rw [add] at sum
+  exact ⟨j, ⟨add, congrArg ok ((UScalar.eq_equiv_bv_eq _ _).mpr sum.2.2.symm)⟩, val⟩
+
 theorem narrow (s : Buffer) (i : Std.Usize) (v : Std.U32)
     (room : i.val + 4 ≤ s.val.length) :
     write32_at_off s i v ⦃ b => b.val.map UScalar.val =
       (s.val.take i.val).map UScalar.val ++ Relr.octets 4 v.val ++
         (s.val.drop (i.val+4)).map UScalar.val ⦄ := by
   unfold write32_at_off
+  obtain ⟨j,add,hj⟩ := fieldEnd i 4#usize (room.trans (Slice.length_ineq s))
+  simp only [add,bind_ok]
   have enough : 4 ≤ s.val.length - i.val := by omega
   step*
   have bytes := octets32 v
@@ -29,6 +41,8 @@ theorem wide (s : Buffer) (i : Std.Usize) (v : Std.U64)
       (s.val.take i.val).map UScalar.val ++ Relr.octets 8 v.val ++
         (s.val.drop (i.val+8)).map UScalar.val ⦄ := by
   unfold write64_at_off
+  obtain ⟨j,add,hj⟩ := fieldEnd i 8#usize (room.trans (Slice.length_ineq s))
+  simp only [add,bind_ok]
   have enough : 8 ≤ s.val.length - i.val := by omega
   step*
   have bytes := Edit.unsigned v
@@ -86,13 +100,17 @@ private theorem guardWidth {w : Std.Usize} {r : Std.U32}
   unfold field_fits
   dsimp only
   split
-  · step as ⟨j,hj⟩
+  · rename_i inside
+    have start : i.val ≤ s.val.length := by simpa using inside
+    have end8 : i.val + 8 ≤ Std.Usize.max := by omega
+    obtain ⟨j,add,hj⟩ := fieldEnd i 8#usize end8
+    simp only [add,bind_ok]
     split
     · simp_all
       omega
     · simp only [found,bind_ok]
-      step as ⟨k,hk⟩
-      simp [hk]
+      obtain ⟨k,advance,hk⟩ := fieldEnd i w (by omega)
+      simp [advance,hk]
   · simp_all
     omega
 
