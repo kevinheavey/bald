@@ -14,7 +14,12 @@ set_option maxHeartbeats 0
 
 theorem renamedParsed : Ideal.objects (stages o1.multiple) MissingPair.files args =
     some [MissingPair.a,b] := by
-  change [("a.o",MissingPair.first),("b.o",LinkShared.second)].mapM parse = _
+  -- Identify the inputs before mapping parse, so conversion need not run the ELF reader.
+  have raw : Ideal.raw (stages o1.multiple) MissingPair.files args =
+      some [("a.o",MissingPair.first),("b.o",LinkShared.second)] := by rfl
+  refine (congrArg (fun xs : Option (List (String × ByteArray)) =>
+    xs >>= List.mapM parse) raw).trans ?_
+  rw [Option.bind_eq_bind,Option.bind_some]
   simp only [List.mapM_cons,parse,MissingPair.read_a,read_b]
   rfl
 
