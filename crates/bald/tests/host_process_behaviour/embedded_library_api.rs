@@ -391,6 +391,28 @@ fn typed_request_preserves_native_inputs_and_uses_the_request_target() {
     }
 }
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn small_static_links_can_alternate_with_explicit_widths_in_one_host() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let Some(input) = object(root, "elf") else { return };
+    let options = LinkOptions::default().with_max_threads(NonZeroUsize::new(2).unwrap());
+    let output = root.join("static");
+    let mut args = arguments(&input, "elf", &output);
+    args.splice(0..0, ["-static".to_owned(), "--gc-sections".to_owned(), "--no-incremental".to_owned()]);
+    let mut explicit = args.clone();
+    explicit.push("--threads=2".to_owned());
+    let link = bald_elf_lib::link::<Vec<String>, String>;
+    run(link, &explicit, &options).unwrap();
+    let expected = std::fs::read(&output).unwrap();
+    for request in [&args, &explicit, &args] {
+        std::fs::remove_file(&output).unwrap();
+        run(link, request, &options).unwrap();
+        assert_eq!(std::fs::read(&output).unwrap(), expected);
+    }
+}
+
 #[test]
 fn all_frontends_support_repetition_concurrency_nested_pools_and_failure_recovery() {
     let directory = tempfile::tempdir().unwrap();

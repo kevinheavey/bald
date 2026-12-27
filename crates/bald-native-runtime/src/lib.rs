@@ -150,12 +150,14 @@ fn run(
     .map_err(invalid_environment)?;
     let automatic =
         parsed.common.inputs.len() == 1 && pool::allows_automatic_route(worker_environment, parsed.common.threads);
-    let tiny = automatic && one_shot && route::small_static_object(&parsed, target, elf);
+    let tiny = automatic && route::small_static_object(&parsed, target, elf);
     let kernel =
         automatic && elf.arch == Some(ElfArch::Amdgpu) && estimate::short_link_bytes(&parsed.common.inputs) < 1 << 20;
     // --verbose preserves GNU ld's file-open order.
-    parsed.common.threads = (tiny || kernel || parsed.elf.linking.verbose).then_some(1).or(parsed.common.threads);
-    bald_execution::set_explicit_workers(parsed.common.threads.or_else(|| worker_environment.threads()));
+    // A small embedded link reuses its private entry worker. Keep this choice local to the call.
+    let fixed = (kernel || parsed.elf.linking.verbose || (one_shot && tiny)).then_some(1);
+    bald_execution::set_explicit_workers(fixed.or(parsed.common.threads).or_else(|| worker_environment.threads()));
+    parsed.common.threads = tiny.then_some(1).or(fixed).or(parsed.common.threads);
     if (parsed.macho.ld64_syntax || parsed.elf.linking.ld_lld || llvm_elf_driver)
         && let Some(error) = parsed.elf.linking.lld_bracket_error.as_ref()
     {
@@ -734,7 +736,7 @@ fn run(
                 primed_sizes: pricing.primed(),
             },
             layout_tuning,
-            defer_pool,
+            defer_pool: defer_pool && (one_shot || !tiny),
             input_estimate,
             automatic_route,
         };
