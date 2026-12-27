@@ -6,6 +6,7 @@ elf-driver link bald_elf_driver::link
 elf-driver fast bald_elf_driver::fast_relink
 elf-driver cached fast_relink::{impl * for *::{closure*}*}::call @cached_elf_relink(par
 elf-driver inner bald_elf_driver::link_inner
+elf-driver innerRetain link_inner::{impl * for *::{closure*}*}::call_once @input_context.retain_executor(pool)
 elf-driver innerRun link_inner::{impl * for *::{closure*}*}::call_mut @link_full(par
 elf-driver innerScope link_inner::{impl * for *::{closure*}*}::call_once @run(par)
 elf-driver staged bald_elf_driver::link_full_two_stage
