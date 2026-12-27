@@ -6996,7 +6996,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-be64"
-version = "11.0.0"
+version = "12.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -7558,7 +7558,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-format"
-version = "5.0.0"
+version = "5.1.0"
 dependencies = [
  "bald-ar",
  "bald-args",
@@ -7964,7 +7964,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-ppc64-opd"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -15855,7 +15855,7 @@ dependencies = [
 
 [[package]]
 name = "bald-native-route"
-version = "17.0.0"
+version = "17.1.0"
 dependencies = [
  "bald-args-common",
  "bald-args-types",
