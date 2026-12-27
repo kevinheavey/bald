@@ -180,6 +180,7 @@ fn pcadd_high<'a>(
 /// A relaxed CALL30/CALL36 lost its high instruction: one word remains.
 fn width(rtype: u32, rebased: bool, removed: bool) -> usize {
     match rtype {
+        R_LARCH_TLS_LE_HI20_R | R_LARCH_TLS_LE_ADD_R if removed => 0,
         R_LARCH_CALL30 | R_LARCH_CALL36 if removed => 4,
         R_LARCH_ADD6 | R_LARCH_SUB6 | R_LARCH_ADD8 | R_LARCH_SUB8 => 1,
         // At least one byte; the decoder checks the rest.
