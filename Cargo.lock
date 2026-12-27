@@ -1418,6 +1418,7 @@ name = "bald-balanced-order-types"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "bald-args-spelling",
  "bald-symbol-pattern",
 ]
 

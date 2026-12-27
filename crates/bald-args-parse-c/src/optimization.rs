@@ -171,8 +171,8 @@ pub fn finish_order(state: &mut bald_args_state::ParseState<'_>) -> Result<()> {
     if macho && balanced.enabled() && common.orders.explicit_call_graph {
         return Err(literal("balanced section ordering is incompatible with --call-graph-profile-sort"));
     }
-    if !macho && !balanced.sections.is_empty() {
-        return Err(literal("--bp-compression-sort-section is only supported for Mach-O"));
+    if !macho && !balanced.sections.is_empty() && common.orders.elf.has_call_graph() {
+        return Err(literal("--bp-compression-sort-section is incompatible with --call-graph-ordering-file"));
     }
     if macho && balanced.startup_compression && !balanced.startup {
         return Err(literal("--bp-compression-sort-startup-functions must be used with --bp-startup-sort=function"));

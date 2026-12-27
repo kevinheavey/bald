@@ -63,6 +63,10 @@ impl Requests {
         });
     }
 
+    pub fn has_call_graph(&self) -> bool {
+        matches!(self.0, Some(OrderFile::CallGraph(_)))
+    }
+
     /// Both LLVM drivers reject a conflict even with profile sorting
     /// disabled. A graph by itself is read only with sorting enabled.
     pub fn take(&mut self, sort: CallGraphProfileSort) -> Option<OrderFile> {

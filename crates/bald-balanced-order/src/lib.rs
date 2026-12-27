@@ -46,7 +46,10 @@ pub fn order(par: &Par, input: Input<'_, '_>) -> Result<Vec<InputSectionId>> {
             if !placement::movable(file, section.index(), &input.outsecs[out]) {
                 continue;
             }
-            sections.add(id, header.sh_flags & SHF_EXECINSTR != 0, header.sh_size, None);
+            // Match the input name before scripts or built-in rules combine
+            // sections such as .text.hot and .text.cold into one output.
+            let group = input.options.group(file.section_name(header));
+            sections.add(id, header.sh_flags & SHF_EXECINSTR != 0, header.sh_size, group);
             if input.options.startup {
                 sections.name(id, file.sym_name(symbol));
             }

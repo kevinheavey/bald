@@ -41,9 +41,9 @@ impl BalancedOrder {
                 .next()
                 .filter(|v| !v.is_empty())
                 .map(|v| {
-                    v.parse::<u32>().map_err(|_| {
-                        anyhow::anyhow!("--bp-compression-sort-section: expected integer for {name}, got '{v}'")
-                    })
+                    bald_args_spelling::numbers::llvm_unsigned(v, 0).and_then(|n| u32::try_from(n).ok()).ok_or_else(
+                        || anyhow::anyhow!("--bp-compression-sort-section: expected integer for {name}, got '{v}'"),
+                    )
                 })
                 .transpose()
         };

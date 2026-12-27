@@ -634,6 +634,16 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
 
 ### Identical code folding and ordering
 
+- Repeat `--bp-compression-sort-section=GLOB[=LAYOUT[=MATCH]]` to group
+  ELF input sections independently for compression. For example,
+  `--bp-compression-sort-section=.rodata.strings.*` matches input names
+  before the linker combines them into `.rodata`. The lowest explicit match
+  priority wins, with ties going to the last flag. Groups follow startup
+  code in increasing layout priority (default zero), then glob order.
+  `--bp-compression-sort` applies to remaining code or data. Linker script
+  boundaries and fixed sections such as `.init` still constrain placement.
+  Combining a section pattern with `--call-graph-ordering-file` is an error.
+
 - ICF keeps 32-bit ARM functions apart when their `.ARM.exidx` entries differ
   or name an `.ARM.extab` record, as it does for `.eh_frame` and LSDAs
   elsewhere. LLD 23 compares only the code, so an exception through the
