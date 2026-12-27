@@ -131,6 +131,18 @@ the matching Clang on the target's `PATH` or pass `--lto-library=PATH`.
 For the `bald-lto-built` tests under a Cargo target runner, set
 `BALD_TEST_LTO_LIBRARY` to the target's libLTO path.
 
+The [cross-build workflow](../.github/workflows/cross-lto.yml) runs Linux
+GNU builds for AArch64, RISC-V 64 and big-endian s390x under QEMU. It also
+builds for x86-64 musl from a glibc host and for ARM64 macOS and Windows
+from x86-64 Rust. Each target runs Full LTO and ThinLTO with the embedded
+helper, an explicit standalone helper and an offline catalog.
+
+On musl, build the linker with dynamic linking so it can load shared LLVM.
+The Alpine example sets `-C target-feature=-crt-static` and
+`-C link-self-contained=no` for the Rust target. Its interpreter path points
+inside the temporary SDK for testing. For deployment, use the musl loader
+and shared libraries installed on the target.
+
 ### Cross-compiling a standalone helper
 
 Run the host's `bald-lto-build` with the target triple of the machine that
