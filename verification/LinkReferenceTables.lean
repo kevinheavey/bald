@@ -190,9 +190,11 @@ theorem tables {b f kind} (ok : readInfoAs 8 kind b = .ok f) : Tables b f := by
       have empty := checked null
       simp only [Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq,Option.any_eq_true] at empty
       exact no_symbols lim.1.1 lim.2 ((Bool.and_eq_true ..).mp condition).2 empty
-    split at more <;> try contradiction
+    split at more
+    case h_2 => cases more
     rename_i st header
-    split at more <;> try contradiction
+    split at more
+    case h_2 => cases more
     rename_i strings found
     obtain ⟨_,checkedTables,more⟩ := bind_read more
     obtain ⟨syms,read,h⟩ := bind_read more

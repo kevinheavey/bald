@@ -17,8 +17,9 @@ theorem count_pos (t : OutputTables) : 0 < t.count := by
 theorem section_count {hs : List SectionHeader} (ok : Present b (t.cellsWithHeaders hs))
     (first : hs[0]? = some t.firstHeader) (start : number b 40 8 = t.shoff)
     (countAt : number b 60 2 = countField t.count) : sectionCount b = t.count := by
-  have size : number b (t.shoff+32) 8 = t.firstHeader.size :=
-    congrArg Section.size (rowWith ok first).1
+  have size : number b (t.shoff+32) 8 = t.firstHeader.size := by
+    simpa only [readSection,SectionHeader.sectionAt,Nat.zero_mul,Nat.add_zero,Nat.add_assoc,
+      Nat.reduceMul,Nat.reduceAdd] using congrArg Section.size (rowWith ok first).1
   have pos := t.count_pos
   by_cases low : t.count < 0xff00 <;>
     simp [sectionCount,countAt,countField,low,start,size,firstHeader] <;> omega
@@ -30,7 +31,9 @@ theorem directory_fields (ok : Present b t.cells)
     sectionCount b = t.count ∧ Objects.sectionNames b = t.count-1 ∧ directoryEncoding b := by
   have zero : t.headers[0]? = some t.firstHeader := rfl
   have got := (row ok zero).1
-  have size : number b (t.shoff+32) 8 = t.firstHeader.size := congrArg Section.size got
+  have size : number b (t.shoff+32) 8 = t.firstHeader.size := by
+    simpa only [readSection,SectionHeader.sectionAt,Nat.zero_mul,Nat.add_zero,Nat.add_assoc,
+      Nat.reduceMul,Nat.reduceAdd] using congrArg Section.size got
   have link : number b (t.shoff+40) 4 = t.firstHeader.link := congrArg Section.link got
   have pos := t.count_pos
   have sizeEq := section_count ok zero start countAt
