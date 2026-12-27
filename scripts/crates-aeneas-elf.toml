@@ -2487,3 +2487,10 @@ modules = { Straight = [], FirstPass = ["identity_reads", "enter_reads", "origin
 "core.sync.atomic.AtomicU64Align8U64.new" = "fun v => ok (v, id)"
 "core.sync.atomic.AtomicU64Align8U64.store" = "fun _ _ _ => ok ()"
 "ShardSymbols.prefetch" = "fun _ _ => ok ()"
+
+[script-gc-roots]
+roots = ["bald_input_types::GlobalId::index", "bald_input_types::FileId::index", "bald_input_types::SymbolId::index", "bald_input_types::SectionId::index", "bald_resolve_types::Resolution", "bald_input_types::ObjectFile::sym_real_section"]
+include = ["bald_resolve_types::_", "bald_input_types::_", "bald_elf_types::_", "bald_elf_abi::_"]
+arbitrary = true
+cases = "DriverAliasStateControls"
+modules = { DriverAliasState = ["ordinary_section"] }
