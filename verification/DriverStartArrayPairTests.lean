@@ -48,17 +48,27 @@ private def c := atFile good.file
 private theorem distinct : ((List.range c.program.atoms.size).map (key c.program)).Nodup := by
   decide +kernel
 
-attribute [local cbv_opaque] good ofLayout
+attribute [local cbv_opaque] good ofLayout bytes
 
 private theorem initOrder : ordered c "init_array" = [1,0] := by decide_cbv
 
-private theorem offsets : x.layout.atoms = #[0x400080,0x400078,0x400088,0x400090] := by decide_cbv
+-- Evaluate Layout.make once for the three constructor blocks.
+private theorem blocks :
+    x.layout.atoms = #[0x400080,0x400078,0x400088,0x400090] ∧
+    x.layout.addr ".init_array" = 0x400078 ∧
+    x.layout.size ".init_array" = 8*(inputs c "init_array").length ∧
+    x.layout.addr ".preinit_array" = 0 ∧
+    x.layout.size ".preinit_array" = 8*(inputs c "preinit_array").length ∧
+    x.layout.addr ".fini_array" = 0x400088 ∧
+    x.layout.size ".fini_array" = 8*(inputs c "fini_array").length := by decide_cbv
 
-private theorem initAddr : x.layout.addr ".init_array" = 0x400078 := by decide_cbv
+private theorem offsets : x.layout.atoms = #[0x400080,0x400078,0x400088,0x400090] := blocks.1
+
+private theorem initAddr : x.layout.addr ".init_array" = 0x400078 := blocks.2.1
 
 private theorem initBlock : Block x c "init_array" := by
   refine ⟨by decide +kernel,by decide +kernel,?_,?_,by decide +kernel,by decide +kernel,?_⟩
-  · decide_cbv
+  · exact blocks.2.2.1
   · change x.layout.addr ".init_array" % 8 = 0
     rw [initAddr]
   · rw [initOrder,offsets]
@@ -73,19 +83,20 @@ private theorem initLayout : Layout c "init_array" 0x400078 := by
   exact h
 
 private theorem arraysPlaced : DriverCtorOrder.Arrays c := by
+  obtain ⟨_,_,_,preAddr,preSize,finiAddr,finiSize⟩ := blocks
   have pre : Block x c "preinit_array" := by
     refine ⟨by decide +kernel,by decide +kernel,?_,?_,by decide +kernel,by decide +kernel,?_⟩
-    · decide_cbv
+    · exact preSize
     · change x.layout.addr ".preinit_array" % 8 = 0
-      decide_cbv
+      rw [preAddr]
     · rw [show ordered c "preinit_array" = [] by decide_cbv]
       simp
   have fini : Block x c "fini_array" := by
     refine ⟨by decide +kernel,by decide +kernel,?_,?_,by decide +kernel,by decide +kernel,?_⟩
-    · decide_cbv
+    · exact finiSize
     · change x.layout.addr ".fini_array" % 8 = 0
-      decide_cbv
-    · have addr : x.layout.addr ("." ++ "fini_array") = 0x400088 := by decide_cbv
+      rw [finiAddr]
+    · have addr : x.layout.addr ("." ++ "fini_array") = 0x400088 := finiAddr
       rw [offsets,addr,show ordered c "fini_array" = [2,3] by decide_cbv]
       decide +kernel
   exact ⟨(pre.layout (p := program) (v := good.view) (b := bytes) rfl rfl distinct
