@@ -386,3 +386,8 @@ modules = { Straight = [], HeaderCount = ["interp_exact", "phdr_exact", "planned
 roots = ["crate::reserve::HeaderRoom::table", "crate::reserve::HeaderRoom::rows", "crate::reserve::HeaderRoom::settled", "crate::reserve::HeaderRoom::advance"]
 cases = "HeaderRoundsCases"
 modules = { Straight = [], HeaderRounds = ["table_exact", "rows_exact", "settled_exact", "advance_exact"] }
+
+[input-origin]
+roots = ["crate::Origin::with_archive_name_len", "crate::Origin::with_rank", "crate::Origin::archive_name_len"]
+cases = "DriverEagerOriginCases"
+modules = { DriverEagerOrigin = ["archive_exact", "rank_exact", "length_exact"] }
