@@ -1899,6 +1899,10 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [DriverBindOrigins](../verification/aeneas/DriverBindOrigins.lean) derives shared binding and strong rows from the stamped GNU inputs and reached walk. [DriverBindNumbering](../verification/aeneas/DriverBindNumberingFresh.lean) follows the serial keyless numbering path through ordered collection and name lookup. [DriverBindRegions](../verification/aeneas/DriverBindRegions.lean) carries that index through rebase to disjoint walk regions. These results retain the successful child calls, key and file ordering, and allocation bounds. The wrapping proof covers scalar numbering, excluding the bitmap rank operations.
 
+[DriverClashJoin](../verification/aeneas/DriverClashJoin.lean) follows a duplicate from the GNU reporter push through ordered drain and the strict bind refusal. If the final check is reached, its permutation contains the same error with the place suffix. Earlier exit still refuses. The proof requires two surviving located strong rows, matched worker views, the reached collection and the strict policy.
+
+[DriverScanPrograms](../verification/aeneas/DriverScanPrograms.lean) constructs ordered jobs from the same direct GNU reader and rules out dynamic slots under the merged binding contract. [DriverScanTargets](../verification/aeneas/DriverScanTargetsPlaced.lean) checks the PC32 range and loaded-reader guard against placed rows. The reader and placement contracts still come from the caller.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
