@@ -9,16 +9,19 @@ table and from what relocations store, and checks there what the statement says:
 - `Did`: a section has the bytes of its input. Nothing changed outside of what went, what came and the tables.
 
 The names and the relocations by name are compared with a link from scratch. The programs also run.
+A static PIE with --no-relax also gets a separate, executable replay with relaxation.
 """
 import argparse
 import bisect
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
+from copy import copy
 import os
 from pathlib import Path
 import random
 import re
 import shutil
+import signal
 import subprocess
 import tempfile
 import traceback
@@ -1027,35 +1030,79 @@ class Program(Session):
         result = subprocess.run([self.work/side/"x"], capture_output=True, timeout=20)
         return result.returncode, result.stdout
 
+    def runtime(self, route, allow_startup_fault=False):
+        warm, cold = self.output("warm"), self.output("cold")
+        need(warm == cold, "different status or stdout after", route, warm, cold)
+        if self.kind == "shared":
+            return None
+        if allow_startup_fault and warm == (-signal.SIGSEGV, b""):
+            return None
+        # Source.write's main always prints at least one result and returns zero.
+        status, stdout = warm
+        need(status == 0 and stdout, "no successful execution after", route, "status", str(status), "stdout", stdout)
+        return stdout
+
+    def initial_output(self, allow_startup_fault=False):
+        route, image = self.link("cold")
+        need(route == "full" and image is not None, "initial cold link failed:", route)
+        return self.runtime("initial link", allow_startup_fault)
+
+    def start(self):
+        self.write(self.clean)
+        route, image = self.link("warm")
+        need(route == "full", "the program does not link:", route)
+        return image
+
+    def step(self, last, before, objects, starts, counts):
+        self.write({n: d for n, d in objects.items() if d != before[n]})
+        (route, warm), (_, cold) = self.link("warm"), self.link("cold")
+        counts[route] += 1
+        need((warm is None) == (cold is None), "only one link succeeds")
+        need(warm is not None, "the edited program does not link")
+        if route == "replace":
+            (self.work/"before").mkdir(exist_ok=True)
+            for name, data in {"x": last, **before}.items():
+                (self.work/"before"/name).write_bytes(data)
+            now = check(last, warm, {**before, **starts}, {**objects, **starts}, cold, self.command)
+            counts["refused headers"] += refused_headers(now.old.sections, now.new.sections)
+            counts[f"re-placed {self.kind}"] += 1
+        return route, warm
+
     def run(self, steps, counts):
         objects = dict(self.clean)
         # The start files read `main`, which a patch can move.
         starts = {Path(w).name: Path(w).read_bytes() for w in self.command if w.endswith("crt1.o")}
-        self.write(objects)
-        route, last = self.link("warm")
-        need(route == "full", "the program does not link:", route)
+        last = self.start()
+        relaxed, startup_fault = None, False
+        if self.kind == "static-pie" and "--no-relax" in self.command:
+            # _start can call an unrelocated GOT entry before main. Establish
+            # this symptom on the unedited pair. Keep checking that history,
+            # and link the very same objects with relaxation in separate caches.
+            initial = self.initial_output(allow_startup_fault=True)
+            startup_fault = initial is None
+            relaxed = copy(self)
+            relaxed.command = [w for w in self.command if w != "--no-relax"]
+            relaxed.work = self.work/"relaxed"
+            for side in ("warm", "cold"):
+                (relaxed.work/side).mkdir(parents=True)
+            other = relaxed.start()
+            live = relaxed.initial_output()
+            need(startup_fault or initial == live, "relaxation changed initial output")
         for _ in range(steps):
             edits = [e for e in (self.source.edit() for _ in range(self.r.choice([1, 1, 1, 2, 3]))) if e]
             if not edits:
                 continue
             self.log += edits
             before, objects = objects, {f"{n}.o": self.compile(n) for n in (f[0] for f in objects)}
-            self.write({n: d for n, d in objects.items() if d != before[n]})
-            (route, warm), (_, cold) = self.link("warm"), self.link("cold")
-            counts[route] += 1
-            need((warm is None) == (cold is None), "only one link succeeds")
-            need(warm is not None, "the edited program does not link")
-            if route == "replace":
-                (self.work/"before").mkdir(exist_ok=True)
-                for name, data in {"x": last, **before}.items():
-                    (self.work/"before"/name).write_bytes(data)
-                now = check(last, warm, {**before, **starts}, {**objects, **starts}, cold, self.command)
-                counts["refused headers"] += refused_headers(now.old.sections, now.new.sections)
-                counts[f"re-placed {self.kind}"] += 1
-            elif route in ("patch", "null") and "--build-id=sha1" not in self.command:
-                pass
-            need(self.output("warm") == self.output("cold"), "the program prints something else after", route)
-            last = warm
+            route, last = self.step(last, before, objects, starts, counts)
+            output = self.runtime(route, startup_fault)
+            if relaxed:
+                replay, other = relaxed.step(other, before, objects, starts, Counter())
+                need(route != "replace" or replay == "replace", "relaxed replacement took route", replay)
+                live = relaxed.runtime("relaxed "+replay)
+                need(output is None or output == live, "relaxation changed output after", route)
+                counts["relaxed "+replay] += 1
+        return relaxed
 
 
 class Mangled(Session):
