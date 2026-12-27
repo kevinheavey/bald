@@ -10,7 +10,7 @@ theorem alignChecked (x p : Std.U64) (h : valid p.val) :
     checked_align_up_pow2 x p ⦃ z =>
       z.map UScalar.val =
         if Mir.up x.val p.val < bound then some (Mir.up x.val p.val) else none ⦄ := by
-  obtain ⟨m,sub,hm⟩ := maskOf p h
+  obtain ⟨m,sub,hm⟩ := maskBoth p h
   have pow : p.val.isPowerOfTwo := by
     rw [← Nat.isPowerOfTwo'_iff]
     simp only [Nat.isPowerOfTwo', decide_eq_true_eq]
@@ -75,7 +75,7 @@ theorem segment (mode : SeparateCode) (prev next : Std.U32) (v f p : Std.U64)
     have both := together eu ew
     cases u <;> cases w <;>
       simp_all [core.option.Try.branch, core.option.FromResidual.from_residual, project]
-  · obtain ⟨m,sub,hm⟩ := maskOf p h
+  · obtain ⟨m,sub,hm⟩ := maskBoth p h
     simp only [core.num.U64.is_multiple_of, UScalar.is_multiple_of, lift, sub, bind_ok]
     split
     · have eq := nonpadding v f p m h hm
