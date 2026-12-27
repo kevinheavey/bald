@@ -26,6 +26,22 @@ theorem wideBit : (1#u8 * 32#u8 : Result Std.U8) = ok 32#u8 := by
   change UScalar.tryMk .U8 (1 * 32) = _
   rfl
 
+/-- The checked product supplies the exact bit vector returned by
+the wrapping instruction. Use both equations for flag computations. -/
+theorem flagProducts {x y z : Std.U8} (h : (x * y : Result Std.U8) = ok z) :
+    (x * y : Result Std.U8) = ok z ∧ Std.U8.wrapping_mul x y = z := by
+  have bits := UScalar.mul_equiv x y
+  change UScalar.mul x y = ok z at h
+  rw [h] at bits
+  exact ⟨h,(UScalar.eq_equiv_bv_eq _ _).mpr bits.2.2.symm⟩
+
+private theorem zeroProducts (x : Std.U8) :
+    (0#u8 * x : Result Std.U8) = ok 0#u8 ∧ Std.U8.wrapping_mul 0#u8 x = 0#u8 := flagProducts (zeroMul x)
+
+private theorem discardBit :
+    (1#u8 * 2#u8 : Result Std.U8) = ok 2#u8 ∧ Std.U8.wrapping_mul 1#u8 2#u8 = 2#u8 :=
+  flagProducts (show (1#u8 * 2#u8 : Result Std.U8) = ok 2#u8 by rfl)
+
 /-- A real input symbol with no backing section cannot have been
 discarded by placement. In particular this holds for SHN_ABS. -/
 theorem noSection {s : Slots.bald_elf_abi.Sym} (read : obj.symbols.val[i.val]? = some s)
@@ -49,12 +65,9 @@ theorem discarded (wide : Bool) (dead : swept c id = true) :
   simp only [global_slot,GlobalId.impl.index,show UScalar.cast .Usize id = index id from rfl,
     bind_ok,div,alloc.vec.Vec.deref,core.slice.Slice.get,Slice.getElem?_Usize_eq,Slice.from_val,
     mask wide c id q val,dead,ite_true, Bool.false_eq_true,ite_false]
-  have mul : (1#u8 * 2#u8 : Result Std.U8) = ok 2#u8 := by
-    change UScalar.tryMk .U8 (1 * 2) = _
-    rfl
   cases wide <;> simp [lift,core.convert.num.FromU8Bool.from,symbol_flags.MERGE,symbol_flags.WIDE_ADDRESS,
-    symbol_flags.DISCARDED,symbol_flags.TLS,zeroMul,SymbolValue.impl.ZERO,SymbolValue.impl.resolved_value,
-    smallLimit,mul]
+    symbol_flags.DISCARDED,symbol_flags.TLS,zeroProducts,SymbolValue.impl.ZERO,SymbolValue.impl.resolved_value,
+    smallLimit,discardBit]
 
 /-- Modes for which no TLS or fragment lookup is needed. A zero-valued
 weak import checks the use-site placement. A zero-valued section
@@ -95,25 +108,22 @@ theorem assign (wide : Bool) {flags : Std.U8} (live : Live c id g v) (plain : ty
   have hit : c.resolution.globals.val[id.val]? = some g := by simpa [index] using live.symbol
   simp [plain,alloc.vec.Vec.index_usize,hit,value live.resolved,lift,
     core.convert.num.FromU8Bool.from, symbol_flags.MERGE, symbol_flags.WIDE_ADDRESS,
-    symbol_flags.DISCARDED,symbol_flags.TLS,zeroMul,smallLimit,wideFlag]
+    symbol_flags.DISCARDED,symbol_flags.TLS,zeroProducts,smallLimit,wideFlag]
   generalize eq : g.def = d at normal ⊢
   cases normal with
   | placed nz =>
     have pos : v.val ≠ 0 := by scalar_tac
-    cases wide <;> simp [pos,zeroMul]
+    cases wide <;> simp [pos,zeroProducts]
     split
-    · simp [wideBit]
-    · simp [zeroMul]
-  | absolute | common | linker => cases wide <;> simp [discarded_global,zeroMul]
+    · simp [flagProducts wideBit]
+    · simp [zeroProducts]
+  | absolute | common | linker => cases wide <;> simp [discarded_global,zeroProducts]
   | winner hit no =>
     simp at hit
     cases wide <;> simp [discarded_global,FileId.impl.index,SymbolId.impl.index,Slice.index_usize,hit,no,
-      zeroMul]
+      zeroProducts]
   | @placedZero _ dropped checked | @weakZero dropped checked =>
-    have mul : (1#u8 * 2#u8 : Result Std.U8) = ok 2#u8 := by
-      change UScalar.tryMk .U8 (1 * 2) = _
-      rfl
-    cases wide <;> cases dropped <;> simp [checked,zeroMul,mul,symbol_flags.UNBOUND_IMPORT] <;> decide
+    cases wide <;> cases dropped <;> simp [checked,zeroProducts,discardBit,symbol_flags.UNBOUND_IMPORT] <;> decide
 
 open Slots.bald_layout_placement
 
