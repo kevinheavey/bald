@@ -14,6 +14,26 @@ theorem outside {size off : Std.U64} (past : size.val ≤ off.val) :
     Array.impl.offset ⟨size,8#usize⟩ off = ok off := by
   rw [Array.impl.offset,ite_eq_left (show off ≥ size from past)]
 
+-- Use the successful checked steps below to identify the wrapping results.
+private theorem bothSub {x y z : Std.U64} (h : x - y = ok z) :
+    x - y = ok z ∧ Std.U64.wrapping_sub x y = z := by
+  have e := UScalar.sub_equiv x y
+  rw [h] at e
+  exact ⟨h,(UScalar.eq_equiv_bv_eq _ _).mpr e.2.2.symm⟩
+
+private theorem bothMul {x y z : Std.U64} (h : x * y = ok z) :
+    x * y = ok z ∧ Std.U64.wrapping_mul x y = z := by
+  have e := UScalar.mul_equiv x y
+  change x.mul y = ok z at h
+  rw [h] at e
+  exact ⟨h,(UScalar.eq_equiv_bv_eq _ _).mpr e.2.2.symm⟩
+
+private theorem bothAdd {x y z : Std.U64} (h : x + y = ok z) :
+    x + y = ok z ∧ Std.U64.wrapping_add x y = z := by
+  have e := UScalar.add_equiv x y
+  rw [h] at e
+  exact ⟨h,(UScalar.eq_equiv_bv_eq _ _).mpr e.2.2.symm⟩
+
 theorem inside {size off : Std.U64} (whole : size.val % 8 = 0) (lt : off.val < size.val) :
     ∃ v, Array.impl.offset ⟨size,8#usize⟩ off = ok v ∧
       v.val = reflect size.val off.val ∧ v.val < size.val ∧
@@ -37,7 +57,7 @@ theorem inside {size off : Std.U64} (whole : size.val % 8 = 0) (lt : off.val < s
       apply UScalar.eq_of_val_eq
       scalar_tac
     simp only [Array.impl.offset,ite_eq_right (show ¬ off ≥ size from Nat.not_le_of_gt lt),
-      cast,lift,bind_ok,sub,div,mul,diff,rem,add]
+      cast,lift,bind_ok,bothSub sub,div,bothMul mul,bothSub diff,rem,bothAdd add]
   · unfold reflect
     omega
 
