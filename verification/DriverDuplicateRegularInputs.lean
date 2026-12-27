@@ -24,8 +24,12 @@ abbrev inv := Invocation.driver "ld.bfd"
 open SystemExample (jobOf st opt)
 computed parsed : ResultOf Command.State := (inv.interpret args : Snapshot _).run files
 computed j1 : Command.Job := jobOf parsed
-computed src : ScriptSource.State := st ((j1.read : Snapshot _).run files)
-theorem sources : go j1.read files = .ok (src,none) := by rw [go_is]; kernel_rfl
+-- The strict command opens the same paths with the same search directories.
+-- Check that fact on this disk once, then project the source state.
+noncomputable abbrev src : ScriptSource.State := SystemExample.src
+private theorem read_src : (j1.read : Snapshot _).run files = .ok (src,none) := by kernel_rfl
+theorem src_is : st ((j1.read : Snapshot _).run files) = src := congrArg st read_src
+theorem sources : go j1.read files = .ok (src,none) := (go_is _ _).trans read_src
 theorem target : go (System.target src) files = .ok .x86 := by rw [go_is]; kernel_rfl
 computed o1 : SystemLink.Options := opt ((System.settings (System.yielding j1) .x86 none : Snapshot _).run files)
 theorem setting : go (System.settings (System.yielding j1) .x86 none) files = .ok o1 := by rw [go_is]; kernel_rfl
@@ -50,18 +54,22 @@ theorem hands : HandsFor inv files args j1 := by
     (.inr (by rw [job_]; kernel_rfl))
 
 noncomputable def inputs : List SystemLink.Input := [.object a,.object b]
+-- Rewrite the reader while the filename and bytes are still variables.
+private theorem edited {name : String} {bytes : ByteArray} {x : SystemLink.ObjectFile}
+    (read : SystemLink.ObjectFile.read name bytes = .ok x) :
+    SystemLink.Finish.edit j1.finish o1 name false bytes =
+      .ok {SystemLink.Finish.slim j1.finish (SystemLink.Finish.bound j1.finish
+        (SystemLink.Resolved.plain o1 x)) with withheld := false} := by
+  unfold SystemLink.Finish.edit
+  rw [show j1.finish.wrap.isEmpty = true from by kernel_rfl,show j1.finish.exports = none from by kernel_rfl]
+  simp only [ite_true,Option.isNone_none]
+  change (_ <$> _ <$> _ <$> _ <$> SystemLink.ObjectFile.read name bytes) = _
+  rw [read]; rfl
+
 theorem edit_a : SystemLink.Finish.edit j1.finish o1 "a.o" false first = .ok a := by
-  unfold SystemLink.Finish.edit
-  rw [show j1.finish.wrap.isEmpty = true from by kernel_rfl,show j1.finish.exports = none from by kernel_rfl]
-  simp only [ite_true,Option.isNone_none]
-  change (_ <$> _ <$> _ <$> _ <$> SystemLink.ObjectFile.read "a.o" first) = _
-  rw [read_a]; kernel_rfl
+  rw [edited read_a]; kernel_rfl
 theorem edit_b : SystemLink.Finish.edit j1.finish o1 "b.o" false second = .ok b := by
-  unfold SystemLink.Finish.edit
-  rw [show j1.finish.wrap.isEmpty = true from by kernel_rfl,show j1.finish.exports = none from by kernel_rfl]
-  simp only [ite_true,Option.isNone_none]
-  change (_ <$> _ <$> _ <$> _ <$> SystemLink.ObjectFile.read "b.o" second) = _
-  rw [read_b]; kernel_rfl
+  rw [edited read_b]; kernel_rfl
 noncomputable def flag (i : Nat) : ScriptSource.Flags := (((ScriptSource.filesOf src.files)[i]?).map Prod.snd).getD {}
 theorem named : src.files = [.file "a.o" (flag 0),.file "b.o" (flag 1)] := by kernel_rfl
 theorem disk_a : go (Disk.read "a.o") files = .ok first := by rw [go_is]; kernel_rfl
