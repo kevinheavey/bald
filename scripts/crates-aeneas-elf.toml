@@ -2487,3 +2487,12 @@ modules = { Straight = [], FirstPass = ["identity_reads", "enter_reads", "origin
 "core.sync.atomic.AtomicU64Align8U64.new" = "fun v => ok (v, id)"
 "core.sync.atomic.AtomicU64Align8U64.store" = "fun _ _ _ => ok ()"
 "ShardSymbols.prefetch" = "fun _ _ => ok ()"
+
+# Functional inputs of DriverReservedStateTrace's ULLBC projection and
+# the identity test inside the AArch64 scan.
+[elf-reserved-symbols]
+roots = ["crate::dynamic::is_null", "bald_input_types::ObjectFile", "bald_elf_types::EM_X86_64", "bald_elf_types::EM_AARCH64"]
+include = ["bald_elf_types::_", "bald_elf_abi::_", "bald_input_types::_", "bald_id::_", "bald_resolve_types::_"]
+arbitrary = true
+cases = "DriverReservedStateCases"
+modules = { DriverReservedState = ["first_x86", "arm_machine", "self_not_null"] }
