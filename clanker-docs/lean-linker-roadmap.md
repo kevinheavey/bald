@@ -1879,6 +1879,8 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [DriverProductionRetry](../verification/aeneas/DriverProductionRetry.lean) derives first-round termination for an ordinary scriptless static GNU PC32 route under the scan, GOT and absent RELR conditions. The joined result uses low allocated sections and no unwind header. The caller projections and returned address remain assumptions.
 
+[DriverEagerOrigin](../verification/aeneas/DriverEagerOrigin.lean) checks the archive-length and rank setters. [The direct bridge](../verification/aeneas/DriverEagerOriginDirect.lean) relates a fresh eager parser result to a zero archive length and the indexed rank, preserving the native bit and extraction order. The MIR projection checks both arithmetic modes. Successful parser, key and storage conditions remain premises.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)

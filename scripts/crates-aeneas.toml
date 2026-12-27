@@ -393,3 +393,8 @@ include = ["bald_input_types::_", "bald_resolve_types::_", "bald_resolve_binding
 arbitrary = true
 cases = "DriverReportExtractCases"
 modules = { DriverReportExtract = ["ordinary_clear", "distinct", "strict_gnu"], DriverReportExtractSample = [], DriverReportExtractWitness = ["reached"], DriverReportExtractGuards = ["just_exact", "absolute_exact", "gnu_push"] }
+
+[input-origin]
+roots = ["crate::Origin::with_archive_name_len", "crate::Origin::with_rank", "crate::Origin::archive_name_len"]
+cases = "DriverEagerOriginCases"
+modules = { DriverEagerOrigin = ["archive_exact", "rank_exact", "length_exact"] }
