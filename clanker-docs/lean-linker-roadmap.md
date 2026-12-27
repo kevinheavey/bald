@@ -1867,6 +1867,10 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [DriverResolvedStrong](../verification/aeneas/DriverResolvedStrong.lean) recovers direct strong providers from reached shard walks. [DriverProductionEligibility](../verification/aeneas/DriverProductionEligibility.lean) checks the closed ordinary binding premise, including unused declarations. [DriverProductionDuplicate](../verification/aeneas/DriverProductionDuplicate.lean) traces strict collisions to a conditional bind refusal. [DriverProductionRefusal](../verification/aeneas/DriverProductionRefusal.lean) connects the serial PC32 diagnosis to the reached guard. These require corresponding stage calls, table projections and ordered collection.
 
+[DriverReportExtract](../verification/aeneas/DriverReportExtract.lean) checks the shared Clashes implementation. The ordinary strict GNU case appends a duplicate error under row, metadata, string and vector room conditions. Its shared catalog projection is separate from the ELF shard walk.
+
+[DriverInputGroups](../verification/aeneas/DriverInputGroups.lean) connects direct GNU group control to indexed ranks and scheduler coverage. [DriverDirectOrigins](../verification/aeneas/DriverDirectOrigins.lean) establishes the initial parser origin before the supplied rank. [DriverProductionNames](../verification/aeneas/DriverProductionNames.lean) checks exact spelling through numbering for the selected observations. The borrowed inputs, foreign lookups, scan callbacks, successful join and outer origin assignments remain premises.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)

@@ -325,3 +325,7 @@ MovedRoute	input-patch-relocs	src/lib.rs	if !bald_elf_incr_route::equivalent(	if
 MovedOverlap	input-patch-relocs	src/lib.rs	u64::from(t.new_offset)	u64::from(t.old_offset)	some none	some (some (some ([(0, 0, 4), (8, 2, 4)], [])))	MovedFields	plan_exact
 MovedType	input-patch-relocs	src/lib.rs	R_X86_64_PC64 => PatchReloc::Pc(ScalarWidth::B8)	R_X86_64_PC64 => PatchReloc::Pc(ScalarWidth::B4)	some (some (some ([(4, 8, 8)], [])))	some (some (some ([(4, 8, 4)], [])))	MovedFields	x86_64_needs
 MovedUnknown	input-patch-relocs	src/lib.rs	section.arch.is_aarch64().then_some(None)	(!section.arch.is_aarch64()).then_some(None)	some none	some (some none)	MovedFields	plan_exact
+ReportKind	resolve-walk	src/region.rs	let kind = bald_args_diagnostics::ResolveErrorKind::Duplicate;	let kind = bald_args_diagnostics::ResolveErrorKind::Other;	some [1,0,1,1,2]	some [0,0,1,1,2]	DriverReportExtract	strict_gnu
+ReportPlaces	resolve-walk	src/region.rs	self.places.push(DefinedTwice { previous, file, symbol });	self.places.push(DefinedTwice { previous, file, symbol: file });	some [1,0,1,1,2]	some [1,0,1,1,1]	DriverReportExtract	strict_gnu
+ReportOrdinary	resolve-walk	src/lib.rs	previous.is_abs() && symbol.is_abs()	(previous.is_abs() == symbol.is_abs())	some [1,0,1,1,2]	some []	DriverReportExtract	distinct
+ReportRight	resolve-walk	src/region.rs	|| just_section(obj, symbol)	|| just_section(obj, symbol) && lld_duplicates	some []	some [1,0,1,1,2]	DriverReportExtractGuards	gnu_push
