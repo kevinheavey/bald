@@ -466,7 +466,7 @@ theorem sysv_searchable (k : Mappable moves b) (r : Reads b v) {p : Nat} {t : Ta
     refine ⟨⟨off,at_2⟩,?_⟩
     unfold numberAt at zero ⊢
     rw [range_stored k r at_2 (i := 4*(2+num b (stored b p) 4+0)) (.inl (by unfold numberAt at *; omega)),← zero]
-    congr 1; omega
+    exact congrArg (num b · 4) (by omega)
   obtain ⟨⟨off,front⟩,null⟩ := extent
   have size : t.heads.size = numberAt b p 4 := by rw [g.heads]; simp
   have from_ : ∀ j < numberAt b p 4, ∃ rows, t.walk t.chains.size (numberAt b (p+4*(2+j)) 4) = some rows ∧ t.path j = some rows := by
