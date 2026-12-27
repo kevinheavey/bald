@@ -47,6 +47,13 @@ theorem plain (name use : String) : Plain (obj name use) := by
   refine ⟨by rfl,fun n => ?_⟩
   simp [firstRef,strongRef,obj]
 
+-- Reduce the large section indices after eliminating the symbol projections.
+private theorem absolute_flags (s : Symbol) (ext : s.extended = false) (place : s.place = 0xfff1) :
+    s.common = false ∧ s.absolute = true := by
+  unfold Symbol.common Symbol.absolute
+  rw [ext,place]
+  decide +kernel
+
 theorem same (name use : String) (a : name.splitOn "@" = [name]) (b : use.splitOn "@" = [use]) :
     SameObject (obj name use) (file name use) := by
   refine ⟨rfl,?_,rfl,?_,rfl,?_,?_,?_,⟨rfl,?_⟩,?_⟩
@@ -56,7 +63,8 @@ theorem same (name use : String) (a : name.splitOn "@" = [name]) (b : use.splitO
     change i < 3 at lt
     have : i = 1 ∨ i = 2 := by omega
     rcases this with rfl | rfl <;> simp [obj] at at_ <;> subst s
-    · exact ⟨rfl,rfl,rfl,rfl,.inr (.inr (.inl ⟨rfl,by change 0xfff1 ≠ 0; decide,rfl,rfl⟩))⟩
+    · refine ⟨rfl,rfl,rfl,rfl,.inr (.inr (.inl ⟨rfl,by change 0xfff1 ≠ 0; decide,?_⟩))⟩
+      exact absolute_flags _ rfl rfl
     · exact ⟨rfl,rfl,rfl,rfl,.inl ⟨rfl,rfl,rfl,rfl⟩⟩
   · intro i hi
     change i < 3 at hi
@@ -83,21 +91,33 @@ private theorem member (n u : String) (a : n.splitOn "@" = [n]) (b : u.splitOn "
     File (obj n u,false) (.object (file n u) false ((file n u).summary {})) :=
   file_of_fits ⟨_,rfl,⟨same n u a b,rfl⟩⟩ (plain n u)
 
+-- Use the order checked by late for both the count and the two file tags.
+private theorem paths {x : Inputs} {c : SystemLink.Choosing}
+    (order : (x.toList.map fun o => o.symbols[1]!.name) = [ascii "e",ascii "a"])
+    (size : c.files.size = x.size) (each : ∀ i < x.size, Labelled x[i]! c.files[i]!) :
+    c.files.size = 2 ∧ ascii c.files[0]!.path = ascii "e" ∧ ascii c.files[1]!.path = ascii "a" := by
+  obtain ⟨xs⟩ := x
+  simp only [List.map_eq_cons_iff,List.map_eq_nil_iff] at order
+  obtain ⟨a,_,rfl,ha,b,_,rfl,hb,rfl⟩ := order
+  exact ⟨size,(each 0 (by change 0 < 2; decide)).tag.symm.trans ha,
+    (each 1 (by change 1 < 2; decide)).tag.symm.trans hb⟩
+
 /-- Instantiate the search theorem with an actual cycle and a skipped member.
 The executable guard above also checks that this invocation succeeds. -/
 theorem cycle {out : SystemLink.Resolved × Option SystemLink.Scripted.Source} (ok : run req [archive] = .ok out) :
     ∃ c, out = req.finish (req.collect c) ∧ c.files.size = 2 ∧
       ascii c.files[0]!.path = ascii "e" ∧ ascii c.files[1]!.path = ascii "a" := by
-  have ea := member "e" "a" (by cbv) (by cbv)
-  have ba := member "b" "a" (by cbv) (by cbv)
-  have ae := member "a" "e" (by cbv) (by cbv)
+  have a : "a".splitOn "@" = ["a"] := by cbv
+  have b : "b".splitOn "@" = ["b"] := by cbv
+  have e : "e".splitOn "@" = ["e"] := by cbv
+  have ea := member "e" "a" e a
+  have ba := member "b" "a" b a
+  have ae := member "a" "e" a e
   obtain ⟨c,_,_,_,done,_,size,each⟩ := reference_selects (r := req) (xs := [archive]) (a := []) (late := ["e"]) (extra := [])
     (by simp [archive,flatten]) rfl (by simp [req]) rfl (by simp)
     (ms := [(obj "a" "e",false),(obj "b" "a",false),(obj "e" "a",false)])
     (by exact .cons ae (.cons ba (.cons ea .nil))) ok
-  refine ⟨c,done,size.trans (by decide +kernel),?_,?_⟩
-  · exact Eq.trans (each 0 (by decide +kernel)).tag.symm (by decide +kernel)
-  · exact Eq.trans (each 1 (by decide +kernel)).tag.symm (by decide +kernel)
+  exact ⟨c,done,paths (c := c) late size each⟩
 
 #print axioms cycle
 end Short.Ahead.Examples
