@@ -313,7 +313,6 @@ def project(mir, checked):
     cap = "n + n / 64 + 4096"
     if not checked:
         cap = "((n + n / 64) % 2^64 + 4096) % 2^64"
-    add = "LinkReference.Keys.add h" if checked else "lift,LinkReference.Keys.wrap h"
     room = "omega" if checked else ("rw [Nat.mod_eq_of_lt (show n + n / 64 < 2^64 by omega), "
                                       "Nat.mod_eq_of_lt (by omega)]\n  omega")
     return """import LinkKeyBases
@@ -360,7 +359,7 @@ def entryCall (b : Std.U32) (e : ShardEntry) : Option ShardEntry :=
 theorem addEntry (e : ShardEntry) (b id : Std.U32)
     (h : e.global_index.val + b.val = id.val) :
     ShardEntry.impl.rebase e b = ok {e with global_index := id} := by
-  simp [ShardEntry.impl.rebase,ADDENTRY]
+  simp [ShardEntry.impl.rebase, bothLiftAdd (LinkReference.Keys.add h)]
 
 theorem roomFor {n : Nat} (fit : n < 2^32) : n ≤ reserve n := by
   unfold reserve
@@ -390,7 +389,7 @@ def resolveMid {G : Type} (ns : Slice Row) (ranges : List Nat) (enabled : Bool)
   pure ⟨count,bs,keys,calls⟩
 
 end DriverBindRegions
-""".replace("SHARDS", n).replace("SPACE", cap).replace("ZERO", zero).replace("ADDENTRY", add).replace("ROOM", room)
+""".replace("SHARDS", n).replace("SPACE", cap).replace("ZERO", zero).replace("ROOM", room)
 
 
 def controls(mir, checked):
@@ -402,6 +401,14 @@ def controls(mir, checked):
     r = p.locals
     branch = re.findall(r"switchInt\(copy " + r["serial"] + r"\) -> \[0: bb(\d+), otherwise: bb(\d+)\]", body)
     check(len(branch) == 2, "serial branch sites")
+    # The capacity calculation distinguishes checked additions from wrapping ones.
+    other, _ = start(mir)
+    try:
+        arrays(other, not checked)
+    except ValueError:
+        print("opposite overflow profile rejected")
+    else:
+        raise ValueError("accepted capacity calculation from the opposite profile")
     changes = []
     for a, b in branch:
         changes.append((body, f"0: bb{a}, otherwise: bb{b}", f"0: bb{b}, otherwise: bb{a}"))
@@ -435,62 +442,6 @@ def controls(mir, checked):
     init = f"from_elem::<u32>(const 0_u32, move {r['len']})"
     check(body.count(init) == 1, "stale section initializer")
     return project(mir.replace(body, body.replace(init, init.replace("0_u32", "1_u32"))), checked)
-
-
-def scalar_prefix(src, out):
-    """Prove the wrapping prefix increment and rebase using the Charon output.
-    The shared checked proofs also import unrelated bitmap rank computations.
-    Select only their scalar prerequisites for this slice.
-    """
-    def proof(module, declaration):
-        text = (src / (module + ".lean")).read_text()
-        i = text.index("\n" + declaration + " ") + 1
-        return text[i:text.index("\n\n", i)] + "\n\n"
-
-    scalar = """import KeyNumbers
-
-open Aeneas Aeneas.Std Result KeyNumbers
-open KeyNumbers.bald_resolve_shard_state KeyNumbers.bald_input_types
-namespace LinkReference.Keys
-
-"""
-    for module, declarations in [
-        ("LinkKeyRank", ["theorem returned"]),
-        ("LinkKeyNumbering", ["def narrow", "theorem narrow_val", "theorem following"]),
-        ("LinkKeyRebase", ["def rebase", "theorem add"]),
-    ]:
-        for declaration in declarations:
-            scalar += proof(module, declaration)
-    scalar += """abbrev Bases := Slice Std.U32
-
-theorem wrap {x y id : Std.U32} (eq : x.val + y.val = id.val) :
-    Std.U32.wrapping_add x y = id := by
-  apply UScalar.eq_of_val_eq
-  rw [Std.U32.wrapping_add_val_eq, eq]
-  exact Nat.mod_eq_of_lt (by rw [UScalar.size_def]; scalar_tac)
-
-theorem rebased {base n id : Std.U32} (eq : base.val + n.val = id.val) :
-    rebase n base = ok id := by
-  simp [rebase,ShardGlobalId.impl.from_u32,ShardGlobalId.impl.rebase,
-    GlobalId.impl.from_u32,GlobalId.impl.get,lift,wrap eq]
-
-end LinkReference.Keys
-"""
-    (out / "DriverBindRegionsScalar.lean").write_text(scalar)
-    prefix = (src / 'LinkKeyPrefix.lean').read_text()
-    anchor = "  have lt : i < Slice.len ns"
-    check(prefix.count(anchor) == 1, "missing increment proof input")
-    prefix = prefix.replace("import LinkKeyNumbering", "import DriverBindRegionsScalar")
-    prefix = prefix.replace(anchor, """  have inc : Std.Usize.wrapping_add i 1#usize = j := by
-    obtain ⟨z,step,val⟩ := following i (inside.trans_le ns.property)
-    rw [inc,Result.ok.injEq] at step
-    cases step
-    apply UScalar.eq_of_val_eq
-    rw [Std.Usize.wrapping_add_val_eq, show (1#usize : Std.Usize).val = 1 from rfl, ← val]
-    exact Nat.mod_eq_of_lt (by rw [UScalar.size_def]; scalar_tac)
-""" + anchor)
-    (out / 'LinkKeyPrefix.lean').write_text(prefix)
-    (out / 'LinkKeyBases.lean').write_bytes((src / 'LinkKeyBases.lean').read_bytes())
 
 
 def audit(log):
@@ -528,5 +479,3 @@ if __name__ == "__main__":
         (out / source).write_text(project(mir, checked))
         (out / "mutation").mkdir()
         (out / "mutation" / source).write_text(controls(mir, checked))
-        if not checked:
-            scalar_prefix(ROOT / "verification/aeneas", out)
