@@ -90,15 +90,15 @@ fn a34_relax_01_align_padding_under_subalign() {
 #[test]
 fn align_padding_under_a_wide_subalign_below_the_input_alignment() {
     let dir = &scratch_dir();
-    for (arch, triple) in [("rv", "riscv64"), ("la", "loongarch64")] {
-        let object = assemble(
-            dir,
-            triple,
-            "+relax",
-            arch,
-            ".section .text.a,\"ax\",@progbits\n.globl _start\n_start: nop\n.p2align 7\n.globl f\nf: nop\n\
-             .p2align 7\n.section .text.b,\"ax\",@progbits\nnop\n.p2align 7\n.globl g\ng: ret\n",
+    for (arch, triple, reloc) in [("rv", "riscv64", "R_RISCV_ALIGN"), ("la", "loongarch64", "R_LARCH_ALIGN")] {
+        // LLVM 23 can omit ALIGN in NOP-only code. Emit it ourselves and disable
+        // automatic records so LLVM 19 doesn't duplicate them. Each NOP leaves 124 bytes to pad.
+        let pad = format!(".reloc ., {reloc}, 124\n.p2align 7");
+        let source = format!(
+            ".section .text.a,\"ax\",@progbits\n.globl _start\n_start: nop\n{pad}\n.globl f\nf: nop\n{pad}\n\
+             .section .text.b,\"ax\",@progbits\nnop\n{pad}\n.globl g\ng: ret\n"
         );
+        let object = assemble(dir, triple, "-relax", arch, &source);
         for (start, subalign) in [(0x10140, "64"), (0x101c0, "64"), (0x10010, "16"), (0x10008, "8"), (0x10040, "wide")]
         {
             let case = format!("{arch}-{start:x}-{subalign}");
@@ -650,7 +650,8 @@ fn riscv_gp_leaves_offsets_into_merged_sections_alone() {
 #[test]
 fn riscv_lld_relative_word_to_an_undefined_weak_function_is_null() {
     let dir = &scratch_dir();
-    let source = ".globl _start\n.weak w\n_start: ret\n.data\n.word w@plt - .\n.word w@plt - . + 8\n";
+    let source = ".globl _start\n.weak w\n_start: ret\n.data\n\
+                  .reloc ., R_RISCV_PLT32, w\n.word 0\n.reloc ., R_RISCV_PLT32, w+8\n.word 0\n";
     let object = assemble(dir, "riscv64", "", "weak-word", source);
     for data in ["0x20000", "0x100001000"] {
         let text = if data == "0x20000" { "0x10000" } else { "0x100000000" };
