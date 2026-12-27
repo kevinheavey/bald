@@ -807,8 +807,63 @@ def symbols(data, name):
     return [i for i, at in enumerate(ats) if data[at:data.index(0, at)] == name.encode()]
 
 
+def stack_markers(check, where):
+    """GNU ld -r with a stack marker directly after .text or after its RELA table."""
+    style = check.style("gnu")
+    for flags, code in (("", ""), ("x", ".quad other")):
+        obj = assembled(where, "stack", f"""
+.text
+.globl entry
+entry: .space 5
+{code}
+.section .note.GNU-stack,"{flags}",@progbits
+""")
+        # Leave the same section order on both sides of binutils 2.44.
+        run("objcopy", "-R", ".data", "-R", ".bss", obj)
+        args = ["-r", obj]
+        path = where/"stack.out"
+        data = link(check, "gnu", path, *args)
+        check(path, args, style)
+        text = section(data, ".text")
+        mark = section(data, ".note.GNU-stack")
+        end, at = text[5], mark[10]
+        require(mark[3] in (0, end) and mark[2] == (4 if flags else 0), mark)
+        # Require both legitimate placements even with only one ld installed.
+        for address in (0, end):
+            path.write_bytes(written(data, at+16, "<Q", address))
+            check(path, args, style)
+
+        placed = path.read_bytes()
+
+        def bad(pos, form, value, wrong="section headers"):
+            check.damaged(written(placed, pos, form, value), args, style, wrong=wrong)
+
+        for address in (end-1, end+1, text[4]+end):
+            bad(at+16, "<Q", address)
+        # Only the immediately preceding read-only allocation can supply
+        # the address. Changing that section must not move the marker.
+        bad(text[10]+16, "<Q", end)
+        bad(text[10]+32, "<Q", end-1)
+        for other in (4, 7):
+            bad(text[10]+8, "<Q", other)
+        bad(at+8, "<Q", mark[2] ^ 4, "stack note")
+        bad(at+40, "<I", 1, "unsupported section link")
+        for offset, form, value in ((4, "<I", 7), (8, "<Q", 2), (32, "<Q", 1),
+                                    (44, "<I", 1), (48, "<Q", 2), (56, "<Q", 1)):
+            bad(at+offset, form, value)
+        for who in ("bald", "lld"):
+            check.damaged(placed, args, check.style(who), wrong="section headers")
+        if code:
+            rela = section(placed, ".rela.text")
+            bad(rela[10]+8, "<Q", 0)
+            bad(rela[10]+16, "<Q", end)
+            bad(rela[10]+44, "<I", 0, "relocation")
+            bad(rela[4]+16, "<q", 1, "relocations")
+
+
 def objects(check, where):
     """What `-r` writes, and changes that a final link would carry on without a word."""
+    stack_markers(check, where)
     a, b = assembled(where, "a", FIRST), assembled(where, "b", SECOND)
     argv = ["-r", a, b]
     (where/"bin").mkdir()
@@ -840,7 +895,7 @@ def objects(check, where):
             data[text[1][0]:text[1][0]+24], data[text[0][0]:text[0][0]+24]
         good(bytes(changed))
         one, two = symbols(data, "helper")[0], symbols(data, "source")[0]
-        table = span(data, ".symtab")[0]
+        table, table_end = span(data, ".symtab")
         changed = bytearray(data)
         changed[table+24*one:table+24*one+24], changed[table+24*two:table+24*two+24] = \
             data[table+24*two:table+24*two+24], data[table+24*one:table+24*one+24]
@@ -887,14 +942,24 @@ def objects(check, where):
             bad(written(data, table+24*n+6, "<H", winner), "symbol table")
         # Bytes everywhere. The alignments 0 and 1 mean the same, and so do all
         # places of an empty section. A section symbol can have its section's name.
-        spare = {p for p in range(table, span(data, ".symtab")[1]) if (p-table) % 24 < 4 and data[p-(p-table) % 24+4] == 3}
+        spare = {p for p in range(table, table_end) if (p-table) % 24 < 4 and data[p-(p-table) % 24+4] == 3}
         for r in rows(data):
             spare.update((r[10]+48,) if r[8] < 2 else ())
             spare.update(range(r[10]+24, r[10]+32) if r[1] == 8 or r[5] == 0 else ())
         places = [p for p in range(turn, len(data), 5) if p not in spare]
 
+        # With the 2.44 stack marker layout the scan can hit st_name=1
+        # of an STT_FILE. Clearing it is legal. Change it to a nonempty
+        # suffix of the filename to test actual damage at the same byte.
+        files = {p for p in range(table, table_end, 24) if struct.unpack_from("<IB", data, p) == (1, 4)}
+        copies = []
+        for p in places:
+            if p in files:
+                good(flipped(data, p))
+                copies.append((p, flipped(data, p, 2), "no input has the file name"))
+            else:
+                copies.append((p, flipped(data, p), ""))
         (where/"same.o").write_bytes(data)
-        copies = [(p, flipped(data, p), "") for p in places]
         missed = check.missed(where/"same.o", copies, [*flavor, *argv], style)
         require(not missed, (who, missed))
         # An archive in front of its user, and a member that changed after the link.
