@@ -104,32 +104,95 @@ struct Ppc32 {
     dynamic_weak: bool,
 }
 
-/// The GOT immediate is two bytes into the first instruction. Only relax
-/// it with the same symbol's marker on the following instruction. A GD
-/// branch relocation can precede its marker at the same offset.
-pub fn tls_pair(relas: &Relocations<'_>, index: usize) -> bool {
+/// Return the marker authorizing this producer, use or resolver branch.
+/// Read the original section in both phases: application may already have
+/// rewritten another access scheduled between the two instructions.
+pub fn tls_pair(relas: &Relocations<'_>, index: usize, bytes: &[u8]) -> Option<Rela> {
     let r = relas.at(index);
+    let branch = matches!(r.rtype(), R_PPC_REL24 | R_PPC_PLTREL24);
+    let r = if branch { gd_marker(relas, index)? } else { r };
     let (producer, marker) = match r.rtype() {
         R_PPC_GOT_TLSGD16 | R_PPC_TLSGD => (R_PPC_GOT_TLSGD16, R_PPC_TLSGD),
         R_PPC_GOT_TPREL16 | R_PPC_TLS => (R_PPC_GOT_TPREL16, R_PPC_TLS),
-        _ => return false,
+        _ => return None,
     };
+    let word = |offset: usize| Some(u32::from_be_bytes(bytes.get(offset..)?.first_chunk().copied()?));
+    let rt = |insn: u32| (insn >> 21) & 31;
+    let ra = |insn: u32| (insn >> 16) & 31;
     let first = r.rtype() == producer;
-    let at = if first { r.r_offset.wrapping_add(2) } else { r.r_offset };
-    let neighbor = |i| {
-        let other = relas.at(i);
-        let branch =
-            marker == R_PPC_TLSGD && other.r_offset == at && matches!(other.rtype(), R_PPC_REL24 | R_PPC_PLTREL24);
-        (other.rtype() != R_PPC_NONE && !branch).then_some(other)
+    let gd = marker == R_PPC_TLSGD;
+    if r.r_offset & 3 != if first { 2 } else { 0 } {
+        return None;
+    }
+    let at = r.r_offset as usize & !3;
+    let reg = if gd {
+        3
+    } else if first {
+        rt(word(at)?)
+    } else {
+        ra(word(at)?)
     };
-    let other = if first { (index + 1..relas.len()).find_map(neighbor) } else { (0..index).rev().find_map(neighbor) };
-    other.is_some_and(|other| {
-        let (high, low) = if first { (r, other) } else { (other, r) };
-        high.rtype() == producer
-            && low.rtype() == marker
-            && high.sym() == low.sym()
-            && high.r_offset.checked_add(2) == Some(low.r_offset)
-    })
+
+    // Walk in either direction to the first possible use/definition.
+    // Cross only known instructions that neither read nor write this register.
+    let mut peer = at;
+    loop {
+        peer = if first { peer.checked_add(4)? } else { peer.checked_sub(4)? };
+        let insn = word(peer)?;
+        let independent = match insn >> 26 {
+            32 | 36 => rt(insn) != reg && ra(insn) != reg, // lwz, stw
+            31 if insn & 0xffff == 0x1214 => rt(insn) != reg && ra(insn) != reg, // add ..., ..., r2
+            _ => insn == 0x6000_0000,                      // nop
+        };
+        if !independent {
+            break;
+        }
+    }
+    let (high, low) = if first { (at, peer) } else { (peer, at) };
+    let load = word(high)?;
+
+    if gd {
+        if load >> 26 != 14 || rt(load) != 3 {
+            return None;
+        }
+    } else if load >> 26 != 32 || rt(load) != ra(word(low)?) || matches!(reg, 0 | 2) {
+        return None;
+    }
+    let offset = if first { low } else { high + 2 } as u64;
+    let kind = if first { marker } else { producer };
+    let mut i = index;
+    let other = loop {
+        i = if first { i + 1 } else { i.checked_sub(1)? };
+        let other = relas.get(i)?;
+        if other.rtype() == R_PPC_NONE {
+            continue;
+        }
+        if other.r_offset == offset && other.rtype() == kind {
+            break other;
+        }
+        if other.r_offset < (high + 2) as u64 || other.r_offset > low as u64 {
+            return None;
+        }
+    };
+    if r.sym() != other.sym() {
+        return None;
+    }
+    let marker = if first { other } else { r };
+    if gd && !branch {
+        // Suppress all three relocations together, including when the
+        // branch comes first at the call site.
+        let neighbor = |j| (relas.at(j).rtype() != R_PPC_NONE).then_some(j);
+        let m = if first { i } else { index };
+        let paired =
+            [(0..m).rev().find_map(neighbor), (m + 1..relas.len()).find_map(neighbor)].into_iter().flatten().any(|j| {
+                matches!(relas.at(j).rtype(), R_PPC_REL24 | R_PPC_PLTREL24)
+                    && gd_marker(relas, j).is_some_and(|g| g.r_offset == marker.r_offset && g.sym() == marker.sym())
+            });
+        if !paired {
+            return None;
+        }
+    }
+    Some(marker)
 }
 
 impl RelocScan for Ppc32 {
@@ -257,7 +320,7 @@ impl RelocScan for Ppc32 {
                 }
                 let relaxed = s.cx.common.lld
                     && !shared
-                    && gd_marker(s.relas, s.index).is_some_and(|marker| {
+                    && tls_pair(s.relas, s.index, obj.section_bytes(s.shndx)?).is_some_and(|marker| {
                         s.cx.with_flag::<{ bald_reloc_scan::GF_INTERPOSABLE }>(s.cx.global(marker.sym() as usize))
                             .is_none()
                     });
@@ -283,7 +346,10 @@ impl RelocScan for Ppc32 {
             R_PPC_GOT16 | R_PPC_GOT16_LO | R_PPC_GOT16_HI | R_PPC_GOT16_HA | R_PPC_PLT16_LO | R_PPC_PLT16_HI
             | R_PPC_PLT16_HA | R_PPC_PLT32 => out.got_address(s),
             R_PPC_GOT_TLSGD16 | R_PPC_GOT_TPREL16
-                if s.cx.common.lld && !shared && s.interposable().is_none() && tls_pair(s.relas, s.index) => {}
+                if s.cx.common.lld
+                    && !shared
+                    && s.interposable().is_none()
+                    && tls_pair(s.relas, s.index, obj.section_bytes(s.shndx)?).is_some() => {}
             R_PPC_GOT_TLSGD16 | R_PPC_GOT_TLSGD16_LO | R_PPC_GOT_TLSGD16_HI | R_PPC_GOT_TLSGD16_HA => out.tls_index(s),
             R_PPC_GOT_TLSLD16 | R_PPC_GOT_TLSLD16_LO | R_PPC_GOT_TLSLD16_HI | R_PPC_GOT_TLSLD16_HA => {
                 out.got.push(GotEntry::TlsLdIndex)

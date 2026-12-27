@@ -128,7 +128,7 @@ pub fn apply_section<'link>(
         if layout.lld
             && !layout.shared
             && matches!(rtype, R_PPC_REL24 | R_PPC_PLTREL24)
-            && bald_reloc_scan_ppc32::gd_marker(relas, index).is_some_and(|marker| {
+            && bald_reloc_scan_ppc32::tls_pair(relas, index, obj.section_bytes(shndx)?).is_some_and(|marker| {
                 !layout.tls_loader_bound(obj, resolution, InputSymbolId::new(file, SymbolId::from_u32(marker.sym())))
             })
         {
@@ -232,15 +232,18 @@ pub fn apply_section<'link>(
         let local_tls = layout.lld
             && !layout.shared
             && !layout.tls_loader_bound(obj, resolution, InputSymbolId::new(file, SymbolId::from_u32(rela.sym())));
-        if local_tls && bald_reloc_scan_ppc32::tls_pair(relas, index) {
+        // Inline PLT sequences mark each instruction, unlike the direct
+        // `bl` this relaxation replaces. Do not turn their loads/mtctr
+        // into repeated TP-offset additions.
+        if local_tls && rtype == R_PPC_TLSGD && !direct_gd_call(Be::get_at::<u32>(dst, off & !3)) {
+            return Err(err("marks an unsupported inline-PLT TLS relaxation; a direct bl is required"));
+        }
+        if local_tls
+            && matches!(rtype, R_PPC_TLSGD | R_PPC_TLS | R_PPC_GOT_TPREL16 | R_PPC_GOT_TLSGD16)
+            && bald_reloc_scan_ppc32::tls_pair(relas, index, obj.section_bytes(shndx)?).is_some()
+        {
             let v = if weak_undef() { a as u64 } else { (s + a - tp) as u64 };
             let at = off & !3;
-            // Inline PLT sequences mark each instruction, unlike the direct
-            // `bl` this relaxation replaces. Do not turn their loads/mtctr
-            // into repeated TP-offset additions.
-            if rtype == R_PPC_TLSGD && !direct_gd_call(Be::get_at::<u32>(dst, at)) {
-                return Err(err("marks an unsupported inline-PLT TLS relaxation; a direct bl is required"));
-            }
             match rtype {
                 R_PPC_GOT_TLSGD16 => Be::put_at::<u32>(dst, at, 0x3c62_0000 | u32::from(ha(v))),
                 R_PPC_TLSGD => Be::put_at::<u32>(dst, at, 0x3863_0000 | u32::from(lo(v))),
@@ -256,9 +259,6 @@ pub fn apply_section<'link>(
                 }
             }
             continue;
-        }
-        if local_tls && rtype == R_PPC_TLSGD {
-            return Err(err("has no matching GOT TLSGD instruction before the call"));
         }
         if matches!(rtype, R_PPC_TLS | R_PPC_TLSGD) {
             continue;
