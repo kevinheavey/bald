@@ -4,6 +4,33 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Reading the host's file creation mask (2026-12-27)
+
+A running compiler can change its mask between calls, even if the
+next link reuses its previous output. The embedded scope used to make
+a temporary directory and file to learn the mask on every invocation.
+On Linux, read the [calling thread's status](https://man7.org/linux/man-pages/man5/proc_thread-self.5.html)
+once per call. The kernel reports [the file creation mask in octal](https://man7.org/linux/man-pages/man5/proc_pid_status.5.html).
+Read bytes because other fields can contain a non-UTF-8 thread name.
+The library keeps the private probe as its fallback. The standalone
+linker still caches its result and now shares the Linux reader.
+
+Same Kav hello input and Rust host as below, here with 384 pairs.
+I started fresh processes after every 16 pairs, reversing host startup
+order each time. Wall ms include the newline and reply.
+
+| Link | CPUs 0–7 | CPUs 0–31 |
+|---|---:|---:|
+| Fresh output, caching off | 0.436 → 0.382 | 0.445 → 0.397 |
+| Unchanged output, default caching | 0.289 → 0.234 | 0.300 → 0.249 |
+
+A separate host cycled through all 512 masks. I checked the observed
+mask and the output mode after 2,048 calls, including both executables
+and relocatable files. I also made opening the status file fail with
+`EACCES`, `EIO` and `ENOENT` under seven masks. The 21 fallbacks used the
+private probe, cleaned it up, left the host's mask alone and matched
+the successful reads in both bytes and permissions.
+
 ## Respecting a one-worker limit on embedded ELF links (2026-12-27)
 
 The small static case below is one way an embedded ELF link can end

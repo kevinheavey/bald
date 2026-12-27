@@ -515,9 +515,24 @@ impl Drop for Ticket {
     }
 }
 
+/// Read the calling thread's current mask without changing it, even
+/// temporarily. A Linux thread can have a separate file creation mask.
+#[cfg(target_os = "linux")]
+pub fn linux_umask() -> Option<u32> {
+    let status = std::fs::read("/proc/thread-self/status").ok()?;
+    let field = status.split(|&b| b == b'\n').find_map(|line| line.strip_prefix(b"Umask:"))?;
+    let value = std::str::from_utf8(field.trim_ascii()).ok()?;
+    u32::from_str_radix(value, 8).ok().filter(|&mask| mask <= 0o777)
+}
+
 // Let the kernel apply umask to a private probe. Unlike umask(2), this does
 // not temporarily change permissions used by unrelated host threads.
 fn creation_mask() -> io::Result<u32> {
+    #[cfg(target_os = "linux")]
+    if let Some(mask) = linux_umask() {
+        return Ok(mask);
+    }
+
     #[cfg(unix)]
     {
         use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};

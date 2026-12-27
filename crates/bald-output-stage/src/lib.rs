@@ -162,11 +162,8 @@ pub fn umask() -> u32 {
     static UMASK: bald_par::Once<u32> = bald_par::Once::new();
     *UMASK.get_or_init(|| {
         #[cfg(target_os = "linux")]
-        if let Some(mask) = std::fs::read_to_string("/proc/self/status").ok().and_then(|status| {
-            let line = status.lines().find_map(|line| line.strip_prefix("Umask:"))?;
-            u32::from_str_radix(line.trim(), 8).ok()
-        }) {
-            return mask & 0o777;
+        if let Some(mask) = bald_execution::linux_umask() {
+            return mask;
         }
         // Restore the old mask immediately. Use the usual 022 in the meantime.
         use nix::sys::stat::{Mode, umask};
