@@ -27,7 +27,7 @@ use bald_elf_loongarch::{
     R_LARCH_TLS_IE64_PC_HI12, R_LARCH_TLS_IE64_PC_LO20, R_LARCH_TLS_LD_HI20, R_LARCH_TLS_LD_PC_HI20,
     R_LARCH_TLS_LD_PCADD_HI20, R_LARCH_TLS_LD_PCADD_LO12, R_LARCH_TLS_LD_PCREL20_S2, R_LARCH_TLS_LE_ADD_R,
     R_LARCH_TLS_LE_HI20, R_LARCH_TLS_LE_HI20_R, R_LARCH_TLS_LE_LO12, R_LARCH_TLS_LE_LO12_R, R_LARCH_TLS_LE64_HI12,
-    R_LARCH_TLS_LE64_LO20, is_addi_d, is_ld_d, rd, rj,
+    R_LARCH_TLS_LE64_LO20, is_addi_d, is_jirl, is_ld_d, rd, rj,
 };
 use bald_elf_types::{SHN_ABS, SHN_LORESERVE, SHN_UNDEF, SHN_XINDEX, STT_GNU_IFUNC};
 use bald_got_key::{GotEntry, GotTarget};
@@ -89,6 +89,14 @@ pub fn relaxable(relas: &Relocations<'_>, i: usize) -> bool {
 fn read32(bytes: &[u8], off: u64) -> Option<u32> {
     let off = usize::try_from(off).ok()?;
     Le::read::<u32>(bytes, off)
+}
+
+/// LLD allows the high half to target the PLT even when the low half
+/// is distant or absent. Only a JIRL can use the PLT for the low half.
+#[inline]
+pub fn pcala_call(rela: &Rela, bytes: &[u8]) -> bool {
+    rela.rtype() == R_LARCH_PCALA_HI20
+        || rela.rtype() == R_LARCH_PCALA_LO12 && read32(bytes, rela.r_offset).is_some_and(is_jirl)
 }
 
 /// A `pcalau12i` at `relas[i]` and its `lo_type` low half, both relaxable
@@ -432,19 +440,31 @@ impl RelocScan for LoongArch<'_> {
             // halves pair with a high one.
             R_LARCH_PCADD_HI20 | R_LARCH_PCALA_HI20 | R_LARCH_PCALA_LO12 | R_LARCH_PCALA64_LO20
             | R_LARCH_PCALA64_HI12 | R_LARCH_PCREL20_S2 => {
-                let function = s.gidx().is_some_and(|id| match s.cx.common.resolution.globals[id.index()].def {
-                    Definition::Dynamic { sym_type, .. } => sym_type == bald_elf_types::STT_FUNC,
-                    Definition::Section(id) => {
-                        self.files[id.file.index()].symbols[id.sym.index()].sym_type() == bald_elf_types::STT_FUNC
-                    }
+                let sym_type = s.gidx().and_then(|id| match s.cx.common.resolution.globals[id.index()].def {
+                    Definition::Dynamic { sym_type, .. } => Some(sym_type),
+                    Definition::Section(id) => Some(self.files[id.file.index()].symbols[id.sym.index()].sym_type()),
                     Definition::Common { .. }
                     | Definition::LinkerDefined
                     | Definition::Absolute { .. }
                     | Definition::WeakUndef
                     | Definition::DeferredUndef
-                    | Definition::DiscardedCommon { .. } => false,
+                    | Definition::DiscardedCommon { .. } => None,
                 });
-                if shared && !s.cx.common.lld && function {
+                if shared
+                    && s.cx.common.lld
+                    && matches!(rtype, R_LARCH_PCALA_HI20 | R_LARCH_PCALA_LO12)
+                    && s.interposable().is_some()
+                {
+                    if matches!(sym_type, Some(bald_elf_types::STT_FUNC | bald_elf_types::STT_NOTYPE))
+                        && pcala_call(s.rela, s.section_bytes()?)
+                    {
+                        out.call(s);
+                    } else {
+                        s.pc_relative_dso(name)?;
+                    }
+                    return Ok(0);
+                }
+                if shared && !s.cx.common.lld && sym_type == Some(bald_elf_types::STT_FUNC) {
                     out.call(s);
                     return Ok(0);
                 }

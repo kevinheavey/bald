@@ -35,7 +35,7 @@ use bald_output_apply_routing::tls;
 use bald_output_apply_types::{Job, RelocationLayout};
 use bald_output_apply_util::read32;
 use bald_reloc_records::Relocations;
-use bald_reloc_scan_loongarch64::{TlsDescForm, got_load_low_index, pcrel_linktime_const, tlsdesc_form};
+use bald_reloc_scan_loongarch64::{TlsDescForm, got_load_low_index, pcala_call, pcrel_linktime_const, tlsdesc_form};
 use bald_resolve_types::{Definition, Resolution};
 
 #[inline(always)]
@@ -386,7 +386,6 @@ pub fn apply_section<'link>(
             sa = calls.ifunc_plt(symbol, sa, a);
         }
         if layout.shared
-            && !layout.lld
             && matches!(
                 rtype,
                 R_LARCH_PCADD_HI20
@@ -397,10 +396,10 @@ pub fn apply_section<'link>(
                     | R_LARCH_PCALA64_HI12
                     | R_LARCH_PCREL20_S2
             )
+            && (!layout.lld || pcala_call(site, input))
         {
             sa = calls.address(symbol, sa, a);
         }
-        // Only branches use the cached PLT address; address fields retain S.
         if matches!(rtype, R_LARCH_B16 | R_LARCH_B21 | R_LARCH_B26 | R_LARCH_CALL30 | R_LARCH_CALL36) {
             let target = calls.address(symbol, sa, a);
             // GNU turns an unbound weak call into an indirect jump to zero.
