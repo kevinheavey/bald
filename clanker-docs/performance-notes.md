@@ -4,6 +4,54 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Respecting a one-worker limit on embedded ELF links (2026-12-27)
+
+The small static case below is one way an embedded ELF link can end
+up with one worker. A compiler can ask for one, set a ceiling of one,
+or ask for more than its ceiling. All can keep the worker that ran
+the early probes. This applies when the link defers pool construction
+through the cache check and then selects a single pool. RISC-V keeps
+its arena seeding. Standalone links keep their own startup policy.
+
+Check the final pool size in the ELF driver. An earlier version tried
+to infer it from the request and host options at the front end. That
+duplicated part of pool sizing and missed automatic choices. The check
+in the driver also covers the small static case. It requires a worker
+in an existing one-worker pool, so it never registers the host thread.
+
+Median wall ms from the same Rust host experiment as below, here
+with `--threads=1` and 256 paired rounds per row. I reversed host
+startup order every 16 pairs. Executable bytes and program results
+were checked outside the timer.
+
+| Input | CPUs 0–7 | CPUs 0–31 |
+|---|---:|---:|
+| Kav hello | 0.495 → 0.443 | 0.544 → 0.459 |
+| Rat SQLite shell | 4.170 → 4.069 | 4.791 → 4.198 |
+| Rat caller of LLVM 23 | 5.337 → 5.228 | 6.227 → 5.280 |
+| BAML greeting | 13.642 → 13.447 | 15.099 → 14.272 |
+
+With only a one-worker ceiling, Rat's LLVM example took 5.245 ms
+instead of 6.356 on CPUs 0–31 (144 pairs). Kav hello already took the
+small static route and stayed at about 0.44 ms. I traced 840 API calls
+on four CPUs. Thread creation dropped in all 58 groups eligible for
+the change and stayed the same in all 82 controls, including RISC-V,
+a wider pool and a link with 50 inputs.
+
+The two-worker LLVM control looked 1.4% slower in an earlier eight-core
+run. Two byte-identical builds of the original host also differed by
+several percent when I changed the launch order. Varying the order
+between blocks of 16 pairs, I measured 4.402 → 4.400 ms for the
+two-worker control over 1,536 pairs. The serial case was more stable.
+When I restarted both hosts after eight pairs instead, the serial LLVM
+caller was faster in 184 of 192 blocks, and Kav hello in all 192.
+
+With two workers on CPUs 0–7, Rat's SQLite shell and the BAML greeting
+were each about 0.5% slower in 256 pairs. In a repeat with 640 pairs
+I measured 3.326 → 3.347 ms and 8.579 → 8.637 ms respectively. These
+links still construct a second pool. The one-worker savings above
+are specific to links that can keep their first worker.
+
 ## The first worker of an embedded ELF link (2026-12-27)
 
 [Lingua](https://github.com/autobutler-org/lingua/blob/e79aa72e2b7032e7924f832056535f0a5bee6cf8/src/build/mod.rs#L277-L321)

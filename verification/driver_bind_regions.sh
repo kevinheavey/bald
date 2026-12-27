@@ -39,15 +39,12 @@ for mode in true false; do
     for f in key_{numbers,prefix,bitmap}.llbc; do
         grep -q "\"overflow_checks\":$mode" "$f"
     done
-    modules=(KeyPrefix KeyNumbers)
-    if [[ $mode == true ]]; then
-        deps=(MarkHot MarkMask LinkKeyRank LinkKeyByte LinkKeyWord LinkKeyCount LinkKeyLookup
-              LinkKeyRebase LinkSlotWrites LinkKeyNumbering LinkKeyPrefix LinkKeyBases)
-        for name in "${deps[@]}"; do cp "$src/$name.lean" .; done
-        modules+=(KeyBitmap "${deps[@]}")
-    else
-        modules+=(DriverBindRegionsScalar LinkKeyPrefix LinkKeyBases)
-    fi
+    # The shared proofs cover both arithmetic modes. Compile them against
+    # this profile's translations, including the bitmap used by rank.
+    deps=(MarkHot MarkMask LinkKeyRank LinkKeyByte LinkKeyWord LinkKeyCount LinkKeyLookup
+          LinkKeyRebase LinkSlotWrites LinkKeyNumbering LinkKeyPrefix LinkKeyBases)
+    for name in "${deps[@]}"; do cp "$src/$name.lean" .; done
+    modules=(KeyPrefix KeyNumbers KeyBitmap "${deps[@]}")
     cp "$src"/DriverBindRegions*.lean .
     modules+=(DriverBindRegionsMir DriverBindRegionsSplit DriverBindRegions DriverBindRegionsCalls DriverBindRegionsControls)
     sha256sum shards.mir *.llbc *.lean >SHA256SUMS

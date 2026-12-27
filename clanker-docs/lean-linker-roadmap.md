@@ -1941,6 +1941,24 @@ The ELF `input-parse` catalog now checks [DriverObjectIdBridge](../verification/
 
 [DriverDriveSetup.fresh](../verification/aeneas/DriverDriveSetup.lean) supplies setup for fresh regular GNU output under the stated file and worker assumptions. [DriverLivePopulation](../verification/aeneas/DriverLivePopulation.lean) connects direct selection and quiet reporting to the eager IDs. Parser and worker correspondence remain inputs.
 
+[DriverPcDispatch](../verification/aeneas/DriverPcDispatch.lean) follows the serial PC32 dispatch and borrowed placement walk. [DriverPcPlaced](../verification/aeneas/DriverPcPlaced.lean) carries ordinary hosts through assignment and header placement under the static GNU layout assumptions. Classification and complete image identity remain separate.
+
+The GNU PC32 proofs cover [serial items](../verification/aeneas/DriverPcItems.lean), [handoff to the merge step](../verification/aeneas/DriverPcHandoffHosts.lean), [merge and COMMON](../verification/aeneas/DriverPcCombinePair.lean), [metadata](../verification/aeneas/DriverPcMetadata.lean) and [empty `.bss` removal](../verification/aeneas/DriverPcRetention.lean). These results use individual normal-path projections and the PC32 host witness. The individual cuts do not establish a complete `bin_finish` execution.
+
+[DriverRefusalRows.reached](../verification/aeneas/DriverRefusalRowsGNU.lean) follows the renamed GNU caller from successful object reads to its RELA row. [DriverRefusalWeak.gnuPair](../verification/aeneas/DriverRefusalWeak.lean) tracks the missing spelling through the shard walk and settled diagnostic tables. Each keeps its own program and stage correspondence premises.
+
+[DriverPcCombinedHandoff](../verification/aeneas/DriverPcCombinedHandoff.lean) connects serial placement to the merge and COMMON return at `bb393`. [DriverPcMetadataJoin.through](../verification/aeneas/DriverPcMetadataJoin.lean) carries those placements through the metadata step to `bb607`. Both retain the normal-path and caller assumptions of the component proofs.
+
+[DriverPcFinalBin.finish](../verification/aeneas/DriverPcFinalBin.lean) follows the GNU `bin_finish` tail from the metadata edge through `Ok(Bin)`. Its PC32 witness projects the returned vector into placement under the stated prefix and normal-path assumptions.
+
+[DriverClassifiedFeeds](../verification/aeneas/DriverClassifiedFeeds.lean) supplies the fourteen per-header decisions for the two PC32 objects. [DriverPcDispatched.dispatched](../verification/aeneas/DriverPcDispatched.lean) follows the borrowed rows through the serial placement path to the merge step. The six ordinary placements include both empty BSS inputs.
+
+[DriverPostPolicy.direct](../verification/aeneas/DriverPostPolicyBridge.lean) checks the normal GNU nonrelocatable policy return, the no-exports route and the lazy-field updates. Parser projections, earlier CTF success and the resolution result remain inputs.
+
+[DriverPlacedWord](../verification/aeneas/DriverPlacedWord.lean) uses the GNU assignment and serial placement rows for the ordinary PC32 word. Readback still requires coherent placement and symbol projections, visible LOADs and a compatible publication trace.
+
+[DriverRefusalJoined.refused](../verification/aeneas/DriverRefusalJoined.lean) connects the renamed GNU caller’s live PC32 row to the settled undefined global for `g` on the two-object input. This is a local refusal witness with explicit production and projection premises.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
