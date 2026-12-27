@@ -15,6 +15,17 @@ fault in Bald that such a check found. The one fault that they mention came out 
 The lists of these programs also named 489 functions, of about 1,100, that no proof read. They are gone too: each could change a digest
 or, when a closure got another number, stop the check.
 
+Of 121 digests, 86 remain. The merge manifest accounts for six of them (34 functions and constants).
+For the three retired here, the Rust tests also exercise the faults from the old controls.
+
+- `SlotRung.smallest_fitting_rung` specifies the least sufficient capacity. `smallest_slot_at_every_transition`
+  checks both ends of each rung and the first refusal. Changing 48 to 47 admits 33 bytes in 96.
+  Changing 32 to 31 lets the first unrepresentable request reach the doubling operation.
+- `FoldedNames.folded_exact` fixes both array names and types. The chunk tests reject either exchanged legacy name
+  and check that unrelated sections never ask for the input name.
+- `OutputLookup.compatible_exact` equates compatibility with class equality. The section initialization test
+  compares the fast predicate with the lookup key for equal and different types and flags.
+
 **Repairs** counts the commits that changed the check after the one that added it, for the module with the most.
 The verdict is a first reading until a row says "gone". "Covered" means that a newer theorem rejects the edits that the check rejects.
 
@@ -24,7 +35,7 @@ The verdict is a first reading until a row says "gone". "Covered" means that a n
 | `ScanPaths`, `DeferredSites` | The relocation scan asks for the right GOT slots, imports and IFUNC entries on 21 machines | 13 | Partly covered for x86-64 (`ScanFile`, `LibraryNotes`). Rewrite the rest |
 | `DemandPaths`, `DemandGates`, `DemandCache` | An incremental link patches the readers of a symbol whose size changed | 11 | Gone: `ReadersOfSize`, `CacheHeadEncode` and tests for the calls |
 | `Transaction`, `LinkTransactionSites` | A link is published, or rolled back and its cache withdrawn, in the right order | 11 | Gone: `TransactionCalls` |
-| `MergePacking`, `MergeLookup` | Each input section gets its output section, its offset and its padding | 10 | Covered: `ChunkPlaces`, `ChunkTypes`, `OffsetAssign`, `StoreInput`, `CodeFill`, `SlotRung` |
+| `MergePacking`, `MergeLookup` | Each input section gets its output section, its offset and its padding | 10 | Partly replaced (above). The chunk digest still covers default aliases, lookup, placement calls and type merging. Check ordering, stores, geometry and the padding table before retiring the rest |
 | `PlacementScript`, `HeaderFloor` | A script's layout is accepted only when nothing moves any more and the header table fits | 9 | Gone: `HeaderRounds`, `DynOperators`, and tests for long chains of counters and the carry-over of MEMORY regions |
 | `ShardInit`, `ShardSlots`, `ShardSpelling`, `ShardWorker`, `ShardBinding`, `Occurrences` | Each name gets one entry in the table of globals, written before it is read | 7 | Gone: `SymbolStep`, `ShardTable`, `FirstWrites`, `SeenKeys` and tests for how a shard hands numbers on |
 | `RestartGates`, `RestartPaths` | Archive members are selected again when a parallel choice was wrong | 7 | Gone: `LldWatch` and `RestartCalls` |

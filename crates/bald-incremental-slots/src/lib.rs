@@ -154,3 +154,22 @@ fn large_images_keep_little_room() {
     assert_eq!(incremental_code_level(&[300; 100_000], true), CodeLevel::Sixteenth);
     assert_eq!(incremental_code_level(&[300; 100_000], false), CodeLevel::Sixteenth);
 }
+
+#[test]
+fn smallest_slot_at_every_transition() {
+    assert_eq!(checked_incremental_slot(0), Some(0));
+    // Invert the headroom rule at each representable capacity. The first
+    // byte past it must move up one rung, or refuse the final reservation.
+    let mut first = 1;
+    for power in 6..=63 {
+        for rung in [1u64 << power, 3u64 << (power - 1)] {
+            let last = (rung - 48) / 3 * 2 + u64::from((rung - 48) % 3 != 0);
+            assert_eq!(checked_incremental_slot(first), Some(rung));
+            assert_eq!(checked_incremental_slot(last), Some(rung));
+            first = last + 1;
+        }
+    }
+    assert_eq!(checked_incremental_slot(first), None);
+    assert_eq!(incremental_slot_of(first), first);
+    assert_eq!(checked_incremental_slot(u64::MAX), None);
+}

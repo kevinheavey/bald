@@ -140,3 +140,42 @@ fn chunks_keep_their_order_and_mutations_across_spills() {
         }
     }
 }
+
+#[test]
+fn only_legacy_lists_in_the_matching_array_change_type() {
+    for (name, legacy, array) in
+        [(b".init_array", b".ctors", SHT_INIT_ARRAY), (b".fini_array", b".dtors", SHT_FINI_ARRAY)]
+    {
+        for source in [b".ctors".as_slice(), b".dtors", b".ctorsX", b".dtorsX"] {
+            let folded = FoldedSection::classify(name, || source, SHT_PROGBITS, true);
+            let expected = if source == legacy { array } else { SHT_PROGBITS };
+            assert_eq!(folded.parts(), (name.as_slice(), expected));
+        }
+        for (key, kind, fold) in [
+            (name.as_slice(), SHT_PROGBITS, false),
+            (name, SHT_NOTE, true),
+            (b".text", SHT_PROGBITS, true),
+            (b".init_arraz", SHT_PROGBITS, true),
+        ] {
+            let unchanged = FoldedSection::classify(key, || panic!("unexpected input lookup"), kind, fold);
+            assert_eq!(unchanged.parts(), (key, kind));
+        }
+    }
+}
+
+#[test]
+fn mixed_types_follow_the_linkers_merge_rules() {
+    use bald_elf_types::SHT_NOBITS;
+    let kinds = [SHT_NOBITS, SHT_PROGBITS, SHT_NOTE, SHT_INIT_ARRAY, SHT_FINI_ARRAY];
+    for head in kinds {
+        for tail in kinds {
+            let gnu = if head == SHT_NOBITS { tail } else { head };
+            let lld = if head == tail { head } else { SHT_PROGBITS };
+            for (mode, expected) in [(false, gnu), (true, lld)] {
+                let mut chunk = first(b".data", ContribRank::ORPHAN, head, 0, 12);
+                ChunkLookup::new(mode, false).merge_type(&mut chunk, input(b".data", tail));
+                assert_eq!(chunk.sh_type(), expected);
+            }
+        }
+    }
+}

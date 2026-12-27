@@ -120,7 +120,7 @@ Everything that was begun has landed or is replaced. Only `claude/stream-119-sea
 Check these first:
 
 - The whole catalog of Aeneas proofs has not been run with the pin 189389ad97. All 341 entries were translated with it, and the four that changed were proved again.
-- Stream 130 was stopped before its last count of what a reader must review.
+- [Stream 130](control-proofs.md) has 86 compiled-code digests left to review.
 
 **Unwind section names.** With a second function's assembler-generated CFI renamed to `.eh_frame.extra`,
 LLD 22.1.8 relocates the section as ordinary data and indexes only the first function in `.eh_frame_hdr`.
@@ -3138,7 +3138,7 @@ its blocks and locals, and compare digests. Nearly any edit of such a function b
 99 commits updated [the digests](../verification/aeneas/control/control.sha256), 72 of them without any change to Rust. The equivalence claim does not
 use these proofs.
 
-**Done so far:** 89 digests are left of 121 on 24 December. [The table](control-proofs.md) says for each check what it protects, how often it broke and what replaced
+**Done so far:** 86 digests are left of 121 on 24 December. [The table](control-proofs.md) says for each check what it protects, how often it broke and what replaced
 it: the readers of a symbol's size, the kinds of links, publication and roll back, how shards number their symbols, and the retries of the archive selection.
 `CallPaths` checks calls by name. [Which changes break the proofs of the catalogs, and how to avoid it](aeneas.md#proofs-that-survive-edits), is written down.
 

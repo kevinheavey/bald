@@ -9,8 +9,6 @@ elf-code-fill +nop3 NOPS::{promoted_const#7}
 elf-code-fill +nop2 NOPS::{promoted_const#8}
 elf-code-fill +nop1 NOPS::{promoted_const#9}
 elf-code-fill +nop10 NOPS::{promoted_const}
-layout-bin-names +classify FoldedSection<*>}::classify
-layout-section-init +compatible bald_layout_section_init::compatible
 layout-bin-chunks +placeSection ChunkLookup<*>}::place
 layout-bin-chunks +fill ChunkLookup<*>}::fill
 layout-bin-chunks +firstRun ChunkLookup<*>}::first_run
@@ -34,4 +32,3 @@ layout-script-input-order +compare bald_layout_script_input_order::compare_secti
 layout-script-input-order cmp16 compare_sections::{impl * for *::{closure#1}<*>}::call
 layout-script-input-order cmp19 compare_sections::{impl * for *::{closure}<*>}::call
 layout-script-input-order cmp25 compare_sections::{impl * for *::{closure#3}<*>}::call_once
-incremental-slots +checked bald_incremental_slots::checked_incremental_slot

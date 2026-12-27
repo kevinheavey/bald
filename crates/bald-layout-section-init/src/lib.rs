@@ -116,3 +116,16 @@ pub fn default_statement(name: &[u8]) -> bool {
             | b".gcc_except_table"
     )
 }
+
+#[test]
+fn compatibility_agrees_with_the_lookup_key() {
+    use bald_elf_types::{SHF_ALLOC, SHF_EXCLUDE, SHF_WRITE, SHT_INIT_ARRAY, SHT_NOBITS, SHT_NOTE, SHT_PROGBITS};
+    let kinds = [SHT_NOTE, SHT_NOBITS, SHT_PROGBITS, SHT_INIT_ARRAY];
+    for flags in [0, SHF_WRITE, SHF_ALLOC, SHF_EXCLUDE, 0x0100_0000] {
+        for left in kinds {
+            for right in kinds {
+                assert_eq!(compatible(0, left, flags, right), compatibility(0, left) == compatibility(flags, right));
+            }
+        }
+    }
+}

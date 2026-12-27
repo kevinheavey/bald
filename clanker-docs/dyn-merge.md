@@ -75,10 +75,11 @@ against the production code in two ways.
   zero, the final half rung and the unpadded fallback for oversized
   requests. The proofs quantify over byte slices and machine integers.
 * [The control manifest](../verification/aeneas/control/merge.txt)
-  selects bodies, closures and constants from 10 crates, which Lean
+  selects bodies, closures and constants from six crates, which Lean
   evaluates with the extracted literals and successors.
   [The lookup checks](../verification/aeneas/control/MergeLookup.lean)
-  include the destructor and constructor array type overrides.
+  follow placement calls and default aliases. [FoldedNames](../verification/aeneas/FoldedNames.lean)
+  proves the destructor and constructor array type overrides.
   [Packing checks](../verification/aeneas/control/MergePacking.lean)
   read the padding table, compare ordering paths and prove the two
   cursor expressions on successful arithmetic.

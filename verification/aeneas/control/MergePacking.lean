@@ -2,7 +2,6 @@ import ByteCases
 import Decision
 import DynMergeRust
 import Control_bald_elf_code_fill
-import Control_bald_incremental_slots
 import Control_bald_layout_bin_chunks
 import Control_bald_layout_bin_serial
 import Control_bald_layout_bin_order
@@ -11,7 +10,7 @@ import Control_bald_layout_script_input_order
 /-! Check the layout cursor arithmetic, alignment and padding path,
 the GNU sort choices used in DynMerge and the padding table itself. -/
 open Observe Observe.Bytes Aeneas.Control.Data Relr.Dynamic.Merge
-open Control_bald_elf_code_fill Control_bald_incremental_slots
+open Control_bald_elf_code_fill
 open Control_bald_layout_bin_chunks Control_bald_layout_bin_serial
 open Control_bald_layout_bin_order Control_bald_layout_script_input_order
 
@@ -86,10 +85,6 @@ def reserved (t : Table) := writes t [
   (2,"_0",.call "bald_layout_bin_order::slot_advance"
     [.move "_8" .u32,.move "_9" .u64,.move "_10" .other,.move "_11" .u64])]
 
-def growth (t : Table) := writes t [
-  (2,"_8",.binary (.sub .panic) (.copy "_7" .u64) (.int .u64 32)),
-  (4,"_15",.binary (.add .panic) (.copy "_10" .u64) (.int .u64 48))]
-
 def nopRows : List Table := [data_fn_nop1,data_fn_nop2,data_fn_nop3,data_fn_nop4,
   data_fn_nop5,data_fn_nop6,data_fn_nop7,data_fn_nop8,data_fn_nop9,data_fn_nop10]
 
@@ -113,7 +108,7 @@ def nops (t : Table) : Option (List Bytes) := do
 
 theorem operands : offsets data_fn_place && paired data_fn_paired && stored data_fn_store && written data_fn_write &&
     geometry data_fn_geometry &&
-    reserved data_fn_reserved && growth data_fn_checked &&
+    reserved data_fn_reserved &&
     nops data_fn_nops == some Rust.nops := by decide +kernel
 
 def compareOrder : IO Unit := do
@@ -187,9 +182,6 @@ def verify : IO Unit := do
   rejectChanges data_fn_write written
     [(2,"_11",.use (.copy "_7" .other)),
      (4,"(*(*_1)[copy _5])[copy _9].offset",.use (.int .u64 0))]
-  rejectChanges data_fn_checked growth
-    [(2,"_8",.binary (.sub .panic) (.copy "_7" .u64) (.int .u64 31)),
-     (4,"_15",.binary (.add .panic) (.copy "_10" .u64) (.int .u64 47))]
   IO.println "Section ordering, padding, deletion, placement and cursor advance checked"
 
 end MergePacking
