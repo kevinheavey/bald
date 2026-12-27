@@ -2,8 +2,8 @@ import CliSchema
 import CliSlotRefines
 import CliByteBoundary
 
-/-! The two extra COFF vocabularies have different precedence. CLR
-and WINMD bypass the option table. The two IFC names are considered
+/-! The two extra COFF vocabularies have different precedence. CLR,
+WINMD and profile options bypass the option table. The two IFC names are considered
 only after the table declines. Split at the first colon and compare
 only ASCII letters without case. -/
 open Aeneas Aeneas.Std Result CliText CliNumeric
@@ -31,18 +31,20 @@ private theorem splitFields (w : Str) :
 
 def foldedEq (xs : Key) (key : Str) := decide (foldCase xs = foldCase (bytes key))
 
-def clrOrWinmd (parts : Key × Key) :=
+def linkExeOption (parts : Key × Key) :=
   let (key,value) := parts
   foldedEq key (toStr "clrthreadattribute") || foldedEq key (toStr "clrimagetype") ||
     foldedEq key (toStr "clrsupportlasterror") || foldedEq key (toStr "clrunmanagedcodecheck") ||
     foldedEq key (toStr "noassembly") || foldedEq key (toStr "assemblyresource") ||
     foldedEq key (toStr "assemblylinkresource") || foldedEq key (toStr "assemblymodule") ||
     foldedEq key (toStr "keyfile") || foldedEq key (toStr "keycontainer") ||
+    foldedEq key (toStr "genprofile") || foldedEq key (toStr "fastgenprofile") ||
+    foldedEq key (toStr "useprofile") || foldedEq key (toStr "pgd") ||
     foldedEq key (toStr "winmd") && foldedEq value (toStr "no")
 
 def compatibility : Key → Bool
   | [] => false
-  | b :: rest => decide (b.val < 128) && clrOrWinmd (fields rest)
+  | b :: rest => decide (b.val < 128) && linkExeOption (fields rest)
 
 private theorem pick (p : Prop) [Decidable p] (b : Bool) : (if p then ok true else ok b : Result Bool) = ok (decide p || b) := by
   by_cases h : p <;> simp [h]
@@ -65,7 +67,7 @@ theorem link (w : Str) (h : AsciiEdges w) :
         List.drop_zero] at parts
       simp [core.str.Str.split_at, cut, ascii, small, read, parts]
       rcases p with _ | ⟨n, x⟩ <;>
-        simp only [core.option.Option.unwrap_or, lift, bind_ok, eqFold, clrOrWinmd,
+        simp only [core.option.Option.unwrap_or, lift, bind_ok, eqFold, linkExeOption,
           Option.getD, Prod.map, foldedEq, uncurry, both, pick, decide_eq_true_eq, Bool.or_assoc]
     · have big : ¬ a.val ≤ 127 := by omega
       simp [ascii, big]
