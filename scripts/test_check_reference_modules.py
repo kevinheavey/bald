@@ -81,6 +81,46 @@ class ScopeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unsupported imports in Other"):
             checker.plain_modules(["Changed"])
 
+    def test_comment_cannot_exclude_a_module_or_its_users(self):
+        source = """-- /- not a block
+/- outer /- nested -/
+import External
+-- -/
+import Changed -- /-
+/-- A required PC32 link. The
+import fixture is ET_DYN and cannot be decoded as a regular object. -/
+def exampleText := "an unmatched /-"
+"""
+        (self.root / "Middle.lean").write_text(source)
+        self.assertEqual(self.invoke(), ["Base", "Changed", "Extra", "Leaf", "Middle", "Other", "Sibling", "Top"])
+        for root in ("Changed", "Middle"):
+            self.assertEqual(self.invoke("--affected", root), ["Base", "Changed", "Extra", "Leaf", "Middle", "Top"])
+
+    def test_real_imports_between_comments(self):
+        path = self.root / "Other.lean"
+        path.write_text("module\nprelude\n/- import External -/\nimport Std.Data\n/- -- -/\nimport Changed\n")
+        self.assertIn("Other", self.invoke("--affected", "Changed"))
+        for form in ("import", "public import", "import all", "public import all"):
+            with self.subTest(form=form):
+                path.write_text(f"/- header -/\n{form} External\n")
+                self.assertNotIn("Other", self.invoke())
+
+    def test_ambiguous_headers_never_target(self):
+        path = self.root / "Other.lean"
+        for header in ("public import Changed", "meta import Changed", "private import Changed",
+                       "import all Changed", "import Changed Extra", "import\nChanged", "import\tChanged",
+                       "import /- gap -/ Changed", "/- prefix -/import Changed", "public\nimport Changed",
+                       "module import Changed", "import all\nChanged", "import Changed, Extra",
+                       "import Changed/- comment -/import Extra", "public meta import Changed",
+                       "import/- gap -/Changed", "/- prefix\n-/import Changed"):
+            with self.subTest(header=header):
+                path.write_text(f"/- leading -/\n{header}\n")
+                with self.assertRaisesRegex(ValueError, "unsupported imports in Other"):
+                    checker.plain_modules(["Changed"])
+        path.write_text("/- /- nested -/\nimport Changed\n")
+        with self.assertRaisesRegex(ValueError, "unterminated"):
+            checker.plain_modules(["Changed"])
+
     def test_compile_failure(self):
         with self.assertRaisesRegex(SystemExit, "does not compile"):
             self.invoke("--affected", "Changed", status=1)
@@ -98,7 +138,8 @@ class RealGraphTests(unittest.TestCase):
         for name in TopologicalSorter(graph).static_order():
             prerequisites[name] = {name}.union(*(prerequisites[dep] for dep in graph[name]))
         self.assertEqual(set(prerequisites), set(full))
-        for root in ("CliDriver", "IndexedList"):
+        self.assertIn("DynVariantTlsReplay", full)
+        for root in ("CliDriver", "IndexedList", "DynVariantImage"):
             with self.subTest(root=root):
                 expected = set().union(*(deps for deps in prerequisites.values() if root in deps))
                 self.assertTrue(expected)
