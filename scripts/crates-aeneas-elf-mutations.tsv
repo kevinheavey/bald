@@ -1120,3 +1120,6 @@ EarlyClassifySkip	elf-finish-resolution	layout-bin-classify:src/lib.rs	if !force
 EarlyClassifyCutoff	elf-finish-resolution	performance-policy:src/merge.rs	sections >= self.parallel_bin_min_sections	sections > self.parallel_bin_min_sections	some true	some false	DriverEarlyClassifyImpl	production
 GlobalsPrefix	layout-types	layout-records:src/lib.rs	local_count <= records.len()	local_count < records.len()	true	false	DriverGlobalsView	construct
 GlobalsCount	layout-types	layout-records:src/lib.rs	self.local_count	self.local_count + 1	some 1	some 2	DriverGlobalsView	globals
+LazySmall	resolve-lazy-table	src/lib.rs	lookups < 8192	lookups < 8191	true	false	DriverLazyLimit	cutoff
+LazyExact	resolve-lazy-table	src/lib.rs	lookups / 16	lookups / 17	(some 129, true, some 0)	(some Std.Usize.max, true, some 0)	DriverLazyLimit	large
+LazyMiss	resolve-lazy-table	src/lib.rs	entry.matches(confirm, name_len)	entry.matches(confirm, name_len.saturating_sub(1))	(some (some 4), some none)	(some none, some (some 4))	DriverLazyLimitLookup	row
