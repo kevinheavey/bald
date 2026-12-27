@@ -81,6 +81,43 @@ class Sharding(unittest.TestCase):
         self.assertAlmostEqual(loads[0], 1700)
 
 
+class CastTags(unittest.TestCase):
+    trait = "structure bytemuck.zeroable.Zeroable (Self : Type _) where\n\n"
+
+    @staticmethod
+    def instance(name, owner=None):
+        return (f"def {owner or name}.Insts.BytemuckZeroableZeroable :\n"
+                f"  bytemuck.zeroable.Zeroable {name} := {{\n}}\n\n")
+
+    def bind(self, text):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "Dynamic.lean"
+            path.write_text(text)
+            start(path.parent).bind_cast_tags(path)
+            return path.read_text()
+
+    def test_equal_sizes(self):
+        names = ["Ehdr", "Shdr", "Sym", "Rela", "Dyn", "Verneed", "Vernaux"]
+        text = self.trait + "".join(self.instance(f"bald_elf_abi.{name}") for name in names)
+        result = self.bind(text + self.instance("Std.U32", "U32") + self.instance("bald_input_types.SectionId"))
+        for name in names:
+            self.assertEqual(result.count(f'tag := "bald_elf_abi.{name}"'), 1)
+        self.assertIn('tag := "Std.U32"', result)
+        self.assertIn('tag := "bald_input_types.SectionId"', result)
+
+    def test_invalid_instance(self):
+        header = self.instance("Ehdr")
+        for invalid in [self.instance("Shdr", "Ehdr"), self.instance("Std.U16", "U32"), header,
+                        self.instance("(Array T n)", "Array"), self.instance("Box T", "Box"),
+                        self.instance("Shdr").replace("{\n}", '{ tag := "Ehdr" }'),
+                        "  ZeroableInst := Shdr.Insts.BytemuckZeroableZeroable\n"]:
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                self.bind(self.trait + header + invalid)
+        for invalid in [header, self.trait, self.trait * 2 + header]:
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                self.bind(invalid)
+
+
 class StaleCrate(unittest.TestCase):
     def test_edited_dependency(self):
         with tempfile.TemporaryDirectory() as temp:

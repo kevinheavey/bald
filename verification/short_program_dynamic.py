@@ -1026,8 +1026,47 @@ def part_bytes(test, d):
             print("\n".join(lines))
 
 
+def versioned_names(test, d):
+    """Match the two versions in ShortRequestExamples on actual loader rows."""
+    links = Links(test, d)
+    (d / "versions.c").write_text(r'''int old(void) { return 1; } int current(void) { return 2; }
+        __asm__(".symver old,f@P1\n.symver current,f@@P2");''')
+    (d / "versions.map").write_text("P1 { global: f; local: *; }; P2 { global: f; } P1;")
+    links.compile("versions.o", "versions.c", "-fPIC")
+    providers = links.make("versions", "gcc", "-nostdlib", "-shared", "versions.o",
+                           "-Wl,--version-script=versions.map,-soname,versions.so")
+    for linker, (path, words) in providers.items():
+        x = Dynamic(path)
+        versions = position(x.b, x.tag(0x6ffffff0))
+        rows = [versions+2*i+1 for i, name in enumerate(x.names) if name == "f"]
+        assert sorted(x.b[p] >> 7 for p in rows) == [0, 1], path
+        for p in rows:
+            copy = d / f"changed.{linker}"
+            copy.write_bytes(x.change((p, bytes([x.b[p] ^ 128]))))
+            result = run(test.main, "--like", f"{path},{copy}", *words, cwd=d, ok=False)
+            assert result.returncode and "[exports.complete]" in result.stdout, (linker, result.stdout)
+    (d / "uses.c").write_text("int f(void); int call(void) { return f(); }")
+    (d / "leftover.c").write_text('int old(void); __asm__(".symver old,f@P1"); __attribute__((visibility("hidden"))) int (*ptr)(void) = old;')
+    links.compile("uses.o", "uses.c", "-fPIC")
+    links.compile("leftover.o", "leftover.c", "-fPIC")
+    made = links.make("requests", "gcc", "-nostdlib", "-shared", "uses.o", "leftover.o",
+                      each=lambda k: [str(providers[k][0])])
+    # Only leftover.o insists on f@P1. The plain f of uses.o binds to f@@P2.
+    for linker, (path, words) in made.items():
+        x = Dynamic(path)
+        old = x.symbol(x.entry(1, "f")[3])+4
+        assert x.b[old] >> 4 == 1, linker
+        weak = d / f"weak-old.{linker}"
+        weak.write_bytes(x.change((old, bytes([0x20 | x.b[old] & 15]))))
+        check = [test.main, "--like", f"{path},{weak}"]
+        p = run(*check, *words, cwd=d, ok=False)
+        assert p.returncode and "[requests.names]" in p.stdout, (linker, p.stdout)
+        run(*check, *(w for w in words if w != "leftover.o"), cwd=d)
+
+
 def part_faults(test, d):
     """Damaged copies. For each clause about the file, one is refused by it alone."""
+    versioned_names(test, d)
     links, alone = Links(test, d), set()
     library = links.provider("-Wl,-z,lazy")
     refuse(test, library, library_damage, alone)

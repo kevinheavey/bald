@@ -74,13 +74,14 @@ def items : List Item := [
   { called := "link_inner", program := fn_inner, params := names ["par","driver","configuration","timer"], sets := ["_0"]
     tests := ["[recent_fast_relink | const false]","fast_relink","two_stage_plan#2"], watch := ["link_full_two_stage(","fast_relink(","install(","call_mut(","scope("]
     words :=
-      let run := "closure{driver, configuration, timer, unwrap_or_else, compact_wide_arena}"
+      let estimate := "[estimate_for_placement.0 | driver.execution.input_estimate?]"
+      let run := "closure{driver, configuration, timer, " ++ estimate ++ ", compact_wide_arena}"
       each [[["[recent_fast_relink | const false] = true"],["[recent_fast_relink | const false] = false"]],
         [["link_full_two_stage(par, driver, configuration, timer, driver.execution.input_estimate?, two_stage_plan#1?, " ++
           "[PrecreatedPostPool | BootstrapPool])"]]] ++
       each [[["fast_relink(par, driver, view, timer, None{})"]],
         [["fast_relink = Some","_0 := fast_relink?"],["fast_relink = *","two_stage_plan#2 = Some",
-            "link_full_two_stage(par, driver, configuration, timer, unwrap_or_else, two_stage_plan#2?, AlreadyCompleted{})"],
+            "link_full_two_stage(par, driver, configuration, timer, " ++ estimate ++ ", two_stage_plan#2?, AlreadyCompleted{})"],
           ["fast_relink = *","two_stage_plan#2 = *",s!"install([Some | None]?, {run})"],
           ["fast_relink = *","two_stage_plan#2 = *",s!"call_mut({run}, \{par})"],
           ["fast_relink = *","two_stage_plan#2 = *",s!"scope(par, closure\{{run}})"]]] },

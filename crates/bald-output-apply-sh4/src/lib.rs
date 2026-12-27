@@ -91,8 +91,8 @@ pub(crate) fn apply<const BE: bool>(
     let value = match rtype {
         R_SH_DIR32 => s + a,
         R_SH_REL32 | R_SH_PLT32 => s + a - p,
-        // The slot's offset from the GOT base: mold's G.
-        R_SH_GOT32 | R_SH_GOTPLT32 => slot("an address")? - got,
+        // GNU ld adds the in-place word to the slot offset for both forms.
+        R_SH_GOT32 | R_SH_GOTPLT32 => slot("an address")? + a - got,
         R_SH_GOTPC => got + a - p,
         R_SH_GOTOFF => s + a - got,
         R_SH_TLS_GD_32 | R_SH_TLS_LD_32 | R_SH_TLS_IE_32 => slot("a TLS GOT entry")? + a - got,

@@ -1,4 +1,5 @@
 import LinkReferenceInvocation
+import LinkReferenceScriptOptions
 
 namespace LinkReference.Invocation
 open CoreLink
@@ -26,6 +27,37 @@ example : (select (.driver "ld") []).toOption = some (⟨.ld,true⟩,[]) := by d
 example : (select (.driver "bald") ["--flavor"]).toOption = none := by decide +kernel
 example : (select (.driver "bald") ["--flavor","link"]).toOption = none := by decide +kernel
 example : (select (.driver "bald") ["--flavor=ld.bfd"]).toOption = some (⟨.native,true⟩,["--flavor=ld.bfd"]) := by decide +kernel
-example : Command.Style.lld.split "a\\" = ["a\\"] := by decide +kernel
+example : CoreLink.Command.Style.lld.split "a\\" = ["a\\"] := by decide +kernel
 
 end LinkReference.Invocation
+
+namespace LinkReference.Command.ScriptOptions
+
+-- The ld.bfd fixture in bald-args/tests/arguments/script_command.rs.
+private def mixed := ["before.o","-Ta=b.ld","between.o","--script=é=c.ld","-T","third.ld","--script","fourth.ld","after.o"]
+
+example : Trace defaults ((LinkReference.Invocation.words "ld.bfd" mixed).getD [])
+    [.file "before.o",.script "a=b.ld",.file "between.o",.script "é=c.ld",.script "third.ld",.script "fourth.ld",.file "after.o"] := by
+  rw [show LinkReference.Invocation.words "ld.bfd" mixed = some mixed by decide +kernel]
+  simp only [Option.getD_some,mixed]
+  refine .next (.file (by decide +kernel)) trivial ?_
+  refine .next (.attached (x := "a=b.ld") (by decide) (by decide +kernel) (by decide +kernel)) ?_ ?_
+  · rfl
+  refine .next (.file (by decide +kernel)) trivial ?_
+  refine .next (.equals (x := "é=c.ld")) ?_ ?_
+  · rfl
+  refine .next .short ?_ ?_
+  · rfl
+  refine .next .long ?_ ?_
+  · rfl
+  exact .next (.file (by decide +kernel)) trivial .nil
+
+#guard abbreviates "-T=bad"
+#guard abbreviates "-Tte"
+#guard (longName "-Ttext=400000").isSome
+#guard !(parse defaults ["-T=bad"]).isOk
+#guard !(parse defaults ["-Tte"]).isOk
+#guard (parse defaults ["--script="]).isOk
+#guard (parse defaults ["-T","--script"]).isOk
+
+end LinkReference.Command.ScriptOptions

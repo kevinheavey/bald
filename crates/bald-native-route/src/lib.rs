@@ -1,7 +1,18 @@
 //! Which backend a link's parsed command line takes: its inputs' format, and
 //! whether an ELF link runs LTO code generation in this process.
 use bald_args_types::Args;
-use bald_input_format::{DetectFlags, Detection, InputFormat, InputRemap, detect_with_remap};
+use bald_input_format::{DetectFlags, Detection, ElfHints, InputFormat, InputRemap, detect_for_link};
+
+/// Driver-specific formats take precedence over inferring the format from input files.
+pub fn driver_target(parsed: &Args<'_>, named_gnu_driver: bool) -> Option<InputFormat> {
+    if parsed.macho.ld64_syntax {
+        Some(InputFormat::Macho)
+    } else if parsed.pe.lld_link || parsed.driver.is_pe() {
+        Some(InputFormat::Coff)
+    } else {
+        named_gnu_driver.then_some(InputFormat::Elf)
+    }
+}
 
 pub fn detect<'a>(
     par: &bald_par::Par,
@@ -10,11 +21,23 @@ pub fn detect<'a>(
     remap: Option<InputRemap<'_>>,
     infer_wasm: bool,
 ) -> (Detection<'a>, Option<bald_elf_types::Arch>, bool) {
+    let (detection, elf) = detect_with_hints(par, parsed, inputs, remap, infer_wasm);
+    (detection, elf.arch, elf.dense)
+}
+
+/// Probe the input format and collect sizing hints in the same header read.
+pub fn detect_with_hints<'a>(
+    par: &bald_par::Par,
+    parsed: &Args<'_>,
+    inputs: &'a [bald_args_common::Input<'_>],
+    remap: Option<InputRemap<'_>>,
+    infer_wasm: bool,
+) -> (Detection<'a>, ElfHints) {
     // /MACHINE is an explicit PE target whose libraries may need /LIBPATH.
     if parsed.pe.forces_coff_input() {
-        (Detection::Recognized(InputFormat::Coff), None, false)
+        (Detection::Recognized(InputFormat::Coff), ElfHints::default())
     } else {
-        let result = detect_with_remap(
+        let result = detect_for_link(
             par,
             parsed.common.chroot.as_deref(),
             inputs,
@@ -31,10 +54,25 @@ pub fn detect<'a>(
             && parsed.elf.optimization.emulation.is_none()
             && bald_input_format::wasm_library_inputs(par, inputs, &parsed.common.lib_dirs)
         {
-            return (Detection::Recognized(InputFormat::Wasm), None, false);
+            return (Detection::Recognized(InputFormat::Wasm), ElfHints::default());
         }
         result
     }
+}
+
+/// A small, self-contained object has too little parallel work to repay
+/// starting several workers. Symbol-heavy links can already benefit
+/// from parallelism at 128 KiB, so cap the shortcut at 64 KiB.
+pub fn small_static_object(args: &Args<'_>, target: Option<InputFormat>, elf: ElfHints) -> bool {
+    cfg!(all(target_os = "linux", target_arch = "x86_64"))
+        && matches!(target, None | Some(InputFormat::Elf))
+        && elf.arch == Some(bald_elf_types::Arch::X86_64)
+        && elf.single_object_bytes.is_some_and(|bytes| bytes <= 64 << 10)
+        && args.elf.linking.static_mode
+        && !args.common.relocatable
+        && !args.elf.output_kind.is_shared()
+        && args.elf.linking.plugin.is_none()
+        && args.elf.linking.plugins.is_empty()
 }
 
 /// HIP passes the device target in `-plugin-opt=mcpu=gfx…`. Check the

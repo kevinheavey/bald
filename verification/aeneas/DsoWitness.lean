@@ -86,7 +86,7 @@ theorem sample_intact : intact sample sampleFile = true := by
 /-! # What becomes of it -/
 
 /-- Bald and the reference both read the file, and the same from it. -/
-theorem sample_read (wide : System.Platform.numBits = 64) (different : Different) (par storage) :
+theorem sample_read (wide : System.Platform.numBits = 64) (par storage) :
     ∃ (u : SharedObject (σ := World)) (d fallback : Slice Std.U8), bytes d.val = sample ∧
       SharedObject.parse_with_policy (σ := World) par storage "t" fallback d false false = ok (.Ok u) ∧
       (known u).Reads sampleFile ∧ Looks u sampleFile := by
@@ -97,10 +97,10 @@ theorem sample_read (wide : System.Platform.numBits = 64) (different : Different
   have held {T : Type} {copy : core.marker.Copy T} {o v s} (h : bald_arena_core.StorageOwner.retain_copy_slice (σ := World) copy o v = ok s) : s.val = v.val := by
     rw [← same h]; exact Slice.from_val _ _
   have reference : SharedFile.read "t" (letters fallback.val) (bytes d.val) = .ok sampleFile := by rw [own,is]; exact sample_file
-  obtain ⟨u,parsed⟩ := complete (assumed wide different d.val) joins concats arena layouts allocates (returning wide different d.val) held reference x86
+  obtain ⟨u,parsed⟩ := complete (assumed wide d.val) joins concats arena layouts allocates (returning wide d.val) held reference x86
     (by rw [is]; exact sample_tidy) par storage (nm := "t") (by rw [show ("t".toByteArray.size) = 1 from by decide +kernel]; scalar_tac) fallback false
   have few : d.val.length < 24 * 2^32 := by have := congrArg ByteArray.size is; rw [bytes_size] at this; omega
-  have tables := covers_bare (assumed wide different d.val) joins concats arena layouts allocates held few parsed (by rw [is]; exact sample_info)
+  have tables := covers_bare (assumed wide d.val) joins concats arena layouts allocates held few parsed (by rw [is]; exact sample_info)
     (by
       have : (sampleInfo.sections.toList.filter (·.kind == 6)).length = 1 := by decide +kernel
       exact List.length_eq_one_iff.mp this)
@@ -108,8 +108,8 @@ theorem sample_read (wide : System.Platform.numBits = 64) (different : Different
       have : (sampleInfo.sections.toList.all fun x => x.kind != 0x6ffffff6) = true := by decide +kernel
       intro x mem; simpa using List.all_eq_true.mp this x mem)
   have intact_ : intact (bytes d.val) sampleFile = true := by rw [is]; exact sample_intact
-  exact ⟨u,d,fallback,is,parsed,sound (assumed wide different d.val) joins concats arena layouts allocates held few parsed tables reference x86 intact_,
-    looked (assumed wide different d.val) joins concats arena layouts allocates held few parsed tables reference x86 intact_⟩
+  exact ⟨u,d,fallback,is,parsed,sound (assumed wide d.val) joins concats arena layouts allocates held few parsed tables reference x86 intact_,
+    looked (assumed wide d.val) joins concats arena layouts allocates held few parsed tables reference x86 intact_⟩
 
 /-- A list of libraries, as a slice gives it. -/
 def listOf {T : Type} : core.iter.traits.collect.IntoIterator (Slice T) T (core.slice.iter.Iter T) where
@@ -133,11 +133,11 @@ theorem sample_supplies {k : Slice Std.U8} (name_ : letters k.val = "f") : sampl
     rw [this]; simp
 
 /-- Bald finds `f` in the library, and its record is about the symbol that the reference has there. -/
-theorem sample_found (wide : System.Platform.numBits = 64) (different : Different) (par storage) :
+theorem sample_found (wide : System.Platform.numBits = 64) (par storage) :
     ∃ (u : SharedObject (σ := World)) (d fallback k : Slice Std.U8) (r : DsoSym), bytes d.val = sample ∧ letters k.val = "f" ∧
       SharedObject.parse_with_policy (σ := World) par storage "t" fallback d false false = ok (.Ok u) ∧
       first_definition listOf (.from [(0,u)] (by simp; scalar_tac) : Slice (Nat × SharedObject (σ := World))) k = ok (some (0,r)) ∧ Of u sampleFile r 0 := by
-  obtain ⟨u,d,fallback,is,parsed,_,looks⟩ := sample_read wide different par storage
+  obtain ⟨u,d,fallback,is,parsed,_,looks⟩ := sample_read wide par storage
   obtain ⟨k,name_⟩ := lettered (s := "f") ⟨by rw [show "f".length = 1 from rfl]; decide,by simp⟩
   have val : k.val = [102#u8] := letters_inj (name_.trans (by decide +kernel))
   have free : letters k.val ∉ ({} : SystemLink.Outlook).supplied := by simp
@@ -357,7 +357,7 @@ theorem tabled_covers {content : cell.MapCell (σ := σ) → Option Map} {d fall
 end table
 
 /-- Bald accepts the library with the table, reads the same from it as the reference, and a lookup of any name agrees with the reference. -/
-theorem tabled_read (wide : System.Platform.numBits = 64) (different : Different) (par storage) :
+theorem tabled_read (wide : System.Platform.numBits = 64) (par storage) :
     ∃ (u : SharedObject (σ := World)) (d fallback : Slice Std.U8), d.val = tabledBytes ∧
       SharedObject.parse_with_policy (σ := World) par storage "t" fallback d false false = ok (.Ok u) ∧
       (known u).Reads tabledFile ∧ Looks u tabledFile := by
@@ -368,13 +368,13 @@ theorem tabled_read (wide : System.Platform.numBits = 64) (different : Different
   have held {T : Type} {copy : core.marker.Copy T} {o v s} (h : bald_arena_core.StorageOwner.retain_copy_slice (σ := World) copy o v = ok s) : s.val = v.val := by
     rw [← same h]; exact Slice.from_val _ _
   have reference : SharedFile.read "t" (letters fallback.val) (bytes d.val) = .ok tabledFile := by rw [own,is]; exact tabled_file
-  obtain ⟨u,parsed⟩ := complete (assumed wide different d.val) joins concats arena layouts allocates (returning wide different d.val) held reference x86
+  obtain ⟨u,parsed⟩ := complete (assumed wide d.val) joins concats arena layouts allocates (returning wide d.val) held reference x86
     (by rw [is]; exact tabled_tidy) par storage (nm := "t") (by rw [show ("t".toByteArray.size) = 1 from by decide +kernel]; scalar_tac) fallback false
   have few : d.val.length < 24 * 2^32 := by rw [is,long]; decide
-  have tables := tabled_covers (assumed wide different d.val) joins concats arena layouts allocates held raw_bytes (fun _ => rfl) is parsed
+  have tables := tabled_covers (assumed wide d.val) joins concats arena layouts allocates held raw_bytes (fun _ => rfl) is parsed
   have intact_ : intact (bytes d.val) tabledFile = true := by rw [is]; exact tabled_intact
-  exact ⟨u,d,fallback,is,parsed,sound (assumed wide different d.val) joins concats arena layouts allocates held few parsed tables reference x86 intact_,
-    looked (assumed wide different d.val) joins concats arena layouts allocates held few parsed tables reference x86 intact_⟩
+  exact ⟨u,d,fallback,is,parsed,sound (assumed wide d.val) joins concats arena layouts allocates held few parsed tables reference x86 intact_,
+    looked (assumed wide d.val) joins concats arena layouts allocates held few parsed tables reference x86 intact_⟩
 
 #print axioms sample_read
 #print axioms sample_found

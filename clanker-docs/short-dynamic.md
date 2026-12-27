@@ -36,16 +36,40 @@ It reaches 1,534 lines of code and 497 of comments, static programs included.
 - [ShortNamedProofs](../verification/ShortNamedProofs.lean): the file asks the loader for the name and version of the library's definition (`requested_library`).
 - [ShortInsistProofs](../verification/ShortInsistProofs.lean): where the Lean linker takes a name for one that has to exist, a symbol of an object insists on it, or the command (`firm_from`).
   A name and version that the detailed description finds in a library, the short one finds, too (`given_supplied`), and a late call that only a library wants is `Idle` (`late_idle`).
-  Together these give the clause `names`: `defined_found` for a row that defines the name, `names_row` for the others, and `weak_row` for what a weak row doesn't stand for. The last one
-  has premises that aren't proved yet: only references and tentative definitions of the name in the objects, and no other library with a version of the same name. glibc doesn't
-  compare libraries, but the detailed description does.
+  `RequestObjects` compares the effective names of undefined and COMMON rows, so an input may also have names such as `f@P1` and definitions such as `f@@P2`.
+- [ShortRequestNames](../verification/ShortRequestNames.lean) proves the entire `Requests.names` clause (`Loaded.request_names`).
+  A defined row is reachable through a hash table. A strong undefined row comes from an object or the command. For a weak row,
+  `requested_spelling` shows why checking the bare name and the explicit version suffices. If a library supplies the input name,
+  the name belongs to that row's list of spellings. Without a supplier this proof covers only plain names.
+  Symbol zero and copies are the two exceptions in the clause.
+
+  `request_marks` starts from successful `settleNames` with no tolerance or ignored names, and the same resolved source.
+  It returns the search, its libraries and both implications for strong marks. It assumes matching input rows and order,
+  no weak COMMON, matching command roots for undefined requests, agreement on shared output and `-z defs`,
+  corresponding library symbols and the origin of the library wanted bit. The entry point need not be a `-u` name.
+
+  `request_names` uses those marks and the search, `Loaded`, the detailed requests, version and hash checks on a loaded image,
+  readable bounded rows, nonempty tags, closed version records with unique numbers in range, and ordinary byte names without
+  an embedded @ in the output. For each insisting input with the base of a weak undefined row, the spelling must round-trip.
+  `WeakSearch` assumes only references or COMMON in the objects, no winning object, option or script definition, agreement
+  on library lookup and final placement, and a bare provider name. If the version text matches, the provider's soname must
+  match too. The detailed comparison includes the soname and glibc's version comparison omits it.
 - [ShortSeenProofs](../verification/ShortSeenProofs.lean): both give a name the same visibility, the strictest one that any object asks for (`seen_same`).
 - [ShortTextProofs](../verification/ShortTextProofs.lean): the row of an exported name with a plain name has the name, version, binding and visibility that the short description asks for
   (`exported_text`).
 - [ShortPresentProofs](../verification/ShortPresentProofs.lean): with that, such a row says all that others have to know about the definition (`Loaded.presents`): its address, kind and size too.
   The hash tables lead to it (`complete_row`).
 
-Still open are the premises of these theorems, exported names like `f@V`, that nothing else is exported, copies, and the step from there to `runs`.
+- [ShortVersionedExports](../verification/ShortVersionedExports.lean) handles `f@V` and `f@@V`. Both export `f` with the hash and text of V.
+  Only the first requires a version in a lookup. `Loaded.complete_explicit` gives the hash-table witness of `Exports.complete`
+  for a listed, offered definition with ordinary storage, including TLS. It assumes matching raw and selected names,
+  a nonempty retained version, agreement on the definition, visibility and placement, and the table, address and TLS bounds
+  of `complete_row` and `presents`. It excludes COMMON and indirect functions.
+- [ShortRequestExamples](../verification/ShortRequestExamples.lean) checks a strong input reference to `f@P1` in both directions
+  and two exports of one provider, `f@P1` and `f@@P2`. The axiom audit imports the examples and both proofs.
+
+Still open are the remaining premises above, the choice of every required export and exclusion of other exports, copies,
+and the step from there to `runs`.
 
 The work on the proof shows where the detailed description is too weak. It accepted these files, which glibc 2.39 can't run or runs wrongly:
 

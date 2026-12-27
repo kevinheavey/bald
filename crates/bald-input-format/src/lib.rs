@@ -105,8 +105,8 @@ pub fn detect_paths<'a>(par: &bald_par::Par, paths: impl Iterator<Item = &'a Pat
     for path in paths {
         // A later input can establish the format and let its backend
         // diagnose this unreadable input.
-        let Ok((header, size)) = read_header(None, path) else { continue };
-        let header = &header[..size];
+        let Ok(header) = read_header(None, path) else { continue };
+        let header = header.bytes();
         match header_evidence(header) {
             HeaderEvidence::Recognized(format) => return Some(format),
             HeaderEvidence::WasmStub => saw_wasm_stub = true,
@@ -195,17 +195,25 @@ fn elf_header_dense(data: &[u8]) -> bool {
         || (sections == 0 && data.get(offset).is_some_and(|v| v.iter().any(|&b| b != 0)))
 }
 
+/// ELF hints from the header used to choose the backend.
+#[derive(Clone, Copy, Default)]
+pub struct ElfHints {
+    pub arch: Option<ElfArch>,
+    pub dense: bool,
+    /// Length of the only input if it is a direct little-endian ELF relocatable.
+    pub single_object_bytes: Option<u64>,
+}
+
 #[derive(Default)]
 struct Metadata<const COFF_MACHINE: bool> {
-    elf_arch: Option<ElfArch>,
-    elf_dense: bool,
+    elf: ElfHints,
     coff_machine: Option<u16>,
 }
 
 impl<const COFF_MACHINE: bool> Metadata<COFF_MACHINE> {
     fn record(&mut self, data: &[u8], format: InputFormat) {
-        self.elf_arch = elf_header_arch(data);
-        self.elf_dense = elf_header_dense(data);
+        self.elf.arch = elf_header_arch(data);
+        self.elf.dense = elf_header_dense(data);
         if COFF_MACHINE && format == InputFormat::Coff && !coff::is_resource(data) {
             use bald_coff_types::{IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ARM64, IMAGE_FILE_MACHINE_I386};
             let offset = if data.starts_with(&[0, 0, 0xff, 0xff]) { 6 } else { 0 };
@@ -267,11 +275,11 @@ fn later_archives<'a, const COFF_MACHINE: bool>(
 ) -> Detection<'a> {
     for (index, input) in inputs.iter().enumerate().skip(position + 1) {
         let Some(path) = header_path(input, definitions) else { continue };
-        let (bytes, n) = match read_remapped_header(root, path, remap, index) {
+        let header = match read_remapped_header(root, path, remap, index) {
             Ok(header) => header,
             Err(source) => return Detection::Unreadable(UnreadableInput { path, source }),
         };
-        if bytes[..n].starts_with(bald_ar::ARCHIVE_MAGIC) || bytes[..n].starts_with(bald_ar::THIN_MAGIC) {
+        if header.bytes().starts_with(bald_ar::ARCHIVE_MAGIC) || header.bytes().starts_with(bald_ar::THIN_MAGIC) {
             match archive_input_format(par, root, path, metadata, remap, (lld, index)) {
                 Detection::Unknown { .. } => {}
                 candidate @ Detection::AmbiguousBitcode { .. } => {
@@ -399,10 +407,23 @@ pub fn detect_with_remap<'input>(
     remap: Option<InputRemap<'_>>,
     flags: DetectFlags,
 ) -> (Detection<'input>, Option<ElfArch>, bool) {
+    let (detection, elf) = detect_for_link(par, root, inputs, pe_definitions, remap, flags);
+    (detection, elf.arch, elf.dense)
+}
+
+/// Include object sizing evidence when dispatching a link.
+pub fn detect_for_link<'input>(
+    par: &bald_par::Par,
+    root: Option<&Path>,
+    inputs: &'input [Input<'_>],
+    pe_definitions: &[PathBuf],
+    remap: Option<InputRemap<'_>>,
+    flags: DetectFlags,
+) -> (Detection<'input>, ElfHints) {
     let mut metadata = Metadata::<false>::default();
     let defer_unreadable = flags.lld && flags.open_target;
     let detection = detect_inner(par, root, inputs, pe_definitions, &mut metadata, remap, flags, defer_unreadable);
-    (detection, metadata.elf_arch, metadata.elf_dense)
+    (detection, metadata.elf)
 }
 
 /// Read format and machine evidence for an informational CLI request.
@@ -417,7 +438,7 @@ pub fn probe_output_target<'input>(
 ) -> (Detection<'input>, Option<ElfArch>, Option<u16>) {
     let mut metadata = Metadata::<true>::default();
     let detection = detect_inner(par, root, inputs, pe_definitions, &mut metadata, remap, flags, false);
-    (detection, metadata.elf_arch, metadata.coff_machine)
+    (detection, metadata.elf.arch, metadata.coff_machine)
 }
 
 #[expect(clippy::wildcard_enum_match_arm)]
@@ -470,14 +491,14 @@ fn detect_inner<'input, const COFF_MACHINE: bool>(
                     && defer_unreadable
                     && let Some((header, format)) = named_object(root, inputs, remap)
                 {
-                    metadata.record(&header.0[..header.1], format);
+                    metadata.record(header.bytes(), format);
                     return Detection::Recognized(format);
                 }
                 later = read_headers(root, &inputs[SERIAL_HEADERS..], pe_definitions, remap);
             }
             later[index - SERIAL_HEADERS].take().expect("every later file input has a header result")
         };
-        let (header, n) = match read {
+        let probe = match read {
             Ok(header) => header,
             Err(source) => {
                 let error = UnreadableInput { path, source };
@@ -489,7 +510,7 @@ fn detect_inner<'input, const COFF_MACHINE: bool>(
                 continue;
             }
         };
-        let header = &header[..n];
+        let header = probe.bytes();
         if header.starts_with(bald_ar::ARCHIVE_MAGIC) || header.starts_with(bald_ar::THIN_MAGIC) {
             first_archive.get_or_insert((index, path));
             continue;
@@ -498,6 +519,14 @@ fn detect_inner<'input, const COFF_MACHINE: bool>(
             HeaderEvidence::Recognized(format) => {
                 if COFF_MACHINE && saw_coff && format != InputFormat::Coff {
                     return Detection::Recognized(InputFormat::Coff);
+                }
+                if format == InputFormat::Elf
+                    && inputs.len() == 1
+                    && matches!(input.kind, InputKind::File(_) | InputKind::NativeFile(_))
+                    && header.get(5) == Some(&bald_elf_types::ELFDATA2LSB)
+                    && bald_binary_read::read_u16_le(header, 16) == Some(bald_elf_types::ET_REL)
+                {
+                    metadata.elf.single_object_bytes = Some(probe.file_bytes);
                 }
                 metadata.record(header, format);
                 if COFF_MACHINE && format == InputFormat::Coff && metadata.coff_machine.is_none() {
@@ -550,11 +579,12 @@ fn detect_inner<'input, const COFF_MACHINE: bool>(
             if !file.producer || input.binary {
                 continue;
             }
-            let Ok((header, n)) = read_remapped_header(root, &file.path, remap, position) else {
+            let Ok(probe) = read_remapped_header(root, &file.path, remap, position) else {
                 continue;
             };
-            if let HeaderEvidence::Recognized(format) = header_evidence(&header[..n]) {
-                metadata.record(&header[..n], format);
+            let header = probe.bytes();
+            if let HeaderEvidence::Recognized(format) = header_evidence(header) {
+                metadata.record(header, format);
                 return Detection::Recognized(format);
             }
             if header.starts_with(bald_ar::ARCHIVE_MAGIC) || header.starts_with(bald_ar::THIN_MAGIC) {
@@ -578,11 +608,19 @@ fn detect_inner<'input, const COFF_MACHINE: bool>(
     }
 }
 
-/// An input's first bytes and how many were read. Mach-O, fat, ELF,
-/// bitcode and ar need at most eight bytes and COFF 20, but bigobj's
-/// distinguishing class ID extends beyond that: read the largest supported
-/// header. ELF64 needs 64 bytes to retain its section-count hint too.
-type Header = ([u8; 64], usize);
+/// Keep 64 bytes for the ELF64 section count and the bigobj class ID.
+/// The regular-file check already gives us the length of the remapped file.
+struct Header {
+    data: [u8; 64],
+    read: usize,
+    file_bytes: u64,
+}
+
+impl Header {
+    fn bytes(&self) -> &[u8] {
+        &self.data[..self.read]
+    }
+}
 
 fn read_remapped_header(
     root: Option<&Path>,
@@ -598,13 +636,14 @@ fn read_header(root: Option<&Path>, path: &Path) -> std::io::Result<Header> {
     let path = bald_chroot::resolve(root, path);
     // Opening a FIFO to sniff it can consume its writer before the actual
     // loader opens it. Leave nonregular streams to the ELF fallback loader.
-    if !std::fs::metadata(&path)?.is_file() {
-        return Ok(([0; 64], 0));
+    let metadata = std::fs::metadata(&path)?;
+    if !metadata.is_file() {
+        return Ok(Header { data: [0; 64], read: 0, file_bytes: 0 });
     }
     let mut file = std::fs::File::open(path)?;
-    let mut header = [0u8; 64];
-    let n = file.read(&mut header)?;
-    Ok((header, n))
+    let mut data = [0u8; 64];
+    let read = file.read(&mut data)?;
+    Ok(Header { data, read, file_bytes: metadata.len() })
 }
 
 fn header_path<'a>(input: &'a Input<'_>, definitions: &[PathBuf]) -> Option<&'a Path> {
@@ -637,7 +676,7 @@ fn named_object(
     });
     objects.take(SERIAL_HEADERS).find_map(|(index, path)| {
         let header = read_remapped_header(root, path, remap, index).ok()?;
-        match header_evidence(&header.0[..header.1]) {
+        match header_evidence(header.bytes()) {
             HeaderEvidence::Recognized(format) => Some((header, format)),
             HeaderEvidence::WasmStub | HeaderEvidence::Bitcode | HeaderEvidence::Unknown => None,
         }

@@ -85,8 +85,8 @@ theorem note_lto {s t : SectionScan} {i x nm p} (h : SectionScan.note s i x nm p
     cases same h
     exact .inl ((kind_lto kind).symm.trans yes)
 
-theorem name_drop {names nm : Slice Std.U8} {off} (h : name_at names off = ok nm) (some_ : gccPrefix <+: nm.val) :
-    gccPrefix <+: names.val.drop off.val := by
+theorem prefix_drop {pre : List Std.U8} (nonempty : pre ≠ []) {names nm : Slice Std.U8} {off} (h : name_at names off = ok nm) (some_ : pre <+: nm.val) :
+    pre <+: names.val.drop off.val := by
   unfold name_at at h
   peel h with i cast
   peel h with o get
@@ -109,17 +109,31 @@ theorem name_drop {names nm : Slice Std.U8} {off} (h : name_at names off = ok nm
       rw [← found]
       simp [core.option.Option.unwrap_or,Std.Array.to_slice,Std.Array.empty]
     rw [this] at some_
-    simp [gccPrefix] at some_
+    exact (nonempty (by simpa using some_)).elim
+
+theorem name_drop {names nm : Slice Std.U8} {off} (h : name_at names off = ok nm) (some_ : gccPrefix <+: nm.val) :
+    gccPrefix <+: names.val.drop off.val := prefix_drop (by decide) h some_
 
 /-- The parser notes intermediate code only for a section with such a name. -/
 def Noted (names : Slice Std.U8) (l : List Shdr) (s : SectionScan) : Prop :=
   s.has_lto = true → ∃ x ∈ l, Gcc names x
 
-theorem step_lto {nm : Str} {d : Slice Std.U8} {e l names policy it back s ns y} {k}
-    (gnu : policy.lld = false) (at_ : Before l k it) (seen : Noted names l.val s)
+/-- A set bit must be justified by a section in this walk, including after alignment repair. -/
+def Tracks (bit : Bool → Bool → Bool) (reason : Slice Std.U8 → Shdr → Prop)
+    (names : Slice Std.U8) (l : List Shdr) (s : SectionScan) : Prop :=
+  bit s.has_lto s.has_rewrites = true → ∃ x ∈ l, reason names x
+
+section
+variable {bit : Bool → Bool → Bool} {reason : Slice Std.U8 → Shdr → Prop}
+  (note : ∀ {s t : SectionScan} {i x nm p names}, SectionScan.note s i x nm p = ok (false,t) →
+    name_at names x.sh_name = ok nm → bit t.has_lto t.has_rewrites = true → bit s.has_lto s.has_rewrites = true ∨ reason names x)
+include note
+
+theorem step_bit {nm : Str} {d : Slice Std.U8} {e l names policy it back s ns y} {k}
+    (gnu : policy.lld = false) (at_ : Before l k it) (seen : Tracks bit reason names l.val s)
     (h : walk_sections_loop.body nm d e l names policy it back s ns = ok y) :
-    (∃ it' back' s' ns', y = .cont (it',back',s',ns') ∧ k < l.val.length ∧ Before l (k+1) it' ∧ Noted names l.val s') ∨
-      ∃ z, y = .done z ∧ ∀ t, z = .Ok (.Object t) → Noted names l.val t := by
+    (∃ it' back' s' ns', y = .cont (it',back',s',ns') ∧ k < l.val.length ∧ Before l (k+1) it' ∧ Tracks bit reason names l.val s') ∨
+      ∃ z, y = .done z ∧ ∀ t, z = .Ok (.Object t) → Tracks bit reason names l.val t := by
   unfold walk_sections_loop.body at h
   peel h with r step
   obtain ⟨o,it'⟩ := r
@@ -180,14 +194,17 @@ theorem step_lto {nm : Str} {d : Slice Std.U8} {e l names policy it back s ns y}
     obtain ⟨_,h⟩ | ⟨_,h⟩ := tested h
     · cases same h
       refine .inl ⟨_,_,_,_,rfl,(List.getElem?_eq_some_iff.mp here).1,at',fun yes => ?_⟩
-      exact (note_lto noted yes).elim seen fun found => ⟨x,List.mem_of_getElem? here,name_drop named found⟩
+      exact (note noted named yes).elim seen fun found => ⟨x,List.mem_of_getElem? here,found⟩
     · peel h with err' _e
       cases same h
       exact .inr ⟨_,rfl,fun _ e => by cases e⟩
 
+variable (initial : bit false false = false)
+include initial
+
 omit [Calls σ] in
-theorem walk_lto {storage} {nm : Str} {headers policy z} (gnu : policy.lld = false)
-    (h : walk_sections (σ := σ) storage nm headers policy = ok (.Ok (.Object z))) : Noted headers.shstrtab headers.sections.val z := by
+theorem walk_bit {storage} {nm : Str} {headers policy z} (gnu : policy.lld = false)
+    (h : walk_sections (σ := σ) storage nm headers policy = ok (.Ok (.Object z))) : Tracks bit reason headers.shstrtab headers.sections.val z := by
   unfold walk_sections at h
   peel h with a _a
   peel h with b _b
@@ -212,12 +229,12 @@ theorem walk_lto {storage} {nm : Str} {headers policy z} (gnu : policy.lld = fal
     peel h with it start
     cases same start
     unfold walk_sections_loop at h
-    refine loop_ok (fun a => (∃ k, Before headers.sections k a.1) ∧ Noted headers.shstrtab headers.sections.val a.2.2.1)
+    refine loop_ok (fun a => (∃ k, Before headers.sections k a.1) ∧ Tracks bit reason headers.shstrtab headers.sections.val a.2.2.1)
       (fun a => headers.sections.val.length - a.1.iter.i)
-      (fun r => ∀ t, r = .Ok (.Object t) → Noted headers.shstrtab headers.sections.val t) ?_ ?_ _ _
-      ⟨⟨0,⟨rfl,rfl⟩⟩,fun yes => by cases yes⟩ h z rfl
+      (fun r => ∀ t, r = .Ok (.Object t) → Tracks bit reason headers.shstrtab headers.sections.val t) ?_ ?_ _ _
+      ⟨⟨0,⟨rfl,rfl⟩⟩,fun yes => (Bool.false_ne_true (initial.symm.trans yes)).elim⟩ h z rfl
     · rintro ⟨it,back,s,ns⟩ y ⟨⟨k,at_⟩,seen⟩ run
-      obtain ⟨it',back',s',ns',e,lt,at',seen'⟩ | ⟨_,e,_⟩ := step_lto gnu at_ seen run
+      obtain ⟨it',back',s',ns',e,lt,at',seen'⟩ | ⟨_,e,_⟩ := step_bit note gnu at_ seen run
       · cases e
         refine ⟨⟨⟨k+1,at'⟩,seen'⟩,?_⟩
         dsimp only at at_ ⊢
@@ -226,16 +243,16 @@ theorem walk_lto {storage} {nm : Str} {headers policy z} (gnu : policy.lld = fal
         omega
       · cases e
     · rintro ⟨it,back,s,ns⟩ y ⟨⟨k,at_⟩,seen⟩ run
-      obtain ⟨_,_,_,_,e,_⟩ | ⟨_,e,found⟩ := step_lto gnu at_ seen run
+      obtain ⟨_,_,_,_,e,_⟩ | ⟨_,e,found⟩ := step_bit note gnu at_ seen run
       · cases e
       · cases e
         exact found
 
 omit [Calls σ] in
 /-- The same for the whole scan, which may repair the alignments first. -/
-theorem scan_lto {storage} {nm : Str} {headers headers' policy z} (gnu : policy.lld = false)
+theorem scan_bit {storage} {nm : Str} {headers headers' policy z} (gnu : policy.lld = false)
     (h : scan_sections (σ := σ) storage nm headers policy = ok (.Ok (.Object z),headers')) :
-    Noted headers'.shstrtab headers'.sections.val z := by
+    Tracks bit reason headers'.shstrtab headers'.sections.val z := by
   unfold scan_sections at h
   peel h with r walk
   peel h with cf go
@@ -245,7 +262,7 @@ theorem scan_lto {storage} {nm : Str} {headers headers' policy z} (gnu : policy.
       peel h with p e
       cases same e
       cases same h
-      exact walk_lto gnu walk
+      exact walk_bit note initial gnu walk
     | Lto =>
       peel h with p e
       cases same e
@@ -258,9 +275,21 @@ theorem scan_lto {storage} {nm : Str} {headers headers' policy z} (gnu : policy.
       peel h with l norm
       peel h with r walk
       cases same h
-      exact walk_lto gnu walk
+      exact walk_bit note initial gnu walk
   · peel h with r bad
     cases same h
     exact (residual bad).elim
+
+end
+
+omit [Calls σ] in
+/-- The same for the whole scan, which may repair the alignments first. -/
+theorem scan_lto {storage} {nm : Str} {headers headers' policy z} (gnu : policy.lld = false)
+    (h : scan_sections (σ := σ) storage nm headers policy = ok (.Ok (.Object z),headers')) :
+    Noted headers'.shstrtab headers'.sections.val z := by
+  refine scan_bit (bit := fun lto _ => lto) (reason := Gcc) ?_ ?_ gnu h
+  · intro s t i x nm p names noted named yes
+    exact (note_lto noted yes).imp id (name_drop named)
+  · rfl
 
 end bald_input_parse

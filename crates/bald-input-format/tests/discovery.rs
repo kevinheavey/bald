@@ -1,5 +1,7 @@
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_input_format::{DetectFlags, Detection, InputFormat, detect_with_elf_arch, detect_with_remap};
+use bald_input_format::{
+    DetectFlags, Detection, InputFormat, detect_for_link, detect_with_elf_arch, detect_with_remap,
+};
 use std::path::{Path, PathBuf};
 
 fn discover(paths: &[PathBuf]) -> Option<InputFormat> {
@@ -26,6 +28,74 @@ fn archive(members: &[Vec<u8>]) -> Vec<u8> {
         }
     }
     bytes
+}
+
+#[test]
+fn retains_elf_arch_for_direct_objects_and_archive_only_links() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut header = [0u8; 128];
+    header[..4].copy_from_slice(&bald_elf_types::ELF_MAGIC);
+    header[4] = 2;
+    header[5] = 1;
+    Le::put_at::<u16>(&mut header, 16, bald_elf_types::ET_REL);
+    Le::put_at::<u16>(&mut header, 18, bald_elf_types::EM_RISCV);
+    for archived in [false, true] {
+        let path = dir.path().join(if archived { "only.a" } else { "input.o" });
+        let data = if archived { archive(&[header.to_vec()]) } else { header.to_vec() };
+        std::fs::write(&path, data).unwrap();
+        let path_arg = path.display().to_string();
+        let args = bald_test_support_par::par(|par| bald_args::parse(par, [path_arg.as_str()].into_iter()))
+            .unwrap()
+            .continue_value()
+            .unwrap();
+        let (detection, arch) =
+            bald_test_support_par::par(|par| detect_with_elf_arch(par, None, &args.common.inputs, &[]));
+        assert!(matches!(detection, Detection::Recognized(InputFormat::Elf)));
+        assert_eq!(arch, Some(bald_elf_types::Arch::Riscv64));
+        let (_, hints) = bald_test_support_par::par(|par| {
+            detect_for_link(par, None, &args.common.inputs, &[], None, DetectFlags { lld: false, open_target: true })
+        });
+        assert_eq!(hints.arch, arch);
+        assert_eq!(hints.single_object_bytes, (!archived).then_some(128));
+    }
+}
+
+#[test]
+fn the_single_object_hint_uses_the_mapped_file_and_excludes_shared_libraries() {
+    let dir = tempfile::tempdir().unwrap();
+    let mapped = dir.path().join("mapped");
+    let mut header = [0u8; 64];
+    header[..4].copy_from_slice(&bald_elf_types::ELF_MAGIC);
+    header[4] = bald_elf_types::ELFCLASS64;
+    header[5] = bald_elf_types::ELFDATA2LSB;
+    Le::put_at::<u16>(&mut header, 18, bald_elf_types::EM_X86_64);
+    let hint = |names: &[&str]| {
+        let args = bald_test_support_par::par(|par| bald_args::parse(par, names.iter().copied()))
+            .unwrap()
+            .continue_value()
+            .unwrap();
+        bald_test_support_par::par(|par| {
+            detect_for_link(
+                par,
+                None,
+                &args.common.inputs,
+                &[],
+                Some(&|_, _| Some(mapped.clone())),
+                DetectFlags { lld: true, open_target: true },
+            )
+            .1
+            .single_object_bytes
+        })
+    };
+    Le::put_at::<u16>(&mut header, 16, bald_elf_types::ET_REL);
+    std::fs::write(&mapped, header).unwrap();
+    assert_eq!(hint(&["logical.o"]), Some(64));
+    assert_eq!(hint(&["first.o", "second.o"]), None);
+    assert_eq!(hint(&["first.o", "-lc"]), None);
+    assert_eq!(hint(&["-b", "binary", "logical.o"]), None);
+    Le::put_at::<u16>(&mut header, 16, bald_elf_types::ET_DYN);
+    std::fs::write(&mapped, header).unwrap();
+    assert_eq!(hint(&["logical.o"]), None);
 }
 
 #[test]

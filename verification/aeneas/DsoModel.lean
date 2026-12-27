@@ -1,11 +1,12 @@
+import RecordSize
 import DsoComplete
 import DsoListedKeys
 
 /-! The assumptions of `claim` don't contradict each other: here is a world in which all of them hold. In it, functions outside of the translation do what
 the assumptions say, and the arena and the cells are plain values.
 
-Lean cannot decide whether two structures with fields of the same sizes are the same type. If `Shdr` were `Ehdr`, one cast would have to read bytes in
-two ways. So this world needs that the record types are different (`Different`). It also needs a computer with 64 bits, as `Host` does. -/
+The cast sees a type and its Zeroable name. Only the type reaches `size_of`, where the
+number of possible values already determines the size. -/
 open Aeneas Aeneas.Std Result
 open Stub (unsigned field)
 open ParseRun (same)
@@ -16,17 +17,55 @@ set_option maxRecDepth 8192
 /-- What the assumptions say about reading a type from bytes: its size, and when bytes hold a value. -/
 structure Record where
   type : Type
+  pod : bytemuck.pod.Pod type
   size : Nat
   reads : List Std.U8 → type → Prop
 
-/-- The types that the parser reads from the file. -/
-def fileRecords : List Record := [
-  ⟨bald_elf_abi.Ehdr,64,EhdrOf⟩,⟨bald_elf_abi.Shdr,64,ShdrOf⟩,⟨bald_elf_abi.Phdr,56,PhdrOf⟩,⟨bald_elf_abi.Sym,24,SymOf⟩,⟨bald_elf_abi.Dyn,16,DynOf⟩,
-  ⟨bald_elf_abi.Verdef,20,VerdefOf⟩,⟨bald_elf_abi.Verdaux,8,VerdauxOf⟩,⟨bald_elf_abi.Verneed,16,VerneedOf⟩,⟨bald_elf_abi.Vernaux,16,VernauxOf⟩,
-  ⟨Std.U8,1,fun l x => l = [x]⟩,⟨Std.U16,2,fun l x => x.val = unsigned l⟩,⟨Std.U32,4,fun l x => x.val = unsigned l⟩,⟨Std.U64,8,fun l x => x.val = unsigned l⟩]
+def Record.tag (e : Record) : String :=
+  (bytemuck.anybitpattern.AnyBitPattern.Blanket e.pod).zeroableZeroableInst.tag
 
-/-- No two of the types are the same. -/
-def Different : Prop := (fileRecords.map (·.type)).Nodup
+def recEhdr : Record := ⟨bald_elf_abi.Ehdr,bald_elf_abi.Ehdr.Insts.BytemuckPodPod,64,EhdrOf⟩
+def recShdr : Record := ⟨bald_elf_abi.Shdr,bald_elf_abi.Shdr.Insts.BytemuckPodPod,64,ShdrOf⟩
+def recPhdr : Record := ⟨bald_elf_abi.Phdr,bald_elf_abi.Phdr.Insts.BytemuckPodPod,56,PhdrOf⟩
+def recSym : Record := ⟨bald_elf_abi.Sym,bald_elf_abi.Sym.Insts.BytemuckPodPod,24,SymOf⟩
+def recDyn : Record := ⟨bald_elf_abi.Dyn,bald_elf_abi.Dyn.Insts.BytemuckPodPod,16,DynOf⟩
+def recVerdef : Record := ⟨bald_elf_abi.Verdef,bald_elf_abi.Verdef.Insts.BytemuckPodPod,20,VerdefOf⟩
+def recVerdaux : Record := ⟨bald_elf_abi.Verdaux,bald_elf_abi.Verdaux.Insts.BytemuckPodPod,8,VerdauxOf⟩
+def recVerneed : Record := ⟨bald_elf_abi.Verneed,bald_elf_abi.Verneed.Insts.BytemuckPodPod,16,VerneedOf⟩
+def recVernaux : Record := ⟨bald_elf_abi.Vernaux,bald_elf_abi.Vernaux.Insts.BytemuckPodPod,16,VernauxOf⟩
+def recU8 : Record := ⟨Std.U8,U8.Insts.BytemuckPodPod,1,fun l x => l = [x]⟩
+def recU16 : Record := ⟨Std.U16,U16.Insts.BytemuckPodPod,2,fun l x => x.val = unsigned l⟩
+def recU32 : Record := ⟨Std.U32,U32.Insts.BytemuckPodPod,4,fun l x => x.val = unsigned l⟩
+def recU64 : Record := ⟨Std.U64,U64.Insts.BytemuckPodPod,8,fun l x => x.val = unsigned l⟩
+
+def fileRecords : List Record := [recEhdr, recShdr, recPhdr, recSym, recDyn, recVerdef, recVerdaux, recVerneed, recVernaux, recU8, recU16, recU32, recU64]
+
+/-- Check the actual blanket implementations, independently of the generator. -/
+theorem record_tags : fileRecords.map Record.tag =
+    ["bald_elf_abi.Ehdr", "bald_elf_abi.Shdr", "bald_elf_abi.Phdr", "bald_elf_abi.Sym", "bald_elf_abi.Dyn",
+     "bald_elf_abi.Verdef", "bald_elf_abi.Verdaux", "bald_elf_abi.Verneed", "bald_elf_abi.Vernaux",
+     "Std.U8", "Std.U16", "Std.U32", "Std.U64"] := rfl
+
+theorem record_unique {e e' : Record} (m : e ∈ fileRecords) (m' : e' ∈ fileRecords) (tag : e'.tag = e.tag) : e' = e := by
+  have distinct : (fileRecords.map Record.tag).Nodup := by rw [record_tags]; decide
+  exact List.inj_on_of_nodup_map distinct m' m tag
+
+theorem sizes {e : Record} (m : e ∈ fileRecords) : RecordSize.Fits e.type e.size := by
+  simp only [fileRecords,List.mem_cons,List.not_mem_nil,or_false] at m
+  rcases m with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · count_fields a,b,c,d,e,f,g,h,i,j,k,l,m,n
+  · count_fields a,b,c,d,e,f,g,h,i,j
+  · count_fields a,b,c,d,e,f,g,h
+  · count_fields a,b,c,d,e,f
+  · count_fields a,b
+  · count_fields a,b,c,d,e,f,g
+  · count_fields a,b
+  · count_fields a,b,c,d,e
+  · count_fields a,b,c,d,e
+  · exact ⟨RecordSize.Count.index (T := Std.U8)⟩
+  · exact ⟨RecordSize.Count.index (T := Std.U16)⟩
+  · exact ⟨RecordSize.Count.index (T := Std.U32)⟩
+  · exact ⟨RecordSize.Count.index (T := Std.U64)⟩
 
 /-! # Functions with a given result -/
 
@@ -47,31 +86,42 @@ theorem pick_some {α : Type} {P : α → Prop} (h : ∃ x, P x) : ∃ x, pick P
 
 noncomputable def sizeOf_ (T : Type) : Result Std.Usize := pick fun m => ∀ e ∈ fileRecords, e.type = T → m.val = e.size
 
-/-- Bytes hold these values, whichever record has the type. -/
-def Holds {T : Type} (s : List Std.U8) (t : List T) : Prop := ∀ e ∈ fileRecords, ∀ h : e.type = T, Rows e.size (fun l x => e.reads l (cast h.symm x)) s t
+def Known (T : Type) (tag : String) : Prop := ∃ e ∈ fileRecords, e.tag = tag ∧ e.type = T
+
+/-- Check both the target type and the dictionary name before interpreting its values. -/
+def Holds {T : Type} (tag : String) (s : List Std.U8) (t : List T) : Prop :=
+  ∀ e ∈ fileRecords, e.tag = tag → ∀ h : e.type = T, Rows e.size (fun l x => e.reads l (cast h.symm x)) s t
 
 open Classical in
 /-- A cast from bytes gives the values that they hold, or an error if they hold none. The world doesn't have to know other casts. -/
-noncomputable def castOf {A T : Type} (s : Slice A) : Result (core.result.Result (Slice T) bytemuck.PodCastError) :=
-  if h : ∃ t : Slice T, ∀ h : A = Std.U8, Holds (s.val.map (cast h)) t.val then ok (.Ok h.choose) else ok (.Err .SizeMismatch)
+noncomputable def castOf {A T : Type} (tag : String) (s : Slice A) : Result (core.result.Result (Slice T) bytemuck.PodCastError) :=
+  if h : Known T tag ∧ ∃ t : Slice T, ∀ h : A = Std.U8, Holds tag (s.val.map (cast h)) t.val
+  then ok (.Ok h.2.choose) else ok (.Err .SizeMismatch)
 
-theorem cast_ok_ {T : Type} {s : Slice Std.U8} {t : Slice T} (h : castOf s = ok (.Ok t)) : Holds s.val t.val := by
+theorem cast_known {A T : Type} {s : Slice A} {t : Slice T} {tag : String}
+    (h : castOf tag s = ok (.Ok t)) : Known T tag := by
+  unfold castOf at h
+  split at h
+  · rename_i found; exact found.1
+  · cases same h
+
+theorem cast_ok_ {tag : String} {T : Type} {s : Slice Std.U8} {t : Slice T} (h : castOf tag s = ok (.Ok t)) : Holds tag s.val t.val := by
   unfold castOf at h
   split at h
   · rename_i e
     have := same h
     cases this
-    have := e.choose_spec rfl
+    have := e.2.choose_spec rfl
     rwa [show s.val.map (cast rfl) = s.val from List.map_id _] at this
   · have := same h; cases this
 
-theorem cast_some {T : Type} {s : Slice Std.U8} (h : ∃ t : Slice T, Holds s.val t.val) : ∃ t : Slice T, castOf s = ok (.Ok t) := by
-  have e : ∃ t : Slice T, ∀ h : Std.U8 = Std.U8, Holds (s.val.map (cast h)) t.val := by
+theorem cast_some {tag : String} {T : Type} {s : Slice Std.U8} (known : Known T tag) (h : ∃ t : Slice T, Holds tag s.val t.val) : ∃ t : Slice T, castOf tag s = ok (.Ok t) := by
+  have e : ∃ t : Slice T, ∀ h : Std.U8 = Std.U8, Holds tag (s.val.map (cast h)) t.val := by
     obtain ⟨t,holds⟩ := h
     exact ⟨t,fun h => by rwa [show s.val.map (cast h) = s.val from List.map_id _]⟩
-  exact ⟨e.choose,by unfold castOf; rw [dite_eq_left e]⟩
+  exact ⟨e.choose,by unfold castOf; rw [dite_eq_left (And.intro known e)]⟩
 
-theorem cast_returns {A T : Type} (s : Slice A) : ∃ r, castOf (T := T) s = ok r := by
+theorem cast_returns {tag : String} {A T : Type} (s : Slice A) : ∃ r, castOf (T := T) tag s = ok r := by
   unfold castOf
   split <;> exact ⟨_,rfl⟩
 
@@ -118,7 +168,7 @@ noncomputable instance : Calls World := by
     | exact fun m => ok (some m)
     | exact fun c => ok c
     | exact fun once c make => match c with | some m => ok m | none => once.call_once make ()
-    | exact fun _ _ s => castOf s
+    | exact fun _ pattern s => castOf pattern.zeroableZeroableInst.tag s
     | exact fun _ borrow s => concatOf borrow s
     | exact fun _ f _ runs spell => pick (Joined f runs spell)
     | exact fun f _ c => do let r ← f.call_once c none; ok r.1
@@ -141,27 +191,24 @@ noncomputable instance : Calls World := by
 
 /-! # Reading types from bytes -/
 
-theorem record_unique (different : Different) {e e' : Record} (m : e ∈ fileRecords) (m' : e' ∈ fileRecords) (same : e'.type = e.type) : e' = e :=
-  List.inj_on_of_nodup_map different m' m same
-
 theorem size_law {e : Record} (m : e ∈ fileRecords) {n : Std.Usize} (h : core.mem.size_of (σ := World) e.type = ok n) : n.val = e.size :=
   pick_ok (P := fun m : Std.Usize => ∀ e' ∈ fileRecords, e'.type = e.type → m.val = e'.size) h e m rfl
 
-theorem size_some (different : Different) {e : Record} (m : e ∈ fileRecords) (small : e.size ≤ 64) : ∃ n, core.mem.size_of (σ := World) e.type = ok n := by
+theorem size_some {e : Record} (m : e ∈ fileRecords) (small : e.size ≤ 64) : ∃ n, core.mem.size_of (σ := World) e.type = ok n := by
   have : ∃ n : Std.Usize, ∀ e' ∈ fileRecords, e'.type = e.type → n.val = e'.size :=
-    ⟨.ofNatCore e.size (by scalar_tac),fun e' m' same => by rw [record_unique different m m' same]; rfl⟩
+    ⟨.ofNatCore e.size (by scalar_tac),fun e' m' same => RecordSize.unique (sizes m) (sizes m') same.symm⟩
   obtain ⟨n,run,_⟩ := pick_some this
   exact ⟨n,run⟩
 
-theorem casts_law (e : Record) (m : e ∈ fileRecords) (pod : bytemuck.pod.Pod e.type) : Casts World pod e.size e.reads where
+theorem casts_law (e : Record) (m : e ∈ fileRecords) : Casts World e.pod e.size e.reads where
   size _ h := size_law m h
-  tried _ _ h := cast_ok_ h e m rfl
+  tried _ _ h := cast_ok_ h e m rfl rfl
 
 /-- Whole records can be read, if each run of bytes of the right size is a record. -/
-theorem casts_some (different : Different) (e : Record) (m : e ∈ fileRecords) (positive : 0 < e.size) (each : ∀ l : List Std.U8, l.length = e.size → ∃ x, e.reads l x)
-    (pod : bytemuck.pod.Pod e.type) (s : Slice Std.U8) (whole : e.size ∣ s.val.length) :
+theorem casts_some (e : Record) (m : e ∈ fileRecords) (positive : 0 < e.size) (each : ∀ l : List Std.U8, l.length = e.size → ∃ x, e.reads l x)
+    (s : Slice Std.U8) (whole : e.size ∣ s.val.length) :
     ∃ t, bytemuck.try_cast_slice (σ := World) (bytemuck.no_uninit.NoUninit.Blanket U8.Insts.BytemuckPodPod)
-      (bytemuck.anybitpattern.AnyBitPattern.Blanket pod) s = ok (.Ok t) := by
+      (bytemuck.anybitpattern.AnyBitPattern.Blanket e.pod) s = ok (.Ok t) := by
   obtain ⟨k,k_⟩ := whole
   have rows (i : Fin k) : ∃ x, e.reads (field s.val (i.val*e.size) e.size) x := by
     apply each
@@ -175,8 +222,8 @@ theorem casts_some (different : Different) (e : Record) (m : e ∈ fileRecords) 
     rw [List.length_ofFn]
     have : k ≤ e.size*k := Nat.le_mul_of_pos_left _ positive
     omega
-  refine cast_some ⟨.from (List.ofFn f) few,fun e' m' same => ?_⟩
-  obtain rfl := record_unique different m m' same
+  refine cast_some ⟨e,m,rfl,rfl⟩ ⟨.from (List.ofFn f) few,fun e' m' tag same => ?_⟩
+  obtain rfl := record_unique m m' tag
   rw [Slice.from_val]
   refine ⟨by rw [List.length_ofFn,k_,Nat.mul_comm],fun i x at_ => ?_⟩
   rw [List.getElem?_ofFn] at at_
@@ -245,15 +292,15 @@ theorem host (wide : System.Platform.numBits = 64) : Host World where
   nul_len {s _} h := pick_ok (P := fun n : Std.Usize => n.val = s.val.findIdx (· == 0#u8)) h
 
 theorem layouts : Layouts World where
-  file := casts_law ⟨_,64,EhdrOf⟩ (by simp [fileRecords]) _
-  section_ := casts_law ⟨_,64,ShdrOf⟩ (by simp [fileRecords]) _
-  sym := casts_law ⟨_,24,SymOf⟩ (by simp [fileRecords]) _
-  dyn := casts_law ⟨_,16,DynOf⟩ (by simp [fileRecords]) _
-  program := casts_law ⟨_,56,PhdrOf⟩ (by simp [fileRecords]) _
+  file := casts_law recEhdr (by simp [fileRecords])
+  section_ := casts_law recShdr (by simp [fileRecords])
+  sym := casts_law recSym (by simp [fileRecords])
+  dyn := casts_law recDyn (by simp [fileRecords])
+  program := casts_law recPhdr (by simp [fileRecords])
 
 theorem defined_layouts : DefinedLayouts World where
-  verdef := casts_law ⟨_,20,VerdefOf⟩ (by simp [fileRecords]) _
-  verdaux := casts_law ⟨_,8,VerdauxOf⟩ (by simp [fileRecords]) _
+  verdef := casts_law recVerdef (by simp [fileRecords])
+  verdaux := casts_law recVerdaux (by simp [fileRecords])
 
 /-! # Records of any bytes -/
 
@@ -351,28 +398,28 @@ theorem shaped : ∀ e ∈ fileRecords, 0 < e.size ∧ e.size ≤ 64 ∧ ∀ l :
   · exact ⟨by decide,by decide,fun l h => number_shape l 4 rfl h⟩
   · exact ⟨by decide,by decide,fun l h => number_shape l 8 rfl h⟩
 
-theorem casts_at (different : Different) (e : Record) (m : e ∈ fileRecords) (pod : bytemuck.pod.Pod e.type) (a : Nat) (d : List Std.U8) :
-    CastsAt World pod e.size a d where
-  size := size_some different m (shaped e m).2.1
-  tried s _ _ _ whole := casts_some different e m (shaped e m).1 (shaped e m).2.2 pod s whole
+theorem casts_at (e : Record) (m : e ∈ fileRecords) (a : Nat) (d : List Std.U8) :
+    CastsAt World e.pod e.size a d where
+  size := size_some m (shaped e m).2.1
+  tried s _ _ _ whole := casts_some e m (shaped e m).1 (shaped e m).2.2 s whole
 
-theorem placed (different : Different) (e : Record) (m : e ∈ fileRecords) (pod : bytemuck.pod.Pod e.type) (d : List Std.U8) : Placed World pod e.size d := by
+theorem placed (e : Record) (m : e ∈ fileRecords) (d : List Std.U8) : Placed World e.pod e.size d := by
   intro s p _ fits is
-  refine casts_some different e m (shaped e m).1 (shaped e m).2.2 pod s ⟨1,?_⟩
+  refine casts_some e m (shaped e m).1 (shaped e m).2.2 s ⟨1,?_⟩
   rw [is,field,List.length_take,List.length_drop]
   omega
 
-theorem assumed (wide : System.Platform.numBits = 64) (different : Different) (d : List Std.U8) : Assumed World d held_ where
+theorem assumed (wide : System.Platform.numBits = 64) (d : List Std.U8) : Assumed World d held_ where
   host := host wide
   defined_ := defined_layouts
   needed := {
-    verneed := casts_law ⟨_,16,VerneedOf⟩ (by simp [fileRecords]) _
-    vernaux := casts_law ⟨_,16,VernauxOf⟩ (by simp [fileRecords]) _
-    need_at := placed different ⟨_,16,VerneedOf⟩ (by simp [fileRecords]) _ d
-    aux_at := placed different ⟨_,16,VernauxOf⟩ (by simp [fileRecords]) _ d }
-  half := casts_law ⟨_,2,_⟩ (by simp [fileRecords]) _
-  words := casts_law ⟨_,4,_⟩ (by simp [fileRecords]) _
-  wides := casts_law ⟨_,8,_⟩ (by simp [fileRecords]) _
+    verneed := casts_law recVerneed (by simp [fileRecords])
+    vernaux := casts_law recVernaux (by simp [fileRecords])
+    need_at := placed recVerneed (by simp [fileRecords]) d
+    aux_at := placed recVernaux (by simp [fileRecords]) d }
+  half := casts_law recU16 (by simp [fileRecords])
+  words := casts_law recU32 (by simp [fileRecords])
+  wides := casts_law recU64 (by simp [fileRecords])
   cells := cells
 
 /-! # What returns -/
@@ -477,9 +524,9 @@ theorem file_calls (wide : System.Platform.numBits = 64) : FileCalls World where
   features _ _ _ := ⟨_,rfl⟩
 
 /-- A cast of bytes to bytes keeps them. -/
-theorem raw_bytes : Casts World U8.Insts.BytemuckPodPod 1 fun l x => l = [x] := casts_law ⟨_,1,fun l x => l = [x]⟩ (by simp [fileRecords]) _
+theorem raw_bytes : Casts World U8.Insts.BytemuckPodPod 1 fun l x => l = [x] := casts_law recU8 (by simp [fileRecords])
 
-theorem returning (wide : System.Platform.numBits = 64) (different : Different) (d : List Std.U8) : Returning World d where
+theorem returning (wide : System.Platform.numBits = 64) (d : List Std.U8) : Returning World d where
   calls := file_calls wide
   tables := {
     forward _ := ⟨0#usize,rfl,Nat.zero_le _⟩
@@ -488,27 +535,27 @@ theorem returning (wide : System.Platform.numBits = 64) (different : Different) 
     wide := fun s => cast_returns s
     narrow := fun s => cast_returns s }
   file := {
-    sym := casts_at different ⟨_,24,SymOf⟩ (by simp [fileRecords]) _ _ d
-    dyn := casts_at different ⟨_,16,DynOf⟩ (by simp [fileRecords]) _ _ d
-    byte := casts_at different ⟨Std.U8,1,fun l x => l = [x]⟩ (by simp [fileRecords]) _ _ d
-    file := casts_at different ⟨_,64,EhdrOf⟩ (by simp [fileRecords]) _ _ d
-    section_ := casts_at different ⟨_,64,ShdrOf⟩ (by simp [fileRecords]) _ _ d
-    program := casts_at different ⟨_,56,PhdrOf⟩ (by simp [fileRecords]) _ _ d
-    half := casts_at different ⟨Std.U16,2,fun l x => x.val = unsigned l⟩ (by simp [fileRecords]) _ _ d }
+    sym := casts_at recSym (by simp [fileRecords]) _ d
+    dyn := casts_at recDyn (by simp [fileRecords]) _ d
+    byte := casts_at recU8 (by simp [fileRecords]) _ d
+    file := casts_at recEhdr (by simp [fileRecords]) _ d
+    section_ := casts_at recShdr (by simp [fileRecords]) _ d
+    program := casts_at recPhdr (by simp [fileRecords]) _ d
+    half := casts_at recU16 (by simp [fileRecords]) _ d }
   defined_ := {
-    verdef := casts_at different ⟨_,20,VerdefOf⟩ (by simp [fileRecords]) _ _ d
-    verdaux := casts_at different ⟨_,8,VerdauxOf⟩ (by simp [fileRecords]) _ _ d
+    verdef := casts_at recVerdef (by simp [fileRecords]) _ d
+    verdaux := casts_at recVerdaux (by simp [fileRecords]) _ d
     scans := (symbol_calls wide).scans }
   needed := {
-    verneed := casts_at different ⟨_,16,VerneedOf⟩ (by simp [fileRecords]) _ _ d
-    vernaux := casts_at different ⟨_,16,VernauxOf⟩ (by simp [fileRecords]) _ _ d
+    verneed := casts_at recVerneed (by simp [fileRecords]) _ d
+    vernaux := casts_at recVernaux (by simp [fileRecords]) _ d
     scans := (symbol_calls wide).scans }
   raw := ⟨raw_bytes.size,fun s t h => ⟨(raw_bytes.tried s t h).1,fun _ _ _ => trivial⟩⟩
 
 /-- **The assumptions of `claim` hold together** in this world, so they don't contradict each other, and the claim follows without them. -/
-theorem claim_holds (wide : System.Platform.numBits = 64) (different : Different) (par storage) :
+theorem claim_holds (wide : System.Platform.numBits = 64) (par storage) :
     SystemLink.Stages.LibraryClaim (libraryOf (σ := World) par storage) (Tables (σ := World) par storage) :=
-  claim (content := held_) (fun d => assumed wide different d.val) (fun d => returning wide different d.val) joins concats arena layouts allocates
+  claim (content := held_) (fun d => assumed wide d.val) (fun d => returning wide d.val) joins concats arena layouts allocates
     (fun h => by rw [← same h]; exact Slice.from_val _ _) par storage
 
 #print axioms claim_holds
