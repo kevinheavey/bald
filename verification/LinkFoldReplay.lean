@@ -41,6 +41,39 @@ private def decision (prior now : Frame) (line : String) : ResultOf (Bool × Boo
 
 private def corrupt (b : ByteArray) (i : Nat) := b.set! i (b.get! i ^^^ 1)
 
+-- Reference outputs from bald_input_cache_check::blob_check for the
+-- byte pattern below. Exercise both medium paths and stripe boundaries
+-- independent of the number of symbols emitted by the linker.
+private def checksumVectors : ResultOf Unit := do
+  let cases : List (Nat × UInt32) := [(48,3523404827), (128,209233563), (132,427496153),
+    (240,877096181), (244,3459349841), (1024,2418108657), (1025,1583693477), (2049,3468222287)]
+  for (n,expected) in cases do
+    let b := ByteArray.mk ((List.range n).map fun i => (i*i + 31*i + 123).toUInt8).toArray
+    need (Blob.check b == expected) "fold checksum vector disagrees"
+
+private def withTrailer (body : ByteArray) :=
+  let c := Blob.check body
+  ((body.push c.toUInt8).push (c >>> 8).toUInt8).push (c >>> 16).toUInt8 |>.push (c >>> 24).toUInt8
+
+private def recordControls (cache side : ByteArray) : ResultOf Unit := do
+  let body := Fold.payload side
+  need ((withTrailer body).data == side.data) "fold trailer round trip failed"
+  -- Keep the checksum valid when isolating the generation and EOF guards.
+  need ((held (corrupt cache 44) side).toOption.isNone) "accepted wrong cache generation"
+  for bad in [body.push 0, body.extract 0 (body.size-1), corrupt body 24] do
+    let sealed := withTrailer bad
+    need (decide (checkedTrailer sealed) && (held cache sealed).toOption.isNone)
+      "accepted malformed checksummed fold tables"
+  for n in [1:5] do
+    need ((held cache (side.extract 0 (side.size-n))).toOption.isNone)
+      "accepted truncated fold trailer"
+  -- The held offset and final payload byte are outside the size fields
+  -- on this fixture. Reject their corruption even with unchanged geometry.
+  for i in [40, body.size-1, body.size, body.size+1, body.size+2, body.size+3] do
+    let bad := corrupt side i
+    need (shape cache (Fold.payload bad) && (held cache bad).toOption.isNone)
+      "fold checksum control failed"
+
 private def controls (s : Frame) (b cache side : ByteArray) : ResultOf Unit := do
   let p ← part s "a2"
   let table ← part s "addresses"
@@ -70,6 +103,7 @@ private def controls (s : Frame) (b cache side : ByteArray) : ResultOf Unit := d
     ¬ Safe (fun _ => false) [p,alias])) "accepted partial overlap or mutable alias"
 
 def main (args : List String) : IO Unit := do
+  IO.ofExcept checksumVectors
   let mut first := none
   let mut prior := none
   let mut pins := 0
@@ -93,6 +127,7 @@ def main (args : List String) : IO Unit := do
     let cache ← read "cache"
     let side ← read "cache.elf-folds"
     let ranges ← IO.ofExcept (held cache side)
+    IO.ofExcept (recordControls cache side)
     let events := (← IO.FS.readFile (dir / "decisions")).splitOn "\n" |>.filter (!·.isEmpty)
     let initial := first.getD current
     unless inventory initial.job initial.out ranges && ranges.length == 2 &&
