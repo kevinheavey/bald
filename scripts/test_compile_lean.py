@@ -60,14 +60,14 @@ class CompileLean(unittest.TestCase):
         self.calls.append(target.name)
         target.write_text(target.stem)
 
-    def build(self, native=True, level=0):
+    def build(self, native=True, level=0, expected=4):
         self.calls.clear()
         self.builds += 1
         out = Path(str(self.builds))
         out.mkdir()
         os.environ["LEAN_PATH"] = str(out)
         lean.build(["Main", "Base"], ["Main", "Main"] if native else [], True, level)
-        self.assertEqual(len(list(out.glob("*.olean"))), 4)
+        self.assertEqual(len(list(out.glob("*.olean"))), expected)
         return sorted(self.calls)
 
     def test_native_pair_and_partial_eviction(self):
@@ -312,6 +312,22 @@ class CompileLean(unittest.TestCase):
                 self.build()
         self.assertEqual(list(Path("modules").iterdir()), [])
         self.assertIn("Base.olean", self.build())
+
+    def test_late_import_cannot_hide_failed_dependency(self):
+        self.build(False)
+        Path("Right.lean").write_bytes(b"import Base\r\n-- later\rimport \t\r\n\n Missing\ndef n := 1")
+        Path("Missing.lean").write_text("def n := 1")
+        with patch.object(lean, "compile_module", side_effect=RuntimeError("failed")) as command:
+            with self.assertRaisesRegex(RuntimeError, "failed"):
+                self.build(False)
+            self.assertEqual(command.call_args.args[0], "Missing")
+        self.assertEqual(self.build(False, expected=5), ["Main.olean", "Missing.olean", "Right.olean"])
+
+    def test_uncacheable_after_import(self):
+        for tail in (b"import X Y", b"import \t\r\n\n all X", b"private\nmeta import X",
+                     b"run_cmd do pure ()", b"#eval 1"):
+            with self.subTest(tail=tail):
+                self.assertTrue(lean.unknown(b"import Base\n-- later\n" + tail + b"\ndef n := 1"))
 
     def test_untracked_inputs(self):
         for code in (b"elab", b"elab_rules", b"term_elab", b"include_str", b"include_bin",

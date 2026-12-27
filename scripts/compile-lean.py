@@ -115,10 +115,24 @@ CODE = re.compile(rb"\belab(?:_rules)?\b|_elab\b|include_(?:str|bin)\b|\brun_(?:
 OTHER_IMPORT = re.compile(rb"^\s*(?:(?:public|private|meta)\s+)+import\b|^\s*import\s+(?:all\b|\S+[ \t]+[^\s-])", re.M)
 
 
+def import_prefix(source, keyword, newline):
+    # Both patterns require a literal import. Keep the whole line after
+    # the last one for module names, extra tokens and word boundaries.
+    # A bare keyword can consume newlines via \s+, so scan to EOF then.
+    last = source.rfind(keyword)
+    if last < 0:
+        return source[:0]
+    start = last + len(keyword)
+    end = source.find(newline, start)
+    if end < 0 or not source[start:end].strip():
+        return source
+    return source[:end]
+
+
 def unknown(source):
     # Most modules contain no such code. Keep the multiline anchors out
     # of the alternation that would otherwise run at every byte.
-    return OTHER_IMPORT.search(source) or (
+    return OTHER_IMPORT.search(import_prefix(source, b"import", b"\n")) or (
         any(word in source for word in (b"elab", b"include_", b"run_", b"#eval"))
         and CODE.search(source)
     )
@@ -188,6 +202,7 @@ def read_source(name):
     source = Path(f"{name}.lean").read_bytes()
     # Match text-mode universal newlines without changing the bytes hashed.
     text = source.decode().replace("\r\n", "\n").replace("\r", "\n")
+    text = import_prefix(text, "import", "\n")
     return source, set(re.findall(r"^\s*import\s+(\w+)", text, re.MULTILINE))
 
 
