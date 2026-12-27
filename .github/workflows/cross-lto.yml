@@ -26,7 +26,7 @@ jobs:
           dpkg --add-architecture arm64
           apt-get update
           apt-get install -y --no-install-recommends ca-certificates curl git nodejs \
-            clang-19 g++-aarch64-linux-gnu qemu-user libllvm19:arm64 libstdc++6:arm64
+            gcc libc6-dev clang-19 g++-aarch64-linux-gnu qemu-user libllvm19:arm64 libstdc++6:arm64
           curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - uses: actions/checkout@v7
