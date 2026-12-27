@@ -214,9 +214,15 @@ fn incompatible(a: u32, b: u32) -> String {
 }
 
 fn coldfire_compatible(a: u32, b: u32) -> bool {
-    let isa_b = |flags: u32| matches!(flags & EF_M68K_CF_ISA_MASK, 4 | 5);
+    // BFD 2.44 classifies ISA A with float as ISA B for compatibility,
+    // but still merges the original ISA bits into the output header.
+    const EF_M68K_CF_FLOAT: u32 = 0x40;
+    let requires_b = |flags: u32| {
+        let isa = flags & EF_M68K_CF_ISA_MASK;
+        matches!(isa, 4 | 5) || matches!(isa, 1 | 2) && flags & EF_M68K_CF_FLOAT != 0
+    };
     let beyond_a = |flags: u32| matches!(flags & EF_M68K_CF_ISA_MASK, 3 | 6 | 7);
-    !(isa_b(a) && beyond_a(b) || isa_b(b) && beyond_a(a))
+    !(requires_b(a) && beyond_a(b) || requires_b(b) && beyond_a(a))
 }
 
 #[cfg(test)]
