@@ -1859,6 +1859,8 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [IncrementalElfRetained](../verification/aeneas/IncrementalElfRetained.lean) and [its example](../verification/aeneas/IncrementalElfRetainedExample.lean) supply roots, own, names, spare and there for direct strong work-list owners without GC. The table projections, scans, binding, callbacks and settled-to-laid bit comparison remain assumptions. Composition of all Checked fields for one concrete linker run remains open.
 
+[DriverProductionParse](../verification/aeneas/DriverProductionParse.lean) derives a present GNU object for plain sections excluding both GCC LTO prefixes under the read and validation premises. [DriverProductionCarry](../verification/aeneas/DriverProductionCarry.lean) carries its symbols and ordered relocation rows to the stage representation. [DriverProductionMaterialize](../verification/aeneas/DriverProductionMaterialize.lean) projects the selected live objects in order. The Rust outer loops, wrapper assignments, foreign storage and parallel collection still need a correspondence.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
