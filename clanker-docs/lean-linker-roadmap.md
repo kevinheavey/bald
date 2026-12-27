@@ -1969,6 +1969,8 @@ The GNU PC32 proofs cover [serial items](../verification/aeneas/DriverPcItems.le
 
 [DriverColdIntake](../verification/aeneas/DriverColdIntake.lean) connects a cold setup with live intake for the GNU pair with `-s`. [DriverPcToPlaced](../verification/aeneas/DriverPcToPlaced.lean) carries the returned bin through ordinary assignment to the placed word and checks the two strip requests.
 
+[DriverRefusalWork](../verification/aeneas/DriverRefusalWork.lean) derives the refusal work vector from gathered IDs and settlement for the selected pair. [DriverRefusalWorkBounds](../verification/aeneas/DriverRefusalWorkBounds.lean) checks why the saved cursor must use the length after taking bounds.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
