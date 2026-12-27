@@ -306,6 +306,26 @@ fn apply<'a>(
         .iter(&libraries)
         .zip(&offsets)
         .map_par(|par, (&library, &offset)| {
+            // In an executable, only a TLS definition can collide with
+            // another library without a global in the cache. Use raw symbol
+            // types when few keys are likely to need full records. Advance
+            // the ordinal for every key, including version aliases.
+            let keys = library.defs.key_count();
+            if !shared && keys >= PARALLEL_DEFINITIONS && resolution.globals.len() < keys / 8 {
+                let mut ordinal = 0;
+                let mut candidates = Vec::new();
+                if library.defs.for_each_raw_key(|name, index, raw| {
+                    if (cache[offset + ordinal].is_some() || raw.sym_type() == STT_TLS)
+                        && let Some(symbol) = library.defs.record(index)
+                        && let Some(flagged) = judge(offset, ordinal, name, symbol)
+                    {
+                        candidates.push(flagged);
+                    }
+                    ordinal += 1;
+                }) {
+                    return candidates;
+                }
+            }
             if library.defs.len() < PARALLEL_DEFINITIONS {
                 return (library.defs.iter(par).enumerate())
                     .filter_map(|(ordinal, (&name, symbol))| judge(offset, ordinal, name, symbol))

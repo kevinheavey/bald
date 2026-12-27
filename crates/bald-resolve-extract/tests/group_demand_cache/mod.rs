@@ -374,6 +374,13 @@ fn first_read_proofs_preserve_dt_needed_referrer_exclusions() {
         assert!(demanded_at_read(keys, &inputs, 1, &[true; 3], &mut None));
         let fresh = demanded_at_read(keys, &inputs, 2, &[true; 3], &mut None);
         assert_eq!(fresh, !needed);
+        let live = [true; 3];
+        let mut prepared = bald_test_support_par::par(|par| {
+            let mut catalog = DemandScan::for_group_libraries(par, keys, &inputs, &live, &mut None);
+            catalog.as_mut().as_mut().unwrap().prepare_first_reads(par, keys, &inputs, &live);
+            catalog
+        });
+        assert_eq!(demanded_at_read(keys, &inputs, 2, &live, &mut prepared), fresh);
         assert_eq!(
             bald_test_support_par::par(|par| at_read_with_kept(par, keys, &inputs, 2, &[true; 3], &mut None, &[1])),
             fresh

@@ -1,5 +1,5 @@
 //! Immutable keyed names shared by independent demand scans.
-use bald_par::Par;
+use bald_par::{Par, ParIteratorExt};
 use bald_resolve_extract_types::demand::DemandSlot;
 use rayon::iter::{IndexedParallelIterator, ParallelIterator};
 use rustc_hash::FxHashMap;
@@ -85,8 +85,14 @@ impl Names {
         slot
     }
     /// The slot of every (hash, length) in `lists`, entering new names in
-    /// parallel. New slots are dense but follow no input order.
+    /// parallel when workers are available. Only density is promised for new
+    /// slots. Existing numbers and the order within each returned list stay fixed.
     pub fn insert_all(&mut self, par: &Par, lists: &[Vec<(u64, usize)>]) -> Vec<Vec<usize>> {
+        // A single worker can return each slot as it inserts it, avoiding
+        // the repeated scans of the keys by shard and the final lookup.
+        if rayon::current_num_threads() == 1 {
+            return lists.iter().map(|list| list.iter().map(|&(h, len)| self.insert(h, len)).collect()).collect();
+        }
         let known = self.count;
         let fresh: Vec<usize> = (par.iter_mut(&mut self.slots).enumerate())
             .map(|(shard, slots)| {
@@ -114,7 +120,17 @@ impl Names {
             self.bloom[(bit / 64) as usize] |= 1 << (bit % 64);
         }
         let slots = &self.slots;
-        par.iter(lists).map(|list| list.iter().map(|name| slots[shard_of(name.0)][name]).collect()).collect()
+        // One library can account for almost all the lookups in a group.
+        par.iter(lists)
+            .map_par(|par, list| {
+                let slot = |name: &(u64, usize)| slots[shard_of(name.0)][name];
+                if list.len() < 8192 {
+                    list.iter().map(slot).collect()
+                } else {
+                    par.iter(list).with_min_len(1024).map(slot).collect()
+                }
+            })
+            .collect()
     }
 }
 

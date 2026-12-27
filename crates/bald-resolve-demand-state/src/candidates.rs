@@ -56,8 +56,9 @@ impl Referrers {
         }
         shared
     }
-    fn definitions(&self, dso: &SharedObject<'_>) -> Definitions {
+    fn definitions(&self, dso: &SharedObject<'_>, possible: impl Fn(usize) -> bool) -> Definitions {
         let mut pairs: Vec<(u32, u32)> = (dso.defs.keys().enumerate())
+            .filter(|(at, _)| possible(*at))
             .filter_map(|(at, name)| Some((at as u32, *self.ids.get(*name)?)))
             .flat_map(|(at, id)| self.lists[id as usize].iter().map(move |&other| (other as u32, at)))
             .collect();
@@ -75,13 +76,27 @@ impl Referrers {
     /// Build, in parallel, what [`Self::collect`] keeps for libraries asked
     /// about again. No library may have edited definitions.
     pub fn prepare(&self, par: &bald_par::Par, libraries: &[(usize, &SharedObject<'_>)]) {
-        par.iter(libraries).for_each(|&(library, dso)| {
-            let entry = self.entry(library, dso);
-            entry.0.store(true, std::sync::atomic::Ordering::Relaxed);
-            if entry.1.get().is_none() {
-                let _ = entry.1.set(self.definitions(dso));
-            }
+        par.iter(libraries).for_each(|&(library, dso)| self.prepare_one(library, dso, |_| true));
+    }
+    /// As in [`Self::prepare`], given each library's slots in key order and
+    /// [`Self::referenced_slots`] for the same catalog. Only a clear bit
+    /// rules a key out. Matching slots still need the exact name comparison.
+    pub fn prepare_referenced(
+        &self,
+        par: &bald_par::Par,
+        libraries: &[(usize, &SharedObject<'_>, &[usize])],
+        shared: &[bool],
+    ) {
+        par.iter(libraries).for_each(|&(library, dso, slots)| {
+            self.prepare_one(library, dso, |at| shared[slots[at]]);
         });
+    }
+    fn prepare_one(&self, library: usize, dso: &SharedObject<'_>, possible: impl Fn(usize) -> bool) {
+        let entry = self.entry(library, dso);
+        entry.0.store(true, std::sync::atomic::Ordering::Relaxed);
+        if entry.1.get().is_none() {
+            let _ = entry.1.set(self.definitions(dso, possible));
+        }
     }
     /// Repeats of one library on the command line share its mapping, so the
     /// names of their unedited key lists: they share an entry.
@@ -107,7 +122,7 @@ impl Referrers {
             // fills its records in parallel, which must not run inside an
             // initializer. Overlapping askers each build; the first stored wins.
             None => {
-                let definitions = self.definitions(dso);
+                let definitions = self.definitions(dso, |_| true);
                 let _ = entry.1.set(definitions);
                 Some(entry.1.wait())
             }

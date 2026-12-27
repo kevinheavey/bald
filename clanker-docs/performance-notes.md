@@ -4,6 +4,56 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## GNU shared-library demand in small executables (2026-12-27)
+
+[Rat's linker](https://github.com/hexratcc/rat/blob/b4b02f2eac1beb450b819d7d7db77df91bde5c8b/src/linker/linker.cpp#L194-L221)
+stops its library search when it has resolved every required name. GNU
+archive groups, explicit dependencies and symbol versions can still affect
+a Bald link at that point. Instead use facts available at each group visit
+to avoid work on individual definitions.
+
+- A Rat object calling `LLVMGetVersion` against LLVM 23 gave the GNU
+  demand catalog 123,081 entries across five libraries, with 122,681
+  distinct slots. Only 242 slots had strong references from libraries.
+  Use the existing slot bitmap to skip impossible entries when preparing
+  the referrer index. Compare the full spelling of each remaining key.
+- Wait until the first read or write to allocate the four dense history
+  columns. A group can start recording private facts before the caller
+  has used the shared empty history. This saves an allocation and copy
+  of about 3.7 MiB on the LLVM 23 link.
+- In a one-worker pool, assign slots and return them in one pass. With
+  multiple workers split the final lookup inside lists of 8,192 or more
+  keys. Preserve existing slot numbers and each library's key order.
+- For an executable and an exact, unedited library with at least 4,096
+  keys and fewer globals than one eighth of that count, check the raw
+  symbol type and cached global before materializing the record. Check
+  every TLS definition even without a native reference. Two libraries
+  can disagree about TLS by themselves.
+
+Medians in ms of 144 interleaved pairs against `d3d0aa1439` on a
+7950X3D, eight physical cores sharing L3, release `bald-elf` invoked
+as `ld.bfd`, fresh ext4 outputs, `BALD_CACHE=0 --no-incremental --no-fork`.
+Direct replays of GCC's native link commands include startup objects and
+system libraries. Rat compiled the three C cases at `-O1`.
+
+| Input | Auto before | Auto after | One worker before | One worker after |
+|---|---:|---:|---:|---:|
+| Rat with LLVM 23 | 26.70 | 22.45 | 35.12 | 29.15 |
+| Rat with LLVM 17 | 24.36 | 20.13 | 32.94 | 27.06 |
+| Rat SQLite 3.38.2 shell | 7.09 | 6.80 | 8.09 | 7.69 |
+| BAML native greeting | 13.74 | 13.64 | 20.68 | 20.37 |
+
+LLVM 23 total CPU time went from 70.09 to 62.68 ms and peak RSS from
+81.0 to 75.2 MiB on auto. Compiling the same caller with GCC gave a
+similar elapsed change, 26.84 to 22.40 ms. Allowing all 32 CPUs, 120
+paired Rat links against LLVM 23 went from 27.54 to 23.18 ms.
+
+The two builds agreed on 24,000 generated commands varying archive groups,
+visibility of conditional libraries, weak and common symbols, versioned
+keys, TLS, input order and worker count. This includes 14,249 matching
+outputs and 9,751 matching failures with the same diagnostics. An extra
+partition of keys into temporary per-shard vectors cost more than it saved.
+
 ## One small static ELF object (2026-12-26)
 
 [Kav](https://srcdump.net/shrub/kav/tree/main/item/compile.c.html) pipes

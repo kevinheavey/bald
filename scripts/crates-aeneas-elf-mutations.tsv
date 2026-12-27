@@ -1099,3 +1099,5 @@ SiteExcluded	layout-dyn-inputs	reloc-recovery:src/excluded.rs	.out_sec == DROPPE
 SiteLocals	layout-dyn-inputs	src/eligibility.rs	placements[target.index()].out_sec != DROPPED	placements[target.index()].out_sec == DROPPED	some [1, 2, 3, 4]	some [0, 2, 3, 4]	LocalTargets	local_targets
 SiteThreads	layout-dyn-inputs	reloc-recovery:src/tls.rs	object.symbols[symbol].sym_type() == 	object.symbols[symbol].sym_type() != 	some [0, 2, 4]	some [1, 2, 4]	ThreadTargets	thread_targets
 SiteSilent	layout-dyn-inputs	layout-dyn-scan-noload:src/lib.rs	header.sh_type == SHT_NOBITS	header.sh_type != SHT_NOBITS	some [1]	some [0, 2]	SilentSites	silent_sites
+DirectEager	input-materialize	src/lib.rs	RawInput::Object(obj) => Ok(LoadedFile::Eager(obj)),	RawInput::Object(_) => unreachable!(),	some [5, 7, 11]	none	MaterializeExtract	direct_object
+DirectBatch	input-materialize	src/lib.rs	for u in raw {	for u in Vec::new() {	some 1	some 0	MaterializeExtract	direct_objects

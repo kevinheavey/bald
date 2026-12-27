@@ -76,59 +76,66 @@ fn materialize_one<'link>(
 ) -> Result<LoadedFile<'link>> {
     match raw {
         RawInput::Object(obj) => Ok(LoadedFile::Eager(obj)),
-        // An LTO candidate no plugin claimed. A command-line unit parses like
-        // a named object (fat LTO objects link via their machine code; raw
-        // bitcode gets `parse_object`'s clear diagnostic). A lazy member
-        // joins the extraction fixpoint (bitcode members get the summary
-        // scanner's diagnostic).
-        RawInput::Lto(u) => {
-            let (name, data) = (u.name, u.data);
-            if u.lazy {
-                if is_bitcode(data) {
-                    if !lld {
-                        // An unclaimed lazy member contributes no definitions,
-                        // exactly as GNU's plugin archive scan treats it.
-                        return Ok(LoadedFile::Lazy(storage.with_arena(|arena| {
-                            arena.boxed_no_drop(MemberUnit {
-                                grouped: u.grouped.load(std::sync::atomic::Ordering::Relaxed).into(),
-                                has_deplibs: false,
-                                name,
-                                data,
-                                archive_name_len: u.archive_name_len,
-                                rank: u.rank,
-                                read_until: u.rank.into(),
-                                symbols: bald_input_types::MemberSymbols::EMPTY,
-                            })
-                        })));
-                    }
-                    bail!(
-                        "{name}: LLVM bitcode (LTO) archive member, but no linker plugin \
-                         claimed it. Pass -plugin <LLVMgold.so|liblto_plugin.so>, or \
-                         recompile without -flto / with -ffat-lto-objects"
-                    );
-                }
-                // A declined fat LTO member still links via its machine code.
-                let scan = scan_elf_member(par, storage, name, data)?;
-                Ok(LoadedFile::Lazy(storage.with_arena(|arena| {
+        RawInput::Lto(u) => materialize_lto(par, storage, u, lld),
+        RawInput::Member(u) => Ok(LoadedFile::Lazy(u)),
+        RawInput::Dso(dso) => Ok(LoadedFile::Dso(dso)),
+    }
+}
+
+// An LTO candidate no plugin claimed. A command-line unit parses like
+// a named object (fat LTO objects link via their machine code; raw
+// bitcode gets `parse_object`'s clear diagnostic). A lazy member
+// joins the extraction fixpoint (bitcode members get the summary
+// scanner's diagnostic).
+fn materialize_lto<'link>(
+    par: &bald_par::Par,
+    storage: &'link LinkStorage,
+    u: &'link bald_input_types::LtoUnit<'link>,
+    lld: bool,
+) -> Result<LoadedFile<'link>> {
+    let (name, data) = (u.name, u.data);
+    if u.lazy {
+        if is_bitcode(data) {
+            if !lld {
+                // An unclaimed lazy member contributes no definitions,
+                // exactly as GNU's plugin archive scan treats it.
+                return Ok(LoadedFile::Lazy(storage.with_arena(|arena| {
                     arena.boxed_no_drop(MemberUnit {
                         grouped: u.grouped.load(std::sync::atomic::Ordering::Relaxed).into(),
-                        has_deplibs: scan.has_deplibs,
+                        has_deplibs: false,
                         name,
+                        data,
                         archive_name_len: u.archive_name_len,
                         rank: u.rank,
                         read_until: u.rank.into(),
-                        data,
-                        symbols: scan.symbols,
+                        symbols: bald_input_types::MemberSymbols::EMPTY,
                     })
-                })))
-            } else {
-                let object = parse_object(par, storage, name, data)?;
-                object.origin = object.origin.with_rank(u.rank);
-                Ok(LoadedFile::Eager(with_archive_origin(object, (u.archive_name_len, u.rank))))
+                })));
             }
+            bail!(
+                "{name}: LLVM bitcode (LTO) archive member, but no linker plugin \
+                 claimed it. Pass -plugin <LLVMgold.so|liblto_plugin.so>, or \
+                 recompile without -flto / with -ffat-lto-objects"
+            );
         }
-        RawInput::Member(u) => Ok(LoadedFile::Lazy(u)),
-        RawInput::Dso(dso) => Ok(LoadedFile::Dso(dso)),
+        // A declined fat LTO member still links via its machine code.
+        let scan = scan_elf_member(par, storage, name, data)?;
+        Ok(LoadedFile::Lazy(storage.with_arena(|arena| {
+            arena.boxed_no_drop(MemberUnit {
+                grouped: u.grouped.load(std::sync::atomic::Ordering::Relaxed).into(),
+                has_deplibs: scan.has_deplibs,
+                name,
+                archive_name_len: u.archive_name_len,
+                rank: u.rank,
+                read_until: u.rank.into(),
+                data,
+                symbols: scan.symbols,
+            })
+        })))
+    } else {
+        let object = parse_object(par, storage, name, data)?;
+        object.origin = object.origin.with_rank(u.rank);
+        Ok(LoadedFile::Eager(with_archive_origin(object, (u.archive_name_len, u.rank))))
     }
 }
 
