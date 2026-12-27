@@ -4,6 +4,50 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## The first worker of an embedded ELF link (2026-12-27)
+
+[Lingua](https://github.com/autobutler-org/lingua/blob/e79aa72e2b7032e7924f832056535f0a5bee6cf8/src/build/mod.rs#L277-L321)
+writes its ELF image in process. To measure this part of compiler
+integration, I passed [Kav's static link](https://srcdump.net/shrub/kav/tree/main/item/compile.c.html)
+to `bald_elf_lib::link` in a running Rust program. Kav itself still
+launches a linker. Its standalone times are in the earlier section.
+
+Each embedded invocation starts on a private one-worker pool, including
+the early probes. For the same small static object that qualifies for
+one worker in a standalone process, the ELF driver can now continue on
+that worker after the fast-relink check. It needs no second pool.
+The width is local to this call. The host thread stays out of Rayon
+and keeps its affinity. A thread count set by the user or environment
+still takes precedence. On four cores three fresh uncached hello links
+made 3 threads in total, down from 15.
+
+Median elapsed ms on the 7950X3D, 192 interleaved pairs per example,
+warm objects and a fresh ext4 output. Two Rust processes received a
+newline per link and sent back the call duration. I restarted both after
+every 32 rounds. Wall time includes the exchange. Incremental linking
+and caching were off. I checked output hashes and ran the executables
+before and after each block.
+
+| Input | Call on CPUs 0–31 | Wall on CPUs 0–31 | Wall on CPUs 0–7 |
+|---|---:|---:|---:|
+| Hello | 0.610 → 0.436 | 0.635 → 0.457 | 0.570 → 0.460 |
+| Cat | 0.624 → 0.439 | 0.646 → 0.461 | 0.574 → 0.463 |
+| Args | 0.617 → 0.442 | 0.640 → 0.463 | 0.590 → 0.465 |
+| Fibonacci | 0.601 → 0.423 | 0.624 → 0.445 | 0.570 → 0.455 |
+
+With default cache settings on the full host, the wall time for hello
+went from 0.760 to 0.571 ms for a fresh output and 0.304 to 0.300 ms for
+a repeated link with its previous output. A cache hit already bypassed
+the second pool.
+
+Merely asking for a second pool of width one took 3.4% longer on a dense
+64 KiB symbol test with two CPUs available. Reusing the entry worker cut
+time by 7.0% on two CPUs and 3.2% on eight in 240 more pairs each.
+The 64 KiB limit works for both kinds of invocation. An apparent 3.9%
+slowdown linking a Rat object with LLVM 23 on eight CPUs did not recur
+in two further 640-pair runs in opposite launch orders. This input
+takes the ordinary path.
+
 ## Storage for library names (2026-12-27)
 
 A single scan of a shared library already has the plain names and
