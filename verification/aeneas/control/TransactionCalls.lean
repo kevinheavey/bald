@@ -184,13 +184,13 @@ def items : List Item := [
         staged ++ ["publish = Err","push(new#1, must_use#5)",kept],
         ["eq = false","remove_tracked_output(self.staging, next#2?)","remove_tracked_output = *"],
         ["eq = false","remove_tracked_output(self.staging, next#2?)","remove_tracked_output = Err","push(new#1, to_string)"]] },
-  -- Kept reports bypass restoration. Their superseded names go to discard
-  -- without saved(), so this path needs private backup names. The identity
-  -- guard below protects restoration, not deletion of a replaced report backup.
+  -- Every match leaves the restoration list. Only a verified predecessor
+  -- is registered again and queued for discard.
   { called := "roll_back, keep a report", program := fn_keep, params := closure, sets := ["_0"]
-    watch := ["eq(","remember(","clone(","push("], tests := ["eq"]
+    watch := ["eq(","saved(","remember(","clone(","push("], tests := ["eq","saved"]
     words := each [[["eq(args.0.original, self._0)"]],[["eq = false"],
-      ["eq = true","remember(args.0.aside)","clone(args.0.aside)","push(self._1, clone)"]],[["_0 := !eq"]]] },
+      ["eq = true","saved(args.0)","saved = false"],
+      ["eq = true","saved(args.0)","saved = true","remember(args.0.aside)","clone(args.0.aside)","push(self._1, clone)"]],[["_0 := !eq"]]] },
   { called := "roll_back, superseded", program := fn_phases, params := names ["self"]
     round := some "next(into_iter#5", upto := some "into_iter(take.displaced", tests := ["next#3"], watch := ["discard("]
     words := [["next#3 = None"],["next#3 = Some","discard(next#3?)"]] },
@@ -255,8 +255,14 @@ def bindings : IO Unit := do
       throw (IO.userError s!"expected {site} with unstage in the callee")
   unless (calls fn_staged "publish").all (·.startsWith "bald_output_stage::publish<") &&
       (calls fn_staged "unstage").all (·.startsWith (methodName ++ "unstage<")) &&
+      (calls fn_keep "saved").all (·.startsWith predicate) &&
       (calls fn_phases "saved").all (·.startsWith predicate) do
     throw (IO.userError "publication or saved-entry check calls a different function")
+  for (_,block) in blocks fn_keep do
+    for op in block.ops do
+      if let .call _ v := op then
+        unless ["eq","saved","deref","remember","clone","push"].contains (callName v) do
+          throw (IO.userError s!"unexpected call in report retention: {v}")
   let [partition] := calls fn_release "partition" | throw (IO.userError "expected the saved/changed partition")
   unless ((parse partition).2.getLast?.getD "").startsWith ("const " ++ predicate) do
     throw (IO.userError "take_superseded must partition by DisplacedOutput::saved")
@@ -311,7 +317,9 @@ def changes : IO Unit := do
   rejectChange "publish, an output" "entry_identity"
   rejectChange "roll_back" "drop"
   rejectChange "roll_back, protect displaced files" "forget"
+  rejectChange "roll_back, keep a report" "saved"
   rejectChange "roll_back, keep a report" "remember"
+  rejectChange "roll_back, keep a report" "push"
   rejectChange "roll_back, superseded" "discard"
   rejectChange "roll_back, an old output" "restore_absent"
   rejectChange "take_superseded, changed" "forget"
@@ -504,7 +512,7 @@ def faults : List (String × String) := [("run, after the link","[call_mut | ins
   ("rollback_output_reporting","rollback"),("disown_failed_commit","fast_relink_committed"),("commit","publish"),("publish, an output","publish#2"),
   ("publish, an output","publish#3"),("publish, an output","publish#3.ok"),("Staging.publish","publish"),
   ("Staging.publish","publish.ok"),("unstage, a working name","ne"),("DisplacedOutput.saved","is_some"),
-  ("roll_back","is_empty(new#1)"),("roll_back, an output","publish"),("roll_back, keep a report","eq"),
+  ("roll_back","is_empty(new#1)"),("roll_back, an output","publish"),("roll_back, keep a report","eq"),("roll_back, keep a report","saved"),
   ("roll_back, an old output","saved"),("roll_back, an old output","is_ok"),("roll_back, an old output","restore_absent"),
   ("remove_tracked_output","ne"),("putting a file in place","exchange"),("putting a file in place","rename#4"),("commit_null","and_then"),
   ("commit_patch","and_then"),("publish a null link","restored"),("prepare_patch",Cache.ready),("seal","patched_identity"),("disown_output","zip"),

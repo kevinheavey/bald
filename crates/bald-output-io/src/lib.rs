@@ -349,7 +349,8 @@ impl OutputTransaction {
                 }
                 displaced.retain(|old| {
                     let kept = old.original == output.path;
-                    if kept {
+                    // Only discard a verified backup, but never restore over a kept report.
+                    if kept && old.saved() {
                         bald_output_stage::cleanup::remember(&old.aside);
                         superseded.push(old.aside.clone());
                     }
