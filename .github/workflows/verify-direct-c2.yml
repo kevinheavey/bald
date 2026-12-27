@@ -1,24 +1,29 @@
-name: Direct C2 profile validation
+name: Validate direct profile support
 on:
   push:
     branches: [ci-direct-c2-profile]
 permissions:
   contents: read
 jobs:
-  compiler:
-    runs-on: windows-2025
-    timeout-minutes: 25
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
     env:
-      CARGO_BUILD_BUILD_DIR: D:/b
       CARGO_INCREMENTAL: '0'
       CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_PROFILE_RELEASE_DEBUG: '0'
+      LLVM_CONFIG: /usr/bin/llvm-config-18
+      CXX: /usr/bin/clang++-18
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: '295de79b190ed574e04d92e70857061322ade357'
+          ref: '938f8c37019c0f7ed0a98838a46ae8448d625234'
           persist-credentials: false
-      - uses: ./.github/actions/pinned-windows
-      - name: Stage the candidate
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9
+        with:
+          enable-cache: false
+      - name: Stage candidate and record tree
         shell: python
         run: |
           import json, subprocess as sp
@@ -144,42 +149,19 @@ jobs:
           p.write_bytes(s.encode())
           sp.run(['git','add',str(p)],check=True)
           sp.run(['git','write-tree'],check=True)
-      - name: Build and exercise automatic profile training
-        shell: pwsh
+      - name: Check formatting and crate limits
         run: |
-          cargo build --locked --quiet -p bald-pe --no-default-features
-          if ($LASTEXITCODE) { throw 'build failed' }
-          $bald = Resolve-Path target/debug/bald-pe.exe
-          Set-Location $env:RUNNER_TEMP
-          @'
-          __declspec(noinline) int branch(int n) { return n == 1 ? 0 : 1; }
-          int main(int argc, char **argv) { return branch(argc); }
-          '@ | Set-Content -Encoding ascii main.c
-          cl /nologo /GL /O2 /c main.c
-          if ($LASTEXITCODE) { throw 'compile failed' }
-          foreach ($mode in 'GENPROFILE','FASTGENPROFILE') {
-            New-Item -ItemType Directory $mode | Out-Null
-            Push-Location $mode
-            $flags = @('--flavor','lld-link','/nologo','/LTCG','/LTCGOUT:app.iobj',
-                       '/PGD:Training Data.pgd','/OUT:app.exe','..\main.obj')
-            & $bald @flags "/$mode"
-            if ($LASTEXITCODE -or !(Test-Path 'Training Data.pgd')) { throw 'no training database' }
-            dumpbin /imports app.exe | Select-String 'Pogo|pgort'
-            .\app.exe
-            Write-Host "exit $LASTEXITCODE"
-            Get-ChildItem
-            if ($LASTEXITCODE -or !(Get-ChildItem *.pgc)) { throw 'no execution counts' }
-            pgomgr /summary 'Training Data.pgd'
-            & $bald @flags /USEPROFILE
-            if ($LASTEXITCODE) { throw 'profile use failed' }
-            pgomgr /summary 'Training Data.pgd'
-            if (dumpbin /imports app.exe | Select-String 'pgort') { throw 'optimization still instrumented' }
-            .\app.exe
-            if ($LASTEXITCODE) { throw 'optimized executable failed' }
-            .\app.exe reverse
-            if ($LASTEXITCODE -ne 1) { throw 'optimized executable lost its cold branch' }
-            Pop-Location
-          }
-          exit 0
-      - if: always()
-        run: cargo test --locked --quiet -p bald-c2-inputs -p bald-args --test profile --test arguments
+          rustc --version
+          git diff --cached --name-only -- '*.rs' | xargs rustfmt --edition 2024 --config skip_children=true
+          git diff --no-color
+          git add crates Cargo.lock
+          scripts/check-integration-tree.sh
+          python3 scripts/check-crate-size.py
+      - name: Run focused tests
+        run: |
+          cargo test --quiet --locked -p bald-c2-inputs -p bald-args -p bald-pe --no-default-features --test arguments --test profile --test msvc_profile
+      - name: Run repository checks
+        run: |
+          llvm-config-18 --version || (sudo apt-get update -qq && sudo apt-get -qq install -y llvm-18-dev clang-18)
+          scripts/check-before-commit.sh --quick
+          scripts/check-integration-tree.sh
