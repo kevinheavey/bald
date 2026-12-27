@@ -61,7 +61,7 @@ theorem asked : AsksSystemFor (.driver "ld.bfd") (disk sym) args program := by
 theorem classification : Excused program ↔ narrow program = true := by
   have selected : program.link.source.files.toList.map (·.bytes) =
       [input sym,LinkShared.Run.two] := by kernel_rfl
-  exact exact_iff (healthyPair selected (valid_sound (by decide +kernel)))
+  exact exact_iff (healthyPair selected healthy)
     (by unfold program; decide_cbv)
 
 theorem row :

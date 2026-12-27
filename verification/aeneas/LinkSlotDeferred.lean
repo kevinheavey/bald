@@ -36,8 +36,9 @@ theorem deferred (wide merge : Bool) (ty : Std.U8) (kept : swept c id = false)
   simp only [global_slot,GlobalId.impl.index,show UScalar.cast .Usize id = index id from rfl,
     bind_ok,div,alloc.vec.Vec.deref,core.slice.Slice.get,Slice.getElem?_Usize_eq,Slice.from_val,
     mask wide c id q val,kept,get,address,SymbolValue.impl.resolved_value]
+  have flag (b : Bool) (x : Std.U8) := flagProducts (times b x)
   by_cases tls : ty = 6#u8 <;> cases wide <;> cases merge <;>
-    simp [tls,bald_elf_types.STT_TLS,alloc.vec.Vec.index_usize,hit,absent,none_,small,lift,times,
+    simp [tls,bald_elf_types.STT_TLS,alloc.vec.Vec.index_usize,hit,absent,none_,small,lift,flag,
       symbol_flags.MERGE,symbol_flags.WIDE_ADDRESS,symbol_flags.DISCARDED,symbol_flags.TLS,
       symbol_flags.UNBOUND_IMPORT,symbol_flags.DEFERRED]
 
