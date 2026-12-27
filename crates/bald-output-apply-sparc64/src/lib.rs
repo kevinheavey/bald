@@ -461,7 +461,11 @@ pub fn apply_section<'link>(
                 patch(dst, off, 0x3f_ffff, bits::<22>(check(sa as i64, sa < 1 << 44 || loader_field())? as u64, 43))
             }
             R_SPARC_M44 => patch(dst, off, 0x3ff, bits::<12>(sa, 21)),
-            R_SPARC_L44 => patch(dst, off, 0xfff, bits::<0>(sa, 11)),
+            R_SPARC_L44 => {
+                // LLD clears the simm13 sign bit too. GNU ld replaces only bits 11:0.
+                let mask = if layout.lld { 0x1fff } else { 0xfff };
+                patch(dst, off, mask, bits::<0>(sa, 11));
+            }
             // GOT-relative slot offsets (the psABI's G, with no addend).
             R_SPARC_GOT10 | R_SPARC_GOT13 | R_SPARC_GOT22 => {
                 let g = s.address_slot(symbol)?.wrapping_sub(got);
