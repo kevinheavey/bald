@@ -17,11 +17,15 @@ theorem rangeError (i : ApplyInput) (msg : Str) :
 
 theorem symbol (n : Std.U32) :
     SymbolId.impl.from_usize_unchecked (UScalar.cast .Usize n) = ok n := by
-  have fits : n.val ≤ Std.U32.rMax := Nat.le_of_lt_succ n.hmax
   have cast : UScalar.cast .U32 (UScalar.cast .Usize n) = n := by
     rw [UScalar.eq_equiv]
     scalar_tac
-  simp [SymbolId.impl.from_usize_unchecked, massert, lift, fits, cast]
+  -- The checked translation also asserts that the widened symbol fits.
+  have valid : massert (UScalar.cast .Usize n <= UScalar.cast .Usize core.num.U32.MAX) = ok () ∧
+      UScalar.cast .U32 (UScalar.cast .Usize n) = n := by
+    have fits : n.val ≤ Std.U32.rMax := Nat.le_of_lt_succ n.hmax
+    exact ⟨by simp [massert, fits], cast⟩
+  simp only [SymbolId.impl.from_usize_unchecked, lift, valid, bind_ok]
 
 theorem noSymbolic (i : ApplyInput) (pie : i.layout.pie = false) :
     bald_output_apply_types.RelocationLayout.impl.symbolic_rela_word32
