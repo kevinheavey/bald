@@ -1931,6 +1931,8 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 The ELF `input-parse` catalog now checks [DriverObjectIdBridge](../verification/aeneas/DriverObjectIdBridge.lean), its row and ordinary-object lemmas, and its controls in dependency order.
 
+[DriverDriveSetup.fresh](../verification/aeneas/DriverDriveSetup.lean) supplies setup for fresh regular GNU output under the stated file and worker assumptions. [DriverLivePopulation](../verification/aeneas/DriverLivePopulation.lean) connects direct selection and quiet reporting to the eager IDs. Parser and worker correspondence remain inputs.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
