@@ -1,5 +1,6 @@
 import ArchiveProbe.Funs
 import LinkKeyChoice
+import Batteries.Tactic.OpenPrivate
 
 /-! The slot index is zero-based. The two low provider flags
 never change the nonzero key returned to name resolution. -/
@@ -47,11 +48,12 @@ theorem overflow (i : Std.Usize) (big : Std.Usize.max < (i.val+1)*4) :
     | none =>
       simp [NameOrdinal.impl.new,lift,ha,hm,core.option.Try.branch,core.option.FromResidual.from_residual]
 
+-- Use the same in-range two-bit decode as occurrence_key.
+open private decodeBoth from LinkKeyChoice in
 theorem key (x : NameOrdinal) :
     EntryRef.impl.key ⟨x,()⟩ = ok (Keys.saved (raw x)) := by
   rw [EntryRef.impl.key,NameOrdinal.impl.key]
-  simp only [core.num.nonzero.NonZero.get,bind_ok]
-  exact Keys.decode (raw x)
+  simp only [core.num.nonzero.NonZero.get,bind_ok,decodeBoth,raw]
 
 private def one (b : Bool) := core.convert.num.FromUsizeBool.from b
 private def two (b : Bool) : Std.Usize := ⟨(one b).bv <<< 1⟩
@@ -62,6 +64,14 @@ private theorem shift (b : Bool) : core.convert.num.FromUsizeBool.from b <<< 1#i
     rcases System.Platform.numBits_eq with h | h <;> simp [h]
   rw [UScalar.shiftLeft,ite_eq_left small]
   rfl
+
+private theorem bothShift (b : Bool) :
+    core.convert.num.FromUsizeBool.from b <<< 1#i32 = ok (two b) ∧
+    lift (Std.Usize.wrapping_shl (core.convert.num.FromUsizeBool.from b)
+      (IScalar.hcast .U32 1#i32)) = ok (two b) := by
+  refine ⟨shift b,congrArg ok ((UScalar.eq_equiv_bv_eq _ _).mpr ?_)⟩
+  change (one b).bv <<< (1 % UScalarTy.Usize.numBits) = (one b).bv <<< 1
+  rcases System.Platform.numBits_eq with h | h <;> simp [h]
 
 theorem flags (x : NameOrdinal) (multi dup : Bool) (pos : 0 < (raw x).val/4) :
     ∃ y, NameOrdinal.impl.with_flags x multi dup = ok y ∧ (raw y).val/4 = (raw x).val/4 := by
@@ -80,7 +90,9 @@ theorem flags (x : NameOrdinal) (multi dup : Bool) (pos : 0 < (raw x).val/4) :
   refine ⟨⟨⟨bits,nz⟩⟩,?_,same⟩
   rw [NameOrdinal.impl.with_flags,show core.num.nonzero.NonZero.get
     core.num.nonzero.ZeroablePrimitiveUsize x = ok (raw x) from rfl,bind_ok,lift,bind_ok,
-    lift,bind_ok,lift,bind_ok,shift,bind_ok,lift,bind_ok]
+    lift,bind_ok,lift,bind_ok]
+  simp only [bothShift,bind_ok]
+  rw [lift,bind_ok]
   have nonzero : (raw x).val ≠ 0 := x.inner.property
   simp [nonzero,core.option.Option.unwrap]
   rfl
