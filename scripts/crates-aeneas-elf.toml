@@ -750,6 +750,11 @@ include = ["bald_elf_i386::_", "bald_elf_types::_"]
 cases = "Got32WriteCases"
 modules = { Straight = [], StubBytes = [], LeFields = [], Got32Write = ["write_exact", "branches_reach", "slot_exact"] }
 
+[output-image-edits]
+roots = ["crate::_::any", "crate::_::outside_code"]
+cases = "DriverImageEditsCases"
+modules = { DriverImageEdits = ["any_exact", "outside_exact", "disabled"] }
+
 [arm-be8]
 roots = ["crate::split_code"]
 opaque = ["crate::no_pieces", "crate::keep_piece"]
@@ -2506,3 +2511,44 @@ opaque = ["bald_input_types::ObjectFile", "crate::_::rank", "crate::_::archive_n
 arbitrary = true
 cases = "DriverEagerSelectionCases"
 modules = { DriverEagerSelection = ["direct_pair", "dso_excluded", "mask_exact", "eager_exact", "selection_exact"] }
+
+[script-gc-roots]
+roots = ["bald_input_types::GlobalId::index", "bald_input_types::FileId::index", "bald_input_types::SymbolId::index", "bald_input_types::SectionId::index", "bald_resolve_types::Resolution", "bald_input_types::ObjectFile::sym_real_section"]
+include = ["bald_resolve_types::_", "bald_input_types::_", "bald_elf_types::_", "bald_elf_abi::_"]
+arbitrary = true
+cases = "DriverAliasStateControls"
+modules = { DriverAliasState = ["ordinary_section"] }
+
+# File predicate and live types for the ULLBC paths in DriverSectionEditsState.
+[elf-section-edits]
+roots = ["bald_section_class::features::SectionFeatures::has_excluded", "bald_input_types::ObjectFile", "bald_resolve_types::Resolution"]
+include = ["bald_resolve_types::Resolution", "bald_resolve_types::Global", "bald_input_types::ObjectFile", "bald_section_class::features::SectionFeatures", "bald_section_class::features::_::has_excluded", "bald_section_class::features::GNU", "bald_section_class::features::LLD"]
+arbitrary = true
+cases = "DriverSectionEditsStateCases"
+modules = { DriverSectionEditsStateFeatures = ["gnu_bit", "clear_iff"] }
+
+[elf-lto-diagnostics]
+roots = ["crate::check"]
+include = ["bald_resolve_types::Resolution", "bald_resolve_types::Global", "bald_input_types::ObjectFile", "bald_undefined_references::Locations", "bald_args_elf::Unresolved", "bald_args_elf::UndefAction"]
+arbitrary = true
+cases = "DriverQuietLtoCases"
+modules = { DriverQuietLtoCheck = ["emptyNames"] }
+
+[elf-lto-diagnostics.models]
+"alloc.string.String.as_bytes" = "arbitrary"
+"rustc_hash.FxHasher" = "arbitrary"
+"rustc_hash.FxHasher.Insts.CoreHashHasher.finish" = "arbitrary"
+"rustc_hash.FxHasher.Insts.CoreHashHasher.write" = "arbitrary"
+"rustc_hash.FxBuildHasher.Insts.CoreDefaultDefault.default" = "arbitrary"
+"rustc_hash.FxBuildHasher.Insts.CoreHashBuildHasherFxHasher.build_hasher" = "arbitrary"
+"hashbrown_1.table.HashTable" = "arbitrary"
+"anyhow.Error" = "arbitrary"
+
+# Functional inputs of DriverReservedStateTrace's ULLBC projection and
+# the identity test inside the AArch64 scan.
+[elf-reserved-symbols]
+roots = ["crate::dynamic::is_null", "bald_input_types::ObjectFile", "bald_elf_types::EM_X86_64", "bald_elf_types::EM_AARCH64"]
+include = ["bald_elf_types::_", "bald_elf_abi::_", "bald_input_types::_", "bald_id::_", "bald_resolve_types::_"]
+arbitrary = true
+cases = "DriverReservedStateCases"
+modules = { DriverReservedState = ["first_x86", "arm_machine", "self_not_null"] }

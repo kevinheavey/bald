@@ -1,0 +1,11 @@
+elf-lto-diagnostics check bald_elf_lto_diagnostics::check
+elf-prepare capture bald_elf_prepare::positions::capture
+elf-prepare early bald_elf_prepare::early::record
+elf-prepare gateway bald_elf_prepare::secure_gateway_veneers
+elf-prepare resume bald_elf_prepare::resume_output_preparation
+elf-prepare resumeCall prepare_link_expanded::{impl * for *::{closure*}*}::call_once @resume_output_preparation(prepared, args)
+elf-provide-facts defined bald_elf_provide_facts::defined::record
+elf-provide-facts record bald_elf_provide_facts::record
+elf-driver-state cross cross_refs
+link-lto-plugin objects {impl *Default for *generated::Objects*}::default
+performance-policy direct direct_raw_members
