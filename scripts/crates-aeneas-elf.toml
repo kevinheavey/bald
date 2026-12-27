@@ -2487,3 +2487,12 @@ modules = { Straight = [], FirstPass = ["identity_reads", "enter_reads", "origin
 "core.sync.atomic.AtomicU64Align8U64.new" = "fun v => ok (v, id)"
 "core.sync.atomic.AtomicU64Align8U64.store" = "fun _ _ _ => ok ()"
 "ShardSymbols.prefetch" = "fun _ _ => ok ()"
+
+# The eager path reads only the LoadedFile tag and the ExtractionView tag.
+[resolve-extract-types]
+roots = ["crate::Roots", "crate::eager_inputs", "crate::_::eager", "{impl crate::ExtractionInput for bald_input_types::LoadedFile}"]
+include = ["bald_input_types::LoadedFile", "bald_input_facts::member::MemberSymbols", "bald_input_facts::member::_::lazy", "bald_input_facts::member::_::metadata"]
+opaque = ["bald_input_types::ObjectFile", "crate::_::rank", "crate::_::archive_name_len", "crate::_::grouped"]
+arbitrary = true
+cases = "DriverEagerSelectionCases"
+modules = { DriverEagerSelection = ["direct_pair", "dso_excluded", "mask_exact", "eager_exact", "selection_exact"] }
