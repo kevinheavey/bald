@@ -402,8 +402,17 @@ pub fn build<'a>(par: &bald_par::Par, inputs: LinkOptionsInputs<'a>) -> Result<O
             let merged = bald_elf_loongarch::merge_eflags(code.clone().map(|file| file.e_flags));
             bald_elf_eflags::name_incompatible(merged, code.map(|file| (file.name, file.e_flags)), refused)?
         } else {
-            let merged = bald_elf_loongarch::merge_eflags(object_flags.chain(dso_flags));
-            bald_elf_eflags::name_incompatible(merged, named_objects.chain(named_dsos), refused)?
+            use bald_elf_types::{SHF_ALLOC, SHF_EXECINSTR, SHT_NOBITS};
+            // GNU ld counts DSOs and objects with loadable code, even an empty .text.
+            let code = files.iter().filter(|file| {
+                file.e_machine == arch.e_machine()
+                    && file.sections.iter().any(|s| {
+                        s.sh_type != SHT_NOBITS && s.sh_flags & (SHF_ALLOC | SHF_EXECINSTR) == SHF_ALLOC | SHF_EXECINSTR
+                    })
+            });
+            let inputs = code.map(|file| (file.name, file.e_flags)).chain(named_dsos);
+            let merged = bald_elf_loongarch::merge_eflags(inputs.clone().map(|(_, flags)| flags));
+            bald_elf_eflags::name_incompatible(merged, inputs, refused)?
         }
     } else if arch.is_ppc64() {
         let abi_dsos = if args.elf.linking.ld_lld { &[][..] } else { dsos }; // LLD ignores DSO ABI flags.
