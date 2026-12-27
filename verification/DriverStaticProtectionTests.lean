@@ -37,15 +37,19 @@ theorem witness : opened = .ok good.file ∧ good.view.entries.length = 1 ∧
     cases x with
     | error => cases h
     | ok => rfl
-  refine ⟨eq opened (by decide +kernel), by decide +kernel, protection (first := 0x4000e8) (stop := 0x400100)
-    ⟨rfl, by decide +kernel,
+  -- Check the fields of the same parsed image in one kernel reduction.
+  have facts : good.view.entries.length = 1 ∧ good.view.kind = 2 ∧ good.view.interp = none ∧
+      good.view.machine = .x86 ∧ good.view.segments.all (fun s => s.kind != 0x6474e552) = true ∧
+      good.view.entries = [⟨0x401000,37,0,0x400100⟩] := by decide +kernel
+  obtain ⟨count,fixed,bare,arch,absent,entries⟩ := facts
+  refine ⟨eq opened (by decide +kernel), count, protection (first := 0x4000e8) (stop := 0x400100)
+    ⟨rfl, by rw [count],
       fun _ => by simp only [good, sample, places, Std.HashMap.getElem?_insert]; simp,
       fun _ => by simp [good, sample, places]⟩
-    rfl (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl ?_ ?_⟩
-  · have h : good.view.segments.all (fun s => s.kind != 0x6474e552) = true := by decide +kernel
-    simpa using h
+    rfl fixed bare arch rfl ?_ ?_⟩
+  · simpa using absent
   · intro e mem
-    rw [show good.view.entries = [⟨0x401000,37,0,0x400100⟩] by decide +kernel, List.mem_singleton] at mem
+    rw [entries, List.mem_singleton] at mem
     subst e
     exact ⟨rfl, ⟨1,4096,0x401000,0,8⟩, 6, 4096, by decide +kernel, rfl, rfl, by decide, by decide⟩
 

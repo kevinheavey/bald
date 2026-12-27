@@ -11,32 +11,36 @@ set_option maxHeartbeats 4000000
 private def zeros (n : Nat) : ByteArray := ⟨Array.replicate n 0⟩
 
 private def shdr (name kind flags addr off len align : Nat) : ByteArray :=
-  .empty |> push 4 name |> push 4 kind |> push 8 flags |> push 8 addr |> push 8 off |>
-    push 8 len |> push 8 0 |> push 8 align |> push 8 0
+  ⟨(digits 4 name ++ digits 4 kind ++ digits 8 flags ++ digits 8 addr ++ digits 8 off ++
+    digits 8 len ++ digits 8 0 ++ digits 8 align ++ digits 8 0).toArray⟩
 
 private def segment (kind flags off addr len align : Nat) : ByteArray :=
-  .empty |> push 4 kind |> push 4 flags |> push 8 off |> push 8 addr |> push 8 addr |>
-    push 8 len |> push 8 len |> push 8 align
+  ⟨(digits 4 kind ++ digits 4 flags ++ digits 8 off ++ digits 8 addr ++ digits 8 addr ++
+    digits 8 len ++ digits 8 len ++ digits 8 align).toArray⟩
 
 def own : ByteArray :=
-  let head := (⟨#[127,69,76,70,2,1,1]⟩ ++ zeros 9 : ByteArray) |>
-    push 2 2 |> push 2 62 |> push 4 1 |> push 8 0x200170 |> push 8 64 |> push 8 424 |>
-    push 4 0 |> push 2 64 |> push 2 56 |> push 2 5 |> push 2 64 |> push 2 4 |> push 2 3
+  let head : ByteArray :=
+    ⟨([127,69,76,70,2,1,1] ++ digits 9 0 ++ digits 2 2 ++ digits 2 62 ++ digits 4 1 ++
+      digits 8 0x200170 ++ digits 8 64 ++ digits 8 424 ++ digits 4 0 ++ digits 2 64 ++
+      digits 2 56 ++ digits 2 5 ++ digits 2 64 ++ digits 2 4 ++ digits 2 3).toArray⟩
   let code : ByteArray := ⟨#[0xb8,60,0,0,0,0x31,0xff,0x0f,5]⟩
-  head ++ segment 6 4 64 0x200040 280 8 ++ segment 1 4 0 0x200000 364 16 ++
-    segment 1 5 368 0x200170 9 16 ++ segment 0x6474e551 6 0 0 0 0 ++ segment 4 4 344 0x200158 20 4 ++
-    idNote 4 ++ zeros 4 ++ code ++ zeros 7 ++ ascii "\x00.note.gnu.build-id\x00.text\x00.shstrtab\x00" ++ zeros 4 ++
-    zeros 64 ++ shdr 1 7 2 0x200158 344 20 4 ++ shdr 20 1 6 0x200170 368 9 4 ++ shdr 26 3 0 0 384 36 1
+  -- Associate appends to the right so kernel reduction traverses each chunk once.
+  [head, segment 6 4 64 0x200040 280 8, segment 1 4 0 0x200000 364 16,
+    segment 1 5 368 0x200170 9 16, segment 0x6474e551 6 0 0 0 0, segment 4 4 344 0x200158 20 4,
+    idNote 4, zeros 4, code, zeros 7, ascii "\x00.note.gnu.build-id\x00.text\x00.shstrtab\x00", zeros 4,
+    zeros 64, shdr 1 7 2 0x200158 344 20 4, shdr 20 1 6 0x200170 368 9 4, shdr 26 3 0 0 384 36 1]
+    |>.foldr (· ++ ·) .empty
 
 def hex : Note := ⟨344,0,⟨#[0xde,0xad,0xbe,0xef]⟩⟩
-/-- Evaluate the read and row lookup together for the kernel witness. -/
+/-- Evaluate the read and row lookup together. The read itself proves file equality
+via `read_file`, so the kernel need not compare all 680 bytes again. -/
 private def check : Bool :=
   match Image.read own with
   | .error _ => false
   | .ok x =>
     match x.rows[1]? with
     | none => false
-    | some r => decide (x.file = own ∧ x.cut = 377 ∧ r.allocated = true ∧ r.name = ascii idName ∧
+    | some r => decide (x.cut = 377 ∧ r.allocated = true ∧ r.name = ascii idName ∧
         (∀ i : Fin x.rows.size, x.rows[i.val].allocated = true → x.rows[i.val].name = ascii idName → i.val = 1) ∧
         r.kind = 7 ∧ r.start = 344 ∧ r.size = 20 ∧ r.start + r.size ≤ own.size ∧
         (Format.of own).number own r.start 4 = 4 ∧ (Format.of own).number own (r.start+4) 4 = 4)
@@ -52,8 +56,8 @@ theorem dedicated : ∃ x r, Dedicated own hex x 1 r ∧ x.cut = 377 := by
     split at h
     · cases h
     next r row =>
-      obtain ⟨file,cut,allocated,named,unique,kind,start,size,fits,owner,width⟩ := of_decide_eq_true h
-      exact ⟨x,r,⟨read,file,row,allocated,named,unique,kind,start,rfl,size,fits,owner,width⟩,cut⟩
+      obtain ⟨cut,allocated,named,unique,kind,start,size,fits,owner,width⟩ := of_decide_eq_true h
+      exact ⟨x,r,⟨read,read_file read,row,allocated,named,unique,kind,start,rfl,size,fits,owner,width⟩,cut⟩
 
 theorem changed : ∃ out, identify (some hex) own = some out ∧ LinkFinish.Extends own out ∧ out ≠ own := by
   obtain ⟨_,_,note,_⟩ := dedicated
