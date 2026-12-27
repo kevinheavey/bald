@@ -98,12 +98,36 @@ theorem protected_exact {rs core : List Range} {j first}
     have m := (inv.2 (p.base.file,p.size)).mpr ⟨p,hp,rfl⟩
     exact ⟨_,bounded.1 _ m,lo,hi⟩
 
-def check (cache side : ByteArray) (rows : List String) : ResultOf Nat := do
+/-- Keep the markers for queries. Check that each is covered by a
+nonempty extent from this same record before using the reverse search. -/
+def readIndex (cache side : ByteArray) : ResultOf (List Range) := do
   let core ← held cache side
-  let rs := (List.range (number side 24 8)).map (fun i =>
-    (number side (40+16*i) 8, number side (48+16*i) 8))
-  need (decide (rs.Pairwise Before)) "nonmonotone fold extent"
-  need (decide (Covers rs core)) "marker protects an unowned byte"
+  let rs := extents (payload side)
+  if rs.Pairwise Before ∧ Covers rs core then return rs
+  else throw "nonmonotone fold extent or marker protects an unowned byte"
+
+theorem readIndex_exact {cache side rs j first}
+    (ok : readIndex cache side = .ok rs)
+    (inv : Inventory j first (rs.filter fun r => r.2 != 0)) :
+    checkedTrailer side ∧ ∀ q, holds rs q ↔ ∃ x ∈ shared j first,
+      x.base.file < stop q ∧ q.1 < stop (x.base.file,x.size) := by
+  unfold readIndex at ok
+  cases h : held cache side with
+  | error e => simp [h, Bind.bind, Except.bind] at ok
+  | ok core =>
+    simp only [h, Bind.bind, Except.bind, pure, Except.pure] at ok
+    split at ok
+    · rename_i guards
+      injection ok with e
+      subst rs
+      obtain ⟨check,_,eq⟩ := held_iff.mp h
+      rw [eq] at inv
+      exact ⟨check,protected_exact guards.1 guards.2 inv⟩
+    · contradiction
+
+def check (cache side : ByteArray) (rows : List String) : ResultOf Nat := do
+  let rs ← readIndex cache side
+  let core := rs.filter fun r => r.2 != 0
   need (decide (¬ Covers ((0,0)::rs) core)) "unowned marker control failed"
   for row in rows do
     let [a,n,h] := row.splitOn " " | throw "bad fold probe"

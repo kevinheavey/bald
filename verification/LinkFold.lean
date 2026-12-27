@@ -120,19 +120,132 @@ def shared (j : Job) (o : Output) :=
   let ps := pieces j o.layout
   ps.filter (aliases ps)
 
+/- The shortest possible payload has 40 header bytes and an eight-byte
+name count. Only the medium and long paths of unseeded XXH3-128 can
+occur. Constants and stripe offsets follow twox-hash 2.1.4. -/
+namespace Blob
+
+private def secret : ByteArray := ⟨#[
+    0xb8, 0xfe, 0x6c, 0x39, 0x23, 0xa4, 0x4b, 0xbe, 0x7c, 0x01, 0x81, 0x2c, 0xf7, 0x21, 0xad, 0x1c,
+    0xde, 0xd4, 0x6d, 0xe9, 0x83, 0x90, 0x97, 0xdb, 0x72, 0x40, 0xa4, 0xa4, 0xb7, 0xb3, 0x67, 0x1f,
+    0xcb, 0x79, 0xe6, 0x4e, 0xcc, 0xc0, 0xe5, 0x78, 0x82, 0x5a, 0xd0, 0x7d, 0xcc, 0xff, 0x72, 0x21,
+    0xb8, 0x08, 0x46, 0x74, 0xf7, 0x43, 0x24, 0x8e, 0xe0, 0x35, 0x90, 0xe6, 0x81, 0x3a, 0x26, 0x4c,
+    0x3c, 0x28, 0x52, 0xbb, 0x91, 0xc3, 0x00, 0xcb, 0x88, 0xd0, 0x65, 0x8b, 0x1b, 0x53, 0x2e, 0xa3,
+    0x71, 0x64, 0x48, 0x97, 0xa2, 0x0d, 0xf9, 0x4e, 0x38, 0x19, 0xef, 0x46, 0xa9, 0xde, 0xac, 0xd8,
+    0xa8, 0xfa, 0x76, 0x3f, 0xe3, 0x9c, 0x34, 0x3f, 0xf9, 0xdc, 0xbb, 0xc7, 0xc7, 0x0b, 0x4f, 0x1d,
+    0x8a, 0x51, 0xe0, 0x4b, 0xcd, 0xb4, 0x59, 0x31, 0xc8, 0x9f, 0x7e, 0xc9, 0xd9, 0x78, 0x73, 0x64,
+    0xea, 0xc5, 0xac, 0x83, 0x34, 0xd3, 0xeb, 0xc3, 0xc5, 0x81, 0xa0, 0xff, 0xfa, 0x13, 0x63, 0xeb,
+    0x17, 0x0d, 0xdd, 0x51, 0xb7, 0xf0, 0xda, 0x49, 0xd3, 0x16, 0x55, 0x26, 0x29, 0xd4, 0x68, 0x9e,
+    0x2b, 0x16, 0xbe, 0x58, 0x7d, 0x47, 0xa1, 0xfc, 0x8f, 0xf8, 0xb8, 0xd1, 0x7a, 0xd0, 0x31, 0xce,
+    0x45, 0xcb, 0x3a, 0x8f, 0x95, 0x16, 0x04, 0x28, 0xaf, 0xd7, 0xfb, 0xca, 0xbb, 0x4b, 0x40, 0x7e
+  ]⟩
+
+private def p1 : UInt64 := 0x9e3779b185ebca87
+private def p2 : UInt64 := 0xc2b2ae3d27d4eb4f
+private def p4 : UInt64 := 0x85ebca77c2b2ae63
+
+private def word (b : ByteArray) (i : Nat) := (number b i 8).toUInt64
+
+private def avalanche (x : UInt64) :=
+  let y := (x ^^^ (x >>> 37)) * 0x165667919e3779f9
+  y ^^^ (y >>> 32)
+
+-- Multiply before narrowing, then XOR the two halves.
+private def mix (a b : UInt64) (k : Nat) :=
+  let product := (a ^^^ word secret k).toNat * (b ^^^ word secret (k+8)).toNat
+  product.toUInt64 ^^^ (product >>> 64).toUInt64
+
+private abbrev Pair := UInt64 × UInt64
+
+private def roundPair (b : ByteArray) (v : Pair) (i j k : Nat) : Pair :=
+  let a := word b i
+  let c := word b (i+8)
+  let d := word b j
+  let e := word b (j+8)
+  ((v.1 + mix a c k) ^^^ (d + e), (v.2 + mix d e (k+16)) ^^^ (a + c))
+
+private def medium (b : ByteArray) : Pair := Id.run do
+  let n := b.size
+  let mut v : Pair := (n.toUInt64 * p1, 0)
+  if n ≤ 128 then
+    for i in (List.range ((n+31)/32)).reverse do
+      v := roundPair b v (16*i) (n-16*(i+1)) (32*i)
+  else
+    for i in [:4] do
+      v := roundPair b v (32*i) (32*i+16) (32*i)
+    v := (avalanche v.1, avalanche v.2)
+    for i in [4:n/32] do
+      v := roundPair b v (32*i) (32*i+16) (3+32*(i-4))
+    v := roundPair b v (n-16) (n-32) 103
+  return (avalanche (v.1 + v.2), 0 - avalanche (v.1*p1 + v.2*p4 + n.toUInt64*p2))
+
+private def stripe (b : ByteArray) (v : Array UInt64) (pos k : Nat) :=
+  v.mapIdx fun i a =>
+    let x := word b (pos+8*i) ^^^ word secret (k+8*i)
+    a + word b (pos+8*(i ^^^ 1)) + (x &&& (0xffffffff : UInt64)) * (x >>> 32)
+
+private def mergeLanes (v : Array UInt64) (k : Nat) (start : UInt64) :=
+  avalanche ((List.range 4).foldl (fun a i =>
+    a + mix v[2*i]! v[2*i+1]! (k+16*i)) start)
+
+private def long (b : ByteArray) : Pair := Id.run do
+  let mut v : Array UInt64 := #[0xc2b2ae3d, p1, p2, 0x165667b19e3779f9,
+    p4, 0x85ebca77, 0x27d4eb2f165667c5, 0x9e3779b1]
+  -- Reserve the final stripe even on exact block boundaries.
+  for i in [:(b.size-1)/64] do
+    v := stripe b v (64*i) (8*(i%16))
+    if i%16 == 15 then
+      v := v.mapIdx fun j (a : UInt64) => (a ^^^ (a >>> 47) ^^^ word secret (128+8*j)) * (0x9e3779b1 : UInt64)
+  v := stripe b v (b.size-64) 121
+  return (mergeLanes v 11 (b.size.toUInt64*p1), mergeLanes v 117 (~~~(b.size.toUInt64*p2)))
+
+/-- bald_input_cache_check::blob_check on a structurally sized fold payload. -/
+def check (payload : ByteArray) : UInt32 :=
+  let (lo,hi) := if payload.size ≤ 240 then medium payload else long payload
+  (lo ^^^ (lo >>> 32) ^^^ hi ^^^ (hi >>> 32)).toUInt32
+
+end Blob
+
+def payload (side : ByteArray) := side.extract 0 (side.size-4)
+
+def checkedTrailer (side : ByteArray) : Prop :=
+  52 ≤ side.size ∧ number side (side.size-4) 4 = (Blob.check (payload side)).toNat
+
+instance (side : ByteArray) : Decidable (checkedTrailer side) := by
+  unfold checkedTrailer
+  infer_instance
+
+def shape (cache body : ByteArray) : Bool :=
+  let names := 40 + number body 24 8 * 16 + number body 32 8 * 4
+  cache.size ≥ 248 && (cache.extract 0 8).data == "BALDHCG\x00".toUTF8.data &&
+    (body.extract 0 8).data == "BALDFOLD".toUTF8.data &&
+    (body.extract 8 24).data == (cache.extract 44 60).data &&
+    names + 8 ≤ body.size && names + 8 + 48 * number body names 8 == body.size
+
+def extents (body : ByteArray) :=
+  (List.range (number body 24 8)).map fun i =>
+    (number body (40+16*i) 8, number body (48+16*i) 8)
+
 /-- The fold file belongs to the full link. The nonempty held intervals
 must be exactly the shared storage inferred from that link. Zero length
 markers do not describe any live contribution. -/
-def held (cache side : ByteArray) : ResultOf (List (Nat × Nat)) := do
-  let count := number side 24 8
-  let names := 40 + count*16 + number side 32 8 * 4
-  need (cache.size ≥ 248 && (cache.extract 0 8).data == "BALDHCG\x00".toUTF8.data &&
-    (side.extract 0 8).data == "BALDFOLD".toUTF8.data &&
-    (side.extract 8 24).data == (cache.extract 44 60).data &&
-    names + 8 ≤ side.size && names + 8 + 48 * number side names 8 == side.size)
-    "invalid fold record or generation"
-  let ranges := (List.range count).map (fun i => (number side (40+16*i) 8, number side (48+16*i) 8))
-  return ranges.filter fun r => r.2 != 0
+def held (cache side : ByteArray) : ResultOf (List (Nat × Nat)) :=
+  if checkedTrailer side ∧ shape cache (payload side) then
+    .ok ((extents (payload side)).filter fun r => r.2 != 0)
+  else .error "invalid fold record, checksum or generation"
+
+/-- Both replay paths consume the very same checked payload, including
+the zero-length markers in the index but excluding them from inventory. -/
+theorem held_iff {cache side ranges} :
+    held cache side = .ok ranges ↔
+      checkedTrailer side ∧ shape cache (payload side) = true ∧
+      (extents (payload side)).filter (fun r => r.2 != 0) = ranges := by
+  unfold held
+  split
+  · rename_i ok
+    simp [ok.1, ok.2]
+  · rename_i bad
+    simp [← and_assoc, bad]
 
 def Inventory (initial : Job) (first : Output) (ranges : List (Nat × Nat)) :=
   ranges.Nodup ∧ ∀ r, r ∈ ranges ↔ ∃ x ∈ shared initial first, r = (x.base.file,x.size)
