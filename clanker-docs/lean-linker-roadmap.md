@@ -1957,6 +1957,8 @@ The GNU PC32 proofs cover [serial items](../verification/aeneas/DriverPcItems.le
 
 [DriverPcSerial.produce](../verification/aeneas/DriverPcSerial.lean) follows the two-mask GNU PC32 dispatch from classified feeds to the marked return at `bb607`. It passes the actual borrowed rows through merge, COMMON and metadata, under the stage assumptions.
 
+[DriverRefusalReturns.reported](../verification/aeneas/DriverRefusalReturns.lean) derives the GNU missing-pair diagnostic error from finite candidate walks and reads. It discharges `Job.Returns` for the specified single-global path under the existing pair and access contracts.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
