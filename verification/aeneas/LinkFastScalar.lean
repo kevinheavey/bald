@@ -36,7 +36,11 @@ theorem scalarChecked (s : Buffer) (i : Std.Usize) (symbol : Std.U64) (a : Std.I
       apply returns
       step*
     obtain ⟨j,okAdd,pos⟩ := add
-    rw [okAdd,bind_ok]
+    have sum := UScalar.add_equiv i 4#usize
+    rw [okAdd] at sum
+    have both : i + 4#usize = ok j ∧ lift (Std.Usize.wrapping_add i 4#usize) = ok j :=
+      ⟨okAdd,congrArg ok ((UScalar.eq_equiv_bv_eq _ _).mpr sum.2.2.symm)⟩
+    simp only [both,bind_ok]
     by_cases body : i.val + 4 ≤ s.val.length
     · have h : ¬ j > Slice.len s := by simp [pos,body]
       simp only [ite_eq_right h,ite_eq_left body]

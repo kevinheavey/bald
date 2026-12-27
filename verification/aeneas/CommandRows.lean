@@ -67,12 +67,75 @@ theorem single_row {n : String} (m : n ∈ single) : dashes.lookup ("-" ++ n) = 
   rw [dashes,List.append_assoc,List.lookup_append,show twice (firstSingles ++ negativeSingles ++ lastSingles) = twice single from rfl,this]
   rfl
 
-theorem flip_rows : ∀ n ∈ flips, dashes.lookup ("--" ++ n) = some ("-" ++ n) := by decide +kernel
+/-- All the earlier keys have a single dash. Check their second byte once. -/
+private theorem long_lookup (n : String) : dashes.lookup ("--" ++ n) = flipped.lookup ("--" ++ n) := by
+  let earlier := twice single ++ (aliases ++ twice valuedSingles)
+  have once : ∀ r ∈ earlier, r.1.toByteArray.data.toList[1]? ≠ some '-'.toUInt8 := by
+    unfold earlier
+    decide +kernel
+  have miss : earlier.lookup ("--" ++ n) = none := by
+    apply List.lookup_eq_none_iff.mpr
+    intro r mem
+    apply bne_iff_ne.mpr
+    intro eq
+    exact once r mem (by rw [← eq]; rfl)
+  change (earlier ++ flipped).lookup _ = _
+  rw [List.lookup_append,miss]
+  rfl
+
+theorem flip_rows : ∀ n ∈ flips, dashes.lookup ("--" ++ n) = some ("-" ++ n) := by
+  simp only [long_lookup]
+  decide +kernel
+
+/- For positive membership checks, let the elaborator suggest indices instead
+of comparing each name with every earlier string. The kernel checks the
+entry at each index and the lengths, since zipWith truncates. -/
+private def hit (xs : List String) (i : Nat) (s : String) : Bool :=
+  xs[i]? == some s
+
+private theorem hit_contains {xs : List String} {i : Nat} {s : String}
+    (h : hit xs i s = true) : xs.contains s = true :=
+  List.contains_iff_mem.mpr (List.mem_of_getElem? (beq_iff_eq.mp h))
+
+private theorem checkRows {α β : Type} {xs : List α} {p : α → Bool}
+    (positions : List β) (check : α → β → Bool)
+    (valid : ∀ x i, check x i = true → p x = true)
+    (size : xs.length = positions.length)
+    (rows : (xs.zipWith check positions).all id = true) : xs.all p = true := by
+  induction xs generalizing positions with
+  | nil => rfl
+  | cons x xs ih =>
+    cases positions with
+    | nil => cases size
+    | cons i tail =>
+      have both := Bool.and_eq_true_iff.mp rows
+      exact Bool.and_eq_true_iff.mpr ⟨valid x i both.1, ih tail (Nat.succ.inj size) both.2⟩
 
 /-- Every option without a value that the claim is about has its rows. -/
 theorem lone_table : (lone.all fun n => n.length < 2 || n == "icf" || flips.contains n && words.contains ("-" ++ n) ||
     single.contains n && (words.contains ("--" ++ n) || left n) ||
-    words.contains ("--" ++ n) && (split n || words.contains ("-" ++ n)) || left n) = true := by decide +kernel
+    words.contains ("--" ++ n) && (split n || words.contains ("-" ++ n)) || left n) = true := by
+  -- The two positions locate a spelling and its corresponding word,
+  -- or the two direct spellings. An excluded name needs only the first.
+  refine checkRows (β := Nat × Nat) (by_elab
+    return Lean.toExpr <| lone.map fun n =>
+      let long := "--" ++ n
+      let short := "-" ++ n
+      if left n then (unshared.idxOf long,0)
+      else if flips.contains n then (flips.idxOf n,words.idxOf short)
+      else if single.contains n then (single.idxOf n,words.idxOf long)
+      else (words.idxOf long,words.idxOf short))
+    (fun n ij =>
+      hit single ij.1 n && hit words ij.2 ("--" ++ n) ||
+      hit unshared ij.1 ("--" ++ n) ||
+      hit flips ij.1 n && hit words ij.2 ("-" ++ n) ||
+      hit words ij.1 ("--" ++ n) && (split n || hit words ij.2 ("-" ++ n)) ||
+      n == "icf" || n.length < 2)
+    ?_ (by decide +kernel) (by decide +kernel)
+  intro n ij h
+  delta left
+  simp only [Bool.or_eq_true,Bool.and_eq_true] at h ⊢
+  grind only [hit_contains]
 
 theorem of_lone {n arg : String} {f} (m : n ∈ lone) (long : ¬ n.length < 2) (known : nullary n = some f) (fold : n ≠ "icf")
     (bare : ((valued n).isSome && !optionalValue.contains n) = false) (in_ : left n = false) (text : arg = "--" ++ n ∨ split n = false ∧ arg = "-" ++ n)
@@ -101,7 +164,14 @@ theorem of_lone {n arg : String} {f} (m : n ∈ lone) (long : ¬ n.length < 2) (
     · rw [free,Bool.false_eq_true,false_or] at b
       exact ⟨_,of_direct (direct_of b) rest⟩
 
-theorem letter_table : (shortNullary.all fun r => left r.2 || words.contains r.1) = true := by decide +kernel
+theorem letter_table : (shortNullary.all fun r => left r.2 || words.contains r.1) = true := by
+  refine checkRows (β := Nat) (by_elab
+    return Lean.toExpr <| shortNullary.map fun r =>
+      if left r.2 then unshared.idxOf ("--" ++ r.2) else words.idxOf r.1)
+    (fun r i => hit unshared i ("--" ++ r.2) || hit words i r.1)
+    ?_ (by decide +kernel) (by decide +kernel)
+  intro r i h
+  exact Bool.or_eq_true_iff.mpr ((Bool.or_eq_true_iff.mp h).imp hit_contains hit_contains)
 
 /-- Words that take any value from the next word. -/
 def free (w : String) : Bool := (operands.lookup w).isSome || (names.lookup w).isSome || w == "-plugin" || runpaths.lookup w == some "--rpath"
@@ -174,10 +244,16 @@ def kept : List String :=
    "hash-style","pack-dyn-relocs","build-id","sort-common","compress-debug-sections","wrap","exclude-libs","Map",
    "icf","keep-unique","trace-symbol","dependency-file","plugin"]
 
-theorem kept_table : (valuing.all fun n => kept.contains n || apart.contains n || n == "script" || left n) = true := by decide +kernel
-
-theorem next_table : (kept.all fun n => n.length < 2 || optionalValue.contains n || next n ("--" ++ n) && (split n || next n ("-" ++ n))) = true := by
-  decide +kernel
+theorem kept_table : (valuing.all fun n => kept.contains n || apart.contains n || n == "script" || left n) = true := by
+  refine checkRows (β := Nat) (by_elab
+    return Lean.toExpr <| valuing.map fun n =>
+      if left n then unshared.idxOf ("--" ++ n) else kept.idxOf n)
+    (fun n i => hit kept i n || hit unshared i ("--" ++ n) || apart.contains n || n == "script")
+    ?_ (by decide +kernel) (by decide +kernel)
+  intro n i h
+  delta left
+  simp only [Bool.or_eq_true] at h ⊢
+  grind only [hit_contains]
 
 /-- A word of the tables that can have the value of `n` behind `=`. -/
 def equal (n w : String) : Bool := joining.contains w || ["--just-symbols","-just-symbols","-plugin"].contains w ||
@@ -230,7 +306,19 @@ theorem of_joins {n w x : String} (h : joins n w = true) (fits : Fits n x) (few 
     obtain ⟨ws,main⟩ := of_equal h fits few rest
     exact ⟨ws,.joined row none_ pair few main⟩
 
-theorem joins_table : (kept.all fun n => n.length < 2 || joins n ("--" ++ n) && (split n || joins n ("-" ++ n))) = true := by decide +kernel
+-- The two checks follow the same dash lookups on the same list of options.
+private theorem value_tables :
+    (kept.all fun n => n.length < 2 || optionalValue.contains n || next n ("--" ++ n) && (split n || next n ("-" ++ n))) = true ∧
+    (kept.all fun n => n.length < 2 || joins n ("--" ++ n) && (split n || joins n ("-" ++ n))) = true := by
+  delta joins
+  simp only [next,long_lookup]
+  decide +kernel
+
+theorem next_table : (kept.all fun n => n.length < 2 || optionalValue.contains n || next n ("--" ++ n) && (split n || next n ("-" ++ n))) = true :=
+  value_tables.1
+
+theorem joins_table : (kept.all fun n => n.length < 2 || joins n ("--" ++ n) && (split n || joins n ("-" ++ n))) = true :=
+  value_tables.2
 
 #print axioms of_lone
 #print axioms of_next
