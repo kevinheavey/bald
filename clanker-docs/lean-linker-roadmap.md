@@ -1851,6 +1851,8 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [DriverInputScheduler](../verification/DriverInputScheduler.lean) proves coverage from indexed dispatch and a panic-free join. [Drain](../verification/DriverInputSchedulerDrain.lean) accounts for first writes, worker errors and missing slots. [The iterator adapter](../verification/aeneas/DriverInputSchedulerMap.lean) uses ParModel and assumes the worker projection. Rust synchronization remains outside the model.
 
+[DriverDrainExtract](../verification/aeneas/DriverDrainExtract.lean) checks preservation of strict shard errors at the collection boundary. [DriverMergeErrorExtract](../verification/aeneas/DriverMergeErrorExtract.lean) checks the ordered merge and strict refusal. Both use focused MIR projections and require a correspondence for the concrete shard and caller. [DriverSettleExtract](../verification/aeneas/DriverSettleExtract.lean) checks the oversized output branch and map arguments under explicit metadata and replacement contracts. These projections cover normal returns.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
