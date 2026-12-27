@@ -28,6 +28,24 @@ private theorem maximum (x y : Std.U64) :
   unfold core.cmp.impls.OrdU64.max
   split <;> scalar_tac
 
+-- The fallback is evaluated even when the checked power exists. The shift
+-- count 63 is in range for both the checked and wrapping u64 operations.
+private theorem rounding (x : Std.U64) :
+    bald_resolve_binding.bald_arithmetic.Pow2Alignment.round_up_saturating x =
+      ok (core.option.Option.unwrap_or (core.num.U64.checked_next_power_of_two x)
+        9223372036854775808#u64) := by
+  have shift : (1#u64 <<< 63#i32 = ok 9223372036854775808#u64) ∧
+      Std.U64.wrapping_shl 1#u64 (IScalar.hcast .U32 63#i32) = 9223372036854775808#u64 :=
+    ⟨rfl,rfl⟩
+  simp only [bald_resolve_binding.bald_arithmetic.Pow2Alignment.round_up_saturating,
+    shift,lift,bind_ok]
+
+-- One past the largest representable power of two must saturate.
+example : bald_resolve_binding.bald_arithmetic.Pow2Alignment.round_up_saturating
+    9223372036854775809#u64 = ok 9223372036854775808#u64 := by
+  rw [rounding]
+  rfl
+
 theorem round (x : Std.U64) (dvd : x.val ∣ maxAlignment) :
     bald_resolve_binding.bald_arithmetic.Pow2Alignment.round_up_saturating x = ok x := by
   have checked : core.num.U64.checked_next_power_of_two x = some x := by
@@ -36,9 +54,8 @@ theorem round (x : Std.U64) (dvd : x.val ∣ maxAlignment) :
     rw [core.num.U64.checked_next_power_of_two,UScalar.checked_next_power_of_two,
       exactPower dvd,UScalar.tryMkOpt,dite_eq_left fit]
     exact congrArg some (UScalar.eq_of_val_eq (UScalar.ofNatCore_val_eq _))
-  have shift : 1#u64 <<< 63#i32 = ok 9223372036854775808#u64 := by rfl
-  simp only [bald_resolve_binding.bald_arithmetic.Pow2Alignment.round_up_saturating,checked,shift,
-    lift,bind_ok,core.option.Option.unwrap_or]
+  rw [rounding,checked]
+  rfl
 
 abbrev Totals := Std.U64 × Std.U64
 
