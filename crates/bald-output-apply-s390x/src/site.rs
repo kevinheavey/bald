@@ -12,7 +12,7 @@ use bald_elf_s390x::{
     R_390_GOTPLT20, R_390_GOTPLT32, R_390_GOTPLT64, R_390_GOTPLTENT, R_390_PLT12DBL, R_390_PLT16DBL, R_390_PLT24DBL,
     R_390_PLT32, R_390_PLT32DBL, R_390_PLT64, R_390_PLTOFF16, R_390_PLTOFF32, R_390_PLTOFF64, R_390_TLS_GD32,
     R_390_TLS_GD64, R_390_TLS_GOTIE12, R_390_TLS_GOTIE20, R_390_TLS_GOTIE32, R_390_TLS_GOTIE64, R_390_TLS_IE32,
-    R_390_TLS_IE64, R_390_TLS_IEENT, R_390_TLS_LDM32, R_390_TLS_LDM64,
+    R_390_TLS_IE64, R_390_TLS_IEENT, R_390_TLS_LDM32, R_390_TLS_LDM64, R_390_TLS_LDO32, R_390_TLS_LDO64,
 };
 use bald_elf_types::STT_GNU_IFUNC;
 use bald_input_types::{InputSymbolId, ObjectFile, SymbolId};
@@ -49,7 +49,10 @@ pub fn apply_site(dst: &mut [u8], site: Site<'_, '_>, err: &dyn Fn(&str) -> anyh
     let interposable = layout.dynamic.is_some()
         && global.is_some_and(|global| layout.global_flags[global.index()] & bald_reloc_scan::GF_INTERPOSABLE != 0);
     let tls = tls_form(layout.shared, interposable);
-    let ld_relaxed = !layout.shared;
+    // Debug offsets still use the module base even when live accesses relax to TP.
+    let ld_relaxed = !layout.shared
+        && (!matches!(rtype, R_390_TLS_LDO32 | R_390_TLS_LDO64)
+            || obj.sections[job.section.section().index()].sh_flags & bald_elf_types::SHF_ALLOC != 0);
     // The target-neutral loop validated the symbol, and its global index was
     // resolved above. Reuse it for each slot instead of looking it up again.
     let target = bald_reloc_scan::target_of(global, target_id);
