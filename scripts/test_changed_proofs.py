@@ -327,6 +327,58 @@ class BatchImpact(unittest.TestCase):
                          dict(required=[old], possible=[head]))
         self.assertEqual(checks["roots"], {"Root": [old]})
 
+    def test_union_aeneas_inputs(self):
+        """Only required catalog and suite closures count, even when the report abbreviates them."""
+        proof = self.root / "verification/aeneas"
+        (proof / "Nested").mkdir()
+        (proof / "Cases.lean").write_text("import Nested.Helper\n")
+        (proof / "Nested/Helper.lean").write_text("public import DriverDependency\n")
+        (proof / "DriverDependency.lean").touch()
+        (proof / "Leaf.lean").write_text("import ZLast\n")
+        (proof / "ZLast.lean").touch()
+        (proof / "SuiteEntry.lean").write_text("import SuiteDependency\n")
+        (proof / "SuiteDependency.lean").touch()
+        (self.root / "scripts/check-small-aeneas.sh").write_text("compile SuiteEntry.lean\n")
+        (proof / "DriverNew.lean").write_text("import Leaf\n")
+        (proof / "Nested/Unlisted.lean").touch()
+        (proof / "notes.md").touch()
+        self.git("add", ".")
+        (proof / "Cases.lean").write_text("import DriverNew\n")
+        (proof / "Loose.lean").touch()
+        head = self.git("rev-parse", "HEAD")
+        args = ["--batch", "--staged", head, "HEAD"]
+        data = json.loads(self.check("--union", *args))
+        self.assertEqual(data["reports"], json.loads(self.check(*args)))
+        self.assertIn("and 2 more", data["reports"][0]["report"])
+        self.assertIn("scripts/check-small-aeneas.sh ~/aeneas", data["union"]["suites"])
+        self.assertEqual(data["union"]["unknowns"], {head: [
+            "verification/aeneas/DriverNew.lean", "verification/aeneas/Nested/Unlisted.lean"]})
+        actual = json.loads(self.check("--batch", "--union", head))
+        self.assertEqual(actual["union"]["unknowns"], {head: [
+            "verification/aeneas/DriverDependency.lean", "verification/aeneas/Loose.lean",
+            "verification/aeneas/Nested/Helper.lean", "verification/aeneas/Nested/Unlisted.lean"]})
+
+    def test_union_aeneas_per_baseline(self):
+        """Keep both sides of a move, stale suite literals, cycles and pre-existing warnings."""
+        proof = self.root / "verification/aeneas"
+        (proof / "Old.lean").touch()
+        (self.root / "scripts/check-small-aeneas.sh").write_text("compile verification/aeneas/Old.lean\n")
+        self.git("add", ".")
+        self.git("commit", "-qm", "old proof")
+        (proof / "Old.lean").rename(proof / "New.lean")
+        (proof / "Root.lean").touch()
+        (self.root / "verification/Root.lean").write_text("import Loop\n")
+        (self.root / "verification/Loop.lean").write_text("import Root\n")
+        (self.root / "scripts/check-relr-aeneas.sh").write_text("pin=two\n")
+        self.git("add", ".")
+        head, old = (self.git("rev-parse", ref) for ref in ("HEAD", "HEAD~"))
+        data = json.loads(self.check("--batch", "--union", "--staged", head, old, head))
+        common = ["the Aeneas pin", "verification/Loop.lean", "verification/Root.lean", "verification/aeneas/New.lean"]
+        self.assertEqual(data["union"]["unknowns"], {
+            head: common + ["verification/aeneas/Old.lean", "verification/aeneas/Root.lean"],
+            old: common + ["verification/aeneas/Root.lean"],
+        })
+
     def test_union_warning(self):
         (self.root / "scripts/check-relr-aeneas.sh").write_text("pin=two\n")
         head = self.git("rev-parse", "HEAD")

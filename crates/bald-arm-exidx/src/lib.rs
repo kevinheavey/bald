@@ -482,7 +482,7 @@ pub fn finish(
         return Ok(Vec::new());
     };
     let mut written = Vec::new();
-    // (function, unwind word, extab address, an input's own entry) per
+    // (function, unwind word, extab address, describes code) per
     // table: an extab reference is kept absolute until its final position
     // is known.
     type Entry = (u64, u32, Option<u64>, bool);
@@ -499,6 +499,12 @@ pub fn finish(
                 let input = &obj.sections[index];
                 let section = &outsecs[table];
                 let offset = placed[index].offset;
+                // A trailing .fnstart/.fnend at the end of this input describes
+                // no code. After reordering it can follow the next section's
+                // first row in file order and must not win their address tie.
+                let linked = input.sh_link as usize;
+                let code = placed.get(linked).and_then(|p| Some(outsecs[p.out_sec.output_section()?].addr + p.offset));
+                let end = code.map(|start| start + obj.section_geometry(linked).0);
                 let removed = deleted.ranges(InputSectionId::from_usize_unchecked(file, index));
                 let size = (input.sh_size - removed.iter().map(|&(_, size)| u64::from(size)).sum::<u64>()) / 8 * 8;
                 let start = (section.offset + offset).get() as usize;
@@ -516,16 +522,18 @@ pub fn finish(
                     if track {
                         originals.push((at, function, unwind, extab));
                     }
-                    (table, (function, unwind, extab, true))
+                    (table, (function, unwind, extab, Some(function) != end))
                 }));
                 // What layout deleted comes back from where its code went.
                 if !removed.is_empty() {
-                    let restored = (placed.get(input.sh_link as usize))
-                        .and_then(|code| Some(outsecs[code.out_sec.output_section()?.index()].addr + code.offset))
+                    let restored = code
                         .and_then(|code| bald_arm_exidx_elide::entries(obj, index, removed, code))
                         .ok_or_else(|| bald_error::internal("deleted .ARM.exidx entry has no function"))?;
-                    found
-                        .extend(restored.into_iter().map(|(function, unwind)| (table, (function, unwind, None, true))));
+                    found.extend(
+                        restored
+                            .into_iter()
+                            .map(|(function, unwind)| (table, (function, unwind, None, Some(function) != end))),
+                    );
                 }
             }
             Ok((found, originals))

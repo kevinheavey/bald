@@ -2412,7 +2412,10 @@ EABI5 little-endian only (`-m armelf_linux_eabi` or `armelf`).
   base 0x120000000, where GNU ld's code yields 0x100000000 and a null check
   passes; compilers reach weak symbols through the GOT.
 - **TLS**: LD code is GD code. Descriptors always relax in executables, even
-  with `--no-relax`. LE in a shared object is refused.
+  with `--no-relax`. The initial-exec rewrite must reach its GOT slot with
+  a signed 20-bit page displacement, even for extreme-model input. The
+  local-exec rewrite uses `addi.w`, so its TP offset must fit a signed
+  32-bit word. Bald rejects either overflow. LE in a shared object is refused.
 - **Relaxation** (mold's), planned once as on RISC-V. `R_LARCH_ALIGN`
   padding is always trimmed; `--no-relax` disables the rest. With
   `--emit-relocs` only padding is trimmed. The `add.d` of a local-exec

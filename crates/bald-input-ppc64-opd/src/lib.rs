@@ -125,6 +125,8 @@ pub fn growth_bound(headers: &[Shdr], shstrndx: usize, data: &[u8]) -> usize {
             // extended indices, each one entry longer and 8-aligned.
             SHT_SYMTAB | SHT_STRTAB | SHT_SYMTAB_SHNDX => tables += 3 * size(h) + 8 + 24,
             SHT_PROGBITS if c_str(names, h.sh_name as usize) == b".opd" => {
+                // A compact array may need a new, aligned copy with a final environment word.
+                tables += size(h) + 16;
                 descriptors += size(h) / 8;
                 // A section symbol each.
                 tables += size(h) / 8 * size_of::<Sym>();
@@ -233,7 +235,7 @@ pub fn prepare_image(
     image: &mut (impl Image + ?Sized),
     mut len: usize,
     name: &str,
-    code_aliases: bool,
+    final_link: bool,
     lld: bool,
 ) -> Result<usize> {
     let out = image.prefix(len).context("truncated PPC64 image")?;
@@ -274,7 +276,7 @@ pub fn prepare_image(
     // descriptor; LLD mode marks the object ELFv1, which it then refuses
     // as LLD refuses declared ELFv1. A relocatable output stays as LLD has it.
     if ehdr.e_flags & EF_PPC64_ABI == 0
-        && (!lld || code_aliases)
+        && (!lld || final_link)
         && headers.iter().any(|h| h.sh_size != 0 && c_str(out, names.saturating_add(h.sh_name as usize)) == b".opd")
     {
         ehdr.e_flags |= 1;
@@ -319,7 +321,8 @@ pub fn prepare_image(
     // Extended symbol section indices would need their own table rewritten;
     // such an object keeps its `.opd` whole, which is only coarser.
     let xindex = object.headers.iter().any(|h| h.sh_type == SHT_SYMTAB_SHNDX);
-    let aliases = code_aliases && object.dot_entries(image, symtab, &opds, &mut len)?;
+    let aliases = final_link && object.dot_entries(image, symtab, &opds, &mut len)?;
+    let padded = final_link && object.pad_compact_opds(image, &opds, &mut len)?;
     let out = image.prefix(len).context("truncated PPC64 image")?;
     let mut split = false;
     if !xindex {
@@ -329,7 +332,7 @@ pub fn prepare_image(
     }
     let sectioned = object.add_section_symbols(out, symtab, name)?;
     let toc = object.point_toc_at_symbol(out, symtab);
-    if !split && toc == TocRewrite::Unchanged && !aliases && !expanded {
+    if !split && !padded && toc == TocRewrite::Unchanged && !aliases && !expanded {
         return Ok(len);
     }
     for (section, list) in &object.relas {
@@ -371,6 +374,39 @@ pub fn prepare_image(
 }
 
 impl Object {
+    /// Compact descriptors overlap their unused environment word with the
+    /// next code address. Indirect calls still load that word into r11. In a
+    /// final link the last load must be readable even at a segment boundary.
+    /// Extend before splitting so interior descriptor offsets stay unchanged.
+    fn pad_compact_opds(&mut self, image: &mut (impl Image + ?Sized), opds: &[usize], len: &mut usize) -> Result<bool> {
+        let mut padded = false;
+        for (index, &opd) in opds.iter().enumerate() {
+            let header = &self.headers[opd];
+            let size = header.sh_size;
+            // Normalization can revisit an already split array. Adjacent
+            // slices still share the same backing bytes and overlap word.
+            if opds
+                .get(index + 1)
+                .is_some_and(|&next| header.sh_offset.checked_add(size) == Some(self.headers[next].sh_offset))
+            {
+                continue;
+            }
+            if size < 16 || !size.is_multiple_of(8) {
+                continue;
+            }
+            let compact = self.relas.iter().any(|(section, relas)| {
+                self.headers[*section].sh_info as usize == opd
+                    && relas.iter().any(|r| r.r_offset == size - 16 && r.rtype() == R_PPC64_ADDR64)
+                    && relas.iter().any(|r| r.r_offset == size - 8 && r.rtype() == R_PPC64_TOC)
+            });
+            if compact {
+                extend_section(image, len, &mut self.headers[opd], &[0; 8])?;
+                padded = true;
+            }
+        }
+        Ok(padded)
+    }
+
     /// Old ELFv1 callers name the descriptor's code entry with a leading dot.
     /// Preserve the descriptor binding for cross-object calls, but keep these
     /// implementation aliases hidden: only the descriptor is a public ABI symbol.
