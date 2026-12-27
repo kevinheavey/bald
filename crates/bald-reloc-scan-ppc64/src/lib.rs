@@ -358,14 +358,33 @@ pub fn record_attributes(
             *flag |= GF_RELAXABLE;
         }
     });
-    // A GNU script's `alias = f;` enters `f` where `f` is entered.
-    for symbol in &resolution.script_symbols {
-        if gnu_aliases
-            && let Some(target) = symbol.alias
-            && let Definition::Section(r) = resolution.globals[target.index()].def
-        {
-            flags[symbol.global.index()] |=
-                files[r.file.index()].symbols[r.sym.index()].st_other & STO_PPC64_LOCAL_MASK;
+    if !gnu_aliases {
+        return;
+    }
+    // GNU script aliases inherit the entry even through other aliases.
+    // Script symbols are sorted by global ID, not dependency order.
+    let symbols = &resolution.script_symbols;
+    let mut entries = vec![None; symbols.len()];
+    let mut path = Vec::new();
+    for start in 0..symbols.len() {
+        let mut at = start;
+        let entry = loop {
+            if let Some(entry) = entries[at] {
+                break entry;
+            }
+            // A cycle has no defining section. Cache zero until we unwind.
+            entries[at] = Some(0);
+            path.push(at);
+            let Some(target) = symbols[at].alias else { break 0 };
+            if let Definition::Section(r) = resolution.globals[target.index()].def {
+                break files[r.file.index()].symbols[r.sym.index()].st_other & STO_PPC64_LOCAL_MASK;
+            }
+            let Ok(next) = symbols.binary_search_by_key(&target, |s| s.global) else { break 0 };
+            at = next;
+        };
+        for index in path.drain(..) {
+            entries[index] = Some(entry);
+            flags[symbols[index].global.index()] |= entry;
         }
     }
 }
