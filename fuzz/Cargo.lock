@@ -86,6 +86,9 @@ dependencies = [
 [[package]]
 name = "bald-aarch64-pauth"
 version = "1.0.0"
+dependencies = [
+ "bald-indexed-names",
+]
 
 [[package]]
 name = "bald-address-domains"

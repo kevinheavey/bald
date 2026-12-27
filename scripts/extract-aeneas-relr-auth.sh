@@ -39,7 +39,8 @@ echo 'pub fn reserve(hints: Hints) -> State { State::reserve(hints, |_| 0) }'
 echo '#[derive(Clone, Copy)]'
 echo '#[repr(C, packed)]'
 sed -n '/^pub struct Rela {$/,/^}$/p; /^impl Rela {$/,/^}$/p' "$abi"
-sed -n -E '/^pub const R_AARCH64_AUTH_(RELATIVE|ABS64|IRELATIVE):/p' "$rust/bald-aarch64-pauth/src/lib.rs"
+# Extract the constants from define_relocations! without its diagnostic lookup.
+sed -n -E 's/^ +pub (R_AARCH64_AUTH_(RELATIVE|ABS64|IRELATIVE)) = ([0-9]+),$/pub const \1: u32 = \3;/p' "$rust/bald-aarch64-pauth/src/lib.rs"
 echo '#[derive(Clone, Copy, PartialEq)]'
 sed -n '/^pub enum Kind {$/,/^}$/p' "$data"
 echo '#[derive(Clone, Copy)]'
