@@ -170,3 +170,4 @@ InputsDecide	args-parse-b	args-z-loader:src/lib.rs	z.flags.execstack_if_needed &
 DriverSelectSuffix	args-types	args-spelling:src/program.rs	suffix.eq_ignore_ascii_case(".exe")	suffix.eq_ignore_ascii_case(".bfd")	true	false	DriverDriverSelectName	name_bfd
 DriverSelectGrammar	args-types	driver-options:src/lib.rs	Self::Gnu => Driver::Gnu,	Self::Gnu => Driver::Native,	true	false	DriverDriverSelect	grammar_gnu
 DriverSelectRoute	args-types	args-pe-gnu:src/lib.rs	Self::of(driver, emulation, bfd, origin == ProgramDriver::Macho)	Self::of(driver, emulation, !bfd, origin == ProgramDriver::Macho)	true	false	DriverDriverSelect	routing
+BfdEmulationDefault	args-types	args-pe-gnu:src/lib.rs	let default = if default_pe && !configured.is_pe()	let default = if !default_pe && !configured.is_pe()	some false	some true	DriverDriverEmulationScan	ordinary

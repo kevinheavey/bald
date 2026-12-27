@@ -4,13 +4,18 @@ namespace DriverDriverSelectCases
 open Aeneas Aeneas.Std Result bald_args_types
 open bald_args_types.bald_args_pe_gnu bald_args_types.bald_args_spelling
 
-local instance : Foreign Unit := ⟨⟩
-local instance : Calls Unit where
-  function0 s := do let v ← std.ffi.os_str.OsStr.as_encoded_bytes s; ok (some v)
-  function1 p := ok (some p)
+local instance : bald_args_types.Foreign Unit where
+  function0 _ := fail .panic
+  function1 _ _ := fail .panic
   function2 _ := fail .panic
-  function3 _ _ := ok false
-  function4 _ _ _ _ _ := ok .Other
+  function3 _ _ := fail .panic
+  function4 _ _ := fail .panic
+
+def BfdEmulationDefault : Option Bool :=
+  match (emulation .Gnu (some (Slice.val (toStr "ld.bfd"))) (Slice.new _) false none).match with
+  | .ok .Other => some false
+  | .ok .Pe => some true
+  | _ => none
 
 def DriverSelectSuffix := match (program.name (some (toStr "ld.bfd").val)).match with
   | .ok (some s) => s.val.length == 6
