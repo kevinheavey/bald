@@ -1,5 +1,6 @@
 import DriverPositiveExampleCommand
 import DriverPositiveExampleValid
+import DriverDomainByteControls
 
 /-! Change r_info in the RELA entry at 0xa8 and reopen the files under
 the same GNU job. Symbol 2 is f in b.o, symbol 1 is the local section's
@@ -41,7 +42,55 @@ elab "both_targets" cs:command* "end_targets" : command => do
     for c in cs do elabCommand c
     elabCommand (← `(end $id))
 
+-- Keep the two array updates opaque while rewriting the readers. The
+-- equality restores the actual edited bytes for the remaining kernel checks.
+private opaque saved (sym : UInt8) : {b : ByteArray // b = input sym} := ⟨_, rfl⟩
+
+-- Both edits are inside the 760-byte object. Read the other bytes from
+-- the checked PC32 literal, including when the parser takes bytes as a function.
+open Relr.Elf in
+private theorem inputBytes (sym : UInt8) (p : Nat) :
+    bytes (saved sym).val p = if 0xb4 = p then sym.toNat else if 0xb0 = p then 13
+      else PC.oneNumber >>> (8*p) % 256 := by
+  rw [(saved sym).property]
+  unfold input
+  rw [← PC.one_is, DriverDomainByteControls.setByte, DriverDomainByteControls.setByte,
+    ByteArray.size_set!, PC.one_size, PC.one_bytes]
+  by_cases hi : 0xb4 = p
+  · subst p; rfl
+  by_cases lo : 0xb0 = p
+  · subst p; rfl
+  simp [hi, lo]
+
+private theorem inputSize (sym : UInt8) : (saved sym).val.size = 760 := by
+  rw [(saved sym).property]
+  unfold input
+  rw [← PC.one_is, ByteArray.size_set!, ByteArray.size_set!, PC.one_size]
+
 both_targets
+open Relr.Elf Relr.Elf.Objects in
+private theorem readInput : SystemLink.ObjectFile.read "a.o" (input sym) = .ok (object sym) := by
+  rw [SystemExample.plain_is, ← (saved sym).property]
+  delta SystemExample.plain SystemLink.Machine.ofFile SystemLink.Machine.read
+    Format.of Format.readInfo Format.sectionCount Format.sectionNames Format.sections
+    Format.readSection Format.sectionAlign Format.readSymbol Format.address Format.number
+    nameAt stringAt number
+  -- Rewrite reads under the parser without reducing its array matches.
+  simp -iota only [funext (inputBytes sym), inputSize]
+  rw [(saved sym).property]
+  kernel_rfl
+
+open Relr.Elf Relr.Elf.Objects in
+theorem healthy : Healthy (input sym) := by
+  rw [← (saved sym).property]
+  apply valid_sound
+  delta valid readInfoAs readInfoFor readSection indexedSymbols indexedSymbol
+    resolveIndex readSymbol indexTable directoryEncoding sectionCount sectionNames
+    clean fine headerField closed number nameAt stringAt label filled StaticRelocations.row
+  simp only [funext (inputBytes sym), inputSize]
+  rw [(saved sym).property]
+  decide +kernel
+
 theorem hands : HandsFor (.driver "ld.bfd") (disk sym) args j1 := by
   have h : HandsFor (.driver "ld.bfd") (disk sym) args stateOf.job :=
     .intro (words := args) (by kernel_rfl) plugged (by kernel_rfl) given (by kernel_rfl)
@@ -50,18 +99,20 @@ theorem hands : HandsFor (.driver "ld.bfd") (disk sym) args j1 := by
   rwa [job_] at h
 
 theorem opens : go (System.opened j1) (disk sym) = .ok (src,o1,inputs sym) := by
-  have comp : go (Command.compiled "a.o" (input sym)) (disk sym) = .ok () := by rw [go_is]; kernel_rfl
+  have comp : go (Command.compiled "a.o" (input sym)) (disk sym) = .ok () := by
+    rw [← (saved sym).property]
+    delta Command.compiled Command.isBitcode Command.slim Relr.Elf.number
+    simp only [funext (inputBytes sym), inputSize]
+    rw [go_is]; kernel_rfl
   have elf : SystemLink.isElf (input sym) = true := by decide +kernel
   have kind : ((Relr.Elf.Format.of (input sym)).number (input sym) 16 2 == 3) = false := by decide +kernel
-  have read : SystemLink.ObjectFile.read "a.o" (input sym) = .ok (object sym) :=
-    (SystemExample.plain_is "a.o" (input sym)).trans (by kernel_rfl)
   have edit : SystemLink.Finish.edit j1.finish o1 "a.o" false (input sym) = .ok (object sym) := by
     unfold SystemLink.Finish.edit
     rw [show j1.finish.wrap.isEmpty = true from by kernel_rfl,
       show j1.finish.exports = none from by kernel_rfl]
     simp only [ite_true,Option.isNone_none]
     change (_ <$> _ <$> _ <$> _ <$> SystemLink.ObjectFile.read "a.o" (input sym)) = _
-    rw [read]; kernel_rfl
+    rw [readInput]; kernel_rfl
   have a : go (System.openInput ⟨j1.finish,o1⟩ (.file "a.o" (PC.flag 0))) (disk sym) =
       .ok (.object (object sym)) := by
     have bytes : go (Disk.read "a.o") (disk sym) = .ok (input sym) := by rw [go_is]; kernel_rfl
@@ -72,6 +123,9 @@ theorem opens : go (System.opened j1) (disk sym) = .ok (src,o1,inputs sym) := by
       .ok (.object SystemExample.b) := by
     have bytes : go (Disk.read "b.o") (disk sym) = .ok LinkShared.second := by rw [go_is]; kernel_rfl
     have compiled : go (Command.compiled "b.o" LinkShared.second) (disk sym) = .ok () := by
+      rw [← LinkShared.Run.two_is]
+      delta Command.compiled Command.isBitcode Command.slim Relr.Elf.number
+      simp only [funext LinkShared.Run.two_bytes, LinkShared.Run.two_size]
       rw [go_is]; kernel_rfl
     unfold System.openInput System.Reader.object
     simp only [go_bind,bytes,ok_bind,compiled,PC.elf_b,PC.kind_b,go_lift,PC.edit_b,go_pure,
@@ -96,6 +150,7 @@ theorem opens : go (System.opened j1) (disk sym) = .ok (src,o1,inputs sym) := by
     show (inputs sym).isEmpty = false from rfl,Bool.false_eq_true,ite_false,behind,go_lift]
   kernel_rfl
 
+#print axioms healthy
 #print axioms hands
 #print axioms opens
 end_targets

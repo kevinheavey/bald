@@ -1883,6 +1883,10 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [DriverMapExtract](../verification/aeneas/DriverMapExtract.lean) checks fresh map offsets, preparation and the branch to mapping. [DriverMapReturn](../verification/aeneas/DriverMapReturn.lean) follows normal returns for unprepared, unsplit, non-streaming Linux output of 1–65535 bytes. The proof assumes stable exclusive mapping of the newly extended empty file, successful metadata allocation and the stated library and threshold contracts.
 
+[DriverPrepareLoaded](../verification/DriverPrepareLoaded.lean) follows direct objects through the production cutoff and the prepare_loaded call. [DriverEagerPopulation](../verification/DriverEagerPopulation.lean) preserves file order and indices under the aligned eager selector and report contracts. [DriverIndexedBodies](../verification/aeneas/DriverIndexedBodies.lean) derives the eager keep loop and sequential collection through the returned index vectors. The projections assume normal completion of library calls and exclude lazy resolution and parallel collection.
+
+[IncrementalElfWritten](../verification/aeneas/IncrementalElfWrittenStep.lean) joins the plain-section puts and forwarding jump to one published logical queue and the retained PC32 observations. [The live case](../verification/aeneas/IncrementalElfWrittenCases.lean) covers two callers and a moved body. It requires the saved revision, layout, manifest, room and delivery projections. Physical persistence remains open.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
