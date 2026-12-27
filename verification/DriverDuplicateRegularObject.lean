@@ -18,12 +18,19 @@ opaque packed : {b : ByteArray // b = first} := ⟨first,rfl⟩
 def one : ByteArray := packed.1
 attribute [cbv_opaque] one
 open SystemExample (obj plain plain_is)
-computed a0 : SystemLink.ObjectFile := obj (plain "a.o" first)
+-- Check the whole decoded object once. The edits leave the section
+-- layout unchanged and replace the COMMON symbol with a definition in .data.
+abbrev a0 : SystemLink.ObjectFile :=
+  {SystemExample.a0 with symbols :=
+    #[⟨"",0,0,0,.undefined,0,0,0⟩,⟨"_start",1,0,0,.inside 1,0,0,0⟩,⟨"f",1,1,0,.inside 2,0,1,0⟩]}
+
+private theorem plain_a : plain "a.o" first = .ok {a0 with bytes := first} := by kernel_rfl
+theorem a0_is : obj (plain "a.o" first) = a0 := congrArg obj plain_a
 noncomputable def a : SystemLink.ObjectFile := {a0 with bytes := one}
 theorem read_a : SystemLink.ObjectFile.read "a.o" first = .ok a := by
   refine (plain_is "a.o" first).trans ?_
   unfold a
   rw [show one = first from packed.2]
-  kernel_rfl
+  exact plain_a
 
 end LinkReference.Equivalence.DriverDuplicateRegular
