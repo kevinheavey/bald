@@ -66,7 +66,8 @@ theorem Tracks.next (h : Tracks home t i x ss) (fit : t.Fits) (lt : i < 16)
     have alloc : t.allocate i q = ok b := by simp [Catalog.allocate,new,flags]
     rw [Catalog.pack,alloc]; rfl
   refine ⟨⟨insert home x.table (t.pack i q),u⟩,?_,?_,?_⟩
-  · simp [LazyEntry.impl.fresh,add,new,core.option.Option.expect,inc,flags,pack]
+  · simp [LazyEntry.impl.fresh,Keys.bothInc add,new,core.option.Option.expect,
+      Keys.bothInc inc,flags,pack]
   · rw [hu,h.count,List.length_append]; rfl
   · rw [List.map_append]; exact h.placed.add (t.pack i q)
 
