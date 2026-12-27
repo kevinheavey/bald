@@ -1895,6 +1895,8 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [IncrementalElfWritten](../verification/aeneas/IncrementalElfWrittenStep.lean) joins the plain-section puts and forwarding jump to one published logical queue and the retained PC32 observations. [The live case](../verification/aeneas/IncrementalElfWrittenCases.lean) covers two callers and a moved body. It requires the saved revision, layout, manifest, room and delivery projections. Physical persistence remains open.
 
+[DriverClashesBridge](../verification/aeneas/DriverClashesBridgeJoint.lean) connects the GNU symbol walk and duplicate reporter when they see matching inputs. The joint sample checks the duplicate diagnostic and both file positions. [DriverDiagClosed](../verification/aeneas/DriverDiagClosed.lean) derives empty candidates and serial diagnostic success from the reached GNU job and strong providers, with separate bounds and reader contracts. Slot assignment and the subsequent scan remain open.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
