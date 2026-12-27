@@ -10,7 +10,7 @@ open BaldStage
 open LinkBytes (bytes bytes_size)
 open LinkObjects LinkPlan LinkReference LinkResolve
 open bald_output_apply_x86_64_section (ForeignCalls Lookups run)
-open Apply (Follows Known Checked Speaks Planned Roomy fieldOf)
+open Apply (Follows Checked Speaks Planned Roomy fieldOf)
 
 variable {σ τ : Type} [bald_output_apply_types.Foreign σ] [bald_output_apply_x86_64_section.Foreign τ] [ForeignCalls τ]
 
@@ -29,7 +29,7 @@ structure Loop (τ : Type) [bald_output_apply_x86_64_section.Foreign τ] [Foreig
   after : State
   source : Slice Std.U8
   records : List bald_output_apply_x86_64_section.bald_elf_abi.Rela
-  known : List Known
+  known : List Apply.Known
   rows : List Site
   same : tables.values.val.length = tables.symbol_flags.val.length
   follows : Follows mergeFirst look tables source.val.length records known before after
