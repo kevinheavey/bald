@@ -145,6 +145,13 @@ fn is_image_symbol<'link, S: Surroundings<'link>>(rules: &Rules, around: &mut S,
     if !rules.header_start && name == b"__ehdr_start" {
         return false;
     }
+    if rules.reserved.lld
+        && !rules.reserved.standard
+        && (name == b"__exidx_start" || name == b"__exidx_end")
+        && around.renamed(b".ARM.exidx")
+    {
+        return false;
+    }
     if rules.reserved.defines_image(name, rules.dynamic, shared, rules.pic) {
         return true;
     }

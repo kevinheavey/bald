@@ -105,6 +105,8 @@ impl Policy {
             || !one_of(
                 name,
                 &[
+                    b"__exidx_start",
+                    b"__exidx_end",
                     b"__executable_start",
                     b"__init_array_start",
                     b"__init_array_end",
@@ -114,6 +116,16 @@ impl Policy {
                     b"__preinit_array_end",
                 ],
             )
+    }
+}
+
+/// LLD's synthetic unwind index can be claimed even without any input entries.
+pub fn exidx_removed(script: &bald_script_sections::Sections) -> bool {
+    use bald_script_sections::Place;
+    match script.place(script.linker_file(), b".ARM.exidx", bald_elf_types::SHF_ALLOC) {
+        Some(Place::Discard) => true,
+        Some(Place::Into { name, .. }) => name != b".ARM.exidx",
+        None => false,
     }
 }
 

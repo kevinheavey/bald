@@ -328,13 +328,17 @@ theorem image {S : Type u} {inst : bind.Surroundings (σ := σ) S} {s s' : S} {n
       Reserved (bytes n) ∧ bytes n ≠ LinkReserved.ascii "_SDA_BASE_" := by
     rw [(literal h).mp rfl,is]; decide
   obtain ⟨own,_,ran⟩ := bound ran
-  simp only [usual.relocatable,Bool.false_eq_true,ite_false] at ran
-  repeat' first
+  cases header : rules.header_start <;> cases lld : rules.reserved.lld <;>
+    simp only [header,lld,usual.relocatable,lift,bind_ok,Bool.false_eq_true,ite_false,ite_true] at ran
+  all_goals repeat' first
     | (simp at ran; done)
     | (split at ran)
     | (with_reducible have more := bound ran
        clear ran
-       obtain ⟨x,step,ran⟩ := more; cases x <;> simp only [Bool.false_eq_true,ite_false,ite_true] at ran)
+       obtain ⟨x,step,ran⟩ := more
+       try obtain ⟨x,_⟩ : _ × _ := x
+       try simp only [uncurry] at ran
+       cases x <;> simp only [Bool.false_eq_true,ite_false,ite_true] at ran)
   all_goals first
     | exact policy ‹_›
     | exact text (by assumption) (by decide)
@@ -442,7 +446,7 @@ def Sure (rules : bind.Rules) (n : List Nat) : Prop := Scripted rules ∧ n ∈ 
 private theorem sure_image (static_ : Static inst rules) {s : S} {n : Slice Std.U8} (sure : Sure rules (bytes n)) :
     bind.is_image_symbol inst rules s n = ok (true,s) := by
   obtain ⟨⟨arch,gnu,standard,header,pic⟩,mem⟩ := sure
-  simp [bind.is_image_symbol,static_.shared,header,pic,image_own arch gnu standard mem]
+  simp [bind.is_image_symbol,static_.shared,gnu,header,pic,image_own arch gnu standard mem]
 
 /-- In a static x86-64 link, a name that nothing defines stays undefined, is left to TLS
 relaxation, or is defined by Bald. Then the reference lets a linker define it too. The names of `Sure` are always defined. -/

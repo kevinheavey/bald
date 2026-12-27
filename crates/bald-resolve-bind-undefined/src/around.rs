@@ -117,6 +117,9 @@ impl<'link> Surroundings<'link> for Around<'_, 'link> {
     }
 
     fn renamed(&mut self, name: &'link [u8]) -> bool {
+        if self.inputs.symbols.ld_lld && name == b".ARM.exidx" {
+            return self.inputs.script_layout.is_some_and(bald_elf_reserved_symbols::exidx_removed);
+        }
         section_names::renamed(self.inputs.files, self.inputs.script_layout, name)
     }
 

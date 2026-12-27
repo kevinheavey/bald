@@ -353,6 +353,7 @@ fn target_symbol(
     if script.lld {
         return match name {
             b"__global_pointer$" => Some(Bound::LldGlobalPointer(base)),
+            b"__exidx_start" | b"__exidx_end" if replaces_default(script) => None,
             b"__exidx_start" | b"__exidx_end" => Some(named(outsecs, b".text").map_or(Bound::Base(base), Bound::Start)),
             b"__rela_iplt_start" | b"__rela_iplt_end" | b"__rel_iplt_start" | b"__rel_iplt_end" => {
                 Some(Bound::Base(base))

@@ -92,6 +92,38 @@ pub fn bin_sections<'link>(
     )?;
     bin_finish(par, inputs, core)
 }
+
+/// LLD retains the empty index at its script address when either bound is used.
+fn retain_exidx_bounds(inputs: &BinInputs<'_, '_>, outsecs: &mut bald_layout_script_types::OutSecs) {
+    use bald_elf_types::SHT_PROGBITS;
+    use bald_resolve_types::Definition::LinkerDefined;
+    const TABLE: &[u8] = b".ARM.exidx";
+    let Some(script) = inputs.finish_options.script else { return };
+    if script.default_precedes || script.insert().is_some() || outsecs.by_name.contains_key(TABLE) {
+        return;
+    }
+    let refs = script.value_refs();
+    let needed = |name: &[u8]| {
+        !script.assigns(name)
+            && (refs.contains(&name) || inputs.resolution.lookup(name).is_some_and(|g| matches!(g.def, LinkerDefined)))
+    };
+    if !needed(b"__exidx_start") && !needed(b"__exidx_end") {
+        return;
+    }
+    if let Some(place) = script.place(script.linker_file(), TABLE, SHF_ALLOC)
+        && !matches!(place, bald_script_sections::Place::Into { name, .. } if name == TABLE)
+    {
+        return;
+    }
+    // Give the bounds a position in the script walk without emitting a table.
+    // SHT_ARM_EXIDX would ask the unwind writer to append a terminator.
+    let id = match script.output_index(TABLE) {
+        Some(command) => outsecs.get_script_sec(TABLE, SHF_ALLOC, SHT_PROGBITS, command),
+        None => outsecs.get_sec(TABLE, SHF_ALLOC, SHT_PROGBITS),
+    };
+    outsecs.secs[id].align = 4;
+}
+
 pub fn bin_finish<'link>(
     par: &bald_par::Par,
     inputs: BinInputs<'_, 'link>,
@@ -286,6 +318,9 @@ pub fn bin_finish<'link>(
         None,
     )?;
     bald_arm_purecode::merge(par, files, &placements, &mut outsecs.secs);
+    if opts.arch.is_arm() && opts.lld && !relocatable {
+        retain_exidx_bounds(&inputs, &mut outsecs);
+    }
     let arm_exidx_deletions = if !relocatable {
         let policy = (opts.arm_merge_exidx, opts.lld, bald_arm_exidx::follows_script(opts.script));
         bald_arm_exidx::reserve(par, files, &mut placements, &mut outsecs.secs, &mut script_plans, policy)
