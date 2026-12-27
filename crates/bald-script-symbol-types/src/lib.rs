@@ -69,8 +69,6 @@ fn script_symbols_observed(
     resolution: &mut Resolution<'_>,
     mut typing: Typing<'_>,
 ) -> Vec<ScriptSymbol> {
-    // The last assignment to a name is the one that counts, in order: a
-    // type copied from an earlier one carries on.
     let effective = bald_script_type_choices::active_provides(script, resolution);
     let mut assigned: Vec<(&[u8], &Expr)> = Vec::new();
     let ld_lld = !matches!(typing, Typing::Gnu);
@@ -88,10 +86,12 @@ fn script_symbols_observed(
         assignment_types(&assigned, &last, files, resolution, &typing, &|name| script.overrides().segment(name));
     let mut symbols = Vec::new();
     let alias_values = std::cell::OnceCell::new();
+    // GNU PPC64 ELFv2 calls keep the copied function's entry even if its alias is reassigned.
+    let elfv2 = |f: &FileRef<'_>| f.e_machine == bald_elf_types::EM_PPC64 && (!f.big_endian || f.e_flags & 3 == 2);
+    let track_entries = !ld_lld && assigned.len() != last.len() && files.first().is_some_and(elfv2);
+    let mut earlier = FxHashMap::default();
     for (index, &(name, expr)) in assigned.iter().enumerate() {
-        let Some(global) = resolution.lookup_idx(name) else {
-            continue;
-        };
+        let Some(global) = resolution.lookup_idx(name) else { continue };
         if !matches!(resolution.globals[global.index()].def, Definition::LinkerDefined) {
             continue;
         }
@@ -109,21 +109,23 @@ fn script_symbols_observed(
         };
         let (sym_type, visibility, thumb) = types[index];
         if !ld_lld && last[name] == index {
+            earlier.remove(&global);
             let symbol = &mut resolution.globals[global.index()];
             symbol.visibility = bald_resolve_types::merge_visibility(symbol.visibility(), visibility);
         }
-        if last[name] == index
+        let emit = last[name] == index
             && (sym_type != STT_NOTYPE
                 || section != ScriptSection::Evaluated
                 || matches!(typing, Typing::LldWithChoices { .. })
-                || matches!(expr, Expr::Sym(target) if target != name))
-        {
-            // Both modes retain a bare alias's definition identity, including
-            // ppc64 ELFv1's descriptor; metadata inheritance stays mode-specific.
+                || matches!(expr, Expr::Sym(target) if target != name));
+        if emit || track_entries && last[name] != index {
             let mut value = expr;
             let alias = loop {
                 match value {
-                    Expr::Sym(target) if target != name => break resolution.lookup_idx(target),
+                    Expr::Sym(target) if target != name => {
+                        let Some(id) = resolution.lookup_idx(target) else { break None };
+                        break earlier.get(&id).copied().unwrap_or(Some(id));
+                    }
                     Expr::Cond(c, a, b) if !ld_lld => {
                         let assignments = alias_values
                             .get_or_init(|| condition::Assignments::new(&assigned, files, resolution, false));
@@ -138,13 +140,15 @@ fn script_symbols_observed(
                     _ => break None,
                 }
             };
-            symbols.push(ScriptSymbol { global, sym_type, section, alias, thumb });
+            if emit {
+                symbols.push(ScriptSymbol { global, sym_type, section, alias, thumb });
+            } else {
+                earlier.insert(global, alias);
+            }
         }
     }
-    // Direct aliases inherit metadata before relocation scanning, as their
-    // values and sections already do in layout. Keep them out of the script's
-    // assignment history: DEFINED(alias) can see a command-line definition
-    // even before any script statement. The script's own overrides still win.
+    // DEFINED sees command-line aliases before script assignments. Inherit
+    // their metadata separately, letting script overrides win.
     if !resolution.linker_aliases.is_empty() && !symbols.is_empty() {
         let scripted: FxHashSet<_> = script.symbols().into_iter().map(|(name, ..)| name).collect();
         let mut inherited: FxHashMap<_, _> =
