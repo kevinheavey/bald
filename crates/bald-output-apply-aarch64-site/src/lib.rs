@@ -112,9 +112,13 @@ pub fn apply_site<const BE: bool>(
     // GOT-relative forms reference a GOT slot's address, not the symbol's.
     // Address loads use an Addr slot, TLS initial-exec a TpOff slot, and a
     // kept TLSDESC descriptor a 16-byte TlsDesc slot.
-    // Rewrite a proven same-register pair together. For a small offset with
-    // separate registers, MOVZ initializes the destination while ADRP keeps
-    // the GOT page available to other users of the base register.
+    // Rewrite a proven same-register pair together only when the target has no
+    // GOT slot (meaning every reference to it in the link is such a pair).
+    // When a GOT slot exists, another path (e.g. a tail-merged ADRP branching
+    // to a shared LDR) may enter the LDR with a GOT page in the base register,
+    // so rewriting the LDR to MOVK would corrupt the upper bits. For a small
+    // offset, MOVZ initializes the destination without reading the base
+    // register while ADRP keeps the GOT page available.
     if !layout.shared
         && matches!(
             rtype,
@@ -132,8 +136,12 @@ pub fn apply_site<const BE: bool>(
             .wrapping_add(addend);
         if u32::try_from(offset).is_ok() {
             let small = u16::try_from(offset).is_ok();
-            if high && let Some((base, dest)) = bald_aarch64_got_relax::tls_ie_load_registers(relas, index, original) {
-                if base == dest {
+            if high {
+                let has_slot = layout.got.get(&GotEntry::TpOff(got_target(obj, resolution, target_id)?)).is_some();
+                if !has_slot
+                    && let Some((base, dest)) = bald_aarch64_got_relax::tls_ie_load_registers(relas, index, original)
+                    && base == dest
+                {
                     let words = dst.get_mut(off..off + 8).ok_or_else(|| err("has out-of-bounds offset"))?;
                     let first = 0xd2a0_0000 | ((offset as u32 >> 16) << 5) | base;
                     let last = 0xf280_0000 | ((offset as u32 & 0xffff) << 5) | dest;
@@ -146,8 +154,7 @@ pub fn apply_site<const BE: bool>(
                     // The surviving ADRP addresses the unadjusted GOT slot.
                     addend = 0;
                 }
-            }
-            if !high && small {
+            } else if small {
                 let word = dst.get_mut(off..off + 4).ok_or_else(|| err("has out-of-bounds offset"))?;
                 let register = u32::from_le_bytes(word.try_into().unwrap()) & 31;
                 let insn = 0xd280_0000 | ((offset as u32) << 5) | register;
