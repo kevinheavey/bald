@@ -12,7 +12,9 @@ def shardIndex (h : Std.U64) := h.val % 16
 theorem routed (h : Std.U64) :
     ∃ i, shard_of_hash h = ok i ∧ i.val = shardIndex h ∧ i.val < 16 := by
   obtain ⟨mask,sub,eq,_⟩ := returned (UScalar.sub_spec (x := NSHARDS) (y := 1#usize) (by simp [NSHARDS]))
-  refine ⟨_,by rw [shard_of_hash,lift,bind_ok,sub,bind_ok],?_⟩
+  refine ⟨UScalar.cast .Usize h &&& mask,?_,?_⟩
+  · rw [shard_of_hash,lift,bind_ok]
+    simp only [bothIndex sub,bind_ok]
   have low : ((UScalar.cast .Usize h) &&& mask).val = shardIndex h := by
     rw [UScalar.val_and,eq]
     simp only [NSHARDS, UScalar.ofNatCore_val_eq]

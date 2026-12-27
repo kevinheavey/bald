@@ -37,7 +37,8 @@ theorem select_range (xs : List Std.U8) (inside : first.val + count.val ≤ widt
       exact selected_words xs inside
     · simp only [UScalar.le_equiv,Slice.length,groups_length,h]
       omega
-  rw [number_range,add,bind_ok,Slice.index_SliceIndexRangeUsizeSliceInst,range,bind_ok]
+  simp only [number_range,bothInc add,bind_ok]
+  rw [Slice.index_SliceIndexRangeUsizeSliceInst,range,bind_ok]
 
 theorem number_marked {s : Slice Std.U8} {n : Std.Usize} {is : List Nat}
     (run : Marks is (List.replicate n.val 0#u8) s.val)

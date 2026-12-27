@@ -47,6 +47,6 @@ theorem fresh_ok (keyed : Std.U32) (n : Nat) (s : Stamp)
     apply add
     rw [narrow_val (by omega),narrow_val (by omega)]
     rfl
-  simp only [fresh_entry,index,bind_ok,next,ShardEntry.impl.new,entry]
+  simp only [fresh_entry,bothLiftAdd index,bind_ok,bothLiftAdd next,ShardEntry.impl.new,entry]
 
 end LinkReference.Keys
