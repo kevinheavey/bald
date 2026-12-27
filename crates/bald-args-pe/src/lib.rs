@@ -169,6 +169,15 @@ pub enum FunctionPadding {
     Bytes(u32),
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MsvcProfile {
+    Generate,
+    Fast,
+    Use,
+    /// Native LINK handles legacy modes and advanced suboptions.
+    LinkOnly,
+}
+
 #[derive(Default)]
 pub struct PeArgs {
     pub force_exe_suffix: bool,
@@ -202,9 +211,8 @@ pub struct PeArgs {
     /// Explicit backend for experimental MSVC /GL input.
     pub msvc_ltcg: Option<PathBuf>,
     pub msvc_c2: bool,
-    /// Microsoft LINK owns the profile database and final image together.
-    pub msvc_profile: bool,
-    pub msvc_pgd: bool,
+    pub msvc_profile: Option<MsvcProfile>,
+    pub msvc_pgd: Option<PathBuf>,
     /// /LTCG:OFF lowers each selected /GL input separately.
     pub msvc_ltcg_off: bool,
     pub msvc_ltcg_status: bool,
@@ -435,7 +443,7 @@ impl PeArgs {
             None | Some("off" | "incremental") => self.msvc_incremental_codegen = mode == Some("incremental"),
             Some("status" | "nostatus") => self.msvc_ltcg_status = mode == Some("status"),
             Some("pginstrument" | "pgi" | "pgoptimize" | "pgo" | "pgupdate" | "pgu") => {
-                self.msvc_profile = true;
+                self.msvc_profile = Some(MsvcProfile::LinkOnly);
             }
             Some(other) => return Err(format!("invalid /LTCG option: {other}")),
         }
@@ -446,18 +454,36 @@ impl PeArgs {
         Ok(())
     }
 
-    pub fn check_msvc_backend(&self) -> Result<(), &'static str> {
-        if self.msvc_pgd && !self.msvc_profile {
+    pub fn profile_option(&mut self, key: &str, value: Option<&str>) {
+        self.msvc_profile = Some(match (key, value, self.msvc_profile) {
+            ("genprofile", None, None) => MsvcProfile::Generate,
+            ("fastgenprofile", None, None) => MsvcProfile::Fast,
+            ("useprofile", None, None) => MsvcProfile::Use,
+            _ => MsvcProfile::LinkOnly,
+        });
+    }
+
+    pub fn check_msvc_backend(&mut self) -> Result<(), &'static str> {
+        if self.msvc_pgd.is_some() && self.msvc_profile.is_none() {
             return Err("/PGD requires profile-guided MSVC LTCG");
         }
-        if self.msvc_profile {
-            if self.msvc_c2 || self.msvc_ltcg.is_none() {
-                return Err(
-                    "profile-guided MSVC LTCG requires --msvc-ltcg=<absolute path to Microsoft LINK> for the final link",
-                );
+        if let Some(profile) = self.msvc_profile {
+            if self.msvc_incremental_codegen || self.msvc_ltcg_off {
+                return Err("profile-guided MSVC LTCG is incompatible with /LTCG:INCREMENTAL and /LTCG:OFF");
             }
-            if self.msvc_incremental_codegen {
-                return Err("profile-guided MSVC LTCG is incompatible with /LTCG:INCREMENTAL");
+            if self.msvc_ltcg.is_none() {
+                if !cfg!(windows) || profile == MsvcProfile::LinkOnly {
+                    return Err("this profile-guided MSVC LTCG mode requires --msvc-ltcg=<absolute path to LINK>");
+                }
+                if !self.lld_link || self.lld_mingw {
+                    return Err("profile-guided MSVC LTCG requires the MSVC-style PE driver");
+                }
+                self.msvc_c2 = true;
+                if profile != MsvcProfile::Use {
+                    self.directives.push("/defaultlib:pgort.lib".into());
+                }
+            } else if self.msvc_c2 {
+                return Err("profile-guided MSVC LTCG requires automatic C2 or Microsoft LINK");
             }
         }
         if self.msvc_ltcg.is_some() && self.msvc_ltcg_off {
@@ -467,6 +493,16 @@ impl PeArgs {
             return Err("MSVC LTCG requires the MSVC-style PE driver");
         }
         Ok(())
+    }
+
+    pub fn direct_profile(&self, image: &Path) -> Option<(u8, PathBuf)> {
+        let code = match self.msvc_profile? {
+            MsvcProfile::Generate => b'i',
+            MsvcProfile::Fast => b'f',
+            MsvcProfile::Use => b'o',
+            MsvcProfile::LinkOnly => return None,
+        };
+        Some((code, self.msvc_pgd.clone().unwrap_or_else(|| coff_output_with_extension(image, "pgd"))))
     }
 
     pub fn ltcg_outputs(&self, image: &Path) -> Option<(PathBuf, Option<PathBuf>)> {

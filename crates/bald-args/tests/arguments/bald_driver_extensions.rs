@@ -251,8 +251,21 @@ fn msvc_ltcg_selects_direct_codegen_and_disables_relink_cache() {
     }
 }
 
+#[cfg(windows)]
 #[test]
-fn profile_guided_msvc_links_require_the_explicit_link_backend() {
+fn automatic_msvc_profiles_require_fresh_codegen() {
+    for (option, mode) in [("/GENPROFILE", b'i'), ("/fastgenprofile", b'f'), ("/USEPROFILE", b'o')] {
+        let args = parse("lld-link", &[option, "/PGD:Training Data.pgd"]);
+        assert_eq!(args.common.cache.as_deref(), Some("0"));
+        assert!(args.pe.msvc_c2);
+        assert_eq!(args.pe.direct_profile(Path::new("demo.exe")), Some((mode, "Training Data.pgd".into())));
+        let plain = parse("lld-link", &["/LTCG", option]);
+        assert_eq!(plain.pe.direct_profile(Path::new("demo.exe")), Some((mode, "demo.pgd".into())));
+    }
+}
+
+#[test]
+fn profile_guided_msvc_links_select_only_capable_backends() {
     let tool = std::env::current_dir().unwrap().join("link.exe");
     let backend = format!("--msvc-ltcg={}", tool.display());
     let direct = format!("--msvc-c2={}", tool.display());
@@ -260,11 +273,15 @@ fn profile_guided_msvc_links_require_the_explicit_link_backend() {
         ["/GENPROFILE", "/FastGenProfile:pgd=Data.PGD", "/useprofile", "/LTCG:PGI", "/ltcg:pgoptimize", "/ltcg:pgu"]
     {
         let args = parse("lld-link", &[mode, &backend, "/PGD:Data.PGD"]);
-        assert!(args.pe.msvc_profile && args.pe.msvc_pgd && !args.pe.msvc_c2);
+        assert!(args.pe.msvc_profile.is_some() && args.pe.msvc_pgd.is_some() && !args.pe.msvc_c2);
         assert_eq!(args.common.cache.as_deref(), Some("0"));
-        for flag in ["/ltcg", &direct] {
-            assert!(crate::support::driver("lld-link", [flag, mode, "a.obj"]).is_err());
+        assert!(crate::support::driver("lld-link", [direct.as_str(), mode, "a.obj"]).is_err());
+        if !cfg!(windows) || mode.contains(':') {
+            assert!(crate::support::driver("lld-link", ["/ltcg", mode, "a.obj"]).is_err());
         }
+    }
+    for bad in ["/ltcg:incremental", "/ltcg:off", "/pgd:", "/useprofile", "/genprofile:exact"] {
+        assert!(crate::support::driver("lld-link", [bad, "/genprofile", "a.obj"]).is_err());
     }
     for bad in ["/ltcg:incremental", "/ltcg:off", "/pgd:"] {
         assert!(crate::support::driver("lld-link", [backend.as_str(), bad, "/genprofile", "a.obj"]).is_err());

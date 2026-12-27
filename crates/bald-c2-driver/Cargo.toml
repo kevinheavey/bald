@@ -17,6 +17,7 @@ bald-c2.workspace = true
 bald-c2-inputs.workspace = true
 bald-c2-toolset.workspace = true
 bald-par.workspace = true
+bald-pdb-msf.workspace = true
 bald-process-lifetime.workspace = true
 rayon.workspace = true
 

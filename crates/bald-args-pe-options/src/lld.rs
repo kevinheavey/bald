@@ -243,11 +243,8 @@ pub fn handle(
             pe.section_layout = Some(PathBuf::from(path.strip_prefix('@').unwrap_or(path)));
         }
         "print-search-paths" => pe.print_search_paths = switch()?,
-        "genprofile" | "fastgenprofile" | "useprofile" => pe.msvc_profile = true,
-        "pgd" => {
-            required()?;
-            pe.msvc_pgd = true;
-        }
+        "genprofile" | "fastgenprofile" | "useprofile" => pe.profile_option(&lower, value),
+        "pgd" => pe.msvc_pgd = Some(PathBuf::from(required()?)),
         "ltcgout" => pe.msvc_ltcg_out = Some(PathBuf::from(required()?)),
         "ltcg" => pe.set_ltcg(value_lower.as_deref()).map_err(msg)?,
         "lldltocachepolicy" => {

@@ -123,6 +123,7 @@ fn generate<'a>(
         .collect::<Result<Vec<_>>>()?;
     if kinds.iter().all(|k| matches!(k, Kind::Native)) {
         if !implicit_ltcg {
+            ensure!(pe.msvc_profile.is_none(), "profile-guided MSVC LTCG requires /GL inputs");
             return Ok(Prepared::default());
         }
         // Initial extraction reached a /GL member through a native
@@ -139,6 +140,7 @@ fn generate<'a>(
     let work = tempfile::Builder::new().prefix("bald-ltcg-").tempdir()?;
     let mut state = state::Outputs::new(request, machine, paths)?;
     let inlinees = if direct
+        && pe.msvc_profile.is_none()
         && link.is_none()
         && let Some(state) = &mut state
     {
@@ -156,6 +158,22 @@ fn generate<'a>(
             // Keep explicit /LTCGOUT objects usable for later debug links.
             let omit_types = !pe.debug && pe.msvc_ltcg_out.is_none();
             graph.automatic(!pe.no_default_libraries, omit_types);
+            if let Some((mode, database)) = pe.direct_profile(request.output()) {
+                ensure!(machine == X64, "direct MSVC profile-guided LTCG requires x64");
+                let path = std::path::absolute(&database)?;
+                let check = |other: &Path| bald_c2_driver::profile::check_path(&path, other);
+                check(request.output())?;
+                for out in [&pe.msvc_ltcg_out, &pe.pdb, &pe.out_implib, &pe.map].into_iter().flatten() {
+                    check(out)?;
+                }
+                for input in paths.iter() {
+                    check(context.resolve(input).as_ref())?;
+                }
+                if mode == b'o' {
+                    bald_c2_driver::profile::merge(par, &path)?;
+                }
+                graph.profile(mode, &path)?;
+            }
             if pe.debug && !incremental && !pe.msvc_ltcg_off {
                 graph.full_debug();
             }
@@ -396,6 +414,7 @@ fn generate<'a>(
     let reused = cached.is_some();
     ensure!(!reused || generated.is_none(), "unexpected C2 output during MSVC LTCG reuse");
     let generated = cached.or(generated);
+    ensure!(pe.msvc_profile.is_none() || generated.is_some(), "profile-guided MSVC LTCG selected no /GL code");
     if let Some(bytes) = &generated {
         ensure!(
             bytes.starts_with(&machine.to_le_bytes())
@@ -444,6 +463,12 @@ fn generate<'a>(
     paths.truncate(slot);
     datas.truncate(slot);
     modes.truncate(slot);
+    if let Some((b'i' | b'f', db)) = pe.direct_profile(request.output()) {
+        let runtime = bald_c2_driver::profile::contribution(par, &db)?;
+        paths.push(request.output().with_extension("pgort.obj"));
+        datas.push(context.storage().retain(runtime).as_slice());
+        modes.push(InputMode::default());
+    }
     prepared.optional = selected.optional;
     if direct && !pe.delay_load.is_empty() {
         let helper: &[u8] = if machine == X86 { b"___delayLoadHelper2@8" } else { b"__delayLoadHelper2" };

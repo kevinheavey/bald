@@ -1601,6 +1601,7 @@ dependencies = [
  "bald-c2-toolset",
  "bald-input-name",
  "bald-par",
+ "bald-pdb-msf",
  "bald-process-lifetime",
  "bald-rayon",
  "bald-test-support-par",

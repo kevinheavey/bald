@@ -552,13 +552,13 @@ pub fn parse_options<'arg>(
         return Err(bald_args_coff_error_limit::invalid(&operand, later));
     }
     result?;
+    state.pe.check_msvc_backend().map_err(anyhow::Error::msg)?;
     if state.pe.msvc_c2 && state.pe.msvc_ltcg.is_none() && state.pe.lld_link && !state.pe.lld_mingw {
         bald_env::set_cache_option(&mut state.common.args.cache, "0").map_err(anyhow::Error::msg)?;
     }
     if let Some(option) = foreign.filter(|_| state.optimization.args.emulation.is_some()) {
         bail!("unknown argument: {option} (not an option of ELF links, which -m selects)");
     }
-    state.pe.check_msvc_backend().map_err(anyhow::Error::msg)?;
     if matches!(driver, Driver::Coff | Driver::Mingw) && !state.pe.timestamp_explicit {
         state.pe.timestamp = bald_args_pe_gnu::source_date_epoch().map_err(anyhow::Error::msg)?;
     }
