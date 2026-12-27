@@ -107,12 +107,18 @@ theorem opens : go (System.opened j1) (disk sym) = .ok (src,o1,inputs sym) := by
   have elf : SystemLink.isElf (input sym) = true := by decide +kernel
   have kind : ((Relr.Elf.Format.of (input sym)).number (input sym) 16 2 == 3) = false := by decide +kernel
   have edit : SystemLink.Finish.edit j1.finish o1 "a.o" false (input sym) = .ok (object sym) := by
+    -- Keep the reader abstract while reducing the two option branches.
+    -- Otherwise conversion can decode the concrete file again before rewriting.
+    suffices ∀ b, SystemLink.ObjectFile.read "a.o" b = .ok (object sym) →
+        SystemLink.Finish.edit j1.finish o1 "a.o" false b = .ok (object sym) from
+      this _ readInput
+    intro b read
     unfold SystemLink.Finish.edit
     rw [show j1.finish.wrap.isEmpty = true from by kernel_rfl,
       show j1.finish.exports = none from by kernel_rfl]
     simp only [ite_true,Option.isNone_none]
-    change (_ <$> _ <$> _ <$> _ <$> SystemLink.ObjectFile.read "a.o" (input sym)) = _
-    rw [readInput]; kernel_rfl
+    change (_ <$> _ <$> _ <$> _ <$> SystemLink.ObjectFile.read "a.o" b) = _
+    rw [read]; kernel_rfl
   have a : go (System.openInput ⟨j1.finish,o1⟩ (.file "a.o" (PC.flag 0))) (disk sym) =
       .ok (.object (object sym)) := by
     have bytes : go (Disk.read "a.o") (disk sym) = .ok (input sym) := by rw [go_is]; kernel_rfl
