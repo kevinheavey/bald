@@ -25,13 +25,16 @@ theorem suits : ((System.suits j1 : Snapshot Bool).run files) = .ok false := by
   have g : (j1.options.flavor == some .lld) = false := by kernel_rfl
   have m1 : [first].partition (fun b => SystemLink.Machine.ofFile b == some .x86) = ([first],[]) := by kernel_rfl
   have m2 : [second].partition (fun b => SystemLink.Machine.ofFile b == some .x86) = ([second],[]) := by kernel_rfl
-  have u1 : (Pic.usesGot first || StaticLower.needed [first] true) = false := by kernel_rfl
-  have u2 : (Pic.usesGot second || StaticLower.needed [second] true) = false := by kernel_rfl
-  have n : unnamed [first,second] = false := by delta unnamed; simp only [Std.HashSet.contains_ofList]; decide +kernel
-  have o : odd false [first,second] = false := by delta odd; simp only [n]; kernel_rfl
+  have u1 : (Pic.usesGot first || StaticLower.needed [first] true) = false := by rw [← one_is]; cbv
+  have u2 : (Pic.usesGot second || StaticLower.needed [second] true) = false := by rw [← two_is]; cbv
+  have names : (odd false [first,second] || wanting [first,second]) = false := by
+    delta odd unnamed wanting
+    simp only [Std.HashSet.contains_ofList]
+    rw [← one_is,← two_is]
+    cbv
+  obtain ⟨o,w⟩ := Bool.or_eq_false_iff.mp names
   have f1 : framed first = false := by delta framed; reads_object
   have f2 : framed second = false := by delta framed; reads_object
-  have w : wanting [first,second] = false := by delta wanting; simp only [Std.HashSet.contains_ofList]; decide +kernel
   rw [← go_is]
   unfold System.suits
   simp only [a1,a2,a3,a4,g,r1,r2,Bool.and_false,Bool.false_and,go_bind,r0,ok_bind,ps,Bool.false_eq_true,ite_false,Option.isNone_none,Option.any_none,Bool.true_and,
