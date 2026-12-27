@@ -2319,7 +2319,7 @@ dependencies = [
 
 [[package]]
 name = "bald-dynamic"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "anyhow",
  "bald-aarch64-encoding",
@@ -25605,7 +25605,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-names"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "bald-input-storage",
  "hashbrown 0.15.5",
@@ -25805,7 +25805,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-types"
-version = "27.0.0"
+version = "27.1.0"
 dependencies = [
  "bald-elf-types",
  "bald-gc-edges",
