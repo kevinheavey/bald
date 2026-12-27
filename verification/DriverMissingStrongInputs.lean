@@ -15,8 +15,14 @@ def files : CoreLink.Files where
 def args : List String := ["-shared","-z","defs","-z","noexecstack","-o","out","m.o","b.o"]
 computed parsed : ResultOf Command.State := (Command.interpret args : Snapshot _).run files
 computed j1 : Command.Job := SystemImport.jobOf parsed
-computed src : ScriptSource.State := SystemImport.st ((j1.read : Snapshot _).run files)
+-- Check the entire read once. Computing the state field by field repeats
+-- the file walk for every search directory and input flag.
+noncomputable abbrev src : ScriptSource.State :=
+  { dirs := SystemImport.src.dirs
+    inputs := #[.file "m.o" {}, .file "b.o" {}] }
 theorem sources : go j1.read files = .ok (src,none) := by rw [go_is]; kernel_rfl
+theorem src_is : SystemImport.st ((j1.read : Snapshot _).run files) = src := by
+  rw [← go_is,sources]; rfl
 theorem target : go (System.target src) files = .ok .x86 := by rw [go_is]; kernel_rfl
 computed o1 : SystemLink.Options := SystemImport.opt ((System.settings (System.yielding j1) .x86 none : Snapshot _).run files)
 theorem setting : go (System.settings (System.yielding j1) .x86 none) files = .ok o1 := by rw [go_is]; kernel_rfl

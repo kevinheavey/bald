@@ -81,7 +81,9 @@ theorem Raw.batch (h : Raw d) : Batch d := by
     rfl
   refine ⟨h.domain,?_,?_,job_,?_,?_,?_,named,full,?_,?_⟩
   · rw [expansion h.domain]; rfl
-  · apply transfer; kernel_rfl
+  · have parsed := DriverStripParity.parsed (strip := true) (paths := ["a.o","b.o"]) h.domain
+    rw [show args = argv true ["a.o","b.o"] from rfl,parsed]
+    rfl
   · apply transfer; kernel_rfl
   · apply transfer; kernel_rfl
   · apply transfer; kernel_rfl

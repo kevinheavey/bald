@@ -29,7 +29,12 @@ noncomputable def rows : Table :=
 
 theorem rows_eq : rows = [(spelling "_start",some (0,1)),(spelling "f",some (1,1))] := by
   obtain ⟨_,_,_,_,_,win⟩ := DriverHomePair.lookup
-  have start : DriverHomePair.binding.winners["_start"]? = some (0,1) := by cbv
+  have start : DriverHomePair.binding.winners["_start"]? = some (0,1) := by
+    obtain ⟨f,j,w,owner⟩ := DriverHomePair.boundEntry.position
+    have eq : program.link.source.globals[DriverHomePair.entry]!.owner = .regular 0 1 := by kernel_rfl
+    rw [eq] at owner
+    cases owner
+    exact w.lookup
   simp only [rows,List.map_cons,List.map_nil,start,win]
 
 noncomputable def binding : DriverMarks.Binding where
@@ -146,11 +151,8 @@ theorem selected (sweep : Roots → Option Mask) :
     (driven (calls sweep)).select files args = some ⟨(),pair.files,(),pair.live⟩ ∧
     ∀ s, DriverNoGrowPair.marks pair program.link.source.files s = true ↔ s ∈ program.sections := by
   constructor
-  · have live := (disabled sweep).2.2.2.1
-    change ((LinkRoutes.Stage.live (calls sweep) () pair.files ()).bind fun mask =>
-      some (LinkRoutes.Program.mk (T := markedTypes.types) () pair.files () mask)) = _
-    rw [live]
-    rfl
+  · exact congrFun (show (fun s => (driven (calls s)).select files args) =
+      (fun _ => some ⟨(),pair.files,(),pair.live⟩) by kernel_rfl) sweep
   · rw [DriverNoGrowPair.objects]
     exact DriverNoGrowPair.exact_marks DriverNoGrowPair.run
 

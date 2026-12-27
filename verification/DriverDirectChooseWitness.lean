@@ -61,7 +61,11 @@ theorem pairRun (h : Raw d) (strip : Bool) :
 
 def diagnostic := "b.o: multiple definition of `f', first defined in b.o"
 
+-- The merge inspects the decoded object, leaving its backing bytes untouched.
+attribute [local cbv_opaque] LinkShared.Run.two
+
 private theorem collision : objects (request options) [b,b] = .error diagnostic := by
+  rw [settings]
   cbv
 
 /-- Both occurrences decode. The very same disk gives an error at the

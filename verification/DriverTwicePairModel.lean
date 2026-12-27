@@ -58,15 +58,22 @@ def stages (allow : Bool) : Calls types.types where
   headers _ _ _ _ _ := some []
   identify _ bs := some bs
 
-theorem parsed (allow : Bool) : Ideal.objects (stages allow) files args = some [a,b] := by
-  change [("a.o",second),("b.o",second)].mapM parse = some [a,b]
-  simp only [List.mapM_cons,parse,read_a,read_b]
+/-- Rewrite selection before reducing the parser, so checking the batch
+uses the two reader equalities without decoding either object again. -/
+private theorem objectsOfReads {allow fs bytes x}
+    (selected : Ideal.raw (stages allow) fs args = some [("a.o",bytes),("b.o",second)])
+    (read : SystemLink.ObjectFile.read "a.o" bytes = .ok x) :
+    Ideal.objects (stages allow) fs args = some [x,b] := by
+  simp only [Ideal.objects,selected,Option.bind_eq_bind]
+  change [("a.o",bytes),("b.o",second)].mapM parse = some [x,b]
+  simp only [List.mapM_cons,parse,read,read_b]
   rfl
 
-theorem pc_parsed : Ideal.objects (stages o1.multiple) PC.files args = some [PC.a,b] := by
-  change [("a.o",PC.first),("b.o",second)].mapM parse = some [PC.a,b]
-  simp only [List.mapM_cons,parse,PC.read_a,read_b]
-  rfl
+theorem parsed (allow : Bool) : Ideal.objects (stages allow) files args = some [a,b] :=
+  objectsOfReads rfl read_a
+
+theorem pc_parsed : Ideal.objects (stages o1.multiple) PC.files args = some [PC.a,b] :=
+  objectsOfReads rfl PC.read_a
 
 theorem checked {allow fs us} (h : Ideal.objects (stages allow) fs args = some us) :
     Ideal.binding (stages allow) fs args =

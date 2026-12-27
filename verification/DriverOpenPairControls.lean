@@ -2,7 +2,7 @@ import DriverOpenPair
 
 namespace LinkReference.Equivalence.DriverOpenPair
 open CoreLink DriverGnuDomain DriverPositiveExample
-open DriverRouteEvidence.Witness (args src)
+open DriverRouteEvidence.Witness (args src j1 o1)
 open LinkShared (second)
 open LinkShared.Run (two_is two_size)
 open SystemExample (b)
@@ -17,11 +17,18 @@ def readInputs (argv : List String) : Snapshot (List SystemLink.Input) := do
 private theorem runBind {α β} (d : Files) (x : Snapshot α) (f : α → Snapshot β) :
     (x >>= f).run d = (x.run d).bind fun v => (f v).run d := rfl
 
+private theorem runOk {α β} {d : Files} {x : Snapshot α} {v : α}
+    (ok : x.run d = .ok v) (f : α → Snapshot β) :
+    (x >>= f).run d = (f v).run d := by
+  rw [runBind,ok]
+  rfl
+
 theorem Batch.run {d : Files} (h : Batch d) :
     (readInputs args).run d = .ok [.object PC.a,.object b] := by
   unfold readInputs
-  simp only [runBind,h.parsed,Except.bind,h.job,h.source,h.target,h.settings]
-  exact h.opened
+  simp only [runOk h.parsed,h.job,runOk h.source,runOk h.target,runOk h.settings]
+  exact (congrArg (fun r => (System.openInputs r src.files : Snapshot _).run d)
+    (show (⟨j1.finish,o1⟩ : System.Reader) = reader from rfl)).trans h.opened
 
 theorem ordered : (readInputs args).run PC.files = .ok [.object PC.a,.object b] ∧
     (readInputs args).run PC.files ≠ .ok [.object b,.object PC.a] := by
