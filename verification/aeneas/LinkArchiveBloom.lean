@@ -21,14 +21,22 @@ theorem slot (h : Std.U64) :
   let top : Std.U64 := ⟨h.bv.ushiftRight 45⟩
   let n := UScalar.cast .Usize top
   let i : Std.Usize := ⟨n.bv.ushiftRight 6⟩
-  have upper : h >>> 45#i32 = ok top := by
+  have upper : h >>> 45#i32 = ok top ∧
+      lift (Std.U64.wrapping_shr h (IScalar.hcast .U32 45#i32)) = ok top := by
+    refine ⟨?_,rfl⟩
     change UScalar.shiftRight h 45 = _
     rw [UScalar.shiftRight,ite_eq_left (show 45 < UScalarTy.U64.numBits by decide)]
-  have lower : n >>> 6#i32 = ok i := by
-    change UScalar.shiftRight n 6 = _
+  have lower : n >>> 6#i32 = ok i ∧
+      lift (Std.Usize.wrapping_shr n (IScalar.hcast .U32 6#i32)) = ok i := by
     have small : 6 < UScalarTy.Usize.numBits := by
       rcases System.Platform.numBits_eq with b | b <;> simp [b]
-    rw [UScalar.shiftRight,ite_eq_left small]
+    constructor
+    · change UScalar.shiftRight n 6 = _
+      rw [UScalar.shiftRight,ite_eq_left small]
+    · apply congrArg ok
+      apply (UScalar.eq_equiv_bv_eq _ _).mpr
+      change n.bv.ushiftRight (6 % UScalarTy.Usize.numBits) = n.bv.ushiftRight 6
+      rw [Nat.mod_eq_of_lt small]
   have bound := bit_lt h
   have eq : n.val = bit h := by
     have high : top.val = bit h := by
@@ -49,7 +57,12 @@ theorem slot (h : Std.U64) :
       Nat.mod_lt _ (by decide))]
     rfl
   refine ⟨i,?_,idx,by omega⟩
-  rw [LazyTable.impl.bloom_slot,upper,bind_ok,lift,bind_ok,lower,bind_ok,lift,bind_ok,shift,bind_ok]
+  simp only [LazyTable.impl.bloom_slot,upper,bind_ok]
+  rw [lift,bind_ok]
+  dsimp only [n] at lower shift
+  simp only [lower,bind_ok]
+  rw [lift,bind_ok]
+  simp only [Keys.bothShl shift,bind_ok]
 
 def word (i : Nat) : List Std.U64 → Std.U64
   | [] => 0#u64

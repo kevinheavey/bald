@@ -38,8 +38,11 @@ private theorem from_key (installed : s.Installed base t) (occ : s.Occurs (.key 
   have space := installed.fit
   refine ⟨v,?_,?_⟩
   · rw [loadLocal,keyed,bind_ok,ite_eq_left (rfl : true = true),slot]
-    simp only [KeyNumbers.bald_resolve_walk.region.keyed_local,Keys.mark,lift,bind_ok,Keys.untagged k small,found]
-    exact sub
+    -- The key's global ID is at least the shard base, so the checked
+    -- difference also determines the wrapping result of keyed_local.
+    unfold id at sub
+    simp only [KeyNumbers.bald_resolve_walk.region.keyed_local,Keys.mark,lift,bind_ok,
+      Keys.untagged k small,found,Keys.bothSub sub]
   · rw [val,show id.val = base.val + s.ordinal (.key k) from Keys.narrow_val (by omega),
       Nat.add_sub_cancel_left]
 
