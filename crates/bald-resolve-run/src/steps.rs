@@ -110,9 +110,21 @@ impl<'link> Others<'link> for Rest<'_, 'link> {
             // references, as GNU ld's default script PROVIDEs them (gold PR
             // 20963).
             let referenced = facts.standard_symbols && !shared;
-            let is_standard = |name: &[u8]| referenced && bald_resolve_types::STANDARD_LINKER_SYMBOLS.contains(&name);
+            // Most library names cannot match any standard symbol.
+            let lengths = if referenced {
+                bald_resolve_types::STANDARD_LINKER_SYMBOLS
+                    .iter()
+                    .fold(0u64, |mask, s| mask | 1u64.wrapping_shl(s.len() as u32))
+            } else {
+                0
+            };
+            let is_standard = |name: &[u8]| {
+                lengths & 1u64.wrapping_shl(name.len() as u32) != 0
+                    && bald_resolve_types::STANDARD_LINKER_SYMBOLS.contains(&name)
+            };
             let dso_names: Vec<&[u8]> = bald_dynamic::export_candidates_where(par, (dsos, needed), |name| {
-                bald_resolve_types::start_stop_target(name).is_some() || is_standard(name)
+                (name.starts_with(b"__st") && bald_resolve_types::start_stop_target(name).is_some())
+                    || is_standard(name)
             });
             let mut referenced_standard: Vec<&[u8]> = Vec::new();
             for &name in dso_names.iter().filter(|name| is_standard(name)) {

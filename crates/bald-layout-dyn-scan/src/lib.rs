@@ -479,9 +479,11 @@ pub fn scan_prepare(
         let found: Vec<Option<GlobalId>> = if !resolution.dso_name_globals.is_empty() {
             resolution.dso_name_globals.clone()
         } else {
-            par.iter(&bald_dynamic::export_candidate_names(dsos, &needed.libraries))
-                .map(|name| library_names::lookup_export(resolution, name, version_script, lld_exports, dsos))
-                .collect()
+            let lookup = resolution.batch_lookup();
+            let script = version_script.filter(|_| lld_exports);
+            bald_dynamic::map_export_names(par, (dsos, &needed.libraries), |name| {
+                lookup(name).or_else(|| library_names::lookup_declared_version(resolution, name, script?, dsos))
+            })
         };
         for gidx in found.iter().copied().flatten() {
             consider(gidx);

@@ -4,25 +4,9 @@ use bald_input_types::GlobalId;
 use bald_layout_dyn_common::split_symver;
 use bald_resolve_types::Resolution;
 
-/// The global that an executable exports because a library names it.
-#[inline]
-pub(crate) fn lookup_export(
-    resolution: &Resolution<'_>,
-    name: &[u8],
-    script: Option<&bald_version_script::VersionScript>,
-    lld: bool,
-    dsos: &[SharedObject<'_>],
-) -> Option<GlobalId> {
-    let found = resolution.lookup_idx(name);
-    match script {
-        Some(script) if lld && found.is_none() => lookup_declared_version(resolution, name, script, dsos),
-        _ => found,
-    }
-}
-
 /// A declared output version alone does not bind an unloaded provider's reference.
 #[inline(never)]
-fn lookup_declared_version(
+pub(crate) fn lookup_declared_version(
     resolution: &Resolution<'_>,
     name: &[u8],
     script: &bald_version_script::VersionScript,

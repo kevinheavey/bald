@@ -235,8 +235,20 @@ fn apply<'a>(
             }
         }
     }
+    let native = |id: GlobalId| {
+        matches!(
+            resolution.globals[id.index()].def,
+            Definition::Section(_) | Definition::Common { .. } | Definition::Absolute { .. }
+        )
+    };
     let (mut cache, regular) = if shared {
         (Vec::new(), diagnostic_replay)
+    } else if !versioned && libraries.iter().any(|dso| dso.defs.key_count() >= PARALLEL_DEFINITIONS) {
+        // Without defaults every slot is an independent name lookup. Avoid
+        // building a second table of names and hashes just to read it once.
+        let cache = bald_dynamic::map_export_names(par, (dsos, needed), resolution.batch_lookup());
+        let regular = cache.iter().copied().flatten().any(native);
+        (cache, regular)
     } else {
         bald_resolve_dso_lookups::collect(
             par,
@@ -246,12 +258,7 @@ fn apply<'a>(
                 Some(c) => resolution.lookup_hashed(bald_resolve_types::name_hash(name), c, name.len()),
                 None => resolution.lookup_idx(name),
             }),
-            |id| {
-                matches!(
-                    resolution.globals[id.index()].def,
-                    Definition::Section(_) | Definition::Common { .. } | Definition::Absolute { .. }
-                )
-            },
+            native,
             versioned.then_some(&default_names),
         )
     };

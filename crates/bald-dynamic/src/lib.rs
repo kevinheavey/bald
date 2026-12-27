@@ -16,7 +16,7 @@ use bald_elf_types::{
 use bald_error::implementation::{message as msg, missing_message};
 use bald_input_storage::LinkStorage;
 use bald_par::{Par, ParIteratorExt};
-use rayon::iter::ParallelIterator;
+use rayon::iter::{IndexedParallelIterator, ParallelIterator};
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum DsoRefKind {
     Strong,
@@ -174,6 +174,45 @@ pub fn export_candidate_names<'link>(dsos: &[SharedObject<'link>], needed: &[Sha
     }
     names
 }
+/// Map [`export_candidate_names`] in the order of its nominations.
+/// Large libraries already have a contiguous key list, so borrow that list
+/// and give each library a disjoint range of the result.
+pub fn map_export_names<'link, T: Send + Copy>(
+    par: &Par,
+    (dsos, needed): (&[SharedObject<'link>], &[SharedObject<'link>]),
+    lookup: impl Fn(&'link [u8]) -> Option<T> + Sync,
+) -> Vec<Option<T>> {
+    const LARGE: usize = 4096;
+    let libraries = dsos.iter().chain(needed);
+    // Keep the flat parallel walk for small inputs and for long lists
+    // that the range walk below would have to process serially.
+    if !libraries.clone().any(|dso| dso.defs.key_count() >= LARGE)
+        || libraries
+            .clone()
+            .any(|dso| dso.refs.len() >= LARGE || (dso.defs.key_slice().is_none() && dso.defs.len() >= LARGE))
+    {
+        return par.iter(&export_candidate_names(dsos, needed)).map(|&name| lookup(name)).collect();
+    }
+    let refs = |r: &&DsoRef<'link>| r.kind != DsoRefKind::Needed;
+    let count = |dso: &SharedObject<'link>| dso.defs.len() + dso.refs.iter().filter(refs).count();
+    let mut result = vec![None; libraries.clone().map(count).sum()];
+    let mut rest = result.as_mut_slice();
+    let ranges: Vec<_> = libraries.map(|dso| (dso, rest.split_off_mut(..count(dso)).unwrap())).collect();
+    par.into_iter(ranges).for_each_par(|par, (dso, part)| {
+        let (definitions, references) = part.split_at_mut(dso.defs.len());
+        if let Some(keys) = dso.defs.key_slice() {
+            par.iter_mut(definitions).zip(keys).with_min_len(256).for_each(|(id, &name)| *id = lookup(name));
+        } else {
+            for (id, name) in definitions.iter_mut().zip(dso.defs.keys()) {
+                *id = lookup(name);
+            }
+        }
+        for (id, r) in references.iter_mut().zip(dso.refs.iter().filter(refs)) {
+            *id = lookup(r.name);
+        }
+    });
+    result
+}
 /// The [`export_candidate_names`] that `keep` accepts, in the same order.
 pub fn export_candidates_where<'link>(
     par: &Par,
@@ -182,11 +221,17 @@ pub fn export_candidates_where<'link>(
 ) -> Vec<&'link [u8]> {
     par.iter(dsos)
         .chain(par.iter(needed))
-        .flat_map_iter(|dso| {
-            let refs = dso.refs.iter().filter(|reference| reference.kind != DsoRefKind::Needed);
-            dso.defs.keys().copied().chain(refs.map(|reference| reference.name))
+        .flat_map_iter_par(|par, dso| {
+            let mut names: Vec<_> = match dso.defs.key_slice() {
+                Some(keys) if keys.len() >= 8192 => {
+                    par.iter(keys).with_min_len(1024).copied().filter(|name| keep(name)).collect()
+                }
+                _ => dso.defs.keys().copied().filter(|name| keep(name)).collect(),
+            };
+            let refs = dso.refs.iter().filter(|r| r.kind != DsoRefKind::Needed);
+            names.extend(refs.map(|r| r.name).filter(|name| keep(name)));
+            names
         })
-        .filter(|name| keep(name))
         .collect()
 }
 /// [`export_candidate_names`], each definition with its cached `name_confirm` under `keys`.

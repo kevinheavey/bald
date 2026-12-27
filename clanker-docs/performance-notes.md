@@ -4,6 +4,58 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Library export lookups in input order (2026-12-27)
+
+[BAML's intermediate linker](https://github.com/BoundaryML/baml/blob/09b3b03da55d30227b454817a710fb39b5e09331/baml_language/crates/baml_mir_linker/src/relocate.rs#L126-L254)
+assigns ranges to packages and resolves imports against read-only tables.
+[Lingua's linker](https://github.com/autobutler-org/lingua/blob/e79aa72e2b7032e7924f832056535f0a5bee6cf8/src/build/link/mod.rs#L37-L58)
+keeps the original order of items that survive its reachability pass.
+In Bald the corresponding constraint is that several consumers of the
+library name cache agree on the position of every definition and reference.
+Repeated names and misses occupy slots. A dependency name does not.
+
+- If a library supplies at least 4,096 contiguous definition keys, count
+  the slots and give each library a disjoint region of the output. Map
+  keys from the input slices straight into that region. Keep the flat
+  parallel walk for small inputs and for long reference lists or large
+  definition maps without contiguous keys. GNU links with native default
+  versions keep their separate lookup rules.
+- In a small global index, reject absent lengths before hashing the
+  library name. Use the actual index entries, including aliases. Lengths
+  64 bytes apart share a bit. A keyed index or more than 1,024 entries
+  disables the filter.
+- Standard bounds and automatic section markers need a separate scan.
+  Split it inside an exact library with at least 8,192 keys. Most names
+  fail the prefix and length checks.
+
+Release medians in ms on eight physical cores of the 7950X3D, 144
+interleaved triples, with the direct link method described below. Each
+column adds just the indicated change to the preceding build. The first
+two builds repeat the GNU demand experiment. The LLD rows serve as a
+control for that GNU change.
+
+| Input | Mode | `d3d0aa1439` | + GNU demand | + export lookups |
+|---|---|---:|---:|---:|
+| Rat with LLVM 23 | GNU | 27.24 | 22.77 | 21.27 |
+| Rat with LLVM 17 | GNU | 24.78 | 20.31 | 19.16 |
+| Rat SQLite shell | GNU | 6.94 | 6.72 | 6.21 |
+| BAML greeting | GNU | 13.10 | 12.99 | 12.72 |
+| Rat with LLVM 23 | LLD | 8.23 | 8.20 | 6.84 |
+| Rat with LLVM 17 | LLD | 7.40 | 7.38 | 6.39 |
+| Rat SQLite shell | LLD | 4.55 | 4.55 | 4.46 |
+| BAML greeting | LLD | 7.98 | 7.93 | 7.91 |
+
+On the Rat/LLVM 23 case, the last step reduced total CPU time from
+63.11 to 59.06 ms in GNU mode and from 29.17 to 26.05 ms in LLD mode.
+Looking up the same inputs compiled with GCC gave similar gains. A
+general check for empty shards on every global lookup did little here
+and would have charged other users of the index.
+
+The first and last builds agreed on 56,000 generated commands, including
+33,556 matching outputs and 22,444 matching failures. These include the
+GNU demand cases below, additional LLD runs varying GC and ICF, and
+explicit checks of aliases, output versions and section bounds.
+
 ## GNU shared-library demand in small executables (2026-12-27)
 
 [Rat's linker](https://github.com/hexratcc/rat/blob/b4b02f2eac1beb450b819d7d7db77df91bde5c8b/src/linker/linker.cpp#L194-L221)

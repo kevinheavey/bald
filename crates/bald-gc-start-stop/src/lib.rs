@@ -48,9 +48,7 @@ pub fn dynamic_globals(
         return result;
     }
     if result.cache.is_empty() {
-        let names = bald_dynamic::export_candidate_names(dsos, needed);
-        let resolution = &*resolution;
-        result.cache = par.iter(&names).map(|name| resolution.lookup_idx(name)).collect();
+        result.cache = bald_dynamic::map_export_names(par, (dsos, needed), resolution.batch_lookup());
     }
     if resolution.start_stop_defined.is_empty() {
         return result;

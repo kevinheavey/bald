@@ -701,8 +701,11 @@ impl<'link> Resolution<'link> {
         lookup_gidx(&self.shards, self.name_hash_keys, name)
     }
 
-    /// `lookup_idx` for a name whose route `h` and keyed identity `c` were
-    /// already computed under `name_hash_keys` (as parse-time `GsymMeta` is).
+    /// Like `lookup_idx`, with a length filter shared by an entire batch of library names.
+    pub fn batch_lookup(&self) -> impl Fn(&[u8]) -> Option<GlobalId> + '_ {
+        self.shards.filter_lengths(|name| self.lookup_idx(name))
+    }
+    /// `lookup_idx` with the route and keyed identity computed under `name_hash_keys`, as in `GsymMeta`.
     #[inline]
     pub fn lookup_hashed(&self, h: u64, c: u64, len: usize) -> Option<GlobalId> {
         self.shards.find(shard_of_hash(h), h, c, len).map(GlobalId::from_u32)
