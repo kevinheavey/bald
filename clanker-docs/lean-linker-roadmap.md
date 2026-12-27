@@ -1941,6 +1941,12 @@ The ELF `input-parse` catalog now checks [DriverObjectIdBridge](../verification/
 
 [DriverDriveSetup.fresh](../verification/aeneas/DriverDriveSetup.lean) supplies setup for fresh regular GNU output under the stated file and worker assumptions. [DriverLivePopulation](../verification/aeneas/DriverLivePopulation.lean) connects direct selection and quiet reporting to the eager IDs. Parser and worker correspondence remain inputs.
 
+[DriverPcDispatch](../verification/aeneas/DriverPcDispatch.lean) follows the serial PC32 dispatch and borrowed placement walk. [DriverPcPlaced](../verification/aeneas/DriverPcPlaced.lean) carries ordinary hosts through assignment and header placement under the static GNU layout assumptions. Classification and complete image identity remain separate.
+
+The GNU PC32 proofs cover [serial items](../verification/aeneas/DriverPcItems.lean), [handoff to the merge step](../verification/aeneas/DriverPcHandoffHosts.lean), [merge and COMMON](../verification/aeneas/DriverPcCombinePair.lean), [metadata](../verification/aeneas/DriverPcMetadata.lean) and [empty `.bss` removal](../verification/aeneas/DriverPcRetention.lean). These results use individual normal-path projections and the PC32 host witness. The individual cuts do not establish a complete `bin_finish` execution.
+
+[DriverRefusalRows.reached](../verification/aeneas/DriverRefusalRowsGNU.lean) follows the renamed GNU caller from successful object reads to its RELA row. [DriverRefusalWeak.gnuPair](../verification/aeneas/DriverRefusalWeak.lean) tracks the missing spelling through the shard walk and settled diagnostic tables. Each keeps its own program and stage correspondence premises.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
