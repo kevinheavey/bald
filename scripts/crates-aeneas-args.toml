@@ -291,3 +291,10 @@ types = ["anyhow.Error", "bald_args_common.IgnoredArgs", "bald_args_common.Commo
 functions = ["bald_args_values.parse_dylib_version", "bald_args_values.missing_operand"]
 cases = "MachoRequestsCases"
 modules = { CliByteBoundary = [], DylibVersions = ["taken", "latest", "recognized"], MachoRequests = ["independent", "help_exact"] }
+
+[args-parser]
+roots = ["crate::last_wins_grammar", "{impl core::cmp::PartialEq for bald_args_pe_gnu::ScriptSearch}::eq", "bald_args_pe_gnu::ParserDriver::of", "bald_args_script_files::symbols::before_symbols", "bald_args_pe_gnu::switch::ignore_in_relink", "bald_args_pe_gnu::ParserDriver::grammar", "bald_args_pe_gnu::ParserDriver::script_search", "bald_args_pe_gnu::ParserDriver::lld_semantics", "bald_args_pe_gnu::ParserDriver::elf_lld_syntax", "bald_args_pe_gnu::ParserDriver::is_pe"]
+include = ["bald_driver_options::_::eq", "bald_args_last_wins::Grammar", "bald_args_pe_gnu::_::of", "bald_args_pe_gnu::Emulation", "bald_args_pe_gnu::_::eq", "bald_args_pe_gnu::_::ne", "bald_args_script_files::symbols::_", "bald_args_pe_gnu::switch::ignore_in_relink", "bald_args_pe_gnu::_::grammar", "bald_args_pe_gnu::_::script_search", "bald_args_pe_gnu::_::lld_semantics", "bald_args_pe_gnu::_::elf_lld_syntax", "bald_args_pe_gnu::_::is_pe", "bald_args_pe_gnu::ParserDriver", "bald_args_pe_gnu::ScriptSearch", "bald_driver_options::Driver"]
+arbitrary = true
+cases = "DriverParseFrontControls"
+modules = { IteratorIndex = [], DriverParseFront = ["grammar", "gnuFlags", "notIgnored", "output", "ordinary", "exhausted", "symbols"] }

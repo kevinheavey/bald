@@ -167,3 +167,4 @@ HeaderOmitted	args-parse-b	args-z-loader:src/lib.rs	"nognustack" => flags.nognus
 NegativeSize	args-parse-b	args-z-loader:src/lib.rs	size <= i64::MAX as u64	size <= i64::MAX as u64 + 1	none	some true	LoaderFlags	size_exact
 FilterIgnored	args-parse-b	args-values:src/lib.rs	| "loadfltr"	| "loadfilter"	some true	some false	LoaderFlags	ignored
 InputsDecide	args-parse-b	args-z-loader:src/lib.rs	z.flags.execstack_if_needed && z.execstack == Some(false)	z.flags.execstack_if_needed && z.execstack == Some(true)	some none	some (some false)	LoaderFlags	stack_choice
+IgnoredOutput	args-parser	args-pe-gnu:src/switch.rs	"--stats" | "-stats"	"--stats" | "-o"	some false	some true	DriverParseFront	notIgnored
