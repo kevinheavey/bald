@@ -227,15 +227,17 @@ class Check:
                     self.defined.setdefault(r.name, (part, r))
             self.symbols[file] = rows, parts
 
-    def run(self):
+    def run(self, was):
         self.shape()
         self.places()
         self.contents()
-        self.rooms()
+        self.before, self.old_slots = was.found, was.slots
+        moved = self.short_moves(was) if self.nameless else {}
+        self.rooms(moved.values())
         self.frames()
         self.names()
         self.kept()
-        self.changes()
+        self.changes(moved)
 
     def shape(self):
         """The headers agree with each other."""
@@ -405,6 +407,62 @@ class Check:
         self.exceptions()
         return found
 
+    def short_locals(self):
+        """Whole local functions too short for search, with only an unwind reference."""
+        candidates = defaultdict(list)
+        for file, (rows, parts) in self.symbols.items():
+            refs = defaultdict(list)
+            for source in parts.values():
+                table = source.o.table(source.i)
+                if table is None:
+                    continue
+                relas = source.o.bodies[table]
+                for k in range(0, len(relas), 24):
+                    r = rows[half(relas, k+12)]
+                    refs[r.section].append((source, word(relas, k), half(relas, k+8), r.value+signed(relas, k+16, 8)))
+            for r in rows:
+                p = parts.get(r.section)
+                if not (p and p.place is None and p.kind == 1 and p.flags == (ALLOC | EXEC) and 0 < p.size < 16
+                        and p.o.table(p.i) is None and r.bind == 0 and r.kind == 2 and r.name and not r.value
+                        and r.size == p.size and len(refs[p.i]) == 1):
+                    continue
+                frame, at, kind, offset = refs[p.i][0]
+                body = frame.o.bodies[frame.i]
+                if (frame.name == ".eh_frame" and kind == 2 and offset == 0
+                        and self.start(body, at) is not None and half(body, at+4) == p.size):
+                    candidates[file, p.name, r.name, bytes(p.o.bodies[p.i])].append(p)
+        return {key: ps[0] for key, ps in candidates.items() if len(ps) == 1}
+
+    def short_moves(self, was):
+        """Pair unchanged inputs across edits, even when section indices shift.
+        A short byte string alone is not an identity. Require an exact live
+        unwind range in both images, then check ownership and unwind instructions.
+        """
+        previous, current = was.short_locals(), self.short_locals()
+        pairs = {p: current[key] for key, p in previous.items() if key in current}
+        if not pairs:
+            return pairs
+
+        def locate(check, parts):
+            live = [(a, b) for a, b, *_ in check.records(check.new) if a < b]
+            for p in parts:
+                code = p.o.bodies[p.i]
+                starts = [a for a, b in live if b-a == p.size and check.holds(a, code)]
+                need(len(starts) == 1, p, "has no unique body with its unwind record")
+                p.place = starts[0]
+            return live
+
+        locate(was, pairs)
+        was.rooms(pairs)
+        was.frames()
+        live = locate(self, pairs.values())
+        for old, new in pairs.items():
+            if old.place != new.place:
+                need(self.new.bytes(old.place, old.size) == b"\xcc"*old.size, old, "left other bytes at", old.place)
+                need(not any(a < old.place+old.size and old.place < b for a, b in live),
+                     old, "still has live unwind coverage at", old.place)
+        return pairs
+
     def content(self, p):
         if p.kind == 8 or not p.size:
             return
@@ -459,10 +517,10 @@ class Check:
         at = next((k for k in range(max(0, b-3), b+1) if body[k:k+4] == b"\xf3\x0f\x1e\xfa"), None)
         return p.flags & EXEC and at is not None
 
-    def rooms(self):
+    def rooms(self, extra=()):
         """`Free`: no byte has two owners, and each place suits its section."""
         owners = []
-        for p in self.found:
+        for p in [*self.found, *extra]:
             if p.flags & TLS and p.kind == 8 or p.name == ".eh_frame" or not p.size:
                 continue
             need(p.place % p.align == 0, p, "is at", p.place, "with alignment", p.align)
@@ -653,7 +711,7 @@ class Check:
             elif tag not in (25, 26, 27, 28, 12, 13):
                 need(value == tables[0][tag], "dynamic tag", tag, "changed")
 
-    def changes(self):
+    def changes(self, moved):
         """`Did`: what changed is in what went, what came or a table."""
         old, new = self.old.data, self.new.data
         allowed = [(0, 64), (self.new.phoff, self.new.phoff+56*self.new.phnum)]
@@ -664,6 +722,14 @@ class Check:
                             ".gnu.version_r", ".init_array", ".fini_array", ".note.gnu.build-id", ".symtab", ".strtab", ".shstrtab",
                             ".bald.text", ".bald.rodata", ".bald.data", ".bald.eh_frame.orig") or name.startswith(".debug"):
                     allowed.append((offset, offset+size))
+        # The recovered locals do not license jumps or edits to other tables.
+        # Only their exact former spans need adding here. The new bytes were
+        # checked against the input in short_moves.
+        for p, current in moved.items():
+            if p.place != current.place:
+                at = self.old.offset(p.place, p.size)
+                need(at == self.new.offset(p.place, p.size), p, "changed file mapping")
+                allowed.append((at, at+p.size))
         for p in [*self.found, *self.before]:
             if p.kind != 8 and p.size:
                 at = self.new.offset(p.place, p.size)
@@ -767,8 +833,7 @@ def check(old, new, before, objects, cold, options):
     was.places()
     was.contents()
     now = Check(old, new, objects, cold, options)
-    now.before, now.old_slots = was.found, was.slots
-    now.run()
+    now.run(was)
     return now
 
 
