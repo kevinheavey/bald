@@ -112,12 +112,14 @@ private theorem observed {lld : Bool} {types types' gid} {g g' : Global (σ := �
 private theorem noted {files : Slice (ObjectFile (σ := σ))} {f : ObjectFile (σ := σ)} {i : Std.Usize} {g g' : Global (σ := σ)} {gid} {touched touched'}
     (ran : bald_resolve_shard_state.tls.record_definition files f i g gid touched = ok (g',touched')) : g'.strong = g.strong := by
   unfold bald_resolve_shard_state.tls.record_definition at ran
+  -- Discard intermediate computations before splitting. Their internal branches
+  -- only choose TLS flags, the definition and the list of touched names.
+  obtain ⟨⟨d,b⟩,_,ran⟩ := unbind ran
+  simp only [uncurry] at ran
   repeat' first
-    | (rw [← show _ = g' from congrArg Prod.fst (equal ran)]; done)
+    | obtain ⟨_,_,ran⟩ := unbind ran
     | split at ran
-    | (obtain ⟨x,step,ran⟩ := unbind ran
-       try obtain ⟨_,_⟩ : _ × _ := x
-       try simp only [uncurry] at ran)
+    | rw [← show _ = g' from congrArg Prod.fst (equal ran)]
 
 /-- Each result of `m` has the property. -/
 private def Ends {α : Type} (P : α → Prop) (m : Result α) : Prop := ∀ x, m = ok x → P x
