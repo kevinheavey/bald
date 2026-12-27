@@ -291,3 +291,40 @@ types = ["anyhow.Error", "bald_args_common.IgnoredArgs", "bald_args_common.Commo
 functions = ["bald_args_values.parse_dylib_version", "bald_args_values.missing_operand"]
 cases = "MachoRequestsCases"
 modules = { CliByteBoundary = [], DylibVersions = ["taken", "latest", "recognized"], MachoRequests = ["independent", "help_exact"] }
+
+# Extract the private emulation entry through its consumer, separate from args-pe-gnu.
+# Searcher traits are unused by the Aeneas literal-pattern representation.
+[args-types]
+uses = ["args-pe-gnu"]
+roots = ["bald_args_pe_gnu::emulation"]
+include = ["bald_args_pe_gnu::_", "bald_driver_options::_", "bald_driver_option_bounds::_", "bald_args_spelling::_"]
+opaque = ["bald_driver_options::scan::pe_operands", "bald_driver_options::scan::native_count", "bald_driver_options::scan::gnu_long", "bald_driver_options::scan::table_exact"]
+exclude = ["core::str::pattern::ReverseSearcher", "core::str::pattern::DoubleEndedSearcher", "core::str::pattern::Searcher"]
+functions = ["bald_driver_options.scan.gnu_long", "bald_driver_options.scan.native_count", "bald_driver_options.scan.pe_operands", "bald_driver_options.scan.table_exact"]
+cases = "DriverDriverEmulationCases"
+modules = { IteratorStream = [], LiteralText = [], DriverDriverEmulation = ["machine"], DriverDriverEmulationScan = ["noOverride", "retained", "ordinary", "environment"], DriverDriverEmulationWords = ["quiet"], DriverDriverEmulationDomain = ["words", "selectorInput", "pcPair"] }
+
+# Unix std::path works on bytes. Ignore trailing separators and CurDir
+# components, retaining a leading root or CurDir for the parent.
+[args-types.models]
+"std.path.Path.file_name" = """fun p => do
+    let parts := ((p.splitOn 47#u8).reverse.dropWhile (fun x => x.isEmpty || x == [46#u8]))
+    ok (parts.head?.filter (fun x => x != [46#u8,46#u8]))"""
+"std.path.Path.parent" = """fun p => do
+    let parts := p.splitOn 47#u8
+    let base := if p.head? == some 47#u8 then [47#u8] else if parts.head? == some [46#u8] then [46#u8] else []
+    let trim := fun xs : List (List Std.U8) => xs.dropWhile (fun x => x.isEmpty || x == [46#u8])
+    match trim parts.reverse with
+    | [] => ok (if base == [46#u8] then some [] else none)
+    | _ :: rest => ok (some (if (trim rest).isEmpty then base else (List.intercalate [47#u8] (trim rest).reverse)))"""
+"std.ffi.os_str.OsStr.to_str" = "fun p => if h : p.length ≤ Usize.max then ok (if (Str.utf8 (Slice.from p h)).validateUTF8 then some (Slice.from p h) else none) else fail .maximumSizeExceeded"
+# The only split pattern here is a character. Use the Aeneas literal
+# searcher for the next match and retain the unconsumed suffix.
+"core.str.iter.Split" = "Option Str × List (List Std.U8)"
+"core.str.Str.split" = "fun s p => ok (some s, patternPatternInst.literals p)"
+"core.str.iter.Split.Insts.CoreIterTraitsIteratorIteratorSharedAStr.next" = """fun it => match it with
+    | (none, ps) => ok (none, (none, ps))
+    | (some s, ps) => match core.str.pattern.locate ps (Slice.val s) with
+      | none => ok (some s, (none, ps))
+      | some (i,n) => ok (some (Str.takeBytes s i), (some (Str.dropBytes s (i+n)), ps))"""
+"core.str.Str.strip_suffix" = "fun s p => ok (((patternPatternInst.literals p).find? (fun x => x.isSuffixOf (Slice.val s))).map (fun x => Str.takeBytes s ((Slice.val s).length - x.length)))"
