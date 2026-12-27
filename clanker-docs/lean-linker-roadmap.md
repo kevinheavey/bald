@@ -1893,6 +1893,10 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [DriverProductionDeferred](../verification/aeneas/DriverProductionDeferred.lean) follows a deferred TLS resolver through global slots to PC32 refusal in the x86 section writer. [LinkSlotSingle](../verification/aeneas/LinkSlotSingle.lean) derives wrapping suffix counts from the successful checked counts for both small-file shapes.
 
+[DriverWriterShortcut](../verification/DriverWriterShortcut.lean) projects the absent dynamic, IFUNC, interpreter and frame jobs from the normal writer return. The MIR check fixes the four layout fields and branch targets. Content and image construction remain call boundaries. [DriverQuietReports](../verification/DriverQuietReports.lean) supplies the reporting and tracing contracts for the routed quiet path through prepare_population, including the disabled timer callback. It assumes the prior successful selection.
+
+[DriverMapSettled](../verification/aeneas/DriverMapSettledResult.lean) relates fresh header sizing and the synchronous length change to the returned mapped image, assuming exclusive file access and the mapping contracts. [DriverProductionApplyTables](../verification/aeneas/DriverProductionApplyTablesPlaced.lean) preserves value and flag rows in the x86 section applier at a placed static copy job. The caller still supplies the fixed GNU snapshot and file alignment.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
