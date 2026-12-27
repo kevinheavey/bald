@@ -17,6 +17,8 @@ theorem read_key (sym : Std.U32) (small : n.val < 2^31) (word : Std.U64) (k : Bo
     Occ.impl.keyed (record sym n word k) = ok k := by
   simp only [Occ.impl.keyed,record,keyed,bind_ok,lift,tagged small]
 
+-- Only the checked translation tests the sentinel before construction.
+attribute [local simp] wrapped massert in
 theorem original (sym : Std.U32) (small : n.val < 2^31-1) (confirm : Std.U64) (k : Bool) :
     Occ.impl.original sym n confirm k = ok (record sym n confirm k) ∧
     Occ.impl.keyed (record sym n confirm k) = ok k ∧
@@ -25,9 +27,11 @@ theorem original (sym : Std.U32) (small : n.val < 2^31-1) (confirm : Std.U64) (k
   have lt : n.val < sentinel.val := small
   have ne : n ≠ sentinel := fun same => (Nat.ne_of_lt lt) (congrArg UScalar.val same)
   refine ⟨?_,read_key _ fits _ _,?_⟩
-  · simp [Occ.impl.original,wrapped,make fits,massert,lt,AtomicU64Align8U64.impl.new,record]
+  · simp [Occ.impl.original,make fits,AtomicU64Align8U64.impl.new,record, *]
   · simp only [Occ.impl.name,record,length fits,ite_eq_right ne,bind_ok,AtomicU64Align8U64.impl.load]
 
+-- This rejection requires the Rust debug assertion. With assertions disabled
+-- even the sentinel length constructs a record, which decodes as wrapped.
 theorem reserved (sym : Std.U32) (large : 2^31-1 ≤ n.val) (confirm : Std.U64) (k : Bool) :
     Occ.impl.original sym n confirm k = fail .assertionFailure := by
   have no : ¬n.val < sentinel.val := Nat.not_lt.mpr large
