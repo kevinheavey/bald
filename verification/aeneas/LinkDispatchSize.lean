@@ -88,12 +88,18 @@ theorem globalSize (hit : Row o r id gi g) (winner : Winner fs r gi g.def z)
     (empty : ds.map.entries = []) (aliases : r.defsym_aliases.val = []) :
     bald_reloc.symbol_size fs o r id (some ds) = ok z := by
   obtain ⟨i,sub,pos⟩ := offset hit
+  -- The row starts at first_global, so the checked difference exists.
+  have diff := UScalar.sub_equiv (index id.sym) o.first_global
+  rw [sub] at diff
+  have slot : index id.sym - o.first_global = ok i ∧
+      lift (Std.Usize.wrapping_sub (index id.sym) o.first_global) = ok i :=
+    ⟨sub, congrArg ok ((UScalar.eq_equiv_bv_eq _ _).mpr diff.2.2.symm)⟩
   obtain ⟨row,ids,atId⟩ := hit.ids
   have get := hit.winner
   have larger := hit.global
   simp [index] at ids atId get larger
   simp [bald_reloc.symbol_size,SymbolId.impl.index,Nat.not_lt_of_ge larger,FileId.impl.index,
-    alloc.vec.Vec.index_usize,ids,sub,core.slice.Slice.get,pos,atId,
+    alloc.vec.Vec.index_usize,ids,slot,core.slice.Slice.get,pos,atId,
     Resolution.impl.is_defsym_alias,alloc.vec.Vec.is_empty,aliases,GlobalId.impl.index,get]
   generalize g.def = d at *
   cases winner with
