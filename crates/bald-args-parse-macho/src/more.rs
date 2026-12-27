@@ -94,15 +94,14 @@ pub(crate) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         }
         "--separate-cstring-literal-sections" => macho.separate_cstring_literals = true,
         "--no-separate-cstring-literal-sections" => macho.separate_cstring_literals = false,
-        "--disable_verify"
-        | "--pgo-warn-mismatch"
-        | "--no-pgo-warn-mismatch"
-        | "--warn-thin-archive-missing-members" => {}
-        "--cs-profile-generate" => macho.cs_profile = Some("--cs-profile-generate"),
+        "--disable_verify" | "--warn-thin-archive-missing-members" => {}
+        "--cs-profile-generate" => macho.lld_lto.push((name.to_owned(), vec!["cs-profile-generate".into()])),
         "--cs-profile-path" => {
-            value(name)?;
-            macho.cs_profile = Some("--cs-profile-path");
+            let path = value(name)?;
+            macho.lld_lto.push((arg.to_owned(), vec![format!("cs-profile-path={path}")]));
         }
+        "--pgo-warn-mismatch" => macho.lld_lto.push((name.to_owned(), Vec::new())),
+        "--no-pgo-warn-mismatch" => macho.lld_lto.push((name.to_owned(), vec!["-no-pgo-warn-mismatch".into()])),
         // ld64 ignores -no_pie for arm64, warning; see the Mach-O driver.
         "-no_pie" => {
             // ld64.lld takes the last of -pie and -no_pie.

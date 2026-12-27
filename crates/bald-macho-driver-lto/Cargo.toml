@@ -13,6 +13,7 @@ bald-macho-name-map.workspace = true
 bald-macho-lto-settings.workspace = true
 bald-error-core.workspace = true
 bald-lto-cache-dir.workspace = true
+bald-lto-profile.workspace = true
 bald-input-probe.workspace = true
 bald-symbol-pattern.workspace = true
 bald-macho-types.workspace = true

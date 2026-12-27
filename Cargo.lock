@@ -13265,6 +13265,7 @@ dependencies = [
  "bald-llvm-lto-policy",
  "bald-llvm-lto-types",
  "bald-lto-cache-dir",
+ "bald-lto-profile",
  "bald-macho-driver-archive",
  "bald-macho-driver-paths",
  "bald-macho-input",
@@ -22308,7 +22309,6 @@ dependencies = [
  "bald-lto-profile",
  "bald-par",
  "bald-pe-command-symbols",
- "bald-sha256",
  "rustc-hash",
 ]
 

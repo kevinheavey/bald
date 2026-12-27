@@ -1,0 +1,58 @@
+name: Mach-O profile-guided LTO
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [macho-cs-pgo]
+  pull_request:
+    paths:
+      - '.github/workflows/macho-pgo.yml'
+      - 'crates/bald-macho-driver-lto/**'
+      - 'crates/bald-macho-lto-settings/**'
+      - 'crates/bald-lto-profile/**'
+      - 'crates/bald-llvm-lto-adapter*/**'
+
+permissions:
+  contents: read
+
+jobs:
+  profile:
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/pinned-macos
+      - name: Build the Mach-O linker with Homebrew LLVM
+        run: |
+          llvm=$(brew --prefix llvm@18)
+          echo "$llvm/bin" >> "$GITHUB_PATH"
+          LLVM_CONFIG="$llvm/bin/llvm-config" CXX="$llvm/bin/clang++" cargo build --locked -p bald-macho
+      - name: Instrument, run and optimize an arm64 executable
+        run: |
+          set -euo pipefail
+          bald="$PWD/target/debug/bald-macho"
+          cd "$RUNNER_TEMP"
+          runtime="$(clang -print-resource-dir)/lib/darwin/libclang_rt.profile_osx.a"
+          test -f "$runtime"
+          link=("$bald" -arch arm64 -platform_version macos 13 13 -syslibroot "$(xcrun --show-sdk-path)"
+                --lto-library="$(llvm-config --libdir)/libLTO.dylib")
+          echo 'int main(int argc, char **argv) { return argc != 1; }' > main.c
+          for mode in full thin; do
+            compile=(clang -mmacosx-version-min=13 -O2 -flto="$mode" -c main.c)
+            # Clang supplies the CSIR version flags used by compiler-rt.
+            "${compile[@]}" -fcs-profile-generate -o "$mode-train.bc"
+            "${link[@]}" "$mode-train.bc" --cs-profile-generate "--cs-profile-path=$mode.profraw" \
+              "$runtime" -lSystem -o "$mode-train"
+            LLVM_PROFILE_FILE="$mode.profraw" "./$mode-train"
+            llvm-profdata merge "$mode.profraw" -o "$mode.profdata"
+            llvm-profdata show --showcs --all-functions --counts "$mode.profdata"
+            "${compile[@]}" -o "$mode.bc"
+            use=("${link[@]}" "$mode.bc" "--cs-profile-path=$mode.profdata" -lSystem)
+            "${use[@]}" -o "$mode-opt"
+            "./$mode-opt"
+            "${use[@]}" --lto-emit-llvm -o "$mode-opt.bc"
+            llvm-dis "$mode-opt.bc" -o - | grep -F '!"function_entry_count", i64 1}'
+          done

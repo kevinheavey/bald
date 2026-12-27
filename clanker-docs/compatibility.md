@@ -2124,7 +2124,9 @@ on Windows 11 on Arm. It does not exercise this specific relocation case.
   as for ELF (see [LTO](#lto)). A GNU-style bitcode-only PE link needs
   `-m i386pep` (or `i386pe`, `arm64pe`).
 - Mach-O refuses `--lto-emit-asm`, `--lto-obj-path`, `--thinlto-cache-dir`,
-  `--lto-whole-program-visibility` and the PGO and remarks options.
+  `--lto-whole-program-visibility` and the remarks options.
+- Mach-O Full LTO and ThinLTO support [context-sensitive and sample
+  PGO](LTO.md#profile-guided-mach-o-links) with a matching LLVM helper.
 - Mach-O `--lto-emit-llvm` and lld-link's `/lldemit:llvm|asm|obj` write the
   last task's bitcode only.
 - Mach-O weak definitions stay exported when any copy is visible, native or
