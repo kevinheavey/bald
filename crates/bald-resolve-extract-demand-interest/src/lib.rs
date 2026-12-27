@@ -8,13 +8,43 @@ use bald_resolve_demand_preparation as preparation;
 use bald_resolve_demand_state::catalog::Names;
 use bald_resolve_demand_state::hits::HitCache;
 use bald_resolve_demand_state::{FirstSeen, PluginRescan};
-use bald_resolve_extract_types::demand::Hit;
+use bald_resolve_extract_types::demand::{DemandSlot, Hit};
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
 use bald_resolve_lazy_table::LazyTable;
 use bald_resolve_types::name_confirm;
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 use std::sync::Arc;
+
+/// A group and its caller start with the same empty history. Either may
+/// take a private copy before its first read, and some callers never read
+/// the empty history at all. Delay the four dense columns until first use.
+#[derive(Clone)]
+pub struct History {
+    slots: usize,
+    events: bald_par::Once<FirstSeen>,
+}
+
+impl History {
+    pub fn new(slots: usize) -> Self {
+        Self { slots, events: bald_par::Once::new() }
+    }
+}
+
+impl std::ops::Deref for History {
+    type Target = FirstSeen;
+    fn deref(&self) -> &FirstSeen {
+        self.events.get_or_init(|| FirstSeen::new(self.slots))
+    }
+}
+impl std::ops::DerefMut for History {
+    fn deref_mut(&mut self) -> &mut FirstSeen {
+        if self.events.get().is_none() {
+            self.events = FirstSeen::new(self.slots).into();
+        }
+        self.events.get_mut().unwrap()
+    }
+}
 
 /// The names an --as-needed query asks about: what the libraries in
 /// question define, and the renames of wrapped references to them.
@@ -56,6 +86,10 @@ impl Interest {
                 .collect()
         };
         (Self { names: Arc::new(names), renames: FxHashMap::default(), hits: Arc::default() }, by_library)
+    }
+    #[inline]
+    pub fn slot(&self, keys: &NameHashKeys, name: &[u8]) -> Option<DemandSlot> {
+        self.names.find(name_confirm(keys, name), name.len())
     }
     /// The matches of each of the first `limit` inputs, live and not yet
     /// `scanned`, against these names; cached per input.
@@ -103,10 +137,7 @@ impl Interest {
     ) -> bool {
         reference.kind == DsoRefKind::Strong
             && dso.defs.contains_key(reference.name)
-            && self
-                .names
-                .find(name_confirm(keys, reference.name), reference.name.len())
-                .is_none_or(|slot| seen.definition(slot) >= from)
+            && self.slot(keys, reference.name).is_none_or(|slot| seen.definition(slot) >= from)
     }
 }
 

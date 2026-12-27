@@ -2,7 +2,33 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_elf::elf_harness::bald_ld;
+use std::fmt::Write as _;
 use std::process::Command;
+
+#[test]
+fn large_library_checks_tls_against_another_library_without_a_native_reference() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let entry = t.object("entry.s", ".text\n.globl _start\n_start: ret\n");
+    let mut source = String::from(".data\n");
+    for i in 0..4096 {
+        writeln!(source, ".globl extra{i}\nextra{i}: .byte 1").unwrap();
+    }
+    source.push_str(".section .tdata,\"awT\",@progbits\n.globl value\n.type value,@tls_object\nvalue: .long 5\n");
+    let tls = t.object("tls.s", &source);
+    let plain = t.object("plain.s", ".data\n.globl value\n.type value,@object\nvalue: .long 9\n");
+    let (a, b) = (t.path("tls.so"), t.path("plain.so"));
+    for (object, library) in [(&tls, &a), (&plain, &b)] {
+        output_ok(Command::new("ld").args(["-shared", "--hash-style=gnu"]).arg(object).arg("-o").arg(library), "DSO");
+    }
+    for inputs in [[&a, &b], [&b, &a]] {
+        let result = bald_ld().args(["--no-fork", "-o"]).arg(t.path("out")).arg(&entry).args(inputs).output().unwrap();
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            !result.status.success() && error.contains("TLS definition") && error.contains("mismatches non-TLS"),
+            "{error}"
+        );
+    }
+}
 
 #[test]
 fn gnu_notype_dso_conflicts_with_native_tls_in_both_orders() {

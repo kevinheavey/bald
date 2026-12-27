@@ -4,10 +4,10 @@ use bald_input_name::NameHashKeys;
 use bald_input_types::{GsymMeta, LazySym, ObjectFile};
 use bald_par::{Par, ParIteratorExt};
 use bald_resolve_demand_preparation as preparation;
+use bald_resolve_demand_state::PluginRescan;
 use bald_resolve_demand_state::candidates::{Candidates, Referrers};
 use bald_resolve_demand_state::definers::{self, Settled, lookahead};
-use bald_resolve_demand_state::{FirstSeen, PluginRescan};
-use bald_resolve_extract_demand_interest::Interest;
+use bald_resolve_extract_demand_interest::{History, Interest};
 use bald_resolve_extract_types::demand::{DemandSlot, Hit, every_library, group_limit, library_at, settled_shared};
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
 use bald_resolve_lazy_table::LazyTable;
@@ -93,7 +93,7 @@ pub struct DemandScan {
     libraries: Arc<Vec<usize>>,
     interest: Interest,
     slots: Arc<Vec<Vec<usize>>>,
-    seen: Arc<FirstSeen>,
+    seen: Arc<History>,
     scanned: Vec<bool>,
     arrivals: Vec<(usize, usize)>,
     kept: Vec<usize>,
@@ -191,20 +191,20 @@ impl DemandScan {
         scan.interest.hits = Arc::default();
     }
     pub fn omit_ir_reference(&mut self, keys: &NameHashKeys, name: &[u8]) {
-        if let Some(slot) = self.interest.names.find(name_confirm(keys, name), name.len()) {
+        if let Some(slot) = self.interest.slot(keys, name) {
             Arc::make_mut(&mut self.seen).omit_ir_reference(slot);
         }
     }
     pub fn script_events(&mut self, keys: &NameHashKeys, events: &[(&[u8], usize, bool)]) {
         self.kept.retain(|library| !events.iter().any(|&(_, at, defined)| defined && at <= *library));
         for &(name, at, defined) in events {
-            if let Some(slot) = self.interest.names.find(name_confirm(keys, name), name.len()) {
+            if let Some(slot) = self.interest.slot(keys, name) {
                 Arc::make_mut(&mut self.seen).script_event(slot, at, defined);
             }
         }
     }
     pub fn root_ir_reference(&mut self, keys: &NameHashKeys, name: &[u8], library: usize) {
-        if let Some(slot) = self.interest.names.find(name_confirm(keys, name), name.len()) {
+        if let Some(slot) = self.interest.slot(keys, name) {
             Arc::make_mut(&mut self.seen).root_ir_reference(slot, library);
         }
     }
@@ -216,10 +216,7 @@ impl DemandScan {
         true
     }
     pub fn replaced_ir(&self, keys: &NameHashKeys, (name, library, end): (&[u8], usize, usize)) -> bool {
-        self.interest
-            .names
-            .find(name_confirm(keys, name), name.len())
-            .is_some_and(|slot| self.seen.replaced_ir(slot, library, end))
+        self.interest.slot(keys, name).is_some_and(|slot| self.seen.replaced_ir(slot, library, end))
     }
     pub fn catalog(&self) -> DemandCatalog {
         self.clone().into_catalog()
@@ -265,7 +262,7 @@ impl DemandScan {
         );
         debug_assert!(old.next().is_none());
         let count = names.slot_count();
-        scan.seen = Arc::new(FirstSeen::new(count));
+        scan.seen = Arc::new(History::new(count));
         scan.scanned.resize(group_limit(files, *scan.libraries.last().unwrap_or(&0)), false);
         let mut group = scan.restarted_with(scan.seen.clone());
         group.asked.clone_from(&group.libraries);
@@ -298,9 +295,8 @@ impl DemandScan {
         if !probe.seen.plugin_references().is_empty() {
             return never;
         }
-        let names = &self.interest.names;
-        let slot = |name: &[u8]| names.find(name_confirm(keys, name), name.len()).map(|slot| slot.0);
-        let mut shared = referrers.referenced_slots(names.slot_count(), slot);
+        let slot = |name: &[u8]| self.interest.slot(keys, name).map(|slot| slot.0);
+        let mut shared = referrers.referenced_slots(self.interest.names.slot_count(), slot);
         for requested in self.requested.iter().filter_map(|name| slot(name.as_bytes())) {
             shared[requested] = true;
         }
@@ -336,15 +332,17 @@ impl DemandScan {
             return;
         }
         let referrers = self.referrers.get_or_insert_with(|| Arc::new(Referrers::index(files, &[])));
-        let asked: Vec<_> =
-            libraries.iter().copied().filter(|(index, _)| self.libraries.binary_search(index).is_ok()).collect();
-        referrers.prepare(par, &asked);
-        let (_, focus) = bald_resolve_demand_state::focus(
-            par,
-            &self.seen,
-            &self.slots,
-            &vec![false; self.interest.names.slot_count()],
-        );
+        let slot = |name: &[u8]| self.interest.slot(keys, name).map(|slot| slot.0);
+        let shared = referrers.referenced_slots(self.interest.names.slot_count(), slot);
+        let asked: Vec<_> = libraries
+            .iter()
+            .filter_map(|&(index, dso)| {
+                let pos = self.libraries.binary_search(&index).ok()?;
+                Some((index, dso, self.slots[pos].as_slice()))
+            })
+            .collect();
+        referrers.prepare_referenced(par, &asked, &shared);
+        let (_, focus) = bald_resolve_demand_state::focus(par, &self.seen, &self.slots, &shared);
         self.focus = Some(Arc::new(focus));
     }
     /// Reuse `other`'s index of the same inputs' shared libraries.
@@ -417,7 +415,7 @@ impl DemandScan {
         Self {
             asked: libraries.as_ref().clone(),
             libraries,
-            seen: Arc::new(FirstSeen::new(interest.names.slot_count())),
+            seen: Arc::new(History::new(interest.names.slot_count())),
             interest,
             slots,
             scanned: vec![false; limit],
@@ -448,9 +446,9 @@ impl DemandScan {
         self.scanned.copy_from_slice(&demand.live[..limit]);
     }
     pub fn restarted(&self) -> Self {
-        self.restarted_with(Arc::new(FirstSeen::new(self.interest.names.slot_count())))
+        self.restarted_with(Arc::new(History::new(self.interest.names.slot_count())))
     }
-    fn restarted_with(&self, seen: Arc<FirstSeen>) -> Self {
+    fn restarted_with(&self, seen: Arc<History>) -> Self {
         Self {
             asked: self.asked.clone(),
             libraries: self.libraries.clone(),
@@ -745,7 +743,7 @@ impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
                     par,
                     &scan.seen,
                     (&referrers, &self.shared),
-                    |name| scan.interest.names.find(name_confirm(keys, name), name.len()).map(|slot| slot.0),
+                    |name| scan.interest.slot(keys, name).map(|slot| slot.0),
                     (library, boundary, referrers_until, original),
                     dso,
                     (slots, focus),
@@ -903,7 +901,7 @@ impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
         (library, dso): (usize, &SharedObject<'link>),
         name: &[u8],
     ) -> bool {
-        let slot = scan.interest.names.find(name_confirm(self.name_hash_keys, name), name.len());
+        let slot = scan.interest.slot(self.name_hash_keys, name);
         (dso.archive_mode.is_some() || !self.track_weak)
             && dso.definition(name).is_some()
             && slot.is_some_and(|slot| {
