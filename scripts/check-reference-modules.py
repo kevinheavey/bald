@@ -26,6 +26,40 @@ ROOT = Path(__file__).resolve().parents[1]
 VERIFICATION = ROOT / "verification"
 # It reads compiler output, which check-relr-proof.sh makes for it.
 NEEDS_OUTPUT = {"RelrValidateText"}
+COMMENT = re.compile(r"/-|--")
+NESTING = re.compile(r"/-|-/")
+
+
+def header_lines(path):
+    """Read only the Lean header. In particular, don't lex strings or prose in the body."""
+    depth = 0
+    with path.open(encoding="utf-8") as source:
+        for line in source:
+            # In block comments only the two nesting delimiters matter, even after --.
+            code = ""
+            pos = 0
+            while True:
+                marker = (NESTING if depth else COMMENT).search(line, pos)
+                if not marker:
+                    if not depth:
+                        code += line[pos:]
+                    break
+                if not depth:
+                    code += line[pos:marker.start()] + " "
+                    if marker[0] == "--":
+                        break
+                depth += 1 if marker[0] == "/-" else -1
+                pos = marker.end()
+            code = code.rstrip()
+            if not code or code.strip() in ("module", "prelude"):
+                continue
+            # A command ends the header. Keep split modifiers and same-line
+            # directives visible so targeting rejects ambiguous imports.
+            if not re.match(r"\s*(?:(?:public|private|meta)\b\s*)*(?:import\b|module\b|prelude\b|$)", code):
+                return
+            yield code, line.rstrip("\n")
+    if depth:
+        raise ValueError(f"unterminated header comment in {path.stem}")
 
 
 def plain_modules(affected=None):
@@ -33,14 +67,20 @@ def plain_modules(affected=None):
     imports = {}
     unsupported = set()
     for path in VERIFICATION.glob("*.lean"):
-        source = path.read_text()
-        imports[path.stem] = set(re.findall(r"^(?:public )?import (?:all )?(\S+)", source, re.M))
-        # A missed reverse edge could silently skip a dependent. Require the
-        # one-import-per-line convention used by compile-lean.py for targeting.
-        if affected is not None:
-            for line in re.findall(r"^[ \t]*(?:(?:public|private|meta)[ \t]+)*import\b.*", source, re.M):
-                if not re.fullmatch(r"import \w+(?:\.\w+)*[ \t]*(?:--.*)?", line):
-                    unsupported.add(path.stem)
+        used = imports[path.stem] = set()
+        for line, raw in header_lines(path):
+            if affected is None:
+                if match := re.match(r"(?:public )?import (?:all )?(\S+)", line):
+                    used.add(match[1])
+                continue
+            # Check the original spelling too: stripping a block comment
+            # must not invent a line that compile-lean.py would recognize.
+            match = re.fullmatch(r"(?:public )?import (?:all )?(\w+(?:\.\w+)*)", line)
+            if match and match[1] != "all":
+                used.add(match[1])
+                if re.fullmatch(r"import \w+(?:\.\w+)*[ \t]*(?:--.*)?", raw):
+                    continue
+            unsupported.add(path.stem)
     left_out = NEEDS_OUTPUT | {name for name, used in imports.items()
                                if any(m not in imports and m.split(".")[0] not in ("Init", "Lean", "Std") for m in used)}
     while more := {name for name, used in imports.items() if name not in left_out and used & left_out}:
