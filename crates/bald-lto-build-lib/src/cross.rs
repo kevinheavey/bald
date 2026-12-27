@@ -1,9 +1,22 @@
-//! Inspect foreign shared libraries without loading them into Cargo's build script.
+//! Inspect foreign shared libraries without loading them into the build process.
 //! Compiler::open checks the version, ABI and LLVM runtime identity on the target.
 use anyhow::{Context, Result, bail, ensure};
 use object::read::macho::{FatArch, FatArch32, FatArch64, MachOFatFile};
 use object::{Architecture, BinaryFormat, FileKind, Object, ObjectKind};
-use std::{ffi::CStr, path::Path};
+use std::{
+    ffi::{CStr, OsString},
+    path::Path,
+};
+
+/// Cargo tracks the target-specific variable even when the fallback wins.
+pub fn tool(name: &str, target: &str, track: impl FnOnce(&str)) -> Result<OsString> {
+    let scoped = format!("{name}_{}", target.replace('-', "_"));
+    track(&scoped);
+    std::env::var_os(&scoped)
+        .or_else(|| std::env::var_os(name))
+        .filter(|value| !value.is_empty())
+        .with_context(|| format!("set {scoped} or {name} for {target}"))
+}
 
 pub struct Target {
     format: BinaryFormat,
@@ -38,13 +51,21 @@ impl Target {
     }
 
     pub fn library(&self, path: &Path) -> Result<()> {
-        self.check(path, &[c"lto_get_version"]).with_context(|| format!("checking target libLTO {}", path.display()))
+        self.check(&std::fs::read(path)?, &[c"lto_get_version"])
+            .with_context(|| format!("checking target libLTO {}", path.display()))
+    }
+
+    pub fn runtime_hash(&self, path: &Path) -> Result<String> {
+        let bytes = std::fs::read(path).with_context(|| format!("reading target libLLVM {}", path.display()))?;
+        self.check(&bytes, &[c"LLVMContextCreate"])
+            .with_context(|| format!("checking target libLLVM {}", path.display()))?;
+        Ok(crate::bundle::digest(&bytes))
     }
 
     pub fn helper(&self, path: &Path) -> Result<()> {
         let mut names = vec![c"bald_lto_version", c"bald_lto_abi_version", c"bald_llvm_lookup_intrinsic"];
         names.extend_from_slice(crate::verify::REQUIRED);
-        self.check(path, &names).with_context(|| format!("checking target helper {}", path.display()))
+        self.check(&std::fs::read(path)?, &names).with_context(|| format!("checking target helper {}", path.display()))
     }
 
     fn slice<'a, A: FatArch>(&self, bytes: &'a [u8]) -> Result<&'a [u8]> {
@@ -57,15 +78,14 @@ impl Target {
         Ok(arch.data(bytes)?)
     }
 
-    fn check(&self, path: &Path, names: &[&CStr]) -> Result<()> {
-        let bytes = std::fs::read(path)?;
-        let kind = FileKind::parse(&*bytes)?;
+    fn check(&self, bytes: &[u8], names: &[&CStr]) -> Result<()> {
+        let kind = FileKind::parse(bytes)?;
         let data = if kind == FileKind::MachOFat32 {
-            self.slice::<FatArch32>(&bytes)?
+            self.slice::<FatArch32>(bytes)?
         } else if kind == FileKind::MachOFat64 {
-            self.slice::<FatArch64>(&bytes)?
+            self.slice::<FatArch64>(bytes)?
         } else {
-            bytes.as_slice()
+            bytes
         };
         let file = object::File::parse(data)?;
         ensure!(

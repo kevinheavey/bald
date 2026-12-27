@@ -29,6 +29,19 @@ impl Sdk<'_> {
     }
 }
 
+pub(crate) fn helper_name(cross_os: Option<&str>, major: Option<u32>) -> String {
+    let (prefix, suffix) = match cross_os {
+        None => (std::env::consts::DLL_PREFIX, std::env::consts::DLL_SUFFIX),
+        Some("windows") => ("", ".dll"),
+        Some("macos") => ("lib", ".dylib"),
+        Some(_) => ("lib", ".so"),
+    };
+    match major {
+        Some(major) => format!("{prefix}bald-lto-{major}{suffix}"),
+        None => format!("{prefix}bald-lto{suffix}"),
+    }
+}
+
 pub fn helper(options: &Options, verify: impl FnOnce(&Path, &str, &Path) -> Result<()>) -> Result<Built> {
     helper_for(options, None, verify)
 }
@@ -41,12 +54,6 @@ pub fn helper_for(
     verify: impl FnOnce(&Path, &str, &Path) -> Result<()>,
 ) -> Result<Built> {
     let os = cross_os.unwrap_or(std::env::consts::OS);
-    let (prefix, suffix) = match cross_os {
-        None => (std::env::consts::DLL_PREFIX, std::env::consts::DLL_SUFFIX),
-        Some("windows") => ("", ".dll"),
-        Some("macos") => ("lib", ".dylib"),
-        Some(_) => ("lib", ".so"),
-    };
     let sdk = Sdk(options);
     let version = sdk.config(&["--version"])?;
     let major: u32 =
@@ -55,11 +62,11 @@ pub fn helper_for(
         sdk.config(&["--shared-mode", "lto", "all-targets"])? == "shared",
         "the helper must share the LLVM runtime with libLTO; use a shared LLVM SDK"
     );
-    let name = format!("{prefix}bald-lto-{major}{suffix}");
+    let name = helper_name(cross_os, Some(major));
     let output = match &options.install_dir {
         Some(dir) => dir.join(&name),
         None => {
-            options.output.clone().unwrap_or_else(|| PathBuf::from(format!("target/ci-test/{prefix}bald-lto{suffix}")))
+            options.output.clone().unwrap_or_else(|| PathBuf::from("target/ci-test").join(helper_name(cross_os, None)))
         }
     };
     let output = std::path::absolute(output)?;

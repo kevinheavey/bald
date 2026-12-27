@@ -105,6 +105,32 @@ the matching Clang on the target's `PATH` or pass `--lto-library=PATH`.
 For the `bald-lto-built` tests under a Cargo target runner, set
 `BALD_TEST_LTO_LIBRARY` to the target's libLTO path.
 
+### Cross-compiling a standalone helper
+
+Run the host's `bald-lto-build` with the target triple of the machine that
+will run Bald. With the two SDK variables above, choose one of these outputs.
+
+```sh
+# Install a versioned helper beside the target linker.
+bald-lto-build --target aarch64-unknown-linux-gnu --install-dir staging/bin
+
+# Or add a helper to an offline release catalog.
+bald-lto-build --target aarch64-unknown-linux-gnu --bundle-dir release/lib/bald/lto-helpers
+```
+
+Use `--output PATH` for an exact filename. Explicit `--llvm-config` and
+`--cxx` paths override the target-specific and unqualified variables.
+Omitting `--target` or specifying the host triple keeps native verification.
+For a different triple, the CLI checks the target binaries without loading
+them, just as Cargo does.
+
+For a cross-built catalog, the CLI hashes the target SDK's shared libLLVM
+image. If discovery fails or the target loader uses a different file, pass
+`--runtime-image PATH` pointing to the exact libLLVM shared object, dylib
+or DLL that provides the LLVM runtime on the target. A libLTO wrapper or
+Windows import library won't work. The catalog contains only the helper
+and metadata. Test it with the intended target runtime before shipping.
+
 ## Warnings of cached ThinLTO modules
 
 A module that LLVM's ThinLTO cache answers for is not compiled, so it does not

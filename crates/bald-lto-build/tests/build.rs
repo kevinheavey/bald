@@ -127,6 +127,10 @@ fn failed_builds_and_verification_leave_the_installed_helper_untouched() {
     ] {
         let mut command = sdk.command();
         command.arg("--output").arg(&installed);
+        if variant == "wrong_version" {
+            // An explicit host triple must still run the native version check.
+            command.arg("--target").arg(target_lexicon::HOST.to_string());
+        }
         match variant {
             "static-sdk" => {
                 command.env("BALD_MOCK_SHARED", "static");
@@ -400,4 +404,103 @@ fn msys2_liblto_is_found_in_the_sdk_bin_directory() {
         bald_lto_build_lib::sdk::library(&sdk.config.clone().into_os_string()).unwrap(),
         library.canonicalize().unwrap()
     );
+}
+
+#[test]
+fn validates_target_and_runtime_options_before_building() {
+    for (args, expected) in [
+        (vec!["--target"], "requires a value"),
+        (vec!["--target=invalid-triple"], "invalid --target"),
+        (vec!["--target=wasm32-unknown-unknown"], "unsupported LLVM helper target"),
+        (vec!["--target=aarch64-apple-darwin", "--target=aarch64-apple-darwin"], "more than once"),
+        (vec!["--runtime-image=llvm", "--bundle-dir=dir"], "requires --target"),
+        (vec!["--runtime-image=llvm", "--target=aarch64-apple-darwin"], "--bundle-dir"),
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_bald-lto-build")).args(args).output().unwrap();
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success() && error.contains(expected), "{error}");
+    }
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn standalone_cross_build_installs_and_bundles_only_target_libraries() {
+    let sdk = Sdk::new();
+    let bin = sdk.config.parent().unwrap();
+    let lib = bin.parent().unwrap().join("lib");
+    let config = "LLVM_CONFIG_aarch64_unknown_linux_gnu";
+    let cxx = "CXX_aarch64_unknown_linux_gnu";
+    let cli = || {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_bald-lto-build"));
+        cmd.current_dir(sdk.dir.path())
+            .arg("--target=aarch64-unknown-linux-gnu")
+            .env("LLVM_CONFIG", "wrong-config")
+            .env("CXX", "wrong-compiler")
+            .env(config, &sdk.config)
+            .env(cxx, bin.join("clang++"))
+            .env("BALD_MOCK_HOST", "aarch64-unknown-linux-gnu")
+            .env("BALD_MOCK_LIBNAME", "libLLVM-23.so")
+            .env("BALD_MOCK_HELPER", &sdk.helper)
+            .env("BALD_MOCK_ARGS", &sdk.log);
+        cmd
+    };
+    let reject = |cmd: &mut Command, text: &str| {
+        let output = cmd.output().unwrap();
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success() && error.contains(text), "{error}");
+    };
+    reject(cli().env_remove(config).env_remove("LLVM_CONFIG"), "--llvm-config");
+    reject(cli().env_remove(cxx).env_remove("CXX"), "--cxx");
+
+    let host = std::fs::read(&sdk.helper).unwrap();
+    let mut foreign = host.clone();
+    foreign[18..20].copy_from_slice(&183_u16.to_le_bytes()); // EM_AARCH64
+    let library = lib.join("libLTO.so");
+    std::fs::write(&library, &host).unwrap();
+    reject(&mut cli(), "target libLTO");
+    std::fs::write(&library, &foreign).unwrap();
+    let exact = sdk.dir.path().join("exact");
+    std::fs::write(&exact, "previous").unwrap();
+    reject(cli().arg("--output").arg(&exact), "target helper");
+    assert_eq!(std::fs::read(&exact).unwrap(), b"previous");
+    std::fs::write(&sdk.helper, &foreign).unwrap();
+    success(cli().arg("--output").arg(&exact).output().unwrap());
+    assert_eq!(std::fs::read(&exact).unwrap(), foreign);
+    success(
+        cli()
+            .env(config, "bad")
+            .env(cxx, "bad")
+            .arg("--llvm-config")
+            .arg(&sdk.config)
+            .arg("--cxx")
+            .arg(bin.join("clang++"))
+            .args(["--install-dir", "installed"])
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(std::fs::read(sdk.dir.path().join("installed/libbald-lto-23.so")).unwrap(), foreign);
+    assert!(!std::fs::read_to_string(&sdk.log).unwrap().contains("-rpath"));
+
+    let catalog = sdk.dir.path().join("catalog");
+    let image = lib.join("libLLVM-23.so");
+    let bundle = || {
+        let mut cmd = cli();
+        cmd.arg("--bundle-dir").arg(&catalog);
+        cmd
+    };
+    reject(&mut bundle(), "--runtime-image");
+    std::fs::write(&image, &host).unwrap();
+    reject(&mut bundle(), "target libLLVM");
+    assert!(!catalog.join("helpers.json").exists());
+    std::fs::write(&image, &foreign).unwrap();
+    success(bundle().output().unwrap());
+    success(bundle().env("BALD_MOCK_LIBNAME", "missing.so").arg("--runtime-image").arg(&image).output().unwrap());
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(catalog.join("helpers.json")).unwrap()).unwrap();
+    let entries = manifest["helpers"].as_array().unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0]["llvm_version"], "LLVM version 23.1.0");
+    let path = catalog.join(entries[0]["helper"].as_str().unwrap());
+    assert!(path.ends_with("libbald-lto.so"));
+    assert_eq!(std::fs::read(path).unwrap(), foreign);
 }

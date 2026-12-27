@@ -141,8 +141,11 @@ or, outside a checkout, `cargo install --locked --git
 https://github.com/kevinheavey/bald bald-lto-build` and
 `bald-lto-build --llvm-config /usr/lib/llvm-18/bin/llvm-config --install-dir
 "$(dirname "$(command -v bald)")"`. The SDK must provide LLVM as a shared
-library. The helper is published only after it compiles and passes a load and
-version check.
+library. For native builds the helper must pass a load and version check
+before publication. To build for another machine, use
+[`--target` with a target SDK](../../clanker-docs/LTO.md#cross-compiling-a-standalone-helper).
+The CLI checks the foreign library format, architecture, byte order and
+exports. Bald checks the loaded helper and runtime on the target.
 
 ## Helper-only release packages
 

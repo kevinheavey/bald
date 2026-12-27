@@ -28,11 +28,7 @@ fn embed(out: &Path) -> Result<()> {
 
 #[cfg(feature = "lto")]
 fn cross_tool(name: &str, target: &str) -> Result<std::ffi::OsString> {
-    let scoped = format!("{name}_{}", target.replace('-', "_"));
-    println!("cargo:rerun-if-env-changed={scoped}");
-    let program = std::env::var_os(&scoped)
-        .or_else(|| std::env::var_os(name))
-        .with_context(|| format!("set {scoped} or {name} for {target}"))?;
+    let program = cross::tool(name, target, |key| println!("cargo:rerun-if-env-changed={key}"))?;
     if Path::new(&program).is_file() {
         println!("cargo:rerun-if-changed={}", Path::new(&program).display());
     }
