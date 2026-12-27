@@ -58,8 +58,10 @@ theorem input_extent {b f} (ok : readInfoAs 8 1 b = .ok f) {s} (sec : s ∈ f.se
     simp only [pure,Except.pure,Except.ok.injEq] at final
     subst f
     exact sec
-  split at more <;> try contradiction
-  split at more <;> try contradiction
+  split at more
+  case h_2 => cases more
+  split at more
+  case h_2 => cases more
   obtain ⟨_,_,more⟩ := bind_read more
   obtain ⟨_,_,final⟩ := bind_read more
   simp only [pure,Except.pure,Except.ok.injEq] at final
@@ -194,7 +196,8 @@ theorem parse_adjusted {reg arc gc opt j}
   rw [assembled.1] at eq
   subst parts
   dsimp only [selectParts,LinkResolve.winners,keptBy] at rest
-  split at rest <;> try contradiction
+  split at rest
+  case h_2 => cases rest
   obtain ⟨_,_,next⟩ := bind_read rest
   obtain ⟨_,_,extra⟩ := bind_read next
   obtain ⟨_,_,h⟩ := bind_read extra
@@ -271,7 +274,8 @@ theorem parsed_plan {reg arc gc opt j} (ok : parseWith reg arc gc opt .reference
     Plan reg arc opt gc j := by
   obtain ⟨⟨i,parts,absolute⟩,read,rest⟩ := bind_read ok
   dsimp only [selectParts,LinkResolve.winners] at rest
-  split at rest <;> try contradiction
+  split at rest
+  case h_2 => cases rest
   rename_i d entry
   obtain ⟨_,valid,next⟩ := bind_read rest
   obtain ⟨_,placed,extra⟩ := bind_read next

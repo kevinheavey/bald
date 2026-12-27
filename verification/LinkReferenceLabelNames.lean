@@ -75,12 +75,10 @@ theorem label_names {r : Request} {j : Job} (ok : prepare r = .ok j)
   · rcases List.mem_append.mp m with m | constant
     · obtain ⟨s,slot,label⟩ := List.mem_flatMap.mp m
       obtain ⟨raw,mem,eq⟩ := List.mem_filterMap.mp label
-      split at eq <;> try contradiction
-      cases eq
+      split at eq <;> cases eq
       exact (slot_names ok slot).2 _ mem
     obtain ⟨a,mem,eq⟩ := List.mem_filterMap.mp constant
-    split at eq <;> try contradiction
-    cases eq
+    split at eq <;> cases eq
     obtain ⟨_,_,parsed⟩ := prepared_inputs ok
     obtain ⟨_,_,_,_,_,file,row,_⟩ := ((parse_constants parsed a).mp mem).1
     obtain ⟨_,_,_,_,_,_,_,raw,_⟩ := (tables file).symbol row

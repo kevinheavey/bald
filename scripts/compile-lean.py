@@ -35,6 +35,9 @@ OPTIMIZED = {"CoreLinkSha"}
 
 
 OPTIONS = ["-DwarningAsError=true"]
+# Native builds already share the worker pool with Clang and the linker.
+# Avoid a second full pool of Lean threads in each compiler process.
+NATIVE_OPTIONS = [*OPTIONS, "-j1"]
 
 
 # Lean uses multiple threads itself. Let a longer path get CPU first when
@@ -43,7 +46,8 @@ NICE = shutil.which("nice") if sys.platform == "linux" else None
 
 
 def compile_module(name, out, native, background):
-    args = ["lean", *OPTIONS, "-o", out / f"{name}.olean"]
+    options = NATIVE_OPTIONS if native else OPTIONS
+    args = ["lean", *options, "-o", out / f"{name}.olean"]
     if background and NICE:
         args.insert(0, NICE)
     if native:
@@ -154,14 +158,15 @@ class Modules(Kept):
             self.sources[name] = source, found
         return found
 
-    def key(self, name):
+    def key(self, name, native):
         """None if the module, or one that it imports, can depend on something else."""
         if name not in self.keys:
             source, found = self.sources.pop(name) if name in self.sources else read_source(name)
-            others = [self.key(other) for other in sorted(found) if Path(f"{other}.lean").is_file()]
+            others = [self.key(other, native) for other in sorted(found) if Path(f"{other}.lean").is_file()]
+            options = NATIVE_OPTIONS if name in native else OPTIONS
             known = None not in others and not unknown(source)
             self.keys[name] = hashlib.sha256(b"\0".join(
-                [self.compiler, *map(str.encode, [*OPTIONS, name, *others]), source])).hexdigest() if known else None
+                [self.compiler, *map(str.encode, [*options, name, *others]), source])).hexdigest() if known else None
         return self.keys[name]
 
     def compile(self, name, out, native, key, background):
@@ -274,7 +279,7 @@ def build(modules, executables, dependencies=False, level=0):
             while (ready or sources) and len(running) < WORKERS:
                 if ready:
                     _, _, name = heappop(ready)
-                    key = compiled.key(name) if compiled.directory else None
+                    key = compiled.key(name, native) if compiled.directory else None
                     background = any(n and priority(n) > priority(name) for n in running.values())
                     task = pool.submit(compiled.compile, name, out, name in native, key, background)
                     running[task] = name
