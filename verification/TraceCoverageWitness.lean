@@ -84,34 +84,6 @@ def entryRow (c : Case) : Case.Trace := (c.view.start,12,[0,0],1,[0,3,8])
 def hasRow (c : Case) : Bool :=
   c.traces.any fun (a,p,t) => t.sorted && c.said a p t == [entryRow c]
 
-/-- The very same code in the control file has a sorted row. Assigning that
-file to the untraced input wrongly describes live code as synthetic. -/
-theorem mismatch :
-    ∃ c, FromBytes object framedImage c ∧ executable c = true ∧ c.Untraced ∧
-      bare c.view = false ∧ hasRow c = true ∧ ¬ Delivers Stage.traces c := by
-  have checked : reads object framedImage
-      (fun c => executable c && quiet c && !bare c.view && hasRow c) = true := by
-    conv =>
-      lhs; arg 0
-      delta reads ObjectFile.read ObjectFile.decode readSection
-      simp only [LinkEvaluate.tables_plain]
-    decide +kernel
-  obtain ⟨c,read,h⟩ := read_ok checked
-  simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
-  obtain ⟨⟨⟨runs,q⟩,header⟩,row⟩ := h
-  have inputs := (quiet_iff c).mp q
-  refine ⟨c,read,runs,inputs,header,row,?_⟩
-  have live := present read runs
-  simp only [executable, Bool.and_eq_true, beq_iff_eq] at runs
-  unfold hasRow at row
-  cases found : c.traces with
-  | none => rw [found] at row; contradiction
-  | some x =>
-    obtain ⟨a,p,t⟩ := x
-    simp only [found, Option.any_some, Bool.and_eq_true, beq_iff_eq] at row
-    exact unexpected inputs found row.2 live runs.1.1.1.2
-      (by rw [runs.1.1.2]; decide) (by simp [entryRow])
-
 /-- The control object itself has an allocated .sframe at index 4, and
 the matching output decodes to the row for the entry function. -/
 theorem framed :
@@ -133,5 +105,58 @@ theorem framed :
   obtain ⟨o,f,_,_,rfl⟩ := read
   change (∅ : Std.HashSet Nat).contains 4 = true at dropped
   simp at dropped
+
+-- The input section checks depend only on the object. The segment and
+-- mapped code checks, like the trace row, depend only on the opened file.
+private theorem swap_output {o o' : ObjectFile} {f f' : File}
+    (input : executable (sample o f) = true)
+    (output : executable (sample o' f') = true) :
+    executable (sample o f') = true := by
+  simp only [executable, Bool.and_eq_true, and_assoc] at input output ⊢
+  obtain ⟨_,_,index,name,code,size,bytes,_⟩ := input
+  obtain ⟨kind,segments,_,_,_,_,_,mapped⟩ := output
+  exact ⟨kind,segments,index,name,code,size,bytes,mapped⟩
+
+private theorem reads_of_sample {input output} {test : Case → Bool} {o : ObjectFile} {f : File}
+    (ho : ObjectFile.read "exit.o" input = .ok o)
+    (hf : File.open output (some (0,0)) = .ok f)
+    (ok : test (sample o f) = true) : reads input output test = true := by
+  unfold reads
+  rw [ho,hf]
+  exact ok
+
+/-- The very same code in the control file has a sorted row. Assigning that
+file to the untraced input wrongly describes live code as synthetic. -/
+theorem mismatch :
+    ∃ c, FromBytes object framedImage c ∧ executable c = true ∧ c.Untraced ∧
+      bare c.view = false ∧ hasRow c = true ∧ ¬ Delivers Stage.traces c := by
+  have checked : reads object framedImage
+      (fun c => executable c && quiet c && !bare c.view && hasRow c) = true := by
+    obtain ⟨_,⟨o,f,ho,_,rfl⟩,input,_,q,_⟩ := untraced
+    obtain ⟨_,⟨o',f',_,hf,rfl⟩,output,_,row⟩ := framed
+    have header : bare (sample o' f').view = false := by
+      apply Bool.eq_false_iff.mpr
+      intro h
+      unfold hasRow at row
+      rw [absent h] at row
+      exact Bool.false_ne_true row
+    apply reads_of_sample ho hf
+    simp only [Bool.and_eq_true, Bool.not_eq_true']
+    exact ⟨⟨⟨swap_output input output,(quiet_iff _).mpr q⟩,header⟩,row⟩
+  obtain ⟨c,read,h⟩ := read_ok checked
+  simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
+  obtain ⟨⟨⟨runs,q⟩,header⟩,row⟩ := h
+  have inputs := (quiet_iff c).mp q
+  refine ⟨c,read,runs,inputs,header,row,?_⟩
+  have live := present read runs
+  simp only [executable, Bool.and_eq_true, beq_iff_eq] at runs
+  unfold hasRow at row
+  cases found : c.traces with
+  | none => rw [found] at row; contradiction
+  | some x =>
+    obtain ⟨a,p,t⟩ := x
+    simp only [found, Option.any_some, Bool.and_eq_true, beq_iff_eq] at row
+    exact unexpected inputs found row.2 live runs.1.1.1.2
+      (by rw [runs.1.1.2]; decide) (by simp [entryRow])
 
 end TraceCoverage
