@@ -1919,6 +1919,8 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [DriverBinderResult.ordinary](../verification/aeneas/DriverBinderResult.lean) follows the successful GNU `WithoutGc` binder return through bounds, provides and installation. The shard proof connects the COMMON flag to the walk and gather. The normal trace still requires the successful constructor inputs, per-row provenance and the cross-extraction projections.
 
+[DriverAppliedWord.production](../verification/aeneas/DriverAppliedWord.lean) carries the placed ordinary GNU PC32 global through the resolver row and four stores. Readback assumes a compatible job trace. The proof takes the placement, assignment and resolver projections as inputs.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
