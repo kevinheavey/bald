@@ -1,135 +1,63 @@
-name: Validate direct profile support
+name: Direct C2 profile validation
 on:
   push:
     branches: [ci-direct-c2-profile]
 permissions:
   contents: read
 jobs:
-  check:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
+  compiler:
+    runs-on: windows-2025
+    timeout-minutes: 25
     env:
+      CARGO_BUILD_BUILD_DIR: D:/b
       CARGO_INCREMENTAL: '0'
       CARGO_PROFILE_DEV_DEBUG: '0'
-      CARGO_PROFILE_TEST_DEBUG: '0'
-      CARGO_PROFILE_RELEASE_DEBUG: '0'
-      LLVM_CONFIG: /usr/bin/llvm-config-18
-      CXX: /usr/bin/clang++-18
     steps:
       - uses: actions/checkout@v7
         with:
           ref: '295de79b190ed574e04d92e70857061322ade357'
           persist-credentials: false
-      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9
-        with:
-          enable-cache: false
-      - name: Stage candidate and record tree
+      - uses: ./.github/actions/pinned-windows
+      - name: Compare MSVC training metadata on generated fixtures
         shell: python
         run: |
-          import json, subprocess as sp
+          import re, tempfile, time, os, struct, subprocess as sp
           from pathlib import Path
-          p=Path("crates/bald-args-pe/src/lib.rs")
-          s=p.read_text(encoding='utf8') if p.exists() else ''
-          for a,b in json.loads("[[\"#[derive(Default)]\\npub struct PeArgs {\",\"#[derive(Clone, Copy, Debug, Eq, PartialEq)]\\npub enum MsvcProfile {\\n    Generate,\\n    Fast,\\n    Use,\\n    /// Native LINK handles legacy modes and advanced suboptions.\\n    LinkOnly,\\n}\\n\\n#[derive(Default)]\\npub struct PeArgs {\"],[\"    /// Microsoft LINK owns the profile database and final image together.\\n    pub msvc_profile: bool,\\n    pub msvc_pgd: bool,\",\"    pub msvc_profile: Option<MsvcProfile>,\\n    pub msvc_pgd: Option<PathBuf>,\"],[\"                self.msvc_profile = true;\",\"                self.msvc_profile = Some(MsvcProfile::LinkOnly);\"],[\"    pub fn check_msvc_backend(&self) -> Result<(), &'static str> {\\n        if self.msvc_pgd && !self.msvc_profile {\\n            return Err(\\\"/PGD requires profile-guided MSVC LTCG\\\");\\n        }\\n        if self.msvc_profile {\\n            if self.msvc_c2 || self.msvc_ltcg.is_none() {\\n                return Err(\\n                    \\\"profile-guided MSVC LTCG requires --msvc-ltcg=<absolute path to Microsoft LINK> for the final link\\\",\\n                );\\n            }\\n            if self.msvc_incremental_codegen {\\n                return Err(\\\"profile-guided MSVC LTCG is incompatible with /LTCG:INCREMENTAL\\\");\\n            }\\n        }\\n\",\"    pub fn profile_option(&mut self, key: &str, value: Option<&str>) {\\n        self.msvc_profile = Some(match (key, value, self.msvc_profile) {\\n            (\\\"genprofile\\\", None, None) => MsvcProfile::Generate,\\n            (\\\"fastgenprofile\\\", None, None) => MsvcProfile::Fast,\\n            (\\\"useprofile\\\", None, None) => MsvcProfile::Use,\\n            _ => MsvcProfile::LinkOnly,\\n        });\\n    }\\n\\n    pub fn check_msvc_backend(&mut self) -> Result<(), &'static str> {\\n        if self.msvc_pgd.is_some() && self.msvc_profile.is_none() {\\n            return Err(\\\"/PGD requires profile-guided MSVC LTCG\\\");\\n        }\\n        if let Some(profile) = self.msvc_profile {\\n            if self.msvc_incremental_codegen || self.msvc_ltcg_off {\\n                return Err(\\\"profile-guided MSVC LTCG is incompatible with /LTCG:INCREMENTAL and /LTCG:OFF\\\");\\n            }\\n            if self.msvc_ltcg.is_none() {\\n                if !cfg!(windows) || profile == MsvcProfile::LinkOnly {\\n                    return Err(\\\"this profile-guided MSVC LTCG mode requires --msvc-ltcg=<absolute path to Microsoft LINK>\\\");\\n                }\\n                if !self.lld_link || self.lld_mingw {\\n                    return Err(\\\"profile-guided MSVC LTCG requires the MSVC-style PE driver\\\");\\n                }\\n                self.msvc_c2 = true;\\n                if profile != MsvcProfile::Use {\\n                    self.directives.push(\\\"/defaultlib:pgort.lib\\\".into());\\n                }\\n            } else if self.msvc_c2 {\\n                return Err(\\\"profile-guided MSVC LTCG requires automatic C2 or Microsoft LINK\\\");\\n            }\\n        }\\n\"],[\"    pub fn ltcg_outputs\",\"    pub fn direct_profile(&self, image: &Path) -> Option<(u8, PathBuf)> {\\n        let code = match self.msvc_profile? {\\n            MsvcProfile::Generate => b'i',\\n            MsvcProfile::Fast => b'f',\\n            MsvcProfile::Use => b'o',\\n            MsvcProfile::LinkOnly => return None,\\n        };\\n        Some((code, self.msvc_pgd.clone().unwrap_or_else(|| image.with_extension(\\\"pgd\\\"))))\\n    }\\n\\n    pub fn ltcg_outputs\"],[\"                    return Err(\\\"this profile-guided MSVC LTCG mode requires --msvc-ltcg=<absolute path to Microsoft LINK>\\\");\",\"                    return Err(\\\"this profile-guided MSVC LTCG mode requires --msvc-ltcg=<absolute path to LINK>\\\");\"]]"):
-              if a is not None: assert s.count(a)==1, (p,a)
-              s=b if a is None else s.replace(a,b)
-          p.parent.mkdir(exist_ok=True,parents=True)
-          p.write_bytes(s.encode())
-          sp.run(['git','add',str(p)],check=True)
-          p=Path("crates/bald-args-pe-options/src/lld.rs")
-          s=p.read_text(encoding='utf8') if p.exists() else ''
-          for a,b in json.loads("[[\"\\\"genprofile\\\" | \\\"fastgenprofile\\\" | \\\"useprofile\\\" => pe.msvc_profile = true,\\n        \\\"pgd\\\" => {\\n            required()?;\\n            pe.msvc_pgd = true;\\n        }\",\"\\\"genprofile\\\" | \\\"fastgenprofile\\\" | \\\"useprofile\\\" => pe.profile_option(&lower, value),\\n        \\\"pgd\\\" => pe.msvc_pgd = Some(PathBuf::from(required()?)),\"]]"):
-              if a is not None: assert s.count(a)==1, (p,a)
-              s=b if a is None else s.replace(a,b)
-          p.parent.mkdir(exist_ok=True,parents=True)
-          p.write_bytes(s.encode())
-          sp.run(['git','add',str(p)],check=True)
-          p=Path("crates/bald-args-parser/src/lib.rs")
-          s=p.read_text(encoding='utf8') if p.exists() else ''
-          for a,b in json.loads("[[\"    state.pe.check_msvc_backend().map_err(anyhow::Error::msg)?;\\n\",\"\"],[\"    if state.pe.msvc_c2 && state.pe.msvc_ltcg.is_none() && state.pe.lld_link && !state.pe.lld_mingw {\",\"    state.pe.check_msvc_backend().map_err(anyhow::Error::msg)?;\\n    if state.pe.msvc_c2 && state.pe.msvc_ltcg.is_none() && state.pe.lld_link && !state.pe.lld_mingw {\"]]"):
-              if a is not None: assert s.count(a)==1, (p,a)
-              s=b if a is None else s.replace(a,b)
-          p.parent.mkdir(exist_ok=True,parents=True)
-          p.write_bytes(s.encode())
-          sp.run(['git','add',str(p)],check=True)
-          p=Path("crates/bald-native-runtime/src/lib.rs")
-          s=p.read_text(encoding='utf8') if p.exists() else ''
-          for a,b in json.loads("[[\"if parsed.pe.msvc_profile {\",\"if parsed.pe.msvc_profile.is_some() && parsed.pe.msvc_ltcg.is_some() {\"]]"):
-              if a is not None: assert s.count(a)==1, (p,a)
-              s=b if a is None else s.replace(a,b)
-          p.parent.mkdir(exist_ok=True,parents=True)
-          p.write_bytes(s.encode())
-          sp.run(['git','add',str(p)],check=True)
-          p=Path("crates/bald-args/tests/arguments/bald_driver_extensions.rs")
-          s=p.read_text(encoding='utf8') if p.exists() else ''
-          for a,b in json.loads("[[\"assert!(args.pe.msvc_profile && args.pe.msvc_pgd && !args.pe.msvc_c2);\",\"assert!(args.pe.msvc_profile.is_some() && args.pe.msvc_pgd.is_some() && !args.pe.msvc_c2);\"],[\"fn profile_guided_msvc_links_require_the_explicit_link_backend()\",\"fn profile_guided_msvc_links_select_only_capable_backends()\"],[\"        for flag in [\\\"/ltcg\\\", &direct] {\\n            assert!(crate::support::driver(\\\"lld-link\\\", [flag, mode, \\\"a.obj\\\"]).is_err());\\n        }\",\"        assert!(crate::support::driver(\\\"lld-link\\\", [direct.as_str(), mode, \\\"a.obj\\\"]).is_err());\\n        if !cfg!(windows) || mode.contains(':') {\\n            assert!(crate::support::driver(\\\"lld-link\\\", [\\\"/ltcg\\\", mode, \\\"a.obj\\\"]).is_err());\\n        }\"],[\"#[test]\\nfn profile_guided_msvc_links_select_only_capable_backends()\",\"#[cfg(windows)]\\n#[test]\\nfn automatic_msvc_profiles_require_fresh_codegen() {\\n    for (option, mode) in [(\\\"/GENPROFILE\\\", b'i'), (\\\"/fastgenprofile\\\", b'f'), (\\\"/USEPROFILE\\\", b'o')] {\\n        let args = parse(\\\"lld-link\\\", &[option, \\\"/PGD:Training Data.pgd\\\"]);\\n        assert_eq!(args.common.cache.as_deref(), Some(\\\"0\\\"));\\n        assert!(args.pe.msvc_c2);\\n        assert_eq!(args.pe.direct_profile(Path::new(\\\"demo.exe\\\")), Some((mode, \\\"Training Data.pgd\\\".into())));\\n        let plain = parse(\\\"lld-link\\\", &[\\\"/LTCG\\\", option]);\\n        assert_eq!(plain.pe.direct_profile(Path::new(\\\"demo.exe\\\")), Some((mode, \\\"demo.pgd\\\".into())));\\n    }\\n}\\n\\n#[test]\\nfn profile_guided_msvc_links_select_only_capable_backends()\"]]"):
-              if a is not None: assert s.count(a)==1, (p,a)
-              s=b if a is None else s.replace(a,b)
-          p.parent.mkdir(exist_ok=True,parents=True)
-          p.write_bytes(s.encode())
-          sp.run(['git','add',str(p)],check=True)
-          p=Path("crates/bald-pe-msvc-inputs/src/manifest.rs")
-          s=p.read_text(encoding='utf8') if p.exists() else ''
-          for a,b in json.loads("[[\"    pub fn root(&mut self, name: &[u8]) -> Result<()> {\",\"    /// BC26 profile mode and absolute database path. Older companions\\n    /// reject the unknown record instead of skipping instrumentation.\\n    pub fn profile(&mut self, mode: u8, path: &std::path::Path) -> Result<()> {\\n        let path = path.to_str().context(\\\"non-UTF-8 profile path\\\")?;\\n        self.symbol(b'Q', &[&[mode][..], path.as_bytes()].concat())\\n    }\\n\\n    pub fn root(&mut self, name: &[u8]) -> Result<()> {\"]]"):
-              if a is not None: assert s.count(a)==1, (p,a)
-              s=b if a is None else s.replace(a,b)
-          p.parent.mkdir(exist_ok=True,parents=True)
-          p.write_bytes(s.encode())
-          sp.run(['git','add',str(p)],check=True)
-          p=Path("crates/bald-c2-inputs/src/lib.rs")
-          s=p.read_text(encoding='utf8') if p.exists() else ''
-          for a,b in json.loads("[[\"    pub incremental: bool,\",\"    pub incremental: bool,\\n    pub profile: Option<(u8, String)>,\"],[\"            incremental,\\n            omit_types,\",\"            incremental,\\n            profile: None,\\n            omit_types,\"],[\"                b'D' | b'R' | b'W' | b'A' | b'I' | b'L' | b'T' | b'O' | b'B' | b'Z' => {\",\"                b'Q' if current && matches!(mode, Mode::Link | Mode::Status) && !incremental => {\\n                    let end = data.iter().position(|&b| b == 0).context(\\\"unterminated C2 profile path\\\")?;\\n                    ensure!(end > 1 && inputs.profile.is_none() && inputs.units.is_empty(), \\\"invalid C2 profile record\\\");\\n                    ensure!(matches!(data[0], b'i' | b'f' | b'o'), \\\"invalid C2 profile mode\\\");\\n                    inputs.profile = Some((data[0], std::str::from_utf8(&data[1..end])?.into()));\\n                    data = &data[end + 1..];\\n                }\\n                b'D' | b'R' | b'W' | b'A' | b'I' | b'L' | b'T' | b'O' | b'B' | b'Z' => {\"],[\"                    ensure!(end > 1 && inputs.profile.is_none() && inputs.units.is_empty(), \\\"invalid C2 profile record\\\");\",\"                    ensure!(end > 1 && inputs.profile.is_none() && inputs.units.is_empty(), \\\"invalid profile record\\\");\"]]"):
-              if a is not None: assert s.count(a)==1, (p,a)
-              s=b if a is None else s.replace(a,b)
-          p.parent.mkdir(exist_ok=True,parents=True)
-          p.write_bytes(s.encode())
-          sp.run(['git','add',str(p)],check=True)
-          p=Path("crates/bald-pe-driver-msvc/src/lib.rs")
-          s=p.read_text(encoding='utf8') if p.exists() else ''
-          for a,b in json.loads("[[\"        if !implicit_ltcg {\\n            return Ok(Prepared::default());\",\"        if !implicit_ltcg {\\n            ensure!(pe.msvc_profile.is_none(), \\\"profile-guided MSVC LTCG requires /GL inputs\\\");\\n            return Ok(Prepared::default());\"],[\"    let inlinees = if direct\\n        && link.is_none()\",\"    let inlinees = if direct\\n        && pe.msvc_profile.is_none()\\n        && link.is_none()\"],[\"            graph.automatic(!pe.no_default_libraries, omit_types);\",\"            graph.automatic(!pe.no_default_libraries, omit_types);\\n            if let Some((mode, database)) = pe.direct_profile(request.output()) {\\n                ensure!(machine == X64, \\\"direct MSVC profile-guided LTCG requires x64\\\");\\n                let path = std::path::absolute(&database)?;\\n                ensure!(path != std::path::absolute(request.output())?, \\\"profile database is also the output\\\");\\n                for input in paths.iter() {\\n                    ensure!(path != std::path::absolute(context.resolve(input))?, \\\"profile database is also an input\\\");\\n                }\\n                graph.profile(mode, &path)?;\\n            }\"],[\"    let generated = cached.or(generated);\",\"    let generated = cached.or(generated);\\n    ensure!(pe.msvc_profile.is_none() || generated.is_some(), \\\"profile-guided MSVC LTCG selected no /GL code\\\");\"]]"):
-              if a is not None: assert s.count(a)==1, (p,a)
-              s=b if a is None else s.replace(a,b)
-          p.parent.mkdir(exist_ok=True,parents=True)
-          p.write_bytes(s.encode())
-          sp.run(['git','add',str(p)],check=True)
-          p=Path("crates/bald-c2/src/windows/mod.rs")
-          s=p.read_text(encoding='utf8') if p.exists() else ''
-          for a,b in json.loads("[[\"mod loader;\",\"mod loader;\\nmod profile;\"],[\"    if job.fingerprint.lookup(resolver, &graph, job.gc, &selection)? {\",\"    if inputs.profile.is_none() && job.fingerprint.lookup(resolver, &graph, job.gc, &selection)? {\"],[\"    let args = [arg.as_ptr(), throwing.as_ptr()];\",\"    let mut args = vec![arg.as_ptr()];\\n    if graph.throwing_new {\\n        args.push(throwing.as_ptr());\\n    }\\n    let profile = profile::options(&dll, inputs.profile.as_ref())?;\\n    args.extend(profile.iter().map(|option| option.as_ptr()));\"],[\"call!(*generator,15,1+u32::from(graph.throwing_new)=>u32\",\"call!(*generator,15,args.len() as u32=>u32\"]]"):
-              if a is not None: assert s.count(a)==1, (p,a)
-              s=b if a is None else s.replace(a,b)
-          p.parent.mkdir(exist_ok=True,parents=True)
-          p.write_bytes(s.encode())
-          sp.run(['git','add',str(p)],check=True)
-          p=Path("crates/bald-c2/src/windows/profile.rs")
-          s=p.read_text(encoding='utf8') if p.exists() else ''
-          for a,b in json.loads("[[null,\"//! MSVC consumes the PGD path as the operand of -pgi or -pgo.\\nuse anyhow::{Context, Result, ensure};\\nuse bald_c2_toolset::verify::wide;\\nuse std::path::Path;\\n\\npub(super) fn options(dll: &Path, request: Option<&(u8, String)>) -> Result<Vec<Vec<u16>>> {\\n    let Some((mode, database)) = request else { return Ok(Vec::new()) };\\n    let path = Path::new(database);\\n    ensure!(path.is_absolute(), \\\"expected an absolute MSVC profile path\\\");\\n    if *mode == b'o' {\\n        ensure!(path.is_file(), \\\"missing MSVC profile database {}\\\", path.display());\\n        let tool = dll.with_file_name(\\\"pgomgr.exe\\\");\\n        let output = std::process::Command::new(&tool)\\n            .current_dir(path.parent().context(\\\"missing MSVC profile directory\\\")?)\\n            .arg(\\\"/merge\\\")\\n            .arg(path)\\n            .output()\\n            .with_context(|| format!(\\\"starting {}\\\", tool.display()))?;\\n        ensure!(\\n            output.status.success(),\\n            \\\"merging MSVC execution counts failed: {}{}\\\",\\n            String::from_utf8_lossy(&output.stdout),\\n            String::from_utf8_lossy(&output.stderr)\\n        );\\n        return Ok(vec![wide(format!(\\\"-pgo{database}\\\"))?]);\\n    }\\n    let mut options = vec![wide(format!(\\\"-pgi{database}\\\"))?];\\n    if *mode == b'i' {\\n        options.push(wide(\\\"-PogoSafeMode\\\")?);\\n    }\\n    Ok(options)\\n}\\n\"]]"):
-              if a is not None: assert s.count(a)==1, (p,a)
-              s=b if a is None else s.replace(a,b)
-          p.parent.mkdir(exist_ok=True,parents=True)
-          p.write_bytes(s.encode())
-          sp.run(['git','add',str(p)],check=True)
-          p=Path("crates/bald-c2-inputs/tests/profile.rs")
-          s=p.read_text(encoding='utf8') if p.exists() else ''
-          for a,b in json.loads("[[null,\"use bald_c2_inputs::Inputs;\\n\\n#[test]\\nfn profiles_are_typed_singleton_records_in_full_bc26_links() {\\n    let good = b\\\"BC26\\\\x64\\\\x86\\\\0\\\\0QiC:\\\\\\\\Training Data.pgd\\\\0!\\\";\\n    assert_eq!(Inputs::parse(good).unwrap().profile, Some((b'i', \\\"C:\\\\\\\\Training Data.pgd\\\".into())));\\n    for bad in [\\n        b\\\"BC25\\\\x64\\\\x86\\\\0\\\\0QiP\\\\0!\\\".as_slice(),\\n        b\\\"BC26\\\\x64\\\\x86\\\\0\\\\x02QiP\\\\0!\\\",\\n        b\\\"BC26\\\\x64\\\\x86\\\\0\\\\0QiP\\\\0QoP\\\\0!\\\",\\n        b\\\"BC26\\\\x64\\\\x86\\\\0\\\\0QxP\\\\0!\\\",\\n        b\\\"BC26\\\\x64\\\\x86\\\\0\\\\0Qf\\\\0!\\\",\\n        b\\\"BC26\\\\x64\\\\x86\\\\0\\\\0QoP!\\\",\\n    ] {\\n        assert!(Inputs::parse(bad).is_err());\\n    }\\n}\\n\"]]"):
-              if a is not None: assert s.count(a)==1, (p,a)
-              s=b if a is None else s.replace(a,b)
-          p.parent.mkdir(exist_ok=True,parents=True)
-          p.write_bytes(s.encode())
-          sp.run(['git','add',str(p)],check=True)
-          sp.run(['git','write-tree'],check=True)
-      - name: Check formatting and crate limits
-        run: |
-          rustc --version
-          git diff --cached --name-only -- '*.rs' | xargs rustfmt --edition 2024 --config skip_children=true
-          git diff --no-color
-          git add crates
-          scripts/check-integration-tree.sh
-          python3 scripts/check-crate-size.py
-      - name: Run focused tests
-        run: |
-          cargo test --quiet --locked -p bald-c2-inputs -p bald-args -p bald-pe --no-default-features --test arguments --test profile --test msvc_profile
-      - name: Run repository checks
-        run: |
-          llvm-config-18 --version
-          scripts/check-before-commit.sh --quick
-          scripts/check-integration-tree.sh
+          os.chdir(tempfile.mkdtemp())
+          def cmd(*args):
+              r=sp.run(args,text=True,errors='replace',stdout=sp.PIPE,stderr=sp.STDOUT)
+              print('tool',args,r.returncode,r.stdout[:500])
+              return r.stdout
+          def show(data,offset,n,tag):
+              for i in range(offset,offset+n,16):
+                  buf=data[i:i+16]
+                  print(tag,hex(i),buf.hex(' '), ''.join(chr(b) if 32<=b<127 else '.' for b in buf))
+          for mode,n in [('genprofile',1),('fastgenprofile',1),('genprofile',3),('genprofile',1)]:
+              os.chdir(tempfile.mkdtemp())
+              Path('train.c').write_text(''.join('__declspec(noinline) int fn%d(int n) {return n==%d?0:1;}'%(i,i+1) for i in range(n))+'int main(int argc,char**argv){return '+'+'.join('fn%d(argc)'%i for i in range(n))+';}')
+              cmd('cl','/nologo','/GL','/O2','/c','train.c')
+              print('fixture',mode,n,time.time())
+              cmd('link','/nologo','/ltcg','/'+mode,'/pgd:Training Data.pgd','/ltcgout:gold.iobj','/map','/debug:full','/opt:ref','/out:gold.exe','train.obj')
+              exe=Path('gold.exe').read_bytes()
+              pgd=Path("Training Data.pgd").read_bytes()
+              show(pgd,0,128,'db')
+              print('map',[l for l in Path('gold.map').read_text().splitlines() if 'Pogo' in l][:30])
+              pe=struct.unpack_from('<I',exe,60)[0]
+              def filepos(rva):
+                  for i in range(struct.unpack_from('<H',exe,pe+6)[0]):
+                      size,start,raw,off=struct.unpack_from('<IIII',exe,pe+264+i*40+8)
+                      if start<=rva<start+size: return rva-start+off
+              for l in Path('gold.map').read_text().splitlines():
+                  if not ('__PogoPGDInfo' in l or '__PogoBaseFilename' in l): continue
+                  off=filepos(int(l.split()[2],16)-0x140000000)
+                  print('symbol',l,off)
+                  show(exe,off,144,'meta')
+                  for i in range(0,64,4):
+                      buf=exe[off+i:off+i+4]
+                      if int.from_bytes(buf,'little')>512: print('in db',i,pgd.find(buf))
+              for enc in ['ascii','utf-16le']:
+                  idx=exe.find('Training Data'.encode(enc))
+                  if idx>=0: show(exe,idx-128,224,'path')
+              cmd('gold.exe')
+              for pgc in Path().glob('*.pgc'): show(pgc.read_bytes(),0,96,'counts')
+              cmd('pgomgr','/merge','Training Data.pgd')
