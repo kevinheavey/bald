@@ -1923,6 +1923,8 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [DriverDriveMember.intake](../verification/aeneas/DriverDriveMember.lean) supplies the direct member step from `append_member` and the first fresh x86-64 object header. The setup, implicit arguments, quote condition and loaded inputs remain separate obligations.
 
+[DriverBindTables](../verification/aeneas/DriverBindTables.lean) links stamped objects to initial COMDAT masks and live reference rows. [DriverNumberedOrigins.batch_twice](../verification/aeneas/DriverNumberedOrigins.lean) locates two surviving offers under keyless serial numbering. [DriverDiagnoseJoin.driver](../verification/aeneas/DriverDiagnoseJoin.lean) carries the reached resolution through the live required-symbol diagnostic. The proofs retain the row correspondence, scheduling and projection assumptions of their individual stages.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
