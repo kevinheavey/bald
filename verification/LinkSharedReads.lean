@@ -10,11 +10,21 @@ reach settle stagesOf readBundle Bundle from LinkReferenceStaticLink in LinkRefe
 
 noncomputable def reading : ResultOf (List Bundle × LinkFinish.Inputs) := ((src.files.mapM (readBundle (some j1.finish) true)).run {} : Snapshot _).run files
 noncomputable def known : LinkFinish.Inputs := match reading with | .ok x => x.2 | .error _ => {}
-theorem quiet : (known.stage j1.finish).idle = true := by decide +kernel
 noncomputable def bundles : List Bundle := match reading with | .ok x => x.1 | .error _ => []
-theorem reads : reading = .ok (bundles,known) := by kernel_rfl
-theorem staged : stagesOf true bundles = [.required [.object first,.object second]] := by kernel_rfl
-theorem noted : known.note j1.finish = .ok none := by kernel_rfl
+
+-- Check the four observations together so the kernel can share the reduction of reading.
+private theorem observations :
+    ((known.stage j1.finish).idle, reading, stagesOf true bundles, known.note j1.finish) =
+    (true, .ok (bundles,known), [.required [.object first,.object second]], .ok none) := by kernel_rfl
+
+theorem quiet : (known.stage j1.finish).idle = true :=
+  congrArg (·.1) observations
+theorem reads : reading = .ok (bundles,known) :=
+  congrArg (·.2.1) observations
+theorem staged : stagesOf true bundles = [.required [.object first,.object second]] :=
+  congrArg (·.2.2.1) observations
+theorem noted : known.note j1.finish = .ok none :=
+  congrArg (·.2.2.2) observations
 theorem sources : (j1.read : Snapshot _).run files = .ok (src,none) := by kernel_rfl
 theorem alright : j1.refuse Command.loaderSettings = .ok () := by kernel_rfl
 theorem gathers : (StaticLink.gathered src.files : Snapshot _).run files = .ok () := by kernel_rfl

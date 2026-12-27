@@ -731,11 +731,16 @@ private theorem Now.load {now : Due} {live ys : List Object} {e : Item} {queue m
     · have old : ¬Served live f.wait.demand := fun s => missing (s.mono grow)
       have turn := h.turns f (by simp [m]) old
       obtain ⟨_,_,_,_,_,flazy,foffer,fat⟩ := h.waits f (by simp [m])
+      rcases turn with later | ⟨same,later | ⟨here,turn⟩⟩
+      · exact .inl later
+      · exact .inr ⟨same,.inl later⟩
+      refine .inr ⟨same,.inr ⟨here,?_⟩⟩
       have order := first f m
       have differ : f.wait.provider ≠ e.wait.provider := fun e' => by
         obtain ⟨x,row,hit⟩ := foffer.answers
         exact missing ⟨e.wait.provider,by simp,x,e' ▸ row,hit⟩
-      have rows : f.due.unit = e.due.unit → f.due.visit = e.due.visit → f.due.row ≠ e.due.row := fun a b c => by
+      have rows : f.due.row ≠ e.due.row := fun c => by
+        have b := here.symm.trans visit.symm
         refine differ (same_place right flazy wlazy ?_)
         obtain ⟨f1,f2,f3⟩ := fat
         obtain ⟨e1,e2,e3⟩ := wat
@@ -746,7 +751,7 @@ private theorem Now.load {now : Due} {live ys : List Object} {e : Item} {queue m
         generalize t.place f.wait.provider = p at *
         generalize t.place e.wait.provider = q at *
         cases p; cases q; simp_all
-      unfold Due.Lt at order
+      simp [Due.Lt,unit,visit,← same,← here] at order
       dsimp only
       omega
     · obtain ⟨d,ask,hard,miss,⟨y,z,offer⟩,up,rfl⟩ := new f m

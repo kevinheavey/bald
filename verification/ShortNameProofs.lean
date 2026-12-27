@@ -477,7 +477,6 @@ theorem stands_has (h : Alone c β) {common : Nat × Nat → Option Name} (ad : 
 
 /-! ## The words of the GOT -/
 
-set_option maxHeartbeats 1000000 in
 /-- Things of two sorts by their place, size and sort. If the fold succeeds, no two of different sorts share memory. -/
 theorem fold_apart : ∀ {xs : List (Nat × Nat × Bool)} {v w : Nat},
     (xs.foldl (init := some (v,w)) fun (ends : Option (Nat × Nat)) (a,n,mine) => do
@@ -514,9 +513,8 @@ theorem fold_apart : ∀ {xs : List (Nat × Nat × Bool)} {v w : Nat},
             split at this <;> rename_i sort_ <;> simp only [sort_,ite_true,ite_false,Bool.false_eq_true] at this ⊢ <;> omega
         · intro q mem ne
           have := all q mem
-          have : q.2.2 = false := by cases e : q.2.2 <;> simp_all
-          simp only [this,Bool.false_eq_true,ite_false] at *
-          omega
+          rw [ite_eq_right (show q.2.2 ≠ true from ne.symm)] at this
+          exact Nat.le_trans (Nat.le_max_right _ _) this
       | false =>
         obtain ⟨all,rest⟩ := ih ok
         simp only [Bool.false_eq_true,ite_false] at low all
@@ -528,9 +526,8 @@ theorem fold_apart : ∀ {xs : List (Nat × Nat × Bool)} {v w : Nat},
             split at this <;> rename_i sort_ <;> simp only [sort_,ite_true,ite_false,Bool.false_eq_true] at this ⊢ <;> omega
         · intro q mem ne
           have := all q mem
-          have : q.2.2 = true := by cases e : q.2.2 <;> simp_all
-          simp only [this,ite_true] at *
-          omega
+          rw [ite_eq_left (Bool.eq_true_of_ne_false ne.symm)] at this
+          exact Nat.le_trans (Nat.le_max_right _ _) this
     · have : (guard ((if mine then w else v) ≤ a) : Option Unit) = none := by unfold guard; rw [ite_eq_right low]; rfl
       simp only [bind,Option.bind,this] at ok
       have none_ := stuck (ys := xs)
