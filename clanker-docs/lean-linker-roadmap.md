@@ -1939,6 +1939,8 @@ The GNU PC32 proofs cover [serial items](../verification/aeneas/DriverPcItems.le
 
 [DriverRefusalRows.reached](../verification/aeneas/DriverRefusalRowsGNU.lean) follows the renamed GNU caller from successful object reads to its RELA row. [DriverRefusalWeak.gnuPair](../verification/aeneas/DriverRefusalWeak.lean) tracks the missing spelling through the shard walk and settled diagnostic tables. Each keeps its own program and stage correspondence premises.
 
+[DriverPcCombinedHandoff](../verification/aeneas/DriverPcCombinedHandoff.lean) connects serial placement to the merge and COMMON return at `bb393`. [DriverPcMetadataJoin.through](../verification/aeneas/DriverPcMetadataJoin.lean) carries those placements through the metadata step to `bb607`. Both retain the normal-path and caller assumptions of the component proofs.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
