@@ -1897,6 +1897,8 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [DriverMapSettled](../verification/aeneas/DriverMapSettledResult.lean) relates fresh header sizing and the synchronous length change to the returned mapped image, assuming exclusive file access and the mapping contracts. [DriverProductionApplyTables](../verification/aeneas/DriverProductionApplyTablesPlaced.lean) preserves value and flag rows in the x86 section applier at a placed static copy job. The caller still supplies the fixed GNU snapshot and file alignment.
 
+[DriverBindOrigins](../verification/aeneas/DriverBindOrigins.lean) derives shared binding and strong rows from the stamped GNU inputs and reached walk. [DriverBindNumbering](../verification/aeneas/DriverBindNumberingFresh.lean) follows the serial keyless numbering path through ordered collection and name lookup. [DriverBindRegions](../verification/aeneas/DriverBindRegions.lean) carries that index through rebase to disjoint walk regions. These results retain the successful child calls, key and file ordering, and allocation bounds. The wrapping proof covers scalar numbering, excluding the bitmap rank operations.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
