@@ -25,7 +25,7 @@ use bald_riscv_encoding::{absolute_or_tls, padding_alignment};
 use bald_riscv_pcrel_pairs::collect_pcrel_rebases;
 use bald_script_sections::Sections;
 use rayon::prelude::*;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 fn relaxable(relas: &Relocations<'_>, i: usize) -> bool {
     relas.get(i + 1).is_some_and(|n| n.rtype() == R_RISCV_RELAX && n.r_offset == relas.at(i).r_offset)
 }
@@ -501,8 +501,11 @@ fn plan(par: &bald_par::Par, layout: RelaxLayout<'_, '_>) -> anyhow::Result<Dele
             // Code ICF folded runs as another file's copy, which decides
             // its own relaxations: keep every part those copies touch.
             for &shndx in layout.icf.get(file_idx).map_or(&[][..], Vec::as_slice) {
-                agree.veto(obj.relas_for(shndx)?);
+                agree.veto(layout.values[file_idx], obj.relas_for(shndx)?);
             }
+            // A different symbol plus an offset can still need the same LUI.
+            // A matching high immediate can veto deletion, never authorize a rebase.
+            agree.keep = agree.gp_lows.iter().filter(|(addr, _)| !agree.gp_ok(*addr)).map(|&(_, hi)| hi).collect();
             let mut out = Vec::new();
             for (section, relas) in &sections {
                 if let Some(deletions) = section.plan(relas, &agree)? {
@@ -522,15 +525,25 @@ fn plan(par: &bald_par::Par, layout: RelaxLayout<'_, '_>) -> anyhow::Result<Dele
 /// requires rewriting every low, or an access would read a dead register.
 #[derive(Default)]
 struct Agreement {
-    /// (all parts relaxable and in range, some HI20 seen).
-    gp_syms: FxHashMap<u32, (bool, bool)>,
+    /// (all parts eligible, some HI20 seen), by unrelaxed address to include aliases.
+    gp_syms: FxHashMap<u64, (bool, bool)>,
+    gp_lows: Vec<(u64, u32)>,
+    keep: FxHashSet<u32>,
     /// (all parts relaxable and in range, HI20 count, ADD count). A
     /// scheduler may interleave several symbols' high and add parts, so they
     /// are paired by symbol rather than assuming ADD is HI20+4.
     tls_syms: FxHashMap<u32, (bool, u32, u32)>,
 }
 
+fn high_part(addr: u64, addend: i64) -> u32 {
+    bald_riscv_encoding::patch_hi20(0, addr.wrapping_add_signed(addend) as i32 as i64)
+}
+
 impl Agreement {
+    fn gp_ok(&self, addr: u64) -> bool {
+        self.gp_syms.get(&addr) == Some(&(true, true))
+    }
+
     fn tally(&mut self, section: &Section<'_, '_, '_>, relas: &Relocations<'_>) {
         let layout = section.layout;
         let values = layout.values[section.file.index()];
@@ -542,9 +555,13 @@ impl Agreement {
             if gp.gp.is_some() && matches!(r.rtype(), R_RISCV_HI20 | R_RISCV_LO12_I | R_RISCV_LO12_S) {
                 let ok =
                     relaxable(relas, i) && section.movable(r.sym() as usize) && section.gp_reaches(r.sym(), r.r_addend);
-                let entry = self.gp_syms.entry(r.sym()).or_insert((true, false));
+                let addr = values[r.sym() as usize].resolved_value();
+                let entry = self.gp_syms.entry(addr).or_insert((true, false));
                 entry.0 &= ok;
                 entry.1 |= r.rtype() == R_RISCV_HI20;
+                if r.rtype() != R_RISCV_HI20 {
+                    self.gp_lows.push((addr, high_part(addr, r.r_addend)));
+                }
             }
             let ok = match r.rtype() {
                 // TLS local-exec: a `lui`, an `add tp`, and accesses. Within 2 KB
@@ -571,9 +588,13 @@ impl Agreement {
     /// Leave unrelaxed every symbol `relas` accesses through a high or low
     /// part: a folded section and its representative execute one copy, so
     /// their files must agree, and only "unrelaxed" is decided per file.
-    fn veto(&mut self, relas: &Relocations<'_>) {
+    fn veto(&mut self, values: &[SymbolValue], relas: &Relocations<'_>) {
         for r in relas.iter().filter(|r| absolute_or_tls(r.rtype())) {
-            self.gp_syms.insert(r.sym(), (false, true));
+            let addr = values[r.sym() as usize].resolved_value();
+            self.gp_syms.insert(addr, (false, true));
+            if matches!(r.rtype(), R_RISCV_LO12_I | R_RISCV_LO12_S) {
+                self.gp_lows.push((addr, high_part(addr, r.r_addend)));
+            }
             self.tls_syms.insert(r.sym(), (false, 0, 0));
         }
     }
@@ -798,8 +819,9 @@ impl Section<'_, '_, '_> {
             reachable
         };
         let tls_ok = |sym: u32| agree.tls_syms.get(&sym).is_some_and(|&(ok, hi, add)| ok && hi != 0 && hi == add);
-        let gp_ok = |sym: u32| agree.gp_syms.get(&sym) == Some(&(true, true));
         for (i, rela) in relas.iter().enumerate() {
+            let addr = || values[rela.sym() as usize].resolved_value();
+            let needed = || agree.keep.contains(&high_part(addr(), rela.r_addend));
             let off = rela.r_offset;
             let site = || u32::try_from(off).map_err(|_| anyhow!("{}: relaxation offset exceeds 32 bits", obj.name));
             // A following high part can consult the pair index before the low part is visited.
@@ -899,8 +921,8 @@ impl Section<'_, '_, '_> {
                 R_RISCV_TPREL_LO12_I | R_RISCV_TPREL_LO12_S if tls_ok(rela.sym()) => rebase.push((site()?, TP_REG)),
                 // An absolute `lui`/`%lo` pair whose symbol sits in the
                 // small-data window: the high part goes.
-                R_RISCV_HI20 if gp_ok(rela.sym()) => cuts.delete_instruction(site()?),
-                R_RISCV_LO12_I | R_RISCV_LO12_S if gp_ok(rela.sym()) => rebase.push((site()?, GP_REG)),
+                R_RISCV_HI20 if agree.gp_ok(addr()) && !needed() => cuts.delete_instruction(site()?),
+                R_RISCV_LO12_I | R_RISCV_LO12_S if agree.gp_ok(addr()) => rebase.push((site()?, GP_REG)),
                 R_RISCV_PCREL_HI20
                     if gp.gp.is_some()
                         && layout.pcrel_gp
