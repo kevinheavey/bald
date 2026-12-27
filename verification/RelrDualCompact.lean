@@ -52,7 +52,9 @@ theorem holes_length (xs : List α) (i : Nat) :
   | nil => rfl
   | cons x xs ih =>
     have h := ih (i+1)
-    cases hg : gone x <;> simp [holes, survivors, hg] at h ⊢ <;> omega
+    cases hg : gone x <;> simp [holes, survivors, hg] at h ⊢
+    · exact congrArg Nat.succ h
+    · rw [Nat.succ_add, h]
 
 private theorem keeps (xs : List α) (n : Nat) :
     survivors gone (xs.take n) ++ survivors gone (xs.drop n) = survivors gone xs := by
@@ -64,8 +66,7 @@ theorem balance (old coming : List α) :
   have h := congrArg List.length (keeps gone old (split gone old coming))
   rw [List.length_append] at h
   simp only [front, replacements, donors, List.length_append, List.length_reverse]
-  unfold split at *
-  omega
+  rw [Nat.add_comm coming.length, ← Nat.add_assoc, h, split]
 
 private theorem enough (old coming : List α) :
     (front gone old coming).length ≤
@@ -85,21 +86,34 @@ theorem hole_balance (old coming : List α) :
     min lost coming.length ≤ openSlots ∧
     (donors gone old coming).length = openSlots - min lost coming.length := by
   have total := holes_length gone old 0
-  have localSlots := holes_length gone (front gone old coming) 0
-  have h := balance gone old coming
-  rw [replacements, List.length_append] at h
-  have len : (front gone old coming).length = min (split gone old coming) old.length :=
-    by rw [front, List.length_take]
-  have empty (ge : old.length ≤ split gone old coming) : donors gone old coming = [] := by
-    simp [donors, List.drop_eq_nil_of_le ge, survivors]
   dsimp only
-  by_cases ge : old.length ≤ split gone old coming
-  · rw [empty ge, List.length_nil]
-    rw [empty ge, List.length_nil] at h
-    unfold split at *
-    omega
-  · unfold split at *
-    omega
+  refine ⟨?_, ?_⟩
+  · rw [← total, Nat.add_sub_cancel_left, split]
+  rw [Nat.add_comm] at total
+  rcases Nat.le_total old.length (split gone old coming) with ge | le
+  · -- The entire list is in front, so there are no donors.
+    have lost_le : (holes gone 0 old).length ≤ coming.length := by
+      rw [← total, split] at ge
+      exact Nat.le_of_add_le_add_left ge
+    have full : front gone old coming = old := List.take_of_length_le ge
+    have empty : donors gone old coming = [] := by
+      simp [donors, List.drop_eq_nil_of_le ge, survivors]
+    rw [full, empty, List.length_nil, Nat.min_eq_left lost_le, Nat.sub_self]
+    refine ⟨?_, Nat.le_refl _, rfl⟩
+    rw [split, ← total, Nat.add_sub_add_left, Nat.add_sub_of_le lost_le, Nat.add_zero]
+  · -- Every replacement fills a hole in the prefix.
+    have coming_le : coming.length ≤ (holes gone 0 old).length := by
+      rw [← total, split] at le
+      exact Nat.le_of_add_le_add_left le
+    have slots := holes_length gone (front gone old coming) 0
+    rw [Nat.add_comm, show (front gone old coming).length = split gone old coming by
+      rw [front, List.length_take, Nat.min_eq_left le]] at slots
+    have h := balance gone old coming
+    rw [replacements, List.length_append] at h
+    have fill := Nat.add_left_cancel (slots.trans h.symm)
+    rw [Nat.sub_eq_zero_of_le le, Nat.add_zero, Nat.min_eq_right coming_le, fill,
+      Nat.add_sub_cancel_left]
+    exact ⟨rfl, Nat.le_add_right _ _, rfl⟩
 
 private theorem scatter_exact (xs supply : List α) (i : Nat)
     (ok : xs.length ≤ (survivors gone xs).length + supply.length) :
@@ -125,30 +139,27 @@ private theorem scatter_exact (xs supply : List α) (i : Nat)
       rw [skip, List.length_cons] at ok
       cases supply with
       | nil =>
-        have h := holes_length gone xs i
-        simp only [List.length_nil] at ok
-        omega
+        have bound : (survivors gone xs).length ≤ xs.length := List.length_filter_le _ _
+        exact False.elim (Nat.not_succ_le_self _ (Nat.le_trans ok bound))
       | cons y ys =>
         rw [List.length_cons] at ok
-        obtain ⟨positions, values, perm⟩ := ih ys (i+1) (by omega)
+        obtain ⟨positions, values, perm⟩ := ih ys (i+1) (Nat.le_of_succ_le_succ ok)
         simp only [skip, dense, scatter, holes, hx, ite_true, List.map_cons, List.cons_append,
           positions, values, List.length_cons]
         refine ⟨?_, trivial, List.perm_cons_append_cons y perm⟩
-        rw [show i + (xs.length + 1) = i + 1 + xs.length by omega,
-          show (survivors gone xs).length + (ys.length + 1) - (xs.length+1) =
-            (survivors gone xs).length + ys.length - xs.length by omega]
+        rw [← Nat.add_assoc i, Nat.add_right_comm i xs.length 1,
+          ← Nat.add_assoc _ ys.length, Nat.add_sub_add_right]
     | false =>
       have stay : survivors gone (x :: xs) = x :: survivors gone xs := by simp [survivors, hx]
-      rw [stay, List.length_cons, List.length_cons] at ok
-      obtain ⟨positions, values, perm⟩ := ih supply (i+1) (by omega)
+      rw [stay, List.length_cons, List.length_cons, Nat.succ_add] at ok
+      obtain ⟨positions, values, perm⟩ := ih supply (i+1) (Nat.le_of_succ_le_succ ok)
       dsimp only
       rw [scatter.eq_def]
       simp only [stay, dense, holes, hx, Bool.false_eq_true, ite_false, List.cons_append,
         positions, values, List.length_cons]
       refine ⟨?_, trivial, .cons _ perm⟩
-      rw [show i + (xs.length + 1) = i + 1 + xs.length by omega,
-        show (survivors gone xs).length + 1 + supply.length - (xs.length+1) =
-          (survivors gone xs).length + supply.length - xs.length by omega]
+      rw [← Nat.add_assoc i, Nat.add_right_comm i xs.length 1,
+        Nat.add_right_comm _ 1 supply.length, Nat.add_sub_add_right]
 
 theorem sparse_exact (old coming : List α) :
     let n := split gone old coming
@@ -163,9 +174,9 @@ theorem sparse_exact (old coming : List α) :
       (split gone old coming - (front gone old coming).length) =
       List.range' old.length (split gone old coming - old.length) := by
     rw [front, List.length_take]
-    by_cases ge : old.length ≤ split gone old coming
+    rcases Nat.le_total old.length (split gone old coming) with ge | le
     · rw [Nat.min_eq_right ge]
-    · rw [Nat.min_eq_left (by omega), Nat.sub_self, Nat.sub_eq_zero_of_le (by omega)]
+    · rw [Nat.min_eq_left le, Nat.sub_self, Nat.sub_eq_zero_of_le le]
       rfl
   rw [fix] at positions
   have order : (compact gone old coming).Perm (survivors gone old ++ coming) := by
