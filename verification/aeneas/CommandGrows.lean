@@ -133,7 +133,7 @@ def valuing : List String :=
    "dynamic-linker","I","rpath-link","soname","sort-section","just-symbols","rpath","version-script","dynamic-list",
    "export-dynamic-symbol-list","export-dynamic-symbol","hash-style","pack-dyn-relocs","build-id","package-metadata",
    "sort-common","compress-debug-sections","wrap","exclude-libs","Map","icf","keep-unique","retain-symbols-file",
-   "version-exports-section","undefined-glob","trace-symbol","unique","dependency-file","plugin","plugin-opt",
+   "version-exports-section","undefined-glob","trace-symbol","unique","dependency-file","print-archive-stats","why-extract","plugin","plugin-opt",
    "hash-bucket-empty-fraction","thread-count","thread-count-initial","thread-count-middle","thread-count-final",
    "read-workers","spare-dynamic-tags","mllvm","lto","lto-O","lto-CGO","lto-partitions","lto-aa-pipeline","lto-newpm-passes",
    "lto-sample-profile","lto-cs-profile-file","cs-profile-path","lto-obj-path","lto-basic-block-sections",
