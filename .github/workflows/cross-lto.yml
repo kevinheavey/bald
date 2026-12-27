@@ -1,0 +1,93 @@
+name: Cross-compile the LLVM adapter
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['ci-cross-lto/**']
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    container: debian:trixie
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install the cross compiler and target runtime
+        run: |
+          dpkg --add-architecture arm64
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl git nodejs \
+            clang-19 g++-aarch64-linux-gnu qemu-user libllvm19:arm64 libstdc++6:arm64
+          curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - uses: actions/checkout@v7
+      - name: Stage ARM64 LLVM and run its llvm-config with QEMU
+        run: |
+          sdk="$RUNNER_TEMP/arm64"
+          mkdir -p "$sdk"
+          cd "$sdk"
+          apt-get download llvm-19:arm64 llvm-19-dev:arm64 llvm-19-linker-tools:arm64
+          for package in *.deb; do dpkg-deb -x "$package" .; done
+          ln -s /usr/lib/aarch64-linux-gnu usr/lib/aarch64-linux-gnu
+          printf '#!/bin/sh\nexec qemu-aarch64 "%s/usr/lib/llvm-19/bin/llvm-config" "$@"\n' "$sdk" > config
+          printf '#!/bin/sh\nexec clang++-19 --target=aarch64-linux-gnu "$@"\n' > compiler
+          chmod +x config compiler
+          {
+            echo "LLVM_CONFIG_aarch64_unknown_linux_gnu=$sdk/config"
+            echo "CXX_aarch64_unknown_linux_gnu=$sdk/compiler"
+            echo "BALD_TEST_LTO_LIBRARY=$sdk/usr/lib/llvm-19/lib/libLTO.so"
+          } >> "$GITHUB_ENV"
+      - name: Run the ARM64 helper and linker under QEMU
+        env:
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUNNER: qemu-aarch64
+        run: bash scripts/ci/test-cross-lto.sh linux-gnu clang-19
+
+  # The x64 Rust compiler runs under the OS's x64 emulation. The LLVM SDK,
+  # C++ compiler, resulting helper and test programs are all native ARM64.
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build with x64 Rust and run against ARM64 Homebrew LLVM
+        run: |
+          sdk=$(brew --prefix llvm@18)
+          export LLVM_CONFIG_aarch64_apple_darwin="$sdk/bin/llvm-config"
+          export CXX_aarch64_apple_darwin="$sdk/bin/clang++"
+          export BALD_TEST_LTO_LIBRARY="$sdk/lib/libLTO.dylib"
+          bash scripts/ci/test-cross-lto.sh apple-darwin "$sdk/bin/clang"
+
+  windows:
+    runs-on: windows-11-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: msys2/setup-msys2@ec48f7c5447b3140e2b088413ae3a55687bccb6e # v2
+        with:
+          msystem: CLANGARM64
+          update: true
+          cache: false
+          install: mingw-w64-clang-aarch64-clang mingw-w64-clang-aarch64-llvm
+      - name: Locate ARM64 LLVM
+        shell: msys2 {0}
+        run: |
+          prefix=$(cygpath -m /clangarm64)
+          echo "SDK_BIN=$prefix/bin" >> "$GITHUB_ENV"
+          echo "$prefix/bin" >> "$GITHUB_PATH"
+      - name: Build with x64 Rust and run against ARM64 MSYS2 LLVM
+        shell: bash
+        run: |
+          export LLVM_CONFIG_aarch64_pc_windows_msvc="$SDK_BIN/llvm-config.exe"
+          export CXX_aarch64_pc_windows_msvc="$SDK_BIN/clang++.exe"
+          export BALD_TEST_LTO_LIBRARY="$SDK_BIN/libLTO.dll"
+          bash scripts/ci/test-cross-lto.sh pc-windows-msvc "$SDK_BIN/clang.exe"
