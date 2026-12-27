@@ -78,7 +78,9 @@ pub(crate) fn apply(dst: &mut [u8], input: ApplyInput, err: &dyn Fn(&str) -> any
         // GNU ld discards the GOT8O/GOT16O/GOT32O addend before checking reach:
         // %a5 addresses the slot itself, even after a partial link.
         Op::GotOff => slot()? - got,
-        Op::TlsGd | Op::TlsLdm | Op::TlsIe => slot()? + a - got,
+        // GD, LDM and IE also address the slot itself. Only LDO and LE
+        // use the TLS addend to select data within the block.
+        Op::TlsGd | Op::TlsLdm | Op::TlsIe => slot()? - got,
         Op::PltOff => s + a - got,
         Op::TlsLdo => s + a - dtp,
         Op::TlsLe => s + a - tp,
