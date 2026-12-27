@@ -1921,6 +1921,8 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [DriverAppliedWord.production](../verification/aeneas/DriverAppliedWord.lean) carries the placed ordinary GNU PC32 global through the resolver row and four stores. Readback assumes a compatible job trace. The proof takes the placement, assignment and resolver projections as inputs.
 
+[DriverDriveMember.intake](../verification/aeneas/DriverDriveMember.lean) supplies the direct member step from `append_member` and the first fresh x86-64 object header. The setup, implicit arguments, quote condition and loaded inputs remain separate obligations.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
