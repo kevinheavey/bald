@@ -2487,3 +2487,20 @@ modules = { Straight = [], FirstPass = ["identity_reads", "enter_reads", "origin
 "core.sync.atomic.AtomicU64Align8U64.new" = "fun v => ok (v, id)"
 "core.sync.atomic.AtomicU64Align8U64.store" = "fun _ _ _ => ok ()"
 "ShardSymbols.prefetch" = "fun _ _ => ok ()"
+
+[elf-lto-diagnostics]
+roots = ["crate::check"]
+include = ["bald_resolve_types::Resolution", "bald_resolve_types::Global", "bald_input_types::ObjectFile", "bald_undefined_references::Locations", "bald_args_elf::Unresolved", "bald_args_elf::UndefAction"]
+arbitrary = true
+cases = "DriverQuietLtoCases"
+modules = { DriverQuietLtoCheck = ["emptyNames"] }
+
+[elf-lto-diagnostics.models]
+"alloc.string.String.as_bytes" = "arbitrary"
+"rustc_hash.FxHasher" = "arbitrary"
+"rustc_hash.FxHasher.Insts.CoreHashHasher.finish" = "arbitrary"
+"rustc_hash.FxHasher.Insts.CoreHashHasher.write" = "arbitrary"
+"rustc_hash.FxBuildHasher.Insts.CoreDefaultDefault.default" = "arbitrary"
+"rustc_hash.FxBuildHasher.Insts.CoreHashBuildHasherFxHasher.build_hasher" = "arbitrary"
+"hashbrown_1.table.HashTable" = "arbitrary"
+"anyhow.Error" = "arbitrary"
