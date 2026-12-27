@@ -9,12 +9,22 @@ set_option cbv.maxSteps 100000000
 reach objects odd unnamed framed wanting unsupported general from LinkReferenceSystem in LinkReference.System
 
 def st (r : ResultOf (ScriptSource.State × Option String)) : ScriptSource.State := match r with | .ok s => s.1 | .error _ => {}
-computed src : ScriptSource.State := st ((j1.read : Snapshot _).run files)
+-- Keep the directory strings in normal form for LinkSharedPlan. The kernel
+-- checks the complete state against the command, including both file flags.
+noncomputable def src : ScriptSource.State where
+  dirs := ["/usr/local/lib/x86_64-linux-gnu", "/lib/x86_64-linux-gnu", "/usr/lib/x86_64-linux-gnu",
+    "/usr/lib/x86_64-linux-gnu64", "/usr/local/lib64", "/lib64", "/usr/lib64", "/usr/local/lib", "/lib", "/usr/lib",
+    "/usr/x86_64-linux-gnu/lib64", "/usr/x86_64-linux-gnu/lib"]
+  inputs := #[.file "a.o" {static := true}, .file "b.o" {static := true}]
+
+private theorem read_src : (j1.read : Snapshot _).run files = .ok (src,none) := by kernel_rfl
+
+theorem src_is : st ((j1.read : Snapshot _).run files) = src := congrArg st read_src
 theorem objects_first : go (objects "a.o") files = .ok [first] := by rw [go_is]; kernel_rfl
 theorem objects_second : go (objects "b.o") files = .ok [second] := by rw [go_is]; kernel_rfl
 noncomputable def flag (i : Nat) : ScriptSource.Flags := (((ScriptSource.filesOf src.files)[i]?).map Prod.snd).getD {}
 theorem suits : ((System.suits j1 : Snapshot Bool).run files) = .ok false := by
-  have r0 : go j1.read files = .ok (src,none) := by rw [go_is]; kernel_rfl
+  have r0 : go j1.read files = .ok (src,none) := (go_is _ _).trans read_src
   have r1 : go (Disk.read "a.o") files = .ok first := by rw [go_is]; kernel_rfl
   have r2 : go (Disk.read "b.o") files = .ok second := by rw [go_is]; kernel_rfl
   have ps : ScriptSource.filesOf src.files = [("a.o",flag 0),("b.o",flag 1)] := by kernel_rfl
