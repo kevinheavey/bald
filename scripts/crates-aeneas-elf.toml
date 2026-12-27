@@ -2568,3 +2568,11 @@ opaque = ["crate::validate_gc_roots", "crate::format::validate"]
 arbitrary = true
 cases = "DriverPostPolicyCases"
 modules = { DriverPostPolicy = ["nonrelocatable", "validateFinal", "defaults"] }
+
+[layout-types]
+roots = ["crate::SymtabPlan::globals", "bald_layout_records::GlobalSymbols::new"]
+include = ["bald_layout_records::GlobalSymbols", "bald_layout_records::_::new", "bald_layout_records::_::local_count", "bald_layout_records::_::deref", "bald_elf_abi::Sym"]
+# Only the unobserved optional origins and their input IDs are abstract.
+arbitrary = true
+cases = "DriverGlobalsViewCases"
+modules = { DriverGlobalsView = ["construct", "globals"] }

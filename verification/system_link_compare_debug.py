@@ -458,9 +458,35 @@ def scan(check, where):
               if p not in headers and (text[0] <= p < text[1] or not any(a <= p < b for a, b in runs))]
     places += [(p, bit) for p, (row, at) in headers.items() for bit in (1 << n for n in range(8))
                if not harmless(data, row, at, bit)]
+    # GCC can start .comment with an empty string. Flipping that NUL
+    # prefixes the compiler ID. Linkers may add their own comments, and
+    # both input strings still occur as suffixes of the new string.
+    start, stop = span(data, ".comment")
+    if data[start] == 0:
+        end = data.index(0, start+1, stop)
+        require(end > start+1, data[start:stop])
+        prefixed = where/"prefixed"
+        prefixed.write_bytes(flipped(data, start))
+        check(prefixed, argv)
+        # The same extra byte after the ID leaves a substring but loses
+        # the suffix. Also aim the single-bit damage at the ID itself.
+        check.damaged(data[:start]+data[start+1:end]+b"\x01"+data[end:], argv, wrong=".comment lacks a string")
+        places = [(start+1 if p == start else p, bit) for p, bit in places]
     missed = check.missed(where/"app", [(p, flipped(data, *p), "") for p in places], argv)
     require(not missed, missed)
     require(len(places) > 1500, len(places))
+
+    # Exercise real suffix sharing even when GCC emits no leading NUL.
+    obj = assembled(where, "suffix", """
+.section .comment,"MS",@progbits,1
+.asciz "long-tail", "tail"
+.section .note.GNU-stack,"",@progbits
+""")
+    args = [*argv, "-O2", obj]
+    merged = link(check, "lld", where/"merged", *args)
+    comments = merged[slice(*span(merged, ".comment"))].split(b"\0")
+    require(b"long-tail" in comments and b"tail" not in comments, comments)
+    check(where/"merged", args, check.style("lld"))
 
 
 def separate(check, where, cc):
