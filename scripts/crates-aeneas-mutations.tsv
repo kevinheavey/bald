@@ -330,3 +330,5 @@ ReportKind	resolve-walk	src/region.rs	let kind = bald_args_diagnostics::ResolveE
 ReportPlaces	resolve-walk	src/region.rs	self.places.push(DefinedTwice { previous, file, symbol });	self.places.push(DefinedTwice { previous, file, symbol: file });	some [1,0,1,1,2]	some [1,0,1,1,1]	DriverReportExtract	strict_gnu
 ReportOrdinary	resolve-walk	src/lib.rs	previous.is_abs() && symbol.is_abs()	(previous.is_abs() == symbol.is_abs())	some [1,0,1,1,2]	some []	DriverReportExtract	distinct
 ReportRight	resolve-walk	src/region.rs	|| just_section(obj, symbol)	|| just_section(obj, symbol) && lld_duplicates	some []	some [1,0,1,1,2]	DriverReportExtractGuards	gnu_push
+EagerMixedRank	input-origin	src/lib.rs	Self { rank, ..self }	Self { rank: rank ^ self.rank, ..self }	some 1024	some 1031	DriverEagerOrigin	rank_exact
+EagerLostNative	input-origin	src/lib.rs	archive_name_len | (self.archive_name_len & 0x8000_0000)	archive_name_len	some 2147483657	some 9	DriverEagerOrigin	archive_exact

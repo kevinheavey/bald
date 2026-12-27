@@ -1883,6 +1883,18 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [DriverReadJoin](../verification/aeneas/DriverReadJoin.lean) derives ordered GNU reads from the reference interpretation and carries the same parsed files through origin stamping, indexed RELA lookup and live traversal. [The snapshots](../verification/aeneas/DriverReadJoinSnapshots.lean) cover success, missing and duplicate cases. The caller still supplies the ordinary input restrictions, validation, storage and matching live mask.
 
+[IncrementalElfJoined](../verification/aeneas/IncrementalElfJoined.lean) connects the strict detector, promotion scan, no-GC inventory and ordinary direct PC32 buffers for one command. [The live example](../verification/aeneas/IncrementalElfJoinedCases.lean) checks two retained calls through a forwarding jump. [IncrementalElfApply](../verification/aeneas/IncrementalElfApply.lean) derives ordered put traces from the freed-room and plain-section MIR paths, including early errors. The byte plan, external state, inventory and writer contracts remain conditional. These results do not prove persistent OS writes.
+
+[DriverProductionRetry](../verification/aeneas/DriverProductionRetry.lean) derives first-round termination for an ordinary scriptless static GNU PC32 route under the scan, GOT and absent RELR conditions. The joined result uses low allocated sections and no unwind header. The caller projections and returned address remain assumptions.
+
+[DriverEagerOrigin](../verification/aeneas/DriverEagerOrigin.lean) checks the archive-length and rank setters. [The direct bridge](../verification/aeneas/DriverEagerOriginDirect.lean) relates a fresh eager parser result to a zero archive length and the indexed rank, preserving the native bit and extraction order. The MIR projection checks both arithmetic modes. Successful parser, key and storage conditions remain premises.
+
+[DriverMapExtract](../verification/aeneas/DriverMapExtract.lean) checks fresh map offsets, preparation and the branch to mapping. [DriverMapReturn](../verification/aeneas/DriverMapReturn.lean) follows normal returns for unprepared, unsplit, non-streaming Linux output of 1–65535 bytes. The proof assumes stable exclusive mapping of the newly extended empty file, successful metadata allocation and the stated library and threshold contracts.
+
+[DriverPrepareLoaded](../verification/DriverPrepareLoaded.lean) follows direct objects through the production cutoff and the prepare_loaded call. [DriverEagerPopulation](../verification/DriverEagerPopulation.lean) preserves file order and indices under the aligned eager selector and report contracts. [DriverIndexedBodies](../verification/aeneas/DriverIndexedBodies.lean) derives the eager keep loop and sequential collection through the returned index vectors. The projections assume normal completion of library calls and exclude lazy resolution and parallel collection.
+
+[IncrementalElfWritten](../verification/aeneas/IncrementalElfWrittenStep.lean) joins the plain-section puts and forwarding jump to one published logical queue and the retained PC32 observations. [The live case](../verification/aeneas/IncrementalElfWrittenCases.lean) covers two callers and a moved body. It requires the saved revision, layout, manifest, room and delivery projections. Physical persistence remains open.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
