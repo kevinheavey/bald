@@ -558,12 +558,7 @@ pub fn parse_options<'arg>(
     if let Some(option) = foreign.filter(|_| state.optimization.args.emulation.is_some()) {
         bail!("unknown argument: {option} (not an option of ELF links, which -m selects)");
     }
-    if state.pe.msvc_ltcg.is_some() && state.pe.msvc_ltcg_off {
-        bail!("/LTCG:OFF requires the automatic MSVC per-object compiler");
-    }
-    if state.pe.msvc_ltcg.is_some() && (!state.pe.lld_link || state.pe.lld_mingw) {
-        bail!("MSVC LTCG requires the MSVC-style PE driver");
-    }
+    state.pe.check_msvc_backend().map_err(anyhow::Error::msg)?;
     if matches!(driver, Driver::Coff | Driver::Mingw) && !state.pe.timestamp_explicit {
         state.pe.timestamp = bald_args_pe_gnu::source_date_epoch().map_err(anyhow::Error::msg)?;
     }

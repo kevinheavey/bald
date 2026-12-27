@@ -43,11 +43,11 @@ pub fn handle(
     }
     let required =
         || -> Result<&str> { value.filter(|s| !s.is_empty()).ok_or_else(|| msg(format!("{arg} requires a value"))) };
-    let no_value = || -> Result<()> {
+    let switch = || -> Result<bool> {
         if value.is_some() {
             return Err(msg(format!("unexpected value for {arg}")));
         }
-        Ok(())
+        Ok(true)
     };
     // `/FLAG` or `/FLAG:NO`, as lld-link's boolean options take them.
     let flag = || -> Result<bool> {
@@ -85,12 +85,9 @@ pub fn handle(
                 Some(_) => bail!("{arg}: expected /DRIVER, /DRIVER:WDM or /DRIVER:UPONLY"),
             }
         }
-        "release" => {
-            no_value()?;
-            pe.release = true;
-        }
+        "release" => pe.release = switch()?,
         "brepro" => {
-            no_value()?;
+            switch()?;
             pe.repro = true;
             pe.timestamp = 0;
             pe.timestamp_explicit = true;
@@ -148,14 +145,8 @@ pub fn handle(
         },
         // Only the final file is an input to the link and its cache key.
         "order" => state.common.orders.coff.symbols(value.unwrap_or_default()),
-        "noimplib" => {
-            no_value()?;
-            pe.no_implib = true;
-        }
-        "time" => {
-            no_value()?;
-            state.common.args.stats = true;
-        }
+        "noimplib" => pe.no_implib = switch()?,
+        "time" => state.common.args.stats = switch()?,
         "threads" => {
             let text = value.unwrap_or("");
             // lld-link reads the count into a 32-bit unsigned.
@@ -165,7 +156,7 @@ pub fn handle(
             }
         }
         "start-lib" => {
-            no_value()?;
+            switch()?;
             if pending.in_lib {
                 return Err(msg(format!("nested {arg}")));
             }
@@ -173,7 +164,7 @@ pub fn handle(
             state.input.groups.set_coff_lazy::<true>();
         }
         "end-lib" => {
-            no_value()?;
+            switch()?;
             if !pending.in_lib {
                 return Err(msg(format!("stray {arg}")));
             }
@@ -199,10 +190,7 @@ pub fn handle(
             }
         }
         "pdbstripped" => state.pe.pdb_stripped = Some(required()?.into()),
-        "nodbgdirmerge" => {
-            no_value()?;
-            pe.no_dbg_dir_merge = true;
-        }
+        "nodbgdirmerge" => pe.no_dbg_dir_merge = switch()?,
         "exclude-symbols" => {
             pe.excluded_symbols.extend(required()?.split(',').filter(|name| !name.is_empty()).map(str::to_owned))
         }
@@ -254,9 +242,11 @@ pub fn handle(
             let path = required()?;
             pe.section_layout = Some(PathBuf::from(path.strip_prefix('@').unwrap_or(path)));
         }
-        "print-search-paths" => {
-            no_value()?;
-            pe.print_search_paths = true;
+        "print-search-paths" => pe.print_search_paths = switch()?,
+        "genprofile" | "fastgenprofile" | "useprofile" => pe.msvc_profile = true,
+        "pgd" => {
+            required()?;
+            pe.msvc_pgd = true;
         }
         "ltcgout" => pe.msvc_ltcg_out = Some(PathBuf::from(required()?)),
         "ltcg" => pe.set_ltcg(value_lower.as_deref()).map_err(msg)?,
@@ -270,7 +260,7 @@ pub fn handle(
         "lto-pgo-warn-mismatch" => {
             let disabled = value_lower.as_deref() == Some("no");
             if !disabled {
-                no_value()?;
+                switch()?;
             }
             let options = &mut state.common.args.llvm_options;
             options.retain(|option| option != "-no-pgo-warn-mismatch");
@@ -289,11 +279,11 @@ pub fn handle(
             diagnostics.warn(format_args!("{arg}: is allowed only on EC targets"));
         }
         "inferasanlibs" => {
-            no_value()?;
+            switch()?;
             pe.directives.push("/inferasanlibs".into());
         }
         "link" => {
-            no_value()?;
+            switch()?;
             diagnostics.warn(format_args!("ignoring /link, did you pass it multiple times?"));
         }
         _ if bald_args_pe_compat::ignored(&lower, value) => {}

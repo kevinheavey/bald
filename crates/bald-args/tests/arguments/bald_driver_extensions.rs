@@ -250,3 +250,23 @@ fn msvc_ltcg_selects_direct_codegen_and_disables_relink_cache() {
         assert!(crate::support::driver("lld-link", flags.into_iter().chain(["a.obj"])).is_err());
     }
 }
+
+#[test]
+fn profile_guided_msvc_links_require_the_explicit_link_backend() {
+    let tool = std::env::current_dir().unwrap().join("link.exe");
+    let backend = format!("--msvc-ltcg={}", tool.display());
+    let direct = format!("--msvc-c2={}", tool.display());
+    for mode in
+        ["/GENPROFILE", "/FastGenProfile:pgd=Data.PGD", "/useprofile", "/LTCG:PGI", "/ltcg:pgoptimize", "/ltcg:pgu"]
+    {
+        let args = parse("lld-link", &[mode, &backend, "/PGD:Data.PGD"]);
+        assert!(args.pe.msvc_profile && args.pe.msvc_pgd && !args.pe.msvc_c2);
+        assert_eq!(args.common.cache.as_deref(), Some("0"));
+        for flag in ["/ltcg", &direct] {
+            assert!(crate::support::driver("lld-link", [flag, mode, "a.obj"]).is_err());
+        }
+    }
+    for bad in ["/ltcg:incremental", "/ltcg:off", "/pgd:"] {
+        assert!(crate::support::driver("lld-link", [backend.as_str(), bad, "/genprofile", "a.obj"]).is_err());
+    }
+}

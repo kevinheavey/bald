@@ -274,6 +274,7 @@ pub struct MachoArgs {
     pub export_dynamic: bool,
     /// `--deduplicate-strings` / `--no-deduplicate-strings`, when given.
     pub deduplicate_strings: Option<bool>,
+    pub tail_merge_strings: bool,
     /// Keep Objective-C literal namespaces separate rather than merge into __cstring.
     pub separate_cstring_literals: bool,
     /// `-image_base` / `-seg1addr`: the preferred load address.

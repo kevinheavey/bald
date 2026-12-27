@@ -259,7 +259,6 @@ fn negated_refused_options_keep_the_last_request() {
         (&["-objc_relative_method_lists", "-no_objc_relative_method_lists"], None),
         (&["-no_objc_relative_method_lists", "-objc_relative_method_lists"], Some("-objc_relative_method_lists")),
         (&["--tail-merge-strings", "--no-tail-merge-strings"], None),
-        (&["--tail-merge-strings", "-no_objc_category_merging"], Some("--tail-merge-strings")),
         (&["--no-tail-merge-strings"], None),
     ] {
         let state = claim_all(args).unwrap();

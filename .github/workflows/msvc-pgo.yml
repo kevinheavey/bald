@@ -1,0 +1,57 @@
+name: MSVC profile-guided LTCG
+on:
+  workflow_dispatch:
+  push:
+    branches: [link-profile-and-strings]
+  pull_request:
+    paths:
+      - '.github/workflows/msvc-pgo.yml'
+      - 'crates/bald-native-route/**'
+      - 'crates/bald-args-pe*/**'
+      - 'crates/bald-pe/tests/msvc_profile.rs'
+
+permissions:
+  contents: read
+
+jobs:
+  profile:
+    runs-on: windows-2025
+    timeout-minutes: 35
+    env:
+      CARGO_BUILD_BUILD_DIR: D:/b
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/pinned-windows
+      - run: cargo build --locked -p bald-pe --no-default-features
+      - name: Train and optimize a GL object with the explicit LINK backend
+        shell: pwsh
+        run: |
+          $bald = Resolve-Path target/debug/bald-pe.exe
+          $link = (Get-Command link.exe).Source
+          Set-Location $env:RUNNER_TEMP
+          @'
+          __declspec(noinline) int branch(int n) { return n == 1 ? 0 : 1; }
+          int main(int argc, char **argv) { return branch(argc); }
+          '@ | Set-Content -Encoding ascii main.c
+          cl /nologo /GL /O2 /c main.c
+          if ($LASTEXITCODE) { throw 'compile failed' }
+          foreach ($mode in 'GENPROFILE','FASTGENPROFILE') {
+            New-Item -ItemType Directory $mode | Out-Null
+            Push-Location $mode
+            $flags = @('--flavor','lld-link',"--msvc-ltcg=$link",'/nologo','/LTCG',
+                       '/PGD:Training Data.pgd','/OUT:app.exe','..\main.obj')
+            & $bald @flags "/$mode"
+            if ($LASTEXITCODE -or !(Test-Path 'Training Data.pgd')) { throw 'no training database' }
+            .\app.exe
+            if ($LASTEXITCODE -or !(Get-ChildItem *.pgc)) { throw 'no execution counts' }
+            & $bald @flags /USEPROFILE
+            if ($LASTEXITCODE) { throw 'profile use failed' }
+            .\app.exe
+            if ($LASTEXITCODE) { throw 'optimized executable failed' }
+            .\app.exe reverse
+            if ($LASTEXITCODE -ne 1) { throw 'optimized executable lost its cold branch' }
+            Pop-Location
+          }
+          exit 0

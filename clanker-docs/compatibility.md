@@ -643,6 +643,11 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   `--bp-compression-sort` applies to remaining code or data. Linker script
   boundaries and fixed sections such as `.init` still constrain placement.
   Combining a section pattern with `--call-graph-ordering-file` is an error.
+- A startup profile permits in-place edits when the section sizes, symbol
+  identities and other layout inputs remain stable. Editing a section used
+  for compression requires new placement. For example, a code change can
+  still patch a link with `--bp-compression-sort=data`. Changing the profile
+  itself invalidates the layout, even when the path stays the same.
 
 - ICF keeps 32-bit ARM functions apart when their `.ARM.exidx` entries differ
   or name an `.ARM.extab` record, as it does for `.eh_frame` and LSDAs
@@ -1717,11 +1722,17 @@ prefix and takes three bytes when replaced by a NOP.
   default call-graph sorting for the remaining atoms. Requesting both
   explicitly is an error. `--print-symbol-order`
   lists the symbols it placed and `--verbose-bp-section-orderer` reports
-  section counts. Incremental links recompute the order because a changed
-  input can affect the placement of unchanged functions.
-- `-objc_category_merging`, `-objc_relative_method_lists` and
-  `--tail-merge-strings` are refused only if a later `-no_`/`--no-` form
-  does not undo them.
+  section counts. An unchanged link can reuse the image. A fixed-size
+  edit can patch it when the profile, symbols and layout stay valid and
+  compression ordering does not use the changed bytes. Changes to the
+  profile or a compression input require a fresh layout.
+- `--tail-merge-strings` shares aligned suffixes of live NUL-terminated
+  strings within their output section. Symbols and references into the
+  suffix keep their byte offsets. The last tail-merge switch wins.
+  `--no-deduplicate-strings` disables sharing. Tail merging requires
+  a full link.
+- `-objc_category_merging` and `-objc_relative_method_lists` are refused
+  only if a later `-no_` form does not undo them.
 - The last `-sectalign` for a section wins, as in ld64.lld, but never lowers
   the section below its inputs' own alignment (ld64.lld then misaligns them).
 - `-upward_library`, `-upward-l`, `-upward_framework` write

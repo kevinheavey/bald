@@ -1217,8 +1217,6 @@ fn no_op_options_are_byte_identical_and_unsupported_ones_fail() {
         &["-interposable"][..],
         &["-multi_module"],
         &["-objc_category_merging"],
-        &["--tail-merge-strings"],
-        &["--no-tail-merge-strings", "--tail-merge-strings"],
         &["-no_objc_relative_method_lists", "-objc_relative_method_lists"],
         &["--check-category-conflicts"],
         &["-save-temps"],

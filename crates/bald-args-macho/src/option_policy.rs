@@ -13,7 +13,6 @@ pub fn unsupported(name: &str) -> Option<(&'static str, &'static str)> {
         "dead-strip-duplicates" => {
             ("--dead-strip-duplicates", "duplicate definitions are rejected before dead stripping")
         }
-        "tail-merge-strings" => ("--tail-merge-strings", "C strings are not tail merged"),
         "no-deduplicate-symbol-strings" => ("-no-deduplicate-symbol-strings", "symbol-table strings are always shared"),
         "codegen-data-generate-path" => ("--codegen-data-generate-path", "no codegen data is generated"),
         _ => return None,
@@ -22,10 +21,9 @@ pub fn unsupported(name: &str) -> Option<(&'static str, &'static str)> {
 
 /// Refused options that ld64.lld pairs with a negation, the last of each
 /// pair winning: each with its negation.
-const NEGATABLE: [(&str, &str); 3] = [
+const NEGATABLE: [(&str, &str); 2] = [
     ("-objc_category_merging", "-no_objc_category_merging"),
     ("-objc_relative_method_lists", "-no_objc_relative_method_lists"),
-    ("--tail-merge-strings", "--no-tail-merge-strings"),
 ];
 
 /// Which negatable refused options are left on by the last of their pair:

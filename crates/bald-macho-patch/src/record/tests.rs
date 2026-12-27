@@ -49,6 +49,7 @@ fn stable_snapshots_keep_linked_bytes_when_the_original_path_is_rewritten() {
         let parsed = bald_macho_input::parse_bytes(input.to_str().unwrap().into(), &original).unwrap();
         let expected = structure(&parsed);
         let source = PatchSource {
+            order_inputs: Vec::new(),
             objects: vec![parsed],
             placements: MachoPlacements::new([]),
             folds: Default::default(),

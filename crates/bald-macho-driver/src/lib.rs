@@ -169,9 +169,9 @@ fn link_inner<'scope, 'link: 'scope>(
             bald_patch_ledger::Ledger::of(Some(cache)).settle(tried.elapsed(), patched);
         }
     };
-    // Both fast paths skip reports and cannot repartition unchanged
-    // atoms when another atom changes.
-    let full_link = macho_args.balanced_order.enabled()
+    let order = &macho_args.balanced_order;
+    let full_link = order.verbose
+        || macho_args.tail_merge_strings
         || lto.save_temps
         || lto.debug_pass_manager
         || macho_args.object_path_lto.is_some()
@@ -299,6 +299,7 @@ fn link_inner<'scope, 'link: 'scope>(
                 let patched = if let Some(why) = diagnostics_change(&changes, macho_args) {
                     Err(bald_relink_reason::Decline::proof(why))
                 } else if incremental
+                    && !order.enabled()
                     && !macho_args.objc_stubs_small
                     && macho_args.byte_policies_fit_snapshot()
                     && map_file.is_none()
