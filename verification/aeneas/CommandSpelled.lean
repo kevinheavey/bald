@@ -162,11 +162,6 @@ theorem covered {raw ws : List String} (h : Spelled raw ws) : Covered ws := by
   | joined _ _ _ _ _ ih => exact ih
   | dashed _ _ _ ih => exact ih
 
-local macro "in_dash " n:term : tactic => `(tactic| exact read_dash (n := $n) _ _ rfl (by decide +kernel)
-  (by decide +kernel) (by decide +kernel) rfl (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel))
-local macro "in_long " n:term : tactic => `(tactic| exact read_long (n := $n) _ _ rfl (by decide +kernel)
-  (by decide +kernel) (by decide +kernel) rfl (by decide +kernel) (by decide +kernel))
-
 /-- The reference finds this long option behind one dash too. -/
 def alike (n : String) : Bool := cut n = (n,none) && !(n.length < 2) && !n.startsWith "-" && !attaches n && !misread.contains n &&
   !n.toList.contains '=' &&
@@ -310,6 +305,22 @@ theorem read_pair {s : State} {d w x : String} (row : dashes.lookup d = some w) 
     obtain ⟨same,_,two⟩ := flips_alike n k
     exact (read_twin same (two value)).symm
 
+-- A single table check supplies the premises common to both spellings.
+private theorem read_joined {s : State} {w : String} (n x : String) (rest : List String)
+    (h : '=' ∉ n.toList ∧ ¬ n.length < 2 ∧ optionalValue.contains n = false ∧
+      (valued n).isSome = true ∧ cut n = (n,none))
+    (spell : w = "--" ++ n ∨ w = "-" ++ n ∧ n.startsWith "-" = false ∧ attaches n = false ∧ misread.contains n = false) :
+    parse s ((w ++ "=" ++ x)::rest) = parse s (w::x::rest) := by
+  obtain ⟨plain,size,v,k,whole⟩ := h
+  obtain ⟨f,read⟩ := Option.isSome_iff_exists.mp k
+  rcases spell with rfl | ⟨rfl,first,free⟩
+  · exact read_long _ _ rfl plain size v read (long_two n) whole
+  · have one := long_one size first (congrArg Prod.fst whole) free (by simp [read])
+    exact read_dash _ _ rfl plain size v read one whole first free
+
+local macro "in_dash " n:term : tactic => `(tactic| exact read_joined $n _ _ (by decide +kernel) (.inr ⟨rfl, by decide +kernel⟩))
+local macro "in_long " n:term : tactic => `(tactic| exact read_joined $n _ _ (by decide +kernel) (.inl rfl))
+
 theorem read_plugged (s : State) (x : String) (rest : List String) :
     parse s (("-plugin" ++ "=" ++ x)::rest) = parse s ("-plugin"::x::rest) := by
   in_dash "plugin"
@@ -321,7 +332,7 @@ theorem read_running {d : String} (named : d ∈ ["--just-symbols","-just-symbol
   rotate_left
   · refine Eq.trans ?_ ((read_runpath (d := "-just-symbols") rfl s x rest).trans (read_runpath rfl s x rest).symm)
     in_dash "just-symbols"
-  exact read_long (n := "just-symbols") _ _ rfl (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl (by decide +kernel) (by decide +kernel)
+  in_long "just-symbols"
 
 set_option maxHeartbeats 1000000 in
 /-- The reference reads both lines alike. -/
@@ -443,14 +454,17 @@ theorem same_line {raw ws : List String} (h : Spelled raw ws) : ∀ s, parse s r
         (none_ (by rw [← String.length_toList,letters]; rfl) some_) b k h c full
     simp only [CommandTables.letters,List.mem_cons,List.not_mem_nil,or_false] at a
     obtain rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl := a
-    all_goals first
-      | (cases o; done)
-      | exact at_once "output" 'o' rfl (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
-      | exact at_once "I" 'I' rfl (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
-      | exact at_once "library-path" 'L' rfl (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
-      | exact at_once "library" 'l' rfl (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
-      | exact at_once "entry" 'e' rfl (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
-      | exact at_once "undefined" 'u' rfl (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
+    · exact at_once "library-path" 'L' rfl (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
+    · exact at_once "library" 'l' rfl (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
+    · exact at_once "entry" 'e' rfl (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
+    · exact at_once "undefined" 'u' rfl (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
+    · cases o
+    · cases o
+    · exact at_once "I" 'I' rfl (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
+    · exact at_once "output" 'o' rfl (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
+    · cases o
+    · cases o
+    · cases o
   | @tight w o x raw _ m look some_ _ other full _ ih =>
     intro s
     obtain ⟨n,read⟩ := read_named (lookup_mem look)
@@ -925,7 +939,9 @@ theorem of_spell : ∀ {raw ws : List String}, spell raw = some ws → Spelled r
       · obtain ⟨⟨n,v⟩,split_,rfl⟩ := Option.map_eq_some_iff.mp h
         exact of_parts split_ .nil
 
-local macro "spelled" : tactic => `(tactic| exact (Option.isSome_iff_exists.mp (by decide +kernel)).imp fun _ => of_spell)
+private theorem spelled_of_some {raw : List String} (h : (spell raw).isSome = true) :
+    ∃ words, Spelled raw words :=
+  (Option.isSome_iff_exists.mp h).imp fun _ => of_spell
 
 /-- What Clang 18 runs on Ubuntu for `clang -static main.o`. -/
 def clang : List String :=
@@ -937,9 +953,6 @@ def clang : List String :=
    "-lgcc_eh","-lc","--end-group","/usr/bin/../lib/gcc/x86_64-linux-gnu/13/crtend.o",
    "/lib/x86_64-linux-gnu/crtn.o"]
 
-/-- The theorems cover it. -/
-theorem clang_spelled : ∃ words, Spelled clang words := by spelled
-
 /-- What the same Clang runs for `clang main.o`: a PIE that uses shared libraries. -/
 def clang_pie : List String :=
   ["-z","relro","--hash-style=gnu","--build-id","--eh-frame-hdr","-m","elf_x86_64","-pie","-dynamic-linker",
@@ -949,8 +962,6 @@ def clang_pie : List String :=
    "-L/usr/lib/x86_64-linux-gnu","-L/usr/lib/../lib64","-L/lib","-L/usr/lib","main.o","-lgcc","--as-needed",
    "-lgcc_s","--no-as-needed","-lc","-lgcc","--as-needed","-lgcc_s","--no-as-needed",
    "/usr/bin/../lib/gcc/x86_64-linux-gnu/13/crtendS.o","/lib/x86_64-linux-gnu/crtn.o"]
-
-theorem clang_pie_spelled : ∃ words, Spelled clang_pie words := by spelled
 
 /-- What GCC 13 runs on Ubuntu for `gcc main.o`. -/
 def gcc_pie : List String :=
@@ -968,8 +979,6 @@ def gcc_pie : List String :=
    "--pop-state","-lc","-lgcc","--push-state","--as-needed","-lgcc_s","--pop-state",
    "/usr/lib/gcc/x86_64-linux-gnu/13/crtendS.o","/usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu/crtn.o"]
 
-theorem gcc_pie_spelled : ∃ words, Spelled gcc_pie words := by spelled
-
 /-- What it runs for `gcc -static main.o`. -/
 def gcc : List String :=
   ["-plugin","/usr/libexec/gcc/x86_64-linux-gnu/13/liblto_plugin.so",
@@ -983,8 +992,6 @@ def gcc : List String :=
    "-L/lib/x86_64-linux-gnu","-L/lib/../lib","-L/usr/lib/x86_64-linux-gnu","-L/usr/lib/../lib",
    "-L/usr/lib/gcc/x86_64-linux-gnu/13/../../..","main.o","--start-group","-lgcc","-lgcc_eh","-lc","--end-group",
    "/usr/lib/gcc/x86_64-linux-gnu/13/crtend.o","/usr/lib/gcc/x86_64-linux-gnu/13/../../../x86_64-linux-gnu/crtn.o"]
-
-theorem gcc_spelled : ∃ words, Spelled gcc words := by spelled
 
 /-- What it runs for `rustc main.rs`, with shorter paths and three of the libraries of `std`. -/
 def rust_debug : List String :=
@@ -1001,10 +1008,39 @@ def rust_debug : List String :=
    "-lrt","-lpthread","-lm","-ldl","-lc","--eh-frame-hdr","-z","noexecstack","--gc-sections","-z","relro","-z",
    "now","/usr/bin/../lib/gcc/x86_64-linux-gnu/13/crtendS.o","/lib/x86_64-linux-gnu/crtn.o"]
 
-theorem rust_debug_spelled : ∃ words, Spelled rust_debug words := by spelled
+-- Check complete invocations together so the kernel can share reductions for common words.
+-- Clang and rustc share search paths. GCC uses a different set.
+private theorem clang_rust_checks :
+    (spell clang).isSome = true ∧
+    (spell clang_pie).isSome = true ∧
+    (spell rust_debug).isSome = true ∧
+    (spell (rust_debug ++ ["-O1","--strip-debug"])).isSome = true := by decide +kernel
+
+/-- The theorems cover it. -/
+theorem clang_spelled : ∃ words, Spelled clang words :=
+  spelled_of_some clang_rust_checks.1
+
+theorem clang_pie_spelled : ∃ words, Spelled clang_pie words :=
+  spelled_of_some clang_rust_checks.2.1
+
+theorem rust_debug_spelled : ∃ words, Spelled rust_debug words :=
+  spelled_of_some clang_rust_checks.2.2.1
 
 /-- `rustc -O` adds these after the libraries. -/
-theorem rust_release_spelled : ∃ words, Spelled (rust_debug ++ ["-O1","--strip-debug"]) words := by spelled
+theorem rust_release_spelled : ∃ words, Spelled (rust_debug ++ ["-O1","--strip-debug"]) words :=
+  spelled_of_some clang_rust_checks.2.2.2
+
+private theorem gcc_checks :
+    (spell gcc_pie).isSome = true ∧
+    (spell gcc).isSome = true := by decide +kernel
+
+theorem gcc_pie_spelled : ∃ words, Spelled gcc_pie words :=
+  spelled_of_some gcc_checks.1
+
+theorem gcc_spelled : ∃ words, Spelled gcc words :=
+  spelled_of_some gcc_checks.2
+
+local macro "spelled" : tactic => `(tactic| exact spelled_of_some (by decide +kernel))
 
 theorem last_spelled : ∃ words, Spelled ["-bbinary","a.o","--"] words := by spelled
 
