@@ -283,6 +283,9 @@ pub fn apply<const BE: bool>(dst: &mut [u8], mut input: ApplyInput, err: &dyn Fn
             }
             store::<BE>(&mut dst[off..], field, new);
         }
+        // For an undefined weak, LLD uses the aligned place without the
+        // addend. Thumb PC8 cannot encode the usual -4 PC bias in the result.
+        R_ARM_THM_PC8 if input.lld && input.undef_weak => put(dst, 0),
         // Thumb ADR and LDR (literal): S + A - Align(P, 4).
         R_ARM_THM_PC8 | R_ARM_THM_PC12 | R_ARM_THM_ALU_PREL_11_0 => {
             let v = i64::from((s + a - (p & !3)) as i32);
