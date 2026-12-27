@@ -115,17 +115,12 @@ fn run(
             );
         }
     };
-    let target = frontend.or(if parsed.macho.ld64_syntax {
-        Some(InputFormat::Macho)
-    } else if parsed.pe.lld_link || parsed.driver.is_pe() {
-        Some(InputFormat::Coff)
-    } else {
-        named_gnu_driver.then_some(InputFormat::Elf)
-    });
+    let target = frontend.or_else(|| route::driver_target(&parsed, named_gnu_driver));
     let input_remap = parsed.elf.optimization.input_remap();
-    let detected = route::detect(par, &parsed, &parsed.common.inputs, input_remap.as_deref(), target.is_none());
-    let coff = matches!(detected.0, Detection::Recognized(InputFormat::Coff));
-    let foreign_object = coff || matches!(detected.0, Detection::Recognized(InputFormat::Macho));
+    let (detection, elf) =
+        route::detect_with_hints(par, &parsed, &parsed.common.inputs, input_remap.as_deref(), target.is_none());
+    let coff = matches!(detection, Detection::Recognized(InputFormat::Coff));
+    let foreign_object = coff || matches!(detection, Detection::Recognized(InputFormat::Macho));
     if let Some(name) = parsed.detected_image(target.is_none() && coff) {
         parsed.common.output = name.into();
     }
@@ -133,7 +128,7 @@ fn run(
     if !llvm_elf_driver && (matches!(target, Some(InputFormat::Coff | InputFormat::Macho)) || foreign_object) {
         parsed.elf.linking.ld_lld = false;
     }
-    if target.is_none() && matches!(detected.0, Detection::Recognized(InputFormat::Wasm)) {
+    if target.is_none() && matches!(detection, Detection::Recognized(InputFormat::Wasm)) {
         return backend.wasm(par, argv, invocation, false).unwrap_or_else(|| {
             Err(CliFailure::categorized(
                 ErrorKind::InvalidInvocation,
@@ -153,14 +148,13 @@ fn run(
         parsed.macho.lto_adapter.is_some(),
     )
     .map_err(invalid_environment)?;
-    // One small device object has too little work to repay pool and jobserver startup.
-    let kernel = detected.1 == Some(ElfArch::Amdgpu)
-        && parsed.common.inputs.len() == 1
-        && parsed.common.threads.is_none()
-        && !worker_environment.configured()
-        && estimate::short_link_bytes(&parsed.common.inputs) < 1 << 20;
+    let automatic =
+        parsed.common.inputs.len() == 1 && pool::allows_automatic_route(worker_environment, parsed.common.threads);
+    let tiny = automatic && one_shot && route::small_static_object(&parsed, target, elf);
+    let kernel =
+        automatic && elf.arch == Some(ElfArch::Amdgpu) && estimate::short_link_bytes(&parsed.common.inputs) < 1 << 20;
     // --verbose preserves GNU ld's file-open order.
-    parsed.common.threads = (kernel || parsed.elf.linking.verbose).then_some(1).or(parsed.common.threads);
+    parsed.common.threads = (tiny || kernel || parsed.elf.linking.verbose).then_some(1).or(parsed.common.threads);
     bald_execution::set_explicit_workers(parsed.common.threads.or_else(|| worker_environment.threads()));
     if (parsed.macho.ld64_syntax || parsed.elf.linking.ld_lld || llvm_elf_driver)
         && let Some(error) = parsed.elf.linking.lld_bracket_error.as_ref()
@@ -295,6 +289,11 @@ fn run(
         || parsed.elf.linking.incremental
         || priced.is_some_and(|bytes| bytes >= WORKER_INPUT_BYTES);
     let done = if parsed.common.fork && !bald_env::isolated::active() {
+        // On a quiet split-cache host, let the child inherit the parent's L3.
+        #[cfg(target_os = "linux")]
+        if tiny && bald_env::jobserver_auth().is_none() {
+            bald_pool_topology::TopologySnapshot::prefer_cache_domain_for_workers(1);
+        }
         subprocess::early_exit(&parsed.common.output, worth)
     } else {
         None
@@ -305,7 +304,7 @@ fn run(
         bald_exiting::prepare();
     }
     // Reserve a plugin process before threads start. IR found later in archives still uses exec.
-    let bitcode_input = matches!(&detected.0, Detection::AmbiguousBitcode { .. });
+    let bitcode_input = matches!(&detection, Detection::AmbiguousBitcode { .. });
     #[cfg(target_os = "linux")]
     let _lto_process = if one_shot && route::lto_process_hint(&parsed, target, bitcode_input) {
         // SAFETY: this is the CLI's pre-thread fork boundary above; embedded
@@ -326,9 +325,8 @@ fn run(
     // parallel threshold so the serial check cannot start Rayon's lazy global pool first.
     let defer_pool =
         bald_performance_policy::fast_relink::PRODUCTION.defer_pool_before_check(parsed.common.inputs.len());
-    let (detection, elf_arch, elf_dense) = detected;
     // Skip epoch pinning between RISC-V relaxation's parallel assignment bursts.
-    let riscv64_input = elf_arch.is_some_and(ElfArch::is_riscv);
+    let riscv64_input = elf.arch.is_some_and(ElfArch::is_riscv);
     let macho_cli = parsed.macho.arch.is_some() || parsed.macho.ld64_syntax;
     let input_format = match detection {
         Detection::Recognized(format) => format,
@@ -397,7 +395,7 @@ fn run(
     let count = parsed.common.inputs.len();
     // A long input list can hide large objects beyond the sampled size prefix.
     // Restore the arena before pool startup even when that sample looks small.
-    if one_shot && (!elf_input || elf_dense || bitcode_input || parsed.elf.linking.plugin.is_some() || count >= 64) {
+    if one_shot && (!elf_input || elf.dense || bitcode_input || parsed.elf.linking.plugin.is_some() || count >= 64) {
         bald_memory_advice::process_heap::advise();
     }
     // A GNU-style ELF link that fails with options only ld.lld takes may
@@ -432,7 +430,7 @@ fn run(
             && one_shot
             && workers.is_none_or(|n| n <= 8)
             && count >= 64
-            && parsed.elf.optimization.emulation.or(elf_arch) == Some(ElfArch::X86_64)
+            && parsed.elf.optimization.emulation.or(elf.arch) == Some(ElfArch::X86_64)
             && bald_pool_topology::linux_hybrid_host();
         #[cfg(target_os = "linux")]
         let hybrid_pool = hybrid_link && allow_automatic_route;
@@ -841,7 +839,7 @@ fn run(
                         return Err(error.into());
                     }
                 };
-                let device = elf_arch == Some(ElfArch::Amdgpu) || bitcode_input && route::amdgpu_lto(&parsed);
+                let device = elf.arch == Some(ElfArch::Amdgpu) || bitcode_input && route::amdgpu_lto(&parsed);
                 let mut sweep = bald_output_stage::cleanup::start_sweep(&outputs, forked, device);
                 // Delete the renamed-aside previous output only after the parent
                 // is released: freeing its pages is expensive on kernels with

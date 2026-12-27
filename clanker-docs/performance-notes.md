@@ -4,6 +4,53 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## One small static ELF object (2026-12-26)
+
+[Kav](https://srcdump.net/shrub/kav/tree/main/item/compile.c.html) pipes
+QBE's output into the assembler alongside its runtime, then runs
+`ld -static --gc-sections -o OUT OBJECT`. At revision `8bcb95c6d7` its
+Fibonacci, hello, args and cat examples give the linker 5,496–16,832
+bytes and 25–99 relocations each.
+
+On Linux x86-64, use one worker for an automatically sized, one-shot
+static executable with one direct x86-64 ELF relocatable of at most
+64 KiB. The regular-file check before reading the header already knows
+the length, including after input remapping. Archive members and shared
+objects cannot supply this hint. Keep explicit thread limits, plugins,
+embedded calls and other output kinds on their existing paths.
+
+Two experiments set the limits.
+
+- A 512 KiB cutoff worked for padding and pointer arrays, but regressed
+  symbol-heavy objects by up to 24%. They already lost time at 128 KiB.
+  At 64 KiB the serial path helped on all five inputs tested, including
+  calls and a chain of functions in separate sections.
+- On the two-cache host, serializing alone sped up direct links but
+  slowed three complete builds. Timing Kav's call to `ld` showed the
+  loss in the forked link. Apply the existing quiet-host placement
+  before the fork so parent and child share an L3. Skip placement with
+  an inherited jobserver. The fork itself and its completion protocol
+  stay unchanged.
+
+Ryzen 9 7950X3D, release, warm inputs, 192 interleaved pairs per
+example and CPU set, fresh outputs. On CPUs 0–7, replaying the captured
+objects with `BALD_CACHE=0 --no-incremental --no-fork` cut median wall
+time by 10.7–11.0% and process CPU time by 52–53%. With all 32 CPUs
+available, complete unmodified Kav builds with QBE 1.3, the assembler,
+Bald as `ld` and default cache settings improved as follows.
+
+| Median elapsed ms | Before | After |
+| --- | ---: | ---: |
+| Fibonacci | 5.38 | 5.08 |
+| Hello | 8.85 | 8.51 |
+| Args | 9.67 | 9.33 |
+| Cat | 10.67 | 10.36 |
+
+On one cache, full builds improved by 1.6–3.4%. Outputs matched byte
+for byte and ran as expected. A separate GNU Make trial on the full
+host linked 24 hello executables with `-j8` in 11.10 → 9.76 ms
+(52 pairs, default fork, cache off).
+
 ## PE links with one large compiler object (2026-12-26)
 
 Lane's Windows [compile timings](https://lane.trisgram.com/measurements/)

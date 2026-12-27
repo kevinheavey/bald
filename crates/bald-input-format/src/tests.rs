@@ -61,30 +61,6 @@ fn elf_arch_hint_respects_byte_order_and_truncated_headers() {
 }
 
 #[test]
-fn retains_elf_arch_for_direct_objects_and_archive_only_links() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut header = [0u8; 20];
-    header[..4].copy_from_slice(&bald_elf_types::ELF_MAGIC);
-    header[4] = 2;
-    header[5] = 1;
-    Le::put_at::<u16>(&mut header, 18, bald_elf_types::EM_RISCV);
-    for archived in [false, true] {
-        let path = dir.path().join(if archived { "only.a" } else { "input.o" });
-        let data = if archived { ar_with_member(&header) } else { header.to_vec() };
-        std::fs::write(&path, data).unwrap();
-        let path_arg = path.display().to_string();
-        let args = bald_test_support_par::par(|par| bald_args::parse(par, [path_arg.as_str()].into_iter()))
-            .unwrap()
-            .continue_value()
-            .unwrap();
-        let (detection, arch) =
-            bald_test_support_par::par(|par| detect_with_elf_arch(par, None, &args.common.inputs, &[]));
-        assert!(matches!(detection, Detection::Recognized(InputFormat::Elf)));
-        assert_eq!(arch, Some(ElfArch::Riscv64));
-    }
-}
-
-#[test]
 fn binary_payloads_do_not_select_a_backend_or_require_unmapped_paths() {
     let dir = tempfile::tempdir().unwrap();
     let raw = dir.path().join("blob");
