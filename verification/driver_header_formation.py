@@ -41,7 +41,7 @@ for pk in bald-output-section-headers bald-layout-types; do
     frontend --ullbc --dest "$out/side" -- --locked --no-default-features --lib -p "$pk"
 done
 cd "$out"
-"$A/bin/aeneas" -backend lean -lean-control -dest . -control-data write -control-function 'write=write_inner' -control-data meta -control-function 'meta=write_inner::{impl * for *::{closure*}*}::call' -control-source 'meta=symbol_metadata(par' -control-data opening -control-function 'opening=write_inner::{impl * for *::{closure*}*}::call_once' -control-source 'opening=open_and_plan(' -control-data writer -control-function 'writer=write_inner::{impl * for *::{closure*}*}::call_once' -control-source 'writer=let written = write_parallel(' bald_output.ullbc
+"$aeneas" -backend lean -lean-control -dest . -control-data write -control-function 'write=write_inner' -control-data meta -control-function 'meta=write_inner::{impl * for *::{closure*}*}::call' -control-source 'meta=symbol_metadata(par' -control-data opening -control-function 'opening=write_inner::{impl * for *::{closure*}*}::call_once' -control-source 'opening=open_and_plan(' -control-data writer -control-function 'writer=write_inner::{impl * for *::{closure*}*}::call_once' -control-source 'writer=let written = write_parallel(' bald_output.ullbc
 cd side
 ln -s ../bald_output.ullbc .
 "$aeneas" -backend lean -lean-control -dest . -control-data outer -control-function 'outer=write_reusing' -control-data retaining -control-function 'retaining=write_retaining' bald_output.ullbc
