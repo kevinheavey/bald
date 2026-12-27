@@ -72,15 +72,19 @@ Full LTO and ThinLTO can instrument a program and apply a context-sensitive
 profile after inlining. Both steps require a matching LLVM helper. Links
 that select only native objects ignore the profile options.
 
-1. Link the bitcode with `--cs-profile-generate` and Clang's profiling
-   runtime (`libclang_rt.profile_osx.a`). Clang can supply both when you
-   use `-fcs-profile-generate`. In this mode `--cs-profile-path=PATH` names
-   an output for the runtime. Bald does not read it.
+1. Compile training bitcode with `-flto` or `-flto=thin` and
+   `-fcs-profile-generate`. Clang marks the profile format so LLVM can
+   use the resulting counts. Link with `--cs-profile-generate` and
+   Clang's profiling runtime (`libclang_rt.profile_osx.a`). Clang can
+   supply both when you also pass `-fcs-profile-generate` at link time.
+   In this mode `--cs-profile-path=PATH` names an output for the runtime.
+   Bald does not read it.
 2. Run the instrumented executable on a representative workload. For
    example, use `LLVM_PROFILE_FILE=run.profraw ./program` to choose the
    output explicitly. Merge counters with
    `llvm-profdata merge run.profraw -o run.profdata`.
-3. Link the bitcode again with `--cs-profile-path=run.profdata` alone.
+3. Recompile without `-fcs-profile-generate` and link with
+   `--cs-profile-path=run.profdata` alone.
    LLVM reports control-flow mismatches by default. The last of
    `--no-pgo-warn-mismatch` and `--pgo-warn-mismatch` controls this warning.
 

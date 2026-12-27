@@ -41,15 +41,18 @@ jobs:
                 --lto-library="$(llvm-config --libdir)/libLTO.dylib")
           echo 'int main(int argc, char **argv) { return argc != 1; }' > main.c
           for mode in full thin; do
-            clang -mmacosx-version-min=13 -O2 -flto="$mode" -c main.c -o "$mode.bc"
-            "${link[@]}" "$mode.bc" --cs-profile-generate "--cs-profile-path=$mode.profraw" \
+            compile=(clang -mmacosx-version-min=13 -O2 -flto="$mode" -c main.c)
+            # Clang supplies the CSIR version flags used by compiler-rt.
+            "${compile[@]}" -fcs-profile-generate -o "$mode-train.bc"
+            "${link[@]}" "$mode-train.bc" --cs-profile-generate "--cs-profile-path=$mode.profraw" \
               "$runtime" -lSystem -o "$mode-train"
             LLVM_PROFILE_FILE="$mode.profraw" "./$mode-train"
             llvm-profdata merge "$mode.profraw" -o "$mode.profdata"
             llvm-profdata show --showcs --all-functions --counts "$mode.profdata"
-            "${link[@]}" "$mode.bc" "--cs-profile-path=$mode.profdata" -lSystem -save-temps -o "$mode-opt"
+            "${compile[@]}" -o "$mode.bc"
+            use=("${link[@]}" "$mode.bc" "--cs-profile-path=$mode.profdata" -lSystem)
+            "${use[@]}" -o "$mode-opt"
             "./$mode-opt"
-            ir="$mode-opt.0.4.opt.bc"
-            if [[ $mode == thin ]]; then ir="$mode.bc.4.opt.bc"; fi
-            llvm-dis "$ir" -o - | grep -F '!"function_entry_count", i64 1}'
+            "${use[@]}" --lto-emit-llvm -o "$mode-opt.bc"
+            llvm-dis "$mode-opt.bc" -o - | grep -F '!"function_entry_count", i64 1}'
           done
