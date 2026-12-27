@@ -21,7 +21,8 @@ private def image (bits : Option Nat) : ByteArray :=
       -- GNU_PROPERTY_X86_ISA_1_NEEDED precedes the feature word.
       [e 4 4,e 4 32,e 4 5,e 4 0x554e47,e 4 0xc0008002,e 4 4,e 8 1,
        e 4 0xc0000002,e 4 4,e 8 n]
-  (header ++ load ++ headers ++ [e 8 0xc3] ++ note).foldl (· ++ ·) ByteArray.empty
+  -- Append each chunk to the suffix so kernel reduction traverses each chunk just once.
+  (header ++ load ++ headers ++ [e 8 0xc3] ++ note).foldr (· ++ ·) ByteArray.empty
 
 private def program (second forced : Nat) : Selection :=
   let obj := fun bits => { (default : ObjectFile) with machine := .x86, features := bits }
@@ -68,7 +69,11 @@ theorem witnessed : ∃ f, File.open (image (some 1)) places.startup = .ok f ∧
 
 theorem noNote : observe (image none) 0 0 = some (some 0,true) := by decide +kernel
 
-theorem intersection : observe (image (some 1)) 1 0 = some (some 1,true) := by decide +kernel
+theorem intersection : observe (image (some 1)) 1 0 = some (some 1,true) := by
+  obtain ⟨f,opened,_,featured⟩ := witnessed
+  have promised := beq_iff_eq.mp featured
+  simp only [observe,opened,promised,featured,Case.plan]
+  decide +kernel
 
 theorem mismatch : observe (image (some 2)) 1 0 = some (some 2,false) := by decide +kernel
 
