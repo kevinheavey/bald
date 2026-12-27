@@ -12,10 +12,44 @@ def Rule.tidy (r : Rule) : Bool :=
   r.parts.all (fun p => p.to+p.count ≤ 8*r.width && 0 < p.count) &&
     (r.parts.zipIdx.all fun (p,i) => (r.parts.drop (i+1)).all fun q => p.to+p.count ≤ q.to || q.to+q.count ≤ p.to)
 
+-- A literal pattern in a rule table tests the code and transports the
+-- selected rule along the equality. Check that rule once, then the tail.
+private theorem tidy_case {code k : Nat} {r : Option Rule} {rest : code ≠ k → Option Rule}
+    (h : r.all Rule.tidy = true) (t : ∀ e, (rest e).all Rule.tidy = true) :
+    (dite (code = k) (Eq.ndrec_symm (motive := fun _ => Option Rule) r)
+      rest).all Rule.tidy = true := by
+  by_cases e : code = k
+  · rw [dite_eq_left e]
+    subst code
+    exact h
+  · rw [dite_eq_right e]
+    exact t e
+
 set_option maxRecDepth 100000 in
 /-- Every rule of the tables is like that. -/
 theorem rules_tidy : ∀ m ∈ Machine.all, ∀ code ∈ List.range 640,
-    (m.rule code).all Rule.tidy = true := by decide +kernel
+    (m.rule code).all Rule.tidy = true := by
+  have small : ∀ code ∈ List.range 640, ¬code ≥ 0x20000000 := by decide +kernel
+  intro m _ code hc
+  delta Machine.rule
+  rw [ite_eq_right (small code hc)]
+  cases m
+  -- These tables also compute rules from the code. Check their full domain.
+  case sparc =>
+    exact (show ∀ c ∈ List.range 640, (Sparc.rule c).all Rule.tidy = true by decide +kernel) code hc
+  case m68k =>
+    exact (show ∀ c ∈ List.range 640, (M68k.rule c).all Rule.tidy = true by decide +kernel) code hc
+  case ppc32 =>
+    exact (show ∀ c ∈ List.range 640, (Ppc32.rule c).all Rule.tidy = true by decide +kernel) code hc
+  case riscv =>
+    exact (show ∀ c ∈ List.range 640, (RiscV.rule c).all Rule.tidy = true by decide +kernel) code hc
+  all_goals
+    dsimp only
+    delta X86.rule AArch64.rule LoongArch.rule Power.rule I386.rule Arm.rule S390.rule Sh.rule
+    delta X86.rule.match_1 AArch64.rule.match_1 LoongArch.rule.match_1 Power.rule.match_1
+      I386.rule.match_1 Arm.rule.match_1 S390.rule.match_1 Sh.rule.match_1
+    repeat refine tidy_case rfl (fun _ => ?_)
+    rfl
 
 /-- A field gives back the addend of a branch that was stored in it. -/
 theorem swap_twice (v : Int) : swapSigns (swapSigns v) = v := by

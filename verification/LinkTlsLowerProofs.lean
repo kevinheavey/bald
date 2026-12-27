@@ -70,14 +70,16 @@ theorem gd_result {before after : List Nat} {f : Form} {c : Callee}
     (found : gdForm before after = some (f,c)) (tp : Nat) (s : Regs) (w x y z : Nat) :
     run tp 3 s (f.install [w,x,y,z]) =
       some (set s 0 (tp % 2^64 + operand w x y z)) := by
+  -- Reduce the concrete instruction streams directly to the two writes to RAX.
+  have result := congrArg some (set_same s 0 tp (tp % 2^64 + operand w x y z))
   unfold gdForm at found
   dsimp only at found
   split at found
-  · cases found; simp [run,strip,exec,Form.install,loadTP,addOffset,set_same,set_read,guard]
+  · cases found; exact result
   split at found
-  · cases found; simp [run,strip,exec,Form.install,loadTP,addOffset,set_same,set_read,guard]
+  · cases found; exact result
   split at found
-  · cases found; simp [run,strip,exec,Form.install,loadTP,addOffset,set_same,set_read,guard]
+  · cases found; exact result
   · cases found
 
 /-- DTPOFF fields in code are lowered to TPOFF, so the module base must
@@ -117,10 +119,14 @@ theorem sub_result {gap : Nat} {before after : List Nat} {f : Form} {c : Callee}
   have small : gap < 2^31 := by
     simp only [Bool.or_eq_true,decide_eq_true_eq,not_or,Nat.not_le] at ok
     omega
-  have ds := digits small
+  let byte (i : Nat) := gap / 256^i % 256
+  let v := operand (byte 0) (byte 1) (byte 2) (byte 3)
+  have ds : v = gap := by simpa only [v,byte,Nat.pow_zero,Nat.div_one] using digits small
+  have result (t : Regs) : set (set t 0 tp) 0 (tp % 2^64 + 2^64 - v) =
+      set t 0 (tp % 2^64 + 2^64 - gap) := by rw [ds,set_same]
   split at found
   · cases found
-    simp [run,strip,exec,Form.install,loadTP,List.range,List.range.loop,ds,set_same,set_read]
+    exact congrArg some (result s)
   split at found
   · rename_i zero
     have : gap = 0 := by simpa using zero
@@ -140,12 +146,11 @@ theorem sub_result {gap : Nat} {before after : List Nat} {f : Form} {c : Callee}
           exact ⟨u,step,ih _ _ _ rest⟩
     rw [more _ _ _ _ h]
     exact congrArg some (funext fun i => by unfold set; split <;> first | omega | rfl)
+  have cleared := congrArg some ((result (set s 0 0)).trans (set_same ..))
   split at found
-  · cases found
-    simp [run,strip,exec,Form.install,List.range,List.range.loop,ds,set_same,set_read]
+  · cases found; exact cleared
   split at found
-  · cases found
-    simp [run,strip,exec,Form.install,List.range,List.range.loop,ds,set_same,set_read]
+  · cases found; exact cleared
   · contradiction
 
 private theorem rip {m r : Nat} (small : m < 256) (h : ripReg m = some r) :

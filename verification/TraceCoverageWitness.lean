@@ -62,10 +62,14 @@ set_option maxHeartbeats 20000000
 
 -- Use the proved list implementation of relocation lookup. Reducing a hash
 -- bucket index directly would depend on the host word size.
+-- Rewrite the reader before applying it to the fixtures so checking the
+-- rewrite itself doesn't evaluate the files a second time.
 private theorem baseline :
     reads object image (fun c => executable c && quiet c && bare c.view) = true := by
-  delta reads ObjectFile.read ObjectFile.decode readSection
-  simp only [LinkEvaluate.tables_plain]
+  conv =>
+    lhs; arg 0
+    delta reads ObjectFile.read ObjectFile.decode readSection
+    simp only [LinkEvaluate.tables_plain]
   decide +kernel
 
 theorem untraced :
@@ -87,8 +91,10 @@ theorem mismatch :
       bare c.view = false ∧ hasRow c = true ∧ ¬ Delivers Stage.traces c := by
   have checked : reads object framedImage
       (fun c => executable c && quiet c && !bare c.view && hasRow c) = true := by
-    delta reads ObjectFile.read ObjectFile.decode readSection
-    simp only [LinkEvaluate.tables_plain]
+    conv =>
+      lhs; arg 0
+      delta reads ObjectFile.read ObjectFile.decode readSection
+      simp only [LinkEvaluate.tables_plain]
     decide +kernel
   obtain ⟨c,read,h⟩ := read_ok checked
   simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
@@ -114,8 +120,10 @@ theorem framed :
   have checked : reads framedObject framedImage (fun c =>
       executable c && (Live.places c.link.source).contains (0,4) &&
       Traces.named c.link.source.files[0]!.sections[4]! && hasRow c) = true := by
-    delta reads ObjectFile.read ObjectFile.decode readSection
-    simp only [LinkEvaluate.tables_plain]
+    conv =>
+      lhs; arg 0
+      delta reads ObjectFile.read ObjectFile.decode readSection
+      simp only [LinkEvaluate.tables_plain]
     decide +kernel
   obtain ⟨c,read,h⟩ := read_ok checked
   simp only [Bool.and_eq_true, List.contains_iff_mem] at h

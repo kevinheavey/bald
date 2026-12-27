@@ -34,22 +34,26 @@ def own : ByteArray :=
 def hex : Note := ⟨344,0,⟨#[0xde,0xad,0xbe,0xef]⟩⟩
 /-- Evaluate the read and row lookup together. The read itself proves file equality
 via `read_file`, so the kernel need not compare all 680 bytes again. -/
-private def check : Bool :=
-  match Image.read own with
+private def checkFile (b : ByteArray) : Bool :=
+  match Image.read b with
   | .error _ => false
   | .ok x =>
     match x.rows[1]? with
     | none => false
     | some r => decide (x.cut = 377 ∧ r.allocated = true ∧ r.name = ascii idName ∧
         (∀ i : Fin x.rows.size, x.rows[i.val].allocated = true → x.rows[i.val].name = ascii idName → i.val = 1) ∧
-        r.kind = 7 ∧ r.start = 344 ∧ r.size = 20 ∧ r.start + r.size ≤ own.size ∧
-        (Format.of own).number own r.start 4 = 4 ∧ (Format.of own).number own (r.start+4) 4 = 4)
+        r.kind = 7 ∧ r.start = 344 ∧ r.size = 20 ∧ r.start + r.size ≤ b.size ∧
+        (Format.of b).number b r.start 4 = 4 ∧ (Format.of b).number b (r.start+4) 4 = 4)
+
+private def check : Bool := checkFile own
 
 private theorem checked : check = true := by decide +kernel
 
-theorem dedicated : ∃ x r, Dedicated own hex x 1 r ∧ x.cut = 377 := by
-  have h := checked
-  unfold check at h
+-- Split the read on an abstract file. Splitting on the fixture would make the
+-- kernel compute the successful read again when checking the case analysis.
+private theorem of_check (b : ByteArray) (h : checkFile b = true) :
+    ∃ x r, Dedicated b hex x 1 r ∧ x.cut = 377 := by
+  unfold checkFile at h
   split at h
   · cases h
   next x read =>
@@ -59,13 +63,25 @@ theorem dedicated : ∃ x r, Dedicated own hex x 1 r ∧ x.cut = 377 := by
       obtain ⟨cut,allocated,named,unique,kind,start,size,fits,owner,width⟩ := of_decide_eq_true h
       exact ⟨x,r,⟨read,read_file read,row,allocated,named,unique,kind,start,rfl,size,fits,owner,width⟩,cut⟩
 
+theorem dedicated : ∃ x r, Dedicated own hex x 1 r ∧ x.cut = 377 :=
+  of_check own checked
+
+private abbrev ByteChange (i : Nat) : Prop :=
+  ¬ directoryField (Format.of own) i ∧ (own.set! i 1).data[i]? ≠ own.data[i]?
+
+-- Share reduction of the fixture across the descriptor and corruption checks.
+private theorem controls :
+    own.extract hex.descriptor (hex.descriptor+hex.payload.size) ≠ hex.payload ∧
+    ByteChange 359 ∧ ByteChange 364 ∧ ByteChange 368 ∧ own.size = 680 ∧
+    identify (some { hex with offset := 661 }) own = none := by decide +kernel
+
 theorem changed : ∃ out, identify (some hex) own = some out ∧ LinkFinish.Extends own out ∧ out ≠ own := by
   obtain ⟨_,_,note,_⟩ := dedicated
   obtain ⟨out,run,ext,inside⟩ := enabled note
   refine ⟨out,run,ext,?_⟩
   intro eq
   rw [eq] at inside
-  exact (by decide +kernel : own.extract hex.descriptor (hex.descriptor+hex.payload.size) ≠ hex.payload) inside
+  exact controls.1 inside
 
 /-- A differing protected byte contradicts the proposition itself. -/
 theorem protected_byte {out : ByteArray} {i : Nat} (lt : i < 377)
@@ -83,18 +99,22 @@ theorem protected_byte {out : ByteArray} {i : Nat} (lt : i < 377)
   cases found
   exact apart
 
+private theorem rejects (i : Nat) (lt : i < 377) (apart : i < 360 ∨ 364 ≤ i)
+    (change : ByteChange i) : ¬ LinkFinish.Extends own (own.set! i 1) :=
+  protected_byte lt change.1 apart change.2
+
 theorem before : ¬ LinkFinish.Extends own (own.set! 359 1) :=
-  protected_byte (i := 359) (by decide +kernel) (by decide +kernel) (by decide) (by decide +kernel)
+  rejects 359 (by decide) (by decide) controls.2.1
 
 theorem after : ¬ LinkFinish.Extends own (own.set! 364 1) :=
-  protected_byte (i := 364) (by decide +kernel) (by decide +kernel) (by decide) (by decide +kernel)
+  rejects 364 (by decide) (by decide) controls.2.2.1
 
 theorem code : ¬ LinkFinish.Extends own (own.set! 368 1) :=
-  protected_byte (i := 368) (by decide +kernel) (by decide +kernel) (by decide) (by decide +kernel)
+  rejects 368 (by decide) (by decide) controls.2.2.2.1
 
-example : own.size = 680 := by decide +kernel
+example : own.size = 680 := controls.2.2.2.2.1
 example : identify none own = some own := rfl
-example : identify (some { hex with offset := 661 }) own = none := by decide +kernel
+example : identify (some { hex with offset := 661 }) own = none := controls.2.2.2.2.2
 
 #print axioms changed
 #print axioms before

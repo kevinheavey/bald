@@ -15,9 +15,12 @@ private def lengths : Nat → Nat
 
 /-- The surviving arm really occurs on the stripped executable. -/
 theorem emitted : Emitted own 4 ⟨false,hex⟩ := by
-  refine ⟨rfl,rfl,by decide,rfl,lengths,1,?_,?_⟩
-  · constructor <;> decide +kernel
-  · decide +kernel
+  refine ⟨rfl,rfl,by decide,rfl,lengths,1,?_⟩
+  -- Check the directory fields and note together so the kernel can reuse reads of own.
+  have mk := @DriverNotePrepared.Directory.mk own lengths
+  simp only [← and_imp] at mk
+  apply And.imp_left mk
+  decide +kernel
 
 theorem survives :
     let info := metadata {buildId := some 4} none (fun _ => ⟨false,hex⟩)
