@@ -16,10 +16,52 @@ pub const COUNT_NAMES: [&[u8]; 5] = [
     b"___guard_eh_cont_count",
     b"___safe_se_handler_count",
 ];
+pub const ENCLAVE_NAME: &[u8] = b"___enclave_config";
 pub const FLAGS_NAME: &[u8] = b"___guard_flags";
 pub const FLAGS_OWNED: u16 = 1 << 10;
 pub fn mangle(name: &[u8], pe32: bool) -> &[u8] {
     if pe32 { name } else { &name[1..] }
+}
+
+/// Linker-defined targets of local imports and unresolved IR references.
+/// Load configuration names follow the machine spelling used by the writer.
+pub fn is_synthetic(name: &[u8], i386: bool) -> bool {
+    if !name.starts_with(b"__") {
+        return false;
+    }
+    matches!(
+        name,
+        b"__ImageBase"
+            | b"___ImageBase"
+            | b"__image_base__"
+            | b"__CTOR_LIST__"
+            | b"___CTOR_LIST__"
+            | b"__DTOR_LIST__"
+            | b"___DTOR_LIST__"
+            | b"__RUNTIME_PSEUDO_RELOC_LIST__"
+            | b"___RUNTIME_PSEUDO_RELOC_LIST__"
+            | b"__RUNTIME_PSEUDO_RELOC_LIST_END__"
+            | b"___RUNTIME_PSEUDO_RELOC_LIST_END__"
+    ) || name == mangle(FLAGS_NAME, i386)
+        || name == mangle(ENCLAVE_NAME, i386)
+        || TABLE_NAMES.iter().zip(COUNT_NAMES).enumerate().any(|(kind, (&table, count))| {
+            (i386 || kind != Policies::SAFESEH) && (name == mangle(table, i386) || name == mangle(count, i386))
+        })
+}
+
+#[test]
+fn load_config_symbols_follow_the_machine() {
+    for name in [b"___guard_flags".as_slice(), b"___guard_iat_count", b"___guard_fids_table", b"___enclave_config"] {
+        assert!(is_synthetic(name, true));
+        assert!(!is_synthetic(name, false));
+        assert!(is_synthetic(&name[1..], false));
+        assert!(!is_synthetic(&name[1..], true));
+    }
+    for name in [b"___safe_se_handler_count".as_slice(), b"___safe_se_handler_table"] {
+        assert!(is_synthetic(name, true));
+        assert!(!is_synthetic(name, false));
+        assert!(!is_synthetic(&name[1..], false));
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
