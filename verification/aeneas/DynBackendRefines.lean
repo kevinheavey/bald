@@ -246,7 +246,7 @@ theorem adjust (a : Arch) (lld : Bool) (p : Std.U64) (k : Std.U32) :
   obtain ⟨c, hc, code⟩ := absCode a
   unfold unaligned_type
   rw [show bald_elf_types.Arch.Sparc64 = target .Sparc64 from rfl]
-  simp only [neTarget, hw, hc, core.num.U64.is_multiple_of, UScalar.is_multiple_of,
+  simp only [eqTarget, neTarget, hw, hc, core.num.U64.is_multiple_of, UScalar.is_multiple_of,
     val, bind_ok, lift, (families a).2.2.1, bald_elf_ppc64.R_PPC64_ADDR32,
     bald_elf_ppc64.R_PPC64_ADDR16]
   cases a <;> cases lld <;> simp [target, Mir.unaligned_type, Mir.is_ppc64,

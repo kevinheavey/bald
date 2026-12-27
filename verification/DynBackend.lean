@@ -256,14 +256,25 @@ theorem ordinary (a : Arch) (o : Options) (s : Site) (r : Request) :
         · rintro rfl; exact ⟨rfl,rfl⟩
     all_goals rintro rfl; simp; try split <;> simp
 
+private def lldKind (a : Arch) (p k : Nat) : Nat :=
+  if a != .Sparc64 then k
+  else if k == 2 && (p &&& 1) != 0 then 55
+  else if k == 3 && (p &&& 3) != 0 then 23
+  else if k == 32 && p % 8 != 0 then 54 else k
+
 theorem lld_symbolic (a : Arch) (o : Options) (s : Site)
     (plain : s.eh = false) (lld : o.lld) (chosen : action a o s = .symbolic) :
     let k := if Mir.loader_type_site a s.kind then s.kind else (layout a).t.absolute
     emit a o s = .write ⟨.symbolic,s.address,s.sym.index,
-      if a == .Sparc64 && s.address % 8 != 0 && k == 32 then 54 else k,s.addend⟩ := by
+      lldKind a s.address k,s.addend⟩ := by
   have adjust (p k : Nat) : Mir.unaligned_type a true p k =
-      (if a == .Sparc64 && p % 8 != 0 && k == 32 then 54 else k) := by
-    cases a <;> simp [Mir.unaligned_type,layout]
+      lldKind a p k := by
+    cases a <;> simp [Mir.unaligned_type,layout,lldKind]
+    by_cases h : k = 2
+    · simp [h]
+    by_cases j : k = 3
+    · simp [j]
+    simp [h,j]
     split <;> simp_all
   simp only [emit,plain,Bool.and_false,Bool.false_eq_true,ite_false,chosen,lld,adjust]
   rfl

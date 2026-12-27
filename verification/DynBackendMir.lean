@@ -92,7 +92,11 @@ def unaligned_type (a : Arch) (lld : Bool) (p : Nat) (k : Nat) : Nat :=
   let word := if p % (layout a).t.width == 0 then k
     else if k != (layout a).t.absolute then k else wide
   let normal := if lld then (if a != .Sparc64 then k else word) else word
-  if lld then normal else if is_ppc64 a then
+  if a == .Sparc64 then
+    if k == 2 then (if (p &&& 1) != 0 then 55 else normal)
+    else if k == 3 then (if (p &&& 3) != 0 then 23 else normal)
+    else normal
+  else if lld then normal else if is_ppc64 a then
     let half := if k == 3 then (if (p &&& 1) != 0 then 25 else normal) else normal
     if k == 1 then (if (p &&& 3) != 0 then 24 else half) else half
   else normal

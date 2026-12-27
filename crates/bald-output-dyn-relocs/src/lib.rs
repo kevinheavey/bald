@@ -378,6 +378,14 @@ type Irelative = (u64, i64);
 
 /// Dynamic loaders use bytewise stores for the GNU unaligned word types.
 fn unaligned_type(arch: Arch, lld: bool, address: u64, kind: u32) -> u32 {
+    if arch == Arch::Sparc64 {
+        if kind == 2 && address & 1 != 0 {
+            return 55; // R_SPARC_16 -> R_SPARC_UA16
+        }
+        if kind == 3 && address & 3 != 0 {
+            return 23; // R_SPARC_32 -> R_SPARC_UA32
+        }
+    }
     if !lld && arch.is_ppc64() {
         if kind == bald_elf_ppc64::R_PPC64_ADDR32 && address & 3 != 0 {
             return 24;
