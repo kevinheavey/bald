@@ -35,17 +35,52 @@ def locate (x : Image) (p : Selection) (freedom : Compare.Freedom) (path : Strin
   let extra := if p.options.gc then more.filter (p.spare known all names) else []
   return do return (← ofMap (p.grown extra) b parts,extra)
 
+/-- Distinguish a failed search for a script run from failed conditions of a run we found. -/
+inductive Diagnosis where
+  | checked (failed : List String)
+  | noRun (failed : List String) (why : String)
+
+def Diagnosis.report : Diagnosis → List String
+  | .checked failed => failed
+  | .noRun failed why => failed ++ [s!"script ({why})"]
+
+/-- A map can supply missing input sections and establish that the script was followed,
+even when another condition fails. Report all failures of that run. -/
+def withMap (first second : Result Diagnosis) : Result Diagnosis :=
+  match first, second with
+  | _, .ok (.checked []) => second
+  | .ok (.noRun [] _), .ok (.checked failed) => if failed.contains "script" then first else second
+  | _, _ => first
+
+/-- The map can improve a diagnosis, but only a successful check can clear a failure. -/
+theorem withMap_ok (first second : Result Diagnosis) :
+    withMap first second = .ok (.checked []) ↔ first = .ok (.checked []) ∨ second = .ok (.checked []) := by
+  unfold withMap
+  split <;> simp_all
+  split <;> simp_all
+
+#print axioms withMap_ok
+
+example : withMap (.ok (.noRun [] "section .text")) (.ok (.checked ["stack traces"])) =
+    .ok (.checked ["stack traces"]) := rfl
+
+example : withMap (.ok (.noRun [] "section .text")) (.ok (.checked ["stack traces", "script"])) =
+    .ok (.noRun [] "section .text") := rfl
+
+example : withMap (.ok (.noRun ["sections"] "section .text")) (.ok (.checked ["stack traces"])) =
+    .ok (.noRun ["sections"] "section .text") := rfl
+
 /-- The conditions that fail. If there are none, also those under which the short description follows. -/
-def failuresOr (p : Selection) (w : Places) (b : ByteArray) (extra : List Section := []) : Result (List String) := do
+def diagnose (p : Selection) (w : Places) (b : ByteArray) (extra : List Section := []) : Result Diagnosis := do
   let failed ← failures p w b extra
   let c : Case := ⟨p.grown extra,w,← File.open b w.startup⟩
   if let some src := p.options.script then
-    if !Supported src then return failed
+    if !Supported src then return .checked failed
     match c.courseOf src b with
-    | .error e => return failed ++ [s!"script ({e})"]
-    | .ok run => return ← failuresOf p src w run b extra
-  if !failed.isEmpty then return failed
-  return (Case.unusual c).map ("unusual "++·)
+    | .error e => return .noRun failed e
+    | .ok run => return .checked (← failuresOf p src w run b extra)
+  if !failed.isEmpty then return .checked failed
+  return .checked ((Case.unusual c).map ("unusual "++·))
 
 def judge (x : Image) (p : Selection) (freedom : Compare.Freedom) (path : String) : IO (Result (List String)) := do
   -- The search looks for constants in memory that the program can write, too. The check decides whether they may be there.
@@ -53,15 +88,15 @@ def judge (x : Image) (p : Selection) (freedom : Compare.Freedom) (path : String
   if path == "own" then
     return do
       let b ← x.emit
-      failuresOr p (ofLayout x p (← View.read b x.machine x.startup) b) b
+      return (← diagnose p (ofLayout x p (← View.read b x.machine x.startup) b) b).report
   let b ← IO.FS.readBinFile path
-  let judged := fun (r : Result (Places × List Section)) => r >>= fun (w,extra) => failuresOr p w b extra
+  let judged := fun (r : Result (Places × List Section)) => r >>= fun (w,extra) => diagnose p w b extra
   let first := judged (← locate x wide freedom path b)
   -- What a script says is about all sections in the file, and a map has them.
-  if p.options.script.isSome && !(first matches .ok []) then
+  if p.options.script.isSome && !(first matches .ok (.checked [])) then
     let second := judged (← locate x wide freedom path b true)
-    if second matches .ok [] then return second
-  return first
+    return (withMap first second).map Diagnosis.report
+  return first.map Diagnosis.report
 
 /-- Copies of one file with some damage, at the places of that file, so that the statement itself has to refuse them. -/
 def judgeCopies (x : Image) (p : Selection) (freedom : Compare.Freedom) (good : String) (paths : List String) : IO (List (String × Result (List String))) := do
@@ -69,7 +104,7 @@ def judgeCopies (x : Image) (p : Selection) (freedom : Compare.Freedom) (good : 
   | .error e => return paths.map (·,.error e)
   | .ok (w,extra) => paths.mapM fun (path : String) => do
     let b ← IO.FS.readBinFile path
-    return (path,if p.options.script.isSome then failuresOr p w b extra else failures p w b extra)
+    return (path,if p.options.script.isSome then (diagnose p w b extra).map Diagnosis.report else failures p w b extra)
 
 /-- All lists of rooms with these addresses that the statements accept one by one. -/
 def Case.ways (c : Case) (x : Scripted.Context) (left : List Scripted.Member) (known : List Nat) (names : List String) :
