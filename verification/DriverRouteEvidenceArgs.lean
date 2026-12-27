@@ -1,4 +1,5 @@
 import SystemExampleOpen
+import DriverStripParity
 
 /-! The fixed-address command, parsed on the same two files as SystemExample. -/
 namespace LinkReference.Equivalence.DriverRouteEvidence.Witness
@@ -9,11 +10,34 @@ set_option maxHeartbeats 0
 set_option cbv.maxSteps 100000000
 
 def args : List String := ["-static","-s","-z","noexecstack","-o","out","a.o","b.o"]
-computed parsed : ResultOf Command.State := (Command.interpret args : Snapshot _).run disk
+
+-- Check the stripped command against the full parser state once, before
+-- choosing either snapshot. In particular the option history still includes -s.
+noncomputable abbrev parsed : ResultOf Command.State :=
+  .ok (DriverStripParity.state true ["a.o","b.o"])
+
+private theorem parseArgs : (Command.interpret args : Snapshot _) =
+    pure (DriverStripParity.state true ["a.o","b.o"]) := by kernel_rfl
+
+theorem parsed_is : (Command.interpret args : Snapshot _).run disk = parsed := by
+  rw [parseArgs]
+  rfl
+
 computed j1 : Command.Job := jobOf parsed
-computed src : ScriptSource.State := st ((j1.read : Snapshot _).run files)
-theorem sources : go j1.read files = .ok (src,none) := by rw [go_is]; kernel_rfl
-theorem target : go (System.target src) files = .ok .x86 := by rw [go_is]; kernel_rfl
+
+-- The fixed executable and SystemExample's static PIE give the same
+-- arguments to the script reader. Only the read and target are shared.
+private theorem sameRead : (j1.read : Snapshot _) = SystemExample.j1.read := by kernel_rfl
+
+noncomputable abbrev src : ScriptSource.State := SystemExample.src
+theorem src_is : st ((j1.read : Snapshot _).run files) = src := by
+  rw [sameRead]
+  exact SystemExample.src_is
+theorem sources : go j1.read files = .ok (src,none) := by
+  rw [sameRead]
+  exact SystemExample.sources
+theorem target : go (System.target src) files = .ok .x86 := SystemExample.target
+
 computed o1 : SystemLink.Options := opt ((System.settings (System.yielding j1) .x86 none : Snapshot _).run files)
 theorem setting : go (System.settings (System.yielding j1) .x86 none) files = .ok o1 := by rw [go_is]; kernel_rfl
 abbrev words : List String := args
@@ -24,7 +48,9 @@ theorem plugged : plugins words := by
   have := List.all_eq_true.mp no w hw
   rcases o with o | o <;> simp [o] at this
 noncomputable def stateOf : Command.State := match parsed with | .ok s => s | .error _ => {job := {inputs := [],output := ""}}
-theorem interprets : (Command.interpret args : Snapshot _).run files = .ok stateOf := by kernel_rfl
+theorem interprets : (Command.interpret args : Snapshot _).run files = .ok stateOf := by
+  rw [parseArgs]
+  rfl
 theorem job_ : stateOf.job = j1 := by kernel_rfl
 theorem given : ∀ o ∈ stateOf.job.given, o ∉ unshared := by
   have none_ : stateOf.job.given.all (fun o => !unshared.contains o) = true := by decide +kernel
