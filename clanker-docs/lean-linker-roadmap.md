@@ -1925,6 +1925,8 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [DriverBindTables](../verification/aeneas/DriverBindTables.lean) links stamped objects to initial COMDAT masks and live reference rows. [DriverNumberedOrigins.batch_twice](../verification/aeneas/DriverNumberedOrigins.lean) locates two surviving offers under keyless serial numbering. [DriverDiagnoseJoin.driver](../verification/aeneas/DriverDiagnoseJoin.lean) carries the reached resolution through the live required-symbol diagnostic. The proofs retain the row correspondence, scheduling and projection assumptions of their individual stages.
 
+[DriverNoInterpreter](../verification/aeneas/DriverNoInterpreter.lean) checks the interpreter name index for the GNU PC32 pair. [DriverNoIPLT.guard](../verification/aeneas/DriverNoIPLT.lean) follows empty IFUNC tables and [DriverNoDynamicInfo](../verification/aeneas/DriverNoDynamicInfo.lean) traces the dynamic metadata condition. These discharge separate writer guards under their scanner, layout and transfer premises.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
