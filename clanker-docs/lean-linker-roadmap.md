@@ -1873,6 +1873,16 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [DriverProductionFeatures](../verification/aeneas/DriverProductionFeatures.lean) follows symbol features into the ordinary-file premise. [DriverProductionFlags](../verification/aeneas/DriverProductionFlags.lean) checks static GNU locality, and [DriverProductionSlots](../verification/aeneas/DriverProductionSlots.lean) transports PC32 demands through finish and GOT merge. The proofs assume compatible scan columns, collection order and the caller projections.
 
+[DriverResolvedStrong](../verification/aeneas/DriverResolvedStrong.lean) recovers direct strong providers from reached shard walks. [DriverProductionEligibility](../verification/aeneas/DriverProductionEligibility.lean) checks the closed ordinary binding premise, including unused declarations. [DriverProductionDuplicate](../verification/aeneas/DriverProductionDuplicate.lean) traces strict collisions to a conditional bind refusal. [DriverProductionRefusal](../verification/aeneas/DriverProductionRefusal.lean) connects the serial PC32 diagnosis to the reached guard. These require corresponding stage calls, table projections and ordered collection.
+
+[DriverReportExtract](../verification/aeneas/DriverReportExtract.lean) checks the shared Clashes implementation. The ordinary strict GNU case appends a duplicate error under row, metadata, string and vector room conditions. Its shared catalog projection is separate from the ELF shard walk.
+
+[DriverInputGroups](../verification/aeneas/DriverInputGroups.lean) connects direct GNU group control to indexed ranks and scheduler coverage. [DriverDirectOrigins](../verification/aeneas/DriverDirectOrigins.lean) establishes the initial parser origin before the supplied rank. [DriverProductionNames](../verification/aeneas/DriverProductionNames.lean) checks exact spelling through numbering for the selected observations. The borrowed inputs, foreign lookups, scan callbacks, successful join and outer origin assignments remain premises.
+
+[MaterializeExtract](../verification/aeneas/MaterializeExtract.lean) checks the actual direct-object arm and no-LTO loop. It preserves the whole input object and origin in order, including duplicate occurrences, and produces no IR indices. The extracted LTO helper stays external. [The controls](../verification/aeneas/MaterializeExtractCases.lean) cover the direct path. Parallel scheduling and the connection to live caller selection remain open.
+
+[DriverReadJoin](../verification/aeneas/DriverReadJoin.lean) derives ordered GNU reads from the reference interpretation and carries the same parsed files through origin stamping, indexed RELA lookup and live traversal. [The snapshots](../verification/aeneas/DriverReadJoinSnapshots.lean) cover success, missing and duplicate cases. The caller still supplies the ordinary input restrictions, validation, storage and matching live mask.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
