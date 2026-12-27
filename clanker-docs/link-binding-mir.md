@@ -73,7 +73,7 @@ arbitrary DSO binding remain outside the ordinary projection.
 ## Reproduction
 
 Run `scripts/check-aeneas.sh /path/to/aeneas` for the extraction and
-the refinement proof, then `scripts/check-relr-proof.sh --images` for
+the refinement proof, then `scripts/check-elf-proof.sh --images` for
 the downstream proofs and real links.
 
 The [Rust probe](../verification/link_binding_probe.rs) and

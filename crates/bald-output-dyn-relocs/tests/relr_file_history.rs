@@ -80,7 +80,7 @@ fn packed(offset: u64, addend: i64) -> Rela {
 }
 
 #[test]
-#[ignore = "consumed by scripts/check-relr-proof.sh"]
+#[ignore = "consumed by scripts/check-elf-proof.sh"]
 #[allow(clippy::disallowed_methods, reason = "test entry point for the production write queue")]
 fn emit_file_history() {
     let table = support::emit(Arch::X86_64, &[BASE, (1 << 63) | 3], 4);

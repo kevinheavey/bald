@@ -62,7 +62,7 @@ The [Lean pin](../lean-toolchain) is shared by the extracted proofs,
 standalone proofs and image probes. Run `elan toolchain install "$(cat lean-toolchain)"`
 from the checkout. The three extraction scripts check this pin against
 the fork and the running compiler. The standalone suite uses the
-workspace Rust toolchain via `scripts/check-relr-proof.sh --images`.
+workspace Rust toolchain via `scripts/check-elf-proof.sh --images`.
 Lean imports the same checked-in contracts in both suites.
 
 ## Moving Kani properties to Lean
@@ -118,13 +118,13 @@ which they passed. It prints two lists, with the commands for each:
 Between them it names the modules right in `verification/` that depend on a changed one, with a command
 that compiles them. No catalog lists these: a change of the Lean linker can break its example links.
 
-It works with names and runs no compiler, and names a suite if in doubt. `check-relr-proof.sh --static` and
+It works with names and runs no compiler, and names a suite if in doubt. `check-elf-proof.sh --static` and
 `--dynamic` compare what Bald writes, so it names both for nearly every change of an ELF crate. It does not
 list the Kani harnesses or the programs for other formats and machines, and a change of the Aeneas pin
 concerns all proofs.
 
 The control proofs and `verification/Link*Sites.lean` copy the compiled code of some functions, so
-nearly any edit of these breaks `check-aeneas.sh --control` or `check-relr-proof.sh --static`.
+nearly any edit of these breaks `check-aeneas.sh --control` or `check-elf-proof.sh --static`.
 `scripts/changed-proofs.py --copied REV` names the edited ones in a second. In December 2026 it
 named every control program that the last eight updates of the digests without a new pin had to
 follow. It can miss a change of a type or of a derived function. Without a built Aeneas, push the

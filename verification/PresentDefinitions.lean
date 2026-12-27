@@ -3,7 +3,7 @@ name. Inputs are the nonlocal, in-section symbols after the discard test in a
 successful run. For a section missing from `present`, leave the rest of the
 planner free to skip, claim only, or provide. The present branch never consults
 that decision. The maps are lookups, including the incoming claims of earlier
-objects. See the comparison with the Rust function in check-relr-proof.sh. -/
+objects. See the comparison with the Rust function in check-elf-proof.sh. -/
 namespace PresentDefinitions
 
 structure Image (Name : Type) where

@@ -132,5 +132,5 @@ export BALD_GLIBC_WAIT_SOURCE="$d/dl-thread_gscope_wait.c"
 curl -fsSL "$linux/fs/binfmt_elf.c" -o "$BALD_LINUX_BINFMT"
 curl -fsSL "$glibc/elf/dl-tls.c" -o "$BALD_GLIBC_TLS_SOURCE"
 curl -fsSL "$glibc/sysdeps/nptl/dl-thread_gscope_wait.c" -o "$BALD_GLIBC_WAIT_SOURCE"
-scripts/check-relr-proof.sh --dynamic
+scripts/check-elf-proof.sh --dynamic
 ```

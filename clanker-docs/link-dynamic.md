@@ -454,7 +454,7 @@ The model stands for the loader. Tests compare it with glibc, whose own code is 
 
 ## Tests
 
-`scripts/check-relr-proof.sh --dynamic` runs the tests of this document. It also lists the modules that some of them
+`scripts/check-elf-proof.sh --dynamic` runs the tests of this document. It also lists the modules that some of them
 need besides the programs above. Those that no section above has are:
 
 | Test | What it covers |

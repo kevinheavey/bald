@@ -97,4 +97,4 @@ request with `-z defs`. An open shared link keeps it undefined. The
 and a real `dlopen` both select the executable's `bar` at value 42.
 Looking up the library's own definition directly still gives 33.
 
-Run `scripts/check-relr-proof.sh --dynamic` on glibc Linux x86-64.
+Run `scripts/check-elf-proof.sh --dynamic` on glibc Linux x86-64.

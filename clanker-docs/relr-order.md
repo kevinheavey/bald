@@ -68,7 +68,7 @@ and the loader semantics of symbolic records are outside it.
 ## Reproduction
 
 Run the [Aeneas checks](relr-rust-encode.md#checking-relr-with-the-aeneas-fork)
-and `scripts/check-relr-proof.sh`. Five Rust changes to the sort, key,
+and `scripts/check-elf-proof.sh`. Five Rust changes to the sort, key,
 membership, count and prefix must change the observed results. The
 [differential test](../verification/RelrOrderMirExamples.lean) compiles
 the production Ordered methods and `Rela::encode`. It compares their results

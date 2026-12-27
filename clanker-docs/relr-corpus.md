@@ -114,7 +114,7 @@ and rejected 44 invalid cases for the expected reasons.
 
 ## Reproduction
 
-Run `scripts/check-relr-proof.sh --images` with the [file check's
+Run `scripts/check-elf-proof.sh --images` with the [file check's
 prerequisites](relr-files.md#reproduction-and-evidence). To rerun just
 the new corpus with the compiled Lean modules on `LEAN_PATH` and a
 local linker build, use

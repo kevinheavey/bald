@@ -78,7 +78,7 @@ decisions, speculative work or cache reads. The
 subset uses distinct simple filenames, one short-name GNU archive,
 ordinary symbols, no synthetic assignments and direct output placements.
 
-Run `scripts/check-relr-proof.sh --images` on Linux x86-64. To check an
+Run `scripts/check-elf-proof.sh --images` on Linux x86-64. To check an
 existing history with the Lean modules built on `LEAN_PATH`, use
 
 ```sh

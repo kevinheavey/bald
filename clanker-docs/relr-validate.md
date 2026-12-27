@@ -55,7 +55,7 @@ are distinct from Rust returning a refusal.
 
 ## Reproduction and assumptions
 
-Run `scripts/check-relr-proof.sh`. The check uses fresh MIR from
+Run `scripts/check-elf-proof.sh`. The check uses fresh MIR from
 `bald-elf-replace-relr` and `bald-elf-replace-elf`. It also requires
 seven altered bodies to differ from the certificates. To inspect the
 exact equalities, see [RelrValidateText](../verification/RelrValidateText.lean).

@@ -49,7 +49,7 @@ properties over arbitrary initial file bytes.
 
 ## Native checks
 
-Run `scripts/check-relr-proof.sh --images` on Linux x86-64, or after
+Run `scripts/check-elf-proof.sh --images` on Linux x86-64, or after
 building the modules and linker as in the [report](link-certificate.md)
 run the following on an executable filesystem supporting write leases.
 

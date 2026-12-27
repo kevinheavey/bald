@@ -23,7 +23,7 @@ On glibc Linux x86-64 with Lean 4.36.0, the pinned Rust toolchain, GNU
 binutils, multi-target Clang, llvm-mc and Python 3, run the focused suite from the repository root.
 
 ```sh
-scripts/check-relr-proof.sh --dynamic
+scripts/check-elf-proof.sh --dynamic
 ```
 
 The command compiles the proofs with warnings as errors and checks

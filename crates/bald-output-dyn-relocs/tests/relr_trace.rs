@@ -198,7 +198,7 @@ impl Trace<'_> {
 }
 
 #[test]
-#[ignore = "consumed by scripts/check-relr-proof.sh"]
+#[ignore = "consumed by scripts/check-elf-proof.sh"]
 fn emit_relr_trace() {
     let mut output = String::new();
     for arch in [Arch::X86, Arch::X86_64] {

@@ -343,7 +343,7 @@ supporting incremental replacement. In an overlay workspace on Linux,
 set `TMPDIR` to a suitable tmpfs.
 
 ```sh
-scripts/check-relr-proof.sh
+scripts/check-elf-proof.sh
 scripts/check-relr-aeneas.sh /path/to/aeneas
 cargo test -p bald-elf-relr -p bald-layout-settle -p bald-layout-records
 cargo test -p bald-output-dyn-relocs --test relr --test relr_publication

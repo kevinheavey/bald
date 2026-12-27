@@ -111,7 +111,7 @@ changes that byte from 6 to 5. The [negative cases](../verification/link_client_
 also change the template, glibc inputs, transitive
 snapshot, call trace, predecessor, rollback evidence and publication.
 
-`scripts/check-relr-proof.sh --dynamic` runs this history, including
+`scripts/check-elf-proof.sh --dynamic` runs this history, including
 execution with ordinary binding, `LD_BIND_NOW` and `LD_BIND_NOT`.
 On Linux x86-64 the 28 commands gave 25 accepted publications, 38
 checks of already installed consumers, one linker refusal and two
@@ -206,7 +206,7 @@ cargo build --locked -p bald-elf --no-default-features
 python3 verification/link_dynamic_project.py "$LEAN_PATH/LinkReferenceLinker" --linker target/debug/bald-elf
 ```
 
-This is also part of `scripts/check-relr-proof.sh --images` and
+This is also part of `scripts/check-elf-proof.sh --images` and
 `--dynamic`. With `--alone`, the replay does not check installed clients, for histories that change a library's interface.
 
 The histories change an unused export, swap weak and strong

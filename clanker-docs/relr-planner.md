@@ -81,5 +81,5 @@ A full relocation request here regenerates both relocation tables at the
 existing layout. It does not invoke a fresh linker process.
 
 Run `scripts/check-aeneas.sh /path/to/aeneas` for extraction and the
-refinement proofs. Run `scripts/check-relr-proof.sh --images` for the
+refinement proofs. Run `scripts/check-elf-proof.sh --images` for the
 standalone proofs, native comparisons and file-backed examples.

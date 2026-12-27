@@ -177,7 +177,7 @@ class ChangedProofs(unittest.TestCase):
         script = load()
         known, depends = script.modules(), script.dependencies()
         suites = {command.split()[-1]: (read, script.programs(files, known)) for command, read, files in script.suites(known, depends)
-                  if "check-relr-proof.sh" in command}
+                  if "check-elf-proof.sh" in command}
         self.assertEqual(set(suites), {"--static", "--dynamic"})
         for option, named, other in (("--static", "replaced_link.py", "SystemExampleWitness.lean"),
                                      ("--dynamic", "SystemExampleWitness.lean", "replaced_link.py")):
@@ -201,7 +201,7 @@ class BatchImpact(unittest.TestCase):
         self.git("config", "commit.gpgsign", "false")
         scripts = self.root / "scripts"
         scripts.mkdir()
-        for name in ("changed-proofs.py", "check-aeneas.sh", "check-relr-proof.sh"):
+        for name in ("changed-proofs.py", "check-aeneas.sh", "check-elf-proof.sh"):
             (scripts / name).write_bytes(SCRIPT.with_name(name).read_bytes())
         (scripts / "aeneas-control.sh").touch()
         (scripts / "check-relr-aeneas.sh").write_text("pin=one\n")

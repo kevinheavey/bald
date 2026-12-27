@@ -5199,4 +5199,4 @@ as retained entries and publication that a fresh link cannot exercise.
 The CI proof runner compiles the results with warnings as errors.
 [LinkReferenceProofs](../verification/LinkReferenceProofs.lean) traverses
 the dependencies and rejects axioms outside Lean's standard three.
-`scripts/check-relr-proof.sh --images` also runs the differential cases.
+`scripts/check-elf-proof.sh --images` also runs the differential cases.

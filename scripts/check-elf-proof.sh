@@ -20,7 +20,7 @@ fi
 # Image checks run thousands of links. Collect orphaned linker children
 # even in containers whose PID 1 does not wait for them.
 if [[ -n "$mode" && "$OSTYPE" == linux* && "${BALD_TEST_SUBREAPER:-}" != 1 ]]; then
-    exec python3 scripts/test-subreaper.py bash scripts/check-relr-proof.sh "$@"
+    exec python3 scripts/test-subreaper.py bash scripts/check-elf-proof.sh "$@"
 fi
 scripts/check-lean-version.sh
 # Keep a partial run visible when external artifacts have not been supplied.

@@ -156,7 +156,7 @@ input and output ELF sections, checks whole payloads and 3,936 symbol
 addresses, and rejects 32 changed payloads. With a reference linker it
 also requires byte-for-byte agreement on these complete images.
 
-Run `scripts/check-relr-proof.sh --dynamic` for the dynamic suite. For
+Run `scripts/check-elf-proof.sh --dynamic` for the dynamic suite. For
 targeted replay, compile `DynShardMir`, `DynShard` and `DynShardPool` after `DynMerge`
 and `DynPlace`, then `DynProbe`, `DynFastProbe`, `DynProbeBits` and
 `DynPhysicalProbe`. Replay also imports `DynFlowInput`. With the

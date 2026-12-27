@@ -233,7 +233,7 @@ need separate treatment.
 
 ## Reproduction
 
-Run `scripts/check-relr-proof.sh --images` with the
+Run `scripts/check-elf-proof.sh --images` with the
 [Linux prerequisites](relr-files.md#reproduction-and-evidence). The script
 checks the proof modules and [examples](../verification/LinkResolveExamples.lean).
 [LinkResolveNative](../verification/LinkResolveNative.lean) emits both

@@ -82,7 +82,7 @@ On Linux tmpfs with directory permissions enforced, 3,032 revisions in
 of reverse-order retractions. Privileged users who can write through
 read-only directories skip the permission-denial cases.
 
-Run `scripts/check-relr-proof.sh --images` on a filesystem supporting
+Run `scripts/check-elf-proof.sh --images` on a filesystem supporting
 executable files, Linux exchange and inode reuse. To repeat these checks
 with the modules built on `LEAN_PATH`, run
 

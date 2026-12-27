@@ -56,6 +56,6 @@ invocation records its dependencies. The exercise uses the
 are outside this subset.
 
 Run the [history reproduction](link-history.md#reproduction) with
-`--manifest` or `--lean`, or run `scripts/check-relr-proof.sh --images`.
+`--manifest` or `--lean`, or run `scripts/check-elf-proof.sh --images`.
 The native dependency comparison needs GNU readelf, Linux
 `/proc/self/status` and `libxxhash.so.0` exporting `XXH3_128bits`.

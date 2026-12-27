@@ -568,7 +568,7 @@ any skip, claim alone or successful claim and insertion of the symbol is allowed
 The proof takes the three tables as supplied. Interpreting them as the image requires correct section bases, global and
 jump records, and no overflow for ordinary address arithmetic. It does not establish which definition a full link chose,
 distinguish copies at the same address, or prove later publication by `names`. The Rust correspondence is tested:
-`scripts/check-relr-proof.sh` compares the Lean loop with [the actual function](../crates/bald-elf-replace-plan-definitions/tests/present.rs)
+`scripts/check-elf-proof.sh` compares the Lean loop with [the actual function](../crates/bald-elf-replace-plan-definitions/tests/present.rs)
 on duplicate weak definitions, prior claims, missing and mismatched entries, jumps and wrapping addition.
 
 The same test showed one more fault, without local names. The record of a full link tells a section by its index in its file. After an edit of the file, a patch still looked

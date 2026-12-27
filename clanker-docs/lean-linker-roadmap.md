@@ -1343,7 +1343,7 @@ streams may import ELF modules.
   Placement records from Bald may only be hints that the checker verifies.
 - **Keep other evidence.** These checkers share definitions with the Lean linker, so
   one wrong rule can mislead both. Keep running the programs and checking files from GNU ld and LLD.
-- **Run the ELF checks.** Besides `scripts/check-before-commit.sh`, run `scripts/check-relr-proof.sh --static`,
+- **Run the ELF checks.** Besides `scripts/check-before-commit.sh`, run `scripts/check-elf-proof.sh --static`,
   `--dynamic` or `--machines`, whichever covers your change. Streams 66 and 72 run `scripts/check-lean-formats.py`.
 - **Share `SystemLinkCompare.lean` carefully.** Several streams build on it. They put
   their work in their own modules and make only small, separate changes there. Fetch `main` before each one.

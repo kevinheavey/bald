@@ -71,7 +71,7 @@ The script extracts the Rust functions, compiles the proofs and
 checks the axioms of `LinkRepair.Extracted.writer`, `size_writer` and
 `writer_all`. The combined theorem selects the address or size of the
 same target. Its only LLD restriction is on SIZE32.
-Run `scripts/check-relr-proof.sh --images` for the standalone proof,
+Run `scripts/check-elf-proof.sh --images` for the standalone proof,
 native comparison and the [certificate](link-certificate.md).
 
 [The comparison](../verification/link_repair.py) checks all twelve

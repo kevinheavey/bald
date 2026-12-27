@@ -82,7 +82,7 @@ The observer and ordinary builds produced identical executables.
 
 ## Reproduction and assumptions
 
-The default cases run in `scripts/check-relr-proof.sh --images`. For the
+The default cases run in `scripts/check-elf-proof.sh --images`. For the
 longer observer walk use a triples manifest from the [history run](link-history.md)
 and compiled modules on `LEAN_PATH`.
 

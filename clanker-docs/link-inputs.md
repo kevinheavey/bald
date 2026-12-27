@@ -57,4 +57,4 @@ use the [history manifest](link-history.md#reproduction) and run
 python3 verification/link_inputs.py "$work/links"
 ```
 
-The combined `scripts/check-relr-proof.sh --images` run includes this check.
+The combined `scripts/check-elf-proof.sh --images` run includes this check.

@@ -145,7 +145,7 @@ The C case was tested with Clang 22 at -O2. A different compiler's
 instruction selection can require additional decoder cases.
 
 ```sh
-scripts/check-relr-proof.sh --dynamic
+scripts/check-elf-proof.sh --dynamic
 ```
 
 With the verification modules already compiled on LEAN_PATH, the

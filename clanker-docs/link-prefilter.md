@@ -85,4 +85,4 @@ Run `scripts/check-aeneas.sh PATH_TO_BUILT_FORK` for the Rust correspondence.
 With Lean modules built, including `LinkPrefilter` and `LinkDiscovery`,
 run `TMPDIR=/dev/shm python3 verification/link_prefilter.py` on an
 executable Linux tmpfs supporting write leases. The combined
-`scripts/check-relr-proof.sh --images` runs the replay.
+`scripts/check-elf-proof.sh --images` runs the replay.

@@ -56,7 +56,7 @@ fn trace(par: &Par, out: &mut String, size: usize, requests: &[Request], large: 
 }
 
 #[test]
-#[ignore = "consumed by scripts/check-relr-proof.sh"]
+#[ignore = "consumed by scripts/check-elf-proof.sh"]
 #[expect(clippy::disallowed_methods, reason = "start the production parallel store in a test")]
 fn emit_relr_writes() {
     let mut out = String::new();

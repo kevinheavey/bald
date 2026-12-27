@@ -28,7 +28,7 @@ bucket state must match.
   allocation decision. Refusal means no allowed candidate fits and no
   aligned cursor reservation is possible. The cursor remains unchanged.
 
-Run `scripts/check-relr-proof.sh --images`. The default histories produced
+Run `scripts/check-elf-proof.sh --images`. The default histories produced
 135 decisions. With the additional growing fixture the check covered 159
 decisions, including 10 room hits and 149 cursor reservations. Of the
 reservations, 123 were for zero-size sections. Replay requires both a room

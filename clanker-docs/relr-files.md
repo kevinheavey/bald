@@ -157,8 +157,8 @@ supporting file leases. Set TMPDIR to a suitable filesystem when working
 on OverlayFS. The Kani workflow runs the image check.
 
 ```sh
-scripts/check-relr-proof.sh
-scripts/check-relr-proof.sh --images
+scripts/check-elf-proof.sh
+scripts/check-elf-proof.sh --images
 scripts/check-relr-aeneas.sh /path/to/aeneas
 cargo test --profile ci-test -p bald-elf-replace-image --test relr_mapping
 ```

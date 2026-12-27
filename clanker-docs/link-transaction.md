@@ -91,7 +91,7 @@ traces in [the generated tables](../verification/LinkTransactionMir.lean).
 
 ## Rechecking and limits
 
-Run `scripts/check-relr-proof.sh` for the Lean and MIR checks. For the five
+Run `scripts/check-elf-proof.sh` for the Lean and MIR checks. For the five
 failure histories, include `--images` on a host with an executable filesystem
 that supports write leases. To run only those histories, use
 

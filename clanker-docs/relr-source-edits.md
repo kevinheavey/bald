@@ -73,7 +73,7 @@ objects. They feed [the mixed transaction and loader proofs](relr-pipeline.md)
 with concrete generated requests. No production linker code runs these
 planners.
 
-Run `scripts/check-relr-proof.sh` to include the
+Run `scripts/check-elf-proof.sh` to include the
 [executable fixture](../verification/RelrSourceEditExamples.lean). It
 enumerates all 6,561 ordered pairs of four-slot states. Each slot can
 be fixed or relocated with addend zero or minus one. It checks incoming

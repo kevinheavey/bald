@@ -97,7 +97,7 @@ even for overlapping operations. Neither changes production Rust.
 
 ## Reproduction
 
-Run `scripts/check-relr-proof.sh --images` with the
+Run `scripts/check-elf-proof.sh --images` with the
 [Linux prerequisites](relr-files.md#reproduction-and-evidence).
 [The revision fixture](../verification/RelrRevisionExamples.lean)
 uses eight real linked files. Its full, object and delta paths each issue nine

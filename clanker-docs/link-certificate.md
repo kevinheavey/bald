@@ -246,7 +246,7 @@ the optional exhaustive triples and [the image suite](relr-files.md)
 for tool prerequisites.
 
 ```sh
-scripts/check-relr-proof.sh --images
+scripts/check-elf-proof.sh --images
 ```
 
 The cache admission proofs (`verification/link_cache.py`) were deleted on

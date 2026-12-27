@@ -81,7 +81,7 @@ big-endian target. The loader theorem uses little-endian data.
 
 ## Reproduction and trust boundary
 
-Run `scripts/check-relr-proof.sh` with the pinned 64-bit Rust toolchain,
+Run `scripts/check-elf-proof.sh` with the pinned 64-bit Rust toolchain,
 Lean 4.36.0 and executable temporary storage. It compiles the checked-in
 contracts and proofs and rejects unexpected axioms. [The native checks](../verification/relr_native.py)
 compare compiled Rust against [the Lean contracts](../verification/RelrNative.lean).

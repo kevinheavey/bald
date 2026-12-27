@@ -95,7 +95,7 @@ of the main results against Lean's standard three logical axioms.
 
 Run `scripts/check-aeneas.sh ../aeneas` and `scripts/check-relr-aeneas.sh ../aeneas`
 with the [built fork](relr-rust-encode.md#checking-relr-with-the-aeneas-fork).
-Run `scripts/check-relr-proof.sh` with Lean 4.36.0 and the workspace
+Run `scripts/check-elf-proof.sh` with Lean 4.36.0 and the workspace
 toolchain. Add `--images` on [Linux x86-64](relr-files.md#reproduction-and-evidence)
 to build the linker and check both file suites. CI runs `--static` and
 `--dynamic` on separate runners. The static job includes RELR traces,

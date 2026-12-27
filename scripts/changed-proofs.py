@@ -404,21 +404,21 @@ def suites(known, depends):
         read, files = suite_reads(path.read_text(), known, crates)
         yield f"scripts/{path.name} FORK", read, files | {f"scripts/{path.name}"}
     linker = {"bald-elf"} | depends["bald-elf"] if "bald-elf" in depends else set()
-    for option, text in image_suites((ROOT / "scripts/check-relr-proof.sh").read_text()).items():
+    for option, text in image_suites((ROOT / "scripts/check-elf-proof.sh").read_text()).items():
         read, files = suite_reads(text, known, crates)
         read |= {f"bald-elf-replace-{word}" for words in re.findall(r"^relr_crates=\((.*?)\)", text, re.M | re.S) for word in words.split()}
         # Their programs compare what this linker writes.
-        yield f"scripts/check-relr-proof.sh {option}", read & crates | linker, files | {"scripts/check-relr-proof.sh"}
+        yield f"scripts/check-elf-proof.sh {option}", read & crates | linker, files | {"scripts/check-elf-proof.sh"}
 
 
 def image_suites(text):
-    """The parts of check-relr-proof.sh that --static and --dynamic run."""
+    """The parts of check-elf-proof.sh that --static and --dynamic run."""
     dynamic = text[:text.index("\n    exit 0\n")]
     # The functions of --dynamic, its replays, and the modules that compile_modules adds after the return of --static.
     parts = (r"^check_dynamic_\w+\(\) \{\n.*?^\}\n", r"^ *dynamic_replays=\(\n.*?^ *\)\n", r"(?<=^        return\n    fi\n).*?^\}\n")
     static, found = re.subn("|".join(parts), "", text, flags=re.M | re.S)
     if found < 5:
-        sys.exit("changed-proofs.py no longer finds the parts of check-relr-proof.sh that only --dynamic runs.")
+        sys.exit("changed-proofs.py no longer finds the parts of check-elf-proof.sh that only --dynamic runs.")
     return {"--static": static, "--dynamic": dynamic}
 
 
@@ -526,7 +526,7 @@ def probes():
 
 
 def observed(crates):
-    """What the instrumented build of check-relr-proof.sh says of the crates that changed."""
+    """What the instrumented build of check-elf-proof.sh says of the crates that changed."""
     from link_observed_build import stale
     return [f"  {crate}: " + (f"the edit fails, {reason}" if reason else "the edit applies") for crate, reason in stale(crates).items()]
 
@@ -647,7 +647,7 @@ def report(rev, fork, scan, quotes, union=None):
     for form, names in compared.items():
         print(f"\n  scripts/check-crates-aeneas.py --format {form} --compare {rev[:10]} {fork} {' '.join(names)}")
     if lines := observed(change.code):
-        print("\nscripts/check-relr-proof.sh --static builds edited copies of these crates:", *lines, sep="\n")
+        print("\nscripts/check-elf-proof.sh --static builds edited copies of these crates:", *lines, sep="\n")
     if broken := dict(shown.programs(scan.probes, change.files, scan.tokens)):
         print("\nThese Rust programs name something that changed. See whether they still compile:",
               *(f"  verification/{name}: {show(why)}" for name, why in broken.items()), sep="\n")

@@ -182,4 +182,4 @@ tests of the [removed Rust validator](translation-validation.md) did, and change
 program outside its loaded headers, padding and unwind table, every bit of its section headers, and every fifth byte of small
 objects from `-r`. Each one has to fail with status 1. Three changes to section headers do no harm, and `harmless` in the test skips them:
 an alignment of 0 instead of 1, the name, place or write permission of an empty section, and a size that differs by zeros at the end.
-`scripts/check-relr-proof.sh --dynamic` runs it and the test of link-time optimization, which needs a Bald with the `lto` feature.
+`scripts/check-elf-proof.sh --dynamic` runs it and the test of link-time optimization, which needs a Bald with the `lto` feature.

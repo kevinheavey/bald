@@ -82,7 +82,7 @@ says which kinds a section may ask: only a section that the loader zeroes asks f
 bytes in the file asks for none. Ten edits of the Rust code must each change a result and break one of these theorems,
 such as other bounds of the miss, the tail and the search. The proofs use the translator's model of an ordered set.
 
-Run `scripts/check-relr-proof.sh --images` for the [Rust probe](../verification/link_allocation_probe.rs)
+Run `scripts/check-elf-proof.sh --images` for the [Rust probe](../verification/link_allocation_probe.rs)
 and [Lean replay](../verification/LinkAllocationReplay.lean). Across 9,838
 requests they agree on 3,816 room hits, 1,334 cursor reservations and
 4,688 refusals. They check every returned address and cursor boundary.

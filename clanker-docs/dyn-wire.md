@@ -106,7 +106,7 @@ Run the Aeneas checks and the standalone image suite from the workspace.
 
 ```sh
 scripts/check-aeneas.sh /path/to/aeneas
-scripts/check-relr-proof.sh --images
+scripts/check-elf-proof.sh --images
 ```
 
 [The native check](../verification/dyn_wire_native.py) links

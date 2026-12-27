@@ -67,12 +67,12 @@ jobs:
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
           echo "work=$(jq '.include | length > 0' <<< "$matrix")" >> "$GITHUB_OUTPUT"
 
-  relr-theorem:
+  elf-theorem:
     if: github.event.action != 'closed'
     strategy:
       fail-fast: false
       matrix:
-        # Each suite is an option of check-relr-proof.sh, with any arguments.
+        # Each suite is an option of check-elf-proof.sh, with any arguments.
         suite: [static, dynamic, formats pe, formats wasm macho, machines]
     runs-on: ubuntu-24.04
     container:
@@ -194,7 +194,7 @@ jobs:
         run: |
           export BALD_LEAN_OBJECTS="$RUNNER_TEMP/lean-objects"
           read -ra suite <<< "--$SUITE"
-          scripts/check-relr-proof.sh "${suite[@]}"
+          scripts/check-elf-proof.sh "${suite[@]}"
       # A few missing files are not worth another copy of the cache.
       - name: Count the new object files
         id: lean-objects

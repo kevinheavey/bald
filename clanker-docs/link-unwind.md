@@ -117,7 +117,7 @@ search keys, FDE addresses, CIE backlinks, ranges and unwind programs.
 One revives a retired AArch64 record. Other controls skip the predecessor
 of a null hit or corrupt a preimage, a publication, a sparse repair or
 the preserved file after a refusal. Run these cases with
-`scripts/check-relr-proof.sh --images`.
+`scripts/check-elf-proof.sh --images`.
 
 ## Fresh links
 
@@ -288,7 +288,7 @@ python3 verification/link_reference_unwind.py "$ref" --shared --bald target/debu
 
 [This test](../verification/link_reference_unwind.py) sends a C++ exception and a Rust panic through a C++ and a Rust
 library that have no handlers of their own, with and without section headers. All tests below take the same arguments,
-and the C++ ones also `--clang PROGRAM`. `scripts/check-relr-proof.sh --dynamic` runs them all. Most link with the
+and the C++ ones also `--clang PROGRAM`. `scripts/check-elf-proof.sh --dynamic` runs them all. Most link with the
 Lean linker, GNU ld and Bald, run the program with late, immediate and repeated binding, and damage the file.
 
 ### Collecting a glibc PIE or runtime library

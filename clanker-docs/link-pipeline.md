@@ -104,7 +104,7 @@ The theorem does not infer approval from an exit code.
 
 ## Evidence and assumptions
 
-Run `scripts/check-relr-proof.sh --images` as described in the
+Run `scripts/check-elf-proof.sh --images` as described in the
 [certificate report](link-certificate.md#limits-and-reproduction).
 The [input replay](../verification/LinkInputsReplay.lean) checks the
 combined evidence for each successful image. Three negative controls

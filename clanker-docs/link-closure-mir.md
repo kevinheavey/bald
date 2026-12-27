@@ -76,7 +76,7 @@ set from each observed adoption round, without adding any objects.
 
 ## Replay and scope
 
-Run `scripts/check-relr-proof.sh` for the proof and MIR checks. Include
+Run `scripts/check-elf-proof.sh` for the proof and MIR checks. Include
 `--images` to replay the histories. With the compiled modules on
 `LEAN_PATH` and the [history](link-history.md) still available, rerun
 `python3 verification/link_closure.py --manifest "$work/links"`.

@@ -74,7 +74,7 @@ changed at that point.
 ## Reproduction
 
 Run `scripts/check-aeneas.sh /path/to/aeneas` for the translation checks
-and `scripts/check-relr-proof.sh` for the standalone checks. A [native
+and `scripts/check-elf-proof.sh` for the standalone checks. A [native
 probe](../verification/link_adoption_probe.rs) calls both production
 budget functions around every object threshold up to the clamp and
 around the byte floors, including zero and the largest 64-bit input.

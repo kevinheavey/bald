@@ -79,7 +79,7 @@ other linked images serve as independent references for the patches.
 ## Reproduction
 
 Use the [Linux prerequisites](relr-files.md#reproduction-and-evidence)
-and run `scripts/check-relr-proof.sh --images`. For a separate run with
+and run `scripts/check-elf-proof.sh --images`. For a separate run with
 the Lean modules already compiled on `LEAN_PATH` and a local linker, use
 
 ```sh

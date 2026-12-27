@@ -61,7 +61,7 @@ provider or its unchanged reader fails this test, giving six negative
 controls. The [reservation replay](link-rooms.md) separately predicts
 the two allocation attempts and the complete round between them.
 
-Run `scripts/check-relr-proof.sh --images` to exercise this fixture.
+Run `scripts/check-elf-proof.sh --images` to exercise this fixture.
 The comparison assumes stable direct inputs, faithful observations and
 simple whitespace-free ASCII names. It checks successful address movement
 on static x86-64 with the fixture's edited keys and moved symbol. It does

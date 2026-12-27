@@ -652,5 +652,5 @@ hypotheses matter for the arithmetic assertions.
 
 Run `scripts/check-aeneas.sh ../aeneas` and `scripts/check-relr-aeneas.sh ../aeneas`
 with the [pinned fork](relr-rust-encode.md#checking-relr-with-the-aeneas-fork).
-Run `scripts/check-relr-proof.sh` with the workspace compiler and Lean 4.36.0
+Run `scripts/check-elf-proof.sh` with the workspace compiler and Lean 4.36.0
 for the independent history, kernel certificates and native witnesses.

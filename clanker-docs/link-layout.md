@@ -85,7 +85,7 @@ boundaries, prove general instruction execution or handle chained thunks.
 
 ## Evidence and assumptions
 
-Run `scripts/check-relr-proof.sh` for the theorems and
+Run `scripts/check-elf-proof.sh` for the theorems and
 [executable controls](../verification/LinkLayoutExamples.lean).
 The controls include missing adoption, stale bytes, layout growth and
 deletion, overlap and truncation, arithmetic boundaries, damaged jumps

@@ -65,7 +65,7 @@ a PLT kind and symbol index, DT_RELACOUNT and the packed table.
 In separate proof mutations, adding B to S + A and searching the
 reversed scope each failed at the ABI equation proof.
 
-Run `scripts/check-relr-proof.sh --images` for the integrated suite.
+Run `scripts/check-elf-proof.sh --images` for the integrated suite.
 For just this fixture, use Lean 4.36.0, the pinned Rust toolchain,
 GNU binutils and Python 3 on glibc Linux x86-64 from the repository root.
 

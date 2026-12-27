@@ -170,7 +170,7 @@ a Clang build containing all four targets. Set CLANG to its absolute
 path if needed. The script prefers clang-23, then clang-22, when available.
 
 ```sh
-scripts/check-relr-proof.sh --dynamic
+scripts/check-elf-proof.sh --dynamic
 ```
 
 That command includes the 21-target image matrix and the four cross
@@ -183,7 +183,7 @@ packages supply this layout under usr. The suite fails if the variable
 is set and a required guest run fails.
 
 ```sh
-BALD_CROSS_SYSROOTS=/path/to/usr scripts/check-relr-proof.sh --dynamic
+BALD_CROSS_SYSROOTS=/path/to/usr scripts/check-elf-proof.sh --dynamic
 ```
 
 For the twelve-target QEMU matrix, the host x86-64 comparison and
@@ -196,7 +196,7 @@ checks the linked images for all 21 targets and runs the native tests.
 ```sh
 CLANG=/path/to/clang LLVM_MC=/path/to/llvm-mc \
 BALD_CROSS_SYSROOTS=/path/to/usr BALD_PORTABLE_SYSROOTS=/path/to/usr \
-scripts/check-relr-proof.sh --dynamic
+scripts/check-elf-proof.sh --dynamic
 ```
 
 The freestanding lifecycle, mixed and runtime fixtures call the loader's
@@ -223,7 +223,7 @@ export BALD_GLIBC_LOADER=/lib64/ld-linux-x86-64.so.2
 export BALD_LINUX_BINFMT=/path/to/binfmt_elf.c
 export BALD_GLIBC_TLS_SOURCE=/path/to/dl-tls.c
 export BALD_GLIBC_WAIT_SOURCE=/path/to/dl-thread_gscope_wait.c
-scripts/check-relr-proof.sh --images
+scripts/check-elf-proof.sh --images
 ```
 
 The full command also runs the static linker image suite. Use
@@ -248,7 +248,7 @@ phase from 262 to 252 seconds. All 350 Lean modules and 17 MIR files
 matched byte for byte. A fourth Lean worker saved less than two seconds
 in a separate repeat and used more CPU time.
 
-The [proof script](../scripts/check-relr-proof.sh) now builds the
+The [proof script](../scripts/check-elf-proof.sh) now builds the
 no-default-features ELF linker needed by the writer probes at the start
 of the MIR checks. A [compiler wrapper](../scripts/emit-proof-mir.sh)
 asks rustc for MIR alongside the usual workspace libraries. Only the

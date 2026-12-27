@@ -194,8 +194,8 @@ Run on x86-64 Linux with the toolchains in [aeneas.md](aeneas.md).
 
 ```sh
 scripts/check-aeneas.sh /path/to/aeneas
-scripts/check-relr-proof.sh
-scripts/check-relr-proof.sh --images
+scripts/check-elf-proof.sh
+scripts/check-elf-proof.sh --images
 ```
 
 The default standalone run [audits the theorem dependencies](../verification/LinkDemandAudit.lean)

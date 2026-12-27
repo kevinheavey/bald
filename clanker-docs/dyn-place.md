@@ -166,5 +166,5 @@ from the checkout.
 
 ```sh
 scripts/check-aeneas.sh /path/to/aeneas
-scripts/check-relr-proof.sh --images
+scripts/check-elf-proof.sh --images
 ```

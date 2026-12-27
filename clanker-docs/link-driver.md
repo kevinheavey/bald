@@ -67,7 +67,7 @@ previous executable.
 
 ## Exercise
 
-Run `scripts/check-relr-proof.sh --images` on Linux x86-64 with an
+Run `scripts/check-elf-proof.sh --images` on Linux x86-64 with an
 executable temporary filesystem supporting write leases. The
 [test](../verification/link_driver.py) submits the default history's input
 snapshots as a new series of links. It compares the published programs'

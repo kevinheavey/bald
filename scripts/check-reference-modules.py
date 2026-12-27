@@ -24,7 +24,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 VERIFICATION = ROOT / "verification"
-# It reads compiler output, which check-relr-proof.sh makes for it.
+# It reads compiler output, which check-elf-proof.sh makes for it.
 NEEDS_OUTPUT = {"RelrValidateText"}
 COMMENT = re.compile(r"/-|--")
 NESTING = re.compile(r"/-|-/")

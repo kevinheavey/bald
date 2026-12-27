@@ -89,7 +89,7 @@ Run the [Aeneas checks](aeneas.md) and image replays from the checkout.
 
 ```sh
 scripts/check-aeneas.sh /path/to/aeneas
-scripts/check-relr-proof.sh --images
+scripts/check-elf-proof.sh --images
 ```
 
 The checks change branch directions, field layouts, header groups and

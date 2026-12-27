@@ -99,7 +99,7 @@ translation of the whole Rust cache or relaxation pass.
 ## Regression tests
 
 [The test](../verification/link_relax_history.py) runs as part of
-`scripts/check-relr-proof.sh --images`. For both RV64I and RV64IMAC,
+`scripts/check-elf-proof.sh --images`. For both RV64I and RV64IMAC,
 the caller stays unchanged across literal edits, an excluded-section
 edit, a cache hit, a change of call target and a return to the original
 object. Cold, ordinary cached and instrumented Bald agree on every

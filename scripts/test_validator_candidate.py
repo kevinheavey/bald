@@ -156,9 +156,9 @@ class StandaloneAcceptance(unittest.TestCase):
 
     def test_required_theorem_jobs_exist(self):
         workflow = (Path(__file__).parents[1] / ".github/workflows/kani.yml").read_text()
-        job = workflow.split("\n  relr-theorem:\n", 1)[1]
+        job = workflow.split("\n  elf-theorem:\n", 1)[1]
         suites = re.search(r"^        suite: \[(.*)\]$", job, re.M)[1].split(", ")
-        self.assertEqual(acceptance.THEOREM_JOBS, tuple(f"relr-theorem ({suite})" for suite in suites))
+        self.assertEqual(acceptance.THEOREM_JOBS, tuple(f"elf-theorem ({suite})" for suite in suites))
 
     def test_required_linux_jobs_exist(self):
         workflow = (Path(__file__).parents[1] / ".github/workflows/deep-validation.yml").read_text()

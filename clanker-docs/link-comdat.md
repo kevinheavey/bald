@@ -130,4 +130,4 @@ against three Rust mutations with the original Lean expectation,
 inverting the group test, changing the length comparison or clearing a
 discard bit. These finite
 checks exercise assumptions at the Rust boundary. Run
-`scripts/check-relr-proof.sh --images` for the proofs and image replay.
+`scripts/check-elf-proof.sh --images` for the proofs and image replay.
