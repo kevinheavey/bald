@@ -225,14 +225,17 @@ pub fn apply_section<'link>(
                 return false;
             };
             let insn = u32::from_le_bytes(*bytes);
-            if rd(insn) != reg {
+            // lu52i.d reads the lower 52 bits from rj. A write to reg
+            // from a different source instead clobbers the partial address.
+            let reads_reg = r.rtype() == R_LARCH_ABS64_HI12 && bald_elf_loongarch::rj(insn) == reg;
+            if !reads_reg && rd(insn) != reg {
                 continue;
             }
             if r.rtype() == R_LARCH_ABS_HI20 || r.sym() != high.sym() || r.r_addend != high.r_addend {
                 return false;
             }
             if r.rtype() == R_LARCH_ABS64_HI12 {
-                return middle_matches && bald_elf_loongarch::rj(insn) == reg;
+                return middle_matches && reads_reg;
             }
             // lu32i.d sign-extends bit 51.
             if fits::<52>(sa as i64) {
