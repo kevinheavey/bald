@@ -127,6 +127,11 @@ fn rewrite_undefined_weak(
 ) -> Result<bool> {
     let Some(start) = offset.checked_sub(2) else { return Ok(false) };
     let Some(code) = dst.get_mut(start..).and_then(<[_]>::first_chunk_mut::<6>) else { return Ok(false) };
+    if code[0] == 0xc6 && code[1] & 15 == 2 {
+        // GNU ld replaces PFDRL for any prefetch mask with BRCL 0,0.
+        code.copy_from_slice(&[0xc0, 4, 0, 0, 0, 0]);
+        return Ok(true);
+    }
     if code[0] != 0xc0 {
         return Ok(false);
     }
