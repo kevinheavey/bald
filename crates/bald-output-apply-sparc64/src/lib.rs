@@ -35,7 +35,7 @@ use bald_elf_sparc64::{
 };
 use bald_elf_types::STT_TLS;
 use bald_got_key::{GotEntry, GotTarget};
-use bald_input_types::{GlobalId, InputSymbolId, ObjectFile, SectionId, SymbolId};
+use bald_input_types::{GlobalId, InputSymbolId, ObjectFile, SectionId, SectionRelocationId, SymbolId};
 
 use bald_output_apply_routing::tls;
 use bald_output_apply_types::{Job, RelocationLayout};
@@ -231,7 +231,7 @@ pub fn apply_section<'link>(
     let bias32 = if layout.lld { 0 } else { 1u64 << 32 };
     let mut stab_truncated = false;
 
-    for rela in relas.iter().rev() {
+    for (index, rela) in relas.iter().enumerate().rev() {
         let rela = &rela;
         let word = rela.rtype();
         let rtype = r_type(word);
@@ -300,9 +300,21 @@ pub fn apply_section<'link>(
         };
         // Most fields fit: consult loader binding only after the ordinary range check fails.
         let loader_field = || {
+            // In a fixed GNU executable, -z nocopyreloc can leave a split
+            // address to the loader. Only those sites are in the scan's
+            // absolute list. A COPY or canonical PLT address must still fit.
+            if !layout.shared && !layout.pie {
+                return !layout.lld
+                    && !unallocated
+                    && matches!(rtype, R_SPARC_H44 | R_SPARC_HI22)
+                    && s.interposable(symbol)
+                    && layout.unapplied.is_some_and(|places| {
+                        let site = SectionRelocationId::from_usize_unchecked(shndx, index);
+                        places.abs64_sites[file.index()].binary_search(&site).is_ok()
+                    });
+            }
             // Every personality binds a PIC `R_SPARC_32` so (gold PR 20441).
             (!layout.lld || matches!(rtype, R_SPARC_32 | R_SPARC_UA32))
-                && (layout.shared || layout.pie)
                 && bald_reloc_scan::loader_type_word(bald_elf_types::Arch::Sparc64, rtype)
                 && s.interposable(symbol)
         };
