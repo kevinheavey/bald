@@ -22,27 +22,22 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
     let traced = state.traced;
     let position = if state.common.mode.lld() { 0 } else { state.input_position };
     let mut next = |flag: &str| bald_args_values::required_value(argv, flag);
+    let mut value = || arg.split_once('=').map_or_else(|| next(arg), |(_, value)| Ok(value));
     match arg {
         "--optimize-bb-jumps" => optimization.optimize_bb_jumps = true,
         "--no-optimize-bb-jumps" => optimization.optimize_bb_jumps = false,
         "--branch-to-branch" => state.optimization.branch_to_branch = Some(true),
         "--no-branch-to-branch" => state.optimization.branch_to_branch = Some(false),
-        "--bp-compression-sort-startup-functions" => optimization.balanced_order.startup_compression = true,
-        "--no-bp-compression-sort-startup-functions" => optimization.balanced_order.startup_compression = false,
-        "--verbose-bp-section-orderer" => optimization.balanced_order.verbose = true,
-        s if s == "--bp-compression-sort-section" || s.starts_with("--bp-compression-sort-section=") => {
-            return Err(literal(
-                "--bp-compression-sort-section is not implemented: bald's balanced \
-                 partitioning groups sections only by --bp-compression-sort's kinds",
-            ));
+        "--bp-compression-sort-startup-functions" => state.common.orders.balanced.startup_compression = true,
+        "--no-bp-compression-sort-startup-functions" => state.common.orders.balanced.startup_compression = false,
+        "--verbose-bp-section-orderer" => state.common.orders.balanced.verbose = true,
+        s if s.starts_with("--bp-compression-sort-section=") => {
+            state.common.orders.balanced.add_section(&s["--bp-compression-sort-section=".len()..])?;
         }
         s if s == "--bp-compression-sort" || s.starts_with("--bp-compression-sort=") => {
             use bald_balanced_order_types::Compression;
-            let value = match s.split_once('=') {
-                Some((_, value)) => value,
-                None => next(arg)?,
-            };
-            optimization.balanced_order.compression = match value {
+            let value = value()?;
+            state.common.orders.balanced.compression = match value {
                 "none" => Compression::None,
                 "function" => Compression::Function,
                 "data" => Compression::Data,
@@ -53,30 +48,26 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             };
         }
         s if s == "--bp-startup-sort" || s.starts_with("--bp-startup-sort=") => {
-            let value = match s.split_once('=') {
-                Some((_, value)) => value,
-                None => next(arg)?,
-            };
-            optimization.balanced_order.startup = match value {
+            let value = value()?;
+            state.common.orders.balanced.startup = match value {
                 "none" => false,
                 "function" => true,
                 _ => return Err(literal("--bp-startup-sort expects none or function")),
             };
         }
         s if s == "--irpgo-profile" || s.starts_with("--irpgo-profile=") => {
-            let path = match s.split_once('=') {
-                Some((_, value)) => value,
-                None => next(arg)?,
-            };
-            let bytes = read_option_file(path, state.common)?;
-            optimization.balanced_order.traces =
-                Some(bald_temporal_profile::read(&bytes).with_context(|| format!("{path}: invalid temporal profile"))?);
+            let path = value()?;
+            state.common.orders.temporal_profile = Some(path.to_owned());
         }
         // Call-graph ordering defaults on for profiled LLD inputs.
         "--call-graph-profile-sort" if !state.common.mode.lld() => {
+            state.common.orders.explicit_call_graph = true;
             optimization.call_graph_profile_sort = CallGraphProfileSort::Hfsort
         }
-        "--no-call-graph-profile-sort" => optimization.call_graph_profile_sort = CallGraphProfileSort::None,
+        "--no-call-graph-profile-sort" => {
+            state.common.orders.explicit_call_graph = false;
+            optimization.call_graph_profile_sort = CallGraphProfileSort::None;
+        }
         s if s.starts_with("--call-graph-profile-sort=") => {
             // lld's algorithms: C^3, which it calls `hfsort`, and
             // Cache-Directed Sort.
@@ -174,6 +165,33 @@ fn read_option_file(path: &str, common: &mut CommonState<'_>) -> Result<Vec<u8>>
 pub fn finish_order(state: &mut bald_args_state::ParseState<'_>) -> Result<()> {
     use bald_args_state::ordering::OrderFile;
     let common = &mut state.common;
+    let mut balanced = std::mem::take(&mut common.orders.balanced);
+    let profile = common.orders.temporal_profile.take();
+    let macho = state.macho.uses_macho_options();
+    if macho && balanced.enabled() && common.orders.explicit_call_graph {
+        return Err(literal("balanced section ordering is incompatible with --call-graph-profile-sort"));
+    }
+    if !macho && !balanced.sections.is_empty() {
+        return Err(literal("--bp-compression-sort-section is only supported for Mach-O"));
+    }
+    if macho && balanced.startup_compression && !balanced.startup {
+        return Err(literal("--bp-compression-sort-startup-functions must be used with --bp-startup-sort=function"));
+    }
+    if macho && balanced.startup && profile.as_deref().is_none_or(str::is_empty) {
+        return Err(literal("--bp-startup-sort=function must be used with --irpgo-profile"));
+    }
+    if let Some(path) = profile
+        && (!macho || balanced.startup)
+    {
+        let bytes = read_option_file(&path, common)?;
+        balanced.traces =
+            Some(bald_temporal_profile::read(&bytes).with_context(|| format!("{path}: invalid temporal profile"))?);
+    }
+    if macho {
+        state.macho.balanced_order = balanced;
+    } else {
+        state.optimization.args.balanced_order = balanced;
+    }
     match common.orders.elf.take(state.optimization.args.call_graph_profile_sort) {
         None => {}
         Some(OrderFile::Conflict) => {

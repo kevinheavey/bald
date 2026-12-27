@@ -215,22 +215,27 @@ fn claim_all(args: &[&str]) -> Result<ParseState<'static>, String> {
 /// whose last value wins; only a request that would reorder is left.
 #[test]
 fn balanced_order_options_keep_the_last_request() {
-    for (args, refused) in [
-        (&["--bp-compression-sort=none"][..], None),
-        (&["--compression-sort=function"], Some("--compression-sort")),
-        (&["--compression-sort=function", "--bp-compression-sort=none"], None),
-        (&["--bp-compression-sort=none", "--bp-compression-sort=data"], Some("--bp-compression-sort")),
-        (&["--bp-startup-sort=function", "--bp-startup-sort=none"], None),
-        (&["--bp-startup-sort=function"], Some("--bp-startup-sort")),
-        (&["--irpgo-profile-sort", "p.profdata"], Some("--irpgo-profile-sort")),
-        (&["--irpgo-profile", "p.profdata", "--irpgo-profile=q.profdata"], None),
-        (&["--compression-sort-startup-functions"], Some("--compression-sort-startup-functions")),
-        (&["--bp-compression-sort-startup-functions", "--no-compression-sort-startup-functions"], None),
-        (&["--verbose-bp-section-orderer"], None),
+    for (args, enabled, code) in [
+        (&["--bp-compression-sort=none"][..], false, false),
+        (&["--compression-sort=function"], true, true),
+        (&["--compression-sort=function", "--bp-compression-sort=none"], false, false),
+        (&["--bp-compression-sort=none", "--bp-compression-sort=data"], true, false),
+        (&["--bp-startup-sort=function", "--bp-startup-sort=none"], false, false),
+        (&["--bp-startup-sort=function"], true, true),
+        (&["--irpgo-profile-sort", "p.profdata"], true, true),
+        (&["--verbose-bp-section-orderer"], false, false),
     ] {
-        let state = claim_all(args).unwrap();
-        assert_eq!(state.macho.balanced_order.refused(), refused, "{args:?}");
+        let options = claim_all(args).unwrap().common.orders.balanced;
+        assert_eq!((options.enabled(), options.orders_code()), (enabled, code), "{args:?}");
     }
+    let state = claim_all(&["--irpgo-profile", "p.profdata", "--irpgo-profile=q.profdata"]).unwrap();
+    assert_eq!(state.common.orders.temporal_profile.as_deref(), Some("q.profdata"));
+    assert!(!state.common.orders.balanced.startup);
+    let state = claim_all(&["--compression-sort-startup-functions"]).unwrap();
+    assert!(state.common.orders.balanced.startup_compression);
+    let state =
+        claim_all(&["--bp-compression-sort-startup-functions", "--no-compression-sort-startup-functions"]).unwrap();
+    assert!(!state.common.orders.balanced.startup_compression);
     let error = claim_all(&["--compression-sort=bogus"]).err().unwrap();
     assert_eq!(error, "unknown value `bogus` for --bp-compression-sort=");
     assert!(claim_all(&["--bp-startup-sort=data"]).is_err());

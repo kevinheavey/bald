@@ -40,11 +40,6 @@ impl<'arg> Rest<'arg> for Steps<'_, 'arg> {
             bail!("option -save-temps is not supported by bald: Mach-O LTO keeps no intermediate files");
         }
         if state.macho.ld64_syntax
-            && let Some(option) = state.macho.balanced_order.refused()
-        {
-            bail!("option {option} is not supported by bald: sections are not ordered by balanced partitioning");
-        }
-        if state.macho.ld64_syntax
             && let Some((option, why)) = state.macho.negatable_refusals.refused()
         {
             bail!("option {option} is not supported by bald: {why}");

@@ -559,6 +559,7 @@ name = "bald-args-macho"
 version = "15.0.0"
 dependencies = [
  "anyhow",
+ "bald-balanced-order-types",
  "bald-macho-types",
  "bald-par",
  "bald-symbol-pattern",
@@ -1078,6 +1079,7 @@ dependencies = [
  "bald-args-spelling",
  "bald-args-threads",
  "bald-args-unresolved",
+ "bald-balanced-order-types",
  "bald-call-graph-types",
  "bald-input-script",
  "bald-layout-control",
@@ -1407,24 +1409,29 @@ dependencies = [
  "bald-layout-placement",
  "bald-layout-script-types",
  "bald-par",
- "bald-rayon",
  "bald-resolve-types",
- "bald-test-support-par",
  "rustc-hash",
 ]
 
 [[package]]
 name = "bald-balanced-order-types"
 version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-symbol-pattern",
+]
 
 [[package]]
 name = "bald-balanced-partition"
 version = "2.0.0"
 dependencies = [
+ "anyhow",
+ "bald-balanced-order-types",
  "bald-libm",
  "bald-par",
  "bald-rayon",
  "bald-test-support-par",
+ "rustc-hash",
 ]
 
 [[package]]
@@ -15319,6 +15326,8 @@ name = "bald-macho-section-merge"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "bald-balanced-order-types",
+ "bald-balanced-partition",
  "bald-incremental-slots",
  "bald-macho-atoms",
  "bald-macho-call-graph-order",

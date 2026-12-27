@@ -55,7 +55,7 @@ fn heavily_shared_utilities_do_not_make_the_order_quadratic() {
     // gaining partners that share it too. Looking for a better partner node
     // by node made such links take minutes.
     let utilities: Vec<Vec<u32>> =
-        (0..60_000u32).map(|i| (0..12).map(|j| j * 64 + ((i * 2_654_435) >> j) % 64).collect()).collect();
+        (0..60_000u32).map(|i| (0..12).map(|j| j * 64 + (i.wrapping_mul(2_654_435) >> j) % 64).collect()).collect();
     let mut result = order(&utilities);
     result.sort_unstable();
     assert!(result.into_iter().eq(0..utilities.len()));

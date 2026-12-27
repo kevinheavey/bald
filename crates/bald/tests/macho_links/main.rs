@@ -7,6 +7,7 @@ mod archive_metadata_activation;
 mod arm64_branch_range;
 mod arm64_got_load_relaxation;
 mod auto_linking_and_modules;
+mod balanced_order;
 mod bitcode_auto_hidden;
 mod bundle_and_dylib_option_sequences;
 mod bundle_and_static_outputs;

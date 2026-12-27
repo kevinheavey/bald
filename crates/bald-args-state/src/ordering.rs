@@ -4,6 +4,11 @@ use bald_call_graph_types::CallGraphProfileSort;
 
 #[derive(Default)]
 pub struct Orders {
+    // In the native driver these flags can precede -arch. Keep a single
+    // ordered request until the parser knows which format will consume it.
+    pub balanced: bald_balanced_order_types::BalancedOrder,
+    pub explicit_call_graph: bool,
+    pub temporal_profile: Option<String>,
     pub elf: Requests,
     pub coff: Requests,
     macho: Vec<MachOrder>,

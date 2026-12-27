@@ -8,6 +8,7 @@ use bald_macho_live_state::LiveSections;
 use bald_symbol_pattern::bytes::BytePattern;
 use rustc_hash::FxHashMap;
 
+mod balanced;
 mod parallel;
 
 pub struct Plan {
@@ -17,9 +18,17 @@ pub struct Plan {
     pub symbol_order: Option<Vec<u8>>,
 }
 
+#[derive(Default)]
+pub struct Ordering<'a> {
+    pub order_file: Option<&'a [BytePattern]>,
+    pub profiled: bool,
+    pub print_order: bool,
+    pub balanced: Option<&'a bald_balanced_order_types::BalancedOrder>,
+}
+
 pub fn merge(
     par: &bald_par::Par,
-    (order_file, profiled, print_order): (Option<&[BytePattern]>, bool, bool),
+    Ordering { order_file, profiled, print_order, balanced }: Ordering<'_>,
     objects: &[MachoObject],
     (folds, offsets): (&Folds, &[(AtomId, u64)]),
     live: Option<&LiveSections>,
@@ -30,6 +39,7 @@ pub fn merge(
     let routing = bald_macho_section_renames::Routing::new(header)?;
     let atoms = || objects.iter().map(|object| object.sections.len()).sum::<usize>();
     if order_file.is_none_or(<[_]>::is_empty)
+        && balanced.is_none()
         && !profiled
         && !print_order
         && rayon::current_num_threads() > 1
@@ -46,7 +56,13 @@ pub fn merge(
         return Ok(plan);
     }
     let mut visit = bald_macho_order_file::order(order_file, objects);
-    let placed = if profiled { bald_macho_call_graph_order::order(objects, folds, live, &mut visit)? } else { 0 };
+    let placed = if let Some(options) = balanced {
+        balanced::order(par, options, objects, folds, live, visit.unpinned_mut())?
+    } else if profiled {
+        bald_macho_call_graph_order::order(objects, folds, live, &mut visit)?
+    } else {
+        0
+    };
     let symbol_order = print_order.then(|| symbol_order(objects, &visit.unpinned()[..placed]));
     let section_for = |atom: &AtomId| &objects[atom.object().index()].sections[atom.section().index()];
     let select = |atom: &AtomId| !should_skip(section_for(atom), folds, live, *atom);
@@ -183,7 +199,7 @@ fn slack(objects: &[MachoObject], frames: u64, code: &[u64]) -> bald_incremental
 }
 
 /// ld64.lld's `--print-symbol-order`: the names defined in each atom the
-/// call-graph profile placed, in placement order, each file's in symbol
+/// profile or compression ordering placed, in placement order, each file's in symbol
 /// table order. Empty when no profile placed anything. Atoms dead stripping
 /// removed are not placed and so not listed, where LLD 23 still lists them.
 fn symbol_order(objects: &[MachoObject], placed: &[AtomId]) -> Vec<u8> {
@@ -296,7 +312,7 @@ fn renaming_one_input_onto_another_keeps_the_first_use_order() {
     let header = bald_macho_core::HeaderOptions { section_renames: &renames, ..Default::default() };
     bald_test_support_par::par(|par| {
         let plan =
-            merge(par, (None, false, false), &objects, (&Folds::default(), &[]), None, (false, &[]), &header).unwrap();
+            merge(par, Ordering::default(), &objects, (&Folds::default(), &[]), None, (false, &[]), &header).unwrap();
         assert_eq!(plan.output.len(), 1);
         assert_eq!(plan.output[0].sectname, "__text");
         let parts = [0, 1, 3].into_iter().enumerate().map(|(i, at)| (AtomId::from_indices_unchecked(i, 0), at));
@@ -319,7 +335,16 @@ fn filtering_preserves_order_and_keeps_folded_placements() {
     let header = bald_macho_core::HeaderOptions::default();
     bald_test_support_par::par(|par| {
         for (order, text) in [(None, 0), (Some(&[][..]), 1)] {
-            let plan = merge(par, (order, false, false), &objects, (&folds, &[]), None, (false, &[]), &header).unwrap();
+            let plan = merge(
+                par,
+                Ordering { order_file: order, ..Default::default() },
+                &objects,
+                (&folds, &[]),
+                None,
+                (false, &[]),
+                &header,
+            )
+            .unwrap();
             assert_eq!(plan.output.len(), 2);
             assert_eq!(plan.output[text].parts, [(id(1), 0), (id(3), 3)]);
             assert_eq!(plan.output[1 - text].parts, [(id(0), 0)]);
