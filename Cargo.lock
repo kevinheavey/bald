@@ -28532,6 +28532,7 @@ dependencies = [
  "bald-wasm-got-module",
  "bald-wasm-object",
  "bald-wasm-options",
+ "bald-wasm-output-kind",
  "bald-wasm-resolution",
  "bald-wasm-value-types",
  "bald-wasm-wrap",
