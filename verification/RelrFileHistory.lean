@@ -229,6 +229,22 @@ theorem rollback (w : Nat) (be : Bool) (d : Layout) (s : Disk) (r : Request)
   cases h : (attempt w be (production w) (reopen w be d s) (command w d r)).2 <;> try rfl
   exact False.elim (failed _ h)
 
+-- Apply the invariant to each branch directly. Repeatedly splitting an
+-- attempt otherwise simplifies the entire remaining decision tree each time.
+private theorem onBranch {α : Type} (P : α → Prop) {c : Prop} [Decidable c]
+    {yes no : α} (hy : c → P yes) (hn : P no) : P (if c then yes else no) := by
+  split
+  · exact hy ‹c›
+  · exact hn
+
+private theorem mapped_fields {d : Layout} {rs : List Record} {mapped : Nat → Bool}
+    (h : (targets rs).all (fun p => mapped p && decide (p ∈ d.fields)) = true) :
+    ∀ p ∈ targets rs, p ∈ d.fields := by
+  intro p hp
+  have mem := List.all_eq_true.mp h p hp
+  simp at mem
+  exact mem.2
+
 theorem step_exact {w : Nat} {d : Layout} (safe : Safe w d) (be : Bool) (s : Disk)
     (r : Request) (ready : Ready w d r) :
     reopen w be d (step w be d s r).1 =
@@ -258,26 +274,19 @@ theorem step_exact {w : Nat} {d : Layout} (safe : Safe w d) (be : Bool) (s : Dis
     · rename_i ok
       obtain ⟨rfl, rfl⟩ := ok
       simp only [rewrite]
+      let agrees := fun result : State × Status =>
+        reopen 8 false d (install 8 false d s ⟨a, .patch gone rs mapped cap⟩
+          result.1.image.table result.2) = result.1
+      refine onBranch agrees (fun _ => ?_) (onBranch agrees (fun _ => rfl) rfl)
       split
-      · split
-        · rfl
-        · split
-          · split
-            · rename_i mappedAll
-              split
-              · rename_i fits
-                simp only [install]
-                have covered : ∀ p ∈ targets rs, p ∈ d.fields := by
-                  intro p hp
-                  have mem := List.all_eq_true.mp mappedAll p hp
-                  simp at mem
-                  exact mem.2
-                rw [publish_exact safe false _ _ ready fits, addends_exact safe false _ _ covered]
-                rfl
-              · rfl
-            · rfl
-          · rfl
-      · split <;> rfl
+      · rfl
+      · refine onBranch agrees (fun _ => ?_) rfl
+        refine onBranch agrees (fun mappedAll => ?_) rfl
+        refine onBranch agrees (fun fits => ?_) rfl
+        simp only [agrees, install]
+        rw [publish_exact safe false _ _ ready fits,
+          addends_exact safe false _ _ (mapped_fields mappedAll)]
+        rfl
     · rfl
 
 def execute (w : Nat) (be : Bool) (d : Layout) : Disk → List Request → Disk × List Status
@@ -321,37 +330,25 @@ private theorem predict_covered (w : Nat) (be : Bool) (d : Layout)
     (plan : Decisions.Plan) (old : Covered d plan) (r : Request) (ok : Ready w d r) :
     Covered d (Decisions.predict w be plan (command w d r)).1 := by
   obtain ⟨_, cmd⟩ := r
+  let covered := fun result : Decisions.Plan × Status => Covered d result.1
   cases cmd with
   | absent => simp [Covered, command, Decisions.predict, Decisions.initialPlan]
   | layout =>
     simp only [Ready] at ok
     simp only [command, Decisions.predict, Decisions.placement]
-    split
-    · split
-      · exact ok.2
-      · exact old
-    · exact old
+    exact onBranch covered (fun _ => onBranch covered (fun _ => ok.2) old) old
   | patch gone rs mapped cap =>
     simp only [command, Decisions.predict, Decisions.patch]
-    split
-    · split
-      · split
-        · split
-          · split
-            · rename_i mappedAll
-              split
-              · intro p hp
-                rcases List.mem_append.mp hp with kept | added
-                · exact old p ((canonical_mem _ _).mp (List.mem_filter.mp kept).1)
-                · have mem := List.all_eq_true.mp mappedAll p added
-                  simp at mem
-                  exact mem.2
-              · exact old
-            · exact old
-          · exact old
-        · exact old
-      · split <;> exact old
-    · exact old
+    refine onBranch covered (fun _ => ?_) old
+    refine onBranch covered (fun _ => ?_) (onBranch covered (fun _ => old) old)
+    refine onBranch covered (fun _ => ?_) old
+    refine onBranch covered (fun _ => ?_) old
+    refine onBranch covered (fun mappedAll => ?_) old
+    refine onBranch covered (fun _ => ?_) old
+    intro p hp
+    rcases List.mem_append.mp hp with kept | added
+    · exact old p ((canonical_mem _ _).mp (List.mem_filter.mp kept).1)
+    · exact mapped_fields mappedAll p added
 
 theorem forecast_covered (w : Nat) (be : Bool) (d : Layout)
     (plan : Decisions.Plan) (old : Covered d plan) (rs : List Request)
@@ -452,7 +449,7 @@ theorem history_loader {w : Nat} (hw : w = 4 ∨ w = 8) {d : Layout}
   split at positive
   · rename_i member
     exact forecast_covered w be d plan covered rs ready p member
-  · omega
+  · exact False.elim (Nat.lt_irrefl 0 positive)
 
 /-! Flatten the staged writes and check all byte ranges before composing
 with the queue partition and scheduling theorem. -/
@@ -541,28 +538,22 @@ private theorem admitted (w : Nat) (be : Bool) (d : Layout) (s : Disk) (r : Requ
         exact ⟨Nat.le_refl _, trivial⟩
       · contradiction
     · contradiction
-  | patch =>
+  | patch gone rs mapped cap =>
     simp only [step, command, attempt] at ok
     split at ok
     · simp only [rewrite] at ok
-      split at ok
-      · split at ok
-        · contradiction
-        · split at ok
-          · split at ok
-            · rename_i mappedAll
-              split at ok
-              · rename_i fits
-                cases ok
-                refine ⟨fits, ?_⟩
-                intro p hp
-                have mem := List.all_eq_true.mp mappedAll p hp
-                simp at mem
-                exact mem.2
-              · contradiction
-            · contradiction
-          · contradiction
-      · split at ok <;> contradiction
+      revert ok
+      let valid := fun result : State × Status =>
+        result.2 = .published n → n ≤ cap ∧ ∀ p ∈ targets rs, p ∈ d.fields
+      refine onBranch valid (fun _ => ?_) (onBranch valid (fun _ h => nomatch h) (fun h => nomatch h))
+      split
+      · exact fun h => nomatch h
+      · refine onBranch valid (fun _ => ?_) (fun h => nomatch h)
+        refine onBranch valid (fun mappedAll => ?_) (fun h => nomatch h)
+        refine onBranch valid (fun fits => ?_) (fun h => nomatch h)
+        intro h
+        cases h
+        exact ⟨fits, mapped_fields mappedAll⟩
     · contradiction
 
 theorem published_size (w : Nat) (be : Bool) (d : Layout) (s : Disk) (r : Request) {n : Nat}
@@ -795,7 +786,7 @@ private theorem copy_set (bytes : Array Nat) (o k b : Nat) (bs : List Nat) (belo
   funext bytes o bs
   induction bs generalizing bytes o with
   | nil => rfl
-  | cons b bs ih => rw [copyForward,← ih,copy_set _ _ _ _ _ (by omega),copyBytes]
+  | cons b bs ih => rw [copyForward,← ih,copy_set _ _ _ _ _ (Nat.lt_succ_self o),copyBytes]
 
 private theorem copy_size (bytes : Array Nat) (o : Nat) (bs : List Nat) :
     (copyBytes bytes o bs).size = bytes.size := by
@@ -817,20 +808,26 @@ private theorem copy_exact (bytes : Array Nat) (o : Nat) (bs : List Nat)
   induction bs generalizing o with
   | nil =>
     funext i
-    rw [unchanged _ _ _ (by simp; omega)]
+    rw [unchanged _ _ _ (Nat.lt_or_ge i o)]
     rfl
   | cons b bs ih =>
     rw [List.length_cons] at ok
     funext i
-    rw [copyBytes, set_at _ _ _ _ (by rw [copy_size]; omega), ih _ (by omega)]
+    have tail : o + 1 + bs.length ≤ bytes.size := by
+      rw [Nat.add_assoc, Nat.add_comm 1]
+      exact ok
+    have head := Nat.le_trans (Nat.le_add_right (o+1) bs.length) tail
+    rw [copyBytes, set_at _ _ _ _ (by rw [copy_size]; exact head), ih _ tail]
     by_cases e : i = o
     · subst i
       simp [applyWrite]
     · by_cases h : i < o
-      · rw [ite_eq_right e, unchanged _ _ _ (.inl (by simp; omega)), unchanged _ _ _ (.inl h)]
-      · have k : i - o = (i - (o+1)) + 1 := by omega
-        simp only [ite_eq_right e, applyWrite, ite_eq_left (show o ≤ i by omega),
-          ite_eq_left (show o+1 ≤ i by omega), k, List.getElem?_cons_succ]
+      · rw [ite_eq_right e, unchanged _ _ _ (.inl (Nat.lt_succ_of_lt h)), unchanged _ _ _ (.inl h)]
+      · have le := Nat.le_of_not_lt h
+        have lt := Nat.lt_of_le_of_ne le (Ne.symm e)
+        have k : i - o = (i - (o+1)) + 1 := (Nat.sub_add_cancel (Nat.sub_pos_of_lt lt)).symm
+        simp only [ite_eq_right e, applyWrite, ite_eq_left le,
+          ite_eq_left (show o+1 ≤ i from lt), k, List.getElem?_cons_succ]
 
 def materialize (bytes : Array Nat) (ws : List Write) :=
   ws.foldl (fun f a => copyBytes f a.offset a.bytes) bytes
