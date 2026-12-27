@@ -8,7 +8,7 @@ use bald_arithmetic::align_up_pow2 as align_up;
 use bald_elf_types::{SHF_ALLOC, SHF_WRITE, SHT_NOBITS, SHT_NOTE, SHT_RISCV_ATTRIBUTES};
 use bald_input_storage::LinkStorage;
 use bald_input_types::{FileRef, GlobalId};
-use bald_layout_bin_attrs::merge_riscv_attributes;
+use bald_layout_bin_attrs::merge_riscv_attributes_with_policy;
 use bald_layout_bin_core::bin_core;
 use bald_layout_bin_merge_core::{LARGE_MERGE_OFFSETS, LARGE_MERGE_SHARDS, SMALL_MERGE_OFFSETS, SMALL_MERGE_SHARDS};
 use bald_layout_bin_merge_dedup::{PreDedup, record_and_dedup};
@@ -509,9 +509,10 @@ pub fn bin_finish<'link>(
             arm_attributes = Some(bald_arm_attributes::merge_output(files, &inputs, policy, |_, _| {})?.1);
         }
     }
-    let riscv_attributes = if riscv_attribute_inputs.is_empty() {
-        None
-    } else {
+    let riscv_attributes = 'attributes: {
+        if riscv_attribute_inputs.is_empty() {
+            break 'attributes None;
+        }
         let first = riscv_attribute_inputs[0];
         let machine = files[first.file().index()].e_machine;
         let (attributes, name) = if machine == bald_elf_types::EM_AARCH64 {
@@ -563,7 +564,12 @@ pub fn bin_finish<'link>(
                 }
             };
             let gnu = |message: &str| diagnostics.warn(format_args!("{message}"));
-            let merged = merge_riscv_attributes(files, &riscv_attribute_inputs, opts.lld, (invalid, gnu))?;
+            let policy = (opts.lld, opts.no_warn_mismatch);
+            let merged = merge_riscv_attributes_with_policy(files, &riscv_attribute_inputs, policy, (invalid, gnu))?;
+            // An overridden ISA conflict can leave no tags, even in a partial link.
+            if merged.is_empty() {
+                break 'attributes None;
+            }
             (merged, b".riscv.attributes".as_slice())
         };
         let sh_type = if name == b".gnu.attributes" { 0x6fff_fff5 } else { SHT_RISCV_ATTRIBUTES };

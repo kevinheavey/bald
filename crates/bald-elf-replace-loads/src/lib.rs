@@ -152,8 +152,16 @@ pub fn attributes<'a>(
     lld: bool,
 ) -> Result<(), String> {
     let has = section(&image.elf);
-    let merged = |inputs: &[&[u8]]| bald_layout_bin_attrs::riscv_attributes_of(inputs.iter().copied(), lld).ok();
-    if changed.iter().all(|c| section(&c.object.elf).is_some_and(|bytes| merged(&[bytes]).as_deref() == has)) {
+    // A GNU merge may reject its own result as an operand. In that case
+    // neither the singleton shortcut nor appending changes out of order is sound.
+    if !lld && has.is_some_and(|bytes| !bald_layout_bin_attrs::gnu_arch_remergeable(bytes)) {
+        return Err("the image's RISC-V attributes require an ordered full merge".into());
+    }
+    let matches = |inputs: &[&[u8]]| {
+        bald_layout_bin_attrs::riscv_attributes_of(inputs.iter().copied(), lld)
+            .is_ok_and(|merged| Some(merged.as_slice()) == has)
+    };
+    if changed.iter().all(|c| section(&c.object.elf).is_some_and(|bytes| matches(&[bytes]))) {
         return Ok(());
     }
     let tables = tables.get_or_init(|| shelf.tables(par));
@@ -166,7 +174,8 @@ pub fn attributes<'a>(
         all.extend(object.as_ref().and_then(section));
     }
     all.extend(changed.iter().filter_map(|c| section(&c.object.elf)));
-    if all.is_empty() && has.is_none() || merged(&all).as_deref() == has.filter(|_| !all.is_empty()) {
+    let unchanged = if all.is_empty() { has.is_none() } else { matches(&all) };
+    if unchanged {
         return Ok(());
     }
     Err("the changed objects' RISC-V attributes change the image's, which a full link merges".into())

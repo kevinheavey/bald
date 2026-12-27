@@ -124,7 +124,7 @@ fn attr_integer(value: &RiscvAttributeValue, tag: u64) -> Result<u64> {
         RiscvAttributeValue::String(_) => Err(msg(format!("RISC-V attribute tag {tag} has the wrong type"))),
     }
 }
-#[derive(Clone, Eq, PartialEq, Ord, PartialOrd)]
+#[derive(Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
 struct IsaVersion {
     major: u64,
     minor: u64,
@@ -212,15 +212,47 @@ fn parse_arch_string(data: &[u8]) -> Result<ParsedArch> {
     };
     Ok(ParsedArch { xlen, base, extensions })
 }
-fn merge_arch_strings(left: &[u8], right: &[u8]) -> Result<Vec<u8>> {
-    let ParsedArch { xlen, base, mut extensions } = parse_arch_string(left)?;
-    let ParsedArch { xlen: right_xlen, base: right_base, extensions: right_extensions } = parse_arch_string(right)?;
+/// BFD 2.44 checks each operand (including a previous merge) with its
+/// implicit dependencies, but writes only explicit extensions. LLD checks
+/// the expanded final union instead.
+fn check_gnu_arch(ParsedArch { xlen, base, extensions: exts }: &ParsedArch) -> Result<()> {
+    let any = |names: &[&str]| names.iter().any(|&name| exts.contains_key(name));
+    let vector_float =
+        any(&["v", "zve64d", "zve64f", "zve32f", "zvfh", "zvfhmin", "zvfbfwma", "zvfbfmin", "xsfvfnrclipxfqf"]);
+    if exts.keys().any(|name| name.starts_with("zvl"))
+        && !vector_float
+        && !exts.keys().any(|name| name.starts_with("zve"))
+        && !any(&["xsfvcp", "xsfvqmaccqoq", "xsfvqmaccdod"])
+    {
+        return Err(literal("RISC-V Zvl extensions require V or Zve"));
+    }
+    if any(&["zfinx", "zdinx", "zqinx", "zhinx", "zhinxmin"])
+        && (vector_float || any(&["f", "d", "q", "zcd", "zcf", "zfa", "zfbfmin", "zfh", "zfhmin"]))
+    {
+        return Err(literal("RISC-V Zfinx conflicts with F"));
+    }
+    if matches!(base, BaseIsa::Embedded(_))
+        && any(&["h", "shcounterenw", "shgatpa", "shtvala", "shvsatpa", "shvstvala", "shvstvecd"])
+        || *xlen == Xlen::Rv32 && exts.get("q").is_some_and(|q| (q.major, q.minor) < (2, 2))
+        || *xlen == Xlen::Rv64 && any(&["zcf"])
+        || any(&["zcmp"]) && any(&["zcd"])
+        || any(&["v"]) && any(&["xtheadvector"])
+    {
+        return Err(literal("incompatible RISC-V ISA extensions"));
+    }
+    Ok(())
+}
+fn merge_arch_strings(left: &[u8], right: &[u8], lld: bool) -> Result<Vec<u8>> {
+    let (left, right) = (parse_arch_string(left)?, parse_arch_string(right)?);
+    if !lld {
+        check_gnu_arch(&left)?;
+        check_gnu_arch(&right)?;
+    }
+    let ParsedArch { xlen, base, mut extensions } = left;
+    let ParsedArch { xlen: right_xlen, base: right_base, extensions: right_extensions } = right;
     if xlen != right_xlen {
-        return Err(msg(format!(
-            "cannot merge {} and {} RISC-V architecture attributes",
-            xlen.name(),
-            right_xlen.name()
-        )));
+        let (a, b) = (xlen.name(), right_xlen.name());
+        return Err(msg(format!("cannot merge {a} and {b} RISC-V architecture attributes")));
     }
     let (base, base_version) = match (base, right_base) {
         (BaseIsa::Integer(left), BaseIsa::Integer(right)) => ("i", left.max(right)),
@@ -228,17 +260,9 @@ fn merge_arch_strings(left: &[u8], right: &[u8]) -> Result<Vec<u8>> {
         _ => return Err(literal("cannot merge RISC-V I and E base ISAs")),
     };
     for (name, version) in right_extensions {
-        extensions
-            .entry(name)
-            .and_modify(|current| {
-                if version > *current {
-                    *current = version.clone();
-                }
-            })
-            .or_insert(version);
+        let current = extensions.entry(name).or_insert(version);
+        *current = version.max(*current);
     }
-    // Neither GNU ld nor ld.lld checks the merged string for conflicts here:
-    // GNU checks each input alone, ld.lld the final string (`lld_output_arch`).
     Ok(format_arch(xlen, base, &base_version, extensions))
 }
 fn format_arch(xlen: Xlen, base: &str, base_version: &IsaVersion, extensions: BTreeMap<String, IsaVersion>) -> Vec<u8> {
@@ -293,6 +317,7 @@ fn extension_rank(name: &str) -> u32 {
     }
 }
 struct ArchMerge {
+    lld: bool,
     left: Vec<u8>,
     right: Vec<u8>,
     output: Vec<u8>,
@@ -300,15 +325,16 @@ struct ArchMerge {
 /// Repeated compiler-produced attributes reach the same canonical merge.
 /// Reuse that exact result, including its validation, without reparsing the
 /// same extension lists for every object. Failed merges never enter the cache.
-fn merge_arch_cached(cache: &mut Option<ArchMerge>, left: &[u8], right: &[u8]) -> Result<Vec<u8>> {
+fn merge_arch_cached(cache: &mut Option<ArchMerge>, left: &[u8], right: &[u8], lld: bool) -> Result<Vec<u8>> {
     if let Some(previous) = cache
+        && previous.lld == lld
         && previous.left == left
         && previous.right == right
     {
         return Ok(previous.output.clone());
     }
-    let output = merge_arch_strings(left, right)?;
-    *cache = Some(ArchMerge { left: left.to_vec(), right: right.to_vec(), output: output.clone() });
+    let output = merge_arch_strings(left, right, lld)?;
+    *cache = Some(ArchMerge { lld, left: left.to_vec(), right: right.to_vec(), output: output.clone() });
     Ok(output)
 }
 fn merge_riscv_attribute(
@@ -316,11 +342,11 @@ fn merge_riscv_attribute(
     tag: u64,
     value: RiscvAttributeValue,
     arch_cache: &mut Option<ArchMerge>,
+    (lld, relax): (bool, bool),
 ) -> Result<()> {
-    if !matches!(tag, 4 | 5 | 6 | 14 | 16) {
-        // GNU ld and LLD accept future tags, whose parity already tells
-        // the parser how to consume the value. Do not mistake an integer
-        // value for another tag or reject objects from newer toolchains.
+    // LLD compares explicit zero alignments before omitting them on output.
+    if !matches!(tag, 4 | 5 | 6 | 14 | 16) || !lld && tag == 4 && value == RiscvAttributeValue::Integer(0) {
+        // Ignore future tags. GNU also treats zero alignment as unspecified.
         return Ok(());
     }
     let Some(previous) = merged.get(&tag).cloned() else {
@@ -330,7 +356,9 @@ fn merge_riscv_attribute(
     let result = match tag {
         5 => match (&previous, &value) {
             (RiscvAttributeValue::String(a), RiscvAttributeValue::String(b)) => {
-                RiscvAttributeValue::String(merge_arch_cached(arch_cache, a, b)?)
+                // BFD leaves a failed ISA empty through all subsequent merges.
+                let arch = merge_arch_cached(arch_cache, a, b, lld);
+                RiscvAttributeValue::String(if relax { arch.unwrap_or_default() } else { arch? })
             }
             _ => return Err(literal("RISC-V architecture attribute has the wrong type")),
         },
@@ -364,14 +392,8 @@ fn merge_riscv_attribute(
             };
             RiscvAttributeValue::Integer(usage)
         }
-        // Stack alignment is a compatibility selector and therefore requires
-        // exact equality.
-        4 => {
-            if previous != value {
-                return Err(msg(format!("incompatible RISC-V attribute tag {tag}")));
-            }
-            previous
-        }
+        4 if previous == value || relax => previous,
+        4 => return Err(literal("incompatible RISC-V attribute tag 4")),
         _ => unreachable!(),
     };
     merged.insert(tag, result);
@@ -469,10 +491,18 @@ pub fn merge_riscv_attributes(
     files: &[FileRef],
     inputs: &[InputSectionId],
     lld: bool,
+    warnings: (impl Fn(&str, &anyhow::Error), impl Fn(&str)),
+) -> Result<Vec<u8>> {
+    merge_riscv_attributes_with_policy(files, inputs, (lld, false), warnings)
+}
+pub fn merge_riscv_attributes_with_policy(
+    files: &[FileRef],
+    inputs: &[InputSectionId],
+    (lld, no_warn_mismatch): (bool, bool),
     (warn, gnu_warn): (impl Fn(&str, &anyhow::Error), impl Fn(&str)),
 ) -> Result<Vec<u8>> {
-    let mut attributes = BTreeMap::new();
-    let mut arch_cache = None;
+    let (mut attributes, mut arch_cache) = (BTreeMap::new(), None);
+    let relax = !lld && no_warn_mismatch;
     // Length words are in the objects' order, which the target shares.
     let big = inputs.first().is_some_and(|section| files[section.file().index()].big_endian);
     for &section in inputs {
@@ -510,22 +540,33 @@ pub fn merge_riscv_attributes(
                     String::from_utf8_lossy(xlen)
                 )));
             }
-            merge_riscv_attribute(&mut attributes, tag, value, &mut arch_cache)
+            merge_riscv_attribute(&mut attributes, tag, value, &mut arch_cache, (lld, relax))
                 .with_context(|| format!("{}: cannot merge .riscv.attributes", obj.name))?;
         }
     }
     if lld && let Some(RiscvAttributeValue::String(arch)) = attributes.get_mut(&5) {
         *arch = lld_output_arch(arch).context("cannot merge .riscv.attributes")?;
     }
-    // Neither linker writes a zero privileged-spec version tag.
-    attributes.retain(|tag, value| !matches!(tag, 8 | 10 | 12) || *value != RiscvAttributeValue::Integer(0));
+    attributes.retain(|tag, value| !matches!(tag, 4 | 8 | 10 | 12) || *value != RiscvAttributeValue::Integer(0));
+    if relax && matches!(attributes.get(&5), Some(RiscvAttributeValue::String(a)) if a.is_empty()) {
+        attributes.remove(&5);
+        if attributes.is_empty() {
+            return Ok(Vec::new());
+        }
+    }
     encode_riscv_attributes(&attributes, big, lld)
 }
-/// The `.riscv.attributes` a link writes for objects whose own are
-/// `inputs` (little-endian), in the link's order. A link whose output has
-/// exactly what one object alone gives keeps them whatever else it merges
-/// with that object, while its other inputs are among those that led to
-/// them.
+/// GNU may copy an invalid ISA, form one on the last merge, or drop it
+/// under --no-warn-mismatch. None proves a subsequent merge safe.
+pub fn gnu_arch_remergeable(bytes: &[u8]) -> bool {
+    let Ok(parsed) = parse_riscv_attributes(bytes, false, false) else {
+        return false;
+    };
+    matches!(parsed.file.get(&5), Some(RiscvAttributeValue::String(a))
+        if parse_arch_string(a).is_ok_and(|arch| check_gnu_arch(&arch).is_ok()))
+}
+/// Strict merge for incremental links. An override that needed recovery
+/// must fall back to a full link, which knows the original input order.
 pub fn riscv_attributes_of<'a>(inputs: impl Iterator<Item = &'a [u8]>, lld: bool) -> Result<Vec<u8>> {
     let (mut attributes, mut arch_cache) = (BTreeMap::new(), None);
     for bytes in inputs {
@@ -535,13 +576,13 @@ pub fn riscv_attributes_of<'a>(inputs: impl Iterator<Item = &'a [u8]>, lld: bool
         }
         merge_priv_spec(&mut attributes, &parsed.file, lld)?;
         for (tag, value) in parsed.file.into_iter().filter(|(tag, _)| !matches!(tag, 8 | 10 | 12)) {
-            merge_riscv_attribute(&mut attributes, tag, value, &mut arch_cache)?;
+            merge_riscv_attribute(&mut attributes, tag, value, &mut arch_cache, (lld, false))?;
         }
     }
     if lld && let Some(RiscvAttributeValue::String(arch)) = attributes.get_mut(&5) {
         *arch = lld_output_arch(arch)?;
     }
-    attributes.retain(|tag, value| !matches!(tag, 8 | 10 | 12) || *value != RiscvAttributeValue::Integer(0));
+    attributes.retain(|tag, value| !matches!(tag, 4 | 8 | 10 | 12) || *value != RiscvAttributeValue::Integer(0));
     encode_riscv_attributes(&attributes, false, lld)
 }
 /// AND-merged properties: guarantees that must hold for every input object
@@ -635,8 +676,9 @@ mod tests {
             ("rv64i2p1_m2p0_a2p1", "rv64i2p1_a2p1"),
         ] {
             assert_eq!(
-                merge_arch_cached(&mut cache, left.as_bytes(), right.as_bytes()).map_err(|error| error.to_string()),
-                merge_arch_strings(left.as_bytes(), right.as_bytes()).map_err(|error| error.to_string()),
+                merge_arch_cached(&mut cache, left.as_bytes(), right.as_bytes(), false)
+                    .map_err(|error| error.to_string()),
+                merge_arch_strings(left.as_bytes(), right.as_bytes(), false).map_err(|error| error.to_string()),
             );
         }
     }
@@ -677,14 +719,15 @@ mod tests {
     }
     #[test]
     fn merges_typed_riscv_base_isa() {
-        assert_eq!(merge_arch_strings(b"rv64i2p0_m2p0", b"rv64i2p1_a2p1").unwrap(), b"rv64i2p1_m2p0_a2p1");
+        assert_eq!(merge_arch_strings(b"rv64i2p0_m2p0", b"rv64i2p1_a2p1", false).unwrap(), b"rv64i2p1_m2p0_a2p1");
     }
     #[test]
     fn merged_multi_letter_extensions_keep_canonical_order() {
         assert_eq!(
             merge_arch_strings(
                 b"rv64i2p1_m2p0_c2p0_zicsr2p0_zifencei2p0_zba1p0_svinval1p0",
-                b"rv64i2p1_m2p0_zicsr2p0_zbb1p0_xtheadba1p0"
+                b"rv64i2p1_m2p0_zicsr2p0_zbb1p0_xtheadba1p0",
+                false
             )
             .unwrap(),
             b"rv64i2p1_m2p0_c2p0_zicsr2p0_zifencei2p0_zba1p0_zbb1p0_svinval1p0_xtheadba1p0"
@@ -719,8 +762,8 @@ mod tests {
     }
     #[test]
     fn rejects_missing_or_conflicting_riscv_base_isa() {
-        assert!(merge_arch_strings(b"rv64m2p0", b"rv64i2p0").is_err());
-        assert!(merge_arch_strings(b"rv64i2p0", b"rv64e2p0").is_err());
-        assert!(merge_arch_strings(b"rv64i2p0e2p0", b"rv64i2p0").is_err());
+        assert!(merge_arch_strings(b"rv64m2p0", b"rv64i2p0", false).is_err());
+        assert!(merge_arch_strings(b"rv64i2p0", b"rv64e2p0", false).is_err());
+        assert!(merge_arch_strings(b"rv64i2p0e2p0", b"rv64i2p0", false).is_err());
     }
 }
