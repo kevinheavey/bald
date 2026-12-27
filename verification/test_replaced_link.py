@@ -5,6 +5,7 @@ Run python3 verification/test_replaced_link.py --linker target/debug/bald-elf.
 import argparse
 from collections import Counter
 from pathlib import Path
+import signal
 import tempfile
 from unittest.mock import patch
 
@@ -71,9 +72,50 @@ def run(linker, seed, steps, padded=False):
     with tempfile.TemporaryDirectory(prefix="moved-local-") as folder:
         program = Program(seed, linker, Path(folder))
         counts = Counter()
-        program.run(steps, counts)
+        relaxed = program.run(steps, counts)
         need(counts["replace"] == 1, "did not exercise replacement for seed", seed)
         controls(program, padded)
+        if seed == 38:
+            need(relaxed and counts["relaxed replace"] == 1, "missing live replacement")
+            need(relaxed.command == [w for w in program.command if w != "--no-relax"], "different replay flags")
+            for file in program.clean:
+                for generation in ("before", "."):
+                    need((program.work/generation/file).read_bytes() == (relaxed.work/generation/file).read_bytes(),
+                         "different replay input", generation, file)
+            controls(relaxed, padded)
+            runtime_controls(relaxed)
+
+
+def runtime_controls(program):
+    crash, ok = (-signal.SIGSEGV, b""), (0, b"1 42\n")
+    nonzero, empty = (1, ok[1]), (0, b"")
+    for pair in ((crash, crash), (nonzero, nonzero), (empty, empty), (crash, ok), (ok, (0, b"other"))):
+        with patch.object(program, "output", side_effect=pair):
+            try:
+                program.runtime("replace")
+            except Wrong:
+                continue
+            raise AssertionError(f"accepted runtime results {pair}")
+
+
+def matched_crash(linker):
+    """Even with a good initial run, two crashing replacements must fail."""
+    output = Program.output
+
+    def fault(self, side):
+        if "--no-relax" not in self.command and (self.work/"before").exists():
+            return -signal.SIGSEGV, b""
+        return output(self, side)
+
+    with tempfile.TemporaryDirectory(prefix="matched-crash-") as folder, patch.object(Program, "output", fault):
+        program = Program(38, linker, Path(folder))
+        try:
+            program.run(1, Counter())
+        except Wrong as error:
+            need("no successful execution after relaxed replace" in str(error), "unexpected failure", error)
+            print("rejected matched crashes in the relaxed replacement")
+            return
+        raise AssertionError("accepted two crashing relaxed replacements")
 
 
 if __name__ == "__main__":
@@ -82,6 +124,7 @@ if __name__ == "__main__":
     linker = parser.parse_args().linker.resolve()
     run(linker, 31, 2)
     run(linker, 38, 1)
+    matched_crash(linker)
 
     # Also exercise a body exactly as long as a near jump. Give it an
     # alignment gap, so accepting a single extra trap would fail the test.
