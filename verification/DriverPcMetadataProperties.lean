@@ -3,8 +3,12 @@ driver_pc_metadata_properties.py checks the block successors, operands
 and helper bodies against fresh Rust MIR. Only the no-report, no-note
 path is covered. Outside it, none means the projection stopped.
 
-The counts below use ordinary iterator laws. A filter over the empty
-iterator is empty independently of its predicate. In particular both
+The counts below use ordinary iterator laws. Indexed parallel map
+produces one Result per input. Only a nonfatal read error can enqueue
+a warning, at most once per row. Sorting by position preserves the count.
+With no rows, neither the diagnostic loop nor the later Result loop
+executes its body. A filter over the empty iterator is empty
+independently of its predicate. In particular both
 the file count and the ELF class passed to append can be erased. The
 former is bounded by the file count before trimming virtual COMMONs.
 The latter is consulted only if the merged stack property exists. -/
@@ -57,7 +61,10 @@ def merge (machines : List Nat) (inputs donors stack : Nat) (c : Cet) : Option N
   guard (!(machines.any (· == 243)))
   guard (![c.lam_u48_report, c.lam_u57_report, c.report, c.report].any id && !c.force_ibt)
   guard (donors == 0)
-  guard (inputs == 0)
+  let parsed := inputs
+  let warnings ← shrinking inputs
+  guard (warnings == 0)
+  guard (parsed == 0)
   guard (forced c == 0 && c.isa_level == 0 && c.indirect_extern_access.isNone)
   let and_props := 0
   let or_and_props := 0

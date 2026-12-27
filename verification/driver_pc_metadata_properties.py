@@ -5,7 +5,7 @@ including the report loop, check operands at the producer and consumer, and
 pin the audited blocks (including erased writes and drops). The projection
 retains cardinalities only on the empty paths. Trust normal return of
 unrelated predicates, the language's enum discriminants, standard primitive
-defaults, fresh empty maps, iterator and Rayon laws. No unwind claim.
+defaults, fresh empty maps, Mutex, iterator, sorting and Rayon laws. No unwind claim.
 """
 
 from hashlib import sha256
@@ -16,8 +16,8 @@ from proof_mir import check
 
 LEAN = Path(__file__).with_name("DriverPcMetadataProperties.lean")
 PINS = {
-    "checked": "25d7d6b03b081904b1c602c03dfac954d86fa0cd1bf0853ed8b34d9d018b10aa",
-    "unchecked": "0ec25b71c06d0751643bb4d35259493296f8823587ec6292de9728be31788898",
+    "checked": "9f410d03a5ef171d99a0f25ab398bc51b831f5b637d6626343c3c96e89525c5c",
+    "unchecked": "d83d4420099cc6bdf3930e5684df8f6ab34017664c07e8d9446892828b8754fb",
 }
 
 
@@ -38,6 +38,10 @@ def read(root):
         "new": pick(gnu, r"::new\(.* -> Target "),
         "maps": pick(gnu, r"::default\(\) -> Merged "),
         "riscv": pick(gnu, r"^fn merge::\{closure#0\}\("),
+        "parse": pick(gnu, r"^fn merge::\{closure#6\}\("),
+        "push": pick(gnu, r"^fn merge::\{closure#6\}::\{closure#1\}\("),
+        "ordered": pick(gnu, r"^fn merge::\{closure#9\}\("),
+        "sort": pick(gnu, r"^fn merge::\{closure#10\}\("),
         "donors": pick(gnu, r"^fn just_symbols::read\("),
         "reports": pick(gnu, r"^fn feature_reports\("),
         "forced": pick(gnu, r"^fn feature_reports::\{closure#0\}\("),
@@ -64,14 +68,17 @@ def blocks(body):
     return code
 
 
-def walk(code, tests=()):
+def walk(code, tests=(), *, stop=None):
     """Read exactly the indicated switch operands and follow their MIR edges."""
     i, steps, remaining = 0, [], list(tests)
-    while len(steps) < 180:
+    while len(steps) < 200:
+        if i == stop:
+            check(not remaining, "early stop")
+            return " ".join(steps)
         c = code[i]
         steps.append(c)
         if c.endswith("return;"):
-            check(not remaining, "early return")
+            check(stop is None and not remaining, "early return")
             return " ".join(steps)
         if "switchInt(" in c:
             check(remaining, "extra branch")
@@ -139,17 +146,121 @@ def helpers(f):
     expect(walk(f["forced"], [("copy _2", 0)]), "_0 = const false")
 
 
+def parse_results(f):
+    """Check both kinds of held error and the sole warning producer."""
+    row = f["parse"]
+    read = [("move _15", 0)]
+    corrupt = read + [("move _27", 1)]
+    failure = walk(row, [("move _15", 1)])
+    success = walk(row, read + [("move _27", 0)])
+    fatal = walk(row, corrupt + [("move _31", 1)])
+    warn = walk(row, corrupt + [("move _31", 0)])
+    for path in (failure, success, fatal, warn):
+        expect(path, "_3 = copy (_2.0: usize)", "(_2.1: &bald_input_types::InputSectionId)",
+               "_4 = copy (*_58)", "InputSectionId::file(copy _4)", "InputSectionId::section(copy _4)",
+               "_11 = SectionId::index(move _12)", "_14 = ObjectFile::<'_>::section_bytes(copy _61, copy _11)",
+               "_13 = ", "as Try>::branch(move _14)", "_15 = discriminant(_13)")
+        check("Diagnostics::warn" not in path, "parallel diagnostic")
+    expect(failure, "_16 = move ((_13 as Break).0:", "_0 = ", "::from_residual(copy _16)")
+    for path in (success, fatal, warn):
+        expect(path, "_17 = copy ((_13 as Continue).0:", "_21 = bald_gnu_property_metadata::read::",
+               "(copy _17, move _22, move _23, copy _18, move _24, move _25, move _26)",
+               "_27 = discriminant(_21)")
+    for path in (failure, success, fatal):
+        check("Mutex::" not in path, "unexpected deferred warning")
+    expect(success, "_28 = move ((_21 as Ok).0:", "_20 = move _28", "_0 = Result::", "::Ok(move _20)")
+    for path in (fatal, warn):
+        expect(path, "_30 = &((_21 as Err).0:", "_31 = copy ((*_30).1: bool)")
+    expect(fatal, "_29 = move ((_21 as Err).0:", "_38 = &_29", "_34 = format(move _35)",
+           "_33 = must_use::<String>(move _34)", "_32 = anyhow::error::", "::msg::<String>(move _33)",
+           "_0 = Result::", "::Err(move _32)")
+    expect(warn, "_44 = move ((_21 as Err).0:", "_50 = &_44", "_46 = format(move _47)",
+           "_45 = must_use::<String>(move _46)", "_75 = no_retag copy ((*_1).4: &bald_par::Mutex",
+           "_57 = ", "position: copy _3, message: move _45", ">::with::", "(copy _75, move _57)",
+           "_20 = <(Vec<(u32, u32)>, bald_gnu_property_metadata::Metadata) as std::default::Default>::default()",
+           "_0 = Result::", "::Ok(move _20)")
+    push = walk(f["push"])
+    expect(push, "_4 = copy (_1.0: usize)", "_5 = move (_1.1: std::string::String)",
+           "_3 = (move _4, move _5)", "Vec::<(usize, String)>::push(copy _2, move _3)")
+    check(warn.count(">::with::") == push.count("::push(") == 1, "warning multiplicity")
+    for key in ["ordered", "sort"]:
+        expect(walk(f[key]), "_3 = &((*_2).0: bald_input_types::InputSectionId)", "_4 = copy (*_3)",
+               "_0 = InputSectionId::file(move _4)")
+
+
+def note_loops(code, tests, checked):
+    """Audit a queued warning and both Result edges in addition to the empty path.
+
+    Up to the metadata fold, two overflow temporaries precede the batch
+    locals in checked MIR. Spell operands in checked numbering below.
+    """
+    def local(i):
+        return i if checked else i - 2
+
+    def batch(path, *terms):
+        def operand(m):
+            return "_" + str(local(int(m[1])))
+        expect(path, *(re.sub(r"\b_(\d{2,3})\b", operand, s) for s in terms))
+
+    # One Some must print its message, drop it, then return to the very
+    # same iterator. None exits before attributes and file-order sorting.
+    warning = walk(code, tests[:5] + [(tests[5][0], 1)] + tests[5:])
+    batch(warning, "_63 = Vec::<(usize, String)>::new()", "_62 = bald_par::Mutex::",
+          ">::new(move _63)", "_67 = Par::iter::", "(copy _1, copy _4)", "_66 = ",
+          "IndexedParallelIterator>::enumerate(move _67)", "_72 = &_62", "_68 = ",
+          "corrupt_notes: move _72", "_65 = ", "ParallelIterator>::map::", "(move _66, move _68)",
+          "_64 = ", "ParallelIterator>::collect::<Vec<Result<", "(move _65)",
+          "_74 = move _62", "_73 = bald_par::Mutex::", ">::into_inner(move _74)",
+          "_77 = &mut _73", "_76 = ", "::deref_mut(move _77)", ">::sort_unstable(copy _76)",
+          "_79 = move _73", "_78 = ", "::into_iter(move _79)", "_80 = move _78",
+          "_82 = &mut _80", "_81 = ", "::next(copy _82)", "_83 = discriminant(_81)",
+          "_84 = move (((_81 as Some).0: (usize, std::string::String)).1:", "_88 = &_84",
+          "_87 = (move _88,)", "(_87.0: &std::string::String)", "_90 = ", "::new_display::",
+          "_89 = [move _90]", "_92 = &_89", "_86 = Arguments::", "(move _91, copy _92)",
+          "Diagnostics::warn(copy _2, move _86)", "drop(_84)", "_82 = &mut _80",
+          "_81 = ", "::next(copy _82)", "_83 = discriminant(_81)", "drop(_80)", "Atomic::<bool>::new")
+    check(warning.count("Diagnostics::warn(") == 1, "warning loop")
+
+    # Force the out-of-order arm, then consume one sorted result. The
+    # collection is Vec<Result<...>>, so even failures wait until here.
+    row = tests[:8] + [(tests[8][0], 0), (tests[9][0], 1)]
+    tag = f"move _{local(138)}"
+    # The parsed vector was moved, the feature vector and all maps live.
+    drops = [("copy _" + str(i if checked else i - 10), int(i != 592))
+             for i in [592, 590, 595, 594, 593]]
+    error = walk(code, row + [(tag, 1)] + drops)
+    batch(error, "drop(_80)", "_116 = ", ">::iter(copy _4)", "_115 = ", "(move _116)",
+          "_117 = move _64", "_114 = ", "::zip::", "(move _115, move _117)",
+          "_113 = ", "::collect::", "(move _114)", "_120 = &_113", "_119 = ", "::deref(move _120)",
+          "_118 = ", "::is_sorted_by_key::", "(copy _119,", "_123 = &mut _113",
+          "_122 = ", "::deref_mut(move _123)", "::sort_by_key::<FileId,", "(copy _122,",
+          "_125 = move _113", "_124 = ", "::into_iter(move _125)", "_126 = move _124",
+          "_128 = &mut _126", "_127 = ", "::next(copy _128)", "_129 = discriminant(_127)",
+          "_131 = move (((_127 as Some).0:", ")).1: std::result::Result", "_137 = move _131",
+          "_136 = ", "as Try>::branch(move _137)", "_138 = discriminant(_136)",
+          "_139 = move ((_136 as Break).0:", "_0 = ", "::from_residual(copy _139)", "return;")
+    check(error.count("_0 = ") == 1, "overwritten residual")
+    normal = walk(code, row + [(tag, 0), (f"move _{local(141)}", 0)], stop=116 if checked else 114)
+    batch(normal, "_104 = <bald_gnu_property_metadata::Metadata as std::default::Default>::default()",
+          "_140 = move ((_136 as Continue).0:", "_134 = copy (_140.0:", "_135 = copy (_140.1:",
+          "_171 = &mut _104", "Metadata::merge(move _171, copy _135)", "_173 = move _134",
+          "::into_iter(move _173)")
+
+
 def merge_path(code, checked):
     # AArch64, pauth error, RISC-V and report flags are false. Try::Continue
-    # has tag zero. Empty zip is sorted. Both next calls return None. Take
+    # has tag zero. Empty zip is sorted. All three next calls return None. Take
     # the x86 arm, bypass the property writes, drop the live feature vector.
-    locals_ = ([11, 12, 18, 43, 55, 11, 11, 94, 105, 11, 330, 11, 10, 440, 444,
-                450, 11, 18, 18, 499, 43, 9, 541, 565] if checked else
-               [11, 12, 18, 42, 54, 11, 11, 92, 103, 11, 328, 11, 10, 433, 437,
-                443, 11, 18, 18, 489, 42, 9, 531, 555])
-    moves = {2, 5, 8, 9, 11, 14, 15, 16, 20, 23}
-    path = walk(code, [(("move" if i in moves else "copy") + f" _{v}", int(i in {8, 13, 24}))
-                       for i, v in enumerate(locals_, 1)])
+    locals_ = ([11, 12, 18, 43, 55, 83, 11, 11, 118, 129, 11, 354, 11, 10, 464, 468,
+                474, 11, 18, 18, 523, 43, 9, 565, 590] if checked else
+               [11, 12, 18, 42, 54, 81, 11, 11, 116, 127, 11, 352, 11, 10, 457, 461,
+                467, 11, 18, 18, 513, 42, 9, 555, 580])
+    moves = {2, 5, 6, 9, 10, 12, 15, 16, 17, 21, 24}
+    tests = [(("move" if i in moves else "copy") + f" _{v}", int(i in {9, 14, 25}))
+             for i, v in enumerate(locals_, 1)]
+    path = walk(code, tests)
+    note_loops(code, tests, checked)
+    check("Diagnostics::warn(" not in path, "warning on empty input")
     expect(path, "_8 = copy (_7.0:", "_9 = copy (_7.1:", "_10 = Arch::is_x86_family(copy _8)",
            "_11 = Arch::is_aarch64(copy _8)", "_14 = &(_6.3:", "_15 = const merge::promoted[4]",
            "_13 = <CetReport as PartialEq>::eq(move _14, move _15)", "not::<bool>(move _13)",
@@ -171,7 +282,7 @@ def merge_path(code, checked):
            "switchInt(copy _9)", "discriminant(", "::sort_unstable(",
            "_0 = Result::<Vec<GnuProperty>, anyhow::Error>::Ok(")
     # Follow the exact vector from collection through append and sort to Ok.
-    out, meta, arg, props, ptr, dest = ((523, 80, 531, 532, 548, 549) if checked else (513, 78, 521, 522, 538, 539))
+    out, meta, arg, props, ptr, dest = ((547, 104, 555, 556, 572, 573) if checked else (537, 102, 545, 546, 562, 563))
     expect(path, f"_{out} = ", "::collect::<Vec<GnuProperty>>", f"_{arg} = move _{meta}; _{props} = &mut _{out}",
            f"Metadata::append(move _{arg}, copy _{props},", f"_{ptr} = &mut _{out}", f"::deref_mut(move _{ptr})",
            f"::sort_unstable(copy _{ptr-1})", f"_{dest} = move _{out};",
@@ -241,13 +352,19 @@ def lengths(path, maps, checked):
         else:
             check(op in ("into_iter", "map") or (op, ty) == ("collect", "<Vec<GnuProperty>>"), op)
         values[dest] = value
-    return "\n".join(code), values["_549" if checked else "_539"]
+    return "\n".join(code), values["_573" if checked else "_563"]
 
 
 def project(functions, constants, checked):
     f = {k: blocks(fn) for k, fn in functions.items()}
     fields = defaults(f)
     helpers(f)
+    # Connect the selected closure bodies to these call sites. The numeric
+    # closure indices alone do not identify the argument of map or with.
+    for caller, callee in [("merge", "parse"), ("parse", "push"), ("merge", "ordered"), ("merge", "sort")]:
+        closure, = re.findall(r"\{closure@[^}]+\}", functions[callee].splitlines()[0])
+        check(closure in functions[caller], f"missing {callee} closure")
+    parse_results(f)
     path = merge_path(f["merge"], checked)
     result = mask(path, fields, constants, checked)
     flow, output = lengths(path, f["maps"], checked)
@@ -274,7 +391,10 @@ def merge (machines : List Nat) (inputs donors stack : Nat) (c : Cet) : Option N
   guard (!(machines.any (· == {constants['EM_RISCV']})))
   guard (![{reports}].any id && !c.force_ibt)
   guard (donors == 0)
-  guard (inputs == 0)
+  let parsed := inputs
+  let warnings ← shrinking inputs
+  guard (warnings == 0)
+  guard (parsed == 0)
   guard (forced c == 0 && c.isa_level == 0 && c.indirect_extern_access.isNone)
 {flow}
   guard (stack == 0)
@@ -292,6 +412,7 @@ def verify(mode_dir):
     # The hashes protect unprojected statements, type declarations, closure
     # captures, exact call arguments, branch destinations and drops.
     check(sha256("\n".join(functions.values()).encode()).hexdigest() == PINS[mode], "GNU property MIR changed")
+    sort_arg, residual = (76, 139) if mode == "checked" else (74, 137)
     controls = [
         ("report", "CetReport::None", "CetReport::Warning"),
         ("riscv", "EM_RISCV", "EM_X86_64"),
@@ -301,6 +422,21 @@ def verify(mode_dir):
         ("merge", "copy (_6.12: bool)", "copy (_6.14: bool)"),
         ("merge", "move (_20.1:", "move (_20.0:"),
         ("merge", "switchInt(copy _10) -> [0:", "switchInt(copy _10) -> [1:"),
+        ("parse", "from_residual(copy _16)", "from_residual(copy _17)"),
+        ("parse", "0: bb17, otherwise: bb16", "0: bb16, otherwise: bb17"),
+        ("parse", "::Err(move _32)", "::Ok(move _32)"),
+        ("parse", "_20 = move _28", "_20 = move _29"),
+        ("parse", "position: copy _3", "position: const 0_usize"),
+        ("parse", ">::with::", ">::try_with::"),
+        ("parse", ">::default()", ">::unreachable()"),
+        ("push", "(move _4, move _5)", "(move _5, move _4)"),
+        ("merge", "IndexedParallelIterator>::enumerate", "IndexedParallelIterator>::rev"),
+        ("merge", ">::collect::<Vec<Result<", ">::collect::<Result<Vec<"),
+        ("merge", f"sort_unstable(copy _{sort_arg})", f"reverse(copy _{sort_arg})"),
+        ("merge", "Diagnostics::warn(", "Diagnostics::error("),
+        ("merge", ">::sort_by_key::<FileId,", ">::sort_unstable_by_key::<FileId,"),
+        ("sort", "InputSectionId::file(", "InputSectionId::section("),
+        ("merge", f"from_residual(copy _{residual})", f"from_residual(copy _{residual+1})"),
     ]
     for name, old, new in controls:
         check(old in functions[name], "inactive property control")
