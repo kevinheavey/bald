@@ -46,6 +46,10 @@ private theorem loop_run (computes : Computes fn slot s first want)
     obtain ⟨j,inc,hj⟩ := plus off 1#usize (by simp; omega)
     have val : j.val = off.val + 1 := by simpa using hj
     obtain ⟨i,add,pos⟩ := plus first off (by omega)
+    have wrap : Std.Usize.wrapping_add first off = i := by
+      have sum := UScalar.add_equiv first off
+      rw [add] at sum
+      exact (UScalar.eq_equiv_bv_eq _ _).mpr sum.2.2.symm
     have inside : i.val < s.val.length := by omega
     obtain ⟨a,read,call⟩ := computes off i pos inside
     have vr : i.val < vs.val.length := by omega
@@ -59,7 +63,8 @@ private theorem loop_run (computes : Computes fn slot s first want)
           ok (cont (cursor s first j,vs.set i (want i.val).1,fs.set i (want i.val).2)) := by
         generalize pair : want i.val = result at call ⊢
         obtain ⟨v,flag⟩ := result
-        simp [fill_globals_loop.body,next pos read inc val,add,bald_elf_abi.Sym.impl.sym_type,
+        have both := And.intro add (show lift (Std.Usize.wrapping_add first off) = ok i by rw [wrap]; rfl)
+        simp [fill_globals_loop.body,next pos read inc val,both,bald_elf_abi.Sym.impl.sym_type,
           call,Slice.update,vr,fr,Slice.set,Slice.setAtNat]
       unfold fill_globals_loop
       rw [loop.eq_1]
