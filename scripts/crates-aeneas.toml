@@ -386,3 +386,10 @@ modules = { Straight = [], HeaderCount = ["interp_exact", "phdr_exact", "planned
 roots = ["crate::reserve::HeaderRoom::table", "crate::reserve::HeaderRoom::rows", "crate::reserve::HeaderRoom::settled", "crate::reserve::HeaderRoom::advance"]
 cases = "HeaderRoundsCases"
 modules = { Straight = [], HeaderRounds = ["table_exact", "rows_exact", "settled_exact", "advance_exact"] }
+
+[resolve-walk]
+roots = ["{impl crate::Report for crate::region::Clashes}"]
+include = ["bald_input_types::_", "bald_resolve_types::_", "bald_resolve_binding::Collision", "bald_resolve_binding::DefinitionPolicy", "bald_elf_abi::_", "bald_args_diagnostics::ResolveError", "bald_args_diagnostics::ResolveErrorKind", "bald_args_diagnostics::_::new", "bald_input_facts::member::_::JUST_SYMBOLS_SECTION", "core::option::_::map_or_else"]
+arbitrary = true
+cases = "DriverReportExtractCases"
+modules = { DriverReportExtract = ["ordinary_clear", "distinct", "strict_gnu"], DriverReportExtractSample = [], DriverReportExtractWitness = ["reached"], DriverReportExtractGuards = ["just_exact", "absolute_exact", "gnu_push"] }
