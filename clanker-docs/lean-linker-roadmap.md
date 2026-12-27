@@ -1847,6 +1847,10 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [DriverPassKeepControls](../verification/aeneas/DriverPassKeepControls.lean) checks no-GC retention and empty COMDAT masks for ordinary direct inputs, including negative controls for repeated groups and invalid members. [DriverProductionRootBald](../verification/aeneas/DriverProductionRootBald.lean) relates indexed eager reads to parsed files and preserves symbol lookup under origin stamping. The parser and later calls remain parameters.
 
+[IncrementalElfWrites](../verification/aeneas/IncrementalElfWrites.lean) relates translated mapped patch windows to byte preservation outside pieces and the stamp. [IncrementalElfMove](../verification/aeneas/IncrementalElfMove.lean) derives move evidence from replacement writes for fixed lengths and nonempty extents. The examples use a test digest. Allocation, padding, call order and actual OS stores remain outside the proof.
+
+[DriverInputScheduler](../verification/DriverInputScheduler.lean) proves coverage from indexed dispatch and a panic-free join. [Drain](../verification/DriverInputSchedulerDrain.lean) accounts for first writes, worker errors and missing slots. [The iterator adapter](../verification/aeneas/DriverInputSchedulerMap.lean) uses ParModel and assumes the worker projection. Rust synchronization remains outside the model.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
