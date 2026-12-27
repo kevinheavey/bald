@@ -1971,6 +1971,8 @@ The GNU PC32 proofs cover [serial items](../verification/aeneas/DriverPcItems.le
 
 [DriverRefusalWork](../verification/aeneas/DriverRefusalWork.lean) derives the refusal work vector from gathered IDs and settlement for the selected pair. [DriverRefusalWorkBounds](../verification/aeneas/DriverRefusalWorkBounds.lean) checks why the saved cursor must use the length after taking bounds.
 
+[DriverRefusalTables](../verification/aeneas/DriverRefusalTables.lean) follows the guarded diagnostic read on the GNU pair. Its refusal proof avoids assuming that structural headers call section disposition. Allocation length, callback semantics and the selected job remain premises.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
