@@ -40,7 +40,7 @@ jobs:
                   Path(f'f{i}.c').write_text('__declspec(noinline) int f%d(int a) {return a==%d?2:4;}'%(i,i))
               Path('test.c').write_text(''.join('int f%d(int);'%i for i in range(n))+'int main(int argc, char**argv){return '+'+'.join('f%d(argc)'%i for i in range(n))+';}')
               cmd('cl','/nologo','/GL','/O2','/c',*[str(p) for p in Path().glob('*.c')])
-              cmd('link','/nologo','/ltcg','/'+mode,'/pgd:Training Data.pgd','/ltcgout:gold.iobj','/map','/out:gold.exe',*[str(p) for p in Path().glob('*.obj')]))
+              cmd('link','/nologo','/ltcg','/'+mode,'/pgd:Training Data.pgd','/ltcgout:gold.iobj','/map','/out:gold.exe',*[str(p) for p in Path().glob('*.obj')])
               exe=Path('gold.exe').read_bytes()
               pgd=Path('Training Data.pgd').read_bytes()
               pe=struct.unpack_from('<I',exe,60)[0]
