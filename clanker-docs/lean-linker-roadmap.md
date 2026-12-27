@@ -1961,6 +1961,8 @@ The GNU PC32 proofs cover [serial items](../verification/aeneas/DriverPcItems.le
 
 [DriverBoundPair](../verification/aeneas/DriverBoundPair.lean) The two live PC32 definitions use the same joined GNU reads. [DriverDiagnosedBinder](../verification/aeneas/DriverDiagnosedBinder.lean) The reached binder hands its resolution to live diagnosis and the slot stage. [DriverIndexedClash](../verification/aeneas/DriverIndexedClash.lean) The indexed duplicate proof keeps one driver invocation through the reporter.
 
+[DriverWriterAbsent](../verification/aeneas/DriverWriterAbsent.lean) connects the three absent guards to the short writer path for the GNU PC32 pair. [DriverIntakeJoin](../verification/aeneas/DriverIntakeJoin.lean) joins the member, implicit-input and refusal paths at the same call.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
