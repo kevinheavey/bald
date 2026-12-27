@@ -1907,6 +1907,8 @@ ClassSteps follows the mode-aware with_gc_name_for call introduced by 4a10d4d923
 
 [DriverPcDefaults](../verification/aeneas/DriverPcDefaults.lean) checks the ordinary GNU address defaults. [DriverPcHosts](../verification/aeneas/DriverPcHosts.lean) derives the serial placement hosts and checks their coverage on the PC32 path with empty RELRO and BSS. The results depend on the fixed input, placement and caller contracts.
 
+[DriverRawGroups](../verification/aeneas/DriverRawGroupsResolution.lean) derives the empty group and exclusion guards for regular GNU objects given successful parser reads and the cross-stage field copies. [DriverOnepassRoute](../verification/aeneas/DriverOnepassRoute.lean) follows the no-plan eager path to the live selector. [DriverEagerSelection](../verification/aeneas/DriverEagerSelectionPath.lean) recovers the all-true mask from the translated eager inputs and checked control paths. This route assumes bounded length, normal returns and no expression expansion.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)
