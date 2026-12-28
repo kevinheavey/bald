@@ -3111,6 +3111,7 @@ impl<T: std.Eq> std.Eq for Arc<T> {
 
 impl<T: std.Ord> std.Ord for Arc<T> {
     fn cmp(a: Arc<T>, b: Arc<T>) -> Ordering { T.cmp(a.value.view(), b.value.view()) }
+    fn unordered(v: Arc<T>) -> bool { T.unordered(v.value.view()) }
 }
 
 pub fn Arc.new<T>(move value: T) -> Arc<T> {

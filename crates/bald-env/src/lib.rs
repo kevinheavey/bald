@@ -220,6 +220,7 @@ pub fn get_string(var: Var) -> Option<String> {
 /// # Safety
 ///
 /// No other thread may read or write the environment concurrently.
+#[cfg(windows)]
 pub unsafe fn remove(var: Var) {
     // SAFETY: the caller upholds the single-threaded requirement.
     unsafe { std::env::remove_var(var.name()) };
