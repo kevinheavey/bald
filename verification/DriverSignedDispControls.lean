@@ -11,6 +11,14 @@ set_option cbv.maxSteps 100000000
 
 def row (a : Int) : Reloc := ⟨3,2,2,a,none,none⟩
 
+-- All addends use the same binding and placement.
+private theorem binding :
+    image.resolverAt[key image 0 (row (-4))]? = none ∧
+    image.plan.dynamic (key image 0 (row (-4))) = false ∧
+    image.plan.place (key image 0 (row (-4))) = .inside 1 1 0 ∧
+    image.layout.located[(1,1)]? = some 0x401008 :=
+  ⟨by decide_cbv,by kernel_rfl,by kernel_rfl,by decide_cbv⟩
+
 /-- Use the actual source contribution, binding and locations. Compare the
 writer payload with the four bytes in the returned static executable. -/
 theorem live :
@@ -26,9 +34,10 @@ theorem live :
   have layout : LayoutBounds 0x401000 image.plan.atoms[0]!.data.size 0x401008 1 (-4) (-4) := by
     rw [size]
     exact inImage (base := 0x401000) (span := 9) (by decide) (by decide) (by decide) (by decide)
+  obtain ⟨direct,fixed,bound,target⟩ := binding
   have h := field (x := image) (r := row (-4)) (i := 0) (file := 1) (section_ := 1)
-    (sym := 0) image_machine rfl rfl (by decide_cbv) (by kernel_rfl) (by kernel_rfl)
-    (by kernel_rfl) (by decide_cbv) (by decide) layout (by rw [size]; decide)
+    (sym := 0) image_machine rfl rfl direct fixed bound
+    (by kernel_rfl) target (by decide) layout (by rw [size]; decide)
     (by decide) (by decide) own
   obtain ⟨_,addr,val,ok,bytes,_⟩ := h
   refine ⟨by kernel_rfl,off,addr,val,ok,patched.1,?_⟩
@@ -36,15 +45,21 @@ theorem live :
   rw [bytes,refers,← file_is]
   apply congrArg some
   apply ByteArray.ext
-  decide_cbv
+  change (file.extract 4099 4103).data = _
+  rw [file_extract]
+  kernel_rfl
 
 /-- S - P is five in this layout. Recompute the field for any addend. -/
 private theorem changed (a : Int) :
     (image.fieldOf 0 (row a) pc).value = reduce .signed (5+a) 8 := by
   rw [value 0 image_machine rfl]
   have s : image.symbol (key image 0 (row a)) = 0x401008 := by
-    change image.symbol (key image 0 (row 0)) = _
-    decide_cbv
+    change image.symbol (key image 0 (row (-4))) = _
+    obtain ⟨direct,fixed,bound,target⟩ := binding
+    unfold Image.symbol
+    rw [direct]
+    simp only [fixed,Bool.not_false,ite_true,Image.defined,bound,target,Option.getD_some,image_machine]
+    rfl
   have p : image.layout.atoms[0]! = 0x401000 := by kernel_rfl
   rw [s,p]
   congr 1

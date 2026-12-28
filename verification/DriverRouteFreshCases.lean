@@ -15,10 +15,28 @@ set_option maxRecDepth 100000
 set_option maxHeartbeats 0
 set_option cbv.maxSteps 100000000
 
+-- Expose the byte reader even inside the recursive string-table scan.
+private def scan (read : Nat → Nat) : Nat → Nat → Option Nat
+  | _, 0 => none
+  | p, n+1 => if read p = 0 then some p else scan read (p+1) n
+
+open Relr.Elf in
+private theorem scan_eq (b : ByteArray) : terminator b = scan (bytes b) := by
+  funext p n
+  induction n generalizing p with
+  | zero => rfl
+  | succ n ih => rw [terminator,scan,ih]
+
+open Relr.Elf Relr.Elf.Objects in
 theorem fresh : Fresh PC.files cold := by
   have left : eager PC.first = some (.object 0 false) := by
     rw [← PC.one_is]
-    decide_cbv
+    -- Use the checked digit table for every byte read by the object parser.
+    delta eager readInfoAs readInfoFor readSection indexedSymbols indexedSymbol
+      resolveIndex readSymbol indexTable directoryEncoding sectionCount sectionNames
+      number nameAt stringAt label
+    simp only [scan_eq,funext PC.one_bytes,PC.one_size]
+    decide +kernel
   exact ⟨by kernel_rfl,by kernel_rfl,⟨PC.first,by kernel_rfl,left⟩,
     ⟨LinkShared.second,by kernel_rfl,DriverFreshExits.Cases.right⟩⟩
 
@@ -27,7 +45,12 @@ def checks : Checks := ⟨[],[0,1],none,none,[false,false]⟩
 theorem materialized : ∃ t : LinkRoutes.State Witness.types.types,
     replay Witness.stages mix PC.files argv passes (start Witness.stages) = some t ∧
     Materialized (i := Witness.types) PC.files id t ∧ t.out = some ByteArray.empty := by
-  refine ⟨_,rfl,⟨⟨PC.first,LinkShared.second,rfl,rfl,rfl⟩,?_⟩,rfl⟩
+  have result : (replay Witness.stages mix PC.files argv passes (start Witness.stages)).map
+      (fun s => (s.objects,s.out)) =
+      some (some [PC.first,LinkShared.second],some ByteArray.empty) := by kernel_rfl
+  obtain ⟨t,run,eq⟩ := Option.map_eq_some_iff.mp result
+  obtain ⟨objs,out⟩ := Prod.mk.inj eq
+  refine ⟨t,run,⟨⟨PC.first,LinkShared.second,objs,rfl,rfl⟩,?_⟩,out⟩
   intro path mem b read
   simp only [List.mem_cons,List.not_mem_nil,or_false] at mem
   rcases mem with rfl | rfl <;> simp [PC.files] at read <;> subst b <;> kernel_rfl

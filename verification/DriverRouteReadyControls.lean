@@ -9,9 +9,9 @@ magic only and emits an empty buffer. -/
 namespace LinkReference.Equivalence.DriverRouteReady.Controls
 open LinkRoutes LinkSchedule DriverRouteFresh DriverRouteEvidence
 open DriverFreshExits (argv)
-open DriverFreshExits.Cases (cold pick)
+open DriverFreshExits.Cases (cold)
 open DriverPositiveExample.PC (files program first)
-open DriverWitness (passes mix follow_within)
+open DriverWitness (passes mix)
 open DriverLastHint.Examples (setting report base)
 open DriverRouteFresh.Cases (checks fresh)
 
@@ -114,12 +114,12 @@ theorem success :
         kept input 1 (8,base+8) := by
   have actual : ∃ s, play (model 1) = some s ∧ Materialized (i := types) files id s ∧
       s.out = some ByteArray.empty := by
-    refine ⟨(play (model 1)).getD (start (model 1)),by kernel_rfl,
-      ⟨⟨first,LinkShared.second,by kernel_rfl,rfl,rfl⟩,?_⟩,by kernel_rfl⟩
-    intro path mem b read
-    simp only [List.mem_cons,List.not_mem_nil,or_false] at mem
-    rcases mem with rfl | rfl <;> simp [DriverPositiveExample.PC.files] at read <;>
-      subst b <;> kernel_rfl
+    have result : (play (model 1)).map (fun s => (s.objects,s.out)) =
+        some (some [first,LinkShared.second],some ByteArray.empty) := by kernel_rfl
+    obtain ⟨s,run,eq⟩ := Option.map_eq_some_iff.mp result
+    obtain ⟨_,_,objects,_⟩ := DriverRouteFresh.Cases.materialized
+    exact ⟨s,run,⟨⟨first,LinkShared.second,(Prod.mk.inj eq).1,rfl,rfl⟩,objects.target⟩,
+      (Prod.mk.inj eq).2⟩
   obtain ⟨s,run,objects,out⟩ := actual
   obtain @⟨j,_,_,_,_,hand,_,_,cover,_⟩ := DriverPositiveExample.PC.bfd.1
   have extracted : DirectOrder checks.extracted := by unfold DirectOrder; decide
@@ -131,7 +131,8 @@ theorem success :
       safe hand objects extracted visits]
     rw [settled (inv := DriverFreshExits.driver) (files := files) (args := argv)
       ⟨hand,program.options,cover,rfl⟩ (ordinary hand cover got)]
-    exact ⟨40,follow_within (pick := pick) (by decide +kernel)⟩
+    obtain ⟨_,schedule,_⟩ := DriverRouteFresh.Cases.positive.2.2.2
+    exact schedule
   have enough : ∀ extra kept p t, Chose meaning files argv program extra kept p →
       (driven (model 1)).scan p = some t →
       (meaning.slots t).Enough (program.grown extra) (meaning.changes p) kept := by
@@ -167,10 +168,11 @@ def swapped : Calls types.types :=
 theorem wrong_order :
     ∃ s, play swapped = some s ∧ s.out = some ByteArray.empty ∧
       s.addresses = some (base+8) ∧ ¬ Materialized (i := types) files id s := by
-  have run : ∃ s, play swapped = some s ∧ s.out = some ByteArray.empty ∧
-      s.addresses = some (base+8) ∧ s.objects = some [LinkShared.second,first] :=
-    by refine ⟨(play swapped).getD (start swapped),?_,?_,?_,?_⟩ <;> kernel_rfl
-  obtain ⟨s,played,out,addr,objs⟩ := run
+  have result : (play swapped).map (fun s => (s.out,s.addresses,s.objects)) =
+      some (some ByteArray.empty,some (base+8),some [LinkShared.second,first]) := by kernel_rfl
+  obtain ⟨s,played,eq⟩ := Option.map_eq_some_iff.mp result
+  obtain ⟨out,rest⟩ := Prod.mk.inj eq
+  obtain ⟨addr,objs⟩ := Prod.mk.inj rest
   refine ⟨s,played,out,addr,?_⟩
   intro h
   obtain ⟨a,b,eq,left,_⟩ := h.files
@@ -178,9 +180,9 @@ theorem wrong_order :
   cases eq
   have mismatch : first ≠ LinkShared.second := by
     intro same
-    have sizes := congrArg ByteArray.size same
-    change 760 = 536 at sizes
-    contradiction
+    have left : first.size = 760 := by kernel_rfl
+    have right : LinkShared.second.size = 536 := by kernel_rfl
+    exact absurd (left.symm.trans ((congrArg ByteArray.size same).trans right)) (by decide)
   exact mismatch (Option.some.inj left)
 
 #print axioms wrong_order
