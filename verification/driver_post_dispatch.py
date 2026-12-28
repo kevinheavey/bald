@@ -3,6 +3,7 @@
 Run python3 -B verification/driver_post_dispatch.py /path/to/aeneas.
 An existing LEAN_PATH may supply the reference imports for DriverRouteEvidenceArgs.
 """
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import os
 from pathlib import Path
@@ -52,11 +53,12 @@ def program(fork, work, flag):
     # Use exactly the control program and name selected by check-driver-post-edit.sh.
     subprocess.run(["bash", "-ec", """
         root=$PWD
+        tree=$root
         source scripts/aeneas-control.sh
         charon=$1/charon/bin/charon
         control_environment
         export CARGO_PROFILE_DEV_OVERFLOW_CHECKS=$3 CARGO_PROFILE_DEV_DEBUG_ASSERTIONS=$3
-        export CARGO_TARGET_DIR=$2/charon
+        export CARGO_TARGET_DIR="$2/charon" CARGO_BUILD_BUILD_DIR="$2/charon"
         cd "$2"
         frontend --ullbc --dest-file "$2/bald_elf_finish.ullbc" -- \
             --locked --no-default-features --lib -p bald-elf-finish
@@ -77,6 +79,13 @@ def lean(work, env, module, generated=False):
     return count
 
 
+def verify_mir(base, flag):
+    with tempfile.TemporaryDirectory(dir=base) as scratch:
+        mir = list(apply.extract(Path(scratch), apply.ENTRY["packages"], flag))
+        apply.verify(*mir)
+        serial(mir[-1], flag)
+
+
 def main(fork):
     backend = fork / "backends/lean"
     subprocess.run(["scripts/check-aeneas-build.sh", fork], cwd=ROOT, check=True)
@@ -85,22 +94,25 @@ def main(fork):
     version = subprocess.check_output(["rustc", "-V"], cwd=ROOT, text=True)
     check(version.split()[1] == pin, version)
     libs = subprocess.check_output(["lake", "env", "printenv", "LEAN_PATH"], cwd=backend, text=True).strip()
-    with tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(max_workers=1) as worker:
         base = Path(tmp).resolve()
         refs = os.getenv("LEAN_PATH")
         if not refs:
             refs = str(base)
             subprocess.run([sys.executable, ROOT / "scripts/compile-lean.py", "--deps", apply.ENTRY["reference"]],
                            env=dict(os.environ, LEAN_PATH=refs), cwd=SRC.parent, check=True)
-        for flag in ["true", "false"]:
+        modes = ["true", "false"]
+        pending = worker.submit(verify_mir, base, modes[0])
+        for i, flag in enumerate(modes):
+            pending.result()
             with tempfile.TemporaryDirectory(dir=base) as folder:
                 work = Path(folder)
                 env = dict(os.environ, LEAN_PATH=os.pathsep.join([folder, refs, libs]))
-                with tempfile.TemporaryDirectory(dir=work) as scratch:
-                    mir = list(apply.extract(Path(scratch), apply.ENTRY["packages"], flag))
-                    apply.verify(*mir)
-                    serial(mir[-1], flag)
                 program(fork, work, flag)
+                # Only overlap the next fresh stable build with single-threaded
+                # Lean. Join before starting another Charon/Cargo invocation.
+                if i + 1 < len(modes):
+                    pending = worker.submit(verify_mir, base, modes[i + 1])
                 lean(work, env, "Control_bald_elf_finish", True)
                 (work / "Mode.lean").write_text(
                     "import DriverPostEditGuards\nset_option maxRecDepth 8192\nset_option maxHeartbeats 4000000\n"
