@@ -332,9 +332,18 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     }
 
     /// Blood clones by structure, so a `Clone` written by hand must be called.
-    fn cloneable(&self, t: Ty<'tcx>, span: Span) -> R<()> {
-        for arg in t.walk() {
+    pub fn cloneable(&self, t: Ty<'tcx>, span: Span) -> R<()> {
+        if self.tr.holds_cell(t, &mut Default::default()) {
+            return no(span, format!("a copy of a cell inside a value: `{t}`"));
+        }
+        let mut parts = t.walk();
+        while let Some(arg) = parts.next() {
             let Some(t) = arg.as_type() else { continue };
+            if self.tr.shared_of(t).is_some() {
+                // A clone of the pointer clones nothing in it.
+                parts.skip_current_subtree();
+                continue;
+            }
             if let ty::Adt(def, _) = t.kind()
                 && def.did().is_local()
                 && let Some(found) = self.tr.trait_impl(t, self.tr.tcx.lang_items().clone_trait(), None)
@@ -403,6 +412,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
         if let Some(text) = self.equal_items(ta, tb, a, b, span)? {
             return Ok(text);
+        }
+        if !self.tr.derived_eq(ta)
+            && let (Some((a, ta)), Some((b, tb))) = (self.shared_content(a, ta), self.shared_content(b, tb))
+        {
+            return self.equal(ta, tb, &a, &b, span);
         }
         if let Some(text) = self.equal_parts(ta, tb, a, b, span)? {
             return Ok(text);
@@ -681,6 +695,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
         let name = self.std_name(def);
         if let Some(text) = self.name_item(&name, &args, span)? {
+            return Ok(text);
+        }
+        if let [(x, t)] = &args[..]
+            && let Some(text) = self.shared_item(&name, &self.passed(x, *t), output, span)?
+        {
             return Ok(text);
         }
         let texts: Vec<_> = args.iter().map(|a| a.0.clone()).collect();
@@ -1054,6 +1073,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if self.tr.is_anyhow(to) {
             return self.error_converted(x, from, span);
         }
+        if let Some(text) = self.shared_made(to, Some(x), span)? {
+            return Ok(text);
+        }
         let of = from.peel_refs();
         if self.tr.adt_is(to, "String") {
             return match of.kind() {
@@ -1112,7 +1134,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         self.convert(x, from, to, span)
     }
 
-    fn default_of(&mut self, t: Ty<'tcx>, span: Span) -> R<String> {
+    pub fn default_of(&mut self, t: Ty<'tcx>, span: Span) -> R<String> {
         Ok(match t.kind() {
             ty::Bool => "false".into(),
             ty::Int(_) | ty::Uint(_) | ty::Char => self.tr.scalar(t, 0),
@@ -1127,6 +1149,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 format!("[{}; {n}]", self.default_of(*item, span)?)
             }
             ty::Adt(def, args) => {
+                if let Some(text) = self.shared_made(t, None, span)? {
+                    return Ok(text);
+                }
                 if def.did().is_local() {
                     let tcx = self.tr.tcx;
                     let id = tcx.get_diagnostic_item(sym::Default).unwrap();
@@ -1956,6 +1981,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return Ok(text);
         }
         if let Some(text) = self.tried(span, |cx| cx.file_call(def, args, t, span))? {
+            return Ok(text);
+        }
+        if let Some(text) = self.tried(span, |cx| cx.shared_call(def, args, t, span))? {
             return Ok(text);
         }
         match owner {

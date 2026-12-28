@@ -50,6 +50,11 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | `PathBuf` holds Blood's `OsPath`; `&Path` and `&OsStr` are `[u8]`, and `OsString` is `Vec<u8>` | A name need not be UTF-8. Rust compares paths by component and skips a last `/.`, and `OsPath` does neither, so those parts are written here. They agree with Rust on every path of up to 5 of the characters `/`, `.` and `a`, and every pair of up to 4 | B, P |
 | Files use `std.sys.Fs` and give `io::Error` with the code | Where Blood's answer differs, the file is looked at first: a missing tree, a directory removed as a file, a file listed or used as a directory. An error text that Blood does not know stops the program | B, P |
 | `RefCell<T>` is `T`, and `Arc<[T]>` a copied `Vec` | Blood refuses a change through a view | B, P |
+| `Arc` and `Rc` are a box and an id: a clone copies the box and keeps the id, which `ptr_eq` compares | Blood's `Shared` is linear, so whatever holds one would have to be used up on every path. A copy differs only if the content can change or must be closed, or if owners are counted, and those are refused | B, P |
+| An atomic is `std.sync.Atomic`; through a view, its operations are called in a small function | Blood refuses them on a view, but takes the view as a parameter | B, P |
+| `OnceCell` and `OnceLock` are a `Cell` of an `Option`, for small `Copy` values only | Blood changes nothing else through a view | B, P |
+| A call that changes a reader is written out while a view that the reader gave is still used, and a reader that moves then is made again from its fields | Rust ties such a view to the bytes, Blood to the reader | P |
+| A `static` that can change is refused | Blood has no globals. Its nearest thing, a service, would have to be named by every caller | B |
 | Iterating over a hash table is refused | Its order differs between the languages, and the translator doesn't check whether that matters | B |
 | `Debug` of a `char` uses a table printed by Rust 1.100.0 | It follows Rust's Unicode tables | R |
 

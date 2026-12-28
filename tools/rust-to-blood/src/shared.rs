@@ -1,0 +1,533 @@
+//! Shared pointers, atomics and cells that are filled once.
+//!
+//! An `Arc` or `Rc` of a value that never changes is a copy of that value with a
+//! number that its clones share. Blood's `Shared` must be released by hand on every
+//! path, and so must each type that holds one.
+use crate::exprs::{Cx, atom, braces};
+use crate::tr::{FnOut, R, Tr, no, unsuffixed};
+use rustc_hir::def_id::DefId;
+use rustc_middle::thir::{self, ExprId, ExprKind};
+use rustc_middle::ty::{self, GenericArgsRef, Ty};
+use rustc_span::Span;
+use std::collections::{BTreeSet, HashSet};
+
+/// Library types that are plain values if what they hold is.
+const PLAIN: &[&str] = &[
+    "std::string::String",
+    "std::vec::Vec",
+    "std::boxed::Box",
+    "std::option::Option",
+    "std::result::Result",
+    "std::collections::VecDeque",
+    "std::collections::BTreeMap",
+    "std::collections::BTreeSet",
+    "std::collections::HashMap",
+    "std::collections::HashSet",
+    "std::path::PathBuf",
+    "std::ffi::OsString",
+    "std::borrow::Cow",
+    "std::ops::Range",
+    "std::ops::RangeInclusive",
+    "std::num::NonZero",
+    "std::cmp::Ordering",
+    "std::marker::PhantomData",
+    "std::time::Duration",
+    "std::time::Instant",
+    "std::sync::Arc",
+    "std::rc::Rc",
+];
+
+impl<'tcx> Tr<'tcx> {
+    /// `T` of an `Arc<T>` or `Rc<T>` that has a Blood type of its own. One of a
+    /// slice or a text is a `Vec` or a `str`.
+    pub fn shared_of(&self, t: Ty<'tcx>) -> Option<Ty<'tcx>> {
+        let ty::Adt(def, args) = t.kind() else { return None };
+        let shared = matches!(self.path(def.did()).as_str(), "std::sync::Arc" | "std::rc::Rc");
+        if !shared {
+            return None;
+        }
+        Some(args.type_at(0)).filter(|t| !t.is_slice() && !t.is_str())
+    }
+
+    /// `T` of a `OnceCell<T>` or `OnceLock<T>`.
+    fn once_of(&self, t: Ty<'tcx>) -> Option<Ty<'tcx>> {
+        let ty::Adt(def, args) = t.kind() else { return None };
+        matches!(self.path(def.did()).as_str(), "std::cell::OnceCell" | "std::sync::OnceLock").then(|| args.type_at(0))
+    }
+
+    /// Whether a copy of the value is as good as the value: nothing in it can be
+    /// changed through a shared reference, and its end has no effect.
+    fn is_plain(&self, t: Ty<'tcx>, seen: &mut HashSet<Ty<'tcx>>) -> bool {
+        if !seen.insert(t) {
+            return true;
+        }
+        match t.kind() {
+            ty::Bool | ty::Char | ty::Int(_) | ty::Uint(_) | ty::Str => true,
+            // The copy refers to the same place.
+            ty::Ref(_, _, ty::Mutability::Not) => true,
+            ty::Slice(t) | ty::Array(t, _) => self.is_plain(*t, seen),
+            ty::Tuple(ts) => ts.iter().all(|t| self.is_plain(t, seen)),
+            ty::Adt(def, args) if def.did().is_local() => {
+                def.destructor(self.tcx).is_none()
+                    && def.all_fields().all(|f| {
+                        let field = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
+                        self.is_plain(field, seen)
+                    })
+            }
+            ty::Adt(def, args) => {
+                let helper = |t: Ty<'tcx>| {
+                    ["Global", "FxBuildHasher", "RandomState", "BuildHasherDefault"].iter().any(|n| self.adt_is(t, n))
+                };
+                PLAIN.contains(&self.path(def.did()).as_str())
+                    && args.types().filter(|t| !helper(*t)).all(|t| self.is_plain(t, seen))
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether Blood can copy a value, which it can't if a cell is in it.
+    pub fn holds_cell(&self, t: Ty<'tcx>, seen: &mut HashSet<Ty<'tcx>>) -> bool {
+        if !seen.insert(t) {
+            return false;
+        }
+        match t.kind() {
+            ty::Slice(t) | ty::Array(t, _) => self.holds_cell(*t, seen),
+            ty::Tuple(ts) => ts.iter().any(|t| self.holds_cell(t, seen)),
+            ty::Adt(def, args) if def.did().is_local() => def.all_fields().any(|f| {
+                let field = self.tcx.normalize_erasing_regions(self.env(), f.ty(self.tcx, args));
+                self.holds_cell(field, seen)
+            }),
+            ty::Adt(_, args) => {
+                ["Cell", "OnceCell", "OnceLock", "Atomic"].iter().any(|n| self.adt_is(t, n))
+                    || args.types().any(|t| self.holds_cell(t, seen))
+            }
+            _ => false,
+        }
+    }
+
+    /// The types of this module.
+    pub fn shared_type(
+        &mut self,
+        t: Ty<'tcx>,
+        path: &str,
+        args: GenericArgsRef<'tcx>,
+        span: Span,
+    ) -> R<Option<String>> {
+        if let Some(inner) = self.shared_of(t) {
+            if !self.is_plain(inner, &mut HashSet::new()) {
+                return no(span, format!("sharing a value that can change or that must be closed: `{t}`"));
+            }
+            return Ok(Some(format!("rs.Arc<{}>", self.ty(inner, span)?)));
+        }
+        if let Some(inner) = self.once_of(t) {
+            // Blood's cells hold only `Copy` values, and give them out as copies.
+            if !self.by_value(inner) || inner.is_ref() || self.holds_view(inner) {
+                return no(span, format!("a cell that is filled once with other than a small `Copy` value: `{t}`"));
+            }
+            return Ok(Some(format!("std.cell.Cell<Option<{}>>", self.ty(inner, span)?)));
+        }
+        Ok(match path {
+            "std::sync::atomic::Atomic" => match args.type_at(0).kind() {
+                ty::Bool | ty::Int(_) | ty::Uint(_) => {
+                    Some(format!("std.sync.Atomic<{}>", self.ty(args.type_at(0), span)?))
+                }
+                _ => return no(span, format!("type `{t}`")),
+            },
+            // Only `in_blocking_section` looks at it, and that is refused.
+            "rayon::BlockingSection" | "rayon_core::BlockingSection" | "rayon_core::registry::BlockingSection" => {
+                Some("()".into())
+            }
+            _ => None,
+        })
+    }
+}
+
+fn shared_function(name: &str) -> bool {
+    matches!(name, "Atomic::new" | "Atomic::into_inner" | "Cell::into_inner" | "Arc::new" | "Rc::new")
+}
+
+/// The first name in the text of a place.
+fn root(place: &str) -> &str {
+    let place = place.trim_start_matches("mut ").trim_start_matches("move ");
+    &place[..place.find(|c: char| !c.is_alphanumeric() && c != '_').unwrap_or(place.len())]
+}
+
+/// `load`, `store` and so on, for a place that Blood sees through a view, and what Blood lacks.
+fn atomic_body(method: &str) -> Option<(&'static str, String)> {
+    let native = |given: &'static str| {
+        let names = if given.is_empty() { "order" } else { "x, order" };
+        Some((given, format!("a.{method}({names})")))
+    };
+    let looped = |new: &str| {
+        let body = format!(
+            "let old = a.load(.Relaxed)\nloop {{\nlet (seen, done) = a.compare_exchange(old, {new}, order, .Relaxed)\nif done {{ break old }}\nold = seen\n}}"
+        );
+        Some(("x", body))
+    };
+    match method {
+        "load" => native(""),
+        "store" | "swap" | "fetch_add" | "fetch_sub" | "fetch_and" | "fetch_or" => native("x"),
+        "fetch_max" => looped("if x > old { x } else { old }"),
+        "fetch_min" => looped("if x < old { x } else { old }"),
+        "fetch_xor" => looped("old ^ x"),
+        "fetch_nand" => looped("~(old & x)"),
+        "compare_exchange" => Some((
+            "x new",
+            "let (seen, done) = a.compare_exchange(x, new, order, otherwise)\nif done { .Ok(seen) } else { .Err(seen) }"
+                .into(),
+        )),
+        _ => None,
+    }
+}
+
+impl<'tcx> Cx<'_, 'tcx> {
+    /// What an `Arc` or `Rc` in a place holds.
+    pub fn shared_view(&self, x: &str) -> String {
+        format!("{}.value.view()", atom(x))
+    }
+
+    /// The same for an expression.
+    pub fn shared_place(&mut self, e: ExprId, span: Span) -> R<String> {
+        let x = self.steady(e)?;
+        let text = self.shared_view(&x);
+        let inner = self.tr.shared_of(self.et(e).peel_refs()).unwrap();
+        if !self.tr.adt_is(inner, "Vec") {
+            return Ok(text);
+        }
+        // Where Blood wants a slice, it would take the box for one of a slice.
+        let shown = self.tr.ty(inner, span)?;
+        Ok(self.temp("shared", &format!("view {shown}"), &text))
+    }
+
+    fn atomic_order(&self, e: ExprId) -> R<String> {
+        match &self.thir[self.peel(e)].kind {
+            ExprKind::Adt(adt) => Ok(format!(".{}", adt.adt_def.variant(adt.variant_index).name)),
+            _ => no(self.span(e), "a memory order that is computed"),
+        }
+    }
+
+    /// Whether Blood takes the place as an atomic itself, and not as a view of one.
+    fn is_own_atomic(&self, e: ExprId, text: &str) -> bool {
+        let mut e = self.peel(e);
+        if !self.is_path(text) || !self.expanding.is_empty() || self.is_in_closure() || self.is_view(root(text)) {
+            return false;
+        }
+        loop {
+            e = self.peel(e);
+            e = match &self.thir[e].kind {
+                ExprKind::Borrow { arg, .. } => *arg,
+                ExprKind::Field { lhs, .. } | ExprKind::Index { lhs, .. } => *lhs,
+                ExprKind::Deref { arg } => *arg,
+                ExprKind::VarRef { id } => {
+                    let own = |p: &thir::Param<'tcx>| {
+                        p.pat
+                            .as_ref()
+                            .is_some_and(|p| matches!(&p.kind, thir::PatKind::Binding { var, .. } if var.0 == id.0))
+                    };
+                    return !self.et(e).is_ref() || self.thir.params.iter().any(own);
+                }
+                _ => return false,
+            };
+            // A reference kept in a value is a view.
+            if self.et(e).is_ref() && matches!(self.thir[self.peel(e)].kind, ExprKind::Field { .. }) {
+                return false;
+            }
+        }
+    }
+
+    fn atomic_call(&mut self, method: &str, args: &[ExprId], of: Ty<'tcx>, span: Span) -> R<Option<String>> {
+        let method = if method == "compare_exchange_weak" { "compare_exchange" } else { method };
+        let ty::Adt(_, generic) = of.kind() else { return Ok(None) };
+        let t = generic.type_at(0);
+        let Some((given, body)) = atomic_body(method) else { return Ok(None) };
+        if t.is_bool() && matches!(method, "fetch_xor" | "fetch_nand") {
+            return Ok(None);
+        }
+        let shown = self.tr.ty(t, span)?;
+        let count = 1 + given.split_whitespace().count();
+        let mut texts = self.operands(&args[..count], |cx, i, e| if i == 0 { cx.place(e) } else { cx.val(e) })?;
+        for text in &mut texts[1..] {
+            *text = unsuffixed(text);
+        }
+        let own = self.is_own_atomic(args[0], &texts[0]);
+        for &order in &args[count..] {
+            texts.push(self.atomic_order(order)?);
+        }
+        if own && body.starts_with("a.") {
+            return Ok(Some(format!("{}.{method}({})", texts[0], texts[1..].join(", "))));
+        }
+        let result = match method {
+            "store" => String::new(),
+            "compare_exchange" => format!(" -> Result<{shown}, {shown}>"),
+            _ => format!(" -> {shown}"),
+        };
+        let mut params = vec![format!("a: std.sync.Atomic<{shown}>")];
+        params.extend(given.split_whitespace().map(|p| format!("{p}: {shown}")));
+        params.push("order: std.sync.Ordering".into());
+        if method == "compare_exchange" {
+            params.push("otherwise: std.sync.Ordering".into());
+        }
+        let name =
+            self.tr.helper(format!("atomic {method} {shown}"), format!("atomic_{method}_{shown}"), |_, name| {
+                Ok(FnOut {
+                    name: name.to_owned(),
+                    head: format!("@inline\nfn {name}({})", params.join(", ")),
+                    result,
+                    body: braces(&[body]),
+                    calls: BTreeSet::new(),
+                    needs: BTreeSet::new(),
+                })
+            })?;
+        self.calls.insert(name.clone());
+        Ok(Some(format!("{name}({})", texts.join(", "))))
+    }
+
+    fn once_call(
+        &mut self,
+        method: &str,
+        args: &[ExprId],
+        of: Ty<'tcx>,
+        inner: Ty<'tcx>,
+        span: Span,
+    ) -> R<Option<String>> {
+        // Refuses what has no Blood type.
+        self.tr.ty(of, span)?;
+        let shown = self.tr.ty(inner, span)?;
+        Ok(Some(match method {
+            "new" => format!("std.cell.Cell.new(Option<{shown}>.None)"),
+            "get" => format!("{}.get()", atom(&self.place(args[0])?)),
+            "set" => {
+                let texts = self.operands(args, |cx, i, e| if i == 0 { cx.place(e) } else { cx.val(e) })?;
+                format!("rs.once_set({}, {})", texts[0], texts[1])
+            }
+            "take" => format!("{}.replace(.None)", atom(&self.mut_place(args[0])?)),
+            "into_inner" => format!("std.cell.Cell.into_inner({})", self.val(args[0])?),
+            "get_or_init" => {
+                let cell = self.steady(args[0])?;
+                let clo = self.closure_of(args[1])?;
+                let kept = self.temp("kept", &format!("Option<{shown}>"), &format!("{cell}.get()"));
+                let (mut lines, value) = self.buffer(|cx| cx.apply(&clo, Vec::new(), span))?;
+                lines.push(format!("{kept} = .Some(rs.once_fill({cell}, {value}))"));
+                self.push(format!("if {kept} is .None {}", braces(&lines)));
+                format!("rs.taken({kept})")
+            }
+            _ => return Ok(None),
+        }))
+    }
+
+    /// A function of one value, which may also be passed by its name.
+    pub fn shared_item(&mut self, name: &str, x: &str, output: Ty<'tcx>, span: Span) -> R<Option<String>> {
+        if !shared_function(name) {
+            return Ok(None);
+        }
+        // Refuses what has no Blood type.
+        self.tr.ty(output, span)?;
+        Ok(Some(match name {
+            "Atomic::new" => format!("std.sync.Atomic.new({x})"),
+            "Atomic::into_inner" => format!("std.sync.Atomic.into_inner({x})"),
+            "Cell::into_inner" => format!("std.cell.Cell.into_inner({x})"),
+            _ => format!("rs.Arc.new({x})"),
+        }))
+    }
+
+    pub fn shared_call(&mut self, def: DefId, args: &[ExprId], output: Ty<'tcx>, span: Span) -> R<Option<String>> {
+        let name = self.std_name(def);
+        let (owner, method) = name.split_once("::").unwrap_or(("", &name));
+        let of = args.first().map(|&a| self.et(a).peel_refs()).unwrap_or(output);
+        Ok(Some(match owner {
+            "Atomic" | "Cell" | "Arc" | "Rc" if shared_function(&name) => {
+                let x = self.val(args[0])?;
+                return self.shared_item(&name, &x, output, span);
+            }
+            "Atomic" => return self.atomic_call(method, args, of, span),
+            "BlockingSection" if method == "enter" => "()".into(),
+            "OnceCell" | "OnceLock" => {
+                let cell = if method == "new" { output } else { of };
+                let Some(inner) = self.tr.once_of(cell) else { return Ok(None) };
+                return self.once_call(method, args, cell, inner, span);
+            }
+            "Arc" | "Rc" if self.tr.shared_of(of).is_some() => match method {
+                "ptr_eq" => {
+                    let texts = self.operands(args, |cx, _, e| cx.place(e))?;
+                    format!("{}.id == {}.id", atom(&texts[0]), atom(&texts[1]))
+                }
+                "unwrap_or_clone" => {
+                    self.cloneable(self.tr.shared_of(of).unwrap(), span)?;
+                    format!("rs.Arc.into_value({})", self.val(args[0])?)
+                }
+                "try_unwrap" | "into_inner" | "strong_count" | "weak_count" | "get_mut" | "make_mut" => {
+                    return no(span, format!("`{name}`, which depends on how many owners there are"));
+                }
+                _ => return Ok(None),
+            },
+            "Deref" | "AsRef" | "Borrow"
+                if matches!(method, "deref" | "as_ref" | "borrow")
+                    && self.tr.shared_of(of).is_some_and(|inner| inner == output.peel_refs()) =>
+            {
+                self.shared_place(args[0], span)?
+            }
+            "Clone" if self.tr.once_of(of).is_some() => {
+                self.tr.ty(of, span)?;
+                format!("std.cell.Cell.new({}.get())", atom(&self.place(args[0])?))
+            }
+            _ => return Ok(None),
+        }))
+    }
+
+    /// `Default::default` and `From::from` for the types of this module.
+    pub fn shared_made(&mut self, t: Ty<'tcx>, value: Option<&str>, span: Span) -> R<Option<String>> {
+        if let Some(inner) = self.tr.shared_of(t) {
+            self.tr.ty(t, span)?;
+            let value = match value {
+                Some(value) => value.to_owned(),
+                None => self.default_of(inner, span)?,
+            };
+            return Ok(Some(format!("rs.Arc.new({value})")));
+        }
+        if let Some(inner) = self.tr.once_of(t) {
+            self.tr.ty(t, span)?;
+            let shown = self.tr.ty(inner, span)?;
+            let value = value.map_or(".None".to_owned(), |v| format!(".Some({v})"));
+            return Ok(Some(format!("std.cell.Cell.new(Option<{shown}>{value})")));
+        }
+        if self.tr.adt_is(t, "Atomic") {
+            let ty::Adt(_, args) = t.kind() else { unreachable!() };
+            self.tr.ty(t, span)?;
+            let value = match value {
+                Some(value) => value.to_owned(),
+                None => self.default_of(args.type_at(0), span)?,
+            };
+            return Ok(Some(format!("std.sync.Atomic.new({value})")));
+        }
+        Ok(None)
+    }
+
+    /// What `==`, `{:?}` and `{}` of a shared pointer or a cell filled once look at.
+    pub fn shared_content(&self, x: &str, t: Ty<'tcx>) -> Option<(String, Ty<'tcx>)> {
+        self.tr.shared_of(t).map(|inner| (self.shared_view(x), inner))
+    }
+
+    // Views that outlive a change of what they came from
+
+    /// Note that a new variable may be a view out of a reader, as in `let rest = self.cursor.remaining()`.
+    pub fn note_lent(&mut self, pat: &thir::Pat<'tcx>, init: ExprId) {
+        let thir::PatKind::Binding { var, .. } = &pat.kind else {
+            // Blood ties the parts of a returned tuple to the reader only when that is moved.
+            let mut parts = Vec::new();
+            pat.walk_always(|p| {
+                if let thir::PatKind::Binding { var, ty, .. } = &p.kind
+                    && let ty = self.mono(*ty)
+                    && ty.is_ref()
+                    && !self.tr.by_value(ty.peel_refs())
+                {
+                    parts.push(var.0);
+                }
+            });
+            for var in parts {
+                self.note(var, init, true);
+            }
+            return;
+        };
+        let t = self.et(init);
+        if !(t.is_ref() && t.ref_mutability() == Some(ty::Mutability::Not) && !self.tr.by_value(t.peel_refs())
+            || self.tr.holds_view(t))
+        {
+            return;
+        }
+        self.note(var.0, init, false);
+    }
+
+    fn note(&mut self, var: rustc_hir::HirId, init: ExprId, part: bool) {
+        let within = self.thir[init].span;
+        let thir = self.thir.clone();
+        for (id, e) in thir.exprs.iter_enumerated() {
+            if let ExprKind::VarRef { id: of } | ExprKind::UpvarRef { var_hir_id: of, .. } = &e.kind
+                && within.contains(e.span)
+                && self.tr.holds_view(self.et(id).peel_refs())
+                && let Some(text) = self.var_text(of.0)
+            {
+                self.lent.push((var, root(&text).to_owned(), part));
+            }
+        }
+    }
+
+    /// Whether a call changes a reader while a view out of it is still needed. In
+    /// Rust the view has the lifetime of what is read. Blood takes it for a view of
+    /// the reader, and only sees that they are apart if the change is written here.
+    pub fn cuts_view(&mut self, args: &[ExprId], inputs: &[Ty<'tcx>], span: Span) -> bool {
+        for (&arg, t) in args.iter().zip(inputs) {
+            if t.ref_mutability() != Some(ty::Mutability::Mut) || !self.tr.holds_view(t.peel_refs()) {
+                continue;
+            }
+            let Some(text) = self.root_text(arg) else { continue };
+            let of = root(&text);
+            if self.cutting.iter().any(|c| c == of) {
+                return true;
+            }
+            if self.lent.iter().any(|(var, from, part)| !part && from == of && self.is_used_after(*var, span)) {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn is_used_after(&self, var: rustc_hir::HirId, span: Span) -> bool {
+        self.thir
+            .exprs
+            .iter()
+            .any(|e| matches!(&e.kind, ExprKind::VarRef { id } if id.0 == var) && e.span.lo() > span.hi())
+    }
+
+    /// A reader that is moved while a view out of it is still needed, made from its
+    /// fields again: Blood moves nothing that it takes for viewed.
+    pub fn made_again(&mut self, text: &str, t: Ty<'tcx>, span: Span) -> R<Option<String>> {
+        let viewed = self.lent.iter().any(|(var, from, _)| from == text && self.is_used_after(*var, span));
+        if viewed && self.tr.holds_view(t) { self.remade(text, t, span) } else { Ok(None) }
+    }
+
+    fn remade(&mut self, text: &str, t: Ty<'tcx>, span: Span) -> R<Option<String>> {
+        if self.tr.is_copy(t) || t.is_ref() {
+            return Ok(Some(text.to_owned()));
+        }
+        let ty::Adt(def, args) = t.kind() else { return Ok(None) };
+        if !def.is_struct() || !def.did().is_local() || def.destructor(self.tr.tcx).is_some() {
+            return Ok(None);
+        }
+        let mut fields = Vec::new();
+        for (i, f) in def.non_enum_variant().fields.iter().enumerate() {
+            let of = self.tr.tcx.normalize_erasing_regions(self.tr.env(), f.ty(self.tr.tcx, args));
+            let (name, _) = self.field(t, i, span)?;
+            let Some(value) = self.remade(&format!("{text}.{name}"), of, span)? else { return Ok(None) };
+            fields.push(format!("{name}: {value}"));
+        }
+        Ok(Some(format!("{} {{ {} }}", self.tr.ty(t, span)?, fields.join(", "))))
+    }
+
+    /// The slice that a call returns goes into a variable before an item of it is
+    /// lent, if Blood can't copy the item.
+    pub fn row(&mut self, base: String, container: Ty<'tcx>, span: Span) -> R<String> {
+        match container.kind() {
+            ty::Slice(item)
+                if base.ends_with(')') && !self.tr.is_copy(*item) && self.tr.holds_cell(*item, &mut HashSet::new()) =>
+            {
+                let shown = self.tr.ty(container, span)?;
+                Ok(self.temp("row", &shown, &base))
+            }
+            _ => Ok(base),
+        }
+    }
+
+    /// The text of the variable that a `&mut` argument goes into.
+    pub fn root_text(&self, mut e: ExprId) -> Option<String> {
+        loop {
+            e = self.peel(e);
+            e = match &self.thir[e].kind {
+                ExprKind::Borrow { arg, .. } | ExprKind::Deref { arg } => *arg,
+                ExprKind::Field { lhs, .. } => *lhs,
+                ExprKind::VarRef { id } => return self.var_text(id.0),
+                ExprKind::UpvarRef { var_hir_id, .. } => return self.var_text(var_hir_id.0),
+                _ => return None,
+            };
+        }
+    }
+}

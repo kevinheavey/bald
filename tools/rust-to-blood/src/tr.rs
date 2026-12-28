@@ -541,6 +541,9 @@ impl<'tcx> Tr<'tcx> {
     fn std_adt(&mut self, t: Ty<'tcx>, def: ty::AdtDef<'tcx>, args: GenericArgsRef<'tcx>, span: Span) -> R<String> {
         let path = self.path(def.did());
         let one = |tr: &mut Self| tr.ty(args.type_at(0), span);
+        if let Some(text) = self.shared_type(t, &path, args, span)? {
+            return Ok(text);
+        }
         Ok(match path.as_str() {
             "std::option::Option" => format!("Option<{}>", one(self)?),
             "std::result::Result" => format!("Result<{}, {}>", one(self)?, self.ty(args.type_at(1), span)?),
@@ -757,6 +760,7 @@ impl<'tcx> Tr<'tcx> {
                         !self.holds(field, *def) && self.structural(field, tr, two)
                     })
             }
+            ty::Adt(..) if self.shared_of(t).is_some() => self.structural(self.shared_of(t).unwrap(), tr, two),
             ty::Adt(def, args) => {
                 let path = self.path(def.did());
                 match path.as_str() {
