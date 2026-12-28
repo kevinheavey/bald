@@ -148,6 +148,8 @@ pub struct KeyListBuilder<'link> {
     bytes: Vec<u8>,
     /// Later runs, in symbol order, joined only when the list is finished.
     later: Vec<KeyListBuilder<'link>>,
+    /// Each definition supplied both a base and a versioned key.
+    pairs: bool,
 }
 
 impl<'link> KeyListBuilder<'link> {
@@ -175,6 +177,7 @@ impl<'link> KeyListBuilder<'link> {
             // Bound the initial reservation on serial scans of very large libraries.
             bytes: Vec::with_capacity(versions.min(1 << 20) * width),
             later: Vec::new(),
+            pairs: true,
         }
     }
 
@@ -182,6 +185,7 @@ impl<'link> KeyListBuilder<'link> {
     /// `hidden`, and its `name@version` key if it has a version.
     #[inline]
     pub fn push(&mut self, name: &'link [u8], index: usize, hidden: bool, version: Option<&[u8]>) {
+        self.pairs &= !hidden && version.is_some();
         if !hidden {
             self.keys.push(name);
             self.symbols.push(index as u32);
@@ -194,16 +198,29 @@ impl<'link> KeyListBuilder<'link> {
         }
     }
 
-    /// Append a later run of definitions, keeping symbol order. Runs are
-    /// only queued here; `finish` copies them into place in parallel.
+    /// Queue a later run for `finish` to copy in symbol order in parallel.
     pub fn append(&mut self, mut later: Self) {
         let rest = std::mem::take(&mut later.later);
         self.later.push(later);
         self.later.extend(rest);
     }
 
-    /// Every base key in symbol order, then every versioned key in symbol
-    /// order: the order one builder pushing every run would produce.
+    /// A large, fully paired run already owns its base names in scan
+    /// order. Reuse those prefixes for later walks over the definitions.
+    fn place(mut self, storage: &'link LinkStorage) -> (Run<&'link [u8]>, &'link [u8]) {
+        let data: &'link [u8] = storage.retain(self.bytes);
+        if self.pairs && self.keys.len() >= 512 {
+            let mut i = 0;
+            while i < self.keys.len() {
+                let at = self.versioned[i].0;
+                self.keys[i] = &data[at..at + self.keys[i].len()];
+                i += 1;
+            }
+        }
+        ((self.keys, self.symbols, self.versioned), data)
+    }
+
+    /// All base keys in symbol order, then all versioned keys in symbol order.
     fn finish(mut self, par: &Par, storage: &'link LinkStorage) -> KeyList<'link> {
         let later = std::mem::take(&mut self.later);
         let runs: Vec<KeyListBuilder<'link>> = std::iter::once(self).chain(later).collect();
@@ -211,8 +228,9 @@ impl<'link> KeyListBuilder<'link> {
         let mut lists = Vec::with_capacity(runs.len());
         let mut bytes: Vec<&'link [u8]> = Vec::with_capacity(runs.len());
         for run in runs {
-            lists.push((run.keys, run.symbols, run.versioned));
-            bytes.push(storage.retain(run.bytes));
+            let (list, data) = run.place(storage);
+            lists.push(list);
+            bytes.push(data);
         }
         let (keys, symbols) = join_runs(par, lists, |run, start, len| &bytes[run][start..start + len]);
         KeyList { keys, symbols, plain }
@@ -761,24 +779,6 @@ impl<'link> std::ops::Index<&[u8]> for Definitions<'link> {
     fn index(&self, name: &[u8]) -> &Self::Output {
         self.get(name).expect("a defined name")
     }
-}
-
-#[test]
-fn empty_run_keeps_base_and_version_keys_paired() {
-    bald_test_support_par::par(|par| {
-        let storage = LinkStorage::new();
-        let mut first = KeyListBuilder::with_capacity(1);
-        first.push(b"alpha", 7, false, Some(b"X"));
-        first.append(KeyListBuilder::with_capacity(0));
-        let mut last = KeyListBuilder::with_capacity(2);
-        last.push(b"beta", 9, true, Some(b"Y"));
-        last.push(b"gamma", 12, false, None);
-        first.append(last);
-
-        let list = first.finish(par, &storage);
-        assert_eq!(list.keys, [b"alpha".as_slice(), b"gamma", b"alpha@X", b"beta@Y"]);
-        assert_eq!(list.symbols, [7, 12, 7, 9]);
-    });
 }
 
 /// What the proofs assume of [`join_runs`].

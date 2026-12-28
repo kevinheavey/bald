@@ -32,7 +32,7 @@ theorem new_ok {n total bytes : Std.Usize} {versioned : Bool} {keys : KeyListBui
   unfold KeyListBuilder.for_run at made
   repeat (replace made := bind_ok.mp made; obtain ⟨_,_,made⟩ := made)
   cases same made
-  exact ⟨⟨rfl,fun _ h => by cases h⟩,rfl,rfl,rfl,rfl,rfl⟩
+  exact ⟨⟨rfl,(fun _ h => by cases h),fun _ => .nil⟩,rfl,rfl,rfl,rfl,rfl⟩
 
 theorem read_ok (host : Host σ) (joins : Joins σ) {d : Dynsyms (σ := σ)} {l : Lookup} (tables : Matches d l) {i : Std.Usize} (here : i.val < d.syms.val.length)
     (small : i.val < 2^32) {part part' : DynsymPart} (sound : part.keys.Sound)
@@ -164,7 +164,7 @@ theorem scan_ok (host : Host σ) (joins : Joins σ) {d : Dynsyms (σ := σ)} {l 
     refine ⟨?_,?_,?_,fun gnu => f' gnu (.inl g) f⟩
     · intro r mem
       rw [runs,List.mem_singleton] at mem
-      subst mem; exact ⟨a'.paired,a'.inside⟩
+      subst mem; exact ⟨a'.paired,a'.inside,a'.prefixes⟩
     · rw [runs]; show p.keys.names ++ [] = _; rw [c',b,List.append_nil,List.nil_append]
     · rw [runs]; show p.keys.written ++ [] = _; rw [e',c,List.append_nil,List.nil_append]
   · exact (residual run).elim
@@ -206,7 +206,7 @@ theorem joined_ok {d : Dynsyms (σ := σ)} {l : Lookup} {parts : alloc.vec.Vec (
     · change r ∈ p.keys.runs at mem
       rw [runs] at mem
       obtain rfl := List.mem_singleton.mp mem
-      exact ⟨a.paired,a.inside⟩
+      exact ⟨a.paired,a.inside,a.prefixes⟩
     · show p.keys.runs.flatMap _ = _; rw [runs]; show p.keys.names ++ [] = _; rw [b]; rfl
     · show p.keys.runs.flatMap _ = _; rw [runs]; show p.keys.written ++ [] = _; rw [c]; rfl
   · peel run with cf branch
@@ -217,15 +217,17 @@ theorem joined_ok {d : Dynsyms (σ := σ)} {l : Lookup} {parts : alloc.vec.Vec (
       cases each with | @cons _ now _ later here others => ?_
       unfold joined_loop at run
       refine loop_ok (fun x : alloc.vec.into_iter.IntoIter (core.result.Result DynsymPart anyhow.Error) × alloc.vec.Vec (Slice Std.U8) ×
-            alloc.vec.Vec Std.U32 × alloc.vec.Vec (Std.Usize × Std.Usize × Std.U32) × alloc.vec.Vec Std.U8 × alloc.vec.Vec KeyListBuilder × _ =>
+            alloc.vec.Vec Std.U32 × alloc.vec.Vec (Std.Usize × Std.Usize × Std.U32) × alloc.vec.Vec Std.U8 × alloc.vec.Vec KeyListBuilder × Bool ×
+            alloc.vec.Vec DsoRef × alloc.vec.Vec (Slice Std.U8 × Option bald_dso_tables.NeededVersion) ×
+            Option (alloc.vec.Vec (Option bald_dso_tables.NeededVersion)) × Bool × Bool × Bool × Bool × Bool =>
+          let ⟨it,keys,symbols,versions,bytes,queued,paired,refs,strong,needs,a,c,e,f,g⟩ := x
           ∃ done_ left, (now :: later).flatten = done_ ++ left.flatten ∧
-            List.Forall₂ (fun p is => ∀ part, p = .Ok part → Collected d l is part) (alloc.vec.Vec.val x.1) left ∧
-            Collected d l done_ ⟨⟨x.2.1,x.2.2.1,x.2.2.2.1,x.2.2.2.2.1,x.2.2.2.2.2.1⟩,x.2.2.2.2.2.2.1,x.2.2.2.2.2.2.2.1,x.2.2.2.2.2.2.2.2.1,
-              x.2.2.2.2.2.2.2.2.2.1,x.2.2.2.2.2.2.2.2.2.2.1,x.2.2.2.2.2.2.2.2.2.2.2.1,x.2.2.2.2.2.2.2.2.2.2.2.2.1,x.2.2.2.2.2.2.2.2.2.2.2.2.2⟩)
+            List.Forall₂ (fun p is => ∀ part, p = .Ok part → Collected d l is part) (alloc.vec.Vec.val it) left ∧
+            Collected d l done_ ⟨⟨keys,symbols,versions,bytes,queued,paired⟩,refs,strong,needs,a,c,e,f,g⟩)
         (fun x => (alloc.vec.Vec.val x.1).length)
         (fun u => ∀ whole, u = .Ok whole → Collected d l (now :: later).flatten whole) ?_ ?_ _ _
         ⟨now,later,rfl,others,by dsimp only; rw [again]; exact here _ rfl⟩ run _ rfl
-      · rintro ⟨it,v,v1,v2,v3,v4,v5,v6,o,b,b1,b2,b3,b4⟩ y ⟨done_,left,all,rest_,have_⟩ step
+      · rintro ⟨it,v,v1,v2,v3,v4,paired,v5,v6,o,b,b1,b2,b3,b4⟩ y ⟨done_,left,all,rest_,have_⟩ step
         unfold joined_loop.body at step
         simp only [again] at step
         peel step with r next
@@ -250,14 +252,13 @@ theorem joined_ok {d : Dynsyms (σ := σ)} {l : Lookup} {parts : alloc.vec.Vec (
             exact have_.append (here' _ rfl) (append_ok append_).2 (extend_ok e1)
           · peel step with r1 back
             cases same step
-      · rintro ⟨it,v,v1,v2,v3,v4,v5,v6,o,b,b1,b2,b3,b4⟩ y ⟨done_,left,all,rest_,have_⟩ step whole good
+      · rintro ⟨it,v,v1,v2,v3,v4,paired,v5,v6,o,b,b1,b2,b3,b4⟩ y ⟨done_,left,all,rest_,have_⟩ step whole good
         unfold joined_loop.body at step
         simp only [again] at step
         peel step with r next
         obtain ⟨o,rest⟩ := r
         rcases popped next with ⟨rfl,is⟩ | ⟨x,rfl,is⟩
         · cases same step
-          dsimp only at rest_ have_
           rw [is] at rest_
           cases rest_
           cases good

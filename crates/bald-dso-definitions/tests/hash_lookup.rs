@@ -72,7 +72,7 @@ fn growing_version_storage_preserves_names_and_owners_in_one_or_more_runs() {
     let lookup = Lookup::new(&symbols, names, Some(&indices), &versions, 1, EM_X86_64, Some(hash));
     bald_test_support_par::par(|par| {
         for width in [47, 48, 111, 112] {
-            for split in [false, true] {
+            for (split, empty) in [(false, false), (true, false), (true, true)] {
                 let run = |n| KeyListBuilder::for_run(n, 3, 3 * width, true);
                 let mut keys = run(if split { 1 } else { 3 });
                 keys.push(b"alpha", 1, false, versions[2]);
@@ -80,6 +80,9 @@ fn growing_version_storage_preserves_names_and_owners_in_one_or_more_runs() {
                 let tail = if split { &mut rest } else { &mut keys };
                 tail.push(b"beta", 2, true, versions[3]);
                 tail.push(b"gamma", 3, false, None);
+                if empty {
+                    keys.append(KeyListBuilder::with_capacity(0));
+                }
                 if split {
                     keys.append(rest);
                 }
@@ -99,4 +102,68 @@ fn growing_version_storage_preserves_names_and_owners_in_one_or_more_runs() {
             }
         }
     });
+}
+
+#[test]
+fn base_names_share_version_storage_only_in_large_paired_runs() {
+    // Split around the cutoff, then mix a hidden symbol and a plain
+    // definition. In the last run the two key counts still match.
+    const SIZES: [usize; 3] = [511, 512, 514];
+    const TOTAL: usize = 511 + 512 + 514;
+    let null = Sym { st_name: 0, st_info: 0, st_other: 0, st_shndx: 0, st_value: 0, st_size: 0 };
+    let mut symbols = vec![null];
+    let mut names = vec![0];
+    let mut indices = vec![0];
+    let mut words = vec![1, 1, 1, 5, u32::MAX, 1];
+    let mut offsets = Vec::new();
+    for i in 1..=TOTAL {
+        let start = names.len();
+        symbols.push(Sym { st_name: start as u32, st_info: STB_GLOBAL << 4, st_shndx: SHN_ABS, ..null });
+        let name = format!("export_{i:04}");
+        names.extend(name.as_bytes());
+        offsets.push(start..names.len());
+        names.push(0);
+        indices.push(match TOTAL - i {
+            0 => 1,
+            1 => 2 | VERSYM_HIDDEN,
+            _ => 2,
+        });
+        words.push((name_hash(name.as_bytes()) & !1) | u32::from(i == TOTAL));
+    }
+
+    #[repr(align(4))]
+    struct Table([u8; 4 * (TOTAL + 6)]);
+    let mut table = Table([0; 4 * (TOTAL + 6)]);
+    for (dest, word) in table.0.as_chunks_mut::<4>().0.iter_mut().zip(words) {
+        dest.copy_from_slice(&word.to_le_bytes());
+    }
+    let hash = GnuHash::parse(&table.0, symbols.len(), true).unwrap();
+    let versions = [None, None, Some(b"V".as_slice())];
+    let lookup = Lookup::new(&symbols, &names, Some(&indices), &versions, 1, EM_X86_64, Some(hash));
+    let mut keys = KeyListBuilder::with_capacity(0);
+    let mut at = 0;
+    for size in SIZES {
+        let mut run = KeyListBuilder::for_run(size, TOTAL, names.len(), true);
+        for _ in 0..size {
+            let name = &names[offsets[at].clone()];
+            at += 1;
+            let index = indices[at];
+            run.push(name, at, index & VERSYM_HIDDEN != 0, versions[(index & !VERSYM_HIDDEN) as usize]);
+        }
+        keys.append(run);
+    }
+
+    let storage = LinkStorage::new();
+    let defs = bald_test_support_par::par(|par| Definitions::lazy(par, &storage, lookup, &[], &[], true, keys));
+    let base_count = TOTAL - 1;
+    assert_eq!(defs.key_count(), 2 * base_count);
+    for i in 0..base_count {
+        let owner = if i == TOTAL - 2 { TOTAL } else { i + 1 };
+        let (base, index) = defs.key_at(i).unwrap();
+        let (qualified, symbol) = defs.key_at(base_count + i).unwrap();
+        assert_eq!((base, index), (&names[offsets[owner - 1].clone()], owner));
+        assert_eq!(qualified.strip_suffix(b"@V"), Some(&names[offsets[i].clone()]));
+        assert_eq!(symbol, i + 1);
+        assert_eq!(base.as_ptr() == qualified.as_ptr(), (SIZES[0]..SIZES[0] + SIZES[1]).contains(&i));
+    }
 }

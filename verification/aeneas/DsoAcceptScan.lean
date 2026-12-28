@@ -153,11 +153,11 @@ theorem part_append_gives {p q : DynsymPart} {n m k : Nat} (a : p.Joined n k) (b
   have a3 := a.later
   have b1 := b.refs
   have b2 := b.undefs
-  obtain ⟨v,push,v_⟩ := push_gives p.keys.later (KeyListBuilder.mk q.keys.keys q.keys.symbols q.keys.versioned q.keys.bytes (alloc.vec.Vec.new _)) (by omega)
+  obtain ⟨v,push,v_⟩ := push_gives p.keys.later (KeyListBuilder.mk q.keys.keys q.keys.symbols q.keys.versioned q.keys.bytes (alloc.vec.Vec.new _) q.keys.pairs) (by omega)
   obtain ⟨u,extend0,u_⟩ := extend_gives v q.keys.later (by rw [b.later]; simp)
   have take : core.mem.take (alloc.vec.Vec.Insts.CoreDefaultDefault KeyListBuilder) q.keys.later = ok (q.keys.later,alloc.vec.Vec.new _) := by
     unfold core.mem.take; exact Straight.pass rfl _
-  have keys : p.keys.append q.keys = ok (KeyListBuilder.mk p.keys.keys p.keys.symbols p.keys.versioned p.keys.bytes u) := by
+  have keys : p.keys.append q.keys = ok (KeyListBuilder.mk p.keys.keys p.keys.symbols p.keys.versioned p.keys.bytes u p.keys.pairs) := by
     unfold KeyListBuilder.append
     simp only [take,Std.bind_ok,uncurry,push,extend0]
   obtain ⟨w1,extend1,w1_⟩ := extend_gives p.refs q.refs (by omega)
@@ -198,15 +198,15 @@ theorem joined_accepts {parts : alloc.vec.Vec (core.result.Result DynsymPart any
     obtain ⟨_,run,whole,rfl,j⟩ := gives
     exact ⟨whole,run,j⟩
   refine loop_gives (fun x : alloc.vec.into_iter.IntoIter (core.result.Result DynsymPart anyhow.Error) × alloc.vec.Vec (Slice Std.U8) ×
-        alloc.vec.Vec Std.U32 × alloc.vec.Vec (Std.Usize × Std.Usize × Std.U32) × alloc.vec.Vec Std.U8 × alloc.vec.Vec KeyListBuilder × alloc.vec.Vec DsoRef ×
+        alloc.vec.Vec Std.U32 × alloc.vec.Vec (Std.Usize × Std.Usize × Std.U32) × alloc.vec.Vec Std.U8 × alloc.vec.Vec KeyListBuilder × Bool × alloc.vec.Vec DsoRef ×
         alloc.vec.Vec (Slice Std.U8 × Option NeededVersion) × Option (alloc.vec.Vec (Option NeededVersion)) × Bool × Bool × Bool × Bool × Bool =>
-      ∃ n k sizes, List.Forall₂ (fun p n => ∃ part, p = .Ok part ∧ DynsymPart.Within part n) (alloc.vec.Vec.val x.1) sizes ∧
+      let ⟨it,keys,symbols,versions,bytes,queued,paired,refs,strong,needs,a,c,e,f,g⟩ := x
+      ∃ n k sizes, List.Forall₂ (fun p n => ∃ part, p = .Ok part ∧ DynsymPart.Within part n) (alloc.vec.Vec.val it) sizes ∧
         n + sizes.sum ≤ 2^28 ∧ k + sizes.length < 2^28 ∧
-        DynsymPart.Joined ⟨⟨x.2.1,x.2.2.1,x.2.2.2.1,x.2.2.2.2.1,x.2.2.2.2.2.1⟩,x.2.2.2.2.2.2.1,x.2.2.2.2.2.2.2.1,x.2.2.2.2.2.2.2.2.1,
-          x.2.2.2.2.2.2.2.2.2.1,x.2.2.2.2.2.2.2.2.2.2.1,x.2.2.2.2.2.2.2.2.2.2.2.1,x.2.2.2.2.2.2.2.2.2.2.2.2.1,x.2.2.2.2.2.2.2.2.2.2.2.2.2⟩ n k)
+        DynsymPart.Joined ⟨⟨keys,symbols,versions,bytes,queued,paired⟩,refs,strong,needs,a,c,e,f,g⟩ n k)
     (fun x => (alloc.vec.Vec.val x.1).length) _ ?_ _
-    ⟨n,0,sizes,others,few,by omega,by dsimp only; rw [again]; exact within.joined⟩
-  rintro ⟨it,v,v1,v2,v3,v4,v5,v6,o,b,b1,b2,b3,b4⟩ ⟨n,k,sizes,each,few,runs,have_⟩
+    ⟨n,0,sizes,others,few,by omega,by rw [again]; exact within.joined⟩
+  rintro ⟨it,v,v1,v2,v3,v4,paired,v5,v6,o,b,b1,b2,b3,b4⟩ ⟨n,k,sizes,each,few,runs,have_⟩
   dsimp only at each have_ ⊢
   obtain ⟨o,rest,next,cases_⟩ := pops it
   unfold joined_loop.body
@@ -312,13 +312,14 @@ theorem in_runs_gives {T F : Type} (f : core.ops.function.Fn F (core.ops.range.R
     refine (Straight.pass rfl _).trans ?_
     exact collect
 
-theorem finish_loop_gives (joins : Joins σ) (calls : ScanCalls σ) (runs : alloc.vec.Vec KeyListBuilder) (storage) (few : runs.val.length ≤ 2^29) (wide : 2^63 ≤ Std.Usize.max) :
+theorem finish_loop_gives (joins : Joins σ) (calls : ScanCalls σ) (runs : alloc.vec.Vec KeyListBuilder) (storage) (sound : ∀ r ∈ runs.val, r.Sound) (few : runs.val.length ≤ 2^29) (wide : 2^63 ≤ Std.Usize.max) :
     ∃ out, KeyListBuilder.finish_loop (σ := σ) runs storage (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) = ok out := by
   have looped := loop_gives (body := fun (x : alloc.vec.into_iter.IntoIter KeyListBuilder × _ × alloc.vec.Vec (Slice Std.U8)) =>
       KeyListBuilder.finish_loop.body (σ := σ) storage x.1 x.2.1 x.2.2)
-    (fun x => x.2.1.val.length + (alloc.vec.Vec.val x.1).length ≤ 2^29 ∧ x.2.2.val.length + (alloc.vec.Vec.val x.1).length ≤ 2^29)
+    (fun x => x.2.1.val.length + (alloc.vec.Vec.val x.1).length ≤ 2^29 ∧ x.2.2.val.length + (alloc.vec.Vec.val x.1).length ≤ 2^29 ∧
+      ∀ r ∈ alloc.vec.Vec.val x.1, r.Sound)
     (fun x => (alloc.vec.Vec.val x.1).length) (fun _ => True) (by
-      rintro ⟨it,l,b⟩ ⟨a1,a2⟩
+      rintro ⟨it,l,b⟩ ⟨a1,a2,good⟩
       dsimp only at a1 a2 ⊢
       obtain ⟨o,rest,next,cases_⟩ := pops it
       unfold KeyListBuilder.finish_loop.body
@@ -328,11 +329,12 @@ theorem finish_loop_gives (joins : Joins σ) (calls : ScanCalls σ) (runs : allo
         obtain ⟨so,owner⟩ := calls.owner storage
         obtain ⟨l1,one,l1_⟩ := push_gives l (x.keys,x.symbols,x.versioned) (by omega)
         obtain ⟨b1,two,b1_⟩ := push_gives b (alloc.vec.Vec.deref x.bytes) (by omega)
-        simp only [next,Std.bind_ok,uncurry,one,owner,joins.keep,two]
+        rw [is,List.forall_mem_cons] at good
+        simp only [next,Std.bind_ok,uncurry,place_ok joins good.1 owner,KeyListBuilder.parts,one,two]
         refine ⟨_,rfl,?_⟩
         dsimp only
-        exact ⟨⟨by omega,by omega⟩,by rw [is]; simp⟩)
-    (runs,alloc.vec.Vec.new _,alloc.vec.Vec.new _) ⟨by simpa using few,by simpa using few⟩
+        exact ⟨⟨by omega,by omega,good.2⟩,by rw [is]; simp⟩)
+    (runs,alloc.vec.Vec.new _,alloc.vec.Vec.new _) ⟨by simpa using few,by simpa using few,sound⟩
   obtain ⟨out,run,_⟩ := looped
   exact ⟨out,run⟩
 
@@ -368,8 +370,8 @@ theorem finish_gives (joins : Joins σ) (calls : ScanCalls σ) {b : KeyListBuild
       ⟨⟨alloc.vec.Vec.deref runs,0⟩,()⟩ = ok n :=
     (sum_ok (add := fun a b => ok (UScalar.wrapping_add a b)) (fun a b h => (Straight.plusSize a b h).imp fun _ h => ⟨congrArg ok h.2.1,h.2.2⟩)
       yields 0#usize small).imp fun _ h => h.1
-  obtain ⟨⟨lists,bytes⟩,copied⟩ := finish_loop_gives joins calls runs storage (by rw [runs_]; omega) wide
-  obtain ⟨lists_,bytes_⟩ := finish_loop_ok joins copied
+  obtain ⟨⟨lists,bytes⟩,copied⟩ := finish_loop_gives joins calls runs storage (by rw [runs_]; exact sound) (by rw [runs_]; omega) wide
+  obtain ⟨lists_,bytes_⟩ := finish_loop_ok joins (by rw [runs_]; exact sound) copied
   have lists_ : lists.val = b.runs.map KeyListBuilder.parts := by rw [lists_,runs_]
   rw [runs_] at bytes_
   have sizeB : bytes.val.length = b.runs.length := by simpa using congrArg List.length bytes_
