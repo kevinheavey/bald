@@ -23,25 +23,17 @@
 
 use anyhow::Result;
 use bald_binary_read::endian::Endian;
+use bald_output_gdb_units::discovery::Read;
 use bald_output_gdb_units::{DebugSections, Unit, pubnames, units};
-use gimli::{
-    AttributeSpecification, AttributeValue, DwTag, EndianSlice, EntriesRaw, RunTimeEndian, UnitOffset, UnitType,
-};
+use gimli::{AttributeSpecification, AttributeValue, DwTag, EntriesRaw, UnitOffset, UnitType};
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 
 #[cfg(test)]
 mod tests;
 
-/// The string sections DIE names can live in, and the line table a unit's
-/// header is read with.
-#[derive(Default)]
-pub struct Strings<'a> {
-    pub strings: &'a [u8],
-    pub offsets: &'a [u8],
-    pub line_strings: &'a [u8],
-    pub lines: &'a [u8],
-}
+/// String and line sections borrowed for direct name discovery.
+pub type Strings<'a> = bald_output_gdb_units::discovery::Strings<'a>;
 
 /// One synthetic GNU pubtypes unit (64-bit DWARF format) for a compilation
 /// unit that has nested names to add.
@@ -50,7 +42,6 @@ pub struct Contribution {
     pub types: Vec<u8>,
 }
 
-type Read<'a> = EndianSlice<'a, RunTimeEndian>;
 type Dwarf<'a> = gimli::Dwarf<Read<'a>>;
 
 /// The deepest scope nesting followed; real code nests a handful deep.
@@ -58,35 +49,12 @@ const MAX_DEPTH: usize = 64;
 
 /// Nested names for every GCC C++ compilation unit that has any, in unit
 /// order.
-#[expect(clippy::wildcard_enum_match_arm)]
 pub fn discover(par: &bald_par::Par, sections: &DebugSections<'_>, strings: &Strings<'_>) -> Result<Vec<Contribution>> {
     if sections.info.is_empty() {
         return Ok(Vec::new());
     }
-    let endian = match sections.endian {
-        Endian::Little => RunTimeEndian::Little,
-        Endian::Big => RunTimeEndian::Big,
-    };
-    let mut dwarf = gimli::Dwarf::load(|id| -> Result<Read<'_>> {
-        let bytes = match id {
-            gimli::SectionId::DebugInfo => sections.info,
-            gimli::SectionId::DebugAbbrev => sections.abbrev,
-            gimli::SectionId::DebugStr => strings.strings,
-            gimli::SectionId::DebugStrOffsets => strings.offsets,
-            gimli::SectionId::DebugLineStr => strings.line_strings,
-            gimli::SectionId::DebugLine => strings.lines,
-            gimli::SectionId::DebugAddr => sections.addr,
-            _ => &[],
-        };
-        Ok(EndianSlice::new(bytes, endian))
-    })?;
     let units = units::<false>(sections.info, sections.endian)?;
-    for offset in bald_output_gdb_units::shared_abbrevs(units.iter().filter(|unit| unit.type_unit.is_none())) {
-        let offset = gimli::DebugAbbrevOffset(usize::try_from(offset)?);
-        if let Ok(table) = dwarf.debug_abbrev.abbreviations(offset) {
-            dwarf.abbreviations_cache.set::<Read<'_>>(offset, std::sync::Arc::new(table));
-        }
-    }
+    let dwarf = strings.load(sections, units.iter().filter(|unit| unit.type_unit.is_none()))?;
     Ok({
         par.iter(&units)
             .with_max_len(1)

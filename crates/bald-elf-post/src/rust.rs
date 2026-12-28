@@ -53,17 +53,7 @@ pub(super) fn supplement<'a>(
     storage: &'a LinkStorage,
 ) -> Result<Supplement<'a>> {
     let source = super::DiscoverySections::read(par, image)?;
-    let discovered = bald_output_gdb_rust::discover(
-        par,
-        sections,
-        &bald_output_gdb_rust::Strings {
-            strings: &source.strings,
-            offsets: &source.offsets,
-            line_strings: &source.line_strings,
-            lines: &source.lines,
-        },
-        missing,
-    )?;
+    let discovered = bald_output_gdb_rust::discover(par, sections, &source.view(), missing)?;
     let extra = match discovered {
         bald_output_gdb_rust::Discovery::Complete(extra) => extra,
         bald_output_gdb_rust::Discovery::Unsupported(reason) => {

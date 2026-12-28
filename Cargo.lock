@@ -17436,6 +17436,7 @@ dependencies = [
  "bald-error",
  "bald-par",
  "bald-relink-reuse",
+ "gimli",
  "rustc-hash",
  "twox-hash",
 ]

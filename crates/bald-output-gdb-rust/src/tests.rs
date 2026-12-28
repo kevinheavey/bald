@@ -62,7 +62,7 @@ fn fixture(version: u16, wide: bool, endian: Endian) -> (Vec<u8>, Vec<u8>, usize
 fn decoded(info: &[u8], abbrev: &[u8], endian: Endian) -> Option<BTreeMap<Vec<u8>, u8>> {
     let sections = DebugSections { endian, info, abbrev, ..DebugSections::default() };
     let missing = units::<false>(info, endian).unwrap();
-    let strings = Strings { strings: &[], offsets: &[], line_strings: &[], lines: &[] };
+    let strings = Strings::default();
     let Discovery::Complete(contributions) =
         bald_test_support_par::par(|par| discover(par, &sections, &strings, &missing)).unwrap()
     else {
@@ -119,7 +119,7 @@ fn main_subprogram_uses_its_resolved_rust_namespace() {
     abbrev.splice(end..end, [0x6a, 0x19]); // DW_AT_main_subprogram, DW_FORM_flag_present.
     let sections = DebugSections { info: &info, abbrev: &abbrev, ..DebugSections::default() };
     let missing = units::<false>(&info, Endian::Little).unwrap();
-    let strings = Strings { strings: &[], offsets: &[], line_strings: &[], lines: &[] };
+    let strings = Strings::default();
     let Discovery::Complete(contributions) =
         bald_test_support_par::par(|par| discover(par, &sections, &strings, &missing)).unwrap()
     else {
@@ -186,7 +186,7 @@ fn worker_counts_preserve_cu_order_scopes_origins_and_decline_order() {
         abbrev = declarations;
     }
     let missing = units::<false>(&info, Endian::Little).unwrap();
-    let strings = Strings { strings: &[], offsets: &[], line_strings: &[], lines: &[] };
+    let strings = Strings::default();
     let mut expected = None;
     for workers in [1, 2, 4] {
         let pool = rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap();
@@ -299,7 +299,7 @@ fn absolute_origins_keep_their_own_units_scope() {
     }
     let mut missing = units::<false>(&info, Endian::Little).unwrap();
     let sections = DebugSections { info: &info, abbrev: &abbrev, ..DebugSections::default() };
-    let strings = Strings { strings: &[], offsets: &[], line_strings: &[], lines: &[] };
+    let strings = Strings::default();
     for _ in 0..2 {
         let Discovery::Complete(units) =
             bald_test_support_par::par(|par| discover(par, &sections, &strings, &missing)).unwrap()
@@ -333,7 +333,7 @@ fn serial_fallback_resolves_a_long_chain_through_earlier_units() {
     }
     let missing = units::<false>(&info, Endian::Little).unwrap();
     let sections = DebugSections { info: &info, abbrev: &abbrev, ..DebugSections::default() };
-    let strings = Strings { strings: &[], offsets: &[], line_strings: &[], lines: &[] };
+    let strings = Strings::default();
     let Discovery::Complete(units) =
         bald_test_support_par::par(|par| discover(par, &sections, &strings, &missing)).unwrap()
     else {
