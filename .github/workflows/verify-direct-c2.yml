@@ -1,4 +1,4 @@
-name: Trace C2 profile object reuse
+name: Benchmark cached MSVC PGO code generation
 on:
   push:
     branches: [ci-direct-c2-profile]
@@ -6,12 +6,8 @@ permissions:
   contents: read
 jobs:
   windows:
-    strategy:
-      fail-fast: false
-      matrix:
-        arch: [x64]
-    runs-on: ${{ matrix.arch == 'arm64' && 'windows-11-arm' || 'windows-2025' }}
-    timeout-minutes: 25
+    runs-on: windows-2025
+    timeout-minutes: 55
     env:
       CARGO_BUILD_BUILD_DIR: D:/b
       CARGO_INCREMENTAL: '0'
@@ -22,13 +18,10 @@ jobs:
           ref: '726cc6faf3b41b1e0046ca2612a39df5526ffb9d'
           persist-credentials: false
       - uses: ./.github/actions/pinned-windows
-        with:
-          arch: ${{ matrix.arch }}
-      - if: matrix.arch == 'arm64'
-        shell: bash
-        run: |
-          rustup set default-host aarch64-pc-windows-msvc
-          rustup toolchain install
+
+      - run: |
+          cargo build --locked -q --profile ci-test -p bald-pe --no-default-features
+          Copy-Item target/ci-test/bald-pe.exe "$env:RUNNER_TEMP/base.exe"
       - name: Stage and verify the exact candidate tree
         shell: python
         run: |
@@ -156,31 +149,50 @@ jobs:
           print('tree',tree)
           assert tree=='0465631ec0b327a36da29876792ac84757a65c9e'
           sp.run(['git','checkout-index','-af'],check=True)
-      - name: Observe the object cache separately from final image replay
+      - run: cargo build --locked -q --profile ci-test -p bald-pe --no-default-features
+      - name: Alternate 25 link pairs after two warmup pairs
         shell: python
         run: |
+          import os, shutil, statistics, subprocess, tempfile, time
           from pathlib import Path
-          def edit(path, *edits):
-              p=Path(path)
-              s=p.read_text(encoding='utf-8')
-              for a,b in edits:
-                  assert a in s,a
-                  s=s.replace(a,b)
-              p.write_text(s,encoding='utf-8')
-          edit("crates/bald-c2-driver/src/profile/cache.rs",("let mut file = options.read(true).open(database).ok()?;",'''let mut file = options.read(true).open(database).map_err(|e|eprintln!("diag pgd error {e:?}")).ok()?;'''),
-          ("return Some(hash.finish_128().to_le_bytes());",'''let v=hash.finish_128();eprintln!("diag hash {v:x}"); return Some(v.to_le_bytes());'''),
-          ("Box::new(Self {",'''eprintln!("diag path {path:?} root {:?} opt {option:?} output {output:?}",bald_default_cache::user_cache_root());Box::new(Self {'''),
-          ("self.hit = self.load(selection);",'''eprintln!("diag lookup {selection:?}"); self.hit = self.load(selection); eprintln!("diag loaded {}",self.hit.is_some());'''),
-          ("self.store(selection, bytes);",'''eprintln!("diag store {:?}",self.store(selection, bytes));'''),
-          ("let mut temp = tempfile::NamedTempFile::new_in(path.parent()?).ok()?;",'''let mut temp = tempfile::NamedTempFile::new_in(path.parent()?).map_err(|e| eprintln!("diag temp {e:?}")).ok()?;'''))
-          edit("crates/bald-c2-symbols/src/reuse.rs",("if !(inputs.incremental",'''eprintln!("diag start {profile_use} {} {}",inputs.omit_types,inputs.debug); if !(inputs.incremental'''),("if type_server {",'''eprintln!("diag type server {type_server}"); if type_server {'''))
+          old = Path(os.environ['RUNNER_TEMP']) / "base.exe"
+          new = Path("target/ci-test/bald-pe.exe").absolute()
+          def run(*args, hit=False):
+              start = time.perf_counter_ns()
+              p = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
+              elapsed = (time.perf_counter_ns() - start)/1e6
+              if p.returncode or ("/USEPROFILE" in args and ((b"reused the unchanged MSVC LTCG object" in p.stdout) != hit or (not hit and b"profiled functions" not in p.stdout))):
+                  raise RuntimeError((args, p.returncode, p.stdout[-1000:]))
+              return elapsed
+          for n in (2,256,1024):
+              with tempfile.TemporaryDirectory() as tmp:
+                  os.chdir(tmp)
+        os.environ['BALD_INTERNAL_USER_CACHE']=str(Path(tmp)/'cache')
+        os.environ.pop('BALD_CACHE',None)
+                  source = [f"__declspec(noinline) int f{i}(int n) {{return n==1?0:{i};}}" for i in range(1,n)]
+                  source.append("int main(int n,char **v) {return " + "+".join(f"f{i}(n)" for i in range(1,n)) + ";}")
+                  Path("main.c").write_text("\n".join(source))
+                  run("cl.exe","/nologo","/O2","/GL","/c","main.c")
+                  flags = ["--flavor","lld-link","/nologo","/LTCG","/OUT:app.exe","main.obj"]
+                  run(old,*flags,"/GENPROFILE")
+                  run(Path("app.exe").absolute())
           
-          import os
-          from pathlib import Path
-          print("has local app data",bool(os.getenv("LOCALAPPDATA")), "default enabled",os.getenv("BALD_CACHE")!="0")
-          edit("scripts/ci/msvc-profile.py",("        if result.returncode != expected:",'''        for line in output.decode(errors="replace").splitlines():
-                      if "diag " in line:print(line,flush=True)
-                  if result.returncode != expected:'''))
-      - run: cargo build -q --locked -p bald-pe --no-default-features
-      - name: Check profile options, exception handling and legacy LTCG modes
-        run: python scripts/ci/msvc-profile.py target/debug/bald-pe.exe
+                  raw=Path("app.pgd").read_bytes()
+                  run(new,*flags,"/USEPROFILE")
+                  trained=Path("app.pgd").read_bytes()
+                  run(new,*flags,"/USEPROFILE",hit=True)
+                  run(Path("app.exe").absolute())
+                  print("verified",n,"hit and execution, PGD bytes",len(trained),flush=True)
+                  for case in ("retained","fresh","plain"):
+                      if n>256 and case!="retained": continue
+                      results={old:[],new:[]}
+                      opts=[] if case=="plain" else ["/USEPROFILE"]
+                      for i in range(27):
+                          for linker in ((old,new) if i%2==0 else (new,old)):
+                              Path("app.exe").unlink(missing_ok=True)
+                              if opts: Path("app.pgd").write_bytes(raw if case=="fresh" else trained)
+                              elapsed=run(linker,*flags,*opts,hit=(case=="retained" and linker==new))
+                              if i>=2: results[linker].append(elapsed)
+                      for linker,times in results.items():
+                          print("bench",n,case,linker.name,round(statistics.median(times),2),"quartiles",[round(f,2) for f in statistics.quantiles(times)],flush=True)
+                  os.chdir(old.parent)
