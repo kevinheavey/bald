@@ -193,8 +193,14 @@ def damages(text):
         if len(own) < 2 or name == ".init_array" and own[0][2] == own[-1][2]:
             continue
         # The last piece comes first, and the others move behind it.
+        rotated = [own[-1], *own[:-1]]
+        if name == ".init":
+            # Repacking crtn.o before crti.o can add padding and grow .init into .plt.
+            # Rotate the input identities through the existing aligned slots instead.
+            yield part, edit(*((piece, field, slot[field]) for piece, slot in zip(rotated, own) for field in (5, 6, 8)))
+            continue
         at, moved = 0, []
-        for piece in [own[-1], *own[:-1]]:
+        for piece in rotated:
             at = -(-at//int(piece[5]))*int(piece[5])
             moved.append((piece, 8, at))
             at += int(piece[6])
@@ -284,7 +290,12 @@ def main():
         def damage(row):
             name, words, dump = row
             copies = []
-            for n, (part, text) in enumerate(damages(dump.read_text())):
+            original = dump.read_text()
+            for n, (part, text) in enumerate(damages(original)):
+                if part == "startup routines":
+                    # Catch a size change even on systems with enough slack after .init.
+                    require([s for s in text.splitlines() if s.startswith("section\t")] ==
+                            [s for s in original.splitlines() if s.startswith("section\t")], f"{name}: startup order changed output sections")
                 copies.append((part, dump.with_name(f"{dump.name}-{n}")))
                 copies[-1][1].write_text(text)
             return [(name, part, failed) for (part, _), failed in zip(copies, checked(checker, words, [p for _, p in copies]))]
