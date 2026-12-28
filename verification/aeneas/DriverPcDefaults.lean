@@ -24,7 +24,7 @@ theorem map_exact (K V : Type) :
   simp [Extracted.items]
 
 /-- The only trait call on the normal path of HashMap::default is
-S::default. Both call sites supply FxBuildHasher. -/
+S::default. All three call sites supply FxBuildHasher. -/
 def mapDefault (K V : Type) {S : Type} (d : core.default.Default S) : Result (Map K V) := do
   let _ ← d.default
   decode K V Extracted.items
@@ -37,6 +37,9 @@ theorem maps (K V : Type) :
 section
 variable {σ : Type} [Foreign σ]
 
+/-- Supply the same projected default inside the derived script constructor. -/
+def Extracted.script := Extracted.scriptWith (σ := σ) mapDefault
+
 /-- Change only the three default slots. In particular the memory and
 file overflow handlers (2 and 6) remain completely arbitrary. -/
 @[instance_reducible] def install (other : Calls σ) : Calls σ :=
@@ -45,8 +48,8 @@ file overflow handlers (2 and 6) remain completely arbitrary. -/
     function1 := Extracted.script
     function5 := Extracted.blocks }
 
-theorem script : Extracted.script (σ := σ) = ok ⟨nil,none,nil,none,nil,none,none⟩ := by
-  simp [Extracted.script,alloc.vec.Vec.Insts.CoreDefaultDefault.default]
+theorem script : Extracted.script (σ := σ) = ok ⟨nil,⟨[]⟩,none,nil,none,nil,none,none⟩ := by
+  simp [Extracted.script,Extracted.scriptWith,maps,alloc.vec.Vec.Insts.CoreDefaultDefault.default]
   exact ⟨rfl,rfl,rfl⟩
 
 theorem blocks : Extracted.blocks (σ := σ) = ok ⟨none,nil,0#u64,nil⟩ := by
@@ -88,7 +91,7 @@ theorem success (other : Calls σ)
     ∃ r, @ordinary.addresses σ _ (install other) i o xs gs writes = ok (.Ok r,ys) ∧
       OrdinaryRoute.Carried i writes a r ∧
       r.block_bases = ⟨none,nil,0#u64,nil⟩ ∧
-      r.script = ⟨nil,none,writes,none,nil,none,none⟩ ∧ r.script_syms = ⟨[]⟩ ∧ r.script_sym_sections = ⟨[]⟩ :=
+      r.script = ⟨nil,⟨[]⟩,none,writes,none,nil,none,none⟩ ∧ r.script_syms = ⟨[]⟩ ∧ r.script_sym_sections = ⟨[]⟩ :=
   @DriverPcRelro.success σ _ (install other) i o xs ys gs writes a run blocks script maps
 
 end
@@ -143,7 +146,7 @@ theorem routed {i : AddressInputs (σ := Unit)} (site : Site i program)
     ∃ r rest w, @ordinary.route Unit model (install calls) i false (over wrap (over DefaultCalls.given xs))
         (DefaultCalls.vec seg gs) writes =
       ok (some (.Ok r),over wrap (over DefaultCalls.given ys),rest,w) ∧ OrdinaryRoute.Carried i writes (answer a) r ∧
-      r.block_bases = ⟨none,nil,0#u64,nil⟩ ∧ r.script = ⟨nil,none,writes,none,nil,none,none⟩ ∧
+      r.block_bases = ⟨none,nil,0#u64,nil⟩ ∧ r.script = ⟨nil,⟨[]⟩,none,writes,none,nil,none,none⟩ ∧
       r.script_syms = ⟨[]⟩ ∧ r.script_sym_sections = ⟨[]⟩ := by
   simp only [compatible]
   exact DriverPcRelro.routed DriverPcRelro.enabled site run first writes

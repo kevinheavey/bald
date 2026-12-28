@@ -111,8 +111,8 @@ def extract(records, llbc, caller):
     result = """import LayoutAssignAddresses
 
 /- Checked by verification/driver_pc_defaults.py in both modes.
-The two derived definitions below are Aeneas output with only the names
-of the definitions changed. Use the caller's own types. -/
+Use the caller's types and bind the foreign HashMap default explicitly.
+All other calls and both result records are the extracted Aeneas code. -/
 open Aeneas Aeneas.Std Result bald_layout_assign_addresses
 namespace DriverPcDefaults.Extracted
 variable {σ : Type} [Foreign σ]
@@ -121,7 +121,17 @@ variable {σ : Type} [Foreign σ]
     for name, ty in (("script", "bald_layout_assign_state.PreparedScript"),
                      ("blocks", "bald_layout_script_types.BlockBases")):
         head = "def " + ty + ".Insts.CoreDefaultDefault.default"
-        result += f"def {name}\n{declaration(records, head)}\n\n"
+        definition = declaration(records, head)
+        if name == "script":
+            # Abstract precisely this foreign call. The Lean proof supplies the
+            # same map projection as both map defaults in ordinary.addresses.
+            default = "std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefaultDefault.default"
+            require(definition.count(default) == 1 and "mapDefault" not in definition, default)
+            definition = definition.replace(default, "mapDefault")
+            name = """scriptWith
+    (mapDefault : (K V : Type) → {S : Type} → core.default.Default S →
+      Result (std.collections.hash.map.HashMap K V))"""
+        result += f"def {name}\n{definition}\n\n"
     return result + f"""-- LLBC projection of std HashMap.default.base.table.table.items.
 def items : Nat := {leaves(llbc)}
 

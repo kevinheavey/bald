@@ -55,12 +55,32 @@ pub struct PreparedImage {
 #[derive(Default)]
 pub struct PreparedScript {
     pub arm_exidx_spans: Vec<(OutputSectionId, u64, u64)>,
+    pub branch_expressions: FxHashMap<GlobalId, u64>,
     pub type_choices: Option<Box<bald_script_type_choices::Choices>>,
     pub script_writes: Vec<ScriptWrite>,
     pub script_phdrs: Option<Vec<Phdr>>,
     pub script_regions: Vec<MemoryRegionUsage>,
     pub assertion_failure: Option<Vec<u8>>,
     pub overlap: Option<String>,
+}
+
+impl PreparedScript {
+    /// Keep the expression for branches that distinguish a negative target
+    /// from a high address. Other consumers still see an ELF32 word.
+    pub fn narrow_branch_targets(
+        &mut self,
+        symbols: &mut FxHashMap<Vec<u8>, u64>,
+        lookup: impl Fn(&[u8]) -> Option<GlobalId>,
+    ) {
+        for (name, value) in symbols {
+            if *value > u64::from(u32::MAX) {
+                if let Some(id) = lookup(name) {
+                    self.branch_expressions.insert(id, *value);
+                }
+                *value &= u64::from(u32::MAX);
+            }
+        }
+    }
 }
 
 pub struct PreparedSymbols {

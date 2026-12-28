@@ -34,18 +34,18 @@ theorem success {σ : Type} [Foreign σ] [bald_layout_assign_addresses.Calls σ]
     (blocks : bald_layout_script_types.BlockBases.Insts.CoreDefaultDefault.default (σ := σ) =
       ok ⟨none,nil,0#u64,nil⟩)
     (script : bald_layout_assign_state.PreparedScript.Insts.CoreDefaultDefault.default (σ := σ) =
-      ok ⟨nil,none,nil,none,nil,none,none⟩)
+      ok ⟨nil,⟨[]⟩,none,nil,none,nil,none,none⟩)
     (maps : ∀ (K V : Type), std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefaultDefault.default
       (σ := σ) K V rustc_hash.FxBuildHasher.Insts.CoreDefaultDefault = ok ⟨[]⟩) :
     ∃ r, ordinary.addresses i o xs gs writes = ok (.Ok r,ys) ∧ OrdinaryRoute.Carried i writes a r ∧
       r.block_bases = ⟨none,nil,0#u64,nil⟩ ∧
-      r.script = ⟨nil,none,writes,none,nil,none,none⟩ ∧ r.script_syms = ⟨[]⟩ ∧ r.script_sym_sections = ⟨[]⟩ := by
+      r.script = ⟨nil,⟨[]⟩,none,writes,none,nil,none,none⟩ ∧ r.script_syms = ⟨[]⟩ ∧ r.script_sym_sections = ⟨[]⟩ := by
   have p := maps (alloc.vec.Vec Std.U8) Std.U64
   have q := maps (alloc.vec.Vec Std.U8) (bald_script_expr.eval.SymbolSection (σ := σ))
   refine ⟨{ headers_addr := if a.base != i.base then some a.base else none, adjusted_phnum := none,
             unused_phdrs := 0#u64, order := none, segments := a.segments, vaddr := a.memory,
             file_data_end := a.file, block_bases := ⟨none,nil,0#u64,nil⟩,
-            script := ⟨nil,none,writes,none,nil,none,none⟩, script_syms := ⟨[]⟩, script_sym_sections := ⟨[]⟩,
+            script := ⟨nil,⟨[]⟩,none,writes,none,nil,none,none⟩, script_syms := ⟨[]⟩, script_sym_sections := ⟨[]⟩,
             relro_addr := a.relro.address, relro_offset := a.relro.offset, relro_size := a.relro.size },?_,
     ⟨rfl,rfl,rfl,⟨rfl,rfl,rfl⟩,?_,rfl,⟨rfl,rfl⟩,rfl⟩,rfl,rfl,rfl,rfl⟩
   · unfold ordinary.addresses
@@ -75,7 +75,7 @@ theorem routed (cmd : Enabled p) (site : Site i p)
     (writes : alloc.vec.Vec (bald_layout_script_types.ScriptWrite (σ := Unit))) :
     ∃ r rest w, ordinary.route (σ := Unit) i false (over wrap (over DefaultCalls.given xs)) (DefaultCalls.vec seg gs) writes =
       ok (some (.Ok r),over wrap (over DefaultCalls.given ys),rest,w) ∧ OrdinaryRoute.Carried i writes (answer a) r ∧
-      r.block_bases = ⟨none,nil,0#u64,nil⟩ ∧ r.script = ⟨nil,none,writes,none,nil,none,none⟩ ∧
+      r.block_bases = ⟨none,nil,0#u64,nil⟩ ∧ r.script = ⟨nil,⟨[]⟩,none,writes,none,nil,none,none⟩ ∧
       r.script_syms = ⟨[]⟩ ∧ r.script_sym_sections = ⟨[]⟩ := by
   have start : ∃ g, (alloc.vec.Vec.deref (DefaultCalls.vec seg gs)).val[0]? = some g ∧ g.flags.val.testBit 1 = false := by
     obtain ⟨g,e,f⟩ := first

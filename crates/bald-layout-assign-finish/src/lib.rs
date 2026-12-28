@@ -108,6 +108,7 @@ pub fn finish<'link>(par: &bald_par::Par, inputs: FinishInputs<'_, 'link>) -> Re
         script:
             PreparedScript {
                 type_choices: _,
+                branch_expressions,
                 arm_exidx_spans,
                 mut script_writes,
                 mut script_phdrs,
@@ -300,6 +301,7 @@ pub fn finish<'link>(par: &bald_par::Par, inputs: FinishInputs<'_, 'link>) -> Re
             arm_m_profile: metadata.arm_attributes.is_some_and(|a| a.m_profile),
         },
         script: ScriptLayout {
+            branch_expressions,
             arm_exidx_spans,
             script_writes,
             script_regions,

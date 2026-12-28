@@ -696,8 +696,8 @@ pub struct TargetLayout {
 
 pub struct ScriptLayout {
     pub arm_exidx_spans: Vec<(OutputSectionId, u64, u64)>,
-    /// Bytes a linker script contributes directly: its data commands and the
-    /// padding its fill pattern covers. Empty for every ordinary link.
+    pub branch_expressions: FxHashMap<GlobalId, u64>,
+    /// Script data commands and padding, empty for ordinary links.
     pub script_writes: Vec<ScriptWrite>,
     /// Each MEMORY region a script declared and how much of it the link
     /// spent. For `--print-memory-usage`.

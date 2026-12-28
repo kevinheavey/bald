@@ -179,7 +179,7 @@ def Delivered (x : Layout (σ := σ)) (seed : BaldStage.Addresses) (still protec
       Route.nil = ok (some (.Ok r),over wrap (over DefaultCalls.given ys),rest,w)) ∧
   OrdinaryRoute.Carried (site ids.slice) Route.nil (answer a) r ∧
   r.block_bases = ⟨none,Route.nil,0#u64,Route.nil⟩ ∧
-  r.script = ⟨Route.nil,none,Route.nil,none,Route.nil,none,none⟩ ∧
+  r.script = ⟨Route.nil,⟨[]⟩,none,Route.nil,none,Route.nil,none,none⟩ ∧
   r.script_syms = ⟨[]⟩ ∧ r.script_sym_sections = ⟨[]⟩ ∧
   Unchanged ys ids.slice a r y ∧
   Stores y xs ys none stackPair s a.relro protect ∧ DriverRoutePages.Copies y last n true stackPair ∧

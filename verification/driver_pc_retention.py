@@ -356,8 +356,8 @@ def project_marks(mir):
     p.call("@table = &@outsecs; @xs = <Vec<bald_layout_merge_types::OutputSection> as Deref>::deref(copy @table)")
     p.call("@ids = &mut @order; @script2 = copy (@opts.8: ~); @marks = &@named; "
            "@bits = <Vec<bool> as Deref>::deref(copy @marks)")
-    provided = location(function(mir, "prepare::{closure#58}"))
-    thunk = function(mir, "prepare::{closure#59}")
+    provided = location(function(mir, "prepare::{closure#59}"))
+    thunk = function(mir, "prepare::{closure#60}")
     check_thunk(thunk)
     fed = location(thunk)
     p.call(f"@keep = copy (@opts.5: bool); @provided = {provided} {{ resolution: copy @resolution }}; "
@@ -379,7 +379,7 @@ def assignment_controls(assign):
     for token in (f"copy ({opts}.7: bool)", "drop_empty_sections::<", "renumber_segments(",
                   "Option::<&DynInfo>::filter", "Option::<OutputSectionId>::filter"):
         reject(project_marks, assign, "prepare", token, "changed")
-    reject(project_marks, assign, "prepare::{closure#59}", "fed_sections(", "changed(")
+    reject(project_marks, assign, "prepare::{closure#60}", "fed_sections(", "changed(")
 
 
 def project(segments, emit, assign):

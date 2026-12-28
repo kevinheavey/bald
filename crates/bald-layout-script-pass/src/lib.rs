@@ -1,6 +1,6 @@
 mod relro;
 use anyhow::{Context, Result};
-use bald_elf_types::SHF_ALLOC;
+use bald_elf_types::{Arch, SHF_ALLOC};
 use bald_layout_bin_script::apply_backend_inputs;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::{Placement, ehdr_size, phdr_size};
@@ -15,8 +15,7 @@ use bald_layout_script_state::{
     ObjSym, PassInputs, PassResult, RelroBounds, Replayed, ScriptLayoutInputs, ScriptSymbols, refresh_common_symbols,
     refresh_objsyms,
 };
-use bald_layout_script_types::update_attribute_flags;
-use bald_layout_script_types::{ScriptDot, ScriptItem, ScriptSecPlan};
+use bald_layout_script_types::{ScriptDot, ScriptItem, ScriptSecPlan, update_attribute_flags};
 use bald_script_claim::Claim;
 use bald_script_class_spill::{budget, relink, spill};
 use bald_script_class_spill_types::ClassSpills;
@@ -25,6 +24,9 @@ use bald_script_expr::eval::SymbolSection;
 use bald_script_sections::Sections;
 use bald_script_symbol_types::snapshots::SectionSnapshot;
 use rustc_hash::{FxHashMap, FxHashSet};
+pub fn branch_expressions(arch: Arch) -> bool {
+    matches!(arch, Arch::Riscv32 | Arch::Riscv32Be | Arch::Ppc32)
+}
 /// What a round leaves for the next one to repeat.
 struct SettledState {
     segment_count: usize,
@@ -496,8 +498,8 @@ fn assign(
                 segment.memsz = segment.memsz.max(bounds.region_end - segment.vaddr);
                 pass.image_end = pass.image_end.max(bounds.region_end);
             }
-            // Preserve negative script offsets for long-mode PC-relative relocations on x32.
-            if arch.is_32bit() && arch != bald_elf_types::Arch::X32 {
+            // x32 keeps full offsets. RV32 and PPC32 save branch targets before narrowing in prepare.
+            if arch.is_32bit() && arch != Arch::X32 && !branch_expressions(arch) {
                 pass.symbols.values_mut().for_each(|v| *v &= u64::from(u32::MAX));
             }
             return Ok(Assigned {
@@ -738,7 +740,7 @@ pub fn symbols(
                         .push_once(format!("linker script assertion failed: {}", String::from_utf8_lossy(&message)));
                 }
             }
-            if arch.is_32bit() && arch != bald_elf_types::Arch::X32 {
+            if arch.is_32bit() && arch != Arch::X32 && !branch_expressions(arch) {
                 pass.symbols.values_mut().for_each(|value| *value &= u64::from(u32::MAX));
             }
             return Ok(InsertSymbols {

@@ -15,19 +15,20 @@ scoped instance model : Foreign Unit where
   type1 := Std.U64
   type2 := Unit
   type3 := Std.U64
-  type4 := Unit
+  type4 := Std.U32
   type5 := Unit
-  type6 := Std.U32
-  type7 := Std.U8
+  type6 := Unit
+  type7 := Std.U32
   type8 := Std.U8
   type9 := Std.U8
-  type10 := _root_.bald_layout_default_addresses.bald_layout_merge_types.SectionOrigin
-  type11 := Unit
+  type10 := Std.U8
+  type11 := _root_.bald_layout_default_addresses.bald_layout_merge_types.SectionOrigin
   type12 := Unit
   type13 := Unit
   type14 := Unit
   type15 := Unit
   type16 := Unit
+  type17 := Unit
 
 def readLink (l : bald_layout_assign_addresses.bald_layout_default_addresses.Link) :
     _root_.bald_layout_default_addresses.Link :=
@@ -112,7 +113,7 @@ def nil {α : Type} : alloc.vec.Vec α := ⟨empty⟩
 The three defaults make empty tables. The error type is Unit here. -/
 scoped instance calls : bald_layout_assign_addresses.Calls Unit where
   function0 _ _ _ _ := ok ⟨[]⟩
-  function1 := ok ⟨nil,none,nil,none,nil,none,none⟩
+  function1 := ok ⟨nil,⟨[]⟩,none,nil,none,nil,none,none⟩
   function2 _ _ := ok ()
   function3 l xs := do
     let r ← _root_.bald_layout_default_addresses.options (readLink l) (over unwrap xs)

@@ -682,6 +682,9 @@ pub fn prepare<'link>(
             script_fills,
         )?,
     };
+    if script::branch_expressions(arch) {
+        script.narrow_branch_targets(&mut script_syms, |name| resolution.lookup_idx(name));
+    }
     // A script's body, replayed at its section's address, places afresh the
     // inputs it lays out; the ones ICF folded follow the copies kept.
     if opts.script.is_some() {

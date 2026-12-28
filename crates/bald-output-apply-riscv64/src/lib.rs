@@ -755,12 +755,10 @@ pub fn apply_section<'link, const BE: bool>(
                 Le::put_at::<u32>(dst, off, set_branch(read32(dst, off), v));
             }
             R_RISCV_JAL => {
-                let v = relative_branch(
-                    rela.sym(),
-                    rela.r_addend,
-                    jump_target(rela.sym(), rela.r_addend, rtype)?.wrapping_add(rela.r_addend),
-                    p,
-                )?;
+                let id = InputSymbolId::new(job.section.file(), SymbolId::from_u32(rela.sym()));
+                let target = jump_target(rela.sym(), rela.r_addend, rtype)?;
+                let target = layout.branch_expression(obj, resolution, id, target);
+                let v = relative_branch(rela.sym(), rela.r_addend, target.wrapping_add(rela.r_addend), p)?;
                 if !fits_branch(v, 20) {
                     return Err(err("jump out of ±1MB range or not 2-byte aligned"));
                 }

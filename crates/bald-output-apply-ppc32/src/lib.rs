@@ -296,16 +296,22 @@ pub fn apply_section<'link>(
                 if !fits16(v) || v & 3 != 0 {
                     return Err(err("is out of range"));
                 }
-                branch14(dst, off, rtype, v, s + a - p < 0);
+                let id = InputSymbolId::new(file, SymbolId::from_u32(rela.sym()));
+                let target = layout.branch_expression(obj, resolution, id, s);
+                branch14(dst, off, rtype, v, i128::from(target) + i128::from(a) < i128::from(p));
             }
             R_PPC_REL14 | R_PPC_REL14_BRTAKEN | R_PPC_REL14_BRNTAKEN => {
                 let target = calls.callee(file, obj, rela, s as u64);
-                let mut distance = target.map_or(0, |target| target as i64 + a - p);
+                let mut distance = target.map_or(0, |target| {
+                    let id = InputSymbolId::new(file, SymbolId::from_u32(rela.sym()));
+                    let raw = layout.branch_expression(obj, resolution, id, target as i64);
+                    i128::from(raw) + i128::from(a) - i128::from(p)
+                });
                 if target.is_some()
                     && !fits16(i64::from(distance as i32))
                     && let Some(thunk) = (layout.veneer_route).get_at(p as u64, || (job.output.start() + off) as u64)
                 {
-                    distance = thunk as i64 - p;
+                    distance = i128::from(thunk) - i128::from(p);
                 }
                 let v = i64::from(distance as i32);
                 if target.is_some() && (v as u64).wrapping_add(0x8000) & !0xfffc != 0 {

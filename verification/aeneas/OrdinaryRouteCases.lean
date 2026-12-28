@@ -10,10 +10,10 @@ instance : Foreign Unit where
   type1 := Unit
   type2 := Unit
   type3 := Std.U64
-  type4 := Unit
+  type4 := Std.U32
   type5 := Unit
-  type6 := Std.Usize
-  type7 := Unit
+  type6 := Unit
+  type7 := Std.Usize
   type8 := Unit
   type9 := Unit
   type10 := Unit
@@ -23,12 +23,13 @@ instance : Foreign Unit where
   type14 := Unit
   type15 := Unit
   type16 := Unit
+  type17 := Unit
 
 def bytes : alloc.vec.Vec α := ⟨.from [] (by scalar_tac)⟩
 
 instance : Calls Unit where
   function0 _ _ _ _ := ok ⟨[]⟩
-  function1 := ok ⟨bytes,none,bytes,none,bytes,none,none⟩
+  function1 := ok ⟨bytes,⟨[]⟩,none,bytes,none,bytes,none,none⟩
   function2 _ _ := ok ()
   function3 link _ := ok (some ⟨link.base,link.headers,⟨link.page,link.relro_page⟩,link.separate,link.relro,link.reserved,link.word,link.apart,link.now⟩)
   function4 outs _ segments o := ok (.Ok ⟨o.base,segments,20480#u64,12288#u64,⟨8192#u64,8192#u64,4096#u64⟩⟩,outs)

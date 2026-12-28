@@ -58,7 +58,7 @@ attribute [local instance] model in
 private def template : bald_output_header_layout.bald_layout_types.Layout (σ := Unit) :=
   { target := ⟨.X86_64,62#u16,0#u32,0#u8,0#u8,⟨false,0#u8⟩,false,false,false,
       ⟨false,none,false,.None,false,false,false,false,none,.None,.None⟩,0#u64,false,false⟩
-    script := ⟨nil,nil,nil,none,none,none⟩
+    script := ⟨nil,⟨[]⟩,nil,nil,none,none,none⟩
     sections := ⟨none,nil,nil,nil,nil,(),(),(),(),⟨nil⟩,false,nil,false,nil,nil,nil⟩
     synthetic := ⟨(),none,0#u64,0#u64,none,none,0#u64,nil,
       ⟨0#u32,0#u8,nil,0#u64,0#usize,0#u64,nil,false,.Omit,none,none,.None,false,false⟩,

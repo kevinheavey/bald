@@ -1,17 +1,23 @@
 import LayoutAssignAddresses
 
 /- Checked by verification/driver_pc_defaults.py in both modes.
-The two derived definitions below are Aeneas output with only the names
-of the definitions changed. Use the caller's own types. -/
+Use the caller's types and bind the foreign HashMap default explicitly.
+All other calls and both result records are the extracted Aeneas code. -/
 open Aeneas Aeneas.Std Result bald_layout_assign_addresses
 namespace DriverPcDefaults.Extracted
 variable {σ : Type} [Foreign σ]
 
-def script
+def scriptWith
+    (mapDefault : (K V : Type) → {S : Type} → core.default.Default S →
+      Result (std.collections.hash.map.HashMap K V))
   : Result bald_layout_assign_state.PreparedScript := do
   let v ←
     alloc.vec.Vec.Insts.CoreDefaultDefault.default
       (bald_layout_merge_types.OutputSectionId × Std.U64 × Std.U64)
+  let hm ←
+    mapDefault
+      bald_input_types.GlobalId Std.U64
+      rustc_hash.FxBuildHasher.Insts.CoreDefaultDefault
   let o ←
     core.option.Option.Insts.CoreDefaultDefault.default
       (std.collections.hash.map.HashMap bald_script_expr.AssignId (Option
@@ -31,6 +37,7 @@ def script
   ok
     {
       arm_exidx_spans := v,
+      branch_expressions := hm,
       type_choices := o,
       script_writes := v1,
       script_phdrs := o1,

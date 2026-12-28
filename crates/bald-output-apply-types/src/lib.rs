@@ -352,6 +352,7 @@ pub struct RelocationLayout<'a, 'link> {
     pub igot_addr: u64,
     /// `-z dead-reloc-in-nonalloc=GLOB=VALUE` rules, in order.
     pub dead_reloc: &'a [(String, u64)],
+    branch_expressions: &'a FxHashMap<GlobalId, u64>,
 }
 
 impl<'a, 'link> RelocationLayout<'a, 'link> {
@@ -454,6 +455,7 @@ impl<'a, 'link> RelocationLayout<'a, 'link> {
             iplt_resolvers: &layout.synthetic.iplt_resolvers,
             iplt_addr: layout.synthetic.iplt_addr,
             igot_addr: layout.synthetic.igot_addr,
+            branch_expressions: &layout.script.branch_expressions,
         }
     }
 
@@ -467,6 +469,31 @@ impl<'a, 'link> RelocationLayout<'a, 'link> {
     /// Supply the defining objects for size relocations and ELFv1 descriptors.
     pub fn with_files(self, files: &'a [FileRef<'link>]) -> Self {
         Self { files, ..self }
+    }
+
+    /// Recover the full expression only for a direct branch to that script
+    /// definition. Keep routed PLT destinations and canonical stubs intact.
+    pub fn branch_expression(
+        &self,
+        obj: &ObjectFile<'_>,
+        resolution: &Resolution<'_>,
+        symbol: InputSymbolId,
+        target: i64,
+    ) -> i64 {
+        if self.branch_expressions.is_empty() {
+            return target;
+        }
+        let Some(index) = symbol.sym.index().checked_sub(obj.first_global) else {
+            return target;
+        };
+        let id = resolution.file_globals[symbol.file.index()][index];
+        if let Some(&raw) = self.branch_expressions.get(&id)
+            && i64::from(raw as u32) == target
+            && matches!(resolution.globals[id.index()].def, bald_resolve_types::Definition::LinkerDefined)
+        {
+            return raw as i64;
+        }
+        target
     }
 
     /// Whether resolution left this symbol undefined and weak. A weak
