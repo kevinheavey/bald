@@ -88,7 +88,71 @@ def factsOf (x : Input × List Part × List Absolute) : Facts :=
 
 def expected : Facts := ⟨true,shapes,true,[some (1,0,0),some (863288492018,0,8),some (8589934593,0,0)],[none,some 0,some 1],[],true⟩
 
-theorem decoding : ∃ x, decodeWith [first,second] [] demand.request.options .reference = .ok x ∧ factsOf x = expected := run_ok (by decide +kernel)
+-- Kernel reduction of each reader used to walk the same long arrays
+-- repeatedly. Check the little-endian digits once per object and let cbv
+-- read a byte by shifting. As in LinkSharedFiles, out-of-bounds reads give
+-- zero. The opaque copies are private and provably equal to the inputs.
+namespace HotShared
+open Relr.Elf
+private def digits (xs : List UInt8) := xs.foldr (fun c n => c.toNat + 256*n) 0
+
+private theorem digit (xs : List UInt8) (i : Nat) :
+    (xs[i]?.getD 0).toNat = digits xs >>> (8*i) % 256 := by
+  induction xs generalizing i with
+  | nil => simp [digits]
+  | cons x xs ih =>
+    have eq : digits (x::xs) = x.toNat + 256 * digits xs := rfl
+    rw [eq]
+    cases i with
+    | zero => simp [Nat.mod_eq_of_lt x.toNat_lt]
+    | succ i =>
+      rw [Nat.mul_succ,Nat.add_comm (8*i),Nat.shiftRight_add,
+        Nat.shiftRight_eq_div_pow _ 8,show 2^8 = 256 from rfl,Nat.add_mul_div_left _ _ (by decide),
+        Nat.div_eq_of_lt x.toNat_lt,Nat.zero_add]
+      exact ih i
+
+private theorem atByte (b : ByteArray) (p : Nat) :
+    bytes b p = digits b.data.toList >>> (8*p) % 256 := by
+  rw [← digit,Array.getElem?_toList]
+  unfold bytes
+  split
+  · rename_i h
+    rw [Array.getElem?_eq_getElem (show p < b.data.size from h)]; rfl
+  · rename_i h
+    rw [Array.getElem?_eq_none (show b.data.size ≤ p from Nat.le_of_not_lt h)]; rfl
+
+private opaque firstPack : {b : ByteArray // b = first} := ⟨first,rfl⟩
+private def firstCopy : ByteArray := firstPack.1
+private theorem firstEq : first = firstCopy := firstPack.2.symm
+private abbrev firstN : Nat := 0x6261747274732e006261746d79732e007373622e00617461642e00747865742e00630074726174735f0005c300000000000000080000000000000008fff2001100000008000000000000000000000000000000000001001000000001000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000002b000000000000020a000000000000000000000000000000000000000300000023000000000000001800000000000000080000000100000005000000000000004800000000000001c000000000000000000000000000000000000000020000001b0000000000000000000000000000000100000000000000000000000000000001000000000000020a000000000000000000000000000000030000000800000016000000000000000000000000000000010000000000000000000000000000000100000000000002090000000000000000000000000000000300000001000000100000000000000000000000000000000100000000000000000000000000000001000000000000020800000000000000000000000000000006000000010000000a000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000005000600400000000000400000000000000000000000400000000000000000000000000000000000000001003e0001000000000000000000010102464c457f
+private theorem firstSize : firstCopy.size = 568 := by rw [← firstEq]; decide +kernel
+private theorem firstBytes (p : Nat) : bytes firstCopy p = firstN >>> (8*p) % 256 := by
+  have h : digits first.data.toList = firstN := by decide +kernel
+  rw [← firstEq,atByte,h]
+
+private opaque secondPack : {b : ByteArray // b = second} := ⟨second,rfl⟩
+private def secondCopy : ByteArray := secondPack.1
+private theorem secondEq : second = secondCopy := secondPack.2.symm
+private abbrev secondN : Nat := 0x6261747274732e006261746d79732e007373622e00617461642e00747865742e00660006c3000000000000000000000000000000000001001000000001000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000002400000000000001f200000000000000000000000000000000000000030000001c000000000000001800000000000000080000000100000005000000000000003000000000000001c0000000000000000000000000000000000000000200000014000000000000000000000000000000010000000000000000000000000000000000000000000001f200000000000000000000000000000003000000080000000f000000000000000000000000000000010000000000000000000000000000000100000000000001f1000000000000000000000000000000030000000100000009000000000000000000000000000000010000000000000000000000000000000100000000000001f0000000000000000000000000000000060000000100000003000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000005000600400000000000400000000000000000000000400000000000000000000000000000000000000001003e0001000000000000000000010102464c457f
+private theorem secondSize : secondCopy.size = 536 := by rw [← secondEq]; decide +kernel
+private theorem secondBytes (p : Nat) : bytes secondCopy p = secondN >>> (8*p) % 256 := by
+  have h : digits second.data.toList = secondN := by decide +kernel
+  rw [← secondEq,atByte,h]
+end HotShared
+
+open HotShared
+attribute [local cbv_opaque] firstCopy secondCopy
+attribute [local cbv_eval] firstSize firstBytes secondSize secondBytes
+
+-- Keep the original propositions, including the auxiliary proofs generated
+-- by decide +kernel. Each check runs the full operation on its own inputs.
+private theorem check_decoding :
+    (decodeWith [first,second] [] demand.request.options .reference).toOption.map factsOf =
+      some expected := by
+  rw [firstEq,secondEq]
+  decide_cbv
+
+theorem decoding : ∃ x, decodeWith [first,second] [] demand.request.options .reference = .ok x ∧ factsOf x = expected := run_ok (by as_aux_lemma => exact check_decoding)
 
 /-- What the reference reads. The kernel can't unfold this, so it decodes the files only once. -/
 noncomputable def decoded : Input × List Part × List Absolute := decoding.choose
@@ -104,7 +168,12 @@ theorem common : (oracle decoded.1 (key joint)).map (·.sectionId) = some 863288
   exact Option.map_eq_some_iff.mpr ⟨d,found,congrArg Prod.fst is⟩
 theorem unlost : discarded decoded.1 = [] := congrArg Facts.lost decoded_facts.2
 theorem chosen : reached decoded = true := congrArg Facts.reached decoded_facts.2
-theorem inspected : (Sequence.inspectAll (Packing.ScriptLayout.rules demand.request.options) [first,second]).isOk = true := by decide +kernel
+private theorem check_inspected :
+    (Sequence.inspectAll (Packing.ScriptLayout.rules demand.request.options) [first,second]).isOk = true := by
+  rw [firstEq,secondEq]
+  decide_cbv
+
+theorem inspected : (Sequence.inspectAll (Packing.ScriptLayout.rules demand.request.options) [first,second]).isOk = true := by as_aux_lemma => exact check_inspected
 theorem files_ : (select decoded.1).map (·.fileSlot) = [none,some 0,some 1] := congrArg Facts.files decoded_facts.2
 
 theorem decodes : decodeWith [first,second] [] demand.request.options .reference = .ok (decoded.1,decoded.2.1,decoded.2.2) := decoded_facts.1
@@ -147,7 +216,13 @@ def headers (size : Nat) : List (Option Header) :=
   [some ⟨1,true,6,1,false,LinkReserved.ascii ".text"⟩,some ⟨2,true,3,1,false,LinkReserved.ascii ".data"⟩,some ⟨3,true,3,size,true,LinkReserved.ascii ".bss"⟩]
 
 
-theorem reading₁ : ∃ x, Relr.Elf.Objects.readInfoAs 8 1 first = .ok x ∧ (rowsOf first x,spelt x,closed first x) = (headers 1,[([],0),(LinkReserved.ascii "_start",1),(joint,1)],true) := run_ok (f := fun x => (rowsOf first x,spelt x,closed first x)) (by decide +kernel)
+private theorem check_reading₁ :
+    (Relr.Elf.Objects.readInfoAs 8 1 first).toOption.map (fun x => (rowsOf first x,spelt x,closed first x)) =
+      some (headers 1,[([],0),(LinkReserved.ascii "_start",1),(joint,1)],true) := by
+  rw [firstEq]
+  decide_cbv
+
+theorem reading₁ : ∃ x, Relr.Elf.Objects.readInfoAs 8 1 first = .ok x ∧ (rowsOf first x,spelt x,closed first x) = (headers 1,[([],0),(LinkReserved.ascii "_start",1),(joint,1)],true) := run_ok (f := fun x => (rowsOf first x,spelt x,closed first x)) (by as_aux_lemma => exact check_reading₁)
 noncomputable def info₁ : Relr.Elf.Objects.FileInfo := reading₁.choose
 theorem both₁ : Relr.Elf.Objects.readInfoAs 8 1 first = .ok info₁ ∧ (rowsOf first info₁,spelt info₁,closed first info₁) = (headers 1,[([],0),(LinkReserved.ascii "_start",1),(joint,1)],true) := reading₁.choose_spec
 
@@ -155,7 +230,13 @@ theorem read₁ : Relr.Elf.Objects.readInfoAs 8 1 first = .ok info₁ ∧ rowsOf
 theorem symbols₁ : spelt info₁ = [([],0),(LinkReserved.ascii "_start",1),(joint,1)] := congrArg (·.2.1) both₁.2
 theorem closed₁ : closed first info₁ = true := congrArg (·.2.2) both₁.2
 
-theorem reading₂ : ∃ x, Relr.Elf.Objects.readInfoAs 8 1 second = .ok x ∧ (rowsOf second x,spelt x,closed second x) = (headers 0,[([],0),(LinkReserved.ascii "f",1)],true) := run_ok (f := fun x => (rowsOf second x,spelt x,closed second x)) (by decide +kernel)
+private theorem check_reading₂ :
+    (Relr.Elf.Objects.readInfoAs 8 1 second).toOption.map (fun x => (rowsOf second x,spelt x,closed second x)) =
+      some (headers 0,[([],0),(LinkReserved.ascii "f",1)],true) := by
+  rw [secondEq]
+  decide_cbv
+
+theorem reading₂ : ∃ x, Relr.Elf.Objects.readInfoAs 8 1 second = .ok x ∧ (rowsOf second x,spelt x,closed second x) = (headers 0,[([],0),(LinkReserved.ascii "f",1)],true) := run_ok (f := fun x => (rowsOf second x,spelt x,closed second x)) (by as_aux_lemma => exact check_reading₂)
 noncomputable def info₂ : Relr.Elf.Objects.FileInfo := reading₂.choose
 theorem both₂ : Relr.Elf.Objects.readInfoAs 8 1 second = .ok info₂ ∧ (rowsOf second info₂,spelt info₂,closed second info₂) = (headers 0,[([],0),(LinkReserved.ascii "f",1)],true) := reading₂.choose_spec
 
