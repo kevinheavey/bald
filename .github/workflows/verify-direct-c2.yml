@@ -1,4 +1,4 @@
-name: Verify MSVC profile reuse decisions and fresh counts
+name: Benchmark fresh and retained MSVC counts
 on:
   push:
     branches: [ci-direct-c2-profile]
@@ -6,12 +6,8 @@ permissions:
   contents: read
 jobs:
   windows:
-    strategy:
-      fail-fast: false
-      matrix:
-        arch: [x64, arm64]
-    runs-on: ${{ matrix.arch == 'arm64' && 'windows-11-arm' || 'windows-2025' }}
-    timeout-minutes: 25
+    runs-on: windows-2025
+    timeout-minutes: 55
     env:
       CARGO_BUILD_BUILD_DIR: D:/b
       CARGO_INCREMENTAL: '0'
@@ -22,13 +18,10 @@ jobs:
           ref: 'b23f82cbe34146c2be9e6f1dfea92f976d7ab88c'
           persist-credentials: false
       - uses: ./.github/actions/pinned-windows
-        with:
-          arch: ${{ matrix.arch }}
-      - if: matrix.arch == 'arm64'
-        shell: bash
-        run: |
-          rustup set default-host aarch64-pc-windows-msvc
-          rustup toolchain install
+
+      - run: |
+          cargo build --locked -q --profile ci-test -p bald-pe --no-default-features
+          Copy-Item target/ci-test/bald-pe.exe "$env:RUNNER_TEMP/base.exe"
       - name: Stage and verify the exact candidate tree
         shell: python
         run: |
@@ -103,204 +96,53 @@ jobs:
           print('tree',tree)
           assert tree=='6dfef480e44ccc8a11c0ea4b41ec7b93bc93227d'
           sp.run(['git','checkout-index','-af'],check=True)
-      - run: cargo build -q --locked -p bald-pe --no-default-features
-      - name: Check profile options, exception handling and legacy LTCG modes
-        run: python scripts/ci/msvc-profile.py target/debug/bald-pe.exe
-      - name: Inspect MSF history if an unexpected decision occurs
-        if: failure()
+      - run: cargo build --locked -q --profile ci-test -p bald-pe --no-default-features
+      - name: Alternate 25 link pairs after two warmup pairs
         shell: python
         run: |
+          import os, shutil, statistics, subprocess, tempfile, time
           from pathlib import Path
-          p=Path("scripts/ci/msvc-profile.py")
-          s=p.read_text(encoding="utf-8").replace('            raise RuntimeError(f"expected profile', '''            print("phase",expected)
-                      for pgd in work.glob("*.pgd"):
-                          streams_list=streams(pgd)
-                          print("history",len(streams_list[12]),streams_list[12][:600].hex())
-                          print("header",streams_list[6][:80].hex())
-                      for pgc in work.glob("*.pgc"):
-                          print("pgc",pgc.name,pgc.stat().st_size,pgc.read_bytes()[:80].hex())
-                      raise RuntimeError(f"expected profile''')
-          p.write_text("""def streams(p):
-              d=Path(p).read_bytes()
-              def u(d,i):return int.from_bytes(d[i:i+4],"little")
-              bs=u(d,32)
-              def join(m,n):
-                  return b"".join(d[i*bs:(i+1)*bs] for i in [u(m,j*4) for j in range((n+bs-1)//bs)])[:n]
-              table=join(d[u(d,52)*bs:],u(d,44))
-              off=4+4*u(table,0)
-              ss=[]
-              for i in range(u(table,0)):
-                  n=u(table,4+4*i)
-                  if n==4294967295:n=0
-                  ss.append(join(table[off:],n))
-                  off+=4*((n+bs-1)//bs)
-              return ss
-          \n"""+s,encoding='utf-8')
-          import subprocess
-          subprocess.run(['python',str(p),'target/debug/bald-pe.exe'],check=True)
-      - name: Train and optimize a GL object with Bald and Microsoft LINK
-        shell: pwsh
-        run: |
-          $bald = Resolve-Path target/debug/bald-pe.exe
-          $link = (Get-Command link.exe).Source
-          Set-Location $env:RUNNER_TEMP
-          @'
-          __declspec(noinline) int branch(int n) { return n == 1 ? 0 : 1; }
-          int main(int argc, char **argv) { return branch(argc); }
-          '@ | Set-Content -Encoding ascii main.c
-          cl /nologo /GL /O2 /c main.c
-          if ($LASTEXITCODE) { throw 'compile failed' }
-          foreach ($mode in 'GENPROFILE','FASTGENPROFILE') {
-            foreach ($driver in 'bald','link') {
-              $dir = "$driver-$mode"
-              New-Item -ItemType Directory $dir | Out-Null
-              Push-Location $dir
-              $flags = @('--flavor','lld-link','/nologo','/LTCG','/OUT:app.exe','..\main.obj')
-              if ($driver -eq 'link') { $flags += "--msvc-ltcg=$link" }
-              $database = 'app.pgd'
-              if ($mode -eq 'GENPROFILE') {
-                $database = 'Training Data.pgd'
-                $flags += "/PGD:$database"
-                $flags += '/LTCGOUT:app.iobj'
-              }
-              if ($driver -eq 'bald') {
-                & $bald @flags /USEPROFILE
-                if (!$LASTEXITCODE -or (Test-Path app.exe)) { throw 'accepted missing PGD' }
-              }
-              & $bald @flags "/$mode"
-              if ($LASTEXITCODE -or !(Test-Path $database)) { throw 'no training database' }
-              if ($driver -eq 'bald') {
-                $empty = & $bald @flags /USEPROFILE 2>&1
-                $empty
-                if (!$LASTEXITCODE -or !($empty -match 'no execution counts merged')) {
-                  throw 'expected an untrained database diagnostic'
-                }
-              }
-              $training = Start-Process -FilePath .\app.exe -PassThru -NoNewWindow
-              if (!$training.WaitForExit(30000)) {
-                $training.Kill()
-                throw 'training executable timed out'
-              }
-              if ($training.ExitCode -or !(Get-ChildItem *.pgc)) { throw 'no execution counts' }
-              $report = & $bald @flags /USEPROFILE 2>&1
-              $report
-              if ($LASTEXITCODE) { throw 'profile use failed' }
-              if ($driver -eq 'bald' -and !($report -match '2 of 2 .*profiled functions')) {
-                throw 'C2 did not apply the profile to both functions'
-              }
-              $summary = pgomgr /summary $database
-              if ($LASTEXITCODE -or !($summary -match 'main\s+[1-9]')) { throw 'missing main execution count' }
-              if (dumpbin /imports app.exe | Select-String 'pgort') { throw 'optimized image still instrumented' }
-              .\app.exe
-              if ($LASTEXITCODE) { throw 'optimized executable failed' }
-              .\app.exe reverse
-              if ($LASTEXITCODE -ne 1) { throw 'optimized executable lost its cold branch' }
-              Pop-Location
-            }
-          }
-          exit 0
-      - if: always()
-        run: cargo test --quiet --locked -p bald-args -p bald-c2-inputs -p bald-msvc-profile --test arguments --test profile
-  check:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env:
-      CARGO_INCREMENTAL: '0'
-      CARGO_PROFILE_DEV_DEBUG: '0'
-      CARGO_PROFILE_TEST_DEBUG: '0'
-      CARGO_PROFILE_RELEASE_DEBUG: '0'
-      LLVM_CONFIG: /usr/bin/llvm-config-18
-      CXX: /usr/bin/clang++-18
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: 'b23f82cbe34146c2be9e6f1dfea92f976d7ab88c'
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9
-        with:
-          enable-cache: false
-      - name: Stage and verify the exact candidate tree
-        shell: python
-        run: |
-          import base64, gzip, subprocess as sp
-          patch = gzip.decompress(base64.b64decode("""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"""))
-          sp.run(['git','apply','--cached','-'],input=patch,check=True)
-          tree=sp.check_output(['git','write-tree'],text=True).strip()
-          print('tree',tree)
-          assert tree=='6dfef480e44ccc8a11c0ea4b41ec7b93bc93227d'
-          sp.run(['git','checkout-index','-af'],check=True)
-      - name: Run focused tests
-        run: |
-          rustc --version
-          cargo test --quiet --locked -p bald-msvc-profile -p bald-c2-driver -p bald-c2-inputs -p bald-pdb-msf -p bald-file-ranges
-          cargo test --quiet --locked -p bald-args -p bald-pe --no-default-features --test arguments --test msvc_profile
-      - name: Run full worker validation
-        run: |
-          llvm-config-18 --version || (sudo apt-get update -qq && sudo apt-get -qq install -y llvm-18-dev clang-18)
-          scripts/check-integration-tree.sh
-          scripts/check-before-commit.sh
-          scripts/check-integration-tree.sh
+          old = Path(os.environ['RUNNER_TEMP']) / "base.exe"
+          new = Path("target/ci-test/bald-pe.exe").absolute()
+          def run(*args):
+              start = time.perf_counter_ns()
+              p = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
+              elapsed = (time.perf_counter_ns() - start)/1e6
+              if p.returncode or ("/USEPROFILE" in args and b"profiled functions" not in p.stdout):
+                  raise RuntimeError((args, p.returncode, p.stdout[-1000:]))
+              return elapsed
+          for n in (2,256):
+              with tempfile.TemporaryDirectory() as tmp:
+                  os.chdir(tmp)
+                  source = [f"__declspec(noinline) int f{i}(int n) {{return n==1?0:{i};}}" for i in range(1,n)]
+                  source.append("int main(int n,char **v) {return " + "+".join(f"f{i}(n)" for i in range(1,n)) + ";}")
+                  Path("main.c").write_text("\n".join(source))
+                  run("cl.exe","/nologo","/O2","/GL","/c","main.c")
+                  flags = ["--flavor","lld-link","/nologo","/LTCG","/OUT:app.exe","main.obj"]
+                  run(old,*flags,"/GENPROFILE")
+                  run(Path("app.exe").absolute())
+                  raw = Path("app.pgd").read_bytes()
+                  def check_decision(expected):
+                      report = subprocess.check_output([new,*flags,"/USEPROFILE","/time"],stderr=subprocess.STDOUT)
+                      assert ("pe-c2-profile-"+expected+":").encode() in report and b"profiled functions" in report,report
+                      print("verified",n,expected,flush=True)
+                  check_decision("merge")
+                  check_decision("reuse")
+                  trained = Path("app.pgd").read_bytes()
+                  print('PGD size', Path("app.pgd").stat().st_size,'counts left',list(Path().glob("*.pgc")))
+                  assert list(Path().glob("*.pgc"))
+                  opts = ["/USEPROFILE"]
+                  for case in ("fresh","retained","removed"):
+                      if case=="removed":
+                          for p in Path().glob("*.pgc"): p.unlink()
+                          check_decision("reuse")
+                      results={old:[],new:[]}
+                      for i in range(27):
+                          for linker in ((old,new) if i%2==0 else (new,old)):
+                              Path("app.exe").unlink(missing_ok=True)
+                              Path("app.pgd").write_bytes(raw if case=="fresh" else trained)
+                              elapsed=run(linker,*flags,*opts)
+                              if i>=2: results[linker].append(elapsed)
+                      for linker,times in results.items():
+                          print('bench',n,case,linker.name, 'median',round(statistics.median(times),2), 'quartiles',[round(f,2) for f in statistics.quantiles(times)],flush=True)
+                  os.chdir(old.parent)
