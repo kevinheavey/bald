@@ -392,6 +392,7 @@ impl<'tcx> Cx<'_, 'tcx> {
                 ty::Adt(..) if self.tr.cow_of(t).is_some_and(|t| t.is_str()) => Some(format!("rs.CowStr.view({x})")),
                 ty::Adt(..) if self.tr.adt_is(t, "ParseIntError") => Some(format!("rs.ParseIntError.text({x})")),
                 ty::Adt(..) if self.tr.adt_is(t, "Utf8Error") => Some(format!("rs.Utf8Error.text({x})")),
+                ty::Adt(..) if self.tr.adt_is(t, "TryReserveError") => Some(format!("rs.TryReserveError.text({x})")),
                 ty::Adt(..) if self.tr.adt_is(t, "TryFromSliceError") => {
                     Some("\"could not convert slice to array\"".into())
                 }

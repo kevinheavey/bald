@@ -88,6 +88,8 @@ pub enum Src<'tcx> {
     Local {
         call: String,
     },
+    /// The items of a hash table, whose order must not be seen.
+    Table(Box<Src<'tcx>>),
 }
 
 #[derive(Clone)]
@@ -277,7 +279,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if let Some(pipe) = self.pipe_place(e) {
             return Ok(pipe);
         }
-        if self.tr.is_iterator(t) {
+        let from = self.tr.adt_is(t, "RangeFrom") && matches!(self.thir[self.peel(e)].kind, ExprKind::Adt(_));
+        if self.tr.is_iterator(t) && !from {
             let inner = self.peel(e);
             if !matches!(
                 self.thir[inner].kind,
@@ -541,6 +544,14 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         Ok(Some(match name.as_str() {
             "Error::chain" => self.error_chain(args[0], item)?,
             "Path::components" | "Path::ancestors" => self.path_parts(&name, args, item)?.unwrap(),
+            "Iterator::by_ref" if self.lent_last(args[0], span) => {
+                // What it leaves can't be seen, so it can give everything at once.
+                let kept = self.mut_place(args[0])?;
+                let shown = self.tr.ty(item, span)?;
+                with(Src::Owned {
+                    vec: self.temp("items", &format!("Vec<{shown}>"), &format!("rs.IntoIter.rest(move {kept})")),
+                })
+            }
             "IntoIterator::into_iter" | "Iterator::by_ref" => self.into_pipe(args[0])?,
             "slice::iter" | "slice::iter_mut" if self.chunk_groups(args[0]).is_some() => {
                 let (call, size) = self.chunk_groups(args[0]).unwrap();
@@ -725,6 +736,21 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let item = tcx.associated_items(trait_id).in_definition_order().find(|i| !i.is_fn()).unwrap().def_id;
         let projected = Ty::new_projection(tcx, ty::IsRigid::No, item, [of]);
         tcx.try_normalize_erasing_regions(self.tr.env(), ty::Unnormalized::new_wip(projected)).unwrap_or(t)
+    }
+
+    /// Whether a kept iterator of references is lent here for the last time.
+    fn lent_last(&mut self, e: ExprId, span: Span) -> bool {
+        let ExprKind::Borrow { arg, .. } = &self.thir[self.peel(e)].kind else { return false };
+        let arg = self.peel(*arg);
+        let ExprKind::VarRef { id: var } = self.thir[arg].kind else { return false };
+        let t = self.et(arg);
+        !t.is_ref()
+            && self.tr.stored_iterator(t)
+            && self.item_of(t).is_ref()
+            && !is_mut(self.item_of(t))
+            && self.pipe_place(arg).is_none()
+            && self.loops.is_empty()
+            && !self.is_used_after(var.0, span)
     }
 
     fn zip(&mut self, a: ExprId, b: ExprId, item: Ty<'tcx>) -> R<Pipe<'tcx>> {
@@ -1015,8 +1041,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         match &pipe.src {
             Src::Slice { base, lo, hi, back: false } => {
                 let hi = if hi.is_empty() { format!("{base}.len()") } else { hi.clone() };
+                let text = pipe.from.is_ref() && self.tr.adt_is(pipe.from.builtin_deref(true).unwrap(), "String");
                 Some(if zero_or_empty(lo) {
-                    (hi, format!("{base}[\u{1}]"))
+                    (hi, if text { format!("rs.text_at({base}, \u{1})") } else { format!("{base}[\u{1}]") })
+                } else if text {
+                    (format!("{hi} - {lo}"), format!("rs.text_at({base}, {lo} + \u{1})"))
                 } else {
                     (format!("{hi} - {lo}"), format!("{base}[{lo} + \u{1}]"))
                 })
@@ -1100,6 +1129,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     self.settle(b)?;
                 }
                 Src::Calls { .. } | Src::Successors { .. } | Src::Peek { .. } | Src::Local { .. } => {}
+                Src::Table(_) => {
+                    return no(rustc_span::DUMMY_SP, "iterating over a hash table where its order could be seen");
+                }
                 _ => return no(rustc_span::DUMMY_SP, "keeping this iterator in a variable"),
             }
             pipe.live = true;
@@ -1935,6 +1967,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
         let mut pipe =
             if matches!(method, "eq" | "ne") { self.into_pipe_any(args[0])? } else { self.pipeline(args[0])? };
+        pipe = self.ended(pipe, method, e, span)?;
         let item = pipe.item;
         let copy = self.tr.is_copy(item) || item.is_ref();
         let tcx = self.tr.tcx;

@@ -553,6 +553,7 @@ impl<'tcx> Tr<'tcx> {
                         && !path.ends_with("Utf8Error")
                         && !path.ends_with("VecDeque")
                         && !path.ends_with("TryFromSliceError")
+                        && !path.ends_with("TryReserveError")
                         && !path.ends_with("ParseBoolError")
             }
             _ => false,
@@ -629,6 +630,8 @@ impl<'tcx> Tr<'tcx> {
             "std::fmt::Formatter" => "rs.Formatter".into(),
             "std::num::ParseIntError" => "rs.ParseIntError".into(),
             "std::num::TryFromIntError" => "rs.TryFromIntError".into(),
+            "std::collections::TryReserveError" => "rs.TryReserveError".into(),
+            "rustc_hash::FxHasher" => "rs.FxHasher".into(),
             "std::str::Utf8Error" => "rs.Utf8Error".into(),
             "std::string::FromUtf8Error" => "rs.FromUtf8Error".into(),
             "std::vec::IntoIter" => format!("rs.IntoIter<{}>", one(self)?),
@@ -1247,7 +1250,9 @@ impl<'tcx> Tr<'tcx> {
         }
         for (name, def) in &self.type_text {
             text.push('\n');
-            let hash = if self.hashed.contains(name) { "Eq, Hash" } else { "Eq" };
+            let own = format!("{name}.key_text");
+            let hash =
+                if self.hashed.contains(name) && !self.fns.iter().any(|f| f.name == own) { "Eq, Hash" } else { "Eq" };
             text.push_str(&def.replacen("Eq", hash, 1));
         }
         for f in &self.fns {

@@ -1,0 +1,89 @@
+//! What depends on how a key is hashed.
+use rustc_hash::FxHasher;
+use std::borrow::Borrow;
+use std::collections::HashSet;
+use std::hash::{Hash, Hasher};
+
+/// What rustc-hash gives for all of `every_branch`.
+const TOTAL: u64 = 177525377979905970;
+
+fn of(hash: impl Fn(&mut FxHasher)) -> u64 {
+    let mut hasher = FxHasher::default();
+    hash(&mut hasher);
+    hasher.finish()
+}
+fn bytes(n: usize) -> Vec<u8> {
+    (0..n).map(|i| (i * 37 + 11) as u8).collect()
+}
+#[test]
+fn every_branch() {
+    let mut all = Vec::new();
+    for n in [0, 1, 2, 3, 4, 7, 8, 15, 16, 17, 31, 32, 33, 34, 48, 49, 100] {
+        let bytes = bytes(n);
+        all.push(of(|h| bytes[..].hash(h)));
+        all.push(of(|h| h.write(&bytes)));
+    }
+    let numbers = [
+        of(|h| h.write_u8(255)),
+        of(|h| h.write_u64(u64::MAX)),
+        of(|h| 100u32.hash(h)),
+        of(|h| "text".hash(h)),
+        of(|h| {
+            h.write_usize(3);
+            "a".to_owned().hash(h);
+            h.write_u32(7);
+        }),
+    ];
+    assert_eq!(numbers[1..3], [6288842954450348564, 16751747135202103309]);
+    assert_eq!(of(|_| ()), 0);
+    let total = all.iter().chain(&numbers).fold(0u64, |a, x| a.rotate_left(5) ^ x);
+    assert_eq!(total, TOTAL);
+}
+
+/// A name in a fixed field, which is hashed and found as its text.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct Name([u8; 8]);
+impl Name {
+    fn new(text: &str) -> Self {
+        let mut field = [0; 8];
+        field[..text.len()].copy_from_slice(text.as_bytes());
+        Name(field)
+    }
+    fn as_str(&self) -> &str {
+        let len = self.0.iter().position(|&b| b == 0).unwrap_or(8);
+        std::str::from_utf8(&self.0[..len]).unwrap()
+    }
+}
+impl Hash for Name {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.as_str().hash(state);
+    }
+}
+impl Borrow<str> for Name {
+    fn borrow(&self) -> &str {
+        self.as_str()
+    }
+}
+/// This has another hash than its text, so the text doesn't find it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Code([u8; 8]);
+impl Borrow<str> for Code {
+    fn borrow(&self) -> &str {
+        std::str::from_utf8(&self.0).unwrap()
+    }
+}
+pub fn found_by_text_only(codes: &HashSet<Code>) -> bool {
+    codes.contains("eightlen")
+}
+
+#[test]
+fn found_by_text() {
+    let mut names = HashSet::from([Name::new("text"), Name::new("data")]);
+    assert!(names.insert(Name::new("eightlen")) && !names.insert(Name::new("text")));
+    for (text, is) in [("text", true), ("data", true), ("eightlen", true), ("tex", false), ("", false)] {
+        assert_eq!(names.contains(text), is, "{text}");
+    }
+    assert!(names.contains(&Name::new("data")) && names.len() == 3);
+    assert!(names.remove(&Name::new("text")) && !names.remove(&Name::new("text")));
+    assert!(!names.contains("text") && !names.is_empty());
+}

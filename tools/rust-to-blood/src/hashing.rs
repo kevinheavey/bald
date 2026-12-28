@@ -1,0 +1,67 @@
+//! `FxHasher`, whose results Bald keeps and compares.
+use crate::exprs::Cx;
+use crate::tr::{R, no};
+use rustc_middle::thir::ExprId;
+use rustc_middle::ty::{self, Ty};
+use rustc_span::Span;
+
+impl<'a, 'tcx> Cx<'a, 'tcx> {
+    pub fn hash_call(&mut self, name: &str, args: &[ExprId], output: Ty<'tcx>, span: Span) -> R<Option<String>> {
+        let hasher = match name {
+            "FxHasher::default" | "Default::default" => output,
+            "Hash::hash" => self.et(args[1]).peel_refs(),
+            _ if name.starts_with("Hasher::") => self.et(args[0]).peel_refs(),
+            _ => return Ok(None),
+        };
+        if !self.tr.adt_is(hasher, "FxHasher") {
+            return Ok(None);
+        }
+        let method = name.split_once("::").unwrap().1;
+        match method {
+            "default" => return Ok(Some("rs.FxHasher.new()".into())),
+            "finish" => {
+                let hasher = self.place(args[0])?;
+                return Ok(Some(format!("rs.FxHasher.finish({hasher})")));
+            }
+            "hash" => {
+                let value = self.view(args[0])?;
+                let t = self.et(args[0]).peel_refs();
+                let value = self.hold(&value, self.et(args[0]), "hashed", span)?;
+                let hasher = self.mut_place(args[1])?;
+                self.hash_value(&hasher, &value, t, span)?;
+            }
+            "write" => {
+                let bytes = self.view(args[1])?;
+                let hasher = self.mut_place(args[0])?;
+                self.push(format!("rs.FxHasher.write(mut {hasher}, {bytes})"));
+            }
+            "write_u8" | "write_u16" | "write_u32" | "write_u64" | "write_usize" => {
+                let x = self.val(args[1])?;
+                let x = self.cast(self.et(args[1]), self.tr.tcx.types.u64, &x, span)?;
+                let hasher = self.mut_place(args[0])?;
+                self.push(format!("rs.FxHasher.write_u64(mut {hasher}, {x})"));
+            }
+            _ => return Ok(None),
+        }
+        Ok(Some("()".into()))
+    }
+
+    fn hash_value(&mut self, hasher: &str, x: &str, t: Ty<'tcx>, span: Span) -> R<()> {
+        let tcx = self.tr.tcx;
+        let text = match t.kind() {
+            ty::Str => format!("rs.FxHasher.write_str(mut {hasher}, {x})"),
+            ty::Adt(..) if self.tr.adt_is(t, "String") => format!("rs.FxHasher.write_str(mut {hasher}, {x})"),
+            ty::Slice(item) if *item == tcx.types.u8 => format!("rs.FxHasher.write_slice(mut {hasher}, {x})"),
+            ty::Adt(_, args) if self.tr.adt_is(t, "Vec") && args.type_at(0) == tcx.types.u8 => {
+                format!("rs.FxHasher.write_slice(mut {hasher}, {x})")
+            }
+            ty::Uint(kind) if *kind != ty::UintTy::U128 => {
+                let x = self.cast(t, tcx.types.u64, x, span)?;
+                format!("rs.FxHasher.write_u64(mut {hasher}, {x})")
+            }
+            _ => return no(span, format!("hashing a `{t}`")),
+        };
+        self.push(text);
+        Ok(())
+    }
+}

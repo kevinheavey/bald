@@ -341,6 +341,33 @@ impl<'tcx> Cx<'_, 'tcx> {
 
     // Views that Blood tracks more coarsely than Rust
 
+    /// An empty slice that lives for ever.
+    pub fn no_bytes(&mut self) -> String {
+        if let Some(name) = self.tables.get("no bytes") {
+            return name.clone();
+        }
+        let name = self.fresh("no_bytes");
+        self.tops.push(format!("let {name}: [u8] = b\"\""));
+        self.tables.insert("no bytes".into(), name.clone());
+        name
+    }
+
+    /// Whether this is `&[]` of bytes.
+    pub fn is_no_bytes(&self, e: ExprId) -> bool {
+        match &self.thir[self.peel(e)].kind {
+            ExprKind::Borrow { arg, borrow_kind: rustc_middle::mir::BorrowKind::Shared } => {
+                match &self.thir[self.peel(*arg)].kind {
+                    ExprKind::Deref { arg } => self.is_no_bytes(*arg),
+                    ExprKind::Array { fields } => {
+                        fields.is_empty() && self.et(*arg).builtin_index() == Some(self.tr.tcx.types.u8)
+                    }
+                    _ => false,
+                }
+            }
+            _ => false,
+        }
+    }
+
     /// `captured` for the body of a function. Text that it made and returns a view of is kept outside of its loop.
     pub fn with_ahead(
         &mut self,
@@ -380,6 +407,7 @@ impl<'tcx> Cx<'_, 'tcx> {
             && let Some(last) = lines.last_mut()
             && (self.is_path(last) || last.starts_with("b\""))
             && (matches!(self.thir[self.peel(body)].kind, ExprKind::PointerCoercion { .. })
+                || self.views.contains(last.as_str())
                 || self.tr.constant_types.contains_key(last.as_str()))
         {
             last.push_str("[..]");
@@ -402,11 +430,21 @@ impl<'tcx> Cx<'_, 'tcx> {
         }
     }
 
-    /// A `view Vec` of references for a parameter of type `[T]`, which Blood doesn't make of it by itself.
+    /// The place of an `Option` in `place.as_ref()`, if it is in a view. Blood lets what an arm finds there
+    /// outlive the arm, but not what it finds in the `Option` that `as_ref` makes. In a variable it is the other way round.
+    pub fn lent_option(&self, e: ExprId) -> Option<ExprId> {
+        let ExprKind::Call { fun, args, .. } = &self.thir[self.peel(e)].kind else { return None };
+        let ty::FnDef(def, _) = *self.et(*fun).kind() else { return None };
+        let of = *args.first().filter(|_| self.std_name(def) == "Option::as_ref")?;
+        let place = self.borrowed_arg(of);
+        let var = crate::order::root(&self.thir, place).filter(|_| self.is_place(place))?;
+        self.var_text(var).is_some_and(|name| self.is_view(&name)).then_some(of)
+    }
+
+    /// A `view Vec` for a parameter of type `[T]`, which Blood doesn't make of it by itself.
     pub fn whole_list(&self, text: String, t: Ty<'tcx>) -> String {
-        let item = t.is_ref().then(|| t.peel_refs()).filter(|t| t.is_slice()).and_then(|t| t.builtin_index());
-        let views = item.is_some_and(|item| item.is_ref() || self.tr.holds_view(item));
-        if views && self.views.contains(&text) { format!("{text}[..]") } else { text }
+        let slice = t.is_ref() && t.peel_refs().is_slice();
+        if slice && self.views.contains(&text) { format!("{text}[..]") } else { text }
     }
 
     fn uncoerced(&self, e: ExprId) -> ExprId {
@@ -607,6 +645,25 @@ impl<'tcx> Cx<'_, 'tcx> {
                 let shown = self.tr.ty(output, span)?;
                 let x = texts!().remove(0);
                 self.temp("one", &shown, &format!("[{x}]"))
+            }
+            "raw::from_ref"
+                if output.peel_refs().builtin_index().is_some_and(|t| t.is_freeze(self.tr.tcx, self.tr.env())) =>
+            {
+                let t = output.peel_refs().builtin_index().unwrap();
+                let shown = self.tr.ty(output, span)?;
+                let x = self.view(args[0])?;
+                let x = self.hold(&x, self.et(args[0]), "one", span)?;
+                let Some(same) = self.remade(&x, t, span)? else { return no(span, format!("a slice of one `{t}`")) };
+                self.temp("one", &shown, &format!("[{same}]"))
+            }
+            "Vec::try_reserve" | "Vec::try_reserve_exact" => {
+                let item = generic_first(self.et(args[0]).peel_refs());
+                let env = self.tr.env().as_query_input(item);
+                let Ok(layout) = self.tr.tcx.layout_of(env) else { return no(span, "a type without a size") };
+                let list = self.mut_place(args[0])?;
+                let more = unsuffixed(&self.val(args[1])?);
+                let shown = self.tr.ty(output, span)?;
+                self.temp("room", &shown, &format!("rs.try_reserve(mut {list}, {more}, {})", layout.size.bytes()))
             }
             // Blood takes the result of a view for a view.
             "str::to_ascii_uppercase" | "str::to_ascii_lowercase" => {

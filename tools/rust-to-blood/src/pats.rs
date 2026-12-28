@@ -591,6 +591,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             self.discard(scrutinee)?;
             return Ok(self.panic("\"unreachable\""));
         }
+        if self.is_entry(scrutinee) {
+            let arms: Vec<_> =
+                arms.iter().map(|&a| (Some(&*thir[a].pattern), thir[a].guard, Some(thir[a].body))).collect();
+            return self.match_entry(scrutinee, &arms, discard, span);
+        }
         let value = !discard;
         let first = &thir[arms[0]];
         if arms.len() == 1 && first.guard.is_none() && irrefutable(&first.pattern) {
@@ -776,7 +781,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let vars = self.vars.clone();
         if guard.is_none() && irrefutable(pat) {
             self.bind_expr(pat, e)?;
-            let lines = self.body(*body, discard)?;
+            let mut lines = self.body(*body, discard)?;
+            if !discard {
+                self.say_slice(&mut lines, *body);
+            }
             self.vars = vars;
             return Ok(lines.join("\n"));
         }
@@ -787,6 +795,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
         let starts = self.copies(span)?;
         let mut lines = self.body(*body, discard)?;
+        if !discard {
+            self.say_slice(&mut lines, *body);
+        }
         lines.splice(0..0, starts);
         self.vars = vars;
         let (mut other, last) = self.buffer(|cx| cx.chain(e, rest, discard, shown, span))?;
@@ -811,13 +822,39 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         for (var, name, t, mutable) in binds {
             if *mutable {
                 let shown = self.tr.ty(*t, span)?;
-                let local = self.fresh(name);
+                let base =
+                    if crate::exprs::is_name(name) { name.clone() } else { self.tr.tcx.hir_name(*var).to_string() };
+                let local = self.fresh(&base);
                 lines.push(format!("let {local}: {shown} = {}", self.passed(name, *t)));
                 self.same_places(name, &local);
                 self.vars.insert(*var, Var::Text(local));
             }
         }
         Ok(lines)
+    }
+
+    /// Bindings into a place that is there only if a condition holds. The body copies what they copy.
+    fn bind_found(&mut self, pat: &Pat<'tcx>, place: &str, t: Ty<'tcx>) -> R<()> {
+        match &pat.kind {
+            PatKind::Deref { subpattern, .. } if t.is_ref() => {
+                self.bind_found(subpattern, place, t.builtin_deref(true).unwrap())
+            }
+            PatKind::Leaf { subpatterns } if self.is_path(place) => {
+                for sub in subpatterns {
+                    let (field, t) = self.field(t, sub.field.as_usize(), pat.span)?;
+                    self.bind_found(&sub.pattern, &format!("{place}.{field}"), t)?;
+                }
+                Ok(())
+            }
+            PatKind::Binding { mode, var, subpattern: None, .. }
+                if mode.0 == ByRef::No && !is_mut_ref(t) && self.tr.is_copy(t) =>
+            {
+                self.vars.insert(var.0, Var::Text(place.to_owned()));
+                self.pending_copies.push((var.0, place.to_owned(), t));
+                Ok(())
+            }
+            _ => self.bind(pat, place, t),
+        }
     }
 
     /// `if let` and `let` in a chain, as a condition. Bindings hold to its right.
@@ -828,7 +865,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let PatKind::Variant { subpatterns, .. } = &pat.kind else { return no(span, "this pattern on a lookup") };
             let Some(sub) = subpatterns.first() else { return Ok(format!("!({cond})")) };
             let item = option_item(t);
-            self.bind(&sub.pattern, &place, item)?;
+            // Nothing is read out of the place before the condition holds.
+            let place = self.settled_place(&place)?;
+            self.bind_found(&sub.pattern, &place, item)?;
             return Ok(cond);
         }
         if irrefutable(pat) {
