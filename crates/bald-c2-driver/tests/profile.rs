@@ -136,3 +136,65 @@ fn invalid_or_aliased_tables_do_not_modify_the_database() {
         assert_eq!(fs::read(&path).unwrap(), data);
     }
 }
+
+#[test]
+fn check_training_arguments_before_merging_counts() {
+    use bald_c2_driver::profile::merge_for_link;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("app.pgd");
+    fs::write(&path, database(640)).unwrap();
+    let check = |args: &[&str], input: &str| merge_for_link(&path, X64, Some(args), [input]);
+    assert!(!check(&["/OPT:REF"], "old.obj").unwrap());
+    bald_test_support_par::par(|par| {
+        contribution(par, &path, X64, [None; 2], Some(&["/opt:ref", "/GENPROFILE"]), ["a b.obj"])
+    })
+    .unwrap();
+    assert!(!check(&["/USEPROFILE", "-OPT:REF", "/debug"], "new.obj").unwrap());
+    assert!(!check(&["/LTCG:PGUPDATE"], "new.obj").unwrap());
+    assert!(!check(&["/LTCG:PGO"], "A B.OBJ").unwrap());
+    fs::write(dir.path().join("app!1.pgc"), []).unwrap();
+    for (flag, code) in [("/include:main", "LNK1268"), ("/opt:ref,icf", "LNK1268"), ("/ltcg:pgoptimize", "LNK1269")] {
+        assert!(check(&[flag], "new.obj").unwrap_err().to_string().contains(code));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn wine_profile_paths_and_merger_use_the_same_database() {
+    use bald_c2_driver::profile::{compiler_path, merge_if_needed};
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::Path;
+    if let Some(file) = std::env::var_os("BALD_TEST_WINE_DATABASE") {
+        assert!(merge_if_needed(Path::new(&file), X64).unwrap());
+        return;
+    }
+    assert_eq!(compiler_path(Path::new("/work/東京 a.pgd")).unwrap(), Path::new(r"Z:\work\東京 a.pgd"));
+    assert!(compiler_path(Path::new(r"/work/bad\name.pgd")).is_err());
+    let dir = tempfile::tempdir().unwrap();
+    let work = dir.path();
+    let path = work.join("Training Data.pgd");
+    fs::write(&path, database(640)).unwrap();
+    fs::write(work.join("app!1.pgc"), []).unwrap();
+    let wine = work.join("wine64");
+    fs::write(
+        &wine,
+        r#"#!/bin/sh
+test "$#" = 3 && test "$1" = "$PWD/pgomgr.exe" && test "$2" = /merge && test "$3" = "$EXPECTED" || exit 2
+echo ok > merged
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&wine, fs::Permissions::from_mode(0o755)).unwrap();
+    for tool in [work.join("c2.dll"), compiler_path(&work.join("c2.dll")).unwrap()] {
+        let result = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "wine_profile_paths_and_merger_use_the_same_database"])
+            .env("BALD_TEST_WINE_DATABASE", &path)
+            .env("PATH", work)
+            .env("BALD_C2_DLL", tool)
+            .env("EXPECTED", compiler_path(&path).unwrap())
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{result:?}");
+        fs::remove_file(work.join("merged")).unwrap();
+    }
+}

@@ -139,9 +139,10 @@ fn generate<'a>(
     );
     let work = tempfile::Builder::new().prefix("bald-ltcg-").tempdir()?;
     let mut state = state::Outputs::new(request, machine, paths)?;
-    // BC25 and LINK need the IPDB to identify compilands. Automatic full
-    // codegen supplies section owners directly, including for /DEBUG.
-    let incremental = pe.msvc_incremental_codegen || (pe.debug && link.is_some());
+    if pe.msvc_incremental_codegen && !pe.incremental_c2() {
+        phase("pe-c2-full-instrumentation");
+    }
+    let incremental = pe.incremental_c2() || (pe.debug && link.is_some());
     let direct_profile = pe.direct_profile(request.output());
     let mut profile_cache = None;
     let (mut manifest, mut command) = if direct {
@@ -162,11 +163,12 @@ fn generate<'a>(
                     state.profile = Some((profile.mode.tag(), path.clone()));
                 }
                 if !profile.mode.training() {
-                    let merged = bald_c2_driver::profile::merge_if_needed(&path, machine)?;
+                    let inputs = request.common.inputs.iter().filter_map(|i| i.kind.file_path());
+                    let merged = bald_c2_driver::profile::merge_for_link(&path, machine, request.command_line, inputs)?;
                     phase(if merged { "pe-c2-profile-merge" } else { "pe-c2-profile-reuse" });
                 }
-                graph.profile(profile.mode.tag(), &path)?;
-                if omit_types && !incremental && !profile.mode.training() {
+                graph.profile(profile.mode.tag(), &bald_c2_driver::profile::compiler_path(&path)?)?;
+                if !incremental && !profile.mode.training() {
                     let option = pe.msvc_cache_disabled.then_some("0");
                     profile_cache = Some(bald_c2_driver::profile::cache::Cache::new(request.output(), path, option));
                 }
@@ -355,7 +357,7 @@ fn generate<'a>(
         }
         let mut result = bald_c2_driver::generate(work.path(), &manifest, link, one_shot, &mut resolver, phase)?;
         if let Some(cache) = resolver.profile_cache {
-            cache.finish(&mut result.object)?;
+            cache.finish_with_owners(&mut result.object, &mut result.owners)?;
         }
         let mut selected = promote(&result.selection, datas, &mut kinds)?;
         if pe.msvc_ltcg_off {
@@ -489,7 +491,11 @@ fn generate<'a>(
     prepared.required = selected.required;
     prepared.defaults = selected.import_roots;
     let Some(mut generated) = generated else { return Ok(prepared) };
-    let database = if incremental && !reused { state::database(work.path())? } else { None };
+    let database = match (reused, incremental) {
+        (true, _) => state.as_mut().and_then(|s| s.debug_database.take()),
+        (_, true) => state::database(work.path())?,
+        _ => None,
+    };
     if let Some(inlinees) = inlinees
         && work.path().join("previous.iobj").is_file()
     {

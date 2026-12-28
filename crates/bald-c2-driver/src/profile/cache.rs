@@ -1,4 +1,4 @@
-//! One private release object per output. C2 updates the PGD even for
+//! One private object per output. C2 updates the PGD even for
 //! /USEPROFILE, so bind a successful generation to the database it left.
 use anyhow::{Context, Result, ensure};
 use bald_env::CacheMode;
@@ -9,7 +9,7 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use twox_hash::XxHash3_128;
 
-const MAGIC: &[u8; 8] = b"BC2PGO01";
+const MAGIC: &[u8; 8] = b"BC2PGO02";
 type Digest = [u8; 16];
 
 pub struct Cache {
@@ -18,7 +18,7 @@ pub struct Cache {
     path: Option<PathBuf>,
     input_profile: Option<Digest>,
     selection: Option<Digest>,
-    hit: Option<Vec<u8>>,
+    hit: Option<(Vec<u8>, Vec<u8>)>,
 }
 
 // Hash the logical streams, including external edits absent from merge
@@ -73,12 +73,14 @@ pub fn incremental_digest(mode: u8, path: &Path) -> Result<Digest> {
     Ok(hash.finish_128().to_le_bytes())
 }
 
-fn checksum(selection: Digest, profile: Digest, object: &[u8]) -> Digest {
+fn checksum(selection: Digest, profile: Digest, object: &[u8], owners: &[u8]) -> Digest {
     let mut hash = XxHash3_128::new();
     hash.write(MAGIC);
     hash.write(&selection);
     hash.write(&profile);
+    hash.write(&(object.len() as u64).to_le_bytes());
     hash.write(object);
+    hash.write(owners);
     hash.finish_128().to_le_bytes()
 }
 
@@ -109,7 +111,7 @@ impl Cache {
         Ok(vec![u8::from(self.hit.is_some())])
     }
 
-    fn load(&self, selection: Digest) -> Option<Vec<u8>> {
+    fn load(&self, selection: Digest) -> Option<(Vec<u8>, Vec<u8>)> {
         let profile = self.input_profile?;
         let path = self.path.as_ref()?;
         let meta = fs::symlink_metadata(path).ok()?;
@@ -117,34 +119,44 @@ impl Cache {
             return None;
         }
         let mut file = File::open(path).ok()?;
-        let mut header = [0; 56];
+        let mut header = [0; 60];
         file.read_exact(&mut header).ok()?;
         if &header[..8] != MAGIC || header[8..24] != selection || header[24..40] != profile {
             return None;
         }
         let mut object = Vec::new();
         file.read_to_end(&mut object).ok()?;
-        (!object.is_empty() && header[40..] == checksum(selection, profile, &object)).then_some(object)
+        let size = u32::from_le_bytes(header[56..].try_into().ok()?) as usize;
+        if size == 0 || size > object.len() {
+            return None;
+        }
+        let owners = object.split_off(size);
+        (header[40..56] == checksum(selection, profile, &object, &owners)).then_some((object, owners))
     }
 
     pub fn finish(self, object: &mut Option<Vec<u8>>) -> Result<()> {
-        if let Some(hit) = self.hit {
+        self.finish_with_owners(object, &mut Vec::new())
+    }
+
+    pub fn finish_with_owners(self, object: &mut Option<Vec<u8>>, owners: &mut Vec<u8>) -> Result<()> {
+        if let Some((hit, table)) = self.hit {
             ensure!(object.is_none(), "unexpected C2 output on a profile cache hit");
             *object = Some(hit);
+            *owners = table;
         } else if let (Some(selection), Some(bytes)) = (self.selection, object) {
             // A cache failure must never fail the link.
-            self.store(selection, bytes);
+            self.store(selection, bytes, owners);
         }
         Ok(())
     }
 
-    fn store(&self, selection: Digest, object: &[u8]) -> Option<()> {
+    fn store(&self, selection: Digest, object: &[u8], owners: &[u8]) -> Option<()> {
         let path = self.path.as_ref()?;
         let exists = match fs::symlink_metadata(path) {
             Ok(meta) if meta.is_file() => {
                 let mut magic = [0; 8];
                 File::open(path).ok()?.read_exact(&mut magic).ok()?;
-                if &magic != MAGIC {
+                if &magic != MAGIC && &magic != b"BC2PGO01" {
                     return None;
                 }
                 true
@@ -157,9 +169,11 @@ impl Cache {
         }
         let mut temp = tempfile::NamedTempFile::new_in(path.parent()?).ok()?;
         let profile = digest(&self.database)?;
-        let header = [MAGIC.as_slice(), &selection, &profile, &checksum(selection, profile, object)].concat();
+        let header = [MAGIC.as_slice(), &selection, &profile, &checksum(selection, profile, object, owners)].concat();
         temp.write_all(&header).ok()?;
+        temp.write_all(&u32::try_from(object.len()).ok()?.to_le_bytes()).ok()?;
         temp.write_all(object).ok()?;
+        temp.write_all(owners).ok()?;
         if exists {
             temp.persist(path).ok()?;
         } else {

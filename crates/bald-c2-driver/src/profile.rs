@@ -42,12 +42,24 @@ pub fn merge(database: &Path, machine: u16) -> Result<()> {
 
 /// Validate the profile and report whether we invoked pgomgr.
 pub fn merge_if_needed(database: &Path, machine: u16) -> Result<bool> {
+    merge_for_link(database, machine, None, [])
+}
+
+pub fn merge_for_link<'a>(
+    database: &Path,
+    machine: u16,
+    command_line: Option<&[&str]>,
+    inputs: impl IntoIterator<Item = &'a str>,
+) -> Result<bool> {
     ensure!(database.is_file(), "missing MSVC profile database {}", database.display());
     let dir = database.parent().context("missing MSVC profile directory")?;
     let open = || FileRanges::open(database).with_context(|| format!("reading {}", database.display()));
     let file = open()?;
     let reader = Reader::from_ranges(&file)?;
     let (_, mut info) = header(&file, &reader, machine)?;
+    if let Some(args) = command_line.filter(|args| bald_msvc_profile::needs_link_info(args)) {
+        linkinfo::check(&file, &reader, args, inputs)?;
+    }
     let needs_merge = history::all_merged(dir, &file, &reader, &info).is_none();
     if needs_merge {
         // pgomgr needs exclusive access and may rewrite the MSF directory.
@@ -61,12 +73,36 @@ pub fn merge_if_needed(database: &Path, machine: u16) -> Result<bool> {
     Ok(needs_merge)
 }
 
+/// The native driver owns the host path. Only the Windows programs see
+/// Wine's Z: mapping, including when the companion runs in a staging dir.
+pub fn compiler_path(path: &Path) -> Result<std::path::PathBuf> {
+    ensure!(path.is_absolute(), "expected an absolute MSVC profile path");
+    if cfg!(windows) {
+        return Ok(path.to_owned());
+    }
+    let path = path.to_str().context("non-UTF-8 profile path")?;
+    ensure!(!path.contains(['\\', ':']), "invalid Wine profile path");
+    Ok(format!("Z:{}", path.replace('/', "\\")).into())
+}
+
 fn merge_counts(dir: &Path, database: &Path, machine: u16) -> Result<()> {
     let dll = bald_c2_toolset::compiler(machine)?;
+    // The existing Wine probe also accepts an already mapped C2 path.
+    #[cfg(unix)]
+    let dll = match dll.to_str().and_then(|s| s.strip_prefix("Z:").or_else(|| s.strip_prefix("z:"))) {
+        Some(path) => std::path::PathBuf::from(path.replace('\\', "/")),
+        None => dll,
+    };
     ensure!(dll.is_absolute(), "expected an absolute MSVC compiler path");
     let tool = dll.with_file_name("pgomgr.exe");
-    let mut cmd = std::process::Command::new(&tool);
-    cmd.current_dir(dir).arg("/merge").arg(database);
+    let mut cmd = if cfg!(windows) {
+        std::process::Command::new(&tool)
+    } else {
+        let mut wine = std::process::Command::new("wine64");
+        wine.arg(&tool);
+        wine
+    };
+    cmd.current_dir(dir).arg("/merge").arg(compiler_path(database)?);
     let output = child::output(&mut cmd).with_context(|| format!("starting {}", tool.display()))?;
     ensure!(
         output.status.success(),

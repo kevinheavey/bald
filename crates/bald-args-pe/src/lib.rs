@@ -469,18 +469,12 @@ impl PeArgs {
             if self.msvc_ltcg_off {
                 return Err("profile-guided MSVC LTCG is incompatible with /LTCG:OFF");
             }
-            if self.msvc_incremental_codegen && !profile.as_ref().is_ok_and(|p| !p.mode.training()) {
-                return Err("/LTCG:INCREMENTAL requires profile use when profiling is enabled");
-            }
             if self.msvc_ltcg.is_none() {
                 let options = profile.as_ref().map_err(|e| *e)?;
                 if let (Some(standalone), Some(inline)) = (&self.msvc_pgd, &options.database)
                     && standalone != inline
                 {
                     return Err("conflicting /PGD and inline PGD filenames");
-                }
-                if !cfg!(windows) {
-                    return Err("this profile-guided MSVC LTCG mode requires --msvc-ltcg=<absolute path to LINK>");
                 }
                 if !self.lld_link || self.lld_mingw {
                     return Err("profile-guided MSVC LTCG requires the MSVC-style PE driver");
@@ -511,6 +505,13 @@ impl PeArgs {
         Some((options, db.cloned().unwrap_or_else(|| coff_output_with_extension(image, "pgd"))))
     }
 
+    /// Like LINK, accept /LTCG:INCREMENTAL during instrumentation but
+    /// generate all probes afresh. An explicit IOBJ is still requested.
+    pub fn incremental_c2(&self) -> bool {
+        self.msvc_incremental_codegen
+            && !self.msvc_profile.as_ref().is_some_and(|p| p.as_ref().is_ok_and(|p| p.mode.training()))
+    }
+
     pub fn ltcg_outputs(&self, image: &Path) -> Option<(PathBuf, Option<PathBuf>)> {
         if self.msvc_ltcg_off {
             return None;
@@ -518,8 +519,8 @@ impl PeArgs {
         let object = self
             .msvc_ltcg_out
             .clone()
-            .or_else(|| self.msvc_incremental_codegen.then(|| coff_output_with_extension(image, "iobj")))?;
-        let database = self.msvc_incremental_codegen.then(|| {
+            .or_else(|| self.incremental_c2().then(|| coff_output_with_extension(image, "iobj")))?;
+        let database = self.incremental_c2().then(|| {
             let mut path = object.clone();
             if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("iobj")) {
                 path.set_extension("ipdb");
