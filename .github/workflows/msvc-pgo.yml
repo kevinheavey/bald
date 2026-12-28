@@ -2,10 +2,12 @@ name: MSVC profile-guided LTCG
 on:
   workflow_dispatch:
   push:
-    branches: [link-profile-and-strings, msvc-direct-pgo]
+    branches: [link-profile-and-strings, msvc-direct-pgo, msvc-pgo-options]
   pull_request:
     paths:
       - '.github/workflows/msvc-pgo.yml'
+      - 'scripts/ci/msvc-profile.py'
+      - 'crates/bald-msvc-profile/**'
       - 'crates/bald-c2*/**'
       - 'crates/bald-pe-driver-msvc/**'
       - 'crates/bald-pe-msvc-inputs/**'
@@ -19,7 +21,11 @@ permissions:
 
 jobs:
   profile:
-    runs-on: windows-2025
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
+    runs-on: ${{ matrix.arch == 'arm64' && 'windows-11-arm' || 'windows-2025' }}
     timeout-minutes: 35
     env:
       CARGO_BUILD_BUILD_DIR: D:/b
@@ -28,7 +34,16 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/pinned-windows
+        with:
+          arch: ${{ matrix.arch }}
+      - if: matrix.arch == 'arm64'
+        shell: bash
+        run: |
+          rustup set default-host aarch64-pc-windows-msvc
+          rustup toolchain install
       - run: cargo build --locked -p bald-pe --no-default-features
+      - name: Check profile options, exception handling and legacy LTCG modes
+        run: python scripts/ci/msvc-profile.py target/debug/bald-pe.exe
       - name: Train and optimize a GL object with Bald and Microsoft LINK
         shell: pwsh
         run: |

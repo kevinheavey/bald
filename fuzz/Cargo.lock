@@ -662,6 +662,7 @@ version = "25.0.0"
 dependencies = [
  "bald-call-graph-types",
  "bald-llvm-lto-types",
+ "bald-msvc-profile",
  "bald-pe-write-types",
  "bstr",
 ]
@@ -4741,6 +4742,10 @@ version = "1.0.0"
 dependencies = [
  "bald-msvc-reader",
 ]
+
+[[package]]
+name = "bald-msvc-profile"
+version = "1.0.0"
 
 [[package]]
 name = "bald-msvc-reader"

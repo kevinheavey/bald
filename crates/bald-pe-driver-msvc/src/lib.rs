@@ -158,8 +158,8 @@ fn generate<'a>(
             // Keep explicit /LTCGOUT objects usable for later debug links.
             let omit_types = !pe.debug && pe.msvc_ltcg_out.is_none();
             graph.automatic(!pe.no_default_libraries, omit_types);
-            if let Some((mode, database)) = pe.direct_profile(request.output()) {
-                ensure!(machine == X64, "direct MSVC profile-guided LTCG requires x64");
+            if let Some((profile, database)) = pe.direct_profile(request.output()) {
+                ensure!(matches!(machine, X64 | X86 | ARM64), "unsupported MSVC PGO machine");
                 let path = std::path::absolute(&database)?;
                 let check = |other: &Path| bald_c2_driver::profile::check_path(&path, other);
                 check(request.output())?;
@@ -169,10 +169,10 @@ fn generate<'a>(
                 for input in paths.iter() {
                     check(context.resolve(input).as_ref())?;
                 }
-                if mode == b'o' {
-                    bald_c2_driver::profile::merge(par, &path)?;
+                if !profile.mode.training() {
+                    bald_c2_driver::profile::merge(par, &path, machine)?;
                 }
-                graph.profile(mode, &path)?;
+                graph.profile(profile.mode.tag(), &path)?;
             }
             if pe.debug && !incremental && !pe.msvc_ltcg_off {
                 graph.full_debug();
@@ -463,8 +463,10 @@ fn generate<'a>(
     paths.truncate(slot);
     datas.truncate(slot);
     modes.truncate(slot);
-    if let Some((b'i' | b'f', db)) = pe.direct_profile(request.output()) {
-        let runtime = bald_c2_driver::profile::contribution(par, &db)?;
+    if let Some((profile, db)) = pe.direct_profile(request.output())
+        && profile.mode.training()
+    {
+        let runtime = bald_c2_driver::profile::contribution(par, &db, machine, profile.memory)?;
         paths.push(request.output().with_extension("pgort.obj"));
         datas.push(context.storage().retain(runtime).as_slice());
         modes.push(InputMode::default());

@@ -16,6 +16,7 @@ anyhow.workspace = true
 
 [target.'cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))'.dependencies]
 bald-c2-inputs.workspace = true
+bald-msvc-profile.workspace = true
 bald-c2-symbols.workspace = true
 bald-coff-types.workspace = true
 bald-par.workspace = true

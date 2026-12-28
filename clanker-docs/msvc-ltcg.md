@@ -469,8 +469,8 @@ accepts bigobj input and can generate bigobj debug objects per module.
 
 ### Direct backend limits
 
-- Direct [profile-guided LTCG](#profile-guided-ltcg) supports native Windows
-  x64 links with the MSVC driver syntax and the tested PGD format.
+- Direct [profile-guided LTCG](#profile-guided-ltcg) uses the MSVC driver syntax
+  on Windows and checks the PGD format and target machine.
 - The compiler ABI is undocumented. A crash inside C2 can terminate the
   Windows CLI. Embedded and Wine links isolate C2 in a worker.
   There is no automatic fallback to LINK.
@@ -523,7 +523,7 @@ invocation. A link with only ordinary inputs skips LINK.
 
 ### Profile-guided LTCG
 
-On Windows x64, Bald can run C2 directly and write both the training and
+Bald can run C2 directly on Windows and write both the training and
 optimized PE images. Use a matching Visual Studio developer shell with
 `pgort.lib`, the profiling runtime DLL and `pgomgr.exe` installed.
 Run both links from the same directory. In PowerShell:
@@ -547,13 +547,32 @@ database on profile use. Profile links always rerun C2,
 including with `/LTCGOUT`. An older BC26 companion may reject the profile
 record. Update it together with Bald.
 
+The training options take a comma-separated list. `/GENPROFILE` defaults
+to `COUNTER64,NOEXACT,PATH,TRACKEH`. `/FASTGENPROFILE` defaults to
+`COUNTER32,NOEXACT,NOPATH,NOTRACKEH`. Choose one counter width, `EXACT`
+for thread-safe increments, `PATH` for path-sensitive counts and `TRACKEH`
+for exception tracking. Each switch can override either set of defaults.
+`MEMMIN` and `MEMMAX` set the training memory reservations in bytes.
+The runtime and the database receive the same limits.
+
+```powershell
+$flags = @('--flavor','lld-link','/LTCG','/OUT:app.exe','main.obj')
+bald-pe @flags '/GENPROFILE:EXACT,COUNTER32,PGD=Training Data.pgd'
+.\app.exe
+bald-pe @flags '/USEPROFILE:AGGRESSIVE,PGD=Training Data.pgd'
+```
+
+`AGGRESSIVE` favors speed over size. Use the same database for both
+links. Specifying different names with `/PGD` and `PGD=` is an error.
+Legacy `/LTCG:PGINSTRUMENT` (`PGI`), `/LTCG:PGOPTIMIZE` (`PGO`) and
+`/LTCG:PGUPDATE` (`PGU`) select generation, optimization and update
+respectively. Update asks C2 to match existing counts with changed code.
+
 For the explicit Microsoft backend add
 `"--msvc-ltcg=$((Get-Command link.exe).Source)"` to `$flags` for both links.
 Microsoft LINK then owns the entire final link, including the PE image,
 PDB and profile database. Bald passes the expanded MSVC arguments in
-order. This path also handles profile suboptions and the legacy
-`/LTCG:PGINSTRUMENT`, `/LTCG:PGOPTIMIZE` and `/LTCG:PGUPDATE` modes and
-their short forms. Their availability depends on the selected toolset.
+order, leaving toolset-specific profile extensions to LINK.
 Use native LINK paths and options. Bald rejects additional double-dash
 options and `/LTCG:INCREMENTAL`. Profile links bypass the relink cache.
 The explicit `--msvc-c2` helper and `/LTCG:OFF` cannot be used for PGO.

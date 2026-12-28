@@ -12,6 +12,7 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+bald-msvc-profile.workspace = true
 anyhow.workspace = true
 bald-symbol-pattern.workspace = true
 bald-pe-symbol-plan.workspace = true
