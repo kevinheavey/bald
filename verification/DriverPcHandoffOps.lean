@@ -25,10 +25,10 @@ def link (i : Inputs) : Bool :=
   (i.links == 0)
 
 def balanced (i : Inputs) : Bool :=
-  !(i.startup) && !(i.compression != 0)
+  !(i.startup) && !(i.compression != 0) && (i.sections == 0)
 
 def code (i : Inputs) : Bool :=
-  !(i.startup) && (i.compression != 1) && (i.compression != 3)
+  !(i.startup) && (i.sections == 0) && (i.compression != 1) && (i.compression != 3)
 
 def reverse (i : Inputs) (memberName : List Nat) (count : Nat) : Bool :=
   (i.order != 4) && (i.order != 5) && (i.order != 0) && !(i.reloc) && !(i.script) && !(i.script) && !((memberName == [46, 105, 110, 105, 116, 95, 97, 114, 114, 97, 121] || memberName == [46, 102, 105, 110, 105, 95, 97, 114, 114, 97, 121] || memberName == [46, 112, 114, 101, 105, 110, 105, 116, 95, 97, 114, 114, 97, 121] || memberName == [46, 99, 116, 111, 114, 115] || memberName == [46, 100, 116, 111, 114, 115] || memberName == [46, 101, 104, 95, 102, 114, 97, 109, 101] || memberName == [46, 105, 110, 105, 116] || memberName == [46, 102, 105, 110, 105])) && !(decide (count < 2)) && (i.order == 1)

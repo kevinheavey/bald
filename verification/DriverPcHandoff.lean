@@ -32,6 +32,24 @@ theorem otherPaths :
     Mir.run { gnu with machines := [62,40] } pcNames c = none := by
   exact ⟨rfl,rfl,rfl,rfl,rfl,rfl⟩
 
+/-- Both predicates describe the false return of the corresponding Rust method.
+Data compression enables balancing without ordering code. -/
+theorem balancedPaths (i : Inputs) :
+    (Mir.balanced i = true ↔ i.startup = false ∧ i.compression = 0 ∧ i.sections = 0) ∧
+    (Mir.code i = true ↔ i.startup = false ∧ i.sections = 0 ∧ i.compression ≠ 1 ∧ i.compression ≠ 3) := by
+  unfold Mir.balanced Mir.code
+  generalize i.startup = startup, i.sections = sections, i.compression = compression
+  cases startup <;> cases sections <;> rcases compression with _ | _ | _ | _ | n <;> exact of_decide_eq_true rfl
+
+theorem balancedControls :
+    Mir.run { gnu with sections := 1 } pcNames c = none ∧
+    Mir.run { gnu with startup := true } pcNames c = none ∧
+    Mir.run { gnu with compression := 2 } pcNames c = none ∧
+    Mir.code { gnu with compression := 2 } = true ∧
+    Mir.code { gnu with compression := 1 } = false ∧
+    Mir.code { gnu with compression := 3 } = false := by
+  exact ⟨rfl,rfl,rfl,rfl,rfl,rfl⟩
+
 theorem graphPrefix : Mir.graph gnu 0 = true ∧ Mir.graph gnu 1 = false := by decide
 
 /-- Local control at the sorted contribution vector. The first and second
@@ -49,6 +67,8 @@ theorem reverseData :
 #print axioms noPriorityTarget
 #print axioms needsPriority
 #print axioms otherPaths
+#print axioms balancedPaths
+#print axioms balancedControls
 #print axioms graphPrefix
 #print axioms reverseData
 end DriverPcHandoff
