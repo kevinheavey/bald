@@ -78,7 +78,7 @@ pub struct Inputs {
     pub dll: bool,
     pub gc: bool,
     pub incremental: bool,
-    pub profile: Option<(u8, String)>,
+    pub profile: Option<(bald_msvc_profile::Mode, String)>,
     pub omit_types: bool,
     pub debug: bool,
     pub units: Vec<Unit>,
@@ -170,8 +170,8 @@ impl Inputs {
                 b'Q' if current && matches!(mode, Mode::Link | Mode::Status) && !incremental => {
                     let end = data.iter().position(|&b| b == 0).context("unterminated C2 profile path")?;
                     ensure!(end > 1 && inputs.profile.is_none() && inputs.units.is_empty(), "invalid profile record");
-                    ensure!(matches!(data[0], b'i' | b'f' | b'o'), "invalid C2 profile mode");
-                    inputs.profile = Some((data[0], std::str::from_utf8(&data[1..end])?.into()));
+                    let profile = bald_msvc_profile::Mode::decode(data[0]).context("invalid C2 profile mode")?;
+                    inputs.profile = Some((profile, std::str::from_utf8(&data[1..end])?.into()));
                     data = &data[end + 1..];
                 }
                 b'D' | b'R' | b'W' | b'A' | b'I' | b'L' | b'T' | b'O' | b'B' | b'Z' => {

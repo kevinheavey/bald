@@ -806,6 +806,7 @@ version = "25.0.0"
 dependencies = [
  "bald-call-graph-types",
  "bald-llvm-lto-types",
+ "bald-msvc-profile",
  "bald-pe-write-types",
  "bstr",
 ]
@@ -1587,6 +1588,7 @@ dependencies = [
  "bald-c2-symbols",
  "bald-c2-toolset",
  "bald-coff-types",
+ "bald-msvc-profile",
  "bald-par",
  "rustc-hash",
 ]
@@ -1613,6 +1615,7 @@ name = "bald-c2-inputs"
 version = "2.0.0"
 dependencies = [
  "anyhow",
+ "bald-msvc-profile",
  "bald-pe-symbol-plan",
  "bald-symbol-pattern",
  "rustc-hash",
@@ -15789,6 +15792,10 @@ dependencies = [
  "bald-msvc-reader",
  "ruzstd",
 ]
+
+[[package]]
+name = "bald-msvc-profile"
+version = "1.0.0"
 
 [[package]]
 name = "bald-msvc-reader"

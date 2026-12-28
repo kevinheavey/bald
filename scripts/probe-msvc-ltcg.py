@@ -261,7 +261,9 @@ def per_file_links(directory, tools, native, env, providers):
     if b"Bald reused the unchanged MSVC LTCG object" not in repeat:
         raise RuntimeError(f"changing only progress settings invalidated the release object: {repeat!r}")
     for mode, diagnostic in [("pginstrument", b"profile-guided"), ("unknown", b"invalid /LTCG option")]:
-        run(directory, [*native, *FLAGS, f"/ltcg:{mode}", "/out:unexpected.exe", *inputs],
+        # Combined profile instrumentation cannot be used for per-file generation.
+        incompatible = ["/ltcg:off"] if mode == "pginstrument" else []
+        run(directory, [*native, *FLAGS, f"/ltcg:{mode}", *incompatible, "/out:unexpected.exe", *inputs],
             env, expect=1, diagnostic=diagnostic)
         if (directory / "unexpected.exe").exists():
             raise RuntimeError(f"/ltcg:{mode} emitted an ordinary executable")

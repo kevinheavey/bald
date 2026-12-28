@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 
 [dependencies]
+bald-msvc-profile.workspace = true
 bstr.workspace = true
 bald-llvm-lto-types.workspace = true
 bald-pe-write-types.workspace = true

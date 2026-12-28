@@ -1017,6 +1017,7 @@ bald-merge-radix = { path = "crates/bald-merge-radix", version = "13.0.0" }
 bald-elf-relink-map = { path = "crates/bald-elf-relink-map", version = "3.0.0" }
 bald-merge-starts = { path = "crates/bald-merge-starts", version = "3.0.0" }
 bald-msvc-demangle = { path = "crates/bald-msvc-demangle", version = "1.0.0" }
+bald-msvc-profile = { path = "crates/bald-msvc-profile", version = "1.0.0" }
 bald-msvc-reader = { path = "crates/bald-msvc-reader", version = "1.1.0" }
 bald-msvc-syntax = { path = "crates/bald-msvc-syntax", version = "1.0.0" }
 bald-name-routes = { path = "crates/bald-name-routes", version = "2.0.0" }
