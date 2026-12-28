@@ -754,6 +754,22 @@ impl<'tcx> Cx<'_, 'tcx> {
         Ok(self.temp("found", &shown, &format!("{owner}.{get}({map}, {key})")))
     }
 
+    /// `found` for `&V` instead of `Option<&V>`.
+    pub fn found_at(
+        &mut self,
+        tree: bool,
+        map: &str,
+        key: &str,
+        value: Ty<'tcx>,
+        t: Ty<'tcx>,
+        span: Span,
+    ) -> R<String> {
+        let tcx = self.tr.tcx;
+        let option = tcx.get_diagnostic_item(rustc_span::sym::Option).unwrap();
+        let maybe = Ty::new_adt(tcx, tcx.adt_def(option), tcx.mk_args(&[t.into()]));
+        self.found(tree, map, key, value, maybe, span)
+    }
+
     /// Calls on collections.
     pub fn collection_call(&mut self, name: &str, args: &[ExprId], t: Ty<'tcx>, span: Span) -> R<Option<String>> {
         if name == "Iterator::next"
@@ -865,10 +881,7 @@ impl<'tcx> Cx<'_, 'tcx> {
             }
             ("index", "BTreeMap" | "HashMap") => {
                 let a = read(self, true)?;
-                let tcx = self.tr.tcx;
-                let option = tcx.get_diagnostic_item(rustc_span::sym::Option).unwrap();
-                let maybe = Ty::new_adt(tcx, tcx.adt_def(option), tcx.mk_args(&[t.into()]));
-                let found = self.found(tree, &a[0], &unsuffixed(&a[1]), kinds.type_at(1), maybe, span)?;
+                let found = self.found_at(tree, &a[0], &unsuffixed(&a[1]), kinds.type_at(1), t, span)?;
                 let shown = self.tr.ty(t, span)?;
                 let text = self.fork(
                     &found,

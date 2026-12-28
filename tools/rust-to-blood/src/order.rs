@@ -20,7 +20,7 @@ const SEEN: &str = "iterating over a hash table where its order could be seen";
 
 impl<'tcx> Tr<'tcx> {
     /// Whether values that compare as equal are the same in every way.
-    fn exact(&self, t: Ty<'tcx>) -> bool {
+    pub fn exact(&self, t: Ty<'tcx>) -> bool {
         // Paths are equal by their parts.
         self.has_order(t) && !t.walk().any(|a| a.as_type().is_some_and(|t| self.named(t).is_some()))
     }

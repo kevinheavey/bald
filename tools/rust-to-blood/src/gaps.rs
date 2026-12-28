@@ -341,6 +341,33 @@ impl<'tcx> Cx<'_, 'tcx> {
 
     // Views that Blood tracks more coarsely than Rust
 
+    /// An empty slice that lives for ever.
+    pub fn no_bytes(&mut self) -> String {
+        if let Some(name) = self.tables.get("no bytes") {
+            return name.clone();
+        }
+        let name = self.fresh("no_bytes");
+        self.tops.push(format!("let {name}: [u8] = b\"\""));
+        self.tables.insert("no bytes".into(), name.clone());
+        name
+    }
+
+    /// Whether this is `&[]` of bytes.
+    pub fn is_no_bytes(&self, e: ExprId) -> bool {
+        match &self.thir[self.peel(e)].kind {
+            ExprKind::Borrow { arg, borrow_kind: rustc_middle::mir::BorrowKind::Shared } => {
+                match &self.thir[self.peel(*arg)].kind {
+                    ExprKind::Deref { arg } => self.is_no_bytes(*arg),
+                    ExprKind::Array { fields } => {
+                        fields.is_empty() && self.et(*arg).builtin_index() == Some(self.tr.tcx.types.u8)
+                    }
+                    _ => false,
+                }
+            }
+            _ => false,
+        }
+    }
+
     /// `captured` for the body of a function. Text that it made and returns a view of is kept outside of its loop.
     pub fn with_ahead(
         &mut self,

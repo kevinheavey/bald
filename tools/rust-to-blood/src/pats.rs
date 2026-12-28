@@ -582,6 +582,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             self.discard(scrutinee)?;
             return Ok(self.panic("\"unreachable\""));
         }
+        if self.is_entry(scrutinee) {
+            let arms: Vec<_> =
+                arms.iter().map(|&a| (Some(&*thir[a].pattern), thir[a].guard, Some(thir[a].body))).collect();
+            return self.match_entry(scrutinee, &arms, discard, span);
+        }
         let value = !discard;
         let first = &thir[arms[0]];
         if arms.len() == 1 && first.guard.is_none() && irrefutable(&first.pattern) {

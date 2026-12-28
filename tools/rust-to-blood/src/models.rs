@@ -2129,6 +2129,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if let Some(text) = self.tried(span, |cx| cx.gap_call(&name, args, t, span))? {
             return Ok(text);
         }
+        if let Some(text) = self.entry_call(&name, args, t, span)? {
+            return Ok(text);
+        }
         if let Some(text) = self.hash_call(&name, args, t, span)? {
             return Ok(text);
         }
@@ -2803,6 +2806,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             "mem::replace" => {
                 let a = texts!();
+                if t.is_ref() {
+                    // A view can be copied, and `replace` takes none.
+                    let shown = self.tr.ty(t, span)?;
+                    let old = self.temp("old", &shown, &a[0]);
+                    self.push(format!("{} = {}", a[0], a[1]));
+                    return Ok(Some(old));
+                }
                 format!("std.mem.replace(mut {}, {})", a[0], unsuffixed(&a[1]))
             }
             "mem::take" => {

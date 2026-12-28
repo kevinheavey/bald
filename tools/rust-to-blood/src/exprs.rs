@@ -70,8 +70,8 @@ pub struct Cx<'a, 'tcx> {
     pub out: Vec<String>,
     used: HashSet<String>,
     /// Constants in variables, and the statements that make those.
-    tables: HashMap<String, String>,
-    tops: Vec<String>,
+    pub tables: HashMap<String, String>,
+    pub tops: Vec<String>,
     /// Parameters and variables that never change.
     fixed: HashSet<String>,
     pub loops: Vec<Loop>,
@@ -111,6 +111,8 @@ pub struct Cx<'a, 'tcx> {
     pub lent: Vec<(rustc_hir::HirId, String, bool)>,
     /// Readers whose changes are written out, as a view out of them stays.
     pub cutting: Vec<String>,
+    /// The variables that hold an entry of a hash table or tree.
+    pub entries: HashMap<rustc_hir::HirId, crate::entries::Entry<'tcx>>,
     /// Chosen `&mut`s that stay in the first of their places.
     pub staying: HashSet<rustc_hir::HirId>,
     pub choice: Option<crate::lent::Choice<'tcx>>,
@@ -365,6 +367,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             lent: Vec::new(),
             cutting: Vec::new(),
             staying: HashSet::new(),
+            entries: HashMap::new(),
             choice: None,
         }
     }
@@ -481,6 +484,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             lent: self.lent.clone(),
             cutting: self.cutting.clone(),
             staying: self.staying.clone(),
+            entries: self.entries.clone(),
             choice: self.choice.clone(),
         })
     }
@@ -637,6 +641,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 Ok(())
             }
             ExprKind::Loop { body } => self.loop_(e, *body, true).map(|_| ()),
+            ExprKind::Call { .. } if self.fill_entry(e)? => Ok(()),
             // The iterator that it returns is dropped here.
             ExprKind::Call { fun, args, .. } if matches!(self.et(*fun).kind(), ty::FnDef(def, _) if self.std_name(*def) == "Vec::splice") => {
                 self.splice(args, span)
@@ -1383,6 +1388,17 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     // Control flow
 
     pub fn if_(&mut self, cond: ExprId, then: ExprId, other: Option<ExprId>, discard: bool) -> R<Option<String>> {
+        if let ExprKind::Let { expr, pat } = &self.thir.clone()[self.peel(cond)].kind
+            && self.is_entry(*expr)
+        {
+            let arms = [(Some(&**pat), None, Some(then)), (None, None, other)];
+            let text = self.match_entry(*expr, &arms, discard, self.span(cond))?;
+            if discard {
+                self.push(text);
+                return Ok(None);
+            }
+            return Ok(Some(text));
+        }
         if let Some(done) = self.if_let(cond, then, other, discard)? {
             return Ok(done);
         }
@@ -1869,6 +1885,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     Unsize if !matches!(t.builtin_deref(true).map(|t| *t.kind()), Some(ty::Dynamic(..))) => {
                         if self.tr.adt_is(t, "Box") {
                             return no(span, "a boxed slice");
+                        }
+                        // A literal lives for ever, so a function may also give it back.
+                        if self.is_no_bytes(*source) {
+                            return Ok(self.no_bytes());
                         }
                         self.val(*source)
                     }

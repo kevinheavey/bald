@@ -16,6 +16,7 @@ extern crate rustc_middle;
 extern crate rustc_span;
 
 mod collections;
+mod entries;
 mod errors;
 mod exprs;
 mod fmt;
