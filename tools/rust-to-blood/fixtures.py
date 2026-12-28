@@ -13,7 +13,9 @@ from pathlib import Path
 from check import ENV, HERE, run, rust_binaries
 from mutants import verdicts
 
-REPORTED = {"lazy_split": [], "ranges": [], "quotes": [], "errors": [], "files": [], "shared": [], "uncalled": ["generic", "takes_closure", "lends"], "merged": []}
+# Each would give a value that can change a second owner.
+OWNERS = "direct by_name by_path vector holder many holders extended from_slice joined owned resized tail found chained boxed".split()
+REPORTED = {"lazy_split": [], "ranges": [], "quotes": [], "errors": [], "files": [], "shared": [], "owners": OWNERS, "uncalled": ["generic", "takes_closure", "lends"], "merged": []}
 # The crate that `merged` depends on, and what its build sets.
 SETTINGS = {"merged_dep": (["on"], {"CARGO_PKG_VERSION": "1.2"})}
 
@@ -46,11 +48,11 @@ def main():
             if name == "errors":
                 anyhow = next(a for a in rust_binaries(["bald-error-core"])[1]["bald-error-core"] if a.startswith("anyhow="))
                 more = [["--extern", anyhow]] * 2
-            verdict, why = verdicts(root, (4,) if expected else (0,), *more)
+            verdict, why = verdicts(root, (1,) if name == "owners" else (4,) if expected else (0,), *more)
             source = (root / "src/lib.rs").read_text().splitlines()
             refused = root / "out/refused.txt"
             lines = re.findall(r"lib\.rs:(\d+):", refused.read_text()) if refused.exists() else []
-            reported = [re.search(r"fn (\w+)", source[int(line) - 1]).group(1) for line in lines]
+            reported = [re.findall(r"^ *(?:pub )?fn (\w+)", "\n".join(source[: int(line)]), re.M)[-1] for line in lines]
         good = verdict == "both pass" and sorted(reported) == sorted(expected)
         failed |= not good
         print(f"{'ok' if good else 'FAILED'}  {name}  {verdict} {why} reported: {reported}")

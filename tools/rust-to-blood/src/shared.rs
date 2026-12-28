@@ -1,7 +1,7 @@
 //! Shared pointers, atomics and cells that are filled once.
 //!
-//! An `Arc` or `Rc` of a value that never changes is a copy of that value with a
-//! number that its clones share. Blood's `Shared` must be released by hand on every
+//! An `Arc` or `Rc` is a box with a number that its clones share. A clone copies the
+//! value, so one that can change is refused a second owner. Blood's `Shared` must be released by hand on every
 //! path, and so must each type that holds one.
 use crate::exprs::{Cx, atom, braces};
 use crate::tr::{FnOut, R, Tr, no, unsuffixed};
@@ -37,6 +37,9 @@ const PLAIN: &[&str] = &[
     "std::rc::Rc",
 ];
 
+/// Those that change through a shared reference, and that Blood doesn't copy.
+const CELLS: &[&str] = &["std::cell::Cell", "std::cell::OnceCell", "std::sync::OnceLock", "std::sync::atomic::Atomic"];
+
 impl<'tcx> Tr<'tcx> {
     /// `T` of an `Arc<T>` or `Rc<T>` that has a Blood type of its own. One of a
     /// slice or a text is a `Vec` or a `str`.
@@ -55,8 +58,8 @@ impl<'tcx> Tr<'tcx> {
         matches!(self.path(def.did()).as_str(), "std::cell::OnceCell" | "std::sync::OnceLock").then(|| args.type_at(0))
     }
 
-    /// Whether a copy of the value is as good as the value: nothing in it can be
-    /// changed through a shared reference, and its end has no effect.
+    /// Whether a value is only data: its end has no effect, and what can change in it
+    /// through a shared reference is a cell or atomic, with which `cloneable` refuses a copy.
     fn is_plain(&self, t: Ty<'tcx>, seen: &mut HashSet<Ty<'tcx>>) -> bool {
         if !seen.insert(t) {
             return true;
@@ -78,7 +81,8 @@ impl<'tcx> Tr<'tcx> {
                 let helper = |t: Ty<'tcx>| {
                     ["Global", "FxBuildHasher", "RandomState", "BuildHasherDefault"].iter().any(|n| self.adt_is(t, n))
                 };
-                PLAIN.contains(&self.path(def.did()).as_str())
+                let path = self.path(def.did());
+                (PLAIN.contains(&path.as_str()) || CELLS.contains(&path.as_str()))
                     && args.types().filter(|t| !helper(*t)).all(|t| self.is_plain(t, seen))
             }
             _ => false,
@@ -115,7 +119,10 @@ impl<'tcx> Tr<'tcx> {
     ) -> R<Option<String>> {
         if let Some(inner) = self.shared_of(t) {
             if !self.is_plain(inner, &mut HashSet::new()) {
-                return no(span, format!("sharing a value that can change or that must be closed: `{t}`"));
+                return no(
+                    span,
+                    format!("sharing a value that must be closed, or whose changes Blood can't share: `{t}`"),
+                );
             }
             return Ok(Some(format!("rs.Arc<{}>", self.ty(inner, span)?)));
         }
@@ -191,10 +198,11 @@ impl<'tcx> Cx<'_, 'tcx> {
         let x = self.steady(e)?;
         let text = self.shared_view(&x);
         let inner = self.tr.shared_of(self.et(e).peel_refs()).unwrap();
-        if !self.tr.adt_is(inner, "Vec") {
+        if !self.tr.adt_is(inner, "Vec") && !self.tr.holds_cell(inner, &mut HashSet::new()) {
             return Ok(text);
         }
-        // Where Blood wants a slice, it would take the box for one of a slice.
+        // Where Blood wants a slice, it would take the box for one of a slice. It
+        // lends no cell from the result of a call.
         let shown = self.tr.ty(inner, span)?;
         Ok(self.temp("shared", &format!("view {shown}"), &text))
     }
@@ -313,6 +321,34 @@ impl<'tcx> Cx<'_, 'tcx> {
             }
             _ => return Ok(None),
         }))
+    }
+
+    /// Refuse a library function that clones, by its bounds, what Blood can't clone the same way.
+    pub fn clones(&self, def: DefId, generic: GenericArgsRef<'tcx>, span: Span) -> R<()> {
+        let tcx = self.tr.tcx;
+        let clone = tcx.lang_items().clone_trait();
+        // `clone` itself is looked at where it is written.
+        if def.is_local() || tcx.is_constructor(def) || tcx.opt_parent(def) == clone {
+            return Ok(());
+        }
+        for (clause, _) in tcx.clauses_of(def).instantiate(tcx, generic) {
+            let Some(bound) = clause.skip_normalization().as_trait_clause() else { continue };
+            let bound = bound.skip_binder();
+            // `concat` and `join` clone by the last two.
+            if Some(bound.def_id()) != clone
+                && !["ToOwned", "Concat", "Join"].contains(&tcx.item_name(bound.def_id()).as_str())
+            {
+                continue;
+            }
+            let of = match bound.self_ty().kind() {
+                ty::Slice(item) => *item,
+                _ => bound.self_ty(),
+            };
+            if matches!(of.kind(), ty::Adt(..) | ty::Tuple(_) | ty::Array(..)) && !self.tr.is_copy(of) {
+                self.cloneable(of, span)?;
+            }
+        }
+        Ok(())
     }
 
     /// A function of one value, which may also be passed by its name.

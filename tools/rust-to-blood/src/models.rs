@@ -334,7 +334,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     /// Blood clones by structure, so a `Clone` written by hand must be called.
     pub fn cloneable(&self, t: Ty<'tcx>, span: Span) -> R<()> {
         if self.tr.holds_cell(t, &mut Default::default()) {
-            return no(span, format!("a copy of a cell inside a value: `{t}`"));
+            return no(span, format!("a second owner or a copy of a value with a cell in it: `{t}`"));
         }
         let mut parts = t.walk();
         while let Some(arg) = parts.next() {
@@ -662,6 +662,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         span: Span,
     ) -> R<String> {
         let output = self.tr.signature(def, generic).output();
+        self.clones(def, generic, span)?;
         if self.tr.tcx.is_constructor(def) {
             let ty::Adt(adt, _) = output.kind() else { return no(span, "a constructor") };
             let index = match self.tr.tcx.def_kind(self.tr.tcx.parent(def)) {
@@ -1110,6 +1111,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return Ok(format!("move {made}"));
         }
         if ["Vec", "Box", "Arc", "Rc"].iter().any(|n| self.tr.adt_is(to, n)) {
+            if let (true, ty::Slice(item) | ty::Array(item, _)) = (from.is_ref(), of.kind()) {
+                self.cloneable(*item, span)?;
+            }
             return match of.kind() {
                 ty::Array(..) if !from.is_ref() && x.starts_with('[') => Ok(x.to_owned()),
                 ty::Str if self.tr.adt_is(to, "Vec") => Ok(format!("std.slice.to_vec(rs.bytes({x}))")),
@@ -1977,6 +1981,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let name = self.std_name(def);
         let (owner, method) = name.split_once("::").unwrap_or(("", &name));
         let method = method.to_owned();
+        self.clones(def, generic, span)?;
         if let Some(text) = self.tried(span, |cx| cx.error_call(def, generic, args, t, span))? {
             return Ok(text);
         }

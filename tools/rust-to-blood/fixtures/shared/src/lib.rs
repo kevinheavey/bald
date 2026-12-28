@@ -285,3 +285,34 @@ fn a_cell_of_a_returned_row() {
     assert_eq!(rows.cells[2].get(), 5);
     assert_eq!(rows.row(0)[1].get(), 0);
 }
+
+struct Job {
+    body: Vec<u8>,
+    sum: OnceLock<u64>,
+    off: AtomicBool,
+}
+
+impl Job {
+    fn sum(&self) -> u64 {
+        *self.sum.get_or_init(|| self.body.iter().map(|&b| u64::from(b)).sum())
+    }
+}
+
+struct Jobs(Vec<Arc<Job>>);
+
+impl Jobs {
+    fn total(&self) -> u64 {
+        self.0.iter().filter(|j| !j.off.load(Ordering::Relaxed)).map(|j| j.sum()).sum()
+    }
+}
+
+#[test]
+fn one_owner_of_what_can_change() {
+    let job = |n: u8| Arc::new(Job { body: vec![n; 3], sum: OnceLock::new(), off: AtomicBool::new(false) });
+    let jobs = Jobs(vec![job(1), job(2), job(3)]);
+    assert_eq!(jobs.0[1].sum.get(), None);
+    assert_eq!(jobs.total(), 18);
+    assert_eq!(jobs.0[1].sum.get(), Some(&6));
+    jobs.0[1].off.store(true, Ordering::Relaxed);
+    assert_eq!(jobs.total(), 12);
+}

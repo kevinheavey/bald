@@ -2279,7 +2279,8 @@ const ESCAPED: [u32; 1826] = [
 
 // Shared pointers and cells that are filled once
 
-/// Rust's `Arc<T>` and `Rc<T>` of a value that never changes. A clone is a copy with the same `id`.
+/// Rust's `Arc<T>` and `Rc<T>`. A clone is a copy with the same `id`, so a value that can change
+/// has only one owner.
 pub struct Arc<T> {
     value: Box<T>
     id: u64
