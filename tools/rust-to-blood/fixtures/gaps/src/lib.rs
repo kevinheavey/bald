@@ -398,6 +398,71 @@ fn digits(rest: &str, kind: u8) -> Option<u32> {
     })
 }
 
+struct Input<'a> {
+    bytes: &'a [u8],
+    at: usize,
+}
+
+impl<'a> Input<'a> {
+    fn take(&mut self, n: usize) -> Result<&'a [u8], String> {
+        let taken = self.bytes.get(self.at..self.at + n).ok_or("short")?;
+        self.at += n;
+        Ok(taken)
+    }
+    fn word(&mut self, n: usize) -> Result<&'a str, String> {
+        Ok(std::str::from_utf8(self.take(n)?).map_err(|e| e.to_string())?)
+    }
+    fn owned(&mut self, n: usize) -> Result<String, String> {
+        Ok(self.word(n)?.to_owned())
+    }
+    fn first(&mut self) -> Result<&'a str, String> {
+        let word = self.word(2)?;
+        if word == "--" { self.word(1) } else { Ok(word) }
+    }
+}
+
+fn nested(x: u32) -> Option<Option<u32>> {
+    if x == 0 { None } else { Some(x.checked_sub(2)) }
+}
+
+fn both(x: u32) -> Option<u32> {
+    let y = nested(x)??;
+    Some(y + 1)
+}
+
+#[test]
+fn a_view_of_checked_text_leaves_its_function() {
+    let mut input = Input { bytes: b"abc\xFF--xyz", at: 0 };
+    assert_eq!(
+        (input.owned(3), input.first()),
+        (Ok("abc".into()), Err("invalid utf-8 sequence of 1 bytes from index 0".into()))
+    );
+    input.at = 4;
+    let mut words = Vec::new();
+    while let Ok(word) = input.first() {
+        words.push(word.to_owned());
+    }
+    assert_eq!(words, ["x", "yz"]);
+    assert_eq!([0, 1, 2, 5].map(both), [None, None, Some(1), Some(4)]);
+}
+
+fn named(value: &str) -> Result<u32, &'static str> {
+    for part in value.split(',') {
+        match part.to_ascii_lowercase().as_str() {
+            "one" => return Ok(1),
+            "two" => return Ok(2),
+            "" => continue,
+            _ => return Err("unknown"),
+        }
+    }
+    Ok(0)
+}
+
+#[test]
+fn small_letters_are_a_new_text() {
+    assert_eq!([named(",TWO"), named(""), named(",x")], [Ok(2), Ok(0), Err("unknown")]);
+}
+
 #[test]
 fn a_guard_can_return() {
     assert_eq!([digits("", 1), digits("x", 1), digits("y", 1), digits("", 2)], [None, Some(1), Some(2), Some(3)]);

@@ -13,7 +13,7 @@ from pathlib import Path
 from check import ENV, HERE, run, rust_binaries
 from mutants import verdicts
 
-REPORTED = {"lazy_split": [], "ranges": [], "quotes": [], "errors": [], "files": [], "uncalled": ["generic", "takes_closure", "lends"], "merged": [], "gaps": ["every_char"]}
+REPORTED = {"lazy_split": [], "ranges": [], "quotes": [], "errors": [], "files": [], "lent": [], "processes": [], "uncalled": ["generic", "takes_closure", "lends"], "merged": [], "gaps": ["every_char"]}
 # The crate that `merged` depends on, and what its build sets.
 SETTINGS = {"merged_dep": (["on"], {"CARGO_PKG_VERSION": "1.2"})}
 
@@ -46,6 +46,10 @@ def main():
             if name == "errors":
                 anyhow = next(a for a in rust_binaries(["bald-error-core"])[1]["bald-error-core"] if a.startswith("anyhow="))
                 more = [["--extern", anyhow]] * 2
+            if name == "processes":
+                given = rust_binaries(["bald-file-ranges"])[1]["bald-file-ranges"]
+                wanted = [a for a in given if a.startswith(("tempfile=", "dependency="))]
+                more = [[x for a in wanted for x in ("--extern" if a.startswith("tempfile") else "-L", a)]] * 2
             verdict, why = verdicts(root, (1, 4) if expected else (0,), *more)
             source = (root / "src/lib.rs").read_text().splitlines()
             refused = root / "out/refused.txt"

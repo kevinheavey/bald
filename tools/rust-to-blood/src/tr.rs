@@ -135,6 +135,8 @@ pub struct Tr<'tcx> {
     pub constant_types: HashMap<String, String>,
     helpers: HashMap<String, String>,
     pub fns: Vec<FnOut>,
+    /// Calls inside a `catch_unwind`, and where that is.
+    pub trapped: Vec<(Span, BTreeSet<String>)>,
 }
 
 impl<'tcx> Tr<'tcx> {
@@ -163,6 +165,7 @@ impl<'tcx> Tr<'tcx> {
             constant_types: HashMap::new(),
             helpers: HashMap::new(),
             fns: Vec::new(),
+            trapped: Vec::new(),
         };
         for id in tcx.hir_crate_items(()).definitions() {
             if tcx.def_kind(id) == DefKind::Fn {
@@ -388,6 +391,18 @@ impl<'tcx> Tr<'tcx> {
     pub fn expands(&self, sig: &ty::FnSig<'tcx>) -> bool {
         sig.inputs().iter().chain([&sig.output()]).any(|&t| self.is_iterator(t) && !self.stored_iterator(t))
             || matches!(sig.output().kind(), ty::Closure(..) | ty::FnDef(..))
+            || sig.inputs().iter().any(|&t| self.closure_lends(t))
+    }
+
+    /// Whether this is a closure or function that returns a `&mut`.
+    fn closure_lends(&self, t: Ty<'tcx>) -> bool {
+        match t.peel_refs().kind() {
+            ty::Closure(_, args) => self.lends(args.as_closure().sig().output().skip_binder()),
+            ty::FnDef(def, args) if self.tcx.is_mir_available(*def) => {
+                self.lends(self.signature(*def, args.no_bound_vars().unwrap()).output())
+            }
+            _ => false,
+        }
     }
 
     /// Whether a function returns text that it got from bytes. Blood has to copy
@@ -477,6 +492,7 @@ impl<'tcx> Tr<'tcx> {
                     || path.contains("::hash_set::")
                     || path.contains("::vec_deque::")
                     || path.starts_with("std::option::") && !path.ends_with("::Option")
+                    || crate::host::is_host_iterator(&path)
                     || path == "std::ops::RangeFrom"
                     || matches!(
                         path.as_str(),
@@ -535,6 +551,7 @@ impl<'tcx> Tr<'tcx> {
             ty::Adt(..) if self.is_anyhow(t) => format!("rs.Error<{}>", self.cause()),
             ty::Adt(def, args) if def.did().is_local() => self.local_adt(*def, args)?,
             ty::Adt(def, args) => self.std_adt(t, *def, args, span)?,
+            ty::FnPtr(..) => self.fn_pointer_type(t, span)?,
             _ => return no(span, format!("type `{t}`")),
         })
     }
@@ -596,7 +613,7 @@ impl<'tcx> Tr<'tcx> {
             "std::collections::HashMap" => format!("std.Map<{}, {}>", one(self)?, self.ty(args.type_at(1), span)?),
             "std::collections::HashSet" => format!("std.Set<{}>", one(self)?),
             "std::collections::BTreeSet" => format!("std.BTreeSet<{}>", one(self)?),
-            _ => match self.file_type(&path) {
+            _ => match self.file_type(&path).or_else(|| crate::host::host_type(&path)) {
                 Some(name) => name.into(),
                 None => return no(span, format!("type `{t}`")),
             },
@@ -775,7 +792,7 @@ impl<'tcx> Tr<'tcx> {
                     "std::collections::BTreeMap" | "std::collections::BTreeSet" => {
                         two && args.types().filter(|t| !self.adt_is(*t, "Global")).all(|t| self.structural(t, tr, two))
                     }
-                    "std::marker::PhantomData" | "std::num::ParseIntError" => true,
+                    "std::marker::PhantomData" | "std::num::ParseIntError" | "std::time::SystemTime" => true,
                     _ => false,
                 }
             }
@@ -794,9 +811,41 @@ impl<'tcx> Tr<'tcx> {
         }
         let name = self.unique(name);
         self.helpers.insert(key, name.clone());
-        let made = make(self, &name)?;
+        let made = make(self, &name).inspect_err(|_| {
+            self.failed.insert(name.clone());
+        })?;
         self.fns.push(made);
         Ok(name)
+    }
+
+    /// How a parameter is passed, and its type.
+    pub fn param_type(&mut self, t: Ty<'tcx>, span: Span) -> R<(&'static str, String)> {
+        Ok(match t.kind() {
+            // Blood refuses a change of such a parameter, so none is lost.
+            ty::Ref(_, inner, ty::Mutability::Mut) if inner.ref_mutability() == Some(ty::Mutability::Not) => {
+                return self.param_type(*inner, span);
+            }
+            ty::Ref(_, inner, ty::Mutability::Mut) => ("mut ", self.ty(*inner, span)?),
+            ty::Ref(..) => {
+                let text = self.ty(t, span)?;
+                let text =
+                    if text == "view str" { text } else { text.strip_prefix("view ").unwrap_or(&text).to_owned() };
+                ("", text)
+            }
+            _ if self.is_copy(t) => ("", self.ty(t, span)?),
+            _ => ("move ", self.ty(t, span)?),
+        })
+    }
+
+    fn fn_pointer_type(&mut self, t: Ty<'tcx>, span: Span) -> R<String> {
+        let sig = self.tcx.instantiate_bound_regions_with_erased(t.fn_sig(self.tcx));
+        if sig.inputs().iter().chain([&sig.output()]).any(|&t| self.is_iterator(t)) {
+            return no(span, format!("type `{t}`"));
+        }
+        let inputs: Vec<String> = (sig.inputs().iter())
+            .map(|&t| self.param_type(t, span).map(|(mode, shown)| format!("{mode}{shown}")))
+            .collect::<R<_>>()?;
+        Ok(format!("fn({}) -> {}", inputs.join(", "), self.ty(sig.output(), span)?))
     }
 
     pub fn known_helper(&self, key: &str) -> Option<String> {
@@ -825,7 +874,11 @@ impl<'tcx> Tr<'tcx> {
                 }
             }
         }
-        // What calls a refused function goes too, so that the rest still builds.
+        self.drop_failed();
+    }
+
+    /// What calls a refused function goes too, so that the rest still builds.
+    pub fn drop_failed(&mut self) {
         loop {
             let failed: Vec<String> = (self.fns.iter())
                 .filter(|f| f.calls.iter().any(|c| self.failed.contains(c)))
@@ -1131,8 +1184,9 @@ impl<'tcx> Tr<'tcx> {
         let mut text =
             format!("// Runs one test or benchmark by name.\nnamespace {}\n\npub fn main() -> u8 {{\n", self.package);
         let child = if self.runs_children() { ", std.test.TrapChild" } else { "" };
+        let libc = if self.uses("std.os.Libc") { ", std.os.Libc" } else { "" };
         text.push_str(&format!(
-            "provide {{ std.sys.Host{child} }} {{\nlet args = std.os.args()\nif args.len() == 0 {{ return 2 }}\nmatch args[0] {{\n",
+            "provide {{ std.sys.Host{child}{libc} }} {{\nlet args = std.os.args()\nif args.len() == 0 {{ return 2 }}\nmatch args[0] {{\n",
         ));
         for (path, function) in tests.iter().chain(benches) {
             // A test that returns an error fails, as with a panic.

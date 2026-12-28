@@ -17,6 +17,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import tomllib
 from pathlib import Path
 
@@ -126,9 +127,20 @@ def externs(crate, libraries, builds):
 def rust_outcomes(crate, binaries):
     outcomes = {}
     for prefix, binary in binaries:
-        done = run([binary, "--test-threads=2"], cwd=BALD / "crates" / crate)
-        for name, result in re.findall(r"^test (\S+)(?: - should panic)? \.\.\. (ok|FAILED|ignored)", done.stdout, re.M):
-            outcomes[prefix + name] = result
+        # Not from its output, into which a test that starts a program can write.
+        with tempfile.TemporaryDirectory() as directory:
+            log, cwd = Path(directory) / "log", BALD / "crates" / crate
+            names = set(re.findall(r"^(\S+): test$", run([binary, "--list"], cwd=cwd).stdout, re.M))
+            run([binary, "--test-threads=2", "--logfile", log], cwd=cwd)
+            result = None
+            for line in log.read_text().splitlines() if log.exists() else ():
+                # A result with a reason can take several lines; the name ends it.
+                if started := re.match(r"(ok|failed|ignored)\b", line):
+                    result = {"failed": "FAILED"}.get(started[1], started[1])
+                name = line.rsplit(" ", 1)[-1]
+                if result and name in names:
+                    outcomes[prefix + name] = result
+                    result = None
     return outcomes
 
 

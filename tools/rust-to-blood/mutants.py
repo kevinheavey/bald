@@ -19,7 +19,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from check import BALD, ENV, HERE, blood_outcome, run
+from check import BALD, ENV, HERE, blood_outcome, run, rust_binaries
 
 SWAPS = {
     " < ": [" <= ", " > "], " <= ": [" < "], " > ": [" >= ", " < "], " >= ": [" > "], " == ": [" != "],
@@ -92,7 +92,13 @@ def verdicts(root, done_codes=(0, 3, 4), rust=(), tool=()):
     return "both fail" if failed else "both pass", ""
 
 
-def compare(mutant):
+def packages(arguments):
+    """What of a crate's arguments names packages that aren't Bald's."""
+    pairs = zip(arguments, arguments[1:])
+    return [a for flag, value in pairs if flag in ("--extern", "-L") for a in (flag, value)]
+
+
+def compare(mutant, libraries):
     crate, path, at, old, new = mutant
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory) / crate
@@ -100,7 +106,7 @@ def compare(mutant):
         text = (root / path).read_text()
         (root / path).write_text(text[:at] + new + text[at + len(old) :])
         where = f"{crate}/{path}:{text.count(chr(10), 0, at) + 1}: {old.strip()!r} to {new.strip()!r}"
-        verdict, why = verdicts(root)
+        verdict, why = verdicts(root, rust=libraries[crate], tool=libraries[crate])
         return verdict, where, why
 
 
@@ -113,9 +119,10 @@ def main():
     rng = random.Random(args.seed)
     spots = {c: s for c in args.crates if (s := places(c))}
     mutants = [mutate(rng, c, spots[c]) for c in (rng.choice(sorted(spots)) for _ in range(args.count))]
+    libraries = {crate: packages(given) for crate, given in rust_binaries(args.crates)[1].items()}
     counts = {}
     with concurrent.futures.ThreadPoolExecutor(max(1, (os.cpu_count() or 2) - 1)) as pool:
-        for verdict, where, why in pool.map(compare, mutants):
+        for verdict, where, why in pool.map(lambda m: compare(m, libraries), mutants):
             counts[verdict] = counts.get(verdict, 0) + 1
             if verdict in ("DIFFERS", "stopped", "refused"):
                 print(f"{verdict}: {where}\n    " + why.replace("\n", "\n    "), flush=True)

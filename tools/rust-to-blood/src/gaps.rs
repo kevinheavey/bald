@@ -71,6 +71,11 @@ fn acts(text: &str) -> bool {
     text.split('"').step_by(2).any(|code| code.contains('?') || mentions(code, "mut") || mentions(code, "move"))
 }
 
+/// A value with `?`. Blood reads `??` as another operator.
+pub fn asked(text: &str) -> String {
+    if text.ends_with('?') { format!("({text})?") } else { format!("{}?", atom(text)) }
+}
+
 /// Text that is lent, as a value. A part of a text already has the type of one in Blood.
 pub fn owned_text(x: &str) -> String {
     let part = x.ends_with(']') && split_slice(x).is_some();
@@ -182,7 +187,7 @@ impl<'tcx> Cx<'_, 'tcx> {
             // `break` out of a loop with values takes one, and a jump to a loop outside has none.
             let kept = self.temp("kept", &format!("Option<{shown}>"), ".None");
             let text = self.enclosed("loop", vec![target], None, None, |cx| {
-                cx.loops.last_mut().unwrap().kept = Some(kept.clone());
+                cx.loops.last_mut().unwrap().kept = Some((kept.clone(), shown.to_owned()));
                 f(cx)
             })?;
             self.push(text);
@@ -327,6 +332,38 @@ impl<'tcx> Cx<'_, 'tcx> {
     }
 
     // Views that Blood tracks more coarsely than Rust
+
+    /// `captured` for the body of a function. Text that it made and returns a view of is kept outside of its loop.
+    pub fn with_ahead(
+        &mut self,
+        breaks: Vec<crate::exprs::Target>,
+        shown: Option<String>,
+        f: impl FnOnce(&mut Self) -> R<Option<String>>,
+    ) -> R<String> {
+        let turns = |cx: &Self, from: usize| cx.loops[from..].iter().any(|l| l.continues.is_some());
+        if self.ahead.as_ref().is_some_and(|a| !turns(self, a.0)) {
+            return self.captured(breaks, shown, f);
+        }
+        let outer = self.ahead.replace((self.loops.len(), Vec::new()));
+        let made = self.buffer(|cx| cx.captured(breaks, shown, f));
+        let ahead = std::mem::replace(&mut self.ahead, outer).unwrap().1;
+        let (lines, value) = made?;
+        self.out.extend(ahead);
+        self.out.extend(lines);
+        Ok(value)
+    }
+
+    /// `str::from_utf8`, in a variable that lives as long as the views of the text.
+    pub fn checked_text(&mut self, bytes: &str) -> String {
+        let (shown, text) = ("Result<str, rs.Utf8Error>", format!("rs.from_utf8({bytes})"));
+        let name = match &self.ahead {
+            Some((from, _)) if !self.loops[*from..].iter().any(|l| l.continues.is_some()) => self.fresh("checked"),
+            _ => return self.temp("checked", shown, &text),
+        };
+        self.ahead.as_mut().unwrap().1.push(format!("let {name}: {shown} = .Ok(\"\")"));
+        self.push(format!("{name} = {text}"));
+        name
+    }
 
     /// A list that a call returned, in a variable, if its elements are lent.
     pub fn held_list(&mut self, base: String, e: ExprId) -> R<String> {
@@ -530,7 +567,11 @@ impl<'tcx> Cx<'_, 'tcx> {
                 let texts = texts!();
                 let of = self.et(args[0]);
                 let shown = self.tr.ty(of, span)?;
-                let x = if self.is_path(&texts[0]) { texts[0].clone() } else { self.temp("whole", &shown, &texts[0]) };
+                let x = if self.is_path(&texts[0]) && !texts[0].contains('.') {
+                    texts[0].clone()
+                } else {
+                    self.temp("whole", &shown, &texts[0])
+                };
                 let at = if is_literal(&texts[1]) { unsuffixed(&texts[1]) } else { self.temp("at", "u64", &texts[1]) };
                 let test = if name.starts_with("str") {
                     format!("rs.is_boundary({x}, {at})")
@@ -546,8 +587,12 @@ impl<'tcx> Cx<'_, 'tcx> {
                 let x = texts!().remove(0);
                 self.temp("one", &shown, &format!("[{x}]"))
             }
-            "str::to_ascii_uppercase" => format!("std.text.ascii_upper_str({})", texts!()[0]),
-            "str::to_ascii_lowercase" => format!("std.text.ascii_lower_str({})", texts!()[0]),
+            // Blood takes the result of a view for a view.
+            "str::to_ascii_uppercase" | "str::to_ascii_lowercase" => {
+                let x = texts!().remove(0);
+                let x = if x.starts_with('"') { x } else { owned_text(&x) };
+                format!("std.text.ascii_{}_str({x})", if name.ends_with("uppercase") { "upper" } else { "lower" })
+            }
             "slice::trim_ascii_end" => format!("rs.trim_ascii_end({})", texts!()[0]),
             "int::div_ceil" if output.kind() == &ty::Uint(ty::UintTy::U128) => {
                 let texts = texts!();

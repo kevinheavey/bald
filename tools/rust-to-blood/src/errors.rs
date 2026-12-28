@@ -102,6 +102,12 @@ impl<'tcx> Cx<'_, 'tcx> {
             let (text, cause) = self.cause_of(x, t, span)?;
             return Ok(format!("rs.Error.msg({text}, {cause})"));
         }
+        let (text, cause, tail) = self.error_parts(x, t, span)?;
+        Ok(format!("rs.Error.new({text}, {cause}, {tail})"))
+    }
+
+    /// The text of an error, what `Cause` holds for it, and its sources.
+    pub fn error_parts(&mut self, x: &str, t: Ty<'tcx>, span: Span) -> R<(String, String, String)> {
         let x = self.hold(x.trim_start_matches("move "), t, "cause", span)?;
         // What `source` gives is copied, as the value moves into the error.
         let source = self.source_of(&x, t, span)?;
@@ -113,14 +119,17 @@ impl<'tcx> Cx<'_, 'tcx> {
             None => "[]".into(),
         };
         let (text, cause) = self.cause_of(&x, t, span)?;
-        Ok(format!("rs.Error.new({text}, {cause}, {tail})"))
+        Ok((text, cause, tail))
     }
 
     /// `Error::source` of a value, unless its type leaves out that method.
     fn source_of(&mut self, x: &str, t: Ty<'tcx>, span: Span) -> R<Option<String>> {
-        // The errors of an `io::Error` here have no source.
-        if self.tr.is_io_error(t) {
+        if t.is_ref() || self.tr.adt_is(t, "String") {
             return Ok(None);
+        }
+        if self.tr.is_io_error(t) {
+            self.tr.cause();
+            return Ok(Some(format!("rs.IoError.source({x})")));
         }
         let tcx = self.tr.tcx;
         let Some(trait_id) = tcx.get_diagnostic_item(rustc_span::Symbol::intern("Error")) else {

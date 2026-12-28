@@ -109,7 +109,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     /// The condition under which a lookup finds something, and its place.
     pub fn mut_lookup(&mut self, e: ExprId) -> R<Option<(String, String)>> {
         if !self.is_mut_lookup(e) {
-            return Ok(None);
+            return if self.is_local_lookup(e) { self.local_lookup(e).map(Some) } else { Ok(None) };
         }
         let span = self.span(e);
         let (name, args) = self.lookup_call(e).unwrap();
@@ -168,7 +168,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 }
             }
         }
-        let (mut lines, value) = self.buffer(|cx| cx.apply_apart(&clo, Vec::new(), span))?;
+        let outer = std::mem::take(&mut self.calls);
+        let done = self.buffer(|cx| cx.apply_apart(&clo, Vec::new(), span));
+        self.tr.trapped.push((span, self.calls.clone()));
+        self.calls.extend(outer);
+        let (mut lines, value) = done?;
         if value != "()" {
             lines.push(format!("let _ = {value}"));
         }
@@ -183,6 +187,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     /// The place that a call returning `&mut` refers to.
     pub fn mut_call(&mut self, fun: ExprId, args: &[ExprId], span: Span) -> R<Option<String>> {
         let Some((def, generic, name)) = self.fn_path(fun) else { return Ok(None) };
+        if let Some(place) = self.command_step(&name, args, span)? {
+            return Ok(Some(place));
+        }
         let (found, found_args) = self.resolve(def, generic, span)?;
         if found.is_local() {
             // A function that only names a part of its argument.
@@ -702,6 +709,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return Ok(format!("{name}({})", texts.join(", ")));
         }
         let name = self.std_name(def);
+        if self.tr.is_io_error(output)
+            && let ("Error::other", [(x, t)]) = (name.as_str(), &args[..])
+        {
+            return self.io_error(".Other", x, *t, span);
+        }
         if let Some(text) = self.name_item(&name, &args, span)? {
             return Ok(text);
         }
@@ -1170,6 +1182,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     "BTreeSet" => "std.BTreeSet.new()".into(),
                     "Cell" => format!("std.cell.Cell.new({})", self.default_of(args.type_at(0), span)?),
                     "PhantomData" => "()".into(),
+                    "OsString" => "[]".into(),
+                    "PathBuf" => "rs.PathBuf.new([])".into(),
                     "Box" | "Arc" | "Rc" if args.type_at(0).is_slice() => "[]".into(),
                     "Box" | "Arc" | "Rc" if args.type_at(0).is_str() => "\"\"".into(),
                     _ => return no(span, format!("the default of `{t}`")),
@@ -1562,18 +1576,35 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let error = if result { Some(generic.type_at(1)) } else { None };
         let shown = if is_mut(output) || self.has_mut(output) { String::new() } else { self.tr.ty(output, span)? };
         let wants_mut = self.has_mut(output);
+        if matches!(method, "is_some" | "is_none")
+            && let lookup = self.borrowed_arg(args[0])
+            && (self.is_mut_lookup(lookup) || self.is_local_lookup(lookup))
+            && let Some((cond, _)) = self.mut_lookup(lookup)?
+        {
+            return Ok(Some(if method == "is_some" { cond } else { format!("!({cond})") }));
+        }
+        if method == "is_some_and"
+            && let Some(holds) = self.mut_is_some_and(args, span)?
+        {
+            return Ok(Some(holds));
+        }
+        if method == "map"
+            && let Some(mapped) = self.map_taken(args, output, span)?
+        {
+            return Ok(Some(mapped));
+        }
         // Methods on the place itself.
         match method {
             "take_if" => {
                 let place = self.mut_place(args[0])?;
                 let place = self.settled_place(&place)?;
                 let of = self.et(args[0]).peel_refs();
-                if !self.tr.is_copy(of) && self.tr.holds_view(of) {
-                    return no(span, "`take_if` of a value that holds a reference");
-                }
                 let shown = self.tr.ty(of, span)?;
                 let clo = self.closure_of(args[1])?;
                 let given = self.closure_sig(&clo, span)?.0[0];
+                if !self.tr.is_copy(of) && self.tr.holds_view(of) {
+                    return no(span, "`take_if` of a value that holds a reference");
+                }
                 let taken = self.temp("taken", &shown, ".None");
                 let item = self.fresh("item");
                 let keep = if self.tr.is_copy(of) { item.clone() } else { format!("move {item}") };
@@ -1612,6 +1643,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             "as_deref" if self.tr.named(item) == Some(crate::paths::Named::PathBuf) => {
                 return Ok(Some(format!("rs.PathBuf.lent({})", self.steady(args[0])?)));
+            }
+            "as_deref" if !result && self.tr.cow_of(item).is_some_and(|t| t.is_slice()) => {
+                return Ok(Some(format!("rs.Cow.lent({})", self.steady(args[0])?)));
             }
             "as_ref" | "as_deref" | "copied" | "cloned" | "as_slice" => {
                 let text = self.val(args[0])?;
@@ -1987,6 +2021,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if let Some(text) = self.tried(span, |cx| cx.error_call(def, generic, args, t, span))? {
             return Ok(text);
         }
+        if let Some(text) = self.tried(span, |cx| cx.host_call(def, args, t, span))? {
+            return Ok(text);
+        }
         if let Some(text) = self.tried(span, |cx| cx.file_call(def, args, t, span))? {
             return Ok(text);
         }
@@ -2099,7 +2136,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             "converts::from_utf8" => {
                 let bytes = self.val(args[0])?;
-                let text = self.temp("checked", "Result<str, rs.Utf8Error>", &format!("rs.from_utf8({bytes})"));
+                let text = self.checked_text(&bytes);
                 format!("rs.utf8_view({text})")
             }
             "RefCell::borrow" | "RefCell::borrow_mut" => return no(span, "a borrow of a `RefCell` that is kept"),
