@@ -4,6 +4,41 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Reuse the archive probe for shared library order (2026-12-28)
+
+[Kova's runtime index](https://github.com/kovalang-org/kova/blob/e2e674336a2ddcc6bbbc0cb370ffc3201bc1e71d/src/link/runtime_index.kova#L191-L293)
+uses the imports of a program to select runtime sections. One useful
+variation for arbitrary archives is to keep a negative answer from the
+current link. In GNU mode, the first read of an `--as-needed` library
+in a link with explicit groups can ask whether an earlier archive
+could supply one of its definitions. This used to repeat the lookup
+for every exported name.
+
+When seeding such a library, each hit in the lazy table has just
+been recorded in `codegen_shadows`. Check the first member for each
+hit there, before visibility or plugin processing can remove entries.
+If no matching member precedes the library, the list that
+`needed_past_archives` would build is empty. Keep the ordinary demand
+test and skip that second walk. A possible earlier provider, including
+one through a default version, still takes the full path.
+
+On a Ryzen 9 7950X3D, CPUs 0–5, automatic workers, warm inputs, empty
+private caches and fresh outputs, 130 interleaved standalone GNU links
+per build gave these results. The table shows medians and paired changes
+with 95% intervals.
+
+| Program | Before (ms) | After (ms) | Change |
+| --- | ---: | ---: | ---: |
+| C++ calling Clang and LLVM | 48.79 | 47.88 | −1.7% [−2.4, −1.0] |
+| Same libraries, grouped with static zlib | 80.36 | 78.63 | −3.0% [−4.0, −2.1] |
+| C calling LLVM | 23.79 | 23.49 | −1.0% [−1.8, −0.2] |
+| Qt 6 | 46.49 | 46.38 | +0.1% [−0.9, +1.1] |
+| C calling FFmpeg | 24.99 | 25.16 | +0.9% [+0.3, +1.5] |
+
+In 188 separate pairs through GCC with prebuilt objects the C++ cases
+saved 1.7% and 1.0%. The FFmpeg difference did not repeat there
+(−0.1%, interval −0.5% to +0.4%). Most smaller links changed little.
+
 ## Versioned imports in shared libraries (2026-12-28)
 
 [BAML's MIR linker](https://github.com/BoundaryML/baml/blob/09b3b03da55d30227b454817a710fb39b5e09331/baml_language/crates/baml_mir_linker/src/relocate.rs#L126-L254)

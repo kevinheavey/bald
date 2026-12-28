@@ -34,12 +34,12 @@ theorem append_adds {seed part seed' : Seed} (run : bald_resolve_extract_seed_in
        exact ⟨ParLaws.vec_val made, rfl⟩)
 
 theorem append_loop : ∀ {parts : List Seed} {it : alloc.vec.into_iter.IntoIter Seed}, it.val = parts →
-    ∀ {v v1 v2 o b b1 v3 v4 v5 v6 v7 b2 b3 v8 v9 v10 r}, bald_resolve_extract_seed_inputs.collect_object_seed_loop1 it v v1 v2 o b b1 v3 v4 v5 v6 v7 b2 b3 v8 v9 v10 = ok r →
+    ∀ {v v1 v2 o b b1 v3 v4 v5 v6 v7 b2 b3 b4 v8 v9 v10 r}, bald_resolve_extract_seed_inputs.collect_object_seed_loop1 it v v1 v2 o b b1 v3 v4 v5 v6 v7 b2 b3 b4 v8 v9 v10 = ok r →
       r.2.2.2.2.2.1 = b1 ∧ r.2.2.2.2.2.2.1.val = v3.val ++ (parts.map fun p => p.queue.val).flatten := by
   intro parts
   induction parts with
   | nil =>
-    intro it e v v1 v2 o b b1 v3 v4 v5 v6 v7 b2 b3 v8 v9 v10 r run
+    intro it e v v1 v2 o b b1 v3 v4 v5 v6 v7 b2 b3 b4 v8 v9 v10 r run
     unfold bald_resolve_extract_seed_inputs.collect_object_seed_loop1 at run
     obtain ⟨c, one, rest⟩ := AppendRows.loop_ok run
     dsimp only at one
@@ -54,7 +54,7 @@ theorem append_loop : ∀ {parts : List Seed} {it : alloc.vec.into_iter.IntoIter
       exact ⟨rfl, by simp⟩
     · rename_i h; rw [show it.val = [] from e] at h; cases h
   | cons p parts ih =>
-    intro it e v v1 v2 o b b1 v3 v4 v5 v6 v7 b2 b3 v8 v9 v10 r run
+    intro it e v v1 v2 o b b1 v3 v4 v5 v6 v7 b2 b3 b4 v8 v9 v10 r run
     unfold bald_resolve_extract_seed_inputs.collect_object_seed_loop1 at run
     obtain ⟨c, one, rest⟩ := AppendRows.loop_ok run
     dsimp only at one
