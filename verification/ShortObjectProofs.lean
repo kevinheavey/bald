@@ -488,6 +488,9 @@ theorem ours_symbols {b : ByteArray} {f : FileInfo} (t : Tables b f) : (readSymb
       simp only [no,Bool.false_eq_true,ite_false,Bool.not_false,Bool.true_and]
       refine ⟨.inl ⟨by simp; omega,by simp; omega,eq.symm,by omega⟩,by rw [eq]⟩
     · simp only [List.mem_cons,List.not_mem_nil,or_false] at special
+      -- Reduce the extended-index branch once, before substituting the reserved numbers.
+      have no : (v == 0xffff) = false := by rcases special with rfl | rfl | rfl <;> decide
+      simp only [no,Bool.false_eq_true,ite_false,Bool.not_false,Bool.true_and]
       rcases special with rfl | rfl | rfl
       · exact ⟨.inr (.inl ⟨rfl,eq⟩),by simp [eq]⟩
       · exact ⟨.inr (.inr ⟨rfl,rfl,.inl eq⟩),by simp [eq]⟩

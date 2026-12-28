@@ -216,6 +216,9 @@ private theorem two_bit {x : Nat} (bit : x / 2 % 2 = 1) : x &&& 2 = 2 := by
     simp [Nat.testBit_eq_decide_div_mod_eq,bit]
   · simp [one]
 
+-- Keep version lookups and byte reads folded when comparing row fields.
+attribute [local irreducible] versions string numberAt tag
+
 /-- Each version that the file needs is one of a library that it asks for. That library has it, unless a record with its number says that it can be missing. -/
 theorem version_libraries (h : Loaded c moves) (ok : c.versioned = true) (close : Close c.bytes) : ∀ v ∈ versions c.bytes, ∀ l ∈ v.library, some l ∈ c.strings 1 ∧
     ((∃ u ∈ versions c.bytes, u.library.isSome = true ∧ u.number = v.number ∧ u.flags &&& 2 = 2) ∨

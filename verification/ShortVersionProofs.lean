@@ -31,16 +31,16 @@ theorem mem_chained {next : Nat} : ∀ {n a x : Nat}, x ∈ chained b next n a �
     rw [chained,List.mem_cons]
     by_cases zero : numberAt b (a+next) 4 = 0
     · simp only [zero,ite_true,List.not_mem_nil,or_false]
-      exact ⟨fun same => ⟨0,by omega,same⟩,fun ⟨j,_,same⟩ => by rw [same,following_stays zero]⟩
+      exact ⟨fun same => ⟨0,Nat.zero_lt_succ _,same⟩,fun ⟨j,_,same⟩ => by rw [same,following_stays zero]⟩
     · simp only [zero,ite_false,mem_chained]
       constructor
       · rintro (same | ⟨j,lt,same⟩)
-        · exact ⟨0,by omega,same⟩
-        · exact ⟨j+1,by omega,by rw [following_shift,same]⟩
+        · exact ⟨0,Nat.zero_lt_succ _,same⟩
+        · exact ⟨j+1,Nat.succ_lt_succ lt,by rw [following_shift,same]⟩
       · rintro ⟨j,lt,same⟩
         cases j with
         | zero => exact .inl same
-        | succ j => exact .inr ⟨j,by omega,by rw [same,following_shift]⟩
+        | succ j => exact .inr ⟨j,Nat.lt_of_succ_lt_succ lt,by rw [same,following_shift]⟩
 
 /-- What holds before each turn of a loop that never stops early holds at its end. -/
 theorem loop_ok {σ ε : Type} {f : Nat → σ → Except ε (ForInStep σ)} {I : Nat → σ → Prop} {stop : Nat}
@@ -81,7 +81,7 @@ private theorem needs_rows (k : Mappable moves b) (r : Reads b v) {strings first
     (∀ w, w ∈ s.2.1 ↔ ∃ j < i, ∃ q ∈ neededBy b (following b 12 j first), numberAt b (q+4) 2 / 2 % 2 = 1 ∧ w = numberAt b (q+6) 2) ∧
     ∀ j < i, numberAt b (following b 12 j first) 2 = 1 ∧ ∀ q ∈ neededBy b (following b 12 j first), numberAt b q 4 = sysvHash (string b (numberAt b (q+8) 4))
   have done : I count (out',weak',p') := by
-    refine loop_ok (I := I) ?_ count 0 _ _ (by omega) ⟨rfl,by simp,by simp,by simp⟩ loop
+    refine loop_ok (I := I) ?_ count 0 _ _ (Nat.zero_add _) ⟨rfl,by simp,by simp,by simp⟩ loop
     rintro i ⟨o,w,p⟩ res _ ⟨here,outs,weaks,checks⟩ ok
     dsimp only at here
     subst here
@@ -95,10 +95,10 @@ private theorem needs_rows (k : Mappable moves b) (r : Reads b v) {strings first
     obtain ⟨_,test,ok⟩ := bind_ok.mp ok
     have test := checked test
     simp only [Bool.and_eq_true,beq_iff_eq] at test
-    have f0 := fields k r at_n (i := 0) (j := 2) (by omega)
+    have f0 := fields k r at_n (i := 0) (j := 2) (by decide)
     simp only [Nat.add_zero] at f0
     rw [f0] at test
-    simp only [fields k r at_n (i := 2) (by omega),fields k r at_n (i := 4) (by omega),fields k r at_n (i := 8) (by omega),fields k r at_n (i := 12) (by omega),names] at ok
+    simp only [fields k r at_n (i := 2) (by decide),fields k r at_n (i := 4) (by decide),fields k r at_n (i := 8) (by decide),fields k r at_n (i := 12) (by decide),names] at ok
     obtain ⟨⟨o2,w2,q2⟩,inner,ok⟩ := bind_ok.mp ok
     cases ok
     generalize start : a+numberAt b (a+8) 4 = q0 at inner
@@ -108,7 +108,7 @@ private theorem needs_rows (k : Mappable moves b) (r : Reads b v) {strings first
       (∀ x, x ∈ s.2.1 ↔ x ∈ w ∨ ∃ l < m, numberAt b (following b 12 l q0+4) 2 / 2 % 2 = 1 ∧ x = numberAt b (following b 12 l q0+6) 2) ∧
       ∀ l < m, numberAt b (following b 12 l q0) 4 = sysvHash (string b (numberAt b (following b 12 l q0+8) 4))
     have turn : J (numberAt b (a+2) 2) (o2,w2,q2) := by
-      refine loop_ok (I := J) ?_ _ 0 _ _ (by omega) ⟨rfl,by simp,by simp,by simp⟩ inner
+      refine loop_ok (I := J) ?_ _ 0 _ _ (Nat.zero_add _) ⟨rfl,by simp,by simp,by simp⟩ inner
       rintro m ⟨o3,w3,q3⟩ res _ ⟨here,outs,weaks,checks⟩ ok
       dsimp only at here
       subst here
@@ -121,42 +121,36 @@ private theorem needs_rows (k : Mappable moves b) (r : Reads b v) {strings first
       cases at_
       obtain ⟨_,hash,ok⟩ := bind_ok.mp ok
       have hash := checked hash
-      have g0 := fields k r at_m (i := 0) (j := 4) (by omega)
+      have g0 := fields k r at_m (i := 0) (j := 4) (by decide)
       simp only [Nat.add_zero] at g0
-      simp only [g0,fields k r at_m (i := 8) (by omega),beq_iff_eq,sysvHash_same] at hash
-      simp only [fields k r at_m (i := 4) (by omega),fields k r at_m (i := 6) (by omega),fields k r at_m (i := 8) (by omega),
-        fields k r at_m (i := 12) (by omega)] at ok
-      have less : ∀ {P : Nat → Prop}, (∃ l < m+1, P l) ↔ (∃ l < m, P l) ∨ P m := fun {P} =>
-        ⟨fun ⟨l,lt,h⟩ => (Nat.lt_succ_iff_lt_or_eq.mp lt).elim (fun lt => .inl ⟨l,lt,h⟩) fun same => .inr (same ▸ h),
-          fun h => h.elim (fun ⟨l,lt,h⟩ => ⟨l,by omega,h⟩) fun h => ⟨m,by omega,h⟩⟩
+      simp only [g0,fields k r at_m (i := 8) (by decide),beq_iff_eq,sysvHash_same] at hash
+      simp only [fields k r at_m (i := 4) (by decide),fields k r at_m (i := 6) (by decide),fields k r at_m (i := 8) (by decide),
+        fields k r at_m (i := 12) (by decide)] at ok
       have all : ∀ l < m+1, numberAt b (following b 12 l q0) 4 = sysvHash (string b (numberAt b (following b 12 l q0+8) 4)) := fun l lt =>
         (Nat.lt_succ_iff_lt_or_eq.mp lt).elim (checks l) fun same => by rw [same,pq]; exact hash
       split at ok
       · rename_i flag
         cases ok
         refine ⟨_,rfl,by dsimp only; rw [following,pq],fun e => ?_,fun x => ?_,all⟩
-        · rw [List.mem_cons,outs,less,pq,or_comm,or_assoc]; rfl
-        · rw [List.mem_cons,weaks,less,pq,or_comm,or_assoc]
+        · rw [List.mem_cons,outs,Nat.exists_lt_succ_right,pq,or_comm,or_assoc]; rfl
+        · rw [List.mem_cons,weaks,Nat.exists_lt_succ_right,pq,or_comm,or_assoc]
           simp only [beq_iff_eq.mp flag,true_and]
       · rename_i flag
         cases ok
         refine ⟨_,rfl,by dsimp only; rw [following,pq],fun e => ?_,fun x => ?_,all⟩
-        · rw [List.mem_cons,outs,less,pq,or_comm,or_assoc]; rfl
+        · rw [List.mem_cons,outs,Nat.exists_lt_succ_right,pq,or_comm,or_assoc]; rfl
         · have flag : ¬ numberAt b (q+4) 2 / 2 % 2 = 1 := by simpa using flag
-          rw [weaks,less,pq]
+          rw [weaks,Nat.exists_lt_succ_right,pq]
           simp only [flag,false_and,or_false]
     obtain ⟨_,outs2,weaks2,checks2⟩ := turn
     dsimp only at outs2 weaks2 checks2
-    have less : ∀ {P : Nat → Prop}, (∃ l < i+1, P l) ↔ (∃ l < i, P l) ∨ P i := fun {P} =>
-      ⟨fun ⟨l,lt,h⟩ => (Nat.lt_succ_iff_lt_or_eq.mp lt).elim (fun lt => .inl ⟨l,lt,h⟩) fun same => .inr (same ▸ h),
-        fun h => h.elim (fun ⟨l,lt,h⟩ => ⟨l,by omega,h⟩) fun h => ⟨i,by omega,h⟩⟩
     have several : ∀ {P : Nat → Prop}, (∃ q ∈ neededBy b a, P q) ↔ ∃ m < numberAt b (a+2) 2, P (following b 12 m q0) := fun {P} =>
       ⟨fun ⟨q,mem,h⟩ => by obtain ⟨m,lt,rfl⟩ := (chain q).mp mem; exact ⟨m,lt,h⟩,fun ⟨m,lt,h⟩ => ⟨_,(chain _).mpr ⟨m,lt,rfl⟩,h⟩⟩
     refine ⟨_,rfl,by dsimp only; rw [following,pa],fun e => ?_,fun x => ?_,fun j lt => ?_⟩
     · dsimp only
-      rw [outs2,outs,less,pa,several]
+      rw [outs2,outs,Nat.exists_lt_succ_right,pa,several]
     · dsimp only
-      rw [weaks2,weaks,less,pa,several]
+      rw [weaks2,weaks,Nat.exists_lt_succ_right,pa,several]
     · rcases Nat.lt_succ_iff_lt_or_eq.mp lt with lt | rfl
       · exact checks j lt
       · rw [pa]
@@ -188,7 +182,7 @@ private theorem defs_rows (k : Mappable moves b) (r : Reads b v) {strings first 
     ∀ j < i, let a := following b 16 j first
       numberAt b a 2 = 1 ∧ numberAt b (a+4) 2 = j+1 ∧ (numberAt b (a+2) 2 % 2 = 1 ↔ j = 0) ∧ numberAt b (a+8) 4 = sysvHash (name a)
   have done : I count (out',p') := by
-    refine loop_ok (I := I) ?_ count 0 _ _ (by omega) ⟨rfl,by simp,by simp⟩ loop
+    refine loop_ok (I := I) ?_ count 0 _ _ (Nat.zero_add _) ⟨rfl,by simp,by simp⟩ loop
     rintro i ⟨o,p⟩ res lt ⟨here,outs,checks⟩ ok
     dsimp only at here
     subst here
@@ -198,10 +192,10 @@ private theorem defs_rows (k : Mappable moves b) (r : Reads b v) {strings first 
     split at ok
     case h_2 => cases ok
     rename_i n at_n
-    have f0 := fields k r at_n (i := 0) (j := 2) (by omega)
+    have f0 := fields k r at_n (i := 0) (j := 2) (by decide)
     simp only [Nat.add_zero] at f0
-    simp only [f0,fields k r at_n (i := 2) (by omega),fields k r at_n (i := 4) (by omega),fields k r at_n (i := 8) (by omega),fields k r at_n (i := 12) (by omega),
-      fields k r at_n (i := 16) (by omega),fields k r at_n small,names] at ok
+    simp only [f0,fields k r at_n (i := 2) (by decide),fields k r at_n (i := 4) (by decide),fields k r at_n (i := 8) (by decide),fields k r at_n (i := 12) (by decide),
+      fields k r at_n (i := 16) (by decide),fields k r at_n small,names] at ok
     obtain ⟨_,test,ok⟩ := bind_ok.mp ok
     have test := checked test
     simp only [Bool.and_eq_true,beq_iff_eq,sysvHash_same] at test
@@ -209,9 +203,6 @@ private theorem defs_rows (k : Mappable moves b) (r : Reads b v) {strings first 
     have base : numberAt b (a+2) 2 % 2 = 1 ↔ i = 0 := by
       have := congrArg (· = true) base
       simpa using this
-    have less : ∀ {P : Nat → Prop}, (∃ l < i+1, P l) ↔ (∃ l < i, P l) ∨ P i := fun {P} =>
-      ⟨fun ⟨l,lt,h⟩ => (Nat.lt_succ_iff_lt_or_eq.mp lt).elim (fun lt => .inl ⟨l,lt,h⟩) fun same => .inr (same ▸ h),
-        fun h => h.elim (fun ⟨l,lt,h⟩ => ⟨l,by omega,h⟩) fun h => ⟨i,by omega,h⟩⟩
     have all : ∀ j < i+1, let a := following b 16 j first
         numberAt b a 2 = 1 ∧ numberAt b (a+4) 2 = j+1 ∧ (numberAt b (a+2) 2 % 2 = 1 ↔ j = 0) ∧ numberAt b (a+8) 4 = sysvHash (name a) := fun j lt => by
       rcases Nat.lt_succ_iff_lt_or_eq.mp lt with lt | rfl
@@ -224,14 +215,14 @@ private theorem defs_rows (k : Mappable moves b) (r : Reads b v) {strings first 
       cases ok
       refine ⟨_,rfl,by dsimp only; rw [following,pa],fun e => ?_,all⟩
       have zero : i ≠ 0 := by simpa using zero
-      rw [List.mem_cons,outs,less,pa,or_comm]
+      rw [List.mem_cons,outs,Nat.exists_lt_succ_right,pa,or_comm]
       simp only [ne_eq,zero,not_false_eq_true,true_and]
       rfl
     · rename_i zero
       cases ok
       refine ⟨_,rfl,by dsimp only; rw [following,pa],fun e => ?_,all⟩
       have zero : i = 0 := by simpa using zero
-      rw [outs,less]
+      rw [outs,Nat.exists_lt_succ_right]
       simp only [zero,ne_eq,not_true_eq_false,false_and,or_false]
   exact done.2
 
@@ -383,11 +374,14 @@ theorem find_number : ∀ {l : List Tagged}, (l.map (·.number)).Nodup → ∀ {
       rw [show (u.number == t.number) = false from beq_eq_false_iff_ne.mpr this]
       exact find_number once.2 mem
 
+-- Keep version lookups and byte reads folded when comparing row fields.
+attribute [local irreducible] versions string numberAt tag
+
 /-- A row has the version with its number, if there is only one. -/
 theorem row_version (once : ((versions b).map (·.number)).Nodup) {t : Tagged} (mem : t ∈ versions b) {i : Nat} (same : (nameRow b i).number = t.number)
     (some_ : 2 ≤ t.number) : (nameRow b i).version = some t.version := by
-  have shape : (nameRow b i).version = if (nameRow b i).number < 2 then none else ((versions b).find? (·.number == (nameRow b i).number)).map (·.version) := rfl
-  rw [shape,same,ite_eq_right_iff.mpr (fun lt => absurd lt (by omega)),find_number once mem]
+  have shape : (nameRow b i).version = if (nameRow b i).number < 2 then none else ((versions b).find? (·.number == (nameRow b i).number)).map (·.version) := by unfold nameRow; rfl
+  rw [shape,same,ite_eq_right (Nat.not_lt.mpr some_),find_number once mem]
   rfl
 
 namespace SameVersions

@@ -163,9 +163,9 @@ theorem defs_agree {strings : Relr.Elf.Objects.Section} (names : stored b ((tag 
       rw [Nat.add_assoc a0 e,lies.number (by omega),← Nat.add_assoc start e]
     have this : NumberedAs b (num b (start+e+4) 2 % 0x8000,name) (a0+e+4) (a0+e+numberAt b (a0+e+12) 4) := by
       constructor
-      · rw [at_ 4 2 (by omega)]
-      · rw [at_ 12 4 (by omega),inner]; exact nameText_string names named
-    rw [chained,at_ 16 4 (by omega)]
+      · rw [at_ 4 2 (by decide)]
+      · rw [at_ 12 4 (by decide),inner]; exact nameText_string names named
+    rw [chained,at_ 16 4 (by decide)]
     by_cases zero : num b (start+e+16) 4 = 0
     · simp only [zero,beq_self_eq_true,ite_true] at ok ⊢
       cases ok
@@ -190,9 +190,9 @@ theorem asks_agree {strings : Relr.Elf.Objects.Section} (names : stored b ((tag 
       rw [Nat.add_assoc,lies.number (by omega),Nat.add_assoc]
     have this : NumberedAs b (num b (start+e+6) 2 % 0x8000,name) (a0+e+6) (a0+e+8) := by
       constructor
-      · rw [at_ 6 2 (by omega)]
-      · rw [at_ 8 4 (by omega)]; exact nameText_string names named
-    rw [chained,at_ 12 4 (by omega)]
+      · rw [at_ 6 2 (by decide)]
+      · rw [at_ 8 4 (by decide)]; exact nameText_string names named
+    rw [chained,at_ 12 4 (by decide)]
     by_cases zero : num b (start+e+12) 4 = 0
     · simp only [zero,beq_self_eq_true,ite_true] at ok ⊢
       cases ok
@@ -219,9 +219,9 @@ theorem needs_agree {strings : Relr.Elf.Objects.Section} (names : stored b ((tag
     obtain ⟨here,rfl,agree⟩ := asks_agree names lies _ _ _ _ inner
     have agree : Agree (fun x q => NumberedAs b x (q+6) (q+8)) here (neededBy b (a0+e)) := by
       unfold neededBy
-      rw [at_ 2 2 (by omega),at_ 8 4 (by omega),Nat.add_assoc a0 e]
+      rw [at_ 2 2 (by decide),at_ 8 4 (by decide),Nat.add_assoc a0 e]
       exact agree
-    rw [chained,at_ 12 4 (by omega)]
+    rw [chained,at_ 12 4 (by decide)]
     by_cases zero : num b (start+e+12) 4 = 0
     · simp only [zero,beq_self_eq_true,ite_true] at ok ⊢
       cases ok
@@ -304,6 +304,9 @@ structure ReadContents (b : ByteArray) (f : FileInfo) (ys : Array SharedSymbol) 
     (∀ t ∈ versions b, t.library ≠ none → ∃ e ∈ needs, e.1 = t.number ∧ letters e.2 = t.version.2) ∧ own = defs.map (·.2) ∧
     (∀ v ∈ f.sections.toList.find? (·.kind == 0x6fffffff), v.size = 2*f.symbols.size) ∧
     (List.range f.symbols.size).tail.filterMapM (SharedFile.symbolAt .x86 b f defs needs (f.sections.toList.find? (·.kind == 0x6fffffff))) = .ok ys.toList
+
+-- Keep version lookups and byte reads folded when comparing row fields.
+attribute [local irreducible] versions string numberAt tag
 
 theorem contents_read {f : FileInfo} {st strings : Relr.Elf.Objects.Section} (p : Directed b f st strings) {ys : Array SharedSymbol} {own : List String}
     (ok : SharedFile.contents .x86 b f = .ok (ys,own)) : ReadContents b f ys own := by
@@ -402,7 +405,7 @@ theorem row_read {f : FileInfo} {st strings : Relr.Elf.Objects.Section} (t : Lib
     (ok : SharedFile.symbolAt .x86 b f defs needs (f.sections.toList.find? (·.kind == 0x6fffffff)) i = .ok o) :
     (∀ y ∈ o, SameShared (nameRow b i) y ∧ ¬Private (nameRow b i)) ∧ (o = none → Private (nameRow b i)) := by
   obtain ⟨name,bind,kind,visibility,place,value,size⟩ := row_same t p lt
-  have small : ∀ c ∈ (nameRow b i).name, c < 256 := fun c mem => text_small _ _ c mem
+  have small : ∀ c ∈ (nameRow b i).name, c < 256 := fun c mem => by unfold nameRow string at mem; exact text_small _ _ c mem
   -- The word of DT_VERSYM.
   have word : ∃ raw, raw = ((f.sections.toList.find? (·.kind == 0x6fffffff)).map fun v => SystemLink.Machine.read .x86 b (v.start+2*i) 2).getD 1 ∧
       (nameRow b i).number = raw % 2^15 ∧ (nameRow b i).hidden = decide (2^15 ≤ raw) := by
@@ -418,7 +421,7 @@ theorem row_read {f : FileInfo} {st strings : Relr.Elf.Objects.Section} (t : Lib
       simp only [at_,Option.elim,Option.map_some,Option.getD_some,machine_read,lies.number (show 2*i < v.size by omega)]
       exact ⟨trivial,trivial⟩
   obtain ⟨raw,same_,number,hidden⟩ := word
-  have shape : (nameRow b i).version = if (nameRow b i).number < 2 then none else ((versions b).find? (·.number == (nameRow b i).number)).map (·.version) := rfl
+  have shape : (nameRow b i).version = if (nameRow b i).number < 2 then none else ((versions b).find? (·.number == (nameRow b i).number)).map (·.version) := by unfold nameRow; rfl
   unfold SharedFile.symbolAt at ok
   dsimp only at ok
   rw [← same_] at ok
@@ -453,9 +456,9 @@ theorem row_read {f : FileInfo} {st strings : Relr.Elf.Objects.Section} (t : Lib
     by_cases low : raw % 0x8000 ≤ 1
     · rw [ite_eq_left low] at ver
       subst ver
-      rw [ite_eq_left (show raw % 2^15 < 2 by omega)]; rfl
+      rw [ite_eq_left (show raw % 2^15 < 2 from Nat.lt_succ_of_le low)]; rfl
     · rw [ite_eq_right low] at ver
-      rw [ite_eq_right (show ¬raw % 2^15 < 2 by omega)]
+      rw [ite_eq_right (show ¬raw % 2^15 < 2 from fun h => low (Nat.le_of_lt_succ h))]
       have hit : ∀ {n : String}, version = some n → (∃ u ∈ versions b, raw % 0x8000 = u.number ∧ letters n = u.version.2) →
           version.map letters = (((versions b).find? (·.number == raw % 2^15)).map (·.version)).map (·.2) := by
         rintro n rfl ⟨u,mu,num_,text_⟩
