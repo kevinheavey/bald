@@ -2623,3 +2623,13 @@ where
   | some b => do
     let o ← cmpOrdInst.cmp b x
     ok (some (if o = .gt then b else x))"""
+
+[symbol-insertion-names]
+models = { "bald_par.Par" = "arbitrary" }
+roots = ["crate::Insertions::materialize_for_link", "{impl core::default::Default for crate::Insertions}::default"]
+include = ["crate::Insertions"]
+# Shared operands are parametric so the caller can pass its own Resolution and file types.
+opaque = ["bald_resolve_types::Resolution", "bald_input_types::ObjectFile", "crate::deferred::_::materialize", "crate::deferred::defines_global_ifunc", "crate::Part", "crate::deferred::Source"]
+arbitrary = true
+cases = "DriverPostMaterialCases"
+modules = { DriverPostMaterial = ["empty", "unchanged"] }

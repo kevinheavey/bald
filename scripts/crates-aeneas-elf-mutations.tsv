@@ -1125,3 +1125,4 @@ GlobalsCount	layout-types	layout-records:src/lib.rs	self.local_count	self.local_
 LazySmall	resolve-lazy-table	src/lib.rs	lookups < 8192	lookups < 8191	true	false	DriverLazyLimit	cutoff
 LazyExact	resolve-lazy-table	src/lib.rs	lookups / 16	lookups / 17	(some 129, true, some 0)	(some Std.Usize.max, true, some 0)	DriverLazyLimit	large
 LazyMiss	resolve-lazy-table	src/lib.rs	entry.matches(confirm, name_len)	entry.matches(confirm, name_len.saturating_sub(1))	(some (some 4), some none)	(some none, some (some 4))	DriverLazyLimitLookup	row
+PostMaterialEmpty	symbol-insertion-names	src/deferred.rs	if self.parts.is_empty() && self.deferred.is_empty() {	if self.parts.is_empty() && !self.deferred.is_empty() {	true	false	DriverPostMaterial	unchanged
