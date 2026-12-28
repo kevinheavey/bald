@@ -93,7 +93,7 @@ def catalog : List Slice := [
   -- The direct GNU executable has State::Gnu tag 0 and Gnu::Executable
   -- tag 0. OutputKind::Executable is 0 (repr(u8)). The history bit
   -- was_shared is not read by these queries.
-  { file := "args-output-mode", name := "fn <impl at crates/bald-args-output-mode/src/lib.rs:134:1: 134:16>::lld("
+  { file := "args-output-mode", name := "fn <impl at crates/bald-args-output-mode/src/lib.rs:132:1: 132:16>::lld("
     header := "gnuLld : Option Bool"
     numeric := [2]
     dict := [
@@ -101,14 +101,14 @@ def catalog : List Slice := [
       (1,"_0 = const false; goto bb3","let r0 := false"),
       (2,"_0 = const true; goto bb3","let r0 := true"),
       (3,"return","")] },
-  { file := "args-output-mode", name := "fn <impl at crates/bald-args-output-mode/src/lib.rs:25:1: 25:9>::kind("
+  { file := "args-output-mode", name := "fn <impl at crates/bald-args-output-mode/src/lib.rs:24:1: 24:9>::kind("
     header := "gnuKind (tag : Nat) : Option Nat"
     numeric := [2]
     dict := [
       (0,"_2 = discriminant(_1); switchInt(move _2) -> [0: bb5, 1: bb4, 2: bb3, 3: bb2, otherwise: bb1]","let r2 := tag"),
       (5,"_0 = Executable; goto bb6","let r0 := (0 : Nat)"),
       (6,"return","")] },
-  { file := "args-elf", name := "fn <impl at crates/bald-args-elf/src/lib.rs:173:1: 173:16>::is_shared("
+  { file := "args-elf", name := "fn <impl at crates/bald-args-elf/src/lib.rs:172:1: 172:16>::is_shared("
     header := "kindShared (tag : Nat) : Bool"
     total := true
     numeric := [2]
@@ -117,7 +117,7 @@ def catalog : List Slice := [
       (1,"_0 = const false; goto bb3","let r0 := false"),
       (2,"_0 = const true; goto bb3","let r0 := true"),
       (3,"return","")] },
-  { file := "args-elf", name := "fn <impl at crates/bald-args-elf/src/lib.rs:173:1: 173:16>::is_pie("
+  { file := "args-elf", name := "fn <impl at crates/bald-args-elf/src/lib.rs:172:1: 172:16>::is_pie("
     header := "kindPie (tag : Nat) : Bool"
     total := true
     numeric := [2]
@@ -126,7 +126,7 @@ def catalog : List Slice := [
       (1,"_0 = const false; goto bb3","let r0 := false"),
       (2,"_0 = const true; goto bb3","let r0 := true"),
       (3,"return","")] },
-  { file := "args-elf", name := "fn <impl at crates/bald-args-elf/src/lib.rs:173:1: 173:16>::is_relocatable("
+  { file := "args-elf", name := "fn <impl at crates/bald-args-elf/src/lib.rs:172:1: 172:16>::is_relocatable("
     header := "kindReloc (tag : Nat) : Bool"
     total := true
     numeric := [2]
@@ -135,7 +135,7 @@ def catalog : List Slice := [
       (1,"_0 = const false; goto bb3","let r0 := false"),
       (2,"_0 = const true; goto bb3","let r0 := true"),
       (3,"return","")] },
-  { file := "args-output-mode", name := "fn <impl at crates/bald-args-output-mode/src/lib.rs:134:1: 134:16>::requests("
+  { file := "args-output-mode", name := "fn <impl at crates/bald-args-output-mode/src/lib.rs:132:1: 132:16>::requests("
     header := "gnuRequests : Option (Bool × Bool × Bool)"
     numeric := [2]
     dict := [
@@ -147,12 +147,12 @@ def catalog : List Slice := [
       (8,"_7 = OutputKind::is_relocatable(copy _4) -> return bb9","let r7 := kindReloc r4"),
       (9,"_0 = Requests { shared: move _5, pie: move _6, relocatable: move _7 }; goto bb11","let r0 := (r5,r6,r7)"),
       (11,"return","")] },
-  { file := "args-output-mode", name := "fn <impl at crates/bald-args-output-mode/src/lib.rs:134:1: 134:16>::shared("
+  { file := "args-output-mode", name := "fn <impl at crates/bald-args-output-mode/src/lib.rs:132:1: 132:16>::shared("
     header := "gnuShared : Option Bool"
     dict := [
       (0,"_2 = OutputMode::requests(copy _1) -> return bb1","gnuRequests.bind fun r2 =>"),
       (1,"_0 = copy (_2.0: bool); return","let r0 := r2.1")] },
-  { file := "args-output-mode", name := "fn <impl at crates/bald-args-output-mode/src/lib.rs:134:1: 134:16>::relocatable("
+  { file := "args-output-mode", name := "fn <impl at crates/bald-args-output-mode/src/lib.rs:132:1: 132:16>::relocatable("
     header := "gnuReloc : Option Bool"
     dict := [
       (0,"_2 = OutputMode::requests(copy _1) -> return bb1","gnuRequests.bind fun r2 =>"),
@@ -189,7 +189,7 @@ def catalog : List Slice := [
       (3,"_8 = Option::<usize>::None; _0 = check_filtees(move _2, copy _4, copy _6, move _8) -> return bb4",
         "let r8 := false; (filtees r2 r4 r6 r8).bind fun r0 =>"),
       (4,"return","")] },
-  { file := "args-macho", name := "fn <impl at crates/bald-args-macho/src/lib.rs:433:1: 433:15>::uses_macho_options("
+  { file := "args-macho", name := "fn <impl at crates/bald-args-macho/src/lib.rs:431:1: 431:15>::uses_macho_options("
     header := "usesMacho (ld64 hasOption : Bool) : Bool"
     total := true
     dict := [
@@ -200,7 +200,7 @@ def catalog : List Slice := [
       (3,"return","")] },
   -- The safe arm returns None before consulting relocatability. With
   -- Mach-O options, platform_error is outside this GNU projection.
-  { file := "args-macho", name := "fn <impl at crates/bald-args-macho/src/lib.rs:433:1: 433:15>::selected_platform_error("
+  { file := "args-macho", name := "fn <impl at crates/bald-args-macho/src/lib.rs:431:1: 431:15>::selected_platform_error("
     header := "platform (ld64 hasOption _reloc : Bool) : Option Bool"
     dict := [
       (0,"_3 = MachoArgs::uses_macho_options(copy _1) -> return bb1","let r3 := usesMacho ld64 hasOption"),
@@ -211,7 +211,7 @@ def catalog : List Slice := [
   -- call graph, conflict). Only None and conflict reach modeled results.
   -- The standard take operations leave None and an empty Vec respectively.
   -- A supported return witnesses a path without any order-file reads.
-  { file := "args-state", name := "fn ordering::<impl at crates/bald-args-state/src/ordering.rs:46:1: 46:14>::take("
+  { file := "args-state", name := "fn ordering::<impl at crates/bald-args-state/src/ordering.rs:51:1: 51:14>::take("
     header := "takeElf (request : Nat) : Option Nat"
     numeric := [5]
     dict := [
@@ -222,27 +222,82 @@ def catalog : List Slice := [
       (3,"_5 = discriminant(((_3 as Some).0: ordering::OrderFile)); switchInt(move _5) -> [1: bb4, otherwise: bb2]","let r5 := r3 - 1"),
       (7,"_9 = const false; return",""),
       (11,"switchInt(copy _9) -> [0: bb7, otherwise: bb10]","")] },
-  { file := "args-state", name := "fn ordering::<impl at crates/bald-args-state/src/ordering.rs:17:1: 17:12>::take_macho("
+  { file := "args-state", name := "fn ordering::<impl at crates/bald-args-state/src/ordering.rs:22:1: 22:12>::take_macho("
     header := "takeMach (empty : Bool) : Bool"
     total := true
     dict := [
-      (0,"_2 = &mut ((*_1).2: std::vec::Vec<ordering::MachOrder>); _0 = std::mem::take::<Vec<MachOrder>>(copy _2) -> return bb1",
+      (0,"_2 = &mut ((*_1).5: std::vec::Vec<ordering::MachOrder>); _0 = std::mem::take::<Vec<MachOrder>>(copy _2) -> return bb1",
         "let r2 := empty; let r0 := r2"),
       (1,"return","")] },
-  { file := "args-parse-c", name := "fn finish_order(_1: &mut ParseState"
-    header := "elfOrder (request : Nat) : Option Bool"
-    numeric := [6]
+  { file := "args-state", name := "fn ordering::<impl at crates/bald-args-state/src/ordering.rs:51:1: 51:14>::has_call_graph("
+    header := "hasGraph (request : Nat) : Option Bool"
+    numeric := [2]
     dict := [
-      (0,"_2 = &mut ((*_1).2: bald_args_state::CommonState<'_>); _4 = &mut (((*_2).5: bald_args_state::ordering::Orders).0: bald_args_state::ordering::Requests); _5 = copy ((((*_1).14: bald_args_state::OptimizationState).0: bald_args_elf::OptimizationArgs).5: bald_call_graph_types::CallGraphProfileSort); _3 = Requests::take(move _4, move _5) -> return bb1",
-        "(takeElf request).bind fun r3 =>"),
-      (1,"_7 = discriminant(_3); switchInt(move _7) -> [0: bb25, 1: bb3, otherwise: bb2]","let r7 := r3 != 0"),
-      (3,"_6 = discriminant(((_3 as Some).0: bald_args_state::ordering::OrderFile)); switchInt(move _6) -> [0: bb5, 1: bb4, 2: bb6, otherwise: bb2]","let r6 := r3 - 1"),
-      (6,"_8 = bald_error::implementation::literal(const \"--symbol-ordering-file and --call-graph-ordering-file may not be used together\") -> return bb7",""),
-      (7,"_0 = Result::<(), anyhow::Error>::Err(move _8); goto bb26","let r0 := false"),
-      (21,"_0 = Result::<(), anyhow::Error>::Ok(const ()); goto bb22","let r0 := true"),
-      (22,"return",""),
-      (25,"_31 = discriminant(_3); switchInt(move _31) -> [1: bb21, 0: bb21, otherwise: bb2]","let r31 := r3 != 0"),
-      (26,"_32 = discriminant(_3); switchInt(move _32) -> [1: bb22, 0: bb22, otherwise: bb2]","let r32 := r3 != 0")] },
+      (0,"_3 = discriminant(((*_1).0: std::option::Option<ordering::OrderFile>)); switchInt(move _3) -> [1: bb2, 0: bb1, otherwise: bb5]",
+        "let r3 := request != 0"),
+      (1,"_0 = const false; goto bb4","let r0 := false"),
+      (2,"_2 = discriminant(((((*_1).0: std::option::Option<ordering::OrderFile>) as Some).0: ordering::OrderFile)); switchInt(move _2) -> [1: bb3, otherwise: bb1]",
+        "let r2 := request - 1"),
+      (3,"_0 = const true; goto bb4","let r0 := true"),
+      (4,"return","") ] },
+  -- Errors before the transfer drop the still-owned fields. A conflict
+  -- after the transfer reaches the same cleanup with both flags cleared.
+  { file := "args-parse-c", name := "fn finish_order(_1: &mut ParseState"
+    header := "orderCleanup (r5 r78 r79 r80 r0 : Bool) : Option Bool"
+    start := 78
+    dict := [
+      (78,"_83 = discriminant(_5); switchInt(move _83) -> [1: bb88, 0: bb79, otherwise: bb35]","let r83 := r5"),
+      (79,"_78 = const false; switchInt(copy _79) -> [0: bb93, otherwise: bb95]",""),
+      (80,"return",""),
+      (88,"switchInt(copy _78) -> [0: bb79, otherwise: bb89]",""),
+      (89,"drop(((_5 as Some).0: std::string::String)) -> return bb79",""),
+      (90,"_79 = const false; _79 = const false; _80 = const false; goto bb80",""),
+      (93,"switchInt(copy _80) -> [0: bb90, otherwise: bb94]",""),
+      (94,"drop((_3.5: std::option::Option<std::vec::Vec<std::vec::Vec<std::vec::Vec<u8>>>>)) -> return bb90",""),
+      (95,"drop((_3.1: std::vec::Vec<bald_balanced_order_types::CompressionSection>)) -> return bb93","") ] },
+  -- Only the non-Mach-O continuation without a temporal file read
+  -- reaches bb53. Move the settings before taking the ELF request.
+  -- bb59 and bb60 would open order files, outside this slice.
+  { file := "args-parse-c", name := "fn finish_order(_1: &mut ParseState"
+    header := "finishOrder (s : Columns) : Option (Bool × Columns)"
+    numeric := [53]
+    stop := [(78,"(orderCleanup r5 r78 r79 r80 r0).map fun ok => (ok,s)"), (80,"some (r0,s)")]
+    dict := [
+      (0,"_79 = const false; _78 = const false; _80 = const false; _2 = &mut ((*_1).2: bald_args_state::CommonState<'_>); _4 = &mut (((*_2).5: bald_args_state::ordering::Orders).0: bald_balanced_order_types::BalancedOrder); _79 = const true; _80 = const true; _3 = std::mem::take::<BalancedOrder>(copy _4) -> return bb1",
+        "let r3 := s.pending; let s := { s with pending := unbalanced }; let r79 := true; let r80 := true"),
+      (1,"_6 = &mut (((*_2).5: bald_args_state::ordering::Orders).2: std::option::Option<std::string::String>); _5 = Option::<String>::take(move _6) -> return bb2",
+        "let r5 := s.profile; let s := { s with profile := false }"),
+      (2,"_78 = const true; _8 = &((*_1).7: bald_args_macho::MachoArgs); _7 = MachoArgs::uses_macho_options(move _8) -> return bb3",
+        "let r78 := true; let r7 := usesMacho s.ld64 s.outputOption"),
+      (3,"switchInt(copy _7) -> [0: bb9, otherwise: bb4]",""),
+      (9,"switchInt(copy _7) -> [0: bb10, otherwise: bb16]",""),
+      (10,"_14 = &(_3.1: std::vec::Vec<bald_balanced_order_types::CompressionSection>); _13 = Vec::<CompressionSection>::is_empty(move _14) -> return bb11",
+        "let r13 := r3.sectionsEmpty"),
+      (11,"switchInt(move _13) -> [0: bb12, otherwise: bb16]",""),
+      (12,"_16 = &(((*_2).5: bald_args_state::ordering::Orders).3: bald_args_state::ordering::Requests); _15 = Requests::has_call_graph(move _16) -> return bb13",
+        "(hasGraph s.order).bind fun r15 =>"),
+      (13,"switchInt(move _15) -> [0: bb16, otherwise: bb14]",""),
+      (14,"_17 = bald_error::implementation::literal(const \"--bp-compression-sort-section is incompatible with --call-graph-ordering-file\") -> return bb15",""),
+      (15,"_0 = Result::<(), anyhow::Error>::Err(move _17); goto bb78","let r0 := false"),
+      (16,"switchInt(copy _7) -> [0: bb21, otherwise: bb17]",""),
+      (21,"switchInt(copy _7) -> [0: bb28, otherwise: bb22]",""),
+      (28,"_26 = discriminant(_5); switchInt(move _26) -> [1: bb29, 0: bb49, otherwise: bb35]","let r26 := r5"),
+      (49,"switchInt(copy _7) -> [0: bb53, otherwise: bb50]",""),
+      (53,"_79 = const false; _80 = const false; _49 = move _3; drop(((((*_1).14: bald_args_state::OptimizationState).0: bald_args_elf::OptimizationArgs).4: bald_balanced_order_types::BalancedOrder)) -> return bb54",
+        "let r79 := false; let r80 := false; let r49 := r3"),
+      (54,"((((*_1).14: bald_args_state::OptimizationState).0: bald_args_elf::OptimizationArgs).4: bald_balanced_order_types::BalancedOrder) = move _49; goto bb56",
+        "let s := { s with installed := r49 }"),
+      (56,"_51 = &mut (((*_2).5: bald_args_state::ordering::Orders).3: bald_args_state::ordering::Requests); _52 = copy ((((*_1).14: bald_args_state::OptimizationState).0: bald_args_elf::OptimizationArgs).5: bald_call_graph_types::CallGraphProfileSort); _50 = Requests::take(move _51, move _52) -> return bb57",
+        "(takeElf s.order).bind fun r50 =>"),
+      (57,"_54 = discriminant(_50); switchInt(move _54) -> [0: bb86, 1: bb58, otherwise: bb35]","let r54 := r50 != 0"),
+      (58,"_53 = discriminant(((_50 as Some).0: bald_args_state::ordering::OrderFile)); switchInt(move _53) -> [0: bb60, 1: bb59, 2: bb61, otherwise: bb35]",
+        "let r53 := r50 - 1"),
+      (61,"_55 = bald_error::implementation::literal(const \"--symbol-ordering-file and --call-graph-ordering-file may not be used together\") -> return bb62",""),
+      (62,"_0 = Result::<(), anyhow::Error>::Err(move _55); goto bb87","let r0 := false"),
+      (76,"_0 = Result::<(), anyhow::Error>::Ok(const ()); _78 = const false; _79 = const false; _80 = const false; goto bb80",
+        "let r0 := true"),
+      (86,"_81 = discriminant(_50); switchInt(move _81) -> [1: bb76, 0: bb76, otherwise: bb35]","let r81 := r50 != 0"),
+      (87,"_82 = discriminant(_50); switchInt(move _82) -> [1: bb78, 0: bb78, otherwise: bb35]","let r82 := r50 != 0") ] },
   { file := "args-parse-macho", name := "fn finish_order(_1: &mut CommonState"
     header := "machoOrder (empty : Bool) : Option Bool"
     dict := [
@@ -385,7 +440,7 @@ def catalog : List Slice := [
       (267,"_376 = <Result<(), anyhow::Error> as Try>::branch(move _377) -> return bb268","let r376 := r377"),
       (268,"_379 = discriminant(_376); switchInt(move _379) -> [0: bb269, 1: bb270, otherwise: bb2]","let r379 := r376"),
       (269,"_383 = &mut _124; _382 = bald_args_parse_c::optimization::finish_order(copy _383) -> return bb271",
-        "(elfOrder s.order).bind fun r382 =>"),
+        "(finishOrder s).bind fun (r382,s) =>"),
       (270,"_380 = move ((_376 as Break).0: std::result::Result<!, anyhow::Error>); _0 = <Result<ControlFlow<String, bald_args_types::Args<'_>>, anyhow::Error> as FromResidual<Result<!, anyhow::Error>>>::from_residual(copy _380) -> return bb786",
         "let r0 := Exit.error .deferred"),
       (271,"_381 = <Result<(), anyhow::Error> as Try>::branch(move _382) -> return bb272","let r381 := r382"),
@@ -455,7 +510,7 @@ def catalog : List Slice := [
       (198,"_290 = &((_124.2: bald_args_state::CommonState<'_>).3: bald_args_output_mode::OutputMode); _289 = bald_args_output_mode::OutputMode::lld(move _290) -> return bb199",
         "gnuLld.bind fun r289 =>"),
       (199,"switchInt(move _289) -> [0: bb200, otherwise: bb210]",""),
-      (200,"_291 = copy ((_124.9: bald_args_pe::PeArgs).102: bool); switchInt(move _291) -> [0: bb201, otherwise: bb210]","let r291 := s.peLink"),
+      (200,"_291 = copy ((_124.9: bald_args_pe::PeArgs).105: bool); switchInt(move _291) -> [0: bb201, otherwise: bb210]","let r291 := s.peLink"),
       (201,"_292 = copy ((_124.7: bald_args_macho::MachoArgs).77: bool); switchInt(move _292) -> [0: bb202, otherwise: bb210]","let r292 := s.ld64"),
       (202,"_297 = &(((_124.2: bald_args_state::CommonState<'_>).0: bald_args_common::CommonArgs<'_>).2: std::path::PathBuf); _296 = <PathBuf as Deref>::deref(move _297) -> return bb203",
         "let r296 := s.output"),
@@ -474,28 +529,53 @@ def catalog : List Slice := [
 
 private def edits : List (String × Nat × String × String) := [
   ("fn <impl at crates/bald-driver-options/src/lib.rs:7:30: 7:39>::eq(",0,"move _4","move _3"),
-  ("fn <impl at crates/bald-args-output-mode/src/lib.rs:134:1: 134:16>::lld(",1,"const false","const true"),
-  ("fn <impl at crates/bald-args-output-mode/src/lib.rs:25:1: 25:9>::kind(",5,"Executable","Shared"),
-  ("fn <impl at crates/bald-args-output-mode/src/lib.rs:134:1: 134:16>::requests(",9,"shared: move _5","shared: move _6"),
+  ("fn <impl at crates/bald-args-output-mode/src/lib.rs:132:1: 132:16>::lld(",1,"const false","const true"),
+  ("fn <impl at crates/bald-args-output-mode/src/lib.rs:24:1: 24:9>::kind(",5,"Executable","Shared"),
+  ("fn <impl at crates/bald-args-output-mode/src/lib.rs:132:1: 132:16>::requests(",9,"shared: move _5","shared: move _6"),
   ("fn check_filtees(",4,"move _6, move _8","move _8, move _6"),
   ("fn check_filtees(",6,"-f may","-F may"),
   ("fn check_filtees(",10,"-F may","-f may"),
   ("fn check_gnu_filtees(",0,"::shared","::pie"),
   ("fn check_gnu_filtees(",3,"copy _4, copy _6","copy _6, copy _4"),
   ("fn check_gnu_filtees(",3,"usize>::None","usize>::Some(const 1_usize)"),
-  ("fn <impl at crates/bald-args-macho/src/lib.rs:433:1: 433:15>::uses_macho_options(",2,"::is_some","::is_none"),
-  ("fn <impl at crates/bald-args-macho/src/lib.rs:433:1: 433:15>::selected_platform_error(",3,"::None","::Some"),
-  ("fn ordering::<impl at crates/bald-args-state/src/ordering.rs:46:1: 46:14>::take(",0,"Option::<OrderFile>::take","Option::<OrderFile>::clone"),
-  ("fn ordering::<impl at crates/bald-args-state/src/ordering.rs:46:1: 46:14>::take(",3,"_3 as Some","_4 as Some"),
-  ("fn ordering::<impl at crates/bald-args-state/src/ordering.rs:46:1: 46:14>::take(",2,"move _3","move _4"),
-  ("fn ordering::<impl at crates/bald-args-state/src/ordering.rs:17:1: 17:12>::take_macho(",0,"(*_1).2","(*_1).0"),
-  ("fn ordering::<impl at crates/bald-args-state/src/ordering.rs:17:1: 17:12>::take_macho(",0,"std::mem::take","std::mem::replace"),
+  ("fn <impl at crates/bald-args-macho/src/lib.rs:431:1: 431:15>::uses_macho_options(",2,"::is_some","::is_none"),
+  ("fn <impl at crates/bald-args-macho/src/lib.rs:431:1: 431:15>::selected_platform_error(",3,"::None","::Some"),
+  ("fn ordering::<impl at crates/bald-args-state/src/ordering.rs:51:1: 51:14>::take(",0,"Option::<OrderFile>::take","Option::<OrderFile>::clone"),
+  ("fn ordering::<impl at crates/bald-args-state/src/ordering.rs:51:1: 51:14>::take(",3,"_3 as Some","_4 as Some"),
+  ("fn ordering::<impl at crates/bald-args-state/src/ordering.rs:51:1: 51:14>::take(",2,"move _3","move _4"),
+  ("fn ordering::<impl at crates/bald-args-state/src/ordering.rs:22:1: 22:12>::take_macho(",0,"(*_1).5","(*_1).2"),
+  ("fn ordering::<impl at crates/bald-args-state/src/ordering.rs:22:1: 22:12>::take_macho(",0,"std::mem::take","std::mem::replace"),
+  ("fn ordering::<impl at crates/bald-args-state/src/ordering.rs:51:1: 51:14>::has_call_graph(",2,"1: bb3","1: bb1"),
   ("fn finish_order(_1: &mut ParseState",0,"Orders).0","Orders).1"),
-  ("fn finish_order(_1: &mut ParseState",0,"Requests::take","Requests::symbols"),
-  ("fn finish_order(_1: &mut ParseState",1,"discriminant(_3)","discriminant(_2)"),
-  ("fn finish_order(_1: &mut ParseState",6,"may not be used together","may be used together"),
-  ("fn finish_order(_1: &mut ParseState",7,"::Err","::Ok"),
-  ("fn finish_order(_1: &mut ParseState",21,"::Ok","::Err"),
+  ("fn finish_order(_1: &mut ParseState",0,"std::mem::take","std::mem::replace"),
+  ("fn finish_order(_1: &mut ParseState",1,"Orders).2","Orders).3"),
+  ("fn finish_order(_1: &mut ParseState",1,"::take","::clone"),
+  ("fn finish_order(_1: &mut ParseState",2,"uses_macho_options","ld64_syntax"),
+  ("fn finish_order(_1: &mut ParseState",3,"0: bb9","0: bb4"),
+  ("fn finish_order(_1: &mut ParseState",10,"_3.1","_3.2"),
+  ("fn finish_order(_1: &mut ParseState",11,"0: bb12","0: bb16"),
+  ("fn finish_order(_1: &mut ParseState",12,"Orders).3","Orders).4"),
+  ("fn finish_order(_1: &mut ParseState",13,"0: bb16","0: bb14"),
+  ("fn finish_order(_1: &mut ParseState",14,"incompatible","compatible"),
+  ("fn finish_order(_1: &mut ParseState",15,"::Err","::Ok"),
+  ("fn finish_order(_1: &mut ParseState",28,"discriminant(_5)","discriminant(_3)"),
+  ("fn finish_order(_1: &mut ParseState",28,"0: bb49","0: bb29"),
+  ("fn finish_order(_1: &mut ParseState",49,"0: bb53","0: bb50"),
+  ("fn finish_order(_1: &mut ParseState",53,"move _3","move _5"),
+  ("fn finish_order(_1: &mut ParseState",53,"_79 = const false","_79 = const true"),
+  ("fn finish_order(_1: &mut ParseState",54,"OptimizationArgs).4","OptimizationArgs).5"),
+  ("fn finish_order(_1: &mut ParseState",54,"move _49","move _48"),
+  ("fn finish_order(_1: &mut ParseState",56,"Orders).3","Orders).4"),
+  ("fn finish_order(_1: &mut ParseState",56,"Requests::take","Requests::symbols"),
+  ("fn finish_order(_1: &mut ParseState",57,"discriminant(_50)","discriminant(_52)"),
+  ("fn finish_order(_1: &mut ParseState",58,"2: bb61","2: bb59"),
+  ("fn finish_order(_1: &mut ParseState",61,"may not be used together","may be used together"),
+  ("fn finish_order(_1: &mut ParseState",62,"::Err","::Ok"),
+  ("fn finish_order(_1: &mut ParseState",76,"::Ok","::Err"),
+  ("fn finish_order(_1: &mut ParseState",78,"discriminant(_5)","discriminant(_3)"),
+  ("fn finish_order(_1: &mut ParseState",79,"copy _79","copy _80"),
+  ("fn finish_order(_1: &mut ParseState",93,"copy _80","copy _79"),
+  ("fn finish_order(_1: &mut ParseState",95,"_3.1","_3.5"),
   ("fn finish_order(_1: &mut CommonState",0,"Orders::take_macho","Orders::macho_section"),
   ("fn finish_order(_1: &mut CommonState",1,"move _4","move _5"),
   ("fn finish_order(_1: &mut CommonState",3,"::next","::last"),
@@ -526,7 +606,9 @@ private def edits : List (String × Nat × String × String) := [
   ("fn parse_with_diagnostics_inner(",259,"_367","_368"),
   ("fn parse_with_diagnostics_inner(",195,"_281","_283"),
   ("fn parse_with_diagnostics_inner(",198,"::lld","::shared"),
-  ("fn parse_with_diagnostics_inner(",200,".102:",".101:"),
+  -- The former lld_link slot now selects no_default_libraries, also a bool.
+  ("fn parse_with_diagnostics_inner(",200,".105:",".104:"),
+  ("fn parse_with_diagnostics_inner(",200,".105:",".102:"),
   ("fn parse_with_diagnostics_inner(",201,".77:",".76:"),
   ("fn parse_with_diagnostics_inner(",202,".2: std::path",".1: std::path"),
   ("fn parse_with_diagnostics_inner(",204,"[3]","[2]"),

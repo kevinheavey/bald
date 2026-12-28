@@ -32,6 +32,8 @@ theorem common : ∃ c, bald_args_state.CommonState.Insts.CoreDefaultDefault.def
     bald_args_threads.Threads.Insts.CoreDefaultDefault.default,
     bald_args_output_mode.OutputMode.Insts.CoreDefaultDefault.default,
     bald_args_state.ordering.Orders.Insts.CoreDefaultDefault.default,
+    bald_balanced_order_types.Compression.Insts.CoreDefaultDefault.default,
+    bald_balanced_order_types.BalancedOrder.Insts.CoreDefaultDefault.default,
     bald_args_common.side_output.SideOutput.Insts.CoreDefaultDefault.default,
     bald_args_gnu_defaults.Information.Insts.CoreDefaultDefault.default,Str.Insts.CoreConvertAsRefOsStr.as_ref,
     std.path.PathBuf.Insts.CoreDefaultDefault.default,bald_args_common.EntryPoint.Insts.CoreDefaultDefault.default,
@@ -139,7 +141,8 @@ theorem macho : ∃ x, bald_args_macho.MachoArgs.Insts.CoreDefaultDefault.defaul
   unfold bald_args_macho.MachoArgs.Insts.CoreDefaultDefault.default
   rw [p0]
   simp [core.default.DefaultBool.default,
-    bald_args_macho.option_policy.BalancedOrder.Insts.CoreDefaultDefault.default,
+    bald_balanced_order_types.Compression.Insts.CoreDefaultDefault.default,
+    bald_balanced_order_types.BalancedOrder.Insts.CoreDefaultDefault.default,
     bald_args_macho.option_policy.NegatableRefusals.Insts.CoreDefaultDefault.default,
     core.default.DefaultArray.default,bald_args_macho.UndefinedTreatment.Insts.CoreDefaultDefault.default,
     bald_args_macho.Commons.Insts.CoreDefaultDefault.default,bald_par.Mutex.Insts.CoreDefaultDefault.default,

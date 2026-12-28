@@ -26,7 +26,7 @@ theorem direct {disk args} (h : Domain disk args) (first : First s w)
     (ran : bald_args_plain.words.start s w line = ok (n,t)) :
     Direct obs (written (resumed t)) := by
   obtain ⟨pe,deferred,sizes⟩ := frame first ran
-  obtain ⟨version,format,elf,mach,verbose,em,filter,aux⟩ := initial first
+  obtain ⟨version,format,elf,mach,verbose,em,filter,aux,pending,installed,profile⟩ := initial first
   obtain ⟨_,_,read,_,_,ld,out,_,mode,_⟩ := DriverOptionsFinish.read h first texts
   rw [ran,ok.injEq] at read
   cases read
@@ -56,9 +56,12 @@ theorem direct {disk args} (h : Domain disk args) (first : First s w)
       s.common.information.print_output_format s.elf_link.args.verbose s.common.print_version
       s.elf_dynamic.args.filter.val.isEmpty s.elf_dynamic.args.auxiliary.val.isEmpty
       false false false true (DriverPreFinish.request s.common.orders.elf)
-      s.common.orders.macho.val.isEmpty = DriverPreFinish.direct s.common.aux_hash.val.toUInt64
+      s.common.orders.macho.val.isEmpty
+      (DriverPreFinish.balance s.common.orders.balanced)
+      (DriverPreFinish.balance s.optimization.args.balanced_order)
+      s.common.orders.temporal_profile.isSome = DriverPreFinish.direct s.common.aux_hash.val.toUInt64
   all_goals
-    rw [em,format,verbose,version,filter,aux,elf,mach,
+    rw [em,format,verbose,version,filter,aux,elf,mach,pending,installed,profile,
       show DriverPreFinish.bytes (CommandWords.lit "out").val = [111,117,116] by decide +kernel]
     rfl
 

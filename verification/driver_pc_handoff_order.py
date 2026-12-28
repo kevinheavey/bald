@@ -139,15 +139,23 @@ def balanced(mir):
     pkg = "balanced-order-types"
     path(one(mir, r"::enabled::promoted\[0\]", pkg), [
         (0, "_1 = Compression::None; _0 = &_1; ")])
-    start = (0, "_2 = copy ((*_1).1: bool); switchInt(move _2)", "i.startup")
-    off = path(one(mir, "::enabled", pkg), [start,
-        (2, "_3 = &((*_1).0: Compression); _4 = const BalancedOrder::enabled::promoted[0]; "
-            "_0 = <Compression as PartialEq>::ne(move _3, move _4)"),
-        (3, "")])
+    start = (0, "_2 = copy ((*_1).2: bool); switchInt(move _2)", "i.startup")
+    empty = "i.sections == 0"
+    enabled = one(mir, "::enabled", pkg)
+    off = path(enabled, [start,
+        (1, "_4 = &((*_1).0: Compression); _5 = const BalancedOrder::enabled::promoted[0]; "
+            "_3 = <Compression as PartialEq>::ne(move _4, move _5)"),
+        (2, "switchInt(move _3)", "i.compression != 0"),
+        (4, "_7 = &((*_1).1: std::vec::Vec<CompressionSection>); _6 = Vec::<CompressionSection>::is_empty(move _7)"),
+        (5, "_0 = Not(move _6);"), (6, "")])
+    # On this path enabled returns !is_empty, so its false result requires emptiness.
+    off += f" && ({empty})"
     code = path(one(mir, "::orders_code", pkg), [start,
-        (2, "_3 = discriminant(((*_1).0: Compression)); switchInt(move _3)", "#i.compression"),
-        (3, "_0 = const false;"), (5, "")])
-    return off + " && !(i.compression != 0)", code
+        (1, "_4 = &((*_1).1: std::vec::Vec<CompressionSection>); _3 = Vec::<CompressionSection>::is_empty(move _4)"),
+        (2, "switchInt(move _3)", empty),
+        (3, "_5 = discriminant(((*_1).0: Compression)); switchInt(move _5)", "#i.compression"),
+        (5, "_0 = const false;"), (7, "")])
+    return off, code
 
 
 def graph(mir):

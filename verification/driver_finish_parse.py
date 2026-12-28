@@ -51,6 +51,8 @@ def equality(driver):
 
 
 STATE = "bald_args_state.ParseState (σ := σ)"
+LLD_LINK_SLOT = 105
+LLD_LINK_READ = f"_8 = copy ((_2.9: bald_args_pe::PeArgs).{LLD_LINK_SLOT}: bool)"
 PE = "bald_args_pe.PeArgs (σ := σ) → Bool"
 DYNAMIC = "bald_args_elf.DynamicArgs (σ := σ)"
 ENV = f"""(trace : Unit → Result Bool)
@@ -78,7 +80,8 @@ def layouts():
     for crate, ty, slots in [
         ("args-state", "ParseState", {2: "common", 7: "macho", 9: "pe"}),
         ("args-state", "CommonState", {8: "print_version"}),
-        ("args-pe", "PeArgs", {102: "lld_link"}),
+        ("args-pe", "PeArgs", {15: "msvc_cache_disabled", 104: "no_default_libraries",
+                              LLD_LINK_SLOT: "lld_link", 106: "native_msvc"}),
         ("args-macho", "MachoArgs", {77: "ld64_syntax", 98: "print_dylib_search", 99: "print_search_dirs"}),
         ("args-common", "CommonArgs", {5: "version_banner"}),
         ("args-types", "Args", {2: "common", 3: "elf", 4: "macho"}),
@@ -125,7 +128,7 @@ def finish_parse(mir):
     take(c, 0, "_33 = const false; _33 = const true; _7 = ParserDriver::is_pe(copy _3) "
          "-> [return: bb1, unwind: bb19];")
     take(c, 1, "switchInt(move _7) -> [0: bb2, otherwise: bb4];")
-    take(c, 2, "_8 = copy ((_2.9: bald_args_pe::PeArgs).102: bool); switchInt(move _8) -> [0: bb3, otherwise: bb4];")
+    take(c, 2, f"{LLD_LINK_READ}; switchInt(move _8) -> [0: bb3, otherwise: bb4];")
     take(c, 3, f"_9 = copy ((_2.7: {MACHO}).77: bool); _6 = Not(move _9); goto -> bb5;")
     take(c, 4, "_6 = const false; goto -> bb5;")
     take(c, 5, "_11 = copy _6; switchInt(move _11) -> [0: bb7, otherwise: bb6];")
@@ -360,7 +363,10 @@ def verify(mir, driver):
     for old, new in [
         ("ParserDriver::lld_semantics(copy _34)", "ParserDriver::elf_lld_syntax(copy _34)"),
         ("_20 = ParserDriver::is_pe(copy _3)", "_20 = ParserDriver::lld_semantics(copy _3)"),
-        ("_8 = copy ((_2.9: bald_args_pe::PeArgs).102: bool)", "_8 = const false"),
+        (LLD_LINK_READ, "_8 = const false"),
+        # Reject the cache flag, stale slots and both neighboring Boolean fields.
+        *((LLD_LINK_READ, f"_8 = copy ((_2.9: bald_args_pe::PeArgs).{slot}: bool)")
+          for slot in (15, 102, 103, 104, 106)),
         ("incremental: copy _4, rejected: copy _5", "incremental: copy _4, rejected: const None"),
         ("move _28, copy _17, copy _15", "move _28, copy _17, copy _16"),
         ("_397 = move _15", "_397 = move _421"),
@@ -381,7 +387,7 @@ def verify(mir, driver):
             pass
         else:
             check(bad != clean, f"lost mutation {old}")
-        print("rejected", old)
+        print("rejected", old, "->", new)
     # Keep this change in the supported language so the Lean proof, too,
     # can be tested against a differently translated driver comparison.
     old, = re.findall(r"^const finish_parse::promoted\[0\]: [^\n]+\{.*?^\}", mir, re.M | re.S)

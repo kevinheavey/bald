@@ -84,7 +84,7 @@ def driver : List Write :=
 def before : List Write :=
   [⟨"_28", .other "&_12"⟩,
    ⟨"_29", .other "&(*_13) with_metadata(read _13.metadata)"⟩,
-   ⟨"_27", .construct "bald_args_parser::parse_options::{closure}<'2064, '2065, '2066, '2067, '2068, '2069, '2070, '2071, '2072, '2073>" none
+   ⟨"_27", .construct "bald_args_parser::parse_options::{closure}<'2081, '2082, '2083, '2084, '2085, '2086, '2087, '2088, '2089, '2090>" none
      [(.move "_28" .other), (.move "_29" .other)]⟩,
    ⟨"_31", .use (.copy "_12" .other)⟩,
    ⟨"_30", .call "bald_args_pe_gnu::{bald_args_pe_gnu::ParserDriver}::script_search" [(.move "_31" .other)]⟩,
@@ -97,7 +97,7 @@ def before : List Write :=
    ⟨"_38", .use (.move "_3" .other)⟩,
    ⟨"_41", .other "&_30"⟩,
    ⟨"_1397", .use (.read
-     "bald_args_parser::parse_options::{promoted_const#29}<'2150, '2151, '2152, '2153, '2154, '2155, '2156>" .other)⟩,
+     "bald_args_parser::parse_options::{promoted_const#30}<'2167, '2168, '2169, '2170, '2171, '2172, '2173>" .other)⟩,
    ⟨"_42", .other "&(*_1397)"⟩,
    ⟨"_40", .call "bald_args_pe_gnu::{impl core::cmp::PartialEq<bald_args_pe_gnu::ScriptSearch> for bald_args_pe_gnu::ScriptSearch}::eq"
      [(.move "_41" .other), (.move "_42" .other)]⟩,
@@ -105,7 +105,7 @@ def before : List Write :=
    ⟨"_45", .use (.copy "_24" .bool)⟩,
    ⟨"_47", .other "&_16"⟩,
    ⟨"_1396", .use (.read
-     "bald_args_parser::parse_options::{promoted_const#28}<'2204, '2205, '2206, '2207, '2208, '2209, '2210>" .other)⟩,
+     "bald_args_parser::parse_options::{promoted_const#29}<'2221, '2222, '2223, '2224, '2225, '2226, '2227>" .other)⟩,
    ⟨"_48", .other "&(*_1396)"⟩,
    ⟨"_46", .call "bald_driver_options::{impl core::cmp::PartialEq<bald_driver_options::Driver> for bald_driver_options::Driver}::eq"
      [(.move "_47" .other), (.move "_48" .other)]⟩,

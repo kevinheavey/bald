@@ -30,15 +30,6 @@ theorem filteePolicy (filterEmpty auxEmpty : Bool) :
       some (if !filterEmpty then 1 else if !auxEmpty then 2 else 0) := by
   cases filterEmpty <;> cases auxEmpty <;> rfl
 
-theorem orderNoRead (request : Nat) (empty : Bool) :
-    (elfOrder request = some true ∧ machoOrder empty = some true) ↔ request = 0 ∧ empty = true := by
-  cases request with
-  | zero => cases empty <;> decide
-  | succ n =>
-    simp [elfOrder,takeElf]
-    split <;> simp
-#print axioms orderNoRead
-
 /-- No assumption on the accumulated auxiliary hash. -/
 def direct (hash : UInt64) : Columns where
   output := [111,117,116]
@@ -58,6 +49,22 @@ def direct (hash : UInt64) : Columns where
   deferredEmpty := true
   order := 0
   machEmpty := true
+  pending := unbalanced
+  installed := unbalanced
+  profile := false
+
+/-- Isolate the request column on the direct ELF path. -/
+def elfOrder (request : Nat) : Option Bool :=
+  (finishOrder { direct 0 with order := request }).map Prod.fst
+
+theorem orderNoRead (request : Nat) (empty : Bool) :
+    (elfOrder request = some true ∧ machoOrder empty = some true) ↔ request = 0 ∧ empty = true := by
+  cases request with
+  | zero => cases empty <;> decide
+  | succ n =>
+    simp [elfOrder,finishOrder,direct,unbalanced,usesMacho,takeElf,orderCleanup]
+    split <;> simp
+#print axioms orderNoRead
 
 theorem continuation (hash : UInt64) (env : Env) :
     run (direct hash) env =
@@ -87,6 +94,19 @@ theorem path (h : UInt64) :
     run { direct h with output := [45] } none =
       some (.next { direct h with output := [46,47,45] }) := rfl
 
+/-- Non-default settings are moved even if no order file is named. -/
+theorem transfer (h : UInt64) (pending installed : Balance) :
+    run { direct h with pending, installed } none =
+      some (.next { direct h with installed := pending }) := by
+  obtain ⟨empty,rest⟩ := pending
+  cases empty <;> rfl
+
+#print axioms transfer
+#guard run { direct 42 with profile := true } none == none
+#guard run { direct 42 with pending := ⟨false,false⟩, order := 2, profile := true } none ==
+  some (.error .elf)
+#guard run { direct 42 with pending := ⟨false,false⟩, order := 3 } none == some (.error .elf)
+#guard run { direct 42 with pending := ⟨false,false⟩, order := 1 } none == none
 #guard run (direct 42) none == some (.next (direct 42))
 #guard run (direct 42) (some [255]) == some (.error .incremental)
 #guard run (direct 42) (some []) == some (.error .incremental)

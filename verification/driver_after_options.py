@@ -15,7 +15,10 @@ from proof_mir import ROOT, check, emit_mir
 PACKAGES = "args args-native args-state native-argv args-brackets args-gnu-defaults args-spelling".split()
 ENTRY = "parse_with_diagnostics_inner"
 MODULE = "DriverAfterOptionsMir"
-PINS = ("8e81088039a1b7fd8f7e9f67b8cae918892fd5fd2dfbd288d2ec4aa42f97c315",
+PE_CACHE = "((_124.9: bald_args_pe::PeArgs).15: bool)"
+PE_POLICY = "((_124.9: bald_args_pe::PeArgs).104: bool)"
+PE_LLD = "((_124.9: bald_args_pe::PeArgs).105: bool)"
+PINS = ("c375c9da224a40df13338765c4426e5106c6b5ac8cfc9db5a36f732118417022",
         "75ab50c2c5b183081cc2898962774bc4e84aae4ee2c806f5a90a4b6e909999e5")
 
 
@@ -32,7 +35,7 @@ def layout():
         "CommonState": {8: "print_version", 9: "deferred_print", 16: "information"},
         "ElfLayoutState": {0: "args", 5: "named_address_error", 6: "short_address_errors"},
         "OptimizationState": {0: "args", 3: "emulation_error"},
-        "PeArgs": {101: "no_default_libraries", 102: "lld_link"},
+        "PeArgs": {15: "msvc_cache_disabled", 27: "machine", 104: "no_default_libraries", 105: "lld_link"},
         "LayoutArgs": {36: "control"}, "OptimizationArgs": {22: "emulation"},
         "MachoArgs": {77: "ld64_syntax"}, "LayoutControl": {18: "dot_addresses"},
         "LldBrackets": {3: "lib_error"}, "InputGroups": {0: "grouping", 2: "lld"},
@@ -112,6 +115,12 @@ def lower(files):
     PeArgs |= false preserves even the opaque PE payload.
     """
     bb, native, short, version, target, hashes = extract(files)
+    # The PE state is opaque in Lean. Check the skip and the identity
+    # update, including the field used on both sides of the assignment.
+    check(f"_199 = copy {PE_LLD}; switchInt(move _199)" in bb[135], "lld_link")
+    source = "(((_124.2: bald_args_state::CommonState<'_>).16: bald_args_gnu_defaults::Information).2: bool)"
+    check(f"_276 = copy {source}; {PE_POLICY} = BitOr(copy {PE_POLICY}, move _276);" in bb[188],
+          "library policy")
     check(hashes == PINS, f"AfterOptions MIR drift: {hashes}")
     check("parse_options(" in bb[64] and "as Continue).0" in bb[80], "Continue")
     check("::Ok(" in blocks(native)[edge(blocks(native)[1], 0)] and
@@ -198,7 +207,6 @@ def lower(files):
             lines.extend(["  let depth := match s.input.groups.grouping with",
                           "    | .Gnu d => d.val", "    | .Lld => 0"])
         elif i == 188:
-            check("BitOr(" in block, "library policy")
             guard("s.common.information.no_standard_libraries", ".outside 188")
         if "switchInt" not in block:
             i = edge(block)
@@ -236,6 +244,10 @@ def controls(files):
         ("args-spelling", 'copy _2, const "-ld.bfd"', 'copy _2, const "ld.bfd"'),
         ("args", "_2 = CollectGcc;", "_2 = LdEmulation;"),
         ("args-brackets", "_0 = LldBrackets::lib_error", "_0 = LldBrackets::error"),
+        ("args", PE_LLD, PE_POLICY),
+        ("args", f"{PE_POLICY} = BitOr", f"{PE_LLD} = BitOr"),
+        ("args", f"{PE_POLICY} = BitOr", f"{PE_CACHE} = BitOr"),
+        ("args", f"BitOr(copy {PE_POLICY}", f"BitOr(copy {PE_CACHE}"),
         ("args", "BitOr(copy ((_124.9", "BitXor(copy ((_124.9"),
         ("args", "finish_options(copy _282, copy _42, copy _11)", "finish_options(copy _282, copy _11, copy _42)"),
     ]

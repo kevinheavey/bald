@@ -148,6 +148,13 @@ def package (parse : Metadata) (s : State σ) (log : List Effect) : Exit σ :=
 """.replace("FLAG", flag)
 
 
+# parse_options clears these flags before moving state into Continue.
+STATE_FLAGS = range(1000, 1011)
+# The return paths also clear flags for _11, before (_26) and _10.
+TEST_FLAG = "(?:" + "|".join(f"_{k}" for k in (*STATE_FLAGS, 1011)) + ")"
+CLEAR_FLAG = rf"(?:{TEST_FLAG}|_1019|_1022)"
+
+
 def normal_return(b, start):
     """Follow every drop-flag alternative. No write to the returned value."""
     done = set()
@@ -156,10 +163,10 @@ def normal_return(b, start):
         check(i not in visiting, "cycle on return")
         if i in done:
             return
-        line = re.sub(r"^(?:_10\d\d = const false; )+", "", b[i])
+        line = re.sub(rf"^(?:{CLEAR_FLAG} = const false; )+", "", b[i])
         if line != "return;":
             m = re.fullmatch(r"drop\(\(*_(?:21|25|11)\b[^;]*\) -> \[return: bb(\d+), unwind(?:: bb\d+| continue)\];"
-                             r"|switchInt\(copy _10\d\d\) -> \[0: bb(\d+), otherwise: bb(\d+)\];"
+                             rf"|switchInt\(copy {TEST_FLAG}\) -> \[0: bb(\d+), otherwise: bb(\d+)\];"
                              r"|goto -> bb(\d+);", line)
             check(m, f"non-drop effect after result: {line}")
             for j in m.groups():
@@ -189,64 +196,64 @@ def caller(mir):
         check(body.count(f"debug {name} => _{var};") == 1, f"entry register for {name}")
     start, = [k for k, v in b.items() if " = start(" in v]
     i, = exact(b[start], "_45 = &mut _21; _1019 = const false; _46 = move _26; _47 = copy _39; "
-               "_44 = start(copy _45, move _46, move _47) -> [return: bbNUM, unwind: bb970];")
+               "_44 = start(copy _45, move _46, move _47) -> [return: bbNUM, unwind: bb964];")
     i, = exact(b[i], "_48 = copy (((_21.4: bald_args_state::ElfLinkState).6: bald_args_exports::Reports).20: bool); "
-               "_51 = &mut _21; _50 = settle_front(copy _8, copy _51) -> [return: bbNUM, unwind: bb970];")
+               "_51 = &mut _21; _50 = settle_front(copy _8, copy _51) -> [return: bbNUM, unwind: bb964];")
 
     def propagate(i, result, discr, moved):
         reg = result - 1
         i, = exact(b[i], f"_{reg} = <Result<(), anyhow::Error> as Try>::branch(move _{result}) "
-                   "-> [return: bbNUM, unwind: bb970];")
+                   "-> [return: bbNUM, unwind: bb964];")
         ok, err, impossible = exact(b[i], f"_{discr} = discriminant(_{reg}); switchInt(move _{discr}) "
                                     "-> [0: bbNUM, 1: bbNUM, otherwise: bbNUM];")
         exact(b[impossible], "unreachable;")
         exit_, = exact(b[err], f"_{moved} = move ((_{reg} as Break).0: std::result::Result<!, anyhow::Error>); "
                        "_0 = <Result<ControlFlow<Reply, ParseState<'_>>, anyhow::Error> as "
                        f"FromResidual<Result<!, anyhow::Error>>>::from_residual(copy _{moved}) "
-                       "-> [return: bbNUM, unwind: bb970];")
+                       "-> [return: bbNUM, unwind: bb964];")
         normal_return(b, exit_)
         return ok
 
     def prefix(i, reg):
         out, = exact(b[i], f"_{reg+1} = RangeTo::<usize> {{ end: copy _44 }}; _{reg} = "
                      f"<[&str] as Index<RangeTo<usize>>>::index(copy _13, move _{reg+1}) "
-                     "-> [return: bbNUM, unwind: bb970];")
+                     "-> [return: bbNUM, unwind: bb964];")
         return out
 
     i = prefix(propagate(i, 50, 52, 53), 55)
     i, = exact(b[i], "_57 = &mut ((_21.2: bald_args_state::CommonState<'_>).4: u64); "
-               "_54 = note_directories(copy _55, copy _57) -> [return: bbNUM, unwind: bb970];")
+               "_54 = note_directories(copy _55, copy _57) -> [return: bbNUM, unwind: bb964];")
     i = prefix(i, 59)
     i, = exact(b[i], "_61 = &mut (_21.0: bald_args_common::IgnoredArgs<'_>); "
-               "_58 = note_ignored(copy _59, copy _61) -> [return: bbNUM, unwind: bb970];")
-    i, = exact(b[i], "_62 = Diagnostics::set_lld(copy _8, copy _20) -> [return: bbNUM, unwind: bb970];")
+               "_58 = note_ignored(copy _59, copy _61) -> [return: bbNUM, unwind: bb964];")
+    i, = exact(b[i], "_62 = Diagnostics::set_lld(copy _8, copy _20) -> [return: bbNUM, unwind: bb964];")
     cross, i = exact(b[i], "_64 = &_16; _65 = const parse_options::promoted[NUM]; "
-                     "_63 = <Driver as PartialEq>::eq(move _64, move _65) -> [return: bbNUM, unwind: bb970];")
+                     "_63 = <Driver as PartialEq>::eq(move _64, move _65) -> [return: bbNUM, unwind: bb964];")
     fast, i = exact(b[i], "((_21.2: bald_args_state::CommonState<'_>).12: bool) = move _63; "
                     "_67 = &_16; _68 = const parse_options::promoted[NUM]; "
-                    "_66 = <Driver as PartialEq>::eq(move _67, move _68) -> [return: bbNUM, unwind: bb970];")
+                    "_66 = <Driver as PartialEq>::eq(move _67, move _68) -> [return: bbNUM, unwind: bb964];")
     slow, i = exact(b[i], "switchInt(move _66) -> [0: bbNUM, otherwise: bbNUM];")
     exact(b[slow], "_92 = std::ops::RangeFrom::<usize> { start: copy _44 }; "
           "_91 = <[&str] as Index<std::ops::RangeFrom<usize>>>::index(copy _13, move _92) "
-          "-> [return: bbNUM, unwind: bb970];")
+          "-> [return: bbNUM, unwind: bb964];")
     i, = exact(b[i], "_70 = PtrMetadata(copy _13); _69 = Eq(copy _44, move _70); "
                f"switchInt(move _69) -> [0: bb{slow}, otherwise: bbNUM];")
     i, = exact(b[i], "_72 = &(((_21.2: bald_args_state::CommonState<'_>).16: bald_args_gnu_defaults::Information).1: "
                "std::option::Option<std::string::String>); _71 = Option::<String>::is_none(move _72) "
-               "-> [return: bbNUM, unwind: bb970];")
+               "-> [return: bbNUM, unwind: bb964];")
     i, = exact(b[i], f"switchInt(move _71) -> [0: bb{slow}, otherwise: bbNUM];")
     final, i = exact(b[i], "_73 = copy _48; switchInt(move _73) -> [0: bbNUM, otherwise: bbNUM];")
     message, i = exact(b[i], "_77 = const parse_options::promoted[NUM]; _76 = (move _77,); "
                        "_974 = no_retag copy (_76.0: &&str); "
-                       "_79 = core::fmt::rt::Argument::<'_>::new_display::<&str>(copy _974) -> [return: bbNUM, unwind: bb970];")
+                       "_79 = core::fmt::rt::Argument::<'_>::new_display::<&str>(copy _974) -> [return: bbNUM, unwind: bb964];")
     promoted(mir, message, "&&str")
     i, = exact(b[i], r'_78 = [move _79]; _80 = const b"\xc0\x00"; _81 = &_78; '
-               "_75 = Arguments::<'_>::new::<2, 1>(move _80, copy _81) -> [return: bbNUM, unwind: bb970];")
-    i, = exact(b[i], "_74 = Diagnostics::warn(copy _8, move _75) -> [return: bbNUM, unwind: bb970];")
+               "_75 = Arguments::<'_>::new::<2, 1>(move _80, copy _81) -> [return: bbNUM, unwind: bb964];")
+    i, = exact(b[i], "_74 = Diagnostics::warn(copy _8, move _75) -> [return: bbNUM, unwind: bb964];")
     exact(b[i], f"goto -> bb{final};")
-    i, = exact(b[final], "_84 = &mut _21; _83 = settle_package(copy _84, copy _8) -> [return: bbNUM, unwind: bb970];")
+    i, = exact(b[final], "_84 = &mut _21; _83 = settle_package(copy _84, copy _8) -> [return: bbNUM, unwind: bb964];")
     i = propagate(i, 83, 85, 86)
-    flags = "".join(f"_{k} = const false; " for k in range(1000, 1011))
+    flags = "".join(f"_{k} = const false; " for k in STATE_FLAGS)
     ret, = exact(b[i], flags + "_88 = move _21; _87 = ControlFlow::<Reply, ParseState<'_>>::Continue(move _88); "
                  "_0 = Result::<ControlFlow<Reply, ParseState<'_>>, anyhow::Error>::Ok(move _87); goto -> bbNUM;")
     normal_return(b, ret)
@@ -326,6 +333,10 @@ def controls(mirs, checked):
     front.controls(mirs["parse-a"], mirs["plain"], checked)
     notes.controls(mirs["script-files"], mirs["pe-gnu"], checked)
     for key, old, new in [
+        ("parser", "_1019 = const false;\n        _46 = move _26;", "_1019 = const true;\n        _46 = move _26;"),
+        ("parser", "start(copy _45, move _46, move _47) -> [return: bb20, unwind: bb964]",
+         "start(copy _45, move _46, move _47) -> [return: bb20, unwind: bb963]"),
+        ("parser", "switchInt(copy _1000) -> [0: bb934", "switchInt(copy _999) -> [0: bb934"),
         ("parser", "Diagnostics::set_lld(copy _8, copy _20)", "Diagnostics::set_lld(copy _8, const true)"),
         ("parser", "Eq(copy _44, move _70)", "Ne(copy _44, move _70)"),
         ("parser", "move _71) -> [0: bb45, otherwise: bb36", "move _71) -> [0: bb36, otherwise: bb45"),
@@ -390,7 +401,7 @@ def verify(work, root, libs, checked, mirs):
     # These MIR changes remain well-formed. They must break the Lean result.
     for key, old, new, symptom in [
         ("diagnostics", "_10 = Not(const 2_u8)", "_10 = Not(const 1_u8)", "loaded &&& 254 = loaded &&& 253"),
-        ("parser", "_65 = const parse_options::promoted[27]", "_65 = const parse_options::promoted[26]",
+        ("parser", "_65 = const parse_options::promoted[28]", "_65 = const parse_options::promoted[27]",
          "cross_driver_options := true"),
     ]:
         check(mirs[key].count(old) == 1, "mutation absent")
