@@ -18,6 +18,7 @@ extern crate rustc_span;
 mod errors;
 mod exprs;
 mod fmt;
+mod host;
 mod ints;
 mod iters;
 mod merge;
@@ -74,6 +75,7 @@ impl Callbacks for Translate {
         let mut benches: Vec<_> = benches.into_iter().map(|(path, id)| (path, tr.root(id))).collect();
         tr.public_roots();
         tr.run();
+        tr.check_trapped();
         let known = tr.errors.len();
         self.uncalled = tr.report_uncalled() > 0;
         self.refused = tr.errors.len();
@@ -92,12 +94,12 @@ impl Callbacks for Translate {
         let src = self.out.join("src");
         std::fs::create_dir_all(&src).unwrap();
         let name = self.package.clone();
-        let ffi = if tr.runs_children() { ", ffi: Ffi {}" } else { "" };
+        let ffi = if tr.runs_children() || tr.uses("std.os.Libc") { ", ffi: Ffi {}" } else { "" };
         write(
             &self.out.join("package.blood"),
             &format!("Package {{ name: \"{name}\", entry: \"{name}.main\"{ffi} }}\n"),
         );
-        write(&src.join("rs.blood"), RUNTIME);
+        write(&src.join("rs.blood"), &tr.runtime(RUNTIME));
         write(&src.join("lib.blood"), &library);
         write(
             &src.join("main.blood"),

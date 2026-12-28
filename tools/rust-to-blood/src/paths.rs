@@ -112,7 +112,7 @@ impl<'tcx> Cx<'_, 'tcx> {
     }
 
     /// Texts of arguments that are all slices of bytes, evaluated in their order.
-    fn name_args(&mut self, args: &[ExprId], f: impl Fn(&mut Self, usize, ExprId) -> R<String>) -> R<Vec<String>> {
+    pub fn name_args(&mut self, args: &[ExprId], f: impl Fn(&mut Self, usize, ExprId) -> R<String>) -> R<Vec<String>> {
         let mut texts: Vec<String> = Vec::new();
         for (i, &e) in args.iter().enumerate() {
             let (lines, text) = self.buffer(|cx| f(cx, i, e))?;
@@ -223,6 +223,7 @@ impl<'tcx> Cx<'_, 'tcx> {
             || self.tr.is_io_error(t)
             || self.tr.adt_is(t, "ErrorKind")
             || self.tr.adt_is(t, "StripPrefixError")
+            || self.shows_as_host(t)
     }
 
     /// The line that appends `{:?}` of such a value.
@@ -236,7 +237,9 @@ impl<'tcx> Cx<'_, 'tcx> {
             let bytes = self.name_bytes(x, t, span)?;
             return Ok(format!("rs.push_debug_name(mut {out}, {bytes})"));
         }
-        Ok(if self.tr.is_io_error(t) {
+        Ok(if self.shows_as_host(t) {
+            format!("{}.debug(mut {out}, {x})", self.tr.ty(t, span)?)
+        } else if self.tr.is_io_error(t) {
             format!("rs.IoError.debug(mut {out}, {x}, {alternate})")
         } else if self.tr.adt_is(t, "ErrorKind") {
             format!("std.text.push(mut {out}, rs.ErrorKind.name({x}))")
@@ -251,6 +254,8 @@ impl<'tcx> Cx<'_, 'tcx> {
         match self.tr.path(def.did()).as_str() {
             "std::path::Display" | "std::ffi::os_str::Display" => Some(format!("rs.lossy({x})")),
             "std::io::Error" => Some(format!("rs.IoError.text({x})")),
+            "std::env::JoinPathsError" => Some("\"path segment contains separator `:`\"".into()),
+            "std::process::ExitStatus" => Some(format!("rs.ExitStatus.text({x})")),
             "std::path::StripPrefixError" => Some("\"prefix not found\"".into()),
             _ => None,
         }
@@ -380,16 +385,6 @@ impl<'tcx> Cx<'_, 'tcx> {
             }
             ("Error", "kind") if of.is_some_and(|t| self.tr.is_io_error(t)) => {
                 format!("rs.IoError.kind({})", self.steady(args[0])?)
-            }
-            ("Error", "other") if self.tr.is_io_error(output) => {
-                let t = of.unwrap();
-                if !t.is_str() && !self.tr.adt_is(t, "String") {
-                    return no(span, format!("`Error::other` of `{t}`"));
-                }
-                let x = self.val(args[0])?;
-                let x =
-                    if !first.unwrap().is_ref() || x.starts_with('"') { x } else { format!("{}.to_owned()", atom(&x)) };
-                format!("rs.IoError.Custom(.Other, {x})")
             }
             _ if name_function(owner, method) => {
                 let bytes = names!();

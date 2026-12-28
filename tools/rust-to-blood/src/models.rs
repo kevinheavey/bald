@@ -165,7 +165,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 }
             }
         }
-        let (mut lines, value) = self.buffer(|cx| cx.apply_apart(&clo, Vec::new(), span))?;
+        let outer = std::mem::take(&mut self.calls);
+        let done = self.buffer(|cx| cx.apply_apart(&clo, Vec::new(), span));
+        self.tr.trapped.push((span, self.calls.clone()));
+        self.calls.extend(outer);
+        let (mut lines, value) = done?;
         if value != "()" {
             lines.push(format!("let _ = {value}"));
         }
@@ -180,6 +184,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     /// The place that a call returning `&mut` refers to.
     pub fn mut_call(&mut self, fun: ExprId, args: &[ExprId], span: Span) -> R<Option<String>> {
         let Some((def, generic, name)) = self.fn_path(fun) else { return Ok(None) };
+        if let Some(place) = self.command_step(&name, args, span)? {
+            return Ok(Some(place));
+        }
         let (found, found_args) = self.resolve(def, generic, span)?;
         if found.is_local() {
             // A function that only names a part of its argument.
@@ -680,6 +687,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return Ok(format!("{name}({})", texts.join(", ")));
         }
         let name = self.std_name(def);
+        if self.tr.is_io_error(output)
+            && let ("Error::other", [(x, t)]) = (name.as_str(), &args[..])
+        {
+            return self.io_error(".Other", x, *t, span);
+        }
         if let Some(text) = self.name_item(&name, &args, span)? {
             return Ok(text);
         }
@@ -1145,6 +1157,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     "BTreeSet" => "std.BTreeSet.new()".into(),
                     "Cell" => format!("std.cell.Cell.new({})", self.default_of(args.type_at(0), span)?),
                     "PhantomData" => "()".into(),
+                    "OsString" => "[]".into(),
+                    "PathBuf" => "rs.PathBuf.new([])".into(),
                     "Box" | "Arc" | "Rc" if args.type_at(0).is_slice() => "[]".into(),
                     "Box" | "Arc" | "Rc" if args.type_at(0).is_str() => "\"\"".into(),
                     _ => return no(span, format!("the default of `{t}`")),
@@ -1581,6 +1595,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             "as_deref" if self.tr.named(item) == Some(crate::paths::Named::PathBuf) => {
                 return Ok(Some(format!("rs.PathBuf.lent({})", self.steady(args[0])?)));
             }
+            "as_deref" if !result && self.tr.cow_of(item).is_some_and(|t| t.is_slice()) => {
+                return Ok(Some(format!("rs.Cow.lent({})", self.steady(args[0])?)));
+            }
             "as_ref" | "as_deref" | "copied" | "cloned" | "as_slice" => {
                 let text = self.val(args[0])?;
                 if method == "as_slice" {
@@ -1953,6 +1970,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let (owner, method) = name.split_once("::").unwrap_or(("", &name));
         let method = method.to_owned();
         if let Some(text) = self.tried(span, |cx| cx.error_call(def, generic, args, t, span))? {
+            return Ok(text);
+        }
+        if let Some(text) = self.tried(span, |cx| cx.host_call(def, args, t, span))? {
             return Ok(text);
         }
         if let Some(text) = self.tried(span, |cx| cx.file_call(def, args, t, span))? {

@@ -49,6 +49,11 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | The text of an error is made with the error, not when it is shown | A link can then be shown without knowing its type. It differs only if a `Display` changes its answer | P |
 | `PathBuf` holds Blood's `OsPath`; `&Path` and `&OsStr` are `[u8]`, and `OsString` is `Vec<u8>` | A name need not be UTF-8. Rust compares paths by component and skips a last `/.`, and `OsPath` does neither, so those parts are written here. They agree with Rust on every path of up to 5 of the characters `/`, `.` and `a`, and every pair of up to 4 | B, P |
 | Files use `std.sys.Fs` and give `io::Error` with the code | Where Blood's answer differs, the file is looked at first: a missing tree, a directory removed as a file, a file listed or used as a directory. An error text that Blood does not know stops the program | B, P |
+| An open file or temporary directory is dropped by a call at the end of its block and before each jump out of it. Moving it leaves an empty one, whose drop does nothing | Blood has no `Drop`. Its `defer` runs at the end of the Blood block, into which nested Rust blocks and closures are flattened | B, P |
+| A value like that in a list, an `Option` variable, a pattern or a closure is refused | No call after the block could name it | T |
+| A panic leaves temporary files behind, and `catch_unwind` of a function that makes some is refused | A trap ends the process without unwinding | B, P |
+| `Command` runs with `std.sys.run_bytes_batch` or `run_raw_inherit`; other uses of its streams, and a changed `PATH` for a bare name, stop the program | Exit codes, signals, missing programs and 30 MB of output agree with Rust. Blood searches the parent's `PATH` | B, P |
+| An `io::Error` made from a value holds a chain, as `anyhow::Error` does | Bald looks for a typed value in one | B, P |
 | `RefCell<T>` is `T`, and `Arc<[T]>` a copied `Vec` | Blood refuses a change through a view | B, P |
 | Iterating over a hash table is refused | Its order differs between the languages, and the translator doesn't check whether that matters | B |
 | `Debug` of a `char` uses a table printed by Rust 1.100.0 | It follows Rust's Unicode tables | R |
