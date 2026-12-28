@@ -25,11 +25,9 @@ theorem checked : (plan 80).Checked where
     exact ⟨LayoutImage.pairs_apart (by decide),LayoutImage.pairs_apart (by decide)⟩
   sorted := by decide
   fits := by
-    intro r q m _
-    change (r,q) ∈ [(room ".text",place 64),(room ".got",place 72),(room ".eh_frame",place 80),
-      (room ".note.gnu.build-id",place 88)] at m
-    simp only [List.mem_cons,List.not_mem_nil,or_false,Prod.mk.injEq] at m
-    rcases m with ⟨_,rfl⟩ | ⟨_,rfl⟩ | ⟨_,rfl⟩ | ⟨_,rfl⟩ <;> decide
+    have fits : ∀ x ∈ (plan 80).image.solid (plan 80).rooms,
+        x.2.offset + x.2.size ≤ (plan 80).image.finish := by decide
+    exact fun r q m _ => fits (r,q) m
 
 theorem virtualOverlap : (plan 80).image.separate (plan 80).rooms = false := by
   apply Bool.eq_false_iff.mpr
@@ -47,11 +45,7 @@ def jobs := groups content [(72,1)] [(80,2)] [(104,3)] [(0,0x7f)]
 
 theorem exampleFacts : (plan 80).Facts jobs where
   checked := checked
-  fits := by
-    intro g x m
-    cases g <;> simp [jobs,groups,content] at m <;> first
-      | subst x; decide
-      | rcases m with rfl | rfl | rfl <;> decide
+  fits := by intro g; cases g <;> decide
   contents := by
     apply preserves_of_mem
     intro x m
@@ -65,14 +59,12 @@ theorem exampleFacts : (plan 80).Facts jobs where
   dynamic := by
     apply preserves_of_mem
     intro x m
-    simp [jobs,groups] at m
-    subst x
+    obtain rfl := List.mem_singleton.mp m
     exact ⟨room ".got",place 72,by exact .tail _ List.mem_cons_self,rfl,rfl,by decide,by decide⟩
   unwind := by
     apply preserves_of_mem
     intro x m
-    simp [jobs,groups] at m
-    subst x
+    obtain rfl := List.mem_singleton.mp m
     exact ⟨room ".eh_frame",place 80,by exact .tail _ (.tail _ List.mem_cons_self),rfl,rfl,by decide,by decide⟩
   leaves := by
     apply preserves_of_mem
@@ -82,9 +74,9 @@ theorem exampleFacts : (plan 80).Facts jobs where
     · exact .inr (.inl ⟨room ".note.gnu.build-id",place 88,by exact .tail _ (.tail _ (.tail _ List.mem_cons_self)),rfl,rfl,by decide,by decide⟩)
     · exact .inr (.inr (by decide))
     · exact .inl (by decide)
-  notes := by intro x m; simp [jobs,groups,content] at m; subst x; decide
-  symbols := by intro x m; simp [jobs,groups] at m; subst x; decide
-  elf := by intro x m; simp [jobs,groups] at m; subst x; decide
+  notes := by decide
+  symbols := by decide
+  elf := by decide
 
 theorem nonempty : Apart [content.inputs,[(72,1)],[(80,2)],content.notes,[(104,3)],[(0,0x7f)]] :=
   exampleFacts.apart

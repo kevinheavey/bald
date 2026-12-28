@@ -1,20 +1,10 @@
 use super::{
-    CommonState, DiagnosticsState, ElfDynamicState, ElfLayoutState, ElfLinkState, Result, apply_section_start,
-    load_dynamic_list, load_version_script, parse_orphan_handling, parse_section_address, parse_u64, parse_unresolved,
+    Result, State, apply_section_start, load_dynamic_list, load_version_script, parse_orphan_handling,
+    parse_section_address, parse_u64, parse_unresolved,
 };
 use bald_args_elf::ElfOnlyOption;
 use bald_layout_control::ShortSection;
-pub(super) struct State<'state, 'arg> {
-    pub common: &'state mut CommonState<'arg>,
-    /// The `-L` directories so far, which ld searches for named scripts.
-    pub lib_dirs: &'state [std::path::PathBuf],
-    pub diagnostics: &'state mut DiagnosticsState,
-    pub elf_dynamic: &'state mut ElfDynamicState,
-    pub elf_layout: &'state mut ElfLayoutState,
-    pub elf_link: &'state mut ElfLinkState,
-    /// GNU ld runs a PE emulation (`-m i386pep`, a MinGW linker's name).
-    pub pe_gnu: bool,
-}
+
 /// GNU ld's ELF emulations take `--image-base` as `-Ttext-segment`, a
 /// hexadecimal address with an optional sign (`16777216` is 0x16777216).
 /// ld.lld and GNU ld's PE emulations read a C integer, decimal unless
@@ -29,20 +19,24 @@ fn image_base(text: &str, state: &State<'_, '_>) -> Result<u64> {
         parse_section_address(text, false).map_err(|_| anyhow::anyhow!("invalid address for --image-base"))
     }
 }
-pub(super) fn handle<'a>(arg: &str, argv: &mut impl Iterator<Item = &'a str>, state: State<'_, '_>) -> Result<bool> {
+pub(super) fn handle<'a>(
+    arg: &str,
+    argv: &mut impl Iterator<Item = &'a str>,
+    state: &mut State<'_, '_>,
+) -> Result<bool> {
     let layout = &mut state.elf_layout.args;
     let dynamic = &mut state.elf_dynamic.args;
     let linking = &mut state.elf_link.args;
     let reports = &mut state.diagnostics.args;
     let mut next = |flag: &str| bald_args_values::required_value(argv, flag);
     match arg {
-        "--image-base" => state.common.args.image_base = Some(image_base(next(arg)?, &state)?),
+        "--image-base" => state.common.args.image_base = Some(image_base(next(arg)?, state)?),
         s if s.starts_with("--image-base=") => {
-            state.common.args.image_base = Some(image_base(&s["--image-base=".len()..], &state)?)
+            state.common.args.image_base = Some(image_base(&s["--image-base=".len()..], state)?)
         }
         "--version-script" => load_version_script(
             &mut state.common.args.aux_files,
-            (state.common.args.chroot.as_deref(), state.lib_dirs),
+            (state.common.args.chroot.as_deref(), &state.input.lib_dirs),
             next(arg)?,
             (&mut state.elf_dynamic.version_text, state.common.mode.lld()),
             &mut state.common.aux_hash,
@@ -52,7 +46,7 @@ pub(super) fn handle<'a>(arg: &str, argv: &mut impl Iterator<Item = &'a str>, st
         "--dynamic-list" => {
             load_dynamic_list(
                 &mut state.common.args.aux_files,
-                (state.common.args.chroot.as_deref(), state.lib_dirs),
+                (state.common.args.chroot.as_deref(), &state.input.lib_dirs),
                 next(arg)?,
                 &mut dynamic.dynamic_list,
                 &mut state.common.aux_hash,
@@ -84,7 +78,7 @@ pub(super) fn handle<'a>(arg: &str, argv: &mut impl Iterator<Item = &'a str>, st
         "--export-dynamic-symbol-list" => {
             load_dynamic_list(
                 &mut state.common.args.aux_files,
-                (state.common.args.chroot.as_deref(), state.lib_dirs),
+                (state.common.args.chroot.as_deref(), &state.input.lib_dirs),
                 next(arg)?,
                 &mut dynamic.dynamic_list,
                 &mut state.common.aux_hash,

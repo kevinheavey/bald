@@ -249,6 +249,16 @@ def begun : Option (Nat × Bool × Bool) :=
   | .ok (n,t) => some (n.val,t.common.args.strip_all,match t.common.mode with | .Gnu _ => true | _ => false)
   | _ => none
 
+def VerboseSections : Option (Bool × Nat) :=
+  match (do
+    let p ← start
+    let order := {p.optimization.args.balanced_order with
+      sections := .from [⟨(),7#u32,some 2#u32⟩] (by simp; scalar_tac)}
+    let optimization := {p.optimization with args := {p.optimization.args with balanced_order := order}}
+    bald_args_tables.hint.Hint.set .VerboseOrder p.input p.common p.layout p.link optimization).match with
+  | .ok (_,_,_,_,o) => some (o.args.balanced_order.verbose,o.args.balanced_order.sections.val.length)
+  | _ => none
+
 def StartGnu := begun
 def StartMode := begun
 

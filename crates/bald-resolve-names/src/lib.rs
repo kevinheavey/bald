@@ -200,17 +200,56 @@ impl<'link> NameIndex<'link> {
     /// Avoid hashing lengths absent from a small name index. Take the
     /// lengths from the index itself, including aliases. A key probe can
     /// find additional names, so always use the full lookup in that case.
-    /// Lengths 64 bytes apart share a bit and still need the exact check.
+    /// Lengths 256 bytes apart share a slot and still need the exact check.
     pub fn filter_lengths<'a, T: 'a>(
         &'a self,
         lookup: impl Fn(&[u8]) -> Option<T> + 'a,
     ) -> impl Fn(&[u8]) -> Option<T> + 'a {
-        let mask = if self.keyed.is_none() && self.maps.iter().map(Shard::len).sum::<usize>() <= 1024 {
-            self.maps.iter().flat_map(|map| map.iter()).fold(0u64, |mask, key| mask | 1u64.wrapping_shl(key.name_len))
-        } else {
-            u64::MAX
-        };
-        move |name| if mask & 1u64.wrapping_shl(name.len() as u32) != 0 { lookup(name) } else { None }
+        let lengths = self.lengths_by_shard();
+        move |name| if lengths[name.len() & 255] != 0 { lookup(name) } else { None }
+    }
+
+    /// Check the length across the index before routing a name, then
+    /// within its shard before computing the keyed identity. The route
+    /// and shard functions must match those used to insert the name.
+    pub fn filter_by_shard<'a, T: 'a>(
+        &'a self,
+        route: impl Fn(&[u8]) -> u64 + 'a,
+        shard: impl Fn(u64) -> usize + 'a,
+        lookup: impl Fn(u64, &[u8]) -> Option<T> + 'a,
+    ) -> impl Fn(&[u8]) -> Option<T> + 'a {
+        let lengths = self.lengths_by_shard();
+        move |name| {
+            let mask = lengths[name.len() & 255];
+            if mask == 0 {
+                return None;
+            }
+            let hash = route(name);
+            if mask & 1u16.wrapping_shl(shard(hash) as u32) != 0 { lookup(hash, name) } else { None }
+        }
+    }
+
+    /// Each length has one bit per shard. With more than 16 shards
+    /// several would share a bit, admitting extra exact lookups.
+    fn lengths_by_shard(&self) -> [u16; 256] {
+        if self.keyed.is_some() || self.maps.iter().map(Shard::len).sum::<usize>() > 1024 {
+            return [u16::MAX; 256];
+        }
+        let mut lengths = [0u16; 256];
+        for (i, map) in self.maps.iter().enumerate() {
+            let bit = 1u16.wrapping_shl(i as u32);
+            for key in map {
+                lengths[key.name_len as usize & 255] |= bit;
+            }
+        }
+        // A common length produces an unpredictable branch on each probe.
+        // Fall back to an exact lookup once enough shards contain it.
+        for mask in &mut lengths {
+            if mask.count_ones() > 4 {
+                *mask = u16::MAX;
+            }
+        }
+        lengths
     }
 
     /// The global of the name whose route hash, confirm hash and length

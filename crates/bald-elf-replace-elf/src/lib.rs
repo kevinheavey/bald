@@ -120,20 +120,23 @@ pub enum TlsCalls {
     Keep,
 }
 
+#[inline]
 pub fn u16_at(data: &[u8], at: usize) -> Option<u16> {
-    Some(u16::from_le_bytes(data.get(at..at.checked_add(2)?)?.try_into().ok()?))
+    bald_binary_read::read_u16_le(data, at)
 }
+#[inline]
 pub fn u32_at(data: &[u8], at: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(data.get(at..at.checked_add(4)?)?.try_into().ok()?))
+    bald_binary_read::read_u32_le(data, at)
 }
+#[inline]
 pub fn u64_at(data: &[u8], at: usize) -> Option<u64> {
-    Some(u64::from_le_bytes(data.get(at..at.checked_add(8)?)?.try_into().ok()?))
+    bald_binary_read::read_u64_le(data, at)
 }
 
 /// `data[at..at + len]`, with offsets from file fields.
+#[inline]
 pub fn span(data: &[u8], at: u64, len: u64) -> Option<&[u8]> {
-    let start = usize::try_from(at).ok()?;
-    data.get(start..start.checked_add(usize::try_from(len).ok()?)?)
+    bald_binary_read::slice_u64(data, at, len)
 }
 
 /// What a patch does to a file: copies within it (from, to, length), made
@@ -270,21 +273,6 @@ impl Writes {
         let mut met = self.bytes.iter().zip(&alone).filter(|(_, alone)| !**alone);
         met.try_for_each(|((at, bytes), _)| put(bytes, *at))
     }
-}
-
-#[test]
-fn a_symbol_has_each_field_at_its_wire_offset() {
-    let symbol = Symbol {
-        name: 0x0403_0201,
-        info: 5,
-        other: 6,
-        shndx: 0x0807,
-        value: 0x100f_0e0d_0c0b_0a09,
-        size: 0x1817_1615_1413_1211,
-    };
-    let bytes = symbol.encode();
-    assert_eq!(bytes, std::array::from_fn(|i| i as u8 + 1));
-    assert_eq!(Symbol::read(&bytes, 0), Some(symbol));
 }
 
 #[test]

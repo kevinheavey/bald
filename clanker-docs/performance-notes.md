@@ -4,6 +4,104 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Fewer names to track in GNU library groups (2026-12-28)
+
+[Rat's linker](https://github.com/hexratcc/rat/blob/b4b02f2eac1beb450b819d7d7db77df91bde5c8b/src/linker/linker.cpp#L156-L221)
+starts from references and records which of those names each library
+can satisfy. In Bald a later archive member or a previously hidden shared
+library can change the answer. Keep every pass and definition position,
+but use one unaddressable slot for all the names no pass can ask for.
+
+For a fresh catalog in final native selection, build a temporary bit set
+from the routing hashes the parser already collected for every global
+name. Include unselected archive members, library references, root
+symbols and both sides of each wrap mapping. Test the same inexpensive
+sample on library definitions, in parallel for large flat tables. Every
+possible match still goes through the full keyed hash and slot lookup
+in definition order. Keep the full catalog for existing slots, a handoff
+to another selection, incomplete metadata, plugins, scripts that can add
+names and versioned object symbols.
+
+Start at 4,096 definitions. Limit the extra walk to two thirds of the
+definition count rounded up, clamped to 8,192–65,536 potential queries.
+The lower bound leaves room for startup archives. With a higher limit
+and 99% of 65,536 definitions imported, the link took 4% longer than
+with the parallel catalog. With this cutoff it took 0.9% longer over
+72 pairs on eight cores (95% interval from −0.2% to +2.0%). Importing
+all 131,072 definitions took 0.4% longer (−0.4% to +1.2%).
+
+These are two separate experiments on a Ryzen 9 7950X3D, Linux x86-64.
+Both used the GNU driver, fresh outputs, automatic worker counts and
+120 order-balanced pairs per row. The linker column measures standalone
+links with empty private caches. The driver column measures a separate
+set of compiler commands with prebuilt objects, including driver startup.
+The table shows median foreground times in milliseconds. The changes
+are paired geometric means. A dash means that experiment had no such case.
+
+| Program | Linker ms | Change | Driver ms | Change |
+| --- | ---: | ---: | ---: | ---: |
+| C hello world | 4.66 → 4.49 | −4.0% | 6.52 → 6.32 | −3.0% |
+| C++ hello world | 6.17 → 5.62 | −9.4% | 7.86 → 7.37 | −6.8% |
+| SQLite | 9.67 → 9.41 | −2.9% | 11.00 → 10.61 | −3.1% |
+| Small Rust executable | 10.81 → 10.53 | −2.7% | — | — |
+| Rust word count | — | — | 12.86 → 12.46 | −2.7% |
+| C++ regex | 8.72 → 8.22 | −5.5% | 10.41 → 9.90 | −5.2% |
+| C++ regex, static libstdc++ and libgcc | 8.32 → 8.31 | −0.1% | 10.03 → 10.01 | −0.4% |
+| C++ regex, fully static | — | — | 12.96 → 12.91 | −0.6% |
+| C++ ICU text normalization | 8.32 → 7.32 | −11.8% | 10.06 → 9.12 | −9.7% |
+| Go JSON processing (gccgo) | 11.79 → 9.50 | −19.2% | 13.08 → 10.74 | −17.3% |
+| D word sort | 7.48 → 6.79 | −9.5% | — | — |
+| Ada statistics | 6.77 → 6.20 | −8.6% | — | — |
+| GTK, SQLite and Cairo | 14.28 → 14.02 | −1.5% | 15.90 → 15.59 | −1.7% |
+| C using libLLVM 23 | 17.95 → 13.20 | −26.5% | — | — |
+| C++ using libclang-cpp and libLLVM 23 | 35.03 → 24.59 | −30.0% | 36.90 → 26.19 | −29.1% |
+
+The regex links with static libraries bypass this catalog. The two
+release builds matched on 48,000 generated GNU group commands and 64,000
+other generated commands covering library order, versions, exports,
+section GC and ICF.
+
+## Ruling out library names in their destination shard (2026-12-28)
+
+[Rat's linker](https://github.com/hexratcc/rat/blob/b4b02f2eac1beb450b819d7d7db77df91bde5c8b/src/linker/linker.cpp#L156-L221)
+indexes names that can need a library. Bald's ELF export scan also needs
+to find definitions the executable can supply to libraries. For this scan
+the finished global index tells us when a library name cannot match.
+In a small index, record the shards containing each name length, including
+aliases. Reject absent lengths before computing the route hash. If the
+destination shard lacks that length, skip the second hash and table probe.
+
+Lengths 256 apart and shard numbers 16 apart share bits. These collisions
+only admit extra lookups. Keep the existing fallback for keyed indexes
+and indexes over 1,024 entries. Also admit every shard for a length once
+more than four bits are set. Without that cutoff, a test with eight globals
+and 500,000 library keys of the same length slowed by 2.6% on one worker.
+With the cutoff it sped up by 2.8%.
+
+Here are median standalone link times in ms. Across 180 rounds the order
+was balanced between the candidate and two identical builds of `3fb7a5a526`.
+A Ryzen 9 7950X3D ran the LLD driver on CPUs 0–7, with fresh ext4 outputs,
+`BALD_CACHE=0 --no-incremental --no-fork` and Linux 6.8. The C and C++
+commands include the normal GCC startup files and libraries.
+
+| Program | Automatic workers | One worker |
+|---|---:|---:|
+| C++ calling libclang-cpp and libLLVM 23 | 10.66 → 10.34 | 18.94 → 17.56 |
+| C calling libLLVM 23 | 5.78 → 5.76 | 10.75 → 10.46 |
+| C++ using std::regex | 6.19 → 6.18 | 7.58 → 7.44 |
+| C using GTK, SQLite and Cairo | 4.14 → 4.14 | 5.70 → 5.70 |
+| Small Rust executable | 8.11 → 8.14 | 11.21 → 11.22 |
+
+With forking and automatic workers on CPUs 0–31, the first program
+saved 2.8% in LLD mode and 1.6% in GNU mode over 150 rounds. The
+identical builds differed by 0.0% and 0.2%. Most smaller links were
+within 1%. In another 156 rounds on CPUs 0–7, a word sorter linked
+against the shared D runtime went from 4.24 to 4.19 ms with automatic
+workers and from 5.76 to 5.55 ms with one. A C++ text tool using ICU
+was flat with automatic workers and went from 6.12 to 5.99 ms with one.
+Across 64,000 generated commands the old and new builds
+agreed on outputs and failures, including versions, GC and ICF.
+
 ## Ruling out long shared definitions before archive lookup (2026-12-27)
 
 A small archive and a large shared library can cost more to resolve

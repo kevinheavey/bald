@@ -25,8 +25,14 @@ noncomputable def image : SystemLink.Image := match built with | .ok x => x | .e
 evaluated loaded : ResultOf ByteArray := SystemExample.filled image
 evaluated inner : ByteArray := bytesOf loaded
 theorem bodies : body image = .ok inner := by rw [filled_is,loaded_is,← inner_is]; rfl
-evaluated lead : ByteArray := fileHeader image (outputDirectory image).2 ++ segmentTable image
-evaluated tail : ByteArray := (outputDirectory image).1
+-- The header uses the offset of the same directory whose bytes form the tail.
+evaluated directoryData : ByteArray × Nat := outputDirectory image
+evaluated headBytes : ByteArray := fileHeader image directoryData.2 ++ segmentTable image
+noncomputable abbrev lead : ByteArray := headBytes
+theorem lead_is : fileHeader image (outputDirectory image).2 ++ segmentTable image = lead := by
+  rw [directoryData_is]; exact headBytes_is
+noncomputable abbrev tail : ByteArray := directoryData.1
+theorem tail_is : (outputDirectory image).1 = tail := congrArg Prod.fst directoryData_is
 evaluated headed : ResultOf ByteArray := Patch.put inner 0 lead
 evaluated own : ByteArray := bytesOf headed ++ tail
 evaluated hasIt : Bool := image.layout.has ".eh_frame_hdr"

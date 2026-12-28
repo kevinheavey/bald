@@ -1,6 +1,6 @@
 import RelaInput.Funs
 import Control_bald_elf_abi
-import RelrInput
+import RelrReads
 
 /-! Cargo translation of the replacement linker's RELA reader and
 per-symbol lookup. Check the memory model against rustc's layout. -/
@@ -56,25 +56,6 @@ private theorem typeEq (r : bald_elf_abi.Rela) : bald_elf_abi.Rela.impl.rtype r 
   rw [narrow32 x h, bind_ok, eq]
   rfl
 
-private theorem sliceEq (s : Slice Std.U8) (p : Std.Usize) :
-    bald_binary_read.slice s p 24#usize = ok (Reader.window s p.val 24) := by
-  have mx := s.property
-  have add := Std.Usize.checked_add_bv_spec p 24#usize
-  cases h : Std.Usize.checked_add p 24#usize with
-  | none =>
-    rw [h] at add
-    simp at add
-    simp [bald_binary_read.slice, bald_binary_read.range_end, lift, h, core.option.Option.filter, core.option.Try.branch,
-      core.option.FromResidual.from_residual, Reader.window, show ¬p.val + 24 ≤ s.val.length by omega]
-  | some x =>
-    rw [h] at add
-    have e : x.val = p.val + 24 := by simpa using add.2.1
-    simp [bald_binary_read.slice, bald_binary_read.range_end, lift, h, core.option.Option.filter,
-      bald_binary_read.range_end.closure.Insts.CoreOpsFunctionFnOnceTupleShared2UsizeBool.call_once,
-      core.option.Try.branch, core.option.FromResidual.from_residual, Reader.window, e,
-      core.slice.index.Slice.index, core.slice.index.SliceIndexRangeUsizeSlice.index, List.slice]
-    split_ifs <;> simp_all
-
 def rowValues (s : Slice Std.U8) (p : Nat) : Rela :=
   { offset := scalar (field s p 8)
     kind := scalar (field s (p+8) 4)
@@ -101,7 +82,7 @@ theorem read_rela (s : Slice Std.U8) (p : Std.Usize) :
     Rela.impl.read s p = ok (if p.val + 24 ≤ s.val.length then some (rowValues s p.val) else none) := by
   have size : bald_elf_replace_elf.core.mem.size_of bald_elf_abi.Rela = ok 24#usize := by
     simp [bald_elf_replace_elf.core.mem.size_of]
-  simp only [Rela.impl.read,bald_binary_read.pod,size,bind_ok,sliceEq,Reader.window]
+  simp only [Rela.impl.read,bald_binary_read.pod,size,bind_ok,relaSlice,Reader.window]
   split
   · rename_i h
     let part := (s.val.drop p.val).take 24

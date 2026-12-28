@@ -1,41 +1,12 @@
 import RelrOctets
 
-/-! Shared by the freshly extracted program header and symbol readers.
-The range is checked against the length of the source slice before
-any arithmetic on machine indices or conversion to a fixed array. -/
+/-! Byte-level specifications for the program header and symbol readers.
+RelrReads proves that the extracted readers implement these specifications. -/
 open Aeneas Aeneas.Std Result
 namespace Relr.Extracted.Reader
 
 def field (s : Slice Std.U8) (pos width : Nat) : Nat :=
   value (((s.val.drop pos).take width).map UScalar.val)
-
-theorem getField (s : Slice Std.U8) (pos n : Std.Usize)
-    (fits : pos.val + n.val ≤ s.val.length) :
-    ∃ (stop : Std.Usize) (b : Slice Std.U8) (a : Std.Array Std.U8 n),
-      Std.Usize.checked_add pos n = some stop ∧
-      core.slice.Slice.get (core.slice.index.SliceIndexRangeUsizeSlice Std.U8)
-        s ⟨pos, stop⟩ = ok (some b) ∧
-      core.array.TryFromArrayCopySlice.try_from n core.marker.CopyU8 b = ok (.Ok a) ∧
-      (BitVec.fromLEBytes (a.val.map Std.U8.bv)).toNat = field s pos.val n.val := by
-  have max := s.property
-  have check := Std.Usize.checked_add_bv_spec pos n
-  cases h : Std.Usize.checked_add pos n with
-  | none =>
-    rw [h] at check
-    change Std.Usize.max < pos.val + n.val at check
-    omega
-  | some stop =>
-    rw [h] at check
-    have eq : stop.val = pos.val + n.val := check.2.1
-    have len : n.val ≤ s.val.length - pos.val := by omega
-    let bs := (s.val.drop pos.val).take n.val
-    have size : bs.length = n.val := by simp [bs, len]
-    refine ⟨stop, .from bs (by omega), .from bs size, rfl, ?_, ?_, ?_⟩
-    · simp [core.slice.Slice.get, core.slice.index.SliceIndexRangeUsizeSlice.get,
-        eq, fits, List.slice, bs]
-    · simp [core.array.TryFromArrayCopySlice.try_from, size]
-    · rw [little, List.map_map]
-      simp [bs, field, Function.comp_def]
 
 def scalar {ty : UScalarTy} (n : Nat) : UScalar ty := ⟨BitVec.ofNat _ n⟩
 

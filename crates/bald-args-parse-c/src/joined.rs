@@ -235,8 +235,9 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         }
         s if s.starts_with("-h") && s.len() > 2 => state.common.args.soname = Some(s[2..].to_string()),
         s if s.starts_with("-F") => {
-            state.macho.framework_dirs.push(PathBuf::from(&s[2..]));
-            state.elf_dynamic.push_filter(&s[2..], state.common.mode.lld());
+            let value = if s == "-F" { next(s)? } else { &s[2..] };
+            state.macho.framework_dirs.push(PathBuf::from(value));
+            state.elf_dynamic.push_filter(value, state.common.mode.lld());
         }
         s if s.starts_with("-L") => state.input.lib_dirs.push(PathBuf::from(&s[2..])),
         s if s.starts_with("-l") => state.input.push(InputKind::Lib(s[2..].to_string())),
@@ -244,17 +245,6 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             dynamic.auxiliary.push(s[2..].to_string())
         }
         s if s.starts_with("-u") && s.len() > 2 => dynamic.undefined.push(s[2..].into()),
-        s if s.starts_with("-R") && s.len() > 2 => {
-            let root = state.common.args.chroot.as_deref();
-            if (!state.common.mode.lld() || state.common.gold)
-                && bald_args_script_files::symbols::r_is_just_symbols(root, &s[2..], &mut state.common.aux_hash)
-            {
-                state.elf_link.args.just_symbols.push(s[2..].to_string());
-                state.elf_link.args.just_symbol_positions.push(state.input.inputs.len());
-            } else {
-                state.common.args.rpath.push(s[2..].to_string());
-            }
-        }
         "-aarchive" => state.input.link_static = true,
         "-ashared" | "-adefault" => state.input.link_static = false,
         s if s.starts_with('-') => return Err(bald_args_common::UnknownFlag(s.to_owned()).into()),

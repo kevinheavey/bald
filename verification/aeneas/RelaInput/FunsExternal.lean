@@ -1,5 +1,6 @@
 module
 public import RelaInput.Types
+public import SymbolInput.Funs
 @[expose] public section
 open Aeneas Aeneas.Std Result
 

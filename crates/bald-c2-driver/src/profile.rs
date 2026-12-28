@@ -1,7 +1,10 @@
 //! The MSVC instrumentation runtime reads two external symbols supplied
 //! by the linker. Keep them in a separate contribution, outside the iobj.
 use anyhow::{Context, Result, ensure};
+use bald_file_ranges::{FileRanges, Ranges};
+use bald_pdb_msf::msf::Reader;
 use bald_process_lifetime::child;
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
 const INFO_SIZE: usize = 288;
@@ -17,23 +20,48 @@ pub fn check_path(database: &Path, other: &Path) -> Result<()> {
     Ok(())
 }
 
-fn header(par: &bald_par::Par, reader: &bald_pdb_msf::msf::Reader<'_>) -> Result<Vec<u8>> {
-    let info = reader.stream(par, 6)?.context("missing MSVC PGD info")?;
+fn header(file: &FileRanges, reader: &Reader<'_, FileRanges>, machine: u16) -> Result<(usize, [u8; INFO_SIZE])> {
+    let runs = reader.stream_runs(6).context("missing MSVC PGD info")?;
+    let &[(start, INFO_SIZE)] = runs.as_slice() else { anyhow::bail!("invalid MSVC PGD info size") };
+    let info = file.array::<INFO_SIZE>(start).context("truncated MSVC PGD info")?;
     ensure!(
-        info.len() == INFO_SIZE && info.starts_with(VERSION_44) && info[12..16] == [0x64, 0x86, 0, 0],
+        info.starts_with(VERSION_44) && info[12..16] == u32::from(machine).to_le_bytes(),
         "unsupported MSVC PGD info"
     );
-    Ok(info)
+    Ok((start, info))
+}
+
+// Only skip pgomgr when we can establish there are no count files.
+// Limit the search in large build directories and defer matching to MSVC.
+fn may_have_counts(dir: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else { return true };
+    for (index, entry) in entries.enumerate() {
+        let Ok(entry) = entry else { return true };
+        if index >= 256 || Path::new(&entry.file_name()).extension().is_some_and(|e| e.eq_ignore_ascii_case("pgc")) {
+            return true;
+        }
+    }
+    false
 }
 
 // Check for merged data before C2 can open the database exclusively.
-pub fn merge(par: &bald_par::Par, database: &Path) -> Result<()> {
+pub fn merge(database: &Path, machine: u16) -> Result<()> {
     ensure!(database.is_file(), "missing MSVC profile database {}", database.display());
-    let dll = bald_c2_toolset::compiler(0x8664)?;
+    let dir = database.parent().context("missing MSVC profile directory")?;
+    if may_have_counts(dir) {
+        merge_counts(dir, database, machine)?;
+    }
+    let file = FileRanges::open(database).with_context(|| format!("reading {}", database.display()))?;
+    let (_, info) = header(&file, &Reader::from_ranges(&file)?, machine)?;
+    ensure!(info[19] & 0x10 == 0, "no execution counts merged into {}", database.display());
+    Ok(())
+}
+
+fn merge_counts(dir: &Path, database: &Path, machine: u16) -> Result<()> {
+    let dll = bald_c2_toolset::compiler(machine)?;
     ensure!(dll.is_absolute(), "expected an absolute MSVC compiler path");
     let tool = dll.with_file_name("pgomgr.exe");
     let mut cmd = std::process::Command::new(&tool);
-    let dir = database.parent().context("missing MSVC profile directory")?;
     cmd.current_dir(dir).arg("/merge").arg(database);
     let output = child::output(&mut cmd).with_context(|| format!("starting {}", tool.display()))?;
     ensure!(
@@ -42,78 +70,127 @@ pub fn merge(par: &bald_par::Par, database: &Path) -> Result<()> {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    let bytes = std::fs::read(database).with_context(|| format!("reading {}", database.display()))?;
-    let info = header(par, &bald_pdb_msf::msf::Reader::new(&bytes)?)?;
-    ensure!(info[19] & 0x10 == 0, "no execution counts merged into {}", database.display());
     Ok(())
 }
 
-pub fn contribution(par: &bald_par::Par, database: &Path) -> Result<Vec<u8>> {
-    let bytes = std::fs::read(database).with_context(|| format!("reading {}", database.display()))?;
-    let reader = bald_pdb_msf::msf::Reader::new(&bytes)?;
-    let mut info = header(par, &reader)?;
+pub fn contribution(database: &Path, machine: u16, memory: [Option<u32>; 2]) -> Result<Vec<u8>> {
     let name = database.file_stem().and_then(|s| s.to_str()).context("missing MSVC profile name")?;
-    ensure!(name.is_ascii(), "MSVC profile training requires an ASCII database name");
-    let counts = reader.stream(par, 9)?.context("missing MSVC PGD counter table")?;
-    append_counters(&mut info, &counts)?;
-    object(&info, name)
+    let patch = memory != [None, None];
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(patch)
+        .open(database)
+        .with_context(|| format!("opening {}", database.display()))?;
+    let file = FileRanges::new(file)?;
+    let reader = Reader::from_ranges(&file)?;
+    let (start, mut info) = header(&file, &reader, machine)?;
+    let counts = reader.stream_runs(9).context("missing MSVC PGD counter table")?;
+    if patch {
+        reader.unaliased().context("aliased MSVC PGD pages")?;
+    }
+    // LINK stores MEMMIN and MEMMAX in both the database and the runtime record.
+    let fields = [80, 284].into_iter().zip(memory).filter_map(|(offset, size)| size.map(|n| (offset, n.to_le_bytes())));
+    for (offset, field) in fields.clone() {
+        info[offset..offset + 4].copy_from_slice(&field);
+    }
+    let mut file = file.into_inner();
+    let bytes = object(info, &mut file, &counts, name, machine)?;
+    for (offset, field) in fields {
+        file.seek(SeekFrom::Start((start + offset) as u64))?;
+        file.write_all(&field)?;
+    }
+    Ok(bytes)
 }
 
-// MSVC 14.44 embeds one table from stream 9 after the version 44 header.
-// The table has eight-byte entries padded in groups of sixteen. A truncated
-// table can leave pgort waiting indefinitely at process startup.
-fn append_counters(info: &mut Vec<u8>, counts: &[u8]) -> Result<()> {
+fn object(
+    mut info: [u8; INFO_SIZE],
+    file: &mut (impl Read + Seek),
+    counts: &[(usize, usize)],
+    name: &str,
+    machine: u16,
+) -> Result<Vec<u8>> {
+    // Stream 9 has eight-byte entries padded in groups of sixteen.
+    // A truncated table can leave pgort waiting indefinitely at startup.
     let functions = u32::from_le_bytes(info[60..64].try_into()?) as usize;
-    ensure!(
-        !counts.is_empty() && counts.len().is_multiple_of(128) && counts.len() / 8 >= functions,
-        "invalid MSVC PGD counter table"
-    );
+    let size: usize = counts.iter().map(|&(_, len)| len).sum();
+    ensure!(size != 0 && size.is_multiple_of(128) && size / 8 >= functions, "invalid MSVC PGD counter table");
     info[56..60].copy_from_slice(&1u32.to_le_bytes());
-    info.extend_from_slice(&1u64.to_le_bytes());
-    info.extend_from_slice(counts);
-    Ok(())
-}
-
-fn object(info: &[u8], name: &str) -> Result<Vec<u8>> {
-    // AMD64 COFF with one read-only, eight-byte aligned data section.
-    let mut bytes = vec![0; 60];
-    bytes[..4].copy_from_slice(&[0x64, 0x86, 1, 0]);
+    let info_size = INFO_SIZE + 8 + size;
+    let end = u32::try_from(60 + info_size + name.len() + 1)?;
+    // COFF with one read-only, eight-byte aligned data section.
+    // Reserve space for three symbols and their string table. Read the
+    // counters directly into the final object, including fragmented streams.
+    const INFO: &[u8] = b"__PogoPGDInfo\0";
+    const BASE: &[u8] = b"__PogoBaseFilename\0";
+    const STRINGS: usize = 4 + INFO.len() + BASE.len();
+    let mut bytes = Vec::with_capacity(end as usize + 3 * 18 + STRINGS);
+    bytes.resize(60, 0);
+    bytes[..2].copy_from_slice(&machine.to_le_bytes());
+    bytes[2] = 1;
     bytes[12] = 2;
     bytes[20..26].copy_from_slice(b".rdata");
     bytes[40] = 60;
     bytes[56..60].copy_from_slice(&0x40400040u32.to_le_bytes());
-    bytes.extend_from_slice(info);
+    bytes.extend_from_slice(&info);
+    bytes.extend_from_slice(&1u64.to_le_bytes());
+    for &(offset, length) in counts {
+        file.seek(SeekFrom::Start(offset as u64))?;
+        let read = file.take(length as u64).read_to_end(&mut bytes)?;
+        ensure!(read == length, "truncated MSVC PGD counter table");
+    }
     bytes.extend_from_slice(name.as_bytes());
     bytes.push(0);
-    let end = u32::try_from(bytes.len())?;
     bytes[8..12].copy_from_slice(&end.to_le_bytes());
     bytes[36..40].copy_from_slice(&(end - 60).to_le_bytes());
+    if machine == 0x14c {
+        // This data-only i386 object has no handlers. Mark it SafeSEH
+        // compatible without changing the checks on the actual C2 code.
+        bytes[12] = 3;
+        bytes.extend_from_slice(b"@feat.00");
+        bytes.extend_from_slice(&1u32.to_le_bytes());
+        bytes.extend_from_slice(&(-1i16).to_le_bytes());
+        bytes.extend_from_slice(&[0, 0, 3, 0]);
+    }
     // Both external names use long-name entries in the COFF string table.
-    let mut strings = vec![0; 4];
-    for (symbol, value) in [("__PogoPGDInfo", 0), ("__PogoBaseFilename", u32::try_from(info.len())?)] {
+    for (offset, value) in [(4, 0), (4 + INFO.len(), u32::try_from(info_size)?)] {
         bytes.extend_from_slice(&[0; 4]);
-        bytes.extend_from_slice(&u32::try_from(strings.len())?.to_le_bytes());
+        bytes.extend_from_slice(&(offset as u32).to_le_bytes());
         bytes.extend_from_slice(&value.to_le_bytes());
         bytes.extend_from_slice(&[1, 0, 0, 0, 2, 0]);
-        strings.extend_from_slice(symbol.as_bytes());
-        strings.push(0);
     }
-    let size = u32::try_from(strings.len())?;
-    strings[..4].copy_from_slice(&size.to_le_bytes());
-    bytes.extend_from_slice(&strings);
+    bytes.extend_from_slice(&(STRINGS as u32).to_le_bytes());
+    bytes.extend_from_slice(INFO);
+    bytes.extend_from_slice(BASE);
     Ok(bytes)
 }
 
 #[test]
 fn runtime_record_retains_the_entire_counter_table() {
-    let mut info = vec![0; INFO_SIZE];
+    let mut info = [0; INFO_SIZE];
+    let mut data = [7; 640];
+    data[512..].fill(9);
+    let mut file = std::io::Cursor::new(data);
     info[60] = 66;
     for size in [0, 128, 512, 639] {
-        assert!(append_counters(&mut info, &vec![0; size]).is_err());
+        assert!(object(info, &mut file, &[(0, size)], "test", 0x8664).is_err());
     }
-    append_counters(&mut info, &[7; 640]).unwrap();
-    assert_eq!(info.len(), 936);
-    let bytes = object(&info, "Training Data").unwrap();
-    assert_eq!(&bytes[60 + 296..60 + 936], &[7; 640]);
+    assert!(object(info, &mut file, &[(1, 640)], "test", 0x8664).is_err());
+    let bytes = object(info, &mut file, &[(512, 128), (0, 512)], "Training Data", 0x8664).unwrap();
+    assert_eq!(&bytes[60 + 296..60 + 424], &[9; 128]);
+    assert_eq!(&bytes[60 + 424..60 + 936], &[7; 512]);
     assert_eq!(&bytes[60 + 936..60 + 950], b"Training Data\0");
+}
+
+#[test]
+fn profile_object_matches_the_target_and_marks_i386_data_safe() {
+    for machine in [0x14c, 0x8664, 0xaa64] {
+        let bytes = object([0; INFO_SIZE], &mut std::io::Cursor::new([0; 128]), &[(0, 128)], "test", machine).unwrap();
+        assert_eq!(&bytes[..2], &machine.to_le_bytes());
+        assert_eq!(bytes[12], if machine == 0x14c { 3 } else { 2 });
+        let offset = u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize;
+        if machine == 0x14c {
+            assert_eq!(&bytes[offset..offset + 8], b"@feat.00");
+            assert_eq!(&bytes[offset + 8..offset + 14], &[1, 0, 0, 0, 255, 255]);
+        }
+    }
 }

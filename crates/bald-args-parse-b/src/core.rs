@@ -1,28 +1,14 @@
-use super::{
-    CommonState, DiagnosticsState, ElfDynamicState, ElfLayoutState, ElfLinkState, MachoArgs, OptimizationState, PeArgs,
-    Result, parse_package_metadata, push_defsym, read_symbol_list,
-};
+use super::{Result, State, parse_package_metadata, push_defsym, read_symbol_list};
 use anyhow::bail;
 use bald_args_common::GcReport;
 use bald_args_state::{ParseAction, PrintRequest};
 use bald_error::implementation::{literal, message as msg};
-pub(super) struct State<'state, 'arg> {
-    pub input_position: usize,
-    pub input_group: u32,
-    pub common: &'state mut CommonState<'arg>,
-    pub diagnostics: &'state mut DiagnosticsState,
-    pub elf_dynamic: &'state mut ElfDynamicState,
-    pub elf_layout: &'state mut ElfLayoutState,
-    pub elf_link: &'state mut ElfLinkState,
-    pub macho: &'state mut MachoArgs,
-    pub optimization: &'state mut OptimizationState,
-    pub pe: &'state mut PeArgs,
-}
+
 pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
     diagnostics: &bald_args_diagnostics::Diagnostics,
     arg: &str,
     argv: &mut I,
-    mut state: State<'_, 'arg>,
+    state: &mut State<'_, 'arg>,
 ) -> Result<ParseAction> {
     let layout = &mut state.elf_layout.args;
     let dynamic = &mut state.elf_dynamic.args;
@@ -35,12 +21,9 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             dynamic.version_exports_section = Some(s["--version-exports-section=".len()..].to_owned());
         }
 
-        "-O" => {
-            state.macho.optimize = opt_level(next("-O")?, state.common.mode.lld() || state.common.llvm_grammar)?;
-            optimization.merge_sections = state.macho.optimize != 0;
-        }
-        s if s.starts_with("-O") && s.len() > 2 => {
-            state.macho.optimize = opt_level(&s[2..], state.common.mode.lld() || state.common.llvm_grammar)?;
+        s if s.starts_with("-O") => {
+            let value = if s == "-O" { next(s)? } else { &s[2..] };
+            state.macho.optimize = opt_level(value, state.common.mode.lld() || state.common.llvm_grammar)?;
             optimization.merge_sections = state.macho.optimize != 0;
         }
         "--no-accept-unknown-input-arch" | "--accept-unknown-input-arch" => {}
@@ -123,16 +106,16 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         "--ld-generated-unwind-info" | "--no-ld-generated-unwind-info" => {
             layout.no_ld_generated_unwind_info = arg == "--no-ld-generated-unwind-info";
         }
-        "-m" => emulation(&mut state, next("-m")?),
+        "-m" => emulation(state, next("-m")?),
         s if s.starts_with("-m") && s.len() > 2 => {
             if state.common.llvm_grammar || !bald_driver_options::scan::gnu_cpu_hint(s) {
-                emulation(&mut state, &s[2..]);
+                emulation(state, &s[2..]);
             }
         }
-        "-z" => z_option(diagnostics, next("-z")?, &mut state)?,
-        s if s.starts_with("-z") && s.len() > 2 => z_option(diagnostics, &s[2..], &mut state)?,
-        "--pack-dyn-relocs" => pack_dyn_relocs(&mut state, next(arg)?)?,
-        s if s.starts_with("--pack-dyn-relocs=") => pack_dyn_relocs(&mut state, &s["--pack-dyn-relocs=".len()..])?,
+        "-z" => z_option(diagnostics, next("-z")?, state)?,
+        s if s.starts_with("-z") && s.len() > 2 => z_option(diagnostics, &s[2..], state)?,
+        "--pack-dyn-relocs" => pack_dyn_relocs(state, next(arg)?)?,
+        s if s.starts_with("--pack-dyn-relocs=") => pack_dyn_relocs(state, &s["--pack-dyn-relocs=".len()..])?,
         "--exclude-libs" => {
             let v = next(arg)?;
             bald_args_words::list::exclude(v, &mut dynamic.exclude_libs);
@@ -146,8 +129,8 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             state.elf_dynamic,
             next(arg)?,
             state.common.mode.lld(),
-            state.input_position,
-            state.input_group,
+            state.input.inputs.len(),
+            state.input.group(),
             diagnostics,
         )?,
         "-plugin" => {

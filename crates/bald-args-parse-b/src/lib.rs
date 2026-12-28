@@ -29,61 +29,22 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(
     diagnostics: &bald_args_diagnostics::Diagnostics,
     (arg, spelling): (&str, &str),
     argv: &mut I,
-    state: State<'_, 'arg>,
+    mut state: State<'_, 'arg>,
 ) -> Result<ParseAction> {
-    let action = core::handle(
-        diagnostics,
-        arg,
-        argv,
-        core::State {
-            input_position: state.input.inputs.len(),
-            input_group: state.input.group(),
-            common: &mut *state.common,
-            diagnostics: &mut *state.diagnostics,
-            elf_dynamic: &mut *state.elf_dynamic,
-            elf_layout: &mut *state.elf_layout,
-            elf_link: &mut *state.elf_link,
-            macho: &mut *state.macho,
-            optimization: &mut *state.optimization,
-            pe: &mut *state.pe,
-        },
-    )?;
+    let action = core::handle(diagnostics, arg, argv, &mut state)?;
     if !matches!(action, ParseAction::Unrecognized) {
         return Ok(action);
     }
-    if compat::handle(arg, argv, &mut *state.input, state.common.mode.lld())? {
+    if compat::handle(arg, argv, state.input, state.common.mode.lld())? {
         return Ok(ParseAction::Handled);
     }
-    if layout::handle(
-        diagnostics,
-        arg,
-        argv,
-        layout::State {
-            input_position: state.input.inputs.len(),
-            common: &mut *state.common,
-            diagnostics: &mut *state.diagnostics,
-            elf_dynamic: &mut *state.elf_dynamic,
-            elf_layout: &mut *state.elf_layout,
-            elf_link: &mut *state.elf_link,
-            optimization: &mut *state.optimization,
-            lld_mingw: state.pe.lld_mingw,
-        },
-    )? {
+    if layout::handle(diagnostics, arg, argv, &mut state)? {
         return Ok(ParseAction::Handled);
     }
     let lld = state.common.mode.lld() || state.pe.lld_link;
-    Ok(
-        if bald_args_parse_pe::handle(
-            (arg, spelling),
-            argv,
-            lld,
-            state.gnu_pe_i386,
-            &mut *state.pe,
-            state.pe_size_errors,
-        )? {
-            ParseAction::Handled
-        } else {
-            ParseAction::Unrecognized
-        },
-    )
+    Ok(if bald_args_parse_pe::handle((arg, spelling), argv, lld, state.gnu_pe_i386, state.pe, state.pe_size_errors)? {
+        ParseAction::Handled
+    } else {
+        ParseAction::Unrecognized
+    })
 }

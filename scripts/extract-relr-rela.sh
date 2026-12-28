@@ -42,11 +42,9 @@ pub struct Rela {
 }
 RS
 ) <(grep -B1 -A4 -Fx 'pub struct Rela {' "$abi") >&2
-sed -n '/^pub fn slice(/,/^}/p' "$binary"
 echo '#[derive(Clone,Copy)]'
 sed -n '/^pub struct Rela {/,/^}/p; /^impl Rela {/,/^}/p' "$abi" | sed 's/\bRela\b/RawRela/g'
-sed -n '/^pub fn u64_at(/,/^}/p' "$elf" |
-    sed 's/pub fn u64_at/fn native_at/;s/from_le_bytes/from_ne_bytes/'
+echo 'endian_readers! { native_at, u64, from_ne_bytes; }'
 cat <<'RS'
 fn read_unaligned(data: &[u8]) -> RawRela {
     RawRela {

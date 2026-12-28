@@ -97,8 +97,15 @@ private theorem selection {fs u}
     rfl
   exact LinkRoutes.program cmd read bind live
 
+/-- Keep the input abstract while passing from selection to parsing, so the
+kernel can use the mapM equality without decoding either object again. -/
+private theorem objectsOfRaw {fs xs us} (raw : Ideal.raw calls fs args = some xs)
+    (decoded : xs.mapM parse = some us) : Ideal.objects calls fs args = some us := by
+  simp only [Ideal.objects,raw,Option.bind_eq_bind]
+  exact decoded
+
 theorem selects : Stage.inputs calls files args = some (selected a) :=
-  selection (fs := files) parsed offers_eq
+  selection (fs := files) (objectsOfRaw rfl parsed) offers_eq
 
 /-- The parsed objects, in command order, are exactly the inputs tested
 by the reference exclusion. There are no trailing inputs or groups. -/

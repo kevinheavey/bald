@@ -112,6 +112,12 @@ RS
     sed -n '/^pub struct Rela {/,/^}/p' "$elf"
     echo '#[derive(Clone, Copy)]'
     sed -n '/^pub struct Dyn {/,/^}/p; /^pub fn span(/,/^}/p' "$elf"
+    # Keep the workspace reader implementations, including the macro's
+    # type/byte-order pairs. The shared slice also feeds the RELA POD model.
+    binary="$root/crates/bald-binary-read/src/lib.rs"
+    echo 'use self as bald_binary_read;'
+    sed -n '/^pub fn slice(/,/^}/p; /^pub fn slice_u64(/,/^}/p; /^macro_rules! endian_readers {/,/^}/p' "$binary"
+    sed -n -E '/^endian_readers! \{/,/^}/ { /^endian_readers!|^    read_u(16|32|64)_le,|^}/p; }' "$binary"
     sed -n '/^pub struct Dynamic {/,/^}/p; /^impl Dynamic {/,/^}/p' "$img"
     sed -n '/^struct Bitmap {/,/^pub fn relatives(/p; /^pub fn relatives(/,/^}/ { /^pub fn relatives(/!p; }' \
         "$root/crates/bald-elf-replace-relr/src/lib.rs"
@@ -157,7 +163,7 @@ RS
     echo 'pub fn identify(data: &[u8]) -> Option<()> {'
     sed -n '/^        if data.get(\.\.4)/,/^        }/p' "$elf"
     echo 'Some(()) }'
-    sed -n '/^pub fn range_end(/,/^}/p; /^pub fn array_end(/,/^}/p' "$root/crates/bald-binary-read/src/lib.rs"
+    sed -n '/^pub fn range_end(/,/^}/p; /^pub fn array_end(/,/^}/p' "$binary"
     sed -n '/^fn write_fits(/,/^}/p' "$elf"
 
     # Whole-table RELA ordering and row encoding. Specialize Le::put_at
@@ -551,6 +557,14 @@ translate_maps() {
         --start-from crate::decode::Tags::read --start-from crate::decode::u16_at
 }
 
+# Compile the field lemmas against each translation, including mutants.
+compile_maps() {
+    translate_maps "$1"
+    compile_encoder
+    cp "$root/verification/aeneas/RelrReads.lean" .
+    "$lean" -DwarningAsError=true -o RelrReads.olean RelrReads.lean
+}
+
 compile_encoder() {
     local module
     for module in Types Funs; do
@@ -621,8 +635,7 @@ check_faults() {
         mkdir maps
         cd maps
         export LEAN_PATH="$PWD:$baseline:$out:$libs"
-        translate_maps "$out/encoder"
-        compile_encoder
+        compile_maps "$out/encoder"
         "$lean" -DwarningAsError=true "$baseline/RelrFields.lean"
         "$lean" -DwarningAsError=true "$baseline/RelrLookup.lean"
         cp "$baseline/RelrMapFaults.lean" Maps.lean
@@ -683,13 +696,14 @@ PYTHON
             elif [[ $crate == encoder/* ]]; then
                 if [[ $proof == RelrRowPrimitives ]]; then
                     translate_rows "$PWD/encoder"
+                    compile_encoder
                 elif [[ $proof == RelrLookup || $proof == RelrFields ]]; then
-                    translate_maps "$PWD/encoder"
+                    compile_maps "$PWD/encoder"
                 else
                     translate_encoder "$PWD/encoder" --start-from crate::encode --start-from crate::encode_auth \
                         --start-from crate::decode::decode
+                    compile_encoder
                 fi
-                compile_encoder
                 if [[ $proof == RelrAuthWindow ]]; then
                     cp "$baseline/RelrEncoderCommon.lean" .
                     "$lean" -DwarningAsError=true -o RelrEncoderCommon.olean RelrEncoderCommon.lean
@@ -789,7 +803,7 @@ check_mode() {
         RelrBits RelrCursor RelrWords RelrTable RelrDecode RelrReopen RelrEndian RelrRanks
         RelrLookup RelrImage RelrCollect RelrRelatives
         RelrMapFaults RelrLoadMap RelrDestinations RelrSegment RelrLoadPair
-        RelrInput RelrFields RelrHeaders RelrProgramBounds RelrDynamic RelrColdRead RelrReaderBytes RelrReaderTags RelrRestart RelrCheckpoint
+        RelrInput RelrReads RelrFields RelrHeaders RelrProgramBounds RelrDynamic RelrColdRead RelrReaderBytes RelrReaderTags RelrRestart RelrCheckpoint
         RelrRowPrimitives RelrRowFaults RelrEditBytes RelrEditPublish RelrEditFinish RelrEditRoute RelrEditLoop RelrEdit RelrEditRestart
         RelrEditAbsent RelrEditOffset RelrRewrite RelrSave RelrReplay RelrBounds RelrIdentity
         RelrOrder RelrWire RelrRelaEncode RelrRelaTags RelrResidual RelrMapped RelrSections

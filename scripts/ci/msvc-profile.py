@@ -1,0 +1,133 @@
+"""Compare the runtime record with LINK, then train and optimize entirely through Bald."""
+import os
+import re
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+SOURCE = """
+__declspec(noinline) int branch(int x) {
+    if (x > 3) throw x;
+    return x + x;
+}
+int main(int argc, char **) {
+    try { return branch(argc) == 2 ? 0 : 1; }
+    catch (int x) { return x; }
+}
+"""
+
+CASES = [
+    ("/GENPROFILE:PGD=Test Run.pgd,exact,counter32,path,trackeh,memmin=1234567,memmax=3456789",
+     "/USEPROFILE:PGD=Test Run.pgd,aggressive", "Test Run.pgd"),
+    ("/FASTGENPROFILE:counter64,noexact,nopath,notrackeh", "/USEPROFILE", "test.pgd"),
+    ("/GENPROFILE:PGD=café 東京🍋.pgd", "/USEPROFILE:PGD=café 東京🍋.pgd", "café 東京🍋.pgd"),
+    ("/FASTGENPROFILE", "/USEPROFILE", "test.pgd"),
+    ("/LTCG:PGI", "/LTCG:PGU", "test.pgd"),
+    ("/LTCG:PGINSTRUMENT", "/LTCG:PGOPTIMIZE", "test.pgd"),
+]
+
+
+def runtime(image):
+    data = image.read_bytes()
+    start = data.index(b'POGO,\0\0\0')
+    # Compare the machine, probe flags, function and arc counts and memory reservations.
+    return (data[start + 12:start + 28], data[start + 80:start + 84], data[start + 284:start + 288])
+
+
+def check(bald, arch, tools, env, work):
+    def run(*args, expected=0):
+        result = subprocess.run(args, cwd=work, env=env, capture_output=True, timeout=45)
+        output = result.stdout + result.stderr
+        if result.returncode != expected:
+            raise RuntimeError(f"{args} exited {result.returncode}: {output!r}")
+        return output
+
+    (work / "main.cpp").write_text(SOURCE, encoding="ascii")
+    run(tools / "cl.exe", "/nologo", "/O2", "/EHsc", "/GL", "/c", "main.cpp")
+    for gen, use, pgd in CASES:
+        print(arch, gen, use, flush=True)
+        flags = ["/nologo", "/ltcg", "/out:test.exe", "main.obj"]
+        image = work / "test.exe"
+        database = work / pgd
+        run(tools / "link.exe", *flags, gen)
+        reference = runtime(image)
+        image.unlink()
+        database.unlink()
+        driver = [bald, "--flavor", "lld-link", *flags]
+        run(*driver, gen)
+        actual = runtime(image)
+        if reference != actual:
+            raise RuntimeError(f"PGO runtime record differs: {reference!r} vs {actual!r}")
+        data = database.read_bytes()
+        info = data.index(b'POGO,\0\0\0')
+        if any(data[info + i:info + i + 4] != value for i, value in zip((80, 284), actual[1:])):
+            raise RuntimeError("PGD memory reservations differ from the runtime record")
+        run(image)
+        if not list(work.glob(database.stem + "!*.pgc")):
+            raise RuntimeError("no counts from training")
+        report = run(*driver, use)
+        if b"profiled functions" not in report:
+            raise RuntimeError(f"C2 did not report profile use: {report!r}")
+        run(image)
+        run(image, "cold", expected=1)
+        run(image, "a", "b", "c", expected=4)
+        for path in work.glob("*.pgc"):
+            path.unlink()
+        if not pgd.isascii():
+            # An already trained database must work without the raw counts.
+            if b"profiled functions" not in run(*driver, use):
+                raise RuntimeError("lost merged profile")
+            summary = run(tools / "pgomgr.exe", "/summary", pgd)
+            if not re.search(rb"\b_?main\s+[1-9]", summary):
+                raise RuntimeError(f"no execution count for main in {summary!r}")
+        database.unlink()
+
+
+def toolsets(pinned, host, native):
+    architectures = [native, "x86"] if native == "x64" else [native]
+    for arch in architectures:
+        yield pinned, arch
+    # Also test each complete installation alongside the pinned toolset.
+    for root in sorted(pinned.parent.iterdir()):
+        if root == pinned or not (root / "include/vector").is_file():
+            continue
+        for arch in architectures:
+            tools = root / "bin" / host / arch
+            lib = root / "lib" / arch
+            runtime = root / "bin" / "Hostx86" / arch if arch == "x86" else tools
+            if (all((tools / name).is_file() for name in ("cl.exe", "link.exe", "c2.dll", "pgomgr.exe"))
+                    and (lib / "libcmt.lib").is_file() and (lib / "pgort.lib").is_file()
+                    and (runtime / "pgort140.dll").is_file()):
+                yield root, arch
+
+
+def main():
+    bald = Path(sys.argv[1]).resolve()
+    sys.stdout.reconfigure(encoding="utf-8")
+    pinned = Path(os.environ["VCToolsInstallDir"])
+    native = os.environ["VSCMD_ARG_TGT_ARCH"]
+    host = Path(shutil.which("cl.exe")).parent.parent.name
+    for root, arch in toolsets(pinned, host, native):
+        print("Testing MSVC", root.name, arch, flush=True)
+        tools = root / "bin" / host / arch
+        env = os.environ.copy()
+        env["VCToolsInstallDir"] = str(root) + os.sep
+        env["VCToolsVersion"] = root.name
+        for key in ("PATH", "LIB", "INCLUDE"):
+            env[key] = ";".join(str(root / path.relative_to(pinned)) if path.is_relative_to(pinned) else str(path)
+                                for path in map(Path, env[key].split(";")) if str(path) != ".")
+        env["PATH"] = str(tools) + ";" + env["PATH"]
+        if arch == "x86":
+            env["LIB"] = ";".join(str(Path(p).with_name(arch)) if Path(p).name.lower() == "x64" else p
+                                  for p in env["LIB"].split(";"))
+        with tempfile.TemporaryDirectory() as directory:
+            if arch == "x86":
+                # The x64 developer environment puts the host runtime on PATH.
+                shutil.copy(root / "bin" / "Hostx86" / arch / "pgort140.dll", directory)
+            check(bald, arch, tools, env, Path(directory))
+
+
+if __name__ == "__main__":
+    main()

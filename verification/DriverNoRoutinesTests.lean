@@ -26,9 +26,18 @@ set_option maxRecDepth 8192
 set_option maxHeartbeats 2000000
 
 theorem clean : output (image 1) = true := by decide +kernel
-example : output (image 7) = false := by decide +kernel
-example : output (image 13) = false := by decide +kernel
-example : output (image 29) = false := by decide +kernel
+
+-- A single bad row suffices, regardless of the other directory checks.
+private theorem rejected {b : ByteArray} (bad : 1 < Objects.sectionCount b ∧ clearRow b 1 = false) :
+    output b = false := by
+  rw [Bool.eq_false_iff]
+  intro ok
+  simp only [output, Bool.and_eq_true] at ok
+  exact Bool.noConfusion (bad.2.symm.trans (List.all_eq_true.mp ok.2 1 (List.mem_range.mpr bad.1)))
+
+example : output (image 7) = false := rejected (by decide +kernel)
+example : output (image 13) = false := rejected (by decide +kernel)
+example : output (image 29) = false := rejected (by decide +kernel)
 
 open SystemLink SystemLink.Meaning
 open LinkReference.Equivalence (Delivers Stage)
@@ -61,7 +70,7 @@ theorem witness : ∃ f : File,
   have ok : opens (image 1) = true := by decide +kernel
   unfold opens at ok
   split at ok
-  case h_2 => contradiction
+  case h_2 => exact Bool.noConfusion ok
   rename_i f opened
   simp only [Bool.and_eq_true, List.isEmpty_iff, Option.isNone_iff_eq_none] at ok
   have h : Checked ⟨program 0 0, places, f⟩ (image 1) :=
@@ -71,12 +80,12 @@ theorem witness : ∃ f : File,
     have bad := required delivered
     have missing : Case.parts ⟨program 1 0, places, f⟩ (·.name == ".init") = none := by
       simp [Case.parts, program, places, code, digits_length, List.range_succ, Std.HashMap.getElem?_insert]
-    simp [Case.routines, missing] at bad
+    simp only [Case.routines, List.all_cons, missing, Bool.false_and, Bool.false_eq_true] at bad
   · intro delivered
     have bad := required delivered
     have missing : Case.parts ⟨program 0 1, places, f⟩ (·.name == ".fini") = none := by
       simp [Case.parts, program, places, code, digits_length, List.range_succ, Std.HashMap.getElem?_insert]
-    simp [Case.routines, missing] at bad
+    simp only [Case.routines, List.all_cons, missing, Bool.and_false, Bool.false_and, Bool.false_eq_true] at bad
 
 #print axioms Checked.absent
 #print axioms Checked.contents

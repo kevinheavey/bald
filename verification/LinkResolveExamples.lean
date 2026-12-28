@@ -1,4 +1,5 @@
 import LinkResolveContract
+import LinkResolveShadows
 
 namespace LinkResolve.Examples
 
@@ -45,3 +46,132 @@ example : bound shared {normal with visibility := .protectedVis}
     ⟨[initial], [], .lazy⟩ 1 (some 999) = some 4 := by decide
 
 end LinkResolve.Examples
+
+namespace LinkResolve.Shadows.Controls
+
+private def lib (i : Nat) : Object :=
+  ⟨[],[⟨7,0,0,2,0,0,none⟩],[],some i,[],[],[],[],{}⟩
+
+private def user : Object := { lib 1 with defs := [], undefined := [⟨7,false⟩] }
+private def offers := lib 2
+private def pending : Seed := ⟨lib 3,seed true 3 2⟩
+
+-- A conditional entry never writes the shared byte. Deferring to the
+-- end of the group must not install a first-pass group shadow.
+example : seed false 1 2 = .byte ∧ seed false 3 2 = .first ∧
+    side (retain (fun _ => true) pending) = true ∧ first [retain (fun _ => true) pending] = none ∧
+    side (retain (fun _ => false) pending) = false ∧
+    first [pending] = none ∧ first [activate 3 4 false pending] = none ∧
+    (activate 3 4 false pending).state = .afterGroup 4 ∧
+    first [activate 3 4 true pending,⟨lib 2,.first⟩] = some (lib 2) := by decide
+
+-- A backward offer, a wrapped offer and a later pass of the same group.
+example : readFirst ⟨2,0,0⟩ ⟨1,0,0⟩ ⟨0,0,0⟩ := .inr (.inl (by decide))
+example : readFirst ⟨0,3,0⟩ ⟨0,2,0⟩ ⟨0,1,0⟩ := .inr (.inr (.inl (by decide)))
+example : groupShadow ⟨0,3,0⟩ ⟨0,1,0⟩ ⟨0,5,0,0⟩ := by
+  simp [groupShadow,Place.Lt,Place.group,Place.time,Due.Lt]
+example : ¬groupShadow ⟨0,3,0⟩ ⟨0,1,0⟩ ⟨0,1,0,0⟩ := by
+  simp [groupShadow,Place.Lt,Place.group,Place.time,Due.Lt]
+
+-- Mutation: binding just because the library is retained loses a load.
+-- With the same definition already read, suppression is harmless.
+example : ¬readFirst ⟨0,3,0⟩ ⟨0,1,0⟩ ⟨0,2,0⟩ := by
+  simp [readFirst,Sooner,Place.Lt,Place.group]
+example : pick (fun _ => true) [user] [offers] = none ∧
+    next .gnu [user] [offers] = some offers ∧
+    next .gnu [user,lib 3] [offers] = none := by decide
+
+-- A provider before the library, and a source after both. On a rescan
+-- the library is visible even though the two physical bytes are zero.
+private def late := { user with fileSlot := some 4 }
+private def request : Demand := ⟨late,⟨7,false⟩,false⟩
+private def skipRow (d : Demand) := d == request
+private def pos (o : Object) : Place := ⟨0,o.fileSlot.getD 0,0⟩
+private def slots (k : Nat) : List Seed :=
+  if k = 7 then [activate 3 4 true pending] else []
+private def again : Cursor := ⟨0,2,true⟩
+
+private theorem cut : Cut pos slots again skipRow [offers] := by
+  apply of_picks (fun _ => offers)
+  · intro d h
+    have eq : d = request := beq_iff_eq.mp h
+    subst d
+    exact ⟨rfl,lib 3,rfl,.member (.inl (.inr ⟨rfl,.inl (by decide)⟩))⟩
+  · intro d hd y m _
+    cases List.mem_singleton.mp m
+    exact .inl rfl
+  · intro k g h _
+    by_cases eq : k = 7
+    · subst k
+      change some (lib 3) = some g at h
+      cases h
+      decide
+    · simp [slots,eq,first] at h
+
+private theorem cell : Cell [lib 3,late] 7 0 0 (slots 7) := by
+  constructor
+  · simp [Provides,slots,side,activate,pending,seed,lib,late,user]
+  · intro s m _
+    change s ∈ [⟨lib 3,.first⟩] at m
+    cases List.mem_singleton.mp m
+    simp [Provides,lib]
+
+example (t : Table) (now : Due) :
+    ThenAll t [lib 3,late] now late [request] [] := by
+  apply restore cut
+  · intro d m
+    cases List.mem_singleton.mp m
+    exact ⟨0,0,cell⟩
+  exact .nil
+
+example : scan skipRow 1 [lib 3,late] [offers] = drain .gnu 1 [lib 3,late] [offers] := by
+  apply scan_eq cut
+  constructor
+  · intro p _
+    exact .inr ⟨rfl,.inl rfl⟩
+  · intro y m
+    cases List.mem_singleton.mp m
+    exact ⟨rfl,rfl⟩
+  · intro k s m _
+    by_cases h : k = 7
+    · subst k
+      change s ∈ [⟨lib 3,.first⟩] at m
+      cases List.mem_singleton.mp m
+      simp [lib,Provides]
+    · simp [slots,h] at m
+
+-- Same key, but this time the source precedes the archive. As for
+-- __udivti3 in the Rust example, the first offer beats the library.
+private def table : Table :=
+  ⟨[],[lib 3],[[⟨true,[]⟩,⟨false,[user]⟩,⟨false,[offers]⟩,⟨true,[lib 3]⟩]],pos,fun _ => False,fun _ _ => offers⟩
+
+private def before : Demand := ⟨user,⟨7,false⟩,false⟩
+
+example : Eligible .gnu [user] (before,offers) ∧
+    Then table [user] ⟨0,1,0,0⟩ user before
+      [⟨⟨user,before,offers⟩,(Due.mk 0 1 0 0).next (table.size 0) (pos offers)⟩] := by
+  have c : Cell [lib 3,user] 7 0 0 (slots 7) := by
+    constructor
+    · simp [Provides,slots,side,activate,pending,seed,lib,user]
+    · intro s m _
+      change s ∈ [⟨lib 3,.first⟩] at m
+      cases List.mem_singleton.mp m
+      simp [Provides,lib]
+  have p : Prefix pos ⟨0,2,false⟩ [lib 3,user] [user] 7 (slots 7) := by
+    refine ⟨by simp,?_,?_⟩
+    · intro o m has out
+      have := c.hardware.mpr ⟨o,m,has,out⟩
+      omega
+    · intro s m _
+      change s ∈ [⟨lib 3,.first⟩] at m
+      cases List.mem_singleton.mp m
+      simp [lib,user,pos,Cursor.seen]
+  refine early_queue (t := table) (d := before) c p rfl rfl ?_ _ _ ?_ ?_ rfl (by decide)
+  · intro s m _
+    change s ∈ [⟨lib 3,.first⟩] at m
+    cases List.mem_singleton.mp m
+    simp [table,lib,pos,Cursor.seen]
+  · exact ⟨_,List.mem_cons_self,⟨false,[offers]⟩,by simp,rfl,List.mem_cons_self⟩
+  · simp [Offers,Answers,before,offers,lib]
+
+end LinkResolve.Shadows.Controls

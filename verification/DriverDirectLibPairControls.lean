@@ -16,6 +16,15 @@ set_option maxHeartbeats 4000000
 
 noncomputable def pair (c : Chosen) := report files src c
 
+-- Keep the concrete readers out of definitional equality during command and report rewrites.
+private theorem runJob {disk : CoreLink.Files} {paths : List String} {j : Command.Job}
+    {p : Selection} (domain : DriverGnuDomain.Domain disk (DriverGnuDomain.argv true paths))
+    (jobEq : (DriverStripParity.state true paths).job = j)
+    (run : (System.program j : CoreLink.Snapshot _).run disk = .ok p) :
+    (DriverStripParity.job true paths >>= System.program).run disk = .ok p := by
+  rw [DriverStripParity.exactJob domain,jobEq]
+  exact run
+
 /-- Each row is computed from the snapshot, independently of the settled
 source. Growth may change the atoms but cannot change either check. -/
 theorem positive (c : Chosen) (extra : List Section) :
@@ -34,10 +43,7 @@ theorem positive (c : Chosen) (extra : List Section) :
   rw [LinkEvaluate.go_is] at opened run
   have domain : DriverGnuDomain.Domain files (DriverGnuDomain.argv true ["a.o","b.o"]) := member
   have jobEq : (DriverStripParity.state true ["a.o","b.o"]).job = j1 := by kernel_rfl
-  have raw : (DriverStripParity.job true ["a.o","b.o"] >>= System.program).run files =
-      .ok program := by
-    rw [DriverStripParity.exactJob domain,jobEq]
-    exact run
+  have raw := runJob domain jobEq run
   obtain ⟨s,o,xs,ok,_,_,_,static,_,shared,libs,paths,empty,row⟩ := direct domain raw c extra
   rw [jobEq,opened] at ok
   cases ok
@@ -59,6 +65,13 @@ private theorem staticFits (p : Selection) (static : p.options.static = true) (c
   have vis : c.shown p = [] := by simp [Chosen.shown,SystemLink.exported,static]
   simp [Chosen.Fits,Chosen.conditions,vis]
 
+private theorem remaining (disk : CoreLink.Files) (s : ScriptSource.State) (c : Chosen)
+    (p : Selection) :
+    ((report disk s c).moved p = [] ∧ (report disk s c).misexported p = [] ∧
+      (report disk s c).lost p = []) ↔
+    (c.moved p = [] ∧ c.misexported p = [] ∧ c.lost p = []) := by
+  rfl
+
 /-- Exact remaining obligations after reading the two input fields.
 The static selection also has no visibility checks. -/
 theorem fits (c : Chosen) (extra : List Section) :
@@ -69,7 +82,7 @@ theorem fits (c : Chosen) (extra : List Section) :
   have st : program.options.static = true := by kernel_rfl
   rw [staticFits (program.grown extra) st,and_iff_right objects,
     and_iff_right ((row_iff _ _).mp libs)]
-  rfl
+  exact remaining files src c (program.grown extra)
 
 /-- For an existing report the two list checks are exactly agreement with
 the byte observations, allowing file reordering and preserving ordinals.
@@ -95,9 +108,12 @@ def missing : CoreLink.Files where
 theorem missingProvider (c : Chosen) (extra : List Section) :
     (report missing src c).files = [("a.o",0)] ∧
     ¬ (report missing src c).Fits (program.grown extra) := by
-  have one : (report missing src c).files = [("a.o",0)] := by
-    have path := (SystemLink.ObjectFile.read_bytes read_a).1
-    simp [report,named,objectPath,missing,read_a,Except.toOption,path,Chosen.numbered]
+  have onlyFirst (disk : CoreLink.Files) {b : ByteArray} {f : SystemLink.ObjectFile}
+      (read : disk.read "a.o" = some b) (parsed : SystemLink.ObjectFile.read "a.o" b = .ok f)
+      (absent : disk.read "b.o" = none) : (report disk src c).files = [("a.o",0)] := by
+    have path := (SystemLink.ObjectFile.read_bytes parsed).1
+    simp [report,named,objectPath,read,absent,parsed,Except.toOption,path,Chosen.numbered]
+  have one := onlyFirst missing (by simp [missing]) read_a (by simp [missing])
   refine ⟨one,fun h => ?_⟩
   have same : (report missing src c).sameFiles (program.grown extra) = true :=
     h _ (List.getElem_mem (l := (report missing src c).conditions (program.grown extra))
@@ -120,6 +136,13 @@ theorem repeatedPath :
   change Chosen.numbered ["a.o","b.o","a.o"] = _
   simp [Chosen.numbered,Std.HashMap.getD_insert]
 
+private theorem sharedReport {disk : CoreLink.Files} {p : String} {b : ByteArray}
+    {lib : SystemLink.SharedFile} (read : disk.read p = some b)
+    (parsed : SystemLink.SharedFile.read p (SystemLink.named p) b = .ok lib) (c : Chosen) :
+    (report disk {inputs := #[.file p {}]} c).libraries = [lib.soname] := by
+  change [ScriptSource.Argument.file p {}].filterMap (probe disk) = _
+  simp [probe,read,parsed,Except.toOption]
+
 /-- Feeding a real shared file through the same projection falsifies the
 library condition, independently of the other fields of the report. -/
 theorem sharedInput (c : Chosen) (extra : List Section) :
@@ -127,13 +150,8 @@ theorem sharedInput (c : Chosen) (extra : List Section) :
       (program.grown extra) := by
   obtain ⟨_,_,_,_,_,_,empty,_⟩ := positive c extra
   rw [row_iff,exactLoads (p := program.grown extra) empty]
-  have real : probe SystemImport.files (.file "l.so" {}) = some SystemImport.shared.soname := by
-    simp only [probe,show SystemImport.files.read "l.so" = some SystemImport.library from rfl,
-      Option.bind_eq_bind,Option.bind_some,show SystemLink.named "l.so" = "l.so" from rfl,
-      SystemImport.reads_library]
-    rfl
-  change [ScriptSource.Argument.file "l.so" {}].filterMap (probe SystemImport.files) ≠ []
-  simp [real]
+  rw [sharedReport (disk := SystemImport.files) (p := "l.so") rfl SystemImport.reads_library]
+  simp
 
 open DriverDomainOpen.Controls in
 theorem damagedObject :

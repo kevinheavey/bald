@@ -30,7 +30,12 @@ private theorem readSlice (b : ByteArray) (start stop p n : Nat)
   rw [get,get,ByteArray.data_extract,Array.getElem?_extract,Nat.add_assoc]
   split
   · rfl
-  · rw [Array.getElem?_eq_none (by omega)]
+  · rename_i outside
+    have within : start + (p + i) < stop := by
+      rw [← Nat.add_assoc]
+      exact Nat.lt_of_lt_of_le (Nat.add_lt_add_left lt _) bound
+    rw [Array.getElem?_eq_none (Nat.le_of_not_gt fun h =>
+      outside (Nat.lt_sub_iff_add_lt'.mpr (Nat.lt_min.mpr ⟨within,h⟩)))]
 
 /-- All four copies are the writer's original atom bytes at their file
 offsets. The patch uses the actual RELA field and its signed insertion. -/
@@ -54,7 +59,7 @@ theorem splitTrace :
     indices (events file 11) =
       List.replicate 64 4 ++ List.replicate 11 0 ++ List.replicate 224 4 ++
         List.replicate 4 0 ++ List.replicate 505 3 :=
-  ⟨DriverJobPair.mixed file 11,by decide +kernel⟩
+  ⟨DriverJobPair.mixed file 11,by kernel_rfl⟩
 
 theorem slices (k : Nat) :
     (output k).extract 0 64 = file.elf ∧
@@ -64,6 +69,7 @@ theorem slices (k : Nat) :
   obtain ⟨_,eq,r⟩ := run k
   rw [output,eq]
   obtain ⟨elf,ph⟩ := finalHeaders checked r
+  rw [checked.phdr] at ph
   exact ⟨elf,ph,finalInput checked r (before := copies) (p := 4099) (d := patch.2)
     rfl (by decide),r.slices (8272,tables.strings) (.tail _ List.mem_cons_self)⟩
 
@@ -71,7 +77,7 @@ theorem observed (k : Nat) :
     number (output k) 24 8 = 0x401000 ∧ number (output k) 4099 4 = 1 := by
   obtain ⟨elf,_,disp,_⟩ := slices k
   constructor
-  · exact (readSlice (output k) 0 64 24 8 (by decide)).trans (by rw [elf]; decide)
+  · exact (readSlice (output k) 0 64 24 8 (by decide)).trans (by rw [elf]; kernel_rfl)
   · refine (readSlice (output k) 4099 4103 0 4 (by decide)).trans ?_
     rw [disp]
     decide
@@ -79,7 +85,11 @@ theorem observed (k : Nat) :
 theorem programHeaders (k : Nat) :
     (output k).extract 64 288 = PC.lead.extract 64 288 := by
   rw [(slices k).2.1]
-  decide +kernel
+  -- Compare the lists directly so the kernel need not build the extracted array.
+  apply ByteArray.ext
+  apply Array.toList_inj.mp
+  rw [ByteArray.data_extract,Array.toList_extract]
+  kernel_rfl
 
 theorem agreement :
     referenceFor (.driver "ld.bfd") PC.files args = some PC.own ∧

@@ -36,11 +36,29 @@ theorem ready : Ready (driven (disabled calls)) meaning files args program []
   apply Slots.enough_of_lacking
   change Slots.lacking (program.grown []) {} (fun _ _ => false) (fun _ => true) = []
   rw [show program.grown [] = case.program from congrArg Case.program case_is]
-  cbv
+  kernel_rfl
 
 theorem written (t l) :
     (driven (disabled calls)).write (programOf run) t l = some file :=
   DriverWitness.writes (programOf run) t l
+
+-- Read a complete little-endian field from the checked file numeral.
+private theorem field (p n : Nat) :
+    Relr.Elf.number file p n = whole >>> (8*p) % 256^n := by
+  induction n generalizing p with
+  | zero => simp [Relr.Elf.number,Relr.Store.read,Relr.value,Nat.mod_one]
+  | succ n ih =>
+    have step : Relr.Elf.number file p (n+1) =
+        Relr.Elf.bytes file p + 256 * Relr.Elf.number file (p+1) n := by
+      simp only [Relr.Elf.number,Relr.Store.read,List.range_succ_eq_map,List.map_cons,
+        List.map_map,Function.comp_def,Relr.value,Nat.add_zero,Nat.add_assoc,Nat.add_comm 1]
+    rw [step,file_bytes,ih,Nat.mul_add,Nat.mul_one,Nat.shiftRight_add,
+      Nat.shiftRight_eq_div_pow (whole >>> (8*p)) 8,Nat.pow_succ]
+    have e := Nat.mod_add_div ((whole >>> (8*p)) % (256^n * 256)) 256
+    rw [Nat.mod_mul_left_mod,Nat.mod_mul_left_div_self] at e
+    exact e
+
+attribute [local cbv_eval] field
 
 evaluated rows : List LinkReference.Program := LinkReference.loads file
 
@@ -69,7 +87,7 @@ theorem staticWrite : StaticWrite (disabled calls) meaning where
     subst b t
     refine ⟨headers.toFields,(places.startup.getD (0,0)).1,?_⟩
     change places.startup = _
-    decide_cbv
+    kernel_rfl
 
 theorem owes : OutputOwes (disabled calls) meaning := by
   intro stage _ _ _ _ p extra kept x t l b f r made _ read
@@ -99,7 +117,12 @@ theorem missingBases :
   intro delivers
   have ok := delivers ("entry point",bad.enters)
     (by exact .tail _ (.tail _ (.tail _ (.tail _ (.head _))))) rfl
-  have fails : bad.enters = false := by unfold bad; decide_cbv
+  have fails : bad.enters = false := by
+    have entry : bad.link.source.index[bad.options.entry.getD "_start"]? = some 0 := by
+      unfold bad
+      decide_cbv
+    have loc : bad.place 0 = .inside 0 1 0 := by unfold bad; kernel_rfl
+    simp [Case.enters,entry,loc,Case.begins,Case.home,show bad.places.base = {} from rfl]
   exact Bool.noConfusion (fails.symm.trans ok)
 
 /-- A truncated output cannot be substituted for the opened image. -/

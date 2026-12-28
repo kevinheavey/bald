@@ -46,8 +46,8 @@ set_option maxHeartbeats 4000000
 
 theorem checked : file.Checked := by
   obtain ⟨_,_,_,mapped,_,_,files,_,_,_,_,_,_,_,paged,_⟩ := LayoutImage.Good.part laid.image
-  refine ⟨⟨mapped,paged,by decide⟩,files,by decide,by decide,?_,?_,?_,
-    by decide,by decide,by decide,by decide⟩
+  refine ⟨⟨mapped,paged,by decide⟩,files,by kernel_rfl,by kernel_rfl,?_,?_,?_,
+    by kernel_rfl,by kernel_rfl,by decide +kernel,by decide⟩
   · intro q m
     change q ∈ copies ++ [patch] at m
     simp only [copies,List.mem_append,List.mem_cons,List.not_mem_nil,or_false] at m

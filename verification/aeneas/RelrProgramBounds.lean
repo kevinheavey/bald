@@ -6,39 +6,6 @@ open Aeneas Aeneas.Std Result bald_elf_relr
 namespace Relr.Extracted.Reader
 open decode core.iter.traits.iterator core.iter.range
 
-private theorem pastEnd (s : Slice Std.U8) (pos width stop : Std.Usize)
-    (short : s.val.length < pos.val + width.val)
-    (add : Std.Usize.checked_add pos width = some stop) :
-    core.slice.Slice.get (core.slice.index.SliceIndexRangeUsizeSlice Std.U8) s ⟨pos, stop⟩ = ok none := by
-  have spec := Std.Usize.checked_add_bv_spec pos width
-  rw [add] at spec
-  have out : ¬stop.val ≤ s.val.length := by have := spec.2.1; omega
-  simp [core.slice.Slice.get, core.slice.index.SliceIndexRangeUsizeSlice.get, out]
-
-theorem short16 (s : Slice Std.U8) (pos : Std.Usize) (short : s.val.length < pos.val + 2) :
-    u16_at s pos = ok none := by
-  cases h : Std.Usize.checked_add pos 2#usize with
-  | none => simp [u16_at, lift, h, core.option.Try.branch, core.option.FromResidual.from_residual]
-  | some stop =>
-    have get := pastEnd s _ _ _ short h
-    simp [u16_at, lift, h, core.option.Try.branch, core.option.FromResidual.from_residual, get]
-
-private theorem short32 (s : Slice Std.U8) (pos : Std.Usize) (short : s.val.length < pos.val + 4) :
-    u32_at s pos = ok none := by
-  cases h : Std.Usize.checked_add pos 4#usize with
-  | none => simp [u32_at, lift, h, core.option.Try.branch, core.option.FromResidual.from_residual]
-  | some stop =>
-    have get := pastEnd s _ _ _ short h
-    simp [u32_at, lift, h, core.option.Try.branch, core.option.FromResidual.from_residual, get]
-
-theorem short64 (s : Slice Std.U8) (pos : Std.Usize) (short : s.val.length < pos.val + 8) :
-    u64_at s pos = ok none := by
-  cases h : Std.Usize.checked_add pos 8#usize with
-  | none => simp [u64_at, lift, h, core.option.Try.branch, core.option.FromResidual.from_residual]
-  | some stop =>
-    have get := pastEnd s _ _ _ short h
-    simp [u64_at, lift, h, core.option.Try.branch, core.option.FromResidual.from_residual, get]
-
 -- There is an eight-byte gap between vaddr and filesz. All other
 -- additions are bounded by the end of the previous successful read.
 set_option linter.unusedSimpArgs false in

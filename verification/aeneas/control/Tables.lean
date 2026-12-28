@@ -1,4 +1,5 @@
 import Decision
+import Control_bald_binary_read
 import Control_bald_elf_replace_elf
 import Control_bald_elf_replace_image
 import Control_bald_elf_replace_relr
@@ -10,11 +11,16 @@ check-relr-aeneas.sh. External operation outcomes are explicit inputs.
 This also covers the parts on either side of the Rust harness cuts. -/
 open Aeneas.Control Observe
 
-open Control_bald_elf_replace_elf Control_bald_elf_replace_image in
+open Control_bald_elf_replace_elf Control_bald_elf_replace_image Control_bald_binary_read in
 private def reader : IO Unit := do
-  for (p, width) in [(fn_u16, 2), (fn_u32, 4), (fn_u64, 8)] do
-    require p [(0, "::checked_add"), (0, s!"const {width}usize"), (10, "::from_le_bytes")]
-  require fn_span [(8, "::checked_add")]
+  for (wrapper, load, ty) in [(fn_u16, fn_read16, "u16"), (fn_u32, fn_read32, "u32"), (fn_u64, fn_read64, "u64")] do
+    require wrapper [(0, s!"bald_binary_read::read_{ty}_le")]
+    require load [(0, s!"::size_of<{ty}>"), (1, "::slice"), (4, "::try_into"), (8, "::from_le_bytes")]
+  require fn_span [(0, "bald_binary_read::slice_u64")]
+  require fn_slice64 [(0, "::try_from"), (4, "::try_from"), (8, "::slice")]
+  require fn_slice [(0, "::range_end"), (3, "::index")]
+  require fn_endOfRange [(0, "::checked_add"), (1, "::filter")]
+  require fn_inBounds [(0, "::len"), (1, "<=")]
   require fn_headers [(13, "const 32usize"), (42, "const 56usize"), (55, ".phnum"),
     (55, "::map"), (56, "::collect")]
   require fn_header [(0, "::checked_mul"), (0, "::SEGMENT_SIZE"), (6, "Segment}::read")]

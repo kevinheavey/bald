@@ -19,8 +19,8 @@ theorem tagsIn_while (b : ByteArray) : ∀ (n p : Nat), tagsIn b n p = ((List.ra
     · simp [zero]
     · have next := tagsIn_while b n (p+16)
       simp only [zero,ite_false,next,Nat.mul_zero,Nat.add_zero,bne_iff_ne,ne_eq,not_false_eq_true,ite_true]
-      congr 3
-      funext i
+      refine congrArg (List.cons _) (congrArg (List.takeWhile _) (List.map_congr_left ?_))
+      intro i _
       simp only [Function.comp,Nat.succ_eq_add_one]
       rw [show p+16*(i+1) = p+16+16*i by omega]
 

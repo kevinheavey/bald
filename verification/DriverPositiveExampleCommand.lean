@@ -25,18 +25,24 @@ theorem elf_a : SystemLink.isElf first = true := by decide +kernel
 theorem elf_b : SystemLink.isElf second = true := by decide +kernel
 theorem kind_a : ((Relr.Elf.Format.of first).number first 16 2 == 3) = false := by decide +kernel
 theorem kind_b : ((Relr.Elf.Format.of second).number second 16 2 == 3) = false := by decide +kernel
-theorem edit_a : SystemLink.Finish.edit j1.finish o1 "a.o" false first = .ok a := by
+-- Reduce the option checks with abstract bytes so conversion cannot run
+-- the object reader again while exposing the map over its result.
+private theorem edit_read (name : String) (bytes : ByteArray) (x : SystemLink.ObjectFile)
+    (read : SystemLink.ObjectFile.read name bytes = .ok x)
+    (same : {SystemLink.Finish.slim j1.finish (SystemLink.Finish.bound j1.finish
+      (SystemLink.Resolved.plain o1 x)) with withheld := false} = x) :
+    SystemLink.Finish.edit j1.finish o1 name false bytes = .ok x := by
   unfold SystemLink.Finish.edit
   rw [show j1.finish.wrap.isEmpty = true from by kernel_rfl,show j1.finish.exports = none from by kernel_rfl]
   simp only [ite_true,Option.isNone_none]
-  change (_ <$> _ <$> _ <$> _ <$> SystemLink.ObjectFile.read "a.o" first) = _
-  rw [read_a]; kernel_rfl
-theorem edit_b : SystemLink.Finish.edit j1.finish o1 "b.o" false second = .ok b := by
-  unfold SystemLink.Finish.edit
-  rw [show j1.finish.wrap.isEmpty = true from by kernel_rfl,show j1.finish.exports = none from by kernel_rfl]
-  simp only [ite_true,Option.isNone_none]
-  change (_ <$> _ <$> _ <$> _ <$> SystemLink.ObjectFile.read "b.o" second) = _
-  rw [read_b]; kernel_rfl
+  change (_ <$> _ <$> _ <$> _ <$> SystemLink.ObjectFile.read name bytes) = _
+  rw [read]
+  exact congrArg Except.ok same
+
+theorem edit_a : SystemLink.Finish.edit j1.finish o1 "a.o" false first = .ok a :=
+  edit_read _ _ _ read_a (by kernel_rfl)
+theorem edit_b : SystemLink.Finish.edit j1.finish o1 "b.o" false second = .ok b :=
+  edit_read _ _ _ read_b (by kernel_rfl)
 noncomputable def flag (i : Nat) : ScriptSource.Flags := (((ScriptSource.filesOf src.files)[i]?).map Prod.snd).getD {}
 theorem named : src.files = [.file "a.o" (flag 0),.file "b.o" (flag 1)] := by kernel_rfl
 theorem open_a : go (System.openInput ⟨j1.finish,o1⟩ (.file "a.o" (flag 0))) files = .ok (.object a) := by

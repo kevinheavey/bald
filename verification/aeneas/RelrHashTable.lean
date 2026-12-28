@@ -14,15 +14,7 @@ theorem wordEq (s : Text) (i : Std.Usize) : u32_at s i = ok (word s i.val) := by
   · rename_i h
     obtain ⟨x,run,val⟩ := read32 s i h
     rw [run, ← val, asScalar]
-  · rename_i h
-    have add := Std.Usize.checked_add_bv_spec i 4#usize
-    cases eq : Std.Usize.checked_add i 4#usize with
-    | none => simp [u32_at, lift, eq, core.option.Try.branch, core.option.FromResidual.from_residual]
-    | some stop =>
-      rw [eq] at add
-      have v : stop.val = i.val + 4 := by simpa using add.2.1
-      simp [u32_at, lift, eq, core.option.Try.branch, core.option.FromResidual.from_residual,
-        core.slice.Slice.get, core.slice.index.SliceIndexRangeUsizeSlice.get, v, h, Slice.length]
+  · exact short32 s i (by omega)
 
 def load (s : Text) (i : Nat) : Result (Option Std.U32) :=
   if i ≤ Std.Usize.max then u32_at s (idx i) else ok none
@@ -44,15 +36,7 @@ theorem filterEndEq (s : Text) (i : Std.Usize) : u64_at s i = ok (filterEnd s i.
   · rename_i h
     obtain ⟨x,run,val⟩ := read64 s i h
     rw [run, ← val, asScalar]
-  · rename_i h
-    have add := Std.Usize.checked_add_bv_spec i 8#usize
-    cases eq : Std.Usize.checked_add i 8#usize with
-    | none => simp [u64_at, lift, eq, core.option.Try.branch, core.option.FromResidual.from_residual]
-    | some stop =>
-      rw [eq] at add
-      have v : stop.val = i.val + 8 := by simpa using add.2.1
-      simp [u64_at, lift, eq, core.option.Try.branch, core.option.FromResidual.from_residual,
-        core.slice.Slice.get, core.slice.index.SliceIndexRangeUsizeSlice.get, v, h, Slice.length]
+  · exact short64 s i (by omega)
 
 -- Room for an ELF64 bloom filter even at the maximum u32 word count.
 def Wide := 2^36 ≤ Std.Usize.max

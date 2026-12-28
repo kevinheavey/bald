@@ -1,3 +1,5 @@
+mod fixed;
+
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_dynamic::SharedObject;
 use bald_input_name::{NameHashKeys, name_bytes_hash};

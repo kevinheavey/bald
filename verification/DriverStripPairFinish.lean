@@ -59,8 +59,16 @@ private theorem write_row (h : LinkEdit.Header) (b : ByteArray) :
 
 attribute [local cbv_eval] write_row
 
-evaluated full : ResultOf LinkFinish.Outcome := (stage .nothing).run Command.fixedBytes file
-evaluated debug : ResultOf LinkFinish.Outcome := (stage .debug).run Command.fixedBytes file
+-- Evaluate both requests together so cbv shares the common reader and
+-- writer reductions while checking each strip mode against the real file.
+evaluated outcomes : ResultOf LinkFinish.Outcome × ResultOf LinkFinish.Outcome :=
+  ((stage .nothing).run Command.fixedBytes file, (stage .debug).run Command.fixedBytes file)
+noncomputable def full := outcomes.1
+noncomputable def debug := outcomes.2
+theorem full_is : (stage .nothing).run Command.fixedBytes file = full :=
+  congrArg Prod.fst outcomes_is
+theorem debug_is : (stage .debug).run Command.fixedBytes file = debug :=
+  congrArg Prod.snd outcomes_is
 
 noncomputable def visible : ByteArray :=
   match full with

@@ -317,15 +317,19 @@ repair() {
 # crate roots. Generate them with separate Lean namespaces.
 target_readers() {
     frontend --no-code-duplication --start-from crate::Symbol::read --start-from crate::string \
-        --dest-file "$out/symbol_input.llbc" \
+        --include bald_binary_read --dest-file "$out/symbol_input.llbc" \
         -- --locked -p bald-elf-replace-elf --lib --no-default-features
     mkdir SymbolInput
     "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
         -impl-namespace -strict-joins -split-files -dest SymbolInput symbol_input.llbc
     cp "$src/SymbolInput/FunsExternal.lean" SymbolInput/
     cp "$src/RelrInput.lean" .
+    # Check the same lemmas against the Cargo and RELR harness translations.
+    # Only the imported module and the Rust namespaces differ.
+    sed 's/^import BaldElfRelr.Funs$/import SymbolInput.Funs/
+         s/^open bald_elf_relr.decode$/open bald_elf_replace_elf bald_binary_read/' "$src/RelrReads.lean" >RelrReads.lean
     local m
-    for m in SymbolInput/{Types,FunsExternal,Funs} RelrInput; do compile "$m.lean"; done
+    for m in SymbolInput/{Types,FunsExternal,Funs} RelrInput RelrReads; do compile "$m.lean"; done
 
     frontend --no-code-duplication --start-from crate::eligible \
         --include bald_elf_replace_elf --include bald_elf_types --dest-file "$out/eligible.llbc" \
@@ -334,6 +338,7 @@ target_readers() {
     "$aeneas" -backend lean -all-computable -no-progress-bar -sequential -abort-on-error \
         -impl-namespace -strict-joins -split-files -dest Eligible eligible.llbc
     for m in Eligible/{Types,Funs}; do compile "$m.lean"; done
+    target_rela_reader
 }
 
 # Reuse the rustc layout from the full control pass. The focused job
@@ -347,8 +352,12 @@ target_relocations() {
             -dest . rela_layout.ullbc
         compile Control_bald_elf_abi.lean
     fi
+}
+
+# Use the slice implementation already translated for the symbol reader.
+target_rela_reader() {
     frontend --no-code-duplication --start-from crate::Rela::read --start-from crate::Rela::resolve \
-        --include bald_binary_read --include bald_elf_abi --dest-file "$out/rela_input.llbc" \
+        --include bald_binary_read::pod --include bald_elf_abi --dest-file "$out/rela_input.llbc" \
         -- --locked -p bald-elf-replace-elf --lib --no-default-features
     mkdir RelaInput
     # The external POD model checks type equality for this instantiation.
@@ -767,7 +776,7 @@ target_check() (
         LinkBatchProofs)
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' \
         "$out"/{SymbolInput,RelaInput}/{Types,FunsExternal,Funs}.lean "$out"/ResolveTarget/{Types,Funs}.lean \
-        "$out"/Eligible/{Types,Funs}.lean "$out/RelrInput.lean"; then
+        "$out"/Eligible/{Types,Funs}.lean "$out/RelrInput.lean" "$out/RelrReads.lean"; then
         echo "Unexpected declaration in the replacement resolver refinement" >&2
         exit 1
     fi
