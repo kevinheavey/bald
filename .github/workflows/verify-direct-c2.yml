@@ -1,4 +1,4 @@
-name: Check MSVC profile interoperability
+name: Time optimized MSVC links retaining count files
 on:
   push:
     branches: [ci-direct-c2-profile]
@@ -7,7 +7,7 @@ permissions:
 jobs:
   windows:
     runs-on: windows-2025
-    timeout-minutes: 35
+    timeout-minutes: 55
     env:
       CARGO_BUILD_BUILD_DIR: D:/b
       CARGO_INCREMENTAL: '0'
@@ -15,37 +15,66 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: 'e3574a99d5c952996971fc020cd1f112f451c6d2'
+          ref: 'b23f82cbe34146c2be9e6f1dfea92f976d7ab88c'
           persist-credentials: false
       - uses: ./.github/actions/pinned-windows
 
-      - name: Check MSVC count identity, history and invalidation rules
+      - run: |
+          cargo build --locked -q --profile ci-test -p bald-pe --no-default-features
+          Copy-Item target/ci-test/bald-pe.exe "$env:RUNNER_TEMP/base.exe"
+      - name: Stage and verify the exact candidate tree
         shell: python
         run: |
-          import os, sys, subprocess as sp, struct, tempfile, ctypes
+          import base64, gzip, subprocess as sp
+          patch = gzip.decompress(base64.b64decode("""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"""))
+          sp.run(['git','apply','--cached','-'],input=patch,check=True)
+          tree=sp.check_output(['git','write-tree'],text=True).strip()
+          print('tree',tree)
+          assert tree=='91a64300f23354b9b634c253efde3c50a7f34da1'
+          sp.run(['git','checkout-index','-af'],check=True)
+      - run: cargo build --locked -q --profile ci-test -p bald-pe --no-default-features
+      - name: Alternate 25 link pairs after two warmup pairs
+        shell: python
+        run: |
+          import os, shutil, statistics, subprocess, tempfile, time
           from pathlib import Path
-          sys.stdout.reconfigure(encoding='utf-8')
-          ctypes.windll.kernel32.SetErrorMode(0x8003)
-          print("ACP",ctypes.windll.kernel32.GetACP())
-          old=Path(os.environ['VCToolsInstallDir'])
-          def select(root):
-              env=os.environ.copy()
-              env['VCToolsInstallDir']=str(root)
-              env['VCToolsVersion']=root.name
-              for key in ['PATH','LIB','INCLUDE']:
-                  env[key]=';'.join(str(root)+p[len(str(old)):] if p.lower().startswith(str(old).lower()) else p for p in env[key].split(';'))
-              env['PATH']=str(root/'bin/Hostx64/x64')+';'+env['PATH']
-              return env
+          old = Path(os.environ['RUNNER_TEMP']) / "base.exe"
+          new = Path("target/ci-test/bald-pe.exe").absolute()
           def run(*args):
-              exe=Path(args[0])
-              if exe.parent==Path('.') and (tools/exe).exists():exe=tools/exe
-              try:
-                  p=sp.run([exe,*args[1:]],env=env,stdout=sp.PIPE,stderr=sp.STDOUT,timeout=15)
-              except Exception as e:
-                  print('failure',e)
-                  return 1
-              if p.returncode or b'warning' in p.stdout or b'profiled' in p.stdout: print('diag',args[0],p.returncode,p.stdout[-360:])
-              return p.returncode
+              start = time.perf_counter_ns()
+              p = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
+              elapsed = (time.perf_counter_ns() - start)/1e6
+              if p.returncode or ("/USEPROFILE" in args and b"profiled functions" not in p.stdout):
+                  raise RuntimeError((args, p.returncode, p.stdout[-1000:]))
+              return elapsed
           def streams(p):
               d=Path(p).read_bytes()
               def u(d,i):return int.from_bytes(d[i:i+4],"little")
@@ -61,69 +90,37 @@ jobs:
                   ss.append(join(table[off:],n))
                   off+=4*((n+bs-1)//bs)
               return ss
-          def show(stage):
-              global ss,pgcs
-              new=streams("app.pgd")
-              print('stage',stage,'pgd',Path("app.pgd").stat().st_mtime_ns,'hdr', new[6][:80].hex())
-              for p in Path(".").glob("*.pgc"):
-                  d=p.read_bytes()
-                  print("file",p.name,p.stat().st_mtime_ns,len(d),d[:96].hex(), 'changes', [i for i,(a,b) in enumerate(zip(d,pgcs.get(p,b''))) if a!=b][:32])
-                  pgcs[p]=d
-              if ss is not None:
-                  print('changed',[(i,len(b),[k for k,(x,y) in enumerate(zip(a,b)) if x!=y][:9]) for i,(a,b) in enumerate(zip(ss,new)) if a!=b][:15])
-              if root.name.startswith("14.44"):
-                  for i,b in enumerate(new):
-                      if b and (b'app' in b or b'!1' in b or (ss and (i>=len(ss) or b!=ss[i]) and i<20)):
-                          ix=max(0,b.find(b'!1')-32)
-                          print("stream",i,len(b),b[ix:ix+144].hex())
-              ss=new
-          for root in old.parent.iterdir():
-              tools=root/'bin/Hostx64/x64'
-              print('version',root.name,'pgort', (tools/'pgort140.dll').exists())
-              if not (tools/'cl.exe').is_file() or not (root/'lib/x64/libcmt.lib').is_file():continue
-              env=select(root)
-              os.chdir(tempfile.mkdtemp())
-              Path("main.c").write_text('__declspec(noinline) int branch(int n) {return n==1?0:1;} int main(int argc,char **argv){return branch(argc);}')
-              if run('cl.exe','/nologo','/O2','/GL','/c','main.c'):continue
           
-          
-              if root!=old: continue
-              def cmd(*args):
-                  p=sp.run([tools/'pgomgr.exe',*args,'app.pgd'],env=env,stdout=sp.PIPE,stderr=sp.STDOUT)
-                  print("cmd",args,p.returncode,p.stdout.split(b'reserved.')[-1][:500])
-                  s=streams('app.pgd')
-                  print("history",len(s[12]),s[12][offset:].hex())
-              print('help',sp.check_output([tools/'pgomgr.exe','/?'],env=env,stderr=sp.STDOUT)[:2800]) if False else print('help',sp.run([tools/'pgomgr.exe','/?'],env=env,stdout=sp.PIPE,stderr=sp.STDOUT).stdout[:2800])
-              for name in ['app','ab', 'a','café 東京🍋.0123']:
-                  for p in Path('.').glob('*.pgc'):p.unlink()
-                  if run('link.exe','/nologo','/ltcg','/genprofile','/out:app.exe','/pgd:'+name+'.pgd','main.obj'):continue
-                  if name!='app':
-                      Path(name+'.pgd').replace('app.pgd')
-                  offset=len(streams('app.pgd')[12])
-                  print('starting',name,offset,streams('app.pgd')[12].hex())
-                  run(str(Path('app.exe').absolute()))
-                  f=next(Path('.').glob('*.pgc'))
-                  print("pgc",f.name,f.read_bytes()[:88].hex())
-                  cmd('/merge',f.name)
-                  if name!='app':continue
-                  orig=f.read_bytes()
-                  saved=Path('app.pgd').read_bytes()
-                  for i in [None,16,64,8,0]:
-                      Path('app.pgd').write_bytes(saved)
-                      d=bytearray(orig)
-                      if i!=None:d[i]^=0x11
-                      g=Path('app!7.pgc')
-                      g.write_bytes(d)
-                      print("mutate",i)
-                      cmd('/merge',g.name)
-                      g.unlink()
-                  Path('app.pgd').write_bytes(saved)
-                  cmd('/subtract',f.name)
-                  cmd('/merge',f.name)
-                  cmd('/clear')
-                  cmd('/merge:3',f.name)
-                  cmd('/merge',f.name)
-                  run(str(Path('app.exe').absolute()))
-                  cmd('/merge')
-                  cmd('/subtract',f.name)
-                  cmd('/merge')
+          def snap():
+              s=streams('app.pgd')
+              print("history",len(s[12]), s[12][-180:].hex(),s[6][64:72].hex())
+              return s[6][64:72]
+          for n in (2,256):
+              with tempfile.TemporaryDirectory() as tmp:
+                  os.chdir(tmp)
+                  source = [f"__declspec(noinline) int f{i}(int n) {{return n==1?0:{i};}}" for i in range(1,n)]
+                  source.append("int main(int n,char **v) {return " + "+".join(f"f{i}(n)" for i in range(1,n)) + ";}")
+                  Path("main.c").write_text("\n".join(source))
+                  run("cl.exe","/nologo","/O2","/GL","/c","main.c")
+                  flags = ["--flavor","lld-link","/nologo","/LTCG","/OUT:app.exe","main.obj"]
+                  run(old,*flags,"/GENPROFILE")
+                  run(Path("app.exe").absolute())
+                  run(old,*flags,"/USEPROFILE")
+                  print('PGD size', Path("app.pgd").stat().st_size,'counts left',list(Path().glob("*.pgc")))
+                  assert list(Path().glob("*.pgc"))
+                  t=snap()
+                  run(new,*flags,"/USEPROFILE")
+                  print("skip",t==snap())
+                  for case,opts in [("retained",["/USEPROFILE"]),("removed",["/USEPROFILE"])]:
+                      if case=='removed':
+                          for p in Path().glob("*.pgc"): p.unlink()
+                      results={old:[],new:[]}
+                      for i in range(27):
+                          for linker in ((old,new) if i%2==0 else (new,old)):
+                              Path("app.exe").unlink(missing_ok=True)
+                              Path("generate.pgd").unlink(missing_ok=True)
+                              elapsed=run(linker,*flags,*opts)
+                              if i>=2: results[linker].append(elapsed)
+                      for linker,times in results.items():
+                          print('bench',n,case,linker.name, 'median',round(statistics.median(times),2), 'quartiles',[round(f,2) for f in statistics.quantiles(times)],flush=True)
+                  os.chdir(old.parent)
