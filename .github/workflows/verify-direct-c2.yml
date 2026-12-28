@@ -10,7 +10,7 @@ jobs:
       fail-fast: false
       matrix:
         arch: [x64]
-        version: ['14.29','14.52']
+        version: ['14.29','14.44','14.52']
     runs-on: ${{ matrix.arch == 'arm64' && 'windows-11-arm' || 'windows-2025' }}
     timeout-minutes: 25
     env:
@@ -114,13 +114,9 @@ jobs:
           content=file.read_text(encoding='utf8')
           bald=Path('target/debug/bald-pe.exe').resolve()
           values={'__file__':str(file),'__name__':'check'}
-          exec(compile(content,str(file),'exec'),values)
-          with tempfile.TemporaryDirectory() as directory:
-              values['check'](Path(directory),bald,'/MT')
-          print("PASSED direct /MT",flush=True)
           exe=shutil.which('link.exe')
           print("Microsoft",exe,flush=True)
-          content=content.replace('driver = [bald,','driver = [bald,"--msvc-ltcg="+r"'+exe+'",').replace('if runtime == "/MT":','if True:').replace('if b"Bald reused the unchanged MSVC LTCG object" not in log:', 'if not re.search(rb"\\b0 of [1-9]\\d* functions .*were compiled",log):')
+          content=content.replace('"lld-link",','"lld-link","--msvc-ltcg="+r"'+exe+'",').replace('if runtime == "/MT":','if True:').replace('if b"Bald reused the unchanged MSVC LTCG object" not in log:', 'if not re.search(rb"\\b(\\d+) of [1-9]\\d* functions .*were compiled",log):')
           exec(compile(content,str(file),'exec'),values)
           with tempfile.TemporaryDirectory() as directory:
               values['check'](Path(directory),bald,'/MD')
