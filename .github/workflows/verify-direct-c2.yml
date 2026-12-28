@@ -1,4 +1,4 @@
-name: Verify Ninja with direct C2 and explicit LINK
+name: Check MSVC profile generation on Ninja
 on:
   push:
     branches: [ci-direct-c2-profile]
@@ -21,7 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: 'f6ce47d1bfe593c7302df8a827ae2e8e11e1ca33'
+          ref: '3855812c8e90641b15647911cfcc2bc61f5bba8a'
           persist-credentials: false
       - uses: ./.github/actions/pinned-windows
         with:
@@ -31,72 +31,31 @@ jobs:
         run: |
           rustup set default-host aarch64-pc-windows-msvc
           rustup toolchain install
-      - name: Stage and verify the exact candidate tree
+      - name: Set up compiler diagnostics
         shell: python
         run: |
-          import base64, gzip, subprocess as sp
-          patch = gzip.decompress(base64.b64decode("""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
-          s+iJDbtYrPIR/dOuXkUoKt76D4P1NQGCMAAA"""))
-          sp.run(['git','apply','--cached','-'],input=patch,check=True)
-          tree=sp.check_output(['git','write-tree'],text=True).strip()
-          print('tree',tree)
-          assert tree=='d2454a42e73edf2bf5d257fcc28a4ecad531e140'
-          sp.run(['git','checkout-index','-af'],check=True)
+          from pathlib import Path
+          def patch(file, before, after):
+              p = Path('crates') / file
+              text = p.read_text(encoding='utf8')
+              assert before in text
+              p.write_text(text.replace(before, after),encoding='utf8')
+          import subprocess as sp,os
+          Path('diag.c').write_text("#include <windows.h>\n#include <dbghelp.h>\n#include <stdio.h>\n#pragma comment(lib, \"dbghelp.lib\")\nLONG CALLBACK track(EXCEPTION_POINTERS* p) {\n    if (p->ExceptionRecord->ExceptionCode != EXCEPTION_ACCESS_VIOLATION) return EXCEPTION_CONTINUE_SEARCH;\n    static long n;\n    if (InterlockedIncrement(&n)>3) return EXCEPTION_CONTINUE_SEARCH;\n    fprintf(stderr,\"FAULT op %llu near-null %d\\n\", p->ExceptionRecord->ExceptionInformation[0],p->ExceptionRecord->ExceptionInformation[1]<65536);\n    HANDLE h=GetCurrentProcess();\n    SymSetOptions(SYMOPT_UNDNAME|SYMOPT_DEFERRED_LOADS|SYMOPT_FAIL_CRITICAL_ERRORS);\n    SymInitialize(h, \"srv*D:\\\\syms*https://msdl.microsoft.com/download/symbols\", TRUE);\n    CONTEXT c=*p->ContextRecord;\n    STACKFRAME64 f={0};\n    f.AddrPC.Offset=c.Rip;f.AddrStack.Offset=c.Rsp;f.AddrFrame.Offset=c.Rbp;\n    f.AddrPC.Mode=f.AddrStack.Mode=f.AddrFrame.Mode=AddrModeFlat;\n    for(int i=0;i<22;i++) {\n        if (!StackWalk64(IMAGE_FILE_MACHINE_AMD64,h,GetCurrentThread(),&f,&c,0,SymFunctionTableAccess64,SymGetModuleBase64,0)) break;\n        DWORD64 pc=f.AddrPC.Offset, off=0;\n        HMODULE m=NULL;char name[1024]={0};\n        if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,(LPCSTR)pc,&m)) GetModuleFileNameA(m,name,sizeof(name));\n        char space[sizeof(SYMBOL_INFO)+512]={0};\n        SYMBOL_INFO* s=(SYMBOL_INFO*)space;s->SizeOfStruct=sizeof(*s);s->MaxNameLen=512;\n        SymFromAddr(h,pc,&off,s);\n        fprintf(stderr,\"FRAME %s +%llx %s +%llx\\n\",strrchr(name,'\\\\')?strrchr(name,'\\\\')+1:name,pc-(DWORD64)m,s->Name,off);fflush(stderr);\n    }\n    SymCleanup(h);\n    return EXCEPTION_CONTINUE_SEARCH;\n}\nvoid observe(void) { AddVectoredExceptionHandler(1,track); }\n")
+          sp.run(['cl','/c','/nologo','/MD','diag.c'],check=True)
+          sp.run(['lib','/nologo','/out:diag.lib','diag.obj'],check=True)
+          with open(os.environ["GITHUB_ENV"],'a') as f: print("RUSTFLAGS=-Lnative="+str(Path.cwd()),file=f)
+          patch("bald-c2/src/windows/mod.rs","    let (handler, version) = loader::load",'''    #[link(name="diag",kind="static")] unsafe extern "C" { fn observe(); }
+              unsafe { observe(); }
+              let (handler, version) = loader::load''')
+          patch("bald-c2/src/windows/mod.rs","    if *id == PROGRESS_ID {",'''    eprintln!("ASK {:?}", id.0);
+              if *id == PROGRESS_ID {''')
+          patch("bald-c2/src/windows/mod.rs","    0x80004001u32 as i32",'''    eprintln!("REPORT");
+              0x80004001u32 as i32''')
+          patch("bald-c2/src/windows/mod.rs","    phase(\"pe-c2-codegen\");",'''    eprintln!("generated");
+              phase("pe-c2-codegen");''')
       - run: cargo build -q --locked -p bald-pe --no-default-features
-      - name: Check static CRT and explicit LINK for DLL runtime edits
+      - name: Collect C2 call stacks on profile use
         shell: python
         run: |
           import os
@@ -108,16 +67,52 @@ jobs:
               os.environ[var]=";".join(str(install/path.relative_to(pinned)) if path.is_relative_to(pinned) else str(path) for path in map(Path,os.environ[var].split(';')) if str(path)!='.')
           os.environ['VCToolsInstallDir']=str(install)+os.sep
           os.environ['VCToolsVersion']=install.name
-          import sys,runpy,shutil,tempfile
+          import re, os, sys, tempfile, subprocess as sp
           from pathlib import Path
-          file=Path('scripts/ci/msvc-profile-ninja.py')
-          content=file.read_text(encoding='utf8')
+          sys.path.insert(0,str(Path('scripts').resolve()))
+          from msvc_ltcg_bench import fetch
           bald=Path('target/debug/bald-pe.exe').resolve()
-          values={'__file__':str(file),'__name__':'check'}
-          exe=shutil.which('link.exe')
-          print("Microsoft",exe,flush=True)
-          content=content.replace('"lld-link",','"lld-link","--msvc-ltcg="+r"'+exe+'",').replace('if runtime == "/MT":','if True:').replace('if b"Bald reused the unchanged MSVC LTCG object" not in log:', 'if not re.search(rb"\\b(\\d+) of [1-9]\\d* functions .*were compiled",log):')
-          exec(compile(content,str(file),'exec'),values)
-          with tempfile.TemporaryDirectory() as directory:
-              values['check'](Path(directory),bald,'/MD')
-          print("PASSED Microsoft /MD",flush=True)
+          root=Path(tempfile.mkdtemp())
+          def run(cwd,args,env,diagnostic=None):
+              result=sp.run(args,cwd=cwd,env=env,capture_output=True,timeout=160)
+              out=result.stdout+result.stderr
+              if result.returncode or (diagnostic and diagnostic not in out):
+                  raise RuntimeError(f"{args[0]} {result.returncode}: {out[:1200]!r} {out[-900:]!r}")
+              return out
+          env=dict(os.environ,VSLANG='1033')
+          compile_args=['cl.exe','/nologo','/c','/O2','/GL','/MD','/DNDEBUG']
+          ninja = fetch(root, "ninja-build/ninja", "1.12.1",
+                        "821bdff48a3f683bc4bb3b6f0b5fe7b2d647cf65d52aeb63328c91a6c6df285a")
+          # Windows sources from libninja and the CLI, using the shipped re2c output.
+          units = """build_log build clean clparser dyndep dyndep_parser debug_flags deps_log
+                     disk_interface edit_distance eval_env graph graphviz json line_printer
+                     manifest_parser metrics missing_deps parser state status string_piece_util
+                     util version subprocess-win32 includes_normalize-win32 msvc_helper-win32
+                     msvc_helper_main-win32 minidump-win32 ninja lexer depfile_parser""".split()
+          compiler = [*compile_args, "/std:c++14", "/TP", "/EHsc", "/utf-8", "/D_WIN32_WINNT=0x0601",
+                      "/D_CRT_SECURE_NO_WARNINGS"]
+          build = [*compiler, *(f"src/{u}.cc" for u in units), "src/getopt.c"]
+          run(ninja, build, env)
+          inputs = [*(u + ".obj" for u in units), "getopt.obj", "kernel32.lib", "dbghelp.lib",
+                    "advapi32.lib", "user32.lib", "shell32.lib"]
+          (ninja / "build.ninja").write_text("rule test\n  command = echo checked\nbuild out: test\n", encoding="ascii")
+          
+          def verify_ninja(exe, version=b"1.12.1"):
+              run(ninja, [exe, "--version"], env, diagnostic=version)
+              run(ninja, [exe, "-n", "-v"], env, diagnostic=b"echo checked")
+          exe=ninja/'ninja.exe'
+          flags=[bald,'--flavor','lld-link','/nologo','/out:ninja.exe','/incremental:no','/opt:ref','/opt:icf',*inputs]
+          
+          
+          run(ninja,[*flags,"/ltcg","/genprofile"],env)
+          verify_ninja(exe)
+          run(ninja,['pgomgr','/merge','ninja.pgd'],env)
+          pgd=ninja/'ninja.pgd'
+          db=pgd.read_bytes()
+          for kind in ['/ltcg','/ltcg:incremental']:
+              pgd.write_bytes(db)
+              exe.unlink(missing_ok=True)
+              p=sp.run([*flags,kind,'/useprofile'],cwd=ninja,env=env,capture_output=True,timeout=240)
+              print('RUN',kind,p.returncode,p.stdout[:500],flush=True)
+              print(p.stderr.decode(errors="replace")[:5200],flush=True)
+              if p.returncode==0: verify_ninja(exe)
