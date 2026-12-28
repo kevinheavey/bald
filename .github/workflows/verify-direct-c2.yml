@@ -1,4 +1,4 @@
-name: Probe C2 incremental profile generation
+name: Check LINK counter table sizes
 on:
   push:
     branches: [ci-direct-c2-profile]
@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arch: [x64, arm64]
+        arch: [x64]
     runs-on: ${{ matrix.arch == 'arm64' && 'windows-11-arm' || 'windows-2025' }}
     timeout-minutes: 25
     env:
@@ -29,25 +29,11 @@ jobs:
         run: |
           rustup set default-host aarch64-pc-windows-msvc
           rustup toolchain install
-      - name: Enable incremental requests for the experiment
+      - name: Check PGD stream 9 against linked runtime data
         shell: python
         run: |
           from pathlib import Path
-          def patch(file, before, after):
-              p = Path('crates') / file
-              text = p.read_text(encoding='utf8')
-              assert before in text
-              p.write_text(text.replace(before, after),encoding='utf8')
-          patch("bald-args-pe/src/lib.rs","if self.msvc_incremental_codegen || self.msvc_ltcg_off {","if self.msvc_ltcg_off {")
-          patch("bald-c2-inputs/src/lib.rs","Mode::Status) && !incremental =>","Mode::Status) =>")
-          patch("bald-pe-driver-msvc/src/lib.rs","direct && pe.msvc_profile.is_none() && link.is_none()","direct && link.is_none()")
-      - run: cargo build -q --locked -p bald-pe --no-default-features
-      - name: Compare incremental code generation across toolsets
-        shell: python
-        run: |
-          import runpy, sys
-          module=runpy.run_path('scripts/ci/msvc-profile.py')
-          sys.argv=['probe','target/debug/bald-pe.exe']
+          import subprocess as sp, tempfile,os
           def inspect_profile(work,label):
               import struct
               data=(work/'a.pgd').read_bytes()
@@ -67,48 +53,15 @@ jobs:
                   length=u(index,4+s*4)
                   d,i=gather(index,i,0 if length==0xffffffff else length)
                   if s==6: info=d
-              print("RECORD",label, list(struct.unpack_from('<19I',info,12)),len(d),d[:32].hex(),d[-32:].hex(),flush=True)
-          import subprocess as sp
-          from pathlib import Path
-          def check(bald, arch, tools, env, root):
-              env['VSLANG']='1033'
-              env['BALD_CACHE']='0'
-              def run(*args,rc=0):
-                  p=sp.run(args,cwd=work,env=env,capture_output=True,text=True,errors="replace",timeout=60)
-                  out=p.stdout+p.stderr
-                  if p.returncode!=rc:
-                      raise RuntimeError(f"{p.returncode} {out[:370]}")
-                  return out.strip()
-              def compile(k):
-                  (work/'f.c').write_text(f"__declspec(noinline) int add(int x){{return x+{k};}}")
-                  run(tools/'cl.exe','/nologo','/GL','/O2','/c','f.c')
-              for idx,mode in enumerate(['','/USEPROFILE','/USEPROFILE:AGGRESSIVE','/LTCG:PGUPDATE']):
-                  work=root/str(idx)
-                  work.mkdir()
-                  if (root/'pgort140.dll').exists():
-                      import shutil
-                      shutil.copy(root/'pgort140.dll',work)
-                  n=50
-                  (work/'main.c').write_text('int add(int);\n'+''.join(f'__declspec(noinline) int fn{i}(int x) {{return x+{i};}}\n' for i in range(n))+'int main(int argc,char **argv){return add(argc)'+''.join(f'+fn{i}(argc)-{i+1}' for i in range(n))+';}')
-                  run(tools/'cl.exe','/nologo','/GL','/O2','/c','main.c')
-                  compile(1)
-                  args=[bald,'--flavor','lld-link','/nologo','/out:a.exe','main.obj','f.obj']
-                  exe=work/'a.exe'
-                  if mode:
-                      if idx==1:
-                          try: run(*args,'/ltcg','/GENPROFILE')
-                          except Exception as e: print("TRAIN",repr(e))
-                          inspect_profile(work,"bald")
-                          (work/'a.pgd').unlink()
-                      run(tools/'link.exe',*args[3:],'/ltcg','/GENPROFILE')
-                      if idx==1: inspect_profile(work,"LINK")
-                      run(exe,rc=2)
-                  for step,k in enumerate([1,1,2]):
-                      if k==2:compile(k)
-                      exe.unlink(missing_ok=True)
-                      output=run(*args,'/ltcg:incremental',*([mode] if mode else []))
-                      run(exe,rc=k+1)
-                      print("RESULT",env["VCToolsVersion"],arch,mode or 'plain',step, (work/'a.ipdb').exists(), ' '.join(output.split())[:640],flush=True)
-          
-          module['main'].__globals__['check']=check
-          module['main']()
+              print("RECORD",label, list(struct.unpack_from('<19I',info,12)),len(d),d[:24].hex(), len(d.rstrip(b'\0')),xx.find(d) if d else 0,flush=True)
+          work=Path(tempfile.mkdtemp())
+          os.chdir(work)
+          def run(*a):sp.run(a,check=True,capture_output=True)
+          for n in (0,1,2,7,13,14,15,16,23,31,32,34,49,50,62,63,64,65,100,191,255,256,1023):
+              Path('main.c').write_text(''.join(f'__declspec(noinline) int fn{i}(int x) {{return x+{i};}}\n' for i in range(n))+'int main(int argc,char **argv){return argc'+''.join(f'+fn{i}(argc)-{i+1}' for i in range(n))+';}')
+              run('cl','/nologo','/GL','/O2','/c','main.c')
+              run('link','/nologo','/ltcg','/GENPROFILE','/out:a.exe','main.obj')
+              x=Path('a.exe').read_bytes()
+              xx=x[x.index(b'POGO,\0\0\0'):]
+              inspect_profile(work,n+1)
+              Path('a.pgd').unlink()
