@@ -24,9 +24,11 @@ theorem serves_header (h : Alone c β) (ok : c.edges = true) {name : String} (wh
   rcases which with lt | ⟨low,high⟩
   · have := h.byte_there near.1 still.1 lt
     simpa using this
-  · have := h.byte_there near.2 still.2 (i := i-num c.bytes 32 8) (by change i < num c.bytes 32 8 + 56*num c.bytes 56 2 at high; change num c.bytes 32 8 ≤ i at low; omega)
-    change num c.bytes 32 8 ≤ i at low
-    rw [show a+num c.bytes 32 8+(i-num c.bytes 32 8) = a+i by omega,show num c.bytes 32 8+(i-num c.bytes 32 8) = i by omega] at this
+  · change num c.bytes 32 8 ≤ i at low
+    change i < num c.bytes 32 8 + 56*num c.bytes 56 2 at high
+    have := h.byte_there near.2 still.2 (i := i-num c.bytes 32 8)
+      (Nat.lt_of_add_lt_add_left (by rw [Nat.add_sub_of_le low]; exact high))
+    rw [Nat.add_assoc,Nat.add_sub_of_le low] at this
     exact this
 
 /-- What a limit in `Case.edges` says about one section. -/

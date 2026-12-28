@@ -67,11 +67,11 @@ theorem sources {r : Resolved} (link : c.link = SystemLink.Linkage.make r) (file
   have stored := SystemLink.Linkage.allocate_stored r
   have file_ : ∀ f < x.size, c.link.source.files[f]! = r.files[f]! := by
     intro f lt
-    rw [source,getElem!_def,getElem!_def,stored.files f (by omega)]
+    rw [source,getElem!_def,getElem!_def,stored.files f (by rwa [files])]
   have plain : ∀ q : Nat × Nat, q.1 < x.size → storageOf c.link x.size q = none := by
     intro q lt
     unfold storageOf
-    rw [ite_eq_right (by omega)]
+    rw [ite_eq_right (fun h => Nat.ne_of_lt lt h.1)]
   -- The file with COMMON storage, if there is one.
   have store : ∀ q : Nat × Nat, x.size ≤ q.1 → (∃ (k : Nat) (g : SystemLink.Global) (n a owner : Nat), r.globals[k]? = some g ∧ g.owner = .common n a ∧ storageOf c.link x.size q = some (letters g.name) ∧
       origin_ c q = ⟨q.2,".bss",8,3,a,n,0,owner,.empty,#[]⟩ ∧ ∀ q', storageOf c.link x.size q' = some (letters g.name) → q' = q) ∨
@@ -79,7 +79,7 @@ theorem sources {r : Resolved} (link : c.link = SystemLink.Linkage.make r) (file
     intro q le
     rcases allocate_added r with e | ⟨last,ks,added⟩
     · right
-      have none_ : c.link.source.files[q.1]! = default := by rw [source,e]; exact getElem!_neg _ _ (by omega)
+      have none_ : c.link.source.files[q.1]! = default := by rw [source,e]; exact getElem!_neg _ _ (by rw [files]; exact Nat.not_lt.mpr le)
       refine ⟨?_,by unfold origin_; rw [none_]; exact default_alloc _⟩
       unfold storageOf
       rw [none_,ite_eq_right]
@@ -90,7 +90,7 @@ theorem sources {r : Resolved} (link : c.link = SystemLink.Linkage.make r) (file
     · obtain ⟨h1,h2,h3⟩ := here
       left
       obtain ⟨i,hi⟩ := Nat.exists_eq_succ_of_ne_zero h2
-      have lt : i < ks.length := by have := added.filled.sizes.2; omega
+      have lt : i < ks.length := by rw [hi,added.filled.sizes.2] at h3; exact Nat.lt_of_succ_lt_succ h3
       obtain ⟨_,g,n,a,hg,own,y,owner,s⟩ := added.filled.each i ks[i] (List.getElem?_eq_getElem lt)
       have named : storageOf c.link x.size q = some (letters g.name) := by
         unfold storageOf
@@ -105,7 +105,7 @@ theorem sources {r : Resolved} (link : c.link = SystemLink.Linkage.make r) (file
           obtain ⟨g1,g2,g3⟩ := there
           rw [g1,at_] at g3 named'
           obtain ⟨j,hj⟩ := Nat.exists_eq_succ_of_ne_zero g2
-          have lt' : j < ks.length := by have := added.filled.sizes.2; omega
+          have lt' : j < ks.length := by rw [hj,added.filled.sizes.2] at g3; exact Nat.lt_of_succ_lt_succ g3
           obtain ⟨_,g',n',a',hg',_,y',_⟩ := added.filled.each j ks[j] (List.getElem?_eq_getElem lt')
           rw [getElem!_def,hj,y'] at named'
           have eq := unique _ _ _ _ hg' hg (letters_eq.mp (Option.some.inj named'))
@@ -115,7 +115,7 @@ theorem sources {r : Resolved} (link : c.link = SystemLink.Linkage.make r) (file
             · exact absurd eq (once j i lt' lt less)
             · exact e
             · exact absurd eq.symm (once i j lt lt' less)
-          exact Prod.ext (g1.trans h1.symm) (by omega)
+          exact Prod.ext (g1.trans h1.symm) (hj.trans ((congrArg Nat.succ this).trans hi.symm))
         · cases named'
     · right
       refine ⟨?_,?_⟩
@@ -130,15 +130,15 @@ theorem sources {r : Resolved} (link : c.link = SystemLink.Linkage.make r) (file
           have sizes := added.filled.sizes
           by_cases zero : q.2 = 0
           · rw [zero,getElem!_def,added.filled.first.1]; rfl
-          · rw [getElem!_neg _ q.2 (by have : ¬q.2 < last.symbols.size := fun lt => here ⟨one,zero,lt⟩; omega)]; rfl
-        · rw [getElem!_neg _ q.1 (by rw [source,added.files,Array.size_push]; omega)]; exact default_alloc _
+          · rw [getElem!_neg _ q.2 (by rw [sizes.1,← sizes.2]; exact fun lt => here ⟨one,zero,lt⟩)]; rfl
+        · rw [getElem!_neg _ q.1 (by rw [source,added.files,Array.size_push,files]; exact Nat.not_lt.mpr (Nat.lt_of_le_of_ne le (Ne.symm one)))]; exact default_alloc _
   have count : ∀ f < c.link.source.files.size, x.size ≤ f → c.link.source.files[f]!.path = "<common>" := by
     intro f lt le
     rcases allocate_added r with e | ⟨last,ks,added⟩
-    · rw [source,e] at lt; omega
+    · rw [source,e,files] at lt; exact absurd lt (Nat.not_lt.mpr le)
     · rw [source,added.files] at lt ⊢
       rw [Array.size_push] at lt
-      have : f = r.files.size := by omega
+      have : f = r.files.size := Nat.le_antisymm (Nat.le_of_lt_succ lt) (by rwa [files])
       rw [this,push_new]
       exact added.path
   have dropped_ : ∀ f < x.size, ∀ n, c.link.source.dropped[f]!.contains n = dropped x f n := by
@@ -146,12 +146,12 @@ theorem sources {r : Resolved} (link : c.link = SystemLink.Linkage.make r) (file
     rw [← lost f lt n,source]
     rcases allocate_added r with e | ⟨last,ks,added⟩
     · rw [e]
-    · rw [added.dropped,push_old (by omega)]
+    · rw [added.dropped,push_old (by rwa [drops,files])]
   have small : x.size ≤ c.link.source.files.size := by
     rw [source]
     rcases allocate_added r with e | ⟨last,ks,added⟩
-    · rw [e]; omega
-    · rw [added.files,Array.size_push]; omega
+    · rw [e,files]; exact Nat.le_refl _
+    · rw [added.files,Array.size_push,files]; exact Nat.le_succ _
   -- One section of the link.
   have piece : ∀ i < c.program.atoms.size, Taken c.link.source c.program.atoms[i]! ∧ (c.program.atoms[i]!.data.code = false → c.data i = c.program.atoms[i]!.data) ∧
       (c.program.atoms[i]!.data.code = true → c.data i = origin_ c (from_ c i)) := by
@@ -187,7 +187,7 @@ theorem sources {r : Resolved} (link : c.link = SystemLink.Linkage.make r) (file
     have h1 : (from_ c i).1 < x.size := by
       apply Classical.byContradiction
       intro no
-      rcases store (from_ c i) (by omega) with ⟨_,_,_,_,_,_,_,named,_⟩ | ⟨_,none_⟩
+      rcases store (from_ c i) (Nat.le_of_not_lt no) with ⟨_,_,_,_,_,_,_,named,_⟩ | ⟨_,none_⟩
       · rw [own] at named; cases named
       · have := t.candidate
         unfold SystemLink.Live.candidate at this
@@ -327,7 +327,9 @@ theorem plan_atoms {whole : SystemLink.Fate} {number : Std.HashMap String Nat} {
   obtain ⟨lt,inside⟩ := SystemLink.Live.candidate_place there
   rw [← link] at there lt inside
   have number := index _ _ there
+  rw [link] at number
   have shape := (SystemLink.adapt_fitted fits).trans (SystemLink.edit_fitted edited)
+  have fl : a.file = p.1.1 := shape.file.trans at_
   cases named : SystemLink.Frames.named (at' fate.link.source p.1.1 p.1.2) with
   | true =>
     right
@@ -335,9 +337,7 @@ theorem plan_atoms {whole : SystemLink.Fate} {number : Std.HashMap String Nat} {
     have data : p.2.data = SystemLink.Frames.rebuild (at' fate.link.source p.1.1 p.1.2) rs keep fate.link.source.machine := by rw [only p.2 hp]
     have ix : a.data.index = p.1.2 := by
       rw [shape.index,data]
-      rw [link] at number
       exact number
-    have fl : a.file = p.1.1 := shape.file.trans at_
     rw [fl,ix]
     refine ⟨?_,there,by rw [link]; exact named⟩
     unfold SystemLink.Frames.named at named ⊢
@@ -348,9 +348,7 @@ theorem plan_atoms {whole : SystemLink.Fate} {number : Std.HashMap String Nat} {
     have data := sel.copied p hp named
     have ix : a.data.index = p.1.2 := by
       rw [shape.index,data]
-      rw [link] at number
       exact number
-    have fl : a.file = p.1.1 := shape.file.trans at_
     have adapted_ : b.data = at' fate.link.source p.1.1 p.1.2 ∧ SystemLink.backwards (at' fate.link.source p.1.1 p.1.2) = false ∨
         b.data = SystemLink.reversed (at' fate.link.source p.1.1 p.1.2) 8 ∧ SystemLink.backwards (at' fate.link.source p.1.1 p.1.2) = true := by
       unfold Fate.adapt at fits

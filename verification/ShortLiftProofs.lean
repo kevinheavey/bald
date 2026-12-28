@@ -74,8 +74,7 @@ theorem lift_word (a : Nat) : (m.lift β).word (β+a) = (m.word a).map (·.lift 
             | byte v => rfl
             | chosen f' i' =>
               rw [Bool.eq_iff_iff]
-              simp only [Option.map_some,Cell.lift,beq_iff_eq,Option.some.injEq,Cell.chosen.injEq]
-              omega
+              simp only [Option.map_some,Cell.lift,beq_iff_eq,Option.some.injEq,Cell.chosen.injEq,Nat.add_right_inj]
         simp only [Option.map_some,Cell.lift,same]
         split <;> rfl
 
@@ -87,7 +86,10 @@ theorem lift_names (p n : Nat) (addend : Int) : (m.lift β).names (β+p) n adden
   | some d =>
     simp only [Option.map_some,Option.some.injEq]
     generalize (if d < 256^n/2 then (d : Int) else d-256^n) = e
-    omega
+    rw [Int.natCast_add,Int.add_left_comm,Int.add_sub_assoc]
+    apply Int.ofNat_inj.mp
+    rw [Int.toNat_of_nonneg (Int.emod_nonneg _ (by decide)),Int.natCast_emod,Int.natCast_add,
+      Int.toNat_of_nonneg (Int.emod_nonneg _ (by decide)),Int.natCast_pow,show ((2 : Nat) : Int) = 2 from rfl,Int.add_emod_emod]
 
 theorem lift_holds {a n : Nat} {r : Range} {v : Int} (h : m.holds a n r v) : (m.lift β).holds (β+a) n r v := ⟨(lift_number ..).trans h.1,h.2⟩
 
@@ -96,8 +98,8 @@ theorem lift_holds {a n : Nat} {r : Range} {v : Int} (h : m.holds a n r v) : (m.
 theorem lift_data : (l.shift β).data x = (l.data x).map fun d => (β+d.1,d.2) := by
   unfold Layout.data
   rw [List.map_append,List.map_map,List.map_filterMap]
-  congr 1
-  congr 1
+  refine congrArg (fun xs => xs ++ _) ?_
+  refine congrArg (fun f => l.kept.filterMap f) ?_
   funext q
   dsimp only
   split <;> rfl
@@ -108,7 +110,16 @@ theorem lift_quiet {a : Nat} (q : l.Quiet x a) : (l.shift β).Quiet x (β+a) := 
   obtain ⟨e,me,rfl⟩ := List.mem_map.mp mem
   have := q e me writes
   dsimp only
-  omega
+  rw [Nat.add_assoc,Nat.add_assoc]
+  exact this.imp (Nat.add_le_add_left · β) (Nat.add_le_add_left · β)
+
+-- A low address still fits in a word after relocation.
+private theorem lift_no_wrap {a : Nat} (small : β ≤ 2^46) (low : a < 2^63) : (β+a) % 2^64 = β+a :=
+  Nat.mod_eq_of_lt (Nat.lt_trans (Nat.add_lt_add_of_le_of_lt small low) (by decide : 2^46+2^63 < 2^64))
+
+private theorem lift_mod {a : Nat} (small : β ≤ 2^46) (low : a % 2^64 < 2^63) :
+    (β+a) % 2^64 = β+a % 2^64 := by
+  rw [← Nat.add_mod_mod, lift_no_wrap small low]
 
 /-- Code that jumps through a word jumps through it at the new place, too. No address wraps around. -/
 theorem lift_jumps {a f : Nat} (small : β ≤ 2^46) (low : ∀ a, m a ≠ none → a < 2^47) (j : l.Jumps x m a (.chosen f)) :
@@ -116,14 +127,16 @@ theorem lift_jumps {a f : Nat} (small : β ≤ 2^46) (low : ∀ a, m a ≠ none 
   obtain ⟨front,mem,bytes,op,d,dist,to,quiet⟩ := j
   refine ⟨front,mem,fun i lt => by rw [lift_offset,bytes i lt]; rfl,?_,d,?_,?_⟩
   · rw [Nat.add_assoc,lift_number]; exact op
-  · rw [show β+a+front.length+2 = β+(a+front.length+2) by omega,Option.mem_def,lift_number]; exact dist
+  · rw [Nat.add_assoc β,Nat.add_assoc β,Option.mem_def,lift_number]; exact dist
   · dsimp only at to quiet ⊢
     have there : (a+front.length+6+d+if d < 2^31 then 0 else 2^64-2^32) % 2^64 < 2^47 := by
       refine low _ fun none_ => ?_
       unfold Memory.word at to
       rw [none_] at to
       cases n : m.number ((a+front.length+6+d+if d < 2^31 then 0 else 2^64-2^32) % 2^64) 8 <;> rw [n] at to <;> cases to
-    have same : (β+a+front.length+6+d+if d < 2^31 then 0 else 2^64-2^32) % 2^64 = β+(a+front.length+6+d+if d < 2^31 then 0 else 2^64-2^32) % 2^64 := by omega
+    have same : (β+a+front.length+6+d+if d < 2^31 then 0 else 2^64-2^32) % 2^64 = β+(a+front.length+6+d+if d < 2^31 then 0 else 2^64-2^32) % 2^64 := by
+      rw [Nat.add_assoc β,Nat.add_assoc β,Nat.add_assoc β,Nat.add_assoc β]
+      exact lift_mod small (Nat.lt_trans there (by decide))
     rw [same,lift_word,to]
     exact ⟨rfl,lift_quiet quiet⟩
 
@@ -132,7 +145,7 @@ theorem lift_jumps {a f : Nat} (small : β ≤ 2^46) (low : ∀ a, m a ≠ none 
 theorem up_lift {n a : Nat} (d : n ∣ β) (pos : 0 < n) : up n (β+a) = β+up n a := by
   obtain ⟨k,rfl⟩ := d
   unfold up
-  rw [show n*k+a+n-1 = n*k+(a+n-1) by omega,Nat.mul_add_div pos,Nat.add_mul,Nat.mul_comm n k]
+  rw [Nat.add_assoc,Nat.add_sub_assoc (Nat.le_trans pos (Nat.le_add_left n a)),Nat.mul_add_div pos,Nat.add_mul,Nat.mul_comm n k]
 
 theorem mod_lift {n a : Nat} (d : n ∣ β) : (β+a) % n = a % n := by
   obtain ⟨k,rfl⟩ := d
@@ -162,7 +175,7 @@ theorem pointer_lift (fits : Aligns g β) (some_ : (template g.headers).isSome =
   obtain ⟨h,at_⟩ := Option.isSome_iff_exists.mp some_
   rw [at_]
   show up (max 1 h.align) (β+h.address+h.size) = β+up (max 1 h.align) (h.address+h.size)
-  rw [Nat.add_assoc,up_lift (fits h at_) (by omega)]
+  rw [Nat.add_assoc,up_lift (fits h at_) (Nat.le_max_left ..)]
 
 theorem size_lift (fits : Aligns g β) : threadSize (g.lift β).headers = threadSize g.headers := by
   cases at_ : template g.headers with
@@ -171,7 +184,7 @@ theorem size_lift (fits : Aligns g β) : threadSize (g.lift β).headers = thread
     unfold threadSize
     rw [pointer_lift fits (by rw [at_]; rfl),template_lift,at_]
     show β+threadPointer g.headers-(β+h.address) = threadPointer g.headers-h.address
-    omega
+    exact Nat.add_sub_add_left ..
 
 /-! ## Unwind records -/
 
@@ -185,7 +198,7 @@ theorem lift_code {p : Nat} (small : β ≤ 2^46) (back : ∀ n ∈ m.number (p+
   | some n =>
     have := back n one
     rw [one] at low
-    simp only [Option.bind_eq_bind,Option.bind_some,Option.pure_def,show β+(p+4)-n = β+(p+4-n) by omega,Nat.add_assoc,lift_number,lift_names] at low ⊢
+    simp only [Option.bind_eq_bind,Option.bind_some,Option.pure_def,Nat.add_sub_assoc this,Nat.add_assoc,lift_number,lift_names] at low ⊢
     generalize (List.range 8).find? _ = letters at low ⊢
     cases letters with
     | none => rfl
@@ -211,8 +224,7 @@ theorem lift_code {p : Nat} (small : β ≤ 2^46) (back : ∀ n ∈ m.number (p+
               | some s =>
                 have := low (a,s) (by simp [first,second])
                 simp only [Option.map_some,Option.bind_some,Option.some.injEq,Prod.mk.injEq,and_true]
-                dsimp only at this
-                omega
+                exact lift_no_wrap small this
           by_cases four : f = 0x1b
           · simp only [four,ite_true] at low ⊢
             exact go 4 low
@@ -227,7 +239,7 @@ theorem lift_stream : ∀ {ps : List Nat} {a : Nat}, Stream m a ps → Stream (m
   | [], a, s => (lift_number ..).trans s
   | p :: ps, a, ⟨e,n,at_,some_,rest⟩ => ⟨by rw [e],n,(lift_number ..).trans at_,some_,by
       have := lift_stream rest
-      rwa [show β+(a+4+n) = β+a+4+n by omega] at this⟩
+      rwa [← Nat.add_assoc β,← Nat.add_assoc β] at this⟩
 
 /-- What the lift of records needs: each lies behind its shared record, and its code is in the lower half. -/
 def Within (m : Memory) (r : Nat) : Prop := (∀ n ∈ m.number (r+4) 4, n ≤ r+4) ∧ ∀ c ∈ m.code r, c.1 < 2^63
@@ -250,11 +262,14 @@ theorem lift_unwinds {sorted : Bool} {first : Nat} {records : List Nat} (small :
         rfl
       · show β+l.place to.1 to.2 _+_ ≤ β+e.1 ∨ if sorted then β+e.1 < β+l.place to.1 to.2 _ else β+e.1+e.2 ≤ β+l.place to.1 to.2 _ ∨ e.2 = 0
         rcases far with far | far
-        · exact .inl (by omega)
+        · exact .inl (by rw [Nat.add_assoc]; exact Nat.add_le_add_left far β)
         · right
           cases sorted
-          · simp only [Bool.false_eq_true,ite_false] at far ⊢; omega
-          · simp only [ite_true] at far ⊢; omega
+          · simp only [Bool.false_eq_true,ite_false] at far ⊢
+            rw [Nat.add_assoc]
+            exact far.imp_left (Nat.add_le_add_left · β)
+          · simp only [ite_true] at far ⊢
+            exact Nat.add_lt_add_left far β
 
 theorem lift_indexed {a : Nat} {records : List Nat} (small : β ≤ 2^46) (within : ∀ r ∈ records, Within m r) (low : ∀ r ∈ records, r < 2^63)
     (i : Indexed m a records) : Indexed (m.lift β) (β+a) (records.map (β+·)) := by
@@ -265,7 +280,7 @@ theorem lift_indexed {a : Nat} {records : List Nat} (small : β ≤ 2^46) (withi
   · rw [List.map_map,List.pairwise_map]
     rw [List.pairwise_map] at sorted
     refine sorted.imp_of_mem fun {p q} mp mq ⟨c,mc,d,md,lt⟩ => ?_
-    refine ⟨(β+c.1,c.2),?_,(β+d.1,d.2),?_,by dsimp only; omega⟩
+    refine ⟨(β+c.1,c.2),?_,(β+d.1,d.2),?_,Nat.add_lt_add_left lt β⟩
     · show (m.lift β).code (β+p) = _
       rw [code p mp,show m.code p = some c from mc]; rfl
     · show (m.lift β).code (β+q) = _
@@ -274,23 +289,22 @@ theorem lift_indexed {a : Nat} {records : List Nat} (small : β ≤ 2^46) (withi
     rw [List.zipIdx_map] at mr'
     obtain ⟨⟨r,i⟩,mr,rfl⟩ := List.mem_map.mp mr'
     obtain ⟨d,md,e,me,c,mc,one,two⟩ := rows (r,i) mr
-    have here := (List.mem_zipIdx mr).2.2
     have mem : r ∈ records := by
       have := List.mem_zipIdx_iff_getElem?.mp mr
       exact List.mem_of_getElem? this
-    have := (within r mem).2 c mc
-    have := low r mem
     refine ⟨d,?_,e,?_,(β+c.1,c.2),?_,?_,?_⟩
     · show (m.lift β).number (β+a+12+8*i) 4 = _
-      rw [show β+a+12+8*i = β+(a+12+8*i) by omega,lift_number]; exact md
+      rw [Nat.add_assoc β,Nat.add_assoc β,lift_number]; exact md
     · show (m.lift β).number (β+a+16+8*i) 4 = _
-      rw [show β+a+16+8*i = β+(a+16+8*i) by omega,lift_number]; exact me
+      rw [Nat.add_assoc β,Nat.add_assoc β,lift_number]; exact me
     · show (m.lift β).code (β+r) = _
       rw [code r mem,show m.code r = some c from mc]; rfl
     · dsimp only at one ⊢
-      omega
+      rw [Nat.add_assoc β,Nat.add_assoc β,one]
+      exact (lift_mod small (one ▸ (within r mem).2 c mc)).symm
     · dsimp only [Prod.map,id] at two ⊢
-      omega
+      rw [Nat.add_assoc β,Nat.add_assoc β,two]
+      exact (lift_mod small (two ▸ low r mem)).symm
 
 /-! ## Rows of sections -/
 
@@ -305,15 +319,15 @@ theorem lift_packed {runs : Bool} : ∀ {qs : List (Nat × Nat)} {a stop : Nat},
         obtain ⟨le,code,idle_,len,bytes⟩ := here
         refine ⟨Nat.add_le_add_left le β,code,idle_,?_,fun i lt => ?_⟩
         · show code.length = β+l.start q-(β+a)
-          omega
+          rw [Nat.add_sub_add_left,len]
         · show g.memory.lift β (β+a+i) = _
           rw [lift_offset,bytes i lt]; rfl
       | false =>
         simp only [Bool.false_eq_true,ite_false] at here ⊢
         show β+l.start q = _
-        rw [up_lift (round rfl q (List.mem_cons_self ..)) (by omega),here]
+        rw [up_lift (round rfl q (List.mem_cons_self ..)) (Nat.le_max_left ..),here]
     · have := lift_packed (fun e p mp => round e p (List.mem_cons_of_mem _ mp)) rest
-      rwa [show β+(l.start q+(x.at_ q).size) = (l.shift β).start q+(x.at_ q).size by show _ = β+l.start q+_; omega] at this
+      rwa [show β+(l.start q+(x.at_ q).size) = (l.shift β).start q+(x.at_ q).size from (Nat.add_assoc ..).symm] at this
 
 theorem lift_row {name : List Nat} {runs : Bool} {stop : Nat} (round : ∀ q ∈ l.kept, max 1 (x.at_ q).align ∣ β) (r : Row x g l name runs stop) :
     Row x (g.lift β) (l.shift β) name runs (β+stop) :=
@@ -347,14 +361,15 @@ theorem lift_serves {n : List Nat} {p : Purpose} (move : Movable l β) (round : 
     refine ⟨β+a,by rw [show l.names n = some a from at_]; rfl,fun q mq code some_ => ?_⟩
     have := all q mq code some_
     show β+l.start q+_ ≤ _
-    omega
+    rw [Nat.add_assoc]
+    exact Nat.add_le_add_left this β
   | dataEnd =>
     obtain ⟨a,at_,all,com⟩ := s
     refine ⟨β+a,by rw [show l.names n = some a from at_]; rfl,fun q mq => ?_,fun m mm some_ => ?_⟩
     · intro s' h1 h2 h3
       have := all q mq h1 h2 h3
       show if s'.zeros then s'.cleared = true → β+a ≤ β+l.start q else s'.large = false → β+l.start q+s'.size ≤ β+a
-      split at this <;> rename_i z <;> simp only [s',z] <;> intro h <;> have := this h <;> omega
+      split at this <;> rename_i z <;> simp only [s',z,Nat.add_assoc] <;> exact fun h => Nat.add_le_add_left (this h) β
     · exact Nat.add_le_add_left (com m mm some_) β
   | end_ =>
     obtain ⟨a,at_,all⟩ := s
@@ -363,7 +378,8 @@ theorem lift_serves {n : List Nat} {p : Purpose} (move : Movable l β) (round : 
     obtain ⟨e,me,rfl⟩ := List.mem_map.mp md
     have := all e me
     dsimp only
-    omega
+    rw [Nat.add_assoc]
+    exact Nat.add_le_add_left this β
   | table => trivial
   | threads => simpa [Serves] using s
   | dynamic =>
@@ -441,8 +457,10 @@ def Image.near (b : ByteArray) (β : Nat) : Image :=
     Short.access b,Short.headers b,num b 24 8,0,fun _ _ => none,fun _ => none⟩
 
 theorem near_lift : (Image.near b β).lift β = .moved b β := by
-  unfold Image.lift Image.moved
-  congr 1
+  -- Only memory differs. Avoid reducing both loader functions during congruence.
+  refine congrArg (fun memory => { Image.moved b β with memory })
+    (show (Image.near b β).memory.lift β = (Image.moved b β).memory from ?_)
+  unfold Image.moved
   funext a
   show Memory.lift _ β a = if β ≤ a then _ else none
   unfold Memory.lift Image.near

@@ -48,9 +48,9 @@ theorem usual_spec (h : Alone c β) {r : Nat} (ok : c.usual r = true) : ∃ p n,
         exact ⟨8,p,.inr ⟨beq_iff_eq.mp eight,rfl⟩,h⟩
       · cases ok
   obtain ⟨n,p,width,near,fits,encoding,s1,s2,high,rfl,within⟩ := rest
-  have back_ : back = num c.bytes (p+4) 4 := near_number near (d := 4) (by omega) (by omega) read
+  have back_ : back = num c.bytes (p+4) 4 := near_number near (d := 4) (Nat.le_add_right 8 _) (by decide) read
   subst back_
-  simp only [num_eq,← Nat.add_assoc] at *
+  simp only [num_eq,← Nat.add_assoc] at near' before zero fits encoding width within high low some_ s1 ⊢
   exact ⟨p,n,near,⟨some_,high,low⟩,h.still s2,by unfold less; omega,_,letters,near',h.still s1,List.mem_range.mp few,fun i lt => by simpa using before i lt,by simpa using zero,fits,encoding,width⟩
 
 theorem table_calm (h : Alone c β) (ok : c.tableCalm = true) : ∀ a rows, c.view.unwind c.bytes = some (a,rows) →
@@ -113,7 +113,7 @@ theorem list_calm (h : Alone c β) {start : Nat} (ok : c.listCalm start = true) 
   · exact absurd (beq_iff_eq.mp e) some_
   · obtain ⟨q,n,usual⟩ := usual_spec h e
     have in_ := k.chain.inside u (by simpa using mu)
-    have a := near_part (d := 0) usual.near (show 0+4 ≤ 8+2*n by omega) (by omega)
+    have a := near_part (d := 0) usual.near (Nat.le_trans (by decide : 0+4 ≤ 8) (Nat.le_add_right ..)) (by decide)
     have b := near_part (d := u-p) near' (show u-p+4 ≤ room' by omega) (by omega)
     have := Option.some.inj (a.symm.trans b)
     rw [show q = u by omega] at usual
