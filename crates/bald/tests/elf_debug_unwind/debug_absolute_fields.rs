@@ -1,0 +1,72 @@
+//! Absolute x86-64 fields in a debug section, including values at zero.
+#![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+
+use bald_test_support_host_tools::asm_links::AsmLinks;
+use bald_test_support_host_tools::elf_image::Image;
+
+#[test]
+fn defined_zero_and_undefined_local_have_different_debug_values() {
+    let Some(links) = AsmLinks::with_tools(&["clang"]) else { return };
+    // The .reloc directives use symbol zero (undefined). The section
+    // symbol for .debug_abbrev is defined and also has value zero.
+    // Leave a sentinel after a narrow write and end on a four-byte field.
+    let fields = links.obj(
+        "fields",
+        r#"
+        .section .debug_abbrev,"",@progbits
+        .Lzero: .byte 0
+        .section .debug_info,"",@progbits
+        .long .Lzero+17
+        .long 0x12345678
+        .quad .Lzero-4
+        .long .Lzero+0xffffffff
+        .long _start+7
+        .quad _start-8
+        .reloc ., R_X86_64_32, 29
+        .long 0xcccccccc
+        .reloc ., R_X86_64_64, 31
+        .quad 0xdddddddddddddddd
+        .long .Lzero+23
+        .section .note.GNU-stack,"",@progbits
+        "#,
+    );
+    for (driver, narrow, wide) in [("ld.bfd", 29, 31), ("ld.lld", 42, 42)] {
+        let args = ["-z", "dead-reloc-in-nonalloc=.debug_info=42", "entry.o", &fields];
+        links.link_to_ok(&links.bald(driver), "out", &args, false);
+        let image = Image::read(&links.path("out"));
+        let start = u32::try_from(image.symbol("_start")).unwrap();
+        assert_eq!(
+            image.words(".debug_info"),
+            [17, 0x12345678, (-4i32) as u32, u32::MAX, u32::MAX, start + 7, start - 8, 0, narrow, wide, 0, 23],
+            "{driver}",
+        );
+    }
+}
+
+#[test]
+fn unsigned_debug_overflow_still_reports_the_field() {
+    let Some(links) = AsmLinks::with_tools(&["clang"]) else { return };
+    for addend in ["-1", "+0x100000000"] {
+        let object = links.obj(
+            "overflow",
+            &format!(
+                r#"
+                .section .debug_abbrev,"",@progbits
+                .Lzero: .byte 0
+                .section .debug_info,"",@progbits
+                .long .Lzero{addend}
+                .quad 0
+                .section .note.GNU-stack,"",@progbits
+                "#
+            ),
+        );
+        for driver in ["ld.bfd", "ld.lld"] {
+            let result = links.link(&links.bald(driver), &["entry.o", &object]);
+            let error = String::from_utf8_lossy(&result.stderr);
+            assert!(!result.status.success(), "{driver} accepted {addend}");
+            for detail in [".debug_info+0x0", ".debug_abbrev", "out of range for R_X86_64_32"] {
+                assert!(error.contains(detail), "{driver} {addend}: {error}");
+            }
+        }
+    }
+}
