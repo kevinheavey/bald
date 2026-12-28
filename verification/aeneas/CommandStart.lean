@@ -32,6 +32,8 @@ theorem common : ∃ c, bald_args_state.CommonState.Insts.CoreDefaultDefault.def
     bald_args_threads.Threads.Insts.CoreDefaultDefault.default,
     bald_args_output_mode.OutputMode.Insts.CoreDefaultDefault.default,
     bald_args_state.ordering.Orders.Insts.CoreDefaultDefault.default,
+    bald_balanced_order_types.Compression.Insts.CoreDefaultDefault.default,
+    bald_balanced_order_types.BalancedOrder.Insts.CoreDefaultDefault.default,
     bald_args_common.side_output.SideOutput.Insts.CoreDefaultDefault.default,
     bald_args_gnu_defaults.Information.Insts.CoreDefaultDefault.default,Str.Insts.CoreConvertAsRefOsStr.as_ref,
     std.path.PathBuf.Insts.CoreDefaultDefault.default,bald_args_common.EntryPoint.Insts.CoreDefaultDefault.default,
