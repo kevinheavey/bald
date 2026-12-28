@@ -365,16 +365,6 @@ impl<'tcx> Cx<'_, 'tcx> {
         name
     }
 
-    /// A list that a call returned, in a variable, if its elements are lent.
-    pub fn held_list(&mut self, base: String, e: ExprId) -> R<String> {
-        let Some(item) = self.et(e).peel_refs().builtin_index() else { return Ok(base) };
-        if !base.ends_with(')') || self.tr.is_copy(item) {
-            return Ok(base);
-        }
-        let shown = format!("[{}]", self.tr.ty(item, self.span(e))?);
-        Ok(self.temp("row", &shown, &base))
-    }
-
     /// A `view Vec` of references for a parameter of type `[T]`, which Blood doesn't make of it by itself.
     pub fn whole_list(&self, text: String, t: Ty<'tcx>) -> String {
         let item = t.is_ref().then(|| t.peel_refs()).filter(|t| t.is_slice()).and_then(|t| t.builtin_index());
@@ -496,12 +486,6 @@ impl<'tcx> Cx<'_, 'tcx> {
         if name == "Path::new" || name == "OsStr::new" {
             return self.name_bytes(x, *t, span).map(Some);
         }
-        if name == "Cell::into_inner" {
-            if !self.tr.is_copy(generic_first(*t)) {
-                return no(span, format!("`{name}` of `{t}`"));
-            }
-            return Ok(Some(format!("{}.get()", atom(x))));
-        }
         if name == "Error::msg" && self.tr.is_anyhow(output) {
             return self.message_error(x, *t, span).map(Some);
         }
@@ -621,10 +605,6 @@ impl<'tcx> Cx<'_, 'tcx> {
             "CStr::to_bytes" | "CStr::count_bytes" => {
                 let x = self.val(args[0])?;
                 if name.ends_with("to_bytes") { x } else { format!("{}.len()", atom(&x)) }
-            }
-            "Cell::into_inner" => {
-                let given = (self.val(args[0])?, self.et(args[0]));
-                return self.gap_item(name, &[given], output, span);
             }
             _ => return Ok(None),
         }))

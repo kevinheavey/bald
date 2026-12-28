@@ -9,7 +9,7 @@ use rustc_middle::ty::consts::ConstExt;
 use rustc_middle::ty::{self, GenericArgsRef, Ty};
 use rustc_span::def_id::DefId;
 use rustc_span::{Span, sym};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 /// What a `str` method searches for.
 enum Needle {
@@ -342,15 +342,43 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     }
 
     /// Blood clones by structure, so a `Clone` written by hand must be called.
-    fn cloneable(&self, t: Ty<'tcx>, span: Span) -> R<()> {
-        for arg in t.walk() {
+    pub fn cloneable(&self, t: Ty<'tcx>, span: Span) -> R<()> {
+        if self.tr.holds_cell(t, &mut Default::default()) {
+            return no(span, format!("a second owner or a copy of a value with a cell in it: `{t}`"));
+        }
+        self.cloned_by_structure(t, &mut Default::default(), span)
+    }
+
+    /// Looks into the fields too: a derived `Clone` calls those of its fields.
+    fn cloned_by_structure(&self, t: Ty<'tcx>, seen: &mut HashSet<Ty<'tcx>>, span: Span) -> R<()> {
+        if !seen.insert(t) {
+            return Ok(());
+        }
+        let mut parts = t.walk();
+        while let Some(arg) = parts.next() {
             let Some(t) = arg.as_type() else { continue };
-            if let ty::Adt(def, _) = t.kind()
+            if self.tr.shared_of(t).is_some() {
+                // A clone of the pointer clones nothing in it.
+                parts.skip_current_subtree();
+                continue;
+            }
+            if t.is_ref() {
+                // Only the reference is copied.
+                parts.skip_current_subtree();
+                continue;
+            }
+            if let ty::Adt(def, args) = t.kind()
                 && def.did().is_local()
-                && let Some(found) = self.tr.trait_impl(t, self.tr.tcx.lang_items().clone_trait(), None)
-                && !self.tr.tcx.is_automatically_derived(found)
             {
-                return no(span, format!("a `Clone` written by hand inside another: `{t}`"));
+                if let Some(found) = self.tr.trait_impl(t, self.tr.tcx.lang_items().clone_trait(), None)
+                    && !self.tr.tcx.is_automatically_derived(found)
+                {
+                    return no(span, format!("a `Clone` written by hand inside another: `{t}`"));
+                }
+                for field in def.all_fields() {
+                    let field = self.tr.tcx.normalize_erasing_regions(self.tr.env(), field.ty(self.tr.tcx, args));
+                    self.cloned_by_structure(field, seen, span)?;
+                }
             }
         }
         Ok(())
@@ -428,6 +456,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         }
         if let Some(text) = self.equal_items(ta, tb, a, b, span)? {
             return Ok(text);
+        }
+        if !self.tr.derived_eq(ta)
+            && let (Some((a, ta)), Some((b, tb))) = (self.shared_content(a, ta), self.shared_content(b, tb))
+        {
+            return self.equal(ta, tb, &a, &b, span);
         }
         if let Some(text) = self.equal_parts(ta, tb, a, b, span)? {
             return Ok(text);
@@ -673,6 +706,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         span: Span,
     ) -> R<String> {
         let output = self.tr.signature(def, generic).output();
+        self.clones(def, generic, span)?;
         if self.tr.tcx.is_constructor(def) {
             let ty::Adt(adt, _) = output.kind() else { return no(span, "a constructor") };
             let index = match self.tr.tcx.def_kind(self.tr.tcx.parent(def)) {
@@ -718,6 +752,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return Ok(text);
         }
         if let Some(text) = self.gap_item(&name, &args, output, span)? {
+            return Ok(text);
+        }
+        if let [(x, t)] = &args[..]
+            && let Some(text) = self.shared_item(&name, &self.passed(x, *t), output, span)?
+        {
             return Ok(text);
         }
         let texts: Vec<_> = args.iter().map(|a| a.0.clone()).collect();
@@ -813,21 +852,23 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     let f = self.int_try_from(&from, &to)?;
                     return Ok(format!("{f}({})", a[0]));
                 }
-                if let (ty::Slice(item), ty::Array(_, n)) = (from.peel_refs().kind(), to.kind())
-                    && self.tr.is_copy(*item)
+                // A vector that does not fit comes back as the error.
+                let vector = self.tr.adt_is(from, "Vec");
+                let item = if vector { Some(generic_first(from)) } else { from.peel_refs().builtin_index() };
+                if let (Some(item), ty::Array(_, n)) = (item, to.kind())
+                    && (vector || from.peel_refs().is_slice())
+                    && self.tr.is_copy(item)
                     && let Some(n) = n.try_to_target_usize(self.tr.tcx)
                     && n <= 64
                 {
                     let shown = self.tr.ty(output, span)?;
                     let xs = self.hold(&a[0], from, "part", span)?;
                     let list: Vec<_> = (0..n).map(|i| format!("{xs}[{i}]")).collect();
+                    let error = if vector { format!("move {xs}") } else { "rs.TryFromSliceError {}".into() };
                     return Ok(self.temp(
                         "array",
                         &shown,
-                        &format!(
-                            "if {xs}.len() == {n} {{ .Ok([{}]) }} else {{ .Err(rs.TryFromSliceError {{}}) }}",
-                            list.join(", ")
-                        ),
+                        &format!("if {xs}.len() == {n} {{ .Ok([{}]) }} else {{ .Err({error}) }}", list.join(", ")),
                     ));
                 }
                 return no(span, format!("converting `{from}` to `{to}`"));
@@ -959,7 +1000,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             }
             // A `RefCell` is its value: Blood refuses a change through a view.
             "RefCell::new" | "RefCell::into_inner" => a[0].clone(),
-            "String::from_utf8" => format!("rs.string_from_utf8({})", a[0].trim_start_matches("move ")),
+            "String::from_utf8" => {
+                format!("rs.string_from_utf8({})", a[0].strip_prefix("move ").unwrap_or(&a[0]))
+            }
             "String::from_utf8_lossy" => format!("rs.from_utf8_lossy({})", a[0]),
             "Cow::into_owned" if output.is_adt() && self.tr.adt_is(output, "String") => {
                 format!("rs.CowStr.into_owned({})", self.passed(&a[0], ts[0]))
@@ -1091,6 +1134,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if self.tr.is_anyhow(to) {
             return self.error_converted(x, from, span);
         }
+        if let Some(text) = self.shared_made(to, Some(x), span)? {
+            return Ok(text);
+        }
         let of = from.peel_refs();
         if self.tr.adt_is(to, "String") {
             return match of.kind() {
@@ -1125,6 +1171,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return Ok(format!("move {made}"));
         }
         if ["Vec", "Box", "Arc", "Rc"].iter().any(|n| self.tr.adt_is(to, n)) {
+            if let (true, ty::Slice(item) | ty::Array(item, _)) = (from.is_ref(), of.kind()) {
+                self.cloneable(*item, span)?;
+            }
             return match of.kind() {
                 ty::Array(..) if !from.is_ref() && x.starts_with('[') => Ok(x.to_owned()),
                 ty::Str if self.tr.adt_is(to, "Vec") => Ok(format!("std.slice.to_vec(rs.bytes({x}))")),
@@ -1164,6 +1213,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 format!("[{}; {n}]", self.default_of(*item, span)?)
             }
             ty::Adt(def, args) => {
+                if let Some(text) = self.shared_made(t, None, span)? {
+                    return Ok(text);
+                }
                 if def.did().is_local() {
                     let tcx = self.tr.tcx;
                     let id = tcx.get_diagnostic_item(sym::Default).unwrap();
@@ -1705,7 +1757,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if matches!(method, "is_some" | "is_none" | "is_ok" | "is_err") {
             return Ok(None);
         }
-        let subject = self.val(args[0])?;
+        let mut subject = self.val(args[0])?;
+        if subject.starts_with('.') {
+            subject = format!("{}{subject}", self.tr.ty(whole, span)?);
+        }
         let give = |cx: &Self, v: &str, t: Ty<'tcx>| cx.passed(v, t);
         Ok(Some(match method {
             "unwrap" | "expect" if !result => {
@@ -2018,6 +2073,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let name = self.std_name(def);
         let (owner, method) = name.split_once("::").unwrap_or(("", &name));
         let method = method.to_owned();
+        self.clones(def, generic, span)?;
         if let Some(text) = self.tried(span, |cx| cx.error_call(def, generic, args, t, span))? {
             return Ok(text);
         }
@@ -2028,6 +2084,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return Ok(text);
         }
         if let Some(text) = self.tried(span, |cx| cx.gap_call(&name, args, t, span))? {
+            return Ok(text);
+        }
+        if let Some(text) = self.tried(span, |cx| cx.shared_call(def, args, t, span))? {
             return Ok(text);
         }
         match owner {

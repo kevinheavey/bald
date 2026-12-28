@@ -277,6 +277,9 @@ impl<'tcx> Cx<'_, 'tcx> {
     /// Append one value.
     pub fn show(&mut self, kind: &str, x: &str, t: Ty<'tcx>, spec: &Spec, out: &str, span: Span) -> R<()> {
         let t = t.peel_refs();
+        if let Some((x, t)) = self.shared_content(x, t) {
+            return self.show(kind, &x, t, spec, out, span);
+        }
         if self.tr.is_anyhow(t) {
             // It ignores a width.
             return self.show_error(kind, x, spec.alternate(), out, span);
@@ -548,6 +551,9 @@ impl<'tcx> Cx<'_, 'tcx> {
         let t = t.peel_refs();
         if let Some(line) = self.hex_line(x, t, alternate, out, span)? {
             return Ok(line);
+        }
+        if let Some((x, t)) = self.shared_content(x, t) {
+            return self.debug_line(&x, t, alternate, out, span);
         }
         Ok(match t.kind() {
             ty::Bool => format!("std.text.push(mut {out}, rs.bool_text({x}))"),
