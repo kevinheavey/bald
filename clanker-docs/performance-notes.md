@@ -4,6 +4,47 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Ruling out library names in their destination shard (2026-12-28)
+
+[Rat's linker](https://github.com/hexratcc/rat/blob/b4b02f2eac1beb450b819d7d7db77df91bde5c8b/src/linker/linker.cpp#L156-L221)
+indexes names that can need a library. Bald's ELF export scan also needs
+to find definitions the executable can supply to libraries. For this scan
+the finished global index tells us when a library name cannot match.
+In a small index, record the shards containing each name length, including
+aliases. Reject absent lengths before computing the route hash. If the
+destination shard lacks that length, skip the second hash and table probe.
+
+Lengths 256 apart and shard numbers 16 apart share bits. These collisions
+only admit extra lookups. Keep the existing fallback for keyed indexes
+and indexes over 1,024 entries. Also admit every shard for a length once
+more than four bits are set. Without that cutoff, a test with eight globals
+and 500,000 library keys of the same length slowed by 2.6% on one worker.
+With the cutoff it sped up by 2.8%.
+
+Here are median standalone link times in ms. Across 180 rounds the order
+was balanced between the candidate and two identical builds of `3fb7a5a526`.
+A Ryzen 9 7950X3D ran the LLD driver on CPUs 0–7, with fresh ext4 outputs,
+`BALD_CACHE=0 --no-incremental --no-fork` and Linux 6.8. The C and C++
+commands include the normal GCC startup files and libraries.
+
+| Program | Automatic workers | One worker |
+|---|---:|---:|
+| C++ calling libclang-cpp and libLLVM 23 | 10.66 → 10.34 | 18.94 → 17.56 |
+| C calling libLLVM 23 | 5.78 → 5.76 | 10.75 → 10.46 |
+| C++ using std::regex | 6.19 → 6.18 | 7.58 → 7.44 |
+| C using GTK, SQLite and Cairo | 4.14 → 4.14 | 5.70 → 5.70 |
+| Small Rust executable | 8.11 → 8.14 | 11.21 → 11.22 |
+
+With forking and automatic workers on CPUs 0–31, the first program
+saved 2.8% in LLD mode and 1.6% in GNU mode over 150 rounds. The
+identical builds differed by 0.0% and 0.2%. Most smaller links were
+within 1%. In another 156 rounds on CPUs 0–7, a word sorter linked
+against the shared D runtime went from 4.24 to 4.19 ms with automatic
+workers and from 5.76 to 5.55 ms with one. A C++ text tool using ICU
+was flat with automatic workers and went from 6.12 to 5.99 ms with one.
+Across 64,000 generated commands the old and new builds
+agreed on outputs and failures, including versions, GC and ICF.
+
 ## Ruling out long shared definitions before archive lookup (2026-12-27)
 
 A small archive and a large shared library can cost more to resolve
