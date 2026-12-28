@@ -77,6 +77,7 @@ mingw-personality /lldmingw
 save-temporaries /lldsavetemps /lldsavetemps:
 link-time-codegen /ltcg /ltcg: /ltcgout: /lto-obj-path:
 lto-profiling /lto-cs-profile-file: /lto-cs-profile-generate /lto-pgo-warn-mismatch /lto-pgo-warn-mismatch:no /lto-sample-profile:
+msvc-profiling +/genprofile +/genprofile: +/fastgenprofile +/fastgenprofile: +/useprofile +/useprofile: +/pgd:
 machine /machine:
 manifest /manifest /manifest: /manifestdependency: /manifestfile: /manifestinput: /manifestuac:
 section-merge /merge:
