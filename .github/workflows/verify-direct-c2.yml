@@ -167,8 +167,8 @@ jobs:
           for n in (2,256,1024):
               with tempfile.TemporaryDirectory() as tmp:
                   os.chdir(tmp)
-        os.environ['BALD_INTERNAL_USER_CACHE']=str(Path(tmp)/'cache')
-        os.environ.pop('BALD_CACHE',None)
+                  os.environ['BALD_INTERNAL_USER_CACHE']=str(Path(tmp)/'cache')
+                  os.environ.pop('BALD_CACHE',None)
                   source = [f"__declspec(noinline) int f{i}(int n) {{return n==1?0:{i};}}" for i in range(1,n)]
                   source.append("int main(int n,char **v) {return " + "+".join(f"f{i}(n)" for i in range(1,n)) + ";}")
                   Path("main.c").write_text("\n".join(source))
