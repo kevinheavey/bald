@@ -18,6 +18,7 @@ extern crate rustc_span;
 mod collections;
 mod errors;
 mod exprs;
+mod fields;
 mod fmt;
 mod gaps;
 mod host;

@@ -472,7 +472,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let shown = self.tr.ty(of, span)?;
             self.temp("iter", &shown, &value)
         };
-        let next = self.tr.instance(def, args);
+        let next = self.tr.lone_instance(def, args, span)?;
         self.calls.insert(next.clone());
         Ok(Pipe {
             src: Src::Local { call: format!("{next}(mut {place})") },

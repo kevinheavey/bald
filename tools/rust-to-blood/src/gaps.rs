@@ -378,7 +378,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         if t.is_ref()
             && t.peel_refs().is_slice()
             && let Some(last) = lines.last_mut()
-            && self.is_path(last)
+            && (self.is_path(last) || last.starts_with("b\""))
             && (matches!(self.thir[self.peel(body)].kind, ExprKind::PointerCoercion { .. })
                 || self.tr.constant_types.contains_key(last.as_str()))
         {

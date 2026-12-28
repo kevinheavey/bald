@@ -148,7 +148,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         if !def.is_local() {
             return no(span, format!("the source of `{t}`"));
         }
-        let name = self.tr.instance(def, args);
+        let name = self.tr.lone_instance(def, args, span)?;
         self.calls.insert(name.clone());
         Ok(Some(format!("{name}({x})")))
     }

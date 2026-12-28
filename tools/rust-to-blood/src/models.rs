@@ -476,7 +476,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             .def_id;
         let (def, args) = self.resolve(method, tcx.mk_args(&[ta.into(), tb.into()]), span)?;
         if def.is_local() {
-            let name = self.tr.instance(def, args);
+            let name = self.tr.lone_instance(def, args, span)?;
             self.calls.insert(name.clone());
             return Ok(format!("{name}({a}, {b})"));
         }
@@ -592,7 +592,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             let method = tcx.associated_items(ord).in_definition_order().find(|i| i.is_fn()).unwrap().def_id;
             let (def, args) = self.resolve(method, tcx.mk_args(&[t.into()]), span)?;
             if def.is_local() {
-                let name = self.tr.instance(def, args);
+                let name = self.tr.lone_instance(def, args, span)?;
                 self.calls.insert(name.clone());
                 return Ok(format!("{name}({a}, {b})"));
             }
@@ -728,7 +728,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     cx.expanded(body, returns, output, span)
                 });
             }
-            let name = self.tr.instance(found, found_args);
+            let name = self.tr.lone_instance(found, found_args, span)?;
             self.calls.insert(name.clone());
             let texts: Vec<_> = args.iter().map(|(a, t)| self.passed(a, *t)).collect();
             return Ok(format!("{name}({})", texts.join(", ")));
@@ -971,7 +971,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         let method = tcx.associated_items(id).in_definition_order().find(|i| i.is_fn()).unwrap().def_id;
                         let (def, args) = self.resolve(method, tcx.mk_args(&[to.into()]), span)?;
                         if def.is_local() {
-                            let name = self.tr.instance(def, args);
+                            let name = self.tr.lone_instance(def, args, span)?;
                             self.calls.insert(name.clone());
                             return Ok(format!("{name}({})", a[0]));
                         }
@@ -1208,7 +1208,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     let id = tcx.get_diagnostic_item(sym::Default).unwrap();
                     let method = tcx.associated_items(id).in_definition_order().find(|i| i.is_fn()).unwrap().def_id;
                     let (def, args) = self.resolve(method, tcx.mk_args(&[t.into()]), span)?;
-                    let name = self.tr.instance(def, args);
+                    let name = self.tr.lone_instance(def, args, span)?;
                     self.calls.insert(name.clone());
                     return Ok(format!("{name}()"));
                 }
@@ -2088,6 +2088,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let (owner, method) = name.split_once("::").unwrap_or(("", &name));
         let method = method.to_owned();
         self.clones(def, generic, span)?;
+        self.check_exchange(args, span)?;
         if let Some(text) = self.tried(span, |cx| cx.error_call(def, generic, args, t, span))? {
             return Ok(text);
         }
@@ -2241,7 +2242,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let (low, high) = self.bounds(args[1], span)?;
                 let low = if low.is_empty() { "0".to_owned() } else { low };
                 let high = if high.is_empty() { format!("{v}.len()") } else { high };
-                let part = self.temp("part", "str", &format!("{v}[{low}..{high}].to_owned()"));
+                let part = self.temp("part", "str", &format!("{v}[{low}..{high}].clone()"));
                 return unit(self, format!("std.text.push(mut {v}, {part})"));
             }
             "str::get" => {

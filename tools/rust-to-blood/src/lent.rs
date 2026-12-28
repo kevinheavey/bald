@@ -567,7 +567,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         if let Clo::Item { def, args } = &clo {
             let (found, args) = self.resolve(*def, args, span)?;
             if found.is_local() && !self.tr.tcx.is_constructor(found) && !self.tr.copies_text(found) {
-                let name = self.tr.instance(found, args);
+                let name = self.tr.lone_instance(found, args, span)?;
                 self.calls.insert(name.clone());
                 return Ok(name);
             }

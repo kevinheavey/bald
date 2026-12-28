@@ -112,6 +112,10 @@ pub struct Cx<'a, 'tcx> {
     /// Readers whose changes are written out, as a view out of them stays.
     pub cutting: Vec<String>,
     pub choice: Option<crate::lent::Choice<'tcx>>,
+    /// What the `&mut` fields of variables refer to; `None` if that is not known.
+    pub beside: HashMap<String, Option<crate::fields::Places>>,
+    /// The same for the structs that the expression at hand was made from.
+    pub sources: Vec<Option<crate::fields::Places>>,
 }
 
 pub fn thir_of<'tcx>(tr: &mut Tr<'tcx>, def: LocalDefId) -> R<(Rc<Thir<'tcx>>, ExprId)> {
@@ -172,6 +176,9 @@ fn written<'tcx>(
             let shown = cx.fresh(&hint);
             let clo = cx.closure_type(t.peel_refs(), shown.clone(), span)?;
             let Clo::Param { inputs, output, .. } = &clo else { unreachable!() };
+            if inputs.iter().any(|&t| cx.tr.carries(t)) {
+                return no(span, "a closure that takes a struct with a `&mut` field");
+            }
             let inputs =
                 inputs.iter().map(|&t| cx.param(t, span).map(|(m, t)| format!("{m}{t}"))).collect::<R<Vec<_>>>()?;
             params.push(format!("{shown}: ({}) -> {}", inputs.join(", "), cx.tr.ty(*output, span)?));
@@ -188,6 +195,7 @@ fn written<'tcx>(
             cx.fixed.insert(shown.clone());
         }
         params.push(format!("{mode}{shown}: {text}"));
+        params.extend(cx.beside_params(&shown, t, span)?);
         cx.given.push((shown.clone(), t));
         if let Some(pat) = &param.pat {
             // A read parameter cannot be written, so a `mut` one starts as a copy.
@@ -363,6 +371,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             lent: Vec::new(),
             cutting: Vec::new(),
             choice: None,
+            beside: HashMap::new(),
+            sources: Vec::new(),
         }
     }
 
@@ -478,6 +488,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             lent: self.lent.clone(),
             cutting: self.cutting.clone(),
             choice: self.choice.clone(),
+            beside: self.beside.clone(),
+            sources: self.sources.clone(),
         })
     }
 
@@ -652,7 +664,19 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 if let Some(pipe) = self.pipe_place(*lhs) {
                     return self.assign_pipe(&pipe, *rhs, span);
                 }
-                let value = self.val(*rhs)?;
+                let value = self.with_sources(|cx| {
+                    let value = cx.val(*rhs)?;
+                    if cx.tr.carries(cx.et(*lhs)) {
+                        let place = cx.buffer(|cx| cx.with_sources(|cx| cx.place(*lhs)))?.1;
+                        cx.check_places(&place, cx.et(*lhs), span)?;
+                    }
+                    Ok(value)
+                })?;
+                let value = if !value.starts_with('"') && self.is_owned_text(*lhs) {
+                    format!("rs.own_text({value})")
+                } else {
+                    value
+                };
                 let (more, place) = self.buffer(|cx| cx.place(*lhs))?;
                 let value = if more.is_empty() && !(place.contains('[') && self.effects(*rhs)) {
                     value
@@ -1038,6 +1062,14 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
 
     /// Bind an irrefutable pattern to an expression.
     pub fn bind_expr(&mut self, pat: &thir::Pat<'tcx>, init: ExprId) -> R<()> {
+        self.with_sources(|cx| {
+            cx.bind_value(pat, init)?;
+            cx.note_places(pat);
+            Ok(())
+        })
+    }
+
+    fn bind_value(&mut self, pat: &thir::Pat<'tcx>, init: ExprId) -> R<()> {
         if let (thir::PatKind::Leaf { subpatterns }, Some((slice, size))) = (&pat.kind, self.chunk_call(init)) {
             return self.bind_chunks(subpatterns, slice, size, self.span(init));
         }
@@ -1143,6 +1175,18 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return self.discard(init);
         }
         let value = self.val(init)?;
+        if let Some((name, mode, var)) = binding
+            && !value.starts_with('"')
+            && t.is_ref()
+            && self.gives_static_text(init)
+        {
+            let name = self.temp(name.as_str(), "str", &format!("rs.own_text({value})"));
+            if mode.1.is_not() {
+                self.fixed.insert(name.clone());
+            }
+            self.vars.insert(var, Var::Text(name));
+            return Ok(());
+        }
         self.bind(pat, &value, t)
     }
 
@@ -1170,6 +1214,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         self.settled_place(text)?
                     };
                     self.vars.insert(var.0, Var::Text(place));
+                    self.note_places(pat);
                     return Ok(());
                 }
                 let shown = if mode.0 != rustc_ast::ByRef::No && !self.tr.by_value(t) && !t.is_ref() {
@@ -1201,6 +1246,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     self.drop_later(&name, t);
                 }
                 self.vars.insert(var.0, Var::Text(name));
+                self.note_places(pat);
                 Ok(())
             }
             thir::PatKind::Binding { subpattern: Some(sub), .. } => {
@@ -1340,6 +1386,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 }
                 if !def.did().is_local() && !path.starts_with("std::ops::Range") && path != "std::process::Output" {
                     return no(span, format!("a field of `{path}`"));
+                }
+                if self.tr.lent_fields(t).iter().any(|f| f.0 == index) {
+                    return no(span, "a `&mut` field of a struct in this position");
                 }
                 let field = &def.non_enum_variant().fields[rustc_abi::FieldIdx::from_usize(index)];
                 let t = self.tr.tcx.normalize_erasing_regions(self.tr.env(), field.ty(self.tr.tcx, args));
@@ -1723,6 +1772,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 if owned && let Some(made) = self.made_again(&text, t, span)? {
                     return Ok(made);
                 }
+                if !owned && !t.is_ref() && self.tr.owns_text(t) {
+                    let lent = matches!(thir[e].kind, ExprKind::Deref { .. }) && text.contains('(');
+                    return Ok(if lent { format!("{}.to_owned()", atom(&text)) } else { self.copy_of(&text) });
+                }
                 Ok(if owned && self.is_path(&text) { format!("move {text}") } else { text })
             }
             ExprKind::Borrow { arg, borrow_kind } => {
@@ -1872,7 +1925,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     return Ok(text);
                 }
                 match self.tr.constant(*def_id, args, t, span)? {
-                    Some(text) => self.table(text, t, span),
+                    Some(text) => {
+                        let text = self.table(text, t, span)?;
+                        let copied = !t.is_ref() && self.tr.owns_text(t) && self.is_path(&text);
+                        Ok(if copied { self.copy_of(&text) } else { text })
+                    }
                     None if def_id.is_local() => self.expand_const(*def_id, args),
                     None => no(span, format!("the constant `{}`", self.tr.path(*def_id))),
                 }
@@ -1895,6 +1952,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let Some(n) = count.try_to_target_usize(self.tr.tcx) else { return no(span, "a repeat count") };
                 if n == 0 && !self.effects(*value) {
                     return Ok("[]".into());
+                }
+                if self.tr.owns_text(self.et(*value)) {
+                    if n > 32 || self.effects(*value) {
+                        return no(span, "an array of many copies of a value with a text");
+                    }
+                    return Ok(format!("[{}]", vec![text; n as usize].join(", ")));
                 }
                 Ok(format!("[{text}; {n}]"))
             }
@@ -1956,9 +2019,27 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     fn adt(&mut self, e: ExprId, adt: &thir::AdtExpr<'tcx>, t: Ty<'tcx>, span: Span) -> R<String> {
         let _ = e;
         let ids: Vec<_> = adt.fields.iter().map(|f| f.expr).collect();
-        let texts = self.operands(&ids, |cx, _, e| cx.val(e))?;
+        let lent: Vec<usize> = self.tr.lent_fields(t).into_iter().map(|f| f.0).collect();
+        let texts = self.operands(&ids, |cx, i, e| {
+            if !lent.contains(&adt.fields[i].name.as_usize()) {
+                return cx.val(e);
+            }
+            let place = cx.mut_place(e)?;
+            if !cx.is_path(&place) && !place.contains('[') {
+                return no(cx.span(e), "a `&mut` field that refers to a temporary");
+            }
+            cx.settled_place(&place)
+        })?;
         let mut fields: Vec<(usize, String)> =
             adt.fields.iter().map(|f| f.name.as_usize()).zip(texts.into_iter().map(|t| unsuffixed(&t))).collect();
+        if !lent.is_empty() {
+            let place = |i: &usize| fields.iter().find(|f| f.0 == *i).map(|f| f.1.clone());
+            let Some(list) = lent.iter().map(place).collect() else {
+                return no(span, "a `&mut` field from another struct");
+            };
+            self.made_with(t, list);
+            fields.retain(|f| !lent.contains(&f.0));
+        }
         match &adt.base {
             thir::AdtExprBase::None => {}
             thir::AdtExprBase::Base(base) => {
@@ -2303,8 +2384,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             ExprKind::PlaceTypeAscription { source, .. } | ExprKind::ValueTypeAscription { source, .. } => {
                 self.place_(*source)
             }
-            ExprKind::VarRef { id } => self.var(id.0, span),
-            ExprKind::UpvarRef { var_hir_id, .. } => self.var(var_hir_id.0, span),
+            ExprKind::VarRef { id: thir::LocalVarId(id) }
+            | ExprKind::UpvarRef { var_hir_id: thir::LocalVarId(id), .. } => {
+                let text = self.var(*id, span)?;
+                self.read_lender(&text, self.et(e));
+                Ok(text)
+            }
             ExprKind::Deref { arg } => {
                 let t = self.et(*arg);
                 if self.tr.adt_is(t, "Box") {
@@ -2355,6 +2440,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     return no(span, "a field of an enum");
                 }
                 let base = self.place_(*lhs)?;
+                if let Some(place) = self.lent_field(&base, t, name.as_usize(), span)? {
+                    return Ok(place);
+                }
                 let (field, _) = self.field(t, name.as_usize(), span)?;
                 Ok(format!("{}.{field}", atom(&base)))
             }
@@ -2587,7 +2675,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
 
     /// A shared borrow of an expression.
     pub fn view(&mut self, arg: ExprId) -> R<String> {
-        if self.is_overloaded_place(arg) {
+        if self.is_overloaded_place(arg) || self.tr.owns_text(self.et(arg)) {
             return self.place(arg);
         }
         let text = self.val(arg)?;
@@ -2687,7 +2775,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if let ty::Closure(..) | ty::FnDef(..) = t.peel_refs().kind() {
             return self.closure_arg(e);
         }
-        let text = self.val(e)?;
+        let mut text = self.val(e)?;
+        if !t.is_ref() && self.tr.owns_text(t) {
+            // It is lent, and the result may be its text.
+            text.truncate(text.strip_suffix(".clone()").map_or(text.len(), str::len));
+        }
         if t.is_ref() && t.peel_refs().is_str() && text.starts_with("if ") && text.contains('"') {
             // The arms may be a literal and a view, which only a variable takes.
             return Ok(self.temp("text", "view str", &text));
@@ -3010,7 +3102,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return no(span, "a `&mut` inside a returned value");
         }
         let bound = !self.loops.is_empty() && self.tr.binds_view(&sig) || self.tr.captures_beside(&sig);
-        if self.expands(&sig) || self.tr.copies_text(def) || bound || self.lends_literal(&sig, args) {
+        let made = self.tr.carries(sig.output());
+        if self.expands(&sig) || self.tr.copies_text(def) || made || bound || self.lends_literal(&sig, args) {
             if self.tr.is_iterator(sig.output()) || matches!(sig.output().kind(), ty::Closure(..) | ty::FnDef(..)) {
                 return no(span, "an iterator or closure as a value");
             }
@@ -3020,7 +3113,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 cx.expanded(body, returns, output, span)
             });
         }
-        if self.cuts_view(args, sig.inputs(), span) {
+        if self.cuts_view(args, sig.inputs(), span) && !self.tr.recurs(def) {
             let open = self.cutting.len();
             let roots: Vec<_> = args.iter().filter_map(|&a| self.root_text(a)).collect();
             self.cutting.extend(roots);
@@ -3050,7 +3143,14 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 *text = self.passed(text, t);
             }
         }
-        Ok(format!("{name}({})", texts.join(", ")))
+        let texts = self.beside_args(texts, &inputs, span)?;
+        let made = format!("{name}({})", texts.join(", "));
+        let lends_copy = inputs.iter().any(|t| !t.is_ref() && self.tr.owns_text(*t));
+        if self.ahead.is_some() && lends_copy && sig.output().is_ref() && sig.output().peel_refs().is_str() {
+            // The result may be the text of an argument that ends with the code written out here.
+            return Ok(self.checked_text("str", "\"\"", &format!("rs.own_text({made})")));
+        }
+        Ok(made)
     }
 
     /// Whether a function takes or returns an iterator, and so has no Blood form.

@@ -86,6 +86,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         for (var, name, ..) in &out.binds {
             self.vars.insert(*var, Var::Text(name.clone()));
         }
+        self.note_places(pat);
         Ok(out)
     }
 
@@ -460,10 +461,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     let local = self.fresh(name.as_str());
                     lets.push(format!("let {local} = {shown}"));
                     self.vars.insert(var.0, Var::Text(local.clone()));
+                    self.note_places(pat);
                     let back = if by_mut { given(self, &local) } else { given(self, &shown) };
                     return Ok((shown, back));
                 }
                 self.vars.insert(var.0, Var::Text(shown.clone()));
+                self.note_places(pat);
                 let back = given(self, &shown);
                 Ok((shown, back))
             }
@@ -815,6 +818,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 let shown = self.tr.ty(*t, span)?;
                 let local = self.fresh(name);
                 lines.push(format!("let {local}: {shown} = {}", self.passed(name, *t)));
+                self.same_places(name, &local);
                 self.vars.insert(*var, Var::Text(local));
             }
         }
@@ -1075,6 +1079,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 1 => {
                     let name = self.fresh(&tested.binds[0].1);
                     self.push(format!("let {name}: {shown} = {found}"));
+                    self.same_places(&tested.binds[0].1, &name);
                     self.vars.insert(tested.binds[0].0, Var::Text(name));
                 }
                 _ => {
@@ -1084,6 +1089,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         let given = if copy { format!("{whole}.{i}") } else { format!("move {whole}.{i}") };
                         let name = self.fresh(&b.1);
                         self.push(format!("let {name}: {} = {given}", types[i]));
+                        self.same_places(&b.1, &name);
                         self.vars.insert(b.0, Var::Text(name));
                     }
                 }
@@ -1173,7 +1179,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if !def.is_local() {
             return no(span, format!("converting `{from}` to `{to}`"));
         }
-        let name = self.tr.instance(def, args);
+        let name = self.tr.lone_instance(def, args, span)?;
         self.calls.insert(name.clone());
         Ok(format!("{name}({})", self.passed(text, from)))
     }
