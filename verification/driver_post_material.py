@@ -58,22 +58,23 @@ def check_locals(text, checked):
 def prepare_locals(text, checked):
     # Use the entire function, including the last short page.
     program, end, _ = text.partition("def fn_prepare : Program :=")
-    check(end and program.count("private def blocks0_") == 71, "unexpected prepare pages")
-    blocks = pages(program, 70)
-    marker = "private def blocks0_70 : Program := #[\n"
+    check(end and program.count("private def blocks0_") == 72, "unexpected prepare pages")
+    blocks = pages(program, 71)
+    marker = "private def blocks0_71 : Program := #[\n"
     check(program.count(marker) == 1, "missing final page")
     blocks.extend(program.split(marker)[1].splitlines())
-    for local, expected in [(39, [19]), (216, [109, 174, 1038])]:
+    check(len(blocks) == 1139, "unexpected prepare block count")
+    for local, expected in [(39, [19]), (216, [109, 168, 1043])]:
         writes = [i for i, row in enumerate(blocks)
                   for _ in re.finditer(rf'\.(?:assign|call) "_{local}"', row)]
         check(writes == expected, f"unexpected writes to _{local}: {writes}")
     offset = 0 if checked else 1
-    ctor = (f'.assign "_{1179-offset}" "bald_elf_driver_state::PreparedLink {{ '
-            f'lld_symbol_names: move _{1184-offset},')
-    check(blocks[816].count(ctor) == 1, "lost insertion field of PreparedLink")
+    ctor = (f'.assign "_{1188-offset}" "bald_elf_driver_state::PreparedLink {{ '
+            f'lld_symbol_names: move _{1193-offset},')
+    check(blocks[821].count(ctor) == 1, "lost insertion field of PreparedLink")
     # capture, Default, optional complete and the move into PreparedLink.
-    uses = occurrences(blocks, 134, 0, 816)
-    check(uses == [78, 80, 553, 816], f"unexpected _134 occurrences {uses}")
+    uses = occurrences(blocks, 134, 0, 821)
+    check(uses == [78, 80, 558, 821], f"unexpected _134 occurrences {uses}")
 
 
 def extra_borrow(test, text, local, page):
