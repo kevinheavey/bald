@@ -264,3 +264,37 @@ fn target_default_end_aliases_keep_section_identity_without_bss() {
         }
     }
 }
+
+/// A versioned definition can contribute two keys. Its key position is
+/// neither its symbol index nor the index of the next matching record.
+#[test]
+fn weak_imports_use_their_own_records_from_an_indirect_library() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let main = t.object(
+        "weak.s",
+        ".weak opt,data,absent\n.globl _start\n_start: call entry@PLT\n call opt@PLT\n \
+         mov data@GOTPCREL(%rip),%rax\n mov absent@GOTPCREL(%rip),%rdx\n ret\n",
+    );
+    let root = t.object("root.s", ".globl entry\nentry: jmp owned@PLT\n");
+    let mut body = String::from(".globl opt,owned,data\n.type opt,@function\nopt: ret\nowned: ret\n");
+    for i in 0..4097 {
+        body.push_str(&format!(".globl item{i}\nitem{i}: ret\n"));
+    }
+    body.push_str(".data\n.type data,@object\n.size data,8\ndata: .quad 5\n");
+    let child = t.object("child.s", &body);
+    let version = script(&t, "child.map", "V { global: *; };");
+    for hash in ["--hash-style=gnu", "--hash-style=sysv"] {
+        let library = link(&t, "child.so", &[&child], &["-shared", "-soname", "child.so", hash, &version]);
+        let parent = link(&t, "root.so", &[&root, &library], &["-shared", "-soname", "root.so"]);
+        let search = format!("-rpath-link={}", library.parent().unwrap().display());
+        let out = link(&t, "out", &[&main, &parent], &["-pie", &search, "-z", "nodynamic-undefined-weak"]);
+        let symbols = readelf_stdout(&["--dyn-syms", "-W"], &out);
+        for (name, kind) in [(" opt", "FUNC"), (" data", "OBJECT")] {
+            let line = symbols.lines().find(|line| line.ends_with(name)).unwrap();
+            assert!(line.contains(kind) && line.contains("WEAK"), "{hash}: {line}");
+        }
+        assert!(!symbols.contains("absent"), "{symbols}");
+        let deps = readelf_stdout(&["-d"], &out);
+        assert!(deps.contains("[root.so]") && !deps.contains("[child.so]"), "{deps}");
+    }
+}

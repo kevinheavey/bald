@@ -4,6 +4,31 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Read indirect ELF definitions only for weak imports (2026-12-28)
+
+[BAML's MIR linker](https://github.com/BoundaryML/baml/blob/09b3b03da55d30227b454817a710fb39b5e09331/baml_language/crates/baml_mir_linker/src/relocate.rs#L126-L254)
+shares an existing table between tasks. [Kova's binder](https://github.com/kovalang-org/kova/blob/e2e674336a2ddcc6bbbc0cb370ffc3201bc1e71d/src/link/bind.kova#L323-L384)
+starts with the imports of each object. In Bald, collecting the
+indirect providers of a few weak imports used to fill the records
+for every definition, including the ones the next step discarded.
+
+For an exact, unedited library, walk the existing names in order,
+check the length and spelling, and read the symbol index and record
+only for a match. Both a base name and its version can refer to the
+same symbol, so the position of a name in that list cannot stand
+in for a symbol index. Using the list preserves the answer even if
+the library's hash table misses a name. Keep the existing walk for
+all other libraries.
+
+Across 216 pairs of prebuilt GCC and G++ application links per
+case on x86-64 Linux, CPUs 0–5, each with a fresh output and empty
+cache, paired geometric mean GNU time fell 3.4% on qpdf, 2.0% on
+ffprobe and 1.8% on FFmpeg. Separate one-worker runs including
+their replay driver used about 3.7% fewer user instructions for
+qpdf and 1.3% fewer for both media programs. Git used essentially
+the same number of instructions. Small timing differences on other
+inputs could also reflect executable layout or host load.
+
 ## Versioned imports in shared libraries (2026-12-28)
 
 [BAML's MIR linker](https://github.com/BoundaryML/baml/blob/09b3b03da55d30227b454817a710fb39b5e09331/baml_language/crates/baml_mir_linker/src/relocate.rs#L126-L254)
