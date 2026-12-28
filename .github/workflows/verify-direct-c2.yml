@@ -1,4 +1,4 @@
-name: Check profile imports across Ninja toolsets
+name: Check full and incremental PGO symbol selection
 on:
   push:
     branches: [ci-direct-c2-profile]
@@ -10,7 +10,7 @@ jobs:
       fail-fast: false
       matrix:
         arch: [x64]
-        version: ['14.44']
+        version: ['14.29','14.44','14.52']
     runs-on: ${{ matrix.arch == 'arm64' && 'windows-11-arm' || 'windows-2025' }}
     timeout-minutes: 25
     env:
@@ -31,7 +31,64 @@ jobs:
         run: |
           rustup set default-host aarch64-pc-windows-msvc
           rustup toolchain install
-      - name: Compare individual profile import hints
+      - name: Stage and verify the exact candidate tree
+        shell: python
+        run: |
+          import base64, gzip, subprocess as sp
+          patch = gzip.decompress(base64.b64decode("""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"""))
+          sp.run(['git','apply','--cached','-'],input=patch,check=True)
+          tree=sp.check_output(['git','write-tree'],text=True).strip()
+          print('tree',tree)
+          assert tree=='db42aeadcdca63f4bd71ca9624569896bbd6f583'
+          sp.run(['git','checkout-index','-af'],check=True)
+      - name: Isolate generation controls
         shell: python
         run: |
           from pathlib import Path
@@ -40,16 +97,14 @@ jobs:
               text = p.read_text(encoding='utf8')
               assert before in text
               p.write_text(text.replace(before, after),encoding='utf8')
-          patch("bald-c2-symbols/src/lib.rs","                lists.imported.push(key);",'''                let mode = std::env::var("TEST_IMPORTS").unwrap_or_default();
-                          let n = String::from_utf8_lossy(&name);
-                          if mode=="all" {eprintln!("IMPORT {n}");}
-                          if mode.split(',').any(|name|name == n) {continue}
-                          if mode.starts_with('!') && n!=mode[1..] {continue}
-                          if mode!="none" {lists.imported.push(key);}''')
-          patch("bald-c2/src/windows/mod.rs",'phase("pe-c2-codegen");','phase("pe-c2-codegen");eprintln!("generated");')
-          patch("bald-c2/src/windows/mod.rs",'phase("pe-c2-coff");','phase("pe-c2-coff");eprintln!("serialized");')
+          
+          patch('bald-c2/src/windows/mod.rs','let lists = job.symbols.resolve(&graph.external, inputs.gc);','''let mode=std::env::var("CHECK_MODE").unwrap_or_default();
+              if mode=="gc" || mode=="all" {job.symbols.disable_gc();}
+              let mut lists = job.symbols.resolve(&graph.external, inputs.gc);
+              if mode=="noImports" || mode=="all"{lists.imported.clear();}''')
+          patch('bald-c2/src/windows/mod.rs','usize::from(graph.throwing_new)','usize::from(graph.throwing_new && mode!="noThrow" && mode!="all")')
       - run: cargo build -q --locked -p bald-pe --no-default-features
-      - name: Compare full and incremental code generation
+      - name: Compare full and incremental generation on Ninja
         shell: python
         run: |
           import os
@@ -97,30 +152,30 @@ jobs:
           exe=ninja/'ninja.exe'
           flags=[bald,'--flavor','lld-link','/nologo','/out:ninja.exe','/incremental:no','/opt:ref','/opt:icf',*inputs]
           
-          def test(opt):
-              for f in ninja.glob("ninja*.pg*"): f.unlink()
-              for f in ninja.glob("ninja*.i*"): f.unlink()
-              mode=dict(env,TEST_IMPORTS=opt)
-              tr=run(ninja,[*flags,'/ltcg','/genprofile'],mode)
-              names=[l[7:].decode() for l in tr.splitlines() if l.startswith(b'IMPORT ')]
-              verify_ninja(exe)
-              exe.unlink()
-              run(ninja,['pgomgr','/merge','ninja.pgd'],mode)
-              pgd=ninja/'ninja.pgd'
-              data=pgd.read_bytes()
-              for kind in ('/ltcg','/ltcg:incremental'):
-                  pgd.write_bytes(data)
-                  exe.unlink(missing_ok=True)
+          
+          for crt in ['/MD','/MT']:
+              if crt=='/MT':
+                  build=['/MT' if a=='/MD' else a for a in build]
+                  run(ninja,build,env)
+              for key in ['base','gc','noref','noThrow','noImports','fast','all']:
+                  cmd=[('/opt:noref' if key in ('noref','all') and a=='/opt:ref' else a) for a in flags]
+                  for f in ninja.glob("ninja*.pg*"): f.unlink()
+                  for f in ninja.glob("ninja*.i*"): f.unlink()
+                  mode=dict(env,CHECK_MODE=key)
                   try:
-                      out=run(ninja,[*flags,kind,'/useprofile'],mode)
+                      tr=run(ninja,[*cmd,'/ltcg','/fastgenprofile' if key=='fast' else '/genprofile'],mode)
                       verify_ninja(exe)
-                      print("OK",kind,opt,out[-160:],flush=True)
-                  except Exception as e:print('FAIL',kind,opt,str(e)[-345:],flush=True)
-              return names
-          names=test('all')
-          print('NAMES',names,flush=True)
-          test('none')
-          test('__std_terminate')
-          test('__std_terminate,terminate,__CxxFrameHandler3,__CxxFrameHandler4,__C_specific_handler,_purecall')
-          for name in names:
-              test('!'+name)
+                      run(ninja,['pgomgr','/merge','ninja.pgd'],mode)
+                  except Exception as e:
+                      print('TRAINFAIL',crt,key,str(e)[:160],flush=True)
+                      continue
+                  pgd=ninja/'ninja.pgd'
+                  data=pgd.read_bytes()
+                  for kind in ('/ltcg:incremental','/ltcg'):
+                      pgd.write_bytes(data)
+                      exe.unlink(missing_ok=True)
+                      try:
+                          out=run(ninja,[*cmd,kind,'/useprofile'],mode)
+                          verify_ninja(exe)
+                          print("OK",crt,key,kind,out[-160:],flush=True)
+                      except Exception as e:print('FAIL',crt,key,kind,str(e)[:365],flush=True)
