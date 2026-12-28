@@ -74,8 +74,7 @@ structure Agrees (x : Known) : Prop where
 /-- The symbol is an ordinary one, weak and undefined, or in a merged section. Looking a fragment
 up changes the state of the lookups. -/
 inductive Reads (x : Known) : L → L → Prop
-  | plain {l} (p : Plain M look l S x.rela x.type x.symbol x.offset x.value x.addend)
-      (words : S.direct_words = true → x.addend = x.rela.r_addend) : Reads x l l
+  | plain {l} (p : Plain M look l S x.rela x.type x.symbol x.offset x.value x.addend) : Reads x l l
   | absent {l} (p : Absent M look l S x.rela x.type x.symbol x.offset x.addend) (zero : x.value = 0#i64) : Reads x l l
   | merged {l l' w} (p : Merged M look l l' S x.rela x.type x.symbol x.offset w) (value : x.value = UScalar.hcast .I64 w)
       (none_ : x.addend = 0#i64)
@@ -98,9 +97,12 @@ theorem slow_special {r : bald_elf_abi.Rela} {t n : Std.U32} {k : Std.Usize} {s 
     (same : S.values.val.length = S.symbol_flags.val.length) (flag : ∃ f, S.symbol_flags.val[n.val]? = some f ∧ f &&& SPECIAL ≠ 0#u8) :
     row.Section.direct S s r = ok (false, s) := by
   obtain ⟨f, flag, special⟩ := flag
-  rcases direct_word (s := s) rec same with h | ⟨_, _, _, g, _, _, flag', free, _⟩
+  rcases direct_word (s := s) rec same with h | ⟨_, _, _, hit⟩
   · exact h
-  · rw [flag] at flag'; cases flag'; exact absurd free special
+  · have here := hit.flag
+    rw [flag] at here
+    cases here
+    exact absurd hit.free special
 
 /-- The loop stores the field of one record, if the value fits. -/
 theorem known_step (D I d : Bool) (same : S.values.val.length = S.symbol_flags.val.length) {x : Known} {l l1 : L} {s : Slice Std.U8}
@@ -111,15 +113,15 @@ theorem known_step (D I d : Bool) (same : S.values.val.length = S.symbol_flags.v
   have room := a.room
   have old := number_small s.val x.offset.val x.rule.width room
   cases reads with
-  | plain p words =>
-    obtain ⟨u, is, way⟩ := field_step D I d p same words x.meaning x.address _ a.rule (a.finds s) a.place holds old big room
+  | plain p =>
+    obtain ⟨u, is, way⟩ := field_step D I d p same x.meaning x.address _ a.rule (a.finds s) a.place holds old big room
     exact ⟨u, is, way.imp_left (⟨·, rfl⟩)⟩
   | absent p zero =>
     have finds := a.finds s
     have place := a.place
     rw [zero] at finds place
-    obtain ⟨u, is, slow, way⟩ := absent_step D I d p same x.meaning x.address _ a.rule finds place holds old big room
-    exact ⟨u, is, .inr ⟨slow, way⟩⟩
+    obtain ⟨u, is, way⟩ := absent_step D I d p same x.meaning x.address _ a.rule finds place holds old big room
+    exact ⟨u, is, way.imp_left (⟨·, rfl⟩)⟩
   | @merged _ w p value none_ flag =>
     have finds := a.finds s
     have place := a.place

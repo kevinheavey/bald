@@ -43,13 +43,10 @@ theorem row_deferred (D I d : Bool) (same : S.values.val.length = S.symbol_flags
     row.Section.direct S s r = ok (false, s) ∧ ∃ e, row.Section.row M D I look S l d s r = ok (.Err e, l, d, s) := by
   obtain ⟨f, flag, set_⟩ := p.flag
   constructor
-  · rcases direct_word (s := s) p.toRecord same with h | ⟨_, _, _, g, _, _, here, free, _⟩
-    · exact h
-    · rw [flag] at here
-      cases here
-      exact absurd (ordinary free (by simp [SPECIAL, bald_input_types.symbol_flags.MERGE, bald_input_types.symbol_flags.DISCARDED,
-        bald_input_types.symbol_flags.TLS, bald_input_types.symbol_flags.DEFERRED, bald_input_types.symbol_flags.UNBOUND_IMPORT,
-        bald_input_types.symbol_flags.RECOVER_DISCARDED])) set_
+  · refine slow_special p.toRecord same ⟨f, flag, fun free => set_ ?_⟩
+    exact ordinary free (by simp [SPECIAL, bald_input_types.symbol_flags.MERGE, bald_input_types.symbol_flags.DISCARDED,
+      bald_input_types.symbol_flags.TLS, bald_input_types.symbol_flags.DEFERRED, bald_input_types.symbol_flags.UNBOUND_IMPORT,
+      bald_input_types.symbol_flags.RECOVER_DISCARDED])
   · obtain ⟨e, value⟩ := value_deferred (M := M) p.count flag set_
     refine ⟨e, row_kept D I d p.unedited ?_⟩
     have x : ¬ k > Slice.len s := by simp [UScalar.lt_equiv]; omega

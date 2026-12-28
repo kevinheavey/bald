@@ -143,12 +143,12 @@ theorem static_known {S : Section (σ := σ)} {look : Lookups L} {l : L} {n : St
   refine ⟨⟨is, fun s => fixed_finds s _ m fixed at_ branch (by rw [thread]; exact Is.unsigned _) code, place, room⟩, ?_⟩
   refine .plain { rec with
     kind := ?_, count := inside, live := .inl settled.live, own := p.own, value := ⟨w, w, ?_, p.nonzero, ?_, rfl⟩, nonzero := value,
-    addend := ?_, unedited := .inr ⟨.inl settled.kept, .inl settled.flip⟩ } fun _ => rfl
+    addend := ?_, unedited := .inr ⟨.inl settled.kept, .inl settled.flip⟩ }
   · rintro rfl; simp [plainCodes, bald_elf_types.R_X86_64_NONE] at code
   · cases M <;> simp only [bald_output_apply_merge.symbol_value, bald_input_types.SymbolId.index, a, b, c, e, lift, uncurry,
       bald_input_types.SymbolValue.get, bind_ok, bind_tc_ok, ite_true, ite_false, Bool.false_eq_true]
   · simp only [row.Section.tls_offset, settled.tls, ite_false, Bool.false_eq_true, bind_ok, bind_tc_ok]
-  · simp only [row.Section.moved_addend, settled.whole, bind_ok, bind_tc_ok, ite_true]
+  · simp only [row.Section.moved_addend, settled.whole, bind_ok, bind_tc_ok, ite_true, ite_self]
 
 #print axioms static_known
 

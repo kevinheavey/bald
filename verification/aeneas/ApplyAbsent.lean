@@ -41,8 +41,9 @@ theorem row_quiet (D I d : Bool) (q : Quiet S r s.val.length) :
   constructor
   · have h : (bald_elf_types.R_X86_64_NONE != bald_elf_types.R_X86_64_64) = true := by
       simp [bald_elf_types.R_X86_64_NONE, bald_elf_types.R_X86_64_64]
+    have narrow : (bald_elf_types.R_X86_64_NONE != bald_elf_types.R_X86_64_32) = true := by decide +kernel
     by_cases on_ : S.direct_words = true
-    · simp only [row.Section.direct, on_, q.type, h, ite_true, bind_ok]
+    · simp only [row.Section.direct, on_, q.type, h, narrow, ite_true, bind_ok]
     · simp only [row.Section.direct, on_, ite_false, Bool.false_eq_true]
   · refine row_kept D I d q.unedited ?_
     have x : ¬ core.num.Usize.wrapping_sub (UScalar.cast .Usize r.r_offset) S.base > Slice.len s := by
@@ -77,6 +78,12 @@ theorem general_absent (D I d : Bool) (p : Absent M look l S r t n k a) (room : 
     bald_input_types.SymbolId.index, y, dead, uncurry, core.result.Result.Insts.CoreOpsTry.branch, p.own, p.value, p.addend, none_, put,
     bne_self_eq_false, bind_ok, bind_tc_ok, ite_true, ite_false, Bool.false_eq_true]
 
+theorem Absent.address (p : Absent M look l S r t n k a) : DirectAddress S n 0#i64 := by
+  intro f w flag free read
+  have e := ordinary_value M flag free read p.value
+  rw [← e]
+  rfl
+
 /-- A field of such a symbol, with the reference's value for address zero. -/
 theorem absent_step (D I d : Bool) (p : Absent M look l S r t n k a) (same : S.values.val.length = S.symbol_flags.val.length)
     (m : SystemLink.Meaning) (field old : Nat) {rule : SystemLink.Rule}
@@ -84,13 +91,12 @@ theorem absent_step (D I d : Bool) (p : Absent M look l S r t n k a) (same : S.v
     (place : At (input S r t n k 0#i64 a).place field)
     (holds : rule.holds (SystemLink.reduce rule.fit (rule.value.compute m a.val field)) = true)
     (small : old < 2 ^ (8 * rule.width)) (big : Roomy s) (room : k.val + rule.width ≤ s.val.length) :
-    ∃ u : Slice Std.U8, u.val = s.val.setSlice! k.val (stored rule m a.val field old) ∧ row.Section.direct S s r = ok (false, s) ∧
-      row.Section.row M D I look S l d s r = ok (.Ok false, l, d, u) := by
+    ∃ u : Slice Std.U8, u.val = s.val.setSlice! k.val (stored rule m a.val field old) ∧ (row.Section.direct S s r = ok (true, u) ∨
+      row.Section.direct S s r = ok (false, s) ∧ row.Section.row M D I look S l d s r = ok (.Ok false, l, d, u)) := by
   obtain ⟨u, put, is⟩ := store_written M I p.toRecord m field old known finds place holds small big room
-  refine ⟨u, is, ?_, row_kept D I d p.unedited (general_absent D I d p (by omega) put)⟩
-  rcases direct_word (s := s) p.toRecord same with h | ⟨_, _, _, _, w, _, flag, free, read, some_, _⟩
-  · exact h
-  · exact absurd (ordinary_value M flag free read p.value).symm some_
+  rcases direct_field (s := s) p.toRecord same p.address p.addend with h | ⟨u', run, direct⟩
+  · exact ⟨u, is, .inr ⟨h, row_kept D I d p.unedited (general_absent D I d p (by omega) put)⟩⟩
+  · exact ⟨u', (direct.agrees m field old known finds small).1, .inl run⟩
 
 #print axioms row_quiet
 #print axioms absent_step

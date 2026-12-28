@@ -130,9 +130,10 @@ theorem transfer (M D I d : Bool) (s : Slice Std.U8)
   have small : old < 2^(8*4) := Apply.number_small s.val k.val 4 room
   obtain ⟨u, bytes, way⟩ := Apply.known_step D I d settled.guard agree reads holds big
   have slow : row.Section.direct S s r = ok (false,s) := by
-    rcases Apply.direct_word (s := s) rec_ settled.guard with h | ⟨_, bad, _⟩
+    rcases Apply.direct_word (s := s) rec_ settled.guard with h | ⟨_, _, _, hit⟩
     · exact h
-    · simp [bald_elf_types.R_X86_64_64] at bad
+    · have bad := hit.field
+      simp [Apply.AbsoluteField, bald_elf_types.R_X86_64_64, bald_elf_types.R_X86_64_32] at bad
   have run := (way.resolve_left (fun h => by
     have bad : row.Section.direct S s r = ok (true,u) := h.1
     simp [slow] at bad)).2

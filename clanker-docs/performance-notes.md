@@ -4,6 +4,54 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Absolute fields in unallocated x86-64 sections (2026-12-28)
+
+[Lingua](https://github.com/autobutler-org/lingua/blob/e79aa72e2b7032e7924f832056535f0a5bee6cf8/src/build/link/mod.rs#L93-L135)
+looks up a target and patches a known field with a range check. Its
+x86-64 example uses a PC-relative displacement. Bald's opportunity was
+absolute fields in debug sections. A GCC 13 SQLite object built with
+`-O2 -g` has 88,498 unsigned 32-bit and 70,024 absolute 64-bit relocations.
+A reference to a local debug section often has symbol value zero and
+carries the entire offset in the addend.
+
+Use the prepared loop even below 65,536 merge fragments. For untouched
+non-allocated sections, write ordinary `R_X86_64_32` and `R_X86_64_64`
+fields from the resolved value and addend. Require a defined local for a
+zero value. Check the full sum before narrowing. Leave overflow, short
+tails, special flags, edits and possible tombstones to the general path.
+The Lean proof checks the stored bytes and the reference range rule for
+both widths. It also checks that a successful direct write at symbol
+value zero has a local definition. Tests distinguish a defined zero from
+an undefined local in both drivers.
+
+On a Ryzen 9 7950X3D running Linux x86-64, GCC commands linked prebuilt
+objects using `-fuse-ld=bfd` or `-fuse-ld=lld` with Bald selected via
+`-B`. Each command got a fresh output and empty private cache, with
+automatic worker selection. Medians in milliseconds include compiler
+driver startup. Changes are paired geometric means over 120 GNU and
+160 LLD pairs, balanced for execution order. Each program ran and the
+two builds emitted identical files.
+
+| Program | GNU ms | Change | LLD ms | Change |
+| --- | ---: | ---: | ---: | ---: |
+| C++ hello world | 7.37 → 7.39 | 0.0% | 5.68 → 5.70 | +0.3% |
+| SQLite | 10.66 → 10.55 | −0.9% | 9.21 → 9.06 | −1.9% |
+| C++ regex | 9.95 → 9.82 | −1.1% | 7.99 → 7.65 | −4.4% |
+| C++ regex, static libstdc++ and libgcc | 9.97 → 9.83 | −1.2% | 8.83 → 8.48 | −4.1% |
+| C++ regex, fully static | 12.87 → 12.72 | −1.2% | 11.02 → 10.67 | −3.3% |
+| Rust word count | 12.26 → 12.20 | −0.6% | 10.42 → 10.31 | −1.2% |
+
+Input order changes how much of the saving reaches the end of a link.
+In a separate 144-pair run of Bald alone, putting the large SQLite
+object first saved 6.3% with the LLD driver. Reversing just the two
+objects saved 3.0%. The corresponding GNU figures were 3.1% and 1.3%.
+With one worker, the LLD writer phase took 12.2% less time for SQLite
+and 16.6% less for regex. Lowering the threshold for splitting sections
+over more workers also reduced some wall times but cost extra CPU, so
+the thresholds stayed unchanged. Clang's SQLite object, the build
+without debug info and large Bevy and ClickHouse links showed no
+repeatable improvement.
+
 ## Fewer names to track in GNU library groups (2026-12-28)
 
 [Rat's linker](https://github.com/hexratcc/rat/blob/b4b02f2eac1beb450b819d7d7db77df91bde5c8b/src/linker/linker.cpp#L156-L221)
@@ -60,6 +108,13 @@ The regex links with static libraries bypass this catalog. The two
 release builds matched on 48,000 generated GNU group commands and 64,000
 other generated commands covering library order, versions, exports,
 section GC and ICF.
+
+A repeat with the filesystem at 82% usage, down from 99%, gave similar
+results over another 120 pairs. Standalone link time fell 3.9% for C
+hello world, 8.1% for C++ hello world, 2.7% for SQLite, 6.0% for C++
+regex and 11.7% for ICU. The corresponding compiler commands saved
+3.3%, 7.2%, 2.1%, 4.7% and 9.5%. The fully static regex command and
+the large program controls were within measurement uncertainty.
 
 ## Ruling out library names in their destination shard (2026-12-28)
 

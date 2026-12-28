@@ -54,29 +54,58 @@ impl<'link> Section<'_, 'link> {
         }
     }
 
-    /// Write a word against an ordinary symbol. False when it needs the
-    /// general path.
+    /// Apply an absolute debug field directly or leave it to the general
+    /// path, including any diagnostics for a missing symbol or overflow.
     #[cfg_attr(not(debug_assertions), inline(always))]
     pub(crate) fn direct(&self, dst: &mut [u8], rela: Rela) -> bool {
-        if !self.direct_words || rela.rtype() != R_X86_64_64 {
+        if !self.direct_words {
+            return false;
+        }
+        let rtype = rela.rtype();
+        if rtype != R_X86_64_64 && rtype != R_X86_64_32 {
             return false;
         }
         let off = (rela.r_offset as usize).wrapping_sub(self.base);
+        // One bounds check covers both widths. A narrow field at the end
+        // of a share can still be written by the general path.
         if !fits(dst, off, 8) {
             return false;
         }
-        // Only a MERGE symbol can enter the job's symbol cache, and SPECIAL
-        // has that flag.
         let symbol = rela.sym() as usize;
-        let value = match self.symbol_flags.get(symbol) {
-            Some(&flags) if flags & SPECIAL == 0 => self.values[symbol].resolved_value(),
-            _ => 0,
+        let Some(&flags) = self.symbol_flags.get(symbol) else {
+            return false;
         };
-        if value == 0 {
+        // SPECIAL includes merged, discarded, TLS and deferred symbols.
+        if flags & SPECIAL != 0 {
             return false;
         }
-        write64_at_off(dst, off, (value as i64).wrapping_add(rela.r_addend) as u64);
+        let value = self.values[symbol].resolved_value();
+        if value == 0 && !self.local_definition(symbol) {
+            return false;
+        }
+        let word = (value as i64).wrapping_add(rela.r_addend);
+        if rtype == R_X86_64_32 {
+            if word as u64 > u32::MAX as u64 {
+                return false;
+            }
+            write32_at_off(dst, off, word as u32);
+        } else {
+            write64_at_off(dst, off, word as u64);
+        }
         true
+    }
+
+    /// The start of a debug section often has address zero. An undefined
+    /// local can also have value zero, but LLD can give it a tombstone.
+    #[inline(always)]
+    fn local_definition(&self, symbol: usize) -> bool {
+        if symbol >= self.obj.first_global {
+            return false;
+        }
+        match self.obj.symbols.get(symbol) {
+            Some(sym) => !sym.is_undef(),
+            None => false,
+        }
     }
 
     /// What became of a relocation at or after the section's first edit.
@@ -202,7 +231,10 @@ impl<'link> Section<'_, 'link> {
     /// The addend, which follows the bytes that a section symbol's target lost.
     #[cfg_attr(not(debug_assertions), inline(always))]
     fn moved_addend(&self, rela: Rela, off: usize, symbol: SymbolId) -> i64 {
-        if self.layout.deletions.is_empty() || self.obj.symbols[symbol.index()].sym_type() != STT_SECTION {
+        if self.direct_words
+            || self.layout.deletions.is_empty()
+            || self.obj.symbols[symbol.index()].sym_type() != STT_SECTION
+        {
             return rela.r_addend;
         }
         let Some(section) = self.obj.sym_real_section(symbol.index()) else {
