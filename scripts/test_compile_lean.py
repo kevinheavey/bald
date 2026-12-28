@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
-from threading import Barrier, Event
+from threading import Barrier, Event, Lock
 import unittest
 from unittest.mock import Mock, patch
 
@@ -191,7 +191,8 @@ class CompileLean(unittest.TestCase):
                 self.run_command(args, check)
 
         self.symbols = "0000 T _main"
-        with patch.object(lean, "WORKERS", 2), patch.object(lean.subprocess, "run", run):
+        with (patch.object(lean, "WORKERS", 2), patch.object(lean, "memory_budget", return_value=8192),
+              patch.object(lean.subprocess, "run", run)):
             lean.build([], ["Main", "Other", "Main", "Other"], True)
         self.assertEqual(self.calls.count("Other"), 1)
         self.assertEqual(self.calls.count("Main"), 1)
@@ -269,6 +270,84 @@ class CompileLean(unittest.TestCase):
         self.assertEqual(self.calls[-2:], ["Leaf.olean", "Main.olean"])
         self.assertFalse(Path("modules").exists())
 
+    def test_memory_budget(self):
+        info = Path("meminfo")
+        group = Path("cgroup")
+        group.mkdir()
+
+        def budget(limit=8192):
+            return lean.memory_budget(limit, info, group)
+
+        self.assertEqual(budget(), 8192)
+        info.write_text("MemAvailable: 4194304 kB\n")
+        self.assertEqual(budget(), 4096)
+        (group / "memory.max").write_text(str(4096 << 20))
+        (group / "memory.high").write_text(str(3072 << 20))
+        (group / "memory.current").write_text(str(2048 << 20))
+        (group / "memory.stat").write_text(f"anon 0\ninactive_file {512 << 20}\n")
+        self.assertEqual(budget(), 1536)
+        self.assertEqual(budget(1024), 1024)
+        (group / "memory.high").write_text("max")
+        self.assertEqual(budget(), 2560)
+        (group / "memory.max").write_text("max")
+        self.assertEqual(budget(), 4096)
+
+    def test_pressure_backfill_and_progress(self):
+        Path("Base.lean").write_text("import Lean")
+        Path("Other.lean").write_text("import Left")
+        Path("Light.lean").write_text("")
+        Path("out").mkdir()
+        os.environ["LEAN_PATH"] = "out"
+        pair = Barrier(2, timeout=5)
+        exclusive = Lock()
+        started = []
+
+        def record(name, *args):
+            started.append(name)
+            if name == "Light":
+                pair.wait()
+            elif name in ("Heavy", "Other"):
+                self.assertTrue(exclusive.acquire(blocking=False))
+                if name == "Heavy":
+                    pair.wait()
+                exclusive.release()
+
+        # First allow only one job, then either large branch with Light.
+        # The final branch must run even if headroom vanishes again.
+        Path("Heavy.lean").write_text("import Left\n--" + "x" * 8192)
+        # Heavy and Other inherit the Lean library through Left.
+        budgets = iter([0, 0, 2 * lean.LEAN_BASE_MIB + lean.LEAN_LIBRARY_MIB + 2])
+        with (patch.object(lean, "WORKERS", 3),
+              patch.object(lean, "memory_budget", lambda limit: next(budgets, 0)),
+              patch.object(lean, "compile_module", record),
+              patch.dict(os.environ, BALD_LEAN_MODULES="")):
+            lean.build(["Light", "Other", "Heavy"], [], True)
+        self.assertEqual(started[:2], ["Base", "Left"])
+        self.assertCountEqual(started[2:4], ["Heavy", "Light"])
+        self.assertEqual(started[4:], ["Other"])
+
+    def test_room_for_full_pool(self):
+        jobs = ["Base", "A", "B", "C"]
+        for name in jobs:
+            Path(f"{name}.lean").write_text("")
+        os.environ["LEAN_PATH"] = "out"
+        pool = Barrier(4, timeout=5)
+        with (patch.object(lean, "WORKERS", 4),
+              patch.object(lean, "memory_budget", return_value=16384),
+              patch.object(lean, "compile_module", lambda *args: pool.wait()),
+              patch.dict(os.environ, BALD_LEAN_MODULES="")):
+            lean.build(jobs, [])
+
+    def test_pressure_failure_stops_dispatch(self):
+        Path("Leaf.lean").write_text("")
+        with (patch.dict(os.environ, BALD_LEAN_MEMORY_MIB="1", LEAN_PATH="out", BALD_LEAN_MODULES=""),
+              patch.object(lean, "WORKERS", 2),
+              patch.object(lean, "compile_module", side_effect=RuntimeError("failed")) as command):
+            with self.assertRaisesRegex(RuntimeError, "failed"):
+                lean.build(["Main", "Leaf"], [], True)
+        command.assert_called_once()
+        self.assertEqual(command.call_args.args[0], "Base")
+
     def test_large_descendant_gets_a_head_start(self):
         Path("Start.lean").write_text("def a := 1")
         Path("Large.lean").write_text("import Start\n--" + "x" * 32000)
@@ -293,7 +372,7 @@ class CompileLean(unittest.TestCase):
                 raise subprocess.CalledProcessError(1, args)
             self.run_command(args, check)
 
-        with patch.object(lean, "WORKERS", 2):
+        with patch.object(lean, "WORKERS", 2), patch.object(lean, "memory_budget", return_value=8192):
             with patch.object(lean, "NICE", "nice"), patch.object(lean.subprocess, "run", fail_background):
                 with self.assertRaises(subprocess.CalledProcessError):
                     lean.build(["Main", "Leaf"], [], True)
