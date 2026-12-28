@@ -13,7 +13,12 @@ variable {c : Case} {x : Inputs} {ch : Choosing} {es : List SystemLink.Entered}
 omit [Tag] in
 theorem layout_purposes : ∀ pie : Bool, (∀ p ∈ purposes, vain pie p.1 = false → ((reserved pie).map (·.1)).contains p.1 = true) ∧
     ∀ m ∈ (reserved pie).map (·.1), ["__GNU_EH_FRAME_HDR","__rel_iplt_start","__rel_iplt_end","__tdata_start"].contains m = true ∨ vain pie m = false ∧ (purposes.find? (ascii ·.1 == ascii m)).isSome = true := by
-  decide
+  -- Compare the linker names directly, converting to character lists only in the specification.
+  have lookup (m : String) : (purposes.find? (ascii ·.1 == ascii m)).isSome = true ↔ (purposes.find? (·.1 == m)).isSome = true := by
+    simp only [List.find?_isSome,beq_iff_eq]
+    exact exists_congr fun _ => and_congr_right fun _ => ⟨ascii_inj,congrArg ascii⟩
+  simp only [lookup]
+  decide +kernel
 
 omit [Tag] in
 theorem not_start (s : String) : (ascii "__start_").isPrefixOf (ascii ("__stop_"++s)) = false := by

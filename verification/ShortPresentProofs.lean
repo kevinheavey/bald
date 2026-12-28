@@ -23,11 +23,11 @@ theorem constant_place (ad : Addressed x l c common) {g n i a : Nat} (own : comm
     obtain ⟨⟨⟨size,pos⟩,first_⟩,ok⟩ := ok
     obtain ⟨lt,_,next⟩ := equal_place ad own merges ok
     have here := ad.there _ own merges (i-1) lt (a-1) ok
-    have at_ := next (by omega)
-    have omits := here.2.2 (by omega)
-    rw [show i-1+1 = i by omega] at at_ omits
-    dsimp only at at_ omits
-    exact ⟨by omega,here.1,omits⟩
+    have last := Nat.sub_add_cancel pos
+    have at_ := next (last.trans size)
+    have omits := here.2.2 (last.trans size)
+    rw [last] at at_ omits
+    exact ⟨at_.trans (Nat.sub_add_cancel first_),here.1,omits⟩
 
 /-- What the row of a definition says about its address. `own` has the second address of an indirect function, if the file gives it one. -/
 theorem exposes_constant {k : Key} {a : Nat} (lt : a < 2^64) (direct : c.indirect k = false) {g n off : Nat} (place : c.place k = .inside g n off)
@@ -80,7 +80,7 @@ theorem exported_place (ad : Addressed x l c common) {k : Key} {r : NameRow} (le
     by_cases tls : (origin_ c (g',n)).tls = true
     · rw [ite_eq_left (show (c.link.source.files[g']!.sections[n]!).tls = true from tls)] at leads
       obtain ⟨u,mem,home⟩ := leads
-      obtain ⟨at_,kept,here⟩ := whole home (flat _ tls).1
+      obtain ⟨at_,kept,here⟩ := whole home (flat (g',n) tls).1
       exact ⟨⟨kept,here⟩,.inl ⟨⟨g',n,off,rfl,tls⟩,by rw [← block u mem]; exact at_⟩⟩
     · rw [ite_eq_right (show ¬(c.link.source.files[g']!.sections[n]!).tls = true from tls)] at leads
       have no : ¬Threaded c (.inside g' n off) := by
@@ -97,7 +97,8 @@ theorem exported_place (ad : Addressed x l c common) {k : Key} {r : NameRow} (le
     rw [ite_eq_right (by simp [direct])] at leads
     obtain ⟨apart,storage⟩ := ad.storage _ _ own
     have no : ¬Threaded c (.common name) := by rintro ⟨_,_,_,e,_⟩; cases e
-    have plain : ¬(c.link.source.files[g']!.sections[n]!).tls = true := fun yes => by rw [(flat _ yes).2] at own; cases own
+    have plain : ¬(c.link.source.files[g']!.sections[n]!).tls = true := fun yes =>
+      nomatch own.symm.trans (flat (g',n) yes).2
     rw [ite_eq_right plain,ite_eq_right (by simp only [direct,Bool.false_eq_true,or_false,Bool.not_eq_true]; exact apart)] at leads
     obtain ⟨base,at_,value⟩ := Option.map_eq_some_iff.mp leads
     have here := ad.here _ _ at_
