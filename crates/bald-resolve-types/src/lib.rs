@@ -563,9 +563,7 @@ pub struct Resolution<'link> {
     pub file_globals: Vec<&'link mut [GlobalId]>,
     /// Every global by name (see `NameIndex`).
     pub shards: NameIndex<'link>,
-    /// Indices of `__start_`/`__stop_` encapsulation globals that resolved
-    /// to LinkerDefined, recorded at assignment so gc-sections reads a
-    /// short list for roots and collected-marker diagnostics.
+    /// Linker-defined `__start_`/`__stop_` indices recorded at assignment for GC roots and diagnostics.
     pub start_stop_defined: Vec<GlobalId>,
     /// mold's `--start-stop` markers whose suffix is not their section's
     /// name: `(suffix, output section name)`. Empty without the option.
@@ -703,7 +701,9 @@ impl<'link> Resolution<'link> {
 
     /// Like `lookup_idx`, with a length filter shared by an entire batch of library names.
     pub fn batch_lookup(&self) -> impl Fn(&[u8]) -> Option<GlobalId> + '_ {
-        self.shards.filter_lengths(|name| self.lookup_idx(name))
+        self.shards.filter_by_shard(name_hash, shard_of_hash, |hash, name| {
+            self.lookup_hashed(hash, name_confirm(self.name_hash_keys, name), name.len())
+        })
     }
     /// `lookup_idx` with the route and keyed identity computed under `name_hash_keys`, as in `GsymMeta`.
     #[inline]
