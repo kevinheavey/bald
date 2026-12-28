@@ -246,3 +246,36 @@ fn ends_of_slices() {
     assert_eq!(bytes.split_first_chunk::<3>(), Some((&[1, 2, 3], &[][..])));
     assert_eq!((bytes.split_first_chunk::<4>(), bytes.last_chunk::<0>()), (None, Some(&[])));
 }
+fn halves(bytes: &[u8]) -> (usize, u8, usize) {
+    let groups = bytes.as_chunks::<2>().0;
+    let whole = &bytes[..groups.as_flattened().len()];
+    (bytes.as_chunks::<4>().0.len(), whole.as_chunks::<2>().0[1][0], bytes.as_chunks::<4>().1.len())
+}
+#[test]
+fn halves_of_chunks() {
+    assert_eq!(halves(&[1, 2, 3, 4, 5]), (1, 3, 1));
+    assert_eq!(halves(&[0; 4]), (1, 0, 0));
+}
+#[test]
+fn loops_over_options() {
+    let mut found = Vec::new();
+    'outer: for n in 0..5 {
+        for x in [n].first().copied() {
+            if x == 1 {
+                continue;
+            }
+            for y in 0..4 {
+                if y == 2 {
+                    continue;
+                }
+                if x == 3 && y == 1 {
+                    continue 'outer;
+                }
+                found.push(x * 10 + y);
+            }
+            found.push(100 + x);
+        }
+        found.push(200 + n);
+    }
+    assert_eq!(found, [0, 1, 3, 100, 200, 201, 20, 21, 23, 102, 202, 30, 40, 41, 43, 104, 204]);
+}

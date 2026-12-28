@@ -183,7 +183,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     }
 
     /// The call and `N` of `x.as_chunks::<N>().0`.
-    fn chunk_groups(&self, e: ExprId) -> Option<(ExprId, u64)> {
+    pub fn chunk_groups(&self, e: ExprId) -> Option<(ExprId, u64)> {
         let mut e = self.peel(e);
         while let ExprKind::Borrow { arg, .. } | ExprKind::Deref { arg } = &self.thir[e].kind {
             e = self.peel(*arg);
@@ -1705,16 +1705,8 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     };
                     cx.push(format!("let .Some({name}) = {value} else {{ break }}"));
                     cx.heads(&pipe, done, span)?;
-                    let (lines, ()) = cx.buffer(|cx| {
-                        let (item, _) = cx.through(&pipe, name, t, skip, done, hint, span)?;
-                        body(cx, item)
-                    })?;
-                    for line in lines {
-                        if line.lines().any(|l| l.contains("continue")) {
-                            return no(span, "`continue` in a loop over an `Option`");
-                        }
-                        cx.push(line);
-                    }
+                    let (item, _) = cx.through(&pipe, name, t, skip, done, hint, span)?;
+                    body(cx, item)?;
                     cx.push("break");
                     Ok(())
                 })?;

@@ -966,11 +966,29 @@ impl<'tcx> Cx<'_, 'tcx> {
         Ok(())
     }
 
+    /// A half of what `as_chunks` gives.
+    pub fn chunk_part(&mut self, call: ExprId, half: usize, span: Span) -> R<String> {
+        let (slice, size) = self.chunk_call(call).unwrap();
+        if is_mut(self.et(slice)) {
+            return no(span, "the parts of `as_chunks_mut`");
+        }
+        if half == 0 {
+            let pipe = self.chunks(slice, size, span)?;
+            return self.gather_chunks(pipe, span);
+        }
+        let base = self.steady(slice)?;
+        Ok(format!("{base}[{base}.len() - {base}.len() % {size}..{base}.len()]"))
+    }
+
     /// The groups of `as_chunks` as a slice.
     pub fn gather_chunks(&mut self, pipe: Pipe<'tcx>, span: Span) -> R<String> {
         let (Src::Pieces { .. }, [Stage::Array(..)], false) = (&pipe.src, &pipe.stages[..], pipe.live) else {
             return no(span, "an iterator as a value");
         };
+        if self.output().is_some_and(|t| t.is_ref() || self.tr.holds_view(t)) {
+            // The groups are copies, which no view may leave with.
+            return no(span, "the groups of `as_chunks` where they could be returned");
+        }
         let group = self.tr.ty(pipe.item, span)?;
         let list = self.temp("groups", &format!("Vec<{group}>"), "[]");
         self.each(pipe, Vec::new(), None, "group", span, &mut |cx, x| {

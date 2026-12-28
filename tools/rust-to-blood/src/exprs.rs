@@ -1009,6 +1009,13 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             _ => None,
         };
         if let Some((_, _, var)) = binding {
+            if let Some((slice, size)) = self.chunk_groups(init)
+                && self.et(slice).ref_mutability() != Some(ty::Mutability::Mut)
+            {
+                let pipe = self.chunks(slice, size, span)?;
+                self.vars.insert(var, Var::Pipe(pipe));
+                return Ok(());
+            }
             if self.tr.is_iterator(t) {
                 let mut pipe = self.pipeline(init)?;
                 self.keep_pipe(&mut pipe, self.is_mutable(var))?;
@@ -2194,6 +2201,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     ExprKind::Borrow { arg, .. } => self.place_(*arg),
                     _ => self.place_(inner),
                 }
+            }
+            ExprKind::Field { lhs, name, .. } if self.chunk_call(*lhs).is_some() => {
+                self.chunk_part(*lhs, name.as_usize(), span)
             }
             ExprKind::Field { lhs, name, .. }
                 if matches!(self.et(*lhs).kind(), ty::Tuple(_)) && !self.is_overloaded_place(*lhs) =>
