@@ -31,7 +31,7 @@ pub fn hash(bytes: &[u8]) -> Option<u128> {
 /// it is.
 pub fn hash_named(member: &[u8], name: usize) -> Option<u128> {
     let (name, bytes) = member.split_at_checked(name)?;
-    let u32_at = |at: usize| Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?));
+    let u32_at = |at| bald_binary_read::read_u32_le(bytes, at);
     if u32_at(0)? != MH_MAGIC_64 || u32_at(12)? != MH_OBJECT {
         return None;
     }
@@ -55,8 +55,7 @@ pub fn hash_named(member: &[u8], name: usize) -> Option<u128> {
                 if trimmed(&bytes[section + 16..section + 32]) != b"__DWARF" {
                     continue;
                 }
-                let length =
-                    usize::try_from(u64::from_le_bytes(bytes[section + 40..section + 48].try_into().ok()?)).ok()?;
+                let length = usize::try_from(bald_binary_read::read_u64_le(bytes, section + 40)?).ok()?;
                 let offset = usize::try_from(u32_at(section + 48)?).ok()?;
                 let kind = u32_at(section + 64)? & SECTION_TYPE;
                 let (start, stop) = if ZEROFILL.contains(&kind) || length == 0 {

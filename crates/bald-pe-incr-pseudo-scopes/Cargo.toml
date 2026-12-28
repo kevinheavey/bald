@@ -8,6 +8,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-binary-read.workspace = true
 twox-hash = { workspace = true, features = ["xxhash3_128", "std"] }
 
 [lints]

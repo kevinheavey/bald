@@ -8,5 +8,8 @@ version = "3.0.0"
 edition.workspace = true
 rust-version.workspace = true
 
+[dependencies]
+bald-binary-read.workspace = true
+
 [lints]
 workspace = true

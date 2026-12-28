@@ -1,12 +1,9 @@
 use anyhow::{Context, Result, ensure};
+use bald_binary_read::read_u32_le as word;
 use bald_ctf_types::Limits;
 
 pub const MAGIC: &[u8; 8] = b"BCTFRELB";
 pub const MAX_PLAN: usize = 64 << 20;
-
-pub fn word(data: &[u8], at: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(data.get(at..at.checked_add(4)?)?.try_into().ok()?))
-}
 
 pub fn strings(data: &[u8]) -> Option<(usize, &[u8])> {
     // GNU CTF_VERSION_3 has wire version 4. Compressed or dynamic strings

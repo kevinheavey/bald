@@ -515,8 +515,8 @@ impl<'link> MachoObject<'link> {
         let section = InputSectionId::from_macho_ordinal(r.symbolnum())?;
         let at = usize::try_from(r.r_address).ok()?;
         let address = match r.field_width() {
-            8 => u64::from_le_bytes(bytes.get(at..at.checked_add(8)?)?.try_into().ok()?),
-            4 => u64::from(u32::from_le_bytes(bytes.get(at..at.checked_add(4)?)?.try_into().ok()?)),
+            8 => bald_binary_read::read_u64_le(bytes, at)?,
+            4 => u64::from(bald_binary_read::read_u32_le(bytes, at)?),
             _ => return None,
         };
         lookup(section, address)

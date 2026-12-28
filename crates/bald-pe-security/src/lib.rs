@@ -638,8 +638,7 @@ pub fn load_config(
         "_load_config_used section chunk is too small or uninitialized"
     );
     let offset = usize::try_from(section.file_off + def.rva - section.rva)?;
-    let size =
-        u32::from_le_bytes(file.get(offset..offset + 4).context("truncated load configuration")?.try_into().unwrap());
+    let size = bald_binary_read::read_u32_le(file, offset).context("truncated load configuration")?;
     ensure!(u64::from(size) <= section.size - (def.rva - section.rva), "load configuration extends past its section");
     // As lld-link: the structure must also fit the input section holding it,
     // or the loader would read whatever the layout put after it.

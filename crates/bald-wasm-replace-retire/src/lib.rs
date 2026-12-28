@@ -31,7 +31,7 @@ pub fn retire(section: &str, bytes: &[u8]) -> Result<Option<Vec<u8>>, String> {
     let mut out = bytes.to_vec();
     let mut at = 0;
     while at < out.len() {
-        let len = u32::from_le_bytes(out.get(at..at + 4).ok_or_else(bad)?.try_into().map_err(|_| bad())?);
+        let len = bald_binary_read::read_u32_le(&out, at).ok_or_else(bad)?;
         // 64-bit DWARF is not written for wasm32 and is left to a full link.
         let len = usize::try_from(len).ok().filter(|&l| l < 0xffff_fff0).ok_or_else(bad)?;
         let end = at.checked_add(4 + len).ok_or_else(bad)?;
@@ -89,9 +89,9 @@ fn aranges(unit: &mut [u8]) -> Option<()> {
 /// the length), as wasm-ld does for discarded functions, so that no row of
 /// it covers an address.
 fn line(unit: &mut [u8]) -> Option<()> {
-    let version = u16::from_le_bytes(unit.get(0..2)?.try_into().ok()?);
+    let version = bald_binary_read::read_u16_le(unit, 0)?;
     let mut at = if version >= 5 { 4 } else { 2 };
-    let header = usize::try_from(u32::from_le_bytes(unit.get(at..at + 4)?.try_into().ok()?)).ok()?;
+    let header = usize::try_from(bald_binary_read::read_u32_le(unit, at)?).ok()?;
     at += 4;
     let program = at.checked_add(header)?;
     // minimum_instruction_length, [maximum_operations_per_instruction],

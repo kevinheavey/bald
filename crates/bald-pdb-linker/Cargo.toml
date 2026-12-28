@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-binary-read.workspace = true
 bald-input-file-name.workspace = true
 anyhow.workspace = true
 memchr.workspace = true
@@ -20,6 +21,3 @@ workspace = true
 [[bench]]
 name = "command_line"
 harness = false
-
-[dev-dependencies]
-bald-binary-read.workspace = true

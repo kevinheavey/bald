@@ -1916,6 +1916,9 @@ version = "1.0.0"
 [[package]]
 name = "bald-elf-property-read"
 version = "3.0.0"
+dependencies = [
+ "bald-binary-read",
+]
 
 [[package]]
 name = "bald-elf-reloc-names"
@@ -4617,6 +4620,7 @@ name = "bald-macho-input"
 version = "13.0.0"
 dependencies = [
  "anyhow",
+ "bald-binary-read",
  "bald-error",
  "bald-error-core",
  "bald-input-copy-hash",
@@ -5207,6 +5211,7 @@ name = "bald-pdb-linker"
 version = "9.1.0"
 dependencies = [
  "anyhow",
+ "bald-binary-read",
  "bald-input-file-name",
  "bald-pdb-model",
  "memchr",
@@ -8183,6 +8188,7 @@ dependencies = [
 name = "bald-wasm-replace-retire"
 version = "2.0.0"
 dependencies = [
+ "bald-binary-read",
  "bald-wasm-replace-check",
  "bald-wasm-replace-image",
  "bald-wasm-replace-state",

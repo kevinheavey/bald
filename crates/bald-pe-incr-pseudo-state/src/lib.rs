@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_binary_read::read_u32_le as word;
 use std::collections::BTreeMap;
 
 pub mod aliases;
@@ -80,15 +81,15 @@ impl Site {
         }
     }
     fn decode(bytes: &[u8; ROW]) -> Option<Self> {
-        let key = |at| Some(u128::from_le_bytes(bytes.get(at..at + 16)?.try_into().ok()?));
+        let keys = bytes.as_chunks::<16>().0;
         let site = Self {
-            import: IatKey(key(0)?),
-            source: SourceKey(key(16)?),
-            section: SectionKey(key(32)?),
-            offset: word::<48>(bytes)?,
-            bits: Width::new(word::<52>(bytes)?)?,
-            rva: word::<56>(bytes)?,
-            ordinal: word::<60>(bytes)?,
+            import: IatKey(u128::from_le_bytes(keys[0])),
+            source: SourceKey(u128::from_le_bytes(keys[1])),
+            section: SectionKey(u128::from_le_bytes(keys[2])),
+            offset: word(bytes, 48)?,
+            bits: Width::new(word(bytes, 52)?)?,
+            rva: word(bytes, 56)?,
+            ordinal: word(bytes, 60)?,
         };
         site.valid().then_some(site)
     }
@@ -127,15 +128,15 @@ impl<'a> View<'a> {
             return None;
         }
         let table = Table {
-            output: word::<8>(bytes)?,
-            rva: word::<12>(bytes)?,
-            used: word::<16>(bytes)?,
-            capacity: word::<20>(bytes)?,
+            output: word(bytes, 8)?,
+            rva: word(bytes, 12)?,
+            used: word(bytes, 16)?,
+            capacity: word(bytes, 20)?,
         };
         if !table.valid() {
             return None;
         }
-        let flags = word::<24>(bytes)?;
+        let flags = word(bytes, 24)?;
         if flags & !127 != 0 {
             return None;
         }
@@ -150,7 +151,7 @@ impl<'a> View<'a> {
         let owners = number::<64>(bytes)?;
         let end = HEADER.checked_add(owners.checked_mul(DIRECTORY)?)?;
         let directory = bytes.get(HEADER..end)?;
-        let (aliases, alias_end) = aliases::View::parse(bytes, end, word::<28>(bytes)? as usize)?;
+        let (aliases, alias_end) = aliases::View::parse(bytes, end, word(bytes, 28)? as usize)?;
         let end = alias_end.checked_add(number::<88>(bytes)?)?;
         let providers = providers::View::parse(bytes.get(alias_end..end)?)?;
         if directory_checksum(bytes, end - providers.encoded().len() + providers.authenticated_len())?
@@ -162,8 +163,8 @@ impl<'a> View<'a> {
         let mut next = end;
         let mut total = 0u32;
         for row in directory.as_chunks::<DIRECTORY>().0 {
-            let owner = word::<0>(row)?;
-            let count = word::<4>(row)?;
+            let owner = word(row, 0)?;
+            let count = word(row, 4)?;
             let offset = number::<8>(row)?;
             let len = number::<16>(row)?;
             if owner == u32::MAX
@@ -243,12 +244,12 @@ impl<'a> View<'a> {
             .as_chunks::<DIRECTORY>()
             .0
             .iter()
-            .map(|row| word::<0>(row).unwrap())
+            .map(|row| word(row, 0).unwrap())
     }
     /// Absence means no sites; corrupt rows are distinct from absence.
     pub fn sites(self, owner: u32) -> Option<Vec<Site>> {
         let rows = self.bytes[HEADER..HEADER + self.owners * DIRECTORY].as_chunks::<DIRECTORY>().0;
-        let Ok(index) = rows.binary_search_by_key(&owner, |row| word::<0>(row).unwrap()) else {
+        let Ok(index) = rows.binary_search_by_key(&owner, |row| word(row, 0).unwrap()) else {
             return Some(Vec::new());
         };
         let row = &rows[index];
@@ -374,11 +375,8 @@ fn record_metadata(
     out[72..88].copy_from_slice(&hash);
     Some(out)
 }
-fn word<const AT: usize>(data: &[u8]) -> Option<u32> {
-    Some(u32::from_le_bytes(data.get(AT..AT.checked_add(4)?)?.try_into().ok()?))
-}
 fn number<const AT: usize>(data: &[u8]) -> Option<usize> {
-    usize::try_from(u64::from_le_bytes(data.get(AT..AT.checked_add(8)?)?.try_into().ok()?)).ok()
+    usize::try_from(bald_binary_read::read_u64_le(data, AT)?).ok()
 }
 fn checksum(bytes: &[u8]) -> [u8; 16] {
     twox_hash::XxHash3_128::oneshot(bytes).to_le_bytes()
