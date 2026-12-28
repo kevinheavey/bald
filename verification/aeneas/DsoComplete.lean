@@ -515,7 +515,7 @@ structure Returning (σ : Type) [Foreign σ] [Calls σ] (d : List Std.U8) : Prop
 
 /-- Bald accepts a library in GNU mode if the reference reads it and its tables are as the ELF specification says. -/
 theorem complete {content : bald_dso_definitions.cell.MapCell (σ := σ) → Option bald_dso_definitions.Map} {d : Slice Std.U8} (assumed : Assumed σ d.val content)
-    (joins : Joins σ) (concats : Concats σ) (arena : Arena σ) (layouts : Layouts σ) (allocates : Allocates σ content) (returning : Returning σ d.val)
+    (joins : Joins σ) (arena : Arena σ) (layouts : Layouts σ) (allocates : Allocates σ content) (returning : Returning σ d.val)
     (held : ∀ {T : Type} {copy : core.marker.Copy T} {o v s}, bald_arena_core.StorageOwner.retain_copy_slice (σ := σ) copy o v = ok s → s.val = v.val)
     {path own : String} {file : SharedFile} (reference : SharedFile.read path own (bytes d.val) = .ok file) (x86 : file.machine = .x86)
     (tidy_ : SystemLink.Stages.tidy (bytes d.val) = true) (par storage) {nm : String} (named : nm.toByteArray.size ≤ Std.Usize.max) (fallback as_needed) :
@@ -533,7 +533,7 @@ theorem complete {content : bald_dso_definitions.cell.MapCell (σ := σ) → Opt
   obtain rfl : m = .x86 := x86
   have t := tidy_ok info tidy_
   obtain ⟨st,strings,theirs⟩ := SystemLink.tabulated (machine := 62) info
-  refine parse_accepts assumed.host joins concats returning.calls assumed.cells allocates arena returning.tables layouts assumed.defined_ assumed.half
+  refine parse_accepts assumed.host joins returning.calls assumed.cells allocates arena returning.tables layouts assumed.defined_ assumed.half
     returning.raw returning.file returning.defined_ (by have := t.small; rwa [bytes_size] at this) (headed_ok info t.even) (fun e hs headers_ => ?_) held par storage
     named fallback as_needed
   have a : Aligned d.val e hs.val f := ⟨headers_,sections_same headers_ theirs⟩
@@ -602,7 +602,7 @@ def Tables (par : bald_par.Par) (storage : bald_input_storage.LinkStorage (σ :=
 /-- Bald's parser reads shared libraries as the claim about whole links says. -/
 theorem claim {content : bald_dso_definitions.cell.MapCell (σ := σ) → Option bald_dso_definitions.Map}
     (assumed : ∀ d : Slice Std.U8, Assumed σ d.val content) (returning : ∀ d : Slice Std.U8, Returning σ d.val)
-    (joins : Joins σ) (concats : Concats σ) (arena : Arena σ) (layouts : Layouts σ) (allocates : Allocates σ content)
+    (joins : Joins σ) (arena : Arena σ) (layouts : Layouts σ) (allocates : Allocates σ content)
     (held : ∀ {T : Type} {copy : core.marker.Copy T} {o v s}, bald_arena_core.StorageOwner.retain_copy_slice (σ := σ) copy o v = ok s → s.val = v.val)
     (par storage) : SystemLink.Stages.LibraryClaim (libraryOf (σ := σ) par storage) (Tables (σ := σ) par storage) where
   sound path own b f l reference x86 intact_ tables run := by
@@ -613,7 +613,7 @@ theorem claim {content : bald_dso_definitions.cell.MapCell (σ := σ) → Option
       obtain ⟨fallback,d,rfl,rfl,parsed⟩ := h.choose_spec
       have small := intact_small intact_
       rw [bytes_size] at small
-      exact sound (assumed d) joins concats arena layouts allocates held (by omega) parsed (tables _ _ _ _ rfl parsed) reference x86 intact_
+      exact sound (assumed d) joins arena layouts allocates held (by omega) parsed (tables _ _ _ _ rfl parsed) reference x86 intact_
     · cases run
   complete path own b f p o reference x86 tidy_ := by
     obtain ⟨fallback,rfl⟩ := lettered o
@@ -631,7 +631,7 @@ theorem claim {content : bald_dso_definitions.cell.MapCell (σ := σ) → Option
       have wide := (assumed d).host.wide
       simp only [Usize.max,Usize.numBits_def,UScalarTy.numBits,wide]
       omega
-    obtain ⟨u,run⟩ := complete (assumed d) joins concats arena layouts allocates (returning d) held reference x86 tidy_ par storage named fallback false
+    obtain ⟨u,run⟩ := complete (assumed d) joins arena layouts allocates (returning d) held reference x86 tidy_ par storage named fallback false
     unfold libraryOf
     rw [dite_eq_left ⟨u,fallback,d,rfl,rfl,run⟩]; rfl
 

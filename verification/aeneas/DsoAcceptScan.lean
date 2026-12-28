@@ -494,7 +494,7 @@ theorem variant_gives (calls : ScanCalls σ) {d : Definitions (σ := σ)} {m : b
   refine (Straight.pass mapped _).trans <| (Straight.pass start _).trans <| (Straight.pass run _).trans rfl
 
 open bald_dso_gnu_hash (TableCalls) in
-theorem read_symbols_accepts (host : Host σ) (joins : Joins σ) (concats : Concats σ) (calls : ScanCalls σ)
+theorem read_symbols_accepts (host : Host σ) (joins : Joins σ) (calls : ScanCalls σ)
     {content : bald_dso_definitions.cell.MapCell (σ := σ) → Option bald_dso_definitions.Map} (cells : bald_dso_definitions.Cells σ content) (allocates : Allocates σ content) (tables : TableCalls σ)
     (layout : Casts σ bald_elf_abi.Sym.Insts.BytemuckPodPod 24 SymOf) (raw : Casts σ U8.Insts.BytemuckPodPod 1 fun _ _ => True) {l : Library (σ := σ)}
     (gnu : l.lld = false) (small : l.data.val.length < 2^32) (wide : 2^63 ≤ Std.Usize.max)
@@ -549,7 +549,7 @@ theorem read_symbols_accepts (host : Host σ) (joins : Joins σ) (concats : Conc
     have one := all.2 j h2 h1
     intro part is
     rw [is] at one
-    have := scan_ok host joins concats (l := lookup) ⟨a2,a3,a4,a5,a6⟩ a1 (by show t.syms.val.length < 2^32; omega)
+    have := scan_ok host joins (l := lookup) ⟨a2,a3,a4,a5,a6⟩ a1 (by show t.syms.val.length < 2^32; omega)
       (by have := ends _ (List.get_mem rs ⟨j,h2⟩); show _ ≤ t.syms.val.length; omega) one
     simpa using this
   have two := parts.undefs

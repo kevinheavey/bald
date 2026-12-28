@@ -24,32 +24,58 @@ noncomputable def asksOf (l : Lookup) (names : List (Option NeededVersion)) (i :
 
 def named_refs (v : alloc.vec.Vec DsoRef) : List (List Std.U8 × DsoRefKind) := v.val.map fun r => (r.«name».val,r.kind)
 
-/-- Joining slices of bytes puts them behind each other. -/
-def Concats (σ : Type) [Foreign σ] [Calls σ] : Prop :=
-  ∀ {s v}, Slice.Insts.AllocSliceConcatTVec.concat (σ := σ) core.clone.CloneU8 (Shared0T.Insts.CoreBorrowBorrow (Slice Std.U8)) s = ok v →
-    v.val = s.val.flatMap (·.val)
-
 /-- The names of a scan so far. The versions are read only once. -/
 structure Refs (names : alloc.vec.Vec (Option NeededVersion)) (added : List (List Std.U8 × DsoRefKind)) (p p' : DynsymPart) : Prop where
   cached : p'.verneed_names = none ∨ p'.verneed_names = some names
   refs : named_refs p'.refs = named_refs p.refs ++ added
 
-/-- The name with a version behind it. -/
-theorem spelled_ok (joins : Joins σ) (concats : Concats σ) {c : bald_input_storage.LinkStorage (σ := σ) × Slice Std.U8}
+/-- A successful spelling uses the entire prefix and the entire tail of
+the allocation. The one byte between them keeps the initial '@'. -/
+theorem spelled_ok (joins : Joins σ) {c : bald_input_storage.LinkStorage (σ := σ) × Slice Std.U8}
     {v : NeededVersion} {s} (h : Dynsyms.symbol.closure_5.Insts.CoreOpsFunctionFnOnceTupleNeededVersionShared5SliceU8.call_once c v = ok s) :
     s.val = c.2.val ++ 64#u8 :: v.«name».val := by
-  unfold Dynsyms.symbol.closure_5.Insts.CoreOpsFunctionFnOnceTupleNeededVersionShared5SliceU8.call_once at h
-  peel h with so a
-  peel h with s1 b
-  peel h with s2 c'
-  peel h with v1 d
-  peel h with v2 e
-  rw [joins.keep] at e
-  cases same e
+  unfold Dynsyms.symbol.closure_5.Insts.CoreOpsFunctionFnOnceTupleNeededVersionShared5SliceU8.call_once versioned_reference at h
+  peel h with a add1
+  peel h with n add2
+  peel h with dst allocated
+  have filled := joins.fill allocated
+  have inside : (Slice.len c.2).val ≤ dst.length := by
+    change c.2.val.length ≤ dst.val.length
+    by_contra outside
+    simp [core.slice.Slice.split_at_mut,outside] at h
+  obtain ⟨⟨⟨base,tail⟩,back⟩,cut,l,r,_,rest,join⟩ := Straight.result (core.slice.Slice.split_at_mut.spec dst (Slice.len c.2) inside)
+  obtain ⟨_,copy,rfl⟩ := Straight.result (core.slice.Slice.copy_from_slice.step_spec core.marker.CopyU8 base c.2 l)
+  simp only [cut,Std.bind_ok,uncurry,copy] at h
+  have one : 1 ≤ tail.length := by
+    by_contra empty
+    simp [core.slice.index.Slice.index_mut,
+      core.slice.index.SliceIndexRangeFromUsizeSlice.index_mut,empty] at h
+  obtain ⟨⟨w,put⟩,at_,_,size,set⟩ := Straight.result (core.slice.index.SliceIndexRangeFromUsizeSlice.index_mut.step_spec ⟨1#usize⟩ tail one)
+  simp only [core.slice.index.Slice.index_mut,at_,Std.bind_ok,uncurry] at h
+  peel h with word copied
   cases same h
-  have := concats d
-  rw [deref_val,this,← same c',← same b]
-  simp [Array.to_slice,Array.make]
+  unfold core.slice.Slice.copy_from_slice at copied
+  split at copied
+  · next equal =>
+    cases same copied
+    have eq : w.val.length = v.«name».val.length := congrArg UScalar.val equal
+    have count : tail.val.length = n.val - c.2.val.length := by rw [rest,filled]; simp
+    have tail_ : (put v.«name»).val = 64#u8 :: v.«name».val := by
+      rw [set]
+      change w.val.length = tail.val.length - 1 at size
+      change 1 ≤ tail.val.length at one
+      rw [List.setSlice!,rest,filled]
+      simp [List.drop_replicate,List.take_replicate,show n.val - c.2.val.length = v.«name».val.length + 1 by omega]
+    have kept : (put v.«name»).length = dst.length - (Slice.len c.2).val := by
+      rw [← r]
+      change (put _).val.length = tail.val.length
+      change w.val.length = tail.val.length - 1 at size
+      change 1 ≤ tail.val.length at one
+      rw [tail_]
+      simp only [List.length_cons]
+      omega
+    rw [(join c.2 (put v.«name») rfl kept).1,tail_]
+  · exact (failed copied).elim
 
 /-- The version that an index names, when the scan goes on. -/
 theorem need_ok {names : Slice (Option NeededVersion)} {index : Std.U16} {n : Std.Usize} {o4 o5 need o6 r1 nv} {F : Type}
@@ -86,7 +112,7 @@ theorem need_ok {names : Slice (Option NeededVersion)} {index : Std.U16} {n : St
   | none => simp [core.option.Option.copied] at b; subst b; rfl
   | some x => simp [core.option.Option.copied] at b; subst b; rfl
 
-theorem refs_ok (host : Host σ) (joins : Joins σ) (concats : Concats σ) {d : Dynsyms (σ := σ)} {l : Lookup} (tables : Matches d l)
+theorem refs_ok (host : Host σ) (joins : Joins σ) {d : Dynsyms (σ := σ)} {l : Lookup} (tables : Matches d l)
     (gnu : d.library.lld = false) {names}
     (reads : ∀ v, parse_verneed (σ := σ) d.library.data d.library.sections = ok v → v = names) {i : Std.Usize} {y : Sym}
     {part part' : DynsymPart} (run : d.symbol i y part = ok (.Ok (),part')) (cached : part.verneed_names = none ∨ part.verneed_names = some names) :
@@ -248,7 +274,7 @@ theorem refs_ok (host : Host σ) (joins : Joins σ) (concats : Concats σ) {d : 
         peel run with rs push
         cases same run
         simp only [core.option.Option.map_or] at spell
-        have text_ := spelled_ok joins concats spell
+        have text_ := spelled_ok joins spell
         refine ⟨⟨.inr rfl,?_⟩,fun _ _ => by rw [holds]; exact Option.some_ne_none _⟩
         rw [asksOf,ite_eq_left wants,ite_eq_left big,holds,named_refs,pushed push]
         simp [named_refs,text_,kinds bind_ kind_,← spells]

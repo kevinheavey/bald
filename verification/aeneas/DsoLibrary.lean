@@ -115,7 +115,7 @@ theorem lengths {T : Type} {v : Option (Slice T)} {o}
     cases same one
     exact (same h).symm
 
-theorem read_symbols_ok (host : Host σ) (joins : Joins σ) (concats : Concats σ) (layout : Casts σ bald_elf_abi.Sym.Insts.BytemuckPodPod 24 SymOf) {content}
+theorem read_symbols_ok (host : Host σ) (joins : Joins σ) (layout : Casts σ bald_elf_abi.Sym.Insts.BytemuckPodPod 24 SymOf) {content}
     (allocates : Allocates σ content) {l : Library (σ := σ)} (small : l.data.val.length < 24 * 2^32) {par h symbols refs symbols' refs'}
     (run : l.read_symbols (σ := σ) par h symbols refs = ok (.Ok (),symbols',refs')) :
     ∃ t s, Read content l h t symbols'.defs s ∧ (l.lld = false → ∃ asks, named_refs refs' = named_refs refs ++ asks ∧
@@ -156,7 +156,7 @@ theorem read_symbols_ok (host : Host σ) (joins : Joins σ) (concats : Concats �
     intro part is
     rw [is] at one
     have mem : rs.get ⟨j,h2⟩ ∈ rs := List.get_mem _ _
-    have := scan_ok host joins concats (l := lookup) ⟨a2,a3,a4,a5,a6⟩ a1 few (by rw [← count]; exact ends _ mem) one
+    have := scan_ok host joins (l := lookup) ⟨a2,a3,a4,a5,a6⟩ a1 few (by rw [← count]; exact ends _ mem) one
     simpa using this
   peel run with v1 ranges
   peel run with relro1 copy
