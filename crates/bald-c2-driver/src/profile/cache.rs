@@ -2,8 +2,10 @@
 //! /USEPROFILE, so bind a successful generation to the database it left.
 use anyhow::{Context, Result, ensure};
 use bald_env::CacheMode;
+use bald_file_ranges::FileRanges;
+use bald_pdb_msf::msf::Reader;
 use std::fs::{self, File};
-use std::io::{Read, Write};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use twox_hash::XxHash3_128;
 
@@ -14,12 +16,14 @@ pub struct Cache {
     database: PathBuf,
     output: PathBuf,
     path: Option<PathBuf>,
+    input_profile: Option<Digest>,
     selection: Option<Digest>,
     hit: Option<Vec<u8>>,
 }
 
-// Hash the entire PGD, including external updates not reflected in merge
-// history. Neither the size nor a filesystem timestamp proves equality.
+// Hash the logical streams, including external edits absent from merge
+// history. C2 advances the MSF age and repacks pages even on a cache hit.
+// Stream zero is the previous directory, not part of the current profile.
 fn digest(database: &Path) -> Option<Digest> {
     let mut options = File::options();
     #[cfg(windows)]
@@ -28,15 +32,45 @@ fn digest(database: &Path) -> Option<Digest> {
         options.share_mode(1); // FILE_SHARE_READ
     }
     let mut file = options.read(true).open(database).ok()?;
+    let ranges = FileRanges::new(file.try_clone().ok()?).ok()?;
+    let reader = Reader::from_ranges(&ranges).ok()?;
     let mut hash = XxHash3_128::new();
     let mut block = vec![0; 256 * 1024];
-    loop {
-        let n = file.read(&mut block).ok()?;
-        if n == 0 {
-            return Some(hash.finish_128().to_le_bytes());
+    for index in 1..reader.stream_count() {
+        let Some(runs) = reader.stream_runs(index) else {
+            hash.write(&u64::MAX.to_le_bytes());
+            continue;
+        };
+        let size: usize = runs.iter().map(|&(_, len)| len).sum();
+        hash.write(&(size as u64).to_le_bytes());
+        let mut first = true;
+        for (offset, mut len) in runs {
+            file.seek(SeekFrom::Start(offset as u64)).ok()?;
+            while len > 0 {
+                let n = len.min(block.len());
+                file.read_exact(&mut block[..n]).ok()?;
+                if index == 1 && first && n >= 12 {
+                    // The PDB info header stores its age after the version and signature.
+                    block[8..12].fill(0);
+                }
+                hash.write(&block[..n]);
+                len -= n;
+                first = false;
+            }
         }
-        hash.write(&block[..n]);
     }
+    Some(hash.finish_128().to_le_bytes())
+}
+
+/// Unlike whole-object reuse, incremental C2 may copy functions after a
+/// selection change. Match the profile, mode and path before staging any IPDB.
+pub fn incremental_digest(mode: u8, path: &Path) -> Result<Digest> {
+    let mut hash = XxHash3_128::new();
+    hash.write(b"PGO initialization v3");
+    hash.write(&[mode]);
+    hash.write(&digest(path).context("reading incremental MSVC profile database")?);
+    hash.write(path.as_os_str().as_encoded_bytes());
+    Ok(hash.finish_128().to_le_bytes())
 }
 
 fn checksum(selection: Digest, profile: Digest, object: &[u8]) -> Digest {
@@ -59,7 +93,11 @@ impl Cache {
             path.add_extension("pgo");
             path
         });
-        Box::new(Self { database, output: output.to_owned(), path, selection: None, hit: None })
+        // C2 can hold the PGD exclusively by the time selection completes.
+        // Snapshot after merging counts, before initialization. Skip the
+        // read on cold links and when caching is disabled.
+        let input_profile = path.as_ref().filter(|path| path.is_file()).and_then(|_| digest(&database));
+        Box::new(Self { database, output: output.to_owned(), path, input_profile, selection: None, hit: None })
     }
 
     // Only a current companion with a complete selection can offer a key.
@@ -72,6 +110,7 @@ impl Cache {
     }
 
     fn load(&self, selection: Digest) -> Option<Vec<u8>> {
+        let profile = self.input_profile?;
         let path = self.path.as_ref()?;
         let meta = fs::symlink_metadata(path).ok()?;
         if !meta.is_file() || meta.len() > u64::from(u32::MAX) {
@@ -80,11 +119,7 @@ impl Cache {
         let mut file = File::open(path).ok()?;
         let mut header = [0; 56];
         file.read_exact(&mut header).ok()?;
-        if &header[..8] != MAGIC || header[8..24] != selection {
-            return None;
-        }
-        let profile = digest(&self.database)?;
-        if header[24..40] != profile {
+        if &header[..8] != MAGIC || header[8..24] != selection || header[24..40] != profile {
             return None;
         }
         let mut object = Vec::new();

@@ -302,6 +302,14 @@ fn profile_guided_msvc_links_select_only_capable_backends() {
     for bad in ["/ltcg:incremental", "/ltcg:off", "/pgd:", "/useprofile", "/genprofile:exact"] {
         assert!(crate::support::driver("lld-link", [bad, "/genprofile", "a.obj"]).is_err());
     }
+    for mode in ["/USEPROFILE", "/USEPROFILE:AGGRESSIVE", "/LTCG:PGO", "/LTCG:PGUPDATE"] {
+        let args = parse("lld-link", &[&backend, "/ltcg:incremental", mode]);
+        assert!(args.pe.msvc_incremental_codegen && args.pe.msvc_profile.is_some());
+        if cfg!(windows) {
+            let args = parse("lld-link", &[mode, "/ltcg:incremental"]);
+            assert!(args.pe.msvc_incremental_codegen && args.pe.msvc_c2);
+        }
+    }
     for bad in ["/ltcg:incremental", "/ltcg:off", "/pgd:"] {
         assert!(crate::support::driver("lld-link", [backend.as_str(), bad, "/genprofile", "a.obj"]).is_err());
     }
@@ -314,7 +322,7 @@ fn direct_profile_requires_unambiguous_modes_and_database_names() {
         ["/PGD:one.pgd", "/USEPROFILE:pgd=two.pgd"],
         ["/genprofile", "/ltcg:pgi"],
         ["/ltcg:pgupdate", "/fastgenprofile"],
-        ["/ltcg:pgo", "/ltcg:incremental"],
+        ["/ltcg:pgi", "/ltcg:incremental"],
         ["/ltcg:off", "/useprofile:aggressive"],
         ["/ltcg", "/GENPROFILE:future=on"],
     ] {

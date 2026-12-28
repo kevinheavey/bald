@@ -167,10 +167,11 @@ impl Inputs {
                         ..Unit::default()
                     });
                 }
-                b'Q' if current && matches!(mode, Mode::Link | Mode::Status) && !incremental => {
+                b'Q' if current && matches!(mode, Mode::Link | Mode::Status) => {
                     let end = data.iter().position(|&b| b == 0).context("unterminated C2 profile path")?;
                     ensure!(end > 1 && inputs.profile.is_none() && inputs.units.is_empty(), "invalid profile record");
                     let profile = bald_msvc_profile::Mode::decode(data[0]).context("invalid C2 profile mode")?;
+                    ensure!(!incremental || !profile.training(), "incremental C2 profile training");
                     inputs.profile = Some((profile, std::str::from_utf8(&data[1..end])?.into()));
                     data = &data[end + 1..];
                 }

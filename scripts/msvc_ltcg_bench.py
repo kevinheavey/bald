@@ -93,20 +93,7 @@ def native_version_edits(ninja, compiler, driver, inputs, flags, env, run):
     print("Ninja native version edits reused the verified object on both repeat links")
 
 
-def projects(root, tools, driver, env, rounds, run, benchmark, debug_check=None):
-    reuse = "/ltcg" in driver
-    flags = ["/nologo", "/incremental:no", "/opt:ref", "/opt:icf"]
-    compile_args = [tools / "cl.exe", "/nologo", "/c", "/O2", "/GL", "/MD", "/DNDEBUG"]
-    zlib = fetch_zlib(root)
-    files = sorted(zlib.glob("*.c"))
-    run(zlib, [*compile_args, "/I.", "test/example.c", *(p.name for p in files)], env)
-    run(zlib, [tools / "lib.exe", "/nologo", "/out:zlib.lib", *(p.stem + ".obj" for p in files)], env)
-
-    def verify_zlib(exe):
-        run(zlib, [exe, exe.stem + ".gz"], env, diagnostic=b"large_inflate(): OK")
-
-    benchmark(zlib, tools, driver, ["example.obj", "zlib.lib"], flags, rounds, env, verify_zlib, reuse=reuse)
-
+def build_ninja(root, compile_args, env, run):
     ninja = fetch(root, "ninja-build/ninja", "1.12.1",
                   "821bdff48a3f683bc4bb3b6f0b5fe7b2d647cf65d52aeb63328c91a6c6df285a")
     # Windows sources from libninja and the CLI, using the shipped re2c output.
@@ -127,6 +114,24 @@ def projects(root, tools, driver, env, rounds, run, benchmark, debug_check=None)
         run(ninja, [exe, "--version"], env, diagnostic=version)
         run(ninja, [exe, "-n", "-v"], env, diagnostic=b"echo checked")
 
+    return ninja, compiler, build, inputs, verify_ninja
+
+
+def projects(root, tools, driver, env, rounds, run, benchmark, debug_check=None):
+    reuse = "/ltcg" in driver
+    flags = ["/nologo", "/incremental:no", "/opt:ref", "/opt:icf"]
+    compile_args = [tools / "cl.exe", "/nologo", "/c", "/O2", "/GL", "/MD", "/DNDEBUG"]
+    zlib = fetch_zlib(root)
+    files = sorted(zlib.glob("*.c"))
+    run(zlib, [*compile_args, "/I.", "test/example.c", *(p.name for p in files)], env)
+    run(zlib, [tools / "lib.exe", "/nologo", "/out:zlib.lib", *(p.stem + ".obj" for p in files)], env)
+
+    def verify_zlib(exe):
+        run(zlib, [exe, exe.stem + ".gz"], env, diagnostic=b"large_inflate(): OK")
+
+    benchmark(zlib, tools, driver, ["example.obj", "zlib.lib"], flags, rounds, env, verify_zlib, reuse=reuse)
+
+    ninja, compiler, build, inputs, verify_ninja = build_ninja(root, compile_args, env, run)
     edit = ninja_edits(ninja, compiler, inputs, env, run, verify_ninja) if reuse else None
     benchmark(ninja, tools, driver, inputs, flags, rounds, env, verify_ninja, reuse=reuse, edit=edit)
     if reuse:

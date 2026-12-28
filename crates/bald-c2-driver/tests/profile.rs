@@ -10,7 +10,7 @@ fn database(counts: usize) -> Vec<u8> {
     let mut info = vec![0; 288];
     info[..8].copy_from_slice(b"POGO,\0\0\0");
     info[12..14].copy_from_slice(&X64.to_le_bytes());
-    info[60] = 66;
+    info[20] = 66;
     streams[6] = info;
     streams[9] = vec![7; counts];
     bald_test_support_par::par(|par| build_msf_with_block_size(par, &streams, 512).unwrap())
