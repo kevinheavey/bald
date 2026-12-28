@@ -2,16 +2,43 @@
 //!
 //! Blood's trees refuse to hold views, so a tree of references holds copies of
 //! what they refer to. Its hash tables may hold views. Iterating over a hash
-//! table or taking a heap apart is refused: the order differs from Rust's.
-use crate::exprs::{Clo, Cx, atom, is_literal, split_tuple};
+//! table and taking a heap apart are left to `order.rs`: the order differs from Rust's.
+use crate::exprs::{Clo, Cx, Var, atom, braces, is_literal, split_tuple, thir_of};
 use crate::iters::{Pipe, Src, Stage};
 use crate::models::generic_first;
 use crate::paths::Named;
-use crate::tr::{R, Tr, no, unsuffixed};
-use rustc_middle::thir::{ExprId, ExprKind};
+use crate::tr::{FnOut, R, Tr, no, unsuffixed};
+use rustc_hir::def_id::LocalDefId;
+use rustc_middle::thir::{self, ExprId, ExprKind};
 use rustc_middle::ty::consts::ConstExt;
-use rustc_middle::ty::{self, Ty};
+use rustc_middle::ty::{self, GenericArgsRef, Ty};
 use rustc_span::Span;
+
+/// Without scopes, borrows and blocks that hold only a value.
+fn bare(thir: &thir::Thir<'_>, e: ExprId) -> ExprId {
+    match &thir[e].kind {
+        ExprKind::Scope { value, .. } => bare(thir, *value),
+        ExprKind::Borrow { arg, .. } | ExprKind::Deref { arg } => bare(thir, *arg),
+        ExprKind::Block { block } if thir[*block].stmts.len() < 2 => match (&thir[*block].stmts[..], thir[*block].expr)
+        {
+            ([], Some(tail)) => bare(thir, tail),
+            ([only], None) => match &thir[*only].kind {
+                thir::StmtKind::Expr { expr, .. } => bare(thir, *expr),
+                _ => e,
+            },
+            _ => e,
+        },
+        _ => e,
+    }
+}
+
+/// The function of the crate that is called with only `self`, whose text a body gives.
+fn part_of_self(thir: &thir::Thir<'_>, e: ExprId) -> Option<LocalDefId> {
+    let ExprKind::Call { fun, args, .. } = &thir[bare(thir, e)].kind else { return None };
+    let ty::FnDef(def, _) = thir[*fun].ty.kind() else { return None };
+    let own = args.len() == 1 && matches!(thir[bare(thir, args[0])].kind, ExprKind::VarRef { .. });
+    own.then(|| def.as_local()).flatten()
+}
 
 impl<'tcx> Tr<'tcx> {
     /// The name of a table, tree or heap type.
@@ -34,7 +61,7 @@ impl<'tcx> Tr<'tcx> {
         matches!(self.collection(t), Some("BTreeMap" | "BTreeSet"))
     }
 
-    fn refers(&self, t: Ty<'tcx>) -> bool {
+    pub fn refers(&self, t: Ty<'tcx>) -> bool {
         t.is_ref() || self.holds_view(t)
     }
 
@@ -73,7 +100,10 @@ impl<'tcx> Tr<'tcx> {
                 if !self.has_hash(first, span)? {
                     return no(span, format!("a hash table of `{first}`"));
                 }
-                if name == "HashSet" {
+                if name == "HashSet" && self.text_key(first).is_some() {
+                    self.key_text(first, span)?;
+                    format!("std.Map<{key}, ()>")
+                } else if name == "HashSet" {
                     format!("std.Set<{key}>")
                 } else {
                     format!("std.Map<{key}, {}>", self.ty(args.type_at(1), span)?)
@@ -82,8 +112,72 @@ impl<'tcx> Tr<'tcx> {
         }))
     }
 
+    /// The function that lends the text of a type of this crate, which is hashed and found by it.
+    /// Blood's sets are found only by their items, and its maps also by what hashes alike.
+    pub fn text_key(&self, t: Ty<'tcx>) -> Option<(LocalDefId, GenericArgsRef<'tcx>)> {
+        let tcx = self.tcx;
+        if !matches!(t.kind(), ty::Adt(def, _) if def.did().is_local()) || !self.derived_eq(t) {
+            return None;
+        }
+        let borrow = tcx.get_diagnostic_item(rustc_span::Symbol::intern("Borrow"))?;
+        let found = self.trait_impl(t, Some(borrow), Some(tcx.types.str_))?;
+        let method = tcx.associated_items(found).in_definition_order().find(|i| i.is_fn())?.def_id.as_local()?;
+        // A text finds its key only if both hash alike, so `hash` must hash the same text and nothing else.
+        let hash = tcx.all_impls(tcx.get_diagnostic_item(rustc_span::sym::Hash)?).find(|&i| {
+            let of = tcx.type_of(i).instantiate_identity().skip_norm_wip();
+            i.is_local() && matches!((of.kind(), t.kind()), (ty::Adt(a, _), ty::Adt(b, _)) if a == b)
+        })?;
+        let hash = tcx.associated_items(hash).in_definition_order().find(|i| i.is_fn())?.def_id.as_local()?;
+        let (thir, body) = tcx.thir_body(hash).ok()?;
+        let thir = thir.borrow();
+        let ExprKind::Call { fun, args, .. } = &thir[bare(&thir, body)].kind else { return None };
+        let hashes = matches!(thir[*fun].ty.kind(), ty::FnDef(def, _) if tcx.opt_item_name(*def).is_some_and(|n| n.as_str() == "hash") && !def.is_local());
+        let same = hashes && thir[args[0]].ty.peel_refs().is_str() && {
+            let (other, body) = tcx.thir_body(method).ok()?;
+            let given = part_of_self(&thir, args[0]);
+            given.is_some() && given == part_of_self(&other.borrow(), body)
+        };
+        same.then_some((method, ty::List::empty()))
+    }
+
+    /// The function for a copy of that text, and the `Hash` that goes with it.
+    pub fn key_text(&mut self, t: Ty<'tcx>, span: Span) -> R<String> {
+        let shown = self.ty(t, span)?;
+        let name = format!("{shown}.key_text");
+        if self.fns.iter().any(|f| f.name == name) {
+            return Ok(name);
+        }
+        let Some((def, args)) = self.text_key(t) else { return no(span, "a key without a text") };
+        let (thir, body) = thir_of(self, def)?;
+        let mut cx = Cx::new(self, thir, args);
+        let key = cx.fresh("key");
+        let Some(thir::PatKind::Binding { var, .. }) =
+            cx.thir.clone().params.iter().next().and_then(|p| p.pat.as_ref().map(|p| p.kind.clone()))
+        else {
+            return no(span, "the text of a key");
+        };
+        cx.vars.insert(var.0, Var::Text(key.clone()));
+        let (mut lines, text) = cx.buffer(|cx| {
+            let text = cx.val(body)?;
+            Ok(cx.temp("text", "view str", &text))
+        })?;
+        lines.push(format!("{text}.to_owned()"));
+        let (calls, needs) = (std::mem::take(&mut cx.calls), std::mem::take(&mut cx.needs));
+        self.fns.push(FnOut {
+            name: name.clone(),
+            head: format!(
+                "impl std.Hash for {shown} {{\nfn hash(key: Self) -> u64 {{ {name}(key).hash() }}\n}}\n\n@overflow(wrap)\npub fn {name}({key}: {shown})"
+            ),
+            result: " -> str".into(),
+            body: braces(&lines),
+            calls,
+            needs,
+        });
+        Ok(name)
+    }
+
     /// Whether Blood orders the values that a tree or heap keeps for `t` as Rust does.
-    fn has_order(&self, t: Ty<'tcx>) -> bool {
+    pub fn has_order(&self, t: Ty<'tcx>) -> bool {
         match t.kind() {
             ty::Ref(_, t, ty::Mutability::Not) | ty::Slice(t) => self.has_order(*t),
             ty::Bool | ty::Char | ty::Str => true,
@@ -323,6 +417,7 @@ impl<'tcx> Cx<'_, 'tcx> {
             "BTreeMap" => "std.BTreeMap.new()",
             "BTreeSet" => "std.BTreeSet.new()",
             "HashMap" => "std.Map.new()",
+            "HashSet" if self.tr.text_key(generic_first(t)).is_some() => "std.Map.new()",
             "HashSet" => "std.Set.new()",
             _ => "std.BinaryHeap.new()",
         })
@@ -366,6 +461,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         self.push(match name {
             "BinaryHeap" => format!("std.BinaryHeap.push(mut {place}, {k})"),
             "BTreeSet" => format!("let _ = std.BTreeSet.insert(mut {place}, {k})"),
+            "HashSet" if self.tr.text_key(key).is_some() => format!("std.Map.insert(mut {place}, {k}, ())"),
             _ => format!("let _ = std.Set.insert(mut {place}, {k})"),
         });
         Ok(true)
@@ -449,6 +545,15 @@ impl<'tcx> Cx<'_, 'tcx> {
 
     /// `IntoIterator::into_iter` of a tree.
     pub fn collection_items(&mut self, e: ExprId, t: Ty<'tcx>, span: Span) -> R<Option<Pipe<'tcx>>> {
+        if let (Some(kind @ ("HashMap" | "HashSet")), ty::Adt(_, args), true) =
+            (self.tr.collection(t.peel_refs()), t.peel_refs().kind(), t.is_ref() && !is_mut(t))
+        {
+            let tcx = self.tr.tcx;
+            let of = |t| Ty::new_imm_ref(tcx, tcx.lifetimes.re_erased, t);
+            let key = of(args.type_at(0));
+            let item = if kind == "HashSet" { key } else { Ty::new_tup(tcx, &[key, of(args.type_at(1))]) };
+            return self.table_pipe(e, "iter", item, span).map(Some);
+        }
         if !self.tr.is_tree(t.peel_refs()) || is_mut(t) {
             return Ok(None);
         }
@@ -467,6 +572,10 @@ impl<'tcx> Cx<'_, 'tcx> {
         let Some(&first) = args.first() else { return Ok(None) };
         let t = self.et(first);
         let part = match name {
+            "HashMap::iter" | "HashMap::keys" | "HashMap::values" | "HashSet::iter" => {
+                let part = name.split_once("::").unwrap().1;
+                return self.table_pipe(first, part, item, span).map(Some);
+            }
             "BTreeMap::iter" | "BTreeSet::iter" => Part::Entries,
             "BTreeMap::keys" | "BTreeMap::into_keys" => Part::Keys,
             "BTreeMap::values" | "BTreeMap::into_values" => Part::Values,
@@ -677,8 +786,10 @@ impl<'tcx> Cx<'_, 'tcx> {
         let Some(kind) = self.tr.collection(of) else { return self.array_call(name, args, t, span) };
         let ty::Adt(_, kinds) = of.kind() else { unreachable!() };
         let (key, tree) = (kinds.type_at(0), self.tr.is_tree(of));
+        let by_text = kind == "HashSet" && self.tr.text_key(key).is_some();
         let owner = match kind {
             "HashMap" => "std.Map",
+            "HashSet" if by_text => "std.Map",
             "HashSet" => "std.Set",
             "BTreeMap" => "std.BTreeMap",
             "BTreeSet" => "std.BTreeSet",
@@ -716,6 +827,20 @@ impl<'tcx> Cx<'_, 'tcx> {
                 let a = read(self, false)?;
                 let call = format!("{owner}.replace(mut {}, {}, {})", a[0], a[1], a[2]);
                 self.taken_out(tree, &call, kinds.type_at(1), t, span)?
+            }
+            ("contains", "HashSet") if by_text && self.et(args[1]).peel_refs().is_str() => {
+                let a = self.operands(args, |cx, i, e| if i == 0 { cx.place(e) } else { cx.val(e) })?;
+                let text = self.tr.key_text(key, span)?;
+                self.calls.insert(text.clone());
+                format!("rs.finds_text({}, {}, {text})", a[0], a[1])
+            }
+            ("insert", "HashSet") if by_text => {
+                let a = read(self, false)?;
+                format!("{owner}.replace(mut {}, {}, ()).is_none()", a[0], a[1])
+            }
+            ("remove", "HashSet") if by_text => {
+                let a = read(self, true)?;
+                format!("{owner}.remove(mut {}, {}).is_some()", a[0], a[1])
             }
             ("insert", "BTreeSet" | "HashSet") => {
                 let a = read(self, false)?;
@@ -770,6 +895,33 @@ impl<'tcx> Cx<'_, 'tcx> {
                 let a = self.operands(args, |cx, i, e| if i == 0 { cx.mut_place(e) } else { cx.val(e) })?;
                 return unit(self, format!("{owner}.reserve(mut {}, {})", a[0], unsuffixed(&a[1])));
             }
+            ("retain", "BTreeMap") => {
+                let place = self.mut_place(first)?;
+                let place = self.settled_place(&place)?;
+                let test = self.closure_of(args[1])?;
+                let value = kinds.type_at(1);
+                if self.tr.refers(key) || self.tr.refers(value) {
+                    return no(span, format!("`retain` on `{of}`"));
+                }
+                // Blood lends no value to be changed, so each is taken out and put back.
+                let shown = self.tr.ty(value, span)?;
+                let (tcx, k, v) = (self.tr.tcx, self.fresh("key"), self.fresh("value"));
+                let (mut lines, ()) = self.buffer(|cx| {
+                    cx.push(format!("let {v}: {shown} = std.BTreeMap.remove(mut {place}, {k}) else {{ continue }}"));
+                    let given = vec![
+                        (k.clone(), Ty::new_imm_ref(tcx, tcx.lifetimes.re_erased, key)),
+                        (v.clone(), Ty::new_mut_ref(tcx, tcx.lifetimes.re_erased, value)),
+                    ];
+                    let kept = cx.apply(&test, given, span)?;
+                    let (k, v) = (cx.passed(&k, key), cx.passed(&v, value));
+                    cx.push(format!("if {kept} {{ std.BTreeMap.insert(mut {place}, {k}, {v}) }}"));
+                    Ok(())
+                })?;
+                lines[0] = format!(
+                    "let {v}: {shown} = match std.BTreeMap.remove(mut {place}, {k}) {{\n.Some(v) => v\n.None => {{ continue }}\n}}"
+                );
+                return unit(self, format!("for {k} in std.BTreeMap.keys_cloned({place}) {}", braces(&lines)));
+            }
             ("push", "BinaryHeap") => {
                 let a = read(self, false)?;
                 return unit(self, format!("{owner}.push(mut {}, {})", a[0], a[1]));
@@ -780,6 +932,13 @@ impl<'tcx> Cx<'_, 'tcx> {
                 let get = if shown.starts_with("Option<view ") { "peek_view" } else { "peek_cloned" };
                 let place = self.place(first)?;
                 self.temp("top", &shown, &format!("{owner}.{get}({place})"))
+            }
+            ("into_vec", "BinaryHeap") => {
+                let is = |cx: &Self, value: ExprId| matches!(&cx.thir[value].kind, ExprKind::Call { args, .. } if args.first() == Some(&first));
+                if !self.let_hides(key, is) {
+                    return no(span, "`BinaryHeap::into_vec` where its order could be seen");
+                }
+                format!("{owner}.into_vec({})", self.val(first)?)
             }
             ("into_sorted_vec", "BinaryHeap") => format!("{owner}.into_sorted_vec({})", self.val(first)?),
             _ => return Ok(None),
@@ -825,6 +984,23 @@ impl<'tcx> Cx<'_, 'tcx> {
             format!("[{}]", list.join(", "))
         };
         match name {
+            "Vec::retain_mut" => {
+                let list = self.mut_place(args[0])?;
+                let list = self.settled_place(&list)?;
+                let test = self.closure_of(args[1])?;
+                let item = generic_first(self.et(args[0]).peel_refs());
+                let (tcx, i) = (self.tr.tcx, self.fresh("i"));
+                let kept = self.temp("kept", "u64", "0");
+                let (lines, ()) = self.buffer(|cx| {
+                    let given = (format!("{list}[{i}]"), Ty::new_mut_ref(tcx, tcx.lifetimes.re_erased, item));
+                    let keep = cx.apply(&test, vec![given], span)?;
+                    cx.push(format!("if {keep} {{\n{list}.swap({kept}, {i})\n{kept} += 1\n}}"));
+                    Ok(())
+                })?;
+                self.push(format!("for {i} in 0..{list}.len() {}", braces(&lines)));
+                self.push(format!("{list}.truncate({kept})"));
+                Ok(Some("()".into()))
+            }
             "slice::last_chunk" | "slice::split_last_chunk" | "slice::split_first_chunk" => {
                 let shown = self.tr.ty(t, span)?;
                 let split = generic_first(t);

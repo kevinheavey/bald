@@ -1,0 +1,492 @@
+//! Hash tables, whose order is not Rust's, where a program can't see the order.
+//!
+//! The closures on the way must be pure, and the items must go into a number, a
+//! collection with an order of its own, or a list that is sorted, cleared or made
+//! into a heap before anything else reads it. Values that compare as equal must
+//! be the same. If a closure panics for several items, which comes first can differ.
+use crate::exprs::{Clo, Cx, thir_of};
+use crate::iters::{Pipe, Src, Stage};
+use crate::models::generic_first;
+use crate::tr::{R, Tr, no};
+use rustc_hir::HirId;
+use rustc_hir::def_id::DefId;
+use rustc_middle::thir::visit::{self, Visitor};
+use rustc_middle::thir::{self, BlockId, Expr, ExprId, ExprKind, PatKind, Thir};
+use rustc_middle::ty::{self, GenericArgsRef, Ty};
+use rustc_span::Span;
+use std::collections::HashSet;
+
+const SEEN: &str = "iterating over a hash table where its order could be seen";
+
+impl<'tcx> Tr<'tcx> {
+    /// Whether values that compare as equal are the same in every way.
+    fn exact(&self, t: Ty<'tcx>) -> bool {
+        // Paths are equal by their parts.
+        self.has_order(t) && !t.walk().any(|a| a.as_type().is_some_and(|t| self.named(t).is_some()))
+    }
+}
+
+/// Looks for what a function does besides giving a value.
+struct Acts<'t, 'tcx> {
+    tr: &'t mut Tr<'tcx>,
+    seen: HashSet<(DefId, GenericArgsRef<'tcx>)>,
+    /// What the closure in question captures.
+    outside: Vec<HirId>,
+    /// The bodies on the way here.
+    bodies: Vec<DefId>,
+}
+
+impl<'tcx> Acts<'_, 'tcx> {
+    /// Whether calling a closure or function of this type acts.
+    fn callable(&mut self, t: Ty<'tcx>) -> bool {
+        match t.peel_refs().kind() {
+            ty::Closure(def, args) => {
+                let inside = self.bodies.contains(&self.tr.tcx.parent(*def));
+                let mut outside = self.outside.clone();
+                if !inside && let Some(names) = self.tr.tcx.upvars_mentioned(*def) {
+                    outside.extend(names.keys().copied());
+                }
+                let before = std::mem::replace(&mut self.outside, outside);
+                let acts = self.body(*def, args);
+                self.outside = before;
+                acts
+            }
+            ty::FnDef(def, args) => args.no_bound_vars().is_none_or(|args| self.function(*def, args)),
+            _ => true,
+        }
+    }
+
+    fn function(&mut self, def: DefId, args: GenericArgsRef<'tcx>) -> bool {
+        let tcx = self.tr.tcx;
+        let mut types = Vec::new();
+        for t in args.types() {
+            let mut parts = t.walk();
+            while let Some(part) = parts.next() {
+                let Some(t) = part.as_type() else { continue };
+                if matches!(t.kind(), ty::Closure(..) | ty::FnDef(..)) {
+                    // What it captures counts only if it is used.
+                    parts.skip_current_subtree();
+                }
+                types.push(t);
+            }
+        }
+        for t in types {
+            let acts = match t.kind() {
+                ty::Closure(..) | ty::FnDef(..) => self.callable(t),
+                ty::Adt(adt, _) if adt.did().is_local() => self.written_impls(adt.did()),
+                ty::Dynamic(..) | ty::FnPtr(..) | ty::RawPtr(..) | ty::Param(_) => true,
+                _ => false,
+            };
+            if acts {
+                return true;
+            }
+        }
+        let Ok(Some(found)) = ty::Instance::try_resolve(tcx, self.tr.env(), def, args) else { return true };
+        let id = found.def_id();
+        if id.is_local() {
+            return match tcx.def_kind(id) {
+                rustc_hir::def::DefKind::Ctor(..) => false,
+                _ => self.body(id, found.args),
+            };
+        }
+        // These have no way to the outside other than through their arguments, of which cells need no `mut`.
+        let path = self.tr.path(id);
+        if ["::cell::", "::atomic::"].iter().any(|part| path.contains(part)) {
+            return true;
+        }
+        match tcx.crate_name(id.krate).as_str() {
+            "core" | "alloc" | "hashbrown" => false,
+            "std" => !path.starts_with("std::collections::"),
+            _ => true,
+        }
+    }
+
+    /// The functions of traits that were written by hand for a type, which a library may call.
+    fn written_impls(&mut self, adt: DefId) -> bool {
+        let tcx = self.tr.tcx;
+        let mut functions = Vec::new();
+        for (_, impls) in tcx.all_local_trait_impls(()) {
+            for &found in impls {
+                let of = tcx.type_of(found).instantiate_identity().skip_norm_wip();
+                let is = matches!(of.peel_refs().kind(), ty::Adt(def, _) if def.did() == adt);
+                if is && !tcx.is_automatically_derived(found.to_def_id()) {
+                    functions.extend(
+                        tcx.associated_items(found).in_definition_order().filter(|i| i.is_fn()).map(|i| i.def_id),
+                    );
+                }
+            }
+        }
+        functions.into_iter().any(|f| {
+            let generics = tcx.generics_of(f);
+            generics.requires_monomorphization(tcx) || {
+                let args = ty::GenericArgs::for_item(tcx, f, |_, _| tcx.lifetimes.re_erased.into());
+                self.body(f, args)
+            }
+        })
+    }
+
+    fn body(&mut self, def: DefId, args: GenericArgsRef<'tcx>) -> bool {
+        if !self.seen.insert((def, args)) {
+            return false;
+        }
+        let Some(local) = def.as_local() else { return true };
+        // Looking at a function does not translate it.
+        let known = self.tr.translated.contains(&local);
+        let found = thir_of(self.tr, local);
+        if !known {
+            self.tr.translated.remove(&local);
+        }
+        let Ok((thir, body)) = found else { return true };
+        self.bodies.push(def);
+        let mut walk = Walk { thir: &thir, acts: self, args, found: false };
+        walk.visit_expr(&thir[body]);
+        let found = walk.found;
+        self.bodies.pop();
+        found
+    }
+}
+
+struct Walk<'w, 't, 'tcx> {
+    thir: &'w Thir<'tcx>,
+    acts: &'w mut Acts<'t, 'tcx>,
+    args: GenericArgsRef<'tcx>,
+    found: bool,
+}
+
+/// The variable that a place is in.
+pub fn root(thir: &Thir<'_>, e: ExprId) -> Option<HirId> {
+    match &thir[e].kind {
+        ExprKind::VarRef { id } => Some(id.0),
+        ExprKind::UpvarRef { var_hir_id, .. } => Some(var_hir_id.0),
+        ExprKind::Scope { value, .. } => root(thir, *value),
+        ExprKind::Field { lhs, .. } | ExprKind::Index { lhs, .. } => root(thir, *lhs),
+        ExprKind::Deref { arg } | ExprKind::Borrow { arg, .. } => root(thir, *arg),
+        ExprKind::PlaceTypeAscription { source, .. } | ExprKind::ValueTypeAscription { source, .. } => {
+            root(thir, *source)
+        }
+        // `*v.deref_mut()`
+        ExprKind::Call { args, .. } if args.len() == 1 => root(thir, args[0]),
+        _ => None,
+    }
+}
+
+impl<'w, 'tcx> Walk<'w, '_, 'tcx> {
+    fn mono(&self, t: Ty<'tcx>) -> Ty<'tcx> {
+        let tr = &self.acts.tr;
+        tr.tcx.instantiate_and_normalize_erasing_regions(self.args, tr.env(), ty::EarlyBinder::bind(tr.tcx, t))
+    }
+
+    fn outside(&self, e: ExprId) -> bool {
+        root(self.thir, e).is_some_and(|id| self.acts.outside.contains(&id))
+    }
+}
+
+impl<'w, 'tcx> Visitor<'w, 'tcx> for Walk<'w, '_, 'tcx> {
+    fn thir(&self) -> &'w Thir<'tcx> {
+        self.thir
+    }
+
+    fn visit_expr(&mut self, e: &'w Expr<'tcx>) {
+        if self.found {
+            return;
+        }
+        if let ExprKind::Deref { arg } = &e.kind
+            && matches!(self.thir[*arg].kind, ExprKind::VarRef { .. } | ExprKind::UpvarRef { .. })
+            && self.outside(*arg)
+        {
+            // Reading through a `&mut`: what changes or lends the place is found around this.
+            return;
+        }
+        let t = self.mono(e.ty);
+        self.found = match &e.kind {
+            ExprKind::Assign { lhs, .. } | ExprKind::AssignOp { lhs, .. } => self.outside(*lhs),
+            ExprKind::Borrow { borrow_kind: rustc_middle::mir::BorrowKind::Mut { .. }, arg } => self.outside(*arg),
+            ExprKind::VarRef { id } if self.acts.outside.contains(&id.0) => holds_mut(t),
+            ExprKind::UpvarRef { var_hir_id, .. } if self.acts.outside.contains(&var_hir_id.0) => holds_mut(t),
+            ExprKind::Call { ty, .. } => {
+                let of = self.mono(*ty);
+                !matches!(of.kind(), ty::FnDef(..)) || self.acts.callable(of)
+            }
+            ExprKind::Closure(made) => {
+                self.acts.callable(t)
+                    || made.upvars.iter().any(|&e| {
+                        self.visit_expr(&self.thir[e]);
+                        self.found
+                    })
+            }
+            ExprKind::StaticRef { .. }
+            | ExprKind::ThreadLocalRef(_)
+            | ExprKind::InlineAsm(_)
+            | ExprKind::RawBorrow { .. }
+            | ExprKind::Yield { .. } => true,
+            _ => {
+                matches!(t.kind(), ty::Adt(def, _) if def.did().is_local() && self.acts.tr.tcx.adt_destructor(def.did()).is_some())
+            }
+        } || self.found;
+        visit::walk_expr(self, e);
+    }
+
+    fn visit_block(&mut self, block: &'w thir::Block) {
+        self.found |= matches!(block.safety_mode, thir::BlockSafety::ExplicitUnsafe(_));
+        visit::walk_block(self, block);
+    }
+
+    fn visit_pat(&mut self, pat: &'w thir::Pat<'tcx>) {
+        // This could lend a captured variable.
+        let lends = matches!(&pat.kind, PatKind::Binding { mode, .. } if matches!(mode.0, rustc_hir::ByRef::Yes(_, m) if m.is_mut()));
+        self.found |= lends && !self.acts.outside.is_empty();
+        visit::walk_pat(self, pat);
+    }
+}
+
+fn holds_mut(t: Ty<'_>) -> bool {
+    t.walk().filter_map(|a| a.as_type()).any(|t| t.ref_mutability() == Some(ty::Mutability::Mut))
+}
+
+/// Uses of a list that could tell the order of its items.
+struct Uses<'w, 'b, 'tcx> {
+    thir: &'w Thir<'tcx>,
+    cx: &'w mut Cx<'b, 'tcx>,
+    list: HirId,
+    exact: bool,
+    seen: bool,
+}
+
+impl<'w, 'tcx> Visitor<'w, 'tcx> for Uses<'w, '_, 'tcx> {
+    fn thir(&self) -> &'w Thir<'tcx> {
+        self.thir
+    }
+
+    fn visit_expr(&mut self, e: &'w Expr<'tcx>) {
+        match &e.kind {
+            ExprKind::VarRef { id } if id.0 == self.list => self.seen = true,
+            ExprKind::UpvarRef { var_hir_id, .. } if var_hir_id.0 == self.list => self.seen = true,
+            ExprKind::Closure(made) => made.upvars.iter().for_each(|&e| self.visit_expr(&self.thir[e])),
+            ExprKind::Call { fun, args, .. }
+                if args.first().is_some_and(|&a| names(self.thir, a) == Some(self.list))
+                    && self.cx.hides(*fun, args, e.ty, self.exact) =>
+            {
+                args[1..].iter().for_each(|&e| self.visit_expr(&self.thir[e]));
+            }
+            _ => visit::walk_expr(self, e),
+        }
+    }
+}
+
+/// The variable that an argument is or borrows whole.
+fn names(thir: &Thir<'_>, e: ExprId) -> Option<HirId> {
+    match &thir[e].kind {
+        ExprKind::VarRef { id } => Some(id.0),
+        ExprKind::Scope { value, .. } => names(thir, *value),
+        ExprKind::Deref { arg } | ExprKind::Borrow { arg, .. } => names(thir, *arg),
+        // `sort` is a method of slices.
+        ExprKind::Call { args, fun, .. } if args.len() == 1 => {
+            let slices = matches!(thir[*fun].ty.kind(), ty::FnDef(def, _) if is_deref(*def));
+            if slices { names(thir, args[0]) } else { None }
+        }
+        _ => None,
+    }
+}
+
+fn is_deref(def: DefId) -> bool {
+    ty::tls::with(|tcx| matches!(tcx.item_name(def).as_str(), "deref" | "deref_mut") && !def.is_local())
+}
+
+impl<'tcx> Cx<'_, 'tcx> {
+    /// Whether a call on a list tells nothing of the order of its items.
+    fn hides(&mut self, fun: ExprId, args: &[ExprId], t: Ty<'tcx>, exact: bool) -> bool {
+        let ty::FnDef(def, _) = *self.et(fun).kind() else { return false };
+        match self.std_name(def).as_str() {
+            "Vec::len" | "Vec::is_empty" | "Vec::clear" => true,
+            "slice::sort" | "slice::sort_unstable" => exact,
+            "Vec::retain" | "Vec::retain_mut" => {
+                let test = self.et(args[1]);
+                !self.acts(test)
+            }
+            "From::from" => exact && self.tr.collection(self.mono(t)) == Some("BinaryHeap"),
+            _ => false,
+        }
+    }
+
+    /// Whether calling this could do anything besides giving a value.
+    fn acts(&mut self, t: Ty<'tcx>) -> bool {
+        Acts { tr: self.tr, seen: HashSet::new(), outside: Vec::new(), bodies: Vec::new() }.callable(t)
+    }
+
+    fn closure_acts(&mut self, clo: &Clo<'tcx>) -> bool {
+        let tcx = self.tr.tcx;
+        let t = match clo {
+            Clo::Inline { def, args, .. } => {
+                // The arguments may be only those of the function around it.
+                tcx.instantiate_and_normalize_erasing_regions(args, self.tr.env(), tcx.type_of(*def))
+            }
+            Clo::Item { def, args } => Ty::new_fn_def(tcx, *def, ty::Binder::dummy(*args)),
+            Clo::Param { .. } => return true,
+        };
+        self.acts(t)
+    }
+
+    /// Whether the order of a list can't be seen after statement `at` of a block.
+    fn hidden_after(&mut self, block: BlockId, at: usize, list: HirId, item: Ty<'tcx>) -> bool {
+        let thir = self.thir.clone();
+        let exact = self.tr.exact(item);
+        let block = &thir[block];
+        for &stmt in &block.stmts[at + 1..] {
+            if let thir::StmtKind::Expr { expr, .. } = &thir[stmt].kind
+                && let ExprKind::Call { fun, args, .. } = &thir[self.peel(*expr)].kind
+                && args.first().is_some_and(|&a| names(&thir, a) == Some(list))
+                && let ty::FnDef(def, _) = *self.et(*fun).kind()
+            {
+                match self.std_name(def).as_str() {
+                    "Vec::clear" => return true,
+                    "slice::sort" | "slice::sort_unstable" if exact => return true,
+                    _ => {}
+                }
+            }
+            let mut uses = Uses { thir: &thir, cx: self, list, exact, seen: false };
+            uses.visit_stmt(&thir[stmt]);
+            if uses.seen {
+                return false;
+            }
+        }
+        let Some(last) = block.expr else { return true };
+        let mut uses = Uses { thir: &thir, cx: self, list, exact, seen: false };
+        uses.visit_expr(&thir[last]);
+        !uses.seen
+    }
+
+    /// Whether `is` finds the call that a `let` gives a list, whose order can't be seen from there.
+    pub fn let_hides(&mut self, item: Ty<'tcx>, is: impl Fn(&Self, ExprId) -> bool) -> bool {
+        let thir = self.thir.clone();
+        for (id, block) in thir.blocks.iter_enumerated() {
+            for (at, &stmt) in block.stmts.iter().enumerate() {
+                if let thir::StmtKind::Let { pattern, initializer: Some(value), else_block: None, .. } =
+                    &thir[stmt].kind
+                    && let PatKind::Binding { var, subpattern: None, .. } = &pattern.kind
+                    && is(self, self.peel(*value))
+                {
+                    return self.hidden_after(id, at, var.0, item);
+                }
+            }
+        }
+        false
+    }
+
+    /// Whether a list that this statement extends is declared in the same block and hides its order after it.
+    fn extend_hides(&mut self, list: ExprId, item: Ty<'tcx>) -> bool {
+        let thir = self.thir.clone();
+        let Some(var) = names(&thir, list) else { return false };
+        for (id, block) in thir.blocks.iter_enumerated() {
+            let made = block.stmts.iter().position(|&s| {
+                matches!(&thir[s].kind, thir::StmtKind::Let { pattern, .. }
+                    if matches!(&pattern.kind, PatKind::Binding { var: v, subpattern: None, .. } if v.0 == var))
+            });
+            let grown = block.stmts.iter().position(|&s| {
+                let thir::StmtKind::Expr { expr, .. } = &thir[s].kind else { return false };
+                matches!(&thir[self.peel(*expr)].kind, ExprKind::Call { args, .. } if args.first() == Some(&list))
+            });
+            if let (Some(made), Some(grown)) = (made, grown) {
+                return made < grown && self.hidden_after(id, grown, var, item);
+            }
+        }
+        false
+    }
+
+    /// The items of a hash table, in Blood's order, if `end` hides it.
+    fn opened(&mut self, mut pipe: Pipe<'tcx>, hides: bool, span: Span) -> R<Pipe<'tcx>> {
+        let Src::Table(inside) = pipe.src else { return Ok(pipe) };
+        if !hides {
+            return no(span, SEEN);
+        }
+        for stage in &pipe.stages {
+            match stage {
+                Stage::Cloned | Stage::Lent | Stage::Present(_) => {}
+                Stage::Map(clo, _) | Stage::Filter(clo) | Stage::FilterMap(clo, _) => {
+                    if self.closure_acts(clo) {
+                        return no(span, format!("{SEEN}, by a closure that may act"));
+                    }
+                }
+                _ => return no(span, SEEN),
+            }
+        }
+        pipe.src = *inside;
+        Ok(pipe)
+    }
+
+    /// An iterator that a method of `Iterator` ends.
+    pub fn ended(&mut self, pipe: Pipe<'tcx>, method: &str, e: ExprId, span: Span) -> R<Pipe<'tcx>> {
+        if !matches!(pipe.src, Src::Table(_)) {
+            return Ok(pipe);
+        }
+        let t = self.et(e);
+        let hides = match method {
+            "count" => true,
+            "sum" | "product" => matches!(t.kind(), ty::Int(_) | ty::Uint(_)),
+            "min" | "max" => self.tr.exact(pipe.item),
+            "collect" if self.tr.adt_is(t, "Vec") => {
+                let item = generic_first(t);
+                let whole = self.peel(e);
+                self.let_hides(item, |_, value| value == whole)
+            }
+            "collect" => self.keeps_no_order(&pipe, t),
+            _ => false,
+        };
+        self.opened(pipe, hides, span)
+    }
+
+    /// An iterator that extends a collection.
+    pub fn added(&mut self, pipe: Pipe<'tcx>, into: ExprId, span: Span) -> R<Pipe<'tcx>> {
+        if !matches!(pipe.src, Src::Table(_)) {
+            return Ok(pipe);
+        }
+        let t = self.et(into).peel_refs();
+        let hides = if self.tr.adt_is(t, "Vec") {
+            self.extend_hides(into, generic_first(t))
+        } else {
+            self.keeps_no_order(&pipe, t)
+        };
+        self.opened(pipe, hides, span)
+    }
+
+    /// Whether a collection is the same in whatever order these items come.
+    fn keeps_no_order(&mut self, pipe: &Pipe<'tcx>, t: Ty<'tcx>) -> bool {
+        let (Some(kind), ty::Adt(_, args)) = (self.tr.collection(t), t.kind()) else { return false };
+        match kind {
+            // The keys of a table differ, and of equal ones the last would win.
+            "BTreeMap" | "HashMap" => {
+                let whole = matches!(&pipe.src, Src::Table(inside) if matches!(**inside, Src::Zip(..)));
+                whole && pipe.stages.is_empty() && self.tr.exact(args.type_at(0))
+            }
+            _ => self.tr.exact(args.type_at(0)),
+        }
+    }
+
+    /// The items of a hash table, for one of the uses above.
+    pub fn table_pipe(&mut self, table: ExprId, part: &str, item: Ty<'tcx>, span: Span) -> R<Pipe<'tcx>> {
+        let t = self.et(table).peel_refs();
+        let (Some(kind), ty::Adt(_, args)) = (self.tr.collection(t), t.kind()) else { return no(span, SEEN) };
+        if !item.is_ref() && !matches!(item.kind(), ty::Tuple(ts) if ts.iter().all(|t| t.is_ref())) {
+            return no(span, format!("taking the items out of `{t}`"));
+        }
+        let place = self.steady(table)?;
+        let list = |cx: &mut Self, at: usize, call: &str| -> R<Src<'tcx>> {
+            let shown = cx.tr.ty(args.type_at(at), span)?;
+            let base = cx.temp("items", &format!("[{shown}]"), &format!("{call}({place})"));
+            Ok(Src::Slice { base, lo: String::new(), hi: String::new(), back: false })
+        };
+        let src = match (kind, part) {
+            ("HashSet", _) if self.tr.text_key(args.type_at(0)).is_some() => list(self, 0, "std.Map.keys_view")?,
+            ("HashSet", _) => list(self, 0, "std.Set.items_view")?,
+            (_, "keys") => list(self, 0, "std.Map.keys_view")?,
+            (_, "values") => list(self, 1, "std.Map.values_view")?,
+            _ => {
+                let ty::Tuple(ts) = item.kind() else { return no(span, SEEN) };
+                let pipe = |src, item| Box::new(Pipe { src, stages: Vec::new(), item, from: item, live: false });
+                let keys = list(self, 0, "std.Map.keys_view")?;
+                let values = list(self, 1, "std.Map.values_view")?;
+                Src::Zip(pipe(keys, ts[0]), pipe(values, ts[1]))
+            }
+        };
+        Ok(Pipe { src: Src::Table(Box::new(src)), stages: Vec::new(), item, from: item, live: false })
+    }
+}

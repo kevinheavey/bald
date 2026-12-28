@@ -1556,6 +1556,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     Needle::Text(n) if n.len() == 3 || n.starts_with("\"\\") && n.len() == 4 => {
                         format!("{{ (c: u32) -> bool => c == std.text.scalar_at({n}, 0) }}")
                     }
+                    Needle::Text(n) if method != "trim_matches" => {
+                        let side = method.strip_suffix("_matches").unwrap();
+                        return Ok(Some(format!("rs.{side}_text({s}, {n})")));
+                    }
                     Needle::Text(_) => return no(span, format!("`{method}` with a text")),
                 };
                 format!("rs.{method}({s}, {test})")
@@ -1752,7 +1756,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if matches!(method, "is_some" | "is_none" | "is_ok" | "is_err") {
             return Ok(None);
         }
-        let mut subject = self.val(args[0])?;
+        let mut subject = match self.lent_option(args[0]) {
+            Some(place) if matches!(method, "map" | "map_or" | "map_or_else") => self.val(place)?,
+            _ => self.val(args[0])?,
+        };
         if subject.starts_with('.') {
             subject = format!("{}{subject}", self.tr.ty(whole, span)?);
         }
@@ -2100,6 +2107,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         if let Some(text) = self.tried(span, |cx| cx.gap_call(&name, args, t, span))? {
             return Ok(text);
         }
+        if let Some(text) = self.hash_call(&name, args, t, span)? {
+            return Ok(text);
+        }
         if let Some(text) = self.tried(span, |cx| cx.collection_call(&name, args, t, span))? {
             return Ok(text);
         }
@@ -2143,6 +2153,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     }
                 }
                 let pipe = self.into_pipe_any(args[1])?;
+                let pipe = self.added(pipe, args[0], span)?;
                 let item = pipe.item;
                 self.each(pipe, Vec::new(), None, "x", span, &mut |cx, x| cx.put(into, &place, &x, item, span))?;
                 return Ok("()".into());

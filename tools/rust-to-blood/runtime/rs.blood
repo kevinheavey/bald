@@ -2299,6 +2299,22 @@ pub fn trim_start_matches(s: str, cut: u32 -> bool) -> view str {
     s[trim_start_at(s, cut)..s.len()]
 }
 
+pub fn trim_start_text(s: str, cut: str) -> view str {
+    let at: u64 = 0
+    if cut.len() > 0 {
+        while std.text.starts_with(s[at..s.len()], cut) { at += cut.len() }
+    }
+    s[at..s.len()]
+}
+
+pub fn trim_end_text(s: str, cut: str) -> view str {
+    let end: u64 = s.len()
+    if cut.len() > 0 {
+        while std.text.ends_with(s[0..end], cut) { end -= cut.len() }
+    }
+    s[0..end]
+}
+
 pub fn trim_end_matches(s: str, cut: u32 -> bool) -> view str {
     s[0..trim_end_at(s, 0, cut)]
 }
@@ -2501,6 +2517,33 @@ pub fn match_indices(s: view str, needle: str) -> Vec<(u64, view str)> {
         from = at + needle.len()
     }
     out
+}
+
+/// Why `try_reserve` gives no room.
+@derive(Copy, Eq)
+pub enum TryReserveError {
+    Capacity
+    Memory
+}
+
+pub fn TryReserveError.text(e: TryReserveError) -> str {
+    let why: str = match e {
+        .Capacity => "the computed capacity exceeded the collection's maximum"
+        .Memory => "the memory allocator returned an error"
+    }
+    "memory allocation failed because ${why}"
+}
+
+/// Blood's `reserve` ends the program where Rust gives an error. No process has
+/// 2^47 bytes, and below that Linux refuses only what its settings forbid.
+pub fn try_reserve<T>(mut list: Vec<T>, more: u64, size: u64) -> Result<(), TryReserveError> {
+    if size > 0 {
+        let most: u64 = 0x7fffffffffffffff / size
+        if more > most || list.len() > most - more { return .Err(TryReserveError.Capacity) }
+        if (list.len() + more) * size >= 0x800000000000 { return .Err(TryReserveError.Memory) }
+        list.reserve(more)
+    }
+    .Ok(())
 }
 
 // `vec::IntoIter`
@@ -3090,4 +3133,81 @@ pub fn once_fill<T: std.Copy + std.Storable>(cell: std.cell.Cell<Option<T>>, val
     if cell.get() is .Some(_) { panic<()>("reentrant init") }
     cell.set(.Some(value))
     value
+}
+
+/// Whether a table has a key with this text. The keys must hash as their texts do.
+@overflow(wrap)
+pub fn finds_text<K, V>(m: std.Map<K, V>, text: str, shown: |K| -> str) -> bool {
+    try {
+        let _ = std.Map.find(m, text.hash(), |key: K| -> bool { shown(key) == text })?
+        true
+    } catch { std.NotFound { .. } => false }
+}
+
+// rustc-hash's hasher
+
+pub struct FxHasher { hash: u64 }
+
+pub fn FxHasher.new() -> FxHasher { FxHasher { hash: 0 } }
+
+@overflow(wrap)
+pub fn FxHasher.write_u64(mut h: FxHasher, x: u64) {
+    h.hash = (h.hash + x) * 0xf1357aea2e62a9c5
+}
+
+pub fn FxHasher.write(mut h: FxHasher, bytes: [u8]) {
+    FxHasher.write_u64(mut h, fx_bytes(bytes))
+}
+
+/// `<[u8] as Hash>::hash`, which writes the length first.
+pub fn FxHasher.write_slice(mut h: FxHasher, bytes: [u8]) {
+    FxHasher.write_u64(mut h, bytes.len())
+    FxHasher.write(mut h, bytes)
+}
+
+/// `<str as Hash>::hash`, which ends the text with a byte that no text has.
+pub fn FxHasher.write_str(mut h: FxHasher, text: str) {
+    FxHasher.write(mut h, bytes(text))
+    FxHasher.write_u64(mut h, 0xff)
+}
+
+pub fn FxHasher.finish(h: FxHasher) -> u64 {
+    (h.hash << 26) | (h.hash >> 38)
+}
+
+fn fx_bytes(bytes: [u8]) -> u64 {
+    let len: u64 = bytes.len()
+    let s0: u64 = 0x243f6a8885a308d3
+    let s1: u64 = 0x13198a2e03707344
+    if len <= 16 {
+        if len >= 8 {
+            s0 = s0 ^ fx_word(bytes, 0, 8)
+            s1 = s1 ^ fx_word(bytes, len - 8, 8)
+        } else if len >= 4 {
+            s0 = s0 ^ fx_word(bytes, 0, 4)
+            s1 = s1 ^ fx_word(bytes, len - 4, 4)
+        } else if len > 0 {
+            s0 = s0 ^ bytes[0].to_u64()
+            s1 = s1 ^ ((bytes[len - 1].to_u64() << 8) | bytes[len / 2].to_u64())
+        }
+    } else {
+        let at: u64 = 0
+        while at + 16 <= len - 1 {
+            let x: u64 = fx_word(bytes, at, 8)
+            let y: u64 = fx_word(bytes, at + 8, 8)
+            let t: u64 = std.hash.wymix(s0 ^ x, 0xa4093822299f31d0 ^ y)
+            s0 = s1
+            s1 = t
+            at += 16
+        }
+        s0 = s0 ^ fx_word(bytes, len - 16, 8)
+        s1 = s1 ^ fx_word(bytes, len - 8, 8)
+    }
+    std.hash.wymix(s0, s1) ^ len
+}
+
+fn fx_word(bytes: [u8], at: u64, size: u64) -> u64 {
+    let x: u64 = 0
+    for i in 0..size { x = x | (bytes[at + i].to_u64() << (8 * i)) }
+    x
 }

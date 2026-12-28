@@ -64,7 +64,10 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | `OnceCell` and `OnceLock` are a `Cell` of an `Option`, for small `Copy` values only | Blood changes nothing else through a view | B, P |
 | A call that changes a reader is written out while a view that the reader gave is still used, and a reader that moves then is made again from its fields | Rust ties such a view to the bytes, Blood to the reader | P |
 | A `static` that can change is refused | Blood has no globals. Its nearest thing, a service, would have to be named by every caller | B |
-| Iterating over a hash table is refused, and so is a heap's `into_vec` | Its order differs between the languages, and the translator doesn't check whether that matters | B |
+| Iterating over a hash table, and a heap's `into_vec`, is accepted only where the order can't be seen: counts, sums of integers, `min` and `max`, collecting into a tree, heap or other table, or into a list that is only measured, emptied, filtered or sorted whole before any other use. Every closure on the way may only give a value, and equal items must be the same | The order differs between the languages. If closures panic for several items, which panic comes first can differ | B |
+| A set of keys that hash as the text they lend is a `std.Map` with nothing for values | Blood finds a key by another type's hash only in its maps | P |
+| rustc-hash's hasher is copied line by line | Its results are stored and compared, unlike those of a table's own hashing | C |
+| `try_reserve` fails for sizes over `isize::MAX` and for 2^47 bytes or more | Blood's `reserve` ends the program, and no process has that much | P |
 | A tree of references holds copies of what they refer to, so a tree with a cell is refused; a hash table holds the views | Blood's trees refuse views, and its hash tables take them | P |
 | A range of a tree that Rust refuses stops with Rust's text; on an empty tree it stops with its own | Rust refuses it only if the tree has held something | R |
 | `rs.text_at` reads a text for a kept iterator | Blood ties a view of `words[at]` to the turn of a loop that made it, and not one that a function returns | P |

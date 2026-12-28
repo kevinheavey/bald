@@ -173,6 +173,12 @@ impl<'tcx> Cx<'_, 'tcx> {
                     self.push(swap.clone());
                     self.keep_lent(swap);
                 }
+                if !first.contains('.') {
+                    // It can stay there. Blood lets no closure move it out.
+                    self.vars.insert(var, Var::Text(first));
+                    self.staying.insert(var);
+                    continue;
+                }
                 let lent = self.temp(name.as_str(), &shown, &format!("move {first}"));
                 self.keep_lent(format!("{first} = move {lent}"));
                 self.vars.insert(var, Var::Text(lent));

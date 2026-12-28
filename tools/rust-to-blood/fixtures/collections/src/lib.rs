@@ -279,3 +279,73 @@ fn loops_over_options() {
     }
     assert_eq!(found, [0, 1, 3, 100, 200, 201, 20, 21, 23, 102, 202, 30, 40, 41, 43, 104, 204]);
 }
+#[test]
+fn retained() {
+    let mut list = vec![(1u8, "a".to_owned()), (2, "b".into()), (3, "c".into()), (4, "d".into())];
+    let mut looked = 0;
+    list.retain_mut(|(n, text)| {
+        looked += 1;
+        if *n == 3 {
+            text.push('!');
+            return true;
+        }
+        *n += 1;
+        *n % 2 == 1
+    });
+    assert_eq!((looked, format!("{list:?}")), (4, r#"[(3, "b"), (3, "c!"), (5, "d")]"#.to_owned()));
+    let mut tree = BTreeMap::from([(1u8, vec![1u8]), (2, vec![2]), (3, vec![3]), (4, vec![])]);
+    let odd = |n: u8| n % 2 == 1;
+    tree.retain(|&k, v| {
+        v.push(k);
+        v.len() == 1 || odd(k)
+    });
+    assert_eq!(format!("{tree:?}"), "{1: [1, 1], 3: [3, 3], 4: [4]}");
+}
+struct Span<'a> {
+    text: &'a str,
+    size: u32,
+}
+fn sizes(spans: &[Span]) -> u32 {
+    spans.iter().map(|s| s.size * s.text.len() as u32).sum()
+}
+#[test]
+fn small_parts_of_std() {
+    let span = Span { text: "abc", size: 4 };
+    assert_eq!((sizes(std::slice::from_ref(&span)), span.size), (12, 4));
+    let list = [7u32, 8, 10];
+    assert_eq!((6..).zip(&list).filter(|&(i, &n)| i + 1 == n).count(), 2);
+    assert_eq!(("--a--b".trim_start_matches("--"), "aaa".trim_start_matches("aa")), ("a--b", "a"));
+    assert_eq!(
+        (" x".trim_start_matches(""), "a::::".trim_end_matches("::"), "".trim_end_matches("a")),
+        (" x", "a", "")
+    );
+}
+#[test]
+fn room() {
+    let mut list: Vec<u64> = vec![1];
+    assert!(list.try_reserve_exact(10).is_ok() && list.try_reserve(0).is_ok());
+    let error = list.try_reserve_exact(usize::MAX).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "memory allocation failed because the computed capacity exceeded the collection's maximum"
+    );
+    let error = list.try_reserve(1 << 59).unwrap_err();
+    assert_eq!(error.to_string(), "memory allocation failed because the memory allocator returned an error");
+    assert_eq!(list, [1]);
+}
+fn ahead_pairs<'a>(mut args: impl Iterator<Item = &'a str>, most: usize) -> Vec<(&'a str, Option<&'a str>)> {
+    let mut out = Vec::new();
+    let first = args.next();
+    out.extend(first.map(|x| (x, None)));
+    let mut ahead = args.by_ref().take(most).peekable();
+    while let Some(arg) = ahead.next() {
+        out.push((arg, ahead.peek().copied()));
+    }
+    out
+}
+#[test]
+fn lent_for_the_last_time() {
+    let args = ["a", "b", "c", "d"];
+    assert_eq!(ahead_pairs(args.into_iter(), 2), [("a", None), ("b", Some("c")), ("c", None)]);
+    assert_eq!(ahead_pairs(args.into_iter(), 9).len(), 4);
+}
