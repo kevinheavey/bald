@@ -93,7 +93,7 @@ def catalog : List Slice := [
   -- The direct GNU executable has State::Gnu tag 0 and Gnu::Executable
   -- tag 0. OutputKind::Executable is 0 (repr(u8)). The history bit
   -- was_shared is not read by these queries.
-  { file := "args-output-mode", name := "fn <impl at crates/bald-args-output-mode/src/lib.rs:134:1: 134:16>::lld("
+  { file := "args-output-mode", name := "fn <impl at crates/bald-args-output-mode/src/lib.rs:132:1: 132:16>::lld("
     header := "gnuLld : Option Bool"
     numeric := [2]
     dict := [
@@ -101,14 +101,14 @@ def catalog : List Slice := [
       (1,"_0 = const false; goto bb3","let r0 := false"),
       (2,"_0 = const true; goto bb3","let r0 := true"),
       (3,"return","")] },
-  { file := "args-output-mode", name := "fn <impl at crates/bald-args-output-mode/src/lib.rs:25:1: 25:9>::kind("
+  { file := "args-output-mode", name := "fn <impl at crates/bald-args-output-mode/src/lib.rs:24:1: 24:9>::kind("
     header := "gnuKind (tag : Nat) : Option Nat"
     numeric := [2]
     dict := [
       (0,"_2 = discriminant(_1); switchInt(move _2) -> [0: bb5, 1: bb4, 2: bb3, 3: bb2, otherwise: bb1]","let r2 := tag"),
       (5,"_0 = Executable; goto bb6","let r0 := (0 : Nat)"),
       (6,"return","")] },
-  { file := "args-elf", name := "fn <impl at crates/bald-args-elf/src/lib.rs:173:1: 173:16>::is_shared("
+  { file := "args-elf", name := "fn <impl at crates/bald-args-elf/src/lib.rs:172:1: 172:16>::is_shared("
     header := "kindShared (tag : Nat) : Bool"
     total := true
     numeric := [2]
@@ -117,7 +117,7 @@ def catalog : List Slice := [
       (1,"_0 = const false; goto bb3","let r0 := false"),
       (2,"_0 = const true; goto bb3","let r0 := true"),
       (3,"return","")] },
-  { file := "args-elf", name := "fn <impl at crates/bald-args-elf/src/lib.rs:173:1: 173:16>::is_pie("
+  { file := "args-elf", name := "fn <impl at crates/bald-args-elf/src/lib.rs:172:1: 172:16>::is_pie("
     header := "kindPie (tag : Nat) : Bool"
     total := true
     numeric := [2]
@@ -126,7 +126,7 @@ def catalog : List Slice := [
       (1,"_0 = const false; goto bb3","let r0 := false"),
       (2,"_0 = const true; goto bb3","let r0 := true"),
       (3,"return","")] },
-  { file := "args-elf", name := "fn <impl at crates/bald-args-elf/src/lib.rs:173:1: 173:16>::is_relocatable("
+  { file := "args-elf", name := "fn <impl at crates/bald-args-elf/src/lib.rs:172:1: 172:16>::is_relocatable("
     header := "kindReloc (tag : Nat) : Bool"
     total := true
     numeric := [2]
@@ -135,7 +135,7 @@ def catalog : List Slice := [
       (1,"_0 = const false; goto bb3","let r0 := false"),
       (2,"_0 = const true; goto bb3","let r0 := true"),
       (3,"return","")] },
-  { file := "args-output-mode", name := "fn <impl at crates/bald-args-output-mode/src/lib.rs:134:1: 134:16>::requests("
+  { file := "args-output-mode", name := "fn <impl at crates/bald-args-output-mode/src/lib.rs:132:1: 132:16>::requests("
     header := "gnuRequests : Option (Bool × Bool × Bool)"
     numeric := [2]
     dict := [
@@ -147,12 +147,12 @@ def catalog : List Slice := [
       (8,"_7 = OutputKind::is_relocatable(copy _4) -> return bb9","let r7 := kindReloc r4"),
       (9,"_0 = Requests { shared: move _5, pie: move _6, relocatable: move _7 }; goto bb11","let r0 := (r5,r6,r7)"),
       (11,"return","")] },
-  { file := "args-output-mode", name := "fn <impl at crates/bald-args-output-mode/src/lib.rs:134:1: 134:16>::shared("
+  { file := "args-output-mode", name := "fn <impl at crates/bald-args-output-mode/src/lib.rs:132:1: 132:16>::shared("
     header := "gnuShared : Option Bool"
     dict := [
       (0,"_2 = OutputMode::requests(copy _1) -> return bb1","gnuRequests.bind fun r2 =>"),
       (1,"_0 = copy (_2.0: bool); return","let r0 := r2.1")] },
-  { file := "args-output-mode", name := "fn <impl at crates/bald-args-output-mode/src/lib.rs:134:1: 134:16>::relocatable("
+  { file := "args-output-mode", name := "fn <impl at crates/bald-args-output-mode/src/lib.rs:132:1: 132:16>::relocatable("
     header := "gnuReloc : Option Bool"
     dict := [
       (0,"_2 = OutputMode::requests(copy _1) -> return bb1","gnuRequests.bind fun r2 =>"),
@@ -510,7 +510,7 @@ def catalog : List Slice := [
       (198,"_290 = &((_124.2: bald_args_state::CommonState<'_>).3: bald_args_output_mode::OutputMode); _289 = bald_args_output_mode::OutputMode::lld(move _290) -> return bb199",
         "gnuLld.bind fun r289 =>"),
       (199,"switchInt(move _289) -> [0: bb200, otherwise: bb210]",""),
-      (200,"_291 = copy ((_124.9: bald_args_pe::PeArgs).104: bool); switchInt(move _291) -> [0: bb201, otherwise: bb210]","let r291 := s.peLink"),
+      (200,"_291 = copy ((_124.9: bald_args_pe::PeArgs).105: bool); switchInt(move _291) -> [0: bb201, otherwise: bb210]","let r291 := s.peLink"),
       (201,"_292 = copy ((_124.7: bald_args_macho::MachoArgs).77: bool); switchInt(move _292) -> [0: bb202, otherwise: bb210]","let r292 := s.ld64"),
       (202,"_297 = &(((_124.2: bald_args_state::CommonState<'_>).0: bald_args_common::CommonArgs<'_>).2: std::path::PathBuf); _296 = <PathBuf as Deref>::deref(move _297) -> return bb203",
         "let r296 := s.output"),
@@ -529,9 +529,9 @@ def catalog : List Slice := [
 
 private def edits : List (String × Nat × String × String) := [
   ("fn <impl at crates/bald-driver-options/src/lib.rs:7:30: 7:39>::eq(",0,"move _4","move _3"),
-  ("fn <impl at crates/bald-args-output-mode/src/lib.rs:134:1: 134:16>::lld(",1,"const false","const true"),
-  ("fn <impl at crates/bald-args-output-mode/src/lib.rs:25:1: 25:9>::kind(",5,"Executable","Shared"),
-  ("fn <impl at crates/bald-args-output-mode/src/lib.rs:134:1: 134:16>::requests(",9,"shared: move _5","shared: move _6"),
+  ("fn <impl at crates/bald-args-output-mode/src/lib.rs:132:1: 132:16>::lld(",1,"const false","const true"),
+  ("fn <impl at crates/bald-args-output-mode/src/lib.rs:24:1: 24:9>::kind(",5,"Executable","Shared"),
+  ("fn <impl at crates/bald-args-output-mode/src/lib.rs:132:1: 132:16>::requests(",9,"shared: move _5","shared: move _6"),
   ("fn check_filtees(",4,"move _6, move _8","move _8, move _6"),
   ("fn check_filtees(",6,"-f may","-F may"),
   ("fn check_filtees(",10,"-F may","-f may"),
@@ -606,7 +606,9 @@ private def edits : List (String × Nat × String × String) := [
   ("fn parse_with_diagnostics_inner(",259,"_367","_368"),
   ("fn parse_with_diagnostics_inner(",195,"_281","_283"),
   ("fn parse_with_diagnostics_inner(",198,"::lld","::shared"),
-  ("fn parse_with_diagnostics_inner(",200,".104:",".102:"),
+  -- The former lld_link slot now selects no_default_libraries, also a bool.
+  ("fn parse_with_diagnostics_inner(",200,".105:",".104:"),
+  ("fn parse_with_diagnostics_inner(",200,".105:",".102:"),
   ("fn parse_with_diagnostics_inner(",201,".77:",".76:"),
   ("fn parse_with_diagnostics_inner(",202,".2: std::path",".1: std::path"),
   ("fn parse_with_diagnostics_inner(",204,"[3]","[2]"),

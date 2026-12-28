@@ -104,7 +104,7 @@ pub fn run<'a, const STRICT: bool>(
             starts: Vec::new(),
             data: Vec::new(),
             offsets: Vec::new(),
-            commons: vec![None; p.script_commons.len()],
+            commons: vec![None; p.symbols.script_commons.len()],
             thunks: Vec::new(),
             tables: Vec::new(),
             sizes: FxHashMap::default(),
@@ -344,10 +344,10 @@ pub fn run<'a, const STRICT: bool>(
                                     }
                                 }
                                 if spec.common {
-                                    for (common, place) in p.script_commons.iter().zip(&mut program.commons) {
+                                    for (common, place) in p.symbols.script_commons.iter().zip(&mut program.commons) {
                                         let object = &objects[common.object];
                                         if place.is_none()
-                                            && common.section(p.common_out) == Some(id)
+                                            && common.section(p.symbols.common_out) == Some(id)
                                             && spec.matches_common_file(object.origin.source(&object.name))
                                         {
                                             let align = subalign.unwrap_or(common.align);
@@ -402,8 +402,8 @@ pub fn run<'a, const STRICT: bool>(
                         }
                     }
                     if last {
-                        for (common, place) in p.script_commons.iter().zip(&mut program.commons) {
-                            if place.is_none() && common.section(p.common_out) == Some(id) {
+                        for (common, place) in p.symbols.script_commons.iter().zip(&mut program.commons) {
+                            if place.is_none() && common.section(p.symbols.common_out) == Some(id) {
                                 let next = bald_pe_script_plan::environment::align(start + size, common.align)? - start;
                                 *place = Some(next);
                                 size = next + common.size;

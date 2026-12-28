@@ -46,7 +46,7 @@ thread-local storage. They are built with a static and a shared `libstd` or
 `python3 scripts/check-lean-machines.py` builds the linker and does both for the
 other machines with their cross compilers, and runs the programs in QEMU.
 It needs the packages and Rust targets that the `machines` job in
-`.github/workflows/kani.yml` installs. `--arch` picks a machine.
+`.github/workflows/lean-proofs.yml` installs. `--arch` picks a machine.
 
 ## Stages
 

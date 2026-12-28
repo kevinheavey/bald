@@ -1,6 +1,6 @@
 //! Run the real token transfers against a byte queue and the gate's count
 //! contract. The native tests cover the actual Rayon gate, FIFO and poll.
-#![cfg(all(target_os = "linux", target_arch = "x86_64", not(kani)))]
+#![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
 use bald_jobserver_tokens::{IDLE_RETURN, Jobserver, State};
 use loom::sync::{Arc, Mutex};

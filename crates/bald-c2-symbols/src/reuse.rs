@@ -33,14 +33,18 @@ fn field(hash: &mut XxHash3_128, tag: u8, bytes: &[u8]) {
 
 impl Fingerprint {
     pub fn start(inputs: &Inputs, version: [u16; 4], dll: &Path, manifest: &[u8]) -> Self {
-        // BC25, full generation, explicit /LTCGOUT and debug links all
-        // require the normal generation path.
-        if !inputs.incremental || !inputs.omit_types || inputs.debug {
+        // Profile use has a separate object cache. Training must always
+        // generate instrumentation and write the requested database.
+        let profile_use = inputs.profile.as_ref().is_some_and(|(mode, _)| !mode.training());
+        if !(inputs.incremental || profile_use) || !inputs.omit_types || inputs.debug {
             return Self::default();
         }
         let mut hash = Box::new(XxHash3_128::new());
         // Bump when the lowering of a given selection or the ABI changes.
         hash.write(b"Bald C2 release v2");
+        if profile_use {
+            hash.write(b"PGO initialization v3");
+        }
         for word in version {
             hash.write(&word.to_le_bytes());
         }

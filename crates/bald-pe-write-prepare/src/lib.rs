@@ -51,20 +51,7 @@ pub struct Prepared<'a> {
     pub placements: Vec<Placements>,
     pub externals: bald_pe_externals::Externals<'a>,
     pub traditional_import: Option<TraditionalImportPlan>,
-    pub directive_aliases: Vec<(&'a [u8], &'a [u8])>,
-    pub alternate_by_source: FxHashMap<&'a [u8], &'a [u8]>,
-    pub weak_aliases: Vec<(&'a [u8], &'a [u8])>,
-    pub blocked_anti_aliases: Vec<(&'a [u8], &'a [u8])>,
-    pub local_weak: Vec<bald_pe_weak::Alias<'a>>,
-    pub coff_weak_by_source: FxHashMap<&'a [u8], &'a [u8]>,
-    pub ctor_list_out: Option<OutputSectionId>,
-    pub dtor_list_out: Option<OutputSectionId>,
-    pub common_place: FxHashMap<&'a [u8], u64>,
-    pub common_out: Option<OutputSectionId>,
-    /// Each common symbol's (offset, size) in `common_out`.
-    pub common_spans: Vec<(u64, u64)>,
-    /// The same symbols, for a script to place.
-    pub script_commons: Vec<symbols::ScriptCommon<'a>>,
+    pub symbols: symbols::OutputSymbols<'a>,
     pub forced_symbols: Vec<&'a [u8]>,
     pub forced_imports: FxHashSet<&'a [u8]>,
     pub thunk_syms: Vec<BString>,
@@ -102,14 +89,14 @@ impl Prepared<'_> {
         let counted = |out: &OutSec| matches!(out.name.as_slice(), b".idata" | b".reloc");
         let mut only: Vec<bool> = self.outsecs.iter().map(|out| !counted(out)).collect();
         let fed = self.placements.iter().flatten().filter(|p| !p.dropped()).map(|p| p.out);
-        let tables = [self.edata_idx, self.debug_plan.as_ref().map(|d| d.out), self.common_out, self.text_idx];
+        let tables = [self.edata_idx, self.debug_plan.as_ref().map(|d| d.out), self.symbols.common_out, self.text_idx];
         let imports = [self.idata_section.map(IdataSection::id)]
             .into_iter()
             .chain([self.traditional_import.filter(|i| i.iat_size != 0).map(|i| i.out)]);
         let built = [self.runtime_pseudo_reloc.filter(|t| t.2 != 0).map(|t| t.0), self.script_reloc.map(|t| t.0)]
             .into_iter()
             .chain(self.delay_layout.iter().flat_map(|d| [Some(d.data), Some(d.writable)]));
-        let commons = self.script_commons.iter().filter_map(|common| Some(common.elsewhere?.0));
+        let commons = self.symbols.script_commons.iter().filter_map(|common| Some(common.elsewhere?.0));
         for out in fed.chain(commons).chain(tables.into_iter().chain(imports).chain(built).flatten()) {
             if let Some(slot) = only.get_mut(self.canonical(out).index()) {
                 *slot = false;
@@ -144,7 +131,7 @@ impl Prepared<'_> {
         && opts.section_starts.is_empty()
         && opts.incremental_record
         // Private ABS and section defaults publish an exact owner/election forest. The recorder still requires that forest before saving state.
-        && self.local_weak.iter().all(|a| {
+        && self.symbols.local_weak.iter().all(|a| {
             let section = objects[a.object].symbols.at(a.target.index()).section_number;
             section == bald_coff_types::IMAGE_SYM_ABSOLUTE || section > 0
         })
@@ -327,7 +314,8 @@ pub fn prepare_timed<'a>(
         sections.externals = Default::default();
     }
     phase("pe-section-layout");
-    let mut symbols = symbols::plan(par, objects, opts, &mut sections, source_imports, names)?;
+    let symbols::SymbolPlan { defined, absolute_names, mut symbols } =
+        symbols::plan(par, objects, opts, &mut sections, source_imports, names)?;
     if let Some(warn) = opts.duplicate_weak {
         sections.warnings.extend(symbols::check_duplicate_weak(
             par,
@@ -338,7 +326,7 @@ pub fn prepare_timed<'a>(
             opts.msvc_weak,
         )?);
     }
-    symbols::constant_import_aliases(source_imports, &symbols.defined, &mut symbols.alternate_by_source);
+    symbols::constant_import_aliases(source_imports, &defined, &mut symbols.alternate_by_source);
     if image.machine == bald_coff_types::IMAGE_FILE_MACHINE_ARM64EC {
         bald_pe_arm64ec_imports::drop_shadowed_aliases(
             source_imports.iter().map(|import| (import.name.as_slice(), import.import_type)),
@@ -346,7 +334,7 @@ pub fn prepare_timed<'a>(
             &mut symbols.weak_aliases,
         );
         for (plain, mangled) in bald_pe_arm64ec_imports::exports::aliases(objects, &export_requests) {
-            if !symbols.defined.contains_key(plain) && !symbols.coff_weak_by_source.contains_key(plain) {
+            if !defined.contains_key(plain) && !symbols.coff_weak_by_source.contains_key(plain) {
                 symbols.alternate_by_source.entry(plain).or_insert(mangled);
             }
         }
@@ -366,7 +354,7 @@ pub fn prepare_timed<'a>(
             (opts.gnu_ld, opts.gnu_default_layout()),
         ),
         &mut sections,
-        &symbols.defined,
+        &defined,
         &symbols.alternate_by_source,
         &symbols.coff_weak_by_source,
         &roots,
@@ -395,21 +383,20 @@ pub fn prepare_timed<'a>(
         if force_unresolved { imports.thunk_syms.iter().map(|s| s.as_slice()).collect() } else { FxHashSet::default() };
     let unresolved = |name: &[u8]| {
         let mut name = name;
-        for _ in 0..=symbols.coff_weak_by_source.len() + symbols.alternate_by_source.len() {
-            if symbols.defined.contains_key(name) {
+        for _ in 0..=symbols.alias_limit() {
+            if defined.contains_key(name) {
                 return false;
             }
-            if symbols.absolute_names.contains(name) {
+            if absolute_names.contains(name) {
                 return true;
             }
-            let Some(&next) = symbols.coff_weak_by_source.get(name).or_else(|| symbols.alternate_by_source.get(name))
-            else {
+            let Some(next) = symbols.alias_target(name) else {
                 break;
             };
             name = next;
         }
         force_unresolved
-            && !(symbols.defined.contains_key(name)
+            && !(defined.contains_key(name)
                 || symbols.alternate_by_source.contains_key(name)
                 || symbols.coff_weak_by_source.contains_key(name)
                 || symbols.common_place.contains_key(name)
@@ -441,8 +428,7 @@ pub fn prepare_timed<'a>(
         (thunk_size, opts.gnu_ld),
         &mut sections,
         (&imports, &exports, entry),
-        (force_unresolved || arm64 && !symbols.absolute_names.is_empty())
-            .then_some(&unresolved as &dyn Fn(&[u8]) -> bool),
+        (force_unresolved || arm64 && !absolute_names.is_empty()).then_some(&unresolved as &dyn Fn(&[u8]) -> bool),
     )?;
     sections.warnings.extend(exports.warnings);
     if let Some(out) = symbols.common_out {
@@ -477,18 +463,7 @@ pub fn prepare_timed<'a>(
         externals: sections.externals,
         placements: sections.placements,
         traditional_import: sections.traditional_import,
-        directive_aliases: symbols.directive_aliases,
-        alternate_by_source: symbols.alternate_by_source,
-        weak_aliases: symbols.weak_aliases,
-        blocked_anti_aliases: symbols.blocked_anti_aliases,
-        local_weak: symbols.local_weak,
-        coff_weak_by_source: symbols.coff_weak_by_source,
-        ctor_list_out: symbols.ctor_list_out,
-        dtor_list_out: symbols.dtor_list_out,
-        common_place: symbols.common_place,
-        common_out: symbols.common_out,
-        common_spans: symbols.common_spans,
-        script_commons: symbols.script_commons,
+        symbols,
         forced_symbols: imports.forced_symbols,
         forced_imports: imports.forced_imports,
         thunk_syms: imports.thunk_syms,

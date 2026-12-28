@@ -95,67 +95,36 @@ impl<'link> SharedObject<'link> {
     /// A copy with `defs` in place of this library's definitions, sparing
     /// the clone of a large table that is about to be filtered.
     pub fn with_defs(&self, defs: Map<'link>) -> Self {
-        let Self {
-            dynsym_base,
-            rank,
-            grouped,
-            has_variant_cc,
-            has_tls_definitions,
-            has_ifunc_definitions,
-            has_version_definitions,
-            name,
-            soname,
-            strong_undefs,
-            extraction_resolved,
-            needed,
-            audit,
-            runpath,
-            refs,
-            as_needed,
-            common_checked,
-            indirect,
-            archive_mode,
-            copy_needed,
-            copied_dependency,
-            is_pie,
-            e_machine,
-            elf32,
-            big_endian,
-            sections,
-            e_flags,
-            aarch64_features,
-            defs: _,
-        } = self;
         Self {
-            dynsym_base: *dynsym_base,
-            rank: *rank,
-            grouped: *grouped,
-            has_variant_cc: *has_variant_cc,
-            has_tls_definitions: *has_tls_definitions,
-            has_ifunc_definitions: *has_ifunc_definitions,
-            has_version_definitions: *has_version_definitions,
-            name: name.clone(),
-            soname: soname.clone(),
+            dynsym_base: self.dynsym_base,
+            rank: self.rank,
+            grouped: self.grouped,
+            has_variant_cc: self.has_variant_cc,
+            has_tls_definitions: self.has_tls_definitions,
+            has_ifunc_definitions: self.has_ifunc_definitions,
+            has_version_definitions: self.has_version_definitions,
+            name: self.name.clone(),
+            soname: self.soname.clone(),
             defs: Definitions::eager(defs),
-            strong_undefs: strong_undefs.clone(),
-            extraction_resolved: extraction_resolved.clone(),
-            needed: needed.clone(),
-            audit: audit.clone(),
-            runpath: runpath.clone(),
-            refs: refs.clone(),
-            as_needed: *as_needed,
-            common_checked: *common_checked,
-            indirect: *indirect,
-            archive_mode: *archive_mode,
-            copy_needed: *copy_needed,
-            copied_dependency: *copied_dependency,
-            is_pie: *is_pie,
-            e_machine: *e_machine,
-            elf32: *elf32,
-            big_endian: *big_endian,
-            sections: *sections,
-            e_flags: *e_flags,
-            aarch64_features: *aarch64_features,
+            strong_undefs: self.strong_undefs.clone(),
+            extraction_resolved: self.extraction_resolved.clone(),
+            needed: self.needed.clone(),
+            audit: self.audit.clone(),
+            runpath: self.runpath.clone(),
+            refs: self.refs.clone(),
+            as_needed: self.as_needed,
+            common_checked: self.common_checked,
+            indirect: self.indirect,
+            archive_mode: self.archive_mode,
+            copy_needed: self.copy_needed,
+            copied_dependency: self.copied_dependency,
+            is_pie: self.is_pie,
+            e_machine: self.e_machine,
+            elf32: self.elf32,
+            big_endian: self.big_endian,
+            sections: self.sections,
+            e_flags: self.e_flags,
+            aarch64_features: self.aarch64_features,
         }
     }
 }
@@ -806,7 +775,7 @@ impl<'link> Dynsyms<'_, 'link> {
             part.refs.push(DsoRef {
                 symbol_index: i as u32,
                 variant_cc: sym.st_other & 0x80 != 0,
-                name: version.map_or(nm, |v| storage.retain([nm, b"@", v.name].concat())),
+                name: version.map_or(nm, |v| versioned_reference(storage, nm, v.name)),
                 kind: if sym.binding() == STB_WEAK { DsoRefKind::Weak } else { DsoRefKind::Strong },
                 sym_type: sym.sym_type(),
                 versioned: index > VER_NDX_GLOBAL,
@@ -848,6 +817,19 @@ impl<'link> Dynsyms<'_, 'link> {
         Ok(())
     }
 }
+
+/// Build `name@version` in the link arena. Retaining a separate Vec
+/// for every versioned import would also keep its allocation alive.
+#[inline(always)]
+fn versioned_reference<'link>(storage: &'link LinkStorage, name: &[u8], version: &[u8]) -> &'link [u8] {
+    // The fill leaves the separator in place between the two copies.
+    let dst = storage.slice(name.len() + 1 + version.len(), b'@');
+    let (base, suffix) = dst.split_at_mut(name.len());
+    base.copy_from_slice(name);
+    suffix[1..].copy_from_slice(version);
+    dst
+}
+
 /// What one run of a library's dynamic symbols contributes, in symbol order.
 struct DynsymPart<'link> {
     keys: KeyListBuilder<'link>,

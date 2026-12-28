@@ -16,6 +16,35 @@ set_option maxRecDepth 100000
 set_option maxHeartbeats 0
 set_option cbv.maxSteps 100000000
 
+-- Decode each little-endian field once, using the checked bytes of either caller.
+private theorem field {file : ByteArray} {whole : Nat}
+    (file_bytes : ∀ p, Relr.Elf.bytes file p = whole >>> (8*p) % 256) (p n : Nat) :
+    Relr.Elf.number file p n = whole >>> (8*p) % 256^n := by
+  induction n generalizing p with
+  | zero => simp [Relr.Elf.number,Relr.Store.read,Relr.value,Nat.mod_one]
+  | succ n ih =>
+    have step : Relr.Elf.number file p (n+1) =
+        Relr.Elf.bytes file p + 256 * Relr.Elf.number file (p+1) n := by
+      simp only [Relr.Elf.number,Relr.Store.read,List.range_succ_eq_map,List.map_cons,
+        List.map_map,Function.comp_def,Relr.value,Nat.add_zero,Nat.add_assoc,Nat.add_comm 1]
+    rw [step,file_bytes,ih,Nat.mul_add,Nat.mul_one,Nat.shiftRight_add,
+      Nat.shiftRight_eq_div_pow (whole >>> (8*p)) 8,Nat.pow_succ]
+    have e := Nat.mod_add_div ((whole >>> (8*p)) % (256^n * 256)) 256
+    rw [Nat.mod_mul_left_mod,Nat.mod_mul_left_div_self] at e
+    exact e
+
+private theorem callerField (p n : Nat) :
+    Relr.Elf.number DriverPositiveExample.PC.one p n =
+      DriverPositiveExample.PC.oneNumber >>> (8*p) % 256^n :=
+  field DriverPositiveExample.PC.one_bytes p n
+
+private theorem renamedField (p n : Nat) :
+    Relr.Elf.number DriverGnuDomain.MissingPair.one p n =
+      DriverGnuDomain.MissingPair.packed >>> (8*p) % 256^n :=
+  field DriverGnuDomain.MissingPair.one_bytes p n
+
+attribute [local cbv_eval] callerField renamedField
+
 private theorem callerPlain : plain first := by
   unfold plain
   rw [← DriverPositiveExample.PC.one_is]
@@ -32,10 +61,12 @@ theorem hands (h : Scope fs argv) : HandsFor driver fs argv j1 := by
   rcases (DriverUnifiedScope.casesOf fs argv).mp h with ⟨_,rfl | rfl | rfl⟩
   · change HandsFor DriverGnuDomain.inv DriverPositiveExample.PC.files argv j1
     have domain : DriverGnuDomain.Domain DriverPositiveExample.PC.files argv := DriverGnuDomain.pc
+    have parsed := DriverStripParity.parsed (strip := true) (paths := ["a.o","b.o"]) domain
     rw [← job_]
     exact .intro (words := argv) (by rw [DriverGnuDomain.expansion domain]; rfl) plugged
-      (s := stateOf) (by rw [DriverGnuDomain.interpret domain]; kernel_rfl) given (by kernel_rfl)
-      ((DriverGnuDomain.gnuMatches domain _).mpr (by kernel_rfl)) (.inr (by rw [job_]; kernel_rfl))
+      (s := stateOf) (congrArg (fun x : CoreLink.Snapshot _ =>
+        x.run DriverPositiveExample.PC.files) parsed) given rfl
+      ((DriverGnuDomain.gnuMatches domain _).mpr rfl) (.inr (by rw [job_]; kernel_rfl))
   · exact DriverGnuDomain.Clash.hands
   · exact DriverGnuDomain.MissingPair.hands
 
@@ -100,20 +131,17 @@ theorem belowCutoff {α : Type} {u v : α} (sections : α → Nat)
     (left : fs.read "a.o" = some (bytes u)) (right : fs.read "b.o" = some (bytes v))
     (counts : ∀ w ∈ [u,v], sections w = Relr.Elf.number (bytes w) 60 2) :
     ([u,v].map sections).sum < 8192 := by
-  have low : Relr.Elf.number first 60 2 + Relr.Elf.number second 60 2 < 8192 := by decide +kernel
-  have same : Relr.Elf.number second 60 2 + Relr.Elf.number second 60 2 < 8192 := by decide +kernel
-  have renamed : Relr.Elf.number DriverGnuDomain.MissingPair.first 60 2 +
-      Relr.Elf.number second 60 2 < 8192 := by decide +kernel
+  have rightCount : Relr.Elf.number second 60 2 = 6 := by kernel_rfl
   obtain ⟨_,a,member,rfl⟩ := h
   have one := Option.some.inj (show some a = some (bytes u) from left)
   have two := Option.some.inj (show some second = some (bytes v) from right)
   simp only [List.map_cons,List.map_nil,List.sum_cons,List.sum_nil,Nat.add_zero,
-    counts u (by simp),counts v (by simp),← one,← two]
+    counts u (by simp),counts v (by simp),← one,← two,rightCount]
   simp only [List.mem_cons,List.not_mem_nil,or_false] at member
   rcases member with rfl | rfl | rfl
-  · exact low
-  · exact same
-  · exact renamed
+  · decide +kernel
+  · rw [rightCount]; decide
+  · decide +kernel
 
 #print axioms belowCutoff
 #print axioms hands

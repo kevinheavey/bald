@@ -35,6 +35,9 @@ fn manifest(flags: u8) -> Vec<u8> {
 
 fn key(flags: u8, version: [u16; 4], payload: &[u8], server: bool, edit: &str) -> Vec<u8> {
     let mut bytes = manifest(flags);
+    if let Some(profile) = edit.strip_prefix("profile:") {
+        bytes.splice(8..8, format!("Q{profile}\0").bytes());
+    }
     if edit == "status" {
         bald_c2_inputs::Mode::Status.apply(&mut bytes).unwrap();
     }
@@ -97,5 +100,24 @@ fn require_an_explicit_hit_from_the_driver() {
     assert!(!lookup(vec![0]).unwrap());
     for invalid in [vec![], vec![2], vec![1, 0]] {
         assert!(lookup(invalid).is_err());
+    }
+}
+
+#[test]
+fn profile_use_tracks_mode_database_and_ir_but_training_never_replays() {
+    let profile = |name| key(32, VERSION, b"xxabc", false, name);
+    let initial = profile("profile:oapp.pgd");
+    assert_eq!(initial.len(), 17);
+    for mode in ["profile:aapp.pgd", "profile:uapp.pgd", "profile:oother.pgd"] {
+        let changed = profile(mode);
+        assert_eq!(changed.len(), 17);
+        assert_ne!(initial, changed);
+    }
+    assert_ne!(initial, key(32, VERSION, b"xxabd", false, "profile:oapp.pgd"));
+    assert!(profile("profile:iapp.pgd").is_empty());
+    assert!(profile("profile:fapp.pgd").is_empty());
+    assert!(key(32, VERSION, b"xxabc", true, "profile:oapp.pgd").is_empty());
+    for flags in [0, 64] {
+        assert!(key(flags, VERSION, b"xxabc", false, "profile:oapp.pgd").is_empty());
     }
 }

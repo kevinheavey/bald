@@ -55,14 +55,23 @@ theorem geometry (v : Bases) (s : Style) (i sym : Nat) (mark : Bool) :
       if s == .combined && mark then entryAt v s i+4 else 0] := by
   have pack : (sym <<< 32 ||| 7) = sym * 2^32 + 7 := by
     rw [Nat.shiftLeft_eq,Nat.mul_comm sym,← Nat.two_pow_add_eq_or_of_lt (by decide : 7 < 2^32)]
-  refine ⟨by cases s <;> rfl,by cases s <;> rfl,rfl,by cases s <;> cases mark <;> rfl,?_⟩
-  cases s <;> cases mark <;>
-    simp [fields,Emit.Mir.fields,slot,entryAt,headerSize,stride,pack] <;> omega
+  have layout : fields v s i sym mark = [slot v i,sym * 2^32 + 7,
+      if s == .combined && mark then entryAt v s i+4 else 0] := by
+    rw [fields]
+    split
+    · rename_i h
+      simp at h
+      rw [h.1]
+      simp [Emit.Mir.fields,slot,entryAt,headerSize,stride,pack]
+      omega
+    · simp [Emit.Mir.fields,slot,pack]
+      omega
+  refine ⟨by cases s <;> rfl,by cases s <;> rfl,word_size 8 _ false,?_,layout⟩
+  rw [byteSize,layout]
+  rfl
 
 private theorem little {x : Nat} (h : x < 2^32) : value (octets 4 x) = x := by
-  have s := readSerialized 4 false [x] (by simpa using h)
-  have len : (octets 4 x).length = 4 := rfl
-  simpa [serialize,order,readWords,List.take_of_length_le (Nat.le_of_eq len)] using s
+  exact octetsValue 4 x h
 
 private theorem indirect {x p a : Nat} {bs : List Nat} (bias : Nat)
     (ok : fits x (p+a+4)) (bytes : (bs.drop a).take 4 = PltExtra.rel x (p+a+4)) :
@@ -157,20 +166,26 @@ theorem independent (p : Scratch.Plan) (v : Bases) (s : Style) (dyn : Nat) (mark
     ∀ w ∈ ws, w.offset+w.bytes.length ≤ p.total ∧
       ∀ z ∈ ws, z ≠ w → z.offset+z.bytes.length ≤ w.offset ∨ w.offset+w.bytes.length ≤ z.offset := by
   have bounds := limits p s _ shape sep
-  have widths : stride s = 16 ∨ stride s = 32 := by cases s <;> decide
+  -- Keep the stride symbolic so each pair of writes needs just one separation proof.
+  have step {i j : Nat} (lt : i < j) : stride s*i + stride s ≤ stride s*j := by
+    rw [← Nat.mul_succ]
+    exact Nat.mul_le_mul_left _ lt
   intro ws w hw
   have a := ranges p v s dyn marked syms w hw
   constructor
   · rcases a with ⟨rfl,h⟩|⟨rfl,h⟩|⟨i,hi,⟨rfl,h⟩|⟨rfl,h⟩|⟨rfl,h⟩⟩ <;>
-      rw [h] <;> dsimp only <;> rcases widths with k|k <;> simp only [k] at bounds ⊢ <;> omega
+      rw [h] <;> dsimp only
+    all_goals first | omega | have := step hi; omega
   intro z hz ne
   have b := ranges p v s dyn marked syms z hz
   rcases a with ⟨rfl,h⟩|⟨rfl,h⟩|⟨i,hi,⟨rfl,h⟩|⟨rfl,h⟩|⟨rfl,h⟩⟩ <;>
     rcases b with ⟨rfl,g⟩|⟨rfl,g⟩|⟨j,hj,⟨rfl,g⟩|⟨rfl,g⟩|⟨rfl,g⟩⟩ <;>
     simp only [h,g] <;> try contradiction
-  all_goals rcases widths with k|k <;> simp only [k] at bounds ⊢
-  all_goals first | omega | by_cases eq : i = j
-  all_goals first | omega | subst j; contradiction
+  all_goals try have leftBound := step hi
+  all_goals try have rightBound := step hj
+  all_goals try omega
+  all_goals rcases Nat.lt_trichotomy i j with lt|rfl|gt
+  all_goals first | contradiction | have := step lt; omega | have := step gt; omega
 
 private theorem exactRead (f : File) (ws : List Write) (w : Write) (hw : w ∈ ws)
     (sep : ∀ z ∈ ws, z ≠ w → z.offset+z.bytes.length ≤ w.offset ∨ w.offset+w.bytes.length ≤ z.offset) :

@@ -1,5 +1,6 @@
 use anyhow::{Context, Result, ensure};
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_binary_read::read_u32_le;
 use bald_ctf_types::Limits;
 use std::cmp::Ordering;
 
@@ -32,7 +33,7 @@ struct Plan<'a> {
 }
 
 fn number<const AT: usize>(row: &[u8]) -> usize {
-    wire::word(row, AT).unwrap_or(u32::MAX) as usize
+    read_u32_le(row, AT).unwrap_or(u32::MAX) as usize
 }
 
 impl<const WIDTH: usize> Table<'_, WIDTH> {
@@ -101,7 +102,7 @@ fn parse(data: &[u8], limits: Limits) -> Result<Option<Plan<'_>>> {
             "invalid CTF proof name slot"
         );
         ensure!(
-            wire::word(prefix, at).map(|offset| offset as usize) == Some(number::<0>(&names.rows[index])),
+            read_u32_le(prefix, at).map(|offset| offset as usize) == Some(number::<0>(&names.rows[index])),
             "CTF proof name slot identity differs"
         );
         end = at + 4;
@@ -110,7 +111,7 @@ fn parse(data: &[u8], limits: Limits) -> Result<Option<Plan<'_>>> {
         ensure!(number::<8>(row) == u32::MAX as usize || number::<8>(row) < source_count, "invalid CTF proof owner");
         let at = number::<12>(row);
         ensure!(
-            wire::word(prefix, at).map(|offset| offset as usize) == Some(number::<0>(row)),
+            read_u32_le(prefix, at).map(|offset| offset as usize) == Some(number::<0>(row)),
             "missing CTF proof representative"
         );
     }
@@ -196,7 +197,7 @@ fn current<'a>(plan: &'a Plan<'_>, image: &'a [u8]) -> Option<Current<'a>> {
             return None;
         }
         previous = at + 4;
-        let offset = wire::word(image, at)? as usize;
+        let offset = read_u32_le(image, at)? as usize;
         let actual =
             if let Some(dense) = &dense { *dense.get(offset)? } else { offsets.binary_search(&offset).ok()? };
         if actual == usize::MAX {

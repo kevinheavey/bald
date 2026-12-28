@@ -1,5 +1,9 @@
 //! The MSVC instrumentation runtime reads two external symbols supplied
 //! by the linker. Keep them in a separate contribution, outside the iobj.
+pub mod cache;
+mod history;
+mod linkinfo;
+
 use anyhow::{Context, Result, ensure};
 use bald_file_ranges::{FileRanges, Ranges};
 use bald_pdb_msf::msf::Reader;
@@ -20,7 +24,7 @@ pub fn check_path(database: &Path, other: &Path) -> Result<()> {
     Ok(())
 }
 
-fn header(file: &FileRanges, reader: &Reader<'_, FileRanges>, machine: u16) -> Result<(usize, [u8; INFO_SIZE])> {
+fn header<T: Ranges + ?Sized>(file: &T, reader: &Reader<'_, T>, machine: u16) -> Result<(usize, [u8; INFO_SIZE])> {
     let runs = reader.stream_runs(6).context("missing MSVC PGD info")?;
     let &[(start, INFO_SIZE)] = runs.as_slice() else { anyhow::bail!("invalid MSVC PGD info size") };
     let info = file.array::<INFO_SIZE>(start).context("truncated MSVC PGD info")?;
@@ -31,30 +35,30 @@ fn header(file: &FileRanges, reader: &Reader<'_, FileRanges>, machine: u16) -> R
     Ok((start, info))
 }
 
-// Only skip pgomgr when we can establish there are no count files.
-// Limit the search in large build directories and defer matching to MSVC.
-fn may_have_counts(dir: &Path) -> bool {
-    let Ok(entries) = std::fs::read_dir(dir) else { return true };
-    for (index, entry) in entries.enumerate() {
-        let Ok(entry) = entry else { return true };
-        if index >= 256 || Path::new(&entry.file_name()).extension().is_some_and(|e| e.eq_ignore_ascii_case("pgc")) {
-            return true;
-        }
-    }
-    false
-}
-
 // Check for merged data before C2 can open the database exclusively.
 pub fn merge(database: &Path, machine: u16) -> Result<()> {
+    merge_if_needed(database, machine).map(|_| ())
+}
+
+/// Validate the profile and report whether we invoked pgomgr.
+pub fn merge_if_needed(database: &Path, machine: u16) -> Result<bool> {
     ensure!(database.is_file(), "missing MSVC profile database {}", database.display());
     let dir = database.parent().context("missing MSVC profile directory")?;
-    if may_have_counts(dir) {
+    let open = || FileRanges::open(database).with_context(|| format!("reading {}", database.display()));
+    let file = open()?;
+    let reader = Reader::from_ranges(&file)?;
+    let (_, mut info) = header(&file, &reader, machine)?;
+    let needs_merge = history::all_merged(dir, &file, &reader, &info).is_none();
+    if needs_merge {
+        // pgomgr needs exclusive access and may rewrite the MSF directory.
+        drop(reader);
+        drop(file);
         merge_counts(dir, database, machine)?;
+        let file = open()?;
+        (_, info) = header(&file, &Reader::from_ranges(&file)?, machine)?;
     }
-    let file = FileRanges::open(database).with_context(|| format!("reading {}", database.display()))?;
-    let (_, info) = header(&file, &Reader::from_ranges(&file)?, machine)?;
     ensure!(info[19] & 0x10 == 0, "no execution counts merged into {}", database.display());
-    Ok(())
+    Ok(needs_merge)
 }
 
 fn merge_counts(dir: &Path, database: &Path, machine: u16) -> Result<()> {
@@ -73,28 +77,45 @@ fn merge_counts(dir: &Path, database: &Path, machine: u16) -> Result<()> {
     Ok(())
 }
 
-pub fn contribution(database: &Path, machine: u16, memory: [Option<u32>; 2]) -> Result<Vec<u8>> {
+pub fn contribution<'a>(
+    par: &bald_par::Par,
+    database: &Path,
+    machine: u16,
+    memory: [Option<u32>; 2],
+    command_line: Option<&'a [&'a str]>,
+    inputs: impl IntoIterator<Item = &'a str>,
+) -> Result<Vec<u8>> {
     let name = database.file_stem().and_then(|s| s.to_str()).context("missing MSVC profile name")?;
-    let patch = memory != [None, None];
-    let file = std::fs::OpenOptions::new()
-        .read(true)
-        .write(patch)
-        .open(database)
-        .with_context(|| format!("opening {}", database.display()))?;
-    let file = FileRanges::new(file)?;
-    let reader = Reader::from_ranges(&file)?;
-    let (start, mut info) = header(&file, &reader, machine)?;
-    let counts = reader.stream_runs(9).context("missing MSVC PGD counter table")?;
-    if patch {
-        reader.unaliased().context("aliased MSVC PGD pages")?;
+    let mut options = std::fs::OpenOptions::new();
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        options.share_mode(1); // FILE_SHARE_READ
     }
+    let mut file =
+        options.read(true).write(true).open(database).with_context(|| format!("opening {}", database.display()))?;
+    // SAFETY: C2 has finished writing this training output. We own the
+    // PGD until publication and drop its mapping before any writes.
+    let map = unsafe { memmap2::Mmap::map(&file) }?;
+    let reader = Reader::new(&map)?;
+    let (start, mut info) = header(&map[..], &reader, machine)?;
+    let counts = reader.stream_runs(9).context("missing MSVC PGD counter table")?;
+    reader.unaliased().context("aliased MSVC PGD pages")?;
     // LINK stores MEMMIN and MEMMAX in both the database and the runtime record.
     let fields = [80, 284].into_iter().zip(memory).filter_map(|(offset, size)| size.map(|n| (offset, n.to_le_bytes())));
     for (offset, field) in fields.clone() {
         info[offset..offset + 4].copy_from_slice(&field);
     }
-    let mut file = file.into_inner();
     let bytes = object(info, &mut file, &counts, name, machine)?;
+    let update = linkinfo::plan(par, &reader, command_line.unwrap_or_default(), inputs)?;
+    drop(map);
+    if let Some((patch, size)) = update {
+        file.set_len(size as u64)?;
+        for (at, data) in patch.writes {
+            file.seek(SeekFrom::Start(at as u64))?;
+            file.write_all(&data)?;
+        }
+    }
     for (offset, field) in fields {
         file.seek(SeekFrom::Start((start + offset) as u64))?;
         file.write_all(&field)?;
@@ -111,9 +132,11 @@ fn object(
 ) -> Result<Vec<u8>> {
     // Stream 9 has eight-byte entries padded in groups of sixteen.
     // A truncated table can leave pgort waiting indefinitely at startup.
-    let functions = u32::from_le_bytes(info[60..64].try_into()?) as usize;
+    // Offset 60 counts functions. Straight-line functions can share
+    // counters, so only the table count at offset 20 bounds stream 9.
+    let counters = u32::from_le_bytes(info[20..24].try_into()?) as usize;
     let size: usize = counts.iter().map(|&(_, len)| len).sum();
-    ensure!(size != 0 && size.is_multiple_of(128) && size / 8 >= functions, "invalid MSVC PGD counter table");
+    ensure!(size != 0 && size.is_multiple_of(128) && size / 8 >= counters, "invalid MSVC PGD counter table");
     info[56..60].copy_from_slice(&1u32.to_le_bytes());
     let info_size = INFO_SIZE + 8 + size;
     let end = u32::try_from(60 + info_size + name.len() + 1)?;
@@ -170,7 +193,10 @@ fn runtime_record_retains_the_entire_counter_table() {
     let mut data = [7; 640];
     data[512..].fill(9);
     let mut file = std::io::Cursor::new(data);
-    info[60] = 66;
+    info[60..64].copy_from_slice(&1024u32.to_le_bytes());
+    info[20] = 1;
+    assert!(object(info, &mut file, &[(0, 128)], "test", 0x8664).is_ok());
+    info[20] = 66;
     for size in [0, 128, 512, 639] {
         assert!(object(info, &mut file, &[(0, size)], "test", 0x8664).is_err());
     }

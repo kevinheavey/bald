@@ -1,8 +1,9 @@
 //! Decode each CU independently; all identities remain absolute DIE offsets.
-use super::{Node, Read, names};
+use super::{Node, names};
 use anyhow::{Context, Result, bail};
 use bald_error::implementation::integer_context as int_context;
 use bald_output_gdb_units::Unit;
+use bald_output_gdb_units::discovery::Read;
 use gimli::{AttributeValue, DebugInfoOffset, Dwarf, UnitType};
 
 pub(super) enum Parsed<'a> {

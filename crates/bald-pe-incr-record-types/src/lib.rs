@@ -46,9 +46,10 @@ impl Inputs<'_, '_> {
         {
             return false;
         }
-        let (weak, alternate) = (&self.prepared.coff_weak_by_source, &self.prepared.alternate_by_source);
-        let next = |name: &&[u8]| weak.get(*name).or_else(|| alternate.get(*name)).copied();
-        !(std::iter::successors(next(&name), next).take(weak.len() + alternate.len()))
+        !self
+            .prepared
+            .symbols
+            .alias_targets(name)
             .any(|target| self.definitions.get(target).is_some_and(|target| target.rva == def.rva))
     }
 

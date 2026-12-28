@@ -73,12 +73,10 @@ pub fn write_settled(
     write_relr(&mut ImageMut::new(out), layout, info, table)
 }
 
-#[cfg(not(kani))]
 pub fn emit(arch: Arch, words: &[u64], slots: usize) -> Vec<u8> {
     let mut bytes = vec![0xa5; slots * arch.word_size() as usize];
     write_section(arch, words, 0, bytes.len() as u64, &mut bytes).unwrap();
     bytes
 }
 
-#[cfg(not(kani))]
 pub mod image;

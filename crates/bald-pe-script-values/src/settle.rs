@@ -33,7 +33,7 @@ pub fn advance(
         return 0;
     }
     // A `--defsym` alias reads other names than its own.
-    let aliased = |name: &[u8]| env.prepared.alternate_by_source.contains_key(name);
+    let aliased = |name: &[u8]| env.prepared.symbols.alternate_by_source.contains_key(name);
     // Every pass places the sections alike while no name that this depends on changes.
     let mut places = vec![false; evaluated.len()];
     for name in layout_reads(env.script) {

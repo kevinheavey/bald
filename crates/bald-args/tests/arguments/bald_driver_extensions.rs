@@ -253,7 +253,8 @@ fn msvc_ltcg_selects_direct_codegen_and_disables_relink_cache() {
 
 #[cfg(windows)]
 #[test]
-fn automatic_msvc_profiles_require_fresh_codegen() {
+fn automatic_msvc_profiles_disable_image_replay_and_preserve_explicit_cache_opt_out() {
+    assert!(parse("lld-link", &["/USEPROFILE", "--cache=0"]).pe.msvc_cache_disabled);
     for (option, mode) in [
         ("/GENPROFILE", b'i'),
         ("/fastgenprofile", b'f'),
@@ -269,6 +270,7 @@ fn automatic_msvc_profiles_require_fresh_codegen() {
         let args = parse("lld-link", &[option, "/PGD:Training Data.pgd"]);
         assert_eq!(args.common.cache.as_deref(), Some("0"));
         assert!(args.pe.msvc_c2);
+        assert!(!args.pe.msvc_cache_disabled);
         assert_eq!(
             args.pe.direct_profile(Path::new("demo.exe")).map(|(opt, path)| (opt.mode.tag(), path)),
             Some((mode, "Training Data.pgd".into()))
@@ -300,6 +302,14 @@ fn profile_guided_msvc_links_select_only_capable_backends() {
     for bad in ["/ltcg:incremental", "/ltcg:off", "/pgd:", "/useprofile", "/genprofile:exact"] {
         assert!(crate::support::driver("lld-link", [bad, "/genprofile", "a.obj"]).is_err());
     }
+    for mode in ["/USEPROFILE", "/USEPROFILE:AGGRESSIVE", "/LTCG:PGO", "/LTCG:PGUPDATE"] {
+        let args = parse("lld-link", &[&backend, "/ltcg:incremental", mode]);
+        assert!(args.pe.msvc_incremental_codegen && args.pe.msvc_profile.is_some());
+        if cfg!(windows) {
+            let args = parse("lld-link", &[mode, "/ltcg:incremental"]);
+            assert!(args.pe.msvc_incremental_codegen && args.pe.msvc_c2);
+        }
+    }
     for bad in ["/ltcg:incremental", "/ltcg:off", "/pgd:"] {
         assert!(crate::support::driver("lld-link", [backend.as_str(), bad, "/genprofile", "a.obj"]).is_err());
     }
@@ -312,7 +322,7 @@ fn direct_profile_requires_unambiguous_modes_and_database_names() {
         ["/PGD:one.pgd", "/USEPROFILE:pgd=two.pgd"],
         ["/genprofile", "/ltcg:pgi"],
         ["/ltcg:pgupdate", "/fastgenprofile"],
-        ["/ltcg:pgo", "/ltcg:incremental"],
+        ["/ltcg:pgi", "/ltcg:incremental"],
         ["/ltcg:off", "/useprofile:aggressive"],
         ["/ltcg", "/GENPROFILE:future=on"],
     ] {

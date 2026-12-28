@@ -11,20 +11,17 @@ pub fn mark_words(files: &[FileRef<'_>], origins: &Origins<'_, '_>, exports: &[I
     }
     // Names and symbol indices can differ across a symver alias; the resolver's
     // section and offset identify the same body in both accepted spellings.
-    let identity = |origin: InputSymbolId| {
-        let obj = &files[origin.file.index()];
-        (origin.file, obj.sym_real_section(origin.sym.index()), obj.symbols[origin.sym.index()].st_value)
-    };
-    let exported: FxHashSet<_> = exports.iter().copied().map(identity).collect();
+    let mut exported = FxHashSet::default();
+    exported.reserve(exports.len());
+    for origin in exports {
+        if let Some(place) = origins.place(files, GotTarget::Local(origin.file, origin.sym)) {
+            exported.insert(place);
+        }
+    }
     for &target in iplt.slots.keys() {
-        let origin = match target {
-            GotTarget::Global(id) => match origins.origin(id) {
-                Some(origin) => origin,
-                None => continue,
-            },
-            GotTarget::Local(file, sym) => InputSymbolId::new(file, sym),
-        };
-        if exported.contains(&identity(origin)) {
+        if let Some(place) = origins.place(files, target)
+            && exported.contains(&place)
+        {
             iplt.resolver_words.insert(target);
         }
     }

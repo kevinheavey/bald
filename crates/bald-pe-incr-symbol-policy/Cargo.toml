@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-binary-read.workspace = true
 bald-par.workspace = true
 bald-coff.workspace = true
 bald-coff-types.workspace = true
@@ -26,6 +27,3 @@ workspace = true
 [[bench]]
 name = "shape"
 harness = false
-
-[dev-dependencies]
-bald-binary-read.workspace = true

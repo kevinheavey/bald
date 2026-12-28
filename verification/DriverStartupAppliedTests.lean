@@ -37,7 +37,7 @@ theorem one : ∃ f, File.open image (places target).startup = .ok f ∧
   have ok : validImage = true := by decide +kernel
   unfold validImage at ok
   split at ok
-  case h_1 => contradiction
+  case h_1 => exact (Bool.false_ne_true ok).elim
   rename_i f opened
   simp only [Bool.and_eq_true,beq_iff_eq,Option.isNone_iff_eq_none] at ok
   obtain ⟨⟨kind,bare⟩,mapped⟩ := ok
@@ -45,7 +45,7 @@ theorem one : ∃ f, File.open image (places target).startup = .ok f ∧
     intro off h i hi
     cases h.symm.trans mapped
     change i < 1 at hi
-    have : i = 0 := by omega
+    have : i = 0 := Nat.eq_zero_of_le_zero (Nat.le_of_lt_succ hi)
     subst i
     decide +kernel
   have lo : (places target).edge["__rela_iplt_start"]? = some first := by
@@ -54,14 +54,14 @@ theorem one : ∃ f, File.open image (places target).startup = .ok f ∧
   have hi : (places target).edge["__rela_iplt_end"]? = some target := by simp [places]
   obtain ⟨t,done_⟩ := table (c := ⟨program 2,places target,f⟩) rfl opened lo hi rows
   have size : first + 24 = first + 24 * f.view.entries.length := t.size
-  exact ⟨f,opened,kind,bare,by omega,done_⟩
+  have len : f.view.entries.length = 1 :=
+    Nat.eq_of_mul_eq_mul_left (by decide : 0 < 24) (Nat.add_left_cancel size).symm
+  exact ⟨f,opened,kind,bare,len,done_⟩
 
 theorem coincident : ∃ f, File.open image (some (first,first)) = .ok f ∧
     Case.applied ⟨program 2,{ startup := some (first,first) },f⟩ = true := by
-  have ok : (File.open image (some (first,first))).toOption.isSome = true := by decide +kernel
-  cases h : File.open image (some (first,first)) with
-  | error => rw [h] at ok; contradiction
-  | ok f => exact ⟨f,rfl,empty (first := first) rfl h⟩
+  obtain ⟨f,opened,_⟩ := positive
+  exact ⟨f,opened,empty (first := first) rfl opened⟩
 
 private def result (bytes : ByteArray) (w : Places) : Option (Nat × Bool) :=
   (File.open bytes w.startup).toOption.map fun f =>

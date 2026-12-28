@@ -1601,15 +1601,22 @@ dependencies = [
  "bald-c2",
  "bald-c2-inputs",
  "bald-c2-toolset",
+ "bald-default-cache",
+ "bald-env",
  "bald-file-ranges",
  "bald-input-name",
+ "bald-msvc-profile",
  "bald-par",
+ "bald-pdb-model",
  "bald-pdb-msf",
  "bald-pdb-msf-file",
+ "bald-pdb-type-server",
  "bald-process-lifetime",
  "bald-rayon",
  "bald-test-support-par",
+ "memmap2",
  "tempfile",
+ "twox-hash",
 ]
 
 [[package]]
@@ -3952,6 +3959,9 @@ dependencies = [
 [[package]]
 name = "bald-elf-property-read"
 version = "3.0.0"
+dependencies = [
+ "bald-binary-read",
+]
 
 [[package]]
 name = "bald-elf-provide-facts"
@@ -13881,6 +13891,7 @@ dependencies = [
 name = "bald-macho-incr-clear"
 version = "3.0.0"
 dependencies = [
+ "bald-binary-read",
  "bald-macho-core",
  "bald-macho-incr-image",
  "bald-macho-incr-place",
@@ -17429,6 +17440,7 @@ dependencies = [
  "bald-error",
  "bald-par",
  "bald-relink-reuse",
+ "gimli",
  "rustc-hash",
  "twox-hash",
 ]
@@ -19096,6 +19108,7 @@ name = "bald-pe-arm64ec-archive"
 version = "1.0.0"
 dependencies = [
  "bald-ar",
+ "bald-binary-read",
  "bald-coff-types",
 ]
 
@@ -20995,6 +21008,9 @@ dependencies = [
 [[package]]
 name = "bald-pe-incr-container"
 version = "1.3.0"
+dependencies = [
+ "bald-binary-read",
+]
 
 [[package]]
 name = "bald-pe-incr-dependencies"
@@ -21316,6 +21332,7 @@ dependencies = [
 name = "bald-pe-incr-narrow"
 version = "1.0.0"
 dependencies = [
+ "bald-binary-read",
  "bald-cache-generation",
  "bald-coff-types",
  "bald-input-cache-format",
@@ -21567,6 +21584,7 @@ dependencies = [
 name = "bald-pe-incr-pseudo-scopes"
 version = "1.0.0"
 dependencies = [
+ "bald-binary-read",
  "bald-bumpalloc",
  "twox-hash",
 ]
@@ -23063,6 +23081,7 @@ name = "bald-pe-security"
 version = "2.0.0"
 dependencies = [
  "anyhow",
+ "bald-binary-read",
  "bald-coff",
  "bald-coff-types",
  "bald-par",
@@ -23483,7 +23502,6 @@ dependencies = [
  "bald-pe-section-placement",
  "bald-pe-section-plan",
  "bald-pe-warning",
- "bald-pe-weak",
  "bald-pe-write-exports",
  "bald-pe-write-plan",
  "bald-pe-write-sections",
@@ -29339,6 +29357,7 @@ dependencies = [
 name = "bald-wasm-replace-retire"
 version = "2.0.0"
 dependencies = [
+ "bald-binary-read",
  "bald-wasm-replace-check",
  "bald-wasm-replace-image",
  "bald-wasm-replace-state",

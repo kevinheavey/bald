@@ -16,7 +16,9 @@ pub(crate) fn names<'r>(par: &bald_par::Par, inputs: &Inputs<'r, '_>) -> Vec<&'r
         return Vec::new();
     }
     let address = |name: &[u8]| inputs.definitions.get(name).map(|def| def.rva);
-    let weak = p.weak_aliases.iter().copied().chain(p.coff_weak_by_source.iter().map(|(&from, &to)| (from, to)));
+    let symbols = &p.symbols;
+    let weak =
+        symbols.weak_aliases.iter().copied().chain(symbols.coff_weak_by_source.iter().map(|(&from, &to)| (from, to)));
     let overridden: FxHashSet<&[u8]> = weak
         .filter(|&(from, to)| address(from).is_some_and(|rva| address(to) != Some(rva)))
         .map(|(from, _)| from)

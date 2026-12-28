@@ -189,7 +189,14 @@ private theorem preserve {s t : State T} {call : Call}
     (ok : Before c x xs raw us d g s)
     (step : act c mix fs args s call = some (some t)) :
     Before c x xs raw us d g t := by
+  -- Eliminate calls requiring a binding or contents before expanding the
+  -- successful binds into witnesses for every argument.
   cases call
+  case finishMarks | collect | keepAll | undefined | references | scan | place | shape |
+      frames | assign | again | settled | extent | contents | dynamic | unwind | tables |
+      headers | identify =>
+    simp only [act,ok.binding,ok.contents,Option.bind_eq_bind,Option.bind_none,
+      Option.bind_fun_none,Option.pure_def,reduceCtorEq] at step
   all_goals
     simp only [act,Option.bind_eq_bind,Option.bind_eq_some_iff,Option.pure_def,
       Option.some.injEq,Prod.exists] at step
@@ -233,10 +240,8 @@ private theorem preserve {s t : State T} {call : Call}
         simp [bad] at last
   all_goals
     repeat obtain ⟨_,step⟩ := step
-    first
-    | exact ⟨ok.command,ok.selected,ok.objects,ok.dropped,ok.globals,ok.winners,
-        ok.binding,ok.contents,ok.out⟩
-    | simp_all only [ok.binding,ok.contents,reduceCtorEq]
+    exact ⟨ok.command,ok.selected,ok.objects,ok.dropped,ok.globals,ok.winners,
+      ok.binding,ok.contents,ok.out⟩
 
 /-- Even schedules outside the table cannot manufacture an output.
 A successful table word must have made the identify call. -/

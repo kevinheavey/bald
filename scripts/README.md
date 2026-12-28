@@ -28,7 +28,8 @@ Each script's `--help` (or docstring) has its options.
 | Task | Command | Notes |
 | --- | --- | --- |
 | Check a library release | `uv run --script scripts/publish-crate.py CRATE` | See [below](#publishing-a-crate). |
-| Run the checks AGENTS.md requires before a commit | `scripts/check-before-commit.sh [--lean-only \| --quick] [--test TARGET] [-p CRATE]` | The default adds release Clippy, proof probes and the Kani compile check to the repository checks. Use `--lean-only` for staged Lean sources under `verification/` and `--quick` for integration. Verify affected Lean modules separately. Both test options repeat and use the `ci-test` profile. |
+| Run the checks AGENTS.md requires before a commit | `scripts/check-before-commit.sh [--lean-only \| --quick] [--test TARGET] [-p CRATE]` | The default adds release Clippy and proof probes to the repository checks. Use `--lean-only` for staged Lean sources under `verification/` and `--quick` for integration. Verify affected Lean modules separately. Both test options repeat and use the `ci-test` profile. |
+| Audit proof coverage | `scripts/check-proof-plan.sh` | Check the [roadmap](../clanker-docs/proof-roadmap.md), CLI evidence and native fault catalog. See [affected proofs](#finding-affected-proofs) for the Lean commands. |
 | Run several focused bald integration targets | `scripts/test-focused.py elf_gc_icf_merging=gc_pipeline_small_members elf_options_output=print_gc_sections -- --nocapture` | One locked `ci-test` build per call. Use each literal target once, with an optional substring filter. Arguments after `--` go to every harness. |
 | Free disk held by superseded builds | `uv run --script scripts/clean-stale-builds.py [--delete] -- cargo test --profile ci-test --workspace --no-run` | Cargo keeps every build of a crate in `target/<profile>/build/<package>/<hash>/` and never removes old ones; a long session can leave tens of GB. Runs the given Cargo command with JSON output and reports, or with `--delete` removes, the units in its profiles that it did not use and that were not built in the last `--keep-hours` (default 24). Skips a profile while another Cargo process holds its lock. A unit another command needs is rebuilt when that command next runs. |
 | Validate a change | `scripts/test-all.sh` | Needs `cargo-nextest` (`scripts/setup.sh` installs the release CI pins). Lists tests that skip-passed (`scripts/test-skip-census.py` reads nextest's JUnit report); `BALD_SKIP_ALLOWLIST=FILE` makes a skip that no line of FILE matches an error. `--full` adds differential, fuzz, soak, self-host and corpus runs. |
@@ -1577,6 +1578,59 @@ Validation-gaps: <skips, missing tools, untested modes or none>
 
 The commit identifies the tested tree. For an existing published batch, send
 the evidence with the exact commit and tree IDs. Do not rewrite its history.
+
+### Worker reports and publisher intake
+
+Workers use the same four fields. Pin main when starting the worktree. Stage
+all changes and save the candidate tree **before** checking it. For example,
+for a change to this reporting tool based on the fetched main tip, run from
+the repository root with an isolated Cargo target directory.
+
+```sh
+set -e
+main=$(git rev-parse --verify 'origin/main^{commit}')
+candidate=$(scripts/check-integration-tree.sh)
+tree=${candidate#Candidate tree }
+scripts/check-before-commit.sh
+python3 scripts/test_worker_evidence.py
+python3 scripts/test_integration_tree.py
+body=$(scripts/worker-evidence.py body --main "$main" --tested-tree "$tree" \
+  --checks 'scripts/check-before-commit.sh, python3 scripts/test_worker_evidence.py, python3 scripts/test_integration_tree.py' \
+  --inputs "$(uname -sm), $(git --version), $(python3 -V) stdlib, $(rustc -V), $(cargo -V), release Clippy --workspace --all-targets --locked, Cargo.lock" \
+  --gaps none)
+git commit -m 'Collect worker verification reports from Git' -m "$body"
+scripts/worker-evidence.py read HEAD
+```
+
+Supply actual passing commands and exact targets, modes, dependencies and
+generated inputs. Replace `none` with any gaps. Use one nonempty line per
+value. The generator uses `check-integration-tree.sh`, rejects unstaged or
+untracked inputs and adds `Tested-tree` with the full staged tree ID.
+Passing the saved ID with `--tested-tree` catches changes during testing.
+Repeat verification after a rebase or conflict resolution.
+
+Publishers fetch the worker refs and read one or more tips in one invocation.
+For example, to inspect a worker alongside the pinned topic at HEAD, run
+
+```sh
+git fetch origin refs/heads/codex/ready/lean/Report28
+scripts/worker-evidence.py read FETCH_HEAD HEAD
+```
+
+Use the returned full `commit` IDs for integration and check the corresponding
+`tree` IDs. The JSON array follows argument order. Each entry has `ref` and
+`issues`. Resolved reports include `commit`, `tree` and `fields` mapping exact
+body labels to lists. Older topic reports may repeat checks or continue
+text fields up to the next label or blank line.
+A missing `Tested-tree` is allowed. When present it must match the commit tree.
+`Validated-main` must be a full ancestor commit ID. Compare it with the intended
+main pin and review any intervening changes. Fetch missing history if needed.
+
+Exit 1 flags any unresolved ref, missing or empty required field, duplicate
+ID or inconsistent evidence while retaining the other reports. Exit 0 only
+describes report structure. Review all claims and gaps against AGENTS.md
+and the actual inputs. Never execute field values or use metadata to waive
+a check. The tool cannot establish that a reported command ran or passed.
 
 ### Main merge checks
 

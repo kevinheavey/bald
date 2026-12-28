@@ -319,7 +319,7 @@ fn transitive_imports_need_the_intermediate_definition() {
 /// module 0, compare the checker to a Boolean path matrix. Only imported
 /// definitions can be intermediate vertices. Endpoints are declarations
 /// and need not themselves have been imported.
-#[cfg(all(test, not(kani)))]
+#[cfg(test)]
 #[test]
 fn import_eligibility_agrees_with_bounded_transitive_closure() {
     const NAMES: [&str; 4] = ["main", "f", "g", "h"];

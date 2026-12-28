@@ -5,10 +5,8 @@
 //! decline the entire supplement, never publish a partial symbol index.
 
 use anyhow::{Context, Result, bail};
-use bald_binary_read::endian::Endian;
 use bald_output_gdb_units::{DebugSections, Unit};
 use bald_par::Par;
-use gimli::{Dwarf, EndianSlice, RunTimeEndian};
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 
@@ -18,12 +16,7 @@ mod tests;
 mod units;
 
 /// Additional string sections used only by direct DIE name discovery.
-pub struct Strings<'a> {
-    pub strings: &'a [u8],
-    pub offsets: &'a [u8],
-    pub line_strings: &'a [u8],
-    pub lines: &'a [u8],
-}
+pub type Strings<'a> = bald_output_gdb_units::discovery::Strings<'a>;
 
 /// One complete synthetic contribution for each otherwise uncovered unit.
 pub struct Contribution {
@@ -56,34 +49,9 @@ struct Node<'a> {
     index_children: bool,
 }
 
-type Read<'a> = EndianSlice<'a, RunTimeEndian>;
-
 /// Decline unless every requested unit can be indexed completely.
-#[expect(clippy::wildcard_enum_match_arm)]
 pub fn discover(par: &Par, sections: &DebugSections<'_>, strings: &Strings<'_>, missing: &[Unit]) -> Result<Discovery> {
-    let endian = match sections.endian {
-        Endian::Little => RunTimeEndian::Little,
-        Endian::Big => RunTimeEndian::Big,
-    };
-    let mut dwarf = Dwarf::load(|id| -> Result<Read<'_>> {
-        let bytes = match id {
-            gimli::SectionId::DebugInfo => sections.info,
-            gimli::SectionId::DebugAbbrev => sections.abbrev,
-            gimli::SectionId::DebugStr => strings.strings,
-            gimli::SectionId::DebugStrOffsets => strings.offsets,
-            gimli::SectionId::DebugLineStr => strings.line_strings,
-            gimli::SectionId::DebugLine => strings.lines,
-            gimli::SectionId::DebugAddr => sections.addr,
-            _ => &[],
-        };
-        Ok(EndianSlice::new(bytes, endian))
-    })?;
-    for offset in bald_output_gdb_units::shared_abbrevs(missing) {
-        let offset = gimli::DebugAbbrevOffset(usize::try_from(offset)?);
-        if let Ok(table) = dwarf.debug_abbrev.abbreviations(offset) {
-            dwarf.abbreviations_cache.set::<Read<'_>>(offset, std::sync::Arc::new(table));
-        }
-    }
+    let dwarf = strings.load(sections, missing)?;
     // Indexed collection preserves CU order and chooses the first unsupported
     // unit deterministically. Parent indices stay local to each batch.
     let parsed: Vec<_> = par.iter(missing).with_max_len(1).map(|unit| units::decode(&dwarf, unit)).collect();

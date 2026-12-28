@@ -13,10 +13,10 @@ pub fn record(
     states: &[bald_pe_incr_model::ObjectState],
 ) -> Option<Vec<u8>> {
     let mut declarations = std::collections::BTreeMap::new();
-    for (&from, &to) in prepared.coff_weak_by_source.iter().chain(&prepared.alternate_by_source) {
+    for (&from, &to) in prepared.symbols.coff_weak_by_source.iter().chain(&prepared.symbols.alternate_by_source) {
         declarations.entry(from).or_insert(to);
     }
-    for &(from, to) in prepared.directive_aliases.iter().chain(&prepared.weak_aliases) {
+    for &(from, to) in prepared.symbols.directive_aliases.iter().chain(&prepared.symbols.weak_aliases) {
         declarations.entry(from).or_insert(to);
     }
     let bytes = bald_pe_incr_pseudo_state::candidates::record(

@@ -11,7 +11,7 @@ GATE = Path(__file__).resolve().with_name("check-before-commit.sh")
 GUARDS = """crate-size wildcard-imports path-attributes include-macros env-reads pub-use
 rayon-in-once publish-deps git-size lockfiles skip-messages test-runners lean-sorry format""".split()
 QUICK = [f"scripts/check-{name}.py" for name in GUARDS] + [
-    "scripts/check-kani-plan.sh", "scripts/check-crates-aeneas.py --check",
+    "scripts/check-proof-plan.sh", "scripts/check-crates-aeneas.py --check",
     "scripts/test_crates_aeneas.py", "scripts/test_changed_proofs.py", "scripts/test_unshown.py",
 ]
 STUB = """#!/bin/bash
@@ -45,7 +45,7 @@ class Gate(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
         (self.root / "scripts").mkdir()
-        for name in ("python3", "cargo", "scripts/check-kani-plan.sh", "scripts/check-release.sh"):
+        for name in ("python3", "cargo", "scripts/check-proof-plan.sh", "scripts/check-release.sh"):
             path = self.root / name
             path.write_text(STUB)
             path.chmod(0o755)
@@ -94,7 +94,7 @@ class Gate(unittest.TestCase):
 
     def test_plan_overlaps_metadata(self):
         # Holding up Cargo metadata must not prevent the plan from starting.
-        calls = self.gate("--quick", block="scripts/check-lockfiles.py", unblock="scripts/check-kani-plan.sh")
+        calls = self.gate("--quick", block="scripts/check-lockfiles.py", unblock="scripts/check-proof-plan.sh")
         self.assertCountEqual(calls, QUICK + [self.copied, "finished"])
 
     def test_independent_proof_tests_overlap(self):
@@ -104,7 +104,7 @@ class Gate(unittest.TestCase):
     def test_multiple_failures_drain_other_checks(self):
         calls = self.gate("--test", "sample", reject="scripts/check-format.py",
                           second="scripts/test_changed_proofs.py", status=1,
-                          block="scripts/check-lockfiles.py", unblock="scripts/check-kani-plan.sh")
+                          block="scripts/check-lockfiles.py", unblock="scripts/check-proof-plan.sh")
         self.assertIn("finished", calls)
         self.assertNotIn("scripts/check-release.sh", calls)
         self.assertFalse(any(call.startswith("cargo ") for call in calls))

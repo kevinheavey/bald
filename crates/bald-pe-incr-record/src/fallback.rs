@@ -23,8 +23,8 @@ pub fn inputs(
         || opts.base_file
         || opts.guard_cf
         || opts.gnu_symbols
-        || !prepared.alternate_by_source.is_empty()
-        || !prepared.coff_weak_by_source.is_empty()
+        || !prepared.symbols.alternate_by_source.is_empty()
+        || !prepared.symbols.coff_weak_by_source.is_empty()
     {
         return None;
     }

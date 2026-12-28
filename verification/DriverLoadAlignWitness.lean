@@ -60,13 +60,15 @@ private def succeeds (b : ByteArray) : Bool :=
 
 theorem multiLoad : ∃ f, File.open (bytes 0x4020b8 8192) (some (0,0)) = .ok f ∧
     f.view.access = layout.image.headers ∧ ∀ p w, (Case.mk p w f).stepped = true := by
-  have ok : succeeds (bytes 0x4020b8 8192) = true := by decide +kernel
+  have facts : succeeds (bytes 0x4020b8 8192) = true ∧
+      rows (bytes 0x4020b8 8192) = layout.image.headers ∧
+      number (bytes 0x4020b8 8192) 16 2 = 2 := by decide +kernel
+  obtain ⟨ok,written,fixed⟩ := facts
   unfold succeeds at ok
   split at ok
   · rename_i f h
-    have written : rows (bytes 0x4020b8 8192) = layout.image.headers := by rfl
-    exact ⟨f,h,(opened h).1.trans written,ofOpen serves h written (by rfl) (by simp [layout])⟩
-  · contradiction
+    exact ⟨f,h,(opened h).1.trans written,ofOpen serves h written fixed (by simp [layout])⟩
+  · cases ok
 
 -- Each control still opens. The second is page-congruent but violates
 -- the larger p_align. Neither failure depends on selection or places.
@@ -96,12 +98,18 @@ private theorem bad (addr align : Nat) (b : ByteArray)
   · contradiction
 
 example : ∃ f, File.open (bytes 0x4020b8 12288) (some (0,0)) = .ok f ∧
-    ∀ p w, (Case.mk p w f).stepped = false :=
-  bad 0x4020b8 12288 (bytes 0x4020b8 12288) (by decide +kernel) (by decide) (by rfl)
+    ∀ p w, (Case.mk p w f).stepped = false := by
+  have facts : succeeds (bytes 0x4020b8 12288) = true ∧
+      rows (bytes 0x4020b8 12288) =
+        [(⟨1,0,0x400000,184,184⟩,5,4096),(⟨1,184,0x4020b8,8,8⟩,6,12288)] := by decide +kernel
+  exact bad 0x4020b8 12288 (bytes 0x4020b8 12288) facts.1 (by decide) facts.2
 
 example : ∃ f, File.open (bytes 0x4010b8 8192) (some (0,0)) = .ok f ∧
-    ∀ p w, (Case.mk p w f).stepped = false :=
-  bad 0x4010b8 8192 (bytes 0x4010b8 8192) (by decide +kernel) (by decide) (by rfl)
+    ∀ p w, (Case.mk p w f).stepped = false := by
+  have facts : succeeds (bytes 0x4010b8 8192) = true ∧
+      rows (bytes 0x4010b8 8192) =
+        [(⟨1,0,0x400000,184,184⟩,5,4096),(⟨1,184,0x4010b8,8,8⟩,6,8192)] := by decide +kernel
+  exact bad 0x4010b8 8192 (bytes 0x4010b8 8192) facts.1 (by decide) facts.2
 
 #print axioms multiLoad
 end DriverLoadAlign.Witness

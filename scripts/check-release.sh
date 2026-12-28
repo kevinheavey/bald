@@ -13,6 +13,3 @@ fi
 # Clippy does not see the programs of the proof tests. This reads what it left.
 echo "check-release: check-proof-probes"
 python3 scripts/check-proof-probes.py || exit 1
-# Nor does it see cfg(kani).
-echo "check-release: check-kani-compile"
-python3 scripts/check-kani-compile.py || exit 1

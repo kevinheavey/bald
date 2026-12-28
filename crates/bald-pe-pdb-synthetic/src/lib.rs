@@ -104,7 +104,7 @@ pub fn synthetic(par: &bald_par::Par, inputs: &Inputs<'_>) -> Synthetic {
     // the common symbols, are lld-link's own chunks (in lld-link's MinGW
     // mode too); the commons join the `.bss` group.
     let width = if prepared.i386 { 4 } else { 8 };
-    for out in [prepared.ctor_list_out, prepared.dtor_list_out].into_iter().flatten() {
+    for out in [prepared.symbols.ctor_list_out, prepared.symbols.dtor_list_out].into_iter().flatten() {
         let section = &prepared.outsecs[out.index()];
         let used = (prepared.reserves.get(out.index()))
             .filter(|reserve| reserve.1 != 0)
@@ -114,15 +114,16 @@ pub fn synthetic(par: &bald_par::Par, inputs: &Inputs<'_>) -> Synthetic {
             chunks.push(Chunk::new(section.rva + used - width, width));
         }
     }
-    if let Some(out) = prepared.common_out {
+    if let Some(out) = prepared.symbols.common_out {
         chunks.extend(
             prepared
+                .symbols
                 .common_spans
                 .iter()
                 .map(|&(offset, size)| Chunk { group: Some(Group::Common), ..Chunk::new(rva(out) + offset, size) }),
         );
     }
-    chunks.extend(prepared.script_commons.iter().filter_map(|common| {
+    chunks.extend(prepared.symbols.script_commons.iter().filter_map(|common| {
         let (out, offset) = common.elsewhere?;
         Some(Chunk { group: Some(Group::Common), ..Chunk::new(rva(out) + offset, common.size) })
     }));

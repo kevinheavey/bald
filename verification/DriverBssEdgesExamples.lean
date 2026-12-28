@@ -34,9 +34,17 @@ private def placed (f : File) (edata start stop : Nat) : Case :=
 
 private def good (f : File) := placed f 65664 65664 65672
 
+private theorem addresses (f : File) (a b c : Nat) :
+    (placed f a b c).present = [(0,65660),(1,65664)] := by
+  simp [Case.present,placed,List.range_succ,data,zeros,Std.HashMap.getElem?_insert]
+
+private theorem contributions (f : File) (a b c : Nat) :
+    (placed f a b c).data 0 = data ∧ (placed f a b c).data 1 = zeros := by
+  simp [Case.data,placed,data,zeros,Contribution.code]
+
 private theorem inputs (f : File) :
-    (good f).data 0 = data ∧ (good f).data 1 = zeros := by
-  simp [Case.data,good,placed,data,zeros,Contribution.code]
+    (good f).data 0 = data ∧ (good f).data 1 = zeros :=
+  contributions f _ _ _
 
 theorem nonempty (f : File) :
     (good f).present = [(0,65660),(1,65664)] ∧
@@ -45,7 +53,7 @@ theorem nonempty (f : File) :
     Case.whole ((good f).data 0) = true ∧ Case.whole ((good f).data 1) = true := by
   rw [(inputs f).1,(inputs f).2]
   refine ⟨?_,by decide +kernel⟩
-  simp [Case.present,good,placed,List.range_succ,data,zeros,Std.HashMap.getElem?_insert]
+  exact addresses f _ _ _
 
 theorem packed (f : File) : Packed (good f) x.layout := by
   constructor
@@ -72,7 +80,7 @@ theorem positive (f : File) : (good f).edges = true := by
   all_goals subst n; subst a
   all_goals
     refine ⟨by simp [splitName,endName],by simp [x],?_⟩
-    simp only [Image.boundary,x,Std.HashMap.getElem?_empty]
+    rw [Image.boundary,show x.layout.defined = {} from rfl,Std.HashMap.getElem?_empty]
     rfl
 
 /-- Keep all placements fixed and move just one symbol per control. -/
@@ -88,8 +96,8 @@ theorem controls (f : File) :
     unfold Case.edges at ok
     have bad := List.all_eq_true.mp ok ("_edata",65663) (Std.HashMap.mem_toList_iff_getElem?_eq_some.mpr edge)
     have row := List.all_eq_true.mp bad (0,65660)
-      (by simp [Case.present,placed,List.range_succ,data,zeros,Std.HashMap.getElem?_insert])
-    simp [Case.data,placed,data,zeros,Contribution.code] at row
+      (by simp [addresses])
+    simp only [(contributions f 65663 65664 65672).1] at row
     revert row
     decide +kernel
   · have edge : (placed f 65664 65665 65672).places.edge["__bss_start"]? = some 65665 := by
@@ -98,8 +106,8 @@ theorem controls (f : File) :
     unfold Case.edges at ok
     have bad := List.all_eq_true.mp ok ("__bss_start",65665) (Std.HashMap.mem_toList_iff_getElem?_eq_some.mpr edge)
     have row := List.all_eq_true.mp bad (1,65664)
-      (by simp [Case.present,placed,List.range_succ,data,zeros,Std.HashMap.getElem?_insert])
-    simp [Case.data,placed,data,zeros,Contribution.code] at row
+      (by simp [addresses])
+    simp only [(contributions f 65664 65665 65672).2] at row
     revert row
     decide +kernel
   · have edge : (placed f 65664 65664 65671).places.edge["_end"]? = some 65671 := by
@@ -108,8 +116,8 @@ theorem controls (f : File) :
     unfold Case.edges at ok
     have bad := List.all_eq_true.mp ok ("_end",65671) (Std.HashMap.mem_toList_iff_getElem?_eq_some.mpr edge)
     have row := List.all_eq_true.mp bad (1,65664)
-      (by simp [Case.present,placed,List.range_succ,data,zeros,Std.HashMap.getElem?_insert])
-    simp [Case.data,placed,data,zeros,Contribution.code] at row
+      (by simp [addresses])
+    simp only [(contributions f 65664 65664 65671).2] at row
     revert row
     decide +kernel
 

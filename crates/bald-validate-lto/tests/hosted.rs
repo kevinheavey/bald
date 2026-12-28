@@ -1,4 +1,4 @@
-#![cfg(all(target_os = "linux", target_arch = "x86_64", not(kani)))]
+#![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #![forbid(unsafe_code)]
 
 //! Real compiler driver invocation with a separate native override, an

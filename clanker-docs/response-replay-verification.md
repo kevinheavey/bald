@@ -11,8 +11,7 @@ The contract starts with the native bytes of each argument after the
 reproducer has rewritten paths and switches. Each argument can be empty or
 hold any bytes, and has to fit in memory with its quotes and escapes.
 The theorems are about the shipped functions of
-`crates/bald-response-bytes`, with and without overflow checks. Kani had
-checked single steps, and the loops on arguments of one byte.
+`crates/bald-response-bytes`, with and without overflow checks.
 
 - [ResponseWords](../verification/aeneas/ResponseWords.lean) states each grammar
   as a function on lists of bytes: `posixText` for GNU and LLVM POSIX quoting,

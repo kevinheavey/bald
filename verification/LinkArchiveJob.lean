@@ -12,6 +12,10 @@ noncomputable def req : LinkReference.Request := {regular := [obj],archives := [
 def out : ResultOf Job → Job
   | .ok j => j
   | .error _ => {source := {input := ⟨[],[],.lazy⟩, blocks := [], roots := [], gc := false}, parts := [], start := ⟨0,0,0,0,0,0,none⟩, options := {}, absolute := []}
+
+theorem group_ok : archiveGroup 1 [.regular lib] .reference = .ok [memb] := by cbv
+attribute [local cbv_eval] group_ok
+
 evaluated answer : ResultOf Job := Entities.resolve req
 evaluated job : Job := out answer
 theorem resolved : Entities.resolve req = .ok job := by rw [answer_is,← job_is]; rfl
@@ -25,7 +29,7 @@ evaluated fields' : List LinkLayout.Field := plan phys.source placed (oracle job
 theorem fields_same : fields = fields' := rfl
 theorem ready : Merge.Ready job [] := by
   unfold Merge.Ready Sharing.Preserves Sharing.Housed Positioned
-  simp only [placed_is,phys_is,progs_is,fields_is,fields'_is]
+  simp only [placed_is,phys_is,progs_is,fields_is,fields'_is,total_is]
   refine ⟨⟨?a1,?a2,?a3⟩,?b,⟨?c1,?c2,?c3,?c4⟩,?d,?e,?f,?g,?h,?i,⟨?j,?k⟩,?l,?m,?n⟩
   case a1 => decide_cbv
   case a2 => decide +kernel
@@ -35,11 +39,7 @@ theorem ready : Merge.Ready job [] := by
   case c2 => decide +kernel
   case c3 => decide +kernel
   case c4 => decide +kernel
-  case d =>
-    have t := total_is
-    generalize (Merge.image job []).dir.size = n at t ⊢
-    subst t
-    decide +kernel
+  case d => decide +kernel
   case e => decide +kernel
   case f => decide_cbv
   case g => decide_cbv

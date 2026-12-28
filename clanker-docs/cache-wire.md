@@ -7,7 +7,7 @@ on Linux with the pinned Rust compiler.
 cargo test --locked -p bald-input-cache-store --test cache_wire
 ```
 
-The [Kani admission checks](link-cache.md) model several services. These
+The [historical admission checks](link-cache.md) modeled several services. These
 tests exercise the production implementations together. A link records
 one real file dependency and requests an output digest. The
 [store](../crates/bald-input-cache-store/src/lib.rs) persists the cache.

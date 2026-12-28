@@ -1,7 +1,6 @@
 //! Produce the input to verification/RelrTrace.lean. Each line records the
 //! operation, options, payload, decision, tag presence, bytes and observations.
 //! Lean replays the first three fields and checks the last four.
-#![cfg(not(kani))]
 
 pub mod support;
 

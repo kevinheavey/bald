@@ -74,7 +74,7 @@ theorem searched_ok {a b v : alloc.vec.Vec (Slice Std.U8)} (h : searched a b = o
   · have : a.val ≠ [] := fun h => no (blank.mpr h)
     rw [← same h,ite_eq_right (by simpa using this)]
 
-theorem parse_ok (host : Host σ) (joins : Joins σ) (concats : Concats σ) (arena : Arena σ) (layouts : Layouts σ) {content} (allocates : Allocates σ content)
+theorem parse_ok (host : Host σ) (joins : Joins σ) (arena : Arena σ) (layouts : Layouts σ) {content} (allocates : Allocates σ content)
     (held : ∀ {T : Type} {copy : core.marker.Copy T} {o v s}, bald_arena_core.StorageOwner.retain_copy_slice (σ := σ) copy o v = ok s → s.val = v.val)
     {par storage nm fallback} {d : Slice Std.U8} {needed} (small : d.val.length < 24 * 2^32) {u}
     (run : SharedObject.parse_with_policy (σ := σ) par storage nm fallback d needed false = ok (.Ok u)) :
@@ -153,7 +153,7 @@ theorem parse_ok (host : Host σ) (joins : Joins σ) (concats : Concats σ) (are
     peel run with set x9
     cases same run
     refine ⟨e,hs,names,index,headers,⟨_,defs⟩,⟨_,marks⟩,rfl,fun other => sections_ok arena other x8,fun g h one two => ?_⟩
-    obtain ⟨⟨t,s,found,asks_⟩,xs,strings,t6,a1,a2,a3,a4,a5,a6,a7,a8⟩ := tables_ok host joins concats layouts.sym layouts.dyn allocates small one two read
+    obtain ⟨⟨t,s,found,asks_⟩,xs,strings,t6,a1,a2,a3,a4,a5,a6,a7,a8⟩ := tables_ok host joins layouts.sym layouts.dyn allocates small one two read
     obtain ⟨asks,more,all⟩ := asks_ rfl
     have none_ : dynamic.asked = [] := congrArg (fun s : Says => s.refs.filter bySymbol) (nothing_ok start2)
     obtain rfl : dynamic1.asked = asks := by rw [more,none_,List.nil_append]

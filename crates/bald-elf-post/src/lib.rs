@@ -211,6 +211,15 @@ impl<'a> DiscoverySections<'a> {
             lines: debug_section(par, image, b".debug_line")?.unwrap_or_default(),
         })
     }
+
+    fn view(&self) -> bald_output_gdb_units::discovery::Strings<'_> {
+        bald_output_gdb_units::discovery::Strings {
+            strings: &self.strings,
+            offsets: &self.offsets,
+            line_strings: &self.line_strings,
+            lines: &self.lines,
+        }
+    }
 }
 
 /// Pubtypes for the class-nested C++ types GCC leaves out of its GNU
@@ -221,16 +230,7 @@ fn nested<'a>(
     source: DiscoverySections<'_>,
     storage: &'a LinkStorage,
 ) -> Result<Option<&'a [bald_output_gdb_nested::Contribution]>> {
-    let nested = bald_output_gdb_nested::discover(
-        par,
-        sections,
-        &bald_output_gdb_nested::Strings {
-            strings: &source.strings,
-            offsets: &source.offsets,
-            line_strings: &source.line_strings,
-            lines: &source.lines,
-        },
-    )?;
+    let nested = bald_output_gdb_nested::discover(par, sections, &source.view())?;
     // The link owner keeps the names alive through serialization.
     Ok((!nested.is_empty()).then(|| storage.retain(nested).as_slice()))
 }

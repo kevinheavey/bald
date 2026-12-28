@@ -1,6 +1,6 @@
 # RELR loader equivalence across edits
 
-> **Deleted (2026-12-19):** the Kani harnesses in `bald-elf-relr`'s
+> **Deleted (2026-12-19):** the bounded harnesses in `bald-elf-relr`'s
 > `window` modules and in `bald-elf-replace-relr` (X06–X09, X65–X67,
 > X71–X74, X81, X100, X104–X105, X126–X127), and X63 and X75 in
 > `bald-reloc`, were removed to keep those crates under the 1,000-line
@@ -152,10 +152,9 @@ A failed read leaves the prior image intact up to the point of fallback.
 [Aeneas](relr-rust-encode.md) extracts both production encoders, settlement
 and writer, the byte swap and the ELF64 reader. ELF1, ELF2, ELF8, X01, X02,
 X04, X05, X10, X11, X68, X76, X77–X80, X129–X132 and X178–X182 use the
-[RELR mutation catalog](../scripts/relr-aeneas-mutations.tsv). The
-[Kani catalog](../scripts/kani-compositions.tsv) lists the remaining
-symbolic checks and their minimum cover counts. The table includes
-[historical cases](kani-compositions.md) that no longer have a Kani harness.
+[RELR mutation catalog](../scripts/relr-aeneas-mutations.tsv). The table
+also includes [historical cases](proof-compositions.md) whose bounded
+harnesses have been removed.
 
 | Proof | Rust boundary and assumptions |
 | --- | --- |
@@ -166,7 +165,7 @@ symbolic checks and their minimum cover counts. The table includes
 | [X11](../verification/aeneas/RelrAuthJoined.lean) | The GOT moves across passes of equal reserved size. The extracted planner and writer agree on record counts, unique addresses and final bytes in both byte orders. |
 | [X04–X05](../verification/aeneas/RelrSettlement.lean) | Retry with independent old and new ELF64 bitmap slots. A subsequent empty table stays present, while a removed section has no words. |
 | [X63](../crates/bald-relr-collect/src/packing.rs) | Given a resolved base-relative site, the collector and dynamic writer agree on packed, ordinary, unaligned and typed fields across 21 architecture variants. Varies GNU and LLD modes, tags, relocation number, alignment, optional caps of 1, 2 or 4, and one deletion with representable coordinates. The oracle uses ABI numbers. Building a prefix of many deletions is outside this proof. |
-| [X64](../crates/bald-layout-placement/tests/kani/legacy.rs) | Reversing any whole-word legacy array twice restores every byte offset and preserves its residue for four- and eight-byte words. |
+| X64 | Reversing any whole-word legacy array twice restores every byte offset and preserves its residue for four- and eight-byte words. |
 | X65–X67 | A literal consumes its duplicate run one step at a time. Inserting a sorted site sets exactly its slot, and flushing a nonempty mask emits precisely the pending bits and advances. Varies the prior mask, observed bit and cursor, including wraparound at the address limit, checked against a wider mathematical cursor. |
 | [X68](../verification/aeneas/RelrSettlement.lean) | Every supported architecture, any initial hint and space, and the entire current vector up to the allocation limit. Readiness is equivalent to having enough whole slots and all other tables fitting. An absent section preserves the prior hint. |
 | [X69–X70](../verification/aeneas/RelrFile.lean) | Refuse invalid, short or ragged reservations before writing. At any valid index the emitted word is the current entry or padding value one, with the correct byte range. The later target byte swap is separate. |
@@ -218,7 +217,7 @@ the stored cursor wraps. X66 checks the slot update independently.
 ### From unsorted sites to the published value
 
 [X78 and X79](../verification/aeneas/RelrStreamHistory.lean) now run
-on the Aeneas translations. The [old Kani loop contracts and
+on the Aeneas translations. The [old loop contracts and
 history harnesses](https://github.com/kevinheavey/bald/blob/eb515c7af38707294c5ff28a0648e749f3437766/clanker-docs/relr-proof.md#loop-contracts-in-rust)
 used a watched slot and symbolic storage. The Lean proof carries the
 published bytes, the value at a chosen address and the layout hint as
@@ -337,7 +336,7 @@ addend with packing enabled or disabled.
 ## Reproduction
 
 Use Lean 4.36.0, Rust and the [pinned Aeneas fork](relr-rust-encode.md).
-The [Kani workflow](../.github/workflows/kani.yml) pins the Lean archive
+The [Lean image proofs workflow](../.github/workflows/lean-proofs.yml) pins the Lean archive
 by checksum. The history test requires an executable scratch filesystem
 supporting incremental replacement. In an overlay workspace on Linux,
 set `TMPDIR` to a suitable tmpfs.
@@ -415,7 +414,7 @@ full links and −3.78% to −0.25% for incremental links. The middle half
 of each case's differences spanned zero. These runs cannot rule out
 smaller costs or regressions on other machines.
 
-### Sharing the production scans with Kani
+### Extracting the production scans
 
 Against `9692a9aa0b`, extracting the two scans preserved the optimized
 x86-64 encoder object byte for byte under Rust 1.100.0. The release

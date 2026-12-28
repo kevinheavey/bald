@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-binary-read.workspace = true
 bald-macho-indirect-slots.workspace = true
 bald-macho-section-name.workspace = true
 bald-error-core.workspace = true
@@ -28,7 +29,6 @@ memchr.workspace = true
 workspace = true
 
 [dev-dependencies]
-bald-binary-read.workspace = true
 bald-macho-names = { path = "../bald-macho-names" }
 bald-macho-fat = { path = "../bald-macho-fat" }
 bald-macho-dylib = { path = "../bald-macho-dylib" }

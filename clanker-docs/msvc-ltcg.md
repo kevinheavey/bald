@@ -262,9 +262,10 @@ timestamps are unchanged.
 The automatic BC26 backend asks the driver to compare this fingerprint
 with a single `K` request. A hit reuses the driver's checked bytes and
 reports `Bald reused the unchanged MSVC LTCG object`. No object transfer
-back from the companion is needed. Full generation, `/DEBUG`, explicit
-`/LTCGOUT`, external type servers and unrecognized producer or type
-records skip this shortcut. The version 2 IOBJ trailer covers the
+back from the companion is needed. Ordinary full generation, `/DEBUG`,
+explicit `/LTCGOUT`, external type servers and unrecognized producer or
+type records skip this shortcut. [Profile use](#profile-guided-ltcg)
+has a separate object cache. The version 2 IOBJ trailer covers the
 fingerprint and both files. Older pairs get a fresh build.
 
 When the selection changes, C2 decides which functions to regenerate.
@@ -536,21 +537,103 @@ bald-pe @flags /GENPROFILE
 bald-pe @flags /USEPROFILE
 ```
 
+To optimize a Bald-trained application with Microsoft LINK, use the same
+toolset and supply the original inputs and link options explicitly. In
+the example above, you can replace the last command with the following.
+
+```powershell
+link.exe /LTCG /USEPROFILE /PGD:app.pgd /OUT:app.exe main.obj
+```
+
+Direct C2 training adds a compact `/pogo/linkinfo` record to the PGD.
+It identifies Bald and records the command-line input names and MSVC
+switches. Keep their spelling consistent across links. LINK checks options
+such as `/OPT:REF`, and legacy `/LTCG:PGOPTIMIZE` also checks input names.
+Bald updates the name map and MSF directory, releasing the old directory
+pages so LINK can merge counts. The profile and counter streams stay in
+place. For an older Bald database missing this record, repeat the
+training link and collect fresh counts.
+
 Run representative workloads on the instrumented image to create
 `.pgc` files. `/FASTGENPROFILE` is also available. By default the database
 uses the output path with a `.pgd` extension. The runtime receives the
 database stem in UTF-8, including spaces and Unicode characters. Keep
 matching counts beside the database for `/USEPROFILE`. Bald merges them
-with the selected toolset's `pgomgr.exe` before invoking C2. When a bounded
-directory scan finds no count files, Bald skips launching the merger.
-It still rejects an untrained database.
+with the selected toolset's `pgomgr.exe` before invoking C2. You can leave
+the count files in place between links. Bald skips launching the merger
+when it finds no count files or can confirm every run was already merged.
+Use `/time` to see `pe-c2-profile-merge` when Bald launches the merger
+or `pe-c2-profile-reuse` when it reuses the existing profile.
+
+For each version 20 count file, Bald checks the database signature and
+compares the embedded run time and GUID with the merge records in PGD
+stream 12 since the last `pgomgr /clear`. Replacing a file with fresh counts
+under the same name still triggers a merge. Bald streams the directory,
+opening one count file at a time regardless of the number of unrelated
+files. Unknown formats, read errors and histories larger than 1 MiB or
+split across more than 64 extents fall back to `pgomgr.exe`. Bald still rejects an untrained database.
 
 Bald reads the MSF directory and the 288-byte profile header in stream 6.
-Training also reads the stream 9 counter table directly into the COFF
-object. Both paths check the version 44 format and target machine.
-Profile links always rerun C2,
-including with `/LTCGOUT`. An older BC26 companion may reject the profile
-record. Update it together with Bald.
+Training always runs C2 and reads the stream 9 counter table directly
+into the COFF object. Both paths check the version 44 format and target
+machine. An older BC26 companion may reject the profile record. Update
+it together with Bald.
+
+On an automatic release link using an existing profile, Bald can reuse
+the generated object after selecting the current inputs. The selection
+fingerprint covers the compiler, mode, database path, selected IR and
+library resolution. C2 updates the database during optimization, so Bald
+also records a checksum of the PGD streams after generation. A later
+link computes the checksum after merging new counts and before C2 can
+lock the database. Bald skips this read when there is no cached object.
+
+C2 can move pages and increment the database age even on a cache hit.
+Bald reads the current streams in bounded chunks, ignoring the old MSF
+directory, physical layout and age. Changes to profile contents invalidate
+reuse even if the file size and timestamps match.
+
+Use `/time` to distinguish `pe-c2-reuse` from `pe-c2-codegen`. The native
+link still runs, including after edits to ordinary COFF objects. The
+private cache holds one object with the `.pgo` suffix under the usual
+Bald cache path. Set `BALD_CACHE=0` or pass `--cache=0` to disable it. Keep the cache in a
+trusted directory. Missing or damaged entries fall back to generation.
+Debug links, explicit `/LTCGOUT`, external type servers and unknown
+producer or type records always require fresh generation.
+
+Bald passes the database and probe options during C2 initialization,
+before C2 reads any IR. Like LINK, it uses `-pgi` for training and `-pgu`
+for profile use, including both legacy optimization modes. Waiting until
+`CodeGen6` can crash C2 during profile use on C++ applications such as
+Ninja with `/MD`.
+
+#### Incremental profile use
+
+For repeated builds with edits, request incremental generation on the
+optimized link. Keep the training link at full LTCG.
+
+```powershell
+bald-pe --flavor lld-link /LTCG:INCREMENTAL /USEPROFILE /OUT:app.exe main.obj
+```
+
+This also works with `/USEPROFILE:AGGRESSIVE`, `/LTCG:PGOPTIMIZE` and
+`/LTCG:PGUPDATE`. The [incremental pair](#incremental-code-generation)
+takes the place of the private profile object cache. After a code edit C2
+can copy unaffected functions from the IOBJ. Inspect the compiler's
+function counts to see how many it regenerated. A matching release link
+can skip code generation entirely. The native link still runs.
+
+Bald merges pending counts before considering either kind of reuse.
+It binds the pair to the optimization mode, absolute database path and
+PGD stream contents left by C2. A change to any of these starts a fresh build.
+Training with `/LTCG:INCREMENTAL` is unsupported.
+
+The [Ninja test](../scripts/ci/msvc-profile-ninja.py) builds Ninja 1.12.1
+with `/MD` and `/MT` on each complete x64 toolset on the runner. It runs
+full and incremental profile use, checks reuse on unchanged links, then
+edits a C++ function and checks partial recompilation and the new program
+output. This covers MSVC 14.29, 14.44 and 14.52.
+
+#### Profile options
 
 The training options take a comma-separated list. `/GENPROFILE` defaults
 to `COUNTER64,NOEXACT,PATH,TRACKEH`. `/FASTGENPROFILE` defaults to
@@ -579,7 +662,8 @@ Microsoft LINK then owns the entire final link, including the PE image,
 PDB and profile database. Bald passes the expanded MSVC arguments in
 order, leaving toolset-specific profile extensions to LINK.
 Use native LINK paths and options. Bald rejects additional double-dash
-options and `/LTCG:INCREMENTAL`. Profile links bypass the relink cache.
+options. LINK manages its own incremental state for profile use.
+Profile links bypass the final image cache.
 The explicit `--msvc-c2` helper and `/LTCG:OFF` cannot be used for PGO.
 
 ### Libraries and debug information

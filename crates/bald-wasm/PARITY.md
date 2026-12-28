@@ -94,12 +94,14 @@ the same transport spelling, and tokens named `--end-lib` and
 `--no-whole-archive`. It checks their order and the static, whole-archive,
 and lazy input modes inherited at the separator.
 
-Kani checks every two-byte payload in a native file token. Decoding preserves
-both bytes when neither is NUL and rejects a NUL in either position. A second
-proof checks all subsets of four arguments, including a native file and its
-literal lookalike. The transport can finish successfully exactly when both
-native files have been consumed. Run the proofs with
-`cargo kani --tests -Z stubbing -p bald-native-argv`.
+[NativeHex](../../verification/aeneas/NativeHex.lean) checks how the transport
+decodes byte payloads. [NativePositions](../../verification/aeneas/NativePositions.lean)
+checks which native file arguments were consumed, including the case where
+a literal argument looks like a native token. Run both with
+
+```sh
+scripts/check-crates-aeneas.py --format args /path/to/aeneas native-argv
+```
 
 ### Entry-point selection
 
@@ -117,13 +119,8 @@ a hidden entry defined only in an archive member.
 With one dash, a flag-only spelling that starts with `-e` can instead be
 a joined entry operand. For example, `-export-dynamic=bad` selects a symbol
 named `xport-dynamic=bad`. With two dashes, `--export-dynamic=bad` is an
-unknown argument. The spelling harness checks the dash count and the exact
-operand slice for all four affected flag names, alongside the value-taking
-`-entry` and `-export` aliases.
-
-```sh
-cargo kani --tests -Z stubbing -p bald-wasm-args
-```
+unknown argument. This distinction also affects the other flag names starting with `-e`.
+The value-taking `-entry` and `-export` aliases accept explicit operands.
 
 ### Section garbage collection and its report
 
@@ -134,18 +131,12 @@ reject an explicit request to collect. When collection is disabled,
 unchanged incremental link can reuse its output. An active report is emitted on
 each invocation.
 
-Lean and Kani check collection, reporting and link acceptance for every output-mode and
-GC-request combination. Bitmap proofs check that adding a late root across three
-objects changes only the requested function and that adding it again keeps the
-count unchanged. For an object with one live function among up to 64, the
-lookup used by the report must agree with the position used by layout.
-
-For an object with 65 to 128 functions, Kani starts with up to one live
-function anywhere in each 64-bit word, then inserts any valid root twice.
-It checks that the report lookup agrees with the sorted layout for every
-function index, including out-of-range queries. The proofs cover each possible
-final live count (one, two or three). Each proves the actual count before using
-that constant for allocation. An attempt to grow the allocation fails the proof.
+[RuntimeHistory](../../verification/aeneas/RuntimeHistory.lean) proves how
+collection and reporting reach the backend after any output-mode history.
+The [bitmap proofs](../../clanker-docs/aeneas.md#webassembly-gc-bitmaps)
+cover any number of objects and late roots. Inserting a root twice leaves
+the count unchanged on the second insertion. Lookups agree with the sorted
+positions used by layout, including lookups outside the object.
 
 The executable comparison checks a retained caller and callee, a discarded
 function, removal messages, binary stdout, and cache reuse on wasm32 and wasm64.
@@ -156,13 +147,6 @@ orders are checked against LLVM for removal messages, function order, and
 function bodies with Bald configured for one and four workers. The LLVM 22
 comparison skips the synthetic stack-pointer removal message, which LLVM 22
 omits. The LLVM 23 comparison checks the entire report.
-
-Run the output-kind comparison above and the proof suites:
-
-```sh
-cargo kani --tests -Z stubbing -p bald-wasm-options
-cargo kani --tests -Z stubbing -p bald-wasm-values
-```
 
 ### Stripping and link-time output checks
 
@@ -269,8 +253,7 @@ The parser keeps the last operand of each of `--initial-heap`, `--initial-memory
 selects one-byte pages. `--no-growable-memory --max-memory=131072 --max-memory=0`
 selects a fixed maximum because the final zero clears the explicit limit.
 LLD reads these numbers as signed decimal 64-bit integers before assigning them to
-unsigned byte counts. Kani produced `--initial-heap=-8` as a counterexample to
-the previous unsigned grammar. With one-byte pages, the value reaches layout
+unsigned byte counts. For example, `--initial-heap=-8` passes the signed parser. With one-byte pages, the value reaches layout
 and earns a heap-size diagnostic. `-0` is accepted as zero.
 [LLVM integer option reader](https://github.com/llvm/llvm-project/blob/llvmorg-22.1.8/lld/Common/Args.cpp)
 and [Wasm configuration](https://github.com/llvm/llvm-project/blob/llvmorg-22.1.8/lld/wasm/Driver.cpp#L634-L644).

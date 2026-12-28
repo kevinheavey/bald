@@ -65,6 +65,6 @@ What the runs found:
 - **Checker:** the search for each row's frame took quadratic time, and did
   not finish on rust-analyzer's debug build. It now bisects.
 
-The `formats` job of `kani.yml` runs Lua and ninja three ways, which takes about a
+The `formats` job of `lean-proofs.yml` runs Lua and ninja three ways, which takes about a
 minute. The `apps` job of `macho-programs.yml` runs the programs on a Mac
 every night, or by hand with the input `apps` set to `all` or to some names.

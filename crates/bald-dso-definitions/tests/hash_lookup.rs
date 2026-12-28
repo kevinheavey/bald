@@ -1,4 +1,4 @@
-use bald_dso_definitions::{Definitions, KeyListBuilder, name_hash};
+use bald_dso_definitions::{Definitions, KeyListBuilder, Version, name_hash};
 use bald_dso_gnu_hash::{GnuHash, Lookup};
 use bald_elf_abi::Sym;
 use bald_elf_types::{EM_X86_64, SHN_ABS, STB_GLOBAL, VERSYM_HIDDEN};
@@ -45,6 +45,7 @@ fn hashed_and_plain_keys_agree_before_and_after_an_edit() {
         defs.map_mut().remove(b"live".as_slice());
         assert!(!defs.contains_key(b"live"));
         assert!(!defs.contains_key_hashed(b"live", name_hash(b"live")));
+        assert!(matches!(defs.version_of_with(b"live", || unreachable!()), Version::Missing));
     }
 }
 
@@ -84,6 +85,13 @@ fn growing_version_storage_preserves_names_and_owners_in_one_or_more_runs() {
                 }
                 let storage = LinkStorage::new();
                 let defs = Definitions::lazy(par, &storage, lookup, &[], &[], true, keys);
+                let version = |name| defs.version_of_with(name, || name_hash(name));
+                assert!(version(b"alpha").matches(b"X"));
+                assert!(version(b"alpha@X").matches(b"X"));
+                assert!(matches!(version(b"beta"), Version::Missing));
+                assert!(version(&beta).matches(&long));
+                assert!(matches!(version(b"gamma"), Version::Unversioned));
+                assert!(matches!(version(b"gone"), Version::Missing));
                 assert_eq!(defs.key_count(), want.len());
                 for (i, &pair) in want.iter().enumerate() {
                     assert_eq!(defs.key_at(i), Some(pair));

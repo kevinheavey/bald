@@ -35,15 +35,9 @@ dependency checks that crates and modules give.
   pushes in the same direction.
 - When a proof needs different dependencies than production, make the swap
   an interface the compiler checks. Don't rebuild the code against shadowed
-  names. Most of these proofs swap types (a scheduler such as `Par`, or
-  `Vec`), and `kani::stub` can't do that because it only replaces functions.
-  Make the code generic over a scheduler trait instead: production passes
-  `bald_par::Par`, and the proof passes a scheduler that picks the chunking
-  and order adversarially (see the three-chunk, reversible `Par` in
-  `bald-bucket-sort/src/proofs.rs`). For the small, fixed-capacity `Vec`
-  models, first check whether Kani can handle std `Vec` within the proof's
-  bounds; keep a model only if measurement shows it's needed, and pass it as
-  an explicit type.
+  names. For example, make the code generic over a scheduler
+  trait. Production can pass `bald_par::Par` while a test scheduler
+  varies the chunking and order.
 - A test that needs internals belongs in that crate's unit tests, or the code
   it needs becomes public API in a crate the test can depend on.
 - An expression fragment becomes a function.
@@ -64,28 +58,21 @@ case run `scripts/check-include-macros.py --update`, which only lowers counts
 and drops files, and commit the smaller baseline. The goal is an empty
 baseline. Start with the uses that cross crate boundaries.
 
-## Kani proofs built with `include!` were deleted
+## Retiring proofs built with `include!`
 
-Kani work had stopped, so on 2026-12-19 the user chose to delete every proof
-that reached production code through `include!` instead of rebuilding it
-behind interfaces. That removed 213 uses and 234 harnesses (86 crates have no
-Kani proofs left; see the accounting note in `kani-roadmap.md`). Each file
-that had been shared only with a deleted proof was pasted back into its one
-remaining user, which removed another 115 uses. After that, 93 uses remain in
-69 files. A third of them (24 uses) are in `verification/` probes; the rest
-are unit and integration tests reaching into `src/`, and production files
-split into fragments. Git history keeps the deleted proofs if Kani work
-resumes.
+On 2026-12-19 the project removed 234 bounded harnesses that reached
+production code through `include!`. This eliminated 213 uses. Moving
+each file shared only with a deleted harness back into its remaining
+caller removed another 115. At that point, 93 uses remained in 69 files.
 
 ## Tests kept outside `src/` by `include!`
 
 Many `mod tests { include!("../tests/unit/x.rs") }` wrappers kept unit tests
-and Kani proofs out of `src/`, which is all that
+and bounded proofs out of `src/`, which is all that
 `scripts/check-crate-size.py` counts. They were evading the 1,000-line limit.
 Turning them into real modules took 22 crates over it. The user chose to
-split those crates rather than exempt tests from the count, and to delete the
-Kani proofs in them (see the accounting note in `kani-roadmap.md`). That
-added 19 small crates, and the baseline fell to 58 uses in 42 files. When a
+split those crates, keep counting tests and delete their bounded proofs.
+The split added 19 small crates. The baseline fell to 58 uses in 42 files. When a
 crate's tests can't stay in its `src/` because of the limit, split the crate.
 Don't move the tests to `tests/` behind `include!`, and don't widen visibility
 only so that integration tests can reach private items.

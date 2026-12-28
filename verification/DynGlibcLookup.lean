@@ -199,7 +199,7 @@ private theorem cond (ok : check b) {s : State} {P : State → Prop} (p : Nat)
     ∃ t, Steps b h s t ∧ P t := by
   refine next ok p _ hp live range instr ?_
   simp only [Insn.next,branch,simple,hp,hz] at rest ⊢
-  split <;> simp_all
+  split <;> rename_i test <;> simpa only [test, Bool.false_eq_true, ↓reduceIte] using rest
 
 macro "hashStep " ok:ident p:num i:term : tactic =>
   `(tactic| refine next $ok $p $i rfl rfl (by decide) rfl ?_)
@@ -227,9 +227,10 @@ private theorem pair (ok : check b) {s : State} (pc : s.pc = 0xaed0)
   obtain ⟨r,m,p,z,tp,mt,f,d,es⟩ := s
   simp only at pc live ptr mem ⊢
   subst p d
+  have nextByte := Nat.mod_eq_of_lt (show r cx+1 < modulus from Nat.lt_of_succ_lt ptr)
   have nz : (peek 1 m ((r cx+1)%modulus) % 2^32 == 0) = false := by
-    rw [Nat.mod_eq_of_lt (by omega : r cx+1 < modulus),mem,Nat.mod_eq_of_lt (by omega)]
-    exact beq_eq_false_iff_ne.mpr (by omega)
+    rw [nextByte,mem,Nat.mod_eq_of_lt (Nat.lt_trans small (by decide))]
+    exact beq_eq_false_iff_ne.mpr (Nat.ne_of_gt pos)
   hashStep ok 0xaed0 (load dx (.base cx 1) 1)
   hashStep ok 0xaed4 (test dx false)
   refine cond ok 0xaed6 true false 0x274 false rfl rfl (by decide) rfl nz ?_
@@ -244,8 +245,10 @@ private theorem pair (ok : check b) {s : State} (pc : s.pc = 0xaed0)
   refine ⟨_,.refl _,rfl,rfl,Nat.mod_eq_of_lt ptr,?_,?_,rfl,rfl⟩
   · change ((r 15*1089)%u32 + ((r ax*32)%u32 +
       (peek 1 m ((r cx+1)%modulus)+r ax)%u32)%u32)%u32 = _
-    rw [Nat.mod_eq_of_lt (by omega : r cx+1 < modulus),mem]
-    simp only [step,u32,Nat.add_mod_mod,Nat.mod_add_mod]
+    rw [nextByte,mem]
+    simp only [step,Nat.add_mod_mod,Nat.mod_add_mod]
+    rw [← Nat.mod_add_mod (33*_) u32 y,Nat.mul_mod_mod,Nat.mod_add_mod]
+    apply congrArg (· % u32)
     omega
   · change peek 1 m ((((r cx+2)%modulus)+0)%modulus) = _
     rw [Nat.mod_eq_of_lt ptr,Nat.add_zero,Nat.mod_eq_of_lt ptr]
@@ -281,7 +284,10 @@ private theorem odd (ok : check b) {s : State} (pc : s.pc = 0xaed0)
   hashStep ok 0xb159 (lea32 15 (.indexed ax si 0))
   refine finishTail ok _ 0xb15d (-0x26a) rfl rfl (by decide) rfl (by decide) _ ?_
   change (((r ax+r 15)%u32 + (r 15%u32*32)%u32*1)%modulus)%u32 = _
-  simp only [step,u32,Nat.mul_one,modulus]
+  rw [Nat.mul_one,Nat.mod_mod_of_dvd _ (by decide : u32 ∣ modulus),
+    Nat.add_mod_mod,Nat.mod_add_mod,← Nat.add_mod_mod _ _ u32,Nat.mod_mul_mod,Nat.add_mod_mod]
+  unfold step
+  apply congrArg (· % u32)
   omega
 
 private theorem loop (ok : check b) (s : State) (pc : s.pc = 0xaed0)
@@ -306,13 +312,13 @@ private theorem loop (ok : check b) (s : State) (pc : s.pc = 0xaed0)
     | cons z zs =>
       obtain ⟨_,ez,pz,sz,tail⟩ := tl
       have e : v.reg ax = z := ax'.trans ez
-      rw [e,Nat.mod_eq_of_lt (show z < u32 by unfold u32; omega),
-        beq_eq_false_iff_ne.mpr (by omega : z ≠ 0)] at zf'
+      rw [e,Nat.mod_eq_of_lt (Nat.lt_trans sz (by decide)),
+        beq_eq_false_iff_ne.mpr (Nat.ne_of_gt pz)] at zf'
       refine cond ok 0xaef6 false true (-0x28) false pc' live' (by decide) rfl zf' ?_
       have rem : cstr v.mem (v.reg cx+1) zs := by rw [mem',cx']; exact tail
       obtain ⟨u,hu,p,d,m,a⟩ := loop ok {v with pc := 0xaed0} rfl live' zs rem
       exact ⟨u,hu,p,d,m.trans mem',by simpa only [e,acc',List.foldl_cons] using a⟩
-termination_by xs.length
+termination_by structural xs
 
 /-- For every byte string including an empty name, the actual unrolled
 loop computes the GNU hash used by the certified ELF hash-table decoder. -/
@@ -336,8 +342,8 @@ theorem hash_name (ok : check b) {s : State} (pc : s.pc = 0xaeb8)
     obtain ⟨ptr,e,pos,small,tl⟩ := inMem
     have head : peek 1 m ((r 12+0)%modulus) = x := by rw [Nat.add_zero,Nat.mod_eq_of_lt ptr,e]
     have nz : (peek 1 m ((r 12+0)%modulus) % 2^32 == 0) = false := by
-      rw [head,Nat.mod_eq_of_lt (by omega)]
-      exact beq_eq_false_iff_ne.mpr (by omega)
+      rw [head,Nat.mod_eq_of_lt (Nat.lt_trans small (by decide))]
+      exact beq_eq_false_iff_ne.mpr (Nat.ne_of_gt pos)
     refine cond ok 0xaebf true false 0x2fb false rfl rfl (by decide) rfl nz ?_
     hashStep ok 0xaec5 (move cx 12)
     hashStep ok 0xaec8 (constant 15 5381)
@@ -389,6 +395,8 @@ private theorem frame (m : File) (r : Reg → Nat) (lo : 216 ≤ r sp) (hi : r s
     Nat.mod_eq_of_lt (by omega : r sp-216+8 < modulus)]
   repeat rw [unchanged _ _ _ (by simp only [word_size]; omega)]
 
+-- Keep the byte encoding folded when comparing the nested stack writes.
+attribute [local irreducible] wordWrite in
 private theorem saved (ok : check b) {s : State} (pc : s.pc = 0xae90)
     (live : s.done = false) :
     let p := s.reg sp
@@ -415,6 +423,7 @@ private theorem saved (ok : check b) {s : State} (pc : s.pc = 0xae90)
   hashStep ok 0xaea0 (move bx 8)
   exact ⟨_,.refl _,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩
 
+attribute [local irreducible] wordWrite in
 private theorem locals (ok : check b) {s : State} (pc : s.pc = 0xaeaa)
     (live : s.done = false) :
     let q := s.reg sp
@@ -521,7 +530,7 @@ def run (h : Hooks) : Nat → State → Option State
 private theorem hit (x h k : Nat) :
     ((((x >>> (((h >>> k)%u32)%64)) &&& (x >>> (h%64))) &&& 1)%modulus == 0) =
       !(x.testBit (h%64) && x.testBit ((h >>> k)%64)) := by
-  have index : (h >>> k)%u32%64 = (h >>> k)%64 := by unfold u32; omega
+  have index : (h >>> k)%u32%64 = (h >>> k)%64 := Nat.mod_mod_of_dvd _ (by decide)
   rw [index,Nat.and_one_is_mod,Nat.mod_eq_of_lt (by unfold modulus; omega)]
   let v := x >>> ((h >>> k)%64) &&& x >>> (h%64)
   have zero : (v%2 == 0) = !v.testBit 0 := by
@@ -541,6 +550,7 @@ def bloomTest (s : State) :=
   let v := s.reg 12%u32
   x.testBit (v%64) && x.testBit ((v >>> shift)%64)
 
+attribute [local irreducible] peek in
 private theorem bits (ok : check b) {s : State} (pc : s.pc = 0xa2cf)
     (live : s.done = false) :
     ∃ u, Steps b h s u ∧ u.pc = 0xa2fe ∧ u.done = false ∧ u.reg 12 = s.reg 12 ∧
@@ -605,6 +615,7 @@ theorem bloom (ok : check b) {s : State} (pc : s.pc = 0xa2cf)
   · refine cond ok 0xa2fe false false 0x23c false p d (by decide) rfl z ?_
     exact ⟨_,.refl _,d,v12,vdi,vbx,m,rfl⟩
 
+attribute [local irreducible] peek in
 /-- DIV has a zero high half and a nonzero divisor, so the quotient fits.
 A zero bucket head jumps back to the next DSO. -/
 theorem bucket (ok : check b) {s : State} (pc : s.pc = 0xa540)
@@ -644,15 +655,10 @@ private theorem xor_zero (x y : Nat) : (x ^^^ y == 0) = (x == y) := by
   simp only [beq_iff_eq]
   constructor
   · intro eq
-    apply Nat.eq_of_testBit_eq
-    intro i
-    have bit := congrArg (fun n : Nat => n.testBit i) eq
-    simp only [Nat.testBit_xor,Nat.zero_testBit] at bit
-    cases hx : x.testBit i <;> cases hy : y.testBit i <;> simp_all
+    simpa only [Nat.xor_assoc,Nat.xor_self,Nat.xor_zero,Nat.zero_xor] using
+      congrArg (fun n => n ^^^ y) eq
   · rintro rfl
-    apply Nat.eq_of_testBit_eq
-    intro i
-    simp
+    exact Nat.xor_self _
 
 /-- The chain comparison ignores exactly the end-of-chain bit. -/
 theorem fingerprint (ok : check b) {s : State} (pc : s.pc = 0xa5ad)

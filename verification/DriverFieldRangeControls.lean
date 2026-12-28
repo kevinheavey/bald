@@ -45,7 +45,7 @@ private theorem reads {dst : Nat} {v : Int} {bytes : ByteArray}
   have h := direct (dst := dst) (by omega)
   have delta : (site dst).delta (row (-4)) = v := by
     change (dst : Int) + -4 - 4294967292 = v
-    omega
+    exact (Int.add_sub_assoc _ _ _).trans diff
   have fit : (site dst).Fits (row (-4)) := by rw [range,delta]; omega
   refine ⟨fit,((lossless h).mp fit).2,?_⟩
   intro b enough out
@@ -77,7 +77,7 @@ private theorem reject {dst : Nat} (small : dst < 2^33)
     (outside : dst < 0x80000000 ∨ 0x17fffffff < dst) : Rejected dst := by
   have delta : (site dst).delta (row (-4)) = (dst : Int) - 4294967296 := by
     change (dst : Int) + -4 - 4294967292 = _
-    omega
+    exact Int.add_sub_assoc _ _ _
   have bad : ¬ (site dst).Fits (row (-4)) := by rw [range,delta]; omega
   have check := guard (direct (dst := dst) (by omega)) (by rw [delta]; omega)
   refine ⟨bad,Bool.eq_false_iff.mpr (mt check.mp bad),?_⟩
@@ -85,7 +85,8 @@ private theorem reject {dst : Nat} (small : dst < 2^33)
   apply bad
   apply necessary _ _ out
   change (4294967292 : Int) + signed out 4099 - -4 = dst
-  omega
+  rw [Int.sub_eq_add_neg, Int.add_right_comm]
+  exact eq
 
 theorem rejected : Rejected 0x7fffffff ∧ Rejected 0x180000000 :=
   ⟨reject (by decide) (by decide),reject (by decide) (by decide)⟩

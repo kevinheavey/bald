@@ -139,19 +139,11 @@ fn generate<'a>(
     );
     let work = tempfile::Builder::new().prefix("bald-ltcg-").tempdir()?;
     let mut state = state::Outputs::new(request, machine, paths)?;
-    let inlinees = if direct
-        && pe.msvc_profile.is_none()
-        && link.is_none()
-        && let Some(state) = &mut state
-    {
-        state.restore(work.path(), pe.debug || pe.msvc_ltcg_out.is_some())?
-    } else {
-        None
-    };
     // BC25 and LINK need the IPDB to identify compilands. Automatic full
     // codegen supplies section owners directly, including for /DEBUG.
     let incremental = pe.msvc_incremental_codegen || (pe.debug && link.is_some());
     let direct_profile = pe.direct_profile(request.output());
+    let mut profile_cache = None;
     let (mut manifest, mut command) = if direct {
         let mut graph =
             Manifest::new(machine, request.common.shared, request.gc_sections && !pe.msvc_ltcg_off, incremental);
@@ -164,16 +156,20 @@ fn generate<'a>(
                 let path = std::path::absolute(database)?;
                 let check = |other: &Path| bald_c2_driver::profile::check_path(&path, other);
                 check(request.output())?;
-                for out in [&pe.msvc_ltcg_out, &pe.pdb, &pe.out_implib, &pe.map].into_iter().flatten() {
-                    check(out)?;
-                }
-                for input in paths.iter() {
-                    check(context.resolve(input).as_ref())?;
+                request.side_outputs().iter().try_for_each(|out| check(out))?;
+                paths.iter().try_for_each(|input| check(context.resolve(input).as_ref()))?;
+                if incremental && let Some(state) = &mut state {
+                    state.profile = Some((profile.mode.tag(), path.clone()));
                 }
                 if !profile.mode.training() {
-                    bald_c2_driver::profile::merge(&path, machine)?;
+                    let merged = bald_c2_driver::profile::merge_if_needed(&path, machine)?;
+                    phase(if merged { "pe-c2-profile-merge" } else { "pe-c2-profile-reuse" });
                 }
                 graph.profile(profile.mode.tag(), &path)?;
+                if omit_types && !incremental && !profile.mode.training() {
+                    let option = pe.msvc_cache_disabled.then_some("0");
+                    profile_cache = Some(bald_c2_driver::profile::cache::Cache::new(request.output(), path, option));
+                }
             }
             if pe.debug && !incremental && !pe.msvc_ltcg_off {
                 graph.full_debug();
@@ -323,6 +319,13 @@ fn generate<'a>(
         files.push('\n');
     }
     ensure!(index.is_empty(), "trailing /GL symbol index records");
+    // Only stage prior state after merging new execution counts.
+    let restore = direct && link.is_none() && incremental;
+    let inlinees = if restore && let Some(state) = &mut state {
+        state.restore(work.path(), pe.debug || pe.msvc_ltcg_out.is_some())?
+    } else {
+        None
+    };
     let mut prepared = Prepared { direct, ..Prepared::default() };
     let (generated, mut selected, log, owners) = if let Some(graph) = manifest {
         let mut resolver = libraries::Search {
@@ -334,6 +337,7 @@ fn generate<'a>(
             work: work.path(),
             thin: &mut thin,
             state: state.as_mut(),
+            profile_cache,
             command: &pe.directives,
             directives: Vec::new(),
             index: Default::default(),
@@ -349,7 +353,10 @@ fn generate<'a>(
         } else if pe.msvc_ltcg_status && link.is_none() {
             Mode::Status.apply(&mut manifest)?;
         }
-        let result = bald_c2_driver::generate(work.path(), &manifest, link, one_shot, &mut resolver, phase)?;
+        let mut result = bald_c2_driver::generate(work.path(), &manifest, link, one_shot, &mut resolver, phase)?;
+        if let Some(cache) = resolver.profile_cache {
+            cache.finish(&mut result.object)?;
+        }
         let mut selected = promote(&result.selection, datas, &mut kinds)?;
         if pe.msvc_ltcg_off {
             ensure!(result.object.is_none(), "unexpected combined /LTCG:OFF output");
@@ -411,7 +418,7 @@ fn generate<'a>(
         };
         (object, Selection::default(), output.stdout, Vec::new())
     };
-    let cached = state.as_mut().and_then(state::Outputs::replay);
+    let cached = state.as_mut().and_then(|s| s.candidate.replay());
     let reused = cached.is_some();
     ensure!(!reused || generated.is_none(), "unexpected C2 output during MSVC LTCG reuse");
     let generated = cached.or(generated);
@@ -467,7 +474,9 @@ fn generate<'a>(
     if let Some((profile, db)) = direct_profile
         && profile.mode.training()
     {
-        let runtime = bald_c2_driver::profile::contribution(&db, machine, profile.memory)?;
+        let inputs = request.common.inputs.iter().filter_map(|input| input.kind.file_path());
+        let runtime =
+            bald_c2_driver::profile::contribution(par, &db, machine, profile.memory, request.command_line, inputs)?;
         paths.push(request.output().with_extension("pgort.obj"));
         datas.push(context.storage().retain(runtime).as_slice());
         modes.push(InputMode::default());

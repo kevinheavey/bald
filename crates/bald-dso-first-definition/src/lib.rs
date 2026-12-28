@@ -82,6 +82,28 @@ impl<'a, 'link> FirstDefinitions<'a, 'link> {
         }
     }
 
+    /// Return the spelling for regular-symbol lookup only when no library
+    /// provides the requested version, either by default or by exact key.
+    pub fn missing_version(&self, name: &[u8], version: &[u8]) -> Option<Vec<u8>> {
+        // Consult the index first when present. Without one, most imports
+        // bind to the default and need no temporary name at all.
+        if self.index.is_none() && self.default_matches(name, version) {
+            return None;
+        }
+        let key = [name, b"@", version].concat();
+        let found = self.has_key(&key) || (self.index.is_some() && self.default_matches(name, version));
+        (!found).then_some(key)
+    }
+
+    fn default_matches(&self, name: &[u8], version: &[u8]) -> bool {
+        // Literal @@ requests can also bind through the base definition.
+        if name.contains(&b'@') && name.windows(2).any(|pair| pair == b"@@") {
+            return self.dsos.iter().any(|dso| dso.definition(name).is_some_and(|sym| sym.version == Some(version)));
+        }
+        let hash = name_hash(name);
+        self.dsos.iter().any(|dso| dso.defs.version_of_with(name, || hash).matches(version))
+    }
+
     /// The libraries, in order.
     pub fn libraries(&self) -> impl Iterator<Item = &'a SharedObject<'link>> + '_ {
         self.dsos.iter().copied()

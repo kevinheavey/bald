@@ -207,6 +207,8 @@ pub struct PeArgs {
     /// Explicit backend for experimental MSVC /GL input.
     pub msvc_ltcg: Option<PathBuf>,
     pub msvc_c2: bool,
+    /// An explicit --cache=0 also disables the private PGO object cache.
+    pub msvc_cache_disabled: bool,
     pub msvc_profile: Option<MsvcProfile>,
     pub msvc_pgd: Option<PathBuf>,
     /// /LTCG:OFF lowers each selected /GL input separately.
@@ -464,8 +466,11 @@ impl PeArgs {
             return Err("/PGD requires profile-guided MSVC LTCG");
         }
         if let Some(profile) = &self.msvc_profile {
-            if self.msvc_incremental_codegen || self.msvc_ltcg_off {
-                return Err("profile-guided MSVC LTCG is incompatible with /LTCG:INCREMENTAL and /LTCG:OFF");
+            if self.msvc_ltcg_off {
+                return Err("profile-guided MSVC LTCG is incompatible with /LTCG:OFF");
+            }
+            if self.msvc_incremental_codegen && !profile.as_ref().is_ok_and(|p| !p.mode.training()) {
+                return Err("/LTCG:INCREMENTAL requires profile use when profiling is enabled");
             }
             if self.msvc_ltcg.is_none() {
                 let options = profile.as_ref().map_err(|e| *e)?;

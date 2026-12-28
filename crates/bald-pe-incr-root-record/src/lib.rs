@@ -110,11 +110,12 @@ pub fn record(par: &bald_par::Par, inputs: &Inputs<'_, '_>, observed: &[(&[u8], 
     }
     // Declarations keep selection facts; active aliases also record the exact
     // terminal provider selected by the full resolver.
-    for &(from, to) in p.directive_aliases.iter().chain(&p.weak_aliases) {
+    let symbols = &p.symbols;
+    for &(from, to) in symbols.directive_aliases.iter().chain(&symbols.weak_aliases) {
         push(from, Action::Selection);
         push(to, Action::Selection);
     }
-    for (&from, &to) in p.alternate_by_source.iter().chain(&p.coff_weak_by_source) {
+    for (&from, &to) in symbols.alternate_by_source.iter().chain(&symbols.coff_weak_by_source) {
         push(from, Action::Selection);
         push(to, Action::Selection);
     }
@@ -122,10 +123,10 @@ pub fn record(par: &bald_par::Par, inputs: &Inputs<'_, '_>, observed: &[(&[u8], 
         push(name, Action::Described);
     }
     let mut sources: std::collections::BTreeSet<_> =
-        p.alternate_by_source.keys().chain(p.coff_weak_by_source.keys()).copied().collect();
+        symbols.alternate_by_source.keys().chain(symbols.coff_weak_by_source.keys()).copied().collect();
     let mut candidates = Vec::new();
     let mut keys = private::Keys::default();
-    let direct = p.weak_aliases.is_empty() && p.directive_aliases.is_empty();
+    let direct = symbols.weak_aliases.is_empty() && symbols.directive_aliases.is_empty();
     for &(name, def) in observed {
         if !direct
             && def.source().is_some_and(|(oi, si)| {
@@ -154,7 +155,7 @@ pub fn record(par: &bald_par::Par, inputs: &Inputs<'_, '_>, observed: &[(&[u8], 
         if matches!(action, Action::Unknown | Action::Conditional) {
             let mut name = from;
             while passed.insert((name, matches!(action, Action::Unknown))) {
-                let Some(&next) = p.coff_weak_by_source.get(name).or_else(|| p.alternate_by_source.get(name)) else {
+                let Some(next) = symbols.alias_target(name) else {
                     break;
                 };
                 push(next, action);

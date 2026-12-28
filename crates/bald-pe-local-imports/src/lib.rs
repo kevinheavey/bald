@@ -57,7 +57,7 @@ fn local_imports<'a>(
     let slots = import_addresses(prepared).slots;
     let imported: KeyedSet<&[u8]> =
         (imports.iter().map(|import| import.name.as_slice())).chain(slots.keys().map(|s| s.as_slice())).collect();
-    let (weak, alternate) = (&prepared.coff_weak_by_source, &prepared.alternate_by_source);
+    let (weak, alternate) = (&prepared.symbols.coff_weak_by_source, &prepared.symbols.alternate_by_source);
     // An alias to another import, a weak external or the linker's own name.
     let is_synthetic = |name: &[u8]| bald_pe_incr_synthetic::is_synthetic(name, prepared.i386);
     let supplied = |name: &[u8]| {
@@ -138,8 +138,8 @@ fn local_imports<'a>(
     candidates.retain(|&name| {
         let all = targets.next().map_or(&[][..], Vec::as_slice);
         let target = &name[b"__imp_".len()..];
-        let alias = (prepared.coff_weak_by_source.contains_key(target)
-            || (prepared.alternate_by_source.contains_key(target) && referenced.contains(target)))
+        let alias = (prepared.symbols.coff_weak_by_source.contains_key(target)
+            || (prepared.symbols.alternate_by_source.contains_key(target) && referenced.contains(target)))
             && !leads_to(prepared, target, name);
         !defined.contains(name)
             && (all.iter().any(|target| defined.contains(target.as_ref())) || alias || is_synthetic(target))
@@ -152,9 +152,7 @@ fn local_imports<'a>(
 /// `__imp_X` defines nothing: MSVCRT.lib has such a `_tzname`, for which the
 /// Universal CRT has no import.
 fn leads_to(prepared: &Prepared<'_>, source: &[u8], end: &[u8]) -> bool {
-    let (weak, alternate) = (&prepared.coff_weak_by_source, &prepared.alternate_by_source);
-    let next = |name: &&[u8]| weak.get(*name).or_else(|| alternate.get(*name)).copied();
-    std::iter::successors(Some(source), next).take(weak.len() + alternate.len() + 1).any(|name| name == end)
+    source == end || prepared.symbols.alias_targets(source).any(|name| name == end)
 }
 
 /// Reserve the pointers of an lld-link-style link (`lld_link`); a
@@ -266,8 +264,8 @@ impl<'a> LocalImports<'a> {
             absolutes: &symbols.absolutes,
             unresolved: &symbols.unresolved,
             definitions: &symbols.definitions,
-            alternate_names: &prepared.alternate_by_source,
-            coff_weak: &prepared.coff_weak_by_source,
+            alternate_names: &prepared.symbols.alternate_by_source,
+            coff_weak: &prepared.symbols.coff_weak_by_source,
             local_rvas: bald_pe_local_rvas::Locals::NONE,
             placements: bald_pe_placements::Placements::NONE,
             comdats: &[],

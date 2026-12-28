@@ -114,7 +114,7 @@ pub fn pad_frames(
             let atom = overlay.peek(start, (at - start) as usize).ok_or("a frames atom cannot be read")?;
             let mut record = 0;
             let length = loop {
-                let length = u32::from_le_bytes(atom.get(record..record + 4).ok_or("bad frames")?.try_into().unwrap());
+                let length = bald_binary_read::read_u32_le(&atom, record).ok_or("bad frames")?;
                 match (record + 4).checked_add(length as usize) {
                     Some(end) if end == atom.len() && length != 0 => break length,
                     Some(end) if end < atom.len() && length != 0 => record = end,

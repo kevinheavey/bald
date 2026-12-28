@@ -46,8 +46,8 @@ impl<'a> Symbols<'a> {
             absolutes: &self.absolutes,
             unresolved: &self.unresolved,
             definitions: &self.definitions,
-            alternate_names: &prepared.alternate_by_source,
-            coff_weak: &prepared.coff_weak_by_source,
+            alternate_names: &prepared.symbols.alternate_by_source,
+            coff_weak: &prepared.symbols.coff_weak_by_source,
             local_rvas: Locals::NONE,
             placements: Placements::NONE,
             comdats: &[],
@@ -131,7 +131,7 @@ pub fn resolve_with_synthetics<'a>(
     // Every object owns its local symbol slots; the ordered merge below
     // still resolves precedence and reproduces duplicate diagnostics.
     let collect_aliases = (options.coff_symbols || prepared.debug_plan.as_ref().is_some_and(|p| p.has_pdb()))
-        && !prepared.directive_aliases.is_empty()
+        && !prepared.symbols.directive_aliases.is_empty()
         && objects.iter().any(|object| {
             object.directive_values(bald_coff_directive_option::DirectiveOption::AlternateName).next().is_some()
         });
@@ -372,7 +372,7 @@ pub fn resolve_with_synthetics<'a>(
     }
     before_aliases(&mut symbols)?;
     if prepared.gnu_ld {
-        let names = prepared.weak_aliases.iter().map(|&(name, _)| name);
+        let names = prepared.symbols.weak_aliases.iter().map(|&(name, _)| name);
         symbols.null_weak = names
             .filter(|name| !symbols.absolutes.contains_key(name) && !symbols.definitions.contains_key(name))
             .collect();
@@ -392,7 +392,7 @@ pub fn resolve_with_synthetics<'a>(
             .chain(prepared.forced_symbols.iter().copied())
             .chain(prepared.export_requests.iter().map(|request| request.target_name().as_slice()));
         for root in roots {
-            if let Some((&name, _)) = prepared.alternate_by_source.get_key_value(root) {
+            if let Some((&name, _)) = prepared.symbols.alternate_by_source.get_key_value(root) {
                 symbols.alias_publics.push(name);
             }
         }
@@ -563,7 +563,7 @@ impl<'g, 'a> Gathered<'g, 'a> {
     fn referenced_aliases(&self) -> Vec<&'a [u8]> {
         let externals = &self.prepared.externals;
         let referenced = |name: &&[u8]| externals.id(name).is_some_and(|id| externals.referenced(id).is_some());
-        self.prepared.alternate_by_source.keys().copied().filter(referenced).collect()
+        self.prepared.symbols.alternate_by_source.keys().copied().filter(referenced).collect()
     }
 }
 
@@ -665,12 +665,11 @@ fn entry_users<'a>(objects: &'a [CoffObject<'_>]) -> Vec<(usize, &'a [u8])> {
 // Header addresses have no output section and therefore no Def entry.
 // Only otherwise unresolved /INCLUDE roots need this bounded alias walk.
 fn is_image_base_alias<'a>(mut name: &'a [u8], prepared: &Prepared<'a>) -> bool {
-    for _ in 0..=prepared.coff_weak_by_source.len() + prepared.alternate_by_source.len() {
+    for _ in 0..=prepared.symbols.alias_limit() {
         if name == b"__ImageBase" {
             return true;
         }
-        let Some(&next) = prepared.coff_weak_by_source.get(name).or_else(|| prepared.alternate_by_source.get(name))
-        else {
+        let Some(next) = prepared.symbols.alias_target(name) else {
             break;
         };
         name = next;
@@ -704,21 +703,22 @@ fn add_synthetic_definitions<'a>(symbols: &mut Symbols<'a>, prepared: &Prepared<
             }
         }
     }
-    if let Some(common) = prepared.common_out {
+    let planned = &prepared.symbols;
+    if let Some(common) = planned.common_out {
         let base = prepared.outsecs[common.index()].rva;
-        for (name, offset) in &prepared.common_place {
+        for (name, offset) in &planned.common_place {
             symbols.definitions.insert_if_absent(name, Def::synthetic(base + offset, common));
         }
     }
-    for (common, (out, offset)) in prepared.script_commons.iter().filter_map(|c| Some((c, c.elsewhere?))) {
+    for (common, (out, offset)) in planned.script_commons.iter().filter_map(|c| Some((c, c.elsewhere?))) {
         let rva = prepared.outsecs[out.index()].rva + offset;
         symbols.definitions.insert_if_absent(common.name, Def::synthetic(rva, out));
     }
     for (name, out) in [
-        (b"__CTOR_LIST__".as_slice(), prepared.ctor_list_out),
-        (b"__DTOR_LIST__".as_slice(), prepared.dtor_list_out),
-        (b"___CTOR_LIST__".as_slice(), prepared.ctor_list_out),
-        (b"___DTOR_LIST__".as_slice(), prepared.dtor_list_out),
+        (b"__CTOR_LIST__".as_slice(), planned.ctor_list_out),
+        (b"__DTOR_LIST__".as_slice(), planned.dtor_list_out),
+        (b"___CTOR_LIST__".as_slice(), planned.ctor_list_out),
+        (b"___DTOR_LIST__".as_slice(), planned.dtor_list_out),
     ] {
         if !gnu && !prepared.i386 && name.starts_with(b"___") {
             continue;
@@ -737,7 +737,7 @@ fn resolve_local_weak_aliases<'a>(
     definitions: &mut NameMap<'a, Def>,
     absolutes: &mut FxHashMap<&'a [u8], u64>,
 ) {
-    for alias in &prepared.local_weak {
+    for alias in &prepared.symbols.local_weak {
         let name = alias.name;
         if definitions.contains_key(name) || absolutes.contains_key(name) {
             continue;
@@ -767,6 +767,7 @@ fn resolve_aliases<'a>(
     absolutes: &mut FxHashMap<&'a [u8], u64>,
     prepared: &Prepared<'a>,
 ) {
+    let symbols = &prepared.symbols;
     // Ordinary images have no input absolute definitions. Keep their existing
     // alias path, without extra per-alias hash lookups or allocations.
     if !absolutes.is_empty() {
@@ -774,15 +775,15 @@ fn resolve_aliases<'a>(
             par,
             definitions,
             absolutes,
-            &prepared.weak_aliases,
-            &prepared.directive_aliases,
-            &prepared.coff_weak_by_source,
+            &symbols.weak_aliases,
+            &symbols.directive_aliases,
+            &symbols.coff_weak_by_source,
         );
         return;
     }
-    let weak = prepared.weak_aliases.iter().filter(|(name, _)| *name != b"__ImageBase");
+    let weak = symbols.weak_aliases.iter().filter(|(name, _)| *name != b"__ImageBase");
     let directives =
-        prepared.directive_aliases.iter().filter(|(from, _)| !prepared.coff_weak_by_source.contains_key(from));
+        symbols.directive_aliases.iter().filter(|(from, _)| !symbols.coff_weak_by_source.contains_key(from));
     let aliases = define_direct(par, definitions, &FxHashMap::default(), weak.chain(directives));
     settle(aliases.iter().copied(), |name, fallback| {
         if !definitions.contains_key(name)

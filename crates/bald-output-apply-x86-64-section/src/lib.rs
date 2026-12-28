@@ -58,7 +58,9 @@ fn dispatch<'link>(
     src: &'link [u8],
     part: Part,
 ) -> Result<bool> {
-    if layout.many_merge_frags && obj.sections[job.section.section().index()].sh_flags & SHF_ALLOC == 0 {
+    // Absolute debug fields also benefit from the prepared loop when
+    // few strings need merging, even in a single object.
+    if obj.sections[job.section.section().index()].sh_flags & SHF_ALLOC == 0 {
         dispatch_ordered::<true>(job, dst, obj, resolution, layout, src, part)
     } else {
         dispatch_ordered::<false>(job, dst, obj, resolution, layout, src, part)
@@ -191,11 +193,9 @@ struct Section<'a, 'link> {
     /// even in a block that loses its trailing jump. An addend can still name
     /// another section, so its remapping is independent of this bound.
     first_edit: u64,
-    /// Most relocations of a debug link are absolute 64-bit words in debug
-    /// sections against ordinary symbols (Chrome debug: 90M of 122M). Where no
-    /// special case applies, such a word is just S + A, written directly; a
-    /// symbol whose flags or zero value could take another branch still takes
-    /// the general path.
+    /// Absolute 32-bit and 64-bit words against ordinary symbols in
+    /// untouched debug sections need only the symbol value and addend.
+    /// No edit can change the addend when this flag is set.
     direct_words: bool,
 }
 

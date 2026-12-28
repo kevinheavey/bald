@@ -20,13 +20,17 @@ def text : Site := ⟨0x401000,4096,0x401008,0⟩
 def dataSite : Site := ⟨0x401000,4096,0x402001,0⟩
 
 theorem textDirect : Direct PC.image 0 (row (-4)) text := by
-  exact ⟨PC.image_machine,rfl,rfl,by decide_cbv,by kernel_rfl,
+  exact ⟨PC.image_machine,rfl,rfl,
+    by rw [show PC.image.resolverAt = {} by kernel_rfl, Std.HashMap.getElem?_empty],
+    by kernel_rfl,
     ⟨1,1,by kernel_rfl,by decide_cbv⟩,by kernel_rfl,by kernel_rfl,
     by decide +kernel,by decide⟩
 
 theorem dataDirect : Direct DataSplit.image 0 (row (-4)) dataSite := by
-  exact ⟨by decide_cbv,rfl,rfl,by decide_cbv,by kernel_rfl,
-    ⟨1,2,by kernel_rfl,by decide_cbv⟩,by kernel_rfl,by kernel_rfl,
+  exact ⟨by kernel_rfl,rfl,rfl,
+    by rw [show DataSplit.image.resolverAt = {} by kernel_rfl, Std.HashMap.getElem?_empty],
+    by kernel_rfl,
+    ⟨1,2,by kernel_rfl,by decide_cbv⟩,DataSplit.placed.2.2.1,by kernel_rfl,
     by decide +kernel,by decide⟩
 
 /-- The file and virtual offsets are obtained independently. -/
@@ -52,7 +56,7 @@ theorem applied {x : Image} {dst : Nat} {v : Int}
   have fit : s.Fits (row (-4)) := (distances s (r := row (-4)) rfl).mpr ⟨back,front⟩
   have delta : s.delta (row (-4)) = v := by
     change (dst : Int) + -4 - 0x401003 = v
-    omega
+    exact (Int.add_sub_assoc _ _ _).trans number
   obtain ⟨_,addr,pos,symbol,_⟩ := coordinates h
   obtain ⟨val,ok⟩ := (lossless h).mp fit
   refine ⟨live,pos,addr,symbol,val.trans delta,ok,?_⟩

@@ -7,6 +7,7 @@ use bald_dwarf_read::{
 use bald_error::implementation::integer_context as int_context;
 use bald_par::Once;
 use rustc_hash::FxHashMap;
+pub mod discovery;
 pub mod pubnames;
 pub mod reuse;
 /// Everything the builder reads out of the image.

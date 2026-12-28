@@ -21,3 +21,18 @@ fn profiles_are_typed_singleton_records_in_full_bc26_links() {
         assert!(Inputs::parse(bad).is_err());
     }
 }
+
+#[test]
+fn incremental_profile_use_excludes_training() {
+    for tag in b"oauif" {
+        let mut input = *b"BC26\x64\x86\0\x22QoP\0!";
+        input[9] = *tag;
+        if matches!(tag, b'i' | b'f') {
+            assert!(Inputs::parse(&input).is_err());
+        } else {
+            let args = Inputs::parse(&input).unwrap();
+            assert!(args.incremental && args.omit_types);
+            assert_eq!(args.profile.unwrap().0.tag(), *tag);
+        }
+    }
+}

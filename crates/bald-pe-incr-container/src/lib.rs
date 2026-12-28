@@ -69,7 +69,7 @@ impl Room {
 }
 
 fn number(bytes: &[u8], at: usize) -> Option<usize> {
-    usize::try_from(u64::from_le_bytes(bytes.get(at..at + 8)?.try_into().ok()?)).ok()
+    usize::try_from(bald_binary_read::read_u64_le(bytes, at)?).ok()
 }
 fn put(bytes: &mut [u8], at: usize, n: usize) {
     bytes[at..at + 8].copy_from_slice(&(n as u64).to_le_bytes());

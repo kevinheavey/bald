@@ -186,7 +186,7 @@ def replay(work, history, linker, validator, counts, broken=False, snapshot=None
             validate(work, validator, objects, "stale", "reference")
             counts["wrong call rejected"] += 1
         if history is lost_callee and step in (3, 4, 9):
-            # The weak-caller Kani fixture supplies a moved f19. Here
+            # The weak-caller fixture supplies a moved f19. Here
             # require a real move and restore only the pre-move PLT32 field.
             (work / "stale").write_bytes(wrong_call(work, previous))
             validate(work, validator, objects, "stale", "reference")

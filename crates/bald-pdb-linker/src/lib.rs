@@ -253,12 +253,8 @@ fn sections(image: &[u8]) -> Result<Vec<Section>> {
     if image.is_empty() {
         return Ok(Vec::new());
     }
-    let u16_at = |at: usize| -> Result<u16> {
-        Ok(u16::from_le_bytes(image.get(at..at + 2).context("truncated image")?.try_into()?))
-    };
-    let u32_at = |at: usize| -> Result<u32> {
-        Ok(u32::from_le_bytes(image.get(at..at + 4).context("truncated image")?.try_into()?))
-    };
+    let u16_at = |at| bald_binary_read::read_u16_le(image, at).context("truncated image");
+    let u32_at = |at| bald_binary_read::read_u32_le(image, at).context("truncated image");
     let pe = u32_at(0x3c)? as usize;
     let count = usize::from(u16_at(pe + 6)?);
     let strings = (u32_at(pe + 12)? as usize).checked_add(u32_at(pe + 16)? as usize * 18);

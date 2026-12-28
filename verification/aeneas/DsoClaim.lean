@@ -547,26 +547,26 @@ theorem known_reads {content : cell.MapCell (σ := σ) → Option Map} {d fallba
 /-- If Bald accepts a library in GNU mode and the reference reads the same file, both read the same from it. The library has to be as
 linkers write it, and its hash table has to lead to its definitions. -/
 theorem sound {content : cell.MapCell (σ := σ) → Option Map} {par storage nm} {fallback d : Slice Std.U8} {as_needed : Bool}
-    (assumed : Assumed σ d.val content) (joins : Joins σ) (concats : Concats σ) (arena : Arena σ) (layouts : Layouts σ) (allocates : Allocates σ content)
+    (assumed : Assumed σ d.val content) (joins : Joins σ) (arena : Arena σ) (layouts : Layouts σ) (allocates : Allocates σ content)
     (held : ∀ {T : Type} {copy : core.marker.Copy T} {o v s}, bald_arena_core.StorageOwner.retain_copy_slice (σ := σ) copy o v = ok s → s.val = v.val)
     (small : d.val.length < 24 * 2^32) {u : SharedObject (σ := σ)}
     (parsed : SharedObject.parse_with_policy (σ := σ) par storage nm fallback d as_needed false = ok (.Ok u))
     (tables : ∀ s : Source (σ := σ), u.defs.source = some s → Covers σ s.lookup) {path : String} {file : SharedFile}
     (reference : SharedFile.read path (letters fallback.val) (bytes d.val) = .ok file) (x86 : file.machine = .x86)
     (tidy_ : intact (bytes d.val) file = true) : (known u).Reads file := by
-  obtain ⟨_,_,_,_,comes⟩ := parse_ok assumed.host joins concats arena layouts allocates held small parsed
+  obtain ⟨_,_,_,_,comes⟩ := parse_ok assumed.host joins arena layouts allocates held small parsed
   exact (known_reads assumed comes small tables reference x86 tidy_).1
 
 /-- Under the same conditions, each lookup in the library gives what the reference has. -/
 theorem looked {content : cell.MapCell (σ := σ) → Option Map} {par storage nm} {fallback d : Slice Std.U8} {as_needed : Bool}
-    (assumed : Assumed σ d.val content) (joins : Joins σ) (concats : Concats σ) (arena : Arena σ) (layouts : Layouts σ) (allocates : Allocates σ content)
+    (assumed : Assumed σ d.val content) (joins : Joins σ) (arena : Arena σ) (layouts : Layouts σ) (allocates : Allocates σ content)
     (held : ∀ {T : Type} {copy : core.marker.Copy T} {o v s}, bald_arena_core.StorageOwner.retain_copy_slice (σ := σ) copy o v = ok s → s.val = v.val)
     (small : d.val.length < 24 * 2^32) {u : SharedObject (σ := σ)}
     (parsed : SharedObject.parse_with_policy (σ := σ) par storage nm fallback d as_needed false = ok (.Ok u))
     (tables : ∀ s : Source (σ := σ), u.defs.source = some s → Covers σ s.lookup) {path : String} {file : SharedFile}
     (reference : SharedFile.read path (letters fallback.val) (bytes d.val) = .ok file) (x86 : file.machine = .x86)
     (tidy_ : intact (bytes d.val) file = true) : Looks u file := by
-  obtain ⟨_,_,_,_,comes⟩ := parse_ok assumed.host joins concats arena layouts allocates held small parsed
+  obtain ⟨_,_,_,_,comes⟩ := parse_ok assumed.host joins arena layouts allocates held small parsed
   exact (known_reads assumed comes small tables reference x86 tidy_).2
 
 #print axioms sound

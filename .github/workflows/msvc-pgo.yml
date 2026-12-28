@@ -2,13 +2,18 @@ name: MSVC profile-guided LTCG
 on:
   workflow_dispatch:
   push:
-    branches: [link-profile-and-strings, msvc-direct-pgo, msvc-pgo-options, msvc-pgo-perf]
+    branches: [link-profile-and-strings, msvc-direct-pgo, msvc-pgo-options, msvc-pgo-perf, msvc-pgo-reuse, msvc-pgo-codegen, msvc-pgo-incremental, msvc-pgo-linkinfo]
   pull_request:
     paths:
       - '.github/workflows/msvc-pgo.yml'
       - 'scripts/ci/msvc-profile.py'
+      - 'scripts/ci/msvc-profile-ninja.py'
+      - 'scripts/ci/msvc_profile_tools.py'
+      - 'scripts/msvc_ltcg_bench.py'
       - 'crates/bald-msvc-profile/**'
       - 'crates/bald-pdb-msf/**'
+      - 'crates/bald-pdb-model/**'
+      - 'crates/bald-pdb-type-server/**'
       - 'crates/bald-file-ranges/**'
       - 'crates/bald-c2*/**'
       - 'crates/bald-pe-driver-msvc/**'
@@ -46,6 +51,9 @@ jobs:
       - run: cargo build --locked -p bald-pe --no-default-features
       - name: Check profile options, exception handling and legacy LTCG modes
         run: python scripts/ci/msvc-profile.py target/debug/bald-pe.exe
+      - name: Check full and incremental PGO on Ninja
+        if: matrix.arch == 'x64'
+        run: python scripts/ci/msvc-profile-ninja.py target/debug/bald-pe.exe
       - name: Train and optimize a GL object with Bald and Microsoft LINK
         shell: pwsh
         run: |

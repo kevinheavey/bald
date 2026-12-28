@@ -476,39 +476,31 @@ pub fn run<'link: 'options, 'options>(
     let archive_live = selection.as_ref().map(|selection| selection.live.as_slice());
     (options.check_targets)(&raw, archive_live)?;
     let lto_count = raw.iter().filter(|u| matches!(u, RawInput::Lto(_))).count();
-    if lto_count == 0 {
-        for setup in &mut plugins {
-            setup.plugin.cleanup()?;
-        }
-        bald_link_lto_plugin::finish_empty_assembly(options.plugin.arguments)?;
-        let provenance = reports::without_codegen(
-            par,
-            input_context,
-            &mut raw,
-            None,
-            &pending_fat,
-            history,
-            (options.symbols.extraction, !options.plugin.kind.is_relocatable()),
-        )?;
-        return Ok(RunOutput::unchanged(raw, trace, provenance, version_definitions));
-    }
-    if reconstructed.is_none() {
+    if lto_count != 0 && reconstructed.is_none() {
         if options.plugin.lld && !options.symbols.wrap.is_empty() {
             plugin_wrap = bald_link_lto_select::wrapping::optimizer_names(&raw, &plugin_wrap, options.symbols.wrap);
         }
         plugins = load_plugins(par, input_context, &raw, options.plugin, &plugin_wrap)?;
     }
-    if plugins.is_empty() {
+    // Archive selection can discard all IR before or during claiming.
+    // After claiming, extraction reports need the original input positions.
+    let finish_uncompiled = |plugins: &mut [PluginSetup<'link>], files, positions, history| {
+        for setup in plugins {
+            setup.plugin.cleanup()?;
+        }
         bald_link_lto_plugin::finish_empty_assembly(options.plugin.arguments)?;
-        let provenance = reports::without_codegen(
+        reports::without_codegen(
             par,
             input_context,
-            &mut raw,
-            None,
+            files,
+            positions,
             &pending_fat,
             history,
             (options.symbols.extraction, !options.plugin.kind.is_relocatable()),
-        )?;
+        )
+    };
+    if lto_count == 0 || plugins.is_empty() {
+        let provenance = finish_uncompiled(&mut plugins, &mut raw, None, history)?;
         return Ok(RunOutput::unchanged(raw, trace, provenance, version_definitions));
     }
     let deferred_bindings = if !options.symbols.extraction.ld_lld {
@@ -571,20 +563,8 @@ pub fn run<'link: 'options, 'options>(
     // objects even when there are no host IR resolutions.
     let offload = storage.has_gcc_offload() && plugins.iter().any(|setup| setup.gcc);
     if claimed.is_empty() && !offload {
-        for setup in &mut plugins {
-            setup.plugin.cleanup()?;
-        }
-        bald_link_lto_plugin::finish_empty_assembly(options.plugin.arguments)?;
-        let (mut kept, kept_positions) = retained.into_parts();
-        let provenance = reports::without_codegen(
-            par,
-            input_context,
-            &mut kept,
-            Some(kept_positions),
-            &pending_fat,
-            history,
-            (options.symbols.extraction, !options.plugin.kind.is_relocatable()),
-        )?;
+        let (mut kept, positions) = retained.into_parts();
+        let provenance = finish_uncompiled(&mut plugins, &mut kept, Some(positions), history)?;
         return Ok(RunOutput::unchanged(kept, trace, provenance, version_definitions));
     }
     if plugins.len() > 1 {

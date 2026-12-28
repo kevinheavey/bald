@@ -2,7 +2,7 @@ import Pieces
 import WasmPrevious
 
 /-! Resolve an arbitrary pool and piece index. The hash or dense
-lookup is an input to this check, just as it was in the Kani harness. -/
+lookup is an input to this check. -/
 open Aeneas Aeneas.Std Result pieces alloc.vec
 namespace Wasm.Piece
 

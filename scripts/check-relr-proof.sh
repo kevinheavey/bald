@@ -88,7 +88,7 @@ compile_modules() {
         RelrDynamic RelrDynamicElf DynDirectory DynDependencies \
         DynHash DynGnuTable DynSysvTable DynVersionTypes DynVersion DynResolve DynTargets DynAbi DynApply DynObject DynGroup \
         DynLookup DynContract DynLoaded DynLazy DynLazyGroup DynLifecycle DynTls DynTlsElf \
-        DynIfunc DynIfuncElf DynCopy DynMixed DynMixedElf \
+        DynIfunc DynIfuncElf IfuncCanonicalCases IfuncClaim DynCopy DynMixed DynMixedElf \
         DynSearch DynSearchVerify DynIncremental DynIncrementalPhysical DynWriterMir DynWriter \
         DynLayoutMir DynLayout DynLayoutWriter DynEncodeMir DynEncode DynIncrementalBare \
         DynImportsMir DynImports DynRuntime DynRuntimeElf DynRuntimeEffects DynRuntimeTls \
@@ -270,6 +270,7 @@ check_dynamic_programs() {
     python3 verification/image_edges.py "$linker"
     python3 verification/image_stage.py "$out/ImageStageMain" "$linker"
     python3 verification/slot_stage.py "$out/SlotStageMain" --bald "$linker" --only free provider start-pie start-shared aimed
+    python3 verification/ifunc_calls.py "$linker"
     python3 verification/excused_links.py "$out/ExcusedMain" "$out/LinkReferenceLinker" --bald "$linker"
     python3 verification/contents_stage.py "$out/ContentsStageMain" --bald "$linker" --only free provider start-pie start-shared aimed
     cargo build --locked -p bald-args --example show_options && python3 verification/argument_stage.py "${CARGO_TARGET_DIR:-target}/debug/examples/show_options" "$out/ArgumentStageMain" && python3 verification/system_link_modes.py "$out" "$linker" "${CARGO_TARGET_DIR:-target}/debug/examples/show_options"
@@ -631,6 +632,7 @@ fi
     "$out/budget" | lean -DwarningAsError=true --run verification/LinkAdoptionReplay.lean
     python3 verification/link_comdat.py
     python3 verification/link_binding.py
+    python3 verification/ifunc_aliases.py
     python3 verification/link_repair.py
     scripts/check-link-allocation.sh
 ) &

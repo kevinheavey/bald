@@ -136,7 +136,7 @@ pub(super) fn decode(bytes: &[u8]) -> Option<(Vec<u8>, Vec<Reloc>)> {
     let len = usize::try_from(Le::read::<u64>(bytes, 0)?).ok()?;
     let end = 8usize.checked_add(len)?;
     let body = bytes.get(8..end)?.to_vec();
-    let count = usize::try_from(u64::from_le_bytes(bytes.get(end..end.checked_add(8)?)?.try_into().ok()?)).ok()?;
+    let count = usize::try_from(Le::read::<u64>(bytes, end)?).ok()?;
     let records = bytes.get(end + 8..)?;
     if records.len() / 21 != count || records.len() % 21 != 0 {
         return None;

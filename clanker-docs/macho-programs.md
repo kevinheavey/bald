@@ -30,7 +30,7 @@ and `-alias_list`. Apple's linker leaves out what only a pattern in the first li
 | Libraries and headers | A few, in `macho_link_programs/sdk` | The real SDK |
 | Programs run in | `scripts/macho_dyld_emulator.py` | macOS, with Rosetta for x86-64 |
 | Finished files read by | `llvm-objdump` | `codesign` and `dyld_info` |
-| CI | The `formats` job of `kani.yml` | `macho-programs.yml` |
+| CI | The `formats` job of `lean-proofs.yml` | `macho-programs.yml` |
 
 Linux only links the Objective-C and Rust programs, because the emulator does
 not have the libraries that they call. Programs which need the C or C++

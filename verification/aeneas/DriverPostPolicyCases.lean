@@ -9,7 +9,7 @@ set_option maxHeartbeats 4000000
 
 scoped instance : Foreign Unit :=
   ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,
-   Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
+   Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
 
 scoped instance : Calls Unit :=
   ⟨fun _ _ => ok (.Err ()), fun _ _ _ => ok (.Err ())⟩

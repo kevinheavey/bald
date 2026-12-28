@@ -100,7 +100,7 @@ which merges it.
 **Don't wait for CI.** A full run takes an hour or two. Run the tests and proofs that your
 change affects locally, push, and take the next item. Where a stream says that
 something passes in CI, a passing local run and a CI job that includes it are enough.
-Only stream 107 starts or follows the proof workflows (`aeneas.yml` and `kani.yml`).
+Only stream 107 starts or follows the proof workflows (`aeneas.yml` and `lean-proofs.yml`).
 If something can't run locally, such as a Mach-O program on a Mac, start only the workflow
 for it and carry on while it runs. If a run is all that is left, say in your final
 report what is unconfirmed, and finish.
@@ -170,7 +170,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [57 to 65](#streams-57-to-65-hunt-for-bugs-in-bald) | Find Bald bugs with the finished checkers | Finished |
 | [66 to 74](#streams-66-to-74-replace-the-rust-validators) | Replace the Rust validators with Lean checkers | Finished |
 | **Shared work** | | |
-| [96 to 106](#streams-96-to-106-move-kani-proofs-to-lean) | Replace the remaining Kani proofs | Finished |
+| [96 to 106](#streams-96-to-106-lean-proofs-of-production-rust) | Retire bounded harnesses | Finished |
 | [107](#stream-107-merging-and-ci) | Merge the proof streams and keep CI passing | Now |
 | [108](#stream-108-the-older-dynamic-linker) | Remove the profiles of the older dynamic linker, keeping its proofs | Finished |
 | [110](#stream-110-thread-local-proofs) | Port its proofs about thread-local accesses | Finished |
@@ -1037,7 +1037,7 @@ output types (`*View.lean`) have only been compiled. Expect to correct them.
   on a recent `main`. [If `proofs` moves](#working-on-a-stream), rerun it only if its inputs changed.
 - **Use the check's linkers.** It gives each test `LLD_DIR` and `BALD_DIR`,
   with both linkers under the same names. Its opening comment explains how. The `formats`
-  job in `.github/workflows/kani.yml` lists the packages and Rust targets that CI has.
+  job in `.github/workflows/lean-proofs.yml` lists the packages and Rust targets that CI has.
   If a test needs another, say so in the commit message.
 - **Report Bald's bugs.** Test the checkers on files from Bald as well
   as LLD, starting before there is a Lean linker. Reduce a wrong Bald output to a
@@ -1059,7 +1059,7 @@ LLD does. Reopen this stream when stream 13 finds the same code in two formats.
 ### Stream 13: Integration
 
 Own the merges, `scripts/check-lean-formats.py` and the `formats` jobs in
-`.github/workflows/kani.yml`. Write no linker features.
+`.github/workflows/lean-proofs.yml`. Write no linker features.
 
 - Run the full check on what streams push to `proofs`. For commits on branches, fetch all
   of them, then `git log --remotes --not origin/main origin/proofs --grep='^Stream: '`. Merge each
@@ -1068,7 +1068,7 @@ Own the merges, `scripts/check-lean-formats.py` and the `formats` jobs in
 - Run the check with CI's version of Node and all of its packages, since some tests do less without them.
 - Add the packages that tests ask for to the CI job. It has Clang, the pinned LLD,
   MinGW, Wine, WASI libraries, Node and Rust targets. `macho-programs.yml` runs Mach-O programs on a Mac.
-- Merge on local results. Keep at most one `kani.yml` run going on `main`, shared with
+- Merge on local results. Keep at most one `lean-proofs.yml` run going on `main`, shared with
   stream 107, and don't hold up merges for it.
 - Look for the same code in two formats and send it to stream 12.
 - Settle type changes that affect several streams.
@@ -1268,8 +1268,7 @@ arrays, which the reference lacks; the reader of type sections, whose closures A
 rejects; and the choice of rows in the `emit` functions, which the tools do not translate.
 
 **Stream 48** is finished. Reopen it for another lemma that two formats need, or for
-a change to the fork. Kani proofs are also being moved to Lean outside this
-roadmap, so check recent commits before proving a crate.
+a change to the fork. Check recent commits and the proof catalogs before proving a crate.
 
 ### Streams 57 to 65: hunt for bugs in Bald
 
@@ -1348,7 +1347,7 @@ streams may import ELF modules.
 - **Share `SystemLinkCompare.lean` carefully.** Several streams build on it. They put
   their work in their own modules and make only small, separate changes there. Fetch `main` before each one.
 - **Delete completely.** Remove the crate with its lines in `Cargo.lock`, workflows, scripts,
-  Kani and Aeneas catalogs and documents. `git grep` its name with `-` and `_`.
+  Aeneas catalogs and documents. `git grep` its name with `-` and `_`.
 
 The failures below were seen on 2026-12-23 at `9861d2a9`, on Ubuntu 24.04 with GCC 13.
 
@@ -1421,7 +1420,7 @@ an import library. `pe_link_meaning.py` and `pe_link_pdb.py` keep the damaged fi
 #### Stream 74: Retire the x86-64 validator
 
 **Finished.** The scripts, fuzzers and workflows use the Lean checkers, and the x86-64 crates are gone with their
-Kani and Aeneas proofs. Only [the recorder with its list of lookups](link-capture.md#the-recorder), and the LTO and PDB
+Aeneas proofs. Only [the recorder with its list of lookups](link-capture.md#the-recorder), and the LTO and PDB
 checks remain in Rust. [The record](translation-validation.md) compares time and memory and lists what is no longer rejected.
 The comparison now checks standalone x86-64 DTPOFF fields against one TLS base per section.
 Without an explicit access it does not trace arbitrary register setup. It also checks loader SIZE32 writes
@@ -2335,46 +2334,36 @@ definition to a movement in the ledger and a retained jump. The [replay](../veri
 checks weak and strong winners and a moved function. Prove Rust correspondence, decoding, placement, supplemental
 lookups, `Facts::of` and publication by `names`.
 
-## Streams 96 to 106: move Kani proofs to Lean
+## Streams 96 to 106: Lean proofs of production Rust
 
-Replace each remaining Kani proof with a theorem about the shipped Rust, then delete
-the Kani proof. [The method](aeneas.md#moving-kani-properties-to-lean) and
-[many finished examples](aeneas.md#small-crates-from-one-catalog) are in `aeneas.md`.
-Counts are from 2026-12-26. Count again with
-`git grep -c 'kani::proof' -- crates/bald-NAME`.
+These streams finished retiring the bounded harnesses in their crates.
+The [Aeneas guide](aeneas.md#proving-linker-properties-in-lean) explains
+how to run the proofs over extracted Rust. The [property inventory](proof-roadmap.md)
+tracks coverage separately, including partial claims and open work.
 
-| Stream | Part | Catalog | Proofs | Crates, without `bald-` |
-| --- | --- | --- | --- | --- |
-| 96 | **Finished.** Input reading, caches, memory and writes | `elf` | 0 | |
-| 97 | **Finished.** [Command-line state and shared options](aeneas.md#small-crates-from-one-catalog) | `args` | 0 | `args-build-elf`, `args-build-id`, `args-common`, `args-diagnostics`, `args-last-wins`, `args-output-mode`, `args-parser`, `args-script-command`, `args-spelling`, `args-state`, `args-values` |
-| 98 | **Finished.** [Option tables, response files and native commands](aeneas.md#option-tables-and-response-files) | `args` | 0 | `args-native`, `driver-options`, `native-argv`, `relink-args`, `response-bytes` |
-| 99 | **Finished.** [ELF and Mach-O option parsing](aeneas.md#small-crates-from-one-catalog) | `args` | 0 | `args-macho`, `args-parse-a`, `args-parse-b`, `args-parse-macho`, `lld-lto-options`, `macho-driver-ld64` |
-| 100 | PE option parsing | `args` | 0 | Finished |
-| 101 | **Finished.** [PE, PDB and CodeView](aeneas.md#small-crates-from-one-catalog) | `pe` | 0 | `codeview-reindex`, `pdb-msf`, `pdb-msf-write`, `pe-incr-gaps`, `pe-incr-ordered-state`, `pe-write-headers` and others |
-| 102 | **Finished.** [Mach-O and WebAssembly](aeneas.md#small-crates-from-one-catalog) | `macho` or `wasm` | 0 | `macho-commands`, `macho-core`, `macho-dylib-plan`, `macho-fat`, `macho-incr-chain-pages`, `macho-linkedit`, `macho-patch-saved`, `wasm-compress` and others |
-| 103 | ELF patches: relocations and unwind records | `relink` | 0 | Finished |
-| 104 | **Finished.** [ELF patches: symbols, imports and tables](aeneas.md#small-crates-from-one-catalog) | `relink` | 0 | `elf-incr-endbr`, `elf-replace-arch`, `elf-replace-elf`, `elf-replace-first`, `elf-replace-imports-kept`, `elf-replace-index`, `elf-replace-population`, `elf-replace-resolve`, `elf-replace-symtab` |
-| 105 | **Finished.** [ELF layout, scripts and dynamic tables](aeneas.md#small-crates-from-one-catalog) | `elf` | 0 | `dynamic` (once `dso-gnu-hash`), `dso-selection-policy`, `elf-map`, `elf-stack-policy`, `gc-edges`, `gc-unwind`, `icf-refine`, `input-elf32`, `layout-assign-symbols`, `layout-bin-chunks`, `layout-bin-hinted`, `layout-bin-sframe`, `layout-dyn-gnu-order`, `layout-dyn-strings`, `script-dot-offset`, `script-number` |
-| 106 | **Finished.** [ELF relocations and unwind records](aeneas.md#small-crates-from-one-catalog) | `elf` | 0 | `aarch64-errata`, `android-relocs`, `arm-be8`, `arm-exidx`, `binary-write`, `eh-frame-read`, `eh-frame-rewrite`, `output-apply-i386`, `output-apply-x86-64`, `output-patch` |
+| Stream | Part | Catalog | Crates, without `bald-` |
+| --- | --- | --- | --- |
+| 96 | **Finished.** Input reading, caches, memory and writes | `elf` | |
+| 97 | **Finished.** [Command-line state and shared options](aeneas.md#small-crates-from-one-catalog) | `args` | `args-build-elf`, `args-build-id`, `args-common`, `args-diagnostics`, `args-last-wins`, `args-output-mode`, `args-parser`, `args-script-command`, `args-spelling`, `args-state`, `args-values` |
+| 98 | **Finished.** [Option tables, response files and native commands](aeneas.md#option-tables-and-response-files) | `args` | `args-native`, `driver-options`, `native-argv`, `relink-args`, `response-bytes` |
+| 99 | **Finished.** [ELF and Mach-O option parsing](aeneas.md#small-crates-from-one-catalog) | `args` | `args-macho`, `args-parse-a`, `args-parse-b`, `args-parse-macho`, `lld-lto-options`, `macho-driver-ld64` |
+| 100 | PE option parsing | `args` | Finished |
+| 101 | **Finished.** [PE, PDB and CodeView](aeneas.md#small-crates-from-one-catalog) | `pe` | `codeview-reindex`, `pdb-msf`, `pdb-msf-write`, `pe-incr-gaps`, `pe-incr-ordered-state`, `pe-write-headers` and others |
+| 102 | **Finished.** [Mach-O and WebAssembly](aeneas.md#small-crates-from-one-catalog) | `macho` or `wasm` | `macho-commands`, `macho-core`, `macho-dylib-plan`, `macho-fat`, `macho-incr-chain-pages`, `macho-linkedit`, `macho-patch-saved`, `wasm-compress` and others |
+| 103 | ELF patches: relocations and unwind records | `relink` | Finished |
+| 104 | **Finished.** [ELF patches: symbols, imports and tables](aeneas.md#small-crates-from-one-catalog) | `relink` | `elf-incr-endbr`, `elf-replace-arch`, `elf-replace-elf`, `elf-replace-first`, `elf-replace-imports-kept`, `elf-replace-index`, `elf-replace-population`, `elf-replace-resolve`, `elf-replace-symtab` |
+| 105 | **Finished.** [ELF layout, scripts and dynamic tables](aeneas.md#small-crates-from-one-catalog) | `elf` | `dynamic` (once `dso-gnu-hash`), `dso-selection-policy`, `elf-map`, `elf-stack-policy`, `gc-edges`, `gc-unwind`, `icf-refine`, `input-elf32`, `layout-assign-symbols`, `layout-bin-chunks`, `layout-bin-hinted`, `layout-bin-sframe`, `layout-dyn-gnu-order`, `layout-dyn-strings`, `script-dot-offset`, `script-number` |
+| 106 | **Finished.** [ELF relocations and unwind records](aeneas.md#small-crates-from-one-catalog) | `elf` | `aarch64-errata`, `android-relocs`, `arm-be8`, `arm-exidx`, `binary-write`, `eh-frame-read`, `eh-frame-rewrite`, `output-apply-i386`, `output-apply-x86-64`, `output-patch` |
 
-- **Only your own crates.** If a theorem needs a change in another stream's crate, tell that
-  stream in your commit message.
-- **Use your catalog**, with `--format`, for new entries. `crates-aeneas.toml` takes no more.
-- **Prove the general claim**, not Kani's bounds. Use the reference linkers' definition where
-  one exists. Keep the fault that the Kani proof caught as a mutation.
-- **Some proofs should stay.** Aeneas ignores destructors and cannot follow raw pointers. If the
-  claim is about those, try to split off the logic, then record why the rest stays on Kani in
-  `aeneas.md`. This will be common in 96.
-- **Small batches.** Push every few crates. The roadmap, timing and mutation files that every
-  stream edits conflict often: merge `main` before each push, keep both sides' new lines
-  and rerun `scripts/check-kani-plan.sh`.
-
-A stream is finished when each of its proofs is replaced or has a recorded reason to stay.
+For new properties, use the appropriate `--format` catalog and the
+reference linker's definition where available. Keep the original fault as
+a mutation. Aeneas ignores destructors and cannot follow raw pointers.
+Extract the logic that can be proved and test the remaining effects natively.
 
 ## Stream 107: merging and CI
 
 Own the merges of streams 10, 11 and 75 to 106, and the proof jobs of
-`aeneas.yml` and `kani.yml`. Write no proofs beyond repairs.
+`aeneas.yml` and `lean-proofs.yml`. Write no proofs beyond repairs.
 
 - Those streams push to their own branches, with `Stream: N` at the end of each commit
   message, or to `proofs`. Find the branches as
@@ -3008,7 +2997,21 @@ leaves out those that it should ([SiteWitness](../verification/aeneas/SiteWitnes
 ([SharesWitness](../verification/aeneas/SharesWitness.lean)). Two names of one origin, each with a slot, get one
 ([SlotUnionWitness](../verification/aeneas/SlotUnionWitness.lean)).
 
+**IFUNC allocation and coverage.** [IfuncProjection](../verification/aeneas/IfuncProjection.lean) projects the translated table into
+[IfuncCanonical](../verification/IfuncCanonical.lean). Its global pass models the lazy definition index, including the owner test in LLD
+mode and the last insertion in the supplied set order. The script stack terminates even with cycles. It preserves earlier canonical
+slots and reaches exactly the IFUNC children of canonical globals, transitively. The key vector stays fixed. A replaced slot may still
+have a physical entry. [Controls](../verification/IfuncCanonicalCases.lean) include conflicting seeds in either order.
+[IfuncClaim](../verification/IfuncClaim.lean) takes the result to `Slots.Claim` for a total projection of completed tables.
+It proves the indirect branch, branch-from-table, relative and from-table cases, including the instruction test that distinguishes a
+call from an address. It requires coverage of requests, canonical reachability for addresses, agreement on resolver coordinates
+and service for other relocation rules. An accepted PC32 and PLT32 pair meets `Enough`. Removing its canonical bit loses the address.
+
 **Assumed**
+- The projection from Rust into the global walk preserves definitions, ownership, feature bits, script edges and iteration order.
+  Each propagating edge preserves the resolver place. The initial canonical names have slots. The name numbering, caller's ranking
+  and successful collection remain inputs. The pinned translator rejects borrowing the mutable file-global slices through the
+  shared resolution. [IfuncAssign](../verification/aeneas/IfuncAssign.lean) checks the actual slot and flag update used by both passes.
 - `collect` calls the functions above. For IFUNCs and the GOT, its steps are functions of their own (`stubs::gather`, `stubs::share_marked` and `got::merge_files`), with theorems about
   all files of a link. Not translated yet: `merge_all_global_addresses`,
   which fills the GOT of very large links in parallel.
@@ -3023,7 +3026,7 @@ leaves out those that it should ([SiteWitness](../verification/aeneas/SiteWitnes
 - The output sections are complete before the tables: every bound name has a section of this name (`Names`), and no INSERT script adds descriptions.
 
 **Next**
-1. The rest of the table of IFUNCs (`canonicalize`, `mark_words`, `unify_origins`), and the parallel ways: `merge_all_global_addresses_in` and `dense_imports`.
+1. Connect the Rust owner and alias walks to the canonicalization model, and prove the parallel ways: `merge_all_global_addresses_in` and `dense_imports`.
 2. That the tables of slots have as many entries as their sections have room for.
 3. `Slots.Claim` of stream 120, from these and the lemmas of stream 86.
 
@@ -3128,7 +3131,7 @@ The claim about whole links leaves out what `System.beyond` lists. This stream r
 more differences with real programs and random links.
 
 **Done so far.** The reference follows GNU ld in GNU mode and LLD in LLD mode
-[for all that stream 118 listed](system-link.md#where-linkers-differ). The larger survey (`link_reference_covered.py --larger`)
+[for all that stream 118 listed](system-link.md#comparing-other-linkers). The larger survey (`link_reference_covered.py --larger`)
 has 127 links that GNU ld accepts, in C, C++, Rust and Go, also with sanitizers, OpenMP and musl, and the claim covers all of them. In the random links,
 which now use 25 more options, every file of the reference and of Bald is right. Seeds from 3,000,000 on also have sections that linkers
 treat in a special way: `__start_x`, init arrays, retained and link-ordered sections, notes, and names of the layout, some hidden.
@@ -3189,7 +3192,7 @@ use these proofs.
 
 **Done so far:** 89 digests are left of 121 on 24 December. [The table](control-proofs.md) says for each check what it protects, how often it broke and what replaced
 it: the readers of a symbol's size, the kinds of links, publication and roll back, how shards number their symbols, and the retries of the archive selection.
-`CallPaths` checks calls by name. [Which changes break the proofs of the catalogs, and how to avoid it](aeneas.md#proofs-that-survive-edits), is written down.
+`CallPaths` checks calls by name. [The catalog guide](aeneas.md#which-proofs-a-change-can-break) explains how to identify the proofs an edit can break.
 
 **Next:** what is left in the table, first the placement of input sections (`MergePacking`, `MergeLookup`), the merge tables (`Shard*`), then the relocation scan and the
 parallel path for globals:

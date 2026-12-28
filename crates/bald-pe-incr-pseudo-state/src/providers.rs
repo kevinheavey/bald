@@ -6,7 +6,7 @@ struct Names<'a> {
     bytes: &'a [u8],
 }
 fn word<const AT: usize>(bytes: &[u8]) -> Option<usize> {
-    Some(u32::from_le_bytes(bytes.get(AT..AT.checked_add(4)?)?.try_into().ok()?) as usize)
+    Some(bald_binary_read::read_u32_le(bytes, AT)? as usize)
 }
 fn key(row: &[u8; ROW]) -> u128 {
     u128::from_le_bytes(row[..16].try_into().unwrap())

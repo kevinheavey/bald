@@ -185,8 +185,9 @@ pub fn direct<'a, 'p: 'a>(
         })
         .collect();
     // A weak or alternate name resolves through its fallback: want those too.
-    let aliases: Vec<(&'a [u8], &'a [u8])> = (prepared.coff_weak_by_source.iter())
-        .chain(&prepared.alternate_by_source)
+    let symbols = &prepared.symbols;
+    let aliases: Vec<(&'a [u8], &'a [u8])> = (symbols.coff_weak_by_source.iter())
+        .chain(&symbols.alternate_by_source)
         .map(|(&name, &fallback)| (name, fallback))
         .collect();
     let aliases: Vec<(Name<'a>, Name<'a>)> =
@@ -216,28 +217,28 @@ pub fn direct<'a, 'p: 'a>(
     if refused {
         return None;
     }
-    let local_weak: FxHashSet<&[u8]> = prepared.local_weak.iter().map(|alias| alias.name).collect();
+    let local_weak: FxHashSet<&[u8]> = symbols.local_weak.iter().map(|alias| alias.name).collect();
     // Names the resolver may define without a native definition: aliases,
     // commons, its lists and section symbols. Any other name with no
     // native definition, import or fallback is undefined: no CFG target.
     let known: bald_par::Once<FxHashSet<&[u8]>> = bald_par::Once::new();
     let aliases = || {
         known.get_or_init(|| {
-            prepared.weak_aliases.iter().chain(&prepared.directive_aliases).map(|&(name, _)| name).collect()
+            symbols.weak_aliases.iter().chain(&symbols.directive_aliases).map(|&(name, _)| name).collect()
         })
     };
     let undefined = |name: &[u8]| {
         !SYNTHETIC.contains(&name)
             && !name.strip_prefix(b"_").is_some_and(|name| SYNTHETIC.contains(&name))
             && !name.starts_with(b".")
-            && !prepared.common_place.contains_key(name)
+            && !symbols.common_place.contains_key(name)
             && !local_weak.contains(name)
             && !aliases().contains(name)
     };
     // The full resolver's `named`: a definition; else a weak name's
     // fallback, an import, then an /ALTERNATENAME target. A name that
     // resolves to none of them keeps the full resolver.
-    let steps = prepared.coff_weak_by_source.len() + prepared.alternate_by_source.len();
+    let steps = symbols.alias_limit();
     let by_name = |start: Name<'a>, kind: usize, typed: bool| -> Option<Option<u64>> {
         let mut next = start;
         for _ in 0..=steps {
@@ -250,7 +251,7 @@ pub fn direct<'a, 'p: 'a>(
             if local_weak.contains(name) {
                 return None;
             }
-            if let Some(&fallback) = prepared.coff_weak_by_source.get(name) {
+            if let Some(&fallback) = symbols.coff_weak_by_source.get(name) {
                 next = wanted.name(fallback);
                 continue;
             }
@@ -262,7 +263,7 @@ pub fn direct<'a, 'p: 'a>(
             if let Some(&rva) = imported {
                 return Some(Some(rva));
             }
-            match prepared.alternate_by_source.get(name) {
+            match symbols.alternate_by_source.get(name) {
                 Some(&alternate) => next = wanted.name(alternate),
                 None => return undefined(name).then_some(None),
             }

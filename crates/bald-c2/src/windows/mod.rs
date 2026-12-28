@@ -390,6 +390,11 @@ pub(super) fn generate(
         init_pdb(*generator, &pdb).context("initializing mspdbcore.dll beside c2.dll")?;
     }
     let mut options = vec![wide(if inputs.gc { "-optref" } else { "-msilDebug" })?];
+    // C2 needs the profile while loading IR. Supplying it only at CodeGen6
+    // leaves call-site data incomplete and can crash profile use on C++.
+    if let Some((mode, database)) = &inputs.profile {
+        profile::append(&mut options, *mode, database)?;
+    }
     let timestamp = if inputs.incremental { u32::from(version[3]) } else { 0 };
     if inputs.incremental {
         options.push(wide("-incremental")?);
@@ -494,7 +499,7 @@ pub(super) fn generate(
     if object.is_null() || inputs.mode == Mode::Select {
         return Ok(super::Generated { selection, object: None, owners: Vec::new() });
     }
-    if inputs.profile.is_none() && job.fingerprint.lookup(resolver, &graph, job.gc, &selection)? {
+    if job.fingerprint.lookup(resolver, &graph, job.gc, &selection)? {
         phase("pe-c2-reuse");
         println!("Bald reused the unchanged MSVC LTCG object");
         return Ok(super::Generated { selection, object: None, owners: Vec::new() });
@@ -512,16 +517,8 @@ pub(super) fn generate(
     // The CRT's selected operator new carries /ThrowingNew. A user
     // replacement or nothrownew.obj must not inherit this assumption.
     let throwing = wide("-ThrowingNew")?;
-    let profile = profile::options(inputs.profile.as_ref())?;
-    // Two standard arguments, the PGD path and up to four probe switches.
-    let mut args = [std::ptr::null(); 7];
-    args[0] = arg.as_ptr();
-    args[1] = throwing.as_ptr();
-    let start = 1 + usize::from(graph.throwing_new);
-    let args = &mut args[..start + profile.len()];
-    for (slot, option) in args[start..].iter_mut().zip(&profile) {
-        *slot = option.as_ptr();
-    }
+    let args = [arg.as_ptr(), throwing.as_ptr()];
+    let args = &args[..1 + usize::from(graph.throwing_new)];
     let (mut code, mut data, mut metadata) = (Ptr::NULL, Ptr::NULL, Ptr::NULL);
     phase("pe-c2-load");
     call!(*generator,15,args.len() as u32=>u32,args.as_ptr()=>*const *const u16,&roots=>&Handles,

@@ -136,34 +136,34 @@ theorem known_refused (D d : Bool) (speaks : Speaks σ) (same : S.values.val.len
   have room := a.room
   have code := c.code
   have strict := c.strict
-  -- A word takes every value, so it cannot be the short path of a debug section.
-  have slow (rec : Record S x.rela x.type x.symbol x.offset) : row.Section.direct S s x.rela = ok (false, s) := by
-    rcases direct_word (s := s) rec same with h | ⟨_, word, _⟩
+  -- A successful direct write establishes the reference range check too.
+  have slow {v : Std.I64} (rec : Record S x.rela x.type x.symbol x.offset) (address : DirectAddress S x.symbol v)
+      (addend : row.Section.moved_addend S x.rela x.offset x.symbol = ok x.addend)
+      (finds : Finds s (input S x.rela x.type x.symbol x.offset v x.addend) x.meaning x.type.val) :
+      row.Section.direct S s x.rela = ok (false, s) := by
+    rcases direct_field (s := s) rec same address addend with h | ⟨u, _, direct⟩
     · exact h
-    · have known := a.rule
-      have one : x.type.val = 1 := by rw [word]; simp [bald_elf_types.R_X86_64_64]
-      rw [one] at known
-      unfold Known.field at over
-      rw [← Option.some.inj known] at over
-      simp [SystemLink.Rule.holds, SystemLink.Rule.whole, CoreLink.Patch.Fit.within, Int.emod_one] at over
+    · have fit := (direct.agrees x.meaning x.address 0 a.rule finds (by exact Nat.two_pow_pos _)).2
+      have valid : x.rule.holds x.field.value = true := fit
+      exact absurd valid (by simp [over])
   cases reads with
-  | plain p _ =>
+  | plain p =>
     obtain ⟨e, u, put⟩ := store_refused M speaks p.toRecord x.meaning x.address code a.rule (a.finds s) a.place strict over big room
-    exact ⟨slow p.toRecord, e, u, row_plain D false d p (by omega) put⟩
+    exact ⟨slow p.toRecord p.address p.addend (a.finds s), e, u, row_plain D false d p (by omega) put⟩
   | absent p zero =>
     have finds := a.finds s
     have place := a.place
     rw [zero] at finds place
     obtain ⟨e, u, put⟩ := store_refused M speaks p.toRecord x.meaning x.address code a.rule finds place strict over big room
-    exact ⟨slow p.toRecord, e, u, row_kept D false d p.unedited (general_absent D false d p (by omega) put)⟩
-  | @merged _ w p value none_ _ =>
+    exact ⟨slow p.toRecord p.address p.addend finds, e, u, row_kept D false d p.unedited (general_absent D false d p (by omega) put)⟩
+  | @merged _ w p value none_ flag =>
     have finds := a.finds s
     have place := a.place
     simp only [Known.field] at over
     rw [value, none_] at finds place
     rw [none_] at over strict
     obtain ⟨e, u, put⟩ := merged_refused M speaks p.toRecord x.meaning x.address code a.rule finds place strict over big room
-    exact ⟨slow p.toRecord, e, u, row_kept D false d p.unedited (general_merged D false d p (by omega) put)⟩
+    exact ⟨slow_special p.toRecord same flag, e, u, row_kept D false d p.unedited (general_merged D false d p (by omega) put)⟩
 
 /-- The loop stops with an error at the first value that does not fit. -/
 theorem loop_refused (D : Bool) (speaks : Speaks σ) (same : S.values.val.length = S.symbol_flags.val.length) (relas : bald_reloc_records.Relocations)
