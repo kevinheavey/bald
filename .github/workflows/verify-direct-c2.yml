@@ -40,19 +40,9 @@ jobs:
               p.write_text(text.replace(before, after),encoding='utf8')
           patch("bald-c2-symbols/src/lib.rs","                lists.imported.push(key);",'''                let mode = std::env::var("TEST_IMPORTS").unwrap_or_default();
                           let n = String::from_utf8_lossy(&name);
-                          if mode=="all" {eprintln!("IMPORT {n} {}",key.is_null());}
-                          let selected=match mode.as_str() {
-                            "none"=>false,
-                            "dedup"=>!lists.imported.contains(&key),
-                            "first"=>lists.imported.is_empty(),
-                            "nonnull"=>!key.is_null(),
-                            "cpp"=>n.starts_with('?'),
-                            "c"=>!n.starts_with('?'),
-                            "crt"=>n.starts_with('_'),
-                            "noncrt"=>!n.starts_with('_'),
-                            _=>true
-                          };
-                          if selected { lists.imported.push(key); }''')
+                          if mode.split(',').any(|name|name == n) {continue}
+                          if mode.starts_with('!') && n!=mode[1..] {continue}
+                          if mode!="none" {lists.imported.push(key);}''')
       - run: cargo build -q --locked -p bald-pe --no-default-features
       - name: Check minimal DLL callers
         shell: python
@@ -60,16 +50,24 @@ jobs:
           import os,sys,tempfile,subprocess as sp
           from pathlib import Path
           bald=Path("target/debug/bald-pe.exe").resolve()
-          for name,func in [('pid','extern unsigned long __stdcall GetCurrentProcessId(void); int a(void){return GetCurrentProcessId()!=0;}'), ('count','extern unsigned long __stdcall GetTickCount(void); int a(void){return GetTickCount()!=0;}'),('crt','extern int puts(const char *); int a(void){return puts("ok")>=0;}')]:
+          source="""
+          struct Base { virtual int call() = 0; Base(); virtual ~Base(); };
+          __declspec(noinline) Base::Base() {}
+          __declspec(noinline) Base::~Base() {}
+          struct Derived : Base { int call() override {return 0;} };
+          __declspec(noinline) int indirect(Base *p) { return p->call(); }
+          int main() { Derived obj; return indirect(&obj); }
+          """
+          for name in ['all','_purecall','none']:
               work=Path(tempfile.mkdtemp())
-              (work/'a.c').write_text(func+' int main(void){return !a();}')
+              (work/'a.cpp').write_text(source)
               def run(*args):
-                  p=sp.run(args,cwd=work,env=dict(os.environ,TEST_IMPORTS='all'),capture_output=True,timeout=30)
+                  p=sp.run(args,cwd=work,env=dict(os.environ,TEST_IMPORTS=name),capture_output=True,timeout=30)
                   print('MINI',name,str(args[-1]),p.returncode,p.stdout[:160],p.stderr[:280],flush=True)
                   assert p.returncode==0
               try:
-                  run('cl','/nologo','/MD','/O2','/c','/GL','a.c')
-                  args=[bald,'--flavor','lld-link','/nologo','/out:a.exe','a.obj','kernel32.lib']
+                  run('cl','/nologo','/MD','/O2','/EHsc','/c','/GL','a.cpp')
+                  args=[bald,'--flavor','lld-link','/nologo','/out:a.exe','a.obj']
                   run(*args,'/ltcg','/genprofile')
                   run(work/'a.exe')
                   run(*args,'/ltcg:incremental','/useprofile')
@@ -113,20 +111,16 @@ jobs:
               run(ninja, [exe, "-n", "-v"], env, diagnostic=b"echo checked")
           exe=ninja/'ninja.exe'
           flags=[bald,'--flavor','lld-link','/nologo','/out:ninja.exe','/incremental:no','/opt:ref','/opt:icf',*inputs]
-          from collections import Counter
-          for train in ['all','none']:
-              for p in ninja.glob("ninja*.pg*"):p.unlink()
-              tr=run(ninja,[*flags,'/ltcg','/genprofile'],dict(env,TEST_IMPORTS=train))
-              print("NAMES",Counter(l[:120] for l in tr.splitlines() if l.startswith(b'IMPORT')),flush=True)
-              verify_ninja(exe)
-              run(ninja,['pgomgr.exe','/merge','ninja.pgd'],env)
-              pgd=ninja/'ninja.pgd'
-              data=pgd.read_bytes()
-              for opt in (['none','dedup','first','nonnull','cpp','c','crt','noncrt'] if train=='all' else ['none','first','usual']):
-                  for f in (exe,ninja/'ninja.iobj',ninja/'ninja.ipdb'):f.unlink(missing_ok=True)
-                  pgd.write_bytes(data)
-                  try:
-                      output=run(ninja,[*flags,'/ltcg:incremental','/useprofile'],dict(env,TEST_IMPORTS=opt))
-                      verify_ninja(exe)
-                      print('OK',train,opt,output[-220:],flush=True)
-                  except Exception as e:print('FAIL',train,opt,str(e)[:128],flush=True)
+          targets=['_purecall','__CxxFrameHandler4','__std_exception_destroy','__std_exception_copy','__std_terminate','_Query_perf_frequency','_Query_perf_counter','__C_specific_handler']
+          for opt in targets+[','.join(targets[:2]+targets[-1:]),','.join(targets[:5]+targets[-1:])]+['!'+x for x in targets]:
+              for f in ninja.glob("ninja*.pg*"): f.unlink()
+              for f in ninja.glob("ninja*.i*"): f.unlink()
+              mode=dict(env,TEST_IMPORTS=opt)
+              try:
+                  run(ninja,[*flags,'/ltcg','/genprofile'],mode)
+                  verify_ninja(exe)
+                  exe.unlink()
+                  out=run(ninja,[*flags,'/ltcg:incremental','/useprofile'],mode)
+                  verify_ninja(exe)
+                  print("OK",opt,out[-285:],flush=True)
+              except Exception as e:print('FAIL',opt,str(e)[:114],flush=True)
