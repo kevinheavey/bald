@@ -15,7 +15,9 @@ theorem le_up (n a : Nat) : n ≤ alignUp n a := CoreLink.Layout.le_alignUp n a
 theorem Chain.le {n stop : Nat} {ps : List Piece} (h : Chain n ps stop) : n ≤ stop := by
   induction h with
   | nil => exact Nat.le_refl _
-  | @cons n stop p ps e _ ih => have := le_up n p.align; omega
+  | @cons n stop p ps e _ ih =>
+    have first : n ≤ p.offset := e.symm ▸ le_up n p.align
+    exact Nat.le_trans first (Nat.le_trans (Nat.le_add_right ..) ih)
 
 /-- Each part is behind the start and before the end. -/
 theorem Chain.inside {n stop : Nat} {ps : List Piece} (h : Chain n ps stop) : ∀ p ∈ ps, n ≤ p.offset ∧ p.offset+p.size ≤ stop := by
@@ -23,10 +25,11 @@ theorem Chain.inside {n stop : Nat} {ps : List Piece} (h : Chain n ps stop) : �
   | nil => simp
   | @cons n stop p ps e rest ih =>
     intro q m
-    have := le_up n p.align
+    have first : n ≤ p.offset := e.symm ▸ le_up n p.align
     rcases List.mem_cons.mp m with rfl|m
-    · exact ⟨by omega,rest.le⟩
-    · have := ih q m; omega
+    · exact ⟨first,rest.le⟩
+    · obtain ⟨lo,hi⟩ := ih q m
+      exact ⟨Nat.le_trans first (Nat.le_trans (Nat.le_add_right ..) lo),hi⟩
 
 /-- Each part ends before the next one starts. -/
 theorem Chain.apart {n stop : Nat} {ps : List Piece} (h : Chain n ps stop) : ps.Pairwise fun p q => p.offset+p.size ≤ q.offset := by
@@ -65,7 +68,7 @@ theorem Packed.fits (h : Packed rooms ps mine) : fits rooms ps = true := by
   obtain ⟨z,d⟩ := h.align p m r is
   have := c.inside p own
   simp only [is,Option.any_some,Bool.and_eq_true,bne_iff_ne,beq_iff_eq,decide_eq_true_eq]
-  exact ⟨⟨⟨z,d⟩,c.aligned p own z⟩,by omega⟩
+  exact ⟨⟨⟨z,d⟩,c.aligned p own z⟩,Nat.le_trans this.2 le⟩
 
 /-- The parts of a room as `row` finds them. -/
 theorem Packed.row (h : Packed rooms ps mine) {k : Nat} {r : LayoutRoom} (is : rooms[k]? = some r) :
@@ -77,22 +80,23 @@ theorem Packed.row (h : Packed rooms ps mine) {k : Nat} {r : LayoutRoom} (is : r
   have perm : ((ps.filter fun p => p.room == k && p.size != 0).mergeSort fun p s => p.offset ≤ s.offset).Perm ((mine k).filter (·.size != 0)) := by
     refine (List.mergeSort_perm _ _).trans ?_
     rw [split]; exact (h.perm k).filter _
-  have sorted := List.pairwise_mergeSort (le := fun p s : Piece => decide (p.offset ≤ s.offset)) (fun a b c h k => by simp only [decide_eq_true_eq] at *; omega)
-    (fun a b => by simp only [Bool.or_eq_true,decide_eq_true_eq]; omega) (ps.filter fun p => p.room == k && p.size != 0)
+  have sorted := List.pairwise_mergeSort (le := fun p s : Piece => decide (p.offset ≤ s.offset))
+    (fun _ _ _ h k => decide_eq_true (Nat.le_trans (of_decide_eq_true h) (of_decide_eq_true k)))
+    (fun a b => by simp only [Bool.or_eq_true,decide_eq_true_eq]; exact Nat.le_total ..) (ps.filter fun p => p.room == k && p.size != 0)
   have strict : ((mine k).filter (·.size != 0)).Pairwise fun p q => p.offset < q.offset := by
     rw [List.pairwise_filter]
     refine c.apart.imp fun {a b} h x y => ?_
     simp only [bne_iff_ne] at x
-    omega
+    exact Nat.lt_of_lt_of_le (Nat.lt_add_of_pos_right (Nat.pos_of_ne_zero x)) h
   -- Two orders of the same parts by strictly growing offsets are one.
   refine perm.eq_of_pairwise (le := fun p q => p.offset ≤ q.offset) (fun a b ma mb h₁ h₂ => ?_) (sorted.imp of_decide_eq_true) (strict.imp Nat.le_of_lt)
   have ma := perm.subset ma
   obtain ⟨x,hx,rfl⟩ := List.mem_iff_getElem.mp ma
   obtain ⟨y,hy,rfl⟩ := List.mem_iff_getElem.mp mb
   rcases Nat.lt_trichotomy x y with l|rfl|l
-  · have := List.pairwise_iff_getElem.mp strict x y hx hy l; omega
+  · exact False.elim (Nat.not_lt_of_ge h₂ (List.pairwise_iff_getElem.mp strict x y hx hy l))
   · rfl
-  · have := List.pairwise_iff_getElem.mp strict y x hy hx l; omega
+  · exact False.elim (Nat.not_lt_of_ge h₁ (List.pairwise_iff_getElem.mp strict y x hy hx l))
 
 theorem Packed.separate (h : Packed rooms ps mine) {es : List (Extra × Nat × Nat)} (own : ∀ e ∈ es, ∀ p ∈ ps, p.room = e.2.1 → p.offset+p.size ≤ e.2.2)
     (one : es.Pairwise fun d e => d.2.1 = e.2.1 → d.2.2+d.1.size ≤ e.2.2 ∨ e.2.2+e.1.size ≤ d.2.2) : separate rooms ps es = true := by
@@ -141,6 +145,13 @@ theorem Chain.fills {n stop : Nat} {ps : List Piece} (h : Chain n ps stop) (quie
         simp [← e,guard]
       exact (congrArg (fun x => List.foldl _ x _ == some stop) first).trans rest
 
+theorem up_idem {a n : Nat} (z : a ≠ 0) (h : n % a = 0) : alignUp n a = n := by
+  unfold alignUp
+  rw [ite_eq_right z]
+  obtain ⟨k,rfl⟩ := Nat.dvd_of_mod_eq_zero h
+  have pos := Nat.pos_of_ne_zero z
+  rw [Nat.add_sub_assoc pos,Nat.mul_add_div pos,Nat.div_eq_of_lt (Nat.sub_lt pos (Nat.zero_lt_succ 0)),Nat.add_zero,Nat.mul_comm]
+
 /-- That is so if all sizes are multiples of all alignments. -/
 theorem Chain.even {a n stop : Nat} {ps : List Piece} (h : Chain n ps stop) (start : a ∣ n)
     (all : ∀ p ∈ ps, p.align ≠ 0 ∧ p.align ∣ a ∧ a ∣ p.size) : calm n ps := by
@@ -148,11 +159,7 @@ theorem Chain.even {a n stop : Nat} {ps : List Piece} (h : Chain n ps stop) (sta
   | nil => trivial
   | @cons n stop p ps e _ ih =>
     obtain ⟨z,d,m⟩ := all p (by simp)
-    have on : p.offset = n := by
-      rw [e]; unfold alignUp; rw [ite_eq_right z]
-      obtain ⟨k,rfl⟩ := Nat.dvd_trans d start
-      have : p.align*k + p.align - 1 = p.align*k + (p.align-1) := by omega
-      rw [this,Nat.mul_add_div (by omega),Nat.div_eq_of_lt (by omega),Nat.add_zero,Nat.mul_comm]
+    have on := e.trans (up_idem z (Nat.mod_eq_zero_of_dvd (Nat.dvd_trans d start)))
     exact ⟨fun _ => on,ih (by rw [on]; exact Nat.dvd_add start m) fun q mq => all q (by simp [mq])⟩
 
 /-- A room with one name for exactly the parts with that name. -/
@@ -317,13 +324,6 @@ theorem Chain.last {n stop : Nat} {ps : List Piece} (h : Chain n ps stop) : ∀ 
     | nil => cases rest; simp at l; rw [l]
     | cons q ps => exact ih s (by rwa [List.getLast?_cons_cons] at l)
 
-theorem up_idem {a n : Nat} (z : a ≠ 0) (h : n % a = 0) : alignUp n a = n := by
-  unfold alignUp
-  rw [ite_eq_right z]
-  obtain ⟨k,rfl⟩ := Nat.dvd_of_mod_eq_zero h
-  have : a*k + a - 1 = a*k + (a-1) := by omega
-  rw [this,Nat.mul_add_div (by omega),Nat.div_eq_of_lt (by omega),Nat.add_zero,Nat.mul_comm]
-
 /-- **Tables of the startup files** lie together: a room has these parts, one after the other in the order of the link. -/
 theorem Packed.walked (h : Packed rooms ps mine) (all : ∀ name ∈ [".tm_clone_table",".ctors",".dtors",".jcr"],
     (∀ p ∈ ps, p.name ≠ name) ∨ ∃ k before after, (∃ r, rooms[k]? = some r) ∧ mine k = before ++ (ps.filter (·.name == name) ++ after)) :
@@ -364,10 +364,9 @@ theorem Chain.idle {n stop : Nat} {ps : List Piece} (h : Chain n ps stop) (zero 
     subst zero
     refine ih ?_ fun q m => none_ q (by simp [m])
     have : p.offset = 0 := by
-      rw [e]; unfold alignUp
-      split
-      · rfl
-      · rw [Nat.div_eq_of_lt (by omega),Nat.zero_mul]
+      by_cases z : p.align = 0
+      · simp [e,alignUp,z]
+      · exact e.trans (up_idem z (Nat.zero_mod _))
     rw [this,none_ p (by simp)]
 
 /-- What the linker adds has a room, and the room is of its kind. -/

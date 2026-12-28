@@ -244,7 +244,8 @@ theorem follow {spans : List (Nat × Nat)} (full : ∀ s ∈ spans, s.2 ≠ 0) (
     ((spans.mergeSort fun s t => s.1 ≤ t.1).zip ((spans.mergeSort fun s t => s.1 ≤ t.1).drop 1)).all (fun (s,t) => s.1+s.2 ≤ t.1) = true := by
   have perm := List.mergeSort_perm spans fun s t => s.1 ≤ t.1
   have sorted : (spans.mergeSort fun s t => s.1 ≤ t.1).Pairwise fun s t => decide (s.1 ≤ t.1) = true :=
-    List.pairwise_mergeSort (fun a b c => by simp only [decide_eq_true_eq]; omega) (fun a b => by simp only [Bool.or_eq_true,decide_eq_true_eq]; omega) _
+    List.pairwise_mergeSort (le := fun s t : Nat × Nat => decide (s.1 ≤ t.1)) (fun _ _ _ a b => decide_eq_true (Nat.le_trans (of_decide_eq_true a) (of_decide_eq_true b)))
+      (fun a b => by simp only [Bool.or_eq_true,decide_eq_true_eq]; exact Nat.le_total ..) _
   have apart := (List.Perm.pairwise_iff (fun h => h.symm) perm.symm).mp h
   generalize (spans.mergeSort fun s t => s.1 ≤ t.1) = m at perm sorted apart
   rw [List.all_eq_true]
@@ -253,17 +254,42 @@ theorem follow {spans : List (Nat × Nat)} (full : ∀ s ∈ spans, s.2 ≠ 0) (
   rw [List.getElem?_zip_eq_some,List.getElem?_drop] at at_
   obtain ⟨hs,es⟩ := List.getElem?_eq_some_iff.mp at_.1
   obtain ⟨ht,et⟩ := List.getElem?_eq_some_iff.mp at_.2
-  have a := List.pairwise_iff_getElem.mp sorted n (1+n) hs ht (by omega)
-  have b := List.pairwise_iff_getElem.mp apart n (1+n) hs ht (by omega)
+  have a := List.pairwise_iff_getElem.mp sorted n (1+n) hs ht (by rw [Nat.add_comm]; exact Nat.lt_succ_self _)
+  have b := List.pairwise_iff_getElem.mp apart n (1+n) hs ht (by rw [Nat.add_comm]; exact Nat.lt_succ_self _)
   rw [es,et] at a b
   have f := full st.2 (perm.mem_iff.mp (et ▸ List.getElem_mem ht))
   simp only [decide_eq_true_eq] at a ⊢
-  omega
+  exact b.resolve_right (Nat.not_le_of_lt (Nat.lt_of_le_of_lt a (Nat.lt_add_of_pos_right (Nat.pos_of_ne_zero f))))
 
 theorem of_any {α : Type} {o : Option α} {f : α → Bool} (h : o.any f = true) : ∃ y, o = some y ∧ f y = true := by
   cases o with
   | none => cases h
   | some y => exact ⟨y,rfl,h⟩
+
+theorem Laid.kept_rooms (h : Laid c kept x l more) {k : Nat} {r : LayoutRoom} (is : l.rooms[k]? = some r) :
+    ∃ p, l.image.places[k]? = some p ∧ (r,p) ∈ l.image.all l.rooms ∧ p.addr % r.align = 0 ∧ r.size ≤ p.size := by
+  have good := LayoutImage.Good.part h.image
+  have kept_ := good.1
+  have aligned := good.2.1
+  unfold LayoutImage.kept at kept_
+  unfold LayoutImage.aligned at aligned
+  simp only [Bool.and_eq_true,beq_iff_eq] at kept_
+  have lt : k < l.rooms.size := (Array.getElem?_eq_some_iff.mp is).1
+  have lt' : k < l.image.places.size := kept_.1.symm ▸ lt
+  have mem : (r,l.image.places[k]) ∈ l.image.all l.rooms := by
+    unfold LayoutImage.all
+    refine List.mem_iff_getElem?.mpr ⟨k,?_⟩
+    rw [List.getElem?_zip_eq_some]
+    exact ⟨by simpa using is,by simp⟩
+  refine ⟨_,Array.getElem?_eq_getElem lt',mem,?_,?_⟩
+  · have := List.all_eq_true.mp aligned _ mem
+    simp only [Bool.and_eq_true,beq_iff_eq] at this
+    exact this.2
+  · have := List.all_eq_true.mp kept_.2 _ mem
+    simp only at this
+    split at this
+    · exact of_decide_eq_true this
+    · exact Nat.le_of_eq (beq_iff_eq.mp this).symm
 
 /-- A piece with contents is inside a room with memory of its kind. -/
 theorem Laid.within (h : Laid c kept x l more) {s : Piece} (mem : s ∈ l.pieces) (full : s.size ≠ 0) :
@@ -271,28 +297,17 @@ theorem Laid.within (h : Laid c kept x l more) {s : Piece} (mem : s ∈ l.pieces
       s.thread = r.thread ∧ (r.zero = true → s.zero = true) := by
   have fits := h.rooms (_,_) (List.mem_cons_self ..)
   have alike := h.rooms (_,_) (List.mem_cons_of_mem _ (List.mem_cons_self ..))
-  have kept_ := (LayoutImage.Good.part h.image).1
   have a := List.all_eq_true.mp fits s mem
   have b := List.all_eq_true.mp alike s mem
   obtain ⟨r,is,a⟩ := of_any a
   rw [is] at b
   simp only [Option.any_some,Bool.or_eq_true,beq_iff_eq,Bool.and_eq_true,Bool.not_eq_true',decide_eq_true_eq] at a b
   have b := b.resolve_left full
-  unfold LayoutImage.kept at kept_
-  simp only [Bool.and_eq_true,beq_iff_eq] at kept_
-  have lt : s.room < l.rooms.size := (Array.getElem?_eq_some_iff.mp is).1
-  have lt' : s.room < l.image.places.size := by omega
-  refine ⟨r,l.image.places[s.room],is,Array.getElem?_eq_getElem lt',?_,?_,b.1.1.1.2,?_⟩
-  · unfold LayoutResult.address; rw [getElem!_pos l.image.places s.room lt']
-  · have := List.all_eq_true.mp kept_.2 (r,l.image.places[s.room]) (by
-      unfold LayoutImage.all
-      refine List.mem_iff_getElem?.mpr ⟨s.room,?_⟩
-      rw [List.getElem?_zip_eq_some]
-      exact ⟨by simpa using is,by simp⟩)
-    simp only at this
-    split at this
-    · have := of_decide_eq_true this; omega
-    · have := beq_iff_eq.mp this; omega
+  obtain ⟨p,hp,-,-,size⟩ := h.kept_rooms is
+  refine ⟨r,p,is,hp,?_,Nat.le_trans a.2 size,b.1.1.1.2,?_⟩
+  · unfold LayoutResult.address
+    obtain ⟨lt,eq⟩ := Array.getElem?_eq_some_iff.mp hp
+    rw [getElem!_pos l.image.places s.room lt,eq]
   · intro z
     rcases b.1.1.1.1.2 with y|y
     · exact y
@@ -319,11 +334,11 @@ theorem Laid.rooms_apart (h : Laid c kept x l more) {m n : Nat} (ne : m ≠ n) {
     · have := List.pairwise_iff_getElem.mp pairs m n hm hn lt
       rw [em,en] at this
       have := this kr kt
-      simp only at this; omega
+      exact this.imp_right fun h => h.resolve_right (not_or.mpr ⟨fp,fo⟩)
     · have := List.pairwise_iff_getElem.mp pairs n m hn hm gt
       rw [em,en] at this
       have := this kt kr
-      simp only at this; omega
+      exact (this.imp_right fun h => h.resolve_right (not_or.mpr ⟨fo,fp⟩)).symm
   rcases both with ⟨a,b⟩|⟨a,b⟩
   · exact pick (keep := fun (r,p) => p.size != 0 && !r.ghost) one (by simp [fp,a]) (by simp [fo,b])
   · exact pick (keep := fun (r,p) => p.size != 0 && r.thread) two (by simp [fp,a]) (by simp [fo,b])
@@ -337,14 +352,21 @@ theorem Laid.pieces_apart (h : Laid c kept x l more) {m n : Nat} (lt : m < n) {s
   have pairs := (List.pairwise_append.mp (LayoutImage.apart_pairs here)).1
   rw [List.pairwise_map] at pairs
   unfold LayoutRooms.row at pairs
-  have pairs := (List.Perm.pairwise_iff (fun h => by omega) (List.mergeSort_perm _ _)).mp pairs
+  have pairs := (List.Perm.pairwise_iff (fun h => by
+    rcases h with a | b | zero
+    · exact .inr (.inl a)
+    · exact .inl b
+    · exact .inr (.inr zero.symm)) (List.mergeSort_perm _ _)).mp pairs
   rw [List.pairwise_filter] at pairs
   obtain ⟨hm,em⟩ := List.getElem?_eq_some_iff.mp hs
   obtain ⟨hn,en⟩ := List.getElem?_eq_some_iff.mp ht
   have := List.pairwise_iff_getElem.mp pairs m n hm hn lt
   rw [em,en] at this
   have := this (by simp [fs]) (by simp [ft,room])
-  simp only at this; omega
+  exact this.imp_right fun h => h.resolve_right (not_or.mpr ⟨fs,ft⟩)
+
+private theorem room_nonempty {a b n : Nat} (pos : b ≠ 0) (fits : a+b ≤ n) : n ≠ 0 :=
+  Nat.ne_of_gt (Nat.lt_of_lt_of_le (Nat.pos_of_ne_zero pos) (Nat.le_trans (Nat.le_add_left ..) fits))
 
 /-- Two sections that are in the file don't share memory, unless one has only the zeros of thread-local storage. -/
 theorem Laid.sections_apart (h : Laid c kept x l more) {i j a b : Nat} (ne : i ≠ j) (mi : (i,a) ∈ c.present) (mj : (j,b) ∈ c.present)
@@ -372,14 +394,14 @@ theorem Laid.sections_apart (h : Laid c kept x l more) {i j a b : Nat} (ne : i �
   rw [← zero,← tls,← zero',← tls'] at kinds
   obtain ⟨r,p,hr,hp,at_,inside,th,ze⟩ := h.within (List.mem_of_getElem? sm) fi
   obtain ⟨u,o,hu,ho,at',inside',th',ze'⟩ := h.within (List.mem_of_getElem? tn) fj
-  rw [at_,at']
+  rw [at_,at',Nat.add_assoc,Nat.add_assoc o.addr]
   by_cases room : s.room = t.room
   · have : p = o := Option.some.inj (hp.symm.trans (room ▸ ho))
     subst this
-    rcases Nat.lt_or_gt_of_ne diff with lt|gt
-    · have := h.pieces_apart lt sm tn fi fj room; omega
-    · have := h.pieces_apart gt tn sm fj fi room.symm; omega
-  · have := h.rooms_apart room hr hu hp ho (by omega) (by omega) (by
+    have disjoint := (Nat.lt_or_gt_of_ne diff).elim
+      (fun lt => h.pieces_apart lt sm tn fi fj room) (fun gt => (h.pieces_apart gt tn sm fj fi room.symm).symm)
+    exact disjoint.imp (Nat.add_le_add_left · _) (Nat.add_le_add_left · _)
+  · have apart := h.rooms_apart room hr hu hp ho (room_nonempty fi inside) (room_nonempty fj inside') (by
       unfold LayoutRoom.ghost
       rw [← th,← th']
       rcases kinds with ⟨a,b⟩|both
@@ -391,7 +413,9 @@ theorem Laid.sections_apart (h : Laid c kept x l more) {i j a b : Nat} (ne : i �
           · rfl
           · rw [ze' z] at b; simpa using b
       · exact .inr both)
-    omega
+    exact apart.imp
+      (fun le => Nat.le_trans (Nat.add_le_add_left inside _) (Nat.le_trans le (Nat.le_add_right ..)))
+      (fun le => Nat.le_trans (Nat.add_le_add_left inside' _) (Nat.le_trans le (Nat.le_add_right ..)))
 
 theorem overlaps (h : Laid c kept x l more) : c.apart = true := by
   have numbers : c.present.Pairwise fun s t => s.1 ≠ t.1 := by
@@ -493,8 +517,9 @@ theorem aligned_step {a off n : Nat} (d : a % n = 0) : alignUp (a+off) n = a+ali
   · simp [alignUp,CoreLink.Layout.alignUp,z]
   obtain ⟨k,rfl⟩ := Nat.dvd_of_mod_eq_zero d
   simp only [alignUp,CoreLink.Layout.alignUp,z,ite_false]
-  rw [show n*k+off+n-1 = off+n-1+n*k by omega,Nat.add_mul_div_left _ _ (by omega),Nat.add_mul]
-  rw [Nat.mul_comm k n]; omega
+  have pos := Nat.pos_of_ne_zero z
+  rw [Nat.add_assoc,Nat.add_sub_assoc (Nat.le_trans pos (Nat.le_add_left ..)),Nat.mul_add_div pos,
+    Nat.add_mul,Nat.mul_comm k n]
 
 /-- Parts that fill a room fill the memory from its start to its end. -/
 theorem filled {base : Nat} : ∀ (zs : List (Nat × Piece)) (at_ stop : Nat), (∀ z ∈ zs, l.address z.2 = base+z.2.offset ∧ base % z.2.align = 0 ∧
@@ -587,31 +612,6 @@ theorem turns {before : Nat → Nat → Bool} {mine : Piece → Piece → Bool} 
     simp only [List.map_cons,LayoutRooms.inTurn,Case.inTurn,Bool.and_eq_true,List.all_eq_true,List.mem_map,Bool.not_eq_true',
       forall_exists_index,and_imp,forall_apply_eq_imp_iff₂] at h ⊢
     exact ⟨fun y m => by rw [same y (by simp [m]) z (by simp)]; exact h.1 y m,turns zs (fun a ma b mb => same a (by simp [ma]) b (by simp [mb])) h.2⟩
-
-theorem Laid.kept_rooms (h : Laid c kept x l more) {k : Nat} {r : LayoutRoom} (is : l.rooms[k]? = some r) :
-    ∃ p, l.image.places[k]? = some p ∧ (r,p) ∈ l.image.all l.rooms ∧ p.addr % r.align = 0 ∧ r.size ≤ p.size := by
-  have good := LayoutImage.Good.part h.image
-  have kept_ := good.1
-  have aligned := good.2.1
-  unfold LayoutImage.kept at kept_
-  unfold LayoutImage.aligned at aligned
-  simp only [Bool.and_eq_true,beq_iff_eq] at kept_
-  have lt : k < l.rooms.size := (Array.getElem?_eq_some_iff.mp is).1
-  have lt' : k < l.image.places.size := by omega
-  have mem : (r,l.image.places[k]) ∈ l.image.all l.rooms := by
-    unfold LayoutImage.all
-    refine List.mem_iff_getElem?.mpr ⟨k,?_⟩
-    rw [List.getElem?_zip_eq_some]
-    exact ⟨by simpa using is,by simp⟩
-  refine ⟨_,Array.getElem?_eq_getElem lt',mem,?_,?_⟩
-  · have := List.all_eq_true.mp aligned _ mem
-    simp only [Bool.and_eq_true,beq_iff_eq] at this
-    exact this.2
-  · have := List.all_eq_true.mp kept_.2 _ mem
-    simp only at this
-    split at this
-    · exact of_decide_eq_true this
-    · have := beq_iff_eq.mp this; omega
 
 theorem only_one {α : Type} {q : α → Bool} : ∀ {l : List α} {m n : Nat} {a b : α}, (few : (l.filter q).length ≤ 1) → l[m]? = some a → l[n]? = some b →
     q a = true → q b = true → m = n
@@ -788,6 +788,24 @@ theorem fills_head {p : Piece} {ps : List Piece} {stop : Nat} (h : LayoutRooms.f
   rw [this,none_] at h
   simp at h
 
+private theorem Laid.pair_place (h : Laid c kept x l more) {y : Nat × Piece} {k : Nat} {r : LayoutRoom} {p : Place}
+    (mp : y ∈ l.pairs c.program kept) (same : y.2.room = k) (ir : l.rooms[k]? = some r)
+    (ip : l.image.places[k]? = some p) (al : p.addr % r.align = 0) :
+    l.address y.2 = p.addr+y.2.offset ∧ p.addr % y.2.align = 0 ∧ y.2.size = (c.data y.1).size ∧ y.2.align = (c.data y.1).align := by
+  have part := (h.pair mp).1
+  have fits := List.all_eq_true.mp (h.rooms ("places in the rooms",LayoutRooms.fits l.rooms l.pieces) (List.mem_cons_self ..)) y.2 (h.pair mp).2.2.1
+  obtain ⟨u,iu,fits⟩ := of_any fits
+  rw [same,ir] at iu
+  obtain rfl := Option.some.inj iu
+  simp only [Bool.and_eq_true,beq_iff_eq] at fits
+  refine ⟨?_,?_,?_,?_⟩
+  · unfold LayoutResult.address
+    obtain ⟨lt,e⟩ := Array.getElem?_eq_some_iff.mp ip
+    rw [same,getElem!_pos l.image.places k lt,e]
+  · exact Nat.mod_eq_zero_of_dvd (Nat.dvd_trans (Nat.dvd_of_mod_eq_zero fits.1.1.2) (Nat.dvd_of_mod_eq_zero al))
+  · rw [data_source]; exact congrArg LayoutPart.size part
+  · rw [data_source]; exact congrArg LayoutPart.align part
+
 theorem section_ranges (h : Laid c kept x l more) (names : (l.names.map (·.1)).Nodup)
     (orderly : ∀ i j, i < c.program.atoms.size → j < c.program.atoms.size → c.program.atoms[i]!.file = c.program.atoms[j]!.file →
       (i < j ↔ c.program.atoms[i]!.data.index < c.program.atoms[j]!.data.index))
@@ -822,7 +840,7 @@ theorem section_ranges (h : Laid c kept x l more) (names : (l.names.map (·.1)).
       | layout m => exact ⟨k,m,rfl,e'⟩
       | _ => simp [e'] at used
   obtain ⟨spelled,ask⟩ := asked name start s k m is pre has def_
-  have good := h.conditions (n := "names of the linker") (b := l.named x) (by unfold LayoutResult.conditions; simp)
+  have good := h.conditions (n := "names of the linker") (b := l.named x) (List.mem_cons_of_mem _ (List.mem_cons_self ..))
   unfold LayoutResult.named at good
   have good := List.all_eq_true.mp (Bool.and_eq_true_iff.mp good).2 _ is
   simp only [pre] at good
@@ -834,11 +852,11 @@ theorem section_ranges (h : Laid c kept x l more) (names : (l.names.map (·.1)).
     rw [are]
     cases stop : c.places.edge["__stop_"++nm]? with
     | none => exact first start at_ stop
-    | some b => simp [one]
+    | some b => exact Bool.or_eq_true_iff.mpr (.inl one)
   -- Every part is a piece now.
   have there : ∀ i < c.program.atoms.size, c.program.atoms[i]!.data.size ≠ 0 → outputName c.program.atoms[i]!.data.name = nm → i ∈ placed c.program kept :=
     fun i lt sz nm_ => (ask.there i lt sz nm_).elim (·.2) fun m => absurd ⟨i,lt,sz,nm_,m⟩ merged
-  have fine := h.conditions (n := "section ranges") (b := l.ranges) (by unfold LayoutResult.conditions; simp)
+  have fine := h.conditions (n := "section ranges") (b := l.ranges) (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_self ..)))
   unfold LayoutResult.ranges at fine
   obtain ⟨byname,byroom⟩ := Bool.and_eq_true_iff.mp fine
   have firsts : (l.pairs c.program kept).map (·.2) = l.pieces := List.map_snd_zip (by rw [h.length]; exact Nat.le_refl _)
@@ -887,7 +905,7 @@ theorem section_ranges (h : Laid c kept x l more) (names : (l.names.map (·.1)).
     obtain ⟨r,p,ir,ip,nr,al,le,home,count,holds,called⟩ := h.home asks piece kz.1 kz.2
     obtain ⟨r',p',ir',ip',-,big,-,-⟩ := h.within piece kz.1
     obtain rfl := Option.some.inj (ip.symm.trans ip')
-    have full : p.size ≠ 0 := by omega
+    have full : p.size ≠ 0 := room_nonempty kz.1 big
     have member_ : ∀ y ∈ l.pairs c.program kept, member nm y = true → y.2.room = z.2.room := fun y my k => home y.2 (h.pair my).2.2.1 k
     rw [h.parts_of nm there member_]
     rw [h.row_of (fun s ms k => home s ms k) count] at holds
@@ -898,20 +916,7 @@ theorem section_ranges (h : Laid c kept x l more) (names : (l.names.map (·.1)).
     have parts : ∀ y ∈ zs, l.address y.2 = p.addr+y.2.offset ∧ p.addr % y.2.align = 0 ∧ y.2.size = (c.data y.1).size ∧ y.2.align = (c.data y.1).align := by
       intro y my
       obtain ⟨mp,k⟩ := inside y my
-      have part := (h.pair mp).1
-      have fits := List.all_eq_true.mp (h.rooms ("places in the rooms",LayoutRooms.fits l.rooms l.pieces) (List.mem_cons_self ..)) y.2 (h.pair mp).2.2.1
-      obtain ⟨u,iu,fits⟩ := of_any fits
-      have same := member_ y mp k
-      rw [same,ir] at iu
-      obtain rfl := Option.some.inj iu
-      simp only [Bool.and_eq_true,beq_iff_eq] at fits
-      refine ⟨?_,?_,?_,?_⟩
-      · unfold LayoutResult.address
-        obtain ⟨lt,e⟩ := Array.getElem?_eq_some_iff.mp ip
-        rw [same,getElem!_pos l.image.places z.2.room lt,e]
-      · exact Nat.mod_eq_zero_of_dvd (Nat.dvd_trans (Nat.dvd_of_mod_eq_zero fits.1.1.2) (Nat.dvd_of_mod_eq_zero al))
-      · rw [data_source]; exact congrArg LayoutPart.size part
-      · rw [data_source]; exact congrArg LayoutPart.align part
+      exact h.pair_place mp (member_ y mp k) ir ip al
     -- A room with only merged constants would have a merged part.
     have pool : r.pool = false := by
       cases e : r.pool with
@@ -1063,19 +1068,8 @@ theorem startup_tables (h : Laid c kept x l more)
     obtain ⟨p,ip,-,al,-⟩ := h.kept_rooms ir
     have places : ∀ y ∈ z::zs, l.address y.2 = p.addr+y.2.offset ∧ p.addr % y.2.align = 0 ∧ y.2.size = (c.data y.1).size ∧ y.2.align = (c.data y.1).align := by
       intro y my
-      have part := (h.pair (inside y my)).1
-      obtain ⟨u,iu,fits⟩ := of_any (List.all_eq_true.mp fits_ y.2 (h.pair (inside y my)).2.2.1)
       have same : y.2.room = z.2.room := beq_iff_eq.mp (List.all_eq_true.mp one y.2 (List.mem_map.mpr ⟨y,my,rfl⟩))
-      rw [same,ir] at iu
-      obtain rfl := Option.some.inj iu
-      simp only [Bool.and_eq_true,beq_iff_eq] at fits
-      refine ⟨?_,?_,?_,?_⟩
-      · unfold LayoutResult.address
-        obtain ⟨lt,e⟩ := Array.getElem?_eq_some_iff.mp ip
-        rw [same,getElem!_pos l.image.places z.2.room lt,e]
-      · exact Nat.mod_eq_zero_of_dvd (Nat.dvd_trans (Nat.dvd_of_mod_eq_zero fits.1.1.2) (Nat.dvd_of_mod_eq_zero al))
-      · rw [data_source]; exact congrArg LayoutPart.size part
-      · rw [data_source]; exact congrArg LayoutPart.align part
+      exact h.pair_place (inside y my) same ir ip al
     unfold LayoutRooms.fills at fill
     have run := filled (z::zs) z.2.offset _ places (beq_iff_eq.mp fill)
     simp only [Bool.or_eq_true]
