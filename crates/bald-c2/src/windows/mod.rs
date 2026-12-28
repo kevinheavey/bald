@@ -252,8 +252,9 @@ impl Compilation {
         };
         let bytes = source.staged.as_deref().or_else(|| originals?.bytes.get(unit.input as usize).copied());
         let bytes = bytes.context("missing /GL input")?;
-        self.type_server |= unit.check_producer(bytes, self.version)?;
-        self.fingerprint.module(unit, bytes, self.type_server)?;
+        let external = unit.check_producer(bytes, self.version)?;
+        self.type_server |= external;
+        self.fingerprint.module(unit, bytes, external)?;
         let path = source.path.as_ptr();
         let token = ptr::from_ref(unit.token.as_deref().context("missing IR token")?).cast::<c_void>();
         if self.debug {
@@ -445,6 +446,9 @@ pub(super) fn generate(
         return Ok(super::Generated { selection: Vec::new(), object: None, owners: Vec::new() });
     }
     job.fingerprint = bald_c2_symbols::reuse::Fingerprint::start(&inputs, version, &dll, manifest);
+    if resolver.transcript().is_some() {
+        job.fingerprint.record();
+    }
     let mut graph = Graph::new(&inputs, minor < 36)?;
     let mut start = 0;
     loop {

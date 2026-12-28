@@ -17,6 +17,14 @@ def KeyListBuilder.written (b : KeyListBuilder) : List (List Std.U8 × Nat) :=
 structure KeyListBuilder.Sound (b : KeyListBuilder) : Prop where
   paired : b.symbols.val.length = b.keys.val.length
   inside : ∀ v ∈ b.versioned.val, v.1.val + v.2.1.val ≤ b.bytes.val.length
+  prefixes : b.pairs = true → List.Forall₂ (fun k v => List.IsPrefix k.val v.1) b.keys.val b.written
+
+private theorem append_pair {ks : List (Slice Std.U8)} {vs : List (List Std.U8 × Nat)}
+    (paired : List.Forall₂ (fun k v => List.IsPrefix k.val v.1) ks vs) (k : Slice Std.U8) (v : List Std.U8) (i : Nat) :
+    List.Forall₂ (fun k v => List.IsPrefix k.val v.1) (ks ++ [k]) (vs ++ [(k.val ++ v,i)]) := by
+  induction paired with
+  | nil => exact .cons ⟨v,rfl⟩ .nil
+  | cons h _ ih => exact .cons h ih
 
 theorem pushed {α : Type} {v w : alloc.vec.Vec α} {x : α} (h : alloc.vec.Vec.push v x = ok w) : w.val = v.val ++ [x] := by
   unfold alloc.vec.Vec.push at h
@@ -42,8 +50,19 @@ theorem push_ok {b b' : KeyListBuilder} {text : Slice Std.U8} {i : Std.Usize} {h
       b'.written = b.written ++ (version.elim [] fun v => [(text.val ++ 64#u8 :: v.val,i.val)]) := by
   have cut : (UScalar.cast .U32 i : Std.U32).val = i.val := by rw [UScalar.cast_val_eq]; exact Nat.mod_eq_of_lt small
   unfold KeyListBuilder.push at run
+  peel run with flag pair
+  have pair : flag = (!hidden && version.isSome) := by
+    cases hidden <;> cases version <;> cases same pair <;> rfl
   peel run with r first
   obtain ⟨v,v1⟩ := r
+  have added : hidden = false → v.val = b.keys.val ++ [text] := by
+    rintro rfl
+    simp only [Bool.false_eq_true,ite_false] at first
+    peel first with v2 one
+    peel first with n is
+    peel first with v3 two
+    cases same first
+    exact pushed one
   have first : v1.val.length = v.val.length ∧
       (v.val.zip v1.val).map (fun r => (r.1.val,r.2.val)) = b.names ++ (if hidden then [] else [(text.val,i.val)]) := by
     cases hidden with
@@ -63,7 +82,7 @@ theorem push_ok {b b' : KeyListBuilder} {text : Slice Std.U8} {i : Std.Usize} {h
   cases version with
   | none =>
     cases same run
-    exact ⟨⟨first.1,sound.inside⟩,rfl,first.2,by simp [KeyListBuilder.written]⟩
+    exact ⟨⟨first.1,sound.inside,by simp [pair]⟩,rfl,first.2,by simp [KeyListBuilder.written]⟩
   | some version =>
     peel run with a add1
     peel run with c add2
@@ -91,7 +110,17 @@ theorem push_ok {b b' : KeyListBuilder} {text : Slice Std.U8} {i : Std.Usize} {h
       intro x mem
       have := sound.inside x mem
       rw [text_,List.drop_append_of_le_length (by omega),List.take_append_of_le_length (by rw [List.length_drop]; omega)]
-    refine ⟨⟨first.1,?_⟩,rfl,first.2,?_⟩
+    have wrote : v2.val.map (fun (start,len,n) => ((v5.val.drop start.val).take len.val,n.val)) =
+        b.written ++ [(text.val ++ 64#u8 :: version.val,i.val)] := by
+      rw [three,List.map_append]
+      congr 1
+      · exact List.map_congr_left fun x mem => by
+          show ((v5.val.drop x.1.val).take x.2.1.val,x.2.2.val) = _
+          rw [old x mem]
+      · have start : (alloc.vec.Vec.len b.bytes).val = b.bytes.val.length := by simp
+        show [((v5.val.drop (alloc.vec.Vec.len b.bytes).val).take c.val,(UScalar.cast .U32 i : Std.U32).val)] = [(text.val ++ 64#u8 :: version.val,i.val)]
+        rw [cut,start,text_,List.drop_left,c_,List.take_of_length_le (by simp; omega)]
+    refine ⟨⟨first.1,?_,?_⟩,rfl,first.2,wrote⟩
     · intro x mem
       change x ∈ v2.val at mem
       change _ ≤ v5.val.length
@@ -101,19 +130,18 @@ theorem push_ok {b b' : KeyListBuilder} {text : Slice Std.U8} {i : Std.Usize} {h
       · have := sound.inside x mem; omega
       · obtain rfl := List.mem_singleton.mp mem
         simp [c_]; omega
-    · show v2.val.map _ = _
-      rw [three,List.map_append]
-      congr 1
-      · exact List.map_congr_left fun x mem => by
-          show ((v5.val.drop x.1.val).take x.2.1.val,x.2.2.val) = _
-          rw [old x mem]
-      · have start : (alloc.vec.Vec.len b.bytes).val = b.bytes.val.length := by simp
-        show [((v5.val.drop (alloc.vec.Vec.len b.bytes).val).take c.val,(UScalar.cast .U32 i : Std.U32).val)] = [(text.val ++ 64#u8 :: version.val,i.val)]
-        rw [cut,start,text_,List.drop_left,c_,List.take_of_length_le (by simp; omega)]
+    · intro matched
+      change (b.pairs && flag) = true at matched
+      rw [pair] at matched
+      have ⟨pairs,showing⟩ : b.pairs = true ∧ hidden = false := by simpa using matched
+      change List.Forall₂ (fun k v => List.IsPrefix k.val v.1) v.val
+        (v2.val.map fun (start,len,n) => ((v5.val.drop start.val).take len.val,n.val))
+      rw [wrote,added showing]
+      exact append_pair (sound.prefixes pairs) _ _ _
 
 /-! # Runs of symbols -/
 
-def KeyListBuilder.alone (b : KeyListBuilder) : KeyListBuilder := .mk b.keys b.symbols b.versioned b.bytes (alloc.vec.Vec.new _)
+def KeyListBuilder.alone (b : KeyListBuilder) : KeyListBuilder := .mk b.keys b.symbols b.versioned b.bytes (alloc.vec.Vec.new _) b.pairs
 
 /-- The runs that a builder has queued, its own first. -/
 def KeyListBuilder.runs (b : KeyListBuilder) : List KeyListBuilder := b.alone :: b.later.val
@@ -176,10 +204,12 @@ theorem append_ok {b l b' : KeyListBuilder} (run : b.append l = ok b') : b'.alon
   rw [two,one]
   simp; rfl
 
-/-- What the proofs assume of the two functions that a finished list goes through. `retain` keeps bytes for the
+/-- What the proofs assume of storage and the final join. A fresh slice has the requested fill byte. `retain` keeps bytes for the
 length of the link, and `join_runs` copies the parts of all runs into two arrays, some of them on other threads. -/
 structure Joins (σ : Type) [Foreign σ] [Calls σ] : Prop where
   keep : ∀ {T : Type} (o : bald_arena_core.StorageOwner (σ := σ)) (x : T), bald_arena_core.StorageOwner.retain o x = ok x
+  fill : ∀ {st n s}, bald_input_storage.LinkStorage.slice (σ := σ) core.marker.CopyU8 st n 64#u8 = ok s →
+    s.val = List.replicate n.val 64#u8
   join : ∀ {K T : Type} {copy : core.marker.Copy K} {f : core.ops.function.Fn T (Std.Usize × Std.Usize × Std.Usize) K} {par}
     {runs : alloc.vec.Vec (alloc.vec.Vec K × alloc.vec.Vec Std.U32 × alloc.vec.Vec (Std.Usize × Std.Usize × Std.U32))} {spell : T} {out},
     join_runs (σ := σ) copy f par runs spell = ok out →
@@ -208,34 +238,102 @@ theorem deref_val {α : Type} (v : alloc.vec.Vec α) : (alloc.vec.Vec.deref v).v
 
 def KeyListBuilder.parts (b : KeyListBuilder) := (b.keys,b.symbols,b.versioned)
 
+set_option linter.unusedSimpArgs false in
+/-- Reusing the prefix changes addresses while preserving every slice. -/
+theorem prefixes_ok {b : KeyListBuilder} (sound : b.Sound) (pairs : b.pairs = true) (i : Std.Usize) :
+    KeyListBuilder.place_loop b.keys b.versioned (alloc.vec.Vec.deref b.bytes) i = ok b.keys := by
+  induction n : b.keys.val.length - i.val using Nat.strongRecOn generalizing i with
+  | _ n ih =>
+    unfold KeyListBuilder.place_loop
+    by_cases h : i.val < b.keys.val.length
+    · have h' : i < alloc.vec.Vec.len b.keys := by scalar_tac
+      have together := sound.prefixes pairs
+      have hw : i.val < b.written.length := together.length_eq ▸ h
+      have hv : i.val < b.versioned.val.length := by simpa [KeyListBuilder.written] using hw
+      obtain ⟨key,rk,ek⟩ := Straight.result (alloc.vec.Vec.index_usize_spec b.keys i h)
+      obtain ⟨⟨a,len,owner⟩,rv,ev⟩ := Straight.result (alloc.vec.Vec.index_usize_spec b.versioned i hv)
+      obtain ⟨⟨_,back⟩,rm,_,back_⟩ := Straight.result (alloc.vec.Vec.index_mut_usize_spec b.keys i h)
+      have ev : (a,len,owner) = b.versioned.val[i.val] := ev
+      have ek : key = b.keys.val[i.val] := ek
+      have fits := sound.inside (a,len,owner) (ev.symm ▸ List.getElem_mem hv)
+      have pref := together.get h hw
+      simp only [List.get_eq_getElem,KeyListBuilder.written,List.getElem_map,← ev] at pref
+      have pref : List.IsPrefix key.val ((b.bytes.val.drop a.val).take len.val) := by rw [ek]; exact pref
+      have small : key.val.length ≤ len.val := pref.length_le.trans (List.length_take_le _ _)
+      have room : a.val + key.val.length ≤ b.bytes.val.length := by dsimp only at fits; omega
+      obtain ⟨z,plus,wrap,z_⟩ := Straight.plusSize a (Slice.len key) (by have := b.bytes.property; scalar_tac)
+      have z_ : z.val = a.val + key.val.length := by simpa using z_
+      have cut : core.slice.index.Slice.index (core.slice.index.SliceIndexRangeUsizeSlice Std.U8)
+          (alloc.vec.Vec.deref b.bytes) ⟨a,z⟩ = ok key := by
+        simp only [core.slice.index.Slice.index,core.slice.index.SliceIndexRangeUsizeSlice.index]
+        rw [ite_eq_left ⟨show a.val ≤ z.val by omega,show z.val ≤ (alloc.vec.Vec.deref b.bytes).val.length by rw [deref_val]; omega⟩]
+        congr 1
+        apply Slice.ext
+        simp [List.slice,deref_val,z_]
+        obtain ⟨tail,is⟩ := pref
+        have take := congrArg (List.take key.val.length) is
+        rw [List.take_take,Nat.min_eq_left small,List.take_left] at take
+        exact take.symm
+      have replace : back key = b.keys := by
+        rw [back_,ek]
+        apply alloc.vec.Vec.ext
+        simp
+        exact List.set_getElem_self h
+      obtain ⟨j,inc,wrapInc,j_⟩ := Straight.plusSize i 1#usize (by have := b.keys.property; scalar_tac)
+      have j_ : j.val = i.val + 1 := j_
+      refine (LoopRounds.more (y := (b.keys,j)) ?_).trans (ih _ (by omega) j rfl)
+      simp only [KeyListBuilder.place_loop.body,ite_eq_left h',alloc.vec.Vec.index_slice_index,
+        alloc.vec.Vec.index_mut_slice_index,rv,rk,rm,Std.bind_ok,uncurry,lift,plus,inc,wrap,wrapInc,cut,replace]
+    · apply LoopRounds.last
+      have stop : ¬ i < alloc.vec.Vec.len b.keys := by scalar_tac
+      simp [KeyListBuilder.place_loop.body,stop]
+
+theorem place_ok (joins : Joins σ) {b : KeyListBuilder} (sound : b.Sound) {storage so}
+    (owner : bald_input_storage.LinkStorage.Insts.CoreOpsDerefDerefStorageOwner.deref (σ := σ) storage = ok so) :
+    b.place (σ := σ) storage = ok (b.parts,alloc.vec.Vec.deref b.bytes) := by
+  unfold KeyListBuilder.place
+  simp only [owner,Std.bind_ok,joins.keep]
+  split
+  · rename_i pairs
+    split
+    · rw [prefixes_ok sound pairs,Std.bind_ok]; rfl
+    · rfl
+  · rfl
+
+
 theorem finish_loop_ok (joins : Joins σ) {runs : alloc.vec.Vec KeyListBuilder} {storage lists bytes}
+    (sound : ∀ r ∈ runs.val, r.Sound)
     (h : KeyListBuilder.finish_loop (σ := σ) runs storage (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) = ok (lists,bytes)) :
     lists.val = runs.val.map KeyListBuilder.parts ∧ bytes.val.map (·.val) = runs.val.map (·.bytes.val) := by
   unfold KeyListBuilder.finish_loop at h
   refine loop_ok (fun x : alloc.vec.into_iter.IntoIter KeyListBuilder × _ × alloc.vec.Vec (Slice Std.U8) =>
       x.2.1.val ++ (alloc.vec.Vec.val x.1).map KeyListBuilder.parts = runs.val.map KeyListBuilder.parts ∧
-        x.2.2.val.map (·.val) ++ (alloc.vec.Vec.val x.1).map (·.bytes.val) = runs.val.map (·.bytes.val))
+        x.2.2.val.map (·.val) ++ (alloc.vec.Vec.val x.1).map (·.bytes.val) = runs.val.map (·.bytes.val) ∧
+        ∀ r ∈ alloc.vec.Vec.val x.1, r.Sound)
     (fun x => (alloc.vec.Vec.val x.1).length)
     (fun u => u.1.val = runs.val.map KeyListBuilder.parts ∧ u.2.val.map (·.val) = runs.val.map (·.bytes.val)) ?_ ?_ _ _
-    ⟨by simp,by simp⟩ h
-  · rintro ⟨it,l,b⟩ y ⟨inv1,inv2⟩ step
+    ⟨by simp,by simp,sound⟩ h
+  · rintro ⟨it,l,b⟩ y ⟨inv1,inv2,good⟩ step
     unfold KeyListBuilder.finish_loop.body at step
     peel step with r next
     obtain ⟨o,rest⟩ := r
     rcases popped next with ⟨rfl,_⟩ | ⟨x,rfl,is⟩
     · cases same step
-    · peel step with l1 one
-      peel step with so owner
-      peel step with v kept
+    · peel step with r put
+      have owns := put
+      unfold KeyListBuilder.place at owns
+      peel owns with so owner
+      rw [is,List.forall_mem_cons] at good
+      obtain rfl := same ((place_ok joins good.1 owner).symm.trans put)
+      peel step with l1 one
       peel step with b1 two
       cases same step
-      rw [joins.keep] at kept
-      obtain rfl := same kept
       dsimp only at inv1 inv2 ⊢
       rw [is] at inv1 inv2
       rw [pushed one,pushed two,is,← inv1,← inv2]
       simp [KeyListBuilder.parts,deref_val]
-  · rintro ⟨it,l,b⟩ y ⟨inv1,inv2⟩ step
+      exact good.2
+  · rintro ⟨it,l,b⟩ y ⟨inv1,inv2,_⟩ step
     unfold KeyListBuilder.finish_loop.body at step
     peel step with r next
     obtain ⟨o,rest⟩ := r
@@ -244,9 +342,9 @@ theorem finish_loop_ok (joins : Joins σ) {runs : alloc.vec.Vec KeyListBuilder} 
       dsimp only at inv1 inv2 ⊢
       rw [is] at inv1 inv2
       exact ⟨by simpa using inv1,by simpa using inv2⟩
-    · peel step with l1 one
-      peel step with so owner
-      peel step with v kept
+    · peel step with r put
+      obtain ⟨⟨k,s,v⟩,data⟩ := r
+      peel step with l1 one
       peel step with b1 two
       cases same step
 
@@ -335,7 +433,7 @@ theorem finish_ok (joins : Joins σ) {b : KeyListBuilder} {par storage} {l : Key
   cases same into
   peel run with lb copied
   obtain ⟨lists,bytes⟩ := lb
-  obtain ⟨isLists,isBytes⟩ := finish_loop_ok joins copied
+  obtain ⟨isLists,isBytes⟩ := finish_loop_ok joins (by rw [isRuns]; exact sound) copied
   peel run with out joined
   cases same run
   obtain ⟨isSymbols,spelled,isKeys,count,spells⟩ := joins.join joined

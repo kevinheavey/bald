@@ -90,6 +90,7 @@ impl<'a> GnuHash<'a> {
     }
 
     /// Indices of the symbols whose GNU hash is `hash`, ascending.
+    #[inline(always)]
     fn candidates(&self, hash: u32) -> Candidates<'a> {
         let start = if self.may_have(hash) { self.buckets[(hash % self.buckets.len() as u32) as usize] } else { 0 };
         Candidates {
@@ -326,6 +327,23 @@ impl<'a> Lookup<'a> {
         weak
     }
 
+    // A covering table rules out a literal '@' in .dynstr. Split at
+    // the first separator even when the version contains another one.
+    #[inline]
+    fn parts(name: &[u8]) -> (&[u8], Option<&[u8]>) {
+        match memchr::memchr(b'@', name) {
+            Some(at) => (&name[..at], Some(&name[at + 1..])),
+            None => (name, None),
+        }
+    }
+
+    /// Prepare a single name for repeated [`Self::find`] calls across libraries.
+    pub fn query(name: &[u8]) -> impl Fn(&Self) -> Option<usize> {
+        let (base, version) = Self::parts(name);
+        let code = bald_elf_hash::gnu_hash(base);
+        move |lookup| lookup.find_parts(base, version, code)
+    }
+
     /// The symbol index `name` resolves to, as `SharedObject::defs` would;
     /// None as well without a covering table (see [`Lookup::hashed`]).
     pub fn find(&self, name: &[u8]) -> Option<usize> {
@@ -335,13 +353,18 @@ impl<'a> Lookup<'a> {
     /// [`Lookup::find`] with `name`'s GNU hash already computed, for a caller
     /// that asks many libraries about one name.
     pub fn find_hashed(&self, name: &[u8], name_hash: u32) -> Option<usize> {
+        let (base, version) = Self::parts(name);
+        let code = if version.is_some() { bald_elf_hash::gnu_hash(base) } else { name_hash };
+        self.find_parts(base, version, code)
+    }
+
+    #[inline]
+    fn find_parts(&self, base: &[u8], version: Option<&[u8]>, code: u32) -> Option<usize> {
         let hash = self.hash?;
-        if let Some(index) = self.default_definition(hash.candidates(name_hash), name) {
-            return Some(index);
-        }
-        let at = memchr::memchr(b'@', name)?;
-        let (base, version) = (&name[..at], &name[at + 1..]);
-        hash.candidates(bald_elf_hash::gnu_hash(base)).find(|&index| {
+        let Some(version) = version else {
+            return self.default_definition(hash.candidates(code), base);
+        };
+        hash.candidates(code).find(|&index| {
             self.named(index, base).is_some_and(|raw| {
                 let ndx = raw & !VERSYM_HIDDEN;
                 ndx > VER_NDX_GLOBAL && self.version_name(ndx) == Some(version)

@@ -1,4 +1,4 @@
-//! Name slots shared by the first read and later passes of a GNU group.
+//! Name slots for GNU archive selection and later group passes.
 use super::{Interest, Names, Par, SharedObject, preparation};
 use bald_input_name::{NameHashKeys, name_bytes_hash, name_confirm};
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView, Roots};
@@ -11,6 +11,36 @@ pub type FixedInputs<'a> = (&'a Roots<'a>, &'a WrapRenames<'a>);
 type Rows = Arc<Vec<Vec<usize>>>;
 
 impl Interest {
+    /// Build the first catalog before the eager inputs record their slots.
+    /// Only a final selection can rule out names for its entire lifetime.
+    pub fn initial<'link, T: ExtractionInput<'link>>(
+        par: &Par,
+        keys: &NameHashKeys,
+        libraries: &[&SharedObject<'link>],
+        weak: bool,
+        (files, fixed): (&[T], Option<FixedInputs<'_>>),
+    ) -> (Self, Vec<Vec<usize>>) {
+        if let Some(inputs) = fixed.filter(|_| !weak) {
+            let mut names = Names::new(0, 0, false);
+            if let Some(rows) = fixed_slots(par, keys, files, inputs, libraries, &mut names) {
+                return (Self { names: Arc::new(names), renames: Default::default(), hits: Arc::default() }, rows);
+            }
+        }
+        Self::new(par, keys, libraries, weak)
+    }
+
+    /// Cache the exact keys used to look up wrapped references.
+    pub fn set_renames(&mut self, keys: &NameHashKeys, renames: &WrapRenames<'_>) {
+        if renames.is_empty() && self.renames.is_empty() {
+            return;
+        }
+        self.renames = renames
+            .iter()
+            .map(|(from, to)| ((name_confirm(keys, from), from.len()), (name_confirm(keys, to), to.len())))
+            .collect();
+        self.hits = Arc::default();
+    }
+
     /// Extend the selection's catalog to every as-needed library, keeping
     /// any existing slots (including those already recorded in file seeds).
     pub fn extend_groups<'link, T: ExtractionInput<'link>>(
@@ -25,26 +55,25 @@ impl Interest {
         self.hits = Arc::default();
         let names = Arc::make_mut(&mut self.names);
         names.track_weak |= weak;
-        let positions = || Arc::new(libraries.iter().map(|&(i, _)| i).collect());
-        let total = libraries.iter().map(|(_, dso)| dso.defs.len()).sum::<usize>();
-        if total >= 4096
-            && let Some(inputs) = fixed
-            && let Some((subset, rows)) = fixed_groups(par, keys, files, inputs, libraries, total)
-        {
-            *names = subset;
-            *indexes = positions();
-            *slots = Arc::new(rows);
+        if indexes.iter().copied().eq(libraries.iter().map(|&(i, _)| i)) {
             return;
         }
-        let largest = libraries.iter().map(|(_, dso)| dso.defs.len()).max().unwrap_or(0);
-        names.resize_for(total, largest);
         let mut old = Arc::unwrap_or_clone(std::mem::take(indexes)).into_iter().peekable();
         let mut old_slots = Arc::unwrap_or_clone(std::mem::take(slots)).into_iter();
-        *indexes = positions();
-        // Hash and enter new libraries' names in parallel.
+        *indexes = Arc::new(libraries.iter().map(|&(i, _)| i).collect());
+        // Earlier file seeds store slot numbers. Keep the existing rows,
+        // even when a new library comes before them in command order.
         let reused: Vec<bool> = libraries.iter().map(|&(library, _)| old.next_if_eq(&library).is_some()).collect();
         let fresh: Vec<_> = libraries.iter().zip(&reused).filter(|pair| !*pair.1).map(|(pair, _)| pair.1).collect();
-        let mut entered = names.insert_all(par, &preparation::hashes(par, keys, &fresh)).into_iter();
+        let mut entered = fixed
+            .and_then(|inputs| fixed_slots(par, keys, files, inputs, &fresh, names))
+            .unwrap_or_else(|| {
+                let total = libraries.iter().map(|(_, dso)| dso.defs.len()).sum::<usize>();
+                let largest = libraries.iter().map(|(_, dso)| dso.defs.len()).max().unwrap_or(0);
+                names.resize_for(total, largest);
+                names.insert_all(par, &preparation::hashes(par, keys, &fresh))
+            })
+            .into_iter();
         *slots = Arc::new(
             reused
                 .iter()
@@ -84,14 +113,18 @@ impl Queries {
 /// an input, a library reference or a root. Include *all* archive members
 /// and libraries, even the ones a particular group pass cannot see.
 /// Script events, plugins and native version aliases can add other names.
-fn fixed_groups<'link, T: ExtractionInput<'link>>(
+fn fixed_slots<'link, T: ExtractionInput<'link>>(
     par: &Par,
     keys: &NameHashKeys,
     files: &[T],
     (roots, renames): FixedInputs<'_>,
-    libraries: &[(usize, &SharedObject<'link>)],
-    total: usize,
-) -> Option<(Names, Vec<Vec<usize>>)> {
+    libraries: &[&SharedObject<'link>],
+    names: &mut Names,
+) -> Option<Vec<Vec<usize>>> {
+    let total = libraries.iter().map(|dso| dso.defs.len()).sum::<usize>();
+    if total < 4096 || names.track_weak {
+        return None;
+    }
     let lto = roots.lto;
     if !roots.definitions.is_empty()
         || lto.count != 0
@@ -140,14 +173,15 @@ fn fixed_groups<'link, T: ExtractionInput<'link>>(
         };
         queries.add(meta.iter().map(|m| m.h))?;
     }
+    // Only modify the existing catalog once all eligibility checks pass.
     // Keep an entry for every key in definition order. All excluded
     // definitions can share one slot since its history stays empty.
     let used = limit - queries.remaining;
-    let mut names = Names::new(used, used, false);
+    names.resize_for(names.slot_count().saturating_add(used), used);
     let idle = names.inactive_slot();
     let mut slots = Vec::with_capacity(libraries.len());
     let matches = |name: &[u8]| queries.possible(name_bytes_hash(name));
-    for (_, dso) in libraries {
+    for dso in libraries {
         let mut assign = |name: &[u8]| names.insert(name_confirm(keys, name), name.len());
         let ids = match dso.defs.key_slice() {
             Some(list) if list.len() >= 8192 => {
@@ -169,5 +203,5 @@ fn fixed_groups<'link, T: ExtractionInput<'link>>(
         };
         slots.push(ids);
     }
-    Some((names, slots))
+    Some(slots)
 }

@@ -1,4 +1,4 @@
-import DriverLaunchReadyMir
+import DriverLaunchReadyConstructors
 import DriverReadyTail
 import CommandDriver
 
@@ -14,23 +14,18 @@ set_option maxRecDepth 6000
 private def erase {α : Type} (_ : α) : Unit := ()
 
 /-- Project the four actual constructors before erasure. Missing
-or non-boolean field 102 cannot produce the paired observation. -/
+or non-boolean field 105 cannot produce the paired observation. -/
 def measured : Option (Leaves Unit × DriverPreFinish.Observe Unit) := do
-  let bit ← Mir.pe[102]?.join
+  let bit ← Mir.pe[105]?.join
   let v : Leaves Unit :=
     ⟨erase (Mir.file,Mir.text,Mir.names),erase Mir.pe,erase Mir.enabled,erase Mir.deferred⟩
   return (v,⟨fun _ => bit,fun _ => Mir.deferred.isEmpty⟩)
-
-theorem constructors :
-    Mir.file = "" ∧ Mir.text = [] ∧ Mir.names = [] ∧ Mir.enabled = true ∧
-    Mir.slot = 102 ∧ Mir.pe[Mir.slot]?.join = some false ∧ Mir.deferred = [] := by
-  decide +kernel
 
 /-- Use the existing GNU interface so the next caller needs no cast. -/
 abbrev obs := DriverPreFinish.Controls.defaults
 
 theorem observation (v : Leaves Unit) : measured = some (v,obs) := by
-  obtain ⟨_,_,_,_,slot,bit,empty⟩ := constructors
+  obtain ⟨_,_,_,_,_,_,slot,bit,empty⟩ := constructors
   rw [slot] at bit
   rw [measured,bit,empty]
   rcases v with ⟨⟨⟩,⟨⟩,⟨⟩,⟨⟩⟩
@@ -40,7 +35,7 @@ theorem observation (v : Leaves Unit) : measured = some (v,obs) := by
 the PE and deferred fields of the final state, supply both bits. -/
 theorem bits {v : Leaves Unit} {o : DriverPreFinish.Observe Unit}
     (h : measured = some (v,o)) : DriverReadyTail.Defaults o v := by
-  obtain ⟨_,_,_,_,slot,bit,empty⟩ := constructors
+  obtain ⟨_,_,_,_,_,_,slot,bit,empty⟩ := constructors
   rw [slot] at bit
   rw [measured,bit,empty] at h
   have same := (Prod.mk.inj (Option.some.inj h)).2
@@ -55,7 +50,6 @@ theorem defaults {s : PS Unit}
     DriverReadyTail.Defaults obs (leaves s) :=
   ⟨stored fresh,observation _,bits (observation _)⟩
 
-#print axioms constructors
 #print axioms observation
 #print axioms bits
 #print axioms defaults

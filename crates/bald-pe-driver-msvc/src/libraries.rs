@@ -4,12 +4,11 @@ use super::{Inputs, Kind, Manifest, classify, is_archive, thin};
 use anyhow::{Context, Result, ensure};
 use bald_c2_inputs::resolver::{Originals, Resolver};
 use bald_coff::CoffObject;
-use bald_coff_archive::{Archive, Member, Members, SymbolIndex};
+use bald_coff_archive::{IndexedLibrary as Library, Member};
 use bald_input_load::{InputContext, mmap_input};
 use bald_par::ParIteratorExt as _;
 use bald_pe_driver_paths::{LibraryMode, LibraryRequests, next_pe_default_library};
 use rayon::iter::{IndexedParallelIterator, ParallelIterator};
-use rustc_hash::{FxHashMap, FxHashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -32,38 +31,9 @@ pub(super) struct Search<'v, 'a> {
     pub kinds: &'v mut Vec<Kind>,
 }
 
-struct Library<'a> {
-    slot: usize,
-    members: Members<'a>,
-    symbols: SymbolIndex<'a>,
-    owners: FxHashMap<&'a [u8], usize>,
-    sent: FxHashSet<u64>,
-}
-
 #[derive(Default)]
 pub(super) struct Index<'a> {
     libraries: Vec<Library<'a>>,
-}
-
-impl<'a> Library<'a> {
-    fn read(par: &bald_par::Par, slot: usize, data: &'a [u8]) -> Result<Self> {
-        let (mut symbols, _, members) = Archive::parse_index(par, data)?;
-        // Keep each member's names together without allocating a vector per
-        // member. The first linker member is normally already in this order.
-        if !symbols.is_sorted_by_key(|s| s.1) {
-            symbols.sort_by_key(|s| s.1);
-        }
-        let mut first = 0;
-        let mut owners = FxHashMap::default();
-        owners.reserve(symbols.len());
-        for (i, &(name, offset)) in symbols.iter().enumerate() {
-            if symbols[first].1 != offset {
-                first = i;
-            }
-            owners.entry(name).or_insert(first);
-        }
-        Ok(Self { slot, members, symbols, owners, sent: FxHashSet::default() })
-    }
 }
 
 fn stage(dir: Option<&Path>, i: usize, data: &[u8], kind: &Kind) -> Result<()> {
@@ -162,6 +132,7 @@ impl Resolver for Search<'_, '_> {
             // then install them in order. Avoid rehashing older CRT indexes
             // every time a transitive default library appears.
             let context = self.context;
+            let machine = self.machine;
             let first = paths.len();
             let batch: Vec<Result<_>> = self
                 .par
@@ -169,6 +140,7 @@ impl Resolver for Search<'_, '_> {
                 .enumerate()
                 .map_par(|par, (i, (path, whole))| {
                     let data = mmap_input(par, context, path)?;
+                    let data = bald_pe_driver_paths::binary::library(Some(machine), data, context);
                     let index =
                         (!*whole && is_archive(data)).then(|| Library::read(par, first + i, data)).transpose()?;
                     Ok((data, index))

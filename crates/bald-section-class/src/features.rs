@@ -156,6 +156,12 @@ impl SectionFeatures {
         (self.0 & STACK_NOTE != 0).then_some(self.0 & STACK_EXEC != 0)
     }
 
+    /// Unknown summaries allow all groups. Only a completed empty mask rules all out.
+    pub fn may_have_identifiers(self) -> bool {
+        let facts = self.name_facts();
+        facts == 0 || facts & NAME_GROUPS != 0
+    }
+
     #[inline]
     pub fn may_have_identifier(self, name: &[u8]) -> bool {
         let facts = self.name_facts();

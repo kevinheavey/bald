@@ -57,8 +57,8 @@ fn key(flags: u8, version: [u16; 4], payload: &[u8], server: bool, edit: &str) -
 }
 
 #[test]
-fn full_debug_and_external_type_servers_do_not_offer_a_replay_key() {
-    for (flags, server) in [(0, false), (32, false), (2, false), (64, false), (34, true)] {
+fn ordinary_full_links_and_unknown_type_servers_do_not_offer_a_replay_key() {
+    for (flags, server) in [(0, false), (32, false), (2, true), (64, false), (34, true)] {
         assert!(key(flags, VERSION, b"xxabc", server, "").is_empty());
     }
 }
@@ -118,6 +118,16 @@ fn profile_use_tracks_mode_database_and_ir_but_training_never_replays() {
     assert!(profile("profile:fapp.pgd").is_empty());
     assert!(key(32, VERSION, b"xxabc", true, "profile:oapp.pgd").is_empty());
     for flags in [0, 64] {
-        assert!(key(flags, VERSION, b"xxabc", false, "profile:oapp.pgd").is_empty());
+        let debug = key(flags, VERSION, b"xxabc", false, "profile:oapp.pgd");
+        assert_eq!(debug.len(), 17);
+        assert_ne!(debug, initial);
     }
+}
+
+#[test]
+fn incremental_debug_and_release_selections_do_not_alias() {
+    let debug = key(2, VERSION, b"xxabc", false, "");
+    assert_eq!(debug.len(), 17);
+    assert_ne!(debug, key(34, VERSION, b"xxabc", false, ""));
+    assert_ne!(debug, key(2, VERSION, b"xxabd", false, ""));
 }

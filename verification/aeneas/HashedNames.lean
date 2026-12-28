@@ -533,9 +533,9 @@ theorem name_exact (l : Lookup) (n : Std.U16) : ∃ o, l.version_name n = ok o �
   | some o => exact ⟨o,by simp [core.option.OptionOption.flatten],by cases o <;> rfl⟩
 
 private theorem version_test (l : Lookup) (base version : Slice Std.U8) (x : Std.Usize) :
-    Lookup.find_hashed.closure.Insts.CoreOpsFunctionFnMutTupleShared6UsizeBool.call_mut (l,base,version) x =
+    Lookup.find_parts.closure.Insts.CoreOpsFunctionFnMutTupleShared7UsizeBool.call_mut (l,base,version) x =
       ok (versioned l base.val version.val x.val,(l,base,version)) := by
-  unfold Lookup.find_hashed.closure.Insts.CoreOpsFunctionFnMutTupleShared6UsizeBool.call_mut versioned
+  unfold Lookup.find_parts.closure.Insts.CoreOpsFunctionFnMutTupleShared7UsizeBool.call_mut versioned
   refine (Straight.pass (named_exact l x base) _).trans ?_
   cases entry l base.val x.val with
   | none => exact Straight.pass (x := false) rfl _
@@ -558,9 +558,9 @@ private theorem version_test (l : Lookup) (base version : Slice Std.U8) (x : Std
         by_cases h : y.val = version.val <;> simp [h,same]
     have above : (raw &&& ~~~ 32768#u16) > 1#u16 ↔ 1 < raw.val % 2^15 := by
       rw [← index]; exact Iff.rfl
-    have test : Lookup.find_hashed.closure.closure.Insts.CoreOpsFunctionFnOnceTupleU16Bool.call_once (l,version) raw =
+    have test : Lookup.find_parts.closure.closure.Insts.CoreOpsFunctionFnOnceTupleU16Bool.call_once (l,version) raw =
         ok (decide (1 < raw.val % 2^15 ∧ called l (raw.val % 2^15) = some version.val)) := by
-      unfold Lookup.find_hashed.closure.closure.Insts.CoreOpsFunctionFnOnceTupleU16Bool.call_once
+      unfold Lookup.find_parts.closure.closure.Insts.CoreOpsFunctionFnOnceTupleU16Bool.call_once
       simp only [bald_elf_types.VERSYM_HIDDEN,bald_elf_types.VER_NDX_GLOBAL,lift,bind_ok]
       show (if raw &&& ~~~ 32768#u16 > 1#u16 then _ else _) = _
       by_cases big : 1 < raw.val % 2^15
@@ -568,53 +568,88 @@ private theorem version_test (l : Lookup) (base version : Slice Std.U8) (x : Std
       · rw [ite_eq_right (fun h => big (above.mp h)),decide_eq_false (fun h => big h.1)]
     exact Straight.pass test _
 
+private theorem no_literal {l : Lookup} (none_ : 64#u8 ∉ l.strtab.val) {text : List Std.U8}
+    (at_ : 64#u8 ∈ text) (xs : List Nat) : choice l text xs = none := by
+  have empty (i : Nat) : entry l text i = none := by
+    unfold entry
+    cases l.syms.val[i]? with
+    | none => rfl
+    | some s =>
+      dsimp only
+      refine ite_eq_right ?_
+      intro h
+      have lit : 64#u8 ∈ (l.strtab.val.drop s.st_name.val).take (text.length + 1) := by
+        rw [h.2.1]
+        exact List.mem_append_left _ at_
+      exact none_ (List.mem_of_mem_drop (List.mem_of_mem_take lit))
+  simp [choice,default,empty]
+
+/-- Search exactly one bucket. A separator selects the base-name bucket and
+the specified version, including a non-default definition. -/
+noncomputable def by_parts (l : Lookup) (offers : List Std.U8 → List Nat) (text : List Std.U8) : Option Nat :=
+  match text.findIdx? (· == 64#u8) with
+  | none => choice l text (offers text)
+  | some at_ => (offers (text.take at_)).find? (versioned l (text.take at_) (text.drop (at_+1)))
+
+theorem parts_resolve (l : Lookup) (none_ : 64#u8 ∉ l.strtab.val) (offers : List Std.U8 → List Nat)
+    (text : List Std.U8) : by_parts l offers text = resolve l offers text := by
+  unfold by_parts resolve
+  cases h : text.findIdx? (· == 64#u8) with
+  | none => simp
+  | some a =>
+    obtain ⟨inside,here,_⟩ := List.findIdx?_eq_some_iff_getElem.mp h
+    have here : text[a] = 64#u8 := by simpa using here
+    have literal : 64#u8 ∈ text := here ▸ List.getElem_mem inside
+    rw [no_literal none_ literal]
+    rfl
+
 set_option linter.unusedSimpArgs false in
-/-- A lookup by hash looks at the table's symbols only. -/
+/-- Each lookup searches the chain for the base name, regardless of table contents. -/
 theorem find_exact (l : Lookup) (g : GnuHash) (has : l.hash = some g) (t : Table g) (hash : List Std.U8 → Std.U32)
     (hashes : ∀ s, bald_elf_hash.gnu_hash s = ok (hash s.val)) (text : Slice Std.U8) :
-    ∃ r, l.find_hashed text (hash text.val) = ok r ∧ r.map UScalar.val = resolve l (fun s => found g (hash s)) text.val := by
-  obtain ⟨c,xs,start,yields,are⟩ := found_exact g t (hash text.val)
-  obtain ⟨r,run,isR⟩ := choice_exact _ c xs yields l text
-  unfold Lookup.find_hashed resolve
-  rw [has]
-  simp only [core.option.Try.branch,bind_ok,start,run,← are,← isR]
-  cases r with
-  | some y => exact ⟨some y,rfl,rfl⟩
+    ∃ r, l.find_hashed text (hash text.val) = ok r ∧ r.map UScalar.val = by_parts l (fun s => found g (hash s)) text.val := by
+  unfold Lookup.find_hashed Lookup.parts by_parts
+  simp only [memchr_1.memchr.memchr,bind_ok]
+  cases where_ : text.val.findIdx? (· == 64#u8) with
   | none =>
-    simp only [Option.map_none,Option.none_or,memchr_1.memchr.memchr]
-    cases where_ : text.val.findIdx? (· == 64#u8) with
-    | none =>
-      have past : ¬ text.val.findIdx (· == 64#u8) < text.val.length := by
-        rw [List.findIdx?_eq_none_iff_findIdx_eq.mp where_]; exact Nat.lt_irrefl _
-      exact ⟨none,by simp [past,core.option.FromResidual.from_residual],rfl⟩
-    | some at_ =>
-      obtain ⟨inside,is⟩ := List.findIdx?_eq_some_iff_findIdx_eq.mp where_
-      have here : text.val.findIdx (· == 64#u8) < text.val.length := by rw [is]; exact inside
-      have cap : text.val.length ≤ Std.Usize.max := by scalar_tac
-      rw [dite_eq_left here]
-      generalize e : Usize.ofNatCore (text.val.findIdx (· == 64#u8)) _ = k
-      have isK : k.val = at_ := by rw [← e,← is]; rfl
-      obtain ⟨n,add1,add2,isN⟩ := Straight.plusSize k 1#usize (by rw [isK]; exact Nat.le_trans inside cap)
-      have isN : n.val = at_ + 1 := by rw [isN,isK]; rfl
-      obtain ⟨base,cut1,isBase⟩ : ∃ base, core.slice.index.Slice.index (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8) text ⟨k⟩ = ok base ∧
-          base.val = text.val.take at_ := by
-        refine ⟨_,by simp only [core.slice.index.Slice.index,core.slice.index.SliceIndexRangeToUsizeSlice.index]; exact ite_eq_left (by
-          show k.val ≤ text.val.length; omega),?_⟩
-        simp [List.slice,isK]
-      obtain ⟨version,cut2,isVersion⟩ : ∃ version, core.slice.index.Slice.index (core.slice.index.SliceIndexRangeFromUsizeSlice Std.U8) text ⟨n⟩ = ok version ∧
-          version.val = text.val.drop (at_+1) := by
-        refine ⟨_,by simp only [core.slice.index.Slice.index,core.slice.index.SliceIndexRangeFromUsizeSlice.index]; exact ite_eq_left (by
-          show n.val ≤ text.val.length; omega),?_⟩
-        simp [isN]
-      obtain ⟨c1,ys,start1,yields1,are1⟩ := found_exact g t (hash (text.val.take at_))
-      obtain ⟨j,look,_⟩ := yields1.find Lookup.find_hashed.closure.Insts.CoreOpsFunctionFnMutTupleShared6UsizeBool (l,base,version)
-        (fun x => versioned l base.val version.val x.val) (fun x _ => version_test l base version x)
-      refine ⟨ys.find? fun x => versioned l base.val version.val x.val,?_,?_⟩
-      · simp only [bind_ok,cut1,add1,add2,lift,cut2,hashes,isBase,start1]
-        rw [isBase] at look
-        rw [look]; simp
-      · dsimp only
-        rw [← are1,List.find?_map,isBase,isVersion]; rfl
+    have past : ¬ text.val.findIdx (· == 64#u8) < text.val.length := by
+      rw [List.findIdx?_eq_none_iff_findIdx_eq.mp where_]; exact Nat.lt_irrefl _
+    obtain ⟨c,xs,start,yields,are⟩ := found_exact g t (hash text.val)
+    obtain ⟨r,run,isR⟩ := choice_exact _ c xs yields l text
+    refine ⟨r,?_,by rw [← are]; exact isR⟩
+    simp [past,core.option.Option.is_some,Lookup.find_parts,has,core.option.Try.branch,start,run]
+  | some at_ =>
+    obtain ⟨inside,is⟩ := List.findIdx?_eq_some_iff_findIdx_eq.mp where_
+    have here : text.val.findIdx (· == 64#u8) < text.val.length := by rw [is]; exact inside
+    have cap : text.val.length ≤ Std.Usize.max := by scalar_tac
+    rw [dite_eq_left here]
+    generalize e : Usize.ofNatCore (text.val.findIdx (· == 64#u8)) _ = k
+    have isK : k.val = at_ := by rw [← e,← is]; rfl
+    obtain ⟨n,add1,add2,isN⟩ := Straight.plusSize k 1#usize (by rw [isK]; exact Nat.le_trans inside cap)
+    have isN : n.val = at_ + 1 := by rw [isN,isK]; rfl
+    obtain ⟨base,cut1,isBase⟩ : ∃ base, core.slice.index.Slice.index (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8) text ⟨k⟩ = ok base ∧
+        base.val = text.val.take at_ := by
+      refine ⟨_,by simp only [core.slice.index.Slice.index,core.slice.index.SliceIndexRangeToUsizeSlice.index]; exact ite_eq_left (by
+        show k.val ≤ text.val.length; omega),?_⟩
+      simp [List.slice,isK]
+    obtain ⟨version,cut2,isVersion⟩ : ∃ version, core.slice.index.Slice.index (core.slice.index.SliceIndexRangeFromUsizeSlice Std.U8) text ⟨n⟩ = ok version ∧
+        version.val = text.val.drop (at_+1) := by
+      refine ⟨_,by simp only [core.slice.index.Slice.index,core.slice.index.SliceIndexRangeFromUsizeSlice.index]; exact ite_eq_left (by
+        show n.val ≤ text.val.length; omega),?_⟩
+      simp [isN]
+    obtain ⟨c1,ys,start1,yields1,are1⟩ := found_exact g t (hash (text.val.take at_))
+    obtain ⟨j,look,_⟩ := yields1.find Lookup.find_parts.closure.Insts.CoreOpsFunctionFnMutTupleShared7UsizeBool (l,base,version)
+      (fun x => versioned l base.val version.val x.val) (fun x _ => version_test l base version x)
+    refine ⟨ys.find? fun x => versioned l base.val version.val x.val,?_,?_⟩
+    · simp only [bind_ok,cut1,add1,add2,lift,cut2]
+      change (do let code ← bald_elf_hash.gnu_hash base
+                 l.find_parts base (some version) code) = _
+      refine (Straight.pass (hashes base) _).trans ?_
+      simp only [isBase,bind_ok,Lookup.find_parts,has,core.option.Try.branch,start1]
+      rw [isBase] at look
+      rw [look]; simp
+    · dsimp only
+      rw [← are1,List.find?_map,isBase,isVersion]; rfl
 
 private theorem filter_all (xs : List Nat) (n : Nat) (p : Nat → Bool) (sorted : xs.Pairwise (· < ·))
     (all : ∀ i, p i = true → i ∈ xs ∧ i < n) : xs.filter p = (List.range n).filter p := by

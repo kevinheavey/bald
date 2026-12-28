@@ -246,17 +246,7 @@ pub fn exported_symbols(prepared: &Prepared<'_>, symbols: &Symbols<'_>, gnu: boo
                     // its thunk.
                     prepared.outsecs[definition.out.index()].chars & (IMAGE_SCN_CNT_CODE | IMAGE_SCN_MEM_EXECUTE) == 0
                 });
-            ExportSymbol {
-                name: request.name.clone(),
-                target: Some(request.export_target()),
-                ordinal: request.ordinal,
-                explicit_ordinal: request.explicit_ordinal,
-                is_data: request.data || inferred_data,
-                noname: request.noname,
-                private: request.private,
-                is_constant: request.constant,
-                renames: request.renames.clone(),
-            }
+            request.clone().into_symbol_with_inferred_data(inferred_data)
         })
         .collect()
 }

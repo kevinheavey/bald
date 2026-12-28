@@ -1962,6 +1962,24 @@ The GNU PC32 proofs cover [serial items](../verification/aeneas/DriverPcItems.le
 
 [DriverPcLast.onMarked](../verification/aeneas/DriverPcLast.lean) joins the PC32 metadata exit to the returned bin and layout. The witness retains both tables and all six placements. Stable and nightly observations are related by source role under the normal-call assumptions.
 
+[DriverPcSerial.produce](../verification/aeneas/DriverPcSerial.lean) follows the two-mask GNU PC32 dispatch from classified feeds to the marked return at `bb607`. It passes the actual borrowed rows through merge, COMMON and metadata, under the stage assumptions.
+
+[DriverRefusalReturns.reported](../verification/aeneas/DriverRefusalReturns.lean) derives the GNU missing-pair diagnostic error from finite candidate walks and reads. It discharges `Job.Returns` for the specified single-global path under the existing pair and access contracts.
+
+[DriverBoundPair](../verification/aeneas/DriverBoundPair.lean) The two live PC32 definitions use the same joined GNU reads. [DriverDiagnosedBinder](../verification/aeneas/DriverDiagnosedBinder.lean) The reached binder hands its resolution to live diagnosis and the slot stage. [DriverIndexedClash](../verification/aeneas/DriverIndexedClash.lean) The indexed duplicate proof keeps one driver invocation through the reporter.
+
+[DriverWriterAbsent](../verification/aeneas/DriverWriterAbsent.lean) connects the three absent guards to the short writer path for the GNU PC32 pair. [DriverIntakeJoin](../verification/aeneas/DriverIntakeJoin.lean) joins the member, implicit-input and refusal paths at the same call.
+
+[DriverCommonBridgeDiagnosis](../verification/aeneas/DriverCommonBridgeDiagnosis.lean) traces the PC pair’s COMMON bit through diagnosis and restoration. [DriverProviderPair](../verification/aeneas/DriverProviderPair.lean) identifies the strong provider at the PC32 use under the reader and walk contracts. [DriverPostDispatch](../verification/aeneas/DriverPostDispatch.lean) connects serial dispatch to the edit path when replay is absent.
+
+[DriverEarlyClassify](../verification/aeneas/DriverEarlyClassify.lean) proves the early return for the two direct refusal traces. [DriverScanJoin](../verification/aeneas/DriverScanJoin.lean) connects the placed GNU files to the parsed caller and PC32 flags.
+
+[DriverColdIntake](../verification/aeneas/DriverColdIntake.lean) connects a cold setup with live intake for the GNU pair with `-s`. [DriverPcToPlaced](../verification/aeneas/DriverPcToPlaced.lean) carries the returned bin through ordinary assignment to the placed word and checks the two strip requests.
+
+[DriverRefusalWork](../verification/aeneas/DriverRefusalWork.lean) derives the refusal work vector from gathered IDs and settlement for the selected pair. [DriverRefusalWorkBounds](../verification/aeneas/DriverRefusalWorkBounds.lean) checks why the saved cursor must use the length after taking bounds.
+
+[DriverRefusalTables](../verification/aeneas/DriverRefusalTables.lean) follows the guarded diagnostic read on the GNU pair. Its refusal proof avoids assuming that structural headers call section disposition. Allocation length, callback semantics and the selected job remain premises.
+
 [DriverFreshZeros.staticReplay](../verification/DriverFreshZeros.lean) starts from an empty file with successful
 extension and mapping. After any zero touches finish, bounded disjoint writers see zeros at their targets.
 Unwritten gaps in the requested prefix remain zero before identification. The [cases](../verification/DriverFreshZerosExamples.lean)

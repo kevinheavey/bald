@@ -20,8 +20,7 @@ pub struct Unit {
     pub input: u32,
     pub offset: u32,
     pub size: u32,
-    // C2 retains an opaque per-unit token. The units vector can grow
-    // while adding default libraries, so its elements cannot be tokens.
+    // Box the opaque token since the units vector can grow.
     pub token: Option<Box<[u32; 3]>>,
     pub defines: Vec<Name>,
     pub largest: Vec<Name>,
@@ -303,20 +302,19 @@ impl Graph {
             } else {
                 name.clone()
             };
+            if inputs.machine == 0xa641
+                && let Some(ec) = bald_pe_arm64ec_names::mangled(&name)
+            {
+                g.reference(Name::from(ec), true, true);
+            }
             g.reference(name, true, true);
         }
-        for entry in [
-            "main",
-            "wmain",
-            "WinMain",
-            "wWinMain",
-            "DllMain",
-            "_main",
-            "_wmain",
-            "_WinMain@16",
-            "_wWinMain@16",
-            "_DllMain@12",
-        ] {
+        let plain = ["main", "wmain", "WinMain", "wWinMain", "DllMain"];
+        let x86 = ["_main", "_wmain", "_WinMain@16", "_wWinMain@16", "_DllMain@12"];
+        for entry in plain.into_iter().chain(x86) {
+            if inputs.machine == 0xa641 {
+                g.external.insert(Name::from(format!("#{entry}").as_bytes()));
+            }
             g.external.insert(Name::from(entry.as_bytes()));
         }
         g.extend(&inputs.units);

@@ -131,21 +131,20 @@ impl Trailer {
 #[derive(Default)]
 pub struct Candidate {
     pub selected: Option<[u8; 16]>,
-    verified: Option<([u8; 16], Vec<u8>)>,
+    verified: Option<([u8; 16], Vec<u8>, bool)>,
 }
 
 impl Candidate {
-    pub fn offer(&mut self, pair: Trailer, object: Vec<u8>) {
-        self.verified = Some((pair.selection(), object));
+    pub fn offer(&mut self, pair: Trailer, object: Vec<u8>, staged: bool) {
+        self.verified = Some((pair.selection(), object, staged));
     }
 
-    // Only a companion that selected the current inputs can claim reuse.
     pub fn unchanged(&mut self, dir: &Path, key: &[u8]) -> Result<Vec<u8>> {
         ensure!(self.selected.is_none(), "duplicate MSVC LTCG selection fingerprint");
         let key = key.try_into().context("invalid MSVC LTCG selection fingerprint")?;
         self.selected = Some(key);
-        // A compiler version mismatch removes the staged files.
-        let hit = self.verified.as_ref().is_some_and(|(old, _)| *old == key) && dir.join("previous.iobj").is_file();
+        let usable = |staged: bool| !staged || dir.join("previous.iobj").is_file();
+        let hit = self.verified.as_ref().is_some_and(|(old, _, staged)| *old == key && usable(*staged));
         if !hit {
             self.verified = None;
         }
@@ -153,7 +152,7 @@ impl Candidate {
     }
 
     pub fn replay(&mut self) -> Option<Vec<u8>> {
-        let (_, object) = self.verified.take()?;
+        let (_, object, _) = self.verified.take()?;
         self.selected?;
         Some(object)
     }

@@ -110,22 +110,33 @@ impl<'link> Others<'link> for Rest<'_, 'link> {
             // references, as GNU ld's default script PROVIDEs them (gold PR
             // 20963).
             let referenced = facts.standard_symbols && !shared;
-            // Most library names cannot match any standard symbol.
             let lengths = if referenced {
                 bald_resolve_types::STANDARD_LINKER_SYMBOLS
                     .iter()
-                    .fold(0u64, |mask, s| mask | 1u64.wrapping_shl(s.len() as u32))
+                    .fold(0u64, |mask, s| mask | (1u64 << s.len().min(63)))
             } else {
                 0
             };
             let is_standard = |name: &[u8]| {
-                lengths & 1u64.wrapping_shl(name.len() as u32) != 0
+                lengths & (1u64 << name.len().min(63)) != 0
                     && bald_resolve_types::STANDARD_LINKER_SYMBOLS.contains(&name)
             };
-            let dso_names: Vec<&[u8]> = bald_dynamic::export_candidates_where(par, (dsos, needed), |name| {
-                (name.starts_with(b"__st") && bald_resolve_types::start_stop_target(name).is_some())
-                    || is_standard(name)
-            });
+            // A library's __start_ / __stop_ names need a matching input
+            // section. Unknown section summaries keep the full search.
+            let markers = !(dsos.is_empty() && needed.is_empty())
+                && files.iter().any(|file| file.section_features.may_have_identifiers());
+            let dso_names: Vec<&[u8]> = if markers {
+                bald_dynamic::export_bounds_where(par, (dsos, needed), |name| {
+                    (name.starts_with(b"__st") && bald_resolve_types::start_stop_target(name).is_some())
+                        || is_standard(name)
+                })
+            } else if referenced || dsos.iter().chain(needed).any(|dso| !dso.defs.in_symbol_order()) {
+                // Preserve the eager map walk for non-exact libraries even
+                // when the script doesn't provide any standard symbols.
+                bald_dynamic::export_bounds_where(par, (dsos, needed), is_standard)
+            } else {
+                Vec::new()
+            };
             let mut referenced_standard: Vec<&[u8]> = Vec::new();
             for &name in dso_names.iter().filter(|name| is_standard(name)) {
                 if !referenced_standard.contains(&name) {

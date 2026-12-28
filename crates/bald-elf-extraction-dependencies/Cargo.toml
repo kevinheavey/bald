@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 bald-dynamic.workspace = true
+bald-input-name.workspace = true
 bald-input-types.workspace = true
 bald-layout-dyn-common.workspace = true
 bald-par.workspace = true

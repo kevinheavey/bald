@@ -72,7 +72,7 @@ theorem single {α : Type} {p : α → Bool} {xs : List α} {x y : α} (one : xs
     rw [next,List.filter_cons,ite_eq_right (by simp [no]),List.filter_nil,List.append_nil]
 
 /-- A library with one symbol table and one dynamic section is read from these two, whatever their order. -/
-theorem tables_ok (host : Host σ) (joins : Joins σ) (concats : Concats σ) (syms : Casts σ bald_elf_abi.Sym.Insts.BytemuckPodPod 24 SymOf)
+theorem tables_ok (host : Host σ) (joins : Joins σ) (syms : Casts σ bald_elf_abi.Sym.Insts.BytemuckPodPod 24 SymOf)
     (dyns : Casts σ bald_elf_abi.Dyn.Insts.BytemuckPodPod 16 DynOf) {content} (allocates : Allocates σ content)
     {r : FileTables (σ := σ)} (small : r.library.data.val.length < 24 * 2^32) {hs : Slice Shdr} {g h : Shdr}
     (one : hs.val.filter (fun s => s.sh_type.val = 11) = [h]) (two : hs.val.filter (fun s => s.sh_type.val = 6) = [g])
@@ -137,7 +137,7 @@ theorem tables_ok (host : Host σ) (joins : Joins σ) (concats : Concats σ) (sy
           cases same read
           obtain ⟨before,rfl,now⟩ := yes11 (decide_eq_true k)
           have same6 := no6 (decide_eq_false (by omega))
-          obtain ⟨t,s_,found,asks_⟩ := read_symbols_ok host joins concats syms allocates small reads
+          obtain ⟨t,s_,found,asks_⟩ := read_symbols_ok host joins syms allocates small reads
           refine ⟨.inr ⟨now,t,s_,found,fun gnu => ?_⟩,?_⟩
           · obtain ⟨asks,more,all⟩ := asks_ gnu
             rcases a with ⟨_,a⟩ | ⟨a,_⟩

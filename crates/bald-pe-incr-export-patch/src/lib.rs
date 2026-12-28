@@ -8,7 +8,7 @@
 
 use bald_coff::CoffObject;
 use bald_coff_types::{IMAGE_SCN_CNT_CODE, IMAGE_SCN_MEM_EXECUTE, IMAGE_SYM_CLASS_EXTERNAL};
-use bald_pe_export_request::{AssignedExport, ExportRequest, parse_export};
+use bald_pe_export_request::{ExportRequest, parse_export};
 use bald_pe_incr_image::image::Image;
 use bald_pe_incr_model::{ObjectOrigin, Resolved};
 use bald_pe_incr_state::state::{State, name_key};
@@ -154,13 +154,13 @@ pub fn rewrite(
     }
     let mut rvas: FxHashMap<BString, u64> = FxHashMap::default();
     let mut symbols = Vec::with_capacity(plan.requests.len());
-    for request in &plan.requests {
+    for request in plan.requests {
         let mut data = false;
         if !request.is_forwarder() {
             let key = name_key(request.target_name());
             rvas.insert(request.target_name().clone(), target_rva(state, key, Some(&mut data))?);
         }
-        symbols.push(symbol(request, data));
+        symbols.push(request.into_symbol_with_inferred_data(data));
     }
     let mut updated = None;
     let mut cells = Vec::new();
@@ -172,10 +172,11 @@ pub fn rewrite(
             let bytes =
                 bald_pe_export::write(edata, rva, &rvas).map_err(|error| format!("the new exports: {error}"))?;
             image.write(file, &bytes)?;
-            for request in plan.requests.iter().filter(|request| !request.is_forwarder()) {
-                let at = edata.cell_offset(request.ordinal).ok_or("an export has no address cell")?;
+            for symbol in &symbols {
+                let Some(target) = symbol.local_symbol() else { continue };
+                let at = edata.cell_offset(symbol.ordinal).ok_or("an export has no address cell")?;
                 let cell = u32::try_from(rva + at).map_err(|_| "an export cell is past 4 GiB")?;
-                cells.push((name_key(request.target_name()), cell));
+                cells.push((name_key(target), cell));
             }
             (u32::try_from(rva).map_err(|_| "the export table is past 4 GiB")?, edata.size as u32)
         }
@@ -218,20 +219,6 @@ fn write_cell(state: &State, image: &mut Image<'_>, cell: u32, rva: u64) -> Resu
     let at = state.file_offset(u64::from(cell), 4).ok_or("an export cell is outside the image")?;
     let rva = u32::try_from(rva).map_err(|_| "an export's RVA is past 4 GiB")?;
     Ok(image.write(at, &rva.to_le_bytes())?)
-}
-
-fn symbol(request: &AssignedExport, inferred_data: bool) -> ExportSymbol {
-    ExportSymbol {
-        name: request.name.clone(),
-        target: Some(request.export_target()),
-        ordinal: request.ordinal,
-        explicit_ordinal: request.explicit_ordinal,
-        is_data: request.data || inferred_data,
-        noname: request.noname,
-        private: request.private,
-        is_constant: request.constant,
-        renames: request.renames.clone(),
-    }
 }
 
 /// Room for the table in `.rdata`'s reserve: (RVA, file offset, updated

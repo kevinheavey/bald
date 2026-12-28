@@ -8,7 +8,7 @@ use bald_resolve_demand_state::PluginRescan;
 use bald_resolve_demand_state::candidates::{Candidates, Referrers};
 use bald_resolve_demand_state::definers::{self, Settled, lookahead};
 use bald_resolve_extract_demand_interest::groups::FixedInputs;
-use bald_resolve_extract_demand_interest::{History, Interest};
+use bald_resolve_extract_demand_interest::{History, Interest, candidates};
 use bald_resolve_extract_types::demand::{DemandSlot, Hit, every_library, group_limit, library_at, settled_shared};
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
 use bald_resolve_lazy_table::LazyTable;
@@ -185,11 +185,7 @@ impl DemandScan {
             let (interest, slots) = Interest::new(par, keys, &[], true);
             Self::empty(interest, Arc::new(slots), Arc::new(Vec::new()), 0)
         });
-        scan.interest.renames = renames
-            .iter()
-            .map(|(from, to)| ((name_confirm(keys, from), from.len()), (name_confirm(keys, to), to.len())))
-            .collect();
-        scan.interest.hits = Arc::default();
+        scan.interest.set_renames(keys, renames);
     }
     pub fn omit_ir_reference(&mut self, keys: &NameHashKeys, name: &[u8]) {
         if let Some(slot) = self.interest.slot(keys, name) {
@@ -252,8 +248,12 @@ impl DemandScan {
         let demand = Demand::new(keys, files, live, &None, false);
         let libraries: Vec<_> =
             demand.shared.iter().filter_map(|&i| demand.dso(i).filter(|d| d.as_needed).map(|dso| (i, dso))).collect();
-        let fixed = fixed.filter(|_| cache.is_none() && !demand.track_weak);
         let scan = cache.get_or_insert_with(|| Self::new(par, &demand, Vec::new(), &[], FxHashMap::default(), None));
+        let fixed = fixed.filter(|(roots, _)| {
+            scan.plugin_rescan.is_none()
+                && scan.interest.renames.is_empty()
+                && (scan.requested.is_empty() || scan.requested.as_ref() == roots.requested())
+        });
         scan.interest.extend_groups(
             par,
             keys,
@@ -469,35 +469,37 @@ impl DemandScan {
     }
     pub fn for_candidates<'link, T: ExtractionInput<'link>>(
         par: &bald_par::Par,
-        name_hash_keys: &NameHashKeys,
+        keys: &NameHashKeys,
         files: &[T],
         lazy: &LazyTable,
         renames: &bald_resolve_types::WrapRenames<'_>,
+        plugin_libraries: bool,
+        queries: (&[bald_resolve_extract_types::expressions::Provide], &[bald_script_name::Name]),
+    ) -> Option<Self> {
+        Self::for_selection(par, keys, files, lazy, (renames, None), plugin_libraries, queries)
+    }
+    /// Supply roots only for a final selection with a fixed set of possible demands.
+    pub fn for_selection<'link, T: ExtractionInput<'link>>(
+        par: &bald_par::Par,
+        keys: &NameHashKeys,
+        files: &[T],
+        lazy: &LazyTable,
+        (renames, roots): (&bald_resolve_types::WrapRenames<'_>, Option<&bald_resolve_extract_types::Roots<'_>>),
         plugin_libraries: bool,
         (values, requested): (&[bald_resolve_extract_types::expressions::Provide], &[bald_script_name::Name]),
     ) -> Option<Self> {
         if lazy.order().is_lld() {
             return None;
         }
-        let (libraries, dsos, track_weak) = bald_resolve_extract_demand_interest::candidates(
-            name_hash_keys,
-            files,
-            lazy,
-            plugin_libraries,
-            (values, requested),
-        );
+        let (libraries, dsos, track_weak) = candidates(keys, files, lazy, plugin_libraries, (values, requested));
         let limit = match libraries.last() {
             Some(&last) => group_limit(files, last),
             None if plugin_libraries => 0,
             None => return None,
         };
-        let (mut interest, slots) = Interest::new(par, name_hash_keys, &dsos, track_weak);
-        interest.renames = renames
-            .iter()
-            .map(|(from, to)| {
-                ((name_confirm(name_hash_keys, from), from.len()), (name_confirm(name_hash_keys, to), to.len()))
-            })
-            .collect();
+        let fixed = roots.filter(|r| requested == r.requested() && values.is_empty()).map(|r| (r, renames));
+        let (mut interest, slots) = Interest::initial(par, keys, &dsos, track_weak, (files, fixed));
+        interest.set_renames(keys, renames);
         let mut scan = Self::empty(interest, Arc::new(slots), Arc::new(libraries), limit);
         scan.requested = requested.into();
         Some(scan)

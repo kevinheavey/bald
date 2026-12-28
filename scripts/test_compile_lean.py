@@ -93,6 +93,7 @@ class CompileLean(unittest.TestCase):
         for path in files:
             path.write_bytes(path.suffix.encode())
             os.utime(path, (1, 1))
+        Path("modules/key.sha256").write_bytes(cache.digest("key", files))
         copy = lean.shutil.copyfile
 
         def evict_after_copy(source, output):
@@ -162,6 +163,56 @@ class CompileLean(unittest.TestCase):
         self.assertEqual({p.name: p.read_bytes() for p in Path("3").iterdir()}, expected)
         for directory in ("modules", "objects"):
             self.assertEqual(Path(directory + ".added").read_text(), "4\n")
+
+    def test_only_restores_bypass_memory_probes(self):
+        self.build(False)
+        with patch.object(lean, "memory_budget", return_value=1) as budget:
+            self.assertEqual(self.build(False), [])
+            budget.assert_not_called()
+            for path in Path("modules").glob("*.olean"):
+                path.write_bytes(b"broken")
+            active = Lock()
+
+            def compile_one(*args):
+                self.assertTrue(budget.called)
+                self.assertTrue(active.acquire(blocking=False))
+                try:
+                    compile_module(*args)
+                finally:
+                    active.release()
+
+            compile_module = lean.compile_module
+            with patch.object(lean, "compile_module", compile_one):
+                self.assertEqual(len(self.build(False)), 4)
+
+    def test_same_size_corruption_and_missing_manifest(self):
+        self.build()
+        for suffix in ("olean", "c", "o", "sha256"):
+            with self.subTest(suffix=suffix):
+                directory = Path("objects" if suffix == "o" else "modules")
+                victim = next(directory.glob(f"*.{suffix}"))
+                original = victim.read_bytes()
+                if suffix == "sha256":
+                    victim.unlink()
+                else:
+                    stamp = victim.stat().st_mtime_ns
+                    victim.write_bytes(bytes(len(original)))
+                    os.utime(victim, ns=(stamp, stamp))
+                calls = self.build()
+                self.assertEqual(len(calls), 2)
+                self.assertIn("Main", calls)
+                self.assertEqual(victim.read_bytes(), original)
+                self.assertEqual(self.build(), ["Main"])
+
+    def test_import_prose_after_plain_header(self):
+        prose = b"/-- A name to\nimport following the TLS names. -/"
+        header = b"import Base\nimport Right\nopen Nat\n"
+        self.assertFalse(lean.unknown(header + prose))
+        for tail in (b"run_cmd do pure ()", b"include_str \"file\"", b"#eval 1"):
+            self.assertTrue(lean.unknown(header + prose + b"\n" + tail))
+        for prefix in (b"import all Base", b"private import Base", b"import Base Right",
+                       b"/-\nimport Base\nopen Nat\n-/\nimport Left Right"):
+            self.assertTrue(lean.unknown(prefix + b"\nopen Nat\n" + prose))
 
     def test_overlap_waits_for_transitive_objects(self):
         # One worker stays inside Base.o until the independent link finishes.

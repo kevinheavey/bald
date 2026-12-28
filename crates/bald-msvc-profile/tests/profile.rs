@@ -69,3 +69,26 @@ fn invalid_options_never_turn_into_an_ordinary_link() {
         assert!(Options::parse("useprofile", Some(invalid)).is_err(), "{invalid}");
     }
 }
+
+#[test]
+fn only_checked_switches_and_legacy_input_checks_need_the_training_record() {
+    use bald_msvc_profile::{link_info, needs_link_info, validate_link_info};
+    let record = link_info(&["/opt:ref", "-include:Entry", "/genprofile"], ["a b.obj"]).unwrap();
+    for flag in ["/debug:full", "/useprofile", "/ltcg:pgupdate", "/ltcg:incremental", "/time", "--cache=0"] {
+        assert!(!needs_link_info(&[flag]));
+    }
+    for flag in ["-OPT:REF", "/INCLUDE:Entry", "/LTCG:PGO", "/ltcg:pgoptimize"] {
+        assert!(needs_link_info(&[flag]));
+        validate_link_info(&record, &[flag], ["A B.OBJ"]).unwrap();
+    }
+    for flag in ["/entry:other", "/INCLUDE:missing", "/OPT:REF,ICF", "/incremental:no", "/nodefaultlib:libcmt"] {
+        assert!(needs_link_info(&[flag]));
+        assert!(validate_link_info(&record, &[flag], []).unwrap_err().starts_with("LNK1268"));
+    }
+    let mut damaged = record.clone();
+    for end in 0..record.len() {
+        assert!(validate_link_info(&record[..end], &[], []).is_err());
+    }
+    damaged[12..16].fill(255);
+    assert!(validate_link_info(&damaged, &[], []).is_err());
+}

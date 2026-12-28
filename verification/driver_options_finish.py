@@ -64,9 +64,9 @@ def inputs(mirs):
 
 
 PINS = {
-    "macho::finish_syslibroots": "aeba36311c2f4a2e709ee87e76a039c241646381efa0883af8a661dbda43196e",
-    "macho::finish_syslibroots::{closure#0}": "31d41d30e7f41b8a60b01edca9cef87b8e51877206a6631d7fd945eba3b6a805",
-    "macho::finish_syslibroots::{closure#1}": "20772a3392819ed646413c12d037b6c8777185124605703fbc9e64077d69aa60",
+    "macho::finish_syslibroots": "dfbd3f37f3ab70a76b612ad33586925e91fc170bdf1abb10bef9de5339768e4c",
+    "macho::finish_syslibroots::{closure#0}": "bca858ba116c8dafe3799ed43bbdcb73aa31a5db42a9cdd8e5726a2273822fe3",
+    "macho::finish_syslibroots::{closure#1}": "bc7f06e71b9e1757d7b29a8a7bd960236cb47013f99a0d4290464d11e719b56f",
     "macho::finish_syslibroots::promoted[0]": "2a0d81c0400cf927b6ffff5a8369dfee50fa7ac21eea47c1033b34c4c3ba8dab",
     "state::finish_default_dirlist": "8549e9cb7daa43b678be265ab1ee981d4a08618c151fd075b8676be2bd4099a5",
     "state::finish_default_dirlist::{closure#0}": "af367390a70b13f1a046c3af30d9a9a631449418763b9b7ac7f402279dbfe28a",
@@ -264,6 +264,7 @@ def controls(mirs):
         ("native", "finish_options(copy _1)", "finish_options(copy _2)"),
         ("native", "state: move _6, gnu_pe: move _7", "state: move _6, gnu_pe: move _8"),
         ("native", "error(copy _5, move _3, move _4, copy _2)", "error(copy _5, move _4, move _3, copy _2)"),
+        ("macho", '_6 = const "/";', '_6 = const ".";'),
         ("macho", "Vec::<PathBuf>::clear(move _7)", "Vec::<PathBuf>::clear(move _5)"),
         ("macho", "Ne(move _14, const 6_u32)", "Eq(move _14, const 6_u32)"),
         ("macho", "sdk_from_root(copy _3)", "sdk_from_root(copy _2)"),
@@ -314,7 +315,7 @@ def reject_proof(work, mirs, old, new, theorem):
 def examples(folder):
     # Independent of Rust overflow checks. Compile once for both translations.
     for name in ("DriverGnuDomain LinkShared LinkSharedFiles SystemExampleCommand SystemExampleOpen "
-                 "SystemExampleRead SparseFile SparseNumber DriverPositiveExampleInput DriverRouteEvidenceArgs "
+                 "SystemExampleRead SparseFile SparseNumber DriverPositiveExampleInput DriverStripParity DriverRouteEvidenceArgs "
                  "DriverGnuDomainExamples").split():
         subprocess.run([*parsed.LEAN, "-o", folder / (name + ".olean"), name + ".lean"],
                        cwd=ROOT / "verification", check=True)

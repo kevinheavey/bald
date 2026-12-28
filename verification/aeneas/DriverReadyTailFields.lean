@@ -22,12 +22,28 @@ structure Defaults (obs : Observe σ) (v : Leaves σ) : Prop where
   pe : obs.lldLink v.pe = false
   deferred : obs.empty v.deferred = true
 
+private theorem optimization : ∃ x, bald_args_state.OptimizationState.Insts.CoreDefaultDefault.default = ok x ∧
+    x.args.emit_relocs = false ∧ x.args.relax = true ∧ x.args.emulation = none ∧ x.args.print_memory_usage = false ∧
+    x.args.balanced_order = DriverPreFinish.blank := by
+  simp [bald_args_state.OptimizationState.Insts.CoreDefaultDefault.default,
+    bald_args_elf.OptimizationArgs.Insts.CoreDefaultDefault.default,
+    bald_args_elf.ArmOptions.Insts.CoreDefaultDefault.default,
+    bald_args_elf_formats.Memtag.Insts.CoreDefaultDefault.default,bald_args_elf.FixV4bx.Insts.CoreDefaultDefault.default,
+    bald_aarch64_errata_types.Vfp11Fix.Insts.CoreDefaultDefault.default,
+    bald_aarch64_errata_types.Stm32l4xxFix.Insts.CoreDefaultDefault.default,
+    DriverPreFinish.default_blank,
+    bald_call_graph_types.CallGraphProfileSort.Insts.CoreDefaultDefault.default,core.default.DefaultBool.default,
+    core.option.Option.Insts.CoreDefaultDefault.default,alloc.vec.Vec.Insts.CoreDefaultDefault.default]
+
 theorem initial (first : First s w) :
     s.common.print_version = false ∧ s.common.information.print_output_format = false ∧
     s.common.orders.elf = (none : Option bald_args_state.ordering.OrderFile) ∧
     s.common.orders.macho.val = [] ∧ s.elf_link.args.verbose = false ∧
     s.optimization.args.emulation = none ∧ s.elf_dynamic.args.filter.val = [] ∧
-    s.elf_dynamic.args.auxiliary.val = [] := by
+    s.elf_dynamic.args.auxiliary.val = [] ∧
+    s.common.orders.balanced = DriverPreFinish.blank ∧
+    s.optimization.args.balanced_order = DriverPreFinish.blank ∧
+    s.common.orders.temporal_profile = none := by
   have d := first.parts
   have c := d.common
   change bald_args_state.CommonState.Insts.CoreDefaultDefault.default = ok s.common at c
@@ -44,12 +60,13 @@ theorem initial (first : First s w) :
   unfold bald_args_elf.LinkingArgs.Insts.CoreDefaultDefault.default at a
   obtain ⟨_,bit,a⟩ := bound a
   iterate 18 obtain ⟨_,_,a⟩ := bound a
-  obtain ⟨_,o,_,_,em,_⟩ := CommandStart.optimization
+  obtain ⟨_,o,_,_,em,_,blank⟩ := optimization
   obtain ⟨_,dy,_,_,_,_,_,_,_,filter,aux,_⟩ := CommandStart.dynamic (σ := σ)
   have eo : _ = s.optimization := of_ok (o.symm.trans d.optimization)
   have ed : _ = s.elf_dynamic := of_ok (dy.symm.trans d.dynamic)
   rw [← of_ok c,← of_ok l,← of_ok a,← eo,← ed]
   simp only [bald_args_state.ordering.Orders.Insts.CoreDefaultDefault.default,
+    DriverPreFinish.default_blank,core.default.DefaultBool.default,
     bald_args_state.ordering.Requests.Insts.CoreDefaultDefault.default,
     alloc.vec.Vec.Insts.CoreDefaultDefault.default,
     core.option.Option.Insts.CoreDefaultDefault.default,bind_ok,ok.injEq] at orders
@@ -57,7 +74,7 @@ theorem initial (first : First s w) :
     core.option.Option.Insts.CoreDefaultDefault.default,core.default.DefaultBool.default,
     bind_ok,ok.injEq] at info
   rw [← orders,← info]
-  exact ⟨rfl,rfl,rfl,rfl,(of_ok bit).symm,em,filter,aux⟩
+  exact ⟨rfl,rfl,rfl,rfl,(of_ok bit).symm,em,filter,aux,rfl,blank,rfl⟩
 
 /-- None of these three fields is a component of BaldStageCommand.parts.
 Only the read tuple is replaced after the translated front call. -/

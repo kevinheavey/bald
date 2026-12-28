@@ -142,3 +142,108 @@ fn equal_routing_samples_still_get_distinct_demand_slots() {
     assert_eq!(hits.len(), 2);
     assert_ne!(hits[0].0, hits[1].0);
 }
+
+#[test]
+fn extending_a_seeded_catalog_filters_new_libraries_without_renumbering_hits() {
+    let storage = LinkStorage::new();
+    let keys = storage.name_hash().keys();
+    let renames = bald_wrap_rename::build_wrap_rename(&storage, &[]);
+    let image = definitions(4096);
+    let initial =
+        dso_image(&[LazySym::StrongDef(b"first"), LazySym::StrongDef(b"api_4095"), LazySym::StrongUndef(b"api_0")]);
+    let added = parse_dso(&storage, "added.so", &image, true);
+    let original = parse_dso(&storage, "original.so", &initial, true);
+    let metadata = [meta(keys, b"api_4095"), meta(keys, b"first")];
+    let regular = Input {
+        library: None,
+        symbols: &[LazySym::StrongUndef(b"api_4095"), LazySym::StrongUndef(b"first")],
+        metadata: &metadata,
+        visible: true,
+        grouped: true,
+        rank: 1,
+    };
+    let files = [regular, provider(&added), provider(&original)];
+    let live = [true; 3];
+    let mut existing = None;
+    demanded(keys, &files, &[2], &live, &mut existing);
+    let slot = |scan: &DemandScan, name: &[u8]| {
+        let mut hits = Vec::new();
+        scan.note_summary::<false>(keys, &[LazySym::StrongUndef(name)], &[meta(keys, name)], &mut hits);
+        hits.first().map(|hit| hit.0)
+    };
+    let before = existing.as_ref().unwrap();
+    let first = slot(before, b"first").unwrap();
+    let common = slot(before, b"api_4095").unwrap();
+    assert_ne!(first, common);
+    assert_eq!(slot(before, b"api_0"), None);
+    let roots = Roots::default();
+    let mut group = bald_test_support_par::par(|par| {
+        DemandScan::group_scan(par, keys, &files, &live, &mut existing, Some((&roots, &renames)))
+    });
+    for after in [existing.as_ref().unwrap(), group.as_ref().as_ref().unwrap()] {
+        assert_eq!(slot(after, b"first"), Some(first));
+        assert_eq!(slot(after, b"api_4095"), Some(common));
+        let other = slot(after, b"api_0").unwrap();
+        assert_ne!(other, common);
+        assert_ne!(other, first);
+        // Inspect the index without actually changing the query set.
+        assert!((1..4095).any(|i| slot(after, format!("api_{i}").as_bytes()).is_none()));
+    }
+    for live in [[false, true, true], [true; 3], [true, false, true], [false, true, false]] {
+        group.as_mut().as_mut().unwrap().prepare_group_query(&live);
+        assert_eq!(
+            demanded(keys, &files, &[1, 2], &live, &mut group),
+            demanded(keys, &files, &[1, 2], &live, &mut None)
+        );
+    }
+}
+
+#[test]
+fn expanding_a_scan_keeps_its_own_requested_names() {
+    let storage = LinkStorage::new();
+    let keys = storage.name_hash().keys();
+    let renames = bald_wrap_rename::build_wrap_rename(&storage, &[]);
+    let image = definitions(4096);
+    let library = parse_dso(&storage, "large.so", &image, true);
+    let files = [provider(&library)];
+    let roots = Roots::default();
+    let mut group = bald_test_support_par::par(|par| {
+        let mut existing = DemandScan::requesting(par, keys, &["api_17".into()]);
+        DemandScan::group_scan(par, keys, &files, &[true], &mut existing, Some((&roots, &renames)))
+    });
+    assert_eq!(demanded(keys, &files, &[0], &[true], &mut group), [true]);
+}
+
+#[test]
+fn the_first_catalog_restricts_names_only_for_a_final_selection() {
+    use bald_resolve_lazy_table::build_lazy_table;
+
+    let storage = LinkStorage::new();
+    let keys = storage.name_hash().keys();
+    let renames = bald_wrap_rename::build_wrap_rename(&storage, &[]);
+    let image = definitions(4096);
+    let library = parse_dso(&storage, "large.so", &image, true);
+    let files = [provider(&library)];
+    let forced = ["api_42".into()];
+    let roots = Roots { forced: &forced, ..Roots::default() };
+    let lazy = bald_test_support_par::par(|par| build_lazy_table(par, keys, &files, &[(&[], 0)]));
+    let (fixed, open) = bald_test_support_par::par(|par| {
+        let queries = (&[][..], roots.requested());
+        (
+            DemandScan::for_selection(par, keys, &files, &lazy, (&renames, Some(&roots)), false, queries),
+            DemandScan::for_candidates(par, keys, &files, &lazy, &renames, false, queries),
+        )
+    });
+    let count = |scan: &DemandScan, name: &[u8]| {
+        let mut hits = Vec::new();
+        scan.note_summary::<false>(keys, &[LazySym::StrongUndef(name)], &[meta(keys, name)], &mut hits);
+        hits.len()
+    };
+    let (fixed, open) = (fixed.unwrap(), open.unwrap());
+    assert_eq!(count(&fixed, b"api_42"), 1);
+    let absent = (0..4096).map(|i| format!("api_{i}")).find(|name| count(&fixed, name.as_bytes()) == 0).unwrap();
+    assert_eq!(count(&open, absent.as_bytes()), 1);
+    for mut scan in [Some(fixed), Some(open)] {
+        assert_eq!(demanded(keys, &files, &[0], &[true], &mut scan), [true]);
+    }
+}

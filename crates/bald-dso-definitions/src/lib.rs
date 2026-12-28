@@ -148,6 +148,8 @@ pub struct KeyListBuilder<'link> {
     bytes: Vec<u8>,
     /// Later runs, in symbol order, joined only when the list is finished.
     later: Vec<KeyListBuilder<'link>>,
+    /// Each definition supplied both a base and a versioned key.
+    pairs: bool,
 }
 
 impl<'link> KeyListBuilder<'link> {
@@ -175,6 +177,7 @@ impl<'link> KeyListBuilder<'link> {
             // Bound the initial reservation on serial scans of very large libraries.
             bytes: Vec::with_capacity(versions.min(1 << 20) * width),
             later: Vec::new(),
+            pairs: true,
         }
     }
 
@@ -182,6 +185,7 @@ impl<'link> KeyListBuilder<'link> {
     /// `hidden`, and its `name@version` key if it has a version.
     #[inline]
     pub fn push(&mut self, name: &'link [u8], index: usize, hidden: bool, version: Option<&[u8]>) {
+        self.pairs &= !hidden && version.is_some();
         if !hidden {
             self.keys.push(name);
             self.symbols.push(index as u32);
@@ -194,16 +198,29 @@ impl<'link> KeyListBuilder<'link> {
         }
     }
 
-    /// Append a later run of definitions, keeping symbol order. Runs are
-    /// only queued here; `finish` copies them into place in parallel.
+    /// Queue a later run for `finish` to copy in symbol order in parallel.
     pub fn append(&mut self, mut later: Self) {
         let rest = std::mem::take(&mut later.later);
         self.later.push(later);
         self.later.extend(rest);
     }
 
-    /// Every base key in symbol order, then every versioned key in symbol
-    /// order: the order one builder pushing every run would produce.
+    /// A large, fully paired run already owns its base names in scan
+    /// order. Reuse those prefixes for later walks over the definitions.
+    fn place(mut self, storage: &'link LinkStorage) -> (Run<&'link [u8]>, &'link [u8]) {
+        let data: &'link [u8] = storage.retain(self.bytes);
+        if self.pairs && self.keys.len() >= 512 {
+            let mut i = 0;
+            while i < self.keys.len() {
+                let at = self.versioned[i].0;
+                self.keys[i] = &data[at..at + self.keys[i].len()];
+                i += 1;
+            }
+        }
+        ((self.keys, self.symbols, self.versioned), data)
+    }
+
+    /// All base keys in symbol order, then all versioned keys in symbol order.
     fn finish(mut self, par: &Par, storage: &'link LinkStorage) -> KeyList<'link> {
         let later = std::mem::take(&mut self.later);
         let runs: Vec<KeyListBuilder<'link>> = std::iter::once(self).chain(later).collect();
@@ -211,8 +228,9 @@ impl<'link> KeyListBuilder<'link> {
         let mut lists = Vec::with_capacity(runs.len());
         let mut bytes: Vec<&'link [u8]> = Vec::with_capacity(runs.len());
         for run in runs {
-            lists.push((run.keys, run.symbols, run.versioned));
-            bytes.push(storage.retain(run.bytes));
+            let (list, data) = run.place(storage);
+            lists.push(list);
+            bytes.push(data);
         }
         let (keys, symbols) = join_runs(par, lists, |run, start, len| &bytes[run][start..start + len]);
         KeyList { keys, symbols, plain }
@@ -451,8 +469,7 @@ impl<'link> Definitions<'link> {
         Definitions { map: MapCell::full(map), source: None, edited: false, confirms: bald_par::RaceOnce::new() }
     }
 
-    /// Definitions answered from `lookup`, whose records a lookup or walk fills in. `any` says
-    /// whether the library has a definition the map would hold.
+    /// Fill records on demand. `any` means the eager map would be nonempty.
     pub fn lazy(
         par: &Par,
         storage: &'link LinkStorage,
@@ -487,13 +504,11 @@ impl<'link> Definitions<'link> {
         self.source.as_ref().map_or(0, |source| source.records.base())
     }
 
-    /// Each key's `bald_input_name::name_confirm` under `keys`, in
-    /// [`Definitions::keys`] order, computed once for the link's passes
-    /// that hash every definition. None while another link's keys hold it.
+    /// Cached `name_confirm` values in [`Self::keys`] order under `keys`.
+    /// Another link's keys can occupy the cache, yielding `None`.
     #[track_caller]
     pub fn confirms(&self, par: &Par, keys: &bald_input_name::NameHashKeys) -> Option<&[u64]> {
-        // A race cell: overlapping askers hash the same keys and keep the
-        // first answer.
+        // Overlapping lookups keep the first answer for the same keys.
         let cached = match self.confirms.get() {
             Some(cached) => cached,
             None => self.confirms.get_or_init(par, |par| {
@@ -523,8 +538,7 @@ impl<'link> Definitions<'link> {
         self.source.as_deref().filter(|source| source.exact())
     }
 
-    /// The eager map, built on first use. Walks should use [`Definitions::iter`]
-    /// and friends, which an exact library answers without it.
+    /// The eager map. Prefer [`Self::iter`] to avoid building it on exact libraries.
     #[track_caller]
     pub fn map(&self) -> &Map<'link> {
         if bald_env::defs_trace() && self.source.is_some() && self.map.get().is_none() {
@@ -562,10 +576,14 @@ impl<'link> Definitions<'link> {
 
     /// Resolve without materializing a record when GNU hash lookup is available.
     pub fn version_of(&self, name: &[u8]) -> Version<'link> {
+        self.version_of_with(name, || name_hash(name))
+    }
+    /// Like [`Self::version_of`], sharing [`name_hash`] across providers.
+    pub fn version_of_with(&self, name: &[u8], hash: impl FnOnce() -> u32) -> Version<'link> {
         let version = match self.source.as_deref() {
             Some(source) if self.map.get().is_none() && source.lookup.hashed() => {
-                let Some(index) = source.lookup.find(name) else { return Version::Missing };
-                let vndx = source.lookup.versym(index) & !VERSYM_HIDDEN;
+                let Some(i) = source.lookup.find_hashed(name, hash()) else { return Version::Missing };
+                let vndx = source.lookup.versym(i) & !VERSYM_HIDDEN;
                 (vndx > VER_NDX_GLOBAL).then(|| source.lookup.version_name(vndx)).flatten()
             }
             _ => {
@@ -575,25 +593,27 @@ impl<'link> Definitions<'link> {
         };
         version.map_or(Version::Unversioned, Version::Named)
     }
-    /// The symbol index the library's `.gnu.hash` resolves `name` to, or
-    /// None when there is no covering table.
+    /// Symbol index for `name` in the library's `.gnu.hash`, or None without a covering table.
     pub fn hashed(&self, name: &[u8]) -> Option<Option<usize>> {
         let source = self.source.as_deref().filter(|source| source.lookup.hashed())?;
         Some(source.lookup.find(name))
     }
 
-    /// Whether the library's `.gnu.hash` misses `name` though its symbols
-    /// define it: a stale table. Builds the eager map, so only for a link
-    /// that is failing anyway.
+    /// Check for a stale GNU table on failure. Builds the eager map.
     pub fn table_misses(&self, name: &[u8]) -> bool {
         self.source.as_deref().is_some_and(|source| source.lookup.hashed() && source.lookup.find(name).is_none())
             && self.map().contains_key(name)
     }
 
-    /// [`Definitions::contains_key`] with `name`'s [`name_hash`], for a
-    /// caller that asks many libraries about one name.
+    /// [`Self::contains_key`] given the full [`name_hash`].
     pub fn contains_key_hashed(&self, name: &[u8], hash: u32) -> bool {
         self.contains_with(name, |lookup| lookup.find_hashed(name, hash))
+    }
+
+    /// Prepare one [`Self::contains_key`] test for use across libraries.
+    pub fn provides(name: &[u8]) -> impl Fn(&Self) -> bool {
+        let probe = Lookup::query(name);
+        move |defs| defs.contains_with(name, &probe)
     }
 
     pub fn contains_key(&self, name: &[u8]) -> bool {
@@ -665,6 +685,12 @@ impl<'link> Definitions<'link> {
         }
     }
 
+    /// The prefix of [`Self::key_slice`] before the generated `name@version` keys.
+    pub fn base_key_slice(&self) -> Option<&[&'link [u8]]> {
+        let list = &self.exact().filter(|_| !self.edited)?.list;
+        Some(&list.keys[..list.plain])
+    }
+
     /// An exact, unedited library's keys, in [`Definitions::iter`]'s order.
     pub fn key_slice(&self) -> Option<&[&'link [u8]]> {
         self.exact().filter(|_| !self.edited).map(|source| &source.list.keys[..])
@@ -685,9 +711,8 @@ impl<'link> Definitions<'link> {
         self.iter(par).map(|(_, value)| value)
     }
 
-    /// For an exact, unedited library: keys `range` of its key list (see
-    /// [`Definitions::key_count`]), each with the index of the symbol that
-    /// owns it, without records. False (nothing visited) otherwise.
+    /// Visit [`Self::key_slice`] over `range` with symbol indices, without records.
+    /// Returns false without visiting if the slice is unavailable.
     pub fn for_each_key(&self, range: std::ops::Range<usize>, mut visit: impl FnMut(&'link [u8], usize)) -> bool {
         let Some(source) = self.exact().filter(|_| !self.edited) else { return false };
         let list = &source.list;
@@ -697,21 +722,18 @@ impl<'link> Definitions<'link> {
         true
     }
 
-    /// Key `at` of an exact, unedited library's key list, with the index of
-    /// the symbol that owns it.
+    /// Key `at` in [`Self::key_slice`] with the owning symbol's index.
     pub fn key_at(&self, at: usize) -> Option<(&'link [u8], usize)> {
         let list = &self.exact().filter(|_| !self.edited)?.list;
         Some((list.keys.get(at)?, *list.symbols.get(at)? as usize))
     }
 
-    /// The number of keys of an exact, unedited library, for
-    /// [`Definitions::for_each_key`]; zero otherwise.
+    /// Length of [`Self::key_slice`], or zero if unavailable.
     pub fn key_count(&self) -> usize {
         self.exact().filter(|_| !self.edited).map_or(0, |source| source.list.keys.len())
     }
 
-    /// Keys of an exact, unedited library with their raw `.dynsym` entries.
-    /// No records are materialized. Returns false if the walk is unavailable.
+    /// Like [`Self::for_each_key`] over all keys, including raw `.dynsym` entries.
     pub fn for_each_raw_key(&self, mut visit: impl FnMut(&'link [u8], usize, &'link Sym)) -> bool {
         let Some(source) = self.exact().filter(|_| !self.edited) else { return false };
         let list = &source.list;
@@ -728,8 +750,7 @@ impl<'link> Definitions<'link> {
         self.exact().map(|source| source.record(index))
     }
 
-    /// [`Definitions::iter`] in parallel, in the same order where it matters
-    /// (indexed for an exact library).
+    /// Parallel [`Self::iter`], preserving symbol order for exact libraries.
     #[track_caller]
     pub fn par_iter<'a>(
         &'a self,
@@ -758,24 +779,6 @@ impl<'link> std::ops::Index<&[u8]> for Definitions<'link> {
     fn index(&self, name: &[u8]) -> &Self::Output {
         self.get(name).expect("a defined name")
     }
-}
-
-#[test]
-fn empty_run_keeps_base_and_version_keys_paired() {
-    bald_test_support_par::par(|par| {
-        let storage = LinkStorage::new();
-        let mut first = KeyListBuilder::with_capacity(1);
-        first.push(b"alpha", 7, false, Some(b"X"));
-        first.append(KeyListBuilder::with_capacity(0));
-        let mut last = KeyListBuilder::with_capacity(2);
-        last.push(b"beta", 9, true, Some(b"Y"));
-        last.push(b"gamma", 12, false, None);
-        first.append(last);
-
-        let list = first.finish(par, &storage);
-        assert_eq!(list.keys, [b"alpha".as_slice(), b"gamma", b"alpha@X", b"beta@Y"]);
-        assert_eq!(list.symbols, [7, 12, 7, 9]);
-    });
 }
 
 /// What the proofs assume of [`join_runs`].

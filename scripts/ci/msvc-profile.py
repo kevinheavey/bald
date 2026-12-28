@@ -41,7 +41,7 @@ def runtime(image):
 def check(bald, arch, tools, env, work):
     # Keep each toolset's default cache isolated, including on CI hosts
     # with no local application data directory.
-    env["BALD_INTERNAL_USER_CACHE"] = str(work / "cache")
+    env = dict(env, BALD_INTERNAL_USER_CACHE=str(work / "cache"))
     env.pop("BALD_CACHE", None)
 
     def run(*args, expected=0):
@@ -66,6 +66,8 @@ def check(bald, arch, tools, env, work):
         report = run(*driver, use, "/time")
         reuse = b"pe-c2-reuse:" in report
         generated = b"pe-c2-codegen:" in report and b"profiled functions" in report
+        if hit and b"pe-c2-replay:" not in report:
+            raise RuntimeError(f"expected selection replay before C2 initialization: {report!r}")
         if reuse != hit or generated == hit or f"pe-c2-profile-{expected}:".encode() not in report:
             raise RuntimeError(f"expected profile {expected}, object reuse {hit}: {report!r}")
 
@@ -95,6 +97,26 @@ def check(bald, arch, tools, env, work):
         training = work / "training.exe"
         if not pgd.isascii():
             shutil.copyfile(image, training)
+        # Give LINK the original Bald PGD and unmerged counts. Restore the
+        # training database so Bald has to perform its own merge below.
+        image.unlink()
+        report = run(tools / "link.exe", *flags, use)
+        if b"profiled functions" not in report or b"pgort" in image.read_bytes().lower():
+            raise RuntimeError(f"LINK did not optimize the Bald training profile: {report!r}")
+        check_count(pgd, 1)
+        run(image)
+        run(image, "cold", expected=1)
+        run(image, "a", "b", "c", expected=4)
+        image.unlink()
+        database.write_bytes(data)
+        if use == "/LTCG:PGOPTIMIZE":
+            shutil.copyfile(work / "main.obj", work / "renamed.obj")
+            for args, code in [([*driver, "/opt:ref"], b"LNK1268"),
+                               ([*driver[:-1], "renamed.obj"], b"LNK1269")]:
+                failure = subprocess.run([*args, use], cwd=work, env=env, capture_output=True, timeout=45)
+                if (not failure.returncode or code not in failure.stdout + failure.stderr
+                        or database.read_bytes() != data or image.exists()):
+                    raise RuntimeError(f"expected {code} before merging counts: {failure!r}")
         optimize(driver, use, "merge")
         image.unlink()
         optimize(driver, use, "reuse", hit=True)
@@ -104,6 +126,26 @@ def check(bald, arch, tools, env, work):
         if not pgd.isascii():
             first, = work.glob("*.pgc")
             check_count(pgd, 1)
+
+            # Neither a large build directory nor retained copies of a
+            # known run should launch pgomgr. Keep the objects around for
+            # the fresh-count check below.
+            for i in range(300):
+                (work / f"unused-{i}.obj").touch()
+            copies = [work / f"retained!{i}.pgc" for i in range(70)]
+            for copy in copies:
+                shutil.copyfile(first, copy)
+            # Keep another program's pending counts in this same directory.
+            run(bald, "--flavor", "lld-link", "/ltcg", "/genprofile", "/out:other.exe", "main.obj")
+            run(work / "other.exe")
+            foreign, = work.glob("other!*.pgc")
+            contents = foreign.read_bytes()
+            optimize(driver, use, "reuse", hit=True)
+            if foreign.read_bytes() != contents:
+                raise RuntimeError("changed another program's pending counts")
+            foreign.unlink()
+            for copy in copies:
+                copy.unlink()
 
             # Replace the old count file with a fresh training run, keeping
             # its name, size and filesystem timestamps identical.
@@ -155,6 +197,17 @@ def check(bald, arch, tools, env, work):
         optimize(driver, "/USEPROFILE", "reuse", hit=True)
         run(image, expected=8)
 
+        # A damaged selection must revert to normal selection. The intact
+        # object cache still lets C2 skip code generation.
+        trace = work / "state.c2sel"
+        data = bytearray(trace.read_bytes())
+        data[-1] ^= 1
+        trace.write_bytes(data)
+        log = run(*driver, "/USEPROFILE", "/time")
+        if b"pe-c2-replay:" in log or b"pe-c2-reuse:" not in log:
+            raise RuntimeError(f"expected reselection after damaged transcript: {log!r}")
+        optimize(driver, "/USEPROFILE", "reuse", hit=True)
+
         # An external PGD edit must invalidate the cached object even
         # though pgomgr still recognizes all of the retained count files.
         run(tools / "pgomgr.exe", "/clear", database)
@@ -187,7 +240,8 @@ def incremental(bald, tools, env, work):
     runtime = work.parent / "pgort140.dll"
     if runtime.is_file():
         shutil.copy(runtime, work)
-    env = dict(env, VSLANG="1033")
+    env = dict(env, VSLANG="1033", BALD_INTERNAL_USER_CACHE=str(work / "cache"))
+    env.pop("BALD_CACHE", None)
     image = work / "edit.exe"
     driver = [bald, "--flavor", "lld-link", "/nologo", "/out:edit.exe", "main.obj", "add.obj"]
 
@@ -211,14 +265,18 @@ def incremental(bald, tools, env, work):
         + "int main(int argc, char **argv) { return add(argc)"
         + "".join(f" + fn{i}(argc) - {i + 1}" for i in range(50)) + "; }")
     edit(1)
-    run(*driver, "/ltcg", "/GENPROFILE")
+    # LINK accepts this combination but generates a full set of probes.
+    report = run(*driver, "/ltcg:incremental", "/GENPROFILE", "/ltcgout:training.iobj", "/time")
+    if (b"pe-c2-full-instrumentation:" not in report or not (work / "training.iobj").is_file()
+            or (work / "training.ipdb").exists()):
+        raise RuntimeError(f"expected full instrumentation without an IPDB: {report!r}")
     trainer = work / "train.exe"
     image.rename(trainer)
     run(trainer, expected=2)
 
     def link(mode, state, expected):
         image.unlink(missing_ok=True)
-        log = run(*driver, "/ltcg:incremental", mode)
+        log = run(*driver, "/ltcg:incremental", mode, "/time")
         run(image, expected=expected)
         reused = b"Bald reused the unchanged MSVC LTCG object" in log
         match = re.search(rb"(\d+) of (\d+) functions [^\n]*were compiled", log)
@@ -229,7 +287,7 @@ def incremental(bald, tools, env, work):
         elif state == "edit":
             valid = not reused and match and 0 < int(match[1]) < int(match[2])
         else:
-            valid = reused
+            valid = reused and b"pe-c2-replay:" in log and b"pe-c2-stage:" not in log
         if not valid or not all((work / f"edit.{ext}").is_file() for ext in ("ipdb", "iobj")):
             raise RuntimeError(f"expected {state} for {mode}: {log!r}")
         if state == "edit":
@@ -248,6 +306,47 @@ def incremental(bald, tools, env, work):
         link(mode, "warm", 3 + i)
 
 
+def debug_reuse(bald, tools, env, work):
+    """Require a new PDB and a working image without a second codegen."""
+    work.mkdir()
+    env = dict(env, BALD_INTERNAL_USER_CACHE=str(work / "cache"))
+    env.pop("BALD_CACHE", None)
+    image, pdb = work / "debug.exe", work / "debug.pdb"
+
+    def run(*args):
+        result = subprocess.run(args, cwd=work, env=env, capture_output=True, timeout=60)
+        if result.returncode:
+            raise RuntimeError(f"{args} failed: {result!r}")
+        return result.stdout + result.stderr
+
+    (work / "main.c").write_text("int add(int); int main(int n, char **v) { return add(n)-2; }")
+    (work / "part.c").write_text("__declspec(noinline) int add(int x) { return x+1; }")
+    for mode in ("/Z7", "/Zi"):
+        run(tools / "cl.exe", "/nologo", "/O2", "/GL", mode, "/Fdcompiler.pdb", "/c", "main.c", "part.c")
+        driver = [bald, "--flavor", "lld-link", "/debug", "/opt:ref", "/time", "/out:debug.exe",
+                  "/pdb:debug.pdb", "main.obj", "part.obj"]
+        run(*driver, "/ltcg", "/genprofile")
+        run(image)
+        for method in ("/ltcg", "/ltcg:incremental"):
+            output = work / "cache.iobj"
+            for warm in (False, True):
+                image.unlink()
+                pdb.unlink()
+                if method == "/ltcg":
+                    output.unlink(missing_ok=True)
+                log = run(*driver, method, "/useprofile", "/ltcgout:cache.iobj")
+                if (b"pe-c2-reuse:" in log) != warm or (b"pe-c2-codegen:" in log) == warm:
+                    raise RuntimeError(f"debug {mode} {method} warm={warm}: {log!r}")
+                if warm and (b"pe-c2-replay:" not in log or b"pe-c2-stage:" in log):
+                    raise RuntimeError(f"expected warm debug selection replay: {log!r}")
+                if not output.is_file() or not pdb.read_bytes().startswith(b"Microsoft C/C++ MSF"):
+                    raise RuntimeError("missing LTCG object or PDB")
+                run(image)
+            print("Verified debug reuse", mode, method, flush=True)
+        for path in [*work.glob("*.pgc"), *work.glob("cache.i*"), work / "debug.pgd"]:
+            path.unlink()
+
+
 def main():
     bald = Path(sys.argv[1]).resolve()
     sys.stdout.reconfigure(encoding="utf-8")
@@ -259,6 +358,8 @@ def main():
                 shutil.copy(root / "bin" / "Hostx86" / arch / "pgort140.dll", directory)
             check(bald, arch, tools, env, Path(directory))
             incremental(bald, tools, env, Path(directory) / "incremental")
+            if arch == "x64" and root.name.startswith("14.44."):
+                debug_reuse(bald, tools, env, Path(directory) / "debug")
 
 
 if __name__ == "__main__":

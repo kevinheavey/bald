@@ -140,6 +140,7 @@ impl ExportRequest {
 
 /// Export request after the ordinal-assignment phase. Downstream PE writers
 /// consume this type, so an export without an ordinal cannot reach them.
+#[derive(Clone)]
 pub struct AssignedExport {
     pub name: BString,
     target: BString,
@@ -169,12 +170,18 @@ impl AssignedExport {
         self.destination.with_name(self.target.clone())
     }
     pub fn into_symbol(self) -> ExportSymbol {
+        self.into_symbol_with_inferred_data(false)
+    }
+
+    /// An explicit DATA flag wins even when the target looks like code.
+    #[inline]
+    pub fn into_symbol_with_inferred_data(self, inferred_data: bool) -> ExportSymbol {
         ExportSymbol {
             name: self.name,
             target: Some(self.destination.with_name(self.target)),
             ordinal: self.ordinal,
             explicit_ordinal: self.explicit_ordinal,
-            is_data: self.data,
+            is_data: self.data || inferred_data,
             noname: self.noname,
             private: self.private,
             is_constant: self.constant,
@@ -322,6 +329,22 @@ pub fn collect_exports(objects: &[CoffObject], explicit: &[ExportRequest]) -> Re
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn data_inference_preserves_explicit_flags_and_export_names() {
+        let named = parse_export(b"foo=bar,@3,DATA,EXPORTAS,baz", "test").unwrap().assign(3);
+        let symbol = named.into_symbol_with_inferred_data(false);
+        assert!(symbol.is_data && symbol.explicit_ordinal);
+        assert_eq!(symbol.ordinal, 3);
+        assert_eq!(symbol.name, "foo");
+        assert_eq!(symbol.local_symbol().unwrap(), "bar");
+        assert_eq!(symbol.export_as().unwrap(), "baz");
+
+        let auto = parse_export(b"foo", "test").unwrap().assign(1);
+        assert!(!auto.clone().into_symbol().is_data);
+        let symbol = auto.into_symbol_with_inferred_data(true);
+        assert!(symbol.is_data && !symbol.explicit_ordinal);
+    }
 
     #[test]
     fn exportas_takes_the_rest_of_the_value() {

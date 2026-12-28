@@ -4,6 +4,356 @@ Rejected or bounded experiments, kept so they are not retried blindly. The
 numbers are historical; measurement rules are in
 [BENCHMARKS.md](BENCHMARKS.md).
 
+## Filtering GNU library names when an archive comes first (2026-12-28)
+
+An archive can make Bald check a shared library before the first group
+pass. Previously this disabled name filtering for both that library and
+any additions to the group. Apply the same bound on possible requests
+used for fresh groups to the initial libraries and to each new batch.
+This extends [Rat’s use of references to select library names](https://github.com/hexratcc/rat/blob/b4b02f2eac1beb450b819d7d7db77df91bde5c8b/src/linker/linker.cpp#L156-L221).
+
+Files can already refer to earlier slots by number. Keep those numbers
+and rows, even if a new library comes first on the command line. In a
+final selection, account for every archive member, library reference,
+root and wrap target before excluding a name. Keep the full search for
+an open selection, incomplete metadata, plugins or dense requests. A
+reused scan can also have its own requested names or wrapping rules.
+Keep the full search for new libraries if those requests are outside
+the supplied roots or the scan has its own wrap mappings.
+
+On a Ryzen 9 7950X3D running Linux x86-64, link 34 programs and library
+orders through the compiler driver on six logical CPUs. Use prebuilt
+objects, GNU mode, automatic worker counts, fresh outputs and an empty
+private cache for each invocation. Compare this change alone over 192
+order-balanced pairs per case. Times below are median foreground
+milliseconds, including driver startup. Changes are paired geometric
+means. Every pair produced identical output.
+
+With `libz.a` and the first shared library in a group, the Clang/LLVM
+example went from 78.84 to 48.79 ms (−38.0%), Qt from 51.44 to 43.04 ms
+(−15.3%), GTK from 21.86 to 20.45 ms (−6.7%) and curl from 15.42 to
+15.03 ms (−3.1%). Putting `libz.a`, `libsqlite3.a` and `-lm` before
+the original list also helped Clang/LLVM (−37.6%) and Qt (−14.5%).
+The changes for the seven original commands and the same commands
+prefixed with just `libgcc.a` ranged from −0.8% to +1.1%.
+
+## Read indirect ELF definitions only for weak imports (2026-12-28)
+
+[BAML's MIR linker](https://github.com/BoundaryML/baml/blob/09b3b03da55d30227b454817a710fb39b5e09331/baml_language/crates/baml_mir_linker/src/relocate.rs#L126-L254)
+shares an existing table between tasks. [Kova's binder](https://github.com/kovalang-org/kova/blob/e2e674336a2ddcc6bbbc0cb370ffc3201bc1e71d/src/link/bind.kova#L323-L384)
+starts with the imports of each object. In Bald, collecting the
+indirect providers of a few weak imports used to fill the records
+for every definition, including the ones the next step discarded.
+
+For an exact, unedited library, walk the existing names in order,
+check the length and spelling, and read the symbol index and record
+only for a match. Both a base name and its version can refer to the
+same symbol, so the position of a name in that list cannot stand
+in for a symbol index. Using the list preserves the answer even if
+the library's hash table misses a name. Keep the existing walk for
+all other libraries.
+
+Across 216 pairs of prebuilt GCC and G++ application links per
+case on x86-64 Linux, CPUs 0–5, each with a fresh output and empty
+cache, paired geometric mean GNU time fell 3.4% on qpdf, 2.0% on
+ffprobe and 1.8% on FFmpeg. Separate one-worker runs including
+their replay driver used about 3.7% fewer user instructions for
+qpdf and 1.3% fewer for both media programs. Git used essentially
+the same number of instructions. Small timing differences on other
+inputs could also reflect executable layout or host load.
+
+## Skip empty indirect libraries during demand checks (2026-12-28)
+
+[Kova's binder](https://github.com/kovalang-org/kova/blob/e2e674336a2ddcc6bbbc0cb370ffc3201bc1e71d/src/link/bind.kova#L323-L384)
+and [Ren 1.2.0](https://ren.j5.nz/releases/v1.2.0/ren-v1.2.0-src.tar.gz)
+(`platforms/elf/core_select.ren`) both narrow the work to names that
+are still needed. Bald already limits the definitions of an indirect
+provider to the symbols the program references only weakly. This often
+leaves many providers with no definitions at all.
+
+After keeping the first such library, keep a separate list of the
+libraries to ask about each outstanding demand. Keep every library in
+the original dependency order, including empty ones. Their imports
+and dependencies still matter. Retain the existing threshold for
+switching to a name index because a stale hash table can give a
+different answer from a walk of the keys.
+
+On x86-64 Linux, 216 paired runs per application replayed prebuilt
+GCC and G++ link commands on CPUs 0–5, each with a fresh output and
+an empty cache. Against the parent, the geometric mean of paired
+times fell 2.9% for ffprobe and 2.5% for FFmpeg in GNU mode. Git
+and FeatherPad changed by less than 0.3%. All 13 LLD estimates were within 0.6%
+of the parent.
+
+## Checking the dependencies named by a shared library (2026-12-28)
+
+[Kova's binder](https://github.com/kovalang-org/kova/blob/e2e674336a2ddcc6bbbc0cb370ffc3201bc1e71d/src/link/bind.kova#L323-L384)
+follows an object's imports as it selects definitions. One place Bald
+can narrow a search is the check for unanswered library references.
+It needs to know whether any provider can answer. A positive answer
+here has no effect on which library wins a binding.
+
+For a versioned import, try the default definition in the library
+named by `vn_file`. In a Qt test this answered 11,029 of 11,060
+versioned imports. Keep the full search for misses, including exact
+non-default versions and definitions supplied by a different library.
+Use the normal rules for literal version syntax and for LLD's handling
+of a missing dependency.
+
+For a plain import, try libraries named in the first eight `DT_NEEDED`
+entries. The limit bounds extra work on misses even with repeated
+entries. Skip these probes when the group has a name index. Its keys
+can disagree with a stale hash table. Both shortcuts use only libraries
+already in the diagnostic search, including the interpreter when eligible.
+
+On x86-64 Linux, 176 paired links per application on CPUs 0–5
+replayed the GCC and G++ commands with prebuilt inputs, a fresh output
+and an empty cache per link. Relative to the parent, the geometric mean
+of paired times fell 3.3% for FeatherPad and 2.5% for Xarchiver in GNU
+mode. In LLD mode FeatherPad fell 1.5% and Xarchiver was flat. Git and
+FFmpeg changed by less than 1% in both modes.
+
+## When weak references already have a required provider (2026-12-28)
+
+[Kova's binder](https://github.com/kovalang-org/kova/blob/e2e674336a2ddcc6bbbc0cb370ffc3201bc1e71d/src/link/bind.kova#L323-L384)
+follows outstanding names. [Ren 1.2.0](https://ren.j5.nz/releases/v1.2.0/ren-v1.2.0-src.tar.gz)
+uses a list of demands in `platforms/elf/core_select.ren`. In Bald
+the early GNU library selection often repeated a full walk to
+answer one question. Will a weak import lose its provider?
+
+When all those imports share one library, look for a strong
+reference from an earlier regular object that forces that library
+to stay. The reference must reach it before an earlier library
+or a regular definition can answer. Require the same answer from
+hash probes and enumerated keys, and preserve walks that may switch
+a stale table to an eager map. The prefix check stops after 131,072
+keys. On uncertainty, run the usual early selection. The final
+selection still determines loader order, metadata and diagnostics.
+
+Moving the library ahead of the object can leave the import
+unresolved. With an absolute function address, removing the order
+check in a test build let a spurious PLT entry defeat a null check.
+A group rescan can keep that same library. Test both outcomes
+against GNU ld and execute the images.
+
+On x86-64 Linux, 148 paired runs per case on CPUs 0–5 replayed
+the GCC and G++ link commands with prebuilt inputs, a fresh output
+file and an empty cache per link. Against the parent, this saved
+7.5% for FFmpeg, 6.9% for FeatherPad and 5.8% for Xarchiver in
+GNU mode. Git changed by less than 1%. The LLD intervals for all
+four included zero.
+
+## Prepare a library query once (2026-12-28)
+
+[BAML's MIR linker](https://github.com/BoundaryML/baml/blob/09b3b03da55d30227b454817a710fb39b5e09331/baml_language/crates/baml_mir_linker/src/relocate.rs#L126-L254)
+shares read-only lookup data. [Kova's binder](https://github.com/kovalang-org/kova/blob/e2e674336a2ddcc6bbbc0cb370ffc3201bc1e71d/src/link/bind.kova#L323-L384)
+follows outstanding names across providers. In Bald, several passes
+ask many libraries about the same name. Sharing the hash of
+`name@version` still left each library to find the separator and
+hash the base again.
+
+Prepare the base bytes, optional version and base hash once per
+search. The covering GNU hash path excludes `@` anywhere in
+`.dynstr`, so a literal comparison of the qualified spelling there
+cannot succeed. Split at the first separator. Check a library's
+current map first using the full spelling, including after an edit.
+Aeneas checks the split lookup and the use of the string table
+invariant. An unchecked raw table can contain literal separators,
+so the invariant matters.
+
+On Linux x86-64, 148 paired runs per case on CPUs 0–5 replayed
+GCC and G++ link commands with prebuilt inputs, removing the
+previous output and giving Bald an empty cache each time. This
+saved 6.0% for FeatherPad, 5.6% for FFmpeg and 5.5% for Xarchiver
+in GNU mode. The LLD intervals included zero for all three.
+Another test of 360 rounds with duplicate copies of each linker
+put the LLD change within 0.6% on each of five smaller programs.
+
+## Filter library names for section bounds (2026-12-28)
+
+[Kova's runtime index](https://github.com/kovalang-org/kova/blob/e2e674336a2ddcc6bbbc0cb370ffc3201bc1e71d/src/link/runtime_index.kova#L191-L293)
+and the demand list in [Ren 1.2.0](https://ren.j5.nz/releases/v1.2.0/ren-v1.2.0-src.tar.gz)
+(`platforms/elf/core_select.ren`) suggested asking which names could
+possibly survive an export scan. In Bald, shared libraries can cause
+the linker to define section bounds even if no object has used them.
+
+- `__start_` and `__stop_` require a C identifier. A completed section
+  summary with no identifier groups rules out every such name. An
+  unknown summary keeps the search.
+- The eight standard names and valid section markers all exclude `@`.
+  For exact, unedited definitions, stop before the generated version
+  keys. Keep the references and their order. The ordinary export
+  enumeration still visits every key.
+- Clamp the length filter at 63. A long C++ name used to wrap around
+  and sometimes trigger the comparisons for a short standard name.
+- Preserve the eager map walk for non-exact libraries. Building that
+  map can affect subsequent lookups on a stale GNU hash table.
+
+On x86-64 Linux, 156 paired runs per case through GCC or G++ on
+CPUs 0–5 used prebuilt inputs, a fresh output and an empty cache
+per link. A C++ link against libclang-cpp and LLVM took 3.7% less
+time in GNU mode and 4.6% less in LLD mode. A C link against libclang
+saved 2.4% in GNU mode. Its LLD interval included zero.
+
+## Store base names beside their versions (2026-12-28)
+
+[BAML's MIR linker](https://github.com/BoundaryML/baml/blob/09b3b03da55d30227b454817a710fb39b5e09331/baml_language/crates/baml_mir_linker/src/relocate.rs#L126-L254)
+shares read-only export data between linker tasks. Walking the export
+data in Bald exposed another opportunity for reuse. The order of
+`.dynsym` entries can differ substantially from the order of the names
+in `.dynstr`. Repeated scans of the keys end up jumping around the
+string table, especially for large C++ libraries.
+
+The parser already builds `name@version` in symbol order. Once a run's
+storage is stable, use those prefixes for the base keys too. This
+changes the addresses of the bytes, preserving their contents, order
+and owners. Use the shortcut only for runs of at least 512 definitions
+where **each** definition added both keys. A hidden version and an
+unversioned symbol can cancel in the counts while leaving the two
+lists out of step. Runs with either keep their original slices. A
+separate compact copy of all names did not pay for itself.
+
+On a Ryzen 9 7950X3D, CPUs 0–5, automatic workers and warm inputs, 130
+interleaved standalone GNU links per build, fresh output and no cache.
+Times are medians, with paired changes and 95% intervals.
+
+| Program | Before (ms) | After (ms) | Change |
+| --- | ---: | ---: | ---: |
+| C++ calling Clang and LLVM | 48.79 | 46.78 | −4.3% [−4.9, −3.6] |
+| Same libraries, grouped with static zlib | 80.36 | 76.89 | −5.4% [−6.4, −4.4] |
+| C calling LLVM | 23.79 | 23.56 | −1.0% [−1.7, −0.2] |
+| Qt 6 | 46.49 | 46.33 | −0.2% [−0.9, +0.5] |
+| Go JSON | 16.42 | 16.64 | +1.3% [+0.2, +2.4] |
+
+In a 330-pair repeat for smaller cases, Go JSON was +0.7% (−0.1% to
++1.5%). The five estimates were all within 0.7% of the baseline.
+In 188 pairs through GCC with prebuilt objects the two C++ programs
+saved 2.8% and 7.3%. The standalone C++ savings still measured 3.7%
+each with the earlier-archive shortcut already enabled. LLD mode
+showed little change.
+
+## Limit dependency searches to possible earlier archives (2026-12-28)
+
+[Kova's runtime index](https://github.com/kovalang-org/kova/blob/e2e674336a2ddcc6bbbc0cb370ffc3201bc1e71d/src/link/runtime_index.kova#L191-L293)
+and [Rat's archive selection](https://github.com/hexratcc/rat/blob/b4b02f2eac1beb450b819d7d7db77df91bde5c8b/src/linker/linker.cpp#L44-L81)
+suggested asking which providers a lookup could actually affect.
+
+In a native GNU link, a resolution through `DT_NEEDED` can suppress
+extraction for a shared library's reference only when its first archive
+provider has a lower scan rank. Skip the walk for libraries up to the
+first member. They still participate as providers for other libraries.
+
+When an archive precedes a library with at least 128 imports, use up to
+8,192 metadata rows to mark possible archive names in an 8 KiB bitmap.
+Keep the full search for hits. Stop using negative answers beyond the
+rank of any member that could have aliases, lacks complete native
+metadata or exceeds the budget. This uses ranks even when the input
+slice is out of order. Unassigned ranks cannot exclude a provider.
+Discover embedded IR first. Plugin links need the complete answers.
+
+On x86-64 Linux, 144 interleaved pairs through GCC in GNU mode used
+prebuilt objects, CPUs 0–5, automatic workers, warm inputs, a fresh
+output and a new private cache for every command. Times are medians to
+driver return. Changes use paired ratios with 95% intervals.
+
+| Program | Before (ms) | After (ms) | Change |
+| --- | ---: | ---: | ---: |
+| C using GTK, SQLite and Cairo | 22.48 | 19.70 | −12.3% [−13.0, −11.7] |
+| Qt 6 | 47.66 | 42.79 | −10.1% [−10.6, −9.6] |
+| C querying three FFmpeg libraries | 24.96 | 23.22 | −6.8% [−7.5, −6.1] |
+| C calling libcurl | 13.89 | 13.35 | −3.6% [−4.5, −2.7] |
+| C++ calling Clang and LLVM | 49.49 | 47.63 | −4.2% [−5.0, −3.3] |
+| C hello world | 7.39 | 7.40 | +0.5% [−0.3, +1.2] |
+| C++ hello world | 9.60 | 9.62 | −0.2% [−1.1, +0.7] |
+
+In 142 standalone pairs with an archive before GTK, the command took
+12.6% less time. Raising the budget to 32,768 rows gave little further
+benefit. LLD mode usually bypasses this search. All 13 LLD-mode
+intervals through GCC included zero.
+
+The two Bald builds agreed on 1,440 dependency cases and 720 cases
+around the cutoffs. The tests cover regular and thin archives, versioned
+symbols, indirect dependencies, linker scripts and both modes. A subset
+of 144 commands compared against GNU ld 2.42 had 12 existing differences
+in archive selection and unresolved references. Both Bald builds gave
+the same answers on those commands.
+
+## Reuse the archive probe for shared library order (2026-12-28)
+
+[Kova's runtime index](https://github.com/kovalang-org/kova/blob/e2e674336a2ddcc6bbbc0cb370ffc3201bc1e71d/src/link/runtime_index.kova#L191-L293)
+uses the imports of a program to select runtime sections. One useful
+variation for arbitrary archives is to keep a negative answer from the
+current link. In GNU mode, the first read of an `--as-needed` library
+in a link with explicit groups can ask whether an earlier archive
+could supply one of its definitions. This used to repeat the lookup
+for every exported name.
+
+When seeding such a library, each hit in the lazy table has just
+been recorded in `codegen_shadows`. Check the first member for each
+hit there, before visibility or plugin processing can remove entries.
+If no matching member precedes the library, the list that
+`needed_past_archives` would build is empty. Keep the ordinary demand
+test and skip that second walk. A possible earlier provider, including
+one through a default version, still takes the full path.
+
+On a Ryzen 9 7950X3D, CPUs 0–5, automatic workers, warm inputs, empty
+private caches and fresh outputs, 130 interleaved standalone GNU links
+per build gave these results. The table shows medians and paired changes
+with 95% intervals.
+
+| Program | Before (ms) | After (ms) | Change |
+| --- | ---: | ---: | ---: |
+| C++ calling Clang and LLVM | 48.79 | 47.88 | −1.7% [−2.4, −1.0] |
+| Same libraries, grouped with static zlib | 80.36 | 78.63 | −3.0% [−4.0, −2.1] |
+| C calling LLVM | 23.79 | 23.49 | −1.0% [−1.8, −0.2] |
+| Qt 6 | 46.49 | 46.38 | +0.1% [−0.9, +1.1] |
+| C calling FFmpeg | 24.99 | 25.16 | +0.9% [+0.3, +1.5] |
+
+In 188 separate pairs through GCC with prebuilt objects the C++ cases
+saved 1.7% and 1.0%. The FFmpeg difference did not repeat there
+(−0.1%, interval −0.5% to +0.4%). Most smaller links changed little.
+
+## Versioned imports in shared libraries (2026-12-28)
+
+[BAML's MIR linker](https://github.com/BoundaryML/baml/blob/09b3b03da55d30227b454817a710fb39b5e09331/baml_language/crates/baml_mir_linker/src/relocate.rs#L126-L254)
+shares import and export tables during relocation.
+[Rat](https://github.com/hexratcc/rat/blob/b4b02f2eac1beb450b819d7d7db77df91bde5c8b/src/linker/linker.cpp#L156-L221)
+keeps one demand table as it visits providers. Following a single
+versioned import through Bald exposed two separate allocation costs.
+
+- The parser stores `name@version` for later resolution. Build that
+  spelling once in the link arena. An unversioned reference still
+  borrows the original bytes.
+- The check for undefined references from shared libraries also sees
+  the base name and version separately. Without an index, try the default
+  version in each library first, sharing the GNU hash of the base name.
+  Build the explicit key only if that search fails. With an index, keep
+  looking up the exact spelling first. In either case a default match in
+  a later library still counts. A literal `@@` still takes the library's
+  full definition path. Keep the two object-file spellings and the
+  original diagnostic when neither library lookup succeeds.
+
+On a Ryzen 9 7950X3D, CPUs 0–7, release Bald in GNU mode, 192 interleaved
+pairs through GCC with prebuilt objects, warm inputs, fresh output and
+automatic worker selection. Medians include GCC startup. Percent changes
+use paired times with 95% intervals.
+
+| Program | Before (ms) | After (ms) | Change |
+| --- | ---: | ---: | ---: |
+| C querying three FFmpeg libraries | 19.78 | 19.28 | −2.5% [−2.9, −2.2] |
+| C querying libcurl | 11.05 | 10.80 | −2.0% [−2.4, −1.7] |
+| C using GTK, SQLite and Cairo | 16.44 | 16.33 | −0.7% [−1.3, −0.2] |
+| C calling libclang | 16.12 | 15.97 | −0.9% [−1.3, −0.5] |
+| C++ hello world | 7.44 | 7.43 | −0.5% [−1.0, +0.0] |
+
+In the same LLD-mode experiment all nine intervals included zero.
+A separate 194-round direct GNU comparison isolated the lookup change.
+For the FFmpeg and libcurl calls it saved 1.8% and 2.5% respectively.
+Adding the arena change brought those to 3.3% and 3.4%. With 16,384
+synthetic versioned imports, lookup alone saved 2.1%, both together 4.2%.
+A trial that only changed storage sometimes slowed down the subsequent
+version check on long names. Prefetching names gave mixed results.
+
 ## Absolute fields in unallocated x86-64 sections (2026-12-28)
 
 [Lingua](https://github.com/autobutler-org/lingua/blob/e79aa72e2b7032e7924f832056535f0a5bee6cf8/src/build/link/mod.rs#L93-L135)

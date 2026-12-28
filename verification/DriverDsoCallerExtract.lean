@@ -15,13 +15,13 @@ private def callerSig :=
   "fn collect_dso_definitions(_1: &Par, _2: &NameHashKeys, _3: &SharedObject<'_>, _4: usize, _5: &LazyTable, _6: bool, _7: &Names, _8: &mut FileSeed<'_, '_>) -> ()"
 
 private def probeSig :=
-  "fn collect_dso_definitions::{closure#1}(_1: &{closure@crates/bald-resolve-extract-seed-inputs/src/lib.rs:552:21: 552:52}, _2: std::ops::Range<usize>) -> Vec<(EntryRef<'_>, &[u8], usize)>"
+  "fn collect_dso_definitions::{closure#1}(_1: &{closure@crates/bald-resolve-extract-seed-inputs/src/lib.rs:554:21: 554:52}, _2: std::ops::Range<usize>) -> Vec<(EntryRef<'_>, &[u8], usize)>"
 
 private def visitSig :=
-  "fn collect_dso_definitions::{closure#1}::{closure#0}(_1: &mut {closure@crates/bald-resolve-extract-seed-inputs/src/lib.rs:554:42: 554:54}, _2: &[u8], _3: usize) -> ()"
+  "fn collect_dso_definitions::{closure#1}::{closure#0}(_1: &mut {closure@crates/bald-resolve-extract-seed-inputs/src/lib.rs:556:42: 556:54}, _2: &[u8], _3: usize) -> ()"
 
 private def workerSig :=
-  "fn collect_dso_definitions::{closure#2}(_1: &{closure@crates/bald-resolve-extract-seed-inputs/src/lib.rs:568:32: 568:39}, _2: usize) -> Vec<(EntryRef<'_>, &[u8], usize)>"
+  "fn collect_dso_definitions::{closure#2}(_1: &{closure@crates/bald-resolve-extract-seed-inputs/src/lib.rs:570:32: 570:39}, _2: usize) -> Vec<(EntryRef<'_>, &[u8], usize)>"
 
 private def dict : Dictionary Op :=
   [([], .skip),
@@ -37,13 +37,13 @@ private def dict : Dictionary Op :=
      "_18 = &mut ((*_8).10: std::vec::Vec<(bald_resolve_lazy_table::EntryRef<'_>, bool)>)",
      "_19 = &_6",
      "_20 = &_4",
-     "_12 = {closure@crates/bald-resolve-extract-seed-inputs/src/lib.rs:512:22: 512:115} { ordered: move _13, seed__ordered_dso: move _14, seed__definitions: move _15, seed__shadows: move _16, seed__strong_shadows: move _17, seed__codegen_shadows: move _18, lazy: copy _5, dso: copy _3, lld: move _19, commons: copy _7, file_index: move _20 }",
+     "_12 = {closure@crates/bald-resolve-extract-seed-inputs/src/lib.rs:514:22: 514:115} { ordered: move _13, seed__ordered_dso: move _14, seed__definitions: move _15, seed__shadows: move _16, seed__strong_shadows: move _17, seed__codegen_shadows: move _18, lazy: copy _5, dso: copy _3, lld: move _19, commons: copy _7, file_index: move _20 }",
      "_22 = &((*_3).9: bald_dso_definitions::Definitions<'_>)",
      "_21 = Definitions::<'_>::key_count(move _22) -> return"], .capture),
    (["_23 = Gt(copy _21, const 0_usize)"], .positive),
    (["_24 = LazyTable::batch_name_limit(copy _5, copy _21) -> return"], .limit),
    (["_26 = &_24",
-     "_25 = {closure@crates/bald-resolve-extract-seed-inputs/src/lib.rs:552:21: 552:52} { dso: copy _3, limit: move _26, lazy: copy _5, name_hash_keys: copy _2 }",
+     "_25 = {closure@crates/bald-resolve-extract-seed-inputs/src/lib.rs:554:21: 554:52} { dso: copy _3, limit: move _26, lazy: copy _5, name_hash_keys: copy _2 }",
      "_29 = current_num_threads() -> return"], .probeEnv),
    (["_28 = ExtractionPolicy::parallel_dso_seeds(const bald_performance_policy::extraction::PRODUCTION, copy _21, move _29) -> return"], .policy),
    (["_33 = core::num::<impl usize>::div_ceil(copy _21, const collect_dso_definitions::CHUNK) -> return"], .ceil),
@@ -51,13 +51,13 @@ private def dict : Dictionary Op :=
      "_31 = Par::into_iter::<std::ops::Range<usize>>(copy _1, move _32) -> return"], .parRange),
    (["_35 = &_25",
      "_36 = &_21",
-     "_34 = {closure@crates/bald-resolve-extract-seed-inputs/src/lib.rs:568:32: 568:39} { probe: move _35, symbols: move _36 }",
-     "_30 = <rayon::range::Iter<usize> as rayon::iter::ParallelIterator>::flat_map_iter::<{closure@crates/bald-resolve-extract-seed-inputs/src/lib.rs:568:32: 568:39}, Vec<(EntryRef<'_>, &[u8], usize)>>(move _31, move _34) -> return"], .bind),
-   (["_27 = <FlatMapIter<rayon::range::Iter<usize>, {closure@crates/bald-resolve-extract-seed-inputs/src/lib.rs:568:32: 568:39}> as rayon::iter::ParallelIterator>::collect::<Vec<(EntryRef<'_>, &[u8], usize)>>(move _30) -> return"], .collect),
+     "_34 = {closure@crates/bald-resolve-extract-seed-inputs/src/lib.rs:570:32: 570:39} { probe: move _35, symbols: move _36 }",
+     "_30 = <rayon::range::Iter<usize> as rayon::iter::ParallelIterator>::flat_map_iter::<{closure@crates/bald-resolve-extract-seed-inputs/src/lib.rs:570:32: 570:39}, Vec<(EntryRef<'_>, &[u8], usize)>>(move _31, move _34) -> return"], .bind),
+   (["_27 = <FlatMapIter<rayon::range::Iter<usize>, {closure@crates/bald-resolve-extract-seed-inputs/src/lib.rs:570:32: 570:39}> as rayon::iter::ParallelIterator>::collect::<Vec<(EntryRef<'_>, &[u8], usize)>>(move _30) -> return"], .collect),
    (["_37 = &_25",
      "_39 = std::ops::Range::<usize> { start: const 0_usize, end: copy _21 }",
      "_38 = (move _39,)",
-     "_27 = <{closure@crates/bald-resolve-extract-seed-inputs/src/lib.rs:552:21: 552:52} as Fn<(std::ops::Range<usize>,)>>::call(move _37, move _38) -> return"], .serial),
+     "_27 = <{closure@crates/bald-resolve-extract-seed-inputs/src/lib.rs:554:21: 554:52} as Fn<(std::ops::Range<usize>,)>>::call(move _37, move _38) -> return"], .serial),
    (["_41 = move _27",
      "_40 = <Vec<(EntryRef<'_>, &[u8], usize)> as IntoIterator>::into_iter(move _41) -> return"], .consume),
    (["_42 = move _40"], .init),
@@ -73,7 +73,7 @@ private def dict : Dictionary Op :=
    (["drop(_42) -> return"], .finish),
    (["_52 = Option::<&&DsoSym<'_>>::copied(move _53) -> return"], .copied),
    (["_51 = (copy _46, copy _47, move _52)",
-     "_49 = <{closure@crates/bald-resolve-extract-seed-inputs/src/lib.rs:512:22: 512:115} as FnMut<(EntryRef<'_>, &[u8], Option<&DsoSym<'_>>)>>::call_mut(move _50, move _51) -> return"], .record),
+     "_49 = <{closure@crates/bald-resolve-extract-seed-inputs/src/lib.rs:514:22: 514:115} as FnMut<(EntryRef<'_>, &[u8], Option<&DsoSym<'_>>)>>::call_mut(move _50, move _51) -> return"], .record),
    (["_57 = &((*_3).9: bald_dso_definitions::Definitions<'_>)",
      "_56 = Definitions::<'_>::len(move _57) -> return"], .bypass),
    (["_3 = Vec::<(EntryRef<'_>, &[u8], usize)>::new() -> return"], .empty),
@@ -83,8 +83,8 @@ private def dict : Dictionary Op :=
      "_10 = no_retag copy ((*_1).2: &bald_resolve_lazy_table::LazyTable)",
      "_11 = no_retag copy ((*_1).3: &bald_input_name::NameHashKeys)",
      "_7 = &mut _3",
-     "_6 = {closure@crates/bald-resolve-extract-seed-inputs/src/lib.rs:554:42: 554:54} { limit: copy _9, lazy: copy _10, name_hash_keys: copy _11, hits: move _7 }",
-     "_4 = Definitions::<'_>::for_each_key::<{closure@crates/bald-resolve-extract-seed-inputs/src/lib.rs:554:42: 554:54}>(move _5, copy _2, move _6) -> return"], .visit),
+     "_6 = {closure@crates/bald-resolve-extract-seed-inputs/src/lib.rs:556:42: 556:54} { limit: copy _9, lazy: copy _10, name_hash_keys: copy _11, hits: move _7 }",
+     "_4 = Definitions::<'_>::for_each_key::<{closure@crates/bald-resolve-extract-seed-inputs/src/lib.rs:556:42: 556:54}>(move _5, copy _2, move _6) -> return"], .visit),
    (["_0 = move _3"], .yieldHits),
    (["_5 = PtrMetadata(copy _2)",
      "_12 = no_retag copy ((*_1).0: &usize)",
@@ -98,7 +98,7 @@ private def dict : Dictionary Op :=
      "_15 = no_retag copy ((*_1).3: &mut std::vec::Vec<(bald_resolve_lazy_table::EntryRef<'_>, &[u8], usize)>)",
      "_11 = (copy _9, copy _2, copy _3)",
      "_10 = Vec::<(EntryRef<'_>, &[u8], usize)>::push(copy _15, move _11) -> return"], .push),
-   (["_13 = no_retag copy ((*_1).0: &{closure@crates/bald-resolve-extract-seed-inputs/src/lib.rs:552:21: 552:52})",
+   (["_13 = no_retag copy ((*_1).0: &{closure@crates/bald-resolve-extract-seed-inputs/src/lib.rs:554:21: 554:52})",
      "_6 = MulWithOverflow(copy _2, const collect_dso_definitions::CHUNK)",
      "assert(!move (_6.1: bool), \"attempt to compute `{} * {}`, which would overflow\", copy _2, const collect_dso_definitions::CHUNK) -> success"], .start),
    (["_5 = move (_6.0: usize)",
@@ -113,8 +113,8 @@ private def dict : Dictionary Op :=
      "_7 = <usize as Ord>::min(move _8, move _9) -> return"], .clamp),
    (["_4 = std::ops::Range::<usize> { start: move _5, end: move _7 }",
      "_3 = (move _4,)",
-     "_0 = <{closure@crates/bald-resolve-extract-seed-inputs/src/lib.rs:552:21: 552:52} as Fn<(std::ops::Range<usize>,)>>::call(copy _13, move _3) -> return"], .invoke),
-   (["_10 = no_retag copy ((*_1).0: &{closure@crates/bald-resolve-extract-seed-inputs/src/lib.rs:552:21: 552:52})",
+     "_0 = <{closure@crates/bald-resolve-extract-seed-inputs/src/lib.rs:554:21: 554:52} as Fn<(std::ops::Range<usize>,)>>::call(copy _13, move _3) -> return"], .invoke),
+   (["_10 = no_retag copy ((*_1).0: &{closure@crates/bald-resolve-extract-seed-inputs/src/lib.rs:554:21: 554:52})",
      "_5 = Mul(copy _2, const collect_dso_definitions::CHUNK)",
      "_11 = no_retag copy ((*_1).1: &usize)",
      "_7 = copy (*_11)",
@@ -123,7 +123,7 @@ private def dict : Dictionary Op :=
      "_6 = <usize as Ord>::min(move _7, move _8) -> return"], .wrapping),
    (["_4 = std::ops::Range::<usize> { start: move _5, end: move _6 }",
      "_3 = (move _4,)",
-     "_0 = <{closure@crates/bald-resolve-extract-seed-inputs/src/lib.rs:552:21: 552:52} as Fn<(std::ops::Range<usize>,)>>::call(copy _10, move _3) -> return"], .invoke),
+     "_0 = <{closure@crates/bald-resolve-extract-seed-inputs/src/lib.rs:554:21: 554:52} as Fn<(std::ops::Range<usize>,)>>::call(copy _10, move _3) -> return"], .invoke),
    (["_5 = PtrMetadata(copy _2)",
      "_12 = no_retag copy ((*_1).0: &usize)",
      "_6 = copy (*_12)",

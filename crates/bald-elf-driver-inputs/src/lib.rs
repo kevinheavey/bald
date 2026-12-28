@@ -94,15 +94,10 @@ fn parse_just_symbols(path: &str, data: &[u8], lld: bool) -> Result<Vec<JustSymb
     Ok(out)
 }
 
-/// Report symbols a shared library on the link line needs and nobody
-/// defines (`--no-allow-shlib-undefined`, an executable's default).
-///
-/// GNU ld loaded the DT_NEEDED chain before the link (glibc references the
-/// loader's private symbols): `kept` holds the libraries it keeps, on the
-/// line or loaded for DT_NEEDED, and what none of them defines is reported.
-/// As ld.lld (`lld`), `kept` holds the libraries on the line whose every
-/// DT_NEEDED entry is on the line too, which is all LLD checks, and any
-/// library on the line answers their references.
+/// Diagnose unanswered library references (`--no-allow-shlib-undefined`, the executable default).
+/// GNU ld checks the kept DT_NEEDED closure, including glibc's use of the loader.
+/// LLD checks only libraries with every DT_NEEDED on the command line and accepts
+/// definitions from any library on the line.
 pub fn check_shlib_undefined<'link>(
     par: &bald_par::Par,
     diagnostics: &bald_args_diagnostics::Diagnostics,
@@ -128,14 +123,10 @@ pub fn check_shlib_undefined<'link>(
 /// The sonames the output names in DT_NEEDED; `None` stands for all.
 pub type Loaded<'a> = Option<&'a rustc_hash::FxHashSet<&'a [u8]>>;
 
-/// As [`check_shlib_undefined`], with the action for what is open and the
-/// `--wrap` names: a library's plain reference to a wrapped `foo` is
-/// answered by `__wrap_foo`, as GNU ld (which renames it) answers it. LLD
-/// reported it as undefined although the wrapper was defined (LLD #88082).
-///
-/// `loaded` names the libraries the output keeps as DT_NEEDED (`None`: all
-/// of them). Under LLD a weak undefined still hides the strong references
-/// of a library the output does not load, which cannot fail at run time.
+/// As [`check_shlib_undefined`], with a diagnostic policy and `--wrap` names.
+/// GNU ld accepts `__wrap_foo` for a library's plain `foo` (LLD #88082).
+/// `loaded` gives the output's DT_NEEDED entries (`None` means all). In LLD
+/// mode a weak undefined hides strong uses in a library that is never loaded.
 pub fn check_shlib_undefined_with_action<'link>(
     par: &bald_par::Par,
     diagnostics: &bald_args_diagnostics::Diagnostics,
@@ -150,10 +141,8 @@ pub fn check_shlib_undefined_with_action<'link>(
     (gc_sections, ignore_regular, weak_ir, ir_definitions): (bool, bool, &[Vec<u8>], &[Vec<u8>]),
     (action, wrap): (bald_args_elf::UndefAction, &[String]),
 ) -> Result<()> {
-    // GCC's libc linker script commonly lists the ELF interpreter as an
-    // AS_NEEDED input. Positional selection correctly omits a duplicate
-    // DT_NEEDED entry, but the interpreter is still in the process-wide
-    // lookup scope and satisfies libc's private `_dl_*` imports.
+    // GCC's libc script can mark the interpreter AS_NEEDED. It answers libc's
+    // private imports even when positional selection omits its DT_NEEDED.
     let interpreter_soname = std::path::Path::new(dynamic_linker).file_name().map(|name| name.as_encoded_bytes());
     let interpreter = (dsos.iter())
         .filter(|dso| interpreter_soname == Some(dso.soname.as_slice()))
@@ -161,7 +150,9 @@ pub fn check_shlib_undefined_with_action<'link>(
     // LLD takes a definition from any library on the line, checked or not.
     let providers = if lld { dsos.iter().collect() } else { kept.iter().copied().chain(interpreter).collect() };
     let provided = FirstDefinitions::new(par, providers, kept.iter().map(|dso| dso.strong_undefs.len()).sum());
-    let sonames: rustc_hash::FxHashSet<_> = dsos.iter().map(|dso| dso.soname.as_slice()).collect();
+    // A named provider in this scope can prove existence. Misses and
+    // duplicate SONAMEs still have the full search available.
+    let sonames: rustc_hash::FxHashMap<_, _> = provided.libraries().map(|dso| (dso.soname.as_slice(), dso)).collect();
     // Built only for an unresolved DSO use. The last: is a name's first library reference weak?
     let original_weak = bald_par::Once::<rustc_hash::FxHashSet<&[u8]>>::new();
     let original_definitions = bald_par::Once::<rustc_hash::FxHashSet<&[u8]>>::new();
@@ -205,11 +196,9 @@ pub fn check_shlib_undefined_with_action<'link>(
                 && resolution.lookup(name).is_none_or(|g| g.strong_reference().is_none())
                 && first_weak.get_or_init(first_references).get(name) == Some(&true))
     };
-    // A reference that asks for a version wants a definition of that
-    // version: a library's, or an object's `.symver` one. Nothing else
-    // answers it, not even the object's plain definition or one a version
-    // script versions (`undefined reference to `lfun@V2'`), in GNU ld and
-    // LLD 23 alike.
+    // Both GNU ld and LLD 23 require the exact version in a library or
+    // a regular object's .symver. A version script on a plain definition
+    // cannot satisfy the reference.
     let regular = |def: &resolve::Definition| {
         matches!(
             def,
@@ -221,28 +210,32 @@ pub fn check_shlib_undefined_with_action<'link>(
     };
     let defined = |name: &[u8]| resolution.lookup(name).is_some_and(|g| regular(&g.def));
     let versioned = |name: &[u8], version: &[u8]| -> Option<Vec<u8>> {
-        let default = |dso: &bald_dynamic::SharedObject| match name.windows(2).any(|pair| pair == b"@@") {
-            true => (dso.definition(name)).is_some_and(|symbol| symbol.version == Some(version)),
-            false => dso.defs.version_of(name).matches(version),
-        };
-        let key = [name, b"@", version].concat();
-        let found = provided.is_indexed() && provided.has_key(&key)
-            || provided.libraries().any(default)
-            || provided.has_key(&key)
-            || defined(&key)
-            || defined(&[name, b"@@", version].concat());
+        let key = provided.missing_version(name, version)?;
+        let found = defined(&key) || defined(&[name, b"@@", version].concat());
         (!found).then_some(key)
     };
     let wraps = |name: &[u8]| wrap.iter().any(|wrapped| wrapped.as_bytes() == name);
     let unanswered =
-        |loaded: bool, &(name, version): &(&'link [u8], Option<bald_dso_tables::NeededVersion>)| match version {
-            // LLD 23 reads a version only from a library on the line named as
-            // `.gnu.version_r` names it, and checks nothing else: the reference
-            // may bind to any `name` at run time. An empty version is that of
-            // an index without a need, which no library provides.
-            Some(version) if lld && !version.name.is_empty() && !sonames.contains(version.file) => None,
-            Some(version) => versioned(name, version.name).map(std::borrow::Cow::from),
+        |loaded: bool,
+         direct: &[&bald_dynamic::SharedObject],
+         &(name, version): &(&'link [u8], Option<bald_dso_tables::NeededVersion>)| match version {
+            Some(version) => {
+                let provider = sonames.get(version.file);
+                // LLD 23 ignores a version need naming an absent library.
+                // An empty version stands for an index without a need.
+                if lld && !version.name.is_empty() && provider.is_none() {
+                    return None;
+                }
+                // Literal @@ requests have separate default-version rules.
+                if !name.contains(&b'@') && provider.is_some_and(|d| d.defs.version_of(name).matches(version.name)) {
+                    return None;
+                }
+                versioned(name, version.name).map(std::borrow::Cow::from)
+            }
             None => {
+                if direct.iter().any(|d| d.defs.contains_key(name)) {
+                    return None;
+                }
                 let real = name.strip_prefix(b"__real_").filter(|real| lld && wraps(real));
                 let answered = real.is_some_and(|real| is_satisfied(real, loaded))
                     || is_satisfied(name, loaded)
@@ -250,12 +243,18 @@ pub fn check_shlib_undefined_with_action<'link>(
                 (!answered).then_some(name.into())
             }
         };
-    // Every reference asks each provider, and a desktop application's
-    // libraries make a hundred thousand of them.
     let open = (par.iter(kept))
         .flat_map_iter_par(|par, dso| {
             let loaded = loaded.is_none_or(|loaded| loaded.contains(dso.soname.as_slice()));
-            let open = |reference| Some((unanswered(loaded, reference)?, dso.name.as_str()));
+            // The index answers from enumerated keys, which can disagree with
+            // individual hash lookups on a stale table. Keep its answer.
+            // Bound extra probes even for repeated DT_NEEDED entries.
+            let direct: Vec<_> = if provided.is_indexed() || dso.strong_undefs.is_empty() {
+                Vec::new()
+            } else {
+                dso.needed.iter().take(8).filter_map(|&dep| sonames.get(dep).copied()).collect()
+            };
+            let open = |reference| Some((unanswered(loaded, &direct, reference)?, dso.name.as_str()));
             par.iter(&dso.strong_undefs).filter_map(open).collect::<Vec<_>>()
         })
         .collect();

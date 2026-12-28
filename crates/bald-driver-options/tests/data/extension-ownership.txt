@@ -7,6 +7,7 @@
 0 --bp-compression-sort-section
 0 --bp-startup-sort
 0 --bss-plt
+0 --compression-sort
 0 --ctors-in-init-array
 0 --define-common
 0 --detach

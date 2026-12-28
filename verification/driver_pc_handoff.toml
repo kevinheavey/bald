@@ -1,4 +1,4 @@
 # Standalone proof_mir case. Only the normal path to bb213 is lowered.
 [pc-handoff]
-checked = "fa899c0f59c5d069105c0fd28de5a1f62d1c79adc506fda8683023fa8619d845"
-unchecked = "a5bd8cb39939c7ee79c541e93d5ceba27998f385f18021d12614ab794db922c3"
+checked = "7bad72d996dfb3b3a64dcbc091a7893179c792cbcb868f63406aa68bf4450ce1"
+unchecked = "e8c00a6537cac1e71a8884f6c5ead04df8062f4bcc613596d15ff5cf444f1be6"

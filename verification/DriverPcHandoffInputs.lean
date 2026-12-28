@@ -16,6 +16,7 @@ structure Inputs where
   lines : Nat
   fragment : Bool
   order : Nat
+  sections : Nat  -- BalancedOrder.sections length
   startup : Bool
   compression : Nat
   symbols : Nat
@@ -46,6 +47,7 @@ def gnu : Inputs where
   lines := 0
   fragment := false
   order := 0
+  sections := 0
   startup := false
   compression := 0
   symbols := 0

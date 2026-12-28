@@ -23,6 +23,7 @@ pub(super) struct Outputs {
     database: Option<PathBuf>,
     key: [u8; 8],
     previous: Option<Snapshot>,
+    pub debug_database: Option<Vec<u8>>,
     pub candidate: Candidate,
     pub profile: Option<(u8, PathBuf)>,
 }
@@ -51,7 +52,7 @@ impl Outputs {
             .transpose()
     }
 
-    pub(super) fn restore(&mut self, dir: &Path, debug: bool) -> Result<Option<Inlinees>> {
+    pub(super) fn restore(&mut self, dir: &Path, debug: bool, key: Option<[u8; 16]>) -> Result<Option<Inlinees>> {
         if let Some(path) = &self.database
             && (self.profile.is_none() || self.object.is_file())
             && let Some((pair, mut object, mut database)) =
@@ -60,29 +61,35 @@ impl Outputs {
             if database.len() < 24 {
                 return Ok(None);
             }
-            let inlinees = if debug {
-                let Some(inlinees) = Inlinees::prepare(&mut object) else { return Ok(None) };
-                Some(inlinees)
-            } else {
-                None
-            };
-            // Mark private input stamps. C2 writes a fresh stamp on output but can
-            // leave its input IPDB untouched when it declines incremental generation.
-            let Some(snapshot) = Snapshot::mark(pair, &mut object) else { return Ok(None) };
-            database[10] = 1;
-            // A helper that selects no IR must never return an old object.
-            fs::write(dir.join("previous.iobj"), &object)?;
-            fs::write(dir.join("generated.ipdb"), database)?;
-            self.previous = Some(snapshot);
-            if !debug && pair.selection() != [0; 16] {
-                // Keep the already checked bytes until selection finishes.
-                // On a hit even an external companion need not copy them back.
+            if key == Some(pair.selection()) && pair.selection() != [0; 16] {
+                self.debug_database = debug.then_some(database);
+                self.candidate.offer(pair, object, false);
+                return Ok(None);
+            }
+            let inlinees = debug.then(|| Inlinees::prepare(&mut object)).flatten();
+            // PGO can emit S_CALLERS. Such an object is safe to replay
+            // unchanged but cannot be retagged for the incremental copier.
+            let staged = !debug || inlinees.is_some();
+            if staged {
+                let Some(snapshot) = Snapshot::mark(pair, &mut object) else { return Ok(None) };
+                let stamp = std::mem::replace(&mut database[10], 1);
+                fs::write(dir.join("previous.iobj"), &object)?;
+                fs::write(dir.join("generated.ipdb"), &database)?;
+                self.previous = Some(snapshot);
+                database[10] = stamp;
                 snapshot.unmark(&mut object).context("missing IOBJ timestamp")?;
-                self.candidate.offer(pair, object);
+            }
+            if pair.selection() != [0; 16] {
+                self.debug_database = debug.then_some(database);
+                self.candidate.offer(pair, object, staged);
             }
             return Ok(inlinees);
         }
         Ok(None)
+    }
+
+    pub(super) fn staged(&self) -> bool {
+        self.previous.is_some()
     }
 
     pub(super) fn publish(
@@ -102,15 +109,11 @@ impl Outputs {
             // exists, keep updating it even after the pair was invalidated.
             return Ok(None);
         }
-        // C2 can leave its input database untouched when it copies every
-        // function or declines incremental codegen. Neither implies the
-        // output object is unchanged. In particular, constants can change.
+        // An untouched database can still accompany changed constants.
         let prior = self.previous.filter(|_| {
             database.is_some_and(|db| db.get(10..12) == Some(&[1, 0])) && dir.join("previous.iobj").is_file()
         });
-        // A different input (even a compiler timestamp change) can
-        // produce identical output. In that case update the selection
-        // without rechecking the COFF symbol order or rewriting the IPDB.
+        // Rebind identical output without comparing symbols or rewriting the IPDB.
         let trailer = prior.map(|s| s.trailer);
         // C2 can rewrite the PGD even when it leaves the IPDB intact.
         let profile = if database.is_some() { self.digest()? } else { None };
@@ -182,7 +185,7 @@ mod tests {
         let restore = || {
             let mut state =
                 Outputs { object: object.clone(), database: Some(database.clone()), key, ..Outputs::default() };
-            state.restore(dir.path(), false).unwrap();
+            state.restore(dir.path(), false, None).unwrap();
             state
         };
         assert!(restore().candidate.replay().is_none());
@@ -197,6 +200,10 @@ mod tests {
         let mut state = restore();
         fs::remove_file(dir.path().join("previous.iobj")).unwrap();
         assert_eq!(state.candidate.unchanged(dir.path(), &[7; 16]).unwrap(), [0]);
+        let mut candidate = super::Candidate::default();
+        candidate.offer(pair, bytes.to_vec(), false);
+        assert_eq!(candidate.unchanged(dir.path(), &[7; 16]).unwrap(), [1]);
+        assert_eq!(candidate.replay().unwrap(), bytes);
         assert!(state.candidate.replay().is_none());
     }
 }

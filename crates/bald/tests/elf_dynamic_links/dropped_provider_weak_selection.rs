@@ -230,3 +230,62 @@ fn undefined_weak_size_is_link_time_zero_without_pie() {
         }
     }
 }
+
+/// The strong call keeps a provider for the weak call only if the
+/// reference is pending when the library gets its turn. The absolute
+/// address must be zero if that library is dropped. A spurious PLT
+/// entry here would turn the null check into a call.
+#[test]
+fn weak_and_strong_calls_share_a_provider_in_input_order() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let both = provider(&t, "both", "int gate(void) { return 11; } int optional(void) { return 2; }");
+    let other = provider(&t, "other", "int gate(void) { return 7; }");
+    let start = t.object(
+        "start.s",
+        r#"
+          .weak optional
+          .globl _start
+        _start:
+          call gate@PLT
+          mov %eax,%ebx
+          mov $optional,%eax
+          test %rax,%rax
+          je 1f
+          call *%rax
+          add %eax,%ebx
+        1:
+          mov %ebx,%edi
+          mov $60,%eax
+          syscall
+          .section .note.GNU-stack,"",@progbits
+        "#,
+    );
+    let driver = t.path("driver");
+    std::fs::create_dir(&driver).unwrap();
+    bald_test_support_base::stage_bfd_linker(bald_bfd_executable(), driver.join("ld.bfd")).unwrap();
+    let begin = Path::new("-Wl,--start-group");
+    let end = Path::new("-Wl,--end-group");
+    let image = t.path("program");
+    let cases: [(&[&Path], i32); 4] = [
+        (&[&start, &both, &other], 13),
+        (&[&both, &start, &other], 7),
+        (&[begin, &both, &start, end, &other], 13),
+        (&[&start, &other, &both], 7),
+    ];
+    for (inputs, status) in cases {
+        for reference in [true, false] {
+            let mut cc = uncached("cc");
+            if !reference {
+                cc.arg(format!("-B{}", driver.display())).arg("-Wl,--no-fork,--threads=4");
+            }
+            cc.args(["-fuse-ld=bfd", "-nostdlib", "-no-pie", "-Wl,--as-needed,-z,dynamic-undefined-weak"])
+                .args(inputs)
+                .arg("-o")
+                .arg(&image)
+                .checked_as("link weak and strong calls");
+            assert_eq!(run(&image).status.code(), Some(status), "{inputs:?}, reference={reference}");
+            let records = readelf_stdout(&["-rW"], &image);
+            assert_eq!(records.contains("optional"), status == 13, "{records}");
+        }
+    }
+}

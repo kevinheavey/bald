@@ -30,20 +30,29 @@ def check(root, bald, tools, runtime, env):
 
     def link(ltcg, mode, version=b"1.12.1"):
         image.unlink(missing_ok=True)
-        log = run(ninja, [*driver, ltcg, mode], env)
+        log = run(ninja, [*driver, ltcg, mode, "/time"], env)
         verify(image, version)
         return log
 
     link("/ltcg", "/genprofile")
+    # Exercise LINK on a real C++ training database before Bald uses it.
+    pgd = ninja / "ninja.pgd"
+    original_pgd = pgd.read_bytes()
+    image.unlink()
+    report = run(ninja, [tools / "link.exe", *driver[3:], "/ltcg", "/useprofile"], env)
+    if b"profiled functions" not in report:
+        raise RuntimeError(f"LINK did not apply the Ninja profile: {report!r}")
+    verify(image)
+    pgd.write_bytes(original_pgd)
     reused = b"Bald reused the unchanged MSVC LTCG object"
     for ltcg in ("/ltcg", "/ltcg:incremental"):
         log = link(ltcg, "/useprofile")
         if b"profiled functions" not in log:
             raise RuntimeError(f"Ninja did not use the profile: {log!r}")
-        # Initializing C2 on a cache hit must leave the next link reusable.
+        # Both warm links must bypass C2 startup and staging the incremental pair.
         for _ in range(2):
             log = link(ltcg, "/useprofile")
-            if reused not in log:
+            if reused not in log or b"pe-c2-replay:" not in log or b"pe-c2-stage:" in log:
                 raise RuntimeError(f"expected complete Ninja object reuse for {ltcg}: {log!r}")
 
     source = ninja / "src/ninja.cc"
@@ -60,7 +69,7 @@ def check(root, bald, tools, runtime, env):
         raise RuntimeError(f"expected partial Ninja recompilation: {log!r}")
     print("Ninja", runtime, "compiled", int(stats[1]), "of", int(stats[2]), "functions")
     log = link("/ltcg:incremental", "/useprofile", b"1.12.1-edited")
-    if reused not in log:
+    if reused not in log or b"pe-c2-replay:" not in log or b"pe-c2-stage:" in log:
         raise RuntimeError(f"expected complete Ninja object reuse: {log!r}")
 
 

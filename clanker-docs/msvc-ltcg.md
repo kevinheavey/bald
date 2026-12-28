@@ -43,6 +43,11 @@ or x64 output. Compiler file versions are checked separately for each
 host. Even for the same ARM64 output and toolset, changing the compiler
 host triggers a fresh incremental build.
 
+The ARM64 compiler also accepts `/arm64EC /GL` with C2 **19.44.35230.0**
+and **19.52.37032.0** on both hosts. Use `/machine:arm64ec` at link
+time and select the ARM64 CRT and SDK libraries with EC indexes.
+The compiler's profile database identifies this target as ARM64X.
+
 VS 2017 C2 19.16.27054.0 rejected the generator interface. Use the LINK
 backend with its matching toolset instead. Keep the toolset's
 `mspdbcore.dll` beside C2. VS 2026 requires it at startup. Earlier toolsets
@@ -259,12 +264,29 @@ the image while reusing the same compiler output. The check uses file
 contents and covers libraries found through directives, even if their
 timestamps are unchanged.
 
+For native Windows command-line links with caching enabled, Bald saves
+the selection and the sequence of library requests in a checksummed
+`.c2sel` file beside the object cache. It verifies the compiler version,
+manifest, selected IR and compiler PDBs again. Before each request, the
+hash of the preceding inputs must match. Each answer comes from the
+current library search and enters the hash for the next check. A late
+miss passes the answers already obtained to normal C2 selection so
+directives are applied once. A missing or damaged file also falls back
+to normal selection. Keep this cache in a trusted directory.
+
+With `/time`, `pe-c2-replay` reports reuse before C2 initialization.
+On this path Bald still reads and verifies both incremental files but
+skips writing the private copies. `pe-c2-stage` records those writes
+when the compiler needs prior state. A changed profile still invalidates
+reuse even when the selection matches.
+
 The automatic BC26 backend asks the driver to compare this fingerprint
 with a single `K` request. A hit reuses the driver's checked bytes and
 reports `Bald reused the unchanged MSVC LTCG object`. No object transfer
-back from the companion is needed. Ordinary full generation, `/DEBUG`,
-explicit `/LTCGOUT`, external type servers and unrecognized producer or
-type records skip this shortcut. [Profile use](#profile-guided-ltcg)
+back from the companion is needed. Debug replay uses the validated
+IPDB to split the IOBJ into debug modules. Explicit `/LTCGOUT` retains
+the complete type payload. Ordinary full generation and unrecognized
+producer or type records skip this shortcut. [Profile use](#profile-guided-ltcg)
 has a separate object cache. The version 2 IOBJ trailer covers the
 fingerprint and both files. Older pairs get a fresh build.
 
@@ -299,7 +321,8 @@ functions from a previous object. The [debug reader](../crates/bald-pe-msvc-ltcg
 uses the counted `S_CALLERS` layout on the private copy so C2 also
 updates `S_INLINEES` references. It restores the original record kind
 before writing the output. An existing `S_CALLERS` record in the previous
-object disables this reuse. When the IPDB still uses the previous symbol
+object prevents partial copying. The validated pair still permits complete
+replay for an identical selection. When the IPDB still uses the previous symbol
 slots, Bald checks the new stream owners against the original object before
 using its module assignments for the new PDB.
 
@@ -471,7 +494,7 @@ accepts bigobj input and can generate bigobj debug objects per module.
 ### Direct backend limits
 
 - Direct [profile-guided LTCG](#profile-guided-ltcg) uses the MSVC driver syntax
-  on Windows and checks the PGD format and target machine.
+  on Windows and under Wine. Bald checks the PGD format and target machine.
 - The compiler ABI is undocumented. A crash inside C2 can terminate the
   Windows CLI. Embedded and Wine links isolate C2 in a worker.
   There is no automatic fallback to LINK.
@@ -524,7 +547,7 @@ invocation. A link with only ordinary inputs skips LINK.
 
 ### Profile-guided LTCG
 
-Bald can run C2 directly on Windows and write both the training and
+Bald can run C2 on Windows or through Wine and write both the training and
 optimized PE images. Use a matching Visual Studio developer shell with
 `pgort.lib`, the profiling runtime DLL and `pgomgr.exe` installed.
 Run both links from the same directory. In PowerShell:
@@ -536,6 +559,39 @@ bald-pe @flags /GENPROFILE
 .\app.exe
 bald-pe @flags /USEPROFILE
 ```
+
+On Linux use the automatic Windows companion as for ordinary LTCG.
+Set `BALD_C2_DLL` to the absolute host path to the selected `c2.dll`,
+put `wine64` on PATH and pass host paths for the PGD and library directories.
+The driver uses the default Wine mapping of `Z:` to `/` for the database.
+Run the training executable under Wine with the matching runtime DLL.
+Bald launches the toolset's adjacent `pgomgr.exe` under Wine for new counts.
+With `LIB` set to the host CRT and SDK library directories, test this path using
+`python scripts/probe-msvc-ltcg.py --direct-c2 --profile --bald target/release/bald-pe --wine-msvc-bin "$MSVC_BIN"`.
+
+To optimize a Bald-trained application with Microsoft LINK, use the same
+toolset and supply the original inputs and link options explicitly. In
+the example above, you can replace the last command with the following.
+
+```powershell
+link.exe /LTCG /USEPROFILE /PGD:app.pgd /OUT:app.exe main.obj
+```
+
+Direct C2 training adds a compact `/pogo/linkinfo` record to the PGD.
+It identifies Bald and records the command-line input names and MSVC
+switches. Keep their spelling consistent across links. LINK checks options
+such as `/OPT:REF`, and legacy `/LTCG:PGOPTIMIZE` also checks input names.
+Retraining replaces a stale record in the same stream and leaves an
+identical one alone. Before merging counts, both the command-line and
+embedded PE linkers check the version 2 training record
+for newly supplied link options such as `/OPT`, `/INCLUDE` and `/ENTRY`
+(LNK1268). Legacy PGOPTIMIZE also checks input names (LNK1269).
+Ordinary profile use and PGUPDATE allow renamed objects. Databases
+without this record remain usable by Bald.
+Bald updates the name map and MSF directory, releasing the old directory
+pages so LINK can merge counts. The profile and counter streams stay in
+place. For an older Bald database missing this record, repeat the
+training link and collect fresh counts.
 
 Run representative workloads on the instrumented image to create
 `.pgc` files. `/FASTGENPROFILE` is also available. By default the database
@@ -551,9 +607,14 @@ or `pe-c2-profile-reuse` when it reuses the existing profile.
 For each version 20 count file, Bald checks the database signature and
 compares the embedded run time and GUID with the merge records in PGD
 stream 12 since the last `pgomgr /clear`. Replacing a file with fresh counts
-under the same name still triggers a merge. Unknown formats, read errors
-and scans exceeding 256 directory entries, 64 count files or 1 MiB of
-history fall back to `pgomgr.exe`. Bald still rejects an untrained database.
+under the same name still triggers a merge. Bald streams the directory,
+opening one count file at a time regardless of the number of unrelated
+files. A valid numbered count with another program's stem and a different
+database signature can stay in the directory without starting the merger.
+A matching signature still requires a history check even after a rename.
+Bald reads history in chunks of at most 64 KiB across arbitrary MSF
+extents. Unknown formats, ambiguous signatures and read errors fall back
+to `pgomgr.exe`. Bald still rejects an untrained database.
 
 Bald reads the MSF directory and the 288-byte profile header in stream 6.
 Training always runs C2 and reads the stream 9 counter table directly
@@ -561,7 +622,7 @@ into the COFF object. Both paths check the version 44 format and target
 machine. An older BC26 companion may reject the profile record. Update
 it together with Bald.
 
-On an automatic release link using an existing profile, Bald can reuse
+On an automatic link using an existing profile, Bald can reuse
 the generated object after selecting the current inputs. The selection
 fingerprint covers the compiler, mode, database path, selected IR and
 library resolution. C2 updates the database during optimization, so Bald
@@ -579,8 +640,15 @@ link still runs, including after edits to ordinary COFF objects. The
 private cache holds one object with the `.pgo` suffix under the usual
 Bald cache path. Set `BALD_CACHE=0` or pass `--cache=0` to disable it. Keep the cache in a
 trusted directory. Missing or damaged entries fall back to generation.
-Debug links, explicit `/LTCGOUT`, external type servers and unknown
-producer or type records always require fresh generation.
+For full debug links the cache also checksums the section ownership
+table. Bald can recreate the PDB and an explicit `/LTCGOUT` from a hit.
+The private cache format is version 2. Older entries are replaced on
+the next generation.
+
+For `/Zi` the compiler must name a local absolute PDB inside the
+compiler process's working directory or a subdirectory. Bald hashes
+each shared PDB once per path and holds a read guard through generation.
+Inaccessible, unrecognized or out-of-tree dependencies prevent a hit.
 
 Bald passes the database and probe options during C2 initialization,
 before C2 reads any IR. Like LINK, it uses `-pgi` for training and `-pgu`
@@ -601,22 +669,21 @@ This also works with `/USEPROFILE:AGGRESSIVE`, `/LTCG:PGOPTIMIZE` and
 `/LTCG:PGUPDATE`. The [incremental pair](#incremental-code-generation)
 takes the place of the private profile object cache. After a code edit C2
 can copy unaffected functions from the IOBJ. Inspect the compiler's
-function counts to see how many it regenerated. A matching release link
+function counts to see how many it regenerated. A matching link
 can skip code generation entirely. The native link still runs.
 
 Bald merges pending counts before considering either kind of reuse.
 It binds the pair to the optimization mode, absolute database path and
 PGD stream contents left by C2. A change to any of these starts a fresh build.
-Training with `/LTCG:INCREMENTAL` is unsupported.
+Like LINK, Bald accepts `/LTCG:INCREMENTAL` during training but generates
+all instrumentation afresh. It honors explicit `/LTCGOUT` without
+publishing an IPDB. Use `/time` to see `pe-c2-full-instrumentation`.
 
 The [Ninja test](../scripts/ci/msvc-profile-ninja.py) builds Ninja 1.12.1
 with `/MD` and `/MT` on each complete x64 toolset on the runner. It runs
 full and incremental profile use, checks reuse on unchanged links, then
 edits a C++ function and checks partial recompilation and the new program
 output. This covers MSVC 14.29, 14.44 and 14.52.
-
-LINK expects a `linkinfo` stream that direct C2 training does not produce.
-Keep the same backend across the two steps.
 
 #### Profile options
 

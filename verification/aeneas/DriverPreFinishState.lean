@@ -8,7 +8,7 @@ variable {σ : Type} [Foreign σ]
 
 abbrev State (σ : Type) [Foreign σ] := bald_args_state.ParseState (σ := σ)
 
-/-- The ELF catalog erases PeArgs and Deferred. Measure exactly field 102
+/-- The ELF catalog erases PeArgs and Deferred. Measure PeArgs.105 (lld_link)
 and whether Deferred.0 is empty at this call, independently of all the
 other arguments. The latter is the Vec observation at deferred bb0. -/
 structure Observe (σ : Type) [Foreign σ] where
@@ -23,6 +23,34 @@ def request (o : Option bald_args_state.ordering.OrderFile) : Nat :=
   | some .Conflict => 3
 
 def bytes (p : std.path.PathBuf) : Bytes := p.map (fun b => b.val.toUInt8)
+
+open bald_balanced_order_types
+
+def balance (b : BalancedOrder (σ := σ)) : Balance where
+  sectionsEmpty := b.sections.val.isEmpty
+  restDefault := (match b.compression with | .None => true | _ => false) &&
+    !b.startup && !b.startup_compression && !b.verbose && b.traces.isNone
+
+def blank : BalancedOrder (σ := σ) := ⟨.None,alloc.vec.Vec.new _,false,false,false,none⟩
+
+theorem default_blank : BalancedOrder.Insts.CoreDefaultDefault.default (σ := σ) = .ok blank := by
+  simp [BalancedOrder.Insts.CoreDefaultDefault.default,Compression.Insts.CoreDefaultDefault.default,
+    alloc.vec.Vec.Insts.CoreDefaultDefault.default,core.default.DefaultBool.default,
+    core.option.Option.Insts.CoreDefaultDefault.default,blank]
+
+#print axioms default_blank
+
+theorem balance_blank {b : BalancedOrder (σ := σ)} (h : balance b = unbalanced) : b = blank := by
+  obtain ⟨kind,sections,startup,compression,verbose,traces⟩ := b
+  have empty : sections = alloc.vec.Vec.new _ := by
+    apply alloc.vec.Vec.ext
+    have e : sections.val.isEmpty = true := congrArg Balance.sectionsEmpty h
+    simpa using e
+  subst sections
+  cases kind <;> simp [balance,unbalanced] at h
+  simp_all [blank]
+
+#print axioms balance_blank
 
 def project (obs : Observe σ) (s : State σ) : Columns where
   output := bytes s.common.args.output
@@ -42,6 +70,9 @@ def project (obs : Observe σ) (s : State σ) : Columns where
   deferredEmpty := obs.empty s.last_wins
   order := request s.common.orders.elf
   machEmpty := s.common.orders.macho.val.isEmpty
+  pending := balance s.common.orders.balanced
+  installed := balance s.optimization.args.balanced_order
+  profile := s.common.orders.temporal_profile.isSome
 
 /-- The projection starts at bb195, with _281 Ok, _11 true, _46 Gnu.
 The preceding worker supplies these post-finish_options fields. -/
@@ -51,12 +82,17 @@ structure Direct (obs : Observe σ) (s : State σ) : Prop where
   fields : project obs s = direct s.common.aux_hash.val.toUInt64
 
 /-- Reinsert the output PathBuf and the effects of the two Option::take
-operations in SizeErrors, Requests::take and Orders::take_macho. The
+operations in SizeErrors, Requests::take and Orders::take_macho.
+The ELF path takes the pending balance and absent temporal profile,
+then overwrites the optimization settings with the full pending value. The
 no-emulation path has no hash write. A successful Deferred::finish
 on the empty Vec does not remove anything. -/
 def updated (s : State σ) (p : std.path.PathBuf) : State σ :=
   { s with
     common.args.output := p
+    common.orders.balanced := blank
+    common.orders.temporal_profile := none
+    optimization.args.balanced_order := s.common.orders.balanced
     common.orders.elf := none
     common.orders.macho := alloc.vec.Vec.new _
     pe_size_errors := ⟨none,none⟩ }
@@ -97,7 +133,7 @@ private theorem noRequest {r : Option bald_args_state.ordering.OrderFile}
   | none => rfl
   | some o => cases o <;> contradiction
 
-/-- All four takes are idempotent on the direct state. -/
+/-- The takes and the ELF balance assignment preserve the direct state. -/
 theorem Direct.unchanged {obs : Observe σ} {s : State σ} (d : Direct obs s) :
     updated s s.common.args.output = s := by
   have elf : s.common.orders.elf = (none : Option bald_args_state.ordering.OrderFile) :=
@@ -112,8 +148,14 @@ theorem Direct.unchanged {obs : Observe σ} {s : State σ} (d : Direct obs s) :
     generalize s.pe_size_errors = e at stack heap ⊢
     obtain ⟨a,b⟩ := e
     cases a <;> cases b <;> first | rfl | contradiction
+  have pending : s.common.orders.balanced = blank := balance_blank (congrArg Columns.pending d.fields)
+  have installed : s.optimization.args.balanced_order = blank :=
+    balance_blank (congrArg Columns.installed d.fields)
+  have profile : s.common.orders.temporal_profile = none := by
+    have h : s.common.orders.temporal_profile.isSome = false := congrArg Columns.profile d.fields
+    simpa using h
   unfold updated
-  rw [← elf,← mach,← errors]
+  rw [← elf,← mach,← errors,← profile,pending.trans installed.symm,← pending]
 
 theorem Direct.same {obs : Observe σ} {s : State σ} (d : Direct obs s)
     {env : Env} (valid : env = none ∨ env = some [48] ∨ env = some [49]) :

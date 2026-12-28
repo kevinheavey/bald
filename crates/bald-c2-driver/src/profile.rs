@@ -2,6 +2,7 @@
 //! by the linker. Keep them in a separate contribution, outside the iobj.
 pub mod cache;
 mod history;
+mod linkinfo;
 
 use anyhow::{Context, Result, ensure};
 use bald_file_ranges::{FileRanges, Ranges};
@@ -23,12 +24,14 @@ pub fn check_path(database: &Path, other: &Path) -> Result<()> {
     Ok(())
 }
 
-fn header(file: &FileRanges, reader: &Reader<'_, FileRanges>, machine: u16) -> Result<(usize, [u8; INFO_SIZE])> {
+fn header<T: Ranges + ?Sized>(file: &T, reader: &Reader<'_, T>, machine: u16) -> Result<(usize, [u8; INFO_SIZE])> {
     let runs = reader.stream_runs(6).context("missing MSVC PGD info")?;
     let &[(start, INFO_SIZE)] = runs.as_slice() else { anyhow::bail!("invalid MSVC PGD info size") };
     let info = file.array::<INFO_SIZE>(start).context("truncated MSVC PGD info")?;
+    // C2 uses ARM64X in EC databases even for a pure ARM64EC program.
+    let target = if machine == 0xa641 { 0xa64e } else { machine };
     ensure!(
-        info.starts_with(VERSION_44) && info[12..16] == u32::from(machine).to_le_bytes(),
+        info.starts_with(VERSION_44) && info[12..16] == u32::from(target).to_le_bytes(),
         "unsupported MSVC PGD info"
     );
     Ok((start, info))
@@ -41,13 +44,25 @@ pub fn merge(database: &Path, machine: u16) -> Result<()> {
 
 /// Validate the profile and report whether we invoked pgomgr.
 pub fn merge_if_needed(database: &Path, machine: u16) -> Result<bool> {
+    merge_for_link(database, machine, None, [])
+}
+
+pub fn merge_for_link<'a>(
+    database: &Path,
+    machine: u16,
+    command_line: Option<&[&str]>,
+    inputs: impl IntoIterator<Item = &'a str>,
+) -> Result<bool> {
     ensure!(database.is_file(), "missing MSVC profile database {}", database.display());
     let dir = database.parent().context("missing MSVC profile directory")?;
     let open = || FileRanges::open(database).with_context(|| format!("reading {}", database.display()));
     let file = open()?;
     let reader = Reader::from_ranges(&file)?;
     let (_, mut info) = header(&file, &reader, machine)?;
-    let needs_merge = history::all_merged(dir, &file, &reader, &info).is_none();
+    if let Some(args) = command_line.filter(|args| bald_msvc_profile::needs_link_info(args)) {
+        linkinfo::check(&file, &reader, args, inputs)?;
+    }
+    let needs_merge = history::all_merged(database, &file, &reader, &info).is_none();
     if needs_merge {
         // pgomgr needs exclusive access and may rewrite the MSF directory.
         drop(reader);
@@ -60,12 +75,36 @@ pub fn merge_if_needed(database: &Path, machine: u16) -> Result<bool> {
     Ok(needs_merge)
 }
 
+/// The native driver owns the host path. Only the Windows programs see
+/// Wine's Z: mapping, including when the companion runs in a staging dir.
+pub fn compiler_path(path: &Path) -> Result<std::path::PathBuf> {
+    ensure!(path.is_absolute(), "expected an absolute MSVC profile path");
+    if cfg!(windows) {
+        return Ok(path.to_owned());
+    }
+    let path = path.to_str().context("non-UTF-8 profile path")?;
+    ensure!(!path.contains(['\\', ':']), "invalid Wine profile path");
+    Ok(format!("Z:{}", path.replace('/', "\\")).into())
+}
+
 fn merge_counts(dir: &Path, database: &Path, machine: u16) -> Result<()> {
     let dll = bald_c2_toolset::compiler(machine)?;
+    // The existing Wine probe also accepts an already mapped C2 path.
+    #[cfg(unix)]
+    let dll = match dll.to_str().and_then(|s| s.strip_prefix("Z:").or_else(|| s.strip_prefix("z:"))) {
+        Some(path) => std::path::PathBuf::from(path.replace('\\', "/")),
+        None => dll,
+    };
     ensure!(dll.is_absolute(), "expected an absolute MSVC compiler path");
     let tool = dll.with_file_name("pgomgr.exe");
-    let mut cmd = std::process::Command::new(&tool);
-    cmd.current_dir(dir).arg("/merge").arg(database);
+    let mut cmd = if cfg!(windows) {
+        std::process::Command::new(&tool)
+    } else {
+        let mut wine = std::process::Command::new("wine64");
+        wine.arg(&tool);
+        wine
+    };
+    cmd.current_dir(dir).arg("/merge").arg(compiler_path(database)?);
     let output = child::output(&mut cmd).with_context(|| format!("starting {}", tool.display()))?;
     ensure!(
         output.status.success(),
@@ -76,28 +115,45 @@ fn merge_counts(dir: &Path, database: &Path, machine: u16) -> Result<()> {
     Ok(())
 }
 
-pub fn contribution(database: &Path, machine: u16, memory: [Option<u32>; 2]) -> Result<Vec<u8>> {
+pub fn contribution<'a>(
+    par: &bald_par::Par,
+    database: &Path,
+    machine: u16,
+    memory: [Option<u32>; 2],
+    command_line: Option<&'a [&'a str]>,
+    inputs: impl IntoIterator<Item = &'a str>,
+) -> Result<Vec<u8>> {
     let name = database.file_stem().and_then(|s| s.to_str()).context("missing MSVC profile name")?;
-    let patch = memory != [None, None];
-    let file = std::fs::OpenOptions::new()
-        .read(true)
-        .write(patch)
-        .open(database)
-        .with_context(|| format!("opening {}", database.display()))?;
-    let file = FileRanges::new(file)?;
-    let reader = Reader::from_ranges(&file)?;
-    let (start, mut info) = header(&file, &reader, machine)?;
-    let counts = reader.stream_runs(9).context("missing MSVC PGD counter table")?;
-    if patch {
-        reader.unaliased().context("aliased MSVC PGD pages")?;
+    let mut options = std::fs::OpenOptions::new();
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        options.share_mode(1); // FILE_SHARE_READ
     }
+    let mut file =
+        options.read(true).write(true).open(database).with_context(|| format!("opening {}", database.display()))?;
+    // SAFETY: C2 has finished writing this training output. We own the
+    // PGD until publication and drop its mapping before any writes.
+    let map = unsafe { memmap2::Mmap::map(&file) }?;
+    let reader = Reader::new(&map)?;
+    let (start, mut info) = header(&map[..], &reader, machine)?;
+    let counts = reader.stream_runs(9).context("missing MSVC PGD counter table")?;
+    reader.unaliased().context("aliased MSVC PGD pages")?;
     // LINK stores MEMMIN and MEMMAX in both the database and the runtime record.
     let fields = [80, 284].into_iter().zip(memory).filter_map(|(offset, size)| size.map(|n| (offset, n.to_le_bytes())));
     for (offset, field) in fields.clone() {
         info[offset..offset + 4].copy_from_slice(&field);
     }
-    let mut file = file.into_inner();
     let bytes = object(info, &mut file, &counts, name, machine)?;
+    let update = linkinfo::plan(par, &reader, command_line.unwrap_or_default(), inputs)?;
+    drop(map);
+    if let Some((patch, size)) = update {
+        file.set_len(size as u64)?;
+        for (at, data) in patch.writes {
+            file.seek(SeekFrom::Start(at as u64))?;
+            file.write_all(&data)?;
+        }
+    }
     for (offset, field) in fields {
         file.seek(SeekFrom::Start((start + offset) as u64))?;
         file.write_all(&field)?;
@@ -191,7 +247,7 @@ fn runtime_record_retains_the_entire_counter_table() {
 
 #[test]
 fn profile_object_matches_the_target_and_marks_i386_data_safe() {
-    for machine in [0x14c, 0x8664, 0xaa64] {
+    for machine in [0x14c, 0x8664, 0xaa64, 0xa641] {
         let bytes = object([0; INFO_SIZE], &mut std::io::Cursor::new([0; 128]), &[(0, 128)], "test", machine).unwrap();
         assert_eq!(&bytes[..2], &machine.to_le_bytes());
         assert_eq!(bytes[12], if machine == 0x14c { 3 } else { 2 });

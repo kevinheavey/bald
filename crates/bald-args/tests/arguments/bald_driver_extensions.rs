@@ -251,7 +251,6 @@ fn msvc_ltcg_selects_direct_codegen_and_disables_relink_cache() {
     }
 }
 
-#[cfg(windows)]
 #[test]
 fn automatic_msvc_profiles_disable_image_replay_and_preserve_explicit_cache_opt_out() {
     assert!(parse("lld-link", &["/USEPROFILE", "--cache=0"]).pe.msvc_cache_disabled);
@@ -295,22 +294,18 @@ fn profile_guided_msvc_links_select_only_capable_backends() {
         assert!(args.pe.msvc_profile.is_some() && args.pe.msvc_pgd.is_some() && !args.pe.msvc_c2);
         assert_eq!(args.common.cache.as_deref(), Some("0"));
         assert!(crate::support::driver("lld-link", [direct.as_str(), mode, "a.obj"]).is_err());
-        if !cfg!(windows) {
-            assert!(crate::support::driver("lld-link", ["/ltcg", mode, "a.obj"]).is_err());
-        }
+        assert!(parse("lld-link", &["/ltcg", mode]).pe.msvc_c2);
     }
-    for bad in ["/ltcg:incremental", "/ltcg:off", "/pgd:", "/useprofile", "/genprofile:exact"] {
+    for bad in ["/ltcg:off", "/pgd:", "/useprofile", "/genprofile:exact"] {
         assert!(crate::support::driver("lld-link", [bad, "/genprofile", "a.obj"]).is_err());
     }
     for mode in ["/USEPROFILE", "/USEPROFILE:AGGRESSIVE", "/LTCG:PGO", "/LTCG:PGUPDATE"] {
         let args = parse("lld-link", &[&backend, "/ltcg:incremental", mode]);
         assert!(args.pe.msvc_incremental_codegen && args.pe.msvc_profile.is_some());
-        if cfg!(windows) {
-            let args = parse("lld-link", &[mode, "/ltcg:incremental"]);
-            assert!(args.pe.msvc_incremental_codegen && args.pe.msvc_c2);
-        }
+        let args = parse("lld-link", &[mode, "/ltcg:incremental"]);
+        assert!(args.pe.incremental_c2() && args.pe.msvc_c2);
     }
-    for bad in ["/ltcg:incremental", "/ltcg:off", "/pgd:"] {
+    for bad in ["/ltcg:off", "/pgd:"] {
         assert!(crate::support::driver("lld-link", [backend.as_str(), bad, "/genprofile", "a.obj"]).is_err());
     }
 }
@@ -322,7 +317,6 @@ fn direct_profile_requires_unambiguous_modes_and_database_names() {
         ["/PGD:one.pgd", "/USEPROFILE:pgd=two.pgd"],
         ["/genprofile", "/ltcg:pgi"],
         ["/ltcg:pgupdate", "/fastgenprofile"],
-        ["/ltcg:pgi", "/ltcg:incremental"],
         ["/ltcg:off", "/useprofile:aggressive"],
         ["/ltcg", "/GENPROFILE:future=on"],
     ] {
@@ -331,5 +325,18 @@ fn direct_profile_requires_unambiguous_modes_and_database_names() {
     let backend = format!("--msvc-ltcg={}", std::env::current_dir().unwrap().join("link.exe").display());
     for flags in [[backend.as_str(), "/GENPROFILE:future=on"], ["/GENPROFILE:future=on", &backend]] {
         assert!(!parse("lld-link", &flags).pe.msvc_c2);
+    }
+}
+
+#[test]
+fn incremental_instrumentation_falls_back_to_full_codegen() {
+    for mode in ["/GENPROFILE", "/FASTGENPROFILE", "/LTCG:PGI"] {
+        for flags in [[mode, "/ltcg:incremental"], ["/ltcg:incremental", mode]] {
+            let args = parse("lld-link", &flags);
+            assert!(args.pe.msvc_incremental_codegen && !args.pe.incremental_c2());
+            assert!(args.pe.ltcg_outputs(Path::new("app.exe")).is_none());
+            let args = parse("lld-link", &[flags[0], flags[1], "/ltcgout:my.iobj"]);
+            assert_eq!(args.pe.ltcg_outputs(Path::new("app.exe")), Some(("my.iobj".into(), None)));
+        }
     }
 }

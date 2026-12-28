@@ -27,8 +27,32 @@ structure DynsymPart.Within (p : DynsymPart) (n : Nat) : Prop where
 structure SymbolCalls (σ : Type) [Foreign σ] [Calls σ] : Prop where
   scans : ∀ s, ∃ n, bald_input_name.nul_len (σ := σ) s = ok n
   owner : ∀ s, ∃ o, bald_input_storage.LinkStorage.Insts.CoreOpsDerefDerefStorageOwner.deref (σ := σ) s = ok o
-  /-- Slices of bytes can be joined, up to 16 GiB. -/
-  concat : ∀ s : Slice (Slice Std.U8), (s.val.flatMap (·.val)).length < 2^34 → ∃ v, Slice.Insts.AllocSliceConcatTVec.concat (σ := σ) core.clone.CloneU8 (Shared0T.Insts.CoreBorrowBorrow (Slice Std.U8)) s = ok v
+  /-- Allocate a versioned name of up to 16 GiB. -/
+  slices : ∀ st (n : Std.Usize), n.val < 2^34 → ∃ s, bald_input_storage.LinkStorage.slice (σ := σ) core.marker.CopyU8 st n 64#u8 = ok s
+
+/-- The allocated spelling has room for both names and the separator. -/
+theorem spelling_accepts (joins : Joins σ) (calls : SymbolCalls σ) (st : bald_input_storage.LinkStorage (σ := σ))
+    (text version : Slice Std.U8) (wide : 2^63 ≤ Std.Usize.max)
+    (short : text.val.length < 2^32) (brief : version.val.length < 2^32) :
+    Gives (versioned_reference st text version) (fun _ => True) := by
+  obtain ⟨a,add1,add1',a_⟩ := Straight.plusSize (Slice.len text) 1#usize (by simp; omega)
+  obtain ⟨n,add2,add2',n_⟩ := Straight.plusSize a (Slice.len version) (by rw [a_]; simp; omega)
+  have size : n.val = text.val.length + 1 + version.val.length := by rw [n_,a_]; simp
+  obtain ⟨dst,allocated⟩ := calls.slices st n (by omega)
+  have room : dst.val.length = text.val.length + 1 + version.val.length := by rw [joins.fill allocated]; simp [size]
+  obtain ⟨⟨⟨base,tail⟩,back⟩,cut,l,r,_⟩ := Straight.result (core.slice.Slice.split_at_mut.spec dst (Slice.len text) (by simp; omega))
+  have length : tail.val.length = 1 + version.val.length := by
+    change tail.val.length = dst.val.length - (Slice.len text).val at r
+    simp [r,room,Nat.add_assoc]
+  obtain ⟨⟨w,put⟩,at_,_,len,_⟩ := Straight.result (core.slice.index.SliceIndexRangeFromUsizeSlice.index_mut.step_spec ⟨1#usize⟩ tail
+    (by change 1 ≤ tail.val.length; omega))
+  obtain ⟨_,copy,rfl⟩ := Straight.result (core.slice.Slice.copy_from_slice.step_spec core.marker.CopyU8 base text l)
+  obtain ⟨_,done,rfl⟩ := Straight.result (core.slice.Slice.copy_from_slice.step_spec core.marker.CopyU8 w version (by
+    change w.val.length = tail.val.length - 1 at len
+    change w.val.length = version.val.length; omega))
+  simp only [versioned_reference,add1,add1',add2,add2',lift,Std.bind_ok,allocated,cut,uncurry,copy,
+    core.slice.index.Slice.index_mut,at_,done]
+  exact ⟨_,rfl,trivial⟩
 
 /-- Bald can read symbol `i`: its name is in the string table, and so are the versions that it wants. -/
 structure Readable (d : Dynsyms (σ := σ)) (i : Nat) (y : Sym) : Prop where
@@ -59,6 +83,8 @@ theorem push_accepts {b : KeyListBuilder} {n : Nat} (k : b.keys.val.length ≤ n
     | false => exact ⟨(k1,k2),by simp only [Bool.false_eq_true,ite_false,push1,push2,lift,Std.bind_ok],show k1.val.length ≤ n+1 by omega,show k2.val.length ≤ n+1 by omega⟩
   obtain ⟨p,first,p1,p2⟩ := first
   unfold KeyListBuilder.push
+  rw [show (if hidden then ok false else ok (core.option.Option.is_some version)) =
+      ok (!hidden && version.isSome) by cases hidden <;> cases version <;> rfl,Std.bind_ok]
   simp only [first,Std.bind_ok,uncurry]
   cases version with
   | none => exact ⟨_,rfl,p1,p2,show b.versioned.val.length ≤ n+1 by omega,Nat.le_trans y (Nat.mul_le_mul_right _ (Nat.le_succ n)),rfl⟩
@@ -101,8 +127,8 @@ theorem symbol_accepts (host : Host σ) (joins : Joins σ) (calls : SymbolCalls 
   have len : text.val.length < 2^32 := by
     rw [(name_ok host named).2,spelled]
     exact Nat.lt_of_le_of_lt (Nat.le_trans (List.takeWhile_prefix _).length_le (by simp)) short
-  have whole : ({ part with keys := KeyListBuilder.mk part.keys.keys part.keys.symbols part.keys.versioned part.keys.bytes part.keys.later } : DynsymPart) = part := by rw [again]
-  have return_ : Gives (ok (core.result.Result.Ok (T := Unit) (E := anyhow.Error) (),{ part with keys := KeyListBuilder.mk part.keys.keys part.keys.symbols part.keys.versioned part.keys.bytes part.keys.later }))
+  have whole : ({ part with keys := KeyListBuilder.mk part.keys.keys part.keys.symbols part.keys.versioned part.keys.bytes part.keys.later part.keys.pairs } : DynsymPart) = part := by rw [again]
+  have return_ : Gives (ok (core.result.Result.Ok (T := Unit) (E := anyhow.Error) (),{ part with keys := KeyListBuilder.mk part.keys.keys part.keys.symbols part.keys.versioned part.keys.bytes part.keys.later part.keys.pairs }))
       fun r => r.1 = .Ok () ∧ r.2.Within (n+1) ∧ Kept d r.2 := by rw [whole]; exact .value ⟨rfl,done,kept⟩
   unfold Dynsyms.symbol
   refine .next (P := fun _ => True) (by
@@ -166,7 +192,7 @@ theorem symbol_accepts (host : Host σ) (joins : Joins σ) (calls : SymbolCalls 
         (v : alloc.vec.Vec (Slice Std.U8 × Option NeededVersion)) (v_ : v.val.length ≤ n+1) (ref : DsoRef) :
         Gives (do
           let v1 ← alloc.vec.Vec.push part.refs ref
-          ok (core.result.Result.Ok (T := Unit) (E := anyhow.Error) (),{ part with keys := KeyListBuilder.mk part.keys.keys part.keys.symbols part.keys.versioned part.keys.bytes part.keys.later, refs := v1, strong_undefs := v, verneed_names := needs' }))
+          ok (core.result.Result.Ok (T := Unit) (E := anyhow.Error) (),{ part with keys := KeyListBuilder.mk part.keys.keys part.keys.symbols part.keys.versioned part.keys.bytes part.keys.later part.keys.pairs, refs := v1, strong_undefs := v, verneed_names := needs' }))
           fun r => r.1 = .Ok () ∧ r.2.Within (n+1) ∧ Kept d r.2 := by
       have := within.refs
       obtain ⟨w,push,w_⟩ := push_gives part.refs ref (by omega)
@@ -221,13 +247,8 @@ theorem symbol_accepts (host : Host σ) (joins : Joins σ) (calls : SymbolCalls 
       refine .next (undef _ _) fun v _ v_ => ?_
       refine .plain (.plain ?_)
       refine .next (P := fun _ => True) (by
-        obtain ⟨so,owner⟩ := calls.owner d.library.storage
         show Gives (Dynsyms.symbol.closure_5.Insts.CoreOpsFunctionFnOnceTupleNeededVersionShared5SliceU8.call_once (d.library.storage,text) nv) _
-        unfold Dynsyms.symbol.closure_5.Insts.CoreOpsFunctionFnOnceTupleNeededVersionShared5SliceU8.call_once
-        obtain ⟨u,joined⟩ := calls.concat (Array.to_slice (Array.make 3#usize [text,Array.to_slice (Array.make 1#usize [64#u8]),nv.«name»])) (by
-          simp [Array.to_slice,Array.make]; omega)
-        simp only [uncurry,owner,lift,Std.bind_ok,alloc.slice.Slice.concat,joined,joins.keep]
-        exact ⟨_,rfl,trivial⟩) fun s _ _ => ?_
+        exact spelling_accepts joins calls d.library.storage text nv.«name» wide len brief) fun s _ _ => ?_
       refine .next (P := fun _ => True) (by split <;> exact ⟨_,rfl,trivial⟩) fun kind _ _ => ?_
       refine .next (P := fun _ => True) ⟨_,rfl,trivial⟩ fun typed _ _ => ?_
       exact finish _ (.inr rfl) s v v_ _
@@ -250,7 +271,7 @@ theorem symbol_accepts (host : Host σ) (joins : Joins σ) (calls : SymbolCalls 
     refine .either (fun h => by rw [gnu] at h; cases h) fun _ => ?_
     have finish (held : Bool) (version : Option (Slice Std.U8)) (small : ∀ x, version = some x → x.val.length < 2^32) :
         Gives (do
-          let klb ← KeyListBuilder.push (KeyListBuilder.mk part.keys.keys part.keys.symbols part.keys.versioned part.keys.bytes part.keys.later) text i
+          let klb ← KeyListBuilder.push (KeyListBuilder.mk part.keys.keys part.keys.symbols part.keys.versioned part.keys.bytes part.keys.later part.keys.pairs) text i
             (hide != 0#u16) version
           let b4 : Bool ← if held then do
               let i7 ← lift (y.st_other &&& 128#u8)

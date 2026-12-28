@@ -1605,12 +1605,16 @@ dependencies = [
  "bald-env",
  "bald-file-ranges",
  "bald-input-name",
+ "bald-msvc-profile",
  "bald-par",
+ "bald-pdb-model",
  "bald-pdb-msf",
  "bald-pdb-msf-file",
+ "bald-pdb-type-server",
  "bald-process-lifetime",
  "bald-rayon",
  "bald-test-support-par",
+ "memmap2",
  "tempfile",
  "twox-hash",
 ]
@@ -1621,6 +1625,7 @@ version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-msvc-profile",
+ "bald-pe-arm64ec-names",
  "bald-pe-symbol-plan",
  "bald-symbol-pattern",
  "rustc-hash",
@@ -1642,9 +1647,12 @@ version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-c2-inputs",
+ "bald-c2-symbols",
+ "bald-default-cache",
  "bald-env",
  "memmap2",
  "tempfile",
+ "twox-hash",
 ]
 
 [[package]]
@@ -3113,6 +3121,7 @@ name = "bald-elf-extraction-dependencies"
 version = "33.0.0"
 dependencies = [
  "bald-dynamic",
+ "bald-input-name",
  "bald-input-types",
  "bald-layout-dyn-common",
  "bald-par",
@@ -19800,6 +19809,7 @@ dependencies = [
  "anyhow",
  "bald-c2-driver",
  "bald-c2-inputs",
+ "bald-c2-toolset",
  "bald-coff",
  "bald-coff-archive",
  "bald-coff-types",
@@ -19818,7 +19828,6 @@ dependencies = [
  "bald-process-lifetime",
  "bald-rayon",
  "bald-symbol-pattern",
- "rustc-hash",
  "tempfile",
 ]
 

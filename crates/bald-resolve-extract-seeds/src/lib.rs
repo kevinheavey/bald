@@ -106,6 +106,15 @@ where
                         seed.dso = true;
                         seed.as_needed = dso.as_needed;
                         collect_dso_definitions(par, name_hash_keys, dso, file_index, lazy, lld, commons, &mut seed);
+                        // This still includes every archive hit for a GNU
+                        // --as-needed DSO. Visibility and IR replay can
+                        // remove shadows before the first group read.
+                        if !lld && seed.as_needed && lazy.order().has_explicit_groups() {
+                            seed.no_earlier_provider = !seed
+                                .codegen_shadows
+                                .iter()
+                                .any(|(entry, _)| entry.first_member(lazy).index() < file_index);
+                        }
                         let (ordered_dso, mut queue) = seed.dso_writer();
                         // GNU extracts for strong unversioned DSO references;
                         // LLD also records weak and exact qualified references.

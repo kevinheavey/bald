@@ -46,7 +46,7 @@ pub fn check(dll: &Path, machine: u16) -> Result<(Vec<u16>, [u16; 4])> {
     let version = [word(10), word(8), word(14), word(12)];
     let target = match machine {
         0x8664 => " x64 ",
-        0xaa64 => " ARM64 ",
+        0xaa64 | 0xa641 => " ARM64 ",
         0x14c => " 386 ",
         _ => anyhow::bail!("unsupported /GL target"),
     };
