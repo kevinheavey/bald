@@ -57,33 +57,36 @@ def mutate(rng, crate, spots):
     return crate, path, at, old, new
 
 
-def verdicts(root, done_codes=(0, 3, 4)):
-    """Test the crate in `root` in both languages: what happened, and why."""
+def verdicts(root, done_codes=(0, 3, 4), rust=(), tool=()):
+    """Test the crate in `root` in both languages: what happened, and why.
+
+    `rust` and `tool` are more arguments for rustc and for the translator.
+    """
     name = root.name.replace("-", "_")
     flags = ["--edition=2024", "-Copt-level=1", "-Coverflow-checks=off", "-Cdebug-assertions=off", "-Awarnings"]
-    done = run(["rustc", "--test", *flags, f"--crate-name={name}", root / "src/lib.rs", "-o", root / "rust"], env=ENV, cwd=HERE)
+    done = run(["rustc", "--test", *flags, f"--crate-name={name}", root / "src/lib.rs", "-o", root / "rust", *rust], env=ENV, cwd=HERE)
     if done.returncode:
         return "invalid", done.stderr[:300]
     out = root / "out"
-    done = run([HERE / "target/release/rust-to-blood", root, out], env=ENV)
+    done = run([HERE / "target/release/rust-to-blood", root, out, *tool], env=ENV)
     if done.returncode not in done_codes:
         return "refused", f"exit {done.returncode}: {done.stderr[-300:]}"
     done = run(["blood", "build", f"{name}.main", "--release", "-o", out / "program"], env=ENV, cwd=out)
     if done.returncode:
         return "refused", (done.stdout + done.stderr)[:300]
     done = run([root / "rust", "--test-threads=1"], 10, cwd=root, preexec_fn=limits)
-    rust = dict(re.findall(r"^test (\S+)(?: - should panic)? \.\.\. (ok|FAILED)", done.stdout, re.M))
+    outcomes = dict(re.findall(r"^test (\S+)(?: - should panic)? \.\.\. (ok|FAILED)", done.stdout, re.M))
     if done.returncode not in (0, 101):
         return "stopped", f"Rust ended with {done.returncode}"
     problems, failed = [], False
     for line in (out / "tests.tsv").read_text().splitlines():
         test, state, expected = line.split("\t")
-        if state != "run" or test not in rust:
+        if state != "run" or test not in outcomes:
             continue
         mine, why = blood_outcome(out / "program", test, expected, root)
-        failed |= rust[test] == "FAILED"
-        if mine != rust[test]:
-            problems.append(f"{test}: Rust {rust[test]}, Blood {mine} {why}")
+        failed |= outcomes[test] == "FAILED"
+        if mine != outcomes[test]:
+            problems.append(f"{test}: Rust {outcomes[test]}, Blood {mine} {why}")
     if problems:
         return "DIFFERS", "\n".join(problems)
     return "both fail" if failed else "both pass", ""

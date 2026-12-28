@@ -1021,6 +1021,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     let lent = t.builtin_deref(true).is_some_and(|t| t.is_ref());
                     let place = if lent && self.windows.contains_key(text) {
                         text.to_owned()
+                    } else if split_slice(text).is_some_and(|(base, ..)| self.is_path(&base)) {
+                        // The bounds are checked here, whatever is used later.
+                        let (base, low, high) = self.window(text)?;
+                        format!("{base}[{low}..{high}]")
                     } else {
                         self.settled_place(text)?
                     };
@@ -1540,7 +1544,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 {
                     // `[]` takes its type from its place, which may not have one.
                     let shown = self.tr.ty(*item, span)?;
-                    return Ok(self.temp("none", &format!("Vec<{shown}>"), "[]"));
+                    return Ok(self.temp("none", &format!("[{shown}; 0]"), "[]"));
                 }
                 // A borrowed value stays where it is.
                 Ok(text.strip_prefix("move ").map(str::to_owned).unwrap_or(text))
@@ -2008,7 +2012,10 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     fn assign_op(&mut self, op: AssignOp, lhs: ExprId, rhs: ExprId, span: Span) -> R<()> {
         let (l, r) = (self.et(lhs), self.et(rhs));
         let value = self.val(rhs)?;
-        let (more, place) = self.buffer(|cx| cx.place(lhs))?;
+        let (more, place) = self.buffer(|cx| {
+            let place = cx.place(lhs)?;
+            Ok(cx.flat(place))
+        })?;
         let value = if more.is_empty() {
             value
         } else {

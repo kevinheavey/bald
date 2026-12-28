@@ -30,6 +30,8 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 | Decision | Why | Sources |
 |---|---|---|
 | Translate THIR | Types, adjustments, overloaded operators and evaluation order are explicit, while `if`, `match`, loops and names survive | R |
+| A crate is compiled together with the Bald crates it depends on, each as a module | rustc gives bodies only for the crate it compiles, and generic functions need their caller's types | R, P |
+| Of a dependency, only what is used is translated | The rest is that crate's own work | T |
 | Translate each function once for each set of type arguments | Blood has no const generics or associated types | B, P |
 | A function that takes or returns an iterator or closure, or returns `&mut`, is written out where it is called | Blood has no type for these | P |
 | So is one that returns a view of a constant, or of text made from bytes | Blood lets no such view leave a function | P |
@@ -54,6 +56,8 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 - **MIR:** drops and order would be exact, but structure and names are gone and
   references become raw pointers, so the output would not be readable. It remains
   an option for crates that use raw memory.
+- **A Blood package for each crate:** generic functions would have to be written
+  into their caller's package anyway, and which types they get is known only there.
 - **Rust generics as Blood generics:** Blood's traits differ in coherence, defaults
   and associated types, so each use would need a proof that both choose the same
   implementation.
@@ -62,5 +66,8 @@ Sources: **B** Blood's repository, `blood guide` and installed files; **R** rust
 ## What counts as done
 
 Nothing but a benchmark is refused, the package builds, and every Rust test gives
-the same result in both languages. A crate is not done while it has a function
-that depends on its caller and has none in the crate. [T]
+the same result in both languages. A crate without tests is not counted. [T]
+
+A function that depends on its caller, and has none in its crate, must be
+translated as part of another crate whose package builds. Whether a test runs it
+there is not checked.

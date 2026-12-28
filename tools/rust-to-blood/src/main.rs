@@ -1,6 +1,8 @@
 //! Translate one Bald crate to a Blood package. See DESIGN.md.
 //!
-//! `rust-to-blood CRATE_DIR OUT_DIR`
+//! `rust-to-blood CRATE_DIR OUT_DIR [--env NAME=VALUE]... [DEPENDENCY]... [RUSTC_ARG...]`
+//!
+//! A dependency is `--merge CRATE_DIR [--feature NAME]... [--env NAME=VALUE]...`.
 #![feature(rustc_private)]
 
 extern crate rustc_abi;
@@ -9,6 +11,7 @@ extern crate rustc_attr_ir;
 extern crate rustc_driver;
 extern crate rustc_hir;
 extern crate rustc_interface;
+extern crate rustc_lexer;
 extern crate rustc_middle;
 extern crate rustc_span;
 
@@ -16,6 +19,7 @@ mod exprs;
 mod fmt;
 mod ints;
 mod iters;
+mod merge;
 mod models;
 mod pats;
 mod tr;
@@ -30,9 +34,10 @@ const RUNTIME: &str = include_str!("../runtime/rs.blood");
 
 struct Translate {
     package: String,
+    /// The dependencies that are compiled as modules.
+    merged: Vec<String>,
     out: PathBuf,
     refused: usize,
-    /// Whether every refusal is in a benchmark.
     /// Whether everything refused is in benchmarks, but for functions without a caller.
     benches_only: bool,
     uncalled: bool,
@@ -47,7 +52,7 @@ struct Test {
 
 impl Callbacks for Translate {
     fn after_analysis<'tcx>(&mut self, _: &rustc_interface::interface::Compiler, tcx: TyCtxt<'tcx>) -> Compilation {
-        let mut tr = tr::Tr::new(tcx, self.package.clone());
+        let mut tr = tr::Tr::new(tcx, self.package.clone(), self.merged.clone());
         let mut tests = Vec::new();
         let mut benches = Vec::new();
         for id in tcx.hir_crate_items(()).definitions() {
@@ -119,6 +124,8 @@ impl Callbacks for Translate {
             })
             .collect();
         write(&self.out.join("tests.tsv"), &list);
+        let lines = |all: Vec<String>| all.into_iter().map(|line| line + "\n").collect::<String>();
+        write(&self.out.join("reached.txt"), &lines(tr.reached().into_iter().collect()));
         write(&self.out.join("refused.txt"), &seen.into_iter().map(|line| line + "\n").collect::<String>());
         Compilation::Stop
     }
@@ -186,37 +193,49 @@ fn main() {
         }
     }
     let input = krate.join("src/lib.rs");
+    // SAFETY: no other thread runs yet.
+    unsafe {
+        std::env::set_var("CARGO_MANIFEST_DIR", &krate);
+        std::env::set_var("CARGO_PKG_NAME", krate.file_name().unwrap());
+    }
+    let (mut crates, mut given) = (Vec::new(), Vec::new());
+    let mut extra = extra.iter();
+    while let Some(arg) = extra.next() {
+        let mut value = || extra.next().unwrap_or_else(|| panic!("a value after {arg}"));
+        match arg.as_str() {
+            "--merge" => {
+                let directory = std::fs::canonicalize(value()).unwrap();
+                let name = directory.file_name().unwrap().to_str().unwrap().replace('-', "_");
+                crates.push(merge::Dependency { name, directory, features: Vec::new(), env: Vec::new() });
+            }
+            "--feature" => crates.last_mut().expect("--feature after --merge").features.push(value().clone()),
+            "--env" => {
+                let (key, value) = value().split_once('=').expect("--env NAME=VALUE");
+                match crates.last_mut() {
+                    Some(merged) => merged.env.push((key.into(), value.into())),
+                    // SAFETY: no other thread runs yet.
+                    None => unsafe { std::env::set_var(key, value) },
+                }
+            }
+            _ => given.push(arg.clone()),
+        }
+    }
+    for merge::Dependency { name, directory, .. } in &crates {
+        root.push_str(&format!("#[path = {:?}] #[allow(warnings)] mod {name};\n", directory.join("src/lib.rs")));
+    }
+    if !crates.is_empty() && !root.contains("\nextern crate alloc;") {
+        root.push_str("extern crate alloc;\n");
+    }
+    let names: Vec<String> = crates.iter().map(|c| c.name.clone()).collect();
+    let merged = merge::Merged { root: input.clone(), text: root, package: package.clone(), crates };
     let mut rustc: Vec<String> =
         ["rust-to-blood", "--edition=2024", "--test", "--cap-lints=allow", "-Zno-steal-thir", "-Copt-level=3"]
             .map(str::to_owned)
             .to_vec();
     rustc.extend(["--crate-name".to_owned(), package.clone(), input.to_str().unwrap().to_owned()]);
     rustc.push("-Zcrate-attr=allow(warnings)".to_owned());
-    rustc.extend(extra.iter().cloned());
-    // SAFETY: no other thread runs yet.
-    unsafe {
-        std::env::set_var("CARGO_MANIFEST_DIR", &krate);
-        std::env::set_var("CARGO_PKG_NAME", krate.file_name().unwrap());
-    }
-    struct Files {
-        root: PathBuf,
-        text: String,
-    }
-    impl rustc_span::source_map::FileLoader for Files {
-        fn file_exists(&self, path: &Path) -> bool {
-            path.exists()
-        }
-        fn read_file(&self, path: &Path) -> std::io::Result<String> {
-            if path == self.root { Ok(self.text.clone()) } else { std::fs::read_to_string(path) }
-        }
-        fn read_binary_file(&self, path: &Path) -> std::io::Result<std::sync::Arc<[u8]>> {
-            std::fs::read(path).map(Into::into)
-        }
-        fn current_directory(&self) -> std::io::Result<PathBuf> {
-            std::env::current_dir()
-        }
-    }
-    struct Driver(Translate, Option<Files>);
+    rustc.extend(given);
+    struct Driver(Translate, Option<merge::Files>);
     impl Callbacks for Driver {
         fn config(&mut self, config: &mut rustc_interface::interface::Config) {
             config.file_loader = self.1.take().map(|files| Box::new(files) as _);
@@ -226,8 +245,8 @@ fn main() {
         }
     }
     let mut driver = Driver(
-        Translate { package, out, refused: 0, benches_only: false, uncalled: false },
-        Some(Files { root: input, text: root }),
+        Translate { package, merged: names, out, refused: 0, benches_only: false, uncalled: false },
+        Some(merge::Files { merged }),
     );
     rustc_driver::run_compiler(&rustc, &mut driver);
     if driver.0.refused != 0 {

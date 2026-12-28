@@ -1598,13 +1598,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                     let (from, to) = (self.held_bound(lo, shown), self.held_bound(hi, shown));
                     if *inclusive {
                         // Counting down past the least value would wrap.
-                        let left = self.temp("left", "u64", &format!("rs.count_{shown}({from}, {to})"));
+                        let more = self.temp("more", "bool", &format!("{from} <= {to}"));
                         let i = self.temp("next", shown, &to);
-                        lines!(format!("while {left} > 0"), |cx| {
+                        lines!(format!("while {more}"), |cx| {
                             let name = cx.temp(hint_, shown, &i);
                             cx.items.insert(name.clone());
-                            cx.push(format!("{left} -= 1"));
-                            cx.push(format!("{i} -= 1"));
+                            cx.push(format!("if {i} == {from} {{ {more} = false }} else {{ {i} -= 1 }}"));
                             name
                         });
                     }

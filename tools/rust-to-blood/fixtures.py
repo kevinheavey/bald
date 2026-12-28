@@ -13,7 +13,22 @@ from pathlib import Path
 from check import ENV, HERE, run
 from mutants import verdicts
 
-REPORTED = {"lazy_split": [], "uncalled": ["generic", "takes_closure", "lends"]}
+REPORTED = {"lazy_split": [], "ranges": [], "quotes": [], "uncalled": ["generic", "takes_closure", "lends"], "merged": []}
+# The crate that `merged` depends on, and what its build sets.
+SETTINGS = {"merged_dep": (["on"], {"CARGO_PKG_VERSION": "1.2"})}
+
+
+def dependency(directory, name):
+    """Build a dependency for Rust; the arguments for rustc and the translator."""
+    source, (features, env) = HERE / "fixtures" / name, SETTINGS[name]
+    cfgs = [f'--cfg=feature="{f}"' for f in features]
+    library = Path(directory) / f"lib{name}.rlib"
+    flags = ["--edition=2024", "--crate-type=rlib", "-Awarnings", f"--crate-name={name}"]
+    done = run(["rustc", *flags, *cfgs, source / "src/lib.rs", "-o", library], env=ENV | env, cwd=HERE)
+    if done.returncode:
+        sys.exit(done.stderr)
+    settings = [a for f in features for a in ("--feature", f)] + [a for k, v in env.items() for a in ("--env", f"{k}={v}")]
+    return [f"--extern={name}={library}"], ["--merge", source, *settings]
 
 
 def main():
@@ -25,7 +40,8 @@ def main():
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / name
             shutil.copytree(HERE / "fixtures" / name, root)
-            verdict, why = verdicts(root, (4,) if expected else (0,))
+            more = dependency(directory, "merged_dep") if name == "merged" else ((), ())
+            verdict, why = verdicts(root, (4,) if expected else (0,), *more)
             source = (root / "src/lib.rs").read_text().splitlines()
             refused = root / "out/refused.txt"
             lines = re.findall(r"lib\.rs:(\d+):", refused.read_text()) if refused.exists() else []

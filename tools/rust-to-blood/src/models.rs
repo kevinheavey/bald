@@ -922,9 +922,12 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             "Cell::replace" => format!("{}.replace({})", atom(&a[0]), a[1]),
             "bool::then_some" => {
                 let shown = self.tr.ty(output, span)?;
-                let x = self.hold(&a[1], ts[1], "value", span)?;
+                let (made, x) = self.buffer(|cx| cx.hold(&a[1], ts[1], "value", span))?;
+                // The value may take what the condition looks at.
+                let cond = if made.is_empty() { a[0].clone() } else { self.temp("holds", "bool", &a[0]) };
+                self.out.extend(made);
                 let x = self.passed(&x, ts[1]);
-                self.temp("chosen", &shown, &format!("if {} {{ .Some({x}) }} else {{ .None }}", a[0]))
+                self.temp("chosen", &shown, &format!("if {cond} {{ .Some({x}) }} else {{ .None }}"))
             }
             "Not::not" => {
                 if ts[0].peel_refs().is_bool() {

@@ -50,9 +50,17 @@ def rust_binaries(crates):
     done = run(command + [f"-p={c}" for c in crates], 3600, cwd=BALD)
     if done.returncode:
         sys.exit(done.stderr[-4000:])
-    found, libraries = {}, {}
+    found, libraries, builds = {}, {}, {}
     for line in done.stdout.splitlines():
         message = json.loads(line)
+        path = Path(message.get("package_id", "").split("#")[0].removeprefix("path+file://"))
+        if message.get("reason") == "build-script-executed" and path.parent == BALD / "crates":
+            env = [f"OUT_DIR={message['out_dir']}", *("=".join(pair) for pair in message["env"])]
+            builds.setdefault(path.name, {})["env"] = env
+            if message["cfgs"]:
+                builds[path.name]["cfgs"] = message["cfgs"]
+        if message.get("reason") == "compiler-artifact" and "custom-build" not in message["target"]["kind"]:
+            builds.setdefault(path.name, {})["features"] = message["features"]
         if message.get("reason") == "compiler-artifact" and not message.get("executable"):
             for file in message["filenames"]:
                 if file.endswith((".rlib", ".so")):
@@ -62,19 +70,56 @@ def rust_binaries(crates):
             kind = message["target"]["kind"]
             stem = message["target"]["name"].replace("-", "_")
             found.setdefault(crate, []).append(("" if "test" not in kind else f"it_{stem}::", message["executable"]))
-    return found, {c: externs(c, libraries) for c in crates}
+    return found, {c: externs(c, libraries, builds) for c in crates}
 
 
-def externs(crate, libraries):
-    """The `--extern` arguments for the crates that the tests name.
+def manifest(crate):
+    return tomllib.loads((BALD / "crates" / crate / "Cargo.toml").read_text())
 
-    None of them is translated. rustc needs them to say which use is refused.
+
+def named(crate, tests):
+    """The crates that a crate names as dependencies."""
+    tables = [manifest(crate), *manifest(crate).get("target", {}).values()]
+    kinds = ("dependencies", "dev-dependencies") if tests else ("dependencies",)
+    return sorted({n for t in tables for k in kinds for n in t.get(k, {})})
+
+
+def translatable(crate, builds):
+    """Whether a crate is Bald's own, and its source is all there is to it."""
+    directory = BALD / "crates" / crate
+    if not (directory / "src/lib.rs").exists() or "cfgs" in builds.get(crate, {}):
+        return False
+    return not manifest(crate).get("lib", {}).get("proc-macro")
+
+
+def settings(crate, builds):
+    """What Bald's build sets for a crate."""
+    env = [f"CARGO_MANIFEST_DIR={BALD / 'crates' / crate}", f"CARGO_PKG_VERSION={manifest(crate)['package']['version']}"]
+    return [a for e in env + builds.get(crate, {}).get("env", []) for a in ("--env", e)]
+
+
+def externs(crate, libraries, builds):
+    """The arguments for the crates that a crate and its tests need.
+
+    Bald's own are translated with it. The others are only named, as rustc needs
+    them to say which use is refused.
     """
-    manifest = tomllib.loads((BALD / "crates" / crate / "Cargo.toml").read_text())
-    tables = [manifest, *manifest.get("target", {}).values()]
-    names = {n.replace("-", "_") for t in tables for k in ("dependencies", "dev-dependencies") for n in t.get(k, {})}
-    known = sorted(n for n in names if n in libraries)
-    given = [a for n in known for a in ("--extern", f"{n}={libraries[n]}")]
+    merged, others, queue = set(), set(), named(crate, True)
+    while queue:
+        name = queue.pop()
+        if name == crate or name in merged:
+            continue
+        if translatable(name, builds):
+            merged.add(name)
+            queue.extend(named(name, False))
+        else:
+            others.add(name.replace("-", "_"))
+    known = sorted(n for n in others if n in libraries)
+    given = settings(crate, builds)
+    for name in sorted(merged):
+        features = [a for f in builds.get(name, {}).get("features", []) for a in ("--feature", f)]
+        given += ["--merge", str(BALD / "crates" / name), *features, *settings(name, builds)]
+    given += [a for n in known for a in ("--extern", f"{n}={libraries[n]}")]
     return given + [a for d in sorted({str(Path(f).parent) for f in libraries.values()} if known else ()) for a in ("-L", f"dependency={d}")]
 
 
@@ -124,8 +169,7 @@ def check(crate, binaries, libraries):
     program.unlink(missing_ok=True)
     done = run(["blood", "build", f"{package}.main", "--release", "-o", program], env=ENV, cwd=out)
     if done.returncode or not program.exists():
-        if not refusals:
-            result["detail"] = (done.stdout + done.stderr)[:6000]
+        result["detail"] = (done.stdout + done.stderr)[:3000] + "\n" + refusals[:3000]
         return result
     result["stage"] = "test"
     rust = rust_outcomes(crate, binaries)
@@ -145,7 +189,8 @@ def check(crate, binaries, libraries):
             problems.append(f"{name}: Rust {rust.get(name)}, Blood {mine}: {why}")
     result["detail"] = "\n".join(filter(None, [*problems, refusals]))
     if not problems:
-        result["stage"] = {1: "partial", 4: "uncalled"}.get(status, "pass")
+        result["reached"] = (out / "reached.txt").read_text().splitlines()
+        result["stage"] = {1: "partial", 4: "uncalled"}.get(status, "pass" if listed else "untested")
     return result
 
 
@@ -163,6 +208,17 @@ def main():
     binaries, libraries = rust_binaries(args.crates)
     with concurrent.futures.ThreadPoolExecutor(max(1, (os.cpu_count() or 2) - 1)) as pool:
         results = list(pool.map(lambda c: check(c, binaries.get(c, []), libraries[c]), args.crates))
+    # A function that depends on its caller is translated with the crate that has one.
+    reached = {}
+    for r in results:
+        for place in r.pop("reached", []):
+            reached.setdefault(place, r["crate"])
+    for r in results:
+        if r["stage"] == "uncalled":
+            places = re.findall(r"^(/\S+?:\d+):.*depends on its call", r["detail"], re.M)
+            if all(place in reached for place in places):
+                r["stage"] = "pass"
+                r["callers"] = sorted({reached[place] for place in places})
     for r in results:
         print(f"{r['stage']:9} {r['agree']:3}/{r['tests']:<3} {r['crate']}")
         if r["stage"] != "pass":

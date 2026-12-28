@@ -110,6 +110,10 @@ pub struct Tr<'tcx> {
     pub errors: Vec<(Span, String)>,
     /// Functions and closures whose body was translated at least once.
     pub translated: HashSet<LocalDefId>,
+    /// The functions whose body is part of each instance.
+    bodies: HashMap<String, Vec<LocalDefId>>,
+    /// The dependencies that are modules here.
+    merged: Vec<String>,
     /// Functions refused, and those that call them.
     pub failed: BTreeSet<String>,
     /// Names of the crate's plain functions.
@@ -131,12 +135,14 @@ pub struct Tr<'tcx> {
 }
 
 impl<'tcx> Tr<'tcx> {
-    pub fn new(tcx: TyCtxt<'tcx>, package: String) -> Self {
+    pub fn new(tcx: TyCtxt<'tcx>, package: String, merged: Vec<String>) -> Self {
         let mut tr = Tr {
             tcx,
             package,
             errors: Vec::new(),
             translated: HashSet::new(),
+            bodies: HashMap::new(),
+            merged,
             failed: BTreeSet::new(),
             functions: HashSet::new(),
             base: HashMap::new(),
@@ -231,6 +237,7 @@ impl<'tcx> Tr<'tcx> {
         for id in self.tcx.hir_crate_items(()).definitions() {
             if !matches!(self.tcx.def_kind(id), DefKind::Fn | DefKind::AssocFn)
                 || !self.tcx.is_mir_available(id.to_def_id())
+                || self.is_merged(id)
             {
                 continue;
             }
@@ -777,7 +784,12 @@ impl<'tcx> Tr<'tcx> {
 
     pub fn run(&mut self) {
         while let Some((def, args, name)) = self.queue.pop_front() {
-            match crate::exprs::function(self, def, args, &name) {
+            let before = std::mem::take(&mut self.translated);
+            let made = crate::exprs::function(self, def, args, &name);
+            let bodies = std::mem::replace(&mut self.translated, before);
+            self.translated.extend(&bodies);
+            self.bodies.insert(name.clone(), bodies.into_iter().collect());
+            match made {
                 Ok(done) => self.fns.push(done),
                 Err(error) => {
                     self.errors.push(error);
@@ -799,6 +811,25 @@ impl<'tcx> Tr<'tcx> {
         }
     }
 
+    /// Whether an item is from a dependency, of which only what is used counts.
+    fn is_merged(&self, id: LocalDefId) -> bool {
+        match self.tcx.def_path(id.to_def_id()).data.first().map(|d| d.data) {
+            Some(rustc_hir::definitions::DefPathData::TypeNs(name)) => self.merged.iter().any(|m| m == name.as_str()),
+            _ => false,
+        }
+    }
+
+    /// Where the functions of dependencies are that are in the package now.
+    pub fn reached(&self) -> std::collections::BTreeSet<String> {
+        (self.bodies.iter())
+            .filter(|(name, _)| !self.failed.contains(*name))
+            .flat_map(|(_, ids)| ids)
+            .filter(|&&id| self.is_merged(id) && matches!(self.tcx.def_kind(id), DefKind::Fn | DefKind::AssocFn))
+            .map(|&id| self.tcx.sess.source_map().span_to_diagnostic_string(self.tcx.def_span(id).shrink_to_lo()))
+            .map(|at| at.rsplitn(4, ':').last().unwrap().to_owned())
+            .collect()
+    }
+
     /// Refuse the functions that nothing translated, and count them: a generic
     /// one, or one that is written out where it is called, needs a call.
     pub fn report_uncalled(&mut self) -> usize {
@@ -806,6 +837,7 @@ impl<'tcx> Tr<'tcx> {
         for id in self.tcx.hir_crate_items(()).definitions() {
             if !matches!(self.tcx.def_kind(id), DefKind::Fn | DefKind::AssocFn)
                 || self.translated.contains(&id)
+                || self.is_merged(id)
                 || !self.tcx.is_mir_available(id.to_def_id())
                 || self.tcx.is_automatically_derived(self.tcx.local_parent(id).to_def_id())
                 || self.generated_main(id)
@@ -833,6 +865,9 @@ impl<'tcx> Tr<'tcx> {
             ty::Str => {
                 let bytes: Vec<u8> = value.to_branch().iter().map(|b| b.to_leaf().to_u8()).collect();
                 return Ok(quote(std::str::from_utf8(&bytes).map_err(|_| (span, "string constant".to_owned()))?));
+            }
+            ty::Pat(inner, _) => {
+                return self.valtree(ty::Value { ty: *inner, valtree: value.valtree }, span);
             }
             ty::Ref(_, inner, _) => {
                 return self.valtree(ty::Value { ty: *inner, valtree: value.valtree }, span);

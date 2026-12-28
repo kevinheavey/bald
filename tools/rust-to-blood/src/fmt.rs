@@ -102,7 +102,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         let mut whole = true;
         for piece in &pieces {
             match piece {
-                Piece::Text(t) => simple.push_str(quote(t).trim_matches('"')),
+                Piece::Text(t) => simple.push_str(unquoted(&quote(t))),
                 Piece::Value { spec, arg, .. } => {
                     let (kind, text, t) = &args[*arg];
                     let of = t.peel_refs();
@@ -265,6 +265,14 @@ impl<'tcx> Cx<'_, 'tcx> {
     /// Append one value.
     pub fn show(&mut self, kind: &str, x: &str, t: Ty<'tcx>, spec: &Spec, out: &str, span: Span) -> R<()> {
         let t = t.peel_refs();
+        let hex = spec.flags >> 25 & 3;
+        let kind = match hex {
+            0 => kind,
+            _ if kind != "debug" => kind,
+            _ if !matches!(t.kind(), ty::Int(_) | ty::Uint(_)) => return no(span, "`{:x?}` of other than an integer"),
+            1 => "lower_hex",
+            _ => "upper_hex",
+        };
         let radix = match kind {
             "display" | "debug" => 10,
             "lower_hex" | "upper_hex" => 16,
@@ -272,9 +280,6 @@ impl<'tcx> Cx<'_, 'tcx> {
             "binary" => 2,
             _ => return no(span, format!("formatting with `{kind}`")),
         };
-        if kind == "debug" && (spec.flags >> 25 & 3) != 0 {
-            return no(span, "`{:x?}`");
-        }
         let t = if self.tr.adt_is(t, "NonZero") { t.walk().nth(1).unwrap().expect_ty() } else { t };
         if matches!(t.kind(), ty::Int(_) | ty::Uint(_)) {
             if self.is_wide(t) {
@@ -435,7 +440,7 @@ impl<'tcx> Cx<'_, 'tcx> {
         for (method, args) in steps {
             match (kind.as_str(), method.as_str()) {
                 ("debug_tuple", "field") => fields.push((String::new(), args[1])),
-                ("debug_struct", "field") => fields.push((self.val(args[1])?.trim_matches('"').to_owned(), args[2])),
+                ("debug_struct", "field") => fields.push((unquoted(&self.val(args[1])?).to_owned(), args[2])),
                 ("debug_list", "entries") if fields.is_empty() => fields.push((String::new(), args[1])),
                 _ => return no(span, format!("`{method}` on this debug builder")),
             }
@@ -473,7 +478,7 @@ impl<'tcx> Cx<'_, 'tcx> {
             params.push(format!("x{i}: {}", self.tr.ty(t.peel_refs(), span)?));
             parts.push((label.clone(), format!("x{i}"), t));
         }
-        let title = title.trim_matches('"');
+        let title = unquoted(&title);
         let (open, close) = match (kind.as_str(), parts.is_empty()) {
             (_, true) => (title.to_owned(), ""),
             ("debug_tuple", _) => (format!("{title}("), ")"),
@@ -773,4 +778,9 @@ impl<'tcx> Cx<'_, 'tcx> {
         let t = self.et(e).peel_refs();
         Ok(if self.tr.adt_is(t, "Formatter") { format!("{place}.out") } else { place })
     }
+}
+
+/// What is between the quotes of a literal, which can end with a quote itself.
+fn unquoted(literal: &str) -> &str {
+    literal.strip_prefix('"').and_then(|l| l.strip_suffix('"')).unwrap_or(literal)
 }
