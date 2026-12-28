@@ -1,4 +1,4 @@
-name: Compare Microsoft profile compiler options
+name: Check MSVC profile generation on Ninja
 on:
   push:
     branches: [ci-direct-c2-profile]
@@ -10,7 +10,7 @@ jobs:
       fail-fast: false
       matrix:
         arch: [x64]
-        version: ['14.44']
+        version: ['14.29','14.44','14.52']
     runs-on: ${{ matrix.arch == 'arm64' && 'windows-11-arm' || 'windows-2025' }}
     timeout-minutes: 25
     env:
@@ -31,32 +31,41 @@ jobs:
         run: |
           rustup set default-host aarch64-pc-windows-msvc
           rustup toolchain install
-      - name: Record compiler arguments for a local profile build
+      - name: Set up compiler diagnostics
         shell: python
         run: |
-          import os,sys,subprocess as sp,glob,shutil,tempfile
           from pathlib import Path
-          dbg=Path(os.environ['ProgramFiles(x86)'])/'Windows Kits/10/Debuggers/x64/cdb.exe'
-          if not dbg.exists():
-              print("No SDK debugger at",dbg)
-              print(glob.glob(r'C:\Program Files*\Windows Kits\*\Debuggers\x64\*cdb*'))
-              print('tools',shutil.which("cdb"),shutil.which('windbg'))
-              sys.exit(1)
-          dir=Path(tempfile.mkdtemp())
-          os.chdir(dir)
-          Path('a.cpp').write_text('#include <string>\nint main(int argc,char **argv){std::string s(argv[0]);return argc<=0 || s.empty();}')
-          sp.run(['cl','/nologo','/c','/GL','/O2','/EHsc','/MD','a.cpp'],check=True)
-          commands=r'''sxe ld:c2
-          g
-          .reload /f c2.dll
-          bm c2!CC2::XObjHandler10::Init ".echo INIT; r r8,r9; .if (@r9<0x20) { .for (r @$t0=0; @$t0<@r9; r @$t0=@$t0+1) {du poi(poi(@rsp+28)+8*@$t0)} }; .echo DONE; g"
-          bu c2!CC2::XObjHandler10::CodeGen6 ".echo GEN; r rdx; .for (r @$t0=0; @$t0<@rdx; r @$t0=@$t0+1) {du poi(@r8+8*@$t0)}; .echo END; g"
-          g'''
-          Path('check.txt').write_text(commands+'\n')
-          for opt in ["/genprofile","/useprofile","/useprofile:aggressive"]:
-              p=sp.run([dbg,'-G','-y',r'srv*D:\symbols*https://msdl.microsoft.com/download/symbols','-cf','check.txt',shutil.which('link.exe'),'/nologo','/ltcg:incremental' if 'aggressive' in opt else '/ltcg','/out:a.exe','a.obj',opt],capture_output=True,timeout=200)
-              print('COMMAND',opt,p.returncode,(p.stdout+p.stderr).decode(errors='replace')[-24000:])
-              if opt=='/genprofile':
-                  if p.returncode:
-                      sp.run(['link','/nologo','a.obj','/ltcg','/genprofile','/out:a.exe'],check=True)
-                  sp.run([dir/'a.exe'],check=True)
+          def patch(file, before, after):
+              p = Path('crates') / file
+              text = p.read_text(encoding='utf8')
+              assert before in text
+              p.write_text(text.replace(before, after),encoding='utf8')
+          file="bald-c2/src/windows/mod.rs"
+          patch(file,"    let timestamp = if inputs.incremental",'''    options.extend(profile::options(inputs.profile.as_ref())?);
+              let timestamp = if inputs.incremental''')
+          patch(file,"    let profile = profile::options(inputs.profile.as_ref())?;","    let profile = Vec::<Vec<u16>>::new();")
+          patch(file,"job.symbols.profile_imports(machine);","")
+          patch('bald-c2/src/windows/profile.rs','-pgo{database}', '-pgu{database}')
+      - run: cargo build -q --locked -p bald-pe --no-default-features
+      - name: Test LINK-compatible profile initialization on both CRTs
+        shell: python
+        run: |
+          import os
+          from pathlib import Path
+          pinned=Path(os.environ["VCToolsInstallDir"])
+          install=next(p for p in pinned.parent.iterdir() if p.name.startswith(os.environ['VERSION']))
+          print("MSVC",install,flush=True)
+          for var in ["PATH","LIB","INCLUDE"]:
+              os.environ[var]=";".join(str(install/path.relative_to(pinned)) if path.is_relative_to(pinned) else str(path) for path in map(Path,os.environ[var].split(';')) if str(path)!='.')
+          os.environ['VCToolsInstallDir']=str(install)+os.sep
+          os.environ['VCToolsVersion']=install.name
+          import sys,tempfile
+          file=Path('scripts/ci/msvc-profile-ninja.py')
+          values={'__file__':str(file),'__name__':'check'}
+          s=file.read_text(encoding='utf8').replace('if runtime == "/MT":','if True:')
+          exec(compile(s,str(file),'exec'),values)
+          bald=Path("target/debug/bald-pe.exe").resolve()
+          for crt in ("/MD","/MT"):
+              with tempfile.TemporaryDirectory() as directory:
+                  values['check'](Path(directory),bald,crt)
+                  print('PASSED',crt,flush=True)
