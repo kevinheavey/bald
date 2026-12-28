@@ -84,7 +84,7 @@ def driver : List Write :=
 def before : List Write :=
   [⟨"_28", .other "&_12"⟩,
    ⟨"_29", .other "&(*_13) with_metadata(read _13.metadata)"⟩,
-   ⟨"_27", .construct "bald_args_parser::parse_options::{closure}<'2064, '2065, '2066, '2067, '2068, '2069, '2070, '2071, '2072, '2073>" none
+   ⟨"_27", .construct "bald_args_parser::parse_options::{closure}<'2068, '2069, '2070, '2071, '2072, '2073, '2074, '2075, '2076, '2077>" none
      [(.move "_28" .other), (.move "_29" .other)]⟩,
    ⟨"_31", .use (.copy "_12" .other)⟩,
    ⟨"_30", .call "bald_args_pe_gnu::{bald_args_pe_gnu::ParserDriver}::script_search" [(.move "_31" .other)]⟩,
@@ -96,17 +96,17 @@ def before : List Write :=
      [(.move "_37" .other), (.constant "const bald_args_state::FileRemap")]⟩,
    ⟨"_38", .use (.move "_3" .other)⟩,
    ⟨"_41", .other "&_30"⟩,
-   ⟨"_1397", .use (.read
-     "bald_args_parser::parse_options::{promoted_const#29}<'2150, '2151, '2152, '2153, '2154, '2155, '2156>" .other)⟩,
-   ⟨"_42", .other "&(*_1397)"⟩,
+   ⟨"_1391", .use (.read
+     "bald_args_parser::parse_options::{promoted_const#29}<'2154, '2155, '2156, '2157, '2158, '2159, '2160>" .other)⟩,
+   ⟨"_42", .other "&(*_1391)"⟩,
    ⟨"_40", .call "bald_args_pe_gnu::{impl core::cmp::PartialEq<bald_args_pe_gnu::ScriptSearch> for bald_args_pe_gnu::ScriptSearch}::eq"
      [(.move "_41" .other), (.move "_42" .other)]⟩,
    ⟨"_39", .call "alloc::vec::{alloc::vec::Vec<T>}::new" []⟩,
    ⟨"_45", .use (.copy "_24" .bool)⟩,
    ⟨"_47", .other "&_16"⟩,
-   ⟨"_1396", .use (.read
-     "bald_args_parser::parse_options::{promoted_const#28}<'2204, '2205, '2206, '2207, '2208, '2209, '2210>" .other)⟩,
-   ⟨"_48", .other "&(*_1396)"⟩,
+   ⟨"_1390", .use (.read
+     "bald_args_parser::parse_options::{promoted_const#28}<'2208, '2209, '2210, '2211, '2212, '2213, '2214>" .other)⟩,
+   ⟨"_48", .other "&(*_1390)"⟩,
    ⟨"_46", .call "bald_driver_options::{impl core::cmp::PartialEq<bald_driver_options::Driver> for bald_driver_options::Driver}::eq"
      [(.move "_47" .other), (.move "_48" .other)]⟩,
    ⟨"_33", .construct "bald_args_plain::words::Before" none
