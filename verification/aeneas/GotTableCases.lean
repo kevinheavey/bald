@@ -123,4 +123,41 @@ def SlotsJoined : Option (List Nat × List Nat) :=
   | .ok t => some (t.slots.entries.map (·.2.val),t.keys.val.map number)
   | _ => none
 
+/-- First discovery through a script edge must publish both slot and flags. -/
+def IfuncAssigned : Option (List Nat × List Nat) :=
+  let t : bald_iplt_table.IpltTable := ⟨⟨[(target 0,0#u32)]⟩,.from [target 0] (by simp; scalar_tac),⟨[target 0]⟩,⟨[]⟩⟩
+  match (assign t (.from [3#u8,255#u8] (by simp; scalar_tac)) (global 1) 0#u32 false).match with
+  | .ok (_,u,flags) => some (u.slots.entries.map (fun e => number e.1),flags.val.map (·.val))
+  | _ => none
+
+set_option linter.unusedTactic false in
+private def bare : bald_input_types.ObjectFile (σ := Unit) := by
+  repeat' first
+  | exact none
+  | exact false
+  | exact 0#usize
+  | exact 0#u64
+  | exact 0#u32
+  | exact 0#u16
+  | exact 0#u8
+  | exact ()
+  | exact Array.repeat _ 0#u32
+  | exact .from [] (by simp)
+  | constructor!
+
+/-- Local names 0 and 1 are distinct input symbols in one place.
+The others have the same value in a different section or file. -/
+def IfuncExported : Option (List Nat) :=
+  let a : bald_elf_abi.Sym := ⟨1#u32,10#u8,0#u8,1#u16,0#u64,0#u64⟩
+  let b : bald_elf_abi.Sym := ⟨2#u32,10#u8,0#u8,2#u16,0#u64,0#u64⟩
+  let obj := {bare with symbols := .from [a,a,b] (by simp; scalar_tac)}
+  let keys : List bald_got_key.GotTarget := [.Local 0#u32 0#u32,.Local 0#u32 1#u32,.Local 0#u32 2#u32,.Local 1#u32 0#u32]
+  let t : bald_iplt_table.IpltTable := ⟨⟨keys.zip [0#u32,1#u32,2#u32,3#u32]⟩,.from keys (by simp [keys]; scalar_tac),⟨[]⟩,⟨[]⟩⟩
+  match (exported.mark_words (.from [obj,obj] (by simp; scalar_tac)) ⟨IfuncOrigins.resolution,⟨[]⟩⟩
+      (.from [⟨0#u32,0#u32⟩] (by simp; scalar_tac)) t).match with
+  | .ok u => some (u.resolver_words.keys.map fun k => match k with
+    | .Local f i => 10 * f.val + i.val
+    | .Global _ => 99)
+  | _ => none
+
 end GotTableCases

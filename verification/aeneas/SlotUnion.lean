@@ -55,12 +55,15 @@ structure Joined {O : Type} [DecidableEq O] (origin : GotTarget → Option O) (l
   known : ∀ (i : Nat) x s p, l[i]? = some x → remap[i]? = some s → origin x = some p → look defs p = some s
   /-- An origin that is noted has a slot. -/
   real : ∀ p (s : IpltSlotId), look defs p = some s → ∃ j, keys[s.val]? = some j ∧ origin j = some p
+  /-- A representative is no later in the ranked input than any name using its slot. -/
+  first : ∀ (i : Nat) (s : IpltSlotId), remap[i]? = some s →
+    ∃ j ≤ i, l[j]? = keys[s.val]? ∧ remap[j]? = some s
   short : keys.length ≤ l.length
   /-- If no slot is saved, all stay as they were. -/
   still : keys.length = l.length → keys = l ∧ ∀ (i : Nat) (s : IpltSlotId), remap[i]? = some s → s.val = i
 
 theorem Joined.nothing {O : Type} [DecidableEq O] (origin : GotTarget → Option O) : Joined origin [] ⟨[]⟩ [] [] :=
-  ⟨rfl,by simp,by simp,by simp,by simp [look],by simp,by simp⟩
+  ⟨rfl,by simp,by simp,by simp,by simp [look],by simp,by simp,by simp⟩
 
 /-- One more name. `s` is the slot that its origin has, or else the next one. -/
 theorem Joined.more {O : Type} [DecidableEq O] {origin : GotTarget → Option O} {l : List GotTarget} {defs defs' : std.collections.hash.map.HashMap O IpltSlotId} {remap : List IpltSlotId} {keys : List GotTarget}
@@ -156,6 +159,26 @@ theorem Joined.more {O : Type} [DecidableEq O] {origin : GotTarget → Option O}
         exact ⟨j,a,b p o⟩
       · obtain ⟨j,a,b⟩ := h.real p r e
         exact ⟨j,grown _ j a,b⟩
+  · intro i r m
+    have keep (j : Nat) (u : IpltSlotId) (at_ : remap[j]? = some u) :
+        (l ++ [x])[j]? = l[j]? ∧ (remap ++ [s])[j]? = some u := by
+      have inside := (List.getElem?_eq_some_iff.mp at_).1
+      rw [List.getElem?_append_left inside, List.getElem?_append_left (by rwa [← h.count]), at_]
+      exact ⟨rfl,rfl⟩
+    rcases last i _ _ _ m with m | ⟨rfl,rfl⟩
+    · obtain ⟨j,le,key,at_⟩ := h.first i r m
+      obtain ⟨y,hy⟩ : ∃ y, l[j]? = some y :=
+        ⟨_, List.getElem?_eq_getElem (by rw [← h.count]; exact (List.getElem?_eq_some_iff.mp at_).1)⟩
+      exact ⟨j,le,(keep j r at_).1.trans (hy.trans (grown _ _ (key.symm.trans hy)).symm),(keep j r at_).2⟩
+    · by_cases eq : s = next
+      · exact ⟨remap.length,le_rfl,by simp [eq,nv,h.count],by simp⟩
+      · obtain ⟨y,hy,_⟩ := new_
+        rw [ite_eq_right eq] at hy
+        obtain ⟨j,u,key,at_,uv⟩ := h.own _ y hy
+        have same : u = s := UScalar.eq_of_val_eq uv
+        subst u
+        exact ⟨j,Nat.le_of_lt (List.getElem?_eq_some_iff.mp at_).1,
+          by rw [(keep j s at_).1,key,ite_eq_right eq,hy],(keep j s at_).2⟩
   · have := h.short; split <;> simp <;> omega
   · intro len
     have short := h.short

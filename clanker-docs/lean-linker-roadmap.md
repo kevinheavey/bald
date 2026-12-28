@@ -3008,7 +3008,21 @@ leaves out those that it should ([SiteWitness](../verification/aeneas/SiteWitnes
 ([SharesWitness](../verification/aeneas/SharesWitness.lean)). Two names of one origin, each with a slot, get one
 ([SlotUnionWitness](../verification/aeneas/SlotUnionWitness.lean)).
 
+**IFUNC allocation and coverage.** [IfuncProjection](../verification/aeneas/IfuncProjection.lean) projects the translated table into
+[IfuncCanonical](../verification/IfuncCanonical.lean). Its global pass models the lazy definition index, including the owner test in LLD
+mode and the last insertion in the supplied set order. The script stack terminates even with cycles. It preserves earlier canonical
+slots and reaches exactly the IFUNC children of canonical globals, transitively. The key vector stays fixed. A replaced slot may still
+have a physical entry. [Controls](../verification/IfuncCanonicalCases.lean) include conflicting seeds in either order.
+[IfuncClaim](../verification/IfuncClaim.lean) takes the result to `Slots.Claim` for a total projection of completed tables.
+It proves the indirect branch, branch-from-table, relative and from-table cases, including the instruction test that distinguishes a
+call from an address. It requires coverage of requests, canonical reachability for addresses, agreement on resolver coordinates
+and service for other relocation rules. An accepted PC32 and PLT32 pair meets `Enough`. Removing its canonical bit loses the address.
+
 **Assumed**
+- The projection from Rust into the global walk preserves definitions, ownership, feature bits, script edges and iteration order.
+  Each propagating edge preserves the resolver place. The initial canonical names have slots. The name numbering, caller's ranking
+  and successful collection remain inputs. The pinned translator rejects borrowing the mutable file-global slices through the
+  shared resolution. [IfuncAssign](../verification/aeneas/IfuncAssign.lean) checks the actual slot and flag update used by both passes.
 - `collect` calls the functions above. For IFUNCs and the GOT, its steps are functions of their own (`stubs::gather`, `stubs::share_marked` and `got::merge_files`), with theorems about
   all files of a link. Not translated yet: `merge_all_global_addresses`,
   which fills the GOT of very large links in parallel.
@@ -3023,7 +3037,7 @@ leaves out those that it should ([SiteWitness](../verification/aeneas/SiteWitnes
 - The output sections are complete before the tables: every bound name has a section of this name (`Names`), and no INSERT script adds descriptions.
 
 **Next**
-1. The rest of the table of IFUNCs (`canonicalize`, `mark_words`, `unify_origins`), and the parallel ways: `merge_all_global_addresses_in` and `dense_imports`.
+1. Connect the Rust owner and alias walks to the canonicalization model, and prove the parallel ways: `merge_all_global_addresses_in` and `dense_imports`.
 2. That the tables of slots have as many entries as their sections have room for.
 3. `Slots.Claim` of stream 120, from these and the lemmas of stream 86.
 
