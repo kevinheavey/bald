@@ -38,8 +38,9 @@ pub fn zero_code_storage(
     for object in scanned {
         ranges.extend(object?);
     }
-    let main = prepared.common_out.into_iter().flat_map(|out| prepared.common_spans.iter().map(move |&at| (out, at)));
-    let elsewhere = prepared.script_commons.iter().filter_map(|c| c.elsewhere.map(|(out, off)| (out, (off, c.size))));
+    let symbols = &prepared.symbols;
+    let main = symbols.common_out.into_iter().flat_map(|out| symbols.common_spans.iter().map(move |&at| (out, at)));
+    let elsewhere = symbols.script_commons.iter().filter_map(|c| c.elsewhere.map(|(out, off)| (out, (off, c.size))));
     for (out, (offset, size)) in main.chain(elsewhere) {
         if !prepared.outsecs[prepared.canonical(out).index()].has_raw {
             continue;

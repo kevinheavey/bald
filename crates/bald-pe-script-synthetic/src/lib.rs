@@ -254,16 +254,16 @@ pub fn place(p: &mut Prepared<'_>, objects: &[CoffObject<'_>], opts: &PeOptions)
             });
             shifted?;
         }
-        if p.common_out == Some(id) {
+        if p.symbols.common_out == Some(id) {
             p.outsecs[id.index()].chars |= 0x80000000;
-            for off in p.common_place.values_mut() {
+            for off in p.symbols.common_place.values_mut() {
                 *off = shift(*off)?;
             }
-            for (off, _) in &mut p.common_spans {
+            for (off, _) in &mut p.symbols.common_spans {
                 *off = shift(*off)?;
             }
         }
-        for (out, off) in p.script_commons.iter_mut().filter_map(|common| common.elsewhere.as_mut()) {
+        for (out, off) in p.symbols.script_commons.iter_mut().filter_map(|common| common.elsewhere.as_mut()) {
             if *out == id {
                 p.outsecs[id.index()].chars |= 0x80000000;
                 *off = shift(*off)?;

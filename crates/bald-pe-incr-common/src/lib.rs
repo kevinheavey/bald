@@ -106,7 +106,8 @@ pub fn load(session: &Session, generation: [u8; 16], name: u128) -> Option<Arena
 /// reserves spare room only for the changed binding. Full links save the same
 /// session after all derived records are staged.
 pub fn record(session: &Session, generation: [u8; 16], prepared: &bald_pe_write_prepare::Prepared<'_>) -> Option<()> {
-    let Some(index) = prepared.common_out else {
+    let symbols = &prepared.symbols;
+    let Some(index) = symbols.common_out else {
         return Some(());
     };
     let source = prepared.outsecs.get(index.index())?;
@@ -116,10 +117,10 @@ pub fn record(session: &Session, generation: [u8; 16], prepared: &bald_pe_write_
         return None;
     }
     let base = source.rva.checked_sub(output.rva)?;
-    let mut rows = Vec::with_capacity(prepared.common_place.len());
-    for (&name, &offset) in &prepared.common_place {
-        let at = prepared.common_spans.binary_search_by_key(&offset, |&(at, _)| at).ok()?;
-        let size = prepared.common_spans[at].1;
+    let mut rows = Vec::with_capacity(symbols.common_place.len());
+    for (&name, &offset) in &symbols.common_place {
+        let at = symbols.common_spans.binary_search_by_key(&offset, |&(at, _)| at).ok()?;
+        let size = symbols.common_spans[at].1;
         let offset = base.checked_add(offset)?;
         let end = offset.checked_add(size)?;
         if size == 0 || end > output.size {

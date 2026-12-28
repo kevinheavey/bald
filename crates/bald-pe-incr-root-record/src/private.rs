@@ -117,9 +117,9 @@ fn unused(par: &bald_par::Par, inputs: &Inputs<'_, '_>, candidates: &[Candidate]
     use rayon::prelude::*;
     let p = inputs.prepared;
     let mut aliases: rustc_hash::FxHashMap<&[u8], Vec<&[u8]>> = rustc_hash::FxHashMap::default();
-    for (from, to) in (p.alternate_by_source.iter().chain(&p.coff_weak_by_source))
+    for (from, to) in (p.symbols.alternate_by_source.iter().chain(&p.symbols.coff_weak_by_source))
         .map(|(&from, &to)| (from, to))
-        .chain(p.directive_aliases.iter().chain(&p.weak_aliases).copied())
+        .chain(p.symbols.directive_aliases.iter().chain(&p.symbols.weak_aliases).copied())
     {
         aliases.entry(to).or_default().push(from);
     }

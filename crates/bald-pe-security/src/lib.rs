@@ -190,7 +190,8 @@ pub fn reserve(
         let imports = bald_pe_image_layout::symbols::provisional_import_addresses(prepared);
         let full = || -> Result<Vec<usize>> {
             let symbols = bald_pe_image_layout::symbols::resolve(par, objects, opts, prepared)?;
-            let weak = prepared.local_weak.iter().enumerate().map(|(index, alias)| (alias.name, index)).collect();
+            let weak =
+                prepared.symbols.local_weak.iter().enumerate().map(|(index, alias)| (alias.name, index)).collect();
             let no_thunks = FxHashMap::default();
             let lookup = (&symbols, &weak, &no_thunks);
             Ok((tables.iter().enumerate())
@@ -268,7 +269,7 @@ impl Security {
         // Index local weak fallbacks once; many exported weak functions must
         // not turn CFG resolution into a scan of every alias per target.
         let local_weak: FxHashMap<_, _> = if self.tables.iter().any(|table| !table.entries.is_empty()) {
-            prepared.local_weak.iter().enumerate().map(|(index, alias)| (alias.name, index)).collect()
+            prepared.symbols.local_weak.iter().enumerate().map(|(index, alias)| (alias.name, index)).collect()
         } else {
             FxHashMap::default()
         };
@@ -549,12 +550,12 @@ fn named(
     // table/count symbols must themselves be available to aliases. Follow only
     // missing names here, preserving the direct-definition fast path.
     let mut name = name;
-    for _ in 0..=prepared.coff_weak_by_source.len() + prepared.alternate_by_source.len() {
+    for _ in 0..=prepared.symbols.alias_limit() {
         let definition = symbols.definitions.get(name).copied().or_else(|| {
             if symbols.absolutes.contains_key(name) {
                 return None;
             }
-            let alias = &prepared.local_weak[*local_weak.get(name)?];
+            let alias = &prepared.symbols.local_weak[*local_weak.get(name)?];
             let symbol = &objects[alias.object].symbols.at(alias.target.index());
             if symbol.section_number <= 0 || symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL {
                 return None;
@@ -570,7 +571,7 @@ fn named(
         if symbols.absolutes.contains_key(name) {
             return None;
         }
-        if let Some(&fallback) = prepared.coff_weak_by_source.get(name) {
+        if let Some(&fallback) = prepared.symbols.coff_weak_by_source.get(name) {
             name = fallback;
             continue;
         }
@@ -582,7 +583,7 @@ fn named(
         if imported.is_some() {
             return imported;
         }
-        let &fallback = prepared.alternate_by_source.get(name)?;
+        let &fallback = prepared.symbols.alternate_by_source.get(name)?;
         name = fallback;
     }
     None

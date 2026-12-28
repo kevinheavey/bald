@@ -28,14 +28,14 @@ impl<'a> Environment<'a, '_> {
     where
         'a: 'n,
     {
-        for _ in 0..self.prepared.alternate_by_source.len() {
+        for _ in 0..self.prepared.symbols.alternate_by_source.len() {
             if self.values.contains_key(name)
                 || self.symbols.absolutes.contains_key(name)
                 || self.symbols.definitions.contains_key(name)
             {
                 break;
             }
-            let Some(&next) = self.prepared.alternate_by_source.get(name) else { break };
+            let Some(&next) = self.prepared.symbols.alternate_by_source.get(name) else { break };
             name = next;
         }
         name

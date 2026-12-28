@@ -98,7 +98,7 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
     };
     // Input definitions already carry their exact EXTERNAL source. Only
     // alias resolution can publish that source under another spelling.
-    let direct = p.weak_aliases.is_empty() && p.directive_aliases.is_empty();
+    let direct = p.symbols.weak_aliases.is_empty() && p.symbols.directive_aliases.is_empty();
     let observed = ObservedLock::new(Vec::new());
     let mut names: Vec<Named> =
         bald_pe_incr_root_record::observations::collect(par, inputs.definitions, &observed, |batch, (name, def)| {
@@ -156,13 +156,12 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
             .or_else(|| inputs.import_thunks.get(text))
             .map(|&rva| Resolved::Address(rva))
     };
-    let next = |name| p.coff_weak_by_source.get(name).or_else(|| p.alternate_by_source.get(name)).copied();
     let mut ends = FxHashMap::default();
-    for map in [&p.coff_weak_by_source, &p.alternate_by_source] {
+    for map in [&p.symbols.coff_weak_by_source, &p.symbols.alternate_by_source] {
         for (&from, &to) in map {
             let name = if is_image_base(from) { from } else { to };
             let step = |name| match direct(name) {
-                None => next(name).ok_or(None),
+                None => p.symbols.alias_target(name).ok_or(None),
                 found => Err(found),
             };
             if let Some(resolved) = bald_pe_names::chains::end(&mut ends, name, None, step) {
@@ -175,7 +174,7 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
     let mut weak_defaults: Vec<u128> = if !p.gnu_ld {
         Vec::new()
     } else {
-        (p.coff_weak_by_source.keys())
+        (p.symbols.coff_weak_by_source.keys())
             .filter(|&&from| {
                 // Defined as the alias's default, not by a symbol of its own.
                 !is_image_base(from)

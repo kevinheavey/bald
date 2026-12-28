@@ -958,8 +958,8 @@ fn define_build_id<'a>(symbols: &mut symbols::Symbols<'a>, prepared: &bald_pe_wr
     let known = |name| {
         symbols.definitions.contains_key(name)
             || symbols.absolutes.contains_key(name)
-            || prepared.coff_weak_by_source.contains_key(name)
-            || prepared.alternate_by_source.contains_key(name)
+            || prepared.symbols.coff_weak_by_source.contains_key(name)
+            || prepared.symbols.alternate_by_source.contains_key(name)
     };
     if known(name) {
         symbols.absolutes.remove(name);

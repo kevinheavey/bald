@@ -100,7 +100,7 @@ pub fn reserve<'a>(
     // Definitions are only asked about auto-imported names and alias
     // sources: collect just those, not every external name of the link.
     let wanted: FxHashSet<&[u8]> = (opts.auto_import_symbols.iter().map(Vec::as_slice))
-        .chain(prepared.weak_aliases.iter().chain(&prepared.directive_aliases).map(|&(from, _)| from))
+        .chain(prepared.symbols.weak_aliases.iter().chain(&prepared.symbols.directive_aliases).map(|&(from, _)| from))
         .collect();
     // Few names are wanted: rule out most others by length, not hash.
     let mut lengths = vec![false; wanted.iter().map(|name| name.len() + 1).max().unwrap_or(0)];
@@ -150,9 +150,9 @@ pub fn reserve<'a>(
         .filter(|name| !defined.contains(name.as_slice()))
         .map(|name| (name.as_slice(), name.as_slice()))
         .collect();
-    let aliases = (prepared.weak_aliases.iter().chain(&prepared.directive_aliases))
+    let aliases = (prepared.symbols.weak_aliases.iter().chain(&prepared.symbols.directive_aliases))
         .filter(|(from, _)| !defined.contains(from))
-        .map(|&(from, to)| (from, prepared.coff_weak_by_source.get(from).copied().unwrap_or(to)));
+        .map(|&(from, to)| (from, prepared.symbols.coff_weak_by_source.get(from).copied().unwrap_or(to)));
     follow_aliases(&mut imported, aliases);
     if let Some(recorder) = &mut table.record {
         recorder.aliases(&imported);

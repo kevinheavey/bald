@@ -20,7 +20,6 @@ bald-pe-warning.workspace = true
 bald-pe-script-plan.workspace = true
 bald-input-file-name.workspace = true
 bstr.workspace = true
-bald-pe-weak.workspace = true
 bald-pe-export-request.workspace = true
 bald-pe-section-plan.workspace = true
 bald-pe-section-placement.workspace = true

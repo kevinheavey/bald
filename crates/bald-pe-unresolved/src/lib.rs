@@ -440,10 +440,10 @@ fn unresolved<'a>(
             })
             .collect();
         missing.extend(undefined.into_iter().flatten().filter(|&(name, _)| seen.insert(name)));
-        if !prepared.blocked_anti_aliases.is_empty() {
+        if !prepared.symbols.blocked_anti_aliases.is_empty() {
             // The weak record itself is a reference in lld-link. A strong
             // definition still breaks the chain if /OPT:REF collected it.
-            let mut blocked: KeyedSet<_> = (prepared.blocked_anti_aliases.iter())
+            let mut blocked: KeyedSet<_> = (prepared.symbols.blocked_anti_aliases.iter())
                 .filter_map(|&(name, target)| {
                     (!seen.contains(name)
                         && !collected_names.contains(target)
@@ -481,17 +481,17 @@ fn reaches_collected(original: &[u8], prepared: &Prepared<'_>, collected_names: 
             || name.strip_prefix(b"__imp_").is_some_and(|base| collected_names.contains(base))
     };
     let mut name = original;
-    for _ in 0..=prepared.coff_weak_by_source.len() + prepared.alternate_by_source.len() {
+    for _ in 0..=prepared.symbols.alias_limit() {
         if defined(name) {
             return true;
         }
         // An anti-dependency chain stops at a target nothing live defines;
         // a collected COMDAT's definition of it still resolves it.
-        if prepared.blocked_anti_aliases.iter().any(|&(from, target)| from == name && defined(target)) {
+        if prepared.symbols.blocked_anti_aliases.iter().any(|&(from, target)| from == name && defined(target)) {
             return true;
         }
-        match (prepared.coff_weak_by_source.get(name)).or_else(|| prepared.alternate_by_source.get(name)) {
-            Some(&next) => name = next,
+        match prepared.symbols.alias_target(name) {
+            Some(next) => name = next,
             None => return false,
         }
     }
