@@ -1,4 +1,4 @@
-name: Check MSVC profile generation on Ninja
+name: Compare Microsoft profile compiler options
 on:
   push:
     branches: [ci-direct-c2-profile]
@@ -10,7 +10,7 @@ jobs:
       fail-fast: false
       matrix:
         arch: [x64]
-        version: ['14.29','14.44','14.52']
+        version: ['14.44']
     runs-on: ${{ matrix.arch == 'arm64' && 'windows-11-arm' || 'windows-2025' }}
     timeout-minutes: 25
     env:
@@ -31,102 +31,25 @@ jobs:
         run: |
           rustup set default-host aarch64-pc-windows-msvc
           rustup toolchain install
-      - name: Set up compiler diagnostics
+      - name: Record compiler arguments for a local profile build
         shell: python
         run: |
+          import os,sys,subprocess as sp,glob,shutil,tempfile
           from pathlib import Path
-          def patch(file, before, after):
-              p = Path('crates') / file
-              text = p.read_text(encoding='utf8')
-              assert before in text
-              p.write_text(text.replace(before, after),encoding='utf8')
-          patch("bald-c2-symbols/src/lib.rs","        let mut lists = Lists::default();",'''        let mut lists = Lists::default();
-                  let test = std::env::var("CASE").unwrap_or_default();
-                  let all = test=="all" || test=="all2";
-                  if all || test=="minimal" || test=="roots" { self.disable_gc(); }
-                  if test=="all2" || test=="minimal" {self.imports.clear();}''')
-          patch("bald-c2-symbols/src/lib.rs","} else if external.contains(name) {",''' } else if all || (external.contains(name) && test!="minimal") || (test=="minimal" && name.as_ref()==b"main") || (test=="roots" && name.starts_with(b"?")) {
-                          if test=="dump" { eprintln!("ROOT {}",String::from_utf8_lossy(name)); }''')
-          patch("bald-c2/src/windows/mod.rs","    let roots = Handles",'''    eprintln!("Counts {} {} {}",lists.external.len(), lists.imported.len(), lists.discarded.len());
-              let roots = Handles''')
-          patch("bald-c2/src/windows/mod.rs","    let arg = wide(if inputs.dll {","    let arg = wide(if inputs.dll || std::env::var(\"CASE\").as_deref()==Ok(\"dll\") {")
-          patch("bald-c2/src/windows/mod.rs","    let mut args = [std::ptr::null(); 7];","    let mut args = [std::ptr::null(); 12];")
-          patch("bald-c2/src/windows/mod.rs","    let profile = profile::options(inputs.profile.as_ref())?;",'''    let mut profile = profile::options(inputs.profile.as_ref())?;
-              if let Ok(extra) = std::env::var("EXTRA") { profile.push(wide(extra)?); }''')
-      - run: cargo build -q --locked -p bald-pe --no-default-features
-      - name: Compare active roots, compiler settings and training runs
-        shell: python
-        run: |
-          import os
-          from pathlib import Path
-          pinned=Path(os.environ["VCToolsInstallDir"])
-          install=next(p for p in pinned.parent.iterdir() if p.name.startswith(os.environ['VERSION']))
-          print("MSVC",install,flush=True)
-          for var in ["PATH","LIB","INCLUDE"]:
-              os.environ[var]=";".join(str(install/path.relative_to(pinned)) if path.is_relative_to(pinned) else str(path) for path in map(Path,os.environ[var].split(';')) if str(path)!='.')
-          os.environ['VCToolsInstallDir']=str(install)+os.sep
-          os.environ['VCToolsVersion']=install.name
-          import re, os, sys, tempfile, subprocess as sp
-          from pathlib import Path
-          sys.path.insert(0,str(Path('scripts').resolve()))
-          from msvc_ltcg_bench import fetch
-          bald=Path('target/debug/bald-pe.exe').resolve()
-          root=Path(tempfile.mkdtemp())
-          def run(cwd,args,env,diagnostic=None):
-              result=sp.run(args,cwd=cwd,env=env,capture_output=True,timeout=160)
-              out=result.stdout+result.stderr
-              if result.returncode or (diagnostic and diagnostic not in out):
-                  raise RuntimeError(f"{args[0]} {result.returncode}: {out[:1200]!r} {out[-900:]!r}")
-              return out
-          env=dict(os.environ,VSLANG='1033')
-          compile_args=['cl.exe','/nologo','/c','/O2','/GL','/MD','/DNDEBUG']
-          ninja = fetch(root, "ninja-build/ninja", "1.12.1",
-                        "821bdff48a3f683bc4bb3b6f0b5fe7b2d647cf65d52aeb63328c91a6c6df285a")
-          # Windows sources from libninja and the CLI, using the shipped re2c output.
-          units = """build_log build clean clparser dyndep dyndep_parser debug_flags deps_log
-                     disk_interface edit_distance eval_env graph graphviz json line_printer
-                     manifest_parser metrics missing_deps parser state status string_piece_util
-                     util version subprocess-win32 includes_normalize-win32 msvc_helper-win32
-                     msvc_helper_main-win32 minidump-win32 ninja lexer depfile_parser""".split()
-          compiler = [*compile_args, "/std:c++14", "/TP", "/EHsc", "/utf-8", "/D_WIN32_WINNT=0x0601",
-                      "/D_CRT_SECURE_NO_WARNINGS"]
-          build = [*compiler, *(f"src/{u}.cc" for u in units), "src/getopt.c"]
-          run(ninja, build, env)
-          inputs = [*(u + ".obj" for u in units), "getopt.obj", "kernel32.lib", "dbghelp.lib",
-                    "advapi32.lib", "user32.lib", "shell32.lib"]
-          (ninja / "build.ninja").write_text("rule test\n  command = echo checked\nbuild out: test\n", encoding="ascii")
-          
-          def verify_ninja(exe, version=b"1.12.1"):
-              run(ninja, [exe, "--version"], env, diagnostic=version)
-              run(ninja, [exe, "-n", "-v"], env, diagnostic=b"echo checked")
-          exe=ninja/'ninja.exe'
-          flags=[bald,'--flavor','lld-link','/nologo','/out:ninja.exe','/incremental:no','/opt:ref','/opt:icf',*inputs]
-          
-          
-          for key in ['dump','minimal','all','all2','roots','dll','reverse','many','single','forced','aggressive','pgupdate','null']:
-              mode=dict(env,CASE=key,BALD_CACHE="0")
-              if key=='single':mode['EXTRA']='-cgthreads1'
-              if key=='many':mode['EXTRA']='-cgthreads4'
-              if key=='null':mode['EXTRA']='-PogoNoMDS'
-              cmd=flags if key!='reverse' else [*flags[:-len(inputs)],*reversed(inputs)]
-              use={'aggressive':'/useprofile:aggressive','pgupdate':'/ltcg:pgupdate'}.get(key,'/useprofile')
-              for f in ninja.glob("ninja*.pg*"):f.unlink()
-              for f in ninja.glob("ninja*.i*"):f.unlink()
-              try:
-                  out=run(ninja,[*cmd,"/ltcg","/genprofile"],mode)
-                  if key=='dump': print('DUMP',out[:550],flush=True)
-                  if key=='forced':
-                      run(ninja,[exe,"-t","list"],mode)
-                  else:verify_ninja(exe)
-                  run(ninja,['pgomgr','/merge','ninja.pgd'],mode)
-              except Exception as e:print("TRAINERR",key,str(e)[:175],flush=True);continue
-              pgd=ninja/'ninja.pgd'
-              db=pgd.read_bytes()
-              for kind in ['/ltcg','/ltcg:incremental']:
-                  pgd.write_bytes(db)
-                  exe.unlink(missing_ok=True)
-                  p=sp.run([*cmd,kind,use],cwd=ninja,env=mode,capture_output=True,timeout=160)
-                  print('RUN',key,kind,p.returncode,p.stdout[-195:],p.stderr[-90:],flush=True)
-                  if p.returncode==0:
-                      try:verify_ninja(exe)
-                      except Exception as e: print("BAD",key,str(e)[:130],flush=True)
+          dbg=Path(os.environ['ProgramFiles(x86)'])/'Windows Kits/10/Debuggers/x64/cdb.exe'
+          if not dbg.exists():
+              print("No SDK debugger at",dbg)
+              print(glob.glob(r'C:\Program Files*\Windows Kits\*\Debuggers\x64\*cdb*'))
+              print('tools',shutil.which("cdb"),shutil.which('windbg'))
+              sys.exit(1)
+          dir=Path(tempfile.mkdtemp())
+          os.chdir(dir)
+          Path('a.cpp').write_text('#include <string>\nint main(int argc,char **argv){std::string s(argv[0]);return argc<=0 || s.empty();}')
+          sp.run(['cl','/nologo','/c','/GL','/O2','/EHsc','/MD','a.cpp'],check=True)
+          commands=r'''bu c2!CC2::XObjHandler10::CodeGen6 ".echo GEN; r rdx; .for (r @$t0=0; @$t0<@rdx && @$t0<50; r @$t0=@$t0+1) {du poi(@r8+8*@$t0)}; .echo END; g"
+          g'''
+          Path('check.txt').write_text(commands+'\n')
+          for opt in ["/genprofile","/useprofile"]:
+              p=sp.run([dbg,'-G','-y',r'srv*D:\symbols*https://msdl.microsoft.com/download/symbols','-cf','check.txt',shutil.which('link.exe'),'/nologo','/ltcg','/out:a.exe','a.obj',opt],capture_output=True,timeout=200)
+              print('COMMAND',opt,p.returncode,(p.stdout+p.stderr).decode(errors='replace')[-1900:])
+              if opt=='/genprofile':sp.run([dir/'a.exe'],check=True)
