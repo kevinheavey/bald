@@ -113,9 +113,8 @@ fn decode_sources(bytes: &[u8]) -> Result<Vec<SourceName>> {
     let mut names = Vec::new();
     let mut at = 0;
     while at < bytes.len() {
-        let size = u32::from_le_bytes(bytes.get(at..at + 4).context("truncated CTF source")?.try_into()?) as usize;
-        let archive =
-            u32::from_le_bytes(bytes.get(at + 4..at + 8).context("truncated CTF origin")?.try_into()?) as usize;
+        let size = bald_binary_read::read_u32_le(bytes, at).context("truncated CTF source")? as usize;
+        let archive = bald_binary_read::read_u32_le(bytes, at + 4).context("truncated CTF origin")? as usize;
         at += 8;
         let name = bytes
             .get(at..at.checked_add(size).context("CTF source size overflow")?)

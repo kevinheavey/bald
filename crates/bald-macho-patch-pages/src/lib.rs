@@ -43,11 +43,11 @@ pub struct OutputImage {
 }
 
 fn u32_le(bytes: &[u8], at: usize) -> Option<usize> {
-    Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?) as usize)
+    Some(bald_binary_read::read_u32_le(bytes, at)? as usize)
 }
 
 fn u32_be<const AT: usize>(bytes: &[u8]) -> Option<usize> {
-    Some(u32::from_be_bytes(bytes.get(AT..AT + 4)?.try_into().ok()?) as usize)
+    Some(bald_binary_read::read_u32_be(bytes, AT)? as usize)
 }
 
 impl OutputImage {

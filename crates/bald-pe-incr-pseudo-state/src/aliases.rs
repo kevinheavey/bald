@@ -1,6 +1,7 @@
 //! Exact auto-import provenance: a source spelling derives from a named base,
 //! which the full auto-import resolver selected before propagation to aliases.
-use crate::{number, word};
+use crate::number;
+use bald_binary_read::read_u32_le as word;
 const ROW: usize = 56;
 const INDEX: usize = 20;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,7 +54,7 @@ impl<'a> View<'a> {
         let mut previous = None;
         for row in view.bases.as_chunks::<INDEX>().0 {
             let base = key(row);
-            let index = word::<16>(row)? as usize;
+            let index = word(row, 16)? as usize;
             if index >= count || previous.is_some_and(|old| old >= (base, index)) {
                 return None;
             }
@@ -78,7 +79,7 @@ impl<'a> View<'a> {
         let rows = self.bases.as_chunks::<INDEX>().0;
         let start = rows.partition_point(|row| key(row) < base);
         rows[start..].iter().take_while(move |row| key(*row) == base).map(move |row| {
-            let index = word::<16>(row).unwrap() as usize;
+            let index = word(row, 16).unwrap() as usize;
             read(&self.rows[index * ROW..(index + 1) * ROW])
         })
     }

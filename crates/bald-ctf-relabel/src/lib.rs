@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 use bald_binary_read::endian::Endian;
+use bald_binary_read::read_u32_le;
 mod patch;
 mod wire;
 
@@ -89,10 +90,10 @@ fn member_context(
     budget: &mut usize,
 ) -> Option<()> {
     let (end, strings) = wire::strings(source.ctf)?;
-    let mut at = 52usize.checked_add(wire::word(source.ctf, 40)? as usize)?;
+    let mut at = 52usize.checked_add(read_u32_le(source.ctf, 40)? as usize)?;
     for ty in &source.container.entries[0].dictionary.types {
-        let info = wire::word(source.ctf, at.checked_add(4)?)?;
-        let raw = wire::word(source.ctf, at.checked_add(8)?)?;
+        let info = read_u32_le(source.ctf, at.checked_add(4)?)?;
+        let raw = read_u32_le(source.ctf, at.checked_add(8)?)?;
         let code = (info >> 26) as u8;
         let count = (info & 0x01ff_ffff) as usize;
         if code != ty.kind.code() {
@@ -115,7 +116,7 @@ fn member_context(
                 let width = if size >= 536_870_912 { 16usize } else { 12usize };
                 for (index, member) in members.iter().enumerate() {
                     *budget = budget.checked_sub(member.name.len().checked_add(1)?)?;
-                    let offset = wire::word(source.ctf, at.checked_add(index.checked_mul(width)?)?)?;
+                    let offset = read_u32_le(source.ctf, at.checked_add(index.checked_mul(width)?)?)?;
                     if uses.get(member.name.as_slice()).copied().flatten().is_none() {
                         continue;
                     }
@@ -373,7 +374,7 @@ pub fn finish(
         if slot.checked_add(4).is_none_or(|end| end > start) {
             return Ok(None);
         }
-        let value = wire::word(output, slot).context("CTF proof name slot")? as usize;
+        let value = read_u32_le(output, slot).context("CTF proof name slot")? as usize;
         let Ok(index) = offsets.binary_search(&value) else { return Ok(None) };
         refs.push((slot, index));
         covered[index] = true;

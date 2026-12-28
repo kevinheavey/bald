@@ -23,8 +23,7 @@ fn offset(sections: &[OutputSection], section: u32, address: u64) -> Option<u64>
     Some(offset.get())
 }
 pub(crate) fn word(image: &[u8], at: u64) -> Option<u32> {
-    let at = usize::try_from(at).ok()?;
-    Some(u32::from_le_bytes(image.get(at..at.checked_add(4)?)?.try_into().ok()?))
+    bald_binary_read::read_u32_le(image, usize::try_from(at).ok()?)
 }
 fn output_word(image: &ImageMut<'_>, at: u64) -> Option<u32> {
     let at = usize::try_from(at).ok()?;

@@ -43,11 +43,12 @@ pub fn ec_view(data: &[u8]) -> Option<Vec<u8>> {
         offset = next;
     };
     let (members, ec) = (second_linker_offsets(second?)?, ec?);
-    let count = usize::try_from(u32::from_le_bytes(ec.get(..4)?.try_into().ok()?)).ok()?;
-    let mut names = ec.get(4 + 2 * count..)?;
+    let count = usize::try_from(bald_binary_read::read_u32_le(ec, 0)?).ok()?;
+    let end = bald_binary_read::array_end(ec, 4, count, 2)?;
+    let mut names = &ec[end..];
     let mut index = Vec::with_capacity(count);
-    for at in 0..count {
-        let member = u16::from_le_bytes(ec.get(4 + 2 * at..6 + 2 * at)?.try_into().ok()?);
+    for &member in ec[4..end].as_chunks::<2>().0 {
+        let member = u16::from_le_bytes(member);
         let length = names.iter().position(|&byte| byte == 0)?;
         index.push((&names[..length], *members.get(usize::from(member).checked_sub(1)?)?));
         names = &names[length + 1..];
@@ -81,7 +82,7 @@ pub fn ec_view(data: &[u8]) -> Option<Vec<u8>> {
 /// The second linker member's member offsets (little-endian, unlike the
 /// first member's).
 fn second_linker_offsets(body: &[u8]) -> Option<Vec<u32>> {
-    let count = usize::try_from(u32::from_le_bytes(body.get(..4)?.try_into().ok()?)).ok()?;
-    let offsets = body.get(4..4 + 4 * count)?;
+    let count = usize::try_from(bald_binary_read::read_u32_le(body, 0)?).ok()?;
+    let offsets = &body[4..bald_binary_read::array_end(body, 4, count, 4)?];
     Some(offsets.as_chunks::<4>().0.iter().map(|word| u32::from_le_bytes(*word)).collect())
 }

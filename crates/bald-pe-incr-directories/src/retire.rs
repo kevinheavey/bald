@@ -4,7 +4,7 @@ use bald_pe_incr_tables::headers::Headers;
 use std::collections::{BTreeMap, BTreeSet};
 
 fn word<const AT: usize>(bytes: &[u8]) -> Result<u32, String> {
-    Ok(u32::from_le_bytes(bytes.get(AT..AT + 4).ok_or("truncated import descriptor")?.try_into().unwrap()))
+    bald_binary_read::read_u32_le(bytes, AT).ok_or_else(|| "truncated import descriptor".into())
 }
 fn read(image: &Image<'_>, headers: &Headers, rva: u64, size: usize) -> Result<Vec<u8>, String> {
     let at = headers.file_offset(rva).ok_or("an import field is outside raw sections")?;

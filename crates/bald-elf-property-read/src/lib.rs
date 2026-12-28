@@ -1,5 +1,7 @@
 #![forbid(clippy::pub_use)]
 
+use bald_binary_read::endian::Endian;
+
 /// The note framing a section's alignment selects, as GNU ld's
 /// `elf_parse_notes` and LLD's `Elf_Nhdr::getSize` apply it: name and
 /// descriptor are each padded to `sh_addralign` (4 below that), so an
@@ -57,10 +59,7 @@ pub fn read_checked(
     reader: Reader,
     valid_size: impl Fn(u32, u32) -> bool,
 ) -> Result<Vec<(u32, &[u8])>, ReadError> {
-    let u32at = |bytes: &[u8], off: usize| {
-        let word = u32::from_le_bytes(bytes.get(off..off.checked_add(4)?)?.try_into().ok()?);
-        Some(if big { word.swap_bytes() } else { word })
-    };
+    let order = if big { Endian::Big } else { Endian::Little };
     let mut props = Vec::new();
     let alignment = if reader != Reader::Gnu && sh_addralign.is_power_of_two() {
         usize::try_from(sh_addralign.max(4)).ok()
@@ -77,9 +76,11 @@ pub fn read_checked(
     let mut note = 0usize;
     let too_short =
         |note: usize| ReadError { kind: None, truncated: true, message: format!("note at {note:#x} is too short") };
-    while let (Some(namesz), Some(descsz), Some(ntype)) =
-        (u32at(data, note), u32at(data, note.saturating_add(4)), u32at(data, note.saturating_add(8)))
-    {
+    while let (Some(namesz), Some(descsz), Some(ntype)) = (
+        order.read32(data, note),
+        order.read32(data, note.saturating_add(4)),
+        order.read32(data, note.saturating_add(8)),
+    ) {
         // Another owner's note may name itself at any length; its
         // descriptor follows the name's padding to the section alignment.
         let framed = |start: usize, size: u32| start.checked_add(size as usize)?.checked_next_multiple_of(align);
@@ -104,7 +105,7 @@ pub fn read_checked(
             .ok_or_else(|| ReadError { kind: None, truncated: (1..8).contains(&descsz), message: corrupt_size() })?;
         let mut rest = descriptor;
         while !rest.is_empty() {
-            let (Some(pr_type), Some(pr_datasz)) = (u32at(rest, 0), u32at(rest, 4)) else {
+            let (Some(pr_type), Some(pr_datasz)) = (order.read32(rest, 0), order.read32(rest, 4)) else {
                 return Err(ReadError { kind: None, truncated: true, message: corrupt_size() });
             };
             let payload = &rest[8..];

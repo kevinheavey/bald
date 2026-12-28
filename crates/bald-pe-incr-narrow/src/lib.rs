@@ -24,8 +24,8 @@ pub fn patch<D: AsRef<[u8]>>(
     if !removed.is_empty() || !gc && output.len() > 1 << 20 {
         return None;
     }
-    let pe = u32::from_le_bytes(output.get(0x3c..0x40)?.try_into().ok()?) as usize;
-    let machine = u16::from_le_bytes(output.get(pe + 4..pe + 6)?.try_into().ok()?);
+    let pe = bald_binary_read::read_u32_le(output, 0x3c)? as usize;
+    let machine = bald_binary_read::read_u16_le(output, pe.checked_add(4)?)?;
     let pe32 = machine == bald_coff_types::IMAGE_FILE_MACHINE_I386;
     if !gc && !pe32 {
         return None;

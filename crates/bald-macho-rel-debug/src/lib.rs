@@ -240,22 +240,16 @@ fn frames(source: &[u8], bytes: &mut [u8], explicit: &[usize], own: u64) -> Resu
     Ok(())
 }
 fn initial_length(bytes: &[u8], at: usize) -> Result<(usize, usize, usize)> {
-    let length = u32::from_le_bytes(bytes.get(at..at + 4).context("truncated DWARF length")?.try_into()?);
+    let length = bald_binary_read::read_u32_le(bytes, at).context("truncated DWARF length")?;
     if length == u32::MAX {
-        Ok((
-            usize::try_from(u64::from_le_bytes(
-                bytes.get(at + 4..at + 12).context("truncated DWARF64 length")?.try_into()?,
-            ))?,
-            8,
-            12,
-        ))
+        Ok((usize::try_from(bald_binary_read::read_u64_le(bytes, at + 4).context("truncated DWARF64 length")?)?, 8, 12))
     } else {
         Ok((length as usize, 4, 4))
     }
 }
 
 fn u32_at(bytes: &[u8], at: usize) -> Result<u32> {
-    Ok(u32::from_le_bytes(bytes.get(at..at + 4).context("truncated DWARF index")?.try_into()?))
+    bald_binary_read::read_u32_le(bytes, at).context("truncated DWARF index")
 }
 fn names(source: &[u8], bytes: &mut [u8], info: u64, strings: u64) -> Result<()> {
     let mut start = 0;
