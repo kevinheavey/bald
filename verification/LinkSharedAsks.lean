@@ -7,13 +7,6 @@ set_option maxRecDepth 100000
 set_option maxHeartbeats 0
 set_option cbv.maxSteps 100000000
 
-def inputOf (r : ResultOf (LinkResolve.Input × List Part × List Absolute)) : LinkResolve.Input × List Part × List Absolute :=
-  match r with | .ok x => x | .error _ => (⟨[],[],.lazy⟩,[],[])
-evaluated decoding : ResultOf (LinkResolve.Input × List Part × List Absolute) := decodeWith [one,two] [] j1.options .reference
-evaluated decoded : LinkResolve.Input × List Part × List Absolute := inputOf decoding
-theorem decodes : decodeWith [one,two] [] j1.options .reference = .ok decoded := by rw [decoding_is,← decoded_is]; rfl
-evaluated chosen : List LinkResolve.Object := LinkResolve.select decoded.1
-
 /-- Name, flags, size and type of the sections that take memory. -/
 def rows : List (List Nat × Nat × Nat × Nat) := [(LinkReserved.ascii ".text",6,1,1),(LinkReserved.ascii ".data",3,1,1),(LinkReserved.ascii ".bss",3,1,8),
   (LinkReserved.ascii ".bss",3,0,8)]
@@ -43,20 +36,42 @@ theorem contribution {i : LinkResolve.Input} {x : Contribution} (h : Contributes
 
 /-- Inputs that share an output section agree with each other. -/
 theorem separate {i : LinkResolve.Input} : Separate false [one,two] i := by
-  have pair {P : List Nat → Nat → Nat → List Nat → Nat → Nat → Prop} (all_ : ∀ a ∈ rows, ∀ b ∈ rows, P a.1 a.2.1 a.2.2.1 b.1 b.2.1 b.2.2.1) :
-      ∀ x y, Contributes [one,two] i x → Contributes [one,two] i y → P x.name x.header.flags x.header.size y.name y.header.flags y.header.size :=
-    fun x y hx hy => all_ _ (contribution hx) _ (contribution hy)
-  have single {P : List Nat → Nat → Nat → Prop} (all_ : ∀ a ∈ rows, P a.1 a.2.1 a.2.2.1) :
-      ∀ x, Contributes [one,two] i x → P x.name x.header.flags x.header.size := fun x hx => all_ _ (contribution hx)
+  -- Check the rows together so the kernel can reuse the output names and flags.
+  have checks : ∀ a ∈ rows,
+      a.2.1 &&& 0x400 = 0 ∧
+      a.1 ∉ [".init",".fini"].map LinkReserved.ascii ∧
+      ¬Equivalence.Traced a.1 ∧ ¬(LinkArrays.family a.1).isSome ∧
+      ∀ b ∈ rows, Named.outputName a.1 = Named.outputName b.1 →
+        let x := (a.2.1 ||| Named.usual a.1) &&& 5
+        let y := (b.2.1 ||| Named.usual b.1) &&& 5
+        (x &&& 1 ≠ 0 → y &&& 4 = 0) ∧ (a.2.2.1 = 0 → b.2.2.1 ≠ 0 → x &&& y = x) := by
+    unfold Equivalence.Traced
+    decide +kernel
+  have row {x : Contribution} (h : Contributes [one,two] i x) := checks _ (contribution h)
   exact {
-    access := pair (P := fun n f _ n' f' _ => Named.outputName n = Named.outputName n' → (f ||| Named.usual n) &&& 5 &&& 1 ≠ 0 → (f' ||| Named.usual n') &&& 5 &&& 4 = 0) (by decide +kernel)
-    threads := pair (P := fun n f _ n' f' _ => Named.outputName n = Named.outputName n' → f &&& 0x400 = f' &&& 0x400) (by decide +kernel)
-    commons := single (P := fun n f _ => Named.outputName n ∈ [".bss",".lbss"].map LinkReserved.ascii → f &&& 0x400 = 0) (by decide +kernel)
-    spare := pair (P := fun n f s n' f' s' => Named.outputName n = Named.outputName n' → (s = 0 ∨ false = true) → s' ≠ 0 →
-      (f ||| Named.usual n) &&& 5 &&& ((f' ||| Named.usual n') &&& 5) = (f ||| Named.usual n) &&& 5) (by decide +kernel)
-    routines := fun x h m => absurd m (single (P := fun n _ _ => n ∉ [".init",".fini"].map LinkReserved.ascii) (by decide +kernel) x h)
-    traces := single (P := fun n _ _ => ¬Equivalence.Traced n) (by unfold Equivalence.Traced; decide +kernel)
-    arrays := fun x h m => absurd m (single (P := fun n _ _ => ¬(LinkArrays.family n).isSome) (by decide +kernel) x h) }
+    access := fun _ _ h k e => ((row h).2.2.2.2 _ (contribution k) e).1
+    threads := fun _ _ h k _ => (row h).1.trans (row k).1.symm
+    commons := fun _ h _ => (row h).1
+    spare := fun _ _ h k e z => ((row h).2.2.2.2 _ (contribution k) e).2 (z.resolve_right (by decide))
+    routines := fun _ h m => absurd m (row h).2.1
+    traces := fun _ h => (row h).2.2.1
+    arrays := fun _ h m => absurd m (row h).2.2.2.1 }
+
+theorem words_ : (Command.expand .gnu 16 args : Snapshot _).run files = .ok ["-static","-o","out","a.o","b.o"] := by kernel_rfl
+theorem plugged : plugins ["-static","-o","out","a.o","b.o"] := by
+  unfold plugins
+  decide_cbv
+theorem given : ∀ o ∈ stateOf.job.given, o ∉ unshared := by
+  have g : stateOf.job.given = ["--static","--output"] := by kernel_rfl
+  rw [g]; decide +kernel
+
+-- Let Lean check the independent section and option proofs while decoding the files.
+def inputOf (r : ResultOf (LinkResolve.Input × List Part × List Absolute)) : LinkResolve.Input × List Part × List Absolute :=
+  match r with | .ok x => x | .error _ => (⟨[],[],.lazy⟩,[],[])
+evaluated decoding : ResultOf (LinkResolve.Input × List Part × List Absolute) := decodeWith [one,two] [] j1.options .reference
+evaluated decoded : LinkResolve.Input × List Part × List Absolute := inputOf decoding
+theorem decodes : decodeWith [one,two] [] j1.options .reference = .ok decoded := by rw [decoding_is,← decoded_is]; rfl
+evaluated chosen : List LinkResolve.Object := LinkResolve.select decoded.1
 
 theorem comparable {inputs i ps a ms} (h : archiveGroup 2 [] .reference = .ok ms) (d : decodeWith [one,two] ms j1.options .reference = .ok (i,ps,a)) :
     Comparable files inputs req .reference ms i ps := by
@@ -88,14 +103,6 @@ theorem comparable {inputs i ps a ms} (h : archiveGroup 2 [] .reference = .ok ms
     rw [sel]
     decide +kernel
 
-theorem words_ : (Command.expand .gnu 16 args : Snapshot _).run files = .ok ["-static","-o","out","a.o","b.o"] := by kernel_rfl
-theorem plugged : plugins ["-static","-o","out","a.o","b.o"] := by
-  have one : ∀ w ∈ ["-static","-o","out","a.o","b.o"], w.startsWith "-plugin-opt" = false := by simp only [List.forall_mem_cons]; refine ⟨?_,?_,?_,?_,?_,fun _ h => nomatch h⟩ <;> cbv
-  have two : ∀ w ∈ ["-static","-o","out","a.o","b.o"], w.startsWith "--plugin-opt" = false := by simp only [List.forall_mem_cons]; refine ⟨?_,?_,?_,?_,?_,fun _ h => nomatch h⟩ <;> cbv
-  exact fun w hw o => o.elim (fun o => absurd o (by rw [one w hw]; decide)) fun o => absurd o (by rw [two w hw]; decide)
-theorem given : ∀ o ∈ stateOf.job.given, o ∉ unshared := by
-  have g : stateOf.job.given = ["--static","--output"] := by kernel_rfl
-  rw [g]; decide +kernel
 theorem req_is : req = demand.request := by
   have o : j1.options = demand.request.options := by kernel_rfl
   unfold req

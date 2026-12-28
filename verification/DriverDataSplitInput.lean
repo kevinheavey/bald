@@ -64,17 +64,36 @@ noncomputable def b : SystemLink.ObjectFile :=
   {b0 with bytes := two, symbols :=
     #[⟨"",0,0,0,.undefined,0,0,0⟩,⟨"f",1,0,0,.inside 2,0,0,0⟩]}
 
+-- Rewrite the singleton array pattern before cbv tries to generate its
+-- matcher equations. Both failure cases still pass the original array.
+open Relr.Elf.Objects in
+private theorem singletonTable (xs : Array Relr.Elf.Objects.Section)
+    (g : Relr.Elf.Objects.Section → Except String FileInfo)
+    (e : Array Relr.Elf.Objects.Section → Except String FileInfo) :
+    Format.readInfo.match_6 (motive := fun _ => Except String FileInfo) xs g e =
+      match xs.toList with
+      | [st] => g st
+      | _ => e xs := by
+  obtain ⟨_ | ⟨st, _ | ⟨y, ys⟩⟩⟩ := xs <;> rfl
+
 theorem read_b : SystemLink.ObjectFile.read "b.o" second = .ok b :=
-  (plain_is "b.o" second).trans (by unfold b; rw [two_is]; kernel_rfl)
+  (plain_is "b.o" second).trans (by
+    rw [← two_is]
+    simp only [SystemExample.plain, Format.readInfo, ↓singletonTable]
+    cbv)
 
 noncomputable def inputs : List SystemLink.Input := [.object a,.object b]
 
 theorem edit_b : SystemLink.Finish.edit j1.finish o1 "b.o" false second = .ok b := by
+  -- Keep conversion from decoding the concrete file again under the maps.
+  suffices ∀ x, SystemLink.ObjectFile.read "b.o" x = .ok b →
+      SystemLink.Finish.edit j1.finish o1 "b.o" false x = .ok b from this second read_b
+  intro x hx
   unfold SystemLink.Finish.edit
   rw [show j1.finish.wrap.isEmpty = true from by kernel_rfl,show j1.finish.exports = none from by kernel_rfl]
   simp only [ite_true,Option.isNone_none]
-  change (_ <$> _ <$> _ <$> _ <$> SystemLink.ObjectFile.read "b.o" second) = _
-  rw [read_b]; kernel_rfl
+  change (_ <$> _ <$> _ <$> _ <$> SystemLink.ObjectFile.read "b.o" x) = _
+  rw [hx]; kernel_rfl
 
 theorem opens : go (System.opened j1) files = .ok (src,o1,inputs) := by
   have sources : go j1.read files = .ok (src,none) := by rw [go_is]; kernel_rfl

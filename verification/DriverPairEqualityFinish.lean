@@ -47,11 +47,10 @@ theorem readers (ok : File.open b r = .ok f) :
       rw [← eq]
       repeat' first
         | obtain ⟨_,_,h⟩ := bind_ok.mp h
-        | (cases h; rfl)
-        | contradiction
+        | (cases h <;> rfl)
         | split at h
-    · contradiction
-  · contradiction
+    · cases done
+  · cases ok
 
 theorem machine (ok : File.open b r = .ok f) : f.view.machine = .x86 := (readers ok).1
 

@@ -8,6 +8,22 @@ set_option maxRecDepth 100000
 set_option maxHeartbeats 0
 set_option cbv.maxSteps 100000000
 
+-- Specialize the two startup names before cbv expands the full boundary lookup.
+private theorem ipltStart (x : SystemLink.Image) :
+    x.boundary "__rela_iplt_start" =
+      if let some v := x.layout.defined["__rela_iplt_start"]? then v
+      else if x.plan.options.static then x.layout.addr ".rela.plt" else 0 := by
+  rfl
+
+private theorem ipltEnd (x : SystemLink.Image) :
+    x.boundary "__rela_iplt_end" =
+      if let some v := x.layout.defined["__rela_iplt_end"]? then v
+      else if x.plan.options.static then x.layout.stop ".rela.plt" else 0 := by
+  rfl
+
+-- Consumers also check places.startup against image.startup.
+attribute [cbv_eval] ipltStart ipltEnd
+
 both_examples
 evaluated viewed : ResultOf SystemLink.View := SystemLink.View.read file .x86 image.startup
 noncomputable def viewOf : ResultOf SystemLink.View → SystemLink.View | .ok v => v | .error _ => {machine := .x86,kind := 0,start := 0,segments := [],access := [],physical := [],tags := [],interp := none,entries := [],sites := {},versions := [],optional := [],own := []}
