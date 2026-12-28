@@ -1,17 +1,21 @@
-name: Check ARM64EC GL and profile retraining behavior
+name: Check MSVC profile support
 on:
   push:
     branches: [ci-direct-c2-profile]
 permissions:
   contents: read
-  actions: read
 jobs:
-  probe:
+  windows:
     strategy:
       fail-fast: false
       matrix:
         arch: [x64, arm64]
     runs-on: ${{ matrix.arch == 'arm64' && 'windows-11-arm' || 'windows-2025' }}
+    timeout-minutes: 25
+    env:
+      CARGO_BUILD_BUILD_DIR: D:/b
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
     steps:
       - uses: actions/checkout@v7
         with:
@@ -20,57 +24,68 @@ jobs:
       - uses: ./.github/actions/pinned-windows
         with:
           arch: ${{ matrix.arch }}
+      - if: matrix.arch == 'arm64'
+        shell: bash
+        run: |
+          rustup set default-host aarch64-pc-windows-msvc
+          rustup toolchain install
+      - name: Stage and verify the exact candidate tree
+        shell: python
+        run: |
+          import base64, gzip, subprocess as sp
+          patch = gzip.decompress(base64.b64decode("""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"""))
+          sp.run(['git','apply','--cached','-'],input=patch,check=True)
+          tree=sp.check_output(['git','write-tree'],text=True).strip()
+          print('tree',tree)
+          assert tree=='df3964d2084de57a55739aec0255130a3c5f9e24'
+          sp.run(['git','checkout-index','-af'],check=True)
+      - run: cargo build -q --locked -p bald-pe --no-default-features
       - shell: python
         run: |
           from pathlib import Path
-          import os, subprocess as sp
-          root=Path(os.environ["VCToolsInstallDir"])
-          host=Path(os.environ["VSCMD_ARG_TGT_ARCH"])
-          Path("a.c").write_text("int entry(void){return 42;}")
-          for vs in root.parent.iterdir():
-              if not (vs/'bin').is_dir():continue
-              for base in (vs/'bin').glob('Host*/arm64*'):
-                  if not (base/'cl.exe').exists() or 'x86' in str(base.parent).lower():continue
-                  if str(host)=='x64' and 'arm64' in base.parent.name.lower():continue
-                  print('COMPILER',base,flush=True)
-                  for args in [['/arm64EC','/GL'],['/arm64EC']]:
-                      Path('a.obj').unlink(missing_ok=True)
-                      p=sp.run([base/'cl.exe','/nologo','/O2','/c','/Zl',*args,'a.c'],capture_output=True)
-                      print('CL',args,p.returncode,(p.stdout+p.stderr)[:300])
-                      if Path("a.obj").exists():
-                          print('IR',Path("a.obj").read_bytes()[:48].hex())
-                          if '/GL' not in args:continue
-                          for arg in [[],['/LTCG:INCREMENTAL'],['/GENPROFILE']]:
-                              Path('a.iobj').unlink(missing_ok=True)
-                              p=sp.run([base/'link.exe','/nologo','/machine:arm64ec','/entry:entry','/subsystem:console','/nodefaultlib','/ltcg','/ltcgout:a.iobj',*arg,'a.obj'],capture_output=True)
-                              print('LINK',arg,p.returncode,(p.stdout+p.stderr)[:460],Path('a.iobj').read_bytes()[:20].hex() if Path('a.iobj').is_file() else '')
-      - if: matrix.arch == 'x64'
-        uses: actions/download-artifact@v8
-        with:
-          name: windows-bald-pe
-          run-id: 52342885275
-          github-token: ${{ github.token }}
-          path: target/debug
-      - if: matrix.arch == 'x64'
-        shell: python
-        run: |
-          from pathlib import Path
-          import os,tempfile,subprocess as sp
+          import subprocess as sp, sys, os, tempfile
+          sys.path.insert(0,str(Path("scripts/ci").resolve()))
+          from msvc_profile_tools import environments
           bald=Path("target/debug/bald-pe.exe").resolve()
           os.chdir(tempfile.mkdtemp())
-          def run(*args):
-              p=sp.run(args,capture_output=True)
-              print('TRAIN',args[1:],p.returncode,(p.stdout+p.stderr)[:330],flush=True)
-          Path("main.c").write_text("int main(int n,char**v){return n-1;}")
-          run("cl.exe","/GL","/c","/O2","main.c")
-          def train(name,opt):
-              run(bald,'--flavor','lld-link','/ltcg','/out:'+name+'.exe','/genprofile',opt,'main.obj')
-          train("test","/opt:ref")
-          train("test","/opt:noref")
-          run("test.exe")
-          run(bald,'--flavor','lld-link','/ltcg','/out:test.exe','/useprofile','/opt:noref','main.obj')
-          train("other","/opt:ref")
-          run("other.exe")
-          for p in Path(".").glob("*.pgc"):print("PGC",p,p.read_bytes()[:24].hex())
-          run("pgomgr.exe","/merge","test.pgd")
-          for p in Path(".").glob("*.pgc"):print("AFTER",p,p.read_bytes()[:24].hex())
+          for root,arch,tools,env in environments():
+              if arch=="x86":continue
+              t=tools.with_name("arm64")
+              if not (t/'cl.exe').is_file():continue
+              env['PATH']=str(t)+';'+env['PATH']
+              env['LIB']=';'.join(str(p.with_name("arm64ec") if p.with_name('arm64ec').exists() else p.with_name("x64")) if p.name.lower() in ('arm64','x64') else str(p) for p in map(Path,env['LIB'].split(';')) if p.name)
+              print('TOOLS',t,env['LIB'],flush=True)
+              def run(*a):
+                  p=sp.run(a,env=env,capture_output=True)
+                  print('EC',Path(a[0]).name,a[-1],p.returncode,(p.stdout+p.stderr)[-640:],flush=True)
+                  return p.returncode
+              for usecrt in [False,True]:
+                  Path('a.c').write_text('int main(void){return 42;}' if usecrt else 'int entry(void){return 42;}')
+                  if run(t/'cl.exe','/nologo','/c','/arm64EC','/O2','/GL','/GS-', 'a.c'):continue
+                  for compiler in [[t/'link.exe'],[bald,'--flavor','lld-link']]:
+                      for p in list(Path('.').glob('a.*')):
+                          if p.suffix not in ('.obj','.c'):p.unlink()
+                      for mode in ['/ltcg','/ltcg:incremental','/ltcg:incremental','/genprofile']:
+                          if not run(*compiler,'/machine:arm64ec','/subsystem:console',*([] if usecrt else ['/entry:entry','/nodefaultlib']),'/ltcgout:a.iobj','/out:a.exe','a.obj',mode):
+                              for ext in ['.iobj','.ipdb']:
+                                  p=Path('a'+ext)
+                                  if p.exists(): print(ext,p.read_bytes()[:48].hex())
+                              if arch=='arm64':run(str(Path('a.exe').resolve()))
