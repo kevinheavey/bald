@@ -10,7 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 
-[target.'cfg(all(target_os = "linux", target_arch = "x86_64", not(kani)))'.dev-dependencies]
+[target.'cfg(all(target_os = "linux", target_arch = "x86_64"))'.dev-dependencies]
 loom = "0.7.3"
 
 [lints]

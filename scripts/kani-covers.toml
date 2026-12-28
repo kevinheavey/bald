@@ -1,4 +1,0 @@
-# Additional Kani proofs outside scripts/kani-compositions.tsv.
-# Use the full harness name and the exact number of reachable goals.
-# Every other harness must satisfy all its covers. One that has unreachable
-# covers for a good reason is listed as [satisfied, total].

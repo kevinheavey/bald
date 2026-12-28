@@ -8,7 +8,7 @@
 #
 # --lean-only requires staged Lean sources under verification/ exclusively.
 # --quick is for publishers integrating checked branches. Both modes skip
-# release Clippy, proof probes and Kani compilation. See AGENTS.md for the
+# release Clippy and proof probes. See AGENTS.md for the
 # separate topic and main verification rules. Repeat --test NAME for bald integration tests and
 # -p CRATE for crate tests, both using the ci-test profile.
 set -uo pipefail
@@ -63,12 +63,12 @@ catalogs() {
     unit_test test_crates_aeneas
 }
 
-kani_plan() {
+proof_plan() {
     # Moving a function that a roadmap links to fails this.
-    echo "check-before-commit: check-kani-plan"
-    if ! plan=$(scripts/check-kani-plan.sh 2>&1); then
+    echo "check-before-commit: check-proof-plan"
+    if ! plan=$(scripts/check-proof-plan.sh 2>&1); then
         grep -E ' line [0-9]+ |^[\w.-]+\.md:|Error|^FAIL|FAILED' <<<"$plan" >&2 || echo "$plan" >&2
-        fail "check-kani-plan"
+        fail "check-proof-plan"
     fi
 }
 
@@ -91,7 +91,7 @@ proofs() {
 worker() {
     "$@" || fail "$*"
     local check
-    for check in check-kani-plan check-path-attributes check-include-macros check-publish-deps \
+    for check in check-proof-plan check-path-attributes check-include-macros check-publish-deps \
         check-skip-messages check-pub-use check-test-runners check-lean-sorry check-wildcard-imports check-git-size \
         check-env-reads check-rayon-in-once check-crate-size; do
         # mkdir is atomic even on systems with Bash 3 (no wait -n).
@@ -100,8 +100,8 @@ worker() {
             [[ -d $jobs/$check ]] && continue
             fail "cannot claim $check"
         fi
-        if [[ $check == check-kani-plan ]]; then
-            kani_plan
+        if [[ $check == check-proof-plan ]]; then
+            proof_plan
         else
             guard "$check"
         fi

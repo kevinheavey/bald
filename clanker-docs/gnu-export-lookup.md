@@ -2,9 +2,7 @@
 
 A name exported from a shared library must lead to the same definition
 through `.gnu.hash` as in the original order of the symbols: the first
-strong one with a default version, otherwise the first weak one. Nine Kani
-proofs with four or eight exports checked this until December 2026. The
-theorems below hold for any number of symbols.
+strong one with a default version, otherwise the first weak one. The theorems below hold for any number of symbols.
 
 1. [ExportOrder](../verification/aeneas/ExportOrder.lean) proves the sort
    by bucket. Each run of symbols writes its positions to slots of its own,

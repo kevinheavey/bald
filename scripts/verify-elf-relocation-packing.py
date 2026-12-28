@@ -51,7 +51,7 @@ def check(work, driver, options, separate=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--linker", type=Path, help="exercise complete links only, using this bald-elf binary")
+    parser.add_argument("--linker", type=Path, help="use this existing bald-elf binary")
     supplied = parser.parse_args().linker
     reference = shutil.which("ld.lld")
     require(reference, "ld.lld must be on PATH")

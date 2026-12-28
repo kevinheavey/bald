@@ -21,27 +21,28 @@ campaign run in parallel, checking the manifest and file hashes before and
 after testing. Each job builds its own test harnesses.
 
 The candidate job records all eight profile outcomes, including missing or
-skipped work. An ordinary run verifies the Linux binaries. Set `kani_run`
-to a completed full proof run to record acceptance in the same workflow.
+skipped work. An ordinary run verifies the Linux binaries. Set `lean_run`
+to a completed **Lean image proofs** run to record acceptance in the same workflow.
 
 ## Accepting completed runs
 
 If Linux deep validation already passed, dispatch **Linux candidate acceptance**
-on the same branch. Give it the Linux and Kani run IDs from their Actions URLs.
+on the same branch. Give it the Linux and Lean run IDs from their Actions URLs.
 
 ```sh
-gh workflow run linux-acceptance.yml --ref main -f linux_run="$LINUX_ID" -f kani_run="$KANI_ID"
+gh workflow run linux-acceptance.yml --ref main -f linux_run="$LINUX_ID" -f lean_run="$LEAN_ID"
 ```
 
 The latest attempts must both have succeeded on the same commit. Use a manual
-or scheduled full Kani run. A push checks only selected paths. Use **Re-run
+or scheduled run of [Lean image proofs](workflows/lean-proofs.yml). Use **Re-run
 all jobs** if a fresh attempt is needed, since partial retries can carry over
 old results. The optional mutation replay is independent of proof coverage.
 
 The verifier checks GitHub’s digest for the Linux report, its recorded
-manifest and all eight profiles, then checks the proof jobs against the
-tested revision’s Kani plan. It downloads only the report from the Linux
-run. The resulting `candidate.json` keeps the tested revision and original
+manifest and all eight profiles, then requires success on all five Lean
+suites (`static`, `dynamic`, `formats pe`, `formats wasm macho` and `machines`).
+It reads the tested revision from the Linux run and downloads only its
+report. The resulting `candidate.json` keeps the tested revision and original
 binary hashes, identifies both runs and records the verifier revision
 separately. Only a successful check publishes `linux-accepted-*`.
 

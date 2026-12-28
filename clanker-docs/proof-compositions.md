@@ -1,19 +1,12 @@
-# Composing Kani proofs across linker stages
+# Cross-stage linker proofs
 
-> **Deleted (2026-12-19):** X03, X06–X09, X19, X37–X38, X63, X65–X67,
-> X71–X75, X81, X86–X87, X100, X104–X105, X112, X126–X127, X170, X183,
-> X195 and X199–X209 were removed with their Kani proofs, which kept
-> their crates over the 1,000-line limit once they stopped using
-> `include!`. X14–X16, X26–X27, X44, X110–X111, X148 and X155 followed
-> with the remaining proofs that compiled production files through
-> `include!`. Their entries below are historical, and
-> [the catalog](../scripts/kani-compositions.tsv) is current.
-
-This is a separate follow-up to the [fixed core milestone](kani-roadmap.md).
-It keeps the 104-property baseline unchanged. The bounds below are part of
-each claim. The original 21 harnesses reached all 61 explicit coverage
-goals. Lean has taken over the last harness, so the Kani catalog is empty. Native
-tests exercise larger interfaces that the verifier does not model.
+The X numbers identify properties examined across linker stages. They
+are separate from the [core roadmap](proof-roadmap.md). Descriptions of
+bounded cases record the inputs and assumptions of the original review,
+including cases that have since been removed. For current coverage, follow
+the links to Lean theorems, their mutation catalogs and the native replays.
+The [bounded proof review](bounded-proof-review.md) explains what some
+of the original cases missed.
 
 ## Relative relocations
 
@@ -34,7 +27,7 @@ X199–X203 follow ELF64 RELA records through encoding,
 binding, the relative prefix, architecture selection and mixed RELR/RELA
 application. X204–X208 cover admission, hole filling,
 append indices and tail donors during in-place replacement.
-The [mixed relocation checks](relr-mixed-kani.md) document the exact bounds
+The [mixed relocation checks](relr-mixed-replay.md) document the exact bounds
 and their relationship to [the general proofs](relr-pipeline.md).
 
 ### From a write queue to a reopened ELF
@@ -84,7 +77,7 @@ and bytes outside the reservation, with a mutable slice as the output.
 
 X100 checks both loops in the [RELR encoder](../crates/bald-elf-relr/src/lib.rs)
 by induction on completed scans. Every scan that consumes sites produces
-one word in order. Kani checks the word at any output index, strict
+one word in order. The bounded case checks the word at any output index, strict
 progress on both back edges and complete consumption at exit. The
 proof abstracts scan
 results and vector storage. The replay forces the lowest payload bit
@@ -216,7 +209,7 @@ serialization are outside this result.
 
 ## GNU lookup through ELF headers
 
-[Two definitions of A](../crates/bald-dynamic/tests/headers/lookup.rs)
+Two definitions of A
 carry arbitrary values through a fixed little-endian ELF64 section table.
 The production readers locate the version indices, symbols, linked strings
 and GNU hash. The query must use the hash and find the correct row and
@@ -226,12 +219,12 @@ The [native round trip](../crates/bald-layout-dyn-info/src/dynsym/lookup.rs)
 also constructs and orders the symbols, writes the tables and uses the
 shared-object parser. It checks seven queries in 64 cases and exercises
 a bad string link and a short version table. A stale offset failed the
-comparison. This extends the [GNU ordering work](kani-gnu-lookup.md) on
+comparison. This extends the [GNU ordering work](gnu-export-lookup.md) on
 a specific fixture. It does not cover arbitrary program or section headers.
 
 ## Preview and publication
 
-[Publication](../crates/bald-elf-incr-endbr/tests/kani/publication.rs) ends
+Publication ends
 in a one-file plan. An unchanged field contributes no section, a changed
 field has one little-endian write, and a pending route blocks the plan.
 
@@ -261,13 +254,13 @@ byte comparison.
 
 [One batch](../crates/bald-veneer-islands/src/tests.rs) has an
 external call, a backward branch and a call at the exclusive batch end.
-Kani varies the first call offset (128 to 380 in steps of four), call gap
+The case varies the first call offset (128 to 380 in steps of four), call gap
 (4 to 60 in steps of four), 16 slack values and two ownership cases. It
 queries a single bin with three calls and two ordered ranges whose
 preconditions are checked. The production ownership sweep, reservation
 retry and final slot calculation must keep direct and redirected branches
 within the signed displacement range of −128 through 127 bytes.
-Kani checks emitted redirect pairs, veneer addresses and targets in
+The bounded case checks emitted redirect pairs, veneer addresses and targets in
 `group_routes` with one serial part, a linear slot map and a checked
 two-entry sort. Error construction fails the proof. The
 native fixture also constructs the bin and checks published lookups.
@@ -302,7 +295,7 @@ also split the conditional edges between two groups. The activation
 proof checks the newly queued nodes in both scan orders. The fixed
 point checks that each order reaches exactly the same least closed set.
 The fixture supplies resolved edges and armed frame dependencies.
-Kani runs a single batch synchronously and excludes parent recording,
+The bounded case runs a single batch synchronously and excludes parent recording,
 object decoding and parallel scheduling. Native tests exercise 229
 admissible worklists, 64 single scans and 192 whole sweeps on the
 default pool. The whole sweeps run again with one and four workers.
@@ -321,7 +314,7 @@ address. The check decodes the signed displacement independently and
 checks both neighbouring instruction bytes. It varies the winning
 definition, replacement of the root, direction of the move, a possible
 earlier record from a replaced owner and an eight-bit prefix.
-Kani supplies decoded facts, the name-to-owner mapping
+The model supplies decoded facts, the name-to-owner mapping
 and the broken old chain. The native test uses the mapped parent table
 and rescue cache across 160 cases. Ignoring the retained reference during
 weak registration failed the liveness check. Whole-cache parsing and
@@ -390,7 +383,7 @@ X28–X36 proved these checks of the [removed Rust validator](translation-valida
 
 ### Properties from historical fixes
 
-The [audit of 100 fixes](kani-regression-audit.md) records the frozen
+The [audit of 100 fixes](proof-regression-audit.md) records the frozen
 baseline, individual faults and remaining gaps.
 
 * X37–X38 cover
@@ -437,13 +430,13 @@ baseline, individual faults and remaining gaps.
   three-slot stack. It models tokenization and simple option discovery
   and assumes no LINK defaults.
 
-* [X45](../crates/bald-macho-incr-image/tests/kani/overlay.rs) checks
+* X45 checks
   the production scheduler and partial copy on two four-byte pages.
   The last page holds one to three bytes as the write limit increases.
   A rejected write must leave the exact first-page prefix already
   committed, if any. The cached slices are supplied directly. The public
   transition now excludes this short-page state (b2a5fe632e).
-* [X46–X47](../crates/bald-pe-incr-suffix-order/src/proofs.rs) check COFF names
+* X46–X47 check COFF names
   containing multiple dollar signs (c0e4723029). For two names up to four bytes
   each, compare replacement acceptance to whole-name byte order with a common
   separator and a retained or removed contribution. A companion checks a 13-byte name
@@ -459,7 +452,7 @@ baseline, individual faults and remaining gaps.
   varies the call, root, local ancestor and return edge
   through the mapped parent table and rescue cache. Its 16 cases include
   a detached cycle and a transitive rescue (51df698201).
-* [X49](../crates/bald-layout-relax/tests/proofs/lib.rs) compares the RISC-V
+* X49 compares the RISC-V
   deletion plan with the next aligned address computed from surviving
   instruction lengths. Three calls each lose four or six bytes. One later
   deletion can overlap marked padding. For even bases from 0 to 510 and four or
@@ -467,7 +460,7 @@ baseline, individual faults and remaining gaps.
   final address. A second layout puts three four-byte deletions on either side
   of the third call. A six-byte gap with only four marked bytes forces
   restoration of that call without reordering the remaining cuts (9e2f8c0545).
-* [X50](../crates/bald-pe-range-thunks/src/known/proofs.rs) runs both ARM64
+* X50 runs both ARM64
   pruning checks on three 4 KiB outputs, with code on either side of data. For
   one branch vary width, direction, offsets, addend and page-aligned growth.
   Compare the decision with an independent displacement calculation. Also check
@@ -476,7 +469,7 @@ baseline, individual faults and remaining gaps.
   preserve both sites in order. The proof supplies resolved symbols. The [native
   test](../crates/bald/tests/pe/arm64_branches.rs) decodes the emitted branch
   and its thunk (bb6c12a072).
-* [X51](../crates/bald-wasm-load-order/src/load_order/proofs.rs) follows a Wasm
+* X51 follows a Wasm
   reference and two definitions with arbitrary signature classes through variant
   selection. A direct call can remain undefined after two weak definitions.
   Check the first trigger in both offer orders, including an ordinary undefined
@@ -484,7 +477,7 @@ baseline, individual faults and remaining gaps.
   both names of the suspended caller in either order. The proof projects nested
   parses onto references and checks the stack and extraction order. Native tests
   also process definitions and resume the caller (e124118346).
-* [X52](../crates/bald-pdb-dbi/src/proofs.rs) checks every 16-bit
+* X52 checks every 16-bit
   module stream index through the admission rule used by the public
   constructor and the production field writer (44a4dcba35). In a
   64-byte DBI record a visible stream must preserve its index, symbol
@@ -496,10 +489,10 @@ baseline, individual faults and remaining gaps.
 
 X49–X52 still exercise concrete combinations of stages. X55–X62 ask
 which results hold independently of the number of preceding items.
-Kani checks the empty state and the effect of one arbitrary step on
+The bounded case checks the empty state and the effect of one arbitrary step on
 a state satisfying the invariant, or checks an arbitrary item whose
 result is independent of the others. Applying those results repeatedly
-uses the iteration and collection semantics described below. Kani
+uses the iteration and collection semantics described below. The model
 does not unwind the entire linker over an unbounded input.
 
 * ELF rescue (formerly X53–X54). [walk_exact](../verification/aeneas/BrokenChain.lean)
@@ -509,7 +502,7 @@ does not unwind the entire linker over an unbounded input.
   reaches a root at visit 256 and reports an incomplete search at 257.
   Executable tests also exercise a renamed archive member and a caller
   beyond the visit limit.
-* [X55–X56, RISC-V relaxation](../crates/bald-layout-relax/tests/proofs/lib.rs).
+* X55–X56, RISC-V relaxation.
   The empty log deletes nothing. After any valid prefix, deleted bytes
   equal consumed bytes minus surviving bytes. Only the latest shortened
   call since alignment is eligible for restoration. Appending a four-byte
@@ -521,7 +514,7 @@ does not unwind the entire linker over an unbounded input.
   marked run shorter than its power-of-two boundary up to 2³². It takes
   the log length, previous end and removed width from the log contract.
   A native run checks the vector across 16,385 consecutive alignments.
-* [X57–X58, ARM64 branch pruning](../crates/bald-pe-range-thunks/tests/kani/induction.rs).
+* X57–X58, ARM64 branch pruning.
   Start with the per-site thunk allowance and extra space. Each output
   preserves the checked span and the executable count capped at 255.
   The independent calculation uses 128-bit arithmetic. Two or more code
@@ -533,7 +526,7 @@ does not unwind the entire linker over an unbounded input.
   uses the semantics of `any`, `retain` and `all` with matching resolved
   destinations. It assumes decoded inputs and valid placements. A native
   test checks two, 256 and 257 executable outputs with and without tails.
-* [X59–X60, Wasm extraction](../crates/bald-wasm-load-order/src/load_order/proofs.rs).
+* X59–X60, Wasm extraction.
   Project the replay onto one provider. Before its unique offer, the
   member remembers whether any strong reference arrived. During the
   offer it has extracted exactly when some name in the prefix needed it.
@@ -543,10 +536,10 @@ does not unwind the entire linker over an unbounded input.
   three signature events into extraction. X62 generalizes the signature
   transition that supplies demand. The native replay exercises
   257 providers and a final offer of 258 names.
-* [X61, PDB module headers](../crates/bald-pdb-dbi/src/proofs.rs).
+* X61, PDB module headers.
   Starting with no modules, each iteration appends a fresh 64-byte
   header, names and padding. The header builder has no access to prior
-  records. Kani checks an arbitrary byte against the full or stripped
+  records. The bounded case checks an arbitrary byte against the full or stripped
   wire format, including contribution bytes, reserved zeros and stream
   fields. It checks rejection of source counts above 65535 in full mode.
   X52 checks raw index admission separately. Preservation of earlier
@@ -680,7 +673,7 @@ does not unwind the entire linker over an unbounded input.
   A [native test](../crates/bald-special-output/src/lib.rs) now runs every combination
   with real files and counts the unlinks.
 
-* [X108](../crates/bald-wasm-object/tests/kani/imports.rs) checks one compact or
+* X108 checks one compact or
   wide relocation in non-PIC GOT function discovery. For arbitrary relocation kinds
   and indices valid in the respective table, the proof observes both the argument to
   the symbol resolver and the result passed to import selection. The resolver may
@@ -732,7 +725,7 @@ does not unwind the entire linker over an unbounded input.
   ranges in any order. Each field ends with the final number and no other byte
   changes. This excludes scheduling and allocation of the image.
 
-* [X116](../crates/bald-pe-driver-inputs/src/proofs.rs) routes one `-u` with or
+* X116 routes one `-u` with or
   without a preceding distinct optional request through `driver_optional_includes`
   in both modes, with no globs. Stand-ins supply one decoded archive or COFF
   entry and an exact library name set. The match map stores one key and
@@ -744,7 +737,7 @@ does not unwind the entire linker over an unbounded input.
   returned flag identifies plain objects. A separate example checks that
   the names-only wrapper preserves a plain object's name.
 
-* [X117](../crates/bald-lto-index/tests/kani/index.rs) checks `Plan::take` and
+* X117 checks `Plan::take` and
   `Plan::indexed` on host and worker paths, including the parsed list path, the
   retained list operand and selection of regular bitcode, discarded empty output
   or saved stages. The proof varies saved stages and two module kinds independently.
@@ -757,11 +750,11 @@ does not unwind the entire linker over an unbounded input.
   path callback, the bytes written in memory and the source and destination pairs.
   A native test compares all eleven target names in the stub with `temporary_path`.
 
-* [X119](../crates/bald-wasm-load-order/src/load_order/proofs.rs) checks all
+* X119 checks all
   permutations of two or three objects with two winning definitions on the path
   without rebinding. With arbitrary ordered symbol indices, references and
   discarded copies, it maps each new owner back to the original and checks
-  names, symbol indices and an empty slot. A Kani stub preallocates two move
+  names, symbol indices and an empty slot. A stub preallocates two move
   entries and checks every push fits.
 
 * [X120](../verification/aeneas/WidthChoice.lean) checks the extracted
@@ -773,7 +766,7 @@ does not unwind the entire linker over an unbounded input.
   arbitrary limit bytes. Section framing and symbol parsing have
   [native tests](../crates/bald-wasm-archive/tests/width.rs).
 
-* [X121](../crates/bald-args-parse-a/tests/kani/symbols.rs) checks operand
+* X121 checks operand
   routing after distinguishing short and long symbol options in GNU, Gold and
   LLD modes. A one-byte path models a non-file, regular file or archive.
   Filesystem probes are stubbed and there is no chroot. It varies the presence
@@ -785,7 +778,7 @@ does not unwind the entire linker over an unbounded input.
   such an ASSERT is its plain evaluation. It is never taken as a move of the location
   counter or as an offset from the section, for either linker.
 
-* [X123](../crates/bald-macho-incr-tables/tests/kani/unwind.rs) checks publication
+* X123 checks publication
   after placement for 74, 76 or 84 supplied bytes in a 76-byte reservation, varying
   the prior advertised size from zero through capacity. A two-segment image has
   decoys and single-byte names. A successful overlay model checks write offsets and
@@ -799,7 +792,7 @@ does not unwind the entire linker over an unbounded input.
   a Natvis file goes without a dependency note, for any option, any files recorded
   before and any comparison of paths: exactly if its contents went into a key.
 
-* [X125](../crates/bald-link-lto/tests/kani/dso.rs) checks
+* X125 checks
   `forget_hidden_dso_references` with two names, either or both of which can
   have only shared-library references. It varies both ELF visibilities, probe
   status, whether the second claim mentions the defined name and native
@@ -820,7 +813,7 @@ does not unwind the entire linker over an unbounded input.
   when it should use RELRO. Both must change the two observed cursors and
   invalidate the proof of the selected segment or its new boundary.
 
-* [X140](../crates/bald-layout-bin-attrs/tests/kani/stack.rs) checks stack
+* X140 checks stack
   selection after an empty property merge, with or without input notes. It
   varies the full 64-bit request and both linker modes on little- and big-endian
   AArch64, i386 and x86-64. It checks record count and decodes the property
@@ -829,20 +822,20 @@ does not unwind the entire linker over an unbounded input.
   preserve the maximum under the selected policy and leave the seal intact and
   in order.
 
-* [X141](../crates/bald-cache-path-policy/src/proofs.rs) checks
+* X141 checks
   `CachePaths::check_base` and `is_cache_magic` against a stable file with arbitrary
   length, eight header bytes, file type and independent open, stat and read
   outcomes. It checks read attempts and overwrite permission, including failed reads
   that leave bytes in the buffer.
 
-* [X142](../crates/bald-input-cache-store/tests/kani/release.rs) runs
+* X142 runs
   `settle_output_before_release`, `output_identity` and the in-place refresh
   branch for an existing cache. It varies capture failure, early release,
   identities before and after release and refresh success, modeling stat,
   sealing and header writes. Another identity read after a change must reuse the
   result of the first retry.
 
-* [X143](../crates/bald-elf-replace-again/src/proofs.rs) checks whether a full
+* X143 checks whether a full
   link can reserve the same transaction slot after `ProvisionalImage` stages an
   edit and runs `write_and_publish`. It varies staging, write, image and ledger
   publication outcomes, assumes successful discard and runs the spawned task
@@ -861,13 +854,13 @@ does not unwind the entire linker over an unbounded input.
   unchanged state on refusal and the published limit for either policy.
   Export of newly reached archive members remains outside the proof.
 
-* [X146](../crates/bald-pe-relink-artifact/tests/kani/drift.rs) checks
+* X146 checks
   `Proof::read` on up to two drifted PE side outputs with the lookup order
   reversed. It computes the image's timestamp change and checks retained bytes
   or the PDB association. The model supplies arbitrary stat fields, a content
   word and symbolic GUID and age observations, including missing observations.
 
-* [X147](../crates/bald-elf-replace-relink/tests/kani/outcome.rs) exercises the
+* X147 exercises the
   production outcome handling in `bald_elf_replace_relink::run` on a symbolic
   placement result and zero to four cached warning tags after an optional
   previous diagnostic. A recording sink and clock check the result and exact
@@ -880,7 +873,7 @@ does not unwind the entire linker over an unbounded input.
   generation that changes on rewrite. A different equal-length slice must stage
   its own bytes even at the same generation.
 
-* [X149](../crates/bald-wasm-load-order/src/load_order/proofs.rs) checks two nested
+* X149 checks two nested
   strong references through `Replay::reference` and `extract`. It varies both
   trigger indices, the permutation of name IDs and whether a file already completed.
   It checks COMDAT parse starts, member identities and both suspension records
@@ -889,7 +882,7 @@ does not unwind the entire linker over an unbounded input.
   fixes the unused hash seed. Downstream variant sorting and discarded-symbol
   binding remain outside this check.
 
-* [X150](../crates/bald-layout-script-state/tests/kani/discarded.rs) checks the GNU
+* X150 checks the GNU
   `LayoutEnv::defined` decision and `ObjSym::value` for both command-line orders and
   self-default queries. Both symbols read as zero. The discarded input remains
   defined after the script. The proof supplies an opening observation and
@@ -902,20 +895,20 @@ does not unwind the entire linker over an unbounded input.
   a section, and that a missing one gives no offset, even at image base zero.
   [UnwindEnd](../verification/aeneas/UnwindEnd.lean) covers `UnwindEntry::with_end`.
 
-* [X152](../crates/bald-pe-incr-pdb/src/proofs.rs) runs `alias_edits` and
+* X152 runs `alias_edits` and
   `AliasEdits::apply` with one alias, one ledger entry, two patched objects and
   a possible outside caller. Duplicate references must produce exactly one
   addition. Both objects share the storage class and section number. The decoded
   ledger, reference lists, symbols and sets use one-key models with nonzero
   one-byte names.
 
-* [X153](../crates/bald-pe-incr-pdb/src/proofs.rs) follows `alias_edits` through
+* X153 follows `alias_edits` through
   `AliasEdits::apply` and the driver's `alias_publics` construction. It models
   one decoded alias, one patched object, independent prior use from inside and
   outside the patch, one-byte names, one-key sets and one resolved output with
   arbitrary offset, section number and provider key.
 
-* [X154](../crates/bald-layout-assign-records/tests/kani/spelling.rs) feeds
+* X154 feeds
   `symtab_record_unless` into the production `localize_script_records` loop for
   one global or weak symbol, in fast and general storage. The serial model uses
   a scalar byte search and symbolic script decisions for literal and stripped
@@ -930,14 +923,14 @@ does not unwind the entire linker over an unbounded input.
   optional PDB and statistics settings. Check the diagnostic and paths queried.
   A native test uses real proof reads and a hard-linked PDB.
 
-* [X156](../crates/bald-subprocess/src/worker_proofs.rs) follows the
+* X156 follows the
   `WorkerLaunch` selection through `InheritedCallerHandle::close` for an
   arbitrary witness. The model supplies zero to two distinct inheritable handles
   after parent filtering and deduplication, assumes lossless numeric transport
   and records close calls without running Windows. A worker handle may reuse a
   numeric value from the caller.
 
-* [X157](../crates/bald-pe-incr/tests/kani/servers.rs) runs the PE object-change
+* X157 runs the PE object-change
   gate and `unchanged_modules` on up to two changed servers. An unrelated server
   can precede or follow the linked one. A reader supplies one mapped server, a
   one-byte GUID and one saved type record. Zero to three new bytes represent
@@ -951,7 +944,7 @@ does not unwind the entire linker over an unbounded input.
   checks emitted records, name interning, suppression of orphan sizes and
   resumption.
 
-* [X159–X160](../crates/bald-output-patch/tests/kani/pages.rs) check
+* X159–X160 check
   `relro_off_shared_page` with two disjoint preceding sections of arbitrary
   type, representable ends and any power-of-two page. The proof checks the first
   protected byte against the last occupied byte, both range ends and exclusion
@@ -960,7 +953,7 @@ does not unwind the entire linker over an unbounded input.
   must preserve the last applicable file mapping, including across a fileless
   gap.
 
-* [X161](../crates/bald-version-script/tests/kani/memo.rs) calls
+* X161 calls
   `classify_global` as a writer before `with_default_version`, then as a reader
   and writer after insertion. A second two-row table can reuse the same index
   without changing the first table’s classification. Each table covers either
@@ -969,26 +962,26 @@ does not unwind the entire linker over an unbounded input.
   shifts and pattern results. The production methods perform the cache lookup,
   code conversion, invalidation and updates.
 
-* [X162–X163](../crates/bald-output-apply-riscv64/tests/kani/low.rs) check RISC-V
+* X162–X163 check RISC-V
   low relocations after section-symbol validation with one indexed high and symbolic
   labels, addends, values and GOT classification. LLD uses the label unchanged. GNU
   requires the signed low displacement to agree with the existing high. Both proofs
   check missing pairs and decode I and S fields on arbitrary instruction words,
   preserving unrelated bits.
 
-* [X164](../crates/bald-gc-state/src/frame_proofs.rs) checks frame pruning,
+* X164 checks frame pruning,
   debug ownership and sweep order for a frame (plain or suffixed), code, debug
   info and a separately live `.eh_frame_hdr`. Vary prior discard flags,
   collectability and both frame policies. A stub discards selected debug
   candidates assuming no incoming references.
 
-* [X165](../crates/bald-elf-link-options/tests/kani/lazy_target.rs) checks the lazy
+* X165 checks the lazy
   scan, ELF identity and target inference through link option construction with no
   extracted objects or explicit target. Modelled archive units supply RISC-V headers
   with symbolic class, byte order and file type. A later x86-64 relocatable must
   leave the first RISC-V target intact.
 
-* [X166](../crates/bald-pe-extract-scan/src/providers/proofs.rs) checks PE
+* X166 checks PE
   provider precedence, retry and the GNU extraction guard across two independent
   archive positions or a two-slot rescan group with a symbolic prior import
   definition. In a group, two 16-bit reference times determine which member is
@@ -996,21 +989,21 @@ does not unwind the entire linker over an unbounded input.
   shared member. The auto-import directory has one entry and there are no
   additional providers.
 
-* [X167](../crates/bald-elf-replace-resolve/tests/kani/placement.rs) checks the
+* X167 checks the
   refusal and lazy escape cache against widened range arithmetic for one decoded
   section and one original range, with an optional earlier `.bald.data`
   extension of any size. A second named query must still see a nonempty
   extension. Placement, flags, liveness, zero filling, addresses and sizes vary.
   The shared library observation is supplied as an optional name.
 
-* [X168](../crates/bald-elf-replace-copies/src/election.rs) checks three
+* X168 checks three
   definitions of one ELF name with distinct symbolic link ranks, arbitrary
   provider selection, at most one strong definition and an optional prior owner.
   Single-slot collections expose the elected index for comparison with an
   independent priority minimum. Missing ranks must reject ambiguous weak
   elections before publication.
 
-* [X169](../crates/bald-input-libsearch/src/proofs.rs) checks the selected
+* X169 checks the selected
   input, probe order, count, search flag and direct fallback against the first
   acceptable candidate. Modelled paths and filesystem responses cover local and
   direct names and every split of up to four explicit and default directories
@@ -1028,7 +1021,7 @@ does not unwind the entire linker over an unbounded input.
 
 ## Historical replays beyond 80
 
-* [X184](../crates/bald-elf-replace-reach/src/rescue.rs) checks reachability and
+* X184 checks reachability and
   every memo entry on a chain of three single-section files reached from a fourth
   file. The first file can change, and each section can acquire a new root
   independently. The leaf query starts with an empty memo or reuses the result
@@ -1036,7 +1029,7 @@ does not unwind the entire linker over an unbounded input.
   The production walk must propagate rescue to descendants while leaving lost
   ancestors unreachable.
 
-* [X185](../crates/bald-relink-lazy-layout/src/shape/proofs.rs) checks the
+* X185 checks the
   production copy plan on one admitted 32-byte section with one CREL table. The
   section view, fingerprint and decoder are projected. A three-slot buffer uses a
   comparison and swap for the two windows. Two arbitrary decoded offsets and kinds
@@ -1052,7 +1045,7 @@ does not unwind the entire linker over an unbounded input.
   with the production full decoder. A native test connects the
   stages on a Clang object with 125 relocation pairs.
 
-* [X186](../crates/bald-reproduce/tests/kani/cache.rs) checks response filtering and
+* X186 checks response filtering and
   borrowed operands of a five- or six-word ELF invocation. Both forms of the cache
   option must be omitted and both surrounding groups retained. The separate value
   and neighbors vary independently over six strings including whitespace, switches
@@ -1060,20 +1053,20 @@ does not unwind the entire linker over an unbounded input.
   all literal paths after `--`, including a filename spelled `--cache=x`. Quoting
   and path relocation occur later.
 
-* [X187](../crates/bald-reproduce/tests/kani/layout.rs) checks the command suffix,
+* X187 checks the command suffix,
   response groups and effective last-wins layout for two or three standalone
   switches or input names. The native and Wasm writers share the suffix. Independent original
   and replay defaults model environment and debug probe results, including the
   chroot case.
 
-* [X188](../crates/bald-pdb-globals/tests/kani/aliases.rs) checks a patch
+* X188 checks a patch
   definition with a preceding unrelated edit and two sorted PSI records under
   arbitrary section numbers, offsets and flags. The production search, name scan
   and publication code distinguish stale coordinates and co-located names.
   Bounded storage and valid records with one-byte names replace the hash table
   and validating readers.
 
-* [X189](../crates/bald-pe-manifest-merge/src/proofs.rs) checks recursive
+* X189 checks recursive
   element equality, namesake lookup and attribute conflicts on two parsed
   assembly trees. Each has one trustInfo chain and a symbolic execution level.
   The assembly namespaces vary independently across v1, v2 and v3. A foreign
@@ -1083,7 +1076,7 @@ does not unwind the entire linker over an unbounded input.
   their policy and uses bounded slots. XML parsing, serialization and SDK
   handling are outside the proof.
 
-* [X190](../crates/bald-elf-replace-state/tests/kani/replay.rs) checks when a
+* X190 checks when a
   validated record loads after a nonempty archive replay. One or two groups have
   symbolic counts including zero. A representable update can affect both. An
   abandoned attempt must leave the session reusable. The accepted retry must
@@ -1091,7 +1084,7 @@ does not unwind the entire linker over an unbounded input.
   Bounded storage and sequential initialization model the record and cache. File
   I/O, grouping and owner admission are inputs.
 
-* [X191](../crates/bald-macho-link-synthetics/tests/kani/bounds.rs) checks that
+* X191 checks that
   both bounds of parsed Mach-O `__DATA,__const` resolve to the correct addresses
   with a decoy sharing either name on either side of the matching output, with
   no append. Constant-data defaults and overrides, explicit section and segment
@@ -1101,7 +1094,7 @@ does not unwind the entire linker over an unbounded input.
   segment lookup for both a matching and an unrelated segment. Matching raw names spuriously
   creates an empty section.
 
-* [X192](../crates/bald-pe-incr-place/tests/kani/private_code.rs) checks two COFF
+* X192 checks two COFF
   contributions sharing one namespace across two recording shards, with a symbolic
   discard, code and COMDAT flags and either merge order. The production group
   recorder and patch placement dispatch must offer every surviving private code span
@@ -1113,7 +1106,7 @@ does not unwind the entire linker over an unbounded input.
   `[8, 24)`, including unchanged state on refusal. It uses fixed keys and
   actual span vectors as in X193.
 
-* [X193](../crates/bald-pe-incr-suffix-order/src/final_placement.rs) checks
+* X193 checks
   final placement and subsequent eligibility on four runs with one active owner.
   The run starts empty or with an arbitrary valid interval summarizing accepted
   placements. Success extends it by minimum start and maximum end. Refusal
@@ -1123,7 +1116,7 @@ does not unwind the entire linker over an unbounded input.
   next suffix. Keys are fixed across two namespaces, offsets are symbolic and
   diagnostic rendering is stubbed.
 
-* [X194](../crates/bald-pe-implib/tests/kani/descriptor.rs) checks GNU import
+* X194 checks GNU import
   library assembly on i386, AMD64 and ARM64. Two libraries supply disjoint
   descriptor and thunk names as tagged symbolic keys. At the COFF serialization
   boundary the proof checks an arbitrary byte of the terminator, zero bytes,
@@ -1140,7 +1133,7 @@ does not unwind the entire linker over an unbounded input.
   page boundary the LOADs split. Header emission and retention are outside the
   proof.
 
-* [X196](../crates/bald-wasm-types/src/partial.rs) checks partial-link flags,
+* X196 checks partial-link flags,
   table pinning and final layout with a competing explicit table. A discarded or
   relocated call can precede a live implicit call. Both indices, definition
   order and preserved flags must agree with decoded call operands, relocations,
@@ -1148,7 +1141,7 @@ does not unwind the entire linker over an unbounded input.
   storage for funcref tables. It omits the instruction and symbol codecs and PIC
   writes.
 
-* [X197](../crates/bald-elf-replace-debug/src/rewrite/range_proofs.rs) checks
+* X197 checks
   ELF debug retirement, range emptying and resolution for a decoded object with
   one or two adjacent 64-byte DWARF32 address-range records and two local code
   symbols. An unchanged object with a revived section must retire every record,
@@ -1157,7 +1150,7 @@ does not unwind the entire linker over an unbounded input.
   addresses with independent symbol offsets. A one-entry section map models
   prior placement. File writes and field encoding are outside the proof.
 
-* [X198](../crates/bald-elf-replace-inputs/src/live/archive.rs) checks caller
+* X198 checks caller
   liveness, scan count and disk reads across a two-member archive with symbolic
   membership, selection and call flags. Either member can change. The production
   member predicate tests recording and the skipped address in a shared mapping.
@@ -1173,7 +1166,7 @@ does not unwind the entire linker over an unbounded input.
   page-index calculation. The mutation treats an invalid size as one byte. The
   original parent already rejected it.
 
-* [X211](../crates/bald-macho-incr-image/tests/kani/overlay.rs) loads and edits the
+* X211 loads and edits the
   final body page before the Mach-O link-edit handoff. With two mapped four-byte
   pages, all nonempty body extents and all valid edit positions vary. Only
   page-aligned limits may widen. An accepted handoff must retain the modified byte,
@@ -1181,8 +1174,8 @@ does not unwind the entire linker over an unbounded input.
   of a partial resident page. The historical scheduler failure is replayed
   separately.
 
-* [X212](../crates/bald-macho-core/tests/kani/patch_headers.rs) checks current
-  [Mach-O placement](../crates/bald-macho-incr-live/src/extent.rs), repair
+* X212 checks current
+  Mach-O placement, repair
   dispatch and the emitted section size for a matched
   custom section. The allocation and both atom cursors span the full field
   widths. For an ordinary array, an oversized cursor must fail. Otherwise
@@ -1196,166 +1189,14 @@ does not unwind the entire linker over an unbounded input.
 
 ## Production fault replay
 
-The [composition catalog](../scripts/kani-compositions.tsv) assigns
-one edit and a minimum number of explicit witnesses to each of the 213
-harnesses. The [bounded proof review](kani-bounded-review.md) describes
-additional edits that revealed gaps in the historical proofs.
+Run `python3 scripts/check-composition-faults.py --check` to check the
+[native catalog](../scripts/check-composition-faults.py) against the
+working tree. For a replay, omit `--check` and optionally name packages,
+for example `python3 scripts/check-composition-faults.py bald-elf-incr-endbr`.
+The runner tests an isolated archive of HEAD, checks each clean baseline
+and requires the intended assertion or diagnostic for the changed code.
 
-The sort equivalence proof now feeds two even addresses to the production
-ELF64 encoder and checks the reordered sites, first word and encoded
-length. Its two new witnesses cover a descending pair with an unaligned
-base and a duplicate pair. The table retains its original measurements.
-
-Use `python3 scripts/kani-mutations.py --exact X07 X12` to replay the
-encoder and publication faults, or omit selectors to include both
-catalogs. The clean harness must reach every cover and meet its recorded
-minimum. A mutant must fail at the stated assertion in the named proof
-file. A build failure, exhausted unwind bound or incomplete solver
-result cannot satisfy that requirement. The selector follows both the
-production source and proof crate on changes.
-
-The ordinary Kani runner reads the same witness counts. It checks each
-harness separately in parallel output, rejects incomplete solver reports
-and fails if loop discovery loses a harness. The
-[native replay](../scripts/check-composition-faults.py) also runs 22
-production changes across the original twelve packages and three validator
-changes that skip checking a target, a copied run or the suffix. These cases
-exercise full inputs, real files or larger bounds. The replay builds
-an isolated archive of HEAD, checks each clean baseline and requires
-the intended assertion or validator diagnostic. The Kani workflow
-runs it on schedule and on dispatch with mutations enabled.
-
-## Reproducing the checks
-
-For the [last five entries in the original sample](kani-regression-audit.md),
-the current-code probes have 31 named coverage goals. The two Mach-O
-replays, deleted on 2026-12-19 with the other include-based proofs, also
-needed the original Git history. They checked ten more goals on the fixed
-commits and expected assertion failures on their parents.
-
-```sh
-python3 scripts/kani-mutations.py --exact X209 X211 X212
-```
-
-X184–X198 cover 15 more distinct fixes from the [same sample](kani-regression-audit.md).
-The clean harnesses require 82 coverage goals. Each fault replay must
-fail the named assertion. From a committed revision with Kani 0.68.0, run
-
-```sh
-python3 scripts/kani-mutations.py --exact X184 X185 X186 X187 X188 X189 X190 X191
-python3 scripts/kani-mutations.py --exact X192 X193 X194 X195 X196 X197 X198
-```
-
-X139–X170 address 30 distinct fixes in the [original sample](kani-regression-audit.md).
-The page-mapping and RISC-V relocation fixes each have two proofs.
-The current catalog retains three Kani checks in this range. Run
-the [WebAssembly proofs](aeneas.md#webassembly-sections-and-memory-layout)
-to replay X145 along with X83–X85, X95–X96 and WAS6.
-
-```sh
-scripts/check-wasm-aeneas.sh /path/to/aeneas
-scripts/check-spans-aeneas.sh /path/to/aeneas
-scripts/check-crates-aeneas.py --format args /path/to/aeneas native-argv
-```
-
-X108–X125 each cover one historical decision, now in Lean. For X113, X120 and X124, run
-
-```sh
-scripts/check-crates-aeneas.py --format macho /path/to/aeneas macho-commands
-scripts/check-crates-aeneas.py --format args /path/to/aeneas relink-args
-scripts/check-wasm-width-aeneas.sh /path/to/aeneas
-```
-
-For the unwind reader, the rewriter and the Mach-O unwind tables, run
-
-```sh
-python3 scripts/check-crates-aeneas.py --format elf /path/to/aeneas eh-frame-read eh-frame-rewrite
-python3 scripts/check-crates-aeneas.py --format macho /path/to/aeneas macho-eh-prune
-```
-
-For X49–X62, run the Kani and Lean checks, replay the faults and
-exercise the native paths with
-
-```sh
-python3 scripts/kani.py --parallel bald-elf-replace-imports-kept
-scripts/check-crates-aeneas.py --format relink /path/to/aeneas elf-replace-imports-kept
-scripts/check-wasm-symbols-aeneas.sh /path/to/aeneas
-cargo test --locked -p bald-elf-replace-imports-kept -p bald-layout-relax -p bald-pe-range-thunks -p bald-wasm-load-order -p bald-wasm-signature-variants -p bald-pdb-dbi
-cargo test --locked -p bald --test incremental_relinks --test riscv64 --test pe_arm64 --test wasm_links -- \
-    elf_replace_gc_survivors alignment_padding_can_undo_one_call_relaxation \
-    arm64_branches_across_incremental_tail_reserves_use_thunks arm64_random_branches_reach_their_targets \
-    unfilled_signature_variants_still_extract_lazy_members --nocapture
-```
-
-The linker regressions ran on Linux x86-64 with GCC, Clang, LLVM tools,
-Node and the pinned Rust toolchain's LLD. Check the test output for
-skips if any of these tools are missing.
-
-The writer landed in `7037658b15`, settlement in `19d214a42d` and the
-next eight changes in `34cbadd0ae` through `9efe255d02`. The GC and PDB
-proofs landed in `1451a80e4e`. The widened publication proof landed in
-`55e215ab46`. The preview consumer accompanies this document.
-The runs used isolated checkouts of the corresponding changes. They do
-not represent a replay of every proof on a single revision.
-
-These checks used Kani 0.68.0 and CBMC 6.11.0. Select a package from
-the table or run the groups below. The runner enables stubbing, discovers
-the GC loop bounds and keeps unwinding assertions enabled. GC and field
-preview use MiniSAT with explicit arrays and SAT preprocessing disabled.
-The preview uses about 2.1 GiB of solver memory with checked pushes.
-The MSF round trip alone in this group disables automatic assertion
-reachability traces. The default run exhausted the shared machine's memory while
-processing those traces. The runner requires both explicit boundary
-witnesses and a successful completion record for that proof.
-
-```sh
-scripts/check-relr-aeneas.sh /path/to/aeneas
-cargo test --locked -p bald-elf-relr
-python3 scripts/kani.py bald-output-dyn-relocs
-python3 scripts/kani.py bald-elf-incr-endbr bald-output-patch
-python3 scripts/kani.py bald-elf-incr-endbr-scalar
-cargo test --locked -p bald-macho-patch-saved --lib
-python3 scripts/kani.py bald-elf-replace-imports-kept
-cargo test --locked -p bald-gc-closure --test closure
-python3 scripts/kani.py bald-dynamic bald-layout-veneer
-scripts/check-crates-aeneas.py --format pe /path/to/aeneas pdb-msf-write pdb-msf
-cargo test --locked -p bald-pdb-msf --test directory
-python3 scripts/check-composition-faults.py --check
-python3 scripts/check-composition-faults.py
-cargo test --locked -p bald-layout-dyn-info -p bald-dynamic --lib
-cargo test --locked --no-default-features -p bald --test elf_dynamic_links --test elf_replace -- packed_dynamic_relocations::relr_ exhausted_relr_room
-```
-
-The native CLI cases need the repository's x86-64 ELF test tools.
-The capacity test also needs a working host C compiler. Run the package
-tests for any row with `cargo test --locked -p PACKAGE`. Use the same
-base as the proposed change to check CI selection.
-
-```sh
-git diff --name-only --no-renames -z "$BASE" HEAD | python3 scripts/kani-changes.py --matrix --base "$BASE"
-python3 scripts/check-kani-roadmap.py
-python3 scripts/kani-mutations.py --check
-```
-
-### Measurement notes
-
-Times below are rounded Kani verification seconds on a shared four-core
-machine with 16 GiB RAM. They exclude builds and vary with concurrent
-jobs. This table preserves the first 21 measurements. The later
-five GC proofs took 249, 102, 160, 44 and 183 seconds and reached
-17 goals. The two field preview proofs took 607 and 758 seconds and
-reached eight goals. Solver time includes contention with other jobs.
-
-| Package | Harnesses | Covers reached | Verification seconds by harness |
-| --- | ---: | ---: | --- |
-| bald-output-dyn-relocs | 2 | 6/6 | 210, 225 |
-| bald-reloc | 1 | 3/3 | 20 |
-| bald-layout-settle | 2 | 5/5 | 3, 169 |
-| bald-elf-replace-relr | 4 | 8/8 | 4, 40, 123, 376 |
-| bald-elf-incr-endbr | 1 | 7/7 | 1,007 |
-| bald-output-patch | 1 | 4/4 | 194 |
-| bald-gc-mark | 3 | 9/9 | 124, 141, 150 |
-| bald-elf-replace-imports-kept | 1 | 4/4 | 66 |
-| bald-dynamic | 1 | 3/3 | 410 |
-| bald-layout-veneer | 1 | 3/3 | 112 |
-| bald-pdb-msf | 2 | 3/3 | 16, 46 |
+[Lean image proofs](../.github/workflows/lean-proofs.yml) runs the native
+checks on schedule and on manual dispatch with `mutations` enabled. The
+[extracted Rust proofs](aeneas.md) have their own mutation catalogs and
+runners.

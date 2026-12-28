@@ -1,6 +1,6 @@
 # Which bounds hid faults in the historical proofs?
 
-The [original review](kani-generality.md#bounded-property-63) classified 63
+The [original review](proof-generality.md#bounded-property-63) classified 63
 historical fixes as bounded. This pass started at `d84cbb3f1a`. It changes
 the evidence for 44 cases. Two others had already changed since the frozen
 review. The 17 cases retained in that pass are covered by a
@@ -10,7 +10,7 @@ We prioritized a bound when one more item could change the result, a fixed
 input made two different decisions indistinguishable, or a small piece of
 state could summarize an arbitrary prefix. Each row refers to a historical
 fix, which can have more than one harness. The
-[composition notes](kani-compositions.md) give the precise input domains
+[composition notes](proof-compositions.md) give the precise input domains
 and assumptions.
 
 ## A real disagreement in ELF unwind handling
@@ -53,7 +53,7 @@ The last column describes the observation that distinguishes it.
 | Case | Fault to reproduce | New distinction |
 | --- | --- | --- |
 | PE image base, now the [AutoBase](../verification/aeneas/AutoBase.lean) proof | Halve the PE32 slot range by clearing bit 27. | GNU ld's exact base for a name of any length and any start. |
-| [PE2.direct](../crates/bald-pe-range-thunks/src/proofs.rs) | Force both direct branches to use 16-bit reach. | Independent 16-, 21- and 28-bit routes to a shared island. |
+| PE2.direct | Force both direct branches to use 16-bit reach. | Independent 16-, 21- and 28-bit routes to a shared island. |
 | X110 | Skip the identity recheck after verifying the digest. | Replacement inode at the same path must survive rollback. |
 | X111 | Allow a second move to replace an armed rollback. | Both name pairs and the first rollback's authority must survive refusal. |
 | X112 | Copy header zero into a different TLS header before assigning alignment. | Three independent input headers expose corruption of unrelated bytes. |
@@ -91,7 +91,7 @@ The last column describes the observation that distinguishes it.
 
 ## Cases retained
 
-X74 and X139 already changed in the [first follow-up](kani-generality.md).
+X74 and X139 already changed in the [first follow-up](proof-generality.md).
 X74 includes a second relocation and a Boolean prefix summary. X139
 admits both TLS areas together and checks any legal cursor. The former
 relies on continued iteration and the latter on reconstructing valid cursors.
@@ -120,7 +120,7 @@ These are review findings, without a claim that a new mutant passed.
 
 ## Verification results for the first pass
 
-Kani 0.68.0 verified 50 clean harnesses and reached all 268 explicit
+The bounded checker verified 50 clean harnesses and reached all 268 explicit
 goals. These include 44 numbered compositions, the two signed alignment
 companions, both image-base checks, ALT3.drain and PE2.direct. The short
 image-name check uses assertions without separate cover goals.
@@ -140,44 +140,12 @@ additional assertion reachability queries. Explicit covers, safety checks
 and unwind assertions were still required. These counts apply only to the
 selected harnesses.
 
-## Reproducing the checks
-
-Use Kani 0.68.0 from a committed revision. The historical replay runner
-reads the [composition catalog](../scripts/kani-compositions.tsv) and
-the [core catalog](../scripts/kani-mutations.tsv). It checks the clean
-proof before editing a disposable checkout. It requires a counterexample
-at the named assertion. A compiler error, memory failure, unreached clean
-goal or exhausted unwind bound does not count.
-
-```sh
-cargo test --locked -p bald-eh-frame-read -p bald-eh-frame-rewrite
-python3 scripts/kani-mutations.py --exact PE2.direct
-scripts/check-wasm-width-aeneas.sh /path/to/aeneas
-python3 scripts/kani-mutations.py --exact X140 X142 X143 X146 X147 X148 X152 X153 X154 X156 X157 X159 X160 X161
-python3 scripts/kani-mutations.py --exact X166 X167 X168 X169 X170 X188 X189 X190 X191 X193 X194 X195 X196 X197
-```
-
-For a new fault, edit one production site in a disposable checkout
-and run the cited harness directly. Compare the old and revised proofs
-with the same edit. For example, in
-[`apply.rs`](../crates/bald-elf-replace-state/src/calls/apply.rs) change
-`in changes` to `in changes.iter().take(1)` in the loop that applies the
-accepted deltas. At `d84cbb3f1a` X190 passed all four goals with this
-fault. The revised proof reaches six goals on clean code and fails the
-second group's count assertion with the edit.
-
-```sh
-cargo kani --lib -Z stubbing -p bald-elf-replace-state \
-  --harness replay_commits_the_accepted_delta_against_the_saved_count \
-  --output-format terse --jobs 1
-```
-
 ## Follow-up on the remaining 17
 
 At `1c308ad6fb`, the proofs could pass even if the production code made
 each of the mistakes below. A mistake here is a deliberate edit in a
 disposable checkout. It does not mean the shipped linker had that bug.
-The [composition notes](kani-compositions.md) give the exact input bounds.
+The [composition notes](proof-compositions.md) give the exact input bounds.
 
 | Case | Injected mistake | What distinguishes it now |
 | --- | --- | --- |
@@ -212,16 +180,6 @@ accepted the individual edits above. The revised proofs or their
 companions rejected them. All 21 catalog edits failed at their specified
 assertions. Some local runs omitted automatic assertion reachability
 checks. They still checked all named witnesses and loop unwinding.
-
-Use Kani 0.68.0 from a committed checkout. The last command includes
-other proofs in the same crates and checks the companion counts in
-[`kani-covers.toml`](../scripts/kani-covers.toml).
-
-```sh
-python3 scripts/kani-mutations.py --exact WAS4 X44 X46 X47 X49 X50 X51 X86 X87
-python3 scripts/kani-mutations.py --exact X149 X155 X164 X185 X187
-python3 scripts/kani.py bald-wasm-replace-check bald-pe-incr-suffix-order bald-relink-lazy-layout
-```
 
 For an independent fault, change `offset.wrapping_shl(scale)` to
 `offset.wrapping_shl(scale & 1)` in the [CREL record

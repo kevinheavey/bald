@@ -133,7 +133,6 @@ fn malformed_reservations_leave_the_file_untouched() {
     }
 }
 
-#[cfg(not(kani))]
 #[test]
 #[allow(clippy::disallowed_methods, reason = "test entry point for the parallel byte swap")]
 fn every_slot_of_a_long_table_matches_the_payload_and_padding() {

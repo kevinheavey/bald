@@ -31,7 +31,7 @@ or every published bitmap can be decoded by the replacement reader.
 | Decide and stage a patch | [Transaction](../verification/RelrRustEdit.lean) uses the [public encoder](relr-rust-encode.md). Unmapped targets and insufficient space preserve the caller's exact queue prefix. |
 | Publish and reopen | [History](../verification/RelrRustHistory.lean) relates the physical write trace to the forecast. The last write to each byte wins under every supported schedule. Header preservation allows a new byte array to be parsed after each attempt. |
 | Choose a writer | [Mixed histories](relr-dual.md) allow the choice of sparse compaction or full rebuild to depend on each successive file. Row order may differ. The application words and visit counts agree for every permutation of the load operations. |
-| Check the Rust implementation | [Kani and native replay](relr-mixed-kani.md) cover Rust table operations, including cases with nonrelative records outside the general loader theorem. |
+| Check the Rust implementation | [Native replay](relr-mixed-replay.md) covers Rust table operations, including cases with nonrelative records outside the general loader theorem. |
 
 The separate [settlement and section writer proof](relr-rust-encode.md)
 starts from a placement history. The object theorem requires the finished
@@ -101,8 +101,7 @@ to build the linker and check both file suites. CI runs `--static` and
 `--dynamic` on separate runners. The static job includes RELR traces,
 file histories and the combined history audit. The dynamic job checks
 the loader, language runtimes and LTO. Use `--images` for a combined
-local run so both suites share one build directory and linker. Run
-`python3 scripts/kani.py bald-elf-replace-tables` separately for Kani.
+local run so both suites share one build directory and linker.
 
 The combined local file run checked 3,000 images, 572,904 fields and
 152,130 relative relocations. The 1,800 ELF64 programs ran on Linux.

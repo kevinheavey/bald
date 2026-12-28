@@ -33,8 +33,6 @@ def project(edit=None):
     field = next(line for line in source.splitlines() if line.strip() == "order: Vec<String>,")
     text = ("pub struct WrapNames {\n" + field + "\n}\nimpl WrapNames {\n"
             + constructor + "\n}\n\n" + source[source.index("fn alias_target("):])
-    if "#[cfg(kani)]" in text:
-        raise ValueError("unexpected harness in archive resolution")
     if edit:
         before = edit["before"]
         after = edit["after"]

@@ -208,7 +208,6 @@ fn pieces<'a>(writes: &'a [(u64, Vec<u8>)], alone: &[bool]) -> Vec<(u64, &'a [u8
 
 // Keep the admission check and the raw copy together. This macro
 // requires an unsafe call site with an exclusive destination range.
-// Kani substitutes only the error payload.
 macro_rules! mapped_write {
     ($base:ident, $length:ident, $bytes:ident, $at:ident, $error:expr) => {{
         if !$crate::write_fits($length, $at, $bytes.len()) {

@@ -1,4 +1,4 @@
-"""Join completed Linux and Kani evidence without building or running the binaries."""
+"""Join completed Linux validation and Lean proof evidence without building or running the binaries."""
 import argparse
 import hashlib
 import io
@@ -12,8 +12,6 @@ import zipfile
 from script_support import load_script, save_json
 
 candidate = load_script("verify-validator-candidate.py")
-THEOREM_JOBS = tuple(f"relr-theorem ({suite})" for suite in (
-    "static", "dynamic", "formats pe", "formats wasm macho", "machines"))
 LINUX_JOBS = ("release", "validation", "validation-cargo", "histories-cargo", "histories-native", "histories-pe",
               "differential", "candidate")
 
@@ -59,23 +57,22 @@ def check_report(report, run):
         raise ValueError("incomplete Linux candidate manifest")
 
 
-def accept(linux_id, kani_id, revision):
+def accept(linux_id, lean_id):
     linux, jobs = candidate.run_jobs(linux_id)
     repository = os.environ["GITHUB_REPOSITORY"]
     if (linux["path"] != ".github/workflows/deep-validation.yml" or linux["event"] != "workflow_dispatch"
             or linux["head_repository"]["full_name"] != repository or linux["head_branch"] != os.environ["GITHUB_REF_NAME"]
-            or linux["head_sha"] != revision or linux["status"] != "completed" or linux["conclusion"] != "success"
+            or linux["status"] != "completed" or linux["conclusion"] != "success"
             or any(jobs.get(name) != "success" for name in LINUX_JOBS)):
-        raise ValueError("expected successful Linux deep validation on this branch and revision")
+        raise ValueError("expected successful Linux deep validation on this branch")
     report, artifact = linux_report(linux)
     check_report(report, linux)
-    kani, shards = candidate.run_jobs(kani_id)
-    if (kani["head_repository"]["full_name"] != repository
-            or any(shards.get(name) != "success" for name in THEOREM_JOBS)
-            or candidate.proof_result(revision, kani, shards) != "success"):
-        raise ValueError("expected a successful full Kani run on the Linux revision")
-    report["proofs"] = dict(run=str(kani["id"]), attempt=kani["run_attempt"], revision=revision,
-                            jobs=shards, result="success")
+    revision = linux["head_sha"]
+    lean, proof_jobs = candidate.run_jobs(lean_id)
+    if candidate.proof_result(revision, lean, proof_jobs) != "success":
+        raise ValueError("expected a successful full Lean image proof run on the Linux revision")
+    report["proofs"] = dict(run=str(lean["id"]), attempt=lean["run_attempt"], revision=revision,
+                            jobs=proof_jobs, result="success")
     report["linux_artifact"] = artifact
     report["verification"] = dict(run=os.environ["GITHUB_RUN_ID"], attempt=os.environ["GITHUB_RUN_ATTEMPT"],
                                   revision=os.environ["GITHUB_SHA"])
@@ -87,9 +84,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("path", type=Path)
     args = parser.parse_args()
-    revision = candidate.output("git", "rev-parse", "HEAD")
-    report = accept(os.environ["LINUX_RUN"], os.environ["KANI_RUN"], revision)
+    report = accept(os.environ["LINUX_RUN"], os.environ["LEAN_RUN"])
     save_json(args.path, report)
+    print(report["revision"])
 
 
 if __name__ == "__main__":

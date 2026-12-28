@@ -26,34 +26,23 @@ class CompositionFaults(unittest.TestCase):
         source.parent.mkdir(parents=True)
         source.write_text("fn check() { assert!(other);\n    assert_eq!(a, b);\n}\n")
 
-    def test_scope_uses_original_proof_packages(self):
-        catalog = self.root / "scripts/kani-compositions.tsv"
-        catalog.parent.mkdir()
-        rows = ["case\tsource\tproof\n"]
-        rows.extend(f"X{i:02}\tproducer\tcrates/bald-consumer/src/proofs.rs\n" for i in range(1, 22))
-        rows.append("X22\tlater\tcrates/bald-later/tests/retry.rs\n")
-        catalog.write_text("".join(rows))
-        packages = runner["original_packages"]
-        # Lean now has every original case, so treat them as if it had none.
-        with patch.dict(packages.__globals__, MIGRATED=set()):
-            self.assertEqual(packages(self.root), {"bald-consumer"})
-            # A missing X case can still leave the same set of packages.
-            catalog.write_text("".join(rows).replace(rows[17], ""))
-            with self.assertRaisesRegex(ValueError, "X17"):
-                packages(self.root)
+    def test_checks_native_package_coverage(self):
+        validate = runner["validate"]
+        cases = [case for case in runner["CASES"] if case.package != "bald-gc-closure"]
+        with patch.dict(validate.__globals__, CASES=cases):
+            with self.assertRaisesRegex(ValueError, "bald-gc-closure"):
+                validate(self.root)
 
     def test_refuses_an_edit_outside_the_archive(self):
         source = self.root / "crates/bald-producer/src/lib.rs"
         source.parent.mkdir(parents=True)
         validate = runner["validate"]
-        packages = {case.package for case in runner["CASES"]}
         with tempfile.TemporaryDirectory() as external:
             target = Path(external) / "lib.rs"
             target.write_text("correct")
             source.symlink_to(target)
-            with patch.dict(validate.__globals__, original_packages=lambda _: packages):
-                with self.assertRaisesRegex(ValueError, "outside archive"):
-                    validate(self.root, [self.case])
+            with self.assertRaisesRegex(ValueError, "outside archive"):
+                validate(self.root, [self.case])
 
     def test_exact_baseline(self):
         ok = "test fixture::check ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored;"

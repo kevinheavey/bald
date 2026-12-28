@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bind Linux deep validation steps and optional full Kani run to one release candidate."""
+"""Bind Linux deep validation steps and optional full Lean image proof run to one release candidate."""
 import argparse
 import json
 import os
@@ -8,6 +8,8 @@ import subprocess
 
 from script_support import save_json, sha256_file
 
+THEOREM_JOBS = tuple(f"relr-theorem ({suite})" for suite in (
+    "static", "dynamic", "formats pe", "formats wasm macho", "machines"))
 PROFILES = ("release", "static", "archives", "hosted", "cargo", "cross", "histories", "differential")
 BINARIES = ("bald", "bald-elf", "LinkReferenceCaptureMain", "LinkReferenceCompare", "examples/link_snapshot")
 TOOLS = ("rustc", "cargo", "gcc", "clang", "ld", "ld.lld", "musl-gcc")
@@ -29,21 +31,16 @@ def identity():
 
 
 def proof_result(revision, run, jobs):
-    # Only scheduled and full manual runs select --all. A green changed-path
-    # push may have run no validator proofs at all.
-    if (run["head_sha"] != revision or run["path"] != ".github/workflows/kani.yml"
+    if (run["head_sha"] != revision or run["path"] != ".github/workflows/lean-proofs.yml"
+            or run["head_repository"]["full_name"] != os.environ["GITHUB_REPOSITORY"]
             or run["event"] not in ("schedule", "workflow_dispatch")):
         return "ineligible"
     if run["status"] != "completed":
         return "pending"
     if run["conclusion"] != "success":
         return run["conclusion"]
-    options = [] if any(name.startswith("mutations (") for name in jobs) else ["--proofs-only"]
-    matrix = json.loads(output("python3", "scripts/kani-changes.py", "--matrix", "--all", *options))
-    shards = {f"crates ({row['index']})" for row in matrix["include"] if row["kind"] == "crates"}
-    if not shards or jobs.get("plan") != "success":
-        return "incomplete"
-    for name in sorted(shards):
+    # A skipped matrix job need not make the whole workflow fail.
+    for name in THEOREM_JOBS:
         if jobs.get(name) != "success":
             return jobs.get(name) or "missing"
     return "success"
@@ -125,7 +122,7 @@ def main():
         check(args.path, os.environ.get("MANIFEST_SHA256"))
     else:
         profiles = {name: os.environ.get("PROFILE_" + name.upper()) or "missing" for name in PROFILES}
-        if not finish(args.path, profiles, os.environ.get("MANIFEST_SHA256"), os.environ.get("KANI_RUN")):
+        if not finish(args.path, profiles, os.environ.get("MANIFEST_SHA256"), os.environ.get("LEAN_RUN")):
             raise SystemExit("incomplete release candidate evidence, see the validator artifact")
 
 

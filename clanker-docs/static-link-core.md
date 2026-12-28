@@ -11,14 +11,15 @@ On x86-64 Linux, run the following with Python 3, GNU binutils, GCC, the
 repository Rust toolchain and an executable temporary directory.
 
 ```sh
-python3 scripts/verify-static-link-core.py --with-proofs
+python3 scripts/verify-static-link-core.py --with-proofs /path/to/aeneas
 python3 scripts/verify-static-link-core.py --linker target/debug/bald-elf
 python3 scripts/verify-static-link-core.py --check-image ./program start.o first.o second.o
 ```
 
-The first command runs the Kani proof and native layout test, builds the
-linker, and checks the complete links. It needs Kani 0.68.0 installed with
-`cargo kani setup`. The second runs the complete links against an existing binary.
+The first command runs the native layout test and the [Lean RELR
+suite](relr-rust-encode.md) with the [built Aeneas fork](aeneas.md), builds
+the linker, and checks the complete links. Omitting the path after
+`--with-proofs` selects `~/aeneas`. The second runs the complete links against an existing binary.
 The third reads an existing ELF executable and the direct objects in their
 original link order. Add `--reserved` for a layout with
 `--incremental` text slots. Checking an existing image only reads the files.
@@ -44,8 +45,6 @@ also check the requested text and data bases.
 
 ## Symbolic guarantees
 
-Lean proves the first two of these boundaries for all inputs, and one Kani harness checks the third.
-
 * **From ELF records to a relocated caller.**
   [link_agrees](link-reference.md#from-translated-rust-to-loaded-bytes) runs the translated symbol and
   RELA readers, definition selector and x86-64 replacement writer on the definitions of a name in load
@@ -56,11 +55,9 @@ Lean proves the first two of these boundaries for all inputs, and one Kani harne
   A refusal preserves the entire destination.
 * **From program headers back to file offsets.** For a two-LOAD image the
   patch segment encoder, ELF segment record reader and address lookup run
-  together. Kani checks every serialized program-header field, then queries
-  an arbitrary 64-bit address. File-backed bytes map to the exact original
-  offset. The memory-only BSS tail and gaps have no file offset. The proof
-  supplies the header table's shape and covers the two bytes on either
-  side of the initialized-data boundary.
+  together. [emittedPair](../verification/aeneas/RelrLoadPair.lean) checks
+  address translation, including the last file-backed byte and the first
+  BSS byte. The proof supplies the header table's shape.
 
 The whole-link suite below checks how the CLI, input parser, name indexing,
 cold layout, cache routing and output writer connect these stages. The

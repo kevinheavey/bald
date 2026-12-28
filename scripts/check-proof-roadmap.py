@@ -1,4 +1,4 @@
-"""Check the finite Kani milestone and its source references without running Kani."""
+"""Check source links, audited Lean theorems and fault replays in the linker proof roadmap."""
 
 import argparse
 from collections import Counter
@@ -6,14 +6,11 @@ import csv
 from pathlib import Path
 import re
 import runpy
-import subprocess
-import sys
 import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
-DOC = ROOT / "clanker-docs/kani-roadmap.md"
-STATES = ("Open", "Partial", "Sufficient", "Lean", "Unsuitable")
-CLOSED = {"Sufficient", "Lean"}
+DOC = ROOT / "clanker-docs/proof-roadmap.md"
+STATES = ("Open", "Partial", "Lean", "Unsuitable")
 LEAN_LINK = re.compile(r"\[(\w+)\]\(\.\./verification/aeneas/(\w+)\.lean#L(\d+)\)")
 LINK = re.compile(r"\[([\w:-]+)\]\(\.\./(crates/[\w./-]+\.rs)#L(\d+)\)")
 # Changing this inventory is a milestone change. Splitting a proof does not add a row.
@@ -43,7 +40,7 @@ def moved_lines(text):
     return re.sub(r"\[([\w:-]+)\]\(\.\./((?:crates|verification)/[\w./-]+\.(?:rs|lean))#L(\d+)\)", move, text)
 
 
-def check_source(link, proof):
+def check_source(link):
     match = LINK.fullmatch(link)
     if not match:
         raise ValueError(f"invalid source link {link}")
@@ -54,17 +51,10 @@ def check_source(link, proof):
     lines = path.read_text().splitlines()
     index = int(number) - 1
     owner, _, name = label.rpartition("::")
-    if not proof and f"bald-{owner}" != Path(relative).parts[1]:
+    if f"bald-{owner}" != Path(relative).parts[1]:
         raise ValueError(f"wrong crate for {label}")
     if not 0 <= index < len(lines) or not re.search(rf"\bfn\s+{re.escape(name)}\b", lines[index]):
         raise ValueError(f"stale location for {label} at {relative} line {number}")
-    if proof:
-        for line in reversed(lines[:index]):
-            if line.strip() == "#[kani::proof]":
-                return
-            if line.strip() and not line.lstrip().startswith(("#[", "//")):
-                break
-        raise ValueError(f"{label} has no proof annotation")
 
 
 def check_lean(link, runner):
@@ -162,26 +152,19 @@ def audit():
             allowed = {"B"} if key.startswith("OPT") else {"C"} if key.startswith("ALT") else {"S", "A"}
             if tier not in allowed or state not in STATES:
                 raise ValueError(f"invalid tier or state for {key}")
-            check_source(target, False)
-            if state == "Lean":
-                if key not in replays:
-                    raise ValueError(f"no Lean replay for {key}")
-                runner = runners[replays[key]]
+            check_source(target)
+            if state == "Lean" and key not in replays:
+                raise ValueError(f"no Lean replay for {key}")
+            if evidence == "—":
+                if state in {"Partial", "Lean"}:
+                    raise ValueError(f"missing proof evidence for {key}")
+            else:
+                runner = runners[replays[key]] if state == "Lean" else audited_names("crates")
                 for link in evidence.split(" · "):
                     check_lean(link, runner)
-            elif evidence == "—":
-                if state in {"Partial", "Sufficient"}:
-                    raise ValueError(f"missing Kani evidence for {key}")
-            else:
-                for link in evidence.split(" · "):
-                    # A row that no proof can settle may still cite Lean.
-                    if LEAN_LINK.fullmatch(link):
-                        check_lean(link, audited_names("crates"))
-                    else:
-                        check_source(link, True)
             rows[key] = (tier, state, target.split("]")[0][1:])
         except (ValueError, OSError) as error:
-            hint = " (check-kani-roadmap.py --fix updates moved lines)" if "stale" in str(error) else ""
+            hint = " (check-proof-roadmap.py --fix updates moved lines)" if "stale" in str(error) else ""
             raise SystemExit(f"{DOC.name} line {number} — {error}{hint}") from error
     if missing := expected - rows.keys():
         raise SystemExit(f"missing IDs {sorted(missing)}")
@@ -204,23 +187,16 @@ def main():
     if args.fix:
         DOC.write_text(moved_lines(DOC.read_text()))
     rows = audit()
-    # Reject stale edits and newly closed rows with no replay case. This
-    # checks the catalog only, never launching a solver during the audit.
-    check = subprocess.run(
-        [sys.executable, ROOT / "scripts/kani-mutations.py", "--check"], stdout=subprocess.DEVNULL
-    )
-    if check.returncode:
-        raise SystemExit(check.returncode)
     for tier in "SABC":
         counts = Counter(state for t, state, _ in rows.values() if t == tier)
         print(tier, counts.total(), " · ".join(f"{state} {counts[state]}" for state in STATES))
     core = [(key, *row) for key, row in rows.items() if row[0] in {"S", "A"}]
-    done = sum(state in CLOSED for _, _, state, _ in core)
+    done = sum(state == "Lean" for _, _, state, _ in core)
     print(f"Core {done}/{len(core)} sufficient, {len(core) - done} outstanding")
     print("Retired " + ", ".join(sorted(RETIRED)))
     if args.open:
         for key, tier, state, target in core:
-            if state not in CLOSED:
+            if state != "Lean":
                 print(key, tier, state, target)
 
 

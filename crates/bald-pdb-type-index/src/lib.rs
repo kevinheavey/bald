@@ -59,8 +59,6 @@ fn offsets(par: &bald_par::Par, bytes: &[u8], hashes: &[u8]) -> Option<Vec<u32>>
     // Block record counts partition the final table. Lend each worker its
     // disjoint slice instead of allocating and concatenating per-block tables.
     let mut offsets = vec![0u32; count];
-    #[cfg(kani)]
-    offsets.fill(u32::MAX);
     let mut remaining = offsets.as_mut_slice();
     let blocks: Vec<_> = pairs
         .iter()
@@ -73,8 +71,6 @@ fn offsets(par: &bald_par::Par, bytes: &[u8], hashes: &[u8]) -> Option<Vec<u32>>
         })
         .collect();
     par.into_iter(blocks).try_for_each(|(start, end, offsets)| fill_block(payload, start, end, offsets))?;
-    #[cfg(kani)]
-    assert!(!offsets.contains(&u32::MAX));
     Some(offsets)
 }
 

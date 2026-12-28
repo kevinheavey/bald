@@ -41,7 +41,7 @@ def project(module, edit=None):
     elif module == "pieces":
         text = (ROOT / "crates/bald-wasm-strings/src/strings.rs").read_text()
         fields = "".join(item(text, tag) for tag in ("pub struct Pool {", "struct Pieces {", "pub struct Strings {"))
-        # Generalize the original single-key Kani stub to any key and
+        # Generalize the single-key lookup to any key and
         # any piece index. Keep the production reads of both vectors.
         result = fields + """
 struct PieceIndex {

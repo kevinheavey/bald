@@ -163,7 +163,6 @@ pub enum HashStyle {
 /// linked without dynamic dependencies.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[cfg_attr(kani, derive(kani::Arbitrary))]
 pub enum OutputKind {
     Executable,
     Pie,

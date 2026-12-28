@@ -14,7 +14,6 @@ pub fn static_output(args: &bald_args_elf::LinkArgs<'_, '_>) -> bool {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(kani, derive(kani::Arbitrary))]
 enum Gnu {
     Executable { was_shared: bool },
     Pie { was_shared: bool },
@@ -58,7 +57,6 @@ impl Gnu {
 }
 
 #[derive(Clone, Copy, Default)]
-#[cfg_attr(kani, derive(kani::Arbitrary))]
 struct Requests {
     shared: bool,
     pie: bool,
@@ -132,11 +130,6 @@ impl Default for OutputMode {
 }
 
 impl OutputMode {
-    #[cfg(kani)]
-    pub fn arbitrary_elf(lld: bool) -> Self {
-        Self(if lld { State::Lld(kani::any()) } else { State::Gnu(kani::any()) })
-    }
-
     pub fn new(lld: bool) -> Self {
         Self(if lld { State::Lld(Requests::default()) } else { State::Gnu(Gnu::Executable { was_shared: false }) })
     }

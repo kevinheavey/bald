@@ -154,7 +154,7 @@ Use Lean 4.36.0 and the [pinned Aeneas and Rust toolchains](relr-rust-encode.md)
 needs x86-64 Linux with GNU as, GNU ld.bfd with i386 support, Python 3.10
 or newer, glibc's system interpreter and executable temporary storage
 supporting file leases. Set TMPDIR to a suitable filesystem when working
-on OverlayFS. The Kani workflow runs the image check.
+on OverlayFS. [Lean image proofs](../.github/workflows/lean-proofs.yml) runs the image check.
 
 ```sh
 scripts/check-relr-proof.sh
@@ -191,7 +191,7 @@ interfaces. They do not translate the whole Rust program into Lean.
 ### Cost of proof hooks
 
 At the time of this comparison the writer shared its sweep, chunking,
-ordered iteration and checked copy with Kani. Relative to `8e91defa8d`, all disassembled instruction bytes in
+ordered iteration and checked copy with the bounded model. Relative to `8e91defa8d`, all disassembled instruction bytes in
 the optimized x86-64 replacement ELF object matched under Rust 1.100.0
 with one codegen unit and LTO disabled. A separate release ThinLTO driver
 combined 120,000 overlapping word writes and a 6 MiB isolated write into

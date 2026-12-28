@@ -9,7 +9,7 @@ import tempfile
 
 from elf_facts import Elf
 from lean_checker import compare
-from static_elf_verification import assemble, build_linker, require, section, verify_policy_harnesses
+from static_elf_verification import assemble, build_linker, require, section
 from static_link_spec import Rejected, StaticLink, WIDTH
 
 
@@ -351,21 +351,19 @@ def verify(binary, root, validator=None):
     return counts
 
 
-def verify_proofs():
+def verify_proofs(fork):
     root = Path(__file__).resolve().parents[1]
     subprocess.run(["cargo", "test", "--locked", "-p", "bald-layout-assign-addresses", "--test", "static_loads"],
                    cwd=root, check=True)
-    verify_policy_harnesses(
-        ["emitted_loads_map_file_bytes_and_exclude_bss"],
-        ["first BSS byte has no file offset", "last initialized byte has a file offset"],
-        package="bald-elf-replace-elf")
+    subprocess.run([root / "scripts/check-relr-aeneas.sh", fork.resolve()], cwd=root, check=True)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--linker", type=Path)
     parser.add_argument("--validator", type=Path, help="also compare every successful link with its inputs in Lean")
-    parser.add_argument("--with-proofs", action="store_true", help="also run the Kani and Rust layout checks")
+    parser.add_argument("--with-proofs", type=Path, nargs="?", const=Path.home() / "aeneas", metavar="AENEAS",
+                        help="also test the Rust layout and run the Lean RELR proofs (default fork: ~/aeneas)")
     parser.add_argument("--check-image", type=Path, help="validate an existing static executable against its ordered inputs")
     parser.add_argument("--reserved", action="store_true", help="the supplied image uses --incremental text slots")
     parser.add_argument("objects", type=Path, nargs="*", help="ordered direct .o files for --check-image")
@@ -379,7 +377,7 @@ if __name__ == "__main__":
     if args.objects or args.reserved:
         parser.error("ordered objects and --reserved require --check-image")
     if args.with_proofs:
-        verify_proofs()
+        verify_proofs(args.with_proofs)
     binary = args.linker.resolve(strict=True) if args.linker else build_linker()
     with tempfile.TemporaryDirectory(prefix="bald-static-link-") as tmp:
         validator = args.validator.resolve(strict=True) if args.validator else None

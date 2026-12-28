@@ -66,8 +66,8 @@ theorem accepted_exact (i : Input) :
     exact (eq os t).mpr h
 
 /-!
-The Kani step for ordinary bindings retains only the first weak and
-first strong identities. Lift these summaries, including the collision
+For ordinary bindings, retain only the first weak and first strong
+identities. Lift these summaries, including the collision
 bit accumulated by a strict caller, to an arbitrary number of events.
 -/
 

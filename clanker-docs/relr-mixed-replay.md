@@ -1,6 +1,6 @@
 # Mixed relative relocations in the replacement linker
 
-> **Deleted (2026-12-19):** the Kani checks in `bald-elf-replace-tables`
+> **Deleted (2026-12-19):** the bounded checks in `bald-elf-replace-tables`
 > (X112 and X199–X208) were removed to keep the crate under the
 > 1,000-line limit. The sections below are historical; the native
 > replay tests in `src/replay.rs` remain.
@@ -13,10 +13,9 @@ an existing RELA table, the linker can fill holes and shorten or extend
 the relative run in place. The next edit reads the result from disk.
 
 [The general Lean proofs](relr-dual.md) cover the list and file models.
-The Rust checks below use production operations from that path. The
-[mutation catalog](../scripts/kani-compositions.tsv) identifies the
-specific operation changed for each Kani harness and the expected
-failed assertion.
+The bounded checks below describe how the original review tested
+production operations. The [native replay](#native-replay) still exercises
+the complete tables.
 
 ## Rows and loader effects
 
@@ -33,7 +32,7 @@ use these bounds.
 * For an arbitrary index in an already partitioned input of any
   representable slice length, the production singleton classification
   reconstructs the count and byte cutoff given the counts to its left
-  and right. The native test checks the actual multi-row sort. Kani
+  and right. The native test checks the actual multi-row sort. The model
   did not verify the direct three-record sort and readback.
   The [general ordering proof](relr-order.md) handles arbitrary row
   counts under the stable-sort contract.
@@ -99,5 +98,4 @@ fixtures never execute machine instructions or resolve dynamic symbols.
 
 ```sh
 cargo test --locked -p bald-elf-replace-tables --lib
-python3 scripts/kani.py bald-elf-replace-tables
 ```

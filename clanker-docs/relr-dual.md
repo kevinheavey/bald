@@ -105,7 +105,7 @@ supplies the in-place queue. Its proof compares the iterator passes
 with the independent compaction model.
 
 These are proofs about executable Lean definitions. The
-[corresponding Rust checks](relr-mixed-kani.md) exercise production row
+[corresponding Rust checks](relr-mixed-replay.md) exercise production row
 handling, classification, writes and compaction. Unbounded equivalence
 of every Rust loop, allocation, parallel execution and operating system
 publication remain open. The mixed history theorem excludes symbol

@@ -7,8 +7,8 @@ on:
         description: Install tools from pinned Ubuntu instead of pulling the validation image
         type: boolean
         default: false
-      kani_run:
-        description: Full Kani run ID for this SHA (required for candidate acceptance)
+      lean_run:
+        description: Full Lean image proof run ID for this SHA (required for candidate acceptance)
         type: string
         required: false
 
@@ -818,7 +818,7 @@ jobs:
         if: always()
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          KANI_RUN: ${{ inputs.kani_run }}
+          LEAN_RUN: ${{ inputs.lean_run }}
           VALIDATION_JOB: ${{ (needs.validation.result == 'success' && needs.validation-cargo.result == 'success') && 'success' || 'failure' }}
           PROFILE_RELEASE: ${{ needs.release.result }}
           PROFILE_STATIC: ${{ needs.validation.outputs.static }}

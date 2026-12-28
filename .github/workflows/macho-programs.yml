@@ -1,6 +1,6 @@
 name: Mach-O programs
 
-# The Linux half runs with the other Lean linkers' tests in kani.yml.
+# The Linux half runs with the other Lean linkers' tests in lean-proofs.yml.
 on:
   workflow_dispatch:
     inputs:

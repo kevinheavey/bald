@@ -67,8 +67,8 @@
 (check-sat)
 (pop)
 
-; Select any byte of any relocation field. The emit function is instantiated by the
-; actual Rust writer in the Kani proof. Congruence suffices for an untouched site.
+; Select any byte of any relocation field. Treat the writer as an uninterpreted
+; function. Congruence suffices for an untouched site.
 (declare-sort Field 0)
 (declare-sort Address 0)
 (declare-sort Bytes 0)

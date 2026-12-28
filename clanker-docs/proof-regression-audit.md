@@ -1,10 +1,9 @@
 # What the linker proofs caught in 100 historical fixes
 
 The WebAssembly cases X83–X85, X95–X96 and X145 now run in
-[Lean](aeneas.md#webassembly-sections-and-memory-layout). The original
-Kani results below describe the historical checks.
+[Lean](aeneas.md#webassembly-sections-and-memory-layout). The bounded results below describe the frozen revision.
 
-The Kani suite at [e838ba59dc](https://github.com/kevinheavey/bald/commit/e838ba59dcddf34fc9e2a62528884c66c9b95c7e)
+The bounded suite at [e838ba59dc](https://github.com/kevinheavey/bald/commit/e838ba59dcddf34fc9e2a62528884c66c9b95c7e)
 caught the selected fault in **10 of 100** cases. In 29 more, a related
 proof left out the relevant input, transition or observation. For 60 we
 found no applicable proof. One cache had already been removed.
@@ -22,7 +21,7 @@ disappeared. Two [corrections](#corrections-to-the-original-sample)
 explain why the page-size and map-file entries cannot support the
 original claims. Neither group contributes to the 96.
 
-The [generality review](kani-generality.md) assesses the input bounds and
+The [generality review](proof-generality.md) assesses the input bounds and
 observations behind each catch and tests fresh faults in the same operations.
 
 Several misses occurred between stages. For example, the old COFF proof
@@ -51,7 +50,7 @@ or whether an entire multi-part fix is covered.
 
 ## What counts as a catch
 
-We ran the relevant Kani 0.68.0 harness on the frozen source, restored
+We ran the relevant bounded harness on the frozen source, restored
 one old decision or its equivalent in the current implementation, then
 required failure at the predicted assertion or arithmetic operation.
 We excluded compile errors, unwind failures and failures at unrelated
@@ -60,12 +59,7 @@ we checked that the relevant assertions were reached. We classified
 partial matches and gaps by reading the code. We did not try every
 possible mutant.
 
-The following recipes supplement the [mutation catalog](../scripts/kani-mutations.tsv)
-and [composition catalog](../scripts/kani-compositions.tsv). Each edit is
-independent. Use `cargo kani -Z stubbing -p PACKAGE --harness NAME` on a
-clean copy of the frozen revision and again with that change. Select
-`--tests` for the automatic image base and X19. The catalog
-runner selects the appropriate target for its own cases.
+Each row describes an independent fault on the frozen revision.
 
 The [Mach-O stub proof](../verification/aeneas/MachoStubReach.lean) covers
 the encoder directly. For arm64 and x86-64 it states exactly which slots are
@@ -87,7 +81,7 @@ outcomes.
 
 ## What changed after the freeze
 
-The new [composition proofs](kani-compositions.md#properties-from-historical-fixes)
+The new [composition proofs](proof-compositions.md#properties-from-historical-fixes)
 use symbolic inputs. Each historical fix supplied a fault to replay
 and an expected assertion failure. All bounds below are part of the result.
 
@@ -206,16 +200,9 @@ that entry, but we give no credit for enforcing the superseded behavior.
 
 ## Historical Mach-O replays
 
-> **Deleted (2026-12-19):** the replay runner and both probes compiled
-> extracted production Rust through `include!` and were removed with the
-> other include-based Kani proofs. They remain in the history before that date.
-
-Two earlier implementations can be checked directly by extracting their
-production Rust from Git. Both proofs pass on the fixed revision and fail
-on its first parent. Neither result adds a direct catch to the current
-tree. Run `python3 verification/macho_replay.py` with Kani 0.68.0 in a
-clone containing both commits and their parents. The runner builds
-temporary crates without changing the checkout.
+Both replays extracted production Rust through `include!` and were retired
+on 2026-12-19. The proofs passed on the fixed revisions and failed on
+their first parents. Neither result counts toward current coverage.
 
 * 35a51f4951 checks the removed
   plan cache. One section has arbitrary representable content and reserve.
@@ -223,7 +210,7 @@ temporary crates without changing the checkout.
   tail and visible header size while retaining the new input part. Names
   are interned and storage transports every saved field unchanged. The
   parent reports the reserved bytes as visible content. The current
-  [X212](kani-compositions.md#revisiting-the-final-five-entries) checks
+  [X212](proof-compositions.md#revisiting-the-final-five-entries) checks
   incremental placement through the header repair instead.
 * b2a5fe632e uses the former
   limit change, write path, chunk scheduler and partial copy. The model
@@ -233,12 +220,12 @@ temporary crates without changing the checkout.
   and every resulting byte. The parent requests the same page again
   when the first copy cannot consume the chunk. The assertion fires on
   that second visit, before an infinite retry could exhaust the unwind
-  bound. [X211](kani-compositions.md#revisiting-the-final-five-entries)
+  bound. [X211](proof-compositions.md#revisiting-the-final-five-entries)
   separately checks today's handoff, which rejects an unaligned limit.
 
 ## Corrections to the original sample
 
-[X209](kani-compositions.md#revisiting-the-final-five-entries) and
+[X209](proof-compositions.md#revisiting-the-final-five-entries) and
 [MapDispatch](../verification/aeneas/MapDispatch.lean) verify the current
 page-size and map-output policies. Accepting invalid
 page sizes would introduce a new bug. Treating GNU map-file failures as
