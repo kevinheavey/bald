@@ -58,8 +58,10 @@ private theorem decodedRows {b : ByteArray} {f : FileInfo} (info : readInfoAs 8 
   · obtain ⟨_,_,info⟩ := bind_ok.mp info
     cases info
     rfl
-  split at info <;> try contradiction
-  split at info <;> try contradiction
+  split at info
+  case h_2 => cases info
+  split at info
+  case h_2 => cases info
   obtain ⟨_,_,info⟩ := bind_ok.mp info
   obtain ⟨_,_,info⟩ := bind_ok.mp info
   cases info
@@ -208,7 +210,15 @@ theorem directories :
     directory DriverPositiveExample.PC.first = true ∧ directory LinkShared.second = true ∧
       directory MissingPair.first = true := by
   rw [← DriverPositiveExample.PC.one_is,← LinkShared.Run.two_is,← MissingPair.one_is]
-  decide_cbv
+  -- Rewrite the reader's byte accesses using the checked packed files before
+  -- reducing the parser. Keep its matches intact until the kernel checks them.
+  delta directory readInfoAs readInfoFor indexedSymbols indexTable indexedSymbol resolveIndex
+    directoryEncoding sectionCount sectionNames readSection readSymbol nameAt stringAt number
+  simp -iota only [funext DriverPositiveExample.PC.one_bytes, DriverPositiveExample.PC.one_size,
+    funext LinkShared.Run.two_bytes, LinkShared.Run.two_size,
+    funext MissingPair.one_bytes, MissingPair.one_size]
+  rw [DriverPositiveExample.PC.one_is,LinkShared.Run.two_is,MissingPair.one_is]
+  decide +kernel
 
 #print axioms plainOf
 #print axioms directories

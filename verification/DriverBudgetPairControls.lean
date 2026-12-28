@@ -65,7 +65,16 @@ private def overAligned := (PC.first.set! 360 0).set! 361 32
 theorem outside :
     regular (PC.first.set! 60 65) = false ∧
     Relr.Elf.number overAligned 360 8 = 8192 ∧
-    regular overAligned = false := by decide +kernel
+    regular overAligned = false := by
+  have alignment : Relr.Elf.number overAligned 360 8 = 8192 := by kernel_rfl
+  refine ⟨by decide +kernel,alignment,Bool.eq_false_iff.mpr fun reg => ?_⟩
+  -- Only the second row is needed to contradict the alignment limit.
+  simp only [regular,Bool.and_eq_true] at reg
+  have row := List.all_eq_true.mp reg.2 1 (List.mem_range.mpr (by decide +kernel))
+  simp only [smallSection,Bool.and_eq_true,decide_eq_true_eq] at row
+  have limit : Relr.Elf.number overAligned 360 8 ≤ 4096 := row.1.1.2
+  rw [alignment] at limit
+  exact absurd limit (by decide)
 
 #print axioms actual
 #print axioms positiveBounds
