@@ -421,3 +421,11 @@ modules = { Straight = [], IteratorStream = [], PartialLoop = [], ReadersOfSize 
 "Shared0T.Insts.CoreHashHash.hash" = "fail"
 "std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"
 "std.collections.hash.map.HashMap.insert" = "fun m k v => do let old ← std.collections.hash.map.search (core.borrow.Borrow.Blanket K) corecmpEqInst k m.entries; ok (old, ⟨(k, v) :: m.entries⟩)"
+
+[input-cache-state]
+roots = ["crate::open_for_output"]
+include = ["bald_env::CacheMode", "bald_cache_session_config::Configuration", "bald_cache_session_config::_::new"]
+opaque = ["bald_input_cache_format::load"]
+arbitrary = true
+cases = "DriverCacheOpenCases"
+modules = { DriverCacheOpen = ["constructed", "disabled", "noDefault", "opened", "noNamespace"] }
