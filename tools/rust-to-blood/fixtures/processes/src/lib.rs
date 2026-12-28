@@ -180,6 +180,11 @@ mod tests {
         let mut text = String::from_utf8(output.stdout).unwrap();
         std::fmt::Write::write_fmt(&mut text, format_args!(" {}", 1)).unwrap();
         assert_eq!(text, "a b 1");
+        let words: Vec<String> = [text, "c".to_owned()].into();
+        let [first, second]: [String; 2] = words.clone().try_into().unwrap();
+        assert_eq!((first.as_str(), second.as_str()), ("a b 1", "c"));
+        let few: Result<[String; 3], Vec<String>> = words.try_into();
+        assert_eq!(few.unwrap_err(), ["a b 1", "c"]);
     }
 
     #[test]

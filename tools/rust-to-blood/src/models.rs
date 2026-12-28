@@ -862,6 +862,24 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                         &format!("if {xs}.len() == {n} {{ .Ok([{}]) }} else {{ .Err({error}) }}", list.join(", ")),
                     ));
                 }
+                if let (true, ty::Array(item, n)) = (vector, to.kind())
+                    && let Some(n) = n.try_to_target_usize(self.tr.tcx)
+                    && n <= 16
+                {
+                    let (shown, item) = (self.tr.ty(output, span)?, self.tr.ty(*item, span)?);
+                    let xs = self.fresh("items");
+                    let list: Vec<_> = (0..n).map(|_| self.fresh("item")).collect();
+                    let whole = self.tr.ty(from, span)?;
+                    self.push(format!("let {xs}: {whole} = {}", a[0]));
+                    // Off the end, so that no item moves twice.
+                    let mut lines: Vec<_> =
+                        (list.iter().rev()).map(|x| format!("let {x}: {item} = rs.taken({xs}.try_pop())")).collect();
+                    let list: Vec<_> = list.iter().map(|x| format!("move {x}")).collect();
+                    lines.push(format!(".Ok([{}])", list.join(", ")));
+                    let fits = braces(&lines);
+                    let text = format!("if {xs}.len() == {n} {fits} else {{ .Err(move {xs}) }}");
+                    return Ok(self.temp("array", &shown, &text));
+                }
                 return no(span, format!("converting `{from}` to `{to}`"));
             }
             "PartialEq::eq" => self.equal(ts[0], ts[1], &a[0], &a[1], span)?,
@@ -1165,7 +1183,11 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 ty::Array(..) if !from.is_ref() && x.starts_with('[') => Ok(x.to_owned()),
                 ty::Str if self.tr.adt_is(to, "Vec") => Ok(format!("std.slice.to_vec(rs.bytes({x}))")),
                 ty::Slice(_) => Ok(format!("std.slice.to_vec({x})")),
-                ty::Array(..) => Ok(format!("std.slice.to_vec({x})")),
+                ty::Array(item, _) => {
+                    // The items are copied: Blood does not take an array apart.
+                    self.cloneable(*item, span)?;
+                    Ok(format!("std.slice.to_vec({})", x.strip_prefix("move ").unwrap_or(x)))
+                }
                 ty::Str => Ok(format!("{}.to_owned()", atom(x))),
                 _ if self.tr.adt_is(of, "String") && self.tr.adt_is(to, "Vec") => {
                     Ok(format!("std.slice.to_vec(rs.bytes({x}))"))
