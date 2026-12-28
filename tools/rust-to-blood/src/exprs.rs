@@ -93,6 +93,7 @@ pub struct Cx<'a, 'tcx> {
     pub items: HashSet<String>,
     /// Variables that are views of a value.
     views: HashSet<String>,
+    pub choice: Option<crate::lent::Choice<'tcx>>,
 }
 
 pub fn thir_of<'tcx>(tr: &mut Tr<'tcx>, def: LocalDefId) -> R<(Rc<Thir<'tcx>>, ExprId)> {
@@ -332,6 +333,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             windows: HashMap::new(),
             items: HashSet::new(),
             views: HashSet::new(),
+            choice: None,
         }
     }
 
@@ -504,7 +506,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         let never = self.et(inner).is_never();
         let (lines, ()) = self.buffer(|cx| {
             if discard || t.is_unit() || never {
-                let shown = if never && !discard && !t.is_never() { cx.tr.ty(t, cx.span(e))? } else { "()".into() };
+                let shown = if never && !discard { cx.never_type(t, cx.span(e))? } else { "()".into() };
                 let (open, held) = (cx.refills.len(), cx.held.len());
                 let saved = std::mem::replace(&mut cx.never, shown);
                 let done = cx.discard(inner);
@@ -959,6 +961,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
                 };
                 self.bind(&part.pattern, &half, part.pattern.ty)?;
             }
+            return Ok(());
+        }
+        if self.bind_choice(pat, init)? {
             return Ok(());
         }
         let span = pat.span.source_callsite();
@@ -1488,6 +1493,15 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
         Target::Made(self.made)
     }
 
+    /// Put a lent value back at the end of the block and at every exit before it.
+    pub fn keep_lent(&mut self, line: String) {
+        self.refills.push((self.loops.len(), line));
+    }
+
+    pub fn names(&self) -> HashSet<String> {
+        self.used.clone()
+    }
+
     pub fn with_refill<T>(&mut self, refill: String, f: impl FnOnce(&mut Self) -> R<T>) -> R<T> {
         self.refills.push((self.loops.len(), refill));
         let done = f(self);
@@ -1542,6 +1556,9 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     pub fn val(&mut self, e: ExprId) -> R<String> {
         let span = self.span(e);
         self.at = span;
+        if let Some(number) = self.chosen(e)? {
+            return Ok(number);
+        }
         let thir = self.thir.clone();
         let t = self.et(e);
         match &thir[e].kind {
@@ -1552,7 +1569,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             | ExprKind::Reborrow { source, .. } => self.val(*source),
             ExprKind::ByUse { expr, .. } => self.val(*expr),
             ExprKind::NeverToAny { source } => {
-                let shown = if t.is_unit() || t.is_never() { "()".to_owned() } else { self.tr.ty(t, span)? };
+                let shown = self.never_type(t, span)?;
                 let saved = std::mem::replace(&mut self.never, shown.clone());
                 let done = self.discard(*source);
                 self.never = saved;
@@ -2124,7 +2141,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     pub fn place(&mut self, e: ExprId) -> R<String> {
         let (open, held) = (self.refills.len(), self.held.len());
         let text = self.place_(e)?;
-        let refills = self.refills[..open.min(self.refills.len())].iter().map(|r| r.1.split(" = ").next().unwrap());
+        let refills = self.refills[..open.min(self.refills.len())].iter().map(|r| crate::lent::refilled(&r.1));
         for taken in refills.chain(self.held[..held].iter().map(String::as_str)) {
             let within =
                 |a: &str, b: &str| a.strip_prefix(b).is_some_and(|r| r.is_empty() || r.starts_with(['.', '[']));

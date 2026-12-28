@@ -28,7 +28,7 @@ enum Subject<'tcx> {
     Mut(String, Ty<'tcx>),
 }
 
-fn is_mut_ref(t: Ty<'_>) -> bool {
+pub fn is_mut_ref(t: Ty<'_>) -> bool {
     t.ref_mutability() == Some(ty::Mutability::Mut)
 }
 
@@ -48,7 +48,7 @@ fn binds(pat: &Pat<'_>) -> bool {
     found
 }
 
-fn deref<'a, 'tcx>(mut pat: &'a Pat<'tcx>, mut t: Ty<'tcx>) -> (&'a Pat<'tcx>, Ty<'tcx>) {
+pub fn deref<'a, 'tcx>(mut pat: &'a Pat<'tcx>, mut t: Ty<'tcx>) -> (&'a Pat<'tcx>, Ty<'tcx>) {
     while let (PatKind::Deref { subpattern, .. }, Some(inner)) = (&pat.kind, t.builtin_deref(true)) {
         (pat, t) = (subpattern, inner);
     }
@@ -367,7 +367,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
     }
 
     /// The place behind a `&mut E`, an `Option<&mut T>` made from one, or a place itself.
-    fn mut_subject(&mut self, e: ExprId) -> R<(String, Ty<'tcx>)> {
+    pub fn mut_subject(&mut self, e: ExprId) -> R<(String, Ty<'tcx>)> {
         let t = self.et(e);
         if is_mut_ref(t) {
             return Ok((self.mut_place(e)?, t.builtin_deref(true).unwrap()));
@@ -980,7 +980,7 @@ impl<'a, 'tcx> Cx<'a, 'tcx> {
             return self.bind(&subpatterns[0].pattern, &place, option_item(t));
         }
         if self.subject_is_mut(pat, init) && binds(pat) {
-            return no(span, "`let else` with a `&mut` binding");
+            return self.let_else_mut(pat, init, other);
         }
         let moves = self.moves(pat);
         let text = if moves {

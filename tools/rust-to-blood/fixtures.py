@@ -13,7 +13,7 @@ from pathlib import Path
 from check import ENV, HERE, run, rust_binaries
 from mutants import verdicts
 
-REPORTED = {"lazy_split": [], "ranges": [], "quotes": [], "errors": [], "files": [], "uncalled": ["generic", "takes_closure", "lends"], "merged": []}
+REPORTED = {"lazy_split": [], "ranges": [], "quotes": [], "errors": [], "files": [], "lent": [], "uncalled": ["generic", "takes_closure", "lends"], "merged": []}
 # The crate that `merged` depends on, and what its build sets.
 SETTINGS = {"merged_dep": (["on"], {"CARGO_PKG_VERSION": "1.2"})}
 
